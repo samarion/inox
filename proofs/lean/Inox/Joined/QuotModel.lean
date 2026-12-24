@@ -50,7 +50,9 @@ def quotData (D : List Data) (L : Link) (s : Id) : Id :=
   | some (_, c') => match findCtor D c' with
     | some (d, _) => d.name
     | none => s
-  | none => s
+  | none => match findCtor D s with
+    | some (d, _) => d.name
+    | none => s
 
 /-- The function `s` of the query, where it is a class function of `Q`, takes the constructions
 of the datatype of its quotient to values of it. -/
@@ -64,6 +66,9 @@ def absSigOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List I
         qArg (foDatas (dataOf r)) A
     | _, _ => false
 
+/-- The constructor `c` of the query is that of the wrapper of a type parameter of the link. -/
+def tauWrap (L : Link) (c : Id) : Bool := L.τ.any (·.2 == c)
+
 /-- The dispatchers of the link are none of the class functions of `Q`, and take arguments and have
 results of the kinds of `typedInsts` and of scalars, of the types of their function values, and of types without
 function values in the query. -/
@@ -72,7 +77,8 @@ def dispatchOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
     | some (ks, k) => ks.all (repKind (boolSorts (typedInsts R L es).contains (L.sig R).clSorts)) &&
         repKind (boolSorts (typedInsts R L es).contains (L.sig R).clSorts) k &&
         ks.all (setTags L.srt (L.instTargs R)) && setTags L.srt (L.instTargs R) k &&
-        (kind (dataOf r) (kindLowTy (quotData (dataOf r) L) k)).isSome &&
+        ((kind (dataOf r) (kindLowTy (quotData (dataOf r) L) k)).isSome &&
+          wrapsOkB (dataOf r) (quotData (dataOf r) L) k && (wrapsIn k).all (tauWrap L)) &&
         tysEqB [erase (L.dTy R g)] [.FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
           (Inox.Lowered.kindTy L.srt (L.instTargs R) k)] &&
         (ks.all (keysIn (L.sig R).eqSorts) && keysIn (L.sig R).eqSorts k)
@@ -142,6 +148,47 @@ def boolRepsB (R : InputRead) (L : Link) (es : List Id) : Bool :=
         (!(L.sig R).clSorts s || !R.props.contains f)
     | none => !(L.sig R).clSorts s || ks.all (repKind (boolSorts es.contains (L.sig R).clSorts))
 
+/-- The wrappers in the kinds of the fields of the instances of `es` are those of the type parameters
+of the link, whose constructors are lowered as `WrapD` says and are none that the constructors of
+these instances are lowered to. -/
+def wrapsLinkB (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) : Bool :=
+  (quotTab R L).all (fun (c, θ, s, ks) => !es.contains s ||
+    ks.all (fun k => (wrapsIn k).all (tauWrap L)) && (L.ctorAt R c θ).all (fun c' => !tauWrap L c')) &&
+  L.τ.all fun (_, c) => wrapDB (dataOf r) (quotData (dataOf r) L) c
+
+/-- What `wrapsLinkB` says. -/
+structure WrapsLink (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) : Prop where
+  tab : ∀ c θ s ks, (L.sig R).cmap.kinds c θ = some (s, ks) → es.contains s = true →
+    ∀ k ∈ ks, (wrapsIn k).all (tauWrap L) = true
+  apart : ∀ c θ s ks c', (L.sig R).cmap.kinds c θ = some (s, ks) → es.contains s = true →
+    (L.sig R).cmap c θ = some c' → tauWrap L c' = false
+  data : ∀ c, tauWrap L c = true → WrapD (dataOf r) (quotData (dataOf r) L) c
+
+theorem wrapsLink_of {R : InputRead} {r : TermSteps} {L : Link} {es : List Id}
+    (h : wrapsLinkB R r L es = true) : WrapsLink R r L es := by
+  simp only [wrapsLinkB, Bool.and_eq_true] at h
+  obtain ⟨h1, h2⟩ := h
+  have ht : ∀ c θ s ks, (L.sig R).cmap.kinds c θ = some (s, ks) → es.contains s = true →
+      ks.all (fun k => (wrapsIn k).all (tauWrap L)) = true ∧
+        (L.ctorAt R c θ).all (fun c' => !tauWrap L c') = true := by
+    intro c θ s ks hk hs
+    have := List.all_eq_true.mp h1 _ (quotTab_in R L _ _ _ _ hk)
+    simp only [hs, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
+    exact this
+  refine ⟨fun c θ s ks hk hs k hk' => List.all_eq_true.mp (ht c θ s ks hk hs).1 k hk',
+    fun c θ s ks c' hk hs hc => ?_, fun c hc => ?_⟩
+  · have := (ht c θ s ks hk hs).2
+    have hc' : L.ctorAt R c θ = some c' := hc
+    simpa [hc'] using this
+  · obtain ⟨⟨a, c0⟩, hm, e⟩ := List.any_eq_true.mp hc
+    simp only [beq_iff_eq] at e
+    subst e
+    exact wrapD_of (List.all_eq_true.mp h2 _ hm)
+
+theorem WrapsLink.ok {R : InputRead} {r : TermSteps} {L : Link} {es : List Id} (hw : WrapsLink R r L es)
+    {k : LK} (h : (wrapsIn k).all (tauWrap L) = true) : WrapsOk (dataOf r) (quotData (dataOf r) L) k :=
+  fun c hc => hw.data c (List.all_eq_true.mp h c hc)
+
 /-- The check of a link with the functions `Q` of the quotients of its input, where the equality of
 the instances `es` is kept, which are those with quotients in their values and others whose values
 have none that the lowering tells apart. The quotients are among those whose constructions are typed
@@ -159,7 +206,8 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
   L.φ.all (fun (h, g) => (readB R.program (L.fn h)).isNone && !Q.abs.any (·.2.2 == g)) &&
   r.equations.all (fun e => !Q.abs.any (·.2.2 == (sigOf e).name)) &&
   (freeSigs r).all (absSigOk R r L Q es) &&
-  kindDataB (dataOf r) (L.ctorAt R) es.contains (quotData (dataOf r) L) (quotTab R L) &&
+  (kindDataB (dataOf r) (L.ctorAt R) es.contains (quotData (dataOf r) L) (quotTab R L) &&
+    wrapsLinkB R r L es) &&
   ((foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))) &&
   (dispatchOk R r L Q es && (lamsApart L Q && (constsApart R r L Q && (mergesApart R r L Q &&
@@ -175,9 +223,9 @@ theorem repKind_and {E1 E2 : Id → Bool} : ∀ {k : LK}, repKind E1 k = true �
   | .mmap _ _ k w, h1, h2 => by
     simp only [repKind, Bool.and_eq_true] at h1 h2 ⊢
     exact ⟨repKind_and h1.1 h2.1, repKind_and h1.2 h2.2⟩
-  | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .char, _, _ => rfl
+  | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .char, _, _ | .wrap _, _, _ => rfl
   | .bv _ _, h, _ | .sbv _, h, _ => h
-  | .any, h, _ | .prim, h, _ | .code _, h, _ | .wrap _, h, _ | .unit, h, _
+  | .any, h, _ | .prim, h, _ | .code _, h, _ | .unit, h, _
   | .fn _ _, h, _ | .fp _ _, h, _ | .rm, h, _ | .tupd _ _, h, _ => by simp [repKind] at h
 theorem repKinds_and {E1 E2 : Id → Bool} : ∀ {ks : List LK}, repKinds E1 ks = true →
     repKinds E2 ks = true → repKinds (boolSorts E1 E2) ks = true
@@ -452,12 +500,15 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   base : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none
   typing : ∀ g ∈ typingSyms r L, linkGraph E O R r L Q es F g = none
   srcs : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → linkSrc E O R F f = none
+  /-- the wrappers of type parameters in the kinds of the instances of `es` -/
+  wraps : WrapsLink R r L es
   /-- The graph answers the calls of the dispatchers of function values with what values of the input of
   kinds of `es` are lowered to: the lowerings of the results of the applications. -/
   disp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ gg, linkGraph E O R r L Q es F g = some gg →
     ∀ vs v, gg vs = .Ok v → ∃ k u, repKind es.contains k = true ∧
       Has (L.sig R).kinds (quotVals E O R L es F) k u ∧
-      TVK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) k u v
+      TVK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) k u v ∧
+      (wrapsIn k).all (tauWrap L) = true
 
 /-- What a solution `vs'` of the query, which comes from one of the input, has besides (`QuotBase`): its
 values are those that the ones `bs` of the variables of the input are lowered to, and `Own` holds of
@@ -645,7 +696,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     exact hFn ps b e h.1 h.2 hF
   have : G.Unfolds := inferInstanceAs (baseGraph E O R r L Q es F).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, q11⟩, q12, q15⟩, q13⟩ := hq
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, ⟨q11, q11w⟩⟩, q12, q15⟩, q13⟩ := hq
   obtain ⟨q13, q16, q17, q18, q19, q20⟩ := q13
   simp only [mergesApart, mergeFree, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none] at q18
@@ -860,13 +911,14 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
         exact this, rfl⟩)
-      hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow (fun _ _ => trivial)
+      hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow
+      (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩)
       (hIS fun _ _ => rfl)
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl
   have hdk : ∀ {g ks k}, (L.sig R).apps g = some (ks, k) → ks.all (repKind Bt) = true ∧
-      repKind Bt k = true ∧ (ks.all (setTags L.srt (L.instTargs R)) = true ∧
+      (repKind Bt k = true ∧ (wrapsIn k).all (tauWrap L) = true) ∧ (ks.all (setTags L.srt (L.instTargs R)) = true ∧
         setTags L.srt (L.instTargs R) k = true ∧ PartsOk (dataOf r) (quotData (dataOf r) L) k) ∧ (Q.abs.any (·.2.2 == g)) = false ∧
         erase (L.dTy R g) = .FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
           (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
@@ -879,8 +931,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     simp only [List.cons.injEq, and_true] at h5
     have hle : ∀ s, boolSorts Bt (L.sig R).clSorts s = true → Bt s = true := fun s h => by
       simp only [boolSorts, Bool.and_eq_true] at h; exact h.1
-    exact ⟨List.all_eq_true.mpr fun i hi => repKind_le hle (List.all_eq_true.mp h2 i hi), repKind_le hle h3,
-      ⟨h6, h7, partsOk_of_frag (fragTy_of_kind (foData_of_check hsrc.1.1.1.1) h8)⟩, h1, h5, hm1, hm2⟩
+    exact ⟨List.all_eq_true.mpr fun i hi => repKind_le hle (List.all_eq_true.mp h2 i hi), ⟨repKind_le hle h3, h8.2⟩,
+      ⟨h6, h7, partsOk_of_frag (fragTy_of_kind (foData_of_check hsrc.1.1.1.1) h8.1.1) (wrapsOk_of h8.1.2)⟩,
+      h1, h5, hm1, hm2⟩
   have hdkb : ∀ {g ks k}, (L.sig R).apps g = some (ks, k) →
       ks.all (repKind (boolSorts Bt (L.sig R).clSorts)) = true ∧
         repKind (boolSorts Bt (L.sig R).clSorts) k = true := by
@@ -1200,6 +1253,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     base := hnone
     typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg)
     srcs := fun f o g ks k h => (hfn f o g ks k h).1
+    wraps := wrapsLink_of q11w
     disp := fun g ks k hg gg hgg vs v hv => by
       have hA : Q.ans.contains g = false := by
         cases h' : Q.ans.contains g with
@@ -1212,7 +1266,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       rw [e, hno0 g (hdk hg).2.2.2.1, appsBy_app hg] at hgg
       cases hgg
       obtain ⟨-, j, vs', -, -, -, -, r0, ⟨w, us, n, hw, hus, hvks, hap⟩, hvk⟩ := appBy_some hv
-      exact ⟨k, r0, repKind_mono hBt (hdk hg).2.1, (hAgr hg hw hw hus hus hvks hvks hap).1, hvk⟩ }
+      exact ⟨k, r0, repKind_mono hBt (hdk hg).2.1.1, (hAgr hg hw hw hus hus hvks hvks hap).1, hvk, (hdk hg).2.1.2⟩ }
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hAp hGa hGm hGc => firstOrder_model off hful hO hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat

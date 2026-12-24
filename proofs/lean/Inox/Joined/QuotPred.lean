@@ -72,7 +72,7 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
     (hpt : partialFns Ps = true → S.isPartial = true)
     {f g : Id} {ks : List LK} {tps : List Ty} {o : Option (List Ty)}
     (hL : PredLow Gs G Ps P S f g o ks)
-    (ho : ∀ θ, o = some θ → θ = tps) (hcl : closedTys tps = true)
+    (ho : ∀ θ, o = some θ → θ = tps) (hcl : boundTys S.tenv tps = true)
     {vs vs' : List Value} (hHas : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     (hvrs : VKs S.cmap C ks vs vs' CT)
     {n m : Int} {t : Expr} {env : Env} (hc : fcall Gs O Ps n f tps [] vs = .Ok (.PropV t env))
@@ -141,7 +141,7 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
     (hL : PredLow Gs G Ps P S f g o [k, k])
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
-    (hcl : closedTys tps = true)
+    (hcl : boundTys S.tenv tps = true)
     {x y x' y' : Value} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
     (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
     (htot : ∃ n, (∃ b, call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) ∨
@@ -383,7 +383,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
       FunIn f tparams params body Ps → heldTP (nonRep cs ss) (heldSet fs cs ss) body = true)
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
-    (hcl : closedTys tps = true)
+    (hcl : boundTys S.tenv tps = true)
     {x y x' y' : Value} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
     (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
     (htot : ∃ n, (∃ b, call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) ∨

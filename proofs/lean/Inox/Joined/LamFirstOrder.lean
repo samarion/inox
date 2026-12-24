@@ -53,12 +53,41 @@ variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd
 theorem ApplyLams.tyOk0 (hS : ApplyLams S) (hO : O.Sound) : TyOk0 O S := fun _ he => by
   rw [hS.tenv]; exact tyOk_abs hO _ he
 
-theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : closedTys tps = true) :
+mutual
+/-- A closed type has its type parameters, none, bound in any `Θ`. -/
+theorem boundTy_of_closedTy (Θ : List (Id × Ty)) : ∀ {t : Ty}, closedTy t = true → boundTy Θ t = true
+  | .TypeParameter _, h => by simp [closedTy] at h
+  | .TupleType ts, h => by
+    simp only [closedTy] at h; simp only [boundTy]; exact boundTys_of_closedTys Θ h
+  | .SetType u, h | .BagType u, h => by
+    simp only [closedTy] at h; simp only [boundTy]; exact boundTy_of_closedTy Θ h
+  | .MapType u w, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    simp only [boundTy, boundTy_of_closedTy Θ h.1, boundTy_of_closedTy Θ h.2, Bool.and_self]
+  | .FunctionType ts u, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    simp only [boundTy, boundTys_of_closedTys Θ h.1, boundTy_of_closedTy Θ h.2, Bool.and_self]
+  | .ADTType _ ts, h => by
+    simp only [closedTy] at h; simp only [boundTy]; exact boundTys_of_closedTys Θ h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simpa only [boundTy] using h
+/-- `boundTy_of_closedTy` of each type. -/
+theorem boundTys_of_closedTys (Θ : List (Id × Ty)) : ∀ {ts : List Ty}, closedTys ts = true → boundTys Θ ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [closedTys, Bool.and_eq_true] at h
+    simp only [boundTys, boundTy_of_closedTy Θ h.1, boundTys_of_closedTys Θ h.2, Bool.and_self]
+end
+
+/-- Type arguments whose type parameters are those of the input are themselves at its types. -/
+theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : boundTys S.tenv tps = true) :
     TysAt S.tenv tps tps := by
   have hm : tps.map (Inox.Lowered.tyAt S.tenv) = tps := by
     rw [hS.tenv]
     exact List.map_id'' (fun t => tyAt_free (freeTs_ids S.abs) t) _
-  exact ⟨hm, boundTys_of_closed_map (by rw [hm]; exact hcl)⟩
+  exact ⟨hm, hcl⟩
 
 /-- A signature of `ApplyLams` refines no results of uninterpreted functions. -/
 theorem ApplyLams.refsOk (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=

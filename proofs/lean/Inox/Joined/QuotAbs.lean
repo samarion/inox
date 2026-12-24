@@ -31,7 +31,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 
 mutual
 /-- The type in the query of the values of a kind whose equality is kept, where `nm` names the
-datatypes of the kinds. -/
+datatypes of the kinds, and those of the wrappers of type parameters by their constructors. -/
 def kindLowTy (nm : Id → Id) : LK → Ty
   | .int => .IntegerType
   | .bool => .BooleanType
@@ -40,6 +40,7 @@ def kindLowTy (nm : Id → Id) : LK → Ty
   | .bv s w => .BVType s w
   | .char => .BVType false 16
   | .sbv w => .BVType false w
+  | .wrap w => .ADTType (nm w.2) []
   | .data s => .ADTType (nm s) []
   | .tuple ks => .TupleType (kindLowTys nm ks)
   | .mset _ e => .SetType (kindLowTy nm e)
@@ -55,21 +56,88 @@ theorem kindLowTys_map {nm : Id → Id} : ∀ ks : List LK, kindLowTys nm ks = k
   | [] => rfl
   | k :: ks => by rw [kindLowTys, kindLowTys_map ks]; rfl
 
+mutual
+/-- The constructors of the wrappers of type parameters in a kind, outside of the fields of datatypes. -/
+def wrapsIn : LK → List Id
+  | .wrap w => [w.2]
+  | .tuple ks => wrapsIns ks
+  | .mset _ e => wrapsIn e
+  | .mmap _ _ k w => wrapsIn k ++ wrapsIn w
+  | _ => []
+/-- `wrapsIn` of each kind. -/
+def wrapsIns : List LK → List Id
+  | [] => []
+  | k :: ks => wrapsIn k ++ wrapsIns ks
+end
+
+theorem wrapsIns_eq : ∀ ks : List LK, wrapsIns ks = ks.flatMap wrapsIn
+  | [] => rfl
+  | k :: ks => by rw [wrapsIns, wrapsIns_eq ks]; rfl
+
+/-- The constructor `c` of a wrapper is lowered to the only constructor of the datatype that `nm` names,
+of one field of the integers. -/
+def WrapD (D : List Data) (nm : Id → Id) (c : Id) : Prop :=
+  (∃ d i f, findCtor D c = some (d, i, [(f, .IntegerType)]) ∧ d.name = nm c) ∧
+    ∀ c' d i fs, findCtor D c' = some (d, i, fs) → d.name = nm c → c' = c
+
+/-- `WrapD`, as a check. -/
+def wrapDB (D : List Data) (nm : Id → Id) (c : Id) : Bool :=
+  (match findCtor D c with
+    | some (d, _, [(_, .IntegerType)]) => d.name == nm c
+    | _ => false) && D.all fun d => d.name != nm c || d.ctors.all (·.1 == c)
+
+theorem wrapD_of {D : List Data} {nm : Id → Id} {c : Id} (h : wrapDB D nm c = true) : WrapD D nm c := by
+  simp only [wrapDB, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨h1, h2⟩ := h
+  refine ⟨?_, fun c' d i fs hf hd => ?_⟩
+  · split at h1
+    · next d i f hf => exact ⟨d, i, f, hf, by simpa using h1⟩
+    · cases h1
+  · obtain ⟨hm, hc⟩ := findCtor_spec hf
+    have := h2 d hm
+    simp only [hd, bne_self_eq_false, Bool.false_or, List.all_eq_true, beq_iff_eq] at this
+    exact this _ (List.mem_of_getElem? hc)
+
+/-- The wrappers of the kind are lowered as `WrapD` says. -/
+def WrapsOk (D : List Data) (nm : Id → Id) (k : LK) : Prop := ∀ c ∈ wrapsIn k, WrapD D nm c
+
+/-- `WrapsOk`, as a check. -/
+def wrapsOkB (D : List Data) (nm : Id → Id) (k : LK) : Bool := (wrapsIn k).all (wrapDB D nm)
+
+theorem wrapsOk_of {D : List Data} {nm : Id → Id} {k : LK} (h : wrapsOkB D nm k = true) :
+    WrapsOk D nm k := fun c hc => wrapD_of (List.all_eq_true.mp h c hc)
+
+theorem wrapsOk_tuple {D : List Data} {nm : Id → Id} {ks : List LK} (h : WrapsOk D nm (.tuple ks)) :
+    ∀ k ∈ ks, WrapsOk D nm k := fun k hk c hc =>
+  h c (by rw [wrapsIn, wrapsIns_eq]; exact List.mem_flatMap.mpr ⟨k, hk, hc⟩)
+
+theorem wrapsOk_cons {D : List Data} {nm : Id → Id} {k : LK} {ks : List LK}
+    (h : WrapsOk D nm (.tuple (k :: ks))) : WrapsOk D nm k ∧ WrapsOk D nm (.tuple ks) :=
+  ⟨fun c hc => h c (by simp [wrapsIn, wrapsIns, hc]),
+    fun c hc => h c (by simp only [wrapsIn, wrapsIns] at hc ⊢; exact List.mem_append_right _ hc)⟩
+
+theorem wrapsOk_set {D : List Data} {nm : Id → Id} {A : Option Ty} {e : LK}
+    (h : WrapsOk D nm (.mset A e)) : WrapsOk D nm e := fun c hc => h c (by simpa [wrapsIn] using hc)
+
+theorem wrapsOk_map {D : List Data} {nm : Id → Id} {A B : Option Ty} {k w : LK}
+    (h : WrapsOk D nm (.mmap A B k w)) : WrapsOk D nm k ∧ WrapsOk D nm w :=
+  ⟨fun c hc => h c (by simp [wrapsIn, hc]), fun c hc => h c (by simp [wrapsIn, hc])⟩
+
 /-- The constructors that those of the kinds of `E` are lowered to are of the datatypes that `nm`
 names, of fields of the types of the kinds of the fields. -/
 def KindData (D : List Data) (K : CMap) (E : Id → Bool) (nm : Id → Id) : Prop :=
   ∀ c θ s ks c', K.kinds c θ = some (s, ks) → E s = true → K c θ = some c' →
     ks.all (repKind E) = true ∧
-      ∃ d i fs, findCtor D c' = some (d, i, fs) ∧ d.name = nm s ∧
-        fs.map Prod.snd = ks.map (kindLowTy nm)
+      (∃ d i fs, findCtor D c' = some (d, i, fs) ∧ d.name = nm s ∧
+        fs.map Prod.snd = ks.map (kindLowTy nm)) ∧ ∀ k ∈ ks, WrapsOk D nm k
 
 /-- `KindData` of the entries of a table of kinds. -/
 def kindDataB (D : List Data) (K : Id → List Ty → Option Id) (E : Id → Bool) (nm : Id → Id)
     (tab : List (Id × List Ty × Id × List LK)) : Bool :=
   tab.all fun (c, θ, s, ks) => !E s || match K c θ with
-    | some c' => ks.all (repKind E) && match findCtor D c' with
+    | some c' => ks.all (repKind E) && (match findCtor D c' with
       | some (d, _, fs) => d.name == nm s && tysEqB (fs.map Prod.snd) (ks.map (kindLowTy nm))
-      | none => false
+      | none => false) && ks.all (wrapsOkB D nm)
     | none => true
 
 theorem kindData_of {D : List Data} {K : CMap} {E : Id → Bool} {nm : Id → Id}
@@ -79,8 +147,8 @@ theorem kindData_of {D : List Data} {K : CMap} {E : Id → Bool} {nm : Id → Id
   intro c θ s ks c' hk hs hc
   have := List.all_eq_true.mp h _ (hT _ _ _ _ hk)
   simp only [hs, hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
-  refine ⟨this.1, ?_⟩
-  have h2 := this.2
+  refine ⟨this.1.1, ?_, fun k hk => wrapsOk_of (List.all_eq_true.mp this.2 k hk)⟩
+  have h2 := this.1.2
   split at h2
   · next d i fs hf =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h2
@@ -91,15 +159,17 @@ section
 variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
   {E : Id → Bool} {nm : Id → Id} {T : Id → List Ty}
 
-/-- The query has the type of the kind where this is one of tuples or of sets. -/
+/-- The query has the type of the kind where this is one of tuples or of sets, and its wrappers of
+type parameters (`WrapsOk`). -/
 def PartsOk (D : List Data) (nm : Id → Id) (k : LK) : Prop :=
-  match k with
+  (match k with
   | .tuple _ | .mset _ _ | .mmap _ _ _ _ => FragTy D (kindLowTy nm k)
-  | _ => True
+  | _ => True) ∧ WrapsOk D nm k
 
 omit [FunTyping] in
-theorem partsOk_of_frag {k : LK} (h : FragTy D (kindLowTy nm k)) : PartsOk D nm k := by
-  cases k <;> trivial
+theorem partsOk_of_frag {k : LK} (h : FragTy D (kindLowTy nm k)) (hw : WrapsOk D nm k) :
+    PartsOk D nm k := by
+  cases k <;> first | exact ⟨h, hw⟩ | exact ⟨trivial, hw⟩
 
 /-- The value is of the type in the query of the values of the kind. -/
 def LowTyped (D : List Data) (nm : Id → Id) (k : LK) (w : Value) : Prop := HasV D w (kindLowTy nm k)
@@ -116,7 +186,8 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
   suffices H : ∀ {k : LK} {v : Value}, Has K.kinds ⟨Cd.code, fun _ => True⟩ k v →
       (PartsOk D nm k → repKind E k = true → ∃ w, HasV D w (kindLowTy nm k) ∧ TOwn K C CT k v w) ∧
         ∀ ks vs, k = .tuple ks → v = .TupleV vs → ks.all (repKind E) = true →
-          FragTys D (ks.map (kindLowTy nm)) → ∃ ws, HasVs D ws (ks.map (kindLowTy nm)) ∧
+          FragTys D (ks.map (kindLowTy nm)) → (∀ k ∈ ks, WrapsOk D nm k) →
+            ∃ ws, HasVs D ws (ks.map (kindLowTy nm)) ∧
             TOwns K C CT ks vs ws from fun k v hG hk h => (H h).1 hG hk
   intro k v h
   induction h with
@@ -137,28 +208,35 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
       fun _ _ h => by cases h⟩
   | @sbv w x h =>
     exact ⟨fun _ _ => ⟨.BVV false w x, ⟨rfl, rfl, h⟩, .scalar rfl ⟨_, rfl, rfl, h⟩⟩, fun _ _ h => by cases h⟩
+  | @wrap w i =>
+    refine ⟨fun hT _ => ?_, fun _ _ h => by cases h⟩
+    obtain ⟨⟨d, j, f, hf, hd⟩, -⟩ := hT.2 w.2 (by simp [wrapsIn])
+    exact ⟨.ADTV w.2 [] [.IntV i], ⟨rfl, d, j, _, hf, hd, by simp [HasVs, HasV]⟩,
+      .scalar rfl ⟨i, [], rfl, rfl⟩⟩
   | tupleNil =>
-    refine ⟨fun hT _ => ⟨.TupleV [], ⟨hT, trivial⟩, .tuple .nil⟩, fun ks vs h1 h2 _ _ => ?_⟩
+    refine ⟨fun hT _ => ⟨.TupleV [], ⟨hT.1, trivial⟩, .tuple .nil⟩, fun ks vs h1 h2 _ _ _ => ?_⟩
     cases h1; cases h2
     exact ⟨[], trivial, .nil⟩
   | tupleCons _ _ ih ihr =>
     refine (fun h => ⟨fun hT hk => ?_, h⟩) ?_
-    · intro ks vs h1 h2 hk hF
+    · intro ks vs h1 h2 hk hF hW
       cases h1; cases h2
       simp only [List.all_cons, Bool.and_eq_true] at hk
-      obtain ⟨w, a1, a2⟩ := ih.1 (partsOk_of_frag hF.1) hk.1
-      obtain ⟨ws, b1, b2⟩ := ihr.2 _ _ rfl rfl hk.2 hF.2
+      obtain ⟨w, a1, a2⟩ := ih.1 (partsOk_of_frag hF.1 (hW _ (.head _))) hk.1
+      obtain ⟨ws, b1, b2⟩ := ihr.2 _ _ rfl rfl hk.2 hF.2 fun k hk => hW k (.tail _ hk)
       exact ⟨w :: ws, ⟨a1, b1⟩, .cons a2 b2⟩
-    · have hT : FragTy D (kindLowTy nm (.tuple _)) := hT
+    · have hW := wrapsOk_tuple hT.2
+      have hT : FragTy D (kindLowTy nm (.tuple _)) := hT.1
       have hF := (fragTy_tuple hT).1
       rw [kindLowTys_map] at hF
-      obtain ⟨ws, h1, h2⟩ := h _ _ rfl rfl (repKind_tuple.symm.trans hk) (fragTys_iff.mpr hF)
+      obtain ⟨ws, h1, h2⟩ := h _ _ rfl rfl (repKind_tuple.symm.trans hk) (fragTys_iff.mpr hF) hW
       exact ⟨.TupleV ws, by rw [kindLowTy, kindLowTys_map] at hT ⊢; exact ⟨hT, h1⟩, .tuple h2⟩
   | @mset e A A' xs _ _ _ ih =>
     refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
-    have hT : FragTy D (.SetType (kindLowTy nm e)) := hT
+    have hW := wrapsOk_set hT.2
+    have hT : FragTy D (.SetType (kindLowTy nm e)) := hT.1
     obtain ⟨ws, h⟩ := pm_ex (R := fun x w => HasV D w (kindLowTy nm e) ∧ TOwn K C CT e x w)
-      fun x hx => (ih x hx).1 (partsOk_of_frag hT.1) hk
+      fun x hx => (ih x hx).1 (partsOk_of_frag hT.1 hW) hk
     classical
     let f : Value → Value := fun x' => if h : ∃ x ∈ xs, TOwn K C CT e x x' then h.choose else x'
     have hf : ∀ x' ∈ ws, f x' ∈ xs ∧ TOwn K C CT e (f x') x' := fun x' hx' => by
@@ -171,10 +249,11 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
     exact h
   | @mmap k w A B A' B' xs d hk' _ _ _ _ _ ihk ihw ihd =>
     refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
-    have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT
+    have hW := wrapsOk_map hT.2
+    have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT.1
     simp only [repKind, Bool.and_eq_true] at hk
     have hfo := repKind_foK hk.1
-    obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1) hk.2
+    obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1 hW.2) hk.2
     obtain ⟨xs', h, he⟩ := lowering_maps
       (Rk := fun x x' => HasV D x' (kindLowTy nm k) ∧ Own.VK K C k x x' CT)
       (Rw := fun x x' => HasV D x' (kindLowTy nm w) ∧ Own.VK K C w x x' CT)
@@ -183,8 +262,8 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
       (fun x y x' h he => ⟨h.1, Own.vk_leftD k x y x' h.2 he⟩) ⟨hd1, hd2.vk⟩
       (fun a b m => has_foV hF (hk' a b m) hfo)
       fun a b m =>
-        let ⟨a', a1, a2⟩ := (ihk a b m).1 (partsOk_of_frag hT.1) hk.1
-        let ⟨b', b1, b2⟩ := (ihw a b m).1 (partsOk_of_frag hT.2.1) hk.2
+        let ⟨a', a1, a2⟩ := (ihk a b m).1 (partsOk_of_frag hT.1 hW.1) hk.1
+        let ⟨b', b1, b2⟩ := (ihw a b m).1 (partsOk_of_frag hT.2.1 hW.2) hk.2
         ⟨⟨a', ⟨a1, a2.vk⟩, a2⟩, b', ⟨b1, b2.vk⟩, b2⟩
     classical
     let P : Value → Value → Value × Value → Prop := fun a' b' p =>
@@ -209,14 +288,14 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
   | @data s c tps ks vs hc h hd ih =>
     refine ⟨fun _ hk => ?_, fun _ _ h => by cases h⟩
     obtain ⟨c', hc'⟩ := hK _ _ _ _ hc hk
-    obtain ⟨he, d, i, fs, hf, hnm, hfs⟩ := hD _ _ _ _ _ hc hk hc'
+    obtain ⟨he, ⟨d, i, fs, hf, hnm, hfs⟩, hwk⟩ := hD _ _ _ _ _ hc hk hc'
     have hF : FragTys D (ks.map (kindLowTy nm)) := by
       rw [← hfs, fragTys_iff]
       intro T hT
       obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hT
       obtain ⟨hdm, hcm⟩ := findCtor_spec hf
       exact hDO.fields d hdm _ (List.mem_of_getElem? hcm) f hf'
-    obtain ⟨ws, h1, h2⟩ := ih.2 _ _ rfl rfl he hF
+    obtain ⟨ws, h1, h2⟩ := ih.2 _ _ rfl rfl he hF hwk
     rw [← hfs] at h1
     exact ⟨.ADTV c' [] ws, ⟨rfl, d, i, fs, hf, hnm, h1⟩, .data hc' hc h2⟩
   | _ => exact ⟨fun _ h => by simp [repKind] at h, fun _ _ h => by cases h⟩

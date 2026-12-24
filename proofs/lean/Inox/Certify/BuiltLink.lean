@@ -271,7 +271,7 @@ theorem class_value (H : QuotBase (cmpSorts R.program) O R r L Q es F)
   have hB := H.hyps.kinds.eqOk
   obtain ⟨c2, hc2⟩ := H.hyps.ctors _ _ _ _ hc1 h7
   have hcc : c1 = c := by
-    obtain ⟨-, d, i, fs, g1, g2, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
+    obtain ⟨-, ⟨d, i, fs, g1, g2, -⟩, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
     obtain ⟨hm, p, hp, e⟩ := findCtor_mem g1
     have := h13 d hm (g2.trans h5.symm) p hp
     refine H.lowers.ctors.ctorInj c1 θ1 c θ q.c ?_ h2
@@ -305,7 +305,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
   obtain ⟨rfl, rfl⟩ : s1 = s ∧ k1 = k := by rw [hk] at h1; cases h1; exact ⟨rfl, rfl⟩
   have h1' : (L.sig R).cmap.kinds c θ = some (s1, [k1]) := h1
   have hm' : HasV (dataOf r) m' (kindLowTy (quotData (dataOf r) L) k1) := by
-    obtain ⟨-, d, i, fs, g1, g2, g3⟩ := H.hyps.data _ _ _ _ _ h1' h7 h2
+    obtain ⟨-, ⟨d, i, fs, g1, g2, g3⟩, -⟩ := H.hyps.data _ _ _ _ _ h1' h7 h2
     simp only [HasV] at hm
     obtain ⟨-, d1, i1, fs1, a1, a2, a3⟩ := hm
     rw [g1] at a1; cases a1

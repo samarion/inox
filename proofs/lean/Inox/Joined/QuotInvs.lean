@@ -68,7 +68,7 @@ def invPartsCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
         | .tupd c _ => (findCtor (dataOf r) c).all (·.1.name != d)
         | _ => true
       | _ => true) &&
-    (quotTab R L).all fun (c, θ, s, _) => !es.contains s || quotData (dataOf r) L s != d ||
+    ((quotTab R L).all fun (c, θ, s, _) => !es.contains s || quotData (dataOf r) L s != d ||
       (typedInsts R L es).contains s && (sort_equality R.program c).isNone &&
       match ctorSort R.program c with
       | some s0 => match lookup_sort R.sorts s0 with
@@ -77,7 +77,8 @@ def invPartsCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
             | some (g', [.data s'], kr) => g' == g && s' == s && (kr.eqB .bool || kr.eqB .prim)
             | _ => false
         | _ => false
-      | none => false
+      | none => false) &&
+    L.τ.all fun (_, c) => quotData (dataOf r) L c != d
 
 section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
@@ -96,7 +97,7 @@ theorem invsHold_of_check (hO : O.Sound) (hTW : O.TypingWF R.program) (hQL : L.q
   subst hTd
   have hc := List.all_eq_true.mp hchk _ hm
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨hc1, hc2⟩ := hc
+  obtain ⟨⟨hc1, hc2⟩, hc3⟩ := hc
   -- the part is the lowering of a value of a kept instance
   have hlow : LowInst O R L es F w ∧ HasV (dataOf r) w (.ADTType d []) := by
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
@@ -112,14 +113,26 @@ theorem invsHold_of_check (hO : O.Sound) (hTW : O.TypingWF R.program) (hQL : L.q
         cases e
         simp [hc', hd'] at h2
       · exact h
-    · refine lowOf_part H ⟨k, v, ?_, hv, hvk⟩ hT hw
-      unfold partKind at h1
-      split at h1
-      · exact absurd ⟨_, _, rfl⟩ hk
-      · exact h1
+    · have h1' : repKind es.contains k = true ∧ (wrapsIn k).all (tauWrap L) = true := by
+        unfold partKind at h1
+        split at h1
+        · exact absurd ⟨_, _, rfl⟩ hk
+        · simpa only [Bool.and_eq_true] using h1
+      exact lowOf_part H ⟨k, v, h1'.1, hv, hvk, h1'.2⟩ hT hw
   obtain ⟨hl, hTw⟩ := hlow
   obtain ⟨c', us, d', i', fs', rfl, hc', hd', -⟩ := hasV_data hTw
-  obtain ⟨s, u, hs, hu, huw⟩ := lowOf_data hl
+  rcases lowOf_data hl with ⟨s, u, hs, hu, huw⟩ | ⟨hτ, -⟩
+  swap
+  · -- the datatype of the invariant is that of no wrapper of a type parameter
+    obtain ⟨⟨a, c0⟩, hm', e⟩ := List.any_eq_true.mp hτ
+    simp only [beq_iff_eq] at e
+    subst e
+    obtain ⟨⟨dw, iw, fw, hfw, hdw⟩, -⟩ := H.wraps.data _ hτ
+    rw [hc'] at hfw
+    cases hfw
+    have := hc3 _ hm'
+    simp only [bne_iff_ne, ne_eq] at this
+    exact absurd (hdw.symm.trans hd') this
   obtain ⟨c, θ, vs, c1, tps', tps0, ks, vs', rfl, e, k1, k2, -⟩ := vk_data_inv huw
   cases e
   cases hu with
@@ -127,7 +140,7 @@ theorem invsHold_of_check (hO : O.Sound) (hTW : O.TypingWF R.program) (hQL : L.q
   obtain ⟨-, rfl⟩ := H.hyps.kinds.eqOk _ _ _ _ k2 hs
   obtain ⟨-, rfl⟩ := H.hyps.kinds.eqOk _ _ _ _ hk hs
   have hdn : quotData (dataOf r) L s = d := by
-    obtain ⟨-, d1, i1, fs1, h1, h2, -⟩ := H.hyps.data _ _ _ _ _ k2 hs k1
+    obtain ⟨-, ⟨d1, i1, fs1, h1, h2, -⟩, -⟩ := H.hyps.data _ _ _ _ _ k2 hs k1
     cases hc'.symm.trans h1
     exact h2.symm.trans hd'
   have hin := quotTab_in R L _ _ _ _ hk
@@ -155,7 +168,7 @@ theorem invsHold_of_check (hO : O.Sound) (hTW : O.TypingWF R.program) (hQL : L.q
         have := H.applies
         have := H.selects
         obtain ⟨v1, M, hv1, h7⟩ := call_lowered1 hO hTW hL.first hL.lam hL.constOk hL.merges hAp hL.funs hL.ctors hL.none hsrc hL.inl hL.part
-          hf (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl) h4
+          hf (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl) (boundTys_of_closedTys _ h4)
           (.data hk hvs hd) huw hcall
         refine ⟨M, fun m hm => ?_⟩
         rw [h7 m hm]
