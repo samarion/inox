@@ -2703,7 +2703,7 @@ theorem keys_cover_keyFin {D : List Data} (hD : DataOk D) (hO : O.Sound) {P : Pr
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hb
     exact heq x hx q hq
   obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
-  simp only [keys_cover, ht, count_keyFin (ss := ss) (cs := cs) (K := sort_count ss + 1) hA hk,
+  simp only [keys_cover, ht, count_keyFin (ss := ss) (cs := cs) hA hk,
     append_entries_eq]
   rw [distinct_keys_of hO _ hU (acc := []) (by simp) fun q hq => List.mem_map_of_mem hq]
   simp only [List.map_nil, Result.Ok.injEq, decide_eq_decide]
