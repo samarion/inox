@@ -136,11 +136,28 @@ theorem fnFreeOf_noEq {R : InputRead} {s : Id} (hs : s ∈ fnFreeOf R) :
     | some _ => simp at he
   · cases hs
 
+/-- The equality functions of the sorts of `R` reach no interpretation: the instances of the functions that
+their bodies call, and of those that these call, are all of defined functions, as `guardTyped` asks of guards.
+Evaluation without guards, which starts only at these functions, then calls no interpretation. -/
+def eqPlain (R : InputRead) : Bool :=
+  R.sorts.all fun
+    | .Sort _ _ _ none => true
+    | .Sort _ _ _ (some g) => R.funs.all fun
+      | .FunDef h _ _ _ _ body => h != g || (guardInsts R body).all isInstance
+
+theorem eqPlain_spec {R : InputRead} (h : eqPlain R = true) {s : Id} {tps : List Id} {inv : Option Id} {g : Id}
+    (hs : ADTSort.Sort s tps inv (some g) ∈ R.sorts) {tps' : List Id} {ps : List Id} {pts : List Ty} {r : Ty}
+    {body : Expr} (hf : FunDef.FunDef g tps' ps pts r body ∈ R.funs) : (guardInsts R body).all isInstance = true := by
+  have h1 := List.all_eq_true.1 h _ hs
+  have h2 := List.all_eq_true.1 h1 _ hf
+  simpa using h2
+
 /-- The parameters and the base `B` of the result of the type `T` of the input hold no functions, so that the
 guard is evaluated in an environment without closures. -/
 def guardNoFn (R0 : InputRead) (T : Ty) : Bool :=
   match resTyOf T with
-  | .RefinementType _ B _ => noFnTys (fnFreeOf R0).contains (paramTysOf T) && noFnTy (fnFreeOf R0).contains B
+  | .RefinementType _ B _ => noFnTys (fnFreeOf R0).contains (paramTysOf T) && noFnTy (fnFreeOf R0).contains B &&
+    eqPlain R0
   | _ => false
 
 /-- `guardCheckCore` of the types of an uninterpreted function, whose guard is evaluated in an environment
@@ -375,20 +392,21 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
 functions. -/
 theorem guardCheckAt_noFn {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : guardCheckAt C R0 Re T T' = true) :
     ∃ y B p, resTyOf T = .RefinementType y B p ∧ noFnTys (fnFreeOf R0).contains (paramTysOf T) = true ∧
-      noFnTy (fnFreeOf R0).contains B = true := by
+      noFnTy (fnFreeOf R0).contains B = true ∧ eqPlain R0 = true := by
   unfold guardCheckAt guardNoFn at h
   replace h := (Bool.and_eq_true_iff.1 h).2
   split at h
   · next y B p hr =>
     simp only [Bool.and_eq_true] at h
-    exact ⟨y, B, p, hr, h.1, h.2⟩
+    exact ⟨y, B, p, hr, h.1.1, h.1.2, h.2⟩
   · cases h
 
 /-- Where `guardCheck` holds of `f`, the parameters and the base of the result of its type in the input hold
 no functions. -/
 theorem guardCheck_noFn {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = true) :
     ∃ T y B p, unintTyOf R0 f = some T ∧ resTyOf T = .RefinementType y B p ∧
-      noFnTys (fnFreeOf R0).contains (paramTysOf T) = true ∧ noFnTy (fnFreeOf R0).contains B = true := by
+      noFnTys (fnFreeOf R0).contains (paramTysOf T) = true ∧ noFnTy (fnFreeOf R0).contains B = true ∧
+      eqPlain R0 = true := by
   unfold guardCheck at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨-, h⟩ := h
