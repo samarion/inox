@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ExtraCalls
 public import Inox.Joined.InvFlat
 public import Inox.Joined.HeldIn
+public import Inox.Joined.CodedCheck
 public import Inox.Joined.QuotModel
 public import Inox.Quotient.CallIds
 public import Inox.Quotient.ConstructedTypes
@@ -445,10 +446,13 @@ def InputRead.hasFns (R : InputRead) : Bool := R.hasFnVars || !R.codedLams.isEmp
 
 /-- A dispatcher of the codes of function values in the results of a dispatcher of classes: a dispatcher
 of the link of a function type, whose function values Inox types where functions are partial, at the type
-of the dispatcher and at the type of their results (`Link.lcTyped`). -/
+of the dispatcher and at the type of their results (`Link.lcTyped`). Unless the input has variables of
+functions, the lambdas in the bodies of the functions and of the lambdas that the query may name by codes
+are such lambdas too (`InputRead.codedClosedB`), so that the results of the applications of these hold
+closures of such lambdas only. -/
 def resCodeOk (R : InputRead) (L : Link) (g : Id) : Bool :=
   ((L.sig R).apps g).isSome && (L.appTy R g).any isArrow && L.lcTyped R g &&
-    typedPart R.ctors R.sorts (erase (L.dTy R g))
+    typedPart R.ctors R.sorts (erase (L.dTy R g)) && (R.hasFnVars || R.codedClosedB)
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
 `W`, or of functions, as Inox types them where functions are partial, unless their graphs answer nothing
@@ -488,9 +492,6 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
     | none => false) &&
   ((ctors P).any fun k => (sort_equality P (ctorId k)).isSome) &&
   dispatchTys R L W && (!L.ψ.isEmpty || !R.hasFnVars)
-
-/-- The lambda of the parameters `ps` and the body `b` is one that the query may name by a code. -/
-def InputRead.Coded (R : InputRead) (ps : List Param) (b : Expr) : Prop := R.codes (.Lambda ps b) = true
 
 /-- The solver answers the applications of the function value `v` by their results, where the input `R`
 has variables of functions or `v` is a closure of a lambda that the query may name by a code, as are the
@@ -907,7 +908,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [he0, hcg, ite_true, hg, Bool.and_eq_true, List.all_eq_true] at hx8
     have hrc := hx8.2.2 g' hg'
     simp only [resCodeOk, Bool.and_eq_true, Option.isSome_iff_exists, Option.any_eq_true] at hrc
-    obtain ⟨⟨⟨⟨p', hap'⟩, T, hT, harr⟩, hlc'⟩, htp⟩ := hrc
+    obtain ⟨⟨⟨⟨⟨p', hap'⟩, T, hT, harr⟩, hlc'⟩, htp⟩, -⟩ := hrc
     have hdT : L.dTy R g' = T := by simp only [Link.dTy, hT, Option.getD_some]
     obtain ⟨ts', u', he'⟩ : ∃ ts u, erase (L.dTy R g') = .FunctionType ts u := by
       have h := hlc'
