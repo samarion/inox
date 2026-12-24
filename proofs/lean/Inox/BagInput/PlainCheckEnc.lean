@@ -357,10 +357,10 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (elemCode C i)) = true then erase (elemCode C i)
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.and_false, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -429,10 +429,10 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (elemCode C i)) = true then erase (elemCode C i)
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.and_false, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
