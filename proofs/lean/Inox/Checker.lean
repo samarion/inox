@@ -788,6 +788,11 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
       if isInstance then fail s!"a {kind} rule has no instance"
       let built := (← ruleClauses kind arguments).map testers
       let expected := built.map text
+      -- the definition of a literal that is `true`, such as that of the typing of a function value that
+      -- its producer has checked, defines nothing: it states that the typing holds
+      let kind := if kind == "Define" && (match arguments.one "literal" with
+        | .ok (.atom "true") => true
+        | _ => false) then "Typed" else kind
       let state := { state with applied := state.applied.push (kind, built),
                                 defined := state.defined.push [], made := state.made.push [],
                                 tags := state.tags.push (built.map fun _ => none) }

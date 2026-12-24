@@ -3113,6 +3113,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       -- (the constants of the instances of typings are defined where these are unfolded)
       instanceCopies base eqs lams fresh ((facts.zip (factKinds checked counts ruleTerms
         (fresh ++ fresh0))).filterMap fun (t, k, _) => if k.startsWith "Unfold" then none else some t) else []
+    -- (a symbol that has a definition of its own is no copy)
+    let copies := copies.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) c) _ => !defs.any fun d' => match d' with
+        | .Apply (.Apply (.UOp .eq) c') _ | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c') _) =>
+          c' == c
+        | _ => false
+      | _ => true
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
       addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached)

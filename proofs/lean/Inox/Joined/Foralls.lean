@@ -7898,11 +7898,11 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
   else L
 
 /-- The link that the checks are of (`Link.chooseAs`): where it doesn't link and quantifiers range over
-datatypes at refined type arguments (`richQTys`), the one that reads these with the kinds of their
-fields, if that links. -/
+datatypes at refined type arguments, or variables and functions are of such types (`hasRich`), the
+one that reads these with the kinds of their fields, if that links. -/
 def Link.choose [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
   let L := Link.chooseAs certificate checked R r false
-  if (richQTys R).isEmpty || linkCheck R r L then L else
+  if !hasRich R || linkCheck R r L then L else
   let L' := Link.chooseAs certificate checked R r true
   if linkCheck R r L' then L' else L
 
