@@ -609,6 +609,46 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
     rw [param_types_interpParams_len _ _ (by simp [hlq, hl, paramTysOf_eq, QEquiv.erase_all_length'])] at ht
     exact List.mem_cons_of_mem _ (by rw [paramTysOf_eq]; exact ht)
 
+/-! ### Calls of interpretations -/
+
+/-- **A call of an interpretation is an application of its closure**: where the call has a result, the lookup finds
+an interpretation whose closure, with parameters of any types, has that result at the arguments, with the same fuel. -/
+theorem callInterp_apply {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int} {f : Id} {tps : List Ty}
+    {tenv : List TypeBinding} {xs : List Value} {r : Value}
+    (h : callInterp (O.withAnswers qa) P true n f tps tenv xs = .Ok r) :
+    ∃ f' us ps pts rt body, lookup_interpretation (pIs P) f (erase_all ((O.withAnswers qa).resolve_all tenv tps)) =
+        .Ok (.Interpretation f' us ps pts rt body) ∧
+      ∀ Ts, apply_with O qa P true n (.ClosureV (interpParams ps Ts) body (.Env [] [])) xs = .Ok r := by
+  unfold callInterp at h
+  split at h
+  · cases h
+  next hn =>
+  obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
+  dsimp only at h
+  split at h
+  next f' us ps pts rt body hl =>
+    refine ⟨f', us, ps, pts, rt, body, hl, fun Ts => ?_⟩
+    split at h
+    next bs hbs =>
+      obtain ⟨rfl, hlen⟩ := bind_all_bindsOf hbs
+      refine apply_with_closed_iff.2 ⟨by omega, by rw [param_ids_interpParams]; exact hlen, ?_⟩
+      rw [param_ids_interpParams, Inox.QEquiv.eval_with_eq]
+      exact h
+    all_goals cases h
+  all_goals cases h
+
+/-- **The instance of an uninterpreted function in a table that a program accepts is of the declared signature of the
+interpretation** that the lookup in the program finds. -/
+theorem findInterp_sig {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    {tps Ts : List Ty} {U : Ty} (h : findInterp GT f tps = some (Ts, U)) :
+    ∃ f' us ps pts r body, lookup_interpretation (pIs P) f tps = .Ok (.Interpretation f' us ps pts r body) ∧
+      ps.length = Ts.length ∧ erase_all Ts = erase_all pts ∧ erase U = erase r := by
+  obtain ⟨q, hq, hk, htps, hTU⟩ := findK_some h
+  obtain ⟨-, f', us, ps, pts, r, body, hl, hlen, ⟨hts, hu⟩, -⟩ := hGT.unint hq hk
+  rw [htps] at hl
+  rw [hTU] at hlen hts hu
+  exact ⟨f', us, ps, pts, r, body, hl, hlen, hts, hu⟩
+
 /-! ### The transfer to the guarded interpretations -/
 
 /-- **The guarded interpretations keep what the checker asks of the interpretations**, with the same oracle: they
