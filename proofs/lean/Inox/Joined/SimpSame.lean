@@ -32,7 +32,7 @@ the program compares functions by their values (`ResOk`).
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
-open Inox.Semantics Inox.Simplified Inox.Bridge
+open Inox.Semantics Inox.Simplified Inox.Bridge Follow
 
 /-! ## The steps -/
 
@@ -55,10 +55,43 @@ def eqStep (R : InputRead) (Fs0 : List Fact) (e : Expr) (s : Step) : Expr :=
         revCheck R.ctors R.sorts s.rule Fs t s.result then some s.result else none)
     (fun _ _ _ => true) Fs0 s.pos e).getD e
 
+/-- `t'` for `t`, where `t` type checks and has a value only where `t'` has it, with every assignment of truth
+to the assumptions: by a rule, or by one from `t'` to `t` where `t'` then has a value (`valuedWith`), or by the
+unfolding of a call. -/
+def eqRoot (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
+    (fns : List FunDef) (rule : String) (t' : Expr) (Γ : List (Id × Ty)) (Gs : List Fact) (t : Expr) :
+    Option Expr :=
+  let Fs := ctxFacts Γ ++ Gs.filter isPath
+  let one (a b : Expr) := ruleCheck cs ss rule Fs a b || Inox.Steps.stepCheck rule Fs a b
+  if (tcE cs ss GT [] Γ t).isSome && (one t t' ||
+      one t' t && (revCheck cs ss rule Fs t' t || valuedWith cs ss GT fns false Γ t t') ||
+      (Inox.Steps.Exact.factLit Fs t t' || Inox.Steps.Exact.exactCheck cs Fs t t' || expandCheck Fs t t') ||
+      (unfoldCheck fns t t' || unfoldCheck fns t' t)) then some t' else none
+
+/-- The term `e` where its part at the position `p` is `t'` (`eqRoot`), if its variables are of `Γ` and its
+values hold no function values. -/
+def eqAt (R : InputRead) (Γ : List (Id × Ty)) (rule : String) (p : List Nat) (t t' e : Expr) : Option Expr :=
+  let GT := R.stepGt (.Tuple [e, t, t'])
+  (stepIn R.ctors R.sorts GT [] (eqRoot R.ctors R.sorts GT R.funs rule t') Γ [] p e).bind fun e' =>
+    if (inCtx Γ e && inCtx Γ e') && (tcE R.ctors R.sorts GT [] Γ e').any
+      (sameValTy R.funs R.ctors R.sorts) then some e' else none
+
+/-- `e` after the step `s` at any position of it, if the result has the values of `e` and only these, where the
+variables have values of the types `Γ` (`eqAt`). -/
+def typedStep (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
+  (partAt s.pos e).bind fun t => (eqAt R Γ s.rule s.pos t s.result e).bind fun e' =>
+    if (eqAt R Γ s.rule s.pos s.result t e').any (Inox.Lowered.exprEq 1000 · e) then some e' else none
+
+/-- `e` after the step `s`, if the result has the values of `e` and only these, where the variables have
+values of the types `Γ` and the facts `Fs0` hold. -/
+def bothStep (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (e : Expr) (s : Step) : Expr :=
+  (typedStep R Γ e s).getD (eqStep R Fs0 e s)
+
 /-- The bodies that the steps of the simplifications of the input make of the body `b` of a lambda of
-the parameters `ps`, with the same results where the facts `Fs0` hold, `b` first. -/
-def sameBodies (R : InputRead) (Fs0 : List Fact) (ps : List Param) (b : Expr) : List Expr :=
-  b :: simpBodies R (eqStep R Fs0) [] ps b
+the parameters `ps`, with the same results where its variables have values of the types `Γ` and the facts
+`Fs0` hold, `b` first. -/
+def sameBodies (R : InputRead) (Γ : List (Id × Ty)) (Fs0 : List Fact) (ps : List Param) (b : Expr) : List Expr :=
+  b :: simpBodies R (bothStep R Γ Fs0) [] ps b
 
 section
 variable {O : Oracle}
@@ -129,15 +162,137 @@ theorem eqStep_equiv (hO : O.Sound) {As : Asm} (hA : Inox.FLocal.ALocal As) {R :
       · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩
       · exact Inox.Steps.stepCheck_refines hO hA
 
-theorem sameBodies_equiv (hO : O.Sound) {As : Asm} (hA : Inox.FLocal.ALocal As) {R : InputRead}
-    {Fs0 : List Fact} {ps : List Param} {b c : Expr} (h : c ∈ sameBodies R Fs0 ps b) :
-    Equiv (A := As) O R.program Fs0 b c := by
+/-- `b'` has the values of `b` where the variables have values of the types `Γ` and the facts `Fs` hold, with any
+answers to the questions about assumptions. -/
+def ValsTo (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (Fs : List Fact) (b b' : Expr) : Prop :=
+  ∀ (qa : Question → Bool) (env : Env), CtxH O P Γ env →
+    (∀ m : Int, ∀ f ∈ Fs, f.Holds (A := answerAsm qa P) O P m env) → ∀ (m : Int) (v : Value),
+      eval (O.withAnswers qa) P true m env b = .Ok v → ∃ k, eval (O.withAnswers qa) P true k env b' = .Ok v
+
+theorem ansAsm_answer {P : Program} (qa : Question → Bool) : AnsAsm O P (answerAsm qa P) qa :=
+  fun n env e => (eval_withAnswers_eq qa n env e).symm
+
+theorem eqRoot_part (hO : O.Sound) {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : GTSub P GT) (qa : Question → Bool) {rule : String} {t' : Expr} (Γ : List (Id × Ty)) (Gs : List Fact)
+    (e e' : Expr) (h : eqRoot (pCs P) (pSs P) GT (progFuns P) rule t' Γ Gs e = some e') :
+    PartStep (O.withAnswers qa) P False GT [] Γ Gs e e' := by
+  simp only [eqRoot, Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true] at h
+  obtain ⟨⟨h3, h⟩, rfl⟩ := h
+  have hm : AnsAsm O P (answerAsm qa P) qa := ansAsm_answer qa
+  have hA := answerAsm_local (P := P) qa
+  refine ⟨Option.isSome_iff_exists.1 h3, fun tys vs hσ h0 hB hV hF => ⟨fun m v hv => ?_, fun hS => hS.elim⟩⟩
+  obtain rfl := h0 rfl
+  have hE := evalOk_withAnswers (P := P) hO qa
+  have hV' : CtxW O P Γ vs := fun x T a hx ha => tcv_oracle (hV x T a hx ha)
+  obtain ⟨k, hk⟩ := pathH_facts hm hE hF
+  have hFs : ∀ n, k ≤ n → ∀ f ∈ ctxFacts Γ ++ Gs.filter isPath, f.Holds (A := answerAsm qa P) O P n (.Env [] vs) :=
+    fun n hn f hf => (List.mem_append.1 hf).elim (ctxFacts_hold hB hV' f) (hk n hn f)
+  have hOne : ∀ {a b : Expr}, (ruleCheck (pCs P) (pSs P) rule (ctxFacts Γ ++ Gs.filter isPath) a b ||
+      Inox.Steps.stepCheck rule (ctxFacts Γ ++ Gs.filter isPath) a b) = true →
+      Refines (A := answerAsm qa P) O P (ctxFacts Γ ++ Gs.filter isPath) a b := fun h =>
+    (Bool.or_eq_true _ _ ▸ h).elim (ruleCheck_refines hO (by cases P; exact ⟨_, _, _, _, rfl⟩))
+      (Inox.Steps.stepCheck_refines hO hA)
+  have hEq : Equiv (A := answerAsm qa P) O P (ctxFacts Γ ++ Gs.filter isPath) e t' →
+      ∃ k, eval (O.withAnswers qa) P true k (.Env [] vs) t' = .Ok v := fun h => by
+    have hv := (hE.eval (Int.le_max_left m k) _ _).ok hv
+    rw [← hm, h _ _ (hFs _ (Int.le_max_right _ _)), hm] at hv
+    exact ⟨_, hv⟩
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+  rw [show progFuns P = pFs P by cases P; rfl] at h
+  rcases h with ((h | ⟨h1, h2⟩) | ((h | h) | h)) | (h | h)
+  · have hv := (hE.eval (Int.le_max_left m k) _ _).ok hv
+    rw [← hm] at hv
+    exact ⟨_, by rw [← hm]; exact hOne (Bool.or_eq_true _ _ ▸ h) _ _ _ (hFs _ (Int.le_max_right _ _)) hv⟩
+  · have h1 := hOne (Bool.or_eq_true _ _ ▸ h1)
+    rcases h2 with h2 | h2
+    · refine hEq fun n env hF => (?_ : Equiv (A := answerAsm qa P) O P _ _ _) n env hF |>.symm
+      obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+      exact revCheck_equiv rfl h1 h2
+    · obtain ⟨m0, w, hr⟩ := valuedWith_ok hO hm hGT (by rw [show progFuns P = pFs P by cases P; rfl]; exact h2)
+        hσ hB hV (.inr ⟨m, v, hv⟩)
+      have hw := (hE.eval (Int.le_max_left m0 k) _ _).ok hr
+      rw [← hm] at hw
+      have he := h1 _ _ _ (hFs _ (Int.le_max_right m0 k)) hw
+      rw [hm] at he
+      have h3 := (hE.eval (Int.le_max_left m (max m0 k)) _ _).ok hv
+      rw [(hE.eval (Int.le_max_right m (max m0 k)) _ _).ok he] at h3
+      cases h3
+      exact ⟨m0, hr⟩
+  · exact hEq (Inox.Steps.Exact.factLit_equiv h)
+  · refine hEq ?_
+    obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+    exact Inox.Steps.Exact.exactCheck_equiv h
+  · exact hEq (expandCheck_equiv h)
+  · have hu := unfoldCheck_keeps hO hA h vs m
+    rw [hm, hm] at hu
+    exact ⟨m, hu.ok hv⟩
+  · have hu := unfoldCheck_back hO hA h vs (max m 0) (Int.le_max_right m 0)
+    rw [hm, hm] at hu
+    exact ⟨_, hu.ok ((hE.eval (Int.le_max_left m 0) _ _).ok hv)⟩
+
+theorem eqAt_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e)) {Γ : List (Id × Ty)}
+    {Fs : List Fact} {rule : String} {p : List Nat} {t t' e e' : Expr} (h : eqAt R Γ rule p t t' e = some e') :
+    ValsTo O R.program Γ Fs e e' := by
+  intro qa env hH _ m v hv
+  simp only [eqAt, Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.some.injEq,
+    Bool.and_eq_true] at h
+  obtain ⟨e1, h1, ⟨⟨hi, hi'⟩, hT⟩, rfl⟩ := h
+  obtain ⟨T, hT, hS⟩ : ∃ T, tcE R.ctors R.sorts (R.stepGt (.Tuple [e, t, t'])) [] Γ e1 = some T ∧
+      sameValTy R.funs R.ctors R.sorts T = true := by simpa only [Option.any_eq_true] using hT
+  have hGT := hG (.Tuple [e, t, t'])
+  obtain ⟨vars, rfl, hvs⟩ := id hH
+  have hE := evalOk_withAnswers (P := R.program) hO qa
+  have hm : AnsAsm O R.program (answerAsm qa R.program) qa := ansAsm_answer qa
+  obtain ⟨hB, hV, ha⟩ := ctxH_keep hm hH
+  obtain ⟨GT', hok, hA⟩ := id hGT
+  have run := run_step hE (xr_mono hA (stepIn_xr (eqRoot_part (P := R.program) hO hGT qa) p Γ _ e _ h1)) hok
+    tyAgree_nil (fun _ => rfl) hB hV (fun _ hf => by cases hf) (tcE_mono hA _ _ _ hT)
+  rw [← hm, ha e hi] at hv
+  obtain ⟨N, w, hvw, hN⟩ := (run m).1 v hv
+  have hN := hN N (Int.le_refl _)
+  have ht := tcv_eval_sub hE.rest hE.call N hGT hT hV (fun x _ => hB x) tyAgree_nil hN
+  rw [sameValTy_same (P := R.program) hS hvw ht]
+  exact ⟨N, by rw [← hm, ha _ hi']; exact hN⟩
+
+theorem typedStep_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} {s : Step} (h : typedStep R Γ e s = some e') :
+    ValsTo O R.program Γ Fs e e' ∧ ValsTo O R.program Γ Fs e' e := by
+  simp only [typedStep, Option.bind_eq_some_iff, Option.ite_none_right_eq_some, Option.some.injEq] at h
+  obtain ⟨t, -, e1, h1, h2, rfl⟩ := h
+  obtain ⟨e2, h2, he⟩ : ∃ e2, eqAt R Γ s.rule s.pos s.result t e1 = some e2 ∧
+      Inox.Lowered.exprEq 1000 e2 e = true := by simpa only [Option.any_eq_true] using h2
+  rw [Inox.Lowered.exprEq_eq _ _ _ he] at h2
+  exact ⟨eqAt_vals hO hG h1, eqAt_vals hO hG h2⟩
+
+theorem bothStep_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Γ : List (Id × Ty)} {Fs : List Fact} (e : Expr) (s : Step) :
+    ValsTo O R.program Γ Fs e (bothStep R Γ Fs e s) ∧ ValsTo O R.program Γ Fs (bothStep R Γ Fs e s) e := by
+  unfold bothStep
+  cases h : typedStep R Γ e s with
+  | some e' => exact typedStep_vals hO hG h
+  | none =>
+    have hq : ∀ (qa : Question → Bool) (env : Env), (∀ m : Int, ∀ f ∈ Fs, f.Holds (A := answerAsm qa R.program) O R.program m env) →
+        ∀ m, eval (O.withAnswers qa) R.program true m env e =
+          eval (O.withAnswers qa) R.program true m env (eqStep R Fs e s) := fun qa env hF m => by
+      rw [eval_withAnswers_eq, eval_withAnswers_eq]
+      exact eqStep_equiv hO (answerAsm_local qa) e s _ _ (hF m)
+    exact ⟨fun qa env _ hF m v hv => ⟨m, hq qa env hF m ▸ hv⟩, fun qa env _ hF m v hv => ⟨m, (hq qa env hF m).trans hv⟩⟩
+
+theorem ValsTo.trans {P : Program} {Γ : List (Id × Ty)} {Fs : List Fact} {a b c : Expr}
+    (h1 : ValsTo O P Γ Fs a b) (h2 : ValsTo O P Γ Fs b c) : ValsTo O P Γ Fs a c := fun qa env hH hF m v hv =>
+  let ⟨_, h⟩ := h1 qa env hH hF m v hv
+  h2 qa env hH hF _ v h
+
+theorem sameBodies_vals (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Γ : List (Id × Ty)} {Fs : List Fact} {ps : List Param} {b c : Expr} (h : c ∈ sameBodies R Γ Fs ps b) :
+    ValsTo O R.program Γ Fs b c ∧ ValsTo O R.program Γ Fs c b := by
+  have rf : ∀ e, ValsTo O R.program Γ Fs e e ∧ ValsTo O R.program Γ Fs e e := fun e =>
+    ⟨fun _ _ _ _ m _ hv => ⟨m, hv⟩, fun _ _ _ _ m _ hv => ⟨m, hv⟩⟩
   rcases List.mem_cons.mp h with rfl | h
-  · exact fun _ _ _ => rfl
+  · exact rf _
   · obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
-    exact lamBodySteps_ind (Q := Equiv (A := As) O R.program Fs0)
-      (fun _ _ _ _ => rfl) (fun h1 h2 n env hF => (h1 n env hF).trans (h2 n env hF))
-      (eqStep_equiv hO hA) ss e b
+    exact lamBodySteps_ind (Q := fun a b => ValsTo O R.program Γ Fs a b ∧ ValsTo O R.program Γ Fs b a)
+      rf (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.trans h1.2⟩) (bothStep_vals hO hG) ss e b
 
 end
 
@@ -152,24 +307,46 @@ theorem world_answers {P : Program} {W : Oracle} (h : World O P W) : ∃ qa, W =
   · exact ⟨O.answer, h⟩
   · exact ⟨qa, h⟩
 
-/-- The closures of a lambda and of the lambda of a body that the steps make of its body have the same
-results. -/
-theorem apply_sameBodies (hO : O.Sound) {R : InputRead} {Fs0 : List Fact} {ps : List Param}
-    {b c : Expr} (h : c ∈ sameBodies R Fs0 ps b) {vs : List Binding} {xs : List Value}
+/-- The closure of the lambda of a body that has the values of the body of another has the results of its
+closure. -/
+theorem apply_valsTo (hO : O.Sound) {R : InputRead} {Γ : List (Id × Ty)} {Fs0 : List Fact} {ps : List Param}
+    {b c : Expr} (h : ValsTo O R.program Γ Fs0 b c) {vs : List Binding} {xs : List Value}
+    (hC : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → CtxH O R.program Γ (.Env [] (append_env bx vs)))
     (hE : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → ∀ (As : Asm) (m : Int), ∀ f ∈ Fs0,
       f.Holds (A := As) O R.program m (.Env [] (append_env bx vs)))
-    {W : Oracle} (hW : World O R.program W) (n : Int) :
-    apply W R.program true n (.ClosureV ps b (.Env [] vs)) xs =
-      apply W R.program true n (.ClosureV ps c (.Env [] vs)) xs := by
+    {W : Oracle} (hW : World O R.program W) {n : Int} {r : Value}
+    (hr : apply W R.program true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) :
+    ∃ m, apply W R.program true m (.ClosureV ps c (.Env [] vs)) xs = .Ok r := by
   obtain ⟨qa, rfl⟩ := world_answers hW
-  rw [apply, apply]
-  split
-  · rfl
-  · cases hb : bind_all (param_ids ps) xs with
-    | Ok bx =>
-      simp only [eval_withAnswers_eq]
-      exact sameBodies_equiv hO (answerAsm_local qa) h _ _ (hE bx hb _ _)
-    | _ => rfl
+  rw [apply] at hr
+  split at hr
+  · cases hr
+  next hn =>
+  cases hb : bind_all (param_ids ps) xs with
+  | Ok bx =>
+    simp only [hb] at hr
+    obtain ⟨k, hk⟩ := h qa _ (hC bx hb) (hE bx hb _) _ _ hr
+    refine ⟨max k 0 + 1, ?_⟩
+    rw [apply]
+    split
+    · omega
+    · simp only [hb]
+      exact ((evalOk_withAnswers (P := R.program) hO qa).eval (by omega) _ _).ok hk
+  | _ => simp only [hb] at hr; cases hr
+
+/-- The closures of a lambda and of the lambda of a body that the steps make of its body have the same
+results. -/
+theorem apply_sameBodies (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Γ : List (Id × Ty)} {Fs0 : List Fact} {ps : List Param} {b c : Expr} (h : c ∈ sameBodies R Γ Fs0 ps b)
+    {vs : List Binding} {xs : List Value}
+    (hC : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → CtxH O R.program Γ (.Env [] (append_env bx vs)))
+    (hE : ∀ bx, bind_all (param_ids ps) xs = .Ok bx → ∀ (As : Asm) (m : Int), ∀ f ∈ Fs0,
+      f.Holds (A := As) O R.program m (.Env [] (append_env bx vs)))
+    {W : Oracle} (hW : World O R.program W) (r : Value) :
+    (∃ n, apply W R.program true n (.ClosureV ps b (.Env [] vs)) xs = .Ok r) ↔
+      ∃ n, apply W R.program true n (.ClosureV ps c (.Env [] vs)) xs = .Ok r :=
+  have hv := sameBodies_vals (O := O) hO hG h
+  ⟨fun ⟨_, hr⟩ => apply_valsTo hO hv.1 hC hE hW hr, fun ⟨_, hr⟩ => apply_valsTo hO hv.2 hC hE hW hr⟩
 
 /-- Closures of two lambdas that match, in environments that give the variables that the match pairs
 equivalent values, or none, are equivalent. -/
@@ -267,11 +444,17 @@ of the variables, are of one class, where the results are of a first-order type 
 the match pairs have equivalent values. -/
 theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program)
-    {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {F1 F2 : List Fact} {ps1 ps2 : List Param}
-    {b1 b2 c1 c2 : Expr} (h1 : c1 ∈ sameBodies R F1 ps1 b1) (h2 : c2 ∈ sameBodies R F2 ps2 b2)
+    (hG : ∀ e, GTSub R.program (R.stepGt e))
+    {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {Γ1 Γ2 : List (Id × Ty)} {F1 F2 : List Fact}
+    {ps1 ps2 : List Param} {b1 b2 c1 c2 : Expr} (h1 : c1 ∈ sameBodies R Γ1 F1 ps1 b1)
+    (h2 : c2 ∈ sameBodies R Γ2 F2 ps2 b2)
     {vs1 vs2 : List Binding}
     (f1 : SelfT O R.program (.FunctionType Ts U) (.ClosureV ps1 b1 (.Env [] vs1)))
     (f2 : SelfT O R.program (.FunctionType Ts U) (.ClosureV ps2 b2 (.Env [] vs2)))
+    (hC1 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps1) xs = .Ok bx →
+      CtxH O R.program Γ1 (.Env [] (append_env bx vs1)))
+    (hC2 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps2) xs = .Ok bx →
+      CtxH O R.program Γ2 (.Env [] (append_env bx vs2)))
     (hE1 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps1) xs = .Ok bx →
       ∀ (As : Asm) (m : Int), ∀ f ∈ F1, f.Holds (A := As) O R.program m (.Env [] (append_env bx vs1)))
     (hE2 : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps2) xs = .Ok bx →
@@ -279,14 +462,16 @@ theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.progra
     (hev : Inox.Equivalent.EV (.ClosureV ps1 c1 (.Env [] vs1)) (.ClosureV ps2 c2 (.Env [] vs2))) :
     CSame O R.program (.FunctionType Ts U) (.ClosureV ps1 b1 (.Env [] vs1))
       (.ClosureV ps2 b2 (.Env [] vs2)) := by
+  have b1 := sameBodies_vals (O := O) hO hG h1
+  have b2 := sameBodies_vals (O := O) hO hG h2
   refine csame_of_ev_results hO hTW hU f1 f2.1 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
-  · rw [apply_sameBodies hO h1 (hE1 xs hx) w] at hr
-    refine ⟨n, ?_⟩
-    rw [apply_sameBodies hO h2 (hE2 xs hx) w]
-    exact apply_equiv hO hTW w hev hr
-  · rw [apply_sameBodies hO h2 (hE2 xs hx) w] at hr
-    refine ⟨n, ?_⟩
-    rw [apply_sameBodies hO h1 (hE1 xs hx) w]
-    exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+  · obtain ⟨_, hr⟩ := apply_valsTo hO b1.1 (hC1 xs hx) (hE1 xs hx) w hr
+    obtain ⟨r', hr', he⟩ := apply_equiv hO hTW w hev hr
+    obtain ⟨m, hr'⟩ := apply_valsTo hO b2.2 (hC2 xs hx) (hE2 xs hx) w hr'
+    exact ⟨m, r', hr', he⟩
+  · obtain ⟨_, hr⟩ := apply_valsTo hO b2.1 (hC2 xs hx) (hE2 xs hx) w hr
+    obtain ⟨r', hr', he⟩ := apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+    obtain ⟨m, hr'⟩ := apply_valsTo hO b1.2 (hC1 xs hx) (hE1 xs hx) w hr'
+    exact ⟨m, r', hr', he⟩
 
 end Inox.Joined

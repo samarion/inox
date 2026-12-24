@@ -62,11 +62,14 @@ variable [ByResults] {O : Oracle}
 /-- **The function values of two lambdas, one of whose bodies the steps make another that matches a term**
 (`m1`) that evaluates in `V1` as the body of the other in `V2`, are of one class (`ResOk`). -/
 theorem csame_of_evals (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {F : List Inox.Simplified.Fact} {ps : List Param}
-    {b c m1 m2 : Expr} (hc : c ∈ sameBodies R F ps b) {xs : List IdPair}
+    (hG : ∀ e, GTSub R.program (R.stepGt e)) {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U)
+    {Γ : List (Id × Ty)} {F : List Inox.Simplified.Fact} {ps : List Param}
+    {b c m1 m2 : Expr} (hc : c ∈ sameBodies R Γ F ps b) {xs : List IdPair}
     (hp : pair_expr [] [] [] (.Lambda ps c) (.Lambda ps m1) = some xs) {vs V1 V2 : List Binding}
     (f1 : SelfT O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)))
     (f2 : TCV O R.program (.FunctionType Ts U) (.ClosureV ps m2 (.Env [] V2)))
+    (hC : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps) xs = .Ok bx →
+      CtxH O R.program Γ (.Env [] (append_env bx vs)))
     (hE : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps) xs = .Ok bx →
       ∀ (As : Asm) (m : Int), ∀ f ∈ F, f.Holds (A := As) O R.program m (.Env [] (append_env bx vs)))
     (hv : ∀ x y, IdPair.IdPair x y ∈ xs →
@@ -87,14 +90,14 @@ theorem csame_of_evals (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program
       | Ok bx => exact hap W w xs bx hb _
       | _ => rfl
   refine csame_of_ev_results hO hTW hU f1 f2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
-  · rw [apply_sameBodies hO hc (hE xs hx) w] at hr
+  · obtain ⟨n, hr⟩ := (apply_sameBodies hO hG hc (hC xs hx) (hE xs hx) w r).1 ⟨n, hr⟩
     refine ⟨n, ?_⟩
     rw [← app w n xs]
     exact apply_equiv hO hTW w hev hr
   · rw [← app w n xs] at hr
-    refine ⟨n, ?_⟩
-    rw [apply_sameBodies hO hc (hE xs hx) w]
-    exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+    obtain ⟨r', hr', he⟩ := apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
+    obtain ⟨m, hm⟩ := (apply_sameBodies hO hG hc (hC xs hx) (hE xs hx) w r').2 ⟨n, hr'⟩
+    exact ⟨m, r', hm, he⟩
 
 end
 
@@ -416,7 +419,7 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U))
     (hU : resOkB R Ts U = true)
-    {c : Expr} (hc : c ∈ sameBodies R (s.facts R L Ts) s.ps s.b) {t : Template}
+    {c : Expr} (hc : c ∈ sameBodies R (s.tys R L Ts) (s.facts R L Ts) s.ps s.b) {t : Template}
     (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
   simp only [Template.ok, Bool.and_eq_true] at ht
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨ok1, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hxs⟩, htc⟩ := ht
@@ -551,9 +554,11 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
   rw [Template.pairsOk, List.all_eq_true] at hxs
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s.closure ws)
       ((t.lift s).closure w') := by
-    refine csame_of_evals hO hTW (resOkB_spec hO hEC hTW hR hU) hc (lamPairsOf_eq hxs')
+    refine csame_of_evals hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hO hEC hTW hR hU) hc
+      (lamPairsOf_eq hxs')
       (V1 := cpEnv (t.cps s) v ++ env_vars (capture (.Env [] (s.vars ws)) (.Lambda s.ps s.b)))
       (hdT ▸ hs1) (hdT ▸ hself)
+      (fun ys hys bx hbx => LamSrc.ctxH ok1 (fun p hp => (hws p hp).1.1) hys hbx)
       (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hws p hp).1.1) hys hbx)
       (fun x y hm => ?_) (fun W hW ys bx hbx n => ?_)
     · have h := hxs _ hm
@@ -853,12 +858,6 @@ def lamPairs (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (
     else []
   | _, _ => []
 
-theorem sameBodies_interps (R : InputRead) (is : List Interpretation)
-    (Fs : List Inox.Simplified.Fact) (ps : List Param) (b : Expr) :
-    sameBodies { R with interps := is } Fs ps b = sameBodies R Fs ps b := by
-  have h : eqStep { R with interps := is } Fs = eqStep R Fs := rfl
-  simp only [sameBodies, simpBodies, lamBodySteps_interps, h]
-
 theorem facts_interps (R : InputRead) (is : List Interpretation) (L : Link) (s : LamSrc) :
     s.facts { R with interps := is } L = s.facts R L := by
   funext Ts
@@ -866,10 +865,13 @@ theorem facts_interps (R : InputRead) (is : List Interpretation) (L : Link) (s :
     (L' := L) rfl rfl rfl]
   rfl
 
+theorem tys_interps (R : InputRead) (is : List Interpretation) (L : Link) (s : LamSrc) :
+    s.tys { R with interps := is } L = s.tys R L := rfl
+
 theorem bodies_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     LamSrc.bodies { R with interps := is } L = LamSrc.bodies R L := by
   funext s Ts
-  simp only [LamSrc.bodies, sameBodies_interps, facts_interps]
+  simp only [LamSrc.bodies, sameBodies_interps, facts_interps, tys_interps]
 
 theorem srcPairs_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data) :
     srcPairs { R with interps := is } L D = srcPairs R L D := rfl
@@ -904,7 +906,7 @@ theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     simp only [LamSrc.facts, LamSrc.tys, h4, kindClass_congr h1 h2 h3]
   have hb : LamSrc.bodies R L' = LamSrc.bodies R L := by
     funext s Ts
-    simp only [LamSrc.bodies, hf]
+    simp only [LamSrc.bodies, hf, LamSrc.tys, h4]
   have hl : LamSrc.lifts R L' = LamSrc.lifts R L := by
     have hc : ∀ s Ts U, LamSrc.typedB s R L' Ts U = LamSrc.typedB s R L Ts U := fun s Ts U => by
       simp only [LamSrc.typedB, LamSrc.ctx, h4]

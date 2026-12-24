@@ -25,6 +25,7 @@ public import Inox.Lowered.Split
 public import Inox.Rules.LamCheck
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
+public import Inox.Joined.LamNames
 public import Inox.Joined.ScopedTyping
 public import Inox.Joined.BodySteps
 public import Inox.Joined.InlineBody
@@ -6037,7 +6038,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     let ps := (L.fpk.lookup f).getD [] ++ (capKs.lookup f).getD [] ++ deepKinds f
     if ps.isEmpty then none else some (f, ps) }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
-  -- bind
+  -- bind, or once simplified
   -- (those that functions lift at the types of the instance of the function that has them)
   let lfs := F.lfs.filterMap fun (y, ds, ps, b, _) => if ds.isEmpty then some (y, ps, b) else none
   let lfs := lfs ++ (atInstances R r L (lfs.map fun (y, ps, b) => (y, [], ps, b, []))).map
@@ -6048,7 +6049,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let lr := lr.filter fun (y, ps, b) =>
     (L.lm ++ (L.lc ++ L.lf)).all (fun m => m.1 != y ||
       !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)) &&
-    lrNamed L (y, ps, b)
+    lrNamed R L (y, ps, b)
   let L : Link := { L with lr := L.lr ++ lr }
   let L : Link := { L with wr := resCodesO O R L }
   -- the graphs that the query doesn't call, of types that the link doesn't lower
@@ -6211,18 +6212,6 @@ def failSigOkOnce (r : TermSteps) (L : Link) (s : Sig) : Bool :=
 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem failSigOk_eq_once : @failSigOk = @failSigOkOnce := rfl
-
-/-- The type that the body of the lambda `c` of the link gives a variable `x` that it captures: the
-integers, or the type that `Link.lt` gives it, or, for a function value, which `Link.capG`
-reads at a graph, the function type of its graph, whatever its parameters and result are. -/
-def Link.laTy (L : Link) (R : InputRead) (c x : Id) : Option Ty :=
-  match L.capG R c x with
-  | none => match L.lt.lookup (c, x) with
-    | some T => if L.capTy R T then some T else none
-    | none => some .IntegerType
-  | some g => match L.appTy R g with
-    | some (.FunctionType Ts U) => some (.FunctionType Ts U)
-    | _ => none
 
 /-- A variable `p.1` that the lambda `c` of the link captures, which the variable `p.2` of the query
 passes: a witness or a variable of the input of its type (`Link.ltTy`), a witness of a parameter of

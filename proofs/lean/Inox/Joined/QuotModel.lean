@@ -1258,7 +1258,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
           have hlc0 : L.lc.lookup c = none := (lfCheck_spec ((lamsClosed_spec hlc).2.1 _
             (Inox.Lowered.mem_of_lookup hl)).1).2.2.2.2.2.2.2.2.1
           have hl' : (L.lc.lookup c <|> L.lf.lookup c) = some (ps', b', h') := by rw [hlc0]; exact hl
-          exact lf_graphTy off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (dataOk_of_check hsrc.1.1.1.1) hl hs
+          exact lf_graphTy off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (dataOk_of_check hsrc.1.1.1.1) hl hs
             he.symm (hGl c ps' b' _ (lams_lc hlc hl'))
         have hG1 := (hG0.trans (appsBy_none hg)).trans
           (lamsBy_none (hlams _ fun p hp => by
@@ -1363,7 +1363,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws))) (.Lambda ps b))))) :=
     fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl)), fun _ _ hws =>
-      lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (by rw [hl]; rfl) hws⟩
+      lamBy_link off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (by rw [hl]; rfl) hws⟩
   -- the graph answers the functions that constant maps are lowered to with these maps
   have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
     intro g h
@@ -1440,7 +1440,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
       (srcGraph_call_none E O R F)
-      (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hGl)
+      (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hGl)
       (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
         (fun g hg _ _ v hn => typingSyms_true hsrc0 hg (hGt g hg) hn v) hGmB)
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧
@@ -1524,8 +1524,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       have hl' : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by rw [hlc0]; exact hl
       refine ⟨_, (ansGraph_none (q16 _ (List.mem_append_right _ hm)).2).trans (hGl c ps b _ (lams_lc hlc hl')),
         fun ws vs hws => ?_⟩
-      have e := lamBy_link (Gs := Gs) off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd hl' hws
-      obtain ⟨-, a2, j, hj, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hl' hws e
+      have e := lamBy_link (Gs := Gs) off hO hEC hTW hlc (by rw [hQL]; rfl) hjf hCc hCd hl' hws
+      obtain ⟨-, a2, j, hj, a3⟩ := lcVal_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hl' hws e
       exact ⟨a2, j, e.trans (congrArg _ hj), a3⟩
     lamRuns := fun c ps b g hlk ks k hg vs hcap j hj gg hgg us' a ha => by
       have hA : Q.ans.contains g = false := by
@@ -1657,7 +1657,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     have hA := (q16 _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hl))).2
     rw [ansGraph_none hA, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl))] at e1
     cases e1
-    obtain ⟨a1, a2, j, rfl, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl (by rw [hl]; rfl) e2 e3
+    obtain ⟨a1, a2, j, rfl, a3⟩ := lcVal_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hCd hfl (by rw [hl]; rfl) e2 e3
     exact ⟨a1, a2, j, e4, a3⟩
   exact ⟨vs', { toQuotBase := hBase, vars := ⟨bs, bs', h5, h6, h7.1, h8⟩ },
     fun e he => by

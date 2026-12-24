@@ -21,7 +21,7 @@ import all Inox.FEval
 
 A link that `lamsClosed` accepts names each lambda of `Link.lc` by the code of its closures, and may
 name others by the same constant (`Link.lr`): lambdas of the input that are that of the constant up to
-the names of the variables that they bind (`lrCheck`). The closures of each, in an environment of the
+the names of the variables that they bind, or once simplified (`lrCheck`). The closures of each, in an environment of the
 variables that they capture, have the code of the closure of the lambda of the constant in an
 environment of values of one class with these, at the type of its dispatcher (`lamRen_code`).
 -/
@@ -84,7 +84,7 @@ context of the captured variables, and its closures in an environment `vs1` of t
 bound or it names no type parameter, are function values of the type of the dispatcher of the constant,
 of the code of the closure of the lambda of the constant in an environment `vs2` of values of one class
 with those of `vs1`. -/
-theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program)
     (h : lamsClosed R r L = true) {c : Id} {ps0 ps : List Param} {b0 b : Expr} {g : Id}
     (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
@@ -114,7 +114,7 @@ theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (
   · obtain ⟨hrc, hcodes, -⟩ := hlr _ hmr
     have hl : (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)) = some (ps0, b0, g) := by
       simp only [hlm, List.lookup_nil]; exact hg
-    obtain ⟨-, ha, Ts1, U1, hT1, hwf⟩ := lrCheck_spec hrc hl
+    obtain ⟨-, Ts1, U1, hT1, ha, hwf⟩ := lrCheck_spec hrc hl
     obtain ⟨rfl, rfl⟩ : Ts = Ts1 ∧ U = U1 := by
       have := hT.symm.trans hT1
       simpa using this
@@ -128,9 +128,8 @@ theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (
         rcases hty with rfl | hty
         · exact Inox.Equivalent.eqv_refl _
         · exact ev_lam_tys hty tys [] _)⟩)
-      (.step ⟨CVal.selfT ⟨hf1.1.2, hf1.2⟩, CVal.selfT ⟨hf0.1.2, hf0.2⟩, .inr
-        (Inox.Alpha.lamAlpha_ev ha fun x h1 h0 => (Inox.Canon.lookup_sort_trim h1 vs1).trans
-          (Inox.Canon.lookup_sort_trim h0 vs1).symm)⟩))) hcd, hcodes, hwf⟩
+      (lamAlike_csame hO hEC hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (fun on => (hR on).told) ha (envSame_vals hb hrel)
+        (CVal.selfT ⟨hf1.1.2, hf1.2⟩) (CVal.selfT ⟨hf0.1.2, hf0.2⟩)))) hcd, hcodes, hwf⟩
 
 end
 
