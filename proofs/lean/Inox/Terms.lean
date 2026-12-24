@@ -3839,8 +3839,8 @@ def smtHashD : Nat → SmtTerm → UInt64
   | n + 1, .select x y => mixHash (mixHash 23 (smtHashD n x)) (smtHashD n y)
   | _ + 1, t => hash t.ctorIdx
 
-/-- `smtHashD`, of the top 32 levels. -/
-def smtHash (t : SmtTerm) : UInt64 := smtHashD 32 t
+/-- `smtHashD`, of the top 8 levels, which tell most terms apart. -/
+def smtHash (t : SmtTerm) : UInt64 := smtHashD 8 t
 
 instance : Hashable SmtTerm := ⟨smtHash⟩
 

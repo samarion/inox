@@ -1611,28 +1611,31 @@ def conditions (T : Nodes) : List Nat :=
 /-- The node `f` is true where the values of `s0` hold: once `f` has the value `false`, the search
 finds splits under which propagation gives a node both values, or `lf` accepts the values that
 propagation gives without splitting, or `lc` those that it gives under each value of the conditions
-of conditionals, or of the atoms nearest to `f`. -/
-def entailsAt (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf lc : Vals → Bool) :
-    Bool :=
+of conditionals, or of the atoms nearest to `f`. `lb` is what `lc` reads of the values before the
+splits, once for all of these. -/
+def entailsAt {β : Type} (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf : Vals → Bool)
+    (lb : Vals → β) (lc : β → Vals → Bool) : Bool :=
   let fuel := fuelOf T
   let s := propagate T P fuel s0
   let s1 := propagate T P fuel (s.assign f false)
+  let b : Thunk β := Thunk.mk fun _ => lb s1.V
   boolAt T f &&
     ((match (search T P fuel (nearFirst T P f) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
       | none => false) ||
      (match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
-      | none => false) || lf s1.V || (splitL T P fuel lc (conditions T) s1 32).1 ||
-     (splitL T P fuel lc (nearFirst T P f) s1 64).1)
+      | none => false) || lf s1.V ||
+     (splitL T P fuel (fun V => lc b.get V) (conditions T) s1 32).1 ||
+     (splitL T P fuel (fun V => lc b.get V) (nearFirst T P f) s1 64).1)
 
 theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
     (hT : Wf T) {P : Adj} {s0 : PState} (hs : SoundS M T s0) {f : Nat}
-    {lf lc : Vals → Bool}
+    {β : Type} {lf : Vals → Bool} {lb : Vals → β} {lc : β → Vals → Bool}
     (hlf : ∀ V, SoundV M T V → lf V = true →
       __smtx_model_eval M (termAt T f) = SmtValue.Boolean true)
-    (hlc : ∀ V, SoundV M T V → lc V = true → False)
-    (h : entailsAt T P s0 f lf lc = true) :
+    (hlc : ∀ V0 V, SoundV M T V0 → SoundV M T V → lc (lb V0) V = true → False)
+    (h : entailsAt T P s0 f lf lb lc = true) :
     __smtx_model_eval M (termAt T f) = SmtValue.Boolean true := by
   simp only [entailsAt, Bool.and_eq_true, Bool.or_eq_true] at h
   obtain ⟨hb, hm⟩ := h
@@ -1651,28 +1654,31 @@ theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
   all_goals
     obtain ⟨b, hb'⟩ := eval_bool hty hwf (bool_typeof hT f hb)
     cases b
-    · exact (splitL_sound hty hwf hT P _ hlc _ (propagate_sound hty hwf hT P _
-        (assign_sound (propagate_sound hty hwf hT P _ hs) hb')) hm).elim
+    · have hs1 := propagate_sound hty hwf hT P (fuelOf T)
+        (assign_sound (propagate_sound hty hwf hT P (fuelOf T) hs) hb')
+      exact (splitL_sound hty hwf hT P _ (fun V => hlc _ V hs1.1) _ hs1 hm).elim
     · exact hb'
 
 /-- The term `φ` is true where the clauses and the literals of the cache hold: its subterms are
 added to the table, and `entailsAt` accepts its node, with what `lf` and `lc` accept from the table
 and the values of its nodes. -/
-def RCache.entails (c : RCache) (lf lc : Nodes → Vals → Bool) (φ : SmtTerm) : Bool :=
+def RCache.entails {β : Type} (c : RCache) (lf : Nodes → Vals → Bool) (lb : Nodes → Vals → β)
+    (lc : Nodes → β → Vals → Bool) (φ : SmtTerm) : Bool :=
   let r := c.B.add φ
   let n := c.B.nodes.size
   let X := r.1.nodes.extract n r.1.nodes.size
   c.ok && okFrom (c.B.nodes ++ X) n && smtBEq.beq (termAt (c.B.nodes ++ X) r.2) φ &&
     decide (c.s.V.size = n) &&
     entailsAt (c.B.nodes ++ X) ⟨addParents (c.B.nodes ++ X) n c.P.P, r.1.excl⟩ (extState c.s n X.size) r.2
-      (lf (c.B.nodes ++ X)) (lc (c.B.nodes ++ X))
+      (lf (c.B.nodes ++ X)) (lb (c.B.nodes ++ X)) (lc (c.B.nodes ++ X))
 
 theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {c : RCache}
-    (hc : c.Sound M) {φ : SmtTerm} {lf lc : Nodes → Vals → Bool}
+    (hc : c.Sound M) {φ : SmtTerm} {β : Type} {lf : Nodes → Vals → Bool} {lb : Nodes → Vals → β}
+    {lc : Nodes → β → Vals → Bool}
     (hlf : c.ok = true → ∀ T V, SoundV M T V → lf T V = true →
       __smtx_model_eval M φ = SmtValue.Boolean true)
-    (hlc : ∀ T V, SoundV M T V → lc T V = true → False)
-    (h : c.entails lf lc φ = true) :
+    (hlc : ∀ T V0 V, SoundV M T V0 → SoundV M T V → lc T (lb T V0) V = true → False)
+    (h : c.entails lf lb lc φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold RCache.entails at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
