@@ -24,8 +24,11 @@ not equal (`veq`) are no more than the count, whatever the cap (`typed_count`):
 
 This holds of the Booleans, the unit, the characters, the rounding modes, the bit vectors, the
 floating-point numbers of every format (with their canonical NaN), and of the tuples, sets and maps
-of such types and of the datatypes whose sorts have no equality, at every depth up to that at which
-`keys_cover` counts the keys of maps (`unfold_count ss + 1`). Above that depth it fails for maps:
+of such types and of the datatypes whose sorts have no equality. `count_upto` counts no other type,
+and no datatype whose sort has an equality, nor a type that holds one. It holds in programs whose
+sorts have constructors (`SortsInhabited`, checked by `sortsInhabitedB`), at every depth up to that
+at which `keys_cover` counts the keys of maps (`unfold_count ss + 1`). `keyBound_typed` and
+`keysInf_or_keyBound` give it as `Encoded.KeyBound`. Above that depth it fails for maps:
 with one sort `Option[T] = None | Some(T)`, `Map[Option[Option[Option[Unit]]], Bool]` counts 16
 values at the depth 3, but `keys_cover` counts its keys at the depth 2, finds no count, and so
 compares the defaults of every two maps: 32 maps are pairwise distinct.
@@ -1101,6 +1104,23 @@ theorem typed_count_le (hO : O.Sound) (hS : SortsInhabited ss cs) {k c m : Int} 
   rw [hcn c hc] at h
   cases h
   unfold Semantics.min; split <;> split <;> omega
+
+
+/-- The bound in the form of `Encoded.KeyBound`, for values of a kind that are values of the erased
+type of keys. -/
+theorem keyBound_typed (hO : O.Sound) (hS : SortsInhabited ss cs) {K : Value → Prop} {t : Ty}
+    (hK : ∀ v, K v → Typed ss cs (erase t) v) {c0 m : Int}
+    (h : count_upto ss cs (unfold_count ss + 1) c0 (erase t) = some m) : Encoded.KeyBound O PP K t := by
+  obtain ⟨n, -, hc, -, hb⟩ := typed_count hO hS (Int.le_refl _) h
+  exact ⟨n, hc, fun L hL hp => hb L (fun x hx => hK x (hL x hx)) hp⟩
+
+/-- The program counts a type of keys as infinite, or as no fewer values than those of a kind that
+are values of the erased type and pairwise not equal. -/
+theorem keysInf_or_keyBound (hO : O.Sound) (hS : SortsInhabited ss cs) {K : Value → Prop} {t : Ty}
+    (hK : ∀ v, K v → Typed ss cs (erase t) v) : keysInf PP t = true ∨ Encoded.KeyBound O PP K t := by
+  cases h : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
+  | none => exact .inl (by simp [keysInf, h])
+  | some m => exact .inr (keyBound_typed hO hS hK h)
 
 end
 end Inox.ValueCount
