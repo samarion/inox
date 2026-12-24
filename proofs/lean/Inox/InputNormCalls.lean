@@ -78,7 +78,7 @@ def BodiesAt (f : Expr → Expr) (Good : Expr → Prop) (As As' : Asm) (O : Orac
     (fuel : Int) : Prop :=
   ∀ b, Good b → SimAt f Good As As' O P fuel b (f b)
 
-theorem app_at (hb : BodiesAt f Good As As' O P (fuel - 1)) : AppAt f Good As As' O P fuel := by
+theorem app_at (hb : 0 < fuel → BodiesAt f Good As As' O P (fuel - 1)) : AppAt f Good As As' O P fuel := by
   intro g vs r hg hvs h
   cases g with
   | ClosureV ps b env =>
@@ -91,13 +91,13 @@ theorem app_at (hb : BodiesAt f Good As As' O P (fuel - 1)) : AppAt f Good As As
       simp only [hf, ↓reduceDIte] at h ⊢
       rcases e : bind_all (param_ids ps) vs with bs | _ | _ <;> simp only [e] at h <;> try cases h
       have he : WFEnv Good (Env.Env tys (append_env bs vars)) := wf_append (wf_bind_all hvs e) ge
-      obtain ⟨w, e2⟩ := hb b gb _ r he h
+      obtain ⟨w, e2⟩ := hb (by omega) b gb _ r he h
       refine ⟨w, ?_⟩
       simp only [normV, normEnv, fapplyA, hf, ↓reduceDIte, bind_all_ok e]
       simpa only [normEnv, normBinds_append] using e2
   | _ => simp only [fapplyA] at h; cases h
 
-theorem call_at (hP : GoodP Good P) (hb : BodiesAt f Good As As' O P (fuel - 1)) :
+theorem call_at (hP : GoodP Good P) (hb : 0 < fuel → BodiesAt f Good As As' O P (fuel - 1)) :
     CallAt f Good As As' O P fuel := by
   intro g tps tenv vs r hvs h
   cases P with
@@ -114,13 +114,13 @@ theorem call_at (hP : GoodP Good P) (hb : BodiesAt f Good As As' O P (fuel - 1))
       simp only [normFD] at h ⊢
       rcases e2 : bind_all params vs with bs | _ | _ <;> simp only [e2] at h <;> try cases h
       have gb : Good body := hP.1 _ hm
-      obtain ⟨w, e3⟩ := hb body gb (.Env _ bs) r (wf_bind_all hvs e2) h
+      obtain ⟨w, e3⟩ := hb (by omega) body gb (.Env _ bs) r (wf_bind_all hvs e2) h
       refine ⟨w, ?_⟩
       simp only [bind_all_ok e2]
       simpa only [normEnv, normP] using e3
 
 theorem scong_UninterpretedCall {g : Id} {tps : List Ty} {as as' : List Expr} (hP : GoodP Good P)
-    (hb : BodiesAt f Good As As' O P (fuel - 1)) (hs : SimsAt f Good As As' O P fuel as as') :
+    (hb : 0 < fuel → BodiesAt f Good As As' O P (fuel - 1)) (hs : SimsAt f Good As As' O P fuel as as') :
     SimAt f Good As As' O P fuel (.UninterpretedCall g tps as) (.UninterpretedCall g tps as') := by
   intro env v he h
   rw [fevalA] at h ⊢
@@ -145,7 +145,7 @@ theorem scong_UninterpretedCall {g : Id} {tps : List Ty} {as as' : List Expr} (h
       simp only [normI] at h ⊢
       rcases e3 : bind_all params ws with bs | _ | _ <;> simp only [e3] at h <;> try cases h
       have gb : Good body := hP.2 _ hm
-      obtain ⟨w', e4⟩ := hb body gb (.Env [] bs) v (wf_bind_all w e3) h
+      obtain ⟨w', e4⟩ := hb (by omega) body gb (.Env [] bs) v (wf_bind_all w e3) h
       refine ⟨w', ?_⟩
       simp only [bind_all_ok e3]
       simpa only [normEnv, normP] using e4
@@ -179,4 +179,17 @@ theorem scong_propForm {e : Expr} (h : PropForm e) (h' : PropForm (f e)) (hg : G
   scong_prop (eval_propForm h) (eval_propForm h') hg hfv
 
 end
+
+/-- Good bodies are simulated at every fuel, where at each fuel they are simulated when they are
+at the fuels below. -/
+theorem bodies_all {f : Expr → Expr} {Good : Expr → Prop} {As As' : Asm} {O : Oracle}
+    {P : Program}
+    (step : ∀ n : Int, (0 < n → BodiesAt f Good As As' O P (n - 1)) → BodiesAt f Good As As' O P n) :
+    ∀ n, BodiesAt f Good As As' O P n := by
+  suffices h : ∀ k : Nat, ∀ n : Int, n.toNat = k → BodiesAt f Good As As' O P n from
+    fun n => h _ n rfl
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ih => exact fun n hn => step n fun hp => ih _ (by omega) _ rfl
+
 end Inox.InputNorm
