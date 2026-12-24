@@ -143,7 +143,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hΓk := fun y ky (hy : Γ.lookup y = some ky) => foCheck_sound (h2 _ (mem_of_lookup' hy))
   exact refinedIn_of (S := C.sig.noPreds.sig) (S' := (C.sig.low C.low C.lowAt).sig) hlow hSo
     hFl rfl ⟨⟨A, hA, hk, hk'⟩, hΓk, false, encodesCheck_sound h3⟩ hT vars vars'
-    (relEnv_ctors (S := C.sig.noPreds.sig.under C.sig.sig) (S' := C.sig.noPreds.sig) rfl rfl rfl hΓk hΓ)
+    (relEnv_ctors (S := C.sig.noPreds.sig.under C.sig.sig) (S' := C.sig.noPreds.sig) rfl rfl rfl rfl hΓk hΓ)
     ((rel_under_iff (S := C.sig.noPreds.sig) (S' := C.sig.sig) hA hk).2 hv)
 
 /-- The signature `CSig.bare` is `Sig.bare` with its functions. -/
