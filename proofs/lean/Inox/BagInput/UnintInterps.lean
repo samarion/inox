@@ -516,7 +516,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     encTy C.names (erase (resTyOf T)), ?_⟩, fun b0 ks k hb0 hks he => ?_⟩
   · show lookup_interpretation Re.interps g [] = _
     rw [hi, allInterps, lookup_interpretation_append]
-    · exact lookup_encInterpsG (by simp only [encInterpG, hg, Option.map_some]) hm
+    · exact lookup_guardedInterps (by simp only [guardedInterp, hg, Option.map_some]) hm
     · rintro g' us' ps' _ _ b' hm rfl
       rcases List.mem_append.1 hm with hm | hm
       · simpa using hck.1.2.1 _ hm
@@ -776,7 +776,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     exact ⟨ps, pts, r, guardedBody C R0 Re u.1 ps (inBody R0 u.1) b', by
       rw [hi]
       exact List.mem_append_right _ (List.mem_filterMap.2 ⟨u, hu, by
-        simp only [encInterpG, he, Option.map_some]⟩)⟩
+        simp only [guardedInterp, he, Option.map_some]⟩)⟩
   · rw [hi] at hmi
     rcases List.mem_append.1 hmi with hmi | hmi
     on_goal 1 => rcases List.mem_append.1 hmi with hmi | hmi
@@ -793,7 +793,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         exact mergeAdm_encoded hO (hTWF _) (hTWF _) hok hel hfit.1 hfc (mergeFit_of hO hK) (mergeFit_of hO hV)
           (fun _ _ => merge_not_held (Q := Re.program) hK) (fun _ _ => merge_not_held (Q := Re.program) hV)
     · obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
-      obtain ⟨g, tps, ps', pts', r', b0, hen, hei⟩ := encInterpG_spec he
+      obtain ⟨g, tps, ps', pts', r', b0, hen, hei⟩ := guardedInterp_spec he
       simp only [Interpretation.Interpretation.injEq] at hei
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
       obtain ⟨rfl, rfl, -⟩ := encInterp_spec hen

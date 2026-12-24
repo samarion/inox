@@ -106,7 +106,7 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     have h := pure_addedInterps hm hd (P := Re.program)
     exact ⟨h.1, fun hl => absurd hl h.2⟩
   · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
-    obtain ⟨_, _, _, _, _, b1, hen, hei⟩ := encInterpG_spec he
+    obtain ⟨_, _, _, _, _, b1, hen, hei⟩ := guardedInterp_spec he
     simp only [Interpretation.Interpretation.injEq] at hei
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
     obtain ⟨rfl, rfl, T, k, us0, pts0, r0, b, hT, hl, rfl, rfl, rfl⟩ := encInterp_spec hen

@@ -48,7 +48,7 @@ theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = al
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hg
     exact hg
   · obtain ⟨⟨u, ut⟩, hmu, hu'⟩ := List.mem_filterMap.1 hm
-    obtain ⟨_, _, _, _, _, _, hen, hei⟩ := encInterpG_spec hu'
+    obtain ⟨_, _, _, _, _, _, hen, hei⟩ := guardedInterp_spec hu'
     simp only [Interpretation.Interpretation.injEq] at hei
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
     obtain ⟨rfl, -⟩ := encInterp_spec hen

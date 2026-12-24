@@ -90,7 +90,7 @@ theorem guardedBody_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Inte
 /-- The interpretations of the encoded input don't depend on its own interpretations. -/
 theorem allInterps_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) :
     allInterps C R0 { Re with interps := js } = allInterps C R0 Re := by
-  unfold allInterps encInterpsG encInterpG
+  unfold allInterps guardedInterps guardedInterp
   simp only [guardedBody_interps_r]
   rfl
 

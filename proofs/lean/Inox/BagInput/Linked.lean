@@ -226,7 +226,7 @@ theorem encSigs_of_mem {C : Coverage} {R0 Re : InputRead} (hud : unintDeclCheck 
   · exact ⟨_, _, List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩), (erase_all_erase_all _).symm,
       (erase_erase _).symm⟩
   · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
-    obtain ⟨_, _, _, _, _, _, hen, hei⟩ := encInterpG_spec he
+    obtain ⟨_, _, _, _, _, _, hen, hei⟩ := guardedInterp_spec he
     simp only [Interpretation.Interpretation.injEq] at hei
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
     obtain ⟨rfl, rfl, T, _, _, _, _, _, hT, -, rfl, rfl, -⟩ := encInterp_spec hen
