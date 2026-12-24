@@ -92,7 +92,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     rw [env_types, Inox.Bridge.resolve_empty hO] at had
     refine decide_eq_true ⟨_, k, _, hm0, e, had, fun _ => hty, ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
-      have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hfc).1).2 _ hm
+      have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
       simp only [Bool.and_eq_true, fnKindIn] at hki
       obtain ⟨-, hki⟩ := hki
       split at hki

@@ -130,16 +130,9 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hLS : LC.Subst C R0 Re := LC.subst_of_check hb hpf hef
     (within_of_rel (interped_in hud hid hEn) hli)
     (within_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF) hle) hli hle hlq hlt
-  have hnd : C.sig.drop = none := by
-    have h' := hfc
-    simp only [fnsForwardCheck, Bool.and_eq_true, Option.isNone_iff_eq_none] at h'
-    exact h'.1.1
-  have hsd : (sigOf C).drop = none := by
-    show C.sig.drop.map Prod.snd = none
-    rw [hnd]; rfl
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO (hTW _) hok h hi' hc hfc
-    hfd hfit hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) (by rw [hsd]; rfl)
-    (fun d hd => by rw [hsd] at hd; cases hd) hb hpf hef
+    hfd hfit hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
+    (fun _ _ _ => rfl) hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL hgt
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)

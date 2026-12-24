@@ -64,10 +64,9 @@ theorem admissible_of_encChk {O : Oracle} {R0 Re : InputRead} {N : Bags.Names}
 
 /-- What `fnsForward_of` takes of the types of functions of the coverage: they are types of
 functions, of the kinds that `K_of C` gives them. The elements of bags of the type of a type
-parameter are of the kind of its values. The encodings of functions don't yet drop the keys of multiplicity 0
-from their bags. -/
+parameter are of the kind of its values. -/
 def fnsForwardCheck (C : Coverage) : Bool :=
-  C.sig.drop.isNone && (C.fnKinds.all fun p => (match p.1 with | .FunctionType _ _ => true | _ => false) && fnKindIn C p) &&
+  (C.fnKinds.all fun p => (match p.1 with | .FunctionType _ _ => true | _ => false) && fnKindIn C p) &&
     C.elems.all fun p => match p.2 with
       | .TypeParameter a => kindEq (elemKindAt C.sig p.1) (.other a)
       | _ => true
@@ -112,7 +111,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2
   intro t k hm he f hf
-  have hfk := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hfc).1).2 _ hm
+  have hfk := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
   simp only [Bool.and_eq_true] at hfk
   obtain ⟨hft, hki⟩ := hfk
   have hdt : declared_type R0.sorts t = true := List.all_eq_true.1 hfd _ hm
