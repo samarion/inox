@@ -151,7 +151,9 @@ their lambdas. -/
 theorem keepsAdmitted_of_lists {O : Oracle} (hO : O.Sound) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P)) {P : Program} (hAL : O.AdmitsListed P) (hG : GenericBodies P) (hcl : closedTC P = true)
     (hIP : InterpsPure P) : KeepsAdmitted O P :=
-  keepsAdmitted_lamsListed hO (hTW P) (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h) (noOpaque_of_typingWF (hTW P)).ev (hLL P) (genSig_spec hG) hcl hIP
+  keepsAdmitted_lamsListed hO (hTW P) (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h).joined.orOpaque
+    (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h).joined.ev (noOpaque_of_typingWF (hTW P)).ev (hLL P)
+    (genSig_spec hG) hcl hIP
 
 /-- A program that the input of the certificate gives, with any interpretations of its uninterpreted
 functions: that of the input, or that of the input with its bags encoded. -/

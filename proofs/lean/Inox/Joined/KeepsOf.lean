@@ -57,10 +57,10 @@ theorem keeps_of_admissible (hO : O.Sound) (hTW : O.Answered) (hD : DistinctEv O
 /-- `KeepsAdmitted` of a sound oracle that admits the closures that check and lists the lambdas of the
 program, for a program whose bodies type check generically, whose type check is closed, and whose
 interpretations have pure bodies. -/
-theorem keepsAdmitted_lamsListed {S : USig} (hO : O.Sound) (hTW : O.Answered) (hA : AdmitsChecked O P)
-    (hOe : OpaqueEv O P) (hLL : LamsListed O P S) (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) :
+theorem keepsAdmitted_lamsListed {S : USig} (hO : O.Sound) (hTW : O.Answered) (hA : AdmitsOrOpaque O P)
+    (hAe : AdmittedEv O P) (hOe : OpaqueEv O P) (hLL : LamsListed O P S) (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) :
     KeepsAdmitted O P :=
-  keepsAdmitted_of_checked hO hTW hA hOe (collsOk_admitted hO)
+  keepsAdmitted_of_checked hO hTW hA hAe hOe (collsOk_admitted hO)
     (evalAdmits_admitted_of hA (evalAdmits_lamsListed hO.toSoundRest
       (distinctEv_of_respecting hO.toSoundRest hTW.respecting) hLL hG hcl hIP))
 

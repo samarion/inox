@@ -88,7 +88,7 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     fun x T hT hx => (hd _ (mem_of_ibVarTy hT)).resolve_left (by simp [hx])
   rcases hcl with rfl | hcl
   · cases hT.1 rfl
-    exact hAd _ _ _ _ hp
+    exact hAd.cloAsk hp
       (admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd hdecl hval)
   obtain ⟨hn1, hn2⟩ := noTyLam_noTy hcl
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
@@ -96,7 +96,8 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]
   rw [hps σ, tcE_noTyParams σ hn2, ← hps []] at hb
   rw [hps σ, ← hps []]
-  refine .inl (hE (.FunctionType _ _) _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs) (hAd _ _ _ _ hp ?_))
+  refine (hAd.cloAsk hp ?_).imp (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))
+    (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))
   exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd hdecl hval
 
 /-- `lamsOk_of_pure`, where the oracle admits each closure that type checks. -/

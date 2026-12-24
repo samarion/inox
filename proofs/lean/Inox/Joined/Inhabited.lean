@@ -224,7 +224,8 @@ theorem tcad_captured (hO : O.Sound) (hR : DistinctEv O P) {Ts : List Ty} {U : T
     (hC : admissible O P (O.lambdas P) (.FunctionType Ts U)
         (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])) = true →
       admitted O P (.FunctionType Ts U)
-        (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])) = true)
+        (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])) = true ∨
+      O.Opaque P (erase_all Ts) (erase U) (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])))
     (hU : declared_type (pSs P) (erase U) = true) (h : TCV O P (erase U) v) :
     TCV O P (.FunctionType (erase_all Ts) (erase U))
       (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])) := by
@@ -274,8 +275,15 @@ theorem tcad_captured (hO : O.Sound) (hR : DistinctEv O P) {Ts : List Ty} {U : T
   have ha : admissible O P (O.lambdas P) (.FunctionType Ts U)
       (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])) = true := by
     unfold admissible at ha ⊢; rw [← he]; exact ha
-  have ha := (admitted_erase he).trans (hC ha)
-  have := TCVA.clo (hA := ⟨.inl ha⟩) [] gtOk_nil [] [(constVar, U)] hb' hbd hval tyAgree_nil
+  have hA : CloAsk (.admitted O P) (erase_all ((param_types (constParams Ts)).map
+      (esubst fun x => List.lookup x []))) (erase (erase U))
+      (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])) := by
+    rw [hps, erase_erase]
+    exact (hC ha).imp
+      (fun h => (admitted_erase (by simp only [erase, erase_erase, erase_all_erase_all])).trans h)
+      fun ho => opaqueAsk_opaqueTy.2
+        ⟨(Inox.QEquiv.admissible_erase (by simp only [erase, erase_erase, erase_all_erase_all])).trans ha, ho⟩
+  have := TCVA.clo (hA := ⟨hA⟩) [] gtOk_nil [] [(constVar, U)] hb' hbd hval tyAgree_nil
   rwa [hps, erase_erase] at this
 
 /-- A constant function of a value that the semantics admits is one that it admits. -/
@@ -284,7 +292,7 @@ theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P)
     (hU : declared_type (pSs P) (erase U) = true) (h : TCV O P (erase U) v) :
     TCV O P (.FunctionType (erase_all Ts) (erase U)) (constV Ts v) :=
   tcad_captured hO hR (fun Γ h => by simp only [tcE]; rw [h]; rfl) (by simp [pure_expr])
-    (fun x hx => by simpa only [occurs_free, decide_eq_true_eq] using hx) (hC.const _ _ _ hv) hU h
+    (fun x hx => by simpa only [occurs_free, decide_eq_true_eq] using hx) (fun h => .inl (hC.const _ _ _ hv h)) hU h
 
 /-- A function of `neverV` that captures a value that the semantics admits is one that it admits. -/
 theorem tcad_neverV (hO : O.Sound) (hR : DistinctEv O P)
@@ -293,7 +301,7 @@ theorem tcad_neverV (hO : O.Sound) (hR : DistinctEv O P)
     TCV O P (.FunctionType (erase_all Ts) (erase U)) (neverV Ts v) :=
   tcad_captured hO hR (fun Γ h => by simp only [tcE, isTy]; rw [h]; rfl) (by simp [pure_expr])
     (fun x hx => by
-      simpa only [occurs_free, Bool.false_or, decide_eq_true_eq] using hx) (hC.never _ _ _ hv) hU h
+      simpa only [occurs_free, Bool.false_or, decide_eq_true_eq] using hx) (fun h => .inl (hC.never _ _ _ hv h)) hU h
 
 theorem apply_neverV {qa : Question → Bool} {fuel : Int} {Ts : List Ty} {v r : Value}
     {vs : List Value} : apply_with O qa P true fuel (neverV Ts v) vs ≠ .Ok r := by
@@ -533,7 +541,7 @@ theorem inhabR_constV (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) 
           Bool.or_true, Bool.and_self]
       · simp [ha]
   have hadm : admitted O P (.FunctionType Ts U) (constV Ts v) = true :=
-    admitted_of_tcv (noOpaque_of_typingWF hTW) (by simp only [erase]) ht
+    hC.const _ _ _ hac (admissible_of_tcv (by simp only [erase]) ht)
   exact hTW.step fun qa hqa => by
     have h3 := hqa.2 _ _ hf
     have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))
@@ -640,7 +648,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts 
             · simp only [Oracle.rhsWith]
             · simp [partialFns] at hp
         have hadm : admitted O P (.FunctionType Ts U) (neverV Ts v) = true :=
-          admitted_of_tcv (noOpaque_of_typingWF hTW) (by simp only [erase]) ht
+          hC.never _ _ _ hac (admissible_of_tcv (by simp only [erase]) ht)
         exact hTW.step fun qa hqa => by
           have h3 := hqa.2 _ _ hf
           have h4 := hqa.2 _ _ h4'
