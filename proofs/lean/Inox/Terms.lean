@@ -2531,13 +2531,22 @@ def closeAll (σ : List (Term × Term × Term)) : List (Term × Term) :=
     (c, replaceAll ((ρ.filter (·.2.2 == g)).map fun (c', u', _) => (c', u')) u, g)) σ).map
     fun (c, u, _) => (c, u)
 
-/-- `t` with the definitions `(= v m)` of `defs` of constants `v` in place, `n` times: in what
-they put too. -/
-def closeDefs (defs : List Term) (n : Nat) (t : Term) : Term :=
-  let σ := defs.filterMap fun d => match d with
-    | .Apply (.Apply (.UOp .eq) v) m => if (asConst (__eo_to_smt v)).isSome then some (v, m) else none
-    | _ => none
-  (List.range n).foldl (fun t _ => replaceAll σ t) t
+/-- The definitions `(= v m)` of `defs` of constants `v`, by the numbers of these. -/
+def defTable (defs : List Term) : Std.HashMap Nat (List (Term × Term)) :=
+  defs.foldr (init := {}) fun d m => match d with
+    | .Apply (.Apply (.UOp .eq) v@(.UConst i _)) u => m.insert i ((v, u) :: m.getD i [])
+    | _ => m
+
+/-- `t` with the definitions of `m` in place of the constants that they define. -/
+def replaceDefs (m : Std.HashMap Nat (List (Term × Term))) (t : Term) : Term :=
+  match t with
+  | .UConst i _ => (((m[i]?).getD []).lookup t).getD t
+  | .Apply f a => .Apply (replaceDefs m f) (replaceDefs m a)
+  | t => t
+
+/-- `t` with the definitions of `defs` (`defTable`) in place, `n` times: in what they put too. -/
+def closeDefs (defs : Std.HashMap Nat (List (Term × Term))) (n : Nat) (t : Term) : Term :=
+  (List.range n).foldl (fun t _ => replaceDefs defs t) t
 
 /-- The local symbols that the clauses `(=> g (= c u))` of the counterexamples of quantifiers
 define, with their definitions, each with the place of its rule among the counterexample rules. -/
@@ -2887,6 +2896,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
     -- symbols are only defined on their paths
     let closed := closeAll cxsAll
+    let defsT := defTable defs
     -- the counterexample of a rule is defined by its first clause, of the instance: the others
     -- define the local symbols of the paths of its body, which aren't counterexamples
     let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1
@@ -2895,7 +2905,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       let tryAt (u : Term) := match statedSkolems[i]? with
         | some [n] => statedCounterexample queryNames fresh n u
         | _ => none
-      let uc := closeDefs defs 8 ((closed.lookup c).getD u)
+      let uc := closeDefs defsT 8 ((closed.lookup c).getD u)
       match tryAt u with
       | some (k, q) => some (c, k, q, Instantiate.unguard u, true)
       | none => (tryAt uc).map fun (k, q) => (c, k, q, Instantiate.unguard uc, false)
@@ -2916,10 +2926,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let symDefs : List Term := fresh.filterMap fun st => match st with
       | .define c rhs => some (Extend.mkEq c rhs)
       | _ => none
+    let symDefsT := defTable symDefs
     let failDefs : List (Term × Term) := fresh.filterMap fun st => match st with
       | .defineGuarded f g m =>
         if failLits.contains (f, g) then
-          some (f, closeDefs symDefs 8 (replaceAll [(g, .Boolean true)] m))
+          some (f, closeDefs symDefsT 8 (replaceAll [(g, .Boolean true)] m))
         else none
       | _ => none
     let cxOpen := closed.filter fun e => !truthLits.contains e.1
@@ -2927,7 +2938,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
-    let cxD := cx.map fun (c, u) => (c, closeDefs defs 8 u)
+    let cxD := cx.map fun (c, u) => (c, closeDefs defsT 8 u)
     -- a typing that the solver unrolls, such as that of a function with a refined codomain, has
     -- its definitions through the unrolling in place (`TypingFold.closeTyping`), where those of the
     -- symbols that name values leave a local symbol
@@ -2944,7 +2955,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         if failLits.any (·.1 == f) then .Apply (.Apply (.UOp .imp) tp) b else u
       | _ => u
     let cxN := if failLits.isEmpty then [] else cxOpen.map fun (c, u) => (c, noFail u)
-    let cxND := cxN.map fun (c, u) => (c, closeDefs defs 8 u)
+    let cxND := cxN.map fun (c, u) => (c, closeDefs defsT 8 u)
     let cxNT := if !fns.fold then [] else cxND.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         given0) 16 u)
@@ -2955,7 +2966,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | .Apply (.Apply (.UOp .eq) v) m => if v == c then some (c, m) else none
       | _ => none
     let meantAs (m : Term) : List Term := (if failLits.isEmpty then [m] else [replaceAll failDefs m, noFail m]).map
-      (closeDefs defs 8)
+      (closeDefs defsT 8)
     let cxM := meant.filter fun e => !truthLits.contains e.1
     let readings := (if fns.fold then [cx, cxD, cxT] else [cx, cxD]) ++
       (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND]) ++
@@ -2970,10 +2981,10 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- source expression, with the instance read as those in the place of the other literals
     let falseLits := truthLits.filterMap fun c => (closed.lookup c).map fun u =>
       let v := replaceAll failDefs u
-      let us := [v, closeDefs defs 8 v] ++
+      let us := [v, closeDefs defsT 8 v] ++
         (if fns.fold then [TypingFold.closeTyping (TypingFold.typingSubst defs (ruleTerms ++ facts)
-          (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defs 8 v)] else []) ++
-        [noFail u, closeDefs defs 8 (noFail u)] ++ ((meant.lookup c).map meantAs).getD []
+          (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defsT 8 v)] else []) ++
+        [noFail u, closeDefs defsT 8 (noFail u)] ++ ((meant.lookup c).map meantAs).getD []
       Extend.mkImp (.Apply (.UOp .not) c)
         (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => read u)).getD u))
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map read ++ falseLits
@@ -3185,6 +3196,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | .ok st => some st.const
       | .error _ => none
     let copies := lambdaCopies base lams ++ if checked.lambdaDecls.isEmpty then
+      -- the kinds of the facts take long to tell, and are only needed where there is a copy at all
+      if (instanceCopies base eqs lams fresh facts).isEmpty then [] else
       -- (the constants of the instances of typings are defined where these are unfolded)
       (instanceCopies base eqs lams fresh ((facts.zip (factKinds checked counts ruleTerms
         (fresh ++ fresh0))).filterMap fun (t, k, _) => if k.startsWith "Unfold" then none else some t)).filter
@@ -3210,7 +3223,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
     let falses := unreachedDefs fresh defs unreached
-    let tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
+    let entries := factEntries checked counts ruleTerms (fresh ++ fresh0)
+    let tags := entries.map (·.2.2) ++
       (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none
     let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
@@ -3225,7 +3239,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           expressions := exprs.length, negs := negs.length,
           foldable := exprTerms.any fun e => !mentionsNone fresh e && !witSrcs.contains e,
           completeBase := completeBase.length,
-          kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
+          kinds := entries.map (fun (k, c, _) => (k, c)) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
             (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
             strict.map fun _ => ("Define", .atom "guarded"),
@@ -4055,8 +4069,9 @@ def TermSteps.instanceFacts (r : TermSteps) : List Term :=
   let K := r.baseLits
   -- the definitions of the typings as calls of typing functions, which the unfoldings of these
   -- calls in other instances mention
+  let calls := (r.typingCalls.filter ctx.contains).filterMap defBinding
   r.instances.flatMap fun (defs, cs) =>
-    let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
+    let σ := (defs.filter ctx.contains).filterMap defBinding ++ calls
     cs.filter (instClauseB r.equations K σ)
 
 /-- The fact `t` holds given the base clauses, as it is. -/
@@ -4114,7 +4129,7 @@ def TermSteps.coverage (r : TermSteps) (checked : Checked) : String := Id.run do
   let fmt (m : Std.HashMap String Nat) :=
     ", ".intercalate ((m.toList.mergeSort (fun a b => a.1 ≤ b.1)).map fun (k, n) => s!"{k} {n}")
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
-  let ndefs := ((r.instances.flatMap (·.1)).eraseDups.filter ctx.contains).length
+  let ndefs := (Std.HashSet.ofList ((r.instances.flatMap (·.1)).filter ctx.contains)).size
   let nprop := (checked.defined.map List.length).sum
   let left := r.facts.length - unf - byInst - direct
   let query := r.base.length - r.expressions - r.completeBase
