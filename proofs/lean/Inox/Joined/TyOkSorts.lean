@@ -20,7 +20,9 @@ import all Inox.Semantics
 `tyOkB` takes the datatypes to be at a finite list of instances, which the types of the
 coverage need not be: pure types are at any type arguments. `tyOkS` takes them to be of sorts
 `okS` at any type arguments of `tyOkS`, of `bagTy` for the sorts `bagS` whose fields hold
-bags of their type parameters, or at the instances `Ad`. `sortsOkB` checks that the fields of
+bags of their type parameters, without an equality of their own but for the sorts `eqS`, whose
+equality evaluates at these arguments by a hypothesis of `tyClosed_sorts`, or at the instances
+`Ad`. `sortsOkB` checks that the fields of
 the sorts `okS` are of `tyOkP`, `tyOkS` with their type parameters, so their instances are
 of `tyOkS` (`tyOkP_subst`), and `tyOkS` is closed under the unfolding of the semantics
 (`tyClosed_sorts`).
@@ -31,7 +33,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Local
 
 section
-variable (ss : List ADTSort) (okS bagS : List Id) (Ad : List (Id × List Ty))
+variable (ss : List ADTSort) (okS bagS eqS : List Id) (Ad : List (Id × List Ty))
 
 mutual
 /-- Types without propositions, bit-vectors of no width or floating-point numbers of an invalid
@@ -46,7 +48,7 @@ def tyOkS : Ty → Bool
   | .BagType u => tyOkS u && bagTy ss u
   | .MapType u w => tyOkS u && tyOkS w
   | .ADTType s ts => Ad.any (fun a => a.1 == s && tysBeq a.2 ts) ||
-      (okS.contains s && sortArityEq ss s ts && !sortEq ss s && tysOkS ts &&
+      (okS.contains s && sortArityEq ss s ts && (!sortEq ss s || eqS.contains s) && tysOkS ts &&
         (!bagS.contains s || bagTys ss ts))
   | _ => true
 /-- `tyOkS` of each type. -/
@@ -86,7 +88,7 @@ def tyOkP : Ty → Bool
   | .SetType u => tyOkP u
   | .BagType u => tyOkP u && bagTyP ss tparams bg u
   | .MapType u w => tyOkP u && tyOkP w
-  | .ADTType s ts => okS.contains s && sortArityEq ss s ts && !sortEq ss s && tysOkP ts &&
+  | .ADTType s ts => okS.contains s && sortArityEq ss s ts && (!sortEq ss s || eqS.contains s) && tysOkP ts &&
       (!bagS.contains s || bagTysP ss tparams bg ts)
   | _ => true
 /-- `tyOkP` of each type. -/
@@ -97,11 +99,11 @@ end
 end
 
 section
-variable {ss : List ADTSort} {okS bagS : List Id} {Ad : List (Id × List Ty)}
+variable {ss : List ADTSort} {okS bagS eqS : List Id} {Ad : List (Id × List Ty)}
   {tparams : List Id} {bg : Bool} {σ : Id → Option Ty}
 
-theorem tysOkS_mem : ∀ {ts : List Ty}, tysOkS ss okS bagS Ad ts = true →
-    ∀ t ∈ ts, tyOkS ss okS bagS Ad t = true
+theorem tysOkS_mem : ∀ {ts : List Ty}, tysOkS ss okS bagS eqS Ad ts = true →
+    ∀ t ∈ ts, tyOkS ss okS bagS eqS Ad t = true
   | [], _, _, ht => by cases ht
   | t :: ts, h, u, hu => by
     simp only [tysOkS, Bool.and_eq_true] at h
@@ -135,13 +137,13 @@ theorem sortArityEq_len {s : Id} {ts us : List Ty} (h : ts.length = us.length) :
 
 /-- What a substitution gives the type parameters `tparams`: erased types of `tyOkS`, of `bagTy`
 if `bg`. -/
-def ParamsOk (ss : List ADTSort) (okS bagS : List Id) (Ad : List (Id × List Ty)) (tparams : List Id)
+def ParamsOk (ss : List ADTSort) (okS bagS eqS : List Id) (Ad : List (Id × List Ty)) (tparams : List Id)
     (bg : Bool) (σ : Id → Option Ty) : Prop :=
   ∀ x, tparams.contains x = true → ∃ v, σ x = some v ∧ erase v = v ∧
-    tyOkS ss okS bagS Ad v = true ∧ (bg = true → bagTy ss v = true)
+    tyOkS ss okS bagS eqS Ad v = true ∧ (bg = true → bagTy ss v = true)
 
 mutual
-theorem bagTyP_subst (hσ : ParamsOk ss okS bagS Ad tparams bg σ) : ∀ {u : Ty},
+theorem bagTyP_subst (hσ : ParamsOk ss okS bagS eqS Ad tparams bg σ) : ∀ {u : Ty},
     bagTyP ss tparams bg u = true → bagTy ss (erase (tsubst σ u)) = true
   | .TypeParameter x, h => by
     simp only [bagTyP, Bool.and_eq_true] at h
@@ -173,7 +175,7 @@ theorem bagTyP_subst (hσ : ParamsOk ss okS bagS Ad tparams bg σ) : ∀ {u : Ty
     simp [tsubst, erase, bagTy]
   | .FunctionType _ _, h | .PropType, h | .RefinementType _ _ _, h | .SigmaType _ _, h
   | .PiType _ _, h => by simp [bagTyP] at h
-theorem bagTysP_subst (hσ : ParamsOk ss okS bagS Ad tparams bg σ) : ∀ {us : List Ty},
+theorem bagTysP_subst (hσ : ParamsOk ss okS bagS eqS Ad tparams bg σ) : ∀ {us : List Ty},
     bagTysP ss tparams bg us = true → bagTys ss (erase_all (tsubsts σ us)) = true
   | [], _ => rfl
   | u :: us, h => by
@@ -185,8 +187,8 @@ end
 mutual
 /-- **The instances of a type of a field of `tyOkP` are of `tyOkS`**, at type arguments of
 `ParamsOk`. -/
-theorem tyOkP_subst (hσ : ParamsOk ss okS bagS Ad tparams bg σ) : ∀ {E : Ty},
-    tyOkP ss okS bagS tparams bg E = true → tyOkS ss okS bagS Ad (erase (tsubst σ E)) = true
+theorem tyOkP_subst (hσ : ParamsOk ss okS bagS eqS Ad tparams bg σ) : ∀ {E : Ty},
+    tyOkP ss okS bagS eqS tparams bg E = true → tyOkS ss okS bagS eqS Ad (erase (tsubst σ E)) = true
   | .TypeParameter x, h => by
     simp only [tyOkP] at h
     obtain ⟨v, hv, he, ho, -⟩ := hσ x h
@@ -224,9 +226,9 @@ theorem tyOkP_subst (hσ : ParamsOk ss okS bagS Ad tparams bg σ) : ∀ {E : Ty}
   | .StringType, _ | .RoundingModeType, _ => by simp [tsubst, erase, tyOkS]
   | .PropType, h | .RefinementType _ _ _, h | .SigmaType _ _, h | .PiType _ _, h => by
     simp [tyOkP] at h
-theorem tysOkP_subst (hσ : ParamsOk ss okS bagS Ad tparams bg σ) : ∀ {ts : List Ty},
-    tysOkP ss okS bagS tparams bg ts = true →
-      tysOkS ss okS bagS Ad (erase_all (tsubsts σ ts)) = true
+theorem tysOkP_subst (hσ : ParamsOk ss okS bagS eqS Ad tparams bg σ) : ∀ {ts : List Ty},
+    tysOkP ss okS bagS eqS tparams bg ts = true →
+      tysOkS ss okS bagS eqS Ad (erase_all (tsubsts σ ts)) = true
   | [], _ => rfl
   | t :: ts, h => by
     simp only [tysOkP, Bool.and_eq_true] at h
@@ -236,20 +238,20 @@ end
 
 /-- Whether the fields of the constructors of the sorts `okS` are of `tyOkP`, with the type
 parameters of their sorts, of `bagTy` for the sorts `bagS`. -/
-def sortsOkB (P : Program) (okS bagS : List Id) : Bool :=
+def sortsOkB (P : Program) (okS bagS eqS : List Id) : Bool :=
   okS.all fun s => match lookup_sort (pSs P) s with
     | .Ok (.Sort _ tparams _ _) => (pCs P).all fun
       | .Constructor _ s' fs => s' != s || (param_types fs).all fun F =>
-        tyOkP (pSs P) okS bagS tparams (bagS.contains s) (erase F)
+        tyOkP (pSs P) okS bagS eqS tparams (bagS.contains s) (erase F)
     | _ => false
 
 /-- Whether the instances `Ad` are of the arity of their sorts, and the fields of the constructors
 of these sorts at these instances are of `tyOkS`. -/
-def adtsOkS (P : Program) (okS bagS : List Id) (Ad : List (Id × List Ty)) : Bool :=
+def adtsOkS (P : Program) (okS bagS eqS : List Id) (Ad : List (Id × List Ty)) : Bool :=
   Ad.all fun a => sortArityEq (pSs P) a.1 a.2 && (pCs P).all fun
     | .Constructor _ s' fs => s' != a.1 || match lookup_sort (pSs P) a.1 with
       | .Ok (.Sort _ tparams _ _) => (param_types fs).all fun F =>
-        tyOkS (pSs P) okS bagS Ad (erase (esubst (fun x => (tparams.zip a.2).lookup x) F))
+        tyOkS (pSs P) okS bagS eqS Ad (erase (esubst (fun x => (tparams.zip a.2).lookup x) F))
       | _ => true
 
 theorem lookup_zip_mem {x : Id} : ∀ {tparams : List Id} {ts : List Ty},
@@ -270,9 +272,12 @@ theorem lookup_zip_mem {x : Id} : ∀ {tparams : List Id} {ts : List Ty},
 `okS` and the instances `Ad` check, and those of `Ad` with an equality of their own have one that
 evaluates, with instances of `G`. -/
 theorem tyClosed_sorts {P : Program} {G : List Inst} (hG : InstsHold P G)
-    (hs : sortsOkB P okS bagS = true) (ha : adtsOkS P okS bagS Ad = true)
-    (he : adtsEqB P G Ad = true) :
-    TyClosed P (fun T => tyOkS (pSs P) okS bagS Ad T = true ∧ erase T = T) where
+    (hs : sortsOkB P okS bagS eqS = true) (ha : adtsOkS P okS bagS eqS Ad = true)
+    (he : adtsEqB P G Ad = true)
+    (heqS : ∀ s ts, eqS.contains s = true → sortEq (pSs P) s = true →
+      tysOkS (pSs P) okS bagS eqS Ad ts = true ∧ erase_all ts = ts → ∀ c Fs,
+        ctorTys (pCs P) (pSs P) s ts c = some Fs → EqEv P s ts Fs) :
+    TyClosed P (fun T => tyOkS (pSs P) okS bagS eqS Ad T = true ∧ erase T = T) where
   prop h := by simp [tyOkS] at h
   bv a w h := by simpa [tyOkS] using h.1
   fp e s h := by simpa [tyOkS] using h.1
@@ -316,7 +321,8 @@ theorem tyClosed_sorts {P : Program} {G : List Inst} (hG : InstsHold P G)
           exact ⟨this F0 hF0, erase_erase _⟩
         · cases hc
       · cases hc
-    · refine ⟨har, fun c Fs hc => ⟨?_, fun h => by rw [hse] at h; cases h⟩⟩
+    · refine ⟨har, fun c Fs hc => ⟨?_, fun h => hse.elim (fun h' => by rw [h'] at h; cases h)
+        fun hq => heqS s ts hq h ⟨hts, h2⟩ c Fs hc⟩⟩
       unfold ctorTys at hc
       split at hc
       · next fs0 c0 s0 tparams inv eq0 hl hls =>
@@ -332,7 +338,7 @@ theorem tyClosed_sorts {P : Program} {G : List Inst} (hG : InstsHold P G)
           intro F hF
           obtain ⟨F0, hF0, rfl⟩ := List.mem_map.1 hF
           refine ⟨?_, erase_erase _⟩
-          have hσ : ParamsOk (pSs P) okS bagS Ad tparams (bagS.contains s)
+          have hσ : ParamsOk (pSs P) okS bagS eqS Ad tparams (bagS.contains s)
               (fun x => (tparams.zip ts).lookup x) := fun x hx => by
             obtain ⟨v, hv, hmv⟩ := lookup_zip_mem hx (by simpa using hst.2)
             refine ⟨v, hv, erase_all_self_mem h2 v hmv, tysOkS_mem hts v hmv, fun hb => ?_⟩

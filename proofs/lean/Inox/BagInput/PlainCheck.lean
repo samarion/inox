@@ -48,8 +48,9 @@ theorem erase_ne_sigmaT : ∀ (t : Ty) (ps : List Param) (u : Ty), erase t ≠ .
   | .FunctionType _ _, _, _ | .ADTType _ _, _, _ | .PropType, _, _
   | .PiType _ _, _, _ | .SigmaType _ _, _, _ => by simp [erase]
 
-theorem tysOkS_of_forall {ss : List ADTSort} {okS bagS : List Id} {Ad : List (Id × List Ty)} :
-    ∀ {ts : List Ty}, (∀ t ∈ ts, tyOkS ss okS bagS Ad t = true) → tysOkS ss okS bagS Ad ts = true
+theorem tysOkS_of_forall {ss : List ADTSort} {okS bagS eqS : List Id}
+    {Ad : List (Id × List Ty)} : ∀ {ts : List Ty}, (∀ t ∈ ts, tyOkS ss okS bagS eqS Ad t = true) →
+      tysOkS ss okS bagS eqS Ad ts = true
   | [], _ => rfl
   | t :: ts, h => by
     simp only [tysOkS, Bool.and_eq_true]
@@ -75,10 +76,10 @@ def inOkS (C : Coverage) : List Id := C.sig.sorts.map (·.1)
 the input, with instances of `G` for the equalities of the sorts of `argSorts`. -/
 def inPlainB (C : Coverage) (R0 : InputRead) (G : List Inst) : Bool :=
   let P := R0.program
-  sortsOkB P (inOkS C) [] && adtsOkS P (inOkS C) [] (inAds C) && adtsEqB P G (inAds C) &&
+  sortsOkB P (inOkS C) [] [] && adtsOkS P (inOkS C) [] [] (inAds C) && adtsEqB P G (inAds C) &&
     (C.sig.sorts.all fun e => sortArityEq (pSs P) e.1 (e.2.1.map .TypeParameter) &&
       !Inox.Joined.sortEq (pSs P) e.1) &&
-    C.elems.all fun p => tyOkS (pSs P) (inOkS C) [] (inAds C) (erase p.2) && bagTy (pSs P) (erase p.2)
+    C.elems.all fun p => tyOkS (pSs P) (inOkS C) [] [] (inAds C) (erase p.2) && bagTy (pSs P) (erase p.2)
 
 section
 variable {C : Coverage} {R0 : InputRead} {G : List Inst}
@@ -88,7 +89,7 @@ include hprim h
 
 theorem tyOkS_pure {ok : Ty → Prop} {R : Id → Expr → Prop} {T : Ty}
     (hp : PureTy (sigOf C).sorts ok R [] T) (he : erase T = T) :
-    tyOkS (pSs R0.program) (inOkS C) [] (inAds C) T = true := by
+    tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) T = true := by
   simp only [inPlainB, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨⟨⟨-, -⟩, -⟩, hsorts⟩, -⟩ := h
   induction hp with
@@ -111,7 +112,7 @@ theorem tyOkS_pure {ok : Ty → Prop} {R : Id → Expr → Prop} {T : Ty}
     have := hsorts _ hm
     simp only [Bool.not_eq_true'] at this
     simp only [tyOkS, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
-    refine .inr ⟨⟨⟨⟨?_, ?_⟩, this.2⟩, tysOkS_of_forall fun t ht => ih t ht (erase_all_self_mem he t ht)⟩,
+    refine .inr ⟨⟨⟨⟨?_, ?_⟩, .inl this.2⟩, tysOkS_of_forall fun t ht => ih t ht (erase_all_self_mem he t ht)⟩,
       .inl rfl⟩
     · exact List.contains_iff_mem.2 (List.mem_map.2 ⟨_, hm, rfl⟩)
     · rw [sortArityEq_len (ts := args) (us := tps.map .TypeParameter) (by simpa using hl)]
@@ -123,7 +124,7 @@ theorem tyOkS_pure {ok : Ty → Prop} {R : Id → Expr → Prop} {T : Ty}
     simp only [tyOkS, Bool.and_eq_true]; exact ⟨ih1 he.1, ih2 he.2⟩
 
 theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.elems) t k)
-    (he : erase t = t) : tyOkS (pSs R0.program) (inOkS C) [] (inAds C) t = true := by
+    (he : erase t = t) : tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) t = true := by
   have h' := h
   simp only [inPlainB, Bool.and_eq_true, List.all_eq_true] at h'
   obtain ⟨-, hel⟩ := h'
@@ -159,7 +160,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
 theorem tyOkS_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     (hD : ∀ s args k, D s args k → (s, args, k) ∈ argSorts C) {t : Ty} {k : Kind}
     (hf : FnsTy (sigOf C) C.names (TeOf C.elems) ok Gf D t k) (he : erase t = t) :
-    tyOkS (pSs R0.program) (inOkS C) [] (inAds C) t = true := by
+    tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) t = true := by
   induction hf with
   | base ha _ => exact tyOkS_argTy hprim h ha he
   | @sort s args k hs =>
@@ -175,10 +176,10 @@ theorem tyOkS_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Id → L
 omit hprim in
 /-- `inPlainB` gives a predicate closed under the unfolding of the semantics in the input. -/
 theorem tyClosed_in (hG : InstsHold R0.program G) :
-    TyClosed R0.program (fun t => tyOkS (pSs R0.program) (inOkS C) [] (inAds C) t = true ∧
+    TyClosed R0.program (fun t => tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) t = true ∧
       erase t = t) := by
   simp only [inPlainB, Bool.and_eq_true] at h
-  exact tyClosed_sorts hG h.1.1.1.1 h.1.1.1.2 h.1.1.2
+  exact tyClosed_sorts hG h.1.1.1.1 h.1.1.1.2 h.1.1.2 fun _ _ h => by cases h
 
 end
 
@@ -193,7 +194,7 @@ theorem inKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : L
     (hprim : ∀ t, PrimTy t → HasTyOk (pSs R0.program) t = true)
     (hG : InstsHold R0.program G) (h : inPlainB C R0 G = true) :
     InKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t =>
-      tyOkS (pSs R0.program) (inOkS C) [] (inAds C) t = true ∧ erase t = t) :=
+      tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) t = true ∧ erase t = t) :=
   ⟨keeps_varOracle_in_cl hO hTA hR hne hTW hLL hGw hcl (tyClosed_in h hG),
     fun _ _ hf he => ⟨tyOkS_fnsTy hprim h (fun _ _ _ hm => hm) hf he, he⟩⟩
 
