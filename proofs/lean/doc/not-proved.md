@@ -208,10 +208,19 @@ an option of an option of an option of the unit type in a program of one sort, c
 and its maps compare as those of infinite key types.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
-A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
-SMT bridge: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where `infSort` holds of the
-sort of its keys. The map of Logos of such a map is the default of the sort of the values with an
-entry for every other key, which the bridge does not build yet.
+In the SMT bridge, a map whose keys are Booleans or bit-vectors (and so characters, rounding modes
+and floating-point numbers, which reach the bridge as bit-vectors) is the table of Logos that lists
+every key of its sort (`mapV`, `tableOf`, `Inox/FinMaps.lean`), with the default of the sort of its
+values: Logos compares such maps by their tables, as the semantics compares them key by key
+(`trV_map_eq_fin`, `keys_cover_keyFin`, `Inox/Data.lean`). `Source.kind` (`Inox/Source.lean`) gives
+such a map a kind only where its values are of a sort without datatypes, functions or maps
+(`simpleSort`), whose default is a canonical value. The parts of a table that the typed terms read
+(`partSteps`, `Inox/TypedTerms/Steps.lean`) are its values at selects whose key is of the sort of its
+keys (`keyTyped`), and its default is not read: the default of a table is that of the sort of its
+values, not the default of the Inox map.
+
+Maps whose keys are the unit type or a datatype are still refused by the bridge, until the
+semantics counts the values of a datatype exactly at every depth of its sorts.
 
 The normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
 and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by their defaults and
