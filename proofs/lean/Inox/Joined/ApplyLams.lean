@@ -520,10 +520,9 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
   have hO := Oracle.listing_sound.toSoundRest
   have hD : DistinctEv Oracle.listing P := distinctEv_of_respects Oracle.listing_respects
-  have hAd := admitted_of_typingWF (Oracle.listing_typingWF P)
-  have hAC := askChecked_of_admits hD hAd
+  have hAC := askChecked_admitted hD
   intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
-  have h0 := Inox.Semantics.admissible_of_admitted (show admitted _ _ _ _ = true from hadm)
+  have h0 : admissible _ _ _ _ _ = true := hadm
   unfold admissible at h0
   obtain ⟨w, gt, hg⟩ := of_decide_eq_true h0
   simp only [Bool.and_eq_true] at hg
@@ -546,8 +545,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
       Ask.admitted Oracle.listing P (.FunctionType
         (erase_all ((param_types ps2).map (esubst fun x => σ.lookup x))) (erase U2))
         (.ClosureV ps2 b2 (.Env tys ws)) := fun hev2 hpe hw => by
-    show admitted _ _ _ _ = true
-    refine hAd _ _ _ _ ?_
+    show admissible _ _ _ _ _ = true
     rw [Inox.QEquiv.admissible_ev P _ _ hev2, hpe]
     exact hw
   simp only [erase] at hk
@@ -616,11 +614,11 @@ theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) :
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨hd, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
-    ⟨.inr hd, ha⟩
+    ⟨.inr hd, admissible_of_admitted ha⟩
   interp hGT _ hq _ hf _ _ _ _ _ _ hl := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨hd, ha⟩ := lams_admitted hG hGT (interp_lams_admitted (genSig_spec hG) hcl hGT hq hf hl) hm hU hag hT.2
       hbd hval
-    ⟨.inr hd, ha⟩
+    ⟨.inr hd, admissible_of_admitted ha⟩
 
 end Listing
 

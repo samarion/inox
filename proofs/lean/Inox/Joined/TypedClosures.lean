@@ -83,10 +83,12 @@ abbrev Ask := Ty → Value → Prop
 /-- Nothing beyond the types, whatever the oracle. -/
 @[reducible] def Ask.none (_O : Oracle) : Ask := fun _ _ => True
 
-/-- What `semantics.md` asks: that it admits each closure, that sets, bags and the keys of maps are of
-distinct elements, and that bags have positive counts of elements of types with an equality. -/
+/-- What `semantics.md` asks of the parts of values: that each closure is admissible (of the lambdas
+that the oracle lists, or pure), that sets, bags and the keys of maps are of distinct elements, and
+that bags have positive counts of elements of types with an equality. Where the oracle admits each
+closure, the closures are those that the semantics admits (`admitted_of_typingWF`). -/
 def Ask.admitted (O : Oracle) (P : Program) : Ask
-  | .FunctionType Ts U, v => Inox.Semantics.admitted O P (.FunctionType Ts U) v = true
+  | .FunctionType Ts U, v => admissible O P (O.lambdas P) (.FunctionType Ts U) v = true
   | .SetType _, .SetV _ xs => ∃ n, distinct_values O P n xs = .Ok true
   | .BagType T, .BagV _ xs => eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true ∧
       (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k) ∧ ∃ n, distinct_values O P n (bag_elems xs) = .Ok true

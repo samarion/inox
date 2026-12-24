@@ -34,15 +34,13 @@ theorem admitted_of_typingWF {O : Oracle} {P : Program} (hTW : O.TypingWF P) (T 
   unfold admitted
   simp [h, hTW.admits]
 
-/-- `KeepsAdmitted`, where the operations on collections keep their elements distinct, and evaluation
-the closures that the semantics admits. -/
-theorem keepsAdmitted_of_typingWF {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+/-- `KeepsAdmitted`, where lists of equivalent values are of distinct elements alike, the operations
+on collections keep their elements distinct, and evaluation the closures that the semantics admits. -/
+theorem keepsAdmitted_of {O : Oracle} (hO : O.Sound) {P : Program} (hD : DistinctEv O P)
     (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
     (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
-  have hD : DistinctEv O P := distinctEv_of_respecting hO.toSoundRest hTW.respecting
-  have hAd := admitted_of_typingWF hTW
-  have hc := askChecked_of_admits hD hAd
-  have he := askEv_of_admits hD hAd
+  have hc := askChecked_admitted hD
+  have he := askEv_admitted hD
   { admitsCaptured hO.toSoundRest hc he with
     distinct := hD
     checked := hc
@@ -50,5 +48,11 @@ theorem keepsAdmitted_of_typingWF {O : Oracle} (hO : O.Sound) {P : Program} (hTW
     ev := he
     colls := hC hO.toSoundRest
     collsWith := fun _ => hC (Oracle.soundRest_withAnswers hO.toSoundRest _) }
+
+/-- `keepsAdmitted_of`, for an oracle that answers as determined. -/
+theorem keepsAdmitted_of_typingWF {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
+    (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
+    (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
+  keepsAdmitted_of hO (distinctEv_of_respecting hO.toSoundRest hTW.respecting) hC hE
 
 end Inox.Joined
