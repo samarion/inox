@@ -19,10 +19,15 @@ import all Logos.Sexp
 # The symbols that the query doesn't constrain
 
 The solver also declares functions of its own that neither the query nor the program has, such as
-`fails`, that says where the application of a function value fails, in `(= fails!2 (fails!3 f x))`.
-Nothing that the model of a solution is to satisfy mentions them, so the intended model can give them
-any value. It reads each of those with a Boolean result as false everywhere (`Silent`), so that their
-applications are false in the clauses of the steps and in the facts (`silentClauses`).
+`fails`, that says where the application of a function value fails, in `(= fails!2 (fails!3 f x))`,
+and Boolean constants that no step defines, such as the failure literal of a call that the unrolling
+never reaches, in `(= fails!2 (and b!5 fails!3))`, where the call of `fails!3` is in the body of the
+last unfolding of a recursive function. Nothing that the model of a solution is to satisfy mentions
+them, so the intended model can give them any value. It reads each of those with a Boolean result as
+false everywhere (`Silent`), so that their applications, and the constants, are false in the clauses
+of the steps and in the facts (`silentClauses`). For the failure literal of a call this is its
+meaning where the call is reached: the start of the unfolding whose body has the call means that the
+unfolded call gives a value, and so does each call that its body reaches.
 -/
 
 namespace Inox.Rules
@@ -45,10 +50,14 @@ def silentOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermStep
   Γ.all (fun q => !decide (nm q.1 = p.1 ∧ trT D q.2 = p.2)) &&
   r.fresh.all fun st => !decide (__eo_to_smt st.const = .UConst p.1 p.2)
 
-/-- The applications of Boolean functions in the clauses of the steps and in the facts of `r`, each with
-the symbol that it applies. -/
+/-- The applications of `t` and its constants. -/
+def appsAndConsts (t : SmtTerm) : List SmtTerm :=
+  appTerms t ++ (subterms t).filter fun | .UConst _ _ => true | _ => false
+
+/-- The applications of Boolean functions and the Boolean constants in the clauses of the steps and in
+the facts of `r`, each with the symbol that it applies or is. -/
 def boolApps (r : TermSteps) : List ((native_String × SmtType) × SmtTerm) :=
-  (((extend r.base r.fresh ++ r.facts).map __eo_to_smt).flatMap appTerms).filterMap fun c =>
+  (((extend r.base r.fresh ++ r.facts).map __eo_to_smt).flatMap appsAndConsts).filterMap fun c =>
     match smtHead c with
     | .UConst s T => if boolFn T && decide (__smtx_typeof c = .Bool) then some ((s, T), c) else none
     | _ => none
