@@ -214,4 +214,246 @@ theorem caseClauses_true (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {n
   rw [← hn]
   exact casesB_true hty hw hQ (fun u hu => hC u (List.mem_of_mem_filter hu)) 6 U hU h.2
 
+/-! ## The clauses, read from tables -/
+
+/-- What `caseClauses` reads before it looks for cases: the equations that aren't of equivalences, the
+applications of these, the equalities, and the equalities of the classes. -/
+def caseTerms (T Q C : List SmtTerm) : List SmtTerm × List SmtTerm × List SmtTerm × List SmtTerm :=
+  let eqvs := (Q.filterMap fun
+    | .eq (.eq _ _) (.Apply (.Apply f _) _) => some f
+    | _ => none).eraseDups
+  let clss := (Q.filterMap fun
+    | .eq (.Apply h (.Apply h' _)) (.Apply h'' _) => if h = h' ∧ h' = h'' then some h else none
+    | _ => none).eraseDups
+  let lhs : SmtTerm → SmtTerm := fun
+    | .imp _ (.eq a _) => a
+    | .eq a _ => a
+    | t => t
+  (C.filter fun c => !eqvs.contains (smtHead (lhs c)),
+    T.filter fun
+      | .Apply (.Apply f _) _ => eqvs.contains f
+      | _ => false,
+    T.filter fun
+      | .eq _ _ => true
+      | _ => false,
+    T.filterMap fun
+      | .Apply h t => if clss.contains h then some (SmtTerm.eq (.Apply h t) t) else none
+      | _ => none)
+
+theorem caseClauses_terms (norm : SmtTerm → SmtTerm) (T U Q C : List SmtTerm) :
+    caseClauses norm T U Q C =
+      let (C, es, as, cs) := caseTerms T Q C
+      (pairsOf (fun t => resolve C U 15 (norm t)) Q as es ++ cs).filter fun g =>
+        !Q.contains g && casesB Q C (norm g) 6 U := rfl
+
+section Tables
+
+attribute [local instance 2000] smtBEq
+local instance (priority := 2000) : LawfulBEq SmtTerm := smtBEq_lawful
+
+/-- The elements of `xs` by their keys, each list in the order of `xs`. -/
+def groupBy {β : Type} (key : β → Option SmtTerm) (xs : List β) : Std.HashMap SmtTerm (List β) :=
+  xs.foldr (fun x m => match key x with
+    | some k => m.insert k (x :: m.getD k [])
+    | none => m) ∅
+
+theorem groupBy_getD {β : Type} (key : β → Option SmtTerm) (xs : List β) (k : SmtTerm) :
+    (groupBy key xs).getD k [] = xs.filter fun x => decide (key x = some k) := by
+  induction xs with
+  | nil => simp [groupBy]
+  | cons x xs ih =>
+    rw [List.filter_cons, ← ih]
+    simp only [groupBy, List.foldr_cons]
+    cases hk : key x with
+    | none => simp
+    | some k' =>
+      simp only [Std.HashMap.getD_insert, Option.some.injEq, decide_eq_true_eq]
+      by_cases h : k' = k
+      · subst h; simp
+      · simp [h]
+
+/-- `heldBy`, where `mem` says which terms are among the conditions. -/
+def heldW (mem : SmtTerm → Bool) (h : SmtTerm) : Bool :=
+  mem h || (match h with
+    | .eq a b => a == b
+    | _ => false) || match Inox.TypedTerms.groundVal h with | some (.Boolean true) => true | _ => false
+
+theorem heldW_eq {mem : SmtTerm → Bool} {U : List SmtTerm} (hm : ∀ x, mem x = decide (x ∈ U)) (h : SmtTerm) :
+    heldW mem h = heldBy U h := by
+  have hc : @List.contains _ instBEqOfDecidableEq U h = decide (h ∈ U) := by simp
+  simp only [heldW, heldBy, hc, hm]
+  rw [Bool.or_comm, Bool.or_assoc]
+  congr 2
+  split <;> exact Bool.eq_iff_iff.mpr (by simp)
+
+/-- `leafOf`, where `mem` says which terms are among the conditions. -/
+def leafW (mem : SmtTerm → Bool) : SmtTerm → Option SmtTerm
+  | .imp h c => if heldW mem h then leafW mem c else none
+  | t => some t
+
+theorem leafW_eq {mem : SmtTerm → Bool} {U : List SmtTerm} (hm : ∀ x, mem x = decide (x ∈ U)) (t : SmtTerm) :
+    leafW mem t = leafOf U t := by
+  fun_induction leafOf U t <;> simp_all [leafW, heldW_eq hm]
+
+/-- The term that a clause defines: the left side of its conclusion. -/
+def defKey (x : SmtTerm) : Option SmtTerm :=
+  match conclOf x with
+  | .eq a _ => some a
+  | _ => none
+
+/-- `defOf`, where `defs` gives the equations of each term. -/
+def defW (defs : SmtTerm → List SmtTerm) (mem : SmtTerm → Bool) (t : SmtTerm) : Option SmtTerm :=
+  match (defs t).findSome? fun x => match leafW mem x with
+    | some (.eq a b) => if a == t then some b else none
+    | _ => none with
+  | none => none
+  | some b => if decide (__smtx_typeof t = .None) || decide (__smtx_typeof t = .RegLan) then none else some b
+
+theorem findSome?_ite {α β : Type} (p : α → Bool) (f : α → Option β) (xs : List α) :
+    (xs.findSome? fun x => if p x then f x else none) = (xs.filter p).findSome? f := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.findSome?_cons, List.filter_cons]
+    cases p x <;> simp [ih, List.findSome?_cons]
+
+theorem defW_eq (C : List SmtTerm) {mem : SmtTerm → Bool} {H : List SmtTerm} (hm : ∀ x, mem x = decide (x ∈ H))
+    (t : SmtTerm) : defW ((groupBy defKey C).getD · []) mem t = defOf C H t := by
+  have hp : (fun x : SmtTerm => match conclOf x with | .eq a _ => decide (a = t) | _ => false) =
+      fun x => decide (defKey x = some t) := by
+    funext x
+    rw [defKey.eq_def]
+    generalize conclOf x = y
+    cases y <;> simp
+  have h := findSome?_ite (fun x : SmtTerm => match conclOf x with | .eq a _ => decide (a = t) | _ => false)
+    (fun x => match leafOf H x with
+      | some (.eq a b) => if decide (a = t) then some b else none
+      | _ => none) C
+  unfold defOf
+  refine Eq.trans ?_ (congrArg _ h.symm)
+  rw [hp]
+  have hm' : ∀ (c : Bool) (o : Option SmtTerm), (match o with | none => none | some b => if c then none else some b) =
+      if c then none else o := by
+    intro c o
+    cases o <;> simp
+  simp only [defW, groupBy_getD, leafW_eq hm, beq_iff_eq, decide_eq_true_eq]
+  exact hm' _ _
+
+/-- `resolve`, where `defs` gives the equations of each term and `mem` says which terms are among the
+conditions. -/
+def resolveW (defs : SmtTerm → List SmtTerm) (mem : SmtTerm → Bool) : Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, .ite c a b =>
+    if heldW mem c then resolveW defs mem n a else if heldW mem (.not c) then resolveW defs mem n b else .ite c a b
+  | n + 1, t => match defW defs mem t with
+    | some u => resolveW defs mem n u
+    | none => match t with
+      | .eq a b => .eq (resolveW defs mem n a) (resolveW defs mem n b)
+      | .Apply (.DtSel s d i j) x => .Apply (.DtSel s d i j) (resolveW defs mem n x)
+      | .Apply (.Apply (.UConst s T) y) x =>
+        .Apply (.Apply (.UConst s T) (resolveW defs mem n y)) (resolveW defs mem n x)
+      | .Apply (.UConst s T) x => .Apply (.UConst s T) (resolveW defs mem n x)
+      | t => t
+
+theorem resolveW_eq (C : List SmtTerm) {mem : SmtTerm → Bool} {H : List SmtTerm}
+    (hm : ∀ x, mem x = decide (x ∈ H)) (n : Nat) (t : SmtTerm) :
+    resolveW ((groupBy defKey C).getD · []) mem n t = resolve C H n t := by
+  fun_induction resolve C H n t with
+  | case5 n t ht u hu ih =>
+    unfold resolveW
+    split
+    · next h => cases h
+    · next h => exact absurd rfl (ht _ _ _)
+    · next n' _ h _ => cases h; simp only [defW_eq C hm, hu, ih]
+  | _ => simp_all [resolveW, heldW_eq hm, defW_eq C hm]
+
+/-- `casesB`, where `inQ` says which clauses there are, `concl` gives those of each conclusion, `defs` the
+equations of each term, and `mem` says which terms are among the conditions. -/
+def casesW (inQ : SmtTerm → Bool) (concl defs : SmtTerm → List SmtTerm) (g : SmtTerm) :
+    Nat → (SmtTerm → Bool) → Bool
+  | 0, _ => false
+  | n + 1, mem =>
+    let g' := resolveW defs mem 16 g
+    inQ g' || ((concl g').any fun x => leafW mem x == some g') || match condOf g' with
+      | some c => decide (__smtx_typeof c = .Bool) &&
+          casesW inQ concl defs g n (fun x => x == c || mem x) &&
+          casesW inQ concl defs g n (fun x => x == .not c || mem x)
+      | none => false
+
+theorem casesW_eq {inQ : SmtTerm → Bool} {Q : List SmtTerm} (hQ : ∀ x, inQ x = decide (x ∈ Q))
+    (C : List SmtTerm) (g : SmtTerm) : ∀ (n : Nat) {mem : SmtTerm → Bool} {H : List SmtTerm},
+      (∀ x, mem x = decide (x ∈ H)) →
+        casesW inQ ((groupBy (some <| conclOf ·) Q).getD · []) ((groupBy defKey C).getD · []) g n mem =
+          casesB Q C g n H
+  | 0, _, _, _ => rfl
+  | n + 1, mem, H, hm => by
+    have hc : ∀ x, @List.contains _ instBEqOfDecidableEq Q x = decide (x ∈ Q) := fun x => by simp
+    have hb : ∀ a b : Option SmtTerm, (a == b) = decide (a = b) := fun a b =>
+      Bool.eq_iff_iff.mpr (by simp)
+    have h1 : ∀ c, casesW inQ ((groupBy (some <| conclOf ·) Q).getD · []) ((groupBy defKey C).getD · []) g n
+        (fun x => x == c || mem x) = casesB Q C g n (c :: H) := fun c =>
+      casesW_eq hQ C g n fun x => by rw [hm]; exact Bool.eq_iff_iff.mpr (by simp)
+    simp only [casesW, casesB, resolveW_eq C hm, h1]
+    simp only [groupBy_getD, leafW_eq hm, hc, hQ, hb,
+      List.any_filter, Option.some.injEq]
+
+/-- `pairsOf`, looking the sides of the conclusions up in tables. -/
+def pairsOfTab (form : SmtTerm → SmtTerm) (Q as es : List SmtTerm) : List SmtTerm :=
+  let ends := Q.filterMap fun x => match conclOf x with
+    | .eq a b => some (a, b)
+    | _ => none
+  let read := fun (S : Std.HashSet SmtTerm) (ts : List SmtTerm) => ts.filterMap fun t =>
+    let u := form t
+    let open_ := (condOf u).isSome
+    if open_ || S.contains u then some (t, u, open_) else none
+  let es := read (.ofList (ends.map Prod.snd)) es
+  let by1 := groupBy (fun p => some p.1) ends
+  (read (.ofList (ends.map Prod.fst)) as).flatMap fun (a, u, oa) =>
+    let vs := if oa then [] else by1.getD u []
+    es.filterMap fun (e, v, oe) =>
+      if oa || oe || vs.any fun p => p.2 == v then some (.eq a e) else none
+
+theorem pairsOf_eq_tab : @pairsOf = @pairsOfTab := by
+  funext form Q as es
+  have hS : ∀ (side : SmtTerm × SmtTerm → SmtTerm) (ends : List (SmtTerm × SmtTerm)) (u : SmtTerm),
+      (Std.HashSet.ofList (ends.map side)).contains u = ends.any fun p => decide (side p = u) := by
+    intro side ends u
+    rw [Std.HashSet.contains_ofList, Bool.eq_iff_iff]
+    simp
+  simp only [pairsOf, pairsOfTab, hS]
+  congr 1
+  funext ⟨a, u, oa⟩
+  congr 1
+  funext ⟨e, v, oe⟩
+  cases oa
+  · simp only [Bool.false_or, Bool.false_eq_true, ite_false, groupBy_getD, List.any_filter, Option.some.injEq]
+    congr 3
+    congr 1
+    funext p
+    rw [Bool.and_comm]
+    congr 1
+    exact Bool.eq_iff_iff.mpr (by simp)
+  · simp
+
+/-- `caseClauses`, looking the clauses up in tables. -/
+def caseClausesTab (norm : SmtTerm → SmtTerm) (T U Q C : List SmtTerm) : List SmtTerm :=
+  let (C, es, as, cs) := caseTerms T Q C
+  let Cs := groupBy defKey C
+  let Us := Std.HashSet.ofList U
+  let Qs := Std.HashSet.ofList Q
+  let Qc := groupBy (some <| conclOf ·) Q
+  (pairsOfTab (fun t => resolveW (Cs.getD · []) Us.contains 15 (norm t)) Q as es ++ cs).filter fun g =>
+    !Qs.contains g && casesW Qs.contains (Qc.getD · []) (Cs.getD · []) (norm g) 6 Us.contains
+
+@[csimp] theorem caseClauses_eq_tab : @caseClauses = @caseClausesTab := by
+  funext norm T U Q C
+  have hS : ∀ (Q : List SmtTerm) (x), (Std.HashSet.ofList Q).contains x = decide (x ∈ Q) := fun Q x => by
+    rw [Std.HashSet.contains_ofList, Bool.eq_iff_iff]
+    simp
+  have hc : ∀ x, @List.contains _ instBEqOfDecidableEq Q x = decide (x ∈ Q) := fun x => by simp
+  rw [caseClauses_terms]
+  simp only [caseClausesTab, casesW_eq (hS Q) _ _ _ (hS U), resolveW_eq _ (hS U), ← pairsOf_eq_tab, hc, hS]
+
+end Tables
+
 end Inox.Certify

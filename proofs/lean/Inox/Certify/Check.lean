@@ -8,6 +8,7 @@ public import Inox.Certify.Trust
 public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
+public import Inox.Joined.NegInput
 public import Inox.Joined.PerLinkCheck
 public import Inox.LamInput
 public import Inox.LamExt
@@ -531,6 +532,13 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
     | none => none
   | none => none
 
+/-- The arms of the reading `R` of an input with quotients, and of the steps `r`: that of the input, or, where
+its constraints negate quantifiers, that of the input that has their variables (`InputRead.negated`). -/
+def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  let _ : ByResults := ⟨false, [], []⟩
+  if negCheck R then quotLinkedWhy certificate checked r R.negated else quotLinkedWhy certificate checked r R
+
 /-- The arms of an input with quotients, over the readings of the kinds of its functions: the
 certificate is read with the classes of the constructions of quotients (`quotientRead`), and with its
 tuples. -/
@@ -543,7 +551,7 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotLinkedWhy certificate checked r)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r)
     | .error _ => none
   | .error _ => none
 

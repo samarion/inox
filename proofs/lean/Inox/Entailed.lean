@@ -599,7 +599,10 @@ def addRoots (K : List (SmtTerm × Bool)) (q : RootTab × List SmtTerm) : RootTa
 /-- The equalities of the table `R` make the equality `p` have the other value, by symmetry and
 transitivity. -/
 def eqClash (R : RootTab) : SmtTerm × Bool → Bool
-  | (.eq x y, b) => decide (red [] (.eq (rootIn R 64 x) (rootIn R 64 y)) = .Boolean !b)
+  | (.eq x y, b) =>
+    let a := rootIn R 64 x
+    let a' := rootIn R 64 y
+    if smtBEq.beq a a' then !b else decide (red [] (.eq a a') = .Boolean !b)
   | _ => false
 
 /-- Literals, by terms. -/
@@ -629,9 +632,10 @@ structure LeafBase where
 
 /-- `LeafBase` of the values `V` of the nodes of `T`. -/
 def leafBase (T : Refute.Nodes) (V : Refute.Vals) : LeafBase :=
-  let K := withFlips (Refute.litsFrom T #[] V)
-  let R := (addRoots K (∅, [])).1
-  { V, K, m := litMap K, σ := eqBinds K, R, eqs := eqsByRoot R K, clash := K.any (eqClash R) }
+  let L := Refute.litsFrom T #[] V
+  let K := withFlips L
+  let R := (addRoots L (∅, [])).1
+  { V, K, m := litMap K, σ := eqBinds K, R, eqs := eqsByRoot R L, clash := L.any (eqClash R) }
 
 /-- The values that `V` gives the nodes of `T` can't all hold, where `B` is of values that hold with
 them: the equalities contradict one another (`eqClash`), or one of the atoms has the other value once
@@ -640,10 +644,11 @@ that their conditions choose, or, if `cong`, by congruence (`congClash`), which 
 equalities of the terms that these make the same as others. -/
 def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) (cong : Bool := true) :
     Bool :=
-  let K := withFlips (Refute.litsFrom T B.V V)
-  let q := addRoots K (B.R, [])
-  B.clash || K.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
-    (let σ := eqBinds K ++ B.σ
+  let L := Refute.litsFrom T B.V V
+  let q := addRoots L (B.R, [])
+  B.clash || L.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
+    (let K := withFlips L
+     let σ := eqBinds K ++ B.σ
      !σ.isEmpty && (let m := (LitO.over B.m).ins K
       redAny σ m (K ++ B.K) (Refute.atomLits T V))) ||
     cong && congClash T 4 V
@@ -655,15 +660,13 @@ accepts `φ`, or that can't hold under any value of the conditions of conditiona
 congruence if `cong`. `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
 def refutedBy (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
     (mb : LitMap) (φ : SmtTerm) (cong : Bool := true) : Bool :=
-  rc.entails (leafD eqs rc Kb mb φ) leafBase (fun T B V => leafClash T B V cong) φ
+  rc.entails (leafD eqs rc Kb mb φ) leafBase (fun T B V => leafClash T B V false) leafClash cong φ
 
 /-- What `refutedBy` accepts without congruence, it accepts. -/
 theorem refutedBy_mono {eqs : List Equation} {rc : Refute.RCache} {Kb : List (SmtTerm × Bool)}
     {mb : LitMap} {φ : SmtTerm} (cong : Bool) (h : refutedBy eqs rc Kb mb φ false = true) :
     refutedBy eqs rc Kb mb φ cong = true :=
-  Refute.RCache.entails_mono (fun _ _ _ h => by
-    simp only [leafClash, Bool.false_and, Bool.or_false] at h
-    simp only [leafClash, h, Bool.true_or]) h
+  Refute.RCache.entails_mono cong h
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values: no model of the clauses without binders and of `K`
@@ -1100,6 +1103,13 @@ theorem eqClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {R :
   unfold eqClash at he
   split at he
   · next x y b =>
+    dsimp only at he
+    split at he
+    · next hb =>
+      have h1 := congrArg (__smtx_model_eval M) ((smtBEq_iff _ _).mp hb)
+      rw [rootIn_eval hR, rootIn_eval hR] at h1
+      simp only [__smtx_model_eval, h1, Inox.Fresh.eval_eq_self] at hp
+      cases b <;> simp at he hp
     have h1 := eval_red hty hwf (K := []) (fun _ h => nomatch h) (.eq (rootIn R 64 x) (rootIn R 64 y))
     rw [of_decide_eq_true he] at h1
     simp only [__smtx_model_eval, rootIn_eval hR] at h1 hp
@@ -1151,18 +1161,20 @@ theorem eqsByRoot_sound {M : SmtModel} (R : RootTab) {K : List (SmtTerm × Bool)
 theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
     (hT : Refute.Wf T) {V0 V : Refute.Vals} {cong : Bool} (hV0 : Refute.SoundV M T V0)
     (hV : Refute.SoundV M T V) (h : leafClash T (leafBase T V0) V cong = true) : False := by
-  have hK0 := withFlips_sound (Refute.litsFrom_sound hV0 #[])
-  have hK := withFlips_sound (Refute.litsFrom_sound hV V0)
-  have hR0 := addRoots_sound hty hwf _ (∅, []) hK0 (fun t u h => by simp at h)
-  have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hK hR0
+  have hL0 := Refute.litsFrom_sound hV0 #[]
+  have hL := Refute.litsFrom_sound hV V0
+  have hK0 := withFlips_sound hL0
+  have hK := withFlips_sound hL
+  have hR0 := addRoots_sound hty hwf _ (∅, []) hL0 (fun t u h => by simp at h)
+  have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hL hR0
   simp only [leafClash, redAny, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
   rcases h with (((h | ⟨p, hp, h⟩) | ⟨t, -, p, hp, h⟩) | ⟨-, p, hp, he⟩) | h
   rotate_right
   · exact congClash_false hty hwf hT 4 hV h.2
   · obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
-    exact eqClash_false hty hwf hR0 (hK0 p hp) h
-  · exact eqClash_false hty hwf hR (hK p hp) h
-  · exact eqClash_false hty hwf hR (eqsByRoot_sound _ hK0 t p hp) h
+    exact eqClash_false hty hwf hR0 (hL0 p hp) h
+  · exact eqClash_false hty hwf hR (hL p hp) h
+  · exact eqClash_false hty hwf hR (eqsByRoot_sound _ hL0 t p hp) h
   have hσ := List.forall_mem_append.mpr ⟨eqBinds_sound hty hwf hK, eqBinds_sound hty hwf hK0⟩
   have h1 := eval_redDefs hty hwf (kSound_append hK hK0) (LitO.ins_of (LitO.over_of _) _) hσ 4 p.1
   simp only [leafBase] at he
@@ -1183,7 +1195,7 @@ theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel
   · exact Refute.RCache.entails_sound hty hwf hrc (fun hok T V hV hl =>
       verifyD_sound hty hM hwf φ rfl (Refute.litsFrom_sound hV _)
         (Refute.litsFrom_sound (hrc hok).2.1.1 _) (by rwa [leafD_eq] at hl))
-      (fun _ _ _ hT => leafClash_false hty hwf hT) h
+      (fun _ _ _ hT => leafClash_false hty hwf hT) (fun _ _ _ hT => leafClash_false hty hwf hT) h
   · exact (clash_false hty hM hwf (Refute.atomLits_sound (hrc h.1).2.1.1) h.2).elim
 
 end Inox

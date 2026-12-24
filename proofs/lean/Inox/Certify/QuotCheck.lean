@@ -481,6 +481,11 @@ theorem cmpDecls_interps : cmpDecls ({ R with interps := is } : InputRead).progr
   have h : sortNames ({ R with interps := is } : InputRead).program = sortNames R.program := rfl
   simp only [cmpDecls, h, cmpRound_interps]
 
+theorem negCheck_interps [ByResults] : negCheck { R with interps := is } = negCheck R := by
+  unfold negCheck cmpSortsB
+  simp only [negated_interps, funTysOk_interps, cmpDecls_interps]
+  rfl
+
 theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead).program =
     Joined.flatInst R.program := by
   have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl

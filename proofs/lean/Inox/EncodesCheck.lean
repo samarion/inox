@@ -1835,7 +1835,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | _, _, .CharLiteral c, .CharLiteral c', .prim .char, _ => c == c' && decide (0 ≤ c ∧ c < 65536)
   | _, _, .UnitLiteral, .UnitLiteral, .prim .unit, _ => true
   | _, _, .FPLiteral e sg b, .FPLiteral e' sg' b', .prim (.fp e2 sg2), _ =>
-    e2 == e && sg2 == sg && e == e' && sg == sg' && b == b' &&
+    e2 == e && sg2 == sg && e == e' && sg == sg' && b == b' && decide (1 ≤ e ∧ 2 ≤ sg) &&
       decide (0 ≤ fp_canonical e sg b ∧ fp_canonical e sg b < pow2 (e + sg))
   | _, _, .RoundNearestTiesToEven, .RoundNearestTiesToEven, .prim .rm, _ => true
   | _, _, .RoundNearestTiesToAway, .RoundNearestTiesToAway, .prim .rm, _ => true
@@ -1881,9 +1881,9 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .FPRound m a, .FPRound m' a', .prim (.fp e s), u => encodesCheck N S Te g cl Γ m m' (.prim .rm) u && encodesCheck N S Te g cl Γ a a' (.prim (.fp e s)) u
   | cl, Γ, .Sqrt m a, .Sqrt m' a', .prim (.fp e s), u => encodesCheck N S Te g cl Γ m m' (.prim .rm) u && encodesCheck N S Te g cl Γ a a' (.prim (.fp e s)) u
   | cl, Γ, .FPCast e sg m a, .FPCast e' sg' m' a', .prim (.fp e2 sg2), u =>
-    e2 == e && sg2 == sg && e == e' && sg == sg' && encodesCheck N S Te g cl Γ m m' (.prim .rm) u && encodesCheck N S Te g cl Γ a a' (.prim (primClass (g Γ a))) u
+    e2 == e && sg2 == sg && e == e' && sg == sg' && decide (1 ≤ e ∧ 2 ≤ sg) && encodesCheck N S Te g cl Γ m m' (.prim .rm) u && encodesCheck N S Te g cl Γ a a' (.prim (primClass (g Γ a))) u
   | cl, Γ, .FPFromBinary e sg a, .FPFromBinary e' sg' a', .prim (.fp e2 sg2), u =>
-    e2 == e && sg2 == sg && e == e' && sg == sg' && encodesCheck N S Te g cl Γ a a' (.prim (primClass (g Γ a))) u
+    e2 == e && sg2 == sg && e == e' && sg == sg' && decide (1 ≤ e ∧ 2 ≤ sg) && encodesCheck N S Te g cl Γ a a' (.prim (primClass (g Γ a))) u
   | cl, Γ, .FPToBV w sg m a, .FPToBV w' sg' m' a', .prim (.bv sg2 w2), u =>
     sg2 == sg && w2 == w && w == w' && sg == sg' && encodesCheck N S Te g cl Γ m m' (.prim .rm) u && encodesCheck N S Te g cl Γ a a' (.prim (primClass (g Γ a))) u
   | cl, Γ, .FPToReal a, .FPToReal a', .prim .real, u => encodesCheck N S Te g cl Γ a a' (.prim (primClass (g Γ a))) u
@@ -2270,8 +2270,8 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .primOp (.char hc) .tupleNil rfl
   · exact .primOp .unit .tupleNil rfl
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hb⟩ := h
-    exact .primOp (.fpLit (by simpa using hb)) .tupleNil rfl
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hf⟩, hb⟩ := h
+    exact .primOp (.fpLit (by simpa using hf) (by simpa using hb)) .tupleNil rfl
   · exact .primOp .rne .tupleNil rfl
   · exact .primOp .rna .tupleNil rfl
   · exact .primOp .rtp .tupleNil rfl
@@ -2364,12 +2364,12 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .primOp (.sqrt (k := .prim _) _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
   · next ihm iha =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, h1⟩, h2⟩ := h
-    exact .primOp (.fpCast (k := .prim _) _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hf⟩, h1⟩, h2⟩ := h
+    exact .primOp (.fpCast (k := .prim _) _ _ _ _ _ _ (by simpa using hf)) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
   · next iha =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, h⟩ := h
-    exact .primOp (.fpFromBinary (k := .prim _) _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+    obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hf⟩, h⟩ := h
+    exact .primOp (.fpFromBinary (k := .prim _) _ _ _ _ (by simpa using hf)) (.tupleCons (iha h) .tupleNil) rfl
   · next ihm iha =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, h1⟩, h2⟩ := h

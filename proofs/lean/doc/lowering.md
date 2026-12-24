@@ -464,6 +464,11 @@ value of that datatype is one that a value of the sort is lowered to (`quotPairs
 `Joined/QuotClasses.lean`). This fails for a quotient: its datatype also has constructions of its class
 that are no value of the class function, and the query's quantifier says something of these too.
 
+A constraint that negates a quantifier says that its body fails for some values. The input that has these
+values among its variables (`InputRead.negated`, `Joined/NegInput.lean`) has a solution if the input has one
+(`inputSolution_negated`), so that its variables may be quotients, and the certificate is checked for it. The
+types of the variables hold no functions (`fnFreeB`).
+
 The checks take quotients with type parameters, quotients inside datatypes and representations,
 representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
 quotients, and of datatypes with such fields: the constructions of these have no types to check
