@@ -789,6 +789,79 @@ theorem ctxL_zip_params : ∀ (xs : List Id) (ts : List Ty), ctxL (zip_params xs
     simp only [ctxL] at this ⊢
     simp [zip_params, this]
 
+theorem param_types_interpParams_length : ∀ (ps : List Id) (Ts : List Ty),
+    (param_types (interpParams ps Ts)).length = ps.length
+  | [], _ => by simp [interpParams, param_types]
+  | _ :: ps, [] => by
+    simp only [interpParams, param_types, List.length_cons, param_types_interpParams_length ps []]
+  | _ :: ps, _ :: Ts => by
+    simp only [interpParams, param_types, List.length_cons, param_types_interpParams_length ps Ts]
+
+theorem resolveP_length (tys : List TypeBinding) : ∀ ps : List Param, (Intended.resolveP tys ps).length = ps.length
+  | [] => by rw [Intended.resolveP]
+  | .Param _ _ :: ps => by rw [Intended.resolveP, List.length_cons, resolveP_length tys ps]; rfl
+
+/-- The interpretation of a function type has as many parameters as the type. -/
+theorem interp_params_len {O : Oracle} (hO : O.SoundRest) {R : InputRead} {ps : List Id} {b : Expr} :
+    ∀ {T : Ty}, FunTyped O R T (interpClosure T ps b) → ps.length = (paramTysOf T).length
+  | .FunctionType Ts U, h => by
+    unfold FunTyped FunTypedE at h
+    obtain ⟨-, ⟨ps', b', e', hv, he⟩, -⟩ := h
+    simp only [interpClosure, Value.ClosureV.injEq] at hv
+    obtain ⟨rfl, -, rfl⟩ := hv
+    have := congrArg List.length he
+    rw [Intended.soundRest_resolve_all_eq hO] at this
+    simp only [erase_all_len, resolveA_length, param_types_interpParams_length] at this
+    simpa [paramTysOf] using this
+  | .PiType qs U, h => by
+    unfold FunTyped FunTypedE at h
+    obtain ⟨-, ⟨ps', b', e', hv, he⟩, -⟩ := h
+    simp only [interpClosure, Value.ClosureV.injEq] at hv
+    obtain ⟨rfl, -, rfl⟩ := hv
+    have := congrArg List.length he
+    rw [Intended.soundRest_resolve_all_eq hO, Intended.soundRest_resolve_params_eq hO] at this
+    simp only [erase_all_len, resolveA_length, param_types_interpParams_length, erase_params_length,
+      resolveP_length] at this
+    simpa [paramTysOf, Inox.QEquiv.param_types_length] using this
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h
+  | .PropType, h | .SigmaType _ _, h => by unfold FunTyped FunTypedE at h; exact h.2.elim
+
+/-- **The instances of the uninterpreted functions are ok in the program of the stand-ins**: an instance of a
+function that the input declares without type parameters, at the erased declared types, where the table finds such
+an instance for its calls, is ok (`InstOk`), since the input has an interpretation of the function, of as many
+parameters as the type (`interp_params_len`), whose stand-in calls the function. -/
+theorem instOk_unint_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} (hid : InterpsDeclared R)
+    (hit : InputRead.InterpsTyped O R) (hU : ∀ f T, (f, [], T) ∈ R.unintTys → unintTyOf R f = some T)
+    {GT : List (Callee × List Ty × List Ty × Ty)} {f : Id} {T : Ty} {Ts : List Ty} {U : Ty}
+    (hT : (f, [], T) ∈ R.unintTys) (hTs : erase_all Ts = erase_all (paramTysOf T))
+    (hUe : erase U = erase (resTyOf T)) {Ts₁ : List Ty} {U₁ : Ty} (hf : findInterp GT f [] = some (Ts₁, U₁))
+    (hTs₁ : erase_all Ts₁ = erase_all Ts) (hU₁ : erase U₁ = erase U) :
+    InstOk (standInProgram R) GT (.UninterpretedFun f, [], Ts, U) := by
+  obtain ⟨ps0, pts0, r0, b0, hm⟩ := hit.2.1 f T hT
+  obtain ⟨ps, pts, r, b, hl⟩ := lookup_interpretation_of_mem hm
+  obtain ⟨-, -, hi⟩ := lookup_interpretation_spec hl
+  obtain ⟨tparams, T0, hT0, htl, hpts, hr⟩ := hid _ _ _ _ _ _ hi
+  have htp : tparams = [] := List.eq_nil_of_length_eq_zero htl
+  subst htp
+  have hTT : T0 = T := by
+    have h1 := hU f T0 hT0; rw [hU f T hT] at h1; exact (Option.some.inj h1).symm
+  subst hTT
+  rw [List.zip_nil_left, tyAt_nil] at hpts hr
+  obtain ⟨hF, -, -⟩ := hit.2.2 f [] T0 hT0 [] ps pts r b hi rfl
+  rw [List.zip_nil_left, tyAt_nil] at hF
+  have hlen := interp_params_len hO hF
+  have hlT : Ts.length = (paramTysOf T0).length := by
+    have := congrArg List.length hTs; simpa [erase_all_len] using this
+  have hl' := lookup_interpretation_map_of interpKey_standIn hl
+  refine ⟨by simp [declared_types], f, [], freshNames [] ps.length, pts, r, _, hl', ?_, ⟨hTs.trans hpts.symm,
+    hUe.trans hr.symm⟩, ?_⟩
+  · rw [freshNames_length, hlen, hlT]
+  · have hv := tcL_vars (cs := pCs (standInProgram R)) (ss := pSs (standInProgram R)) (GT := GT) (σ := [])
+      (forall₂_ibVarTy_zip (freshNames_nodup [] ps.length) (by rw [freshNames_length, hlen, hlT]))
+    simp only [tcE, List.map_nil, erase_all, hf, hv, tysSame, hTs₁, ebeqs_erase, ite_true, hU₁]
+
 /-- **The bodies of the interpretations type check in the program of the stand-ins**, at the instances of a table that
 it accepts: the body of the interpretation that the lookup finds has, in the context of its parameters at the erased
 types of the instance, the erased type of its result, under a table that the program of the stand-ins accepts. This
