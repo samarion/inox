@@ -3,6 +3,7 @@ module
 
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.Encoded
+public import Inox.EncodesCl
 public import Inox.Joined.GuardedBodies
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -303,5 +304,89 @@ theorem encodes_guardWrap_inv {cl u : Bool} {Γ : Id → Option Kind} {ps qs xs 
       | primOp hp => cases hp
     | primOp hp => cases hp
   | primOp hp => cases hp
+
+theorem ovr_append {l2 : List Id} {m2 : List Kind} : ∀ {l1 : List Id} {m1 : List Kind} {Γ : Id → Option Kind},
+    l1.length = m1.length → ovr (l1 ++ l2) (m1 ++ m2) Γ = ovr l2 m2 (ovr l1 m1 Γ)
+  | [], [], _, _ => rfl
+  | _ :: _, _ :: _, _, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+    simp only [List.cons_append, ovr]
+    exact ovr_append h
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp at h
+
+/-- The kinds that bindings of the variables `xs` in turn, from the last one, give them: those of the
+first occurrences. -/
+theorem ovr_rev_lookup {z : Id} {k' : Kind} : ∀ {xs : List Id} {ks : List Kind} {Γ : Id → Option Kind},
+    xs.length = ks.length → (xs.zip ks).lookup z = some k' → ovr xs.reverse ks.reverse Γ z = some k'
+  | [], _, _, _, h => by simp at h
+  | _ :: _, [], _, h, _ => by simp at h
+  | x :: xs, k :: ks, Γ, hl, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    simp only [List.reverse_cons]
+    rw [ovr_append (by simp [hl])]
+    simp only [ovr, bindKind]
+    by_cases e : z = x
+    · subst e; simp at h ⊢; exact h
+    · simp only [List.zip_cons_cons, List.lookup_cons, e, ite_false] at h ⊢
+      have : (z == x) = false := by simpa using e
+      rw [this] at h
+      exact ovr_rev_lookup hl h
+
+/-- **The encoding of the lambda of a guarded body with another guard**: where the guard `p` encodes as
+`p''` in the context of the result `y` and of the variables `xs` that bind the parameters, the lambda
+of the guarded body encodes as the lambda of its encoding with `p''` in place of the encoding of `p`. -/
+theorem encodes_lambda_guardSwap (hfl : S.flatFns = false) {cl : Bool} {Γ : Id → Option Kind}
+    (hΓ : ∀ x, Γ x = none) {cps cps' : List Param} {ps qs xs : List Id} {y y0 : Id} {b b' p pe p'' : Expr}
+    {ks : List Kind} {k : Kind}
+    (h : Encodes N S Te cl Γ (.Lambda cps (guardWrap ps qs xs y y0 b p))
+      (.Lambda cps' (guardWrap ps qs xs y y0 b' pe)) (.fn ks k) false)
+    (hqs : param_ids cps = qs) (hq : qs.Nodup) (hks : ks.length = qs.length)
+    (hps : ps.length = qs.length) (hxs : xs.length = qs.length)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (hp : Encodes N S Te true (fun x => ((y, k) :: xs.zip ks).lookup x) p p'' .bool false) :
+    Encodes N S Te cl Γ (.Lambda cps (guardWrap ps qs xs y y0 b p))
+      (.Lambda cps' (guardWrap ps qs xs y y0 b' p'')) (.fn ks k) false := by
+  cases h with
+  | primOp hp => cases hp
+  | @lambda _ _ _ cb ub hub hcb Γ0 _ _ _ _ _ _ hΓ0 hfree hfree' hpp hbody hcps hnb hty =>
+    cases Γ0 with
+    | cons q _ => have := hΓ0 q List.mem_cons_self; rw [hΓ] at this; cases this
+    | nil =>
+    simp only [List.append_nil] at hbody
+    have hk : qs.map (fun x => ((param_ids cps).zip ks).lookup x) = ks.map some := by
+      rw [hqs]
+      clear hqs hpq hxq hy0 hps hxs hbody hty hpp hfree hfree' hub hcb hΓ0 hp
+      induction qs generalizing ks with
+      | nil => cases ks with
+        | nil => rfl
+        | cons => simp at hks
+      | cons q qs ih =>
+        cases ks with
+        | nil => simp at hks
+        | cons k1 ks =>
+          simp only [List.length_cons, Nat.add_right_cancel_iff] at hks
+          have hn := List.nodup_cons.1 hq
+          simp only [List.map_cons, List.zip_cons_cons, List.lookup_cons, beq_self_eq_true, List.cons.injEq,
+            true_and]
+          rw [← ih hn.2 hks]
+          refine List.map_congr_left fun z hz => ?_
+          have : (z == q) = false := by
+            rw [beq_eq_false_iff_ne]; rintro rfl; exact hn.1 hz
+          simp [this]
+    obtain ⟨hb, -⟩ := encodes_guardWrap_inv hps hxs hk hpq hxq hy0 hy0x hbody
+    have hxk : xs.length = ks.length := hxs.trans hks.symm
+    have hp' : Encodes N S Te cb (bindKind (ovr xs.reverse ks.reverse
+        (bindKind (fun x => ((param_ids cps).zip ks).lookup x) y0 k)) y k) p p'' .bool false :=
+      (hp.mono_cl fun _ => rfl).mono_ctx fun z kz hz => by
+        simp only [List.lookup_cons] at hz
+        by_cases e : z = y
+        · subst e; simp at hz; simp [bindKind, hz]
+        · have : (z == y) = false := by simpa using e
+          rw [this] at hz
+          simp only [bindKind, e, ite_false]
+          exact ovr_rev_lookup hxk hz
+    exact .lambda (fun h => by rcases h with h | h <;> simp_all) (fun h => hcb h) [] (fun _ h => by cases h)
+      (fun _ h => by cases h) (fun _ h => by cases h) hpp
+      (by simpa using encodes_guardWrap hps hxs hk hpq hxq hy0 hy0x hb.unflat hp') hcps hnb hty
 
 end Inox.Encoded
