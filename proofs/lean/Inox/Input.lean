@@ -1513,9 +1513,10 @@ def Read.mergeAt (R : Read) : List (List Ty) :=
     all.foldl (fun l tps => if l.any (tysEq tps) then l else l ++ [tps]) []
   | none => []
 
-/-- Whether an expression assumes a proposition. -/
+/-- Whether an expression assumes a proposition. An assumption of a boolean (`Assume`) is evaluated, so whether it
+holds is determined. -/
 def assumesIn (e : Expr) : Bool :=
-  !(allE (fun | .Assume _ _ | .PropAssume _ _ => [()] | _ => []) e).isEmpty
+  !(allE (fun | .PropAssume _ _ => [()] | _ => []) e).isEmpty
 
 /-- Whether the type `t` holds functions: in types of functions or in sorts of `withFns`. -/
 def holdsFnsIn (withFns : List Id) (t : Ty) : Bool := mentionsFns t || (partsTy (erase t)).any fun
