@@ -276,7 +276,7 @@ theorem vkn_retype : ∀ n : Nat, Retypes D (Own.VKn K C CT n)
         exact ⟨x, hx, ih _ r⟩
     | mmap E F e f =>
       cases v <;> cases w <;> simp only [Own.VKF] at h
-      cases A <;> simp only [retype, Own.VKF] <;> first | exact h | exact lookRel_retype (Rk := Own.VKn K C CT n e) (Rw := Own.VKn K C CT n f) (ih _) (ih _) h
+      cases A <;> simp only [retype, Own.VKF] <;> first | exact h | exact ⟨h.1, lookRel_retype (Rk := Own.VKn K C CT n e) (Rw := Own.VKn K C CT n f) (ih _) (ih _) h.2⟩
     | _ => simp only [Own.VKF] at h ⊢; exact atom h
 
 /-- **What a value is lowered to doesn't depend on the stored types.** -/
