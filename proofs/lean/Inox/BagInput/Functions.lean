@@ -102,7 +102,7 @@ theorem varOracle_admits (hx : exactFns C = []) {Ls : List LambdaEntry} :
   funext Q t v
   show encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
     (elemsAt C) (sigOf C) (exactFns C) Q t v = O.admits Q t v
-  simp [encAdmits, hx]
+  simp [encAdmits, hx, tagAdmits_nil]
 
 /-- `varOracle_admits`, where `O` admits every closure. -/
 theorem varOracle_admitsAll (hx : exactFns C = []) {Ls : List LambdaEntry} {Q : Program} (hQ : O.AdmitsAll Q) :
@@ -153,7 +153,7 @@ theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     · next h' =>
       obtain ⟨-, _, _, k', hm, -⟩ := h'
       exact absurd ⟨rfl, _, _, exactFns_of_mem hm ▸ hg, by rw [erase_enc, he]⟩ h
-    · exact hTWF _ _
+    · rw [tagAdmits_eq (by simp [encTy, erase])]; exact hTWF _ _
 
 end
 

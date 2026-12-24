@@ -148,7 +148,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R
         cases hh with
         | key hh => exact absurd hh (hKh _ _)
         | val hh => exact absurd hh (hVh _ _)
-    · exact hTWF _ _
+    · rw [tagAdmits_eq (by simp [mergeFnTy, erase])]; exact hTWF _ _
 
 end
 

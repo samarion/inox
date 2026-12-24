@@ -752,7 +752,7 @@ theorem varOracle_resAdm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     right
     change encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
       (sigOf C) (exactFns C) Re.program (erase (.FunctionType ts u)) _ = true
-    rw [het, encAdmits, ite_eq_right, ite_eq_right]
+    rw [het, encAdmits, ite_eq_right, ite_eq_right, tagAdmits_eq (by simp)]
     · exact (hTWF _).admits _ _
     · rintro ⟨-, ts1, u1, k1, hm, h1⟩
       exact ha ⟨_, _, _, hm, h1.trans hh'⟩
