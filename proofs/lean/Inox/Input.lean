@@ -656,11 +656,107 @@ def Coverage.none (n : Nat) (why : String) : Coverage :=
   { names := namesOf ⟨[], []⟩, sig := .empty, kinds := {}, defs := [], scopes := [], scopesAt := [],
     elems := [], vars := [], covered := [], constraints := n, first := some why }
 
+/-- The check of a proposition in a position where its truth is read, such as a constraint (`TruthEnc`): its
+encoding with the converse where bodies may assume propositions, or else, where they may, the connectives and
+quantifiers on the way to the parts that are so encoded. A quantifier there may range over the types of
+functions of `CSig.fns` (`paramsCheck` without the converse), as it is only read as a truth: its parameters
+needn't have values that the encoded ones give back. Elsewhere, such as in the bodies of functions, in the
+arguments of calls or in a proposition that is passed on or compared, a quantifier encoded with the converse
+may not range over these: the input's typing of functions whose bodies have assumptions need not be
+determined, as an assumption in the body of a closure may be undetermined, so the converse of determination
+fails (see `doc/input.md`). -/
+def truthCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → Expr → Kind)
+    (Γ : List (Id × Kind)) (e e' : Expr) : Bool :=
+  encodesCheck N S Te g S.asms Γ e e' (truthKind (g Γ e) e false S.asms) false ||
+    S.asms && match e, e' with
+    | .Forall ps body, .Forall ps' body' =>
+      match paramsCheck N S Te false ps ps' with
+      | some ks =>
+        truthCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' &&
+          (!S.skips || encodesCheck N S Te g true ((param_ids ps).zip ks ++ Γ) body body'
+            (truthKind (g ((param_ids ps).zip ks ++ Γ) body) body false true) false)
+      | none =>
+        paramsEq ps ps' && ps.all (fun p => inhabCheck S Te (paramTy p)) &&
+          truthCheck N S Te g (dropIds (param_ids ps) Γ) body body' &&
+          (!S.skips || encodesCheck N S Te g true (dropIds (param_ids ps) Γ) body body'
+            (truthKind (g (dropIds (param_ids ps) Γ) body) body false true) false)
+    | .PropNot a, .PropNot a' => truthCheck N S Te g Γ a a'
+    | .PropImplies a b, .PropImplies a' b' => truthCheck N S Te g Γ a a' && truthCheck N S Te g Γ b b'
+    | .PropEquals a b, .PropEquals a' b' => truthCheck N S Te g Γ a a' && truthCheck N S Te g Γ b b'
+    | .PropIf c a b, .PropIf c' a' b' =>
+      truthCheck N S Te g Γ c c' && truthCheck N S Te g Γ a a' && truthCheck N S Te g Γ b b'
+    | .PropAnd [], .PropAnd [] => true
+    | .PropAnd (a :: es), .PropAnd (a' :: es') =>
+      truthCheck N S Te g Γ a a' && truthCheck N S Te g Γ (.PropAnd es) (.PropAnd es')
+    | .PropOr [], .PropOr [] => true
+    | .PropOr (a :: es), .PropOr (a' :: es') =>
+      truthCheck N S Te g Γ a a' && truthCheck N S Te g Γ (.PropOr es) (.PropOr es')
+    | _, _ => false
+termination_by sizeOf e
+decreasing_by
+  all_goals simp_wf
+  all_goals omega
+
+theorem truthCheck_sound {N : Names} {S : CSig} {Te : Types} {g : List (Id × Kind) → Expr → Kind} :
+    ∀ (n : Nat) {Γ : List (Id × Kind)} {e e' : Expr}, sizeOf e < n → truthCheck N S Te g Γ e e' = true →
+      TruthEnc N S.sig (TeOf Te) (fun x => Γ.lookup x) e e'
+  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, Γ, e, e', hn, h => by
+    have ih := @truthCheck_sound N S Te g n
+    rw [truthCheck.eq_def] at h
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨hA, h⟩
+    · exact .enc (encodesCheck_sound h) (fun h => by simpa [CSig.sig] using h) (truthKind_ok _ _ _ _)
+    have hsk : ∀ {Γ' : List (Id × Kind)} {body body' : Expr},
+        (!S.skips || encodesCheck N S Te g true Γ' body body' (truthKind (g Γ' body) body false true) false) = true →
+        S.sig.skips = true → ∃ kb ub, TruthKind kb body ub true ∧
+          Encodes N S.sig (TeOf Te) true (fun x => Γ'.lookup x) body body' kb ub := by
+      intro Γ' body body' h hs
+      have hs' : S.skips = true := by simpa [CSig.sig] using hs
+      simp only [hs', Bool.not_true, Bool.false_or] at h
+      exact ⟨_, _, truthKind_ok _ _ _ _, encodesCheck_sound h⟩
+    split at h
+    · next ps body ps' body' =>
+      simp only [Expr.Forall.sizeOf_spec] at hn
+      split at h
+      · next ks hks =>
+        simp only [Bool.and_eq_true] at h
+        have hb := ih (by omega) h.1
+        have hs := hsk h.2
+        simp only [List.lookup_append] at hb hs
+        exact .forall_ (paramsCheck_sound hks) hb hs
+      · simp only [Bool.and_eq_true, List.all_eq_true] at h
+        obtain ⟨⟨⟨hp, hi⟩, hb⟩, hs⟩ := h
+        cases paramsEq_eq hp
+        have hb := ih (by omega) hb
+        have hs := hsk hs
+        simp only [lookup_drop] at hb hs
+        exact .forallUnused (fun p hp => inhabCheck_sound (hi p hp)) hb hs
+    · simp only [Expr.PropNot.sizeOf_spec] at hn
+      exact .not (ih (by omega) h)
+    · simp only [Expr.PropImplies.sizeOf_spec] at hn
+      simp only [Bool.and_eq_true] at h
+      exact .implies (ih (by omega) h.1) (ih (by omega) h.2)
+    · simp only [Expr.PropEquals.sizeOf_spec] at hn
+      simp only [Bool.and_eq_true] at h
+      exact .equals (ih (by omega) h.1) (ih (by omega) h.2)
+    · simp only [Expr.PropIf.sizeOf_spec] at hn
+      simp only [Bool.and_eq_true] at h
+      exact .ite (ih (by omega) h.1.1) (ih (by omega) h.1.2) (ih (by omega) h.2)
+    · exact .andNil
+    · simp only [Expr.PropAnd.sizeOf_spec, List.cons.sizeOf_spec] at hn
+      simp only [Bool.and_eq_true] at h
+      exact .andCons (ih (by omega) h.1) (ih (by simp only [Expr.PropAnd.sizeOf_spec]; omega) h.2)
+    · exact .orNil
+    · simp only [Expr.PropOr.sizeOf_spec, List.cons.sizeOf_spec] at hn
+      simp only [Bool.and_eq_true] at h
+      exact .orCons (ih (by omega) h.1) (ih (by simp only [Expr.PropOr.sizeOf_spec]; omega) h.2)
+    · cases h
+
 /-- What the checks give of a coverage. -/
 def Coverage.Ok (C : Coverage) : Prop :=
   sigOk C.sig = true ∧ defsCheck C.names C.sig C.kinds C.defs C.scopes C.scopesAt = true ∧
-    (∀ p ∈ C.covered, encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.sig.asms C.vars
-      p.1 p.2 (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false C.sig.asms) false = true) ∧
+    (∀ p ∈ C.covered, truthCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.vars p.1 p.2 = true) ∧
     predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt = true ∧
     invsCheck C.names C.sig (C.sig.bare C.bare C.bareAt) C.elems C.kinds C.defs C.scopes C.scopesAt
       C.ranges C.refs = true ∧
@@ -675,8 +771,7 @@ def gate (C : Coverage) : Coverage :=
         C.ranges C.refs &&
       fnsCheck C.names C.sig C.fnKinds then
     let covered := C.covered.filter fun p =>
-      encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.sig.asms C.vars p.1 p.2
-        (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false C.sig.asms) false
+      truthCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.vars p.1 p.2
     { C with covered := covered, first := if covered.length == C.constraints then none else C.first }
   else Coverage.none C.constraints "its functions are not checked"
 
@@ -1932,9 +2027,9 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
     ∀ p ∈ C.covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true := by
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
-  obtain ⟨m, hm⟩ := encodes_truth hB (sigOk_sound hC.1) (C.funs hC hF) hW
+  obtain ⟨m, hm⟩ := encodes_truth_at hB (sigOk_sound hC.1) (C.funs hC hF) hW
     (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF)) hpe hsk
-    (encodesCheck_sound (hC.2.2.1 p hp)) id (truthKind_ok _ _ _ _) hT hΓ hn
+    (truthCheck_sound _ (Nat.lt_succ_self _) (hC.2.2.1 p hp)) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/

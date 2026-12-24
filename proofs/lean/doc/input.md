@@ -463,6 +463,24 @@ one, it admits none, as nothing would relate these functions. It answers all els
   encode those of a function of the input, which are typed. So evaluation of the encoded program makes no other
   functions than those of the lambdas.
 
+**Next to assumptions** ([`EncodesTruth.lean`](../Inox/EncodesTruth.lean), `truthCheck` in
+[`Input.lean`](../Inox/Input.lean)). Where functions have contracts, the encoder's propositions are encoded with
+the converse, and a quantifier encoded with the converse may not range over these types of functions. The
+converse of determination (`detC_back`) asks that the input's typing of the parameters of quantifiers be
+determined (`HypsB`), and it isn't at these types: the typing admits every closure (`TypingWF`), and a closure
+whose body assumes a proposition that nothing determines, such as one that reads whether this closure is of
+the type, neither is nor isn't of it ([`FnTyping.lean`](../Inox/FnTyping.lean)). Total functions and
+determined assumptions of the program's functions don't change this: the quantifier ranges over all the
+closures, not over the program's functions, and under total functions the typing of a closure reads whether
+it terminates, so the truth of its assumptions (`fn_typeDet` in [`FnTyDet.lean`](../Inox/FnTyDet.lean) is
+for bodies without them). So where the quantifier's truth is only read, as in a constraint, under
+conjunctions, disjunctions, implications, negations, equalities and conditions of propositions, and in the
+bodies of other quantifiers there, it is encoded without the converse, and only its body with it
+(`TruthEnc`): a truth there is never the value of a proposition, so the converse never reads it, and the
+truth of the encoding follows from that of the input (`truthEnc_truth`, `encodes_truth_at`). In the bodies
+of functions and lambdas, in arguments, and in propositions that are passed on or compared, such a
+quantifier stays refused.
+
 ### Variables that hold functions next to bags ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean), [`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean))
 
 Where no quantifier ranges over functions and no function takes any, only the functions that the variables of a
