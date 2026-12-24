@@ -83,9 +83,44 @@ def InputRead.codedLams (R : InputRead) : List (List Param × Expr) :=
   let fs := (R.final.flatMap (calledE 1000)).eraseDups
   (R.final ++ calledBodies R.funs (reachE R.funs R.funs.length fs fs)).flatMap (codedLamsE 1000)
 
-/-- The expression is a lambda of `InputRead.codedLams`. -/
+/-- The dividend and the divisor of a division, remainder or modulo, with a number for the operation. -/
+def divOf? : Expr → Option (Nat × Expr × Expr)
+  | .Division a d => some (0, a, d)
+  | .Remainder a d => some (1, a, d)
+  | .Modulo a d => some (2, a, d)
+  | _ => none
+
+/-- The divisors in `e`, `n` deep, with the numbers of the operations (`divOf?`). -/
+def divisorsE : Nat → Expr → List (Nat × Expr)
+  | 0, _ => []
+  | n + 1, e =>
+    let go (es : List Expr) : List (Nat × Expr) := es.flatMap (divisorsE n)
+    match e with
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => go es
+    | .Let _ a b => go [a, b]
+    | .Lambda _ b | .Forall _ b => go [b]
+    | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => go [a]
+    | .Application f es => go (f :: es)
+    | e => (match divOf? e with
+        | some (i, _, d) => [(i, d)]
+        | none => []) ++ match kids e with
+      | some (_, es) => go es
+      | none => []
+
+/-- The divisors in the bodies of the lambdas `InputRead.codedLams`. -/
+def InputRead.codedDivs (R : InputRead) : List (Nat × Expr) := R.codedLams.flatMap fun q => divisorsE 1000 q.2
+
+/-- The lambda of the parameters `ps` and the body `b` divides its only parameter, an integer, by one of
+`InputRead.codedDivs`. The encoder names the partial operations of the bodies of lambdas by such lambdas. -/
+def InputRead.codesDiv (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
+  match ps, divOf? b with
+  | [.Param x .IntegerType], some (i, .Variable y, d) => x == y && R.codedDivs.any fun q => q.1 == i && exprEq 1000 q.2 d
+  | _, _ => false
+
+/-- The expression is a lambda of `InputRead.codedLams`, or one that divides as the body of one of these does
+(`InputRead.codesDiv`). -/
 def InputRead.codes (R : InputRead) : Expr → Bool
-  | .Lambda ps b => R.codedLams.any fun q => paramsEq 1000 q.1 ps && exprEq 1000 q.2 b
+  | .Lambda ps b => (R.codedLams.any fun q => paramsEq 1000 q.1 ps && exprEq 1000 q.2 b) || R.codesDiv ps b
   | _ => false
 
 /-- The input has variables of functions. -/

@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.Lambdas
 public import Inox.Joined.BuiltFacts
+public import Inox.Joined.DivApps
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -45,18 +46,34 @@ def quotCapCtx (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (x
     | _ => none
   else none
 
+/-- The lambdas that the query lifts to functions (`Link.lf`) which divide their parameter by a variable of
+the context `Γ` (`divLam?`), which they capture at its kind, and this variable, which is none of `xs`. -/
+def quotDivLams (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (xs : List Id) :
+    List ((List Param × Expr) × Id) :=
+  (L.lf.map Prod.fst).filterMap fun c => match L.lf.lookup c with
+    | some (qs, a, _) => match divLam? qs a, (L.la.lookup c).getD [] with
+      | some (_, y), [p] => match Γ y with
+        | some (_, k) =>
+          if p.1 = y ∧ y ∉ xs ∧ ((L.sig R).lamKind c y).eqB k = true then some ((qs, a), y) else none
+        | none => none
+      | _, _ => none
+    | none => none
+
 /-- Whether the equation `e` states the applications of the codes of a lambda of the parameters `ps` and
 the body `b`, whose dispatcher is `h`: its body is what `b` is lowered to where the captured variables are
 those of `Γ`, with results of a kind whose equality is kept, for the instances `es`, of a type that SMT
-compares. -/
+compares. The body may have applications of the lambdas that the query makes of its divisions in the places
+of these (`quotDivLams`). -/
 def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Equation) (h : Id)
     (ps : List Param) (b : Expr) (Γ : Id → Option (Expr × LK)) : Bool :=
   match (sigOf e).params, (L.sig R).apps h with
   | (_, .IntegerType) :: xs, some (ks, k) =>
+    let Γb := quotCapCtx Γ ps b (xs.map Prod.fst)
+    let ds := quotDivLams R L Γb (param_ids ps)
     decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup && eqTyCheck (dataOf r) (sigOf e).ret &&
       repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
-      lamLowersB (L.sig R) (lamBodyCtx (quotCapCtx Γ ps b (xs.map Prod.fst)) (param_ids ps)
-        (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e) k
+      (b :: if ds.isEmpty then [] else [divApps (ds.map Prod.fst) (ds.map Prod.snd) b]).any fun b =>
+        lamLowersB (L.sig R) (lamBodyCtx Γb (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e) k
   | _, _ => false
 
 /-- Whether the equation `e` is that of a lambda of `Link.lc` (`quotBodyOk`). -/
@@ -170,6 +187,57 @@ end
 section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
+omit [FunTyping] [ByResults] in
+theorem quotDivLams_spec {Γ : Id → Option (Expr × LK)} {xs : List Id} {q : (List Param × Expr) × Id}
+    (h : q ∈ quotDivLams R L Γ xs) : ∃ c g i p e k, L.lf.lookup c = some (q.1.1, q.1.2, g) ∧
+      divLam? q.1.1 q.1.2 = some (i, q.2) ∧ (L.la.lookup c).getD [] = [p] ∧ p.1 = q.2 ∧
+      Γ q.2 = some (e, k) ∧ q.2 ∉ xs ∧ (L.sig R).lamKind c q.2 = k := by
+  obtain ⟨c, -, h⟩ := List.mem_filterMap.mp h
+  split at h
+  swap
+  · cases h
+  split at h
+  swap
+  · cases h
+  split at h
+  swap
+  · cases h
+  split at h
+  swap
+  · cases h
+  next hc =>
+  cases h
+  exact ⟨_, _, _, _, _, _, by assumption, by assumption, by assumption, hc.1, by assumption, hc.2.1,
+    LK.eqB_eq _ _ hc.2.2⟩
+
+/-- **The body of a lambda keeps its value with applications of the lambdas of `quotDivLams` in the places of
+its divisions**, in the graph that the constraints of the input are read with, where the variables `Γ` that
+it captures have values that the query has the lowerings of. -/
+theorem quotDivs_up {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+    (H : QuotBase E O R r L Q es F) (hO : O.Sound) {Γ : Id → Option (Expr × LK)} {vs vars : List Binding} {B0 : Int}
+    (hE : EnvOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (L.sig R).cmap
+      (linkCodes E O R.program (linkCd O R.program)) (L.sig R).kinds (quotVals E O R L es F) B0 Γ
+      (.Env [] vs) (.Env [] vars) (linkCT O (linkCd O R.program) R L)) {xs : List Id} {us : List Value}
+    {bs : List Binding} (hb : bind_all xs us = .Ok bs) {b : Expr} :
+    UpIn (linkSrc E O R F) O R.program
+      (FixedAt ((quotDivLams R L Γ xs).map Prod.snd) fun y => lookup_var (append_env bs vs) y) b
+      (divApps ((quotDivLams R L Γ xs).map Prod.fst) ((quotDivLams R L Γ xs).map Prod.snd) b) := by
+  refine divApps_up hO (F := F) rfl (fun q hq env hfix => ?_) b
+  obtain ⟨q, hm, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨c, g, i, p, e, k, hlf, -, hla, hp, hΓ, hxs, hk⟩ := quotDivLams_spec hm
+  obtain ⟨tys, vars'⟩ := env
+  obtain ⟨rfl, hfix⟩ := hfix
+  have hy := hfix q.2 (List.mem_map_of_mem hm)
+  obtain ⟨w, hw, hH, v, hv, -⟩ := hE _ _ _ hΓ
+  replace hy : lookup_var vars' q.2 = .Ok w := by
+    refine Eq.trans hy (Eq.trans ?_ hw)
+    exact Inox.SameUpTo.lookup_append_bind xs us bs vs hb q.2 hxs
+  obtain ⟨gg, -, hL⟩ := H.lifts c q.1.1 q.1.2 g hlf
+  obtain ⟨-, j, -, hT⟩ := hL [v] vars' (by
+    rw [hla]
+    exact .cons ⟨w, by rw [hp]; exact hy, by rw [hp]; exact ⟨hk ▸ hH, hk ▸ hv⟩⟩ .nil)
+  exact hT.1.2.1
+
 /-- **The applications of the code of a lambda whose equation `quotBodyOk` accepts run its body**, in
 the graph of the query of an input with quotients: the code of `q` is one that the dispatcher `h` takes
 for the closure of the lambda in the environment `vs`, whose values the values of the variables `Γ` are
@@ -267,6 +335,16 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     next hy =>
     cases hz
     exact ⟨_, rfl, hy⟩) hnd hus hvks hb1 hb2
+  -- so has the one with applications of lambdas in the places of divisions
+  obtain ⟨b0, hb0, hlow⟩ := List.any_eq_true.mp hlow
+  obtain ⟨m, hev⟩ : ∃ m, feval (linkSrc E O R F) O R.program m
+      (.Env [] (append_env b1 (sort_bindings (trim_vars (.Lambda ps b) [] vs)))) b0 = .Ok u2 := by
+    rcases List.mem_cons.mp hb0 with rfl | hb0
+    · exact ⟨m, hev⟩
+    split at hb0
+    · cases hb0
+    cases List.mem_singleton.mp hb0
+    exact quotDivs_up H hO hEc hb1 m _ _ ⟨rfl, fun _ _ => rfl⟩ hev
   obtain ⟨hu2, v', B', hv', hB'⟩ := (lamLowersB_sound hlow).elim
     (fun h => H.lowers.expr0 hO hTW H.source H.apps h hE' rfl hev)
     (fun h => H.lowers.expr0 hO hTW H.source H.apps h (envOk_sbvView hE') rfl hev)
