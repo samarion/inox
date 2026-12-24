@@ -136,6 +136,22 @@ def InterpsAgree (A : Ask) (P : Program) (O₁ : Oracle) (P₁ : Program) (O₂ 
     ∀ n, callInterp O₁ P₁ true n f tps0 tenv xs ≠ .OutOfFuel →
       EvIs (fun m => callInterp O₂ P₂ true m f tps0 tenv xs) (callInterp O₁ P₁ true n f tps0 tenv xs)
 
+/-- `InterpsAgree` at the calls with the fuel `n`. -/
+def InterpsAgreeAt (A : Ask) (P : Program) (O₁ : Oracle) (P₁ : Program) (O₂ : Oracle)
+    (P₂ : Program) (n : Int) : Prop :=
+  ∀ GT, GTOk P GT → ∀ f tps Ts U, findInterp GT f tps = some (Ts, U) → ∀ tps0 tenv xs,
+    erase_all (O₁.resolve_all tenv tps0) = tps → TCVLA A P (erase_all Ts) xs →
+    callInterp O₁ P₁ true n f tps0 tenv xs ≠ .OutOfFuel →
+      EvIs (fun m => callInterp O₂ P₂ true m f tps0 tenv xs) (callInterp O₁ P₁ true n f tps0 tenv xs)
+
+theorem InterpsAgree.at {A : Ask} {P P₁ P₂ : Program} {O₁ O₂ : Oracle}
+    (h : InterpsAgree A P O₁ P₁ O₂ P₂) (n : Int) : InterpsAgreeAt A P O₁ P₁ O₂ P₂ n :=
+  fun GT hGT f tps Ts U hf tps0 tenv xs ht hx => h GT hGT f tps Ts U hf tps0 tenv xs ht hx n
+
+theorem interpsAgree_of_at {A : Ask} {P P₁ P₂ : Program} {O₁ O₂ : Oracle}
+    (h : ∀ n, InterpsAgreeAt A P O₁ P₁ O₂ P₂ n) : InterpsAgree A P O₁ P₁ O₂ P₂ :=
+  fun GT hGT f tps Ts U hf tps0 tenv xs ht hx n => h n GT hGT f tps Ts U hf tps0 tenv xs ht hx
+
 /-- The oracle `O₂` with the program `P₂` eventually answers the questions that evaluation asks as
 `O₁` does with `P₁`, at values of `TCVA A P`, but where `O₁` runs out of fuel: it compares them
 alike, and assumes the propositions of `Q` that `O₁` assumes. -/
@@ -162,6 +178,58 @@ structure OpsAgree (A : Ask) (P : Program) (Q : Expr → Prop) (O₁ : Oracle) (
   assumption_fails : ∀ e env, Q e → TCVA A P .PropType (.PropV e env) →
     O₁.assumption_holds P₁ env e = false → O₁.assumption_fails P₁ env e = true →
       O₂.assumption_holds P₂ env e = false ∧ O₂.assumption_fails P₂ env e = true
+
+/-- `OpsAgree` at the questions with the fuel `n`. -/
+structure OpsAgreeAt (A : Ask) (P : Program) (Q : Expr → Prop) (O₁ : Oracle) (P₁ : Program)
+    (O₂ : Oracle) (P₂ : Program) (n : Int) : Prop where
+  resolve : O₁.resolve = O₂.resolve
+  resolve_all : O₁.resolve_all = O₂.resolve_all
+  value_eq : ∀ T a b, TCVA A P T a → TCVA A P T b → O₁.value_eq P₁ n a b ≠ .OutOfFuel →
+    EvIs (fun m => O₂.value_eq P₂ m a b) (O₁.value_eq P₁ n a b)
+  set_contains : ∀ T xs a, (∀ x ∈ xs, TCVA A P T x) → TCVA A P T a →
+    O₁.set_contains P₁ n xs a ≠ .OutOfFuel →
+      EvIs (fun m => O₂.set_contains P₂ m xs a) (O₁.set_contains P₁ n xs a)
+  subset : ∀ T xs ys, (∀ x ∈ xs, TCVA A P T x) → (∀ y ∈ ys, TCVA A P T y) →
+    O₁.subset P₁ n xs ys ≠ .OutOfFuel →
+      EvIs (fun m => O₂.subset P₂ m xs ys) (O₁.subset P₁ n xs ys)
+  bag_get : ∀ T xs a, (∀ x k, BagEntry.BagEntry x k ∈ xs → TCVA A P T x) → TCVA A P T a →
+    O₁.bag_get P₁ n xs a ≠ .OutOfFuel →
+      EvIs (fun m => O₂.bag_get P₂ m xs a) (O₁.bag_get P₁ n xs a)
+  map_get : ∀ K V xs k d, (∀ k w, MapEntry.MapEntry k w ∈ xs → TCVA A P K k ∧ TCVA A P V w) →
+    TCVA A P K k → TCVA A P V d → O₁.map_get P₁ n xs k d ≠ .OutOfFuel →
+      EvIs (fun m => O₂.map_get P₂ m xs k d) (O₁.map_get P₁ n xs k d)
+  assumption_holds : ∀ e env, Q e → TCVA A P .PropType (.PropV e env) →
+    O₁.assumption_holds P₁ env e = true → O₂.assumption_holds P₂ env e = true
+  assumption_fails : ∀ e env, Q e → TCVA A P .PropType (.PropV e env) →
+    O₁.assumption_holds P₁ env e = false → O₁.assumption_fails P₁ env e = true →
+      O₂.assumption_holds P₂ env e = false ∧ O₂.assumption_fails P₂ env e = true
+
+theorem OpsAgree.at {A : Ask} {P P₁ P₂ : Program} {Q : Expr → Prop} {O₁ O₂ : Oracle}
+    (h : OpsAgree A P Q O₁ P₁ O₂ P₂) (n : Int) : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n where
+  resolve := h.resolve
+  resolve_all := h.resolve_all
+  value_eq T a b ha hb := h.value_eq T a b ha hb n
+  set_contains T xs a hx ha := h.set_contains T xs a hx ha n
+  subset T xs ys hx hy := h.subset T xs ys hx hy n
+  bag_get T xs a hx ha := h.bag_get T xs a hx ha n
+  map_get K V xs k d hx hk hd := h.map_get K V xs k d hx hk hd n
+  assumption_holds := h.assumption_holds
+  assumption_fails := h.assumption_fails
+
+/-- The oracles by which every assumption holds answer the questions on values alike where the
+oracles do, and assume alike everything. -/
+theorem OpsAgreeAt.unguarded {A : Ask} {P P₁ P₂ : Program} {Q Q' : Expr → Prop} {O₁ O₂ : Oracle}
+    {n : Int} (h : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n) :
+    OpsAgreeAt A P Q' O₁.unguarded P₁ O₂.unguarded P₂ n where
+  resolve := h.resolve
+  resolve_all := h.resolve_all
+  value_eq := h.value_eq
+  set_contains := h.set_contains
+  subset := h.subset
+  bag_get := h.bag_get
+  map_get := h.map_get
+  assumption_holds _ _ _ _ _ := rfl
+  assumption_fails _ _ _ _ h1 := by simp [Oracle.unguarded] at h1
 
 /-- The assumptions that evaluation may come to in the program `P` and in the closures that `A`
 asks for are of `Q`. -/
@@ -195,7 +263,7 @@ def EvAgree (A : Ask) (P : Program) (Q : Expr → Prop) (O₁ : Oracle) (P₁ : 
 
 section
 variable {A : Ask} {P P₁ P₂ : Program} {Q : Expr → Prop} {O₁ O₂ : Oracle}
-  (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) {n : Int}
+  {n : Int} (hops : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n)
 include hops
 
 theorem ev_set_insert {T : Ty} {xs : List Value} {v : Value} (hx : ∀ x ∈ xs, TCVA A P T x)
@@ -206,7 +274,7 @@ theorem ev_set_insert {T : Ty} {xs : List Value} {v : Value} (hx : ∀ x ∈ xs,
   · have h1 : O₁.set_contains P₁ n (without_functions xs) v ≠ .OutOfFuel := fun e =>
       h (by simp [set_insert, hc, e])
     obtain ⟨N, hN⟩ := hops.set_contains T _ v (fun x hm => hx x (mem_without_functions.mp hm).1)
-      hv n h1
+      hv h1
     exact ⟨N, fun m hm => by simp only [set_insert, hc, hN m hm]⟩
 
 theorem ev_set_insert_all {T : Ty} : ∀ {vs xs : List Value}, (∀ x ∈ xs, TCVA A P T x) →
@@ -233,7 +301,7 @@ theorem ev_set_filter {T : Ty} {ws : List Value} {keep : Bool} (hw : ∀ w ∈ w
   | [], _, _ => ⟨0, fun m _ => by simp only [set_filter]⟩
   | x :: xs, hx, h => by
     have h1 : O₁.set_contains P₁ n ws x ≠ .OutOfFuel := fun e => h (by simp [set_filter, e])
-    obtain ⟨N1, hN1⟩ := hops.set_contains T ws x hw (hx x (.head _)) n h1
+    obtain ⟨N1, hN1⟩ := hops.set_contains T ws x hw (hx x (.head _)) h1
     cases hb : O₁.set_contains P₁ n ws x with
     | Ok b =>
       have h2 : set_filter O₁ P₁ n xs ws keep ≠ .OutOfFuel := fun e =>
@@ -251,7 +319,7 @@ theorem ev_bag_remove {T : Ty} {v : Value} (hv : TCVA A P T v) :
   | [], _, _ => ⟨0, fun m _ => by simp only [bag_remove]⟩
   | .BagEntry x k :: xs, hx, h => by
     have h1 : O₁.value_eq P₁ n x v ≠ .OutOfFuel := fun e => h (by simp [bag_remove, e])
-    obtain ⟨N1, hN1⟩ := hops.value_eq T x v (hx x k (.head _)) hv n h1
+    obtain ⟨N1, hN1⟩ := hops.value_eq T x v (hx x k (.head _)) hv h1
     have hx' : ∀ x k, BagEntry.BagEntry x k ∈ xs → TCVA A P T x := fun x k hm => hx x k (.tail _ hm)
     cases hb : O₁.value_eq P₁ n x v with
     | Ok b =>
@@ -279,7 +347,7 @@ theorem ev_bag_merge {T : Ty} {op : BagOp} {ws : List BagEntry}
   | [], _, _, _, _ => ⟨0, fun m _ => by simp only [bag_merge]⟩
   | .BagEntry x k :: xs, acc, ha, hx, h => by
     have h1 : O₁.bag_get P₁ n ws x ≠ .OutOfFuel := fun e => h (by simp [bag_merge, e])
-    obtain ⟨N1, hN1⟩ := hops.bag_get T ws x hw (hx x k (.head _)) n h1
+    obtain ⟨N1, hN1⟩ := hops.bag_get T ws x hw (hx x k (.head _)) h1
     cases hj : O₁.bag_get P₁ n ws x with
     | Ok j =>
       have h2 : bag_set O₁ P₁ n acc x (bag_combine op k j) ≠ .OutOfFuel := fun e =>
@@ -306,7 +374,7 @@ theorem ev_bag_add_all {T : Ty} :
   | [], _, _, _, _ => ⟨0, fun m _ => by simp only [bag_add_all]⟩
   | .BagEntry x k :: xs, acc, ha, hx, h => by
     have h1 : O₁.bag_get P₁ n acc x ≠ .OutOfFuel := fun e => h (by simp [bag_add_all, e])
-    obtain ⟨N1, hN1⟩ := hops.bag_get T acc x ha (hx x k (.head _)) n h1
+    obtain ⟨N1, hN1⟩ := hops.bag_get T acc x ha (hx x k (.head _)) h1
     cases hj : O₁.bag_get P₁ n acc x with
     | Ok j =>
       have h2 : bag_set O₁ P₁ n acc x (j + k) ≠ .OutOfFuel := fun e =>
@@ -333,7 +401,7 @@ theorem ev_map_remove {K : Ty} {k : Value} (hk : TCVA A P K k) :
   | [], _, _ => ⟨0, fun m _ => by simp only [map_remove]⟩
   | .MapEntry x w :: xs, hx, h => by
     have h1 : O₁.value_eq P₁ n x k ≠ .OutOfFuel := fun e => h (by simp [map_remove, e])
-    obtain ⟨N1, hN1⟩ := hops.value_eq K x k (hx x w (.head _)) hk n h1
+    obtain ⟨N1, hN1⟩ := hops.value_eq K x k (hx x w (.head _)) hk h1
     have hx' : ∀ x w, MapEntry.MapEntry x w ∈ xs → TCVA A P K x := fun x w hm => hx x w (.tail _ hm)
     cases hb : O₁.value_eq P₁ n x k with
     | Ok b =>
@@ -359,7 +427,7 @@ theorem ev_map_without {K : Ty} {ks : List Value} (hks : ∀ k ∈ ks, TCVA A P 
   | [], _, _ => ⟨0, fun m _ => by simp only [map_without]⟩
   | .MapEntry x w :: xs, hx, h => by
     have h1 : O₁.set_contains P₁ n ks x ≠ .OutOfFuel := fun e => h (by simp [map_without, e])
-    obtain ⟨N1, hN1⟩ := hops.set_contains K ks x hks (hx x w (.head _)) n h1
+    obtain ⟨N1, hN1⟩ := hops.set_contains K ks x hks (hx x w (.head _)) h1
     cases hb : O₁.set_contains P₁ n ks x with
     | Ok b =>
       have h2 : map_without O₁ P₁ n xs ks ≠ .OutOfFuel := fun e =>
@@ -379,7 +447,7 @@ theorem ev_map_take (hO₁ : O₁.SoundRest) {K V : Ty} {d : Value} (hd : TCVA A
   | [], _, _, _, _ => ⟨0, fun m _ => by simp only [map_take]⟩
   | k :: ks, acc, hk, ha, h => by
     have h1 : O₁.map_get P₁ n xs k d ≠ .OutOfFuel := fun e => h (by simp [map_take, e])
-    obtain ⟨N1, hN1⟩ := hops.map_get K V xs k d hx (hk k (.head _)) hd n h1
+    obtain ⟨N1, hN1⟩ := hops.map_get K V xs k d hx (hk k (.head _)) hd h1
     cases hv : O₁.map_get P₁ n xs k d with
     | Ok v =>
       have h2 : map_put O₁ P₁ n acc k v ≠ .OutOfFuel := fun e => h (by simp [map_take, hv, e])
@@ -503,7 +571,7 @@ theorem ev_or : ∀ {es : List Expr}, (∀ a ∈ es, EvAt O₁ P₁ O₂ P₂ n 
     | Stuck => exact ⟨N1, fun m hm => by simp only [eval_or, hN1 m hm, hw]⟩
     | OutOfFuel => exact absurd hw h1
 
-theorem ev_bag_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAgree A P Q O₁ P₁ O₂ P₂)
+theorem ev_bag_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n)
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {T : Ty} :
     ∀ {es : List ExprPair} {acc : List BagEntry},
     (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], EvAt O₁ P₁ O₂ P₂ n env a) →
@@ -549,7 +617,7 @@ theorem ev_bag_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAg
     | Stuck => exact ⟨N1, fun m hm => by simp only [eval_bag_entries, hN1 m hm, hv]⟩
     | OutOfFuel => exact absurd hv h1
 
-theorem ev_map_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAgree A P Q O₁ P₁ O₂ P₂)
+theorem ev_map_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n)
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {K V : Ty} :
     ∀ {es : List ExprPair} {acc : List MapEntry},
     (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], EvAt O₁ P₁ O₂ P₂ n env a) →
@@ -728,9 +796,9 @@ theorem tcvl_of_list {A : Ask} {P P₁ : Program} {O₁ : Oracle} {GT : List (Ca
 
 section
 variable {A : Ask} {P P₁ P₂ : Program} {Q : Expr → Prop} {O₁ O₂ : Oracle} [EvalAdmits A P] [DataFree A]
-  (hO₁ : O₁.SoundRest) (h₁ : AlikeBut P P₁) (h₂ : AlikeBut P P₂)
-  (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hI : InterpsAgree A P O₁ P₁ O₂ P₂)
-  (hQ : AsmsIn A P Q) (hT : TypedBy A P O₁ P₁ O₂ P₂) {n : Int}
+  (hO₁ : O₁.SoundRest) (h₁ : AlikeBut P P₁) (h₂ : AlikeBut P P₂) {n : Int}
+  (hops : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n) (hI : InterpsAgreeAt A P O₁ P₁ O₂ P₂ n)
+  (hQ : AsmsIn A P Q) (hT : TypedBy A P O₁ P₁ O₂ P₂)
   (hpred : 0 < n → EvAgree A P Q O₁ P₁ O₂ P₂ (n - 1))
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 include hO₁ h₁ h₂ hops hI hQ hT hpred hGT
@@ -769,7 +837,7 @@ theorem ev_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionTy
         dsimp only; rw [apply, apply]; simp [h0, hbs, show ¬m ≤ 0 by omega]⟩
     | OutOfFuel => exact absurd (by rw [apply]; simp [h0, hbs]) h
 
-omit [DataFree A] hO₁ in
+omit [DataFree A] hO₁ hops hI hT in
 /-- A call of an instance of `GT` on values of its types has in `P₂` the results it has in
 `P₁`. -/
 theorem ev_call {g : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
@@ -927,7 +995,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
           · rename_i xs hxs
             have hx := tcvl_of_list hAs (fun b hb U hU w hw => KT b U (by simp [valKids, hb]) hU w hw) hxs
             rw [erase_all_erase_all] at hx
-            have ex1 := ev_call h₁ h₂ hops hI hQ hT hpred hGT hg tps (env_types (.Env tys vs)) hx
+            have ex1 := ev_call h₁ h₂ hQ hpred hGT hg tps (env_types (.Env tys vs)) hx
               (fun tparams => tyAgree_bind hag tparams tps) (tyAgree_map hag tps) (by rw [hr]; exact hv)
             ev_kids
           all_goals ev_rest
@@ -950,7 +1018,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
             obtain ⟨N1, H1⟩ := ev_list (es := args) (fun a ha => KE a (by simp [valKids, ha]))
               (by rw [hxs]; simp)
             obtain ⟨N2, H2⟩ := hI GT hGT f _ Ts U hg tps tys xs
-              (by rw [construct_tags hO₁ hag, erase_all_erase_all]) hx n (by rw [hr]; exact hv)
+              (by rw [construct_tags hO₁ hag, erase_all_erase_all]) hx (by rw [hr]; exact hv)
             exact ⟨max N1 N2, fun m hm => by
               dsimp only; rw [← hr0, eval_uninterpreted, eval_uninterpreted]
               simp only [H1 m (by omega), hxs, env_types]; exact H2 m (by omega)⟩
@@ -975,7 +1043,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
             split at hr
             · rename_i vb hvb
               have ex1 := hops.value_eq _ va vb (KT a _ (by simp [valKids]) ha va hva)
-                (KT b _ (by simp [valKids]) hb vb hvb) n (fun e => hv (by rw [← hr, e]))
+                (KT b _ (by simp [valKids]) hb vb hvb) (fun e => hv (by rw [← hr, e]))
               ev_kids
             all_goals ev_rest
           all_goals ev_rest
@@ -995,7 +1063,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
             · rename_i u hu
               obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set (KT b _ (by simp [valKids]) hb u (eval_set_ok hu))
               have ex1 := hops.set_contains _ (set_elems (.SetV t xs)) va hx
-                (KT a _ (by simp [valKids]) ha va hva) n (fun e => hv (by rw [← hr, e]))
+                (KT a _ (by simp [valKids]) ha va hva) (fun e => hv (by rw [← hr, e]))
               ev_kids
             all_goals ev_rest
           all_goals ev_rest
@@ -1015,7 +1083,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
             split at hr
             · rename_i u' hu'
               obtain ⟨t', ys, rfl, hy, -⟩ := tcv_set (KT b _ (by simp [valKids]) hb u' (eval_set_ok hu'))
-              have ex1 := hops.subset _ (set_elems (.SetV t xs)) (set_elems (.SetV t' ys)) hx hy n
+              have ex1 := hops.subset _ (set_elems (.SetV t xs)) (set_elems (.SetV t' ys)) hx hy
                 (fun e => hv (by rw [← hr, e]))
               ev_kids
             all_goals ev_rest
@@ -1123,7 +1191,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
             split at hr
             · rename_i w hw
               have hwT := KT b _ (by simp [valKids]) hb w hw
-              have ex1 := hops.bag_get _ (bag_entries (.BagV t xs)) w hx hwT n
+              have ex1 := hops.bag_get _ (bag_entries (.BagV t xs)) w hx hwT
                 (fun e => hv (by rw [← hr, e]))
               split at hr
               · rename_i j el1
@@ -1151,7 +1219,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
             · rename_i u hu
               obtain ⟨t, xs, rfl, hx, -⟩ := tcva_bag (KT b _ (by simp [valKids]) hb u (eval_bag_ok hu))
               have ex1 := hops.bag_get _ (bag_entries (.BagV t xs)) w hx
-                (KT a _ (by simp [valKids]) ha w hw) n (fun e => hv (by rw [← hr, e]))
+                (KT a _ (by simp [valKids]) ha w hw) (fun e => hv (by rw [← hr, e]))
               ev_kids
             all_goals ev_rest
           all_goals ev_rest
@@ -1230,7 +1298,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
             obtain ⟨kt, t, xs, d, rfl, hx, hd, -⟩ := tcv_map (KT a _ (by simp [valKids]) ha u hu)
             split at hr
             · rename_i k hk
-              have ex1 := hops.map_get _ _ xs k d hx (KT b _ (by simp [valKids]) hb k hk) hd n
+              have ex1 := hops.map_get _ _ xs k d hx (KT b _ (by simp [valKids]) hb k hk) hd
                 (fun e => hv (by rw [← hr]; exact e))
               ev_kids
             all_goals ev_rest
@@ -1363,7 +1431,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
                         have hc1 : call O₁ (.Program fs cs ss is₁ eq ft) true n inv tps tys
                             [.ADTV c (erase_all (O₁.resolve_all tys tps)) xs] ≠ .OutOfFuel := fun e =>
                           hne (by simp only [construct, hk, hsrt, env_types, e])
-                        obtain ⟨N, hN⟩ := ev_call h₁ h₂ hops hI hQ hT hpred hGT hfi tps tys
+                        obtain ⟨N, hN⟩ := ev_call h₁ h₂ hQ hpred hGT hfi tps tys
                           (by rw [hTs]; exact .cons hval .nil)
                           (fun tparams => tyAgree_bind hag tparams tps) (tyAgree_map hag tps) hc1
                         exact ⟨N, fun m hm => by
@@ -1382,24 +1450,107 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
 end
 
 section
-variable {A : Ask} {P P₁ P₂ : Program} {Q : Expr → Prop} {O₁ O₂ : Oracle}
+variable {A : Ask} {P Pu P₁ P₂ : Program} {Q : Expr → Prop} {O₁ O₂ : Oracle}
+
+/-- The step of the induction: agreement at the fuel `n`, from agreement below. -/
+theorem evAgree_step [EvalAdmits A P] [DataFree A] (hO₁ : O₁.SoundRest) (h₁ : AlikeBut P P₁)
+    (h₂ : AlikeBut P P₂) {n : Int} (hops : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n)
+    (hI : InterpsAgreeAt A P O₁ P₁ O₂ P₂ n) (hQ : AsmsIn A P Q) (hT : TypedBy A P O₁ P₁ O₂ P₂)
+    (hpred : 0 < n → EvAgree A P Q O₁ P₁ O₂ P₂ (n - 1)) : EvAgree A P Q O₁ P₁ O₂ P₂ n :=
+  fun _ hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag hA =>
+    ev_step_s hO₁ h₁ h₂ hops hI hQ hT hpred hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs Γ0 vs0 hok hL
+      hR hE hB hag hA
 
 theorem evAgree_k [EvalAdmits A P] [DataFree A] (hO₁ : O₁.SoundRest) (h₁ : AlikeBut P P₁)
     (h₂ : AlikeBut P P₂) (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hI : InterpsAgree A P O₁ P₁ O₂ P₂)
     (hQ : AsmsIn A P Q) (hT : TypedBy A P O₁ P₁ O₂ P₂) :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvAgree A P Q O₁ P₁ O₂ P₂ n
-  | 0, _, _ => fun _ hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag hA =>
-      ev_step_s hO₁ h₁ h₂ hops hI hQ hT (fun h => absurd h (by omega)) hGT _ e
-        (Nat.lt_succ_self _) σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag hA
-  | k + 1, n, _ => fun _ hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag hA =>
-      ev_step_s hO₁ h₁ h₂ hops hI hQ hT (fun _ => evAgree_k hO₁ h₁ h₂ hops hI hQ hT k (n - 1)
-        (by omega)) hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag hA
+  | 0, n, _ => evAgree_step hO₁ h₁ h₂ (hops.at n) (hI.at n) hQ hT (fun h => absurd h (by omega))
+  | k + 1, n, _ => evAgree_step hO₁ h₁ h₂ (hops.at n) (hI.at n) hQ hT
+      (fun _ => evAgree_k hO₁ h₁ h₂ hops hI hQ hT k (n - 1) (by omega))
 
 /-- Evaluation in `P₁` gives results that evaluation in `P₂` eventually gives, at every fuel. -/
 theorem evAgree [EvalAdmits A P] [DataFree A] (hO₁ : O₁.SoundRest) (h₁ : AlikeBut P P₁)
     (h₂ : AlikeBut P P₂) (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hI : InterpsAgree A P O₁ P₁ O₂ P₂)
     (hQ : AsmsIn A P Q) (hT : TypedBy A P O₁ P₁ O₂ P₂) (n : Int) : EvAgree A P Q O₁ P₁ O₂ P₂ n :=
   evAgree_k hO₁ h₁ h₂ hops hI hQ hT _ n (Nat.le_refl _)
+
+theorem evAgree_upTo_k [EvalAdmits A P] [DataFree A] (hO₁ : O₁.SoundRest) (h₁ : AlikeBut P P₁)
+    (h₂ : AlikeBut P P₂) (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hQ : AsmsIn A P Q)
+    (hT : TypedBy A P O₁ P₁ O₂ P₂) (n : Int) (hI : ∀ m, m ≤ n → InterpsAgreeAt A P O₁ P₁ O₂ P₂ m) :
+    ∀ (k : Nat) (m : Int), m.toNat ≤ k → m ≤ n → EvAgree A P Q O₁ P₁ O₂ P₂ m
+  | 0, m, _, hm => evAgree_step hO₁ h₁ h₂ (hops.at m) (hI m hm) hQ hT (fun h => absurd h (by omega))
+  | k + 1, m, _, hm => evAgree_step hO₁ h₁ h₂ (hops.at m) (hI m hm) hQ hT
+      (fun _ => evAgree_upTo_k hO₁ h₁ h₂ hops hQ hT n hI k (m - 1) (by omega) (by omega))
+
+/-- Evaluation agrees at the fuel `n` where the interpretations agree up to `n`. -/
+theorem evAgree_upTo [EvalAdmits A P] [DataFree A] (hO₁ : O₁.SoundRest) (h₁ : AlikeBut P P₁)
+    (h₂ : AlikeBut P P₂) (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hQ : AsmsIn A P Q)
+    (hT : TypedBy A P O₁ P₁ O₂ P₂) (n : Int) (hI : ∀ m, m ≤ n → InterpsAgreeAt A P O₁ P₁ O₂ P₂ m) :
+    EvAgree A P Q O₁ P₁ O₂ P₂ n :=
+  evAgree_upTo_k hO₁ h₁ h₂ hops hQ hT n hI _ n (Nat.le_refl _) (Int.le_refl _)
+
+/-- Nothing is assumed of the assumptions. -/
+theorem asmsIn_true (A : Ask) (P : Program) : AsmsIn A P (fun _ => True) :=
+  ⟨fun _ _ _ _ _ _ _ _ => asmsOk_true _, fun _ _ _ _ _ => asmsOk_true _⟩
+
+/-- Agreement below the fuel `n`, of `O₁` against `O₂` with values typed in `P`, and of the
+oracles by which every assumption holds, which evaluate as the unguarded calls of the questions
+do, with values typed in `Pu`. -/
+def EvAgreeBelow (A : Ask) (P Pu : Program) (Q : Expr → Prop) (O₁ : Oracle) (P₁ : Program)
+    (O₂ : Oracle) (P₂ : Program) (n : Int) : Prop :=
+  0 < n → EvAgree A P Q O₁ P₁ O₂ P₂ (n - 1) ∧
+    EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1)
+
+/-- The hypotheses of the agreement of evaluation where the questions and the interpretations
+agree at each fuel given agreement below it. The questions compare values with the equalities of
+sorts, which call functions without the guard: they agree from the unguarded agreement below,
+with values typed in a program `Pu`, and assuming nothing, as those oracles assume everything; `Pu` may be `P` or, for instance, `P` without its
+interpretations, so that the unguarded interpretations need not agree. -/
+structure AgreeSteps (A : Ask) (P Pu : Program) (Q : Expr → Prop) (O₁ : Oracle) (P₁ : Program)
+    (O₂ : Oracle) (P₂ : Program) : Prop where
+  ops : ∀ n, (0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1)) →
+    OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n
+  opsU : ∀ n, (0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1)) →
+    OpsAgreeAt A Pu (fun _ => False) O₁ P₁ O₂ P₂ n
+  interps : ∀ n, EvAgreeBelow A P Pu Q O₁ P₁ O₂ P₂ n → InterpsAgreeAt A P O₁ P₁ O₂ P₂ n
+  interpsU : ∀ n, EvAgreeBelow A P Pu Q O₁ P₁ O₂ P₂ n →
+    InterpsAgreeAt A Pu O₁.unguarded P₁ O₂.unguarded P₂ n
+
+theorem evAgree_steps_k [EvalAdmits A P] [EvalAdmits A Pu] [DataFree A] (hO₁ : O₁.SoundRest)
+    (h₁ : AlikeBut P P₁) (h₂ : AlikeBut P P₂) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂)
+    (H : AgreeSteps A P Pu Q O₁ P₁ O₂ P₂) (hQ : AsmsIn A P Q)
+    (hT : TypedBy A P O₁ P₁ O₂ P₂) (hTU : TypedBy A Pu O₁.unguarded P₁ O₂.unguarded P₂) :
+    ∀ (k : Nat) (n : Int), n.toNat ≤ k → EvAgree A P Q O₁ P₁ O₂ P₂ n ∧
+      EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ n
+  | k, n, hk => by
+    have hb : EvAgreeBelow A P Pu Q O₁ P₁ O₂ P₂ n := fun h => by
+      cases k with
+      | zero => omega
+      | succ k => exact evAgree_steps_k hO₁ h₁ h₂ hu₁ hu₂ H hQ hT hTU k (n - 1) (by omega)
+    exact ⟨evAgree_step hO₁ h₁ h₂ (H.ops n fun h => (hb h).2) (H.interps n hb) hQ hT
+        (fun h => (hb h).1),
+      evAgree_step hO₁.unguarded hu₁ hu₂ (H.opsU n fun h => (hb h).2).unguarded (H.interpsU n hb)
+        (asmsIn_true A Pu) hTU (fun h => (hb h).2)⟩
+
+/-- **Evaluation agrees where the questions and the interpretations agree from agreement below
+them**, at every fuel: in particular, the comparisons of values may call functions, whose
+results agree by the induction, with the oracles by which every assumption holds. -/
+theorem evAgree_steps [EvalAdmits A P] [EvalAdmits A Pu] [DataFree A] (hO₁ : O₁.SoundRest)
+    (h₁ : AlikeBut P P₁) (h₂ : AlikeBut P P₂) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂)
+    (H : AgreeSteps A P Pu Q O₁ P₁ O₂ P₂) (hQ : AsmsIn A P Q)
+    (hT : TypedBy A P O₁ P₁ O₂ P₂) (hTU : TypedBy A Pu O₁.unguarded P₁ O₂.unguarded P₂) (n : Int) :
+    EvAgree A P Q O₁ P₁ O₂ P₂ n ∧
+      EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ n :=
+  evAgree_steps_k hO₁ h₁ h₂ hu₁ hu₂ H hQ hT hTU _ n (Nat.le_refl _)
+
+/-- The steps where the questions agree at every fuel and the interpretations up to each fuel. -/
+theorem AgreeSteps.of_upTo {A : Ask} {P Pu P₁ P₂ : Program} {Q : Expr → Prop} {O₁ O₂ : Oracle}
+    (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hopsU : OpsAgree A Pu (fun _ => False) O₁ P₁ O₂ P₂)
+    (hI : ∀ n, InterpsAgreeAt A P O₁ P₁ O₂ P₂ n)
+    (hIU : ∀ n, InterpsAgreeAt A Pu O₁.unguarded P₁ O₂.unguarded P₂ n) :
+    AgreeSteps A P Pu Q O₁ P₁ O₂ P₂ :=
+  ⟨fun n _ => hops.at n, fun n _ => hopsU.at n, fun n _ => hI n, fun n _ => hIU n⟩
 
 end
 
