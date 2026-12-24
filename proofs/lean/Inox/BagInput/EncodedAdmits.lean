@@ -51,7 +51,8 @@ theorem encOracle_admissible_Ps (hO : O.Sound) (hT : O.Answered) (hR : O.Respect
 /-- **The oracle of the encoded program admits the closures of its lambdas** (`Oracle.AdmitsLams`), where
 `encLamsCheck` holds of them, the values of the types of the variables that they capture relate to values of the
 input (`hcap`), the closures of the lambdas of the input are admitted (`hin`), and are of the types of `G` where
-they relate to such closures (`hback`), and `O` admits the closures of the lambdas at the other types (`hP`). -/
+they relate to such closures (`hback`), and `O` admits the closures of the lambdas at the other types (`hP`), whose
+values hold no functions (`hfr`). -/
 theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
     {Gi Ge : List Inst} (hGi : InstsHold Ps Gi) (hGe : InstsHold P Ge)
     {S : CSig} (hS : S.sig.Grows S0) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
@@ -74,7 +75,7 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
       (encOracle O Ps P N R E T0 S0 G L).function_terminates P (.Env [] []) f' (encTys N ts) = true →
       (encOracle O Ps P N R E T0 S0 G L).congruent P f' = true →
         (encOracle O Ps P N R E T0 S0 G L).has_type Ps (.Env [] []) f (.FunctionType ts u) = true)
-    (hP : ∀ t v, O.admits P t v = true) :
+    (hP : ∀ t v, O.admits P t v = true) (hfr : otherLamsCheck P Ge N G es = true) :
     (encOracle O Ps P N R E T0 S0 G L).AdmitsLams P es := by
   have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
     (S := S0) (G := G) (L := L) hO hT hR hne
@@ -86,8 +87,13 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
   · unfold admitted
     simp only [hadmis, Bool.true_and, Bool.or_eq_true]
     right
-    rw [encOracle_admits_eq, encAdmits, ite_eq_right (fun h => hGt h.2)]
-    exact hP _ _
+    rw [encOracle_admits_eq, encAdmits, ite_eq_right (fun h => hGt h.2), ite_eq_right ?_]
+    · exact hP _ _
+    · rintro ⟨-, ts, u, k, hm, hh⟩
+      simp only [erase] at hh hGt
+      cases hh with
+      | fn e => exact hGt ⟨_, _, hm, e.symm⟩
+      | res hh => exact otherLamsCheck_sound hGe hfr hmem hbt (by rwa [herA]) hh
   obtain ⟨T, k, hTk, heT⟩ := hGt
   obtain ⟨ts, u, ks, k, rfl, rfl⟩ : ∃ ts u ks k', T = .FunctionType ts u ∧ k = .fn ks k' := by
     have h := List.all_eq_true.1 hc _ hTk

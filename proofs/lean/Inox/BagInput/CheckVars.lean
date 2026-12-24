@@ -253,7 +253,8 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
 
 /-- **`checkVars` decides that the input, whose variables may be functions, has no solution where the
 encoded input has none** under the oracles that admit every function or, where quantifiers range over functions or
-functions take functions (`exactFns`), under those that admit the lambdas `es` of the encoded input. What is left is about evaluation and
+functions take functions (`exactFns`), under those that admit the lambdas `es` of the encoded input, and in
+both cases under those of `ResAdm`. What is left is about evaluation and
 the oracle, not about the certificate: the lambdas that the oracle lists for the input are those of
 the certificate (`O.LamsIn`), the interpretations of the input are typed (`InterpsTyped`), of the types of its
 uninterpreted functions (`InterpsDeclared`), evaluation keeps closures admissible in the encoded
@@ -270,7 +271,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     [KeepsAdmitted (varOracle O C R0 Re LC.entries) Re.program]
     (hin : exactFns C ≠ [] → O.AdmitsTyped R0.program (LC.certs.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
-      (exactFns C ≠ [] → O1.AdmitsLams Re.program es) → O1.Respects → O1.ExtCoherent →
+      (exactFns C ≠ [] → O1.AdmitsLams Re.program es) → ResAdm O1 Re.program → O1.Respects → O1.ExtCoherent →
       KeepsAdmitted O1 Re.program →
       InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
@@ -314,10 +315,10 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
-  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hid hit hP hco
+  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco
   have hG : exactFns C ≠ [] → exactFnsCheck C = true := fun hx => by
     simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
-    exact hxl.1
+    exact hxl.1.1
   have hY := argSorts_of hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
     (plainCheck_sort hpl) hf hk hkS hG has
   have hEx := exactAdmits_of hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
@@ -332,12 +333,15 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx (plainCheck_sort hpl) hk hkS hY hW hs'
   exact hno _ h1 (encOracle_answered hO hTA hR hne) hW1
     (fun hx => varOracle_admitsLams hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
-      (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hxl (hin hx)) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
+      (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hxl (hin hx))
+    (varOracle_resAdm hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
+      (plainCheck_sort hpl) hf hEx hY hk hG)
+    (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     ‹_›
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hEx hk hkS hY
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk hY hW) hW hm hid hit hP hco) vs' hs1
+        how hel hf hEx hk hY hW) hW hm hit hP hco) vs' hs1
 
 end
 

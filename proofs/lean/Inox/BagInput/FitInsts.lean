@@ -95,10 +95,10 @@ theorem mem_zip_subst {tparams : List Id} (hnd : tparams.Nodup) : ∀ {us : List
         exact e
 
 /-- The elements of the bags of types of `okTy` are of these types. -/
-theorem elemTys_bagOf : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
+theorem elemTys_bagOf (hel : elemsOk C.plain = true) : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
     ElemTys (teOf C) (tps.map (bagOf C)) tps
   | [], _ => .nil
-  | t :: _, h => .cons (h t (.head _)) (elemTys_bagOf fun t' ht' => h t' (.tail _ ht'))
+  | t :: _, h => .cons (teOf_eq hel (h t (.head _))) (elemTys_bagOf hel fun t' ht' => h t' (.tail _ ht'))
 
 /-- **The calls of the instances of the input** are in `sigOf C`, for the functions of `funFitsQ`, at
 the calls that the encoder takes. -/
@@ -139,20 +139,26 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
   -- the type arguments are erased and of `okTy`
   simp only [callOkOf, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, hpf, Option.isNone_some,
     Bool.false_eq_true, false_or, hpp] at hc
-  have htps : erase_all tps = tps := tysEq_eq hc.1
-  have hok : ∀ t ∈ tps, okTy C t = true := hc.2
+  have htps : erase_all tps = tps := tysEq_eq (hc.elim (·.1) (·.1.2))
+  have hor : (∀ t ∈ tps, okTy C t = true) ∨ polyPassed C g = true := hc.imp (·.2) (·.1.1.1)
+  have hnb : ∀ t ∈ tps, noBag C.names t = true := fun t ht => hc.elim
+    (fun h => by have := h.2 t ht; simp only [okTy, Bool.and_eq_true] at this; exact this.1.1.1) (·.2 t ht)
   have hlen' : itps.length = tparams.length := (ids_fit_exactly_length hlen).symm
   have hte : ∀ t ∈ tps, erase t = t := erase_of_mem_erase_all htps
-  have hel' : ∀ t ∈ tps, elemsAt C (bagOf C t) = t := fun t ht => (elemsAt_bagOf hel t (hte t ht) (hok t ht)).1
+  have hel' : ∀ t ∈ tps, elemsAt C (bagOf C t) = t := fun t ht => (elemsAt_bagOf_nb hel t (hte t ht) (hnb t ht)).1
   have hmap : (tps.map (bagOf C)).map (elemsAt C) = tps := by
     rw [List.map_map]
     conv => rhs; rw [← List.map_id tps]
     exact List.map_congr_left fun t ht => hel' t ht
-  have hoa : okArgs C ((tps.map (bagOf C)).map (elemsAt C)) = true := by
-    rw [hmap]; exact List.all_eq_true.2 hok
+  have hoa : (okArgs C ((tps.map (bagOf C)).map (elemsAt C)) ||
+      polyPassed C g && ((tps.map (bagOf C)).map (elemsAt C)).all (noBag C.names)) = true := by
+    rw [hmap]
+    rcases hor with hok | hpp
+    · rw [show okArgs C tps = true from List.all_eq_true.2 hok, Bool.true_or]
+    · rw [hpp, List.all_eq_true.2 hnb, Bool.and_self, Bool.or_true]
   have hq : polyQOk C g (tps.map (bagOf C)) = true := polyQOk_canon hel hfit hP hpf fun i hi => by
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hi
-    rw [quantOf_bagOf hel (hte t ht) (hok t ht), hel' t ht]
+    rw [quantOf_bagOf_nb hel (hte t ht) (hnb t ht), hel' t ht]
   have hu : C.sig.sig.unint g (tps.map (bagOf C)) = none := by
     cases h' : C.sig.sig.unint g (tps.map (bagOf C)) with
     | none => rfl
@@ -161,7 +167,7 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     rw [List.length_map, ← htps, ← hkey, length_erase_all, hlen']
   have hsub : instSub C tparams ((tps.map (bagOf C)).map (elemsAt C)) = instSub C tparams itps := by
     rw [hmap, ← htps, ← hkey, instSub_erase]
-  refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel', sigOf_total_gen_of hP hpf hpo hlis hoa hu hq
+  refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel hel', sigOf_total_gen_of hP hpf hpo hlis hoa hu hq
     (by rw [← polyTotal_eq hP hpf]; exact hpt)⟩
   rw [sigOf_funs_gen_of hP hpf hpo hlis hoa hu hq, hsub]
   have h1 : kindsOf (K_of C) ts = ks.map (instSub C tparams itps).kind := by

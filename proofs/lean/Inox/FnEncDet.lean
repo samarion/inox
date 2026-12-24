@@ -426,7 +426,7 @@ determined**, whether the function is of the type or not, where the values of th
 results correspond. -/
 theorem fn_enc_det {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     (he : erase (.FunctionType ts u) = .FunctionType ts u)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hu : EncAlike O Ps P N R E T0 S u k)
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hu : EncAlike O Ps P N R E T0 S u k)
     (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hsu : SameTy O Ps P N R E T0 S u k)
     {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f') :
     O.WFC (.has_type P (.Env [] []) f' (encTy N (.FunctionType ts u))) := by
@@ -435,19 +435,19 @@ theorem fn_enc_det {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
   simp only [erase, Ty.FunctionType.injEq] at he
   have al := hargs [] []
   -- typed values of the encoded program are the same whatever the answers
-  have same : ∀ {t k}, EncAlike O Ps P N R E T0 S t k → SameTy O Ps P N R E T0 S t k → ∀ v w,
+  have same : ∀ {t k}, ArgAlike O Ps P N R E T0 S t k → SameTy O Ps P N R E T0 S t k → ∀ v w,
       O.has_type P (.Env [] []) v (encTy N t) = true → O.has_type P (.Env [] []) w (encTy N t) = true → ∀ qa,
       O.ConsistentC qa → ∀ d, same_upto_with O qa P d v w = same_upto_with O O.answer P d v w := by
     intro t k h hs v w hv hw qa hqa d
-    obtain ⟨a, ha, ⟨a', ra, ea⟩, -⟩ := (h [] []).back _ hv
-    obtain ⟨b, hb, ⟨b', rb, eb⟩, -⟩ := (h [] []).back _ hw
+    obtain ⟨a, ha, ⟨⟨a', ra, ea⟩, -⟩, -⟩ := (h [] []).back _ hv
+    obtain ⟨b, hb, ⟨⟨b', rb, eb⟩, -⟩, -⟩ := (h [] []).back _ hw
     have := (hs _ _ _ _ ra rb ha hb).ev hO hR ea eb
     rw [← this qa hqa d, ← this _ hT.consistentC d]
   have s1 := same hargs hsa
   simp only [encTy] at al s1 ⊢
   refine closure_typeDet hO hT (by rw [erase_all_enc, he.1]) (by rw [erase_enc, he.2]) al.wf (hu [] []).wf
-    (fun vs' hv qa1 qa2 h1 h2 n x e => ?_) s1 (same hu hsu)
-  obtain ⟨v, -, hr, -⟩ := al.back _ hv
+    (fun vs' hv qa1 qa2 h1 h2 n x e => ?_) s1 (same (hu.arg hT) hsu)
+  obtain ⟨v, -, ⟨hr, -⟩, -⟩ := al.back _ hv
   obtain ⟨vs, _, rfl, -⟩ := rel_tuple_inv hr.choose_spec.1 rfl
   exact enc_values hB hSo hF ht hR hFt hA hf hr h1 h2 e
 

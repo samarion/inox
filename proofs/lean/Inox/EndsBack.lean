@@ -1439,7 +1439,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact (call_back hB h0 hSo hF hasms hA ihn hFS hFP hEnc
-      (.exact hB.sound hB.erased (hTf _) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
+      (.ofAnd hB.sound (hTf _) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
   | @uninterp cl Γ u is f tps ks k es es' hf hts _ hu0 hcl1 ha iha =>
     intro hcl
     subst hcl
@@ -1463,7 +1463,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
         rw [uninterp_fun hIP hrP e1 hf0 hbs'] at hv'
         rw [uninterp_fun hIS hrS e2 hf0 hbs]
         exact ihn (fuel - 1).toNat (by omega) hEnc (Env.Env [] bs) (Env.Env [] bs')
-          ⟨.exact hB.sound hB.erased hTu (TysRel.nil N), hl⟩ (fuel - 1) (by omega) hv'
+          ⟨.of hB.sound hTu.1 hTu.2 (TysRel.nil N), hl⟩ (fuel - 1) (by omega) hv'
       · exact uninterp_stuck hIS hrS e2 hf0 (bind_all_stuck (rel_tuple_len hR) hbs')
     · rw [uninterp_oof e1 hf0] at hv'; cases hv'
   | adt tps tps' hc htps hnb hi ha iha =>
