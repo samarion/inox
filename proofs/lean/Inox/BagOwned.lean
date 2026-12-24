@@ -32,9 +32,9 @@ What the encoded program checks of a value (`value_checks`) gives more: the type
 values of sorts, so that the values that relate and check at the kind of a type of `Checked`, which
 adds sorts without invariants whose fields are of `Checked` types that no predicate refines
 (`SortsChecked`), are typed (`checked_typed`, `elems_ownedC`, which gives `OwnedC` of
-PairTyping.lean). `checkedCheck` decides `Checked`. `value_checks` doesn't check the widths of bit
-vectors and floating-point values, the annotations of sets and maps, nor their distinct elements,
-nor invariants and the predicates of refined fields, which it doesn't evaluate.
+PairTyping.lean). It also gives the types in sets and maps, and that their elements and keys are distinct.
+`checkedCheck` decides `Checked`. `value_checks` checks neither invariants nor the predicates of refined
+fields, which it doesn't evaluate.
 -/
 
 namespace Inox.Encoded
@@ -373,8 +373,143 @@ end Inox.Encoded
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Local
 
+section Iff
+variable {O : Oracle} {Q : Program} {env : Env}
+
+theorem all_have_iff (hO : O.Sound) (hT : O.Answered) {A : Ty} : ∀ {xs : List Value},
+    O.all_have_type Q env xs A = true ↔ ∀ x ∈ xs, O.has_type Q env x A = true
+  | [] => ⟨fun _ _ h => (by cases h), fun _ =>
+      hT.up_pos hO (q := .all_have_type Q env [] A)
+        (fun _ _ hm => Oracle.rhs_list_mono hm (by simp)) (by simp only [Oracle.rhsWith])⟩
+  | x :: xs => by
+    constructor
+    · intro h
+      rw [(hT.so hO).all_have_type _ _ _ _ (hT.wf (q := .all_have_type ..) h)] at h
+      simp only [Bool.and_eq_true] at h
+      intro y hy
+      rcases List.mem_cons.1 hy with rfl | hy
+      · exact h.1
+      · exact (all_have_iff hO hT).1 h.2 y hy
+    · intro h
+      refine hT.up_pos hO (q := .all_have_type Q env (x :: xs) A)
+        (fun _ _ hm => Oracle.rhs_list_mono hm (by simp)) ?_
+      simp only [Oracle.rhsWith, Oracle.answer, Bool.and_eq_true]
+      exact ⟨h x List.mem_cons_self, (all_have_iff hO hT).2 fun y hy => h y (List.mem_cons_of_mem _ hy)⟩
+
+theorem entries_have_iff (hO : O.Sound) (hT : O.Answered) {A B : Ty} : ∀ {xs : List MapEntry},
+    O.map_has_type Q env xs A B = true ↔ ∀ k w, MapEntry.MapEntry k w ∈ xs →
+      O.has_type Q env k A = true ∧ O.has_type Q env w B = true
+  | [] => ⟨fun _ _ _ h => (by cases h), fun _ =>
+      hT.up_pos hO (q := .map_has_type Q env [] A B)
+        (fun _ _ hm => Oracle.rhs_list_mono hm (by simp)) (by simp only [Oracle.rhsWith])⟩
+  | .MapEntry a b :: xs => by
+    constructor
+    · intro h
+      rw [(hT.so hO).map_has_type _ _ _ _ _ (hT.wf (q := .map_has_type ..) h)] at h
+      simp only [Bool.and_eq_true] at h
+      intro k w hy
+      rcases List.mem_cons.1 hy with e | hy
+      · cases e; exact h.1
+      · exact (entries_have_iff hO hT).1 h.2 k w hy
+    · intro h
+      refine hT.up_pos hO (q := .map_has_type Q env (.MapEntry a b :: xs) A B)
+        (fun _ _ hm => Oracle.rhs_list_mono hm (by simp)) ?_
+      simp only [Oracle.rhsWith, Oracle.answer, Bool.and_eq_true]
+      exact ⟨h a b List.mem_cons_self,
+        (entries_have_iff hO hT).2 fun k w hy => h k w (List.mem_cons_of_mem _ hy)⟩
+
+/-- The values of a type of sets. -/
+theorem set_typed_iff (hO : O.Sound) (hT : O.Answered) {A : Ty} {v : Value} :
+    O.has_type Q env v (.SetType A) = true ↔ ∃ b xs, v = .SetV b xs ∧
+      erase b = erase (O.resolve (env_types env) A) ∧ (∀ x ∈ xs, O.has_type Q env x A = true) ∧
+      ∃ fuel, distinct_values O Q fuel xs = .Ok true := by
+  constructor
+  · intro h
+    rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+    cases v <;> simp only [Bool.false_eq_true] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, all_have_iff hO hT] at h
+    exact ⟨_, _, rfl, h⟩
+  · rintro ⟨b, xs, rfl, h⟩
+    refine hT.has_type_up hO ?_
+    simpa only [Oracle.rhsWith, Oracle.answer, Bool.and_eq_true, decide_eq_true_eq, all_have_iff hO hT] using h
+
+/-- The values of a type of maps. -/
+theorem map_typed_iff (hO : O.Sound) (hT : O.Answered) {A B : Ty} {v : Value} :
+    O.has_type Q env v (.MapType A B) = true ↔ ∃ kt vt xs d, v = .MapV kt vt xs d ∧
+      erase kt = erase (O.resolve (env_types env) A) ∧
+      erase vt = erase (O.resolve (env_types env) B) ∧ O.has_type Q env d B = true ∧
+      (∀ k w, MapEntry.MapEntry k w ∈ xs →
+        O.has_type Q env k A = true ∧ O.has_type Q env w B = true) ∧
+      ∃ fuel, distinct_values O Q fuel (map_keys xs) = .Ok true := by
+  constructor
+  · intro h
+    rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+    cases v <;> simp only [Bool.false_eq_true] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, entries_have_iff hO hT, and_assoc] at h
+    exact ⟨_, _, _, _, rfl, h⟩
+  · rintro ⟨kt, vt, xs, d, rfl, h⟩
+    refine hT.has_type_up hO ?_
+    simpa only [Oracle.rhsWith, Oracle.answer, Bool.and_eq_true, decide_eq_true_eq, entries_have_iff hO hT,
+      and_assoc] using h
+
+end Iff
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- The type in a set that checks. -/
+theorem ValChecks.set_type {gt : List Inst} {A t : Ty} {xs : List Value}
+    (h : ValChecks O P gt (.SetType A) (.SetV t xs)) : erase t = erase A := by
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨u, ys, rfl, e, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact e.trans h.1.1
+
+/-- The types in a map that checks. -/
+theorem ValChecks.map_type {gt : List Inst} {A B k t : Ty} {xs : List MapEntry} {d : Value}
+    (h : ValChecks O P gt (.MapType A B) (.MapV k t xs d)) : erase k = erase A ∧ erase t = erase B := by
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨k2, t2, ys, e, rfl, e1, e2, -, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨e1.trans h.1.1.1, e2.trans h.1.1.2⟩
+
+/-- Lists of equivalent values are of distinct elements alike. -/
+def DistinctAlike (O : Oracle) (P : Program) : Prop := ∀ (n : Int) (xs ys : List Value),
+  equiv_values xs ys = true → distinct_values O P n xs = distinct_values O P n ys
+
+/-- The elements of a set that checks are distinct. -/
+theorem ValChecks.set_distinct (hE : DistinctAlike O P) {gt : List Inst} {A t : Ty} {xs : List Value}
+    (h : ValChecks O P gt (.SetType A) (.SetV t xs)) : ∃ fuel, distinct_values O P fuel xs = .Ok true := by
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨u, ys, rfl, -, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨n, hn⟩ := h.1.2.2
+  exact ⟨n, (hE n _ _ he).trans hn⟩
+
+theorem keys_equiv : ∀ {xs ys : List MapEntry}, equiv_map xs ys = true →
+    equiv_values (map_keys xs) (map_keys ys) = true
+  | [], [], _ => by simp [map_keys]
+  | [], _ :: _, h => by simp at h
+  | .MapEntry _ _ :: _, [], h => by simp at h
+  | .MapEntry a b :: xs, .MapEntry c d :: ys, h => by
+    simp only [equiv_map, Bool.and_eq_true] at h
+    simp only [map_keys, Inox.Equivalent.values_cons, Bool.and_eq_true]
+    exact ⟨h.1.1, keys_equiv h.2⟩
+
+/-- The keys of a map that checks are distinct. -/
+theorem ValChecks.map_distinct (hE : DistinctAlike O P) {gt : List Inst} {A B k t : Ty}
+    {xs : List MapEntry} {d : Value} (h : ValChecks O P gt (.MapType A B) (.MapV k t xs d)) :
+    ∃ fuel, distinct_values O P fuel (map_keys xs) = .Ok true := by
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨k2, t2, ys, e, rfl, -, -, he, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
+  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨n, hn⟩ := h.1.2.2
+  exact ⟨n, (hE n _ _ (keys_equiv he)).trans hn⟩
+
+end
+
 /-- A type of elements whose kind, with what `value_checks` checks in the encoded program, determines
-the typing of the values of the encoded program that relate at it: those of `Exact`, and the sorts of
+the typing of the values of the encoded program that relate at it: those of `Exact`, sets and maps, whose types and distinct elements `value_checks` checks, and the sorts of
 `G` at type arguments, which `value_checks` fixes. The elements `i` of bags are of the type `T0 i`, and
 their values of the kind `κ i`. -/
 inductive Checked (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind) (D : Nat → Prop)
@@ -384,6 +519,9 @@ inductive Checked (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind) (D : Nat → P
   | elem {i : Nat} (h : Checked S T0 κ D G (T0 i) (κ i)) : Checked S T0 κ D G (T0 i) (.elem i)
   | bag {i : Nat} (h : Checked S T0 κ D G (T0 i) (κ i)) (hd : D i) :
       Checked S T0 κ D G (.BagType (T0 i)) (.bag i)
+  | set {A : Ty} {k : Kind} (h : Checked S T0 κ D G A k) : Checked S T0 κ D G (.SetType A) (.set k)
+  | map {A B : Ty} {kk kv : Kind} (hA : Checked S T0 κ D G A kk) (hB : Checked S T0 κ D G B kv) :
+      Checked S T0 κ D G (.MapType A B) (.map kk kv)
   | sort {s : Id} {args : List Ty} {k : Kind} (h : G s args k) : Checked S T0 κ D G (.ADTType s args) k
   | tupleNil : Checked S T0 κ D G (.TupleType []) (.tuple [])
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (h : Checked S T0 κ D G t k)
@@ -501,7 +639,7 @@ the encoder makes of it are of that type, where those that relate to the element
 and check are, the encodings of the types of the elements `i` of `D` are types of elements, and the
 sorts of `G` are encoded as `SortsChecked` says. -/
 theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty → Kind → Prop}
-    (hO : O.Sound) (hT : O.Answered)
+    (hO : O.Sound) (hT : O.Answered) (hE : DistinctAlike O P)
     (hN : N.Distinct) {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P)
     (hW : HasWrap N eq P) (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i)))
     (hG : SortsChecked O Ps P N S T0 κ D G)
@@ -547,10 +685,33 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
       exact hO.det_true (ho.wf [] [] _ k' eP) (by
         simp only [Oracle.answer]
         rw [ho.same [] [] _ k' eP]; exact hR i h k k' hk' (keys k' hk))
+  | @set A k h ih =>
+    intro he v v' hs hr hc
+    simp only [erase, Ty.SetType.injEq] at he
+    simp only [encTy] at hc ⊢
+    obtain ⟨t, t', xs, xs', rfl, rfl, hx, ht⟩ := rel_set_inv hr
+    refine (set_typed_iff hO hT).2 ⟨_, _, rfl, ?_, fun x' hx' => ?_, hc.set_distinct hE⟩
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.set_type
+    · obtain ⟨x, hx1, hr⟩ := hx.symm.left' x' hx'
+      exact ih he (by have := SetOps.set_size t' hx'; omega) hr (hc.set x' hx')
+  | @map A B kk kv _ _ ihk ihv =>
+    intro he v v' hs hr hc
+    simp only [erase, Ty.MapType.injEq] at he
+    simp only [encTy] at hc ⊢
+    obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hx, hd, ht, ht'⟩ := rel_map_inv hr
+    refine (map_typed_iff hO hT).2 ⟨_, _, _, _, rfl, ?_, ?_,
+      ihv he.2 (by have := SetOps.default_size d' xs' kt' vt'; omega) hd hc.map.1, fun k' w' hm => ?_,
+      hc.map_distinct hE⟩
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.map_type.1
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.map_type.2
+    · obtain ⟨⟨k, w⟩, hm1, hr⟩ := hx.symm.left' _ hm
+      have c := hc.map.2 _ _ hm
+      have z := SetOps.map_size (d := d') kt' vt' hm
+      exact ⟨ihk he.1 (by omega) hr.1 c.1, ihv he.2 (by omega) hr.2 c.2⟩
   | @sort s args k h =>
     intro _ v v' hs hr hc
-    obtain ⟨ha, hI, tps, hE⟩ := hG s args k h
-    have hl' : (encTys N args).length = tps.length := by rw [encTys_length, hE.len]
+    obtain ⟨ha, hI, tps, hSE⟩ := hG s args k h
+    have hl' : (encTys N args).length = tps.length := by rw [encTys_length, hSE.len]
     simp only [encTy] at hc ⊢
     -- the constructor of the value, its fields and their kinds
     have key : ∀ {c : Id} {tps' : List Ty} {vs vs' : List Value},
@@ -559,9 +720,9 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
         O.has_type P (.Env [] []) v' (.ADTType s (encTys N args)) = true := by
       intro c tps' vs vs' e hrel
       subst e
-      obtain ⟨fields, hcP, rfl, hvc⟩ := adt_checks hE.sortP hc
-      obtain ⟨ps, hcS⟩ := hE.ctorP c fields hcP
-      obtain ⟨ps', ks, hcP', hk, hfs⟩ := hE.ctorS c ps hcS
+      obtain ⟨fields, hcP, rfl, hvc⟩ := adt_checks hSE.sortP hc
+      obtain ⟨ps, hcS⟩ := hSE.ctorP c fields hcP
+      obtain ⟨ps', ks, hcP', hk, hfs⟩ := hSE.ctorS c ps hcS
       obtain rfl := hcP.eq hcP'
       have size : ∀ w ∈ vs', sizeOf w < m := by
         intro w hw
@@ -569,8 +730,8 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
         simp at hs
         omega
       have hf := fields_typed hO ha hl' ihm hfs (hrel ks hk) size hvc
-      exact hO.det (sort_true hO hE.sortP hcP hf (fun g hg => by rw [hI] at hg; cases hg) [])
-    rcases hE.kind with rfl | ⟨κs, rfl⟩
+      exact hO.det (sort_true hO hSE.sortP hcP hf (fun g hg => by rw [hI] at hg; cases hg) [])
+    rcases hSE.kind with rfl | ⟨κs, rfl⟩
     · cases hr with
       | @adt _ _ _ _ _ vs0 _ h' hr' _ =>
         refine key (vs := vs0) rfl fun ks hk => ?_
@@ -613,6 +774,7 @@ types of elements and the sorts of `G` are encoded as `SortsChecked` says. -/
 theorem elems_ownedC {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty → Kind → Prop}
     {R' : Nat → Value → Value → Prop} {E' : Nat → Value → Value → Bool} {S' : Sig}
     {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R' E' T0 S' inv bi eq b1 b2)
+    (hE : DistinctAlike O P)
     (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i))) (hG : SortsChecked O Ps P N S T0 κ D G) {i : Nat}
     (hx : Checked S T0 κ D G (T0 i) (κ i)) (hi : D i) :
     OwnedC O P N (elems O Ps P N T0 S κ) T0 i := by
@@ -624,7 +786,7 @@ theorem elems_ownedC {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty 
     | zero => exact fun _ _ _ _ _ h => h.elim
     | succ n ih =>
       intro gt i hx v v' h hc
-      exact checked_typed (gt := gt) hB.sound hB.typing hB.names hB.bags hB.sort hB.wrap hD hG
+      exact checked_typed (gt := gt) hB.sound hB.typing hE hB.names hB.bags hB.sort hB.wrap hD hG
         (ih gt) _ hx (hB.erased i) (Nat.lt_succ_self _) h hc
   exact ⟨hD i hi, fun gt v v' ⟨n, h⟩ => stage n gt i hx v v' h⟩
 
@@ -652,6 +814,12 @@ def checkedCheck (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool) (F : List (Id �
       | _ => false
     | .bag i => match T with
       | .BagType A => tyEq (T0 i) A && D i && checkedCheck S T0 D F n A (elemKindAt S i)
+      | _ => false
+    | .set k => match T with
+      | .SetType A => checkedCheck S T0 D F n A k
+      | _ => false
+    | .map k k' => match T with
+      | .MapType A B => checkedCheck S T0 D F n A k && checkedCheck S T0 D F n B k'
       | _ => false
     | .tuple [] => match T with
       | .TupleType [] => true
@@ -695,6 +863,13 @@ theorem checkedCheck_sound {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool} {F : 
       · simp only [Bool.and_eq_true] at h
         cases tyEq_eq h.1.1
         exact .bag (checkedCheck_sound n h.2) h.1.2
+      · cases h
+    · split at h
+      · exact .set (checkedCheck_sound n h)
+      · cases h
+    · split at h
+      · rw [Bool.and_eq_true] at h
+        exact .map (checkedCheck_sound n h.1) (checkedCheck_sound n h.2)
       · cases h
     · split at h
       · exact .tupleNil

@@ -19,6 +19,8 @@ import all Inox.Semantics
 
 @[expose] public section
 
+set_option linter.unusedSectionVars false
+
 
 /-!
 # The encoder of a coverage
@@ -954,7 +956,6 @@ theorem bagsFks_erase : ∀ ts : List Ty, bagsFks C ts = true → bagsFks C (era
 end
 
 section
-set_option linter.unusedSectionVars false
 variable {σ : List Param}
   (hσ : ∀ x u, ctx_type σ x = some u → fkTy C u = true ∧ bagsFo C u = true)
 include hσ

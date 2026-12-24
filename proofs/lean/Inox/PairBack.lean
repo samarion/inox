@@ -90,22 +90,6 @@ theorem ValChecks.bag {gt : List Inst} {A t : Ty} {xs : List BagEntry}
   simp only [value_checks, Bool.and_eq_true] at h
   exact fun x n hx => bag_checks_of_mem hE h.1.2 hx
 
-/-- The type in a set that checks. -/
-theorem ValChecks.set_type {gt : List Inst} {A t : Ty} {xs : List Value}
-    (h : ValChecks O P gt (.SetType A) (.SetV t xs)) : erase t = erase A := by
-  obtain ⟨L, w, hw, h⟩ := h
-  obtain ⟨u, ys, rfl, e, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
-  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact e.trans h.1.1
-
-/-- The types in a map that checks. -/
-theorem ValChecks.map_type {gt : List Inst} {A B k t : Ty} {xs : List MapEntry} {d : Value}
-    (h : ValChecks O P gt (.MapType A B) (.MapV k t xs d)) : erase k = erase A ∧ erase t = erase B := by
-  obtain ⟨L, w, hw, h⟩ := h
-  obtain ⟨k2, t2, ys, e, rfl, e1, e2, -, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
-  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨e1.trans h.1.1.1, e2.trans h.1.1.2⟩
-
 end
 
 section
@@ -355,7 +339,8 @@ theorem bag_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat}
 
 /-- The values of the input that relate, for elements of `R'` among those of `R`, at the kind of a type of
 `Checked` and check are of the type, where those that relate to the elements in these types are. -/
-theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hG : SortsChecked O Ps P N S T0 κ D G)
+theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : DistinctAlike O Ps)
+    (hG : SortsChecked O Ps P N S T0 κ D G)
     (hs : ∀ i v v', R' i v v' → R i v v')
     (hR : ∀ i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', R' i v v' → ValChecks O Ps gt (T0 i) v →
       O.has_type Ps (.Env [] []) v (T0 i) = true) :
@@ -390,10 +375,30 @@ theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hG : Sor
       | bag _ _ _ _ _ hxs _ _ _ _ => exact canon_key hxs hm
     obtain ⟨x', hx'⟩ := this
     exact hR i h x x' hx' (hc.bag x n hm)
+  | @set A k h ih =>
+    intro he v v' hs' hr hc
+    simp only [erase, Ty.SetType.injEq] at he
+    obtain ⟨t, t', xs, xs', rfl, rfl, hx, ht⟩ := rel_set_inv hr
+    refine (set_typed_iff hO hT).2 ⟨_, _, rfl, ?_, fun x hx' => ?_, hc.set_distinct hE⟩
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.set_type
+    · obtain ⟨x', hx1, hr⟩ := hx.left' x hx'
+      exact ih he (by have := set_size t hx'; omega) hr (hc.set x hx')
+  | @map A B kk kv _ _ ihk ihv =>
+    intro he v v' hs' hr hc
+    simp only [erase, Ty.MapType.injEq] at he
+    obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hx, hd, ht, ht'⟩ := rel_map_inv hr
+    refine (map_typed_iff hO hT).2 ⟨_, _, _, _, rfl, ?_, ?_,
+      ihv he.2 (by have := default_size d xs kt vt; omega) hd hc.map.1, fun k w hm => ?_, hc.map_distinct hE⟩
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.map_type.1
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.map_type.2
+    · obtain ⟨⟨k', w'⟩, hm1, hr⟩ := hx.left' _ hm
+      have c := hc.map.2 _ _ hm
+      have z := map_size (d := d) kt vt hm
+      exact ⟨ihk he.1 (by omega) hr.1 c.1, ihv he.2 (by omega) hr.2 c.2⟩
   | @sort s args k h =>
     intro _ v v' hs' hr hc
-    obtain ⟨ha, hI, tps, hE⟩ := hG s args k h
-    exact sort_back (Z := False) hO hT hE ha predsBack_none (invBack_none hI) hup
+    obtain ⟨ha, hI, tps, hS⟩ := hG s args k h
+    exact sort_back (Z := False) hO hT hS ha predsBack_none (invBack_none hI) hup
       (fun T k h he v v' hs hr _ hc => ihm h.1 he hs hr hc) hs' hr (fun z => z.elim) hc
   | tupleNil =>
     intro _ v v' _ hr _
@@ -644,13 +649,13 @@ def OwnedBack (O : Oracle) (Ps : Program) (R : Nat → Value → Value → Prop)
 /-- The elements `i` of `base_exists` of a type of `Checked` are of `OwnedBack`. -/
 theorem elems_ownedBack
     (hB : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2)
-    (hG : SortsChecked O Ps P N S T0 κ D G) {i : Nat} (hx : Checked S T0 κ D G (T0 i) (κ i)) :
+    (hE : DistinctAlike O Ps) (hG : SortsChecked O Ps P N S T0 κ D G) {i : Nat} (hx : Checked S T0 κ D G (T0 i) (κ i)) :
     OwnedBack O Ps (elems O Ps P N T0 S κ) T0 i := by
   intro gt v v' ⟨n, hr⟩ hc
   induction n generalizing i v v' with
   | zero => exact hr.elim
   | succ n ih =>
-    exact checked_back hB hG (fun i v v' h => ⟨n, h⟩) (fun i hi v v' hr hc => ih hi v v' hr hc) _ hx
+    exact checked_back hB hE hG (fun i v v' h => ⟨n, h⟩) (fun i hi v v' hr hc => ih hi v v' hr hc) _ hx
       (hB.erased i) (Nat.lt_succ_self _) hr hc
 
 /-- **The elements `i` of a type of `PairTy` are typed in the input where they relate to a typed value and

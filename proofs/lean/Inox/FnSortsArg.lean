@@ -233,13 +233,14 @@ def Owns (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G 
   G t k ∧ FnsTy S N Te ok G Y t k ∧ erase t = t ∧ argFo A k = true
 
 /-- The types of functions in a type of `FnsTy` are of `Owns`. -/
-theorem FnsTy.owns {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
-    {Y : Id → List Ty → Kind → Prop} {A : Id → Bool} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G Y t k)
-    (ht : erase t = t) (hk : argFo A k = true) : FnsTy S N Te ok (Owns S N Te ok G Y A) Y t k := by
+theorem FnsTyAt.owns {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
+    {Y : Id → List Ty → Kind → Prop} {A : Id → Bool} {b : Bool} {t : Ty} {k : Kind}
+    (h : FnsTyAt S N Te ok G Y b t k)
+    (ht : erase t = t) (hk : argFo A k = true) : FnsTyAt S N Te ok (Owns S N Te ok G Y A) Y b t k := by
   induction h with
   | base h ho => exact .base h ho
   | sort h => exact .sort h
-  | @fn ts u ks k hg hc hts hu iht ihu =>
+  | @fn b ts u ks k hg hc hts hu iht ihu =>
     have ht0 := ht
     have hk0 := hk
     simp only [erase, Ty.FunctionType.injEq] at ht

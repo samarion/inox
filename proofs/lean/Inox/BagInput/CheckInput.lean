@@ -157,7 +157,10 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     have hr : pairRanges C { R0 with interps := is } Re n = pairRanges C R0 Re n := by
       simp only [pairRanges, h0]
       exact congrArg (fun p => keepAll p _ _) rfl
-    simp only [elemsCheck, pairAt, h0, hr]
+    have hp : pairElem C { R0 with interps := is } Re n = pairElem C R0 Re n := by
+      funext i
+      simp only [pairElem, pairAt, h0, hr]
+    simp only [elemsCheck, hp]
   have h9 : varSigCheck C ({ R0 with interps := is } : InputRead).program = varSigCheck C R0.program := by
     unfold varSigCheck InputRead.program
     cases R0.total <;> rfl
@@ -260,7 +263,10 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     have hr : pairRanges C R0 { Re with interps := js } n = pairRanges C R0 Re n := by
       simp only [pairRanges, h0]
       exact congrArg (fun p => keepAll p _ _) rfl
-    simp only [elemsCheck, pairAt, h0, hr]
+    have hp : pairElem C R0 { Re with interps := js } n = pairElem C R0 Re n := by
+      funext i
+      simp only [pairElem, pairAt, h0, hr]
+    simp only [elemsCheck, hp]
   have h11 : dataSorts C R0.program ({ Re with interps := js } : InputRead).program =
       dataSorts C R0.program Re.program := by
     have a : fnRefs C R0.program ({ Re with interps := js } : InputRead).program = fnRefs C R0.program Re.program := by unfold fnRefs; rfl
@@ -354,13 +360,15 @@ def varKinds (C : Coverage) : List (Ty × Kind) :=
 /-- The coverage `C` of the input `R0` with the types of its variables that hold functions and those of its
 uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`, and otherwise
 over types with refinements but no functions. The elements `own` of the types of functions are all those whose values
-in the encoded input `Re` are typed where they check. -/
+in the encoded input `Re` are typed where they check, and `pairs` those that relate to typed values. -/
 def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
   let fns := if quants then C.sig.fns else
     C.sig.fns.filter fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k
   let C := { C with sig := { C.sig with fns := fns }, varFns := C.varTypes }
   let G := checkedRanges C R0 Re ownFuel
-  let C := { C with own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel) }
+  let C := { C with
+    own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel)
+    pairs := (List.range C.sig.elems.length).filter (pairElem C R0 Re ownFuel) }
   gate { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
 
 theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
