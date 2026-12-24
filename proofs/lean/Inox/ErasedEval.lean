@@ -2,7 +2,7 @@
 module
 
 public import Inox.FEquivalent
-public import Inox.ErasedCalls
+public import Inox.ErasedAlike
 import all Inox.Semantics
 import all Inox.FEval
 
@@ -11,7 +11,7 @@ import all Inox.FEval
 /-!
 # Evaluation at type arguments that differ only in their refinements
 
-An expression that builds no lambda and no quantifier (`tyFree`), of the evaluator of the proofs (`fevalA`), gives
+An expression that builds no lambda and no quantifier (`erFree`), of the evaluator of the proofs (`fevalA`), gives
 equivalent results (`equiv_value`) in two environments whose type parameters are the same without their refinements
 (`ErasedAlike`) and whose variables have equivalent values (`VarsEV`): `feval_erased`. Its type arguments go to the
 calls of functions, whose bodies are such expressions again (`CallsEV`), to the constructors, whose values keep
@@ -22,7 +22,9 @@ equivalence of values compares erased. The closures that it applies are equivale
 
 So a function whose body, and those of the functions that it calls, are such expressions gives equivalent results at
 type arguments that are the same without their refinements (`calls_ev`), and at their erasure in particular
-(`fcall_erase`, `feval_call_erase`), in both directions. Equivalent values are compared alike (`value_eq_eq`) and
+(`CallsErased`, `CallsErased.eval`), in both directions: without any hypothesis on the truth assignment for
+the functions that apply no closure and call uninterpreted functions only without arguments (`erasedOf_calls`), and
+where the assignment respects the equivalence of values for the others (`erasedOf_calls_resp`). Equivalent values are compared alike (`value_eq_eq`) and
 admitted alike (`Oracle.Respects.admits`).
 -/
 
@@ -67,26 +69,88 @@ theorem VarsEV.binds {ids : List Id} {vs ws : List Value} {bs bs' : List Binding
     (h1 : bind_all ids vs = .Ok bs) (h2 : bind_all ids ws = .Ok bs') (hv : EVs vs ws) : VarsEV bs bs' :=
   same_binds ids vs ws bs bs' h1 h2 hv
 
-/-! ## Parts of expressions of `tyFree` -/
+/-! ## Expressions without lambdas and quantifiers -/
 
-theorem tyFrees_mem {lit : Ty → Bool} {F C : Id → Bool} :
-    ∀ {es : List Expr}, tyFrees lit F C es = true → ∀ {e}, e ∈ es → tyFree lit F C e = true
+mutual
+/-- The expression builds no lambda, quantifier or other proposition, calls functions of `F` and constructs values
+with constructors of `C`, as `tyFree` asks, with literal sets, bags and maps of any types. Without `ap`, it applies
+no closure and calls uninterpreted functions only without arguments: the closures and the interpretations that it
+evaluates are then given the same arguments in both environments. -/
+def erFree (ap : Bool) (F C : Id → Bool) : Expr → Bool
+  | .Lambda _ _ | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
+  | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => false
+  | .Variable _ | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _ | .FractionLiteral _ _
+  | .FPLiteral _ _ _ | .BooleanLiteral _ | .StringLiteral _ | .UnitLiteral | .RoundNearestTiesToEven
+  | .RoundNearestTiesToAway | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
+  | .FunctionInvocation f _ es => F f && erFrees ap F C es
+  | .ADT c _ es => C c && erFrees ap F C es
+  | .Application f es => ap && erFree ap F C f && erFrees ap F C es
+  | .And es | .Or es | .Tuple es => erFrees ap F C es
+  | .UninterpretedCall _ _ es => (ap || es.isEmpty) && erFrees ap F C es
+  | .FiniteSet es t => erFrees ap F C es
+  | .FiniteBag es t => erFreePairs ap F C es
+  | .FiniteMap es d t u => erFreePairs ap F C es && erFree ap F C d
+  | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a | .UMinus a | .BVNot a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
+  | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a
+  | .FPIsSubnormal a | .TupleSelect a _ => erFree ap F C a
+  | .Assume a b | .Let _ a b | .Equals a b | .Implies a b | .StringConcat a b | .Plus a b | .Minus a b
+  | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b | .GreaterThan a b
+  | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
+  | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b | .FPMax a b | .FPMin a b | .FPRound a b
+  | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b | .FPLessThan a b | .FPGreaterThan a b
+  | .FPLessEquals a b | .FPGreaterEquals a b | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b
+  | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b
+  | .BagIntersection a b | .BagUnion a b | .BagDifference a b | .MapApply a b =>
+    erFree ap F C a && erFree ap F C b
+  | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c => erFree ap F C a && erFree ap F C b && erFree ap F C c
+  | .FPFMA a b c d => erFree ap F C a && erFree ap F C b && erFree ap F C c && erFree ap F C d
+/-- `erFree` of each expression. -/
+def erFrees (ap : Bool) (F C : Id → Bool) : List Expr → Bool
+  | [] => true
+  | e :: es => erFree ap F C e && erFrees ap F C es
+/-- `erFree` of both expressions of each pair. -/
+def erFreePairs (ap : Bool) (F C : Id → Bool) : List ExprPair → Bool
+  | [] => true
+  | .ExprPair a b :: es => erFree ap F C a && erFree ap F C b && erFreePairs ap F C es
+end
+
+/-! ## Parts of expressions of `erFree` -/
+
+theorem erFrees_mem {ap : Bool} {F C : Id → Bool} :
+    ∀ {es : List Expr}, erFrees ap F C es = true → ∀ {e}, e ∈ es → erFree ap F C e = true
   | [], _, _, he => by cases he
   | e :: es, h, a, ha => by
-    simp only [tyFrees, Bool.and_eq_true] at h
+    simp only [erFrees, Bool.and_eq_true] at h
     rcases List.mem_cons.1 ha with rfl | ha
     · exact h.1
-    · exact tyFrees_mem h.2 ha
+    · exact erFrees_mem h.2 ha
 
-theorem tyFreePairs_mem {lit : Ty → Bool} {F C : Id → Bool} :
-    ∀ {es : List ExprPair}, tyFreePairs lit F C es = true → ∀ {a b}, ExprPair.ExprPair a b ∈ es →
-      tyFree lit F C a = true ∧ tyFree lit F C b = true
+theorem erFreePairs_mem {ap : Bool} {F C : Id → Bool} :
+    ∀ {es : List ExprPair}, erFreePairs ap F C es = true → ∀ {a b}, ExprPair.ExprPair a b ∈ es →
+      erFree ap F C a = true ∧ erFree ap F C b = true
   | [], _, _, _, he => by cases he
   | .ExprPair c d :: es, h, a, b, ha => by
-    simp only [tyFreePairs, Bool.and_eq_true] at h
+    simp only [erFreePairs, Bool.and_eq_true] at h
     rcases List.mem_cons.1 ha with ha | ha
     · cases ha; exact h.1
-    · exact tyFreePairs_mem h.2 ha
+    · exact erFreePairs_mem h.2 ha
+
+/-- The program checks the values of the constructors of `C` with invariants of `F`, if any, as `InvsOf`. -/
+def InvsIn (F C : Id → Bool) : Program → Prop
+  | .Program _ cs ss _ _ _ => ∀ c, C c = true → ∀ c' s fs s' tps g eq,
+    lookup_ctor cs c = .Ok (.Constructor c' s fs) → lookup_sort ss s = .Ok (.Sort s' tps (some g) eq) →
+      F g = true
+
+/-- Whether the values of the constructor are checked with an invariant of `F`, or with none. -/
+def ctorIn (F : List Id) (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
+  match lookup_ctor cs c with
+  | .Ok (.Constructor _ s _) => match lookup_sort ss s with
+    | .Ok (.Sort _ _ (some g) _) => F.contains g
+    | _ => true
+  | _ => true
 
 /-! ## Lists of expressions -/
 
@@ -166,14 +230,14 @@ def CallsEV (A : Asm) (Gr : Graph) (O : Oracle) (P : Program) (F : Id → Bool) 
 
 section
 variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int} (hO : O.Sound) (hR : O.Respects)
-  {lit : Ty → Bool} {F C : Id → Bool} (hC : InvsOf F C P) (hF : CallsEV A Gr O P F n)
-  (hpred : 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+  (hG : GraphRespects Gr) {ap : Bool} {F C : Id → Bool} (hC : InvsIn F C P) (hF : CallsEV A Gr O P F n)
+  (hpred : ap = true → 0 < n → ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (ta tb : List TypeBinding), G rho v1 v2 (pair_expr ta tb rho e f) →
     RL EV (fevalA A Gr O P (n - 1) (.Env ta v1) e) (fevalA A Gr O P (n - 1) (.Env tb v2) f))
   {ta tb : List TypeBinding} (hT : ErasedAlike O ta tb)
 
 theorem fconstruct_erased (hc : C c = true) (tps : List Ty) (v1 v2 : List Binding) {vs ws : List Value}
-    (hv : EVs vs ws) (hC : InvsOf F C P) (hF : CallsEV A Gr O P F n) (hO : O.Sound) (hT : ErasedAlike O ta tb) :
+    (hv : EVs vs ws) (hC : InvsIn F C P) (hF : CallsEV A Gr O P F n) (hO : O.Sound) (hT : ErasedAlike O ta tb) :
     RL EV (fconstructA A Gr O P n (.Env ta v1) c tps vs) (fconstructA A Gr O P n (.Env tb v2) c tps ws) := by
   have hres := hT.resolve_all hO tps
   unfold fconstructA
@@ -209,18 +273,18 @@ macro "eih_sub" : term => `(ih _ (by omega) _ _ (by assumption) (by assumption))
 set_option hygiene false in
 /-- The induction hypothesis of `feval_erased` for the expressions of a list. -/
 macro "eih_list" : term => `(fun a ha =>
-  ih a (by have := List.sizeOf_lt_of_mem ha; omega) _ _ hv (tyFrees_mem (by assumption) ha))
+  ih a (by have := List.sizeOf_lt_of_mem ha; omega) _ _ hv (erFrees_mem (by assumption) ha))
 
 set_option hygiene false in
 /-- The induction hypothesis of `feval_erased` for the expressions of a list of pairs. -/
 macro "eih_pairs" : term => `(fun a b hm =>
-  And.intro (ih a (by have := pair_size_left hm; omega) _ _ hv (tyFreePairs_mem (by assumption) hm).1)
-    (ih b (by have := pair_size_left hm; omega) _ _ hv (tyFreePairs_mem (by assumption) hm).2))
+  And.intro (ih a (by have := pair_size_left hm; omega) _ _ hv (erFreePairs_mem (by assumption) hm).1)
+    (ih b (by have := pair_size_left hm; omega) _ _ hv (erFreePairs_mem (by assumption) hm).2))
 
 set_option hygiene false in
 /-- The start of a case of `feval_erased`. -/
 macro "ee_pre" : tactic => `(tactic| (
-  simp only [tyFree, Bool.and_eq_true] at hf
+  simp only [erFree, Bool.and_eq_true] at hf
   try casesm* _ ∧ _
   rw [fevalA, fevalA]
   try simp only [env_bind, env_vars, env_types]))
@@ -268,14 +332,14 @@ macro "ee_auto" : tactic => `(tactic| repeat' (first
      intro _ _)
   | split))
 
-include hO hR hC hF hpred hT in
+include hO hR hG hC hF hpred hT in
 set_option maxHeartbeats 8000000 in
-/-- An expression of `tyFree` gives equivalent results in environments whose type parameters are the same
+/-- An expression of `erFree` gives equivalent results in environments whose type parameters are the same
 without their refinements and whose variables have equivalent values, or the first is out of fuel. -/
-theorem feval_erased : ∀ (e : Expr) (v1 v2 : List Binding), VarsEV v1 v2 → tyFree lit F C e = true →
+theorem feval_erased : ∀ (e : Expr) (v1 v2 : List Binding), VarsEV v1 v2 → erFree ap F C e = true →
     RL EV (fevalA A Gr O P n (.Env ta v1) e) (fevalA A Gr O P n (.Env tb v2) e) := by
   suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ (v1 v2 : List Binding), VarsEV v1 v2 →
-      tyFree lit F C e = true →
+      erFree ap F C e = true →
       RL EV (fevalA A Gr O P n (.Env ta v1) e) (fevalA A Gr O P n (.Env tb v2) e) from
     fun e => h _ e (Nat.lt_succ_self _)
   intro s
@@ -295,48 +359,54 @@ theorem feval_erased : ∀ (e : Expr) (v1 v2 : List Binding), VarsEV v1 v2 → t
       ee_pre
       rl_step eih_sub with g hg
       rl_step (el_list _ eih_list) with ws hws
-      exact fapply_rl hpred hg hws
-    case Lambda ps b => simp [tyFree] at hf
-    case Forall ps b => simp [tyFree] at hf
-    case PropAnd es => simp [tyFree] at hf
-    case PropOr es => simp [tyFree] at hf
-    case PropImplies a b => simp [tyFree] at hf
-    case PropNot a => simp [tyFree] at hf
-    case PropEquals a b => simp [tyFree] at hf
-    case PropIf a b c => simp [tyFree] at hf
-    case PropAssume a b => simp [tyFree] at hf
-    case ExtEquals a b => simp [tyFree] at hf
-    case ExtElementOfSet a b => simp [tyFree] at hf
-    case ExtSubsetOf a b => simp [tyFree] at hf
+      exact fapply_rl (hpred (by assumption)) hG hg hws
+    case Lambda ps b => simp [erFree] at hf
+    case Forall ps b => simp [erFree] at hf
+    case PropAnd es => simp [erFree] at hf
+    case PropOr es => simp [erFree] at hf
+    case PropImplies a b => simp [erFree] at hf
+    case PropNot a => simp [erFree] at hf
+    case PropEquals a b => simp [erFree] at hf
+    case PropIf a b c => simp [erFree] at hf
+    case PropAssume a b => simp [erFree] at hf
+    case ExtEquals a b => simp [erFree] at hf
+    case ExtElementOfSet a b => simp [erFree] at hf
+    case ExtSubsetOf a b => simp [erFree] at hf
     case UninterpretedCall g tps args =>
-      simp only [tyFree] at hf
+      simp only [erFree, Bool.and_eq_true] at hf
+      obtain ⟨hap, hf⟩ := hf
       rw [fevalA, fevalA]
       simp only [env_types]
-      rl_step' (el_list _ (fun a ha =>
-        ih a (by have := List.sizeOf_lt_of_mem ha; omega) _ _ hv (tyFrees_mem hf ha))) with vs ws hws
-      simp only [hT.resolve_all hO tps]
-      split
-      · exact Or.inl rfl
-      · cases P with
-        | Program fs cs ss is eq _ =>
-          dsimp only
-          split
-          · rename_i i _
-            cases i with
-            | Interpretation nm us params _ _ body =>
-              dsimp only
-              have hvl := values_length hws
-              rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
-                rcases bind_cases params ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
-              · rw [hb, hb']
-                obtain ⟨ps, hps, hd⟩ := refl_expr (TEq.self []) Diag.nil body
-                exact hpred (by omega) body body [] _ _ _ _
-                  ⟨ps, hps, Rel.same hd (same_binds params vs ws bs bs' hb hb' hws)⟩
-              · omega
-              · omega
-              · rw [hb, hb']; exact Or.inr trivial
-          · exact Or.inr trivial
-          · exact Or.inr trivial
+      by_cases hapt : ap = true
+      · rl_step' (el_list _ (fun a ha =>
+          ih a (by have := List.sizeOf_lt_of_mem ha; omega) _ _ hv (erFrees_mem hf ha))) with vs ws hws
+        simp only [hT.resolve_all hO tps]
+        split
+        · exact Or.inl rfl
+        · cases P with
+          | Program fs cs ss is eq _ =>
+            dsimp only
+            split
+            · rename_i i _
+              cases i with
+              | Interpretation nm us params _ _ body =>
+                dsimp only
+                have hvl := values_length hws
+                rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
+                  rcases bind_cases params ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+                · rw [hb, hb']
+                  obtain ⟨ps, hps, hd⟩ := refl_expr (TEq.self []) Diag.nil body
+                  exact hpred hapt (by omega) body body [] _ _ _ _
+                    ⟨ps, hps, Rel.same hd (same_binds params vs ws bs bs' hb hb' hws)⟩
+                · omega
+                · omega
+                · rw [hb, hb']; exact Or.inr trivial
+            · exact Or.inr trivial
+            · exact Or.inr trivial
+      · have hnil : args = [] := by simpa [hapt] using hap
+        subst hnil
+        simp only [feval_listA, hT.resolve_all hO tps]
+        exact RL.refl_ev _
     case FunctionInvocation g tps args =>
       ee_pre
       rl_step (el_list _ eih_list) with ws hws
@@ -351,7 +421,11 @@ theorem feval_erased : ∀ (e : Expr) (v1 v2 : List Binding), VarsEV v1 v2 → t
       apply eqv_elim _ _ hw <;> intros <;> exact RL.refl_ev _
     case ADTSelector a sel =>
       ee_pre
-      rl_step eih_sub with w hw
+      rl_step' eih_sub with v w hw
+      split
+      · next g hsg =>
+        exact hG.sel _ g hsg v w hw
+      next hsg =>
       apply eqv_elim _ _ hw
       case adt =>
         intro c tps vs ws hvs
@@ -530,10 +604,60 @@ end
 
 /-! ## Calls -/
 
+/-- The bodies of the functions of `F` are of `erFree`. -/
+def BodiesErased (ap : Bool) (F C : Id → Bool) : Program → Prop
+  | .Program fs _ _ _ _ _ => ∀ f, F f = true → ∀ f' tps ps pts r body,
+    lookup_fun fs f = .Ok (.FunDef f' tps ps pts r body) → erFree ap F C body = true
+
+/-- The names among `F` of the functions of the program whose bodies are of `erFree`, removing the others until
+none is removed, as `freeFuns`. -/
+def erasedFuns (ap : Bool) (Q : Program) : Nat → List Id → List Id
+  | 0, _ => []
+  | n + 1, F =>
+    let kept := F.filter (free F)
+    if kept.length == F.length then F else erasedFuns ap Q n kept
+where
+  free (F : List Id) (f : Id) : Bool :=
+    match Q with
+    | .Program fs cs ss _ _ _ =>
+      match lookup_fun fs f with
+      | .Ok (.FunDef _ _ _ _ _ body) => erFree ap F.contains (ctorIn F cs ss) body
+      | _ => true
+
+/-- The functions of the program that `erasedFuns` keeps from all of them. -/
+def erasedOf (ap : Bool) (Q : Program) : List Id :=
+  match Q with
+  | .Program fs _ _ _ _ _ => erasedFuns ap Q (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
+
+theorem erasedFuns_ok {ap : Bool} {Q : Program} : ∀ (n : Nat) (F : List Id), erasedFuns ap Q n F = [] ∨
+    ∀ f ∈ erasedFuns ap Q n F, erasedFuns.free ap Q (erasedFuns ap Q n F) f = true
+  | 0, _ => .inl rfl
+  | n + 1, F => by
+    rw [erasedFuns]
+    split
+    · next hl => exact .inr (List.length_filter_eq_length_iff.1 (beq_iff_eq.1 hl))
+    · exact erasedFuns_ok n _
+
+theorem erasedFuns_free (ap : Bool) (Q : Program) (n : Nat) (F : List Id) : match Q with
+    | .Program _ cs ss _ _ _ => InvsIn (erasedFuns ap Q n F).contains
+        (ctorIn (erasedFuns ap Q n F) cs ss) Q ∧
+      BodiesErased ap (erasedFuns ap Q n F).contains (ctorIn (erasedFuns ap Q n F) cs ss) Q := by
+  have hall : ∀ f ∈ erasedFuns ap Q n F, erasedFuns.free ap Q (erasedFuns ap Q n F) f = true :=
+    (erasedFuns_ok n F).elim (fun h => by simp [h]) id
+  generalize erasedFuns ap Q n F = F at hall ⊢
+  cases Q with
+  | Program fs cs ss is eq ft =>
+  refine ⟨?_, ?_⟩
+  · intro c hc c' s fs' s' tps g' eq' h1 h2
+    simpa only [ctorIn, h1, h2] using hc
+  · intro f hf f' tps ps pts r body h1
+    have := hall f (List.contains_iff_mem.1 hf)
+    simpa only [erasedFuns.free, h1] using this
+
 section
 variable {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects)
-  (hG : GraphRespects Gr) {lit : Ty → Bool} {F C : Id → Bool} (hC : InvsOf F C P) (hB : BodiesFree lit F C P)
-  (hresp : ∀ (m : Int) (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
+  (hG : GraphRespects Gr) {ap : Bool} {F C : Id → Bool} (hC : InvsIn F C P) (hB : BodiesErased ap F C P)
+  (hresp : ap = true → ∀ (m : Int) (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
     (ta tb : List TypeBinding), G rho v1 v2 (pair_expr ta tb rho e f) →
     RL EV (fevalA A Gr O P m (.Env ta v1) e) (fevalA A Gr O P m (.Env tb v2) f))
 include hO hR hG hC hB hresp
@@ -547,7 +671,7 @@ theorem calls_step {n : Int} (ih : CallsEV A Gr O P F (n - 1)) : CallsEV A Gr O 
   · rename_i hn
     split
     · rename_i g hg
-      exact hG f g hg vs ws hv
+      exact hG.call f g hg vs ws hv
     · cases P with
       | Program fs cs ss is eq _ =>
         dsimp only
@@ -560,7 +684,7 @@ theorem calls_step {n : Int} (ih : CallsEV A Gr O P F (n - 1)) : CallsEV A Gr O 
             rcases bind_cases params vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩ <;>
               rcases bind_cases params ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
             · rw [hb, hb']
-              exact feval_erased hO hR hC ih (fun _ => hresp (n - 1 - 1))
+              exact feval_erased hO hR hG hC ih (fun ha _ => hresp ha (n - 1 - 1))
                 (erasedAlike_bind hO tparams ts1 ts2 ht) body bs bs' (VarsEV.binds hb hb' hv)
                 (hB f hf _ _ _ _ _ _ hfd)
             · omega
@@ -569,55 +693,73 @@ theorem calls_step {n : Int} (ih : CallsEV A Gr O P F (n - 1)) : CallsEV A Gr O 
         · exact Or.inr trivial
         · exact Or.inr trivial
 
-/-- The functions of `F`, whose bodies are of `tyFree`, give equivalent results to equivalent arguments at type
+/-- The functions of `F`, whose bodies are of `erFree`, give equivalent results to equivalent arguments at type
 arguments that are the same without their refinements, or the first is out of fuel. -/
 theorem calls_ev : ∀ (k : Nat) (n : Int), n.toNat ≤ k → CallsEV A Gr O P F n
   | 0, n, hk => calls_step hO hR hG hC hB hresp fun f _ _ _ _ _ _ _ _ _ => by
     unfold fcallA; rw [dite_eq_left_of_eq_true (eq_true (by omega))]; exact Or.inl rfl
   | k + 1, n, hk => calls_step hO hR hG hC hB hresp (calls_ev k (n - 1) (by omega))
 
-/-- A call of a function of `F` gives equivalent results at its type arguments and at their erasure, in both
-directions, or the first is out of fuel. -/
-theorem fcall_erase {f : Id} (hf : F f = true) (n : Int) (ts : List Ty) (t : List TypeBinding) (vs : List Value) :
-    RL EV (fcallA A Gr O P n f ts t vs) (fcallA A Gr O P n f (erase_all ts) t vs) ∧
-      RL EV (fcallA A Gr O P n f (erase_all ts) t vs) (fcallA A Gr O P n f ts t vs) :=
-  ⟨calls_ev hO hR hG hC hB hresp _ n (Nat.le_refl _) f hf _ _ _ _
-      (Inox.Encoded.erase_resolve_erase_all hO t ts).symm _ _ (values_refl' vs),
-    calls_ev hO hR hG hC hB hresp _ n (Nat.le_refl _) f hf _ _ _ _
-      (Inox.Encoded.erase_resolve_erase_all hO t ts) _ _ (values_refl' vs)⟩
+end
 
-/-- An invocation of a function of `F` evaluates to equivalent results at its type arguments and at their erasure,
-in both directions, or the first is out of fuel. -/
-theorem feval_call_erase {f : Id} (hf : F f = true) (n : Int) (env : Env) (ts : List Ty) (es : List Expr) :
+/-- The empty graph respects equivalent values. -/
+theorem noGraph_respects : GraphRespects noGraph :=
+  ⟨fun _ _ h => by simp at h, fun _ _ _ => .inl ⟨rfl, rfl⟩, fun _ _ h => by simp at h⟩
+
+/-- The calls of `f` give equivalent results at their type arguments and at their erasure, in both directions, or
+the first is out of fuel: what the encoding of a call at the elements of its erased type arguments asks. -/
+def CallsErased (A : Asm) (Gr : Graph) (O : Oracle) (P : Program) (f : Id) : Prop :=
+  ∀ (n : Int) (ts : List Ty) (t : List TypeBinding) (vs : List Value),
+    RL EV (fcallA A Gr O P n f ts t vs) (fcallA A Gr O P n f (erase_all ts) t vs) ∧
+      RL EV (fcallA A Gr O P n f (erase_all ts) t vs) (fcallA A Gr O P n f ts t vs)
+
+theorem CallsEV.erased {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} (hO : O.Sound) {F : Id → Bool}
+    (h : ∀ n, CallsEV A Gr O P F n) {f : Id} (hf : F f = true) : CallsErased A Gr O P f := fun n ts t vs =>
+  ⟨h n f hf _ _ _ _ (Inox.Encoded.erase_resolve_erase_all hO t ts).symm _ _ (values_refl' vs),
+    h n f hf _ _ _ _ (Inox.Encoded.erase_resolve_erase_all hO t ts) _ _ (values_refl' vs)⟩
+
+/-- An invocation of a function of `CallsErased` evaluates to equivalent results at its type arguments and at their
+erasure, in both directions, or the first is out of fuel. -/
+theorem CallsErased.eval {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} {f : Id} (h : CallsErased A Gr O P f)
+    (n : Int) (env : Env) (ts : List Ty) (es : List Expr) :
     RL EV (fevalA A Gr O P n env (.FunctionInvocation f ts es))
         (fevalA A Gr O P n env (.FunctionInvocation f (erase_all ts) es)) ∧
       RL EV (fevalA A Gr O P n env (.FunctionInvocation f (erase_all ts) es))
         (fevalA A Gr O P n env (.FunctionInvocation f ts es)) := by
   simp only [fevalA]
   refine ⟨?_, ?_⟩ <;> split
-  · exact (fcall_erase hO hR hG hC hB hresp hf n ts _ _).1
+  · exact (h n ts _ _).1
   · exact Or.inr trivial
   · exact Or.inl rfl
-  · exact (fcall_erase hO hR hG hC hB hresp hf n ts _ _).2
+  · exact (h n ts _ _).2
   · exact Or.inr trivial
   · exact Or.inl rfl
 
-end
+/-- **The functions of `erasedOf false`**, which apply no closure and call uninterpreted functions only without
+arguments, give equivalent results at their type arguments and at their erasure, whatever the truth assignment, in
+the evaluator of the proofs without a graph. -/
+theorem erasedOf_calls {A : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects) {f : Id}
+    (hf : (erasedOf false P).contains f = true) : CallsErased A noGraph O P f := by
+  have hF := erasedFuns_free false P
+  cases P with
+  | Program fs cs ss is eq ft =>
+  have h := hF (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
+  exact CallsEV.erased hO (fun n => calls_ev hO hR noGraph_respects h.1 h.2 (fun h => by cases h) _ n
+    (Nat.le_refl _)) hf
 
-/-- The functions of `freeFuns` give equivalent results at type arguments and at their erasure, in both
-directions, where the graph and the assignment respect the equivalence of values. -/
-theorem freeFuns_fcall_erase {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} (hO : O.Sound)
-    (hR : O.Respects) (hG : GraphRespects Gr) (hA : AsmRespects A A) (hX : ExtRespects O P) {lit : Ty → Bool}
-    (m : Nat) (L : List Id) {g : Id} (hg : (freeFuns lit P m L).contains g = true) (n : Int) (ts : List Ty)
-    (t : List TypeBinding) (vs : List Value) :
-    RL EV (fcallA A Gr O P n g ts t vs) (fcallA A Gr O P n g (erase_all ts) t vs) ∧
-      RL EV (fcallA A Gr O P n g (erase_all ts) t vs) (fcallA A Gr O P n g ts t vs) := by
-  have hF := freeFuns_free (Q := P) lit m L
+/-- The functions of `erasedOf true` give equivalent results at their type arguments and at their erasure, where
+the graph and the assignment respect the equivalence of values. -/
+theorem erasedOf_calls_resp {A : Asm} {Gr : Graph} {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects)
+    (hG : GraphRespects Gr) (hA : AsmRespects A A) (hX : ExtRespects O P) {f : Id}
+    (hf : (erasedOf true P).contains f = true) : CallsErased A Gr O P f := by
   have hresp : ∀ (m : Int) (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
       (ta tb : List TypeBinding), G rho v1 v2 (pair_expr ta tb rho e f) →
       RL EV (fevalA A Gr O P m (.Env ta v1) e) (fevalA A Gr O P m (.Env tb v2) f) :=
     fun m e f rho v1 v2 ta tb h => (feval_respects_k hR hG hA hX _ m (Nat.le_refl _) e f rho v1 v2 ta tb h).1
-  cases P
-  exact fcall_erase hO hR hG hF.1 hF.2 hresp hg n ts t vs
+  have hF := erasedFuns_free true P
+  cases P with
+  | Program fs cs ss is eq ft =>
+  have h := hF (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
+  exact CallsEV.erased hO (fun n => calls_ev hO hR hG h.1 h.2 (fun _ => hresp) _ n (Nat.le_refl _)) hf
 
 end Inox.TypeFree
