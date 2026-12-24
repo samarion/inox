@@ -650,7 +650,7 @@ def trueCheck (S : LSig) (sk : Bool) (M : List (Id × List Ty × Id)) (ω : List
           truthOk S (.FunctionInvocation f Ts [.Variable x]) &&
           lowersCheck S 1000 (uwctx Γ S.wraps S.instOf ω [.Param x T])
             (.FunctionInvocation f Ts [.Variable x]) g .prim &&
-          trueCheck S sk M ω tps n (uwctx Γ S.wraps S.instOf ω [.Param x T]) body b''
+          trueCheck S sk M ω tps noNx n (uwctx Γ S.wraps S.instOf ω [.Param x T]) body b''
       | _, _ => false
     | _, _ => false) ||
     -- a quantifier over refinements by `true`, lowered to one over the type that they refine
@@ -2651,7 +2651,7 @@ theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
             have hpr : O.params_have_types Ps (Env.Env [] vars0) [up v'] [.Param x (.ADTType s Ts)] =
                 true := hTW.params_cons_up hO hty1 (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (instSk_ns hC hsafe (by
+              (instSk_ns (nx := noNx) hC (by simpa [noNx] using hsafe) noStuckAt_none ((Inox.Local.pht_capture_iff hO hTW).2 hpr) (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
                 exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m (by envty)
@@ -2664,7 +2664,7 @@ theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
               (by simpa [param_ids] using hbs) hn1
             rw [hx] at hb2
             obtain ⟨N2, e2⟩ := true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge
-              hBase hPS hS0 hTr hTI hU htps n _ _ body b'' m (by simp [env_types]) hE' hb hb2
+              hBase hPS hS0 hTr hTI hU htps n _ _ body b'' m noNx noStuckAt_none (by simp [env_types]) hE' hb hb2
               fun hsk hpf ⟨_, hm⟩ => hNS hsk hpf (implies_stuck hO hg1 hm)
             exact ⟨max N1 N2, fun f hf => by
               simp [fevalA, hg1 f (by omega), feval_boolA, e2 f (by omega)]⟩
@@ -7553,7 +7553,7 @@ def linkCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem linkCheckAt_eq_once : @linkCheckAt = @linkCheckOnce := by
   funext _ R r L
-  unfold linkCheckAt linkCheckOnce linkCheckOn
+  unfold linkCheckAt linkCheckOnce linkCheckWith linkCheckOn
   simp only [Link.ctxTab, tabAt_eq]
   rfl
 

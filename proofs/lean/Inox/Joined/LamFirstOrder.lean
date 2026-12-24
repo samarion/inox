@@ -44,9 +44,7 @@ structure ApplyLams (S : LSig) : Prop where
   typFns : S.typFns = []
   qfn : ∀ T, S.qfn T = none
   typs : ∀ t, S.typs t = false
-
-theorem ApplyOnly.applyLams {S : LSig} (h : ApplyOnly S) : ApplyLams S :=
-  { h with }
+  invSorts : S.invSorts = []
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
@@ -88,7 +86,8 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
-    (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+    ⟨fun f _ _ _ _ h => by simp [LSig.uref, hS.urefs] at h,
+      fun f _ _ _ h => by rw [hS.unintsT] at h; cases h⟩
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
@@ -96,7 +95,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
-    hS.tenv hPc hDK hBI hIn.invs hIn.truth hIn.refs
+    (tyOk0_nil hS.tenv) hPc hDK hBI hIn.invs hIn.truth hIn.refs
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
       fun f _ h => (by rw [hS.nf] at h; cases h), fun u _ _ _ _ h => (by rw [hS.unints] at h; cases h)⟩
     (fun t _ _ _ h => by rw [hS.tysI] at h; cases h)
@@ -107,6 +106,8 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       tuple := fun _ => rfl
       total := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       guarded := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
+      inv := fun _ _ _ _ _ _ _ h => by rw [hS.invSorts] at h; cases h
+      shapes := hC.shapes
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
     hty noStuckAt_none witsOk_nil
     hE (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
@@ -116,6 +117,6 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
 
 /-- Where `S` names no lambdas, the graph needn't answer any. -/
 theorem lamOk_none (hS : ∀ c, S.lams c = none) : LamOk CT S C Cd Gs G O Ps :=
-  fun c _ _ _ h => by obtain ⟨_, _, h, -⟩ := h; rw [hS] at h; cases h
+  fun _ c _ _ h => by obtain ⟨_, _, h, -⟩ := h; rw [LSig.at, hS] at h; cases h
 
 end Inox.Joined

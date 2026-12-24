@@ -51,7 +51,7 @@ private theorem tcvl_of_openP' (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     cases vs <;> simp only [Oracle.rhsWith, Bool.false_eq_true] at h
     simp only [erase_params]; exact .nil
   | .Param x T :: ps, E, vs, hT, h => by
-    simp only [erase_params, tcvTys, Bool.and_eq_true] at hT
+    simp only [erase_params, tcvTys, tcvTysC, Bool.and_eq_true] at hT
     have h := open_params hTW h
     cases vs with
     | nil => simp only [Oracle.rhsWith] at h; cases h

@@ -46,7 +46,7 @@ states (`Link.wa`) apply, no uninterpreted functions, no merges of maps, no oper
 floating-point numbers, no typing symbols and no refinements of results. It may lower constant maps
 (`Link.cs`). -/
 def Link.firstOrder (L : Link) : Bool :=
-  L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
+  L.invSorts.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty &&
   L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty && L.tysD.isEmpty && !L.qt
@@ -54,7 +54,7 @@ def Link.firstOrder (L : Link) : Bool :=
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩,
     hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩, htyD⟩, -⟩ := h
   exact {
     tenv := rfl
@@ -71,7 +71,8 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     tysI := fun t => by simp [Link.sig, htys, tysKept]
     typFns := htf
     typs := fun t => by simp [Link.sig, Link.tysAll, htys, htyD]
-    qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf] }
+    qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf]
+    invSorts := by simp [Link.sig, hinvS] }
 
 /-- What `PerLink` asks of a link whose function values the classes tell apart where they are different,
 which quantifies over no function values. -/
@@ -95,7 +96,7 @@ theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead
     {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
     (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψr⟩, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
   rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
@@ -856,7 +857,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
   obtain ⟨hS, hLam, -, -, hF, hC, hGn, hInl, hpt⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψre⟩, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩,
     hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink

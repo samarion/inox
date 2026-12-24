@@ -56,7 +56,7 @@ theorem inputOn_none [ByResults] {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : 
     InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd where
   invs := invsOn_noGraph (invsHeld hO hD)
   refs := refsOn_noGraph hO hT (refsHeld hO hD)
-  truth := truthOn_noGraph hO hT
+  truth := truthOn_noGraph
   src := hsrc
   plain _ := ⟨rfl, rfl⟩
 
@@ -124,7 +124,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr)
       (by simpa [truthOk, hq, hB, hBs] using h) hw⟩
     app := fun h => by rw [hq] at h; cases h }
-  truth := fun h he => truth_held hO hT hh (heldOn_srcGraph hr)
+  truth := fun h he => value_held hh (heldOn_srcGraph hr)
     (by simpa [truthOk, hq, hB, hBs] using h) he
   src := by
     rw [linkCodes_of_eq hE] at hsig hN ⊢
