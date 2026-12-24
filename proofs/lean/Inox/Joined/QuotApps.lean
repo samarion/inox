@@ -214,25 +214,40 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
     (hrep : C.rep = chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps))
     (hR : Inox.Lowered.RepsOk O Ps P S.kinds Cd C.rep)
     (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
-    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
-    (hm : ∀ g ks k, S.apps g = some (ks, k) → ks.all (keysIn E') = true ∧ keysIn E' k = true)
-    (hkt : ∀ g ks k, S.apps g = some (ks, k) → ks.all (setTags σ D) = true ∧ setTags σ D k = true)
+    {Dead : Id → Prop} (hDead : ∀ g j w, Dead g → ¬ TakesCode CT C Cd g j w)
+    (hk : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
+    (hm : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ks.all (keysIn E') = true ∧ keysIn E' k = true)
+    (hkt : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ks.all (setTags σ D) = true ∧ setTags σ D k = true)
     {N : Ty → Prop} (hN : FlatTys Ps N)
     (hPl : ∀ g ks k, S.apps g = some (ks, k) → (∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v) ∨
       FoTy Ps (Inox.Lowered.kindTy σ D k) ∧ N (Inox.Lowered.kindTy σ D k))
-    (hNk : ∀ g ks k, S.apps g = some (ks, k) → ∀ i ∈ ks, N (Inox.Lowered.kindTy σ D i))
+    (hNk : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ∀ i ∈ ks, N (Inox.Lowered.kindTy σ D i))
     (hCC : ClassCodes O Ps cd) {T : Id → Ty}
     (hw : ∀ g ks k, S.apps g = some (ks, k) → ∀ j w, TakesCode CT C Cd g j w →
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (Inox.Lowered.kindTy σ D))
         (Inox.Lowered.kindTy σ D k) j w) :
     AppsAgree (classGraph O Ps ch A F) O Ps S C Cd CT M := by
-  refine appsAgree_of_equal hO hQ hS hL hB hT hK hI hM hH hrep hR hq hk hm
-    fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_
-  obtain ⟨k1b, k2b⟩ := hk g ks k hg
+  classical
+  -- the dispatchers that take no codes agree trivially: the others are those of a signature without them
+  intro g0 ks0 k0 hg0 j0 w0 w0' hw0
+  by_cases hd0 : Dead g0
+  · exact (hDead g0 j0 w0 hd0 hw0).elim
+  let S' : LSig := { S with apps := fun g => if Dead g then none else S.apps g }
+  have hS' : ∀ {g ks k}, S'.apps g = some (ks, k) → S.apps g = some (ks, k) ∧ ¬ Dead g := fun {g ks k} h => by
+    by_cases hd : Dead g
+    · simp [S', hd] at h
+    · simp only [S', hd, ite_false] at h
+      exact ⟨h, hd⟩
+  have hg0' : S'.apps g0 = some (ks0, k0) := by simp only [S', hd0, ite_false]; exact hg0
+  refine appsAgree_of_equal (S := S') hO hQ hS hL hB hT hK hI hM (fun g ks k hg => hH g ks k (hS' hg).1) hrep hR hq
+    (fun g ks k hg => hk g ks k (hS' hg).1 (hS' hg).2) (fun g ks k hg => hm g ks k (hS' hg).1 (hS' hg).2)
+    (fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_) hg0' hw0
+  obtain ⟨hg, hdg⟩ := hS' hg
+  obtain ⟨k1b, k2b⟩ := hk g ks k hg hdg
   have k1 : ks.all (repKind E) = true :=
     List.all_eq_true.mpr fun i hi => repKind_le hB.sub (List.all_eq_true.mp k1b i hi)
   have k2 := repKind_le hB.sub k2b
-  obtain ⟨g1, g2⟩ := hkt g ks k hg
+  obtain ⟨g1, g2⟩ := hkt g ks k hg hdg
   have hf := hw g ks k hg j w hj
   have hf' := hw g ks k hg j w' hj'
   have hzip : ∀ {xs : List Value}, Has S.kinds Cd (.tuple ks) (.TupleV xs) →
@@ -275,7 +290,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
   have hs : SelfTs O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := by
     have : TCVL O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := tcvl_of_zip l2 fun p hp => by
       obtain ⟨i, hi, e⟩ := List.mem_map.mp (List.of_mem_zip (a := p.1) hp).2
-      exact tcv_of_hasE hO.toSoundRest hN (z2 p hp) (e ▸ hNk g ks k hg i hi)
+      exact tcv_of_hasE hO.toSoundRest hN (z2 p hp) (e ▸ hNk g ks k hg hdg i hi)
     exact fun W _ => ⟨tcvl_oracle this, fun on => absurd on off⟩
   have hc := hf.code.csame hCC hf'.code
   rw [hf.ty] at hc
@@ -360,6 +375,14 @@ theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Re
       exact ⟨(H.veq_low hm.1 hk.1 a c hx.1).1
           (Inox.Quotient.veq_trans H.sound H.laws.bool (hs a) (hs b) (hs c) h1 h2),
         H.vks_move hm.2 hk.2 as bs cs hx.2 hy.2 ts1 ts2 (fun U h => hU U (.tail _ h)) he.2 hz.2⟩
+
+/-- A dispatcher that takes no codes answers nothing, so with values of its type. -/
+theorem graphTy_dead {G : Graph} {g : Sig} {ks : List LK} {k : LK} {N : LK → Value → Prop}
+    (hd : ∀ j w, ¬ TakesCode CT C Cd g.name j w)
+    (hG : G g.name = some (appBy Gs O Ps L C Cd CT N g.name ks k)) : GraphTy G D g := by
+  refine ⟨_, hG, fun vs v _ h => ?_⟩
+  obtain ⟨-, j, -, -, -, ⟨w, -, -, hw, -⟩, -⟩ := appBy_some h
+  exact (hd j w hw).elim
 
 /-- A dispatcher of arguments of types without function values answers with values of its type, and with
 the same one for arguments that are the same SMT value. -/
