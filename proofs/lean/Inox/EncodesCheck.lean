@@ -1280,7 +1280,7 @@ theorem nbSig_sound {S : CSig} {B : List Id} (h : nbSig S B = true) :
       nbKinds S.sig.flatElem B.contains (fs.map Prod.snd) = true := by
     intro c s fs hmem hs
     have h := List.all_eq_true.1 h _ hmem
-    simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true] at h
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
     rw [hs] at h
     simpa using h
   exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),
