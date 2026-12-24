@@ -386,23 +386,32 @@ def fnParts (R : InputRead) (L : Link) : Nat → Ty → Expr → List (Id × Ty)
     | _, _ => []
 
 /-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, and that
-the script applies codes of function values to whose failures it says (`Link.nf`), as parameters or in
-these (`fnParts`), where they are function values, with their types: the solver names such an argument
-also where it neither compares function values there nor types it, as those of the bodies of two
-lambdas. -/
+the script applies codes of function values to, as parameters or in these (`fnParts`), where they are
+function values, with their types: the solver names such an argument also where it neither compares
+function values there nor types it, as those of the bodies of two lambdas. These
+are the applications whose failures the script defines (`Link.nf`), and where functions are total, those of its
+facts, which say nothing of failures. -/
 def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id × Ty)) :
     List (Id × Ty) :=
-  if L.nf.isEmpty then [] else
+  let gs := (L.ψ ++ L.ψr ++ L.wa.map fun p => (p.1, p.1)).filter fun p => (L.appTy R p.2).any isFnTy
+  if L.nf.isEmpty && (!R.total || gs.isEmpty) then [] else
   let ys := Γ.filter fun (y, _) => !(R.vars.map Prod.fst).contains y && (L.pre y).isNone &&
     (L.sideOf y).isNone
-  if ys.isEmpty then [] else r.fresh.flatMap fun
-    | .define _ rhs => match Inox.Bridge.back r.tuples (appIds r) (__eo_to_smt rhs) with
-      | .FunctionInvocation f _ es => match (L.nf.lookup f).bind (L.appTy R ·) with
-        | some (.FunctionType Ts _) => ((Ts.zip es.tail).flatMap fun p => fnParts R L 100 p.1 p.2).filter
-            fun p => ys.any (·.1 == p.1)
-        | _ => []
+  if ys.isEmpty then [] else
+  let args (t : Smtm.SmtTerm) (g : Id → Option Id) : List (Id × Ty) :=
+    match Inox.Bridge.back r.tuples (appIds r) t with
+    | .FunctionInvocation f _ es => match (g f).bind (L.appTy R ·) with
+      | some (.FunctionType Ts _) => ((Ts.zip es.tail).flatMap fun p => fnParts R L 100 p.1 p.2).filter
+          fun p => ys.any (·.1 == p.1)
       | _ => []
     | _ => []
+  (r.fresh.flatMap fun
+    | .define _ rhs => args (__eo_to_smt rhs) (L.nf.lookup ·)
+    | _ => []) ++
+  if !R.total then [] else
+    ((r.facts.flatMap fun f => (appTerms (__eo_to_smt f)).filter fun t => match smtHead t with
+        | .UConst c _ => gs.any fun p => decide (nm p.2 = c)
+        | _ => false).eraseDups).flatMap (args · some)
 
 /-- The definitions `anyDef` of the variables `ps`, with their types, that are steps, each in the
 input extended by those before it. -/
