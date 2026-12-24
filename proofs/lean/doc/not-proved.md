@@ -51,6 +51,15 @@ On the interpretations and the values:
 
 The checker checks none of these.
 
+Open, to be proved before this goes upstream: the field `resCoded` of `InputRead.QuotientsOk`
+([`QuotTypes.lean`](../Inox/Joined/QuotTypes.lean)) says that the closures in the results of the
+function values whose applications the solver answers are of lambdas that the query names by codes,
+where the input has no variables of functions. It is meant to follow from the invariant of
+[`LamsBy.lean`](../Inox/Joined/LamsBy.lean) (evaluation makes closures of lambdas of a closed
+predicate), with a check that the lambdas of the coded lambdas and of the functions are coded, and that
+the uninterpreted functions take and give no function values. What is missing is the step of the
+interpretations: closures that their bodies make don't reach values of first-order types.
+
 The other forms of the theorem differ in these hypotheses:
 
 | Theorem | Hypotheses on Logos and the oracle | What differs |
