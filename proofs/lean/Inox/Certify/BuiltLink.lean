@@ -549,7 +549,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     rw [← hTs]
     refine List.map_congr_left fun t ht => resolve_tyAt hO (hTy bs) ?_
     rw [← hTs] at c13
-    exact closedTys_all.mp c13 _ (List.mem_map_of_mem ht)
+    exact boundTy_of_closed Θ (closedTys_all.mp c13 _ (List.mem_map_of_mem ht))
   have hvE := hasE_of_hass H.typedKinds H.typedTys (fun _ h => h) c10 c10' hv
   have hargs : TypedArgs O R.program (L.fn h0) tps1 tenv vs :=
     typedArgs_of_has hW1.1.1.1.1.1.1.1.1 hO hTW hlk' hres
@@ -566,7 +566,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     exact c20
   have hB := hA.builts B ⟨List.contains_iff_mem.mp c2, hrf, tparams, xs, pts, ret, body,
     rds.map fun rd => ((rd.z, rd.x, rd.g), rd.tps), hlk', hl1, by
-      have e : O.resolve (bind_types tparams tps1 tenv) ret = _ := resolve_tyAt hO (hTy bs) c17
+      have e : O.resolve (bind_types tparams tps1 tenv) ret = _ := resolve_tyAt hO (hTy bs) (boundTy_of_closed Θ c17)
       show cmpT _ _ (O.resolve (bind_types tparams tps1 tenv) ret) = true
       rw [e]; exact c18,
     by simp [B], hnamed, c20, by simpa [Function.comp_def] using c21, fun g' hg' => by

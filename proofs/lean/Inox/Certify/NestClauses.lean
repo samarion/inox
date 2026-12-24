@@ -445,6 +445,8 @@ theorem inv_nestCallsWith (C : List SmtTerm) : Inv G O P D S M (nestCallsWith D 
     obtain ⟨v, hv, -, -⟩ := (hns q hq).2 x (hcx hx) hox
     obtain ⟨w, hw', -, -⟩ := (hns q hq).2 y (hcx hy) hoy
     obtain ⟨n, β, hn, -⟩ := (hok q (hns q hq).1).eqv x y v w (hcx hx) (hcx hy) hv hw'
+    replace hn := hn.resolve_right fun h => by
+      rw [classShape_prop hk h.1] at hfp; cases hfp
     exact ⟨k.sf, hsf, [a, b], [x, y], hc, by simp [hea, heb],
       by rw [hfs]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
   · cases hc
