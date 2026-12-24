@@ -175,20 +175,22 @@ theorem InstsOf.inOk {R : InputRead} {gt gt' : List Inst} (h : InstsOf R gt gt)
     exact List.mem_map_of_mem (hs i hi)
   agree := hA
 
-/-- The uninterpreted functions of the input `R` whose interpretations are the same as themselves as functions,
-where the classes go by results, with the types of their parameters and results (`unintSame_ok`): those of
-types that the semantics gives exactly to the values of the classes (`toldTy`), and those whose function
-values needn't terminate, of `selfFn`. -/
-def unintSame [ByResults] (R : InputRead) : Unints := fun f =>
-  match R.unintTys.find? fun p => decide (p.1 = f) with
-  | some (_, [], T) => match erase T with
-    | .FunctionType Ts U =>
-      if isArrow T && perTy (defsProg R.funs R.ctors R.sorts) (.FunctionType Ts U) &&
-          (toldTy ByResults.looses true true R.ctors R.sorts T ||
-            selfFn ByResults.looses R.ctors R.sorts (.FunctionType Ts U)) then some (Ts, U)
-      else none
+/-- What the check knows of the functions of the input `R`, where the classes go by results (`keptFns_ok`): the
+uninterpreted ones whose interpretations are the same as themselves as functions, with the types of their
+parameters and results, which are those of types that the semantics gives exactly to the values of the classes
+(`toldTy`), and those whose function values needn't terminate, of `selfFn`; and the functions that have values
+by their contracts (`InputRead.keepsCalls`). -/
+def keptFns [ByResults] (R : InputRead) : KeptFns where
+  call := R.keepsCalls
+  unint f := match R.unintTys.find? fun p => decide (p.1 = f) with
+    | some (_, [], T) => match erase T with
+      | .FunctionType Ts U =>
+        if isArrow T && perTy (defsProg R.funs R.ctors R.sorts) (.FunctionType Ts U) &&
+            (toldTy ByResults.looses true true R.ctors R.sorts T ||
+              selfFn ByResults.looses R.ctors R.sorts (.FunctionType Ts U)) then some (Ts, U)
+        else none
+      | _ => none
     | _ => none
-  | _ => none
 
 /-- An expression that type checks with the instances of `lamGtU` does so with instances that
 `instances-ok` accepts. They extend the others. -/
@@ -207,7 +209,7 @@ classes go by results, it has the same results in environments of values of one 
 def lamWfB [ByResults] (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
   lamClosedIn (Γ.map Prod.fst) [] e &&
     (!ByResults.on ||
-      sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (unintSame R)
+      sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (keptFns R)
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e) &&
     (match tcE R.ctors R.sorts (instL (lamGtU R e)) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e with

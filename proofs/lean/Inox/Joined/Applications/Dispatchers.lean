@@ -974,7 +974,7 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   have hE' := opCtx_same hE hΔ hs
   simp only [opSame, Bool.and_eq_true] at hs
   replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (unintSame_ok hO hTW on (hR on)) hT₀ hL₀ hs.2).nil hGT hT
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on (hR on)) hT₀ hL₀ hs.2).nil hGT hT
     hB hB hE' h0
   rw [he, erase_erase] at hc
   exact (csame_val hc).1.2 on

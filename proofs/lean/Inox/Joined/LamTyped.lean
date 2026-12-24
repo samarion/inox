@@ -327,7 +327,7 @@ theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List 
   have h3 : FunsV (.admitted O P) O P (F.filter fun p => !mem_id p.1 (param_ids ps)) (append_env bs vars) :=
     funsV_bind hF hbs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
       simp [Inox.Canon.mem_id_iff.mpr hm] at hf
-  obtain ⟨r, ⟨m, hm⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO) hW hGT rich_none n _ (.inr rfl) hag _ _ b
+  obtain ⟨r, ⟨m, hm⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO) hW hGT rich_none n _ ⟨.inr rfl, fun _ => rfl⟩ hag _ _ b
     (append_env bs vars) hb
     ((KeepsAdmitted.lamsOk_sub hO hGT hL).root (.inr tysOk_nil)) rooted_self h1 h2 h3 fun h => by cases h
   exact ⟨bs, m, r, hbs, h1, h2, h3, hm⟩

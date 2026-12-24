@@ -1190,7 +1190,7 @@ def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   lamClosedIn (Γ.map Prod.fst) [] e = true ∧
     ∃ gt, InstsOf R gt gt ∧ tcE R.ctors R.sorts (instL gt) []
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
-      (ByResults.on → sameB R.program (instL gt) (unintSame R) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
+      (ByResults.on → sameB R.program (instL gt) (keptFns R) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
       lamsPure R.ctors R.sorts (instL gt) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e) = true ∧
       lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true
@@ -1200,7 +1200,7 @@ instances that Inox accepts with others for the interpretations. -/
 def SameWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   ∃ gt GT', InstsIn R.program (instL gt) GT' ∧ tcE R.ctors R.sorts (instL gt) []
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
-    sameB R.program (instL gt) (unintSame R) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true ∧
+    sameB R.program (instL gt) (keptFns R) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true ∧
     lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true
 
 /-- The instances of `LamWf` are among some that Inox accepts, with which it holds too. -/
@@ -1227,7 +1227,7 @@ theorem evalSame_of_lamWf {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmi
     (hs : ByResults.on → SameWf R Γ e T) (on : ByResults.on) :
     EvalSame O R.program (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e (erase T) := by
   obtain ⟨gt, GT', hin, hT, hs, hp⟩ := hs on
-  exact evalSame_of_check on hO hTW hin (unintSame_ok hO hTW on (hR on)) hT
+  exact evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on (hR on)) hT
     (KeepsAdmitted.lamsOk_sub hO hin.gt hp) hs
 
 theorem lamWfC_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}

@@ -199,14 +199,16 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [InterpsOk O R]
         (hm _ (List.mem_map.mpr ⟨_, List.mem_filterMap.mpr ⟨_, hi', rfl⟩, rfl⟩)))
   · exact instances_ok_mono hB _ (instances_ok_mem hg i hi)
 
-/-- **The interpretations of the uninterpreted functions of `unintSame` are the same as themselves as
-functions**, where the classes go by results, in a model whose interpretations are of the types of their
-functions. -/
-theorem unintSame_ok [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [hI : InterpsOk O R]
+/-- **The interpretations of the uninterpreted functions of `keptFns` are the same as themselves as
+functions**, and its functions of the program have values at arguments that are, where the classes go by
+results, in a model whose interpretations are of the types of their functions. -/
+theorem keptFns_ok [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [hI : InterpsOk O R]
     (hTW : O.TypingWF R.program) (on : ByResults.on) (hR : ResultsOk O R.program) :
-    UnintsSame O R.program (unintSame R) := by
+    KeptFnsOk O R.program (keptFns R) := by
+  refine ⟨?_, fun f θ As h tys hθ xs hx => keepsCalls_ok hO hTW on hR.told hI.typed.1
+    (stepGt_ext (instsOf_ok hO hTW)) h hθ hx⟩
   intro f Ts U h
-  unfold unintSame at h
+  simp only [keptFns] at h
   split at h
   swap
   · cases h

@@ -107,7 +107,7 @@ def opSame [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × L
     foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
       ((Γ x).bind fun p => kindVTy R L p.2).isSome && perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
   lamClosedIn (fvE (.Lambda [] a)) [] a &&
-    sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R a)) (unintSame R) (opCtx R L Γ Δ a) a
+    sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R a)) (keptFns R) (opCtx R L Γ Δ a) a
 
 /-- The expression `a` type checks at the erased type `U`, where its variables have the types of
 `opCtx`, which has them all: the semantics types the values that a closure captures, also those
