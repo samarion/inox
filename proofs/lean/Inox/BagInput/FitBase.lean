@@ -448,7 +448,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       have h := h.2
       rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
-    (fun _ h => nomatch h)
+    (fun _ _ h => nomatch h)
 
 /-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
 functions. -/
@@ -517,7 +517,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
     BaseCore.restrict (S := C.sig.noPreds.sig) (A := foOf C.sig) hA hE hB.toBaseCore
   have h1 : Base O Ps P C.names R E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
     { h0 with
-      drop := fun d h => hB.drop d h
+      drop := fun i d h => hB.drop i d h
       typed := fun i h => hB.typed i (hq i h)
       inhab := fun i h hk => hB.inhab i (hq i h) (by
         have hi : i < top C := by

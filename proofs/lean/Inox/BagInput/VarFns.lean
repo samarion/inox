@@ -546,7 +546,9 @@ def fnDetCheck (C : Coverage) (args : List (Id × Kind) → Ty → Ty → Kind �
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)
       (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks &&
-    (tidyFree u || C.sig.sig.drop.isSome && dropTy (.FunctionType As (erase u)))
+    (tidyFree u || dropTy (.FunctionType As (erase u)) && match k with
+      | .bag i => (C.sig.sig.dropAt i).isSome
+      | _ => false)
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
 refine a type that has no functions. -/

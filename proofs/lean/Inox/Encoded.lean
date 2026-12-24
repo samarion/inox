@@ -151,9 +151,9 @@ structure Sig where
   /-- The type arguments, given the types of the elements, at which the program interprets the
   uninterpreted function of merges as the merge: those that the merges of maps resolve to. -/
   mergeTys : (Nat → Ty) → List Ty → Prop := fun _ _ => True
-  /-- The uninterpreted function that drops the keys of multiplicity 0 from the encodings of bags, which the
-  checker adds to the encoded program (`DropIn`). -/
-  drop : Option Id := none
+  /-- The uninterpreted function that drops the keys of multiplicity 0 from the encodings of the bags of the
+  elements `i`, where the encoded program interprets one (`Base.drop`). -/
+  dropAt : Nat → Option Id := fun _ => none
   /-- The functions with type parameters called at other types than the elements: at each of
   these type arguments, the type of the elements in their bodies and the kinds of their
   parameters and of their bodies. -/
@@ -1039,9 +1039,9 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (ha : Encodes N S Te cl Γ a a' (.map kk kv) false)
       (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
       Encodes N S Te cl Γ (.MapMerge m a b) (.MapMerge m' a' b') (.map kk kv) false
-  /-- An encoded bag given to the function that drops its keys of multiplicity 0 (`Sig.drop`), at the encoding
+  /-- An encoded bag given to the function that drops its keys of multiplicity 0 (`Sig.dropAt`), at the encoding
   of the type of its elements. -/
-  | drop {cl : Bool} {Γ : Id → Option Kind} {d : Id} {i : Nat} {T : Ty} {e e' : Expr} (hS : S.drop = some d)
+  | drop {cl : Bool} {Γ : Id → Option Kind} {d : Id} {i : Nat} {T : Ty} {e e' : Expr} (hS : S.dropAt i = some d)
       (ht : ∀ (O : Oracle), O.Sound → ∀ T0 tys tys', TysAt O N (fun _ => false) Te T0 tys tys' →
         erase_all (O.resolve_all tys' [T]) = [encTy N (T0 i)])
       (hp : Inox.FMono.propForm e = false) (he : Encodes N S Te cl Γ e e' (.bag i) false) :
@@ -1505,8 +1505,8 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
         O.holds P (.Env tys' (.Binding x v' :: vars')) p'
   /-- The program interprets the function that drops the keys of multiplicity 0 from the encodings of bags, at the
   encodings of the types of the elements, which have no type parameters. -/
-  drop : ∀ d, S.drop = some d → ∃ walk, ∀ i, HasDrop N walk d (encTy N (T0 i)) P ∧
-    erase_all (O.resolve_all [] [encTy N (T0 i)]) = [encTy N (T0 i)] := by intro d h; simp_all
+  drop : ∀ i d, S.dropAt i = some d → ∃ walk, HasDrop N walk d (encTy N (T0 i)) P ∧
+    erase_all (O.resolve_all [] [encTy N (T0 i)]) = [encTy N (T0 i)] := by intro i d h; simp_all
 
 /-- `Base.refined` for the predicates that mention no variable before their own. -/
 theorem Base.refined0 {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -4356,18 +4356,18 @@ theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (
 
 /-- A call of the function that drops the keys of multiplicity 0, on an encoding of a bag, gives with enough fuel
 an encoding of the same bag. -/
-theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) {i : Nat}
+theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {d : Id} (hS : S.dropAt i = some d)
     {v v' : Value} (hR : Rel O P N R E T0 S (.bag i) v v') :
     ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
       (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
       feval_listA A noGraph O P fuel env args = .Ok [v'] →
       fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' := by
-  obtain ⟨walk, hD⟩ := hB.drop d hS
+  obtain ⟨walk, hD⟩ := hB.drop i d hS
   cases hR with
   | bag _ b xs c args hxs henc _ htt hto =>
   obtain ⟨⟨d0, ks, sh⟩, hm⟩ := henc
-  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap (hD i).1
-    (hD i).2 (KeyRel.eqAt (hB.keyS i) (hB.key i)) (tree_of_shape sh hto)
+  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD.1
+    hD.2 (KeyRel.eqAt (hB.keyS i) (hB.key i)) (tree_of_shape sh hto)
   obtain ⟨d1, ks1, sh1, -⟩ := hsh sh
   obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
   exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
