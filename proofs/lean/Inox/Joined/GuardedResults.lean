@@ -49,7 +49,7 @@ theorem resultsRefined_guardWrap (hO : O.Sound) (hTW : O.Answered) {R : InputRea
   -- the refinement holds of a result, in the environment of the arguments
   have key : ∀ vs n r, apply O R.program true n
       (.ClosureV cps (guardWrap ps qs (refParams T) y y0 b p) (.Env [] [])) vs = .Ok r →
-      refParams T |>.length = vs.length ∧
+      (refParams T).length = vs.length ∧
       O.holds R.program (.Env [] (.Binding y r :: bindsOf (refParams T) vs)) p = true := by
     intro vs n r hr
     rw [apply] at hr
@@ -61,22 +61,24 @@ theorem resultsRefined_guardWrap (hO : O.Sound) (hTW : O.Answered) {R : InputRea
     rw [hcq] at hl
     rw [append_env_eq', hcq] at hr
     obtain ⟨-, hp⟩ := (eval_guardWrap hq hl hps hxs hpq hxq hy0 hy0x).1 hr
+    simp only [List.cons_append, List.append_nil] at hp
     rw [Inox.Local.eval_local (agree_bindsOf (l2 := []) _ hfv (hxs.trans hl))] at hp
     simp only [List.append_nil] at hp
     exact ⟨hxs.trans hl, hTW.holds_of_eval_true hO hp⟩
   intro xs hxs n r hr
-  cases T with
-  | FunctionType Ts U =>
+  obtain ⟨Ts, U, rfl⟩ | ⟨qs', U, rfl⟩ : (∃ Ts U, T = .FunctionType Ts U) ∨ (∃ qs U, T = .PiType qs U) := by
+    cases T <;> simp_all [isArrow]
+  ·
     obtain ⟨h1, -⟩ := (hv.2.2 xs hxs).answer hTW n r hr
     simp only [resultTy] at hres
     subst hres
     obtain ⟨-, hh⟩ := key xs n r hr
     simp only [refParams, bindsOf] at hh
     show O.has_type R.program (.Env [] []) r (.RefinementType y B p) = true
-    exact hTW.up_has_type hO fun qa hqa => by
+    exact hTW.up_has_type hO (fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true]
-      exact ⟨hqa _ (has_type_arg hO hTW (ofTy_of_base B h1) hB), hqa _ hh⟩
-  | PiType qs' U =>
+      exact ⟨hqa _ (has_type_arg hO hTW (ofTy_of_base B h1) hB), hqa _ hh⟩)
+  ·
     obtain ⟨h1, -⟩ := (hv.2.2 xs hxs).answer hTW n r hr
     simp only [resultTy] at hres
     subst hres
@@ -85,10 +87,9 @@ theorem resultsRefined_guardWrap (hO : O.Sound) (hTW : O.Answered) {R : InputRea
     obtain ⟨-, hh⟩ := key xs n r hr
     simp only [refParams] at hh
     rw [append_env_eq', List.append_nil]
-    exact hTW.up_has_type hO fun qa hqa => by
+    exact hTW.up_has_type hO (fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true]
-      exact ⟨hqa _ (has_type_arg hO hTW (ofTy_of_base B h1) hB), hqa _ hh⟩
-  | _ => simp [isArrow] at hT
+      exact ⟨hqa _ (has_type_arg hO hTW (ofTy_of_base B h1) hB), hqa _ hh⟩)
 
 end
 
