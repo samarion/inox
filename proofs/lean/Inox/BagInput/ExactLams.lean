@@ -465,7 +465,8 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     exact tyEq_eq this.1.1
   · change ∃ v, (varOracle O C R0 Re Ls).has_type R0.program (.Env [] []) v T = true ∧
       RelE (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
-        (sigOf C) k v v'
+        (sigOf C) k v v' ∧
+      admissible (varOracle O C R0 Re Ls) R0.program ((varOracle O C R0 Re Ls).lambdas R0.program) T v = true
     rw [hE, hrel]
     obtain ⟨hft, hkf⟩ := fnsTy hbT
     have := (fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
@@ -474,7 +475,7 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       (hft.mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h) fun _ _ _ h => h) hp hadm he hkf).2.1
     rw [r0] at this
     obtain ⟨v, h1, h2⟩ := (this [] []).back v' hv
-    exact ⟨v, h1, h2.1⟩
+    exact ⟨v, h1, h2.1, hkS.keeps.typed T he (hkS.plain T k hft he) [] v h1⟩
   · change RelE (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
         (sigOf C) (.fn ks k) f f' at hr
     change (varOracle O C R0 Re Ls).has_type R0.program (.Env [] []) f (.FunctionType ts u) = true
