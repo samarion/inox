@@ -219,7 +219,7 @@ theorem coveredITExtFirst_or_or [ByResults] (c : Inox.Rules.CoverIT) (k : Inox.R
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (b : Bool) :
     (c.coversFirst r t || ((c.coversQuick r t ||
-        (coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te || b)) ||
+        (coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te (tagCache r te) || b)) ||
         coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t)) =
       (coveredITExtWith c k ids r Rf typed T Jl t te || b) := by
   rw [← coveredITExtFirst_or, ← coversFirst_or_rest, ← coveredITExtLast_quick]
@@ -242,9 +242,10 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     let Ts := Inox.Rules.stepTab rc.B rc.F
     let ids := eqIdsOf r
     let te := queryTe R r L J
+    let tc := tagCache r te
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) noLams.run te.vals
     coverAllLast r true (X ++ silentX r) (c.coversFirst r)
-      (fun t => c.coversQuick r t || (coveredITExtRest rc Ts ids r Rf typed noLams Jl t te ||
+      (fun t => c.coversQuick r t || (coveredITExtRest rc Ts ids r Rf typed noLams Jl t te tc ||
         Inox.Rules.predUnfoldB r tot t))
       (coveredITExtLast c rc Ts r)
 

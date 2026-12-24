@@ -39,6 +39,7 @@ public import Inox.Certify.CodeArgs
 public import Inox.Certify.FailDefaults
 public import Inox.Certify.CodeValues
 public import Inox.Certify.CollWits
+public import Inox.Rules.ExhaustOnce
 public import Inox.Rules.LamValues
 public import Inox.Rules.LamDerived
 public import Inox.Rules.FailOk
@@ -1062,16 +1063,17 @@ times over. -/
 def eqsOf (E : List SmtTerm) : Nat → List SmtTerm → List SmtTerm
   | 0, _ => []
   | n + 1, C =>
-    let ts := C.flatMap appTerms
-    let H := E.filter fun
+    let ts := Std.HashSet.ofList (C.flatMap appTerms)
+    let H := E.partition fun
       | .imp _ (.eq x _) => ts.contains x
       | _ => false
-    H ++ eqsOf (E.filter fun c => !H.contains c) n H
+    H.1 ++ eqsOf H.2 n H.1
 
 theorem mem_eqsOf {c : SmtTerm} : ∀ {n : Nat} {E C : List SmtTerm}, c ∈ eqsOf E n C → c ∈ E
   | 0, _, _, h => absurd h List.not_mem_nil
-  | _ + 1, _, _, h => (List.mem_append.mp h).elim (fun h => (List.mem_filter.mp h).1)
-      fun h => (List.mem_filter.mp (mem_eqsOf h)).1
+  | _ + 1, _, _, h => by
+    simp only [eqsOf, List.partition_eq_filter_filter, List.mem_append] at h
+    exact h.elim (fun h => (List.mem_filter.mp h).1) fun h => (List.mem_filter.mp (mem_eqsOf h)).1
 
 /-- A term of the facts of the sort of each quantifier that the query assumes and that no term of `ks`
 has: an instance doesn't mention the term that it is at where the body of the quantifier doesn't use
@@ -1177,6 +1179,84 @@ def tagI (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   (r.facts.zip r.tags).any fun (u, tag) => u == t &&
     (tagChecks r te tag t || (defForms r t).any (tagChecks r te tag))
 
+/-- What the checks of the tags read of the certificate, once for all facts: the clauses that say that
+nothing fails (`noFailCheck`, `callNoFailCheck`), and the facts with the definitions of their local symbols
+in place (`defForms`). -/
+structure TagCache where
+  noFail : EntailCache
+  callNoFail : EntailCache
+  subst : Thunk (List (Term × SmtTerm × Term))
+
+/-- The `TagCache` of the certificate `r`. -/
+def tagCache (r : TermSteps) (te : TagEnv) : TagCache where
+  noFail := entailCache [] (Inox.Rules.baseCtx r ++ noFailClauses r te) []
+  callNoFail := entailCache [] (ctxI r ++ callNoFailClauses r) []
+  subst := Thunk.mk fun _ => substitutedE r
+
+/-- The checks of `tagCheckList` with their tags, by the cache `c`. -/
+def TagCache.checks (c : TagCache) (r : TermSteps) (te : TagEnv) : List (ClauseTag × (Term → Bool)) :=
+  [(some ("root", "no-failure"), fun t => c.noFail.entailedBy (__eo_to_smt t)),
+   (none, fun t => c.callNoFail.entailedBy (__eo_to_smt t)),
+   (some ("function-invocation", "typing-by-truth"), refFactCheck r te),
+   (some ("forall", "body"), forallBodyCheck r te),
+   (some ("function-invocation", "typing-by-truth"), allInstCheck r te)]
+
+theorem tagCache_checks (r : TermSteps) (te : TagEnv) :
+    (tagCache r te).checks r te = tagCheckList.map fun c => (c.tag, c.check r te) := by
+  have h1 : noFailCheck r te = fun t => (tagCache r te).noFail.entailedBy (__eo_to_smt t) :=
+    funext fun t => (entailCache_entailedBy _ _ _ _).symm
+  have h2 : callNoFailCheck r te = fun t => (tagCache r te).callNoFail.entailedBy (__eo_to_smt t) :=
+    funext fun t => (entailCache_entailedBy _ _ _ _).symm
+  simp only [TagCache.checks, tagCheckList, List.map, h1, h2]
+
+/-- `tagI` with the checks of the tag itself only, which cover most of its facts, and without congruence
+where the clauses are those of the cache: the checks of the other tags take longer than the rules that read
+no tag. -/
+def TagCache.own (c : TagCache) (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
+  (r.facts.zip r.tags).any fun (u, tag) => u == t &&
+    ((({ c with noFail := c.noFail.quick, callNoFail := c.callNoFail.quick } : TagCache).checks r te).filter
+      (·.1 == tag)).any (·.2 t)
+
+/-- `tagI`, by the cache `c`. -/
+def TagCache.all (c : TagCache) (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
+  (r.facts.zip r.tags).any fun (u, _) => u == t &&
+    let C := c.checks r te
+    (C.any (·.2 t) ||
+      ((c.subst.get.filter fun q => q.1 == t && decide (__eo_to_smt q.2.2 = q.2.1)).map (·.2.2)).any
+        fun t' => C.any (·.2 t'))
+
+theorem tagCache_all (r : TermSteps) (te : TagEnv) : (tagCache r te).all r te = tagI r te := by
+  have key : ∀ tag, tagChecks r te tag = fun t => tagCheckList.any (·.check r te t) := by
+    intro tag
+    funext t
+    rw [Bool.eq_iff_iff]
+    simp only [tagChecks, Bool.or_eq_true, List.any_eq_true, List.mem_filter]
+    exact ⟨fun h => h.elim (fun ⟨c, hc, h⟩ => ⟨c, hc.1, h⟩) id, .inr⟩
+  funext t
+  have hs : (tagCache r te).subst.get = substitutedE r := rfl
+  unfold TagCache.all tagI
+  simp only [tagCache_checks, List.any_map, Function.comp_def, key, hs, defForms]
+
+theorem tagCache_own (r : TermSteps) (te : TagEnv) (t : Term) :
+    ((tagCache r te).own r te t || tagI r te t) = tagI r te t := by
+  cases h : (tagCache r te).own r te t
+  · rfl
+  · obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
+    rw [Bool.and_eq_true, List.any_eq_true] at h
+    obtain ⟨hu, c, hc, h⟩ := h
+    rw [← tagCache_all]
+    refine (List.any_eq_true.mpr ⟨q, hq, ?_⟩).symm
+    simp only [hu, Bool.true_and, Bool.or_eq_true, List.any_eq_true]
+    left
+    have hc := (List.mem_filter.mp hc).1
+    simp only [TagCache.checks, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢
+    rcases hc with rfl | rfl | rfl | rfl | rfl
+    · exact ⟨_, .inl rfl, EntailCache.of_quick h⟩
+    · exact ⟨_, .inr (.inl rfl), EntailCache.of_quick h⟩
+    · exact ⟨_, .inr (.inr (.inl rfl)), h⟩
+    · exact ⟨_, .inr (.inr (.inr (.inl rfl))), h⟩
+    · exact ⟨_, .inr (.inr (.inr (.inr rfl))), h⟩
+
 theorem holds_tagI : TagSound tagI := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls hbound hAdt hqs htot
     te hpl hfr hcl htyp t ht
@@ -1268,6 +1348,44 @@ def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.
     let J' := J ++ totalK R r L (lamRefs R r L) J
     let B := (callValues R r L qg qf ql C CA J').withoutP J' ++ typedCalls R r L J'
     if B.isEmpty then J' else valuesIter R r L qg qf ql C CA n (J' ++ B)
+
+/-- `valuesIter`, where `D`, `S`, `Γ`, `p`, `es`, `ls`, `cs` and `Rs` are what it reads of the query and
+of the link at each depth, and the terms are typed once at each depth. -/
+def valuesIterOf (R : InputRead) (r : TermSteps) (L : Link) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (p : Inox.Bridge.Paths) (es : List Equation) (ls : List Inox.TypedTerms.TRef)
+    (cs : List SmtTerm) (Rs : List Id) (qg qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) :
+    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, J => J
+  | n + 1, J =>
+    let J' := J ++ totalK R r L ls J
+    let V := linkVals R r L J'
+    let gs := typedAll R r L J' (codeFailTerms r L V cs) ls [] [] (defClauses r J')
+    let B0 := Inox.Rules.lamValues p D S Γ qg qf (fun _ _ => [[]]) J' Rs C ++
+      ((if ql.isEmpty then [] else Inox.Rules.lamValues p D S Γ qg ql
+        (fun q us => codeArgsAt R r L V gs (dispOf S L q) (q.lamPars.map Prod.snd) us) J' Rs C) ++
+      Inox.Rules.appValues D S Γ qg J' CA)
+    let Q := ((Inox.TypedTerms.leafCalls R.sorts (Inox.TypedTerms.linkPredCalls R r L)
+      (Inox.TypedTerms.dropRefuted gs)).filter fun (G, c) =>
+        (appCallIn R L D S c || (defEqIn es D c).isSome) && !knownUnder J' G c).eraseDups
+    let B := B0.withoutP J' ++ (leastCalls Q).map fun (G, c) => (Inox.Rules.guardOf G, c)
+    if B.isEmpty then J' else valuesIterOf R r L D S Γ p es ls cs Rs qg qf ql C CA n (J' ++ B)
+
+/-- `valuesIter`, which reads the query and the link once. -/
+def valuesIterOnce (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.Rules.LamCode)
+    (C CA : List SmtTerm) (n : Nat) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let S := sigsR r
+  valuesIterOf R r L (dataOf r) S (varsOf r.tuples (fnVars r.tuples r.fns) S r.query)
+    (Inox.Rules.pathsI r) (funEqs r) (lamRefs R r L) ((lamTab R r L).run.map (·.code)) (callResp R r L)
+    qg qf ql C CA n J
+
+omit [ByResults] in
+@[csimp] theorem valuesIter_eq_once : @valuesIter = @valuesIterOnce := by
+  funext _ R r L qg qf ql C CA n J
+  induction n generalizing J with
+  | zero => rfl
+  | succ n ih =>
+    simp only [valuesIter, ih]
+    rfl
 
 /-- The calls that have values where their guards hold: those that the steps
 and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`,
@@ -1648,20 +1766,23 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
   simp only [Bool.or_left_comm (Inox.Rules.lamFactsB _ _ _ _ _ _ _)]
 
 /-- `coveredITExtWith` without what `CoverIT.coversChain` and `Inox.Rules.witnessBP` cover. The rules
-that search all the calls that have values, those of the tags (`tagI`) and of the lambdas (`lamFactsB`), come
-last: where there are many such calls they take much longer than the others to refuse a fact. -/
+that read all the paths for each fact (`factRulesWithB` and those of the steps) come after those that find it by
+its tag (`TagCache.own`), and so do those that split on the atoms of the clauses (`CoverIT.coversFirst`)
+and the checks of the other tags (`TagCache.all`). -/
 def coveredITExtFirst (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
     (ids : List Id) (r : TermSteps) (Rf : List Refinement) (typed : Bool)
-    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) : Bool :=
-  c.coversFirst r t ||
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (tc : TagCache) : Bool :=
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
+  tc.own r te t ||
   (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
-  Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
+  c.coversFast r t ||
   (Inox.Rules.dispatchedBM Ts k r t || Inox.Rules.sameLambdaBM Ts k r t) ||
+  tc.all r te t ||
+  c.coversFirst r t ||
+  Inox.Rules.openJunctionB r t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
-  (dataCheck k.D && Inox.Rules.lamUnfoldD k.p (Inox.Extend.extend r.base r.fresh) Jl k.D k.S T.run t) ||
-  tagI r te t ||
-  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t
+  (dataCheck k.D && Inox.Rules.lamUnfoldD k.p (Inox.Extend.extend r.base r.fresh) Jl k.D k.S T.run t)
 
 /-- What the check asks last: the chains of clauses with congruence, and the choices of witnesses, which look for a
 contradiction with each of the clauses. -/
@@ -1672,33 +1793,36 @@ def coveredITExtLast (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Ino
 /-- `coveredITExtFirst` without `CoverIT.coversFirst`. -/
 def coveredITExtRest (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
     (ids : List Id) (r : TermSteps) (Rf : List Refinement) (typed : Bool)
-    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) : Bool :=
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (tc : TagCache) : Bool :=
   Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
+  tc.own r te t ||
   (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
-  Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
-  tagI r te t ||
   (Inox.Rules.dispatchedBM Ts k r t || Inox.Rules.sameLambdaBM Ts k r t) ||
+  tc.all r te t ||
+  Inox.Rules.openJunctionB r t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   (dataCheck k.D && Inox.Rules.lamUnfoldD k.p (Inox.Extend.extend r.base r.fresh) Jl k.D k.S T.run t)
 
 theorem coversFirst_or_rest (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (Ts : Inox.Rules.StepTab)
     (ids : List Id) (r : TermSteps) (Rf : List Refinement) (typed : Bool)
-    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) :
-    (c.coversFirst r t || coveredITExtRest k Ts ids r Rf typed T Jl t te) =
-      coveredITExtFirst c k Ts ids r Rf typed T Jl t te := by
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (tc : TagCache) :
+    (c.coversFirst r t || coveredITExtRest k Ts ids r Rf typed T Jl t te tc) =
+      coveredITExtFirst c k Ts ids r Rf typed T Jl t te tc := by
   simp only [coveredITExtRest, coveredITExtFirst]
+  rw [← c.coversFast_or r t]
   ac_rfl
 
 theorem coveredITExtFirst_or (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) :
-    (coveredITExtFirst c k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te ||
+    (coveredITExtFirst c k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te (tagCache r te) ||
         coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t) =
       coveredITExtWith c k ids r Rf typed T Jl t te := by
   simp only [coveredITExtFirst, coveredITExtLast, coveredITExtWith, Inox.Rules.CoverIT.covers_eq,
     Inox.Rules.extraRulesBP, Inox.Rules.dispatchedBM_eq, Inox.Rules.sameLambdaBM_eq,
     Inox.Rules.witnessBM_eq]
+  rw [tagCache_all, ← tagCache_own r te t, ← c.coversFast_or r t]
   ac_rfl
 
 theorem coveredITExtLast_quick (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx)
@@ -1764,10 +1888,11 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let Ts := Inox.Rules.stepTab rc.B rc.F
   let ids := eqIdsOf r
   let T := lamTab R r L
+  let tc := tagCache r te
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
   k (X ++ silentX r ++
       withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail))
-    (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te) (c.coversQuick r)
+    (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te tc) (c.coversQuick r)
     (coveredITExtLast c rc Ts r)
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/

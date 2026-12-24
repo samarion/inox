@@ -161,7 +161,7 @@ def _root_.Inox.Bridge.Paths.knowEq (p : Paths) (J : List (SmtTerm × SmtTerm)) 
 /-- The lambdas of `qs` that the calls of `J` apply under `K`, with the arguments. -/
 def lamAppsIn (D : List Data) (qs : List LamCode) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) : List (LamCode × List SmtTerm) :=
-  (((J.filter fun j => decide (known K j.1 = some true)).map Prod.snd).eraseDups).flatMap fun c =>
+  (((J.map Prod.snd).eraseDups).filter (calledIn J K)).flatMap fun c =>
     match smtArgs c with
     | u :: us => (qs.filter fun q => decide (c = q.call D (u :: us)) && valueSortB q.code &&
         termEqIn K u q.code && conjunctsTrueIn K (.Boolean true) q.guard &&
@@ -588,9 +588,9 @@ theorem lamAppsIn_spec {qs : List LamCode} {K : List (SmtTerm × Bool)} (hK : KS
     q ∈ qs ∧ __smtx_model_eval M q.guard = SmtValue.Boolean true ∧
       paramsB q.eq.params (q.code :: us) = true ∧ Called G O P D S M (q.call D (q.code :: us)) := by
   obtain ⟨c, hc, ha⟩ := List.mem_flatMap.mp h
-  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hc)
-  obtain ⟨hj, hk⟩ := List.mem_filter.mp hj
-  have hcj := hJ j hj (hK _ (known_mem (of_decide_eq_true hk)))
+  obtain ⟨j, hj, hjc⟩ := List.any_eq_true.mp (List.mem_filter.mp hc).2
+  obtain ⟨rfl, hk⟩ : j.2 = c ∧ known K j.1 = some true := by simpa using hjc
+  have hcj := hJ j hj (hK _ (known_mem hk))
   split at ha
   · next u us' _ =>
     obtain ⟨q', hq', hqe⟩ := List.mem_map.mp ha

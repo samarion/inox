@@ -112,6 +112,40 @@ def contractRuns [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : Val
     | none => []
   else []
 
+/-- `contractRun`, where `f` is the function of the query, and `c` and `kt` are what `argAlts` reads. -/
+def contractRunOf (c : BuildSig) (kt : KindTo) (tot : Bool) (known : List TRef) (f : SmtTerm) (s : Sig)
+    (d : Contract) (θ : List Ty) (ks : List LK) (k : LK) (q : SmtTerm × SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  if spine f (smtArgs q.2) = q.2 ∧ (q.1 = .Boolean true ∨ __smtx_typeof q.1 = .Bool) then
+    (argAlts c tot kt known (bind_types d.tparams θ []) [] d.ps
+      (s.params.map Prod.snd) ks (smtArgs q.2)).map
+        fun (G, ctx') => ((if q.1 = .Boolean true then [] else [.not q.1]) ++ G,
+          ⟨bind_types d.tparams θ [], ctx', q.2, k, d.U, s.ret⟩)
+  else []
+
+/-- `contractRuns`, which reads the datatypes and the signatures of the query once. -/
+def contractRunsOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
+  if !R.total && !R.propAsm then
+    let D := dataOf r
+    let S := sigsR r
+    let c := knownBuild R r L V Y
+    let F := (L.sig R).funs
+    R.contracts.flatMap fun d =>
+    (L.callInsts d.f).flatMap fun o =>
+    let θ := o.getD []
+    match F d.f o with
+    | some (g, ks, k) =>
+      match S.find? fun s => decide (s.name = g) && !s.prop && !s.app with
+      | some s => if contractFun R d θ && mapFreeArgs D (s.params.map Prod.snd) then
+          let f := SmtTerm.UConst (nm s.name) (s.toDef D).ty
+          J.flatMap (contractRunOf c (linkKindTo R r L) R.total known f s d θ ks k) else []
+      | none => []
+    | none => []
+  else []
+
+@[csimp] theorem contractRuns_eq_once : @contractRuns = @contractRunsOnce := rfl
+
 /-! ## Values without maps -/
 
 /-- A value of a type without maps nor functions has no entries that no lookup needs. -/

@@ -372,22 +372,22 @@ def anyDefs [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
 /-- The variables that are function values in the value `e` of the type `T`, `n` deep, with their types: of
 the components of tuples, the elements of sets, the keys and values of maps and the fields of
 constructors. -/
-def fnParts (R : InputRead) (L : Link) : Nat → Ty → Expr → List (Id × Ty)
+def fnVarsIn (R : InputRead) (L : Link) : Nat → Ty → Expr → List (Id × Ty)
   | 0, _, _ => []
   | n + 1, T, e => match e, erase T with
     | .Variable y, T => if isFnTy T then [(y, T)] else []
-    | .Tuple es, .TupleType Ts => (Ts.zip es).flatMap fun p => fnParts R L n p.1 p.2
-    | .FiniteSet es _, .SetType T => es.flatMap (fnParts R L n T)
-    | .FiniteMap es d _ _, .MapType K V => fnParts R L n V d ++ es.flatMap fun
-      | .ExprPair a b => fnParts R L n K a ++ fnParts R L n V b
+    | .Tuple es, .TupleType Ts => (Ts.zip es).flatMap fun p => fnVarsIn R L n p.1 p.2
+    | .FiniteSet es _, .SetType T => es.flatMap (fnVarsIn R L n T)
+    | .FiniteMap es d _ _, .MapType K V => fnVarsIn R L n V d ++ es.flatMap fun
+      | .ExprPair a b => fnVarsIn R L n K a ++ fnVarsIn R L n V b
     | .ADT c _ es, .ADTType s tps => match L.ctorOf R c with
-      | some (c, _) => ((fieldsAt R.ctors R.sorts s tps c).zip es).flatMap fun p => fnParts R L n p.1 p.2
+      | some (c, _) => ((fieldsAt R.ctors R.sorts s tps c).zip es).flatMap fun p => fnVarsIn R L n p.1 p.2
       | none => []
     | _, _ => []
 
 /-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, and that
 the script applies codes of function values to whose failures it says (`Link.nf`), as parameters or in
-these (`fnParts`), where they are function values, with their types: the solver names such an argument
+these (`fnVarsIn`), where they are function values, with their types: the solver names such an argument
 also where it neither compares function values there nor types it, as those of the bodies of two
 lambdas. -/
 def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id × Ty)) :
@@ -398,7 +398,7 @@ def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id �
   if ys.isEmpty then [] else r.fresh.flatMap fun
     | .define _ rhs => match Inox.Bridge.back r.tuples (appIds r) (__eo_to_smt rhs) with
       | .FunctionInvocation f _ es => match (L.nf.lookup f).bind (L.appTy R ·) with
-        | some (.FunctionType Ts _) => ((Ts.zip es.tail).flatMap fun p => fnParts R L 100 p.1 p.2).filter
+        | some (.FunctionType Ts _) => ((Ts.zip es.tail).flatMap fun p => fnVarsIn R L 100 p.1 p.2).filter
             fun p => ys.any (·.1 == p.1)
         | _ => []
       | _ => []

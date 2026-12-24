@@ -1462,6 +1462,13 @@ def symbolSorts (certificate : Sexp) : List (String × Id) :=
       else some (d, n.replace "\"" "")
     | _ => none
 
+/-- The names that Logos reads the functions with that apply function values, by the certificate's
+table of the symbols of the solver. -/
+def appNames (certificate : Sexp) (checked : Checked) : List (String × Id) :=
+  logosNames checked ((sectionOf certificate "solver-symbols").filterMap fun
+    | .expr [.atom f, .atom "application", _, _] => some f
+    | _ => none).eraseDups
+
 /-- The functions that the certificate states apply function values (its `application`
 solver-symbols), with the types of these function values, as Logos reads their names
 (`logosNames`). A function whose type the table doesn't give as one of the input (`InputRead.sortTy`)
@@ -1473,7 +1480,7 @@ def readApps (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id
       | some T@(.FunctionType _ _) => some (f, T)
       | _ => none
     | _ => none
-  let names := logosNames checked (apps.map (·.1)).eraseDups
+  let names := appNames certificate checked
   apps.filterMap fun (f, T) => (names.lookup f).map (·, T)
 
 /-- The witnesses that the certificate gives of the parameters of the quantifiers of the input,
