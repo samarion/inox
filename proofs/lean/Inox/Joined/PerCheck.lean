@@ -65,7 +65,7 @@ def mkParts (S : List Id) (below : Option (List (Id × Ty) → Parts)) (σ : Lis
 
 /-- The bodies of the instances of the function `g` are of the parts `Q`. -/
 def bodiesOk (Q : List (Id × Ty) → Parts) (g : Id) : Bool :=
-  GT.all fun q => q.1 != g || match lookup_fun (progFuns P) g with
+  GT.all fun q => q.1 != .Defined g || match lookup_fun (progFuns P) g with
     | .Ok (.FunDef _ tps ids _ _ body) =>
       partsOk (Q (tps.zip q.2.1)) (tcE (pCs P) (pSs P) GT (tps.zip q.2.1)) (ids.zip q.2.2.1) body
     | _ => true
@@ -77,12 +77,26 @@ def callsFix (below : Option (List (Id × Ty) → Parts)) : Nat → List Id → 
   | n + 1, S => if S.all (bodiesOk P GT (mkParts P GT S below)) then S
       else callsFix below n (S.filter (bodiesOk P GT (mkParts P GT S below)))
 
+/-- The functions of the program that have instances in `GT`. -/
+def calledFns (GT : List (Callee × List Ty × List Ty × Ty)) : List Id :=
+  GT.filterMap fun q => match q.1 with
+    | .Defined g => some g
+    | .Uninterpreted _ => none
+
+theorem mem_calledFns {GT : List (Callee × List Ty × List Ty × Ty)} {g : Id} (h : g ∈ calledFns GT) :
+    ∃ q ∈ GT, q.1 = .Defined g := by
+  obtain ⟨q, hq, h⟩ := List.mem_filterMap.mp h
+  refine ⟨q, hq, ?_⟩
+  split at h
+  · next g' hg' => cases h; exact hg'
+  · cases h
+
 /-- The functions of each of the levels, from the level `k` down to `0`. -/
 def levelFns : Nat → List (List Id)
-  | 0 => [callsFix P GT none (GT.length + 1) (GT.map (·.1))]
+  | 0 => [callsFix P GT none (GT.length + 1) (calledFns GT)]
   | k + 1 =>
     let L := levelFns k
-    callsFix P GT (some (partsAt L)) (GT.length + 1) (GT.map (·.1)) :: L
+    callsFix P GT (some (partsAt L)) (GT.length + 1) (calledFns GT) :: L
 where
   /-- The parts of the first level of `L`. -/
   partsAt : List (List Id) → List (Id × Ty) → Parts
@@ -186,10 +200,10 @@ theorem callsFix_ok {below : Option (List (Id × Ty) → Parts)} : ∀ (n : Nat)
     · exact callsFix_ok n _
 
 theorem levelParts_zero : levelParts P GT 0 =
-    mkParts P GT (callsFix P GT none (GT.length + 1) (GT.map (·.1))) none := rfl
+    mkParts P GT (callsFix P GT none (GT.length + 1) (calledFns GT)) none := rfl
 
 theorem levelParts_succ (k : Nat) : levelParts P GT (k + 1) =
-    mkParts P GT (callsFix P GT (some (levelParts P GT k)) (GT.length + 1) (GT.map (·.1)))
+    mkParts P GT (callsFix P GT (some (levelParts P GT k)) (GT.length + 1) (calledFns GT))
       (some (levelParts P GT k)) := by
   have : ∃ S L, levelFns P GT k = S :: L := by cases k <;> exact ⟨_, _, rfl⟩
   obtain ⟨S, L, h⟩ := this
@@ -372,10 +386,12 @@ theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
     rcases hc (k + 1) with ⟨hk, e⟩ | e
     · exact ⟨hk, by rwa [e] at h⟩
     · rw [e] at h; cases h
-  refine ⟨fun k σ => ?_, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
+  refine ⟨fun k σ => ?_, fun k σ => ?_, fun k σ c g h hg => ?_, fun k σ g hg q hq he nm tps ids pts r body hl => ?_,
     fun σ Γ ps b => ?_, fun k σ Γ ps b U h hU => ?_,
     fun k σ Γ ps b U h hU tys vs vs' hag hE hB => ?_,
     fun ht k σ Γ ps b U h hU tys vs vs' hag hE hB xs ys hxy => ?_⟩
+  · rcases hc k with ⟨-, e⟩ | e <;> rw [e]
+    obtain ⟨_, _, _, h⟩ := hform k; rw [h]; rfl
   · rcases hc k with ⟨-, e⟩ | e <;> rw [e]
     obtain ⟨_, _, _, h⟩ := hform k; rw [h]; rfl
   · rcases hc k with ⟨-, e⟩ | e <;> rw [e] at h ⊢
@@ -388,7 +404,7 @@ theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
       rw [h] at hg ⊢
       have := List.all_eq_true.mp (callsFix_ok _ _) g (List.contains_iff_mem.mp hg)
       have := List.all_eq_true.mp this q hq
-      simpa [he, hl] using this
+      simpa only [he, hl, bne_self_eq_false, Bool.false_or] using this
     · cases hg
   · rcases hc 0 with ⟨-, e⟩ | e <;> rw [e]
     rw [levelParts_zero]; rfl

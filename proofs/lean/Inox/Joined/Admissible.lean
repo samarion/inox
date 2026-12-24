@@ -52,6 +52,14 @@ theorem instances_ok_mem {P : Program} {gt : List Instance} : ∀ {insts : List 
       exact h.1
     · exact instances_ok_mem h.2 j hj
 
+theorem esubst_none (T : Ty) : esubst (fun x => List.lookup x []) T = erase T :=
+  Inox.Local.tsubst_noS _
+
+theorem esubsts_none : ∀ Ts : List Ty,
+    erase_all (Ts.map (esubst fun x => List.lookup x [])) = erase_all Ts
+  | [] => rfl
+  | T :: Ts => by simp only [List.map_cons, erase_all, esubst_none, erase_erase, esubsts_none Ts]
+
 /-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
 theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
     GTOk P (instL gt) := by
@@ -62,18 +70,35 @@ theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_o
   cases P with
   | Program fs cs ss is eqs x =>
     simp only [instances_ok, Bool.and_true] at hc
-    split at hc
-    rotate_left; · cases hc
-    rename_i nm tparams ids pts r body hl
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-    obtain ⟨⟨hlen, hts, hu⟩, hty⟩ := hc
-    refine ⟨nm, tparams, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen, ⟨?_, ?_⟩, ?_⟩
-    · rw [subst_types_map, ctxL_zip] at hts; exact hts
-    · rw [subst_type_eq, ctxL_zip] at hu; exact hu
-    rw [is_type_eq (erase_erase u)] at hty
-    have := isTy_inv hty
-    rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip, ctxL_zip] at this
-    exact this
+    cases g with
+    | Defined g =>
+      dsimp only at hc
+      split at hc
+      rotate_left; · cases hc
+      rename_i nm tparams ids pts r body hl
+      simp only [instance_body_ok, Bool.and_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨⟨hlen, hts, hu⟩, hty⟩ := hc
+      refine ⟨nm, tparams, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen, ⟨?_, ?_⟩, ?_⟩
+      · rw [subst_types_map, ctxL_zip] at hts; exact hts
+      · rw [subst_type_eq, ctxL_zip] at hu; exact hu
+      rw [is_type_eq (erase_erase u)] at hty
+      have := isTy_inv hty
+      rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip, ctxL_zip] at this
+      exact this
+    | Uninterpreted f =>
+      dsimp only at hc
+      split at hc
+      rotate_left; · cases hc
+      rename_i nm us ids pts r body hl
+      simp only [instance_body_ok, Bool.and_eq_true, decide_eq_true_eq] at hc
+      obtain ⟨⟨hlen, hts, hu⟩, hty⟩ := hc
+      refine ⟨nm, us, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen, ⟨?_, ?_⟩, ?_⟩
+      · rw [subst_types_map, ctxL_nil, esubsts_none] at hts; exact hts
+      · rw [subst_type_eq, ctxL_nil, esubst_none, erase_erase] at hu; exact hu
+      rw [is_type_eq (erase_erase u)] at hty
+      have := isTy_inv hty
+      rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip, ctxL_nil] at this
+      exact this
 
 theorem lookup_var_size : ∀ {vars : List Binding} {x : Id} {a : Value},
     lookup_var vars x = .Ok a → sizeOf a < sizeOf vars

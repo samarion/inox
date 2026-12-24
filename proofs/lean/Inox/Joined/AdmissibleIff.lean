@@ -226,20 +226,34 @@ theorem instances_ok_of_mem : ∀ {insts : List Instance},
 /-- Instances whose bodies `tcE` accepts are instances that `semantics.md` accepts. -/
 theorem instances_ok_of_gtOk (h : GTOk P (instL gt)) : GoodInsts P gt := by
   refine instances_ok_of_mem fun i hi => ?_
-  obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨hts, hu⟩, hb⟩ :=
-    h _ (List.mem_map.mpr ⟨i, hi, rfl⟩)
+  have h0 := h _ (List.mem_map.mpr ⟨i, hi, rfl⟩)
   obtain ⟨g, tps, ts, u⟩ := i
   obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
-  simp only [progFuns] at hl
-  simp only [instances_ok, hl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨ids_fit_exactly_of_length hlen, ?_, ?_⟩, ?_⟩
-  · rw [subst_types_map, ctxL_zip]; exact hts
-  · rw [subst_type_eq, ctxL_zip]; exact hu
-  · rw [is_type_eq (erase_erase u), type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _),
-      ctxL_zip, ctxL_zip]
-    have hb : tcE cs ss (instL gt) (tparams.zip tps) (ids.zip ts) body = some (erase u) := hb
-    rw [hb]
-    exact (ebeq_iff_l (erase_erase u)).2 rfl
+  cases g with
+  | Defined g =>
+    obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨hts, hu⟩, hb⟩ := h0
+    simp only [progFuns] at hl
+    simp only [instances_ok, hl, instance_body_ok, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨⟨ids_fit_exactly_of_length hlen, ?_, ?_⟩, ?_⟩
+    · rw [subst_types_map, ctxL_zip]; exact hts
+    · rw [subst_type_eq, ctxL_zip]; exact hu
+    · rw [is_type_eq (erase_erase u), type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _),
+        ctxL_zip, ctxL_zip]
+      have hb : tcE cs ss (instL gt) (tparams.zip tps) (ids.zip ts) body = some (erase u) := hb
+      rw [hb]
+      exact (ebeq_iff_l (erase_erase u)).2 rfl
+  | Uninterpreted f =>
+    obtain ⟨nm, us, ids, pts, r, body, hl, hlen, ⟨hts, hu⟩, hb⟩ := h0
+    simp only [progInterps] at hl
+    simp only [instances_ok, hl, instance_body_ok, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨⟨ids_fit_exactly_of_length hlen, ?_, ?_⟩, ?_⟩
+    · rw [subst_types_map, ctxL_nil, esubsts_none]; exact hts
+    · rw [subst_type_eq, ctxL_nil, esubst_none, erase_erase]; exact hu
+    · rw [is_type_eq (erase_erase u), type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _),
+        ctxL_zip, ctxL_nil]
+      have hb : tcE cs ss (instL gt) [] (ids.zip ts) body = some (erase u) := hb
+      rw [hb]
+      exact (ebeq_iff_l (erase_erase u)).2 rfl
 
 /-- The values of a context that each check with instances of their own check with the same ones. -/
 theorem combine_ctx {Γ : List (Id × Ty)} {vs : List Binding}

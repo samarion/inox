@@ -1209,8 +1209,9 @@ admitted, and have values where functions are total. -/
 structure Levels {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee × List Ty × List Ty × Ty))
     (Q : Nat → List (Id × Ty) → Parts) : Prop where
   prop : ∀ k σ, (Q k σ).prop = false
+  unint : ∀ k σ, (Q k σ).unint = false
   ctor : ∀ k σ c g, (Q k σ).ctor c = true → ctorInv P c = some g → (Q k σ).call g = true
-  call : ∀ k σ g, (Q k σ).call g = true → ∀ q ∈ GT, q.1 = g → ∀ {nm : Id} {tparams ids : List Id}
+  call : ∀ k σ g, (Q k σ).call g = true → ∀ q ∈ GT, q.1 = .Defined g → ∀ {nm : Id} {tparams ids : List Id}
     {pts : List Ty} {r : Ty} {body : Expr},
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
     partsOk (Q k (tparams.zip q.2.1)) (tcE (pCs P) (pSs P) GT (tparams.zip q.2.1))
@@ -1330,6 +1331,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
       exact tr_step_s hO hM
         { app := per_app hA
           call := fun hg => tr_call_body hGT (fun h => absurd h (by omega))
+          unint := fun h => by rw [hQ.unint] at h; cases h
           ctor := hQ.ctor k σ _ _
           lam := fun h hU hE hag hB => hLam h hU hE hag (hB.out _ rfl).1 (hB.out _ rfl).2
           prop := fun h => by rw [hQ.prop] at h; cases h }
@@ -1340,6 +1342,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
         { app := per_app hA
           call := fun hg => tr_call_body hGT fun _ q hm he _ _ _ _ _ _ hl _ _ _ hok hE hag hB =>
             ih (n - 1) (by omega) _ _ _ _ _ _ _ hok hE hag (hB.out _ rfl) (hQ.call k σ _ hg q hm he hl)
+          unint := fun h => by rw [hQ.unint] at h; cases h
           ctor := hQ.ctor k σ _ _
           lam := fun h hU hE hag hB => hLam h hU hE hag (hB.out _ rfl).1 (hB.out _ rfl).2
           prop := fun h => by rw [hQ.prop] at h; cases h }

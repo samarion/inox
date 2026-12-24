@@ -293,7 +293,8 @@ theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     (fun hc => (List.mem_append.mp hc).elim (b1 c) (n1 c)) (c1 c)) (d1 c), inv_append b2 n2⟩
 
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
-are congruent**, under what the solver assumes of the quotients. The oracle has to respect the
+are congruent**, under what the solver assumes of the quotients, where the interpretations of the
+uninterpreted functions are of their types. The oracle has to respect the
 equivalence of values where the input has variables of functions. -/
 theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : ByResults.fulls = []) {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
@@ -304,7 +305,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (nestClasses R r L Q es) (quotBuilts R r L Q es)
       (partVars R L es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hRsp : O.Respects) :
+    (hA : HasQuotients R.program → R.QuotientsOk O) (hit : R.InterpsTyped O) (hRsp : O.Respects) :
     ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS
   let _ : FunTyping := mkTyping (linkHs R r L)
@@ -317,7 +318,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo (fun _ h => h) hft hqt
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) hit (hTW _) hsrc hQ hq hfo (fun _ h => h) hft hqt
     rfl hA (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)

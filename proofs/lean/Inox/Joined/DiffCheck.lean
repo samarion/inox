@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.SideTyping
+public import Inox.Joined.UnintInstances
 public import Inox.Joined.Inhabited
 public import Inox.Joined.WitVals
 public import Inox.Joined.Link
@@ -82,8 +83,8 @@ def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
 /-- What `diffTyCheck` gives of a definition in every solution of `R`: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
 theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
-    (hE : IsExt R.program) {d : DiffDef}
+    (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    (hR : ByResults.on → ResultsOk O R.program) (hE : IsExt R.program) {d : DiffDef}
     (h : diffTyCheck R d = true) :
     (∀ T ∈ d.Ts, ToldR R.program T) ∧ ExtT O R.program d.U ∧ d.ws.Nodup ∧ d.ws.length = d.Ts.length ∧
     FreshFor R d.ws ∧
@@ -104,8 +105,9 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCohe
   refine ⟨hTs', hU', hnd, hlen, fun w hw => ?_, fun vs hsol bs hbs => ?_⟩
   · obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hfr w hw
     exact ⟨by simpa using h1, h2, h3, h4⟩
-  obtain ⟨fv, hf, hfT⟩ := side_value hO hTW hsol hbs hR hsf
-  obtain ⟨gv, hg, hgT⟩ := side_value hO hTW hsol hbs hR hsg
+  have hX : InstsExt R := fun _ => instsOf_ok hO hTW hit
+  obtain ⟨fv, hf, hfT⟩ := side_value hO hTW hX hsol hbs hR hsf
+  obtain ⟨gv, hg, hgT⟩ := side_value hO hTW hX hsol hbs hR hsg
   refine ⟨0, fv, gv, hf 0, hg 0, hfT, hgT,
     fun hne => ?_, fun ht ys hys => ?_⟩
   · -- they differ, as the input says
@@ -144,8 +146,8 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCohe
     have hsh := fun T hm => told_sh (P := R.program) (T := T)
       (by simpa only [ToldR, Told, on, Bool.or_false] using hTs' T hm)
       (by simp [InputRead.program, ht, partFns])
-    exact ⟨side_total hO hTW ht hsol hbs (sideTy_vars hsf) htot.1 (hf 0) hsh hys.1,
-      side_total hO hTW ht hsol hbs (sideTy_vars hsg) htot.2 (hg 0) hsh hys.1⟩
+    exact ⟨side_total hO hTW hit hX ht hsol hbs (sideTy_vars hsf) htot.1 (hf 0) hsh hys.1,
+      side_total hO hTW hit hX ht hsol hbs (sideTy_vars hsg) htot.2 (hg 0) hsh hys.1⟩
 
 /-! ## The definitions of the witnesses, and the theorem through them
 
@@ -181,7 +183,7 @@ def witDiff [ByResults] (R : InputRead) (L : Link) (known : List Id) (w : Id × 
     Option DiffDef :=
   match L.sideIn known w.1, L.sideIn known w.2.1 with
   | some f, some g =>
-    match (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase with
+    match (tcE R.ctors R.sorts (instL (lamGtU R f)) [] (sideCtx R f) f).map erase with
     | some (.FunctionType Ts U) => some ⟨f, g, w.2.2, Ts, U⟩
     | _ => none
   | _, _ => none
@@ -304,7 +306,7 @@ theorem anyPass_ok [ByResults] : ∀ (ps : List (Id × Ty)) (R : InputRead),
 input that is lowered to it (`Link.sideOf`), or of an argument of the definitions `ds`. -/
 def witSideTy [ByResults] (R : InputRead) (L : Link) (ds : List DiffDef) (y : Id) : Option Ty :=
   ((ds.flatMap fun d => d.ws.zip d.Ts).lookup y).or ((L.sideOf y).bind fun f =>
-    (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase)
+    (tcE R.ctors R.sorts (instL (lamGtU R f)) [] (sideCtx R f) f).map erase)
 
 /-- The definition of a function value that one of the witnesses `ps` compares with one whose type is
 known (`witSideTy`), where it is itself no expression of the input and no argument of a witness,
@@ -438,16 +440,17 @@ theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) 
       .inr (by simpa using h)⟩
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
-    ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program →
-      (ByResults.on → ResultsOk O R.program) → diffsCheckP R ds = true → DiffsOkP O R ds
-  | [], _, _, _, _, _ => trivial
-  | d :: ds, R, hTW, hE, hR, h => by
+    ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → R.InterpsTyped O →
+      IsExt R.program → (ByResults.on → ResultsOk O R.program) → diffsCheckP R ds = true →
+      DiffsOkP O R ds
+  | [], _, _, _, _, _, _ => trivial
+  | d :: ds, R, hTW, hit, hE, hR, h => by
     simp only [diffsCheckP, Bool.and_eq_true] at h
     have h1 := h.1
     simp only [diffStepCheckP, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h1
-    obtain ⟨hTs, hU, -, hlen, hfr, hfg⟩ := diffTy_of_check hO hEC hTW hR hE h1.1
+    obtain ⟨hTs, hU, -, hlen, hfr, hfg⟩ := diffTy_of_check hO hEC hTW hit hR hE h1.1
     refine ⟨⟨hTs, hU, hlen, hfr, fun vs hs bs hbs => ?_⟩,
-      diffsOkP_of_check hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hR h.2⟩
+      diffsOkP_of_check hO hEC ds (R := R.addVars d.ws d.Ts) hTW hit hE hR h.2⟩
     · obtain ⟨-, hin⟩ := h1
       obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs
       refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun hi => ?_, h6⟩
@@ -602,7 +605,7 @@ theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.Ex
   obtain ⟨-, bs, hbs, -⟩ := id hsol
   have hR' := fun on => hR on is hit hTW
   obtain ⟨xs, hsx, hh⟩ := inputSolution_addVarsL hO hEC ds hTW hx' (fun on => (hR' on).told)
-    (diffsOkP_of_check hO hEC ds hTW hx' hR' hc) hsol hbs
+    (diffsOkP_of_check hO hEC ds hTW hit hx' hR' hc) hsol hbs
   refine h' _ (fun bs' hbs' => ?_) hsx
   obtain ⟨cs, hcs, hd⟩ := diffsHold_at ds hc hbs hh
   rw [hcs] at hbs'

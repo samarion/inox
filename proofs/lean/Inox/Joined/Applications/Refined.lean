@@ -178,14 +178,14 @@ theorem gf_unint_ofTy_sem {O : Oracle} (_ : O.Sound) {R : InputRead} (hTW : O.Ty
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv
   split at hv
-  · next f0 tps0 ps' b hl =>
-    obtain ⟨hmi, ps'', b', hi'⟩ := lookup_interpretation_mem hl
+  · next f0 tps0 ps' _ _ b hl =>
+    obtain ⟨hmi, ps'', b', _, _, hi'⟩ := lookup_interpretation_mem hl
     simp only [Interpretation.Interpretation.injEq] at hi'
-    obtain ⟨h1, h2, rfl, rfl⟩ := hi'
+    obtain ⟨h1, h2, rfl, rfl, rfl, rfl⟩ := hi'
     subst f0 tps0
     split at hv
     · next bs' hbs' =>
-      have hft := (hit.2.2 u' [] _ hfm [] ps' b hmi rfl).1
+      have hft := (hit.2.2 u' [] _ hfm [] ps' b _ _ hmi rfl).2.1
       simp only [List.zip_nil_left, tyAt_nil] at hft
       have happ : apply O R.program true fuel (interpClosure T ps' b) vs = .Ok v := by
         rw [apply_interp hpos hbs']; exact hv
@@ -558,7 +558,7 @@ theorem unint_answer {O : Oracle} (hO : O.Sound) {R : InputRead}
       (O.params_have_types R.program (.Env [] []) vs ps = true → ∃ bs,
         bind_all (param_ids ps) vs = .Ok bs ∧
           O.has_type R.program (.Env [] (append_env bs [])) v U = true) := by
-  obtain ⟨ps', b, hmi, happ⟩ := unintEvalAt_apply hO hTW (.PiType ps U) hv
+  obtain ⟨ps', b, _, _, hmi, happ⟩ := unintEvalAt_apply hO hTW (.PiType ps U) hv
   have hft := (interps_at hit hfd hmi).1
   unfold FunTyped FunTypedE at hft
   obtain ⟨hof, hty⟩ := (hft.2.2 vs hargs).answer hTW fuel v happ
@@ -575,7 +575,7 @@ theorem unint_typed {O : Oracle} (hO : O.Sound) {R : InputRead}
     ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
       O.has_type R.program (.Env [] (append_env bs [])) v U = true := by
   rcases hpt with htot | hpt
-  · obtain ⟨ps', b, hmi, happ⟩ := unintEvalAt_apply hO hTW (.PiType ps U) hv
+  · obtain ⟨ps', b, _, _, hmi, happ⟩ := unintEvalAt_apply hO hTW (.PiType ps U) hv
     have hrr := (interps_at hit hfd hmi).2.2 htot
     obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids ps) vs (by
       rw [hargs.length_eq, param_types_len, Inox.Simplified.param_ids_length])
@@ -723,7 +723,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       rkFix_ok (P := R.program) (fun h => by
         obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
         exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
-    obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hCC hD hQ hM hK hDk hts'
+    obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hit hCC hD hQ hM hK hDk hts'
       hsorts' (fun T hT hdd t A hs hty => by
         have h := (hsorts T hT).2
         simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some, deepSort,

@@ -400,6 +400,8 @@ def ctorSortP (cs : List Constructor) (c : Id) : Option Id :=
     | .Ok (.Constructor _ s _) => some s
     | _ => none
 
+deriving instance DecidableEq for Callee
+
 /-- The instance of the function or uninterpreted function `g` at the type arguments `tps`, with the types of its
 parameters and of its result. -/
 def findInst (GT : List (Callee × List Ty × List Ty × Ty)) (g : Callee) (tps : List Ty) :
@@ -888,7 +890,17 @@ theorem eval_unint_eq {O : Oracle} {P : Program} {n : Int} {tys : List TypeBindi
       | .OutOfFuel => .OutOfFuel := by
   cases P
   rw [eval]
-  split <;> simp_all only [unintCall, env_types, progInterps, dite_eq_ite]
+  split
+  · next xs hxs =>
+    simp only [hxs, unintCall, env_types, progInterps, dite_eq_ite]
+    split
+    · rfl
+    · split
+      · next i hi => obtain ⟨_, _, _, _, _, _⟩ := i; simp only [hi]; rfl
+      · next hi => simp only [hi]
+      · next hi => simp only [hi]
+  · next hxs => simp only [hxs]
+  · next hxs => simp only [hxs]
 
 theorem eval_unintCall {O : Oracle} {P : Program} {n : Int} {tys : List TypeBinding}
     {vs : List Binding} {f : Id} {tps : List Ty} {args : List Expr} {xs : List Value}
@@ -2434,7 +2446,6 @@ theorem tr_unint_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GT
           exact ⟨h1, h2⟩⟩ r hr
       rw [hqe, erase_erase] at hrr
       refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
-      dsimp only
       rw [ite_eq_right (by omega), hbs']
       exact hN (m - 1) (by omega)
     · cases hr

@@ -939,7 +939,7 @@ theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.Typ
   simp only at h ⊢
   rcases hl : lookup_interpretation is u [] with i | _ | _ <;> simp only [hl] at h <;>
     try cases h
-  obtain ⟨_, _, ps, b⟩ := i
+  obtain ⟨_, _, ps, _, _, b⟩ := i
   simp only at h ⊢
   rcases hb : bind_all ps vs with bs | _ | _ <;> simp only [hb] at h <;> try cases h
   exact Inox.Truth.feval_sound_guarded hO hTW h
@@ -959,7 +959,7 @@ theorem unintSem_det {O : Oracle} (hO : O.Sound) {Ps : Program} {n m : Int} {u :
   simp only at h1 h2
   rcases hl : lookup_interpretation is u [] with i | _ | _ <;> simp only [hl] at h1 h2 <;>
     try cases h1
-  obtain ⟨_, _, ps, b⟩ := i
+  obtain ⟨_, _, ps, _, _, b⟩ := i
   simp only at h1 h2
   rcases hb : bind_all ps vs with bs | _ | _ <;> simp only [hb] at h1 h2 <;> try cases h1
   have := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [h2]; simp) (n := n - 1) (m := m - 1)
@@ -1169,27 +1169,30 @@ end
 /-- What `lamWfB` checks. -/
 def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   lamClosedIn (Γ.map Prod.fst) [] e = true ∧
-    ∃ gt, instances_ok R.program gt gt = true ∧ tcE R.ctors R.sorts (instL gt) []
+    ∃ gt, InstsOf R gt gt ∧ tcE R.ctors R.sorts (instL gt) []
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
-      (ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
+      (ByResults.on → instances_ok R.program gt gt = true ∧
+        sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
 
 /-- Where the classes go by results, an expression of `LamWf` has the same results in environments of
 values of one class. -/
 theorem evalSame_of_lamWf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true)
+    {gt : List Instance}
     (hT : tcE R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e =
       some (erase T))
-    (hs : ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
+    (hs : ByResults.on → instances_ok R.program gt gt = true ∧
+      sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
     (on : ByResults.on) :
     EvalSame O R.program (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e (erase T) :=
-  evalSame_of_check on hO hTW ((hR on).adm _) (gtOk_of_instances_ok hgt) hT (hs on)
+  evalSame_of_check on hO hTW ((hR on).adm _) (gtOk_of_instances_ok (hs on).1) hT (hs on).2
 
 theorem lamWfB_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : lamWfB R Γ e T = true) : LamWf R Γ e T := by
   simp only [lamWfB, Bool.and_eq_true] at h
   obtain ⟨⟨hc, hs⟩, h⟩ := h
-  refine ⟨hc, _, lamGt_ok R e, ?_, fun on => (sameB_defs _ _).trans (by simpa [on] using hs)⟩
+  refine ⟨hc, _, lamGtU_ok R e, ?_, fun on => ⟨by rw [lamGtU_of_on on]; exact lamGt_ok R e,
+    (sameB_defs _ _).trans (by simpa [on] using hs)⟩⟩
   split at h
   · next U hU => rw [hU, (ebeq_iff_r (erase_erase T)).mp h]
   · cases h

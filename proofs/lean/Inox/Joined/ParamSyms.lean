@@ -9,6 +9,7 @@ public import Inox.Joined.Foralls
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamGuards
 public import Inox.Joined.ParamTyping
+public import Inox.Joined.UnintInstances
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -150,6 +151,7 @@ the types of the parameters without their contracts, and where they are all `tru
 are of the types of the parameters: also function values, whose contracts the strict meaning of the
 symbols decides (`Link.opn`). -/
 theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
     {L : Link} {G : Graph} {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true)
@@ -197,7 +199,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
       have hfv : L.fnPar R T = true → L.argTyped R (erase T) = true → ∀ E,
           O.has_type R.program (.Env [] E) v (erase T) = true := fun h1 h2 E =>
         hv.2 (fnPar_isFnTy h1) h2 E
-      obtain ⟨gs, hgs, hrest⟩ := params_of_syms hO hTW hC hD hQ hM hK hDk h2
+      obtain ⟨gs, hgs, hrest⟩ := params_of_syms hO hTW hit hC hD hQ hM hK hDk h2
         (fun U hU => hA U (List.mem_cons_of_mem _ hU))
         (fun U hU => hE U (List.mem_cons_of_mem _ hU)) hvs hks
         fun t ht => hG t (List.mem_cons_of_mem _ ht)
@@ -233,9 +235,10 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           have hop := hop (by
             obtain ⟨g1, hg1⟩ := Option.isSome_iff_exists.mp hg0
             rw [hfU]; exact isFnTy_of_graph hg1)
+          obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (fun _ => instsOf_ok hO hTW hit) hct
           exact param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-            hC (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
+            hC hgt hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
             (fun h => by rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
         · have hcs := hA T List.mem_cons_self hdt hn
           simp only [Link.decTy, Bool.and_eq_true] at hdt
@@ -265,9 +268,10 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           have tv : TCV O R.program (erase T) v := erase_erase T ▸ hv.1.2
           rw [Link.parKind, paramKind_argK (by rw [isFnTy_erase_eq]; exact hfn),
             LK.eqB_eq _ _ hke] at hk
+          obtain ⟨gt, hgt, hdo⟩ := deepOk_tyGtU (fun _ => instsOf_ok hO hTW hit) hdo
           exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-            hC hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
+            hC hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
             (hasTyFieldsB_ok hTf) hTo hfn hg hN hnd hqA hFA hrA hty tv
             (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs

@@ -689,7 +689,7 @@ theorem firstOrder_consts [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
-    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, ⟨hcsc, -⟩⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hcsc⟩, -⟩,
     -⟩, -⟩, -⟩, ⟨-, -⟩⟩, ⟨-, -⟩, -⟩ := hlink
   exact hcsc
 

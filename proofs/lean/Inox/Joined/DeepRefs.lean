@@ -88,7 +88,7 @@ def symFnRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig
         | [A] =>
           if decide (h = .UConst (nm s.name) (s.toDef D).ty) && !s.prop && !L.opn R g &&
               (fnTyGraph (L.cg R) T).isSome &&
-              ctOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T then
+              ctOk R.ctors R.sorts (instL (tyGtU R T)) R.total (!R.extEq) T then
             match V.vals A z with
             | some N => (ways z (argK L.τ (L.ds R) (L.cg R) (erase T)) (erase T) A).filterMap
               fun (G, k) => if symKind k0 k && L.fnKindOk R T k then
@@ -240,7 +240,7 @@ theorem freeRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) (hS : SigOk (dataOf r) (sigsR r))
     (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {M : SmtModel}
@@ -319,15 +319,16 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
     rkFix_ok (P := R.program) (fun h => by
       obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
       exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
+  obtain ⟨gt, hgt, hdo⟩ := deepOk_tyGtU (fun _ => instsOf_ok hO hTW hit) hdo
   have hT := param_typed_deep (s := L.mngC O (linkCd O R.program) R s.name) hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-    (classCodes_chain hO.toSoundRest) hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
+    (classCodes_chain hO.toSoundRest) hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
     (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
 /-- The typings of `symFnRefs` hold. -/
 theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) {M : SmtModel}
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M)
@@ -385,9 +386,10 @@ theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.So
   rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
     (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
   · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
+  obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (fun _ => instsOf_ok hO hTW hit) hct
   have hT := param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-    (classCodes_chain hO.toSoundRest) (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg hkT hvT hvk
+    (classCodes_chain hO.toSoundRest) hgt hks (totalFns_program R ▸ hct) hg hkT hvT hvk
     (fun h => by rw [hname, show (L.mngC O (linkCd O R.program) R g).opn = L.opn R g from rfl, hop] at h; cases h) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 

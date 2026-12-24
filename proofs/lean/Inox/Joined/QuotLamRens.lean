@@ -54,7 +54,8 @@ theorem lamWf_closed {c : Id} {ps : List Param} {b : Expr} {T : Ty}
 /-- The closures of a lambda that type checks in the context of a constant of no captured variables,
 where no type is bound or it names no type parameter, are function values of its type, of the code of its
 closure in the empty environment. -/
-theorem lamWf_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) {c : Id}
+theorem lamWf_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) {c : Id}
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
     (hwf : LamWf R (L.laCtx R c []) (.Lambda ps b) (.FunctionType Ts U))
     {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams (.Lambda ps b)) (vs : List Binding) :
@@ -65,7 +66,7 @@ theorem lamWf_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pro
         linkCd O R.program (.FunctionType Ts U) (lamClo ps b [] []) := by
   have hev : ∀ tys vs, eval O R.program true 0 (.Env tys vs) (.Lambda ps b) =
       .Ok (lamClo ps b tys vs) := fun _ _ => by simp only [eval]
-  obtain ⟨hf, m, v', hv', hcd⟩ := lamWf_val (vs2 := []) hO hTW (fun on => absurd on off) hwf
+  obtain ⟨hf, m, v', hv', hcd⟩ := lamWf_val (vs2 := []) hO hTW hit (fun on => absurd on off) hwf
     (fun p hp => by simp [Link.laCtx] at hp) (fun x T hx => by simp [Link.laCtx, ibVarTy] at hx)
     hty (hev tys vs)
   simp only [eval, Result.Ok.injEq] at hv'
@@ -82,6 +83,7 @@ query may name by codes and that captures nothing, and its closures are function
 the dispatcher of the constant, where no type is bound or it names no type parameter, of the code of the closure of the lambda of the constant in the empty
 environment. -/
 theorem lamRen_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (h : lamsClosed R r L = true) {c : Id} {ps0 ps : List Param} {b0 b : Expr} {g : Id}
     (hg : L.lc.lookup c = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
     {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams (.Lambda ps b)) (vs : List Binding) :
@@ -100,7 +102,7 @@ theorem lamRen_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pr
   rw [hla] at hwf0
   rcases hr with he | hmr
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-    obtain ⟨hf, hcd⟩ := lamWf_code off hO hTW hwf0 hty vs
+    obtain ⟨hf, hcd⟩ := lamWf_code off hO hTW hit hwf0 hty vs
     exact ⟨Ts, U, hT, hf, hcd, lamWf_closed hwf0, hcodes0, hwf0⟩
   · obtain ⟨hrc, hcodes, -⟩ := hlr _ hmr
     have hl : (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)) = some (ps0, b0, g) := by
@@ -110,9 +112,9 @@ theorem lamRen_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pr
       have := hT.symm.trans hT1
       simpa using this
     rw [hla] at hwf
-    obtain ⟨hf, hcd⟩ := lamWf_code off hO hTW hwf hty vs
-    obtain ⟨hf1, -⟩ := lamWf_code off hO hTW hwf (.inl rfl) []
-    obtain ⟨hf0, -⟩ := lamWf_code off hO hTW hwf0 (.inl rfl) []
+    obtain ⟨hf, hcd⟩ := lamWf_code off hO hTW hit hwf hty vs
+    obtain ⟨hf1, -⟩ := lamWf_code off hO hTW hit hwf (.inl rfl) []
+    obtain ⟨hf0, -⟩ := lamWf_code off hO hTW hit hwf0 (.inl rfl) []
     refine ⟨Ts, U, hT, hf, hcd.trans ?_, lamWf_closed hwf, hcodes, hwf⟩
     have hev : Inox.Equivalent.EV (lamClo ps b [] []) (lamClo ps0 b0 [] []) := by
       simp only [lamClo, capture_nil]

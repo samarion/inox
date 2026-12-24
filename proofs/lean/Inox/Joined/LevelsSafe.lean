@@ -127,7 +127,7 @@ theorem callsFix_mem (below : Option (List (Id × Ty) → Parts)) : ∀ (n : Nat
 def LvOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : List (List Id) → Prop
   | [] => True
   | S :: L => (∀ g ∈ S, bodiesOk P GT (mkParts P GT S (belowOf P GT L)) g = true ∧
-      g ∈ GT.map (·.1)) ∧ LvOk P GT L
+      g ∈ calledFns GT) ∧ LvOk P GT L
 
 theorem lvOk_levelFns : ∀ k, LvOk P GT (levelFns P GT k)
   | 0 => by
@@ -154,9 +154,9 @@ theorem lv_body_noAsm {Lb : List (List Id)} :
     simp only [List.flatten_cons, List.mem_append] at hg
     rcases hg with hg | hg
     · obtain ⟨hbo, hm⟩ := hL.1 g hg
-      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hm
+      obtain ⟨q, hq, hqg⟩ := mem_calledFns hm
       have := List.all_eq_true.mp hbo q hq
-      simp only [bne_self_eq_false, Bool.false_or, hf] at this
+      simp only [hqg, bne_self_eq_false, Bool.false_or, hf] at this
       rw [← partsAt_cons] at this
       exact partsAt_noAsm (S :: L) hsub _ _ _ this
     · exact lv_body_noAsm L hL.2 (fun S' hS' => hsub S' (.tail _ hS')) g hg hf
@@ -185,7 +185,7 @@ theorem safeIn_lvSafe (k : Nat) :
       split at h1
       · exact noAsm_mono hle h1
       · rfl
-  · obtain ⟨f, _, _, b⟩ := i
+  · obtain ⟨f, _, _, _, _, b⟩ := i
     have h1 := hA.1.2 _ hi
     simp only [Bool.or_eq_true, Bool.not_eq_true'] at h1 ⊢
     exact h1.imp id (noAsm_mono hle)

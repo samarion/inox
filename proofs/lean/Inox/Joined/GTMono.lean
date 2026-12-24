@@ -191,9 +191,6 @@ theorem tcE_mono_of {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hA : I
   | .Forall x0 x1, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
     exact ite_mono (ctxVars_mono hC) h
-  | .UninterpretedCall x0 x1 x2, Γ, Γ', hC, T, h => by
-    simp only [tcE] at h ⊢
-    mfin
   | .Error, Γ, Γ', hC, T, h => by
     simp only [tcE] at h ⊢
     mfin

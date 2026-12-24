@@ -175,7 +175,7 @@ def builtAt (g : Id) : Option BuiltSig :=
             tparams.length == θ.length &&
             xs.length == ks.length && s.params.length == ks.length && decide (zs ++ ps).Nodup && decide xs.Nodup &&
             (ks.all (repKind (typedInsts R L es).contains) && ks.all (setTags L.srt (L.instTargs R))) &&
-            (repKind (boolSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) &&
+            (repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) &&
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && closedTys Ts && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             closedTy (Inox.Lowered.tyAt Θ ret) && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&

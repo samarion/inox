@@ -141,7 +141,7 @@ theorem scong_UninterpretedCall {g : Id} {tps : List Ty} {as as' : List Expr} (h
     obtain ⟨e2, hm⟩ := lookup_interpretation_norm (f := f) e1
     simp only [normP, e2]
     cases i with
-    | Interpretation _ _ params body =>
+    | Interpretation _ _ params _ _ body =>
       simp only [normI] at h ⊢
       rcases e3 : bind_all params ws with bs | _ | _ <;> simp only [e3] at h <;> try cases h
       have gb : Good body := hP.2 _ hm

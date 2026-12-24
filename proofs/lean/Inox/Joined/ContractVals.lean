@@ -47,18 +47,29 @@ def contractAtOk (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
     (ebeqs (erase_all Ts) Ts && Ts.all fun T => typedTy R.ctors R.sorts T && noFun T) &&
     decide (d.tparams.length = θ.length) && contractOk R d θ
 
+/-- The uninterpreted functions of the input without type parameters that have values at arguments of the
+types of their parameters, as a total function has at arguments whose types say so (`unintTy`), with these
+types. -/
+def unintVals (R : InputRead) : List (Callee × List Ty × List Ty) :=
+  R.unintTys.filterMap fun
+    | (f, [], T) => match erase T with
+      | .FunctionType Ts _ => if (unintTy R f Ts).isSome then some (.Uninterpreted f, [], Ts) else none
+      | _ => none
+    | _ => none
+
 /-- The functions of the input that have values at arguments of the types of their parameters, by their
-contracts, with their type arguments, those of `insts`, and these types. -/
-def contractVals (R : InputRead) (insts : Id → List (List Ty)) : List (Id × List Ty × List Ty) :=
-  if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
+contracts, with their type arguments, those of `insts`, and these types, and its uninterpreted functions
+that do (`unintVals`). -/
+def contractVals (R : InputRead) (insts : Id → List (List Ty)) : List (Callee × List Ty × List Ty) :=
+  (if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
     if contractAtOk R d θ then
-      some (d.f, θ, (param_types d.ps).map (atTy (bind_types d.tparams θ [])))
+      some (.Defined d.f, θ, (param_types d.ps).map (atTy (bind_types d.tparams θ [])))
     else none
-  else []
+  else []) ++ unintVals R
 
 /-- The functions of `contractVals` whose results are of types without refinements that mention no
 variables, with these types. -/
-def contractTys (R : InputRead) (insts : Id → List (List Ty)) : List (Callee × List Ty × List Ty × Ty) :=
+def contractTys (R : InputRead) (insts : Id → List (List Ty)) : List (Id × List Ty × List Ty × Ty) :=
   if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
     let tenv := bind_types d.tparams θ []
     if contractAtOk R d θ && sameClosed tenv d.U (atTy tenv d.U) then
@@ -110,12 +121,37 @@ theorem contractAt_call [FunTyping] (hO : O.Sound) (hTW : O.TypingWF R.program)
   rw [eval, eval_list_vars (bind_lookups hnd hbs)] at hev
   exact ⟨n, a, hev, hty⟩
 
+/-- The uninterpreted functions of `unintVals` have values at arguments of its types. -/
+theorem unintVals_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.InterpsTyped O) :
+    CallsV O R.program (unintVals R) := by
+  intro q hq xs hxs
+  obtain ⟨⟨f, tps, T⟩, -, hq⟩ := List.mem_filterMap.mp hq
+  dsimp only at hq
+  split at hq
+  swap
+  · cases hq
+  next f' T' he =>
+  cases he
+  split at hq
+  swap
+  · cases hq
+  next Ts U hT =>
+  split at hq
+  swap
+  · cases hq
+  next hs =>
+  cases hq
+  obtain ⟨V, hV⟩ := Option.isSome_iff_exists.mp hs
+  obtain ⟨n, v, hv, -⟩ := unint_tcv hO hTW hC hV hxs
+  refine ⟨n, v, ?_⟩
+  simp only [calleeCall, hO.resolve_all, erase_all]
+  simpa only [unintSem, unintCall, InputRead.program, progInterps] using hv
+
 /-- The functions of `contractVals` have values at arguments of its types. -/
 theorem contractVals_ok [FunTyping] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hC : R.InterpsTyped O) (insts : Id → List (List Ty)) :
     CallsV O R.program (contractVals R insts) := by
-  intro q hq xs hxs
-  unfold contractVals at hq
+  refine callsV_append (fun q hq xs hxs => ?_) (unintVals_ok hO hTW hC)
   split at hq
   swap
   · cases hq

@@ -561,6 +561,7 @@ theorem sim_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P 
     exact Sim.pred (H GT _ _ _ _ _ ⟨hGT, tyAgree_zip_erase (by rw [hq2]; exact hag tparams), hE', hE⟩
       body body _ hok hB (.inl rfl))
 
+omit hO in
 /-- A call of an uninterpreted function at an instance of `GT` on related values. -/
 theorem sim_unint {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Uninterpreted f) tps = some (Ts, U))

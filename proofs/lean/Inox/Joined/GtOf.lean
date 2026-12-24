@@ -83,11 +83,15 @@ def tcCallsP (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) 
 end
 
 /-- The instance of the function `g` at the type arguments `tps`, from its declared types, as
-`instances-ok` takes them (`esubst`). The declarations of the program have no types for its
-uninterpreted functions. -/
-def tcInstOf (fs : List FunDef) (g : Callee) (tps : List Ty) : Option ((Callee × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
+`instances-ok` takes them (`esubst`). Those of an uninterpreted function without type parameters are the
+types that `us` gives it, and it has no body to read. -/
+def tcInstOf (us : List (Id × List Id × Ty)) (fs : List FunDef) (g : Callee) (tps : List Ty) : Option ((Callee × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
   match g with
-  | .Uninterpreted _ => none
+  | .Uninterpreted f => match us.find? fun (h, tparams, _) => h == f && tparams.isEmpty with
+    | some (_, _, T) => match erase T with
+      | .FunctionType Ts U => if tps.isEmpty then some ((g, [], Ts, U), .UnitLiteral, []) else none
+      | _ => none
+    | none => none
   | .Defined f => match lookup_fun fs f with
   | .Ok (.FunDef _ tparams _ pts r body) =>
     let σ := tparams.zip tps
@@ -96,23 +100,30 @@ def tcInstOf (fs : List FunDef) (g : Callee) (tps : List Ty) : Option ((Callee �
   | _ => none
 
 /-- `k` rounds of adding the instances of the calls of the bodies of the instances. -/
-def tcInstIter (fs : List FunDef) (cs : List Constructor)
+def tcInstIter (us : List (Id × List Id × Ty)) (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) : Nat → List (Callee × List Ty × List Ty × Ty) → List (Callee × List Ty) →
     List (Callee × List Ty × List Ty × Ty)
   | 0, GT, _ => GT
   | k + 1, GT, todo =>
     let new := todo.filter fun (g, tps) => !GT.any fun q => q.1 == g && Inox.Lowered.tysEqB q.2.1 tps
-    let insts := new.filterMap fun (g, tps) => tcInstOf fs g tps
+    let insts := new.filterMap fun (g, tps) => tcInstOf us fs g tps
     if insts.isEmpty then GT
-    else tcInstIter fs cs ss k (GT ++ insts.map (·.1))
+    else tcInstIter us fs cs ss k (GT ++ insts.map (·.1))
       (insts.flatMap fun (_, body, σ) => tcCallsE cs ss σ body)
 
+/-- `us` gives the uninterpreted function `f`, without type parameters, the types `ts` of parameters and
+the type `u` of the result, without refinements. -/
+def declaredBy (us : List (Id × List Id × Ty)) (f : Id) (tps ts : List Ty) (u : Ty) : Bool :=
+  tps.isEmpty && us.any fun (g, tparams, T) =>
+    g == f && tparams.isEmpty && ebeq (erase T) (.FunctionType ts u)
+
 /-- The instance `q` is of a function of the program at its declared types, and its body type checks
-at its result type, given the instances `GT`. -/
-def tcGtOne (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
+at its result type, given the instances `GT`; or it is of an uninterpreted function, at the types that
+`us` gives it. -/
+def tcGtOne (us : List (Id × List Id × Ty)) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     (GT : List (Callee × List Ty × List Ty × Ty)) (q : Callee × List Ty × List Ty × Ty) : Bool :=
   match q.1 with
-  | .Uninterpreted _ => false
+  | .Uninterpreted f => declaredBy us f q.2.1 q.2.2.1 q.2.2.2
   | .Defined g => match lookup_fun fs g with
   | .Ok (.FunDef _ tparams ids pts r body) =>
     let s := esubst fun x => (tparams.zip q.2.1).lookup x
@@ -125,19 +136,19 @@ def tcGtOne (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
 
 /-- The instances of `GT` whose bodies type check, given those that are kept: those that don't are
 removed, `n` times. -/
-def tcGtKeep (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) :
+def tcGtKeep (us : List (Id × List Id × Ty)) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) :
     Nat → List (Callee × List Ty × List Ty × Ty) → List (Callee × List Ty × List Ty × Ty)
   | 0, _ => []
-  | n + 1, GT => if GT.all (tcGtOne fs cs ss GT) then GT
-    else tcGtKeep fs cs ss n (GT.filter (tcGtOne fs cs ss GT))
+  | n + 1, GT => if GT.all (tcGtOne us fs cs ss GT) then GT
+    else tcGtKeep us fs cs ss n (GT.filter (tcGtOne us fs cs ss GT))
 
 theorem tcGtOne_ok {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    (h : GT.all (tcGtOne (progFuns P) (pCs P) (pSs P) GT) = true) : GTOk P GT := by
+    (h : GT.all (tcGtOne [] (progFuns P) (pCs P) (pSs P) GT) = true) : GTOk P GT := by
   intro q hq
   have := List.all_eq_true.mp h q hq
   unfold tcGtOne at this
   split at this
-  · cases this
+  · simp [declaredBy] at this
   rename_i g hg
   split at this
   rotate_left
@@ -153,14 +164,20 @@ theorem tcGtOne_ok {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)
     exact hU
   · cases hty
 
-/-- The instances that `b` calls and that these call, whose bodies type check. -/
-def gtOf (fs : List FunDef) (cs : List Constructor)
+/-- The instances that `b` calls and that these call, whose bodies type check, where uninterpreted
+functions are of the types that `us` gives them. -/
+def gtOfU (us : List (Id × List Id × Ty)) (fs : List FunDef) (cs : List Constructor)
     (ss : List ADTSort) (b : Expr) : List (Callee × List Ty × List Ty × Ty) :=
-  let GT := tcInstIter fs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
-  tcGtKeep fs cs ss (GT.length + 1) GT
+  let GT := tcInstIter us fs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
+  tcGtKeep us fs cs ss (GT.length + 1) GT
+
+/-- The instances of functions of the program that `b` calls and that these call, whose bodies type
+check. -/
+def gtOf (fs : List FunDef) (cs : List Constructor)
+    (ss : List ADTSort) (b : Expr) : List (Callee × List Ty × List Ty × Ty) := gtOfU [] fs cs ss b
 
 theorem tcGtKeep_ok {P : Program} : ∀ (n : Nat) (GT : List (Callee × List Ty × List Ty × Ty)),
-    GTOk P (tcGtKeep (progFuns P) (pCs P) (pSs P) n GT)
+    GTOk P (tcGtKeep [] (progFuns P) (pCs P) (pSs P) n GT)
   | 0, _ => gtOk_nil
   | n + 1, GT => by
     unfold tcGtKeep

@@ -221,7 +221,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
 
 /-- The functions of `W`, at the type arguments that it gives, have only values of its type at every
 argument of the types that it gives, as Inox types them. -/
-def CallsT (O : Oracle) (P : Program) (W : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+def CallsT (O : Oracle) (P : Program) (W : List (Id × List Ty × List Ty × Ty)) : Prop :=
   ∀ q ∈ W, ∀ xs, TCVL O P q.2.2.1 xs → ∀ n r, call O P true n q.1 q.2.1 [] xs = .Ok r →
     TypedV O P q.2.2.2 r
 
@@ -233,7 +233,7 @@ def VarsT (O : Oracle) (P : Program) (D : List (Id × Ty)) (vs : List Binding) :
 functions of `W` have values and those of `V` have values of their types, and the variables of `D` are of
 theirs: `U` holds no function values, or the function values that it holds are of lambdas whose bodies
 have values, of `D` or of calls of `V`. -/
-def typedAs (W : List (Id × List Ty × List Ty)) (V : List (Callee × List Ty × List Ty × Ty))
+def typedAs (W : List (Callee × List Ty × List Ty)) (V : List (Id × List Ty × List Ty × Ty))
     (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     (GT : List (Callee × List Ty × List Ty × Ty)) :
     Nat → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → List (Id × Ty) → Expr → Ty → Bool
@@ -275,7 +275,7 @@ theorem varsT_bind {O : Oracle} {P : Program} {D : List (Id × Ty)} {vs bs : Lis
 
 /-- Type-checked operands have values of type-checked closures. -/
 theorem tcvl_of_evals {O : Oracle} (hO : O.Sound) {P : Program}
-    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {σ Γ : List (Id × Ty)}
     {tys : List TypeBinding} (hag : TyAgree σ tys) {vs : List Binding} (hΓ : CtxV O P Γ vs) {m : Int} :
     ∀ {es : List Expr} {Ts : List Ty} {xs : List Value}, (∀ e ∈ es, CtxBound Γ vs e) →
       tcL (pCs P) (pSs P) GT σ Γ es = some Ts → eval_list O P true m (.Env tys vs) es = .Ok xs →
@@ -289,16 +289,16 @@ theorem tcvl_of_evals {O : Oracle} (hO : O.Sound) {P : Program}
     · next T Ts' h1 h2 =>
       cases ht
       obtain ⟨x, xs, hx, hxs, rfl⟩ := evals_cons.1 h
-      have := tcv_eval hO.toSoundRest (evalOk_of_sound hO).call m GT hGT σ Γ e T tys vs h1 hΓ
-        (hB e (.head _)) hag x hx
+      have := tcv_eval_sub hO.toSoundRest (evalOk_of_sound hO).call m hGT h1 hΓ
+        (hB e (.head _)) hag hx
       exact .cons (by rwa [tcE_erased' h1] at this)
         (tcvl_of_evals hO hGT hag hΓ (fun a ha => hB a (.tail _ ha)) h2 hxs)
     · cases ht
 
 section
 variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} (hTW : O.TypingWF P)
-  {W : List (Id × List Ty × List Ty)} (hW : CallsV O P W)
-  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+  {W : List (Callee × List Ty × List Ty)} (hW : CallsV O P W)
+  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
 include hO hRsp hTW hW hGT
 
 omit hRsp hTW in
@@ -383,7 +383,7 @@ theorem typed_lam_in {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
 
 /-- The value of an expression of `typedAs` is of its type as Inox types it, where the closures that it
 holds are ones that the typings need (`Oracle.AdmitNeed`). -/
-theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O P V) :
+theorem typedAs_sound {V : List (Id × List Ty × List Ty × Ty)} (hV : CallsT O P V) :
     ∀ (n : Nat) {σ : List (Id × Ty)} (_ : TyAgree σ [])
       (F : List (Id × List Ty)) (Γ D : List (Id × Ty)) (e : Expr) (U : Ty) (vs : List Binding),
       typedAs W V (pFs P) (pCs P) (pSs P) GT n σ F Γ D e U = true → erase U = U → CtxV O P Γ vs →
@@ -414,8 +414,8 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
       rw [eval] at hr
       split at hr
       · next w hw =>
-        have hwt := tcv_eval hO.toSoundRest (evalOk_of_sound hO).call m GT hGT σ Γ v T [] vs hT hΓ
-          (fun x hx => hB x (by simp [occurs_free, hx])) hag w hw
+        have hwt := tcv_eval_sub hO.toSoundRest (evalOk_of_sound hO).call m hGT hT hΓ
+          (fun x hx => hB x (by simp [occurs_free, hx])) hag hw
         have hb1 : bind_all [y] [w] = .Ok [.Binding y w] := by simp [bind_all]
         refine ih hag _ _ _ b U (.Binding y w :: vs) h hU (ctxV_cons hΓ y hwt)
           (CtxBound.cons (fun x hxy hx => hB x (by simp [occurs_free, hx, hxy])) T w) ?_ ?_ m r hr ht hN
@@ -472,7 +472,7 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
   termination_by n => n
 
 /-- `typedAs_sound` of a lambda, for its closure in an environment that also has other variables. -/
-theorem typedAs_clo {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O P V) (n : Nat)
+theorem typedAs_clo {V : List (Id × List Ty × List Ty × Ty)} (hV : CallsT O P V) (n : Nat)
     {σ : List (Id × Ty)} (hag : TyAgree σ []) {F : List (Id × List Ty)}
     {Γ D : List (Id × Ty)} {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding}
     (h : typedAs W V (pFs P) (pCs P) (pSs P) GT n σ F Γ D (.Lambda ps b) (.FunctionType Ts U) = true)

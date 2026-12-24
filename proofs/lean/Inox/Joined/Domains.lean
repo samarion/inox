@@ -245,7 +245,7 @@ theorem callsTyped_zero {O : Oracle} {R : InputRead} (hu : R.unintTys = []) (bs 
   induction h with
   | base h =>
     cases h with
-    | code h => obtain ⟨_, _, _, _, _, _, h, -⟩ := h; simp [hu] at h
+    | code h => obtain ⟨_, _, _, _, _, _, _, _, h, -⟩ := h; simp [hu] at h
     | var h => simp at h
   | agree _ _ ih | part _ _ ih | result _ _ _ _ ih => exact ih
 

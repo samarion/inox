@@ -2073,9 +2073,9 @@ theorem deepSymRefs_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O
     exact .inr (freeRefs_ok hO hTW hty hD hFo hL hw _ _ ht')
   rcases List.mem_append.mp ht with ht | ht
   swap
-  · exact symFnRefs_ok hO hTW hG (hM.1 1) hvals hw' _ _ _ ht
+  · exact symFnRefs_ok hO hTW hit hG (hM.1 1) hvals hw' _ _ _ ht
   rcases List.mem_append.mp ht with ht | ht
-  · exact deepRefs_ok hO hTW (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals hw' _ _ _ ht
+  · exact deepRefs_ok hO hTW hit (sigOk_of_check hD hFo hsrc'.1.1.1.2) hFo hK hG (hM.1 1) hvals hw' _ _ _ ht
   · exact builtRefs_ok (L := L) hvals hw' _ _ _ ht
 
 /-- The graph interprets each typing symbol of `depTys` by the typing of its type where the variables of

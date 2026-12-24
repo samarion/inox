@@ -289,7 +289,7 @@ variable [FunTyping] {O : Oracle} {Ps P : Program} {Cd : Vals} {K : CMap} {C : C
 
 /-- The datatypes of the quotients that the lowered program compares (`E''`): those whose equivalences
 give Booleans. -/
-def boolSorts (E E'' : Id → Bool) : Id → Bool := fun s => E s && E'' s
+def comparedSorts (E E'' : Id → Bool) : Id → Bool := fun s => E s && E'' s
 
 omit [FunTyping] in
 /-- An equivalence that gives a Boolean holds where the Boolean is true. -/
@@ -303,7 +303,7 @@ theorem eqvH_of_call (hO : O.Sound) {f : Id} {tps : List Ty} {x y : Value} {n : 
 
 /-- What `classOk_of` and `own_class` need of the lowering of the quotients: what `abs_chosen` does,
 and that the datatypes of the kinds of `E` are ones of the query. The equivalences may be predicates;
-the representations are of kinds over the datatypes of `boolSorts E E''`, whose equivalences give
+the representations are of kinds over the datatypes of `comparedSorts E E''`, whose equivalences give
 Booleans. -/
 structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Codes) (CT : DCodes)
     (E E' E'' : Id → Bool) (T : Id → List Ty) (σ nm : Id → Id) (F : Id → List Ty → Option (List Shape))
@@ -319,9 +319,9 @@ structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Co
   keys : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → keysIns E' ks = true
   /-- the representations of the quotients are of kinds over the datatypes that are compared -/
   repb : ∀ c f tps s k, sort_equality Ps c = some f → K.kinds c tps = some (s, [k]) → E s = true →
-    repKind (boolSorts E E'') k = true
+    repKind (comparedSorts E E'') k = true
   /-- the values of these kinds have shapes whose equivalences give Booleans -/
-  bools : ∀ {k : LK} {v : Value}, repKind (boolSorts E E'') k = true → Has K.kinds Cd k v →
+  bools : ∀ {k : LK} {v : Value}, repKind (comparedSorts E E'') k = true → Has K.kinds Cd k v →
     HasS O Ps F (BoolRep O Ps Rep) (kShape σ T k) v
   rep : C.rep = chosenRep O Ps F Rep
   ok : RepsOk O Ps P K.kinds Cd C.rep
@@ -340,15 +340,15 @@ theorem ClassHyps.low : LowersTo K Cd C CT E (LowTyped D nm) (PartsOk D nm) :=
   lowersTo_typed H.data H.dataOk H.kindsFn H.ctors H.inj
 
 omit [FunTyping] in
-/-- The kinds over the datatypes of `boolSorts E E''` are of quotients that the lowered program
+/-- The kinds over the datatypes of `comparedSorts E E''` are of quotients that the lowered program
 compares, and of shapes whose equivalences give Booleans. -/
-theorem ClassHyps.boolKinds : BoolKinds O Ps K.kinds Cd E E'' (boolSorts E E'') T σ F Rep :=
-  ⟨fun s h => by simp only [boolSorts, Bool.and_eq_true] at h; exact h.1,
-    fun s h => by simp only [boolSorts, Bool.and_eq_true] at h; exact h.2, H.bools⟩
+theorem ClassHyps.boolKinds : BoolKinds O Ps K.kinds Cd E E'' (comparedSorts E E'') T σ F Rep :=
+  ⟨fun s h => by simp only [comparedSorts, Bool.and_eq_true] at h; exact h.1,
+    fun s h => by simp only [comparedSorts, Bool.and_eq_true] at h; exact h.2, H.bools⟩
 
 /-- Two values of a kind whose equality is kept are equal where they are lowered to the same SMT value of
 a type without function values, and only there. -/
-theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind (boolSorts E E'') k = true)
+theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind (comparedSorts E E'') k = true)
     {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
     {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
@@ -368,7 +368,7 @@ theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind (bool
 
 omit [FunTyping] in
 /-- `veq_low` of what `ClassHyps` says. -/
-theorem ClassHyps.veq_low {k : LK} (hm : keysIn E' k = true) (hk : repKind (boolSorts E E'') k = true)
+theorem ClassHyps.veq_low {k : LK} (hm : keysIn E' k = true) (hk : repKind (comparedSorts E E'') k = true)
     {x y x' : Value} (hx : Has K.kinds Cd k x) (hy : Has K.kinds Cd k y) (h : VK K C k x x' CT) :
     Veq O Ps x y true ↔ VK K C k y x' CT :=
   Inox.Lowered.veq_low H.sound H.kinds H.reps H.laws H.boolKinds H.kindsFn H.ctors H.inj H.rep H.ok H.keeps

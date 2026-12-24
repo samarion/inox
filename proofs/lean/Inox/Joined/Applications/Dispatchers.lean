@@ -873,6 +873,7 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
 
 /-- The value of an expression of `opTyped` is of the type, and its closures are type checked. -/
 theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (hR : ByResults.on → ResultsOk O R.program)
     {L : Link} {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
@@ -886,8 +887,9 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   rotate_left
   · cases h
   next T hT =>
+  obtain ⟨gt, hgt, hT, hgo⟩ := tcE_lamGtU (fun _ => instsOf_ok hO hTW hit) hT
   have he : T = erase U := (ebeq_iff_r (erase_erase _)).mp h
-  have hGT := gtOk_of_instances_ok (lamGt_ok R a)
+  have hGT := gtOk_of_instances_ok hgt
   have h0 := Inox.Truth.feval_sound_guarded hO hTW hv
   have hv' := h0
   rw [← Inox.Semantics.eval_with_answer] at hv'
@@ -899,6 +901,7 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   have hB : CtxBound (opCtx R L Γ Δ a) vars (.Lambda [] a) := fun x hx =>
     opCtx_bound hE hΔ hfv x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
   have hE' := opCtx_same hE hΔ hs
+  cases hgo on
   simp only [opSame, Bool.and_eq_true] at hs
   replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
   obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW ((hR on).adm _) hGT hT hs.2).nil hGT hT
@@ -911,6 +914,7 @@ codes of function values at the type of their kind, and at the other kinds the v
 lowered to (`XRel`). The closures of the query that `fnVarOk` names have the parameters `fnParams`
 (`hCan`), and the ordinary lowering is sound (`hLow`). -/
 theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (hR : ByResults.on → ResultsOk O R.program)
     {L : Link} {all : Bool} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {G : Graph} {Pq : Program} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -942,7 +946,7 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.
   · next g n =>
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
     obtain ⟨⟨-, hsh⟩, ⟨⟨harr, hext⟩, hqf⟩, hty⟩ := hk
-    have hfp := opTyped_tcv hO hTW hR hE hΔ hty hv
+    have hfp := opTyped_tcv hO hTW hit hR hE hΔ hty hv
     refine .inl ⟨rfl, ?_, (relK_of_funPlain (L := L) (k := .fn g n) hO hTW (fun on => (hR on).told)
       rfl hext ⟨harr, hfp.1⟩ hfp).2⟩
     obtain ⟨ps, b, e, rfl⟩ := funPlain_closure (O := O) (R := R) ⟨harr, hfp.1⟩
@@ -957,11 +961,11 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.
   · next g =>
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
     exact .inl ⟨rfl, relK_of_vk hO hTW hk.1.1.2 (by simpa using hk.1.2) (fun on => (hR on).told) hk.1.1.1
-      (opTyped_tcv hO hTW hR hE hΔ hk.2 hv) hvk⟩
+      (opTyped_tcv hO hTW hit hR hE hΔ hk.2 hv) hvk⟩
   · next h1 h2 =>
     simp only [Bool.and_eq_true, Option.any_eq_true] at hk
     obtain ⟨-, U, hU, hx, hty⟩ := hk
-    refine .inr ⟨?_, U, hU, hx, opTyped_tcv hO hTW hR hE hΔ hty hv, hh, hvk⟩
+    refine .inr ⟨?_, U, hU, hx, opTyped_tcv hO hTW hit hR hE hΔ hty hv, hh, hvk⟩
     cases k <;> first | rfl | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
 
 /-- Where the function that the applications of the function values of a code call has a value of
@@ -1239,7 +1243,7 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     rw [hθs, Option.getD_none] at hθ
     subst hθ
     obtain ⟨rfl, -⟩ := htp0 hθs
-    obtain ⟨ps0, b0, hmi0⟩ := hit.2.1 (L.fn f) _ hfm
+    obtain ⟨ps0, b0, _, _, hmi0⟩ := hit.2.1 (L.fn f) _ hfm
     obtain ⟨i0, hl⟩ := lookup_interpretation_some hmi0
     exact hw _ hl
   have hun (hn : L.θs.lookup f ≠ none) (hw : interpAt R (L.fn f) θ = stuckV R.ctors R.sorts (erase (interpTy R (L.fn f) θ))) (xs : List Value) :
@@ -1255,14 +1259,14 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
   | Stuck => exact .inr ⟨hne (by simp [hl]), hun (hne (by simp [hl])) (by simp only [interpAt, hl, interpTy])⟩
   | OutOfFuel => exact .inr ⟨hne (by simp [hl]), hun (hne (by simp [hl])) (by simp only [interpAt, hl, interpTy])⟩
   | Ok i =>
-    obtain ⟨hmi, ps, b, rfl⟩ := lookup_interpretation_mem hl
+    obtain ⟨hmi, ps, b, pts, rt, rfl⟩ := lookup_interpretation_mem hl
     have hw : interpAt R (L.fn f) θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
       simp only [interpAt, hl, hty, htps]
-    obtain ⟨hft, hht, -⟩ := hit.2.2 (L.fn f) tps T hfm θ ps b hmi hlen.1
+    obtain ⟨-, hft, hht, -⟩ := hit.2.2 (L.fn f) tps T hfm θ ps b _ _ hmi hlen.1
     rw [← hw] at hft hht
     obtain ⟨_, hBj, hBw⟩ := codesAt_cd (linkCT_takes (O := O)) (O := O) (cd := cd) hdT (interpAt R (L.fn f) θ)
     refine .inl ⟨interpAt R (L.fn f) θ, _, ?_, hBj, hBw, hht,
-      ⟨L.fn f, tps, T, θ, ps, b, hfm, hmi, hlen.1, rfl, hw⟩, fun n vs r hv => ?_⟩
+      ⟨L.fn f, tps, T, θ, ps, b, _, _, hfm, hmi, hlen.1, rfl, hw⟩, fun n vs r hv => ?_⟩
     · refine codeTy_of_typed happ (funTyped_plain hO hft) fun hlo E => ?_
       rw [erase_plainTy]
       exact has_type_erase_isFn hO hTW hfn (fnOk_spec htot

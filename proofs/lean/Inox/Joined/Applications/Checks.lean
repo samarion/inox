@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.UnintInstances
 public import Inox.Joined.Applications.Calls
 public import Inox.Truth
 public import Inox.ExprEqRefl
@@ -112,20 +113,6 @@ variable whose results the query has as values of `B` (`Link.fitsAt`). The typin
 link theorem picks (`mkTyping`) types the closures that call these graphs. -/
 def linkHs (R : InputRead) (r : TermSteps) (L : Link) (_As : List Ty) (B : Ty) (h : Id) : Prop :=
   ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ L.fitsAt R r h B U = true
-
-theorem lookup_interpretation_some : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
-    {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr}, Interpretation.Interpretation f tps ps pts rt b ∈ is →
-      ∃ i, lookup_interpretation is f tps = .Ok i
-  | [], _, _, _, _, _, _, h => by cases h
-  | .Interpretation g us ps' _ _ b' :: is, f, tps, ps, _, _, b, h => by
-    rw [lookup_interpretation]
-    split
-    · exact ⟨_, rfl⟩
-    · next hne =>
-      rcases List.mem_cons.mp h with h | h
-      · simp only [Interpretation.Interpretation.injEq] at h
-        exact absurd ⟨h.1, h.2.1⟩ hne
-      · exact lookup_interpretation_some h
 
 theorem lookup_append_none {l l' : List (Id × Value)} {x : Id}
     (h : l.lookup x = none) : (l ++ l').lookup x = l'.lookup x := by
@@ -1336,14 +1323,14 @@ theorem unintEvalAt_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv
   split at hv
-  · next f0 tps0 ps' b hl =>
+  · next f0 tps0 ps' _ _ b hl =>
     obtain ⟨hmi, ps'', b', _, _, hi⟩ := lookup_interpretation_mem hl
     simp only [Interpretation.Interpretation.injEq] at hi
     obtain ⟨h1, h2, rfl, rfl, rfl, rfl⟩ := hi
     subst f0 tps0
     split at hv
     · next bs' hbs' =>
-      exact ⟨ps', b, hmi,
+      exact ⟨ps', b, _, _, hmi,
         Inox.Truth.fapply_sound_guarded hO hTW (by rw [fapply_interp hpos hbs']; exact hv)⟩
     · cases hv
     · cases hv
@@ -1400,7 +1387,7 @@ theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
           refine ⟨_, hG, ?_⟩
           have hUe := Inox.Lowered.tyEq_eq _ _ _ hU
           subst hUe
-          obtain ⟨hmi, ps', b', rfl⟩ := lookup_interpretation_mem hl
+          obtain ⟨hmi, ps', b', _, _, rfl⟩ := lookup_interpretation_mem hl
           have hit2 := (interps_at hit hfd hmi).2.1
           rw [interpTy_at hfd, interpAt_at hfd hl]
           simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
@@ -1571,7 +1558,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
           (argTys_per (O := O) hgT) hHas).2
       -- the result is typed
       have hvT : O.has_type R.program (.Env [] []) v U = true := by
-        obtain ⟨ps', b, hmi, happ⟩ := unintEvalAt_apply hO hTW T hv
+        obtain ⟨ps', b, _, _, hmi, happ⟩ := unintEvalAt_apply hO hTW T hv
         have hft := (interps_at hit hfd hmi).1
         unfold FunTyped at hft
         cases T <;> simp only [unintSigTys, reduceCtorEq, Option.some.injEq,

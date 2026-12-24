@@ -55,6 +55,7 @@ of its other names (`Link.lr`), or a lambda that is one of these where the type 
 their types. It is a function value of the type of the dispatcher, of the code of the closure of the lambda
 of `Link.lc` in the empty environment. -/
 theorem lamAt_closed (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (h : lamsClosed R r L = true) (hQ : L.quots.isNone = false) {CT : DCodes} {C : Codes} {Cd : Vals}
     {Gs : Graph} {c : Id} {ws : List Value} {v : Value}
     (hv : LamAt CT (L.sig R) C Cd Gs O R.program c ws v) :
@@ -87,7 +88,7 @@ theorem lamAt_closed (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.p
     rw [hds] at he
     simp only [letsE, List.foldr_nil, fevalA, Result.Ok.injEq] at he
     obtain ⟨Ts, U, hT, hf, hcd, hcl, hco, -⟩ :=
-      lamRen_code off hO hTW h hg (.inl rfl) (tys := []) (.inl rfl) vs
+      lamRen_code off hO hTW hit h hg (.inl rfl) (tys := []) (.inl rfl) vs
     exact ⟨ps0, b0, g, ps0, b0, [], vs, Ts, U, hg, hws0, he.symm, hco, hcl, hT, hf, hcd⟩
   obtain ⟨hlc, -, -, -⟩ := lamsClosed_spec h
   obtain ⟨g, hg, rfl⟩ := lams_closed h hl
@@ -110,16 +111,16 @@ theorem lamAt_closed (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.p
   obtain ⟨tys, vs⟩ := env
   rcases hq with ⟨hn, rfl⟩ | ⟨hi, hee, hX, hq⟩
   · simp only [fevalA, Result.Ok.injEq] at he
-    obtain ⟨Ts, U, hT, hf, hcd, hcl, hco, -⟩ := lamRen_code off hO hTW h hg hr (tys := tys) (.inr hn) vs
+    obtain ⟨Ts, U, hT, hf, hcd, hcl, hco, -⟩ := lamRen_code off hO hTW hit h hg hr (tys := tys) (.inr hn) vs
     exact ⟨ps0, b0, g, ps, b, tys, vs, Ts, U, hg, hws0, he.symm, hco, hcl, hT, hf, hcd⟩
   · change Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e = .Lambda ps b at hq
     obtain ⟨ps', b', rfl⟩ : ∃ ps' b', e = .Lambda ps' b' := by
       cases e <;> first | exact ⟨_, _, rfl⟩ | simp [Inox.TypeSubst.esubst] at hq
-    obtain ⟨Ts, U, hT, -, hcd, hcl, -, hwf⟩ := lamRen_code off hO hTW h hg hr (tys := []) (.inl rfl) []
+    obtain ⟨Ts, U, hT, -, hcd, hcl, -, hwf⟩ := lamRen_code off hO hTW hit h hg hr (tys := []) (.inl rfl) []
     obtain rfl : lamClo ps' b' tys vs = v := by simpa only [fevalA, Result.Ok.injEq] using he
     have hvE : eval O R.program true 0 (.Env tys vs) (.Lambda ps' b') = .Ok (lamClo ps' b' tys vs) := by
       simp only [eval]
-    obtain ⟨hf, m, v', hv', hc⟩ := lamWf_val_inst (Θ := Θ) (vs2 := []) hO hTW (fun on => absurd on off) hee hX
+    obtain ⟨hf, m, v', hv', hc⟩ := lamWf_val_inst (Θ := Θ) (vs2 := []) hO hTW hit (fun on => absurd on off) hee hX
       (hq.symm ▸ hwf) (fun p hp => by simp [Link.laCtx] at hp)
       (fun x T hx => by simp [Link.laCtx, ibVarTy] at hx) hTy hvE
     rw [hq] at hv'
@@ -170,7 +171,8 @@ theorem codesAt_of_code {CT : DCodes} {C C' : Codes} (hC : C.code = C'.code) (g 
 
 /-- **The closures of a lambda that the link names by a code have one lowering**, the code of its closure
 in the empty environment. -/
-theorem lamOne_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOne_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) (ws : List Value) :
@@ -179,7 +181,7 @@ theorem lamOne_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pr
         (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))) (linkCT O (linkCd O R.program) R L) := by
   intro u hu
   obtain ⟨ps0, b0, g', ps', b', tys, vs, Ts, U, hg', -, rfl, -, -, hT, -, hcd⟩ :=
-    lamAt_closed off hO hTW h hQ hu
+    lamAt_closed off hO hTW hit h hQ hu
   obtain ⟨rfl, rfl, rfl⟩ : ps0 = ps ∧ b0 = b ∧ g' = g := by
     have := hg'.symm.trans hg
     simpa using this
@@ -218,7 +220,8 @@ theorem lams_lc (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b : Ex
 
 /-- **The graph `lamsBy` answers the constant of a lambda of such a link with the code of its closure in
 the empty environment.** -/
-theorem lamBy_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamBy_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) (hjf : L.jf = []) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) :
@@ -237,7 +240,7 @@ theorem lamBy_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pro
       simp only [letsE, List.foldr_nil, fevalA]
   have hex : ∃ v', ∀ u, LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c [] u →
       VK (L.sig R).cmap C (.code g) u v' (linkCT O (linkCd O R.program) R L) :=
-    ⟨_, lamOne_link off hO hTW h hQ hC hg []⟩
+    ⟨_, lamOne_link off hO hTW hit h hQ hC hg []⟩
   simp only [lamBy, eq_true hex, dite_true]
   have hv := hex.choose_spec _ hat
   obtain ⟨-, -, -, j, -, -, hj, -⟩ := vk_code_clo hv
@@ -247,7 +250,8 @@ theorem lamBy_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pro
 /-- **The closures of the lambdas that the link names by codes agree**: each is of the kind of its
 dispatcher where `Cd` has the function values of the type of the dispatcher (`hfl`), and all have the code
 of the closure in the empty environment, with any codes `C` of the classes of `codesT`. -/
-theorem lamsAgree_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamsAgree_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b, R.codes (.Lambda ps b) = true →
@@ -257,7 +261,7 @@ theorem lamsAgree_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R
   has c ps b k hl ws v hv := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
     obtain ⟨ps0, b0, g', ps', b', tys, vs, Ts, U, hg', -, rfl, hco, hcl, hT, hf, -⟩ :=
-      lamAt_closed off hO hTW h hQ hv
+      lamAt_closed off hO hTW hit h hQ hv
     obtain ⟨rfl, rfl, rfl⟩ : ps0 = ps ∧ b0 = b ∧ g' = g := by
       have := hg'.symm.trans hg
       simpa using this
@@ -265,11 +269,12 @@ theorem lamsAgree_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R
       (List.mem_append_right _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hg)))))
   one c ps b k hl ws v _ := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
-    exact ⟨_, lamOne_link off hO hTW h hQ hC hg ws⟩
+    exact ⟨_, lamOne_link off hO hTW hit h hQ hC hg ws⟩
 
 /-- **The graph that answers the constants of the lambdas by their closures' lowerings gives what the
 lowering asks** of the graph of the query, for a link that names lambdas by codes only. -/
-theorem lamOk_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOk_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs G : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b, R.codes (.Lambda ps b) = true →
@@ -278,7 +283,7 @@ theorem lamOk_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pro
     (hG : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
       G c = some (lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c k)) :
     LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program :=
-  lamOk_lamsBy (lamsAgree_link off hO hTW h hQ hC hfl) hG
+  lamOk_lamsBy (lamsAgree_link off hO hTW hit h hQ hC hfl) hG
 
 end
 

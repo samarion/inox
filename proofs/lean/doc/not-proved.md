@@ -30,7 +30,9 @@ On the interpretations and the values:
   (`InputRead.ContractsHold`): the body of a function, at arguments of the types of its parameters,
   has values of the type of its result, which the front-end checks for each function. Each
   uninterpreted function without type parameters has an interpretation, and every interpretation
-  is a function value of its type.
+  is a function value of its type. An interpretation comes with the types of its parameters and of
+  its result, which the semantics reads where it types a call: these are the declared types of the
+  function, without refinements (`InterpsDeclared`).
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
   (`--assume-checked`): that function values give results of their result types, also outside the
   domains of their contracts (`ResultsTyped`).

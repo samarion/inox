@@ -385,7 +385,8 @@ theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} {k : LK} {T : Ty}
 
 /-- **Lambdas whose terms of `innerTerms` are equal have one code.** -/
 theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+    (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.At R L O D bs M u1) (h2 : s2.At R L O D bs M u2) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s1.h = some (.FunctionType Ts U)) (hclo : s1.clo = s2.clo) (hh : s1.h = s2.h)
@@ -515,8 +516,8 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
     · obtain ⟨h, hm, hp⟩ := List.mem_map.mp hp
       cases hp
       exact .inl ⟨_, _, hVh _ _ h hm, hVh _ _ h hm, ha h hm⟩
-  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf hbd hsame
-  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf
+  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hit hR hwf hwf hbd hsame
+  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hit hR hwf hwf
     (envRel_bound hsame hbd) (vs2 := V a2 E1) (fun x T hx => (hsame x T hx).imp
       (fun ⟨a, a', _, h2, h3⟩ => ⟨a', a', h2, h2, .trans (.symm h3) h3⟩) fun h => ⟨h.2, h.2⟩)
   rw [letsFn_nil hO, letsFn_nil hO] at hcode
@@ -577,7 +578,8 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
 
 /-- **Lambdas whose terms of `innerPairs` are equal have one code.** -/
 theorem innerPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+    (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.okB = true → s1.At R L O D bs M u1)
     (h2 : s2.okB = true → s2.At R L O D bs M u2) {Ns : List NamedSrc}
@@ -604,7 +606,7 @@ theorem innerPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
   split at hts
   · cases hts
   obtain ⟨Hs, hHs, hts⟩ := Option.bind_eq_some_iff.mp hts
-  refine innerTerms_eq hO hEC hTW hR hD (h1 ok1) (h2 ok2) hT hclo hh hlen hqf hU ok1 ok2 hc1 hc2 (fun h hm => ?_) hts ht
+  refine innerTerms_eq hO hEC hTW hit hR hD (h1 ok1) (h2 ok2) hT hclo hh hlen hqf hU ok1 ok2 hc1 hc2 (fun h hm => ?_) hts ht
   obtain ⟨m1, m2⟩ := findInner_mem hHs h hm
   exact ⟨(hNs _ m1).1, (hNs _ m2).1, (hNs _ m1).2, (hNs _ m2).2⟩
 

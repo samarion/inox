@@ -65,7 +65,7 @@ theorem progR_norm {f : Expr → Expr} {Good : Expr → Prop} {P : Program} (hP 
     · rw [List.forall₂_map_right_iff]
       refine List.forall₂_same.2 fun i hm => ?_
       cases i
-      exact ⟨rfl, rfl, rfl, h2 _ hm, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl, rfl, h2 _ hm, rfl⟩
 
 theorem ProgR.mono {R' : Expr → Expr → Prop} (hR : ∀ b b', R b b' → R' b b') {P P' : Program}
     (h : ProgR R P P') : ProgR R' P P' := by
@@ -76,8 +76,8 @@ theorem ProgR.mono {R' : Expr → Expr → Prop} (hR : ∀ b b', R b b' → R' b
     obtain ⟨e1, e2, e3, e4, e5, e6⟩ := hab
     exact ⟨e1, e2, e3, e4, e5, hR _ _ e6⟩
   · intro a b hab; cases a; cases b
-    obtain ⟨e1, e2, e3, e4⟩ := hab
-    exact ⟨e1, e2, e3, hR _ _ e4⟩
+    obtain ⟨e1, e2, e3, e4, e5, e6⟩ := hab
+    exact ⟨e1, e2, e3, e4, e5, hR _ _ e6⟩
 
 theorem lookup_fun_r {g : Id} : ∀ {fs fs' : List FunDef} {fd : FunDef},
     List.Forall₂ (FDR R) fs fs' → lookup_fun fs g = .Ok fd →
@@ -388,10 +388,10 @@ theorem rcong_UninterpretedCall {g : Id} {tps : List Ty} {as as' : List Expr} (h
     obtain ⟨i', e2, hi⟩ := lookup_interpretation_r h4 e1
     simp only [e2]
     cases i with
-    | Interpretation _ _ params body =>
+    | Interpretation _ _ params _ _ body =>
     cases i' with
-    | Interpretation _ _ params' body' =>
-      obtain ⟨-, -, d3, d4⟩ := hi
+    | Interpretation _ _ params' _ _ body' =>
+      obtain ⟨-, -, d3, -, -, d4⟩ := hi
       subst d3
       simp only at h ⊢
       rcases e3 : bind_all params' ws with bs | _ | _ <;> simp only [e3] at h <;> try cases h

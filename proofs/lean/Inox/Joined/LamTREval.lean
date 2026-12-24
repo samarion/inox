@@ -2719,7 +2719,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
             exact h1) hw
         · split at hv <;> cases hv
       · cases hok
-    all_goals (first | (simp at hok))
+    case Error => cases hok
 end
 
 theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)

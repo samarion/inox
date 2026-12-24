@@ -671,7 +671,7 @@ def nsCtx (R : InputRead) (ps : List Param) (b : Expr) : List (Id × Ty) :=
   (param_ids ps).zip (erase_params ps) ++ sideCtx R (.Forall ps b)
 
 /-- The functions that `GT` has an instance of. -/
-def gtFns (GT : List (Callee × List Ty × List Ty × Ty)) (f : Id) : Bool := GT.any (·.1 == f)
+def gtFns (GT : List (Callee × List Ty × List Ty × Ty)) (f : Id) : Bool := GT.any (·.1 == .Defined f)
 
 /-- The body of the function `f`, if it has no type parameters, never gets stuck. -/
 def okBody (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (f : Id) : Bool :=
@@ -679,6 +679,13 @@ def okBody (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (f : I
   | .Ok (.FunDef _ [] ids pts _ b) =>
     noStuck (pFs P) (pCs P) (pSs P) GT (gtFns GT) (fun _ _ => false) 1000 [] (ids.zip (erase_all pts)) b
   | _ => true
+
+/-- `okBody` of the function of an instance, if it is one of the program. -/
+def okInst (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+    (q : Callee × List Ty × List Ty × Ty) : Bool :=
+  match q.1 with
+  | .Defined f => okBody P GT f
+  | .Uninterpreted _ => true
 
 /-- The body `b` of a quantifier over `ps` of the input never gets stuck, at values of the types of
 its parameters, wherever the variables of the input have those of a solution: it reads variables
@@ -691,16 +698,15 @@ def nsQ (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
     tcvTys (pSs R.program) (tcvSorts (pCs R.program) (pSs R.program)) (erase_params ps) &&
     noStuck (pFs R.program) (pCs R.program) (pSs R.program) GT (gtFns GT) (fun _ _ => false) 1000
       [] (nsCtx R ps b) b &&
-    GT.all fun q => okBody R.program GT q.1
+    GT.all (okInst R.program GT)
 
 theorem okBodies_of {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    (h : (GT.all fun q => okBody P GT q.1) = true) : OkBodies P GT (gtFns GT) (fun _ _ => false) := by
+    (h : GT.all (okInst P GT) = true) : OkBodies P GT (gtFns GT) (fun _ _ => false) := by
   intro f nm ids pts r b hf hl
   obtain ⟨q, hq, hqf⟩ := List.any_eq_true.mp hf
   have := List.all_eq_true.mp h q hq
   simp only [beq_iff_eq] at hqf
-  subst hqf
-  simp only [okBody, hl] at this
+  simp only [okInst, hqf, okBody, hl] at this
   exact ⟨_, this⟩
 
 end Inox.Joined

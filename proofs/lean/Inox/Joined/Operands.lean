@@ -112,7 +112,7 @@ of. -/
 def opTyped [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr)
     (U : Ty) : Bool :=
   ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).isSome) && (!ByResults.on || opSame R L Γ Δ a) &&
-    match tcE R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a with
+    match tcE R.ctors R.sorts (instL (lamGtU R a)) [] (opCtx R L Γ Δ a) a with
     | some T => ebeq T (erase U)
     | none => false
 

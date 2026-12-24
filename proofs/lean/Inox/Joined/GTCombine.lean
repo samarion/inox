@@ -31,7 +31,7 @@ open Inox.Semantics
 /-- The declared types of a function at type arguments, or of the interpretation of an uninterpreted
 function there: with its type parameters `σ` bound to the type arguments, those of its parameters
 and of its result. -/
-def declTys (P : Program) (c : Callee) (tps : List Ty) : Option (List Id × List Ty × Ty) :=
+noncomputable def declTys (P : Program) (c : Callee) (tps : List Ty) : Option (List Id × List Ty × Ty) :=
   match P, c with
   | .Program fs _ _ _ _ _, .Defined g => match lookup_fun fs g with
     | .Ok (.FunDef _ tparams _ pts r _) => some (tparams, pts, r)

@@ -407,7 +407,7 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
 def operandStr [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (Γ : Id → Option (Expr × Inox.Lowered.LK))
     (Δ : Id → Option Ty) (a a' : Expr) (k : Inox.Lowered.LK) : String :=
   let T := Inox.Joined.kindTy R L k
-  let t := tcE R.ctors R.sorts (Inox.Joined.instL (Inox.Joined.lamGt R a)) [] (Inox.Joined.opCtx R L Γ Δ a) a
+  let t := tcE R.ctors R.sorts (Inox.Joined.instL (Inox.Joined.lamGtU R a)) [] (Inox.Joined.opCtx R L Γ Δ a) a
   s!" [of {ppT 5 T}, ext {Inox.Joined.extTy R.program (erase T)}, checks at {t.map (ppT 5)}, variables " ++
     s!"{(Inox.Joined.opCtx R L Γ Δ a).map fun p => (p.1, ppT 4 p.2)}, lowered " ++
     s!"{Inox.Lowered.lowersCheck S 1000 Γ a (Inox.Joined.lamSubW L true a') k}: {ppE 6 (Inox.Joined.lamSubW L true a')}]"
@@ -629,7 +629,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
            ("extEq", R.extOk (.FunctionType Ts U)),
            ("lamWfB", Inox.Joined.lamWfB R Γl (.Lambda ps b) (.FunctionType Ts U))]
         | _ => [])
-    some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGt R b).length}"
+    some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGtU R b).length}"
   -- the parts of `lfCheck` that fail, for each lambda of the link that a function body creates
   let liftDiag := L.lf.map fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []

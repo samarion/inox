@@ -378,7 +378,7 @@ def ok (t : Template) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U 
     | some xs => t.pairsOk s xs
     | none => false) &&
   tysBeq (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) (erase_all Ts) &&
-  match tcE (pCs R.program) (pSs R.program) (instL (lamGt R t.body)) [] ((param_ids s.ps).zip
+  match tcE (pCs R.program) (pSs R.program) (instL (lamGtU R t.body)) [] ((param_ids s.ps).zip
       (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ t.ctx R L s)
       t.body with
     | some U' => tyBeq (erase U') (erase U)
@@ -404,6 +404,7 @@ variable [inst : Inox.Bridge.FunTyping]
 /-- **The lambda that captures the values of the terms of a template has the code of the lambda whose body
 the template is of.** -/
 theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (hR : ByResults.on → ResTold O R.program) {L : Link}
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
@@ -540,7 +541,8 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     swap
     · cases htc
     next U' hU' =>
-    have := TCV.clo (O := O) _ (gtOk_of_instances_ok (lamGt_ok R t.body)) [] (t.ctx R L s) hU'
+    obtain ⟨gt, hgt, hU', -⟩ := tcE_lamGtU (fun _ => instsOf_ok hO hTW hit) hU'
+    have := TCV.clo (O := O) _ (gtOk_of_instances_ok hgt) [] (t.ctx R L s) hU'
       (vs := env_vars (capture (.Env [] ((t.lift s).vars w')) (.Lambda s.ps t.body)))
       (fun x hx => ?_) (fun x T a hx ha => ?_) tyAgree_nil
     · rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this
@@ -811,7 +813,7 @@ def liftPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
     else []
 
 theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) (hR : ByResults.on → ResTold O R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
     (h : s.Coded R L O D bs M u) {q : Bool × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
@@ -831,11 +833,11 @@ theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
   · cases hq
   next ht =>
   cases hq
-  exact h.lift hO hEC hTW hR hD hty hw hT hU hc ht
+  exact h.lift hO hEC hTW hit hR hD hty hw hT hU hc ht
 
 /-- **Lambdas whose terms of `liftPairs` are equal have one code.** -/
 theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) (hR : ByResults.on → ResTold O R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
@@ -850,8 +852,8 @@ theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
   swap
   · cases hts
   obtain ⟨ts', hts', rfl⟩ := List.mem_map.mp hts
-  refine srcPairs_eq hO hEC hTW hR hD (LamSrc.lifts_coded hO hEC hTW hR hD hty hw h1 hm1)
-    (LamSrc.lifts_coded hO hEC hTW hR hD hty hw h2 hm2) (fun s Ts c hc => ?_) hts' fun t hm hr => ?_
+  refine srcPairs_eq hO hEC hTW hR hD (LamSrc.lifts_coded hO hEC hTW hit hR hD hty hw h1 hm1)
+    (LamSrc.lifts_coded hO hEC hTW hit hR hD hty hw h2 hm2) (fun s Ts c hc => ?_) hts' fun t hm hr => ?_
   · rw [List.mem_singleton.mp hc]
     exact .head _
   · by_cases he : t.1 = t.2

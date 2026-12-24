@@ -916,6 +916,7 @@ theorem ctxBound_erase {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h 
 the code of the value that the lambda has in any environment of values of the same codes, where the
 environment binds no type parameter or the lambda names none. -/
 theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (hR : ByResults.on → ResultsOk O R.program)
     {Γ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ e (.FunctionType Ts U)) {vs1 vs2 : List Binding}
@@ -926,7 +927,9 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     (FunPlain O R (.FunctionType Ts U) v ∧
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2) e = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
+  obtain ⟨hc, gt0, hgt0, hT0, hs⟩ := hw
+  obtain ⟨gt, hgt, hA⟩ := instsOf_ok hO hTW hit hgt0
+  have hT := tcE_mono hA _ _ _ hT0
   have hbd := ctxBound_erase (ctxBound_captured hc hb)
   have H : ∃ σ, TyAgree σ tys ∧ tcE R.ctors R.sorts (instL gt) σ
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase (.FunctionType Ts U)) ∧
@@ -937,7 +940,7 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
         Inox.TypeSubst.ev_tyfree_clo rfl hty tys [] vs1⟩
   obtain ⟨σ, hag, hT1, hev⟩ := H
   obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW (gtOk_of_instances_ok hgt) hag
-    hT1 hT (evalSame_of_lamWf hO hTW hR hgt hT hs) hev hbd hbd
+    hT1 hT (evalSame_of_lamWf hO hTW hR hT0 hs) hev hbd hbd
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv)).1 h
   rw [erase_erase] at ht he
   exact ⟨⟨⟨rfl, ht.tcv⟩, ht.per⟩, m, v', hv', he⟩
@@ -945,6 +948,7 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
 /-- `lamWf_val`, for the expression of a function of type parameters, evaluated where these have the
 types of `Θ`, that is the type-checked one with these types in their place. -/
 theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (hR : ByResults.on → ResultsOk O R.program)
     {Γ Θ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (he : ∀ a u, Θ.lookup a = some u → erase u = u)
@@ -958,11 +962,13 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2)
         (Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e) = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
+  obtain ⟨hc, gt0, hgt0, hT0, hs⟩ := hw
+  obtain ⟨gt, hgt, hA⟩ := instsOf_ok hO hTW hit hgt0
+  have hT := tcE_mono hA _ _ _ hT0
   obtain ⟨ht, m, v', hv', hco⟩ := let_val_inst (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
     (fun a u hu => by
       rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact hTy a u hu) he hX hT
-    (evalSame_of_lamWf hO hTW hR hgt hT hs)
+    (evalSame_of_lamWf hO hTW hR hT0 hs)
     (ctxBound_erase (ctxBound_captured hc hb))
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv) h
   rw [erase_erase] at ht hco
@@ -971,6 +977,7 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
 /-- The function value of a type-checked lambda with lets around it (`letsFn`) is of its type, and
 has one code in environments of values of the same classes. -/
 theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     (hR : ByResults.on → ResultsOk O R.program)
     {Γ : List (Id × Ty)} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ (Inox.Lowered.letsE ds (.Lambda ps b)) (.FunctionType Ts U))
@@ -982,11 +989,15 @@ theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         (letsFn O R.program ds ps b vs1))) ∧
       linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs1) =
         linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs2) := by
-  obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
-  obtain ⟨hc', gt', hgt', hT', hs'⟩ := hw'
+  obtain ⟨hc, gt0, hgt0, hT0, hs⟩ := hw
+  obtain ⟨gt, hgt, hA⟩ := instsOf_ok hO hTW hit hgt0
+  have hT := tcE_mono hA _ _ _ hT0
+  obtain ⟨hc', gt0', hgt0', hT0', hs'⟩ := hw'
+  obtain ⟨gt', hgt', hA'⟩ := instsOf_ok hO hTW hit hgt0'
+  have hT' := tcE_mono hA' _ _ _ hT0'
   obtain ⟨ht, he⟩ := letsFn_code (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
-    (gtOk_of_instances_ok hgt') hT hT' (evalSame_of_lamWf hO hTW hR hgt hT hs)
-    (evalSame_of_lamWf hO hTW hR hgt' hT' hs') (ctxBound_erase (ctxBound_captured hc hb))
+    (gtOk_of_instances_ok hgt') hT hT' (evalSame_of_lamWf hO hTW hR hT0 hs)
+    (evalSame_of_lamWf hO hTW hR hT0' hs') (ctxBound_erase (ctxBound_captured hc hb))
     (ctxBound_erase (ctxBound_captured hc' hb))
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb)))
     (ctxBound_erase (ctxBound_captured hc' (envRel_bound hv hb))) (envRel_erase hv)

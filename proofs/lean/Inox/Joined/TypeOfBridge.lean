@@ -213,7 +213,7 @@ theorem invariant_ok_eq (ss : List ADTSort) (gt : List Instance) (s : Id) (tps :
     | some f =>
       dsimp only
       rw [← find_instance_eq]
-      cases find_instance gt f tps with
+      cases find_instance gt (.Defined f) tps with
       | none => rfl
       | some i =>
         cases i with
