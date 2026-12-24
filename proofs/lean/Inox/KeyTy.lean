@@ -68,6 +68,15 @@ kinds that substitutions keep (`fixedKind`), so that substitutions keep them. Th
 then compare with an equivalence (`keyTyOk_maps`, in `Inox.KeyTypes`). -/
 def keyTyOk (k : Kind) (t : Ty) : Bool := fixedKind k && keyTyIn k t
 
+/-- The written types of keys that the encoder takes, whatever their kinds: the base types but the
+floating-point numbers, and the types that every program counts as infinite (`keyInfTy`). Their kinds then
+accept them (`keyTyOkT_kind`, in `Inox.KeySubst`). -/
+def keyTyOkT (t : Ty) : Bool :=
+  match erase t with
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .RoundingModeType => true
+  | _ => keyInfTy t
+
 /-- The types of the keys of the signature are those of `keyTyOk`. -/
 def KeysOk (S : Sig) : Prop := ∀ Te k t, S.keyTy Te k t ↔ keyTyOk k t = true
 
