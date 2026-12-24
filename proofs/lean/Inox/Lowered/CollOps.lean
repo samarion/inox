@@ -836,7 +836,7 @@ end Own
 section AtKinds
 open Classical
 variable (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-  (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
+  (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P)
   {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {xs xs' : List MapEntry} {d d' : Value}
   {fuel : Int}
 
@@ -858,7 +858,7 @@ theorem has_mget (h : Has T Cd (.mmap A B kk w) (.MapV A1 B1 xs d)) (a : Value) 
 
 namespace Own
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- Related maps find related values at related keys. -/
 theorem map_get_vk (hk : elK E kk = true)
     (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
@@ -876,9 +876,9 @@ theorem map_get_vk (hk : elK E kk = true)
     lookRel_get (A := A1) (B := B1) (vk_keepsD hK hE.fo fo) (vk_leftD w)
       (.inr fun k h => has_foV hE.fo (hx k h) fo) rm (has_foV hE.fo ha.1 fo) ha.2⟩
   obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
-  exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+  exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- Related maps stay related where related keys are updated with related values. -/
 theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
     (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
@@ -910,9 +910,9 @@ theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
       · cases h; exact hv.1
       · exact h2 k b (List.mem_of_mem_filter h)
   · obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
-    exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+    exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- The merges of related maps at related sets of keys are related. -/
 theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : Ty}
     {ks ks' : List Value} {ys ys' : List MapEntry} {d2 d2' : Value}
@@ -943,7 +943,7 @@ theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Optio
   cases e2
   obtain ⟨rest', zs', e1', e2', hz'⟩ := map_merge_m hO
     (Q := fun a' => ∃ a, VK K C kk a a' CT) (Ps := P) (fuel := fuel)
-    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hk ha hb).1 fuel)
+    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hP hk ha hb).1 fuel)
     (fun x h => let ⟨a, _, r⟩ := hks.2 x h; ⟨a, r.2⟩)
     (fun x h => let ⟨a, _, r, _⟩ := rx.2.2.1 x h; ⟨a, r⟩) (d1 := d')
     (fun x h => let ⟨a, _, r, _⟩ := ry.2.2.1 x h; ⟨a, r⟩) d2'

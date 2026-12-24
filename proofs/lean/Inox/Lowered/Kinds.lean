@@ -1967,12 +1967,12 @@ structure CMap where
   counts as infinite (`countless`) where the input does, which is all that the comparisons of the
   maps need while maps over finite types of keys are refused there. A type of keys that the two
   programs count alike would serve these comparisons too, also over finite keys. -/
-  keyTy : Ty → Ty → Prop := fun T A' => countless T = true → countless A' = true
-  /-- the lowered program counts the lowered keys of a `countless` type of keys as infinite -/
-  keyTy_countless : ∀ T A', keyTy T A' → countless T = true → countless A' = true := by
-    intro _ _ h; exact h
+  keyTy : Ty → Ty → Prop := fun T A' => countless T = true → countless (erase A') = true
+  /-- the stored types of keys that are not `countless` don't constrain the lowered ones -/
+  fin_keyTy : ∀ T A', countless T = false → keyTy T A' := by
+    intro _ _ h h'; rw [h] at h'; cases h'
   /-- a lowered type of keys that is itself `countless` is one of every stored type of keys -/
-  countless_keyTy : ∀ T A', countless A' = true → keyTy T A' := by
+  countless_keyTy : ∀ T A', countless (erase A') = true → keyTy T A' := by
     intro _ _ h _; exact h
 
 instance : CoeFun CMap fun _ => Id → List Ty → Option Id := ⟨CMap.name⟩
@@ -1983,7 +1983,7 @@ def CMap.KeyTag (K : CMap) (A : Option Ty) (A' : Ty) : Prop := ∀ T, A = some T
 
 theorem CMap.keyTag_none (K : CMap) (A' : Ty) : K.KeyTag none A' := fun _ h => by cases h
 
-theorem CMap.keyTag_countless (K : CMap) (A : Option Ty) {A' : Ty} (h : countless A' = true) :
+theorem CMap.keyTag_countless (K : CMap) (A : Option Ty) {A' : Ty} (h : countless (erase A') = true) :
     K.KeyTag A A' := fun T _ => K.countless_keyTy T A' h
 
 /-- The kind of keys of a known stored type is in that of the same or of an unknown one. -/
@@ -1993,15 +1993,45 @@ theorem CMap.keyTag_sub {K : CMap} {A A' : Option Ty} {X : Ty}
   · rw [← optTyEq_eq hs]; exact h
   · exact K.keyTag_none X
 
+/-- The lowered program `P` counts as infinite the lowered keys of each `countless` stored type of keys
+(`keysInf`), as the comparisons of maps need. -/
+def CMap.KeysInfIn (K : CMap) (P : Program) : Prop :=
+  ∀ T A', K.keyTy T A' → countless T = true → keysInf P A' = true
+
+/-- Where the lowered keys of `countless` stored keys are `countless`, every program counts them as
+infinite. -/
+theorem CMap.keysInfIn_of {K : CMap}
+    (h : ∀ T A', K.keyTy T A' → countless T = true → countless (erase A') = true) (P : Program) :
+    K.KeysInfIn P :=
+  fun T A' hk hc => keysInf_of_erase rfl (h T A' hk hc)
+
 /-- The lowered program counts the keys of a lowered map as infinite where the input counts those of
 its kind as `countless`. -/
-theorem CMap.keyTag_keysInf {K : CMap} {A : Option Ty} {A' : Ty} (h : K.KeyTag A A')
-    (hA : A.any countless = true) (P : Program) : keysInf P A' = true := by
+theorem CMap.keyTag_keysInf {K : CMap} {P : Program} {A : Option Ty} {A' : Ty} (h : K.KeyTag A A')
+    (hA : A.any countless = true) (hP : K.KeysInfIn P) : keysInf P A' = true := by
   obtain ⟨T, hT, hc⟩ := (Option.any_eq_true _ _).mp hA
-  exact keysInf_countless (K.keyTy_countless T A' (h T hT) hc)
+  exact hP T A' (h T hT) hc
+
+/-- The lowered keys of maps of the lowering `S`: of a `countless` type where the stored keys are of a
+`countless` type, or of a datatype that wraps the integers of a type parameter (`LSig.wraps`). -/
+def LSig.KeyTy (S : LSig) (T A' : Ty) : Prop :=
+  countless T = true →
+    countless (erase A') = true ∨ ∃ a c s', S.wraps a = some (c, s') ∧ erase A' = .ADTType s' []
 
 /-- The constructors of `S`. -/
-abbrev LSig.cmap (S : LSig) : CMap := { name := S.ctors, kinds := S.kinds, anyF := S.anyCtors }
+abbrev LSig.cmap (S : LSig) : CMap :=
+  { name := S.ctors, kinds := S.kinds, anyF := S.anyCtors, keyTy := S.KeyTy,
+    fin_keyTy := fun _ _ h h' => by rw [h] at h'; cases h'
+    countless_keyTy := fun _ _ h _ => .inl h }
+
+/-- The lowered program counts the lowered keys of the lowering `S` as infinite where it counts the
+datatypes that wrap the integers of type parameters as infinite. -/
+theorem LSig.keysInfIn_cmap {S : LSig} {P : Program}
+    (h : ∀ a c s', S.wraps a = some (c, s') → keysInf P (.ADTType s' []) = true) :
+    S.cmap.KeysInfIn P := fun _ _ hk hc => by
+  rcases hk hc with h' | ⟨a, c, s', hw, he⟩
+  · exact keysInf_of_erase rfl h'
+  · rw [keysInf_erase (t' := .ADTType s' []) (by rw [he]; rfl)]; exact h a c s' hw
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of

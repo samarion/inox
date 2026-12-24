@@ -739,7 +739,7 @@ theorem rels_eqC2 (hO : O.Sound) {R : LK → Value → Value → Prop}
     exact eqC2_tuple_cons hO (hR _ hk.1 h1.1 h2.1) (rels_eqC2 hO hR hk.2 h1.2 h2.2)
 
 theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) {R : LK → Value → Value → Prop}
+    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → ∀ {a a' b b'}, R k a a' → R k b b' → EqC2 O P a' b') {k : LK}
     (hk : clK E F k = true) {a a' b b' : Value} (h1 : VKF K C CT R k a a')
     (h2 : VKF K C CT R k b b') : EqC2 O P a' b' := by
@@ -806,7 +806,7 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     rename_i ys e _ _ ys' e'
     obtain ⟨t1, h1⟩ := h1
     obtain ⟨t2, h2⟩ := h2
-    refine eqC2_map hO (CMap.keyTag_keysInf t1 hk.1.2 P) (CMap.keyTag_keysInf t2 hk.1.2 P)
+    refine eqC2_map hO (CMap.keyTag_keysInf t1 hk.1.2 hP) (CMap.keyTag_keysInf t2 hk.1.2 hP)
       (fun a b ha hb => ?_) (fun a b ha hb => ?_)
     · have key : ∀ {a}, (a ∈ entryKeys xs' ∨ a ∈ entryKeys ys') → ∃ x, R k x a := by
         rintro a (ha | ha)
@@ -828,27 +828,27 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
       exact hR _ hk.2 r r'
 
 theorem vkn_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) : ∀ (n : Nat) (k : LK), clK E F k = true →
+    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) : ∀ (n : Nat) (k : LK), clK E F k = true →
       ∀ {a a' b b' : Value}, VKn K C CT n k a a' → VKn K C CT n k b b' → EqC2 O P a' b'
   | 0, _, _, _, _, _, _, h, _ => h.elim
-  | n + 1, _, hk, _, _, _, _, h1, h2 => vkF_eqC2 hO hK hE hne (vkn_eqC2 hO hK hE hne n) hk h1 h2
+  | n + 1, _, hk, _, _, _, _, h1, h2 => vkF_eqC2 hO hK hE hne hP (vkn_eqC2 hO hK hE hne hP n) hk h1 h2
 
 /-- The semantics compares what values of a kind of `clK` are lowered to by their normal
 forms. -/
 theorem eqC2_cl (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : clK E F k = true)
+    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK} (hk : clK E F k = true)
     {a a' b b' : Value} (h1 : VK K C k a a' CT) (h2 : VK K C k b b' CT) : EqC2 O P a' b' := by
   obtain ⟨n, h1⟩ := vk_iff_vkw.mp h1
   obtain ⟨m, h2⟩ := vk_iff_vkw.mp h2
-  exact vkn_eqC2 hO hK hE hne (max n m) k hk (vkn_le (Nat.le_max_left _ _) h1)
+  exact vkn_eqC2 hO hK hE hne hP (max n m) k hk (vkn_le (Nat.le_max_left _ _) h1)
     (vkn_le (Nat.le_max_right _ _) h2)
 
 /-- The semantics compares what values of a kind of elements are lowered to by their normal
 forms. -/
 theorem eqC2_low (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : elK E k = true)
+    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK} (hk : elK E k = true)
     {a a' b b' : Value} (h1 : VK K C k a a' CT) (h2 : VK K C k b b' CT) : EqC2 O P a' b' :=
-  eqC2_cl hO hK hE.cl hne (elK_clK (fun _ h => h) hk) h1 h2
+  eqC2_cl hO hK hE.cl hne hP (elK_clK (fun _ h => h) hk) h1 h2
 
 theorem rels_foV {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → ∀ {a a'}, R k a a' → FoV a') :

@@ -70,7 +70,7 @@ section
 variable (hO : O.Sound)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
-  (hne : ∀ c, sort_equality P c = none)
+  (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P)
 include hO
 
 /-- The query compares what sets of a kind are lowered to with the set without elements: they are
@@ -93,7 +93,7 @@ theorem set_empty_low {A : Option Ty} {ke : LK} {B U V : Ty} {xs as : List Value
     obtain ⟨_, hx, _⟩ := h.2 a ha
     cases hx
 
-include hK hE hF hC hne
+include hK hE hF hC hne hP
 
 /-- What a set is lowered to is the union of the set of what one of its elements is lowered to and
 of what the set is lowered to elsewhere. -/
@@ -114,7 +114,7 @@ theorem set_parts_low {A : Option Ty} {ke : LK} (hk : clK E F ke = true) (hg : c
     · rcases List.mem_singleton.mp hb with rfl; exact ⟨x, hx, hr⟩
     · exact h2.2 b hb
   have heq : ∀ {a b y z}, VK K C ke y a CT → VK K C ke z b CT → EqC2 O P a b :=
-    fun ha hb => eqC2_cl hO hK hF hne hk ha hb
+    fun ha hb => eqC2_cl hO hK hF hne hP hk ha hb
   obtain ⟨zs, hzs⟩ := insert_all_ok hO (P := P) (fuel := n) (L := [x'] ++ bs) (vs := bs) (xs := [x'])
     (fun a ha b hb => let ⟨_, _, ra⟩ := hsrc a ha; let ⟨_, _, rb⟩ := hsrc b hb
       ⟨_, (heq ra rb).1 n⟩) (fun v hv => List.mem_append.mpr (.inr hv))
@@ -167,7 +167,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
     | mmap hk' _ _ _ _ _ => exact has_foV hE.fo (hk' _ _ (.head _)) (elK_foK hkk)
   have hkeq : ∀ {k k' c c'}, VK K C kk k k' CT → VK K C kk c c' CT →
       O.value_eq P n k' c' = .Ok (decide (canonD k' = canonD c')) := fun r r' =>
-    (eqC2_low hO hK hE hne hkk r r').1 n
+    (eqC2_low hO hK hE hne hP hkk r r').1 n
   have hput := map_put_eraseP (O := O) (Ps := P) (fuel := n) (a := a') (v := b') (xs := bs)
     fun k hm => let ⟨_, _, r, _⟩ := h2.2.2.1 k hm; hkeq r ha
   refine ⟨_, hput, ?_⟩
@@ -204,8 +204,8 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
     · exact ⟨_, h.1⟩
     · exact h.2.2.2 _ _ hm
   have hp := eqC2_map hO (P := P) (A := U1) (B := U2) (A' := V1) (B' := V2) (xs := as) (d := a0)
-    (ys := .MapEntry a' b' :: bs.filter (keyOut a')) (e := b0) (CMap.keyTag_keysInf t1 hkA P)
-    (CMap.keyTag_keysInf t2 hkA P) (fun x y hx hy => ?_) (fun x y hx hy => ?_)
+    (ys := .MapEntry a' b' :: bs.filter (keyOut a')) (e := b0) (CMap.keyTag_keysInf t1 hkA hP)
+    (CMap.keyTag_keysInf t2 hkA hP) (fun x y hx hy => ?_) (fun x y hx hy => ?_)
   · rw [hp.1 n, hc, vk_canon hK hE hF hC hk hg hh hab hbb]; simp
   · have hs : ∀ x, (x ∈ entryKeys as ∨ x ∈ entryKeys (.MapEntry a' b' :: bs.filter (keyOut a'))) →
         ∃ y, VK K C kk y x CT := by
@@ -216,7 +216,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
         · obtain ⟨y, _, r, _⟩ := h2.2.2.1 x hx; exact ⟨y, r⟩
     obtain ⟨_, r⟩ := hs x hx
     obtain ⟨_, r'⟩ := hs y hy
-    exact eqC2_low hO hK hE hne hkk r r'
+    exact eqC2_low hO hK hE hne hP hkk r r'
   · obtain ⟨_, r⟩ := hv (T1 := U1) (T2 := U2) h1 x hx
     obtain ⟨_, r'⟩ : ∃ z, VK K C kw z y CT := by
       rcases hy with rfl | ⟨k, hm⟩
@@ -224,7 +224,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
       · rcases List.mem_cons.mp hm with e | hm
         · cases e; exact ⟨_, hb⟩
         · exact h2.2.2.2 _ _ (List.mem_of_mem_filter hm)
-    exact eqC2_cl hO hK hF hne hkw r r'
+    exact eqC2_cl hO hK hF hne hP hkw r r'
 
 end
 
@@ -250,7 +250,7 @@ theorem set_empty_query (hO : O.Sound) {T : Option Ty} {ke : LK} {B V : Ty} {xs 
 theorem set_parts_query (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
-    (hne : ∀ c, sort_equality P c = none) {T : Option Ty} {ke : LK} (hk : clK E F ke = true)
+    (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {T : Option Ty} {ke : LK} (hk : clK E F ke = true)
     (hg : codesIn J H ke = true)
     {B : Ty} {xs : List Value} {x x' a b : Value} (hh : Has K.kinds Cd (.mset T ke) (.SetV B xs))
     (hx : x ∈ xs) (h1 : VK K C (.mset T ke) (.SetV B xs) a CT)
@@ -261,7 +261,7 @@ theorem set_parts_query (hO : O.Sound)
   cases a <;> try (simp only [VK] at h1; done)
   cases b <;> try (simp only [VK] at h2; done)
   obtain ⟨U, hsv⟩ := oneElem_eval hO hs (cl_foV hF hk hr) he
-  obtain ⟨zs, hz, heq⟩ := set_parts_low (W := U) hO hK hE hF hC hne hk hg hh hx h1 h2 hr n
+  obtain ⟨zs, hz, heq⟩ := set_parts_low (W := U) hO hK hE hF hC hne hP hk hg hh hx h1 h2 hr n
   refine equals_eval hq (w := .SetV U zs) ?_ heq
   rw [fevalA]
   simp only [feval_setA, hsv, hb, set_elems, set_with, hz]
@@ -271,7 +271,7 @@ lowered to: as equal where the map has no entries. -/
 theorem map_empty_query (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
-    (hne : ∀ c, sort_equality P c = none) {S T : Option Ty} {kk kw : LK}
+    (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {S T : Option Ty} {kk kw : LK}
     (hk : clK E F (.mmap S T kk kw) = true) (hg : codesIn J H (.mmap S T kk kw) = true)
     {T1 T2 V1 V2 : Ty} {es : List MapEntry} {d d' a : Value}
     (hh : Has K.kinds Cd (.mmap S T kk kw) (.MapV T1 T2 es d))
@@ -287,7 +287,7 @@ theorem map_empty_query (hO : O.Sound)
     simp only [VK]; exact ⟨ht, lookRel_nil hd⟩
   refine ⟨_, fun he => ?_, fun {A G n env q δ} hq hδ => equals_eval hq
     (w := .MapV (O.resolve (env_types env) V1) (O.resolve (env_types env) V2) [] d') ?_
-    ((value_eq_map_right hO).trans ((eqC2_cl hO hK hF hne hk h (h0 U2)).1 n))⟩
+    ((value_eq_map_right hO).trans ((eqC2_cl hO hK hF hne hP hk h (h0 U2)).1 n))⟩
   · subst he
     exact decide_eq_true (vk_canon hK hE hF hC hk hg hh h (h0 U2))
   · rw [fevalA]; simp [feval_map_entriesA, hδ]
@@ -296,7 +296,7 @@ theorem map_empty_query (hO : O.Sound)
 theorem map_parts_query (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hC : OneCode J H K C CT)
-    (hne : ∀ c, sort_equality P c = none) {S T : Option Ty} {kk kw : LK}
+    (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {S T : Option Ty} {kk kw : LK}
     (hk : clK E F (.mmap S T kk kw) = true) (hg : codesIn J H (.mmap S T kk kw) = true)
     {T1 T2 : Ty} {es : List MapEntry}
     {a b d a' b' u w : Value}
@@ -309,7 +309,7 @@ theorem map_parts_query (hO : O.Sound)
     fevalA A G O P n env (.Equals q (.MapUpdated r k v)) = .Ok (.BoolV true) := by
   cases u <;> try (simp only [VK] at h1; done)
   cases w <;> try (simp only [VK] at h2; done)
-  obtain ⟨zs, hz, heq⟩ := map_parts_low hO hK hE hF hC hne hk hg hh h1 h2 ha hb n
+  obtain ⟨zs, hz, heq⟩ := map_parts_low hO hK hE hF hC hne hP hk hg hh h1 h2 ha hb n
   refine equals_eval hq (w := .MapV _ _ zs _) ?_ heq
   rw [fevalA]
   simp only [hr, hka, hvb, hz]

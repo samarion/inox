@@ -157,7 +157,7 @@ them are `countless` (`AllKeysC`). -/
 mutual
 /-- All the maps of the value have a `countless` type of keys. -/
 def AllKeysC : Value → Prop
-  | .MapV A _ es d => countless A = true ∧ AllKeysCE es ∧ AllKeysC d
+  | .MapV A _ es d => countless (erase A) = true ∧ AllKeysCE es ∧ AllKeysC d
   | .TupleV vs | .ADTV _ _ vs | .SetV _ vs => AllKeysCl vs
   | _ => True
 /-- `AllKeysC` of each value. -/
