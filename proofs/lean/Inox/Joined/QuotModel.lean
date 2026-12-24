@@ -618,7 +618,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       (∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
         CodeTy O R L g v → FnVal E O R L F g v)
     (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b, R.codes (.Lambda ps b) = true →
-      (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys vs,
+      ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
+        Inox.Encoded.IsPrim w = true) →
       CodeTy O R L g (lamClo ps b tys vs) → FnVal E O R L F g (lamClo ps b tys vs))
     {Own : Value → Ty → Prop}
     (hOwnS : QuotBase E O R r L Q es F → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
@@ -1121,9 +1122,12 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
         rw [(hlcS _ hm).2.2.2] at this
         cases this
     exact ((hno0 c (q16 _ hm).1).trans (appsBy_none hap)).trans (lamsBy_lam hl)
-  have hGcB : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
-      gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))) :=
-    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc hl), lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hl⟩
+  have hGcB : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧ ∀ ws,
+      List.Forall₂ (fun p w => Has (L.sig R).kinds Cd ((L.sig R).lamKind c p.1) w) ((L.la.lookup c).getD []) ws →
+      gc ws = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b
+        (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst) ws)) (.Lambda ps b))))) :=
+    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc hl), fun _ hws =>
+      lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hl hws⟩
   -- the graph answers the functions that constant maps are lowered to with these maps
   have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
     intro g h
