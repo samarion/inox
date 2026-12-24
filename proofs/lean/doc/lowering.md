@@ -450,7 +450,12 @@ The sort of a representation may have an invariant with Boolean results that ass
 states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
 to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatype of such a representation is
 one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
-(`ClassSig.full`).
+(`ClassSig.full`). A refinement of the fields of the query may follow from the invariant of a sort whose values
+hold no quotient, as such values are their own representatives (`ownSort`, `Joined/OwnSorts.lean`).
+
+The certificate may leave out functions of the input that the constraints call, and the equivalence of a quotient
+that only the facts of the steps call: the link adds them to the query without a definition (`Link.withCalls` and
+`withFactEqvs`, `Joined/ExtraCalls.lean`).
 
 A quantifier over a sort without quotients in its values is lowered to one over its datatype, as each
 value of that datatype is one that a value of the sort is lowered to (`quotPairs_up`,
@@ -462,16 +467,20 @@ representations that are tuples or sets, function variables, and variables of se
 quotients, and of datatypes with such fields: the constructions of these have no types to check
 (`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
 different. They take the lambdas that the query names by codes, by constants or by functions of the variables that
-they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors or function values
-(`lamsClosed`, `Joined/QuotLink.lean`), also where Inox doesn't give their closures the type of the lambda since it
+they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors, tuples of these or function
+values (`lamsClosed`, `Joined/QuotLink.lean`), also where Inox doesn't give their closures the type of the lambda since it
 can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
 `Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. They take the comparison of function
 values by the extensional equality at the types that the query compares by their results (`fnXq`,
-`Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The simplified body of a
+`Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The applications of a lambda run its body in the query
+where the equation of the certificate has the lowering of the body (`quotBodyOk`, `Certify/QuotLams.lean`), also
+with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
 from a construction of a quotient. The certificates of these are refused too:
 
+- those with lets around a lambda that the query lifts to a function,
+- those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
 - those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
