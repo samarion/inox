@@ -116,7 +116,7 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
     (hFb0 : freeBodies R r L0 = freeBodies R r L)
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hff : List.Forall₂ (fun v T => FieldFns O R T v ∨
-      ((∀ Ts, T ≠ .TupleType Ts) ∧ L.fnSorts R = [])) vs (R.vars.map Prod.snd))
+      ((∀ Ts, T ≠ .TupleType Ts) ∧ L.noFnVarTy R T = true)) vs (R.vars.map Prod.snd))
     (hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
@@ -427,7 +427,7 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
           cases hv1'
           obtain ⟨hfn, hUs⟩ := Bool.and_eq_true_iff.mp hfn
           obtain ⟨hcl, E, ht⟩ := fieldFns_adt (hF.resolve_right fun h => by
-            simp [Link.fnSort, h.2] at hfn)
+            simp [noFnVarTy_fnSort h.2 hi] at hfn)
           have h := fnSort_of_has_type hO hTW hψ hfn hi hcl
             (fun ht ha => tysEqB_eq (by simpa [ht, ha] using hUs)) ht
           have hh := has_cd_mono CodeTyE.codeTy (fun _ h => h) (fun _ h => h) h.1

@@ -52,6 +52,25 @@ On the interpretations and the values:
 
 The checker checks none of these.
 
+Next to quotients, the lambdas that the query names by codes may take and give values of datatypes
+whose constructors have fields of function types, where the program doesn't compare these datatypes and
+their sorts have no equality of their own (`Link.clsSortL`,
+[`QuotModel.lean`](../Inox/Joined/QuotModel.lean)). What `QuotientsAssumed` asks of such a lambda is
+the congruence that it asks of function values, field by field
+([`CongruentArgs.lean`](../Inox/Quotient/CongruentArgs.lean)): two such arguments are related
+(`ArgRel`, `FieldRel` with `ArgFn`) where they are built by the same constructor, their fields of
+function types hold the same congruent function value, of a first-order type, and their other fields
+are related as arguments of their types; two such results are related (`ResRel`, `FieldRel` with
+`ResFn`) where they are built by the same constructor, their fields of function types hold congruent
+function values, and their other fields are related as results of their types. Its `lamReads` asks
+that the body of such a lambda gives the same value as its closure where the result holds such a
+datatype (`resFnFree`), as it already did where the result is a function value. Where the types at
+which a function value is admitted have no such datatypes, `congruentArgsAt_iff_cmp`
+([`CongruentCmp.lean`](../Inox/Quotient/CongruentCmp.lean)) proves that `CongruentArgsAt` is what was
+asked before; where no constructor has fields of function types, `resFnFree` is `fnFreeT`. Every input
+with quotients that the checker accepted before is such an input, so for these the hypotheses mean what
+they meant.
+
 The class dispatchers whose results hold function values (`resCodeOk`) need the results of the
 applications of the function values whose applications the solver answers to hold closures of lambdas
 that the query may name by codes only. `InputRead.Answers` asks of these function values that the

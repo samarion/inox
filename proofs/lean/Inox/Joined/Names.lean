@@ -2401,12 +2401,14 @@ def Link.dataSortsOk (L : Link) (R : InputRead) (S : List Id) : Bool :=
     | .Constructor c s0 _ => s0 != L.srt i || (L.κ.lookup (c, i)).isSome
 
 /-- The instances of the sorts of the input whose values may hold function values, in their fields or in
-those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. None are where
-the input has quotients, whose values are lowered to representatives (`Quots`), which the kinds of these
-sorts don't read. -/
+those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. Where the input
+has quotients, whose values are lowered to representatives (`Quots`), there are none unless some constructor
+has a field of a function type; the first-order check then takes no variables of these instances
+(`Link.noFnVarTy`). -/
 def Link.fnSorts (L : Link) (R : InputRead) : List Id :=
   let S := L.dataSorts R
-  if L.quots.isNone && L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
+  if (L.quots.isNone || R.ctors.any fun | .Constructor _ _ fs => fs.any fun | .Param _ T => isArrow T) &&
+    L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
 
 /-- `fnSortOk` holds of the sorts of `fnSorts`. -/
 theorem fnSorts_ok (L : Link) (R : InputRead) :
@@ -2420,6 +2422,19 @@ theorem fnSorts_ok (L : Link) (R : InputRead) :
 /-- The instance `i` of a sort of the input is not one of `dataSorts` but has fields of function values, or
 of such instances: it is one of `fnSorts`. -/
 def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool := (L.fnSorts R).contains i
+
+/-- The type `T` of a variable is that of no instance of `fnSorts`. -/
+def Link.noFnVarTy (L : Link) (R : InputRead) : Ty → Bool
+  | .ADTType s Us => !(L.fnSorts R).any fun i => L.instIs R i s Us
+  | _ => true
+
+/-- A variable of a type of `noFnVarTy` is of no instance of `fnSorts`. -/
+theorem noFnVarTy_fnSort {L : Link} {R : InputRead} {s : Id} {Us : List Ty} {i : Id}
+    (h : L.noFnVarTy R (.ADTType s Us) = true) (hi : L.instIs R i s Us = true) : L.fnSort R i = false := by
+  simp only [Link.noFnVarTy, Bool.not_eq_true', List.any_eq_false] at h
+  cases hf : L.fnSort R i with
+  | false => rfl
+  | true => exact absurd hi (h i (List.contains_iff_mem.mp hf))
 
 theorem fnSort_dataSorts {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i = true) :
     L.dataSortsOk R (L.dataSorts R) = true := by
