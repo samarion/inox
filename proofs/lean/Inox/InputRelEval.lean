@@ -34,7 +34,7 @@ namespace Inox.InputNorm
 open Inox.Semantics Inox.InputPrint Inox.InputEval
 
 section
-variable (As' : Asm) (O : Oracle) (P P' : Program)
+variable (As' : Asm) (O : Oracle) (P P' : Program) (Gq : List Param → Prop)
 
 mutual
 /-- The conditions under which the read-back form of an expression is simulated by it, up to the
@@ -50,7 +50,7 @@ def EvalOk4 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .Lambda _ b => EvalOk4 N c b ∧ BagTysOk N c b
   -- a quantifier in value position, which a value holds: its body has bags of one pair of the
   -- context's type, and its truth is the same on the read-back side
-  | .Forall _ b => BagTysOk N c b ∧ TruthOk4 N c b
+  | .Forall ps b => BagTysOk N c b ∧ TruthOk4 N c b ∧ Gq ps
   | .UninterpretedCall _ _ as => EvalOks4 N c as
   | .Error => True
   | .FunctionInvocation _ _ as => EvalOks4 N c as
@@ -208,7 +208,7 @@ def TruthOk4 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   -- the body of a lambda, which its value holds, has bags of one pair of the context's type
   | .Lambda _ b => EvalOk4 N c b ∧ BagTysOk N c b
   -- the truth of a quantifier, which the assumptions give, is the same on the read-back side
-  | .Forall _ b => BagTysOk N c b ∧ TruthOk4 N c b
+  | .Forall ps b => BagTysOk N c b ∧ TruthOk4 N c b ∧ Gq ps
   | .UninterpretedCall _ _ as => EvalOks4 N c as
   | .Error => True
   | .FunctionInvocation _ _ as => EvalOks4 N c as
@@ -360,13 +360,14 @@ end
 
 section
 variable {R : Expr → Expr → Prop} {As As' : Asm} {O : Oracle} {P P' : Program}
+  {Gq : List Param → Prop}
 
 mutual
 /-- An expression that meets the conditions is translated into its read-back form. -/
 theorem trR_readBack (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP : ProgR R P P')
-    (hRB : ∀ b, EvalOk4 As' O P P' N c b → R b (readBack N c b))
-    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p)) :
-    ∀ (e : Expr), EvalOk4 As' O P P' N c e → TrR R As As' O P P' e (readBack N c e)
+    (hRB : ∀ b, EvalOk4 As' O P P' Gq N c b → R b (readBack N c b))
+    (hQa : ∀ p, TruthOk4 As' O P P' Gq N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p)) :
+    ∀ (e : Expr), EvalOk4 As' O P P' Gq N c e → TrR R As As' O P P' e (readBack N c e)
   | .Assume p b, h => by
     simp only [EvalOk4] at h
     simp only [readBack, h.1]
@@ -841,9 +842,9 @@ theorem trR_readBack (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP 
   | .ExtSubsetOf _ _, h => by simp only [EvalOk4] at h
 
 theorem trRs_readBacks (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP : ProgR R P P')
-    (hRB : ∀ b, EvalOk4 As' O P P' N c b → R b (readBack N c b))
-    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p)) :
-    ∀ (es : List Expr), EvalOks4 As' O P P' N c es → Trs (TrR R As As' O P P') es (readBacks N c es)
+    (hRB : ∀ b, EvalOk4 As' O P P' Gq N c b → R b (readBack N c b))
+    (hQa : ∀ p, TruthOk4 As' O P P' Gq N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p)) :
+    ∀ (es : List Expr), EvalOks4 As' O P P' Gq N c es → Trs (TrR R As As' O P P') es (readBacks N c es)
   | [], _ => by simp only [readBacks]; exact .nil
   | e :: es, h => by
     simp only [EvalOks4] at h
@@ -851,9 +852,9 @@ theorem trRs_readBacks (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (h
     exact .cons (trR_readBack N c hN hP hRB hQa e h.1) (trRs_readBacks N c hN hP hRB hQa es h.2)
 
 theorem trRPairs_readBackPairs (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP : ProgR R P P')
-    (hRB : ∀ b, EvalOk4 As' O P P' N c b → R b (readBack N c b))
-    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p)) :
-    ∀ (ps : List ExprPair), EvalOkPairs4 As' O P P' N c ps →
+    (hRB : ∀ b, EvalOk4 As' O P P' Gq N c b → R b (readBack N c b))
+    (hQa : ∀ p, TruthOk4 As' O P P' Gq N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p)) :
+    ∀ (ps : List ExprPair), EvalOkPairs4 As' O P P' Gq N c ps →
       TrPairs (TrR R As As' O P P') ps (readBackPairs N c ps)
   | [], _ => by simp only [readBackPairs]; exact .nil
   | .ExprPair a b :: ps, h => by

@@ -23,8 +23,9 @@ import all Inox.InputEval
 /-!
 # Expressions whose quantifiers have ground parameters are translated into themselves
 
-`QGround e`: every quantifier in `e` has parameters of ground types (`GroundPs`), whose types the
-oracle answers alike in related programs (`typesROn_ground`). Where `R` relates each such
+`QGround Gq e`: every quantifier in `e` has parameters that `Gq` admits, such as parameters of
+ground types (`GroundPs`), whose types the oracle answers alike in related programs
+(`typesROn_ground`); every expression meets `QGround (fun _ => True)` (`qground_true`). Where `R` relates each such
 expression to itself, the assumptions of each such proposition and the truth of each such
 quantifier relate to themselves, each such expression is translated into itself (`trR_reflG`), and
 each such proposition too (`ttrR_reflG`): `trR_refl` and `ttrR_refl` with reflexivity only where
@@ -34,15 +35,18 @@ the quantifiers have ground parameters.
 namespace Inox.InputNorm
 open Inox.Semantics Inox.InputEval
 
+section
+variable (Gq : List Param → Prop)
+
 mutual
-/-- Every quantifier in `e` has parameters of ground types. -/
+/-- Every quantifier in `e` has parameters that `Gq` admits. -/
 def QGround : Expr → Prop
   | .Assume a0 a1 => QGround a0 ∧ QGround a1
   | .Variable _ => True
   | .Let _ a1 a2 => QGround a1 ∧ QGround a2
   | .Application a0 a1 => QGround a0 ∧ QGrounds a1
   | .Lambda _ a1 => QGround a1
-  | .Forall ps a1 => GroundPs ps ∧ QGround a1
+  | .Forall ps a1 => Gq ps ∧ QGround a1
   | .UninterpretedCall _ _ a2 => QGrounds a2
   | .Error => True
   | .FunctionInvocation _ _ a2 => QGrounds a2
@@ -161,14 +165,143 @@ def QGroundPairs : List ExprPair → Prop
   | .ExprPair a b :: ps => QGround a ∧ QGround b ∧ QGroundPairs ps
 end
 
+end
+
+mutual
+theorem qground_true : ∀ e : Expr, QGround (fun _ => True) e
+  | .Assume a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .Variable _ => trivial
+  | .Let _ a1 a2 => ⟨qground_true a1, qground_true a2⟩
+  | .Application a0 a1 => ⟨qground_true a0, qgrounds_true a1⟩
+  | .Lambda _ a1 => qground_true a1
+  | .Forall _ a1 => ⟨trivial, qground_true a1⟩
+  | .UninterpretedCall _ _ a2 => qgrounds_true a2
+  | .Error => trivial
+  | .FunctionInvocation _ _ a2 => qgrounds_true a2
+  | .IfExpr a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .CharLiteral _ => trivial
+  | .BVLiteral _ _ _ => trivial
+  | .IntegerLiteral _ => trivial
+  | .FractionLiteral _ _ => trivial
+  | .FPLiteral _ _ _ => trivial
+  | .BooleanLiteral _ => trivial
+  | .StringLiteral _ => trivial
+  | .UnitLiteral => trivial
+  | .RoundNearestTiesToEven => trivial
+  | .RoundNearestTiesToAway => trivial
+  | .RoundTowardPositive => trivial
+  | .RoundTowardNegative => trivial
+  | .RoundTowardZero => trivial
+  | .ADT _ _ a2 => qgrounds_true a2
+  | .IsConstructor a0 _ => qground_true a0
+  | .ADTSelector a0 _ => qground_true a0
+  | .Equals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .And a0 => qgrounds_true a0
+  | .Or a0 => qgrounds_true a0
+  | .Implies a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .Not a0 => qground_true a0
+  | .StringConcat a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .SubString a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .StringLength a0 => qground_true a0
+  | .Plus a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .Minus a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .UMinus a0 => qground_true a0
+  | .Times a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .Division a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .Remainder a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .Modulo a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .LessThan a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .GreaterThan a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .LessEquals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .GreaterEquals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BVNot a0 => qground_true a0
+  | .BVAnd a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BVOr a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BVXor a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BVShiftLeft a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BVAShiftRight a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BVLShiftRight a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BVNarrowingCast a0 _ => qground_true a0
+  | .BVWideningCast a0 _ => qground_true a0
+  | .BVUnsignedToSigned a0 => qground_true a0
+  | .BVSignedToUnsigned a0 => qground_true a0
+  | .BVToInt a0 => qground_true a0
+  | .IntToBV _ _ a2 => qground_true a2
+  | .FPEquals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPAdd a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .FPSub a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .FPUMinus a0 => qground_true a0
+  | .FPFMA a0 a1 a2 a3 => ⟨qground_true a0, qground_true a1, qground_true a2, qground_true a3⟩
+  | .FPMul a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .FPDiv a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .FPAbs a0 => qground_true a0
+  | .FPMax a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPMin a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPRound a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .Sqrt a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPCast _ _ a2 a3 => ⟨qground_true a2, qground_true a3⟩
+  | .FPFromBinary _ _ a2 => qground_true a2
+  | .FPToBV _ _ a2 a3 => ⟨qground_true a2, qground_true a3⟩
+  | .FPToReal a0 => qground_true a0
+  | .FPLessThan a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPGreaterThan a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPLessEquals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPGreaterEquals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FPIsZero a0 => qground_true a0
+  | .FPIsInfinite a0 => qground_true a0
+  | .FPIsNaN a0 => qground_true a0
+  | .FPIsNegative a0 => qground_true a0
+  | .FPIsPositive a0 => qground_true a0
+  | .FPIsNormal a0 => qground_true a0
+  | .FPIsSubnormal a0 => qground_true a0
+  | .Tuple a0 => qgrounds_true a0
+  | .TupleSelect a0 _ => qground_true a0
+  | .FiniteSet a0 _ => qgrounds_true a0
+  | .SetAdd a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .ElementOfSet a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .SubsetOf a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .SetIntersection a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .SetUnion a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .SetDifference a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FiniteBag a0 _ => qgroundPairs_true a0
+  | .BagAdd a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .MultiplicityInBag a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BagIntersection a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BagUnion a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .BagDifference a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .FiniteMap a0 a1 _ _ => ⟨qgroundPairs_true a0, qground_true a1⟩
+  | .MapApply a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .MapUpdated a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .MapMerge a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .PropAnd a0 => qgrounds_true a0
+  | .PropOr a0 => qgrounds_true a0
+  | .PropImplies a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .PropNot a0 => qground_true a0
+  | .PropEquals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .PropIf a0 a1 a2 => ⟨qground_true a0, qground_true a1, qground_true a2⟩
+  | .PropAssume a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .ExtEquals a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .ExtElementOfSet a0 a1 => ⟨qground_true a0, qground_true a1⟩
+  | .ExtSubsetOf a0 a1 => ⟨qground_true a0, qground_true a1⟩
+
+theorem qgrounds_true : ∀ es : List Expr, QGrounds (fun _ => True) es
+  | [] => trivial
+  | e :: es => ⟨qground_true e, qgrounds_true es⟩
+
+theorem qgroundPairs_true : ∀ ps : List ExprPair, QGroundPairs (fun _ => True) ps
+  | [] => trivial
+  | .ExprPair a b :: ps => ⟨qground_true a, qground_true b, qgroundPairs_true ps⟩
+end
+
 set_option linter.unusedTactic false
 
 section
 variable {R : Expr → Expr → Prop} {As As' : Asm} {O : Oracle} {P P' : Program}
+  {Gq : List Param → Prop}
 
 mutual
-theorem trR_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround b → R b b)
-    (hA : ∀ p, QGround p → AsHoldsR R As As' p p) : ∀ e : Expr, QGround e → TrR R As As' O P P' e e
+theorem trR_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround Gq b → R b b)
+    (hA : ∀ p, QGround Gq p → AsHoldsR R As As' p p) : ∀ e : Expr, QGround Gq e → TrR R As As' O P P' e e
   | .Assume pred body, hg => by exact rtcong_Assume (trR_reflG hN hP hR hA pred (hg.1)) (trR_reflG hN hP hR hA body (hg.2))
   | .Variable _, _ => by trR_lit
   | .Let _ value body, hg => by exact rtcong_Let (trR_reflG hN hP hR hA value (hg.1)) (trR_reflG hN hP hR hA body (hg.2))
@@ -284,15 +417,15 @@ theorem trR_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround
   | .ExtElementOfSet _ _, hg => by exact trR_of_sim fun _ => rcong_propForm (by simp [PropForm]) (by simp [PropForm]) (hR _ hg) (fun _ => rfl)
   | .ExtSubsetOf _ _, hg => by exact trR_of_sim fun _ => rcong_propForm (by simp [PropForm]) (by simp [PropForm]) (hR _ hg) (fun _ => rfl)
 
-theorem trRs_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround b → R b b)
-    (hA : ∀ p, QGround p → AsHoldsR R As As' p p) :
-    ∀ es : List Expr, QGrounds es → Trs (TrR R As As' O P P') es es
+theorem trRs_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround Gq b → R b b)
+    (hA : ∀ p, QGround Gq p → AsHoldsR R As As' p p) :
+    ∀ es : List Expr, QGrounds Gq es → Trs (TrR R As As' O P P') es es
   | [], _ => .nil
   | e :: es, hg => .cons (trR_reflG hN hP hR hA e hg.1) (trRs_reflG hN hP hR hA es hg.2)
 
-theorem trRPairs_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround b → R b b)
-    (hA : ∀ p, QGround p → AsHoldsR R As As' p p) :
-    ∀ ps : List ExprPair, QGroundPairs ps → TrPairs (TrR R As As' O P P') ps ps
+theorem trRPairs_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround Gq b → R b b)
+    (hA : ∀ p, QGround Gq p → AsHoldsR R As As' p p) :
+    ∀ ps : List ExprPair, QGroundPairs Gq ps → TrPairs (TrR R As As' O P P') ps ps
   | [], _ => .nil
   | .ExprPair a b :: ps, hg =>
     .cons (trR_reflG hN hP hR hA a hg.1) (trR_reflG hN hP hR hA b hg.2.1)
@@ -300,10 +433,10 @@ theorem trRPairs_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QG
 end
 
 mutual
-theorem ttrR_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround b → R b b)
-    (hA : ∀ p, QGround p → AsHoldsR R As As' p p) (hX : ExtR R O P P')
-    (hF : ∀ ps b, QGround (.Forall ps b) → FaR R As As' ps b b) :
-    ∀ e : Expr, QGround e → TTrR R As As' O P P' e e
+theorem ttrR_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround Gq b → R b b)
+    (hA : ∀ p, QGround Gq p → AsHoldsR R As As' p p) (hX : ExtR R O P P')
+    (hF : ∀ ps b, QGround Gq (.Forall ps b) → FaR R As As' ps b b) :
+    ∀ e : Expr, QGround Gq e → TTrR R As As' O P P' e e
   | .Assume _ _, hg => .leaf rfl rfl (trR_reflG hN hP hR hA _ hg)
   | .Variable _, hg => .leaf rfl rfl (trR_reflG hN hP hR hA _ hg)
   | .Let _ _ _, hg => .leaf rfl rfl (trR_reflG hN hP hR hA _ hg)
@@ -419,10 +552,10 @@ theorem ttrR_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGroun
   | .ExtElementOfSet a b, hg => .extMemberSelf hX (trR_reflG hN hP hR hA a (hg.1)) (trR_reflG hN hP hR hA b (hg.2))
   | .ExtSubsetOf a b, hg => .extSubsetSelf hX (trR_reflG hN hP hR hA a (hg.1)) (trR_reflG hN hP hR hA b (hg.2))
 
-theorem ttrRs_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround b → R b b)
-    (hA : ∀ p, QGround p → AsHoldsR R As As' p p) (hX : ExtR R O P P')
-    (hF : ∀ ps b, QGround (.Forall ps b) → FaR R As As' ps b b) :
-    ∀ es : List Expr, QGrounds es → Trs (TTrR R As As' O P P') es es
+theorem ttrRs_reflG (hN : RespR R O P P') (hP : ProgR R P P') (hR : ∀ b, QGround Gq b → R b b)
+    (hA : ∀ p, QGround Gq p → AsHoldsR R As As' p p) (hX : ExtR R O P P')
+    (hF : ∀ ps b, QGround Gq (.Forall ps b) → FaR R As As' ps b b) :
+    ∀ es : List Expr, QGrounds Gq es → Trs (TTrR R As As' O P P') es es
   | [], _ => .nil
   | e :: es, hg => .cons (ttrR_reflG hN hP hR hA hX hF e hg.1) (ttrRs_reflG hN hP hR hA hX hF es hg.2)
 end
