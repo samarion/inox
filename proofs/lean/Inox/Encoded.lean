@@ -639,6 +639,10 @@ inductive ArgTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Kind �
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : ArgTy S N Te t k)
       (hr : ArgTy S N Te (.TupleType ts) (.tuple ks)) :
       ArgTy S N Te (.TupleType (t :: ts)) (.tuple (k :: ks))
+  /-- A type built from generic datatypes at type arguments of other kinds (`InstKind`), once
+  erased, where the constructors of the sorts have the fields of `S.pctors`. -/
+  | inst {t : Ty} {k : Kind} (h : S.inst [] (erase t) k) (hc : closedTy t = true) (he : encTy N t = t)
+      (hPc : S.PCtorsOk) (hw : ∀ d, S.sorts N.wbag ≠ some d) : ArgTy S N Te t k
 
 /-- What the parts of values of a kind are of, in a set of kinds `K` whose values the input may
 compare extensionally, given the kinds `F` of functions that it may compare. Bags and maps are
@@ -842,6 +846,11 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Q : Nat → Bool} {
     simp only [erase] at ihr ⊢
     rw [hO.resolve_all]
     exact .tupleCons ih ihr
+  | @inst t k h hc hn hPc hw =>
+    rw [resolve_closed hO _ _ hc]
+    have := ArgTy.inst (S := S) (N := N) (Te := fun i T => T = T0 i) (t := erase t)
+      (by rwa [erase_erase]) (closedTy_erase t hc) (by rw [← erase_enc, hn]) hPc hw
+    exact this
 
 /-- Each environment that relates the types of elements `Te` to types without refinements makes `t`,
 without its refinements, a type of `ArgTy`: what the comparison of functions takes of the types of

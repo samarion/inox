@@ -294,6 +294,7 @@ theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (�
   | elem h hq' hk => exact .elem (hte _ _ h) (hq _ _ h hq') (hbag _ _ _ h hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => rw [KSub.kind_pureKind, hpk]; exact .pure h hc he
+  | inst h hc he hPc hw => exact .inst (by simpa using h.ksub hpk) hc he hPc hw
   | bag _ hk hT ih => rw [KSub.kind_bag]; exact .bag ih (hbag _ _ _ hT hk) (hte _ _ hT)
   | set _ hk hn ih => rw [KSub.kind_set]; exact .set ih (hfo _ hk) hn
   | map _ _ hk hn hm ih iv => rw [KSub.kind_map]; exact .map ih iv (hfo _ hk) hn hm

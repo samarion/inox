@@ -1308,6 +1308,8 @@ def argTyCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Kind → B
   | t, k =>
     (pureCheck S [] (erase t) && closedTy t && tyEq (encTy N t) t &&
       kindEq (pureKind S.paramKind (erase t)) k) ||
+    (closedTy t && tyEq (encTy N t) t && pctorsCheck S && (S.sorts.lookup N.wbag).isNone &&
+      (instCheck S [] (erase t)).any (kindEq · k)) ||
     (Te.any fun p => tyEq p.2 t && S.sig.quant p.1 && bagKindCheck S p.1 k) ||
     match t, k with
     | .RefinementType _ t _, k => argTyCheck N S Te t k
@@ -1328,11 +1330,17 @@ theorem argTyCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀ (n 
   | n + 1, t, k, hn, h => by
     rw [argTyCheck.eq_def] at h
     simp only [Bool.or_eq_true, or_assoc] at h
-    rcases h with h | h | h
+    rcases h with h | h | h | h
     · simp only [Bool.and_eq_true] at h
       obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
       cases kindEq_eq h4
       exact .pure (pureCheck_sound h1) h2 (tyEq_eq h3)
+    · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+      obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+      obtain ⟨k', hk', e⟩ := (Option.any_eq_true _ _).1 h5
+      cases kindEq_eq e
+      exact .inst (instCheck_sound _ (Nat.lt_succ_self _) hk') h1 (tyEq_eq h2) (pctorsCheck_sound h3)
+        fun d e => by simp [CSig.sig, h4] at e
     · simp only [List.any_eq_true, Bool.and_eq_true] at h
       obtain ⟨⟨i, T⟩, hm, ⟨ht, hq⟩, hk⟩ := h
       cases tyEq_eq ht
