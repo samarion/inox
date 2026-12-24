@@ -309,7 +309,6 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
     (hgtB : InstResults (noBag C.names) gt) (hco : ∀ g ts, (K_of C).callOk g ts = true)
-    (hkey : (K_of C).keyOk = keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true))
     {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars : List Binding} (hD : declared_type R0.sorts (.FunctionType ts u) = true)
     (hc : value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
@@ -327,14 +326,15 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
   have hts : noBags C.names ts = true := declared_noBags hW ts hdt
   have hdp : declared_types R0.sorts (param_types ps) = true :=
     declared_of_erase_all _ (declared_of_erase_all _ (by rw [hpts]; exact declared_erase_all _ ts hdt))
-  have hpk : ∀ t ∈ param_types ps, paramTyOk C.sig t = true :=
-    fun t ht => paramTyOk_declared har t (declared_types_mem _ hdp t ht)
+  have hpk : ∀ t ∈ param_types ps, (K_of C).paramOk t = true := fun t ht => Bool.and_eq_true_iff.2
+    ⟨paramTyOk_declared har t (declared_types_mem _ hdp t ht), keyOk_declared har t (declared_types_mem _ hdp t ht)⟩
   have hpn : noBags C.names (param_types ps) = true :=
     noBags_unerase _ (noBags_unerase _ (by rw [hpts]; exact noBags_erase _ ts hts))
   have hq : ∀ t, declared_type R0.sorts t = true → noBag C.names t = true :=
     fun t ht => declared_noBag hW t ht
-  have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq (fun t ht => paramTyOk_declared har t ht)
-    (fun t ht => hkey ▸ keyOk_declared har t ht) (fun g ts _ => hco g ts)
+  have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq
+    (fun t ht => Bool.and_eq_true_iff.2 ⟨paramTyOk_declared har t ht, keyOk_declared har t ht⟩)
+    (fun t ht => keyOk_declared har t ht) (fun g ts _ => hco g ts)
     (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
   refine ⟨?_, ?_, ?_⟩
   · simp only [gapFree, Bool.not_eq_true'] at hg
@@ -388,6 +388,7 @@ theorem annHooks_declared {C : Coverage} (hel : elemsOk C.plain = true) {O : Ora
     (hgen : EqSorts C ss (eq_sorts cs ss true)) (hW : ∀ a, lookup_sort ss C.names.wbag ≠ .Ok a)
     (hcs : ∀ c c' srt fields, lookup_ctor cs c = .Ok (.Constructor c' srt fields) →
       declared_params ss fields = true)
+    (hky : ∀ k, declared_type ss k = true → S.keyTy (fun i T => T = elemsAt C i) (kindOf (K_of C) k) (erase k))
     (hclo : ∀ ts u ps b tys vars, declared_type ss (.FunctionType ts u) = true →
       value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
@@ -425,7 +426,7 @@ theorem annHooks_declared {C : Coverage} (hel : elemsOk C.plain = true) {O : Ora
   map k w h := by
     simp only [declared_type, Bool.and_eq_true] at h
     exact ⟨h.1, h.2, .inr (noBag_erase _ k (declared_noBag hW k h.1)),
-      .inr (noBag_erase _ w (declared_noBag hW w h.2))⟩
+      .inr (noBag_erase _ w (declared_noBag hW w h.2)), hky k h.1⟩
   refine x u p h := by simpa only [declared_type] using h
   prop e env h _ := by simp [declared_type] at h
   closure := hclo
@@ -441,7 +442,6 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
     (hgtB : InstResults (noBag C.names) gt) (hco : ∀ g ts, (K_of C).callOk g ts = true)
-    (hkey : (K_of C).keyOk = keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true))
     (hlam : ∀ ts u ps b tys vars, declared_type R0.sorts (.FunctionType ts u) = true →
       value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
@@ -456,7 +456,7 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
               LamCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c →
           ctx_type c x = some t → declared_type R0.sorts (erase t) = true := by
   intro ts u ps b tys vars hD hc
-  refine ⟨pureEnc_of_fit hel hFA hO hgt har hgen hW hcs hgtB hco hkey hD hc, hlam ts u ps b tys vars hD hc, ?_⟩
+  refine ⟨pureEnc_of_fit hel hFA hO hgt har hgen hW hcs hgtB hco hD hc, hlam ts u ps b tys vars hD hc, ?_⟩
   intro c x t hcc ht
   rcases hcc with ⟨-, -, hd, -⟩ | ⟨⟨ctx, hm, hdc, rfl⟩, hd, -⟩
   · simp only [program_sorts] at hd

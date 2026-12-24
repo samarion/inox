@@ -240,8 +240,9 @@ theorem sortsChecked_of (hbl : belowCheck C = true) (hfx : ElemsFixed O C Re) (n
   · obtain ⟨⟨h1, h2⟩, h3, h4⟩ := hf
     exact ⟨checked_move (S := C.sig.noPreds.sig) (S' := sigOf C) rfl (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
         (fun _ _ hd => hd) h2 hk,
-      hfx T k (elemOf_move (S := C.sig.noPreds.sig) (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
-        (fun _ h => foElem_sigOf (C := C) h) (fun _ _ h => h) h1 hk) h3 h4⟩
+      hfx T k (elemOf_move (S := C.sig.noPreds.sig) (ky := (sigOf C).keyTy) (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
+        (fun _ h => foElem_sigOf (C := C) h)
+        (fun _ _ h => keyTy_sigOf_map (fun i T hT hf => by rw [hT, elemsAt_lt (foElem_lt hf)]) h) h1 hk) h3 h4⟩
   · rcases hck with ⟨_, rfl, fs, hfs, rfl⟩ | ⟨fs, κs, rfl, hfs, rfl⟩
     · exact hbc _ (lookup_mem hfs)
     · have hk := (hbr _ (checkedSorts_sub _ hG)).1
@@ -280,7 +281,7 @@ theorem own_of_check (hbl : belowCheck C = true)
 /-- What `base_sigOf` assumes of the invariants of the sorts that quantifiers range over and of the predicates
 that refine their fields, at `sigOf C`. -/
 theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hbl : belowCheck C = true)
+    (hbl : belowCheck C = true) (hkv : keysCovCheck C = true)
     (hFs : C.FunsDefs O R0.program Re.program (elemsAt C))
     (hB : BaseCore O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) :
     (∀ s args k, (s, args, k) ∈ C.ranges →
@@ -319,13 +320,23 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
       · rw [h]; simp only [kindBelow, decide_eq_true_eq]; exact hlt
       · rw [h]; exact hbe i hlt
   have hfe : ∀ i, i < top C → (sigOf C).foElem i = C.sig.noPreds.sig.foElem i := fun i h => sigOf_foElem_lt h
-  have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (fe := (sigOf C).foElem) (un := (sigOf C).unint) (lt := (sigOf C).lamTys) (et := (sigOf C).elemTys) (rf := (sigOf C).refine) hA
-    (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (quotFo_of (S := C.sig.noPreds) hsig.1.1.1.1.1.1.2) trivial hB
-  refine ⟨fun s args k hr => invAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0 ?_,
-    fun s args tps hl => predsAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (fun k x p p' h => ?_) hfe hc0 hpc0 ?_⟩
+  obtain ⟨kE, kR, kC, kP, kF, -⟩ := keysCovCheck_parts hkv
+  have hpk : kindBelow (top C) C.sig.paramKind = true :=
+    elemsFo_below (fun i h => foElem_lt (C := C) h) _ (foElemsOk_sound (foElemsOk_of hel)).2.2
+  have hkyD : ∀ k t, kindBelow (top C) k = true → othersOk (tpOk C) C.sig.arity (pkOkOf C) false k = true →
+      (sigOf C).keyTy (fun i T => T = elemsAt C i) k t → C.sig.noPreds.sig.keyTy (fun i T => T = elemsAt C i) k t :=
+    fun _ _ hb ho h => keyTy_sigOf_back hel hpk h hb ho
+  have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (fe := (sigOf C).foElem) (un := (sigOf C).unint) (lt := (sigOf C).lamTys) (et := (sigOf C).elemTys) (ky := (sigOf C).keyTy) (rf := (sigOf C).refine) hA
+    (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (quotFo_of (S := C.sig.noPreds) hsig.1.1.1.1.1.1.2) trivial
+    kC kP kE (fun _ _ h => keyTy_sigOf_map (fun _ _ h _ => h) h) hkyD
+    (KeysK.at (CSig.keysK C.sig.noPreds) hO C.names (elemsAt C)) (KeysK.pure (CSig.keysK C.sig.noPreds) (elemsAt C)) hB
+  refine ⟨fun s args k hr => invAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0
+      kC kP hkyD (kR s args k hr) ?_,
+    fun s args tps hl => predsAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (fun k x p p' h => ?_) hfe hc0 hpc0
+      kC kP hkyD ?_⟩
   · exact C.invs hok hB hFs hTe hr
   · obtain ⟨L', rs, hm', hr'⟩ := refsFor_mem h
-    exact ⟨(hbf _ hm' _ hr').2, (hbf _ hm' _ hr').1⟩
+    exact ⟨(hbf _ hm' _ hr').2, (hbf _ hm' _ hr').1, kF _ hm' _ hr'⟩
   · exact C.fields hok hB hFs hTe (s := s) hl
 
 /-- `checked_move` for the types of `PairTy`. -/
@@ -333,10 +344,10 @@ theorem pairTy_move {S : Sig} {N : Inox.Bags.Names} {T0 T0' : Nat → Ty} {κ κ
     {G : Id → List Ty → Kind → Prop} {n : Nat} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
     {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop} (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
     (hb : ∀ i, i < n → kindBelow n (κ i) = true) (hfo : ∀ i, S.foElem i = true → fe i = true) {T : Ty} {k : Kind}
     (h : PairTy S N T0 κ D G T k) :
-    kindBelow n k = true → PairTy (S.withElems ek fa ta qt fu fl tot fe un lt et) N T0' κ' D G T k := by
+    kindBelow n k = true → PairTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N T0' κ' D G T k := by
   induction h with
   | tparam a => exact fun _ => .tparam a
   | pure h hb' => exact fun _ => .pure h hb'
@@ -412,7 +423,7 @@ theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) {L : BagLink} (hok : C.
   simp only [pairElem, hq, Bool.not_true, Bool.false_or, Bool.or_eq_true] at he
   rcases he with he | he
   · exact (ownedC_of_checkedAt hbl hfx hB he).2 gt v v' hr hv'
-  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl hF hB.toBaseCore
+  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl (sigOfCheck_keysCov hc) hF hB.toBaseCore
   refine elems_pair hB (sigOk_sound hok.1) (Coverage.funs_parts hok hF).2.2
     (fun i h => ownedC_of_checkedAt hbl hfx hB h) (pairSorts_of hbl n)
     (fun s args k hs g hg v v' hv => (hI s args k (keepAll_sub _ hs) g hg v v' hv).2.2 ▸ id)
