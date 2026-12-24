@@ -182,7 +182,7 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       rwa [env_types, Inox.Bridge.resolve_empty hO] at this
     · obtain ⟨f, h1, h2, h3⟩ := enc.enc f' h
       cases hasm : S.asms with
-      | true => exact .inl ⟨f, h2.typed hasm, h3⟩
+      | true => exact .inl ⟨f, h2.typed (.inl hasm), h3⟩
       | false =>
         have al := al.2.2
         rw [r2] at al

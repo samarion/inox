@@ -334,7 +334,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have fns : ∀ Γ T t t' As As' u ks k qS qP, fnDetCheck C J argsOk Γ As t t' u ks k = true →
       erase T = .FunctionType As (erase u) → erase t = .TupleType As → erase t' = .TupleType As' →
       TeleQ O1 R0.program t qS → TeleQ O1 Re.program t' qP →
-      ((sigOf C).asms = true → erase t = t → ∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true →
+      ((sigOf C).asms = true ∨ (sigOf C).skips = false → erase t = t → ∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true →
         TypeDet O1 R0.program (.TupleType As) →
           O1.has_type R0.program (.Env [] []) f (.FunctionType As (erase u)) = true) →
       IsFn T →
@@ -343,7 +343,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         Γ T As As' qS qP u ks k ∧ plainS (.TupleType As) := by
     intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hfn htd
     simp only [fnDetCheck, argsCheck, Bool.and_eq_true] at hc
-    obtain ⟨⟨h1, h2⟩, htf⟩ := hc
+    obtain ⟨⟨⟨h1, h2⟩, htt⟩, htf⟩ := hc
     have he : erase (.FunctionType As (erase u)) = .FunctionType As (erase u) := by rw [← ee, erase_erase]
     obtain ⟨hft, hkf⟩ := fnsTy h1 he
     have het : erase (.TupleType As) = .TupleType As := by rw [← eA, erase_erase]
@@ -390,12 +390,16 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       adm := fun vars f f' hf1 hr hc => ?_, fwd := fun f hf => ?_ }, args.2, u1, det, dR, d2, d3,
       hbk hu (erase_erase u) hkf2.2, by
         rw [ee]
-        exact fun f' h => let ⟨f, h1, h2, h3⟩ := ad.enc f' h; ⟨f, h1, h2.typed, h3⟩⟩, hplS⟩
+        exact fun f' h => let ⟨f, h1, h2, h3⟩ := ad.enc f' h; ⟨f, h1, fun a => h2.typed (.inl a), h3⟩⟩, hplS⟩
     · have ha1 := typed_admitted_fn hO1 hT1 hfn hf1
       rw [admitted_erase (u := erase T) (erase_erase _).symm] at ha1
       rw [ee] at hc ha1 ⊢
       refine ad.adm f f' ha1 ⟨fun has => ?_, vars, T, hfn, ee, hf1⟩ hr hc
-      exact hty has (hAA.elim (·.1) fun h => absurd (has.symm.trans h.1) (by simp)) vars f hf1 det
+      refine hty has ?_ vars f hf1 det
+      rcases has with has | has
+      · exact hAA.elim (·.1) fun h => absurd (has.symm.trans h.1) (by simp)
+      · simp only [Bool.or_eq_true] at htt
+        exact tyEq_eq (htt.resolve_left fun h => absurd (has.symm.trans h) (by simp))
     · rw [ee] at hf ⊢
       obtain ⟨w, f', q, hr, hc, hs⟩ := hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
       refine ⟨w, f', q, hr, hc, ?_⟩
