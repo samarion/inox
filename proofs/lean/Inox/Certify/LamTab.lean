@@ -130,7 +130,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
 /-- **The lambdas that the query names are equal where the terms that they capture are**, in the models
 that agree with the graph of the link. -/
 theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
-    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
+    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))

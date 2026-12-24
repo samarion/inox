@@ -12,6 +12,7 @@ public import Inox.Joined.QuotLink
 public import Inox.Joined.QuotPred
 public import Inox.Joined.QuotLams
 public import Inox.Joined.Answered
+public import Inox.Joined.UnintInstances
 public import Inox.Joined.QuotConsts
 public import Inox.Lowered.QuotientSig
 public import Inox.Lowered.InvSound
@@ -384,7 +385,8 @@ variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 omit [FunTyping] in
 /-- The constraints of an input whose variables are scalars, datatypes, sets, maps and functions hold
 after their simplifications (`InputRead.final`). -/
-theorem final_of_solution [KeepsAdmitted O R.program] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hft : R.funTysOk = true)
+theorem final_of_solution [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hG : ∀ e, GTSub R.program (R.stepGt e)) (hft : R.funTysOk = true)
     (hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
       (isFunArrow p.2 = true ∧ R.loose p.2 = false)) {vs : List Value}
     (hself : ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
@@ -398,7 +400,7 @@ theorem final_of_solution [KeepsAdmitted O R.program] (hO : O.Sound) (hRsp : O.R
     (fun p hp => (hvT p hp).imp_left fun h => ⟨h, trivial⟩) hvsT
   obtain ⟨q0, h0, rfl⟩ := List.mem_map.mp hq'
   obtain ⟨n, hn⟩ := hq q0 h0
-  refine (finalOf_refines hO hRsp R hTW q0 _ _ _ (fun f hf => ?_)
+  refine (finalOf_refines hO hRsp R hTW hG q0 _ _ _ (fun f hf => ?_)
     (ctx_hold (E := fun _ => R.bindsOf vs) hO hTW hvsT hbs) hn).elim fun _ => inlineCalls_truth hO hRsp hTW _
   rcases List.mem_append.mp hf with hf | hf
   · exact varFacts_hold (E := fun _ => R.bindsOf vs) hO hTW hvsT hbs n f hf
@@ -676,7 +678,7 @@ lowers in the semantics (`hRT`).
 The function values of the variables are closures of `F`, which the assumption takes as answered by
 their results, congruent and with results of their types (`hfv`), and those that the values of the
 variables hold are of `I` (`hI`). Their dispatchers take arguments of the types `N`, which are flat. -/
-theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
+theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
@@ -790,7 +792,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       exact ⟨List.mem_append_left _ (List.mem_map_of_mem hx), fun q hq => hφ q hq, he⟩
     · obtain ⟨_, _, -, -, -, -, -, -, -, -, hφ, he, -⟩ := waCheck_spec (hwac _ hx)
       exact ⟨List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩), hφ, he⟩
-  obtain ⟨bs, hbs, hsol⟩ := final_of_solution hO hRsp hTW hft hvT (selfs_refl hO hTW hS hsf hA) hSol
+  obtain ⟨bs, hbs, hsol⟩ := final_of_solution hO hRsp hTW (stepGt_sub hO hTW) hft hvT (selfs_refl hO hTW hS hsf hA) hSol
   have hvsT := hSol.1
   have hbe := bindsOf_eq hbs
   have hsrc0 := hsrc

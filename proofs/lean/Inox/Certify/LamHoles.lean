@@ -394,8 +394,8 @@ def ok (t : Template) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U 
     | some xs => t.pairsOk s xs
     | none => false) &&
   tysBeq (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) (erase_all Ts) &&
-  lamsPure (pCs R.program) (pSs R.program) (instL (lamGt R t.body)) [] (t.ctx R L s) (.Lambda s.ps t.body) &&
-  match tcE (pCs R.program) (pSs R.program) (instL (lamGt R t.body)) [] ((param_ids s.ps).zip
+  lamsPure (pCs R.program) (pSs R.program) (instL (lamGtU R t.body)) [] (t.ctx R L s) (.Lambda s.ps t.body) &&
+  match tcE (pCs R.program) (pSs R.program) (instL (lamGtU R t.body)) [] ((param_ids s.ps).zip
       (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ t.ctx R L s)
       t.body with
     | some U' => tyBeq (erase U') (erase U)
@@ -420,7 +420,7 @@ variable [inst : Inox.Bridge.FunTyping]
 
 /-- **The lambda that captures the values of the terms of a template has the code of the lambda whose body
 the template is of.** -/
-theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) {L : Link}
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
@@ -557,7 +557,8 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     swap
     · cases htc
     next U' hU' =>
-    have hGT := gtOk_of_instances_ok (lamGt_ok R t.body)
+    obtain ⟨gt, hgt, hAg, -⟩ := lamGtU_ext (instsOf_ok hO hTW) t.body
+    have hGT := gtOk_of_instances_ok hgt
     have hB : CtxBound (t.ctx R L s) (env_vars (capture (.Env [] ((t.lift s).vars w')) (.Lambda s.ps t.body)))
         (.Lambda s.ps t.body) := fun x hx => by
       have h := hfb x (fvE_sound _ hx)
@@ -574,8 +575,9 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
       rw [ha'] at ha
       cases ha
       exact (tcv_of_has (plainSorts_ok L R) (hw' p hp).1.1).1 _ hT'
-    obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk hO hGT hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
-    have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (t.ctx R L s) hU' hB hV tyAgree_nil hd
+    obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk_sub hO ⟨_, hGT, hAg⟩ hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
+    have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (t.ctx R L s) (tcE_mono hAg _ _ _ hU') hB hV
+      tyAgree_nil hd
     rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this
     exact this
   refine ⟨hself, ?_⟩
@@ -832,7 +834,7 @@ def liftPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
     else []
 
 theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
     (h : s.Coded R L O D bs M u) {q : Bool × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
@@ -856,7 +858,7 @@ theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
 
 /-- **Lambdas whose terms of `liftPairs` are equal have one code.** -/
 theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
