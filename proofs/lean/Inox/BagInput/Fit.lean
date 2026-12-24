@@ -348,11 +348,18 @@ noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
     polyPassed C g && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)
 
 /-- The calls of uninterpreted functions that the encoder takes: those of functions without type parameters
-in the coverage, and of the others at erased type arguments whose elements the encoder takes (`okTy`). The
-signature has entries of these at elements only, and elements are of erased types of `okTy`
-(`polyUnint`), so a call at other type arguments, such as refined ones or types of functions, is refused. -/
+in the coverage, and of the others at type arguments without the datatype of the encoder. The signature has
+entries of these at elements of erased types without bags (`polyUnint`), and the encoder takes a call at the
+elements of the erased type arguments (`Encodes.uninterp`), so refined type arguments and types of functions
+are taken too. -/
 noncomputable def ucallOkOf (C : Coverage) (f : Id) (tps : List Ty) : Bool :=
-  (unintTParams C f).isNone || tysEq (erase_all tps) tps && tps.all (okTy C)
+  (unintTParams C f).isNone || tps.all (noBag C.names)
+
+/-- The encoder takes the calls of uninterpreted functions at type arguments without the datatype of the
+encoder, such as those of declared types. -/
+theorem ucallOkOf_of_noBag {f : Id} {tps : List Ty} (h : ∀ t ∈ tps, noBag C.names t = true) :
+    ucallOkOf C f tps = true := by
+  simp [ucallOkOf, List.all_eq_true.2 h]
 
 /-- **Values of functions next to functions with type parameters whose bags mention them**: where the
 coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
@@ -365,15 +372,9 @@ its type parameters (bags of them, or calls at them, such as a recursive call) t
 that type, and the elements are of types of `okTy` only (`elemsAt`), since the relation of the elements is
 built from first-order kinds without bags (`base_exists_fixed`). A call at the function's own type
 parameters can't go through `funsAt` instead: its kinds depend on the instance, and `KSub.Fits.funsAt`
-asks the entries at type arguments to keep their kinds under substitution.
-
-For the same reason, the coverage has no uninterpreted functions with type parameters: a closure, such as a
-value of a function type or an interpretation of the input, may call one at any type, and `ucallOkOf` only
-takes erased type arguments of `okTy`. The interpretations are any closures of their types, so this stays
-refused until the calls of their bodies at other type arguments are encoded. -/
+asks the entries at type arguments to keep their kinds under substitution. -/
 def valsPlainCheck (C : Coverage) : Bool :=
-  (C.fnKinds.isEmpty && C.sig.unint.isEmpty || C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1) &&
-    C.sig.unint.all fun e => (unintTParams C e.1).isNone
+  C.fnKinds.isEmpty && C.sig.unint.isEmpty || C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1
 
 /-- `K0` with the elements and the calls that the encoder takes. -/
 noncomputable def K_of (C : Coverage) : EncCfg :=
@@ -2523,8 +2524,8 @@ parameters in scope. -/
 def UCallFit (C : Coverage) (gt : List Inst) : Prop :=
   ∀ f tps nm itps ts u, ucallOkOf C f tps = true → find_interp gt f (erase_all (subst_types [] tps)) =
       some (.Interp nm itps ts u) →
-    ∃ is, (sigOf C).unint f is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps ∧
-      (sigOf C).total f is = true
+    ∃ is, (sigOf C).unint f is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧
+      ElemTys (teOf C) is (erase_all tps) ∧ (sigOf C).total f is = true
 
 /-- The type of the uninterpreted function `f` of the input, where it has no type parameters. -/
 def unintTyOf (R0 : InputRead) (f : Id) : Option Ty :=
@@ -2595,9 +2596,7 @@ call one of `callOkOf`. -/
 theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ [] ∨ C.sig.unint ≠ []) (g : Id)
     (tps : List Ty) : callOkOf C g tps = true := by
   have hne' : ¬(C.fnKinds = [] ∧ C.sig.unint = []) := fun ⟨a, b⟩ => hne.elim (· a) (· b)
-  simp only [valsPlainCheck, Bool.and_eq_true] at h
-  replace h := h.1
-  simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff, hne', false_or,
+  simp only [valsPlainCheck, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff, hne', false_or,
     List.all_eq_true] at h
   cases hp : polyOf C g with
   | none => simp [callOkOf, hp]

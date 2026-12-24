@@ -1209,7 +1209,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.PropAssume p b) (.PropAssume p' b') k u
   | uninterp {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {is : List Nat} {f : Id} {tps : List Ty}
       {ks : List Kind} {k : Kind} {es es' : List Expr} (hf : S.unint f is = some (ks, k))
-      (hts : ElemTys Te is tps) (hnb : noBags N tps = true) (hu : u = true → S.flat f is = true)
+      (hts : ElemTys Te is (erase_all tps)) (hnb : noBags N tps = true) (hu : u = true → S.flat f is = true)
       (hcl : cl = true → S.total f is = true)
       (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple ks) u) :
       Encodes N S Te cl Γ (.UninterpretedCall f tps es) (.UninterpretedCall f (encTys N tps) es') k u
@@ -2524,6 +2524,45 @@ theorem noBagPs_of_resolve (hO : O.Sound) {N : Names} {tenv : List TypeBinding} 
     simp only [noBagPs, Bool.and_eq_true] at h ⊢
     exact ⟨noBag_of_resolve hO h.1, noBagPs_of_resolve hO h.2⟩
 end
+
+/-! ## Resolving reads only the erasure of a type -/
+
+theorem substE_append (s : List Param) : ∀ ts us : List Ty,
+    subst_types s (append_types ts us) = append_types (subst_types s ts) (subst_types s us)
+  | [], _ => by simp [append_types, subst_types]
+  | t :: ts, us => by simp [append_types, subst_types, substE_append s ts us]
+
+mutual
+theorem substE (s : List Param) : ∀ t : Ty, subst_type s (erase t) = subst_type s t
+  | .TupleType ts => by simp only [erase, subst_type, substE_all s ts]
+  | .SetType u => by simp only [erase, subst_type, substE s u]
+  | .BagType u => by simp only [erase, subst_type, substE s u]
+  | .MapType u w => by simp only [erase, subst_type, substE s u, substE s w]
+  | .FunctionType ts u => by simp only [erase, subst_type, substE_all s ts, substE s u]
+  | .ADTType _ ts => by simp only [erase, subst_type, substE_all s ts]
+  | .RefinementType _ u _ => by simp only [erase, subst_type]; exact substE s u
+  | .PiType ps u => by simp only [erase, subst_type, substE_params s ps, substE s u]
+  | .SigmaType ps u => by
+    simp only [erase, subst_type, substE_append, substE_params s ps, subst_types,
+      substE s u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by
+    simp only [erase]
+theorem substE_all (s : List Param) : ∀ ts : List Ty,
+    subst_types s (erase_all ts) = subst_types s ts
+  | [] => by simp [erase_all, subst_types]
+  | t :: ts => by simp only [erase_all, subst_types, substE s t, substE_all s ts]
+theorem substE_params (s : List Param) : ∀ ps : List Param,
+    subst_types s (erase_params ps) = subst_params s ps
+  | [] => by simp [erase_params, subst_types, subst_params]
+  | .Param _ t :: ps => by
+    simp only [erase_params, subst_types, subst_params, substE s t, substE_params s ps]
+end
+
+/-- Resolving types erases alike with or without their refinements. -/
+theorem erase_resolve_erase_all {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) (ts : List Ty) :
+    erase_all (O.resolve_all tys (erase_all ts)) = erase_all (O.resolve_all tys ts) := by
+  rw [← erase_subst_resolve_all hO tys, ← erase_subst_resolve_all hO tys, substE_all]
 
 /-- The type arguments of a call of a function that is given elements, in both programs. -/
 theorem poly_tys (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
@@ -6288,6 +6327,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
     replace iha := (iha hw).1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, -⟩ := hF.2.1 _ _ _ _ hf
     case inr => exact (uninterp_none_ok hNS hrS hv).elim
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS hrS hv
