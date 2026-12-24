@@ -6231,6 +6231,69 @@ def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id ×
     | _, _ => none
   | _, _ => none
 
+/-- The types are the same up to the names of the variables they bind, and pair each free variable
+with itself, one that `U` mentions. -/
+def tyAlphaV (T U : Ty) : Bool :=
+  Inox.Lowered.tyEq 100 T U || match Inox.Alpha.pairT 100 [] T U with
+    | some ps => ps.all fun | .IdPair x y => x == y && occurs_free_type x U
+    | none => false
+
+/-- The typing symbol `g` is one of `tysD`, of the types that mention variables (`Link.tysD`), and of
+none of `tys`: one of the type `T` of function values, which mentions the variables `vs` only and no
+path of them, nor any of the variables `bad` (those that the quantifier binds), and is the type
+of the symbol up to the names of the variables it binds (`tyAlphaV`), at a kind without function
+values. -/
+def depGuard (tys : List (Id × LK × Ty)) (tysD : List (Id × LK × Ty × List (Id × Expr)))
+    (vs bad : List Id) (T : Ty) (g : Id) : Bool :=
+  (tys.find? (·.1 == g)).isNone && match tysD.find? (·.1 == g) with
+  | some (_, k, T', δ) => δ.isEmpty && k.noFn && k.plain && tyAlphaV T' T &&
+      isFnTy T && closedIn 100 vs T && bad.all fun x => !occurs_free_type x T
+  | none => false
+
+/-- A parameter of a type of function values that mentions the variables `vs` and none of `bad`,
+guarded by a typing symbol of `tysD` (`depGuard`), or else `guardedParam` (which would take such a
+parameter without a guard). -/
+def guardedParamD (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs bad : List Id)
+    (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
+    Option (Param × LK × Option Id) :=
+  match γ.find? fun e => e.1 == x && depGuard tys tysD vs bad T e.2 with
+  | some (_, g) => match tysD.find? (·.1 == g) with
+    | some (_, _, T', _) => (guardedFn S T').map fun (U, k) => (.Param x U, k, some g)
+    | none => none
+  | none => guardedParam S M tys ge fe γ x T
+
+/-- `guardedParamD` of each parameter. -/
+def guardedParamsD (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs bad : List Id)
+    (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) :
+    List Param → List Id → Option (List Param × List LK × List (Option Id))
+  | [], [] => some ([], [], [])
+  | .Param _ T :: ps, x :: xs =>
+    match guardedParamD S M tys tysD vs bad ge fe γ x T, guardedParamsD S M tys tysD vs bad ge fe γ ps xs with
+    | some (p, k, g), some (ps', ks, gs) => some (p :: ps', k :: ks, g :: gs)
+    | _, _ => none
+  | _, _ => none
+
+/-- Without typing symbols of types that mention variables, `guardedParamD` is `guardedParam`. -/
+theorem guardedParamD_nil (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (vs bad : List Id) (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
+    guardedParamD S M tys [] vs bad ge fe γ x T = guardedParam S M tys ge fe γ x T := by
+  have h : γ.find? (fun e => e.1 == x && depGuard tys [] vs bad T e.2) = none :=
+    List.find?_eq_none.mpr fun e _ => by simp [depGuard]
+  simp only [guardedParamD, h]
+
+/-- Without typing symbols of types that mention variables, `guardedParamsD` is `guardedParams`. -/
+theorem guardedParamsD_nil (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (vs bad : List Id) (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) :
+    ∀ (ps : List Param) (xs : List Id),
+      guardedParamsD S M tys [] vs bad ge fe γ ps xs = guardedParams S M tys ge fe γ ps xs
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | .Param _ _ :: _, [] => rfl
+  | .Param _ T :: ps, x :: xs => by
+    simp only [guardedParamsD, guardedParams, guardedParamD_nil, guardedParamsD_nil S M tys vs bad ge fe γ ps xs]
+
 /-- The calls of the typing symbols `gs` at the parameters `xs` that they guard. -/
 def guardsE : List Id → List (Option Id) → List Expr
   | x :: xs, some g :: gs => .FunctionInvocation g [] [.Variable x] :: guardsE xs gs
@@ -6260,6 +6323,30 @@ def lowerForallG (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
         fun b' => .Forall ps' (underGuards (guardsE (param_ids ps') gs) b')
     | none => none
   else none
+
+/-- `lowerForallG` whose parameters may also be of types of function values that mention the
+variables `vs` of the input, guarded by typing symbols of `tysD` (`guardedParamsD`): the lowering of
+the quantifiers at the top level of the input. -/
+def lowerForallGD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (tys : List (Id × LK × Ty)) (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs : List Id)
+    (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id))
+    (bs : List (List Id × Expr)) (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
+  if S.baseTy then
+    match guardedParamsD S M tys tysD vs (param_ids ps) ge fe γ ps xs with
+    | some (ps', ks, gs) =>
+      if !decide (param_ids ps').Nodup then none
+      else (lowerBody S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
+          (bodiesOf bs (param_ids ps')) b).map
+        fun b' => .Forall ps' (underGuards (guardsE (param_ids ps') gs) b')
+    | none => none
+  else none
+
+theorem lowerForallGD_nil (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
+    (tys : List (Id × LK × Ty)) (vs : List Id) (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id))
+    (bs : List (List Id × Expr)) (n : Nat) :
+    lowerForallGD S lc M tys [] vs ge fe γ bs n = lowerForallG S lc M tys ge fe γ bs n := by
+  funext Γ ps b xs
+  simp only [lowerForallGD, lowerForallG, guardedParamsD_nil]
 
 /-- The lowering of a quantifier by `rf`, or else by `rf'`. -/
 def orRf (rf rf' : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
@@ -6373,13 +6460,13 @@ def Link.ctxTab (L : Link) (R : InputRead) : List (Id × Option (Expr × LK)) :=
 
 /-- The conjunct `q'` of the query is what the constraints `cs` of the input are lowered to under
 the typings `gs` (`lowerC`), up to the guards of its quantifiers (`weakOk`), with the quantifiers
-that `rfm` lowers. -/
-def lowerConsWBy (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+that `rft` lowers at the top level, and `rfm` in the bodies of the functions that are called. -/
+def lowerConsWBy (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
     (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (gs cs : List Expr) (q' : Expr) :
     Bool :=
   let c := cs.headD (.BooleanLiteral true)
   match Inox.Lowered.lowerC (L.sig R) L.lamCode M
-      (splitRf (L.sig R) L.lamCode M (rfm (L.sig R)) (boolExpr R.funs) 1000
+      (splitRf (L.sig R) L.lamCode M (rft (L.sig R)) (boolExpr R.funs) 1000
         (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
       (callRc L.lamCode M rfm (boolExpr R.funs) 1000
         (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
@@ -6389,13 +6476,13 @@ def lowerConsWBy (rfm : LSig → (Id → Option (Expr × LK)) → List Param →
   | none => false
 
 /-- `lowerConsWBy`, which computes the context of the variables of the input once. -/
-def lowerConsWOnce (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+def lowerConsWOnce (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
     (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (gs cs : List Expr) (q' : Expr) :
     Bool :=
   let c := cs.headD (.BooleanLiteral true)
   let tab := L.ctxTab R
   match Inox.Lowered.lowerC (L.sig R) L.lamCode M
-      (splitRf (L.sig R) L.lamCode M (rfm (L.sig R)) (boolExpr R.funs) 1000
+      (splitRf (L.sig R) L.lamCode M (rft (L.sig R)) (boolExpr R.funs) 1000
         (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
       (callRc L.lamCode M rfm (boolExpr R.funs) 1000
         (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
@@ -6406,7 +6493,7 @@ def lowerConsWOnce (rfm : LSig → (Id → Option (Expr × LK)) → List Param �
 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem lowerConsWBy_eq_once : @lowerConsWBy = @lowerConsWOnce := by
-  funext rfm R L M gs cs q'
+  funext rft rfm R L M gs cs q'
   simp only [lowerConsWBy, lowerConsWOnce, Link.ctxTab, tabAt_eq]
 
 /-- The instances of the list `l` of datatypes at type arguments that `chk` accepts, given the others that
@@ -6523,15 +6610,22 @@ def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option 
 
 /-- `lowerConsWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),
 or by the typing symbols of the types of their parameters that the query guards them by
-(`lowerForallG`). -/
+(`lowerForallG`, and at the top level `lowerForallGD`, which also takes those of types that mention
+variables of the input). -/
 def lowerConsW (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id))
     (gs cs : List Expr) (q' : Expr) : Bool :=
   let bs := queryBodies 100 (lamSub L q')
-  lowerConsWBy (fun S => lowerForallR S L.lamCode bs 1000) R L M gs cs q' ||
+  lowerConsWBy (fun S => lowerForallR S L.lamCode bs 1000) (fun S => lowerForallR S L.lamCode bs 1000)
+      R L M gs cs q' ||
     (let γ := guardCalls 100 q'
-     lowerConsWBy (fun S => orRf
-      (lowerForallG S L.lamCode M L.tys (L.guardElem R r) (L.freeElem R r) γ bs 1000)
-      (lowerForallR S L.lamCode bs 1000)) R L M gs cs q')
+     lowerConsWBy
+      (fun S => orRf
+        (lowerForallGD S L.lamCode M L.tys L.tysD (R.vars.map Prod.fst) (L.guardElem R r) (L.freeElem R r) γ
+          bs 1000)
+        (lowerForallR S L.lamCode bs 1000))
+      (fun S => orRf
+        (lowerForallG S L.lamCode M L.tys (L.guardElem R r) (L.freeElem R r) γ bs 1000)
+        (lowerForallR S L.lamCode bs 1000)) R L M gs cs q')
 
 /-- `lowerOk` up to the guards of the quantifiers of the query: `lowerConsW` of the constraints of
 the input under its typings. -/
@@ -7212,26 +7306,36 @@ def concl : Expr → Expr
   | .Implies _ b => b
   | b => b
 
+/-- The typings of `tysD` that a quantifier in the context `c` may be guarded by: those of the
+quantifiers outside of all bindings, where the variables of the input have their values. -/
+def LetCtx.depTys (c : LetCtx) (tysD : List (Id × LK × Ty × List (Id × Expr))) :
+    List (Id × LK × Ty × List (Id × Expr)) :=
+  if c.top then tysD else []
+
 /-- The quantifier `e` of the input, whose body is a proposition, is lowered to the assumption `e'`
 of a quantifier of the query, over the sorts that the types of its parameters are lowered to, under the guards that
-`guardedParams` gives (`lowerForallG`), where the body is lowered to a Boolean expression that holds where
+`guardedParamsD` gives (`lowerForallG`), where the body is lowered to a Boolean expression that holds where
 it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels). The
-parameters have names that no other variable of the query has. -/
+parameters have names that no other variable of the query has. Outside of all bindings, a parameter of
+a type of function values that mentions the variables `vs` of the input may be guarded by a typing symbol of
+`tysD` (`LetCtx.depTys`), where no parameter is a variable of the types of these. -/
 def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty)
     (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs : List Id)
     (ge fe : Ty → Option (Ty × LK)) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
     (plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool) :
     Nat → LetCtx → Expr → Expr → Bool
   | n + 1, c, .Forall ps b, .PropAssume (.Forall ps' e') (.BooleanLiteral true) =>
     S.tenv.isEmpty && Inox.FMono.propForm b &&
-      match guardedParams S M tys ge fe (guardCalls 100 (.Forall ps' e')) ps (param_ids ps') with
+      match guardedParamsD S M tys (c.depTys tysD) vs (param_ids ps) ge fe (guardCalls 100 (.Forall ps' e')) ps
+          (param_ids ps') with
       | some (qs', ks, gs) =>
         let g := guardsE (param_ids qs') gs
         let b' := if g.isEmpty then e' else concl e'
         decide (param_ids qs').Nodup && (param_ids qs').all (fun x => (Γt.lookup x).isNone) &&
           Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
           !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' &&
-          plow (lowerForallP S dt M tys ge fe D Sq Γt plow n) (c.under dt ps (param_ids qs') ks) b b'
+          plow (lowerForallP S dt M tys tysD vs ge fe D Sq Γt plow n) (c.under dt ps (param_ids qs') ks) b b'
       | none => false
   | _, _, _, _ => false
 
@@ -7251,7 +7355,8 @@ def plowIn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx �
 
 /-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers. -/
 def quantProp [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
-  lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
+  lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys L.tysD (R.vars.map Prod.fst)
+    (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) 5 c e e'
 
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
