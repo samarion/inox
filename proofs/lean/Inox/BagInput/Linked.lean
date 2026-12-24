@@ -237,8 +237,11 @@ theorem encSigs_of_mem {C : Coverage} {R0 Re : InputRead} (hud : unintDeclCheck 
   rcases List.mem_append.1 hm with hm | hm
   · exact ⟨_, _, List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩), (erase_all_erase_all _).symm,
       (erase_erase _).symm⟩
-  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 (mem_encInterps_plain hud hm)
-    obtain ⟨rfl, rfl, T, _, _, _, _, _, hT, -, rfl, rfl, -⟩ := encInterp_spec he
+  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 (mem_guardedInterps_plain hud hm)
+    obtain ⟨_, _, _, _, _, _, hen, hei⟩ := guardedInterp_spec he
+    simp only [Interpretation.Interpretation.injEq] at hei
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
+    obtain ⟨rfl, rfl, T, _, _, _, _, _, hT, -, rfl, rfl, -⟩ := encInterp_spec hen
     obtain ⟨-, ha, -⟩ := unintDeclCheck_spec hud (unintTyOf_mem hT)
     exact ⟨_, _, List.mem_append_left _ (List.mem_map.2 ⟨_, mem_inSigs hu hT ha, rfl⟩), rfl, rfl⟩
 
@@ -255,7 +258,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hid : InterpsDeclared { R0 with interps := is })
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
-    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (withInterps C { R0 with interps := is } Re) →
@@ -281,12 +284,13 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     obtain ⟨Δ, rfl, hl⟩ := (hLL _ ps b ctx).1 hm
     rw [← progLamsC_eq hAg hb0] at hl
     exact List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩)
-  obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO rfl hv hid
+  obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid
     (fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)) hit
   have hfitE : InputRead.SigsFit (withInterps C { R0 with interps := is } Re) :=
-    sigsDeclX_ok hsd fun _ _ _ _ _ _ hm => encSigs_of_mem hud hm
+    sigsDeclX_ok hsd fun _ _ _ _ _ _ hm => encSigs_of_mem (Re := withInterps C { R0 with interps := is } Re) hud
+      (by rw [withInterps, allInterps_interps_r]; exact hm)
   obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE
-  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit
+  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit hGd
     (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)

@@ -284,8 +284,9 @@ theorem hasE_of_typed : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat
     · simp only [Bool.and_eq_true] at h
       rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
       rw [resolveT]
-      obtain ⟨hb, ha, k, hk⟩ := h
-      exact .set hb XX fun x hx => sub x (size_set hx) env u (exE_all hT hO ha x hx)
+      obtain ⟨hb, ha, hk⟩ := h
+      obtain ⟨k, hk⟩ := of_decide_eq_true hk
+      exact .set (of_decide_eq_true hb) (prims_distinct_of_values (of_decide_eq_true hk)) fun x hx => sub x (size_set hx) env u (exE_all hT hO ha x hx)
     · cases h
   | BagType u =>
     dsimp only at h
@@ -299,11 +300,16 @@ theorem hasE_of_typed : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat
     dsimp only at h
     split at h
     · simp only [Bool.and_eq_true] at h
+      rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
       rw [resolveT]
-      have t := exE_map hT hO h.2.2.1
+      obtain ⟨⟨hk, hv⟩, hd, hes, hks⟩ := h
+      obtain ⟨n, hn⟩ := of_decide_eq_true hks
+      have t := exE_map hT hO hes
       exact .map (fun x v hx => sub x (size_map_key hx) env u (t x v hx).1)
         (fun x v hx => sub v (size_map_val hx) env w (t x v hx).2)
-        (sub _ size_map_default env w h.2.1)
+        (sub _ size_map_default env w hd)
+        (of_decide_eq_true hk) (of_decide_eq_true hv)
+        (prims_distinct_of_values (of_decide_eq_true hn))
     · cases h
   | ADTType s args =>
     cases P with

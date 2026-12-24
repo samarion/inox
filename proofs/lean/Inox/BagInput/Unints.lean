@@ -159,6 +159,12 @@ theorem interpInsts_spec {C : Coverage} {R0 : InputRead} {T : Ty} {ps : List Id}
   have h' : ∃ gt, InterpEncodable C R0 T ps b gt := ⟨gt, h⟩
   rw [interpInsts, dite_eq_left h']; exact h'.choose_spec
 
+/-- The body of the interpretation of the uninterpreted function `f` in the input. -/
+noncomputable def inBody (R0 : InputRead) (f : Id) : Expr :=
+  match lookup_interpretation R0.interps f [] with
+  | .Ok (.Interpretation _ _ _ _ _ c) => c
+  | _ => .Error
+
 /-- The interpretation of the uninterpreted function `f` in the encoded input: what the encoder
 makes of its interpretation in the input. -/
 noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option Interpretation :=
@@ -363,12 +369,17 @@ variable {O : Oracle} {C : Coverage} {R0 : InputRead}
 
 /-- **What `Funs` assumes of the uninterpreted functions without type parameters at `sigOf C`**, where
 the checks hold, the interpretations of the input are pure and typed (`InterpsEncodable`), and the
-encoded program `P` interprets the functions as `encInterp`. -/
-theorem unints_sigOf_plain (hFA : FitAll C R0)
+encoded program `P` interprets the functions as bodies that the encoding `encInterp` of the body of the
+input encodes as. -/
+theorem unints_sigOf_plain' (hFA : FitAll C R0)
     (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
     (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
-      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P)
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → ∃ b'', InterpIn f [] ps b'' P ∧
+        ∀ b ks k, inBody R0 f = b → (∀ T, unintTyOf R0 f = some T →
+            pkinds C [] (erase_all (paramTysOf T)) = some ks ∧ pkind C [] (erase (resTyOf T)) = some k) →
+          Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b' k false →
+          Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b'' k false)
     {f : Id} {is : List Nat} {ks : List Kind} {k : Kind} (hn : unintTParams C f = none)
     (hu : (sigOf C).unint f is = some (ks, k)) : UnintAt C R0.program P (elemsAt C) f is ks k := by
   rw [sigOf_unint_plain hn] at hu
@@ -397,18 +408,33 @@ theorem unints_sigOf_plain (hFA : FitAll C R0)
         funext x
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
-      refine .inl ⟨teOf C, ps, b,
-        encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
-        hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T))) _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
+      obtain ⟨b'', hin, htr⟩ := hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T)))
+        (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b) ⟨_, hm, rfl⟩
+        (by simp only [encInterp, hl, hT])
+      refine .inl ⟨teOf C, ps, b, b'', ⟨_, _, hl⟩, hin, ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
-        exact he.mono_cl fun _ => rfl
+        exact (htr b ks k (by simp only [inBody, hl]) (fun T' hT' => by
+          rw [hT] at hT'; cases hT'; exact ⟨hks, hk⟩) he).mono_cl fun _ => rfl
       · intro O hO
         exact ⟨fun i T' h => by rw [Inox.Bridge.resolve_empty hO T']; exact h.1,
           fun i T' h hq => by rw [Inox.Bridge.resolve_empty hO T']; exact h.2 hq⟩
     · cases hck
   · cases hck
+
+
+/-- **What `Funs` assumes of the uninterpreted functions without type parameters at `sigOf C`**, where
+the encoded program `P` interprets the functions as `encInterp`. -/
+theorem unints_sigOf_plain (hFA : FitAll C R0)
+    (hc : unintsAtCheck C R0 = true)
+    (hE : InterpsEncodable C R0) {P : Program}
+    (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P)
+    {f : Id} {is : List Nat} {ks : List Kind} {k : Kind} (hn : unintTParams C f = none)
+    (hu : (sigOf C).unint f is = some (ks, k)) : UnintAt C R0.program P (elemsAt C) f is ks k :=
+  unints_sigOf_plain' hFA hc hE (fun f ps pts r b' hu he => ⟨b', hP f ps pts r b' hu he, fun _ _ _ _ _ h => h⟩)
+    hn hu
 
 end
 
