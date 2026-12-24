@@ -229,7 +229,9 @@ from there, and from the instance where the two differ.
 **Lambdas that are equal.** Two lambdas of one body are equal where the terms that they capture are
 (`lamPairs_eq`, [`Certify/LamPairs.lean`](../Inox/Certify/LamPairs.lean)): the two bodies are compared
 after the simplification of the input, up to the names of variables, and the pairs of captured terms are
-those that this match pairs. A lambda whose body has a term of the variables that it captures alone, such
+those that this match pairs. Where the results are function values or hold some, and the input doesn't compare
+functions by their results (`resOkB`), the bodies are compared as the input has them, without the
+simplification. A lambda whose body has a term of the variables that it captures alone, such
 as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
 (`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
 equal where they capture other variables. Logos reads some operations with their units, `(* a b)` as

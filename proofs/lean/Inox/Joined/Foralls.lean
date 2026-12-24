@@ -5445,11 +5445,14 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let lc := lamsC.foldl (fun acc (y, ps, b) =>
     if L.lc.any (·.1 == y) || acc.any (·.1 == y) then acc
     else if let some g := eqApp y ps then acc ++ [(y, ps, b, g)]
-    else match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone &&
-        (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
+    else
+    -- those of the type of the lambda, where the types of what it captures give one
+    let T := ({ L with ω, ωg, fnT, gt } : Link).lamTy R r ps b none
+    let ofTy (U : Ty) : Bool := tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U)) &&
+      T.all fun T => tyEq 100 (erase T) (erase U)
+    match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone && (L.xTy R x).any ofTy) with
       | some (_, g) => acc ++ [(y, ps, b, g)]
-      | none => match wa.find? (fun (_, U) =>
-          tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
+      | none => match wa.find? (fun (_, U) => ofTy U) with
         | some (g, _) => acc ++ [(y, ps, b, g)]
         | none => acc) []
   -- the lambdas that the query names by integers and that aren't of the input, by the function that
