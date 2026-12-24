@@ -32,7 +32,7 @@ open Inox.Encoded (FunIn)
 the closures of the lambdas that it names by constants (`LSig.lams`), and no merges of maps or
 operations on floating-point numbers. It may lower constant maps (`LSig.consts`). -/
 structure ApplyLams (S : LSig) : Prop where
-  tenv : S.tenv = []
+  tenv : S.tenv = absTys S.abs
   unints : ∀ f, S.unints f = none
   unintsT : ∀ f θ, S.unintsT f θ = none
   gfuns : ∀ f, S.gfuns f = none
@@ -48,6 +48,17 @@ structure ApplyLams (S : LSig) : Prop where
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
+
+/-- The type parameters of the input are their own types. -/
+theorem ApplyLams.tyOk0 (hS : ApplyLams S) (hO : O.Sound) : TyOk0 O S := fun _ he => by
+  rw [hS.tenv]; exact tyOk_abs hO _ he
+
+theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : closedTys tps = true) :
+    TysAt S.tenv tps tps := by
+  have hm : tps.map (Inox.Lowered.tyAt S.tenv) = tps := by
+    rw [hS.tenv]
+    exact List.map_id'' (fun t => tyAt_free (freeTs_ids S.abs) t) _
+  exact ⟨hm, boundTys_of_closed_map (by rw [hm]; exact hcl)⟩
 
 /-- A signature of `ApplyLams` refines no results of uninterpreted functions. -/
 theorem ApplyLams.refsOk (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=
@@ -99,7 +110,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
-    (tyOk0_nil hS.tenv) hPc hDK hBI hIn.invs hIn.truth hIn.refs
+    (hS.tyOk0 hO) hPc hDK hBI hIn.invs hIn.truth hIn.refs
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
       fun f _ h => (by rw [hS.nf] at h; cases h), fun u _ _ _ _ h => (by rw [hS.unints] at h; cases h)⟩
     (fun t _ _ _ h => by rw [hS.tysI] at h; cases h)

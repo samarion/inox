@@ -86,12 +86,9 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
   obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs
   have hE := envOk_params (G := G) (O := O) (P := P) (tys := bind_types tparams tps [])
     (tys' := bind_types [] [] []) hl 0
-  have hθ : TysAt S.tenv tps tps := by
-    refine ⟨?_, hcl⟩
-    rw [hS.tenv]
-    exact List.map_id'' (fun t => Inox.Lowered.tyAt_nil t) _
+  have hθ : TysAt S.tenv tps tps := hS.tysAt hcl
   have hTy : TyOk O (S.scope o tparams).tenv (Env.Env (bind_types tparams tps []) bs) :=
-    tyOk_scope (env := Env.Env [] []) hO (by rw [hS.tenv]; exact tyOk_nil _ _)
+    tyOk_scope (env := Env.Env [] []) hO (hS.tyOk0 hO _ rfl)
       (fun θ h => by rw [ho θ h]; exact hθ)
   have hlow' : Lowers (S.scope o tparams) (paramsCtx params params' ks) t body' (propK t) := by
     rw [show propK t = .any by simp [propK, hp]]; exact hlow

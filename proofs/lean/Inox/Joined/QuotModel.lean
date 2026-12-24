@@ -432,7 +432,7 @@ lowers in the semantics (`hRT`).
 The function values of the variables are closures of `F`, which the assumption takes as answered by
 their results, congruent and with results of their types (`hfv`), and those that the values of the
 variables hold are of `I` (`hI`). Their dispatchers take arguments of the types `N`, which are flat. -/
-theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
+theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.Sound) (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true)
@@ -1070,7 +1070,7 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
       obtain ⟨-, j, vs', -, -, -, -, r0, ⟨w, us, n, hw, hus, hvks, hap⟩, hvk⟩ := appBy_some hv
       exact ⟨k, r0, repKind_mono hBt (hdk hg).2.1, (hAgr hg hw hw hus hus hvks hvks hap).1, hvk⟩ }
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
-  have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hAp hGa hGm hGc => firstOrder_model off hO hTW hTQ hsrc0 hchk
+  have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hAp hGa hGm hGc => firstOrder_model off hful hO hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
     hvG hL hIn hGt hGf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) hvsT hbs hHas

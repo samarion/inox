@@ -49,7 +49,7 @@ def Link.firstOrder (L : Link) : Bool :=
   L.invSorts.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty &&
   L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
-  L.fnT.isEmpty && L.tysD.isEmpty && !L.qt
+  L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && L.jf.isEmpty)
 
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
@@ -76,7 +76,7 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
 
 /-- What `PerLink` asks of a link whose function values the classes tell apart where they are different,
 which quantifies over no function values. -/
-theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) {O : Oracle} {R : InputRead} {L : Link}
+theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) (hful : ByResults.fulls = []) {O : Oracle} {R : InputRead} {L : Link}
     (h : L.firstOrder = true) : PerLink O R L := by
   simp only [Link.firstOrder, Bool.and_eq_true, Bool.not_eq_true'] at h
   exact {
@@ -86,9 +86,18 @@ theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) {O : Oracle} 
     cap := fun h => absurd h off
     var := fun h => absurd h off
     tot := fun h => absurd h off
-    quant := fun hq => by rw [h.2] at hq; cases hq
+    quant := fun hq => by rw [h.2.1] at hq; cases hq
     mono := fun h => absurd h off
-    qtOn := fun h => absurd h off }
+    qtOn := fun h => absurd h off
+    full := fun T _ hT => by simp [ByResults.full, hful] at hT
+    junk := fun T hT => by
+      have hqf := h.1.1.1.2
+      simp only [List.isEmpty_iff] at hqf
+      simp [Link.qfTy, hqf] at hT
+    jq := fun T hT => by
+      have hj := h.2.2
+      simp only [List.isEmpty_iff] at hj
+      simp [Link.jfTy, hj] at hT }
 
 /-- The dispatchers of such a link are those of the variables of the input and those that the
 certificate states (`Link.wa`). -/
@@ -113,6 +122,12 @@ theorem Link.apps_disp {L : Link} (h : L.firstOrder = true) {R : InputRead} {g :
   rcases L.apps_firstOrder h hg with ⟨x, hx⟩ | ⟨T, hx⟩
   · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
   · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
+
+/-- No function that no equation defines is known not to get stuck where `r` names none. -/
+theorem freeSigs_safe {r : TermSteps} (hr : r.safe = []) : ∀ s ∈ freeSigs r, s.safe = false := by
+  intro s hs
+  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
+  simp [markSig, hr]
 
 /-- The variables of the query. -/
 abbrev queryVars (r : TermSteps) : List (Id × Ty) :=
@@ -823,7 +838,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
-    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
+    (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {e e' : Expr} {k : LK} (h : lowersCheck S 1000 Γ e e' k = true) {fuel : Int} {v : Value}
     (hv : feval Gs O Ps fuel env e = .Ok v) :
     Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧
@@ -842,7 +857,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
-    hS.tenv fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h) B env env' hE fuel (Int.self_le_toNat fuel) v hv
+    (hS.tyOk0 hO) fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h) B env env' hE hty fuel (Int.self_le_toNat fuel) v hv
   exact ⟨h1, v', h2, max fuel B', h3⟩
 
 omit [FunTyping] in
@@ -878,7 +893,7 @@ The variables of the elements and of the rests of the sets whose typings the que
 the values of these sets. `Own` holds of them at their types where it does of the elements of the
 lowerings of sets (`hOwnS`), and of some value of each of these types (`hdflt`). The functions of
 `quotInv` hold of the parts of the lowerings of the variables (`hInvS`). -/
-theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
     (hchk : firstOrderCheck R r L xq = true) (hft : R.funTysOk = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [G.Reads] [(L.sig R).Applies Gs] [(L.sig R).Selects Gs] [G.Unfolds] {C : Codes} {Cd : Vals}
@@ -936,7 +951,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
           ∀ p ∈ queryVars r, p ∉ coreVars r → ∀ v, lookup_var bs' p.1 = .Ok v →
             GoodV O (linkProgram R r L) (dataOf r) (setElTy R r L) Own v p.2 := by
   let cd : Ty → Value → Int := linkCd O R.program
-  have : PerLink O R L := Link.perLink_firstOrder off (by
+  have : PerLink O R L := Link.perLink_firstOrder off hful (by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk; exact hchk.1.1.1.1.1.1.2)
   have hRTμ := repsTyped_unRich hO hRT
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
@@ -1538,7 +1553,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
           feval Gs O R.program fuel (.Env [] bs) e = .Ok v →
           Has (L.sig R).kinds Cd k v ∧ ∃ v', VK (L.sig R).cmap C k v v' (linkCT O cd R L) ∧
             ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok v' :=
-        fun fuel e e' k v hc hv => lowers_applyLams hO hTW hS hLam hKo hMo hAp hF hC hGn hIn hInl hpt hEnv hc hv
+        fun fuel e e' k v hc hv => lowers_applyLams hO hTW hS hLam hKo hMo hAp hF hC hGn hIn hInl hpt rfl hEnv hc hv
       obtain ⟨N, hN⟩ := (plow_sound (Gs := Gs) (A := asmC Gs O R.program) (f := n) (G := G)
         (Pq := linkProgram R r L) (D := dataOf r) (Sq := sigsR r) (Γq := queryVars r)
         (env' := .Env [] bs') (S := L.sig R) (X := PCtx.plain)
