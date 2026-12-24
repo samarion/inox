@@ -33,7 +33,7 @@ variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} {K V : Ty}
 /-- Maps that have each class of first-order keys at most once, and map the classes to related
 values, are related. -/
 theorem tr_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-    (hKc : foKeys (pCs P) (pSs P) (.MapType K .UnitType) = true) (hV : CmpP P V)
+    (hKc : FoKeys P (.MapType K .UnitType)) (hV : CmpP P V)
     {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
     (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
     (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
