@@ -931,8 +931,8 @@ theorem interpsTypedAt_of_bodies [EvalAdmits A P] [CollsIn A O P Pe] (hO : O.Sou
       ∀ f' us ps pts r body, lookup_interpretation (pIs Pe) f tps =
         .Ok (.Interpretation f' us ps pts r body) →
       ∃ GT', GTOk P GT' ∧ ps.length = Ts.length ∧
-        tcE (pCs P) (pSs P) GT' [] (ps.zip Ts) body = some (erase U) ∧
-        LamsOk A P GT' [] (ps.zip Ts) body) :
+        tcE (pCs P) (pSs P) GT' [] (ps.zip (erase_all Ts)) body = some (erase U) ∧
+        LamsOk A P GT' [] (ps.zip (erase_all Ts)) body) :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → InterpsTypedAt A P O Pe n := by
   intro k
   induction k with
@@ -955,8 +955,9 @@ theorem interpsTypedAt_of_bodies [EvalAdmits A P] [CollsIn A O P Pe] (hO : O.Sou
         · rename_i bs hbs
           rw [ht] at hfd
           obtain ⟨GT', hGT', hlen, hok, hL⟩ := hB GT hGT f tps Ts U hg _ _ _ _ _ _ hfd
-          have hE := ctxV_bind (ctxV_nil (vs := [])) hx hbs
-          have hBd := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
+          have hE := ctxV_bind (Ts := erase_all Ts) (ctxV_nil (vs := [])) (by rwa [erase_all_erase_all]) hbs
+          have hBd := CtxBound.bind (Γ := []) (vs := []) (b := body) (Ts := erase_all Ts)
+            (by rw [erase_all_len]; exact hlen) hbs
             fun x _ _ => by simp [ibVarTy, lookup_var]
           simp only [append_env_nil, List.append_nil] at hE hBd
           have := tcvIn_eval_at hO hAl hS (m - 1)
