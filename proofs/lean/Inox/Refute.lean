@@ -1559,28 +1559,35 @@ theorem atomLits_sound {M : SmtModel} {T : Nodes} {V : Vals} (hV : SoundV M T V)
   · cases hi
 
 /-- Under each value of the nodes `dec` that have none, propagation gives a node both values, or `lf`
-accepts the values that it gives, for up to `bud` splits, with the splits that are left. -/
+accepts the values that it gives, for up to `bud` splits, with the splits that are left. `lf` costs more
+than a split, and accepts more where more nodes have values, so it is not asked after each: the next time
+is after `k` more splits, and then after `g`, twice as many each time, or where no split is left. Where it
+accepts the first value of a split, it is asked of the values before that split, which spares the
+other. -/
 def splitL (T : Nodes) (P : Adj) (fuel : Nat) (lf : Vals → Bool) :
-    List Nat → PState → Nat → Bool × Nat
-  | [], s, bud => (s.bad || lf s.V, bud)
-  | a :: dec, s, bud =>
+    List Nat → PState → Nat → Nat → Nat → Bool × Nat
+  | [], s, bud, _, _ => (s.bad || lf s.V, bud)
+  | a :: dec, s, bud, g, k =>
     if s.bad then (true, bud)
-    else if (valAt s.V a).isSome || !boolAt T a then splitL T P fuel lf dec s bud
-    else if lf s.V then (true, bud)
+    else if (valAt s.V a).isSome || !boolAt T a then splitL T P fuel lf dec s bud g k
+    else if (k = 0 || bud = 0) && lf s.V then (true, bud)
     else if bud = 0 then (false, 0)
-    else match splitL T P fuel lf dec (propagate T P fuel (s.assign a false)) (bud - 1) with
+    else match splitL T P fuel lf dec (propagate T P fuel (s.assign a false)) (bud - 1)
+        (if k = 0 then 2 * g else g) (if k = 0 then g - 1 else k - 1) with
       | (false, b) => (false, b)
-      | (true, b) => splitL T P fuel lf dec (propagate T P fuel (s.assign a true)) b
+      | (true, b) =>
+        if k ≠ 0 && lf s.V then (true, bud)
+        else splitL T P fuel lf dec (propagate T P fuel (s.assign a true)) b 1 0
 
 theorem splitL_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
     (hT : Wf T) (P : Adj) (fuel : Nat) {lf : Vals → Bool} {p : Prop}
     (hlf : ∀ V, SoundV M T V → lf V = true → p) :
-    ∀ (dec : List Nat) {s : PState} {bud : Nat}, SoundS M T s →
-      (splitL T P fuel lf dec s bud).1 = true → p
-  | [], s, bud, hs, h => by
+    ∀ (dec : List Nat) {s : PState} {bud g k : Nat}, SoundS M T s →
+      (splitL T P fuel lf dec s bud g k).1 = true → p
+  | [], s, bud, _, _, hs, h => by
     simp only [splitL, hs.2, Bool.false_or] at h
     exact hlf _ hs.1 h
-  | a :: dec, s, bud, hs, h => by
+  | a :: dec, s, bud, g, k, hs, h => by
     unfold splitL at h
     rw [hs.2] at h
     simp only [Bool.false_eq_true, ite_false] at h
@@ -1589,92 +1596,20 @@ theorem splitL_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : 
     · next hb =>
       simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hb
       split at h
-      · next hl => exact hlf _ hs.1 hl
+      · next hl => exact hlf _ hs.1 ((Bool.and_eq_true _ _).mp hl).2
       · split at h
         · cases h
         · obtain ⟨b, hv⟩ := eval_bool hty hwf (bool_typeof hT a hb.2)
           split at h
           · cases h
           · next hf =>
+            split at h
+            · next hl => exact hlf _ hs.1 ((Bool.and_eq_true _ _).mp hl).2
             cases b
             · exact splitL_sound hty hwf hT P fuel hlf dec
                 (propagate_sound hty hwf hT P fuel (assign_sound hs hv)) (congrArg Prod.fst hf)
             · exact splitL_sound hty hwf hT P fuel hlf dec
                 (propagate_sound hty hwf hT P fuel (assign_sound hs hv)) h
-
-theorem splitL_le (T : Nodes) (P : Adj) (fuel : Nat) (lf : Vals → Bool) :
-    ∀ (dec : List Nat) (s : PState) (bud : Nat), (splitL T P fuel lf dec s bud).2 ≤ bud
-  | [], _, _ => Nat.le_refl _
-  | a :: dec, s, bud => by
-    unfold splitL
-    split
-    · exact Nat.le_refl _
-    split
-    · exact splitL_le T P fuel lf dec s bud
-    split
-    · exact Nat.le_refl _
-    split
-    · exact Nat.zero_le _
-    have h1 := splitL_le T P fuel lf dec (propagate T P fuel (s.assign a false)) (bud - 1)
-    split
-    · next b h => rw [h] at h1; exact Nat.le_trans h1 (Nat.sub_le ..)
-    · next b h =>
-      rw [h] at h1
-      exact Nat.le_trans (splitL_le T P fuel lf dec _ b) (Nat.le_trans h1 (Nat.sub_le ..))
-
-/-- A search that accepts more values, with more splits, accepts what `splitL` does, and has as many
-splits left. -/
-theorem splitL_mono (T : Nodes) (P : Adj) (fuel : Nat) {lf lf' : Vals → Bool}
-    (hlf : ∀ V, lf V = true → lf' V = true) :
-    ∀ (dec : List Nat) (s : PState) {bud bud' : Nat}, bud ≤ bud' →
-      (splitL T P fuel lf dec s bud).1 = true → (splitL T P fuel lf' dec s bud').1 = true ∧
-        (splitL T P fuel lf dec s bud).2 ≤ (splitL T P fuel lf' dec s bud').2
-  | [], s, bud, bud', hb, h => by
-    simp only [splitL, Bool.or_eq_true] at h ⊢
-    exact ⟨h.imp_right (hlf _), hb⟩
-  | a :: dec, s, bud, bud', hb, h => by
-    by_cases hl : lf' s.V = true ∧ s.bad = false ∧
-        ((valAt s.V a).isSome || !boolAt T a) = false
-    · rw [show splitL T P fuel lf' (a :: dec) s bud' = (true, bud') by
-        simp only [splitL, hl.1, hl.2.1, hl.2.2, Bool.false_eq_true, ite_false, ite_true]]
-      exact ⟨rfl, Nat.le_trans (splitL_le ..) hb⟩
-    unfold splitL at h ⊢
-    split
-    · next hs => simpa only [hs, ite_true, true_and] using hb
-    next hs =>
-    simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
-    split
-    · next hv =>
-      simp only [hv, ite_true] at h ⊢
-      exact splitL_mono T P fuel hlf dec s hb h
-    next hv =>
-    simp only [hv, Bool.false_eq_true, ite_false] at h ⊢
-    have hl' : lf' s.V = false := by
-      by_contra hc
-      exact hl ⟨by simpa using hc, by simpa using hs, by simpa using hv⟩
-    have hl0 : lf s.V = false := by
-      by_contra hc
-      rw [hlf _ (by simpa using hc)] at hl'
-      cases hl'
-    simp only [hl', hl0, Bool.false_eq_true, ite_false] at h ⊢
-    split at h
-    · cases h
-    next hz =>
-    simp only [hz, show bud' ≠ 0 by omega, ite_false]
-    have h1 := splitL_mono T P fuel hlf dec (propagate T P fuel (s.assign a false))
-      (Nat.sub_le_sub_right hb 1)
-    cases hr : splitL T P fuel lf dec (propagate T P fuel (s.assign a false)) (bud - 1) with
-    | mk x b =>
-      cases x with
-      | false => rw [hr] at h; cases h
-      | true =>
-        rw [hr] at h h1
-        have h1 := h1 rfl
-        cases hr' : splitL T P fuel lf' dec (propagate T P fuel (s.assign a false)) (bud' - 1) with
-        | mk x' b' =>
-          rw [hr'] at h1
-          obtain ⟨rfl, hb'⟩ := h1
-          exact splitL_mono T P fuel hlf dec _ hb' h
 
 /-- The conditions of the conditionals of the table, the last first: those of the fact are its last
 nodes. -/
@@ -1683,13 +1618,26 @@ def conditions (T : Nodes) : List Nat :=
     | .ite c _ _ | .case c _ _ => some c
     | _ => none).reverse.eraseDups
 
+/-- `lf` accepts the values of `s`, or those that propagation gives under each value of the conditions of
+conditionals, or of the atoms nearest to `f` (`splitL`). -/
+def atSplits (T : Nodes) (P : Adj) (fuel f : Nat) (s : PState) (lf : Vals → Bool) : Bool :=
+  lf s.V || (splitL T P fuel lf (conditions T) s 32 2 1).1 || (splitL T P fuel lf (nearFirst T P f) s 64 2 1).1
+
+theorem atSplits_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
+    (hT : Wf T) (P : Adj) (fuel f : Nat) {s : PState} (hs : SoundS M T s) {lf : Vals → Bool} {p : Prop}
+    (hlf : ∀ V, SoundV M T V → lf V = true → p) (h : atSplits T P fuel f s lf = true) : p := by
+  simp only [atSplits, Bool.or_eq_true] at h
+  rcases h with (h | h) | h
+  · exact hlf _ hs.1 h
+  all_goals exact splitL_sound hty hwf hT P fuel hlf _ hs h
+
 /-- The node `f` is true where the values of `s0` hold: once `f` has the value `false`, the search
 finds splits under which propagation gives a node both values, or `lf` accepts the values that
-propagation gives without splitting, or `lc` those that it gives under each value of the conditions
-of conditionals, or of the atoms nearest to `f`. `lb` is what `lc` reads of the values before the
-splits, once for all of these. -/
+propagation gives without splitting, or `lc` these or those after some splits (`atSplits`), or `le` so if
+`ext`, which is asked last. `lb` is what
+`lc` and `le` read of the values before the splits, once for all of these. -/
 def entailsAt {β : Type} (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf : Vals → Bool)
-    (lb : Vals → β) (lc : β → Vals → Bool) : Bool :=
+    (lb : Vals → β) (lc le : β → Vals → Bool) (ext : Bool) : Bool :=
   let fuel := fuelOf T
   let s := propagate T P fuel s0
   let s1 := propagate T P fuel (s.assign f false)
@@ -1700,24 +1648,23 @@ def entailsAt {β : Type} (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf : Va
       | none => false) ||
      (match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
-      | none => false) || lf s1.V ||
-     (splitL T P fuel (fun V => lc b.get V) (conditions T) s1 32).1 ||
-     (splitL T P fuel (fun V => lc b.get V) (nearFirst T P f) s1 64).1)
+      | none => false) || lf s1.V || atSplits T P fuel f s1 (fun V => lc b.get V) ||
+     ext && atSplits T P fuel f s1 (fun V => le b.get V))
 
 theorem entailsAt_mono {β : Type} {T : Nodes} {P : Adj} {s0 : PState} {f : Nat} {lf : Vals → Bool}
-    {lb : Vals → β} {lc lc' : β → Vals → Bool} (hlc : ∀ b V, lc b V = true → lc' b V = true)
-    (h : entailsAt T P s0 f lf lb lc = true) : entailsAt T P s0 f lf lb lc' = true := by
-  simp only [entailsAt, Bool.and_eq_true, Bool.or_eq_true] at h ⊢
-  exact ⟨h.1, h.2.imp (Or.imp_right fun h => (splitL_mono T P _ (hlc _) _ _ (Nat.le_refl _) h).1)
-    fun h => (splitL_mono T P _ (hlc _) _ _ (Nat.le_refl _) h).1⟩
+    {lb : Vals → β} {lc le : β → Vals → Bool} (ext : Bool)
+    (h : entailsAt T P s0 f lf lb lc le false = true) : entailsAt T P s0 f lf lb lc le ext = true := by
+  simp only [entailsAt, Bool.false_and, Bool.or_false, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, (Bool.or_eq_true _ _).mpr (.inl h.2)⟩
 
 theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
     (hT : Wf T) {P : Adj} {s0 : PState} (hs : SoundS M T s0) {f : Nat}
-    {β : Type} {lf : Vals → Bool} {lb : Vals → β} {lc : β → Vals → Bool}
+    {β : Type} {lf : Vals → Bool} {lb : Vals → β} {lc le : β → Vals → Bool} {ext : Bool}
     (hlf : ∀ V, SoundV M T V → lf V = true →
       __smtx_model_eval M (termAt T f) = SmtValue.Boolean true)
     (hlc : ∀ V0 V, SoundV M T V0 → SoundV M T V → lc (lb V0) V = true → False)
-    (h : entailsAt T P s0 f lf lb lc = true) :
+    (hle : ∀ V0 V, SoundV M T V0 → SoundV M T V → le (lb V0) V = true → False)
+    (h : entailsAt T P s0 f lf lb lc le ext = true) :
     __smtx_model_eval M (termAt T f) = SmtValue.Boolean true := by
   simp only [entailsAt, Bool.and_eq_true, Bool.or_eq_true] at h
   obtain ⟨hb, hm⟩ := h
@@ -1738,14 +1685,16 @@ theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
     cases b
     · have hs1 := propagate_sound hty hwf hT P (fuelOf T)
         (assign_sound (propagate_sound hty hwf hT P (fuelOf T) hs) hb')
-      exact (splitL_sound hty hwf hT P _ (fun V => hlc _ V hs1.1) _ hs1 hm).elim
+      first
+      | exact (atSplits_sound hty hwf hT P _ f hs1 (fun V => hlc _ V hs1.1) hm).elim
+      | exact (atSplits_sound hty hwf hT P _ f hs1 (fun V => hle _ V hs1.1) hm.2).elim
     · exact hb'
 
 /-- The term `φ` is true where the clauses and the literals of the cache hold: its subterms are
-added to the table, and `entailsAt` accepts its node, with what `lf` and `lc` accept from the table
+added to the table, and `entailsAt` accepts its node, with what `lf`, `lc` and `le` accept from the table
 and the values of its nodes. -/
 def RCache.entails {β : Type} (c : RCache) (lf : Nodes → Vals → Bool) (lb : Nodes → Vals → β)
-    (lc : Nodes → β → Vals → Bool) (φ : SmtTerm) : Bool :=
+    (lc le : Nodes → β → Vals → Bool) (ext : Bool) (φ : SmtTerm) : Bool :=
   let r := c.B.add φ
   let n := c.B.nodes.size
   let X := r.1.nodes.extract n r.1.nodes.size
@@ -1753,21 +1702,23 @@ def RCache.entails {β : Type} (c : RCache) (lf : Nodes → Vals → Bool) (lb :
     decide (c.s.V.size = n) &&
     entailsAt (c.B.nodes ++ X) ⟨addParents (c.B.nodes ++ X) n c.P.P, r.1.excl⟩ (extState c.s n X.size) r.2
       (lf (c.B.nodes ++ X)) (lb (c.B.nodes ++ X)) (lc (c.B.nodes ++ X))
+      (le (c.B.nodes ++ X)) ext
 
-/-- Accepting more of the values that propagation gives accepts more terms. -/
+/-- Asking `le` too accepts more terms. -/
 theorem RCache.entails_mono {β : Type} {c : RCache} {lf : Nodes → Vals → Bool} {lb : Nodes → Vals → β}
-    {lc lc' : Nodes → β → Vals → Bool} (hlc : ∀ T b V, lc T b V = true → lc' T b V = true) {φ : SmtTerm}
-    (h : c.entails lf lb lc φ = true) : c.entails lf lb lc' φ = true := by
+    {lc le : Nodes → β → Vals → Bool} (ext : Bool) {φ : SmtTerm}
+    (h : c.entails lf lb lc le false φ = true) : c.entails lf lb lc le ext φ = true := by
   simp only [RCache.entails, Bool.and_eq_true] at h ⊢
-  exact ⟨h.1, entailsAt_mono (hlc _) h.2⟩
+  exact ⟨h.1, entailsAt_mono ext h.2⟩
 
 theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {c : RCache}
     (hc : c.Sound M) {φ : SmtTerm} {β : Type} {lf : Nodes → Vals → Bool} {lb : Nodes → Vals → β}
-    {lc : Nodes → β → Vals → Bool}
+    {lc le : Nodes → β → Vals → Bool} {ext : Bool}
     (hlf : c.ok = true → ∀ T V, SoundV M T V → lf T V = true →
       __smtx_model_eval M φ = SmtValue.Boolean true)
     (hlc : ∀ T V0 V, Wf T → SoundV M T V0 → SoundV M T V → lc T (lb T V0) V = true → False)
-    (h : c.entails lf lb lc φ = true) :
+    (hle : ∀ T V0 V, Wf T → SoundV M T V0 → SoundV M T V → le T (lb T V0) V = true → False)
+    (h : c.entails lf lb lc le ext φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold RCache.entails at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -1775,7 +1726,8 @@ theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf 
   obtain ⟨hT, hs, _⟩ := hc hok
   have hφ' := (smtBEq_iff _ _).mp hφ
   have := entailsAt_sound hty hwf (wf_append hT hX) (extState_sound hs hsz _ _)
-    (fun V hV hl => by rw [hφ']; exact hlf hok _ V hV hl) (fun V0 V => hlc _ V0 V (wf_append hT hX)) hm
+    (fun V hV hl => by rw [hφ']; exact hlf hok _ V hV hl) (fun V0 V => hlc _ V0 V (wf_append hT hX))
+    (fun V0 V => hle _ V0 V (wf_append hT hX)) hm
   rwa [hφ'] at this
 
 end Inox.Refute

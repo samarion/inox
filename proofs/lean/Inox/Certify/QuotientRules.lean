@@ -107,6 +107,59 @@ def stepIter (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C
         Inox.Bridge.reachedBy p.eqs base alls N (u q.1) q.2)
     if B.isEmpty then J else stepIter p u C n false (J ++ B) B
 
+/-- `Inox.Bridge.reachedBy`, with the base clauses as terms already. -/
+def reachedByT (eqs : List Equation) (base : List SmtTerm) (alls : List (native_String × SmtType × SmtTerm))
+    (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  let one := fun c => base.any (Inox.Bridge.reaches K c true) ||
+    alls.any (fun a => (smtArgs c).any fun u => Inox.Bridge.reachesAll K c a u) ||
+    J.any fun p => decide (known K p.1 = some true) && Inox.Bridge.reachesBody eqs K c p.2
+  one c || (Inox.Bridge.eqAlts K c).any one
+
+theorem reachedByT_eq (eqs : List Equation) (base : List Term) :
+    reachedByT eqs (base.map __eo_to_smt) = Inox.Bridge.reachedBy eqs base := by
+  funext alls J K c
+  simp only [reachedByT, Inox.Bridge.reachedBy, List.any_map]
+  rfl
+
+/-- `stepIter`, given the base clauses of `p` as terms, which it reads for each call. -/
+def stepIterT (p : Inox.Bridge.Paths) (bs : List SmtTerm) (u : SmtTerm → List (SmtTerm × Bool))
+    (C : List (SmtTerm × SmtTerm)) :
+    Nat → Bool → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, _, J, _ => J
+  | n + 1, all, J, N =>
+    let base := bif all then bs else []
+    let alls := bif all then p.alls else []
+    let B := C.filter fun q => !(J.any fun j => smtBEq.beq j.2 q.2 && (smtBEq.beq j.1 q.1 || (j.1 matches .Boolean true))) &&
+      (let es := p.enab.filter fun e => smtBEq.beq e.1 q.1
+       let gs := (q.1 :: es.flatMap (·.2)).uniqT
+       let N := atGuards gs N
+       (es.any fun e => match e.2 with
+          | [] => false
+          | [b] => reachedByT p.eqs base alls N (u b) q.2
+          | bbs => bbs.all fun b => reachedByT p.eqs bs p.alls (atGuards gs J) (u b) q.2) ||
+        reachedByT p.eqs base alls N (u q.1) q.2)
+    if B.isEmpty then J else stepIterT p bs u C n false (J ++ B) B
+
+theorem stepIterT_eq (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C : List (SmtTerm × SmtTerm)) :
+    ∀ (n : Nat) (all : Bool) (J N : List (SmtTerm × SmtTerm)),
+      stepIterT p (p.base.map __eo_to_smt) u C n all J N = stepIter p u C n all J N
+  | 0, _, _, _ => rfl
+  | n + 1, all, J, N => by
+    have hb : ∀ a b : SmtTerm, smtBEq.beq a b = decide (a = b) := fun a b =>
+      Bool.eq_iff_iff.mpr ((smtBEq_iff a b).trans decide_eq_true_iff.symm)
+    have hm : (bif all then p.base.map __eo_to_smt else []) = (bif all then p.base else []).map __eo_to_smt := by
+      cases all <;> rfl
+    simp only [stepIterT, stepIter, stepIterT_eq p u C n, hb, hm, reachedByT_eq, List.any_filter]
+
+/-- `stepIterT`, which reads the base clauses once. -/
+def stepIterOnce (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C : List (SmtTerm × SmtTerm))
+    (n : Nat) (all : Bool) (J N : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  stepIterT p (p.base.map __eo_to_smt) u C n all J N
+
+@[csimp] theorem stepIter_eq_once : @stepIter = @stepIterOnce := by
+  funext p u C n all J N
+  exact (stepIterT_eq p u C n all J N).symm
+
 /-- Clauses and calls of a query that a certificate reads, given the calls that have values where their
 guards hold. -/
 abbrev OfCalls (α : Type) := List (SmtTerm × SmtTerm) → List α
