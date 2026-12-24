@@ -49,6 +49,11 @@ structure ApplyLams (S : LSig) : Prop where
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
 
+/-- A signature of `ApplyLams` refines no results of uninterpreted functions. -/
+theorem ApplyLams.refsOk (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=
+  ⟨fun f _ _ _ _ h => by simp [LSig.uref, hS.urefs] at h,
+    fun f _ _ _ h => by rw [hS.unintsT] at h; cases h⟩
+
 /-- The constraint `q'` of the query that `holdsCheck` accepts for the constraint `q` of the input,
 without the typings, the witnesses and the guards of quantifiers over data, holds where `q` does, if
 the graph of the query answers the dispatchers of the function values as the input applies these,
@@ -86,8 +91,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
-    ⟨fun f _ _ _ _ h => by simp [LSig.uref, hS.urefs] at h,
-      fun f _ _ _ h => by rw [hS.unintsT] at h; cases h⟩
+    hS.refsOk
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)

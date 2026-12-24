@@ -1246,7 +1246,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     have h := htypc
     unfold typFnsCheck at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact h.2.2.1
+    exact h.2.2.2.1
   have htys : ∀ t ∈ L.tys, tysCheck R r L t = true := fun t ht =>
     htysA t (List.mem_append_left _ ht)
   have hown : ((L.gf.map Prod.snd).Nodup ∧ ∀ p ∈ L.gf, gfCheck R r L p = true) ∧
@@ -1254,7 +1254,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     have h := htypc
     unfold typFnsCheck at h
     simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-    exact h.2.2.2
+    exact h.2.2.2.2
   obtain ⟨hgfnd, hnfnd⟩ := hown
   have hU := unintsCheck_spec hυ
   refine ⟨by simp [freeBodies], fun p hp hpA hpF => ?_⟩
