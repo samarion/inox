@@ -4549,7 +4549,34 @@ def sortOfTerm (vars : List (String × Sexp)) : Nat → Sexp → Option Sexp
   | _ + 1, .atom x => vars.lookup x
   | _ + 1, .expr [.atom "error", s, _] => some s
   | n + 1, .expr [.atom "ite", _, a, _] => sortOfTerm vars n a
+  -- a call of a function at its type parameters, whose sort `vars` gives for its name
+  | _ + 1, .expr (.expr [.atom "as", .atom f, .atom R] :: _) =>
+    (vars.lookup f).bind fun s => match s with
+      | .atom a | .expr [.atom "!", .atom a, .atom ":var", _, .atom ":restrict", _] =>
+        if a == R then some s else none
+      | _ => none
   | _ + 1, _ => none
+
+/-- `s`, `n` deep, where the subterms of the left sides of `ps` are their right sides. -/
+def sexpReplace (ps : List (Sexp × Sexp)) : Nat → Sexp → Sexp
+  | 0, s => s
+  | n + 1, s => match ps.lookup s with
+    | some s' => s'
+    | none => match s with
+      | .expr items => .expr (items.map (sexpReplace ps n))
+      | s => s
+
+/-- The sort `s`, `n` deep, where the variables of its refinements have the same name, so that
+sorts that differ only in these names are equal. -/
+def canonSort : Nat → Sexp → Sexp
+  | 0, s => s
+  | n + 1, .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
+    .expr [.atom "!", canonSort n base, .atom ":var", .atom "r", .atom ":restrict",
+      sexpReplace [(.atom y, .atom "r")] 100 p]
+  | n + 1, .expr [.atom "!", base, .atom ":var", .atom _] =>
+    .expr [.atom "!", canonSort n base, .atom ":var", .atom "r"]
+  | n + 1, .expr items => .expr (items.map (canonSort n))
+  | _, s => s
 
 /-- Every mention of `f` in `s`, `n` deep, is at its type parameters `tps` themselves: it is
 `(as f tps)`, or, where the sorts `ps` of its parameters are known, a call `((as f R) args)` under
@@ -4565,11 +4592,33 @@ def parUsesOk (f : String) (tps : List Sexp) (ps : List Sexp) (vars : List (Stri
       else S.all (parUsesOk f tps ps vars n)
   | n + 1, .expr (.expr [.atom "as", .atom g, R] :: args) =>
     let atParams := args.length == ps.length && (args.zip ps).all fun (a, s) =>
-      (sortOfTerm vars 100 a).any (· == s)
+      (sortOfTerm vars 100 a).any (canonSort 100 · == canonSort 100 s)
     if g == f && atParams then args.all (parUsesOk f tps ps vars n)
     else parUsesOk f tps ps vars n (.expr [.atom "as", .atom g, R]) &&
       args.all (parUsesOk f tps ps vars n)
   | n + 1, .expr items => items.all (parUsesOk f tps ps vars n)
+
+/-- `s`, `n` deep, where the calls `((as f R) args)` in the predicates of refinements of an
+uninterpreted function `f` with type parameters `tps`, on arguments of the sorts `ps` of its
+parameters, name these type parameters: `((as f tps) args)`, the call at themselves. `gens` gives
+the functions, and `vars` the sorts of the variables of the refinements around `s`. -/
+def atTypeParams (gens : List (String × List Sexp × List Sexp)) :
+    Nat → List (String × Sexp) → Sexp → Sexp
+  | 0, _, s => s
+  | n + 1, vars, .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
+    .expr [.atom "!", atTypeParams gens n vars base, .atom ":var", .atom y, .atom ":restrict",
+      atTypeParams gens n ((y, base) :: vars) p]
+  | n + 1, vars, .expr (.expr [.atom "as", .atom g, .atom R] :: args) =>
+    let args' := args.map (atTypeParams gens n vars)
+    let srt := match gens.lookup g with
+      | some (tps, ps) =>
+        if args.length == ps.length && (args.zip ps).all (fun (a, s) =>
+              (sortOfTerm vars 100 a).any (· == s)) &&
+            tps.all (fun t => ps.any (· == t)) then .expr tps else .atom R
+      | none => .atom R
+    .expr (.expr [.atom "as", .atom g, srt] :: args')
+  | n + 1, vars, .expr items => .expr (items.map (atTypeParams gens n vars))
+  | _, _, s => s
 
 /-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
 which are the same sorts of the program. -/
@@ -4594,15 +4643,6 @@ def sexpDiff : Nat → Sexp → Sexp → List (Sexp × Sexp)
       (xs.zip ys).flatMap fun (x, y) => sexpDiff n x y
     else [(.expr (h :: xs), .expr (h' :: ys))]
   | _, a, b => if a == b then [] else [(a, b)]
-
-/-- `s`, `n` deep, where the subterms of the left sides of `ps` are their right sides. -/
-def sexpReplace (ps : List (Sexp × Sexp)) : Nat → Sexp → Sexp
-  | 0, s => s
-  | n + 1, s => match ps.lookup s with
-    | some s' => s'
-    | none => match s with
-      | .expr items => .expr (items.map (sexpReplace ps n))
-      | s => s
 
 /-- The variables that the quantifiers, lambdas and lets of `e` bind, with the types of the
 parameters, `n` deep. -/
@@ -4867,10 +4907,10 @@ def compSort (s : Sexp) : Bool :=
 /-- Whether the function `f` is one of the program that the input is read as: the definitions
 `definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
 the calls of a variable of function values say nothing of the refinement, or one that takes or gives
-function values, sets, maps or tuples, as the variables of function values that are read don't (one
-with type parameters only where `par` holds). One
-with type parameters is none of these: its interpretation isn't linked, so that it is only read as a
-variable of its type. -/
+function values, sets, maps or tuples, as the variables of function values that are read don't. One
+with type parameters is one of these last two only where `par` holds: its interpretation isn't
+linked, so that it is read as a variable of its type, whatever its result, where the input mentions it
+at its type parameters only. -/
 def calledIn (definitions : List Sexp) (f : String) (par : Bool := true) : Bool :=
   let rec mentions (f : String) : Nat → Sexp → Bool
     | 0, _ => true
@@ -4883,7 +4923,7 @@ def calledIn (definitions : List Sexp) (f : String) (par : Bool := true) : Bool 
     | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret] =>
       g == f && (refined ret || (ret :: ps).any compSort)
     | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom g, .expr ps@(_ :: _), ret]]] =>
-      g == f && (refined ret || par && (ret :: ps).any compSort)
+      g == f && par && (refined ret || (ret :: ps).any compSort)
     | .expr (.atom "declare-fun" :: _) => false
     | d => mentions f 1000 d
 
@@ -4911,10 +4951,14 @@ def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sex
       | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
       | _ => none
     | _ => []
+  -- and the sorts of the results of the functions with type parameters
+  let rets := definitions.filterMap fun
+    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom f, _, ret]]] => some (f, ret)
+    | _ => none
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
       if !calledIn (definitions ++ input.flatMap (restrictions 1000)) f false &&
-          constraints.all (parUsesOk f tps ps vars 1000) then some (f, ps, ret) else none
+          constraints.all (parUsesOk f tps ps (vars ++ rets) 1000) then some (f, ps, ret) else none
     | _ => none
 
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
@@ -5332,7 +5376,15 @@ input reads the steps with extensional equalities as the constraints are, so tha
 the constraints that compare functions; as they are written, they rewrite only the others. -/
 def readInputKinds (certificate : Sexp) :
     Except String (InputRead × SigsAt × List (Expr × List Step)) := do
-  let input := sectionOf certificate "input"
+  let written := sectionOf certificate "input"
+  -- the calls of generic functions in refinements, at their type parameters (`atTypeParams`)
+  let gens : List (String × List Sexp × List Sexp) := (written.flatMap fun
+      | .expr (.atom "definitions" :: ds) => ds
+      | _ => []).filterMap fun
+    | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, _]]] =>
+      some (f, tps, ps)
+    | _ => none
+  let input := if gens.isEmpty then written else written.map (atTypeParams gens 1000 [])
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   -- the uninterpreted functions, which are read as variables of function values
