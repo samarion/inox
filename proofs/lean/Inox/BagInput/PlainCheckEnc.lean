@@ -511,9 +511,10 @@ theorem encOk_posTy {ok : Ty → Prop} {F : Kind → Prop} {X Gf : Ty → Kind �
     (hp : PosTy (sigOf C) C.names (TeOf Te) ok F X Y Gf D t k) (he : erase t = t) :
     encOk C Re (encTy C.names (O.resolve tys t)) = true := by
   induction hp with
-  | base hf _ => exact encOk_fnsTy hO hprim h hT hY hf he
+  | base hf _ _ => exact encOk_fnsTy hO hprim h hT hY hf he
   | sort hs => exact encOk_sort hO h (List.mem_append_right _ (hD _ _ _ hs))
   | fn => exact encOk_fn hO
+  | drop => exact encOk_fn hO
   | tupleCons _ _ ih1 ih2 =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
     have := ih2 (by simp only [erase]; rw [he.2])
@@ -521,11 +522,11 @@ theorem encOk_posTy {ok : Ty → Prop} {F : Kind → Prop} {X Gf : Ty → Kind �
     rw [resolve_all_consT hO]
     simp only [encTy, encTys, encOk, tyOkS, tysOkS, Bool.and_eq_true] at this ih1 ⊢
     exact ⟨ih1 he.1, this⟩
-  | set _ _ ih =>
+  | set _ _ _ ih =>
     simp only [erase, Ty.SetType.injEq] at he
     rw [resolve_setT hO]
     simp only [encTy, encOk, tyOkS] at ih ⊢; exact ih he
-  | map _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     rw [resolve_mapT hO]
     simp only [encTy, encOk, tyOkS, Bool.and_eq_true] at ih1 ih2 ⊢; exact ⟨ih1 he.1, ih2 he.2⟩

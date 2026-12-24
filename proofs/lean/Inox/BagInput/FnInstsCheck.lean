@@ -253,7 +253,7 @@ of `J`, correspond to their encodings in both directions. -/
 def detInstCheck (C : Coverage) (L : InstRead) (J : Insts) (D : List (Bool × SortInst)) : Bool × SortInst → Bool
   | (a, i) =>
     let check := refDetOf C J (refDetCheck C J refFuel true) D a false []
-    fnInstCheck C L (fun G G' k => check G G' k && (a || tidyFree G)) (quantPredCheck C []) i
+    fnInstCheck C L (fun G G' k => check G G' k && (a || tidyFree (keptAt C.names C.sig.sig) G)) (quantPredCheck C []) i
 
 /-- `refInsts`, with the sorts that hold functions whose values and those of their encodings correspond in both
 directions, at the types of elements of the coverage, where functions may take values of the sorts `argSorts`. -/
@@ -277,7 +277,8 @@ def argInsts (C : Coverage) (Ps P : Program) : List (Bool × SortInst) :=
     !e.1 && tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 &&
       ((argSorts C).any fun r => r.1 == e.2.1 && tysEq r.2.1 e.2.2.1 && kindEq r.2.2 e.2.2.2.2) &&
       detInstCheck C L { J with fns := [], args := Y } D e &&
-      sortInvCheck C refs (argFnTyCheck C true Y) Ps P (D.map argInst) (argInst e))
+      sortInvCheck C refs (fun t k => argFnTyCheck C true Y t k && tidyFree (keptAt C.names C.sig.sig) t) Ps P (D.map argInst) (argInst e) &&
+      tidyFrees (keptAt C.names C.sig.sig) e.2.2.1)
     20 [] ((argSorts C).map fun (s, args, k) => (false, s, args, encTys C.names args, k))
 
 /-- Whether the sorts that functions may take are of `argInsts`. -/
@@ -293,7 +294,7 @@ def encInsts (C : Coverage) (F : List (Id × List Ty × Kind)) (J : Insts) (Ps P
   { I0 with
     fns := instLayers (fun I D (a, i) =>
       let I := { I0 with fns := I }
-      fnInstCheck C L (fun G G' k => refTyCheck C F I J Te D a false [] G G' k && (a || tidyFree G))
+      fnInstCheck C L (fun G G' k => refTyCheck C F I J Te D a false [] G G' k && (a || tidyFree (keptAt C.names C.sig.sig) G))
         (fun k x p p' => termsCheck C Te [(x, k)] p p') i)
       20 [] (fnInstCands C L) }
 

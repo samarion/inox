@@ -616,7 +616,7 @@ for those in the results of functions, where it holds of any size. -/
 theorem refTy_encAt {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
+    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ PosBelow O Ps P N R E T0 S t k)
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
         O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
@@ -639,10 +639,10 @@ theorem refTy_encAt {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → K
       RefEnc O Ps P N R E T0 S a Γ t (encTy N t) k := by
     intro a Γ t k h
     obtain ⟨e, h⟩ := hpos t k h
-    refine .of (by rw [erase_enc]) (fun _ vars vars' v v' _ hr _ hv => h.pair vars vars' v v' (by rwa [e] at hr) hv)
+    refine .of (by rw [erase_enc]) (fun _ vars vars' v v' _ hr htv hv => h.pair vars vars' v v' (by rwa [e] at hr) htv hv)
       fun vars vars0 v hΓ0 hv => ?_
     rw [has_type_vars hO hT e Ps vars []] at hv
-    obtain ⟨w, v', q, t1, hr⟩ := h.below hT _ v (Nat.lt_succ_self _) hv
+    obtain ⟨w, v', q, t1, hr⟩ := h.below _ v (Nat.lt_succ_self _) hv
     exact ⟨w, v', q, hr, fun vars' _ => by
       rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []]; exact t1⟩
   induction h with

@@ -46,7 +46,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hG : exactFnsCheck C = true) {Y D : List (Id × List Ty × Kind)}
     (hYs : ∀ e ∈ Y, e ∈ argSorts C) (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re Y)
     {refs : List SortRefs}
-    (hD : ∀ e ∈ D, sortInvCheck C refs (argFnTyCheck C true Y) R0.program Re.program D e = true)
+    (hD : ∀ e ∈ D, sortInvCheck C refs (fun t k => argFnTyCheck C true Y t k && tidyFree (keptAt C.names C.sig.sig) t) R0.program Re.program D e = true)
     {s : Id} {args : List Ty} {k : Kind} (hd : (s, args, k) ∈ D) :
     (∀ tys, (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args) ∧
       SameTy (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
@@ -89,7 +89,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hs : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
-  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
+  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have ownd : ∀ i ∈ C.own, OwnedC (varOracle O C R0 Re Ls) Re.program C.names
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
@@ -162,26 +162,30 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hDS : DataSortsInv _ _ _ (sigOf C) _ _ _ _ := (sortInvCheck_sound hO1 (B := fun t k => FnsTy (sigOf C) C.names (TeOf C.elems)
       (OwnedBoth (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
         (elemsAt C) (sigOf C) (TeOf C.elems)) (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C)
-      (fun s args k => (s, args, k) ∈ Y) t k ∧ argFo (foOf C.sig) k = true)
-    (fun t k h => (argFnTyCheck_sound ownd both h).imp (·.move (sigOf_extends hfa)) id) hD).move
+      (fun s args k => (s, args, k) ∈ Y) t k ∧ argFo (foOf C.sig) k = true ∧ tidyFree (keptAt C.names (sigOf C)) t = true)
+    (fun t k h => by
+      simp only [Bool.and_eq_true] at h
+      exact ⟨((argFnTyCheck_sound ownd both h.1).imp (·.move (sigOf_extends hfa)) id).1,
+        (argFnTyCheck_sound ownd both h.1).2, h.2⟩) hD).move
   have hDS := hDS.mono_erased
     (B' := fun t k => FnsTy (sigOf C) C.names (TeOf C.elems) (PartsC (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C)
         (sigOf C) (TeOf C.elems))
-      X (fun s args k => (s, args, k) ∈ Y) t k ∧ argFo (foOf C.sig) k = true) fun t k hb ht =>
-    ⟨(hX ▸ hb.1.owns ht hb.2 : FnsTy _ _ _ _ X _ t k).mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h)
+      X (fun s args k => (s, args, k) ∈ Y) t k ∧ argFo (foOf C.sig) k = true ∧
+        tidyFree (keptAt C.names (sigOf C)) t = true) fun t k hb ht =>
+    ⟨(hX ▸ hb.1.owns ht hb.2.1 : FnsTy _ _ _ _ X _ t k).mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h)
       fun _ _ _ h => h, hb.2⟩
   obtain ⟨hea, hres, -⟩ := hDS s args k hd
   refine ⟨hres, posTy_same hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
     (hna (G := fun t k => X t k ∨ False) fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩) fun h => h.elim)
     (coverCheck_fo_sigOf h).1
     (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov hap hD3 hp hadm
-    (hDS.mono_erased fun t k hb _ => .base hb.1 hb.2) (.sort hd) (by simp only [erase, hea]),
+    (hDS.mono_erased fun t k hb _ => hb) (fun t k hb => .base hb.1 hb.2.1 hb.2.2) (.sort hd) (by simp only [erase, hea]),
     sorts_sameAns hB.toBaseCore (fun _ => rfl) hDS (fun t k hb ht => ?_) s args k hd⟩
   have := (fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
     (hna fun _ _ h => by exact ⟨_, exactFns_sub _ (hX1 _ _ h)⟩) (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
     (paramFo_of hpk) hFn.2.2.2 hs hcov hap hD3
     (fun t k h ht => by rw [r0]; exact hp t k h ht)
-    (fun ts u ks k h1 h2 h3 h4 => by rw [r0]; exact hadm ts u ks k h1 h2 h3 h4) same hdt hfw hDd hb.1 ht hb.2).2
+    (fun ts u ks k h1 h2 h3 h4 => by rw [r0]; exact hadm ts u ks k h1 h2 h3 h4) same hdt hfw hDd hb.1 ht hb.2.1).2
   rwa [r0] at this
 
 /-- **The sorts that functions may take are as `SortsArg` says**, where `argSortsCheck` holds. -/
@@ -214,10 +218,10 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, beq_iff_eq] at hD
     have det := detInstCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG
       (J := { refInsts C R0.program Re.program C.elems with fns := [], args := I.map argInst }) hYs hY rfl rfl
-      (fun _ _ _ _ _ h => by cases h) (fun e he => (hD e he).1.2)
+      (fun _ _ _ _ _ h => by cases h) (fun e he => (hD e he).1.1.2)
     have hDs : ∀ e ∈ D.map argInst, e ∈ argSorts C := fun e he => by
       obtain ⟨⟨a, s, args, args', k⟩, hm, rfl⟩ := List.mem_map.1 he
-      obtain ⟨⟨⟨-, ⟨⟨s', as', k'⟩, h1, ⟨h2, h3⟩, h4⟩⟩, -⟩, -⟩ := hD _ hm
+      obtain ⟨⟨⟨⟨-, ⟨⟨s', as', k'⟩, h1, ⟨h2, h3⟩, h4⟩⟩, -⟩, -⟩, -⟩ := hD _ hm
       cases h2
       cases tysEq_eq h3
       cases kindEq_eq h4
@@ -225,19 +229,21 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have same := fun {s args k} => @sortsSame_of O L C R0 Re hO hTW hR hTWF hok h hi hc hU hne htot hsc _ hbl how hel hpl _
       hf _ _ hk hkS hG _ _ hYs hY _ (fun e he => by
         obtain ⟨e, hm, rfl⟩ := List.mem_map.1 he
-        exact (hD e hm).2) s args k
+        exact (hD e hm).1.2) s args k
     rintro ⟨a, s, args, args', k⟩ he
     refine ⟨hDs _ (List.mem_map_of_mem he), fun s1 args1 k1 h1 => ?_⟩
     cases List.mem_singleton.1 h1
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, -⟩, -⟩, -⟩ := hD _ he
+    obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, -⟩, -⟩, -⟩, htd0⟩ := hD _ he
     obtain ⟨hres, sm, sa⟩ := same (List.mem_map_of_mem he)
-    dsimp only at h1 h2 h3
+    dsimp only at h1 h2 h3 htd0
     subst h1
     cases tysEq_eq h3
     have hee : erase (.ADTType s args) = .ADTType s args := by simp only [erase, tysEq_eq h2]
     obtain ⟨hE, hDt⟩ := det _ he []
     dsimp only at hE hDt
-    have htd : tidyFree (.ADTType s args) = true := tidyFree_of_erase _ hee
+    have htd' : tidyFree (keptAt C.names C.sig.sig) (.ADTType s args) = true := by
+      simpa only [tidyFree] using htd0
+    have htd : tidyFree (keptAt C.names (sigOf C)) (.ADTType s args) = true := htd'
     refine ⟨hres, fun vars vars' => ?_, sm, fun ha v => hDt.wfS ha [] [] v (sizeBelow_none _) (varsRel_nil _ _), sa,
       fun r r' hr hc hv => hDt.back rfl [] [] r r' (sizeBelow_none _) (varsRel_nil _ _) hr (by rw [hee]; exact hc)
         (by simpa only [encTy] using hv)⟩

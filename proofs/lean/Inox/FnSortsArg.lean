@@ -275,12 +275,13 @@ theorem PosTy.monoAll {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok ok' :
     (hG : ∀ {t k}, G t k → G' t k) (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind}
     (h : PosTy S N Te ok F X Y G D t k) : PosTy S N Te ok' F' X' Y' G' D' t k := by
   induction h with
-  | base h hk => exact .base (h.mono hok hX hY) (hF hk)
+  | base h hk ht => exact .base (h.mono hok hX hY) (hF hk) ht
   | sort h => exact .sort (hD h)
-  | fn hg hts hk _ ih => exact .fn (hG hg) (hts.mono hok hX hY) (hF hk) ih
+  | fn hg hts hk _ htd ih => exact .fn (hG hg) (hts.mono hok hX hY) (hF hk) ih htd
+  | drop hg hts hk hu hku hi hd => exact .drop (hG hg) (hts.mono hok hX hY) (hF hk) (hu.mono hok hX hY) (hF hku) hi hd
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
-  | set _ hn ih => exact .set ih hn
-  | map _ _ hn hn' ih ihv => exact .map ih ihv hn hn'
+  | set _ hn ht ih => exact .set ih hn ht
+  | map _ _ hn hn' ht ht' ih ihv => exact .map ih ihv hn hn' ht ht'
 
 end
 
