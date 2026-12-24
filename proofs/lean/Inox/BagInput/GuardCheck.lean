@@ -5,7 +5,6 @@ module
 public import Inox.BagInput.Unints
 public import Inox.BagInput.LamChecks
 public import Inox.Joined.GtOf
-public import Inox.Joined.Foralls
 public import Inox.Joined.FreeVars
 public import Inox.Joined.InstComplete
 public import Inox.Joined.GuardedBodies
@@ -60,7 +59,7 @@ theorem setGuard_guardWrap (p' : Expr) {ps qs xs : List Id} {y y0 : Id} {b p : E
 
 /-- The instances of the functions that `p` calls and of those that their bodies call. -/
 def guardInsts (R : InputRead) (p : Expr) : List Inst :=
-  (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (callInsts [] 10000 p)).map fun
+  (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] p)).map fun
     | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
     | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
 

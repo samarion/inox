@@ -8,6 +8,7 @@ public import Inox.Joined.GTMonoSpec
 public import Inox.Joined.InstComplete
 public import Inox.Joined.GTCombine
 public import Inox.Joined.InstOk
+public import Inox.Joined.GuardedChecks
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -1112,9 +1113,19 @@ def EncInterp (N : Names) (K : EncCfg) (P P' : Program) (f : Id) (us ts : List T
       .Ok (.Interpretation g vs ps pts r b') ∧ ids_fit_exactly ps ts = true ∧
     erase_all ts = erase_all pts ∧ erase u = erase r ∧
     ((∃ ge, instances_ok P' ge ge = true ∧ type_of P' ge [] (zip_params ps ts) b' = some (erase u)) ∨
-      ∃ gi ctx b T, instances_ok P gi gi = true ∧ type_of P gi [] ctx b = some T ∧ gapFree N K b = true ∧
+      (∃ gi ctx b T, instances_ok P gi gi = true ∧ type_of P gi [] ctx b = some T ∧ gapFree N K b = true ∧
         b' = encLamBody N K P gi [] ctx b ∧ encParams N ctx = zip_params ps ts ∧ encTy N T = erase u ∧
-        pure_expr (program_sorts P') (enc N K P gi [] ctx b) = true)
+        pure_expr (program_sorts P') (enc N K P gi [] ctx b) = true) ∨
+      ∃ gi ctx b T, instances_ok P gi gi = true ∧ type_of P gi [] ctx b = some T ∧ gapFree N K b = true ∧
+        encParams N ctx = zip_params ps ts ∧ encTy N T = erase u ∧
+        pure_expr (program_sorts P') (enc N K P gi [] ctx b) = true ∧
+        ∃ ps0 xs y y0 b0 p0 p' ge2, encLamBody N K P gi [] ctx b = Inox.Joined.guardWrap ps0 ps xs y y0 b0 p0 ∧
+          b' = Inox.Joined.guardWrap ps0 ps xs y y0 b0 p' ∧ ps.Nodup ∧ ps0.length = ps.length ∧
+          xs.length = ps.length ∧ (∀ x ∈ ps0, x ∉ ps) ∧ (∀ x ∈ xs, x ∉ ps) ∧ y0 ∉ ps ∧ y0 ∉ xs ∧
+          (∀ z, occurs_free z p' = true → z = y ∨ z ∈ xs) ∧ instances_ok P' ge2 ge2 = true ∧
+          ∀ c, (∀ x, occurs_free x p' = true →
+            ctx_type c x = ctx_type (.Param y (erase u) :: zip_params xs (erase_all ts)) x) →
+            type_of P' ge2 [] c p' = some .BooleanType)
 
 /-- The instances of the encoded program `P'` that stand for an instance of the function `g` of the input
 `P` at type arguments `us`, in a table `gi` that `instances_ok` accepts: some instances `Gc`, among which
@@ -1267,7 +1278,33 @@ theorem interps_need {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
         some (erase u) → instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' [.Interp f us ts u] = true := by
       intro gt' ht
       simp only [instances_ok, program_sorts, hd, hl, hids, ht, is_type, hts, hu, decide_true, Bool.and_self]
-    rcases hb with ⟨ge1, hge1, hty⟩ | ⟨gi1, ctx, b, T, hgi1, hty, hg, rfl, hctx, hT, hp⟩
+    rcases hb with ⟨ge1, hge1, hty⟩ | ⟨gi1, ctx, b, T, hgi1, hty, hg, rfl, hctx, hT, hp⟩ |
+        ⟨gi1, ctx, b, T, hgi1, hty, hg, hctx, hT, hp, ps0, xs, y, y0, b0, p0, p', ge2, hlb, rfl, hq, hl0, hlx,
+          hd0, hdx, hy0, hy0x, hfv, hge2, hpt⟩
+    rotate_right
+    · simp only [program_sorts] at hp
+      refine ⟨_ ++ L, gi1 ++ gi, ge2 ++ ge, fun B hB => (List.mem_append.1 hB).elim (elems_of_pure hp B) (hL B),
+        instances_ok_append hgi1 hgi (Inox.Joined.funsOk_of_ok hgi1),
+        instances_ok_append hge2 hge (Inox.Joined.funsOk_of_ok hge2), ?_⟩
+      intro gt' hdt hsub hc hbg hdr f' us' ts' u' hm
+      have hdi := instDecl_of_all (instances_ok_append hgi1 hgi (Inox.Joined.funsOk_of_ok hgi1))
+      have hc1 := hc.of_mem hdi fun i hi => List.mem_append_left _ hi
+      have hc2 := hc.of_mem hdi fun i hi => List.mem_append_right _ hi
+      rcases List.mem_cons.1 hm with he | hm
+      · cases he
+        refine hone gt' ?_
+        have h1 : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' [] (zip_params ps ts)
+            (encLamBody N K (.Program fs cs ss is' eqv ft) gi1 [] ctx b) = some (erase u) := by
+          rw [← hctx, ← hT]
+          obtain ⟨he, ht⟩ := enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.merge hdr
+            hty hg hp hc1 fun A hA => hbg A (List.mem_append_left _ hA)
+          exact encLamBody_typed hdr hty he ht
+        rw [hlb] at h1
+        exact Inox.Joined.type_of_guardSwap (instAgree_of_decl (instDecl_of_all hge2) hdt fun i hi =>
+            hsub i (List.mem_append_left _ hi)) h1 hq (Inox.Joined.ids_fit_exactly_length hids) hl0 hlx hd0 hdx
+          hy0 hy0x hfv fun c hc => hpt c fun x hx => by rw [hc x hx, Inox.Semantics.erase_erase]
+      · exact hall gt' hdt (fun i hi => hsub i (List.mem_append_right _ hi)) hc2
+          (fun A hA => hbg A (List.mem_append_right _ hA)) hdr f' us' ts' u' hm
     · refine ⟨L, gi, ge1 ++ ge, hL, hgi, instances_ok_append hge1 hge (Inox.Joined.funsOk_of_ok hge1), ?_⟩
       intro gt' hdt hsub hc hbg hdr f' us' ts' u' hm
       rcases List.mem_cons.1 hm with he | hm
@@ -1492,10 +1529,21 @@ theorem interped_enc {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
   obtain ⟨hd, g, vs, ps, pts, r, b', hl, hids, hts, hu, hb⟩ := hU f us ts u hm
   have ⟨ge, hge, hty⟩ : ∃ ge, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) ge ge = true ∧
       type_of (.Program fs' cs' ss' is2 eqv2 ft2) ge [] (zip_params ps ts) b' = some (erase u) := by
-    rcases hb with h | ⟨gi, ctx, b, T, hgi, hty, hg, rfl, hctx, hT, hp⟩
+    rcases hb with h | ⟨gi, ctx, b, T, hgi, hty, hg, rfl, hctx, hT, hp⟩ |
+        ⟨gi, ctx, b, T, hgi, hty, hg, hctx, hT, hp, ps0, xs, y, y0, b0, p0, p', ge2, hlb, rfl, hq, hl0, hlx,
+          hd0, hdx, hy0, hy0x, hfv, hge2, hpt⟩
     · exact h
     · obtain ⟨ge, hge, -, h, hdr, he⟩ := enc_typed_insts hF hK hgi hty hg hp
       exact ⟨ge, hge, by rw [← hctx, ← hT]; exact encLamBody_typed hdr hty he h⟩
+    · obtain ⟨ge, hge, hfe, h, hdr, he⟩ := enc_typed_insts hF hK hgi hty hg hp
+      have h1 : type_of (.Program fs' cs' ss' is2 eqv2 ft2) ge [] (zip_params ps ts)
+          (encLamBody N K (.Program fs cs ss is' eqv ft) gi [] ctx b) = some (erase u) := by
+        rw [← hctx, ← hT]; exact encLamBody_typed hdr hty he h
+      rw [hlb] at h1
+      refine ⟨ge ++ ge2, instances_ok_append hge hge2 hfe, Inox.Joined.type_of_guardSwap
+        (instAgree_shadow hge hge2 hfe) (type_of_mono (by rw [instL_append]; exact instAgree_append _ _) h1) hq
+        (Inox.Joined.ids_fit_exactly_length hids) hl0 hlx hd0 hdx hy0 hy0x hfv fun c hc => hpt c fun x hx => by
+          rw [hc x hx, Inox.Semantics.erase_erase]⟩
   simp only [progInterps, program_sorts] at hl hd
   exact ⟨_, instances_ok_cons hge (by
     simp only [instances_ok, program_sorts, hd, hl, hids, hty, is_type, hts, hu, decide_true, Bool.and_self]),

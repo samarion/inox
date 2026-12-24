@@ -77,24 +77,24 @@ theorem varsCtx_eq : ∀ (xs : List Id) (ts : List Ty) (ctx : List Param),
     simp only [varsCtx, varsCtx_eq xs ts, erase_all, zip_params, List.reverse_cons, List.append_assoc]
     rfl
 
-theorem erase_all_map : ∀ ts : List Ty, erase_all ts = ts.map erase
+theorem gw_erase_all_map : ∀ ts : List Ty, erase_all ts = ts.map erase
   | [] => rfl
-  | t :: ts => by simp [erase_all, erase_all_map ts]
+  | t :: ts => by simp [erase_all, gw_erase_all_map ts]
 
 theorem erase_all_reverse (ts : List Ty) : erase_all ts.reverse = (erase_all ts).reverse := by
-  rw [erase_all_map, List.map_reverse, erase_all_map]
+  rw [gw_erase_all_map, List.map_reverse, gw_erase_all_map]
 
 theorem varsCtx_reverse {xs : List Id} {ts : List Ty} (h : xs.length = ts.length) (ctx : List Param) :
     varsCtx xs.reverse ts.reverse ctx = zip_params xs (erase_all ts) ++ ctx := by
   rw [varsCtx_eq, erase_all_reverse, zip_params_zipWith, zip_params_zipWith,
-    ← List.reverse_zipWith (by rw [erase_all_map, List.length_map, h]), List.reverse_reverse]
+    ← List.reverse_zipWith (by rw [gw_erase_all_map, List.length_map, h]), List.reverse_reverse]
 
-theorem ctx_type_append (x : Id) : ∀ (l r : List Param), ctx_type (l ++ r) x = (ctx_type l x).or (ctx_type r x)
+theorem gw_ctx_type_append (x : Id) : ∀ (l r : List Param), ctx_type (l ++ r) x = (ctx_type l x).or (ctx_type r x)
   | [], _ => by simp [ctx_type]
   | .Param y t :: l, r => by
     by_cases h : x = y
     · simp [ctx_type, h]
-    · simp [ctx_type, h, ctx_type_append x l r]
+    · simp [ctx_type, h, gw_ctx_type_append x l r]
 
 theorem ctx_type_zip_not {x : Id} : ∀ {xs : List Id} {ts : List Ty}, x ∉ xs → ctx_type (zip_params xs ts) x = none
   | [], _, _ => by simp [zip_params, ctx_type]
@@ -107,7 +107,7 @@ theorem append_params_eq : ∀ (l r : List Param), append_params l r = l ++ r
   | [], _ => rfl
   | a :: l, r => by simp [append_params, append_params_eq l r]
 
-theorem ctx_type_zip_mem {x : Id} : ∀ {xs : List Id} {ts : List Ty}, x ∈ xs → xs.length = ts.length →
+theorem gw_ctx_type_zip_mem {x : Id} : ∀ {xs : List Id} {ts : List Ty}, x ∈ xs → xs.length = ts.length →
     ∃ t, ctx_type (zip_params xs ts) x = some t
   | [], _, h, _ => by simp at h
   | _ :: _, [], _, h => by simp at h
@@ -115,7 +115,7 @@ theorem ctx_type_zip_mem {x : Id} : ∀ {xs : List Id} {ts : List Ty}, x ∈ xs 
     simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
     by_cases e : x = y
     · exact ⟨t, by simp [zip_params, ctx_type, e]⟩
-    · obtain ⟨t', ht⟩ := ctx_type_zip_mem ((List.mem_cons.1 h).resolve_left e) hl
+    · obtain ⟨t', ht⟩ := gw_ctx_type_zip_mem ((List.mem_cons.1 h).resolve_left e) hl
       exact ⟨t', by simp [zip_params, ctx_type, e, ht]⟩
 
 theorem ctx_types_zip : ∀ {qs : List Id} {ts : List Ty}, qs.Nodup → qs.length = ts.length →
@@ -130,7 +130,7 @@ theorem ctx_types_zip : ∀ {qs : List Id} {ts : List Ty}, qs.Nodup → qs.lengt
     exact List.map_congr_left fun z hz => ctx_type_cons_ne fun e => hn.1 (e ▸ hz)
   | [], _ :: _, _, hl | _ :: _, [], _, hl => by simp at hl
 
-theorem is_type_some {u : Ty} {o : Option Ty} (h : is_type u o = true) : o = some u := by
+theorem gw_is_type_some {u : Ty} {o : Option Ty} (h : is_type u o = true) : o = some u := by
   cases o <;> simp_all [is_type]
 
 theorem pure_letVars (ss : List ADTSort) (e : Expr) : ∀ (xs zs : List Id),
@@ -180,17 +180,17 @@ theorem value_checks_guardWrap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
   have A1 : InstAgree (instL g) (instL (g ++ g0)) := by rw [instL_append]; exact instAgree_append _ _
   have A2 : InstAgree (instL g0) (instL (g ++ g0)) := instAgree_shadow hg hg0 hf
   have hl : qs.length = (erase_all (subst_types [] (param_types cps))).length := by
-    rw [← hqs, length_param_ids_types, erase_all_map, List.length_map, Inox.QEquiv.subst_types_length]
+    rw [← hqs, length_param_ids_types, gw_erase_all_map, List.length_map, Inox.QEquiv.subst_types_length]
   generalize hpts : erase_all (subst_types [] (param_types cps)) = pts at hl hty hts0 hp
   have hpe : erase_all pts = pts := by rw [← hpts, erase_all_erase_all]
   -- the body, in the context of the guard
   have hb : type_of P (g ++ g0) [] (varsCtx ps.reverse pts.reverse (zip_params qs pts)) b = some (erase U) := by
     rw [varsCtx_reverse (hpl.trans hl), hpe]
     refine type_of_mono A1 ?_
-    rw [← is_type_some hty]
+    rw [← gw_is_type_some hty]
     refine Inox.QEquiv.type_of_ctx_congr (P := P) (gt := g) hO [] b _ _ fun x hx => ?_
     have hxq : x ∉ qs := fun hm => by rw [hqb x hm] at hx; cases hx
-    rw [ctx_type_append, ctx_type_zip_not hxq]
+    rw [gw_ctx_type_append, ctx_type_zip_not hxq]
     cases ctx_type (zip_params ps pts) x <;> rfl
   -- the refinement, in the context of the guard
   have hpr : is_type .BooleanType (type_of P (g ++ g0) []
@@ -204,8 +204,8 @@ theorem value_checks_guardWrap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
       · exact hp
       · by_cases e : x = y
         · simp [ctx_type, e]
-        · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, ctx_type_append]
-          obtain ⟨t, ht'⟩ := ctx_type_zip_mem ((hfv x hx).resolve_left e) (hxl.trans hl)
+        · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, gw_ctx_type_append]
+          obtain ⟨t, ht'⟩ := gw_ctx_type_zip_mem ((hfv x hx).resolve_left e) (hxl.trans hl)
           rw [ht']; rfl
   have hk := ctx_types_zip hq hl
   have hgw := type_of_guardWrap hpl hxl hk hpq hxq hy0 hy0x hb hpr
@@ -290,12 +290,12 @@ theorem value_checks_guardSwap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
   have A1 : InstAgree (instL g) (instL (g ++ g0)) := by rw [instL_append]; exact instAgree_append _ _
   have A2 : InstAgree (instL g0) (instL (g ++ g0)) := instAgree_shadow hg hg0 hf
   have hl : qs.length = (erase_all (subst_types [] (param_types cps))).length := by
-    rw [← hqs, length_param_ids_types, erase_all_map, List.length_map, Inox.QEquiv.subst_types_length]
+    rw [← hqs, length_param_ids_types, gw_erase_all_map, List.length_map, Inox.QEquiv.subst_types_length]
   rw [hqs] at hty
   generalize hpts : erase_all (subst_types [] (param_types cps)) = pts at hl hty hts0 hp
   have hpe : erase_all pts = pts := by rw [← hpts, erase_all_erase_all]
   have hk := ctx_types_zip hq hl
-  obtain ⟨U0, hb, -, hU⟩ := type_of_guardWrap_inv hpl hxl hk hpq hxq hy0 hy0x (is_type_some hty)
+  obtain ⟨U0, hb, -, hU⟩ := type_of_guardWrap_inv hpl hxl hk hpq hxq hy0 hy0x (gw_is_type_some hty)
   have hb' := type_of_mono A1 hb
   have hpr : is_type .BooleanType (type_of P (g ++ g0) []
       (.Param y (erase U0) :: varsCtx xs.reverse pts.reverse (.Param y0 U0 :: zip_params qs pts)) p) = true := by
@@ -309,8 +309,8 @@ theorem value_checks_guardSwap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
       · exact hp
       · by_cases e : x = y
         · simp [ctx_type, e]
-        · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, ctx_type_append]
-          obtain ⟨t, ht'⟩ := ctx_type_zip_mem ((hfv x hx).resolve_left e) (hxl.trans hl)
+        · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, gw_ctx_type_append]
+          obtain ⟨t, ht'⟩ := gw_ctx_type_zip_mem ((hfv x hx).resolve_left e) (hxl.trans hl)
           rw [ht']; rfl
   have hgw := type_of_guardWrap hpl hxl hk hpq hxq hy0 hy0x hb' hpr
   rw [← hU] at hgw
@@ -346,9 +346,9 @@ theorem type_of_guardSwap {P : Program} {gt gt2 : List Inst} {qs ps xs : List Id
     fun x hx => by
       by_cases e : x = y
       · subst e; simp [ctx_type, erase_erase]
-      · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, varsCtx_reverse (hxl.trans hl), ctx_type_append]
-        obtain ⟨t, ht⟩ := ctx_type_zip_mem (ts := erase_all ts) ((hfv x hx).resolve_left e)
-          (by rw [erase_all_map, List.length_map]; exact hxl.trans hl)
+      · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, varsCtx_reverse (hxl.trans hl), gw_ctx_type_append]
+        obtain ⟨t, ht⟩ := gw_ctx_type_zip_mem (ts := erase_all ts) ((hfv x hx).resolve_left e)
+          (by rw [gw_erase_all_map, List.length_map]; exact hxl.trans hl)
         rw [ht]; rfl)
   exact type_of_guardWrap hpl hxl hk hpq hxq hy0 hy0x hb (by rw [hp']; simp [is_type])
 
