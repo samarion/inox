@@ -20,14 +20,14 @@ import all Inox.Semantics
 `varKeeps_of_check`: `VarKeeps` for the oracle of the encoded input, at the predicate `encPlain` of
 the types of `tyOkS` in the encoded program, with the sorts of the coverage, the datatypes of the
 encoder (`encOkS`), the equality of the datatype of the bags of the encoder (`encEqS`), and the
-instances of the sorts of `argSorts` and of `fnSorts`, encoded (`encAds`). `encPlainB` checks that
+instances of the sorts of `fnSorts`, encoded (`encAds`). `encPlainB` checks that
 these are closed under the unfolding of the semantics, with instances of `G` for the equalities of
 these instances, and that the types of the elements of the coverage are of `tyOkS` once encoded.
 
 The types of `PosTy` resolve, at environments of `TysAt`, to types whose elements over which
 quantifiers range are exactly the types of the elements of `elemsAt`: those of the coverage, or type
 parameters. Their pure types are closed and the same once encoded, and their datatypes of
-`argSorts` and of `fnSorts` have closed type arguments, so the rest resolve to themselves, and
+`fnSorts` have closed type arguments, so the rest resolve to themselves, and
 bags become values of the datatype of the encoder at what the encoder makes of their elements.
 These elements range over every type of `okTy`, so the equality of this datatype is taken to
 evaluate at every type of `tyOkS` (`hwb`).
@@ -360,7 +360,7 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -432,7 +432,7 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
       generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -503,7 +503,7 @@ theorem encOk_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Bool →
     exact ⟨ih1 he.1, this⟩
 
 /-- **The types of `PosTy` resolve to types of `encOk` once encoded**, where its datatypes are of
-`argSorts` and of `fnSorts`. -/
+`fnSorts`. -/
 theorem encOk_posTy {ok : Ty → Prop} {F : Kind → Prop} {X Gf : Ty → Kind → Prop}
     {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     (hY : ∀ b s args k, Y b s args k → (b, s, args, k) ∈ argSorts C)

@@ -269,23 +269,48 @@ theorem relE_of_tuple {ks : List Kind} {vs : List Value} {v' : Value}
   obtain ⟨ys, rfl, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
   exact ⟨ws', ys, rfl, hr, h⟩
 
+/-- What the sameness of functions needs of the function `f` of the program `Q`, for the types `ts` of its parameters
+and the type `u` of its values: this is weaker than that `f` is of the type of functions, which a function of a type with
+refined parameters may not be without these refinements. -/
+structure FnOk (O : Oracle) (Q : Program) (S : Sig) (ts : List Ty) (u : Ty) (f : Value) : Prop where
+  params : FnTyping.ParamsAre O (.Env [] []) ts f
+  typed : O.function_has_type Q (.Env [] []) f ts u = true
+  values : S.asms = false ∨
+    Inox.AsmConverse.ftOf Q = .TotalFunctions ∧ O.function_terminates Q (.Env [] []) f ts = true
+
+/-- Functions of a type of functions are as `FnOk` says. -/
+theorem fnOk_of_typed (hO : O.Sound) (hT : O.Answered)
+    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {f : Value}
+    (h : O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true) : FnOk O Ps S ts u f := by
+  cases f with
+  | ClosureV ps b e =>
+    cases e with
+    | Env tys vars =>
+    obtain ⟨h1, h2, -, h4⟩ := typed_closure hO hT h
+    exact ⟨by simpa only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] using h1, h2,
+      hA.imp id fun h => ⟨h, h4⟩⟩
+  | _ =>
+    rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+    simp at h
+
 /-- Functions of the input are the same at a depth where their encodings are, where they relate at arguments
 that relate in both directions and their values are the same at the depth below where those of their
 encodings are. -/
-theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+theorem fn_sameUpAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
     (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
-    {d : Int} (hd : 0 < d) (hres : SameTyAt O Ps P N R E T0 S (d - 1) u k) :
-    SameTyAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := by
+    {d : Int} (hd : 0 < d) (hres : SameTyAt O Ps P N R E T0 S (d - 1) u k) {g g' h h' : Value}
+    (hg : Rel O P N R E T0 S (.fn ks k) g g') (hh : Rel O P N R E T0 S (.fn ks k) h h')
+    (okg : FnOk O Ps S ts u g) (okh : FnOk O Ps S ts u h) : SameUpAt O Ps P d g g' h h' := by
   have hO := hB.sound
   have hT := hB.typing
-  intro g g' h h' hg hh tg th
   obtain ⟨ps, body, tys, vars, ps', body', tys', vars', rfl, rfl, het, -⟩ := rel_fn_inv hO hg
   obtain ⟨qs, c, uys, wars, qs', c', uys', wars', rfl, rfl, -, -⟩ := rel_fn_inv hO hh
-  obtain ⟨pg, fg, -, mg⟩ := typed_closure hO hT tg
-  obtain ⟨-, fh, -, mh⟩ := typed_closure hO hT th
+  obtain ⟨pg, fg, mg⟩ := okg
+  obtain ⟨-, fh, mh⟩ := okh
+  simp only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] at pg
   rw [hets] at pg
   rw [pg] at het
   have al := hargs [] []
@@ -311,8 +336,8 @@ theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       (hA' : S.asms = false ∨ ∃ m x, apply_with O O.answer Ps true m f vs = .Ok x) {n x2}
       (e : apply_with O qa P true n f' vs' = .Ok x2) =>
       apply_backE hB hSo hF ht hR hf (Inox.Equivalent.eqv_refl _) hv hve hqa hA' e
-    have hAg := hA.imp id fun hft => terminates_at hO hT hft mg tv
-    have hAh := hA.imp id fun hft => terminates_at hO hT hft mh tv
+    have hAg := mg.imp id fun h => terminates_at hO hT h.1 h.2 tv
+    have hAh := mh.imp id fun h => terminates_at hO hT h.1 h.2 tv
     -- a value of an encoding is one that relates to the value of the function of the input
     have rel : ∀ {f f' : Value} {n : Int} {x2 : Value}, Rel O P N R E T0 S (.fn ks k) f f' →
         (S.asms = false ∨ ∃ m x, apply_with O O.answer Ps true m f vs = .Ok x) →
@@ -384,6 +409,17 @@ theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have tv' := al.pair _ _ hr tw
     obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1.1
     exact sameApp_ev hO hR hT.respecting hvs ((same tw hr' hve).2 (H vs' (by rw [wP]; exact tv')))
+
+/-- `fn_sameUpAt` for the functions of a type of functions. -/
+theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
+    (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
+    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind}
+    {k : Kind} (hets : erase_all ts = ts) (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    {d : Int} (hd : 0 < d) (hres : SameTyAt O Ps P N R E T0 S (d - 1) u k) :
+    SameTyAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := fun _ _ _ _ hg hh tg th =>
+  fn_sameUpAt hB hSo hF ht hR hFt hA hets hargs hd hres hg hh (fnOk_of_typed hB.sound hB.typing hA tg)
+    (fnOk_of_typed hB.sound hB.typing hA th)
 
 /-- Functions of the input are the same where their encodings are, where they relate at arguments
 that relate in both directions and their values are the same where those of their encodings are. -/

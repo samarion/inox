@@ -37,12 +37,27 @@ structure EncPos (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
 theorem EncAlike.pos {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) : EncPos O Ps P N R E T0 S t k :=
   ⟨fun vars vars' => (h vars vars').pair, fun vars => (h vars []).fwd⟩
 
+/-- Whether a type is one of functions, dependent or not. -/
+def IsFn : Ty → Prop
+  | .FunctionType _ _ | .PiType _ _ => True
+  | _ => False
+
+/-- What the functions that encodings encode are, at the type `t` without refinements: of it, where bodies may assume
+propositions, and otherwise maybe only of a type of functions that refines it. -/
+structure FnFits (O : Oracle) (Ps : Program) (S : Sig) (t : Ty) (f : Value) : Prop where
+  typed : S.asms = true → O.has_type Ps (.Env [] []) f t = true
+  results : ∃ vars T, IsFn T ∧ erase T = t ∧ O.has_type Ps (.Env [] vars) f T = true
+
+/-- The functions of a type are as `FnFits` says. -/
+theorem FnFits.of_typed {O : Oracle} {Ps : Program} {S : Sig} {ts : List Ty} {u : Ty} {f : Value} (he : erase (.FunctionType ts u) = .FunctionType ts u)
+    (h : O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true) : FnFits O Ps S (.FunctionType ts u) f :=
+  ⟨fun _ => h, [], .FunctionType ts u, trivial, he, h⟩
+
 /-- What the encodings of the functions of the input take of the encoded program: it admits those of functions
-admitted at the type `t`, and of the type where bodies may assume propositions, that type check at the encoded type, and each function that the input admits at the type `t` has
-one. -/
+of the type `t` that type check at the encoded type, and each function that the input admits at the type `t` has one. -/
 structure AdmitsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop where
-  adm : ∀ f f', admitted O Ps t f = true → (S.asms = true → O.has_type Ps (.Env [] []) f t = true) →
+  adm : ∀ f f', admitted O Ps t f = true → FnFits O Ps S t f →
     RelE O P N R E T0 S k f f' → admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
   fwd : ∀ f, admitted O Ps t f = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
@@ -150,7 +165,7 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   rw [has_type_vars hO hT hef Ps vars []] at hf
   have ha0 := FnTyping.typed_admitted hO hT hf
   rw [env_types, Inox.Bridge.resolve_empty hO] at ha0
-  exact hadm.adm f f' ha0 (fun _ => hf) hr.1 hr.2
+  exact hadm.adm f f' ha0 (.of_typed hef hf) hr.1 hr.2
 
 /-- A function of a type is one that the program admits, of parameters of the types, and congruent. -/
 theorem fn_parts (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars : List Binding} {f : Value} {ts : List Ty}

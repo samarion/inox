@@ -174,13 +174,15 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       exact fnTy_fn_back hB hR hSo hF htot hFt hA1 hfo hq hpk hC hs hT ha hD hp1 adm1 hel dt1 fw1 hK hKS hAd hDd
         (hA ⟨_, _, _, hg⟩) (hdt.imp id fun h => h _ _ _ _ hg htf) (hpS _ _ hts hte) (low hts1) (low hu1) htf hkf0 hub hr
         (admissible_of_admitted h1) h2 h3 cg
-    refine ⟨fun f f' hf hr hc => enc.adm f f' ?_ (fun _ => hf) hr hc, fun f' h => ?_, fun f' h => ?_, enc.fwd⟩
+    refine ⟨fun f f' hf hr hc => enc.adm f f' ?_ (by
+      rw [r1] at hf ee ⊢
+      exact .of_typed ee hf) hr hc, fun f' h => ?_, fun f' h => ?_, enc.fwd⟩
     · rw [r1] at hf ⊢
       have := FnTyping.typed_admitted hO hTP hf
       rwa [env_types, Inox.Bridge.resolve_empty hO] at this
     · obtain ⟨f, h1, h2, h3⟩ := enc.enc f' h
       cases hasm : S.asms with
-      | true => exact .inl ⟨f, h2 hasm, h3⟩
+      | true => exact .inl ⟨f, h2.typed hasm, h3⟩
       | false =>
         have al := al.2.2
         rw [r2] at al

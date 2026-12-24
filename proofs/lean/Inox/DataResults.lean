@@ -195,33 +195,6 @@ theorem tuple_sameBelow (hO : O.Sound) (hT : O.Answered) {d : Int} (hd : 0 < d) 
   simp only [all_same_upto_with]
   rw [c1, c2]
 
-/-- The values of the sorts of `DataSortsInv` are the same where their encodings are, where those of the types `B` are. -/
-theorem sorts_same_of (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
-    {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop} {B : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : DataSortsInv O Ps P S N pred B D) (hb : ∀ t k, B t k → erase t = t → SameTy O Ps P N R E T0 S t k)
-    {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) : SameTy O Ps P N R E T0 S (.ADTType s args) k := by
-  refine .of_at fun d => ?_
-  by_cases h0 : 0 < d
-  swap
-  · intro a a' b b' _ _ _ _ qa _
-    rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
-  have sorts : ∀ n s args k, D s args k → SameBelow O Ps P N R E T0 S d (.ADTType s args) k n := by
-    intro n
-    induction n with
-    | zero => exact fun _ _ _ _ _ _ _ _ h _ => absurd h (Nat.not_lt_zero _)
-    | succ n ihn =>
-      intro s args k hs
-      obtain ⟨-, -, tps, hE⟩ := hD s args k hs
-      refine sort_same hB hE h0 (fun T k h => h.2) fun T k h => ?_
-      obtain ⟨h, ht⟩ := h
-      induction h with
-      | base h => exact fun a a' b b' _ _ => (hb _ _ h ht).at d a a' b b'
-      | sort h => exact ihn _ _ _ h
-      | tupleCons _ _ ih ihr =>
-        simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
-        exact tuple_sameBelow hB.sound hB.typing h0 (ih ht.1) (ihr (by simp only [erase, ht.2]))
-  exact SameBelow.all fun n => sorts n s args k hd
-
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)

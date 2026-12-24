@@ -337,11 +337,11 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       ((sigOf C).asms = true → erase t = t → ∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true →
         TypeDet O1 R0.program (.TupleType As) →
           O1.has_type R0.program (.Env [] []) f (.FunctionType As (erase u)) = true) →
-      (∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true → admitted O1 R0.program T f = true) →
+      IsFn T →
       (tidyFree u = true → tidyFree T = true) →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
         Γ T As As' qS qP u ks k ∧ plainS (.TupleType As) := by
-    intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hadT htd
+    intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hfn htd
     simp only [fnDetCheck, argsCheck, Bool.and_eq_true] at hc
     obtain ⟨⟨h1, h2⟩, htf⟩ := hc
     have he : erase (.FunctionType As (erase u)) = .FunctionType As (erase u) := by rw [← ee, erase_erase]
@@ -388,11 +388,13 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     refine ⟨⟨{ args.1 with
       shape := ee, args0 := a1, sameA := a2, res0 := u1.pos, sameR := u2
       adm := fun vars f f' hf1 hr hc => ?_, fwd := fun f hf => ?_ }, args.2, u1, det, dR, d2, d3,
-      hbk hu (erase_erase u) hkf2.2, by rw [ee]; exact ad.enc⟩, hplS⟩
-    · have ha1 := hadT vars f hf1
+      hbk hu (erase_erase u) hkf2.2, by
+        rw [ee]
+        exact fun f' h => let ⟨f, h1, h2, h3⟩ := ad.enc f' h; ⟨f, h1, h2.typed, h3⟩⟩, hplS⟩
+    · have ha1 := typed_admitted_fn hO1 hT1 hfn hf1
       rw [admitted_erase (u := erase T) (erase_erase _).symm] at ha1
       rw [ee] at hc ha1 ⊢
-      refine ad.adm f f' ha1 (fun has => ?_) hr hc
+      refine ad.adm f f' ha1 ⟨fun has => ?_, vars, T, hfn, ee, hf1⟩ hr hc
       exact hty has (hAA.elim (·.1) fun h => absurd (has.symm.trans h.1) (by simp)) vars f hf1 det
     · rw [ee] at hf ⊢
       obtain ⟨w, f', q, hr, hc, hs⟩ := hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
@@ -412,7 +414,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         have := typed_erase_result hO1 hT1 he hf
         rw [he]
         rwa [has_type_vars hO1 hT1 (by simp only [erase, he, erase_erase]) _ vars []] at this)
-      (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf) fun h => by simpa only [tidyFree] using h
+      trivial fun h => by simpa only [tidyFree] using h
   have piT : ∀ Γ ps ps' u ks k, (param_ids ps' == param_ids ps && fnDetCheck C J argsOk Γ
         (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true → param_ids ps' = param_ids ps ∧
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
@@ -423,7 +425,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     exact ⟨hc.1, fns Γ _ _ (argTuple ps') _ _ u ks k _ _ hc.2 (by simp only [erase]) (erase_argTuple ps)
       (erase_argTuple ps') (teleQ_argTuple hO1 hT1 ps) (teleQ_argTuple hO1 hT1 ps')
       (fun _ he vars f hf hd => pi_typed_erase hO1 hT1 (argTuple_plain he) hd hf)
-      (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf) fun h => by simpa only [tidyFree] using h⟩
+      trivial fun h => by simpa only [tidyFree] using h⟩
   -- the bags of refined elements
   have bags : ∀ A A' i, quantBagCheck C J A A' i = true → ∃ k, RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] A A' k ∧
       BagKind (sigOf C) i k ∧ TeOf C.elems i (erase A) ∧ plainS (.BagType (erase A)) ∧
@@ -648,7 +650,7 @@ theorem refDetCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG hY (a, s, args, args', k) hm) fuel hrt
 
 /-- **The functions of a type with refinements that a quantifier ranges over correspond** under `varOracle`. -/
-theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Bags.Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} (hO : O.Sound) (hT : O.Answered) (hR : O.Respects)
     {t t' : Ty} {k : Kind} (hct : Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t = t)
     (hct' : Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t' = t')
@@ -665,7 +667,7 @@ theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat �
     exact ⟨v, (eS vars v).trans ht, w', hr, q, .inr (Inox.Rules.fRespects_noGraph_answered hO hR hT)⟩
 
 /-- The values of the type of an argument of functions, below any size, and those of the encoded type correspond. -/
-theorem _root_.Inox.Encoded.ArgAlike.encBelow {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+theorem _root_.Inox.Encoded.ArgAlike.encBelow {O : Oracle} {Ps P : Program} {N : Bags.Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} (hT : O.Answered) {t : Ty} {k : Kind}
     (h : ArgAlike O Ps P N R E T0 S t k) (n : Nat) : EncBelow O Ps P N R E T0 S t (encTy N t) k n :=
   ⟨fun v' _ => (h [] []).wf v', h.below hT n, fun v' _ hv => by

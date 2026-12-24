@@ -621,6 +621,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           simp only [coverCheck, Bool.and_eq_true] at h
           exact h.1.1.1.1.1.1.1.2
         exact mergeAdm_encoded hO (hTWF _) (hTWF _) hok hel hfit.1 hfc (mergeFit_of hO hK) (mergeFit_of hO hV)
+          (fun _ _ => merge_not_held (Q := Re.program) hK) (fun _ _ => merge_not_held (Q := Re.program) hV)
     · obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
       obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
       cases List.length_eq_zero_iff.1 hl

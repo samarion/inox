@@ -2404,12 +2404,13 @@ def Funs (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig) :
     ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
       InterpIn f (is.map fun i => encTy N (T0 i)) params body' P ∧
       Encodes N S Tu (S.total f is) (fun x => (params.zip ks).lookup x) body body' k (S.flat f is) ∧
-      ∀ i T, Tu i T → O.resolve [] T = T0 i) ∧
+      (∀ i T, Tu i T → erase (O.resolve [] T) = T0 i) ∧ ∀ i T, Tu i T → S.quant i = true → O.resolve [] T = T0 i) ∧
   (∀ f tps ks k, S.funsAt f tps = some (ks, k) →
     ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
       FunIn f tparams params body' P ∧
       Encodes N S Tf (S.totalAt f tps) (fun x => (params.zip ks).lookup x) body body' k false ∧
-      ∀ tys i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+      ∀ tys, (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+        ∀ i T, Tf i T → S.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
   Inox.CallPred.Same S.calls Ps P
 
 section Evaluation
@@ -4648,7 +4649,7 @@ theorem inv_body (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P
       .ofAnd hB.sound (hTf _ _ (poly_tys hB.toBaseCore hT hts).1) (hT.2.2.1.bind tparams hnb)⟩
   · obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.2.2.1 _ _ _ _ hf
     exact ⟨Tf, tparams, params, body, body', kb, _, _, hkb, hFS, hFP, hEnc, nofun, hcl,
-      .exact hB.sound hB.erased (hTf _) (hT.2.2.1.bind tparams hnb)⟩
+      .ofAnd hB.sound (hTf _) (hT.2.2.1.bind tparams hnb)⟩
 
 /-- Where the input constructs a value, the encoded program constructs one that relates to it. -/
 theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P N T0 S)
@@ -5984,7 +5985,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       obtain ⟨v', m2, _, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc fun h => hcl (hw h)).1
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types tparams (encTys N tps) (env_types env')) bs')
-        (.exact hO hB.erased (hTf _) (hT.2.2.1.bind tparams hnb))
+        (.ofAnd hO (hTf _) (hT.2.2.1.bind tparams hnb))
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
       refine ⟨v', max (max n1 (m2 + 1)) 1,
         fun (hu : false = true) => absurd hu Bool.false_ne_true, hRv, fun f' hf' => ?_⟩
@@ -6251,7 +6252,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
     | zero => omega
     | succ m =>
     obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc fun h => hcl (hw h)).1
-      (Env.Env [] bs) (Env.Env [] bs') (.exact hO hB.erased hTu (TysRel.nil N))
+      (Env.Env [] bs) (Env.Env [] bs') (.of hO hTu.1 hTu.2 (TysRel.nil N))
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
     refine ⟨v', max (max n1 (m2 + 1)) 1,
       fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩

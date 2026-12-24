@@ -106,7 +106,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps (is := is) (js := R0.interps)]
     rfl
   have ha : argSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program = argSortsCheck C R0.program Re.program := by
-    unfold argSortsCheck argInsts refInsts InstRead.of; rfl
+    unfold argSortsCheck argInsts argLayers refInsts InstRead.of; rfl
   have hr : detInsts C ({ R0 with interps := is } : InputRead).program Re.program =
       detInsts C R0.program Re.program := by unfold detInsts refInsts InstRead.of; rfl
   have he : ∀ F J, encInsts C F J ({ R0 with interps := is } : InputRead).program Re.program =
@@ -215,7 +215,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps_enc (is := js) (js := Re.interps)]
     rfl
   have ha : argSortsCheck C R0.program ({ Re with interps := js } : InputRead).program = argSortsCheck C R0.program Re.program := by
-    unfold argSortsCheck argInsts refInsts InstRead.of; rfl
+    unfold argSortsCheck argInsts argLayers refInsts InstRead.of; rfl
   have hr : detInsts C R0.program ({ Re with interps := js } : InputRead).program =
       detInsts C R0.program Re.program := by unfold detInsts refInsts InstRead.of; rfl
   have he : ∀ F J, encInsts C F J R0.program ({ Re with interps := js } : InputRead).program =
@@ -224,7 +224,10 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     unfold fnsWayCheck
     rw [hr]
   have hx : ∀ g Gi Ge Cc, exactLamsCheck C g R0 { Re with interps := js } Gi Ge Cc es =
-      exactLamsCheck C g R0 Re Gi Ge Cc es := fun _ _ _ _ => rfl
+      exactLamsCheck C g R0 Re Gi Ge Cc es := fun _ _ _ _ => by
+    unfold exactLamsCheck otherLamsCheck
+    rw [fnFree_congr (P := ({ Re with interps := js } : InputRead).program) (Q := Re.program) rfl rfl]
+    rfl
   have hv : varSortsCheck C R0.program ({ Re with interps := js } : InputRead).program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
   have h6 : progFitCheck C.names L.inv L.bi R0.program ({ Re with interps := js } : InputRead).program =
@@ -461,6 +464,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
       O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
+      ResAdm O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (withInterps C { R0 with interps := is } Re) →
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -471,7 +475,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   simp only [withMerges, withInterps] at this
   refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
-    fun O1 h1 h2 h3 h4 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4
+    fun O1 h1 h2 h3 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4 h8
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e
