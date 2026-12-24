@@ -253,45 +253,42 @@ theorem veq_map (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : Lis
   cases e d d' <;> simp [e1]
   cases sameEntriesB e xs d ys d' xs <;> simp [e2]
 
-omit hO in
-theorem mem_map_keys_entry {x : Value} : ∀ {xs : List MapEntry}, x ∈ map_keys xs →
-    ∃ v, MapEntry.MapEntry x v ∈ xs
-  | [], h => by simp [map_keys] at h
-  | .MapEntry k v :: rest, h => by
-    simp only [map_keys, List.mem_cons] at h
-    rcases h with rfl | h
-    · exact ⟨v, List.mem_cons_self⟩
-    · obtain ⟨w, hw⟩ := mem_map_keys_entry h; exact ⟨w, List.mem_cons_of_mem _ hw⟩
-
-/-- Counting the keys of `ys` that are not among `ks` has a result where the comparisons of the
+/-- Counting the keys of `es` that are not among `acc` has a result where the comparisons of the
 keys do. -/
-theorem ev_new_keys (e : Value → Value → Bool) {ks : List Value} : ∀ {ys : List MapEntry},
-    (∀ k w, MapEntry.MapEntry k w ∈ ys → ∀ x ∈ ks, Veq O P x k (e x k)) →
-    ∃ r, Ev (fun n => new_keys O P n ks ys) r
-  | [], _ => ⟨0, ev_const fun m => by simp only [new_keys]⟩
-  | .MapEntry k w :: rest, h => by
-    have h1 := ev_set_contains hO e (v := k) (xs := ks) fun x hx => h k w List.mem_cons_self x hx
-    obtain ⟨r, h2⟩ := ev_new_keys e (ys := rest) fun k' w' hk => h k' w' (List.mem_cons_of_mem _ hk)
-    exact ⟨if ks.any (fun x => e x k) = true then r else r + 1, Ev.step2 h1 h2 fun m e1 e2 => by
-      simp only [new_keys, e1, e2]; split <;> simp_all⟩
+theorem ev_distinct_keys (e : Value → Value → Bool) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+      Veq O P x k (e x k)) →
+    ∃ r, Ev (fun n => distinct_keys O P n acc es) r
+  | [], _, _ => ⟨0, ev_const fun m => by simp only [distinct_keys]⟩
+  | .MapEntry k w :: rest, acc, h => by
+    have h1 := ev_set_contains hO e (v := k) (xs := acc) fun x hx => h k w List.mem_cons_self x (.inl hx)
+    cases hb : acc.any (fun x => e x k) with
+    | true =>
+      obtain ⟨r, h2⟩ := ev_distinct_keys e (es := rest) (acc := acc) fun k' w' hk x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk) x (cmp_keys_tail hx)
+      exact ⟨r, Ev.step2 h1 h2 fun m e1 e2 => by simp [distinct_keys, e1, hb, e2]⟩
+    | false =>
+      obtain ⟨r, h2⟩ := ev_distinct_keys e (es := rest) (acc := k :: acc) fun k' w' hk x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk) x (cmp_keys_step hx)
+      exact ⟨r + 1, Ev.step2 h1 h2 fun m e1 e2 => by simp [distinct_keys, e1, hb, e2]⟩
 
 /-- Whether the keys of two maps cover their type has a result where the comparisons of the keys
 do. -/
 theorem ev_keys_cover (e : Value → Value → Bool) {t : Ty} {xs ys : List MapEntry}
-    (h : ∀ k w, MapEntry.MapEntry k w ∈ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs →
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ xs ++ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys →
       Veq O P x k (e x k)) :
     ∃ r, Ev (fun n => keys_cover O P n t xs ys) r := by
   cases P with
   | Program fs cs ss is fe ft =>
   rcases hc : count_upto ss cs (sort_count ss + 1) 1 (erase t) with _ | c
   · exact ⟨false, ev_const fun n => by simp only [keys_cover, hc]⟩
-  · obtain ⟨r, hr⟩ := ev_new_keys hO e (P := .Program fs cs ss is fe ft) (ks := map_keys xs)
-      (ys := ys) fun k w hk x hx =>
-        let ⟨_, hv⟩ := mem_map_keys_entry hx; h k w hk x _ hv
-    rcases hc2 : count_upto ss cs (sort_count ss + 1) (entry_count xs + r + 1) (erase t) with _ | c2
+  · obtain ⟨r, hr⟩ := ev_distinct_keys hO e (P := .Program fs cs ss is fe ft) (acc := [])
+      (es := append_entries xs ys) fun k w hk x hx => by
+        obtain ⟨v, hv⟩ := hx.resolve_left (by simp)
+        exact h k w (List.mem_append.2 (mem_append_entries.1 hk)) x v (List.mem_append.2 (mem_append_entries.1 hv))
+    rcases hc2 : count_upto ss cs (sort_count ss + 1) (r + 1) (erase t) with _ | c2
     · exact ⟨false, Ev.step1 hr fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
-    · exact ⟨decide (c2 ≤ entry_count xs + r), Ev.step1 hr fun m e1 => by
-        simp only [keys_cover, hc, e1, hc2]⟩
+    · exact ⟨decide (c2 ≤ r), Ev.step1 hr fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
 
 /-- Two maps compare with a Boolean from some fuel on where their keys and values do, whatever the
 type of their keys. -/
@@ -319,8 +316,7 @@ theorem veq_map_total (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys
     (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_right _ hkw),
       fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_right _ hkw)⟩)
     fun a b ha hb => hv a b (mx ha) (my hb)
-  obtain ⟨rc, hc⟩ := ev_keys_cover hO e (t := kt) (xs := xs) (ys := ys) fun k w hkw x v hx =>
-    hk x v (List.mem_append_left _ hx) k w (List.mem_append_right _ hkw)
+  obtain ⟨rc, hc⟩ := ev_keys_cover hO e (t := kt) (xs := xs) (ys := ys) fun k w hkw x v hx => hk x v hx k w hkw
   obtain ⟨N, hN⟩ := h0.and h1
   obtain ⟨N', hN'⟩ := hc.and h2
   refine ⟨(e d d' || rc) && (sameEntriesB e xs d ys d' xs && sameEntriesB e xs d ys d' ys),

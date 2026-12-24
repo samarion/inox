@@ -108,25 +108,25 @@ theorem zip_lookup_erase {xs : List Id} {us : List Ty} (he : ∀ u ∈ us, erase
     simp only [Option.map_some, Option.some.injEq]
     exact he v (lookup_zip_mem h)
 
-theorem param_types_substParams (σ : List (Id × Ty)) : ∀ ps : List Param,
-    param_types (Simplified.substParams σ ps) = Simplified.substTys σ (param_types ps)
+theorem param_types_psubst (σ : Id → Option Ty) : ∀ ps : List Param,
+    param_types (TypeSubst.psubst σ ps) = TypeSubst.dsubsts σ (param_types ps)
   | [] => rfl
   | .Param _ t :: ps => by
-    simp only [Simplified.substParams, param_types, Simplified.substTys, param_types_substParams σ ps]
+    simp only [TypeSubst.psubst, param_types, TypeSubst.dsubsts, param_types_psubst σ ps]
 
 /-- The types of the parameters of a type of functions at type arguments, without refinements. -/
 theorem paramTys_tyAt {σ : List (Id × Ty)} {s : List Param} (hσ : ∀ a, (σ.lookup a).map erase = ctx_type s a)
     {T : Ty} (hT : isArrow T = true) : erase_all (paramTysOf (tyAt σ T)) = subst_types s (paramTysOf T) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT
-  · simp only [tyAt, paramTysOf, erase_substTys hσ]
-  · simp only [tyAt, paramTysOf, param_types_substParams, erase_substTys hσ]
+  · simp only [tyAt, TypeSubst.dsubst, paramTysOf, erase_all_dsubsts, erase_substTys hσ]
+  · simp only [tyAt, TypeSubst.dsubst, paramTysOf, param_types_psubst, erase_all_dsubsts, erase_substTys hσ]
 
 /-- The type of the result of a type of functions at type arguments, without refinements. -/
 theorem resTy_tyAt {σ : List (Id × Ty)} {s : List Param} (hσ : ∀ a, (σ.lookup a).map erase = ctx_type s a)
     {T : Ty} (hT : isArrow T = true) : erase (resTyOf (tyAt σ T)) = subst_type s (resTyOf T) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT
-  · simp only [tyAt, resTyOf, erase_substTy hσ]
-  · simp only [tyAt, resTyOf, erase_substTy hσ]
+  · simp only [tyAt, TypeSubst.dsubst, resTyOf, erase_dsubst, erase_substTy hσ]
+  · simp only [tyAt, TypeSubst.dsubst, resTyOf, erase_dsubst, erase_substTy hσ]
 
 theorem lookup_interpretation_cases : ∀ (is : List Interpretation) (f : Id) (tps : List Ty),
     (∃ i, lookup_interpretation is f tps = .Ok i) ∨ lookup_interpretation is f tps = .Stuck
