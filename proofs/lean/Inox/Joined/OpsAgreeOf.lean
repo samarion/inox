@@ -594,6 +594,14 @@ theorem sort_equality_alike {P Q : Program} (h : AlikeBut P Q) (c : Id) :
   obtain ⟨fs, cs, ss, is, is', eq, ft, rfl, rfl⟩ := alikeBut_cases h
   rfl
 
+/-- Values of `P` at the data types of sorts with an equality are values of `Pu`: what
+`opsAgreeAt_of_evAgree` asks of `Pu`, where the sorts' equalities are evaluated. -/
+def EqTyIn (A : Ask) (P Pu : Program) : Prop :=
+  ∀ T v, (∃ s tps, unrefTy T = .ADTType s tps ∧ sortEq (pSs P) s = true) → TCVA A P T v → TCVA A Pu T v
+
+theorem EqTyIn.of_all {A : Ask} {P Pu : Program} (h : ∀ T v, TCVA A P T v → TCVA A Pu T v) :
+    EqTyIn A P Pu := fun T v _ hv => h T v hv
+
 /-- The equalities of sorts agree on values of their types, by the agreement of the unguarded
 evaluation below. -/
 theorem ag_sortEq_call (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂)
@@ -638,7 +646,7 @@ theorem ag_sortEq_call (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂)
 it, at values typed in `Pu`; the assumptions agree by `hah` and `haf`. -/
 theorem opsAgreeAt_of_evAgree {Q : Expr → Prop} (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
     (hr : O₁.resolve = O₂.resolve) (hra : O₁.resolve_all = O₂.resolve_all)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hpred : 0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1))
     (hah : ∀ e env, Q e → TCVA A P .PropType (.PropV e env) →
       O₁.assumption_holds P₁ env e = true → O₂.assumption_holds P₂ env e = true)
@@ -649,8 +657,14 @@ theorem opsAgreeAt_of_evAgree {Q : Expr → Prop} (h₁ : O₁.SoundRest) (h₂ 
   have hse : ∀ c, sort_equality P₁ c = sort_equality P₂ c := fun c =>
     (sort_equality_alike hu₁ c).symm.trans (sort_equality_alike hu₂ c)
   have VE : ∀ T a b, TCVA A P T a → TCVA A P T b → VeAg O₁ P₁ n O₂ P₂ a b := fun T a b ha hb =>
-    ag_value_eq h₁ h₂ cmpClosed_sameTyV hse (ag_sortEq_call hu₁ hu₂ hpred) (sizeOf a + sizeOf b + 1)
-      a b (by omega) (by omega) ⟨T, hPu T a ha, hPu T b hb⟩
+    ag_value_eq h₁ h₂ cmpClosed_sameTyV hse (fun c f tps x d tps' y hf ⟨T, ha, hb⟩ => by
+        obtain ⟨s, us, Fc, hT, hFc, -, -, -⟩ := tcva_adt_inv ha
+        have hf' : sort_equality P c = some f := by rwa [sort_equality_alike hP₁]
+        have hs : ∃ s tps, unrefTy T = .ADTType s tps ∧ sortEq (pSs P) s = true :=
+          ⟨s, us, hT, sortEq_of_ctorTys hFc hf'⟩
+        exact ag_sortEq_call hu₁ hu₂ hpred c f tps x d tps' y hf
+          ⟨T, hPu T _ hs ha, hPu T _ hs hb⟩) (sizeOf a + sizeOf b + 1)
+      a b (by omega) (by omega) ⟨T, ha, hb⟩
   exact {
     resolve := hr
     resolve_all := hra
@@ -665,35 +679,35 @@ theorem opsAgreeAt_of_evAgree {Q : Expr → Prop} (h₁ : O₁.SoundRest) (h₂ 
 /-- `opsAgreeAt_of_evAgree` where no assumption is asked, as `AgreeSteps.opsU` asks. -/
 theorem opsAgreeAt_false (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
     (hr : O₁.resolve = O₂.resolve) (hra : O₁.resolve_all = O₂.resolve_all)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hpred : 0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1)) :
     OpsAgreeAt A P (fun _ => False) O₁ P₁ O₂ P₂ n :=
-  opsAgreeAt_of_evAgree h₁ h₂ hr hra hu₁ hu₂ hPu hpred (fun _ _ h => h.elim) (fun _ _ h => h.elim)
+  opsAgreeAt_of_evAgree h₁ h₂ hr hra hP₁ hu₁ hu₂ hPu hpred (fun _ _ h => h.elim) (fun _ _ h => h.elim)
 
 /-- **The steps of the agreement where no assumption is asked**: the questions agree by
 `opsAgreeAt_false`, so only the interpretations are left to agree. -/
 theorem agreeSteps_of (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
     (hr : O₁.resolve = O₂.resolve) (hra : O₁.resolve_all = O₂.resolve_all)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hI : ∀ n, EvAgreeBelow A P Pu (fun _ => False) O₁ P₁ O₂ P₂ n → InterpsAgreeAt A P O₁ P₁ O₂ P₂ n)
     (hIU : ∀ n, EvAgreeBelow A P Pu (fun _ => False) O₁ P₁ O₂ P₂ n →
       InterpsAgreeAt A Pu O₁.unguarded P₁ O₂.unguarded P₂ n) :
     AgreeSteps A P Pu (fun _ => False) O₁ P₁ O₂ P₂ where
-  ops _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₂ hPu hpred
-  opsU _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₂ (fun _ _ h => h) hpred
+  ops _ hpred := opsAgreeAt_false h₁ h₂ hr hra hP₁ hu₁ hu₂ hPu hpred
+  opsU _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₁ hu₂ (EqTyIn.of_all fun _ _ h => h) hpred
   interps := hI
   interpsU := hIU
 
 /-- `agreeSteps_of` between two sets of answers of one oracle. -/
 theorem agreeSteps_withAnswers {O : Oracle} (hO : O.SoundRest) (qa qa' : Question → Bool)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hI : ∀ n, EvAgreeBelow A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n →
       InterpsAgreeAt A P (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n)
     (hIU : ∀ n, EvAgreeBelow A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n →
       InterpsAgreeAt A Pu (O.withAnswers qa).unguarded P₁ (O.withAnswers qa').unguarded P₂ n) :
     AgreeSteps A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ :=
   agreeSteps_of (Oracle.soundRest_withAnswers hO qa) (Oracle.soundRest_withAnswers hO qa') rfl rfl
-    hu₁ hu₂ hPu hI hIU
+    hP₁ hu₁ hu₂ hPu hI hIU
 
 end
 
