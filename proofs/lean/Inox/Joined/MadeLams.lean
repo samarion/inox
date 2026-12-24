@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.DiffCheck
+public import Inox.Joined.WitDiffs
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
