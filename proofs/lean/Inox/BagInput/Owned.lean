@@ -319,7 +319,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
       · rw [h]; simp only [kindBelow, decide_eq_true_eq]; exact hlt
       · rw [h]; exact hbe i hlt
   have hfe : ∀ i, i < top C → (sigOf C).foElem i = C.sig.noPreds.sig.foElem i := fun i h => sigOf_foElem_lt h
-  have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (fe := (sigOf C).foElem) (rf := (sigOf C).refine) hA
+  have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (fe := (sigOf C).foElem) (un := (sigOf C).unint) (rf := (sigOf C).refine) hA
     (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (fun _ h => absurd rfl h) hB
   refine ⟨fun s args k hr => invAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0 ?_,
     fun s args tps hl => predsAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (fun k x p p' h => ?_) hfe hc0 hpc0 ?_⟩
@@ -332,10 +332,10 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
 theorem pairTy_move {S : Sig} {N : Inox.Bags.Names} {T0 T0' : Nat → Ty} {κ κ' : Nat → Kind} {D : Nat → Prop}
     {G : Id → List Ty → Kind → Prop} {n : Nat} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
-    {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
+    {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)} (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
     (hb : ∀ i, i < n → kindBelow n (κ i) = true) (hfo : ∀ i, S.foElem i = true → fe i = true) {T : Ty} {k : Kind}
     (h : PairTy S N T0 κ D G T k) :
-    kindBelow n k = true → PairTy (S.withElems ek fa ta qt fu fl tot fe) N T0' κ' D G T k := by
+    kindBelow n k = true → PairTy (S.withElems ek fa ta qt fu fl tot fe un) N T0' κ' D G T k := by
   induction h with
   | tparam a => exact fun _ => .tparam a
   | pure h hb' => exact fun _ => .pure h hb'
