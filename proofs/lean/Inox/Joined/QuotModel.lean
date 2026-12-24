@@ -631,8 +631,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q0, q1⟩, q2⟩, q3, q3'⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, q11⟩, q12, q15⟩, q13⟩ := hq
   obtain ⟨q13, q16, q17, q18, q19, q20, q21⟩ := q13
   have hLem : ∀ f, (L.sig R).lemmas f = none := fun f => by
-    show (L.lem.lookup f).bind _ = none
-    rw [List.isEmpty_iff.mp q21]; rfl
+    show (if R.propAsm then (L.lem.lookup f).bind _ else none) = none
+    rw [List.isEmpty_iff.mp q21]; split <;> rfl
   simp only [mergesApart, mergeFree, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none] at q18
   have hmgc := firstOrder_merges hchk
