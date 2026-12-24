@@ -196,10 +196,10 @@ end Free
 
 /-- Types of the fields of the sorts of `knSorts`, with the type parameters `X`. -/
 abbrev KF (P : Program) (X : List Id) (F : Ty) : Prop :=
-  knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true
+  knF (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true
 
 theorem kfs_iff {X : List Id} {Ts : List Ty} :
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
+    knFs (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
       true ↔ ∀ T ∈ Ts, KF P X T := knFs_iff
 
 /-- `tenv` binds each type parameter of `X`, to a type whose typing is determined in the empty
@@ -318,7 +318,7 @@ theorem resolve_ken : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBin
 termination_by k _ _ _ _ F => (k, sizeOf F)
 theorem resolve_all_ken : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding) (X : List Id),
     KEn O P k σ tenv X → ∀ (Ts : List Ty),
-      knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
+      knFs (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
         true → O.resolve_all tenv Ts = dsubsts σ Ts
   | _, _, _, _, _, [], _ => by rw [hO.resolve_all]; rfl
   | k, σ, tenv, X, hk, T :: Ts, h => by
@@ -520,7 +520,7 @@ theorem kbs_dsubst [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P 
     {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ KB O P U) (hσe : ∀ x U, σ x = some U → erasedB U = true) :
     ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
+    knFs (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
       true → ∀ T ∈ dsubsts σ Ts, KB O P T
   | [], _ => by simp [dsubsts]
   | T :: Ts, h => by

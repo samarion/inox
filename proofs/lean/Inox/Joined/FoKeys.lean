@@ -94,6 +94,27 @@ theorem FoKeys.mapK {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P K := by
 theorem FoKeys.mapV {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P V := by
   simp only [FoKeys, foKeys, keyCTy, Bool.and_eq_true] at h; exact h.2
 
+/-- The type of the keys of a map of `FoKeys` counts as infinite in the program, at its stored
+type too. -/
+theorem FoKeys.keysInf {K V k : Ty} {ks : List Value} (h : FoKeys P (.MapType K V))
+    (hs : storedOk K k ks = true) : keysInf P k = true := by
+  have hkK : erase k = erase K := by
+    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hs; exact hs.1
+  rw [keysInf_erase hkK]; exact keysInf_countless h.countless
+
+/-- The keys of a map of `FoKeys` are those of a map of `FoKeys` to values without maps, as the
+relations of keys of maps whose values need not have normal forms ask (`TRi.mapS`, `clsK`). -/
+theorem FoKeys.key {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P (.MapType K .UnitType) := by
+  simp only [FoKeys, foKeys, keyCTy, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, trivial⟩
+
+/-- A type that holds no map and no datatype is of `FoKeys`. -/
+theorem FoKeys.prim {T : Ty} (h : match T with
+    | .TupleType _ | .SetType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _
+    | .SigmaType _ _ => False
+    | _ => True) : FoKeys P T := by
+  cases T <;> simp_all [FoKeys, foKeys, keyCTy]
+
 end Parts
 
 end Inox.Joined

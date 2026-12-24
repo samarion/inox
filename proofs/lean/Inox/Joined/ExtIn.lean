@@ -45,7 +45,7 @@ extensionally equal. Those that aren't are lowered to distinct integers. -/
 def extIn [ByResults] (P : Program) : Ty → Bool
   | .FunctionType Ts U => Ts.all (inTy P) && extIn P U
   | .TupleType Ts => extIns P Ts
-  | T => foTy (pSs P) (foSorts (pCs P) (pSs P)) T
+  | T => foTy (pSs P) (foSorts (pCs P) (pSs P)) T && foKeys (pCs P) (pSs P) T
 /-- `extIn` of each type. -/
 def extIns [ByResults] (P : Program) : List Ty → Bool
   | [] => true
@@ -141,8 +141,8 @@ theorem extIn_of [ByResults] (hR : ByResults.on → ResTold O P) : ∀ {T : Ty},
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    .fo (by simpa only [extIn] using h)
+  | .SigmaType _ _, h | .RefinementType _ _ _, h => by
+    simp only [extIn, Bool.and_eq_true] at h; exact .fo h.1 h.2
 
 omit hO hTW [KeepsAdmitted O P] in
 theorem extIn_of_extTy [ByResults] : ∀ {T : Ty}, extTy P T = true → extIn P T = true

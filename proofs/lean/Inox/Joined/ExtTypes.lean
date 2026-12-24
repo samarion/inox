@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ByResults
 public import Inox.Joined.KnownSorts
 public import Inox.Joined.TightTy
+public import Inox.Joined.FoKeys
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -81,7 +82,7 @@ included, given the constructors `cs` and the sorts `ss`. -/
 def extTyOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (toldTy lo part on cs ss) && extTyOf lo part on cs ss U
   | .TupleType Ts => extTysOf lo part on cs ss Ts
-  | T => foTy ss (foSorts cs ss) T
+  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T
 /-- `extTyOf` of each type. -/
 def extTysOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
@@ -121,10 +122,10 @@ def xk (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id �
   | .code g, T => Fn g T
   | .tuple ks, .TupleType Ts => xks cs ss E Fn D ks Ts
   | .data i, .ADTType s' tps => D i s' tps ||
-      eqLK E E (.data i) && foTy ss (foSorts cs ss) (.ADTType s' tps)
+      eqLK E E (.data i) && foTy ss (foSorts cs ss) (.ADTType s' tps) && foKeys cs ss (.ADTType s' tps)
   | .mset A k, .SetType T => xk cs ss E Fn D k T ||
-      eqLK E E (.mset A k) && foTy ss (foSorts cs ss) (.SetType T)
-  | k, T => eqLK E E k && foTy ss (foSorts cs ss) T
+      eqLK E E (.mset A k) && foTy ss (foSorts cs ss) (.SetType T) && foKeys cs ss (.SetType T)
+  | k, T => eqLK E E k && foTy ss (foSorts cs ss) T && foKeys cs ss T
 /-- `xk` of each kind and of the type at its position. -/
 def xks (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id → Ty → Bool)
     (D : Id → Id → List Ty → Bool) : List LK → List Ty → Bool

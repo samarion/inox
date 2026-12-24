@@ -37,21 +37,21 @@ theorem differ_args (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {Ts : Li
 /-- At first-order types, values that aren't extensionally equal are ones that the equality of the
 semantics finds distinct. -/
 theorem value_eq_of_ext_false (hO : O.Sound) (hEC : O.ExtCoherent) {U : Ty} (hU : FoTy P U)
-    {a c : Value} (ha : TCV O P U a) (hc : TCV O P U c) (h : O.ext_equal P a c = false) (n : Int) :
+    (hUk : FoKeys P U) {a c : Value} (ha : TCV O P U a) (hc : TCV O P U c) (h : O.ext_equal P a c = false) (n : Int) :
     O.value_eq P n a c = .Ok false := by
-  rw [value_eq_canonD hO.toSoundRest hU (tcv_valTy ha) (tcv_valTy hc)]
+  rw [value_eq_canonD hO.toSoundRest hU hUk (tcv_valTy ha) (tcv_valTy hc)]
   simp only [Result.Ok.injEq, decide_eq_false_iff_not]
   intro hd
-  rw [(ext_fo hO hEC hU ha hc).2 hd] at h; cases h
+  rw [(ext_fo hO hEC hU hUk ha hc).2 hd] at h; cases h
 
 /-- At first-order types, values that the equality of the semantics finds equal, or doesn't compare,
 are of one class. -/
 theorem csame_of_value_eq [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hEC : O.ExtCoherent) (hE : IsExt P)
-    {U : Ty} (hU : FoTy P U) {a c : Value} (ha : CVal O P U a) (hc : CVal O P U c) {n : Int}
-    (h : O.value_eq P n a c ≠ .Ok false) : CSame O P U a c := by
-  refine (ext_iff_csame hO hTW hEC hE (.fo hU) ha hc).1 ?_
+    {U : Ty} (hU : FoTy P U) (hUk : FoKeys P U) {a c : Value} (ha : CVal O P U a) (hc : CVal O P U c)
+    {n : Int} (h : O.value_eq P n a c ≠ .Ok false) : CSame O P U a c := by
+  refine (ext_iff_csame hO hTW hEC hE (.fo hU hUk) ha hc).1 ?_
   cases he : O.ext_equal P a c
-  · exact absurd (value_eq_of_ext_false hO hEC hU ha.1 hc.1 he n) h
+  · exact absurd (value_eq_of_ext_false hO hEC hU hUk ha.1 hc.1 he n) h
   · rfl
 
 /-- The applications of `f` and `g` to `xs` differ, functions being partial: one of them has a
