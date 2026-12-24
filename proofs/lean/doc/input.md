@@ -405,7 +405,10 @@ takes a step where its own check or that of the table accepts it.
 These are taken through comparisons, negations, selectors, testers,
 applications, memberships, insertions, conditionals, lets, implications,
 assumptions, conjunctions, disjunctions, the bodies of quantifiers and the
-fields of constructions of sorts without invariants. Where functions aren't
+fields of constructions of sorts without invariants. Next to sorts with an
+equality of their own, such as quotients, the fields may only change up to
+closures in constructions that no such equality reads (`FieldEq`): of sorts
+without one, of no or several fields. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
 where a variable bound to a lambda of a ground body is that lambda. In the body of
 a let, a variable bound to a lambda, also one that captures variables, is that
