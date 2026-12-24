@@ -74,7 +74,7 @@ def namedTotal (R : InputRead) (d : NamedLam) : Bool :=
   let e := .Lambda d.ps d.b
   (param_ids d.ps).length == d.Ts.length &&
     valuedR R.funs R.ctors R.sorts (instL (lamGt R e)) noRich 1000 false []
-      ((sideFuns R e).filter fun p => !mem_id p.1 (param_ids d.ps))
+      { funs := (sideFuns R e).filter fun p => !mem_id p.1 (param_ids d.ps) }
       ((param_ids d.ps).zip d.Ts ++ sideCtx R e) d.b
 
 /-- Inox gives the closures of the lambda of `d`, of the variables of `R`, the type of `d`: its
@@ -196,8 +196,8 @@ theorem named_total_with (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [Kee
     (lamsAt_body hO hGT hT hE hp hV hB) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hcs)
     (ctxV_bind (ctxV_trim hV _) (by rw [hTs]; exact hyt) hcs)
     (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
-    (funsV_bind hF hcs (q := fun f => !mem_id f (param_ids d.ps)) fun f hf hm => by
-      simp [Inox.Canon.mem_id_iff.mpr hm] at hf) (fun h => by cases h)
+    (knownV_funs (funsV_bind hF hcs (q := fun f => !mem_id f (param_ids d.ps)) fun f hf hm => by
+      simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) (fun h => by cases h)
   have hr := Inox.Truth.feval_sound_guarded_with hO hTW hqa
     (Inox.Complete.feval_of_eval hO hRsp hTW (eval_up hO' (le_max_left k 0) hk))
   refine ⟨max k 0 + 1, a, ?_⟩
