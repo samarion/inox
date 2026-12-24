@@ -70,10 +70,11 @@ def CtxH (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (env : Env) : Prop :=
   ∃ vars, env = .Env [] vars ∧ ∀ x T, ibVarTy Γ x = some T →
     ∃ v, lookup_var vars x = .Ok v ∧ TCW O P (erase T) v
 
-/-- Whether the values of the type are of type-checked closures. -/
-def ctxTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+/-- Whether the values of the type are of type-checked closures, in the programs of the functions
+`fns`. -/
+def ctxTy (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   tcvTy ss (tcvSorts cs ss) (erase T) ||
-    ((cs.all fun | .Constructor _ _ fs => HasPsOk ss fs) && HasTyOk ss T && eqFreeB cs ss (erase T))
+    ((cs.all fun | .Constructor _ _ fs => HasPsOk ss fs) && HasTyOk ss T && eqCovFs fns cs ss (erase T))
 
 /-- `Γ` without the variables `xs`. -/
 def dropCtx (xs : List Id) (Γ : List (Id × Ty)) : List (Id × Ty) :=
@@ -152,7 +153,7 @@ theorem ctxH_drop {Γ : List (Id × Ty)} {xs : List Id} {vars vars' : List Bindi
   exact h x T hT
 
 include hO hTW in
-theorem tcv_of_ctxTy {T : Ty} (hT : ctxTy (pCs P) (pSs P) T = true) {E : List Binding} {v : Value}
+theorem tcv_of_ctxTy {T : Ty} (hT : ctxTy (progFuns P) (pCs P) (pSs P) T = true) {E : List Binding} {v : Value}
     (h : openAns O (.has_type P (.Env [] E) v T) = true) : TCW O P (erase T) v := by
   simp only [ctxTy, Bool.or_eq_true, Bool.and_eq_true] at hT
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
@@ -160,7 +161,7 @@ theorem tcv_of_ctxTy {T : Ty} (hT : ctxTy (pCs P) (pSs P) T = true) {E : List Bi
   · have := tcv_of_typed (A := .none O) hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) (open_type hTW h)
     rwa [QEquiv.resolveT_nil] at this
   · have := tcv_of_parts (A := .none O) hO hTW (hasTy_parts (hasTyFieldsB_ok hF)) v [] T E
-      (by rw [QEquiv.resolveT_nil]; exact ⟨by rw [hasTyOk_erase]; exact hT, eqCov_of_eqFree hQ⟩) (open_type hTW h)
+      (by rw [QEquiv.resolveT_nil]; exact ⟨by rw [hasTyOk_erase]; exact hT, eqCovFs_ok hQ⟩) (open_type hTW h)
     rwa [QEquiv.resolveT_nil] at this
 
 include hO hTW in
@@ -168,7 +169,7 @@ theorem parTys_hold {vars : List Binding} :
     ∀ {ps : List Param} {vs : List Value} {vars' bs : List Binding},
       openAns O (.params_have_types P (.Env [] vars') vs ps) = true →
       bind_all (param_ids ps) vs = .Ok bs →
-      CtxH O P (parTys (ctxTy (pCs P) (pSs P)) ps) (.Env [] (append_env bs vars))
+      CtxH O P (parTys (ctxTy (progFuns P) (pCs P) (pSs P)) ps) (.Env [] (append_env bs vars))
   | [], _, _, _, _, _ => ⟨_, rfl, fun x T h => by simp [parTys, ibVarTy] at h⟩
   | .Param x T :: ps, [], _, _, _, hb => by simp [param_ids, bind_all] at hb
   | .Param x T :: ps, v :: vs, vars', bs, hp, hb => by
@@ -203,7 +204,7 @@ theorem parTys_hold {vars : List Binding} :
 
 include hO hTW in
 theorem parCtx_hold (Γ : List (Id × Ty)) (ps : List Param) :
-    BodyCtx O P (CtxH O P Γ) (CtxH O P (parCtx (ctxTy (pCs P) (pSs P)) Γ ps)) ps := by
+    BodyCtx O P (CtxH O P Γ) (CtxH O P (parCtx (ctxTy (progFuns P) (pCs P) (pSs P)) Γ ps)) ps := by
   intro tys vars vars' vs bs hH hvs hb
   obtain ⟨_, e, hv⟩ := id hH
   cases e
@@ -523,12 +524,12 @@ none. -/
 def stepK (gt : Expr → List (Callee × List Ty × List Ty × Ty))
     (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr)
     (s : Step) : Option Expr :=
-  rewriteH (bodyFacts cs ss) (parCtx (ctxTy cs ss)) (stepLetCtx cs ss gt)
+  rewriteH (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt)
     (fun Fs t => if Inox.Steps.truthCheck tot s.rule Fs t s.result then some s.result else none)
     (fun Γ Fs p e => ((stepArg cs ss gt fns s false Γ Fs p e).or (stepOperand cs ss fns s Fs p e)).or
       (if p.isEmpty && (let GT := gt (.Tuple [e, s.result])
           propCheck cs ss GT fns Γ Fs e s.result ||
-            propCheck cs ss GT fns Γ Fs (inlineProp (bodyFacts cs ss) (parCtx (ctxTy cs ss))
+            propCheck cs ss GT fns Γ Fs (inlineProp (bodyFacts cs ss) (parCtx (ctxTy fns cs ss))
               (stepLetCtx cs ss gt) Γ Fs e) s.result)
         then some s.result else none))
     (fun Γ Fs B p e => stepArg cs ss gt fns s (!(tot || unstuck cs ss gt fns Γ B e)) Γ Fs p e) Γ Fs s.pos e
