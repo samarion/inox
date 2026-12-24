@@ -532,6 +532,58 @@ theorem cmpClosed_sameTyV {P₁ : Program} : CmpClosed P₁ (SameTyV A P) where
 
 end
 
+/-! ## Values of type-checked closures in programs alike but for their tables -/
+
+/-- `P'` has the data of `P`, and its tables accept those that `P` does. -/
+def SameData (P P' : Program) : Prop :=
+  pCs P = pCs P' ∧ pSs P = pSs P' ∧ ∀ GT, GTOk P GT → GTOk P' GT
+
+section
+variable {A : Ask} {P P' : Program}
+
+theorem eqEv_prog (hpp : SameData P P') {s : Id} {tps Fs : List Ty} (h : EqEv P s tps Fs) :
+    EqEv P' s tps Fs := by
+  obtain ⟨hcs, hss, hgt⟩ := hpp
+  obtain ⟨h1, GT, hGT, h2⟩ := h
+  exact ⟨hcs ▸ hss ▸ h1, GT, hgt GT hGT, hss ▸ h2⟩
+
+mutual
+/-- Values of type-checked closures stay such values in a program of the same data, whose tables
+accept those that the program does. -/
+theorem tcva_prog (hpp : SameData P P') : ∀ {T : Ty} {v : Value}, TCVA A P T v → TCVA A P' T v
+  | _, _, .base h => .base h
+  | _, _, .tuple h => .tuple (tcvla_prog hpp h)
+  | _, _, .adt (hA := h1) hF h heq hta =>
+    .adt (hA := h1) (hpp.1 ▸ hpp.2.1 ▸ hF) (tcvla_prog hpp h)
+      (fun he => eqEv_prog hpp (heq (hpp.2.1 ▸ he))) hta
+  | _, _, .prop Γ hfv hbd hval => .prop Γ hfv hbd fun x T a hx ha => tcva_prog hpp (hval x T a hx ha)
+  | _, _, .set (hA := h1) h hok => .set (hA := h1) (tcvea_prog hpp h) hok
+  | _, _, .bag (hA := h1) h ht => .bag (hA := h1) (tcvba_prog hpp h) ht
+  | _, _, .map (hA := h1) h hd hok => .map (hA := h1) (tcvma_prog hpp h) (tcva_prog hpp hd) hok
+  | _, _, .refine h => .refine (tcva_prog hpp h)
+  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag hdecl =>
+    .clo (hA := ⟨(‹Asked (A _ _)›).out⟩) GT (hpp.2.2 GT hGT) σ Γ (hpp.1 ▸ hpp.2.1 ▸ hb') hbd
+      (fun x T a hx ha => tcva_prog hpp (hval x T a hx ha)) hag (hpp.2.1 ▸ hdecl)
+theorem tcvla_prog (hpp : SameData P P') :
+    ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → TCVLA A P' Ts xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcva_prog hpp h) (tcvla_prog hpp t)
+theorem tcvea_prog (hpp : SameData P P') :
+    ∀ {T : Ty} {xs : List Value}, TCVEA A P T xs → TCVEA A P' T xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcva_prog hpp h) (tcvea_prog hpp t)
+theorem tcvba_prog (hpp : SameData P P') :
+    ∀ {T : Ty} {xs : List BagEntry}, TCVBA A P T xs → TCVBA A P' T xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcva_prog hpp h) (tcvba_prog hpp t)
+theorem tcvma_prog (hpp : SameData P P') :
+    ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs → TCVMA A P' K V xs
+  | _, _, _, .nil => .nil
+  | _, _, _, .cons h hv t => .cons (tcva_prog hpp h) (tcva_prog hpp hv) (tcvma_prog hpp t)
+end
+
+end
+
 /-! ## The questions on values agree from the unguarded agreement below -/
 
 section

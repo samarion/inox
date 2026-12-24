@@ -781,6 +781,15 @@ def standInProgram (R : InputRead) : Program :=
     (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (if R.total then .TotalFunctions else .PartialFunctions)
 
+/-- The program of the stand-ins has the data of the program, and accepts its tables. -/
+theorem sameData_standIn (R : InputRead) : SameData R.program (standInProgram R) :=
+  ⟨rfl, rfl, fun _ hGT => gtOk_standIns hGT⟩
+
+/-- Values of type-checked closures of the program are such values of the program of the stand-ins. -/
+theorem tcva_standIn {A : Ask} {R : InputRead} {T : Ty} {v : Value} (h : TCVA A R.program T v) :
+    TCVA A (standInProgram R) T v :=
+  tcva_prog (sameData_standIn R) h
+
 theorem ctxL_zip_params : ∀ (xs : List Id) (ts : List Ty), ctxL (zip_params xs ts) = xs.zip ts
   | [], _ => by simp [zip_params, ctxL]
   | _ :: _, [] => by simp [zip_params, ctxL]
