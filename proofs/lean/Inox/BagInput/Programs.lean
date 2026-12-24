@@ -3,6 +3,7 @@ module
 
 public import Inox.Input
 public import Inox.BagInput.Typed
+public import Inox.QuotsCheck
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -678,9 +679,10 @@ theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true)
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the
 constructors and the sorts (`ctorsIn`, `sortsIn`), of fields without functions where `foOf` says so (`foCtors`), and
 without bags where `nbOf` says so (`nbCheck`), the functions (`funsCheck`), and the encoded program has the
-encoder's function of merges of maps where the signature has one (`mergeCheck`). -/
+encoder's function of merges of maps where the signature has one (`mergeCheck`). The sorts with an
+equality are quotients by decided formulas (`Inox.Encoded.quotsCheck`). -/
 def programsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
-  mergeCheck C.sig Re && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && ctorsIn C.sig Re &&
-    sortsIn C.sig R0 && sortsIn C.sig Re && funsCheck C T0 R0 Re
+  quotsCheck C.sig R0.funs Re.funs && mergeCheck C.sig Re && foCtors C.sig && nbCheck C.sig &&
+    ctorsIn C.sig R0 && ctorsIn C.sig Re && sortsIn C.sig R0 && sortsIn C.sig Re && funsCheck C T0 R0 Re
 
 end Inox.BagInput

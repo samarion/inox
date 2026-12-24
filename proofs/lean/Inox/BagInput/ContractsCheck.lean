@@ -122,13 +122,10 @@ def keptContracts (certificate : Logos.Sexp) (R0 Re : InputRead) : List Contract
   | some (_, C) => Re.contracts.filter (keepContract C R0 Re none)
   | none => []
 
-/-- Whether the encoded input `Re` keeps all its contracts at the coverage of the certificate, a
-coverage that names no sort with an equality (`CSig.eqs`): the theorems on the encoded input take what
-the input gives of these (`Coverage.QuotOk`), and quotient certificates await the laws of the input
-that discharge it. -/
+/-- Whether the encoded input `Re` keeps all its contracts at the coverage of the certificate. -/
 def contractsCheck (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   match coverageOf certificate R0 Re with
-  | some (_, C) => C.sig.eqs.isEmpty && Re.contracts.all (keepContract C R0 Re none)
+  | some (_, C) => Re.contracts.all (keepContract C R0 Re none)
   | none => false
 
 end Inox.BagInput

@@ -725,6 +725,8 @@ structure Read where
   lams : List (List Ty)
   /-- The types of the parameters of the quantifiers in the constraints, with those after the encoders. -/
   quants : List (Ty × Ty)
+  /-- The equalities of their own of the datatypes (`datatype-equality`): the sort and the function. -/
+  eqs : List (Id × Id) := []
 
 /-- The types of the parameters of the lambdas in a term. -/
 partial def lamsIn (c : Ctx) : Sexp → List (List Ty)
@@ -1096,8 +1098,12 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     let es' ← ps.mapM fun (_, e) => (readExpr cout 1000 e).mapError fun what =>
       s!"`{what}` is not read in its encoded term"
     pure (prop id vars (mk es), prop (encTy N) vars (mk es'))
+  -- the equalities of their own of the datatypes: the datatype and the function
+  let eqs := definitions.filterMap fun
+    | .expr [.atom "datatype-equality", .atom sort, .atom f] => some (tin.id sort, tin.id f)
+    | _ => none
   { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, fieldUses := fieldUses, funs := funs
-    unints := unints, invs := invs.map fun (s, f, _) => (s, f.name)
+    unints := unints, invs := invs.map fun (s, f, _) => (s, f.name), eqs := eqs
     merge := merge, extEq := extEq, totalFuns := totalFuns, vars := vars
     varTys := varTys
     constraints := (pairs.map fun p => readCon (·.headD (.BooleanLiteral true)) [p]) ++
@@ -1459,7 +1465,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let S : CSig :=
     { ctors := ctors, pctors := pctors, funs := [], unint := [], flat := [], sorts := []
       elems := E.elems.map (·, true, false), paramKind := paramKind
-      merge := R.merge, mergeAt := R.mergeAt, invs := R.invs }
+      merge := R.merge, mergeAt := R.mergeAt, invs := R.invs
+      -- the equalities of the sorts of the constructors, which leaves out those of the encoder
+      eqs := R.eqs.filter fun (s, _) => ctors.any (·.2.1 == s) }
   -- the elements without bags, and those that quantifiers may range over
   let nb := (nbSorts S).contains
   let flatElem (T : Ty) (k : Kind) : Bool := match T with
@@ -1476,9 +1484,10 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let callsOf (fs : List ReadFun) := keepCalls (fs.length + 1) (fs.filterMap fun f =>
     if f.tparams.isEmpty && Inox.CallPred.callCheck (fun _ => some ([], f.body)) f.params f.body f.body'
     then some (f.name, f.params, f.body) else none)
-  -- the sorts without an invariant, or with one that predicates may call
+  -- the sorts without an invariant, or with one that predicates may call, and without an equality
+  -- of their own (`Inox.Typing.SortsIn`)
   let withInvs (calls : List (Id × List Id × Expr)) (ss : List (Id × List Id × List (Id × List Param))) :=
-    ss.filter fun (s, _, _) => match R.invs.lookup s with
+    ss.filter fun (s, _, _) => !R.eqs.any (·.1 == s) && match R.invs.lookup s with
       | some g => calls.any (·.1 == g)
       | none => true
   -- the sorts that are checked, removing the others until none is removed

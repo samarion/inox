@@ -736,7 +736,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   rw [hnames] at hI hR hQ ⊢
   obtain ⟨hN, hP, hS, hE, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   simp only [programsCheck, Bool.and_eq_true] at hpr
-  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hpr
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, hm⟩, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hpr
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h
@@ -901,7 +901,7 @@ theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
 /-- A solution of the input with bags gives one of the encoded input, where the check holds, with the
 interpretations `encodedInterps` of the uninterpreted function of merges of maps, and where the input
 gives what the sorts with an equality of the coverage of the certificate need (`hQ`, which
-`Coverage.QuotOk.ofEmpty` gives where the coverage names no such sort). -/
+`Coverage.QuotOk.ofCheck` gives). -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW : O.Answered)
     (h : check certificate R0 Re = true)
