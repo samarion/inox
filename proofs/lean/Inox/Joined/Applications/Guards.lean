@@ -599,7 +599,7 @@ theorem guardOk_typing {G : Graph} {O : Oracle} {P : Program} {D : List Data} {P
     Inox.Bridge.GuardOk G O P D env x T (.FunctionInvocation f [] [.Variable x]) := by
   refine ⟨fun u _ => ?_, fun u n huT h => ?_⟩
   · refine ⟨1, decide (∃ v', trV D v' = trV D u ∧
-      opn.Holds O Ps K C env0 k Tin v' ∧ TyKept D opn.ty (opn.HoldsC O Ps K C env0 k Tin) u), ?_⟩
+      opn.Holds O Ps K C env0 k Tin v' ∧ TyKept K D k opn.ty (opn.HoldsC O Ps K C env0 k Tin) u), ?_⟩
     rw [feval_graph_call hG (by decide)]
     rfl
   · have hn : ¬n ≤ 0 := by
@@ -960,7 +960,8 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
       hsd hk (fun _ _ ht => hasColls_of_has_type hO hTW.toAnswered ht)
-      hok (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl hty hG
+      hok (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hc).2).1 hn hwf hcl hty (keysCDatas_all _)
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hc).2).2 hG
   · split at h
     · next k0 hk =>
       obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
@@ -974,7 +975,8 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           (fnK_spec (gk_spec hk).2.2.1).1 hU)
         (fun _ _ h => (ontoKf_spec h).2.1) hC.ctorInj
         hsd hk (fun ht => gk_has hO hTW hk ht) hok
-        (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl hty hct hG
+        (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hc).2).1 hn hwf hcl hty hct (keysCDatas_all _)
+        (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hc).2).2 hG
     · cases h
 
 /-- `GuardUp` of a parameter of a type that needs no guard (`Link.freeElem`). -/

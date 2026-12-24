@@ -24,28 +24,9 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Lowered Inox.Bridge
 
+set_option linter.unusedSectionVars false
+
 variable [FunTyping]
-
-mutual
-/-- The maps of the values of the type have keys of `countless` types, in tuples, sets, maps and the
-fields of the datatypes `S`. -/
-def keysCT (S : List Id) : Ty → Bool
-  | .MapType A B => countless A && keysCT S A && keysCT S B
-  | .TupleType Ts => keysCTs S Ts
-  | .SetType E => keysCT S E
-  | .ADTType s _ => S.contains s
-  | _ => true
-/-- `keysCT` of each type. -/
-def keysCTs (S : List Id) : List Ty → Bool
-  | [] => true
-  | T :: Ts => keysCT S T && keysCTs S Ts
-end
-
-/-- The fields of the constructors of the datatype `s` of `D` are of `keysCT S` types. -/
-def keysCData (D : List Data) (S : List Id) (s : Id) : Bool :=
-  match findData D s with
-  | some d => d.ctors.all fun c => c.2.all fun f => keysCT S f.2
-  | none => false
 
 /-- The datatypes of `D` whose values hold maps of `countless` types of keys only. -/
 def keysCDatas (D : List Data) : List Id := filterFix (keysCData D) (D.length + 1) (D.map (·.name))
@@ -69,10 +50,6 @@ def keysOkBs (S : List Id) : List LK → List Ty → Bool
   | k :: ks, T :: Ts => keysOkB S k T && keysOkBs S ks Ts
   | _, _ => true
 end
-
-theorem keysCTs_iff {S : List Id} : ∀ {Ts : List Ty}, keysCTs S Ts = true ↔ ∀ T ∈ Ts, keysCT S T = true
-  | [] => by simp [keysCTs]
-  | T :: Ts => by simp [keysCTs, keysCTs_iff (Ts := Ts)]
 
 section Values
 variable {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (keysCData D S) = true)
