@@ -49,7 +49,8 @@ On the interpretations and the values:
   ([`ReadForm.lean`](../Inox/Certify/ReadForm.lean)). They ask something only of an input with
   quotients, sorts whose values are compared by an equivalence that the program gives. The first is
   what the solver assumes of these: that the equivalences are ones on the representations of the
-  quotients' values, and that no function or constraint tells the members of a class apart. Stainless
+  quotients' values, and that no function or constraint tells the members of a class apart, nor the
+  body of a quantifier that a constraint negates (`InputRead.negated`). Stainless
   proves it of its quotient classes with their laws. The second says that the function values among
   `vs` don't tell them apart either, so the theorem concludes only about such function values.
 
@@ -218,14 +219,31 @@ and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by 
 entries, and refuse every map whose key type is finite (`keysInf` false), by a check of their input,
 not by an assumption.
 
-The encoding of bags compares maps over finite keys as the semantics does, and refuses none of
-them: maps whose keys and values relate compare alike in the input and in the encoded program
+The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
 `Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
 every type (`CountsKept`, a field of `BaseCore` and `EqBase`): bags and the encoder's datatype of
 bags both count as infinite. The check of the programs (`programsCheck`) asks it of the sorts and
 constructors of the input and the encoded program (`countsCheckP`, `Inox/CountsEnc.lean`), which
 gives `CountsKept` (`countsCheck_keys`).
+
+The maps of a kind of the encoding compare with an equivalence (`rel_keyEq`, `Inox/ValueEq.lean`)
+where all the types of their keys at the kind count alike, and either count as infinite or have no more
+values, pairwise unequal, of the kind than the count (`KeyMaps`, `Inox/Encoded.lean`). The types of keys
+that a signature accepts at each kind (`Sig.keyTy`) are a premise of the map cases of the encodings, and
+the checks accept these (`keyTyOk`, `Inox/KeyTypes.lean`): at the kinds of integers, Booleans and primitive
+types but floating-point numbers, the type of the kind, and at the kinds of tuples, sets, maps, datatypes
+and bags, a type that every program counts as infinite: integers, reals, strings, and refinements,
+tuples, sets and maps with these. The encoding of bags thus refuses, by a check and not an assumption:
+
+- maps whose keys are floating-point numbers, also in the types without bags (`PureTy.map` asks
+  `flatKey` of the key type, `Inox/Typing.lean`), as their equality is not that of their values (NaN);
+- maps whose keys are datatypes, type parameters or elements of bags, unless the type of the keys holds
+  an integer, a real or a string in a tuple, a set or a map; a datatype of keys whose sorts are all
+  counted as infinite (lists) or finite (enumerations) could be accepted with a check of its count in
+  the program, as `countsCheckP` does for `CountsKept`.
+
+No certificate of the test suites has such keys (their maps have integer keys).
 
 The quotients compare maps as the semantics does, but only over some finite key types, see below.
 
@@ -276,3 +294,26 @@ and maps with a part of such a type, which `count_upto` doesn't count. So these 
 maps over infinite datatypes such as lists, whose keys `keysInf` counts as infinite. Lifting this
 needs `keysInf` of the program in place of `countless`, which needs the constructors where `foTy`
 is checked.
+
+In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
+forms of their keys only where the type of their keys passes the check of the keys of maps
+(`FoKeys`, `foKeys` of `Inox/Joined/KeyCheck.lean`): sets and maps of first-order types
+(`TRi.perm`), maps related class of keys by class (`TRi.mapS`, which also asks that the keys be
+`countless` or that both maps have the same classes of keys), and the maps that the equality
+compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
+
+A merge of maps (`MapMerge`) is refused where the type of its keys fails `foKeys`, by the check
+`mergeKeysOk` (`Inox/Joined/MergeKeys.lean`), which the relation asks of expressions (`TvHq`,
+`StepAt`), of the bodies of lambdas (`TRi.clo`) and of the bodies of the instances of functions
+(`GTKeys`, also in `EqEv`). Where the keys are of a type that the semantics compares by normal forms
+(`CmpTy`) but that fails `foKeys`, the masks of two related merges may list the same keys in other
+orders, and so the merged maps their entries, which neither relation of maps relates: `mapS` asks
+`foKeys`, and the other relates entry by entry. An example is a datatype `s[T, U]` with a field
+`Map[T, Int]`, used at `s[Int, Bool]`: `foKeys` checks the sorts once for all type arguments, and
+refuses `s` there because `Bool` isn't `countless`, while `CmpTy` checks the fields at `Int`. Merges
+at keys that are not `CmpTy` could be related entry by entry, but `mergeKeysOk` refuses them too,
+as a Boolean check can't tell `CmpTy` apart. Relating equal normal forms instead would not help:
+the normal form of a map keeps the first entry of each key and drops those equal to the default,
+which `mapS` relates class by class. Lifting this
+needs a sharper `foKeys` (for each type argument of a sort) or a relation of maps whose keys `CmpTy`
+compares.

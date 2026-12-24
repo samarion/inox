@@ -326,8 +326,8 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | union i hi ha oa hb ob iha ihb => intro hcl; subst hcl; exact ⟨C.union ha oa hb ob (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | difference i hi ha oa hb ob iha ihb => intro hcl; subst hcl; exact ⟨C.difference ha oa hb ob (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | intersection i hi ha oa hb ob iha ihb => intro hcl; subst hcl; exact ⟨C.intersection ha oa hb ob (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
-  | mapEmpty hkt hvt hd ihd => intro hcl; subst hcl; exact ⟨FwdCtx.mapEmpty hd (ihd rfl).1, by intro _ _ h; cases h⟩
-  | mapLit hu hkt hvt hks hvs hd ihks ihvs ihd => intro hcl; subst hcl; exact ⟨C.mapLit hks hvs hd ((ihks rfl).2 _ _ rfl rfl) ((ihvs rfl).2 _ _ rfl rfl) (ihd rfl).1, by intro _ _ h; cases h⟩
+  | mapEmpty hkt hvt hd _ ihd => intro hcl; subst hcl; exact ⟨FwdCtx.mapEmpty hd (ihd rfl).1, by intro _ _ h; cases h⟩
+  | mapLit hu hkt hvt hks hvs hd _ ihks ihvs ihd => intro hcl; subst hcl; exact ⟨C.mapLit hks hvs hd ((ihks rfl).2 _ _ rfl rfl) ((ihvs rfl).2 _ _ rfl rfl) (ihd rfl).1, by intro _ _ h; cases h⟩
   | mapApply hu hm hk ihm ihk => intro hcl; subst hcl; exact ⟨C.mapApply hm hk (ihm rfl).1 (ihk rfl).1, by intro _ _ h; cases h⟩
   | mapUpdated hu hm hk hw ihm ihk ihw => intro hcl; subst hcl; exact ⟨C.mapUpdated hm hk hw (ihm rfl).1 (ihk rfl).1 (ihw rfl).1, by intro _ _ h; cases h⟩
   | setEmpty k ht => intro hcl; exact ⟨FwdCtx.setEmpty, by intro _ _ h; cases h⟩

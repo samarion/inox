@@ -131,7 +131,7 @@ theorem tyOkS_pureTy {C : Coverage} {ss : List ADTSort} {E okS bagS eqS : List I
     exact har
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | sigma => exact absurd he (erase_ne_sigmaT _ _ _)
-  | map _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     simp only [tyOkS, Bool.and_eq_true]; exact ⟨ih1 he.1, ih2 he.2⟩
 
@@ -178,7 +178,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
   | set _ _ _ ih =>
     simp only [erase, Ty.SetType.injEq] at he
     simp only [tyOkS]; exact ih he
-  | map _ _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     simp only [tyOkS, Bool.and_eq_true]; exact ⟨ih1 he.1, ih2 he.2⟩
   | tupleNil => rfl

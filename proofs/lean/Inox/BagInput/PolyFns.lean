@@ -2543,7 +2543,7 @@ theorem argTy_sig {S S' : Sig} {N : Names} {Te : Nat → Ty → Prop} (hb : ∀ 
     exact .inst h' hc he hPc' hw'
   | bag _ hk hT ih => exact .bag ih (hb _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hf _ hk) hn
-  | map _ _ hk hn hm ih iv => exact .map ih iv (hf _ hk) hn hm
+  | map _ _ hk hn hm hkk ih iv => exact .map ih iv (hf _ hk) hn hm (hkt _ _ hkk)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
 
@@ -2634,7 +2634,8 @@ theorem lamTyOk_fits (hel : elemsOk C.plain = true) (xs : List Id) (rel : Bool) 
       · next l hl => rw [pkinds_kind C ts l hl, kindsEq_eq hp]
       · cases hp
     rw [← ek] at hka
-    have ha := argTy_resolved hO (elemsAt_erase hel) (tysAt_nil (C := C) (Q := fun _ => false) hO C.names (fun _ h => by cases h))
+    have ha := argTy_resolved hO (elemsAt_erase hel)
+      (KeysOk.at (S := sigOf C) (fun _ _ _ => Iff.rfl) hO C.names (elemsAt C)) (tysAt_nil (C := C) (Q := fun _ => false) hO C.names (fun _ h => by cases h))
       (argTys_of_kind hel ts hpt hka).1
     rw [resolve_closed hO tys (.TupleType ts) (by simpa [closedTy] using hcl)]
     rw [Inox.Bridge.resolve_empty hO, ek] at ha

@@ -97,7 +97,7 @@ theorem ParamKind.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {T T' 
   | inst h hPc hw => exact .inst h hPc hw
   | bag _ hk hT hA hA' hq ih => exact .bag ih (hX.bag _ _ hk) hT hA hA' (hX.quantQ _ hq)
   | set _ hk hA hA' hn ih => exact .set ih (hk.move hX) hA hA' hn
-  | map _ _ hf hA hA' hn hB hB' hm ih iv => exact .map ih iv (hf.move hX) hA hA' hn hB hB' hm
+  | map _ _ hf hA hA' hn hB hB' hm hkk ih iv => exact .map ih iv (hf.move hX) hA hA' hn hB hB' hm hkk
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
   | refine _ hp ih => exact .refine ih hp
@@ -111,13 +111,13 @@ theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {t : Ty} {
   | inst h hc he hPc hw => exact .inst h hc he hPc hw
   | bag _ hk hT ih => exact .bag ih (hX.bag _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hk.move hX) hn
-  | map _ _ hk hn hm ih iv => exact .map ih iv (hk.move hX) hn hm
+  | map _ _ hk hn hm hkk ih iv => exact .map ih iv (hk.move hX) hn hm hkk
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
 
 theorem ArgTyAt.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
     ArgTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te t k :=
-  fun O hO T0 he hE tys tys' hT => (h O hO T0 he (hX.tys T0 hE) tys tys' hT).move hX
+  fun O hO T0 he hE hK tys tys' hT => (h O hO T0 he (hX.tys T0 hE) hK tys tys' hT).move hX
 
 theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {b : Bool} {Γ : Id → Option Kind}
     {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :

@@ -6,6 +6,8 @@ public import Inox.Compare
 public import Inox.SameFo
 public import Inox.ArgTyping
 public import Inox.SortTyping
+public import Inox.KeyTypes
+public import Inox.KeyBase
 import all Inox.Semantics
 
 @[expose] public section
@@ -54,7 +56,8 @@ inductive ElemOf (S : Sig) (N : Names) (oks : Id → Bool) (F : Id → List Ty �
   | set {A : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ A k) (hk : Fo S k) :
       ElemOf S N oks F T0 κ (.SetType A) (.set k)
   | map {A B : Ty} {kk kv : Kind} (hA : ElemOf S N oks F T0 κ A kk) (hB : ElemOf S N oks F T0 κ B kv)
-      (hk : Fo S kk) : ElemOf S N oks F T0 κ (.MapType A B) (.map kk kv)
+      (hk : Fo S kk) (hkk : S.keyTy (fun i T => T = T0 i) kk A) :
+      ElemOf S N oks F T0 κ (.MapType A B) (.map kk kv)
   | tupleNil : ElemOf S N oks F T0 κ (.TupleType []) (.tuple [])
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (h : ElemOf S N oks F T0 κ t k)
       (hr : ElemOf S N oks F T0 κ (.TupleType ts) (.tuple ks)) :
@@ -164,7 +167,7 @@ theorem pure_inhab (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Exp
     simp only [env_types, decide_true, Bool.true_and]
     rw [hO.all_have_type _ _ _ _ w0]
     simpa using distinct
-  | @map k t _ _ _ _ _ ih =>
+  | @map k t _ _ _ _ _ _ ih =>
     intro he hi
     simp only [erase, Ty.MapType.injEq] at he
     simp only [pureKind, inhKind] at hi
@@ -336,7 +339,7 @@ theorem elemOf_plain {oks : Id → Bool} {pred : Id → List Ty → List Id → 
         (hF s args k h).2.1⟩
   | elem _ _ _ ih => exact ih
   | bag _ _ ih | set _ _ ih => simpa only [plainTy] using ih
-  | map _ _ _ ih1 ih2 => simp only [plainTy, ih1, ih2, Bool.and_self]
+  | map _ _ _ _ ih1 ih2 => simp only [plainTy, ih1, ih2, Bool.and_self]
   | tupleNil => simp only [plainTy, plainTys]
   | tupleCons _ _ ih ihr =>
     simp only [plainTy] at ihr
@@ -509,7 +512,7 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
         (sizeOf v) v (Nat.le_refl _) 0 vars vars' h (by simp [Cond])
     have rel : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true →
         Rel O P N R E T0 S (pureKind S.paramKind T) v v := fun vars v hv =>
-      rel_pure hO hSo hB.sortsS wS (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
+      rel_pure hO hSo hB.sortsS wS hB.keyPure (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
     have w := wf hB.sortsS hC.1
     have w' := wf hB.sortsP hC.2
     rw [hb]
@@ -535,12 +538,12 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
     simp only [erase, Ty.SetType.injEq] at he
     simp only [noBag] at hn
     simpa only [encTy] using (set_below hB (ih he hn) hk (enc he hn)).mono (Nat.le_succ _)
-  | map _ _ hk ihk ihv =>
+  | map _ _ hk hkk ihk ihv =>
     intro he hn
     simp only [erase, Ty.MapType.injEq] at he
     simp only [noBag, Bool.and_eq_true] at hn
     simpa only [encTy] using (map_below hB (ihk he.1 hn.1) (ihv he.2 hn.2) hk (enc he.1 hn.1)
-      (enc he.2 hn.2)).mono (Nat.le_succ _)
+      (enc he.2 hn.2) (by rw [res, he.1]; exact hkk)).mono (Nat.le_succ _)
   | tupleNil =>
     intro _ _
     simpa only [encTy, encTys] using (nil_alike hO).below hO _
@@ -584,7 +587,7 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {pred : Id → List Ty �
     simp only [noBag] at hn
     exact ⟨.SetV A [], (Inox.SetOps.set_iff hO (fun _ => (hf h he hn _).nil_wf hO [])).2
       ⟨_, _, rfl, by rw [env_types, res], by simp, 0, by simp [distinct_values]⟩⟩
-  | @map A B kk kv h h' _ _ ih =>
+  | @map A B kk kv h h' _ _ _ ih =>
     intro he hn hk
     simp only [erase, Ty.MapType.injEq] at he
     simp only [noBag, Bool.and_eq_true] at hn
@@ -620,7 +623,7 @@ quantifiers may range over is then determined. -/
 theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind}
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} (hKB : KeysBase Ps T0 S κ ar)
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
@@ -663,7 +666,8 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
         ∀ n, Fixed O P (encTy N T) n := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
-  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 hCK cS cP pS pP hqs hA hfo hpk hf
+  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 hCK cS cP pS pP hqs
+    (hKB.mapsStage hO) hKB.pure hA hfo hpk hf
   have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 S κ n i v v' →
       stage O Ps P N T0 S κ m i v v' := by
     intro n m i v v' h
@@ -717,8 +721,9 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     keyS := keyS, key := key
     keyT := fun h0 i hi fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.keyT h0 i hi fuel a b ⟨_, h1⟩ ⟨_, h2⟩
-    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS quot cS pS hA' hk hF⟩
+    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS quot (hKB.mapsElems hO) cS pS hA' hk hF⟩
     quot := quot, quotFo := hqF
+    keyAt := hKB.at hO, keyMaps := hKB.mapsElems hO, keyPure := hKB.pure
     flat := fun i hfo' hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hfo' hi a a' b b' h1 h2
     noClosure := fun i hi v v' ⟨n, h⟩ => noClosure n i hi v v' h
@@ -777,7 +782,7 @@ equality are as `base_exists_fixed` assumes them. -/
 theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind}
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} (hKB : KeysBase Ps T0 S κ ar)
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
@@ -816,7 +821,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A)
     (hef : ∀ f, S.erased f = true → ErasedFn O Ps P (elems O Ps P N T0 S κ) (fun _ => veq O Ps) S f) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hKB hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
 
 end
 

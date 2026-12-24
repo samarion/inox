@@ -2,6 +2,7 @@
 module
 
 public import Inox.Encoded
+public import Inox.Quotient.MapCount
 import all Inox.Semantics
 
 @[expose] public section
@@ -348,6 +349,107 @@ theorem map_value_ends_all {xs ys : List MapEntry} {d u : Value} (hd : K' d) (hu
 end
 
 section
+variable {O : Oracle} {P : Program} {K K' : Value → Prop} {E : Value → Value → Bool}
+  (hO : O.Sound) (hE : KeyEq O P K E)
+
+/-! ### Maps whose keys may cover their type, as `Inox.Quotient.MapCount` compares them -/
+
+theorem mget_mapGetB {k d : Value} : ∀ xs : List MapEntry, mget E xs k d = Inox.Quotient.mapGetB E k d xs
+  | [] => rfl
+  | .MapEntry x v :: xs => by simp only [mget, Inox.Quotient.mapGetB, mget_mapGetB xs]
+
+theorem all_sameEntriesB {xs ys : List MapEntry} {d u : Value} : ∀ zs : List MapEntry,
+    (zs.all fun e => E (mget E xs (ekey e) d) (mget E ys (ekey e) u)) =
+      Inox.Quotient.sameEntriesB E xs d ys u zs
+  | [] => rfl
+  | .MapEntry k w :: zs => by
+    rw [List.all_cons, all_sameEntriesB zs]
+    simp only [ekey, Inox.Quotient.sameEntriesB, mget_mapGetB]
+
+include hO hE in
+/-- The count of the distinct keys of entries is the number of classes of their keys that `acc` has
+none of. -/
+theorem distinct_keys_reps : ∀ {es : List MapEntry} {acc : List Value}, EntriesOf K K' es →
+    (∀ x ∈ acc, K x) →
+      Ends (fun fuel => distinct_keys O P fuel acc es) ((Inox.Quotient.reps E acc (map_keys es)).length : Int)
+  | [], _, _, _ => .const fun _ => by rw [distinct_keys]; simp [map_keys, Inox.Quotient.reps]
+  | .MapEntry k v :: es, acc, h, ha => by
+    have hk := (h k v (by simp)).1
+    have h1 := contains_ends hO hE hk ha
+    simp only [map_keys, Inox.Quotient.reps]
+    cases hb : acc.any (E · k)
+    · have hr := distinct_keys_reps (es := es) (acc := k :: acc) h.tail
+        fun x hx => (List.mem_cons.1 hx).elim (fun e => e ▸ hk) (ha x)
+      rw [hb] at h1
+      simp only [Bool.false_eq_true, ite_false, List.length_cons, Int.natCast_add, Int.cast_ofNat_Int]
+      refine ⟨fun n => ?_, ?_⟩
+      · rw [distinct_keys]
+        rcases h1.le n with e | e <;> simp only [e]
+        · exact .inl trivial
+        rcases hr.le n with e | e <;> simp [e]
+      · obtain ⟨N1, a1⟩ := h1.ev
+        obtain ⟨N2, a2⟩ := hr.ev
+        refine ⟨max N1 N2, fun m hm => ?_⟩
+        simp only []
+        rw [distinct_keys]
+        simp [a1 m (by omega), a2 m (by omega)]
+    · have hr := distinct_keys_reps (es := es) (acc := acc) h.tail ha
+      rw [hb] at h1
+      simp only [ite_true]
+      refine ⟨fun n => ?_, ?_⟩
+      · rw [distinct_keys]
+        rcases h1.le n with e | e <;> simp only [e]
+        · exact .inl trivial
+        simpa using hr.le n
+      · obtain ⟨N1, a1⟩ := h1.ev
+        obtain ⟨N2, a2⟩ := hr.ev
+        refine ⟨max N1 N2, fun m hm => ?_⟩
+        simp only []
+        rw [distinct_keys]
+        simp [a1 m (by omega), a2 m (by omega)]
+
+theorem append_entries_eq : ∀ xs ys : List MapEntry, append_entries xs ys = xs ++ ys
+  | [], _ => by rw [append_entries]; rfl
+  | x :: xs, ys => by rw [append_entries, append_entries_eq xs ys]; rfl
+
+/-- The keys of maps never cover a type that the program counts as infinite. -/
+theorem covers_inf {t : Ty} (h : keysInf P t = true) (xs ys : List MapEntry) : covers O P t xs ys = false := by
+  simp [covers, keys_cover_keysInf h]
+
+/-- The program counts the values of `t` as `n`, capped at the bound it is asked for. -/
+def CountN (P : Program) (t : Ty) (n : Int) : Prop :=
+  match P with
+  | .Program _ cs ss _ _ _ => ∀ c, 0 < c → count_upto ss cs (unfold_count ss + 1) c (erase t) = some (Semantics.min n c)
+
+include hO hE in
+/-- The keys of two maps cover a type that the program counts as `n` values when they have at least
+`n` classes. -/
+theorem covers_count {xs ys : List MapEntry} (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) {t : Ty}
+    {n : Int} (hc : CountN P t n) :
+    covers O P t xs ys = decide (n ≤ Inox.Quotient.countB E (xs ++ ys)) := by
+  have hd := distinct_keys_reps (K' := K') hO hE (entriesOf_append hx hy) (acc := []) fun _ h => by cases h
+  rw [append_entries_eq] at hd
+  show covers O P t xs ys = decide (n ≤ ((Inox.Quotient.reps E [] (map_keys (xs ++ ys))).length : Int))
+  have hr0 : (0 : Int) ≤ ((Inox.Quotient.reps E [] (map_keys (xs ++ ys))).length : Int) := by omega
+  generalize ((Inox.Quotient.reps E [] (map_keys (xs ++ ys))).length : Int) = r at hd hr0
+  have key : Ends (fun fuel => keys_cover O P fuel t xs ys) (decide (n ≤ r)) := by
+    cases P with
+    | Program fs cs ss is fe ft =>
+    simp only [CountN] at hc
+    have c1 := hc 1 (by omega)
+    have c2 := hc (r + 1) (by omega)
+    have dm : decide (Semantics.min n (r + 1) ≤ r) = decide (n ≤ r) := by
+      simp only [Semantics.min]; split <;> simp; omega
+    refine ⟨fun m => ?_, ?_⟩
+    · rcases hd.le m with e | e <;> simp [keys_cover, c1, e, append_entries_eq, c2, dm]
+    · obtain ⟨N, hN⟩ := hd.ev
+      exact ⟨N, fun m hm => by
+        have := hN m hm; simp only [] at this
+        simp [keys_cover, c1, this, append_entries_eq, c2, dm]⟩
+  exact key.exists_true
+end
+
+section
 variable {O : Oracle} {P : Program} {K K' : Value → Prop} {E E' : Value → Value → Bool}
   {fuel : Int} (hO : O.Sound) (hE : KeyEq O P K E) (hT : KeyAll O P K E) (hE' : KeyEq O P K' E')
   (hT' : KeyAll O P K' E')
@@ -512,10 +614,44 @@ theorem prim_value_eq (hO : O.Sound) {c : Inox.Prim.PrimC} {a b : Value} (ha : c
   cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at ha <;>
     cases b <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at hb <;> simp
 
+theorem _root_.Inox.Bags.KeyEq.equivOn {P : Program} {K : Value → Prop} {E : Value → Value → Bool} (h : KeyEq O P K E) :
+    Inox.Quotient.EquivOn K E where
+  refl := h.refl
+  symm x y hx hy := Bool.eq_iff_iff.2 ⟨h.symm x y hx hy, h.symm y x hy hx⟩
+  eucl x y z hx hy hz hxy := Bool.eq_iff_iff.2 ⟨fun hxz => h.trans y x z hy hx hz (h.symm x y hx hy hxy) hxz,
+    fun hyz => h.trans x y z hx hy hz hxy hyz⟩
+
+/-- A type of keys of a kind is counted as infinite, or as `n` values, no fewer than the values of the
+kind that are pairwise not equal. -/
+theorem keyCount (hKM : KeyMaps O Ps P N R E T0 S) {k : Kind} (hk : Fo S k) {t : Ty}
+    (ht : S.keyTy (fun i T => T = T0 i) k (erase t)) :
+    keysInf Ps t = true ∨ ∃ n, CountN Ps t n ∧
+      Inox.Quotient.Bound (Dom (Rel O P N R E T0 S k)) (veq O Ps) (some n) := by
+  obtain ⟨_, h⟩ := hKM k hk _ _ ht ht
+  rcases h with h | h
+  · exact .inl (by rwa [keysInf_erase (erase_erase t)] at h)
+  · right
+    cases Ps with
+    | Program fs cs ss is fe ft =>
+    obtain ⟨n, hc, hb⟩ := h
+    refine ⟨n, fun c hc0 => by simpa only [erase_erase] using hc c hc0, fun n' e L hL hp => ?_⟩
+    cases e
+    exact hb L hL (hp.imp fun h => by simpa [veq] using h)
+
+/-- Two types of keys of a kind are counted alike. -/
+theorem keyCount_same (hKM : KeyMaps O Ps P N R E T0 S) {k : Kind} (hk : Fo S k) {t s : Ty}
+    (ht : S.keyTy (fun i T => T = T0 i) k (erase t)) (hs : S.keyTy (fun i T => T = T0 i) k (erase s)) :
+    keysInf Ps t = keysInf Ps s ∧ ∀ n, CountN Ps t n → CountN Ps s n := by
+  obtain ⟨hsc, _⟩ := hKM k hk _ _ ht hs
+  cases Ps with
+  | Program fs cs ss is fe ft =>
+  simp only [sameCount, erase_erase] at hsc
+  exact ⟨by simp only [keysInf, hsc], fun n h c hc => by rw [← hsc]; exact h c hc⟩
+
 open Classical in
 /-- `rel_keyEq`, for values of a size below `n`. -/
 theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S))
+    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S)) (hKM : KeyMaps O Ps P N R E T0 S)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
     ∀ (n : Nat) (k : Kind), foKind A k = true → elemsFo S.foElem k = true →
@@ -658,41 +794,80 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O
     simp only [elemsFo, Bool.and_eq_true] at hF
     have hE := ih k hk.1 hF.1
     have hE' := ih l hk.2 hF.2
+    have hfo : Fo S k := ⟨_, hA, hk.1, hF.1⟩
+    have eK := hE.equivOn
+    have eV := hE'.equivOn
     have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.map k l) v v') ∧ sizeOf v < n + 1) →
         ∃ t t' xs d, v = .MapV t t' xs d ∧ EntriesOf
           (fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n)
           (fun x => (∃ x', Rel O P N R E T0 S l x x') ∧ sizeOf x < n) xs ∧
-          (∃ d', Rel O P N R E T0 S l d d') ∧ sizeOf d < n := fun v ⟨⟨_, h⟩, hn⟩ => by
-      obtain ⟨t, t', u, u', xs, xs', d, d', rfl, rfl, h, hd, _⟩ := rel_map_inv h
+          ((∃ d', Rel O P N R E T0 S l d d') ∧ sizeOf d < n) ∧
+          S.keyTy (fun i T => T = T0 i) k (erase t) := fun v ⟨⟨_, h⟩, hn⟩ => by
+      obtain ⟨t, t', u, u', xs, xs', d, d', rfl, rfl, h', hd, _⟩ := rel_map_inv h
       simp only [Value.MapV.sizeOf_spec] at hn
-      refine ⟨t, u, xs, d, rfl, fun x w hx => ?_, ⟨d', hd⟩, by omega⟩
-      obtain ⟨⟨x', w'⟩, _, h1, h2⟩ := Each.left h _ hx
+      refine ⟨t, u, xs, d, rfl, fun x w hx => ?_, ⟨⟨d', hd⟩, by omega⟩, rel_map_key h⟩
+      obtain ⟨⟨x', w'⟩, _, h1, h2⟩ := Each.left h' _ hx
       have := List.sizeOf_lt_of_mem hx
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
       exact ⟨⟨⟨x', h1⟩, by omega⟩, ⟨w', h2⟩, by omega⟩
+    -- the count of the keys of maps whose keys are of a type of keys of `k`
+    have cnt : ∀ {t : Ty}, S.keyTy (fun i T => T = T0 i) k (erase t) → ∃ M : Option Int,
+        Inox.Quotient.Bound (fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n) (veq O Ps) M ∧
+        ∀ {s : Ty} {xs ys : List MapEntry}, S.keyTy (fun i T => T = T0 i) k (erase s) →
+          EntriesOf (fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n)
+            (fun x => (∃ x', Rel O P N R E T0 S l x x') ∧ sizeOf x < n) xs →
+          EntriesOf (fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n)
+            (fun x => (∃ x', Rel O P N R E T0 S l x x') ∧ sizeOf x < n) ys →
+          covers O Ps s xs ys = Inox.Quotient.coverB (veq O Ps) M xs ys := fun {t} ht => by
+      rcases keyCount hKM hfo ht with hi | ⟨m, hc, hb⟩
+      · refine ⟨none, (fun _ e => by cases e), fun hs _ _ => ?_⟩
+        rw [(keyCount_same hKM hfo ht hs).1] at hi
+        simp [covers_inf hi, Inox.Quotient.coverB]
+      · refine ⟨some m, fun n' e L hL hp => hb n' e L (fun x hx => (hL x hx).1) hp, fun hs hx hy => ?_⟩
+        rw [covers_count hO hE hx hy ((keyCount_same hKM hfo ht hs).2 m hc)]
+        simp [Inox.Quotient.coverB]
     refine .of (fun
-      | .MapV _ _ xs d, .MapV _ _ ys u => veq O Ps d u = true ∧
-        ∀ w, ((∃ w', Rel O P N R E T0 S k w w') ∧ sizeOf w < n) →
-          veq O Ps (mget (veq O Ps) xs w d) (mget (veq O Ps) ys w u) = true
+      | .MapV t _ xs d, .MapV _ _ ys u => ((veq O Ps d u || covers O Ps t xs ys) &&
+          (Inox.Quotient.sameEntriesB (veq O Ps) xs d ys u xs &&
+            Inox.Quotient.sameEntriesB (veq O Ps) xs d ys u ys)) = true
       | _, _ => False) ?_ ?_ ?_ ?_
     · intro a b ha hb
-      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
-      obtain ⟨u, u', ys, e, rfl, hy, he⟩ := inv b hb
-      exact (map_value_ends hO hE hE' hd he hx hy _ _ _ _).result (decide_eq_decide.2 Iff.rfl)
+      obtain ⟨t, t', xs, d, rfl, hx, hd, _⟩ := inv a ha
+      obtain ⟨u, u', ys, e, rfl, hy, he, _⟩ := inv b hb
+      have := map_value_ends_all hO hE hE' hd he hx hy t t' u u'
+      rw [all_sameEntriesB, all_sameEntriesB] at this
+      exact this.result (by simp)
     · intro a ha
-      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
-      exact ⟨hE'.refl _ hd, fun _ _ => hE'.refl _ (mget_of hd hx)⟩
+      obtain ⟨t, t', xs, d, rfl, hx, hd, _⟩ := inv a ha
+      have h := Inox.Quotient.mapEqC_refl (CK := fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n)
+        eV (N := none) hx hd
+      simp only [Inox.Quotient.mapEqC, Bool.and_eq_true] at h
+      simp only [Bool.and_eq_true, Bool.or_eq_true]
+      exact ⟨.inl (hE'.refl _ hd), h.2⟩
     · intro a b ha hb h
-      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
-      obtain ⟨u, u', ys, e, rfl, hy, he⟩ := inv b hb
-      exact ⟨hE'.symm _ _ hd he h.1, fun w hw =>
-        hE'.symm _ _ (mget_of hd hx) (mget_of he hy) (h.2 w hw)⟩
+      obtain ⟨t, t', xs, d, rfl, hx, hd, ht⟩ := inv a ha
+      obtain ⟨u, u', ys, e, rfl, hy, he, hu⟩ := inv b hb
+      obtain ⟨M, hB, hc⟩ := cnt ht
+      have hs := Inox.Quotient.mapEqC_symm eK eV hB hx hy hd he
+      simp only [Inox.Quotient.mapEqC] at hs
+      simp only [] at h ⊢
+      rw [hc ht hx hy] at h
+      rw [hc hu hy hx, ← hs]
+      exact h
     · intro a b c ha hb hc h h'
-      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
-      obtain ⟨u, u', ys, e, rfl, hy, he⟩ := inv b hb
-      obtain ⟨s, s', zs, f, rfl, hz, hf⟩ := inv c hc
-      exact ⟨hE'.trans _ _ _ hd he hf h.1 h'.1, fun w hw =>
-        hE'.trans _ _ _ (mget_of hd hx) (mget_of he hy) (mget_of hf hz) (h.2 w hw) (h'.2 w hw)⟩
+      obtain ⟨t, t', xs, d, rfl, hx, hd, ht⟩ := inv a ha
+      obtain ⟨u, u', ys, e, rfl, hy, he, hu⟩ := inv b hb
+      obtain ⟨s, s', zs, f, rfl, hz, hf, hs⟩ := inv c hc
+      obtain ⟨M, hB, hcv⟩ := cnt ht
+      simp only [] at h h' ⊢
+      rw [hcv ht hx hy] at h
+      rw [hcv hu hy hz] at h'
+      rw [hcv ht hx hz]
+      have hba : Inox.Quotient.mapEqC (veq O Ps) M ys e xs d = true := by
+        rw [← Inox.Quotient.mapEqC_symm eK eV hB hx hy hd he]; exact h
+      have := Inox.Quotient.mapEqC_eucl eK eV hB hy hx hz he hd hf hba
+      simp only [Inox.Quotient.mapEqC] at this h'
+      rw [← this]; exact h'
   | tuple ks =>
     cases ks with
     | nil =>
@@ -797,11 +972,12 @@ open Classical in
 /-- `rel_keyEq_size`, with any fuel, where the elements are compared with any fuel. -/
 theorem rel_keyAll_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
     (hT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)) (h0 : ∀ s, S.eqs s = none)
+    (hKM : KeyMaps O Ps P N R E T0 S)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
     ∀ (n : Nat) (k : Kind), foKind A k = true → elemsFo S.foElem k = true →
       KeyAll O Ps (fun v => (∃ v', Rel O P N R E T0 S k v v') ∧ sizeOf v < n) (veq O Ps) := by
-  have keq := rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR (.ofNone h0)
+  have keq := rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR (.ofNone h0) hKM
     (fun c s fs h => (cS c s fs h).ofNoEq (h0 s)) pS hA
   -- values of constructors, whose fields are of a kind given by the constructor
   have ctors : ∀ {n : Nat} {C : Id → Option (List Kind)} {J : Value → Prop},
@@ -961,12 +1137,12 @@ theorem rel_keyAll_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq 
 /-- The equality of the program of the input is an equivalence on the values of a kind without
 functions that relate, given that of the elements and of the values of type parameters. -/
 theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S))
+    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S)) (hKM : KeyMaps O Ps P N R E T0 S)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A)
     {k : Kind} (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) :
     KeyEq O Ps (Dom (Rel O P N R E T0 S k)) (veq O Ps) := by
-  have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR hq cS pS hA n k hk hF
+  have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR hq hKM cS pS hA n k hk hF
   exact {
     eq := fun a b ha hb => (h (max (sizeOf a) (sizeOf b) + 1)).eq a b ⟨ha, by omega⟩
       ⟨hb, by omega⟩
@@ -979,11 +1155,12 @@ theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (
 /-- `rel_keyEq`, with any fuel, where the elements are compared with any fuel. -/
 theorem rel_keyAll (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
     (hT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)) (h0 : ∀ s, S.eqs s = none)
+    (hKM : KeyMaps O Ps P N R E T0 S)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A)
     {k : Kind} (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) :
     KeyAll O Ps (Dom (Rel O P N R E T0 S k)) (veq O Ps) := fun fuel a b ha hb =>
-  rel_keyAll_size (P := P) (N := N) (T0 := T0) hO hR hT h0 cS pS hA (max (sizeOf a) (sizeOf b) + 1) k hk hF
+  rel_keyAll_size (P := P) (N := N) (T0 := T0) hO hR hT h0 hKM cS pS hA (max (sizeOf a) (sizeOf b) + 1) k hk hF
     fuel a b ⟨ha, by omega⟩ ⟨hb, by omega⟩
 
 end

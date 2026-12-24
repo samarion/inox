@@ -61,6 +61,8 @@ structure EncCfg where
   /-- The calls of uninterpreted functions that the encoder takes, by function and type arguments as
   written. -/
   ucallOk : Id → List Ty → Bool := fun _ _ => true
+  /-- The types of the keys of maps that the encoder takes, as written (`Sig.keyTy`). -/
+  keyOk : Ty → Bool := fun _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -253,11 +255,12 @@ end
 
 /-- The expressions that `enc_encodes` doesn't cover: the propositions, lambdas over parameters that
 the encoder doesn't take, and calls of functions and of uninterpreted functions that it doesn't take
-(`EncCfg.callOk`, `EncCfg.ucallOk`). -/
+(`EncCfg.callOk`, `EncCfg.ucallOk`), and maps with keys of other types than those of `EncCfg.keyOk`. -/
 def gapE (K : EncCfg) : Expr → Bool
   | .Lambda ps _ => !(param_types ps).all K.paramOk
   | .FunctionInvocation g tps _ => !K.callOk g tps
   | .UninterpretedCall f tps _ => !K.ucallOk f tps
+  | .FiniteMap _ _ kt _ => !K.keyOk kt
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
@@ -1087,10 +1090,10 @@ structure Missing : Prop where
   rnd1 : ∀ {f : Expr → Expr → Expr}, Rnd1 f → ∀ {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind},
     IsScalarK k → Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (f r a) (f r' a') k false
-  fpCast : ∀ (ex m : Int) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
+  fpCast : ∀ (ex m : Int), 1 ≤ ex ∧ 2 ≤ m → ∀ {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPCast ex m r a) (.FPCast ex m r' a') (.prim (.fp ex m)) false
-  fpFromBinary : ∀ (ex m : Int) {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
+  fpFromBinary : ∀ (ex m : Int), 1 ≤ ex ∧ 2 ≤ m → ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPFromBinary ex m a) (.FPFromBinary ex m a') (.prim (.fp ex m)) false
   fpToBV : ∀ (w : Int) (sg : Bool) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
@@ -1131,13 +1134,13 @@ theorem Missing.holds : Missing N S Te where
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
     cases hf <;> exact .prim2 (pa := .prim .rm) (pb := pk) (k := pk) (by constructor) hr ha
   fpCast := by
-    intro ex m Γ r r' a a' k hk hr ha
+    intro ex m hf Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.fp ex m)) (by constructor) hr ha
+    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.fp ex m)) (.fpCast ex m _ _ _ _ hf) hr ha
   fpFromBinary := by
-    intro ex m Γ a a' k hk ha
+    intro ex m hf Γ a a' k hk ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim1 (pa := pk) (k := .prim (.fp ex m)) (by constructor) ha
+    exact .prim1 (pa := pk) (k := .prim (.fp ex m)) (.fpFromBinary ex m _ _ hf) ha
   fpToBV := by
     intro w sg Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
@@ -1203,6 +1206,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
     ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
   lam : ∀ ps, (param_types ps).all K.paramOk = true →
     S.lamTys Te (param_types ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
+  /-- The types of the keys of maps that the encoder takes are types of keys of their kinds. -/
+  keyTy : ∀ kt, K.keyOk kt = true → S.keyTy Te (kindOf K (erase (subst_type sub kt))) kt
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/

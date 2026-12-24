@@ -65,18 +65,22 @@ theorem construct_back_ev {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b
     exact ⟨0, fun _ _ => ⟨_, (construct_iff hc).2 ⟨rfl, fun g hg => by rw [hI] at hg; cases hg⟩⟩⟩
   | some g =>
   obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g hI
-  obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
+  obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
     inv_body hB hF (hi g hI) hnb hT
-  obtain ⟨hpos, bs', hbs', hbody⟩ := call_inv hFP hr
+  obtain ⟨r0', hr0, hev0⟩ := (hat.callsEnc hB A' fuel _ _).1.ok hr
+  replace hrt := inv_shape_ev hev0 hrt
+  obtain ⟨hpos, bs', hbs', hbody⟩ := call_inv hFP hr0
   obtain ⟨bs, hbs, hl⟩ := rel_bind_back (.tupleCons hR .tupleNil) hbs'
   have hu' : Conv S w ub clb := ⟨hu.1.imp hub hcl, fun h => hcl (hu.2 h)⟩
   obtain ⟨m0, r, er⟩ := hlt (fuel - 1).toNat (by omega) hEnc hu' (Env.Env _ bs) (Env.Env _ bs') hTb hl
-    (fuel - 1) (Int.self_le_toNat _) r' hbody
+    (fuel - 1) (Int.self_le_toNat _) r0' hbody
   have hRr := fwd_rel hB hSo hF hA hle hEnc hu' (env := Env.Env _ bs) (env' := Env.Env _ bs') hTb hl er hbody
   refine ⟨max m0 0 + 1, fun m' hm' => ⟨_, (construct_iff hc).2 ⟨rfl, fun g' hg' => ?_⟩⟩⟩
   rw [hI] at hg'
   cases hg'
-  refine ⟨r, by rw [call_fun hFS (by omega) _ _ hbs]; exact evm hB.sound er (by omega), ?_⟩
+  obtain ⟨r1, e1, hev⟩ := (hat.calls hB A (.inl rfl) m' _ _).2.ok
+    (by rw [call_fun hFS (by omega) _ _ hbs]; exact evm hB.sound er (by omega))
+  refine ⟨r1, e1, inv_shape_ev hev ?_⟩
   rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
   · exact .inl rfl
   · exact .inr ⟨_, _, rfl⟩
@@ -1435,7 +1439,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     cases h1
     cases (rel_primKinds hR).1
     exact ⟨mt, v', Inox.Prim.primOp_cong (primOp_symm hp) hws' (eval_tuple_inv et) hv'⟩
-  | mapEmpty hkt hvt hd ihd =>
+  | mapEmpty hkt hvt hd _ ihd =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1446,7 +1450,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
       exact ⟨md, _, by simp only [fevalA, feval_map_entriesA, ed]; rfl⟩
     · cases hv'
     · cases hv'
-  | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd ihks ihvs ihd =>
+  | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd _ ihks ihvs ihd =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'

@@ -636,7 +636,7 @@ theorem pureKind_fo {S : Sig} {A : Id → Bool} (h : S.ParamFo A) {R : Id → Ex
         simp only [Inox.Typing.paramTy] at this
         simp only [pureKindsP, foKinds, this, iht fun p h => ih p (.tail _ h), Bool.and_self]
     simp only [pureKind, foKind, foKinds_append, this _ ih, foKinds, ihu, Bool.and_self]
-  | map _ _ _ _ ih ihv => simp only [pureKind, foKind, ih, ihv, Bool.and_self]
+  | map _ _ _ _ _ ih ihv => simp only [pureKind, foKind, ih, ihv, Bool.and_self]
 
 /-- The kinds of `InstKind` have no functions, where those of the sorts, of their type parameters and of
 `G` have none. -/
@@ -668,7 +668,7 @@ theorem argTy_fo {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bo
   | inst h _ _ _ _ => exact inst_fo hp (by simp) h
   | bag _ _ _ _ => rfl
   | set _ _ _ ih => simp only [foKind]; exact ih
-  | map _ _ _ _ _ ih ihv => simp only [foKind, ih, ihv, Bool.and_self]
+  | map _ _ _ _ _ _ ih ihv => simp only [foKind, ih, ihv, Bool.and_self]
   | tupleNil => rfl
   | tupleCons _ _ ih ihr =>
     simp only [foKind, foKinds] at ihr ⊢
@@ -736,7 +736,7 @@ theorem argTy_elemsFo {S : Sig} {N : Names} {Te : Nat → Ty → Prop}
   | inst h _ _ _ _ => exact inst_elemsFo hp (by simp) h
   | bag _ hk _ _ => simpa only [elemsFo] using hk.2
   | set _ _ _ ih => simpa only [elemsFo] using ih
-  | map _ _ _ _ _ ih ihv => simp only [elemsFo, Bool.and_eq_true]; exact ⟨ih, ihv⟩
+  | map _ _ _ _ _ _ ih ihv => simp only [elemsFo, Bool.and_eq_true]; exact ⟨ih, ihv⟩
   | tupleNil => rfl
   | tupleCons _ _ ih ihr =>
     simp only [elemsFo, elemsFos, Bool.and_eq_true] at ihr ⊢; exact ⟨ih, ihr⟩

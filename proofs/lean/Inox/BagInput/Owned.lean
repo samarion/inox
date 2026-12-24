@@ -241,7 +241,7 @@ theorem sortsChecked_of (hbl : belowCheck C = true) (hfx : ElemsFixed O C Re) (n
     exact ⟨checked_move (S := C.sig.noPreds.sig) (S' := sigOf C) rfl (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
         (fun _ _ hd => hd) h2 hk,
       hfx T k (elemOf_move (S := C.sig.noPreds.sig) (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
-        (fun _ h => foElem_sigOf (C := C) h) h1 hk) h3 h4⟩
+        (fun _ h => foElem_sigOf (C := C) h) (fun _ _ h => h) h1 hk) h3 h4⟩
   · rcases hck with ⟨_, rfl, fs, hfs, rfl⟩ | ⟨fs, κs, rfl, hfs, rfl⟩
     · exact hbc _ (lookup_mem hfs)
     · have hk := (hbr _ (checkedSorts_sub _ hG)).1

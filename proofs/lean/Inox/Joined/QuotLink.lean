@@ -6,6 +6,7 @@ public import Inox.Joined.LamFirstOrder
 public import Inox.Joined.RepLow
 public import Inox.Joined.LinkModel
 public import Inox.Joined.SetUnfold
+public import Inox.Joined.TypedCalls
 public import Inox.Joined.ElemRep
 public import Inox.Joined.OwnSorts
 import all Cpc.Logos
@@ -163,9 +164,39 @@ def matchedVar (R : InputRead) (L : Link) (y : Id) : Bool :=
     | some (.Variable y', _) => y' == y
     | _ => false
 
-/-- The constraint `q'` of the query without the typings that it assumes. -/
-def dropTyp (r : TermSteps) (L : Link) (q' : Expr) : Expr :=
-  dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (setPartsR r) q'
+/-- The datatype of the query that the constructors of the instance `s` are lowered to. -/
+def quotData (D : List Data) (L : Link) (s : Id) : Id :=
+  match L.κ.find? (·.1.2 == s) with
+  | some (_, c') => match findCtor D c' with
+    | some (d, _) => d.name
+    | none => s
+  | none => match findCtor D s with
+    | some (d, _) => d.name
+    | none => s
+
+/-- The variables of the query that are ones of the input of a quotient, whose kind `xq` accepts, with the class
+function of the quotient: what a value of the quotient is lowered to is its own class. -/
+def quotOwn (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) : List (Id × Id) :=
+  match L.quots with
+  | none => []
+  | some Q => Q.abs.flatMap fun (c, θ, g) => match L.ctorKinds R c θ, L.ctorAt R c θ, sort_equality R.program c with
+    | some (s, [_]), some c', some _ =>
+      let d := quotData (dataOf r) L s
+      if Q.absAt c θ == some g && xq (.data s) && qArg (foDatas (dataOf r)) (.ADTType d []) &&
+          eqTyCheck (dataOf r) (.ADTType d []) &&
+          (dataOf r).all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) then
+        R.vars.filterMap fun (x, _) => match L.ctx R x with
+          | some (.Variable y, .data s') =>
+            if s' == s && ((queryVars r).lookup y).any (fun T => tysEqB [T] [.ADTType d []]) then some (y, g) else none
+          | _ => none
+      else []
+    | _, _, _ => []
+
+/-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
+applications in it, and without the premises that variables of quotients are their own classes. -/
+def dropTyp (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (q' : Expr) : Expr :=
+  dropCalls (dataOf r) (queryVars r) (typingSyms r L) (quotOwn R r L xq) 100
+    (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (setPartsR r) q')
 
 /-- The variables of the query that the link matches with variables of the input, where the query unfolds
 the typings of these, or of their parts, that are sets. -/
@@ -231,9 +262,9 @@ value follows from those of its parts (`evalShape`). -/
 def firstOrderArm (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (M : List (Id × List Ty × Id))
     (q' : Expr) : Bool :=
   solverLit r L q' || (R.final.any fun q => holdsQ R L M (L.ctx R) q
-    (lamSub L (dropTyp r L q'))) ||
-  !hasFnEq (dataOf r) (sigsR r) (queryVars r) (dropTyp r L q') && evalShape true (dropTyp r L q') &&
-    R.final.any fun q => quotPlow R L xq M q (dropTyp r L q')
+    (lamSub L (dropTyp R r L xq q'))) ||
+  !hasFnEq (dataOf r) (sigsR r) (queryVars r) (dropTyp R r L xq q') && evalShape true (dropTyp R r L xq q') &&
+    R.final.any fun q => quotPlow R L xq M q (dropTyp R r L xq q')
 
 /-- The constructors have no fields of function types. -/
 def noFnFields (cs : List Constructor) : Bool :=
@@ -1446,7 +1477,8 @@ the kinds of their dispatchers (`hHasF`).
 The variables of the elements and of the rests of the sets whose typings the query unfolds have those of
 the values of these sets. `Own` holds of them at their types where it does of the elements of the
 lowerings of sets (`hOwnS`), and of some value of each of these types (`hdflt`). The functions of
-`quotInv` hold of the parts of the lowerings of the variables (`hInvS`), and the invariants of sorts without quotients of the lowerings of
+`quotInv` hold of the parts of the lowerings of the variables (`hInvS`), those are their own classes where
+they are of quotients (`hOwnV`), and the invariants of sorts without quotients of the lowerings of
 their values (`hIL`). -/
 theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty × Id)} (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
@@ -1476,6 +1508,13 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       VK (L.sig R).cmap C k v v' (linkCT O (linkCd O R.program) R L) → HasV (dataOf r) v' T0 →
       PartOf (dataOf r) v' T0 w T → ∃ M : Int, ∀ m, M ≤ m →
         fcall G O (linkProgram R r L) m g [] [] [w] = .Ok (.BoolV true))
+    (hOwnV : ∀ y g, (y, g) ∈ quotOwn R r L xq → ∃ x s d, x ∈ R.vars.map Prod.fst ∧
+      L.ctx R x = some (.Variable y, .data s) ∧ (queryVars r).lookup y = some (.ADTType d []) ∧
+      EqTy (dataOf r) (.ADTType d []) ∧ ∀ v v', Has (L.sig R).kinds Cd (.data s) v →
+        VK (L.sig R).cmap C (.data s) v v' (linkCT O (linkCd O R.program) R L) →
+        HasV (dataOf r) v' (.ADTType d []) → ∃ w', HasV (dataOf r) w' (.ADTType d []) ∧
+          trV (dataOf r) w' = trV (dataOf r) v' ∧
+          ∀ m, 1 ≤ m → ∀ tys, fcall G O (linkProgram R r L) m g [] tys [v'] = .Ok w')
     {vs : List Value} {bs : List Binding}
     (hvsT : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
         O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
@@ -1995,6 +2034,22 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       cases hv0.symm.trans hv1
       exact hInvS g x _ k u _ T0 v T h (List.mem_map_of_mem hx) hctx hh hvk hT1 hp
     · cases hy
+  -- the variables of quotients are their own classes
+  have hOv : ∀ (m : Int), 1 ≤ m → ∀ p ∈ quotOwn R r L xq, feval G O (linkProgram R r L) m (.Env [] bs')
+      (.Equals (.Variable p.1) (.FunctionInvocation p.2 [] [.Variable p.1])) = .Ok (.BoolV true) := by
+    rintro m hm ⟨y, g⟩ hp
+    obtain ⟨x, s, d, hx, hctx, hl, hE, h⟩ := hOwnV y g hp
+    obtain ⟨u, -, hh, v', hvk, hf⟩ := hEnv x _ _ hctx
+    have h0 := hf 0 (le_refl _)
+    rw [fevalA] at h0
+    obtain ⟨v1, hv1, hT1⟩ := bind_lookup_typed _ _ bs' hbs' hHV _ _ hl
+    cases h0.symm.trans hv1
+    obtain ⟨w', hw', he, hc⟩ := h u v' hh hvk hT1
+    have hv : feval G O (linkProgram R r L) m (.Env [] bs') (.Variable y) = .Ok v' := by rw [fevalA]; exact h0
+    have hg : feval G O (linkProgram R r L) m (.Env [] bs') (.FunctionInvocation g [] [.Variable y]) = .Ok w' := by
+      rw [fevalA]; simp only [feval_listA, hv]; exact hc m hm _
+    rw [feval_equals_ok hv hg, value_eq_hasV hDo hO _ hPD hE hT1 hw', he]
+    simp
   have hSP : SetParts (dataOf r) (lookup_var bs') (setPartsR r) := fun q e rest hm => by
     obtain ⟨⟨y, a1, hy⟩, -, a2, a3⟩ := setPartsOk_mem hparts _ hm
     rw [partV_congr (lk' := fun y => .Ok (g1 y)) fun y' hy' => by
@@ -2216,7 +2271,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             simp only [h2] at hc
             exact wrap_typed hO hTQ hc h
           · cases hw) hBI hCl hUp hQW rfl hEnv hc hn
-      have hB2 : ∀ m, max B 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropTyp r L q') =
+      have hB2 : ∀ m, max B 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropTyp R r L xq q') =
           .Ok (.BoolV true) := fun m h1 => by
         have h := hB m (le_trans (le_max_left _ _) h1)
         unfold lamSub lamSubW at h
@@ -2226,7 +2281,9 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             hsc hcs).trans h
         · exact h
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
-        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP hB2
+        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP (B := max B 1) fun m hm =>
+          dropCalls_ok hDo hPD hHV hbs' (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v)
+            (le_trans (le_max_right _ _) hm) (hOv m (le_trans (le_max_right _ _) hm)) 100 _ _ (hB2 m hm)
       exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
     · -- a proposition of the input, lowered as `quotPlow` says
       obtain ⟨n, hn⟩ := hsol q hqm
@@ -2301,10 +2358,13 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         (fun _ h => by cases h)
         (fun _ _ _ _ _ _ _ h _ => by cases h)
         (fun _ h => boolQ_tyE h)
-        1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropTyp r L q') hp hn
+        1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropTyp R r L xq q') hp hn
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP
-        (B := max N 1) fun m hm => (hN m (le_trans (le_max_left _ _) hm)).2 hfe hes
+        (B := max N 1) fun m hm => dropCalls_ok hDo hPD hHV hbs'
+          (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) (le_trans (le_max_right _ _) hm)
+          (hOv m (le_trans (le_max_right _ _) hm)) 100 _ _
+          ((hN m (le_trans (le_max_left _ _) hm)).2 hfe hes)
       exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
 end
 

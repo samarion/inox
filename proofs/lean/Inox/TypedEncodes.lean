@@ -732,7 +732,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       obtain ⟨t, ht⟩ := is_some_type_inv hr.2.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpCast ex m (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
+      exact hM.fpCast ex m (by simpa [fp_format] using hr.1) (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
     · cases hT
   | FPToBV w sg r a =>
     simp only [type_of] at hT
@@ -752,7 +752,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       obtain ⟨t, ht⟩ := is_some_type_inv hr.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpFromBinary ex m (sck hsc) (ihc a ha)
+      exact hM.fpFromBinary ex m (by simpa [fp_format] using hr.1) (sck hsc) (ihc a ha)
     · cases hT
   | FPToReal a =>
     simp only [type_of] at hT
@@ -793,7 +793,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases hT
     simp only [enc, kindOf]
     simp only [fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hc
-    exact .primOp (.fpLit (Inox.Lowered.FpRange.fp_canonical_range hc.1.1 hc.1.2 hc.2)) .tupleNil rfl
+    exact .primOp (.fpLit hc.1 (Inox.Lowered.FpRange.fp_canonical_range hc.1.1 hc.1.2 hc.2)) .tupleNil rfl
   | BVLiteral a b d =>
     simp only [type_of] at hT
     split at hT
@@ -1151,14 +1151,14 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         obtain ⟨hps, rfl⟩ := h
         have ed := ihc d hd
         have hg' := hg
-        simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg'
+        simp only [anyE, gapE, Bool.or_eq_false_iff, nbq, Bool.not_eq_false'] at hg'
         have hsn : sizeOf es < n := by simp at hs; omega
         have elk : ∀ e ∈ pkeys es, Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
             (kindOf K (erase (subst_type sub kt))) false := by
           intro e he
           obtain ⟨b, hb⟩ := mem_pkeys he
           have := sizeOf_pair_mem hb
-          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).1) (anyPairs_mem hg'.1.1.1 hb).1
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).1) (anyPairs_mem hg'.2.1.1.1 hb).1
             (bagsOkP_mem (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) hb).1
             (hA.of fun z hz => by
               simp [enc, occurs_free, occurs_encPairs ctx hb (.inl hz)])
@@ -1167,14 +1167,14 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           intro e he
           obtain ⟨a, hb⟩ := mem_pvals he
           have := sizeOf_pair_mem hb
-          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).2) (anyPairs_mem hg'.1.1.1 hb).2
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).2) (anyPairs_mem hg'.2.1.1.1 hb).2
             (bagsOkP_mem (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) hb).2
             (hA.of fun z hz => by
               simp [enc, occurs_free, occurs_encPairs ctx hb (.inr hz)])
         have hks := tuple_rep ctx (pkeys es) elk
         have hvs := tuple_rep ctx (pvals es) elv
         rw [pvals_length] at hvs
-        have := Encodes.mapLit (fun h => by cases h) hg'.1.2 hg'.2 hks hvs ed
+        have := Encodes.mapLit (fun h => by cases h) hg'.2.1.2 hg'.2.2 hks hvs ed (hF.keyTy _ hg'.1)
         rw [zip_keys_vals] at this
         simp only [enc, kindOf]
         rw [encPairs_split]
