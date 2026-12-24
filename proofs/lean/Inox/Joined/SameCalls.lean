@@ -659,7 +659,7 @@ theorem resp_feval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
         cases P with
         | Program fns cs ss is eq _ =>
         obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c1 d2 i2 fs2 hc2
-        simp only [hlc] at hv
+        simp only [hlc, Graph.Reads.sel (G := G) s] at hv
         rw [← select_field_params hps]
         exact hv
       obtain ⟨j', T', hj', -⟩ := select_field_spec fs2 vs1 hsel
@@ -680,7 +680,7 @@ theorem resp_feval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     cases P with
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c d i fs hc
-    simp only [hlc]
+    simp only [hlc, Graph.Reads.sel (G := G) s]
     rw [select_field_params hps]
     exact hu
   | setUnion ha hb _ iha ihb =>

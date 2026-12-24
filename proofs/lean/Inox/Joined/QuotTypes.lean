@@ -33,9 +33,11 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv
 open Inox.Quotient (allCtors_ok HasE HasQuotients QuotientAssumption SortsCmp cmpT cmpA ctors sorts ctorSort
   fieldTys fieldTysB allCtors ctorId simpleT simpleA detB detBs inList fieldShapes Stored
-  AnsweredFn CongruentAt Within cmpRound sortNames cmpDecls cmpSorts)
+  AnsweredFn CongruentAt Within cmpRound sortNames)
 
 /-! ## The sorts whose values are compared -/
+
+export Inox.Quotient (cmpDecls cmpSorts)
 
 /-- The check that `cmpSorts` are comparable. -/
 def cmpSortsB (P : Program) : Bool :=
