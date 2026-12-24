@@ -25,21 +25,58 @@ model of the query needs them: they are those of the lowering of the body, which
 for each function that the body calls. Those that aren't recursive are inlined, where their arguments are
 variables. `Link.withCalls` adds
 the others to the free functions of the query (`FnHints.calls`), under names of their own, each with the
-lowering of its body. The theorems hold for any free functions, and the checks of the link say whether
+lowering of its body. `withFactEqvs` adds the equivalences of quotients that only the steps call, which
+the query says nothing of either. The theorems hold for any free functions, and the checks of the link say whether
 those that are added are right, so no proof relies on the choice.
 -/
 
 namespace Inox.Joined
 open Eo Smtm Inox.Semantics Inox.Bridge
 
-/-- The sorts of the constants and functions of the query, the equations and the facts, and those of
-the arguments and of the results of the functions. -/
+/-- The sorts of the fields of a constructor. -/
+def consSorts : SmtDatatypeCons → List SmtType
+  | .unit => []
+  | .cons T c => T :: consSorts c
+
+/-- The sorts of the fields of a datatype. -/
+def sumSorts : SmtDatatype → List SmtType
+  | .null => []
+  | .sum c d => consSorts c ++ sumSorts d
+
+/-- The datatypes that a declaration declares, with their names. -/
+def declDatas : SmtDatatypeDecl → List (SmtEval.native_String × SmtDatatype)
+  | .nil => []
+  | .cons s d D => (s, d) :: declDatas D
+
+/-- The sort `T` and those that its values hold, `n` deep. -/
+def partSorts : Nat → SmtType → List SmtType
+  | 0, _ => []
+  | n + 1, T => T :: match T with
+    | .Set A => partSorts n A
+    | .Map A B => partSorts n A ++ partSorts n B
+    | .Datatype _ D => (declDatas D).flatMap fun (s, d) => .Datatype s D :: (sumSorts d).flatMap fun
+      | .TypeRef _ => []
+      | A => partSorts n A
+    | _ => []
+
+/-- The sorts of the constants and functions of the query, the equations and the facts, those of
+the arguments and of the results of the functions, and those that the values of these hold. -/
 def smtSorts (r : TermSteps) : List SmtType :=
   let hs := ((r.base ++ r.query ++ r.facts ++ r.equations.map (·.term)).map __eo_to_smt).flatMap fun t =>
     heads t ++ consts t
-  .Int :: .Bool :: (hs.eraseDups.flatMap fun p =>
+  let Ts := (hs.eraseDups.flatMap fun p =>
     let As := argSorts p.2
     resultTy As.length p.2 :: As).eraseDups
+  (.Int :: .Bool :: Ts.flatMap (partSorts 20)).eraseDups
+
+/-- The sort of the solver that `T`, a type of the query, is read from: one of `sorts`, or one of sets
+or maps of these, `n` deep. -/
+def sortOf (r : TermSteps) (sorts : List SmtType) : Nat → Ty → Option SmtType
+  | 0, _ => none
+  | n + 1, T => (sorts.find? fun S => Inox.Lowered.tyEq 1000 (tyOf r.tuples S) T) <|> match T with
+    | .SetType A => (sortOf r sorts n A).map .Set
+    | .MapType A B => do pure (.Map (← sortOf r sorts n A) (← sortOf r sorts n B))
+    | _ => none
 
 /-- The functions `fs` of `funs`, those that their bodies call, and those that the bodies of these call,
 `n` deep. -/
@@ -87,8 +124,7 @@ def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) (all : Bool) : Opt
   let missing := missingCalls R L all 1000 start [] []
   if missing.isEmpty then none else
   let sorts := smtSorts r
-  let sortOf (T : Ty) : Option SmtType :=
-    sorts.find? fun S => Inox.Lowered.tyEq 1000 (tyOf r.tuples S) (lowTy L.τs L.μ T)
+  let sortOf (T : Ty) : Option SmtType := sortOf r sorts 20 (lowTy L.τs L.μ T)
   let added := missing.zipIdx.mapM fun ((f, θ), i) => match lookup_fun R.funs f with
     | .Ok (.FunDef _ tps _ pts ret _) => do
       let at' (T : Ty) : Ty := erase (Inox.Simplified.substTy (tps.zip θ) T)
@@ -98,7 +134,8 @@ def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) (all : Bool) : Opt
       pure (h, f, θ, "call$" ++ h, As.foldr SmtType.FunType B)
     | _ => none
   added.map fun added =>
-    ({ r with fns := { r.fns with calls := added.map fun (_, _, _, g, T) => (g.toList.map Char.toNat, T) } },
+    let calls := added.map fun (_, _, _, g, T) => (g.toList.map Char.toNat, T)
+    ({ r with fns := { r.fns with calls := r.fns.calls ++ calls } },
      { L with
         φ := L.φ ++ added.map fun (h, _, _, g, _) => (h, g)
         fi := L.fi ++ added.filterMap fun (h, f, θ, _) => if θ.isEmpty then none else some (h, f)
@@ -117,5 +154,42 @@ theorem Link.withCalls_same {R : InputRead} {r r' : TermSteps} {L L' : Link}
   · obtain ⟨_, -, h⟩ := Option.map_eq_some_iff.mp h
     cases h
     exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+
+/-- The equivalences of the quotients of the certificate that its steps call and that neither its query nor its
+equations mention, with their sorts: the solver compares two values of a quotient by a call that it needn't
+unfold. -/
+def factEqvs (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : List (SmtEval.native_String × SmtType) :=
+  let source := Input.sectionOf certificate "source-symbols"
+  let eqvs := (Input.sectionOf certificate "source-definitions").filterMap fun
+    | .expr [.atom "datatype-equality", _, .atom f] => source.findSome? fun
+      | .expr (.atom g :: _ :: .atom i :: _) => if f == g then some i else none
+      | _ => none
+    | _ => none
+  if eqvs.isEmpty then [] else
+  let gs := (Input.sectionOf certificate "solver-symbols").filterMap fun
+    | .expr (.atom g :: .atom "function" :: .atom i :: _) => if eqvs.contains i then some g else none
+    | _ => none
+  let known := (freeSigs r).map (·.name) ++ (sigsOf r.equations).map (·.name)
+  ((namedTerms checked gs).flatMap fun (_, t) =>
+    heads (__eo_to_smt t) ++ consts (__eo_to_smt t)).eraseDups.filter fun h => !known.contains (idOf h.1)
+
+/-- The steps `r`, and these with the functions of `factEqvs` among the functions of the query, where there
+are some. Only the steps with them have the clauses about the equivalences, and the link has to lower the
+bodies of these. -/
+def withFactEqvs (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : List TermSteps :=
+  r :: match factEqvs certificate checked r with
+    | [] => []
+    | hs => [{ r with fns := { r.fns with calls := r.fns.calls ++ hs } }]
+
+/-- The functions that are added don't change what Logos reads of the certificate. -/
+theorem withFactEqvs_same {certificate : Logos.Sexp} {checked : Checked} {r r' : TermSteps}
+    (h : r' ∈ withFactEqvs certificate checked r) : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  unfold withFactEqvs at h
+  rcases List.mem_cons.mp h with rfl | h
+  · exact ⟨rfl, rfl⟩
+  · split at h
+    · cases h
+    · cases List.mem_singleton.mp h
+      exact ⟨rfl, rfl⟩
 
 end Inox.Joined
