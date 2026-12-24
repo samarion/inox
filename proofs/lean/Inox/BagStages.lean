@@ -384,7 +384,7 @@ variable {κ : Nat → Kind}
 where the sorts with an equality compare the values of each stage with an equivalence, alike in both
 programs (`hq`). -/
 theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWrap N eq P)
-    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2)
+    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
@@ -400,7 +400,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
   induction n with
   | zero =>
     refine ⟨{
-      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
+      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, counts := hCK
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, quot := hq 0
       keyS := fun i _ => ?_, keyT := fun _ _ _ _ a _ h => absurd h (fun ⟨_, h⟩ => h)
       key := fun i _ => ⟨fun _ _ _ _ h => h.elim⟩
@@ -426,7 +426,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
         obtain ⟨m, _, h⟩ := at0 N0 i hi a a' b b' _ ha hb (hN0 N0 (Int.le_refl _))
         exact ⟨m.toNat, fun f hf => h f (by omega)⟩⟩
     refine ⟨{
-      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
+      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, counts := hCK
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, quot := hq (n + 1)
       keyS := keyS, keyT := keyT, key := key
       flat := fun i hfo hi a a' b b' ha hb fuel r he => by
