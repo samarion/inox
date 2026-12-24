@@ -53,10 +53,10 @@ theorem detC_false_of_not_tcva {A : Ask} {P : Program} [AdmitsCaptured A O P] {t
   exact h (tcv_of_typed hO hTW v tenv T vars hT (open_type hTW ho))
 
 /-- Values that the answers that hold wherever determination doesn't say otherwise give types of
-`tcvTy` are of type-checked closures at the erased types. -/
-theorem tcvla_of_open_types {A : Ask} {P : Program} [AdmitsCaptured A O P] {tenv : List TypeBinding}
+`tcbTy` are of type-checked closures at the erased types. -/
+theorem tcvla_of_open_types {A : Ask} {P : Program} [AdmitsCaptured A O P] [AdmitsBags A O P] {tenv : List TypeBinding}
     {vars : List Binding} : ∀ {vs : List Value} {Ts : List Ty},
-    tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all (Intended.resolveA tenv Ts)) = true →
+    tcbTys (pCs P) (pSs P) (erase_all (Intended.resolveA tenv Ts)) = true →
     openAns O (.have_types P (.Env tenv vars) vs Ts) = true →
     TCVLA A P (erase_all (Intended.resolveA tenv Ts)) vs
   | vs, Ts, hT, h => by
@@ -72,16 +72,16 @@ theorem tcvla_of_open_types {A : Ask} {P : Program} [AdmitsCaptured A O P] {tenv
       | cons T Ts =>
         simp only [Oracle.rhsWith, Bool.and_eq_true] at h
         rw [Intended.resolveA] at hT ⊢
-        simp only [erase_all, tcvTys, Bool.and_eq_true] at hT ⊢
+        simp only [erase_all, tcbTys, Bool.and_eq_true] at hT ⊢
         refine .cons ?_ (tcvla_of_open_types hT.2 h.2)
         obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-        exact tcv_of_typed hO hTW v tenv T vars hT.1 (open_type hTW h.1)
+        exact tcb_of_typed hO hTW v tenv T vars hT.1 (open_type hTW h.1)
 
-/-- Typings of values at types of `tcvTy`, of which one isn't of type-checked closures at its
+/-- Typings of values at types of `tcbTy`, of which one isn't of type-checked closures at its
 erased type, are determined `false`. -/
-theorem detC_false_of_not_tcvla {A : Ask} {P : Program} [AdmitsCaptured A O P]
+theorem detC_false_of_not_tcvla {A : Ask} {P : Program} [AdmitsCaptured A O P] [AdmitsBags A O P]
     {tenv : List TypeBinding} {vars : List Binding} {vs : List Value} {Ts : List Ty}
-    (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all (Intended.resolveA tenv Ts)) = true)
+    (hT : tcbTys (pCs P) (pSs P) (erase_all (Intended.resolveA tenv Ts)) = true)
     (h : ¬TCVLA A P (erase_all (Intended.resolveA tenv Ts)) vs) :
     O.DetC QEquiv.SQ (.have_types P (.Env tenv vars) vs Ts) false := by
   refine Classical.byContradiction fun hn => ?_
@@ -195,9 +195,10 @@ theorem bothFalse_has_type [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
 
 /-- `bothFalse_has_type` for the typings of lists of values. -/
 theorem bothFalse_have_types [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
-    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] {tenv : List TypeBinding}
+    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] [AdmitsBags A O (.Program fs cs ss is eq ft)]
+    [AdmitsBags A' O (.Program fs cs ss is' eq ft)] {tenv : List TypeBinding}
     {vars : List Binding} {vs : List Value} {Ts : List Ty}
-    (hT : tcvTys ss (tcvSorts cs ss) (erase_all (Intended.resolveA tenv Ts)) = true)
+    (hT : tcbTys cs ss (erase_all (Intended.resolveA tenv Ts)) = true)
     (h : ¬TCVLA A (.Program fs cs ss is eq ft) (erase_all (Intended.resolveA tenv Ts)) vs) :
     BothFalse O QEquiv.SQ (Question.setProgram (.Program fs cs ss is' eq ft))
       (.have_types (.Program fs cs ss is eq ft) (.Env tenv vars) vs Ts) := by

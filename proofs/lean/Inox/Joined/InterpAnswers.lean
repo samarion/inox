@@ -40,6 +40,16 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
+/-- First-order types and bags of first-order elements. -/
+def cgTy (ss : List ADTSort) (E : List Id) : Ty → Bool
+  | .BagType T => foTy ss E T
+  | T => foTy ss E T
+
+/-- `cgTy` of each type. -/
+def cgTys (ss : List ADTSort) (E : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => cgTy ss E T && cgTys ss E Ts
+
 section
 variable (O : Oracle) (P P' : Program) (A : Ask)
 
@@ -63,10 +73,11 @@ def primTy : Ty → Bool
   | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | _ => false
 
-/-- The function types from `E` to `U` whose values the class compares: of first-order arguments
-and results, which the semantics compares without answers or applications. -/
+/-- The function types from `E` to `U` whose values the class compares: of first-order arguments,
+or bags of first-order elements, and first-order results, which the semantics compares without
+answers or applications. -/
 def CongTy (E : List Ty) (U : Ty) : Prop :=
-  foTys (pSs P) (foSorts (pCs P) (pSs P)) E = true ∧ foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true
+  cgTys (pSs P) (foSorts (pCs P) (pSs P)) E = true ∧ foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true
 
 mutual
 /-- The expressions whose truth in `env` the class asks: they evaluate alike, to Booleans or to
@@ -145,7 +156,7 @@ inductive ParamsC : Env → List Param → Prop where
 `tcvTy`, and typings of arguments and results, and at the erased types, in the class. -/
 inductive FnC : Env → List Ty → Ty → Prop where
   | mk {env : Env} {ts : List Ty} {t : Ty} (hts : TyCs env ts) (ht : TyC env t)
-      (hE : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all (Intended.resolveA (env_types env) ts)) = true)
+      (hE : tcbTys (pCs P) (pSs P) (erase_all (Intended.resolveA (env_types env) ts)) = true)
       (hts0 : TyCs (.Env [] (env_vars env)) (erase_all (Intended.resolveA (env_types env) ts)))
       (ht0 : TyC (.Env [] (env_vars env)) (erase (Intended.resolveT (env_types env) t))) :
       FnC env ts t
@@ -172,13 +183,12 @@ def Asks : Question → Prop
   | .function_has_type Q env f ts t => Q = P ∧ FnC O P P' A env ts t ∧
       TCVA A P (erase (Intended.resolveT (env_types env) (.FunctionType ts t))) f
   | .function_terminates Q env f ts => Q = P ∧ TyCs O P P' A env ts ∧
-      tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all (Intended.resolveA (env_types env) ts)) = true ∧
+      tcbTys (pCs P) (pSs P) (erase_all (Intended.resolveA (env_types env) ts)) = true ∧
       ∃ U, TCVA A P (.FunctionType (erase_all (Intended.resolveA (env_types env) ts)) U) f
   | .congruent Q f => Q = P ∧ ∃ ps b cenv U, f = .ClosureV ps b cenv ∧
       CongTy P (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) U ∧
       TyCs O P P' A (.Env [] []) (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) ∧
-      tcvTys (pSs P) (tcvSorts (pCs P) (pSs P))
-        (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true ∧
+      tcbTys (pCs P) (pSs P) (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true ∧
       TCVA A P (.FunctionType (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) U) f
   | _ => False
 
