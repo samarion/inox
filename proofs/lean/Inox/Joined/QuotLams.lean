@@ -158,12 +158,12 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
       refine ⟨_, hT, ?_⟩
       have hk := lamKind_plain (L := L) (R := R) (c := c) hgN
       rw [hk] at hH hV
-      rw [vk_primLike_eq (argK_plain hpl) hV]
+      rw [vk_plain_eq hpl hV]
       rw [dec_plain (O := O) (cd := linkCd O R.program) hgN hpl (hk ▸ hH)]
       obtain ⟨hb, hpr, -, -⟩ := has_plain hpl hH
       have hc : CVal O R.program (erase (L.ltTy c p.1)) w := by
         rw [capPlain_erase hpl]
-        exact val_fo (by rcases capPlain_cases hpl with he | he | he | he | ⟨wd, he⟩ <;> rw [he] <;>
+        exact val_fo (by rcases capPlain_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;>
           simp [FoTy, foTy]) (.base hb)
       exact ⟨.step (cstep_self hc.selfT), .inl hpr⟩
     · -- a function value, passed as its code
