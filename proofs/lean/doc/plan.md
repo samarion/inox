@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 21:30 (Zurich).
+Last update: December 24, 2026, 21:55 (Zurich).
 
 ## The goal
 
@@ -59,8 +59,9 @@ The proof has one statement and one pipeline.
 | `3faa6377c` | Passes, 6,023 modules, no `sorry` | 399 of 444 |
 | `823e319e7` (`proof-lines-merged`) | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) |
 
-`certify_sound_closed`, the theorem without assumptions on Logos, is only built by the workflow on GitHub.
-It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished.
+`certify_sound_closed`, the theorem without assumptions on Logos, passes at `82a8bcbb8` and `1f0d6f607`. Its
+check takes over three hours on GitHub, almost all of it for the proofs of Logos themselves. It is run again before a pull
+request, and when the version of Logos or the statement of the theorem changes, not at every merge.
 
 ## Next steps
 
@@ -76,6 +77,7 @@ It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished
 
 ## Changes
 
+- **December 24, 21:55.** The check of the closed theorem no longer runs at every merge.
 - **December 24, 21:30.** The files that the new batch touches check one by one up to the rules; the full build is
   running.
 - **December 24, 21:05.** The full build of `823e319e7` passes: `proof-lines-merged` moves to it. Three more
