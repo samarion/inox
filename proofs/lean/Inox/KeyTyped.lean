@@ -13,8 +13,8 @@ import all Inox.Semantics
 The values of a first-order kind that the bag encoding relates are values of each type of the kind
 (`KTyF`) that the program counts as finite (`rel_typed`), where the elements are values of their types
 and the constructors of the signature have fields of the kinds of the fields of the program
-(`KeysTyped`). Their values that are pairwise not equal are then no more than the count of the type
-(`Inox.ValueCount.keyBound_typed`), which gives the bound of `KeyMaps` (`KeysTyped.maps`).
+(`KindsTyped`). Their values that are pairwise not equal are then no more than the count of the type
+(`Inox.ValueCount.keyBound_typed`), which gives the bound of `KeyMaps` (`KindsTyped.maps`).
 -/
 
 namespace Inox.Encoded
@@ -140,20 +140,23 @@ end
 /-- What the bound on the keys of maps asks of a signature `S` whose types of keys are those of `KTy`
 (`KeysK`): the types of the elements are of their kinds, and the constructors of `S` have fields of the
 kinds of the fields of the program, at the types of the kinds of their sorts. -/
-structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (T0 TF : Nat → Ty) (S : Sig)
+structure KindsTyped (ss : List ADTSort) (cs : List Constructor) (T0 TF : Nat → Ty) (S : Sig)
     (ar : Id → Option Nat) (kf : Nat → Bool) : Prop where
   keys : KeysK S ar kf
   /-- The erased types of the elements that key types hold. -/
   tys : ∀ i, kf i = true → TF i = erase (T0 i)
   elems : ∀ i, kf i = true → foK (S.elemKind i) = true →
     KTyF ar S.paramKind TF (S.elemKind i) (TF i)
-  ctors : ∀ c s fs, S.ctors c = some (s, fs) → ∀ (ts : List Ty) n tparams inv,
+  ctors : ∀ c s fs, S.ctors c = some (s, fs) →
+    (∃ A, S.fo A ∧ foKinds A (fs.map Prod.snd) = true) → ∀ (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → ar s = some ts.length →
     KTysF ar S.paramKind TF (List.replicate ts.length S.paramKind) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
       KTysF ar S.paramKind TF (fs.map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs')))
-  pctors : ∀ c s fs, S.pctors c = some (s, fs) → ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
+  pctors : ∀ c s fs, S.pctors c = some (s, fs) →
+    (∃ A, S.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
+    ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → ar s = some ts.length → foKs ks = true →
     KTysF ar S.paramKind TF (ks.take ts.length) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
@@ -163,7 +166,7 @@ structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (T0 TF : Nat →
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {ar : Id → Option Nat}
-  {ss : List ADTSort} {cs : List Constructor} {kf : Nat → Bool} {TF : Nat → Ty} (hK : KeysTyped ss cs T0 TF S ar kf)
+  {ss : List ADTSort} {cs : List Constructor} {kf : Nat → Bool} {TF : Nat → Ty} (hK : KindsTyped ss cs T0 TF S ar kf)
   (hR : ∀ i v v', R i v v' → ∀ j m, count_upto ss cs j 1 (TF i) = some m →
     ValueCount.Typed ss cs (TF i) v)
 include hK hR
@@ -192,53 +195,58 @@ private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (h : c.has v = true
 
 /-- The values of a first-order kind that the encoding relates are values of each type of the kind
 that the program counts as finite, where those of the elements are. -/
-theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
-    ∀ {t : Ty}, KTyF ar S.paramKind TF k t → erase t = t →
+theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
+    (h : Rel O P N R E T0 S k v v') : foKind A k = true → ∀ {t : Ty}, KTyF ar S.paramKind TF k t → erase t = t →
       ∀ {j m : Int}, count_upto ss cs j 1 t = some m → ValueCount.Typed ss cs t v := by
   induction h with
-  | elem i v v' h => intro t ht _ j m hm; cases ht; exact hR i v v' h j m hm
-  | int n => intro t ht _ j m hm; cases ht; rw [count_int] at hm; cases hm
-  | bool b => intro t ht _ j m hm; cases ht; exact .prim rfl rfl
-  | bag => intro t ht _ j m hm; cases ht; rw [count_bag] at hm; cases hm
-  | tupleNil => intro t ht _ j m hm; cases ht with | tuple h => cases h; exact .tuple .nil
+  | elem i v v' h => intro hfo t ht _ j m hm; cases ht; exact hR i v v' h j m hm
+  | int n => intro hfo t ht _ j m hm; cases ht; rw [count_int] at hm; cases hm
+  | bool b => intro hfo t ht _ j m hm; cases ht; exact .prim rfl rfl
+  | bag => intro hfo t ht _ j m hm; cases ht; rw [count_bag] at hm; cases hm
+  | tupleNil => intro hfo t ht _ j m hm; cases ht with | tuple h => cases h; exact .tuple .nil
   | tupleCons _ _ ih ihr =>
-    intro t ht he j m hm
+    intro hfo t ht he j m hm
     cases ht with
     | tuple h =>
       cases h with
       | cons h1 hs =>
+        simp only [foKind, foKinds, Bool.and_eq_true] at hfo
         simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
         rw [count_tuple] at hm
         obtain ⟨⟨_, h1m⟩, ⟨_, hsm⟩⟩ := count_cons hm
-        refine .tuple (.cons (ih h1 he.1 h1m) (typed_tuple (ihr (.tuple hs) ?_ (by rw [count_tuple]; exact hsm))))
+        refine .tuple (.cons (ih hfo.1 h1 he.1 h1m) (typed_tuple (ihr hfo.2 (.tuple hs) ?_ (by rw [count_tuple]; exact hsm))))
         simp only [erase, he.2]
   | adt hc hr _ ih =>
-    intro t ht he j m hm
+    intro hfo t ht he j m hm
     cases ht with
     | adt ha h =>
       obtain ⟨n, tparams, inv, hs, hcs⟩ := count_adt hm
-      obtain ⟨c', fs', hl, hf⟩ := hK.ctors _ _ _ hc _ n tparams inv hs ha h
+      have hff := (hA.1 _ _ _ hc hfo).1
+      obtain ⟨c', fs', hl, hf⟩ := hK.ctors _ _ _ hc ⟨A, hA, hff⟩ _ n tparams inv hs ha h
       obtain ⟨_, hfm⟩ := count_ctors_mem hcs (lookup_ctor_mem' hl)
-      exact .adt hl hs (typed_tuple (ih (.tuple hf) (by simp only [erase, erase_all_erase_all])
+      exact .adt hl hs (typed_tuple (ih hff (.tuple hf) (by simp only [erase, erase_all_erase_all])
         (by rw [count_tuple]; exact hfm)))
-  | closure => intro t ht; cases ht
-  | const => intro t ht; cases ht
-  | prim c v h => intro t ht _ j m hm; cases ht with | prim => exact prim_typed h hm
-  | other => intro t ht _ j m hm; cases ht; rw [count_upto.eq_def] at hm; cases hm
+  | closure => intro hfo t ht; cases ht
+  | const => intro hfo t ht; cases ht
+  | prim c v h => intro hfo t ht _ j m hm; cases ht with | prim => exact prim_typed h hm
+  | other => intro hfo t ht _ j m hm; cases ht; rw [count_upto.eq_def] at hm; cases hm
   | app hc hr _ _ ih =>
-    intro t ht he j m hm
+    intro hfo t ht he j m hm
     cases ht with
-    | app ha hfo h =>
+    | app ha hks h =>
       obtain ⟨n, tparams, inv, hs, hcs⟩ := count_adt hm
-      obtain ⟨c', fs', hl, hf⟩ := hK.pctors _ _ _ hc _ _ n tparams inv hs ha hfo h
+      simp only [foKind, Bool.and_eq_true] at hfo
+      have hff := (hA.2 _ _ _ hc hfo.1).1
+      obtain ⟨c', fs', hl, hf⟩ := hK.pctors _ _ _ hc ⟨A, hA, hff⟩ _ _ n tparams inv hs ha hks h
       obtain ⟨_, hfm⟩ := count_ctors_mem hcs (lookup_ctor_mem' hl)
-      exact .adt hl hs (typed_tuple (ih (.tuple hf) (by simp only [erase, erase_all_erase_all])
+      exact .adt hl hs (typed_tuple (ih (by simp only [foKind, substFields_snd]; exact foKinds_subst hfo.2 _ hff) (.tuple hf) (by simp only [erase, erase_all_erase_all])
         (by rw [count_tuple]; exact hfm)))
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ hkk ihk ihw ihd =>
-    intro t ht he j m hm
+    intro hfo t ht he j m hm
     cases ht with
     | map h1 h2 =>
       rename_i kk kv t1 t2
+      simp only [foKind, Bool.and_eq_true] at hfo
       simp only [erase, Ty.MapType.injEq] at he
       obtain ⟨⟨_, h1m⟩, ⟨_, h2m⟩⟩ := count_map hm
       have hE : ∀ i T, (T = T0 i ∧ kf i = true) → foK (S.elemKind i) = true →
@@ -247,37 +255,37 @@ theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
       have hE' : ∀ i T, (T = T0 i ∧ kf i = true) → erase T = TF i :=
         fun _ _ ⟨h, hf⟩ => h ▸ (hK.tys _ hf).symm
       have hkt := KTy.fo hE hE' ((hK.keys _ _ _).1 hkk) (KTyF.foK h1)
-      refine .map (fun c => ?_) (fun x y hx => ?_) (fun x y hx => ?_) (ihd h2 he.2 h2m)
+      refine .map (fun c => ?_) (fun x y hx => ?_) (fun x y hx => ?_) (ihd hfo.2 h2 he.2 h2m)
       · have := KTyF.count (ss := ss) (cs := cs) hkt h1 (unfold_count ss + 1) c
         rwa [erase_erase, erase_erase, he.1] at this
       · obtain ⟨⟨x', y'⟩, hb⟩ := mem_zip_of hx hl
-        exact ihk _ _ _ _ hb h1 he.1 h1m
+        exact ihk _ _ _ _ hb hfo.1 h1 he.1 h1m
       · obtain ⟨⟨x', y'⟩, hb⟩ := mem_zip_of hx hl
-        exact ihw _ _ _ _ hb h2 he.2 h2m
+        exact ihw _ _ _ _ hb hfo.2 h2 he.2 h2m
   | set t t' xs xs' hl _ _ ih =>
-    intro u ht he j m hm
+    intro hfo u ht he j m hm
     cases ht with
     | set h =>
       simp only [erase, Ty.SetType.injEq] at he
       obtain ⟨_, hum⟩ := count_set hm
       refine .set fun x hx => ?_
       obtain ⟨x', hb⟩ := mem_zip_of hx hl
-      exact ih x x' hb h he hum
-  | prop => intro t ht; cases ht
+      exact ih x x' hb hfo h he hum
+  | prop => intro hfo t ht; cases ht
 
 /-- The keys of maps of each first-order kind are no more than the count of each type of the kind,
 where the program counts it as finite. -/
-theorem KeysTyped.bound (hO : O.Sound) {fs is fe ft} (hS : ValueCount.SortsInhabited ss cs) :
+theorem KindsTyped.bound (hO : O.Sound) {fs is fe ft} (hS : ValueCount.SortsInhabited ss cs) :
     ∀ kk, Fo S kk → ∀ t, KTyF ar S.paramKind TF kk t → erase t = t →
       keysInf (.Program fs cs ss is fe ft) t = true ∨
         KeyBound O (.Program fs cs ss is fe ft) (Dom (Rel O P N R E T0 S kk)) t := by
-  intro kk _ t ht he
+  intro kk ⟨A, hA, hk, _⟩ t ht he
   cases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
   | none => exact .inl (by simp [keysInf, hc])
   | some m =>
     refine .inr (ValueCount.keyBound_typed hO hS (fun v ⟨_, hv⟩ => ?_) hc)
     rw [he] at hc ⊢
-    exact rel_typed hK hR hv ht he hc
+    exact rel_typed hK hR hA hv hk ht he hc
 end
 
 end Inox.Encoded

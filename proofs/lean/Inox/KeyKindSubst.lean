@@ -223,4 +223,44 @@ theorem keyOkKs_subst_zip {K : EncCfg} {ar : Id → Option Nat} {pk : Kind} {tp 
   · rename_i u hu; exact hus u (ctx_type_zip_mem_K hu)
   · simpa only [keyOkK] using htp a ha
 
+section
+variable {K K' : EncCfg} {ar : Id → Option Nat} {pk pk' : Kind} {tp : Id → Bool} (hg : K.gen = K'.gen)
+  (hpk : foK pk = false)
+include hg hpk
+
+set_option linter.unusedSectionVars false in
+mutual
+/-- Where `pk` has functions, `keyOkK` asks no type arguments of the sorts whose kinds don't hold them, so it
+holds at any configuration with the same sorts with type parameters and at any kind of type parameters. -/
+theorem keyOkK_of_nonFo : ∀ {t : Ty}, keyOkK K ar pk tp t = true → keyOkK K' ar pk' tp t = true
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _
+  | .BagType _, _ | .FunctionType _ _, _ | .PiType _ _, _ => by simp [keyOkK]
+  | .TypeParameter _, h => by simpa only [keyOkK] using h
+  | .TupleType ts, h => by simp only [keyOkK] at h ⊢; exact keyOkKs_of_nonFo h
+  | .SetType t, h => by simp only [keyOkK] at h ⊢; exact keyOkK_of_nonFo h
+  | .RefinementType _ t _, h => by simp only [keyOkK] at h ⊢; exact keyOkK_of_nonFo h
+  | .MapType k v, h => by
+    simp only [keyOkK, Bool.and_eq_true] at h ⊢; exact ⟨keyOkK_of_nonFo h.1, keyOkK_of_nonFo h.2⟩
+  | .SigmaType ps t, h => by
+    simp only [keyOkK, Bool.and_eq_true] at h ⊢; exact ⟨keyOkKP_of_nonFo h.1, keyOkK_of_nonFo h.2⟩
+  | .ADTType s ts, h => by
+    simp only [keyOkK, Bool.and_eq_true] at h ⊢
+    refine ⟨h.1, ?_⟩
+    rw [← hg]
+    by_cases hs : K.gen s
+    · simp only [hs, ↓reduceIte] at h ⊢; exact keyOkKs_of_nonFo h.2
+    · simp only [hs, Bool.false_eq_true, ↓reduceIte, hpk, Bool.false_and, Bool.or_false] at h ⊢
+      simp only [h.2, Bool.true_or]
+theorem keyOkKs_of_nonFo : ∀ {ts : List Ty}, keyOkKs K ar pk tp ts = true → keyOkKs K' ar pk' tp ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [keyOkKs, Bool.and_eq_true] at h ⊢; exact ⟨keyOkK_of_nonFo h.1, keyOkKs_of_nonFo h.2⟩
+theorem keyOkKP_of_nonFo : ∀ {ps : List Param}, keyOkKP K ar pk tp ps = true → keyOkKP K' ar pk' tp ps = true
+  | [], _ => rfl
+  | .Param _ t :: ps, h => by
+    simp only [keyOkKP, Bool.and_eq_true] at h ⊢; exact ⟨keyOkK_of_nonFo h.1, keyOkKP_of_nonFo h.2⟩
+end
+end
+
 end Inox.Encoded
