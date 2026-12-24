@@ -79,13 +79,14 @@ theorem resBag_back {A A' : Ty} {i : Nat} {k : Kind} (h : RefArg S N Te D [] A A
     fun x n hm => ⟨(hel x n hm).1, ?_⟩, hd⟩
   obtain ⟨x'', hx⟩ := canon_key hxs hm
   obtain ⟨d, m⟩ := henc.2 x x'' hx
-  rw [mult_mem (hB.keyS i) hxs hm] at m
+  rw [mult_mem (hB.keyS i hk.2) hxs hm] at m
   obtain ⟨key, hkey, hq⟩ := mult_pos_key m hto (hel x n hm).1 sh
   have t1 := baseRef_eq hO hT hb d key x'' (shape_keys sh key hkey) (hq d (Int.le_refl _))
   have hx' : Rel O P N R E T0 S k x x'' := by
-    rcases hk with rfl | rfl
+    have hfo := hk.2
+    rcases hk.1 with rfl | rfl
     · exact .elem i x x'' hx
-    · exact hB.relK i x x'' hx
+    · exact hB.relK i hfo x x'' hx
   exact h.back_base hB hT hT0 hb vars [] (.nil vars []) x x'' hx' (hel x n hm).2 t1
 
 end

@@ -432,38 +432,39 @@ elements in `T0`, and its entries are distinct and of positive multiplicities, a
 signature that fits the program (`Fit`) and type bindings that relate (`TysAt`); and propositions,
 the values of quantifiers, relate. Values of type parameters relate to themselves at their kinds.
 
-### Quantifiers over functions next to bags ([`FnApply.lean`](../Inox/FnApply.lean), [`FnAdmit.lean`](../Inox/FnAdmit.lean), [`BagInput/Functions.lean`](../Inox/BagInput/Functions.lean))
+### Quantifiers over functions next to bags ([`FnApply.lean`](../Inox/FnApply.lean), [`FnAdmit.lean`](../Inox/FnAdmit.lean), [`BagInput/QuantFns.lean`](../Inox/BagInput/QuantFns.lean))
 
 A quantifier over functions ranges over the closures that the oracle admits (`Oracle.admits`), and
 those of the encoded program are more than the encodings of functions of the input. So the solution of
 the encoded input is one for another oracle, `encOracle`: at what the encoder makes of a type of
-functions that quantifiers range over (`Coverage.fnKinds`), it admits the closures equivalent to an
-encoding of a typed function of the input (`EncodesFn`), and it answers all else as the given
+functions that quantifiers range over or that functions take (`exactFns`), it admits the closures equivalent
+to an encoding of a typed function of the input (`EncodesFn`), and it answers all else as the given
 oracle does.
 
 - `encOracle` has the laws of the oracle (`encOracle_sound`, `encOracle_answered`,
   `encOracle_respects`, `encOracle_extCoherent`), and a solution of the input stays one, because the
   truth of a constraint only reads the answers about its own program ([`AnswersAt.lean`](../Inox/AnswersAt.lean)).
-- `Coverage.oneWay` relates the functions of these types in both directions, given that each function
-  of the input has an encoding that checks (`FnsForward`) and that the encoded functions take
+- `oneWay_of` relates the values of the types that quantifiers range over in both directions, given that
+  each function of the input has an encoding that checks (`FnsForward`) and that the encoded functions take
   typed arguments to typed results (`Keeps`). They relate up to the names of the variables of closures
-  (`RelE`). `fnsCheck` decides the shape of the types, and a function of the encoded program
+  (`RelE`). `fnsWayCheck` decides the shape of the types, and a function of the encoded program
   that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)).
-- `solution_fns` gives the solution of the encoded input. The certificate then refutes the encoded
-  input for each oracle that admits the closures of its lambdas; `lambda_back`
-  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.
-
-`checkFns` ([`BagInput/CheckFns.lean`](../Inox/BagInput/CheckFns.lean)) decides `FnsForward` from the
-certificate. The certificate check doesn't use it yet: it needs the refutation of the encoded input for
-oracles that don't admit every closure.
+- A function of the input is of a type of functions where its encoding is of the encoded type (`fn_back` in
+  [`FnBack.lean`](../Inox/FnBack.lean)), and `fnTy_admits` ([`FnTyAdmits.lean`](../Inox/FnTyAdmits.lean)) gives
+  by induction on the types that functions may take functions, which take functions in turn.
+- The certificate refutes the encoded input for each oracle that admits the closures of its lambdas.
+  `varOracle_admitsLams` ([`BagInput/ExactLams.lean`](../Inox/BagInput/ExactLams.lean)) says that `varOracle`
+  does, as each of these closures relates to one of a lambda of the input
+  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)). `exactLamsCheck` decides what it takes of the lambdas.
 
 ### Variables that hold functions next to bags ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean), [`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean))
 
-Where no quantifier ranges over functions, only the functions that the variables of a solution
-hold need encodings, in one direction: `VarsFwd` says that each value of the type of a variable has one.
+Where no quantifier ranges over functions and no function takes any, only the functions that the variables of a
+solution hold need encodings, in one direction: `VarsFwd` says that each value of the type of a variable has one.
 These types are functions of first-order arguments, tuples, sets and maps of these whose types mention no bags,
-and datatypes that hold such functions, recursive ones included (`PosTy`, `foPosTyCheck`). No oracle is restricted then: `varOracle` admits every closure of the
-encoded program.
+and datatypes that hold such functions, recursive ones included (`PosTy`, `foPosTyCheck`). No oracle is restricted
+then (`exactFns` is empty): `varOracle` admits every closure of the encoded program. Where functions take functions,
+`varOracle` is the restricted oracle of the previous section.
 
 A function may give values of a datatype that holds functions, also of the one that holds the function, such as
 a stream with a function for its tail (`dataSorts_pos` in [`DataResults.lean`](../Inox/DataResults.lean)).
@@ -474,6 +475,38 @@ the depth at which the semantics compares them. `dataSorts` are the datatypes of
 Two encodings of a set may hold distinct elements where the set of the input holds them once, so the elements
 of the encoded set are distinct only because equality gives the same answer on related values, functions
 included (`distinct_rel` in [`CollPos.lean`](../Inox/CollPos.lean)).
+
+**Datatypes that functions take.** A function may take values of a datatype that holds functions, such as
+`Box[T](f : T → T)`. `SortsArg` ([`FnSortsArg.lean`](../Inox/FnSortsArg.lean)) is what the proofs take of such a
+datatype: its values and their encodings correspond in both directions, are the same where these are, with the same
+answers, and its typing is determined. `argSorts_of` ([`BagInput/ArgSorts.lean`](../Inox/BagInput/ArgSorts.lean))
+shows it of the datatypes that `argInsts` finds, one layer after the other, as the functions in their fields may take
+values of others. Invariants and predicates on the fields are allowed.
+
+**Refined types.** The types of variables, of what quantifiers range over, and of the parameters and results of
+functions may have refinements at any depth, dependent types of functions and of tuples included (`RefTy` in
+[`RefTypes.lean`](../Inox/RefTypes.lean)):
+
+- a value of such a type has an encoding (`refTy_enc` in [`RefColl.lean`](../Inox/RefColl.lean)), which is what
+  variables need, and the values correspond in both directions (`refTy_det` in
+  [`RefTyDet.lean`](../Inox/RefTyDet.lean)), which is what quantifiers need. `RefEnc` and `RefDet` state the two;
+- a function whose parameters are refined may be of no type without the refinements, so its typing follows from that
+  of its encoding (`ref_fn_back`, `ref_pi_back` in [`RefBack.lean`](../Inox/RefBack.lean));
+- the coverage takes the predicates of these types with their encodings from the certificate (`refPreds`), and
+  the encoded constraints assume them of the variables (`varRefs` in [`VarRefs.lean`](../Inox/VarRefs.lean));
+- datatypes may be at type arguments with refinements, such as `List[{x : Int | 0 < x}]`. Those without functions
+  are typed at the wider type arguments too (`adt_mono` in [`RefMono.lean`](../Inox/RefMono.lean)): `refInsts`
+  finds them, and takes an invariant whose truth depends only on the type arguments without their
+  refinements. Those that hold functions may be of no wider type (`fnInsts_enc`, `fnInsts_det` in
+  [`FnInsts.lean`](../Inox/FnInsts.lean)): `encInsts` and `detInsts` find these. Datatypes may be mutually
+  recursive;
+- a tree that encodes a bag may keep keys of multiplicity 0, which needn't satisfy the refinement of the elements.
+  The values of the input have tidy encodings, without such keys (`Tidy` in [`Tidy.lean`](../Inox/Tidy.lean)), and a
+  bag whose encoding is typed is of its refined type (`resBag_back` in [`ResBag.lean`](../Inox/ResBag.lean)). A
+  function that gives bags of refined elements may compute trees with such keys, so variables that are such
+  functions aren't covered yet.
+
+The checks:
 
 - `checkVars` decides from the certificate that the definitions and the lambdas of the input have
   encodings that type check, that the types of the values of the elements of bags are those of the
@@ -499,7 +532,9 @@ the certificate check doesn't use `varsOf`.
 
 **Limits.** Next to bags, these inputs are refused:
 
-- variables of functions that take functions, and of maps and sets of functions whose types mention bags;
+- variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
+- maps and sets of functions whose types mention bags, and bags of functions;
+- types of functions with refinements that mention type parameters, in the functions of the input that have some;
 - sorts with an equality of their own that have type parameters or function fields;
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order
   types (`mergeKeyTy` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets

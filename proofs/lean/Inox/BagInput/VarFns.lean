@@ -369,8 +369,8 @@ theorem refBagCheck_sound {C : Coverage} {Te : Types} {I : Insts} {A A' : Ty} {i
   obtain ⟨h1, ⟨j, T⟩, hm, hj, hT⟩ := h
   cases hj
   cases tyEq_eq hT
-  exact h1.elim (fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, .inl rfl, hm⟩)
-    fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, .inr rfl, hm⟩
+  exact h1.elim (fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, ⟨.inl rfl, rfl⟩, hm⟩)
+    fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, ⟨.inr rfl, rfl⟩, hm⟩
 
 /-- Whether the sort `s` at the type arguments `args`, encoded as `args'`, is one of `I`, as an argument (`a`), or also
 in the results of functions, where it has no bags of refined elements, whose trees would have to be tidy. -/

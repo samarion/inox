@@ -412,7 +412,7 @@ theorem sumTree_typed {A A' : Ty} {i : Nat}
   have hT := hB.typing
   obtain ⟨v'', t1, hr''⟩ := hA.fwd vars [] v hv
   cases hr with
-  | bag _ b xs c args _ henc _ _ hto =>
+  | bag _ b xs c args _ henc _ _ hto hfo =>
   simp only [Value.ADTV.injEq, List.cons.injEq] at he
   obtain ⟨-, -, rfl, -⟩ := he
   cases hr'' with
@@ -427,8 +427,8 @@ theorem sumTree_typed {A A' : Ty} {i : Nat}
   have keys : ∀ k' ∈ ks, O.has_type P (.Env [] []) k' A' = true := by
     intro k' hk
     obtain ⟨w, hwk⟩ := shape_keys sh k' hk
-    obtain ⟨D, hD⟩ := (hB.key i).eq w k' w k' hwk hwk
-    rw [(hB.keyS i).refl w ⟨k', hwk⟩] at hD
+    obtain ⟨D, hD⟩ := (hB.key i hfo).eq w k' w k' hwk hwk
+    rw [(hB.keyS i hfo).refl w ⟨k', hwk⟩] at hD
     obtain ⟨d1, m1⟩ := hm w k' hwk
     have pos := (sumTree_mult_pos m1 ht sh).2 k' hk D hD
     obtain ⟨d3, m3⟩ := henc2.2 w k' hwk
