@@ -266,15 +266,25 @@ theorem dropUndeclared_spec {C : Coverage} {Re : InputRead} (h : dropUndeclared 
     · exact h.2 e.1
   · cases hd
 
+/-- The encoded input declares the uninterpreted function `p.1` with type parameters at the type
+parameters of the input and at the encoding of its type there, without refinements. -/
+def genUnintOk (C : Coverage) (R0 : InputRead) (p : Id × List Id × Ty) : Bool :=
+  match unintTyAt R0 p.1 with
+  | some (xs, T) => xs == p.2.1 && isArrow T && tyEq p.2.2 (encTy C.names (erase T))
+  | none => false
+
 /-- Whether the uninterpreted functions of the encoded input are those of merges of maps, whose
-interpretations are typed, and the ones of the coverage, whose encodings are (`unintCallOk`), and the functions
-that drop the keys of multiplicity 0 aren't among them. -/
+interpretations are typed, and the ones of the coverage, whose encodings are (`unintCallOk`), or are the
+declarations of the input at the encodings of their types where they have type parameters (`genUnintOk`),
+and the functions that drop the keys of multiplicity 0 aren't among them. -/
 def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) : Bool :=
   Re.contracts.all (keepContract C R0 Re (some (resultBaseCheck C F))) && typesBelow C C.elems &&
     (unintsAtCheck C R0 && C.sig.unint.all fun u => u.2.1.isEmpty) &&
-    C.sig.unint.all (fun u => Re.unintTys.any fun p => p.1 == u.1 && p.2.1.isEmpty) &&
-    Re.unintTys.all (fun p => !p.2.1.isEmpty ||
+    C.sig.unint.all (fun u => Re.unintTys.any fun p => p.1 == u.1 &&
+      (p.2.1.isEmpty || (unintTParams C u.1).isSome)) &&
+    Re.unintTys.all (fun p => (!p.2.1.isEmpty ||
       C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C F R0 Re p.1 p.2.2) &&
+      ((unintTParams C p.1).isNone || genUnintOk C R0 p)) &&
     ((mergeInterps C.plain.sig Re).all (fun | .Interpretation _ tps _ _ _ _ => !tps.isEmpty) &&
       dropUndeclared C Re) &&
     mergesTypedCheck (mergeWideOf C R0) Re (mergeInterps C.plain.sig Re)
@@ -407,11 +417,45 @@ theorem unintInterpsCheck_unint (hck : unintInterpsCheck C F R0 Re = true) {f : 
     Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_iff] at hck
   obtain ⟨⟨⟨⟨⟨-, ha⟩, hu⟩, hp⟩, -⟩, -⟩ := hck
   have h1 := ha.2 _ hm
-  obtain ⟨⟨g, tp, T'⟩, hg, rfl, rfl⟩ := hu _ hm
+  have hnt : unintTParams C f = none :=
+    unintTParams_nil (fun e he => by simpa only [List.isEmpty_iff] using ha.2 e he) f
+  obtain ⟨⟨g, tp, T'⟩, hg, rfl, htp⟩ := hu _ hm
+  simp only [hnt, Option.isSome_none, Bool.false_eq_true, or_false] at htp
+  subst htp
   refine ⟨h1, T', hg, ?_⟩
-  rcases hp _ hg with h2 | h2
+  rcases (hp _ hg).1 with h2 | h2
   · simp at h2
   · exact h2.2
+
+/-- **The encoded input declares an uninterpreted function with type parameters** at the type
+parameters of the input and the encoding of its type there, without refinements, in each of its
+declarations, of which it has one. -/
+theorem genDecl_of (hck : unintInterpsCheck C F R0 Re = true) {f : Id} {tps : List Ty}
+    (hk : genKeep C R0 f tps = true) : ∃ xs T, unintTyAt R0 f = some (xs, T) ∧ xs ≠ [] ∧
+      xs.length = tps.length ∧ noBags C.names tps = true ∧ isArrow T = true ∧
+      (∀ tparams T', (f, tparams, T') ∈ Re.unintTys → tparams = xs ∧ T' = encTy C.names (erase T)) ∧
+      ∃ T', (f, xs, T') ∈ Re.unintTys := by
+  simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq,
+    Bool.or_eq_true] at hck
+  obtain ⟨⟨⟨⟨⟨-, -⟩, hu⟩, hp⟩, -⟩, -⟩ := hck
+  have hk' := hk
+  simp only [genKeep, Bool.and_eq_true, Option.isSome_iff_exists] at hk'
+  obtain ⟨⟨ys, hys⟩, hk'⟩ := hk'
+  split at hk'
+  on_goal 2 => cases hk'
+  next xs T hT =>
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, beq_iff_eq] at hk'
+  obtain ⟨⟨hxs, hlen⟩, hnb⟩ := hk'
+  have hall : ∀ tparams T', (f, tparams, T') ∈ Re.unintTys → tparams = xs ∧ T' = encTy C.names (erase T) ∧
+      isArrow T = true := fun tparams T' hm => by
+    have h := (hp _ hm).2
+    simp only [hys, Option.isNone_some, Bool.false_eq_true, false_or, genUnintOk, hT, Bool.and_eq_true,
+      beq_iff_eq] at h
+    exact ⟨h.1.1.symm, tyEq_eq h.2, h.1.2⟩
+  obtain ⟨e, he, rfl⟩ := unintTParams_mem hys
+  obtain ⟨⟨g, tparams, T'⟩, hm, rfl, -⟩ := hu _ he
+  obtain ⟨rfl, -, hA⟩ := hall _ _ hm
+  exact ⟨tparams, T, hT, hxs, hlen, hnb, hA, fun a b h => ⟨(hall a b h).1, (hall a b h).2.1⟩, _, hm⟩
 
 /-- The interpretations of the input that are typed are those that the encoder covers. -/
 theorem interpsEncodable_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
@@ -717,7 +761,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           rw [r0] at hp
           exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
-  · have h1 := hun _ hm
+  · have h1 := (hun _ hm).1
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,
       beq_iff_eq] at h1
     obtain ⟨⟨u, hu, rfl⟩, h1⟩ := h1
@@ -748,7 +792,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
       obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
       cases List.length_eq_zero_iff.1 hl
-      have h1 := hun _ hm
+      have h1 := (hun _ hm).1
       simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h1
       obtain ⟨T1, hT, hA, hA', hd, htf, hrt, har'⟩ := unintCallOk_spec h1.2
       obtain ⟨qs, _, _, c, hl0, hq, ⟨hgt, hp, hty, -, -⟩, hht, hrs⟩ :=
