@@ -420,7 +420,7 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
     · exact sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) h
     · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
       exact .of_step (.map hKfo (.inr (cmpTy_of_cmpK hc)) (by simp [FoTy, foTy, hnf])
-        (fun _ _ _ _ hA hx κ => cls_of_distinct hO hKfo hx hA.choose_spec κ)
+        (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hKfo hx hA.choose_spec κ)
         (sameTyR hqa V (fun W hW => hk W (by omega)) hv))
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h

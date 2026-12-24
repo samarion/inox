@@ -49,12 +49,12 @@ theorem perTy_of_kn : ∀ (T : Ty), Kn P T → perTy P T = true
     simp only [Kn, knTy] at h
     simp only [perTy]
     exact perTys_of_kn Ts h
-  | .ADTType _ _, h | .MapType _ _, h => by
+  | .ADTType _ _, h | .MapType _ _, h | .SetType _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
     simp only [perTy, sh_fo h.1, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .TypeParameter _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
     simp only [perTy]

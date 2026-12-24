@@ -110,6 +110,15 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
       have := List.sizeOf_lt_of_mem hm
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
       omega
+    | SetType T =>
+      obtain ⟨t, xs, rfl, hxs, -⟩ := tcv_set h
+      cases hx with
+      | prim hx => simp [IsPrim] at hx
+      | set hx =>
+      refine perS_set hp h fun y hy => perS_foV n y T ?_ (hx y hy) (perTy_rk_set hp hf).1 (hxs y hy)
+      have := List.sizeOf_lt_of_mem hy
+      simp only [Value.SetV.sizeOf_spec] at hn
+      omega
     | _ => simp only [perTy, hf, Bool.false_eq_true] at hp
 
 section
@@ -187,6 +196,15 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
         kA_per hT hq hC hcl n b B ?_ hk2 (hx2 a b hm) (h2 a b hm) hV
       have := List.sizeOf_lt_of_mem hm
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      omega
+    | @set A A' xs h he =>
+      obtain ⟨k', hk', rfl⟩ := Option.map_eq_some_iff.mp hk
+      cases hx with
+      | mset hx =>
+      simp only [erase] at hp hf ht ⊢
+      refine perS_set hp ht fun y hy => kA_per hT hq hC hcl n y A ?_ hk' (hx y hy) (h y hy) (perTy_rk_set hp hf).1
+      have := List.sizeOf_lt_of_mem hy
+      simp only [Value.SetV.sizeOf_spec] at hsz
       omega
     | @adt c s tps fs vs tparams inv eq hc hs hlen hvs vtps he =>
       simp only [kA] at hk
