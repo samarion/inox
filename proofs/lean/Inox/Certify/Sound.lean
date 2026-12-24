@@ -576,16 +576,13 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
     {R : InputRead} (h : (quotLinkedWhy certificate checked' r R).isSome = true)
     (is : List Interpretation) (hAL : O.AdmitsListed ({ R with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R with interps := is })
-    (hIP : InterpsPure ({ R with interps := is } : InputRead).program) (hA : InputRead.QuotientsAssumed O { R with interps := is }) :
-    ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
+    (hIP : InterpsPure ({ R with interps := is } : InputRead).program)
+    (hA : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
+      ({ R with interps := is } : InputRead).QuotientsOk O) :
+    ∀ vs, (Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
+      ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v) →
         ¬ InputSolution O { R with interps := is } vs := by
   intro vs hC hS
-  have hA : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
-      ({ R with interps := is } : InputRead).QuotientsOk O := by
-    unfold InputRead.QuotientsAssumed at hA; exact hA
-  have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
-      ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v := by
-    unfold InputRead.CongruentValues at hC; exact hC
   let _ : ByResults := ⟨false, []⟩
   unfold quotLinkedWhy at h
   split at h
@@ -619,6 +616,57 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
         hRsp vs hC hS
     · simp at h
   · simp at h
+
+/-- The arm of a reading of an input with quotients, or of the input that has the variables of the
+quantifiers that its constraints negate, under what the solver assumes of the quotients. -/
+theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
+    (hLL : ∀ P, LamsListed O P (genSig P)) {certificate : Logos.Sexp} {checked : Checked}
+    (hAccept : accept certificate = .ok checked) {r : TermSteps} {checked' : Checked}
+    (hassums : ∃ cmds, Eo.parseProof checked.proof = .ok (r.assums, cmds)) (htr : r.trusted = [])
+    {R : InputRead} (h : (quotNegWhy certificate checked' r R).isSome = true)
+    (is : List Interpretation) (hAL : O.AdmitsListed ({ R with interps := is } : InputRead).program)
+    (hfit : InputRead.SigsFit { R with interps := is })
+    (hIP : InterpsPure ({ R with interps := is } : InputRead).program) (hA : InputRead.QuotientsAssumed O { R with interps := is }) :
+    ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
+        ¬ InputSolution O { R with interps := is } vs := by
+  intro vs hC hS
+  let _ : ByResults := ⟨false, []⟩
+  unfold InputRead.QuotientsAssumed at hA
+  unfold InputRead.CongruentValues at hC
+  unfold quotNegWhy at h
+  dsimp only at h
+  split at h
+  swap
+  · exact quotLinkedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr h is hAL hfit hIP
+      (fun hq => (hA hq).1) vs hC hS
+  next hn =>
+  have hn' : negCheck { R with interps := is } = true := (negCheck_interps R is).trans hn
+  have hP : ({ R.negated with interps := is } : InputRead).program = ({ R with interps := is } : InputRead).program := by
+    rw [← negated_interps]
+    exact (openAll_decls 100 _).1
+  have hgen : genericB R.negated = true := by
+    cases hg : genericB R.negated with
+    | true => rfl
+    | false => simp [quotLinkedWhy, hg] at h
+  have hfit' : InputRead.SigsFit { R.negated with interps := is } := by
+    obtain ⟨S, h1, h2, h3⟩ := hfit
+    obtain ⟨-, u, s, d⟩ := openAll_decls 100 { ({ R with interps := is } : InputRead) with
+      query := ({ R with interps := is } : InputRead).final, simps := [] }
+    refine ⟨S, hP ▸ h1, ?_⟩
+    rw [← negated_interps]
+    unfold InputRead.negated
+    rw [u, s, d]
+    exact ⟨h2, h3⟩
+  obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.negated with interps := is })
+    ((genericB_interps _ _).trans hgen) hfit'
+  have := keepsAdmitted_of_lists hO hTW hLL hAL (hP ▸ hG) (hP ▸ hcl) hIP
+  obtain ⟨-, vs', hS', hC'⟩ := inputSolution_negated hO hRsp (hTW _) (fun on => by cases on) hn' (fun hq => (hA hq).1) hC hS
+  rw [negated_interps] at hS' hC'
+  refine quotLinkedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr h is (hP ▸ hAL) hfit' (hP ▸ hIP)
+    (fun hq => ?_) vs' (fun _ => hC') hS'
+  rw [← negated_interps]
+  exact (hA (hP ▸ hq)).2 hn'
 
 set_option maxHeartbeats 2000000 in
 /-- The arms of the inputs with quotients, under what the solver assumes of these. -/
@@ -666,7 +714,7 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
           { ({ R with sigs := sigs, reading := rd } : InputRead) with interps := is } :=
         quotientsAssumed_kinds (R := { R with interps := is }) (sigs := sigs) (reading := rd) hA
       have htr : r.trusted = [] := by simpa using htr
-      have := quotLinkedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr h is hAL hfit.sigs hfit.pure hA'
+      have := quotNegWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr h is hAL hfit.sigs hfit.pure hA'
       exact fun vs hC => this vs (congruentValues_kinds hC)
     · simp at h
   · simp at h
