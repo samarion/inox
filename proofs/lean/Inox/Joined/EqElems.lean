@@ -312,8 +312,8 @@ that oracle, and the arguments, of types with an equality, are related with it. 
 theorem eqResp_of {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
     (hU : 0 < n → TvHq (· = O.unguarded) O.unguarded P none (n - 1)) : EqResp O P n := by
   intro Ws l s tps c d f t t2 xs xs' ys ys' Fc Fd hf ht hFc hxc hEc hFd hyd hEd v hv
-  obtain ⟨hcE, GT, hGT, hGK, hok⟩ := hEc
-  obtain ⟨-, GT', hGT', -, hok'⟩ := hEd
+  obtain ⟨hcE, GT, hGT, hok⟩ := hEc
+  obtain ⟨-, GT', hGT', hok'⟩ := hEd
   obtain ⟨nm, tparams, inv, hsr⟩ := sortFn_of_ctorTys hFc hf
   simp only [eqOk, hsr] at hok hok'
   rcases hfi : findInst GT f tps with _ | ⟨Ts, B⟩ <;>
@@ -350,7 +350,7 @@ theorem eqResp_of {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
   · rename_i r hr
     split at hv
     · cases hv
-      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (O := O.unguarded) (l := none) hU leafOk_none hGT hGK
+      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (O := O.unguarded) (l := none) hU leafOk_none hGT
         hfi t [] hargs (asksL_none hargs).1 (asksL_none hargs).2 hag _ hr
       rw [hB] at hrr
       have := tr_eq hrr (by simp [eqTy])
