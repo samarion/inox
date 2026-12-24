@@ -36,10 +36,12 @@ namespace Inox.Certify
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
 
 /-- Where a function reads a quotient: in the argument at the position `pos`, or in the field of it that the
-constructors and the positions of `path` lead to. -/
+constructors and the positions of `path` lead to, or, with a `term`, in the value of this expression over the
+parameters. -/
 structure ReadPos where
   pos : Nat
   path : List (Id × Nat) := []
+  term : Option Expr := none
 
 /-- A function `f` of the query that the graph answers, with its body, where the variables `zs` stand for
 the representations of the values at `reads`, each of a quotient. -/
@@ -53,6 +55,13 @@ structure BuiltSig where
 def AtPath : List (Id × Nat) → Value → Value → Prop
   | [], v, w => v = w
   | (c, j) :: p, v, w => ∃ vs u, v = .ADTV c [] vs ∧ vs[j]? = some u ∧ AtPath p u w
+
+/-- The value `a` is what the function reads at `rp` of the arguments `vs` of its parameters `ps`. -/
+def ReadVal [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (ps : List (Id × Ty)) (vs : List Value)
+    (rp : ReadPos) (a : Value) : Prop :=
+  match rp.term with
+  | none => ∃ a0, vs[rp.pos]? = some a0 ∧ AtPath rp.path a0 a
+  | some e => ∃ bs n, bind_all (ps.map Prod.fst) vs = .Ok bs ∧ feval G O P n (.Env [] bs) e = .Ok a
 
 /-- The type of the field at `p` of a value of the type `T`. -/
 def pathTy (D : List Data) : List (Id × Nat) → Ty → Option Ty
@@ -74,13 +83,14 @@ def pathTerm (D : List Data) : List (Id × Nat) → SmtTerm → List SmtTerm × 
       (testerR (nm d.name) d.decl i t :: q.1, q.2)
     | none => ([], t)
 
-/-- Where the function of `b` has a value, its body has it too, with any representations of the classes
-of the arguments for the variables of its reads. -/
+/-- Where the function of `b` has a value, the expressions that it reads have values, and its body has its
+value too, with any representations of the classes of what it reads for the variables of its reads. -/
 def BuiltOk [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (b : BuiltSig) : Prop :=
   ∀ s ∈ S, s.name = b.f → ∀ vs n v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] [] vs = .Ok v →
-    ∀ ms, List.Forall₂ (fun (rd : ReadPos × ClassSig) m => ∃ a0 a, vs[rd.1.pos]? = some a0 ∧ AtPath rd.1.path a0 a ∧
+    (∀ rd ∈ b.reads, rd.1.term.isSome = true → ∃ a, ReadVal G O P s.params vs rd.1 a) ∧
+    ∀ ms, List.Forall₂ (fun (rd : ReadPos × ClassSig) m => ∃ a, ReadVal G O P s.params vs rd.1 a ∧
       HasV D a (.ADTType rd.2.d []) ∧ HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
       ClassOf G O P D rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms →
     ∀ bs, bind_all ((b.zs ++ s.params).map Prod.fst) (ms ++ vs) = .Ok bs →
@@ -101,12 +111,16 @@ def choices {α : Type} : List (List α) → List (List α)
 /-- The conclusion `c` under the hypotheses `hs`. -/
 def impsOf (hs : List SmtTerm) (c : SmtTerm) : SmtTerm := hs.foldr .imp c
 
-/-- The hypotheses that what the function of `b` reads of the arguments `args` are the classes `its`. -/
-def readHyps (D : List Data) (reads : List (ReadPos × ClassSig)) (args : List SmtTerm)
-    (its : List (SmtTerm × SmtTerm)) : List SmtTerm :=
-  (reads.zip its).flatMap fun (rd, it) => match args[rd.1.pos]? with
-    | some a => let q := pathTerm D rd.1.path a; q.1 ++ [.eq q.2 it.1]
-    | none => []
+/-- The hypotheses that what the function of `b`, of the parameters `ps`, reads of the arguments `args` are
+the classes `its`. -/
+def readHyps (D : List Data) (S : List Sig) (ps : List (Id × Ty)) (reads : List (ReadPos × ClassSig))
+    (args : List SmtTerm) (its : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  (reads.zip its).flatMap fun (rd, it) => match rd.1.term with
+    | some e => if paramsB (ptys D ps) args then [.eq (substSmt (bindParams (ptys D ps) args) (tr D S ps e)) it.1]
+      else [.Boolean false]
+    | none => match args[rd.1.pos]? with
+      | some a => let q := pathTerm D rd.1.path a; q.1 ++ [.eq q.2 it.1]
+      | none => []
 
 /-- The equation of the call `c` under the guard `g`, for the function of `b` with the signature `s`,
 where the arguments that its body reads are the classes `its`. -/
@@ -115,7 +129,7 @@ def builtClause (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) (g c : S
   let args := smtArgs c
   let ps := b.zs ++ s.params
   let us := its.map Prod.snd ++ args
-  let hs := g :: readHyps D b.reads args its
+  let hs := g :: readHyps D S s.params b.reads args its
   let e := SmtTerm.eq c (substSmt (bindParams (ptys D ps) us) (tr D S ps b.body))
   if paramsB (ptys D ps) us && (e :: hs).all fun t => decide (__smtx_typeof t = .Bool) then
     some (impsOf hs e)
@@ -128,8 +142,10 @@ def builtShape (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) : Bool :=
     ps.all (fun p => S.all fun s' => p.1 != s'.name) &&
     b.reads.length == b.zs.length &&
     (b.reads.zip b.zs).all fun (rd, z) => match classShape D S rd.2 with
-      | some k => tyBeq k.T z.2 &&
-        (s.params[rd.1.pos]?).any fun p => (pathTy D rd.1.path p.2).any (tyBeq · (.ADTType rd.2.d []))
+      | some k => tyBeq k.T z.2 && match rd.1.term with
+        | some e => (infer D S s.params e).any (fun K => tyBeq K.ty (.ADTType rd.2.d [])) &&
+          noBinder (tr D S s.params e)
+        | none => (s.params[rd.1.pos]?).any fun p => (pathTy D rd.1.path p.2).any (tyBeq · (.ADTType rd.2.d []))
       | none => false
 
 /-- The equations of the calls of `J` of the functions `Bs`, with the classes of the terms `ts` and of
@@ -329,13 +345,13 @@ theorem pathTerm_ok (hD : DataOk D) (hty : LogosTyping) {M : SmtModel} (hw : mod
 
 /-- Where a call of `J` has a value, and the arguments that the body of its function reads are the classes
 `its`, the body has the value of the call. -/
-theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s)
+theorem built_run [G.Reads] (hO : O.Sound) (hP : ProgTy G O D S P) (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s)
     (hsh : builtShape D S b s = true) (hb : BuiltOk G O P D S b) (hty : LogosTyping) {M : SmtModel}
     (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) {c : SmtTerm}
     (hc : smtHead c = ClassShape.head D s) (hgv : Called G O P D S M c) {its : List (SmtTerm × SmtTerm)}
     (hits : List.Forall₂ (fun rd it => ItemOk G O P D rd.2 M it) b.reads its)
     (hpar : paramsB (ptys D (b.zs ++ s.params)) (its.map Prod.snd ++ smtArgs c) = true)
-    (hh : ∀ h ∈ readHyps D b.reads (smtArgs c) its,
+    (hh : ∀ h ∈ readHyps D S s.params b.reads (smtArgs c) its,
       __smtx_model_eval M h = .Boolean true) :
     ∃ N bs m w k, Through D S (b.zs ++ s.params)
         (substSmt (bindParams (ptys D (b.zs ++ s.params)) (its.map Prod.snd ++ smtArgs c))) M N ∧
@@ -356,14 +372,20 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
     · exact h
     · rw [happ] at h; cases h
   simp only [smtArgs_spine, smtArgs, List.nil_append] at hpar hh
+  have hdef := (hb s' hsm hsn vs n v hvs hcall).1
+  -- the model of the parameters
+  have hfrp : ∀ p ∈ s'.params, ∀ s1 ∈ S, p.1 ≠ s1.name := fun p hp => hfr p (List.mem_append_right _ hp)
+  obtain ⟨hwp, hcp, hVp⟩ := bound_model' (G := G) (O := O) (P := P) hS (s := { s' with name := b.f })
+    hfrp hw hvs
+  have husv : us.map (__smtx_model_eval M) = vs.map (trV D) := hus
   -- the arguments that the body reads are the classes of the items
   have hread : ∃ ms, its.map (fun it => __smtx_model_eval M it.2) = ms.map (trV D) ∧
       List.Forall₂ (HasV D) ms (b.zs.map Prod.snd) ∧
-      List.Forall₂ (fun (rd : ReadPos × ClassSig) m => ∃ a0 a, vs[rd.1.pos]? = some a0 ∧ AtPath rd.1.path a0 a ∧
+      List.Forall₂ (fun (rd : ReadPos × ClassSig) m => ∃ a, ReadVal G O P s'.params vs rd.1 a ∧
         HasV D a (.ADTType rd.2.d []) ∧ HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
         ClassOf G O P D rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms := by
-    clear hs hinf hnb hfr hpar
-    generalize b.reads = rds at hlen hrds hits hh
+    clear hs hinf hnb hpar
+    generalize b.reads = rds at hlen hrds hits hh hdef
     generalize b.zs = zs at hlen hrds
     induction hits generalizing zs with
     | nil =>
@@ -376,7 +398,7 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
       | cons z zs =>
       obtain ⟨ms, h1, h2, h3⟩ := ih (fun h hm => hh h (by
           simp only [readHyps, List.zip_cons_cons, List.flatMap_cons]
-          exact List.mem_append_right _ hm)) zs (by simpa using hlen)
+          exact List.mem_append_right _ hm)) (fun r hr => hdef r (.tail _ hr)) zs (by simpa using hlen)
         (fun p hp => hrds p (.tail _ hp))
       have hz := hrds (rd, z) (.head _)
       simp only at hz
@@ -384,13 +406,59 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
       swap
       · cases hz
       next k hk =>
-      simp only [Bool.and_eq_true, Option.any_eq_true] at hz
-      obtain ⟨hT, p, hp, hpT⟩ := hz
+      simp only [Bool.and_eq_true] at hz
+      obtain ⟨hT, hz⟩ := hz
       have hT := tyBeq_eq _ _ hT
-      obtain ⟨U, hU, hpT⟩ := hpT
-      cases tyBeq_eq _ _ hpT
       obtain ⟨fx, hf, -⟩ := classShape_spec hk
       obtain ⟨x, w, hx, ⟨n1, w1, hc1, hw1, hcl⟩, -, -, he1, he2⟩ := hit
+      have hhd : ∀ h ∈ (readHyps D S s'.params [rd] us [it]), __smtx_model_eval M h = .Boolean true :=
+        fun h hm => hh h (by
+          simp only [readHyps, List.zip_cons_cons, List.flatMap_cons, List.zip_nil_right, List.flatMap_nil,
+            List.append_nil] at hm ⊢
+          exact List.mem_append_left _ hm)
+      cases ht : rd.1.term with
+      | some e =>
+        rw [ht] at hz
+        simp only [Bool.and_eq_true, Option.any_eq_true] at hz
+        obtain ⟨⟨K, hK, hKd⟩, hnb⟩ := hz
+        have hKd := tyBeq_eq _ _ hKd
+        obtain ⟨a, bsp, n0, hbsp, hfe⟩ : ∃ a bsp n0, bind_all (s'.params.map Prod.fst) vs = .Ok bsp ∧
+            feval G O P n0 (.Env [] bsp) e = .Ok a := by
+          obtain ⟨a, ha⟩ := hdef rd (.head _) (by rw [ht]; rfl)
+          simp only [ReadVal, ht] at ha
+          obtain ⟨bsp, n0, h1, h2⟩ := ha
+          exact ⟨a, bsp, n0, h1, h2⟩
+        simp only [readHyps, List.zip_cons_cons, List.zip_nil_right, List.flatMap_cons, List.flatMap_nil,
+          List.append_nil, ht] at hhd
+        split at hhd
+        swap
+        · have := hhd _ (.head _)
+          simp [__smtx_model_eval] at this
+        next hpb =>
+        have heq := hhd _ (.head _)
+        have hE : EnvTy D s'.params (.Env [] bsp) := fun y T hy u hu => by
+          obtain ⟨u', hu', huT⟩ := bind_lookup _ _ bsp hbsp hvs y T hy
+          rw [lookup_var_det hu hu']
+          exact huT
+        have hKt := infer_sound (dataOk_of_check hD) (foData_of_check hD) S _ _ _ hK
+        obtain ⟨haT, hta⟩ := (ev hO hty hS hP.data (call_ty' hO hty hS hP n0) hKt) (.Env [] bsp) a hE hfe
+        have hta := hta _ hwp (hcp n0 (hC n0)) (hVp bsp hbsp)
+        rw [hKd] at haT
+        have hsub : __smtx_model_eval M (substSmt (bindParams (ptys D s'.params) us) (tr D S s'.params e)) =
+            __smtx_model_eval (setConsts M (bindValues (ptys D s'.params) (vs.map (trV D)))) (tr D S s'.params e) := by
+          obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hpb
+          rw [eval_subst hσ M _ hnb, bindingValues_bindParams, husv]
+        simp only [__smtx_model_eval, hsub, hta, he1, eval_eq_trV', SmtValue.Boolean.injEq,
+          decide_eq_true_eq] at heq
+        exact ⟨x :: ms, by simp [he2, h1], .cons (hT ▸ hasV_field hf hx) h2,
+          .cons ⟨a, by simp only [ReadVal, ht]; exact ⟨bsp, n0, hbsp, hfe⟩, haT, hx, n1, w1, hc1, hw1,
+            hcl.trans heq.symm⟩ h3⟩
+      | none =>
+      rw [ht] at hz
+      simp only [Option.any_eq_true] at hz
+      obtain ⟨p, hp, hpT⟩ := hz
+      obtain ⟨U, hU, hpT⟩ := hpT
+      cases tyBeq_eq _ _ hpT
       -- the argument that is read
       obtain ⟨hi, hp⟩ := List.getElem?_eq_some_iff.mp hp
       have hl := hvs.length_eq
@@ -405,16 +473,18 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
         have := congrArg (·[rd.1.pos]?) hus
         simpa [List.getElem?_eq_getElem hiu, List.getElem?_eq_getElem hi'] using this
       have hmem : ∀ h ∈ (pathTerm D rd.1.path us[rd.1.pos]).1 ++ [.eq (pathTerm D rd.1.path us[rd.1.pos]).2 it.1],
-          __smtx_model_eval M h = .Boolean true := fun h hm => hh h (by
-        simp only [readHyps, List.zip_cons_cons, List.flatMap_cons, List.getElem?_eq_getElem hiu]
-        exact List.mem_append_left _ hm)
+          __smtx_model_eval M h = .Boolean true := fun h hm => hhd h (by
+        simp only [readHyps, List.zip_cons_cons, List.zip_nil_right, List.flatMap_cons, List.flatMap_nil,
+          List.append_nil, ht, List.getElem?_eq_getElem hiu]
+        exact hm)
       obtain ⟨a, ha1, ha2, ha3⟩ := pathTerm_ok (dataOk_of_check hD) hty hw hU hvT hev fun g hg =>
         hmem g (List.mem_append_left _ hg)
       have heq := hmem _ (List.mem_append_right _ (.head _))
       simp only [__smtx_model_eval, ha3, he1, eval_eq_trV', SmtValue.Boolean.injEq,
         decide_eq_true_eq] at heq
       exact ⟨x :: ms, by simp [he2, h1], .cons (hT ▸ hasV_field hf hx) h2,
-        .cons ⟨_, a, List.getElem?_eq_getElem hi', ha1, ha2, hx, n1, w1, hc1, hw1, hcl.trans heq.symm⟩ h3⟩
+        .cons ⟨a, by simp only [ReadVal, ht]; exact ⟨_, List.getElem?_eq_getElem hi', ha1⟩, ha2, hx, n1, w1, hc1,
+          hw1, hcl.trans heq.symm⟩ h3⟩
   obtain ⟨ms, hms, hmT, hrd⟩ := hread
   have hall : List.Forall₂ (HasV D) (ms ++ vs) ((b.zs ++ s'.params).map Prod.snd) := by
     rw [List.map_append]
@@ -427,7 +497,7 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
   obtain ⟨hw', hc', hV'⟩ := bound_model' (G := G) (O := O) (P := P) hS (s := s0)
     (fun p hp s1 hs1 => hfr p hp s1 hs1) hw hall
   obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hpar
-  obtain ⟨m, w, hev, hwv⟩ := hb s' hsm hsn vs n v hvs hcall ms hrd bs hbs
+  obtain ⟨m, w, hev, hwv⟩ := (hb s' hsm hsn vs n v hvs hcall).2 ms hrd bs hbs
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hinf
   refine ⟨_, bs, m, w, _, fun e T h => ?_, hw', fun i => hc' i (hC i), hV' bs hbs, fun x T hx u hu => ?_, hev,
     infer_sound (dataOk_of_check hD) (foData_of_check hD) S _ _ _ hk, ?_⟩
@@ -462,7 +532,7 @@ theorem builtClause_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Sig
     · exact hgt
     · exact hht h hh
   have hgv := hJ (hh g (.head _))
-  obtain ⟨N, bs, m, w, k, hT, hwN, hcN, hvN, hE, hev, hk, hl⟩ := built_run hS hs hsh hb hty hw hC hc hgv hits hpar
+  obtain ⟨N, bs, m, w, k, hT, hwN, hcN, hvN, hE, hev, hk, hl⟩ := built_run hO hP hS hs hsh hb hty hw hC hc hgv hits hpar
     fun h hm => hh h (List.mem_cons_of_mem _ hm)
   have hbv := (ev hO hty hS hP.data (call_ty' hO hty hS hP m) hk _ w hE hev).2 N hwN (hcN m) hvN
   simp only [__smtx_model_eval, hl, hT _ _ hk, hbv, eval_eq_trV', decide_true]

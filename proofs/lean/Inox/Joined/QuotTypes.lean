@@ -524,8 +524,9 @@ def InputRead.reached (R : InputRead) : List Id :=
   calledFrom R.funs R.funs.length ((R.final.flatMap (callInsts [] 10000)).map (·.1)).eraseDups
 
 /-- `B` is a function that the constraints of `R` reach, with results that are compared, whose body reads
-the representations of some of its parameters, or of fields of these, each once, and has no other reads:
-`B.body` is its body, up to the steps of `SameBody.norm`, with variables for these reads. -/
+the representations of some expressions over its parameters, such as parameters, fields of these or
+applications of function parameters, each once, and has no other reads, in these expressions too: `B.body`
+is its body, up to the steps of `SameBody.norm`, with variables for these reads. -/
 def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) : Prop :=
   B.fn ∈ R.reached ∧ Inox.Quotient.readFn R.program B.fn = none ∧ ∃ tparams params pts ret body body1 rs,
     lookup_fun (Inox.Quotient.funs R.program) B.fn = .Ok (.FunDef B.fn tparams params pts ret body) ∧
@@ -533,7 +534,8 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
       cmpT (cmpSorts R.program) false (O.resolve (bind_types tparams B.targs B.tenv) ret) = true ∧
       rs.map (·.1) = B.reads ∧ readNamed R.program rs B.body = some body1 ∧
       Inox.SameBody.sameBody params body body1 = true ∧ readsApart rs = true ∧
-      (rs.map (·.1.2.1)).Nodup ∧ (∀ r ∈ rs, ∀ s ∈ r.1.2.1.2, ¬ Inox.Quotient.IsRep R.program s) ∧
+      (rs.map (·.1.2.1)).Nodup ∧ (∀ r ∈ rs, ∀ g ∈ callIds r.1.2.1,
+        Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g) ∧
       ∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` primitive

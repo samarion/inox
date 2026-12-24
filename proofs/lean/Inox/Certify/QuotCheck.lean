@@ -708,7 +708,7 @@ theorem quotBuilts_interps :
     | nil => rfl
     | cons f fs ih => simp only [lowPath, ih]; rfl
   have h3 : ∀ W, builtReads { R with interps := is } r L Q es W = builtReads R r L Q es W := fun W => by
-    funext xs ks calls
+    funext S' Γ body xs ks calls
     simp only [builtReads, h2, hl]
   have h4 : ({ R with interps := is } : InputRead).reached = R.reached := by
     simp only [InputRead.reached, final_interps]

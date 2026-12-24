@@ -112,6 +112,16 @@ asked is not proved.
   input with total functions (`--assume-checked`) only where it has no uninterpreted functions
   (`untold`): nothing proves yet that the merges give results of their types at all arguments, as
   `InputRead.CallsChecked` asks.
+- **Reads in functions on quotients built in place.** The solver unfolds a call on a value of a quotient
+  that is built from a representation with this representation for the reads of the value
+  (`InputRead.QuotientsOk.builts`). The checker takes such a function where each read is of a
+  parameter or of a field of one, anywhere in its body, or of another expression without reads, such
+  as the result of a function parameter, that the body evaluates wherever it is evaluated
+  (`strictAt`): in an argument of a call, of a construction or of an application, or in a binding.
+  The read of such an expression under a branch, a function value or a quantifier, of an expression
+  that reads a representation itself, or of one that the link doesn't lower to a value of a datatype
+  of the query, is refused (`builtReads`), and the function then gets no equations. `built_of_check`, which proves `BuiltChosen` of the functions that
+  `Decls.builtOk` accepts, still takes only reads of parameters.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
