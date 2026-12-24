@@ -76,13 +76,13 @@ theorem fwd_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
-    {fuel : Int} {v v' : Value} (hv : fevalA A noGraph O Ps fuel env e = .Ok v)
-    (hv' : fevalA A' noGraph O P fuel env' e' = .Ok v') :
+    {fuel fuel' : Int} {v v' : Value} (hv : fevalA A noGraph O Ps fuel env e = .Ok v)
+    (hv' : fevalA A' noGraph O P fuel' env' e' = .Ok v') :
     Rel O P N R E T0 S k v v' := by
   obtain ⟨w', m, _, hR, ew⟩ := (encodes_both hB hSo hF hA.1 hA.2.2.2 hA.2.2.1 hA.2.1 fuel.toNat h hu.2).1 env env' hT hΓ fuel
     (Int.self_le_toNat fuel) v hv
-  have h1 := ew (max fuel m) (Int.le_max_right fuel m)
-  have h2 := (Inox.FMono.feval_mono_allA hB.sound hle (Int.le_max_left fuel m) e'
+  have h1 := ew (max fuel' m) (Int.le_max_right fuel' m)
+  have h2 := (Inox.FMono.feval_mono_allA hB.sound hle (Int.le_max_left fuel' m) e'
     env').ok hv'
   rw [h1] at h2
   cases h2
@@ -99,13 +99,13 @@ theorem fwd_truth (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
-    {fuel : Int} {r r' : Bool} (hr : ftruthA A noGraph O Ps fuel env e = .Ok r)
-    (hr' : ftruthA A' noGraph O P fuel env' e' = .Ok r') : r = r' := by
+    {fuel fuel' : Int} {r r' : Bool} (hr : ftruthA A noGraph O Ps fuel env e = .Ok r)
+    (hr' : ftruthA A' noGraph O P fuel' env' e' = .Ok r') : r = r' := by
   have both := encodes_both hB hSo hF hA.1 hA.2.2.2 hA.2.2.1 hA.2.1 fuel.toNat h hu.2
   obtain ⟨m, _, em⟩ := operand_truth hk (both.1 env env' hT hΓ)
     (fun hp => both.2 hw hp env env' hT hΓ) fuel (Int.self_le_toNat fuel) r hr
-  have h1 := em (max fuel m) (Int.le_max_right fuel m)
-  have h2 := (Inox.FMono.ftruth_mono_allA hB.sound hle (Int.le_max_left fuel m) e'
+  have h1 := em (max fuel' m) (Int.le_max_right fuel' m)
+  have h2 := (Inox.FMono.ftruth_mono_allA hB.sound hle (Int.le_max_left fuel' m) e'
     env').ok hr'
   rw [h1] at h2
   cases h2
