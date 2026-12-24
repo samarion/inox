@@ -117,8 +117,8 @@ def eqInsts (R : InputRead) (Ad : List (Id × List Ty)) : List Inst :=
 
 /-- The computed hypotheses of `no_solution_of_admCheck`, each with its name. -/
 def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String × Bool) :=
-  let G := eqInsts R0 (inAds C)
-  let G' := eqInsts Re (encAds C)
+  let G := eqInsts R0 (inAds C R0.program)
+  let G' := eqInsts Re (encAds C Re.program)
   [("no quantifiers range over functions, and no functions take functions", (exactFns C).isEmpty),
     ("the names of the encoder are those of the coverage", L.N.wbag == C.names.wbag),
     ("the bodies of the functions of the input type check generically", genericB R0),
@@ -145,7 +145,8 @@ theorem admCheck_interps (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : 
     admCheck L C { R0 with interps := is } Re = admCheck L C R0 Re := by
   have h : ∀ U G, relInstsOk ({ R0 with interps := is } : InputRead).program U G = relInstsOk R0.program U G :=
     fun U G => relInstsOk_interps U G
-  simp only [admCheck, admChecks, h]
+  have ha : inAds C ({ R0 with interps := is } : InputRead).program = inAds C R0.program := rfl
+  simp only [admCheck, admChecks, h, ha]
   rfl
 
 /-- `admCheck` doesn't read the interpretations of the encoded input. -/
@@ -153,7 +154,8 @@ theorem admCheck_interps_enc (L : BagLink) (C : Coverage) (R0 Re : InputRead) (j
     admCheck L C R0 { Re with interps := js } = admCheck L C R0 Re := by
   have h : ∀ U G, relInstsOk ({ Re with interps := js } : InputRead).program U G = relInstsOk Re.program U G :=
     fun U G => relInstsOk_interps U G
-  simp only [admCheck, admChecks, h, bagEqB_interps]
+  have ha : encAds C ({ Re with interps := js } : InputRead).program = encAds C Re.program := rfl
+  simp only [admCheck, admChecks, h, ha, bagEqB_interps]
   rfl
 
 /-- The contracts of the encoded input `Re` that `unintInterpsCheck` accepts, at the coverage of `varsOf` whose

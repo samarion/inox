@@ -126,7 +126,7 @@ end
 /-! ## Types closed under the unfolding of the semantics
 
 The same, with `plain` any predicate closed under the unfolding of the semantics (`TyClosed`),
-such as `tyOkB`, which allows datatypes with an equality of their own, as the bags of the encoder. -/
+such as `tyOkS`, which allows datatypes with an equality of their own, as the bags of the encoder. -/
 
 section
 variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}

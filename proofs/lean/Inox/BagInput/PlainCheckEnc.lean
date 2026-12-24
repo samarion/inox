@@ -201,19 +201,22 @@ def encOkS (C : Coverage) : List Id := inOkS C ++ [C.names.wbag, C.names.bag]
 /-- The datatype of the bags of the encoder, which has an equality of its own. -/
 def encEqS (C : Coverage) : List Id := [C.names.wbag]
 
-/-- The instances of sorts of the datatypes of `argSorts` and of `fnSorts`, encoded. -/
-def encAds (C : Coverage) : List (Id × List Ty) :=
-  (argSorts C ++ C.fnSorts).map fun a => (a.1, encTys C.names a.2.1)
-
 /-- `cmpS` with the sorts that compare and that have an equality in the program `P`. -/
 def cmpOkE (P : Program) (u : Ty) : Bool :=
   cmpS (pSs P) (TypeOfSubst.progCmp P) (eq_sorts (TypeOfSubst.progCs P) (pSs P) true)
     (eqSorts (pCs P) (pSs P) true) u
 
+/-- The instances of sorts of the datatypes of `argSorts` and of `fnSorts`, encoded, and those that
+these and the types of the elements of the coverage, encoded, unfold to in the program. -/
+def encAds (C : Coverage) (P : Program) : List (Id × List Ty) :=
+  adsFor (pSs P) (pCs P) (encOkS C) [] (encEqS C) (fun u => cmpOkE P (erase u))
+    ((argSorts C ++ C.fnSorts).map fun a => (a.1, encTys C.names a.2.1))
+    (C.elems.map fun p => encTy C.names (erase p.2))
+
 /-- The types of `tyOkS` in the encoded program, of `encOkS`, `encEqS` with type arguments of
 `cmpOkE`, and `encAds`. -/
 def encOk (C : Coverage) (Re : InputRead) (t : Ty) : Bool :=
-  tyOkS (pSs Re.program) (encOkS C) [] (encEqS C) (fun u => cmpOkE Re.program (erase u)) (encAds C) t
+  tyOkS (pSs Re.program) (progEqS Re.program) (encOkS C) [] (encEqS C) (fun u => cmpOkE Re.program (erase u)) (encAds C Re.program) t
 
 /-- What `VarKeeps` is at: the types without refinements of `encOk`. -/
 def encPlain (C : Coverage) (Re : InputRead) (t : Ty) : Prop := erase t = t → encOk C Re t = true
@@ -238,8 +241,8 @@ has one type parameter, the instances of `argSorts` and `fnSorts` are closed, an
 elements of the coverage are of `encOk` once encoded. -/
 def encPlainB (C : Coverage) (Re : InputRead) (G : List Inst) : Bool :=
   let P := Re.program
-  sortsOkB P (encOkS C) [] && adtsOkS P (encOkS C) [] (encEqS C) (fun u => cmpOkE P (erase u)) (encAds C) &&
-    adtsEqB P G (encAds C) &&
+  sortsOkB P (encOkS C) [] && adtsOkS P (encOkS C) [] (encEqS C) (fun u => cmpOkE P (erase u)) (encAds C P) &&
+    adtsEqB P G (encAds C P) &&
     (C.sig.sorts.all fun e => sortArityEq (pSs P) e.1 (e.2.1.map .TypeParameter) &&
       !Inox.Joined.sortEq (pSs P) e.1) &&
     sortArityEq (pSs P) C.names.wbag [.TypeParameter C.names.T] &&
@@ -476,7 +479,7 @@ theorem encOk_sort {s : Id} {args : List Ty} {k : Kind} (hm : (s, args, k) ∈ a
   have hc := h.1.1.2 _ hm
   rw [resolve_closed hO tys (.ADTType s args) (by simpa [closedTy] using hc)]
   simp only [encTy, encOk, tyOkS, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
-  exact .inl ⟨(s, encTys C.names args), List.mem_map.2 ⟨_, hm, rfl⟩, rfl, tysBeq_refl _⟩
+  exact .inl ⟨(s, encTys C.names args), mem_adsFor (List.mem_map.2 ⟨_, hm, rfl⟩), rfl, tysBeq_refl _⟩
 
 omit hprim h hT in
 theorem encOk_fn {ts : List Ty} {u : Ty} :
@@ -535,7 +538,7 @@ program, where the equality of the datatype of the bags of the encoder evaluates
 theorem tyClosed_enc {C : Coverage} {Re : InputRead} {G : List Inst} (hG : InstsHold Re.program G)
     (h : encPlainB C Re G = true)
     (hwb : ∀ ts, (ts.all fun u => cmpOkE Re.program (erase u)) = true →
-      tysOkS (pSs Re.program) (encOkS C) [] (encEqS C) (fun u => cmpOkE Re.program (erase u)) (encAds C) ts = true →
+      tysOkS (pSs Re.program) (progEqS Re.program) (encOkS C) [] (encEqS C) (fun u => cmpOkE Re.program (erase u)) (encAds C Re.program) ts = true →
       erase_all ts = ts → ∀ c Fs, ctorTys (pCs Re.program) (pSs Re.program) C.names.wbag ts c = some Fs →
         EqEv Re.program C.names.wbag ts Fs) :
     TyClosed Re.program (fun t => encOk C Re t = true ∧ erase t = t) := by
@@ -558,7 +561,7 @@ theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : 
     (hprim : ∀ t, PrimTy t → HasTyOk (pSs Re.program) t = true)
     (hG : InstsHold Re.program G) (h : encPlainB C Re G = true)
     (hwb : ∀ ts, (ts.all fun u => cmpOkE Re.program (erase u)) = true →
-      tysOkS (pSs Re.program) (encOkS C) [] (encEqS C) (fun u => cmpOkE Re.program (erase u)) (encAds C) ts = true →
+      tysOkS (pSs Re.program) (progEqS Re.program) (encOkS C) [] (encEqS C) (fun u => cmpOkE Re.program (erase u)) (encAds C Re.program) ts = true →
       erase_all ts = ts → ∀ c Fs, ctorTys (pCs Re.program) (pSs Re.program) C.names.wbag ts c = some Fs →
         EqEv Re.program C.names.wbag ts Fs) :
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re) :=

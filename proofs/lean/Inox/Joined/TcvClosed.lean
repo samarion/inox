@@ -29,6 +29,9 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
+/-- The sorts of the program whose fields have an equality. -/
+abbrev progEqS (P : Program) : List Id := eqSorts (pCs P) (pSs P) true
+
 /-- A predicate on erased types, closed under their components and the fields of their datatypes,
 that excludes propositions, bit-vectors of no width and floating-point numbers of an invalid
 format, takes the elements of bags to have an equality, and the datatypes to be of the arity of
@@ -39,7 +42,7 @@ structure TyClosed (P : Program) (Q : Ty → Prop) : Prop where
   fp : ∀ e s, Q (.FPType e s) → HasTyOk (pSs P) (.FPType e s) = true
   tuple : ∀ ts, Q (.TupleType ts) → ∀ t ∈ ts, Q t
   set : ∀ u, Q (.SetType u) → Q u
-  bag : ∀ u, Q (.BagType u) → Q u ∧ bagTy (pSs P) u = true
+  bag : ∀ u, Q (.BagType u) → Q u ∧ eqTy (pSs P) (progEqS P) true u = true
   map : ∀ u w, Q (.MapType u w) → Q u ∧ Q w
   adt : ∀ s ts, Q (.ADTType s ts) → sortArityEq (pSs P) s ts = true ∧
     ∀ c Fs, ctorTys (pCs P) (pSs P) s ts c = some Fs →
@@ -184,8 +187,7 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
       (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env u hu (hxs x k hx).2)
       (by rw [erase_erase]; exact hb)
     rw [erase_erase]
-    have := eqTy_of_bagTy (eqSorts (pCs P) (pSs P) true) [] hbt
-    rwa [Inox.QEquiv.resolveT_nil, erase_erase] at this
+    exact hbt
   | MapType u w =>
     obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, fuel, hdv⟩ := (has_type_map hO hTW).mp h
     rw [hR] at hk hvt
