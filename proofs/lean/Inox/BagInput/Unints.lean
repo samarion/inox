@@ -109,6 +109,12 @@ theorem interpInsts_spec {C : Coverage} {R0 : InputRead} {T : Ty} {ps : List Id}
   have h' : ∃ gt, InterpEncodable C R0 T ps b gt := ⟨gt, h⟩
   rw [interpInsts, dite_eq_left h']; exact h'.choose_spec
 
+/-- The body of the interpretation of the uninterpreted function `f` in the input. -/
+noncomputable def inBody (R0 : InputRead) (f : Id) : Expr :=
+  match lookup_interpretation R0.interps f [] with
+  | .Ok (.Interpretation _ _ _ _ _ c) => c
+  | _ => .Error
+
 /-- The interpretation of the uninterpreted function `f` in the encoded input: what the encoder
 makes of its interpretation in the input. -/
 noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option Interpretation :=
@@ -148,7 +154,9 @@ theorem unints_sigOf_fit' (hFA : FitAll C R0)
     (hE : InterpsEncodable C R0) {P : Program}
     (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
       encInterp C R0 f = some (.Interpretation f [] ps pts r b') → ∃ b'', InterpIn f [] ps b'' P ∧
-        ∀ b ks k, Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b' k false →
+        ∀ b ks k, inBody R0 f = b → (∀ T, unintTyOf R0 f = some T →
+            pkinds C [] (erase_all (paramTysOf T)) = some ks ∧ pkind C [] (erase (resTyOf T)) = some k) →
+          Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b' k false →
           Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b'' k false) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
@@ -175,12 +183,14 @@ theorem unints_sigOf_fit' (hFA : FitAll C R0)
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
       obtain ⟨b'', hin, htr⟩ := hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T)))
-        _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT])
+        (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b) ⟨_, hm, rfl⟩
+        (by simp only [encInterp, hl, hT])
       refine ⟨teOf C, ps, b, b'', ⟨_, _, hl⟩, hin, ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
-        exact (htr b ks k he).mono_cl fun _ => rfl
+        exact (htr b ks k (by simp only [inBody, hl]) (fun T' hT' => by
+          rw [hT] at hT'; cases hT'; exact ⟨hks, hk⟩) he).mono_cl fun _ => rfl
       · intro O hO
         exact ⟨fun i T' h => by rw [Inox.Bridge.resolve_empty hO T']; exact h.1,
           fun i T' h hq => by rw [Inox.Bridge.resolve_empty hO T']; exact h.2 hq⟩
@@ -197,7 +207,7 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
     (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
       encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
     UnintsAt C R0.program P (elemsAt C) :=
-  unints_sigOf_fit' hFA hc hE fun f ps pts r b' hu he => ⟨b', hP f ps pts r b' hu he, fun _ _ _ h => h⟩
+  unints_sigOf_fit' hFA hc hE fun f ps pts r b' hu he => ⟨b', hP f ps pts r b' hu he, fun _ _ _ _ _ h => h⟩
 
 end
 

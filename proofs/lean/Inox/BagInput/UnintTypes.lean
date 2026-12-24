@@ -109,12 +109,6 @@ theorem lookup_encInterps {C : Coverage} {R0 : InputRead} {f : Id} {i : Interpre
         rw [lookup_interpretation, dite_eq_right fun e => hu e.1.symm]
         exact ih
 
-/-- The body of the interpretation of the uninterpreted function `f` in the input. -/
-noncomputable def inBody (R0 : InputRead) (f : Id) : Expr :=
-  match lookup_interpretation R0.interps f [] with
-  | .Ok (.Interpretation _ _ _ _ _ c) => c
-  | _ => .Error
-
 /-- The interpretation of the uninterpreted function `f` in the encoded input `Re`: the encoding of its
 interpretation in the input, which checks the refinement of the result that `Re` declares where it checks
 the one of the input (`guardedBody`). -/
@@ -441,11 +435,11 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
     have hu1 : encTy C.names (erase (resTyOf T0)) = erase (encTy C.names (erase (resTyOf T0))) := by
       rw [erase_enc, hu']
     rcases guardedBody_cases C R0 Re f ps b (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
-        (zip_params ps (erase_all (paramTysOf T0))) b) with hg' | ⟨T', y, B', p', ps0, y0, b0, p0, hc, hT', hr', hs, hg'⟩
+        (zip_params ps (erase_all (paramTysOf T0))) b) with hg' | ⟨T', y, B', p', ps0, y0, b0, hc, hT', hr', hs, hg'⟩
     · exact ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
         .inr (.inl ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, rfl, encParams_zip _ _ _,
           hu1, hpe⟩)⟩
-    · obtain ⟨-, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, -, hf', -, -,
+    · obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, -, hf', -, -,
         -, -, -, hgt'⟩ := guardCheck_spec hc
       rw [hT] at hT1; cases hT1
       rw [hT'] at hT1'; cases hT1'
