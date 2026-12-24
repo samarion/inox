@@ -573,6 +573,6 @@ theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   rw [e3] at e4
   cases e4
   refine ⟨vs, m, r, (tupleV_iff hO hT).1 hv, hr.1, by rw [← apply_with_answer']; exact e1, ⟨x', hx, hxe⟩, ?_⟩
-  exact hK.apply _ _ _ _ (by have := hf.2; rwa [encTy] at this) (by have := hr.2; rwa [encTy] at this) _ _ _ e
+  exact hK.apply _ _ _ _ (by have := hf.2; rwa [encTy] at this) (by have := hr.2; rwa [encTy] at this) _ hT.consistentC _ _ e
 
 end Inox.Encoded

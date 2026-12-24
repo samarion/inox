@@ -491,7 +491,7 @@ theorem FnDet.partsBack (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.
 
 omit hSo hF htot hFt h in
 /-- Values of the encoded program are the same whatever the answers, where they are arguments or results. -/
-theorem enc_same {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) (hs : SameTy O Ps P N R E T0 S t k)
+theorem encAlike_same {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) (hs : SameTy O Ps P N R E T0 S t k)
     {v w : Value} (hv : O.has_type P (.Env [] []) v (encTy N t) = true)
     (hw : O.has_type P (.Env [] []) w (encTy N t) = true) {qa : Question → Bool} (hqa : O.ConsistentC qa) (d : Int) :
     same_upto_with O qa P d v w = same_upto_with O O.answer P d v w := by
@@ -501,7 +501,7 @@ theorem enc_same {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) (hs : 
   rw [← this qa hqa d, ← this _ hB.typing.consistentC d]
 
 omit hSo hF htot hFt h in
-/-- `enc_same` in the input. -/
+/-- `encAlike_same` in the input. -/
 theorem inp_same {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) (hs : SameAns O Ps P N R E T0 S t k)
     {v w : Value} (hv : O.has_type Ps (.Env [] []) v t = true) (hw : O.has_type Ps (.Env [] []) w t = true)
     {qa : Question → Bool} (hqa : O.ConsistentC qa) (d : Int) :
@@ -729,7 +729,7 @@ theorem fn_refDet {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
   have al := h.fn.args0 [] []
   have alu := h.res [] []
   simp only [encTy] at al
-  have s1 := fun v w hv hw qa hqa d => enc_same hB hR h.fn.args0 h.fn.sameA (v := v) (w := w) hv hw
+  have s1 := fun v w hv hw qa hqa d => encAlike_same hB hR h.fn.args0 h.fn.sameA (v := v) (w := w) hv hw
     (qa := qa) hqa d
   simp only [encTy] at s1
   refine h.refDet hB (T' := .FunctionType ts' u') trivial trivial
@@ -740,7 +740,7 @@ theorem fn_refDet {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
       (fun vs => h.fn.argsWf vars vars' vs hΓ) (fun v => hu.wf vars vars' v hΓ)
       (fun vs' hv qa1 qa2 h1 h2 n x e => h.encValues hB hR hSo hF htot hFt hΓ had hv h1 h2 e)
       (by rw [h.fn.erased]; exact s1)
-      (by rw [hue.erased]; exact fun v w hv hw qa hqa d => enc_same hB hR h.res h.fn.sameR hv hw hqa d)
+      (by rw [hue.erased]; exact fun v w hv hw qa hqa d => encAlike_same hB hR h.res h.fn.sameR hv hw hqa d)
   · exact closure_typeDet_ref hO hT h.det (h.detR hA) (fun vs => h.args.wf vars vars' vs hΓ)
       (fun v => hu.wfS hA vars vars' v hΓ)
       (fun vs hv qa1 qa2 h1 h2 n x e => h.inpValues hB hR hSo hF htot hA hΓ hf hv h1 h2 e)
@@ -763,7 +763,7 @@ theorem pi_refDet {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
   have al := h.fn.args0 [] []
   have alu := h.res [] []
   simp only [encTy] at al
-  have s1 := fun v w hv hw qa hqa d => enc_same hB hR h.fn.args0 h.fn.sameA (v := v) (w := w) hv hw
+  have s1 := fun v w hv hw qa hqa d => encAlike_same hB hR h.fn.args0 h.fn.sameA (v := v) (w := w) hv hw
     (qa := qa) hqa d
   simp only [encTy] at s1
   refine h.refDet hB (T' := .PiType ps' u') trivial trivial
@@ -775,7 +775,7 @@ theorem pi_refDet {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
       (fun vs => h.fn.argsWf vars vars' vs hΓ) (fun vs' bs' hv hb v => ?_)
       (fun vs' hv qa1 qa2 h1 h2 n x e => h.encValues hB hR hSo hF htot hFt hΓ had hv h1 h2 e)
       (by rw [h.fn.erased]; exact s1)
-      (by rw [hue.erased]; exact fun v w hv hw qa hqa d => enc_same hB hR h.res h.fn.sameR hv hw hqa d)
+      (by rw [hue.erased]; exact fun v w hv hw qa hqa d => encAlike_same hB hR h.res h.fn.sameR hv hw hqa d)
     obtain ⟨vs, -, hr⟩ := h.fn.argsBack vars vars' vs' hΓ hv
     obtain ⟨ws, hw, hq⟩ := relE_tuple hr.1
     rw [hids] at hb

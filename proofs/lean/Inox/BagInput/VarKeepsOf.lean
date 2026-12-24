@@ -85,7 +85,7 @@ theorem inKeeps_of_plain {S : USig} (hTW : O.TypingWF R0.program)
 omit hO hTA hR hne in
 /-- The oracle of the encoded input lists its lambdas where `lamsListedB` accepts `Ls`. -/
 theorem lamsListed_varOracle {S : USig}
-    (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
+    (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) : LamsListed (varOracle O C R0 Re Ls) Re.program S := by
   intro ps b ctx
   rw [show (varOracle O C R0 Re Ls).lambdas Re.program = Ls from encOracle_lambdas]
@@ -94,7 +94,7 @@ theorem lamsListed_varOracle {S : USig}
 /-- **`KeepsAdmitted` for the oracle of the encoded input**, where no type of functions is of
 `exactFns` and `lamsListedB` accepts `Ls`. -/
 theorem keepsAdmitted_varOracle {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
-    (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
+    (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
     (hIP : InterpsPure Re.program) :
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
@@ -104,7 +104,7 @@ theorem keepsAdmitted_varOracle {S : USig} (hx : exactFns C = []) (hTW : O.Typin
 /-- `VarKeeps`, where no type of functions is of `exactFns`, `Ls` has the lambdas of the encoded
 input, and the encodings of the types of the coverage are of `HasTyOk`. -/
 theorem varKeeps_of_plain {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
-    (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
+    (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
     (hIP : InterpsPure Re.program) (hF : HasTyFields Re.program)
     (hP : ∀ Te tys tys', TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C)
@@ -148,7 +148,7 @@ theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop} (hTW : O.TypingWF R0.
 semantics. -/
 theorem keeps_varOracle_cl {S : USig} {Q : Ty → Prop} (hx : exactFns C = [])
     (hTW : O.TypingWF Re.program)
-    (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
+    (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S)
     (hcl : closedTC Re.program = true) (hIP : InterpsPure Re.program) (hQ : TyClosed Re.program Q) :
     Keeps (varOracle O C R0 Re Ls) Re.program Q :=

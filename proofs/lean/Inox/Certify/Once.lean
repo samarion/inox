@@ -75,7 +75,7 @@ def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
-      bagsWhy certificate checked r R0
+      bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
   | .error _ => none
 
 theorem termsWhyC_eq (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) :

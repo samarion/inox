@@ -526,9 +526,14 @@ in both programs, and `varsOf` covers their interpretations at the types of `uni
 of what the encoder makes of the input, so that these functions are covered as variables are. Nothing is
 trusted of the rewritten certificate: the checks compare what is read of it with the input.
 
-**What is left as hypotheses.** The oracle lists for the input its own lambdas (`Oracle.LamsIn`), and
-evaluation keeps closures admissible in the encoded program (`VarKeeps`). Until the second is proven,
-the certificate check doesn't use `varsOf`.
+**In the certificate check.** `varsWhy` ([`Certify/Check.lean`](../Inox/Certify/Check.lean)) is the arm of
+`certify` for these inputs: `varsOf` and `admCheck` ([`BagInput/Linked.lean`](../Inox/BagInput/Linked.lean)) accept
+the input, and the encoded input is linked with the query. `admCheck` computes that evaluation keeps closures
+admissible in the input and in the encoded input: their bodies type check generically, the certificate lists the
+lambdas of the encoded one, the types of the coverage are closed under the semantics in both, and the equality of
+the bags of the encoder type checks at its type parameter. It refuses inputs whose quantifiers range over functions
+or whose functions take functions (`exactFns`), where the oracle of the encoded input admits only encodings.
+`no_solution_of_admCheck` then asks of the oracle only what that of the semantics gives.
 
 **Limits.** Next to bags, these inputs are refused:
 
@@ -698,7 +703,7 @@ those whose results are of types of compared arguments whose bags hold elements 
 owns, or of types of `foPosTyCheck`, which may hold functions, without refinements (`ResBase`,
 `resultBaseCheck`): evaluation keeps closures admissible in the encoded program
 (`Keeps`, which `VarKeeps` gives), the closure of the encoded function is admissible, its body being
-pure and of the type of its result (`keepsCheck`), and so are its arguments, of the encodings of
+pure and of the type of its result (`admCheck`), and so are its arguments, of the encodings of
 compared arguments (`paramsEnc_tuple`), so its results are admissible (`keeps_result`); and an
 admissible value that relates to a typed value of the input is of the encoded type (`resBase_pair`,
 from `arg_pairC` and, for functions, `foPos_enc`), so the contract of the input gives that of the encoded input
@@ -1437,7 +1442,9 @@ refinements of the types may mention.
   (`InterpsTyped`).
 - Every uninterpreted function has one declaration, that of the input where it
   is read, whose types its interpretations have at their type arguments
-  (`SigsFit`).
+  (`SigsFit`), and these are the types that the input declares
+  (`InterpsDeclared`). Their bodies are pure, without quantifiers
+  (`InterpsPure`): `InterpsFit` states the three.
 - The semantics admits the closures of the lambdas of a program with the types
   that these have where the bodies of functions are typed with their type
   parameters for themselves. `genericB` checks that the bodies with lambdas are

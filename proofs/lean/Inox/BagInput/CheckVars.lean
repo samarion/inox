@@ -45,6 +45,19 @@ theorem not_lamIn_mapMerge {P : Program} {GT : List (Callee × List Ty × List T
     rcases ha with rfl | rfl | rfl <;>
       (cases h with | kid ha _ => simp [valKids] at ha)
 
+/-- The interpretations of merges have pure bodies, without lambdas. -/
+theorem pure_mergeInterps {S : CSig} {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
+    (hm : Interpretation.Interpretation f us qs pts r body ∈ mergeInterps S Re) {ss : List ADTSort} {P : Program} :
+    pure_expr ss body = true ∧ ¬ ∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b := by
+  unfold mergeInterps at hm
+  split at hm
+  · split at hm
+    · obtain ⟨tps, -, he⟩ := List.mem_map.1 hm
+      cases he
+      exact ⟨by simp [pure_expr], fun ⟨_, _, _, _, _, _, hl⟩ => not_lamIn_mapMerge hl⟩
+    · cases hm
+  · cases hm
+
 /-- **The interpretations of the encoded input have pure bodies** (`InterpsPure`): those of merges
 are merges of their parameters, and the others are encodings of the pure bodies of the
 interpretations of the input (`InterpsEncodable`), with parameters of encodings of declared types. -/
@@ -59,17 +72,11 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
   change _ ∈ Re.interps at hm
   rw [hi, allInterps] at hm
   rcases List.mem_append.1 hm with hm | hm
-  · unfold mergeInterps at hm
-    split at hm
-    · split at hm
-      · obtain ⟨tps, -, he⟩ := List.mem_map.1 hm
-        cases he
-        exact ⟨by simp [pure_expr], fun ⟨_, _, _, _, _, _, hl⟩ => absurd hl not_lamIn_mapMerge⟩
-      · cases hm
-    · cases hm
+  · have h := pure_mergeInterps hm (ss := pSs Re.program) (P := Re.program)
+    exact ⟨h.1, fun hl => absurd hl h.2⟩
   · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
     obtain ⟨rfl, rfl, T, k, us0, pts0, r0, b, hT, hl, rfl, rfl, rfl⟩ := encInterp_spec he
-    obtain ⟨-, ts0, u0, rfl, -, hts, hu', hd, -⟩ := unintDeclCheck_spec h (unintTyOf_mem hT)
+    obtain ⟨-, -, -, ts0, u0, -, hts, -, hts', -, hd, -⟩ := unintDeclCheck_spec h (unintTyOf_mem hT)
     obtain ⟨ps', pts', r', b', gt, hl', -, hEn⟩ := hE _ is ks k0 hu _ hT
     rw [hl] at hl'
     cases hl'
@@ -77,7 +84,7 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     have hgtd := instances_declared hUD (declCheck_funs hdc) hgt
     have hds : declared_types R0.sorts ts0 = true := by
       simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
-    simp only [interpCtx, paramTysOf, hts]
+    simp only [interpCtx, hts]
     refine ⟨pure_enc (sub := []) hF.declEnc (fun t ht => declared_erase _ _ ht)
         (fun x u h => by simp [ctx_type] at h)
         (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
@@ -85,7 +92,7 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
         (ctxDeclared_zip hds) hp, fun _ => ?_⟩
     have := hF.declEnc _ hd
     simp only [encTy, declared_type, Bool.and_eq_true] at this
-    rw [erase_all_enc, hts]
+    rw [erase_all_enc, hts']
     exact this.1
 
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
@@ -144,6 +151,45 @@ def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
 def checkVars (L : BagLink) (C : Coverage) (es : List LamEntry)
     (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : Bool :=
   (varsChecks L C es G0 LC R0 Re).all (·.2)
+
+/-- **What `checkVars` says of the programs of the input and of the encoded input**, for typed interpretations of
+the input, of the types of its uninterpreted functions: they differ, those of the encoded input have pure bodies,
+and the instances of functions that `relInstsOk` accepts in either hold, next to those of its uninterpreted
+functions (`inSigs`, `encSigs`). -/
+theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 Re)
+    {es : List LamEntry} {G0 : List Inst} {LC : LamsCert} (h : checkVars L C es G0 LC R0 Re = true)
+    (hid : InterpsDeclared R0) (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) :
+    R0.program ≠ Re.program ∧ InterpsPure Re.program ∧ unintDeclCheck C R0 = true ∧
+      (∀ G, relInstsOk R0.program (inSigs C R0) G = true → InstsHold R0.program (G ++ sigInsts (inSigs C R0))) ∧
+      ∀ G, relInstsOk Re.program (encSigs C R0 Re) G = true →
+        InstsHold Re.program (G ++ sigInsts (encSigs C R0 Re)) := by
+  simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
+    beq_iff_eq, bne_iff_ne] at h
+  obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, -⟩ := h
+  have hne : R0.program ≠ Re.program := fun e => hlen (by
+    simp only [InputRead.program, Program.Program.injEq] at e
+    rw [e.2.1])
+  have hP : C.sig.unint ≠ [] → O.LamsPure R0 := fun hu ps b ctx hl => by
+    simp only [Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true] at hlp
+    exact hlp.resolve_left hu _ (hL ps b ctx hl)
+  have hat : unintsAtCheck C R0 = true := by
+    have h := hm
+    simp only [unintInterpsCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.2
+  have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
+  have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
+    simp only [coverCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_Q hfit⟩
+  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP fun hne =>
+    callOk_of_vals hvl (.inr hne)
+  have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
+  have hmc : mergeSigsCheck C Re = true := by
+    have h := hif
+    simp only [instsFitCheck, Bool.and_eq_true] at h
+    exact h.1.2
+  exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hud, hud,
+    fun _ => instsHold_of_rel (interped_in hud hid hEn),
+    fun _ => instsHold_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF)⟩
 
 /-- **`checkVars` decides that the input, whose variables may be functions, has no solution where the
 encoded input has none** under the oracles that admit every function or, where quantifiers range over functions or

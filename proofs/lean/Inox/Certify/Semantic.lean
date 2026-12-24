@@ -69,15 +69,15 @@ program of its input, no values of its variables, of their types, make its const
 the semantics, whatever the interpretations of its uninterpreted functions, of their types. -/
 theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-    (hKA : ∀ P, GenericBodies P → closedTC P = true → KeepsAdmitted O P)
+    (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      InputRead.SigsFit { R with interps := is } →
+      InterpsFit { R with interps := is } →
       HoldsComplete O { R with interps := is }.program →
       ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
   fun is hit hfit hC vs hs =>
-    certify_sound sound hty hO hEC hRsp hTW hKA h hR is hit hfit vs
+    certify_sound sound hty hO hEC hRsp hTW hLL h hR is hit hfit vs
       (inputSolution_of_semantic (hTW R.program).toAnswered hC hs)
 
 /-- Where `certify` holds of a certificate, no values of the variables of its input, of their
@@ -86,13 +86,13 @@ uninterpreted functions, of their types: the evaluator of the proofs is complete
 program (`Complete.holdsComplete`). -/
 theorem certify_sound_semantic_all {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-    (hKA : ∀ P, GenericBodies P → closedTC P = true → KeepsAdmitted O P)
+    (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      InputRead.SigsFit { R with interps := is } →
+      InterpsFit { R with interps := is } →
       ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
-  fun is hit hfit => certify_sound_semantic sound hty hO hEC hRsp hTW hKA h hR is hit hfit
+  fun is hit hfit => certify_sound_semantic sound hty hO hEC hRsp hTW hLL h hR is hit hfit
     (holdsComplete hO hRsp (hTW R.program) _)
 
 end Inox.Certify

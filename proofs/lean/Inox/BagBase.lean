@@ -125,8 +125,8 @@ theorem pure_inhab (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Exp
     | char => exact prim (v := .CharV 0) rfl rfl
     | real => exact prim (v := .RealV 0 1) rfl (by simp [prim_has_type, abs, gcd])
     | string => exact prim (v := .StringV []) rfl (by simp [prim_has_type, valid_chars])
-    | bv s w => exact prim (v := .BVV s w 0) rfl (by simp [prim_has_type, pow2_pos w])
-    | fp e s =>
+    | @bv s w _ => exact prim (v := .BVV s w 0) rfl (by simp [prim_has_type, pow2_pos w])
+    | @fp e s _ =>
       exact prim (v := .FPV e s 0) rfl (by
         simp [prim_has_type, pow2_pos (e + s), fp_canonical, fp_nan, fp_frac])
     | rm => exact prim (v := .RoundingModeV .RNE) rfl rfl

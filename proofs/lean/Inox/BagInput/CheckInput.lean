@@ -457,6 +457,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   obtain ⟨hok, h⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
+  have := hKA
+  simp only [withMerges, withInterps] at this
   refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h4 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4

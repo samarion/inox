@@ -73,7 +73,7 @@ def genLamsC (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) :
   if hasLam 1000 e && genericAt R Γ e then lamsC R.ctors R.sorts (sigTable R e) 1000 Γ e else []
 
 theorem genLamsC_eq {R : InputRead} {S : USig}
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) {Γ : List (Id × Ty)}
+    (hS : R.SigAgree S) {Γ : List (Id × Ty)}
     {e : Expr} (h : (!hasLam 1000 e || genericAt R Γ e) = true) :
     genLamsC R Γ e = genLams R.program S Γ e := by
   unfold genLamsC
@@ -101,7 +101,7 @@ def progLamsC (R : InputRead) : List (List (Id × Ty) × List Param × Expr) :=
   R.funs.flatMap fun | .FunDef _ _ ids pts _ body => genLamsC R (ids.zip (erase_all pts)) body
 
 theorem progLamsC_eq {R : InputRead} {S : USig}
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) (h : bodiesGeneric R = true) :
+    (hS : R.SigAgree S) (h : bodiesGeneric R = true) :
     progLamsC R = listedLams R.program S := by
   simp only [bodiesGeneric, List.all_eq_true] at h
   unfold progLamsC listedLams funLamsWith
@@ -143,7 +143,7 @@ def lamsListedB (R : InputRead) (Ls : List LambdaEntry) : Bool :=
 /-- **The entries that `lamsListedB` accepts are, as a membership test, those of the lambdas of the
 input**, with the types of uninterpreted functions that it declares. -/
 theorem lamsListed_of_check {R : InputRead} {S : USig}
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) {Ls : List LambdaEntry}
+    (hS : R.SigAgree S) {Ls : List LambdaEntry}
     (h : lamsListedB R Ls = true) :
     ∀ ps b ctx, mem_lambda ps b ctx Ls = true ↔
       ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ listedLams R.program S := by
@@ -172,7 +172,7 @@ theorem lamsListed_of_check {R : InputRead} {S : USig}
 
 /-- `lamsListed_of_check`, for an oracle that lists the entries. -/
 theorem lamsListed_of_lists {O : Oracle} {R : InputRead} {S : USig}
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f)
+    (hS : R.SigAgree S)
     (h : lamsListedB R (O.lambdas R.program) = true) : LamsListed O R.program S :=
   lamsListed_of_check hS h
 

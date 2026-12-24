@@ -552,7 +552,7 @@ the types of `encOk`. -/
 theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}
     {G : List Inst} {S : USig} (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects)
     (hne : R0.program ≠ Re.program) (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
-    (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
+    (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hGw : GenericWith Re.program S)
     (hcl : closedTC Re.program = true) (hIP : InterpsPure Re.program)
     (hprim : ∀ t, PrimTy t → HasTyOk (pSs Re.program) t = true)

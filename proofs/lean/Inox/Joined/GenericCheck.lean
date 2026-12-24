@@ -85,11 +85,26 @@ def InputRead.declSig (R : InputRead) : USig := fun f =>
   | some (_, tparams, .PiType ps U) => (tparams, param_types ps, U)
   | _ => ([], [], .UnitType)
 
+/-- `S` gives the uninterpreted functions that the input declares the types that it declares, up to erasure, at
+any type arguments. -/
+def InputRead.SigAgree (R : InputRead) (S : USig) : Prop :=
+  ∀ f, R.unintTys.any (·.1 == f) = true → ∀ us : List Ty, (R.declSig f).1.length = us.length →
+    (S f).1.length = us.length ∧
+      erase_all ((R.declSig f).2.1.map (esubst fun x => ((R.declSig f).1.zip us).lookup x)) =
+        erase_all ((S f).2.1.map (esubst fun x => ((S f).1.zip us).lookup x)) ∧
+      erase (esubst (fun x => ((R.declSig f).1.zip us).lookup x) (R.declSig f).2.2) =
+        erase (esubst (fun x => ((S f).1.zip us).lookup x) (S f).2.2)
+
+theorem InputRead.SigAgree.of_eq {R : InputRead} {S : USig}
+    (h : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) : R.SigAgree S := fun f hf us hl => by
+  rw [h f hf]; exact ⟨hl, rfl, rfl⟩
+
 /-- Every uninterpreted function has one declaration, that of the input where it has one, and its
-interpretations are of the types that it declares, at their type arguments. The results that the declarations give the uninterpreted functions are of declared types, so the
-results of their interpretations are too, at declared type arguments: `sigsFitB` checks this of the
-declarations of the input, and it is a check on the certificate, not a restriction of the
-interpretations that the theorem is about. -/
+interpretations are of the types that it declares, at their type arguments. The results that the
+declarations give the uninterpreted functions are of declared types, so the results of their
+interpretations are too, at declared type arguments: `sigsFitB` checks this of the declarations of the
+input, and it is a check on the certificate, not a restriction of the interpretations that the theorem is
+about. -/
 def InputRead.SigsFit (R : InputRead) : Prop :=
   ∃ S, SigsOk R.program S ∧ (∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) ∧
     ∀ f, declared_type R.sorts (erase (S f).2.2) = true
@@ -179,7 +194,7 @@ theorem hasLam_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty �
     · simp only [hasLam, ih n, Bool.true_or]
 
 theorem sigTable_ok {R : InputRead} {S : USig}
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) (e : Expr) :
+    (hS : R.SigAgree S) (e : Expr) :
     GTSig R.program S (sigTable R e) := by
   intro q hq
   rcases List.mem_append.1 hq with hq | hq <;> obtain ⟨c, -, hc⟩ := List.mem_filterMap.1 hq
@@ -197,10 +212,7 @@ theorem sigTable_ok {R : InputRead} {S : USig}
     · next hlen =>
       cases hc
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hlen
-      show (S c.1).1.length = _ ∧ _ = erase_all ((S c.1).2.1.map (esubst fun x =>
-        ((S c.1).1.zip c.2).lookup x)) ∧ _ = erase (esubst _ (S c.1).2.2)
-      rw [hS _ hlen.1]
-      exact ⟨hlen.2, rfl, rfl⟩
+      exact hS _ hlen.1 _ hlen.2
     · cases hc
 
 theorem lamsOf_nil {P : Program} {S : USig} : ∀ (n : Nat) {m : Nat} {Γ : List (Id × Ty)} {e : Expr},
@@ -255,7 +267,7 @@ theorem lamsDeclB_ok {R : InputRead} {S : USig} {GT : List (Callee × List Ty ×
 
 /-- What `genericAt` says of an expression. -/
 theorem genericAt_ok {R : InputRead} {S : USig}
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) {Γ : List (Id × Ty)} {e : Expr}
+    (hS : R.SigAgree S) {Γ : List (Id × Ty)} {e : Expr}
     (h : genericAt R Γ e = true) : Generic R.program S Γ e ∧ ∀ t ∈ genLams R.program S Γ e,
       declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true := by
   simp only [genericAt, Bool.and_eq_true] at h
@@ -264,7 +276,7 @@ theorem genericAt_ok {R : InputRead} {S : USig}
     lamsDeclB_ok (sigTable_ok hS e) h.2 t (mem_genLams.1 ht).2⟩
 
 theorem genLams_declared {R : InputRead} {S : USig}
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) {Γ : List (Id × Ty)} {e : Expr}
+    (hS : R.SigAgree S) {Γ : List (Id × Ty)} {e : Expr}
     (h : (!hasLam 1000 e || genericAt R Γ e) = true) : ∀ t ∈ genLams R.program S Γ e,
       declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true := by
   intro t ht
@@ -278,9 +290,10 @@ theorem genLams_declared {R : InputRead} {S : USig}
 /-- The bodies of the functions of an input that `genericB` accepts type check generically, with the types of
 uninterpreted functions that the input declares. -/
 theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
-    (∃ S, (∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) ∧ GenericWith R.program S) ∧
+    (∃ S, R.SigAgree S ∧ GenericWith R.program S) ∧
       closedTC R.program = true := by
   obtain ⟨S, h1, h2, h4⟩ := hS
+  replace h2 := InputRead.SigAgree.of_eq h2
   rw [genericB, Bool.and_eq_true, Bool.and_eq_true] at h
   obtain ⟨⟨hc, h⟩, hd⟩ := h
   refine ⟨?_, hc⟩
@@ -305,21 +318,26 @@ theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
 theorem genericB_interps (R : InputRead) (is : List Interpretation) :
     genericB { R with interps := is } = genericB R := rfl
 
-/-- `InputRead.SigsFit` with the interpretations `is`, where the input declares them all. -/
-def sigsFitB (R : InputRead) (is : List Interpretation) : Bool :=
+/-- Whether the uninterpreted functions that the input declares have results of declared types, which mention
+only their type parameters, and the instances `U` of uninterpreted functions, with the types of their
+parameters and results, are of the types that it declares. -/
+def sigsDeclB (R : InputRead) (U : List (Id × List Ty × List Ty × Ty)) : Bool :=
   (R.unintTys.all fun u => tpClosed (R.declSig u.1).1 (erase (R.declSig u.1).2.2) &&
     declared_type R.sorts (erase (R.declSig u.1).2.2)) &&
-    is.all fun
-      | .Interpretation f us _ pts r _ =>
-        decide ((R.declSig f).1.length = us.length) &&
-          ebeqs (erase_all pts) (erase_all ((R.declSig f).2.1.map
-            (esubst fun x => ((R.declSig f).1.zip us).lookup x))) &&
-          ebeq (erase r) (erase (esubst (fun x => ((R.declSig f).1.zip us).lookup x)
-            (R.declSig f).2.2))
+    U.all fun (f, us, ts, u) =>
+      decide ((R.declSig f).1.length = us.length) &&
+        ebeqs (erase_all ts) (erase_all ((R.declSig f).2.1.map
+          (esubst fun x => ((R.declSig f).1.zip us).lookup x))) &&
+        ebeq (erase u) (erase (esubst (fun x => ((R.declSig f).1.zip us).lookup x)
+          (R.declSig f).2.2))
 
-theorem sigsFitB_ok {R : InputRead} {is : List Interpretation} (h : sigsFitB R is = true) :
+/-- The input with interpretations of the instances `U` fits its declarations where `sigsDeclB` holds. -/
+theorem sigsDeclB_ok {R : InputRead} {U : List (Id × List Ty × List Ty × Ty)} (h : sigsDeclB R U = true)
+    {is : List Interpretation}
+    (hU : ∀ f us qs pts r b, Interpretation.Interpretation f us qs pts r b ∈ is →
+      ∃ ts u, (f, us, ts, u) ∈ U ∧ erase_all pts = erase_all ts ∧ erase r = erase u) :
     InputRead.SigsFit { R with interps := is } := by
-  simp only [sigsFitB, Bool.and_eq_true, List.all_eq_true] at h
+  simp only [sigsDeclB, Bool.and_eq_true, List.all_eq_true] at h
   have hu : ∀ f, (tpClosed (R.declSig f).1 (erase (R.declSig f).2.2) &&
       declared_type R.sorts (erase (R.declSig f).2.2)) = true := fun f => by
     by_cases hf : R.unintTys.any (·.1 == f) = true
@@ -333,8 +351,17 @@ theorem sigsFitB_ok {R : InputRead} {is : List Interpretation} (h : sigsFitB R i
   simp only [Bool.and_eq_true] at hu
   refine ⟨R.declSig, ⟨fun f => (hu f).1, fun f us qs pts r body hm => ?_⟩, fun _ _ => rfl,
     fun f => (hu f).2⟩
+  obtain ⟨ts, u, hm, e1, e2⟩ := hU _ _ _ _ _ _ hm
   have := h.2 _ hm
   simp only [decide_eq_true_eq] at this
-  exact ⟨this.1.1, ebeqs_sound this.1.2, ebeq_sound this.2⟩
+  exact ⟨this.1.1, e1.trans (ebeqs_sound this.1.2), e2.trans (ebeq_sound this.2)⟩
+
+/-- `InputRead.SigsFit` with the interpretations `is`, where the input declares them all. -/
+def sigsFitB (R : InputRead) (is : List Interpretation) : Bool :=
+  sigsDeclB R (is.map fun | .Interpretation f us _ pts r _ => (f, us, pts, r))
+
+theorem sigsFitB_ok {R : InputRead} {is : List Interpretation} (h : sigsFitB R is = true) :
+    InputRead.SigsFit { R with interps := is } :=
+  sigsDeclB_ok h fun _ _ _ _ _ _ hm => ⟨_, _, List.mem_map.2 ⟨_, hm, rfl⟩, rfl, rfl⟩
 
 end Inox.Joined

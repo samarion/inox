@@ -255,7 +255,7 @@ def adtsOkS (P : Program) (okS bagS eqS : List Id) (eqA : Ty → Bool) (Ad : Lis
         tyOkS (pSs P) okS bagS eqS eqA Ad (erase (esubst (fun x => (tparams.zip a.2).lookup x) F))
       | _ => true
 
-theorem lookup_zip_mem {x : Id} : ∀ {tparams : List Id} {ts : List Ty},
+theorem lookup_zip_contains {x : Id} : ∀ {tparams : List Id} {ts : List Ty},
     tparams.contains x = true → tparams.length = ts.length →
       ∃ v, (tparams.zip ts).lookup x = some v ∧ v ∈ ts
   | [], _, h, _ => by simp at h
@@ -264,7 +264,7 @@ theorem lookup_zip_mem {x : Id} : ∀ {tparams : List Id} {ts : List Ty},
     by_cases hx : x = y
     · subst hx; exact ⟨t, by simp, List.mem_cons_self⟩
     · simp only [List.contains_cons, Bool.or_eq_true, beq_iff_eq, hx, false_or] at h
-      obtain ⟨v, hv, hm⟩ := lookup_zip_mem h (by simpa using hl)
+      obtain ⟨v, hv, hm⟩ := lookup_zip_contains h (by simpa using hl)
       refine ⟨v, ?_, List.mem_cons_of_mem _ hm⟩
       have hb : (x == y) = false := by simpa using hx
       simp [List.lookup_cons, hb, hv]
@@ -341,7 +341,7 @@ theorem tyClosed_sorts {P : Program} {G : List Inst} (hG : InstsHold P G)
           refine ⟨?_, erase_erase _⟩
           have hσ : ParamsOk (pSs P) okS bagS eqS eqA Ad tparams (bagS.contains s)
               (fun x => (tparams.zip ts).lookup x) := fun x hx => by
-            obtain ⟨v, hv, hmv⟩ := lookup_zip_mem hx (by simpa using hst.2)
+            obtain ⟨v, hv, hmv⟩ := lookup_zip_contains hx (by simpa using hst.2)
             refine ⟨v, hv, erase_all_self_mem h2 v hmv, tysOkS_mem hts v hmv, fun hb => ?_⟩
             rcases hbg with hbg | hbg
             · rw [hb] at hbg; cases hbg
