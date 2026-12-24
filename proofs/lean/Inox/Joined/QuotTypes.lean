@@ -443,11 +443,13 @@ codes (`InputRead.codedLams`). -/
 def InputRead.hasFns (R : InputRead) : Bool := R.hasFnVars || !R.codedLams.isEmpty
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
-`W`, and whose results hold no collection, or are of flat first-order types. -/
+`W`, unless their graphs answer nothing (`Link.deadDisp`), and whose results hold no collection, or are of
+flat first-order types. -/
 def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
   let W0 := plainInsts R.program (W.length + 1) W
   W0.all (plainInst R.program W0) && (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).all fun g => match erase (L.dTy R g) with
-    | .FunctionType ts u => ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t) && Inox.Quotient.simpleT u &&
+    | .FunctionType ts u => (L.deadDisp R g || ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t)) &&
+        Inox.Quotient.simpleT u &&
         (plainTyB W0 u || foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) u &&
           (detB (inList W) u && flatTyB (pSs R.program) u))
     | _ => false
@@ -687,7 +689,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       rw [hc])
     simp only [Bool.or_eq_true, Option.isNone_iff_eq_none, hne, false_or, Bool.and_eq_true] at h
     exact h
-  · intro g ks k hg i hi
+  · intro g ks k hg hdd i hi
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
@@ -695,7 +697,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [hg, Bool.and_eq_true] at h
     have h5 := tysEqB_eq h.2.1.2
     simp only [List.cons.injEq, and_true] at h5
-    simp only [h5, Bool.and_eq_true, List.all_eq_true] at h8
+    simp only [h5, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
     exact h8.1.1 _ (List.mem_map_of_mem hi)
   · intro g ks k hg
     have hx := Link.apps_disp hFO hg
@@ -728,7 +730,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
           (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (.ClosureV ps b e) ∧
         FnTyped O R.program ts u (.ClosureV ps b e) := by
       intro ts u he
-      simp only [he, Bool.and_eq_true, List.all_eq_true] at h8
+      have hdd : L.deadDisp R g = false := deadDisp_false (O := O) (.inl ⟨x, hg⟩)
+      simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
       have ht := ht []
       rw [he] at ht
       have hE := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _
@@ -761,7 +764,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         admitted O R.program T' (lamClo ps b tys vs) = true ∧
         FnTyped O R.program ts u (lamClo ps b tys vs) := by
       have h8' := h8
-      simp only [he, Bool.and_eq_true, List.all_eq_true] at h8'
+      have hdd : L.deadDisp R g = false := deadDisp_false (.inr ⟨ps, b, _, hcd, hcodes⟩)
+      simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8'
       rcases hclT with hclT | hlcT
       · have ht : ∀ E, O.has_type R.program (.Env [] E) (lamClo ps b tys vs)
             (erase (L.dTy R g)) = true := by
