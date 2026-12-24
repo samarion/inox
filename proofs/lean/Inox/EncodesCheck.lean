@@ -73,6 +73,10 @@ structure CSig where
   of functions: the types of the elements of bags where they are, the kind of the values, and the type
   in the input and after the encoder. -/
   fns : List (List (Nat × Ty) × Kind × Ty × Ty) := []
+  /-- The elements that are only passed around: no bag holds them, nothing compares them and no
+  quantifier ranges over them (`Sig.foElem`), such as those of type parameters that functions are
+  called at with types of functions. -/
+  nonFo : List Nat := []
 
 /-- The entry of `f` at the elements `is`. -/
 def entryAt {β : Type} (l : List (Id × List Nat × β)) (f : Id) (is : List Nat) : Option β :=
@@ -123,6 +127,7 @@ def CSig.sig (S : CSig) : Sig where
   total f is := S.total.contains (f, is)
   totalAt f tps := S.totalAt.any fun e => e.1 == f && tysEq e.2 tps
   cmpArgs ks := S.cmpArgs.any (kindsEq ks)
+  foElem i := !S.nonFo.contains i
   refine Te Γ k x p p' := ∃ L, (L, Γ, k, x, p, p') ∈ S.preds ∧ Te = fun i T => (i, T) ∈ L
   oneWay Te k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
 

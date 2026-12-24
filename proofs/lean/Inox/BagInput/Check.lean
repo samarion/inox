@@ -89,10 +89,18 @@ def elemOk (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × L
     (!S.sig.quant i || (elemOfCheck N S T0 F 1000 (T0 i) k &&
       ((match S.sig.elemKind i with | .elem _ => false | _ => true) || inhKind k)))
 
+/-- The elements that are only passed around (`CSig.nonFo`) are of kinds of `passedKind` and no quantifier
+ranges over them, and the kinds of the others and of type parameters have only first-order elements. -/
+def foElemsOk (S : CSig) : Bool :=
+  S.nonFo.all (fun i => Inox.Encoded.passedKind (elemKindAt S i) && !S.sig.quant i) &&
+    (List.range S.elems.length).all (fun i => !S.sig.foElem i || Inox.Encoded.elemsFo S.sig.foElem (elemKindAt S i)) &&
+    Inox.Encoded.elemsFo S.sig.foElem S.paramKind
+
 /-- Each element of the bags of the coverage is of one type, of `elemOk`. -/
 def elemsOk (C : Coverage) : Bool :=
   C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C.elems i) T) &&
-    (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C.elems) C.ranges i
+    ((List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C.elems) C.ranges i) &&
+    foElemsOk C.sig
 
 /-- Whether the type `T`, encoded as `U`, of the kind `k`, is one of `l`, at types of elements of the
 coverage. -/

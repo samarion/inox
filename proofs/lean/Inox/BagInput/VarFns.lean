@@ -189,7 +189,7 @@ def refArgCheck (N : Names) (S : CSig) (Te : Types) (Γ : List (Id × Kind)) : T
       refArgCheck N S Te [] t t' k && refArgCheck N S Te [] (.TupleType ts) (.TupleType ts') (.tuple ks)
     | .BagType A, .ADTType s [A'], .bag i =>
       s == N.wbag && (refArgCheck N S Te [] A A' (.elem i) || refArgCheck N S Te [] A A' (S.sig.elemKind i)) &&
-        Te.any fun p => p.1 == i && tyEq p.2 (erase A)
+        Te.any (fun p => p.1 == i && tyEq p.2 (erase A)) && S.sig.foElem i
     | .SetType A, .SetType A', .set k => refArgCheck N S Te [] A A' k && foCheck S k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
       refArgCheck N S Te [] A A' kk && refArgCheck N S Te [] B B' kv && foCheck S kk && noBag N (erase A) &&
@@ -222,12 +222,12 @@ theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {�
       exact .tupleCons (refArgCheck_sound n (by simp at hn; omega) h.1)
         (refArgCheck_sound n (by simp at hn ⊢; omega) h.2)
     · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
-      obtain ⟨⟨rfl, h1⟩, ⟨⟨j, T⟩, hm, hj, hT⟩⟩ := h
+      obtain ⟨⟨⟨rfl, h1⟩, ⟨⟨j, T⟩, hm, hj, hT⟩⟩, hfo⟩ := h
       cases hj
       cases tyEq_eq hT
       rcases h1 with h1 | h1
-      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) ⟨.inl rfl, rfl⟩ hm
-      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) ⟨.inr rfl, rfl⟩ hm
+      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) ⟨.inl rfl, hfo⟩ hm
+      · exact .bag (refArgCheck_sound n (by simp at hn; omega) h1) ⟨.inr rfl, hfo⟩ hm
     · simp only [Bool.and_eq_true] at h
       exact .set (refArgCheck_sound n (by simp at hn; omega) h.1.1) (foCheck_sound h.1.2) h.2
     · simp only [Bool.and_eq_true] at h

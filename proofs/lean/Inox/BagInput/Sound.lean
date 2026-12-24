@@ -321,11 +321,35 @@ theorem elemKind_or (S : CSig) {T0 : Nat → Ty} {N : Inox.Bags.Names}
     exact .inl (h1 ▸ rfl)
   | _ => exact .inr rfl
 
+theorem foElemsOk_of {C : Coverage} (h : elemsOk C = true) : foElemsOk C.sig = true := by
+  simp only [elemsOk, Bool.and_eq_true] at h
+  exact h.2
+
+/-- What `foElemsOk` gives: the elements that are only passed around are of kinds of `passedKind`
+and no quantifier ranges over them, and the others and the type parameters have kinds whose elements
+are first-order. -/
+theorem foElemsOk_sound {S : CSig} (h : foElemsOk S = true) :
+    (∀ i, S.sig.foElem i = false → Inox.Encoded.passedKind (elemKindAt S i) = true ∧ S.sig.quant i = false) ∧
+    (∀ i, S.sig.foElem i = true → Inox.Encoded.elemsFo S.sig.foElem (elemKindAt S i) = true) ∧
+    Inox.Encoded.elemsFo S.sig.foElem S.paramKind = true := by
+  simp only [foElemsOk, Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  refine ⟨fun i hi => ?_, fun i hi => ?_, h3⟩
+  · have hm : i ∈ S.nonFo := by simpa [CSig.sig] using hi
+    have := h1 i hm
+    simpa using this
+  · by_cases hl : i < S.elems.length
+    · have := h2 i hl
+      simpa [hi] using this
+    · have hn : S.elems[i]? = none := List.getElem?_eq_none (by omega)
+      simp [elemKindAt, CSig.sig, hn, Inox.Encoded.elemsFo]
+
 /-- The elements of bags are of `elemOk`, also those that the signature doesn't number, of the
 type of the integers. -/
 theorem elemOk_all {C : Coverage} (h : elemsOk C = true) (i : Nat) :
     elemOk C.names C.sig (elemTy C.elems) C.ranges i = true := by
   simp only [elemsOk, Bool.and_eq_true] at h
+  obtain ⟨h, -⟩ := h
   by_cases hi : i < C.sig.elems.length
   · exact List.all_eq_true.1 h.2 i (List.mem_range.2 hi)
   · have hl : C.elems.lookup i = none := by
@@ -343,11 +367,33 @@ theorem elemOk_all {C : Coverage} (h : elemsOk C = true) (i : Nat) :
     have he : Inox.Input.tyEq .IntegerType .IntegerType = true := rfl
     simp [elemOk, elemKindAt, hT, hk, hf, hq, he, noBag, foKind]
 
+/-- The elements that quantifiers range over are first-order, and so are the elements of their kinds. -/
+theorem quant_fo {C : Coverage} (h : elemsOk C = true) (i : Nat) (hq : C.sig.sig.quant i = true) :
+    C.sig.sig.foElem i = true ∧ Inox.Encoded.elemsFo C.sig.sig.foElem (C.sig.sig.elemKind i) = true := by
+  have hs := foElemsOk_sound (foElemsOk_of h)
+  have hf : C.sig.sig.foElem i = true := by
+    cases e : C.sig.sig.foElem i
+    · rw [(hs.1 i e).2] at hq; cases hq
+    · rfl
+  refine ⟨hf, ?_⟩
+  have h2 := hs.2.1 i hf
+  have hm := elemOk_all h i
+  simp only [elemOk, Bool.and_eq_true] at hm
+  have hm := hm.1.1.1.1.1
+  unfold elemKindAt at h2
+  cases hk : C.sig.sig.elemKind i with
+  | elem j =>
+    simp only [hk, beq_iff_eq] at hm
+    subst hm
+    simpa [Inox.Encoded.elemsFo] using hf
+  | _ => simpa [hk] using h2
+
 /-- The types of elements are what the environment without type parameters makes them. -/
 theorem elems_res (hO : O.Sound) {C : Coverage} (h : elemsOk C = true) :
     ∀ i T, TeOf C.elems i T → O.resolve [] T = elemTy C.elems i := by
   intro i T hT
   simp only [elemsOk, Bool.and_eq_true] at h
+  obtain ⟨h, -⟩ := h
   have := List.all_eq_true.1 h.1 _ hT
   simp only [Bool.and_eq_true] at this
   rw [Inox.Bridge.resolve_empty hO]
@@ -386,8 +432,9 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => mergeIn_of hm hi _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))
-    (fo_of hfo) (fun i _ => FK.of_all rfl (ok i).1.1.2) (fun _ h => Bool.noConfusion h)
-    (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _)
+    (fo_of hfo) (fun i hi => ⟨(ok i).1.1.2, (foElemsOk_sound (foElemsOk_of hel)).2.1 i hi⟩)
+    (fun i h => ((foElemsOk_sound (foElemsOk_of hel)).1 i h).1)
+    (quant_fo hel) (foElemsOk_sound (foElemsOk_of hel)).2.2
     (fun i _ hi => ⟨nbOf C.sig, nb_of hnb, by simpa [hi] using (ok i).1.2⟩)
     (fun ⟨ks, hks⟩ => by
       have hne : C.sig.cmpArgs.isEmpty = false := by

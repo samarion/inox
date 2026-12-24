@@ -95,7 +95,7 @@ theorem elemsAt_erase (hel : elemsOk C.plain = true) (i : Nat) : erase (elemsAt 
   by_cases h : i < top C
   · rw [elemsAt_lt h]
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true] at hel
-    have := hel.2 i (List.mem_range.2 (by simpa [top, Coverage.plain, CSig.noPreds] using h))
+    have := hel.1.2 i (List.mem_range.2 (by simpa [top, Coverage.plain, CSig.noPreds] using h))
     simp only [elemOk, Bool.and_eq_true] at this
     exact tyEq_eq this.1.1.1.1.2
   · exact (elemsAt_ge h).1

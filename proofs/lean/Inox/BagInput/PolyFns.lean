@@ -58,12 +58,12 @@ theorem elemsAt_bagOf_or (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u =
       have hel' : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
         simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
         intro p hp
-        have := hel.1 p hp
+        have := hel.1.1 p hp
         exact ⟨this.1, tyEq_eq this.2⟩
       obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
       have hm := List.mem_of_find?_eq_some hp
       have hpu := List.find?_some hp
-      cases tyEq_eq hpu
+      cases tyEq_eq (Bool.and_eq_true _ _ ▸ hpu).1
       obtain ⟨hlt, he⟩ := hel' p hm
       left
       simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
@@ -557,7 +557,7 @@ theorem elemsAt_bagOf_index (hel : elemsOk C.plain = true) {u : Ty} {l : Nat} (h
   obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
   have hm := List.mem_of_find?_eq_some hp
   have hpu := List.find?_some hp
-  cases tyEq_eq hpu
+  cases tyEq_eq (Bool.and_eq_true _ _ ▸ hpu).1
   obtain ⟨hlt, he⟩ := elems_plain hel p hm
   exact ⟨bagOf_index h, hlt, by rw [elemsAt_lt hlt, he]⟩
 
@@ -1679,9 +1679,14 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     ?pctors, ?paramKind, fun _ _ h => h⟩
   case bag =>
     intro i T k' h hk
+    have hfi : C.sig.sig.foElem (instBag C xs us i) = true := by
+      unfold instBag
+      split
+      · exact foElem_bagOf hel _
+      · exact hk.2
     rcases hk with ⟨rfl | hk, -⟩
-    · exact ⟨.inl rfl, rfl⟩
-    · refine ⟨.inr ?_, rfl⟩
+    · exact ⟨.inl rfl, hfi⟩
+    · refine ⟨.inr ?_, hfi⟩
       show (instSub C xs us).kind k' = (sigOf C).elemKind (instBag C xs us i)
       rw [hk, sigOf_elemKind_fit hfit, sigOf_elemKind_fit hfit, hinst i T h, Encoded.kindOf_erase,
         kindOf_subst hel xs us _ (hty i T h).2.1]
