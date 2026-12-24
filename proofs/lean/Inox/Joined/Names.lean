@@ -1392,7 +1392,7 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   let us := (varUnints input definitions).map (·.1)
-  let t := unintTable us symbols
+  let t := unintTable certificate us symbols
   let pairsOf (name : String) : List (String × String) := rows.flatMap fun
     | .expr (.atom n :: ps) =>
       if n == name then ps.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none

@@ -745,6 +745,16 @@ def SymOk (c : Ctx) (kind : String) (k : String) (id : Id) : Prop :=
   isSym k = true ∧ k.startsWith "\"" = false ∧ k.startsWith "#b" = false ∧
     k.startsWith "#x" = false ∧ c.table.kind k = kind ∧ c.table.id k = id
 
+/-- The table says which instantiations of the uninterpreted function `u` have no type arguments
+(`Table.unkeyed`), as the rows of a certificate do: the row of an instantiation gives the sorts of
+its type arguments where it has some, and none otherwise. The table must say so of the symbol of a
+call without type arguments of a function whose type has type parameters, which is printed under
+the sort of its result, and of the symbol of a call with type arguments, which is printed under
+their sorts. -/
+def UnkeyedOk (N : Names) (c : Ctx) (u : Id) (tps : List Ty) : Prop :=
+  (tps = [] → N.unintPoly u = true → c.table.unkeyed.contains (N.unint u []) = true) ∧
+    (tps ≠ [] → c.table.unkeyed.contains (N.unint u tps) = false)
+
 /-- A type that a type argument reads back as: `tyOf` of its print is the type. -/
 def TyArgOk (N : Names) (c : Ctx) (t : Ty) : Prop :=
   ∃ s, printTy N t = some s ∧ tyOf c s = some t
@@ -765,8 +775,8 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .Application f as => ExprOk N c f ∧ ExprsOk N c as
   | .Lambda ps b | .Forall ps b => ParamsOk N c ps ∧ ExprOk N c b
   | .UninterpretedCall u tps args =>
-    SymOk c "uninterpreted" (N.unint u tps) u ∧ ExprsOk N c args ∧
-      (tps = [] → N.unintPoly u = false) ∧ ∀ t ∈ tps, TyArgOk N c t
+    SymOk c "uninterpreted" (N.unint u tps) u ∧ ExprsOk N c args ∧ UnkeyedOk N c u tps ∧
+      ∀ t ∈ tps, TyArgOk N c t
   | .Error => True
   | .FunctionInvocation f tps args =>
     SymOk c "function" (N.fn f) f ∧ ExprsOk N c args ∧ ∀ t ∈ tps, TyArgOk N c t

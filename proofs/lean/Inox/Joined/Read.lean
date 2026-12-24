@@ -4675,8 +4675,9 @@ def splitDatatypes : Sexp → List Sexp
   | d => [d]
 
 /-- The symbols, but those of the uninterpreted functions `us`, which are read as variables. -/
-def unintTable (us : List String) (symbols : List Sexp) : Table :=
-  Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)
+def unintTable (certificate : Sexp) (us : List String) (symbols : List Sexp) : Table :=
+  (Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)).oneInstance
+    certificate
 
 /-- The pairs of the subterms where `a` and `b` differ, `n` deep: the outermost subterms at the
 same position that aren't the same, where those around them have the same heads and as many
@@ -4863,7 +4864,7 @@ The bodies of the functions, with the steps of their simplifications, are among 
 that `cIn` reads as type parameters of the input are read as those here too. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let t := unintTable us (sectionOf certificate "source-symbols")
+  let t := unintTable certificate us (sectionOf certificate "source-symbols")
   let t : Table := { t with rows := t.rows.map fun (a, k, d) =>
     if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d) }
   let c : Ctx := ⟨t, "Int", true, []⟩
@@ -5450,7 +5451,7 @@ def readInputKinds (certificate : Sexp) :
       some (unintApps us 1000 e, unintApps us 1000 i)
     | _ => none
   -- the sorts that no definition declares are uninterpreted sorts, which are type parameters
-  let t0 := unintTable us symbols
+  let t0 := unintTable certificate us symbols
   let dts := (Inox.Input.sortsOf t0 true "Int" definitions).map (·.1)
   let t : Table := { t0 with rows := t0.rows.map fun (a, k, d) =>
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
@@ -5816,7 +5817,7 @@ def readInputKinds (certificate : Sexp) :
         let s := unintApps us 1000 s0
         -- the sorts that no symbol of the sources declares, such as the type parameters of
         -- `declare-type-var`, are the uninterpreted sorts of the input, as there
-        let st := unintTable us (sectionOf certificate "source-symbols")
+        let st := unintTable certificate us (sectionOf certificate "source-symbols")
         let src : Inox.Input.Ctx :=
           ⟨{ st with rows := st.rows.map (fun (a, k, d) => if t.kind a == "usort" then (a, "usort", d)
               else (a, k, d)) ++ t.rows.filter fun (a, k, _) => k == "usort" && st.kind a == "" },
