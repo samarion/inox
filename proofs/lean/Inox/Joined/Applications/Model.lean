@@ -38,6 +38,7 @@ public import Inox.Joined.LamRen
 public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
+public import Inox.Joined.WitsAt
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
@@ -126,8 +127,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       List.Forall₂ (fun v T => (L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B) →
           O.DetC QEquiv.SQ (.has_type (linkProgram R r L0) (Env.Env [] []) v T) true) vs'
           ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
-      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs → witFlag R r L0 = true →
-        WitsV G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r) ∧
+      (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs →
+        WitsW G O R r L0 (Env.Env [] bs)) ∧
       (∃ L, linkCheckAt R r L = true ∧
         G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r) ∧
     Inox.Rules.TysGraph (L0.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L0.sig R).cmap
@@ -3687,7 +3688,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
   have hLcm : (L0.sig R).cmap = (L.sig R).cmap := by rcases hLL with rfl | rfl <;> rfl
   refine ⟨_, _, hGe, hFree, hGd, List.Forall₂.imp (fun _ _ k hc =>
       hTQ.det hO (q := .has_type _ _ _ _) (k hc)) hvsT0,
-    fun bs hb hwf => ?_, ⟨L, hlinkL, rfl, by
+    fun bs hb => ?_, ⟨L, hlinkL, rfl, by
       have hFC : L0.fnCodes O (linkCd O R.program) R = L.fnCodes O cd R := by
         rcases hLL with rfl | rfl <;> rfl
       have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
@@ -3728,12 +3729,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     -- the check takes, whose arguments are where the functions differ, and whose variable is true
     rw [hbs0] at hb
     cases hb
-    have hwL : witsAt R r L = true := by
-      simp only [witFlag, Bool.and_eq_true] at hwf
-      rcases hLL with rfl | rfl <;> rw [witsAt_inBs]
-      · exact hwf.1
-      · exact hwf.2
-    simp only [witsAt, Bool.and_eq_true, List.all_eq_true] at hwL
+    have hwL : ∀ w, (witOkF R r L0 w = true → witOkAt R r L w = true) ∧
+        (witOkT R r L0 w = true → witOkTAt R r L w = true) := by
+      intro w
+      simp only [witOkF, witOkT, Bool.and_eq_true]
+      rcases hLL with rfl | rfl <;> rw [witOkAt_inBs, witOkTAt_inBs]
+      · exact ⟨And.left, And.left⟩
+      · exact ⟨And.right, And.right⟩
     -- the witnesses whose definitions are steps
     have hwF : ∀ {w : WitF}, witFOk R r L w = true → _ := fun {w} h =>
       witFOk_sound hO hEC hTW hCC (dataOk_of_check (by
@@ -3758,7 +3760,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨cf, x, h1, h2⟩ := query_apps (hn.imp id (fun h => h.2)) (f, cs) hfc
       exact ⟨cf, h1, n, x, h2⟩
     · -- the witnesses with failures
-      have hw' := hwL.1 w hw
+      obtain ⟨hw, hw'⟩ := List.mem_filter.mp hw
+      have hw' := (hwL w).1 hw'
+      unfold witOkAt at hw'
       split at hw'
       · next happ =>
         obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := hwF hw'
@@ -3792,7 +3796,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             Bool.eq_false_iff.mpr fun e => hnb.mp e ⟨y, hy⟩, x, y,
             .inr ⟨1, [], fcall_of_graph hgg hx⟩, .inr ⟨1, [], fcall_of_graph hgg hy⟩, hxy⟩
     · -- the witnesses without failures
-      have hw' := hwL.2 w hw
+      obtain ⟨hw, hw'⟩ := List.mem_filter.mp hw
+      have hw' := (hwL w).2 hw'
+      simp only [witOkTAt, Bool.and_eq_true] at hw'
       split at hw'
       · next happ =>
         obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := hwF hw'.2

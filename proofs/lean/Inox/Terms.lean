@@ -1978,35 +1978,45 @@ own lambdas are calls of the functions that lift them. -/
 def liftEquations (lams : List (Sexp × List (String × Sexp))) (defs : List (Sexp × Sexp)) :
     Sexp → List Sexp
   | .expr (d :: v :: args) => Option.getD (dflt := []) do
-    let .expr (.atom g :: _) ← defs.lookup v | none
+    let g ← match defs.lookup v with
+      | some (.expr (.atom g :: _)) | some (.atom g) => some g
+      | _ => none
     let ((l, caps), _) ← lams.zipIdx.find? fun (_, i) => s!"inox.lam.{i}" == g
     let .expr [_, .expr bs, b] := l | none
     let own := bs.filterMap fun | .expr [.atom x, s] => some (x, s) | _ => none
     let (b, _) ← (liftLambdas (caps.filter (fun p => !own.any (·.1 == p.1)) ++ own) [] b).run lams
     let b := substitute (Std.HashMap.ofList ((own.map (·.1)).zip args)) [] b
-    some [.expr [.atom "=", .expr (.atom g :: caps.map (.atom ·.1)), v],
+    let lam := if caps.isEmpty then .atom g else .expr (.atom g :: caps.map (.atom ·.1))
+    some [.expr [.atom "=", lam, v],
       .expr [.atom "=", .expr (d :: v :: args), b]]
   | _ => []
 
 /-- Whether `e` is `b` with symbols in the place of its lambdas, to the depth `n`, up to the lets
-around `b` and with the names `σ` of its variables. -/
-def fitsLambdas (σ : String → Option Sexp) : Nat → Sexp → Sexp → Bool
-  | 0, _, _ => false
-  | _ + 1, .expr (.atom "lambda" :: _), .atom _ => true
-  | _ + 1, a@(.atom x), e => (σ x).getD a == e
-  | n + 1, .expr as, e =>
+around `b` and with the names `σ` of its variables. The equations `apps` of the applications of a
+symbol, each with the body, say of which lambdas it can be in the place. -/
+def fitsLambdas (apps : List (Sexp × Sexp)) :
+    Nat → (String → Option Sexp) → Sexp → Sexp → Bool
+  | 0, _, _, _ => false
+  | n + 1, σ, .expr [.atom "lambda", .expr bs, b], v@(.atom _) =>
+    match apps.find? fun (c, _) => match c with | .expr (_ :: v' :: _) => v' == v | _ => false with
+    | some (.expr (_ :: _ :: ps), e) => ps.length == bs.length &&
+        fitsLambdas apps n (fun x => (((binderNames bs).zip ps).lookup x).or (σ x)) b e
+    | _ => true
+  | _ + 1, σ, a@(.atom x), e => (σ x).getD a == e
+  | n + 1, σ, .expr as, e =>
     (match e with
-      | .expr es => as.length == es.length && (as.zip es).all fun (a, e) => fitsLambdas σ n a e
+      | .expr es => as.length == es.length && (as.zip es).all fun (a, e) => fitsLambdas apps n σ a e
       | _ => false) ||
     match as with
-    | [.atom "let", _, a] => fitsLambdas σ n a e
+    | [.atom "let", _, a] => fitsLambdas apps n σ a e
     | _ => false
 
 /-- The lambda of a constraint whose application `call` is, with the body `e`, as the call of the
 function that lifts it, where its body has lambdas: of those of `lams`, one whose body `e` is, and
-otherwise one whose body has lambdas in the places of symbols of `e`. Only the lambdas of its body
-use this (`nestedDefs`). -/
-def queryCall (lams : List (Sexp × List (String × Sexp))) : Sexp → Sexp → Option Sexp
+otherwise one whose body has lambdas in the places of symbols of `e`, whose applications `apps` tell
+apart. Only the lambdas of its body use this (`nestedDefs`). -/
+def queryCall (lams : List (Sexp × List (String × Sexp))) (apps : List (Sexp × Sexp)) :
+    Sexp → Sexp → Option Sexp
   | .expr (_ :: _ :: args), e =>
     let σ (bs : List Sexp) (x : String) : Option Sexp := ((binderNames bs).zip args).lookup x
     let cands := lams.zipIdx.filter fun ((l, _), _) => match l with
@@ -2014,7 +2024,7 @@ def queryCall (lams : List (Sexp × List (String × Sexp))) : Sexp → Sexp → 
         bs.length == args.length && !(nestedCalls lams (fun x => some ((σ bs x).getD (.atom x))) 1000 b e).isEmpty
       | _ => false
     ((cands.find? fun ((l, _), _) => match l with
-      | .expr [_, .expr bs, b] => fitsLambdas (σ bs) 1000 b e
+      | .expr [_, .expr bs, b] => fitsLambdas apps 1000 (σ bs) b e
       | _ => false).or cands.head?).map fun ((_, caps), i) =>
         let f := Sexp.atom s!"inox.lam.{i}"
         if caps.isEmpty then f else .expr (f :: caps.map (.atom ·.1))
@@ -2136,7 +2146,7 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
     match c with
     | .expr (_ :: v :: _) =>
-      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
+      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams applied c e).map (v, ·)
     | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)

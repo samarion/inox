@@ -36,6 +36,7 @@ public import Inox.Joined.LamRen
 public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
+public import Inox.Joined.WitsAt
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
@@ -520,9 +521,19 @@ theorem witCOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     witCOk { R with interps := is } r L = witCOk R r L :=
   rfl
 
-theorem witFlag_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    witFlag { R with interps := is } r L = witFlag R r L := by
-  simp only [witFlag, witsAt, withRefs_interps, witFOk_interps, witCOk_interps]
+theorem witOkF_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    witOkF { R with interps := is } r L = witOkF R r L := by
+  funext w
+  simp only [witOkF, witOkAt, withRefs_interps, witFOk_interps, witCOk_interps]
+
+theorem witOkT_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    witOkT { R with interps := is } r L = witOkT R r L := by
+  funext w
+  simp only [witOkT, witOkTAt, withRefs_interps, witFOk_interps, witCOk_interps]
+
+theorem witClausesW_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    witClausesW { R with interps := is } r L = witClausesW R r L := by
+  simp only [witClausesW, witOkF_interps, witOkT_interps]
 
 theorem fnTCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     fnTCheck { R with interps := is } r L = fnTCheck R r L := by

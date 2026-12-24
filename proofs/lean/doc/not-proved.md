@@ -96,6 +96,10 @@ asked is not proved.
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those
   before it ([rules.md](rules.md)). `inox-solution` counts the others by the kinds of their rules
   and the tags of their clauses.
+- **Lambdas that the solver makes up.** The solver may compare two lambdas at a lambda of its own
+  (the function that the instance of an expression makes, such as one that fails at one of the
+  captured lambdas). The link gives the variable of such an argument any value of its type
+  (`codeArgWits`) rather than that lambda, so the facts about what it returns aren't covered.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The

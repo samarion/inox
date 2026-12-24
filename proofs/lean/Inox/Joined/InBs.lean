@@ -262,11 +262,6 @@ theorem witCOk_inBs : witCOk R r (L.withInBs bs) = witCOk R r L := by
   simp only [injTy_inBs, ansTy_inBs, sig_inBs, ctx_inBs, codeLow_inBs]
   rfl
 
-theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
-  unfold witsAt
-  simp only [witFOk_inBs, witCOk_inBs]
-  rfl
-
 mutual
 theorem argN_inBs : ∀ T : Ty, (L.withInBs bs).argN R T = L.argN R T
   | .RefinementType _ T _ => by simp only [Link.argN, argN_inBs T]
