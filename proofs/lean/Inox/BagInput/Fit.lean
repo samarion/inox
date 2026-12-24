@@ -3,6 +3,7 @@ module
 
 public import Inox.BagInput.Sound
 public import Inox.EncodesSubst
+public import Inox.KeySubst
 public import Inox.TypesFitCheck
 public import Inox.BagInput.TyParams
 public import Inox.Countable
@@ -488,7 +489,8 @@ noncomputable def K_of (C : Coverage) : EncCfg :=
     callOk := callOkOf C
     ucallOk := ucallOkOf C
     drop := C.sig.sig.drop
-    dropTys := C.sig.sig.dropTys }
+    dropTys := C.sig.sig.dropTys
+    keyOk := keyTyOkT }
 
 theorem kindOf_K (C : Coverage) (t : Ty) : kindOf (K_of C) t = kindOf (K0 C) t :=
   kindOf_congr (K := K_of C) (K' := K0 C) rfl rfl rfl rfl t
@@ -2920,6 +2922,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       drop := fun _ h => h
       dropTys := fun _ h => h
       lam := fun _ _ => trivial
+      keyTy := fun _ h => keyTyOkT_kind _ _ h
       dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn) }
   · -- constructors
     intro c s tps fts hcs hfs
