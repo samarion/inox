@@ -552,7 +552,11 @@ theorem paramFo_of {C : Coverage} (h : paramFo C.sig = true) : (sigOf C).ParamFo
 
 /-- The checks of the signature of a coverage that the functions of its variables take: functions of the
 signature are total, the kinds of the type parameters of sorts have no functions, and, where bodies may
-assume propositions, the input has total functions. -/
+assume propositions, the input has total functions. The last refuses in particular sorts with an
+equality (`CSig.eqs`) where bodies assume propositions and functions are partial, which the theorems on
+applications take (`Inox.Encoded.eqs_of_notBoth`): there the stuck instances of the input would have to
+be those of the encoded input with the same fuel (`endsBack`, in `EndsBack.lean`), which doesn't hold where
+quotients compare their values with their own equality. -/
 def varSigCheck (C : Coverage) (P0 : Program) : Bool :=
   C.sig.sig.totalFns && paramFo C.sig && (!C.sig.asms || totalProg P0)
 
@@ -717,7 +721,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hpos := (posTyCheck_sound ownd _ (Nat.lt_succ_self _) hc').move (sigOf_extends hfa)
   exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT elems
-    (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
+    (fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 hr)
     (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩) hpos
     (fun t k h => hk.plain Te tys tys' hT t k (h.mono id id fun hs => (hD _ _ _ hs).1))
     (fun _ _ _ _ h1 h2 h3 h4 => hex (fun s args k hs => (hY s args k hs).1) h1 h2 h3 h4)
@@ -773,7 +777,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   have r0 := Inox.Bridge.resolve_empty hO1
   exact ⟨hsub hd, (sorts s args k hd).2.1, dataSorts_pos hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems
-    (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
+    (fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 hr)
     (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩)
     (fun t k h ht => by
       have := hk.plain C.elems [] [] hcov t k (h.mono id id hsub) ht

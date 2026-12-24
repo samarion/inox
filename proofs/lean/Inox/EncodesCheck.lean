@@ -83,6 +83,9 @@ structure CSig where
   quantifier ranges over them (`Sig.foElem`), such as those of type parameters that functions are
   called at with types of functions. -/
   nonFo : List Nat := []
+  /-- The equalities of the sorts of `ctors`, such as those of quotients: the sort and the function
+that compares its values, the same in the input and after the encoder (`Inox.Encoded.Sig.eqs`). -/
+  eqs : List (Id × Id) := []
 
 /-- The entry of `f` at the elements `is`. -/
 def entryAt {β : Type} (l : List (Id × List Nat × β)) (f : Id) (is : List Nat) : Option β :=
@@ -136,6 +139,7 @@ def CSig.sig (S : CSig) : Sig where
   foElem i := decide (i < S.elems.length) && !S.nonFo.contains i
   refine Te Γ k x p p' := ∃ L, (L, Γ, k, x, p, p') ∈ S.preds ∧ Te = fun i T => (i, T) ∈ L
   oneWay Te _ k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
+  eqs s := S.eqs.lookup s
 
 /-- The types of the elements of bags in a context: each with the elements that it is the type of.
 Several types may be of the same elements, such as a type parameter of a function and the type that
