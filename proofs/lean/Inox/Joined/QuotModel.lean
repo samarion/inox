@@ -46,15 +46,10 @@ open Inox.Simplified (OfTy)
 open Inox.Quotient (HasQuotients QuotientAssumption SortsCmp cmpT fieldShapes readFn readB classGraph
   readGraph resultGraph CongruentT GoodArg dataT Within shapeT HasE)
 
-/-- The datatype of the query that the constructors of the instance `s` are lowered to. -/
-def quotData (D : List Data) (L : Link) (s : Id) : Id :=
-  match L.κ.find? (·.1.2 == s) with
-  | some (_, c') => match findCtor D c' with
-    | some (d, _) => d.name
-    | none => s
-  | none => match findCtor D s with
-    | some (d, _) => d.name
-    | none => s
+theorem findCtor_mem {D : List Data} {c : Id} {d : Data} {i : Nat} {fs : List (Id × Ty)}
+    (h : findCtor D c = some (d, i, fs)) : d ∈ D ∧ ∃ p ∈ d.ctors, p.1 = c :=
+  have h := findCtor_spec h
+  ⟨h.1, _, List.mem_of_getElem? h.2, rfl⟩
 
 /-- The function `s` of the query, where it is a class function of `Q`, takes the constructions
 of the datatype of its quotient to values of it. -/
@@ -675,6 +670,51 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
       Has (L.sig R).kinds (quotVals E O R L es F) k u ∧
       TVK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) k u v ∧
       (wrapsIn k).all (tauWrap L) = true
+
+/-- The graph of the query answers the class functions of the quotients. -/
+theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k : LK}
+    (hA : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none)
+    (h : Q.absAt c θ = some g) (hk : L.ctorKinds R c θ = some (s, [k])) :
+    linkGraph E O R r L Q es F g = some (absBy (L.sig R).cmap (quotVals E O R L es F)
+      (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+      (linkLows r L) c θ s k) := by
+  have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
+  exact ansGraph_some hA (by simp only [baseGraph, quotGraph, Quots.absAt_find h, hk'])
+
+/-- What a value of the instance of a quotient is lowered to is its own class: the class function gives an equal
+value for it. -/
+theorem own_low {E : Bool → Id → Bool} (H : QuotBase E O R r L Q es F)
+    {c s f c' d0 : Id} {θ : List Ty} {k : LK}
+    (h1 : L.ctorKinds R c θ = some (s, [k])) (h2 : L.ctorAt R c θ = some c')
+    (h3 : sort_equality R.program c = some f) (h5 : d0 = quotData (dataOf r) L s)
+    (h7 : es.contains s = true) (h8 : qArg (foDatas (dataOf r)) (.ADTType d0 []) = true)
+    (h13 : ∀ d' ∈ dataOf r, d'.name = d0 → ∀ p ∈ d'.ctors, p.1 = c') {u v : Value}
+    (hu : Has (L.sig R).kinds (quotVals E O R L es F) (.data s) u)
+    (hv : VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program))
+      (.data s) u v (linkCT O (linkCd O R.program) R L)) (hT : HasV (dataOf r) v (.ADTType d0 [])) :
+    ∃ w', absBy (L.sig R).cmap (quotVals E O R L es F) (linkCodes E O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L) (linkLows r L) c θ s k [v] = .Ok w' ∧
+      HasV (dataOf r) w' (.ADTType d0 []) ∧ trV (dataOf r) w' = trV (dataOf r) v := by
+  have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
+  have hu0 := hu
+  cases hu with
+  | @data _ c1 θ1 ks us hc1 hus hd =>
+  -- the constructor of `u` is `c`, as the datatype has no other
+  have hB := H.hyps.kinds.eqOk
+  obtain ⟨c2, hc2⟩ := H.hyps.ctors _ _ _ _ hc1 h7
+  have hcc : c1 = c := by
+    obtain ⟨-, ⟨d, i, fs, g1, g2, -⟩, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
+    obtain ⟨hm, p, hp, e⟩ := findCtor_mem g1
+    have := h13 d hm (g2.trans h5.symm) p hp
+    refine H.lowers.ctors.ctorInj c1 θ1 c θ c' ?_ h2
+    exact hc2.trans (by rw [← e, this])
+  subst hcc
+  obtain rfl : θ1 = θ := (hB _ _ _ _ hc1 h7).2.symm.trans (hB _ _ _ _ h1' h7).2
+  cases h1'.symm.trans hc1
+  match us, hus with
+  | [u], hus =>
+  obtain ⟨w', a1, a2, a3⟩ := own_class H.hyps h3 h1' h2 (h5 ▸ h8) hu0 hv (h5 ▸ hT)
+  exact ⟨w', a1, h5 ▸ a2, a3⟩
 
 /-- What a solution `vs'` of the query, which comes from one of the input, has besides (`QuotBase`): its
 values are those that the ones `bs` of the variables of the input are lowered to, and `Own` holds of
@@ -1614,15 +1654,64 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       exact hh.2 _ (List.mem_filterMap.mpr ⟨_, Inox.Simplified.lookup_sort_mem hs, rfl⟩)
     · rw [hCrep]
       exact chosenRep_own h tps vs
+  -- the variables of quotients are their own classes, on a graph that answers the class functions
+  have hOv : ∀ {G1 : Graph}, (∀ c g s θ k, Q.absAt c θ = some g → L.ctorKinds R c θ = some (s, [k]) →
+      G1 g = some (absBy (L.sig R).cmap (quotVals E O R L es F) (linkCodes E O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L) (linkLows r L) c θ s k)) → ∀ y g, (y, g) ∈ quotOwn R r L xq →
+      ∃ x s d, x ∈ R.vars.map Prod.fst ∧ L.ctx R x = some (.Variable y, .data s) ∧
+        (queryVars r).lookup y = some (.ADTType d []) ∧ EqTy (dataOf r) (.ADTType d []) ∧
+        ∀ v v', Has (L.sig R).kinds Cd (.data s) v →
+          VK (L.sig R).cmap C (.data s) v v' (linkCT O (linkCd O R.program) R L) →
+          HasV (dataOf r) v' (.ADTType d []) → ∃ w', HasV (dataOf r) w' (.ADTType d []) ∧
+            trV (dataOf r) w' = trV (dataOf r) v' ∧
+            ∀ m, 1 ≤ m → ∀ tys, fcall G1 O (linkProgram R r L) m g [] tys [v'] = .Ok w' := by
+    intro G1 hGq y g h
+    simp only [quotOwn, hQL, List.mem_flatMap] at h
+    obtain ⟨⟨c, θ, g'⟩, -, h⟩ := h
+    dsimp only at h
+    split at h
+    swap
+    · cases h
+    next s k c' f h1 h2 h3 =>
+    split at h
+    swap
+    · cases h
+    next hc =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.or_eq_true, bne_iff_ne] at hc
+    obtain ⟨⟨⟨⟨h6, h7⟩, h8⟩, h9⟩, h13⟩ := hc
+    have h7 : es.contains s = true := (hxq _ h7).elim
+      (fun h => by simp only [quotXq, Bool.and_eq_true] at h; exact h.1) fun h => by simp [fnXq] at h
+    obtain ⟨⟨x, Tx⟩, hx, h⟩ := List.mem_filterMap.mp h
+    dsimp only at h
+    split at h
+    swap
+    · cases h
+    next y' s' hctx =>
+    split at h
+    swap
+    · cases h
+    next hs =>
+    cases h
+    simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at hs
+    obtain ⟨rfl, T, hl, hT⟩ := hs
+    have hT := tysEqB_eq hT
+    simp only [List.cons.injEq, and_true] at hT
+    subst hT
+    refine ⟨x, _, _, List.mem_map_of_mem hx, hctx, hl, eqTy_of_check hBase.hyps.dataOk h9, fun v v' hv hvk hT => ?_⟩
+    obtain ⟨w', a1, a2, a3⟩ := own_low hBase h1 h2 h3 rfl h7 h8
+      (fun d' hd he p hp => (h13 d' hd).resolve_left (fun h => h he) p hp) hv hvk hT
+    exact ⟨w', a2, a3, fun m hm tys => by rw [fcall_graph (hGq _ _ _ _ _ h6 h1) (by omega)]; exact a1⟩
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
-  have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hGlf hAp hGa hGm hGc => firstOrder_model off hful hO hTW hTQ hsrc0 hchk
+  have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hAp hGa hGm hGc => firstOrder_model off hful hO hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ _ => trivial)
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
-    hvG hL hIn hGt hGf hGlf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) hvsT hbs hHas
+    hvG hL hIn hGt hGf hGlf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol (hUp hBase) hIL
     (fun k v w v' w' m hk => (hxq k hk).elim (hBase.hyps.quotExt hTW.toAnswered k v w v' w' m)
       (fnXq_ext (Cd := Cd) off hO hEC hTW hflat (fun _ _ h => h.1) k v w v' w' m))
-  obtain ⟨-, hU0, -⟩ := model hL0 hIn hGt hGf hGlf hAp (fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp)
+  obtain ⟨-, hU0, -⟩ := model (G1 := G) (fun c g s θ k h hk => by
+      have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
+      simp only [G, quotGraph, Quots.absAt_find h, hk']) hL0 hIn hGt hGf hGlf hAp (fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp)
     (fun m hm => ⟨by rw [(hGmB m hm).2.1]; simp, by rw [(hGmB m hm).2.2]; simp⟩) hGcB
   simp only [sourceCheck, Bool.and_eq_true] at hsrc0
   have hDf := foData_of_check hsrc.1.1.1.1
@@ -1630,7 +1719,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hP0 : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) :=
     progTy_of_checkR (O := O) (L.refinements R) hDk hDf hsrc.1.1.1.2 hsrc.1.1.2
       (fun e he => .inl (hnoE e he)) hU0 (freeSigs_prop r)
-  obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := model (G1 := linkGraph E O R r L Q es F) hBase.lowers
+  obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := model (G1 := linkGraph E O R r L Q es F)
+    (fun _ _ _ _ _ h hk => linkGraph_abs hnone h hk) hBase.lowers
     (hIn.answered hnone (fun _ => hIS fun _ h => ansGraph_none h)) hBase.typing
     (fun s hs => by
       cases h : Q.ans.contains s.name with

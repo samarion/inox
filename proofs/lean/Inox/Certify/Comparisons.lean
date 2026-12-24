@@ -3,6 +3,7 @@ module
 
 public import Inox.TypedTerms.Literals
 public import Inox.Refute
+public import Inox.Uniq
 public import Inox.Bridge.Binders
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -550,7 +551,7 @@ def eqsIn : SmtTerm → List SmtTerm
 holds, each side is at least the other, so that linear arithmetic reads the comparisons of a
 constant that names a value as those of the value. -/
 def cmpEqClauses (C : List SmtTerm) : List SmtTerm :=
-  (C.flatMap eqsIn).eraseDups.flatMap fun t => match t with
+  (C.flatMap eqsIn).uniqT.flatMap fun t => match t with
     | .eq a b => [.or (.not t) (.geq a b), .or (.not t) (.leq a b)]
     | _ => []
 
@@ -559,8 +560,8 @@ the equalities of integers give (`cmpEqClauses`): of up to two of them, and of u
 are few. -/
 def linearClauses (C : List SmtTerm) : List SmtTerm :=
   let E := cmpEqClauses C
-  let n := (C.flatMap comparisonsIn).eraseDups.length
-  let ls := (((C ++ E).flatMap comparisonsIn).eraseDups.map literals).take 128
+  let n := (C.flatMap comparisonsIn).uniqT.length
+  let ls := (((C ++ E).flatMap comparisonsIn).uniqT.map literals).take 128
   let ts := ls.foldl (fun ts g => g.foldl (fun ts l => addTerms ts l.linear) ts) []
   E ++ (conflicts (if n ≤ 24 then 3 else 2) 0 [] (ls.map (·.filterMap (numbered ts)))).map fun c =>
     noneOf (c.map (·.lit))

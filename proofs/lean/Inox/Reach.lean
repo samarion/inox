@@ -144,6 +144,94 @@ def reachesW (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm
     reachesW w K c true x || reachesW w K c true y || reachesW w K c true z
   | _, _ => false
 
+/-- `reachesW`, which reduces a condition only where an operand that it selects reaches the call. -/
+def reachesWF (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    Bool → SmtTerm → Bool
+  | top, .Apply f a =>
+    (top && isCall f && decide (w (SmtTerm.Apply f a) = c)) || reachesWF w K c false f ||
+      reachesWF w K c true a
+  | _, .ite x a b =>
+    reachesWF w K c true x || match reachesWF w K c true a, reachesWF w K c true b with
+      | true, true => true
+      | true, false => decide (red K (w x) = .Boolean true)
+      | false, true => decide (red K (w x) = .Boolean false)
+      | false, false => false
+  | _, .and x y =>
+    reachesWF w K c true x || (reachesWF w K c true y && decide (red K (w x) = .Boolean true))
+  | _, .or x y =>
+    reachesWF w K c true x || (reachesWF w K c true y && decide (red K (w x) = .Boolean false))
+  | _, .imp x y =>
+    reachesWF w K c true x || (reachesWF w K c true y && decide (red K (w x) = .Boolean true))
+  | _, .not x => reachesWF w K c true x
+  | _, .uneg x => reachesWF w K c true x
+  | _, .eq x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .plus x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .neg x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .mult x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .div x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .qdiv x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .mod x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .lt x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .gt x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .leq x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .geq x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvneg x => reachesWF w K c true x
+  | _, .bvnot x => reachesWF w K c true x
+  | _, .bvadd x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvsub x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvmul x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvudiv x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvurem x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvult x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvugt x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvule x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvuge x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvsdiv x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvsrem x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvsmod x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvslt x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvsgt x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvsle x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvsge x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvand x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvor x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvxor x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvshl x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvashr x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .bvlshr x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .extract _ _ x => reachesWF w K c true x
+  | _, .zero_extend _ x => reachesWF w K c true x
+  | _, .sign_extend _ x => reachesWF w K c true x
+  | _, .ubv_to_int x => reachesWF w K c true x
+  | _, .sbv_to_int x => reachesWF w K c true x
+  | _, .int_to_bv _ x => reachesWF w K c true x
+  | _, .str_len x => reachesWF w K c true x
+  | _, .str_concat x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .str_substr x y z =>
+    reachesWF w K c true x || reachesWF w K c true y || reachesWF w K c true z
+  | _, .set_singleton x => reachesWF w K c true x
+  | _, .set_union x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .set_inter x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .set_minus x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .set_member x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .set_subset x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .select x y => reachesWF w K c true x || reachesWF w K c true y
+  | _, .store x y z =>
+    reachesWF w K c true x || reachesWF w K c true y || reachesWF w K c true z
+  | _, _ => false
+
+omit [FunTyping] [FunCodes] in
+theorem reachesW_eq (w : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) (top : Bool)
+    (t : SmtTerm) : reachesW w K c top t = reachesWF w K c top t := by
+  fun_induction reachesW w K c top t <;> simp only [reachesWF, *]
+  · split <;> simp_all
+  all_goals rw [Bool.and_comm]
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem reachesW_eq_F : @reachesW = @reachesWF := by
+  funext w K c top t
+  exact reachesW_eq w K c top t
+
 /-- `reachesW` with the terms as they are. -/
 def reaches (K : List (SmtTerm × Bool)) (c : SmtTerm) (top : Bool) (t : SmtTerm) : Bool :=
   reachesW id K c top t

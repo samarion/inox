@@ -16,7 +16,8 @@ The solver assumes the typing of the result of an uninterpreted function, and th
 it applies it, in the middle of an expression. Such a typing is the call of a function that nothing
 defines and that holds of every value (`typingSyms`).
 
-`dropCalls` removes these assumptions from an expression, where the expression without them evaluates
+`dropCalls` removes these assumptions from an expression, and those that a variable of a quotient is its own
+class, where the expression without them evaluates
 what they are typings of (`eagerIn`), or where that is a part of a variable. An expression has the value
 that it has without them, if it has one (`dropCalls_ok`): what follows from the value of the expression
 without the assumptions follows of the expression.
@@ -42,20 +43,28 @@ def eagerIn (t : Expr) : Nat → Expr → Bool
   | 0, e => exprEq 1000 t e
   | n + 1, e => exprEq 1000 t e || (eagerParts e).any (eagerIn t n)
 
-/-- `c` is the call of a function of `ts` at a part of one of the variables `Γ`, or at an expression that is
-evaluated with `e`. -/
-def heldCall (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (e : Expr) : Expr → Bool
+/-- `c` is `true`, or the call of a function of `ts` at a part of one of the variables `Γ`, or at an expression
+that is evaluated with `e`, or says that a variable is its own class: that a function that `own` pairs with it
+gives an equal value for it. -/
+def heldCall (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (own : List (Id × Id)) (e : Expr) : Expr → Bool
   | .FunctionInvocation g [] [t] => ts.contains g && ((varPart D Γ [] t).isSome || eagerIn t 10 e)
+  | .Equals (.Variable y) (.FunctionInvocation g [] [.Variable y']) => y == y' && own.contains (y, g)
+  | .BooleanLiteral b => b
   | _ => false
 
-/-- `e` without the assumptions of `heldCall`, `n` deep, outside of binders. -/
-def dropCalls (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) : Nat → Expr → Expr
+/-- `e` without the assumptions of `heldCall` and the premises of implications that are such ones, `n` deep,
+outside of binders. -/
+def dropCalls (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (own : List (Id × Id)) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, .Assume a b =>
-    let a' := dropCalls D Γ ts n a
-    let b' := dropCalls D Γ ts n b
-    if (condParts a').all (heldCall D Γ ts b') then b' else .Assume a' b'
-  | n + 1, e => mapParts (dropCalls D Γ ts n) e
+    let a' := dropCalls D Γ ts own n a
+    let b' := dropCalls D Γ ts own n b
+    if (condParts a').all (heldCall D Γ ts own b') then b' else .Assume a' b'
+  | n + 1, .Implies a b =>
+    let a' := dropCalls D Γ ts own n a
+    let b' := dropCalls D Γ ts own n b
+    if onlyBool b' && (condParts a').all (heldCall D Γ ts own b') then b' else .Implies a' b'
+  | n + 1, e => mapParts (dropCalls D Γ ts own n) e
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
@@ -212,11 +221,38 @@ theorem dropCalls_ok [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
-    {m : Int} (hm : 1 ≤ m) : ∀ (k : Nat) (e : Expr) (v : Value),
-      feval G O P m (.Env [] bs) (dropCalls D Γ ts k e) = .Ok v → feval G O P m (.Env [] bs) e = .Ok v
+    {m : Int} (hm : 1 ≤ m) {own : List (Id × Id)} (hown : ∀ p ∈ own, feval G O P m (.Env [] bs)
+      (.Equals (.Variable p.1) (.FunctionInvocation p.2 [] [.Variable p.1])) = .Ok (.BoolV true)) : ∀ (k : Nat) (e : Expr) (v : Value),
+      feval G O P m (.Env [] bs) (dropCalls D Γ ts own k e) = .Ok v → feval G O P m (.Env [] bs) e = .Ok v
   | 0, _, _, h => h
   | k + 1, e, v, h => by
-    have ih := dropCalls_ok hD hPD hvs hbs hts hm k
+    have ih := dropCalls_ok hD hPD hvs hbs hts hm hown k
+    -- a condition of `heldCall` is true where the expression without it has a value
+    have held : ∀ (a : Expr) {b' : Expr} {v : Value},
+        (condParts (dropCalls D Γ ts own k a)).all (heldCall D Γ ts own b') = true →
+          feval G O P m (.Env [] bs) b' = .Ok v → feval_bool G O P m (.Env [] bs) a = .Ok true := by
+      intro a b' v hc h
+      refine bool_ok (f := dropCalls D Γ ts own k) ih a true (condParts_true fun c hc' => ?_)
+      have hc := List.all_eq_true.mp hc c hc'
+      unfold heldCall at hc
+      split at hc
+      · next g t =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem] at hc
+        obtain ⟨w, hw⟩ : ∃ w, feval G O P m (.Env [] bs) t = .Ok w := by
+          rcases hc.2 with h' | h'
+          · obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h'
+            obtain ⟨w, hw, -⟩ := varPart_eval hD hPD hvs hbs (G := G) (O := O) (K := []) (fun p hp => by cases hp) t hT
+            exact ⟨w, hw m⟩
+          · exact eagerIn_ok h' h
+        rw [fevalA]
+        simp only [feval_listA, hw, env_types]
+        exact hts g hc.1 w m hm
+      · next y g y' =>
+        simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hc
+        obtain ⟨rfl, hc⟩ := hc
+        exact hown _ hc
+      · subst hc; rw [fevalA]
+      · cases hc
     unfold dropCalls at h
     split at h
     · cases ‹_ = 0›
@@ -225,25 +261,19 @@ theorem dropCalls_ok [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
       dsimp only at h
       split at h
       · next hc =>
-        have ha := bool_ok (f := dropCalls D Γ ts k) ih a true (condParts_true fun c hc' => by
-          have hc := List.all_eq_true.mp hc c hc'
-          unfold heldCall at hc
-          split at hc
-          · next g t =>
-            simp only [Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem] at hc
-            obtain ⟨w, hw⟩ : ∃ w, feval G O P m (.Env [] bs) t = .Ok w := by
-              rcases hc.2 with h' | h'
-              · obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h'
-                obtain ⟨w, hw, -⟩ := varPart_eval hD hPD hvs hbs (G := G) (O := O) (K := []) (fun p hp => by cases hp) t hT
-                exact ⟨w, hw m⟩
-              · exact eagerIn_ok h' h
-            rw [fevalA]
-            simp only [feval_listA, hw, env_types]
-            exact hts g hc.1 w m hm
-          · cases hc)
-        rw [fevalA, ha]
+        rw [fevalA, held a hc h]
         simpa using ih b v h
       · exact mapParts_ok ih (.Assume a b) v h
+    · next k' a b hk =>
+      cases hk
+      dsimp only at h
+      split at h
+      · next hc =>
+        rw [Bool.and_eq_true] at hc
+        obtain ⟨c, rfl⟩ := onlyBool_ok hc.1 h
+        rw [fevalA, held a hc.2 h]
+        simp [feval_boolA, ih b _ h]
+      · exact mapParts_ok ih (.Implies a b) v h
     · next k' _ hk =>
       cases (Nat.succ.inj ‹k + 1 = _›)
       exact mapParts_ok ih _ v h
