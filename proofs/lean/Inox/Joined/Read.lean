@@ -132,7 +132,8 @@ mutual
 /-- The kind of the elements of a set, or of the keys or the values of a map, of the type `A`: the
 scalars, bit-vectors of a positive width among them, the wrappers of a type parameter that `τ`
 matches with a constructor, the values of a datatype of `ds`, and tuples,
-sets and maps of such elements. -/
+sets and maps of such elements, where the keys of the maps are of types that the program counts as infinite
+whatever its sorts (`countless`), as the lowering keeps the normal forms of these alone (`foK`). -/
 def ekOf (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
   | .IntegerType => some .int
   | .BooleanType => some .bool
@@ -149,9 +150,9 @@ def ekOf (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
   | .RefinementType _ T _ => ekOf τ ds T
   | .TupleType Ts => (ekOfs τ ds Ts).map .tuple
   | .SetType A => (ekOf τ ds A).map (.mset (some (erase A)))
-  | .MapType A B => match ekOf τ ds A, ekOf τ ds B with
-    | some k, some w => some (.mmap (some (erase A)) (some (erase B)) k w)
-    | _, _ => none
+  | .MapType A B => match ekOf τ ds A, ekOf τ ds B, countless (erase A) with
+    | some k, some w, true => some (.mmap (some (erase A)) (some (erase B)) k w)
+    | _, _, _ => none
   | .SigmaType ps U => (ekPs τ ds ps (match ekOf τ ds U with
     | some k => some [k]
     | none => none)).map .tuple
