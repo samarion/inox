@@ -17,7 +17,7 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-- Whether quantifiers may range over the values of the type `t` of the kind `k`, encoded as `t'`, which has
 refinements and mentions no type parameter. -/
-def refWayCheck (C : Coverage) (J : List SortInst) (t t' : Ty) (k : Kind) : Bool :=
+def refWayCheck (C : Coverage) (J : Insts) (t t' : Ty) (k : Kind) : Bool :=
   exactFnsCheck C && tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t) t &&
     tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t') t' && refDetCheck C J refFuel true [] t t' k
 
@@ -267,6 +267,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (RelEnv.cons (x := x) hL hv))
   -- the sorts at type arguments with refinements
   have hI := refInsts_sound hO1 hok h hc hbl hF hB C.elems
+  have hIs := refInsts_same (R0 := R0) (Re := Re) hc C.elems
   generalize refInsts C R0.program Re.program C.elems = J at *
   -- the functions
   have fns : ∀ Γ T t t' As As' u ks k qS qP, fnDetCheck C J (refDetCheck C J fuel true) Γ As t t' u ks k = true →
@@ -300,7 +301,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rwa [r0] at this
     have hplS := hkS.plain _ _ hts het
     have hAA : (erase t = t ∧ t' = encTy C.names t) ∨
-        (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J) [] t t' (.tuple ks) ∨
+        (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] t t' (.tuple ks) ∨
           RefEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program)
             (elemsAt C) (sigOf C) true Γ t t' (.tuple ks) ∧
           RefDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program)
@@ -356,7 +357,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       (fun _ he vars f hf hd => pi_typed_erase hO1 hT1 (argTuple_plain he) hd hf)
       (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf) fun h => by simpa only [tidyFree] using h⟩
   -- the bags of refined elements
-  have bags : ∀ A A' i, quantBagCheck C J A A' i = true → ∃ k, RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J) [] A A' k ∧
+  have bags : ∀ A A' i, quantBagCheck C J A A' i = true → ∃ k, RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] A A' k ∧
       BagKind (sigOf C) i k ∧ TeOf C.elems i (erase A) ∧ plainS (.BagType (erase A)) ∧
         plain (encTy C.names (.BagType (erase A))) := by
     intro A A' i hc
@@ -364,13 +365,19 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨k, h1, h2, h3⟩ := refBagCheck_sound hc.1
     obtain ⟨-, h4, h5⟩ := posD _ _ ⟨by simp only [erase, erase_erase], hc.2⟩
     exact ⟨k, h1.move (sigOf_extends hfa), (sigOf_extends hfa).bag _ _ h2, h3, h4, h5⟩
-  have insts : ∀ a s args args' k, quantInstCheck C J a s args args' k = true → a = true ∧
-      RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J) [] (.ADTType s args) (.ADTType s args') k ∧
-        plainS (erase (.ADTType s args)) ∧ plain (encTy C.names (erase (.ADTType s args))) := by
+  have insts : ∀ a s args args' k, quantInstCheck C J a s args args' k = true →
+      RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] (.ADTType s args) (.ADTType s args') k ∧
+        plainS (erase (.ADTType s args)) ∧ plain (encTy C.names (erase (.ADTType s args))) ∧
+          foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (erase (.ADTType s args)) k =
+            true ∧ (a = false → ∀ n vars vars', SameTyped O1 R0.program Re.program C.names (relAt O1 C R0 Re)
+              (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) n vars vars' (.ADTType s args) (.ADTType s args') k) := by
     intro a s args args' k hc
     simp only [quantInstCheck, refInstCheck, Bool.and_eq_true] at hc
-    obtain ⟨-, h4, h5⟩ := posD _ _ ⟨erase_erase _, hc.2⟩
-    exact ⟨hc.1.1, (refArgCheck_sound _ (Nat.lt_succ_self _) hc.1.2).move (sigOf_extends hfa), h4, h5⟩
+    obtain ⟨⟨h1, h2⟩, h3⟩ := hc
+    obtain ⟨-, h4, h5⟩ := posD _ _ ⟨erase_erase _, h3⟩
+    refine ⟨(refArgCheck_sound _ (Nat.lt_succ_self _) h1).move (sigOf_extends hfa), h4, h5, h3, fun ha n vars vars' => ?_⟩
+    subst ha
+    exact sameInsts_below hB hT1 hcov hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars'
   have henc : ∀ a Γ T T' k, RefTy C.names (fun t k => erase t = t ∧ foFnTyCheck C.names C.sig (elemTy C.elems) C.elems
       C.own (exactFns C) (foOf C.sig) t k = true) (fun Γ k x p p' => quantPredCheck C Γ k x p p' = true)
       (fun Γ ts ts' u ks k => fnDetCheck C J (refDetCheck C J fuel true) Γ (erase_all ts) (.TupleType ts)
@@ -390,8 +397,8 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       obtain ⟨k, h1, h2, h3, -⟩ := bags A A' i h
       exact refArg_bag hB hSo hFn.2.2.2 hT1 hcov hI h1 h2 h3)
     (fun a s args args' k h Γ => by
-      obtain ⟨rfl, h1, -, -⟩ := insts _ _ _ _ _ h
-      exact inst_refEnc hB hSo hFn.2.2.2 hT1 hcov hI h1 Γ)
+      obtain ⟨h1, -, -, h3, h4⟩ := insts _ _ _ _ _ h
+      exact inst_refEnc hB hSo hFn.2.2.2 hT1 hcov hI h1 (fun ha => ⟨(pos _ _ ⟨erase_erase _, h3⟩).2.1.pos, h4 ha⟩) Γ)
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
     (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) h
   rw [refDetCheck] at hrt
@@ -399,7 +406,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   exact ⟨henc _ _ _ _ _ hrt, refTy_det hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fnT piT
     (fun A A' i h => by
       obtain ⟨k, h1, h2, h3, h4, h5⟩ := bags A A' i h
-      have hra : RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
+      have hra : RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
         .bag h1 h2 h3
       refine ⟨(refArg_bag hB hSo hFn.2.2.2 hT1 hcov hI h1 h2 h3).2.2, fun vars v hv => ?_, fun vars v' hv => ?_⟩
       · have := hra.typed_erase hB hT1 hI vars v hv
@@ -410,7 +417,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         exact hk'.typed _ (by rw [erase_enc]; simp only [erase, erase_erase]) h5 _ _ this)
     (fun A A' i h _ hb vars vars' v v' hr hc hv' => by
       obtain ⟨k, h1, h2, h3, -, -⟩ := bags A A' i h
-      have hra : RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
+      have hra : RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
         .bag h1 h2 h3
       have e : erase (Ty.BagType (erase A)) = .BagType (erase A) := by simp only [erase, erase_erase]
       simp only [quantBagCheck, Bool.and_eq_true] at h
@@ -421,8 +428,9 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       rw [has_type_vars hO1 hT1 e _ [] vars] at t2
       exact resBag_back hB hT1 hcov h1 h2 hb hr t2 hv')
     (fun a s args args' k h Γ => by
-      obtain ⟨rfl, h1, h2, h3⟩ := insts _ _ _ _ _ h
-      exact inst_refDet hB hSo hFn.2.2.2 hT1 hcov hI hk' hkS.keeps h1 h2 h3 Γ)
+      obtain ⟨h1, h2, h3, h4, h5⟩ := insts _ _ _ _ _ h
+      exact inst_refDet hB hSo hFn.2.2.2 hT1 hcov hI hk' hkS.keeps h1 h2 h3
+        (fun ha => ⟨(pos _ _ ⟨erase_erase _, h4⟩).2.2, h5 ha⟩) Γ)
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
     (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) hrt⟩
 

@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.RefBack
-import Inox.RefArgs
+import Inox.RefSame
 import Inox.PairBack
 
 /-!
@@ -94,25 +94,47 @@ variable (hSo : S.Ok) (hC : Inox.CallPred.Same S.calls Ps P) (hT : O.Answered) {
   (hI : RefSorts O Ps P N R E T0 S Te D pred okS okP)
 include hSo hC hT hT0 hI
 
-/-- **The values of a sort at type arguments with refinements have encodings**, as an argument. -/
-theorem inst_refEnc {s : Id} {args args' : List Ty} {k : Kind}
-    (h : RefArg S N Te D [] (.ADTType s args) (.ADTType s args') k) (Γ : List (Id × Kind)) :
-    RefEnc O Ps P N R E T0 S true Γ (.ADTType s args) (.ADTType s args') k := by
+/-- **The values of a sort at type arguments with refinements have encodings**, as an argument, and also as the result
+of a function (`a`) where they are of it exactly where their encodings are of the encoded sort. -/
+theorem inst_refEnc {a : Bool} {s : Id} {args args' : List Ty} {k : Kind}
+    (h : RefArg S N Te D [] (.ADTType s args) (.ADTType s args') k)
+    (hs : a = false → EncPos O Ps P N R E T0 S (erase (.ADTType s args)) k ∧
+      ∀ n vars vars', SameTyped O Ps P N R E T0 S n vars vars' (.ADTType s args) (.ADTType s args') k)
+    (Γ : List (Id × Kind)) : RefEnc O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k := by
   have al := (refArg_alike hB hSo hC hT hT0 hI h).1
-  refine ⟨h.erased, fun h => (by cases h), fun vars vars0 v _ hv => ?_⟩
-  obtain ⟨v', t1, hr⟩ := al.fwd vars vars0 v hv
-  exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ =>
-    (sort_typed_vars hB (fun vars => al.wfP vars v') vars' vars0).trans t1⟩
+  refine ⟨h.erased, fun ha vars vars' v v' _ hr _ hv => ?_, fun vars vars0 v _ hv => ?_⟩
+  · obtain ⟨hp, hs⟩ := hs ha
+    have h1 := h.typed_erase hB hT hI vars v hv
+    have h2 := hp.pair vars vars' v v' hr h1
+    obtain ⟨⟨w', hw, hE⟩, -⟩ := hr
+    rw [← has_type_ev hT hE] at h2 ⊢
+    exact (hs _ vars vars' v w' (Nat.lt_succ_self _) hw h1 h2).1 hv
+  · obtain ⟨v', t1, hr⟩ := al.fwd vars vars0 v hv
+    exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ =>
+      (sort_typed_vars hB (fun vars => al.wfP vars v') vars' vars0).trans t1⟩
 
 /-- **The values of a sort at type arguments with refinements and their encodings correspond in both directions**, as
-arguments. -/
-theorem inst_refDet {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Keeps O Ps plainS) {s : Id}
+arguments, and also as results of functions (`a`), as in `inst_refEnc`. -/
+theorem inst_refDet {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Keeps O Ps plainS) {a : Bool} {s : Id}
     {args args' : List Ty} {k : Kind} (h : RefArg S N Te D [] (.ADTType s args) (.ADTType s args') k)
-    (hpS : plainS (erase (.ADTType s args))) (hp : plain (encTy N (erase (.ADTType s args)))) (Γ : List (Id × Kind)) :
-    RefDet O Ps P N R E T0 S true Γ (.ADTType s args) (.ADTType s args') k := by
+    (hpS : plainS (erase (.ADTType s args))) (hp : plain (encTy N (erase (.ADTType s args))))
+    (hs : a = false → (∀ r r', RelE O P N R E T0 S k r r' →
+        admissible O Ps (O.lambdas Ps) (erase (.ADTType s args)) r = true →
+          O.has_type P (.Env [] []) r' (encTy N (erase (.ADTType s args))) = true →
+            O.has_type Ps (.Env [] []) r (erase (.ADTType s args)) = true) ∧
+      ∀ n vars vars', SameTyped O Ps P N R E T0 S n vars vars' (.ADTType s args) (.ADTType s args') k)
+    (Γ : List (Id × Kind)) : RefDet O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k := by
+  have hO := hB.sound
   obtain ⟨al, -, hE⟩ := refArg_alike hB hSo hC hT hT0 hI h
   refine ⟨fun vars vars' v' _ => hT.wfc (al.wfP vars' v'), fun _ vars vars' v _ => hT.wfc (al.wfS vars v),
-    fun h => (by cases h), fun vars vars' v' _ hv => ?_, fun vars v hv => ?_, fun vars' v' hv => ?_⟩
+    fun ha vars vars' v v' _ hr hc hv => ?_, fun vars vars' v' _ hv => ?_, fun vars v hv => ?_, fun vars' v' hv => ?_⟩
+  · obtain ⟨hb, hs⟩ := hs ha
+    have h2 := hE vars' v' hv
+    have h1 := hb v v' hr hc (by rwa [has_type_vars hO hT (by rw [erase_enc, erase_erase]) P [] vars'])
+    rw [has_type_vars hO hT (erase_erase _) Ps [] vars] at h1
+    obtain ⟨w', hw, q⟩ := hr
+    rw [← has_type_ev hT q] at h2 hv
+    exact (hs _ vars vars' v w' (Nat.lt_succ_self _) hw h1 h2).2 hv
   · obtain ⟨v, t1, hr⟩ := al.back vars vars' v' hv
     exact ⟨v, hr.toE, t1⟩
   · exact hKS.typed _ (erase_erase _) hpS _ _ (h.typed_erase hB hT hI vars v hv)

@@ -74,6 +74,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     (f := f) (f' := f') hr
   -- the sorts at type arguments with refinements
   have hI := refInsts_sound hO1 hok h hc hbl hF hB Te
+  have hIs := refInsts_same (R0 := R0) (Re := Re) hc Te
   generalize refInsts C R0.program Re.program Te = I at *
   generalize refInsts C R0.program Re.program C.elems = J at *
   -- the predicates, which may mention the variables in scope
@@ -134,7 +135,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     rw [r0] at ad
     obtain ⟨p1, p2⟩ := pos _ _ h4 (erase_erase u)
     have hAA : (erase t = t ∧ t' = encTy C.names t) ∨
-        (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf Te) (InstOf I) [] t t' (.tuple ks) ∨
+        (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf Te) (InstOf I.all) [] t t' (.tuple ks) ∨
           refParamsCheck C J Γ t t' (.tuple ks) = true) := by
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h5
       exact h5.imp (fun h => ⟨tyEq_eq h.1, (tyEq_eq h.2).symm⟩) fun h => ⟨h.1, h.2.imp
@@ -196,9 +197,12 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
       exact refArg_bag hB hSo hFn.2.2.2 hT1 hT hI (h1.move (sigOf_extends hfa)) ((sigOf_extends hfa).bag _ _ h2) h3)
     (fun a s args args' k h Γ => by
       simp only [refInstCheck, Bool.and_eq_true] at h
-      cases h.1
-      exact inst_refEnc hB hSo hFn.2.2.2 hT1 hT hI
-        ((refArgCheck_sound _ (Nat.lt_succ_self _) h.2).move (sigOf_extends hfa)) Γ)
+      obtain ⟨⟨h1, h2⟩, h3⟩ := h
+      refine inst_refEnc hB hSo hFn.2.2.2 hT1 hT hI
+        ((refArgCheck_sound _ (Nat.lt_succ_self _) h1).move (sigOf_extends hfa)) (fun ha => ?_) Γ
+      subst ha
+      exact ⟨(pos _ _ (by simpa using h3) (erase_erase _)).1, fun n vars vars' =>
+        sameInsts_below hB hT1 hT hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars'⟩)
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
     (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩)
     (refTyOf_sound _ (Nat.lt_succ_self _) hrt)
