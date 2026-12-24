@@ -199,4 +199,31 @@ theorem keysInf_of_erase {P : Program} {t T : Ty} (h : erase t = T) (hc : countl
     keysInf P t = true := by
   cases P; simp [keysInf, h, count_upto_countless_of _ _ _ _ T hc]
 
+mutual
+/-- The erasure of a `countless` type is `countless`. -/
+theorem countless_erase : ∀ {T : Ty}, countless T = true → countless (erase T) = true
+  | .IntegerType, _ | .RealType, _ | .StringType, _ | .TypeParameter _, _ => by simp [erase, countless]
+  | .TupleType Ts, h => by
+    simp only [countless] at h; simp only [erase, countless]; exact countlessAny_erase_all h
+  | .SetType T, h => by
+    simp only [countless] at h; simp only [erase, countless]; exact countless_erase h
+  | .MapType K W, h => by
+    simp only [countless, Bool.or_eq_true] at h
+    simp only [erase, countless, Bool.or_eq_true]
+    exact h.imp countless_erase countless_erase
+  | .RefinementType _ T _, h => by
+    simp only [countless] at h; simp only [erase]; exact countless_erase h
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .BagType _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [countless] at h
+
+theorem countlessAny_erase_all : ∀ {Ts : List Ty}, countlessAny Ts = true →
+    countlessAny (erase_all Ts) = true
+  | [], h => by simp [countlessAny] at h
+  | T :: Ts, h => by
+    simp only [countlessAny, Bool.or_eq_true] at h
+    simp only [erase_all, countlessAny, Bool.or_eq_true]
+    exact h.imp countless_erase countlessAny_erase_all
+end
+
 end Inox.Semantics
