@@ -65,13 +65,13 @@ theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (
 /-- `guardCheck` doesn't read the interpretations of the inputs. -/
 theorem guardCheck_interps_l (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) (f : Id) :
     guardCheck C { R0 with interps := is } Re f = guardCheck C R0 Re f := by
-  unfold guardCheck
+  unfold guardCheck guardCheckAt
   simp only [guardTyped_interps]
   rfl
 
 theorem guardCheck_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) (f : Id) :
     guardCheck C R0 { Re with interps := js } f = guardCheck C R0 Re f := by
-  unfold guardCheck
+  unfold guardCheck guardCheckAt
   simp only [guardTyped_interps]
   rfl
 
