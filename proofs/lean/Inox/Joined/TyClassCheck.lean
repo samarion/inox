@@ -117,8 +117,6 @@ structure InterpHyps (A : Ask) (O : Oracle) (P0 Pu P P' : Program)
   alikeU' : AlikeBut Pu P'
   colls : ∀ qa, CollsIn A (O.withAnswers qa) P0 P
   collsU : ∀ qa, CollsIn A (O.withAnswers qa).unguarded Pu P
-  scalar : ∀ qa, ScalarStepIn A P0 P (O.withAnswers qa)
-  scalarU : ∀ qa, ScalarStepIn A Pu P (O.withAnswers qa).unguarded
   interpTy : ∀ qa n, InterpsTypedAt A P0 (O.withAnswers qa) P n
   interpTyU : ∀ qa n, InterpsTypedAt A Pu (O.withAnswers qa).unguarded P n
   steps : ∀ qa qa', AgreeSteps A P0 Pu (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P'
@@ -160,12 +158,12 @@ theorem leaf_agree [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpH
   · rw [Inox.QEquiv.eval_with_eq, Inox.QEquiv.eval_with_eq]
     have := H.colls qa
     have := H.collsU qa
-    exact eval_interps_iff_steps (hS qa) (hS qa') H.alike H.alike' H.alikeU H.alikeU' (H.scalar qa)
-      (H.scalarU qa) (H.interpTy qa) (H.interpTyU qa) (H.steps qa qa') (H.steps' qa qa') H.asms H.gt
+    exact eval_interps_iff_steps (hS qa) (hS qa') H.alike H.alike' H.alikeU H.alikeU'
+      (H.interpTy qa) (H.interpTyU qa) (H.steps qa qa') (H.steps' qa qa') H.asms H.gt
       hok hL rooted_self hE0 hB tyAgree_nil he r hr
   · rw [Inox.QEquiv.eval_with_eq] at hv
     have := H.colls qa
-    exact tcva_bool_shape (tcvIn_eval_at (hS qa) H.alike (H.scalar qa) n (H.interpTy qa n) GT H.gt
+    exact tcva_bool_shape (tcvIn_eval_at (hS qa) H.alike n (H.interpTy qa n) GT H.gt
       [] Γ e .BooleanType [] vars [] vars hok hL rooted_self hE0 hB tyAgree_nil v hv)
 
 /-- A leaf of the class holds alike. -/

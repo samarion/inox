@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.TypedEval
 public import Inox.Joined.InterpAgree
+public import Inox.Joined.ScalarShapes
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -299,31 +300,12 @@ theorem tcvIn_map_entries [CollsIn A O P Pe] {GT : List (Callee × List Ty × Li
       all_goals cases hv
     all_goals cases hv
 
-/-- The expressions that `tcvIn_step_s` types by their own cases; the others are of scalar types. -/
-def stepForm : Expr → Bool
-  | .Variable .. | .Let .. | .IfExpr .. | .Assume .. | .PropAssume .. | .ADTSelector .. | .Tuple ..
-  | .TupleSelect .. | .Lambda .. | .Application .. | .FunctionInvocation .. | .UninterpretedCall ..
-  | .ADT .. | .FiniteSet .. | .SetAdd .. | .SetUnion .. | .SetIntersection .. | .SetDifference ..
-  | .FiniteBag .. | .BagAdd .. | .BagUnion .. | .BagIntersection .. | .BagDifference ..
-  | .FiniteMap .. | .MapApply .. | .MapUpdated .. | .MapMerge .. | .PropAnd .. | .PropOr ..
-  | .PropImplies .. | .PropNot .. | .PropEquals .. | .PropIf .. | .Forall .. | .ExtEquals ..
-  | .ExtElementOfSet .. | .ExtSubsetOf .. => true
-  | _ => false
-
-/-- Evaluation in `Pe` gives the other expressions, of scalar types, values of type-checked
-closures of `P` of their types, where it gives their parts such values. -/
-def ScalarStepIn (A : Ask) (P Pe : Program) (O : Oracle) : Prop :=
-  ∀ GT σ Γ e T tys vs n v, tcE (pCs P) (pSs P) GT σ Γ e = some T → stepForm e = false →
-    (∀ a ∈ valKids e, ∀ U w, tcE (pCs P) (pSs P) GT σ Γ a = some U →
-      eval O Pe true n (.Env tys vs) a = .Ok w → TCVA A P (erase U) w) →
-    eval O Pe true n (.Env tys vs) e = .Ok v → TCVA A P (erase T) v
-
 section
 variable [EvalAdmits A P] [CollsIn A O P Pe] (hO : O.SoundRest) (hAl : AlikeBut P Pe)
-  (hS : ScalarStepIn A P Pe O) {n : Int} (hI : InterpsTypedAt A P O Pe n)
+  {n : Int} (hI : InterpsTypedAt A P O Pe n)
   (hpred : 0 < n → TcvIn A O P Pe (n - 1))
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-include hO hAl hS hI hpred hGT
+include hO hAl hI hpred hGT
 
 theorem tcvIn_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0 vs0,
     tcE (pCs P) (pSs P) GT σ Γ e = some T → LamsAt A P GT σ Γ0 tys vs0 Γ e → Rooted Γ0 vs0 Γ vs →
@@ -894,7 +876,7 @@ theorem tcvIn_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs 
         cases hok; rw [eval] at hv; cases hv
         exact tcv_prop hE hB he tys
       · cases hok
-    all_goals exact hS GT σ Γ _ T tys vs n v hok0 rfl (fun a ha U w hU hw =>
+    all_goals exact scalarStepIn hO GT σ Γ _ T tys vs n v hok0 rfl (fun a ha U w hU hw =>
       IH a U (by have := sizeOf_valKid ha; omega) hU w hw (fun x hx => kid_occurs ha hx) ha) hv
 end
 
@@ -904,14 +886,14 @@ theorem InterpsTypedAt.mono {A : Ask} {P : Program} {O : Oracle} {Pe : Program} 
     h GT hGT f tps Ts U hg tps0 tenv xs ht hx k (Int.le_trans hk hmn) r hr
 
 theorem tcvIn_eval_k [EvalAdmits A P] [CollsIn A O P Pe] (hO : O.SoundRest) (hAl : AlikeBut P Pe)
-    (hS : ScalarStepIn A P Pe O) :
+    :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → InterpsTypedAt A P O Pe n → TcvIn A O P Pe n
   | 0, _, _, hI => fun _ hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag =>
-      tcvIn_step_s hO hAl hS hI (fun h => absurd h (by omega))
+      tcvIn_step_s hO hAl hI (fun h => absurd h (by omega))
         hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag
   | k + 1, n, _, hI => fun _ hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag =>
-      tcvIn_step_s hO hAl hS hI
-        (fun _ => tcvIn_eval_k hO hAl hS k (n - 1) (by omega) (hI.mono (by omega)))
+      tcvIn_step_s hO hAl hI
+        (fun _ => tcvIn_eval_k hO hAl k (n - 1) (by omega) (hI.mono (by omega)))
         hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag
 
 /-- **Evaluation in `Pe` gives values of type-checked closures of `P`.** A type-checked expression
@@ -919,14 +901,14 @@ of `P`, in an environment of such values, has, where evaluation in `Pe` with the
 a value, such a value of its type, where the interpretations of `Pe` have such values up to the
 fuel `n`. -/
 theorem tcvIn_eval_at [EvalAdmits A P] [CollsIn A O P Pe] (hO : O.SoundRest) (hAl : AlikeBut P Pe)
-    (hS : ScalarStepIn A P Pe O) (n : Int) (hI : InterpsTypedAt A P O Pe n) : TcvIn A O P Pe n :=
-  tcvIn_eval_k hO hAl hS _ n (Nat.le_refl _) hI
+    (n : Int) (hI : InterpsTypedAt A P O Pe n) : TcvIn A O P Pe n :=
+  tcvIn_eval_k hO hAl _ n (Nat.le_refl _) hI
 
 /-- `InterpsTypedAt` at every fuel, where the bodies of the interpretations of `Pe` that the
 instances of uninterpreted functions call type check, with other instances, at the types of these
 instances, by induction on the fuel. -/
 theorem interpsTypedAt_of_bodies [EvalAdmits A P] [CollsIn A O P Pe] (hO : O.SoundRest)
-    (hAl : AlikeBut P Pe) (hS : ScalarStepIn A P Pe O)
+    (hAl : AlikeBut P Pe) 
     (hB : ∀ GT, GTOk P GT → ∀ f tps Ts U, findInterp GT f tps = some (Ts, U) →
       ∀ f' us ps pts r body, lookup_interpretation (pIs Pe) f tps =
         .Ok (.Interpretation f' us ps pts r body) →
@@ -960,7 +942,7 @@ theorem interpsTypedAt_of_bodies [EvalAdmits A P] [CollsIn A O P Pe] (hO : O.Sou
             (by rw [erase_all_len]; exact hlen) hbs
             fun x _ _ => by simp [ibVarTy, lookup_var]
           simp only [append_env_nil, List.append_nil] at hE hBd
-          have := tcvIn_eval_at hO hAl hS (m - 1)
+          have := tcvIn_eval_at hO hAl (m - 1)
             (ih (m - 1) (by omega)) GT' hGT' _ _ _ (erase U) _ _ [] _ hok
             (hL.root (.inr tysOk_nil)) rooted_self hE hBd tyAgree_nil r hr
           rwa [erase_erase] at this
@@ -990,19 +972,19 @@ variable {A : Ask} {Q : Expr → Prop} {O O' : Oracle} {P0 P P' : Program}
 
 /-- What evaluation in `P` gives is typed in `P0`. -/
 theorem typedBy_in [EvalAdmits A P0] [CollsIn A O P0 P] (hO : O.SoundRest) (hP : AlikeBut P0 P)
-    (hS : ScalarStepIn A P0 P O) (hIT : ∀ n, InterpsTypedAt A P0 O P n) :
+    (hIT : ∀ n, InterpsTypedAt A P0 O P n) :
     TypedBy A P0 O P O' P' :=
   fun n GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v hv _ =>
-    tcvIn_eval_at hO hP hS n (hIT n) GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v hv
+    tcvIn_eval_at hO hP n (hIT n) GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v hv
 
 /-- What evaluation in `P'` gives, where evaluation in `P` eventually gives it too, is typed in
 `P0`. -/
 theorem typedBy_back [EvalAdmits A P0] [CollsIn A O P0 P] (hO : O.SoundRest) (hP : AlikeBut P0 P)
-    (hS : ScalarStepIn A P0 P O) (hIT : ∀ n, InterpsTypedAt A P0 O P n) :
+    (hIT : ∀ n, InterpsTypedAt A P0 O P n) :
     TypedBy A P0 O' P' O P :=
   fun _ GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v _ hv =>
     let ⟨N, hN⟩ := hv
-    tcvIn_eval_at hO hP hS N (hIT N) GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v
+    tcvIn_eval_at hO hP N (hIT N) GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v
       (hN N (Int.le_refl _))
 
 /-- **Evaluation agrees across interpretations, with values typed in a third program.**
@@ -1010,7 +992,7 @@ theorem typedBy_back [EvalAdmits A P0] [CollsIn A O P0 P] (hO : O.SoundRest) (hP
 and evaluation is in `P` and `P'`, which differ from `P0` only in their interpretations, whose
 results in `P` are typed in `P0` (`InterpsTypedAt`). -/
 theorem eval_interps_iff_in [EvalAdmits A P0] [DataFree A] [CollsIn A O P0 P] (hO : O.SoundRest)
-    (hO' : O'.SoundRest) (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') (hS : ScalarStepIn A P0 P O)
+    (hO' : O'.SoundRest) (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') 
     (hIT : ∀ n, InterpsTypedAt A P0 O P n) (hops : OpsAgree A P0 Q O P O' P')
     (hops' : OpsAgree A P0 Q O' P' O P) (hI : InterpsAgree A P0 O P O' P')
     (hI' : InterpsAgree A P0 O' P' O P) (hQ : AsmsIn A P0 Q)
@@ -1022,10 +1004,10 @@ theorem eval_interps_iff_in [EvalAdmits A P0] [DataFree A] [CollsIn A O P0 P] (h
     (∃ n, eval O P true n (.Env tys vs) e = r) ↔ ∃ n, eval O' P' true n (.Env tys vs) e = r := by
   constructor
   · rintro ⟨n, rfl⟩
-    exact (evAgree hO hP hP' hops hI hQ (typedBy_in hO hP hS hIT) n GT hGT σ Γ e T tys vs Γ0 vs0
+    exact (evAgree hO hP hP' hops hI hQ (typedBy_in hO hP hIT) n GT hGT σ Γ e T tys vs Γ0 vs0
       hok hL hR hE hB hag he hr).exists
   · rintro ⟨n, rfl⟩
-    exact (evAgree hO' hP' hP hops' hI' hQ (typedBy_back hO hP hS hIT) n GT hGT σ Γ e T tys vs
+    exact (evAgree hO' hP' hP hops' hI' hQ (typedBy_back hO hP hIT) n GT hGT σ Γ e T tys vs
       Γ0 vs0 hok hL hR hE hB hag he hr).exists
 
 /-- **Evaluation agrees across interpretations, with values typed in a third program, where the
@@ -1035,7 +1017,7 @@ agreement of unguarded evaluation below their fuel, with values typed in `Pu` (`
 theorem eval_interps_iff_steps {Pu : Program} [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A]
     [CollsIn A O P0 P] [CollsIn A O.unguarded Pu P] (hO : O.SoundRest) (hO' : O'.SoundRest)
     (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') (hu : AlikeBut Pu P) (hu' : AlikeBut Pu P')
-    (hS : ScalarStepIn A P0 P O) (hSU : ScalarStepIn A Pu P O.unguarded)
+    
     (hIT : ∀ n, InterpsTypedAt A P0 O P n) (hITU : ∀ n, InterpsTypedAt A Pu O.unguarded P n)
     (H : AgreeSteps A P0 Pu Q O P O' P') (H' : AgreeSteps A P0 Pu Q O' P' O P) (hQ : AsmsIn A P0 Q)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT) {σ Γ : List (Id × Ty)}
@@ -1046,12 +1028,12 @@ theorem eval_interps_iff_steps {Pu : Program} [EvalAdmits A P0] [EvalAdmits A Pu
     (∃ n, eval O P true n (.Env tys vs) e = r) ↔ ∃ n, eval O' P' true n (.Env tys vs) e = r := by
   constructor
   · rintro ⟨n, rfl⟩
-    exact ((evAgree_steps hO hP hP' hu hu' H hQ (typedBy_in hO hP hS hIT)
-      (typedBy_in hO.unguarded hu hSU hITU) n).1 GT hGT σ Γ e T tys vs Γ0 vs0
+    exact ((evAgree_steps hO hP hP' hu hu' H hQ (typedBy_in hO hP hIT)
+      (typedBy_in hO.unguarded hu hITU) n).1 GT hGT σ Γ e T tys vs Γ0 vs0
       hok hL hR hE hB hag he hr).exists
   · rintro ⟨n, rfl⟩
-    exact ((evAgree_steps hO' hP' hP hu' hu H' hQ (typedBy_back hO hP hS hIT)
-      (typedBy_back hO.unguarded hu hSU hITU) n).1 GT hGT σ Γ e T tys vs
+    exact ((evAgree_steps hO' hP' hP hu' hu H' hQ (typedBy_back hO hP hIT)
+      (typedBy_back hO.unguarded hu hITU) n).1 GT hGT σ Γ e T tys vs
       Γ0 vs0 hok hL hR hE hB hag he hr).exists
 
 end

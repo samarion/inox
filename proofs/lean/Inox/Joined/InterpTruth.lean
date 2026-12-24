@@ -580,8 +580,6 @@ theorem ftruth_interps_iff {Pu : Program} [EvalAdmits A P0] [EvalAdmits A Pu] [D
     (hO : O.Sound) (hTW : O.Answered) (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P')
     (hu : AlikeBut Pu P) (hu' : AlikeBut Pu P') (hC : ∀ qa, CollsIn A (O.withAnswers qa) P0 P)
     (hCU : ∀ qa, CollsIn A (O.withAnswers qa).unguarded Pu P)
-    (hS : ∀ qa, ScalarStepIn A P0 P (O.withAnswers qa))
-    (hSU : ∀ qa, ScalarStepIn A Pu P (O.withAnswers qa).unguarded)
     (hIT : ∀ qa n, InterpsTypedAt A P0 (O.withAnswers qa) P n)
     (hITU : ∀ qa n, InterpsTypedAt A Pu (O.withAnswers qa).unguarded P n)
     (H : ∀ qa qa', AgreeSteps A P0 Pu (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P')
@@ -595,18 +593,18 @@ theorem ftruth_interps_iff {Pu : Program} [EvalAdmits A P0] [EvalAdmits A Pu] [D
   have hS' := fun qa => Oracle.soundRest_withAnswers hO.toSoundRest qa
   have hT : ∀ qa qa', TypedBy A P0 (O.withAnswers qa) P (O.withAnswers qa') P' := fun qa _ =>
     have := hC qa
-    typedBy_in (hS' qa) hP (hS qa) (hIT qa)
+    typedBy_in (hS' qa) hP (hIT qa)
   have hT' : ∀ qa qa', TypedBy A P0 (O.withAnswers qa) P' (O.withAnswers qa') P := fun _ qa' =>
     have := hC qa'
-    typedBy_back (hS' qa') hP (hS qa') (hIT qa')
+    typedBy_back (hS' qa') hP (hIT qa')
   have hTU : ∀ qa qa', TypedBy A Pu (O.withAnswers qa).unguarded P (O.withAnswers qa').unguarded P' :=
     fun qa _ =>
       have := hCU qa
-      typedBy_in (hS' qa).unguarded hu (hSU qa) (hITU qa)
+      typedBy_in (hS' qa).unguarded hu (hITU qa)
   have hTU' : ∀ qa qa', TypedBy A Pu (O.withAnswers qa).unguarded P' (O.withAnswers qa').unguarded P :=
     fun _ qa' =>
       have := hCU qa'
-      typedBy_back (hS' qa').unguarded hu (hSU qa') (hITU qa')
+      typedBy_back (hS' qa').unguarded hu (hITU qa')
   have D : TruthDir A O P0 P P' pok := ⟨hP, hP',
     fun qa qa' n => (evAgree_steps (hS' qa) hP hP' hu hu' (H qa qa') hQ (hT qa qa') (hTU qa qa') n).1,
     hT, hpa.det, hpa.typed⟩

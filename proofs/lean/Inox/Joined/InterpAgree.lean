@@ -1505,14 +1505,14 @@ def EvAgreeBelow (A : Ask) (P Pu : Program) (Q : Expr → Prop) (O₁ : Oracle) 
 /-- The hypotheses of the agreement of evaluation where the questions and the interpretations
 agree at each fuel given agreement below it. The questions compare values with the equalities of
 sorts, which call functions without the guard: they agree from the unguarded agreement below,
-with values typed in a program `Pu`, which may be `P` or, for instance, `P` without its
+with values typed in a program `Pu`, and assuming nothing, as those oracles assume everything; `Pu` may be `P` or, for instance, `P` without its
 interpretations, so that the unguarded interpretations need not agree. -/
 structure AgreeSteps (A : Ask) (P Pu : Program) (Q : Expr → Prop) (O₁ : Oracle) (P₁ : Program)
     (O₂ : Oracle) (P₂ : Program) : Prop where
   ops : ∀ n, (0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1)) →
     OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n
   opsU : ∀ n, (0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1)) →
-    OpsAgreeAt A Pu (fun _ => True) O₁ P₁ O₂ P₂ n
+    OpsAgreeAt A Pu (fun _ => False) O₁ P₁ O₂ P₂ n
   interps : ∀ n, EvAgreeBelow A P Pu Q O₁ P₁ O₂ P₂ n → InterpsAgreeAt A P O₁ P₁ O₂ P₂ n
   interpsU : ∀ n, EvAgreeBelow A P Pu Q O₁ P₁ O₂ P₂ n →
     InterpsAgreeAt A Pu O₁.unguarded P₁ O₂.unguarded P₂ n
@@ -1546,7 +1546,7 @@ theorem evAgree_steps [EvalAdmits A P] [EvalAdmits A Pu] [DataFree A] (hO₁ : O
 
 /-- The steps where the questions agree at every fuel and the interpretations up to each fuel. -/
 theorem AgreeSteps.of_upTo {A : Ask} {P Pu P₁ P₂ : Program} {Q : Expr → Prop} {O₁ O₂ : Oracle}
-    (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hopsU : OpsAgree A Pu (fun _ => True) O₁ P₁ O₂ P₂)
+    (hops : OpsAgree A P Q O₁ P₁ O₂ P₂) (hopsU : OpsAgree A Pu (fun _ => False) O₁ P₁ O₂ P₂)
     (hI : ∀ n, InterpsAgreeAt A P O₁ P₁ O₂ P₂ n)
     (hIU : ∀ n, InterpsAgreeAt A Pu O₁.unguarded P₁ O₂.unguarded P₂ n) :
     AgreeSteps A P Pu Q O₁ P₁ O₂ P₂ :=
