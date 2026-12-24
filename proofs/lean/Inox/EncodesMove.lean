@@ -59,14 +59,14 @@ structure Sig.Extends (S : Sig) (ek : Nat → Kind) (fa : Id → List Ty → Opt
   tys : ∀ T0, et T0 → S.elemTys T0 := by intros; assumption
   keys : ∀ Te k t, S.keyTy Te k t → ky Te k t := by intros; assumption
   /-- Environments keep the types of keys of `S` where they keep those of the extension. -/
-  keyBack : ∀ O N T0, KeyAt O N (S.withElems ek fa ta qt fu fl tot fe un lt et ky) T0 → KeyAt O N S T0 := by
-    intros; assumption
+  keyBack : ∀ O N T0, O.Sound → KeyAt O N (S.withElems ek fa ta qt fu fl tot fe un lt et ky) T0 →
+    KeyAt O N S T0 := by intros; assumption
 
 /-- A signature keeps itself. -/
 theorem Sig.Extends.refl (S : Sig) : S.Extends S.elemKind S.funsAt S.totalAt S.quant :=
   ⟨fun _ _ h => h, fun _ _ => rfl, fun _ h => h, fun _ _ _ h => h, fun _ _ h => h, fun _ _ _ h => h,
     fun _ _ h => h, fun _ _ h => h, fun _ h => h, fun _ _ _ h => h, fun _ _ _ h => h, fun _ h => h,
-    fun _ _ _ h => h, fun _ _ _ h => h⟩
+    fun _ _ _ h => h, fun _ _ _ _ h => h⟩
 
 mutual
 /-- `elemsFo` keeps where more elements are first-order. -/
@@ -125,7 +125,7 @@ theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {t : Ty
 
 theorem ArgTyAt.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
     ArgTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te t k :=
-  fun O hO T0 he hE hK tys tys' hT => (h O hO T0 he (hX.tys T0 hE) (hX.keyBack O N T0 hK) tys tys' hT).move hX
+  fun O hO T0 he hE hK tys tys' hT => (h O hO T0 he (hX.tys T0 hE) (hX.keyBack O N T0 hO hK) tys tys' hT).move hX
 
 theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {b : Bool} {Γ : Id → Option Kind}
     {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
