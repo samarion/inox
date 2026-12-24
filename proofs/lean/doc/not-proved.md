@@ -321,18 +321,7 @@ forms of their keys only where the type of their keys passes the check of the ke
 `countless` or that both maps have the same classes of keys), and the maps that the equality
 compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
 
-A merge of maps (`MapMerge`) is refused where the type of its keys fails `foKeys`, by the check
-`mergeKeysOk` (`Inox/Joined/MergeKeys.lean`), which the relation asks of expressions (`TvHq`,
-`StepAt`), of the bodies of lambdas (`TRi.clo`) and of the bodies of the instances of functions
-(`GTKeys`, also in `EqEv`). Where the keys are of a type that the semantics compares by normal forms
-(`CmpTy`) but that fails `foKeys`, the masks of two related merges may list the same keys in other
-orders, and so the merged maps their entries, which neither relation of maps relates: `mapS` asks
-`foKeys`, and the other relates entry by entry. An example is a datatype `s[T, U]` with a field
-`Map[T, Int]`, used at `s[Int, Bool]`: `foKeys` checks the sorts once for all type arguments, and
-refuses `s` there because `Bool` isn't `countless`, while `CmpTy` checks the fields at `Int`. Merges
-at keys that are not `CmpTy` could be related entry by entry, but `mergeKeysOk` refuses them too,
-as a Boolean check can't tell `CmpTy` apart. Relating equal normal forms instead would not help:
-the normal form of a map keeps the first entry of each key and drops those equal to the default,
-which `mapS` relates class by class. Lifting this
-needs a sharper `foKeys` (for each type argument of a sort) or a relation of maps whose keys `CmpTy`
-compares.
+A merge of maps (`MapMerge`) at keys that fail the key check (`clsK`, `Inox/Joined/LamTROracle.lean`)
+is open in `Inox/Joined/LamTREval/Colls.lean`: the maps it merges relate entry by entry, which needs
+a lemma relating merges entry by entry, and the check to be sharp enough that the keys the semantics
+compares by normal forms (`CmpTy`) pass it.

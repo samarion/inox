@@ -38,6 +38,14 @@ def classTy : Inox.Prim.PrimC → Ty
 theorem erase_primTy : ∀ c : Inox.Prim.PrimC, erase (classTy c) = classTy c := by
   intro c; cases c <;> simp [classTy, erase]
 
+/-- The types of a tuple of the types of parameters and of one more type, erased. -/
+theorem erase_all_params_append : ∀ (ps : List Param) (t : Ty),
+    erase_all (param_types ps ++ [t]) = append_types (erase_params ps) [erase t]
+  | [], _ => rfl
+  | .Param _ u :: ps, t => by
+    simp only [param_types, List.cons_append, erase_all, erase_params, append_types,
+      erase_all_params_append ps t]
+
 /-- Whether a kind has no functions nor propositions in it. -/
 abbrev foK (k : Kind) : Bool := foKind (fun _ => true) k
 
@@ -67,6 +75,9 @@ inductive KTy (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (E : Nat 
   | app {s : Id} {ks : List Kind} {ts : List Ty} (ha : ar s = some ts.length)
       (h : KTys ar pk ek E (ks.take ts.length) ts) : KTy ar pk ek E (.app s ks) (.ADTType s ts)
   | bag {i : Nat} {t : Ty} : KTy ar pk ek E (.bag i) (.BagType t)
+  /-- Dependent pairs are tuples of the types of their parameters and of their last component. -/
+  | sigma {ks : List Kind} {ps : List Param} {t : Ty} (h : KTys ar pk ek E ks (param_types ps ++ [t])) :
+      KTy ar pk ek E (.tuple ks) (.SigmaType ps t)
   | fn {k : Kind} {t : Ty} (h : foK k = false) : KTy ar pk ek E k t
 
 /-- `KTy` at each kind. -/
@@ -94,6 +105,8 @@ inductive KTyF (ar : Id → Option Nat) (pk : Kind) (T : Nat → Ty) : Kind → 
   | app {s : Id} {ks : List Kind} {ts : List Ty} (ha : ar s = some ts.length) (hf : foKs ks = true)
       (h : KTysF ar pk T (ks.take ts.length) ts) : KTyF ar pk T (.app s ks) (.ADTType s ts)
   | bag {i : Nat} {t : Ty} : KTyF ar pk T (.bag i) (.BagType t)
+  /-- Type parameters that no environment binds, of no known count. -/
+  | tparam (a : Id) : KTyF ar pk T (.other a) (.TypeParameter a)
 
 /-- `KTyF` at each kind. -/
 inductive KTysF (ar : Id → Option Nat) (pk : Kind) (T : Nat → Ty) : List Kind → List Ty → Prop where
@@ -158,6 +171,8 @@ theorem KTy.fo : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → foK k = true �
   | _, _, .int, _ => .int
   | _, _, .bool, _ => .bool
   | _, _, .prim, _ => by rw [erase_primTy]; exact .prim
+  | _, _, .sigma h, hk => by
+    simp only [erase]; rw [← erase_all_params_append]; exact .tuple (KTys.fo h hk)
   | _, _, .tuple h, hk => by simp only [erase]; exact .tuple (KTys.fo h hk)
   | _, _, .set h, hk => by simp only [erase]; exact .set (KTy.fo h hk)
   | _, _, .map h h', hk => by
@@ -219,6 +234,7 @@ theorem KTyF.count : ∀ {k : Kind} {t u : Ty}, KTyF ar pk T k t → KTyF ar pk 
   | _, _, _, .int, .int, _, _ => rfl
   | _, _, _, .bool, .bool, _, _ => rfl
   | _, _, _, .prim, .prim, _, _ => rfl
+  | _, _, _, .tparam _, .tparam _, _, _ => rfl
   | _, _, _, .tuple h, .tuple h', j, c => by
     simp only [erase]; rw [count_upto, count_upto]; exact countP_pw (KTysF.count h h') j c
   | _, _, _, .set h, .set h', j, c => by
@@ -244,6 +260,23 @@ theorem KTysF.count : ∀ {ks : List Kind} {ts us : List Ty}, KTysF ar pk T ks t
 end
 end
 
+private theorem resolve_all_append {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ a b : List Ty, O.resolve_all tys (a ++ b) = O.resolve_all tys a ++ O.resolve_all tys b
+  | [], b => by rw [hO.resolve_all (ts := [])]; rfl
+  | t :: a, b => by
+    rw [List.cons_append, hO.resolve_all, hO.resolve_all (ts := t :: a)]
+    dsimp only
+    rw [resolve_all_append hO tys a b]
+    rfl
+
+private theorem erase_all_append : ∀ a b : List Ty, erase_all (a ++ b) = erase_all a ++ erase_all b
+  | [], _ => rfl
+  | t :: a, b => by simp only [List.cons_append, erase_all, erase_all_append a b]
+
+private theorem append_types_eq : ∀ a b : List Ty, append_types a b = a ++ b
+  | [], _ => rfl
+  | t :: a, b => by simp only [append_types, append_types_eq a b, List.cons_append]
+
 private theorem len_resolve_all {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) :
     ∀ ts : List Ty, (O.resolve_all tys ts).length = ts.length
   | [] => by rw [hO.resolve_all]
@@ -266,6 +299,16 @@ theorem KTy.resolve : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t →
   | _, _, .int => by rw [hO.resolve]; exact .int
   | _, _, .bool => by rw [hO.resolve]; exact .bool
   | _, _, .prim => by rename_i c; cases c <;> (rw [hO.resolve]; exact .prim)
+  | _, _, .sigma (ps := ps) (t := t) h => by
+    rw [hO.resolve]; simp only [erase]
+    have e : erase_all (O.resolve_all tys (param_types ps ++ [t])) =
+        append_types (erase_params (O.resolve_params tys ps)) [erase (O.resolve tys t)] := by
+      rw [resolve_all_append hO, erase_all_append, erase_resolve_params hO, append_types_eq,
+        hO.resolve_all (ts := [t])]
+      dsimp only
+      rw [hO.resolve_all (ts := [])]
+      rfl
+    exact .tuple (e ▸ KTys.resolve h)
   | _, _, .tuple h => by rw [hO.resolve]; simp only [erase]; exact .tuple (KTys.resolve h)
   | _, _, .set h => by rw [hO.resolve]; simp only [erase]; exact .set (KTy.resolve h)
   | _, _, .map h h' => by
@@ -310,6 +353,7 @@ theorem KTy.mono : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek 
   | _, _, .int => .int
   | _, _, .bool => .bool
   | _, _, .prim => .prim
+  | _, _, .sigma h => .sigma (KTys.mono h)
   | _, _, .tuple h => .tuple (KTys.mono h)
   | _, _, .set h => .set (KTy.mono h)
   | _, _, .map h h' => .map (KTy.mono h) (KTy.mono h')
@@ -338,6 +382,7 @@ theorem KTy.congr : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek
   | _, _, .int => .int
   | _, _, .bool => .bool
   | _, _, .prim => .prim
+  | _, _, .sigma h => .sigma (KTys.congr h)
   | _, _, .tuple h => .tuple (KTys.congr h)
   | _, _, .set h => .set (KTy.congr h)
   | _, _, .map h h' => .map (KTy.congr h) (KTy.congr h')
@@ -378,19 +423,18 @@ theorem KeysK.pure (T0 : Nat → Ty) : KeyPure S T0 := by
   | refine _ ih => simp only [pureKind, erase]; exact ih
 
 /-- The maps of each first-order kind compare with an equivalence, where the types of the elements of
-`fe` are of their kinds, given the bound on their keys at each type of a first-order kind. -/
+`fe` (of the erased types `TF`) are of their kinds, given the bound on their keys at each type of a first-order kind. -/
 theorem KeysK.maps {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    (hT0 : ∀ i, fe i = true → foK (S.elemKind i) = true →
-      KTyF ar S.paramKind (fun i => erase (T0 i)) (S.elemKind i) (erase (T0 i)))
-    (hB : ∀ kk, Fo S kk → ∀ t, KTyF ar S.paramKind (fun i => erase (T0 i)) kk t → erase t = t →
+    {E : Nat → Value → Value → Bool} {T0 TF : Nat → Ty} (hTF : ∀ i, fe i = true → TF i = erase (T0 i))
+    (hT0 : ∀ i, fe i = true → foK (S.elemKind i) = true → KTyF ar S.paramKind TF (S.elemKind i) (TF i))
+    (hB : ∀ kk, Fo S kk → ∀ t, KTyF ar S.paramKind TF kk t → erase t = t →
       keysInf Ps t = true ∨ KeyBound O Ps (Dom (Rel O P N R E T0 S kk)) t) :
     KeyMaps O Ps P N R E T0 S := by
   intro kk hfo t u ht hu
   have hk : foK kk = true := by obtain ⟨_, _, h, _⟩ := hfo; exact foKind_true h
   have hE : ∀ i T, (T = T0 i ∧ fe i = true) → foK (S.elemKind i) = true →
-      KTyF ar S.paramKind (fun i => erase (T0 i)) (S.elemKind i) (erase T) := fun i T ⟨h, hf⟩ hk => h ▸ hT0 i hf hk
-  have hE' : ∀ i T, (T = T0 i ∧ fe i = true) → erase T = erase (T0 i) := fun _ _ ⟨h, _⟩ => h ▸ rfl
+      KTyF ar S.paramKind TF (S.elemKind i) (erase T) := fun i T ⟨h, hf⟩ hk => h ▸ hTF i hf ▸ hT0 i hf hk
+  have hE' : ∀ i T, (T = T0 i ∧ fe i = true) → erase T = TF i := fun _ _ ⟨h, hf⟩ => h ▸ (hTF _ hf).symm
   have ht' := KTy.fo hE hE' ((hS _ _ _).1 ht) hk
   have hu' := KTy.fo hE hE' ((hS _ _ _).1 hu) hk
   refine ⟨?_, ?_⟩
@@ -422,6 +466,7 @@ def keyTyB (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (fe : Nat �
   | .bool, .BooleanType => true
   | .prim c, t => tyBeq (classTy c) t
   | .tuple ks, .TupleType ts => keyTysB ar pk ek fe Te ks ts
+  | .tuple ks, .SigmaType ps t => keyTysBP ar pk ek fe Te ks ps t
   | .set k, .SetType t => keyTyB ar pk ek fe Te k t
   | .map k v, .MapType t u => keyTyB ar pk ek fe Te k t && keyTyB ar pk ek fe Te v u
   | .adt s, .ADTType s' ts => s == s' && ar s == some ts.length && (ts.isEmpty || foK pk) &&
@@ -437,6 +482,13 @@ def keyTysB (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (fe : Nat �
   | k :: ks, t :: ts => keyTyB ar pk ek fe Te k t && keyTysB ar pk ek fe Te ks ts
   | _, _ => false
 termination_by _ ts => sizeOf ts
+/-- `keyTysB` at the types of the parameters `ps` and at `t`. -/
+def keyTysBP (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (fe : Nat → Bool)
+    (Te : List (Nat × Ty)) : List Kind → List Param → Ty → Bool
+  | [k], [], t => keyTyB ar pk ek fe Te k t
+  | k :: ks, .Param _ u :: ps, t => keyTyB ar pk ek fe Te k u && keyTysBP ar pk ek fe Te ks ps t
+  | _, _, _ => false
+termination_by _ ps t => sizeOf ps + sizeOf t
 end
 
 mutual
@@ -459,6 +511,7 @@ theorem keyTyB_sound {ar : Id → Option Nat} {pk : Kind} {ek : Nat → Kind} {f
     · exact .bool
     · cases tyBeq_eq _ _ h; exact .prim
     · exact .tuple (keysTyB_sound h)
+    · exact .sigma (keysTyBP_sound h)
     · exact .set (keyTyB_sound h)
     · simp only [Bool.and_eq_true] at h; exact .map (keyTyB_sound h.1) (keyTyB_sound h.2)
     · simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.isEmpty_iff] at h
@@ -480,6 +533,87 @@ theorem keysTyB_sound {ar : Id → Option Nat} {pk : Kind} {ek : Nat → Kind} {
     exact .cons (keyTyB_sound h.1) (keysTyB_sound h.2)
   | [], _ :: _, h | _ :: _, [], h => simp [keyTysB] at h
 termination_by sizeOf ts
+theorem keysTyBP_sound {ar : Id → Option Nat} {pk : Kind} {ek : Nat → Kind} {fe : Nat → Bool}
+    {Te : List (Nat × Ty)} {ks : List Kind} {ps : List Param} {t : Ty}
+    (h : keyTysBP ar pk ek fe Te ks ps t = true) :
+    KTys ar pk ek (fun i T => (i, T) ∈ Te ∧ fe i = true) ks (param_types ps ++ [t]) := by
+  match ks, ps, h with
+  | [_], [], h => simp only [keyTysBP] at h; exact .cons (keyTyB_sound h) .nil
+  | _ :: _, .Param _ _ :: _, h =>
+    simp only [keyTysBP, Bool.and_eq_true] at h
+    exact .cons (keyTyB_sound h.1) (keysTyBP_sound h.2)
+  | [], _, h => simp [keyTysBP] at h
+  | _ :: _ :: _, [], h => simp [keyTysBP] at h
+termination_by sizeOf ps + sizeOf t
+end
+
+/-! ## The check of the erased types of first-order kinds -/
+
+mutual
+/-- Whether `t` is of `KTyF` at `k`, where the elements are those that `T` gives types. -/
+def ktyFB (ar : Id → Option Nat) (pk : Kind) (T : Nat → Option Ty) : Kind → Ty → Bool
+  | .elem i, t => match T i with
+    | some u => tyBeq u t
+    | none => false
+  | .int, .IntegerType => true
+  | .bool, .BooleanType => true
+  | .prim c, t => tyBeq (classTy c) t
+  | .tuple ks, .TupleType ts => ktysFB ar pk T ks ts
+  | .set k, .SetType t => ktyFB ar pk T k t
+  | .map k v, .MapType t u => ktyFB ar pk T k t && ktyFB ar pk T v u
+  | .adt s, .ADTType s' ts => s == s' && ar s == some ts.length &&
+      ktysFB ar pk T (List.replicate ts.length pk) ts
+  | .app s ks, .ADTType s' ts => s == s' && ar s == some ts.length && foKs ks &&
+      ktysFB ar pk T (ks.take ts.length) ts
+  | .bag _, .BagType _ => true
+  | .other a, .TypeParameter b => a == b
+  | _, _ => false
+termination_by _ t => sizeOf t
+def ktysFB (ar : Id → Option Nat) (pk : Kind) (T : Nat → Option Ty) : List Kind → List Ty → Bool
+  | [], [] => true
+  | k :: ks, t :: ts => ktyFB ar pk T k t && ktysFB ar pk T ks ts
+  | _, _ => false
+termination_by _ ts => sizeOf ts
+end
+
+section
+variable {ar : Id → Option Nat} {pk : Kind} {T : Nat → Option Ty} {TF : Nat → Ty}
+  (hT : ∀ i u, T i = some u → TF i = u)
+include hT
+
+set_option linter.unusedSectionVars false in
+mutual
+theorem ktyFB_sound {k : Kind} {t : Ty} (h : ktyFB ar pk T k t = true) : KTyF ar pk TF k t := by
+  rw [ktyFB.eq_def] at h
+  split at h
+  · split at h
+    · rename_i hu; cases tyBeq_eq _ _ h; rw [← hT _ _ hu]; exact .elem _
+    · cases h
+  · exact .int
+  · exact .bool
+  · cases tyBeq_eq _ _ h; exact .prim
+  · exact .tuple (ktysFB_sound h)
+  · exact .set (ktyFB_sound h)
+  · simp only [Bool.and_eq_true] at h; exact .map (ktyFB_sound h.1) (ktyFB_sound h.2)
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, ha⟩, h⟩ := h
+    exact .adt ha (ktysFB_sound h)
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, ha⟩, hf⟩, h⟩ := h
+    exact .app ha hf (ktysFB_sound h)
+  · exact .bag
+  · simp only [beq_iff_eq] at h; cases h; exact .tparam _
+  · cases h
+termination_by sizeOf t
+theorem ktysFB_sound {ks : List Kind} {ts : List Ty} (h : ktysFB ar pk T ks ts = true) :
+    KTysF ar pk TF ks ts := by
+  match ks, ts, h with
+  | [], [], _ => exact .nil
+  | _ :: _, _ :: _, h =>
+    simp only [ktysFB, Bool.and_eq_true] at h; exact .cons (ktyFB_sound h.1) (ktysFB_sound h.2)
+  | [], _ :: _, h | _ :: _, [], h => simp [ktysFB] at h
+termination_by sizeOf ts
+end
 end
 
 end Inox.Encoded

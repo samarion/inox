@@ -99,6 +99,7 @@ theorem KTy.subst : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek
   | _, _, .int => .int
   | _, _, .bool => .bool
   | _, _, .prim => by rw [KSub.kind_prim]; exact .prim
+  | _, _, .sigma h => by rw [KSub.kind_tuple, ← KSub.kinds_eq]; exact .sigma (KTys.subst h)
   | _, _, .tuple h => by rw [KSub.kind_tuple, ← KSub.kinds_eq]; exact .tuple (KTys.subst h)
   | _, _, .set h => by rw [KSub.kind_set]; exact .set (KTy.subst h)
   | _, _, .map h h' => by rw [KSub.kind_map]; exact .map (KTy.subst h) (KTy.subst h')
@@ -122,25 +123,36 @@ theorem KTys.subst : ∀ {ks : List Kind} {ts : List Ty}, KTys ar pk ek E ks ts 
 end
 end
 
-/-- Substitutions that fit a signature whose keys are of `KTy` keep its types of keys. -/
-theorem KeysK.subst {S : Sig} {ar : Id → Option Nat} (hS : KeysK S ar S.foElem)
+/-- Substitutions that fit a signature whose keys are of `KTy` keep its types of keys, where they take
+the elements of `fe` that key types may hold to such elements. -/
+theorem KeysK.subst {S : Sig} {ar : Id → Option Nat} {fe : Nat → Bool} (hS : KeysK S ar fe)
+    {Te Te' : Nat → Ty → Prop} {σ : KSub}
+    (te : ∀ i T, Te i T → Te' (σ.bag i) T)
+    (bag : ∀ i T k, Te i T → BagKind S i k → BagKind S (σ.bag i) (σ.kind k))
+    (hfe : ∀ i T, Te i T → fe i = true → fe (σ.bag i) = true ∧ S.foElem i = true)
+    (paramKind : σ.kind S.paramKind = S.paramKind) :
+    ∀ k t, S.keyTy Te k t → S.keyTy Te' (σ.kind k) t := by
+  intro k t h
+  have hE : ∀ i t, (Te i t ∧ fe i = true) → (Te' (σ.bag i) t ∧ fe (σ.bag i) = true) :=
+    fun i t ⟨h, hf⟩ => ⟨te i t h, (hfe i t h hf).1⟩
+  have hek : ∀ i t, (Te i t ∧ fe i = true) →
+      σ.kind (S.elemKind i) = S.elemKind (σ.bag i) ∨ σ.kind (S.elemKind i) = .elem (σ.bag i) :=
+    fun i t ⟨h, hf⟩ => ((bag i t _ h ⟨.inr rfl, (hfe i t h hf).2⟩).1).symm
+  have hel : ∀ i t, (Te i t ∧ fe i = true) →
+      σ.elem i = S.elemKind (σ.bag i) ∨ σ.elem i = .elem (σ.bag i) := by
+    intro i t ⟨h, hf⟩
+    have := (bag i t _ h ⟨.inl rfl, (hfe i t h hf).2⟩).1
+    rw [KSub.kind_elem] at this
+    exact this.symm
+  exact (hS _ _ _).2 (KTy.subst σ paramKind hE hek hel ((hS _ _ _).1 h))
+
+/-- `KeysK.subst` where key types may hold the first-order elements. -/
+theorem KeysK.subst_fo {S : Sig} {ar : Id → Option Nat} (hS : KeysK S ar S.foElem)
     {Te Te' : Nat → Ty → Prop} {σ : KSub}
     (te : ∀ i T, Te i T → Te' (σ.bag i) T)
     (bag : ∀ i T k, Te i T → BagKind S i k → BagKind S (σ.bag i) (σ.kind k))
     (paramKind : σ.kind S.paramKind = S.paramKind) :
-    ∀ k t, S.keyTy Te k t → S.keyTy Te' (σ.kind k) t := by
-  intro k t h
-  have hE : ∀ i t, (Te i t ∧ S.foElem i = true) → (Te' (σ.bag i) t ∧ S.foElem (σ.bag i) = true) :=
-    fun i t ⟨h, hf⟩ => ⟨te i t h, (bag i t _ h ⟨.inr rfl, hf⟩).2⟩
-  have hek : ∀ i t, (Te i t ∧ S.foElem i = true) →
-      σ.kind (S.elemKind i) = S.elemKind (σ.bag i) ∨ σ.kind (S.elemKind i) = .elem (σ.bag i) :=
-    fun i t ⟨h, hf⟩ => ((bag i t _ h ⟨.inr rfl, hf⟩).1).symm
-  have hel : ∀ i t, (Te i t ∧ S.foElem i = true) →
-      σ.elem i = S.elemKind (σ.bag i) ∨ σ.elem i = .elem (σ.bag i) := by
-    intro i t ⟨h, hf⟩
-    have := (bag i t _ h ⟨.inl rfl, hf⟩).1
-    rw [KSub.kind_elem] at this
-    exact this.symm
-  exact (hS _ _ _).2 (KTy.subst σ paramKind hE hek hel ((hS _ _ _).1 h))
+    ∀ k t, S.keyTy Te k t → S.keyTy Te' (σ.kind k) t :=
+  hS.subst te bag (fun i T h hf => ⟨(bag i T _ h ⟨.inr rfl, hf⟩).2, hf⟩) paramKind
 
 end Inox.Encoded

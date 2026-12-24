@@ -733,7 +733,7 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
         (fun m => callInterp O P true m f tps0 tenv ys)
   ctor : ∀ {c g : Id}, Q.ctor c = true → ctorInv P c = some g → Q.call g = true
   lam : ∀ {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
-    {vs1 vs2 : List Binding}, Q.lam Γ ps b = true → MKOk P GT σ (lamCtx σ ps ++ Γ) b →
+    {vs1 vs2 : List Binding}, Q.lam Γ ps b = true →
     (∃ ws1 ws2, I tys Γ ws1 ws2 ∧ ∀ x, occurs_free x (.Lambda ps b) = true →
       lookup_var vs1 x = lookup_var ws1 x ∧ lookup_var vs2 x = lookup_var ws2 x) →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -743,8 +743,6 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
     TRq Ws P l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
   prop : Q.prop = true → ∀ L, l = some L → L.syn
-  /-- the bodies of the instances pass `mergeKeysOk` -/
-  gtKeys : GTKeys P GT
   keeps : ∀ L, l = some L → LeafKeeps Ws P L
   asks : ∀ {Γ : List (Id × Ty)} {e : Expr} {T : Ty} {tys : List TypeBinding} {vs ws1 ws2 : List Binding}
     {m : Int} {v : Value}, tcE (pCs P) (pSs P) GT σ Γ e = some T →
@@ -763,7 +761,7 @@ def StepAt (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int
     tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 →
     leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys →
     Side l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
-    (partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e && mergeKeysOk (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ e) = true → I tys Γ vs1 vs2 →
+    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → I tys Γ vs1 vs2 →
     ER (TRq Ws P l (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e)
 
 /-- The file of `Inox/Joined/LamTREval/` that proves `StepAt` of an expression: the expressions are
