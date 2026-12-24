@@ -178,10 +178,18 @@ theorem nameLams_sigsFit {is : List Interpretation} : ∀ (ds : List NamedLam) {
 /-- The arm of an input linked with the query takes that its bodies type check generically. -/
 theorem linkedWhy_generic [ByResults] {n : Nat} {input : Logos.Sexp} {checked : Checked} {r : TermSteps} {R : InputRead}
     (h : (linkedWhy n input checked r R).isSome = true) : genericB R = true := by
+  have key : ∀ {r : TermSteps} {L0 : Link}, (linkedAt n r R L0).isSome = true → genericB R = true := by
+    intro r L0 h
+    unfold linkedAt at h
+    split at h
+    · simp at h
+    · next hg => simpa using hg
   unfold linkedWhy at h
-  split at h
-  · simp at h
-  · next hg => simpa using hg
+  rcases isSome_orElse h with h | h
+  · exact key h
+  · split at h
+    · simp at h
+    · exact key h
 
 /-- The check of the arm of the rules, after any other check `b`, refuses inputs of partial functions
 where the classes go by results. -/
@@ -240,27 +248,25 @@ theorem rulesArm_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
 
 /-- The arm of an input linked with the query, which the link of any certificate `input` may give:
 the one that Logos accepts, or the one of its input with the bags encoded. -/
-theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
+theorem linkedAt_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {n : Nat}
-    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
+    (hr : termSteps checked tups fns = .ok r0) (hsame : r.assums = r0.assums ∧ r.trusted = r0.trusted)
+    (htrust : r0.TrustedHold) {R : InputRead} {L0 : Link}
     (hRes : ByResults.on → R.total = true →
       ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
-    (h : (linkedWhy n input checked r R).isSome = true) :
+    (h : (linkedAt n r R L0).isSome = true) :
     n ≤ R.vars.length → ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       KeepsAdmitted O ({ R with interps := is } : InputRead).program →
       ∀ vs, InputRead.CallsTyped O { R with interps := is } n
           (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
   intro hn is hit hKA vs hcalls
-  unfold linkedWhy at h
+  unfold linkedAt at h
   split at h
   · simp at h
   simp only at h
-  obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
-    { (Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)) with
-      outer := n }
-  -- which link it is doesn't matter
-  generalize Link.choose input checked R r = L0 at h hws hEw
+  obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r L0)) r
+    { L0.addParts (chooseParts R r L0) with outer := n }
   have htot : ByResults.on → R.total = true := fun on => by
     obtain ⟨r1, L1, -, -, h⟩ := withCalls_isSome h
     have ht := rulesArm_total on h
@@ -288,12 +294,31 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     obtain ⟨⟨hrules, ⟨⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩, hPL⟩, hguards⟩ := h
     have hassums := termSteps_parse hr
     exact fun vs hw => no_input_solution_rules sound hO hEC hRsp hty hAccept
-      (by rw [hs1, ha1]; exact hassums)
-      (fun t ht => htrust t (by rw [hs2, ht1] at ht; exact ht)) hsrc _
+      (by rw [hs1, ha1, hsame.1]; exact hassums)
+      (fun t ht => htrust t (by rw [hs2, ht1, hsame.2] at ht; exact ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _)
       (fun g hg => List.contains_iff_mem.mp (List.all_eq_true.mp hguards g hg)) (hRes2 _ _)
       hPL is hit (hTW _) hK vs
       (fun bs hbs => by rw [hd1, hp1, ho1]; exact hw bs hbs)
+
+/-- The arm of an input linked with the query (`linkedWhy`), whichever link it is. -/
+theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r : TermSteps}
+    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints} {n : Nat}
+    (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
+    (hRes : ByResults.on → R.total = true →
+      ∀ is : List Interpretation, ResultsIf O { R with interps := is }.program)
+    (h : (linkedWhy n input checked r R).isSome = true) :
+    n ≤ R.vars.length → ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      KeepsAdmitted O ({ R with interps := is } : InputRead).program →
+      ∀ vs, InputRead.CallsTyped O { R with interps := is } n
+          (InputRead.bindsOf { R with interps := is } vs) →
+        ¬ InputSolution O { R with interps := is } vs := by
+  unfold linkedWhy at h
+  rcases isSome_orElse h with h | h
+  · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr ⟨rfl, rfl⟩ htrust hRes h
+  · split at h
+    · simp at h
+    · exact linkedAt_sound sound hty hO hEC hRsp hTW hAccept hr (withOwn_same _ _) htrust hRes h
 
 variable (hLL : ∀ P, LamsListed O P (genSig P))
 include hLL

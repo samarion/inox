@@ -5346,13 +5346,15 @@ one, and the one that `pairs` finds otherwise, with the witnesses of the paramet
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
 (`no_input_solution_rules`): a wrong one makes the checks fail. With `bodyL`, the lambdas of the
 bodies of the functions have names of their own (`bodyLams`), and with `rich` the types of
-`richQTys` have the kinds of their fields. -/
+`richQTys` have the kinds of their fields. `own` names variables of the query of variables of the input that
+the certificate names none for. -/
 def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
-    (bodyL : Bool) (rich : Bool := false) : Link :=
+    (bodyL : Bool) (rich : Bool := false) (own : List (Id × Id) := []) : Link :=
   -- the witnesses of the parameters of quantifiers that the certificate gives, before those that
   -- `pairs` finds
   let T := readWitnesses certificate checked
   let F := Link.found R r
+  let T := own ++ T
   let F : Names := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x), rich }
   let F := { F with cinsts := F.cinsts ++ appliedInsts certificate checked R r }
   -- the functions that the certificate states apply the function values of a type and that no
@@ -8571,15 +8573,15 @@ them, have that of their type (`Link.withFieldApps`, `Link.withResultApps`) wher
 it. The types of typing symbols may name the variables of refinements in their own way
 (`Link.withAlphaTys`). -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
-    (rich : Bool) : Link :=
-  let L := ((((Link.chooseWith certificate checked R r true rich).withPathTys checked R
+    (rich : Bool) (own : List (Id × Id) := []) : Link :=
+  let L := ((((Link.chooseWith certificate checked R r true rich own).withPathTys checked R
     r).withAlphaTys R).withTruths R r).withDeepTys R r
   let U := L.withUnintTys R
   let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
   let F := (L.withFieldApps R).withResultApps R
   if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-    ((((Link.chooseWith certificate checked R r false rich).withPathTys checked R
+    ((((Link.chooseWith certificate checked R r false rich own).withPathTys checked R
       r).withAlphaTys R).withTruths R r).withDeepTys R r
   else L
 
@@ -8588,10 +8590,11 @@ datatypes at refined type arguments, or variables and functions are of such type
 one that reads these with the kinds of their fields, if that links. Under partial functions, where
 neither links, the one that lowers local definitions whose values may have none (`Link.looseLets`), if
 that links. -/
-def Link.choose [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
-  let L := Link.chooseAs certificate checked R r false
+def Link.choose [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
+    (own : List (Id × Id) := []) : Link :=
+  let L := Link.chooseAs certificate checked R r false own
   if R.total && !hasRich R || linkCheck R r L then L else
-  let L' := if hasRich R then Link.chooseAs certificate checked R r true else L
+  let L' := if hasRich R then Link.chooseAs certificate checked R r true own else L
   if hasRich R && linkCheck R r L' then L' else
   let Ls := { L with looseLets := true }
   if !R.total && linkCheck R r Ls then Ls else L

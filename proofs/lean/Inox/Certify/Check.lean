@@ -13,6 +13,7 @@ public import Inox.LamExt
 public import Inox.LamSetMem
 public import Inox.LamClo
 public import Inox.BagInput.Check
+public import Inox.Certify.OwnVars
 public import Inox.Certify.Rules
 public import Inox.Certify.Cover
 public import Inox.Rules.Arrange
@@ -358,11 +359,9 @@ holds in the intended model of the steps, for one of the choices of the meanings
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). The function values of the first `n` variables of `R` are of `InputRead.CallsTyped`. The guards are typing symbols of the link also for the steps in their order, which
 add functions to the query. -/
-def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
-    Option String :=
+def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link) : Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
-  let L0 := Link.choose certificate checked R r
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
   let R := R.addParts ps
@@ -377,6 +376,17 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
       r'.guards.all (L.guardSyms R r').contains)
       "the input has no solution"
+
+/-- `linkedAt` of the link that the certificate gives (`Link.choose`), or else with constants of the query for
+the variables of the input that only lambdas mention (`ownConsts`), if it has some. -/
+def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  let L0 := Link.choose certificate checked R r
+  linkedAt n r R L0 <|> match ownConsts R r L0 with
+    | [] => none
+    | own =>
+      let r := withOwn r own
+      linkedAt n r R (Link.choose certificate checked R r (ownNames own))
 
 /-- The arm of the input `R` where variables name the lambdas of its constraints that capture
 variables which the query leaves out (`chooseNamed`), if it has some: the certificate says nothing
