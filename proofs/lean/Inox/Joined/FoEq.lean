@@ -2,6 +2,7 @@ module
 
 public import Inox.Joined.LamTR
 public import Inox.NormalEq
+public import Inox.Joined.FoKeys
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -84,43 +85,45 @@ theorem valTy_refine {cs : List Constructor} {ss : List ADTSort} {x : Id} {T : T
 /-- Values related by `IH` at the types of `Ts`, position by position. -/
 theorem forall2_of_valTys {s : Nat}
     (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       O.value_eq P n a b = .Ok (decide (canonD a = canonD b))) :
     ∀ {Ts : List Ty} {xs ys : List Value}, foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true →
-      valTys (pCs P) (pSs P) Ts xs = true → valTys (pCs P) (pSs P) Ts ys = true →
+      keyCTys (keySorts (pCs P) (pSs P)) true Ts = true → valTys (pCs P) (pSs P) Ts xs = true → valTys (pCs P) (pSs P) Ts ys = true →
       (∀ x ∈ xs, sizeOf x < s) → (∀ y ∈ ys, sizeOf y < s) →
       List.Forall₂ (fun x y => O.value_eq P n x y = .Ok (decide (canonD x = canonD y))) xs ys
-  | [], [], [], _, _, _, _, _ => .nil
-  | T :: Ts, x :: xs, y :: ys, hT, hx, hy, hsx, hsy => by
-    simp only [foTys, valTys, Bool.and_eq_true] at hT hx hy
+  | [], [], [], _, _, _, _, _, _ => .nil
+  | T :: Ts, x :: xs, y :: ys, hT, hK, hx, hy, hsx, hsy => by
+    simp only [foTys, keyCTys, valTys, Bool.and_eq_true] at hT hK hx hy
     exact .cons (IH T x y (max_lt (hsx x List.mem_cons_self) (hsy y List.mem_cons_self))
-      hT.1 hx.1 hy.1) (forall2_of_valTys IH hT.2 hx.2 hy.2
+      hT.1 hK.1 hx.1 hy.1) (forall2_of_valTys IH hT.2 hK.2 hx.2 hy.2
         (fun z hz => hsx z (List.mem_cons_of_mem _ hz)) (fun z hz => hsy z (List.mem_cons_of_mem _ hz)))
-  | [], _ :: _, _, _, hx, _, _, _ | [], _, _ :: _, _, _, hy, _, _ => by simp [valTys] at *
-  | _ :: _, [], _, _, hx, _, _, _ | _ :: _, _, [], _, _, hy, _, _ => by simp [valTys] at *
+  | [], _ :: _, _, _, _, hx, _, _, _ | [], _, _ :: _, _, _, _, hy, _, _ => by simp [valTys] at *
+  | _ :: _, [], _, _, _, hx, _, _, _ | _ :: _, _, [], _, _, _, hy, _, _ => by simp [valTys] at *
 
 theorem ve_step (hO : O.SoundRest) {s : Nat}
     (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       O.value_eq P n a b = .Ok (decide (canonD a = canonD b))) :
     ∀ T a b, max (sizeOf a) (sizeOf b) < s + 1 →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       O.value_eq P n a b = .Ok (decide (canonD a = canonD b))
-  | .RefinementType _ U _, a, b, hs, hT, ha, hb => by
+  | .RefinementType _ U _, a, b, hs, hT, hK, ha, hb => by
     simp only [foTy] at hT
+    simp only [FoKeys, foKeys, keyCTy] at hK
     rw [valTy_refine] at ha hb
-    exact ve_step hO IH U a b hs hT ha hb
-  | .IntegerType, a, b, _, _, ha, hb | .BooleanType, a, b, _, _, ha, hb
-  | .UnitType, a, b, _, _, ha, hb | .CharType, a, b, _, _, ha, hb
-  | .RealType, a, b, _, _, ha, hb | .StringType, a, b, _, _, ha, hb
-  | .BVType _ _, a, b, _, _, ha, hb | .FPType _ _, a, b, _, _, ha, hb
-  | .RoundingModeType, a, b, _, _, ha, hb | .TypeParameter _, a, b, _, _, ha, hb => by
+    exact ve_step hO IH U a b hs hT hK ha hb
+  | .IntegerType, a, b, _, _, _, ha, hb | .BooleanType, a, b, _, _, _, ha, hb
+  | .UnitType, a, b, _, _, _, ha, hb | .CharType, a, b, _, _, _, ha, hb
+  | .RealType, a, b, _, _, _, ha, hb | .StringType, a, b, _, _, _, ha, hb
+  | .BVType _ _, a, b, _, _, _, ha, hb | .FPType _ _, a, b, _, _, _, ha, hb
+  | .RoundingModeType, a, b, _, _, _, ha, hb | .TypeParameter _, a, b, _, _, _, ha, hb => by
     cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb;
       rw [hO.value_eq]; simp [canonD]
-  | .TupleType Ts, a, b, hs, hT, ha, hb => by
+  | .TupleType Ts, a, b, hs, hT, hK, ha, hb => by
+    simp only [FoKeys, foKeys, keyCTy] at hK
     cases a <;> simp [valTy, baseV] at ha
     rename_i xs
     cases b <;> simp [valTy, baseV] at hb
@@ -128,11 +131,11 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
     simp only [foTy] at hT
     simp only [Value.TupleV.sizeOf_spec, max_lt_iff] at hs
     rw [hO.value_eq]; dsimp only
-    rw [values_eq_c hO (forall2_of_valTys IH hT ha hb
+    rw [values_eq_c hO (forall2_of_valTys IH hT hK ha hb
       (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
       (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
     simp [canonD]
-  | .ADTType sn tps, a, b, hs, hT, ha, hb => by
+  | .ADTType sn tps, a, b, hs, hT, hK, ha, hb => by
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     rename_i c t xs
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
@@ -149,14 +152,16 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           rw [dite_eq_left rfl]
           rw [hF] at hF'; cases hF'
           simp only [Bool.and_eq_true] at ha hb
-          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) ha.2 hb.2
+          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) (ctorTys_keyC hF hT hK)
+            ha.2 hb.2
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
           simp [canonD]
         · rw [dite_eq_right hcd]; simp [canonD, hcd]
       · simp at hb
     · simp at ha
-  | .SetType U, a, b, hs, hT, ha, hb => by
+  | .SetType U, a, b, hs, hT, hK, ha, hb => by
+    simp only [FoKeys, foKeys, keyCTy] at hK
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
     rename_i t xs
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
@@ -168,8 +173,9 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
     rw [valAll_iff] at ha hb
     exact value_eq_set_c hO fun x hx y hy => by
       have h1 := List.sizeOf_lt_of_mem hx; have h2 := List.sizeOf_lt_of_mem hy
-      exact ⟨IH U y x (by omega) hT (hb y hy) (ha x hx), IH U x y (by omega) hT (ha x hx) (hb y hy)⟩
-  | .MapType K V, a, b, hs, hT, ha, hb => by
+      exact ⟨IH U y x (by omega) hT hK (hb y hy) (ha x hx), IH U x y (by omega) hT hK (ha x hx) (hb y hy)⟩
+  | .MapType K V, a, b, hs, hT, hK, ha, hb => by
+    simp only [FoKeys, foKeys, keyCTy, Bool.and_eq_true] at hK
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
     rename_i k t xs d
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
@@ -180,7 +186,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
     replace hb := hb.1.1
     simp only [foTy, Bool.and_eq_true] at hT
     have hk : keysInf P k = true := by
-      rw [keysInf_erase hkK]; exact keysInf_countless hT.1.2
+      rw [keysInf_erase hkK]; exact keysInf_countless (by rw [← keyCnt_true]; exact hK.1.1)
     simp only [Value.MapV.sizeOf_spec, max_lt_iff] at hs
     rw [valMap_iff] at ha hb
     have hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
@@ -196,7 +202,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           obtain ⟨z1, z2⟩ := z
           simp only [entryKey, MapEntry.MapEntry.sizeOf_spec] at this ⊢
           exact ⟨by omega, (hb.1 _ hz).1⟩
-      exact IH K _ _ (max_lt (sz x hx).1 (sz y hy).1) hT.1.1 (sz x hx).2 (sz y hy).2
+      exact IH K _ _ (max_lt (sz x hx).1 (sz y hy).1) hT.1 hK.1.2 (sz x hx).2 (sz y hy).2
     have hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
         O.value_eq P n a b = .Ok (decide (canonD a = canonD b)) := fun a b ha' hb' => by
       have sa : sizeOf a < s ∧ valTy (pCs P) (pSs P) V a = true := by
@@ -213,22 +219,22 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           obtain ⟨z1, z2⟩ := z
           simp only [entryVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢
           exact ⟨by omega, (hb.1 _ hz).2⟩
-      exact IH V a b (max_lt sa.1 sb.1) hT.2 sa.2 sb.2
+      exact IH V a b (max_lt sa.1 sb.1) hT.2 hK.2 sa.2 sb.2
     exact value_eq_map_c hO hk hks hvs
-  | .BagType _, _, _, _, hT, _, _ | .FunctionType _ _, _, _, _, hT, _, _
-  | .PropType, _, _, _, hT, _, _ | .PiType _ _, _, _, _, hT, _, _
-  | .SigmaType _ _, _, _, _, hT, _, _ => by simp [foTy] at hT
+  | .BagType _, _, _, _, hT, _, _, _ | .FunctionType _ _, _, _, _, hT, _, _, _
+  | .PropType, _, _, _, hT, _, _, _ | .PiType _ _, _, _, _, hT, _, _, _
+  | .SigmaType _ _, _, _, _, hT, _, _, _ => by simp [foTy] at hT
 
 /-- At a first-order type, the semantics compares values by their normal forms. -/
 theorem value_eq_canonD (hO : O.SoundRest) {T : Ty} {a b : Value}
-    (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+    (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) (hK : FoKeys P T)
     (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true) :
     O.value_eq P n a b = .Ok (decide (canonD a = canonD b)) := by
   suffices h : ∀ s T a b, max (sizeOf a) (sizeOf b) < s →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
+      foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoKeys P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       O.value_eq P n a b = .Ok (decide (canonD a = canonD b)) from
-    h _ T a b (Nat.lt_succ_self _) hT ha hb
+    h _ T a b (Nat.lt_succ_self _) hT hK ha hb
   intro s
   induction s with
   | zero => intro T a b h; omega
@@ -395,20 +401,20 @@ theorem canonD_set_iff {t t' : Ty} {xs ys : List Value} :
 
 section FoSets
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {T : Ty}
-  (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
-include hO hT
+  (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) (hKc : FoKeys P T)
+include hO hT hKc
 
 theorem set_contains_fo {xs : List Value} {v : Value}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
     O.set_contains P n xs v = .Ok (decide (∃ x ∈ xs, canonD x = canonD v)) :=
-  set_contains_c hO fun x hx' => value_eq_canonD hO hT (hx x hx') hv
+  set_contains_c hO fun x hx' => value_eq_canonD hO hT hKc (hx x hx') hv
 
 theorem set_insert_fo {xs : List Value} {v : Value}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
     set_insert O P n xs v = .Ok (if ∃ x ∈ xs, canonD x = canonD v then xs else v :: xs) := by
   unfold set_insert
   rw [dite_eq_right (by rw [fo_no_closure hT hv]; simp),
-    without_functions_eq fun x hx' => fo_no_closure hT (hx x hx'), set_contains_fo hO hT hx hv]
+    without_functions_eq fun x hx' => fo_no_closure hT (hx x hx'), set_contains_fo hO hT hKc hx hv]
   dsimp only
   by_cases h : ∃ x ∈ xs, canonD x = canonD v
   · rw [dite_eq_left (decide_eq_true h), ite_eq_left h]
@@ -432,7 +438,7 @@ theorem set_insert_all_fo : ∀ {vs xs : List Value},
     obtain ⟨r, hr, hrv, hrc⟩ := set_insert_all_fo (vs := vs) hx1
       (fun z hz => hv z (List.mem_cons_of_mem _ hz))
     refine ⟨r, ?_, hrv, fun κ => ?_⟩
-    · unfold set_insert_all; rw [set_insert_fo hO hT hx hv0]; exact hr
+    · unfold set_insert_all; rw [set_insert_fo hO hT hKc hx hv0]; exact hr
     · rw [hrc κ, cls_cons]
       by_cases he : ∃ x ∈ xs, canonD x = canonD v
       · rw [ite_eq_left he]
@@ -455,7 +461,7 @@ theorem set_insert_all_fuel {m : Int} : ∀ {vs xs : List Value},
   | [], xs, _, _ => by rw [set_insert_all, set_insert_all]
   | v :: vs, xs, hx, hv => by
     have hv0 := hv v List.mem_cons_self
-    rw [set_insert_all, set_insert_all, set_insert_fo hO hT hx hv0, set_insert_fo hO hT hx hv0]
+    rw [set_insert_all, set_insert_all, set_insert_fo hO hT hKc hx hv0, set_insert_fo hO hT hKc hx hv0]
     dsimp only
     refine set_insert_all_fuel ?_ (fun z hz => hv z (List.mem_cons_of_mem _ hz))
     split
@@ -500,8 +506,8 @@ theorem canonD_map_iff {k t k' t' : Ty} {es fs : List MapEntry} {d e : Value} :
 
 section FoMaps
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
-  (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-include hO hK
+  (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeys P K)
+include hO hK hKc
 
 /-- A lookup finds the value of the first entry of the class of the key. -/
 theorem map_get_fo {k d : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ {es : List MapEntry},
@@ -512,7 +518,7 @@ theorem map_get_fo {k d : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ {
     have hx0 := hx _ List.mem_cons_self
     simp only [entryKey] at hx0
     rw [hO.map_get]; dsimp only
-    rw [value_eq_canonD hO hK hx0 hk, clsE_cons]
+    rw [value_eq_canonD hO hK hKc hx0 hk, clsE_cons]
     dsimp only
     by_cases h : canonD x = canonD k
     · rw [dite_eq_left (decide_eq_true h),
@@ -531,7 +537,7 @@ theorem map_remove_fuel {k : Value} {m : Int} (hk : valTy (pCs P) (pSs P) K k = 
   | .MapEntry x v :: es, hx => by
     have hx0 := hx _ List.mem_cons_self
     simp only [entryKey] at hx0
-    rw [map_remove, map_remove, value_eq_canonD hO hK hx0 hk, value_eq_canonD hO hK hx0 hk]
+    rw [map_remove, map_remove, value_eq_canonD hO hK hKc hx0 hk, value_eq_canonD hO hK hKc hx0 hk]
     dsimp only
     rw [map_remove_fuel hk fun z hz => hx z (List.mem_cons_of_mem _ hz)]
 
@@ -548,7 +554,7 @@ theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ 
     obtain ⟨r, hr, hs, hc⟩ := map_remove_fo (es := es) hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
     by_cases h : canonD x = canonD k
     · refine ⟨r, ?_, hs.cons _, fun κ => ?_⟩
-      · unfold map_remove; rw [value_eq_canonD hO hK hx0 hk]; dsimp only
+      · unfold map_remove; rw [value_eq_canonD hO hK hKc hx0 hk]; dsimp only
         rw [dite_eq_left (decide_eq_true h), hr]
       · rw [clsE_cons, hc κ]; simp only [entryKey]
         have hxk := eqKey_eq_iff.mpr h
@@ -556,7 +562,7 @@ theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ 
         · simp [hκ]
         · simp [hκ, hxk, Ne.symm hκ]
     · refine ⟨.MapEntry x v :: r, ?_, hs.cons_cons _, fun κ => ?_⟩
-      · unfold map_remove; rw [value_eq_canonD hO hK hx0 hk]; dsimp only
+      · unfold map_remove; rw [value_eq_canonD hO hK hKc hx0 hk]; dsimp only
         rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h), hr]
       · rw [clsE_cons, clsE_cons, hc κ]; simp only [entryKey]
         have hxk : eqKey x ≠ eqKey k := fun h' => h (eqKey_eq_iff.mp h')
@@ -631,8 +637,8 @@ theorem takeK_nil (κ : Int) (xs : List MapEntry) (d : Value) : ∀ (ks : List V
 
 section FoMerge
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
-  (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-include hO hK
+  (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeys P K)
+include hO hK hKc
 
 theorem map_without_fo {ks : List Value} (hks : ∀ x ∈ ks, valTy (pCs P) (pSs P) K x = true) :
     ∀ {es : List MapEntry}, (∀ e ∈ es, valTy (pCs P) (pSs P) K (entryKey e) = true) →
@@ -642,7 +648,7 @@ theorem map_without_fo {ks : List Value} (hks : ∀ x ∈ ks, valTy (pCs P) (pSs
     have hx0 := hx _ List.mem_cons_self
     simp only [entryKey] at hx0
     rw [map_without]
-    rw [set_contains_fo hO hK hks hx0]; dsimp only
+    rw [set_contains_fo hO hK hKc hks hx0]; dsimp only
     rw [map_without_fo hks fun z hz => hx z (List.mem_cons_of_mem _ hz)]; dsimp only
     simp only [withoutC, List.filter_cons, entryKey]
     by_cases h : ∃ y ∈ ks, canonD y = canonD x
@@ -660,7 +666,7 @@ theorem map_take_fo {xs : List MapEntry} {d : Value}
   | [], acc, _, _ => ⟨acc, by rw [map_take], fun e he => .inl he, fun κ => by simp [cls, takeK]⟩
   | k :: ks, acc, hks, hacc => by
     have hk := hks k List.mem_cons_self
-    obtain ⟨r0, hr0, hs0, hc0⟩ := map_remove_fo hO hK (n := n) hk hacc
+    obtain ⟨r0, hr0, hs0, hc0⟩ := map_remove_fo hO hK hKc (n := n) hk hacc
     have hacc2 : ∀ e ∈ MapEntry.MapEntry k (lookupK (eqKey k) xs d) :: r0,
         valTy (pCs P) (pSs P) K (entryKey e) = true := by
       intro e he
@@ -669,7 +675,7 @@ theorem map_take_fo {xs : List MapEntry} {d : Value}
       · exact hacc e (hs0.subset he)
     obtain ⟨r, hr, hm, hc⟩ := map_take_fo hxs (ks := ks) (fun z hz => hks z (List.mem_cons_of_mem _ hz)) hacc2
     refine ⟨r, ?_, fun e he => ?_, fun κ => ?_⟩
-    · rw [map_take, map_get_fo hO hK hk hxs]; dsimp only
+    · rw [map_take, map_get_fo hO hK hKc hk hxs]; dsimp only
       rw [map_put, hr0]; dsimp only
       exact hr
     · rcases hm e he with he | ⟨k', hk', rfl⟩
@@ -691,9 +697,9 @@ theorem map_take_fuel {xs : List MapEntry} {d : Value} {m : Int}
   | [], acc, _, _ => by rw [map_take, map_take]
   | k :: ks, acc, hks, hacc => by
     have hk := hks k List.mem_cons_self
-    obtain ⟨r0, hr0, hs0, -⟩ := map_remove_fo hO hK (n := n) hk hacc
-    rw [map_take, map_take, map_get_fo hO hK hk hxs, map_get_fo hO hK hk hxs]; dsimp only
-    rw [map_put, map_put, map_remove_fuel hO hK (n := n) hk hacc, hr0]; dsimp only
+    obtain ⟨r0, hr0, hs0, -⟩ := map_remove_fo hO hK hKc (n := n) hk hacc
+    rw [map_take, map_take, map_get_fo hO hK hKc hk hxs, map_get_fo hO hK hKc hk hxs]; dsimp only
+    rw [map_put, map_put, map_remove_fuel hO hK hKc (n := n) hk hacc, hr0]; dsimp only
     refine map_take_fuel hxs (fun z hz => hks z (List.mem_cons_of_mem _ hz)) ?_
     intro e he
     rcases List.mem_cons.mp he with rfl | he
