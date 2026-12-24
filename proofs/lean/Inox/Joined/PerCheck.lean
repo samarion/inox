@@ -364,7 +364,7 @@ theorem clo_valued (hM : CallMono O P) {Q : List (Id × Ty) → Parts} (htot : T
   have hx : TCVL O P (erase_all (lamTys σ ps)) xs := by
     rw [lamTys, erase_all_erase_all]; exact perL_tcvl hxy
   obtain ⟨v, ⟨m, hm⟩, -⟩ := valuedR_sound (evalOk_of_sound hO) hGT (rich_per hO.toSoundRest hM hGT htot hQ) _ _ hag _ _ b _ hv
-    (EvalAdmits.apply hGT hU hB hV hag (tcva_fn_ask hC)) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs)
+    (EvalAdmits.apply hGT hU hB hV hag (tcva_fn_cloAsk hC)) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs)
     (ctxV_bind hV hx hbs)
     (.bind hlen hbs fun x hx hxb => hB x (by simp [occurs_free, hx, hxb]))
     (fun _ _ _ hf => by simp at hf) fun _ => tenvp_left hE'
@@ -443,7 +443,7 @@ theorem levels_cut (hM : CallMono O P) {N : Nat}
     rcases hc k with ⟨-, e⟩ | e
     · rw [e]; exact h3
     · simp only [cutParts, Nat.le_of_lt hk, ite_true]; exact h3
-  · exact ⟨he, hp, tcva_fn_ask hv, hv⟩
+  · exact ⟨he, hp, hv⟩
   · obtain ⟨hk, h⟩ := hl h
     obtain ⟨⟨⟨h1, -⟩, -⟩, h4⟩ := hlam h hU
     have h4 := h4.resolve_left (by rw [looseFn, ht.2]; exact Bool.false_ne_true)
@@ -498,7 +498,7 @@ theorem per_ev_ends [KeepsAdmitted O P] (hO : Runs O P) (T : Ty) {a a' b b' : Va
     have adm : ∀ {f g : Value}, (fnSpec O P).adm (.FunctionType Ts U) g →
         TCV O P (.FunctionType Ts U) f → (fnSpec O P).adm (.FunctionType Ts U) f := by
       intro f g hg hf
-      exact ⟨hg.1, hg.2.1, tcva_fn_ask hf, hf⟩
+      exact ⟨hg.1, hg.2.1, hf⟩
     simp only [PerF]
     refine ⟨adm h'.1 ha, adm h'.2.1 ha', fun xs ys hxy => ?_⟩
     have hxy := perL_iff_relL.2 hxy
