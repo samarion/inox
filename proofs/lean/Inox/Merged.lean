@@ -300,7 +300,7 @@ theorem distinct_keys_ext (hO : O.Sound) :
 /-- Two programs that count the values of types alike find alike that the keys of two maps cover
 their type, where they compare the keys alike. -/
 theorem keys_cover_ext (hO : O.Sound) {fs cs ss is fe ft fs' cs' ss' is' fe' ft'}
-    (hc : ∀ c t, count_upto ss cs (sort_count ss + 1) c t = count_upto ss' cs' (sort_count ss' + 1) c t)
+    (hc : ∀ c t, count_upto ss cs (unfold_count ss + 1) c t = count_upto ss' cs' (unfold_count ss' + 1) c t)
     {t : Ty} {xs ys : List MapEntry}
     (h : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
       MapEntry.MapEntry x w' ∈ append_entries xs ys →
@@ -330,7 +330,7 @@ values in the same way. -/
 theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
     (hs : ∀ c, sort_equality (.Program fs cs ss is .NoFunctionEquality ft) c = none)
     (hs' : ∀ c, sort_equality (.Program fs' cs' ss' is' .NoFunctionEquality ft) c = none)
-    (hc : ∀ c t, count_upto ss cs (sort_count ss + 1) c t = count_upto ss' cs' (sort_count ss' + 1) c t) :
+    (hc : ∀ c t, count_upto ss cs (unfold_count ss + 1) c t = count_upto ss' cs' (unfold_count ss' + 1) c t) :
     ∀ (M : Nat) (a b : Value), max (sizeOf a) (sizeOf b) < M →
       VE O (.Program fs cs ss is .NoFunctionEquality ft)
         (.Program fs' cs' ss' is' .NoFunctionEquality ft) a b
@@ -582,7 +582,7 @@ structure Ext (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   noEq : ∀ c, sort_equality (prog fs cs ss is) c = none
   noEq' : ∀ c, sort_equality (prog fs' cs' ss' is) c = none
   /-- They count the values of types alike, so they compare maps alike. -/
-  counts : ∀ c t, count_upto ss cs (sort_count ss + 1) c t = count_upto ss' cs' (sort_count ss' + 1) c t
+  counts : ∀ c t, count_upto ss cs (unfold_count ss + 1) c t = count_upto ss' cs' (unfold_count ss' + 1) c t
   bodies : ∀ f g tps ps pts r b, lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → fo b = true
   interps : ∀ f tps g us ps pts r b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts r b) →
     fo b = true

@@ -20,7 +20,7 @@ namespace Inox.Semantics
 it. -/
 def keysInf (P : Program) (t : Ty) : Bool :=
   match P with
-  | .Program _ cs ss _ _ _ => (count_upto ss cs (sort_count ss + 1) 1 (erase t)).isNone
+  | .Program _ cs ss _ _ _ => (count_upto ss cs (unfold_count ss + 1) 1 (erase t)).isNone
 
 theorem keysInf_erase {P : Program} {t t' : Ty} (h : erase t = erase t') :
     keysInf P t = keysInf P t' := by

@@ -467,7 +467,8 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
       exact holds_reachedIT hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls
         ht hsub' M hMK.1 hsat
     · intro M hMK hsat
-      exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls ht hsub' M hMK.1 hsat
+      exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls
+            ⟨hDr, hSr, hΓr, hqs, hEB⟩ ht hsub' M hMK.1 hsat
     · intro M hMK hsat
       exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
         htys hbound hAdt ht hsub' M hMK.1 hsat
@@ -494,7 +495,8 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
             (List.contains_iff_mem.mp hu)
         · exact holds_reachedIT hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls
             hu hsub' M hM hsat
-        · exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls hu hsub' M hM hsat
+        · exact holds_enablesI hO hTW hty hS hP hEnv hnd hbase hE halls
+            ⟨hDr, hSr, hΓr, hqs, hEB⟩ hu hsub' M hM hsat
         · exact holds_queryIT_nf hO hTW hty hS hP hpw hEnv hDr hSr hΓr hnd hbase hE hEB halls hqs
             htys hbound hAdt hu hsub' M hM hsat
       simp only [clausesOfIT, List.mem_append] at hc

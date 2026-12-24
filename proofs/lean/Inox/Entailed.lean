@@ -364,6 +364,199 @@ def congClash (T : Refute.Nodes) : Nat → Refute.Vals → Bool
           let s := visitAll T (Refute.PState.assignAll ⟨V, [], false⟩ l)
           s.bad || congClash T n s.V
 
+/-! ### `redDefs`, once for each subterm
+
+The atoms of a search share most of their subterms: `redAnyT` reduces each of them once. -/
+
+/-- Whether one of the literals `ps` has the other value under the literals `K` and the definitions `σ`
+(`redDefs`). -/
+def redAny (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO)
+    (K ps : List (SmtTerm × Bool)) : Bool :=
+  ps.any fun p => decide (redDefs σ m K 4 p.1 = .Boolean !p.2)
+
+section Shared
+
+variable (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO) (K : List (SmtTerm × Bool))
+
+/-- What a step of `redDefs` makes of `t`: `t` with the definitions in place, that reduced, and whether
+`t` has no binder. -/
+structure Step1 (t : SmtTerm) where
+  sub : SmtTerm
+  red : SmtTerm
+  plain : Bool
+  sub_eq : sub = substSmt σ t
+  red_eq : red = redO m K (substSmt σ t)
+  plain_eq : plain = noBinder t
+
+/-- The steps of the terms that were read. -/
+abbrev StepTab := @Std.HashMap SmtTerm ((t : SmtTerm) × Step1 σ m K t) smtBEq _
+
+/-- `redO` of an application, given that of its function. -/
+def redApp (f rf x rx : SmtTerm) : SmtTerm :=
+  lookupOrO m (.Apply f x) fun _ => match f with
+    | .DtTester s d i => if otherTesterM K s d i x then .Boolean false else testerR s d i x
+    | .Apply _ _ => match rf with
+      | .Apply g' y' => .Apply (.Apply g' y') rx
+      | _ => .Apply f rx
+    | _ => .Apply f rx
+
+theorem redApp_eq (f x : SmtTerm) :
+    redApp m K f (redO m K f) x (redO m K x) = redO m K (.Apply f x) := by
+  unfold redApp
+  split
+  · rw [redO]
+  · rw [redO]
+  · next h1 h2 => rw [redO] <;> first | exact h1 | exact h2
+
+/-- `redO` of a conditional, given those of its parts. -/
+def redIte (c rc a ra b rb : SmtTerm) : SmtTerm :=
+  lookupOrO m (.ite c a b) fun _ => match rc with
+    | .Boolean true => ra
+    | .Boolean false => rb
+    | c' => if ra = rb && __smtx_typeof c = .Bool then ra else .ite c' ra rb
+
+variable {σ m K}
+
+/-- The step of a term that isn't read by its parts. -/
+def Step1.of (t : SmtTerm) : Step1 σ m K t :=
+  let s := substSmt σ t
+  ⟨s, redO m K s, noBinder t, rfl, rfl, rfl⟩
+
+/-- The step of a term `f x y`, whose parts have the steps `a` and `b`, reduced as `r` says. -/
+def Step1.bin {x y : SmtTerm} (f : SmtTerm → SmtTerm → SmtTerm) (a : Step1 σ m K x) (b : Step1 σ m K y)
+    (r : SmtTerm) (hs : substSmt σ (f x y) = f (substSmt σ x) (substSmt σ y))
+    (hr : r = redO m K (f (substSmt σ x) (substSmt σ y)))
+    (hp : noBinder (f x y) = (noBinder x && noBinder y)) : Step1 σ m K (f x y) :=
+  ⟨f a.sub b.sub, r, a.plain && b.plain, by rw [a.sub_eq, b.sub_eq, hs], by rw [hr, hs],
+    by rw [a.plain_eq, b.plain_eq, hp]⟩
+
+/-- The step of a term whose parts are two terms, which is reduced as a whole. -/
+def Step1.whole {x y : SmtTerm} (f : SmtTerm → SmtTerm → SmtTerm) (a : Step1 σ m K x)
+    (b : Step1 σ m K y) (hs : substSmt σ (f x y) = f (substSmt σ x) (substSmt σ y))
+    (hp : noBinder (f x y) = (noBinder x && noBinder y)) : Step1 σ m K (f x y) :=
+  .bin f a b (redO m K (f a.sub b.sub)) hs (by rw [a.sub_eq, b.sub_eq]) hp
+
+/-- The step of `t`, from the table `T` or by `r`, which reads its parts first. -/
+@[inline] def shared (T : StepTab σ m K) (t : SmtTerm)
+    (r : StepTab σ m K → Step1 σ m K t × StepTab σ m K) : Step1 σ m K t × StepTab σ m K :=
+  let new (_ : Unit) := let (q, T) := r T; (q, T.insert t ⟨t, q⟩)
+  match T[t]? with
+  | some ⟨u, q⟩ => if h : smtBEq.beq u t then ((smtBEq_iff _ _).mp h ▸ q, T) else new ()
+  | none => new ()
+
+/-- The step of `t`, each of whose subterms is read once. -/
+def stepT (T : StepTab σ m K) : (t : SmtTerm) → Step1 σ m K t × StepTab σ m K
+  | .Apply f x => shared T (.Apply f x) fun T =>
+    let (a, T) := stepT T f
+    let (b, T) := stepT T x
+    (.bin .Apply a b (redApp m K a.sub a.red b.sub b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redApp_eq]) rfl, T)
+  | .ite c x y => shared T (.ite c x y) fun T =>
+    let (q, T) := stepT T c
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (⟨.ite q.sub a.sub b.sub, redIte m q.sub q.red a.sub a.red b.sub b.red,
+      q.plain && a.plain && b.plain, by rw [q.sub_eq, a.sub_eq, b.sub_eq]; rfl,
+      by
+        rw [q.sub_eq, q.red_eq, a.sub_eq, a.red_eq, b.sub_eq, b.red_eq]
+        simp only [redIte, substSmt, redO],
+      by rw [q.plain_eq, a.plain_eq, b.plain_eq]; rfl⟩, T)
+  | .not x => shared T (.not x) fun T =>
+    let (a, T) := stepT T x
+    (⟨.not a.sub, lookupOrO m (.not a.sub) fun _ => match a.red with
+        | .Boolean b => .Boolean (SmtEval.native_not b)
+        | x' => .not x', a.plain, by rw [a.sub_eq]; rfl,
+      by rw [a.sub_eq, a.red_eq]; simp only [substSmt, redO], by rw [a.plain_eq]; rfl⟩, T)
+  | .or x y => shared T (.or x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .or a b (lookupOrO m (.or a.sub b.sub) fun _ => orR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .and x y => shared T (.and x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .and a b (lookupOrO m (.and a.sub b.sub) fun _ => andR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .imp x y => shared T (.imp x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .imp a b (lookupOrO m (.imp a.sub b.sub) fun _ => impR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .eq x y => shared T (.eq x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .eq a b (lookupOrO m (.eq a.sub b.sub) fun _ => eqR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .plus x y => shared T (.plus x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .plus a b rfl rfl, T)
+  | .neg x y => shared T (.neg x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .neg a b rfl rfl, T)
+  | .mult x y => shared T (.mult x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .mult a b rfl rfl, T)
+  | .lt x y => shared T (.lt x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .lt a b rfl rfl, T)
+  | .leq x y => shared T (.leq x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .leq a b rfl rfl, T)
+  | .gt x y => shared T (.gt x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .gt a b rfl rfl, T)
+  | .geq x y => shared T (.geq x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .geq a b rfl rfl, T)
+  | t => shared T t fun T => (.of t, T)
+
+/-- `redDefs`, with the steps of the subterms in `T`. -/
+def redDefsT (T : StepTab σ m K) : Nat → SmtTerm → SmtTerm × StepTab σ m K
+  | 0, t => (t, T)
+  | n + 1, t =>
+    let (q, T) := stepT T t
+    if q.plain then redDefsT T n q.red else (t, T)
+
+theorem redDefsT_eq : ∀ (n : Nat) (T : StepTab σ m K) (t : SmtTerm), (redDefsT T n t).1 = redDefs σ m K n t
+  | 0, _, _ => rfl
+  | n + 1, T, t => by
+    simp only [redDefsT, redDefs, (stepT T t).1.plain_eq, (stepT T t).1.red_eq]
+    split
+    · exact redDefsT_eq n _ _
+    · rfl
+
+/-- `redAny`, with the steps of the subterms in `T`. -/
+def redAnyL (T : StepTab σ m K) : List (SmtTerm × Bool) → Bool
+  | [] => false
+  | p :: ps =>
+    let (u, T) := redDefsT T 4 p.1
+    decide (u = .Boolean !p.2) || redAnyL T ps
+
+theorem redAnyL_eq (ps : List (SmtTerm × Bool)) : ∀ T : StepTab σ m K, redAnyL T ps = redAny σ m K ps := by
+  induction ps with
+  | nil => exact fun _ => rfl
+  | cons p ps ih =>
+    intro T
+    simp only [redAnyL, redDefsT_eq, ih, redAny, List.any_cons]
+
+end Shared
+
+/-- `redAny`, which reads each subterm once. -/
+def redAnyT (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO)
+    (K ps : List (SmtTerm × Bool)) : Bool :=
+  redAnyL (∅ : StepTab σ m K) ps
+
+@[csimp] theorem redAny_eq_T : @redAny = @redAnyT := by
+  funext σ m K ps
+  exact (redAnyL_eq ps _).symm
+
 /-- What `t` is after up to `n` steps in the table `R`, which gives terms others that have their
 values. -/
 def rootIn (R : @Std.HashMap SmtTerm SmtTerm smtBEq _) : Nat → SmtTerm → SmtTerm
@@ -451,7 +644,7 @@ def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) : Bool :=
   B.clash || K.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
     (let σ := eqBinds K ++ B.σ
      !σ.isEmpty && (let m := (LitO.over B.m).ins K
-      (Refute.atomLits T V).any fun p => decide (redDefs σ m (K ++ B.K) 4 p.1 = .Boolean !p.2))) ||
+      redAny σ m (K ++ B.K) (Refute.atomLits T V))) ||
     congClash T 4 V
 
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
@@ -940,7 +1133,7 @@ theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
   have hK := withFlips_sound (Refute.litsFrom_sound hV V0)
   have hR0 := addRoots_sound hty hwf _ (∅, []) hK0 (fun t u h => by simp at h)
   have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hK hR0
-  simp only [leafClash, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+  simp only [leafClash, redAny, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
   rcases h with (((h | ⟨p, hp, h⟩) | ⟨t, -, p, hp, h⟩) | ⟨-, p, hp, he⟩) | h
   rotate_right
   · exact congClash_false hty hwf hT 4 hV h

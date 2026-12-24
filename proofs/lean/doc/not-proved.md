@@ -191,7 +191,12 @@ Two maps whose key type is finite are equal when they agree at every key, whatev
 defaults: `value_eq` asks `keys_cover` (`proofs/semantics.md`) whether the distinct keys of the two
 maps are all the values of the key type, counted exactly by `count_upto` (Booleans, the unit
 type, characters, rounding modes, bit-vectors of every width, floating-point numbers with one NaN,
-and tuples, sets, maps and non-recursive datatypes of these), and then compares the entries only.
+and tuples, sets, maps and non-recursive datatypes of these that don't nest too deep, see below),
+and then compares the entries only. `count_upto` unfolds the sorts one more time than the program has sorts without an invariant nor an
+equality (`unfold_count`), so that the encoder of bags, whose sorts have one, keeps the counts
+(`countsCheck_count`, `Inox/CountsEnc.lean`). A datatype whose sorts nest deeper than that, such as
+an option of an option of an option of the unit type in a program of one sort, counts as infinite,
+and its maps compare as those of infinite key types.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
 A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
@@ -199,18 +204,26 @@ SMT bridge: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where `in
 sort of its keys. The map of Logos of such a map is the default of the sort of the values with an
 entry for every other key, which the bridge does not build yet.
 
-Three layers still compare maps by their defaults and entries, and refuse every map whose key
+Two layers still compare maps by their defaults and entries, and refuse every map whose key
 type is finite (`keysInf` false), by a check of their input, not by an assumption:
 
 - the normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
   and the Lowered layer through `Inox/Lowered/CanonK.lean`);
-- the quotients (`mapEqB` and its laws, `Inox/Quotient/`), see below;
-- the encoding of bags (`SetOps.map_eq_up`, `Inox/Encoded.lean`, `Inox/EncodedBack.lean`).
+- the quotients (`mapEqB` and its laws, `Inox/Quotient/`), see below.
+
+The encoding of bags compares maps over finite keys as the semantics does, and refuses none of
+them: maps whose keys and values relate compare alike in the input and in the encoded program
+where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
+`Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
+every type (`CountsKept`, a field of `BaseCore` and `EqBase`): bags and the encoder's datatype of
+bags both count as infinite. `CountsKept` of the input and the encoded program is not proved yet:
+`base_of` and `base_bareOf` (`Inox/BagInput/`) take it as a hypothesis, until the bound of
+`keys_cover` on the depth of datatypes suffices for every type.
 
 Bit-vector keys of 32 and 64 bits are finite, so Stainless's `Int`- and `Long`-keyed maps are
-refused next to bags, in normal forms and next to quotients until these layers compare maps over
-finite keys key by key. Their maps over integer, real, string and type-parameter keys are not
-affected, but next to quotients.
+refused in normal forms and next to quotients until these layers compare maps over finite keys
+key by key; next to bags they are accepted. Their maps over integer, real, string and
+type-parameter keys are not affected, but next to quotients.
 
 Next to quotients the check doesn't consult the program: a map is accepted only where its key type
 erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`), which every

@@ -1711,6 +1711,10 @@ structure InputRead where
   of them, but for an encoded input, whose contracts are those of the input at the types that it
   encodes the same -/
   contractArgs : List Ty → Bool := fun _ => true
+  /-- whether, under partial functions, the lowering has to get stuck where the input does
+  (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
+  contracts of the functions say of the calls of the query need it -/
+  keepStuck : Bool := true
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
 of the erasures of the types of their parameters: functions are total, and one of the types of the
@@ -1722,14 +1726,17 @@ def InputRead.loose (R : InputRead) (T : Ty) : Bool :=
 theorem loose_erase {R : InputRead} {T U : Ty} (h : erase T = erase U) : R.loose T = R.loose U := by
   simp only [InputRead.loose, h]
 
-/-- Whether an expression of the input assumes a proposition: one of the bodies of its functions, of
-its query, of the steps of its simplifications, or of the types of its functions and variables. -/
-def InputRead.hasPropAsm (R : InputRead) : Bool :=
-  R.funs.any (fun | .FunDef _ _ _ ts r b => hasPATys ts || hasPATy r || hasPA b) ||
-    R.query.any hasPA || R.simps.any (fun (e, ss) => hasPA e || ss.any (hasPA ·.result)) ||
-    R.vars.any (hasPATy ·.2) || R.funTys.any (hasPATy ·.2) || R.unintTys.any (hasPATy ·.2.2) ||
-    R.contracts.any (fun c => hasPAParams c.ps || hasPATy c.U || hasPA c.body) ||
-    R.ctors.any fun | .Constructor _ _ ps => hasPAParams ps
+/-- Whether an expression of the input assumes a proposition (`asm`) or has a quantifier (`qt`): one of the
+bodies of its functions, of its query, of the steps of its simplifications, or of the types of its
+functions and variables. -/
+def InputRead.hasE (R : InputRead) (asm qt : Bool) : Bool :=
+  let e := Inox.Lowered.hasE asm qt
+  let ty := hasETy asm qt
+  R.funs.any (fun | .FunDef _ _ _ ts r b => hasETys asm qt ts || ty r || e b) ||
+    R.query.any e || R.simps.any (fun (a, ss) => e a || ss.any (e ·.result)) ||
+    R.vars.any (ty ·.2) || R.funTys.any (ty ·.2) || R.unintTys.any (ty ·.2.2) ||
+    R.contracts.any (fun c => hasEParams asm qt c.ps || ty c.U || e c.body) ||
+    R.ctors.any fun | .Constructor _ _ ps => hasEParams asm qt ps
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -6026,7 +6033,7 @@ def readInputKinds (certificate : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
-  pure ({ R with propAsm := R.hasPropAsm }, sigsAt, readSimps certificate us c encs)
+  pure ({ R with propAsm := R.hasE true false, keepStuck := R.hasE false true || !R.contracts.isEmpty }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they

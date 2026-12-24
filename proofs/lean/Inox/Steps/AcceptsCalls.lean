@@ -248,8 +248,8 @@ theorem substW_not_let {x : Id} {w : Expr} (hw : ∀ z a c, w ≠ .Let z a c) :
          · exact hw z a c h
          · cases h)
       | (simp only [Option.map_eq_some_iff] at h; obtain ⟨_, _, h⟩ := h; cases h)
-      | (split at h <;> simp_all)
-      | simp_all
+      | (split at h <;> cases h)
+      | cases h
 
 /-- `unlet` of a let whose body `subst` takes. -/
 theorem unlet_subst {x : Id} {w b b' : Expr} (hw : ∀ z a c, w ≠ .Let z a c)

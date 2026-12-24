@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.BodyVal
 public import Inox.Rules.StepCalls
 public import Inox.SelFold
@@ -97,8 +98,8 @@ def builtRuns (D : List Data) (S : List Sig) (ds : List FnDef) (keep : SmtTerm �
   | 0, _ => []
   | n + 1, J =>
     let N := (J.filter fun q => (smtArgs q.2).any isBuilt).map fun q => (q.2, runsOf D S ds keep q)
-    let next := (N.flatMap fun (c, ps) => ps.filter fun p => shrinks c p.2).eraseDups
-    (N.flatMap (·.2)).eraseDups ++ if next.isEmpty then [] else builtRuns D S ds keep n next
+    let next := (N.flatMap fun (c, ps) => ps.filter fun p => shrinks c p.2).uniqP
+    (N.flatMap (·.2)).uniqP ++ if next.isEmpty then [] else builtRuns D S ds keep n next
 
 section Sound
 variable [FunTyping]

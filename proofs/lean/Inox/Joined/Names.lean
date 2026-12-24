@@ -285,6 +285,8 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       ({ ctors := [(c, c')] } : Names).app (pairsI I n a a')
     | .ADTSelector a f, .ADTSelector a' f' =>
       ({ fields := [(f, f')] } : Names).app (pairsI I n a a')
+    -- the component of a tuple whose datatype the script doesn't read back as tuples
+    | .TupleSelect a _, .ADTSelector a' _ => pairsI I n a a'
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
@@ -343,19 +345,21 @@ def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none
 
 /-- The functions of the input with those that they are lowered to: those that the constraints
 call, and those that their bodies call, `n` calls deep: the bodies of the instance that a call of
-the function of Logos is matched with. -/
-def funPairs (R : InputRead) (P : List FunDef) : Nat → Names → Names
+the function of Logos is matched with. The bodies are matched as `simp` gives them, from the parameters
+of the function. -/
+def funPairs (R : InputRead) (P : List FunDef) (simp : List Id → Expr → Expr := fun _ b => b) :
+    Nat → Names → Names
   | 0, N => N
   | n + 1, N =>
     let more := N.funs.map fun (f, g) =>
       match lookup_fun R.funs f, lookup_fun P g with
-      | .Ok (.FunDef _ tparams _ _ _ b), .Ok (.FunDef _ _ _ _ _ b') =>
+      | .Ok (.FunDef _ tparams ps _ _ b), .Ok (.FunDef _ _ _ _ _ b') =>
         let θ := ((N.finsts.find? fun (f0, _, g0) => f0 == f && g0 == g).map (·.2.1)).getD []
-        (pairs 1000 b b').at (tparams.zip θ)
+        (pairs 1000 (simp ps b) b').at (tparams.zip θ)
       | _, _ => {}
     let N' := more.foldl Names.app N
     let φ' := N'.funs.eraseDups
-    if φ'.length == N.funs.eraseDups.length then N' else funPairs R P n N'
+    if φ'.length == N.funs.eraseDups.length then N' else funPairs R P simp n N'
 
 /-- The fields of the constructor `c` of the constructors `cs`. -/
 def fieldsOf (cs : List Constructor) (c : Id) : List Id :=
@@ -738,8 +742,9 @@ def trueFirst : Expr → Bool
 
 /-- The names of the input that `pairs` matches with those of the query, position by position,
 those of the constraints of `trueFirst` with one another, and those that the bodies of the functions
-that they match call. -/
-def Link.found (R : InputRead) (r : TermSteps) : Names :=
+that they match call, as `simp` gives these. -/
+def Link.found (R : InputRead) (r : TermSteps)
+    (simp : List Id → Expr → Expr := fun _ b => b) : Names :=
   let P := r.equations.map funOf
   let (Qm, Qt) := (queryOf r.tuples (appIds r) r.query).partition trueFirst
   let (Rm, Rf) := R.final.partition trueFirst
@@ -758,7 +763,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
     | _ => none
   let N0 := ((Rf.zip Qc ++ Rm.zip Qm).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
-  funPairs R P (R.funs.length + 1) N0
+  funPairs R P simp (R.funs.length + 1) N0
 
 /-- The types of datatypes of the components of a type of tuples of the input, with the
 datatypes of Logos of the components of the type of tuples `T'`, position by position. -/
@@ -1287,7 +1292,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         s.name == g && tysEqB (s.params.map Prod.snd) [T', T']).map fun (_, g) =>
           (f, erase_all θ, g)
     | _ => none
-  let E := if eqvs.isEmpty then {} else funPairs R (r.equations.map funOf) (R.funs.length + 1)
+  let E := if eqvs.isEmpty then {} else funPairs R (r.equations.map funOf) (fun _ b => b) (R.funs.length + 1)
     { funs := eqvs.map fun (f, _, g) => (f, g), finsts := eqvs }
   let N := { N with
     funs := N.funs ++ E.funs.filter fun p => !N.funs.contains p
@@ -1316,17 +1321,18 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     l.foldl (fun acc (f, θ, a) =>
       if acc.any fun (_, f0, θ0, _) => f0 == f && tysEqB θ0 θ then acc
       else acc ++ [(if acc.any (·.2.1 == f) then f ++ "@" ++ tag a else f, f, θ, a)]) []
+  -- (a function may also be called at the abstract types of the input, which are the type parameters
+  -- that no function has, and at types of these)
+  let absOf (a : Id) : Bool := !R.funs.any fun | .FunDef _ tps _ _ _ _ => tps.contains a
+  let ofInput : Ty → Bool := fun
+    | .TypeParameter a => absOf a
+    | T => Inox.Lowered.boundTy (Inox.Lowered.absTys ((τ.map (·.1)).filter absOf)) T
   let fis : List (Id × Id × List Ty × Id) := named (N.funs.eraseDups.filterMap fun (f, g) =>
     let at? := (N.finsts.find? fun (f0, tps, g0) =>
-      f0 == f && g0 == g && !tps.isEmpty && closedTys tps).map (·.2.1)
+      f0 == f && g0 == g && !tps.isEmpty && tps.all ofInput).map (·.2.1)
     match at?, θf.find? fun (p : (Id × Id) × List Ty) => p.1 == (f, g) with
     | some θ, _ | none, some (_, θ) => some (f, θ, g)
     | none, none => none) id
-  -- (an uninterpreted function may also be called at type parameters of the input, which are those
-  -- that no function has)
-  let ofInput : Ty → Bool := fun
-    | .TypeParameter a => !R.funs.any fun | .FunDef _ tps _ _ _ _ => tps.contains a
-    | T => closedTy T
   let uis : List (Id × Id × List Ty × Id × Id) := named (N.unints.eraseDups.filterMap fun (f, c) =>
     match N.uinsts.find? fun (f0, tps, c0, _) =>
       f0 == f && c0 == c && !tps.isEmpty && tps.all ofInput with
@@ -3453,7 +3459,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   abs := L.τ.map (·.1)
   tenv := Inox.Lowered.absTys (L.τ.map (·.1))
   total := R.total
-  isPartial := !R.total
+  isPartial := !R.total && R.keepStuck
   propAsm := R.propAsm
   eqSorts s := (L.eqList R).contains s
   clSorts s := (L.eqList R).contains s || (L.clList R).contains s

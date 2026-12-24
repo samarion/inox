@@ -3634,23 +3634,25 @@ def distinct_keys (O : Oracle) (P : Program) (fuel : Int) (acc : List Value) (es
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def sort_count (ss : List ADTSort) : Int :=
+def unfold_count (ss : List ADTSort) : Int :=
   (match ss with
   | List.nil =>
     (0 : Int)
+  | (List.cons (ADTSort.Sort _ _ Option.none Option.none) rest) =>
+    ((1 : Int) + (unfold_count rest))
   | (List.cons _ rest) =>
-    ((1 : Int) + (sort_count rest)))
+    (unfold_count rest))
 
 def keys_cover (O : Oracle) (P : Program) (fuel : Int) (t : Ty) (xs : List MapEntry) (ys : List MapEntry) : Result Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
-    (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (1 : Int) (erase t)) with
+    (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (1 : Int) (erase t)) with
     | Option.none =>
       (Result.Ok false)
     | (Option.some _) =>
       (match (distinct_keys O P fuel List.nil (append_entries xs ys)) with
       | Result.Ok n =>
-        (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (n + (1 : Int)) (erase t)) with
+        (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (n + (1 : Int)) (erase t)) with
         | (Option.some c) =>
           (Result.Ok (decide (c ≤ n)))
         | Option.none =>
@@ -4313,6 +4315,13 @@ def sort_ids (ss : List ADTSort) : List Id :=
     List.nil
   | (List.cons (ADTSort.Sort s _ _ _) rest) =>
     (List.cons s (sort_ids rest)))
+
+def sort_count (ss : List ADTSort) : Int :=
+  (match ss with
+  | List.nil =>
+    (0 : Int)
+  | (List.cons _ rest) =>
+    ((1 : Int) + (sort_count rest)))
 
 def eq_sorts (cs : List Constructor) (ss : List ADTSort) (sets : Bool) : List Id :=
   (let es := (eq_sorts_iter cs ss sets ((sort_count ss) + (1 : Int)) (sort_ids ss))

@@ -93,6 +93,21 @@ def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty �
         (lamRef R L0 D c C).map (·, lamDetB R L0 W V c) else none
     | none => none
 
+/-- `clLamRefs`, which reads the link with the refinements of results once. -/
+def clLamRefsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
+  let W := contractVals R (callTys L0)
+  let D := dataOf r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let L2 := L0.withRefs R r
+  Γ.filterMap fun (c, _) =>
+    match Γ.lookup c with
+    | some C => if lamRefB R { L0 with ur := [] } c && lamRefB R L2 c then
+        (lamRef R L0 D c C).map (·, lamDetB R L0 W c) else none
+    | none => none
+
+omit [ByResults] in
+@[csimp] theorem clLamRefs_eq_once : @clLamRefs = @clLamRefsOnce := rfl
+
 /-- The body of the lambda that the function `f` of the query lifts, of the parameters `ps` and the body
 `b`, whose closures the dispatcher `h` applies, has values of its type (`lamValued`). -/
 def liftValuedB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
@@ -146,6 +161,20 @@ def liftCalls (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × Smt
     liftCallB R { L0 with ur := [] } D S Γ u && liftCallB R (L0.withRefs R r) D S Γ u).map
       (.Boolean true, ·)
 
+/-- `liftCalls`, which reads the link with the refinements of results once. -/
+def liftCallsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × SmtTerm) :=
+  if L0.lf.isEmpty then [] else
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let L2 := L0.withRefs R r
+  ((scriptTerms r).filter fun u =>
+    liftCallB R { L0 with ur := [] } D S Γ u && liftCallB R L2 D S Γ u).map
+      (.Boolean true, ·)
+
+omit [ByResults] in
+@[csimp] theorem liftCalls_eq_once : @liftCalls = @liftCallsOnce := rfl
+
 /-- The applications of the lambda that the function `f` of the query lifts have values, at
 arguments of the erasures of the types of the parameters of `T`, as for `lamDetB`. -/
 def liftDetB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
@@ -171,6 +200,24 @@ def liftLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty 
     | some (f, h), some q => if q = (f, h) then
         some (⟨[], [], u, .code h, erase (L0.dTy R h), .IntegerType⟩, liftDetB R L0 W V f) else none
     | _, _ => none
+
+/-- `liftLamRefs`, which reads the link with the refinements of results once. -/
+def liftLamRefsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
+  if L0.lf.isEmpty then [] else
+  let W := contractVals R (callTys L0)
+  let V := contractTys R (callTys L0)
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let L2 := L0.withRefs R r
+  (scriptTerms r).filterMap fun u =>
+    match liftRefB R { L0 with ur := [] } W V D S Γ u, liftRefB R L2 W V D S Γ u with
+    | some (f, h), some q => if q = (f, h) then
+        some (⟨[], [], u, .code h, erase (L0.dTy R h), .IntegerType⟩, liftDetB R L0 W f) else none
+    | _, _ => none
+
+omit [ByResults] in
+@[csimp] theorem liftLamRefs_eq_once : @liftLamRefs = @liftLamRefsOnce := rfl
 
 /-- The variables of the query that name lambdas of the input, and the calls that lift lambdas of the
 bodies of its functions, at the types of their closures, with

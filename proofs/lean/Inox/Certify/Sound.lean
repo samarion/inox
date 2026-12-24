@@ -743,15 +743,15 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   intro is hi hA hfit vs hC hc
   have hit := interpsTyped_of hO hi hc
   unfold inputSolutionWhy at h
+  rcases isSome_orElse h with h | h
+  · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs
   split at h
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
     · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept h hR is (hAL _ ⟨R, is, .inl hR, rfl⟩) hfit hA hit vs hC
-    rcases isSome_orElse h with h | h
-    · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
-      exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAL hAA hRes h hR is hit hfit vs hc
-    · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs
-  · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs
+    obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
+    exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAL hAA hRes h hR is hit hfit vs hc
+  · cases h
 
 /-- `solutionWhyWith` is `inputSolutionWhy` with some types whose codes are all the integers. -/
 theorem solutionWhyWith_some {on : Bool} {certificate : Logos.Sexp}
