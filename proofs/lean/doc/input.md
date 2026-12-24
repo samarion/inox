@@ -2306,12 +2306,21 @@ conclusion is.
   of the constraints are, by the integers of the sides of its equalities, where the
   parameters of the quantifier of the query are none of its variables
   (`quantBody`, `quantP`). The parameters may also be function values that every
-  integer stands for (`dataParams`, `dataProp_sound`). Evaluation doesn't get stuck
+  integer stands for, or be guarded by the typing symbols of their types, as where
+  functions are total (`guardedParams`, `guardProp_sound`). Evaluation doesn't get stuck
   on a proposition, so no instance is skipped where functions are partial.
 - **Disjunctions.** A disjunction that holds is lowered to a disjunction where
   its disjuncts before the last are lowered to those at their positions, and
   the last, which holds where they are false, as constraints that hold are
-  (`or_cons_true`), so that a quantifier may be its last disjunct.
+  (`or_cons_true`), so that a quantifier may be its last disjunct. An equality of
+  function values may be one of those before the last where both of its sides are codes
+  in the query, so that it is true there exactly where it is true in the input (`eqReads`),
+  and so may one of the conjuncts of a conjunction that doesn't hold.
+- **Witnesses that nothing applies.** A variable of the query that witnesses a parameter
+  of function values is the code of its witness, or of the default function value of the
+  type where the quantifier has no counterexample (`dfltCode`), so that its equalities
+  are read as those of the other codes (`witCodeOk`). The query needn't apply it, where
+  it applies other function values of its type (`Link.wg`).
 - **Conjunctions.** A quantifier of a conjunction that holds is lowered to quantifiers of its conjuncts.
   Where functions are partial, an instance where a conjunct gets stuck is skipped, so each conjunct
   holds only where those before it do: `forall x. p && q` gives `forall x. p` and `forall x. p ==> q`

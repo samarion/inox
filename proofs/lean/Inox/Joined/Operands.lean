@@ -6,6 +6,7 @@ public import Inox.Joined.LamInstances
 public import Inox.Joined.LamsPure
 public import Inox.Joined.LamRen
 public import Inox.Joined.PropKinds
+public import Inox.Joined.Witnesses
 public import Inox.Joined.TypeOfBridge
 public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.ExtFo
@@ -192,16 +193,143 @@ def Link.xCodeTy (L : Link) (R : InputRead) (x : Id) : Ty :=
 def InputRead.declTys (R : InputRead) : Id → Option Ty :=
   declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) fun _ => none
 
+/-- The names of the witnesses of function values, with their types: those of `Link.wkeys` where the
+values of elements have no kinds. -/
+def Link.fnKeys (L : Link) (R : InputRead) : List (Id × Ty) :=
+  (Link.exs R).flatMap (witKeysC R.funs { fns := L.wg R } L.ω)
+
+theorem witVar_fns {cg : Wits} {ω : List (Id × Id)} {x : Id} {T : Ty} {p : Id × LK}
+    (h : witVar { fns := cg.fns } ω x T = some p) : witVar cg ω x T = some p := by
+  have hf : witFnKind { fns := cg.fns } (baseTy T) = witFnKind cg (baseTy T) := by
+    cases baseTy T <;> rfl
+  unfold witVar at h ⊢
+  split at h
+  · exact h
+  · next hy hk =>
+    simp only [hf, Option.or_none] at h ⊢
+    obtain ⟨k, hk', he⟩ := Option.map_eq_some_iff.mp h
+    rw [hk']; simpa using he
+  · cases h
+
+/-- A witness of a parameter of a type of function values is one that `witFnKind` gives a kind. -/
+theorem witVar_arrow {cg : Wits} {ω : List (Id × Id)} {x : Id} {T : Ty} {p : Id × LK}
+    (h : witVar cg ω x T = some p) (hT : isArrow (witKeyTy (baseTy T)) = true) :
+    (witFnKind cg (witKeyTy (baseTy T))).isSome = true := by
+  obtain ⟨y, k⟩ := p
+  generalize hU : baseTy T = U at hT
+  have hk : witKindT U = none := by
+    unfold witKeyTy at hT
+    split at hT
+    · next hs =>
+      exfalso
+      unfold witTy at hT
+      split at hT <;> first
+        | (simp [isArrow] at hT; done)
+        | (cases U <;> simp [isArrow, witKindT, ewitKind, witKind, keptTy] at hT hs)
+    · next hs => simpa using hs
+  have hw : witKeyTy U = U := by simp [witKeyTy, hk]
+  rw [hw] at hT ⊢
+  obtain ⟨-, h | ⟨-, h | ⟨-, h⟩⟩⟩ := witVar_cases h <;> rw [hU] at h
+  · rw [hk] at h; cases h
+  · rw [h]; rfl
+  · exfalso
+    cases U <;> simp [isArrow] at hT
+    · rw [cg.ek_fn] at h; cases h
+    · rw [cg.ek_pi] at h; cases h
+
+theorem keysOf_fns {cg : Wits} {ω : List (Id × Id)} {k : Id × Ty} : ∀ {ps : List Param},
+    k ∈ keysOf { fns := cg.fns } ω ps → isArrow k.2 = true →
+      k ∈ keysOf cg ω ps ∧ (witFnKind cg k.2).isSome = true
+  | [], h, _ => by simp [keysOf] at h
+  | .Param x T :: ps, h, hk => by
+    simp only [keysOf, List.mem_append] at h ⊢
+    rcases h with h | h
+    · cases hw : witVar { fns := cg.fns } ω x T with
+      | none => rw [hw] at h; simp at h
+      | some q =>
+        rw [hw] at h
+        simp only [Option.map_some, Option.toList_some, List.mem_singleton] at h
+        subst h
+        exact ⟨.inl (by rw [witVar_fns hw]; simp), witVar_arrow (witVar_fns hw) hk⟩
+    · exact ⟨.inr (keysOf_fns h hk).1, (keysOf_fns h hk).2⟩
+
+theorem moreKeys_arrow {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty}
+    (h : k ∈ moreKeys ω ps) : isArrow k.2 = false := by
+  unfold moreKeys at h
+  split at h
+  · next x T =>
+    split at h
+    · next hm =>
+      obtain ⟨y, -, rfl⟩ := List.mem_map.mp h
+      generalize baseTy T = U at hm
+      simp only [witTy]
+      split <;> first
+        | rfl
+        | (cases U <;> first | rfl | simp [moreKind, witKindT, ewitKind, witKind, keptTy] at hm)
+    · cases h
+  · cases h
+
+theorem witKeys_fns {cg : Wits} {ω : List (Id × Id)} (e : Expr) :
+    ∀ k ∈ witKeys { fns := cg.fns } ω e, isArrow k.2 = true →
+      k ∈ witKeys cg ω e ∧ (witFnKind cg k.2).isSome = true := by
+  fun_induction witKeys { fns := cg.fns } ω e
+  next ps body ih =>
+    intro k hk ha
+    simp only [witKeys, List.mem_append] at hk ⊢
+    rcases hk with hk | hk | hk
+    · exact ⟨.inl (keysOf_fns hk ha).1, (keysOf_fns hk ha).2⟩
+    · rw [moreKeys_arrow hk] at ha; cases ha
+    · exact ⟨.inr (.inr (ih k hk ha).1), (ih k hk ha).2⟩
+  next e ih => intro k hk ha; simpa only [witKeys] using ih k hk ha
+  next _ r ih => intro k hk ha; simpa only [witKeys] using ih k hk ha
+  next ps ih =>
+    intro k hk ha
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hk
+    obtain ⟨q, hq, hk⟩ := hk
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    exact ⟨⟨q, hq, (ih q hq k hk ha).1⟩, (ih q hq k hk ha).2⟩
+  next ps ih =>
+    intro k hk ha
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hk
+    obtain ⟨q, hq, hk⟩ := hk
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    exact ⟨⟨q, hq, (ih q hq k hk ha).1⟩, (ih q hq k hk ha).2⟩
+  next => intro k hk; simp at hk
+
+/-- The witnesses of function values are those that the functions of the link that apply them give,
+whatever the kinds of the other elements. -/
+theorem witKeysC_fns {fns : List FunDef} {cg : Wits} {ω : List (Id × Id)} (e : Expr) :
+    ∀ k ∈ witKeysC fns { fns := cg.fns } ω e, isArrow k.2 = true →
+      k ∈ witKeysC fns cg ω e ∧ (witFnKind cg k.2).isSome = true := by
+  cases e
+  case FunctionInvocation f tps es =>
+    simp only [witKeysC]
+    intro k hk ha
+    split at hk
+    · split at hk
+      · next h => rw [ite_eq_left h]; exact witKeys_fns _ k hk ha
+      · have := (witKeys_fns (cg := {}) _ k hk ha).2
+        rw [witFnKind_nil] at this; cases this
+    · cases hk
+  all_goals exact witKeys_fns _
+
+/-- The variable `y` of the query witnesses a parameter of the type `T` of function values, which has a
+default one, so that its value is the code of a function value also where nothing makes the quantifier
+false. -/
+def witCodeOk (R : InputRead) (L : Link) (y : Id) (T : Ty) : Bool :=
+  L.ω.any (·.2 == y) && (dfltV (dfltTys R.ctors R.sorts) (erase T)).isSome &&
+    (L.fnKeys R).any fun p => p.1 == y && isArrow p.2 && tyEq 100 (erase p.2) (erase T)
+
 /-- The values of the expression `e` of the query are codes of function values of the type `T`, also
 where the query quantifies over function values of this type, as every integer stands for one then: a
-variable for one of the input, the constant of a lambda that type checks at `T`, or an application
+variable for one of the input, a witness of a quantifier (`witCodeOk`), the constant of a lambda that type checks at `T`, or an application
 with results of the type `T`. -/
 def codeLeaf (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (T : Ty) (e : Expr) : Bool :=
   match e with
   | .Variable y => (Γt.lookup y).isSome && match L.pre y with
     | some x => (R.vars.lookup x).any (fun T0 => isFunArrow T0 && tyEq 100 (erase T0) (erase T)) &&
         tyEq 100 (erase (L.xCodeTy R x)) (erase T)
-    | none => match lamSub L (.Variable y) with
+    | none => witCodeOk R L y T || match lamSub L (.Variable y) with
       | .FunctionInvocation c [] args => match (L.sig R).lams c with
         | some (ps, b, k) => fnKind k && tyEq 100 (erase (kindTy R L k)) (erase T) &&
             ((L.sig R).lamDefs c).isEmpty &&

@@ -184,7 +184,8 @@ theorem quantP_inBs : quantP R r (L.withInBs bs) = quantP R r L := by
     rfl
   funext e e'
   unfold quantP
-  simp only [h, sig_inBs, ctx_inBs, linkProgram_inBs, qdOf_inBs, lowM_inBs]
+  simp only [h, sig_inBs, ctx_inBs, linkProgram_inBs, qdOf_inBs, lowM_inBs, guardElem_inBs,
+    freeElem_inBs]
   rfl
 
 set_option maxHeartbeats 1000000 in

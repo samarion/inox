@@ -371,41 +371,4 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
   · cases hm
   · cases hm
 
-/-- Where a quantifier of the input over a proposition holds, the one of the query over the values
-that those of its parameters are lowered to (`DataPs`) does, if its body holds where that of the
-input does (`hb`). -/
-theorem dataProp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
-    {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
-    (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
-    (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
-    {Γ : Id → Option (Expr × LK)} {B : Int} {vars vars' : List Binding}
-    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ (.Env [] vars) (.Env [] vars') CT)
-    {qs qs' : List Param} {ks : List LK} {b b' : Expr} (hD : DataPs S.wraps S.qfn M S.instOf qs qs' ks)
-    (hp : Inox.FMono.propForm b = true)
-    (hb : ∀ us us' bs bs', bind_all (param_ids qs) us = .Ok bs → bind_all (param_ids qs') us' = .Ok bs' →
-      EnvOk G O P S.cmap C S.kinds Cd B (forallsCtx Γ (param_ids qs) (param_ids qs') ks)
-        (.Env [] (append_env bs vars)) (.Env [] (append_env bs' vars')) CT →
-      ∀ fuel, ftruth Gs O Ps fuel (.Env [] (append_env bs vars)) b = .Ok true →
-        ∃ N : Int, ∀ f, N ≤ f → feval G O P f (.Env [] (append_env bs' vars')) b' = .Ok (.BoolV true))
-    {fuel : Int} (ht : ftruth Gs O Ps fuel (.Env [] vars) (.Forall qs b) = .Ok true) (f : Int) :
-    ftruth G O P f (.Env [] vars') (.Forall qs' b') = .Ok true := by
-  have hEc : env_types (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) = [] := by
-    simp [capture, env_types]
-  have hup := data_up hO hTW hU hWF hWW hD (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true)))
-    (capture (.Env [] vars') (.Forall qs' (.BooleanLiteral true))) hEc
-  refine forall_of_live hO (fun vs' => hTW.wfc (hup.1 vs')) (fun vs' hvs' _ => ?_) f
-  obtain ⟨us, hPs, hDV⟩ := hup.2 vs' hvs'
-  obtain ⟨m, hm⟩ := forall_true hO ht _ hPs fun _ => instSafe_ns hp
-  simp only [ftinstanceA] at hm
-  split at hm
-  · next bs hbs =>
-    have hlen := (bind_all_length hbs).symm.trans (dataVs_len hDV)
-    obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (by rw [dataPs_ids_len hD, hlen])
-    obtain ⟨N, hN⟩ := hb _ _ _ _ hbs hbs' (envOk_forallsV hΓ hDV hbs hbs') m hm
-    exact ⟨N, by
-      simp only [ftinstanceA, hbs']
-      exact Inox.FMono.ftruth_of_bool (hN N (Int.le_refl _))⟩
-  · cases hm
-  · cases hm
-
 end Inox.Joined

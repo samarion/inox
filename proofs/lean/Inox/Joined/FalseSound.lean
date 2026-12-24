@@ -783,6 +783,7 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
           have hf := Bool.and_eq_true_iff.mp hf
           exact extN_kind hO hTW hEC (hE hf.1) (hX hf.1) (fkR_kind hf.2)
             (fkR_kind (Bool.and_eq_true_iff.mp hf').2) hc hv hw h ha hb)
+        (fun _ _ _ h => (relK_code_closure (relO_fn h rfl)).2)
         (fun _ _ h => by cases h)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _, ht⟩ a a' ha hh => by
           subst hE1

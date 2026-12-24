@@ -6512,7 +6512,7 @@ def truthVarOf (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :
 names. -/
 def freshP (L : Link) (Γt : List (Id × Ty)) (p : Id × Ty) : Bool :=
   (Γt.lookup p.1).isNone && (L.pre p.1).isNone && (L.lm.lookup p.1).isNone &&
-    (L.lc.lookup p.1).isNone && match lamSub L (.Variable p.1) with | .Variable _ => true | _ => false
+    (L.lc.lookup p.1).isNone && !L.ω.any (·.2 == p.1) && match lamSub L (.Variable p.1) with | .Variable _ => true | _ => false
 
 /-- The proposition `e` of the input, where it holds, is lowered to `b'`, which then holds, under the
 quantifier of the query over the parameters `tps`, where `Γ` lowers the variables (`plowP`): its
@@ -6533,8 +6533,9 @@ def quantBody (R : InputRead) (r : TermSteps) (L : Link) (tps : List (Id × Ty))
 
 /-- The quantifier `e` of the input over a proposition with extensional equalities is lowered to `e'`,
 which holds where `e` does: a quantifier of the query, whose body the one of `e` is lowered to
-(`trueCheck`, `quantBody`), or one over the values that those of `e` are lowered to (`dataParams`),
-among them the integers for function values, whose body is what the one of `e` is lowered to. -/
+(`trueCheck`, `quantBody`), or one over the values that those of `e` are lowered to
+(`guardedParams`), among them the integers for function values, whose body is what the one of `e` is
+lowered to, under the typing symbols of the types of the parameters that the query guards it by. -/
 def quantP (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :=
   let S := L.sig R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
@@ -6548,9 +6549,14 @@ def quantP (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :=
           (shadow (L.ctx R) (param_ids ps')) e b') ||
     match e with
     | .Forall ps b => Inox.FMono.propForm b &&
-      match dataParams S.wraps S.qfn (lowM R r L) S.instOf ps (param_ids ps') with
-      | some (ps'', ks) => paramsEq 1000 ps'' ps' &&
-        quantBody R r L tps (forallsCtx (L.ctx R) (param_ids ps) (param_ids ps') ks) b b'
+      match guardedParams S (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r)
+          (guardCalls 100 e') ps (param_ids ps') with
+      | some (ps'', ks, gs) => paramsEq 1000 ps'' ps' && decide (param_ids ps').Nodup &&
+        let ge := guardsE (param_ids ps') gs
+        let Γ := forallsCtx (L.ctx R) (param_ids ps) (param_ids ps') ks
+        if ge.isEmpty then quantBody R r L tps Γ b b' else match b' with
+          | .Implies g b'' => exprEq 1000 g (andOfE ge) && quantBody R r L tps Γ b b''
+          | _ => false
       | none => false
     | _ => false
   | _ => false
