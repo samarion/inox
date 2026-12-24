@@ -330,9 +330,5 @@ structure NormResp (f : Expr → Expr) (O : Oracle) : Prop where
     O.bag_get (normP f P) fuel (normBag f es) (normV f a) = .Ok r
   map_get : ∀ P fuel es k d r, O.map_get P fuel es k d = .Ok r →
     O.map_get (normP f P) fuel (normMap f es) (normV f k) (normV f d) = .Ok (normV f r)
-  ext_equal : ∀ P a b, O.ext_equal (normP f P) (normV f a) (normV f b) = O.ext_equal P a b
-  ext_det : ∀ P a b β, O.Det (.ext_equal P a b) β →
-    O.Det (.ext_equal (normP f P) (normV f a) (normV f b)) β
-  ext_wfc : ∀ P a b, O.WFC (.ext_equal P a b) → O.WFC (.ext_equal (normP f P) (normV f a) (normV f b))
 
 end Inox.InputNorm
