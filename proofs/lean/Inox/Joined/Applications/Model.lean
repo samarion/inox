@@ -110,6 +110,13 @@ open Inox.Encoded (FunIn IsPrim)
 variable {fe : FunctionEquality} {cd : Ty → Value → Int} {D : List Data}
 variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
+/-- The values of the variables of `InputRead.selfs` are equal to themselves: what the laws of the quotients of
+the input give of them (`Inox.Joined.selfs_refl`). -/
+def _root_.Inox.Joined.InputRead.SelfsRefl (O : Oracle) (R : InputRead) : Prop :=
+  ∀ (bs : List Binding), ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
+    O.has_type R.program (.Env [] bs) v (R.tyOf x T) = true →
+      ∀ n s, O.value_eq R.program n v v = .Ok s → s = true
+
 set_option maxHeartbeats 8000000 in
 /-- The core of `input_link_model_base`, retaining
 the full `(L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B)` typing conclusion from `noInput_typed`. -/
@@ -118,6 +125,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     {R : InputRead} {L0 : Link} [PerLink O R L0]
     (hplain : predsCheckP (linkQuants R r L0) r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
+    (hself : R.SelfsRefl O)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
@@ -1397,10 +1405,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
           exact ⟨v, hv1, primValue_of_typed hpT (typed_of_not_fun hv2 (by simp [hpT]))⟩
         · cases hpf
-      · have ht := htyped
-        simp only [typedCheck, Bool.and_eq_true, List.isEmpty_iff] at ht
-        rw [ht.2] at hf
-        simp at hf
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hf
+        obtain ⟨T, hT, -⟩ := R.selfs_spec hx
+        obtain ⟨v, hv, h⟩ := hVO x T hT
+        exact ⟨v, hv, hself _ x hx T v hT h⟩
     -- the constraints of the input after their steps hold too, which the query may assume
     have hFin : ∀ e ∈ R.final, ∃ m,
         ftruth noGraph O R.program m (.Env [] bs) e = .Ok true := by
@@ -4423,6 +4431,7 @@ theorem input_link_model_base_free {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     {R : InputRead} {L0 : Link} [PerLink O R L0]
     (hplain : predsCheckP (linkQuants R r L0) r = true)
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
+    (hself : R.SelfsRefl O)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0)) :
@@ -4430,7 +4439,7 @@ theorem input_link_model_base_free {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (∀ g, L0.answers g = false → G g = none) := by
   intro vs hWI hsol
   obtain ⟨G, vs', hG, hU, hGd, hT, hWv, hL, hSS, hS, hAns⟩ :=
-    input_link_model_base_core hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hWI hsol
+    input_link_model_base_core hO hEC hRsp hty hsrc hplain hlink htyped hft hself hfnT hinst hit hTW hTQ vs hWI hsol
   exact ⟨G, vs', ⟨hG, hU, hGd,
     fun ht => hT.imp fun _ _ k => k (.inl (List.isEmpty_iff.mp ht)),
     hWv, hL, hSS, hS⟩, hAns⟩

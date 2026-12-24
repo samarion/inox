@@ -1128,10 +1128,11 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
     (mv hA' hv hk.1 hk.2)
 
 /-- `base_sigOf` where the coverage is checked (`coverCheck`), given its functions at the elements `elemsAt C` (`hFs`, from `funsDefs_elemsAt`) and the interpretations of the
-encoded input (`hi`), for a coverage without sorts with an equality (`hq0`). -/
+encoded input (`hi`). The sorts with an equality are quotients by decided formulas
+(`Inox.Encoded.quotsCheck`), which give what they need of the input (`Inox.Encoded.quotPremises_of_shapes`). -/
 theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
-    (hbl : belowCheck C = true) (hq0 : C.sig.eqs = [])
+    (hbl : belowCheck C = true)
     (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
@@ -1141,7 +1142,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, -⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
   simp only [programsCheck, Bool.and_eq_true] at hsig
-  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk⟩ := hsig
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hq, hm⟩, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk⟩ := hsig
   have hCK : CountsKept C.names R0.program Re.program := fun _ _ ht => by
     unfold sameCount; exact Inox.Encoded.countsCheck_keys hcnt ht
   have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
@@ -1160,12 +1161,14 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     have h := (ok i).1.2
     rw [show C.plain.sig.sig.flatElem i = true from hi, Bool.not_true, Bool.false_or] at h
     exact ⟨nbOf C.sig.noPreds, nb_of (S := C.sig.noPreds) hnb, h⟩
-  have h0 : ∀ s, (bareOf C).eqs s = none := fun s => by
-    show C.sig.eqs.lookup s = none
-    rw [hq0]
-    rfl
+  have hqF := quotFo_of (S := C.sig.noPreds) hfo
+  have hQ : QuotPremises O R0.program Re.program C.names (elemsAt C) (bareOf C) (κOf C)
+      (QuotV O Re.program C.names (elemsAt C) (bareOf C)) :=
+    quotPremises_of_shapes (S := bareOf C) hO.toSoundRest
+      (quotsCheck_sound (S := C.sig.noPreds) (Ps := R0.program) (P := Re.program) hq)
+      (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
   obtain ⟨hB, hfx⟩ := base_bareOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hbl
-    (Coverage.funs_parts hok hFs).2.2 hCK (fun s h => absurd (h0 s) h) (V := fun _ _ => True) (.ofNone h0)
+    (Coverage.funs_parts hok hFs).2.2 hCK hqF hQ
     (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
     (pctors_of (S := C.sig.noPreds) hc0) (pctors_of (S := C.sig.noPreds) hce)
     (fun f g h => mergeIn_of (S := C.sig.noPreds) hm hi.merges (elemsAt C) f g h)
@@ -1174,7 +1177,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     (fun hB s args k hr => C.invs hok hB hFs hTe hr)
     (fun hB s args tps hl => C.fields hok hB hFs hTe (s := s) hl)
   refine ⟨?_, hfx⟩
-  have hb := base_refined hok hel hA hbl (fun s h => absurd (h0 s) h) hFs hB
+  have hb := base_refined hok hel hA hbl hqF hFs hB
   have hp := hok.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
   refine Base.congrFo (sigOf_fo hA)

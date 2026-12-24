@@ -207,17 +207,17 @@ theorem alike_veq {a a' b b' : Value} (ha : Alike O P F Rep S a a') (hb : Alike 
 omit hL in
 /-- Two values of a base shape are alike when they are the same. -/
 theorem alike_base {k : Kind} {a b : Value} :
-    Alike O P F Rep (.base k) a b ↔ baseKind a = some k ∧ b = a := by
+    Alike O P F Rep (.base k) a b ↔ baseKind a = some k ∧ inRange a = true ∧ b = a := by
   constructor
   · rintro ⟨⟨ha, -⟩, ⟨hb, -⟩, h⟩
-    cases ha with | base ha =>
+    cases ha with | base ha ia =>
     cases hb with | base hb =>
-    refine ⟨ha, ?_⟩
+    refine ⟨ha, ia, ?_⟩
     obtain ⟨n, hn⟩ := h.at
     rw [ve_base hO.toSoundRest ha hb] at hn
     simpa [eq_comm] using hn
-  · rintro ⟨ha, rfl⟩
-    refine ⟨⟨.base ha, .base ha⟩, ⟨.base ha, .base ha⟩, ev_const fun m => ?_⟩
+  · rintro ⟨ha, ia, rfl⟩
+    refine ⟨⟨.base ha ia, .base ha⟩, ⟨.base ha ia, .base ha⟩, ev_const fun m => ?_⟩
     rw [ve_base hO.toSoundRest ha ha]; simp
 
 /-! ## Sets -/

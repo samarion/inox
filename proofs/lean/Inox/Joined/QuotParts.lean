@@ -325,6 +325,7 @@ theorem tOwn_scalar {K : CMap} {C : Codes} {CT : DCodes} {k : LK} {v v' : Value}
     | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := h; exact .inl rfl)
     | (obtain ⟨_, rfl, rfl, -⟩ := h; exact .inl rfl)
     | (obtain ⟨_, _, -, rfl⟩ := h; exact .inr ⟨_, _, _, rfl⟩)
+    | (cases h; exact .inl rfl)
 
 omit [FunTyping] [ByResults] in
 /-- A part of a tuple of tight lowerings of representatives of values is the tight lowering of the
