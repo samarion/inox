@@ -729,9 +729,10 @@ of the encoded types has a type in the encoded program. -/
 theorem value_checks_dflt {O : Oracle} {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort}
     {D : List (Id × Id)} {gt gt' : List Inst} (hD : DfltBack N cs cs' ss ss' gt gt' D) {L : List Id}
     {fs fs' : List FunDef} {is is' : List Interpretation} {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes}
-    {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty} {b b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U)
+    {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty} {b b' : Expr} {ctx' : List Param}
+    {seen : List Ty} (hTs : erase_all Ts = Ts) (hU : erase U = U)
     (hdU : declared_type ss U = true)
-    (h : dfltE cs ss D L n [] U = some b) (h' : dfltE cs' ss' D L n [] (encTy N U) = some b')
+    (h : dfltE cs ss D L n seen U = some b) (h' : dfltE cs' ss' D L n (encTys N seen) (encTy N U) = some b')
     (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A')
     (g : Id → Int) :
     value_checks O (.Program fs cs ss is eqs ft) gt Ls (.FunctionType Ts U)
@@ -745,7 +746,7 @@ theorem value_checks_dflt {O : Oracle} {N : Names} {cs cs' : List Constructor} {
     | nil => rfl
     | cons U Us ih => simp only [List.map_cons, reads_declared, hx, ih, Bool.not_false, Bool.true_or, Bool.and_self]
   obtain ⟨hsub, hcov, hdp, hcap⟩ := dfltEnv_checks O (.Program fs cs ss is eqs ft) gt Ls g L
-  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := []) hU hdU h h'
+  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := seen) hU hdU h h'
     ((dfltVars_params L).params Ts Ts) ht
   rw [value_checks]
   simp only [env_subst, program_sorts, param_types_dflt, erase_substs_nil, hTs, p1, hrd, no_type_bindings, hU]

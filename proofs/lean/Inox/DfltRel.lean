@@ -34,8 +34,8 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
     (hD : DfltBack N cs cs' ss ss' gt gt' D)
     {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation} {eqs eqs' : FunctionEquality}
     {ft ft' : FunctionTypes} {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty}
-    {b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U) (hdU : declared_type ss U = true)
-    (h' : dfltE cs' ss' D L n [] (encTy N U) = some b')
+    {b' : Expr} {ctx' : List Param} {seen : List Ty} (hTs : erase_all Ts = Ts) (hU : erase U = U) (hdU : declared_type ss U = true)
+    (h' : dfltE cs' ss' D L n (encTys N seen) (encTy N U) = some b')
     (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A')
     {vs' : List Binding} (hv : ∀ a, L.contains a = true → occurs_free (dfltN a) b' = true →
       ∃ m, lookup_var vs' (dfltN a) = .Ok (.GenericV a m))
@@ -48,15 +48,15 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
         (.ClosureV ((encTys N Ts).map (.Param "$x")) b' (.Env [] vs')) := by
   classical
   obtain ⟨b, hb, he⟩ := dfltE_enc (K := K) (P := Pin fs cs ss is eqs ft) (gt := gt) (sub := []) hD.toCtorsBack n
-    (seen := []) hU hdU h'
-  have hocc := fun x => dfltE_occurs (x := x) hD.toCtorsBack n (seen := []) hU hdU hb h'
+    (seen := seen) hU hdU h'
+  have hocc := fun x => dfltE_occurs (x := x) hD.toCtorsBack n (seen := seen) hU hdU hb h'
   let g : Id → Int := fun a => if h : ∃ m, lookup_var vs' (dfltN a) = .Ok (.GenericV a m) then h.choose else 0
   have hck := value_checks_dflt (O := O) hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) (Ls := Ls)
     hTs hU hdU hb h' ht g
   refine ⟨_, hck, ?_⟩
   have hL : DfltVars L (append_params (zip_params (param_ids (Ts.map (.Param "$x"))) Ts) (dfltParams L)) :=
     (dfltVars_params L).params Ts Ts
-  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := []) hU hdU hb h'
+  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := seen) hU hdU hb h'
     hL ht
   obtain ⟨hbd, -, hdp, hcap⟩ := dfltEnv_checks O (Pin fs cs ss is eqs ft) gt Ls g L
   have hc : bodyCtx [] (dfltParams L) (Ts.map (.Param "$x")) =
