@@ -2,6 +2,7 @@
 module
 
 public import Inox.NormalForm
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
@@ -139,7 +140,10 @@ theorem value_eq_set_c {t t' : Ty} {xs ys : List Value}
   · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h1)]
     congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_set_eq]; simp [h1]
 
+/-- Where the program counts the type of keys as infinite (`keysInf`), the semantics compares two
+maps by their defaults and their entries, and so by their normal forms. -/
 theorem value_eq_map_c {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hk : keysInf P k = true)
     (hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
       .Ok (decide (canonD (entryKey x) = canonD (entryKey y))))
     (hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
@@ -173,6 +177,8 @@ theorem value_eq_map_c {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value}
       congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_map_eq]
       exact fun h => h1 h.2.1
   · rw [dite_eq_right (by simpa only [decide_eq_true_eq] using hd)]
+    rw [keys_cover_keysInf hk]; dsimp only
+    rw [dite_eq_right Bool.false_ne_true]
     congr 1; rw [eq_comm, decide_eq_false_iff_not, canonD_map_eq]
     exact fun h => hd h.1
 
