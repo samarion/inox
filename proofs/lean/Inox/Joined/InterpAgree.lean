@@ -475,48 +475,48 @@ section
 variable {O₁ O₂ : Oracle} {P₁ P₂ : Program} {n : Int} {env : Env}
 
 /-- What the evaluation of `a` in `P₂` eventually gives, where it is that in `P₁`. -/
-abbrev EvAt (O₁ : Oracle) (P₁ : Program) (O₂ : Oracle) (P₂ : Program) (n : Int) (env : Env)
+abbrev EvPairAt (O₁ : Oracle) (P₁ : Program) (O₂ : Oracle) (P₂ : Program) (n : Int) (env : Env)
     (a : Expr) : Prop :=
   eval O₁ P₁ true n env a ≠ .OutOfFuel →
     EvIs (fun m => eval O₂ P₂ true m env a) (eval O₁ P₁ true n env a)
 
-theorem ev_int {a : Expr} (H : EvAt O₁ P₁ O₂ P₂ n env a)
+theorem ev_int {a : Expr} (H : EvPairAt O₁ P₁ O₂ P₂ n env a)
     (h : eval_int O₁ P₁ true n env a ≠ .OutOfFuel) :
     EvIs (fun m => eval_int O₂ P₂ true m env a) (eval_int O₁ P₁ true n env a) := by
   obtain ⟨N, hN⟩ := H fun e => h (by rw [eval_int, e])
   exact ⟨N, fun m hm => by simp only [eval_int, hN m hm]⟩
 
-theorem ev_bool {a : Expr} (H : EvAt O₁ P₁ O₂ P₂ n env a)
+theorem ev_bool {a : Expr} (H : EvPairAt O₁ P₁ O₂ P₂ n env a)
     (h : eval_bool O₁ P₁ true n env a ≠ .OutOfFuel) :
     EvIs (fun m => eval_bool O₂ P₂ true m env a) (eval_bool O₁ P₁ true n env a) := by
   obtain ⟨N, hN⟩ := H fun e => h (by rw [eval_bool, e])
   exact ⟨N, fun m hm => by simp only [eval_bool, hN m hm]⟩
 
-theorem ev_set {a : Expr} (H : EvAt O₁ P₁ O₂ P₂ n env a)
+theorem ev_set {a : Expr} (H : EvPairAt O₁ P₁ O₂ P₂ n env a)
     (h : eval_set O₁ P₁ true n env a ≠ .OutOfFuel) :
     EvIs (fun m => eval_set O₂ P₂ true m env a) (eval_set O₁ P₁ true n env a) := by
   obtain ⟨N, hN⟩ := H fun e => h (by rw [eval_set, e])
   exact ⟨N, fun m hm => by simp only [eval_set, hN m hm]⟩
 
-theorem ev_bag {a : Expr} (H : EvAt O₁ P₁ O₂ P₂ n env a)
+theorem ev_bag {a : Expr} (H : EvPairAt O₁ P₁ O₂ P₂ n env a)
     (h : eval_bag O₁ P₁ true n env a ≠ .OutOfFuel) :
     EvIs (fun m => eval_bag O₂ P₂ true m env a) (eval_bag O₁ P₁ true n env a) := by
   obtain ⟨N, hN⟩ := H fun e => h (by rw [eval_bag, e])
   exact ⟨N, fun m hm => by simp only [eval_bag, hN m hm]⟩
 
-theorem ev_rm {a : Expr} (H : EvAt O₁ P₁ O₂ P₂ n env a)
+theorem ev_rm {a : Expr} (H : EvPairAt O₁ P₁ O₂ P₂ n env a)
     (h : eval_rm O₁ P₁ true n env a ≠ .OutOfFuel) :
     EvIs (fun m => eval_rm O₂ P₂ true m env a) (eval_rm O₁ P₁ true n env a) := by
   obtain ⟨N, hN⟩ := H fun e => h (by rw [eval_rm, e])
   exact ⟨N, fun m hm => by simp only [eval_rm, hN m hm]⟩
 
-theorem ev_string {a : Expr} (H : EvAt O₁ P₁ O₂ P₂ n env a)
+theorem ev_string {a : Expr} (H : EvPairAt O₁ P₁ O₂ P₂ n env a)
     (h : eval_string O₁ P₁ true n env a ≠ .OutOfFuel) :
     EvIs (fun m => eval_string O₂ P₂ true m env a) (eval_string O₁ P₁ true n env a) := by
   obtain ⟨N, hN⟩ := H fun e => h (by rw [eval_string, e])
   exact ⟨N, fun m hm => by simp only [eval_string, hN m hm]⟩
 
-theorem ev_list : ∀ {es : List Expr}, (∀ a ∈ es, EvAt O₁ P₁ O₂ P₂ n env a) →
+theorem ev_list : ∀ {es : List Expr}, (∀ a ∈ es, EvPairAt O₁ P₁ O₂ P₂ n env a) →
     eval_list O₁ P₁ true n env es ≠ .OutOfFuel →
     EvIs (fun m => eval_list O₂ P₂ true m env es) (eval_list O₁ P₁ true n env es)
   | [], _, _ => ⟨0, fun m _ => by simp only [eval_list]⟩
@@ -532,7 +532,7 @@ theorem ev_list : ∀ {es : List Expr}, (∀ a ∈ es, EvAt O₁ P₁ O₂ P₂ 
     | Stuck => exact ⟨N1, fun m hm => by simp only [eval_list, hN1 m hm, hw]⟩
     | OutOfFuel => exact absurd hw h1
 
-theorem ev_and : ∀ {es : List Expr}, (∀ a ∈ es, EvAt O₁ P₁ O₂ P₂ n env a) →
+theorem ev_and : ∀ {es : List Expr}, (∀ a ∈ es, EvPairAt O₁ P₁ O₂ P₂ n env a) →
     eval_and O₁ P₁ true n env es ≠ .OutOfFuel →
     EvIs (fun m => eval_and O₂ P₂ true m env es) (eval_and O₁ P₁ true n env es)
   | [], _, _ => ⟨0, fun m _ => by simp only [eval_and]⟩
@@ -551,7 +551,7 @@ theorem ev_and : ∀ {es : List Expr}, (∀ a ∈ es, EvAt O₁ P₁ O₂ P₂ n
     | Stuck => exact ⟨N1, fun m hm => by simp only [eval_and, hN1 m hm, hw]⟩
     | OutOfFuel => exact absurd hw h1
 
-theorem ev_or : ∀ {es : List Expr}, (∀ a ∈ es, EvAt O₁ P₁ O₂ P₂ n env a) →
+theorem ev_or : ∀ {es : List Expr}, (∀ a ∈ es, EvPairAt O₁ P₁ O₂ P₂ n env a) →
     eval_or O₁ P₁ true n env es ≠ .OutOfFuel →
     EvIs (fun m => eval_or O₂ P₂ true m env es) (eval_or O₁ P₁ true n env es)
   | [], _, _ => ⟨0, fun m _ => by simp only [eval_or]⟩
@@ -574,7 +574,7 @@ theorem ev_or : ∀ {es : List Expr}, (∀ a ∈ es, EvAt O₁ P₁ O₂ P₂ n 
 theorem ev_bag_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n)
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {T : Ty} :
     ∀ {es : List ExprPair} {acc : List BagEntry},
-    (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], EvAt O₁ P₁ O₂ P₂ n env a) →
+    (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], EvPairAt O₁ P₁ O₂ P₂ n env a) →
     tcP (pCs P) (pSs P) GT σ Γ T .IntegerType es = true →
     (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], ∀ U,
       tcE (pCs P) (pSs P) GT σ Γ a = some U → ∀ v, eval O₁ P₁ true n env a = .Ok v →
@@ -620,7 +620,7 @@ theorem ev_bag_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAg
 theorem ev_map_entries {A : Ask} {P : Program} {Q : Expr → Prop} (hops : OpsAgreeAt A P Q O₁ P₁ O₂ P₂ n)
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {K V : Ty} :
     ∀ {es : List ExprPair} {acc : List MapEntry},
-    (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], EvAt O₁ P₁ O₂ P₂ n env a) →
+    (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], EvPairAt O₁ P₁ O₂ P₂ n env a) →
     tcP (pCs P) (pSs P) GT σ Γ K V es = true →
     (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], ∀ U,
       tcE (pCs P) (pSs P) GT σ Γ a = some U → ∀ v, eval O₁ P₁ true n env a = .Ok v →
@@ -888,13 +888,13 @@ set_option maxHeartbeats 100000000 in
 theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0 vs0,
     tcE (pCs P) (pSs P) GT σ Γ e = some T → LamsAt A P GT σ Γ0 tys vs0 Γ e → Rooted Γ0 vs0 Γ vs →
     CtxVA A P Γ vs → CtxBound Γ vs e → TyAgree σ tys → AsmsOk Q e →
-    EvAt O₁ P₁ O₂ P₂ n (.Env tys vs) e := by
+    EvPairAt O₁ P₁ O₂ P₂ n (.Env tys vs) e := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs σ Γ T tys vs Γ0 vs0 hok hL hR hE hB hag hA hv
-    have KE : ∀ a, a ∈ valKids e → EvAt O₁ P₁ O₂ P₂ n (.Env tys vs) a := fun a ha ha' => by
+    have KE : ∀ a, a ∈ valKids e → EvPairAt O₁ P₁ O₂ P₂ n (.Env tys vs) a := fun a ha ha' => by
       cases hea : isError a
       · obtain ⟨U, hU⟩ := tcE_kid hok ha hea
         exact ih a (by have := sizeOf_valKid ha; omega) σ Γ U tys vs Γ0 vs0 hU (hL.kid ha) hR hE
