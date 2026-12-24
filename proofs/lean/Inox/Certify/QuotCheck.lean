@@ -593,7 +593,8 @@ theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLa
       funext Γ xs
       simp only [quotDivLams, sig_interps]
       rfl
-    simp only [quotBodyOk, sig_interps, hd, clsDisp_interps]
+    have hdt : L.dTy { R with interps := is } = L.dTy R := rfl
+    simp only [quotBodyOk, sig_interps, hd, clsDisp_interps, hdt]
   have h2 : quotLamOk { R with interps := is } r L es = quotLamOk R r L es := by
     funext e
     simp only [quotLamOk, h1, ctx_interps]

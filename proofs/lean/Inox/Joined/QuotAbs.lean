@@ -345,6 +345,32 @@ theorem clsKs_all : ∀ ks : List LK, clsKs ks = ks.all clsK
   | [] => rfl
   | k :: ks => by rw [clsKs, clsKs_all ks]; rfl
 
+mutual
+/-- **A value of a kind of `clsK` has one lowering** where each function value has one code. -/
+theorem vk_cls_unique {K : CMap} {C : Codes} {CT : DCodes}
+    (hu : ∀ g v v' w', VK K C (.code g) v v' CT → VK K C (.code g) v w' CT → v' = w') :
+    ∀ {k : LK}, clsK k = true → ∀ {v v' w' : Value}, VK K C k v v' CT → VK K C k v w' CT → v' = w'
+  | .int, _, _, _, _, h1, h2 => by simp only [VK] at h1 h2; rw [h1.2, h2.2]
+  | .bool, _, _, _, _, h1, h2 => by simp only [VK] at h1 h2; rw [h1.2, h2.2]
+  | .code g, _, _, _, _, h1, h2 => hu g _ _ _ h1 h2
+  | .tuple ks, hk, v, v', w', h1, h2 => by
+    cases v <;> cases v' <;> cases w' <;> simp only [VK] at h1 h2
+    exact congrArg Value.TupleV (vks_cls_unique hu hk h1 h2)
+/-- `vk_cls_unique` of each value. -/
+theorem vks_cls_unique {K : CMap} {C : Codes} {CT : DCodes}
+    (hu : ∀ g v v' w', VK K C (.code g) v v' CT → VK K C (.code g) v w' CT → v' = w') :
+    ∀ {ks : List LK}, clsKs ks = true → ∀ {vs vs' ws' : List Value}, VKs K C ks vs vs' CT →
+      VKs K C ks vs ws' CT → vs' = ws'
+  | [], _, [], [], [], _, _ => rfl
+  | k :: ks, hk, _ :: _, _ :: _, _ :: _, h1, h2 => by
+    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [VKs] at h1 h2
+    rw [vk_cls_unique hu hk.1 h1.1 h2.1, vks_cls_unique hu hk.2 h1.2 h2.2]
+  | [], _, [], [], _ :: _, _, h | [], _, [], _ :: _, _, h, _ | [], _, _ :: _, _, _, h, _
+  | _ :: _, _, [], _, _, h, _ | _ :: _, _, _ :: _, [], _, h, _
+  | _ :: _, _, _ :: _, _ :: _, [], _, h => by simp [VKs] at h
+end
+
 section
 variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals} {nm : Id → Id}
 

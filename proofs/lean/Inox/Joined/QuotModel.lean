@@ -641,13 +641,13 @@ theorem selects_classGraph {O : Oracle} {Ps P : Program} {S : LSig} {ch : Value 
   · rfl
 
 /-- The body `b` of the closure of a lambda of the parameters `ps` in the environment `env` has a value on
-the graph `Gs` at the arguments `us`, one that the program finds equal to `v`, or, where the type `U` of the
-results holds function values, which the program doesn't compare, `v` itself. -/
+the graph `Gs` at the arguments `us`: where the type `U` of the results holds no function values, one that the
+program finds equal to `v`, and otherwise, since the program doesn't compare function values, `v` itself. -/
 def BodyReads (Gs : Graph) (O : Oracle) (P : Program) (U : Ty) (ps : List Param) (b : Expr) (env : Env)
     (us : List Value) (v : Value) : Prop :=
   ∀ bs tys vs, bind_all (param_ids ps) us = .Ok bs → env = .Env tys vs →
     ∃ m w, feval Gs O P m (.Env tys (append_env bs vs)) b = .Ok w ∧
-      (Inox.Quotient.Veq O P v w true ∨ Inox.Quotient.fnFreeT U = false ∧ w = v)
+      (Inox.Quotient.fnFreeT U = true ∧ Inox.Quotient.Veq O P v w true ∨ Inox.Quotient.fnFreeT U = false ∧ w = v)
 
 /-- The type of the results of a type of function values. -/
 def arrowRes : Ty → Ty
@@ -728,6 +728,11 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
         us.length = ps.length ∧
         BodyReads (linkSrc E O R F) O R.program (arrowRes (erase (L.dTy R g))) ps b
           (capture (.Env [] vs) (.Lambda ps b)) us u
+  /-- a function value of the kind of a dispatcher has one code -/
+  codeOne : ∀ g v v' w', VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) (.code g) v v'
+      (linkCT O (linkCd O R.program) R L) →
+    VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) (.code g) v w'
+      (linkCT O (linkCd O R.program) R L) → v' = w'
   /-- the wrappers of type parameters in the kinds of the instances of `es` -/
   wraps : WrapsLink R r L es
   /-- The graph answers the calls of the dispatchers of function values with what values of the input of
@@ -1314,6 +1319,21 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         (show C.code _ = _ by rw [hC0]; exact hB2) hb2 (by rw [← e2]; exact linkCT_ct hT _)
       exact .mk hB3 hb3
     · simp [Link.jfTy, hjf] at hjf'
+  -- a function value has one code at a dispatcher, that of its class
+  have hcodeU : ∀ g v v' w', VK (L.sig R).cmap C (.code g) v v' CT → VK (L.sig R).cmap C (.code g) v w' CT →
+      v' = w' := fun g v v' w' h1 h2 => by
+    have hj : ∀ {j : Int} {B : Value → Prop}, codesAt CT g C j = some B → B v →
+        j = cd (L.dTy R g) v := fun {j B} hj hb => by
+      have hct := (codesAt_inv hj hb).2
+      simp only [CT, linkCT, decide_eq_true_eq] at hct
+      rcases hct with ⟨T, hT, hcd⟩ | ⟨hjf', -⟩
+      · rw [← hcd]
+        show chainCodeT O R.program (erase T) _ = chainCodeT O R.program (erase (L.dTy R g)) _
+        rw [hT]
+      · simp [Link.jfTy, hjf] at hjf'
+    obtain ⟨_, _, _, j, B, rfl, rfl, hj1, hb1⟩ := vk_code_clo h1
+    obtain ⟨_, _, _, j', B', e, rfl, hj2, hb2⟩ := vk_code_clo h2
+    rw [hj hj1 hb1, hj hj2 (e ▸ hb2)]
   -- the results of the dispatchers of classes are of their kinds: they are of their types, and those of
   -- function values are congruent and are function values of the dispatchers
   have hres : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = true → ∀ j w, TakesCode CT C Cd g j w →
@@ -1765,6 +1785,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         · cases hu
       · rw [h5]
         exact hlb c ps b g hlk vs hcap _ _ h5 hj.1 us hl gd m u hu
+    codeOne := hcodeU
     wraps := wrapsLink_of q11w
     disp := fun g ks k hg hcg gg hgg vs v hv => by
       have hA : Q.ans.contains g = false := by
