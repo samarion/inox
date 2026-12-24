@@ -298,6 +298,60 @@ def copyDefs (r : TermSteps) : TermSteps :=
     kinds := more.map (fun _ => ("Unfold", Logos.Sexp.atom "failure")) ++ r.kinds
     tags := more.map (fun _ => none) ++ r.tags }
 
+/-- Whether `t` reads a field of a call `f e`. -/
+def readsCall : Eo.Term → Bool
+  | .Apply f a =>
+    (match __eo_to_smt f, a with
+      | .DtSel _ _ _ _, .Apply _ _ => match (appSpine a).1 with
+        | .UConst _ _ => true
+        | _ => false
+      | _, _ => false) || readsCall f || readsCall a
+  | _ => false
+
+/-- `r` where a constant that a step defines, and that one fact `(=> g (= c e))` defines too, is that of the
+fact. The source of a call on a call `f (g x)` reads the class that `g x` is, and the solver the construction
+that the body of `g` makes, of which `g x` is the class: these have the same results, but are not the same
+representation. None where no definition reads such a call (`readsCall`), or where the new definitions have no order. -/
+def factDefs (r : TermSteps) : Option TermSteps :=
+  let given : Std.HashMap Nat (List Eo.Term) := r.facts.foldl (fun m t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) e) => match constNumber c with
+      | some i => m.insert i (e :: m.getD i [])
+      | none => m
+    | _ => m) {}
+  let new (st : Step) : Option Step := match st with
+    | .define c e => match ((constNumber c).map (given.getD · [])).getD [] |>.eraseDups with
+      | [e'] => if e' == e || (e' matches .UConst _ _) then none else some (.define c e')
+      | _ => none
+    | _ => none
+  if r.fresh.all fun st => match st, new st with
+    | .define _ e, some _ => !readsCall e
+    | _, _ => true
+  then none else
+    let (fresh, n) := orderStepsPlaced (r.fresh.map fun st => (new st).getD st)
+    if n == fresh.length then some { r with fresh } else none
+
+theorem factDefs_same {r r' : TermSteps} (h : factDefs r = some r') :
+    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  unfold factDefs at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h <;> cases h
+    exact ⟨rfl, rfl⟩
+
+/-- The steps `r`, before them those with the definitions of the facts (`factDefs`) if `facts`. -/
+def defChoices (facts : Bool) (r : TermSteps) : List TermSteps :=
+  (if facts then (factDefs r).toList else []) ++ [r]
+
+theorem defChoices_same {facts : Bool} {r r' : TermSteps} (h : r' ∈ defChoices facts r) :
+    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  rcases List.mem_append.mp h with h | h
+  · split at h
+    · exact factDefs_same (Option.mem_toList.mp h)
+    · cases h
+  · cases List.mem_singleton.mp h
+    exact ⟨rfl, rfl⟩
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
@@ -543,7 +597,9 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls R r ((Link.choose certificate checked R r).withQueryInsts R) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
-    | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
+    | some Q => let r := r.answering Q.ans
+      -- (every construction of the other quotients has a class, which `builtX` reads without these)
+      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' =>
         let qs := quotClasses R r' L Q es
         let ns := nestClasses R r' L Q es
         let Bs := quotBuilts R r' L Q es

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.BuiltCalls
+public import Inox.Certify.BuiltNest
 public import Inox.Certify.CallLink
 public import Inox.Certify.NestLink
 public import Inox.Certify.PartLink
@@ -268,6 +269,59 @@ theorem nestX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     · intro _ h; cases h
     · exact inv_nestCallsWith hty hok (fun q hq => (hns q hq).1) hvars' hsat.1 hM.1.1 hM.1.2.1 (defCases_ok hsat) _
 
+/-- The equations of the calls on constructions that have classes (`nestBuiltX`) hold, and the calls in the bodies
+at these have values, where the functions `Bs` read the quotients `qs`. -/
+theorem nestBuiltX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
+    {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
+    ClausesHold R r L qs ns Bs ps (nestBuiltX r ns Bs) (nestVals r ns Bs) := by
+  intro _ O G _ vs' bs hO a2 a3 a4 a5 a6 hvs hok hns hBs a10 a11 a12 hbs hvars a13 a14 hS hP M hM hsat hctx hR J hJ
+  have hn := eval_normSel hctx hty
+  have hvars' : ∀ q ∈ qs, ∀ x,
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
+        some (.ADTType q.d []) →
+      ∃ v, lookup_var (env_vars (.Env [] bs)) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
+        ClassOf G O (linkProgram R r L) (dataOf r) q v v := fun q hq x hx => by
+    obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
+    exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
+  have hJ' : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (leastGuards J) :=
+    fun q hq => hJ q (List.mem_of_mem_filter hq)
+  have hX : ∀ c ∈ nestBuiltX r ns Bs J, __smtx_model_eval M c = .Boolean true := by
+    intro c hc
+    unfold nestBuiltX at hc
+    split at hc
+    · cases hc
+    dsimp only at hc
+    split at hc
+    · cases hc
+    have hX := nestBuiltWith_hold (env := .Env [] bs) (ts := stepSubterms r) hO hty hS hP (hBs hS hP) hB hok
+      (fun q hq => (hns q hq).2) hvars' hsat.1 hM.1.1 hM.1.2.1 (norm := normCall (Inox.Rules.pathsI r))
+      (fun _ => Inox.Rules.called_map hn) hJ'
+    rcases List.mem_append.mp hc with hc | hc
+    · exact hX c hc
+    rcases List.mem_append.mp hc with hc | hc
+    · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
+      exact (eval_normConcl hn u).trans (hX u hu)
+    · obtain ⟨p, hp, hc⟩ := List.mem_filterMap.mp hc
+      dsimp only at hc
+      split at hc <;> cases hc
+      have := stepDefs_hold hsat p hp
+      simp only [__smtx_model_eval, hn] at this ⊢
+      exact this
+  refine ⟨hX, ?_⟩
+  unfold nestVals
+  split
+  · exact fun _ h => by cases h
+  dsimp only
+  split
+  · exact fun _ h => by cases h
+  refine inv_stepCallsLike hty hctx fun a ha => nestBodyCalls_called (env := .Env [] bs) hO hty hS hP
+    (hBs hS hP) hB hok (fun q hq => (hns q hq).2) hvars' hsat.1 hM.1.1 hM.1.2.1
+    (fun _ => Inox.Rules.called_map hn) hJ' (unitsOf_true (fun c hc => ?_) 4) a (List.mem_eraseDups.mp ha)
+  rcases List.mem_append.mp hc with hc | hc
+  · exact ((quotX_clausesHold (ns := ns) (ps := []) hty hB) hO a2 a3 a4 a5 a6 hvs hok hns hBs a10 a11 a12 hbs hvars (fun _ _ _ h => by cases h)
+      a14 hS hP M hM hsat hctx hR J hJ).1 c (List.mem_append_right _ hc)
+  · exact hX c hc
+
 /-- The values of the selections from the constant maps of the query (`constSelects`), given the calls
 that have values, where the graph of the link answers their functions so (`constAnswersB`). -/
 def constX (R : InputRead) (r : TermSteps) (L : Link) : OfCalls SmtTerm :=
@@ -298,7 +352,7 @@ theorem constX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {
       hJ hcst) _ c hc
 
 /-- The clauses that the steps of `r` may use of the quotients `qs`, of which `ns` may hold others, and of
-the functions `Bs`: those of `quotXs`, those of the classes of own representations, those of the typings of
+the functions `Bs`: those of `quotXs`, those of the classes of own representations and of the calls on these, those of the typings of
 sets of quotients, those of the calls whose results are of quotients, and those of the selections from
 constant maps. -/
 def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs ns : List ClassSig) (Bs : List BuiltSig)
@@ -308,15 +362,21 @@ def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs ns : List ClassSig) (Bs
   let Y := setX r (typingSyms r L) (ownSetVars R r L) ps (qs.filter (·.full))
   let Z := callLinkX R r L (qs.filter (·.full))
   let K := constX R r L
-  fun J => X J ++ N J ++ Y ++ Z J ++ K J
+  let B := nestBuiltX r ns Bs
+  fun J =>
+    let X := X J
+    let B := B J
+    X ++ N J ++ Y ++ Z J ++ K J ++ (if B.isEmpty then [] else B ++ nestDefUnits r ns (X ++ B))
 
 /-- The calls of the class functions, of the equivalences and of the functions `Bs` (`quotVs`), with those of
-the classes of own representations. -/
+the classes of own representations, and those in the bodies of `Bs` at these (`nestVals`). -/
 def linkVs (R : InputRead) (r : TermSteps) (L : Link) (qs ns : List ClassSig) (Bs : List BuiltSig) :
     OfCalls (SmtTerm × SmtTerm) :=
   let V := quotVs R r L qs Bs
   let N := nestCalls r qs ns
-  fun J => V J ++ N
+  fun J =>
+    let J1 := V J ++ N
+    J1 ++ nestVals r ns Bs (J ++ J1)
 
 /-- The clauses `linkX` hold, and the calls of the class functions and of the equivalences have values. -/
 theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
@@ -328,8 +388,23 @@ theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
   have c1 := (setX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ).1
   have d1 := (callX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ).1
   have e1 := (constX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ).1
-  exact ⟨fun c hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim
-    (fun hc => (List.mem_append.mp hc).elim (b1 c) (n1 c)) (c1 c)) (d1 c)) (e1 c), inv_append b2 n2⟩
+  have f1 := (nestBuiltX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ).1
+  have g1 := (nestBuiltX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR _
+    (inv_append hJ (inv_append b2 n2))).2
+  refine ⟨fun c hc => ?_, inv_append (inv_append b2 n2) g1⟩
+  simp only [linkX, List.mem_append] at hc
+  rcases hc with ((((hc | hc) | hc) | hc) | hc) | hc
+  · exact b1 c hc
+  · exact n1 c hc
+  · exact c1 c hc
+  · exact d1 c hc
+  · exact e1 c hc
+  split at hc
+  · cases hc
+  rcases List.mem_append.mp hc with hc | hc
+  · exact f1 c hc
+  · exact defUnits_true (eval_normSel hctx hty) (fun p hp => by obtain ⟨t, -, rfl⟩ := List.mem_map.mp hp; rfl)
+      (unitsOf_true (fun u hu => (List.mem_append.mp hu).elim (b1 u) (f1 u)) 4) c hc
 
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
 are congruent**, under what the solver assumes of the quotients, where the interpretations of the
@@ -711,7 +786,7 @@ theorem quotBuilts_interps :
     | nil => rfl
     | cons f fs ih => simp only [lowPath, ih]; rfl
   have h3 : ∀ W, builtReads { R with interps := is } r L Q es W = builtReads R r L Q es W := fun W => by
-    funext xs ks calls
+    funext S' Γ body xs ks calls
     simp only [builtReads, h2, hl]
   have h4 : ({ R with interps := is } : InputRead).reached = R.reached := by
     simp only [InputRead.reached, final_interps]
