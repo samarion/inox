@@ -117,12 +117,13 @@ theorem allInterps_merges (hi : Re.interps = allInterps C R0 Re) :
 
 /-! ## The uninterpreted functions of the input -/
 
-/-- The interpretations of an input are of the types that it declares for its uninterpreted functions. -/
+/-- The interpretations of an input are of the types that it declares for its uninterpreted functions,
+at type arguments of declared types. -/
 def InterpsDeclared (R0 : InputRead) : Prop :=
   ∀ f tps ps pts r b, Interpretation.Interpretation f tps ps pts r b ∈ R0.interps →
     ∃ tparams T, (f, tparams, T) ∈ R0.unintTys ∧ tparams.length = tps.length ∧
       erase_all pts = erase_all (paramTysOf (tyAt (tparams.zip tps) T)) ∧
-      erase r = erase (resTyOf (tyAt (tparams.zip tps) T))
+      erase r = erase (resTyOf (tyAt (tparams.zip tps) T)) ∧ declared_types R0.sorts tps = true
 
 /-- The uninterpreted functions of the input have no type parameters, are of types of functions, dependent or not, of its
 sorts, and are in the coverage, where they are total. -/
@@ -170,7 +171,7 @@ theorem unintDecl_of {C : Coverage} {R0 : InputRead} (hat : unintsAtCheck C R0 =
   obtain ⟨g, us', ps, pts, r, body, hl, e1, e2⟩ := hi
   obtain ⟨hm, _, _, _, _, he⟩ := Inox.Joined.lookup_interpretation_mem hl
   cases he
-  obtain ⟨tparams, T, hT, hlen, e3, e4⟩ := hid _ _ _ _ _ _ hm
+  obtain ⟨tparams, T, hT, hlen, e3, e4, -⟩ := hid _ _ _ _ _ _ hm
   obtain ⟨rfl, -, hu, _, _, he, rfl, rfl, hts, hu', hd, hen, htot⟩ := unintDeclCheck_spec h hT
   have hus : us = [] := by
     cases us with
@@ -195,7 +196,7 @@ theorem unintDecl_of {C : Coverage} {R0 : InputRead} (hat : unintsAtCheck C R0 =
       · next xs' T' hT' =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
         have h0 := (unintDeclCheck_spec h (unintTyAt_mem hT')).1
-        exact unintTParams_ne_nil hx (hg.1.1.1.1 ▸ h0)
+        exact unintTParams_ne_nil hx (hg.1.1.1.1.1 ▸ h0)
       · cases hg
   rw [hx] at hck
   simp only [hu, Bool.and_eq_true] at hck
@@ -243,7 +244,7 @@ theorem interped_in {C : Coverage} {R0 : InputRead} (h : unintDeclCheck C R0 = t
   obtain ⟨rfl, T0, hT, -, rfl, rfl, is, ks, k, hu⟩ := inSigs_mem hm
   obtain ⟨ps, pts, r, b, gt, hl, hids, hgt, hp, hty, -⟩ := hE f is ks k hu _ hT
   have hids := ids_fit_erase hids
-  obtain ⟨tparams, T, hT', hlen, e3, e4⟩ := hid _ _ _ _ _ _ (Inox.Joined.lookup_interpretation_mem hl).1
+  obtain ⟨tparams, T, hT', hlen, e3, e4, -⟩ := hid _ _ _ _ _ _ (Inox.Joined.lookup_interpretation_mem hl).1
   obtain ⟨rfl, -, hT2, -⟩ := unintDeclCheck_spec h hT'
   rw [hT] at hT2
   cases hT2

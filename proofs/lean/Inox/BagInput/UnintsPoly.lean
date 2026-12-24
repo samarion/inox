@@ -122,6 +122,17 @@ theorem erase_substPs (hσ : ∀ a, (σ.lookup a).map erase = ctx_type s a) : �
 end
 end
 
+theorem zip_lookup_erase_all : ∀ (xs : List Id) (us : List Ty) (a : Id),
+    ((xs.zip us).lookup a).map erase = ctx_type (zip_params xs (erase_all us)) a
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | x :: xs, u :: us, a => by
+    simp only [List.zip_cons_cons, List.lookup, erase_all, zip_params, ctx_type]
+    by_cases h : a = x
+    · subst h; simp
+    · have : (a == x) = false := by simpa using h
+      simp only [this, h, ↓reduceDIte, zip_lookup_erase_all xs us a]
+
 theorem lookup_zip_mem : ∀ {xs : List Id} {us : List Ty} {a : Id} {v : Ty}, (xs.zip us).lookup a = some v → v ∈ us
   | [], _, _, _, h => by simp at h
   | _ :: _, [], _, _, h => by simp at h
@@ -277,7 +288,7 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
   on_goal 2 => cases hgc
   next xs' T hT =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, hG.elems] at hgc
-  obtain ⟨⟨⟨⟨hxx, hA⟩, hbp⟩, hbr⟩, hgc⟩ := hgc
+  obtain ⟨⟨⟨⟨⟨hxx, hA⟩, -⟩, hbp⟩, hbr⟩, hgc⟩ := hgc
   subst xs'
   rw [show C.sig.sig.unint f js = some (ks0, k0) from hG.unint] at hgc
   split at hgc

@@ -288,7 +288,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
-  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco
+  have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hid hit hP hco
   have hG : exactFns C ≠ [] → exactFnsCheck C = true := fun hx => by
     simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
     exact hxl.1
@@ -311,7 +311,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hEx hk hkS hY
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk hY hW) hW hm hit hP hco) vs' hs1
+        how hel hf hEx hk hY hW) hW hm hid hit hP hco) vs' hs1
 
 end
 

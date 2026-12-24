@@ -101,7 +101,8 @@ to the encoded input (merges, `walk` and `drop`) are others, and the signature i
 def unintGenCheck (C : Coverage) (R0 : InputRead) (f : Id) (xs : List Id) : Bool :=
   polyOk C && (C.plain.sig.merge.all fun m => m.2 != f) && (C.plain.sig.drop.all fun d => d.1 != f && d.2 != f) &&
   match unintTyAt R0 f with
-  | some (xs', T) => decide (xs' = xs) && isArrow T && bagsInL C xs (erase_all (paramTysOf T)) &&
+  | some (xs', T) => decide (xs' = xs) && isArrow T && declared_type R0.sorts (erase T) &&
+      bagsInL C xs (erase_all (paramTysOf T)) &&
       bagsIn C xs (erase (resTyOf T)) &&
       match tparamElems C xs with
       | some js => match C.sig.sig.unint f js, pkinds C [] (erase_all (paramTysOf T)), pkind C [] (erase (resTyOf T)) with

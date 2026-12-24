@@ -202,7 +202,7 @@ theorem sigAgree_of_declared {O : Oracle} {C : Coverage} {R0 : InputRead} (hud :
   | cons => simp at hl
   | nil =>
     obtain ⟨ps, pts, r, b, hi⟩ := hit.2.1 f' T hm
-    obtain ⟨tparams', T', hm', hlen, e1, e2⟩ := hid _ _ _ _ _ _ hi
+    obtain ⟨tparams', T', hm', hlen, e1, e2, -⟩ := hid _ _ _ _ _ _ hi
     obtain ⟨rfl, -, hu', -⟩ := unintDeclCheck_spec hud hm'
     rw [hu] at hu'
     cases hu'
