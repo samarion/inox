@@ -168,17 +168,16 @@ def varsContracts (certificate : Logos.Sexp) (R0 Re : InputRead) : List Contract
     Re.contracts.filter (keepContract C R0 Re (some (resultBaseCheck C (dataSorts C R0.program Re.program))))
   | none => Re.contracts
 
-/-- The encoded input where the interpretations of uninterpreted functions are those of merges. -/
-theorem interpsPure_encoded (certificate : Logos.Sexp) (R0 Re : InputRead) :
-    InterpsPure ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program := by
+/-- The interpretations of an input that are those of merges have pure bodies. -/
+theorem interpsPure_of_merges {wide : Ty → Bool} {R : InputRead} {is : List Interpretation}
+    (h : MergeTyped.mergesOnlyCheck wide R is = true) :
+    InterpsPure ({ R with interps := is } : InputRead).program := by
   intro f us qs pts r body hm
-  change _ ∈ encodedInterps certificate R0 Re at hm
-  unfold encodedInterps at hm
-  split at hm
-  · have h := pure_mergeInterps hm (ss := Re.sorts)
-      (P := ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program)
-    exact ⟨h.1, fun hl => absurd hl h.2⟩
-  · cases hm
+  simp only [MergeTyped.mergesOnlyCheck, MergeTyped.mergesTypedCheck, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨m, a, c, -, rfl, -⟩ := MergeTyped.mergeInterpOk_spec (h.2 _ hm).1
+  refine ⟨by simp [MergeTyped.mergeBody, pure_expr], fun ⟨_, _, _, _, _, _, hl⟩ => ?_⟩
+  have h := noLam_sound hl 3
+  cases h
 
 /-! ## The types of the uninterpreted functions -/
 

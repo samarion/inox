@@ -2138,6 +2138,31 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         · rw [at'] at h; cases h
         · rw [at'] at h; simp only [h]
 
+  | @drop cl Γ d i T e e' hS hT0 ht hpf he ih =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bm := back_of hB hSo hF hasms hA he hE ((ih rfl).1 _ _ hE fuel hfn)
+    rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hR⟩
+    · exact e2
+    · simp [fevalA, feval_listA, e1] at hv'
+    · exact e2
+    exfalso
+    have eT := ht O hB.sound T0 _ _ hE.1.weak
+    obtain ⟨v'', F, -, hF⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
+    have m1 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel F) e' env'
+    rw [e1] at m1
+    have e1' : fevalA A' noGraph O P (max fuel F) env' e' = .Ok v' := by
+      rcases m1 with h | h
+      · cases h
+      · exact h
+    have hmo := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel F) (.UninterpretedCall d [T] [e']) env'
+    rw [hF _ (Int.le_max_right _ _) A' env' [T] [e'] eT (by simp only [feval_listA, e1'])] at hmo
+    rw [hv'] at hmo
+    rcases hmo with h | h <;> cases h
   | @mapMergeOp cl Γ kk kv m m' a a' b b' hm ha hb ihm iha ihb =>
     intro hcl
     subst hcl

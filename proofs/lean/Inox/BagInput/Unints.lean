@@ -115,7 +115,7 @@ noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option In
   match lookup_interpretation R0.interps f [], unintTyOf R0 f with
   | .Ok (.Interpretation _ _ ps _ _ b), some T =>
     some (.Interpretation f [] ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T)))
-      (enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
+      (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
   | _, _ => none
 
 /-- The interpretations of the uninterpreted functions of the coverage in the encoded input. -/
@@ -166,13 +166,14 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
       obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hE
       have hF := hFA _ hgt
       have he := enc_encodes_ctx hF hty hg hbo
+      replace he := encLamBody_encodes hF hty hg he
       rw [pkind_kind C _ _ hk] at he
       have hΓ : ctxKinds (K_of C) (interpCtx T ps) = fun x => (ps.zip ks).lookup x := by
         funext x
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
       refine ⟨teOf C, ps, b,
-        enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
+        encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
         hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T))) _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl

@@ -6,6 +6,7 @@ public import Inox.BagInput.UnintInterps
 public import Inox.BagInput.VarSolution
 public import Inox.BagInput.ArgSorts
 public import Inox.Joined.ProgramLams
+public import Inox.BagInput.DropOnlyOf
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -34,45 +35,75 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined In
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-/-- The evaluation of a merge of variables comes to no lambdas. -/
-theorem not_lamIn_mapMerge {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {σ Γ Δ : List (Id × Ty)} {x y z : Id} {ps : List Param} {b : Expr} :
-    ¬ LamIn P GT σ Γ (.MapMerge (.Variable x) (.Variable y) (.Variable z)) Δ ps b := by
-  intro h
-  cases h with
-  | kid ha h =>
-    simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at ha
-    rcases ha with rfl | rfl | rfl <;>
-      (cases h with | kid ha _ => simp [valKids] at ha)
+/-- Whether an expression has no lambdas that its evaluation may come to, to a depth. -/
+def noLam : Nat → Expr → Bool
+  | 0, _ => false
+  | _ + 1, .Lambda _ _ => false
+  | n + 1, .Let _ a c => noLam n a && noLam n c
+  | n + 1, e => (valKids e).all (noLam n)
 
-/-- The interpretations of merges have pure bodies, without lambdas. -/
-theorem pure_mergeInterps {S : CSig} {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
-    (hm : Interpretation.Interpretation f us qs pts r body ∈ mergeInterps S Re) {ss : List ADTSort} {P : Program} :
+/-- The evaluation of an expression of `noLam` comes to no lambdas. -/
+theorem noLam_sound {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)}
+    {e : Expr} {ps : List Param} {b : Expr} (h : LamIn P GT σ Γ e Δ ps b) : ∀ n, noLam n e = false := by
+  induction h with
+  | lam => intro n; cases n <;> rfl
+  | @kid Γ Δ e a ps b ha _ ih =>
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      have : (valKids e).all (noLam n) = false :=
+        Bool.eq_false_iff.2 fun h => by rw [List.all_eq_true.1 h a ha] at ih; exact absurd (ih n) (by simp)
+      cases e <;> first | exact this | simp [valKids] at ha
+  | letV _ _ ih => intro n; cases n with | zero => rfl | succ n => simp only [noLam, ih n, Bool.and_false]
+  | letA _ ih => intro n; cases n with | zero => rfl | succ n => simp only [noLam, ih n, Bool.false_and]
+
+/-- The interpretations that the checker adds, of merges and of the functions that drop keys of multiplicity 0,
+have pure bodies, without lambdas, at declared types. -/
+theorem pure_addedInterps {N : Inox.Bags.Names} {S : CSig} {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty}
+    {r : Ty} {body : Expr} (hm : Interpretation.Interpretation f us qs pts r body ∈ addedInterps N S Re)
+    {ss : List ADTSort} (hd : declared_types ss us = true) {P : Program} :
     pure_expr ss body = true ∧ ¬ ∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b := by
-  unfold mergeInterps at hm
-  split at hm
-  · split at hm
-    · obtain ⟨tps, -, he⟩ := List.mem_map.1 hm
-      cases he
-      exact ⟨by simp [pure_expr], fun ⟨_, _, _, _, _, _, hl⟩ => not_lamIn_mapMerge hl⟩
+  have key : ∀ {body : Expr}, noLam 9 body = true → ¬ ∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b :=
+    fun h ⟨_, _, _, _, _, _, hl⟩ => by rw [noLam_sound hl 9] at h; cases h
+  rcases List.mem_append.1 hm with hm | hm
+  · unfold mergeInterps at hm
+    split at hm
+    · split at hm
+      · obtain ⟨tps, -, he⟩ := List.mem_map.1 hm
+        cases he
+        exact ⟨by simp [pure_expr], key rfl⟩
+      · cases hm
     · cases hm
-  · cases hm
+  · unfold dropInterpsOf at hm
+    split at hm
+    · simp only [Inox.Bags.dropInterps, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at hm
+      obtain ⟨T, -, e | e⟩ := hm <;>
+        simp only [Inox.Bags.walkInterp, Inox.Bags.dropInterp, Interpretation.Interpretation.injEq] at e <;>
+        obtain ⟨-, rfl, -, -, -, rfl⟩ := e
+      · exact ⟨by simp [Inox.Bags.walkBody, pure_expr, pure_exprs, hd], key rfl⟩
+      · exact ⟨by simp [Inox.Bags.dropBody, pure_expr, pure_exprs, hd], key rfl⟩
+    · cases hm
 
-/-- **The interpretations of the encoded input have pure bodies** (`InterpsPure`): those of merges
-are merges of their parameters, and the others are encodings of the pure bodies of the
+/-- **The interpretations of the encoded input have pure bodies** (`InterpsPure`): those that
+the checker adds are, and the others are encodings of the pure bodies of the
 interpretations of the input (`InterpsEncodable`), with parameters of encodings of declared types. -/
 theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hE : InterpsEncodable C R0)
-    (h : unintDeclCheck C R0 = true) : InterpsPure Re.program := by
+    (h : unintDeclCheck C R0 = true) (hmc : mergeSigsCheck C Re = true) : InterpsPure Re.program := by
   have hF := progFit_of hb hpf hef
   intro f us qs pts r body hm
   change _ ∈ Re.interps at hm
   rw [hi, allInterps] at hm
   rcases List.mem_append.1 hm with hm | hm
-  · have h := pure_mergeInterps hm (ss := pSs Re.program) (P := Re.program)
+  · have hd : declared_types (pSs Re.program) us = true := by
+      have := List.all_eq_true.1 hmc _ hm
+      simp only [Bool.and_eq_true] at this
+      exact this.1.1.2
+    have h := pure_addedInterps hm hd (P := Re.program)
     exact ⟨h.1, fun hl => absurd hl h.2⟩
   · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
     obtain ⟨rfl, rfl, T, k, us0, pts0, r0, b, hT, hl, rfl, rfl, rfl⟩ := encInterp_spec he
@@ -85,11 +116,14 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     have hds : declared_types R0.sorts ts0 = true := by
       simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
     simp only [interpCtx, hts]
-    refine ⟨pure_enc (sub := []) hF.declEnc (fun t ht => declared_erase _ _ ht)
-        (fun x u h => by simp [ctx_type] at h)
+    refine ⟨pure_encLamBody hF.declEnc (fun t ht => declared_erase _ _ ht)
         (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
-          (fun x u h => by simp [ctx_type] at h) hc he hT) _ _
-        (ctxDeclared_zip hds) hp, fun _ => ?_⟩
+          (fun x u h => by simp [ctx_type] at h) hc he hT) (ctxDeclared_zip hds) hp
+        (pure_enc (sub := []) hF.declEnc (fun t ht => declared_erase _ _ ht)
+          (fun x u h => by simp [ctx_type] at h)
+          (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
+            (fun x u h => by simp [ctx_type] at h) hc he hT) _ _
+          (ctxDeclared_zip hds) hp), fun _ => ?_⟩
     have := hF.declEnc _ hd
     simp only [encTy, declared_type, Bool.and_eq_true] at this
     rw [erase_all_enc, hts']
@@ -187,7 +221,7 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
     have h := hif
     simp only [instsFitCheck, Bool.and_eq_true] at h
     exact h.1.2
-  exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hud, hud,
+  exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hud hmc, hud,
     fun _ => instsHold_of_rel (interped_in hud hid hEn),
     fun _ => instsHold_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF)⟩
 
@@ -248,7 +282,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (within_of_rel (interped_in hud hid hEn) hli)
     (within_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF) hle) hli hle hlq hlt
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO (hTW _) hok h hi' hc hfc
-    hfd hfit hvl hpl har hdc hUD hIF hb hpf hef
+    hfd hfit hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
+    (fun _ _ _ => rfl) hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL hgt
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)

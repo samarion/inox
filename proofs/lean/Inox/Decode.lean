@@ -256,7 +256,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
   induction h1
   case uninterp hf _ hnb _ _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
-    cases h2 <;> (try (cases hE; done))
+    cases h2 <;> (try (cases hE; done)) <;> (try (cases hu2; done))
     case uninterp =>
       simp only [Expr.UninterpretedCall.injEq] at hE
       obtain ⟨rfl, ht, rfl⟩ := hE

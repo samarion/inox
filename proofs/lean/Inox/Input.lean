@@ -361,7 +361,7 @@ def CSig.low (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty))
 /-- The signature `CSig.low`, without quantifiers over the types of elements, for the invariants of sorts and
 the predicates of the types of their fields: whether a value is of its type depends on their truth. -/
 def CSig.bare (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty)) : CSig :=
-  { S.low fs gs with elems := S.elems.map fun e => (e.1, e.2.1, false) }
+  { S.low fs gs with elems := S.elems.map fun e => (e.1, e.2.1, false), drop := none, dropTys := [] }
 
 /-- What `covers_encoded` is about for a certificate: the names of the encoder, the signature
 of the input, its functions with their type parameters, their parameters and their bodies in the

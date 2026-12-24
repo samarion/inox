@@ -252,10 +252,10 @@ input `Re` (`Inox.BagInput.solution_encoded`). -/
 def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   (coverageOf certificate R0 Re).isSome
 
-/-- The interpretations of the encoded input that the solution of `check` is of (`mergeInterps`). -/
+/-- The interpretations of the encoded input that the solution of `check` is of (`addedInterps`). -/
 def encodedInterps (certificate : Logos.Sexp) (R0 Re : InputRead) : List Interpretation :=
   match coverageOf certificate R0 Re with
-  | some (_, C) => mergeInterps C.plain.sig Re
+  | some (_, C) => addedInterps C.names C.plain.sig Re
   | none => []
 
 /-- `checkAt` doesn't read the interpretations of the encoded input. -/

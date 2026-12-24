@@ -647,7 +647,9 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
           (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
-    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p') :
+    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p')
+    (hd : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true → HasDrop N walk d T P ∧
+      closedTy T = true ∧ erase T = T) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 ∧
       ∀ T k, ElemOf S N oks F T0 κ T k → erase T = T → Inox.Encoded.noBag N T = true →
         ∀ n, Fixed O P (encTy N T) n := by
@@ -744,6 +746,7 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     (⟨m1.fixed hO fun v hv => (alike h he hn n).wfS [] v hv,
       m2.fixed hO fun v hv => (alike h he hn n).wfP [] v hv⟩ : Fixed O Ps T n ∧ Fixed O P (encTy N T) n)
   refine ⟨{ core with
+    drop := hd
     refined := fun _ _ _ _ _ _ h => (hr _ _ _ _ _ _ h).elim
     typed := fun i hi =>
       let h := fixed (hq i hi).1 (erased i) (noBag i)
@@ -794,9 +797,11 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
           (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
-    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p') :
+    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p')
+    (hd : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true → HasDrop N walk d T P ∧
+      closedTy T = true ∧ erase T = T) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC h0 cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC h0 cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr hd).1
 
 end
 

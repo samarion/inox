@@ -206,7 +206,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
             ((genericB_interps _ _).trans (linkedWhy_generic h))
             (sigsFitB_ok hsig)
           linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h _ hit'
-            (keepsAdmitted_of_lists hO hTW hLL hG hcl (Inox.BagInput.interpsPure_encoded _ _ _))) vs hs
+            (keepsAdmitted_of_lists hO hTW hLL hG hcl (Inox.BagInput.interpsPure_of_merges hty'))) vs hs
     · simp at h
   · simp at h
 

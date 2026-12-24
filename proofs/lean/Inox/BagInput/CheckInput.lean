@@ -98,7 +98,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     simp only [coverCheck, typedVars_interps, h, h']
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g { R0 with interps := is } Re Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
-    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
+    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, lamDropCheck, t]
   have hp : ∀ g Gi Ge Le Cp, lamsPolyCheck C g { R0 with interps := is } Re Gi Ge Le Cp =
       lamsPolyCheck C g R0 Re Gi Ge Le Cp := fun _ _ _ _ _ => by
     simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t]
@@ -204,7 +204,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     simp only [coverCheck, typedVars_interps, h, h', hb', unintsOk]
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g R0 { Re with interps := js } Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
-    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
+    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, lamDropCheck, t]
   have hp : ∀ g Gi Ge Le Cp, lamsPolyCheck C g R0 { Re with interps := js } Gi Ge Le Cp =
       lamsPolyCheck C g R0 Re Gi Ge Le Cp := fun _ _ _ _ _ => by
     simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t]
@@ -301,7 +301,7 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
   split at hcc
   · next L C hC =>
     have hi : ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).interps =
-        mergeInterps C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
+        addedInterps C.names C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
       simp only [encodedInterps, hC]
       rfl
     obtain ⟨hok, h⟩ := coverageOf_sound hC
@@ -368,7 +368,7 @@ theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
 
 /-- The encoded input `Re` with the interpretations of merges of maps of the coverage `C`. -/
 def withMerges (C : Coverage) (Re : InputRead) : InputRead :=
-  { Re with interps := mergeInterps C.plain.sig Re }
+  { Re with interps := addedInterps C.names C.plain.sig Re }
 
 /-- The lambdas of the input `R`, with the variables that they may capture. -/
 def lamEntries (R : InputRead) : List LamEntry := (inputLams R).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)
