@@ -463,7 +463,7 @@ theorem fn_refEnc {a : Bool} {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' :
         simpa only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO] using (tupleV_iff hO hT).1 tv)
       rw [has_type_vars hO hT (erase_erase u) Ps [] vars]
       simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO] using this
-    have cg := congr_fwd_of hB hSo hF htot hR hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
+    have cg := congr_fwd_of hB hSo hF htot hR (eqs_of_notBoth (h.asm.imp id And.left)) hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
       (h.asm.imp id fun ⟨hft, he⟩ vs tv => terminates_at hO hT hft hterm
         ((tupleV_iff hO hT).2 ((he vars vs).1 tv)))
     refine hT.detC _ _ (FnTyping.fn_typed hO hT hs hF' ((apply_alike_ad hR hK ha hr).tidy htf.results) ?_ cg ?_ hf)
@@ -526,7 +526,7 @@ theorem pi_refEnc {a : Bool} {Γ : List (Id × Kind)} {ps ps' : List Param} {u u
         simpa only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO] using (tupleV_iff hO hT).1 tv)
       rw [has_type_vars hO hT (erase_erase u) Ps [] vars]
       simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO] using this
-    have cg := congr_fwd_of hB hSo hF htot hR hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
+    have cg := congr_fwd_of hB hSo hF htot hR (eqs_of_notBoth (h.asm.imp id And.left)) hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
       (h.asm.imp id fun ⟨hft, himp⟩ vs tv => pi_terminates_at hO hT hft hterm ((himp vars vs).1 tv))
     refine hT.detC _ _ (FnTyping.pi_fn_typed hO hT hs hF' ((apply_alike_ad hR hK ha hr).tidy htf.pi_results) ?_
       cg ?_ hf)
@@ -567,7 +567,7 @@ theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   obtain ⟨ws', hw, hwe⟩ := relE_tuple hr.1
   rw [← apply_with_answer'] at e
   obtain ⟨m, r, e1⟩ := apply_backE hB hSo hF htot hR hg hge hw hwe hT.consistentC (.inl hA) e
-  obtain ⟨m', x', x2, hx, hxe, e2⟩ := apply_fwdE hB hSo hF htot hR hFt hg hge hw hwe hT.consistentC e1
+  obtain ⟨m', x', x2, hx, hxe, e2⟩ := apply_fwdE hB hSo hF htot hR (fun h _ => by simp [hA] at h) hFt hg hge hw hwe hT.consistentC e1
   have e3 := e2 (max m' n) (Int.le_max_left _ _)
   have e4 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right m' n) _ _).ok e
   rw [e3] at e4

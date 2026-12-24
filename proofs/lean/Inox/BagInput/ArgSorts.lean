@@ -101,8 +101,8 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have h0 := h
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
-  have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 i, elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the types of functions, with the derivations of their types
   obtain ⟨X, hX⟩ : ∃ X : Ty → Kind → Prop, X = Owns (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls)
@@ -175,7 +175,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   refine ⟨hres, posTy_same hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
     (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm
     (hDS.mono_erased fun t k hb _ => .base hb.1 hb.2) (.sort hd) (by simp only [erase, hea]),
-    sorts_sameAns hB.toBaseCore hB.noEqs hDS (fun t k hb ht => ?_) s args k hd⟩
+    sorts_sameAns hB.toBaseCore (fun _ => rfl) hDS (fun t k hb ht => ?_) s args k hd⟩
   have := (fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
     (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3
     (fun t k h ht => by rw [r0]; exact hp t k (.base h trivial) ht)

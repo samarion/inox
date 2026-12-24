@@ -66,8 +66,15 @@ theorem mem_of_lookup_some {α β : Type} [BEq α] [LawfulBEq α] {a : α} {b : 
       rw [List.lookup_cons, hb] at h
       exact List.mem_cons_of_mem _ (mem_of_lookup_some h)
 
-/-- Whether the element `i` of `sigOf C` is first-order (`Sig.foElem`): those past the coverage are. -/
+/-- Whether the element `i` of `sigOf C` may be first-order (`Sig.foElem`): any past the coverage. -/
 def foAt (C : Coverage) (i : Nat) : Bool := if i < top C then C.sig.sig.foElem i else true
+
+theorem foAt_of {C : Coverage} {i : Nat} (h : (sigOf C).foElem i = true) : foAt C i = true := by
+  unfold foAt
+  split
+  · rename_i hl
+    rwa [sigOf_foElem_lt hl] at h
+  · rfl
 
 /-- The sorts of the coverage. -/
 def inOkS (C : Coverage) : List Id := C.sig.sorts.map (·.1)
@@ -162,7 +169,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
     simp only [tyOkS, Bool.and_eq_true]
     refine ⟨ih he, ?_⟩
     have := (hel _ hT).2
-    rw [show foAt C _ = true from hk.2, Bool.not_true, Bool.false_or] at this
+    rw [foAt_of hk.2, Bool.not_true, Bool.false_or] at this
     rwa [he] at this
   | set _ _ _ ih =>
     simp only [erase, Ty.SetType.injEq] at he

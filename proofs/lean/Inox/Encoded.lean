@@ -1494,6 +1494,31 @@ theorem QuotEqs.ofNone {O : Oracle} {Ps P : Program} {S : Sig} {D : Kind → Val
   same s hs := absurd (h s) hs
   fuel s hs := absurd (h s) hs
 
+/-- The sorts with an equality compare their values with an equivalence where they compare those of
+a larger relation with one. -/
+theorem QuotEqs.mono {O : Oracle} {Ps P : Program} {S : Sig} {D D' : Kind → Value → Value → Prop}
+    (h : QuotEqs O Ps P S D') (hD : ∀ s, S.eqs s ≠ none → ∀ a a', D (.adt s) a a' → D' (.adt s) a a') :
+    QuotEqs O Ps P S D where
+  total s hs a a' b b' ha hb := h.total s hs a a' b b' (hD s hs _ _ ha) (hD s hs _ _ hb)
+  refl s hs a a' ha := h.refl s hs a a' (hD s hs _ _ ha)
+  symm s hs a a' b b' ha hb := h.symm s hs a a' b b' (hD s hs _ _ ha) (hD s hs _ _ hb)
+  trans s hs a a' b b' c c' ha hb hc :=
+    h.trans s hs a a' b b' c c' (hD s hs _ _ ha) (hD s hs _ _ hb) (hD s hs _ _ hc)
+  same s hs a a' b b' ha hb := h.same s hs a a' b b' (hD s hs _ _ ha) (hD s hs _ _ hb)
+  fuel s hs B hB hb a a' b b' n r ha hb' := h.fuel s hs B hB hb a a' b b' n r (hD s hs _ _ ha) (hD s hs _ _ hb')
+
+/-- The sorts with an equality compare their values with an equivalence for a signature with the same
+equalities and with sorts without bags of the other. -/
+theorem QuotEqs.sig {O : Oracle} {Ps P : Program} {S S' : Sig} {D : Kind → Value → Value → Prop}
+    (h : QuotEqs O Ps P S' D) (he : ∀ s, S.eqs s = S'.eqs s) (hn : ∀ B, S.nb B → S'.nb B) :
+    QuotEqs O Ps P S D where
+  total s hs := h.total s (he s ▸ hs)
+  refl s hs := h.refl s (he s ▸ hs)
+  symm s hs := h.symm s (he s ▸ hs)
+  trans s hs := h.trans s (he s ▸ hs)
+  same s hs := h.same s (he s ▸ hs)
+  fuel s hs B hB := h.fuel s (he s ▸ hs) B (hn B hB)
+
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
   | .Program _ _ _ is _ _ =>
@@ -1583,9 +1608,8 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   sortsP : SortsIn S.sorts S.invs P
   /-- The sorts with an equality compare their values with an equivalence, alike in both programs. -/
   quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
-  /-- No sort has an equality: the converse of the encoding, with the same fuel, needs it until it
-  covers them (`Inox/EncodedBack.lean`). -/
-  noEqs : ∀ s, S.eqs s = none
+  /-- The sorts with an equality have no functions in them. -/
+  quotFo : ∀ s, S.eqs s ≠ none → Fo S (.adt s)
   /-- The types of the elements have no type parameters that an environment binds. -/
   closed : ∀ i, O.resolve [] (T0 i) = T0 i
   /-- The extensional equality of the elements is the same in both programs. -/

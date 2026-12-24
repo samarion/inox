@@ -82,9 +82,13 @@ theorem elemsAt_bagOf_or (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u =
       left
       simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
     | none =>
-      right
-      simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
-        Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte, Bool.false_eq_true]
+      cases hf : fnElem C u
+      · right
+        simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
+          Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, hf, Bool.or_false, ↓reduceIte, Bool.false_eq_true]
+      · left
+        simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
+          Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, hf, Bool.or_true, ↓reduceIte]
   · exact .inl (elemsAt_bagOf hel u hu hok).1
 
 /-- The elements of bags of types that don't mention `xs` don't mention them. -/
@@ -507,20 +511,25 @@ end
 theorem okTy_subst (hel : elemsOk C.plain = true) {xs : List Id} {us : List Ty} {T : Ty}
     (hB : BagsAt C xs T) (hT : okTy C T = true) (hu : ∀ u ∈ us, okTy C u = true) :
     okTy C (erase (subst_type (zip_params xs us) T)) = true := by
+  have hbf := bagsFo_erase _ (bagsFo_subst (C := C) (xs := xs) (us := us) (fun x u h => by
+    have := hu u (ctx_type_zip_mem_of h)
+    refine ⟨fnTy_okTy this, ?_⟩
+    simp only [okTy, Bool.and_eq_true] at this
+    exact this.2) T (by simp only [okTy, Bool.and_eq_true] at hT; exact hT.2))
   simp only [okTy, Bool.and_eq_true] at hT ⊢
-  refine ⟨noBag_erase _ _ (noBag_subst (fun x u h => ?_) T hT.1), ?_⟩
+  refine ⟨⟨noBag_erase _ _ (noBag_subst (fun x u h => ?_) T hT.1.1), ?_⟩, hbf⟩
   · have := hu u (ctx_type_zip_mem_of h)
     simp only [okTy, Bool.and_eq_true] at this
-    exact this.1
+    exact this.1.1
   · rw [kindOf_erase, ← kindOf_K, kindOf_subst hel xs us T hB]
-    refine foKind_ksub (fun _ => rfl) (fun a => ?_) _ (by rw [kindOf_K]; exact hT.2)
+    refine foKind_ksub (fun _ => rfl) (fun a => ?_) _ (by rw [kindOf_K]; exact hT.1.2)
     simp only [instSub]
     cases h : ctx_type (zip_params xs us) a with
     | none => rfl
     | some u =>
       have := hu u (ctx_type_zip_mem_of h)
       simp only [okTy, Bool.and_eq_true] at this
-      simp only [kindOf_K]; exact this.2
+      simp only [kindOf_K]; exact this.1.2
 
 /-! ## What the check of functions with type parameters gives -/
 
@@ -1696,7 +1705,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     have hfi : (sigOf C).foElem (instBag C xs us i) = true := by
       unfold instBag
       split
-      · exact foElem_bagOf hel _
+      · exact foElem_bagOf (by rw [erase_erase]; exact fnTy_okTy (hsub i T h))
       · exact hk.2
     rcases hk with ⟨rfl | hk, -⟩
     · exact ⟨.inl rfl, hfi⟩

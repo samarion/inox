@@ -452,7 +452,7 @@ theorem FnDet.applyBack {plainS : Ty → Prop} (hKS : Keeps O Ps plainS) {f f' :
   have hO := hB.sound
   have hT := hB.typing
   rw [h.fn.shape] at hc
-  have hb0 := applyBack_ev hT hR (fun _ _ _ _ h => applyBack_base hB hSo hF hR hFt htot h) hf
+  have hb0 := applyBack_ev hT hR (fun _ _ _ _ hr => applyBack_base hB (eqs_of_notBoth (h.fn.asm.imp id And.left)) hSo hF hR hFt htot hr) hf
   refine ⟨fun vs vs' hv n r e => ?_, fun vs vs' hv n r' e => ?_⟩
   · obtain ⟨⟨xs, hvs, hr⟩, ha⟩ := hv
     obtain ⟨y, e1, hy⟩ := (Inox.QEquiv.apply_rr' hR hT.hopeful_consistentC.1 (P := Ps) (gd := true)
@@ -484,7 +484,7 @@ theorem FnDet.partsBack (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.
     obtain ⟨_, hr0, -⟩ := hf
     obtain ⟨_, _, _, _, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hr0
     exact hAd _ _ _ _ hc
-  · refine congr_back hB hSo hF htot hR hFt hets h.fn.args0 h.det h.fn.sameA h.ansA h.fn.sameR h.ansR hf cl
+  · refine congr_back hB hSo hF htot hR (eqs_of_notBoth (h.fn.asm.imp id And.left)) hFt hets h.fn.args0 h.det h.fn.sameA h.ansA h.fn.sameR h.ansR hf cl
       (h.fn.asm.imp id fun ⟨hft, he⟩ => ⟨hft, ?_⟩) hty cg
     exact terminates_of_results hT h.det fun _ qa hqa vs tv =>
       ht hft qa hqa vs ((he vars vs).1 ((tupleV_iff hO hT).2 tv))
@@ -550,7 +550,7 @@ theorem FnDet.encValues {vars vars' : List Binding} (hΓ : VarsRel O P N R E T0 
     obtain ⟨g', hg, hfe⟩ := hf
     obtain ⟨_, ws', e1, hr', hve⟩ := relE_of_tuple hr
     cases e1
-    obtain ⟨m2, _, x2, -, -, e2⟩ := apply_fwdE hB hSo hF htot hR hFt hg hfe hr' hve h2 e0
+    obtain ⟨m2, _, x2, -, -, e2⟩ := apply_fwdE hB hSo hF htot hR (fun _ hp => by rw [hft] at hp; cases hp) hFt hg hfe hr' hve h2 e0
     have f1 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m2) _ vs').ok (h1.apply_hopeful e)
     have f2 := h2.apply_hopeful (e2 _ (Int.le_max_right n m2))
     rw [f1] at f2

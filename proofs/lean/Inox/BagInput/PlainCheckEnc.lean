@@ -351,13 +351,13 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       | some u =>
         simp only [Option.getD_some]
         have := hel _ (mem_of_lookup_some hl)
-        rwa [show foAt C i = true from hk.2, Bool.not_true, Bool.false_or] at this
+        rwa [foAt_of hk.2, Bool.not_true, Bool.false_or] at this
     · rename_i hlt
       simp only [hlt, ↓reduceIte]
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if okTy C (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if (okTy C (erase (tyOfCode (i - top C))) || fnElem C (erase (tyOfCode (i - top C)))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
       cases u <;> simp only [isTParam, Bool.false_eq_true] at hq
@@ -429,7 +429,7 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if okTy C (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if (okTy C (erase (tyOfCode (i - top C))) || fnElem C (erase (tyOfCode (i - top C)))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
       cases u <;> simp only [isTParam, Bool.false_eq_true] at hq

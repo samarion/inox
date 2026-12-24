@@ -857,7 +857,8 @@ theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg}
   simp only [bag_elem_type] at hb
   show okTy C (erase t) = true
   simp only [okTy, Bool.and_eq_true]
-  exact ⟨noBag_erase _ t hn, by rw [kindOf_erase]; exact foKind_eq_type hgen t hb⟩
+  exact ⟨⟨noBag_erase _ t hn, by rw [kindOf_erase]; exact foKind_eq_type hgen t hb⟩,
+    bagsFo_erase _ (bagsFo_eq_type hgen t hb)⟩
 
 end
 

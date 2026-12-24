@@ -292,7 +292,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
       foKind (foOf C.sig) (C.sig.sig.elemKind i) = true) := fun i => by
     by_cases hi : i < top C
     · have h := sigOf_elemKind_lt hi
-      exact .inr ⟨h, h ▸ sigOf_elemKind_fo hel i⟩
+      exact .inr ⟨h, h ▸ sigOf_elemKind_fo hel (.inl hi)⟩
     · exact .inl (sig_elemKind_ge hi)
   simp only [belowCheck, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hbl
   obtain ⟨⟨⟨⟨hbe, hbr⟩, hbc⟩, hbp⟩, hbf⟩ := hbl
@@ -308,7 +308,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
       · rw [h]; exact hbe i hlt
   have hfe : ∀ i, i < top C → (sigOf C).foElem i = C.sig.noPreds.sig.foElem i := fun i h => sigOf_foElem_lt h
   have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (fe := (sigOf C).foElem) (rf := (sigOf C).refine) hA
-    (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 hB
+    (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (fun _ h => absurd rfl h) hB
   refine ⟨fun s args k hr => invAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0 ?_,
     fun s args tps hl => predsAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (fun k x p p' h => ?_) hfe hc0 hpc0 ?_⟩
   · exact C.invs hok hB hFs hTe hr

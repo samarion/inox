@@ -92,8 +92,10 @@ theorem tuple_sameAns (hO : O.Sound) (hT : O.Answered) {t : Ty} {ts : List Ty} {
 
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-  (ht : S.totalFns = true) (hR : O.Respects) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-include hB hSo hF ht hR hFt
+  (ht : S.totalFns = true) (hR : O.Respects)
+  (h0 : S.asms = true → Inox.AsmConverse.ftOf Ps = .PartialFunctions → ∀ s, S.eqs s = none)
+  (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
+include hB hSo hF ht hR h0 hFt
 
 /-- A function of the input that relates to one of the encoded program has the same values with any answers
 that agree with determination, at arguments that have encodings, where it terminates or bodies have no
@@ -153,10 +155,10 @@ theorem value_results {ts : List Ty} {ks : List Kind} {k : Kind}
   obtain ⟨ws', vs', rfl, hr', -⟩ := relE_of_tuple hr.1
   obtain ⟨y, e1, hy⟩ := (Inox.QEquiv.apply_rr' hR hT.hopeful_consistentC.1 (P := Ps) (gd := true)
     (Inox.Equivalent.eqv_refl f) hvs n).ok (h1.apply_hopeful e)
-  obtain ⟨m, x', -, hx⟩ := (applyBack_base hB hSo hF hR hFt ht hf).hope _ _ hr' _ _ e1
+  obtain ⟨m, x', -, hx⟩ := (applyBack_base hB h0 hSo hF hR hFt ht hf).hope _ _ hr' _ _ e1
   exact ⟨y, x', hy, hx⟩
 
-omit hSo hF ht hR hFt in
+omit hSo hF ht hR h0 hFt in
 /-- Any answers that agree with determination say of the types of arguments what the oracle does, where the
 typing of these is determined. -/
 theorem have_types_det {ts : List Ty} (hdet : TypeDet O Ps (.TupleType ts)) {qa : Question → Bool}
@@ -192,7 +194,7 @@ theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets :
     have val := fun {f f'} (hf : Rel O P N R E T0 S (.fn ks k) f f')
       (ht' : O.function_terminates Ps (.Env [] []) f ts = true) {q1 q2 : Question → Bool}
       (c1 : O.ConsistentC q1) (c2 : O.ConsistentC q2) {n x} (e : apply_with O q1 Ps true n f vs = .Ok x) =>
-      value_answers hB hSo hF ht hR hFt hargs hf tv (hA.imp id fun h => ⟨h, ht'⟩) c1 c2 e
+      value_answers hB hSo hF ht hR h0 hFt hargs hf tv (hA.imp id fun h => ⟨h, ht'⟩) c1 c2 e
     have res := fun {f} (ff : O.function_has_type Ps (.Env [] []) f ts u = true) {n x}
       (e : apply_with O qa1 Ps true n f vs = .Ok x) =>
       (Inox.Joined.fht_with hO hT ff h1 e).2 ((tupleV_iff hO hT).1 tv)
@@ -205,8 +207,8 @@ theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets :
     · obtain ⟨m1, f1⟩ := val hg mg h1 h2 e1
       obtain ⟨m2, f2⟩ := val hh mh h1 h2 e2
       refine .inr ⟨max m1 m2, x, y, f1 _ (Int.le_max_left ..), f2 _ (Int.le_max_right ..), ?_⟩
-      obtain ⟨x1, x', hx, rx⟩ := value_results hB hSo hF ht hR hFt hargs tv hg h1 e1
-      obtain ⟨y1, y', hy, ry⟩ := value_results hB hSo hF ht hR hFt hargs tv hh h1 e2
+      obtain ⟨x1, x', hx, rx⟩ := value_results hB hSo hF ht hR h0 hFt hargs tv hg h1 e1
+      obtain ⟨y1, y', hy, ry⟩ := value_results hB hSo hF ht hR h0 hFt hargs tv hh h1 e2
       have tx := res fg e1
       have ty := res fh e2
       rw [has_type_ev hT hx] at tx
@@ -232,7 +234,7 @@ theorem fn_sameAns {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : e
     (hres : SameAns O Ps P N R E T0 S u k) :
     SameAns O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := fun d => by
   by_cases hd : 0 < d
-  · exact fn_sameAnsAt hB hSo hF ht hR hFt hets hargs hdet hA hd (hres (d - 1))
+  · exact fn_sameAnsAt hB hSo hF ht hR h0 hFt hets hargs hdet hA hd (hres (d - 1))
   · intro _ _ _ _ _ _ _ _ _ _
     rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
 
@@ -317,7 +319,7 @@ theorem congr_back {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : e
     have val := fun {vs} (tv : O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true)
       {q1 q2 : Question → Bool} (c1 : O.ConsistentC q1) (c2 : O.ConsistentC q2) {n x}
       (e : apply_with O q1 Ps true n (.ClosureV ps body (.Env tys vars)) vs = .Ok x) =>
-      value_answers hB hSo hF ht hR hFt hargs hg tv hA c1 c2 e
+      value_answers hB hSo hF ht hR h0 hFt hargs hg tv hA c1 c2 e
     have fwd := fun {vs xs vs'} (tv : O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true)
       (hvx : equiv_values vs xs = true) (hv : Rel O P N R E T0 S (.tuple ks) (.TupleV xs) (.TupleV vs')) {n x}
       (e : apply_with O qa Ps true n (.ClosureV ps body (.Env tys vars)) vs = .Ok x) =>
@@ -328,7 +330,7 @@ theorem congr_back {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : e
         have e1 := e1 m (Int.le_refl m)
         obtain ⟨y, e2, hy⟩ := (Inox.QEquiv.apply_rr' hR hT.respecting (P := Ps) (gd := true)
           (Inox.Equivalent.eqv_refl _) hvx m).ok e1
-        obtain ⟨m2, x', x2, hr, hq, e3⟩ := apply_fwdE hB hSo hF ht hR hFt hg (Inox.Equivalent.eqv_refl _) hv
+        obtain ⟨m2, x', x2, hr, hq, e3⟩ := apply_fwdE hB hSo hF ht hR h0 hFt hg (Inox.Equivalent.eqv_refl _) hv
           (Inox.Equivalent.values_refl' _) hT.consistentC e2
         have ty := (Inox.Joined.fht_with hO hT hty hT.consistentC e1).2 ((tupleV_iff hO hT).1 tv)
         rw [has_type_ev hT hy] at ty
@@ -370,7 +372,7 @@ theorem congr_back {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : e
       exact hs d
   · simp [h3]
 
-omit hB hSo hF ht hR hFt in
+omit hB hSo hF ht hR h0 hFt in
 /-- A closure that checks at a type of functions has the types of its parameters. -/
 theorem closure_params (hO : O.Sound) {L : List LambdaEntry} {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
@@ -432,7 +434,7 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
     rw [has_type_ev hT hy]
     rw [Inox.QEquiv.admissible_ev Ps _ _ hy] at ha
     exact hub y r' hr ha hv
-  have hb0 := applyBack_ev hT hR (fun _ _ _ _ h => applyBack_base hB hSo hF hR hFt ht h) hf
+  have hb0 := applyBack_ev hT hR (fun _ _ _ _ h => applyBack_base hB h0 hSo hF hR hFt ht h) hf
   have hb : FnTyping.ApplyBack O Ps P RA RR f f' := by
     refine ⟨fun vs vs' hv n r e => ?_, fun vs vs' hv n r' e => ?_⟩
     · obtain ⟨⟨xs, hvs, hr⟩, ha⟩ := hv
@@ -454,7 +456,7 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
   have t2 : O.function_terminates Ps (.Env [] []) f ts = true :=
     hT.detC _ _ (FnTyping.function_total_back hO hT hs args hb h2)
   refine FnTyping.fn_typed_back hO hT hs hE hb cl ?_ h1 h2
-    (congr_back hB hSo hF ht hR hFt hets hargs hdet hsa hsq hres hrq hf cl (hA.imp id fun h => ⟨h, t2⟩) t1 cg)
+    (congr_back hB hSo hF ht hR h0 hFt hets hargs hdet hsa hsq hres hrq hf cl (hA.imp id fun h => ⟨h, t2⟩) t1 cg)
   rw [env_types, r0]
   obtain ⟨_, hr0, -⟩ := hf
   obtain ⟨_, _, _, _, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hr0
