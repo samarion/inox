@@ -63,7 +63,7 @@ theorem tysInv_colls {σ : List (Id × Ty)} {tys : List TypeBinding} : TysInv (A
 /-- The closures that evaluation makes are as `Ask.colls` asks. -/
 theorem lamsOk_colls {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
     LamsOk (Ask.colls O P) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ _ =>
-  ⟨.inl colls_fn, trivial⟩
+  .inl trivial
 
 instance : EvalAdmits (Ask.colls O P) P where
   apply _ _ _ _ _ _ := lamsOk_colls.root (.inl colls_fn)

@@ -232,11 +232,11 @@ theorem OpsAgreeAt.unguarded {A : Ask} {P P₁ P₂ : Program} {Q Q' : Expr → 
   assumption_fails _ _ _ _ h1 := by simp [Oracle.unguarded] at h1
 
 /-- The assumptions that evaluation may come to in the program `P` and in the closures that `A`
-asks for are of `Q`. -/
+asks for at types of functions (`CloAsk`) are of `Q`. -/
 structure AsmsIn (A : Ask) (P : Program) (Q : Expr → Prop) : Prop where
   fn : ∀ g nm tparams ids pts r body,
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) → AsmsOk Q body
-  clo : ∀ T ps b env, A T (.ClosureV ps b env) → AsmsOk Q b
+  clo : ∀ Ts U ps b env, CloAsk A Ts U (.ClosureV ps b env) → AsmsOk Q b
 
 /-- What evaluation in `P₁` gives, where evaluation in `P₂` eventually gives it too, is typed in
 `P`. -/
@@ -826,7 +826,7 @@ theorem ev_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionTy
         (ctxV_bind (Ts := erase_all _) hval (by rwa [erase_all_erase_all]) hbs)
         (.bind (by simp [erase_all_len, Inox.Typing.param_ids_length',
             Inox.QEquiv.param_types_length]) hbs fun x hx hxb =>
-          hbd x (by simp [occurs_free, hx, hxb])) hag (hQ.clo _ _ _ _ hA') hne
+          hbd x (by simp [occurs_free, hx, hxb])) hag (hQ.clo _ _ _ _ _ hA') hne
       exact ⟨max N 0 + 1, fun m hm => by
         dsimp only
         rw [apply, apply]
@@ -1492,7 +1492,7 @@ theorem evAgree_upTo [EvalAdmits A P] [DataFree A] (hO₁ : O₁.SoundRest) (h�
 
 /-- Nothing is assumed of the assumptions. -/
 theorem asmsIn_true (A : Ask) (P : Program) : AsmsIn A P (fun _ => True) :=
-  ⟨fun _ _ _ _ _ _ _ _ => asmsOk_true _, fun _ _ _ _ _ => asmsOk_true _⟩
+  ⟨fun _ _ _ _ _ _ _ _ => asmsOk_true _, fun _ _ _ _ _ _ => asmsOk_true _⟩
 
 /-- Agreement below the fuel `n`, of `O₁` against `O₂` with values typed in `P`, and of the
 oracles by which every assumption holds, which evaluate as the unguarded calls of the questions

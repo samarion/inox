@@ -91,7 +91,8 @@ theorem admitsCaptured (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
 /-- What an admitted closure captures is admissible. -/
 theorem admitsCaptured_admissible (hD : DistinctEv O P) : AdmitsCaptured (.admissible O P) O P :=
   ⟨fun hO _ _ h => (tcva_of_admissible hO (askChecked_admissible hD)
-    (askEv_admissible hD) (admissible_of_admitted h)).choose_spec.2, fun _ _ _ _ _ => trivial⟩
+    (askEv_admissible hD) (admissible_of_admitted h)).choose_spec.2, fun {T v} hT h => by
+      cases T <;> cases v <;> first | exact h | exact absurd rfl (hT _ _) | exact opaqueAdmAsk_of h⟩
 
 /-- An admitted closure, applied with any answers to values of type-checked closures, has such
 values as results. -/

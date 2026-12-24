@@ -1019,7 +1019,8 @@ are restricted (`declV_input`), at values of `A` in `P0` that values of `TCV` ar
 theorem ctxVA_input {A : Ask} {P0 : Program} {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program)
     (hok : ∀ p ∈ R.vars, (hasTyFieldsB R.program && HasTyOk (pSs R.program) (R.tyOf p.1 p.2)) = true)
-    (hA : ∀ T v, TCV O R.program T v → TCVA A P0 T v) {vs : List Value} (h : InputSolution O R vs)
+    (hA : ∀ p ∈ R.vars, ∀ v, TCV O R.program (erase (R.tyOf p.1 p.2)) v →
+      TCVA A P0 (erase (R.tyOf p.1 p.2)) v) {vs : List Value} (h : InputSolution O R vs)
     {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     CtxVA A P0 (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) bs ∧
       ∀ e, CtxBound (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) bs e := by
@@ -1034,7 +1035,7 @@ theorem ctxVA_input {A : Ask} {P0 : Program} {O : Oracle} (hO : O.Sound) {R : In
       simp only [hok p hp, ite_true]
     obtain ⟨w, hw, hT⟩ := declV_input hO hTW h hbs _ _ hd
     rw [hw] at ha; cases ha
-    exact hA _ _ hT
+    exact hA p hp _ hT
   · refine lookup_of_bind_all hbs x ?_
     have hx := ‹(ibVarTy _ x).isSome = true›
     obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 hx
@@ -1104,7 +1105,10 @@ theorem hq_of_parts {A : Ask} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R0
       (R0.vars.map fun p => (p.1, ({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) q = true ∧ qNoAsm q = true)
     (hok : ∀ p ∈ R0.vars, (hasTyFieldsB ({ R0 with interps := is } : InputRead).program &&
       HasTyOk (pSs ({ R0 with interps := is } : InputRead).program) (({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) = true)
-    (hAd : ∀ T v, Ask.admitted O ({ R0 with interps := is } : InputRead).program T v → A T v) :
+    (hAd : ∀ p ∈ R0.vars, ∀ v, TCV O ({ R0 with interps := is } : InputRead).program
+      (erase (({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) v →
+        TCVA A ({ R0 with interps := is } : InputRead).program
+          (erase (({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) v) :
     ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
       ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
         ∃ n, ftruth noGraph O ({ R0 with interps := is' } : InputRead).program n (.Env [] bs) q = .Ok true := by
@@ -1115,7 +1119,7 @@ theorem hq_of_parts {A : Ask} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R0
       (fun qa qa' n _ => (hI qa qa').2.at n) (fun qa qa' n _ => (hIU qa qa').2.at n) hQ hGT
       (fun _ _ h => tcva_standIn h)
   refine hq_of_hyps H hTW hpa hqc fun vs hs bs hbs => ?_
-  have := ctxVA_input hO hTWF hok (fun T v h => tcva_standIn (tcva_mono hAd h)) hs hbs
+  have := ctxVA_input hO hTWF hok (fun p hp v h => tcva_standIn (hAd p hp v h)) hs hbs
   exact ⟨this.1, fun q _ => this.2 q⟩
 
 /-- **The guarded interpretations keep what the checker asks of the interpretations**, with the same oracle: they

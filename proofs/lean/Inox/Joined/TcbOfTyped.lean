@@ -80,7 +80,7 @@ theorem tcvb_of_bagTy {tenv : List TypeBinding} {vars : List Binding} {u : Ty}
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨hk, hx⟩, hr⟩ := h
     obtain ⟨ih1, ih2⟩ := tcvb_of_bagTy hu hr
-    refine ⟨.cons (tcv_of_typed hO hTW x tenv u vars hu (open_type hTW hx)) ih1, ?_⟩
+    refine ⟨.cons (tcv_of_typed (b := true) hO hTW x tenv u vars hu (open_type hTW hx)) ih1, ?_⟩
     intro y j hm
     rcases List.mem_cons.mp hm with he | hm
     · cases he; exact hk
@@ -111,7 +111,7 @@ theorem tcb_of_typed [hB : AdmitsBags A O (.Program fs cs ss is eqs ft)] (v : Va
   | TypeParameter x =>
     cases hl : lookup_type tenv x with
     | none =>
-      refine tcv_of_typed hO hTW v tenv _ vars ?_ h
+      refine tcv_of_typed (b := true) hO hTW v tenv _ vars ?_ h
       rw [resolveT_tp_none hl] at hT ⊢
       simpa only [erase, tcbTy] using hT
     | some b =>
@@ -126,7 +126,7 @@ theorem tcb_of_typed [hB : AdmitsBags A O (.Program fs cs ss is eqs ft)] (v : Va
     simp only [Oracle.rhsWith] at h
     simp only [Bool.and_eq_true] at h; exact open_type hTW h.1
   | _ =>
-    refine tcv_of_typed hO hTW v tenv _ vars ?_ h
+    refine tcv_of_typed (b := true) hO hTW v tenv _ vars ?_ h
     simpa only [Intended.resolveT, erase, tcbTy] using hT
 termination_by (sizeOf v, sizeOf tenv, sizeOf T)
 

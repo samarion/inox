@@ -485,8 +485,8 @@ theorem tcvIn_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs 
       simp only [capture, erase, erase_all_erase_all]
       have h := hL.at .lam hU hag hB.trim (ctxV_trim hE (.Lambda ps b))
         (hR.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)
-      exact .clo (hA := ⟨h.2⟩) GT hGT σ Γ hU
-        hB.trim (ctxV_trim hE (.Lambda ps b)) hag h.1
+      exact .clo (hA := ⟨h⟩) GT hGT σ Γ hU
+        hB.trim (ctxV_trim hE (.Lambda ps b)) hag
 
     case Application f args =>
       split at hok
