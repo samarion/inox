@@ -1664,6 +1664,23 @@ theorem enc_encodes_ctx (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
       (kindOf K T) false :=
   enc_encodes hF hT hg hbo fun _ _ _ ht => by simp [ctxKinds, ht]
 
+/-- The body of a closure as the encoder gives it (`encLamBody`) encodes the body where its encoding does. -/
+theorem encLamBody_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {Γ : Id → Option Kind}
+    {b : Expr} {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b = some T)
+    (hg : gapFree N K b = true)
+    (eb : Encodes N S Te true Γ b (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) (kindOf K T) false) :
+    Encodes N S Te true Γ b (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub ctx b) (kindOf K T) false := by
+  have hgb : anyE (gapE K) (nbq N) b = false := by simpa [gapFree] using hg
+  rcases encLamBody_cases N K (.Program fs cs ss is' eqv ft) gt sub ctx b with h | ⟨t, d, ht, hd, hdt, h⟩
+  · rw [h]; exact eb
+  · rw [h]
+    rw [hT] at ht; cases ht
+    simp only [kindOf] at eb ⊢
+    refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_)
+      (propForm_of_gapE (gapE_of_anyE hgb)) eb
+    rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
+    simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt)]
+
 end Main
 
 end Inox.Encoded

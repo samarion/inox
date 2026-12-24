@@ -1871,6 +1871,17 @@ theorem enc_typed (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
   (enc_typed_lt hF hP hS hW _ e (Nat.lt_succ_self _) ctx T _ hT (by simpa [gapFree] using hg)
     (fun _ _ => rfl) hU).2
 
+/-- The types that `enc_typed` takes have no refinements. -/
+theorem enc_typed_erase (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
+    (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
+    (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
+    (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) {ctx : List Param} {e : Expr} {T : Ty}
+    (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N K e = true)
+    (hU : ∀ A ∈ tysE (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e),
+      U (erase (subst_type (encParams N sub) A))) : erase T = T :=
+  (enc_typed_lt hF hP hS hW _ e (Nat.lt_succ_self _) ctx T _ hT (by simpa [gapFree] using hg)
+    (fun _ _ => rfl) hU).1
+
 end Main
 
 end Inox.Encoded

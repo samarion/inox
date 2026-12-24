@@ -113,7 +113,7 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
     (hts : erase_all ts = ts) (hu : erase u = u) {qs : List Param} {b : Expr}
     (hq : erase_all (param_types qs) = ts) (hp : pure_expr R0.sorts b = true)
     (hT : type_of R0.program gt [] (zip_params (param_ids qs) ts) b = some u) :
-    let b' := enc C.names (K_of C) R0.program gt [] (zip_params (param_ids qs) ts) b
+    let b' := encLamBody C.names (K_of C) R0.program gt [] (zip_params (param_ids qs) ts) b
     Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
         (kindOf (K_of C) (.FunctionType ts u)) (.ClosureV qs b (.Env [] []))
         (.ClosureV (encParams C.names qs) b' (.Env [] [])) ∧
@@ -136,7 +136,7 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
   have hr := closure_rel (O := O) (P := Re.program) (R := relAt O C R0 Re) (E := fun _ => veq O R0.program)
     hF hTl hg hbo (vars := []) (vars' := []) hTe hA (fun x t _ hx => by simp [ctx_type] at hx)
   simp only [encTBs] at hr
-  rw [encLamBody_of_none (hK := by simp [K_of, K0]), hbody] at hr
+  rw [hbody] at hr
   refine ⟨hr, ?_⟩
   · have := (admHooks_of hO hTW hok h hi hc hb hpf hef hdc hUD hIF (Ls := Ls) gt hgt).closure ts u qs b [] [] []
       _ _ [] [] hck (by simp [ctx_bound]) (by simp [captured_typed]) (by
@@ -145,7 +145,7 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
         exact (congrArg (is_type (erase u)) hT).trans (by simp [is_type, hu])) hr (fun x v t h => by simp [lookup_var] at h)
       (fun x v h => by simp [lookup_var] at h)
       (.inl ⟨hp, rfl, rfl, hg, hbo, rfl, rfl, by
-        simp only [env_subst]; rw [hbody, encLamBody_of_none (hK := by simp [K_of, K0])]⟩)
+        simp only [env_subst]; rw [hbody]⟩)
     have he : erase (.FunctionType ts u) = .FunctionType ts u := by simp [erase, hts, hu]
     have := admissible_of_encChk (O := O) (R0 := R0) (Re := Re) (N := C.names) (L := Ls)
       (T := .FunctionType ts u) (by rw [he]; exact hd) this

@@ -435,14 +435,14 @@ theorem qHooksD
       have hbp : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] (bodyCtx [] c ps) b) = true :=
         pure_enc (sub := []) hF.declEnc hKd (fun x u h => by simp [ctx_type] at h) hTy _ _
           (bodyCtx_declared hps hdc) hp
-      obtain ⟨gb, hokb, hfob, htb⟩ := enc_typed_insts (K := K) hF hIF hgt hT (gapFree_body hgf) hbp
+      obtain ⟨gb, hokb, hfob, htb, hdb, -⟩ := enc_typed_insts (K := K) hF hIF hgt hT (gapFree_body hgf) hbp
       refine ⟨gb ++ gc, instances_ok_append hokb hokc hfob, funsOk_append hfob hfoc, ?_⟩
       refine closure_enc_check (Pi := .Program fs cs ss is' eqv ft) (P' := .Program fs' cs' ss' is2 eqv2 ft2)
         hO hKv hF.declEnc hKd
         hTy
         hpts hp hps hdc hcb (fun x v t h1 h2 h3 => ?_) hcv
-        (by rw [encLamBody_of_none N K _ _ _ hIF.drop]
-            exact type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)
+        (type_of_mono (by rw [instL_append]; exact instAgree_append _ _)
+          (encLamBody_typed hdb hT (erase_erase u) htb))
       obtain ⟨v', hv', hcv'⟩ := hallc x (mem_ids_of_ctx_type h3) v t h1 h2 h3
       exact ⟨v', hv', value_checks_mono (instAgree_shadow hokb hokc hfob) _ _ (Nat.lt_succ_self _) _ hcv'⟩
     · exact hql ts u vars vars' hpts0 ⟨gt, hgt, is_type_inv hty⟩ hcb hdc hds hQv hd
