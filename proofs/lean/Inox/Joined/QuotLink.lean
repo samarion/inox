@@ -49,13 +49,13 @@ def Link.firstOrder (L : Link) : Bool :=
   L.invSorts.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.tys.isEmpty && L.ur.isEmpty &&
   L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
-  L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && L.jf.isEmpty)
+  L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && (L.jf.isEmpty && !L.looseLets))
 
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, -⟩, hυ⟩, hgf⟩, -⟩, htys⟩, hur⟩,
-    hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩, htyD⟩, -⟩ := h
+    hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩, htyD⟩, -, -, hll⟩ := h
   exact {
     tenv := rfl
     unints := fun f => by simp [Link.sig, hυ]
@@ -72,7 +72,8 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     typFns := htf
     typs := fun t => by simp [Link.sig, Link.tysAll, htys, htyD]
     qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf]
-    invSorts := by simp [Link.sig, hinvS] }
+    invSorts := by simp [Link.sig, hinvS]
+    noLoose := by simpa [Link.sig] using hll }
 
 /-- What `PerLink` asks of a link whose function values the classes tell apart where they are different,
 which quantifies over no function values. -/
@@ -95,7 +96,7 @@ theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) (hful : ByRes
       simp only [List.isEmpty_iff] at hqf
       simp [Link.qfTy, hqf] at hT
     jq := fun T hT => by
-      have hj := h.2.2
+      have hj := h.2.2.1
       simp only [List.isEmpty_iff] at hj
       simp [Link.jfTy, hj] at hT }
 
@@ -957,7 +958,7 @@ theorem firstOrder_tys [ByResults] {xq : LK → Bool} {M : List (Id × List Ty �
 
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
 theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true) {Gs G : Graph}
-    (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
+    [(L.sig R).Selects Gs] (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
     (hGc : ∀ f, selFn R.funs f = false → Gs.call f = none)

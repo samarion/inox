@@ -998,6 +998,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     · simp only [Link.invFunOk, hfn, hθ, hf, hQL, Option.any_some, Bool.and_eq_true,
         Bool.not_eq_true'] at h
       exact h
+  have hSel0 : (L.sig R).Selects Gs := selects_classGraph hC hRQ.quots
   have hFi : Funs Gs O R.program (linkProgram R r L) (L.sig R).invB := by
     intro f o g ks k hf
     exact fun _ => funCheck_sound hO (hIk f o g ks k hf).1
@@ -1006,7 +1007,6 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     have h := hchk
     simp only [firstOrderCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.2
-  have hSel0 : (L.sig R).Selects Gs := selects_classGraph hC hRQ.quots
   have hIS : ∀ {G1 : Graph} [G1.Reads] [G1.Unfolds],
       (∀ g, Q.ans.contains g = false → G1 g = G g) →
       InvSound Gs G1 O R.program (linkProgram R r L) (L.sig R) C Cd CT := fun hG1 =>
@@ -1129,7 +1129,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hjf : L.jf = [] := by
     have h := hFO
     simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-    exact h.2.2
+    exact h.2.2.1
   have hGl : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
       G c = some (lamBy CT (L.sig R) C Cd Gs O R.program c k) := by
     intro c ps b k hl

@@ -291,7 +291,7 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
     DataTruthSound Gs S M Γ O Ps env G P env' := by
-  intro qs b qs' ks b' hD hb fuel ht
+  intro hSL qs b qs' ks b' hD hb fuel ht
   cases env with
   | Env tys vars =>
   cases env' with
@@ -317,7 +317,7 @@ theorem dataTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
     rw [← hS] at hb
     simp only [finstanceA, hbs] at hms
     obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      (Θ := S.tenv) hPS hpf hb hΓ' (hS0 _ (by envty)) hms
+      (Θ := S.tenv) hPS hpf hSL hb hΓ' (hS0 _ (by envty)) hms
     exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm

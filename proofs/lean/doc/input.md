@@ -1089,6 +1089,26 @@ Replacing the bodies in the program itself would not do in general: whether a
 value is of a refinement type is what the quantifiers of its predicate say, and
 a step in the body of one may change whether they are decided.
 
+### Lets whose values may fail or not terminate
+
+The query has the values of the lets of a definition in place, or leaves them
+out where nothing reads them. In a program of partial functions, such a value may
+get stuck or not terminate, as that of a call does, and the definition then does
+too. Three rules keep the results:
+
+- a let whose value always has a result (`TotalK`) is put in place or left out;
+- a let whose value the body evaluates before anything else that may get stuck or
+  not terminate is put in place (`flatLets` in
+  [`Joined/FlatLets.lean`](../Inox/Joined/FlatLets.lean)): the results are the
+  same with the same fuel (`flatLets_eval`), also next to quotients. The function
+  that reads the multiplicities of an encoded bag has such lets;
+- otherwise the link is one with `Link.looseLets`, tried where the others don't
+  link: any let is put in place or left out, and so are the arguments of the calls
+  that the query has the bodies of. The query then may have a value where the input
+  has none, which keeps the solutions of the input. It lowers no quantifier, as a
+  quantifier skips the instances that get stuck: the instance of the query could
+  be false where that of the input is skipped.
+
 ## Function values
 
 In the bridge a function value is an integer, its code. This section says

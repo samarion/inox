@@ -100,7 +100,7 @@ types, by their contracts (`InputRead.ContractsHold`), under partial functions, 
 `J` hold. The input assumes no propositions: an assumed quantifier may have no value (`AssumesQD`). -/
 def contractRuns [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
-  if !R.total && !R.propAsm then R.contracts.flatMap fun d =>
+  if !R.total && !R.propAsm && !L.looseLets then R.contracts.flatMap fun d =>
     (L.callInsts d.f).flatMap fun o =>
     let θ := o.getD []
     match (L.sig R).funs d.f o with
@@ -319,7 +319,7 @@ theorem contractRuns_ok [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects)
   · cases hG'
   next hc =>
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨htot, hpa⟩ := hc
+  obtain ⟨⟨htot, hpa⟩, hll⟩ := hc
   obtain ⟨d, hd, hG'⟩ := List.mem_flatMap.mp hG'
   obtain ⟨o, -, hG'⟩ := List.mem_flatMap.mp hG'
   simp only at hG'
@@ -393,7 +393,7 @@ theorem contractRuns_ok [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects)
   have hlp : (param_ids d.ps).length = vs.length := paramsTyped_length hvs
   obtain ⟨bs0, hbs0⟩ := bind_all_ok' (ids := param_ids d.ps) (vs := vs) hlp
   have hlen := Inox.Lowered.vks_length hvks1
-  obtain ⟨n, a, hev, -, hvk⟩ := def_call_back hO hRsp hTW hL htot (assumesQD_of htot hpa) hf
+  obtain ⟨n, a, hev, -, hvk⟩ := def_call_back hO hRsp hTW hL htot hll (assumesQD_of htot hpa) hf
     (θ := o.getD []) (fun θ' h => by
       subst h
       exact tysAt_of hat) hnd (hlp.trans hlen.2.symm) hbs0 (hlp.trans hlen.1) hvh hvks1 hq
