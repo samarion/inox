@@ -156,10 +156,10 @@ theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)
     {v w : Value} (h : HasS O P F Rep S v) (hw : equiv_value v w = true) :
     HasS O P F Rep S w := by
   induction h generalizing w with
-  | @base k v hk =>
+  | @base k v hk hr =>
     have := (Equivalent.eqv_iff _ _).1 hw
     cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
-      (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
+      (simp only [Equivalent.Inv] at this; subst this; exact .base hk hr)
   | tuple hl _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     obtain ⟨h1, h2⟩ := values_at h
