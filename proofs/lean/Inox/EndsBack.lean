@@ -58,6 +58,26 @@ def invRes : Result Value → Value → Result Value
   | .Stuck, _ => .Stuck
   | .OutOfFuel, _ => .OutOfFuel
 
+/-- A call of an invariant that gets stuck gets stuck at an equivalent result. -/
+theorem invRes_rl {r s : Result Value} (h : Inox.FEquivalent.RL Inox.Equivalent.EV r s) {a b : Value}
+    (hr : invRes r a = .Stuck) : invRes s b = .Stuck := by
+  rcases h with rfl | h
+  · exact nomatch hr
+  cases r <;> cases s <;> simp only [Inox.Equivalent.RR] at h
+  · rename_i v w
+    have h1 : ¬ (v = .BoolV true ∨ ∃ t e, v = .PropV t e) := by
+      rintro (rfl | ⟨t, e, rfl⟩) <;> exact nomatch hr
+    have h2 : ¬ (w = .BoolV true ∨ ∃ t e, w = .PropV t e) := fun hw =>
+      h1 (inv_shape_ev (Inox.Equivalent.eqv_symm h) hw)
+    match w, h2 with
+    | .BoolV true, h2 => exact absurd (.inl rfl) h2
+    | .PropV _ _, h2 => exact absurd (.inr ⟨_, _, rfl⟩) h2
+    | .BoolV false, _ | .IntV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+    | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .TupleV _, _
+    | .ClosureV _ _ _, _ | .SetV _ _, _ | .BagV _ _, _ | .MapV _ _ _ _, _ | .ADTV _ _ _, _ => rfl
+  · rfl
+  · exact nomatch hr
+
 theorem construct_eq {A : Asm} {O : Oracle} {Q : Program} {I : Id → Option Id} {c s : Id}
     {fs : List (Id × Kind)} {Fq : Id → Option Id} (h : CtorIn I c s fs Q Fq)
     (fuel : Int) (env : Env) (tps : List Ty)
@@ -496,8 +516,12 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ 
   | some g =>
     rw [hI] at hv
     simp only [] at hv ⊢
-    obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, _, hcl, hTb⟩ :=
+    obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, _, hcl, hTb⟩ :=
       inv_body hB hF (hi g hI) hnb hT
+    replace hv := invRes_rl (b := .ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs')
+      (hat.callsEnc hB A' fuel _ _).1 hv
+    refine invRes_rl (a := .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
+      (hat.calls hB A (.inl rfl) fuel _ _).2 ?_
     rw [hcl rfl] at hEnc
     have Bc := call_back hB h0 hSo hF hasms hA hlt hFS hFP hEnc hTb (.tupleCons hR .tupleNil) hfn
     rcases Back.cases Bc with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨r, r', e1, e2, hRr⟩
