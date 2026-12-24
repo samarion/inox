@@ -286,6 +286,18 @@ theorem eqCovB_interps {fs : List FunDef} {cs : List Constructor} {ss : List ADT
 theorem eqCovB_ok {P : Program} {T : Ty} (h : eqCovB P T = true) : EqCov P T :=
   eqCov_of_covB (fun s tps Fs h he => eqEvB_ok (by simpa [he] using h)) h
 
+/-- `eqCovB` reads the functions, the constructors and the sorts of the program only. -/
+theorem eqCovB_program (P : Program) (is : List Interpretation) (fe : FunctionEquality) (ft : FunctionTypes)
+    (T : Ty) : eqCovB (.Program (progFuns P) (pCs P) (pSs P) is fe ft) T = eqCovB P T := by
+  cases P; rfl
+
+/-- `eqCovB` in the programs of the functions `fs`, the constructors `cs` and the sorts `ss`. -/
+def eqCovFs (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  eqCovB (.Program fs cs ss [] .NoFunctionEquality .PartialFunctions) T
+
+theorem eqCovFs_ok {P : Program} {T : Ty} (h : eqCovFs (progFuns P) (pCs P) (pSs P) T = true) :
+    EqCov P T := eqCovB_ok (by rwa [eqCovFs, eqCovB_program] at h)
+
 /-- The instances of sorts that `T` reaches have no equality of their own: `EqCov` in any program
 of these constructors and sorts. -/
 def eqFreeB (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=

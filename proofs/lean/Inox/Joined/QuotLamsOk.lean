@@ -52,10 +52,10 @@ theorem lams_of_checked {O : Oracle} {R : InputRead} {D : Quotient.Rules}
     ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs,
       (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
         Cap w) →
-      CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
+      CongruentArgsAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
         (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) :=
-  fun ps b hc tys vs hv => congruentAt_of_rel hO hL h hn hF fun T ts u hT ha => by
+  fun ps b hc tys vs hv => CongruentAt.args (congruentAt_of_rel hO hL h hn hF fun T ts u hT ha => by
     obtain ⟨h1, h2, Γ, h3, he⟩ := hj ps b hc tys vs hv T ts u hT ha
-    exact ⟨h1, h2, (disciplined_iff hT).1 (disciplined_lam h.refl hT h3 he)⟩
+    exact ⟨h1, h2, (disciplined_iff hT).1 (disciplined_lam h.refl hT h3 he)⟩)
 
 end Inox.Joined

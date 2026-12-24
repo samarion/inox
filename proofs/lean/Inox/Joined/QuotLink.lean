@@ -1222,8 +1222,12 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       ∃ bs', bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' =
           .Ok bs' ∧ EnvOk G O (linkProgram R r L) (L.sig R).cmap C (L.sig R).kinds Cd 0 (L.ctx R)
             (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L) ∧
-          ∀ p ∈ queryVars r, p ∉ coreVars r → ∀ v, lookup_var bs' p.1 = .Ok v →
-            GoodV O (linkProgram R r L) (dataOf r) (setElTy R r L) Own v p.2 := by
+          (∀ p ∈ queryVars r, p ∉ coreVars r → ∀ v, lookup_var bs' p.1 = .Ok v →
+            GoodV O (linkProgram R r L) (dataOf r) (setElTy R r L) Own v p.2) ∧
+          ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc ws v, G c = some gc ∧
+            List.Forall₂ (fun p w' => ∃ w, lookup_var bs p.1 = .Ok w ∧
+              LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w')
+                ((L.la.lookup c).getD []) ws ∧ gc ws = .Ok v ∧ lookup_var bs' c = .Ok v := by
   let cd : Ty → Value → Int := linkCd O R.program
   have : PerLink O R L := Link.perLink_firstOrder off hful (by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk; exact hchk.1.1.1.1.1.1.2)
@@ -1705,13 +1709,119 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     rw [partV_congr (lk' := fun y => .Ok (g1 y)) fun y' hy' => by
       cases hy.symm.trans hy'; exact hl1 y a1, hl1 e a2, hl1 rest a3]
     exact j2 q e rest hm
+  -- the graph answers the constants of the lambdas with their values in the query, at the values that the
+  -- query passes for the captured variables, which are lowerings of theirs
+  have hlcV : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc ws v, G c = some gc ∧
+      List.Forall₂ (fun p w' => lookup_var bs' p.2 = .Ok w') ((L.la.lookup c).getD []) ws ∧
+      List.Forall₂ (fun p w' => ∃ w, lookup_var bs p.1 = .Ok w ∧
+        LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws ∧
+      gc ws = .Ok v ∧ lookup_var bs' c = .Ok v := by
+    intro c ps b h hlk
+    obtain ⟨hcq, hcp, hcore, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
+    obtain ⟨gc, hG, hgc⟩ := hGc _ _ _ _ hlk
+    obtain ⟨hv, hpre, -, -, -, -, -, -, -, -, -, -, hlaO, -⟩ := lcCheck_spec hcq
+    simp only at hv hpre hcp hlaO
+    -- the values that the query passes for the captured variables are lowerings of theirs
+    have hjf : L.jf = [] := by
+      have h := hFO
+      simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
+      exact h.2.2
+    have hcap : ∀ p ∈ (L.la.lookup c).getD [], lookup_var bs' p.2 = .Ok (laVal cd R r L bsR [] p) ∧
+        ∃ w, lookup_var bs p.1 = .Ok w ∧ LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd
+          c p.1 w (laVal cd R r L bsR [] p) := by
+      intro p hp
+      obtain ⟨hk, hpp, hpc⟩ := capsPlain_spec hcp p hp
+      rcases hk with ⟨hg, hpl⟩ | ⟨g', hψ, hg, hfn⟩
+      · have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
+        have hT : R.vars.lookup p.1 = some (L.ltTy c p.1) := by
+          rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
+          · rw [hpp] at hn; cases hn
+          · exact hT
+          · rw [hg] at hg'; cases hg'
+          · rw [hψ] at hg'; cases hg'
+        obtain ⟨v, hv1, hv2, hgv⟩ := hgN p.1 _ p.2 hT hpp
+        have hv0 : lookup_var bs p.1 = .Ok v := by
+          obtain ⟨v0, hv0, hvR, h0, -⟩ := hgR p.1 _ p.2 hT hpp
+          have hr := repOf_spec hRs v0
+          rw [Result.Ok.inj (hvR.symm.trans hv1)] at hr
+          have h0 : OfTy R.ctors R.sorts (L.ltTy c p.1) v0 := h0.elim (·.2.1) fun h => by
+            have h1 := h.1
+            revert h1
+            rcases capPlain_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isFunArrow]
+          rw [hv0]
+          revert hpl h0; generalize L.ltTy c p.1 = T; intro hpl h0
+          rcases capPlain_cases hpl with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩ <;> cases h0 <;> cases hr <;> rfl
+        have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
+        refine ⟨by rw [hlv]; exact hl' _ hpc, v, hv0, ?_⟩
+        rw [hlv, hgv]
+        have hof : OfTy R.ctors R.sorts (L.ltTy c p.1) v := hv2.elim (·.1) fun h => by
+          have h1 := h.1.1
+          revert h1
+          rcases capPlain_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isArrow]
+        have hkk : (L.sig R).lamKind c p.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1) := by
+          simp only [Link.sig, hg]
+        have hHv : Has (L.sig R).kinds Cd (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v := has_of_plain hpl hof
+        have hval : (if isFunArrow (L.ltTy c p.1) = true then L.fnVal p.1 (cd (L.xCodeTy R p.1) v)
+            else tdWrap (List.lookup p.2 L.td) (L.ltTy c p.1) (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ
+              L.τs L.μ (L.ds R) (L.fk R) (L.ltTy c p.1) v)) = capLow v := by
+          revert hpl hof; generalize L.ltTy c p.1 = T; intro hpl hof
+          rcases capPlain_cases hpl with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩ <;> cases hof <;>
+            simp [isFunArrow, lowerQ, smKind, Link.fk, alongTy, lowerIn, wrapTy, lowerT, lowerV] <;>
+            generalize List.lookup p.2 L.td = t <;> cases t <;> simp [tdWrap] <;>
+            first | rfl | (cases sg <;> rfl)
+        unfold LamArgV
+        rw [hkk, hval]
+        exact ⟨hHv, vk_plain hpl hHv⟩
+      · -- a function value of the input, which the query passes as its code
+        obtain ⟨T, hT, hf⟩ : ∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true := by
+          rcases hlaO p hp with ⟨hn, -⟩ | ⟨_, _, _, hψ', -⟩ | ⟨_, _, _, -, -, -, -, hT, -⟩
+          · rw [hg] at hn; cases hn
+          · rw [hψ] at hψ'; cases hψ'
+          · exact hT
+        obtain ⟨v, hv0, hv1, hv2, hgv⟩ := hgR p.1 T p.2 hT hpp
+        have hfa : repOf C.rep v = v := hv2.elim (fun h => by rw [h.1] at hf; cases hf) (·.2.1)
+        have hlv : laVal cd R r L bsR [] p = g p.2 := by
+          simp only [g, laVal, queryVal, hψ, hpp, hT, hv1, hf, Option.isSome_some, ite_true]
+        obtain ⟨y, hy⟩ : ∃ y, L.ρ.lookup p.1 = some y := by
+          simp only [Link.pre, Option.map_eq_some_iff] at hpp
+          obtain ⟨e, he, hee⟩ := hpp
+          have h := Inox.Typing.lookup_of_mem' (l := L.ρ) (c := e.1) (v := e.2)
+            (List.mem_of_find?_eq_some he)
+          rwa [hee] at h
+        have hx : L.ctx R p.1 = some (.Variable y, .code g') := by
+          simp only [Link.ctx, hy, hT, hf, ite_true, hψ, hfn]
+        obtain ⟨v0, hv0', hH, v', hvk, -⟩ := hEnv p.1 _ _ hx
+        simp only [env_vars] at hv0'
+        cases hv0.symm.trans hv0'
+        obtain ⟨-, -, -, j, -, -, rfl, -⟩ := vk_code_clo hvk
+        have hj := vk_code_link hjf hvk
+        have hkk : (L.sig R).lamKind c p.1 = .code g' := by simp only [Link.sig, hg, hfn]
+        have hgp : g p.2 = .IntV (linkCd O R.program (L.dTy R g') v) := by
+          rw [hgv]
+          simp only [hf, ite_true, hfa, Link.fnVal, hψ, hfn, Link.xCodeTy, cd]
+        refine ⟨by rw [hlv]; exact hl' _ hpc, v, hv0, ?_⟩
+        unfold LamArgV
+        rw [hlv, hgp, hkk, ← hj]
+        exact ⟨hH, hvk⟩
+    refine ⟨gc, ((L.la.lookup c).getD []).map fun p => laVal cd R r L bsR [] p, _, hG, ?_, ?_, hgc _ bs ?_, ?_⟩
+    · simp only [List.forall₂_map_right_iff]
+      exact List.forall₂_same.mpr fun p hp => (hcap p hp).1
+    · simp only [List.forall₂_map_right_iff]
+      exact List.forall₂_same.mpr fun p hp => (hcap p hp).2
+    · simp only [List.forall₂_map_right_iff]
+      exact List.forall₂_same.mpr fun p hp => (hcap p hp).2
+    · rw [hl' _ hcore]
+      simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, List.append_nil]
+      rfl
   refine ⟨_, freeOk_of_bodiesApp _ hDo hFd hsrc'.1.1.1.2 ⟨by simp [freeBodies], fun p hp hA hFl => ?_⟩
       (fun s hs h => by have := hfs s hs; simp [h] at this)
       (fun s hs h => by have := hfs s hs; simp [h] at this) (fun s hs => (hfs s hs).2) (fun p hp hs => by
         rw [freeSigs_safe hsafe _ (List.of_mem_zip hp).1] at hs; cases hs),
     hTy, ⟨hHV, bs', hbs', fun q' hq' => ?_⟩, bs', hbs', hEnv, fun p hp hn v hv => by
       cases (hl1 _ (List.mem_map_of_mem hp)).symm.trans hv
-      exact hGood p hp hn⟩
+      exact hGood p hp hn, fun c ps b h hlk =>
+      let ⟨gc, ws, v, h1, _, h2, h3, h4⟩ := hlcV c ps b h hlk
+      ⟨gc, ws, v, h1, h2, h3, h4⟩⟩
   · refine (hGf _ (List.of_mem_zip hp).1).imp (fun h => ⟨h, ?_⟩) id
     have hap : (L.sig R).apps p.1.name = none := by
       cases h' : (L.sig R).apps p.1.name with
@@ -1797,92 +1907,9 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         intro p hp
         obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
         have hq : q ∈ L.lc := by simpa only [hlme, List.nil_append] using (List.mem_filter.mp hq).1
-        obtain ⟨-, -, hcore, -⟩ := (lamsClosed_spec hlc).1 q hq
         obtain ⟨⟨ps, b, h⟩, hlk⟩ := Inox.Typing.lookup_of_mem' (c := q.1) (v := q.2) hq
-        obtain ⟨hcq, hcp, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
-        obtain ⟨gc, hG, hgc⟩ := hGc _ _ _ _ hlk
-        obtain ⟨hv, hpre, -, -, -, -, -, -, -, -, -, -, hlaO, -⟩ := lcCheck_spec hcq
-        simp only at hv hpre hcp hlaO
-        -- the values that the query passes for the captured variables are lowerings of theirs
-        have hjf : L.jf = [] := by
-          have h := hFO
-          simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-          exact h.2.2.1
-        have hcap : ∀ p ∈ (L.la.lookup q.1).getD [], lookup_var bs' p.2 = .Ok (laVal cd R r L bsR [] p) ∧
-            ∃ w, lookup_var bsR p.1 = .Ok w ∧ LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd
-              q.1 p.1 w (laVal cd R r L bsR [] p) := by
-          intro p hp
-          obtain ⟨hk, hpp, hpc⟩ := capsPlain_spec hcp p hp
-          rcases hk with ⟨hg, hpl⟩ | ⟨g', hψ, hg, hfn⟩
-          · have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
-            have hT : R.vars.lookup p.1 = some (L.ltTy q.1 p.1) := by
-              rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
-              · rw [hpp] at hn; cases hn
-              · exact hT
-              · rw [hg] at hg'; cases hg'
-              · rw [hψ] at hg'; cases hg'
-            obtain ⟨v, hv1, hv2, hgv⟩ := hgN p.1 _ p.2 hT hpp
-            have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
-            refine ⟨by rw [hlv]; exact hl' _ hpc, v, hv1, ?_⟩
-            rw [hlv, hgv]
-            have hof : OfTy R.ctors R.sorts (L.ltTy q.1 p.1) v := hv2.elim (·.1) fun h => by
-              have h1 := h.1.1
-              revert h1
-              rcases capPlain_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isArrow]
-            have hkk : (L.sig R).lamKind q.1 p.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy q.1 p.1) := by
-              simp only [Link.sig, hg]
-            have hHv : Has (L.sig R).kinds Cd (argK L.τ (L.ds R) (L.cg R) (L.ltTy q.1 p.1)) v := has_of_plain hpl hof
-            have hval : (if isFunArrow (L.ltTy q.1 p.1) = true then L.fnVal p.1 (cd (L.xCodeTy R p.1) v)
-                else tdWrap (List.lookup p.2 L.td) (L.ltTy q.1 p.1) (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ
-                  L.τs L.μ (L.ds R) (L.fk R) (L.ltTy q.1 p.1) v)) = capLow v := by
-              revert hpl hof; generalize L.ltTy q.1 p.1 = T; intro hpl hof
-              rcases capPlain_cases hpl with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩ <;> cases hof <;>
-                simp [isFunArrow, lowerQ, smKind, Link.fk, alongTy, lowerIn, wrapTy, lowerT, lowerV] <;>
-                generalize List.lookup p.2 L.td = t <;> cases t <;> simp [tdWrap] <;>
-                first | rfl | (cases sg <;> rfl)
-            unfold LamArgV
-            rw [hkk, hval]
-            exact ⟨hHv, vk_plain hpl hHv⟩
-          · -- a function value of the input, which the query passes as its code
-            obtain ⟨T, hT, hf⟩ : ∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true := by
-              rcases hlaO p hp with ⟨hn, -⟩ | ⟨_, _, _, hψ', -⟩ | ⟨_, _, _, -, -, -, -, hT, -⟩
-              · rw [hg] at hn; cases hn
-              · rw [hψ] at hψ'; cases hψ'
-              · exact hT
-            obtain ⟨v, hv0, hv1, hv2, hgv⟩ := hgR p.1 T p.2 hT hpp
-            have hfa : repOf C.rep v = v := hv2.elim (fun h => by rw [h.1] at hf; cases hf) (·.2.1)
-            have hlv : laVal cd R r L bsR [] p = g p.2 := by
-              simp only [g, laVal, queryVal, hψ, hpp, hT, hv1, hf, Option.isSome_some, ite_true]
-            obtain ⟨y, hy⟩ : ∃ y, L.ρ.lookup p.1 = some y := by
-              simp only [Link.pre, Option.map_eq_some_iff] at hpp
-              obtain ⟨e, he, hee⟩ := hpp
-              have h := Inox.Typing.lookup_of_mem' (l := L.ρ) (c := e.1) (v := e.2)
-                (List.mem_of_find?_eq_some he)
-              rwa [hee] at h
-            have hx : L.ctx R p.1 = some (.Variable y, .code g') := by
-              simp only [Link.ctx, hy, hT, hf, ite_true, hψ, hfn]
-            obtain ⟨v0, hv0', hH, v', hvk, -⟩ := hEnv p.1 _ _ hx
-            simp only [env_vars] at hv0'
-            cases hv0.symm.trans hv0'
-            obtain ⟨-, -, -, j, -, -, rfl, -⟩ := vk_code_clo hvk
-            have hj := vk_code_link hjf hvk
-            have hkk : (L.sig R).lamKind q.1 p.1 = .code g' := by simp only [Link.sig, hg, hfn]
-            have hgp : g p.2 = .IntV (linkCd O R.program (L.dTy R g') v) := by
-              rw [hgv]
-              simp only [hf, ite_true, hfa, Link.fnVal, hψ, hfn, Link.xCodeTy, cd]
-            refine ⟨by rw [hlv]; exact hl' _ hpc, v, by rw [hv1, hfa], ?_⟩
-            unfold LamArgV
-            rw [hlv, hgp, hkk, ← hj]
-            exact ⟨hH, hvk⟩
-        refine ⟨gc, _, ((L.la.lookup q.1).getD []).map fun p => laVal cd R r L bsR [] p, hG,
-          ?_, hgc _ bsR ?_, ?_⟩
-        · simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-          exact List.forall₂_same.mpr fun p hp => (hcap p hp).1
-        · simp only [List.forall₂_map_right_iff]
-          exact List.forall₂_same.mpr fun p hp => (hcap p hp).2
-        · rw [hl' _ hcore]
-          simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, List.append_nil]
-          rfl
+        obtain ⟨gc, ws, v, h1, h2, -, h3, h4⟩ := hlcV _ _ _ _ hlk
+        exact ⟨gc, v, ws, h1, List.forall₂_map_left_iff.mpr h2, h3, h4⟩
       obtain ⟨n, hn⟩ := hsol q hqm
       obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
         hInl hpt ⟨rfl, rfl, rfl⟩

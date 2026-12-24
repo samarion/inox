@@ -341,7 +341,7 @@ theorem coll_typed (hG : ∀ e, GTSub R.program (R.stepGt e)) {S : List Id} {A :
     {fo : Ty → Bool} {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
     (hR : RichIn ds R.ctors R.sorts Tk E fo)
     (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
-    (hS : S.all (plainSort R.ctors R.sorts S A) = true) : ∀ {T : Ty}, argL S A τ ds fo T = true →
+    [EqsTyped R.program A] (hS : S.all (plainSort R.ctors R.sorts S A) = true) : ∀ {T : Ty}, argL S A τ ds fo T = true →
     collTy R.stepGt R.ctors R.sorts T = true → ∀ {u v : Value}, OfTy R.ctors R.sorts T u →
       OfTy R.ctors R.sorts T v → canonD u = canonD v →
       O.has_type R.program (.Env [] vars) u T = true → O.has_type R.program (.Env [] vars) v T = true
@@ -517,7 +517,7 @@ theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
     {fo : Ty → Bool} (hds : DsIn ds A) {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
     (hR : RichIn ds R.ctors R.sorts Tk E fo) (hSE : ∀ i, S.contains i = true → E i = true)
     (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
-    (hS : S.all (plainSort R.ctors R.sorts S A) = true) {D : List Data} (hD : DataOk D)
+    [EqsTyped R.program A] (hS : S.all (plainSort R.ctors R.sorts S A) = true) {D : List Data} (hD : DataOk D)
     {K : CMap} {C : Codes}
     {CT : DCodes} {T : Ty} (hA : argL S A τ ds fo T = true)
     (hT : collTy R.stepGt R.ctors R.sorts T = true) {vars : List Binding} {v v' : Value}
