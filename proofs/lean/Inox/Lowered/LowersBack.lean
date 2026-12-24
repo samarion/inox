@@ -81,7 +81,7 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
         ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck
   /-- the truth of the quantifiers of the input is that of the lowered ones -/
   fa : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-    {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks → S.quants = true →
+    {ks : List LK} {b b' : Expr}, QuantPs S.qtys Θ ps ps' ks → S.quants = true →
     Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
       (propK b) →
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →

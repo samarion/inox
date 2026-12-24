@@ -1332,6 +1332,11 @@ structure LSig where
   /-- the names of the fields of each constructor of the lowered program that tuples may be
   lowered to (kind `tupd`) -/
   tctors : Id → Option (List Id) := fun _ => none
+  /-- the types of the input whose quantifiers inside of expressions are lowered to those over a type of
+  the query, with this type and the kind of the values: each value of the one is lowered to a value of
+  the other, and each value of the other is what a value of the one is lowered to
+  (`Inox.Lowered.QTysOk`) -/
+  qtys : Ty → Option (Ty × LK) := fun _ => none
   /-- the function that applies the codes of the function values of a type of the input over which
   the lowering quantifies by the integers: every integer stands for a function value of the type
   (`Inox.Joined.CodeOf`) -/
@@ -1532,7 +1537,7 @@ def LSig.invB (S : LSig) : LSig :=
     lams := fun _ => none, valKinds := fun _ => [], typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
     inl := fun _ => none, inlT := fun _ => none, abs := [], mergeOf := fun _ _ => none,
-    constOf := fun _ _ => none, fpOf := fun _ => none }
+    constOf := fun _ _ => none, fpOf := fun _ => none, qtys := fun _ => none }
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.invB.Applies Gs := ⟨h.clo, h.beta⟩
 
@@ -3506,6 +3511,60 @@ theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : Lis
       exact ⟨isTyIn_spec hT.2, ⟨hT.1, rfl⟩, primKs_spec h0⟩
     · cases h
 
+/-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
+query, of the kinds `ks`: as for `PrimPs`, or of a type that `qt` pairs with that of the query and the
+kind (`LSig.qtys`), at the instance `Θ` of the type parameters. -/
+def QuantPs (qt : Ty → Option (Ty × LK)) (Θ : List (Id × Ty)) :
+    List Param → List Param → List LK → Prop
+  | [], [], [] => True
+  | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
+    ((T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T') ∧ keptTy T' = true ∧
+        k = primK T' ∨
+      boundTy Θ T = true ∧ qt (tyAt Θ T) = some (T', k)) ∧ QuantPs qt Θ ps ps' ks
+  | _, _, _ => False
+
+theorem PrimPs.quant {qt : Ty → Option (Ty × LK)} {Θ : List (Id × Ty)} :
+    ∀ {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks → QuantPs qt Θ ps ps' ks
+  | [], [], [], _ => trivial
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨h1, h2, h⟩ => ⟨.inl ⟨h1, h2⟩, PrimPs.quant h⟩
+
+/-- The kinds of the parameters `ps'` of a quantifier of the query, for the parameters `ps` of the one
+of the input (`QuantPs`). -/
+def quantKsAt (qt : Ty → Option (Ty × LK)) (Θ : List (Id × Ty)) :
+    List Param → List Param → Option (List LK)
+  | [], [] => some []
+  | .Param _ T :: ps, .Param _ T' :: ps' =>
+    if keptTy T' && isTyIn Θ T T' then (quantKsAt qt Θ ps ps').map (primK T' :: ·)
+    else if boundTy Θ T then match qt (tyAt Θ T) with
+      | some (U, k) => if tyBeq U T' then (quantKsAt qt Θ ps ps').map (k :: ·) else none
+      | none => none
+    else none
+  | _, _ => none
+
+theorem quantKsAt_spec {qt : Ty → Option (Ty × LK)} {Θ : List (Id × Ty)} :
+    ∀ {ps ps' : List Param} {ks : List LK}, quantKsAt qt Θ ps ps' = some ks → QuantPs qt Θ ps ps' ks
+  | [], [], ks, h => by simp only [quantKsAt, Option.some.injEq] at h; subst h; trivial
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp [quantKsAt] at h
+  | .Param _ T :: ps, .Param _ T' :: ps', ks, h => by
+    simp only [quantKsAt] at h
+    split at h
+    · next hT =>
+      simp only [Bool.and_eq_true] at hT
+      obtain ⟨ks0, h0, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨.inl ⟨isTyIn_spec hT.2, hT.1, rfl⟩, quantKsAt_spec h0⟩
+    · split at h
+      · next hb =>
+        split at h
+        · next U k hq =>
+          split at h
+          · next he =>
+            obtain ⟨ks0, h0, rfl⟩ := Option.map_eq_some_iff.mp h
+            cases tyBeq_eq _ _ he
+            exact ⟨.inr ⟨hb, hq⟩, quantKsAt_spec h0⟩
+          · cases h
+        · cases h
+      · cases h
+
 /-- The variables of the body of a function that is inlined at a call of the arguments `es`:
 each of its parameters `ps` whose argument is a variable is what that variable is. -/
 def inlineCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) :
@@ -4754,15 +4813,15 @@ quantifier, the lowering under total functions is right for partial ones too, fo
 expressions have. -/
 def LSig.quants (S : LSig) : Bool := S.total || S.isPartial
 
-/-- `primKs` where the lowering can read quantifiers. -/
+/-- `quantKsAt` where the lowering can read quantifiers. -/
 def quantKs (S : LSig) (ps ps' : List Param) : Option (List LK) :=
-  if S.quants then primKs S.tenv ps ps' else none
+  if S.quants then quantKsAt S.qtys S.tenv ps ps' else none
 
 theorem quantKs_spec {S : LSig} {ps ps' : List Param} {ks : List LK} (h : quantKs S ps ps' = some ks) :
-    PrimPs S.tenv ps ps' ks ∧ S.quants = true := by
+    QuantPs S.qtys S.tenv ps ps' ks ∧ S.quants = true := by
   unfold quantKs at h
   split at h
-  · next hq => exact ⟨primKs_spec h, hq⟩
+  · next hq => exact ⟨quantKsAt_spec h, hq⟩
   · cases h
 
 /-- The kind that an operand of a proposition is lowered at: any for a proposition, which its

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.Applications.Failures
+public import Inox.Joined.Applications.QuantTypes
 public import Inox.Joined.Applications.Interpretations
 public import Inox.Joined.NoStuckQ
 public import Inox.Truth
@@ -468,11 +469,6 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L)
           f o g' ks k :=
     fun f o g' ks k h _ => .inl (hGf f o g' ks k h)
-  have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
-      (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
-    source_none hO hC hEqS codesT_plain codeTy_clo (fun _ => trivial)
-      (fun _ _ => by simp [Link.sig, hnq]) (fun _ _ => by simp [Link.sig, hnq])
-      (fun _ _ => by simp [Link.sig, hnq]) (by simp [Link.sig, hnq]) (.inr fun _ => Iff.rfl)
   have hGe : ∀ e ∈ r.equations,
       appGraph cd O R L (codesT O R.program cd) (dataOf r) (sigOf e).name = none := by
     intro e he
@@ -609,6 +605,28 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (fun _ => trivial) (fun _ _ _ => rfl)
         (hinvs _ hm) hE h
       exact ⟨a1, a3, a2⟩
+  -- the types of the quantifiers in the bodies of functions have the same values as those of the query
+  have hQty : QTysOk O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
+      (linkCT O cd R L) := by
+    have ht := htyped
+    simp only [typedCheck, typedCheckW, Bool.and_eq_true] at ht
+    have hsrc2 := hsrc
+    simp only [sourceCheck, Bool.and_eq_true] at hsrc2
+    refine qtysOk_link hO hnq hTW hCC.1 hTQ (dataOk_of_check hsrc2.1.1.1.1) (foData_of_source hsrc) hC hrmF
+      hLrefs (fun p hp => ?_) (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+        unfold lowM at hm
+        rw [← hLp0] at hm
+        exact (List.mem_filter.mp hm).1) (List.all_eq_true.mp ?_)
+    · have h := ht.1.2
+      rw [hLrefs, hLτ] at h
+      exact List.all_eq_true.mp h p hp
+    · have h := ht.2.2
+      rcases hLL with rfl | rfl <;> exact h
+  have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+      (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
+    source_none hO hC hEqS codesT_plain codeTy_clo (fun _ => trivial)
+      (fun _ _ => by simp [Link.sig, hnq]) (fun _ _ => by simp [Link.sig, hnq])
+      (fun _ _ => by simp [Link.sig, hnq]) (by simp [Link.sig, hnq]) (.inr fun _ => Iff.rfl) hQty
   have hInl0 : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
       ∃ tparams, FunIn f tparams ps b R.program := by
     intro f ps b h
@@ -1399,7 +1417,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         · cases hpf
       · have ht := htyped
         simp only [typedCheck, Bool.and_eq_true, List.isEmpty_iff] at ht
-        rw [ht.2] at hf
+        rw [ht.2.1] at hf
         simp at hf
     -- the constraints of the input after their steps hold too, which the query may assume
     have hFin : ∀ e ∈ R.final, ∃ m,

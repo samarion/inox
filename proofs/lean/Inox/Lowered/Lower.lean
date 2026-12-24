@@ -521,10 +521,17 @@ def selectAt (S : LSig) (ra : Option (Expr × LK)) (i : Int) : Option (Expr × L
     | _, _ => none
   | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
 
-/-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
-of the type parameters. -/
-def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
-  | .Param _ T :: ps, x :: xs => .Param x (tyAt Θ T) :: renameParams Θ ps xs
+/-- The type of the parameter of a quantifier of the query for one of the type `T` of the input
+(`LSig.qtys`). -/
+def LSig.quantTy (S : LSig) (T : Ty) : Ty :=
+  match S.qtys (tyAt S.tenv T) with
+  | some (T', _) => if keptTy (tyAt S.tenv T) then tyAt S.tenv T else T'
+  | none => tyAt S.tenv T
+
+/-- The parameters of the quantifier of the query for those, `ps`, of a quantifier of the input, under
+the names `xs`. -/
+def LSig.quantParams (S : LSig) : List Param → List Id → List Param
+  | .Param _ T :: ps, x :: xs => .Param x (S.quantTy T) :: S.quantParams ps xs
   | _, _ => []
 
 /-- What the lowering gives `e`, at the kind of what its operation gives (`shapeK`) in place of that
@@ -1116,11 +1123,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => none
     | none => none
   | .Forall ps b =>
-    match if S.loose then none else quantKs S ps (renameParams S.tenv ps (param_ids ps)) with
+    match if S.loose then none else quantKs S ps (S.quantParams ps (param_ids ps)) with
     | some ks =>
       (atK (rec (forallsCtx Γ (param_ids ps)
-          (param_ids (renameParams S.tenv ps (param_ids ps))) ks) b) (propK b)).map
-        fun b' => (.Forall (renameParams S.tenv ps (param_ids ps)) b', .any)
+          (param_ids (S.quantParams ps (param_ids ps))) ks) b) (propK b)).map
+        fun b' => (.Forall (S.quantParams ps (param_ids ps)) b', .any)
     | none => none
   | .PropAssume p a => do
     let p' ← if S.propAsm then atK (rec Γ p) (propK p) else none
