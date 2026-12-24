@@ -864,7 +864,7 @@ def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq :
   linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L L.absFn &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && !R.loose p.2) &&
-  (noFnFields R.ctors && (L.fnSorts R).isEmpty) &&
+  R.vars.all (fun p => L.noFnVarTy R p.2) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
   (noAdtWits R L && (r.safe.all L.absFn && matchOk R r L M)) &&
@@ -948,14 +948,21 @@ theorem compFns_none {O : Oracle} {R : InputRead} : ∀ {Ts : List Ty}, plainTup
     exact ⟨compFn_none h.1 _, compFns_none h.2 _⟩
 end
 
-/-- Values of datatypes without fields of function types have none (`FieldFns`). -/
-theorem fieldFns_none {O : Oracle} {R : InputRead} {L : Link} (h : L.fnSorts R = []) {T : Ty}
+/-- Values of datatypes of no instance of `Link.fnSorts` have no function values (`FieldFns`). -/
+theorem fieldFns_none {O : Oracle} {R : InputRead} {L : Link} {T : Ty} (h : L.noFnVarTy R T = true)
     (hT : isFoTy T = true) {v : Value} (hv : OfTy R.ctors R.sorts T v) :
-    FieldFns O R T v ∨ ((∀ Ts, T ≠ .TupleType Ts) ∧ L.fnSorts R = []) := by
+    FieldFns O R T v ∨ ((∀ Ts, T ≠ .TupleType Ts) ∧ L.noFnVarTy R T = true) := by
   cases hv with
   | tuple _ => refine .inl ?_; simp only [FieldFns]; exact compFns_none (by simpa [isFoTy, isPlainTup, isPrimTy, isDataTy, isConvTy, isSetMapTy] using hT) _
   | adt => exact .inr ⟨fun _ h => (by cases h), h⟩
   | _ => first | (simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isConvTy, isSetMapTy] at hT; done) | (refine .inl ?_; simp only [FieldFns])
+
+theorem forall₂_and_all {α β : Type} {P : α → β → Prop} {Q : β → Prop} :
+    ∀ {xs : List α} {ys : List β}, List.Forall₂ P xs ys → (∀ y ∈ ys, Q y) →
+      List.Forall₂ (fun x y => P x y ∧ Q y) xs ys
+  | _, _, .nil, _ => .nil
+  | _, _, .cons h hs, hq => .cons ⟨h, hq _ List.mem_cons_self⟩
+      (forall₂_and_all hs fun y hy => hq y (List.mem_cons_of_mem _ hy))
 
 section
 variable {R : InputRead} {L : Link}
@@ -1581,7 +1588,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hRTμ := repsTyped_unRich hO hRT
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
     Bool.not_eq_true'] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, -, hnf⟩, htyped, hinvq⟩, hnaw, -, hmt⟩, hfs, hlc⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, hnf⟩, htyped, hinvq⟩, hnaw, -, hmt⟩, hfs, hlc⟩ := hchk
   have hKo := hL.constOk
   have hKs := hL.consts
   have hMo := hL.merges
@@ -1663,8 +1670,12 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     obtain ⟨ps, b, e, rfl⟩ := funPlain_closure h'
     cases T <;> simp [isFunArrow] at h
     simp only [FieldFns]
+  have hnfT : ∀ T ∈ R.vars.map Prod.snd, L.noFnVarTy R T = true := fun T hT => by
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hT
+    exact hnf p hp
   have hE0 := noInput_env (G := G) (P0 := linkProgram R r L) (L0 := L) (g := g0) (fun _ _ => trivial) linkCT_takes hC hlinkL rfl rfl hbs
-    (hvs.imp fun _ _ h => h.elim (fun h => fieldFns_none hnf h.1 h.2.2.1) fun h => .inl (hff h.1 h.2.1))
+    ((forall₂_and_all hvs hnfT).imp fun _ _ h => h.1.elim (fun h' => fieldFns_none h.2 h'.1 h'.2.2.1)
+      fun h' => .inl (hff h'.1 h'.2.1))
     (fun x T y hx hy => by
       obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
       exact ⟨v, hv1, hv2.imp (fun h => ⟨h.2.2.1, h.2.2.2.2⟩) fun h => ⟨h.2.1, fun _ => h.2.2⟩,
@@ -1698,8 +1709,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hER := fun (bs' : List Binding) (hl' : ∀ y ∈ Γt.map Prod.fst, lookup_var bs' y = .Ok (g y)) =>
     noInput_env (G := G) (P0 := linkProgram R r L) (L0 := L) (g := g) (fun _ _ => trivial) linkCT_takes hC hlinkL rfl rfl
     hbsR (List.forall₂_map_left_iff.mpr
-      (hvs.imp fun _ _ h => h.elim (fun h => fieldFns_none hnf h.1 (hof h.2.1 h.2.2.1))
-        fun h => by rw [hclo h.2.1]; exact .inl (hff h.1 h.2.1))) hgN hl' hDH hpd hO hTW
+      ((forall₂_and_all hvs hnfT).imp fun _ _ h => h.1.elim (fun h' => fieldFns_none h.2 h'.1 (hof h'.2.1 h'.2.2.1))
+        fun h' => by rw [hclo h'.2.1]; exact .inl (hff h'.1 h'.2.1))) hgN hl' hDH hpd hO hTW
     (fun x T k v hx hk hv => by
       obtain ⟨v', hv1, h⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
       cases (hlR x v' hv1).symm.trans hv
