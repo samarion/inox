@@ -549,15 +549,14 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
-and of the input. -/
+and of the input. The arms of the input alone come first: they need no proof to be read. -/
 def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option String :=
-  match accept certificate with
-  | .ok checked =>
-    -- the arm of quotients first: the others can't apply where the query has some
-    quotientWhy certificate checked <|>
-      (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      inputWhy certificate
-  | .error _ => inputWhy certificate
+  inputWhy certificate <|> match accept certificate with
+    | .ok checked =>
+      -- the arm of quotients first: the others can't apply where the query has some
+      quotientWhy certificate checked <|>
+        (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
+    | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the
 certificate. -/

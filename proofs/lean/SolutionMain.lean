@@ -256,14 +256,14 @@ def main (args : List String) : IO UInt32 := do
         -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
-        let acc := acceptTable certificate
+        let acc := Thunk.mk fun _ => acceptTable certificate
         let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate, loosesOf byResults certificate⟩
         match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
         | none =>
-          let d := diagnose certificate acc remaining
+          let d := diagnose certificate acc.get remaining
           IO.println s!"not shown {file} {n}: {d.why}"
           if links then
             if let some (c, checked, R, r) := d.at? then

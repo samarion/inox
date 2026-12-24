@@ -1116,7 +1116,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => none
     | none => none
   | .Forall ps b =>
-    match if S.loose then none else primKs S.tenv ps (renameParams S.tenv ps (param_ids ps)) with
+    match if S.loose then none else quantKs S ps (renameParams S.tenv ps (param_ids ps)) with
     | some ks =>
       (atK (rec (forallsCtx Γ (param_ids ps)
           (param_ids (renameParams S.tenv ps (param_ids ps))) ks) b) (propK b)).map

@@ -173,10 +173,10 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
 
 /-- Where the lowering of the link lowers no assumption of a proposition, their quantifiers have a
 truth. -/
-theorem assumesQD_of [ByResults] (htot : R.total = false) (hp : R.propAsm = false) : AssumesQD G O R r L := by
+theorem assumesQD_of [ByResults] (htot : R.total = false) (hks : R.keepStuck = true) (hp : R.propAsm = false) : AssumesQD G O R r L := by
   intro Θ Γ p p' a a' k h
   have h1 := lowers_propAsm h (by
-    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, LSig.at, htot]) ⟨p, a, rfl⟩
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, LSig.at, htot, hks]) ⟨p, a, rfl⟩
   have h2 : ((L.accepted R r).sig R).propAsm = R.propAsm := by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> rfl
   rw [show (((L.accepted R r).sig R).at Θ).propAsm = ((L.accepted R r).sig R).propAsm from rfl, h2,
@@ -187,8 +187,9 @@ theorem assumesQD_of [ByResults] (htot : R.total = false) (hp : R.propAsm = fals
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
 theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (htot : R.total = false)
-    (hll : L.looseLets = false) (hAsQ : AssumesQD G O R r L) {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
+    (hL : LinkTruth O R r L G) (htot : R.total = false) (hks : R.keepStuck = true)
+    (hll : L.looseLets = false) (hAsQ : AssumesQD G O R r L)
+    {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
     (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
     (hidl : ids.length = ks.length) {vs ws : List Value} {bs : List Binding}
@@ -225,7 +226,9 @@ theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O
     exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
       fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
   have hpS : partialFns R.program = true := by simp [InputRead.program, partialFns, htot]
-  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hAsQ hll)
+  have hSP : ((L.accepted R r).sig R).isPartial = true := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, htot, hks]
+  have H := hL.truth.back rfl hpS hSP (link_backExtra hO hRsp hTW hL hAsQ hll)
   have hl := Inox.Lowered.feval_list_vars (G := G) (O := O) (P := linkProgram R r L) (n := m)
     (env := .Env [] bs') (forall2_imp_mem (bind_lookups hnd hbs') fun x _ _ h => by
       simpa [env_vars] using h)

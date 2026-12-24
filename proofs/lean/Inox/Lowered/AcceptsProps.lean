@@ -89,7 +89,7 @@ inductive WP (S : LSig) (lc : List Param → Expr → Option Id) (Q : Id → Pro
   | bool {Δ B e} (h : WT S lc Δ e .BooleanType) : WP S lc Q Δ B e
   /-- A quantifier over types that Logos has (`primKs`). -/
   | all {Δ B ps b ks} (gapL : S.loose = false)
-      (gapTy : primKs S.tenv ps (renameParams S.tenv ps (param_ids ps)) = some ks)
+      (gapTy : quantKs S ps (renameParams S.tenv ps (param_ids ps)) = some ks)
       (sigK : ParamKinds S ps ks) (hr : param_ids (renameParams S.tenv ps (param_ids ps)) = param_ids ps)
       (hn : (param_ids ps).Nodup) (hq : ∀ x ∈ param_ids ps, Q x ∧ x ∉ B)
       (hb : WP S lc Q (bindPs Δ ps) (param_ids ps ++ B) b) : WP S lc Q Δ B (.Forall ps b)
