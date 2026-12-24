@@ -2227,7 +2227,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     conv => rhs; rw [← List.map_id is]
     exact List.map_congr_left fun i hm => instBag_unmentioned us ((hi i hm).2 xs hxs)
   refine ⟨instSub_closed xs us, fun i T h => ⟨i, h, rfl⟩, ?bag, ?funs, ?total, ?unint, ?funsAt, ?ctors,
-    ?pctors, ?paramKind, fun _ _ h => h⟩
+    ?pctors, ?paramKind, fun _ _ h => h, fun _ h => nomatch h⟩
   case bag =>
     intro i T k' h hk
     have hfi : (sigOf C).foElem (instBag C xs us i) = true := by
@@ -2735,7 +2735,7 @@ theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : AtsOk C)
   have hfits0 := instSub_fits hel hpo hfa hP hf hsub fun hp hne u hu => (hun hp hne u hu).2
   have hfits : (instSub C xs us).Fits C.names (sigOfN C) (TeOf c.types) (instTe C f xs us c) :=
     ⟨hfits0.closed, fun i T h => .inl (hfits0.te i T h), hfits0.bag, hfits0.funs, hfits0.total, hfits0.unint,
-      hfits0.funsAt, hfits0.ctors, hfits0.pctors, hfits0.paramKind, hfits0.mergeTys⟩
+      hfits0.funsAt, hfits0.ctors, hfits0.pctors, hfits0.paramKind, hfits0.mergeTys, hfits0.noFn⟩
   have hΓ : ∀ x, (ps.zip (ks.map (instSub C xs us).kind)).lookup x =
       ((ps.zip ks).lookup x).map (instSub C xs us).kind := fun x => lookup_zip_ksub _ ps ks x
   rcases hP.noL with hL | ⟨hL, hcmp⟩
@@ -2768,7 +2768,7 @@ theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : AtsOk C)
         { sigOfN C with lamTys := (lamSig C xs (!polyPlain C f) c.types).sig.lamTys }
         (TeOf c.types) (instTe C f xs us c) :=
       ⟨hfits.closed, hfits.te, hfits.bag, hfits.funs, hfits.total, hfits.unint, hfits.funsAt, hfits.ctors,
-        hfits.pctors, hfits.paramKind, hfits.mergeTys⟩
+        hfits.pctors, hfits.paramKind, hfits.mergeTys, fun _ h => nomatch h⟩
     have hpl : (!polyPlain C f) = true → polyPlain C f = false := fun h => by simpa using h
     -- the elements of an instance of a function that isn't `polyPlain` aren't those that lambdas are checked at
     have hrel : (!polyPlain C f) = true → ∀ ts ks,

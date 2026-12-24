@@ -249,7 +249,7 @@ theorem lamSub_fits (hfa : AtsOk C) {xs : List Id} (hfx : sigFixed C xs = true) 
       ks.map (instSub C xs us).kind = ks ∧ (instSub C xs us).kind k = k := fun ks k h1 h2 =>
     ⟨by rw [← KSub.kinds_eq]; exact fixedKs_kind xs us ks h1, fixedK_kind xs us k h2⟩
   refine ⟨instSub_closed xs us, fun i T h => ?_, ?bag, ?funs, ?total, ?unint, ?funsAt, ?ctors,
-    ?pctors, fixedK_kind xs us _ hpk, fun _ _ h => h⟩
+    ?pctors, fixedK_kind xs us _ hpk, fun _ _ h => h, fun _ h => nomatch h⟩
   · show TeOf (closedElems C) (instBag C xs us i) T
     rw [hb i T h]; exact h
   case bag =>
@@ -358,7 +358,7 @@ theorem lamSub_fitsE (hel : elemsOk C.plain = true) (hfa : AtsOk C) {xs : List I
   have hfro : ∀ j k, j < top C → BagKind (polySig C xs).sig j k → BagKind (polySigE C xs) j k := fun j k hj hk =>
     ⟨hk.1.imp id fun e => e.trans (h1 j hj).symm, (h2 j hj).trans hk.2⟩
   refine ⟨h.closed, fun i T hT => hte _ _ (h.te i T hT), fun i T k hT hk => ?_, h.funs, h.total, h.unint,
-    h.funsAt, h.ctors, h.pctors, h.paramKind, h.mergeTys⟩
+    h.funsAt, h.ctors, h.pctors, h.paramKind, h.mergeTys, fun _ h => nomatch h⟩
   have hlt : i < top C := (elems_plain hel _ (List.mem_of_mem_filter hT)).1
   have hlt' : (instSub C xs us).bag i < top C := (elems_plain hel _ (List.mem_of_mem_filter (h.te i T hT))).1
   exact hfro _ _ hlt' (h.bag i T k hT (hto _ _ hlt hk))
