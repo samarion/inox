@@ -800,6 +800,19 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
       | none => false
   | _, _ => false
 
+/-- The check of an assumption of a call of a lemma (`LSig.lemmas`), lowered to the assumption of
+the call of the lemma of the query, at arguments of the input whose values don't depend on the fuel,
+with the check `chk` of the arguments and of the body. -/
+def lemmaArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
+  match e, e' with
+  | .PropAssume (.FunctionInvocation f _ es) a, .Assume (.FunctionInvocation g _ es') a' =>
+    S.propAsm && (match S.lemmas f with
+      | some (g0, ks) => g0 == g && es.all Inox.FMono.fuelFree &&
+        chk Γ (.Tuple es) (.Tuple es') (.tuple ks)
+      | none => false) && chk Γ a a' k
+  | _, _ => false
+
 /-- The width of the results of the uninterpreted function `f` at the type arguments `tps`, where
 they are signed bit-vectors, lowered to their unsigned bits. -/
 def unintWidth (S : LSig) (f : Id) (tps : List Ty) : Option Int :=
@@ -939,7 +952,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     -- under an assumption that holds, or only where typing symbols of arguments do
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
-    | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || bvIntArm (lowersCheck S n) Γ e e' k ||
+    | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || lemmaArm S (lowersCheck S n) Γ e e' k ||
+      bvIntArm (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1927,11 +1941,6 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hpa : S.propAsm = true) (hp : LowersAt S Θ Γ p p' (propK p)) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) (.PropAssume p' a') k
-  /-- A call of a lemma, at the kind of the results of lemmas. -/
-  | lemmaCall {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {tps tps' : List Ty}
-      {es es' : List Expr} (hf : S.lemmas f = some (g, ks))
-      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
-      LowersAt S Θ Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') .truth
   /-- An assumption of a call of a lemma, at arguments of the input whose values don't depend on
   the fuel (`fuelFree`), lowered to the assumption that the call of the lemma of the query gives `true`. -/
   | lemmaAssume {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {tps tps' : List Ty}

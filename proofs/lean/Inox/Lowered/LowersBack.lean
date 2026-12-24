@@ -1598,27 +1598,6 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       · rw [h1]; exact hn
     · cases hv
     · cases hv
-  case lemmaCall f g ks tps tps' es es' hf ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn v' hv
-    simp only [peelK, peel, fevalA] at hv
-    split at hv
-    · next ws hws =>
-      have hT : fevalA Al G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
-        simp only [fevalA, hws]
-      obtain ⟨N0, hst | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_backA H hAl ha hΓ hTy
-        (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
-      · exact ⟨N0, by simp [fevalA, hst N0 (Int.le_refl _)]⟩
-      have hvC := (Inox.FMono.fcall_mono_allA hO hAl (Int.le_refl fuel) g tps'
-        (env_types env') ws).ok hv
-      obtain ⟨n, t, penv, hn, -⟩ :=
-        H.lem f g ks hf tps tps' (env_types env) (env_types env') vs ws hHas hvrs fuel v' hvC
-      refine ⟨max N0 n, ?_⟩
-      simp only [fevalA, hvs (max N0 n) (by omega),
-        (Inox.FMono.fcall_mono_all (G := noGraph) (P := Ps) hO (show n ≤ max N0 n by omega) f tps
-          (env_types env) vs).ok hn]
-      simp
-    · cases hv
-    · cases hv
   case lemmaAssume f g ks tps tps' es es' a a' k hpa hf hfr ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv

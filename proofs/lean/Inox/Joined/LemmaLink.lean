@@ -108,6 +108,32 @@ theorem lemma_ptruth (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {f g : Id}
     fcall G O Pq m g tps' tenv' vs' = .Ok (.BoolV true) :=
   lemma_call hO hK hGf hFI hb hGg hFQ hbs' hInv hlow h hm
 
+/-- The lemmas of a table `lemmas` from functions of the input to functions of the query (with data
+`ks` of each, such as the kinds of their parameters) whose bodies are lowered to the conditions of
+the query's lemmas at both polarities, for arguments related by `R ks`: a call of a lemma of the
+input that holds or fails (`r`, read as a proposition from its result) is one of the query that
+gives `true` or is stuck at any fuel from `1` on. -/
+theorem lemmas_sound {α : Type} (hO : O.Sound) (hK : K.Ok Gs G O P Pq)
+    {lemmas : Id → Option (Id × α)} {R : α → List Value → List Value → Prop}
+    (hL : ∀ f g ks, lemmas f = some (g, ks) → ∃ tparams params body tq pq q', Gs f = none ∧
+      FunIn f tparams params body P ∧ propForm body = false ∧ G g = none ∧
+      FunIn g tq pq (.PropAssume q' (.BooleanLiteral true)) Pq ∧
+      ∀ vs vs', R ks vs vs' → ∀ (tps tps' : List Ty) (tenv tenv' : List TypeBinding),
+        ∃ bs' γ, bind_all pq vs' = .Ok bs' ∧
+          (∀ bs, bind_all params vs = .Ok bs →
+            K.Inv γ (.Env (bind_types tparams tps tenv) bs) (.Env (bind_types tq tps' tenv') bs')) ∧
+          ∀ r, ∃ N, K.low N γ r body q' = true)
+    {f g : Id} {ks : α} (hf : lemmas f = some (g, ks)) {vs vs' : List Value} (hR : R ks vs vs')
+    (tps tps' : List Ty) (tenv tenv' : List TypeBinding) {n : Int} {r : Bool}
+    (h : leafT (fcall Gs O P n f tps tenv vs) (fun t penv =>
+      if n ≤ 0 then .OutOfFuel else if propForm t then ftruth Gs O P (n - 1) penv t
+      else .Stuck) = .Ok r) {m : Int} (hm : 0 < m) :
+    fcall G O Pq m g tps' tenv' vs' = if r then .Ok (.BoolV true) else .Stuck := by
+  obtain ⟨tparams, params, body, tq, pq, q', hGf, hFI, hb, hGg, hFQ, hrel⟩ := hL f g ks hf
+  obtain ⟨bs', γ, hbs', hInv, hlow⟩ := hrel vs vs' hR tps tps' tenv tenv'
+  obtain ⟨N, hN⟩ := hlow r
+  exact lemma_call hO hK hGf hFI hb hGg hFQ hbs' hInv hN h hm
+
 end PolLow
 
 end Inox.Joined

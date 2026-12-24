@@ -163,6 +163,8 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
     refine ⟨gg, hgg, fun q hq' => ?_⟩
     obtain ⟨n, hn⟩ := hq tps tenv vs q (has_tuple_length hHas) hq'
     exact ⟨n, by rw [fcall_of_call hO (decides hO hRsp hTW _) hn]; simp⟩
+  lem f _ _ h := by
+    rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> first | cases h | simp [Link.sig] at h
   assumeQ := hAsQ
 
 /-- Where the lowering of the link lowers no assumption of a proposition, their quantifiers have a
