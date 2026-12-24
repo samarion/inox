@@ -847,15 +847,19 @@ theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) 
     ∃ v, fconstructA A noGraph O Ps fuel env c tps vs = .Ok v := by
   refine ⟨_, (construct_iff hc).2 ⟨rfl, fun g hI => ?_⟩⟩
   obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g hI
-  obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
+  obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
     inv_body hB hF (hi g hI) hnb hT
-  obtain ⟨hpos, bs', hbs', hbody⟩ := call_inv hFP hr
+  obtain ⟨r0', hr0, hev0⟩ := (hat.callsEnc hB A' fuel _ _).1.ok hr
+  replace hrt := inv_shape_ev hev0 hrt
+  obtain ⟨hpos, bs', hbs', hbody⟩ := call_inv hFP hr0
   obtain ⟨bs, hbs, hl⟩ := rel_bind_back (.tupleCons hR .tupleNil) hbs'
   have hu' : Conv S w ub clb := ⟨hu.1.imp hub hcl, fun h => hcl (hu.2 h)⟩
   obtain ⟨r, er⟩ := hlt (fuel - 1).toNat (by omega) hEnc hu' (Env.Env _ bs) (Env.Env _ bs') hTb hl (fuel - 1)
-    (Int.self_le_toNat _) r' hbody
+    (Int.self_le_toNat _) r0' hbody
   have hRr := fwd_rel hB hSo hF hA hle hEnc hu' (env := Env.Env _ bs) (env' := Env.Env _ bs') hTb hl er hbody
-  refine ⟨r, by rw [call_fun hFS hpos _ _ hbs]; exact er, ?_⟩
+  obtain ⟨r1, e1, hev⟩ := (hat.calls hB A (.inl rfl) fuel _ _).2.ok
+    (by rw [call_fun hFS hpos _ _ hbs]; exact er)
+  refine ⟨r1, e1, inv_shape_ev hev ?_⟩
   rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
   · exact .inl rfl
   · exact .inr ⟨_, _, rfl⟩

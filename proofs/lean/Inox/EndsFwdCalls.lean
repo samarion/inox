@@ -203,6 +203,25 @@ theorem construct_stuck_inv {A : Asm} {Q : Program} {I : Id → Option Id} {c s 
       · rintro t e rfl
         simp at hst
 
+/-- A call of an invariant that fails, gets stuck or gives another value than `true` or a proposition, does so at
+an equivalent result. -/
+theorem fails_rl {r s : Result Value} (h : Inox.FEquivalent.RL Inox.Equivalent.EV r s)
+    (hr : r = .Stuck ∨ ∃ v, r = .Ok v ∧ v ≠ .BoolV true ∧ ∀ t e, v ≠ .PropV t e) :
+    s = .Stuck ∨ ∃ w, s = .Ok w ∧ w ≠ .BoolV true ∧ ∀ t e, w ≠ .PropV t e := by
+  rcases h with rfl | h
+  · rcases hr with h | ⟨_, h, _⟩ <;> cases h
+  rcases hr with rfl | ⟨v, rfl, h1, h2⟩
+  · cases s <;> simp only [Inox.Equivalent.RR] at h; exact .inl rfl
+  · cases s <;> simp only [Inox.Equivalent.RR] at h
+    rename_i w
+    refine .inr ⟨w, rfl, fun hw => ?_, fun t e hw => ?_⟩
+    · rcases inv_shape_ev (Inox.Equivalent.eqv_symm h) (.inl hw) with e | ⟨t, e, e'⟩
+      · exact h1 e
+      · exact h2 t e e'
+    · rcases inv_shape_ev (Inox.Equivalent.eqv_symm h) (.inr ⟨t, e, hw⟩) with e | ⟨t, e, e'⟩
+      · exact h1 e
+      · exact h2 t e e'
+
 /-- The program constructs no value where the invariant of the sort is stuck, or neither holds nor
 is a proposition. -/
 theorem construct_of_call {A : Asm} {Q : Program} {I : Id → Option Id} {c s g : Id}
@@ -324,13 +343,20 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
     {fuel : Int} (hfn : fuel ≤ n) (hst : fconstructA A noGraph O Ps fuel env c tps vs = .Stuck) :
     Ev fun f => fconstructA A' noGraph O P f env' c (encTys N tps) vs' = .Stuck := by
   obtain ⟨g, hI, hcall⟩ := construct_stuck_inv hc hst
-  obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
+  obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
     inv_body C.base C.funs (hi g hI) hnb hT
   obtain rfl := hcl rfl
+  replace hcall := fails_rl (hat.calls C.base A (.inl rfl) fuel _ _).1 hcall
+  have back : ∀ f, (fcallA A' noGraph O P f g (encTys N tps0) (env_types env')
+        [.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs'] = .Stuck ∨
+      ∃ r, fcallA A' noGraph O P f g (encTys N tps0) (env_types env')
+        [.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs'] = .Ok r ∧
+        r ≠ .BoolV true ∧ ∀ t e, r ≠ .PropV t e) →
+      fconstructA A' noGraph O P f env' c (encTys N tps) vs' = .Stuck := fun f h =>
+    construct_of_call hc' hI (fails_rl (hat.callsEnc C.base A' f (env_types env') _).2 h)
   have hR1 := Rel.tupleCons hR .tupleNil
   rcases hcall with h1 | ⟨r, h1, h2, h3⟩
-  · exact (C.call_stuck hFS hFP hEnc hTb hR1 hfn h1).mono fun f h' =>
-      construct_of_call hc' hI (.inl h')
+  · exact (C.call_stuck hFS hFP hEnc hTb hR1 hfn h1).mono fun f h' => back f (.inl h')
   · rcases C.call_ok hFS hFP hEnc hTb hR1 h1 with ⟨r', hRr, e⟩ | e
     · have hne : r' ≠ .BoolV true ∧ ∀ t e, r' ≠ .PropV t e := by
         rcases hkb with rfl | rfl
@@ -338,8 +364,8 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
           exact ⟨h2, fun _ _ h => by cases h⟩
         · cases hRr
           exact absurd rfl (h3 _ _)
-      exact e.mono fun f h' => construct_of_call hc' hI (.inr ⟨r', h', hne⟩)
-    · exact e.mono fun f h' => construct_of_call hc' hI (.inl h')
+      exact e.mono fun f h' => back f (.inr ⟨r', h', hne⟩)
+    · exact e.mono fun f h' => back f (.inl h')
 
 /-- An application of a function to arguments that relate: where the input's is stuck, so is the
 encoded one. -/
