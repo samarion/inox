@@ -2873,14 +2873,17 @@ def callHead : SmtTerm → Option (native_String × SmtType)
   | _ => none
 
 /-- The functions that lift the lambdas of the query: those of the calls that define the constants
-of the lambdas (`TermSteps.lambdas`). That of a lambda which only the body of another lambda creates
-is in no other equation of `r`. A constant of the query that defines another is no function: the
-lambda that it names may capture constants of the input, which a function takes as arguments. -/
+of the lambdas (`TermSteps.lambdas`), but not the constants of other lambdas, which are variables of
+the query: the bodies of two lambdas are compared as those of constants that the lambdas define. That
+of a lambda which only the body of another lambda creates is in no other equation of `r`. A constant of
+the query that defines another is no function: the lambda that it names may capture constants of the
+input, which a function takes as arguments. -/
 def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
   (r.lambdas.filterMap fun e => do
     let c ← e.args.head?
     r.fresh.findSome? fun
-      | .define k rhs => if k == c then match __eo_to_smt rhs with
+      | .define k rhs => if k == c && !r.lambdas.any (·.args.head? == some rhs) then
+          match __eo_to_smt rhs with
           | .UConst s T =>
             if r.query.any fun q => (consts (__eo_to_smt q)).any (·.1 == s) then none else some (s, T)
           | u => callHead u

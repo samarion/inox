@@ -205,8 +205,9 @@ def Link.sideOf (L : Link) (y : Id) : Option Expr :=
   | none => ((L.lm ++ L.lc).lookup y <|> L.lc.lookup y).map fun (ps, b, _) => .Lambda ps b
 
 /-- The expression of the input that the link `L` lowers to an expression of the query, `n` deep: with
-the functions, constructors and fields of the input for those of the query, and applications of function
-values for the calls of the functions that apply them or their codes. The variables `ws` are arguments
+the functions, constructors and fields of the input for those of the query, applications of function
+values for the calls of the functions that apply them or their codes, and the lambdas that functions without
+parameters lift (`Link.lf`) for the calls of these. The variables `ws` are arguments
 of witnesses, which name themselves. What has no name in the input stays. -/
 def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
   | 0, e => e
@@ -216,7 +217,7 @@ def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
     let call := fun g es => match L.φ.find? (·.2 == g), es with
       | some (f, _), _ => .FunctionInvocation (L.fn f) (θ f) (es.map r)
       | none, f :: es => .Application (r f) (es.map r)
-      | none, [] => e
+      | none, [] => ((L.lf.lookup g).map fun (ps, b, _) => .Lambda ps b).getD e
     match e with
     | .Variable y => if ws.contains y then e else (L.sideOf y).getD e
     | .FunctionInvocation g [] (.FunctionInvocation c [] [] :: es) =>
@@ -236,11 +237,11 @@ def openSubs : Nat → Expr → List Expr
   | n + 1, e => e :: match e with
     | .PropAnd es => es.flatMap (openSubs n)
     | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => openSubs n a
-    | .ExtEquals a b => openSubs n a ++ openSubs n b
+    | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => openSubs n a ++ openSubs n b
     | .Let _ a _ => openSubs n a
     | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => es.flatMap (openSubs n)
     | .Application f es => openSubs n f ++ es.flatMap (openSubs n)
-    | e => match kids e with
+    | e => match collKids e with
       | some (_, es) => es.flatMap (openSubs n)
       | none => []
 
@@ -428,25 +429,6 @@ def allPasses [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γs :
     | some d => allPasses R r L Γs cs ps n (ds ++ [d])
     | none => ds
 
-/-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
-link `L`: of each witness whose function values are those of expressions of the input (`sideFrom`),
-arguments of other witnesses or applications at these, of a type of function values, after those of the
-values that the query only types (`anyDefs`), with those of the values that the witnesses compare them
-with (`allPasses`), and before those of any values of the types of their parameters (`codeArgWits`). -/
-def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
-  if !R.extEq then [] else
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  let ps : List WitQ := ((witFsC r (dataOf r) (sigsR r) Γ).map fun w =>
-      (w.2.1, Expr.Variable w.2.2.1.1, Expr.Variable w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)) ++
-    (witTsOf r (dataOf r) (sigsR r) Γ).map fun w => (w.app, w.a, w.b, w.ws.map Prod.fst)
-  let Ts := (R.final ++ R.query).flatMap fun q => (lamsIn 1000 q).flatMap fun (qs, _) =>
-    (param_types qs).flatMap fun T => T :: argTysOf 100 T
-  let vs := anyDefs Γ (((Ts ++ L.tys.map (·.2.2)).map erase).foldl (init := []) fun acc T =>
-    if acc.any (tyEq 100 T) then acc else acc ++ [T]) R L
-    (queryOf r.tuples (appIds r) r.query)
-  let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R) ps (2 * ps.length + 1) vs
-  ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ)
-
 theorem diffPass_ok [ByResults] (r : Inox.TermSteps) (L : Link) : ∀ (ps : List WitQ) (R : InputRead)
     (ws : List Id) (cs : List Expr), diffsCheckP R (diffPass r L R ws cs ps).1 = true
   | [], _, _, _ => rfl
@@ -524,17 +506,6 @@ theorem allPasses_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link)
         rw [diffsCheckP, freeSide_ok hd, Bool.true_and]
         rfl))
     · exact h'
-
-theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) :
-    diffsCheckP R (witDiffs R r L) = true ∧ (witDiffs R r L = [] ∨ R.extEq = true) := by
-  unfold witDiffs
-  split
-  · exact ⟨rfl, .inl rfl⟩
-  · next h =>
-    refine ⟨diffsCheckP_append _ _ _ ?_ (anyPass_ok _ _), .inr (by simpa using h)⟩
-    split
-    · exact anyDefs_ok _ _ _ _ _
-    · exact allPasses_ok _ _ _ _ _ _ _ _ (anyDefs_ok _ _ _ _ _)
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     (hEC : O.ExtCoherent) :

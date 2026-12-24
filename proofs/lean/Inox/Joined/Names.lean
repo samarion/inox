@@ -186,18 +186,6 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
 def lamCaptures (x : Id) (e : Expr) : Bool :=
   (lamsIn 1000 e).any fun (ps, b) => occurs_free x (.Lambda ps b)
 
-/-- The operands of the operations on sets and maps, with the index of the operation. -/
-def collKids : Expr → Option (Nat × List Expr)
-  | .ElementOfSet a b => some (0, [a, b])
-  | .SubsetOf a b => some (1, [a, b])
-  | .SetAdd a b => some (2, [a, b])
-  | .SetUnion a b => some (3, [a, b])
-  | .SetIntersection a b => some (4, [a, b])
-  | .SetDifference a b => some (5, [a, b])
-  | .MapApply a b => some (6, [a, b])
-  | .MapUpdated a b c => some (7, [a, b, c])
-  | _ => none
-
 /-- The expression `e'` of the query without its premise where that is variables, and the body `b` of
 the quantifier that it is matched with has no premise: the query has such a premise for whether the
 types of the parameters have values. -/
@@ -325,7 +313,11 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Not (.GreaterEquals a b), .LessThan a' b' => all [a, b] [a', b']
     | .Not (.LessThan a b), .GreaterEquals a' b' => all [a, b] [a', b']
     | .Not (.LessEquals a b), .GreaterThan a' b' => all [a, b] [a', b']
-    | .ExtEquals a b, .Equals a' b' => all [a, b] [a', b']
+    | .ExtEquals a b, .Equals a' b' | .ExtElementOfSet a b, .ElementOfSet a' b'
+    | .ExtSubsetOf a b, .SubsetOf a' b' => all [a, b] [a', b']
+    -- a set of elements, as a literal and as additions to the empty set
+    | .SetAdd s a, .FiniteSet es' _ => all ((flat (.SetAdd s a)).getD []).reverse es'
+    | .FiniteSet es _, .SetAdd s' a' => all es ((flat (.SetAdd s' a')).getD []).reverse
     | .PropNot a, .Not a' => pairsI I n a a'
     | .PropNot a, e' => pairsI I n (.Not a) e'
     | .PropAnd es, .And es' => all es es'
@@ -738,13 +730,20 @@ def litShape : Expr → Bool
   | .Variable _ | .Not (.Variable _) | .BooleanLiteral true => true
   | _ => false
 
+/-- The disjunction `e` has `true` first. -/
+def trueFirst : Expr → Bool
+  | .Or (.BooleanLiteral true :: _) | .PropOr (.BooleanLiteral true :: _) => true
+  | _ => false
+
 /-- The names of the input that `pairs` matches with those of the query, position by position,
-and those that the bodies of the functions that they match call. -/
+those of the constraints of `trueFirst` with one another, and those that the bodies of the functions
+that they match call. -/
 def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let P := r.equations.map funOf
-  let Qt := queryOf r.tuples (appIds r) r.query
+  let (Qm, Qt) := (queryOf r.tuples (appIds r) r.query).partition trueFirst
+  let (Rm, Rf) := R.final.partition trueFirst
   -- the expressions of the query that are those of the constraints, position by position
-  let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
+  let Qc := if Qt.length == Rf.length then Qt else Qt.filter (!litShape ·)
   -- under assumptions that are not `true`, the names of `typings`, which they may assume
   let rec under (q : Expr) : Expr → Names
     | .Assume _ (.BooleanLiteral true) => {}
@@ -756,7 +755,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
-  let N0 := ((R.final.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
+  let N0 := ((Rf.zip Qc ++ Rm.zip Qm).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
   funPairs R P (R.funs.length + 1) N0
 

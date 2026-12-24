@@ -6,6 +6,7 @@ public import Inox.Certify.OpReadings
 public import Inox.Certify.Share
 public import Inox.Certify.Trust
 public import Inox.Joined
+public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
 public import Inox.Joined.PerLinkCheck
 public import Inox.LamInput
@@ -363,6 +364,8 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
+  -- the input extended by the lambdas that the solver makes, which the query names
+  let R := R.addMade (madeLams certificate checked r)
   let L0 := Link.choose certificate checked R r
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
@@ -370,7 +373,7 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let L0 := { L0.addParts ps with outer := n }
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
-  let ws := witDiffs R r L0
+  let ws := witDiffs R r L0 (solverVarTys certificate checked R)
   let R := R.addVarsL ws
   withCalls R r (L0.addWits ws) fun r L =>
     -- the link of the steps with their functions that never get stuck marked, first, to give up early
