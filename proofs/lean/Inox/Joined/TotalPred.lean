@@ -1000,7 +1000,7 @@ theorem lam_typed (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmit
   obtain ⟨⟨⟨⟨hl, h1⟩, h2⟩, h3⟩, h4⟩ := hs
   rw [eval] at hm
   cases hm
-  refine hTW.detC _ _ (typed_lam_res hO hTW hv ?_ h1 he.1 he.2 h2 hU (fun qa hqa xs hxs _ => ?_) E)
+  refine hTW.detC _ _ (typed_lam_res hO hTW hv ?_ h1 he.1 he.2 h2 hU (fun qa hqa _ xs hxs _ _ => ?_) E)
   · by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
     · exact hN.elim .inl fun h => .inr (.inl h)
     refine .inr (.inr (lambda_noAsmV (noAsm_mono (safe_le hO hTW hN) h3) _ fun x w hx hw => ?_))

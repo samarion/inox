@@ -1386,7 +1386,7 @@ def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   (entailedBy [] C [] (__eo_to_smt t) ||
     (!r.lifts.isEmpty && entailedBy [] (C.map (Inox.Rules.pathsI r).norm) []
       ((Inox.Rules.pathsI r).norm (__eo_to_smt t))) ||
-    (!Q.isEmpty && entailedBy [] (Q ++ C) [] (__eo_to_smt t))
+    (!Q.isEmpty && entailedBy [] (Q ++ C) [] (__eo_to_smt t)))
 
 theorem holds_allInstCheck : TagSound allInstCheck := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ hqs htot te hpl hfr hcl htyp t
