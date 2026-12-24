@@ -132,3 +132,30 @@ As for Logos itself: its parser is not verified, it doesn't read the constant
 arrays of Inox's maps and bags, which are in cvc5's expert signature (the
 checker then checks the rules, and Ethos the proof), and it reports a proof
 outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
+
+## Maps with finite key sorts
+
+A certificate over a map whose keys are Booleans, bit-vectors or the unit type
+is refused: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where
+`infSort` holds of the sort of its keys.
+
+No lemma can lift this with the semantics as it is. There, two maps are equal
+where their defaults are equal and their entries agree (`same_upto`,
+`proofs/semantics/Inox/Semantics.lean`), also where the entries cover every key.
+So `FiniteMap(Seq(() -> 1), 0)` and `FiniteMap(Seq(), 1)`, of the type
+`Map[Unit, Int]`, are different values. The arrays of the solver are
+extensional and do not tell them apart, so a translation of the values to Logos
+that keeps equality does not exist. The evaluator of Inox also compares the
+defaults (`RecursiveEvaluator.valuesEqual`).
+
+A proof needs the semantics, and the evaluator with it, to compare maps over
+finite key sorts key by key. Then, for each such sort, it needs:
+
+- the list of its canonical values, with a proof that it is complete;
+- the map of Logos of a map of Inox over such keys: the default of the sort of
+  the values, with an entry for every key whose value differs from it;
+- for that map, what `mapOf_canonical`, `mapOf_lookup`, `mapOf_ext` and
+  `map_inv` say of `mapOf`;
+- then `kind` without the `infSort` condition, and the same in
+  `Inox/Joined/ElemLow.lean`, `Inox/Joined/LowAll.lean` and the check of types
+  in `Inox/Joined/Read.lean`.
