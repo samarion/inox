@@ -602,12 +602,13 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   · next L es _ =>
     split at h
     · next Q hQ =>
-      obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
+      obtain ⟨r2, hr2, h⟩ := List.any_eq_true.mp (arm_isSome h)
+      obtain ⟨r', hr', h⟩ := List.any_eq_true.mp h
       have hr1 : r'.assums = r0.assums ∧ r'.trusted = r0.trusted := by
         obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
         simp only [markSafe, markRound_fields] at hs1 hs2
         rw [← ha1, ← ht1]
-        exact ⟨hs1, hs2⟩
+        exact ⟨hs1.trans (defChoices_same hr2).1, hs2.trans (defChoices_same hr2).2⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [← quotCheck_interps R is, ← quotClasses_interps R is, ← nestClasses_interps R is,
