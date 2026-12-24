@@ -10,6 +10,7 @@ public import Inox.Joined.TypedEvalIn
 public import Inox.Joined.TypeOfBridge
 public import Inox.Joined.TcvEquiv
 public import Inox.Joined.InterpHypsOf
+public import Inox.Joined.CollsAsk
 import all Inox.Semantics
 
 @[expose] public section
@@ -876,7 +877,8 @@ it accepts: the body of the interpretation that the lookup finds has, in the con
 types of the instance, the erased type of its result, under a table that the program of the stand-ins accepts. This
 is what `interpsTypedAt_of_bodies` asks, from the typings of the interpretations (`closed_checks`), for an `A` that
 holds of every value. -/
-theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask} (hA : ∀ T v, A T v)
+theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
+    (hA : ∀ Ts U f, A (.FunctionType Ts U) f)
     (hid : InterpsDeclared R) (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram R) GT) {f : Id} {tps Ts : List Ty}
     {U : Ty} (hf : findInterp GT f tps = some (Ts, U)) {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty}
@@ -905,7 +907,7 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
     (by rw [← interpClosure_eq]; exact hF.1)
   rw [param_ids_interpParams] at hty
   have hGT' : GTOk (standInProgram R) (instL gt) := gtOk_standIns (gtOk_of_instances_ok hgt)
-  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨.inl fun _ _ _ => hA _ _, hA _ _⟩⟩
+  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨.inl hA, hA _ _ _⟩⟩
   rw [type_of_eq _ _ _ _ _ _ _ (sizeOf body + 1) body (by omega)] at hty
   rw [ctxL_zip_params, ← hpts, ← hts0, hu0, hr] at *
   simpa [ctxL, standInProgram, pCs, pSs, InputRead.program] using hty
@@ -913,14 +915,25 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
 /-- **The interpretations of `R` are typed in the program of their stand-ins**, at every fuel and with any answers:
 the calls of the interpretations in `R.program`, at arguments of the types of an instance of a table that the program
 of the stand-ins accepts, have results of the type of its result (`interpsTypedAt_of_bodies`, `bodies_standIn`). -/
-theorem interpsTypedAt_standIn {O : Oracle} (hO : O.Sound) {R : InputRead} (hid : InterpsDeclared R)
+theorem interpsTypedAt_standIn {O : Oracle} (hO : O.Sound) {R : InputRead} {A : Ask} [EvalAdmits A (standInProgram R)]
+    (hC : ∀ qa, CollsIn A (O.withAnswers qa) (standInProgram R) R.program)
+    (hAf : ∀ Ts U f, A (.FunctionType Ts U) f) (hid : InterpsDeclared R)
     (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R) :
-    ∀ qa n, InterpsTypedAt (.none O) (standInProgram R) (O.withAnswers qa) R.program n := fun qa n =>
+    ∀ qa n, InterpsTypedAt A (standInProgram R) (O.withAnswers qa) R.program n := fun qa n =>
+  have := hC qa
   interpsTypedAt_of_bodies (P := standInProgram R) (Pe := R.program)
     (Oracle.soundRest_withAnswers hO.toSoundRest qa) (by unfold AlikeBut; rfl)
     (fun _ hGT _ _ _ _ hf _ _ _ _ _ _ hl =>
-      bodies_standIn hO.toSoundRest (A := .none O) (fun _ _ => trivial) hid hit hL hGT hf hl)
+      bodies_standIn hO.toSoundRest (A := A) hAf hid hit hL hGT hf hl)
     n.toNat n le_rfl
+
+/-- `interpsTypedAt_standIn` at the values whose collections the semantics admits (`Ask.colls`), where the program and
+that of the stand-ins compare values alike. -/
+theorem interpsTypedAt_colls {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hEq : EqAlike O (standInProgram R) R.program) (hid : InterpsDeclared R)
+    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R) :
+    ∀ qa n, InterpsTypedAt (Ask.colls O (standInProgram R)) (standInProgram R) (O.withAnswers qa) R.program n :=
+  interpsTypedAt_standIn hO (collsIn_colls_with hO hEq) colls_fn hid hit hL
 
 theorem standIn_guardInterp (C : Coverage) (R0 Re : InputRead) (i : Interpretation) :
     standIn (guardInterp C R0 Re i) = standIn i := by
