@@ -429,7 +429,9 @@ The solver assumes the typing of the variables of the input. That of a set names
 the set of the others, by variables that the input doesn't have, and that of other types is a call of a
 function that nothing defines. The link leaves these out of the constraint (`dropTypings`,
 `Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
-input is lowered to, and these functions hold of every value. The set may be a field of a variable, or a
+input is lowered to, and these functions hold of every value. It also assumes the typings of the applications
+of functions without a definition, in the middle of a constraint, and the link leaves these out too, as the
+constraint evaluates the applications (`dropCalls`, `Joined/TypedCalls.lean`). The set may be a field of a variable, or a
 component of a tuple in one (`partV_spec`), under constructors that are the only ones of their datatypes. An
 element of a type of a quotient is then its own class (`ownClass_part`, `Joined/QuotClasses.lean`).
 The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
@@ -491,6 +493,10 @@ from a construction of a quotient. The certificates of these are refused too:
 - those that assume a quantifier over a quotient, or over values that hold one,
 - those with functions without a definition that the bodies of other functions call, as the solver would have
   to assume that these give results of one class at arguments of one class,
+- those with functions without a definition whose results are of a refined type,
+- those with operations on floating-point numbers,
+- those with quotients whose equivalence is a quantified proposition, as the values of such a quotient have no
+  type in the semantics (`EqEv`, `Joined/LamTR.lean`),
 - those that compare function values by the extensional equality at other types,
 - those with bags of quotients: the input has to be the one with the bags encoded, which is related to
   the input only for the elements that Inox compares by their parts,
