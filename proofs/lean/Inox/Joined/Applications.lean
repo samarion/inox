@@ -9274,7 +9274,8 @@ open Eo SmtEval Smtm in
 /-- The link that `linkCheckAt` holds of where `linkCheck` holds of `L`: `L`, without the
 refinements of the results of calls or with them. -/
 def Link.accepted (L : Link) (R : InputRead) (r : TermSteps) : Link :=
-  if (L.refsOf R).isEmpty || linkCheckAt R r { L with ur := [] } then { L with ur := [] }
+  if (L.refsOf R).isEmpty || lemsCheck R r { L with ur := [] } && linkCheckAt R r { L with ur := [] }
+  then { L with ur := [] }
   else L.withRefs R r
 
 theorem accepted_cases (L : Link) (R : InputRead) (r : TermSteps) :
@@ -9291,14 +9292,36 @@ theorem linkCheckAt_accepted {R : InputRead} {r : TermSteps} {L : Link}
   split
   · next hc =>
     rcases h with h | h
-    · exact h
-    · rcases Bool.or_eq_true_iff.mp hc with hc | hc
+    · exact h.2
+    · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with hc | hc
       · rw [h.1] at hc; cases hc
-      · exact hc
+      · exact hc.2
+  · next hc =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true, not_or] at hc
+    rcases h with h | h
+    · exact absurd h hc.2
+    · exact h.2.2
+
+/-- The lemmas of the link that the check accepts are lowered to those of the query. -/
+theorem lemsCheck_accepted {R : InputRead} {r : TermSteps} {L : Link}
+    (h : linkCheck R r L = true) : lemsCheck R r (L.accepted R r) = true := by
+  unfold linkCheck at h
+  unfold Link.accepted
+  simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+  split
   · next hc =>
     rcases h with h | h
-    · exact absurd (Bool.or_eq_true_iff.mpr (.inr h)) hc
-    · exact h.2
+    · exact h.1
+    · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with hc | hc
+      · rw [h.1] at hc; cases hc
+      · exact hc.1
+  · next hc =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true, not_or] at hc
+    rcases h with h | h
+    · exact absurd h hc.2
+    · exact h.2.1
 
 open Eo SmtEval Smtm in
 /-- What a predicate that evaluates to true gives of the terms that its variables have: its
@@ -18192,9 +18215,12 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 
+theorem lemsCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    lemsCheck { R with interps := is } r L = lemsCheck R r L := rfl
+
 theorem accepted_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     L.accepted { R with interps := is } r = L.accepted R r := by
-  simp only [Link.accepted, refsOf_interps, linkCheckAt_interps, withRefs_interps]
+  simp only [Link.accepted, refsOf_interps, linkCheckAt_interps, withRefs_interps, lemsCheck_interps]
 
 theorem linkPredEval_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     linkPredEval { R with interps := is } r L = linkPredEval R r L := by

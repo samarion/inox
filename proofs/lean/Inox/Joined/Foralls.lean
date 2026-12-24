@@ -7022,6 +7022,37 @@ that hold at its top (`Link.guardQ`). -/
 def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
   qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) (L.guardQ R) (L.pqU R)
 
+/-- The signature without lemmas: the bodies of lemmas are lowered with it, so that the calls of
+lemmas don't assume what lemmas state. -/
+def _root_.Inox.Lowered.LSig.noLem (S : Inox.Lowered.LSig) : Inox.Lowered.LSig :=
+  { S with lemmas := fun _ => none }
+
+/-- The lemmas of the link, with the kinds of their parameters. -/
+def Link.lemPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
+  L.lem.filterMap fun (f, g) => (R.sigs.lookup f).map fun (ks, _) => (f, g, ks)
+
+/-- The lowering of the bodies of the lemmas of the input to the conditions of those of the query:
+that of the propositions of the input (`Link.pqLow0`), with the signature without lemmas. -/
+def Link.lemLow (R : InputRead) (L : Link) : PolLow QCtx :=
+  qLowB (L.sig R).noLem (L.predPairs R) (pqLeaf (L.sig R).noLem) (fun _ _ => false)
+    (unfoldQ (L.sig R).noLem L.lamCode R.funs (L.pqUfs R))
+
+/-- The lemmas of the link are lowered to those of the query (`lemmaPairOk`), which equations
+define, and so are the predicates that their bodies call, with `Link.lemLow`. -/
+def lemsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  let Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)
+  L.lem.isEmpty || (L.lemPairs R).all (fun p => lemmaPairOk (L.lemLow R) R.funs Pqs p &&
+    r.equations.any fun e => (sigOf e).name == p.2.1) &&
+  (L.lemPairs R).all (fun p => (R.sigs.lookup p.1).isSome && L.plainFn p.1) &&
+  (L.predPairs R).all (fun p => predPairOk (L.lemLow R) R.funs Pqs p)
+
+/-- The link with the functions of `φ` that are lemmas (`lemmaPairOk`) as lemmas (`Link.lem`). -/
+def Link.withLemmas (R : InputRead) (r : TermSteps) (L : Link) : Link :=
+  let lem := L.φ.filter fun (f, g) => L.plainFn f && match R.sigs.lookup f with
+    | some (ks, _) => lemmaPairOk (L.lemLow R) R.funs (r.equations.map funOf) (f, g, ks)
+    | none => false
+  if lem.isEmpty then L else { L with lem, φ := L.φ.filter fun (f, _) => !lem.any (·.1 == f) }
+
 /-- `qLowB` reads its conditions only in the contexts `P` it is given, which its lowerings of
 propositions and of bodies keep, unfolded calls included. -/
 theorem qLowB_low_blow_congr {S : LSig} {prs : List (Id × Id × List LK)}
@@ -7599,7 +7630,8 @@ theorem withRefs_ur {R : InputRead} {r : TermSteps} (L : Link) :
 /-- `linkCheckAt` of the link `L`, or of it where the lowering assumes the refinements of results
 of calls (`Link.withRefs`), which universal quantifiers can't be lowered with. -/
 def linkCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  linkCheckAt R r { L with ur := [] } || (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r))
+  lemsCheck R r { L with ur := [] } && linkCheckAt R r { L with ur := [] } ||
+    (!(L.refsOf R).isEmpty && (lemsCheck R r (L.withRefs R r) && linkCheckAt R r (L.withRefs R r)))
 
 /-- The arguments of the calls of the function `g` of one parameter in the conditions of the
 expression `e` of the query, `n` deep. -/

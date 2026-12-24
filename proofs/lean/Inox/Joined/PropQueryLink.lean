@@ -111,6 +111,39 @@ def predPairOk (K : PolLow QCtx) (Ps Pqs : List FunDef) (p : Id × Id × List LK
       K.blow 1001 (false, paramsCtx ps ps' p.2.2) false b b'
   | _, _ => false
 
+/-- The lemma `p.1` of the input is linked to the function `p.2.1` of the query, of no type
+parameters, of distinct parameters and of as many parameters as kinds `p.2.2` as it, whose body
+assumes a proposition `q'` and gives `true`: the body of the input, not a proposition of its own
+form, is lowered by `K` to `q'`, at both polarities, in the context of the parameters. -/
+def lemmaPairOk (K : PolLow QCtx) (Ps Pqs : List FunDef) (p : Id × Id × List LK) : Bool :=
+  match lookup_fun Ps p.1, lookup_fun Pqs p.2.1 with
+  | .Ok (.FunDef f0 _ ps _ _ b), .Ok (.FunDef g0 tp' ps' _ _ (.PropAssume q' (.BooleanLiteral true))) =>
+    f0 == p.1 && g0 == p.2.1 && tp'.isEmpty && decide ps'.Nodup && ps.length == p.2.2.length &&
+      ps'.length == p.2.2.length && !propForm b &&
+      K.low 1001 (false, paramsCtx ps ps' p.2.2) true b q' &&
+      K.low 1001 (false, paramsCtx ps ps' p.2.2) false b q'
+  | _, _ => false
+
+theorem lemmaPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id × List LK}
+    (h : lemmaPairOk K Ps Pqs p = true) :
+    ∃ tparams ps pts rt b ps' pts' rt' q',
+      lookup_fun Ps p.1 = .Ok (.FunDef p.1 tparams ps pts rt b) ∧
+      lookup_fun Pqs p.2.1 = .Ok (.FunDef p.2.1 [] ps' pts' rt'
+        (.PropAssume q' (.BooleanLiteral true))) ∧ ps'.Nodup ∧
+      ps.length = p.2.2.length ∧ ps'.length = p.2.2.length ∧ propForm b = false ∧
+      ∀ c : Bool, K.low 1001 (false, paramsCtx ps ps' p.2.2) c b q' = true := by
+  unfold lemmaPairOk at h
+  split at h
+  next f0 tp ps pts rt b g0 tp' ps' pts' rt' q' hf hg =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
+      Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hpf⟩, hT⟩, hF⟩ := h
+    refine ⟨tp, ps, pts, rt, b, ps', pts', rt', q', hf, hg, hnd, hl1, hl2, hpf, fun c => ?_⟩
+    cases c
+    · exact hF
+    · exact hT
+  all_goals cases h
+
 theorem predPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id × List LK}
     (h : predPairOk K Ps Pqs p = true) :
     ∃ tparams ps pts rt b ps' pts' rt' b',
