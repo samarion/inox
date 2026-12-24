@@ -15,7 +15,12 @@ are values that the program compares. Function values aren't compared, so it say
 that takes functions. The lowering gives such a function the code of a function value, and one code
 stands for one function value up to its class. `CongruentT` therefore asks for equal results where the
 arguments that are functions are the same, and congruent themselves, and the other arguments are equal.
-It is `CongruentFn` for functions that take none (`congruentT_iff`).
+It is `CongruentFn` for functions that take none and whose results hold none (`congruentT_iff`).
+
+Results that hold functions, as those of curried functions or tuples of functions, are compared by
+`ResRel`: a function value in a result is congruent itself, and the other parts are equal values of
+their shapes. Function values aren't compared, so `ResRel` asks of two function values only that both be
+congruent, and leaves which function value it is to the classes of the codes.
 
 `assumption_of_check_answeredArgs` derives the assumption on quotients where the solver also answers such
 functions by their results.
@@ -23,6 +28,19 @@ functions by their results.
 
 namespace Inox.Quotient
 open Inox.Semantics
+
+mutual
+/-- The type holds no function value at the level of its tuples: it is no type of functions, nor a
+tuple type with a component that is. -/
+def fnFreeT : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => false
+  | .TupleType ts => fnFreeA ts
+  | _ => true
+/-- `fnFreeT` of each type. -/
+def fnFreeA : List Ty → Bool
+  | [] => true
+  | t :: ts => fnFreeT t && fnFreeA ts
+end
 
 section
 variable (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
@@ -33,21 +51,41 @@ of the type. -/
 def ArgRel : Ty → Value → Value → Prop
   | .FunctionType ts u, a, b => a = b ∧ ∀ vs vs' : List Value, ArgsRel ts vs vs' →
       ∀ n v, fapply noGraph O P n a vs = .Ok v → ∃ m w, fapply noGraph O P m a vs' = .Ok w ∧
-        Alike O P (fieldShapes P) Rep (shapeT u) v w
+        ResRel u v w
   | t, a, b => Alike O P (fieldShapes P) Rep (shapeT t) a b
 /-- `ArgRel` position by position. -/
 def ArgsRel : List Ty → List Value → List Value → Prop
   | [], [], [] => True
   | t :: ts, a :: vs, b :: vs' => ArgRel t a b ∧ ArgsRel ts vs vs'
   | _, _, _ => False
+/-- Two results of the erased type: congruent function values, where it is one of functions, tuples of
+such results, where it is one of tuples that hold functions, and otherwise equal values of the shape of
+the type. -/
+def ResRel : Ty → Value → Value → Prop
+  | .FunctionType ts u, a, b =>
+      (∀ vs vs' : List Value, ArgsRel ts vs vs' →
+        ∀ n v, fapply noGraph O P n a vs = .Ok v → ∃ m w, fapply noGraph O P m a vs' = .Ok w ∧
+          ResRel u v w) ∧
+      ∀ vs vs' : List Value, ArgsRel ts vs vs' →
+        ∀ n v, fapply noGraph O P n b vs = .Ok v → ∃ m w, fapply noGraph O P m b vs' = .Ok w ∧
+          ResRel u v w
+  | .TupleType ts, .TupleV xs, .TupleV ys =>
+      if fnFreeA ts then Alike O P (fieldShapes P) Rep (shapeT (.TupleType ts)) (.TupleV xs) (.TupleV ys)
+      else ResRels ts xs ys
+  | t, a, b => Alike O P (fieldShapes P) Rep (shapeT t) a b
+/-- `ResRel` position by position. -/
+def ResRels : List Ty → List Value → List Value → Prop
+  | [], [], [] => True
+  | t :: ts, a :: xs, b :: ys => ResRel t a b ∧ ResRels ts xs ys
+  | _, _, _ => False
 end
 
-/-- The function value `f` has equal results of the type `u` on arguments of the types `ts` that `ArgsRel`
-relates. -/
+/-- The function value `f` has results of the type `u`, related by `ResRel`, on arguments of the types `ts`
+that `ArgsRel` relates. -/
 def CongruentT (ts : List Ty) (u : Ty) (f : Value) : Prop :=
   ∀ vs vs' : List Value, ArgsRel O P Rep ts vs vs' →
     ∀ n v, fapply noGraph O P n f vs = .Ok v → ∃ m w, fapply noGraph O P m f vs' = .Ok w ∧
-      Alike O P (fieldShapes P) Rep (shapeT u) v w
+      ResRel O P Rep u v w
 
 end
 
@@ -70,6 +108,32 @@ theorem argRel_data {t : Ty} (h : dataT t = true) {a b : Value} :
     ArgRel O P Rep t a b ↔ Alike O P (fieldShapes P) Rep (shapeT t) a b := by
   cases t <;> first | (cases h; done) | simp only [ArgRel]
 
+theorem resRel_fn {ts : List Ty} {u : Ty} {a b : Value} :
+    ResRel O P Rep (.FunctionType ts u) a b ↔ CongruentT O P Rep ts u a ∧ CongruentT O P Rep ts u b := by
+  rw [ResRel]; rfl
+
+theorem resRel_data {t : Ty} (h : fnFreeT t = true) {a b : Value} :
+    ResRel O P Rep t a b ↔ Alike O P (fieldShapes P) Rep (shapeT t) a b := by
+  cases t
+  case TupleType ts =>
+    cases a <;> cases b <;> simp only [ResRel]
+    simp only [fnFreeT] at h
+    simp [h]
+  all_goals first | (simp [fnFreeT] at h; done) | simp only [ResRel]
+
+theorem resRels_iff : ∀ {ts : List Ty} {xs ys : List Value}, ResRels O P Rep ts xs ys ↔
+    List.Forall₂ (fun p q => p.1 = q.1 ∧ ResRel O P Rep p.1 p.2 q.2) (ts.zip xs) (ts.zip ys) ∧
+      xs.length = ts.length ∧ ys.length = ts.length
+  | [], [], [] => by simp [ResRels]
+  | [], _ :: _, _ => by simp [ResRels]
+  | [], [], _ :: _ => by simp [ResRels]
+  | _ :: _, [], _ => by simp [ResRels]
+  | _ :: _, _ :: _, [] => by simp [ResRels]
+  | t :: ts, a :: xs, b :: ys => by
+    rw [ResRels, resRels_iff]
+    simp only [List.zip_cons_cons, List.forall₂_cons, true_and, List.length_cons, Nat.add_right_cancel_iff]
+    tauto
+
 theorem argsRel_iff : ∀ {ts : List Ty} {vs vs' : List Value}, ArgsRel O P Rep ts vs vs' ↔
     vs.length = ts.length ∧ vs'.length = ts.length ∧ ∀ (i : Nat) t a b, ts[i]? = some t →
       vs[i]? = some a → vs'[i]? = some b → ArgRel O P Rep t a b
@@ -90,9 +154,10 @@ theorem argsRel_iff : ∀ {ts : List Ty} {vs vs' : List Value}, ArgsRel O P Rep 
       exact ⟨h3 0 _ _ _ rfl rfl rfl, by simpa using h1, by simpa using h2, fun i t' a' b' e1 e2 e3 =>
         h3 (i + 1) _ _ _ e1 e2 e3⟩
 
-/-- For a function that takes no functions, `CongruentT` is `CongruentFn` at the shapes of the types. -/
-theorem congruentT_iff {ts : List Ty} (hd : ∀ t ∈ ts, dataT t = true) {u : Ty} {f : Value} :
-    CongruentT O P Rep ts u f ↔ CongruentFn O P Rep (shapeA ts) (shapeT u) f := by
+/-- For a function that takes no functions and whose results hold none, `CongruentT` is `CongruentFn`
+at the shapes of the types. -/
+theorem congruentT_iff {ts : List Ty} (hd : ∀ t ∈ ts, dataT t = true) {u : Ty} (hu : fnFreeT u = true)
+    {f : Value} : CongruentT O P Rep ts u f ↔ CongruentFn O P Rep (shapeA ts) (shapeT u) f := by
   have h : ∀ {vs vs' : List Value}, ArgsRel O P Rep ts vs vs' ↔ vs.length = (shapeA ts).length ∧
       vs'.length = (shapeA ts).length ∧ ∀ (i : Nat) T a b, (shapeA ts)[i]? = some T → vs[i]? = some a →
         vs'[i]? = some b → Alike O P (fieldShapes P) Rep T a b := fun {vs vs'} => by
@@ -105,11 +170,13 @@ theorem congruentT_iff {ts : List Ty} (hd : ∀ t ∈ ts, dataT t = true) {u : T
     · exact (argRel_data (hd t (List.mem_of_getElem? e1))).2 (h i _ a b
         (by rw [shapeA_eq_map, List.getElem?_map, e1]; rfl) e2 e3)
   constructor
-  · intro hc vs vs' h1 h2 h3
-    exact hc vs vs' (h.2 ⟨h1, h2, h3⟩)
-  · intro hc vs vs' hr
+  · intro hc vs vs' h1 h2 h3 n v hv
+    obtain ⟨m, w, hw, hr⟩ := hc vs vs' (h.2 ⟨h1, h2, h3⟩) n v hv
+    exact ⟨m, w, hw, (resRel_data hu).1 hr⟩
+  · intro hc vs vs' hr n v hv
     obtain ⟨h1, h2, h3⟩ := h.1 hr
-    exact hc vs vs' h1 h2 h3
+    obtain ⟨m, w, hw, hr⟩ := hc vs vs' h1 h2 h3 n v hv
+    exact ⟨m, w, hw, (resRel_data hu).2 hr⟩
 
 /-- The argument `a` of the erased type `t` is a congruent function value, or a value of the shape of the
 type. -/
@@ -151,17 +218,57 @@ theorem cmpArgs_of_cmpA {E : Bool → Id → Bool} : ∀ {ts : List Ty}, cmpA E 
     · exact dataT_of_cmpT h.1
     · exact h2 _ ht
 
+theorem fnFree_of_cmpT {E : Bool → Id → Bool} {b : Bool} : ∀ {t : Ty}, cmpT E b t = true → fnFreeT t = true
+  | .TupleType ts, h => by simp only [cmpT] at h; simp only [fnFreeT]; exact fnFreeA_of_cmpA h
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [cmpT] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .SetType _, _
+  | .BagType _, _ | .MapType _ _, _ | .ADTType _ _, _ | .RefinementType _ _ _, _ | .SigmaType _ _, _
+  | .PropType, _ => rfl
+where fnFreeA_of_cmpA : ∀ {ts : List Ty}, cmpA E b ts = true → fnFreeA ts = true
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [cmpA, Bool.and_eq_true] at h
+    simp only [fnFreeA, fnFree_of_cmpT h.1, fnFreeA_of_cmpA h.2, Bool.and_self]
+
+mutual
+/-- The type is one of results that the congruence compares: of values that the program compares, of
+functions from types of `cmpArgs` to such types, or of tuples of these. -/
+def cmpRes (E : Bool → Id → Bool) : Ty → Bool
+  | .FunctionType ts u => cmpArgs E ts && cmpRes E u
+  | .TupleType ts => cmpRess E ts
+  | t => cmpT E false t
+/-- `cmpRes` of each type. -/
+def cmpRess (E : Bool → Id → Bool) : List Ty → Bool
+  | [] => true
+  | t :: ts => cmpRes E t && cmpRess E ts
+end
+
+theorem cmpRes_of_cmpT {E : Bool → Id → Bool} : ∀ {t : Ty}, cmpT E false t = true → cmpRes E t = true
+  | .TupleType ts, h => by simp only [cmpT] at h; simp only [cmpRes]; exact cmpRess_of_cmpA h
+  | .FunctionType _ _, h => by simp [cmpT] at h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h | .SigmaType _ _, h
+  | .PiType _ _, h | .PropType, h => by simpa only [cmpRes] using h
+where cmpRess_of_cmpA : ∀ {ts : List Ty}, cmpA E false ts = true → cmpRess E ts = true
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [cmpA, Bool.and_eq_true] at h
+    simp only [cmpRess, cmpRes_of_cmpT h.1, cmpRess_of_cmpA h.2, Bool.and_self]
+
 /-- The function value `v` is congruent at each type that it is admitted at, and these are of values
-that the program compares, and take functions of such types too. -/
+that the program compares, take functions of such types too, and give results of `cmpRes`. -/
 def CongruentArgsAt (E : Bool → Id → Bool) (O : Oracle) (P : Program)
     (Rep : Id → List Ty → Value → Prop) (v : Value) : Prop :=
   ∀ T ts u, erase T = .FunctionType ts u → admitted O P T v = true →
-    cmpArgs E ts = true ∧ cmpT E false u = true ∧ CongruentT O P Rep ts u v
+    cmpArgs E ts = true ∧ cmpRes E u = true ∧ CongruentT O P Rep ts u v
 
 theorem CongruentAt.args {E : Bool → Id → Bool} {v : Value} (h : CongruentAt E O P Rep v) :
     CongruentArgsAt E O P Rep v := fun T ts u hT ha => by
   obtain ⟨h1, h2, h3⟩ := h T ts u hT ha
-  exact ⟨(cmpArgs_of_cmpA h1).1, h2, (congruentT_iff (cmpArgs_of_cmpA h1).2).2 h3⟩
+  exact ⟨(cmpArgs_of_cmpA h1).1, cmpRes_of_cmpT h2,
+    (congruentT_iff (cmpArgs_of_cmpA h1).2 (fnFree_of_cmpT h2)).2 h3⟩
 
 /-- The value is a closure that is equivalent to a function value that is congruent at some type, which
 may be one of functions that take functions, in a program with quotients. -/
