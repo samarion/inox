@@ -562,6 +562,40 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
   pure { facts with equations := equations.toList.map fun (gs, l, r) =>
     (gs, (l, r), facts.normalized l, facts.normalized r) }
 
+/-- The defined functions of the sources, of no sort parameters, of which the session has no
+instance, such as one that only the body of a quantified equivalence calls, which the solver
+never unrolled: the session is given a symbol of each, the name of the source where the session
+has no symbol of that name, with its declaration, which the script then has. Such a function is
+one of the query that no equation defines: the link gives it the lowering of its body. -/
+def missingFunctions (tables : Lowering.Tables) (declarations : List Sexp) :
+    Lowering.Tables × List Sexp := Id.run do
+  let sortsOf (xs : List Sexp) : Option (List Sexp) := xs.mapM fun
+    | .expr [_, s] => some s
+    | _ => none
+  let signatures : List (String × List Sexp × Sexp) := declarations.flatMap fun d => match d with
+    | .expr [.atom k, .atom f, .expr xs, range, _] =>
+      if k == "define-fun" || k == "define-fun-rec" then
+        ((sortsOf xs).map fun ss => (f, ss, range)).toList
+      else []
+    | .expr [.atom "define-funs-rec", .expr decs, _] => decs.filterMap fun
+      | .expr [.atom f, .expr xs, range] => (sortsOf xs).map fun ss => (f, ss, range)
+      | _ => none
+    | _ => []
+  let mut tables := tables
+  let mut decls : List Sexp := []
+  for (f, ss, range) in signatures do
+    if let some src := tables.source f "function" then
+      let id := src.descriptions.head?
+      let present := tables.session.any fun e => e.kind == "function" && e.descriptions.head? == id
+      if !present && !tables.sessionNames.contains f then
+        if let (.ok ss, .ok R) := (ss.mapM tables.lowerSort, tables.lowerSort range) then
+          let e : Lowering.Entry := ⟨f, "function", src.descriptions, some (.expr [])⟩
+          tables := { tables with
+            session := tables.session.push e
+            sessionNames := tables.sessionNames.insert f e }
+          decls := decls ++ [app "declare-fun" [.atom f, .expr ss, R]]
+  pure (tables, decls)
+
 /-- `m` is the typing of a value, `((as typing!0 T) mode x)`, or the inhabitedness of a type,
 `(as inhabited!0 T)`: an application of a marker of Inox's typings. -/
 def isTypingMarker (tables : Lowering.Tables) (m : Sexp) : Bool :=
@@ -1064,6 +1098,8 @@ def check (certificate : Sexp) : Check Checked := do
                 todo := todo ++ [U]
       pure ({ tables with typingFns := fns }, types.reverse)
     let (tables, typingTypes) := tables
+    -- the defined functions of which the session has no instance, which the script declares
+    let (tables, missingDecls) := missingFunctions tables sourceDefinitions
     -- the defining equations of the typing functions (`typingBody`), and the declarations of
     -- their parameters
     let mut typingParams : Array Sexp := #[]
@@ -1432,7 +1468,8 @@ def check (certificate : Sexp) : Check Checked := do
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script ++ typingParams.toList ++ typingDecls.toList ++ errorDecls ++ absent,
+      script := script ++ typingParams.toList ++ typingDecls.toList ++ errorDecls ++ absent ++
+        missingDecls,
       applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
