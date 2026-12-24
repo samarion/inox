@@ -34,4 +34,25 @@ theorem keys_cover_keysInf {O : Oracle} {P : Program} {n : Int} {t : Ty}
   simp only [keysInf, Option.isNone_iff_eq_none] at h
   simp only [keys_cover, h]
 
+/-- The key type `t` is counted as infinite by every program, whatever its sorts: erased, it is
+the type of the integers, of the reals or of the strings. -/
+def infKey (t : Ty) : Bool :=
+  match erase t with
+  | .IntegerType | .RealType | .StringType => true
+  | _ => false
+
+theorem infKey_congr {t t' : Ty} (h : erase t = erase t') : infKey t = infKey t' := by
+  simp only [infKey, h]
+
+/-- A key type of `infKey` is counted as infinite. -/
+theorem keysInf_of_infKey {P : Program} {t : Ty} (h : infKey t = true) : keysInf P t = true := by
+  cases P with
+  | Program fs cs ss is fe ft =>
+  simp only [infKey] at h
+  simp only [keysInf]
+  revert h
+  generalize erase t = u
+  intro h
+  cases u <;> simp only [reduceCtorEq] at h <;> simp [count_upto]
+
 end Inox.Semantics

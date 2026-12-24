@@ -131,7 +131,7 @@ theorem repKind_clK (hE : ∀ s, E s = true → E'' s = true) : ∀ {k : LK}, ke
   | .mset _ e, hm, h => repKind_clK hE (k := e) hm h
   | .mmap _ _ k w, hm, h => by
     simp only [keysIn, repKind, clK, Bool.and_eq_true] at hm h ⊢
-    exact ⟨hm.1, repKind_clK hE hm.2 h.2⟩
+    exact ⟨hm.1, repKind_clK hE hm.2 h.1.2⟩
   | .prim, _, h | .any, _, h | .code _, _, h | .wrap _, _, h | .unit, _, h | .fn _ _, _, h
   | .fp _ _, _, h | .rm, _, h | .tupd _ _, _, h => by
     simp [repKind] at h
@@ -224,7 +224,7 @@ theorem repKind_foK : ∀ {k : LK}, repKind E k = true → foK E k = true
   | .data _, h => h
   | .mset _ e, h => repKind_foK (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [repKind, foK, Bool.and_eq_true] at h ⊢; exact ⟨repKind_foK h.1, repKind_foK h.2⟩
+    simp only [repKind, foK, Bool.and_eq_true] at h ⊢; exact ⟨repKind_foK h.1.1, repKind_foK h.1.2⟩
   | .prim, h | .any, h | .code _, h | .wrap _, h | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h
   | .tupd _ _, h => by
     simp [repKind] at h
@@ -278,12 +278,12 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
   | @mmap k w A B A' B' xs d hk hw hd _ _ _ _ ihk ihw ihd =>
     intro hr
     simp only [repKind, Bool.and_eq_true] at hr
-    obtain ⟨d', hd'⟩ := ihd hr.2
+    obtain ⟨d', hd'⟩ := ihd hr.1.2
     obtain ⟨xs', h, he⟩ := lowering_maps (Rk := fun x x' => Own.VK K C k x x' CT)
       (Rw := fun x x' => Own.VK K C w x x' CT) (Pk := TOwn K C CT k) (Pw := TOwn K C CT w)
-      (Own.vk_keepsD hI (hE.fo hT) (repKind_foK hr.1)) (Own.vk_leftD k) hd'.vk
-      (fun a b m => has_foV (hE.fo hT) (hk a b m) (repKind_foK hr.1))
-      fun a b m => let ⟨a', ha⟩ := ihk a b m hr.1; let ⟨b', hb⟩ := ihw a b m hr.2
+      (Own.vk_keepsD hI (hE.fo hT) (repKind_foK hr.1.1)) (Own.vk_leftD k) hd'.vk
+      (fun a b m => has_foV (hE.fo hT) (hk a b m) (repKind_foK hr.1.1))
+      fun a b m => let ⟨a', ha⟩ := ihk a b m hr.1.1; let ⟨b', hb⟩ := ihw a b m hr.1.2
         ⟨⟨a', ha.vk, ha⟩, b', hb.vk, hb⟩
     classical
     let P : Value → Value → Value × Value → Prop := fun a' b' p =>

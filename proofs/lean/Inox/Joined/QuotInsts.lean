@@ -140,7 +140,7 @@ theorem repKind_mono {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true
   | .tuple ks, hk => repKinds_mono h (ks := ks) hk
   | .mset _ e, hk => repKind_mono h (k := e) hk
   | .mmap _ _ k w, hk => by
-    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨repKind_mono h hk.1, repKind_mono h hk.2⟩
+    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨⟨repKind_mono h hk.1.1, repKind_mono h hk.1.2⟩, hk.2⟩
   | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ => rfl
   | .bv _ _, hk | .sbv _, hk => hk
   | .any, hk | .prim, hk | .code _, hk | .wrap _, hk | .unit, hk

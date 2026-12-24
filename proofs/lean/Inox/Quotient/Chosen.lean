@@ -306,7 +306,7 @@ theorem lowQ_exists (hO : O.Sound) (hL : Laws O Ps Rep)
           obtain ⟨p1, p2⟩ := p; cases e1; cases e2; exact l
       subst hq
       exact ⟨_, .bag (b' := b) hr⟩
-    | @map A B kt vt xs d hk hv hd =>
+    | @map A B kt vt xs d hk hv hd ik =>
       obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
         (R := fun e (e' : MapEntry) => ∃ x x' w w', e = .MapEntry x w ∧ e' = .MapEntry x' w' ∧
           Lows Ps K (LowQ Ps K (least O Ps F Rep) RS J) x x' ∧
@@ -334,7 +334,7 @@ theorem lowQ_exists (hO : O.Sound) (hL : Laws O Ps Rep)
           obtain ⟨x, x', w, w', e1, e2, l1, l2⟩ := hp p hm
           obtain ⟨p1, p2⟩ := p; cases e1; cases e2; first | exact l1 | exact l2
       subst hq
-      exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd'⟩
+      exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' ik⟩
     | @adt s c tps ss vs hs he _ hl h =>
       obtain ⟨c', hc'⟩ := hK c s hs
       obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := vs) fun x hx => by

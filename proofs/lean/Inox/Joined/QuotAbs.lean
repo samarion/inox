@@ -173,6 +173,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
     refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
     have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT
     simp only [repKind, Bool.and_eq_true] at hk
+    replace hk := hk.1
     have hfo := repKind_foK hk.1
     obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1) hk.2
     obtain ⟨xs', h, he⟩ := lowering_maps

@@ -191,10 +191,23 @@ type is finite (`keysInf` false), by a check of their input, not by an assumptio
 
 - the normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
   and the Lowered layer through `Inox/Lowered/CanonK.lean`);
-- the quotients (`mapEqB` and its laws, `Inox/Quotient/`);
+- the quotients (`mapEqB` and its laws, `Inox/Quotient/`), see below;
 - the encoding of bags (`SetOps.map_eq_up`, `Inox/Encoded.lean`, `Inox/EncodedBack.lean`).
 
 Bit-vector keys of 32 and 64 bits are finite, so Stainless's `Int`- and `Long`-keyed maps are
 refused next to bags, in normal forms and next to quotients until these layers compare maps over
 finite keys key by key. Their maps over integer, real, string and type-parameter keys are not
-affected.
+affected, but next to quotients.
+
+Next to quotients the check doesn't consult the program: a map is accepted only where its key type
+erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`), which every
+program counts as infinite (`keysInf_of_infKey`), at every instance of its type parameters and in
+the lowered program alike. The check asks it of the key types of the comparable types (`cmpT`,
+`Inox/Quotient/Typed.lean`) and of the accepted ones (`okB`, `Inox/Quotient/Bound.lean`), of map
+literals (`J.mapLit`, `Inox/Quotient/Check.lean`), and of the kinds of the keys of lowered maps
+(`repKind`, `keyKindInf`, `Inox/Lowered/QuotientReps.lean`). The values of a map shape (`HasS`,
+`Inox/Quotient/ValueEq.lean`) and the maps that the quotient check relates (`R.map`,
+`Inox/Quotient/Judge.lean`) carry it, so `veq_map` compares them as before. Maps keyed by type
+parameters or by sorts, quotients included, are therefore refused next to quotients even where
+their key type is infinite: proving `keysInf` of a sort needs the sorts of the program, at every
+instance of the type parameters.
