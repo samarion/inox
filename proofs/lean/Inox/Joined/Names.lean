@@ -467,6 +467,11 @@ structure Link where
   assumptions of their calls are lowered to the assumptions of the calls of the query
   (`LSig.lemmas`), and they aren't functions of `φ` -/
   lem : List (Id × Id) := []
+  /-- the predicates of the input, at the names of their instances, paired with predicates of the
+  query only for their truth: the propositions of the input that call them are lowered to those of
+  the query that call these (`Link.predPairs`), and they aren't functions of `φ`, so that no call
+  of them is lowered as a value -/
+  tp : List (Id × Id) := []
   /-- the functions of `ψ` whose applications the query reads as applications of typed function
   variables (the reading with the hints for function values), with the numbers of their
   arguments: the variables of `ψ` are lowered to closures that apply their values through them

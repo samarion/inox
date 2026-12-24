@@ -7642,11 +7642,14 @@ def plowOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : 
 the kinds of their parameters. Their bodies are lowered as bodies (`PolLow.blow`: propositions
 under assumptions, conditionals, calls...). -/
 def Link.predPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
-  L.φ.filterMap fun (f, _) => match (L.sig R).funs (L.fn f) (L.θs.lookup f) with
+  L.φ.filterMap (fun (f, _) => match (L.sig R).funs (L.fn f) (L.θs.lookup f) with
     | some (g, ks, _) => match lookup_fun R.funs (L.fn f) with
       | .Ok (.FunDef _ _ _ _ _ _) => some (L.fn f, g, ks)
       | _ => none
-    | none => none
+    | none => none) ++
+  L.tp.filterMap fun (h, g) => match R.sigs.lookup (L.fn h), lookup_fun R.funs (L.fn h) with
+    | some (ks, k), .Ok (.FunDef _ _ _ _ _ _) => some (L.fn h, g, L.fpKinds h (L.kindsAt R h ks k).1)
+    | _, _ => none
 
 /-- The leaves of the lowering of the propositions of the input to those of the query: expressions
 lowered as Booleans, or as propositions of the same truth (`propK`), at both polarities. -/
@@ -7795,6 +7798,20 @@ def Link.withLemmas (R : InputRead) (r : TermSteps) (L : Link) : Link :=
     | some (ks, _) => lemmaPairOk (L.lemLow R) R.funs (r.equations.map funOf) (f, g, ks)
     | none => false
   if lem.isEmpty then L else { L with lem, φ := L.φ.filter fun (f, _) => !lem.any (·.1 == f) }
+
+/-- The link with the functions of `φ` whose bodies aren't lowered to those of the functions of
+the query they are paired with (`funCheck`) paired with them only for their truth (`Link.tp`): the
+link is then checked with no call of them lowered as a value, and their bodies lowered as
+propositions (`predPairOk`), so that a function also called as a value keeps the check of its
+body. -/
+def Link.withTruthPreds (R : InputRead) (r : TermSteps) (L : Link) : Link :=
+  let S := L.sig R
+  let Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)
+  let tp := L.φ.filter fun (f, g) => (r.equations.any fun e => (sigOf e).name == g) &&
+    match S.funs (L.fn f) (L.θs.lookup f), lookup_fun R.funs (L.fn f) with
+    | some (g, ks, k), .Ok (.FunDef _ _ _ _ _ _) => !funCheck S R Pqs (L.fn f) (L.θs.lookup f) g ks k
+    | _, _ => false
+  if tp.isEmpty then L else { L with tp, φ := L.φ.filter fun p => !tp.contains p }
 
 /-- `qLowB` reads its conditions only in the contexts `P` it is given, which its lowerings of
 propositions and of bodies keep, unfolded calls included. -/
@@ -8585,7 +8602,9 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
         r).withAlphaTys R).withTruths R r).withDeepTys R r
     else L
   let W := X.withLemmas R r
-  if !W.lem.isEmpty && linkCheck R r W then W else X
+  let W := if !W.lem.isEmpty && linkCheck R r W then W else X
+  let T := W.withTruthPreds R r
+  if !T.tp.isEmpty && linkCheck R r T then T else W
 
 /-- The link that the checks are of (`Link.chooseAs`): where it doesn't link and quantifiers range over
 datatypes at refined type arguments (`richQTys`), the one that reads these with the kinds of their
