@@ -40,7 +40,7 @@ the intended models of a query whose quotients have `ClassOk`.
 
 namespace Inox.Certify
 open Eo SmtEval Smtm Logos Inox.Semantics Inox.Bridge Inox.Joined Inox.Extend
-open Inox.Quotient (cmpRound sortNames HasQuotients Decls allCtors fieldTysB ctors sorts)
+open Inox.Quotient (cmpRound sortNames HasQuotients Decls allCtors ctorSort fieldTysB ctors sorts)
 
 /-- The checks of the input `R` with the quotients `Q`, whose equality the link `L` keeps for the
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. The input
@@ -432,13 +432,39 @@ theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L
   simp only [lcCheck_interps, lfCheck_interps, lrCheck_interps]
   rfl
 
+theorem closeInsts_interps : ∀ n W,
+    closeInsts ({ R with interps := is } : InputRead).program n W = closeInsts R.program n W
+  | 0, _ => rfl
+  | n + 1, W => by
+    have h1 : Inox.Quotient.ctors ({ R with interps := is } : InputRead).program = Inox.Quotient.ctors R.program :=
+      rfl
+    have h2 : ctorSort ({ R with interps := is } : InputRead).program = ctorSort R.program := rfl
+    have h3 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+    simp only [closeInsts, h1, h2, h3, closeInsts_interps n]
+
+theorem ownSort_interps (s : Id) :
+    ownSort ({ R with interps := is } : InputRead).program s = ownSort R.program s := by
+  have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
+  have h2 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
+  have h3 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+  have h4 : Inox.Quotient.sorts ({ R with interps := is } : InputRead).program = Inox.Quotient.sorts R.program := rfl
+  have h5 : ownInst ({ R with interps := is } : InputRead).program = ownInst R.program := by
+    funext W p
+    simp only [ownInst, h1, h2, h3]
+  simp only [ownSort, h4, h5, closeInsts_interps]
+
+theorem ownInvFn_interps [ByResults] : ownInvFn { R with interps := is } r L = ownInvFn R r L := by
+  funext s
+  unfold ownInvFn
+  rw [sig_interps, invLowFn_interps, ownSort_interps]
+
 theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
     (M : List (Id × List Ty × Id)) :
     firstOrderCheck { R with interps := is } r L xq M = firstOrderCheck R r L xq M := by
   unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropTyp linkCheckOn matchedVar typedCheckW
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
     final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
-    rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps]
+    rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps, ownInvFn_interps]
   rfl
 
 theorem cmpRound_interps (E : Id → Bool) (b : Bool) : ∀ n S,
