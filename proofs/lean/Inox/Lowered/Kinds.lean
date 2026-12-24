@@ -1334,9 +1334,9 @@ structure LSig where
   tctors : Id → Option (List Id) := fun _ => none
   /-- the types of the input whose quantifiers inside of expressions are lowered to those over a type of
   the query, with this type and the kind of the values: each value of the one is lowered to a value of
-  the other, and each value of the other is what a value of the one is lowered to
-  (`Inox.Lowered.QTysOk`) -/
-  qtys : Ty → Option (Ty × LK) := fun _ => none
+  the other, and each value of the other is what a value of the one is lowered to, where the function
+  that comes with them, if any, holds of it, which then guards the body (`Inox.Lowered.QTysOk`) -/
+  qtys : Ty → Option (Ty × LK × Option Id) := fun _ => none
   /-- the function that applies the codes of the function values of a type of the input over which
   the lowering quantifies by the integers: every integer stands for a function value of the type
   (`Inox.Joined.CodeOf`) -/
@@ -3511,54 +3511,100 @@ theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : Lis
       exact ⟨isTyIn_spec hT.2, ⟨hT.1, rfl⟩, primKs_spec h0⟩
     · cases h
 
+/-- The conjunction of the guards `gs`: the guard itself where there is one. -/
+def andOfE : List Expr → Expr
+  | [g] => g
+  | gs => .And gs
+
+/-- The calls of the typing symbols `gs` at the parameters `xs` that they guard. -/
+def guardsE : List Id → List (Option Id) → List Expr
+  | x :: xs, some g :: gs => .FunctionInvocation g [] [.Variable x] :: guardsE xs gs
+  | _ :: xs, none :: gs => guardsE xs gs
+  | _, _ => []
+
+/-- The body `b` of a quantifier under the guards `gs`, or alone, where there are none. -/
+def underGuards (gs : List Expr) (b : Expr) : Expr :=
+  if gs.isEmpty then b else .Implies (andOfE gs) b
+
+/-- The body `b` of a quantifier under the guards `gs`, as the premise of a proposition, where the body is
+one (`p`), or of a Boolean. -/
+def quantBody (p : Bool) (gs : List Expr) (b : Expr) : Expr :=
+  if gs.isEmpty then b else if p then .PropImplies (andOfE gs) b else .Implies (andOfE gs) b
+
+/-- What `e` has under the guards `gs` (`quantBody`). -/
+def bodyUnder (p : Bool) (gs : List Expr) (e : Expr) : Option Expr :=
+  if gs.isEmpty then some e else match e with
+    | .PropImplies g b => if p && exprBeq g (andOfE gs) then some b else none
+    | .Implies g b => if !p && exprBeq g (andOfE gs) then some b else none
+    | _ => none
+
+theorem bodyUnder_spec {p : Bool} {gs : List Expr} {e b : Expr} (h : bodyUnder p gs e = some b) :
+    e = quantBody p gs b := by
+  unfold bodyUnder at h
+  unfold quantBody
+  split at h
+  · next hg => cases h; rw [ite_eq_left hg]
+  next hg =>
+  split at h
+  · obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
+    cases h
+    simp only [Bool.and_eq_true] at hc
+    simp only [hg, Bool.false_eq_true, ite_false, hc.1, ite_true, exprBeq_eq _ _ hc.2]
+  · obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
+    cases h
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+    simp only [hg, Bool.false_eq_true, ite_false, hc.1, exprBeq_eq _ _ hc.2]
+  · cases h
+
 /-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
-query, of the kinds `ks`: as for `PrimPs`, or of a type that `qt` pairs with that of the query and the
-kind (`LSig.qtys`), at the instance `Θ` of the type parameters. -/
-def QuantPs (qt : Ty → Option (Ty × LK)) (Θ : List (Id × Ty)) :
-    List Param → List Param → List LK → Prop
-  | [], [], [] => True
-  | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
+query, of the kinds `ks`: as for `PrimPs`, or of a type that `qt` pairs with that of the query, the
+kind and the function that guards the parameter, if any (`LSig.qtys`), at the instance `Θ` of the type
+parameters. -/
+def QuantPs (qt : Ty → Option (Ty × LK × Option Id)) (Θ : List (Id × Ty)) :
+    List Param → List Param → List LK → List (Option Id) → Prop
+  | [], [], [], [] => True
+  | .Param _ T :: ps, .Param _ T' :: ps', k :: ks, g :: gs =>
     ((T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T') ∧ keptTy T' = true ∧
-        k = primK T' ∨
-      boundTy Θ T = true ∧ qt (tyAt Θ T) = some (T', k)) ∧ QuantPs qt Θ ps ps' ks
-  | _, _, _ => False
+        k = primK T' ∧ g = none ∨
+      boundTy Θ T = true ∧ qt (tyAt Θ T) = some (T', k, g)) ∧ QuantPs qt Θ ps ps' ks gs
+  | _, _, _, _ => False
 
-theorem PrimPs.quant {qt : Ty → Option (Ty × LK)} {Θ : List (Id × Ty)} :
-    ∀ {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks → QuantPs qt Θ ps ps' ks
-  | [], [], [], _ => trivial
-  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨h1, h2, h⟩ => ⟨.inl ⟨h1, h2⟩, PrimPs.quant h⟩
-
-/-- The kinds of the parameters `ps'` of a quantifier of the query, for the parameters `ps` of the one
-of the input (`QuantPs`). -/
-def quantKsAt (qt : Ty → Option (Ty × LK)) (Θ : List (Id × Ty)) :
-    List Param → List Param → Option (List LK)
-  | [], [] => some []
+/-- The kinds of the parameters `ps'` of a quantifier of the query and the functions that guard them,
+for the parameters `ps` of the one of the input (`QuantPs`). -/
+def quantKsAt (qt : Ty → Option (Ty × LK × Option Id)) (Θ : List (Id × Ty)) :
+    List Param → List Param → Option (List LK × List (Option Id))
+  | [], [] => some ([], [])
   | .Param _ T :: ps, .Param _ T' :: ps' =>
-    if keptTy T' && isTyIn Θ T T' then (quantKsAt qt Θ ps ps').map (primK T' :: ·)
+    if keptTy T' && isTyIn Θ T T' then
+      (quantKsAt qt Θ ps ps').map fun q => (primK T' :: q.1, none :: q.2)
     else if boundTy Θ T then match qt (tyAt Θ T) with
-      | some (U, k) => if tyBeq U T' then (quantKsAt qt Θ ps ps').map (k :: ·) else none
+      | some (U, k, g) =>
+        if tyBeq U T' then (quantKsAt qt Θ ps ps').map fun q => (k :: q.1, g :: q.2) else none
       | none => none
     else none
   | _, _ => none
 
-theorem quantKsAt_spec {qt : Ty → Option (Ty × LK)} {Θ : List (Id × Ty)} :
-    ∀ {ps ps' : List Param} {ks : List LK}, quantKsAt qt Θ ps ps' = some ks → QuantPs qt Θ ps ps' ks
-  | [], [], ks, h => by simp only [quantKsAt, Option.some.injEq] at h; subst h; trivial
-  | [], _ :: _, _, h | _ :: _, [], _, h => by simp [quantKsAt] at h
-  | .Param _ T :: ps, .Param _ T' :: ps', ks, h => by
+theorem quantKsAt_spec {qt : Ty → Option (Ty × LK × Option Id)} {Θ : List (Id × Ty)} :
+    ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
+      quantKsAt qt Θ ps ps' = some (ks, gs) → QuantPs qt Θ ps ps' ks gs
+  | [], [], _, _, h => by simp only [quantKsAt, Option.some.injEq] at h; cases h; trivial
+  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by simp [quantKsAt] at h
+  | .Param _ T :: ps, .Param _ T' :: ps', ks, gs, h => by
     simp only [quantKsAt] at h
     split at h
     · next hT =>
       simp only [Bool.and_eq_true] at hT
-      obtain ⟨ks0, h0, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact ⟨.inl ⟨isTyIn_spec hT.2, hT.1, rfl⟩, quantKsAt_spec h0⟩
+      obtain ⟨⟨ks0, gs0⟩, h0, he⟩ := Option.map_eq_some_iff.mp h
+      cases he
+      exact ⟨.inl ⟨isTyIn_spec hT.2, hT.1, rfl, rfl⟩, quantKsAt_spec h0⟩
     · split at h
       · next hb =>
         split at h
-        · next U k hq =>
+        · next U k g hq =>
           split at h
           · next he =>
-            obtain ⟨ks0, h0, rfl⟩ := Option.map_eq_some_iff.mp h
+            obtain ⟨⟨ks0, gs0⟩, h0, he'⟩ := Option.map_eq_some_iff.mp h
+            cases he'
             cases tyBeq_eq _ _ he
             exact ⟨.inr ⟨hb, hq⟩, quantKsAt_spec h0⟩
           · cases h
@@ -4813,15 +4859,22 @@ quantifier, the lowering under total functions is right for partial ones too, fo
 expressions have. -/
 def LSig.quants (S : LSig) : Bool := S.total || S.isPartial
 
-/-- `quantKsAt` where the lowering can read quantifiers. -/
-def quantKs (S : LSig) (ps ps' : List Param) : Option (List LK) :=
-  if S.quants then quantKsAt S.qtys S.tenv ps ps' else none
+/-- `quantKsAt` where the lowering can read quantifiers, and the parameters of the query have different
+names if a function guards one of them. -/
+def quantKs (S : LSig) (ps ps' : List Param) : Option (List LK × List (Option Id)) :=
+  if S.quants then (quantKsAt S.qtys S.tenv ps ps').filter fun q =>
+    (guardsE (param_ids ps') q.2).isEmpty || decide (param_ids ps').Nodup else none
 
-theorem quantKs_spec {S : LSig} {ps ps' : List Param} {ks : List LK} (h : quantKs S ps ps' = some ks) :
-    QuantPs S.qtys S.tenv ps ps' ks ∧ S.quants = true := by
+theorem quantKs_spec {S : LSig} {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)}
+    (h : quantKs S ps ps' = some (ks, gs)) :
+    QuantPs S.qtys S.tenv ps ps' ks gs ∧ S.quants = true ∧
+      (guardsE (param_ids ps') gs = [] ∨ (param_ids ps').Nodup) := by
   unfold quantKs at h
   split at h
-  · next hq => exact ⟨quantKsAt_spec h, hq⟩
+  · next hq =>
+    obtain ⟨h, hn⟩ := Option.filter_eq_some_iff.mp h
+    refine ⟨quantKsAt_spec h, hq, ?_⟩
+    simpa only [Bool.or_eq_true, List.isEmpty_iff, decide_eq_true_eq] using hn
   · cases h
 
 /-- The kind that an operand of a proposition is lowered at: any for a proposition, which its

@@ -1407,7 +1407,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, hl⟩, h⟩ := h
         split at h
-        · next ks hks => exact .weaken (.forallQ (Bool.not_eq_true' _ ▸ hl) (quantKs_spec hks).1 (quantKs_spec hks).2 (ih _ _ _ _ h)) hs
+        · next ks gs hks =>
+          obtain ⟨b1, hb1, h⟩ := (Option.any_eq_true _ _).mp h
+          obtain ⟨hT, hq, hn⟩ := quantKs_spec hks
+          rw [bodyUnder_spec hb1]
+          exact .weaken (.forallQ (Bool.not_eq_true' _ ▸ hl) hT hq hn (ih _ _ _ _ h)) hs
         · cases h
       · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
         rcases h with h | ⟨hnp, ha⟩

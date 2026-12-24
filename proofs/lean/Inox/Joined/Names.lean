@@ -605,8 +605,8 @@ captures, with the code of the closure in the environment of these values, as fo
   variables are variables of the input that the values of the parts are given to (`PartAt`) -/
   parts : List PartDef := []
   /-- the types of the quantifiers in the bodies of functions, with the type of the parameters of those of
-  the query and the kind of their values (`Link.qtyOk`) -/
-  qe : List (Ty × Ty × LK) := []
+  the query, the kind of their values and the typing symbol that guards these, if any (`Link.qtyOk`) -/
+  qe : List (Ty × Ty × LK × Option Id) := []
   /-- under partial functions, the lowering takes the values of local definitions, and the arguments of
   calls of functions that it writes the bodies of, that may fail or run out of fuel, where it leaves
   them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/

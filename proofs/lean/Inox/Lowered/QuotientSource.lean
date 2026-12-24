@@ -670,7 +670,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
     (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
-    (hcoll : ∀ xs, Cd.coll xs) (hqty : QTysOk O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
+    (hcoll : ∀ xs, Cd.coll xs) (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
   have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
@@ -711,7 +711,7 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs)
-    (hqty : QTysOk O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
+    (hqty : QTysOk G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT) :
     Source (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
   source_chosen hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
