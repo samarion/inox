@@ -52,7 +52,8 @@ def predCallLow (S : LSig) (prs : List (Id × Id × List LK)) (γ : QCtx) (e e' 
 the calls of `predCallLow`, in the contexts that `Inv` relates environments by. -/
 def qLow (S : LSig) (prs : List (Id × Id × List LK)) (leaf : QCtx → Bool → Expr → Expr → Bool)
     (Gq : QCtx → Expr → Bool) (Inv : QCtx → Env → Env → Prop)
-    (U : QCtx → Expr → Option (QCtx × Expr) := fun _ _ => none) : PolLow QCtx where
+    (U : QCtx → Expr → Option (QCtx × Expr) := fun _ _ => none)
+    (Di : QCtx → Expr → Bool := fun _ _ => true) : PolLow QCtx where
   Inv := Inv
   L := leaf
   Lc := fun γ _ => predCallLow S prs γ
@@ -61,12 +62,13 @@ def qLow (S : LSig) (prs : List (Id × Id × List LK)) (leaf : QCtx → Bool →
   extQ := fun _ _ _ => none
   extB := fun _ _ _ _ _ => none
   U := U
+  Di := Di
 
 /-- `qLow` with no relation of environments, for the checks. -/
 abbrev qLowB (S : LSig) (prs : List (Id × Id × List LK)) (leaf : QCtx → Bool → Expr → Expr → Bool)
-    (Gq : QCtx → Expr → Bool) (U : QCtx → Expr → Option (QCtx × Expr) := fun _ _ => none) :
-    PolLow QCtx :=
-  qLow S prs leaf Gq (fun _ _ _ => True) U
+    (Gq : QCtx → Expr → Bool) (U : QCtx → Expr → Option (QCtx × Expr) := fun _ _ => none)
+    (Di : QCtx → Expr → Bool := fun _ _ => true) : PolLow QCtx :=
+  qLow S prs leaf Gq (fun _ _ _ => True) U Di
 
 /-- The lowerings of propositions and of bodies don't read the relation of environments. -/
 theorem low_blow_inv_eq {C : Type} (K : PolLow C) (I : C → Env → Env → Prop) :
@@ -208,8 +210,8 @@ that it says hold are, and the expressions are lowered soundly (`lowersCheck`), 
 predicates of the input and of the query that it links (`predPairOk`) answered by none of the
 graphs, and the calls that `U` unfolds (`hU`) are of functions of the input, whose bodies it gives,
 in contexts that relate the environments of the bodies to that of the call. -/
-theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} (hO : O.Sound)
-    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq U) Ps Pqs p = true)
+theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Expr → Bool} (hO : O.Sound)
+    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq U Di) Ps Pqs p = true)
     (hGs : ∀ p ∈ prs, Gs p.1 = none) (hG : ∀ p ∈ prs, G p.2.1 = none)
     (hleaf : ∀ γ env env', qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γ env env' →
       ∀ b e e', leaf γ b e e' = true → ∀ f,
@@ -230,10 +232,10 @@ theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} (hO : O.Sound)
         ∀ fuel vs, feval_list Gs O (.Program Ps cs ss is eqm ft) fuel env args = .Ok vs →
           ∀ tys bs, bind_all params vs = .Ok bs →
             qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γb (.Env tys bs) env') :
-    (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U).Ok Gs G O
+    (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U Di).Ok Gs G O
       (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft') := by
-  have hblowEq : ∀ n γ c e e', (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U).blow n γ c e e' =
-      (qLowB S prs leaf Gq U).blow n γ c e e' := blow_inv_eq (qLowB S prs leaf Gq U) _
+  have hblowEq : ∀ n γ c e e', (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U Di).blow n γ c e e' =
+      (qLowB S prs leaf Gq U Di).blow n γ c e e' := blow_inv_eq (qLowB S prs leaf Gq U Di) _
   refine ⟨hleaf, hGq, fun _ _ _ _ _ _ _ h => (by cases h), fun _ _ _ _ _ _ _ h => (by cases h),
     fun _ _ _ _ _ _ _ _ _ h => (by cases h), ?_, hU⟩
   intro γ env env' hI b e e' hLc
@@ -397,11 +399,12 @@ theorem unfoldQ_ok {lc : List Param → Expr → Option Id} {ufs : List Id}
 none of the graphs: a call of one that holds or fails (`r`, read as a proposition from its
 result), at arguments that relate to those of the query, is one of the query that gives `true` or
 is stuck at any fuel from `1` on (`Source.lem`). -/
-theorem lemmaPairs_sound {U : QCtx → Expr → Option (QCtx × Expr)} (hO : O.Sound)
-    (hK : (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U).Ok
+theorem lemmaPairs_sound {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Expr → Bool}
+    (hO : O.Sound)
+    (hK : (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U Di).Ok
       Gs G O (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft'))
     {lps : List (Id × Id × List LK)}
-    (hpairs : ∀ p ∈ lps, lemmaPairOk (qLowB S prs leaf Gq U) Ps Pqs p = true)
+    (hpairs : ∀ p ∈ lps, lemmaPairOk (qLowB S prs leaf Gq U Di) Ps Pqs p = true)
     (hGs : ∀ p ∈ lps, Gs p.1 = none) (hG : ∀ p ∈ lps, G p.2.1 = none)
     {f g : Id} {ks : List LK} (hf : (f, g, ks) ∈ lps) {vs vs' : List Value}
     (hHas : Has T Cd (.tuple ks) (.TupleV vs)) (hvrs : VKs K C ks vs vs' CT)
@@ -416,7 +419,7 @@ theorem lemmaPairs_sound {U : QCtx → Expr → Option (QCtx × Expr)} (hO : O.S
     lemmaPairOk_sound (hpairs _ hf)
   obtain ⟨bs0, hbs0⟩ := Inox.Typing.bind_all_of_length ps vs (by rw [← (vks_length hvrs).2, hl1])
   obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs0
-  have hlow' := (low_inv_eq (qLowB S prs leaf Gq U)
+  have hlow' := (low_inv_eq (qLowB S prs leaf Gq U Di)
     (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) 1001
     (false, paramsCtx ps ps' ks) r b q').trans (hlow r)
   exact PolLow.lemma_call hO hK (hGs _ hf) ⟨pts, rt, hfl⟩ hpf (hG _ hf) ⟨pts', rt', hgl⟩ hbs'
