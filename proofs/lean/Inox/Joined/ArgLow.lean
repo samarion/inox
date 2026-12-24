@@ -93,6 +93,7 @@ theorem ofTy_of_has {L : Link} {R : InputRead} {Cd : Vals} {S : List Id}
   | rm _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | str _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupd _ _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
+  | truth _ _ => exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun h => (by cases h)⟩
   | tupleNil =>
     refine ⟨fun _ h => (by cases h), fun fs h _ => ?_, fun h => (by cases h)⟩
     cases fs with

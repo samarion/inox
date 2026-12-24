@@ -119,7 +119,7 @@ theorem vk_detP {S : LSig} {C : Codes} (hrp : C.Plain) {CT : DCodes} {Cd : Vals}
     | mk hj1 hb1 =>
     cases hb with
     | mk hj2 hb2 => rw [hq _ hd _ _ _ (codesAt_inv hj1 hb1).2 (codesAt_inv hj2 hb2).2]
-  | any | wrap | mset | mmap | fn | tupd => exact ⟨by simp [detP], by simp⟩
+  | any | wrap | mset | mmap | fn | tupd | truth => exact ⟨by simp [detP], by simp⟩
   | int | prim | bool | bv | real | str =>
     refine ⟨fun a b _ ha hb => ?_, by simp⟩
     simp only [VK] at ha hb

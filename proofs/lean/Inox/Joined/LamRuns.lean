@@ -233,7 +233,8 @@ theorem trV_arg {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataO
   | .any, _, _, _, _, hkA, _, _, hv | .data _, _, _, _, _, hkA, _, _, hv
   | .code _, _, _, _, _, hkA, _, _, hv | .wrap _, _, _, _, _, hkA, _, _, hv
   | .mset _ _, _, _, _, _, hkA, _, _, hv | .mmap _ _ _ _, _, _, _, _, hkA, _, _, hv
-  | .unit, _, _, _, _, hkA, _, _, hv | .tupd _ _, _, _, _, _, hkA, _, _, hv =>
+  | .unit, _, _, _, _, hkA, _, _, hv | .tupd _ _, _, _, _, _, hkA, _, _, hv
+  | .truth, _, _, _, _, hkA, _, _, hv =>
     trV_nrm hD hS (by simpa only [argKindB] using hkA) hv
 /-- `trV_arg` of each argument. -/
 theorem trV_args {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D) {S : List Id}
@@ -557,7 +558,7 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
   replace hwsT : List.Forall₂ (fun u p => HasV D u p.2) ws' xs0 :=
     List.forall₂_map_right_iff.mp hwsT
   -- the value of the body
-  obtain ⟨bs2, hbs2⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws')
+  obtain ⟨bs2, hbs2⟩ := Inox.Bridge.bind_all_ok (ids := xs0.map Prod.fst) (vs := ws')
     (by simpa using hwsT.length_eq.symm)
   obtain ⟨m', r', hrb, hrr'⟩ := hwr (fun bs hbs =>
     ctxH_bodyTys (envOk_lamBody hE hl.ctx hl.nodup hH hvk' hbs hbs2) e0) hr
