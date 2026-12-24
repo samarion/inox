@@ -448,11 +448,12 @@ def InputRead.hasFns (R : InputRead) : Bool := R.hasFnVars || !R.codedLams.isEmp
 of the link of a function type, whose function values Inox types where functions are partial, at the type
 of the dispatcher and at the type of their results (`Link.lcTyped`). Unless the input has variables of
 functions, the lambdas in the bodies of the functions and of the lambdas that the query may name by codes
-are such lambdas too (`InputRead.codedClosedB`), so that the results of the applications of these hold
-closures of such lambdas only. -/
+are such lambdas too (`InputRead.codedClosedB`), and the uninterpreted functions give no function values
+(`InputRead.unintsFoB`), so that the results of the applications of these hold closures of such lambdas
+only. -/
 def resCodeOk (R : InputRead) (L : Link) (g : Id) : Bool :=
   ((L.sig R).apps g).isSome && (L.appTy R g).any isArrow && L.lcTyped R g &&
-    typedPart R.ctors R.sorts (erase (L.dTy R g)) && (R.hasFnVars || R.codedClosedB)
+    typedPart R.ctors R.sorts (erase (L.dTy R g)) && (R.hasFnVars || R.codedClosedB && R.unintsFoB)
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
 `W`, or of functions, as Inox types them where functions are partial, unless their graphs answer nothing

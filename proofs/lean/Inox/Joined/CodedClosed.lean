@@ -4,6 +4,8 @@ module
 public import Inox.Joined.CodedCheck
 public import Inox.Joined.LamsBy
 public import Inox.Joined.TcESubst
+public import Inox.Joined.PerClass
+public import Inox.BagInput.UnintTypes
 import all Inox.Semantics
 
 @[expose] public section
@@ -63,6 +65,49 @@ theorem codedClosed_fn (h : R.codedClosedB = true) {GT : List (Callee × List Ty
     (hm : LamIn R.program GT σ Γ body Δ qs c) : R.Coded qs c := by
   simp only [InputRead.codedClosedB, Bool.and_eq_true, List.all_eq_true] at h
   exact lamsCoded_of_lamIn (h.1.1 _ (lookup_fun_mem' hf)) hm
+
+mutual
+/-- Values that hold no function value hold no closure. -/
+theorem heldIn_foVal : ∀ {v u : Value}, HeldIn v u → FoVal v → FoVal u
+  | _, _, .refl _, h => h
+  | _, _, .tuple hx hu, h => heldIn_foVal hu (foVals_mem h hx)
+  | _, _, .adt hx hu, h => heldIn_foVal hu (foVals_mem h hx)
+  | _, _, .set hx hu, h => heldIn_foVal hu (foVals_mem h hx)
+  | _, _, .bag .., h => h.elim
+  | _, _, .mapKey hx hu, h => heldIn_foVal hu (foEnts_mem h.1 hx).1
+  | _, _, .mapValue hx hu, h => heldIn_foVal hu (foEnts_mem h.1 hx).2
+  | _, _, .mapDefault hu, h => heldIn_foVal hu h.2
+  | _, _, .clo .., h => h.elim
+  | _, _, .prop .., h => h.elim
+theorem foVals_mem : ∀ {xs : List Value} {x : Value}, FoVals xs → x ∈ xs → FoVal x
+  | _ :: _, _, h, .head _ => h.1
+  | _ :: _, _, h, .tail _ hx => foVals_mem h.2 hx
+theorem foEnts_mem : ∀ {es : List MapEntry} {k w : Value}, FoEnts es → MapEntry.MapEntry k w ∈ es →
+    FoVal k ∧ FoVal w
+  | .MapEntry _ _ :: _, _, _, h, .head _ => ⟨h.1, h.2.1⟩
+  | .MapEntry _ _ :: _, _, _, h, .tail _ hx => foEnts_mem h.2.2 hx
+end
+
+/-- Values that hold no function value hold closures of lambdas of any predicate only. -/
+theorem deepBy_of_foVal {C : List Param → Expr → Prop} {v : Value} (h : FoVal v) : DeepBy C v :=
+  fun _ _ _ hu => (heldIn_foVal hu h).elim
+
+/-- **The interpretations of the uninterpreted functions of the input give no closures**, where these
+have results of first-order types (`InputRead.unintsFoB`). -/
+theorem interp_deepBy {C : List Param → Expr → Prop} (hD : Inox.BagInput.InterpsDeclared R)
+    (hu : R.unintsFoB = true) {f f' : Id} {tps us : List Ty} {ps : List Id} {pts : List Ty} {r U : Ty}
+    {body : Expr} (hl : lookup_interpretation (pIs R.program) f tps = .Ok (.Interpretation f' us ps pts r body))
+    (hU : erase U = erase r) {A : Ask} {v : Value} (hv : TCVA A R.program (erase U) v) : DeepBy C v := by
+  obtain ⟨-, -, hm⟩ := lookup_interpretation_spec hl
+  obtain ⟨tparams, T, hT, hlen, -, hr⟩ := hD _ _ _ _ _ _ hm
+  have h := List.all_eq_true.mp hu _ hT
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+  obtain ⟨rfl, hfo⟩ := h
+  rw [List.zip_nil_left, tyAt_nil] at hr
+  refine deepBy_of_foVal (foVal_of_tcv hv ?_)
+  show foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) = true
+  rw [hU, hr]
+  exact hfo
 
 /-- **The results of applications of function values that hold coded closures only, on arguments
 that do, hold coded closures only**, where evaluation keeps these (`EvalAdmits`). -/

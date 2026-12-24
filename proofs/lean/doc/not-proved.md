@@ -65,7 +65,10 @@ The checker asks for this only of the class dispatchers whose results hold funct
 (`resCodeOk`). Unless the input has variables of functions, it refuses such an input where a lambda
 is not one that the query may name by a code (`InputRead.codedClosedB`), in the body of a function of
 the input (reached or not), of a coded lambda, or of a divisor of one (`InputRead.codedDivs`). That
-includes a lambda that is applied where it is written, and one more than 1000 deep.
+includes a lambda that is applied where it is written, and one more than 1000 deep. It also refuses
+such an input with an uninterpreted function that has type parameters, or whose results are of a type
+that can hold function values (`InputRead.unintsFoB`, which asks for `foTy`: no function types in
+tuples, collections or the fields of datatypes).
 
 The other forms of the theorem differ in these hypotheses:
 

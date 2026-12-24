@@ -3,6 +3,8 @@ module
 
 public import Inox.Joined.CodedLams
 public import Inox.Lams
+public import Inox.Joined.LamTR
+public import Inox.BagInput.Unints
 import all Inox.Semantics
 
 @[expose] public section
@@ -13,7 +15,9 @@ import all Inox.Semantics
 `InputRead.codedClosedB` checks that the lambdas in the bodies of the functions of the input, in the
 bodies of the lambdas that the query may name by codes (`InputRead.codedLams`) and in the divisors of
 these (`InputRead.codedDivs`), at any depth (`exprLams`), are lambdas that the query may name by codes
-(`InputRead.Coded`). `CodedClosed` proves what this gives.
+(`InputRead.Coded`). `InputRead.unintsFoB` checks that the uninterpreted functions of the input have no
+type parameters and results of first-order types, so that their interpretations, whatever lambdas their
+bodies hold, give no function values. `CodedClosed` proves what these give.
 -/
 
 namespace Inox.Joined
@@ -31,5 +35,11 @@ name by codes and of their divisors, are lambdas that the query may name by code
 def InputRead.codedClosedB (R : InputRead) : Bool :=
   (R.funs.all fun | .FunDef _ _ _ _ _ body => R.lamsCoded body) &&
     R.codedLams.all (fun q => R.lamsCoded q.2) && R.codedDivs.all fun q => R.lamsCoded q.2
+
+/-- The uninterpreted functions of the input have no type parameters, and their results are of
+first-order types (`foTy`), which hold no function values at any depth, in datatypes too. -/
+def InputRead.unintsFoB (R : InputRead) : Bool :=
+  R.unintTys.all fun (_, tparams, T) => tparams.isEmpty &&
+    foTy R.sorts (foSorts R.ctors R.sorts) (erase (Inox.BagInput.resTyOf T))
 
 end Inox.Joined
