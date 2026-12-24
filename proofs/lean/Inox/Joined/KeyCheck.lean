@@ -52,6 +52,23 @@ def keysFixeds : List Ty → Bool
   | T :: Ts => keysFixed T && keysFixeds Ts
 end
 
+mutual
+/-- The type reaches no datatype where `keysTop` looks, so that its values hold no data values
+there. -/
+def adtFree : Ty → Bool
+  | .TupleType Ts => adtFrees Ts
+  | .SetType T => adtFree T
+  | .MapType K W => adtFree K && adtFree W
+  | .ADTType _ _ => false
+  | .RefinementType _ T _ => adtFree T
+  | _ => true
+
+/-- `adtFree` of each type. -/
+def adtFrees : List Ty → Bool
+  | [] => true
+  | T :: Ts => adtFree T && adtFrees Ts
+end
+
 /-- The erased fields of every constructor are of `keysFixed` types. -/
 def ctorKeysOk (cs : List Constructor) : Bool :=
   cs.all fun | .Constructor _ _ fs => (param_types fs).all fun F => keysFixed (erase F)
@@ -59,9 +76,14 @@ def ctorKeysOk (cs : List Constructor) : Bool :=
 set_option linter.unusedVariables false in
 /-- The maps of values of the type `T`, of the constructors `cs` and sorts `ss`, have keys of types
 that the program counts as infinite, also in the fields of its data values. The check of the normal
-forms of maps: `value_eq_canonD` holds at the types of `foKeys`. -/
-def foKeys (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool := keysTop T && ctorKeysOk cs
+forms of maps: `value_eq_canonD` holds at the types of `foKeys`. The constructors are checked
+only where the type reaches a datatype. -/
+def foKeys (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  keysTop T && (adtFree T || ctorKeysOk cs)
 
+theorem adtFrees_iff : ∀ {Ts : List Ty}, adtFrees Ts = true ↔ ∀ T ∈ Ts, adtFree T = true
+  | [] => by simp [adtFrees]
+  | T :: Ts => by simp [adtFrees, adtFrees_iff (Ts := Ts)]
 
 theorem keysTops_iff : ∀ {Ts : List Ty}, keysTops Ts = true ↔ ∀ T ∈ Ts, keysTop T = true
   | [] => by simp [keysTops]

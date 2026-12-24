@@ -109,28 +109,46 @@ variable {P : Program}
 theorem FoKeys.top {T : Ty} (h : FoKeys P T) : keysTop T = true := by
   simp only [FoKeys, foKeys, Bool.and_eq_true] at h; exact h.1
 
-theorem FoKeys.ctors {T : Ty} (h : FoKeys P T) : ctorKeysOk (pCs P) = true := by
-  simp only [FoKeys, foKeys, Bool.and_eq_true] at h; exact h.2
+theorem FoKeys.cases {T : Ty} (h : FoKeys P T) : adtFree T = true ∨ ctorKeysOk (pCs P) = true := by
+  simp only [FoKeys, foKeys, Bool.and_eq_true, Bool.or_eq_true] at h; exact h.2
+
+theorem FoKeys.of' {T : Ty} (hk : keysTop T = true)
+    (hc : adtFree T = true ∨ ctorKeysOk (pCs P) = true) : FoKeys P T := by
+  simp only [FoKeys, foKeys, hk, Bool.true_and, Bool.or_eq_true]; exact hc
 
 theorem FoKeys.of {T : Ty} (hk : keysTop T = true) (hc : ctorKeysOk (pCs P) = true) :
-    FoKeys P T := by
-  simp only [FoKeys, foKeys, hk, hc, Bool.and_self]
+    FoKeys P T :=
+  .of' hk (.inr hc)
+
+/-- A type that reaches no datatype needs no check of the constructors. -/
+theorem FoKeys.of_adtFree {T : Ty} (hk : keysTop T = true) (ha : adtFree T = true) :
+    FoKeys P T :=
+  .of' hk (.inl ha)
+
+/-- A data type of `FoKeys` checks the constructors. -/
+theorem FoKeys.ctors {s : Id} {tps : List Ty} (h : FoKeys P (.ADTType s tps)) :
+    ctorKeysOk (pCs P) = true :=
+  h.cases.resolve_left (by simp [adtFree])
 
 theorem FoKeys.tuple {Ts : List Ty} (h : FoKeys P (.TupleType Ts)) : ∀ T ∈ Ts, FoKeys P T :=
-  fun _ hT => .of (keysTops_iff.mp (by simpa only [keysTop] using h.top) _ hT) h.ctors
+  fun _ hT => .of' (keysTops_iff.mp (by simpa only [keysTop] using h.top) _ hT)
+    (h.cases.imp_left fun ha => adtFrees_iff.mp (by simpa only [adtFree] using ha) _ hT)
 
 theorem FoKeys.tuple_cons {T : Ty} {Ts : List Ty} (h : FoKeys P (.TupleType (T :: Ts))) :
     FoKeys P T ∧ FoKeys P (.TupleType Ts) := by
   have hk := h.top
   simp only [keysTop, keysTops, Bool.and_eq_true] at hk
-  exact ⟨.of hk.1 h.ctors, .of (by simpa only [keysTop] using hk.2) h.ctors⟩
+  have hc := h.cases
+  simp only [adtFree, adtFrees, Bool.and_eq_true] at hc
+  exact ⟨.of' hk.1 (hc.imp_left And.left),
+    .of' (by simpa only [keysTop] using hk.2) (hc.imp_left fun h => by simpa only [adtFree] using h.2)⟩
 
 theorem FoKeys.set {T : Ty} (h : FoKeys P (.SetType T)) : FoKeys P T :=
-  .of (by simpa only [keysTop] using h.top) h.ctors
+  .of' (by simpa only [keysTop] using h.top) (by simpa only [adtFree] using h.cases)
 
 theorem FoKeys.refine {x : Id} {T : Ty} {p : Expr} (h : FoKeys P (.RefinementType x T p)) :
     FoKeys P T :=
-  .of (by simpa only [keysTop] using h.top) h.ctors
+  .of' (by simpa only [keysTop] using h.top) (by simpa only [adtFree] using h.cases)
 
 theorem FoKeys.countless {K V : Ty} (h : FoKeys P (.MapType K V)) : countless K = true := by
   have hk := h.top
@@ -140,12 +158,16 @@ theorem FoKeys.countless {K V : Ty} (h : FoKeys P (.MapType K V)) : countless K 
 theorem FoKeys.mapK {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P K := by
   have hk := h.top
   simp only [keysTop, Bool.and_eq_true] at hk
-  exact .of hk.1.2 h.ctors
+  have hc := h.cases
+  simp only [adtFree, Bool.and_eq_true] at hc
+  exact .of' hk.1.2 (hc.imp_left And.left)
 
 theorem FoKeys.mapV {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P V := by
   have hk := h.top
   simp only [keysTop, Bool.and_eq_true] at hk
-  exact .of hk.2 h.ctors
+  have hc := h.cases
+  simp only [adtFree, Bool.and_eq_true] at hc
+  exact .of' hk.2 (hc.imp_left And.right)
 
 /-- The fields of a constructor of a first-order datatype of `FoKeys` are of `FoKeys` types. -/
 theorem FoKeys.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
