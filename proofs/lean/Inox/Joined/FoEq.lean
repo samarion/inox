@@ -152,7 +152,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           rw [dite_eq_left rfl]
           rw [hF] at hF'; cases hF'
           simp only [Bool.and_eq_true] at ha hb
-          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) (ctorTys_keyC hF hT hK)
+          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) (ctorTys_keyC hF hK)
             ha.2 hb.2
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
