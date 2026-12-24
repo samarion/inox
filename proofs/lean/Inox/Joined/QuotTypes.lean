@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.ExtraCalls
 public import Inox.Joined.InvFlat
+public import Inox.Joined.HeldIn
 public import Inox.Joined.QuotModel
 public import Inox.Quotient.CallIds
 public import Inox.Quotient.ConstructedTypes
@@ -488,17 +489,58 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   ((ctors P).any fun k => (sort_equality P (ctorId k)).isSome) &&
   dispatchTys R L W && (!L.ψ.isEmpty || !R.hasFnVars)
 
+/-- The lambda of the parameters `ps` and the body `b` is one that the query may name by a code. -/
+def InputRead.Coded (R : InputRead) (ps : List Param) (b : Expr) : Prop := R.codes (.Lambda ps b) = true
+
 /-- The solver answers the applications of the function value `v` by their results, where the input `R`
-has variables of functions or `v` is a closure of a lambda that the query may name by a code: `v` is
-equivalent to a congruent one. -/
+has variables of functions or `v` is a closure of a lambda that the query may name by a code, as are the
+closures that it holds: `v` is equivalent to a congruent one. -/
 def InputRead.Answers (O : Oracle) (R : InputRead) (v : Value) : Prop :=
-  (R.hasFnVars = true ∨ ∃ ps b e, v = .ClosureV ps b e ∧ R.codes (.Lambda ps b) = true) ∧
+  (R.hasFnVars = true ∨ ∃ ps b e, v = .ClosureV ps b e ∧ R.codes (.Lambda ps b) = true ∧ DeepBy R.Coded v) ∧
     AnsweredArgsFn O R.program (LinkRep (cmpSorts R.program) O R.program) v
+
+theorem primTups_mem {x : Value} : ∀ {xs : List Value}, primTups xs = true → x ∈ xs → primTup x = true
+  | y :: ys, h, hx => by
+    simp only [primTups, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.1
+    · exact primTups_mem h.2 hx
+
+/-- The parts of primitive values and of tuples of these are such values too. -/
+theorem heldIn_primTup {w u : Value} (h : HeldIn w u) (hw : primTup w = true) : primTup u = true := by
+  induction h with
+  | refl => exact hw
+  | tuple hx _ ih => exact ih (primTups_mem (by simpa only [primTup] using hw) hx)
+  | _ => simp [primTup, Inox.Encoded.IsPrim] at hw
+
+/-- Primitive values and tuples of these hold no closures. -/
+theorem deepBy_primTup {C : List Param → Expr → Prop} {w : Value} (hw : primTup w = true) : DeepBy C w :=
+  fun _ _ _ h => by
+    have := heldIn_primTup h hw
+    simp [primTup, Inox.Encoded.IsPrim] at this
+
+/-- The values of kinds of `clsK` hold closures of lambdas of `C` only, where their function values do. -/
+theorem deepBy_of_has {T : Id → List Ty → Option (Id × List Inox.Lowered.LK)} {Cd : Inox.Lowered.Vals}
+    {C : List Param → Expr → Prop} (hc : ∀ g w, Cd.code g w → DeepBy C w) {k : Inox.Lowered.LK} {v : Value}
+    (h : Inox.Lowered.Has T Cd k v) (hk : clsK k = true) : DeepBy C v := by
+  induction h with
+  | int => exact fun _ _ _ h => by cases h
+  | bool => exact fun _ _ _ h => by cases h
+  | tupleNil => exact deepBy_tuple (by simp)
+  | tupleCons _ _ ih1 ih2 =>
+    simp only [clsK, clsKs, Bool.and_eq_true] at hk
+    have h2 := ih2 (by simpa only [clsK] using hk.2)
+    refine deepBy_tuple fun x hx => ?_
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ih1 hk.1
+    · exact h2.part (.tuple hx (.refl _))
+  | code h => exact hc _ _ h
+  | _ => simp [clsK] at hk
 
 /-- The input has function values where the solver answers the applications of some. -/
 theorem InputRead.hasFns_of_answers {O : Oracle} {R : InputRead} {v : Value} (h : R.Answers O v) :
     R.hasFns = true := by
-  rcases h.1 with h | ⟨ps, b, e, -, h⟩
+  rcases h.1 with h | ⟨ps, b, e, -, h, -⟩
   · simp [InputRead.hasFns, h]
   · simp only [InputRead.hasFns, Bool.or_eq_true]
     right
@@ -578,11 +620,12 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     ∀ n v, fapply noGraph O R.program n (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) us = .Ok v →
       BodyReads (srcGraph (cmpSorts R.program) O R.program (fun _ => none) (R.Answers O)) O R.program u ps b
         (capture (.Env tys vs) (.Lambda ps b)) us v
-  /-- The closures in the results of the applications of the function values whose applications the solver
-  answers are closures of lambdas that the query may name by codes too, where the input has no variables of
-  functions: these are the lambdas in the bodies of those that the query may name by codes. -/
-  resCoded : ∀ v, R.Answers O v → ∀ n vs r, fapply noGraph O R.program n v vs = .Ok r →
-    ∀ ps b e, ValPart r (.ClosureV ps b e) → R.hasFnVars = true ∨ R.codes (.Lambda ps b) = true
+  /-- The results of the applications of the function values whose applications the solver answers, on
+  arguments that hold closures of lambdas that the query may name by codes only, hold such closures only too,
+  where the input has no variables of functions: these are the lambdas in the bodies of those that the query
+  may name by codes. -/
+  resCoded : ∀ v, R.Answers O v → R.hasFnVars = false → ∀ n vs r, (∀ x ∈ vs, DeepBy R.Coded x) →
+    fapply noGraph O R.program n v vs = .Ok r → DeepBy R.Coded r
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
   results: the solver reads the one that the value is built from. This is false of an input that reaches
   a function that tells the members of a class apart, as one that returns the representation does. -/
@@ -806,7 +849,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   have hFc0 : ∀ v, R.Answers O v → ∃ ps b e, v = .ClosureV ps b e := fun v h => h.2.2.1
   have hFn0 : ∀ ps b e, L.ψ = [] → R.codes (.Lambda ps b) = false → ¬ R.Answers O (.ClosureV ps b e) :=
     fun ps b e hψ hc hv => by
-      rcases hv.1 with h | ⟨ps', b', e', he, h⟩
+      rcases hv.1 with h | ⟨ps', b', e', he, h, -⟩
       · simp [hψ, h] at t9
       · cases he; rw [hc] at h; cases h
   refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2)
@@ -879,9 +922,27 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have hPt : R.total = false := by
       simp only [Link.lcTyped, Bool.and_eq_true, Bool.not_eq_true'] at hlc'
       exact hlc'.1
-    have hF : R.Answers O (.ClosureV ps b e) :=
-      ⟨(hRC w hj.1.2.1 m vs r hr ps b e hx).imp id fun h => ⟨ps, b, e, rfl, h⟩, hHQ, ⟨_, _, _, rfl⟩, _,
-        .refl _, .inr ⟨ts', u', hcx ts' u' he'⟩⟩
+    have hF : R.Answers O (.ClosureV ps b e) := by
+      refine ⟨?_, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts', u', hcx ts' u' he'⟩⟩
+      cases hfv : R.hasFnVars with
+      | true => exact .inl rfl
+      | false =>
+      have hks : clsKs ks = true := by
+        simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
+        have h := hq.2.1.1 _ (Link.apps_disp hFO hg)
+        simp only [hg, dispAt, hcg, ite_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+        exact h.2.1.1.1.1
+      have hvs' : DeepBy R.Coded (.TupleV vs) := deepBy_of_has (fun g' w' hw' => by
+        rcases hw'.2.1.1 with h | ⟨_, _, _, -, -, h⟩
+        · rw [hfv] at h; cases h
+        · exact h) hvs (by simpa only [clsK] using hks)
+      have hd := hRC w hj.1.2.1 hfv m vs r (fun x hx => hvs'.part (.tuple hx (.refl _))) hr
+      have hpart : ∀ {y}, ValPart r y → HeldIn r y := fun {y} hy => by
+        induction hy with
+        | refl => exact .refl _
+        | comp _ hy ih => exact ih.trans (.tuple hy (.refl _))
+      have hx' := hd.part (hpart hx)
+      exact .inr ⟨ps, b, e, rfl, hx' ps b e (.refl _), hx'⟩
     have hcd : CodeTy O R L g' (.ClosureV ps b e) := ⟨T, hT, ⟨harr, hdT ▸ htx⟩, fun _ E => by
         rw [← hdT]
         exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hPt]) htp
@@ -972,7 +1033,19 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       obtain ⟨rfl, rfl⟩ := he'
       obtain ⟨T', h1, h2, hft⟩ := adm
       exact ⟨(hc _ _ _ h1 h2).2.2, hft⟩
-    exact ⟨hcd, ⟨.inr ⟨ps, b, _, rfl, hcodes⟩, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, (key ts u he).1⟩⟩, key⟩
+    have hA : R.hasFnVars = true ∨ ∃ ps' b' e, lamClo ps b tys vs = .ClosureV ps' b' e ∧
+        R.codes (.Lambda ps' b') = true ∧ DeepBy R.Coded (lamClo ps b tys vs) := by
+      cases hfv : R.hasFnVars with
+      | true => exact .inl rfl
+      | false =>
+      refine .inr ⟨ps, b, _, rfl, hcodes, deepBy_clo hcodes fun y x hy hx => ?_⟩
+      rw [Inox.Canon.lookup_sort_trim hy] at hx
+      rcases hprim y x hy hx with h | ⟨_, _, _, -, h⟩
+      · exact deepBy_primTup h
+      · rcases h.2.1.1 with h | ⟨_, _, _, -, -, h⟩
+        · rw [hfv] at h; cases h
+        · exact h
+    exact ⟨hcd, ⟨hA, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, (key ts u he).1⟩⟩, key⟩
   · -- the bodies of these lambdas read the chosen members
     intro c ps b g hl vs hprim ts u he hfn us hus hgd n v hv
     obtain ⟨-, -, -, hcodes, -⟩ := lamsClosed_lam hlc hl
