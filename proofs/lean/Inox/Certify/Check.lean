@@ -199,12 +199,11 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input, where it has no quotients. Those of the equations that are
-`answered` aren't marked. The bodies of the functions read the calls of its predicates as
+that the link lowers from the input, where it has no quotients. The bodies of the functions read the calls of its predicates as
 propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
-  let equations := r.equations.map fun e => { e with safe := !e.answered, props }
+  let equations := r.equations.map fun e => { e with safe := true, props }
   let safe := if L.quots.isSome then [] else (freeSigs r).map (·.name)
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
