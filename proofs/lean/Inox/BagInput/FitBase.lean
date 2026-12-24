@@ -2,6 +2,7 @@ module
 
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.Fit
+public import Inox.BagInput.CtorKeys
 public import Inox.Refined
 public import Inox.EncodesMove
 public import Inox.QuotPremises
