@@ -456,7 +456,8 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
 theorem extRespects_of_noExt {O : Oracle} (hO : O.Sound) (hR : O.Respects) {P : Program}
     (hNE : NoExt P) : ExtRespects O P where
   ext_equal a a' b b' ha hb _ :=
-    ⟨hO.det_answer (noExt_ext_wf O hNE a' b'),
+    ⟨⟨_, Oracle.Det.detC sq_equivalence (Inox.QEquiv.rhs_sq hO.toSoundRest hR)
+      (hO.det_answer (noExt_ext_wf O hNE a' b'))⟩,
      noExt_ext_equal_ev_aux hO hR hNE (sizeOf a + sizeOf b) a a' b b' (Nat.le_refl _) ha hb⟩
   ext_wfc a a' b b' ha hb hw :=
     ⟨hw.elim fun β hβ =>
@@ -471,7 +472,7 @@ theorem extRespects_of_oracle {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : 
       O.Det (.ext_equal P a b) (O.ext_equal P a b) → O.WF (.ext_equal P a' b')) :
     ExtRespects O P where
   ext_equal a a' b b' ha hb hdet :=
-    ⟨hO.det_answer (hWF a a' b b' ha hb hdet),
+    ⟨⟨_, Oracle.Det.detC sq_equivalence hTW.rhs_sq (hO.det_answer (hWF a a' b b' ha hb hdet))⟩,
      (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
   ext_wfc a a' b b' ha hb hw :=
     ⟨hw.elim fun β hβ => ⟨β, hβ.inv hTW.rhs_sq (.inr (.step (.ext_equal ha hb)))⟩,
@@ -507,7 +508,6 @@ theorem typesRespect_of_oracle {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
       O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) :
     TypesRespect O P := by
   intro penv1 penv2 ps qs vs h
-  refine ⟨fun hw => hWF penv1 penv2 ps qs vs h hw, ?_⟩
   exact qe_eq hTW.respecting (.params_have_types (values_refl' vs) (forall_true_env_raw h))
 
 /-- Derives `TypesRespect O P` from `O.TypingWF PW` and `QEquiv.SQ`-invariance of `O.WF`. -/
@@ -516,6 +516,24 @@ theorem typesRespect_of_sq {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P 
     TypesRespect O P :=
   typesRespect_of_oracle hTW fun _ _ _ _ vs h =>
     hSQ _ _ (.inr (.step (.params_have_types (values_refl' vs) (forall_true_env_raw h))))
+
+/-- `ExtRespects O P` from `O.Sound` and `O.TypingWF PW` alone: an extensional equality that is
+determined is determined by class, which equivalent questions share (`Oracle.DetC.inv`), with the
+answers that `TypingWF` gives equivalent questions alike. -/
+theorem extRespects_of_typingWF {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P : Program} :
+    ExtRespects O P where
+  ext_equal a a' b b' ha hb hdet :=
+    ⟨⟨_, (Oracle.Det.detC sq_equivalence hTW.rhs_sq hdet).inv hTW.rhs_sq
+      (.inr (.step (.ext_equal ha hb)))⟩,
+     (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
+  ext_wfc a a' b b' ha hb hw :=
+    ⟨hw.elim fun β hβ => ⟨β, hβ.inv hTW.rhs_sq (.inr (.step (.ext_equal ha hb)))⟩,
+     (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
+
+/-- `TypesRespect O P` from `O.TypingWF PW` alone. -/
+theorem typesRespect_of_typingWF {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P : Program} :
+    TypesRespect O P := fun _ _ _ _ vs h =>
+  qe_eq hTW.respecting (.params_have_types (values_refl' vs) (forall_true_env_raw h))
 
 end OracleBridges
 
@@ -596,6 +614,11 @@ theorem fRespects_noGraph_sq {O : Oracle} {PW P : Program}
     (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') :
     FRespects noGraph O P :=
   fRespects_of_graph_sq hO hR hTW hSQ graphRespects_noGraph
+
+/-- `FRespects noGraph O P` from `O.Sound`, `O.Respects` and `O.TypingWF PW`. -/
+theorem fRespects_noGraph_of_typingWF {O : Oracle} {PW P : Program}
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW) : FRespects noGraph O P :=
+  fRespects_noGraph hO hR (extRespects_of_typingWF hTW) (typesRespect_of_typingWF hTW)
 
 end GraphRespectsBuilders
 

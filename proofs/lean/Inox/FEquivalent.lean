@@ -126,7 +126,7 @@ def AsmRespects (A1 A2 : Asm) : Prop :=
 /-- The oracle determines the extensional equality of equivalent values alike. -/
 structure ExtRespects (O : Oracle) (P : Program) : Prop where
   ext_equal : ∀ a a' b b', EV a a' → EV b b' → O.Det (.ext_equal P a b) (O.ext_equal P a b) →
-    O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
+    O.WFC (.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
   ext_wfc : ∀ a a' b b', EV a a' → EV b b' → O.WFC (.ext_equal P a b) →
     O.WFC (.ext_equal P a' b') ∧ O.ext_equal P a' b' = O.ext_equal P a b
 
@@ -136,8 +136,7 @@ def TypesRespect (O : Oracle) (P : Program) : Prop :=
   ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
     EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
       (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-    (O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) ∧
-      O.params_have_types P penv1 vs ps = O.params_have_types P penv2 vs qs
+    O.params_have_types P penv1 vs ps = O.params_have_types P penv2 vs qs
 
 theorem evs_mem : ∀ {xs ys : List Value}, EVs xs ys → ∀ {x}, x ∈ xs → ∃ y ∈ ys, EV x y
   | [], _, _, _, hx => by cases hx
@@ -187,7 +186,7 @@ theorem ext_mem_rl {O : Oracle} {P : Program} (hX : ExtRespects O P) {a a' : Val
     (ha : EV a a') (xs ys : List Value) (h : EVs xs ys) (hd : ExtMemDet O P xs a) :
     ExtMemDet O P ys a' ∧ ext_member O P ys a' = ext_member O P xs a := by
   rcases hd with hd | ⟨x, hx, hw, ht⟩ | hd
-  · refine ⟨.inl fun y hy => ?_, ext_member_evs h fun x y hxy hx =>
+  · refine ⟨.inr (.inr fun y hy => ?_), ext_member_evs h fun x y hxy hx =>
       (hX.ext_equal a a' x y ha hxy (hd x hx)).2⟩
     obtain ⟨x, hx, hxy⟩ := evs_mem' h hy
     exact (hX.ext_equal a a' x y ha hxy (hd x hx)).1
@@ -993,7 +992,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         · have hd' : (O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∨
               O.WFC (.ext_equal P a' b')) ∧ O.ext_equal P a' b' = O.ext_equal P a b := by
             rcases hd with hd | hd
-            · exact (hX.ext_equal a a' b b' ha hb hd).imp_left .inl
+            · exact (hX.ext_equal a a' b b' ha hb hd).imp_left .inr
             · exact (hX.ext_wfc a a' b b' ha hb hd).imp_left .inr
           rw [dite_eq_left hd, dite_eq_left hd'.1, hd'.2]
           exact Or.inr rfl
@@ -1195,7 +1194,7 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
     · refine (asmC_false_iff hO).2 ⟨vs, ?_, ?_, m, hinst vs m false hi⟩
       · obtain ⟨β, hdet⟩ := hwf
         exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
-      · rw [← (hT _ _ ps qs vs hPv).2]; exact hpt
+      · rw [← (hT _ _ ps qs vs hPv)]; exact hpt
     · refine (asmC_true_iff hO).2 fun vs hpt2 hns => ?_
       have hpt1 : O.WFC (.params_have_types P
           (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
@@ -1205,7 +1204,7 @@ theorem asmD_respects (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
         have hw2 : O.WFC (.params_have_types P
             (capture (.Env tb v2) (.Forall qs (.BooleanLiteral true))) vs qs) :=
           ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
-        rw [(hT _ _ ps qs vs hPv).2]
+        rw [(hT _ _ ps qs vs hPv)]
         exact hpt2 hw2
       obtain ⟨m, hm'⟩ := ht vs hpt1 fun hp hb ⟨m, hs⟩ =>
         let h2 := hinstS vs m hb hs

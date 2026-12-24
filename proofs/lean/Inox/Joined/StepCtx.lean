@@ -16,6 +16,7 @@ public import Inox.Joined.TupleEta
 public import Inox.Joined.AdtEta
 public import Inox.LamBodies
 public import Inox.Steps.TesterTy
+public import Inox.Joined.AlphaStep
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -1178,12 +1179,12 @@ end
 
 /-! ## The steps of a constraint -/
 
-/-- `e` after the step `s0`, if it holds, by `LamBodies.stepXL` or inside of the arguments of calls
-(`stepC`), where the variables of `Γ` have values of their types and the facts `Fs` hold. -/
+/-- `e` after the step `s0`, if it holds, by `LamBodies.stepXL`, inside of the arguments of calls
+(`stepC`), or where it only renames bound variables (`stepAlpha`), where the variables of `Γ` have values of their types and the facts `Fs` hold. -/
 def stepXC (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
-  (Inox.LamBodies.stepXL cs ss fns fe Fs e s0).or
-    (stepC cs ss fns tot Γ Fs e s0)
+  ((Inox.LamBodies.stepXL cs ss fns fe Fs e s0).or
+    (stepC cs ss fns tot Γ Fs e s0)).or (stepAlpha e s0)
 
 /-- `e` after the steps, if each of them holds (`stepXC`). -/
 def stepsApplyXC (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe tot : Bool)
@@ -1212,9 +1213,11 @@ include hO hTW hR hP hfe hfe' ht
 theorem stepXC_refines (e : Expr) (s0 : Step) (e1 : Expr)
     (h : stepXC cs ss fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-  · exact refinesH_of (Inox.LamBodies.stepXL_refines hO hR hTW hP hfe hfe' Fs s0 e e1 h)
-  · subst hP
-    exact stepC_refines hO hTW hR ht Γ Fs e s0 e1 h
+  · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+    · exact refinesH_of (Inox.LamBodies.stepXL_refines hO hR hTW hP hfe hfe' Fs s0 e e1 h)
+    · subst hP
+      exact stepC_refines hO hTW hR ht Γ Fs e s0 e1 h
+  · exact stepAlpha_refines hO hR hTW (fun _ ⟨vars, he, _⟩ => ⟨vars, he⟩) h
 
 theorem stepsApplyXC_refines : ∀ (steps : List Step) (e e' : Expr),
     stepsApplyXC cs ss fns fe tot Γ Fs steps e = some e' → RefinesH O P (CtxH O P Γ) Fs e e'
