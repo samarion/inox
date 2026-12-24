@@ -329,6 +329,34 @@ theorem KTys.mono : ∀ {ks : List Kind} {ts : List Ty}, KTys ar pk ek E ks ts �
 end
 end
 
+section
+variable {ar : Id → Option Nat} {pk : Kind} {ek ek' : Nat → Kind} {E E' : Nat → Ty → Prop}
+  (hE : ∀ i t, E i t → E' i t ∧ ek i = ek' i)
+include hE
+
+set_option linter.unusedSectionVars false in
+mutual
+/-- `KTy` for other kinds of elements, which agree on the types of elements of `E`. -/
+theorem KTy.congr : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek' E' k t
+  | _, _, .elem h => by rw [(hE _ _ h).2]; exact .elem (hE _ _ h).1
+  | _, _, .elemK h => .elemK (hE _ _ h).1
+  | _, _, .refine h => .refine (KTy.congr h)
+  | _, _, .int => .int
+  | _, _, .bool => .bool
+  | _, _, .prim hc => .prim hc
+  | _, _, .tuple h => .tuple (KTys.congr h)
+  | _, _, .set h => .set (KTy.congr h)
+  | _, _, .map h h' => .map (KTy.congr h) (KTy.congr h')
+  | _, _, .adt ha hp h => .adt ha hp (KTys.congr h)
+  | _, _, .app ha h => .app ha (KTys.congr h)
+  | _, _, .bag => .bag
+  | _, _, .fn h => .fn h
+theorem KTys.congr : ∀ {ks : List Kind} {ts : List Ty}, KTys ar pk ek E ks ts → KTys ar pk ek' E' ks ts
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons (KTy.congr h) (KTys.congr hs)
+end
+end
+
 /-! ## Signatures whose types of keys are those of `KTy` -/
 
 /-- The types of the keys of maps of the signature `S` are those of `KTy`, where the sorts have the type
