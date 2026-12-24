@@ -8,6 +8,7 @@ public import Inox.Lowered.TypingOf
 public import Inox.Joined.PartOf
 public import Inox.Reached.Sound
 public import Inox.Intended
+public import Inox.SubtermsOnce
 public import Std.Data.HashMap.Lemmas
 import all Init.ShareCommon
 import all Inox.Semantics
@@ -168,7 +169,7 @@ structure Scan where
 /-- What the steps read of the clauses `Cs` and of the terms `ts`, where the terms `dflts` are the
 defaults of maps, and the datatypes of `fo` are of fields of first-order kinds. -/
 def scanOf (Cs ts : List SmtTerm) (dflts : List (SmtTerm × SmtTerm)) (fo : Id → Bool) : Scan :=
-  let ss := (ts.flatMap subterms).uniqT
+  let ss := distinctSubterms ts
   { defs := constDefs Cs
     chosen := ss.filterMap fun | .map_diff S (.set_empty T) => some (S, T) | _ => none
     members := ss.filterMap fun | .set_member a S => some (a, S) | _ => none
