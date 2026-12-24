@@ -6423,6 +6423,12 @@ def fieldDepth : Nat → Expr → Nat
     | .Variable _ | .BooleanLiteral _ | .IntegerLiteral _ => 0
     | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es => all es
     | .Application f es => all (f :: es)
+    | .Forall _ b | .Lambda _ b => fieldDepth n b
+    | .And es | .Or es | .PropAnd es | .PropOr es => all es
+    | .Not a | .PropNot a => fieldDepth n a
+    | .Implies a b | .PropImplies a b | .PropEquals a b | .PropAssume a b | .Assume a b
+    | .Equals a b | .Let _ a b => all [a, b]
+    | .IfExpr c a b | .PropIf c a b => all [c, a, b]
     | e => match Inox.Halts.subs e with
       | some es => all es
       | none => 1000
