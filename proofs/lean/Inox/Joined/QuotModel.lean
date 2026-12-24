@@ -319,7 +319,7 @@ theorem repKind_and {E1 E2 : Id → Bool} : ∀ {k : LK}, repKind E1 k = true �
   | .mset _ e, h1, h2 => repKind_and (k := e) h1 h2
   | .mmap _ _ k w, h1, h2 => by
     simp only [repKind, Bool.and_eq_true] at h1 h2 ⊢
-    exact ⟨repKind_and h1.1 h2.1, repKind_and h1.2 h2.2⟩
+    exact ⟨⟨repKind_and h1.1.1 h2.1.1, repKind_and h1.1.2 h2.1.2⟩, h1.2⟩
   | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .char, _, _ | .wrap _, _, _ => rfl
   | .bv _ _, h, _ | .sbv _, h, _ => h
   | .any, h, _ | .prim, h, _ | .code _, h, _ | .unit, h, _

@@ -56,8 +56,8 @@ theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
     intro h f hf
     simp only [repKind, Bool.and_eq_true] at h
     cases hf with
-    | entry hm hf => exact ihw _ _ hm h.2 f hf
-    | default hf => exact ihd h.2 f hf
+    | entry hm hf => exact ihw _ _ hm h.1.2 f hf
+    | default hf => exact ihd h.1.2 f hf
   | _ => exact fun h => by simp [repKind] at h
 
 end
