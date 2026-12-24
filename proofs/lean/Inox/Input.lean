@@ -1549,9 +1549,9 @@ def sortsClosure (sorts : List (Id × List Id × List (Id × List Param × List 
     if new.isEmpty then l else sortsClosure sorts withFns n (l ++ new)
 
 /-- Whether values of the type `T` may be refined: it has refined types, or datatypes with invariants or with
-fields of such types, looking `n` datatypes deep. -/
+fields of such types, looking `n` datatypes deep: as many as the input has reach every datatype of the fields. -/
 def refinedIn (R : Read) : Nat → Ty → Bool
-  | 0, _ => true
+  | 0, _ => false
   | n + 1, T => (partsTy T).any fun
     | .RefinementType _ _ _ | .PiType _ _ | .SigmaType _ _ => true
     | .ADTType s _ => (R.invs.lookup s).isSome ||
