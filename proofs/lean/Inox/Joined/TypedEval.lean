@@ -1683,8 +1683,8 @@ any others that agree with determination. -/
 class KeepsAdmitted (O : Oracle) (P : Program) : Prop extends AdmitsCaptured (.admitted O P) O P where
   /-- lists of equivalent values are of distinct elements alike -/
   distinct : DistinctEv O P
-  /-- the oracle admits each closure that type checks -/
-  checked : AskChecked (.admitted O P) O P
+  /-- the oracle admits each closure of a pure body that type checks -/
+  pure : AdmitsPure O P
   admits : EvalAdmits (.admitted O P) P
   /-- equivalent values are admitted alike -/
   ev : AskEv (.admitted O P)

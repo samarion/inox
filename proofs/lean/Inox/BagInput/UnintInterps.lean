@@ -326,7 +326,7 @@ theorem interp_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   obtain ⟨ps, pts, r, b, hl⟩ := lookup_interpretation_of_mem hm0
   have ht := hit.2.2 f [] _ hm [] ps _ _ b (lookup_interpretation_mem hl).1 rfl
   simp only [List.zip_nil_right, Inox.Joined.tyAt_nil] at ht
-  have hc := ht.1.1
+  have hc := admissible_of_admitted ht.1.1
   rw [interpClosure_arrow hA] at hc
   obtain ⟨gt, hgt, hq, hp, hty⟩ := QEquiv.closed_checks (P := R0.program) hO.toSoundRest hL (arrow_erase hA) hc
   rw [param_ids_interpParams] at hty

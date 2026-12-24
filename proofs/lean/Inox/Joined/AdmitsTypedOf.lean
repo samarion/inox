@@ -35,7 +35,7 @@ theorem free_of_body {ps : List Param} {b : Expr} {x : Id} (hx : occurs_free x b
 bodies are pure, where they capture admissible values of their types.** -/
 theorem admitsTyped_of {O : Oracle} {P : Program} {S : USig} (hO : O.SoundRest) (hTW : O.TypingWF P)
     (hLL : LamsListed O P S) (hG : GenericWith P S) {lams : List (List Param × Expr × List Param)}
-    (h : ∀ l ∈ lams, (∃ Δ, l.2.2 = lamFrees Δ l.1 l.2.1 ∧ (Δ, l.1, l.2.1) ∈ progLamsWith P S) ∨
+    (h : ∀ l ∈ lams, (∃ Δ, l.2.2 = lamFrees Δ l.1 l.2.1 ∧ (Δ, l.1, l.2.1) ∈ listedLams P S) ∨
       (pure_expr (pSs P) l.2.1 = true ∧ reads_declared (pSs P) l.1 l.2.1 = true ∧
         declared_params (pSs P) l.2.2 = true)) :
     O.AdmitsTyped P lams := by
@@ -111,7 +111,7 @@ def admitsTypedB (R : InputRead) (lams : List (List Param × Expr × List Param)
 /-- **`admitsTyped_of`, checked.** -/
 theorem admitsTyped_of_check {O : Oracle} {R : InputRead} {S : USig} (hO : O.SoundRest)
     (hTW : O.TypingWF R.program) (hLL : LamsListed O R.program S) (hG : GenericWith R.program S)
-    (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f)
+    (hS : R.SigAgree S)
     {lams : List (List Param × Expr × List Param)} (h : admitsTypedB R lams = true) :
     O.AdmitsTyped R.program lams := by
   simp only [admitsTypedB, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
