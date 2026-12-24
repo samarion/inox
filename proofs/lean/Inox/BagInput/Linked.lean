@@ -294,7 +294,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _).listed hAgE hLs hGwE hclE hIPe)
+    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _).listed (noOpaque_of_admits (hTW _)) hAgE hLs hGwE hclE hIPe)
     (fun hx' => absurd hx hx')
     fun O1 h1 _ h3 h4 h5 h6 _ _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
 

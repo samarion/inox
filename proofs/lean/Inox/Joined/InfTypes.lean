@@ -143,8 +143,8 @@ theorem tcv_clo [KeepsAdmitted O P] (hO : O.Sound) {ps : List Param} {b : Expr} 
     TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x)))
       (erase U)) (.ClosureV ps b (.Env [] vs)) :=
   have hc : CtxDecl (pSs P) Γ (.Lambda ps b) := ctxDecl_of_mem fun p hp _ => hd p hp
-  .clo (hA := ⟨KeepsAdmitted.pure _ _ _ _ hp
-    (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp hr hbd hc hval)⟩)
+  .clo (hA := ⟨.inl (KeepsAdmitted.pure _ _ _ _ hp
+    (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp hr hbd hc hval))⟩)
     [] gtOk_nil [] Γ hb hbd hval tyAgree_nil (.inr hc)
 
 /-- The function that always gives a value is one of type-checked closures, at a declared type. -/

@@ -85,7 +85,7 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]
   rw [hps σ, tcE_noTyParams σ hn2, ← hps []] at hb
   rw [hps σ, ← hps []]
-  refine hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs) (hAd _ _ _ _ hp ?_)
+  refine .inl (hE (.FunctionType _ _) _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs) (hAd _ _ _ _ hp ?_))
   exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd hdecl hval
 
 /-- `lamsOk_of_pure`, where evaluation keeps the values that the semantics admits. -/

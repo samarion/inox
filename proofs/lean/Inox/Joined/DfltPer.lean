@@ -230,7 +230,7 @@ theorem per_clo [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
           (by rw [hl]; exact hb) tyAgree_nil hpe hrd hB hd hv)
       rwa [hl] at this
     have ht : TCV O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) := by
-      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨by rw [hl]; exact hA⟩) [] gtOk_nil [] Γ
+      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨.inl (by rw [hl]; exact hA)⟩) [] gtOk_nil [] Γ
         (ps := Ts.map (.Param "$x")) (by rw [hl]; exact hb) hB hv tyAgree_nil (.inr hd)
       rwa [hl] at this
     exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], hA, ht⟩
