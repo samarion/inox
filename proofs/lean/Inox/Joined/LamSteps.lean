@@ -79,14 +79,14 @@ termination_by p => p.length
 
 /-- The types whose values are the same where they are the same up to the bodies of the function
 values in them (`vr_same`): they hold no functions and no propositions. -/
-def sameValTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  ctxTy cs ss T && compTy (compSorts cs ss) (erase T)
+def sameValTy (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  ctxTy fns cs ss T && compTy (compSorts cs ss) (erase T)
 
 /-- `e` after the step `s` at any position of it (`stepAt`), where its variables have values of the
 types `Γ` and those of `e` are of a type of `sameValTy`. -/
 def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Option Expr :=
   (stepAt R.ctors R.sorts R.funs s false Γ [] s.pos e).bind fun (e', T) =>
-    if sameValTy R.ctors R.sorts T then some e' else none
+    if sameValTy R.funs R.ctors R.sorts T then some e' else none
 
 /-- `e` after the step `s`, if it holds, with the same value (`rewriteAt`), or, where `x`, with one
 that is the same up to the bodies of the function values in it. -/
@@ -243,7 +243,7 @@ variable {O : Oracle} {P : Program} {S : Prop}
 
 /-- Values of a type of `sameValTy` that are the same up to the bodies of function values are the
 same. -/
-theorem sameValTy_same {T : Ty} (hT : sameValTy (pCs P) (pSs P) T = true) {v w : Value}
+theorem sameValTy_same {T : Ty} (hT : sameValTy (progFuns P) (pCs P) (pSs P) T = true) {v w : Value}
     (h : Follow.VR O P S v w) (hw : TCW O P (erase T) w) : v = w := by
   simp only [sameValTy, ctxTy, Bool.and_eq_true, Bool.or_eq_true] at hT
   obtain ⟨hT, hc⟩ := hT
@@ -251,7 +251,7 @@ theorem sameValTy_same {T : Ty} (hT : sameValTy (pCs P) (pSs P) T = true) {v w :
   · exact vr_same (tcvTy_parts _).comp (fun _ _ h => by simp [compTy] at h)
       (fun _ _ _ h => by simp [compTy] at h) hw ⟨hT, hc⟩ h
   · exact vr_same (hasTy_parts (hasTyFieldsB_ok hF)).comp (fun _ _ h => by simp [compTy] at h)
-      (fun _ _ _ h => by simp [compTy] at h) hw ⟨⟨by rw [hasTyOk_erase]; exact hT, eqCov_of_eqFree hQ⟩, hc⟩ h
+      (fun _ _ _ h => by simp [compTy] at h) hw ⟨⟨by rw [hasTyOk_erase]; exact hT, eqCovFs_ok hQ⟩, hc⟩ h
 
 end
 
