@@ -1352,7 +1352,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         have hg0 := hg
         simp only [anyE, gapE, Bool.false_or, Bool.or_eq_false_iff] at hg0
         simp only [Expr.FiniteMap.sizeOf_spec] at hs
-        obtain ⟨-, ed⟩ := IH d (by omega) ctx _ ctx' hd hg0.1.1.2
+        obtain ⟨-, ed⟩ := IH d (by omega) ctx _ ctx' hd hg0.2.1.1.2
           (fun x hx => hag x (by simp [enc, occurs_free, hx]))
           (fun A hA => hU A (by simp [enc, tysE, hA]))
         refine ⟨by simp [erase, erase_erase], ?_⟩
@@ -1362,7 +1362,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
               (k' := encTy N (erase (subst_type sub kt))) (v' := encTy N (erase (subst_type sub vt)))
               (fun a b hm => by
             obtain ⟨ha, hb'⟩ := pairs_mem hpr hm
-            obtain ⟨ga, gb⟩ := anyPairs_mem hg0.1.1.1 hm
+            obtain ⟨ga, gb⟩ := anyPairs_mem hg0.2.1.1.1 hm
             have hsz := sizeOf_pair_mem hm
             have hfa : ∀ z, occurs_free_entries z (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx es) =
                 true → ctx_type ctx' z = ctx_type (encParams N ctx) z :=

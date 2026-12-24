@@ -61,6 +61,8 @@ structure EncCfg where
   /-- The calls of uninterpreted functions that the encoder takes, by function and type arguments as
   written. -/
   ucallOk : Id → List Ty → Bool := fun _ _ => true
+  /-- The types of the keys of maps that the encoder takes, as written (`Sig.keyTy`). -/
+  keyOk : Ty → Bool := fun _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -253,11 +255,12 @@ end
 
 /-- The expressions that `enc_encodes` doesn't cover: the propositions, lambdas over parameters that
 the encoder doesn't take, and calls of functions and of uninterpreted functions that it doesn't take
-(`EncCfg.callOk`, `EncCfg.ucallOk`). -/
+(`EncCfg.callOk`, `EncCfg.ucallOk`), and maps with keys of other types than those of `EncCfg.keyOk`. -/
 def gapE (K : EncCfg) : Expr → Bool
   | .Lambda ps _ => !(param_types ps).all K.paramOk
   | .FunctionInvocation g tps _ => !K.callOk g tps
   | .UninterpretedCall f tps _ => !K.ucallOk f tps
+  | .FiniteMap _ _ kt _ => !K.keyOk kt
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
@@ -1203,6 +1206,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
     ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
   lam : ∀ ps, (param_types ps).all K.paramOk = true →
     S.lamTys Te (param_types ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
+  /-- The types of the keys of maps that the encoder takes are types of keys of their kinds. -/
+  keyTy : ∀ kt, K.keyOk kt = true → S.keyTy Te (kindOf K (erase (subst_type sub kt))) kt
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/

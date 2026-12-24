@@ -315,7 +315,7 @@ theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
       · next e =>
         cases hy
         exact ⟨v, v', by simp [env_vars, lookup_var, e], by simp [env_vars, lookup_var, e],
-          rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl hA hv hk⟩
+          rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl rfl hA hv hk⟩
       · cases hy
 
 /-- The call of the invariant `g` on the value of `x`, at the type arguments `tps`. -/

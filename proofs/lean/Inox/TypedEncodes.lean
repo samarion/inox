@@ -1158,7 +1158,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           intro e he
           obtain ⟨b, hb⟩ := mem_pkeys he
           have := sizeOf_pair_mem hb
-          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).1) (anyPairs_mem hg'.1.1.1 hb).1
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).1) (anyPairs_mem hg'.2.1.1.1 hb).1
             (bagsOkP_mem (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) hb).1
             (hA.of fun z hz => by
               simp [enc, occurs_free, occurs_encPairs ctx hb (.inl hz)])
@@ -1167,14 +1167,14 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           intro e he
           obtain ⟨a, hb⟩ := mem_pvals he
           have := sizeOf_pair_mem hb
-          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).2) (anyPairs_mem hg'.1.1.1 hb).2
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).2) (anyPairs_mem hg'.2.1.1.1 hb).2
             (bagsOkP_mem (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) hb).2
             (hA.of fun z hz => by
               simp [enc, occurs_free, occurs_encPairs ctx hb (.inr hz)])
         have hks := tuple_rep ctx (pkeys es) elk
         have hvs := tuple_rep ctx (pvals es) elv
         rw [pvals_length] at hvs
-        have := Encodes.mapLit (fun h => by cases h) hg'.1.2 hg'.2 hks hvs ed
+        have := Encodes.mapLit (fun h => by cases h) hg'.2.1.2 hg'.2.2 hks hvs ed (hF.keyTy _ hg'.1)
         rw [zip_keys_vals] at this
         simp only [enc, kindOf]
         rw [encPairs_split]
