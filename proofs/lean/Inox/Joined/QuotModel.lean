@@ -718,7 +718,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     (hfl : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) →
       ∀ ps b, R.codes (.Lambda ps b) = true →
       ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-        Inox.Encoded.IsPrim w = true ∨
+        primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w) →
       CodeTy O R L g (lamClo ps b tys vs) → FnVal E O R L F g (lamClo ps b tys vs))
     {Own : Value → Ty → Prop}
