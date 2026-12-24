@@ -29,21 +29,30 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 open Inox.Semantics.Intended (resolveT resolveA resolveP)
 
+/-- The part of the value `v` that the selections of the fields of the list give, one after the other. -/
+def fieldAt (P : Program) : List Id → Value → Option Value
+  | [], v => some v
+  | s :: ss, v => match selectField P v s with
+    | .Ok w => fieldAt P ss w
+    | _ => none
+
 /-- A function `fn` of the program, at the type arguments `targs` in the types `tenv` of the type
 parameters of the caller, and its body where the variables `z` of
-`reads` stand for the calls `g(x)` of read functions on parameters, for each `(z, x, g)`. -/
+`reads` stand for the calls `g(x.ss)` of read functions on parameters `x` or their fields at `ss`, for each
+`(z, (x, ss), g)`. -/
 structure Built where
   fn : Id
   targs : List Ty
   tenv : List TypeBinding := []
-  reads : List (Id × Id × Id)
+  reads : List (Id × (Id × List Id) × Id)
   body : Expr
 
-/-- The parameter that `r` reads has a value whose chosen member has the representation `l`, and
-`m` is one of its class. -/
+/-- The parameter that `r` reads, or the field of it, has a value whose chosen member has the representation
+`l`, and `m` is one of its class. -/
 def ReadAs (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) (ch : Value → Value)
-    (bs : List Binding) (r : Id × Id × Id) (l m : Value) : Prop :=
-  ∃ c θ x g sel, lookup_var bs r.2.1 = .Ok (.ADTV c θ [x]) ∧ sort_equality P c = some g ∧
+    (bs : List Binding) (r : Id × (Id × List Id) × Id) (l m : Value) : Prop :=
+  ∃ v c θ x g sel, lookup_var bs r.2.1.1 = .Ok v ∧ fieldAt P r.2.1.2 v = some (.ADTV c θ [x]) ∧
+    sort_equality P c = some g ∧
     ReadSel P r.2.2 sel ∧ readRep P sel (ch (.ADTV c θ [x])) = .Ok l ∧ RepR O P Rep g θ x m
 
 /-- The bodies of `Bs` have the same results, up to `E`, with the
@@ -231,7 +240,7 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
       lookup_fun (funs P) B.fn = .Ok (.FunDef g tparams params ptypes r body) ∧
         tparams.length = B.targs.length ∧
         List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
-          look (params.zip Ts) r.2.1 = some (.sh (.adt s θ)) ∧ ReadSel P r.2.2 sel ∧
+          (r.2.1.2 = [] ∧ look (params.zip Ts) r.2.1.1 = some (.sh (.adt s θ))) ∧ ReadSel P r.2.2 sel ∧
             RepSel P s sel g) B.reads Rs ∧
         J D O P (bind_types tparams B.targs B.tenv) ((B.reads.map (·.1) ++ params).zip (Rs ++ Ts))
           B.body U ∧ U.Plain ∧
@@ -256,8 +265,10 @@ theorem builtChosen_of (hch : Choice O P D.F Rep ch) {I : Value → Prop} {Bs : 
       cases hrs with
       | cons h2 h3 =>
       obtain ⟨r1, r2⟩ := ih _ h3
-      obtain ⟨s, θ, sel, g, rfl, e1, e2, e3⟩ := h1
-      obtain ⟨c, θ', x, g', sel', e4, e5, e6, e7, e8⟩ := h2
+      obtain ⟨s, θ, sel, g, rfl, ⟨e0, e1⟩, e2, e3⟩ := h1
+      obtain ⟨_, c, θ', x, g', sel', e4, e4', e5, e6, e7, e8⟩ := h2
+      rw [e0] at e4'
+      cases e4'
       cases readSel_unique e2 e6
       obtain ⟨i, e9, e10⟩ := look_bind hlen e1 hbs e4
       have ha := alike_chosen hch e3 (hgood i s θ _ e9 e10)
@@ -323,16 +334,18 @@ theorem stT_adt {E : Bool → Id → Bool} {T : Ty} {s : Id} {θ : List Ty}
 section
 variable (P : Program) (dc : Decls)
 
-/-- The type of the variable that stands for a read of a parameter, by the types `Γ` of these. -/
-def readType (Γ : List (Id × ST)) (r : Id × Id × Id) : Option ST :=
-  match look Γ r.2.1, readSelB P r.2.2 with
+/-- The type of the variable that stands for a read of a parameter, by the types `Γ` of these. The check
+takes no reads of fields of parameters. -/
+def readType (Γ : List (Id × ST)) (r : Id × (Id × List Id) × Id) : Option ST :=
+  if r.2.1.2.isEmpty = false then none else
+  match look Γ r.2.1.1, readSelB P r.2.2 with
   | some (.sh (.adt s θ)), some sel => match Decls.rep P s with
     | some (sel', g) => if sel' = sel then some (.rep g θ) else none
     | none => none
   | _, _ => none
 
 /-- The types of the variables of the reads. -/
-def readTypes (Γ : List (Id × ST)) : List (Id × Id × Id) → Option (List ST)
+def readTypes (Γ : List (Id × ST)) : List (Id × (Id × List Id) × Id) → Option (List ST)
   | [] => some []
   | r :: rs => match readType P Γ r, readTypes Γ rs with
     | some R, some Rs => some (R :: Rs)
@@ -356,9 +369,9 @@ def Decls.builtOk (B : Built) : Bool :=
 
 variable {P} {dc}
 
-theorem readTs_ok {Γ : List (Id × ST)} : ∀ {rs : List (Id × Id × Id)} {Rs : List ST},
+theorem readTs_ok {Γ : List (Id × ST)} : ∀ {rs : List (Id × (Id × List Id) × Id)} {Rs : List ST},
     readTypes P Γ rs = some Rs → List.Forall₂ (fun r R => ∃ s θ sel g, R = ST.rep g θ ∧
-      look Γ r.2.1 = some (.sh (.adt s θ)) ∧ ReadSel P r.2.2 sel ∧ RepSel P s sel g) rs Rs
+      (r.2.1.2 = [] ∧ look Γ r.2.1.1 = some (.sh (.adt s θ))) ∧ ReadSel P r.2.2 sel ∧ RepSel P s sel g) rs Rs
   | [], _, h => by cases h; exact .nil
   | r :: rs, _, h => by
     simp only [readTypes] at h
@@ -366,13 +379,16 @@ theorem readTs_ok {Γ : List (Id × ST)} : ∀ {rs : List (Id × Id × Id)} {Rs 
     next R Rs h1 h2 =>
     refine .cons ?_ (readTs_ok h2)
     unfold readType at h1
+    split at h1
+    · cases h1
+    next h0 =>
     split at h1 <;> try cases h1
     next s θ sel e1 e2 =>
     split at h1 <;> try cases h1
     next sel' g e3 =>
     split at h1 <;> cases h1
     next e =>
-    exact ⟨s, θ, sel, g, rfl, e1, readSelB_iff.mp e2, e ▸ rep_ok e3⟩
+    exact ⟨s, θ, sel, g, rfl, ⟨by simpa using h0, e1⟩, readSelB_iff.mp e2, e ▸ rep_ok e3⟩
 
 end
 

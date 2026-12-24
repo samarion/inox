@@ -702,9 +702,14 @@ theorem quotBuilts_interps :
     unfold readClass
     simp only [classAt_interps]
     rfl
+  have hl : lowPath { R with interps := is } L = lowPath R L := by
+    funext i fs
+    induction fs generalizing i with
+    | nil => rfl
+    | cons f fs ih => simp only [lowPath, ih]; rfl
   have h3 : ∀ W, builtReads { R with interps := is } r L Q es W = builtReads R r L Q es W := fun W => by
     funext xs ks calls
-    simp only [builtReads, h2]
+    simp only [builtReads, h2, hl]
   have h4 : ({ R with interps := is } : InputRead).reached = R.reached := by
     simp only [InputRead.reached, final_interps]
   have h6 : readNamed ({ R with interps := is } : InputRead).program = readNamed R.program :=
