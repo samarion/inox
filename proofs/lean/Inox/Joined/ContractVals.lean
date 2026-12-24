@@ -3,6 +3,9 @@ module
 
 public import Inox.Joined.AppResults
 public import Inox.Joined.LamTyped
+public import Inox.Joined.OpenTyping
+public import Inox.Joined.PerKnown
+public import Inox.Joined.ByResults
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -23,7 +26,8 @@ the types of their parameters (`InputRead.ContractsHold`), recursive ones too: `
 them with these types, for the expressions that call them (`valuedIn`, `contractVals_ok`), and
 `contractTys` with the types of their results, function values too, which the contracts say that the
 values are of (`typedAs`, `contractTys_ok`). So does
-the typing of a function value for its applications (`funs_of_typed`).
+the typing of a function value for its applications (`funs_of_typed`), also where it is an argument of a
+lambda (`parTF_ok`).
 -/
 
 namespace Inox.Joined
@@ -219,6 +223,62 @@ theorem funs_of_typed [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.Typing
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩
     (ps := Ts.map (.Param "")) (U := U) (dep := false) (by simp only [fnParts, hn, ite_true]) hf
     (paramsTyped_of_dataTys hO hTW (by rwa [he]) (by rwa [he]) E)
+  exact ⟨a, n, ha⟩
+
+/-- The types of parameters of the types of functions whose values, as arguments of a lambda, have values
+at every argument (`parTF_ok`): under total functions, those whose typings are determined. -/
+def parTF [ByResults] (R : InputRead) : Ty → Option (List Ty)
+  | .FunctionType Ts U =>
+    if ByResults.on && R.total && knR R.ctors R.sorts (.FunctionType Ts U) && dataTys R Ts then some Ts else none
+  | _ => none
+
+omit R in
+/-- Where functions are total, a function value that is determined to terminate has a value at arguments
+of the types of its parameters. -/
+theorem value_of_terminates {P : Program} (hTW : O.Answered)
+    (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions) {env : Env} {f : Value}
+    {Ts : List Ty} (h : O.DetC QEquiv.SQ (.function_terminates P env f Ts) true) {vs : List Value}
+    (hvs : O.have_types P env vs Ts = true) : ∃ n a, apply O P true n f vs = .Ok a := by
+  have hr := h.rhs hTW.consistentC
+  obtain ⟨fs, cs, ss, is, eq, rfl⟩ := htot
+  simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
+  have := hr vs
+  simp only [show O.answer (.have_types _ env vs Ts) = true from hvs, Bool.not_true, Bool.false_or,
+    decide_eq_true_eq] at this
+  obtain ⟨n, a, ha⟩ := this
+  exact ⟨n, a, by rwa [apply_with_answer'] at ha⟩
+
+/-- Under total functions, a function value that Inox may type has a value at every argument of the types
+of its parameters, where the typings of the closures that the oracle admits are determined. -/
+theorem parTF_ok [ByResults] [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (hD : ByResults.on → TypesDetR O R.program) : ParsOk O R.program (parTF R) := by
+  intro T Us hT E w hw ho xs hxs
+  unfold parTF at hT
+  split at hT
+  swap
+  · cases hT
+  next Ts U =>
+  split at hT
+  swap
+  · cases hT
+  next hc =>
+  cases hT
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨⟨on, htot⟩, hk⟩, hd⟩ := hc
+  have hk : KnR R.program (.FunctionType Us U) := hk
+  obtain ⟨β, hβ⟩ := ((hD on).fn (E := E) hk (admitted_of_tcv (knR_erase _ hk) hw)).2.1
+  have hxs' : O.have_types R.program (.Env [] E) xs Us = true := hTW.detC _ _
+    (detC_types_of_tcvl hTW (fun T hT x hx => by
+      simp only [dataTys, Bool.and_eq_true, List.all_eq_true] at hd
+      exact typed_of_tcv hO hTW T (.inr (hd.2 T hT)) (erased_mem (ebeqs_sound hd.1) hT) E hx) hxs)
+  have hβ := hβ.detC QEquiv.sq_equivalence hTW.rhs_sq
+  have ho := open_type hTW.toAnswered ho
+  cases w <;> simp only [Oracle.rhsWith, Bool.and_eq_true, Bool.false_eq_true] at ho
+  obtain ⟨-, ⟨ht, -⟩, -⟩ := ho
+  rw [(openAns_consistent hTW.toAnswered).2 _ _ hβ] at ht
+  subst ht
+  obtain ⟨n, a, ha⟩ := value_of_terminates hTW.toAnswered
+    ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩ hβ hxs'
   exact ⟨a, n, ha⟩
 
 end

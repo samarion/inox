@@ -97,7 +97,10 @@ The kinds of the facts that the certificates have, and what covers them, are lis
 - `silentX`: the Boolean functions that the solver declares but that neither the query nor the
   program has, such as the ones that say where an application fails, are read as false
   ([`Inox/Rules/Silent.lean`](../Inox/Rules/Silent.lean)).
-- `lamFailX`: an application of a lambda fails where its body does (`lamFailClauses`).
+- `lamFailX`: an application of a lambda fails where its body does (`lamFailClauses`), and has the value of
+  its body, where the certificate unfolds it to another term (`lamBodyClauses`,
+  [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
+  function values where that of the input compares their applications.
 
 ## The rules theorem, once
 

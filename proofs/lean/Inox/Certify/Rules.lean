@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Rules.LamBodyClauses
 public import Inox.Uniq
 public import Inox.Rules.Theorem
 public import Inox.Rules.Typed
@@ -1596,18 +1597,19 @@ def silentX (r : TermSteps) : List SmtTerm :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
 
 /-- What the failures of the applications of the lambdas of the query are, by the terms of the failures
-of their bodies (`Inox.Rules.lamFailClauses`). -/
+of their bodies (`Inox.Rules.lamFailClauses`), and what their values are, by those of the bodies, where
+the certificate unfolds them to other terms (`Inox.Rules.lamBodyClauses`). -/
 def lamFailX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let T := lamTab R r L
-  withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r)
-    (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run (teOf R r L).vals)
-    (dataOf r) (sigsR r) T.fail)
+  let J := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run (teOf R r L).vals
+  withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) J (dataOf r) (sigsR r) T.fail ++
+    Inox.Rules.lamBodyClauses r (Inox.Rules.pathsI r) J (dataOf r) (sigsR r) T.run)
 
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its
 counterexamples are ones (`cxsOk`, `cxAllsCheck`), and each fact is covered in it (`coveredITExt`) or follows from the
 clauses that hold in it, where the symbols that the query doesn't constrain are false (`silentX`), with
-the failures of the applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
+the failures and the values of the applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
 def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
@@ -1739,7 +1741,8 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let T := lamTab R r L
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
   k (X ++ silentX r ++
-      withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail))
+      withCtors r (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail ++
+        Inox.Rules.lamBodyClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.run))
     (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te) (coveredITExtLast c rc Ts r)
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
@@ -2178,7 +2181,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       lamNames_eq hO hEC hTW (PerLink.res (L := L)) hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1,
       lamFailsOf_ok hO hRsp hTW hLams hinst hty hS_sig hP hFl hbs hEnv hw
         hM.1.1 hM.1.2.1⟩)
-    (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW hTr.interps (cloSorts_link hlink) hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1,
+    (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW hTr.interps (fun on => (PerLink.res (L := L) on).det)
+      (cloSorts_link hlink) hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1,
       inv_liftCalls hO hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1⟩)
     (by
       obtain ⟨Bs, h | h⟩ := hLams.link <;> subst h <;> subst hGL <;>
@@ -2635,7 +2639,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (fun hc => (List.mem_append.mp hc).elim (hX M hM.1 hM.2.1.1 hM.2.1.2.1 hM.2.1.2.2 hsat c)
           (Inox.Rules.silentClauses_hold hty hsat.1 hM.2.2 c))
         (withCtors_hold hty hsat.1 hS_sig.data
-          (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat)) c)) hall
+          (fun c hc => (List.mem_append.mp hc).elim
+            (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)
+            (Inox.Rules.holds_lamBodyClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)) c)) hall
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty
         (intendedX R r L))

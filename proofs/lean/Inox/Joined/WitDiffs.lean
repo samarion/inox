@@ -52,9 +52,10 @@ arguments of other witnesses or applications at these, of a type of function val
 values that the query only types (`anyDefs`, `freeArgs`), which a witness may be about, with those of the
 values that the witnesses compare them with (`allPasses`), and before those of any values of the types of
 their parameters (`codeArgWits`), and of the arguments of witnesses that no definition of these gives. The
-types of the variables of the query are `tys`. -/
-def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) :
-    List DiffDef :=
+types of the variables of the query are `tys`. The witnesses may also be about the lambdas of `late`,
+constraints that the input is extended by after its witnesses. -/
+def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty))
+    (late : List Expr := []) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let ps : List WitQ := ((witFsC r (dataOf r) (sigsR r) Γ).map fun w =>
@@ -68,11 +69,12 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : 
     (queryOf r.tuples (appIds r) r.query)
   let fs := freeArgs r L tys
   let vs := vs ++ anyPass (R.addVarsL vs) (fs.filter fun f => !ps.any (·.2.2.2.contains f.1))
-  let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R) ps (2 * ps.length + 1) vs
+  let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R ++ (late.flatMap (openSubs 1000)).filter (· matches .Lambda _ _)) ps (2 * ps.length + 1) vs
   ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ ++ fs)
 
-theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) :
-    diffsCheckP R (witDiffs R r L tys) = true ∧ (witDiffs R r L tys = [] ∨ R.extEq = true) := by
+theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty))
+    (late : List Expr) :
+    diffsCheckP R (witDiffs R r L tys late) = true ∧ (witDiffs R r L tys late = [] ∨ R.extEq = true) := by
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩

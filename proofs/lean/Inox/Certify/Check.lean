@@ -364,17 +364,24 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
-  -- the input extended by the lambdas that the solver makes, which the query names
-  let R := R.addMade (madeLams certificate checked r)
-  let L0 := Link.choose certificate checked R r
+  -- the input extended by the lambdas that the solver makes, which the query names: first those that
+  -- mention no variable of the solver
+  let tys := solverVarTys certificate checked R
+  let lams := madeLams certificate checked r
+  let late := lams.filter fun e => !(solverVars tys [e]).isEmpty
+  let R := R.addMade (lams.filter fun e => (solverVars tys [e]).isEmpty)
+  let us := solverVars tys late
+  let L0 := Link.choose certificate checked ((R.addVars (us.map (·.1)) (us.map (·.2))).addMade late) r
+    (us.map fun (w, _) => (w, w))
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n }
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
-  let ws := witDiffs R r L0 (solverVarTys certificate checked R)
-  let R := R.addVarsL ws
+  let ws := witDiffs R r L0 tys late
+  -- and then by the lambdas of the solver that mention these
+  let R := (R.addVarsL ws).addMade late
   withCalls R r (L0.addWits ws) fun r L =>
     -- the link of the steps with their functions that never get stuck marked, first, to give up early
     if !(R.funTysOk && linkedCheck R (markSafe R r L) L) then none else

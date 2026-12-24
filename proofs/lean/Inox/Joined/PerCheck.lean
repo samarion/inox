@@ -208,9 +208,11 @@ theorem levelParts_succ (k : Nat) : levelParts P GT (k + 1) =
 /-! ## What the lambdas of a level give -/
 
 /-- What the classes by results need of the oracle: the semantics gives the types that the link
-tells the values of exactly to the values of a class (`ResTold`). -/
+tells the values of exactly to the values of a class (`ResTold`), and the types of the closures that it
+admits are determined. -/
 structure ResultsOk [ByResults] (O : Oracle) (P : Program) : Prop where
   told : ResTold O P
+  det : TypesDetR O P
 
 theorem mem2_left {as bs xs ys : List Value} (h : Mem2 as bs xs ys) : Mem2 as as xs xs := by
   have key : ∀ {as bs : List Value} {x y : Value}, (x, y) ∈ as.zip bs → (x, x) ∈ as.zip as := by

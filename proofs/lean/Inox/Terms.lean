@@ -2355,12 +2355,45 @@ def liftDefined (checked : Checked) : Checked :=
   | none => { checked with defined := checked.defined.map (·.filter (!special ·)) }
 
 /-- The points where `e` compares the applications of two function values `f` and `g`, in equalities
-`(= (d f xs) (d g xs))`, each with the function `d` that applies them and one of the values. -/
-partial def comparedPoints : Sexp → List (Sexp × Sexp × List Sexp)
+`(= (d f xs) (d g xs))`, each with the function `d` that applies them. -/
+partial def comparedPoints : Sexp → List (Sexp × Sexp × Sexp × List Sexp)
   | .expr [.atom "=", .expr (.atom d :: f :: xs), .expr (.atom d' :: g :: ys)] =>
-    if d == d' && xs == ys && !xs.isEmpty then [(.atom d, f, xs), (.atom d, g, xs)] else []
+    if d == d' && xs == ys && !xs.isEmpty then [(.atom d, f, g, xs)] else []
   | .expr es => es.flatMap comparedPoints
   | _ => []
+
+/-- The symbols that the script declares, each with its position, from 1. -/
+def scriptOrder (checked : Checked) : List (String × Nat) :=
+  (checked.script.filterMap fun
+    | .expr (.atom "declare-fun" :: .atom x :: _) | .expr (.atom "declare-const" :: .atom x :: _) => some x
+    | _ => none).zipIdx 1
+
+/-- The position of the last of the symbols of `order` that the point `xs` mentions, 0 if it has none. -/
+def pointOrder (order : List (String × Nat)) (xs : List Sexp) : Nat :=
+  order.foldl (fun n (x, i) => if xs.any (mentionsAtomS x) then max n i else n) 0
+
+/-- The points of `ps`, each of the two function values that are compared there with its position
+(`pointOrder`), at which a lambda that the script declares at the position `n` compares a function value with
+`l`, where it compares its parameters with `ls`: the points where two of `ls` are compared, or, where `l` is
+compared with none of the others, those where it is with any. For each two function values, these are the points
+without symbols, which the solver takes from a model where the two differ, or, where there are none, those of
+the symbols declared before the lambda, such as the argument where the two differ. -/
+def pointsBefore {α β : Type} [BEq α] [BEq β] (ps : List (α × α × β × Nat)) (n : Nat) (ls : List α) (l : α) :
+    List β :=
+  let ps := ps.filter fun (f, g, _, i) => (f == l || g == l) && i ≤ n
+  let qs := ps.filter fun (f, g, _, _) => ls.contains f && ls.contains g
+  let ps := if qs.isEmpty then ps else qs
+  (ps.filterMap fun (f, g, xs, i) =>
+    if i != 0 && ps.any (fun (f', g', _, j) => j == 0 && (f == f' && g == g' || f == g' && g == f')) then none else
+    some xs).eraseDups
+
+/-- What `e` compares the parameters `ps` with. -/
+def comparedWith (ps : List Sexp) : Nat → Sexp → List Sexp
+  | 0, _ => []
+  | n + 1, .expr es => (match es with
+    | [.atom "=", a, b] => if ps.contains a then [b] else if ps.contains b then [a] else []
+    | _ => []) ++ es.flatMap (comparedWith ps n)
+  | _, _ => []
 
 /-- The equalities of the parameters `ps` with lambdas in `e`, each as `at?` has it. -/
 def withPoints (at? : Sexp → Sexp → Option Sexp) (ps : List Sexp) : Nat → Sexp → Sexp
@@ -2372,23 +2405,22 @@ def withPoints (at? : Sexp → Sexp → Option Sexp) (ps : List Sexp) : Nat → 
 
 /-- The equations of the applications of the lambdas, where the lambdas that the solver makes to tell
 functions that take functions apart compare the applications of their parameters rather than these. The body
-of a lambda can't compare functions by their values, and the solver's compares its parameters with lambdas
-`l`: here it compares the applications of the two, at the values without symbols of the script at which the
-instances compare the applications of `l`, or nothing where there are none. The input has the same
-lambdas (`Inox.Joined.madeLams`), and nothing relies on this: the link compares the two. -/
+of a lambda can't compare functions by their values, and the solver's compares its parameters with other
+function values `l`: here it compares the applications of the two, at the points of `pointsBefore` where the
+instances compare the applications of `l`. Where there are none, a parameter is equal to any lambda. The input
+has the same lambdas (`Inox.Joined.madeLams`), and nothing relies on this: the link compares the two. -/
 def pointCompares (checked : Checked) : Checked :=
   if !checked.applied.any (·.1 == "Witness") then checked else
   let lams : List Sexp := checked.applied.flatMap fun (k, cs) => if k != "SameLambda" then [] else
     cs.filterMap fun
       | .expr [_, _, .expr [.atom "=", l, _]] => some l
       | _ => none
-  let consts := (declarations checked).filterMap fun
-    | .expr [.atom "declare-fun", .atom x, .expr [], _] | .expr [.atom "declare-const", .atom x, _] => some x
-    | _ => none
-  let pts := (checked.expressions.flatMap comparedPoints).eraseDups.filter fun (_, l, as) =>
-    lams.contains l && !as.any fun a => consts.any (mentionsAtomS · a)
-  let at? (x l : Sexp) : Option Sexp := if !lams.contains l then none else
-    let es := pts.filterMap fun (d, l', as) => if l' != l then none else
+  let order := scriptOrder checked
+  let pts := (checked.expressions.flatMap comparedPoints).eraseDups.map fun (d, f, g, as) =>
+    (f, g, (d, as), pointOrder order as)
+  let at? (n : Nat) (ls : List Sexp) (x l : Sexp) : Option Sexp :=
+    let es := (pointsBefore pts n ls l).filterMap fun (d, as) =>
+      if !lams.contains l then some (.expr [.atom "=", .expr (d :: x :: as), .expr (d :: l :: as)]) else
       checked.lambdaSources.findSome? fun
         | .expr [.atom "=", .expr (d' :: l' :: ys), b] =>
           if d' == d && l' == l && ys.length == as.length then
@@ -2397,12 +2429,13 @@ def pointCompares (checked : Checked) : Checked :=
           else none
         | _ => none
     match es with
-    | [] => some (.atom "true")
+    | [] => if lams.contains l then some (.atom "true") else none
     | [e] => some e
     | es => some (.expr (.atom "and" :: es))
   { checked with lambdaSources := checked.lambdaSources.map fun
       | .expr [.atom "=", .expr (d :: l :: ys), b] =>
-        .expr [.atom "=", .expr (d :: l :: ys), withPoints at? ys 1000 b]
+        let n := ((order.find? fun (x, _) => l == .atom x).map (·.2)).getD 0
+        .expr [.atom "=", .expr (d :: l :: ys), withPoints (at? n (comparedWith ys 1000 b)) ys 1000 b]
       | e => e }
 
 /-- The source expressions and the definitions of the local symbols of the instances, as Logos
@@ -3285,7 +3318,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let splitEqs := if splits.any fun (e, _, _, _) => (asConst (__eo_to_smt e)).any (witNames.contains ·.1) then
         (splits.filter fun (e, r, s, _) => [e, r, s].all (mentionsNone fresh)).map assumeSplit
       else []
-    let exprs := kept ++ (witArgs.filter (compared fns)).map (fun w => Extend.mkEq w w) ++ witTypings
+    -- the lambdas among these have their clauses (`madeClauses`)
+    let named := witArgs.filter fun w => compared fns w && !lambdas0.any (·.args.head? == some w)
+    let exprs := kept ++ named.map (fun w => Extend.mkEq w w) ++ witTypings
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)

@@ -32,6 +32,7 @@ open Inox.Semantics Inox.Bridge
 /-- The semantics gives the types of `toldTy` exactly to the values of the classes by results. -/
 theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
+  det := hD
   told T hT E v := by
     have hT : Sh P T ∨ KnR P T := (toldTy_cases hT).imp_right And.right
     rcases hT with hT | hT
