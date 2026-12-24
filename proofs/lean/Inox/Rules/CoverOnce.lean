@@ -66,7 +66,8 @@ def CoverIT.clausesB (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
           (Coverage.hornFact c.chains.get (__eo_to_smt t) ||
             (Coverage.hornSubst r.fresh c.chains.get t ||
               (Coverage.unitFact c.chains.get (__eo_to_smt t) ||
-                Coverage.splitFact c.chains.get (__eo_to_smt t)))))))
+                (Coverage.splitFact c.chains.get (__eo_to_smt t) ||
+                  Coverage.reachedSubst r.fresh (fun φ => c.clauses.get.entailedBy φ) 8 t)))))))
 
 /-- `coveredITX`, given what it reads from the certificate. -/
 def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
