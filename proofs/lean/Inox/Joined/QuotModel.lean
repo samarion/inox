@@ -140,6 +140,30 @@ theorem deadDisp_false [ByResults] {O : Oracle} {R : InputRead} {L : Link} {g : 
     · exact (deadDisp_spec (F := (· = .ClosureV ps b e)) (fun v hv => ⟨ps, b, e, hv⟩)
         (fun ps' b' e' _ hf hv => by cases hv; rw [hcd] at hf; cases hf) hd hc rfl).elim
 
+/-- The type of the dispatcher `g` is that of the functions from the types of the kinds `ks` to the type of
+`k`, but the parameters of a `Link.deadDisp` dispatcher may be of any types. -/
+def dispTyB (R : InputRead) (L : Link) (g : Id) (ks : List LK) (k : LK) : Bool :=
+  match erase (L.dTy R g) with
+  | .FunctionType ts u => (L.deadDisp R g || tysEqB ts (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))) &&
+      tysEqB [u] [Inox.Lowered.kindTy L.srt (L.instTargs R) k]
+  | _ => false
+
+theorem dispTyB_spec {R : InputRead} {L : Link} {g : Id} {ks : List LK} {k : LK} (h : dispTyB R L g ks k = true) :
+    ∃ ts, erase (L.dTy R g) = .FunctionType ts (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
+      (L.deadDisp R g = false → ts = ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R))) := by
+  unfold dispTyB at h
+  split at h
+  · next ts u he =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+    obtain ⟨h1, h2⟩ := h
+    have hu := tysEqB_eq h2
+    simp only [List.cons.injEq, and_true] at hu
+    refine ⟨ts, by rw [he, hu], fun hn => ?_⟩
+    rcases h1 with h1 | h1
+    · rw [hn] at h1; cases h1
+    · exact tysEqB_eq h1
+  · cases h
+
 /-- The dispatchers of the link are none of the class functions of `Q`, and take arguments and have
 results of the kinds of `typedInsts` and of scalars, of the types of their function values, and of types without
 function values in the query. The arguments of a dispatcher whose graph answers nothing (`Link.deadDisp`)
@@ -153,9 +177,7 @@ def dispatchOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
         setTags L.srt (L.instTargs R) k &&
         ((kind (dataOf r) (kindLowTy (quotData (dataOf r) L) k)).isSome &&
           wrapsOkB (dataOf r) (quotData (dataOf r) L) k && (wrapsIn k).all (tauWrap L)) &&
-        tysEqB [erase (L.dTy R g)] [.FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
-          (Inox.Lowered.kindTy L.srt (L.instTargs R) k)] &&
-        keysIn (L.sig R).eqSorts k
+        dispTyB R L g ks k && keysIn (L.sig R).eqSorts k
     | none => true) &&
   (freeSigs r).all fun s => match (L.sig R).apps s.name with
     | some (_, k) => tysEqB [s.ret] [kindLowTy (quotData (dataOf r) L) k] &&
@@ -1015,15 +1037,14 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       (repKind Bt k = true ∧ (wrapsIn k).all (tauWrap L) = true) ∧
       (setTags L.srt (L.instTargs R) k = true ∧ PartsOk (dataOf r) (quotData (dataOf r) L) k) ∧
       (Q.abs.any (·.2.2 == g)) = false ∧
-        erase (L.dTy R g) = .FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
-          (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
+        (∃ ts, erase (L.dTy R g) = .FunctionType ts (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
+          (L.deadDisp R g = false → ts = ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))) ∧
         keysIn (L.sig R).eqSorts k = true ∧ repKind (comparedSorts Bt (L.sig R).clSorts) k = true := by
     intro g ks k hg
     have h := q13 _ (hdisp _ _ hg).1
     simp only [hg, Bool.and_eq_true] at h
     obtain ⟨h1, ⟨⟨⟨⟨⟨hd, h3⟩, h7⟩, h8⟩, h5⟩, hm2⟩⟩ := h
-    have h5 := tysEqB_eq h5
-    simp only [List.cons.injEq, and_true] at h5
+    have h5 := dispTyB_spec h5
     have hle : ∀ s, comparedSorts Bt (L.sig R).clSorts s = true → Bt s = true := fun s h => by
       simp only [comparedSorts, Bool.and_eq_true] at h; exact h.1
     refine ⟨fun hn => ?_, ⟨repKind_le hle h3, h8.2⟩,
@@ -1072,7 +1093,11 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       (fun g ks k hg hn => ⟨((hdk hg).1 (by simpa using hn)).2.1, (hdk hg).2.2.1.1⟩) hN hPl
       (fun g ks k hg hn => hNk g ks k hg (by simpa using hn)) (classCd_link hO.toSoundRest).1
       fun g ks k hg j w hj => by
-        have h5 := (hdk hg).2.2.2.2.1
+        obtain ⟨ts, h5, hts⟩ := (hdk hg).2.2.2.2.1
+        cases hdd : L.deadDisp R g with
+        | true => exact (hdead g j w hdd hj).elim
+        | false =>
+        rw [hts hdd] at h5
         obtain ⟨h1, h2, h3⟩ := hj.1
         exact fnAt_link (linkCodes_code cd) hj h5 (h5 ▸ codeTy_val h1) h2 (h3 _ _ h5).1 (h3 _ _ h5).2
   have hAp : AppsOk Gs G O R.program (L.sig R) C Cd CT := by

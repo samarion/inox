@@ -647,8 +647,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
     have h := hq.2.1.1 _ hx
     simp only [hg, Bool.and_eq_true] at h
-    have h5 := tysEqB_eq h.2.1.2
-    simp only [List.cons.injEq, and_true] at h5
+    obtain ⟨ts, h5, hts⟩ := dispTyB_spec h.2.1.2
+    rw [hts hdd] at h5
     simp only [h5, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
     exact h8.1.1 _ (List.mem_map_of_mem hi)
   · intro g ks k hg
@@ -657,8 +657,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
     have h := hq.2.1.1 _ hx
     simp only [hg, Bool.and_eq_true] at h
-    have h5 := tysEqB_eq h.2.1.2
-    simp only [List.cons.injEq, and_true] at h5
+    obtain ⟨ts, h5, -⟩ := dispTyB_spec h.2.1.2
     simp only [h5, Bool.and_eq_true, Bool.or_eq_true] at h8
     exact h8.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h => ⟨h.1, h.2.1, h.2.2⟩
   · intro c s θ ks h hs
