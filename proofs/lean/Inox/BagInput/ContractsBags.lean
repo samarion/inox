@@ -46,15 +46,10 @@ theorem contract_of_relE (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.
     simpa using this
   refine ⟨fun n r' h' => ?_, fun htot => ?_⟩
   · obtain ⟨r2, e2, hr2⟩ := mv (Inox.Equivalent.values_symm' hE) n r' h'
-    obtain ⟨r, hr⟩ := apply_back hB hSo hF ht hf hRv O.answer O.answer (n := n) (v' := r2)
+    obtain ⟨r, m, hr, hRr⟩ := apply_back hB hSo hF ht hf hRv O.answer O.answer (n := n) (v' := r2)
       (by simpa using e2)
     simp only [apply_with_answer'] at hr
-    obtain ⟨r'', m, hRr, e⟩ := fwd n r hr
-    have e1 := e (max n m) (Int.le_max_right n m)
-    have e3 := (Inox.Bridge.apply_mono_all hB.sound (Int.le_max_left n m) f' ws').ok e2
-    rw [e1] at e3
-    cases e3
-    exact hres vs ws' vs' r r' hp hp' hRv hE ⟨r2, hRr, Inox.Equivalent.eqv_symm hr2⟩ ((hC vs hp).1 n r hr)
+    exact hres vs ws' vs' r r' hp hp' hRv hE ⟨r2, hRr, Inox.Equivalent.eqv_symm hr2⟩ ((hC vs hp).1 m r hr)
       ⟨n, h'⟩
   · obtain ⟨n, r, hr⟩ := (hC vs hp).2 htot
     obtain ⟨r', m, -, e⟩ := fwd n r hr

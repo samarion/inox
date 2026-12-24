@@ -110,10 +110,10 @@ theorem value_answers {ts : List Ty} {ks : List Kind} {k : Kind}
       (Inox.Equivalent.eqv_refl f) hvs n).ok e
     obtain ⟨x', m, -, e2⟩ := apply_fwd_asm hB hSo hF ht hf hr' (qa := qa1) (qa' := O.answer)
       (fun ha => by rw [hA] at ha; cases ha) e1
-    obtain ⟨y, ey⟩ := apply_back hB hSo hF ⟨ht, hA⟩ hf hr' qa2 O.answer e2
+    obtain ⟨y, m', ey, -⟩ := apply_back hB hSo hF ⟨ht, hA⟩ hf hr' qa2 O.answer e2
     obtain ⟨y1, e3, -⟩ := (Inox.QEquiv.apply_rr' hR h2.1 (P := Ps) (gd := true)
-      (Inox.Equivalent.eqv_refl f) (Inox.Equivalent.values_symm' hvs) m).ok ey
-    exact ⟨m, y1, e3⟩
+      (Inox.Equivalent.eqv_refl f) (Inox.Equivalent.values_symm' hvs) m').ok ey
+    exact ⟨m', y1, e3⟩
   · have c := (hT.det hO (q := .function_terminates Ps (.Env [] []) f ts) hterm).rhs h2
     have av := h2.2 _ _ (hT.det_have_types hO ((tupleV_iff hO hT).1 tv))
     obtain ⟨_, _, _, _, _, ft⟩ := Ps

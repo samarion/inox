@@ -155,7 +155,7 @@ theorem distinct_rel (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {k : Kind
     obtain ⟨m, _, hm⟩ := distinct_up hB.sound (rel_value_eq hB) (rel_closure hB k) h hf
     exact ⟨m, hm m (Int.le_refl _)⟩
   · rintro ⟨fuel, hf⟩
-    obtain ⟨m, _, hm⟩ := distinct_up hB.sound (rel_value_eq_back hB.eqs hB.noEqs)
+    obtain ⟨m, _, hm⟩ := distinct_up hB.sound (rel_value_eq_ev hB.eqs)
       (fun v' v h => (rel_closure hB k v v' h).symm) h.symm hf
     exact ⟨m, hm m (Int.le_refl _)⟩
 

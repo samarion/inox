@@ -75,7 +75,7 @@ theorem apply_fwd_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} {
       simp [Inox.FMono.asmW, this], nofun, nofun⟩ ht hf hR h
   exact ⟨v', m, hr, by rw [← fapply_with]; exact e m (Int.le_refl _)⟩
 
-/-- A function has a value where one that it relates to does, for answers `qa` that say of the
+/-- A function has a value, at some fuel, where one that it relates to does, for answers `qa` that say of the
 assumptions that `qa'` says hold that they do. -/
 theorem apply_back_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
       {p p' : Expr} {kp : Kind} {u : Bool}, Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
@@ -83,10 +83,10 @@ theorem apply_back_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} 
         qa' (.assumption_holds P (capture env' p') p') = true →
         qa (.assumption_holds Ps (capture env p) p) = true)
     {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' = .Ok v') :
-    ∃ v, apply_with O qa Ps true n f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, apply_with O qa Ps true m f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   have h := apply_more (qa := qa') (qa' := holdsOnly qa') (fun _ _ h => h) h
   rw [← fapply_with] at h
-  obtain ⟨v, e, hr⟩ := rel_apply_back (A := Inox.FMono.asmW (holdsOnly qa) Ps)
+  obtain ⟨v, m, e, hr⟩ := rel_apply_back (A := Inox.FMono.asmW (holdsOnly qa) Ps)
     (A' := Inox.FMono.asmW (holdsOnly qa') P) (A2 := allHold) hB hSo hF
     ⟨fun _ _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,
       fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r hr => by
@@ -101,7 +101,7 @@ theorem apply_back_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} 
         have := hsim ha hp hkp env env' ⟨hT, hΓ⟩ hh
         exact ⟨true, by simp [Inox.FMono.asmW, holdsOnly, this]⟩⟩ ht hf hR h
   rw [fapply_with] at e
-  exact ⟨v, apply_more (qa := holdsOnly qa) (qa' := qa) (fun _ _ h => h) e, hr⟩
+  exact ⟨v, m, apply_more (qa := holdsOnly qa) (qa' := qa) (fun _ _ h => h) e, hr⟩
 end
 
 /-- Functions that relate have values that relate, for the answers of the typing of functions. -/
@@ -117,13 +117,13 @@ theorem apply_alike_det (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
       (fun ha _ _ _ _ _ _ hp hkp _ _ hE h => hqa.2 _ _ (asm_encoded (hD ha) hp hkp hE
         (by simpa only [Oracle.doubtful, decide_eq_true_eq] using h))) e
     exact ⟨m, r', e', hr⟩
-  · obtain ⟨r, e1, hr⟩ := apply_back_asm hB hSo hF ht hf hR (qa := O.hopeful)
+  · obtain ⟨r, m, e1, hr⟩ := apply_back_asm hB hSo hF ht hf hR (qa := O.hopeful)
       (fun ha _ _ _ _ _ _ hp hkp _ _ hE h => by
         simp only [Oracle.hopeful, decide_eq_true_eq]
         intro hd
         rw [hqa.2 _ _ (asm_encoded (hD ha) hp hkp hE hd)] at h
         cases h) e
-    exact ⟨n, r, e1, hr⟩
+    exact ⟨m, r, e1, hr⟩
 
 /-- Functions that relate correspond in both directions. -/
 theorem applyBack (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
@@ -138,10 +138,10 @@ theorem applyBack (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       (fun ha _ _ _ _ _ _ hp hkp _ _ hE h => by
         rwa [← hopeful_alike (hD ha).1 (hD ha).2 hp hkp _ _ hE]) e
     exact ⟨m, r', e', hr⟩
-  · obtain ⟨r, e1, -⟩ := apply_back_asm hB hSo hF ht hf hR (qa := O.doubtful)
+  · obtain ⟨r, m, e1, -⟩ := apply_back_asm hB hSo hF ht hf hR (qa := O.doubtful)
       (fun ha _ _ _ _ _ _ hp hkp _ _ hE h => by
         rwa [doubtful_alike (hD ha).1 (hD ha).2 hp hkp _ _ hE]) e
-    exact ⟨n, r, e1⟩
+    exact ⟨m, r, e1⟩
 
 /-- `applyBack` for functions and arguments that relate up to equivalence. -/
 theorem applyBack_ev (hT : O.Answered) (hR : O.Respects)
