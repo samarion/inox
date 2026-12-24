@@ -340,7 +340,7 @@ section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-  (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
+  {G : Ty → Kind → Prop} (hA : AsmsFns S Ps G) {A : Id → Bool} (hfo : S.fo A)
   (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
   (hpk : S.ParamFo A)
   (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
@@ -351,7 +351,7 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
     FnTyping.ApplyAlike O Ps P
       (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 S k) f f') {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
+      (Rel O P N R E T0 S k) f f') {D : Id → List Ty → Kind → Prop}
   (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
     EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
   (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k → erase t = t →
@@ -403,7 +403,7 @@ theorem fnTy_det
     rw [hO.resolve] at al ht1 det hfw ⊢
     simp only [erase, Ty.TupleType.injEq] at al
     exact ⟨fun hA0 => fn_typeDet hB hSo hF htot hR hFt hA0 al.1 alu.1 al.2.1 det (hu1.1 hA0) ht1.2 hu1.2 hfw,
-      fn_sameAns hB hSo hF htot hR (eqs_of_notBoth hA) hFt al.1 al.2.1 det hA hu1.2⟩
+      fn_sameAns hB hSo hF htot hR (eqs_of_notBoth (hA ⟨_, _, _, hg⟩)) hFt al.1 al.2.1 det (hA ⟨_, _, _, hg⟩) hu1.2⟩
   | @tupleCons t ts k ks hk hr ih ihr =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
     simp only [argFo, argFos, Bool.and_eq_true] at hkf
@@ -427,6 +427,7 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
     (hDd : ∀ s args k, D s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
       SameAns O Ps P N R E T0 S (.ADTType s args) k)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    (hA0 : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions)
     (hf : S.asms = false ∨ ArgTy S N Te (.TupleType ts) (.tuple ks))
     (pl : plainS (O.resolve tys (.TupleType ts)))
     (hts : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D (.TupleType ts) (.tuple ks))
@@ -456,8 +457,8 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
     hf.elim ht1.1 fun h => argTy_det hB hSo hC hT h hte
   rw [hO.resolve] at al ht1 det pl hc ⊢
   simp only [erase, Ty.TupleType.injEq] at al hc ⊢
-  exact fn_back hB hSo hF htot hR (eqs_of_notBoth hA) hFt hKS hAd hs (by simp only [erase, al.1, alu.1]) pl al.2.1 det al.2.2 ht1.2
-    alu.2.2 hu1.2 hA hub hr hc h1 h2 cg
+  exact fn_back hB hSo hF htot hR (eqs_of_notBoth hA0) hFt hKS hAd hs (by simp only [erase, al.1, alu.1]) pl al.2.1 det al.2.2 ht1.2
+    alu.2.2 hu1.2 hA0 hub hr hc h1 h2 cg
 
 /-- **A value of the input is of the type of a parameter of functions, or of functions, of any order, where its
 encoding is of what the encoder makes of the type**, where it checks: the input admits what checks. -/
@@ -513,7 +514,7 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
         FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k :=
       fun h => h.mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h) fun _ _ _ h => h
     exact fnTy_fn_back hB hR hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hp hadm hel hdt hfw hK hKS hAd hDd
-      (hdt.imp id fun h => h _ _ _ _ (low hft) hf)
+      (hA ⟨_, _, _, hg⟩) (hdt.imp id fun h => h _ _ _ _ (low hft) hf)
       (hpS _ _ hts (by simp only [erase, ht.1])) (low hts) (low hu) hf hkf2 (ihu ht.2 hkf.2) hr hc h1 h2 cg
   | @tupleCons t ts k ks hk hr ih ihr =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht

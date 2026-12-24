@@ -683,6 +683,14 @@ theorem argTy_elemsFo {S : Sig} {N : Names} {Te : Nat → Ty → Prop}
 
 /-! ## Types of functions -/
 
+/-- Where functions have the types `G`, bodies don't assume propositions, or the input has total functions. -/
+def AsmsFns (S : Sig) (Ps : Program) (G : Ty → Kind → Prop) : Prop :=
+  (∃ ts u k, G (.FunctionType ts u) k) → S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions
+
+theorem AsmsFns.mono {S : Sig} {Ps : Program} {G G' : Ty → Kind → Prop} (h : AsmsFns S Ps G)
+    (hG : ∀ t k, G' t k → G t k) : AsmsFns S Ps G' :=
+  fun ⟨ts, u, k, hg⟩ => h ⟨ts, u, k, hG _ _ hg⟩
+
 /-- The values of a type of `FnsTy` without refinements and those of what the encoder makes of it
 correspond, where the encoded program admits the encodings of the functions of the types that it
 holds, and no others, and where those of its sorts do; and the values of the input are the same where their encodings are. The
@@ -691,7 +699,7 @@ elements that quantifiers range over and of the type parameters of sorts have no
 theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
     {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
     (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
+    {G : Ty → Kind → Prop} (hA : AsmsFns S Ps G) {A : Id → Bool} (hfo : S.fo A)
     (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
     (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
@@ -702,7 +710,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
+        (Rel O P N R E T0 S k) f f') {D : Id → List Ty → Kind → Prop}
     (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
       EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
     {t : Ty} {k : Kind}
@@ -763,8 +771,8 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     simp only [erase, Ty.TupleType.injEq] at ht1
     exact ⟨by simp only [erase, ht1.1, hu1.1],
       fn_enc_alike hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2.1 hu1.2.1
-        (congr_fwd hB hSo hF htot hR hFt hA ht1.1 ht1.2.1 ht1.2.2 hu1.2.2) ad,
-      fn_sameTy hB hSo hF htot hR hFt hA ht1.1 ht1.2.1 hu1.2.2⟩
+        (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, hg⟩) ht1.1 ht1.2.1 ht1.2.2 hu1.2.2) ad,
+      fn_sameTy hB hSo hF htot hR hFt (hA ⟨_, _, _, hg⟩) ht1.1 ht1.2.1 hu1.2.2⟩
   | @tupleCons t ts k ks hk hr ih ihr =>
     have pl := hp _ _ (.tupleCons hk hr) ht
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht

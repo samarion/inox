@@ -90,7 +90,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
-  have hna := hna.imp id totalProg_sound
+  have hna := fun {G} => varAsms (G := G) hna
   have ownd : ∀ i ∈ C.own, OwnedC (varOracle O C R0 Re Ls) Re.program C.names
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
       OwnedBack (varOracle O C R0 Re Ls) R0.program (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i :=
@@ -172,11 +172,13 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     ⟨(hX ▸ hb.1.owns ht hb.2 : FnsTy _ _ _ _ X _ t k).mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h)
       fun _ _ _ h => h, hb.2⟩
   obtain ⟨hea, hres, -⟩ := hDS s args k hd
-  refine ⟨hres, posTy_same hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
+  refine ⟨hres, posTy_same hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
+    (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩) fun h => h.elim) (coverCheck_fo_sigOf h).1
     (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm
     (hDS.mono_erased fun t k hb _ => .base hb.1 hb.2) (.sort hd) (by simp only [erase, hea]),
     sorts_sameAns hB.toBaseCore (fun _ => rfl) hDS (fun t k hb ht => ?_) s args k hd⟩
-  have := (fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
+  have := (fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
+    (hna fun _ _ h => by exact ⟨_, exactFns_sub _ (hX1 _ _ h)⟩) (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
     (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3
     (fun t k h ht => by rw [r0]; exact hp t k (.base h trivial) ht)
     (fun ts u ks k h1 h2 h3 h4 => by rw [r0]; exact hadm ts u ks k h1 h2 h3 h4) same hdt hfw hDd hb.1 ht hb.2).2

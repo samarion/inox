@@ -362,7 +362,7 @@ input are the same where their encodings are. The sorts of `D` are taken to have
 theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
     {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
     (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
+    {X G : Ty → Kind → Prop} (hA : AsmsFns S Ps fun t k => X t k ∨ G t k) {A : Id → Bool} (hfo : S.fo A)
     (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
     (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
@@ -373,7 +373,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {X G : Ty → Kind → Prop} {Y D : Id → List Ty → Kind → Prop}
+        (Rel O P N R E T0 S k) f f') {Y D : Id → List Ty → Kind → Prop}
     (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
       EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
     {t : Ty} {k : Kind}
@@ -405,7 +405,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
       erase (O.resolve tys t) = O.resolve tys t ∧
         EncAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
           SameTy O Ps P N R E T0 S (O.resolve tys t) k := fun h ht hkf =>
-    fnTy_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hY h
+    fnTy_alike hB hR hK hSo hF htot hFt (hA.mono fun _ _ h => .inl h) hfo hq hpk hC hs hT he ha hY h
       (fun t k h' ht => hp t k (.base h' trivial) ht) hX ht hkf
   induction h with
   | base h hkf =>
@@ -427,8 +427,8 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     have ad := ad e
     exact ⟨e,
       fn_enc_pos hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2.1 hu1.2.1
-        (congr_fwd hB hSo hF htot hR hFt hA ht1.1 ht1.2.1 ht1.2.2 hu1.2.2) ad,
-      fn_sameTy hB hSo hF htot hR hFt hA ht1.1 ht1.2.1 hu1.2.2⟩
+        (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.1 ht1.2.2 hu1.2.2) ad,
+      fn_sameTy hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.1 hu1.2.2⟩
   | @tupleCons t ts k ks hk hr ih ihr =>
     have pl := hp _ _ ((PosTy.tupleCons hk hr).mono (fun _ => trivial) id id) ht
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht

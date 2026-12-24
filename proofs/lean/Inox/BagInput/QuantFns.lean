@@ -170,7 +170,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
-  have hna := hna.imp id totalProg_sound
+  have hna := fun {G} => varAsms (G := G) hna
   have hW : ∀ d, (sigOf C).sorts C.names.wbag ≠ some d := fun d hd =>
     hpl _ (hB.sortsS _ d.1 d.2 hd).1
   have ownd : ∀ i ∈ C.own, OwnedC (varOracle O C R0 Re Ls) Re.program C.names
@@ -285,11 +285,12 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hD3 := fun s args k h => (⟨(hY s args k h).1, (hY s args k h).2.1, (hY s args k h).2.2.1⟩ : _ ∧ _ ∧ _)
   have hDd := fun s args k h => (⟨(hY s args k h).2.2.2.1, (hY s args k h).2.2.2.2.1⟩ : _ ∧ _)
   have hDb := fun s args k h => (hY s args k h).2.2.2.2.2
-  have hal := fun {t k} (hft : FnsTy _ _ _ _ _ _ t k) => fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
+  have hnX := hna (G := X) fun _ _ h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩
+  have hal := fun {t k} (hft : FnsTy _ _ _ _ _ _ t k) => fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hnX
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hft hp hadm
-  have hdet := fun {t k} (hft : FnsTy _ _ _ _ _ _ t k) => fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
+  have hdet := fun {t k} (hft : FnsTy _ _ _ _ _ _ t k) => fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hnX
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm same hdt hfw hDd hft
-  have hbk := fun {t k} (hft : FnsTy _ _ _ _ _ _ t k) => fnTy_back hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
+  have hbk := fun {t k} (hft : FnsTy _ _ _ _ _ _ t k) => fnTy_back hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hnX
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm same hdt hfw hkS.keeps hDd hDb
     (fun t k hft het => by rw [r0]; exact hpS t k hft het)
     hAd hW back hft
@@ -365,7 +366,8 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           (sigOf C) Γ As qS qP ks := by
       rcases hAA with ⟨h3, h4⟩ | ⟨h0, h3 | ⟨h3, h4⟩⟩
       · have e : t = .TupleType As := h3.symm.trans eA
-        exact ⟨argsEnc_plain hO1 hT1 tS tP eA eA' h3 h4 (by rw [e]; exact a1) hna Γ,
+        exact ⟨argsEnc_plain hO1 hT1 tS tP eA eA' h3 h4 (by rw [e]; exact a1)
+            (hna (G := fun t k => (t, k) ∈ exactFns C) (fun _ _ h => ⟨_, exactFns_sub _ h⟩) ⟨_, _, _, hg⟩) Γ,
           argsDet_plain hO1 hT1 tS tP eA hkS.keeps h3 h4 (by rw [e]; exact a1) (by rw [e]; exact det)
             (by rw [e]; exact hplS) Γ⟩
       · exact ⟨argsEnc_refArg hT1 tS tP eA eA' hB hSo hFn.2.2.2 hcov hI h3 a1 h0 Γ,
@@ -665,7 +667,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
   have hsc' := hsc
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc'
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
-  have hna := hna.imp id totalProg_sound
+  have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
   rintro Te Γ k t t' ⟨L0, hm, rfl⟩ tys tys' hT
@@ -681,7 +683,8 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     have hex := fun {ok X Y} hY {ts u ks k} =>
       @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ h2 hT ok X Y hY ts u ks k
     have hft := (fnTyCheck_sound ownd _ (Nat.lt_succ_self _) h3).move (sigOf_extends hfa)
-    obtain ⟨e, al, -⟩ := fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
+    obtain ⟨e, al, -⟩ := fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
+      (hna fun _ _ h => by exact ⟨_, exactFns_sub _ h⟩) (coverCheck_fo_sigOf h).1
       (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT elems
       (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
       (fun s args k h => ⟨(hY s args k h).1, (hY s args k h).2.1, (hY s args k h).2.2.1⟩) hft

@@ -555,10 +555,20 @@ theorem paramFo_of {C : Coverage} (h : paramFo C.sig = true) : (sigOf C).ParamFo
   exact ⟨h.1, fun s d hs => List.all_eq_true.1 h.2 (s, d) (Inox.Input.mem_of_lookup hs)⟩
 
 /-- The checks of the signature of a coverage that the functions of its variables take: functions of the
-signature are total, the kinds of the type parameters of sorts have no functions, and, where bodies may
-assume propositions, the input has total functions. -/
+signature are total, the kinds of the type parameters of sorts have no functions, and, where there are values
+that are functions and bodies may assume propositions, the input has total functions. -/
 def varSigCheck (C : Coverage) (P0 : Program) : Bool :=
-  C.sig.sig.totalFns && paramFo C.sig && (!C.sig.asms || totalProg P0)
+  C.sig.sig.totalFns && paramFo C.sig && (C.fnKinds.isEmpty || !C.sig.asms || totalProg P0)
+
+/-- `varSigCheck` on types of functions with the kinds of the coverage. -/
+theorem varAsms {P0 : Program} {G : Ty → Kind → Prop}
+    (h : (C.fnKinds.isEmpty = true ∨ C.sig.asms = false) ∨ totalProg P0 = true)
+    (hG : ∀ t k, G t k → ∃ t', (t', k) ∈ C.fnKinds) : AsmsFns (sigOf C) P0 G := fun ⟨ts, u, k, hg⟩ => by
+  obtain ⟨t', hm⟩ := hG _ _ hg
+  rcases h with (h | h) | h
+  · rw [List.isEmpty_iff.1 h] at hm; cases hm
+  · exact .inl h
+  · exact .inr (totalProg_sound h)
 
 /-- `varOracle` admits the encodings of the functions of the types of `foPosTyCheck`, and these have
 encodings, in environments of the types of elements. -/
@@ -776,12 +786,13 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
-  have hna := hna.imp id totalProg_sound
+  have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
   generalize varOracle O C R0 Re Ls = O1 at *
   have hpos := (posTyCheck_sound ownd _ (Nat.lt_succ_self _) hc').move (sigOf_extends hfa)
-  exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
+  exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
+    (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ h⟩) fun h => ⟨_, h⟩)
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT elems
     (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
     (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩) hpos
@@ -824,7 +835,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   have hsc' := hsc
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc'
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
-  have hna := hna.imp id totalProg_sound
+  have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
   have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hcov S ok K X Y D
@@ -837,7 +848,8 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
   intro s args k hd
   have r0 := Inox.Bridge.resolve_empty hO1
-  exact ⟨hsub hd, (sorts s args k hd).2.1, dataSorts_pos hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
+  exact ⟨hsub hd, (sorts s args k hd).2.1, dataSorts_pos hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
+    (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ h⟩) fun h => ⟨_, h⟩)
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems
     (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
     (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩)
