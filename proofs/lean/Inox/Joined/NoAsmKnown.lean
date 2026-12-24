@@ -84,40 +84,35 @@ end
 
 end Resolve
 
-/-- A type of keys without type parameters is one whether type parameters may be keys or not. -/
-theorem keyTyF_free {fr fr' : Bool} {T : Ty} (h : Inox.Local.tpFree T = true)
-    (hs : keyTyF fr T = true) : keyTyF fr' T = true := by
-  cases T <;> simp_all [keyTyF, keyTy, Inox.Local.tpFree]
-
 mutual
-/-- A type of `shTy` without type parameters is one whatever type parameters it may have. -/
-theorem shTy_free {ss : List ADTSort} {S : List Id} {fr fr' : Bool} {bd bd' : Id → Bool} : ∀ (T : Ty),
-    Inox.Local.tpFree T = true → shTy ss S fr bd T = true → shTy ss S fr' bd' T = true
+/-- A type of `fcTy` without type parameters is one whatever type parameters it may have. -/
+theorem fcTy_free {ss : List ADTSort} {S : List Id} {bd bd' : Id → Bool} : ∀ (T : Ty),
+    Inox.Local.tpFree T = true → fcTy ss S bd T = true → fcTy ss S bd' T = true
   | .TypeParameter _, h, _ => by simp [Inox.Local.tpFree] at h
   | .TupleType Ts, h, hs => by
-    simp only [Inox.Local.tpFree] at h; simp only [shTy] at hs ⊢
-    exact shTys_free Ts h hs
+    simp only [Inox.Local.tpFree] at h; simp only [fcTy] at hs ⊢
+    exact fcTys_free Ts h hs
   | .MapType K V, h, hs => by
     simp only [Inox.Local.tpFree, Bool.and_eq_true] at h
-    simp only [shTy, Bool.and_eq_true] at hs ⊢
-    exact ⟨keyTyF_free h.1 hs.1, shTy_free V h.2 hs.2⟩
+    simp only [fcTy, Bool.and_eq_true] at hs ⊢
+    exact ⟨fcTy_free K h.1 hs.1, fcTy_free V h.2 hs.2⟩
   | .ADTType _ Ts, h, hs => by
-    simp only [Inox.Local.tpFree] at h; simp only [shTy, Bool.and_eq_true] at hs ⊢
-    exact ⟨hs.1, shTys_free Ts h hs.2⟩
+    simp only [Inox.Local.tpFree] at h; simp only [fcTy, Bool.and_eq_true] at hs ⊢
+    exact ⟨hs.1, fcTys_free Ts h hs.2⟩
   | .SetType T, h, hs => by
-    simp only [Inox.Local.tpFree] at h; simp only [shTy] at hs ⊢; exact keyTyF_free h hs
+    simp only [Inox.Local.tpFree] at h; simp only [fcTy] at hs ⊢; exact fcTy_free T h hs
   | .BagType _, _, hs | .FunctionType _ _, _, hs
   | .RefinementType _ _ _, _, hs | .PiType _ _, _, hs | .SigmaType _ _, _, hs
   | .IntegerType, _, hs | .BooleanType, _, hs | .UnitType, _, hs | .CharType, _, hs
   | .RealType, _, hs | .StringType, _, hs | .BVType _ _, _, hs | .FPType _ _, _, hs
-  | .RoundingModeType, _, hs | .PropType, _, hs => by simpa only [shTy] using hs
-theorem shTys_free {ss : List ADTSort} {S : List Id} {fr fr' : Bool} {bd bd' : Id → Bool} : ∀ (Ts : List Ty),
-    Inox.Local.tpFrees Ts = true → shTys ss S fr bd Ts = true → shTys ss S fr' bd' Ts = true
+  | .RoundingModeType, _, hs | .PropType, _, hs => by simpa only [fcTy] using hs
+theorem fcTys_free {ss : List ADTSort} {S : List Id} {bd bd' : Id → Bool} : ∀ (Ts : List Ty),
+    Inox.Local.tpFrees Ts = true → fcTys ss S bd Ts = true → fcTys ss S bd' Ts = true
   | [], _, _ => rfl
   | T :: Ts, h, hs => by
     simp only [Inox.Local.tpFrees, Bool.and_eq_true] at h
-    simp only [shTys, Bool.and_eq_true] at hs ⊢
-    exact ⟨shTy_free T h.1 hs.1, shTys_free Ts h.2 hs.2⟩
+    simp only [fcTys, Bool.and_eq_true] at hs ⊢
+    exact ⟨fcTy_free T h.1 hs.1, fcTys_free Ts h.2 hs.2⟩
 end
 
 theorem tpFrees_iff : ∀ {Ts : List Ty},
@@ -132,11 +127,11 @@ include hO
 omit [KeepsAdmitted O P] in
 /-- The typing at a first-order type without type parameters is determined in any type
 environment. -/
-theorem knOkAt_fo {T : Ty} (hT : ShB P true (fun _ => true) T) (hf : Inox.Local.tpFree T = true)
+theorem knOkAt_fo {T : Ty} (hT : FcB P (fun _ => true) T) (hf : Inox.Local.tpFree T = true)
     (tenv : List TypeBinding) (E : List Binding) : KnOkAt O P (.Env tenv E) T := by
   intro v
-  obtain ⟨w, i⟩ := foOk hO (Sf P) _ v (Nat.lt_succ_self _) 1 noS tenv E false (fun _ => false) T
-    (sen_none noS tenv) (fun h => by cases h) (shTy_free T hf hT)
+  obtain ⟨w, i⟩ := foOk hO (Sf P) _ v (Nat.lt_succ_self _) 1 noS tenv E (fun _ => false) T
+    (sen_none noS tenv) (fcTy_free T hf hT)
   exact ⟨w, fun h => by have := i h; rwa [dsubst_noS] at this⟩
 
 omit hO in
@@ -196,10 +191,10 @@ end Free
 
 /-- Types of the fields of the sorts of `knSorts`, with the type parameters `X`. -/
 abbrev KF (P : Program) (X : List Id) (F : Ty) : Prop :=
-  knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true
+  knF (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true
 
 theorem kfs_iff {X : List Id} {Ts : List Ty} :
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
+    knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
       true ↔ ∀ T ∈ Ts, KF P X T := knFs_iff
 
 /-- `tenv` binds each type parameter of `X`, to a type whose typing is determined in the empty
@@ -318,7 +313,7 @@ theorem resolve_ken : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBin
 termination_by k _ _ _ _ F => (k, sizeOf F)
 theorem resolve_all_ken : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding) (X : List Id),
     KEn O P k σ tenv X → ∀ (Ts : List Ty),
-      knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
+      knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
         true → O.resolve_all tenv Ts = dsubsts σ Ts
   | _, _, _, _, _, [], _ => by rw [hO.resolve_all]; rfl
   | k, σ, tenv, X, hk, T :: Ts, h => by
@@ -520,7 +515,7 @@ theorem kbs_dsubst [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P 
     {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ KB O P U) (hσe : ∀ x U, σ x = some U → erasedB U = true) :
     ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
+    knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts =
       true → ∀ T ∈ dsubsts σ Ts, KB O P T
   | [], _ => by simp [dsubsts]
   | T :: Ts, h => by
@@ -651,7 +646,7 @@ include hO
 /-- The typing at a map of keys of `keyTy` is determined where that of its values is. -/
 theorem knOk_map {K V : Ty} (hK : keyTy K = true) (hV : KnOk O P V) :
     KnOk O P (.MapType K V) := by
-  have hKo := knOk_fo hO (shB_key (P := P) (fun _ => true) (keyTyF_true hK))
+  have hKo := knOk_fo hO (fcB_key (P := P) hK)
   intro E v
   cases v
   case MapV kt vt xs d =>

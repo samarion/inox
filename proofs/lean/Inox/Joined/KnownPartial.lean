@@ -58,7 +58,7 @@ mutual
 parameters are replaced by types of the set without refinements. -/
 theorem kc_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ R U)
     (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (F : Ty),
-    knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
+    knF (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
       R (Inox.TypeSubst.dsubst σ F)
   | .TypeParameter x, h => by
     simp only [knF, decide_eq_true_eq] at h
@@ -85,7 +85,7 @@ theorem kc_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ 
 /-- `kc_dsubst` of each type. -/
 theorem kcs_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ R U)
     (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
+    knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
       ∀ T ∈ Inox.TypeSubst.dsubsts σ Ts, R T
   | [], _ => by simp [Inox.TypeSubst.dsubsts]
   | T :: Ts, h => by

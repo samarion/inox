@@ -65,7 +65,7 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : 
   let Ts := Ts ++ L.tys.map (·.2.2) ++ tys.map (·.2)
   let vs := anyDefs Γ ((Ts.map erase).foldl (init := []) fun acc T =>
     if acc.any (tyEq 100 T) then acc else acc ++ [T]) R L
-    (queryOf r.tuples (appIds r) r.query)
+    ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly)
   let fs := freeArgs r L tys
   let vs := vs ++ anyPass (R.addVarsL vs) (fs.filter fun f => !ps.any (·.2.2.2.contains f.1))
   let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R) ps (2 * ps.length + 1) vs
@@ -78,7 +78,8 @@ theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) 
   · exact ⟨rfl, .inl rfl⟩
   · next h =>
     have hv := fun Ts ws => diffsCheckP_append _ _ _ (anyDefs_ok (varsOf r.tuples (fnVars r.tuples r.fns)
-      (sigsR r) r.query) Ts (queryOf r.tuples (appIds r) r.query) R L) (anyPass_ok ws _)
+      (sigsR r) r.query) Ts
+      ((queryOf r.tuples (appIds r) r.query).flatMap asmsOnly) R L) (anyPass_ok ws _)
     refine ⟨diffsCheckP_append _ _ _ ?_ (anyPass_ok _ _), .inr (by simpa using h)⟩
     split
     · exact hv _ _
