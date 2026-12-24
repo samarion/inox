@@ -1713,7 +1713,7 @@ structure InputRead where
   contractArgs : List Ty → Bool := fun _ => true
   /-- whether, under partial functions, the lowering has to get stuck where the input does
   (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
-  contracts of the functions say of the calls of the query need it -/
+  contracts of the functions say of the calls of the query need it, and so do the quotients -/
   keepStuck : Bool := true
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
@@ -5980,7 +5980,11 @@ def readInputKinds (certificate : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
-  pure ({ R with propAsm := R.hasE true false, keepStuck := R.hasE false true || !R.contracts.isEmpty }, sigsAt, readSimps certificate us c encs)
+  -- the lowering of an input with quotients keeps what gets stuck (`firstOrderCheck`)
+  let quots := R.sorts.any fun | .Sort _ _ _ eq => eq.isSome
+  pure ({ R with
+      propAsm := R.hasE true false
+      keepStuck := R.hasE false true || !R.contracts.isEmpty || quots }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they
