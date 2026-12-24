@@ -330,11 +330,12 @@ theorem set_sameBelow (hO : O.Sound) (hT : O.Answered) {A : Ty} {k : Kind} {d : 
       h y y' x x' (sy y my) (sx x mx) r1 r2 (hy1 y my) (hx1 x mx) qa hqa]
 
 /-- Maps are the same at a depth where their keys and values are. -/
-theorem map_sameBelow (hO : O.Sound) (hT : O.Answered) {A B : Ty} {kk kv : Kind} {d : Int} (hd : 0 < d) {n : Nat}
+theorem map_sameBelow (hB : EqBase O Ps P N R E T0 S eq b1 b2) (hT : O.Answered) {A B : Ty} {kk kv : Kind} {d : Int} (hd : 0 < d) {n : Nat}
     (hA : SameBelow O Ps P N R E T0 S d A kk n) (hV : SameBelow O Ps P N R E T0 S d B kv n) :
     SameBelow O Ps P N R E T0 S d (.MapType A B) (.map kk kv) (n + 1) := by
+  have hO := hB.sound
   intro a a' b b' hs hs' ha hb ta tb qa hqa
-  obtain ⟨t1, t1', t2, t2', xs, xs', d0, d0', rfl, rfl, hx, hd0, -, -⟩ := rel_map_inv ha
+  obtain ⟨t1, t1', t2, t2', xs, xs', d0, d0', rfl, rfl, hx, hd0, ht1, -⟩ := rel_map_inv ha
   obtain ⟨u1, u1', u2, u2', ys, ys', e0, e0', rfl, rfl, hy, he0, -, -⟩ := rel_map_inv hb
   obtain ⟨_, _, _, _, e, -, -, td, hx1, -⟩ := (map_typed_iff hO hT).1 ta
   cases e
@@ -356,7 +357,7 @@ theorem map_sameBelow (hO : O.Sound) (hT : O.Answered) {A B : Ty} {kk kv : Kind}
     exact ⟨⟨by omega, (hy1 k w hm).1⟩, by omega, (hy1 k w hm).2⟩
   have kd : Vp d0 := ⟨by have := default_size d0 xs t1 t2; omega, td⟩
   have ke : Vp e0 := ⟨by have := default_size e0 ys u1 u2; omega, te⟩
-  rw [same_upto_map hd, same_upto_map hd, hW _ _ _ _ kd ke hd0 he0,
+  rw [same_upto_map hd, same_upto_map hd, rel_covers hB ht1 hx hy, hW _ _ _ _ kd ke hd0 he0,
     entries_transport hK hW ke he0 hy ey .nil (fun _ _ h => by cases h) hx ex,
     entries_transport hK hW kd hd0 hx ex .nil (fun _ _ h => by cases h) hy ey]
 

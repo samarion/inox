@@ -480,10 +480,10 @@ theorem inst_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have hO := hB.sound
   have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
-  rw [instRel_eq hO hSo hPc relBack_pureRel relBack_appRel
+  rw [has_type_ev hB.typing (instRel_eq hO hSo hPc relBack_pureRel relBack_appRel
     (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩)
     (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩) hB.sortsP pP
-    (sizeOf v') v' (Nat.le_refl _) 0 vars' h rfl hv v hr]
+    (sizeOf v') v' (Nat.le_refl _) 0 vars' h rfl hv v hr)]
   rw [has_type_same hO hB.sortsS hB.sortsP (sortsWF_true hSo.1) pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v') v'
     (Nat.le_refl _) 0 vars vars' (inst_pure h) (by simp [Cond])]

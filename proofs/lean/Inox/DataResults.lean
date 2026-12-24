@@ -304,7 +304,7 @@ theorem posTy_same {t : Ty} {k : Kind}
         (Nat.lt_succ_of_lt hs')
     | map _ _ _ _ _ _ ih ihv =>
       simp only [erase, Ty.MapType.injEq] at ht
-      exact fun a a' b b' hs hs' => map_sameBelow hO hT hd (ih ht.1) (ihv ht.2) a a' b b'
+      exact fun a a' b b' hs hs' => map_sameBelow hB.toBaseCore.eqs hT hd (ih ht.1) (ihv ht.2) a a' b b'
         (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
   have all : ∀ (m : Nat) (d : Int), d ≤ m → ∀ {t k},
       PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k →
