@@ -302,7 +302,7 @@ theorem posTy_same {t : Ty} {k : Kind}
       simp only [erase, Ty.SetType.injEq] at ht
       exact fun a a' b b' hs hs' => set_sameBelow hO hT hd (ih ht) a a' b b' (Nat.lt_succ_of_lt hs)
         (Nat.lt_succ_of_lt hs')
-    | map _ _ _ _ _ _ ih ihv =>
+    | map _ _ _ _ _ _ _ ih ihv =>
       simp only [erase, Ty.MapType.injEq] at ht
       exact fun a a' b b' hs hs' => map_sameBelow hB.toBaseCore.eqs hT hd (ih ht.1) (ihv ht.2) a a' b b'
         (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
@@ -370,7 +370,7 @@ theorem posTy_pair {t : Ty} {k : Kind}
       exact ((base h ht hk).1 rfl [] []).pair _ _ ⟨r.toE, c⟩ tv
     | sort _ => rintro ts ks vs vs' e; cases e
     | fn _ _ _ _ _ _ | drop _ _ _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
-    | set _ _ _ _ | map _ _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
+    | set _ _ _ _ | map _ _ _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
     | tupleCons hk _ _ ihr =>
       rintro ts ks vs vs' e1 e2 hz r c tv
       cases e1
@@ -421,7 +421,7 @@ theorem posTy_pair {t : Ty} {k : Kind}
     refine set_rel_typed hB.toBaseCore r hv ?_
     rintro _ _ _ _ rfl rfl x hx x' hx' r -
     exact ih _ (needs_set hT hx) _ _ _ rfl hk ht hnd _ ⟨r.toE, admissible_set cw x' hx'⟩
-  | map hk hv' hn hn' =>
+  | map hk hv' hn hn' _ _ hkk =>
     rw [← has_type_ev hT hE]
     simp only [erase, Ty.MapType.injEq] at ht
     simp only [noDrops, Bool.and_eq_true] at hnd
@@ -489,10 +489,11 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
         simp only [erase, Ty.SetType.injEq] at ht
         simp only [noDrops] at hnd
         exact fun v hs hv => set_fwdBelow hB.toBaseCore ht hn (ih1 ht hnd) v (Nat.lt_succ_of_lt hs) hv
-      | map _ _ hn hn' _ _ ih1 ih2 =>
+      | map _ _ hn hn' _ _ hkk ih1 ih2 =>
         simp only [erase, Ty.MapType.injEq] at ht
         simp only [noDrops, Bool.and_eq_true] at hnd
-        exact fun v hs hv => map_fwdBelow hB.toBaseCore ht.1 ht.2 hn hn' (ih1 ht.1 hnd.1) (ih2 ht.2 hnd.2) v
+        exact fun v hs hv => map_fwdBelow hB.toBaseCore ht.1 ht.2 hn hn'
+          (by have := hB.keyAt _ _ _ _ hkk _ _ hTe; rwa [Inox.Bridge.resolve_empty hO, ht.1] at this) (ih1 ht.1 hnd.1) (ih2 ht.2 hnd.2) v
           (Nat.lt_succ_of_lt hs) hv
   exact ⟨.of_below hO hT hK hee (hp _ _ (.sort hd) hee) (by simp only [tidyFree]; exact hDa _ _ _ hd)
       (fun v v' hr hv => pair (.sort hd) hee (by simp only [noDrops]) hr hv)

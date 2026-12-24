@@ -2828,7 +2828,7 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
     obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
     obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
     exact .app h (ihr (hK.app _ _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps hnb
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hky ihk ihw ihd =>
     intro hk a' b' ha hb
     obtain ⟨k2, t2, ys, e, rfl, hk2, ht2, hys, hd⟩ := ev_map_inv ha
     obtain ⟨k2', t2', ys', e', rfl, hk2', ht2', hys', hd'⟩ := ev_map_inv hb
@@ -2838,7 +2838,7 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
         fun k v k' v' hm' h1 _ h3 _ => ihk k v k' v' hm' hkk h1 h3)
       (fun l w l' w' hm => em_zip (F := fun _ w _ w' => Rel O P N R E T0 S _ w w') hys hys' hm
         fun k v k' v' hm' _ h2 _ h4 => ihw k v k' v' hm' hkv h2 h4)
-      (ihd hkv hd hd') (tyEnc_ev hkt hk2 hk2') (tyEnc_ev hvt ht2 ht2')
+      (ihd hkv hd hd') (tyEnc_ev hkt hk2 hk2') (tyEnc_ev hvt ht2 ht2') (by rw [← hk2]; exact hky)
   | set t t' xs xs' hl _ ht ih =>
     intro hk a' b' ha hb
     obtain ⟨u, ys, rfl, hu, hys⟩ := ev_set_inv ha

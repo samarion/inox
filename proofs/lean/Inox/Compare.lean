@@ -88,7 +88,7 @@ theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | map _ _ hk hn hm hkk ihk ihv =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [erase]
-    exact map_alike hB.toBaseCore ihk ihv hk (enc hn) (enc hm)
+    exact map_alike hB.toBaseCore ihk ihv hk (enc hn) (enc hm) (hB.keyAt _ _ _ _ hkk _ _ hT)
   | tupleNil =>
     rw [encTy, encTys, hO.resolve, hO.resolve tys']
     simp only [hO.resolve_all, erase, erase_all]
@@ -624,9 +624,9 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E T0 S eq b1 b2)
     · rintro ⟨n, h⟩
       obtain ⟨m, _, e⟩ := rel_value_eq_ev hB _ _ _ _ _ ha0' hb0 h
       exact ⟨m, e m (Int.le_refl m)⟩
-  | map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 _ =>
+  | map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 h6 =>
     exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl)
-      (.map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5) hb
+      (.map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 h6) hb
   | tupleNil => cases hb; exact fun _ _ _ _ => rfl
   | tupleCons h1 h2 =>
     cases hb with

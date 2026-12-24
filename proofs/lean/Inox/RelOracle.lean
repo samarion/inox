@@ -80,8 +80,8 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
   | prim c v hc => exact .prim c v hc
   | other a n => exact .other a n
   | app hc _ htps hnb ih => exact .app hc ih htps hnb
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
-    exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
+    exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt hkk
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht
   | prop p p' he hcl hT hd _ ih => exact .prop p p' he hcl (tysAt_oracle h hT) hd ih
 
