@@ -544,6 +544,18 @@ the bags of the encoder type checks at its type parameter. It refuses inputs who
 or whose functions take functions (`exactFns`), where the oracle of the encoded input admits only encodings.
 `no_solution_of_admCheck` then asks of the oracle only what that of the semantics gives.
 
+Under total functions, `ResultsRefined` asks the results of an interpretation to have the refinement of the type of
+its result at every argument of the types of its parameters without their refinements. Where that refinement reads
+parameters of types with refinements or bags, `resultsRefCheck` can't show it of the encoded interpretation. There,
+`guardCheck` ([`BagInput/GuardCheck.lean`](../Inox/BagInput/GuardCheck.lean)) checks that the refinement of the
+encoded type encodes that of the input and type checks in both programs, and the encoded interpretation checks the
+refinement of the encoded type on its result (`guardedBody`, `interp_rel_guard`). `no_solution_of_admCheck` asks the
+interpretations of the input to check the refinement of their type in the same way (`GuardsOk`), and
+`no_solution_of_admCheck_any` ([`BagInput/GuardedLinked.lean`](../Inox/BagInput/GuardedLinked.lean)) applies it to
+interpretations renamed apart that do (`guardInterps`). These give the results of the given ones at every argument,
+which `GuardTransfer` states of the typing and of the solutions; it is a hypothesis of
+`no_solution_of_admCheck_any` for now.
+
 **Limits.** Next to bags, these inputs are refused:
 
 - variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
@@ -604,6 +616,10 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
   signature (`unintsAtCheckP`, `unints_sigOf_poly` in [`UnintsPoly.lean`](../Inox/BagInput/UnintsPoly.lean)),
   where the input interprets them at the types of these elements; functions with type parameters don't
   call them at elements that mention their own type parameters (`polyOk_unint`);
+- in total programs, uninterpreted functions whose results have refinements that read parameters of types with
+  refinements or bags, where `guardCheck` fails: the refinement has quantifiers or lambdas, `encodesCheck` doesn't
+  accept its encoding, the type of the result is a bag, functions are called at type arguments (`CSig.funsAt`), or
+  the encoded input declares the function more than once;
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes
   through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
   assumes it has a value on one tree only, so it isn't congruent in the encoded program, while it is in the
