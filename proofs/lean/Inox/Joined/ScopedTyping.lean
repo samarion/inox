@@ -242,7 +242,7 @@ theorem tcv_lam {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P G
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all (param_types ps)) ++ Γ) b =
       some U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
-    (tys : List TypeBinding) (hdecl : (∀ T v, A T v) ∨ CtxDecl (pSs P) Γ (.Lambda ps b))
+    (tys : List TypeBinding) (hdecl : (∀ Ts R f, A (.FunctionType Ts R) f) ∨ CtxDecl (pSs P) Γ (.Lambda ps b))
     [hA : Asked (A (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)))] :
     TCVA A P (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)) := by
   obtain ⟨h1, h2⟩ := lamClosedIn_noTy hcl
