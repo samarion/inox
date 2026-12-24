@@ -886,6 +886,25 @@ theorem sortTyped_wf {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link} 
   exact has_type_wf_r hO hD (Bool.and_eq_true_iff.mp hwd).1 (progData_programWithR _ _ _ _ _) hpu
     (sizeOf w + 1) w (lowTy L.τs L.μ T) E (Nat.lt_succ_self _) hn (ek_frag (foData_of_foDataCheck hD hfo) hok)
 
+/-- The sort of the typing symbol of a type that `Link.guardElem` accepts is the one that it gives. -/
+theorem guardElem_symTy {R : InputRead} {r : TermSteps} {L : Link} {T A : Ty} {k : LK}
+    (h : L.guardElem R r T = some (A, k)) : L.symTy R T = some A := by
+  have hgs : L.guardSort R r T = true ∧ lowTy L.τs L.μ T = A := by
+    unfold Link.guardElem at h
+    split at h
+    · obtain ⟨hc, he⟩ := Option.ite_none_right_eq_some.mp h
+      cases he
+      exact ⟨(Bool.and_eq_true_iff.mp hc).1, rfl⟩
+    · split at h
+      · obtain ⟨hc, he⟩ := Option.ite_none_right_eq_some.mp h
+        cases he
+        exact ⟨(Bool.and_eq_true_iff.mp hc).1, rfl⟩
+      · cases h
+  obtain ⟨hgs, rfl⟩ := hgs
+  simp only [Link.guardSort, Bool.and_eq_true] at hgs
+  obtain ⟨A, hA, he⟩ := (Option.any_eq_true _ _).mp hgs.2
+  rwa [Inox.Lowered.tyEq_eq _ _ _ he] at hA
+
 /-- `GuardUp` of a parameter of a type of elements that `Link.guardElem` accepts. -/
 theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link} [PerLink O R L]
     {cd : Ty → Value → Int}
@@ -900,7 +919,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hU : UpOk G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) up
       (lowM R r L) (linkCT O cd R L)) {T T' : Ty} {k : LK} {g : Id}
     (h : L.guardElem R r T = some (T', k)) (hcl : closedIn 100 [] T = true)
-    {m : Mng} (hty : m.ty = L.symTy R T) (hct : m.ct = linkCT O cd R L)
+    {m : Mng} (hty : m.ty = some T') (hct : m.ct = linkCT O cd R L)
     (hG : G g = some (typingGB m (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) :
     GuardUp G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
@@ -915,13 +934,11 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         exact (Bool.and_eq_true_iff.mp h).1
       · cases h
   simp only [Link.guardSort, Bool.and_eq_true] at hgs
-  obtain ⟨hst, hsy⟩ := hgs
+  have hst := hgs.1
   have hwf := sortTyped_wf (L0 := L0) hO hD hLrefs hst
   simp only [Link.sortTyped, Bool.and_eq_true] at hst
   obtain ⟨⟨⟨hok, hn⟩, hwd⟩, hfo⟩ := hst
   have hsd := (Bool.and_eq_true_iff.mp hwd).1
-  obtain ⟨A, hA, he⟩ := (Option.any_eq_true _ _).mp hsy
-  obtain rfl := Inox.Lowered.tyEq_eq _ _ _ he
   have hF := foData_of_foDataCheck hD hfo
   have hPD : ProgData (dataOf r) (linkProgram R r L0) := progData_programWithR _ _ _ _ _
   unfold Link.guardElem at h
@@ -931,9 +948,11 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     cases h
     exact guardUp_ek hO hTW hTQ hD hF hPD (fnCodes_le T).rep.symm codesT_plain
       (fun _ _ _ he _ _ ht => linkInsts_wit.ofTy hO hTW (fun _ hs => (witData_spec hs).2) he ht)
-      (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU codesT_plain fun _ => trivial) linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
+      (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU codesT_plain fun _ => trivial)
+      (linkInsts_wit.dataRight hO hTQ hD hC.ctorInj hrm hU codesT_plain fun _ => trivial)
+      linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
-      hsd hk hok (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl (hty.trans hA) hG
+      hsd hk hok (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl hty hG
   · split at h
     · next k0 hk =>
       obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
@@ -941,9 +960,11 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       have hfn := fnOnto_link (L := L) hO hTW hCd
       exact guardUp_fn hO hTW hTQ hD hF hPD hfn
         (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial) hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
+        (dataRight_kf hO hTQ hD codesT_plain (fun _ => trivial) hC.ctorInj hrmF hfn
+          (fnK_spec (gk_spec hk).2.2.1).1 hU)
         (fun _ _ h => (ontoKf_spec h).2.1) hC.ctorInj
         hsd hk (fun ht => gk_has hO hTW hk ht) hok
-        (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl (hty.trans hA) hct hG
+        (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl hty hct hG
     · cases h
 
 /-- `GuardUp` of a parameter of a type that needs no guard (`Link.freeElem`). -/
@@ -1031,43 +1052,60 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       ∃ T', p = .Param x T' ∧
         GuardUp G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) Cd CT g T T' k := by
   intro x T p k g h
+  -- the graph answers a typing symbol as one of any type that is the same up to names
+  have hGa : ∀ g g0 k T1, L.tys.find? (·.1 == g) = some (g0, k, T1) → tyAlpha T1 T = true →
+      G g = some (typingGB (L.mngC O cd R g) (dataOf r) O R.program (L.sig R).cmap
+        (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T) := fun g g0 k T1 hf hal => by
+    rw [hTys _ _ _ _ hf, typingGB_alpha hTW hal, ← fnCodes_erase T1, tyAlpha_erase hal, fnCodes_erase]
   simp only [guardedParam] at h
   split at h
-  case h_1 y g0 T' k0 hγ he =>
+  case h_1 g0 T' k0 he =>
     -- a parameter of a type of elements
     split at h
     case isFalse => cases h
     case isTrue hcl =>
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl, rfl⟩ := h
-    have hq := List.find?_some hγ
-    simp only [Bool.and_eq_true] at hq
-    have hg := hq.2
+    have hg := elemGuardOf_spec he
     unfold elemGuard at hg
-    rw [he] at hg
     split at hg
     case h_2 => cases hg
-    case h_1 g1 k1 T1 _ k2 hf he' =>
-    cases he'
-    simp only [Bool.and_eq_true, Bool.or_eq_true] at hg
-    obtain ⟨hk, hT | ⟨⟨hal, hcl1⟩, hany⟩⟩ := hg
-    · cases Inox.Lowered.tyEq_eq _ _ _ hT
+    case h_1 g1 k1 T1 hf =>
+    split at hg
+    case isFalse => cases hg
+    case isTrue hal =>
+    subst hCd hCT
+    split at hg
+    case h_1 A k' hge =>
+      split at hg
+      case isFalse => cases hg
+      case isTrue hc =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at hg
+      obtain ⟨rfl, rfl⟩ := hg
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
+      cases LK.eqB_eq _ _ hc.1
+      have hsy : L.symTy R T1 = some A := by
+        rcases hc.2 with h | h
+        · cases Inox.Lowered.tyEq_eq _ _ _ h
+          exact guardElem_symTy hge
+        · obtain ⟨⟨A', k''⟩, hge', h⟩ := (Option.any_eq_true _ _).mp h
+          cases Inox.Lowered.tyEq_eq _ _ _ h
+          exact guardElem_symTy hge'
+      exact ⟨_, rfl, guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU hge hcl
+        (by simp only [Link.mngC, Link.mng, hf, Option.bind_some, hsy]) rfl
+        (hGa _ _ _ _ hf hal)⟩
+    case h_2 hge =>
+      -- the symbol of a closed type that is `T` up to the names of its bound variables, at the sort
+      -- and kind of its own type
+      split at hg
+      case isFalse => cases hg
+      case isTrue hcl1 =>
+      obtain ⟨he1, hk⟩ := Option.filter_eq_some_iff.mp hg
+      simp only at hk
       cases LK.eqB_eq _ _ hk
-      subst hCd hCT
-      exact ⟨_, rfl, guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU he hcl
-        (by simp only [Link.mngC, Link.mng, hf, Option.bind_some]) rfl (hTys _ _ _ _ hf)⟩
-    · -- the symbol of a type that is `T` up to the names of its bound variables
-      cases LK.eqB_eq _ _ hk
-      cases he1 : L.guardElem R r T1 with
-      | none => simp [he1] at hany
-      | some p =>
-      obtain ⟨A1, k3⟩ := p
-      simp only [he1, Option.any_some, Bool.and_eq_true] at hany
-      cases LK.eqB_eq _ _ hany.1
-      cases Inox.Lowered.tyEq_eq _ _ _ hany.2
-      subst hCd hCT
       exact ⟨_, rfl, guardUp_alpha hTW hal (guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU
-        he1 hcl1 (by simp only [Link.mngC, Link.mng, hf, Option.bind_some]) rfl (hTys _ _ _ _ hf))⟩
+        he1 hcl1 (by simp only [Link.mngC, Link.mng, hf, Option.bind_some, guardElem_symTy he1]) rfl
+        (hTys _ _ _ _ hf))⟩
   split at h
   case h_2 =>
     -- a parameter without a guard
@@ -1123,10 +1161,9 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     case h_1 g1 k1 T1 hf =>
     simp only [Bool.and_eq_true] at hg
     obtain ⟨⟨hnf, hpl⟩, hTT⟩ := hg
-    cases Inox.Lowered.tyEq_eq _ _ _ hTT
     refine ⟨.IntegerType, rfl, fun E' w => ?_⟩
     have hwf : O.WF (.has_type (linkProgram R r L0) E' w .IntegerType) := by wf_leaf
-    refine ⟨hwf, fun hw => ⟨_, ⟨_, hTys _ _ _ _ hf, rfl⟩, fun hb E hE => ?_⟩⟩
+    refine ⟨hwf, fun hw => ⟨_, ⟨_, hGa _ _ _ _ hf hTT, rfl⟩, fun hb E hE => ?_⟩⟩
     rw [hO.has_type _ _ _ _ hwf] at hw
     cases w <;> simp at hw
     next j =>
@@ -1174,15 +1211,15 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       vk_code_of hj2 hb2, fun h => by rw [hfn] at h; cases h⟩
   -- a parameter of a type of tuples
   refine ⟨T', rfl, guardUp_tup hO hTW hD (progData_programWithR _ _ _ _ _)
-    (fun g1 k1 T1 hf => hTys _ _ _ _ hf) hg hcl ?_ hs
+    (fun g1 k1 T1 hf hal => hGa _ _ _ _ hf hal) hg hcl ?_ hs
     (fun v v' hq => trV_inj_plain hD (S := []) (by simp) v v' T' hq)⟩
   unfold tyGuard at hg
   split at hg
   case h_2 => cases hg
   case h_1 g1 k1 T1 hf =>
   simp only [Bool.and_eq_true] at hg
-  cases Inox.Lowered.tyEq_eq _ _ _ hg.2
-  exact tysCheck_tup (hTc _ (List.mem_of_find?_eq_some hf)) hg.1.2 hs
+  exact tupSym_alpha hg.2 (tysCheck_tup (hTc _ (List.mem_of_find?_eq_some hf)) hg.1.2
+    ((guardedTup_alpha hg.2).trans hs))
 
 /-- The lowerings of a value of a type of tuples, from those of the values of the types of its
 components. -/

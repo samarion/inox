@@ -148,20 +148,21 @@ A certificate over a map whose keys are Booleans, bit-vectors or the unit type
 is refused: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where
 `infSort` holds of the sort of its keys.
 
-The reason is in the canonical maps of Logos. Where the sort of the keys is
-finite, `__smtx_map_default_canonical` requires the default of a canonical map
-to be the default value of the sort of its values. `Bridge.mapOf`
-(`Inox/Maps.lean`) keeps the default of the map of Inox, which is canonical
-only where the keys are infinite (`mapOf_canonical`, `infSort_finite`).
+No lemma can lift this with the semantics as it is. There, two maps are equal
+where their defaults are equal and their entries agree (`same_upto`,
+`proofs/semantics/Inox/Semantics.lean`), also where the entries cover every key.
+So `FiniteMap(Seq(() -> 1), 0)` and `FiniteMap(Seq(), 1)`, of the type
+`Map[Unit, Int]`, are different values. The arrays of the solver are
+extensional and do not tell them apart, so a translation of the values to Logos
+that keeps equality does not exist. The evaluator of Inox also compares the
+defaults (`RecursiveEvaluator.valuesEqual`).
 
-A proof needs:
+A proof needs the semantics, and the evaluator with it, to compare maps over
+finite key sorts key by key. Then, for each such sort, it needs:
 
-- for each finite sort of keys (Booleans, `BitVec n`, the unit datatype, and
-  the finite sorts built from these), the list of its canonical values, with a
-  proof that it is complete;
-- a map of Logos of a map of Inox over such keys: the default of the sort of
-  the values, with an entry for every key whose value in the map of Inox
-  differs from it;
+- the list of its canonical values, with a proof that it is complete;
+- the map of Logos of a map of Inox over such keys: the default of the sort of
+  the values, with an entry for every key whose value differs from it;
 - for that map, what `mapOf_canonical`, `mapOf_lookup`, `mapOf_ext` and
   `map_inv` say of `mapOf`;
 - then `kind` without the `infSort` condition, and the same in

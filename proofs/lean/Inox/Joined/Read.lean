@@ -4552,6 +4552,34 @@ def unintApps (us : List String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (unintApps us n))
   | _, s => s
 
+/-- `s`, `n` deep, has the atom `a`. -/
+def atomIn (a : String) : Nat → Sexp → Bool
+  | 0, _ => false
+  | _, .atom b => a == b
+  | n + 1, .expr es => es.any (atomIn a n)
+
+/-- The names that the refinements and the named components of the sort `s`, `n` deep, bind, in
+order. -/
+def sortBinders : Nat → Sexp → List String
+  | 0, _ => []
+  | n + 1, .expr (.atom "!" :: base :: .atom ":var" :: .atom y :: rest) =>
+    sortBinders n base ++ [y] ++ rest.flatMap (sortBinders n)
+  | n + 1, .expr items => items.flatMap (sortBinders n)
+  | _, _ => []
+
+/-- `s`, `n` deep, with the atoms of `xs` renamed by their positions. -/
+def renameAtoms (xs : List String) : Nat → Sexp → Sexp
+  | 0, s => s
+  | _ + 1, .atom a => match xs.idxOf? a with
+    | some i => .atom s!"$b{i}"
+    | none => .atom a
+  | n + 1, .expr items => .expr (items.map (renameAtoms xs n))
+
+/-- The sorts are the same up to the names that they bind (`sortBinders`), which Inox gives anew at
+each occurrence of a sort. -/
+def sortEqv (s t : Sexp) : Bool :=
+  renameAtoms (sortBinders 100 s) 100 s == renameAtoms (sortBinders 100 t) 100 t
+
 /-- The sort of the term `s`, `n` deep, where it can be told without typing it: that of a
 variable of `vars`, of an error, or of the branches of a conditional. -/
 def sortOfTerm (vars : List (String × Sexp)) : Nat → Sexp → Option Sexp
@@ -4561,25 +4589,46 @@ def sortOfTerm (vars : List (String × Sexp)) : Nat → Sexp → Option Sexp
   | n + 1, .expr [.atom "ite", _, a, _] => sortOfTerm vars n a
   | _ + 1, _ => none
 
+/-- The variables that the bindings `bs` of a quantifier bind, with their sorts. -/
+def boundSorts (bs : List Sexp) : List (String × Sexp) :=
+  bs.filterMap fun | .expr [.atom x, s] => some (x, s) | _ => none
+
 /-- Every mention of `f` in `s`, `n` deep, is at its type parameters `tps` themselves: it is
-`(as f tps)`, or, where the sorts `ps` of its parameters are known, a call `((as f R) args)` under
-its result sort whose arguments are of these sorts, which `vars` gives for the variables. -/
-def parUsesOk (f : String) (tps : List Sexp) (ps : List Sexp) (vars : List (String × Sexp)) :
-    Nat → Sexp → Bool
+`(as f tps)`, or, as Inox writes the calls of uninterpreted functions with type parameters, under
+the sort of its result, which is then `ret` itself (up to the names that it binds): a constant
+`(as f ret)`, where each of `tps` is in `ret`, or a call `((as f ret) args)` whose arguments are of
+the sorts `ps` of its parameters, as `vars` and the quantifiers around it give them for its
+variables, where each of `tps` is in `ret` or in `ps`. -/
+def parUsesOk (f : String) (tps : List Sexp) (ps : List Sexp) (ret : Sexp)
+    (vars : List (String × Sexp)) : Nat → Sexp → Bool
   | 0, _ => false
   | _, .atom a => a != f
   | n + 1, .expr [.atom "as", .atom g, .expr S] =>
-    if g == f then S.length == tps.length && (S.zip tps).all fun
+    if g == f then (S.length == tps.length && (S.zip tps).all fun
         | (.atom a, .atom b) => a == b
+        | _ => false) || (sortEqv (.expr S) ret && tps.all fun
+          | .atom a => atomIn a 1000 ret
+          | _ => false)
+      else S.all (parUsesOk f tps ps ret vars n)
+  | n + 1, .expr [.atom "as", .atom g, R] =>
+    if g == f then sortEqv R ret && tps.all fun
+        | .atom a => atomIn a 1000 ret
         | _ => false
-      else S.all (parUsesOk f tps ps vars n)
+      else parUsesOk f tps ps ret vars n R
+  | n + 1, .expr [.atom q, .expr bs, b] =>
+    if q == "forall" || q == "exists" then
+      bs.all (parUsesOk f tps ps ret vars n) && parUsesOk f tps ps ret (boundSorts bs ++ vars) n b
+    else [.atom q, .expr bs, b].all (parUsesOk f tps ps ret vars n)
   | n + 1, .expr (.expr [.atom "as", .atom g, R] :: args) =>
     let atParams := args.length == ps.length && (args.zip ps).all fun (a, s) =>
-      (sortOfTerm vars 100 a).any (· == s)
-    if g == f && atParams then args.all (parUsesOk f tps ps vars n)
-    else parUsesOk f tps ps vars n (.expr [.atom "as", .atom g, R]) &&
-      args.all (parUsesOk f tps ps vars n)
-  | n + 1, .expr items => items.all (parUsesOk f tps ps vars n)
+      (sortOfTerm vars 100 a).any (sortEqv · s)
+    let own := tps.all fun
+      | .atom a => (ret :: ps).any (atomIn a 1000)
+      | _ => false
+    if g == f && atParams && own && sortEqv R ret then args.all (parUsesOk f tps ps ret vars n)
+    else parUsesOk f tps ps ret vars n (.expr [.atom "as", .atom g, R]) &&
+      args.all (parUsesOk f tps ps ret vars n)
+  | n + 1, .expr items => items.all (parUsesOk f tps ps ret vars n)
 
 /-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
 which are the same sorts of the program. -/
@@ -4924,7 +4973,7 @@ def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sex
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
       if !calledIn (definitions ++ input.flatMap (restrictions 1000)) f false &&
-          constraints.all (parUsesOk f tps ps vars 1000) then some (f, ps, ret) else none
+          constraints.all (parUsesOk f tps ps ret vars 1000) then some (f, ps, ret) else none
     | _ => none
 
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
@@ -5500,7 +5549,12 @@ def readInputKinds (certificate : Sexp) :
         pure (Ty.PiType ts U)
       | none => do
         let T := Ty.FunctionType (← orThrow (ps.mapM sortTy) why) U
-        if closedRefs 100 T then pure T else throw why
+        -- or, as the sorts of the variables of function values are (`varFunTys`), one whose
+        -- refinements mention their own variables and those of the components before them, such
+        -- as a dependent tuple
+        let eqs := !(sectionOf certificate "simplifications").contains
+          (.expr [.atom "function-equality", .atom "none"])
+        if closedRefs 100 T || refsIn eqs 100 [] T then pure T else throw why
     pure (some (f, T))
   -- the types of the variables of function values, whose results may be refined
   let intVars : List Id := declared.filterMap fun (o, s) => match primTy s with

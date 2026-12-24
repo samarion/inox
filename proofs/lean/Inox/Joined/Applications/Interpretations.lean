@@ -327,7 +327,7 @@ theorem typedAsm_interps (R : InputRead) (is : List Interpretation) (L : Link) (
   funext a
   unfold typedAsm
   simp only [unfTypingOk_interps, pathTypedAsm_interps, witTypedAsm_interps, depTypedAsm_interps]
-  unfold fnTypedAsm setTypingAsm refTypingAt
+  unfold fnTypedAsm refTypedAsm setTypingAsm refTypingAt
   rfl
 
 theorem typedAsmsOk_interps (R : InputRead) (is : List Interpretation) (L : Link)

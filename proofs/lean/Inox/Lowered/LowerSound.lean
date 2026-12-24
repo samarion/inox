@@ -731,11 +731,17 @@ theorem lowerInv_lowers {Γ : Id → Option (Expr × LK)}
 
 theorem selectAt_lowers {Γ : Id → Option (Expr × LK)} {a : Expr} {ra : Option (Expr × LK)}
     {i : Int} {e' : Expr} {k : LK} (hrec : ∀ e' k, ra = some (e', k) → Lowers S Γ a e' k)
-    (h : selectAt ra i = some (e', k)) : Lowers S Γ (.TupleSelect a i) e' k := by
+    (h : selectAt S ra i = some (e', k)) : Lowers S Γ (.TupleSelect a i) e' k := by
   unfold selectAt at h
   split at h
   · split at h
     · next k0 hk0 => cases h; exact .tupSelK (hrec _ _ rfl) hk0
+    · cases h
+  · split at h
+    · next fs k0 hc hk0 =>
+      obtain ⟨f', hf, he⟩ := Option.map_eq_some_iff.mp h
+      cases he
+      exact .tdSel (hrec _ _ rfl) hc hf hk0
     · cases h
   · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (atK_lowers hrec ha)
 

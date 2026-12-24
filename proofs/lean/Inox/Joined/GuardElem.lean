@@ -55,7 +55,8 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     {M : List (Ty × Id)} {ns : List Id}
     (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ vars v,
       O.has_type Ps (.Env [] vars) v (.ADTType s Us) = true → OfTy (pCs Ps) (pSs Ps) (.ADTType s Us) v)
-    (hU : ∀ n, DataOnto O P S.cmap C Cd CT τ τs ds.dom ds.nm E dk M n)
+    (hU : ∀ n, DataOnto O P S.cmap C Cd CT τ τs ds.dom ds.nm E dk M n) {dr : Id → List Ty → Bool}
+    (hUr : ∀ n, DataRight O P D S.cmap C CT ds.dom ds.nm dr M n)
     (hnm : ∀ s, ds s = true → ds.name s [] = s)
     (hky : ∀ A k, kA τ ds.dom ds.nm (fun _ => none) A = some k → ky A = true → foK E k = true)
     (hE : ElCtors E S.kinds)
@@ -64,7 +65,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (hDt : DataHas cd Cd S.cmap C CT (pCs Ps) (pSs Ps) τ τs M ds)
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : ekOf τ ds T = some k)
     (hok : ekTyOk D τ τs M T = true)
-    (hm : rightTy (ontoTy τs dk (fun _ => false) ky) T = true)
+    (hm : rightTy (ontoTy τs dk (fun _ => false) ky) ky dr T = true)
     (hn : fieldTyN ns (lowTy τs M T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy τs M T))) (hcl : closedIn 100 [] T = true)
     {m : Mng} (hty : m.ty = some (lowTy τs M T))
@@ -82,11 +83,11 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   have hof := ek_ofTy hO hTW hnm hd hk ht
   have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hrep hel hvk
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
-  have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP hrp (hU _)
+  have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP hrp (hU _) hD hPD (hUr _)
     (fun _ _ _ h => by cases h) hK hE.fo hky
     (fun s Us hd _ => by simpa only [elK] using hdE s Us _ (ekOf_dom hnm hd)) hE.1
     (fun c s tps ks hks hs => keysFos_of_el (hE.2 _ _ _ _ hks hs)) (ekOf_kA hnm hk) hm
-    (Nat.lt_succ_self _) hwt hvk hc
+    (Nat.lt_succ_self _) hwt hw hvk hc
   suffices h : O.has_type Ps E0 v T = true from
     ⟨v, hTW.not_false (q := .has_type Ps E0 v T) h, ek_has hDt hk hof, hvw, fun _ => h⟩
   obtain ⟨tys0, vars⟩ := E0
