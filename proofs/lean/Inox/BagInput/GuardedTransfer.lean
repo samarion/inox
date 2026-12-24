@@ -1035,6 +1035,59 @@ theorem hq_of_hyps {A : Ask} {O : Oracle} {R0 : InputRead} {is is' : List Interp
   fun vs hs bs hbs q hq h =>
     ftruth_true_of_hyps H hTW hpa (hqc q hq).1 (hqc q hq).2 (hE vs hs bs hbs).1 ((hE vs hs bs hbs).2 q hq) h
 
+/-- **`guardTransfer_parts`'s `hq` from the parts of the agreement**, with values typed in the program of the
+stand-ins `P0` (also for the unguarded agreement): the questions agree by `opsAgreeAt_false`, so what is left is that
+the interpretations agree (`hI`, `hIU`, `hI'`, `hIU'`), the collections and the calls of the interpretations are typed
+in `P0`, the parameters agree (`ParamsAgree`), the table `GT` of the queries is accepted by `P0`, the queries pass the
+checks of `ftruth_interps_iff` in the context of the variables, whose declared types are restricted, and what the
+semantics admits is of `A`. -/
+theorem hq_of_parts {A : Ask} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R0 : InputRead}
+    {is is' : List Interpretation} [EvalAdmits A (standInProgram { R0 with interps := is })] [DataFree A]
+    [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program]
+    (hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program)
+    (hC : ∀ qa, CollsIn A (O.withAnswers qa) (standInProgram { R0 with interps := is })
+      ({ R0 with interps := is } : InputRead).program)
+    (hCU : ∀ qa, CollsIn A (O.withAnswers qa).unguarded (standInProgram { R0 with interps := is })
+      ({ R0 with interps := is } : InputRead).program)
+    (hIT : ∀ qa n, InterpsTypedAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa)
+      ({ R0 with interps := is } : InputRead).program n)
+    (hITU : ∀ qa n, InterpsTypedAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa).unguarded
+      ({ R0 with interps := is } : InputRead).program n)
+    (hI : ∀ qa qa', InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa)
+      ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is' } : InputRead).program ∧
+      InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa')
+        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program)
+    (hIU : ∀ qa qa', InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa).unguarded
+      ({ R0 with interps := is } : InputRead).program (O.withAnswers qa').unguarded
+        ({ R0 with interps := is' } : InputRead).program ∧
+      InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa').unguarded
+        ({ R0 with interps := is' } : InputRead).program (O.withAnswers qa).unguarded
+          ({ R0 with interps := is } : InputRead).program)
+    (hQ : AsmsIn A (standInProgram { R0 with interps := is }) (fun _ => False))
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram { R0 with interps := is }) GT)
+    {pok : List (Id × Ty) → List Param → Bool}
+    (hpa : ParamsAgree A O (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program
+      ({ R0 with interps := is' } : InputRead).program pok)
+    (hqc : ∀ q ∈ R0.query, tcQ (pCs (standInProgram { R0 with interps := is }))
+      (pSs (standInProgram { R0 with interps := is })) GT pok
+      (R0.vars.map fun p => (p.1, ({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) q = true ∧ qNoAsm q = true)
+    (hok : ∀ p ∈ R0.vars, (hasTyFieldsB ({ R0 with interps := is } : InputRead).program &&
+      HasTyOk (pSs ({ R0 with interps := is } : InputRead).program) (({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) = true)
+    (hAd : ∀ T v, Ask.admitted O ({ R0 with interps := is } : InputRead).program T v → A T v) :
+    ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
+      ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
+        ∃ n, ftruth noGraph O ({ R0 with interps := is' } : InputRead).program n (.Env [] bs) q = .Ok true := by
+  have H : InterpHyps A O (standInProgram { R0 with interps := is }) (standInProgram { R0 with interps := is })
+      ({ R0 with interps := is } : InputRead).program ({ R0 with interps := is' } : InputRead).program GT :=
+    interpHyps_of hO (by unfold AlikeBut; rfl) (by unfold AlikeBut; rfl) (by unfold AlikeBut; rfl)
+      (by unfold AlikeBut; rfl) hC hCU hIT hITU (fun _ _ h => h)
+      (fun qa qa' n _ => (hI qa qa').1.at n) (fun qa qa' n _ => (hIU qa qa').1.at n)
+      (fun qa qa' n _ => (hI qa qa').2.at n) (fun qa qa' n _ => (hIU qa qa').2.at n) hQ hGT
+      (fun _ _ h => tcva_standIn h)
+  refine hq_of_hyps H hTW hpa hqc fun vs hs bs hbs => ?_
+  have := ctxVA_input hO hTWF hok (fun T v h => tcva_standIn (tcva_mono hAd h)) hs hbs
+  exact ⟨this.1, fun q _ => this.2 q⟩
+
 /-- **The guarded interpretations keep what the checker asks of the interpretations**, with the same oracle: they
 are of the declared types, pure, fit the signatures and are typed, and the solutions of the input with the
 interpretations are solutions with the guarded ones. This is all of `GuardTransfer` at `O' = O` but the facts of the
