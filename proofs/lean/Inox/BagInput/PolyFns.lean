@@ -2171,6 +2171,23 @@ theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigO
 theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
   ⟨_, _, _, _, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
 
+/-- `ArgTy` in a signature with the same kinds of elements, the same elements that quantifiers range over and
+the same first-order kinds. -/
+theorem argTy_sig {S S' : Sig} {N : Names} {Te : Nat → Ty → Prop} (hb : ∀ i k, BagKind S i k → BagKind S' i k)
+    (hq : ∀ i, S.quant i = true → S'.quant i = true) (hp : S'.paramKind = S.paramKind)
+    (hf : ∀ k, Fo S k → Fo S' k) (hs : ∀ t, Inox.Typing.PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t →
+      Inox.Typing.PureTy S'.sorts S'.ok (Inox.CallPred.Pred S'.calls) [] t)
+    {t : Ty} {k : Kind} (h : ArgTy S N Te t k) : ArgTy S' N Te t k := by
+  induction h with
+  | elem h hq' hk => exact .elem h (hq _ hq') (hb _ _ hk)
+  | refine _ ih => exact .refine ih
+  | pure h hc he => rw [← hp]; exact .pure (hs _ h) hc he
+  | bag _ hk hT ih => exact .bag ih (hb _ _ hk) hT
+  | set _ hk hn ih => exact .set ih (hf _ hk) hn
+  | map _ _ hk hn hm ih iv => exact .map ih iv (hf _ hk) hn hm
+  | tupleNil => exact .tupleNil
+  | tupleCons _ _ ih ir => exact .tupleCons ih ir
+
 /-- **The lambdas of a body whose lambdas are of `lamTyOk` keep under the substitution of an instance**: their
 kinds, and the types of the parameters of those that are compared. -/
 theorem lamTyOk_fits (hel : elemsOk C.plain = true) (xs : List Id) (us : List Ty) (Te Te' : Nat → Ty → Prop)
@@ -2198,7 +2215,7 @@ theorem lamTyOk_fits (hel : elemsOk C.plain = true) (xs : List Id) (us : List Ty
   rw [resolve_closed hO tys (.TupleType ts) (by simpa [closedTy] using hcl)]
   rw [Inox.Bridge.resolve_empty hO, ek] at ha
   simp only [erase, erase_all_erase_all] at ha ⊢
-  exact ha
+  exact argTy_sig (S := sigOf C) (S' := { sigOfN C with lamTys := lt }) (fun _ _ h => h) (fun _ h => h) rfl (fun _ h => h) (fun _ h => h) ha
 
 /-! ## The functions of the instances -/
 

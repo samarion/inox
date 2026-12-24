@@ -296,7 +296,7 @@ theorem Base.congrFo {Ps : Program} {S : Sig} {R R' : Nat → Value → Value �
     same := fun i hi a a' b b' ha hb => by
       rw [hR i hi] at ha hb; exact h.same i hi a a' b b' ha hb
     sameS := fun i hi => by rw [hR i hi]; exact h.sameS i hi
-    funEq := h.funEq
+    funEq := h.funEq, elemTys := h.elemTys
     typed := fun i hq => by rw [hR i (h.quantFo i hq).1]; exact h.typed i hq
     inhab := h.inhab
     refined := fun Te Γ k x p p' hr tys tys' hT vars vars' hΓ v v' hv => by
@@ -828,7 +828,8 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     · exact .inl (sig_elemKind_ge hi)
   have hsF := sortsOf_move (S := C.sig.noPreds.sig) (κ := elemKindAt C.sig.noPreds) (ek := (bareOf C).elemKind) (fa := (bareOf C).funsAt)
     (ta := (bareOf C).totalAt) (qt := (bareOf C).quant) (fu := (bareOf C).funs) (fl := (bareOf C).flat)
-    (tot := (bareOf C).total) (fe := (bareOf C).foElem) (un := (bareOf C).unint) (T0' := elemsAt C) (κ' := κOf C) hT hκ hbe
+    (tot := (bareOf C).total) (fe := (bareOf C).foElem) (un := (bareOf C).unint) (lt := (bareOf C).lamTys) (et := (bareOf C).elemTys)
+    (T0' := elemsAt C) (κ' := κOf C) hT hκ hbe
     (fun s args k h => (hbr _ h).1)
     (fun c s fs h => hbc _ (lookup_mem h))
     (fun c s fs h => hbp _ (lookup_mem h)) (fun _ h => foElem_sigOf h) (rangesCheck_sound (S := C.sig.noPreds) hF)
