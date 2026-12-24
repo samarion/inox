@@ -7,6 +7,7 @@ public import Inox.Joined.ScopedTyping
 public import Inox.Joined.TypedTy
 public import Inox.Joined.TypedOfTy
 public import Inox.Joined.TypingGraphTy
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,7 +16,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -274,24 +274,6 @@ theorem vrs_of_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id} {
       (vrs_of_plain hS hrp hP hr (fun g U hm => h g U (by simp [hm])) hk.2)
 end
 
-theorem valK_baseTy {τ : List (Id × Id)} {ds : Insts} : ∀ T : Ty,
-    valK τ ds (baseTy T) = valK τ ds T
-  | .RefinementType _ T _ => by simp only [baseTy, valK]; exact valK_baseTy T
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
-  | .SigmaType _ _ => rfl
-
-theorem argL_baseTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
-    {fo : Ty → Bool} : ∀ {T : Ty},
-    argL S A τ ds fo T = true → argL S A τ ds fo (baseTy T) = true
-  | .RefinementType _ T _, h => by
-    simp only [argL] at h; simp only [baseTy]; exact argL_baseTy h
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
-  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
-  | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => h
-
 /-- The constructors of the plain sorts of the link have the kinds of their fields. -/
 theorem plCtors_plain {S : List Id} {L : Link} {R : InputRead}
     (hS : S.all (plainSort R.ctors R.sorts S (L.ins R)) = true) :
@@ -310,7 +292,7 @@ variable {τ : List (Id × Id)} {ds : Insts} {fo : Ty → Bool} {S : List Id}
 mutual
 /-- The values of a type of `argL` whose values keep no sets or maps have none in them. -/
 theorem noColl_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
-    ∀ (T : Ty), argL S A τ {} fo T = true → tcvTy ss E (erase T) = true →
+    ∀ (T : Ty), argL S A τ {} fo T = true → tcvTyC false ss E (erase T) = true →
       ∀ {v : Value}, OfTy cs ss T v → NoColl v
   | .RefinementType _ T _, h, ht, v, hv => by
     simp only [argL] at h
@@ -321,33 +303,33 @@ theorem noColl_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : 
     noColl_of_cloFree (cloFree_plain hS hv (by simpa [plainField, argL] using h))
   | .TupleType Ts, h, ht, v, hv => by
     simp only [argL] at h
-    simp only [erase, tcvTy] at ht
+    simp only [erase, tcvTyC] at ht
     cases hv with
     | tuple hv =>
       simp only [NoColl]
       exact noColls_iff.mpr (noColls_decTy hS Ts h ht (forall_of_ofTys hv))
   | .SigmaType ps U, h, ht, v, hv => by
     obtain ⟨vs, rfl⟩ : ∃ vs, v = .TupleV vs := by cases hv; exact ⟨_, rfl⟩
-    rw [erase_sigma, tcvTy] at ht
+    rw [erase_sigma, tcvTyC] at ht
     simp only [NoColl]
     exact noColls_iff.mpr (noColls_decTy hS _ (argL_sigma h) ht (ofTy_sigma.mp hv))
   | .IntegerType, _, _, v, hv | .BooleanType, _, _, v, hv | .UnitType, _, _, v, hv
   | .CharType, _, _, v, hv | .RealType, _, _, v, hv | .StringType, _, _, v, hv
   | .FPType _ _, _, _, v, hv | .RoundingModeType, _, _, v, hv | .BVType _ _, _, _, v, hv
   | .TypeParameter _, _, _, v, hv => by cases hv; exact trivial
-  | .SetType _, _, ht, _, _ | .MapType _ _, _, ht, _, _ => by simp [erase, tcvTy] at ht
+  | .SetType _, _, ht, _, _ | .MapType _ _, _, ht, _, _ => by simp [erase, tcvTyC] at ht
   | .BagType _, h, _, _, _ | .FunctionType _ _, h, _, _, _ | .PropType, h, _, _, _
   | .PiType _ _, h, _, _, _ => by simp [argL] at h
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals sigma_dec
 /-- `noColl_decTy` position by position. -/
 theorem noColls_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
-    ∀ (Ts : List Ty), argLs S A τ {} fo Ts = true → tcvTys ss E (erase_all Ts) = true →
+    ∀ (Ts : List Ty), argLs S A τ {} fo Ts = true → tcvTysC false ss E (erase_all Ts) = true →
       ∀ {vs : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts → ∀ v ∈ vs, NoColl v
   | [], _, _, _, .nil => by simp
   | T :: Ts, h, ht, _, .cons h1 hr => by
     simp only [argLs, Bool.and_eq_true] at h
-    simp only [erase_all, tcvTys, Bool.and_eq_true] at ht
+    simp only [erase_all, tcvTysC, Bool.and_eq_true] at ht
     intro v hv
     rcases List.mem_cons.mp hv with rfl | hv
     · exact noColl_decTy hS T h.1 ht.1 h1
@@ -356,10 +338,10 @@ termination_by Ts => 2 * sizeOf Ts - 1
 decreasing_by all_goals sigma_dec
 end
 
-/-- The values that Inox types, at a type whose values keep no sets or maps, are of it for
-`OfTy`. -/
+/-- The values that Inox types, at a type of `tcvTyC`, are of it for `OfTy`. -/
 theorem ofTy_of_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {vars : List Binding} {T : Ty} (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
+    {vars : List Binding} {T : Ty} {b : Bool}
+    (hT : tcvTyC b (pSs P) (tcvSortsC b (pCs P) (pSs P)) (erase T) = true)
     {v : Value} (h : O.has_type P (.Env [] vars) v T = true) : OfTy (pCs P) (pSs P) T v := by
   have hd := hTW.true_detC (.has_type P (.Env [] vars) v T) (by simp [Question.IsExt]) h
   have ho : openAns O (.has_type P (.Env [] vars) v T) = true := by
@@ -567,7 +549,7 @@ end
 /-- Values of a type of `argL` without sets and maps that are lowered to one SMT value are the
 same. -/
 theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data} (hD : DataOk D) {Q : List Id}
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
     (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo) (hSE : ∀ i, S.contains i = true → E i = true)
@@ -576,7 +558,7 @@ theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT CT' : DCodes}
     (hrp : C.Plain) {T B : Ty} {F : List Id}
     (hT : argL S A τ ds fo T = true) (hT0 : argL S A τ {} fo T = true)
-    (hTt : tcvTy (pSs P) F (erase T) = true)
+    (hTt : tcvTyC false (pSs P) F (erase T) = true)
     (hB : parSort D Q M τ T = some B) {u v u' v' : Value} (hu : OfTy (pCs P) (pSs P) T u)
     (hv : OfTy (pCs P) (pSs P) T v) (h1 : VK K C (valK τ ds T) u u' CT)
     (h2 : VK K C (valK τ ds T) v v' CT') (h : trV D u' = trV D v') : u = v := by
@@ -592,7 +574,7 @@ theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
 /-- The typing symbol of a type of `argL` without sets and maps, at the lowering of a value of the
 type without its refinements, says that the value is of the type. -/
 theorem param_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data}
+    {A : Insts} (hds : DsIn ds A) [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data}
     (hD : DataOk D) {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)}
     {K : CMap} (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     {E : Id → Bool}
@@ -602,7 +584,7 @@ theorem param_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
     (hrp : C.Plain)
     {T B : Ty}
     (hT : argL S A τ ds fo T = true) (hT0 : argL S A τ {} fo T = true)
-    (hTt : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
+    (hTt : tcvTyC false (pSs P) (tcvSortsC false (pCs P) (pSs P)) (erase T) = true)
     (hB : parSort D Q M τ T = some B) {vars : List Binding} {v v' : Value}
     (hv : OfTy (pCs P) (pSs P) T v) (hk : VK K C (valK τ ds T) v v' CT)
     (h : typingGS D O P K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :

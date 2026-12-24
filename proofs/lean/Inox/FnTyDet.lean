@@ -281,6 +281,11 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
     intro v v' hr hv _
     rw [← erase_enc, he] at hv
     exact pure_back hB hSo hC hW h [] [] hr hv
+  | @inst t k h hc he hPc _ =>
+    rw [resolve_closed hO _ _ hc]
+    intro v v' hr hv _
+    rw [← erase_enc, he] at hv
+    exact inst_back hB hSo hC hW hPc h [] [] hr hv
   | @bag i t k _ hk hi ih =>
     rw [hO.resolve]
     simp only [PartsOf] at ho
@@ -303,7 +308,7 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
       exact hc.set_type
     · obtain ⟨x', hx1, hr⟩ := hx.left' x hx'
       exact ih ho.2 hr (ha x' hx1) (hc.set x hx')
-  | map h h' hk hn hm ihk ihv =>
+  | map h h' hk hn hm _ ihk ihv =>
     rw [hO.resolve]
     simp only [PartsOf] at ho
     simp only [erase, encTy]
@@ -542,6 +547,28 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
 
 end
 
+/-- No type of functions is of `ArgTy`, where the elements that quantifiers range over have none. -/
+theorem argTy_not_fn {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bool}
+    (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    (h : ArgTy S N Te (.FunctionType ts u) (.fn ks k)) : False := by
+  have : foKind A (.fn ks k) = true := by
+    generalize hk : Kind.fn ks k = kf at h
+    cases h with
+    | elem _ hq' hb =>
+      rcases hb with rfl | rfl
+      · cases hk
+      · exact hq _ hq'
+    | pure h1 _ _ =>
+      simp only [erase] at h1
+      cases h1 with
+      | prim h => cases h
+    | inst h1 _ _ _ _ =>
+      simp only [erase] at h1
+      cases h1 with
+      | pure h => cases h with
+        | prim h => cases h
+  simp [foKind] at this
+
 /-- A type of `FnsTy` of a kind of functions is one of functions, where the elements that quantifiers range over
 have none. -/
 theorem FnsTyAt.fn_inv {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
@@ -552,19 +579,7 @@ theorem FnsTyAt.fn_inv {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty
       FnsTyAt S N Te ok G D false (.TupleType ts) (.tuple ks) ∧ FnsTy S N Te ok G D u k := by
   cases h with
   | fn hg hc hts hu => exact ⟨hg, hc, hts, hu⟩
-  | base h _ =>
-    have : foKind A (.fn ks k) = true := by
-      generalize hk : Kind.fn ks k = kf at h
-      cases h with
-      | elem _ hq' hb =>
-        rcases hb with rfl | rfl
-        · cases hk
-        · exact hq _ hq'
-      | pure h1 _ _ =>
-        simp only [erase] at h1
-        cases h1 with
-        | prim h => cases h
-    simp [foKind] at this
+  | base h _ => exact (argTy_not_fn hq h).elim
 
 /-- The elements of the stages of `elems` are the same where `value_eq` says so, whatever the answers. -/
 theorem elems_same {κ : Nat → Kind}
@@ -602,7 +617,9 @@ theorem elems_same {κ : Nat → Kind}
     | succ n ih =>
       intro i hi a b ha hb d hd
       exact fo_same_size hB.sound (key n) (hB.quot.mono fun _ _ _ _ h =>
-        rel_lift hB.sound hB.names hB.bags (fun _ _ _ h => ⟨n, h⟩) hB.keyS hB.key h) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
+        rel_lift hB.sound hB.names hB.bags (fun _ _ _ h => ⟨n, h⟩) hB.keyS hB.key h)
+        (hB.keyMaps.mono (fun _ h => h) (fun _ _ h => h) fun _ _ _ ⟨v', h⟩ =>
+          ⟨v', rel_lift hB.sound hB.names hB.bags (fun _ _ _ h => ⟨n, h⟩) hB.keyS hB.key h⟩) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
         (by omega) (by omega) ha hb d hd
   intro i hi a b ⟨a', n, ha⟩ ⟨b', m, hb⟩ d hd
   obtain ⟨h1, h2⟩ := same n m i a b ⟨_, ha⟩ ⟨_, hb⟩

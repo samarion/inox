@@ -99,7 +99,7 @@ theorem quantPred_alike (hO : O.Sound) (hT : O.Answered) (hok : C.Ok) (h : cover
 `varOracle`, where the values of the parameters of functions do, and those of the sorts that hold functions; those
 below the size `m0` where those of the sorts of `D` do. -/
 theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -185,7 +185,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
   have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the input admits the functions that check
   have hAd : ∀ t ps b e, admissible (varOracle O C R0 Re Ls) R0.program
@@ -194,7 +194,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     rw [had1]
     rw [hlS, ← hae] at hv
     unfold admitted
-    simp only [hv, (hTWF R0.program).admits, Bool.or_true, Bool.and_self]
+    simp only [hv, hTWF R0.program _ _, Bool.or_true, Bool.and_self]
   -- the types of functions, with the derivations of their types
   obtain ⟨X, hX⟩ : ∃ X : Ty → Kind → Prop, X = Owns (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls)
       R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (sigOf C) (TeOf C.elems))
@@ -338,7 +338,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         TypeDet O1 R0.program (.TupleType As) →
           O1.has_type R0.program (.Env [] []) f (.FunctionType As (erase u)) = true) →
       IsFn T →
-      (tidyFree u = true → tidyFree T = true) →
+      (tidyFree (keptAt C.names (sigOf C)) u = true → tidyFree (keptAt C.names (sigOf C)) T = true) →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
         Γ T As As' qS qP u ks k ∧ plainS (.TupleType As) := by
     intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hfn htd
@@ -386,7 +386,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           argsDet_refArg hT1 tS tP eA hB hSo hkS.keeps hFn.2.2.2 hcov hI h3 hplS Γ⟩
       · exact ⟨argsEnc_refDet tS tP eA eA' h3 h4 h0, argsDet_refDet tS tP eA h0 h3 h4⟩
     refine ⟨⟨{ args.1 with
-      shape := ee, args0 := a1, sameA := a2, res0 := u1.pos, sameR := u2
+      shape := ee, args0 := a1, sameA := a2, res0 := fun vars vars' v v' hr _ => (u1 vars vars').pair v v' hr, sameR := u2
       adm := fun vars f f' hf1 hr hc => ?_, fwd := fun f hf => ?_ }, args.2, u1, det, dR, d2, d3,
       hbk hu (erase_erase u) hkf2.2, by
         rw [ee]
@@ -463,7 +463,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun a t k ht => by
       obtain ⟨b, hb, ht⟩ := posA a t k ht
       have := (posAt b t k ht).2
-      exact ⟨ht.1, fun ha => (this.1 (hb ha)).pos, fun n => this.2.1.below hT1 n⟩)
+      exact ⟨ht.1, fun ha => (this.1 (hb ha)).toPair, fun n => this.2.1.below hT1 n⟩)
     (fun Γ k x p p' h vars vars' v v' hΓ hr hp => by rw [← (pred Γ k x p p' h vars vars' v v' hΓ hr).2.2]; exact hp)
     (fun Γ ts ts' u ks k h => (fnT Γ ts ts' u ks k h).1.fn)
     (fun Γ ps ps' u ks k h => ⟨(piT Γ ps ps' u ks k h).1, (piT Γ ps ps' u ks k h).2.1.fn⟩)
@@ -474,7 +474,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       rcases Bool.or_eq_true _ _ ▸ h with h | h
       · obtain ⟨h1, -, -, h3, h4⟩ := insts _ _ _ _ _ h
         exact (inst_refEnc hB hSo hFn.2.2.2 hT1 hcov hI h1
-          (fun ha => ⟨(pos _ _ ⟨erase_erase _, h3⟩).2.1.pos, h4 ha⟩) Γ).below m
+          (fun ha => ⟨(pos _ _ ⟨erase_erase _, h3⟩).2.1.toPair, h4 ha⟩) Γ).below m
       · obtain ⟨b, hb, h | ⟨hd, h⟩⟩ := fnsAt _ _ _ _ _ _ h
         · exact ((RefEnc.below (hJf _ _ _ _ _ h Γ).1 m)).arg hb
         · exact hm0 hd ▸ (hD _ _ _ _ _ h Γ).arg hb)
@@ -483,7 +483,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       by simp only [quantPosCheck, h.2, Bool.true_or]⟩) h
   rw [refDetOf] at hrt
   have hrt := refTyOf_sound _ (Nat.lt_succ_self _) hrt
-  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc
+  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 (eqs_of_notBoth (hna fun _ _ h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩)) hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc
     (fun a t k ht => by
       obtain ⟨b, hb, ht⟩ := posA a t k ht
       have := (posAt b t k ht).2
@@ -528,7 +528,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- **The values of the types of `refDetCheck` correspond in both directions** under `varOracle`. -/
 theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -556,7 +556,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 /-- **The values of the sorts of `D` that `detInstCheck` accepts correspond to their encodings in both directions**
 under `varOracle`, where those of `J` do. -/
 theorem detInstCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -610,7 +610,7 @@ theorem detInstCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 /-- **The values of the sorts of `detInsts` that hold functions correspond to their encodings in both directions**
 under `varOracle`. -/
 theorem detInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -631,7 +631,7 @@ theorem detInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- `refDet_of` with the sorts of `detInsts`. -/
 theorem refDetCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -675,7 +675,7 @@ theorem _root_.Inox.Encoded.ArgAlike.encBelow {O : Oracle} {Ps P : Program} {N :
     exact ⟨v, w', h1, hr, he⟩⟩
 
 /-- The functions that quantifiers range over correspond under `varOracle`. -/
-theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hfw : fnsWayCheck C R0 Re = true) (hsc : varSigCheck C R0.program = true) {n : Nat}
@@ -720,7 +720,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     obtain ⟨e, -, al, -⟩ := fnTyAt_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
       (hna fun _ _ h => by exact ⟨_, exactFns_sub _ h⟩) (coverCheck_fo_sigOf h).1
       (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT
-      (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
+      (fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 hr)
       hY.alike hft
       (fun t k hft => hk.plainA _ tys tys' hT t k hft)
       (fun ts u ks k hft hg hcmp he => hex (fun b s args k h => (hY b s args k h).1) hft hg hcmp he) he hkf

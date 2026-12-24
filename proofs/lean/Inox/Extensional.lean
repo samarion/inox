@@ -2,11 +2,12 @@
 module
 
 public import Inox.Applied
-public import Inox.ClosedTyping
 public import Inox.Typing
 public import Inox.MonoWith
 public import Inox.ExtCoherent
 public import Inox.Intended
+public import Inox.ClosedTyping
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,10 +16,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Function values, where the program compares them by their values
@@ -209,11 +208,6 @@ theorem ExtEqn.of_wfc (hO : O.Sound) (hT : O.Answered) {a b : Value}
   rw [apply_with_answer_eq]
   rw [with_answer_eqs.2.2.2]
   exact e
-
-/-- The semantics doesn't compare closures by `value_eq`: their equality is a proposition. -/
-theorem value_eq_closure (hO : O.Sound) (ps : List Param) (b : Expr) (env : Env) (g : Value) :
-    O.value_eq P fuel (.ClosureV ps b env) g = .Stuck := by
-  rw [hO.value_eq]
 
 /-- Where the program compares functions by their values, two closures are equal where, at each
 list of arguments of the types of the parameters of the first, neither has a value, or both have
@@ -500,7 +494,7 @@ theorem alike_of_value_eq (hO : O.Sound) {As : List Ty} {f g : Value}
     (hpf : ptypes O f = some As) (h : O.value_eq P fuel f g = .Ok true) :
     Alike O P noEnv As f g := by
   cases f <;> try (simp [ptypes] at hpf; done)
-  rw [value_eq_closure hO] at h
+  rw [hO.value_eq] at h
   cases h
 
 /-- Function values that are equal, of functions whose values are of `BaseV`, have the same
@@ -534,7 +528,7 @@ theorem alike_of_ext_equal (hO : O.Sound) (hE : IsExt P) {As : List Ty}
 theorem value_eq_agrees (hO : O.Sound) {As : List Ty} {f g : Value} (hpf : ptypes O f = some As)
     {c : Bool} (h : O.value_eq P fuel f g = .Ok c) : O.value_eq P fuel f g = .Ok true := by
   cases f <;> try (simp [ptypes] at hpf; done)
-  rw [value_eq_closure hO] at h
+  rw [hO.value_eq] at h
   cases h
 
 /-! ## One integer per class -/

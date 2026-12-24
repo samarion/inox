@@ -2,6 +2,7 @@ module
 
 public import Inox.Joined.CmpEq
 public import Inox.SetOps
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -35,191 +35,6 @@ open Classical
 section True
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
 include hO
-
-theorem values_eq_true : ∀ {Ts : List Ty} {xs ys : List Value},
-    List.Forall₂ (fun T x => valTy (pCs P) (pSs P) T x = true) Ts xs →
-    List.Forall₂ (fun T x => valTy (pCs P) (pSs P) T x = true) Ts ys →
-    (∀ T ∈ Ts, ∀ x ∈ xs, ∀ y ∈ ys, valTy (pCs P) (pSs P) T x = true →
-      valTy (pCs P) (pSs P) T y = true → O.value_eq P n x y = .Ok true →
-      cfV x ∧ canonD x = canonD y) →
-    O.values_eq P n xs ys = .Ok true → (∀ x ∈ xs, cfV x) ∧ canonDs xs = canonDs ys
-  | _, _, _, .nil, .nil, _, _ => by simp
-  | _, _, _, .cons h t, .cons h' t', H, hr => by
-    rw [hO.values_eq] at hr; dsimp only at hr
-    split at hr
-    · rename_i b hb
-      by_cases hbt : b = true
-      · subst hbt
-        rw [dite_eq_left rfl] at hr
-        obtain ⟨h1, h2⟩ := H _ (.head _) _ (.head _) _ (.head _) h h' hb
-        obtain ⟨h3, h4⟩ := values_eq_true t t'
-          (fun T hT x hx y hy => H T (.tail _ hT) x (.tail _ hx) y (.tail _ hy)) hr
-        exact ⟨List.forall_mem_cons.mpr ⟨h1, h3⟩, by simp only [canonDs, h2, h4]⟩
-      · rw [dite_eq_right hbt] at hr; cases hr
-    · cases hr
-    · cases hr
-
-theorem value_eq_cf_step {s : Nat}
-    (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s → CmpP P T →
-      valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
-      O.value_eq P n a b = .Ok true → cfV a ∧ canonD a = canonD b) :
-    ∀ T a b, max (sizeOf a) (sizeOf b) < s + 1 → CmpP P T →
-      valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
-      O.value_eq P n a b = .Ok true → cfV a ∧ canonD a = canonD b
-  | .RefinementType _ U _, a, b, hs, hT, ha, hb, hr => by
-    rw [valTy_refine] at ha hb
-    exact value_eq_cf_step IH U a b hs hT.step ha hb hr
-  | .IntegerType, a, b, _, _, ha, hb, hr | .BooleanType, a, b, _, _, ha, hb, hr
-  | .UnitType, a, b, _, _, ha, hb, hr | .CharType, a, b, _, _, ha, hb, hr
-  | .RealType, a, b, _, _, ha, hb, hr | .StringType, a, b, _, _, ha, hb, hr
-  | .BVType _ _, a, b, _, _, ha, hb, hr | .FPType _ _, a, b, _, _, ha, hb, hr
-  | .RoundingModeType, a, b, _, _, ha, hb, hr | .TypeParameter _, a, b, _, _, ha, hb, hr => by
-    cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb;
-      rw [hO.value_eq] at hr; simp_all [canonD, cfV, contains_function]
-  | .FunctionType _ _, a, b, _, _, ha, hb, hr => by
-    cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb
-    rw [hO.value_eq] at hr; cases hr
-  | .TupleType Ts, a, b, hs, hT, ha, hb, hr => by
-    cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
-    rename_i xs
-    cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
-    rename_i ys
-    replace hT := hT.step
-    simp only [CmpStep] at hT
-    simp only [Value.TupleV.sizeOf_spec, max_lt_iff] at hs
-    rw [hO.value_eq] at hr; dsimp only at hr
-    obtain ⟨h1, h2⟩ := values_eq_true hO (valTys_iff.mp ha) (valTys_iff.mp hb)
-      (fun T hm x hx y hy hvx hvy => IH T x y
-        (by have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy; omega)
-        (hT T hm) hvx hvy) hr
-    exact ⟨cfV_tuple.mpr h1, by simp only [canonD, h2]⟩
-  | .ADTType sn tps, a, b, hs, hT, ha, hb, hr => by
-    replace hT := hT.step
-    simp only [CmpStep] at hT
-    cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
-    rename_i c t xs
-    cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
-    rename_i d t' ys
-    split at ha
-    · rename_i Fs hF
-      split at hb
-      · rename_i Fs' hF'
-        simp only [Value.ADTV.sizeOf_spec, max_lt_iff] at hs
-        rw [hO.value_eq] at hr; dsimp only at hr
-        rw [sort_equality_none_of_cmp hF hT.1] at hr; dsimp only at hr
-        by_cases hcd : c = d
-        · subst hcd
-          rw [dite_eq_left rfl] at hr
-          rw [hF] at hF'; cases hF'
-          simp only [Bool.and_eq_true] at ha hb
-          obtain ⟨h1, h2⟩ := values_eq_true hO (valTys_iff.mp ha.2) (valTys_iff.mp hb.2)
-            (fun T hm x hx y hy hvx hvy => IH T x y
-              (by have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy; omega)
-              (hT.2 _ _ hF T hm) hvx hvy) hr
-          exact ⟨cfV_adt.mpr h1, by simp only [canonD, h2]⟩
-        · rw [dite_eq_right hcd] at hr; cases hr
-      · simp at hb
-    · simp at ha
-  | .SetType U, a, b, hs, hT, ha, hb, hr => by
-    cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
-    rename_i t xs
-    cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
-    rename_i t' ys
-    replace ha := ha.1
-    replace hb := hb.1
-    replace hT := hT.step
-    simp only [CmpStep] at hT
-    simp only [Value.SetV.sizeOf_spec, max_lt_iff] at hs
-    rw [valAll_iff] at ha hb
-    rw [hO.value_eq] at hr; dsimp only at hr
-    split at hr
-    · rename_i sub hsub
-      by_cases hst : sub = true
-      · subst hst
-        rw [dite_eq_left rfl] at hr
-        have key : ∀ {xs ys : List Value}, sizeOf xs < s → sizeOf ys < s →
-            (∀ x ∈ xs, valTy (pCs P) (pSs P) U x = true) →
-            (∀ x ∈ ys, valTy (pCs P) (pSs P) U x = true) → O.subset P n xs ys = .Ok true →
-            ∀ x ∈ xs, ∃ y ∈ ys, cfV y ∧ canonD y = canonD x := by
-          intro xs ys h1 h2 hx hy h x hm
-          have h := subset_cases hO h
-          simp only [true_and, Bool.true_eq_false, false_and, or_false] at h
-          obtain ⟨y, hy', hyx⟩ := (contains_inv hO (h x hm)).1 rfl
-          have := List.sizeOf_lt_of_mem hm; have := List.sizeOf_lt_of_mem hy'
-          exact ⟨y, hy', IH U y x (by omega) hT (hy y hy') (hx x hm) hyx⟩
-        have h1 := key (by omega) (by omega) ha hb hsub
-        have h2 := key (by omega) (by omega) hb ha hr
-        refine ⟨cfV_set.mpr fun x hx => ?_, canonD_set_eq.mpr
-          ⟨fun x hx => ?_, fun y hy => ?_⟩⟩
-        · obtain ⟨y, -, hc, he⟩ := h1 x hx; exact (cfV_of_canonD he).mp hc
-        · obtain ⟨y, hy, -, he⟩ := h1 x hx; exact ⟨y, hy, he⟩
-        · obtain ⟨x, hx, -, he⟩ := h2 y hy; exact ⟨x, hx, he⟩
-      · rw [dite_eq_right hst] at hr; cases hr
-    · cases hr
-    · cases hr
-  | .MapType K V, a, b, hs, hT, ha, hb, hr => by
-    cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
-    rename_i k t xs d
-    cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
-    rename_i k' t' ys e
-    replace ha := ha.1.1
-    replace hb := hb.1.1
-    replace hT := hT.step
-    simp only [CmpStep] at hT
-    simp only [Value.MapV.sizeOf_spec, max_lt_iff] at hs
-    rw [valMap_iff] at ha hb
-    have kx := fun x hx => (ha.1 x hx).1
-    have ky := fun y hy => (hb.1 y hy).1
-    have lx := look_ok (P := P) (V := V) (es := xs) (δ := d) (s := s) (by omega) (by omega) (fun x hx => (ha.1 x hx).2) ha.2
-    have ly := look_ok (P := P) (V := V) (es := ys) (δ := e) (s := s) (by omega) (by omega) (fun x hx => (hb.1 x hx).2) hb.2
-    rw [hO.value_eq] at hr; dsimp only at hr
-    split at hr
-    · rename_i same hsame
-      by_cases hst : same = true
-      · subst hst
-        rw [dite_eq_left rfl] at hr
-        split at hr
-        · rename_i l hl
-          by_cases hlt : l = true
-          · subst hlt
-            rw [dite_eq_left rfl] at hr
-            have hd := IH V d e (by omega) hT.2 ha.2 hb.2 hsame
-            have hκ : ∀ κ, cfV (lookupK κ xs d) ∧
-                canonD (lookupK κ xs d) = canonD (lookupK κ ys e) := fun κ => by
-              by_cases hx : clsE κ xs = []
-              · by_cases hy : clsE κ ys = []
-                · rw [lookupK_nil hx, lookupK_nil hy]; exact hd
-                · obtain ⟨y, hm, rfl⟩ := exists_of_clsE hy
-                  exact IH V _ _ (max_lt (lx _).1 (ly _).1) hT.2 (lx _).2 (ly _).2
-                    (se_true hO hT.1 kx ky ky hr y hm)
-              · obtain ⟨x, hm, rfl⟩ := exists_of_clsE hx
-                exact IH V _ _ (max_lt (lx _).1 (ly _).1) hT.2 (lx _).2 (ly _).2
-                  (se_true hO hT.1 kx ky kx hl x hm)
-            exact ⟨(cfV_map fun x hx => cfV_of_noClo (fo_no_closure hT.1 (kx x hx))).mpr
-              ⟨hd.1, fun κ => (hκ κ).1⟩, canonD_map_iff.mpr ⟨hd.2, fun κ => (hκ κ).2⟩⟩
-          · rw [dite_eq_right hlt] at hr; cases hr
-        · cases hr
-        · cases hr
-      · rw [dite_eq_right hst] at hr; cases hr
-    · cases hr
-    · cases hr
-  | .BagType _, _, _, _, hT, _, _, _ | .PropType, _, _, _, hT, _, _, _
-  | .PiType _ _, _, _, _, hT, _, _, _ | .SigmaType _ _, _, _, _, hT, _, _, _ => by
-    have := hT.step; simp [CmpStep] at this
-
-/-- At the types of `CmpTy`, the equality finds two values the same only if they have the same
-normal form, without closures. -/
-theorem value_eq_cf {T : Ty} {a b : Value} (hT : CmpP P T)
-    (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
-    (h : O.value_eq P n a b = .Ok true) : cfV a ∧ canonD a = canonD b := by
-  suffices h : ∀ s T a b, max (sizeOf a) (sizeOf b) < s → CmpP P T →
-      valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
-      O.value_eq P n a b = .Ok true → cfV a ∧ canonD a = canonD b from
-    h _ T a b (Nat.lt_succ_self _) hT ha hb ‹_›
-  intro s
-  induction s with
-  | zero => intro T a b h; omega
-  | succ s ih => exact value_eq_cf_step hO ih
 
 end True
 
@@ -266,10 +81,10 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
     have hT := hT.step; simp only [CmpStep] at hT
     rw [cfV_map fun x hx => cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp hv x hx).1),
       cfV_map fun y hy => cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp hv' y hy).1)] at hc
-    have hd := tr_cf hd hT.2
+    have hd := tr_cf hd hT.2.2
     exact canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ =>
-      trm_cf h hT.1 hT.2 κ hd (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))⟩
-  | _, _, _, _, .mapS (xs := xs) (ys := ys) _ h hd hok, hT, hc => by
+      trm_cf h hT.1 hT.2.2 κ hd (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))⟩
+  | _, _, _, _, .mapS (xs := xs) (ys := ys) _ _ _ h hd hok, hT, hc => by
     have hT := hT.step; simp only [CmpStep] at hT
     have hk : ∀ x ∈ xs, cfV (entryKey x) := fun x hx =>
       cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trc_valMap (h (eqKey (entryKey x)))) x
@@ -278,15 +93,15 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
       cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trc_valMap_r (h (eqKey (entryKey x)))) x
         (List.mem_filter.mpr ⟨hx, by simp⟩)).1)
     rw [cfV_map hk, cfV_map hk'] at hc
-    have hd := tr_cf hd hT.2
+    have hd := tr_cf hd hT.2.2
     refine canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ => ?_⟩
     have hs : ∀ (es : List MapEntry) δ, lookupK κ (clsE κ es) δ = lookupK κ es δ := fun es δ => by
       simp [lookupK, clsE, List.filter_filter]
-    have := trc_cf (h κ) hT.1 hT.2 κ hd
+    have := trc_cf (h κ) hT.1 hT.2.2 κ hd
     rw [hs, hs] at this
     exact this (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))
   | _, _, _, _, .refine h, hT, hc => tr_cf h hT.step hc
-  | _, _, _, _, .perm _ _ _ h, _, _ => h
+  | _, _, _, _, .perm _ _ _ _ h, _, _ => h
   | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf hg, _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg
     rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
@@ -396,7 +211,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
   | _, _, _, _, .bag (hsd := _) h => by simp only [contains_function]; exact trb_contains_function h
   | _, _, _, _, .map h hd _ => by
     simp only [contains_function]; rw [trm_contains_function h, tr_contains_function hd]
-  | _, _, _, _, .mapS (xs := xs) (ys := ys) hK h hd _ => by
+  | _, _, _, _, .mapS (xs := xs) (ys := ys) hK _ _ h hd _ => by
     simp only [contains_function]
     have hd := tr_contains_function hd
     -- the entries of each class of keys are related, given the defaults
@@ -421,7 +236,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
     rw [Bool.eq_iff_iff]
     exact ⟨key hc hd, key (fun κ => (hc κ).symm) hd.symm⟩
   | _, _, _, _, .refine h => tr_contains_function h
-  | _, _, _, _, .perm hT ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
+  | _, _, _, _, .perm hT _ ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
 
 theorem trl_contains_function : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     any_contains_function xs = any_contains_function ys

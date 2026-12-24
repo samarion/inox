@@ -58,6 +58,11 @@ structure EncCfg where
   inner : Id → List Ty → List Kind := fun _ _ => []
   /-- The calls that the encoder takes, by function and type arguments as written. -/
   callOk : Id → List Ty → Bool := fun _ _ => true
+  /-- The calls of uninterpreted functions that the encoder takes, by function and type arguments as
+  written. -/
+  ucallOk : Id → List Ty → Bool := fun _ _ => true
+  /-- The types of the keys of maps that the encoder takes, as written (`Sig.keyTy`). -/
+  keyOk : Ty → Bool := fun _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -249,10 +254,13 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
 end
 
 /-- The expressions that `enc_encodes` doesn't cover: the propositions, lambdas over parameters that
-the encoder doesn't take, and calls that it doesn't take (`EncCfg.callOk`). -/
+the encoder doesn't take, and calls of functions and of uninterpreted functions that it doesn't take
+(`EncCfg.callOk`, `EncCfg.ucallOk`), and maps with keys of other types than those of `EncCfg.keyOk`. -/
 def gapE (K : EncCfg) : Expr → Bool
   | .Lambda ps _ => !(param_types ps).all K.paramOk
   | .FunctionInvocation g tps _ => !K.callOk g tps
+  | .UninterpretedCall f tps _ => !K.ucallOk f tps
+  | .FiniteMap _ _ kt _ => !K.keyOk kt
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
@@ -336,7 +344,7 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
     (match type_of P gt sub (append_params (zip_params (param_ids ps)
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
       | some (.BagType t) => match K.drop with
-        | some d => if K.dropTys (encTy N (K.elemTy t)) then
+        | some d => if K.dropTys (encTy N (K.elemTy t)) && noBag N (K.elemTy t) then
             .UninterpretedCall d [encTy N (K.elemTy t)] [enc (append_params (zip_params (param_ids ps)
               (erase_all (subst_types sub (param_types ps)))) ctx) b]
           else enc (append_params (zip_params (param_ids ps)
@@ -488,7 +496,7 @@ function on its encoding. -/
 noncomputable def encLamBody (ctx : List Param) (b : Expr) : Expr :=
   match type_of P gt sub ctx b with
   | some (.BagType t) => match K.drop with
-    | some d => if K.dropTys (encTy N (K.elemTy t)) then
+    | some d => if K.dropTys (encTy N (K.elemTy t)) && noBag N (K.elemTy t) then
         .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b]
       else enc N K P gt sub ctx b
     | none => enc N K P gt sub ctx b
@@ -510,7 +518,26 @@ theorem encLamBody_cases (ctx : List Param) (b : Expr) :
     split
     · rename_i d hd
       split
-      · rename_i hT; exact .inr ⟨t, d, ht, hd, hT, rfl⟩
+      · rename_i hT; exact .inr ⟨t, d, ht, hd, (Bool.and_eq_true _ _ ▸ hT).1, rfl⟩
+      · exact .inl rfl
+    · exact .inl rfl
+  · exact .inl rfl
+
+/-- `encLamBody_cases`, where the encoder drops keys only at types of elements without the datatype of the encoder. -/
+theorem encLamBody_cases_nb (ctx : List Param) (b : Expr) :
+    encLamBody N K P gt sub ctx b = enc N K P gt sub ctx b ∨
+      ∃ t d, type_of P gt sub ctx b = some (.BagType t) ∧ K.drop = some d ∧
+        K.dropTys (encTy N (K.elemTy t)) = true ∧ noBag N (K.elemTy t) = true ∧
+        encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b] := by
+  unfold encLamBody
+  split
+  · rename_i t ht
+    split
+    · rename_i d hd
+      split
+      · rename_i hT
+        rw [Bool.and_eq_true] at hT
+        exact .inr ⟨t, d, ht, hd, hT.1, hT.2, rfl⟩
       · exact .inl rfl
     · exact .inl rfl
   · exact .inl rfl
@@ -1063,10 +1090,10 @@ structure Missing : Prop where
   rnd1 : ∀ {f : Expr → Expr → Expr}, Rnd1 f → ∀ {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind},
     IsScalarK k → Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (f r a) (f r' a') k false
-  fpCast : ∀ (ex m : Int) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
+  fpCast : ∀ (ex m : Int), 1 ≤ ex ∧ 2 ≤ m → ∀ {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPCast ex m r a) (.FPCast ex m r' a') (.prim (.fp ex m)) false
-  fpFromBinary : ∀ (ex m : Int) {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
+  fpFromBinary : ∀ (ex m : Int), 1 ≤ ex ∧ 2 ≤ m → ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPFromBinary ex m a) (.FPFromBinary ex m a') (.prim (.fp ex m)) false
   fpToBV : ∀ (w : Int) (sg : Bool) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
@@ -1107,13 +1134,13 @@ theorem Missing.holds : Missing N S Te where
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
     cases hf <;> exact .prim2 (pa := .prim .rm) (pb := pk) (k := pk) (by constructor) hr ha
   fpCast := by
-    intro ex m Γ r r' a a' k hk hr ha
+    intro ex m hf Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.fp ex m)) (by constructor) hr ha
+    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.fp ex m)) (.fpCast ex m _ _ _ _ hf) hr ha
   fpFromBinary := by
-    intro ex m Γ a a' k hk ha
+    intro ex m hf Γ a a' k hk ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim1 (pa := pk) (k := .prim (.fp ex m)) (by constructor) ha
+    exact .prim1 (pa := pk) (k := .prim (.fp ex m)) (.fpFromBinary ex m _ _ hf) ha
   fpToBV := by
     intro w sg Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
@@ -1150,8 +1177,9 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
     (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
       (substFields (argKinds K s tps) fs).map Prod.snd = kindsOf K fts)
   /-- The invariants of sorts are functions of the signature that the encoding may call, at the type
-  arguments of the constructions of the sort. -/
+  arguments of the constructions of the sort, where the construction is typed (`invariant_ok`). -/
   inv : ∀ s g tps c fts, S.invs s = some g → field_types cs ss s (erase_all (subst_types sub tps)) c = some fts →
+    invariant_ok ss gt s (erase_all (subst_types sub tps)) = true →
     (K.gen s = false → InvCall S Te true false g tps (.adt s)) ∧
     (K.gen s = true → InvCall S Te true false g tps (.app s (argKinds K s (erase_all (subst_types sub tps)))))
   sel : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
@@ -1162,11 +1190,13 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   call : ∀ g tps nm itps ts u, K.callOk g tps = true → find_instance gt g (erase_all (subst_types sub tps)) =
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
-    (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)
-  /-- The calls of uninterpreted functions, as `call`. -/
-  ucall : ∀ f tps nm itps ts u, find_interp gt f (erase_all (subst_types sub tps)) =
+    (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true) ∨
+    (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ S.erased g = true ∧
+      ElemTys Te is (erase_all tps) ∧ NoFn S (kindOf K u) ∧ S.total g is = true)
+  /-- The calls of uninterpreted functions that the encoder takes, as `call`. -/
+  ucall : ∀ f tps nm itps ts u, K.ucallOk f tps = true → find_interp gt f (erase_all (subst_types sub tps)) =
       some (.Interp nm itps ts u) →
-    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total f is = true
+    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is (erase_all tps) ∧ S.total f is = true
   bagOp : ∀ t, K.elemOk t = true → Te (K.bag (erase t)) (K.elemTy t)
   bagLit : ∀ base, K.elemOk (erase (subst_type sub base)) = true →
     Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base
@@ -1174,6 +1204,10 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   cmp : ∀ ps, (param_types ps).all K.paramOk = true →
     S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
     ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
+  lam : ∀ ps, (param_types ps).all K.paramOk = true →
+    S.lamTys Te (param_types ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
+  /-- The types of the keys of maps that the encoder takes are types of keys of their kinds. -/
+  keyTy : ∀ kt, K.keyOk kt = true → S.keyTy Te (kindOf K (erase (subst_type sub kt))) kt
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/
@@ -1187,7 +1221,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   dropTys : ∀ T, K.dropTys T = true → S.dropTys T = true
   /-- Where the encoder drops the keys of the bags of elements `t`, the encoder gives these elements the
   type of the elements of their bags. -/
-  dropTy : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → Te (K.bag (erase t)) (K.elemTy t)
+  dropTy : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → noBag N (K.elemTy t) = true →
+    Te (K.bag (erase t)) (K.elemTy t)
 
 /-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
 def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=

@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ValueRange
 public import Inox.Joined.Stored
 public import Inox.Joined.FoEq
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -165,10 +165,6 @@ theorem lookup_sort_name : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {i
 
 section
 variable {cs : List Constructor} {ss : List ADTSort}
-
-theorem erase_params_length : ∀ ps : List Param, (erase_params ps).length = ps.length
-  | [] => rfl
-  | .Param _ _ :: ps => by simp [erase_params, erase_params_length ps]
 
 mutual
 /-- A value of the shape of the erasure of a type is a value of the type. -/
@@ -387,11 +383,6 @@ variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 theorem ofTy_of_tr_erase {T : Ty} {v w : Value} (h : TR Ws P (erase T) v w) :
     OfTy (pCs P) (pSs P) T v :=
   ofTy_of_valTy_erase T v (tr_valTy h)
-
-/-- `ofTy_of_tr_erase` of the value on the right. -/
-theorem ofTy_of_tr_erase_r {T : Ty} {v w : Value} (h : TR Ws P (erase T) v w) :
-    OfTy (pCs P) (pSs P) T w :=
-  ofTy_of_valTy_erase T w (tr_valTy_r h)
 
 end
 

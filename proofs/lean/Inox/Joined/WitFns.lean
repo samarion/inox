@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.Read
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -36,12 +36,6 @@ open Inox.Simplified (OfTy)
 theorem erase_all_length : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
   | [] => rfl
   | _ :: Ts => by simp only [erase_all, List.length_cons, erase_all_length Ts]
-
-/-- A type whose base is of integers or Booleans erases to its base. -/
-theorem erase_baseTy_ib (U : Ty) (h : intOrBool (baseTy U) = true) : erase U = baseTy U := by
-  rw [erase_baseTy U]
-  generalize baseTy U = B at h
-  cases B <;> simp_all [intOrBool, erase]
 
 theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
   | [], _ => rfl

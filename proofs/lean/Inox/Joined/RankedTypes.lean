@@ -100,10 +100,12 @@ variable {O : Oracle} {P : Program} [KeepsAdmitted O P]
 theorem opensTy_open (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P) {T : Ty}
     (h : opensTy (pCs P) (pSs P) T = true) : OpenTcv O P T := by
   simp only [opensTy, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true] at h
-  obtain ⟨hE, h | h⟩ := h
+  obtain ⟨hE, ⟨h, hq⟩ | h⟩ := h
   · intro E v hv
+    have hq := eqCov_of_eqFree (P := P) hq
     obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-    have := open_hasTy hO hT hF v [] T E .nil h (open_type hT hv)
+    have := open_hasTy hO hT hF v [] T E .nil h (by rw [QEquiv.resolveT_nil, hE]; exact hq)
+      (open_type hT hv)
     rwa [QEquiv.resolveT_nil, hE] at this
   · exact kn_open hO hT T h
 
@@ -220,10 +222,11 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
       fun hk => by
         obtain ⟨m, hlt, hm⟩ := hR.fn hk.2
         exact ⟨m, hlt, by have := hk.1; omega, hm⟩⟩
-    (fun Ts U f h => admitted_of_tcv' hT.admitsChecked h) (fun j T v hk _ ha hN =>
+    descends_true (fun Ts U f h _ => admitted_of_tcv' (noOpaque_of_typingWF hT) h)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun j T v hk _ _ ha hN =>
       ask_typed_of_admitted (fun s tps e => ?_) hN ha)
     (fun j Ts U hk qa hq vs hv => hargs hk.2 vs (openAns_of hq hv))
-    (fun j Ts U f hk h => ⟨hterm j Ts U f hk.2 h, ?_⟩) n ⟨Nat.le_refl _, hm⟩ h hE
+    (fun j Ts U f hk h => ⟨hterm j Ts U f hk.2 h, ?_⟩) n ⟨Nat.le_refl _, hm⟩ h trivial hE
   · subst e; exact List.all_eq_true.mp hS _ hk.2
   · have hs := fun qa (hq : O.ConsistentC qa) b (hb : b ≠ .typed ∧ b ≠ .cmp) V (hV : (j, b, V) ∈ L) =>
       sameTy_of_ranked hO hT hF hEq hL (fun m hlt {T v} hm h hE =>

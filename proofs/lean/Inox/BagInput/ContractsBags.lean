@@ -453,7 +453,7 @@ theorem pureBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have e := has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
     (Nat.le_refl _) 0 (tenv := []) (tenv' := []) vars vars' hp (by simp [Cond])
-  rw [rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv v' hr, ← e]
+  rw [has_type_ev hB.typing (rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv v' hr), ← e]
   exact hv
 
 theorem pureBase_post {S : Sig} : ∀ T T' k, PureBase S T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b := by
@@ -464,12 +464,13 @@ theorem pureBase_post {S : Sig} : ∀ T T' k, PureBase S T T' k → ∀ b, postB
 /-! ## The soundness of the checks -/
 
 theorem refsEncCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe)
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe un lt et)
     {bc : Ty → Ty → Kind → Bool} {Bs : Ty → Ty → Kind → Prop} (hbc : ∀ T T' k, bc T T' k = true → Bs T T' k)
     {Γ : List (Id × Kind)} {k : Kind} :
     ∀ (n : Nat) (T T' : Ty), sizeOf T < n → refsEncCheck C bc Γ k T T' = true →
-      RefsEnc C.names (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (TeOf []) Bs (fun x => Γ.lookup x) k false T T'
+      RefsEnc C.names (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf []) Bs (fun x => Γ.lookup x) k false T T'
   | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, T, T', hn, h => by
     rw [refsEncCheck.eq_def] at h
@@ -484,9 +485,10 @@ theorem refsEncCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List 
     · exact .base (hbc _ _ _ h)
 
 theorem argBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe) :
-    ∀ T T' k, argBaseCheck C T T' k = true → ArgBase (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.names (TeOf C.elems) T T' k := by
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe un lt et) :
+    ∀ T T' k, argBaseCheck C T T' k = true → ArgBase (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) C.names (TeOf C.elems) T T' k := by
   intro T T' k h
   simp only [argBaseCheck, Bool.and_eq_true] at h
   obtain ⟨⟨h1, h2⟩, h3⟩ := h
@@ -494,18 +496,20 @@ theorem argBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List 
 
 theorem pureBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
-    {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} :
-    ∀ T T' k, pureBaseCheck C T T' k = true → PureBase (C.sig.sig.withElems ek fa ta qt fu fl tot fe) T T' k := by
+    {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} :
+    ∀ T T' k, pureBaseCheck C T T' k = true → PureBase (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) T T' k := by
   intro T T' k h
   simp only [pureBaseCheck, Bool.and_eq_true, Bool.not_eq_true'] at h
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
   exact ⟨pureCheck_sound h1, kindEq_eq h2, tyEq_eq h3, h4⟩
 
 theorem paramsEncCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe) :
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe un lt et) :
     ∀ (Γ : List (Id × Kind)) ps ps' ks, paramsEncCheck C Γ ps ps' ks = true →
-      ParamsEnc C.names (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (TeOf []) (ArgBase (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.names (TeOf C.elems)) false
+      ParamsEnc C.names (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf []) (ArgBase (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) C.names (TeOf C.elems)) false
         (fun x => Γ.lookup x) ps ps' ks
   | _, [], [], [], _ => .nil
   | Γ, .Param x t :: ps, .Param x' t' :: ps', k :: ks, h => by

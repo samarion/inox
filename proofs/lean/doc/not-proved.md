@@ -1,32 +1,103 @@
-# What is not proved yet
+# What is not proved
 
 The theorem of an UNSAT answer in [`semantics.md`](../../semantics.md) is
-`certify_sound` ([The verdict on a certificate](bridge-proved.md)): where
-`certify` holds of a certificate, its input has no solution. `certify` is
-computed, and the only hypotheses are on Logos and on the oracle (below).
-`inox-solution` says of each certificate whether it holds, and otherwise which
-check fails. What is left are the reasons why it may not.
-[`measure.sh`](../measure.sh) counts them over the answers of the test suite, as
-the `Lean checker on the regression suite` workflow does.
+`certify_sound` ([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean),
+[The verdict on a certificate](bridge-proved.md#the-verdict-on-a-certificate)): where `certify`
+holds of a certificate and `readInput` reads its input as `R`, then, for all interpretations `is` of
+the uninterpreted functions and all values `vs` of the variables, `vs` is not a solution of `R`
+with these interpretations (`InputSolution`). `certify` is computed. This page lists what the
+theorem assumes, and then why `certify` may not hold.
 
-- **The facts that no rule covers.** Each clause of the certificate
-  that is neither an equation, a base clause nor the clause of a step that
-  introduces a fresh symbol is a fact, which has to hold where the input has a
-  solution. The check covers the unfoldings of the defining equations, the
-  clauses of instances that hold by the meanings of their symbols, and the
-  facts that hold as they are or follow from those before them
-  ([What is proved](proved.md),
-  [the clauses about lambdas](input.md#the-clauses-about-lambdas-that-the-check-takes)).
-  `inox-solution` counts the others by the kinds of their rules and the tags
-  of their clauses: the typings of function values, of
-  sets and of values of datatypes with invariants (`typing holds`,
-  `typing result`, `root holds`, `type-adttype guarded`,
-  `type-set-type assumption`); the unfoldings of bodies of lambdas
-  that the link does not relate to the input or of programs that may fail, and of
-  bodies of functions under quantifiers or assumptions (`lambda body`,
-  `function body`, `assume holds`, `uninterpreted-call refinement`); instances
-  of quantifiers (`forall body`); and rules about function values
-  (`DispatchFailure`, `Witness`, `LambdaEquality`, `SameLambda`) and `Enables`.
+## What the theorems assume
+
+On Logos:
+
+- `LogosSound`: a proof that Logos finds `correct` shows that its assumptions have no model.
+- `LogosTyping`: the evaluation of Logos preserves types and gives canonical values, and the values
+  of Booleans are Booleans.
+
+On the oracle, which answers for the quantifiers over values, for typing and for the equality of
+function values:
+
+- `O.Sound`: it answers as the semantics defines.
+- `O.ExtCoherent`: its answers on extensional equalities are those of their definitions.
+- `O.Respects`: it answers alike on equivalent function values.
+- `O.TypingWF`, for every program: it answers `true` only to well-founded questions of typing.
+- `LamsListed`, for every program: the closures that it admits in a program include those of the
+  lambdas of the bodies of its functions, with the types that these have where the bodies are typed
+  with their type parameters for themselves.
+
+On the interpretations and the values:
+
+- `InputRead.InterpsOfTypes`. The contracts of the functions of the input hold
+  (`InputRead.ContractsHold`): the body of a function, at arguments of the types of its parameters,
+  has values of the type of its result, which the front-end checks for each function. Each
+  uninterpreted function without type parameters has an interpretation, and every interpretation
+  is a function value of its type.
+- `InterpsFit`. Every uninterpreted function has one declaration, that of the input where it is read,
+  whose types its interpretations have at their type arguments (`SigsFit`), and these are the types
+  that the input declares (`InterpsDeclared`). Their bodies are pure, without quantifiers
+  (`InterpsPure`): the closures that these bodies make are admitted as closures of pure lambdas
+  (`interp_lamsOk_pure`), and `Oracle.listing` doesn't list the lambdas of the interpretations. A
+  solution whose interpretations have quantifiers is not covered yet. The plan is to read a call of an
+  uninterpreted function by the typing of its interpretation (`InputRead.InterpsTyped`) instead of
+  evaluating its body, so that the rule can go.
+- `InputRead.CallsChecked`. It asks something only of an input with total functions
+  (`--assume-checked`): that function values give results of their result types, also outside the
+  domains of their contracts (`ResultsTyped`).
+- `InputRead.QuotientsAssumed` and `InputRead.CongruentValues`
+  ([`ReadForm.lean`](../Inox/Certify/ReadForm.lean)). They ask something only of an input with
+  quotients, sorts whose values are compared by an equivalence that the program gives. The first is
+  what the solver assumes of these: that the equivalences are ones on the representations of the
+  quotients' values, and that no function or constraint tells the members of a class apart, nor the
+  body of a quantifier that a constraint negates (`InputRead.negated`). Stainless
+  proves it of its quotient classes with their laws. The second says that the function values among
+  `vs` don't tell them apart either, so the theorem concludes only about such function values.
+
+The checker checks none of these.
+
+The other forms of the theorem differ in these hypotheses:
+
+| Theorem | Hypotheses on Logos and the oracle | What differs |
+|---|---|---|
+| `certify_sound` | all the above | |
+| `certify_sound_intended` | `LogosSound`, `LogosTyping` | the oracle is `Oracle.listing`, which answers as the semantics means and has the five properties |
+| `certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) | none | that oracle, with the proofs of Logos (the `InoxClosed` target) |
+| `certifyTotal_sound` | all the above, and `TypesDetR` of the programs of the input whose functions are total | about `certifyTotal` |
+
+`certify_sound_sem`, `certify_sound_intended_sem` and `certify_sound_closed_sem` conclude that there
+is no `DecidedSolution`, and `certify_sound_semantic_all` that there is no `SemanticSolution`.
+
+The input is the input section of the certificate as `readInput` reads it. That it is what Inox was
+asked is not proved.
+
+## Why `certify` may not hold
+
+`inox-solution` says of each certificate whether `certify` holds, and otherwise which check fails.
+[`measure.sh`](../measure.sh) counts the reasons over the answers of the test suite, as the
+`Lean checker on the regression suite` workflow does.
+
+- **Trusted steps.** A proof with a trusted step is refused unless what the step trusts, that its
+  premises imply its conclusion, holds in every model by the entailment that the rules use and the
+  laws of the sets that it mentions, of elements of any sort (`trustOk` of
+  [`Trust.lean`](../Inox/Certify/Trust.lean), `setLaws` of
+  [`SetLaws.lean`](../Inox/Certify/SetLaws.lean)). This refuses the proofs about
+  floating-point numbers that cvc5 doesn't check ([README](../README.md)).
+- **Lambdas that assume propositions about function values.** `type-of` of
+  [`semantics.md`](../../semantics.md) gives a type to a lambda that assumes a proposition, or that
+  calls a function whose body does, only where the variables that the proposition reads are of types
+  whose related values are the same (`eq-type`), which types with functions are not. So a lambda whose
+  body calls a function that assumes `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes
+  the contracts of functions that take functions, has no type, and an input that needs one is refused.
+- **The facts that no rule covers.** Each clause of the certificate that is neither a defining
+  equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
+  has to hold in the intended models. Every fact has to be covered by a rule or follow from those
+  before it ([rules.md](rules.md)). `inox-solution` counts the others by the kinds of their rules
+  and the tags of their clauses.
+- **Lambdas that the solver makes up.** The solver may compare two lambdas at a lambda of its own
+  (the function that the instance of an expression makes, such as one that fails at one of the
+  captured lambdas). The link gives the variable of such an argument any value of its type
+  (`codeArgWits`) rather than that lambda, so the facts about what it returns aren't covered.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The
@@ -41,21 +112,35 @@ the `Lean checker on the regression suite` workflow does.
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
-- **The hypotheses on Logos.** The theorems take the
-  soundness of Logos (`LogosSound`) and that its evaluation preserves types
-  (`LogosTyping`), which [`Inox/Closed.lean`](../Inox/Closed.lean) discharges
-  with the proofs of Logos. They also take an oracle of the semantics, which
-  answers for the quantifiers over values and for typing, that answers as the
-  semantics defines (`O.Sound`), alike on equivalent function values
-  (`O.Respects`), and `true` only to well-founded questions of typing
-  (`O.TypingWF`). These are not hypotheses on the certificate:
-  [`Inox/Intended.lean`](../Inox/Intended.lean) builds the oracle that the
-  semantics means (`Oracle.intended`) and proves the three, and that every
-  sound oracle agrees with it on the well-founded questions
-  (`Oracle.Sound.answer_intended`); `certify_sound_intended` is
-  `certify_sound` of the oracle that answers so where a program admits the
-  closures of the lambdas that evaluating its bodies comes to
-  (`Oracle.listing`), with no hypothesis on it.
+- **Bags under total functions, where results hold functions.** Under total functions
+  (`--assume-checked`), the checker takes the encoding of the bags of an input whose uninterpreted
+  functions, those of the merges of maps included, have results of first-order types
+  (`foResultsCheck`): `InputRead.CallsChecked` then asks only of the interpretations themselves that
+  they have results of their types at all arguments (`callsTyped_of_foResults`,
+  `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
+  functions does with the keys of its arguments, nothing tells that this function has results of its
+  types at all arguments.
+- **Calls of generic functions at refined types of elements, where bodies use closures.** The encoding
+  of bags may read a call of a function with type parameters at the erasures of its type arguments
+  (`Sig.erased`, the second case of `Encodes.callPoly`), where these erasures are types of elements and
+  the arguments themselves are not. This holds where the calls give equivalent values at both
+  (`Base.erasedFns`, `ErasedFn`), and their results relate alike at kinds without functions (`NoFn`,
+  `rel_ev`). The proof of the first (`erasedOf_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
+  covers only bodies, and the bodies of what they call, that neither apply nor build closures and that
+  call uninterpreted functions only without arguments (`erFree false`). Other bodies need a finer
+  relation of values, which also relates closures over equivalent captured values.
+- **Functions that take function values that needn't terminate.** Where functions are total and the classes go
+  by results (`certifyTotal`), the link takes function values with refined parameters only at first-order
+  parameters and results (`looseFo`). It refuses an input that also has functions that take functions of the
+  same type without the refinements, such as `(-> (-> Int Int) Int)` next to
+  `(-> (! Int :var m :restrict (> m 0)) Int)`.
+- **Comparisons of functions under intensional equality.** The semantics
+  compares functions extensionally, or not at all. An input that compares values
+  with functions where `function-equality` is `intensional`, that compares
+  elements or keys with functions in bags, maps, intersections or differences,
+  that compares values of quotients whose equivalences are propositions in
+  operations on sets, or that compares values whose types the reader can't infer,
+  is refused (`Inox.PropRead.gaps`).
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean
@@ -75,11 +160,9 @@ the `Lean checker on the regression suite` workflow does.
   the theorems don't need it: the sources give the equations, which the link
   relates to the functions of the input (`funCheck`), and each clause of a
   template is a fact, which the check covers by these equations and the
-  meanings of the template's symbols (`unfoldB`, the clauses of instances,
-  the rules). A clause that is not one of its source is then
+  meanings of the template's symbols. A clause that is not one of its source is then
   not covered, so that `certify` doesn't hold: it is never relied on
-  unchecked. What remains is
-  covering those facts, as the first item says.
+  unchecked.
 - **The input and the encoders.** The checker checks that each encoded
   constraint of the certificate's input is what the encoders that the
   certificate names make of its constraint, and relates the input after its
@@ -111,3 +194,126 @@ As for Logos itself: its parser is not verified, it doesn't read the constant
 arrays of Inox's maps and bags, which are in cvc5's expert signature (the
 checker then checks the rules, and Ethos the proof), and it reports a proof
 outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
+
+## Maps with finite key sorts
+
+Two maps whose key type is finite are equal when they agree at every key, whatever their
+defaults: `value_eq` asks `keys_cover` (`proofs/semantics.md`) whether the distinct keys of the two
+maps are all the values of the key type, counted exactly by `count_upto` (Booleans, the unit
+type, characters, rounding modes, bit-vectors of every width, floating-point numbers with one NaN,
+and tuples, sets, maps and non-recursive datatypes of these that don't nest too deep, see below),
+and then compares the entries only. `count_upto` unfolds the sorts one more time than the program has sorts without an invariant nor an
+equality (`unfold_count`), so that the encoder of bags, whose sorts have one, keeps the counts
+(`countsCheck_count`, `Inox/CountsEnc.lean`). A datatype whose sorts nest deeper than that, such as
+an option of an option of an option of the unit type in a program of one sort, counts as infinite,
+and its maps compare as those of infinite key types.
+Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
+
+A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
+SMT bridge: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where `infSort` holds of the
+sort of its keys. The map of Logos of such a map is the default of the sort of the values with an
+entry for every other key, which the bridge does not build yet.
+
+The normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
+and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by their defaults and
+entries, and refuse every map whose key type is finite (`keysInf` false), by a check of their input,
+not by an assumption.
+
+The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
+where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
+`Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
+every type (`CountsKept`, a field of `BaseCore` and `EqBase`): bags and the encoder's datatype of
+bags both count as infinite. The check of the programs (`programsCheck`) asks it of the sorts and
+constructors of the input and the encoded program (`countsCheckP`, `Inox/CountsEnc.lean`), which
+gives `CountsKept` (`countsCheck_keys`).
+
+The maps of a kind of the encoding compare with an equivalence (`rel_keyEq`, `Inox/ValueEq.lean`)
+where all the types of their keys at the kind count alike, and either count as infinite or have no more
+values, pairwise unequal, of the kind than the count (`KeyMaps`, `Inox/Encoded.lean`). The types of keys
+that a signature accepts at each kind (`Sig.keyTy`) are a premise of the map cases of the encodings, and
+the checks accept these (`keyTyOk`, `Inox/KeyTypes.lean`): at the kinds of integers, Booleans and primitive
+types but floating-point numbers, the type of the kind, and at the kinds of tuples, sets, maps, datatypes
+and bags, a type that every program counts as infinite: integers, reals, strings, and refinements,
+tuples, sets and maps with these. The encoding of bags thus refuses, by a check and not an assumption:
+
+- maps whose keys are floating-point numbers, also in the types without bags (`PureTy.map` asks
+  `flatKey` of the key type, `Inox/Typing.lean`), as their equality is not that of their values (NaN);
+- maps whose keys are datatypes, type parameters or elements of bags, unless the type of the keys holds
+  an integer, a real or a string in a tuple, a set or a map; a datatype of keys whose sorts are all
+  counted as infinite (lists) or finite (enumerations) could be accepted with a check of its count in
+  the program, as `countsCheckP` does for `CountsKept`.
+
+No certificate of the test suites has such keys (their maps have integer keys).
+
+The quotients compare maps as the semantics does, but only over some finite key types, see below.
+
+Bit-vector keys of 32 and 64 bits are finite, so Stainless's `Int`- and `Long`-keyed maps are
+refused in normal forms and next to quotients until these layers compare maps over these keys key by
+key; next to bags they are accepted. Their maps over integer, real, string and type-parameter keys
+are not affected, but next to quotients.
+
+Next to quotients the check doesn't consult the program. A map is accepted only where its key type
+erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`), which every
+program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type or the rounding
+modes, which every program counts exactly (`count_upto_finKey`, `Inox/KeyCount.lean`): `keyOkS`
+and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
+comparison of such maps is `mapEqC` (`Inox/Quotient/MapCount.lean`): the defaults are compared
+unless the classes of the keys of both maps, counted by `countB`, reach the number of keys of the
+type, and the entries are compared at every key. It is an equivalence on maps of keys and values
+of shapes whose comparison is one (`mapEqC_refl`, `mapEqC_symm`, `mapEqC_eucl`), because no two
+values of a finite key shape are in the same class and a class has at most as many members as the
+type has values (`length_le_keyCard`). Where the keys cover the type, the defaults of maps that
+the quotient check relates (`R.map`, `MapR`, `Inox/Quotient/Judge.lean`, `Inox/Quotient/Equal.lean`)
+need not be related, and those of maps that programs can't tell apart (`SameV.lookups`,
+`Inox/Quotient/Laws.lean`) need not be the same.
+
+The check asks the key condition of the key types of the comparable types (`cmpT`,
+`Inox/Quotient/Typed.lean`) and of the accepted ones (`okT`, `Inox/Quotient/Reflexive.lean`; `okB`,
+`Inox/Quotient/Bound.lean`), of the resolved key types of map literals (`J.mapLit`,
+`Inox/Quotient/Check.lean`), and of the kinds of the keys of lowered maps (`repKind`, `keyKindInf`,
+`Inox/Lowered/QuotientReps.lean`), where only integer, real and string keys are accepted. The values
+of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry it.
+
+Refused next to quotients for now, by the same check:
+
+- characters and bit-vectors of every width: their count is exact only for values in range, and
+  the values of a shape (`HasS.base`) don't say that their bits fit their width, so two
+  out-of-range keys of a 1-bit map may cover its type while the maps differ elsewhere, and the
+  comparison would not be transitive;
+- floating-point numbers, tuples, sets, maps and datatypes, quotients included: their count
+  depends on the values of a shape that the quotient layer doesn't track, or on the sorts of the
+  program;
+- keys of type parameters, even where their instance is infinite: proving `keysInf` of a sort needs
+  the sorts of the program, at every instance of the type parameters.
+
+In normal forms the check is syntactic, since `foTy` doesn't see the constructors: a map is of a
+first-order type (`foTy`, `Inox/Joined/LamTR.lean`), or of a first-order kind of the Lowered
+layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/Kinds.lean`), only where its key type
+is `countless` (`Inox/Countless.lean`): integers, reals, strings, type parameters, and tuples, sets
+and maps with a part of such a type, which `count_upto` doesn't count. So these layers also refuse
+maps over infinite datatypes such as lists, whose keys `keysInf` counts as infinite. Lifting this
+needs `keysInf` of the program in place of `countless`, which needs the constructors where `foTy`
+is checked.
+
+In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
+forms of their keys only where the type of their keys passes the check of the keys of maps
+(`FoKeys`, `foKeys` of `Inox/Joined/KeyCheck.lean`): sets and maps of first-order types
+(`TRi.perm`), maps related class of keys by class (`TRi.mapS`, which also asks that the keys be
+`countless` or that both maps have the same classes of keys), and the maps that the equality
+compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
+
+A merge of maps (`MapMerge`) is refused where the type of its keys fails `foKeys`, by the check
+`mergeKeysOk` (`Inox/Joined/MergeKeys.lean`), which the relation asks of expressions (`TvHq`,
+`StepAt`), of the bodies of lambdas (`TRi.clo`) and of the bodies of the instances of functions
+(`GTKeys`, also in `EqEv`). Where the keys are of a type that the semantics compares by normal forms
+(`CmpTy`) but that fails `foKeys`, the masks of two related merges may list the same keys in other
+orders, and so the merged maps their entries, which neither relation of maps relates: `mapS` asks
+`foKeys`, and the other relates entry by entry. An example is a datatype `s[T, U]` with a field
+`Map[T, Int]`, used at `s[Int, Bool]`: `foKeys` checks the sorts once for all type arguments, and
+refuses `s` there because `Bool` isn't `countless`, while `CmpTy` checks the fields at `Int`. Merges
+at keys that are not `CmpTy` could be related entry by entry, but `mergeKeysOk` refuses them too,
+as a Boolean check can't tell `CmpTy` apart. Relating equal normal forms instead would not help:
+the normal form of a map keeps the first entry of each key and drops those equal to the default,
+which `mapS` relates class by class. Lifting this
+needs a sharper `foKeys` (for each type argument of a sort) or a relation of maps whose keys `CmpTy`
+compares.

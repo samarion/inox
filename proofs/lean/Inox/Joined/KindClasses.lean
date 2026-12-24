@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ClassSet
 public import Inox.Joined.ClassTypes
 public import Inox.Joined.TypedEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,10 +13,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Values lowered to equal ones are of one class
@@ -147,7 +146,7 @@ theorem foV_of_fo {P : Program} {T : Ty} {v : Value} (hT : FoTy P T)
 /-! ## Values of kinds of function values -/
 
 section
-variable {O : Oracle} {P : Program} {G : Id → Bool}
+variable {O : Oracle} {P : Program} {br : ByResults} {G : Id → Bool}
   {Fn : LK → Ty → Bool} {D : Id → Id → List Ty → Bool} {K : CMap} {C : Codes} {CT CT' : DCodes}
   (hD : ∀ i s tps, D i s tps = true → ckSort P G Fn D K.kinds i s tps = true)
 
@@ -182,12 +181,12 @@ theorem cmpTy_of_ck {k : LK} {T : Ty} (h : ck (pCs P) (pSs P) G Fn D k T = true)
 /-- Values of a first-order type and kind that are lowered to equal values are of one class. -/
 theorem fo_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hG : FoCtors G K.kinds)
     {k : LK} {U : Ty} {x y a b : Value} (hk : foK G k = true) (hT : FoTy P U)
-    (hx : TCV O P U x) (hy : TCV O P U y) (h1 : VK K C k x a CT) (h2 : VK K C k y b CT')
+    (hx : CVal O P U x) (hy : CVal O P U y) (h1 : VK K C k x a CT) (h2 : VK K C k y b CT')
     (hc : canonD a = canonD b) : CSame O P U x y := by
-  have vx := tcv_valTy hx
-  have vy := tcv_valTy hy
+  have vx := tcv_valTy hx.1
+  have vy := tcv_valTy hy.1
   have h := (vk_canonD hr hK hG hk h1 h2 (foV_of_fo hT vx) (foV_of_fo hT vy)).mpr hc
-  exact .step ⟨hx, hy, .inl ⟨none, leafOks_none, .perm hT vx vy h, .perm hT vy vx h.symm⟩⟩
+  exact .step ⟨hx.selfT, hy.selfT, .inl (both_fo hT vx vy h)⟩
 
 theorem keyTy_prim {K : Ty} {v : Value} (h : keyTy K = true) (hv : TCV O P K v) :
     eq_prim v = true := by
@@ -208,18 +207,18 @@ function values are. -/
 theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hKF : KindsFn K.kinds)
     (hG : FoCtors G K.kinds)
-    (hFn : ∀ {k Ts U x y a b}, Fn k (.FunctionType Ts U) = true → TCV O P (.FunctionType Ts U) x →
-      TCV O P (.FunctionType Ts U) y → VK K C k x a CT → VK K C k y b CT' → canonD a = canonD b →
+    (hFn : ∀ {k Ts U x y a b}, Fn k (.FunctionType Ts U) = true → CVal O P (.FunctionType Ts U) x →
+      CVal O P (.FunctionType Ts U) y → VK K C k x a CT → VK K C k y b CT' → canonD a = canonD b →
         CSame O P (.FunctionType Ts U) x y) :
     ∀ (n : Nat) {k : LK} {U : Ty} {x y a b : Value}, sizeOf x < n →
-      ck (pCs P) (pSs P) G Fn D k U = true → TCV O P U x → TCV O P U y → VK K C k x a CT →
+      ck (pCs P) (pSs P) G Fn D k U = true → CVal O P U x → CVal O P U y → VK K C k x a CT →
       VK K C k y b CT' → canonD a = canonD b → CSame O P U x y := by
   intro n
   induction n with
   | zero => intro k U x y a b h; omega
   | succ n ih =>
     have hl : ∀ {ks : List LK} {Us : List Ty} {xs ys as bs : List Value}, (∀ x ∈ xs, sizeOf x < n) →
-        cks (pCs P) (pSs P) G Fn D ks Us = true → TCVL O P Us xs → TCVL O P Us ys →
+        cks (pCs P) (pSs P) G Fn D ks Us = true → CVals O P Us xs → CVals O P Us ys →
         VKs K C ks xs as CT → VKs K C ks ys bs CT' → canonDs as = canonDs bs →
         RelTs (CSame O P) Us xs ys := by
       intro ks
@@ -227,15 +226,17 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
       | nil =>
         intro Us xs ys as bs _ hk tx ty _ _ _
         cases Us with
-        | nil => cases tx; cases ty; trivial
+        | nil => cases tx.1; cases ty.1; trivial
         | cons => simp [cks] at hk
       | cons k ks ihs =>
         intro Us xs ys as bs hs hk tx ty h1 h2 hc
         cases Us with
         | nil => simp [cks] at hk
         | cons U Us =>
-        cases tx with | cons tx tx' =>
-        cases ty with | cons ty ty' =>
+        cases xs with | nil => cases tx.1 | cons x xs =>
+        cases ys with | nil => cases ty.1 | cons y ys =>
+        obtain ⟨tx, tx'⟩ := vals_cons tx
+        obtain ⟨ty, ty'⟩ := vals_cons ty
         cases as <;> simp only [VKs] at h1
         cases bs <;> simp only [VKs] at h2
         simp only [cks, Bool.and_eq_true] at hk
@@ -245,8 +246,8 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
     intro k U x y a b hs hk tx ty h1 h2 hc
     unfold ck at hk
     split at hk
-    · obtain ⟨xs, rfl, tl⟩ := tcv_tuple tx
-      obtain ⟨ys, rfl, tl'⟩ := tcv_tuple ty
+    · obtain ⟨xs, rfl, tl⟩ := val_tuple tx
+      obtain ⟨ys, rfl, tl'⟩ := val_tuple ty
       cases a <;> simp only [VK] at h1
       cases b <;> simp only [VK] at h2
       simp only [canonD, Value.TupleV.injEq] at hc
@@ -255,8 +256,8 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
     · next i s tps =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
-      · obtain ⟨c, xs, Fs, rfl, hF, tx'⟩ := tcv_adt tx
-        obtain ⟨d, ys, Fs', rfl, hF', ty'⟩ := tcv_adt ty
+      · obtain ⟨c, xs, Fs, rfl, hF, tx', hfo⟩ := val_adt tx
+        obtain ⟨d, ys, Fs', rfl, hF', ty', -⟩ := val_adt ty
         obtain ⟨c', _, _, ks, as, rfl, hc1, hk1, r1⟩ := vk_adt_iff.mp h1
         obtain ⟨d', _, _, ks', bs, rfl, hd1, hk2, r2⟩ := vk_adt_iff.mp h2
         rw [hr] at r1 r2
@@ -270,21 +271,25 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
         obtain rfl := hKF hk2 hk3
         rw [hk1] at hk2 hk3; cases hk2; cases hk3
         simp only [Value.ADTV.sizeOf_spec] at hs
-        exact csame_adt hF (by simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hsc; exact hsc.1)
+        exact csame_adt hF (by simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hsc; exact hsc.1) hfo
           (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hks tx' ty' r1 r2 hc)
       · exact fo_csame hr hK hG (k := .data i) (by simpa only [foK] using hk.1) hk.2 tx ty h1 h2 hc
     · next A e T =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
-      · obtain ⟨t, xs, rfl, tx, ox, dx⟩ := tcva_set tx
-        obtain ⟨u, ys, rfl, ty, oy, dy⟩ := tcva_set ty
+      · have dx := tx.1
+        have dy := ty.1
+        obtain ⟨t, xs, rfl, tx, ox, hfo⟩ := val_set tx
+        obtain ⟨u, ys, rfl, ty, oy, -⟩ := val_set ty
+        replace dx := set_dist dx
+        replace dy := set_dist dy
         cases a <;> simp only [VK] at h1
         cases b <;> simp only [VK] at h2
         obtain ⟨c1, c2⟩ := canonD_set_eq.mp hc
         simp only [Value.SetV.sizeOf_spec] at hs
         have H := fun x hx y hy a b (r1 : VK K C e x a CT) (r2 : VK K C e y b CT') h =>
           ih (by have := List.sizeOf_lt_of_mem hx; omega) hk (tx x hx) (ty y hy) r1 r2 h
-        refine csame_set hO (cmpTy_of_ck hD hk) (fun x hx => ?_) (fun y hy => ?_) ox oy dx dy
+        refine csame_set hO (cmpTy_of_ck hD hk) hfo (fun x hx => ?_) (fun y hy => ?_) ox oy dx dy
         · obtain ⟨a, ha, r1⟩ := h1.1 x hx
           obtain ⟨b, hb, he⟩ := c1 a ha
           obtain ⟨y, hy, r2⟩ := h2.2 b hb
@@ -297,8 +302,8 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
     · next A B e w KT V =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with ⟨⟨hke, hkt⟩, hk⟩ | hk
-      · obtain ⟨k1, t1, xs, d, rfl, tx, td, ox⟩ := tcv_map tx
-        obtain ⟨k2, t2, ys, d', rfl, ty, td', oy⟩ := tcv_map ty
+      · obtain ⟨k1, t1, xs, d, rfl, tx, td, ox, hfo⟩ := val_map tx
+        obtain ⟨k2, t2, ys, d', rfl, ty, td', oy, -⟩ := val_map ty
         rw [vk_own hr] at h1 h2
         cases a <;> simp only [Own.VK] at h1
         cases b <;> simp only [Own.VK] at h2
@@ -308,14 +313,14 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
         have hs' : sizeOf xs < n ∧ sizeOf d < n := by
           simp only [Value.MapV.sizeOf_spec] at hs; omega
         have kf : ∀ {zs : List MapEntry} {δ : Value}, (∀ k w, MapEntry.MapEntry k w ∈ zs →
-            TCV O P KT k ∧ TCV O P V w) → ∀ e ∈ zs, TCV O P KT (entryKey e) :=
-          fun h ⟨k, w⟩ hm => (h k w hm).1
+            CVal O P KT k ∧ CVal O P V w) → ∀ e ∈ zs, TCV O P KT (entryKey e) :=
+          fun h ⟨k, w⟩ hm => (h k w hm).1.1
         have vk : ∀ {v}, TCV O P KT v → FoV v := fun h => foV_of_fo hKT (tcv_valTy h)
         have fk : ∀ {zs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ zs →
-            TCV O P KT k ∧ TCV O P V w) → ∀ k ∈ entryKeys zs, TCV O P KT k := fun h k hk =>
-          let ⟨w, hm⟩ := entryKeys_mem hk; (h k w hm).1
+            CVal O P KT k ∧ CVal O P V w) → ∀ k ∈ entryKeys zs, TCV O P KT k := fun h k hk =>
+          let ⟨w, hm⟩ := entryKeys_mem hk; (h k w hm).1.1
         have tm : ∀ {zs : List MapEntry} {δ : Value}, (∀ k w, MapEntry.MapEntry k w ∈ zs →
-            TCV O P KT k ∧ TCV O P V w) → TCV O P V δ → ∀ k, TCV O P V (mget zs δ k) :=
+            CVal O P KT k ∧ CVal O P V w) → CVal O P V δ → ∀ k, CVal O P V (mget zs δ k) :=
           fun {zs δ} h hδ k => by
             rcases mget_mem zs δ k with h1 | ⟨b, hm, -⟩
             · rw [h1]; exact hδ
@@ -328,7 +333,7 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
         have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
           show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
         have rd : CSame O P V d d' := ih hs'.2 hk td td' ((vk_own hr).mpr h1.1) ((vk_own hr).mpr h2.1) hd
-        refine csame_map hO hKT (cmpTy_of_ck hD hk)
+        refine csame_map hO hKT (cmpTy_of_ck hD hk) hfo
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) tx e he)) (ho ox.1))
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) ty e he)) (ho oy.1))
           (kf (δ := d) tx) (kf (δ := d) ty) (fun κ => ?_) rd

@@ -183,7 +183,7 @@ theorem closureFit_nil_of {R0 : InputRead} (hel : elemsOk C.plain = true)
         ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
           (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
   ⟨teOf C, tysAt_nil (C := C) hO C.names fun _ h => h, hF, fun ps hp h =>
-    hF.cmp ps hp h O hO _ (elemsAt_erase hel) _ _ (tysAt_nil (C := C) hO C.names fun _ h => absurd h Bool.false_ne_true)⟩
+    hF.cmp ps hp h O hO _ (elemsAt_erase hel) rfl _ _ (tysAt_nil (C := C) hO C.names fun _ h => absurd h Bool.false_ne_true)⟩
 
 end
 

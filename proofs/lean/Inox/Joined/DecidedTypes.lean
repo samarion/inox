@@ -6,6 +6,7 @@ public import Inox.Joined.DomainContracts
 public import Inox.Joined.LamHasType
 public import Inox.TypedTerms.Results
 public import Inox.Joined.TypeWitness
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,10 +15,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Types of function values whose typing is decided
@@ -69,7 +68,7 @@ def decTyB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
   | .RoundingModeType | .BVType _ _ | .FPType _ _ => true
   | .RefinementType x B p => decTyB cs ss part kd Γ B && decide (kd (bindK Γ x B) p = some .bool)
   | .TupleType Ts => decTysB cs ss part kd Γ Ts
-  | T => (part && typedTy cs ss T || totalTy cs ss T) && tyBeq (erase T) T && tyBeq (erase (Intended.resolveT [] T)) T &&
+  | T => (part && typedPart cs ss T || totalTy cs ss T) && tyBeq (erase T) T && tyBeq (erase (Intended.resolveT [] T)) T &&
       tcvTy ss (tcvSorts cs ss) T
 /-- `decTyB` of each type. -/
 def decTysB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
@@ -113,7 +112,7 @@ theorem envK_bindK {Γ : List (Id × SK)} {E : List Binding} (h : EnvK Γ (.Env 
   · intro y k hy
     by_cases hyx : y = x
     · subst hyx; rw [lookup_filter_self] at hy; cases hy
-    · rw [lookup_filter_ne hyx] at hy
+    · rw [Inox.TypedTerms.lookup_filter_ne hyx] at hy
       obtain ⟨w, hw, hk⟩ := h y k hy
       exact ⟨w, by simpa [env_vars, lookup_var, hyx] using hw, hk⟩
 
@@ -165,9 +164,10 @@ theorem typed_of_open : ∀ {T : Ty} {Γ : List (Id × SK)}, decTyB cs ss part k
     have := tcv_of_typed (A := .admitted O (.Program fs cs ss is fe ft)) hO hTW _ [] _ _
       (hr.symm ▸ ht) (open_type hTW ho)
     rw [hr] at this
-    exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _
-      ((Bool.or_eq_true_iff.mp hp).imp_left fun h => by
-        rw [Bool.and_eq_true] at h; exact ⟨hpart h.1, h.2⟩) he _ this)
+    rcases Bool.or_eq_true _ _ ▸ hp with hp | hp
+    · simp only [Bool.and_eq_true] at hp
+      exact typed_of_typedPart hO hTW (hpart hp.1) hp.2 he _ this
+    · exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _ (.inr hp) he _ this)
 /-- `typed_of_open` of each value. -/
 theorem typeds_of_open : ∀ {Ts : List Ty} {Γ : List (Id × SK)}, decTysB cs ss part kd Γ Ts = true →
     ∀ {E : List Binding}, EnvK Γ (.Env [] E) → ∀ {vs : List Value},
@@ -385,7 +385,7 @@ theorem appsDet_closure (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : 
   have hn := (Inox.FMono.feval_mono_all (n := n) (m := max n 0) (G := noGraph) (P := P) hO
     (Int.le_max_left _ _) b _).ok hn
   refine ⟨max n 0 + 1, v, ?_⟩
-  rw [fapplyA]
+  rw [fapplyA_closure]
   simp only [show ¬ (max n 0 + 1 ≤ 0) by omega, dite_false, hbs]
   rwa [show max n 0 + 1 - 1 = max n 0 by omega]
 

@@ -3,8 +3,8 @@ module
 
 public import Inox.FSound
 public import Inox.Quotient.Entries
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

@@ -131,7 +131,7 @@ def Sig.under (S S' : Sig) : Sig :=
 
 /-- Values without functions relate alike in signatures with the same constructors. -/
 theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'.foElem = S.foElem)
-    {A : Id → Bool} (hA : S.fo A)
+    (h4 : S'.keyTy = S.keyTy) {A : Id → Bool} (hA : S.fo A)
     {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
     foKind A k = true → Rel O P N R E T0 S' k v v' := by
   induction h with
@@ -154,29 +154,29 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'
     refine .app (h2 ▸ h) (ih ?_) htps hnb
     simp only [foKind, substFields_snd]
     exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
     exact .map kt kt' vt vt' xs xs' d d' hl (fun k w k' w' hm => ihk k w k' w' hm hk.1)
-      (fun k w k' w' hm => ihw k w k' w' hm hk.2) (ihd hk.2) hkt hvt
+      (fun k w k' w' hm => ihw k w k' w' hm hk.2) (ihd hk.2) hkt hvt (h4 ▸ hkk)
   | set t t' xs xs' hl _ ht ih =>
     exact fun hk => .set t t' xs xs' hl (fun x x' hm => ih x x' hm hk) ht
   | prop => intro hk; simp [foKind] at hk
 
 /-- Variables of values without functions relate alike in signatures with the same constructors. -/
 theorem relEnv_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'.foElem = S.foElem)
-    {Γ : List (Id × Kind)}
+    (h4 : S'.keyTy = S.keyTy) {Γ : List (Id × Kind)}
     (hΓ : ∀ y ky, Γ.lookup y = some ky → Fo S ky) {vars vars' : List Binding}
     (h : RelEnv O P N R E T0 S Γ vars vars') : RelEnv O P N R E T0 S' Γ vars vars' := fun y ky hy =>
   let ⟨w, w', e1, e2, hr⟩ := h y ky hy
   let ⟨_, hA, hk, _⟩ := hΓ y ky hy
-  ⟨w, w', e1, e2, rel_ctors h1 h2 h3 hA hr hk⟩
+  ⟨w, w', e1, e2, rel_ctors h1 h2 h3 h4 hA hr hk⟩
 
 /-- Values without functions relate alike whatever the functions of the signature. -/
 theorem rel_under_iff {A : Id → Bool} (hA : S.fo A) {k : Kind} (hk : foKind A k = true) {v v' : Value} :
     Rel O P N R E T0 S k v v' ↔ Rel O P N R E T0 (S.under S') k v v' :=
-  ⟨fun h => rel_ctors (S := S) (S' := S.under S') rfl rfl rfl hA h hk,
-    fun h => rel_ctors (S := S.under S') (S' := S) rfl rfl rfl hA h hk⟩
+  ⟨fun h => rel_ctors (S := S) (S' := S.under S') rfl rfl rfl rfl hA h hk,
+    fun h => rel_ctors (S := S.under S') (S' := S) rfl rfl rfl rfl hA h hk⟩
 
 /-- What the theorems assume of the programs doesn't depend on the functions of the signature, where the
 elements of bags have no functions, but for the predicates of refined types. -/
@@ -202,6 +202,8 @@ theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
       exact h
     quot := (hB.quot.mono fun s hs _ _ h =>
       let ⟨_, hA, hk, _⟩ := hB.quotFo s hs; (rel_under_iff hA hk).2 h).sig (fun _ => rfl) fun _ h => h
+    keyMaps := hB.keyMaps.mono (fun _ h => h) (fun _ _ h => h) fun _ ⟨_, hA, hk, _⟩ _ ⟨v', h⟩ =>
+      ⟨v', (rel_under_iff (S := S) hA hk).2 h⟩
     refined := hr }
 
 /-- The predicate `p` on `x`, a value of the kind `k` without functions, and what the encoder makes of
@@ -229,7 +231,7 @@ theorem refinedIn_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (h
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
         O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
   obtain ⟨⟨A, hA, hk, -⟩, hΓk, u, h⟩ := h
-  have hΓ' := (relEnv_ctors (S := S) (S' := S.under S') rfl rfl rfl hΓk hΓ).cons (x := x)
+  have hΓ' := (relEnv_ctors (S := S) (S' := S.under S') rfl rfl rfl rfl hΓk hΓ).cons (x := x)
     ((rel_under_iff (S := S) hA hk).1 hv)
   exact pred_alike hB hSo hF hs h
     (by simpa [env_types] using (show TysAt O N (S.under S').quant Te T0 tys tys' from hT)) hΓ'
@@ -259,7 +261,12 @@ theorem refined_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo
 /-- The signature with the functions of another, without quantifiers over the types of elements and without
 predicates of refined types. -/
 def Sig.bare (S S' : Sig) : Sig :=
-  { S.under S' with quant := fun _ => false, refine := fun _ _ _ _ _ _ => False, drop := none, dropTys := fun _ => false }
+  { S.under S' with
+    quant := fun _ => false
+    refine := fun _ _ _ _ _ _ => False
+    drop := none
+    dropTys := fun _ => false
+    erased := fun _ => false }
 
 /-- What the theorems assume of the programs for a signature without quantifiers over the types of
 elements asks nothing of the typing of the values of these types. -/
@@ -267,10 +274,13 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
     (hE : ∀ i, S.foElem i = true → Fo S (S.elemKind i)) :
     Base O Ps P N R E T0 (S.bare S') inv bi eq b1 b2 :=
   have iff : ∀ {k v v'}, Fo S k → (Rel O P N R E T0 S k v v' ↔ Rel O P N R E T0 (S.bare S') k v v') :=
-    fun ⟨_, hA, hk, _⟩ => ⟨fun h => rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl hA h hk,
-      fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl rfl hA h hk⟩
+    fun ⟨_, hA, hk, _⟩ => ⟨fun h => rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl rfl hA h hk,
+      fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl rfl rfl hA h hk⟩
   { hB with
+    keyMaps := hB.keyMaps.mono (fun _ h => h) (fun _ _ h => h) fun _ hk _ ⟨v', h⟩ => ⟨v', (iff hk).2 h⟩
     drop := fun _ h => nomatch h
+    erasedFns := fun _ h => nomatch h
+    dropKey := fun _ h => nomatch h
     kindR := fun i hi v v' h => hB.kindR i hi v v' ((iff (hE i hi)).2 h)
     relK := fun i hi v v' h => (iff (hE i hi)).1 (hB.relK i hi v v' h)
     keyK := fun k hk => by
@@ -305,7 +315,7 @@ theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
       · next e =>
         cases hy
         exact ⟨v, v', by simp [env_vars, lookup_var, e], by simp [env_vars, lookup_var, e],
-          rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl hA hv hk⟩
+          rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl rfl hA hv hk⟩
       · cases hy
 
 /-- The call of the invariant `g` on the value of `x`, at the type arguments `tps`. -/

@@ -51,10 +51,9 @@ theorem tcva_interps :
   | _, _, .map (hA := h1) h hd hok =>
     .map (hA := ⟨hA _ _ h1.out⟩) (tcvma_interps h) (tcva_interps hd) hok
   | _, _, .refine h => .refine (tcva_interps h)
-  | _, _, .clo (hA := _) GT hG σ Γ hb' hbd hval hag hdecl =>
-    .clo (hA := ⟨hA _ _ (‹Asked (A _ _)›).out⟩) GT (hGT GT hG) σ Γ hb' hbd
+  | _, _, .clo (hA := _) GT hG σ Γ hb' hbd hval hag =>
+    .clo (hA := ⟨(‹Asked (CloAsk A _ _ _)›).out.imp (hA _ _) (hA _ _)⟩) GT (hGT GT hG) σ Γ hb' hbd
       (fun x T a hx ha => tcva_interps (hval x T a hx ha)) hag
-      (hdecl.imp_left fun h Ts R f => hA _ f (h Ts R f))
 theorem tcvla_interps :
     ∀ {Ts : List Ty} {xs : List Value}, TCVLA A (.Program fs cs ss is eq ft) Ts xs →
       TCVLA A' (.Program fs cs ss is' eq ft) Ts xs

@@ -98,7 +98,7 @@ theorem fnTy_shape : ∀ {t : Ty}, (match t with | .FunctionType _ _ => true | _
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
+theorem fnsForward_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true)
@@ -120,7 +120,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
         (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
         (EncChk O R0 Re C.names (sigOf C) Ls) QL T w) :
     FnsForward O C R0 Re Ls := by
-  obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW.toAnswered hok h hi hc
+  obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2
@@ -138,7 +138,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
       exact pkind_kind C _ _ hk'
     · cases hki
   have hadm : admitted O R0.program (.FunctionType ts u) f = true :=
-    hf.elim (fun hf => (fn_parts hO hTW.toAnswered hf).2.2.2.2) id
+    hf.elim (fun hf => (fn_parts hO hTW hf).2.2.2.2) id
   simp only [admitted, Bool.and_eq_true] at hadm
   unfold admissible at hadm
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hadm

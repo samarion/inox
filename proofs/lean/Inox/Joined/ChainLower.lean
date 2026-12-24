@@ -1,10 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Read
 public import Inox.Joined.ChainCodes
+public import Inox.Joined.FullCodes
 public import Inox.Joined.LeafTcv
+public import Inox.Joined.OneType
+public import Inox.Joined.Read
 public import Inox.Joined.Stored
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,10 +16,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Lowering along types respects classes
@@ -31,42 +32,51 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {br : ByResults}
 
 theorem tr_tuple_inv {Ts : List Ty} {xs ys : List Value}
     (h : TR Ws P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : TRL Ws P Ts xs ys := by
   obtain ⟨_, _, h1, h2, h⟩ := tr_tuple_cases h
   cases h1; cases h2; exact h
 
-theorem tr_adt_inv {s : Id} {tps : List Ty} {c c' : Id} {t t' : List Ty} {xs ys : List Value}
-    (h : TR Ws P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
-    c = c' ∧ t = t' ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRL Ws P (erase_all Fs) xs ys := by
-  obtain ⟨_, _, _, _, Fs, h1, h2, hF, h, -⟩ := tr_adt_cases h
-  cases h1; cases h2; exact ⟨rfl, rfl, Fs, hF, h⟩
-
-theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
-    (h : TRL Ws P (T :: Ts) (x :: xs) (y :: ys)) : TR Ws P T x y ∧ TRL Ws P Ts xs ys := by
-  cases h with
-  | cons h t => exact ⟨h, t⟩
-
 theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType Ts) (.TupleV xs)) :
     SelfTs O P Ts xs := by
-  obtain ⟨_, h1, h⟩ := tcv_tuple h
-  cases h1; exact h
+  refine ⟨?_, fun on W hW => ?_⟩
+  · obtain ⟨_, h1, h⟩ := tcv_tuple h.1
+    cases h1; exact h
+  · obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 (h.2 on W hW)
+    cases e1; cases e2; exact h
+
+theorem perL_self_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, FoTy P T) →
+    TCVL O P Ts xs → PerL S Ts xs xs
+  | _, _, _, .nil => by simp only [PerL]
+  | _, _, hT, .cons h t => by
+    simp only [PerL]
+    exact ⟨perT_self_fo (hT _ (.head _)) h, perL_self_fo (fun T h => hT T (.tail _ h)) t⟩
 
 theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : SelfT O P (.ADTType s tps) (.ADTV c t xs)) :
     SelfTs O P (erase_all Fs) xs := by
-  obtain ⟨_, _, Fs', h1, hF', h⟩ := tcv_adt h
-  cases h1; rw [hF] at hF'; cases hF'; exact h
+  obtain ⟨_, _, Fs', h1, hF', ht⟩ := tcv_adt h.1
+  cases h1; rw [hF] at hF'; cases hF'
+  refine ⟨ht, fun on W hW => ?_⟩
+  have h := h.2 on W hW
+  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  · obtain ⟨-, _, _, _, _, e, -, hF'', hl⟩ := (perT_adt hf).1 h
+    simp only [Value.ADTV.injEq, true_and] at e
+    obtain ⟨rfl, rfl⟩ := e
+    rw [hF] at hF''
+    cases hF''
+    exact perL_left hl
+  · obtain rfl := world_on on hW
+    exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF hf)) ht
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
-  match h with
-  | .cons h t => ⟨h, t⟩
+  selfsW_consE h
 
 /-- `TCV` at a type is `TCV` at the type that its refinements refine. -/
-theorem tcv_to_unref : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O P (unrefTy T) v
+theorem tcv_to_unref {A : Ask} : ∀ {T : Ty} {v : Value}, TCVA A P T v → TCVA A P (unrefTy T) v
   | .RefinementType _ T _, v, h => by
     simp only [unrefTy]
     cases h with
@@ -77,6 +87,28 @@ theorem tcv_to_unref : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O P (unrefT
   | .TypeParameter _, _, h | .TupleType _, _, h | .SetType _, _, h | .BagType _, _, h
   | .MapType .., _, h | .FunctionType .., _, h | .PropType, _, h | .PiType .., _, h
   | .SigmaType .., _, h | .ADTType .., _, h => by simpa only [unrefTy] using h
+
+theorem foTy_unrefTy {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, foTy ss E T = true →
+    foTy ss E (unrefTy T) = true
+  | .RefinementType _ T _, h => by simp only [unrefTy]; exact foTy_unrefTy (by simpa only [foTy] using h)
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType .., h | .FPType .., h | .RoundingModeType, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h
+  | .MapType .., h | .FunctionType .., h | .PropType, h | .PiType .., h
+  | .SigmaType .., h | .ADTType .., h => by simpa only [unrefTy] using h
+
+/-- A value of a class at a type is one at the type that its refinements refine. -/
+theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefTy T) v :=
+  ⟨tcv_to_unref h.1, fun on W hW => by
+    by_cases hr : ∃ x U p, T = .RefinementType x U p
+    · obtain ⟨x, U, p, rfl⟩ := hr
+      have hp := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
+        (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on W hW)).2.1
+      obtain rfl := world_on on hW
+      exact perT_self_fo (foTy_unrefTy hp) (tcv_to_unref h.1)
+    · have : unrefTy T = T := by
+        cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr
+      rw [this]; exact h.2 on W hW⟩
 
 theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → List Ty → Option Id} : ∀ (T : Ty) (v : Value),
     lowerT (pCs P) (pSs P) cd K (unrefTy T) v = lowerT (pCs P) (pSs P) cd K T v
@@ -200,11 +232,13 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
           lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys := by
       intro Ts
       induction Ts with
-      | nil => intro xs ys _ _ _ hx hy _; cases hx; cases hy; rfl
+      | nil => intro xs ys _ _ _ hx hy _; cases hx.1; cases hy.1; rfl
       | cons U Us ihs =>
         intro xs ys hsz hU hq hx hy he
-        cases hx with | cons h1 t1 =>
-        cases hy with | cons h2 t2 =>
+        cases hx.1 with | cons _ _ =>
+        cases hy.1 with | cons _ _ =>
+        obtain ⟨h1, t1⟩ := selfTs_cons hx
+        obtain ⟨h2, t2⟩ := selfTs_cons hy
         have he' : equiv_values _ _ = true := he
         unfold equiv_values at he'
         obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.mp he'
@@ -219,8 +253,8 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
     obtain ⟨-, -, hnr⟩ :=
       unref_fo_valTy (cs := pCs P) (ss := pSs P) (E := foSorts (pCs P) (pSs P)) T0 a
     rw [← lowerT_unref T0 a, ← lowerT_unref T0 b]
-    replace ha : SelfT O P (unrefTy T0) a := tcv_to_unref ha
-    replace hb : SelfT O P (unrefTy T0) b := tcv_to_unref hb
+    replace ha : SelfT O P (unrefTy T0) a := selfT_unref ha
+    replace hb : SelfT O P (unrefTy T0) b := selfT_unref hb
     replace hA := hAr _ hA
     generalize unrefTy T0 = T at ha hb hA hnr
     cases T with
@@ -256,88 +290,85 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
     | RefinementType x U p => exact absurd rfl (hnr x U p)
     | _ => exact hX _ _ _ hQ ha.tr hb.tr h (by simp) (by simp) (by simp) hnr
 
-/-! ## Codes by classes that tell their type -/
+/-! ## Codes by classes -/
+
+variable [br]
+
+/-- Values of one class at a type without refinements. -/
+def CCls (O : Oracle) (P : Program) (T : Ty) (a b : Value) : Prop :=
+  erase T = T ∧ CSame O P T a b
+
+theorem ccls_per : Full.Per (CCls O P) := ⟨fun h => ⟨h.1, .symm h.2⟩, fun h h' => ⟨h.1, .trans h.2 h'.2⟩⟩
+
+theorem csame_per : Full.Per (CSame O P) := ⟨.symm, .trans⟩
+
+theorem ccls_self {T : Ty} {v : Value} : CCls O P T v v ↔ erase T = T ∧ SelfT O P T v :=
+  ⟨fun h => ⟨h.1, (csame_self h.2).1⟩, fun h => ⟨h.1, .step (cstep_self h.2)⟩⟩
+
+/-- A value has one type without refinements. -/
+theorem ccls_uniq (hO : O.SoundRest) {T T' : Ty} {v : Value} (h : CCls O P T v v) (h' : CCls O P T' v v) :
+    T = T' :=
+  have h := ccls_self.1 h
+  have h' := ccls_self.1 h'
+  tcv_uniq hO h.2.tcv h'.2.tcv h.1 h'.1
 
 open Classical in
-/-- The code of a value used at the type `T`, which tells `T`: odd from the class of the value
-at `T` where it is a value of type-checked closures of `T`, even from the value otherwise, each with `T`. -/
+/-- The code of a value used at the type `T`: that of its class at `T`, where it is a value of
+type-checked closures of `T`, and at the type that it has otherwise (`Full.fullCode`). -/
 noncomputable def chainCodeT (O : Oracle) (P : Program) (T : Ty) (v : Value) : Int :=
-  if SelfT O P T v then 2 * Inox.Countable.valueCode (.SetV T [crep O P T v]) + 1
-  else 2 * Inox.Countable.valueCode (.SetV T [v])
+  if erase T = T then Full.fullCode (CCls O P) (ByResults.full · = true) Inox.Countable.valueCode T v
+  else Full.classCode (CSame O P) (fun _ => False) Inox.Countable.valueCode T v
 
 /-- Values of one class at `T` have one code at `T`. -/
 theorem chainCodeT_eq {T : Ty} {v w : Value} (h : CSame O P T v w) :
     chainCodeT O P T v = chainCodeT O P T w := by
   unfold chainCodeT
-  rw [ite_eq_left (csame_self h).1, ite_eq_left (csame_self h).2, crep_eq h]
+  split
+  · next hT => exact Full.fullCode_eq ccls_per ⟨hT, h⟩
+  · exact Full.classCode_eq csame_per h
 
-/-- Values of one code, at any types, are at one type, and are the same value or of one class
-at that type. -/
-theorem chainCodeT_inv {T T' : Ty} {v w : Value} (h : chainCodeT O P T v = chainCodeT O P T' w) :
-    T = T' ∧ (v = w ∨ CSame O P T v w) := by
-  unfold chainCodeT at h
-  by_cases hv : SelfT O P T v <;> by_cases hw : SelfT O P T' w
-  · rw [ite_eq_left hv, ite_eq_left hw] at h
-    have hr := Inox.Countable.valueCode_inj (show Inox.Countable.valueCode (.SetV T [crep O P T v])
-      = Inox.Countable.valueCode (.SetV T' [crep O P T' w]) by omega)
-    simp only [Value.SetV.injEq, List.cons.injEq, and_true] at hr
-    obtain ⟨rfl, hr⟩ := hr
-    exact ⟨rfl, .inr (.trans (crep_same hv) (hr ▸ .symm (crep_same hw)))⟩
-  · rw [ite_eq_left hv, ite_eq_right hw] at h; omega
-  · rw [ite_eq_right hv, ite_eq_left hw] at h; omega
-  · rw [ite_eq_right hv, ite_eq_right hw] at h
-    have hr := Inox.Countable.valueCode_inj (show Inox.Countable.valueCode (.SetV T [v])
-      = Inox.Countable.valueCode (.SetV T' [w]) by omega)
-    simp only [Value.SetV.injEq, List.cons.injEq, and_true] at hr
-    exact ⟨hr.1, .inl hr.2⟩
+theorem chainCodeT_full {T : Ty} (hT : erase T = T) (v : Value) : chainCodeT O P T v =
+    Full.fullCode (CCls O P) (ByResults.full · = true) Inox.Countable.valueCode T v := by
+  unfold chainCodeT
+  exact ite_eq_left hT
 
-/-- Function values of one code at their type, applied to arguments of one class position by
-position, have results of one class at the type of the results, the function value of the code
-being type checked. -/
-theorem chainCodeT_apply [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty} {f g : Value}
-    (hc : chainCodeT O P (.FunctionType Ts U) f = chainCodeT O P (.FunctionType Ts U) g)
-    (hg : SelfT O P (.FunctionType Ts U) g) {xs ys : List Value} (hx : RelTs (CSame O P) Ts xs ys)
-    {n m : Int} {a b : Value} (ha : apply O P true n f xs = .Ok a)
-    (hb : apply O P true m g ys = .Ok b) : CSame O P U a b := by
-  have hfg : CSame O P (.FunctionType Ts U) f g := by
-    rcases (chainCodeT_inv hc).2 with rfl | h
-    · exact .step (cstep_self hg)
-    · exact h
-  obtain ⟨m', b', hb', hab⟩ := csame_apply hO hTW hfg hx ha
-  rw [apply_ok_unique hO hb' hb] at hab
-  exact hab
+/-- Values of a type that have one code, taken at any types, are of one class of their type. -/
+theorem chainCodeT_inv (hO : O.SoundRest) {T T' A : Ty} {v w : Value} (hT : erase T = T) (hT' : erase T' = T')
+    (hA : erase A = A) (h : chainCodeT O P T v = chainCodeT O P T' w) (hv : SelfT O P A v)
+    (hw : SelfT O P A w) : CSame O P A v w := by
+  rw [chainCodeT_full hT, chainCodeT_full hT'] at h
+  exact (Full.fullCode_inv ccls_per (ccls_uniq hO) Inox.Countable.valueCode_inj h (ccls_self.2 ⟨hA, hv⟩)
+    (ccls_self.2 ⟨hA, hw⟩)).2
 
-/-- Codes that tell the erased type they were made at, and the class there of the values that
-have them. -/
-def ClassCodes (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
-  ∀ {T T' : Ty} {u w : Value}, cd T u = cd T' w →
-    erase T = erase T' ∧ (u = w ∨ CSame O P (erase T) u w)
+/-- There are values of infinitely many classes at `T`. -/
+def InfT (O : Oracle) (P : Program) (T : Ty) : Prop :=
+  ∃ g : Nat → Value, (∀ n, SelfT O P T (g n)) ∧ ∀ m n, CSame O P T (g m) (g n) → m = n
+
+/-- Codes of classes of values. -/
+structure ClassCodes (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop where
+  /-- two values of a type that have one code, taken at any types, are of one class of their type -/
+  same : ∀ {T T' A : Ty} {u w : Value}, cd T u = cd T' w → SelfT O P (erase A) u → SelfT O P (erase A) w →
+    CSame O P (erase A) u w
+  /-- a value that has the code of one of a type is of a type too, unless all integers are codes of
+  the type -/
+  typed : ∀ {T T' A : Ty} {u w : Value}, cd T u = cd T' w → SelfT O P (erase A) w →
+    ByResults.full (erase A) = false → ∃ B, erase B = B ∧ SelfT O P B u
+  /-- each integer is the code of a value of a type of `ByResults.full` -/
+  full : ∀ {A : Ty}, ByResults.full (erase A) = true → InfT O P (erase A) → ∀ j,
+    ∃ w, SelfT O P (erase A) w ∧ cd A w = j
 
 /-- The codes by classes at the erased type. -/
-theorem classCodes_chain : ClassCodes O P (fun T => chainCodeT O P (erase T)) :=
-  fun h => chainCodeT_inv h
-
-/-- Function values of one code made at the erased type of a function, the second a value of
-type-checked closures there: of one class at that type. -/
-theorem classCodes_csame {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T T' T'' : Ty}
-    {u w : Value} (hu : cd T u = cd T'' w) (hT : erase T = erase T')
-    (hw : SelfT O P (erase T') w) : CSame O P (erase T') u w := by
-  obtain ⟨-, h | h⟩ := hC hu
-  · subst h; exact .step (cstep_self hw)
-  · exact hT ▸ h
-
-/-- Two values whose codes are the code of `v` made at `T`: of one class at the erasure of `T`,
-the first a value of type-checked closures there. -/
-theorem classCodes_join {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T Tu Tw : Ty}
-    {u w v : Value} (hu : cd Tu u = cd T v) (hw : cd Tw w = cd T v)
-    (hself : SelfT O P (erase T) u) : CSame O P (erase T) u w := by
-  obtain ⟨e1, h1⟩ := hC hu
-  obtain ⟨e2, h2⟩ := hC hw
-  rw [e1] at h1; rw [e2] at h2
-  rcases h1 with rfl | h1 <;> rcases h2 with rfl | h2
-  · exact .step (cstep_self hself)
-  · exact .symm h2
-  · exact h1
-  · exact .trans h1 (.symm h2)
+theorem classCodes_chain (hO : O.SoundRest) : ClassCodes O P (fun T => chainCodeT O P (erase T)) where
+  same h := chainCodeT_inv hO (erase_erase _) (erase_erase _) (erase_erase _) h
+  typed {T T' A u w} h hw hA := by
+    simp only [chainCodeT_full (erase_erase _)] at h
+    obtain ⟨B, hB⟩ := Full.fullCode_typed (ccls_uniq hO) h (ccls_self.2 ⟨erase_erase A, hw⟩)
+      fun hf => by simp [hf.1] at hA
+    exact ⟨B, ccls_self.1 hB⟩
+  full {A} hf hi j := by
+    obtain ⟨g, hg, hi⟩ := hi
+    obtain ⟨w, hw, hj⟩ := Full.fullCode_onto (F := (ByResults.full · = true)) (n := Inox.Countable.valueCode)
+      (ccls_per (O := O) (P := P)) hf ⟨g, fun n => ccls_self.2 ⟨erase_erase A, hg n⟩, fun m n h => hi m n h.2⟩ j
+    exact ⟨w, (ccls_self.1 hw).2, by rw [chainCodeT_full (erase_erase A), hj]⟩
 
 end Inox.Joined

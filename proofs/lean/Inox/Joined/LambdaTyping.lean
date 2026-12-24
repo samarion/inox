@@ -119,8 +119,8 @@ include hO hT
 /-- Settled types open to the values of type-checked closures of them. -/
 theorem openTcv_settled {ok : Expr → Bool} {S : List Id} (hP : SettledProg O P ok S)
     (hF : HasTyFields P) {T : Ty} (hs : settledTy ok S T = true) (hK : HasTyOk (pSs P) T = true)
-    (hE : erase T = T) : OpenTcv O P T := fun E _ h =>
-  hE ▸ tcv_of_has_type_nil hO hT hF hK (hT.detC _ _ (settled_type hT hP (E := .Env [] E) .nil hs h))
+    (hQ : EqCov P T) (hE : erase T = T) : OpenTcv O P T := fun E _ h =>
+  hE ▸ tcv_of_has_type_nil hO hT hF hK (by rw [hE]; exact hQ) (hT.detC _ _ (settled_type hT hP (E := .Env [] E) .nil hs h))
 
 /-- **A lambda has its type.** A type-checked closure of the type of functions from `As` to `U`
 without refinements has this type, refinements and invariants included, if at arguments that aren't
@@ -153,7 +153,7 @@ theorem typed_lambda {E : Env} {As : List Ty} {U : Ty} {ps : List Param} {b : Ex
   · exact hT.true_detC _ (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
       (fun qa hqa T hm => (hA T hm).2 qa hqa) hU
       fun xs hx => tcvl_of_openTcv hT (fun T hm => (hA T hm).1) (fun _ h => h) hx)
-  · refine admitted_of_tcv hT.admitsChecked ?_ h
+  · refine admitted_of_tcv (noOpaque_of_typingWF hT) ?_ h
     rw [hR, Intended.resolveT]; simp only [erase]
 
 /-- `typed_lambda` for a dependent function type, whose result is typed where the parameters are
@@ -186,7 +186,7 @@ theorem typed_lambda_pi {E : Env} {qs : List Param} {U : Ty} {ps : List Param} {
   · exact hT.true_detC _ (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
       (fun qa hqa T hm => (hA T hm).2 qa hqa) hU
       fun xs hx => tcvl_of_openTcv hT (fun T hm => (hA T hm).1) (fun _ h => h) hx)
-  · refine admitted_of_tcv hT.admitsChecked ?_ h
+  · refine admitted_of_tcv (noOpaque_of_typingWF hT) ?_ h
     rw [hR, Intended.resolveT]; simp only [erase]
 
 /-- **Lambdas over types without function values.** A type-checked closure whose parameters are of

@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.SameTrV
 public import Inox.TypedTerms.ElemWitness
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -120,8 +120,8 @@ theorem trV_getE_found {d : Value} {xs : List MapEntry} (k : Value) : ∀ l : Li
       · exact trV_getE_found k l ⟨e', he, hk'⟩
 
 /-- A map of typed entries is of a type of maps. -/
-theorem mapIs_entries (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {U W A B : Ty}
-    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key)
+theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {U W A B : Ty}
+    {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O P K C key)
     (hU : key tenv U a = true) (hT : FragTy D (.MapType A B)) {d : Value} (hdB : HasV D d B)
     (hd : ElemTyped D O P K C CT full (.Env tenv bs) b W B (trV D d)) :
     ∀ (l : List MapEntry), (∀ e ∈ l, ElemTyped D O P K C CT full (.Env tenv bs) a U A (trV D (entKey e)) ∧

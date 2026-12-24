@@ -7,7 +7,6 @@ import all Inox.Semantics
 
 @[expose] public section
 
-
 /-!
 # Typing at types with their type parameters replaced
 
@@ -665,24 +664,6 @@ theorem has_type_bind_types (hT : O.Answered) (tparams : List Id) (Us : List Ty)
         (dsubst (bindS noS (bind_types tparams Us [])) T)) :=
   has_type_dsubst hT (erc_bind_types erc_nil tparams Us hU) w v T
 
-/-- The same, at a type that reads no variable, with any variables on the substituted side. -/
-theorem has_type_bind_types_closed (hT : O.Answered) (tparams : List Id) (Us : List Ty)
-    (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some []) (vars : List Binding) (v : Value) (T : Ty)
-    (hc : pair_type (bind_types tparams Us []) (bind_types tparams Us []) [] T T = some []) :
-    O.has_type P (.Env (bind_types tparams Us []) []) v T =
-      O.has_type P (.Env [] vars) v (dsubst (bindS noS (bind_types tparams Us [])) T) :=
-  has_type_dsubst_closed hT (erc_bind_types erc_nil tparams Us hU) [] vars v T hc
-
-/-- The substitution of `bind_types` with closed types gives each type parameter its type. -/
-theorem bindS_bind_types (tparams : List Id) (Us : List Ty) (x : Id) :
-    bindS noS (bind_types tparams Us []) x =
-      match lookup_type (bind_types tparams Us []) x with
-      | some (.TypeBinding _ t _) => some t
-      | none => none := by
-  simp only [bindS]
-  split <;> simp_all [dsubst_noS]
-
-
 /-- The fields of a value of a datatype that Inox gives the datatype are of the types of the
 fields of its constructor, in the environment binding the type parameters of its sort to the
 type arguments, each in the variables binding the fields before it. -/
@@ -797,49 +778,5 @@ theorem bindS_bind_types_lookup : ∀ (tparams : List Id) (Us : List Ty) (x : Id
       rw [this]
 
 /-! ## Closures up to instantiation -/
-
-/-- A closure whose environment binds type parameters to closed types is equivalent to the closure
-of the lambda with these replaced, in an environment that binds none, with the same captures. -/
-theorem closure_esubst {σ : Id → Option Ty} {tenv : List TypeBinding} (hE : ERc σ tenv)
-    (ps : List Param) (b : Expr) (vars : List Binding) :
-    EV (.ClosureV ps b (.Env tenv vars)) (.ClosureV (psubst σ ps) (esubst σ b) (.Env [] vars)) := by
-  have hS := tsub_of_erc hE
-  obtain ⟨xs, hx, dx⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil fun x t _ rho hd =>
-    Equivalent.refl_type (Equivalent.TEq.self tenv) hd t
-  obtain ⟨ys, hy, dy⟩ :=
-    Equivalent.refl_expr (Equivalent.TEq.self tenv) (Equivalent.Diag.bind Equivalent.Diag.nil ps) b
-  refine Equivalent.ev_closure (pairs := xs ++ ys) ?_ ?_
-  · rw [sub_params ps [] fun x t _ rho => pair_dsubst hS rho t, bind_pairs_psubst,
-      pair_esubst hS, hx, hy]
-    simp [join_pairs]
-  · rw [Equivalent.captures_iff]
-    intro x y hm
-    have hxy : x = y := by
-      rcases List.mem_append.1 hm with hm | hm
-      · exact dx x y hm
-      · exact dy x y hm
-    subst hxy
-    exact Equivalent.lookup_refl _ _ fun v _ => Equivalent.eqv_refl v
-
-/-- A lambda without type parameters has equivalent closures in any type environments. -/
-theorem closure_free {ps : List Param} {b : Expr} (h : esubst unitS (.Lambda ps b) = .Lambda ps b)
-    (tys1 tys2 : List TypeBinding) (vars : List Binding) :
-    EV (.ClosureV ps b (.Env tys1 vars)) (.ClosureV ps b (.Env tys2 vars)) := by
-  simp only [esubst, Expr.Lambda.injEq] at h
-  obtain ⟨xs, hx, dx⟩ := Equivalent.refl_params ps [] Equivalent.Diag.nil fun x t _ rho hd =>
-    Equivalent.refl_type (Equivalent.TEq.self tys1) hd t
-  obtain ⟨ys, hy, dy⟩ :=
-    Equivalent.refl_expr (Equivalent.TEq.self tys1) (Equivalent.Diag.bind Equivalent.Diag.nil ps) b
-  refine Equivalent.ev_closure (pairs := xs ++ ys) ?_ ?_
-  · rw [pair_free_params h.1, pair_free h.2, hx, hy]
-    simp [join_pairs]
-  · rw [Equivalent.captures_iff]
-    intro x y hm
-    have hxy : x = y := by
-      rcases List.mem_append.1 hm with hm | hm
-      · exact dx x y hm
-      · exact dy x y hm
-    subst hxy
-    exact Equivalent.lookup_refl _ _ fun v _ => Equivalent.eqv_refl v
 
 end Inox.TypeSubst

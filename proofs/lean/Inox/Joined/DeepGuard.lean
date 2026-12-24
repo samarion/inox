@@ -7,6 +7,7 @@ public import Inox.Joined.RetypeTyped
 public import Inox.Joined.RkInst
 public import Inox.Joined.LamHasType
 public import Inox.Joined.TypingGraphTy
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,10 +16,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Arguments that hold function values with contracts
@@ -42,29 +41,6 @@ set_option linter.unusedSectionVars false
 
 section
 variable [FunTyping] {O : Oracle} {P : Program}
-
-mutual
-theorem contains_fnEl : ∀ {T : Ty} {v : Value}, fnEl T = true → TCV O P T v → contains_function v = true
-  | .FunctionType _ _, _, _, h => by obtain ⟨_, _, _, rfl⟩ := tcv_closure h; rfl
-  | .TupleType Ts, _, hT, h => by
-    obtain ⟨xs, rfl, hs⟩ := tcv_tuple h
-    simp only [contains_function]
-    exact contains_fnEls (Ts := Ts) (by simpa only [fnEl] using hT) hs
-theorem contains_fnEls : ∀ {Ts : List Ty} {vs : List Value}, fnEls Ts = true → TCVL O P Ts vs →
-    any_contains_function vs = true
-  | T :: Ts, _, hT, .cons h hs => by
-    simp only [fnEls, Bool.or_eq_true] at hT
-    simp only [any_contains_function, Bool.or_eq_true]
-    exact hT.imp (contains_fnEl · h) (contains_fnEls · hs)
-end
-
-/-- Values that hold function values are distinct for the semantics, which doesn't compare them. -/
-theorem distinct_fnEls {n : Int} : ∀ {xs : List Value}, (∀ x ∈ xs, contains_function x = true) →
-    distinct_values O P n xs = .Ok true
-  | [], _ => by simp only [distinct_values]
-  | x :: xs, h => by
-    simp only [distinct_values, h x (.head _), dite_true]
-    exact distinct_fnEls fun y hy => h y (.tail _ hy)
 
 /-- The elements of a set, as the semantics keeps them, are distinct for it, where they are primitive
 or hold a function value each. -/
@@ -126,7 +102,7 @@ theorem has_type_deep
   | .FunctionType _ _, hT, hE, v, h | .RefinementType _ _ _, hT, hE, v, h | .PropType, hT, hE, v, h
   | .PiType _ _, hT, hE, v, h | .SigmaType _ _, hT, hE, v, h => by
     simp only [deepTy] at hT
-    exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl ⟨hP, hT⟩) hE E h)
+    exact typed_of_typedPart hO hTW hP hT hE E h
 theorem has_types_deep
     [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (Ts : List Ty), deepTys (pCs P) (pSs P) Ts = true → erase_all Ts = Ts →
@@ -147,7 +123,7 @@ end
 section
 variable [FunTyping]
 attribute [local instance] FunCodes.classes
-variable {O : Oracle} {cd : Ty → Value → Int}
+variable {O : Oracle} {cd : Ty → Value → Int} {br : ByResults} [NotByResults]
 
 /-- **What a type check says of an argument with function values inside.** An argument of a type of
 sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typing symbol of the type
@@ -162,9 +138,10 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
     {gt : List Inst} (hgt : instances_ok R.program gt gt = true)
     {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) {E : List Binding}
     {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
-    (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hfn : isFnTy T = false)
+    (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hQ : EqCov R.program (erase T))
+    (hfn : isFnTy T = false)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
-    (hnd : noDflt R.ctors R.sorts L.qfTy (erase T) = true)
+    (hnd : noDflt R.ctors R.sorts L.jfTy (erase T) = true)
     (hA : qArg S A = true) (hFA : FragTy D A)
     (hr : rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) (hs : s.ty = some A)
     {k : LK} {v v' : Value} (tv : TCV O R.program (erase T) v)
@@ -181,8 +158,8 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
   have hu' := hu' hw
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
-  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv ((vk_own codesT_plain).mp huk)
-    (CT := linkCT O cd R L) (dt := (L.qfTy · = true))
+  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hQ hu hv ((vk_own codesT_plain).mp huk)
+    (CT := linkCT O cd R L) (dt := (L.jfTy · = true))
     (coded_of_argN hpl T hN tv ((vk_own codesT_plain).mp hvk)) (fun hd => noDflt_ok hd hnd) hc
 end
 

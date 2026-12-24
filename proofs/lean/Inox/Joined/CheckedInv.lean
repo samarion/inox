@@ -27,7 +27,7 @@ its invariants at any depth, in function values too, if the data in its environm
 data with invariants: `typed_of_checked` at types of ranks whose function values take arguments
 without function values.
 
-This is of invariants that read no answers and give Booleans (`qaFree`, `invsBool`), and of fields
+This is of invariants that read no answers and give Booleans (`qaFree`, `allInvsBool`), and of fields
 without refinements: evaluation doesn't check these.
 -/
 
@@ -76,6 +76,33 @@ theorem invStable_mono {O : Oracle} {P : Program}
     simpa only [bind_types] using hc
   | _ => rw [hl] at hc; exact hc
 
+theorem erase_mem_erase_all {t : Ty} : ∀ {ts : List Ty}, t ∈ ts → erase t ∈ erase_all ts
+  | _ :: _, .head _ => by simp only [erase_all]; exact List.mem_cons_self
+  | _ :: _, .tail _ h => by simp only [erase_all]; exact List.mem_cons_of_mem _ (erase_mem_erase_all h)
+
+theorem erase_resolve_mem {tys : List TypeBinding} : ∀ {ts : List Ty} {t : Ty}, t ∈ ts →
+    erase (Intended.resolveT tys t) ∈ erase_all (Intended.resolveA tys ts)
+  | _ :: _, _, .head _ => by rw [Intended.resolveA]; simp only [erase_all]; exact List.mem_cons_self
+  | _ :: _, _, .tail _ h => by
+    rw [Intended.resolveA]; simp only [erase_all]; exact List.mem_cons_of_mem _ (erase_resolve_mem h)
+
+theorem mem_append_types_right {u : Ty} {Us : List Ty} (h : u ∈ Us) :
+    ∀ Ts : List Ty, u ∈ append_types Ts Us
+  | [] => by simpa only [append_types] using h
+  | _ :: Ts => by simp only [append_types]; exact List.mem_cons_of_mem _ (mem_append_types_right h Ts)
+
+theorem erase_resolve_mem_params {tys : List TypeBinding} {Us : List Ty} :
+    ∀ {ps : List Param} {t : Ty}, t ∈ param_types ps →
+      erase (Intended.resolveT tys t) ∈ append_types (erase_params (Intended.resolveP tys ps)) Us
+  | [], _, h => by simp [param_types] at h
+  | .Param _ u :: ps, t, h => by
+    rw [Intended.resolveP]
+    simp only [param_types, List.mem_cons] at h
+    simp only [erase_params, append_types]
+    rcases h with rfl | h
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (erase_resolve_mem_params (by simpa [param_types] using h))
+
 section
 variable {O : Oracle} {P : Program}
 
@@ -85,37 +112,31 @@ theorem checked_admitted {T : Ty} {v : Value} (h : TCVA (.checked O P) P T v) : 
 theorem checkedL_admitted {Ts : List Ty} {vs : List Value} (h : TCVLA (.checked O P) P Ts vs) :
     TCVL O P Ts vs := tcvla_mono (fun _ _ h => h.1) h
 
-/-- The semantics doesn't admit every value at function types: it admits closures only. -/
-theorem admitted_not_allFn : ¬∀ Ts R f, Ask.admitted O P (.FunctionType Ts R) f := fun h => by
-  have := h [] .UnitType (.IntV 0)
-  simp only [Ask.admitted, admissible, decide_eq_true_eq, Bool.and_eq_true] at this
-  obtain ⟨w, hw, gt, -, hc⟩ := this
-  cases w <;> simp_all [equiv_value, value_checks, erase]
-
-/-- The semantics doesn't admit every value: it admits closures only. -/
-theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h =>
-  admitted_not_allFn fun _ _ _ => h _ _
+/-- The semantics doesn't admit every value: bags have positive counts. -/
+theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h => by
+  have := (h (.BagType .IntegerType) (.BagV .IntegerType [.BagEntry (.IntV 0) 0])).2.1 _ _ (.head _)
+  omega
 
 /-- The closures that evaluation makes are as `Ask.checked` asks where they are admitted. -/
 theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk (.admitted O P) P GT σ Γ e) : LamsOk (.checked O P) P GT σ Γ e :=
   fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    let ⟨hd, hA⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+    let hA := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)
-    ⟨.inr (hd.resolve_left admitted_not_allFn), hA, fun _ _ e => by cases e⟩
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
 
 /-- `lamsOk_checked`, at a root. -/
 theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.checked O P) P GT σ Γ0 tys vs0 Γ e :=
   fun Δ ps b hm U hb hag vs hbd hv hR =>
-    let ⟨hd, hA⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+    let hA := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)) hR
-    ⟨.inr (hd.resolve_left admitted_not_allFn), hA, fun _ _ e => by cases e⟩
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_checked (EvalAdmits.apply hGT hb hbd
-    (fun x T a hx ha => checked_admitted (hv x T a hx ha)) hag hA.1)
+    (fun x T a hx ha => checked_admitted (hv x T a hx ha)) hag (hA.imp And.left And.left))
   call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_checked (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
   interp hGT q hq f hf _ _ _ _ _ _ hl :=
     lamsOk_checked (EvalAdmits.interp hGT q hq f hf _ _ _ _ _ _ hl)
@@ -130,7 +151,7 @@ variable [KeepsAdmitted O P] (hO : O.Sound)
 include hO
 
 /-- Evaluation, with any answers that agree with determination, gives values as `Ask.checked` asks. -/
-theorem collsOk_checked {F : Id → Bool} (hF : QaProg F P) (hB : InvsBool O P) {qa : Question → Bool}
+theorem collsOk_checked {F : Id → Bool} (hF : QaProg F P) (hB : AllInvsBool O P) {qa : Question → Bool}
     (hqa : O.ConsistentC qa) : CollsOk (.checked O P) (O.withAnswers qa) P := by
   have hC := KeepsAdmitted.collsWith (P := P) hqa
   refine
@@ -174,67 +195,73 @@ theorem collsOk_checked {F : Id → Bool} (hF : QaProg F P) (hB : InvsBool O P) 
   rwa [← he] at this
 
 omit [KeepsAdmitted O P] hO in
-theorem tcvl_of_types_settled {A : Ask} {tys : List TypeBinding} {E : Env} {ok : Expr → Bool} {S : List Id} :
+theorem tcvl_of_types_settled {A : Ask} {tys : List TypeBinding} {E : Env} {ok : Expr → Bool} {S : List Id}
+    {Q : Ty → Prop} :
     ∀ {vs : List Value} {ts : List Ty},
       List.Forall₂ (fun v t => O.has_type P E v t = true) vs ts → HasTysOk (pSs P) ts = true →
-      settledTys ok S ts = true →
-      (∀ a ∈ vs, ∀ t, HasTyOk (pSs P) t = true → settledTy ok S t = true →
+      settledTys ok S ts = true → (∀ t ∈ ts, Q t) →
+      (∀ a ∈ vs, ∀ t, HasTyOk (pSs P) t = true → settledTy ok S t = true → Q t →
         O.has_type P E a t = true → TCVA A P (erase (Intended.resolveT tys t)) a) →
       TCVLA A P (erase_all (Intended.resolveA tys ts)) vs
-  | _, _, .nil, _, _, _ => by rw [Intended.resolveA]; exact .nil
-  | _, _, .cons h t, hok, hs, ih => by
+  | _, _, .nil, _, _, _, _ => by rw [Intended.resolveA]; exact .nil
+  | _, _, .cons h t, hok, hs, hq, ih => by
     simp only [HasTysOk, Bool.and_eq_true] at hok
     simp only [settledTys, Bool.and_eq_true] at hs
     rw [Intended.resolveA]
-    exact .cons (ih _ List.mem_cons_self _ hok.1 hs.1 h)
-      (tcvl_of_types_settled t hok.2 hs.2 fun a ha => ih a (List.mem_cons_of_mem _ ha))
+    exact .cons (ih _ List.mem_cons_self _ hok.1 hs.1 (hq _ List.mem_cons_self) h)
+      (tcvl_of_types_settled t hok.2 hs.2 (fun u hu => hq u (List.mem_cons_of_mem _ hu))
+        fun a ha => ih a (List.mem_cons_of_mem _ ha))
 
 omit [KeepsAdmitted O P] hO in
-theorem tcvl_of_sigma_settled {A : Ask} {tys : List TypeBinding} {B0 : Ty} {ok : Expr → Bool} {S : List Id} :
+theorem tcvl_of_sigma_settled {A : Ask} {tys : List TypeBinding} {B0 : Ty} {ok : Expr → Bool} {S : List Id}
+    {Q : Ty → Prop} :
     ∀ {E : Env} {vs : List Value} {ps : List Param}, env_types E = tys →
       Lowered.SigmaTyped O P E vs ps B0 → HasPsOk (pSs P) ps = true → HasTyOk (pSs P) B0 = true →
-      settledPs ok S ps = true → settledTy ok S B0 = true →
+      settledPs ok S ps = true → settledTy ok S B0 = true → (∀ t ∈ param_types ps, Q t) → Q B0 →
       (∀ a ∈ vs, ∀ E' t, env_types E' = tys → HasTyOk (pSs P) t = true → settledTy ok S t = true →
-        O.has_type P E' a t = true → TCVA A P (erase (Intended.resolveT tys t)) a) →
+        Q t → O.has_type P E' a t = true → TCVA A P (erase (Intended.resolveT tys t)) a) →
       TCVLA A P (append_types (erase_params (Intended.resolveP tys ps))
         [erase (Intended.resolveT tys B0)]) vs
-  | E, [v], [], he, h, _, hto, _, hs, ih => by
+  | E, [v], [], he, h, _, hto, _, hs, _, hqo, ih => by
     rw [Intended.resolveP]
-    exact .cons (ih v List.mem_cons_self E B0 he hto hs h) .nil
-  | E, v :: vs, .Param x t :: ps, he, h, hps, hto, hsp, hs, ih => by
+    exact .cons (ih v List.mem_cons_self E B0 he hto hs hqo h) .nil
+  | E, v :: vs, .Param x t :: ps, he, h, hps, hto, hsp, hs, hq, hqo, ih => by
     simp only [Lowered.SigmaTyped] at h
     simp only [HasPsOk, Bool.and_eq_true] at hps
     simp only [settledPs, Bool.and_eq_true] at hsp
     rw [Intended.resolveP]
-    exact .cons (ih v List.mem_cons_self E t he hps.1 hsp.1 h.1)
-      (tcvl_of_sigma_settled (by rw [env_types_bind, he]) h.2 hps.2 hto hsp.2 hs
+    exact .cons (ih v List.mem_cons_self E t he hps.1 hsp.1 (hq t (by simp [param_types])) h.1)
+      (tcvl_of_sigma_settled (by cases E; simpa [env_bind, env_types] using he) h.2 hps.2 hto hsp.2 hs
+        (fun u hu => hq u (by simp only [param_types]; exact List.mem_cons_of_mem _ hu)) hqo
         fun a ha => ih a (List.mem_cons_of_mem _ ha))
-  | _, [], [], _, h, _, _, _, _, _ | _, _ :: _ :: _, [], _, h, _, _, _, _, _
-  | _, [], .Param _ _ :: _, _, h, _, _, _, _, _ => by simp [Lowered.SigmaTyped] at h
+  | _, [], [], _, h, _, _, _, _, _, _, _ | _, _ :: _ :: _, [], _, h, _, _, _, _, _, _, _
+  | _, [], .Param _ _ :: _, _, h, _, _, _, _, _, _, _ => by simp [Lowered.SigmaTyped] at h
 
 omit [KeepsAdmitted O P] hO in
 theorem tcvl_of_params_settled {A : Ask} {tenv : List TypeBinding} {σ : List (Id × Ty)} {ok : Expr → Bool}
-    {S : List Id} (hag : TyAgree σ tenv) :
+    {S : List Id} (hag : TyAgree σ tenv) {Q : Ty → Prop} :
     ∀ {E : Env} {vs : List Value} {ps : List Param}, env_types E = tenv →
       Lowered.ParamsTyped O P E vs ps → HasPsOk (pSs P) ps = true → settledPs ok S ps = true →
+      (∀ t ∈ param_types ps, Q t) →
       (∀ a ∈ vs, ∀ E' t, env_types E' = tenv → HasTyOk (pSs P) t = true → settledTy ok S t = true →
-        O.has_type P E' a t = true → TCVA A P (erase (Intended.resolveT tenv t)) a) →
+        Q t → O.has_type P E' a t = true → TCVA A P (erase (Intended.resolveT tenv t)) a) →
       TCVLA A P (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) vs
-  | _, [], [], _, _, _, _, _ => by simp [param_types]; exact .nil
-  | E, v :: vs, .Param x t :: ps, he, h, hps, hsp, ih => by
+  | _, [], [], _, _, _, _, _, _ => by simp [param_types]; exact .nil
+  | E, v :: vs, .Param x t :: ps, he, h, hps, hsp, hq, ih => by
     simp only [Lowered.ParamsTyped] at h
     simp only [HasPsOk, Bool.and_eq_true] at hps
     simp only [settledPs, Bool.and_eq_true] at hsp
+    have := ih v List.mem_cons_self E t he hps.1 hsp.1 (hq t (by simp [param_types])) h.1
     simp only [param_types, List.map_cons, erase_all]
-    have := ih v List.mem_cons_self E t he hps.1 hsp.1 h.1
     rw [tyAgree_erase hag t] at this
-    exact .cons this (tcvl_of_params_settled hag (by rw [env_types_bind, he]) h.2 hps.2 hsp.2
+    exact .cons this (tcvl_of_params_settled hag (by cases E; simpa [env_bind, env_types] using he) h.2 hps.2 hsp.2
+      (fun u hu => hq u (by simp only [param_types]; exact List.mem_cons_of_mem _ hu))
       fun a ha => ih a (List.mem_cons_of_mem _ ha))
-  | _, [], _ :: _, _, h, _, _, _ | _, _ :: _, [], _, h, _, _, _ => by simp [Lowered.ParamsTyped] at h
+  | _, [], _ :: _, _, h, _, _, _, _ | _, _ :: _, [], _, h, _, _, _, _ => by simp [Lowered.ParamsTyped] at h
 
 omit [KeepsAdmitted O P] in
 /-- What Inox finds to satisfy its invariant does without the guard. -/
-theorem invAt_of_holds (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : InvsBool O P)
+theorem invAt_of_holds (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : AllInvsBool O P)
     {s k f : Id} {tparams : List Id} {eqf : Option Id} {args : List Ty} {tenv : List TypeBinding}
     {v : Value} (hs : lookup_sort (pSs P) s = .Ok (.Sort k tparams (some f) eqf))
     (h : O.invariant_holds P f args tenv v = true) :
@@ -248,13 +275,24 @@ theorem invAt_of_holds (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB
   subst hv
   exact ⟨n, call_false_of_with hr⟩
 
+omit hO in
+theorem hasTyEnv_bind {ss : List ADTSort} {tys : List TypeBinding} (h : HasTyEnv ss tys) :
+    ∀ (tparams : List Id) (args : List Ty), HasTysOk ss args = true →
+      HasTyEnv ss (bind_types tparams args tys)
+  | [], _, _ => by simp only [bind_types]; exact .nil
+  | _ :: _, [], _ => by simp only [bind_types]; exact .nil
+  | _ :: tparams, a :: args, ha => by
+    simp only [HasTysOk, Bool.and_eq_true] at ha
+    simp only [bind_types]
+    exact .cons ha.1 h (hasTyEnv_bind h tparams args ha.2)
+
 /-- **The values of types without function values hold data that satisfies its invariants.** -/
-theorem checked_of_typed_sz (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : InvsBool O P)
+theorem checked_of_typed_sz (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : AllInvsBool O P)
     {ok : Expr → Bool} {S : List Id} (hP : SettledProg O P ok S) (hFs : HasTyFields P) :
     ∀ n (v : Value), sizeOf v < n → ∀ m (E : Env) (T : Ty),
       sizeOf (env_types E) + sizeOf T < m → HasTyEnv (pSs P) (env_types E) →
       SettledEnv ok S (env_types E) → HasTyOk (pSs P) T = true → settledTy ok S T = true →
-      O.has_type P E v T = true →
+      EqCov P (erase (Intended.resolveT (env_types E) T)) → O.has_type P E v T = true →
         TCVA (.checked O P) P (erase (Intended.resolveT (env_types E) T)) v := by
   have hRA := Intended.soundRest_resolve_all_eq hO.toSoundRest
   intro n
@@ -264,13 +302,15 @@ theorem checked_of_typed_sz (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P
   intro v hv m
   have IH : ∀ a, sizeOf a < sizeOf v → ∀ E T, HasTyEnv (pSs P) (env_types E) →
       SettledEnv ok S (env_types E) → HasTyOk (pSs P) T = true → settledTy ok S T = true →
+      EqCov P (erase (Intended.resolveT (env_types E) T)) →
       O.has_type P E a T = true → TCVA (.checked O P) P (erase (Intended.resolveT (env_types E) T)) a :=
-    fun a ha E T hE hS hK hs h => ihn a (by omega) _ E T (Nat.lt_succ_self _) hE hS hK hs h
+    fun a ha E T hE hS hK hs hQ h => ihn a (by omega) _ E T (Nat.lt_succ_self _) hE hS hK hs hQ h
   induction m with
   | zero => intro E T h; omega
   | succ m ihm =>
-  intro E T hm hE hS hK hs h
-  have h0 := tcv_of_has_type (tys := env_types E) (vars := env_vars E) hO hT hFs hE hK (by cases E; exact h)
+  intro E T hm hE hS hK hs hQ h
+  have h0 := tcv_of_has_type (tys := env_types E) (vars := env_vars E) hO hT hFs hE hK hQ
+    (by cases E; exact h)
   cases T with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType
   | BVType _ _ | FPType _ _ =>
@@ -289,75 +329,79 @@ theorem checked_of_typed_sz (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P
     | some b =>
       obtain ⟨y, u, uenv⟩ := b
       rw [Inox.Lowered.has_type_tparam_bound hO hT hl] at h
-      rw [resolveT_tp_some hl]
+      rw [resolveT_tp_some hl] at hQ ⊢
       obtain ⟨hu, hue⟩ := hasTyEnv_lookup hE hl
       obtain ⟨hu', hue'⟩ := settledEnv_lookup hS hl
       have hz := lookup_type_size2 hl
       exact ihm (.Env uenv []) u (by show sizeOf uenv + sizeOf u < m; simp at hm; omega) hue hue' hu
-        hu' h
+        hu' hQ h
   | RefinementType y u p =>
     have h' := ((Inox.Lowered.has_type_ref hO hT).mp h).1
     simp only [HasTyOk] at hK
     simp only [settledTy, Bool.and_eq_true] at hs
-    rw [Intended.resolveT]
-    simp only [erase]
-    exact ihm E u (by simp at hm; omega) hE hS hK hs.1 h'
+    rw [Intended.resolveT] at hQ ⊢
+    simp only [erase] at hQ ⊢
+    exact ihm E u (by simp at hm; omega) hE hS hK hs.1 hQ h'
   | TupleType ts =>
     obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hT).mp h
     simp only [HasTyOk] at hK
     simp only [settledTy] at hs
-    rw [Intended.resolveT]
-    simp only [erase]
-    exact .tuple (tcvl_of_types_settled hvs hK hs fun a ha t ht hs h => IH a
-      (by have := List.sizeOf_lt_of_mem ha; simp; omega) E t hE hS ht hs h)
+    rw [Intended.resolveT] at hQ ⊢
+    simp only [erase] at hQ ⊢
+    exact .tuple (tcvl_of_types_settled (Q := fun t => EqCov P (erase (Intended.resolveT (env_types E) t)))
+      hvs hK hs (fun t ht => hQ.tuple _ (erase_resolve_mem ht)) fun a ha t ht hs hq h => IH a
+      (by have := List.sizeOf_lt_of_mem ha; simp; omega) E t hE hS ht hs hq h)
   | SetType u =>
     obtain ⟨b, xs, rfl, hb, hxs, -⟩ := (Inox.Lowered.has_type_set hO hT).mp h
     simp only [HasTyOk] at hK
     simp only [settledTy] at hs
-    rw [Intended.resolveT] at h0 ⊢
-    simp only [erase] at h0 ⊢
+    rw [Intended.resolveT] at h0 hQ ⊢
+    simp only [erase] at h0 hQ ⊢
     cases h0 with
     | base h => simp [baseV] at h
     | set h hok =>
       rename_i hA
       exact .set (hA := ⟨hA.out, fun _ _ e => by cases e⟩) (tcve_iff.mpr fun x hx => IH x
-        (by have := List.sizeOf_lt_of_mem hx; simp; omega) E u hE hS hK hs (hxs x hx)) hok
+        (by have := List.sizeOf_lt_of_mem hx; simp; omega) E u hE hS hK hs hQ.set (hxs x hx)) hok
   | BagType u =>
     obtain ⟨b, xs, rfl, hb, hxs, -⟩ := (Inox.Lowered.has_type_bag hO hT).mp h
     simp only [HasTyOk, Bool.and_eq_true] at hK
     simp only [settledTy] at hs
-    rw [Intended.resolveT] at h0 ⊢
-    simp only [erase] at h0 ⊢
+    rw [Intended.resolveT] at h0 hQ ⊢
+    simp only [erase] at h0 hQ ⊢
     cases h0 with
     | base h => simp [baseV] at h
     | bag h ht =>
       rename_i hA
       exact .bag (hA := ⟨hA.out, fun _ _ e => by cases e⟩) (tcvba_iff.mpr fun x k hx => IH x
-        (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) E u hE hS hK.1 hs
+        (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) E u hE hS hK.1 hs hQ.bag
           (hxs x k hx).2) ht
   | MapType u w =>
     obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, -⟩ := (Inox.Lowered.has_type_map hO hT).mp h
     simp only [HasTyOk, Bool.and_eq_true] at hK
     simp only [settledTy, Bool.and_eq_true] at hs
-    rw [Intended.resolveT] at h0 ⊢
-    simp only [erase] at h0 ⊢
+    rw [Intended.resolveT] at h0 hQ ⊢
+    simp only [erase] at h0 hQ ⊢
     cases h0 with
     | base h => simp [baseV] at h
     | map h hd' hok =>
       rename_i hA
       exact .map (hA := ⟨hA.out, fun _ _ e => by cases e⟩) (tcvm_iff.mpr fun a c hx => ⟨IH a
-        (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) E u hE hS hK.1 hs.1
+        (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) E u hE hS hK.1 hs.1 hQ.mapK
           (hxs a c hx).1,
-        IH c (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) E w hE hS hK.2 hs.2
-          (hxs a c hx).2⟩) (IH d (by simp) E w hE hS hK.2 hs.2 hd) hok
+        IH c (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) E w hE hS hK.2 hs.2 hQ.mapV
+          (hxs a c hx).2⟩) (IH d (by simp) E w hE hS hK.2 hs.2 hQ.mapV hd) hok
   | «SigmaType» ps B0 =>
     obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_sigma hO hT).mp h
     simp only [HasTyOk, Bool.and_eq_true] at hK
     simp only [settledTy, Bool.and_eq_true] at hs
-    rw [Intended.resolveT]
-    simp only [erase]
-    exact .tuple (tcvl_of_sigma_settled rfl hvs hK.1 hK.2 hs.1 hs.2 fun a ha E' t he ht hs' h => by
-      have := IH a (by have := List.sizeOf_lt_of_mem ha; simp; omega) E' t (he ▸ hE) (he ▸ hS) ht hs' h
+    rw [Intended.resolveT] at hQ ⊢
+    simp only [erase] at hQ ⊢
+    exact .tuple (tcvl_of_sigma_settled (Q := fun t => EqCov P (erase (Intended.resolveT (env_types E) t)))
+      rfl hvs hK.1 hK.2 hs.1 hs.2 (fun t ht => hQ.tuple _ (erase_resolve_mem_params ht))
+      (hQ.tuple _ (mem_append_types_right List.mem_cons_self _)) fun a ha E' t he ht hs' hq h => by
+      have := IH a (by have := List.sizeOf_lt_of_mem ha; simp; omega) E' t (he ▸ hE) (he ▸ hS) ht hs'
+        (he ▸ hq) h
       rwa [he] at this)
   | «ADTType» s args =>
     have hiv := fun {k tparams f eqf} hs h =>
@@ -370,8 +414,8 @@ theorem checked_of_typed_sz (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P
       (Inox.Lowered.has_type_adt hO hT).mp h
     simp only [HasTyOk, Bool.and_eq_true] at hK
     simp only [settledTy, Bool.and_eq_true] at hs
-    rw [Intended.resolveT] at h0 ⊢
-    simp only [erase] at h0 ⊢
+    rw [Intended.resolveT] at h0 hQ ⊢
+    simp only [erase] at h0 hQ ⊢
     have hInv : InvAt O (.Program fs cs ss is fe ft) s tps (.ADTV c tps vs) := by
       intro k tp f eqf hk'
       have := hk.symm.trans hk'
@@ -389,43 +433,54 @@ theorem checked_of_typed_sz (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P
         simp only [ctorTys, pCs, pSs, hc, hk, beq_self_eq_true, Bool.true_and] at hct
         split at hct
         · cases hct
-          exact tcvl_of_params_settled (tyAgree_bind_resolve (env_types E) tparams args) rfl hp
-            (hFs c c0 s fields hc) (hfl _ _ _ _ hs.1 hc) fun a ha E' t he ht hs' h => by
+          have hag := tyAgree_bind_resolve (env_types E) tparams args
+          exact tcvl_of_params_settled (Q := fun t => EqCov (.Program fs cs ss is fe ft)
+              (erase (Intended.resolveT (bind_types tparams args (env_types E)) t))) hag rfl hp
+            (hFs c c0 s fields hc) (hfl _ _ _ _ hs.1 hc)
+            (fun t ht => by
+              rw [tyAgree_erase hag t]
+              exact hQ.fields hFs' _ (erase_mem_erase_all (List.mem_map_of_mem ht)))
+            fun a ha E' t he ht hs' hq h => by
               have := IH a (by have := List.sizeOf_lt_of_mem ha; simp; omega) E' t
                 (by rw [he]; exact hasTyEnv_bind hE tparams args hK.2)
-                (by rw [he]; exact settledEnv_bind hS tparams args hs.2) ht hs' h
+                (by rw [he]; exact settledEnv_bind hS tparams args hs.2) ht hs' (by rw [he]; exact hq) h
               rwa [he] at this
         · cases hct
       · intro s' args' e; cases e; exact hInv
 
 /-- `checked_of_typed_sz`, of any value: a value with a type without function values is as
 `Ask.checked` asks, so the data in it satisfies its invariants. -/
-theorem checked_of_typed (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : InvsBool O P)
+theorem checked_of_typed (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : AllInvsBool O P)
     {ok : Expr → Bool} {S : List Id} (hP : SettledProg O P ok S) (hFs : HasTyFields P) {E : Env} {T : Ty}
     {v : Value} (hE : HasTyEnv (pSs P) (env_types E)) (hS : SettledEnv ok S (env_types E))
-    (hK : HasTyOk (pSs P) T = true) (hs : settledTy ok S T = true) (h : O.has_type P E v T = true) :
+    (hK : HasTyOk (pSs P) T = true) (hs : settledTy ok S T = true)
+    (hQ : EqCov P (erase (Intended.resolveT (env_types E) T))) (h : O.has_type P E v T = true) :
     TCVA (.checked O P) P (erase (Intended.resolveT (env_types E) T)) v :=
-  checked_of_typed_sz hO hT hF hB hP hFs _ v (Nat.lt_succ_self _) _ E T (Nat.lt_succ_self _) hE hS hK hs h
+  checked_of_typed_sz hO hT hF hB hP hFs _ v (Nat.lt_succ_self _) _ E T (Nat.lt_succ_self _) hE hS hK hs
+    hQ h
 
 /-- Values are as `Ask.checked` asks at types without function values that Inox finds them to have,
 with any answers that agree with determination. -/
-theorem checkedL_of_open (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : InvsBool O P)
+theorem checkedL_of_open (hT : O.Answered) {F : Id → Bool} (hF : QaProg F P) (hB : AllInvsBool O P)
     {ok : Expr → Bool} {S : List Id} (hP : SettledProg O P ok S) (hFs : HasTyFields P) :
     ∀ {Ts : List Ty} {vs : List Value}, HasTysOk (pSs P) Ts = true → settledTys ok S Ts = true →
+      (∀ T ∈ Ts, EqCov P (erase T)) →
       openAns O (.have_types P (.Env [] []) vs Ts) = true → TCVLA (.checked O P) P (erase_all Ts) vs
-  | [], [], _, _, _ => .nil
-  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by
+  | [], [], _, _, _, _ => .nil
+  | [], _ :: _, _, _, _, h | _ :: _, [], _, _, _, h => by
     have := open_types hT h; simp [Oracle.rhsWith] at this
-  | T :: Ts, v :: vs, hK, hs, h => by
+  | T :: Ts, v :: vs, hK, hs, hQ, h => by
     have h := open_types hT h
     simp only [Oracle.rhsWith, Bool.and_eq_true] at h
     simp only [HasTysOk, Bool.and_eq_true] at hK
     simp only [settledTys, Bool.and_eq_true] at hs
     have h1 := settled_type (E := .Env [] []) hT hP .nil hs.1 h.1
     have h2 := checked_of_typed hO hT hF hB hP hFs (E := .Env [] []) .nil .nil hK.1 hs.1
+      (by rw [env_types, Inox.QEquiv.resolveT_nil]; exact hQ T List.mem_cons_self)
       (hT.consistentC.2 _ _ h1)
     rw [env_types, Inox.QEquiv.resolveT_nil] at h2
-    exact .cons h2 (checkedL_of_open hT hF hB hP hFs hK.2 hs.2 h.2)
+    exact .cons h2 (checkedL_of_open hT hF hB hP hFs hK.2 hs.2
+      (fun U hU => hQ U (List.mem_cons_of_mem _ hU)) h.2)
 
 /-- **Function values that return data with invariants have their types.** Inox gives the values
 that hold data that satisfies its invariants the types of `ok n`, where the types that the results of
@@ -434,12 +489,12 @@ without function values, and their data has no fields of refined types. The hypo
 applications terminate, where functions are total, and that function values give the same results for
 the same arguments. -/
 theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : Id → Bool}
-    (hF : QaProg F P) (hB : InvsBool O P) (hI : InvStable O P) {okp : Expr → Bool} {S : List Id}
+    (hF : QaProg F P) (hB : AllInvsBool O P) (hI : InvStable O P) {okp : Expr → Bool} {S : List Id}
     (hP : SettledProg O P okp S) (hFs : HasTyFields P) {ok : Nat → Ty → Prop} (hR : Ranked P ok)
     (hdata : ∀ n s tps c c' fs, ok n (.ADTType s tps) →
       lookup_ctor (pCs P) c = .Ok (.Constructor c' s fs) → Inox.Quotient.simpleA (param_types fs) = true)
     (hargs : ∀ n Ts U, ok n (.FunctionType Ts U) →
-      HasTysOk (pSs P) Ts = true ∧ settledTys okp S Ts = true)
+      HasTysOk (pSs P) Ts = true ∧ settledTys okp S Ts = true ∧ ∀ T ∈ Ts, EqCov P (erase T))
     (hfn : ∀ n Ts U f, ok n (.FunctionType Ts U) → TCVA (.checked O P) P (.FunctionType Ts U) f →
       O.DetC QEquiv.SQ (.function_terminates P (.Env [] []) f Ts) true ∧
         O.DetC QEquiv.SQ (.congruent P f) true)
@@ -448,8 +503,9 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : I
   refine typed_of_ranked (A := .checked O P) (ok := fun n T => ok n T ∧ erase T = T) hO hT
     (fun qa hq => collsOk_checked hO hF hB hq)
     ⟨fun n => ⟨fun hk T hm => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk hF T hm => ?_⟩,
-      fun hk => ?_⟩ (fun Ts U f h => tcva_ask (checked_admitted h)) (fun n T v hk h ha hN => ?_)
-    (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h hE
+      fun hk => ?_⟩ descends_true (fun Ts U f h _ => admitted_of_tcv_checked hAC (checked_admitted h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun n T v hk h _ ha hN => ?_)
+    (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h trivial hE
   · have := hk.2
     simp only [erase, Ty.TupleType.injEq] at this
     exact ⟨(hR.parts n).tuple hk.1 T hm, erase_mem this hm⟩
@@ -482,8 +538,8 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : I
         exact ⟨m, .BoolV true, by simp [call_with_of_false hO hF hf hm, value_holds_with]⟩
       | _ => trivial
     · exact ask_typed_of_admitted (fun s tps e => absurd ⟨s, tps, e⟩ hA) hN ha.1
-  · obtain ⟨h1, h2⟩ := hargs n Ts U hk.1
-    have := checkedL_of_open hO hT hF hB hP hFs h1 h2 (openAns_of hq hv)
+  · obtain ⟨h1, h2, h3⟩ := hargs n Ts U hk.1
+    have := checkedL_of_open hO hT hF hB hP hFs h1 h2 h3 (openAns_of hq hv)
     have he := hk.2
     simp only [erase, Ty.FunctionType.injEq] at he
     rwa [he.1] at this
@@ -492,10 +548,11 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : I
 where the types are such that evaluation tells apart what isn't the same (`SameTyW`), as first-order
 types are, with invariants or without. -/
 theorem congruent_of_settled (hT : O.TypingWF P) {F : Id → Bool} (hF : QaProg F P)
-    (hB : InvsBool O P) {okp : Expr → Bool} {S : List Id} (hP : SettledProg O P okp S)
+    (hB : AllInvsBool O P) {okp : Expr → Bool} {S : List Id} (hP : SettledProg O P okp S)
     (hFs : HasTyFields P) {Ts : List Ty} {U : Ty} {f : Value}
     (hf : TCV O P (.FunctionType Ts U) f)
     (hK : HasTysOk (pSs P) Ts = true) (hs : settledTys okp S Ts = true)
+    (hQ : ∀ T ∈ Ts, EqCov P (erase T))
     (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTyW False True (.admitted O P) (O.withAnswers qa) P T)
     (hU : ∀ qa, O.ConsistentC qa →
       SameTyW True (∀ T ∈ Ts, FoTy P T) (.admitted O P) (O.withAnswers qa) P U) :
@@ -504,14 +561,14 @@ theorem congruent_of_settled (hT : O.TypingWF P) {F : Id → Bool} (hF : QaProg 
   simp only [erase, Ty.FunctionType.injEq] at he
   refine hT.true_detC (.congruent P f) (by simp [Question.IsExt]) (congruent_of_tcv hO hT hf hTs hU
     fun xs hx => ?_)
-  have := checkedL_of_open hO hT.toAnswered hF hB hP hFs hK hs hx
+  have := checkedL_of_open hO hT.toAnswered hF hB hP hFs hK hs hQ hx
   rw [he.1] at this
   exact checkedL_admitted this
 
 /-- **Evaluation gives data that satisfies its invariants**, at any depth, in environments of such
 data. -/
 theorem eval_checked [EvalAdmits (.admitted O P) P] {F : Id → Bool} (hF : QaProg F P)
-    (hB : InvsBool O P) {qa : Question → Bool} (hqa : O.ConsistentC qa)
+    (hB : AllInvsBool O P) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hL : LamsOk (.admitted O P) P GT σ Γ e)
     {tys : List TypeBinding} {vs : List Binding} (hE : CtxVA (.checked O P) P Γ vs)
