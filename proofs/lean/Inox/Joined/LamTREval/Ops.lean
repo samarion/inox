@@ -36,41 +36,41 @@ theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT 
     (hp : evalPart e = 0) (hs : sizeOf e < s + 1) : StepAt Ws O P l n GT σ Q I e := by
   intro Γ T tys vs1 vs2 hok hE hG1 hG2 hag htys hB hQ hI v hv
   have IH : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
-      partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
+      (partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a && mergeKeysOk (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ a) = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
     fun a U ha hoka => ih a ha.1 Γ U tys vs1 vs2 hoka hE hG1 hG2 hag htys
       ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (ha.2.1 x hx),
         fun x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩⟩ ha.2.2 hI
   have IHL : ∀ es : List Expr, (sizeOf es < s ∧ (∀ x, occurs_free_exprs x es = true →
-      occurs_free x e = true) ∧ partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
+      occurs_free x e = true) ∧ (partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es && mergeKeysOkL (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ es) = true) → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
     fun es hes a ha U hU => IH a U ⟨by have := List.sizeOf_lt_of_mem ha; omega,
-      fun x hx => hes.2.1 x (occurs_free_exprs_of_mem hx ha), partsOkL_mem hes.2.2 ha⟩ hU
+      fun x hx => hes.2.1 x (occurs_free_exprs_of_mem hx ha), partsMergeL_mem hes.2.2 ha⟩ hU
   -- the values of the operands, with what the leaf relation asks of them
   have IHG : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
-      partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
+      (partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a && mergeKeysOk (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ a) = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRasked Ws P l (erase U))
         (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
     fun a U ha hoka => er_with (IH a U ha hoka)
-      (fun _ hv => hS.asks hoka ha.2.2 hI (.inl rfl) hG1
+      (fun _ hv => hS.asks hoka (Bool.and_eq_true_iff.mp ha.2.2).1 hI (.inl rfl) hG1
         ⟨fun L h x hx => (hB.out L h).1 x (ha.2.1 x hx)⟩ hag htys hv)
-      (fun _ _ hv => hS.asks hoka ha.2.2 hI (.inr rfl) hG2
+      (fun _ _ hv => hS.asks hoka (Bool.and_eq_true_iff.mp ha.2.2).1 hI (.inr rfl) hG2
         ⟨fun L h x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩ hag htys hv)
   have IHLG : ∀ (es : List Expr) (Ts : List Ty), (sizeOf es < s ∧ (∀ x,
       occurs_free_exprs x es = true → occurs_free x e = true) ∧
-      partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) →
+      (partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es && mergeKeysOkL (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ es) = true) →
       tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
       ER (TRLasked Ws P l (erase_all Ts))
         (eval_list O P true n (.Env tys vs1) es) (fun m => eval_list O P true m (.Env tys vs2) es) :=
     fun es Ts hes hT => er_with (er_tlist hT (IHL es hes))
       (fun _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inl rfl) hG1 ⟨fun L h x hx =>
+        hS.asks hU (partsOkL_mem (Bool.and_eq_true_iff.mp hes.2.2).1 ha) hI (.inl rfl) hG1 ⟨fun L h x hx =>
           (hB.out L h).1 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
       (fun _ _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inr rfl) hG2 ⟨fun L h x hx =>
+        hS.asks hU (partsOkL_mem (Bool.and_eq_true_iff.mp hes.2.2).1 ha) hI (.inr rfl) hG2 ⟨fun L h x hx =>
           (hB.out L h).2 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
   cases e <;> (first | (cases hp; done) | skip) <;> (simp at hs) <;> simp only [tcE] at hok <;>
-    simp only [partsOk, Bool.and_eq_true] at hQ
+    simp only [partsOk, mergeKeysOk, Bool.and_eq_true] at hQ
   case IntegerLiteral i =>
     cases hok; rw [eval] at hv; cases hv
     exact ⟨0, _, .base rfl, fun m _ => by dsimp only; rw [eval]⟩
@@ -104,7 +104,7 @@ theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT 
           (leafEnv_cons hG1 y hw1) (leafEnv_cons hG2 y hw2) hag htys
           ⟨fun L h => ⟨.cons (fun x hxy hx => (hB.out L h).1 x (by simp [occurs_free, hxy, hx])) U w,
             .cons (fun x hxy hx => (hB.out L h).2 x (by simp [occurs_free, hxy, hx])) U w'⟩⟩
-          (by have := hQ.2; rwa [hU] at this) (hS.icons y U w w' hI) v hv
+          (by have h1 := hQ.1.2; have h2 := hQ.2.2; rw [hU] at h1 h2; exact Bool.and_eq_true_iff.mpr ⟨h1, h2⟩) (hS.icons y U w w' hI) v hv
         exact ⟨N2, v', hvv, fun m hm h1 => by
           dsimp only at h1 ⊢; rw [eval, h1]; simp only [env_bind]; exact h2 m hm⟩
       all_goals cases hv
@@ -121,7 +121,7 @@ theorem stepAt_ops {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT 
         -- the branch taken, given that it type checks at `T`
         have br : ∀ (x : Expr) (hx : sizeOf x < s ∧ (∀ y, occurs_free y x = true →
             occurs_free y (.IfExpr c t f) = true) ∧
-            partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ x = true), tcE (pCs P) (pSs P) GT σ Γ x = some T →
+            (partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ x && mergeKeysOk (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ x) = true), tcE (pCs P) (pSs P) GT σ Γ x = some T →
             eval O P true n (.Env tys vs1) x = .Ok v →
             (∀ m w, eval O P true m (.Env tys vs2) x = .Ok w →
               eval_bool O P true m (.Env tys vs2) c = .Ok b →

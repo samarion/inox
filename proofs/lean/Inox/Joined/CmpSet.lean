@@ -84,7 +84,7 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
     have hd := tr_cf hd hT.2.2
     exact canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ =>
       trm_cf h hT.1 hT.2.2 κ hd (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))⟩
-  | _, _, _, _, .mapS (xs := xs) (ys := ys) _ _ h hd hok, hT, hc => by
+  | _, _, _, _, .mapS (xs := xs) (ys := ys) _ _ _ h hd hok, hT, hc => by
     have hT := hT.step; simp only [CmpStep] at hT
     have hk : ∀ x ∈ xs, cfV (entryKey x) := fun x hx =>
       cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trc_valMap (h (eqKey (entryKey x)))) x
@@ -211,7 +211,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
   | _, _, _, _, .bag (hsd := _) h => by simp only [contains_function]; exact trb_contains_function h
   | _, _, _, _, .map h hd _ => by
     simp only [contains_function]; rw [trm_contains_function h, tr_contains_function hd]
-  | _, _, _, _, .mapS (xs := xs) (ys := ys) hK _ h hd _ => by
+  | _, _, _, _, .mapS (xs := xs) (ys := ys) hK _ _ h hd _ => by
     simp only [contains_function]
     have hd := tr_contains_function hd
     -- the entries of each class of keys are related, given the defaults

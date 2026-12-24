@@ -28,18 +28,6 @@ whose types of keys are these (`Sig.keyTy`, `KeysOk`) meets what the base asks o
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing
 
-/-- The types of the keys of the signature are those of `keyTyOk`. -/
-def KeysOk (S : Sig) : Prop := ∀ Te k t, S.keyTy Te k t ↔ keyTyOk k t = true
-
-theorem isBaseTy_eq {u t : Ty} (h : isBaseTy u t = true) : t = u := by
-  unfold isBaseTy at h
-  split at h <;> first | rfl | cases h |
-    (simp only [Bool.and_eq_true, beq_iff_eq] at h; obtain ⟨rfl, rfl⟩ := h; rfl)
-
-theorem isBaseTy_self {k : Kind} {u : Ty} (h : keyTyOf k = some u) : isBaseTy u u = true := by
-  unfold keyTyOf at h
-  split at h <;> cases h <;> simp [isBaseTy]
-
 mutual
 theorem keyInfTy_countless : ∀ {t : Ty}, keyInfTy t = true → countless t = true
   | .IntegerType, _ | .RealType, _ | .StringType, _ => rfl
@@ -59,98 +47,6 @@ theorem keyInfTys_countless : ∀ {ts : List Ty}, keyInfTys ts = true → countl
     simp only [keyInfTys, countlessAny, Bool.or_eq_true] at h ⊢
     exact h.imp keyInfTy_countless keyInfTys_countless
 end
-
-mutual
-theorem keyInfTy_erase : ∀ {t : Ty}, keyInfTy t = true → keyInfTy (erase t) = true
-  | .IntegerType, _ | .RealType, _ | .StringType, _ => rfl
-  | .RefinementType _ t _, h => by simp only [keyInfTy, erase] at h ⊢; exact keyInfTy_erase h
-  | .TupleType ts, h => by simp only [keyInfTy, erase] at h ⊢; exact keyInfTys_erase h
-  | .SetType t, h => by simp only [keyInfTy, erase] at h ⊢; exact keyInfTy_erase h
-  | .MapType k v, h => by
-    simp only [keyInfTy, erase, Bool.or_eq_true] at h ⊢
-    exact h.imp keyInfTy_erase keyInfTy_erase
-  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
-  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h | .ADTType _ _, h
-  | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h | .PropType, h => by
-    simp [keyInfTy] at h
-theorem keyInfTys_erase : ∀ {ts : List Ty}, keyInfTys ts = true → keyInfTys (erase_all ts) = true
-  | [], h => by simp [keyInfTys] at h
-  | t :: ts, h => by
-    simp only [keyInfTys, erase_all, Bool.or_eq_true] at h ⊢
-    exact h.imp keyInfTy_erase keyInfTys_erase
-end
-
-section
-variable {O : Oracle} (hO : O.Sound) (tys : List TypeBinding)
-include hO
-
-mutual
-theorem keyInfTy_resolve : ∀ {t : Ty}, keyInfTy t = true → keyInfTy (O.resolve tys t) = true
-  | .IntegerType, _ | .RealType, _ | .StringType, _ => by rw [hO.resolve]; rfl
-  | .RefinementType _ t _, h => by
-    rw [hO.resolve]; simp only [keyInfTy] at h ⊢; exact keyInfTy_resolve h
-  | .TupleType ts, h => by
-    rw [hO.resolve]; simp only [keyInfTy] at h ⊢; exact keyInfTys_resolve h
-  | .SetType t, h => by rw [hO.resolve]; simp only [keyInfTy] at h ⊢; exact keyInfTy_resolve h
-  | .MapType k v, h => by
-    rw [hO.resolve]; simp only [keyInfTy, Bool.or_eq_true] at h ⊢
-    exact h.imp keyInfTy_resolve keyInfTy_resolve
-  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
-  | .RoundingModeType, h | .TypeParameter _, h | .BagType _, h | .ADTType _ _, h
-  | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h | .PropType, h => by
-    simp [keyInfTy] at h
-theorem keyInfTys_resolve : ∀ {ts : List Ty}, keyInfTys ts = true →
-    keyInfTys (O.resolve_all tys ts) = true
-  | [], h => by simp [keyInfTys] at h
-  | t :: ts, h => by
-    rw [hO.resolve_all]; simp only [keyInfTys, Bool.or_eq_true] at h ⊢
-    exact h.imp keyInfTy_resolve keyInfTys_resolve
-end
-
-/-- The base type of a type is kept by `resolve`, once erased. -/
-theorem base_resolve {u : Ty} (hu : isBaseTy u u = true) :
-    ∀ {t : Ty}, erase t = u → erase (O.resolve tys t) = u
-  | .RefinementType x t p, h => by
-    rw [hO.resolve]; simp only [erase] at h ⊢; exact base_resolve hu h
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .RoundingModeType, h | .FPType _ _, h => by
-    rw [hO.resolve]; exact h
-  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .ADTType _ _, h | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h
-  | .PropType, h => by
-    subst h; simp [erase, isBaseTy] at hu
-
-/-- The types of keys are kept by what environments make of them. -/
-theorem keyTyOk_at {k : Kind} {t : Ty} (h : keyTyOk k t = true) :
-    keyTyOk k (erase (O.resolve tys t)) = true := by
-  unfold keyTyOk at h ⊢
-  simp only [Bool.and_eq_true] at h ⊢
-  refine ⟨h.1, ?_⟩
-  replace h := h.2
-  unfold keyTyIn at h ⊢
-  split at h
-  · rename_i u hu
-    rw [erase_erase, base_resolve hO tys (isBaseTy_self hu) (isBaseTy_eq h)]
-    exact isBaseTy_self hu
-  · exact keyInfTy_erase (keyInfTy_resolve hO tys h)
-end
-
-theorem KeysOk.at {S : Sig} (hS : KeysOk S) {O : Oracle} (hO : O.Sound) (N : Names) (T0 : Nat → Ty) :
-    KeyAt O N S T0 := fun _ _ _ _ h tys _ _ =>
-  (hS _ _ _).2 (keyTyOk_at hO tys ((hS _ _ _).1 h))
-
-/-- The flat types but the floating-point numbers are the types of keys of their kinds. -/
-theorem keyTyOk_pure (κ : Kind) : ∀ {k : Ty}, FlatTy k → flatKey k = true →
-    keyTyOk (pureKind κ k) (erase k) = true
-  | _, .int, _ | _, .bool, _ => rfl
-  | _, .prim h, hk => by
-    cases h <;> simp_all [flatKey, erase, pureKind, keyTyOk, keyTyIn, fixedKind, keyTyOf, isBaseTy]
-  | _, .refine h, hk => by
-    simp only [pureKind, erase]
-    exact keyTyOk_pure κ h (by simpa only [flatKey, erase] using hk)
-
-theorem KeysOk.pure {S : Sig} (hS : KeysOk S) (T0 : Nat → Ty) : KeyPure S T0 := fun _ hk hf =>
-  (hS _ _ _).2 (keyTyOk_pure _ hk hf)
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
