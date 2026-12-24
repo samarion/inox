@@ -758,7 +758,7 @@ theorem ev_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionTy
         (ctxV_bind (Ts := erase_all _) hval (by rwa [erase_all_erase_all]) hbs)
         (.bind (by simp [erase_all_len, Inox.Typing.param_ids_length',
             Inox.QEquiv.param_types_length]) hbs fun x hx hxb =>
-          hbd x (by simp [occurs_free, hx, hxb])) hag (hQ.clo _ _ _ _ hA') hne
+          hbd x (by simp [occurs_free, hx, hxb])) hag (hA'.elim (hQ.clo _ _ _ _) (hQ.clo _ _ _ _)) hne
       exact ⟨max N 0 + 1, fun m hm => by
         dsimp only
         rw [apply, apply]
