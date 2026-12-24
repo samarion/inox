@@ -83,8 +83,8 @@ theorem elemsAt_bagOf_or (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u =
       simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
     | none =>
       right
-      simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
-        Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte, Bool.false_eq_true]
+      simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + 2 * tyCode u < top C by omega,
+        elemCode_bag, hu, hok, ↓reduceIte, Bool.false_eq_true]
   · exact .inl (elemsAt_bagOf_nb hel u hu hok).1
 
 /-- The elements of bags of types that don't mention `xs` don't mention them. -/
@@ -128,7 +128,7 @@ theorem instBag_bagOf (hel : elemsOk C.plain = true) (xs : List Id) (us : List T
   · have h1 := elemsAt_bagOf_unmentioned hel hm
     rw [he] at h1
     simp only [h1, Bool.false_eq_true, ↓reduceIte, subst_unmentioned xs us u hm, he]
-  · simp only [h hm, hm, ↓reduceIte]
+  · simp only [h hm, hm, ↓reduceIte, passedEl_bagOf, Bool.false_eq_true]
 
 mutual
 /-- **The kinds of instances**: the kind of a type where `us` stand for `xs` is what `instSub C xs us`
@@ -175,7 +175,8 @@ theorem kindOf_subst (hel : elemsOk C.plain = true) (xs : List Id) (us : List Ty
     cases hm : mentionsIn xs t
     · simp only [elemsAt_bagOf_unmentioned hel hm, Bool.false_eq_true, ↓reduceIte,
         subst_unmentioned xs us t hm, erase_erase]
-    · simp only [h hm, mentionsIn_erase, hm, ↓reduceIte, Inox.QEquiv.subst_erase]
+    · simp only [h hm, mentionsIn_erase, hm, ↓reduceIte, Inox.QEquiv.subst_erase, passedEl_bagOf,
+        Bool.false_eq_true]
 theorem kindsOf_subst (hel : elemsOk C.plain = true) (xs : List Id) (us : List Ty) :
     ∀ ts : List Ty, BagsAtL C xs ts →
     kindsOf (K_of C) (subst_types (zip_params xs us) ts) = (kindsOf (K_of C) ts).map (instSub C xs us).kind
@@ -576,18 +577,35 @@ theorem elemsAt_bagOf_index (hel : elemsOk C.plain = true) {u : Ty} {l : Nat} (h
   obtain ⟨hlt, he⟩ := elems_plain hel p hm
   exact ⟨bagOf_index h, hlt, by rw [elemsAt_lt hlt, he]⟩
 
+theorem elemsAt_passOf_index (hel : elemsOk C.plain = true) {u : Ty} {l : Nat} (h : indexNF C u = some l) :
+    passOf C u = l ∧ l < top C ∧ elemsAt C l = u ∧ passedEl C l = true := by
+  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
+  have hm := List.mem_of_find?_eq_some hp
+  have hpu := List.find?_some hp
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hpu
+  cases tyEq_eq hpu.1
+  obtain ⟨hlt, he⟩ := elems_plain hel p hm
+  refine ⟨by simp [passOf, h], hlt, by rw [elemsAt_lt hlt, he], ?_⟩
+  simp only [passedEl, hlt, ↓reduceIte, hpu.2, Bool.not_false]
+
+theorem elemsAt_indexTP (hel : elemsOk C.plain = true) {u : Ty} {l : Nat} (h : indexTP C u = some l) :
+    l < top C ∧ elemsAt C l = u := by
+  rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+  · exact (elemsAt_bagOf_index hel h).2
+  · exact ⟨(elemsAt_passOf_index hel h).2.1, (elemsAt_passOf_index hel h).2.2.1⟩
+
 /-- The elements of `elemsFit` are of erased types. -/
 theorem elemsAt_erase_fit (hf : elemsFit C = true) (i : Nat) : erase (elemsAt C i) = elemsAt C i := by
   by_cases hi : i < top C
   · simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true] at hf
-    rw [elemsAt_lt hi]; exact tyEq_eq (hf i hi).1
+    rw [elemsAt_lt hi]; exact tyEq_eq (hf i hi).1.1
   · exact (elemsAt_ge hi).1
 
 /-- The kinds of the elements of `elemsFit` are those of their types. -/
 theorem elemKind_fit (hf : elemsFit C = true) {i : Nat} (hi : i < top C) :
     C.sig.sig.elemKind i = Encoded.kindOf (K_of C) (elemsAt C i) := by
   simp only [elemsFit, List.all_eq_true, List.mem_range, Bool.and_eq_true] at hf
-  have h := (hf i hi).2
+  have h := (hf i hi).1.2
   rw [elemsAt_lt hi]
   split at h
   · next k hk => rw [pkind_kind C _ k hk, kindEq_eq h]
@@ -638,7 +656,7 @@ theorem tparamElems_elemsAt (hel : elemsOk C.plain = true) : ∀ {xs : List Id} 
     simp only [tparamElems, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨j, hj, js', hjs, rfl⟩ := h
-    obtain ⟨-, hlt, he⟩ := elemsAt_bagOf_index hel hj
+    obtain ⟨hlt, he⟩ := elemsAt_indexTP hel hj
     obtain ⟨ih1, ih2⟩ := tparamElems_elemsAt hel (xs := xs) hjs
     refine ⟨by simp only [List.map_cons, he, ih1], fun i hi => ?_⟩
     rcases List.mem_cons.1 hi with rfl | hi
@@ -685,7 +703,11 @@ theorem instBagC_sound (hel : elemsOk C.plain = true) {xs : List Id} {vs : List 
   · next hi =>
     simp only [instBag, elemsAt_lt hi]
     split at h
-    · next hm => simp only [hm, ↓reduceIte]; exact (elemsAt_bagOf_index hel h).1
+    · next hm =>
+      simp only [hm, ↓reduceIte]
+      split at h
+      · next hp => simp only [hp, ↓reduceIte]; exact (elemsAt_passOf_index hel h).1
+      · next hp => simp only [hp, Bool.false_eq_true, ↓reduceIte]; exact (elemsAt_bagOf_index hel h).1
     · next hm => simp only [hm, Bool.false_eq_true, ↓reduceIte]; cases h; rfl
   · cases h
 
@@ -970,7 +992,10 @@ theorem elemsAt_instBag {i : Nat} (hB : BagsAt C xs (elemsAt C i)) (hok : okTy C
     elemsAt C (instBag C xs us i) = erase (subst_type (zip_params xs us) (elemsAt C i)) := by
   unfold instBag
   split
-  · exact (elemsAt_bagOf hel _ (erase_erase _) (okTy_subst hel hB hok hu)).1
+  · have h := okTy_subst hel hB hok hu
+    split
+    · exact elemsAt_passOf hel _ (erase_erase _) (by simp only [okTy, Bool.and_eq_true] at h; exact h.1.1.1)
+    · exact (elemsAt_bagOf hel _ (erase_erase _) h).1
   · next hm =>
     rw [Bool.not_eq_true] at hm
     rw [subst_unmentioned xs us _ hm, erase_erase, elemsAt_erase_fit hf]
@@ -982,7 +1007,9 @@ theorem elemsAt_instBag_nb {i : Nat} (hW : noBag C.names (erase (subst_type (zip
     elemsAt C (instBag C xs us i) = erase (subst_type (zip_params xs us) (elemsAt C i)) := by
   unfold instBag
   split
-  · exact (elemsAt_bagOf_nb hel _ (erase_erase _) hW).1
+  · split
+    · exact elemsAt_passOf hel _ (erase_erase _) hW
+    · exact (elemsAt_bagOf_nb hel _ (erase_erase _) hW).1
   · next hm =>
     rw [Bool.not_eq_true] at hm
     rw [subst_unmentioned xs us _ hm, erase_erase, elemsAt_erase_fit hf]
@@ -1009,16 +1036,33 @@ theorem instBag_comp {ys : List Id} {vs : List Ty} (hl : ys.length = vs.length)
   · rw [okTyC_eq] at hok
     have hB := bagsIn_sound hel ys _ hb
     have hW := okTy_subst (us := vs) hel hB hok hv
-    obtain ⟨hW1, -⟩ := elemsAt_bagOf hel _ (erase_erase _) hW
+    have hWn : noBag C.names (erase (subst_type (zip_params ys vs) (elemsAt C i))) = true := by
+      simp only [okTy, Bool.and_eq_true] at hW; exact hW.1.1.1
     have hc := subst_comp xs us hl _ htp
-    have e1 : instBag C ys vs i = bagOf C (erase (subst_type (zip_params ys vs) (elemsAt C i))) := by
+    -- the elements of the instances are those of bags, or those that are only passed around, as `i`
+    have hG : ∀ G : Ty → Nat, G = (if passedEl C i then passOf C else bagOf C) →
+        elemsAt C (G (erase (subst_type (zip_params ys vs) (elemsAt C i)))) =
+          erase (subst_type (zip_params ys vs) (elemsAt C i)) ∧
+        passedEl C (G (erase (subst_type (zip_params ys vs) (elemsAt C i)))) = passedEl C i := by
+      intro G hG
+      subst hG
+      cases hp : passedEl C i
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        exact ⟨(elemsAt_bagOf hel _ (erase_erase _) hW).1, passedEl_bagOf C _⟩
+      · simp only [↓reduceIte]
+        exact ⟨elemsAt_passOf hel _ (erase_erase _) hWn,
+          passedEl_passOf C (fun p hp => (elems_plain hel p hp).1) _⟩
+    obtain ⟨hW1, hp1⟩ := hG _ rfl
+    have e1 : instBag C ys vs i =
+        (if passedEl C i then passOf C else bagOf C) (erase (subst_type (zip_params ys vs) (elemsAt C i))) := by
       simp only [instBag, hm, ↓reduceIte]
     have e2 : instBag C ys (vs.map fun v => erase (subst_type (zip_params xs us) v)) i =
-        bagOf C (erase (subst_type (zip_params xs us) (subst_type (zip_params ys vs) (elemsAt C i)))) := by
+        (if passedEl C i then passOf C else bagOf C)
+          (erase (subst_type (zip_params xs us) (subst_type (zip_params ys vs) (elemsAt C i)))) := by
       simp only [instBag, hm, ↓reduceIte, hc]
     rw [e1, e2]
-    unfold instBag
-    rw [hW1]
+    conv => lhs; unfold instBag
+    rw [hW1, hp1]
     split
     · rw [Inox.QEquiv.subst_erase]
     · next hx =>
@@ -1273,8 +1317,10 @@ structure PolyEntry (C : Coverage) (f : Id) (xs : List Id) (js : List Nat) (ks :
   gk : genK C xs k = true
   gks : genKs C xs ks = true
   others : ∀ is ks' k', C.sig.sig.funs f is = some (ks', k') → is.length = xs.length ∧ (∀ i ∈ is, i < top C) ∧
-    (instSub C xs (is.map (elemsAt C))).kind k = k' ∧ (instSub C xs (is.map (elemsAt C))).kinds ks = ks' ∧
-    C.sig.sig.total f is = C.sig.sig.total f js
+    C.sig.sig.total f is = C.sig.sig.total f js ∧
+    (((instSub C xs (is.map (elemsAt C))).kind k = k' ∧ (instSub C xs (is.map (elemsAt C))).kinds ks = ks') ∨
+      (polyPassed C f = true ∧ (∀ i ∈ is, C.sig.sig.foElem i = true) ∧ fixedAll C k' = true ∧
+        ∀ k'' ∈ ks', fixedAll C k'' = true))
 
 theorem polyOk_gen (hel : elemsOk C.plain = true) (h : polyOk C = true) {f : Id} {xs : List Id}
     (hf : polyOf C f = some xs) :
@@ -1316,17 +1362,17 @@ theorem polyOk_gen (hel : elemsOk C.plain = true) (h : polyOk C = true) {f : Id}
             obtain ⟨⟨⟨hlen, hlt⟩, hkk⟩, htot⟩ := this
             have hmap : is.map (elemsAt C) = is.map (elemTy C.elems) :=
               List.map_congr_left fun i hi => elemsAt_lt (hlt i hi)
-            refine ⟨by simpa using hlen, hlt, ?_⟩
-            split at hkk
-            · next l hl' =>
-              have e := instKindsC_sound hel xs _ _ _ hl'
-              rw [kindsEq_eq hkk] at e
-              simp only [KSub.kinds, List.cons.injEq] at e
-              rw [hmap]
-              refine ⟨e.1, ?_, ?_⟩
-              · exact e.2
-              · simpa [CSig.sig] using htot
-            · cases hkk
+            refine ⟨by simpa using hlen, hlt, by simpa [CSig.sig] using htot, ?_⟩
+            rcases hkk with hkk | ⟨⟨⟨hpp, hfo⟩, hfk⟩, hfks⟩
+            · split at hkk
+              · next l hl' =>
+                have e := instKindsC_sound hel xs _ _ _ hl'
+                rw [kindsEq_eq hkk] at e
+                simp only [KSub.kinds, List.cons.injEq] at e
+                rw [hmap]
+                exact .inl ⟨e.1, e.2⟩
+              · cases hkk
+            · exact .inr ⟨hpp, hfo, hfk, hfks⟩
 
 /-! ## The substitution of an instance fits `sigOf C` -/
 
@@ -1414,7 +1460,7 @@ theorem quantOf_bagOf_nb (hel : elemsOk C.plain = true) {v : Ty} (he : erase v =
   | none =>
     have hge : ¬ bagOf C v < top C := by simp [bagOf, hi]
     simp only [quantOf, hge, ↓reduceIte, qArg, hi, (elemsAt_bagOf_nb hel v he hok).1, bagOf_code hi, he, tyEq,
-      tyBeq_refl, Bool.and_true]
+      tyBeq_refl, Bool.and_true, isPass_bagOf hi, Bool.not_false, Bool.true_and]
 
 theorem quantOf_bagOf (hel : elemsOk C.plain = true) {v : Ty} (he : erase v = v) (hok : okTy C v = true) :
     quantOf C (bagOf C v) = qArg C v :=
@@ -1429,7 +1475,8 @@ theorem qArg_of_quantOf (hel : elemsOk C.plain = true) {v : Ty} (he : erase v = 
     simpa only [qArg, hi, quantOf, hb, hlt, ↓reduceIte] using h
   | none =>
     have hge : ¬ bagOf C v < top C := by simp [bagOf, hi]
-    simp only [quantOf, hge, ↓reduceIte, bagOf_code hi, he, tyEq, tyBeq_refl, Bool.and_true] at h
+    simp only [quantOf, hge, ↓reduceIte, bagOf_code hi, he, tyEq, tyBeq_refl, Bool.and_true, isPass_bagOf hi,
+      Bool.not_false, Bool.true_and] at h
     rcases elemsAt_bagOf_or hel v he with e | e <;> rw [e] at h
     · simp only [qArg, hi]; exact h
     · simp [isTParam] at h
@@ -1450,9 +1497,15 @@ theorem polyQOk_canon (hel : elemsOk C.plain = true) (hfit : elemsFit C = true) 
   obtain ⟨hpa, hqj⟩ := hq
   cases hqi : quantOf C (instBag C xs (is.map (elemsAt C)) p.1)
   · simp
+  cases hpe : passedEl C p.1
+  swap
+  · have hib : instBag C xs (is.map (elemsAt C)) p.1 =
+        passOf C (erase (subst_type (zip_params xs (is.map (elemsAt C))) p.2)) := by
+      simp only [instBag, ← hT, hm, ↓reduceIte, hpe]
+    rw [hib, quantOf_passOf hel hfit] at hqi; cases hqi
   have hib : instBag C xs (is.map (elemsAt C)) p.1 =
       bagOf C (erase (subst_type (zip_params xs (is.map (elemsAt C))) p.2)) := by
-    simp only [instBag, ← hT, hm, ↓reduceIte]
+    simp only [instBag, ← hT, hm, ↓reduceIte, hpe, Bool.false_eq_true]
   rw [hib] at hqi
   have hqa := qArg_of_quantOf hel (erase_erase _) hqi
   simp only [Bool.not_true, Bool.false_or]
@@ -1488,6 +1541,26 @@ theorem polyQOk_canon (hel : elemsOk C.plain = true) (hfit : elemsFit C = true) 
           exact ha.2
         rw [hT2]; exact hqa
     simp [hqt]
+
+/-- A function whose body only passes around the values of the types that mention its type parameters has
+`polyQOk` at any elements: no quantifier ranges over the elements that its instances make of those. -/
+theorem polyQOk_local (hel : elemsOk C.plain = true) (hfit : elemsFit C = true) {f : Id} {xs : List Id}
+    {js : List Nat} {ks : List Kind} {k : Kind} {c : Scope} {ps : List Id} {body body' : Expr}
+    (hP : PolyEntry C f xs js ks k c ps body body') (hf : polyOf C f = some xs) (hl : localPassed C f = true)
+    (is : List Nat) : polyQOk C f is = true := by
+  simp only [localPassed, hf, hP.elems, hP.scope, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hl
+  simp only [polyQOk, hf, hP.elems, hP.scope]
+  refine List.all_eq_true.2 fun p hp => ?_
+  obtain ⟨hlt, hT, -, -, -⟩ := hP.types p hp
+  rcases hl p hp with hm | hn
+  · simp [hm]
+  · have hpe : passedEl C p.1 = true := by simp only [passedEl, hlt, ↓reduceIte, hn, Bool.not_false]
+    cases hm : mentionsIn xs p.2
+    · simp
+    · have hib : instBag C xs (is.map (elemsAt C)) p.1 =
+          passOf C (erase (subst_type (zip_params xs (is.map (elemsAt C))) p.2)) := by
+        simp only [instBag, ← hT, hm, ↓reduceIte, hpe]
+      simp [hib, quantOf_passOf hel hfit]
 
 theorem polyEntry_eq {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind} {k : Kind} {c : Scope}
     {ps : List Id} {body body' : Expr} (hP : PolyEntry C f xs js ks k c ps body body') (hf : polyOf C f = some xs)
@@ -1546,15 +1619,17 @@ include hP hf
 /-- The entries of `sigOf C` of a function with type parameters are what `instSub` makes of its entry
 at the elements of its type parameters. -/
 theorem sigOf_funs_gen {is : List Nat} {ks' : List Kind} {k' : Kind} (h : (sigOf C).funs f is = some (ks', k')) :
-    is.length = xs.length ∧ k' = (instSub C xs (is.map (elemsAt C))).kind k ∧
-      ks' = ks.map (instSub C xs (is.map (elemsAt C))).kind := by
+    is.length = xs.length ∧ ((k' = (instSub C xs (is.map (elemsAt C))).kind k ∧
+      ks' = ks.map (instSub C xs (is.map (elemsAt C))).kind) ∨
+      (C.sig.sig.funs f is = some (ks', k') ∧ polyPassed C f = true ∧ (∀ i ∈ is, C.sig.sig.foElem i = true) ∧
+        fixedAll C k' = true ∧ ∀ k'' ∈ ks', fixedAll C k'' = true)) := by
   rw [sigOf_funs] at h
   cases hc : C.sig.sig.funs f is with
   | some x =>
     rw [hc] at h
     cases h
-    obtain ⟨hl, -, e1, e2, -⟩ := hP.others is ks' k' hc
-    exact ⟨hl, e1.symm, by rw [← e2, KSub.kinds_eq]⟩
+    obtain ⟨hl, -, -, he⟩ := hP.others is ks' k' hc
+    refine ⟨hl, he.imp (fun ⟨e1, e2⟩ => ⟨e1.symm, by rw [← e2, KSub.kinds_eq]⟩) fun h => ⟨rfl, h⟩⟩
   | none =>
     rw [hc, Option.none_or] at h
     unfold polyFuns at h
@@ -1563,21 +1638,24 @@ theorem sigOf_funs_gen {is : List Nat} {ks' : List Kind} {k' : Kind} (h : (sigOf
       split at h
       · next hl =>
         cases h
-        exact ⟨by simpa using hl, rfl, rfl⟩
+        exact ⟨by simpa using hl, .inl ⟨rfl, rfl⟩⟩
       · cases h
     · cases h
 
 theorem sigOf_funs_gen_of (hpo : polyOk C = true) {is : List Nat} (hl : is.length = xs.length)
     (hok : (okArgs C (is.map (elemsAt C)) || polyPassed C f && (is.map (elemsAt C)).all (noBag C.names)) = true)
-    (hu : C.sig.sig.unint f is = none) (hq : polyQOk C f is = true) :
+    (hu : C.sig.sig.unint f is = none) (hq : polyQOk C f is = true)
+    (hnb : ¬ (polyPassed C f = true ∧ ∀ i ∈ is, C.sig.sig.foElem i = true)) :
     (sigOf C).funs f is = some (ks.map (instSub C xs (is.map (elemsAt C))).kind,
       (instSub C xs (is.map (elemsAt C))).kind k) := by
   rw [sigOf_funs]
   cases hc : C.sig.sig.funs f is with
   | some x =>
     obtain ⟨ks', k'⟩ := x
-    obtain ⟨-, -, e1, e2, -⟩ := hP.others is ks' k' hc
-    rw [← e1, ← e2, KSub.kinds_eq]; rfl
+    obtain ⟨-, -, -, he⟩ := hP.others is ks' k' hc
+    rcases he with ⟨e1, e2⟩ | ⟨hpp, hfo, -⟩
+    · rw [← e1, ← e2, KSub.kinds_eq]; rfl
+    · exact absurd ⟨hpp, hfo⟩ hnb
   | none =>
     rw [Option.none_or]
     simp only [polyFuns, hpo, hok, hc, hu, hq, Option.isNone_none, Bool.and_true, ↓reduceIte,
@@ -1591,7 +1669,7 @@ theorem sigOf_total_gen_of (hpo : polyOk C = true) {is : List Nat} (hl : is.leng
   cases hc : C.sig.sig.funs f is with
   | some x =>
     obtain ⟨ks', k'⟩ := x
-    obtain ⟨-, -, -, -, e⟩ := hP.others is ks' k' hc
+    obtain ⟨-, -, e, -⟩ := hP.others is ks' k' hc
     rw [e, ht, Bool.true_or, Bool.true_or]
   | none =>
     simp only [polyFuns, hpo, hok, hc, hu, hq, Option.isNone_none, Bool.and_true, ↓reduceIte, Bool.true_or,
@@ -1839,7 +1917,7 @@ the elements of their types (`qArg`). -/
 theorem instBag_canon (hel : elemsOk C.plain = true) {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind}
     {k : Kind} {c : Scope} {ps : List Id} {body body' : Expr} (hP : PolyEntry C f xs js ks k c ps body body')
     {us : List Ty} (hsub : ∀ i T, TeOf c.types i T → SubOk C f xs us i)
-    {i : Nat} {T : Ty} (h : (i, T) ∈ c.types) :
+    {i : Nat} {T : Ty} (h : (i, T) ∈ c.types) (hpe : passedEl C i = false) :
     quantOf C (instBag C xs us i) = qArg C (elemsAt C (instBag C xs us i)) := by
   obtain ⟨hlt, hT, -, -, -⟩ := hP.types (i, T) h
   have hq := hP.qe (i, T) h
@@ -1847,10 +1925,13 @@ theorem instBag_canon (hel : elemsOk C.plain = true) {f : Id} {xs : List Id} {js
   subst hT'
   cases hm : mentionsIn xs (elemsAt C i)
   · have hb : instBag C xs us i = i := by simp [instBag, hm]
-    simp only [polyQElem, hm, Bool.false_eq_true, ↓reduceIte, beq_iff_eq] at hq
+    have hfo : C.sig.sig.foElem i = true := by
+      simpa only [passedEl, hlt, ↓reduceIte, Bool.not_eq_false'] using hpe
+    simp only [polyQElem, hm, Bool.false_eq_true, ↓reduceIte, beq_iff_eq, hfo, Bool.not_true,
+      Bool.false_or] at hq
     rw [hb]; simp only [quantOf, hlt, ↓reduceIte, elemsAt_lt hlt, hq]
   · have hb : instBag C xs us i = bagOf C (erase (subst_type (zip_params xs us) (elemsAt C i))) := by
-      simp [instBag, hm]
+      simp [instBag, hm, hpe]
     have hok := (hsub i _ h).noBag
     rw [hb, quantOf_bagOf_nb hel (erase_erase _) hok, (elemsAt_bagOf_nb hel _ (erase_erase _) hok).1]
 
@@ -1917,12 +1998,23 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hv
       obtain ⟨T, hT⟩ := hm i hi
       exact ⟨(hty i T hT).2.1, (hty i T hT).2.2⟩
-  have hcanon : ∀ {is tps}, ElemTys (TeOf c.types) is tps →
-      ∀ i' ∈ is.map (instBag C xs us), quantOf C i' = qArg C (elemsAt C i') := by
-    intro is tps hE i' hi'
-    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hi'
-    obtain ⟨T, hT⟩ := elemTys_mem hE i hi
-    exact instBag_canon hel hP hsub hT
+  -- the calls of the body at the elements of an instance: where the coverage has elements that are only
+  -- passed around, every function with type parameters passes so the values of the types that mention them
+  have hcanon : ∀ {is tps}, ElemTys (TeOf c.types) is tps → ∀ {g ys js' ks_g k_g c_g ps_g b_g b_g'},
+      PolyEntry C g ys js' ks_g k_g c_g ps_g b_g b_g' → polyOf C g = some ys →
+      polyQOk C g (is.map (instBag C xs us)) = true := by
+    intro is tps hE g ys js' ks_g k_g c_g ps_g b_g b_g' hPg hpg
+    by_cases hall : ∀ l, l < top C → C.sig.sig.foElem l = true
+    · refine polyQOk_canon hel hfit hPg hpg fun i' hi' => ?_
+      obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hi'
+      obtain ⟨T, hT⟩ := elemTys_mem hE i hi
+      have hlt := (hP.types (i, T) hT).1
+      exact instBag_canon hel hP hsub hT (by simp only [passedEl, hlt, ↓reduceIte, hall i hlt, Bool.not_true])
+    · push Not at hall
+      obtain ⟨l, hl, hn⟩ := hall
+      simp only [ne_eq, Bool.not_eq_true] at hn
+      refine polyQOk_local hel hfit hPg hpg ?_ _
+      exact localPassed_of_nonFo hfit hl hn _ (lookup_mem hPg.defs) (polyOf_some hpg).1
   have hunint : ∀ g is ks' k', C.sig.sig.unint g is = some (ks', k') → unintTParams C g = none →
       is.map (instBag C xs us) = is := by
     intro g is ks' k' h hn
@@ -1936,10 +2028,12 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     have hfi : (sigOf C).foElem (instBag C xs us i) = true := by
       unfold instBag
       split
-      · have hn : C.sig.sig.foElem i = true := by
-          have hlt := (hP.types (i, T) h).1
+      · have hlt := (hP.types (i, T) h).1
+        have hn : C.sig.sig.foElem i = true := by
           have := hk.2
           simpa only [sigOfN, Sig.withElems, sigOf, hlt, ↓reduceIte] using this
+        have hpe : passedEl C i = false := by simp only [passedEl, hlt, ↓reduceIte, hn, Bool.not_true]
+        simp only [hpe, Bool.false_eq_true, ↓reduceIte]
         exact foElem_okTy (by
           rw [erase_erase]
           exact (hsub i T h).resolve_right fun ⟨_, hn', _⟩ => by rw [hn] at hn'; cases hn')
@@ -1971,20 +2065,67 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
       · rw [sigOf_funs, hn, Option.none_or] at hg
         simp only [polyFuns, polyEntry_none' hpg hn] at hg
         split at hg <;> cases hg
-      · obtain ⟨hlen, rfl, rfl⟩ := sigOf_funs_gen hPg hpg hg
+      · obtain ⟨hlen, hform⟩ := sigOf_funs_gen hPg hpg hg
         obtain ⟨e, hok, hv⟩ := hargs hE
         have hu' : C.sig.sig.unint g (is.map (instBag C xs us)) = none := by
           cases h' : C.sig.sig.unint g (is.map (instBag C xs us)) with
           | none => rfl
           | some x => obtain ⟨ks'', k''⟩ := x; rw [polyOk_unint hpo h'] at hpg; cases hpg
-        rw [sigOf_funs_gen_of hPg hpg hpo (by simpa using hlen) (passArgs hPg hpg hok) hu'
-          (polyQOk_canon hel hfit hPg hpg (hcanon hE)), e]
         have hl' : ys.length = (is.map (elemsAt C)).length := by simp [hlen]
-        rw [← instSub_comp hel (us := us) hl' hv k_g hPg.gk]
-        congr 2
-        have := instSubs_comp hel (us := us) hl' hv ks_g hPg.gks
-        simp only [KSub.kinds_eq] at this
-        exact this.symm
+        -- where `g` is of `polyPassed`, so is every function: the first-order elements of the body don't
+        -- mention `xs`, and the instance keeps them
+        have himg : polyPassed C g = true → ∀ i ∈ is, (C.sig.sig.foElem i = true ∨
+            C.sig.sig.foElem (instBag C xs us i) = true) → instBag C xs us i = i ∧
+              mentionsIn xs (elemsAt C i) = false := by
+          intro hpp i hi hfo
+          obtain ⟨T, hT⟩ := elemTys_mem hE i hi
+          have hlt := (hP.types (i, T) hT).1
+          have hTe : T = elemsAt C i := (hP.types (i, T) hT).2.1
+          have hlf : localPassed C f = true := by
+            simp only [polyPassed, Bool.and_eq_true, List.all_eq_true] at hpp
+            have := hpp.2 _ (lookup_mem hP.defs)
+            simp only [Bool.or_eq_true, List.isEmpty_iff] at this
+            exact this.resolve_left (polyOf_some hf).1
+          simp only [localPassed, hf, hP.elems, hP.scope, List.all_eq_true, Bool.or_eq_true,
+            Bool.not_eq_true'] at hlf
+          cases hm : mentionsIn xs (elemsAt C i)
+          · exact ⟨instBag_unmentioned us hm, rfl⟩
+          · have hn : C.sig.sig.foElem i = false := by
+              rcases hlf (i, T) hT with h' | h'
+              · rw [hTe] at h'; rw [hm] at h'; cases h'
+              · exact h'
+            have hpe : passedEl C i = true := by simp only [passedEl, hlt, ↓reduceIte, hn, Bool.not_false]
+            have hib : instBag C xs us i = passOf C (erase (subst_type (zip_params xs us) (elemsAt C i))) := by
+              simp only [instBag, hm, ↓reduceIte, hpe]
+            rw [hib, foElem_passOf, hn] at hfo
+            simp at hfo
+        rcases hform with ⟨rfl, rfl⟩ | ⟨-, hpp, hfo, hk, hks⟩
+        · by_cases hbf : polyPassed C g = true ∧ ∀ i ∈ is.map (instBag C xs us), C.sig.sig.foElem i = true
+          · have hi' : ∀ i ∈ is, instBag C xs us i = i ∧ mentionsIn xs (elemsAt C i) = false := fun i hi =>
+              himg hbf.1 i hi (.inr (hbf.2 _ (List.mem_map_of_mem hi)))
+            have hmapi : is.map (instBag C xs us) = is := by
+              conv => rhs; rw [← List.map_id is]
+              exact List.map_congr_left fun i hi => (hi' i hi).1
+            have hvs : (is.map (elemsAt C)).map (fun v => erase (subst_type (zip_params xs us) v)) =
+                is.map (elemsAt C) := by
+              rw [List.map_map]
+              refine List.map_congr_left fun i hi => ?_
+              simp only [Function.comp, subst_unmentioned xs us _ (hi' i hi).2, elemsAt_erase_fit hfit]
+            rw [hmapi, hg, instSub_comp hel (us := us) hl' hv k_g hPg.gk, hvs]
+            have := instSubs_comp hel (us := us) hl' hv ks_g hPg.gks
+            simp only [KSub.kinds_eq, hvs] at this
+            rw [this]
+          · rw [sigOf_funs_gen_of hPg hpg hpo (by simpa using hlen) (passArgs hPg hpg hok) hu'
+              (hcanon hE hPg hpg) hbf, e]
+            rw [← instSub_comp hel (us := us) hl' hv k_g hPg.gk]
+            congr 2
+            have := instSubs_comp hel (us := us) hl' hv ks_g hPg.gks
+            simp only [KSub.kinds_eq] at this
+            exact this.symm
+        · have hmapi : is.map (instBag C xs us) = is := by
+            conv => rhs; rw [← List.map_id is]
+            exact List.map_congr_left fun i hi => (himg hpp i hi (.inl (hfo i hi))).1
+          rw [hmapi, hg, kinds_fixed hxs us hks, fixedK_kind xs us _ (fixedAll_sound hk hxs)]
   case total =>
     intro g is tps hE ht
     rw [show (instSub C xs us).bag = instBag C xs us from rfl]
@@ -1998,7 +2139,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
         | none => rfl
         | some x => obtain ⟨ks'', k''⟩ := x; rw [polyOk_unint hpo h'] at hpg; cases hpg
       exact sigOf_total_gen_of hPg hpg hpo (by simpa using hlen) (passArgs hPg hpg hok) hu'
-        (polyQOk_canon hel hfit hPg hpg (hcanon hE)) htj
+        (hcanon hE hPg hpg) htj
     have keyU : ∀ ys, unintTParams C g = some ys → ∀ {js' ks_g k_g}, UnintGen C g ys js' ks_g k_g →
         is.length = ys.length → C.sig.sig.total g js' = true → (sigOf C).total g (is.map (instBag C xs us)) = true := by
       intro ys hug js' ks_g k_g hPg hlen htj
@@ -2015,7 +2156,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
         | some ys =>
           rcases polyOk_gen hel hpo hpg with hn | ⟨js', ks_g, k_g, c_g, ps_g, b_g, b_g', hPg⟩
           · rw [hn] at hc; cases hc
-          · obtain ⟨hlen, -, -, -, htj⟩ := hPg.others is ks' k' hc
+          · obtain ⟨hlen, -, htj, -⟩ := hPg.others is ks' k' hc
             exact key ys hpg hPg hlen (htj ▸ ht)
       · obtain ⟨⟨ks', k'⟩, hc⟩ := Option.isSome_iff_exists.1 hc
         cases hug : unintTParams C g with
