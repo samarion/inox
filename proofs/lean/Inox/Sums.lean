@@ -332,8 +332,7 @@ theorem sums_drop_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D :
   cases env with
   | Env tys vars =>
   rw [fapplyA] at hr
-  split at hr
-  · rename_i h; cases h
+  dsimp only at hr
   split at hr
   · cases hr
   split at hr
