@@ -896,7 +896,7 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
     (by rw [← interpClosure_eq]; exact hF.1)
   rw [param_ids_interpParams] at hty
   have hGT' : GTOk (standInProgram R) (instL gt) := gtOk_standIns (gtOk_of_instances_ok hgt)
-  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨.inl hA, hA _ _⟩⟩
+  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨.inl fun _ _ _ => hA _ _, hA _ _⟩⟩
   rw [type_of_eq _ _ _ _ _ _ _ (sizeOf body + 1) body (by omega)] at hty
   rw [ctxL_zip_params, ← hpts, ← hts0, hu0, hr] at *
   simpa [ctxL, standInProgram, pCs, pSs, InputRead.program] using hty
