@@ -1754,7 +1754,10 @@ def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
     let atData : LK → Ty → LK := fun k T =>
       match k, baseTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) (baseTy T)) with
       | .data _, .ADTType s Us => .data (L.nm s (erase_all Us))
-      | .any, .ADTType s Us => if L.oneInst s then k else .data (L.nm s (erase_all Us))
+      -- of a sort of one instance, any kind, but in a function with type parameters, whose
+      -- reading gives its parameters of the sort at these any kind, the kind of the instance
+      | .any, .ADTType s Us =>
+        if L.oneInst s && tps.isEmpty then k else .data (L.nm s (erase_all Us))
       -- a value of a type parameter, such as an uninterpreted sort, that the link wraps (`τ`):
       -- of the kind of its wrapper
       | .any, .TypeParameter a => match L.τ.lookup a, L.τs.lookup a with
