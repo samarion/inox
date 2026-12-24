@@ -28,7 +28,7 @@ def LSig.vals (S : LSig) : LSig :=
   { S with
     funs := fun _ _ => none, rfuns := fun _ _ => none, apps := fun _ => none,
     unints := fun _ => none, unintsT := fun _ _ => none, inl := fun _ => none,
-    gfuns := fun _ => none, urefs := [], total := false, isPartial := true,
+    gfuns := fun _ => none, urefs := [], total := false, isPartial := true, loose := false,
     invFn := fun _ => none, invSep := false }
 
 /-- The constructors of `Ps` are of sorts without invariants, apart from those of `S.invs`. -/
@@ -104,9 +104,9 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
       fun _ _ _ _ h => by simp [LSig.vals] at h⟩
     hMerge (fun h => absurd rfl h) ⟨fun _ _ _ _ h => by simp [noAsm] at h,
       fun _ _ _ h => by simp [noAsm] at h⟩
-    ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
+    ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
     (fun _ _ _ _ _ _ _ h => by simp [noAsm] at h)
-    (fun _ _ _ _ _ h => by simp [LSig.vals] at h) rfl (fun _ _ _ h => by simp [LSig.vals] at h)
+    (fun _ _ _ _ _ h => by simp [LSig.vals] at h) rfl rfl (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩

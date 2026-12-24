@@ -636,24 +636,34 @@ def leafBase (T : Refute.Nodes) (V : Refute.Vals) : LeafBase :=
 /-- The values that `V` gives the nodes of `T` can't all hold, where `B` is of values that hold with
 them: the equalities contradict one another (`eqClash`), or one of the atoms has the other value once
 the constants have in their place what the equalities make them, and the conditionals the branch
-that their conditions choose, or by congruence (`congClash`). Only the literals that `B` doesn't have are read again, and the
+that their conditions choose, or, if `cong`, by congruence (`congClash`), which reads all the values again. Only the literals that `B` doesn't have are read again, and the
 equalities of the terms that these make the same as others. -/
-def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) : Bool :=
+def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) (cong : Bool := true) :
+    Bool :=
   let K := withFlips (Refute.litsFrom T B.V V)
   let q := addRoots K (B.R, [])
   B.clash || K.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
     (let σ := eqBinds K ++ B.σ
      !σ.isEmpty && (let m := (LitO.over B.m).ins K
       redAny σ m (K ++ B.K) (Refute.atomLits T V))) ||
-    congClash T 4 V
+    cong && congClash T 4 V
 
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
 defining equations `eqs`: assuming it false gives a node of the table both values, under each
 value of the atoms that a search splits on, or it gives the nodes values from which `verifyD`
-accepts `φ`, or that can't hold under any value of the conditions of conditionals (`leafClash`). `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
+accepts `φ`, or that can't hold under any value of the conditions of conditionals (`leafClash`), also by
+congruence if `cong`. `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
 def refutedBy (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
-    (mb : LitMap) (φ : SmtTerm) : Bool :=
-  rc.entails (leafD eqs rc Kb mb φ) leafBase leafClash φ
+    (mb : LitMap) (φ : SmtTerm) (cong : Bool := true) : Bool :=
+  rc.entails (leafD eqs rc Kb mb φ) leafBase (fun T B V => leafClash T B V cong) φ
+
+/-- What `refutedBy` accepts without congruence, it accepts. -/
+theorem refutedBy_mono {eqs : List Equation} {rc : Refute.RCache} {Kb : List (SmtTerm × Bool)}
+    {mb : LitMap} {φ : SmtTerm} (cong : Bool) (h : refutedBy eqs rc Kb mb φ false = true) :
+    refutedBy eqs rc Kb mb φ cong = true :=
+  Refute.RCache.entails_mono (fun _ _ _ h => by
+    simp only [leafClash, Bool.false_and, Bool.or_false] at h
+    simp only [leafClash, h, Bool.true_or]) h
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values: no model of the clauses without binders and of `K`
@@ -680,6 +690,8 @@ structure EntailCache where
   baseK : Thunk (List (SmtTerm × Bool))
   baseM : Thunk LitMap
   baseClash : Thunk Bool
+  /-- whether congruence is asked too (`congClash`) -/
+  cong : Bool := true
 
 /-- The cache of `entailedBy eqs C K`. -/
 def entailCache (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
@@ -693,7 +705,17 @@ def entailCache (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × B
 
 /-- `entailedBy`, given what it computes from the clauses alone. -/
 def EntailCache.entailedBy (c : EntailCache) (φ : SmtTerm) : Bool :=
-  refutedBy c.eqs c.nodes.get c.baseK.get c.baseM.get φ || c.baseClash.get
+  refutedBy c.eqs c.nodes.get c.baseK.get c.baseM.get φ c.cong || c.baseClash.get
+
+/-- The cache `c`, which doesn't ask congruence: it reads all the clauses again for each value of the
+conditions, so a check asks it last. -/
+def EntailCache.quick (c : EntailCache) : EntailCache := { c with cong := false }
+
+/-- What follows without congruence follows. -/
+theorem EntailCache.of_quick {c : EntailCache} {φ : SmtTerm} (h : c.quick.entailedBy φ = true) :
+    c.entailedBy φ = true := by
+  simp only [entailedBy, quick, Bool.or_eq_true] at h ⊢
+  exact h.imp_left (refutedBy_mono _)
 
 /-- The cache gives what `entailedBy` computes. -/
 theorem entailCache_entailedBy (eqs : List Equation) (C : List SmtTerm)
@@ -1127,8 +1149,8 @@ theorem eqsByRoot_sound {M : SmtModel} (R : RootTab) {K : List (SmtTerm × Bool)
 
 /-- No model has the values that `leafClash` accepts, of which those of the base hold too. -/
 theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
-    (hT : Refute.Wf T) {V0 V : Refute.Vals} (hV0 : Refute.SoundV M T V0) (hV : Refute.SoundV M T V)
-    (h : leafClash T (leafBase T V0) V = true) : False := by
+    (hT : Refute.Wf T) {V0 V : Refute.Vals} {cong : Bool} (hV0 : Refute.SoundV M T V0)
+    (hV : Refute.SoundV M T V) (h : leafClash T (leafBase T V0) V cong = true) : False := by
   have hK0 := withFlips_sound (Refute.litsFrom_sound hV0 #[])
   have hK := withFlips_sound (Refute.litsFrom_sound hV V0)
   have hR0 := addRoots_sound hty hwf _ (∅, []) hK0 (fun t u h => by simp at h)
@@ -1136,7 +1158,7 @@ theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
   simp only [leafClash, redAny, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
   rcases h with (((h | ⟨p, hp, h⟩) | ⟨t, -, p, hp, h⟩) | ⟨-, p, hp, he⟩) | h
   rotate_right
-  · exact congClash_false hty hwf hT 4 hV h
+  · exact congClash_false hty hwf hT 4 hV h.2
   · obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
     exact eqClash_false hty hwf hR0 (hK0 p hp) h
   · exact eqClash_false hty hwf hR (hK p hp) h

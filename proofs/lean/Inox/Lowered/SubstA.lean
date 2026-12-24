@@ -110,6 +110,8 @@ def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
     | .And es => (es.mapM (substW lam x w n)).map .And
     | .Or es => (es.mapM (substW lam x w n)).map .Or
     | .FunctionInvocation f tps es => (es.mapM (substW lam x w n)).map (.FunctionInvocation f tps)
+    | .UninterpretedCall f tps es =>
+      (es.mapM (substW lam x w n)).map (.UninterpretedCall f tps)
     | .ADT c tps es => (es.mapM (substW lam x w n)).map (.ADT c tps)
     | .Application f es =>
       match substW lam x w n f, es.mapM (substW lam x w n) with
@@ -214,7 +216,6 @@ def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
       | some c', some a', some b' => some (.MapMerge c' a' b')
       | _, _, _ => none
     | .FiniteSet es T => (es.mapM (substW lam x w n)).map (.FiniteSet · T)
-    | .UninterpretedCall f tps es => (es.mapM (substW lam x w n)).map (.UninterpretedCall f tps)
     | .FiniteBag ps T => (ps.mapM (substPair (substW lam x w n))).map (.FiniteBag · T)
     | .FiniteMap ps d K V =>
       match ps.mapM (substPair (substW lam x w n)), substW lam x w n d with

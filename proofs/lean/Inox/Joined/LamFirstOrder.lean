@@ -45,6 +45,7 @@ structure ApplyLams (S : LSig) : Prop where
   qfn : ∀ T, S.qfn T = none
   typs : ∀ t, S.typs t = false
   invSorts : S.invSorts = []
+  noLoose : S.loose = false
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}

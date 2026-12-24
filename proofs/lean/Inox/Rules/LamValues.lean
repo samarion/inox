@@ -41,6 +41,10 @@ def lamConds (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Rs 
   (if q.guard = .Boolean true then [] else [.not q.guard]) ++
     valC D S J Rs (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) (bodyOf q.eq)
 
+/-- The function that applies the lambda of `q` applies function values, rather than codes. -/
+def appHeadB (S : List Sig) (q : LamCode) : Bool :=
+  S.all fun s => decide (s.name ≠ (sigOf q.eq).name) || s.app
+
 /-- The applications of the lambdas `qf` at the arguments of the calls `C` of their dispatchers,
 each with a guard where the calls of the body have values, given that those of `J` have some where
 their guards hold (`lamConds`), where the terms of the arguments are those of values (`argValB`, or
@@ -52,7 +56,6 @@ def lamValues (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) 
   else (C.flatMap fun c => match smtArgs c with
     | _ :: us => (qf.filter fun q => decide (smtHead c = q.head D)).flatMap fun q =>
       if lamCodeB D S q && decide (__smtx_typeof q.guard = SmtType.Bool) &&
-          (S.all fun s => decide (s.name ≠ (sigOf q.eq).name) || s.app) &&
           paramsB q.eq.params (q.code :: us) && decide (q.lamPars.length = us.length) then
         let G := lamConds D S J Rs q us ++ (q.lamPars.zip us).flatMap fun a =>
           if argValB p J D S (.Boolean true) q a.1.2 a.2 then []
@@ -67,14 +70,53 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
   {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
 
-/-- The application of a lambda whose applications fail exactly where its body does has a value
+/-- **The applications of a lambda have a value where its body does.** Under the guard of `q`, the
+function that applies its code, to function values or to codes, has a value at the code and at
+arguments of the types of the parameters of which `Q` holds, where the body has one in an environment
+of the lambda. -/
+def LamCode.Answers (Q : List Value → Prop) (G : Graph) (O : Oracle) (P : Program) (D : List Data)
+    (S : List Sig) (q : LamCode) (M : SmtModel) : Prop :=
+  __smtx_model_eval M q.guard = SmtValue.Boolean true →
+    ∃ vars, q.EnvOk D M [] vars ∧ ∀ c C xs s, LamHead D S q c C xs s →
+      ∃ f, HasV D f C ∧ trV D f = __smtx_model_eval M q.code ∧ ∀ ws,
+        List.Forall₂ (fun u p => HasV D u p.2) ws xs → Q ws → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
+        (Val G O P (.Env [] (append_env bs vars)) (bodyOf q.eq) →
+          ∃ n a, SRes G O P n s (f :: ws) a)
+
+theorem LamCode.Answers.mono {q : LamCode} {M : SmtModel} {Q Q' : List Value → Prop}
+    (h : LamCode.Answers Q G O P D S q M) (hQ : ∀ ws, Q' ws → Q ws) :
+    LamCode.Answers Q' G O P D S q M := fun hg =>
+  let ⟨vars, hE, h⟩ := h hg
+  ⟨vars, hE, fun c C xs s hh =>
+    let ⟨f, hf, hc, h⟩ := h c C xs s hh
+    ⟨f, hf, hc, fun ws hws hq => h ws hws (hQ ws hq)⟩⟩
+
+/-- A lambda whose applications as a function value fail only where its body does. -/
+theorem LamCode.FailsOn.answers {q : LamCode} {M : SmtModel} {Q : List Value → Prop}
+    (h : LamCode.FailsOn Q G O P D S q M) (happ : appHeadB S q = true) :
+    LamCode.Answers Q G O P D S q M := fun hg => by
+  obtain ⟨vars, hE, hF⟩ := h hg
+  refine ⟨vars, hE, fun c C xs s hh => ?_⟩
+  obtain ⟨f, hf, hfc, hF⟩ := hF c C xs s hh
+  refine ⟨f, hf, hfc, fun ws hws hQ => ?_⟩
+  obtain ⟨ws', bs, hw', hiff⟩ := hF ws hws hQ
+  refine ⟨ws', bs, hw', fun ⟨n, v, hv⟩ => ?_⟩
+  have hnf : ¬ Fails G O P f ws := fun h => hiff.mp h n v hv
+  simp only [Fails, ne_eq, not_forall, Classical.not_not] at hnf
+  obtain ⟨m, x, hx⟩ := hnf
+  have happ : s.app = true := by
+    have := List.all_eq_true.mp happ s hh.mem
+    simpa [hh.name] using this
+  exact ⟨m, x, .inr ⟨happ, f, ws, rfl, hx⟩⟩
+
+/-- The application of a lambda whose applications have a value where its body does has one
 unless one of the conditions of `lamConds` holds. -/
 theorem called_of_lamConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {Rs : List Id} (hR : RespOk G O P D S Rs) {q : LamCode} {c : Id} {C : Ty}
-    {s : Sig} (hh : LamHead D S q c C q.lamPars s) {Q : List Value → Prop} (hq : LamCode.FailsOn Q G O P D S q M)
-    (happ : s.app = true) {us : List SmtTerm} (hpar : paramsB q.eq.params (q.code :: us) = true)
+    {s : Sig} (hh : LamHead D S q c C q.lamPars s) {Q : List Value → Prop} (hq : LamCode.Answers Q G O P D S q M)
+    {us : List SmtTerm} (hpar : paramsB q.eq.params (q.code :: us) = true)
     {ws : List Value} (hws : List.Forall₂ (fun u p => HasV D u p.2) ws q.lamPars) (hQ : Q ws)
     (hus : us.map (__smtx_model_eval M) = ws.map (trV D))
     (hg : __smtx_model_eval M q.guard = SmtValue.Boolean true) :
@@ -82,7 +124,7 @@ theorem called_of_lamConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Si
       Called G O P D S M (q.call D (q.code :: us)) := by
   obtain ⟨vars, hE, hF⟩ := hq hg
   obtain ⟨f, hf, hfc, hF⟩ := hF c C _ s hh
-  obtain ⟨ws', bs, hw', hiff⟩ := hF ws hws hQ
+  obtain ⟨ws', bs, hw', hans⟩ := hF ws hws hQ
   obtain ⟨N, hwf, hCN, hVN, hsub⟩ :=
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hA : At G O P D S M (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) N
@@ -97,14 +139,11 @@ theorem called_of_lamConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Si
       rw [lookup_bind_not vars hw'.bind h2]
       obtain ⟨v, hv, -⟩ := hE.val x T hx
       exact ⟨v, hv⟩
-  refine (valC_ok hO hty hS hP hw hJ hR hh.body hA).imp_right fun ⟨n, v, hv⟩ => ?_
-  have hnf : ¬ Fails G O P f ws := fun h => hiff.mp h n v hv
-  simp only [Fails, ne_eq, not_forall, Classical.not_not] at hnf
-  obtain ⟨m, x, hx⟩ := hnf
+  refine (valC_ok hO hty hS hP hw hJ hR hh.body hA).imp_right fun hv => ?_
+  obtain ⟨m, x, hx⟩ := hans hv
   exact ⟨s, hh.mem, q.code :: us, f :: ws, by rw [LamCode.call, hh.ty_eq],
     by simp only [List.map_cons, hfc, hus],
-    by rw [hh.tys]; exact .cons hf (List.forall₂_map_right_iff.mpr hws), m, x,
-    .inr ⟨happ, f, ws, rfl, hx⟩⟩
+    by rw [hh.tys]; exact .cons hf (List.forall₂_map_right_iff.mpr hws), m, x, hx⟩
 
 /-- The terms of the arguments of a lambda are those of values of the types of its parameters, unless a
 condition of `lamValues` holds. -/
@@ -143,7 +182,7 @@ theorem inv_lamValues [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
     (hctx : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hb : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w)
     {qg qf : List LamCode} (hqg : ∀ q ∈ qg, ∃ Q, LamCode.FailsOn Q G O P D S q M)
-    {Q : LamCode → List Value → Prop} (hqf : ∀ q ∈ qf, LamCode.FailsOn (Q q) G O P D S q M)
+    {Q : LamCode → List Value → Prop} (hqf : ∀ q ∈ qf, LamCode.Answers (Q q) G O P D S q M)
     {Rs : List Id} (hR : RespOk G O P D S Rs) {args : LamCode → List SmtTerm → List (List SmtTerm)}
     (hQ : ∀ q us ws B, B ∈ args q us → List.Forall₂ (HasV D) ws (q.lamPars.map Prod.snd) →
       us.map (__smtx_model_eval M) = ws.map (trV D) →
@@ -176,7 +215,7 @@ theorem inv_lamValues [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
   · cases hm
   cases hm
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨⟨⟨⟨hcode, hgb⟩, happ⟩, hpar⟩, hlen⟩ := hc
+  obtain ⟨⟨⟨hcode, hgb⟩, hpar⟩, hlen⟩ := hc
   obtain ⟨c0, C0, xs, s, hh⟩ := lamHead_of_lamCodeB (dataOk_of_check hD.2) (foData_of_check hD.2) hcode
   obtain rfl : q.lamPars = xs := by rw [LamCode.lamPars, hh.params]; rfl
   have hcond := guardOf_sound hg
@@ -189,15 +228,12 @@ theorem inv_lamValues [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
       cases b with
       | true => exact hb
       | false => exact absurd (not_of_false hb) hn
-  have happ : s.app = true := by
-    have := List.all_eq_true.mp happ s hh.mem
-    simpa [hh.name] using this
   obtain ⟨vars, hE, -⟩ := hqf q hq hgq
   rcases lamArgs_ok C hD.2 hctx hJ hb hqg hE hlen with ⟨x, hx, h⟩ | ⟨ws, hws, hus⟩
   · exact absurd h (hcond x (List.mem_append_left _ (List.mem_append_right _ hx)))
   rcases hQ q us ws B hB (List.forall₂_map_right_iff.mpr hws) hus with ⟨x, hx, h⟩ | ⟨ws, hws, hus, hQ⟩
   · exact absurd h (hcond x (List.mem_append_right _ hx))
-  rcases called_of_lamConds C.hO C.hty C.hS C.hP hctx.wf hctx.calls hJ hR hh (hqf q hq) happ hpar
+  rcases called_of_lamConds C.hO C.hty C.hS C.hP hctx.wf hctx.calls hJ hR hh (hqf q hq) hpar
       (List.forall₂_map_right_iff.mp hws) hQ hus hgq with ⟨x, hx, h⟩ | h
   · exact absurd h (hcond x (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_right _ hx))))

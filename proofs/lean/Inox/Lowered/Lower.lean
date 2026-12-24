@@ -573,7 +573,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .Variable x => Γ x
   | .Let x a b =>
     (do
-      if S.isPartial && !totalB 1000 Γ a .any then none
+      if S.strict && !totalB 1000 Γ a .any then none
       let (a', ka) ← rec Γ a
       rec (bindCtx Γ x (some (a', ka))) b) <|>
     (match a with
@@ -840,7 +840,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     pure (.Tuple es', .tuple ks)
   | .TupleSelect (.Tuple es) i => match nthE es i with
     | some ei =>
-      if S.isPartial && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then
+      if S.strict && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then
         selectAt S (rec Γ (.Tuple es)) i
       else rec Γ ei
     | none => none
@@ -1116,7 +1116,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => none
     | none => none
   | .Forall ps b =>
-    match quantKs S ps (renameParams S.tenv ps (param_ids ps)) with
+    match if S.loose then none else quantKs S ps (renameParams S.tenv ps (param_ids ps)) with
     | some ks =>
       (atK (rec (forallsCtx Γ (param_ids ps)
           (param_ids (renameParams S.tenv ps (param_ids ps))) ks) b) (propK b)).map
@@ -1165,7 +1165,7 @@ def inlCall (S : LSig) (X : List Id) (r : Expr → Option (Expr × LK)) (Γ : Id
     if X.contains f || (S.funAt f tps).isSome || (S.gfuns f).isSome then none
     else match S.inl f with
       | some (ps, b) =>
-        if ps.length == es.length && (!S.isPartial || es.all (totalB 1000 Γ · .any)) then
+        if ps.length == es.length && (!S.strict || es.all (totalB 1000 Γ · .any)) then
           some (f, S.inlEnv S.tenv f tps, argsCtx Γ ps es ((inlArgs r ps es).lookup ·), b)
         else none
       | none => none

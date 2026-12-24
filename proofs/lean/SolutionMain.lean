@@ -104,14 +104,15 @@ def Report.best : List Report → Option Report
 def firstFailing (checks : List (String × (Unit → Bool))) : Option String :=
   (checks.find? fun (_, b) => !b ()).map (·.1)
 
-/-- The facts of `r` that `cov` and `last` don't cover and that don't follow from the clauses `X` and the facts
+/-- The facts of `r` that `cov`, `mid` and `last` don't cover and that don't follow from the clauses `X` and the facts
 before them (`follows`), with their kinds, the tags of their clauses and these clauses. The facts
 after them may follow from them, so that these are the ones to cover. -/
-def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov last : Eo.Term → Bool) :
+def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov mid last : Eo.Term → Bool) :
     List (String × Logos.Sexp) :=
   let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
   let (_, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, left) (t, (k, clause), tag) =>
-      let ok := cov t || follows r true (Thunk.mk fun _ => c) t || last t
+      let ok := cov t || entailedQuick (Thunk.mk fun _ => c) t || mid t ||
+        follows r true (Thunk.mk fun _ => c) t || last t
       let kind := match tag with
         | some (x, role) => s!"{k} ({x} {role})"
         | none => k
@@ -144,11 +145,12 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
 def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
+  let R := R.addMade (Inox.Joined.madeLams certificate checked r)
   let L0 := Inox.Joined.Link.choose certificate checked R r
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n }
-  let ws := Inox.Joined.witDiffs R r L0
+  let ws := Inox.Joined.witDiffs R r L0 (Inox.Joined.solverVarTys certificate checked R)
   let R := R.addVarsL ws
   let L := L0.addWits ws
   let r0 := r

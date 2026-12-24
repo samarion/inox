@@ -69,11 +69,11 @@ theorem paramsT_ok (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.Typ
 and the type parameters stand for what `tenv` binds them to. -/
 def predTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) (q : Expr) : Bool :=
   ((fvE q).all (fun x => (ibVarTy Γ x).isSome) &&
-    match tcE R.ctors R.sorts (gtOf R.funs R.ctors R.sorts q) (tenvT tenv) Γ q with
+    match tcE R.ctors R.sorts (R.stepGt q) (tenvT tenv) Γ q with
     | some .BooleanType => true
     | _ => false) ||
   (tysDeclB R.sorts tenv &&
-    match typeU R 32 (tenvT tenv) Γ q with
+    match typeU R 32 (tenvT tenv) Γ [] q with
     | some .BooleanType => true
     | _ => false)
 
@@ -83,7 +83,7 @@ theorem boolV_of_tcv {A : Ask} {P : Program} {v : Value} (h : TCVA A P .BooleanT
   cases v <;> simp [baseV] at hb
   exact ⟨_, rfl⟩
 
-theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) {tenv : List TypeBinding} {Γ : List (Id × Ty)} {q : Expr}
     (h : predTy R tenv Γ q = true) {vs : List Binding} (hE : EnvT O R.program Γ vs) {n : Int}
     {w : Value} (hw : eval O R.program true n (.Env tenv vs) q = .Ok w) : ∃ b, w = .BoolV b := by
@@ -92,7 +92,8 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hT
   · split at h
     · next hT =>
       refine boolV_of_tcv (A := .none O) (P := R.program) ?_
-      have := eval_with_tcv hO O.answer (gtOf_ok R.program q) hT (tys := tenv) (vs := vs) (n := n) (v := w)
+      obtain ⟨GT, hGT, hA⟩ := stepGt_sub hO hTW q
+      have := eval_with_tcv hO O.answer hGT (tcE_mono hA _ _ _ hT) (tys := tenv) (vs := vs) (n := n) (v := w)
         (fun x U a hx ha => by
           obtain ⟨b, hb, ht⟩ := hE x U hx
           rw [ha] at hb; cases hb; exact ht.weak)
@@ -107,7 +108,7 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hT
   · obtain ⟨hD, h⟩ := h
     split at h
     · next hT =>
-      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT hE
+      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT hE typedEnv_nil
       have h1 := eval_up (evalOk_of_sound hO) (le_max_left m n) hm
       rw [eval_up (evalOk_of_sound hO) (le_max_right m n) hw] at h1
       cases h1
@@ -123,7 +124,7 @@ def postTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) : Ty
   | _ => true
 
 /-- The predicates of the refinements of `U` have Boolean values, at the value `v` of the type `U`. -/
-theorem postTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem postTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hF : HasTyFields R.program) {tenv : List TypeBinding}
     (hE : HasTyEnv R.sorts tenv) {Γ : List (Id × Ty)} {vs : List Binding}
     (hvs : EnvT O R.program Γ vs) {v : Value} (U : Ty) (h : postTy R tenv Γ U = true)
@@ -161,6 +162,7 @@ theorem postTy_interps (R : InputRead) (is : List Interpretation) (tenv : List T
   | case1 y T q ih =>
     rw [postTy, ih, predTy, predTy, typeU_interps]
     simp only [InputRead.program, eqCovB_interps (is := is) (is' := R.interps)]
+    rfl
   | case2 U hU => cases U <;> first | rfl | exact absurd rfl (hU _ _ _)
 
 end Inox.Joined

@@ -793,7 +793,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
                 refine .inlineArgs (st := false) (b0 := .Error) hi hl.1
                   (A := fun p => ((ps.zip es).lookup p).getD .Error) ?_ ?_ (ihS h) nofun
                   fun hp a ha => .inl (totalB_sound (n := 1000) (by
-                    have h1 := hl.2; rw [show S.isPartial = true from hp] at h1
+                    have h1 := hl.2; rw [show S.strict = true from hp] at h1
                     exact List.all_eq_true.mp h1 a ha))
                 · intro p a' ka hp
                   obtain ⟨a, ha, -⟩ := inlArgs_spec hp
@@ -819,7 +819,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         · next hT =>
           simp only [Option.bind_eq_some_iff, Prod.exists] at hr
           obtain ⟨a', ka, ha, hb⟩ := hr
-          exact .letIn (ih ha) (ih hb) fun (hp : S.isPartial = true) =>
+          exact .letIn (ih ha) (ih hb) fun (hp : S.strict = true) =>
             totalB_sound (n := 1000) (by simpa [hp] using hT)
       · split at h
         · split at h
@@ -1290,7 +1290,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
           split at h
           · exact selectAt_lowers (fun _ _ h => ih h) h
           · next hT =>
-            refine .tupleSel hi (ih h) fun (hp : S.isPartial = true) a ha => ?_
+            refine .tupleSel hi (ih h) fun (hp : S.strict = true) a ha => ?_
             simp [hp] at hT
             cases h1 : exprEq 1000 a ei
             · exact .inr (totalB_sound (hT a ha h1))
@@ -1786,7 +1786,10 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
       · next ks hks =>
         obtain ⟨b', hb', h⟩ := Option.map_eq_some_iff.mp h
         cases h
-        exact .forallQ (quantKs_spec hks).1 (quantKs_spec hks).2 (atK_lowers (fun _ _ hr => ih hr) hb')
+        split at hks
+        · cases hks
+        next hl =>
+        exact .forallQ (Bool.eq_false_iff.mpr hl) (quantKs_spec hks).1 (quantKs_spec hks).2 (atK_lowers (fun _ _ hr => ih hr) hb')
       · cases h
     case PropAssume =>
       by_cases hpa : S.propAsm = true

@@ -173,7 +173,7 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
       (fun _ _ => ⟨hAp.stuck,
         fun f _ _ h => (by rw [hS.unints] at h; cases h),
         fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-        fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩) hp (H.part hp) hL hE hT' (e1.trans hc)
+        fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
     exact ⟨m, (e2 m).symm.trans hm⟩
 
 /-- **What a call of a function of the input is lowered to satisfies the equation of the function of the

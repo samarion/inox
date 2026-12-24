@@ -175,20 +175,35 @@ def congTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
 end
 
 mutual
+/-- The values of the type keep no function values, where it is of `flatTy`. -/
+def noFun : Ty → Bool
+  | .FunctionType _ _ => false
+  | .TupleType Ts => noFuns Ts
+  | .MapType _ V => noFun V
+  | _ => true
+/-- `noFun` of each type. -/
+def noFuns : List Ty → Bool
+  | [] => true
+  | T :: Ts => noFun T && noFuns Ts
+end
+
+mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them
 where functions are partial, or where the type has no function values (`typed_of_flat`): of
-`argTyOk0` or `shTy`, tuples, sets and maps of such types, whose elements and keys equality compares as values
-(`elemTy`), and function values of such results, or of datatypes of `knSorts` at such types
-(`flatData`). The parameters and the results of the function values are of types whose values
-evaluation tells apart (`sameTy`), and the values that Inox gives the types of the parameters are
-values of type-checked closures (`tcvTy`, `knD`). -/
+`argTyOk0` or `shTy`, tuples, sets and maps of such types, whose elements and keys hold no function
+values (`noFun`), and function values of such results, or of datatypes of `knSorts` at such types
+(`flatData`). The elements of the sets and the keys of the maps may be of any such type: the values
+of type-checked closures keep them distinct for the equality of the semantics (`Ask.admitted`). The
+parameters and the results of the function values are of types whose values evaluation tells apart
+(`sameTy`), and the values that Inox gives the types of the parameters are values of type-checked
+closures (`tcvTy`, `knD`). -/
 def flatTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (fun T => (tcvTy ss (tcvSorts cs ss) T ||
       knD cs ss T) && sameTy cs ss T) &&
       (flatTy cs ss U || flatData cs ss U) && sameTy cs ss U
   | .TupleType Ts => flatTys cs ss Ts
-  | .SetType T => elemTy T && argTyOk0 cs ss T
-  | .MapType K V => elemTy K && argTyOk0 cs ss K && flatTy cs ss V
+  | .SetType T => flatTy cs ss T && noFun T
+  | .MapType K V => flatTy cs ss K && noFun K && flatTy cs ss V
   | T => argTyOk0 cs ss T || shTy ss (shSorts cs ss) true (fun _ => true) T
 /-- A datatype of `knSorts` at erased types of `flatTy`, which may hold function values whatever its
 type arguments are: only the results of function values are of these. -/
@@ -200,19 +215,6 @@ def flatData (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
 def flatTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
   | T :: Ts => flatTy cs ss T && flatTys cs ss Ts
-end
-
-mutual
-/-- The values of the type keep no function values, where it is of `flatTy`. -/
-def noFun : Ty → Bool
-  | .FunctionType _ _ => false
-  | .TupleType Ts => noFuns Ts
-  | .MapType _ V => noFun V
-  | _ => true
-/-- `noFun` of each type. -/
-def noFuns : List Ty → Bool
-  | [] => true
-  | T :: Ts => noFun T && noFuns Ts
 end
 
 theorem knTys_iff {ss : List ADTSort} {S E : List Id} : ∀ {Ts : List Ty},
