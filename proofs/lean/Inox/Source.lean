@@ -2248,6 +2248,7 @@ def declsOfType : SmtType → List (native_String × SmtDatatypeDecl)
   | .Datatype _ dd => declNames dd dd ++ declsOfDecl dd
   | .FunType A B => declsOfType A ++ declsOfType B
   | .Set A => declsOfType A
+  | .Map A B => declsOfType A ++ declsOfType B
   | _ => []
 
 def declsOfDecl : SmtDatatypeDecl → List (native_String × SmtDatatypeDecl)
