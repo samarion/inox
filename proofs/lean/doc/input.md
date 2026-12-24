@@ -683,8 +683,12 @@ interpretations of that function as the merge at the type arguments of the merge
 (`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
 and bodies). These interpretations are typed at the types of the uninterpreted function
 (`mergesTypedCheck`, `mergesTyped_of_check` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean))
-where the keys and values are of the types that merges take (see the limits above). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
-interpretations are typed (`InterpsTyped`). The encoded input assumes the contracts of its functions
+where the keys and values are of the types that merges take (see the limits above). Under total
+functions, their results hold no functions and are of the type of the result at all arguments as
+closures check them, as `InputRead.CallsTyped` asks (`callsTyped_merges` in
+[`BagInput/InterpCalls.lean`](../Inox/BagInput/InterpCalls.lean)); `varsWhy` asks the same of all
+the interpretations of the encoded input, where their results are of first-order types
+(`foResultsCheck`, `callsTyped_of_foResults`). The encoded input assumes the contracts of its functions
 that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean),
 [`BagInput/ContractsKeeps.lean`](../Inox/BagInput/ContractsKeeps.lean)):
 `keepContract` keeps a contract of a function without type parameters of the coverage, total and

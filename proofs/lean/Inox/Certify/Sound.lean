@@ -14,7 +14,6 @@ public import Inox.Joined.CollDistinct
 public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
-public import Inox.BagInput.MergeCalls
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -162,12 +161,29 @@ def InputProgram (certificate : Logos.Sexp) (P : Program) : Prop :=
 
 /-! ## The arms -/
 
-theorem callsTyped_untold {O : Oracle} {R : InputRead} (h : untold R = true) (bs : List Binding) :
-    R.CallsTyped O 0 bs := by
-  simp only [untold, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_iff] at h
-  rcases h with h | h
-  · exact fun ht => by rw [h] at ht; cases ht
-  · exact callsTyped_zero h bs
+/-- The interpretations of the encoded input of `varsWhy`, where they are typed, meet `CallsTyped`: under
+total functions, `foResultsCheck` gives them results of first-order types. -/
+theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C : Inox.Input.Coverage}
+    {R0 Re : InputRead} (h : foResultsCheck C Re = true)
+    (hit : InputRead.InterpsTyped O { Re with interps := Inox.BagInput.allInterps C R0 Re })
+    (bs : List Binding) : InputRead.CallsTyped O { Re with interps := Inox.BagInput.allInterps C R0 Re } 0 bs := by
+  refine callsTyped_of_foResults hO hTA hit (fun htot T v hv => ?_) bs
+  obtain ⟨f, tparams, T0, tps, ps, pts, r, b, hm, hb, hl, rfl, -⟩ := hv
+  have htot : Re.total = true := htot
+  simp only [foResultsCheck, htot, Bool.not_true, Bool.false_or, List.all_eq_true] at h
+  have h := h _ hm
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    List.all_eq_true] at h
+  obtain ⟨h1, h2⟩ := h
+  rcases List.mem_append.1 hb with hb | hb
+  · have := h2 _ hb
+    simpa [hl] using this
+  · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
+    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he
+    have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
+    subst ht
+    simp only [List.zip_nil_left, tyAt_nil]
+    simpa using h1
 
 /-- The variables in the place of the lambdas change none of the types that the input declares. -/
 theorem nameLams_sigsFit {is : List Interpretation} : ∀ (ds : List NamedLam) {R : InputRead},
@@ -404,7 +420,7 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         let _ : ByResults := ⟨false, []⟩
         exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ hit1 hKA vs
-          (callsTyped_untold (R := { Re with interps := Inox.BagInput.allInterps C { R0 with interps := is } Re }) hun _)
+          (callsTyped_foResults h1 (h4 Re.program).toAnswered hun hit1 _)
       · simp at h
     · simp at h
   · simp at h

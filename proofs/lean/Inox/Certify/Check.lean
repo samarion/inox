@@ -24,6 +24,7 @@ public import Inox.Joined.GenericCheck
 public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
 public import Inox.BagInput.Linked
+public import Inox.BagInput.InterpCalls
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -393,10 +394,18 @@ def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : 
     Option String :=
   (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|> Rs.findSome? (namedWhy certificate checked r)
 
-/-- `InputRead.CallsTyped` says nothing of the uninterpreted functions of the input: it has none, or its
-functions are partial. The encoding of the bags of an input with total functions, whose merges are
-uninterpreted, isn't told that these have results of their types at all arguments. -/
-def untold (R : InputRead) : Bool := !R.total || R.unintTys.isEmpty
+/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of first-order
+types (`foResTy`) at the type arguments of their interpretations: none for those without type parameters,
+which the encoder interprets (`Inox.BagInput.encInterps`), and those of the merges of maps
+(`Inox.BagInput.mergeInterps`). Then the interpretations of `Re`, where they are typed, meet
+`InputRead.CallsTyped` (`callsTyped_of_foResults`). Where results hold functions, nothing tells that these
+have results of their types at all arguments. -/
+def foResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
+  !Re.total || Re.unintTys.all fun (f, tparams, T) =>
+    (!tparams.isEmpty || foResTy Re.ctors Re.sorts T) &&
+    (Inox.BagInput.mergeInterps C.plain.sig Re).all fun
+      | .Interpretation g tps _ _ _ _ => g != f || tparams.length != tps.length ||
+        foResTy Re.ctors Re.sorts (tyAt (tparams.zip tps) T)
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
@@ -421,7 +430,8 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 /-- The arms of the input with bags whose variables or uninterpreted functions may be of any types that hold
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
-the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`). -/
+the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
+whose results are of first-order types under total functions (`foResultsCheck`). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
@@ -429,7 +439,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   | .ok Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && untold Re then
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re then
         (@linkedWhy ⟨false, []⟩ 0 encoded checked r Re).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
