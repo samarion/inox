@@ -136,9 +136,10 @@ end
 def plainSorts (cs : List Constructor) (A : List Id) : Bool :=
   cs.all fun | .Constructor _ s fs => !A.contains s || plainTys A.contains (param_types fs)
 
-/-- The sorts of `R` whose constructors carry no environments: all of them where none does, else none. -/
+/-- The sorts of `R` without equalities of their own, whose constructors carry no environments: all of them
+where none does, else none. -/
 def fnFreeOf (R : InputRead) : List Id :=
-  let A := R.sorts.map fun | .Sort s _ _ _ => s
+  let A := R.sorts.filterMap fun | .Sort s _ _ eq => if eq.isNone then some s else none
   if plainSorts R.ctors A then A else []
 
 theorem fnFreeOf_sorts (R : InputRead) : plainSorts R.ctors (fnFreeOf R) = true := by
@@ -146,6 +147,20 @@ theorem fnFreeOf_sorts (R : InputRead) : plainSorts R.ctors (fnFreeOf R) = true 
   split
   · assumption
   · simp [plainSorts]
+
+/-- The sorts of `fnFreeOf R` are declared without equalities of their own. -/
+theorem fnFreeOf_noEq {R : InputRead} {s : Id} (hs : s ∈ fnFreeOf R) :
+    ∃ tps cs, ADTSort.Sort s tps cs none ∈ R.sorts := by
+  unfold fnFreeOf at hs
+  split at hs
+  · obtain ⟨⟨s', tps', cs', eq'⟩, hm, he⟩ := List.mem_filterMap.1 hs
+    cases eq' with
+    | none =>
+      simp only [Option.isNone_none, ↓reduceIte, Option.some.injEq] at he
+      subst he
+      exact ⟨tps', cs', hm⟩
+    | some _ => simp at he
+  · cases hs
 
 /-- The equality functions of the sorts of `R` reach no interpretation: the instances of the functions that
 their bodies call, and of those that these call, are all of defined functions, as `guardTyped` asks of guards.
