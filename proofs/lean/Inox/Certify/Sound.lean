@@ -278,7 +278,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   obtain ⟨-, bs, hbs, -⟩ := id hvs
   replace hvs : InputSolution O { R.addMade (madeLams input checked r) with interps := is } vs :=
     inputSolution_addMade (madeLams input checked r) hvs
-  replace hit : InputRead.InterpsTyped O { R.addMade (madeLams input checked r) with interps := is } := hit
+  replace hit : InterpsOk O { R.addMade (madeLams input checked r) with interps := is } := ⟨hit.1, hit.2⟩
   replace hKA : KeepsAdmitted O
     ({ R.addMade (madeLams input checked r) with interps := is } : InputRead).program := hKA
   replace hcalls : InputRead.CallsTyped O { R.addMade (madeLams input checked r) with interps := is } n
