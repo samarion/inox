@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.NoAsmFo
-public import Inox.Joined.ContractVals
+public import Inox.Joined.TypedHeads
 public import Inox.Joined.DecidedTypes
 public import Inox.Joined.LamRuns
 public import Inox.Joined.LamTyped
@@ -127,6 +127,12 @@ def capTyped (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) 
     | .code g => if L.clTyped R g then (L.appTy R g).map fun T => (p.1, erase T) else none
     | _ => none
 
+/-- The captured variables of a lambda that are function values of `appTy` are ones that Inox types
+(`HeadEnv`), so that its body may apply them and what they return. -/
+def capHeads (R : InputRead) (L : Link) (c : Id) (kd : Id → LK) (as : List (Id × Id)) : Bool :=
+  let D := capTyped R L kd as
+  (capTys R L c kd as).all fun p => !appTy R (erase p.2) || (D.lookup p.1).any (ebeq · (erase p.2))
+
 /-- The values that a lambda captures as `x`, of the kind `k`, assume nothing: they are of a type
 without function values, or function values that Inox types. -/
 def capNeed (R : InputRead) (L : Link) (c x : Id) (k : LK) : Bool :=
@@ -147,25 +153,28 @@ def lamNeed (R : InputRead) (L : Link) (c : Id) (kd : Id → LK) (as : List (Id 
 /-- The body `b` of a lambda of the parameters `ps`, of the types `Ts`, and of the result type `U`,
 which captures `as`, has values of its type (`typedAs_sound`). -/
 def lamValued (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
-    (V : List (Id × List Ty × List Ty × Ty)) (c : Id) (kd : Id → LK) (as : List (Id × Id))
+    (V : List (Callee × List Ty × List Ty × Ty)) (c : Id) (kd : Id → LK) (as : List (Id × Id))
     (ps : List Param) (b : Expr) (Ts : List Ty) (U : Ty) : Bool :=
   let Γ := capTys R L c kd as
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
-    typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) 200 []
-      (capFuns R L kd as) Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
+    typedAs W V (parTF R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) (typedHeads R W V (R.stepGt (.Lambda ps b)))
+      200 (capHeads R L c kd as) [] (capFuns R L kd as) Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
     lamNeed R L c kd as ps b
 
 /-- The body `b` of a lambda of the parameters `ps`, which captures `as`, has values at arguments of the
 types `Ts` (`lam_applies`). -/
-def lamRuns (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)) (c : Id)
+def lamRuns (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
+    (V : List (Callee × List Ty × List Ty × Ty)) (c : Id)
     (kd : Id → LK) (as : List (Id × Id)) (ps : List Param) (b : Expr) (Ts : List Ty) : Bool :=
   let Γ := capTys R L c kd as
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) Ts && decide ((param_ids ps).length = Ts.length) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
-    valuedIn W R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) noRich 200 false []
+    valuedIn W R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b))
+      (typedHeads R W V (R.stepGt (.Lambda ps b))) 200
+      (capHeads R L c kd as && Ts.all (foTy R.sorts (foSorts R.ctors R.sorts))) []
       (parFuns (parTF R) (param_ids ps) Ts ++
         (capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps)) ((param_ids ps).zip Ts ++ Γ) b &&
     lamsPure R.ctors R.sorts (R.stepGt (.Lambda ps b)) [] ((param_ids ps).zip Ts ++ Γ) b
@@ -200,28 +209,6 @@ def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
       | _ => none
     | _, _ => none
 
-omit [ByResults] in
-theorem contractAtOk_interps (R : InputRead) (is : List Interpretation) :
-    contractAtOk { R with interps := is } = contractAtOk R := by
-  funext d θ
-  unfold contractAtOk
-  simp only [contractOk_interps]
-
-omit [ByResults] in
-theorem contractVals_interps (R : InputRead) (is : List Interpretation) :
-    contractVals { R with interps := is } = contractVals R := by
-  funext insts
-  unfold contractVals
-  simp only [contractAtOk_interps]
-  rfl
-
-omit [ByResults] in
-theorem contractTys_interps (R : InputRead) (is : List Interpretation) :
-    contractTys { R with interps := is } = contractTys R := by
-  funext insts
-  unfold contractTys
-  simp only [contractAtOk_interps]
-
 theorem capVTy_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     capVTy { R with interps := is } L = capVTy R L := by
   funext c x k
@@ -242,13 +229,13 @@ theorem lamNeed_interps {R : InputRead} {is : List Interpretation} {L : Link} :
 theorem lamValued_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamValued { R with interps := is } L = lamValued R L := by
   funext W V c kd as ps b Ts U
-  simp only [lamValued, capTys, capVTy_interps, lamNeed_interps]
+  simp only [lamValued, capHeads, capTys, capVTy_interps, lamNeed_interps, typedHeads_interps]
   rfl
 
 theorem lamRuns_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamRuns { R with interps := is } L = lamRuns R L := by
-  funext W c kd as ps b Ts
-  simp only [lamRuns, capTys, capVTy_interps]
+  funext W V c kd as ps b Ts
+  simp only [lamRuns, capHeads, capTys, capVTy_interps, typedHeads_interps]
   rfl
 
 omit [ByResults] in
@@ -272,13 +259,13 @@ theorem lamNeed_inBs (R : InputRead) (L : Link) (bs : List Binding) :
 theorem lamValued_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamValued R (L.withInBs bs) = lamValued R L := by
   funext W V c kd as ps b Ts U
-  simp only [lamValued, capTys, capVTy_inBs, lamNeed_inBs]
+  simp only [lamValued, capHeads, capTys, capVTy_inBs, lamNeed_inBs]
   rfl
 
 theorem lamRuns_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamRuns R (L.withInBs bs) = lamRuns R L := by
-  funext W c kd as ps b Ts
-  simp only [lamRuns, capTys, capVTy_inBs]
+  funext W V c kd as ps b Ts
+  simp only [lamRuns, capHeads, capTys, capVTy_inBs]
   rfl
 
 theorem lamRuns_refs (R : InputRead) (L : Link) (u : List (Id × List Id × Id × Expr)) (f : List Id) :
@@ -288,8 +275,8 @@ theorem lamRuns_refs (R : InputRead) (L : Link) (u : List (Id × List Id × Id �
     unfold capVTy
     rw [laTy_refs]
     rfl
-  funext W c kd as ps b Ts
-  simp only [lamRuns, capTys, h]
+  funext W V c kd as ps b Ts
+  simp only [lamRuns, capHeads, capTys, h]
   rfl
 
 theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -445,6 +432,16 @@ theorem capTyped_ok [FunTyping] {O : Oracle} {R : InputRead} {L : Link} (hTW : O
     rw [hU] at hT; cases hT
     exact hTW.true_detC _ (by simp [Question.IsExt]) (hty.1 hg E)
 
+theorem capHeads_ok [FunTyping] {O : Oracle} {R : InputRead} {L : Link} (hTW : O.TypingWF R.program)
+    {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
+    (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
+    (hc : capHeads R L c kd as = true) : HeadEnv O R (capTys R L c kd as) vs := by
+  intro x T w hx hw ha
+  have := List.all_eq_true.mp hc (x, T) (ibVarTy_pair hx)
+  simp only [ha, Bool.not_true, Bool.false_or, Option.any_eq_true] at this
+  obtain ⟨U, hU, he⟩ := this
+  exact ebeq_sound he ▸ capTyped_ok hTW h x U w hU hw
+
 omit [ByResults] in
 /-- The lambdas of `lamTk` are of their types. -/
 theorem lamTk_typed {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -508,7 +505,7 @@ theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
 theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Callee × List Ty × List Ty)}
-    (hW : CallsV O R.program W) (hD : ByResults.on → TypesDetR O R.program) {V : List (Id × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
+    (hW : CallsV O R.program (HeadV O R) W) (hD : ByResults.on → TypesDetR O R.program) {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
@@ -518,13 +515,14 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
   simp only [lamValued, Bool.and_eq_true] at hc
   obtain ⟨⟨⟨⟨hS, hT, hU⟩, hfv⟩, hb⟩, hnd⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
-  exact hTW.detC _ _ (typedAs_clo hO hRsp hTW hW (stepGt_sub hO hTW (.Lambda ps b)) hV
+  exact hTW.detC _ _ (typedAs_clo hO hRsp hTW hW (stepGt_sub hO hTW (.Lambda ps b))
+    (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda ps b)) hRsp hW hV) (fun _ _ _ => HeadV.typed) hV
     (parTF_ok hO hTW hD) 200 tyAgree_nil
     hb (by rw [erase, ebeqs_sound hT, ebeq_sound hU]) hΓ
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ hx)
       exact ⟨hbd x, fun _ => hs⟩)
-    (capFuns_vals hO hTW h) (capTyped_ok hTW h) htcv
+    (capFuns_vals hO hTW h) (capHeads_ok hTW h) (capTyped_ok hTW h) htcv
     (lamNeed_ok hO hTW hcl hS h (fun x hx => by
       obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hfv x (fvE_sound _ hx))
       obtain ⟨p, hp, he⟩ := List.mem_filterMap.mp (ibVarTy_pair hT)
@@ -534,23 +532,25 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
 /-- The applications of the lambdas of `lamRuns` have values. -/
 theorem lamRuns_det [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
-    {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program W)
+    {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program (HeadV O R) W)
+    {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     (hD : ByResults.on → TypesDetR O R.program)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ps : List Param} {b : Expr} {Ts : List Ty} (hE1 : erase_all Ts = Ts)
-    (hc : lamRuns R L W c kd as ps b Ts = true) :
+    (hc : lamRuns R L W V c kd as ps b Ts = true) :
     AppsDet O R.program (.ClosureV ps b (.Env [] vs)) Ts := by
   simp only [lamRuns, Bool.and_eq_true, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨⟨hS, hTs⟩, hl⟩, hfv⟩, hb⟩, hL⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
   intro E xs ho
   have hxs : TCVL O R.program Ts xs := hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) ho
-  obtain ⟨n, r, hr⟩ := lam_applies hO hW (stepGt_sub hO hTW (.Lambda ps b)) hE1 tyAgree_nil
+  obtain ⟨n, r, hr⟩ := lam_applies hO hW (stepGt_sub hO hTW (.Lambda ps b))
+    (rich_heads hO hTW (stepGt_sub hO hTW (.Lambda ps b)) hRsp hW hV) hE1 tyAgree_nil
     hΓ (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ hx)
       exact ⟨hbd x, fun _ => hs⟩)
-    (capFuns_vals hO hTW h) hl hb hL hxs (parsV_of_open hTW.toAnswered (parTF_ok hO hTW hD) hxs ho)
+    (capFuns_vals hO hTW h) (capHeads_ok hTW h) hl hb hL hxs (parsV_of_open hTW.toAnswered (parTF_ok hO hTW hD) hxs ho)
   exact ⟨n, r, fapply_of_apply hO (decides hO hRsp hTW R.program) hr⟩
 
 /-- The terms of `valLamRefs` are at types without variables. -/
@@ -605,8 +605,8 @@ theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
   have hvk := vk_code_of (K := (L.sig R).cmap) hj hB
   exact ⟨[], trivial, _, _, hM c _ hΓ _ hcv, by simp [HasV],
     ⟨hc.elim (fun hc => lamTk_typed hO hTW hE hc htcv [])
-      (fun hc => lamValued_typed hO hRsp hTW hcl (contractVals_ok hO hTW hit _) hD
-        (contractTys_ok hO hTW hit _) hE hc htcv []), vk_all hvk⟩,
+      (fun hc => lamValued_typed hO hRsp hTW hcl (contractVals_ok hO hRsp hTW hit headV_arrow _) hD
+        (contractTys_ok hO hRsp hTW hit _) hE hc htcv []), vk_all hvk⟩,
     hvk⟩
 where
   forall₂_mem {α β : Type} {P : α → β → Prop} : ∀ {xs : List α} {ys : List β},

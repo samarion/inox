@@ -84,6 +84,12 @@ partial def mentionsSexp (x : Sexp) (e : Sexp) : Bool :=
     | .expr es => es.any (mentionsSexp x)
     | _ => false
 
+/-- The clause of the quantifier of the literal `quantification` where `blocker` holds. A quantifier that
+is asserted has the literal `true`, which the solver simplifies the clause to. -/
+def holdsClause (blocker : Sexp) : Sexp → Sexp
+  | .atom "true" => tt
+  | quantification => mkImplies blocker quantification
+
 /-- The clauses of the rule of kind `kind` on `args`, for the rules that don't instantiate a
 template (see `unrolling.RuleKernel` in Inox). -/
 def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
@@ -105,7 +111,7 @@ def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
     pure [mkImplies (← args.one "blocker") (mkEq (← args.one "typing") tt)]
   | "Holds" =>
     args.only ["blocker", "quantification"]
-    pure [mkImplies (← args.one "blocker") (← args.one "quantification")]
+    pure [holdsClause (← args.one "blocker") (← args.one "quantification")]
   | "Unreachable" =>
     args.only ["literal", "under"]
     pure [guarded (← args.opt "under") (mkNot (← args.one "literal"))]
@@ -1088,7 +1094,7 @@ def check (certificate : Sexp) : Check Checked := do
               | .expr [.atom x, d] => some (x, d)
               | _ => none
             | _ => []
-          statedTypes defs 20 true e
+          statedTypes defs e
         | _ => rest.flatMap binderTypes
       let decls := tables.datatypes
       let invs := tables.invariants
@@ -1200,7 +1206,9 @@ def check (certificate : Sexp) : Check Checked := do
               | .ok l =>
                 let l := tables.strip l
                 if tables.hasMarker l then acc else acc ++ [(v, l)]
-              | _ => acc
+              -- one that mentions what the clauses don't have, such as an uninterpreted function
+              -- that no template applies, stays as the source has it: only its captures matter
+              | .error _ => if tables.hasMarker l then acc else acc ++ [(v, l)]
           -- those of the body of a quantifier, at the values of its variables
           | .expression t ms => (quantifiedLambdas quantified params t ms).filterMap fun
             | (v, .expr [h, l, .expr xs]) => match tables.lower (Std.HashSet.ofList (xs.filterMap fun
@@ -1209,7 +1217,7 @@ def check (certificate : Sexp) : Check Checked := do
               | .ok l =>
                 let l := tables.strip l
                 if tables.hasMarker l then none else some (v, .expr [h, l, .expr xs])
-              | _ => none
+              | .error _ => if tables.hasMarker l then none else some (v, .expr [h, l, .expr xs])
             | _ => none
           | _ => []
         match tables.lowerSource source with

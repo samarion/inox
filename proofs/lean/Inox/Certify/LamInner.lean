@@ -333,7 +333,7 @@ theorem srcTerms_eq {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
   obtain ⟨B, hj, hb, hc⟩ := hB w v hv hs
   refine ⟨w, j, B, hu, hj, hb, hc, ?_⟩
   obtain ⟨ps, b, rfl⟩ := hl
-  have hpe := lamPairsOf_eq (tys := []) (tys' := []) hxs
+  have hpe := lamPairsOf_eq hxs
   refine clo_ev_pairs hpe fun x y hm => ?_
   obtain ⟨p1, m1, p2, m2, rfl, rfl, he⟩ := hx x y hm
   have l1 := LamSrc.lookup_captured ok1 w1 p1 m1
@@ -515,8 +515,8 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
     · obtain ⟨h, hm, hp⟩ := List.mem_map.mp hp
       cases hp
       exact .inl ⟨_, _, hVh _ _ h hm, hVh _ _ h hm, ha h hm⟩
-  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hwf hwf hbd hsame
-  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hwf hwf
+  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf hbd hsame
+  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf
     (envRel_bound hsame hbd) (vs2 := V a2 E1) (fun x T hx => (hsame x T hx).imp
       (fun ⟨a, a', _, h2, h3⟩ => ⟨a', a', h2, h2, .trans (.symm h3) h3⟩) fun h => ⟨h.2, h.2⟩)
   rw [letsFn_nil hO, letsFn_nil hO] at hcode
@@ -554,7 +554,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
           cutBy_apply hcut2 hk2 (φ := innerVal Hs fun h => lamVal E2 h.l2) (fun p hp => ?_) w, hX]
         obtain ⟨h, hm, rfl⟩ := List.mem_map.mp hp
         exact innerVal_eq hnd _ hm
-      · have hpe := lamPairsOf_eq (tys := []) (tys' := []) hxs
+      · have hpe := lamPairsOf_eq hxs
         refine clo_ev_pairs hpe fun x y hm => ?_
         obtain ⟨f1, -⟩ := Inox.Equivalent.fr_expr hpe hm
         rw [Inox.Canon.lookup_sort_trim f1]

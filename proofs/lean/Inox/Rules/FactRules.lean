@@ -7,6 +7,7 @@ public import Inox.Rules.Typed
 public import Inox.Rules.CycleBlock
 public import Inox.Rules.Complete
 public import Inox.Rules.Ctx
+public import Inox.Rules.Norm
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -183,34 +184,6 @@ set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
-
-private theorem spine_append : ∀ (f : SmtTerm) (xs ys : List SmtTerm),
-    spine f (xs ++ ys) = spine (spine f xs) ys
-  | _, [], _ => rfl
-  | f, x :: xs, ys => spine_append (.Apply f x) xs ys
-
-def applyDepth : SmtTerm → Nat
-  | .Apply f _ => applyDepth f + 1
-  | _ => 0
-
-theorem spine_smtHead_smtArgs (c : SmtTerm) : spine (smtHead c) (smtArgs c) = c := by
-  have haux : ∀ n t, applyDepth t ≤ n → spine (smtHead t) (smtArgs t) = t := by
-    intro n
-    induction n using Nat.strong_induction_on with
-    | ind n ih =>
-      intro t hle
-      unfold smtHead
-      split
-      · next f a =>
-        have hlt : applyDepth f < n := by change applyDepth f + 1 ≤ n at hle; omega
-        change spine (smtHead f) (smtArgs f ++ [a]) = .Apply f a
-        rw [spine_append, ih (applyDepth f) hlt f (Nat.le_refl _)]; rfl
-      · next t' hne =>
-        unfold smtArgs
-        split
-        · next f a => exact absurd rfl (hne f a)
-        · rfl
-  exact haux (applyDepth c) c (Nat.le_refl _)
 
 private theorem smtHead_nonApply {t : SmtTerm} (h : ∀ f a, t ≠ .Apply f a) :
     smtHead t = t ∧ smtArgs t = [] := by

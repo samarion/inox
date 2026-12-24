@@ -801,7 +801,7 @@ theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   rcases hc.2 with hf | ⟨he, hT⟩
   · exact (val_fo (P := R.program) hf htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
-    exact (((PerLink.res (L := L) on).told _ hT _ v).1 ht).2 on
+    exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
 
 /-- The values that Inox gives a type `T'` are of the kind of the type `T` of the same erasure that they
 are lowered along, where `Link.innerTy` holds. -/

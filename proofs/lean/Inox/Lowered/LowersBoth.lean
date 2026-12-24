@@ -12,6 +12,7 @@ public import Inox.Lowered.CheckSound
 public import Inox.Lowered.KnownEval
 public import Inox.Lowered.Lets
 public import Inox.Lowered.Total
+public import Inox.Lowered.FoldSound
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -1323,7 +1324,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks →
+      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks → S.quants = true →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -1447,6 +1448,44 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ihb Bf env env' hΓ hTy fuel hfn v hv
     · cases hv
     · cases hv
+  | iteJunct hf hk hs hs' _ _ ihc iha =>
+    refine ⟨?_, fun hp => by unfold iteFold at hf; split at hf <;> simp [Inox.FMono.propForm] at hf hp⟩
+    replace ihc := ihc.1
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    rw [iteFold_eval hf] at hv
+    split at hv
+    · next b hb =>
+      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb)
+      rw [vk_bool_eq r1] at e1
+      split at hv
+      · next hbj =>
+        obtain ⟨hka, _, r2, Ne2, Ue2, e2⟩ := iha Bf env env' hΓ hTy fuel hfn _ hv
+        obtain ⟨d, rfl⟩ : ∃ d, v = .BoolV d := by
+          rcases hk with rfl | ⟨hk, -⟩
+          · cases hka; exact ⟨_, rfl⟩
+          · exact boolHead_bool hk hv
+        rw [vk_bool_eq r2 (by rcases hk with rfl | ⟨-, rfl⟩ <;> rfl)] at e2
+        exact ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => by
+            rw [spread_append hs hs']
+            simp [feval_boolA, e1 f (by omega), e2 f (by omega), hbj]⟩
+      · next hbj =>
+        cases hv
+        exact ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf => by
+          rw [spread_append hs hs']
+          simp [feval_boolA, e1 f (by omega), hbj]⟩
+    · cases hv
+    · cases hv
+  | selCtor hs _ ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v (selAt_ok hO hC (envOk_all hΓ).has hs hv)
+  | impTrue ha _ ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v
+      (implies_ok ((trueB_ok hO hC (envOk_all hΓ).has (at_trueB.symm.trans ha)).1 fuel) hv)
   | letSubst hs _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
@@ -4108,7 +4147,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     exact iha Bf env env' hΓ hTy fuel hfn v (Inox.FMono.feval_propAssume_body hv)
-  | @forallQ Θ Γ ps ps' ks b b' hl hT hb ihb =>
+  | @forallQ Θ Γ ps ps' ks b b' hl hT hqt hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -4121,7 +4160,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA hl hT hb Bf env env' hΓ hTy r hq
+        have := hA hl hT hqt hb Bf env env' hΓ hTy r hq
         exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @propNot Θ Γ a a' _ iha =>
     refine ⟨?_, fun _ => ?_⟩
@@ -6025,7 +6064,7 @@ theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks →
+      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks → S.quants = true →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →

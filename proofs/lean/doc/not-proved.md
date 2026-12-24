@@ -98,7 +98,9 @@ asked is not proved.
   solution here: `h ≠ k ∧ (λg. g h = 1 ∧ g k = 2) = (λg. g h = 1 ∧ g k = 3)` holds for an `h` that fails at
   an argument at which `k` has a value and that is `k` elsewhere. Evaluation doesn't compare functions, so a
   `g` with a value at `h` has the same one at `k`; the `g` of the solver is `λf. if (f = h) 1 else 2`. Where
-  functions are total, one of the two applications can't fail alone.
+  functions are total, one of the two applications can't fail alone. Where the certificate doesn't have the
+  body of the solver's lambda, the link gives the variable of such an argument any value of its type
+  (`codeArgWits`), and the facts about what it returns aren't covered either.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The
@@ -121,6 +123,13 @@ asked is not proved.
   `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
   functions does with the keys of its arguments, nothing tells that this function has results of its
   types at all arguments.
+- **Function values that needn't terminate next to ones that must.** Where functions are total and the classes go
+  by results (`certifyTotal`), the link takes the types made of functions with refined parameters where evaluation
+  alone tells their classes (`selfFn`). It refuses the others: those with a parameter that takes functions which
+  must terminate, such as the type of the functions of a `(-> (! Int :var m :restrict (> m 0)) Int)` and a
+  `(-> (-> Int Bool) Int)`, and an input that has both `(-> (-> Int Int) Int)` and
+  `(-> (! Int :var m :restrict (> m 0)) Int)` where it needs that function values of the first terminate, as to
+  compare them.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares

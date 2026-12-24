@@ -38,7 +38,7 @@ environment. -/
 theorem has_type_told {T : Ty} (hT : Told P T) (E : List Binding) (v : Value) :
     O.has_type P (.Env [] E) v T = true ↔ TCV O P T v := by
   rcases toldTy_cases hT with h | ⟨hP, h⟩
-  · exact has_type_sh_tcv hO hTW h E v
+  · exact has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) h
   · exact has_type_knR hO hTW (partFns_iff.1 (hP.resolve_right (by simp))) T h E v
 
 theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List Binding)
@@ -52,17 +52,12 @@ theorem argsTold_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) : ArgsTold (.
 omit hO hTW in
 theorem told_erase {T : Ty} (h : Told P T) : erase T = T := toldTy_erase h
 
-omit hO hTW in
-/-- Where functions are total, the types of `toldTy` are those of `shTy`. -/
-theorem told_sh {T : Ty} (h : Told P T) (hP : partFns P = false) : Sh P T := by
-  simpa [Told, toldTy, hP] using h
-
 omit [KeepsAdmitted O P] in
 /-- The types of `extTyOf` are those of `ext_iff_csame`, if the semantics gives those of `toldTy`
 exactly the values that the classes speak of. -/
-theorem extT_of_told [ByResults] {part on : Bool} (h : ∀ T, toldTy part on (pCs P) (pSs P) T = true →
+theorem extT_of_told [ByResults] {lo : List Ty} {part on : Bool} (h : ∀ T, toldTy lo part on (pCs P) (pSs P) T = true →
     ∀ v, O.has_type P (.Env [] []) v T = true ↔ CVal O P T v) :
-    ∀ {T : Ty}, extTyOf part on (pCs P) (pSs P) T = true → ExtT O P T
+    ∀ {T : Ty}, extTyOf lo part on (pCs P) (pSs P) T = true → ExtT O P T
   | .FunctionType Ts U, hT => by
     simp only [extTyOf, Bool.and_eq_true, List.all_eq_true] at hT
     refine .fn (fun xs => ?_) (extT_of_told h hT.2)
@@ -83,7 +78,7 @@ theorem extT_of_told [ByResults] {part on : Bool} (h : ∀ T, toldTy part on (pC
 /-- Where the classes go by results, the semantics gives the types of `toldTy` exactly the values that
 are the same as themselves as functions, in every environment. -/
 def ResTold [ByResults] (O : Oracle) (P : Program) : Prop :=
-  ∀ T, toldTy true true (pCs P) (pSs P) T = true → ∀ E v,
+  ∀ T, toldTy ByResults.looses true true (pCs P) (pSs P) T = true → ∀ E v,
     O.has_type P (.Env [] E) v T = true ↔ CVal O P T v
 
 /-- The semantics gives the types of `ToldR` exactly the values that the classes speak of. -/
@@ -91,8 +86,9 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
     (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := by
   by_cases on : ByResults.on
   · refine hR on T ?_ E v
-    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h]
-  · refine (has_type_told hO hTW (by simpa only [Told, ToldR, on] using hT) E v).trans
+    have ht := toldTy_tight (part := partFns P) (by simpa only [ToldR, on] using hT)
+    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h, ht]
+  · refine (has_type_told hO hTW (by simpa [Told, ToldR, toldTy, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 
 /-- The types of `extTy` are those of `ext_iff_csame`. -/

@@ -188,7 +188,7 @@ theorem knParams_closed {PW : Program} (hTW : O.TypingWF PW) {σ : Id → Option
 theorem knS_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} (hs : s ∈ knSorts cs ss)
     {c c0 : Id} {fs : List Param} (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs)) :
     ∃ s0 tparams, lookup_sort ss s = .Ok (.Sort s0 tparams none none) ∧
-      ∀ F ∈ param_types fs, knF ss (shSorts cs ss) (tcvSorts cs ss) (knSorts cs ss) tparams F = true := by
+      ∀ F ∈ param_types fs, knF ss (fcSorts cs ss) (tcvSorts cs ss) (knSorts cs ss) tparams F = true := by
   have h := knSorts_ok hs
   simp only [knSortOk, Bool.and_eq_true] at h
   obtain ⟨-, h⟩ := h
@@ -313,9 +313,9 @@ theorem perL_of_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs ys : List Value}, (
 
 /-- Data values related at their datatype, first-order or not. -/
 theorem perT_adtV {s c d : Id} {tps t t' : List Ty} {xs ys : List Value} (heq : sortEq (pSs P) s = false) :
-    PerT (fnSpec O P) (.ADTType s tps) (.ADTV c t xs) (.ADTV d t' ys) ↔ perTy P (.ADTType s tps) = true ∧
+    PerT (fnSpecT O P) (.ADTType s tps) (.ADTV c t xs) (.ADTV d t' ys) ↔ perTy P (.ADTType s tps) = true ∧
       t = tps ∧ t' = tps ∧ d = c ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
-        PerL (fnSpec O P) (erase_all Fs) xs ys := by
+        PerL (fnSpecT O P) (erase_all Fs) xs ys := by
   cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
   · rw [perT_adt hf]
     constructor
@@ -346,7 +346,7 @@ theorem perT_adtV {s c d : Id} {tps t t' : List Ty} {xs ys : List Value} (heq : 
       refine ⟨⟨.adt hF tx (by simp [heq]) rfl, .adt hF ty (by simp [heq]) rfl⟩, ?_⟩
       simp only [canonD, perL_fo (foTys_all.1 (ctorTys_foTys hF hf)) h]
 
-theorem perT_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : PerS O P (.ADTType s tps) a b) :
+theorem perT_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : PerT (fnSpecT O P) (.ADTType s tps) a b) :
     ∃ c xs d ys, a = .ADTV c tps xs ∧ b = .ADTV d tps ys := by
   obtain ⟨c, xs, -, rfl, -⟩ := tcv_adt (perT_tcv _ _ _ h)
   obtain ⟨d, ys, -, rfl, -⟩ := tcv_adt (perT_tcv _ _ _ (perT_symm _ _ _ h))
@@ -432,7 +432,7 @@ theorem knLookup_zip_some : ∀ {ids : List Id} {Us : List Ty} {x : Id}, ids.len
 mutual
 theorem built_dsubst (hK : ∀ T, Kn P T → PerOk O P T) {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ Built O P U) : ∀ (F : Ty),
-    knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
+    knF (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
       Built O P (Inox.TypeSubst.dsubst σ F)
   | .TypeParameter x, h => by
     simp only [knF, decide_eq_true_eq] at h
@@ -455,7 +455,7 @@ theorem built_dsubst (hK : ∀ T, Kn P T → PerOk O P T) {σ : Id → Option Ty
     exact .ok (hK _ h.2) h.1.2 (perTy_of_kn _ h.2)
 theorem builts_dsubst (hK : ∀ T, Kn P T → PerOk O P T) {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ Built O P U) : ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
+    knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
       ∀ T ∈ Inox.TypeSubst.dsubsts σ Ts, Built O P T
   | [], _ => by simp [Inox.TypeSubst.dsubsts]
   | T :: Ts, h => by
@@ -500,13 +500,13 @@ theorem built_fields (hK : ∀ T, Kn P T → PerOk O P T) {s c : Id} {tps Fs : L
 
 /-- What `PerOk` says of the values smaller than `n`. -/
 def PerOkN (O : Oracle) (P : Program) (n : Nat) (T : Ty) : Prop :=
-  (∀ E v, sizeOf v < n → (O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec O P) T v v)) ∧
+  (∀ E v, sizeOf v < n → (O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpecT O P) T v v)) ∧
   ∀ a b, sizeOf a < n → O.has_type P (.Env [] []) a T = true → O.has_type P (.Env [] []) b T = true →
-    ((∀ k, sameR O P k a b) ↔ PerT (fnSpec O P) T a b)
+    ((∀ k, sameR O P k a b) ↔ PerT (fnSpecT O P) T a b)
 
 theorem perOkN_self {n : Nat} (E : List Binding) : ∀ {Ts : List Ty} {xs : List Value},
     (∀ T ∈ Ts, PerOkN O P n T) → (∀ x ∈ xs, sizeOf x < n) →
-    (List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) xs Ts ↔ PerL (fnSpec O P) Ts xs xs)
+    (List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) xs Ts ↔ PerL (fnSpecT O P) Ts xs xs)
   | [], [], _, _ => by simp [PerL]
   | [], _ :: _, _, _ | _ :: _, [], _, _ => by simp [PerL]
   | T :: Ts, x :: xs, h, hs => by
@@ -517,7 +517,7 @@ theorem perOkN_same {n : Nat} : ∀ {Ts : List Ty} {xs ys : List Value},
     (∀ T ∈ Ts, PerOkN O P n T) → (∀ x ∈ xs, sizeOf x < n) →
     List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) xs Ts →
     List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) ys Ts →
-    ((∀ k, 0 < k → List.Forall₂ (sameR O P k) xs ys) ↔ PerL (fnSpec O P) Ts xs ys)
+    ((∀ k, 0 < k → List.Forall₂ (sameR O P k) xs ys) ↔ PerL (fnSpecT O P) Ts xs ys)
   | [], [], [], _, _, _, _ => by simp [PerL]
   | T :: Ts, x :: xs, y :: ys, h, hs, hx, hy => by
     simp only [List.forall₂_cons] at hx hy
@@ -548,7 +548,7 @@ theorem built_ok : ∀ (n : Nat) {T : Ty}, Built O P T → PerOkN O P n T := by
   | @tuple Ts h =>
     have hc : ∀ T ∈ Ts, PerOkN O P n T := fun T hT => ih (h T hT)
     have self : ∀ E v, sizeOf v < n + 1 → (O.has_type P (.Env [] E) v (.TupleType Ts) = true ↔
-        PerT (fnSpec O P) (.TupleType Ts) v v) := by
+        PerT (fnSpecT O P) (.TupleType Ts) v v) := by
       intro E v hs
       rw [Inox.Lowered.has_type_tuple hO hTW, perT_tuple]
       constructor
@@ -579,7 +579,7 @@ theorem built_ok : ∀ (n : Nat) {T : Ty}, Built O P T → PerOkN O P n T := by
         ∀ F ∈ erase_all Fs, PerOkN O P n F := fun hF F hm => ih (built_fields hK hs h hF F hm)
     have hq := perSorts_noEq (knSorts_per hs)
     have self : ∀ E v, sizeOf v < n + 1 → (O.has_type P (.Env [] E) v (.ADTType s tps) = true ↔
-        PerT (fnSpec O P) (.ADTType s tps) v v) := by
+        PerT (fnSpecT O P) (.ADTType s tps) v v) := by
       intro E v hsz
       rw [has_type_knS hO hTW hs har he]
       constructor
@@ -669,32 +669,6 @@ theorem knCls_of_prims {xs : List MapEntry} (hp : ∀ e ∈ xs, eq_prim (entryKe
       cases k <;> cases k' <;> simp [eq_prim, canonD]
     · exact ih
 
-/-- The classes of keys of two maps that have each at most once are related where what the maps give
-them is. -/
-theorem relC_of_lookup {R : Ty → Value → Value → Prop} {K V : Ty} (hC : CmpP P V)
-    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {κ : Int} {xs ys : List MapEntry}
-    {d d' : Value} (ux : (clsE κ xs).length ≤ 1) (uy : (clsE κ ys).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (h : R V (lookupK κ xs d) (lookupK κ ys d')) : RelC P R K V d d' (clsE κ xs) (clsE κ ys) := by
-  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  unfold lookupK at h
-  generalize clsE κ xs = l1 at h ux mx ⊢
-  generalize clsE κ ys = l2 at h uy my ⊢
-  match l1, l2, ux, uy with
-  | [], [], _, _ => exact .inl trivial
-  | [.MapEntry a v], [], _, _ => exact .inr (.inl ⟨hC, a, v, rfl, rfl, (mx _ (.head _)).1, h⟩)
-  | [], [.MapEntry b w], _, _ => exact .inr (.inr ⟨hC, b, w, rfl, rfl, (my _ (.head _)).1, h⟩)
-  | [.MapEntry a v], [.MapEntry b w], _, _ =>
-    have ha := mx _ (.head _)
-    have hb := my _ (.head _)
-    exact .inl ⟨⟨hK, ha.1, hb.1, eqKey_eq_iff.mp (ha.2.trans hb.2.symm)⟩, h, trivial⟩
-  | _ :: _ :: _, _, h, _ => simp at h
-  | _, _ :: _ :: _, _, h => simp at h
-
 section
 variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
@@ -740,7 +714,7 @@ theorem perOk_map {K V : Ty} (hk : keyTy K = true)
       (tcvm_iff.2 fun a b hm => ⟨tcv_of_sh hO _ K _ (Nat.lt_succ_self _) hsh (kx _ hm), he a b hm⟩) hd
       ⟨storedOk_iff.2 ⟨h1, hp⟩, h2⟩
   have self : ∀ E v, O.has_type P (.Env [] E) v (.MapType K V) = true ↔
-      PerT (fnSpec O P) (.MapType K V) v v := by
+      PerT (fnSpecT O P) (.MapType K V) v v := by
     intro E v
     constructor
     · intro h
@@ -791,7 +765,7 @@ theorem perOk_map {K V : Ty} (hk : keyTy K = true)
   · intro hs
     have hm := fun n (hn : 0 < n) => (same_map_cls hO.toSoundRest hn hKfo vk).1 (hs n)
     have hd' := hdd.1 (sz fun n hn => (hm n hn).1)
-    have hlk : ∀ κ, PerT (fnSpec O P) V (lookupK κ xs da) (lookupK κ ys db) := fun κ => by
+    have hlk : ∀ κ, PerT (fnSpecT O P) V (lookupK κ xs da) (lookupK κ ys db) := fun κ => by
       by_cases hx : ∃ x ∈ xs, eqKey (entryKey x) = κ
       · obtain ⟨x, hx, rfl⟩ := hx
         exact (hl _).1 (sz fun n hn => (hm n hn).2.1 x hx)
@@ -864,14 +838,14 @@ termination_by T => sizeOf T
 /-- Inox gives a type of `knR` exactly to the values that are the same as themselves as
 functions. -/
 theorem has_type_iff_perR {T : Ty} (hT : KnR P T) (E : List Binding) (v : Value) :
-    O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec O P) T v v :=
+    O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpecT O P) T v v :=
   (perOkR hO hTW hD hA T hT).1 E v
 
 /-- Two values of a type of `knR` are the same at every depth exactly where they are the same as
 functions. -/
 theorem same_iff_perR {T : Ty} (hT : KnR P T) {a b : Value}
     (ha : O.has_type P (.Env [] []) a T = true) (hb : O.has_type P (.Env [] []) b T = true) :
-    (∀ n, sameR O P n a b) ↔ PerT (fnSpec O P) T a b :=
+    (∀ n, sameR O P n a b) ↔ PerT (fnSpecT O P) T a b :=
   (perOkR hO hTW hD hA T hT).2 a b ha hb
 
 end

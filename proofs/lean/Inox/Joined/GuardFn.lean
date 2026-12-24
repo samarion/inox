@@ -152,7 +152,8 @@ omit [FunTyping] [FunCodes] in
 them as Inox types them. -/
 theorem typesTcv_has {O : Oracle}
     [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResTold O R.program) (hq : L.qt = true → ByResults.on) {T : Ty}
+    (hR : ByResults.on → ResTold O R.program) (hq : L.qt = true → ByResults.on)
+    (hlo : ByResults.on → ByResults.looses = R.loosePats) {T : Ty}
     (h : L.typesTcv R T = true) : erase T = T ∧ ∀ (E : List Binding) (v : Value),
       TCV O R.program T v → (ByResults.on → perTy R.program T = true → PerS O R.program T v v) →
         O.has_type R.program (.Env [] E) v T = true := by
@@ -164,9 +165,9 @@ theorem typesTcv_has {O : Oracle}
   · exact typed_of_tcvIn hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP])
       (dt := L.typedKf R) (fun s Us h => (instFix_spec h).2) _ v T (Nat.lt_succ_self _) h hE hv E
   · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr h) hE E hv)
-  · refine (hR (hq hQ) T h E v).2 ⟨hv, fun on => hs on ?_⟩
-    rcases toldTy_cases h with h | ⟨-, h⟩
-    · exact perTy_of_fo _ (sh_fo h)
+  · refine (hR (hq hQ) T (hlo (hq hQ) ▸ h) E v).2 ⟨hv, fun on => hs on ?_⟩
+    rcases toldTy_fo h with h | h
+    · exact perTy_of_fo _ h
     · exact perTy_of_knR _ h
 
 omit [FunTyping] [FunCodes] in
@@ -176,6 +177,7 @@ Inox types (`typesTcv_has`). -/
 theorem guardUp_free {G : Graph} {O : Oracle}
     [KeepsAdmitted O R.program] (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) (hq : L.qt = true → ByResults.on)
+    (hlo : ByResults.on → ByResults.looses = R.loosePats)
     (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} (hrp : C.Plain) {CT : DCodes} {r : TermSteps}
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap C Cd CT L.τ L.τs L.kfdom L.nmE (L.sig R).eqSorts
@@ -193,7 +195,7 @@ theorem guardUp_free {G : Graph} {O : Oracle}
   cases he
   simp only [Bool.and_eq_true] at hc
   obtain ⟨⟨hty, -⟩, hon⟩ := hc
-  obtain ⟨hE, hht⟩ := typesTcv_has hO hTW hR hq hty
+  obtain ⟨hE, hht⟩ := typesTcv_has hO hTW hR hq hlo hty
   obtain ⟨hkf, hkA, -⟩ := fnK_spec hk
   have hA := kindsF_link hkf
   intro E' w

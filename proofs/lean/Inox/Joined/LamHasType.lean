@@ -158,12 +158,12 @@ theorem typed_of_flat (hO : O.Sound) (hTW : O.TypingWF P) (T : Ty)
     (hT : flatTy (pCs P) (pSs P) T = true) (hE : erase T = T) (E : List Binding)
     {v : Value} (h : TCV O P T v) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := by
-  have leaf : (argTyOk0 (pCs P) (pSs P) T || shTy (pSs P) (shSorts (pCs P) (pSs P)) true
+  have leaf : (argTyOk0 (pCs P) (pSs P) T || fcTy (pSs P) (fcSorts (pCs P) (pSs P))
       (fun _ => true) T) = true → O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := fun h1 => by
     rcases Bool.or_eq_true _ _ ▸ h1 with h1 | h1
     case inr =>
       exact hTW.true_detC _ (by simp [Question.IsExt])
-        ((has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) h1).mpr (tcv_valTy h))
+        ((has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) h1).mpr h)
     have hv := ofTy_of_tcv (T := T) (hE.symm ▸ h)
     obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
     exact hTW.detC_of_det (det_has_type_arg0 hO hv h1)
