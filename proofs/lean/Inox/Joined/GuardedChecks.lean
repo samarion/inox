@@ -326,4 +326,30 @@ theorem value_checks_guardSwap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
     rw [hpts, append_params_eq, List.append_nil, hqs, hgw]
     simp [ctx_bound, ctx_covers, declared_params, captured_typed, is_type]
 
+/-- **A guarded body with another guard has the type of the guarded body**, where the other guard is a
+predicate on the result and the variables `xs`, which type checks under instances that agree with those of
+the body. -/
+theorem type_of_guardSwap {P : Program} {gt gt2 : List Inst} {qs ps xs : List Id} {ts : List Ty}
+    {y y0 : Id} {b p p' : Expr} {T : Ty} (hA : InstAgree (instL gt2) (instL gt))
+    (h : type_of P gt [] (zip_params qs ts) (guardWrap ps qs xs y y0 b p) = some T)
+    (hq : qs.Nodup) (hl : qs.length = ts.length) (hpl : ps.length = qs.length) (hxl : xs.length = qs.length)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (hfv : ∀ z, occurs_free z p' = true → z = y ∨ z ∈ xs)
+    (hp : ∀ c, (∀ x, occurs_free x p' = true →
+      ctx_type c x = ctx_type (.Param y (erase T) :: zip_params xs (erase_all ts)) x) →
+      type_of P gt2 [] c p' = some .BooleanType) :
+    type_of P gt [] (zip_params qs ts) (guardWrap ps qs xs y y0 b p') = some T := by
+  have hk := ctx_types_zip hq hl
+  obtain ⟨U, hb, -, hU⟩ := type_of_guardWrap_inv hpl hxl hk hpq hxq hy0 hy0x h
+  subst hU
+  have hp' := type_of_mono hA (hp (.Param y (erase U) :: varsCtx xs.reverse ts.reverse (.Param y0 U :: zip_params qs ts))
+    fun x hx => by
+      by_cases e : x = y
+      · subst e; simp [ctx_type, erase_erase]
+      · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, varsCtx_reverse (hxl.trans hl), ctx_type_append]
+        obtain ⟨t, ht⟩ := ctx_type_zip_mem (ts := erase_all ts) ((hfv x hx).resolve_left e)
+          (by rw [erase_all_map, List.length_map]; exact hxl.trans hl)
+        rw [ht]; rfl)
+  exact type_of_guardWrap hpl hxl hk hpq hxq hy0 hy0x hb (by rw [hp']; simp [is_type])
+
 end Inox.Joined

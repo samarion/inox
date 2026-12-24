@@ -6,6 +6,7 @@ public import Inox.BagInput.AdmHooksOf
 public import Inox.BagInput.ClosureHook
 public import Inox.BagInput.LamChecks
 public import Inox.BagInput.Unints
+public import Inox.BagInput.GuardCheck
 public import Inox.Joined.Read
 public import Inox.Joined.GtOf
 public import Inox.BagInput.GenericCopies
@@ -107,9 +108,48 @@ theorem lookup_encInterps {C : Coverage} {R0 : InputRead} {f : Id} {i : Interpre
         rw [lookup_interpretation, dite_eq_right fun e => hu e.1.symm]
         exact ih
 
+/-- The interpretation of the uninterpreted function `f` in the encoded input `Re`: the encoding of its
+interpretation in the input, which checks the refinement of the result that `Re` declares where it checks
+the one of the input (`guardedBody`). -/
+noncomputable def encInterpG (C : Coverage) (R0 Re : InputRead) (f : Id) : Option Interpretation :=
+  (encInterp C R0 f).map fun
+    | .Interpretation g tps ps pts r b => .Interpretation g tps ps pts r (guardedBody C R0 Re f ps b)
+
+theorem encInterpG_spec {C : Coverage} {R0 Re : InputRead} {f : Id} {i : Interpretation}
+    (h : encInterpG C R0 Re f = some i) : ∃ g tps ps pts r b, encInterp C R0 f =
+      some (.Interpretation g tps ps pts r b) ∧ i = .Interpretation g tps ps pts r (guardedBody C R0 Re f ps b) := by
+  unfold encInterpG at h
+  obtain ⟨⟨g, tps, ps, pts, r, b⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+  exact ⟨g, tps, ps, pts, r, b, h1, rfl⟩
+
+/-- The interpretations of the uninterpreted functions of the coverage in the encoded input. -/
+noncomputable def encInterpsG (C : Coverage) (R0 Re : InputRead) : List Interpretation :=
+  C.sig.unint.filterMap fun u => encInterpG C R0 Re u.1
+
+theorem lookup_encInterpsG {C : Coverage} {R0 Re : InputRead} {f : Id} {i : Interpretation}
+    (h : encInterpG C R0 Re f = some i) : ∀ {us : List (Id × List Nat × List Kind × Kind)},
+      (∃ u ∈ us, u.1 = f) →
+        lookup_interpretation (us.filterMap fun u => encInterpG C R0 Re u.1) f [] = .Ok i
+  | [], ⟨_, hm, _⟩ => by cases hm
+  | u :: us, ⟨w, hm, hw⟩ => by
+    by_cases hu : u.1 = f
+    · obtain ⟨g, tps, ps, _, _, b, he, rfl⟩ := encInterpG_spec h
+      obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
+      simp only [List.filterMap_cons, hu, h]
+      rw [lookup_interpretation, dite_eq_left ⟨rfl, rfl⟩]
+    · have ih := lookup_encInterpsG h (us := us) ⟨w, (List.mem_cons.1 hm).resolve_left (fun e => hu (e ▸ hw)), hw⟩
+      simp only [List.filterMap_cons]
+      split
+      · exact ih
+      · next j hj =>
+        obtain ⟨g, tps, ps, _, _, b, he, rfl⟩ := encInterpG_spec hj
+        obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
+        rw [lookup_interpretation, dite_eq_right fun e => hu e.1.symm]
+        exact ih
+
 /-- The interpretations of the encoded input. -/
 noncomputable def allInterps (C : Coverage) (R0 Re : InputRead) : List Interpretation :=
-  addedInterps C.names C.plain.sig Re ++ encInterps C R0
+  addedInterps C.names C.plain.sig Re ++ encInterpsG C R0 Re
 
 theorem allInterps_merges (hi : Re.interps = allInterps C R0 Re) :
     Interprets Re.interps (addedInterps C.names C.plain.sig Re) := fun _ _ _ h => by

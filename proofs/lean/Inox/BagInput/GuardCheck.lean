@@ -97,16 +97,47 @@ def guardCheck (C : Coverage) (R0 Re : InputRead) (f : Id) : Bool :=
     | _, _, _ => false
   | _, _ => false
 
-/-- The body of the encoded interpretation of `f`: where `guardCheck` holds, `b'` with the refinement of the
-result of the type of `f` in the encoded input as its guard. -/
-def guardedBody (C : Coverage) (R0 Re : InputRead) (f : Id) (b' : Expr) : Expr :=
-  if guardCheck C R0 Re f then
-    match unintTyOf Re f with
-    | some T' => match resTyOf T' with
-      | .RefinementType _ _ p' => setGuard p' (refParams T').length b'
-      | _ => b'
-    | none => b'
-  else b'
+/-- The encoded body `b'`, of the parameters `qs`, checks the refinement `p` of its result `y`, on the
+variables `xs` that bind the parameters, after evaluating its body `b` on the parameters `ps` bound to
+them, to `y0` (`guardWrap`). -/
+def GuardShape (qs xs : List Id) (y : Id) (b' : Expr) (ps : List Id) (y0 : Id) (b p : Expr) : Prop :=
+  b' = guardWrap ps qs xs y y0 b p ∧ qs.Nodup ∧ ps.length = qs.length ∧ xs.length = qs.length ∧
+    (∀ x ∈ ps, x ∉ qs) ∧ (∀ x ∈ xs, x ∉ qs) ∧ y0 ∉ qs ∧ y0 ∉ xs
+
+open Classical in
+/-- The body of the encoded interpretation of `f`, of the parameters `qs`: where `guardCheck` holds and the
+encoding `b'` of the body of the input checks a refinement of its result (`GuardShape`), `b'` with the
+refinement of the result of the type of `f` in the encoded input as its guard. -/
+noncomputable def guardedBody (C : Coverage) (R0 Re : InputRead) (f : Id) (qs : List Id) (b' : Expr) : Expr :=
+  match unintTyOf Re f with
+  | some T' => match resTyOf T' with
+    | .RefinementType y _ p' =>
+      if guardCheck C R0 Re f ∧ ∃ ps y0 b p, GuardShape qs (refParams T') y b' ps y0 b p then
+        setGuard p' (refParams T').length b'
+      else b'
+    | _ => b'
+  | none => b'
+
+/-- The body of an encoded interpretation is the encoding of the body of the input, or the encoding of a
+guarded body with the refinement of the encoded input as its guard. -/
+theorem guardedBody_cases (C : Coverage) (R0 Re : InputRead) (f : Id) (qs : List Id) (b' : Expr) :
+    guardedBody C R0 Re f qs b' = b' ∨ ∃ T' y B' p' ps y0 b p, guardCheck C R0 Re f = true ∧
+      unintTyOf Re f = some T' ∧ resTyOf T' = .RefinementType y B' p' ∧
+      GuardShape qs (refParams T') y b' ps y0 b p ∧
+      guardedBody C R0 Re f qs b' = guardWrap ps qs (refParams T') y y0 b p' := by
+  unfold guardedBody
+  split
+  · next T' hT' =>
+    split
+    · next y B' p' hr =>
+      split
+      · next h =>
+        obtain ⟨hc, ps, y0, b, p, hs⟩ := h
+        refine .inr ⟨T', y, B', p', ps, y0, b, p, hc, hT', hr, hs, ?_⟩
+        rw [hs.1, setGuard_guardWrap _ hs.2.2.2.1]
+      · exact .inl rfl
+    · exact .inl rfl
+  · exact .inl rfl
 
 theorem guardTyped_spec {R : InputRead} {y : Id} {U : Ty} {xs : List Id} {ts : List Ty} {p : Expr}
     (h : guardTyped R y U xs ts p = true) :
