@@ -837,7 +837,7 @@ theorem ev_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionTy
         dsimp only; rw [apply, apply]; simp [h0, hbs, show ¬m ≤ 0 by omega]⟩
     | OutOfFuel => exact absurd (by rw [apply]; simp [h0, hbs]) h
 
-omit [DataFree A] hO₁ in
+omit [DataFree A] hO₁ hops hI hT in
 /-- A call of an instance of `GT` on values of its types has in `P₂` the results it has in
 `P₁`. -/
 theorem ev_call {g : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
@@ -995,7 +995,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
           · rename_i xs hxs
             have hx := tcvl_of_list hAs (fun b hb U hU w hw => KT b U (by simp [valKids, hb]) hU w hw) hxs
             rw [erase_all_erase_all] at hx
-            have ex1 := ev_call h₁ h₂ hops hI hQ hT hpred hGT hg tps (env_types (.Env tys vs)) hx
+            have ex1 := ev_call h₁ h₂ hQ hpred hGT hg tps (env_types (.Env tys vs)) hx
               (fun tparams => tyAgree_bind hag tparams tps) (tyAgree_map hag tps) (by rw [hr]; exact hv)
             ev_kids
           all_goals ev_rest
@@ -1431,7 +1431,7 @@ theorem ev_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs Γ0
                         have hc1 : call O₁ (.Program fs cs ss is₁ eq ft) true n inv tps tys
                             [.ADTV c (erase_all (O₁.resolve_all tys tps)) xs] ≠ .OutOfFuel := fun e =>
                           hne (by simp only [construct, hk, hsrt, env_types, e])
-                        obtain ⟨N, hN⟩ := ev_call h₁ h₂ hops hI hQ hT hpred hGT hfi tps tys
+                        obtain ⟨N, hN⟩ := ev_call h₁ h₂ hQ hpred hGT hfi tps tys
                           (by rw [hTs]; exact .cons hval .nil)
                           (fun tparams => tyAgree_bind hag tparams tps) (tyAgree_map hag tps) hc1
                         exact ⟨N, fun m hm => by

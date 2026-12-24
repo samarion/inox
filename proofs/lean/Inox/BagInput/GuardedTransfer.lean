@@ -831,11 +831,10 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
 the calls of the interpretations in `R.program`, at arguments of the types of an instance of a table that the program
 of the stand-ins accepts, have results of the type of its result (`interpsTypedAt_of_bodies`, `bodies_standIn`). -/
 theorem interpsTypedAt_standIn {O : Oracle} (hO : O.Sound) {R : InputRead} (hid : InterpsDeclared R)
-    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R)
-    (hS : ∀ qa, ScalarStepIn (.none O) (standInProgram R) R.program (O.withAnswers qa)) :
+    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R) :
     ∀ qa n, InterpsTypedAt (.none O) (standInProgram R) (O.withAnswers qa) R.program n := fun qa n =>
   interpsTypedAt_of_bodies (P := standInProgram R) (Pe := R.program)
-    (Oracle.soundRest_withAnswers hO.toSoundRest qa) (by unfold AlikeBut; rfl) (hS qa)
+    (Oracle.soundRest_withAnswers hO.toSoundRest qa) (by unfold AlikeBut; rfl)
     (fun _ hGT _ _ _ _ hf _ _ _ _ _ _ hl =>
       bodies_standIn hO.toSoundRest (A := .none O) (fun _ _ => trivial) hid hit hL hGT hf hl)
     n.toNat n le_rfl
