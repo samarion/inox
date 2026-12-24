@@ -445,8 +445,8 @@ theorem keyT_resolveT {tenv : List TypeBinding} : ∀ {t : Ty}, keyT t = true �
   | .RefinementType x u p, h => by
     rw [resolveT]; simp only [keyT, finTy, infKey, erase] at h ⊢; exact keyT_resolveT (t := u) h
   | .IntegerType, h | .RealType, h | .StringType, h | .BVType _ _, h | .BooleanType, h
-  | .UnitType, h | .RoundingModeType, h => by unfold resolveT; exact h
-  | .CharType, h | .FPType _ _, h
+  | .UnitType, h | .RoundingModeType, h | .CharType, h => by unfold resolveT; exact h
+  | .FPType _ _, h
   | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
   | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [keyT, finTy, infKey, erase] at h
@@ -456,9 +456,10 @@ theorem erase_resolveT_finTy {tenv : List TypeBinding} : ∀ {t : Ty}, finTy t =
     erase (resolveT tenv t) = erase t
   | .RefinementType x u p, h => by
     rw [resolveT]; simp only [finTy, erase] at h ⊢; exact erase_resolveT_finTy (t := u) h
-  | .BooleanType, _ | .UnitType, _ | .RoundingModeType, _ => by unfold resolveT; rfl
-  | .IntegerType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .CharType, h | .FPType _ _, h
+  | .BooleanType, _ | .UnitType, _ | .RoundingModeType, _ | .CharType, _ | .BVType _ _, _ => by
+    unfold resolveT; rfl
+  | .IntegerType, h | .RealType, h | .StringType, h
+  | .FPType _ _, h
   | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
   | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [finTy, erase] at h
@@ -812,10 +813,13 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     intro _ _
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals split at h <;> first
-      | exact .base rfl
-      | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h; obtain ⟨⟨rfl, rfl⟩, -⟩ := h; exact .base rfl)
+      | exact .base rfl rfl
+      | exact .base rfl h
+      | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+         obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
+         exact .base rfl (by simp [inRange, h1, h2]))
       | cases h
-  | generic => intro _ _; exact .base rfl
+  | generic => intro _ _; exact .base rfl rfl
   | tuple hl _ ih =>
     intro hk hc
     simp only [cmpT] at hc
@@ -884,7 +888,7 @@ omit hC in
 theorem hasS_small {F : Id → List Ty → Option (List Shape)} {k : Nat} {S : Shape} {v : Value}
     (h : HasS O P F Rep S v) : sizeOf v ≤ k → HasS O P F (SmallRep Rep k) S v := by
   induction h with
-  | base h => exact fun _ => .base h
+  | base h hr => exact fun _ => .base h hr
   | tuple hl _ ih =>
     exact fun hk => .tuple hl fun p hp => ih p hp
       (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_tuple (List.of_mem_zip (a := p.1) (b := p.2) hp).1) hk))

@@ -78,7 +78,7 @@ theorem eqB_same (h : SameData O O') : eqB O = eqB O' := by
 theorem hasS_mono (h : SameData O O') {S : Shape} {v : Value} (hs : HasS O P F Rep S v) :
     HasS O' P F Rep S v := by
   induction hs with
-  | base h1 => exact .base h1
+  | base h1 hr_ => exact .base h1 hr_
   | tuple h1 _ ih => exact .tuple h1 ih
   | set _ ih => exact .set ih
   | bag _ h2 ih => exact .bag ih (by rw [← h.value_eq]; exact h2)
@@ -340,7 +340,7 @@ theorem good_mono (h : SameData O O')
   refine ⟨hasS_mono h hg.1, ?_⟩
   obtain ⟨hs, hp⟩ := hg
   induction hs with
-  | base h1 => exact .base h1
+  | base h1 _ => exact .base h1
   | @tuple ss xs h1 _ ih =>
     cases hp with
     | base hk => cases hk

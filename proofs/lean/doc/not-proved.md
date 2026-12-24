@@ -202,8 +202,9 @@ affected, but next to quotients.
 
 Next to quotients the check doesn't consult the program. A map is accepted only where its key type
 erases to the integers, the reals or the strings (`infKey`, `Inox/KeysInf.lean`), which every
-program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type or the rounding
-modes, which every program counts exactly (`count_upto_finKey`, `Inox/KeyCount.lean`): `keyOkS`
+program counts as infinite (`keysInf_of_infKey`), or to the Booleans, the unit type, the rounding
+modes, the characters or the bit-vectors of a width, which every program counts exactly
+(`count_upto_finKey`, `Inox/KeyCount.lean`): `keyOkS`
 and `keyT` (`Inox/Quotient/ValueEq.lean`) ask it of the key type and of the shape of the keys. The
 comparison of such maps is `mapEqC` (`Inox/Quotient/MapCount.lean`): the defaults are compared
 unless the classes of the keys of both maps, counted by `countB`, reach the number of keys of the
@@ -222,12 +223,15 @@ The check asks the key condition of the key types of the comparable types (`cmpT
 `Inox/Lowered/QuotientReps.lean`), where only integer, real and string keys are accepted. The values
 of a map shape (`HasS`, `Inox/Quotient/ValueEq.lean`) carry it.
 
+The count of characters and bit-vectors is exact only for values in range, so the values of a base
+shape are in range (`inRange`, `HasS.base`), and the quotient layer shows that every value it
+builds is: literals are accepted only in range (`litKind`, `Inox/Quotient/Scalar.lean`, which
+refuses only literals that Inox doesn't print), and the scalar operations stay in range
+(`op1_range`, `op2_range`, `op3_range`). Without it, two out-of-range keys of a 1-bit map could cover
+its type while the maps differ elsewhere, and the comparison would not be transitive.
+
 Refused next to quotients for now, by the same check:
 
-- characters and bit-vectors of every width: their count is exact only for values in range, and
-  the values of a shape (`HasS.base`) don't say that their bits fit their width, so two
-  out-of-range keys of a 1-bit map may cover its type while the maps differ elsewhere, and the
-  comparison would not be transitive;
 - floating-point numbers, tuples, sets, maps and datatypes, quotients included: their count
   depends on the values of a shape that the quotient layer doesn't track, or on the sorts of the
   program;
