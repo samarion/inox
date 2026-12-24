@@ -271,6 +271,7 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
       fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl rfl hA h hk⟩
   { hB with
     drop := fun _ h => nomatch h
+    dropKey := fun _ h => nomatch h
     kindR := fun i hi v v' h => hB.kindR i hi v v' ((iff (hE i hi)).2 h)
     relK := fun i hi v v' h => (iff (hE i hi)).1 (hB.relK i hi v v' h)
     keyK := fun k hk => by

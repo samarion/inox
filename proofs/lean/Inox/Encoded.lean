@@ -1685,8 +1685,12 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
         O.holds P (.Env tys' (.Binding x v' :: vars')) p'
   /-- The program interprets the function that drops the keys of multiplicity 0 from the encodings of bags at the
   types of `dropTys`, which have no type parameters and no refinements. -/
-  drop : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true → HasDrop N walk d T P ∧ closedTy T = true ∧
-    erase T = T := by intro d h; simp_all
+  drop : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true →
+    HasDrop N walk d (innerOf N d S.dropTys T) T P ∧ closedTy T = true ∧ erase T = T := by intro d h; simp_all
+  /-- Where the function that drops the keys of multiplicity 0 also drops them from the keys of the bags of elements
+  `i`, which are the encoder's bags of elements `A`, the elements `i` are bags of elements whose encoding is `A`. -/
+  dropKey : ∀ d, S.drop = some d → ∀ i, S.foElem i = true → ∀ A, innerOf N d S.dropTys (encTy N (T0 i)) = some (d, A) →
+    ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A := by intro d h; simp_all
 
 /-- `Base.refined` for the predicates that mention no variable before their own. -/
 theorem Base.refined0 {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -4784,6 +4788,86 @@ theorem drop_ty (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.d
   simp only [List.cons.injEq, and_true] at h
   exact h ▸ hT
 
+theorem innerOf_some {drop d : Id} {D : Ty → Bool} {T A : Ty} (h : innerOf N drop D T = some (d, A)) :
+    d = drop ∧ T = .ADTType N.wbag [A] ∧ D A = true := by
+  unfold innerOf at h
+  split at h
+  · rename_i s A'
+    split at h
+    · next hs => cases h; exact ⟨rfl, by rw [hs.1], hs.2⟩
+    · cases h
+  · cases h
+
+/-- `drop_rel`, at the elements whose encoded type is of a size below `n`. -/
+theorem drop_rel_lt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) :
+    ∀ (n : Nat) {i : Nat}, sizeOf (encTy N (T0 i)) < n → S.dropTys (encTy N (T0 i)) = true →
+    ∀ {v v' : Value}, Rel O P N R E T0 S (.bag i) v v' →
+    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
+      (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
+      feval_listA A noGraph O P fuel env args = .Ok [v'] →
+      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' := by
+  intro n
+  induction n with
+  | zero => intro i h; omega
+  | succ n ih =>
+  intro i hn hT v v' hR
+  obtain ⟨walk, hD⟩ := hB.drop d hS
+  obtain ⟨hD1, hD2, hD3⟩ := hD _ hT
+  cases hR with
+  | bag _ b xs c args hxs henc _ htt hto hfo =>
+  obtain ⟨⟨d0, ks, sh⟩, hm⟩ := henc
+  have hKE := KeyRel.eqAt (hB.keyS i hfo) (hB.key i hfo)
+  obtain ⟨f, hf⟩ : ∃ f : Value → Value, ∀ k, Cod (R i) k → Cod (R i) (f k) ∧
+      E i (pre (R i) (f k)) (pre (R i) k) = true ∧ ∃ F : Int, ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env) (e : Expr),
+        fevalA A noGraph O P fuel env e = .Ok k →
+        fevalA A noGraph O P fuel env (keyOf (innerOf N d S.dropTys (encTy N (T0 i))) e) = .Ok (f k) := by
+    cases hI : innerOf N d S.dropTys (encTy N (T0 i)) with
+    | none => exact ⟨id, fun k hk => ⟨hk, hKE.refl k hk, 0, fun _ _ _ _ _ h => by simpa [keyOf] using h⟩⟩
+    | some p =>
+      obtain ⟨d', A⟩ := p
+      obtain ⟨rfl, hA, hDA⟩ := innerOf_some hI
+      obtain ⟨j, hkj, rfl⟩ := hB.dropKey d' hS i hfo _ hI
+      have hTj : S.dropTys (encTy N (T0 j)) = true := by simpa [tyIn] using hDA
+      have hnj : sizeOf (encTy N (T0 j)) < n := by
+        have := congrArg sizeOf hA
+        simp only [Ty.ADTType.sizeOf_spec, List.cons.sizeOf_spec, List.nil.sizeOf_spec] at this
+        omega
+      have hex : ∀ k, Cod (R i) k → ∃ v'', Rel O P N R E T0 S (.bag j) (pre (R i) k) v'' ∧ ∃ F : Int,
+          ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env) (tps : List Ty) (args : List Expr),
+          erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 j)] →
+          feval_listA A noGraph O P fuel env args = .Ok [k] →
+          fevalA A noGraph O P fuel env (.UninterpretedCall d' tps args) = .Ok v'' := by
+        intro k hk
+        have hr := hB.relK i hfo _ _ (pre_rel hk)
+        rw [hkj] at hr
+        obtain ⟨v'', F, h1, h2⟩ := ih hnj hTj hr
+        exact ⟨v'', h1, F, h2⟩
+      classical
+      refine ⟨fun k => if h : Cod (R i) k then Classical.choose (hex k h) else k, fun k hk => ?_⟩
+      simp only [dite_eq_left_of_eq_true (eq_true hk)]
+      obtain ⟨hr, F, hF⟩ := Classical.choose_spec (hex k hk)
+      have hr' : R i (pre (R i) k) (Classical.choose (hex k hk)) := hB.kindR i hfo _ _ (by rw [hkj]; exact hr)
+      have hc : Cod (R i) (Classical.choose (hex k hk)) := ⟨_, hr'⟩
+      refine ⟨hc, ?_, F, fun fuel hf A env e he => ?_⟩
+      · obtain ⟨m1, hm1⟩ := hKE.eq _ _ hc hk
+        obtain ⟨m2, hm2⟩ := (hB.key i hfo).eq _ _ _ _ hr' (pre_rel hk)
+        have e1 := hm1 (max m1 m2) (by omega)
+        rw [hm2 (max m1 m2) (by omega)] at e1
+        injection e1 with e2
+        rw [← e2]
+        exact (hB.keyS i hfo).refl _ ⟨_, pre_rel hk⟩
+      · have hcl := (hD _ hTj).2.1
+        have her := (hD _ hTj).2.2
+        refine hF fuel hf A env [encTy N (T0 j)] [e] ?_ (by simp only [feval_listA, he])
+        rw [resolve_all_closed hB.sound _ [_] (by simp [closedTys, hcl]), erase_all, erase_all, her]
+  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD1
+    (by rw [resolve_all_closed hB.sound [] [_] (by simp [closedTys, hD2]), erase_all, erase_all, hD3]) hKE hf
+    (tree_of_shape sh hto)
+  obtain ⟨d1, ks1, sh1, -⟩ := hsh sh fun k _ hk => (hf k hk).1
+  obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
+  exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
+    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto' hfo, fun f hf A env tps args => hF f hf A env tps _ args⟩
+
 /-- A call of the function that drops the keys of multiplicity 0, on an encoding of a bag, gives with enough fuel
 an encoding of the same bag. -/
 theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) {i : Nat}
@@ -4791,18 +4875,8 @@ theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.
     ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
       (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
       feval_listA A noGraph O P fuel env args = .Ok [v'] →
-      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' := by
-  obtain ⟨walk, hD⟩ := hB.drop d hS
-  obtain ⟨hD1, hD2, hD3⟩ := hD _ hT
-  cases hR with
-  | bag _ b xs c args hxs henc _ htt hto hfo =>
-  obtain ⟨⟨d0, ks, sh⟩, hm⟩ := henc
-  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD1
-    (by rw [resolve_all_closed hB.sound [] [_] (by simp [closedTys, hD2]), erase_all, erase_all, hD3]) (KeyRel.eqAt (hB.keyS i hfo) (hB.key i hfo)) (tree_of_shape sh hto)
-  obtain ⟨d1, ks1, sh1, -⟩ := hsh sh
-  obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
-  exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
-    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto' hfo, fun f hf A env tps args => hF f hf A env tps _ args⟩
+      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' :=
+  drop_rel_lt hB hS _ (Nat.lt_succ_self _) hT hR
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags. An encoded

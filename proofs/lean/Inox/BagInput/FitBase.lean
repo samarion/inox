@@ -277,7 +277,7 @@ theorem Base.congrFo {Ps : Program} {S : Sig} {R R' : Nat → Value → Value �
     passed := hP
     quantFo := h.quantFo, paramFo := h.paramFo, erased := h.erased, noBag := h.noBag
     quot := h.quot.mono fun s hs _ _ hr => let ⟨_, hA', hk, he⟩ := h.quotFo s hs; mv' hA' hr hk he
-    quotFo := h.quotFo, drop := h.drop
+    quotFo := h.quotFo, drop := h.drop, dropKey := h.dropKey
     kindR := fun i hi v v' hr => by
       rw [hR i hi]; exact h.kindR i hi v v' (mv' hA hr (hEk i hi).1 (hEk i hi).2)
     relK := fun i hi v v' hr => by
@@ -762,6 +762,51 @@ def ElemsFixed (O : Oracle) (C : Coverage) (Re : InputRead) : Prop :=
   ∀ T k, ElemOf (bareOf C) C.names (fun _ => false) (fun s args k => (s, args, k) ∈ C.ranges) (elemsAt C)
     (κOf C) T k → erase T = T → noBag C.names T = true → ∀ n, Fixed O Re.program (encTy C.names T) n
 
+/-- An encoded type that `walk` drops the inner keys of, of a type without the datatype of the encoder, is that of
+a bag. -/
+theorem enc_wbag {N : Names} {T A : Ty} (hn : noBag N T = true) (h : encTy N T = .ADTType N.wbag [A]) :
+    ∃ B, T = .BagType B ∧ encTy N B = A := by
+  have e := dec_enc N T hn
+  rw [h] at e
+  simp only [decTy, ↓reduceIte] at e
+  subst e
+  simp only [encTy, Ty.ADTType.injEq, List.cons.injEq, and_true, true_and] at h
+  exact ⟨_, rfl, h⟩
+
+/-- `Base.dropKey` at `bareOf C`, from the one at the elements of the coverage (`dropKeysCheck`). -/
+theorem dropKey_bareOf {C : Coverage} (hel : elemsOk C.plain = true) (hbl : belowCheck C = true)
+    (hdk : ∀ d, C.sig.sig.drop = some d → ∀ i, C.sig.sig.foElem i = true → ∀ A,
+      Inox.Bags.innerOf C.names d C.sig.sig.dropTys (encTy C.names (elemTy C.elems i)) = some (d, A) →
+      ∃ j, C.sig.sig.elemKind i = .bag j ∧ encTy C.names (elemTy C.elems j) = A) :
+    ∀ d, (bareOf C).drop = some d → ∀ i, (bareOf C).foElem i = true → ∀ A,
+      Inox.Bags.innerOf C.names d (bareOf C).dropTys (encTy C.names (elemsAt C i)) = some (d, A) →
+      ∃ j, (bareOf C).elemKind i = .bag j ∧ encTy C.names (elemsAt C j) = A := by
+  intro d hd i hi A hA
+  by_cases hlt : i < top C
+  · have hf : C.sig.sig.foElem i = true := by rw [← sigOf_foElem_lt hlt]; exact hi
+    rw [elemsAt_lt hlt] at hA
+    obtain ⟨j, hj, e⟩ := hdk d hd i hf A hA
+    have hjt : j < top C := by
+      simp only [belowCheck, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hbl
+      have hb := hbl.1.1.1.1 i hlt
+      rcases elemKind_or (S := C.sig.noPreds) (elemOk_all hel i) with h | h
+      · change C.sig.sig.elemKind i = _ at h
+        rw [h] at hj; cases hj
+      · change C.sig.sig.elemKind i = elemKindAt C.sig i at h
+        rw [← h, hj] at hb
+        simpa [kindBelow] using hb
+    refine ⟨j, ?_, by rw [elemsAt_lt hjt]; exact e⟩
+    rw [show (bareOf C).elemKind i = _ from sigOf_elemKind_lt hlt]; exact hj
+  · obtain ⟨-, he0, -⟩ := innerOf_some hA
+    obtain ⟨he, hn, -⟩ := elemsAt_ge (C := C) hlt
+    obtain ⟨B, hB, rfl⟩ := enc_wbag hn he0
+    rw [hB] at he hn
+    have hBe : erase B = B := by simpa [erase] using he
+    have hBn : noBag C.names B = true := by simpa [noBag] using hn
+    refine ⟨bagOf C B, ?_, by rw [(elemsAt_bagOf_nb hel B hBe hBn).1]⟩
+    rw [show (bareOf C).elemKind i = _ from sigOf_elemKind_ge hlt, κOf_ge_fo hlt hi, hB]
+    simp only [Inox.Encoded.kindOf, hBe]; rfl
+
 open Inox.Local in
 /-- What `Coverage.encoded` assumes of the elements of bags (`Base`), in the signature `sigOf C` of
 the encoder of the coverage without the predicates of refined types (`bareOf C`) and with the elements `elemsAt C`, from the checks of the coverage and
@@ -782,7 +827,10 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (pP : ∀ c s fs, C.sig.sig.pctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs Re.program)
     (hm : ∀ f g, C.sig.sig.merge = some (f, g) → MergeIn f g (C.sig.sig.mergeTys (elemsAt C)) Re.program)
     (hd : ∀ d, C.sig.sig.drop = some d → ∃ walk, ∀ T, C.sig.sig.dropTys T = true →
-      HasDrop C.names walk d T Re.program ∧ closedTy T = true ∧ erase T = T)
+      HasDrop C.names walk d (innerOf C.names d C.sig.sig.dropTys T) T Re.program ∧ closedTy T = true ∧ erase T = T)
+    (hdk : ∀ d, C.sig.sig.drop = some d → ∀ i, C.sig.sig.foElem i = true → ∀ A,
+      Inox.Bags.innerOf C.names d C.sig.sig.dropTys (encTy C.names (elemTy C.elems i)) = some (d, A) →
+      ∃ j, C.sig.sig.elemKind i = .bag j ∧ encTy C.names (elemTy C.elems j) = A)
     (sS : SortsIn C.sig.sig.sorts C.sig.sig.invs R0.program)
     (sP : SortsIn C.sig.sig.sorts C.sig.sig.invs Re.program)
     (hA : C.sig.sig.fo (foOf C.sig))
@@ -814,6 +862,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     exact h
   have okf : ∀ i, foKind (foOf C.sig) (elemKindAt C.sig i) = true := fun i =>
     foOf_noPreds C.sig ▸ (ok i).1.1.2
+  have hdk' := dropKey_bareOf hel hbl hdk
   simp only [belowCheck, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hbl
   obtain ⟨⟨⟨⟨hbe, hbr⟩, hbc⟩, hbp⟩, hbf⟩ := hbl
   have hbe : ∀ i, i < top C → kindBelow (top C) (elemKindAt C.sig i) = true := hbe
@@ -912,7 +961,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       have h := h.2
       rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
-    (hnames ▸ hd)
+    (hnames ▸ hd) (hnames ▸ hdk')
 
 /-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
 functions. -/
@@ -1001,6 +1050,10 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
   have h1 : Base O Ps P C.names (relBelow (top C) R) E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
     { h0 with
       drop := fun d h => hB.drop d h
+      dropKey := fun d h i hi A hA => by
+        have hlt := foElem_lt (C := C) hi
+        obtain ⟨j, hj, e⟩ := hB.dropKey d h i (by rw [hfe i hlt]; exact hi) A hA
+        exact ⟨j, by rw [show (bareOf C).elemKind i = _ from sigOf_elemKind_lt hlt] at hj; exact hj, e⟩
       typed := fun i h => by rw [relBelow_lt (hql i h)]; exact hB.typed i (hq i h)
       inhab := fun i h hk => hB.inhab i (hq i h) (by
         have hi : i < top C := by
@@ -1047,7 +1100,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, -⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
   simp only [programsCheck, Bool.and_eq_true] at hsig
-  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hsig
+  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -, hdk⟩ := hsig
   have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
     intro i T hm
     have h := hel
@@ -1069,7 +1122,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
     (pctors_of (S := C.sig.noPreds) hc0) (pctors_of (S := C.sig.noPreds) hce)
     (fun f g h => mergeIn_of (S := C.sig.noPreds) hm hi.merges (elemsAt C) f g h)
-    (drop_of_added (S := C.sig.noPreds) hm hi)
+    (drop_of_added (S := C.sig.noPreds) hm hi) (dropKey_of hdk)
     (sorts_of (S := C.sig.noPreds) hs0) (sorts_of (S := C.sig.noPreds) hse) hA hf
     (fun hB s args k hr => C.invs hok hB hFs hTe hr)
     (fun hB s args tps hl => C.fields hok hB hFs hTe (s := s) hl)

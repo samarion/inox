@@ -1504,15 +1504,21 @@ def refinedIn (R : Read) : Nat → Ty → Bool
       R.sorts.any fun (s', _, cs) => s' == s && cs.any fun (_, ps) => ps.any fun | .Param _ T => refinedIn R n T
     | _ => false
 
+/-- The type and the types of the elements of the encoder's bags that it is of, along the chain of these bags: the
+encoder drops the keys of multiplicity 0 of the inner bags too. -/
+def wbagChain (N : Names) : Ty → List Ty
+  | .ADTType s [Y] => if s == N.wbag then .ADTType s [Y] :: wbagChain N Y else [.ADTType s [Y]]
+  | T => [T]
+
 /-- The encoded types of the refined elements of the bags that the functions of the variables and of the
 quantifiers give: the encoder drops the keys of multiplicity 0 of these bags, which the models of the solver
 may give elements that aren't values of the refined types. -/
 def dropTysOf (R : Read) : List Ty :=
   let tys := R.vars.map (·.2) ++ R.varTys.map (·.2.1) ++ R.quants.map (·.1) ++ R.funs.flatMap (·.quants.map (·.1))
-  addTys [] ((tys.flatMap fun T => (partsTy T).filterMap fun
+  addTys [] (((tys.flatMap fun T => (partsTy T).filterMap fun
     | .FunctionType _ (.BagType B) =>
       if refinedIn R (R.sorts.length + 1) B then some (erase (encTy R.names B)) else none
-    | _ => none).filter closedTy)
+    | _ => none).flatMap (wbagChain R.names)).filter closedTy)
 
 /-- A name that isn't among `taken`. -/
 def freshId (taken : List Id) (base : Id) : Id :=

@@ -46,7 +46,7 @@ def QLS (O : Oracle) (Pi : Program) (N : Names) (S : Sig) (ps : List Param) (b :
     type_of Pi gt0 (env_subst O tys) (append_params (zip_params (param_ids ps)
       (erase_all (subst_types (env_subst O tys) (param_types ps)))) (entryCtx O tys ctx)) b = some U →
     dropsAt N S (.FunctionType ts U) = true →
-    ∃ d tps args, S.drop = some d ∧ b' = .UninterpretedCall d tps args
+    ∃ d A args, S.drop = some d ∧ U = .BagType A ∧ b' = .UninterpretedCall d [encTy N A] args
 
 theorem dropsAt_fn {N : Names} {S : Sig} {ts : List Ty} {u : Ty}
     (h : dropsAt N S (.FunctionType ts u) = true) :
@@ -71,17 +71,35 @@ theorem isDropCall_sound {S : Sig} {b' : Expr} (h : isDropCall S b' = true) :
   cases b' <;> simp only [isDropCall, Bool.false_eq_true, beq_iff_eq] at h
   exact ⟨_, _, _, h, rfl⟩
 
+/-- Whether `b'` calls the function that drops keys at the encoding of the type of the elements of the bags `U`. -/
+def isDropCallAt (N : Names) (S : Sig) (U : Ty) : Expr → Bool
+  | .UninterpretedCall d [T] _ => S.drop == some d && (match U with
+    | .BagType A => Inox.Input.tyEq T (encTy N A)
+    | _ => false)
+  | _ => false
+
+theorem isDropCallAt_sound {N : Names} {S : Sig} {A : Ty} {b' : Expr} (h : isDropCallAt N S (.BagType A) b' = true) :
+    ∃ d args, S.drop = some d ∧ b' = .UninterpretedCall d [encTy N A] args := by
+  unfold isDropCallAt at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [Inox.Input.tyEq_eq h.2]
+    exact ⟨_, _, h.1, rfl⟩
+  · cases h
+
 /-- Whether the encoded body `b'` of a lambda whose body is of the type `U` calls the function that
-drops keys where `dropsAt` takes the type of the lambda. -/
+drops keys, at the encoding of the type of the elements, where `dropsAt` takes the type of the lambda. -/
 def dropBodyOk (N : Names) (S : Sig) (U : Ty) (b' : Expr) : Bool :=
-  isDropCall S b' || !dropsAt N S (.FunctionType [] U)
+  isDropCallAt N S U b' || !dropsAt N S (.FunctionType [] U)
 
 theorem dropBodyOk_sound {N : Names} {S : Sig} {U : Ty} {b' : Expr} {ts : List Ty}
     (h : dropBodyOk N S U b' = true) (hd : dropsAt N S (.FunctionType ts U) = true) :
-    ∃ d tps args, S.drop = some d ∧ b' = .UninterpretedCall d tps args := by
+    ∃ d A args, S.drop = some d ∧ U = .BagType A ∧ b' = .UninterpretedCall d [encTy N A] args := by
+  obtain ⟨A, -, rfl, -⟩ := dropsAt_fn hd
   simp only [dropBodyOk, Bool.or_eq_true, Bool.not_eq_true'] at h
   rcases h with h | h
-  · exact isDropCall_sound h
+  · obtain ⟨d, args, h1, h2⟩ := isDropCallAt_sound h
+    exact ⟨d, A, args, h1, rfl, h2⟩
   · rw [dropsAt_fn_ts (ts' := [])] at hd
     rw [hd] at h; cases h
 
@@ -104,16 +122,32 @@ theorem noDropPoly_subst {N : Names} {S : Sig} {U0 : Ty} (h : noDropPoly N S U0 
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
     rw [subst_type_noTP σ [] A h.1, h.2, Bool.and_false]
 
+/-- Whether the encoded body `b'` of a lambda whose body has the type `U0` at the substitution `[]` calls the function that
+drops keys at the encoding of the type of the elements of the bags `U0`, where these mention no type parameters. -/
+def dropPolyOk (N : Names) (S : Sig) (U0 : Ty) (b' : Expr) : Bool :=
+  match U0 with
+  | .BagType A => noTP A && isDropCallAt N S (.BagType (erase (subst_type [] A))) b'
+  | _ => false
+
+theorem dropPolyOk_subst {N : Names} {S : Sig} {U0 : Ty} {b' : Expr} (h : dropPolyOk N S U0 b' = true)
+    (σ : List Param) : isDropCallAt N S (erase (subst_type σ U0)) b' = true := by
+  cases U0 <;> simp only [dropPolyOk, Bool.false_eq_true] at h
+  rename_i A
+  simp only [Bool.and_eq_true] at h
+  simp only [subst_type, erase]
+  rw [subst_type_noTP σ [] A h.1]
+  exact h.2
+
 /-- The encoding of the body of a lambda of a type of bags of elements of a type of `dropTys` is a
 call of the function that drops keys. -/
 theorem encLamBody_drop {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param}
     {b : Expr} {A : Ty} {d : Id} (ht : type_of P gt sub ctx b = some (.BagType A)) (hd : K.drop = some d)
     (hT : K.dropTys (encTy N (K.elemTy A)) = true) :
-    ∃ tps args, encLamBody N K P gt sub ctx b = .UninterpretedCall d tps args := by
+    ∃ args, encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy A)] args := by
   unfold encLamBody
   rw [ht]
   simp only [hd, hT, ite_true]
-  exact ⟨_, _, rfl⟩
+  exact ⟨_, rfl⟩
 
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -168,7 +202,9 @@ theorem QHooks.ofQL {Q : Ty → Value → Prop}
 
 /-- **The hooks for `SumsQ`**, where the encoded program interprets the function that drops keys as
 `DropOnly` asks, and the encoder calls it where the signature drops keys. -/
-theorem qHooksS (hN : N.Distinct) (hD : ∀ d, S.drop = some d → ∃ w, DropOnly N w d P)
+theorem qHooksS (hN : N.Distinct) (hD : ∀ d, S.drop = some d → ∃ w, DropOnly N w d S.dropTys P)
+    (hres : ∀ d, S.drop = some d → ∀ T, S.dropTys T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ d, S.drop = some d → ∀ Y, S.dropTys (.ADTType N.wbag [Y]) = true → S.dropTys Y = true)
     (hKd : K.drop = S.drop)
     (hKt : ∀ d, S.drop = some d → ∀ T, K.dropTys T = S.dropTys T) (hKe : ∀ t, K.elemTy t = erase t)
     (hgt : instances_ok (Pin fs cs ss is' eqv ft) gt gt = true) :
@@ -183,7 +219,7 @@ theorem qHooksS (hN : N.Distinct) (hD : ∀ d, S.drop = some d → ∃ w, DropOn
   map _ _ _ _ _ _ _ _ _ _ _ _ _ _ hd := by simp [erase, dropsAt] at hd
   refine _ _ _ _ h := h
   closure ts u ps b tys vars c ps' b' tys' vars' _ _ _ hty _ _ _ hcase := by
-    intro hd O' _
+    intro hd O' hO'
     simp only [erase] at hd ⊢
     obtain ⟨A, d, hu, hdd, hdt⟩ := dropsAt_fn hd
     have htb : type_of (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (append_params (zip_params (param_ids ps)
@@ -192,21 +228,25 @@ theorem qHooksS (hN : N.Distinct) (hD : ∀ d, S.drop = some d → ∃ w, DropOn
       split at hty
       · rename_i t ht; rw [ht]; simp only [decide_eq_true_eq] at hty; rw [hty]
       · cases hty
-    obtain ⟨d', tps, args, hd', rfl⟩ : ∃ d' tps args, S.drop = some d' ∧
-        b' = .UninterpretedCall d' tps args := by
+    have hA : erase A = A := by
+      have := Inox.Semantics.erase_erase u
+      rw [hu] at this
+      simpa [erase] using this
+    obtain ⟨d', args, hd', rfl⟩ : ∃ d' args, S.drop = some d' ∧
+        b' = .UninterpretedCall d' [encTy N A] args := by
       rcases hcase with ⟨-, -, -, -, -, -, -, rfl⟩ | ⟨-, ctx, -, -, rfl, hq⟩
       · rw [hu] at htb
-        have hA : erase A = A := by
-          have := Inox.Semantics.erase_erase u
-          rw [hu] at this
-          simpa [erase] using this
-        obtain ⟨tps, args, he⟩ := encLamBody_drop (N := N) htb (hKd.trans hdd)
+        obtain ⟨args, he⟩ := encLamBody_drop (N := N) htb (hKd.trans hdd)
           (by rw [hKt d hdd, hKe, hA]; exact hdt)
-        exact ⟨d, tps, args, hdd, he⟩
-      · exact hq gt (erase_all ts) (erase u) hgt htb hd
+        rw [hKe, hA] at he
+        exact ⟨d, args, hdd, he⟩
+      · obtain ⟨d', A', args, h1, h2, h3⟩ := hq gt (erase_all ts) (erase u) hgt htb hd
+        rw [hu] at h2
+        cases h2
+        exact ⟨d', args, h1, h3⟩
     obtain ⟨w, hw⟩ := hD d' hd'
     rw [hu]
-    exact sums_drop_closure hN hw
+    exact sums_drop_closure hO' hN hw (hres d' hd') (hcl d' hd') hdt
 
 end
 
