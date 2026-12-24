@@ -1,8 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Quotient.Folds
+public import Inox.Quotient.MapCount
 public import Inox.KeysInf
+public import Inox.KeyCount
 import all Inox.Semantics
 
 @[expose] public section
@@ -92,13 +93,95 @@ inductive Shape : Type where
   | map (k v : Shape)
   | adt (s : Id) (tps : List Ty)
 
+/-- The type of the keys of a shape that every program counts alike, and whose values of the shape
+are all values of the type: the Booleans, the unit and the rounding modes. The characters and the
+bit vectors are counted alike too, but a value of their shape may be out of the range of their
+type, which the count does not bound. -/
+def finShape : Shape → Option Ty
+  | .base .bool => some .BooleanType
+  | .base .unit => some .UnitType
+  | .base .rm => some .RoundingModeType
+  | _ => none
+
+theorem finShape_finKey {k : Shape} {t : Ty} (h : finShape k = some t) : KeyCount.finKey t = true := by
+  unfold finShape at h
+  split at h <;> first | (cases h; rfl) | cases h
+
+/-- The values of the base shapes of `finShape` are values of its type. -/
+theorem prim_of_finShape {k : Kind} {t : Ty} {x : Value} (h : finShape (.base k) = some t)
+    (hx : baseKind x = some k) : prim_has_type x t = true := by
+  cases k <;> simp only [finShape, reduceCtorEq, Option.some.injEq] at h <;> subst h <;>
+    cases x <;> simp_all [baseKind, prim_has_type]
+
+/-- The key types whose keys the comparison of maps counts exactly with every program, and whose
+values are all of their shape: the Booleans, the unit and the rounding modes. -/
+def finTy (t : Ty) : Bool :=
+  match erase t with
+  | .BooleanType | .UnitType | .RoundingModeType => true
+  | _ => false
+
+/-- The key types that the checks accept: counted as infinite by every program (`infKey`), or
+counted exactly (`finTy`). -/
+def keyT (t : Ty) : Bool := infKey t || finTy t
+
+theorem finTy_congr {t t' : Ty} (h : erase t = erase t') : finTy t = finTy t' := by
+  simp only [finTy, h]
+
+theorem keyT_of_infKey {t : Ty} (h : infKey t = true) : keyT t = true := by
+  simp [keyT, h]
+
+theorem keyT_congr {t t' : Ty} (h : erase t = erase t') : keyT t = keyT t' := by
+  simp only [keyT, finTy_congr h, infKey_congr h]
+
+/-- The number of keys of a shape, where every program counts them alike. -/
+def keyN (k : Shape) : Option Int := (finShape k).map KeyCount.keyCard
+
+/-- The key type `t` of a map whose keys are of shape `K`: one of `infKey`, which every program
+counts as infinite, where the shape is not of `finShape`, or else of the type of the shape. -/
+def keyOkS (K : Shape) (t : Ty) : Bool :=
+  match finShape K, erase t with
+  | none, _ => infKey t
+  | some .BooleanType, .BooleanType => true
+  | some .UnitType, .UnitType => true
+  | some .RoundingModeType, .RoundingModeType => true
+  | _, _ => false
+
+/-- The keys of a map are of shape `k` and of type `kt` of `keyOkS`. -/
+def KeysOk (k : Shape) (kt : Ty) : Prop := keyOkS k kt = true
+
+theorem keyOkS_congr {K : Shape} {t t' : Ty} (h : erase t = erase t') : keyOkS K t = keyOkS K t' := by
+  simp only [keyOkS, h, infKey_congr h]
+
+theorem keysOk_congr {K : Shape} {t t' : Ty} (h : erase t = erase t') :
+    KeysOk K t ↔ KeysOk K t' := by
+  simp only [KeysOk, keyOkS_congr h]
+
+/-- The program counts the type `kt` as `N` does: as infinite, or as `n` values, capped at the
+bound it is asked for. -/
+def CountIs (P : Program) (kt : Ty) : Option Int → Prop
+  | none => keysInf P kt = true
+  | some n => ∀ c, 0 < c → ∀ {fs cs ss is fe ft}, P = .Program fs cs ss is fe ft →
+      count_upto ss cs (unfold_count ss + 1) c (erase kt) = some (Semantics.min n c)
+
+theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
+    (h : KeysOk k kt) : CountIs P kt (keyN k) := by
+  unfold KeysOk keyOkS at h
+  unfold keyN
+  cases hf : finShape k with
+  | none => simp only [hf] at h; exact keysInf_of_infKey h
+  | some u =>
+    have hu : erase kt = u := by
+      simp only [hf] at h; revert h; cases u <;> cases erase kt <;> simp
+    intro c hc _ _ _ _ _ _ _
+    rw [hu]; exact KeyCount.count_upto_finKey (finShape_finKey hf) hc
+
 section
 variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
   (Rep : Id → List Ty → Value → Prop)
 
 /-- The value has the shape: of a kind of data; a tuple, set, bag or map of values of shapes, the
-elements of a bag distinct, the keys of a map of a type that every program counts as infinite
-(`infKey`), so that maps are compared by their defaults and entries; a value of a sort without an equivalence, whose constructor `c` has
+elements of a bag distinct, the keys of a map of a type that the program counts as infinite or
+values of the type of their shape that every program counts alike (`KeysOk`); a value of a sort without an equivalence, whose constructor `c` has
 the fields of shapes `F c tps`, or a value of a quotient of equivalence `f`, whose representation
 is of `Rep f tps`. -/
 inductive HasS : Shape → Value → Prop where
@@ -111,7 +194,7 @@ inductive HasS : Shape → Value → Prop where
       HasS (.bag s) (.BagV b xs)
   | map {k w : Shape} {kt vt : Ty} {xs : List MapEntry} {d : Value} :
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS k x) → (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS w v) →
-      HasS w d → infKey kt = true → HasS (.map k w) (.MapV kt vt xs d)
+      HasS w d → KeysOk k kt → HasS (.map k w) (.MapV kt vt xs d)
   | adt {s c : Id} {tps : List Ty} {ss : List Shape} {vs : List Value} : ctorSort P c = some s →
       sort_equality P c = none → F c tps = some ss → vs.length = ss.length →
       (∀ p ∈ vs.zip ss, HasS p.2 p.1) → HasS (.adt s tps) (.ADTV c tps vs)
@@ -216,89 +299,99 @@ theorem veq_bag (e : Value → Value → Bool) {b b' : Ty} {xs ys : List BagEntr
   simp only [e1, bagEqB]
   cases subBagB e ys xs <;> simp [e2]
 
-/-- Two maps whose keys are of a type counted as infinite are compared by their defaults and
-their values at each key. -/
-theorem veq_map (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
-    {d d' : Value} (hkt : infKey kt = true)
-    (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
-      Veq O P x y (e x y))
-    (hv : ∀ a b, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a →
-      MapVal (xs ++ ys) d b ∨ MapVal (xs ++ ys) d' b → Veq O P a b (e a b)) :
-    Veq O P (.MapV kt vt xs d) (.MapV kt' vt' ys d') (mapEqB e xs d ys d') := by
-  have mx : ∀ {a}, MapVal xs d a → MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a := by
-    rintro a (rfl | ⟨x, hx⟩)
-    · exact .inl (.inl rfl)
-    · exact .inl (.inr ⟨x, List.mem_append_left _ hx⟩)
-  have my : ∀ {a}, MapVal ys d' a → MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a := by
-    rintro a (rfl | ⟨x, hx⟩)
-    · exact .inr (.inl rfl)
-    · exact .inr (.inr ⟨x, List.mem_append_right _ hx⟩)
-  have h0 := hv d d' (.inl (.inl rfl)) (.inr (.inl rfl))
-  have h1 := ev_same_entries hO e (ks := xs) (xs := xs) (ys := ys) (d := d) (d' := d')
-    (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_left _ hkw),
-      fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_left _ hkw)⟩)
-    fun a b ha hb => hv a b (mx ha) (my hb)
-  have h2 := ev_same_entries hO e (ks := ys) (xs := xs) (ys := ys) (d := d) (d' := d')
-    (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_right _ hkw),
-      fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_right _ hkw)⟩)
-    fun a b ha hb => hv a b (mx ha) (my hb)
-  obtain ⟨N, hN⟩ := h0.and h1
-  obtain ⟨N', hN'⟩ := h0.and h2
-  refine ⟨max N N', fun m hm => ?_⟩
-  obtain ⟨e0, e1⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
-  obtain ⟨-, e2⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
-  dsimp only at e0 e1 e2 ⊢
-  rw [hO.value_eq]
-  simp only [e0, mapEqB, keys_cover_keysInf (keysInf_of_infKey hkt)]
-  cases e d d' <;> simp [e1]
-  cases sameEntriesB e xs d ys d' xs <;> simp [e2]
+omit hO in
+theorem append_entries_eq : ∀ (xs ys : List MapEntry), append_entries xs ys = xs ++ ys
+  | [], _ => by simp [append_entries]
+  | _ :: xs, ys => by simp [append_entries, append_entries_eq xs ys]
 
-/-- Counting the keys of `es` that are not among `acc` has a result where the comparisons of the
-keys do. -/
-theorem ev_distinct_keys (e : Value → Value → Bool) : ∀ {es : List MapEntry} {acc : List Value},
-    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+/-- Counting the classes of the keys of `es` that `acc` has none of has a result where the
+comparisons of the keys do. -/
+theorem ev_distinct_keys (e : Value → Value → Bool) : ∀ {acc : List Value} {es : List MapEntry},
+    (∀ x, (x ∈ acc ∨ ∃ w, MapEntry.MapEntry x w ∈ es) → ∀ k w, MapEntry.MapEntry k w ∈ es →
       Veq O P x k (e x k)) →
-    ∃ r, Ev (fun n => distinct_keys O P n acc es) r
-  | [], _, _ => ⟨0, ev_const fun m => by simp only [distinct_keys]⟩
-  | .MapEntry k w :: rest, acc, h => by
-    have h1 := ev_set_contains hO e (v := k) (xs := acc) fun x hx => h k w List.mem_cons_self x (.inl hx)
-    cases hb : acc.any (fun x => e x k) with
-    | true =>
-      obtain ⟨r, h2⟩ := ev_distinct_keys e (es := rest) (acc := acc) fun k' w' hk x hx =>
-        h k' w' (List.mem_cons_of_mem _ hk) x (cmp_keys_tail hx)
-      exact ⟨r, Ev.step2 h1 h2 fun m e1 e2 => by simp [distinct_keys, e1, hb, e2]⟩
-    | false =>
-      obtain ⟨r, h2⟩ := ev_distinct_keys e (es := rest) (acc := k :: acc) fun k' w' hk x hx =>
-        h k' w' (List.mem_cons_of_mem _ hk) x (cmp_keys_step hx)
-      exact ⟨r + 1, Ev.step2 h1 h2 fun m e1 e2 => by simp [distinct_keys, e1, hb, e2]⟩
+    Ev (fun n => distinct_keys O P n acc es) ((reps e acc (map_keys es)).length : Int)
+  | acc, [], _ => ev_const fun m => by simp [distinct_keys, map_keys, reps]
+  | acc, .MapEntry k w :: rest, h => by
+    have h1 := ev_set_contains hO e (v := k) (xs := acc) fun x hx =>
+      h x (.inl hx) k w List.mem_cons_self
+    have h2 := ev_distinct_keys e (acc := acc) (es := rest) fun x hx k' w' hk =>
+      h x (cmp_keys_tail (k := k) (w := w) hx) k' w' (List.mem_cons_of_mem _ hk)
+    have h3 := ev_distinct_keys e (acc := k :: acc) (es := rest) fun x hx k' w' hk =>
+      h x (cmp_keys_step (w := w) hx) k' w' (List.mem_cons_of_mem _ hk)
+    cases hb : acc.any (fun x => e x k)
+    · obtain ⟨N, hN⟩ := h1.and h3
+      refine ⟨N, fun m hm => ?_⟩
+      obtain ⟨e1, e3⟩ := hN m hm
+      dsimp only at e1 e3 ⊢
+      simp only [distinct_keys, e1, hb, e3, map_keys, reps, dite_false, Bool.false_eq_true,
+        ite_false, List.length_cons, Result.Ok.injEq]
+      omega
+    · obtain ⟨N, hN⟩ := h1.and h2
+      refine ⟨N, fun m hm => ?_⟩
+      obtain ⟨e1, e2⟩ := hN m hm
+      dsimp only at e1 e2 ⊢
+      simp only [distinct_keys, e1, hb, e2, map_keys, reps, dite_true, ite_true]
+
+omit hO in
+theorem keys_veq {xs ys : List MapEntry} {e : Value → Value → Bool}
+    (h : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
+      Veq O P x y (e x y)) :
+    ∀ x, (x ∈ ([] : List Value) ∨ ∃ w, MapEntry.MapEntry x w ∈ append_entries xs ys) →
+      ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → Veq O P x k (e x k) := by
+  rintro x (hx | ⟨v, hv⟩) k w hk
+  · cases hx
+  · rw [append_entries_eq] at hv hk; exact h x v hv k w hk
 
 /-- Whether the keys of two maps cover their type has a result where the comparisons of the keys
 do. -/
 theorem ev_keys_cover (e : Value → Value → Bool) {t : Ty} {xs ys : List MapEntry}
-    (h : ∀ k w, MapEntry.MapEntry k w ∈ xs ++ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys →
-      Veq O P x k (e x k)) :
+    (h : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
+      Veq O P x y (e x y)) :
     ∃ r, Ev (fun n => keys_cover O P n t xs ys) r := by
   cases P with
   | Program fs cs ss is fe ft =>
   rcases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | c
   · exact ⟨false, ev_const fun n => by simp only [keys_cover, hc]⟩
-  · obtain ⟨r, hr⟩ := ev_distinct_keys hO e (P := .Program fs cs ss is fe ft) (acc := [])
-      (es := append_entries xs ys) fun k w hk x hx => by
-        obtain ⟨v, hv⟩ := hx.resolve_left (by simp)
-        exact h k w (List.mem_append.2 (mem_append_entries.1 hk)) x v (List.mem_append.2 (mem_append_entries.1 hv))
-    rcases hc2 : count_upto ss cs (unfold_count ss + 1) (r + 1) (erase t) with _ | c2
-    · exact ⟨false, Ev.step1 hr fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
-    · exact ⟨decide (c2 ≤ r), Ev.step1 hr fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
+  · have hd := ev_distinct_keys hO e (P := .Program fs cs ss is fe ft) (acc := [])
+      (es := append_entries xs ys) (keys_veq h)
+    rcases hc2 : count_upto ss cs (unfold_count ss + 1)
+        (((reps e [] (map_keys (append_entries xs ys))).length : Int) + 1) (erase t) with _ | c2
+    · exact ⟨false, Ev.step1 hd fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
+    · exact ⟨decide (c2 ≤ ((reps e [] (map_keys (append_entries xs ys))).length : Int)),
+        Ev.step1 hd fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
 
-/-- Two maps compare with a Boolean from some fuel on where their keys and values do, whatever the
-type of their keys. -/
-theorem veq_map_total (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
-    {d d' : Value}
+/-- Where the program counts the type of the keys as `N` does, whether the keys of two maps cover
+it is `coverB`. -/
+theorem ev_keys_cover_count (e : Value → Value → Bool) {t : Ty} {N : Option Int}
+    (hN : CountIs P t N) {xs ys : List MapEntry}
+    (h : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
+      Veq O P x y (e x y)) :
+    Ev (fun n => keys_cover O P n t xs ys) (coverB e N xs ys) := by
+  cases N with
+  | none => exact ev_const fun n => keys_cover_keysInf hN xs ys
+  | some c0 =>
+    cases P with
+    | Program fs cs ss is fe ft =>
+    have hd := ev_distinct_keys hO e (P := .Program fs cs ss is fe ft) (acc := [])
+      (es := append_entries xs ys) (keys_veq h)
+    refine Ev.step1 hd fun m e1 => ?_
+    have l0 : (0 : Int) ≤ ((reps e [] (map_keys (append_entries xs ys))).length : Int) := by omega
+    have c1 := hN 1 (by omega) rfl
+    have c2 := hN (((reps e [] (map_keys (append_entries xs ys))).length : Int) + 1) (by omega) rfl
+    simp only [keys_cover, c1, e1, c2, coverB, countB, ← append_entries_eq, Semantics.min]
+    split
+    · simp
+    · simp only [Result.Ok.injEq, decide_eq_decide]; omega
+
+/-- Two maps compare as `(e d d' || rc) && …` where whether their keys cover the type is `rc`. -/
+theorem veq_map_of (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
+    {d d' : Value} {rc : Bool} (hc : Ev (fun n => keys_cover O P n kt xs ys) rc)
     (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
       Veq O P x y (e x y))
     (hv : ∀ a b, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a →
       MapVal (xs ++ ys) d b ∨ MapVal (xs ++ ys) d' b → Veq O P a b (e a b)) :
-    ∃ r, Veq O P (.MapV kt vt xs d) (.MapV kt' vt' ys d') r := by
+    Veq O P (.MapV kt vt xs d) (.MapV kt' vt' ys d')
+      ((e d d' || rc) && (sameEntriesB e xs d ys d' xs && sameEntriesB e xs d ys d' ys)) := by
   have mx : ∀ {a}, MapVal xs d a → MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a := by
     rintro a (rfl | ⟨x, hx⟩)
     · exact .inl (.inl rfl)
@@ -316,11 +409,9 @@ theorem veq_map_total (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys
     (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_right _ hkw),
       fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_right _ hkw)⟩)
     fun a b ha hb => hv a b (mx ha) (my hb)
-  obtain ⟨rc, hc⟩ := ev_keys_cover hO e (t := kt) (xs := xs) (ys := ys) fun k w hkw x v hx => hk x v hx k w hkw
   obtain ⟨N, hN⟩ := h0.and h1
   obtain ⟨N', hN'⟩ := hc.and h2
-  refine ⟨(e d d' || rc) && (sameEntriesB e xs d ys d' xs && sameEntriesB e xs d ys d' ys),
-    max N N', fun m hm => ?_⟩
+  refine ⟨max N N', fun m hm => ?_⟩
   obtain ⟨e0, e1⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
   obtain ⟨ec, e2⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only at e0 e1 ec e2 ⊢
@@ -331,6 +422,29 @@ theorem veq_map_total (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys
   · cases rc <;> simp only [dite_true, dite_false, Bool.false_and, Bool.true_and, Bool.false_eq_true]
     cases sameEntriesB e xs d ys d' xs <;> simp [e2]
   · cases sameEntriesB e xs d ys d' xs <;> simp [e2]
+
+/-- Two maps are compared by their values at each key, and by their defaults unless their keys
+cover the type of the keys, as the program counts it (`CountIs`). -/
+theorem veq_map (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
+    {d d' : Value} {N : Option Int} (hN : CountIs P kt N)
+    (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
+      Veq O P x y (e x y))
+    (hv : ∀ a b, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a →
+      MapVal (xs ++ ys) d b ∨ MapVal (xs ++ ys) d' b → Veq O P a b (e a b)) :
+    Veq O P (.MapV kt vt xs d) (.MapV kt' vt' ys d') (mapEqC e N xs d ys d') :=
+  veq_map_of hO e (ev_keys_cover_count hO e hN hk) hk hv
+
+/-- Two maps compare with a Boolean from some fuel on where their keys and values do, whatever the
+type of their keys. -/
+theorem veq_map_total (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
+    {d d' : Value}
+    (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
+      Veq O P x y (e x y))
+    (hv : ∀ a b, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a →
+      MapVal (xs ++ ys) d b ∨ MapVal (xs ++ ys) d' b → Veq O P a b (e a b)) :
+    ∃ r, Veq O P (.MapV kt vt xs d) (.MapV kt' vt' ys d') r :=
+  let ⟨_, hc⟩ := ev_keys_cover hO e (t := kt) hk
+  ⟨_, veq_map_of hO e hc hk hv⟩
 
 end Unfold
 
@@ -743,7 +857,7 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
     (wy : ∀ x v, MapEntry.MapEntry x v ∈ ys → HasS O P F Rep W v ∧ sizeOf v < N)
     (wz : ∀ x v, MapEntry.MapEntry x v ∈ zs → HasS O P F Rep W v ∧ sizeOf v < N)
     (h1 : HasS O P F Rep W d1 ∧ sizeOf d1 < N) (h2 : HasS O P F Rep W d2 ∧ sizeOf d2 < N)
-    (h3 : HasS O P F Rep W d3 ∧ sizeOf d3 < N) (i1 : infKey kt1 = true) (i2 : infKey kt2 = true) :
+    (h3 : HasS O P F Rep W d3 ∧ sizeOf d3 < N) (i1 : KeysOk K kt1) (i2 : KeysOk K kt2) :
     Tri O P (.MapV kt1 vt1 xs d1) (.MapV kt2 vt2 ys d2) (.MapV kt3 vt3 zs d3) := by
   let CK := fun x => HasS O P F Rep K x ∧ sizeOf x < N
   let CV := fun x => HasS O P F Rep W x ∧ sizeOf x < N
@@ -751,6 +865,21 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
     equivOn_of fun a b c ha hb hc => ih K a b c ha.2 hb.2 hc.2 ha.1 hb.1 hc.1
   have hV : EquivOn CV (eqB O P) :=
     equivOn_of fun a b c ha hb hc => ih W a b c ha.2 hb.2 hc.2 ha.1 hb.1 hc.1
+  have hB : Bound CK (eqB O P) (keyN K) := by
+    intro n hn L hL hd
+    unfold keyN at hn
+    cases hf : finShape K with
+    | none => rw [hf] at hn; cases hn
+    | some t =>
+      rw [hf] at hn; cases hn
+      have hp : ∀ x ∈ L, prim_has_type x t = true := fun x hx => by
+        have hs := (hL x hx).1
+        cases hs with
+        | base hk => exact prim_of_finShape hf hk
+        | _ => simp [finShape] at hf
+      refine KeyCount.length_le_keyCard (finShape_finKey hf)
+        (hd.imp_of_mem fun ha _ hab he => ?_) hp
+      subst he; rw [hK.refl _ (hL _ ha)] at hab; cases hab
   have mi : ∀ {us : List MapEntry}, (∀ x v, MapEntry.MapEntry x v ∈ us → CK x) →
       (∀ x v, MapEntry.MapEntry x v ∈ us → CV v) → MapIn CK CV us :=
     fun hk hv x v hm => ⟨hk x v hm, hv x v hm⟩
@@ -758,8 +887,9 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
   have cy := mi ky wy
   have cz := mi kz wz
   have v : ∀ {a1 b1 a2 b2 : Ty} {us vs : List MapEntry} {e1 e2 : Value}, MapIn CK CV us →
-      MapIn CK CV vs → CV e1 → CV e2 → infKey a1 = true →
-      Veq O P (.MapV a1 b1 us e1) (.MapV a2 b2 vs e2) (mapEqB (eqB O P) us e1 vs e2) := by
+      MapIn CK CV vs → CV e1 → CV e2 → CountIs P a1 (keyN K) →
+      Veq O P (.MapV a1 b1 us e1) (.MapV a2 b2 vs e2)
+        (mapEqC (eqB O P) (keyN K) us e1 vs e2) := by
     intro a1 b1 a2 b2 us vs e1 e2 cu cv ce1 ce2 ia
     have ck : ∀ x v, MapEntry.MapEntry x v ∈ us ++ vs → CK x := fun x v hm =>
       (List.mem_append.1 hm).elim (fun h => (cu x v h).1) (fun h => (cv x v h).1)
@@ -774,9 +904,11 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
         (ck y _ hy).1 (ck x _ hx).1).veq)
       (fun a b ha hb => (ih W a b a (cw a ha).2 (cw b hb).2 (cw a ha).2 (cw a ha).1 (cw b hb).1
         (cw a ha).1).veq)
-  exact tri_of (v cx cy h1 h2 i1) (v cx cx h1 h1 i1) (v cy cx h2 h1 i2) (v cx cz h1 h3 i1)
-    (v cy cz h2 h3 i2)
-    (mapEqB_refl hK hV cx h1) (mapEqB_symm hK hV cx cy h1 h2) (mapEqB_eucl hK hV cx cy cz h1 h2 h3)
+  have c1 := countIs_of_keysOk (P := P) i1
+  have c2 := countIs_of_keysOk (P := P) i2
+  exact tri_of (v cx cy h1 h2 c1) (v cx cx h1 h1 c1) (v cy cx h2 h1 c2) (v cx cz h1 h3 c1)
+    (v cy cz h2 h3 c2)
+    (mapEqC_refl hV cx h1) (mapEqC_symm hK hV hB cx cy h1 h2) (mapEqC_eucl hK hV hB cx cy cz h1 h2 h3)
 
 end Cases
 
@@ -882,6 +1014,23 @@ theorem veq_total (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) : ∃ r, V
 
 theorem veq_refl (ha : HasS O P F Rep T a) : Veq O P a a true :=
   (tri_of_shape hO hL ha ha ha).2.1
+
+/-- No list of distinct keys of a shape is longer than its count. -/
+theorem bound_hasS {K : Shape} : Bound (HasS O P F Rep K) (eqB O P) (keyN K) := by
+  intro n hn L hLs hd
+  unfold keyN at hn
+  cases hf : finShape K with
+  | none => rw [hf] at hn; cases hn
+  | some t =>
+    rw [hf] at hn; cases hn
+    have hp : ∀ x ∈ L, prim_has_type x t = true := fun x hx => by
+      have hs := hLs x hx
+      cases hs with
+      | base hk => exact prim_of_finShape hf hk
+      | _ => simp [finShape] at hf
+    refine KeyCount.length_le_keyCard (finShape_finKey hf)
+      (hd.imp_of_mem fun ha _ hab he => ?_) hp
+    subst he; rw [eqB_of_veq (veq_refl hO hL (hLs _ ha))] at hab; cases hab
 
 theorem veq_symm (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) (h : Veq O P a b r) :
     Veq O P b a r :=

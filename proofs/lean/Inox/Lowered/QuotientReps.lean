@@ -159,6 +159,13 @@ structure RepKinds (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (I
     T c tps = some (s, [k]) → E s = true → Rep f tps x →
       HasS O Ps F (BoolRep O Ps Rep) (kShape σ D k) x
 
+/-- Keys of a type of `infKey` are of the shape of a kind of `keyKindInf`, for the comparison of
+maps. -/
+theorem keysOk_kShape {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (hk : keyKindInf k = true)
+    (h : infKey t = true) : Quotient.KeysOk (kShape σ D k) t := by
+  cases k <;> simp [keyKindInf] at hk <;>
+    simp [Quotient.KeysOk, Quotient.keyOkS, kShape, Quotient.finShape, h]
+
 section
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {E : Id → Bool} {D : Id → List Ty} {σ : Id → Id}
@@ -184,7 +191,7 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
   | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
     exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
-      (infKey_storedAt hA hk.2.1)
+      (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1))
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -422,7 +429,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     | mmap hh hw hdh hA hB hn =>
       simp only [repKind, Bool.and_eq_true] at hk
       obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1.1 hk.1.2 hh hw
-      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) (infKey_storedAt hA hk.2.1)
+      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) fun _ h => h
     | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h
