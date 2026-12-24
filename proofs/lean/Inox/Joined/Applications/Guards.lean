@@ -695,7 +695,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     have h := htypc
     unfold typFnsCheck at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact h.2.2.1
+    exact h.2.2.2.1
   have htys : ∀ t ∈ L.tys, tysCheck R r L t = true := fun t ht =>
     htysA t (List.mem_append_left _ ht)
   have hTQm : O.TypingWF (programWithR (dataOf r) (L.refinements R) r.equations
