@@ -119,15 +119,10 @@ theorem contract_of_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     have := apply_fwd hB hSo hF ht hf hR O.answer O.answer (n := n) (v := r) (by simpa using h)
     simpa using this
   refine ⟨fun n r' h' => ?_, fun htot => ?_⟩
-  · obtain ⟨r, hr⟩ := apply_back hB hSo hF ht hf hR O.answer O.answer (n := n) (v' := r')
+  · obtain ⟨r, m, hr, hRr⟩ := apply_back hB hSo hF ht hf hR O.answer O.answer (n := n) (v' := r')
       (by simpa using h')
     simp only [apply_with_answer'] at hr
-    obtain ⟨r'', m, hRr, e⟩ := fwd n r hr
-    have e1 := e (max n m) (Int.le_max_right n m)
-    have e2 := (Inox.Bridge.apply_mono_all hB.sound (Int.le_max_left n m) f' vs).ok h'
-    rw [e1] at e2
-    cases e2
-    exact hres vs r r' hp' hRr ((hC vs hp).1 n r hr)
+    exact hres vs r r' hp' hRr ((hC vs hp).1 m r hr)
   · obtain ⟨n, r, hr⟩ := (hC vs hp).2 htot
     obtain ⟨r', m, -, e⟩ := fwd n r hr
     exact ⟨m, r', e m (Int.le_refl m)⟩
@@ -162,7 +157,7 @@ theorem expr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   exact ⟨v', m, hRv, fun l hl => by rw [← eval_asmW]; exact e l hl⟩
 
 /-- Where the encoding of an expression has a value, the expression has one that relates to it, at
-the same fuel. -/
+some fuel. -/
 theorem expr_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) {Te : Nat → Ty → Prop}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u)
@@ -170,22 +165,17 @@ theorem expr_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
     {n : Int} {v' : Value} (hv' : eval O P true n env' e' = .Ok v') :
-    ∃ v, eval O Ps true n env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, eval O Ps true m env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   have hA : AsmFwd true (Inox.FMono.asmW O.answer Ps) (Inox.FMono.asmW O.answer P) O Ps P N R E T0 S :=
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun, nofun⟩
   have hA' : AsmBack true (Inox.FMono.asmW O.answer Ps) (Inox.FMono.asmW O.answer P) O P N R E T0 S :=
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [ht.2]⟩
-  have hv0 := hv'
   rw [← eval_asmW] at hv'
-  obtain ⟨v, ev⟩ := (encodes_back hB hSo hF hA (.refl _) hA' n.toNat h ⟨.inr rfl, fun _ => rfl⟩).1
-    env env' hT hΓ n (Int.self_le_toNat _) v' hv'
+  obtain ⟨m, v, ev⟩ := (encodes_back_ev hB hSo hF hA (.refl _) hA' n.toNat h
+    ⟨.inr rfl, fun _ => rfl⟩).1 env env' hT hΓ n (Int.self_le_toNat _) v' hv'
+  have hRv := fwd_rel hB hSo hF hA (.refl _) h ⟨.inr rfl, fun _ => rfl⟩ hT hΓ ev hv'
   rw [eval_asmW] at ev
-  obtain ⟨v2, m, hRv, e2⟩ := expr_fwd hB hSo hF ht h hT hΓ ev
-  have h1 := e2 (max m n) (by omega)
-  have h2 := (Inox.Bridge.eval_mono_all hB.sound (show n ≤ max m n by omega) e' env').ok hv0
-  rw [h1] at h2
-  cases h2
-  exact ⟨v, ev, hRv⟩
+  exact ⟨v, m, ev, hRv⟩
 
 
 /-- A Boolean that relates to a value of the encoded program is that value. -/
@@ -216,7 +206,7 @@ theorem holds_enc_iff (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rw [(hTW.so hO).holds _ _ _ (hTW.wf hp)] at hp
     simp only [decide_eq_true_eq, Bool.and_eq_true] at hp
     obtain ⟨n, v', hv, hh⟩ := hp
-    obtain ⟨v, e, hr⟩ := expr_back hB hSo hF ht h hT hΓ hv
+    obtain ⟨v, _, e, hr⟩ := expr_back hB hSo hF ht h hT hΓ hv
     obtain ⟨b, rfl, rfl⟩ := rel_bool_eq hr
     simp only [value_holds] at hh
     subst hh

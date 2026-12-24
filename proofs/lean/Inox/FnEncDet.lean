@@ -412,14 +412,14 @@ theorem inp_values {ks : List Kind} {k : Kind} {f f' : Value} (hf : RelE O P N R
     (Inox.Equivalent.eqv_refl f) hvs n).ok e
   obtain ⟨x', m, -, e2⟩ := apply_fwd_asm hB hSo hF ht hg hr' (qa := qa1) (qa' := O.answer)
     (fun ha => by rw [hA] at ha; cases ha) e1
-  obtain ⟨y, ey⟩ := apply_back hB hSo hF ⟨ht, hA⟩ hg hr' qa2 O.answer e2
+  obtain ⟨y, m2, ey, -⟩ := apply_back hB hSo hF ⟨ht, hA⟩ hg hr' qa2 O.answer e2
   obtain ⟨y1, e3, -⟩ := (Inox.QEquiv.apply_rr' hR h2.1 (P := Ps) (gd := true)
-    (Inox.Equivalent.eqv_refl f) (Inox.Equivalent.values_symm' hvs) m).ok ey
-  have f1 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m) _ vs).ok (h1.apply_hopeful e)
-  have f2 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right n m) _ vs).ok (h2.apply_hopeful e3)
+    (Inox.Equivalent.eqv_refl f) (Inox.Equivalent.values_symm' hvs) m2).ok ey
+  have f1 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m2) _ vs).ok (h1.apply_hopeful e)
+  have f2 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right n m2) _ vs).ok (h2.apply_hopeful e3)
   rw [f1] at f2
   cases f2
-  exact ⟨m, fun l hl => (Inox.BridgeWith.apply_mono_all hO hl _ vs).ok e3⟩
+  exact ⟨m2, fun l hl => (Inox.BridgeWith.apply_mono_all hO hl _ vs).ok e3⟩
 
 /-- **Whether the encoding of a function of the input is of what the encoder makes of a type of functions is
 determined**, whether the function is of the type or not, where the values of the types of its parameters and

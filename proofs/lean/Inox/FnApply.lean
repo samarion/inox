@@ -37,10 +37,8 @@ theorem apply_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   refine ⟨fun vs vs' hR n r e qa _ => ?_, fun vs vs' hR qa _ n r' e => ?_⟩
   · obtain ⟨r', m, hr, e'⟩ := apply_fwd hB hSo hF ⟨ht, hs⟩ hf hR _ qa e
     exact ⟨m, r', e' m (Int.le_refl _), hr⟩
-  · obtain ⟨r, e1⟩ := apply_back hB hSo hF ⟨ht, hs⟩ hf hR O.hopeful qa e
-    obtain ⟨r2, m, hr, e2⟩ := apply_fwd hB hSo hF ⟨ht, hs⟩ hf hR O.hopeful qa e1
-    obtain rfl := Inox.BridgeWith.apply_ok_unique hB.sound (e2 m (Int.le_refl _)) e
-    exact ⟨n, r, e1, hr⟩
+  · obtain ⟨r, m, e1, hr⟩ := apply_back hB hSo hF ⟨ht, hs⟩ hf hR O.hopeful qa e
+    exact ⟨m, r, e1, hr⟩
 
 /-- The value `v` relates to one that is equivalent to `v'`: the names of the variables of functions
 don't matter. -/

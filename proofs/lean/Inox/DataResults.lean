@@ -150,7 +150,8 @@ theorem sort_same (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {s : Id} {ar
     | adt h1 r1 _ =>
     cases hb with
     | adt h2 r2 _ =>
-    exact key (sort_equality_ctor (hB.ctorS _ _ _ h1)) (sort_equality_ctor (hB.ctor _ _ _ h1))
+    exact key ((sort_equality_ctorQ (hB.ctorS _ _ _ h1)).trans (hB.noEqs _))
+      ((sort_equality_ctorQ (hB.ctor _ _ _ h1)).trans (hB.noEqs _))
       (kinds rfl h1 r1) (kinds rfl h2 r2) hs hs' ta tb
   · cases ha with
     | app h1 r1 _ _ =>

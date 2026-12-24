@@ -66,6 +66,9 @@ theorem mem_of_lookup_some {α β : Type} [BEq α] [LawfulBEq α] {a : α} {b : 
       rw [List.lookup_cons, hb] at h
       exact List.mem_cons_of_mem _ (mem_of_lookup_some h)
 
+/-- Whether the element `i` of `sigOf C` is first-order (`Sig.foElem`): those past the coverage are. -/
+def foAt (C : Coverage) (i : Nat) : Bool := if i < top C then C.sig.sig.foElem i else true
+
 /-- The sorts of the coverage. -/
 def inOkS (C : Coverage) : List Id := C.sig.sorts.map (·.1)
 
@@ -83,7 +86,7 @@ def inPlainB (C : Coverage) (R0 : InputRead) (G : List Inst) : Bool :=
     (C.sig.sorts.all fun e => sortArityEq (pSs P) e.1 (e.2.1.map .TypeParameter) &&
       !Inox.Joined.sortEq (pSs P) e.1) &&
     C.elems.all fun p => tyOkS (pSs P) (progEqS P) (inOkS C) [] [] (fun _ => true) (inAds C P) (erase p.2) &&
-      (!C.sig.sig.foElem p.1 || eqTy (pSs P) (progEqS P) true (erase p.2))
+      (!foAt C p.1 || eqTy (pSs P) (progEqS P) true (erase p.2))
 
 /-- **Pure types are of `tyOkS`**, in a program whose primitive types are of `HasTyOk` and whose
 sorts of the coverage are of `okS`, of the arity of the coverage, without an equality of their own
@@ -159,7 +162,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
     simp only [tyOkS, Bool.and_eq_true]
     refine ⟨ih he, ?_⟩
     have := (hel _ hT).2
-    rw [show C.sig.sig.foElem _ = true from hk.2, Bool.not_true, Bool.false_or] at this
+    rw [show foAt C _ = true from hk.2, Bool.not_true, Bool.false_or] at this
     rwa [he] at this
   | set _ _ _ ih =>
     simp only [erase, Ty.SetType.injEq] at he

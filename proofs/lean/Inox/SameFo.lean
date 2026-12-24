@@ -244,11 +244,8 @@ theorem bag_same (hO : O.Sound) (hd : 0 < d) {xs ys : List BagEntry} (hxs : Cano
     (hys : Canon E K ys) (t u : Ty) :
     same_upto_with O qa Q d (.BagV t xs) (.BagV u ys) =
       decide (∃ fuel : Int, O.value_eq Q fuel (.BagV t xs) (.BagV u ys) = .Ok true) := by
-  rw [same_upto_bag hd, counts_sub hE hs hys hxs (by simp), counts_sub hE hs hxs hys (by simp)]
-  refine (exists_ok_const fun fuel => ?_).symm
-  rw [hO.value_eq]
-  simp only [sub_bag_eq hO hE hys hxs, sub_bag_eq hO hE hxs hys]
-  cases sub E xs ys <;> simp
+  rw [same_upto_bag hd, counts_sub hE hs hys hxs (by simp), counts_sub hE hs hxs hys (by simp),
+    (bag_value_ends hO hE hxs hys t u).exists_true, ← bag_eq_sub hE hxs hys]
 
 end Bags
 
@@ -264,10 +261,7 @@ theorem keyEq_comm (hE : KeyEq O Q K E) {a b : Value} (ha : K a) (hb : K b) : E 
   · exact absurd (hE.symm _ _ ha hb h1) (by simp [h2])
 
 theorem veq_of_keyEq (hE : KeyEq O Q K E) {a b : Value} (ha : K a) (hb : K b) :
-    veq O Q a b = E a b := by
-  unfold veq
-  rw [hE.eq 0 a b ha hb]
-  cases E a b <;> simp
+    veq O Q a b = E a b := hE.veq_eq ha hb
 
 theorem mget_skip {k d : Value} : ∀ {pre : List MapEntry} (rest : List MapEntry),
     (∀ e ∈ pre, E (ekey e) k = false) → mget E (pre ++ rest) k d = mget E rest k d
@@ -360,29 +354,24 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
   {qa : Question → Bool}
 
 theorem values_eq_of_tuple (hO : O.Sound) {K : Value → Prop} (h : KeyEq O Ps K (veq O Ps))
-    {xs ys : List Value} (hx : K (.TupleV xs)) (hy : K (.TupleV ys)) (fuel : Int) :
-    O.values_eq Ps fuel xs ys = .Ok (veq O Ps (.TupleV xs) (.TupleV ys)) := by
-  have e := h.eq fuel _ _ hx hy
-  rwa [hO.value_eq] at e
+    {xs ys : List Value} (hx : K (.TupleV xs)) (hy : K (.TupleV ys)) :
+    Ends (fun fuel => O.values_eq Ps fuel xs ys) (veq O Ps (.TupleV xs) (.TupleV ys)) :=
+  (h.eq _ _ hx hy).congr fun fuel => by rw [hO.value_eq (a := .TupleV xs)]
 
 theorem veq_tuple_cons (hO : O.Sound) {K1 K2 : Value → Prop} (h1 : KeyEq O Ps K1 (veq O Ps))
     (h2 : KeyEq O Ps K2 (veq O Ps)) {x y : Value} {xs ys : List Value} (hx : K1 x) (hy : K1 y)
     (hxs : K2 (.TupleV xs)) (hys : K2 (.TupleV ys)) :
     veq O Ps (.TupleV (x :: xs)) (.TupleV (y :: ys)) =
       (veq O Ps x y && veq O Ps (.TupleV xs) (.TupleV ys)) := by
-  have e1 := h1.eq 0 x y hx hy
-  have e2 := values_eq_of_tuple hO h2 hxs hys 0
-  generalize veq O Ps x y = b1 at e1
-  generalize veq O Ps (.TupleV xs) (.TupleV ys) = b2 at e2
-  have e : O.value_eq Ps 0 (.TupleV (x :: xs)) (.TupleV (y :: ys)) = .Ok (b1 && b2) := by
-    rw [hO.value_eq]
-    simp only []
-    rw [hO.values_eq]
-    simp only [e1, e2]
-    cases b1 <;> cases b2 <;> simp
-  unfold veq
-  rw [e]
-  cases b1 <;> cases b2 <;> simp
+  have e2 := values_eq_of_tuple hO h2 hxs hys
+  refine veq_of_ends ((Ends.bind (h1.eq x y hx hy) (g := fun c fuel =>
+    if _h : c = true then O.values_eq Ps fuel xs ys else .Ok false) ?_).congr fun fuel => by
+      rw [hO.value_eq]; simp only []; rw [hO.values_eq Ps fuel (x :: xs)]
+      cases h : O.value_eq Ps fuel x y <;> simp [h])
+  by_cases c : veq O Ps x y = true
+  · exact (e2.congr fun fuel => by simp [c]).result (by simp [c])
+  · rw [Bool.not_eq_true] at c
+    exact .const fun _ => by simp [c]
 
 open Classical in
 /-- Equal constructors with fields that are equal where their tuples are. -/
@@ -393,26 +382,15 @@ theorem veq_adt (hO : O.Sound) {K : Value → Prop} (h : KeyEq O Ps K (veq O Ps)
       (decide (c = c') && veq O Ps (.TupleV xs) (.TupleV ys)) := by
   by_cases e : c = c'
   · subst e
-    have e2 := values_eq_of_tuple hO h (hxy rfl).1 (hxy rfl).2 0
-    have e3 : O.value_eq Ps 0 (.ADTV c tps xs) (.ADTV c tps' ys) =
-        .Ok (veq O Ps (.TupleV xs) (.TupleV ys)) := by
-      rw [hO.value_eq]
-      simp [hc, e2]
     simp only [decide_true, Bool.true_and]
-    show decide (O.value_eq Ps 0 _ _ = .Ok true) = veq O Ps _ _
-    simp only [e3]
-    simp
-  · have e3 : O.value_eq Ps 0 (.ADTV c tps xs) (.ADTV c' tps' ys) = .Ok false := by
-      rw [hO.value_eq]
-      simp [hc, e]
-    unfold veq
-    rw [e3]
-    simp [e]
+    exact veq_of_ends ((values_eq_of_tuple hO h (hxy rfl).1 (hxy rfl).2).congr fun fuel => by
+      rw [hO.value_eq]; simp [hc])
+  · exact veq_of_ends (.const fun fuel => by rw [hO.value_eq]; simp [hc, e])
 
 open Classical in
 theorem leaf_veq {K : Value → Prop} (h : KeyEq O Ps K (veq O Ps)) {a b : Value} (ha : K a)
     (hb : K b) : decide (∃ fuel : Int, O.value_eq Ps fuel a b = .Ok true) = veq O Ps a b :=
-  exists_ok_const fun fuel => h.eq fuel a b ha hb
+  (h.eq a b ha hb).exists_true
 
 theorem leafV_prim {c : Inox.Prim.PrimC} {v : Value} (h : c.has v = true) : LeafV v := by
   cases c <;> cases v <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;> trivial
@@ -420,7 +398,8 @@ theorem leafV_prim {c : Inox.Prim.PrimC} {v : Value} (h : c.has v = true) : Leaf
 open Classical in
 /-- `fo_same`, for values of a size below `n`. -/
 theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S))
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool}
     (hA : S.fo A)
     (elS : ∀ i, S.foElem i = true → ∀ a b, Dom (R i) a → Dom (R i) b → ∀ d, 0 < d →
@@ -428,7 +407,7 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
     ∀ (n : Nat) {k : Kind}, FK S A k → ∀ {a b : Value}, sizeOf a < n → sizeOf b < n →
       Dom (Rel O P N R E T0 S k) a → Dom (Rel O P N R E T0 S k) b → ∀ d, 0 < d →
         same_upto_with O qa Ps d a b = veq O Ps a b := by
-  have key := fun {k} (hk : FK S A k) => rel_keyEq (P := P) (N := N) (T0 := T0) hO hR cS pS hA hk.1 hk.2
+  have key := fun {k} (hk : FK S A k) => rel_keyEq (P := P) (N := N) (T0 := T0) hO hR hq cS pS hA hk.1 hk.2
   intro n
   induction n with
   | zero => intro _ _ _ _ h; omega
@@ -490,9 +469,16 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
     rw [same_upto_tuple hd]
     exact fields hk hna hnb ⟨_, .tupleCons r1 r2⟩ ⟨_, .tupleCons r3 r4⟩
   | @adt c s fs tps tps' vs vs' h hr htps =>
+    have hc := sort_equality_ctorQ (cS _ _ _ h)
+    cases hq : S.eqs s with
+    | some f =>
+      rw [hq] at hc
+      rw [same_upto_eq_adt hd hc]
+      rfl
+    | none =>
+    rw [hq] at hc
     cases hb with
     | @adt c' _ fs' ups ups' ws ws' h' hr' hups =>
-      have hc := sort_equality_ctor (cS _ _ _ h)
       have hfs := hk.adt hA h
       rw [same_upto_adt hd hc, veq_adt hO (key (k := .tuple (fs.map Prod.snd)) hfs) hc
         (fun e => by subst e; rw [h] at h'; cases h'; exact ⟨⟨_, hr⟩, ⟨_, hr'⟩⟩)]
@@ -552,13 +538,7 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
       have sy : ∀ y ∈ ys, Dom (Rel O P N R E T0 S k0) y ∧ sizeOf y < n := fun y hy =>
         ⟨dy y hy, by have := List.sizeOf_lt_of_mem hy; simp at hnb; omega⟩
       rw [same_upto_set hd, sub xs ys sx sy, sub ys xs sy sx]
-      have e3 : O.value_eq Ps 0 (.SetV t xs) (.SetV u ys) = .Ok ((xs.all fun x => ys.any (veq O Ps · x)) &&
-          (ys.all fun x => xs.any (veq O Ps · x))) := by
-        rw [hO.value_eq]
-        simp only [subset_eq hO hk0 dx dy, subset_eq hO hk0 dy dx]
-        cases (xs.all fun x => ys.any (veq O Ps · x)) <;> simp
-      show _ = decide (O.value_eq Ps 0 _ _ = .Ok true)
-      simp only [e3, Result.Ok.injEq, Bool.decide_eq_true]
+      exact (veq_of_ends (set_value_ends_all hO hk0 dx dy t u)).symm
   | @map kk kv kt kt' vt vt' xs xs' d0 d0' hl hks hws hd0 hkt hvt =>
     cases hb with
     | map ut ut' wt wt' ys ys' e0 e0' hl' hks' hws' he0 hut hwt =>
@@ -607,18 +587,7 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
           (ys.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0) (mget (veq O Ps) ys (ekey e) e0)) := by
         exact congrArg (List.all ys) (funext fun _ => keyEq_comm kVs (mget_of ve sy) (mget_of vd sx))
       rw [sw]
-      have e3 : O.value_eq Ps 0 (.MapV kt vt xs d0) (.MapV ut wt ys e0) = .Ok (veq O Ps d0 e0 &&
-          ((xs.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0) (mget (veq O Ps) ys (ekey e) e0)) &&
-            (ys.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0)
-              (mget (veq O Ps) ys (ekey e) e0)))) := by
-        rw [hO.value_eq]
-        simp only [kVs.eq 0 d0 e0 vd ve, same_entries_eq hO kKs kVs vd ve sx sy sx,
-          same_entries_eq hO kKs kVs vd ve sx sy sy]
-        cases veq O Ps d0 e0 <;>
-          cases (xs.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0) (mget (veq O Ps) ys (ekey e) e0)) <;>
-          simp
-      show _ = decide (O.value_eq Ps 0 _ _ = .Ok true)
-      simp only [e3, Result.Ok.injEq, Bool.decide_eq_true]
+      exact (veq_of_ends (map_value_ends_all hO kKs kVs vd ve sx sy kt vt ut wt)).symm
   | closure | const | prop => simp [FK, foKind] at hk
 
 end Fo
@@ -642,21 +611,26 @@ theorem foKinds_mem {A : Id → Bool} : ∀ {ks : List Kind}, foKinds A ks = tru
 open Classical in
 /-- Values that both programs compare as `Equals` does are the same in the input where their
 encodings are. -/
-theorem leaf_sameUp (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind} {a a' b b' : Value}
+theorem leaf_sameUp (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind} {a a' b b' : Value}
     (la : ∀ d, 0 < d → same_upto_with O O.answer Ps d a b =
       decide (∃ fuel : Int, O.value_eq Ps fuel a b = .Ok true))
     (la' : ∀ qa d, 0 < d → same_upto_with O qa P d a' b' =
       decide (∃ fuel : Int, O.value_eq P fuel a' b' = .Ok true))
-    (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b') :
+    (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b')
+    (ht : ∃ r, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r) :
     SameUp O Ps P a a' b b' := SameUp.nonpos fun qa _ d hd => by
   rw [la d hd, la' qa d hd, decide_eq_decide]
+  obtain ⟨r, N0, hN0⟩ := ht
+  obtain ⟨m, _, e⟩ := hB.value_eq a a' b b' _ ha hb (hN0 N0 (Int.le_refl _))
   constructor
   · rintro ⟨n, h⟩
     obtain ⟨m, _, e⟩ := hB.value_eq a a' b b' _ ha hb h
     exact ⟨m, e m (Int.le_refl m)⟩
   · rintro ⟨n, h⟩
-    obtain ⟨m, _, e⟩ := rel_value_eq_back hB a' a b' b _ ha hb h
-    exact ⟨m, e m (Int.le_refl m)⟩
+    have e1 := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left n m) a' b').ok h
+    rw [e (max n m) (Int.le_max_right n m)] at e1
+    cases e1
+    exact ⟨N0, hN0 N0 (Int.le_refl _)⟩
 
 theorem all_sameUp {qa : Question → Bool} {d : Int} :
     ∀ {ks : List Kind} {vs vs' ws ws' : List Value},
@@ -678,7 +652,7 @@ theorem all_sameUp {qa : Question → Bool} {d : Int} :
         h k (by simp [hk]) a a' b b' (by simp [ha]) (by simp [hb])]
 
 /-- `fo_sameUp`, for values of a size below `n`. -/
-theorem fo_sameUp_size (hB : EqBase O Ps P N R E S eq b1 b2)
+theorem fo_sameUp_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
     (el : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameUp O Ps P a a' b b')
     (elS : ∀ i, S.foElem i = true → ∀ a b, Dom (R i) a → Dom (R i) b → ∀ d, 0 < d →
       same_upto_with O O.answer Ps d a b = E i a b)
@@ -687,6 +661,10 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E S eq b1 b2)
       sizeOf b < n → Rel O P N R E T0 S k a a' → Rel O P N R E T0 S k b b' →
         SameUp O Ps P a a' b b' := by
   have hO := hB.sound
+  have tot : ∀ {k : Kind}, FK S A k → ∀ {a a' b b' : Value}, Rel O P N R E T0 S k a a' →
+      Rel O P N R E T0 S k b b' → ∃ r, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r :=
+    fun hk _ _ _ _ ha hb => ⟨_, ((rel_keyEq hO hB.keyS hB.quot hB.ctorS hB.pctorS hA hk.1 hk.2).eq
+      _ _ ⟨_, ha⟩ ⟨_, hb⟩).ev⟩
   intro n
   induction n with
   | zero => intro _ _ _ _ _ _ h; omega
@@ -721,16 +699,16 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E S eq b1 b2)
   | closure | const | prop => simp [FK, foKind] at hk
   | int m =>
     exact leaf_sameUp hB (fun d hd => same_upto_leaf hd (a := .IntV m) trivial _)
-      (fun _ d hd => same_upto_leaf hd (a := .IntV m) trivial _) ha0 hb
+      (fun _ d hd => same_upto_leaf hd (a := .IntV m) trivial _) ha0 hb (tot hk ha0 hb)
   | bool c =>
     exact leaf_sameUp hB (fun d hd => same_upto_leaf hd (a := .BoolV c) trivial _)
-      (fun _ d hd => same_upto_leaf hd (a := .BoolV c) trivial _) ha0 hb
+      (fun _ d hd => same_upto_leaf hd (a := .BoolV c) trivial _) ha0 hb (tot hk ha0 hb)
   | other c m =>
     exact leaf_sameUp hB (fun d hd => same_upto_leaf hd (a := .GenericV c m) trivial _)
-      (fun _ d hd => same_upto_leaf hd (a := .GenericV c m) trivial _) ha0 hb
+      (fun _ d hd => same_upto_leaf hd (a := .GenericV c m) trivial _) ha0 hb (tot hk ha0 hb)
   | prim c _ h =>
     exact leaf_sameUp hB (fun d hd => same_upto_leaf hd (leafV_prim h) _)
-      (fun _ d hd => same_upto_leaf hd (leafV_prim h) _) ha0 hb
+      (fun _ d hd => same_upto_leaf hd (leafV_prim h) _) ha0 hb (tot hk ha0 hb)
   | bag i t xs c args hxs henc hc ht hto hfo =>
     cases hb with
     | bag _ u ys c' args' hys henc' hc' hu hto' =>
@@ -738,6 +716,7 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E S eq b1 b2)
         (fun d hd => bag_same (hB.keyS i hfo) (fun x y hx hy => elS i hfo x y hx hy d hd) hO hd hxs hys t u)
         (fun _ d hd => same_upto_eq_adt hd (sort_equality_bag hB.wrap) _ _ _) ha0
         (.bag i u ys c' args' hys henc' hc' hu hto' hfo)
+        (tot hk ha0 (.bag i u ys c' args' hys henc' hc' hu hto' hfo))
   | tupleNil =>
     cases hb
     refine SameUp.nonpos fun qa _ d hd => ?_
@@ -757,11 +736,23 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E S eq b1 b2)
       simp at hnb this ⊢
       omega
   | @adt c s fs tps tps' vs vs' h hr htps =>
+    have hcS := sort_equality_ctorQ (hB.ctorS _ _ _ h)
+    have hcP := sort_equality_ctorQ (hB.ctor _ _ _ h)
+    cases hq : S.eqs s with
+    | some f =>
+      rw [hq] at hcS hcP
+      have hb0 := hb
+      cases hb with
+      | @adt d _ fs' ups ups' ws ws' h' hr' hups =>
+      exact leaf_sameUp hB (fun d hd => same_upto_eq_adt hd hcS _ _ _)
+        (fun _ d hd => same_upto_eq_adt hd hcP _ _ _) ha0 hb0
+        (hB.quot.total s (by simp [hq]) _ _ _ _ ha0 hb0)
+    | none =>
+    rw [hq] at hcS hcP
     cases hb with
     | @adt d _ fs' ups ups' ws ws' h' hr' hups =>
     exact adt (C := fun c => (S.ctors c).map fun p => p.2.map Prod.snd) hna hnb (by simp [h])
-      (by simp [h']) (sort_equality_ctor (hB.ctorS _ _ _ h)) (sort_equality_ctor (hB.ctor _ _ _ h))
-      (hk.adt hA h) hr hr'
+      (by simp [h']) hcS hcP (hk.adt hA h) hr hr'
   | @app c s fs ks tps tps' vs vs' h hr htps hnb0 =>
     cases hb with
     | @app d _ fs' _ ups ups' ws ws' h' hr' hups hnb' =>
@@ -835,8 +826,8 @@ open Classical in
 /-- The elements of each stage are the same in the input where `Equals` says they are, and where
 their encodings are the same. -/
 theorem stage_same (hO : O.Sound)
-    (ok : ∀ n, EqBase O Ps P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) S eq b1 b2)
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (ok : ∀ n, EqBase O Ps P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S eq b1 b2)
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool}
     (hA : S.fo A) (hfo : ∀ i, S.foElem i = true → FK S A (κ i)) :
     ∀ n i, S.foElem i = true → ∀ a a' b b', stage O Ps P N T0 S κ n i a a' → stage O Ps P N T0 S κ n i b b' →
@@ -853,7 +844,7 @@ theorem stage_same (hO : O.Sound)
       fun i hi a b ⟨_, h1⟩ ⟨_, h2⟩ d hd => (ih i hi _ _ _ _ h1 h2).1 d hd
     have ha' : Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S (κ i) a a' := ha
     have hb' : Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S (κ i) b b' := hb
-    exact ⟨fun d hd => fo_same_size hO (ok n).keyS cS pS hA elS (sizeOf a + sizeOf b + 1)
+    exact ⟨fun d hd => fo_same_size hO (ok n).keyS (ok n).quot cS pS hA elS (sizeOf a + sizeOf b + 1)
         (hfo i hi) (by omega) (by omega) ⟨_, ha'⟩ ⟨_, hb'⟩ d hd,
       fo_sameUp_size (ok n) (fun i hi a a' b b' h1 h2 => (ih i hi _ _ _ _ h1 h2).2) elS hA
         (sizeOf a + sizeOf b + 1) (hfo i hi) (by omega) (by omega) ha' hb'⟩

@@ -232,7 +232,7 @@ def encCmpB (C : Coverage) (Re : InputRead) : Bool :=
         decide (e.1 ∈ eqSorts (pCs P) (pSs P) true)))) &&
     (arOk (pSs P) C.names.wbag [.TypeParameter C.names.T] && mem_id C.names.wbag (TypeOfSubst.progCmp P) &&
       Inox.Joined.sortEq (pSs P) C.names.wbag) &&
-    C.elems.all fun p => !C.sig.sig.foElem p.1 || cmpOkE P (encTy C.names (erase p.2))
+    C.elems.all fun p => !foAt C p.1 || cmpOkE P (encTy C.names (erase p.2))
 
 /-- Whether the types of `encOk` are closed under the unfolding of the semantics in the encoded
 program, with instances of `G` for the equalities of `encAds`, the sorts of the coverage have the
@@ -351,7 +351,7 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       | some u =>
         simp only [Option.getD_some]
         have := hel _ (mem_of_lookup_some hl)
-        rwa [show C.sig.sig.foElem i = true from hk.2, Bool.not_true, Bool.false_or] at this
+        rwa [show foAt C i = true from hk.2, Bool.not_true, Bool.false_or] at this
     · rename_i hlt
       simp only [hlt, ↓reduceIte]
       revert hq

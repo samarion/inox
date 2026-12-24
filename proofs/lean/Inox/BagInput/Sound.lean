@@ -134,7 +134,7 @@ section
 variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id} {T0 : Nat → Ty}
   {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-  {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+  {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
 
 /-- The types of elements `Te` are among those of `L`. -/
 theorem sub {Te L : Types} (h : (Te.all fun p => L.any fun q => q.1 == p.1 && tyEq q.2 p.2) = true)
@@ -209,19 +209,19 @@ theorem varsFwd_nil {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat
 
 /-- A value of a variable of the input with bags relates to a value of the variable in the encoded
 input, where the variables `Γ` before it have values that relate. -/
-theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
+theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe)
+    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) inv bi eq b1 b2)
     (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
     (hT : TysAt O C.names qt (TeOf C.elems) T0 [] [])
-    (hW : OneWay O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot))
-    (hV : VarsFwd O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) C.varFns)
+    (hW : OneWay O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe))
+    (hV : VarsFwd O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.varFns)
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {Γ : List (Id × Kind)} {T U : Ty} {k : Kind}
     (hk : varOk C Re.sorts Γ T U k = true) {v : Value} {env env0 : List Binding}
-    (hΓ : RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) Γ env env0)
+    (hΓ : RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) Γ env env0)
     (hv : O.has_type R0.program (.Env [] env) v T = true) :
     ∃ w v', equiv_value v w = true ∧ (w = v ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
-      Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) k w v' ∧ ∀ vars,
-      RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) Γ env vars →
+      Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) k w v' ∧ ∀ vars,
+      RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) Γ env vars →
       ((OfTy Re.ctors Re.sorts (sigPlain U) v' ∧ O.has_type Re.program (.Env [] vars) v' U = true ∧
         isFnTy U = false) ∨ (O.has_type Re.program (.Env [] vars) v' U = true ∧ isFnTy U = true)) := by
   unfold varOk at hk
@@ -232,8 +232,8 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
     obtain ⟨hU, hk⟩ := hk
     obtain ⟨w, v', hE, hw, h2, ht⟩ : ∃ w v', equiv_value v w = true ∧
         (w = v ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
-        Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) k w v' ∧
-        ∀ vars, RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) Γ env vars →
+        Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) k w v' ∧
+        ∀ vars, RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) Γ env vars →
           O.has_type Re.program (.Env [] vars) v' U = true := by
       have hT' : ∀ {Te : Types}, (Te.all fun p => C.elems.any fun q => q.1 == p.1 && tyEq q.2 p.2) = true →
           TysAt O C.names qt (TeOf Te) T0 [] [] := fun hTe =>
@@ -408,19 +408,19 @@ structure VarsDone (O : Oracle) (C : Coverage) (R0 Re : InputRead) (R : Nat → 
 
 /-- The values of the variables `ord` of the input with bags, taken in this order, relate to values of the
 variables of the encoded input, of their types there, given those of the variables `Γ` before them. -/
-theorem vars_ord (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
+theorem vars_ord (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe)
+    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) inv bi eq b1 b2)
     (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
     (hT : TysAt O C.names qt (TeOf C.elems) T0 [] [])
-    (hW : OneWay O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot))
-    (hV : VarsFwd O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) C.varFns)
+    (hW : OneWay O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe))
+    (hV : VarsFwd O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.varFns)
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {r0 re : List (Id × Ty)} {rc : List (Id × Kind)} {bs : List Binding}
     (hr0 : ∀ y T, r0.lookup y = some T → ∃ v, lookup_var bs y = .Ok v ∧
       O.has_type R0.program (.Env [] bs) v T = true) :
     ∀ (ord : List Id) (Γ : List (Id × Kind)) (wOf vOf : Id → Value),
       varsOrdOk C Re.sorts r0 re rc Γ ord = true → ord.Nodup → (∀ y ∈ ord, Γ.lookup y = none) →
-      VarsDone O C R0 Re R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) re rc bs Γ wOf vOf →
-      ∃ Γf wf vf, VarsDone O C R0 Re R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) re rc bs Γf wf vf ∧
+      VarsDone O C R0 Re R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) re rc bs Γ wOf vOf →
+      ∃ Γf wf vf, VarsDone O C R0 Re R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) re rc bs Γf wf vf ∧
         ∀ y, (Γ.lookup y).isSome ∨ y ∈ ord → (Γf.lookup y).isSome
   | [], Γ, wOf, vOf, _, _, _, hD => ⟨Γ, wOf, vOf, hD, fun y h => h.resolve_right (by simp)⟩
   | x :: ord, Γ, wOf, vOf, h, hn, hfr, hD => by
@@ -447,7 +447,7 @@ theorem vars_ord (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
       have hv' : O.has_type R0.program (.Env [] Ew) v T = true := by
         rw [← Inox.Encoded.has_type_env_ev hTP hev]; exact hv
       have hrel : ∀ vars, (∀ z kz, Γ.lookup z = some kz → lookup_var vars z = .Ok (vOf z)) →
-          RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) Γ Ew vars :=
+          RelEnv O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) Γ Ew vars :=
         fun vars hl z kz hz => by
           obtain ⟨_, -, -, -, h3⟩ := hD.rel z kz hz
           exact ⟨wOf z, vOf z, lookup_kinds_some _ _ hz, hl z kz hz, h3⟩
@@ -464,7 +464,7 @@ theorem vars_ord (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
         subst e; rw [hx] at hy; cases hy
       let wOf' := Function.update wOf x w
       let vOf' := Function.update vOf x v'
-      have hD' : VarsDone O C R0 Re R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) re rc bs (Γ ++ [(x, k)])
+      have hD' : VarsDone O C R0 Re R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) re rc bs (Γ ++ [(x, k)])
           wOf' vOf' := by
         refine ⟨fun y ky hy => ?_, fun y ky hy => ?_, fun y ky hy U' hU vars hl => ?_⟩
         · rw [hΓ] at hy
@@ -522,12 +522,12 @@ theorem vars_ord (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
 
 /-- The values of the variables of the input with bags relate to values of the variables of the
 encoded input, of their types there. -/
-theorem vars_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
+theorem vars_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe)
+    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) inv bi eq b1 b2)
     (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
     (hT : TysAt O C.names qt (TeOf C.elems) T0 [] [])
-    (hW : OneWay O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot))
-    (hV : VarsFwd O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) C.varFns)
+    (hW : OneWay O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe))
+    (hV : VarsFwd O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.varFns)
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value)
     (bs : List Binding) (h : varsOk C Re.sorts r0 re rc = true) (hb : bind_all (r0.map Prod.fst) vs = .Ok bs)
     (hg : List.Forall₂ (fun v T => O.has_type R0.program (.Env [] bs) v T = true) vs (r0.map Prod.snd)) :
@@ -535,7 +535,7 @@ theorem vars_enc (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
       (ws = vs ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
       bind_all (r0.map Prod.fst) ws = .Ok ws' ∧ bind_all (re.map Prod.fst) vs' = .Ok bs' ∧
       (∀ x k, rc.lookup x = some k → ∃ v v', lookup_var ws' x = .Ok v ∧ lookup_var bs' x = .Ok v' ∧
-        Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) k v v') ∧
+        Rel O Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) k v v') ∧
       List.Forall₂ (fun v T => (OfTy Re.ctors Re.sorts (sigPlain T) v ∧
           O.has_type Re.program (.Env [] bs') v T = true ∧ isFnTy T = false) ∨
         (O.has_type Re.program (.Env [] bs') v T = true ∧ isFnTy T = true)) vs' (re.map Prod.snd) := by
@@ -643,14 +643,15 @@ theorem foElemsOk_sound {S : CSig} (h : foElemsOk S = true) :
   simp only [foElemsOk, Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
   obtain ⟨⟨h1, h2⟩, h3⟩ := h
   refine ⟨fun i hi => ?_, fun i hi => ?_, h3⟩
-  · have hm : i ∈ S.nonFo := by simpa [CSig.sig] using hi
-    have := h1 i hm
-    simpa using this
+  · by_cases hl : i < S.elems.length
+    · have hm : i ∈ S.nonFo := by simpa [CSig.sig, hl] using hi
+      have := h1 i hm
+      simpa using this
+    · simp [elemKindAt, CSig.sig, hl, Inox.Encoded.passedKind]
   · by_cases hl : i < S.elems.length
     · have := h2 i hl
       simpa [hi] using this
-    · have hn : S.elems[i]? = none := List.getElem?_eq_none (by omega)
-      simp [elemKindAt, CSig.sig, hn, Inox.Encoded.elemsFo]
+    · simp [CSig.sig, hl] at hi
 
 /-- The elements of bags are of `elemOk`, also those that the signature doesn't number, of the
 type of the integers. -/
@@ -672,8 +673,9 @@ theorem elemOk_all {C : Coverage} (h : elemsOk C = true) (i : Nat) :
     have hk : C.sig.sig.elemKind i = .elem i := by simp [CSig.sig, hn]
     have hf : C.sig.sig.flatElem i = false := by simp [CSig.sig, hn]
     have hq : C.sig.sig.quant i = false := by simp [CSig.sig, hn]
+    have hfe : C.sig.sig.foElem i = false := by simp [CSig.sig, hi]
     have he : Inox.Input.tyEq .IntegerType .IntegerType = true := rfl
-    simp [elemOk, elemKindAt, hT, hk, hf, hq, he, noBag, foKind]
+    simp [elemOk, elemKindAt, hT, hk, hf, hq, hfe, he, noBag, foKind]
 
 /-- The elements that quantifiers range over are first-order, and so are the elements of their kinds. -/
 theorem quant_fo {C : Coverage} (h : elemsOk C = true) (i : Nat) (hq : C.sig.sig.quant i = true) :
@@ -736,7 +738,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
   exact base_exists (κ := elemKindAt C.sig) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
+    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC (fun _ => rfl)
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => mergeIn_of hm hi _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))

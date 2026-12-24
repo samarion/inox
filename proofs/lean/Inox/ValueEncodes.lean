@@ -90,7 +90,8 @@ theorem canon_of_distinct {O : Oracle} (hO : O.Sound) {Q : Program} {K : Value â
         intro hy h
         have hy0 := hy y m List.mem_cons_self
         rw [hO.set_contains] at h
-        simp only [bag_elems, hE.eq fuel y x hy0.1 hx.1] at h
+        simp only [bag_elems] at h
+        ends_at (hE.eq y x hy0.1 hx.1) fuel at h
         cases hyx : E y x with
         | true => simp [hyx] at h
         | false =>

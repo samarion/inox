@@ -104,7 +104,8 @@ theorem fields_sameAns (hO : O.Sound) (hT : O.Answered) {tps : List Id} {args : 
         (fun v hv => hs' v (List.mem_cons_of_mem _ hv)) _ _ t2 u2]
 
 /-- The values of a sort below a size have the same answers at a depth where those of its fields do. -/
-theorem sort_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {s : Id} {args : List Ty} {k : Kind}
+theorem sort_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
+    (hq : ∀ s, S.eqs s = none) {s : Id} {args : List Ty} {k : Kind}
     {tps : List Id} {n : Nat} {pred : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
     (h : SortEnc Ps P N S pred field s args k tps) {d : Int}
     (hfe : ∀ T k, field T k → erase T = T) (hf : ∀ T k, field T k → SameAnsBelow O Ps P N R E T0 S d T k n) :
@@ -171,7 +172,7 @@ theorem sort_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {s : Id} 
     | adt h1 r1 _ =>
     cases hb with
     | adt h2 r2 _ =>
-    exact key (sort_equality_ctor (hB.ctorS _ _ _ h1)) (kinds rfl h1 r1) (kinds rfl h2 r2) hs hs' ta tb
+    exact key ((sort_equality_ctorQ (hB.ctorS _ _ _ h1)).trans (hq _)) (kinds rfl h1 r1) (kinds rfl h2 r2) hs hs' ta tb
   · cases ha with
     | app h1 r1 _ _ =>
     cases hb with
@@ -193,7 +194,8 @@ theorem data_sameAnsBelow (hO : O.Sound) (hT : O.Answered) {B : Ty → Kind → 
     exact tuple_sameAnsBelow hO hT (ih ht.1) (ihr (by simp only [erase, ht.2]))
 
 /-- The values of the sorts of `DataSortsInv` have the same answers where those of the types of `B` do. -/
-theorem sorts_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {B : Ty → Kind → Prop}
+theorem sorts_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
+    (hq : ∀ s, S.eqs s = none) {B : Ty → Kind → Prop}
     {D : Id → List Ty → Kind → Prop} {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
     (hD : DataSortsInv O Ps P S N pred B D) (hb : ∀ t k, B t k → erase t = t → SameAns O Ps P N R E T0 S t k) :
     ∀ s args k, D s args k → SameAns O Ps P N R E T0 S (.ADTType s args) k := by
@@ -204,7 +206,7 @@ theorem sorts_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {B : Ty 
     | succ n ih =>
       intro s args k hd
       obtain ⟨-, -, tps, hE⟩ := hD s args k hd
-      exact sort_sameAns hB hE (fun T k h => h.2) fun T k h => data_sameAnsBelow hB.sound hB.typing hb ih h.1 h.2
+      exact sort_sameAns hB hq hE (fun T k h => h.2) fun T k h => data_sameAnsBelow hB.sound hB.typing hb ih h.1 h.2
   exact fun s args k hd d a a' b b' => below d (sizeOf a + sizeOf b + 1) s args k hd a a' b b' (by omega) (by omega)
 
 theorem FieldsEnc.monoF {pred : Kind → Id → Expr → Expr → Prop} {field field' : Ty → Kind → Prop}
