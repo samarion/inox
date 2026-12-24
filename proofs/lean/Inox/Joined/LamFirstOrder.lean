@@ -32,7 +32,7 @@ open Inox.Encoded (FunIn)
 the closures of the lambdas that it names by constants (`LSig.lams`), and no merges of maps or
 operations on floating-point numbers. It may lower constant maps (`LSig.consts`). -/
 structure ApplyLams (S : LSig) : Prop where
-  tenv : S.tenv = []
+  tenv : S.tenv = absTys S.abs
   unints : ∀ f, S.unints f = none
   unintsT : ∀ f θ, S.unintsT f θ = none
   gfuns : ∀ f, S.gfuns f = none
@@ -44,12 +44,26 @@ structure ApplyLams (S : LSig) : Prop where
   typFns : S.typFns = []
   qfn : ∀ T, S.qfn T = none
   typs : ∀ t, S.typs t = false
-
-theorem ApplyOnly.applyLams {S : LSig} (h : ApplyOnly S) : ApplyLams S :=
-  { h with }
+  invSorts : S.invSorts = []
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
+
+/-- The type parameters of the input are their own types. -/
+theorem ApplyLams.tyOk0 (hS : ApplyLams S) (hO : O.Sound) : TyOk0 O S := fun _ he => by
+  rw [hS.tenv]; exact tyOk_abs hO _ he
+
+theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : closedTys tps = true) :
+    TysAt S.tenv tps tps := by
+  have hm : tps.map (Inox.Lowered.tyAt S.tenv) = tps := by
+    rw [hS.tenv]
+    exact List.map_id'' (fun t => tyAt_free (freeTs_ids S.abs) t) _
+  exact ⟨hm, boundTys_of_closed_map (by rw [hm]; exact hcl)⟩
+
+/-- A signature of `ApplyLams` refines no results of uninterpreted functions. -/
+theorem ApplyLams.refsOk (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=
+  ⟨fun f _ _ _ _ h => by simp [LSig.uref, hS.urefs] at h,
+    fun f _ _ _ h => by rw [hS.unintsT] at h; cases h⟩
 
 /-- The constraint `q'` of the query that `holdsCheck` accepts for the constraint `q` of the input,
 without the typings, the witnesses and the guards of quantifiers over data, holds where `q` does, if
@@ -63,7 +77,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
-    (hIn : InputOn Gs G O Ps P S C Cd CT cd S.held)
+    (hIn : InputOn Gs G O Ps P S C Cd CT cd)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
@@ -88,7 +102,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
-    (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+    hS.refsOk
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
@@ -96,7 +110,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
-    hS.tenv hPc hDK hBI hIn.invs hIn.truth hIn.refs
+    (hS.tyOk0 hO) hPc hDK hBI hIn.invs hIn.truth hIn.refs
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
       fun f _ h => (by rw [hS.nf] at h; cases h), fun u _ _ _ _ h => (by rw [hS.unints] at h; cases h)⟩
     (fun t _ _ _ h => by rw [hS.tysI] at h; cases h)
@@ -107,6 +121,8 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       tuple := fun _ => rfl
       total := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       guarded := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
+      inv := fun _ _ _ _ _ _ _ h => by rw [hS.invSorts] at h; cases h
+      shapes := hC.shapes
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
     hty noStuckAt_none witsOk_nil
     hE (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
@@ -116,6 +132,6 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
 
 /-- Where `S` names no lambdas, the graph needn't answer any. -/
 theorem lamOk_none (hS : ∀ c, S.lams c = none) : LamOk CT S C Cd Gs G O Ps :=
-  fun c _ _ _ h => by obtain ⟨_, _, h, -⟩ := h; rw [hS] at h; cases h
+  fun _ c _ _ h => by obtain ⟨_, _, h, -⟩ := h; rw [LSig.at, hS] at h; cases h
 
 end Inox.Joined

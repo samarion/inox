@@ -253,8 +253,9 @@ end
 /-- Where the program doesn't compare functions by their values, an oracle that answers alike on
 equivalent values and on equivalent questions gives equivalent code equivalent results. -/
 theorem codeOk_noExt {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects)
-    (hTW : O.TypingWF P) (hNE : Inox.Rules.NoExt P) : CodeOk noGraph O P :=
-  ⟨hO, hR, Inox.Rules.graphRespects_noGraph, Inox.Rules.extRespects_of_noExt hO hR hNE,
+    (hTW : O.TypingWF P) (hNE : Inox.Rules.NoExt P) (hPW : Inox.Rules.EqvPropsWF O P) :
+    CodeOk noGraph O P :=
+  ⟨hO, hR, Inox.Rules.graphRespects_noGraph, Inox.Rules.extRespects_of_noExt hO hR hNE hPW,
     fun vs h => Inox.QEquiv.qe_eq hTW.respecting
       (.params_have_types (values_refl' vs) (Inox.Rules.forall_true_env_raw h))⟩
 

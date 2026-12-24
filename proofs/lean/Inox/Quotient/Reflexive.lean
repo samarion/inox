@@ -427,8 +427,10 @@ theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty
   case neg => rw [(hA hQ).1, (hA hQ).2]; exact assumption_of_noEq hQ
   have hch : Choice O P D.F Rep (least O P (fieldShapes P) Rep) := by
     rw [hF]; exact choice_least hO hL
-  refine ⟨hL, hE, ?_, ?_⟩
-  · refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
+  refine ⟨hL.glaws hO, fun c f tps x y hc _ hx hy => hL.boolEqvs hO c f tps x y hc hx hy,
+    fun c f tps x y hc hx hy e => .inl (hE c f tps x y hc hx hy e), ?_, ?_⟩
+  · rw [leastX_eq_least hO hL]
+    refine bodiesChosen_of hO hL (h hQ) hch hTe hN hCap fun f θ hf => ?_
     obtain ⟨g, tparams, params, ptypes, r, body, U, h1, h2, h3, h4, h5⟩ := hB f θ hf
     refine ⟨g, tparams, params, ptypes, r, body, _, U, h1, h2, h4, h5, fun vs ht hI => ?_⟩
     cases P with
@@ -437,7 +439,8 @@ theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty
     simp only [funs] at h1
     rw [h1] at e1; cases e1
     exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2 hI
-  · exact readsChosen_of hO hL (h hQ) hch
+  · rw [leastX_eq_least hO hL]
+    exact readsChosen_of hO hL (h hQ) hch
       (fun vs bs _ ht hI => rl_near_vars hO hL hS hC hW hF hFT hQ hR hT hv ht hI) hq
 
 /-- The assumption of the solver on a program with quotients, from the laws of its functions, the

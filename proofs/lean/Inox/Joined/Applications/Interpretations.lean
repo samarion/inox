@@ -481,7 +481,7 @@ theorem typFnsCheck_interps (R : InputRead) (is : List Interpretation) (r : Term
 
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
-  unfold linkCheckAt linkCheckWith qArms
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, keptPairs_interps, lp_interps,
     fb_interps, finals_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps, droppedOk_interps,

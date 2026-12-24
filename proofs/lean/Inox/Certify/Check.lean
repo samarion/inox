@@ -17,6 +17,7 @@ public import Inox.Certify.Rules
 public import Inox.Certify.Cover
 public import Inox.Rules.Arrange
 public import Inox.Joined.ExtraCalls
+public import Inox.Joined.Dispatchers
 public import Inox.Certify.QuotCheck
 public import Inox.QuotientRead
 import all Inox.Semantics
@@ -115,7 +116,7 @@ functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
   { named := fns.named, codeFails := failPairs fns, codes := fns.codes }
 
-/-- The hints of the readings of the script: the plain ones (`plainHints`), and, where the
+/-- The hints of the readings of the script: the plain ones (`codeHints`), and, where the
 certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where
 they name both, the tuples alone, whose components of types of function values are then the integers
 of their codes. -/
@@ -325,12 +326,20 @@ theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
     obtain ⟨ha, ht, -⟩ := Inox.Rules.strictInsts_same h1
     exact ⟨ha.trans hr.1, ht.trans hr.2⟩
 
+/-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions that apply codes
+that the bodies of the free functions call and that the certificate doesn't have (`Link.withDispatchers`). -/
+def withDispatchers (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
+    Option String :=
+  f r L <|> (L.withDispatchers R r).bind fun r => f r L
+
 /-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions of the input that
 the certificate doesn't have (`Link.withCalls`), where its functions call some: the recursive ones, or all, as
-calls at arguments other than variables aren't inlined. -/
+calls at arguments other than variables aren't inlined; each with the functions that apply codes that
+the certificate doesn't have (`withDispatchers`). -/
 def withCalls (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
     Option String :=
-  f r L <|> [false, true].findSome? fun all => (L.withCalls R r all).bind fun p => f p.1 p.2
+  withDispatchers R r L f <|> [false, true].findSome? fun all =>
+    (L.withCalls R r all).bind fun p => withDispatchers R p.1 p.2 f
 
 /-- The number of the variables of `R` whose function values are of `InputRead.CallsTyped`: all of them
 where `own` says so, and none otherwise. -/
@@ -443,7 +452,7 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
 /-- The hints of the reading of a certificate with quotients: the plain ones, and the class functions of
 the quotients, which are functions of the query even where only its steps call them. -/
 def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
-  let fns := plainHints certificate checked
+  let fns := codeHints (namedHints certificate checked)
   let gs := (quotientSyms certificate).ctors.map (·.2)
   let names := logosNames checked gs
   { fns with codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
@@ -456,13 +465,14 @@ holds (`no_input_solution_quotients`). -/
 def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   -- function values compare by their own classes, not by their results
-  let _ : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false, []⟩
   withCalls R r (Link.choose certificate checked R r) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
         let qs := quotClasses R r' L Q es
+        let ns := nestClasses R r' L Q es
         let Bs := quotBuilts R r' L Q es
-        quotCheck R r' L Q es (linkX R r' L qs Bs (partVars R L es)) (quotVs R r' L qs Bs))
+        quotCheck R r' L Q es (linkX R r' L qs ns Bs (partVars R L es)) (linkVs R r' L qs ns Bs))
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none

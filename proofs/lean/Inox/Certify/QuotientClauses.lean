@@ -77,7 +77,7 @@ def classShape (D : List Data) (S : List Sig) (q : ClassSig) : Option ClassShape
       if decide (d.name = q.d) && !sg.prop &&
           tyBeq (.TupleType (sg.params.map Prod.snd)) (.TupleType [.ADTType q.d []]) &&
           tyBeq (.TupleType (sf.params.map Prod.snd)) (.TupleType [T, T]) && dataCheck D &&
-          valTyB D (.ADTType q.d []) && valTyB D T then
+          valTyB D (.ADTType q.d []) && valTyB D T && (!q.prop || sf.prop) then
         some ⟨d, i, T, sg, sf⟩
       else none
     | _, _ => none
@@ -230,7 +230,7 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
       · next hcond =>
         cases h
         simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hcond
-        obtain ⟨⟨⟨⟨⟨⟨hd, hgp⟩, hgs⟩, hfs⟩, hD⟩, hv1⟩, hv2⟩ := hcond
+        obtain ⟨⟨⟨⟨⟨⟨⟨hd, hgp⟩, hgs⟩, hfs⟩, hD⟩, hv1⟩, hv2⟩, -⟩ := hcond
         have hgs := tyBeq_eq _ _ hgs
         have hfs := tyBeq_eq _ _ hfs
         injection hgs with hgs
@@ -327,6 +327,23 @@ theorem eval_cls {q : ClassSig} {k : ClassShape} (hg : k.sg ∈ S) (hgn : k.sg.n
   simp only [ClassShape.cls, ClassShape.head]
   rw [eval_apply_plain M rfl, ha, h, e]
 
+/-- The equivalence of a quotient whose equivalence is a predicate is one of the signatures. -/
+theorem classShape_prop {q : ClassSig} {k : ClassShape} (h : classShape D S q = some k)
+    (hp : q.prop = true) : k.sf.prop = true := by
+  unfold classShape at h
+  split at h
+  · split at h
+    · split at h
+      · next hcond =>
+        cases h
+        simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hcond
+        rcases hcond.2 with h | h
+        · rw [hp] at h; cases h
+        · exact h
+      · cases h
+    · cases h
+  · cases h
+
 /-- The equivalence of two terms is the value that the equivalence gives for their values: that of
 its call where it is a function, and the truth of its call where it is a predicate, such as an
 equivalence whose body is a quantifier, whose call that gives a Boolean holds or fails as the
@@ -336,16 +353,19 @@ theorem eval_eqv {q : ClassSig} {k : ClassShape} (hf : k.sf ∈ S) (hfn : k.sf.n
     {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) (hPC : ∀ m, PCallsOk G O P D S m M)
     {a b : SmtTerm} {x y : Value} {n : Int}
     {β : Bool} (hx : HasV D x k.T) (hy : HasV D y k.T)
-    (hcall : fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV β))
+    (hcall : fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV β) ∨
+      k.sf.prop = true ∧ ptruth G O P n q.f [] [x, y] = .Ok β)
     (ha : __smtx_model_eval M a = trV D x) (hb : __smtx_model_eval M b = trV D y) :
     __smtx_model_eval M (k.eqv D a b) = .Boolean β := by
   have hvs : List.Forall₂ (HasV D) [x, y] (k.sf.params.map Prod.snd) := by
     rw [hfs]; exact .cons hx (.cons hy .nil)
   have h : applyAll M (__smtx_model_eval M (.UConst (nm k.sf.name) (k.sf.toDef D).ty))
       ([x, y].map (trV D)) = .Boolean β := by
-    cases hfp : k.sf.prop
-    · exact (hC n).1 k.sf hf hfp [] [x, y] (.BoolV β) hvs (by rw [hfn]; exact hcall)
-    · exact hPC n k.sf hf hfp [] [x, y] β hvs (by simp only [ptruth, hfn, hcall, Inox.FMono.leafT])
+    rcases hcall with hcall | ⟨hp, ht⟩
+    · cases hfp : k.sf.prop
+      · exact (hC n).1 k.sf hf hfp [] [x, y] (.BoolV β) hvs (by rw [hfn]; exact hcall)
+      · exact hPC n k.sf hf hfp [] [x, y] β hvs (by simp only [ptruth, hfn, hcall, Inox.FMono.leafT])
+    · exact hPC n k.sf hf hp [] [x, y] β hvs (by rw [hfn]; exact ht)
   simp only [List.map_cons, List.map_nil] at h
   simp only [ClassShape.eqv, ClassShape.head]
   rw [eval_spine M _ _ rfl]
@@ -432,7 +452,8 @@ theorem pair_holds {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some
   obtain ⟨xa, wa, hxa, hca, hwa, -, hea, hra⟩ := ha
   obtain ⟨xb, wb, hxb, hcb, hwb, -, heb, hrb⟩ := hb
   obtain ⟨n, β, hn, hβ⟩ := hq.eqv xa xb wa wb hxa hxb hca hcb
-  have he := eval_eqv hf hfn hfs hC hPC (hasV_field hc hxa) (hasV_field hc hxb) hn hra hrb
+  have he := eval_eqv hf hfn hfs hC hPC (hasV_field hc hxa) (hasV_field hc hxb)
+    (hn.imp_right fun h => ⟨classShape_prop hk h.1, h.2⟩) hra hrb
   have hiff : trV D wa = trV D wb ↔ β = true := hβ.symm
   simp only [__smtx_model_eval, hea, heb, he, eval_eq_trV']
   cases β <;> simp_all [__smtx_model_eval_eq, native_veq]
@@ -527,6 +548,7 @@ theorem inv_quotCallsOf (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
     · obtain ⟨x, v, hx, hv, -, -, -, hea⟩ := hvs a ha
       obtain ⟨y, w, hy, hw, -, -, -, heb⟩ := hvs b hb
       obtain ⟨n, β, hn, -⟩ := (hok q hq').eqv x y v w hx hy hv hw
+      replace hn := hn.resolve_right fun h => by simp [classShape_prop hk h.1] at hfp
       exact ⟨k.sf, hsf, [a.2, b.2], [x, y], rfl, by simp [hea, heb],
         by rw [hfs]; exact .cons (hasV_field hf hx) (.cons (hasV_field hf hy) .nil), n, _,
         .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
@@ -551,6 +573,7 @@ theorem inv_quotCallsOf (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
     obtain ⟨v, hv, -, -⟩ := hq.total hfull _ (hcx hx)
     obtain ⟨w, hw, -, -⟩ := hq.total hfull _ (hcx hy)
     obtain ⟨n, β, hn, -⟩ := hq.eqv x y v w (hcx hx) (hcx hy) hv hw
+    replace hn := hn.resolve_right fun h => by simp [classShape_prop hk h.1] at hfp
     exact ⟨k.sf, hsf, [a, b], [x, y], hc, by simp [hea, heb],
       by rw [hfs]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
   · cases hc

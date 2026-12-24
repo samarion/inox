@@ -412,7 +412,8 @@ theorem undisciplined :
         ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) constraint .bool) ∧
       ¬ QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
   ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩, sortsCmp,
-    checks, fun h => not_readsChosen hO hT (choice_least hO laws) h.reads⟩
+    checks, fun h => not_readsChosen hO hT (choice_least hO laws)
+      (Inox.Quotient.leastX_eq_least hO laws ▸ h.reads)⟩
 
 /-- The program has function values without the discipline. -/
 theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E) O prog) (· = ·) := fun h => by

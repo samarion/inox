@@ -162,7 +162,7 @@ instance {S : LSig} {lc : List Param → Expr → Option Id} : LowerFn S lc (low
 /-- The invariant of the constructor `c`, whose fields are of the kinds `ks`, has a lowering, whatever
 variables stand for the fields and whichever function lowers it. -/
 def InvLw (S : LSig) (lc : List Param → Expr → Option Id) (c : Id) (ks : List LK) : Prop :=
-  ∃ p fields B, S.invs c = some (p, fields, B) ∧ ∀ L, LowerFn S lc L →
+  ∃ p fields B, S.invs c = some (p, fields, B) ∧ S.plainFields fields = true ∧ ∀ L, LowerFn S lc L →
     ∃ N, ∀ xs : List Id, xs.Nodup → xs.length = ks.length →
       ∀ n, N ≤ n → ∃ I, instInv c p fields (xs.map .Variable) 1000 B = some I ∧
         ∃ J, atK (L n (varsCtx xs ks) I) .prim = some J
@@ -274,7 +274,9 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
       WT S lc Δ (.ADT c tps es) T
   /-- A construction of a value of a quotient. -/
   | quot {Δ c tps a g s k} {U T : Ty} (sig : S.absAt c tps = some (g, s, k))
-      (gapInv : (S.isPartial && (S.invs c).isSome) = false) (sigT : S.kindAt T = some (.data s))
+      (gapInv : (S.isPartial && (S.invs c).isSome) = false)
+      (sigC : (S.ctors c (erase_all (tps.map (tyAt S.tenv)))).isSome = true)
+      (sigT : S.kindAt T = some (.data s))
       (sigK : S.kindAt U = some k) (ha : WT S lc Δ a U) : WT S lc Δ (.ADT c tps [a]) T
   | sel {Δ a f f' s kf T U} (ha : WT S lc Δ a T) (sigS : S.kindAt T = some (.data s))
       (hq : S.quotf f = false) (sig : S.fields s f = some f') (sigK : S.fieldKinds s f = some kf)
@@ -1210,7 +1212,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id}
   | @adtInv Δ c tps es c' s ks Ts T hq hp hI sig sigS sigT hl hl' sigK _ ih =>
     refine .of rfl fun k' hk => ?_
     cases sigT.symm.trans hk
-    obtain ⟨p, fields, B, hv, hI⟩ := hI
+    obtain ⟨p, fields, B, hv, hpf, hI⟩ := hI
     obtain ⟨M, hI⟩ := hI L inferInstance
     obtain ⟨N, h⟩ := lowers_args hl' fun i h1 h2 => (ih i h1 _ (sigK i (by omega) h2)).1
     refine .step (N + M) fun Γ hΓ m hm => ?_
@@ -1219,14 +1221,15 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id}
       (by omega)
     refine ⟨lets (offVars es' ks.length) es'
       (.Assume J (.ADT c' [] ((offVars es' ks.length).map .Variable))), ?_⟩
-    simp only [lowerStep, hq, hp, hv, sig, Option.isSome_some, Bool.and_self, ite_true, lowerInv,
+    simp only [lowerStep, hq, hp, hv, hpf, sig, Option.isSome_some, Bool.and_self, ite_true, lowerInv,
       sigS, h, hI, hJ, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
     exact out_self _ _ (by simp) (by simp)
-  | @quot Δ c tps a g s k U T sig hInv sigT sigK _ iha =>
+  | @quot Δ c tps a g s k U T sig hInv sigC sigT sigK _ iha =>
     refine .of rfl fun k' hk => ?_
     cases sigT.symm.trans hk
-    exact (iha _ sigK).1.un fun Γ m a' ha => ⟨.FunctionInvocation g [] [a'], by
-      simp only [lowerStep, sig, hInv, ha, un1, atK_self, Bool.false_eq_true, ite_false,
+    obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.mp sigC
+    exact (iha _ sigK).1.un fun Γ m a' ha => ⟨.FunctionInvocation g [] [.ADT c' [] [a']], by
+      simp only [lowerStep, sig, hInv, hc', ha, un1, atK_self, Bool.false_eq_true, ite_false,
         Option.bind_eq_bind, Option.bind_some, Option.pure_def]
       exact out_self _ _ (by simp) (by simp)⟩
   | @sel Δ a f f' s kf T U _ sigS hq sig sigK sigT iha =>

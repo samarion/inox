@@ -186,10 +186,10 @@ def LamSrc.okB (s : LamSrc) : Bool :=
     s.caps.all fun p => occurs_free p.src (.Lambda s.ps s.b)
 
 /-- The pairs of free variables of the match of `e` with `f` (`pair_expr`), if they match. -/
-def pairsOf (e f : Expr) : Option (List IdPair) := (pairExprFuel (exprDepth e + 1) [] e f).join
+def lamPairsOf (e f : Expr) : Option (List IdPair) := (pairExprFuel (exprDepth e + 1) [] e f).join
 
-theorem pairsOf_eq {tys tys' : List TypeBinding} {e f : Expr} {xs : List IdPair}
-    (h : pairsOf e f = some xs) : pair_expr tys tys' [] e f = some xs :=
+theorem lamPairsOf_eq {tys tys' : List TypeBinding} {e f : Expr} {xs : List IdPair}
+    (h : lamPairsOf e f = some xs) : pair_expr tys tys' [] e f = some xs :=
   (pairFuel_eq (exprDepth e + 1)).2 [] e f _ (Option.join_eq_some_iff.mp h)
 
 /-- The terms of the captured variables `x` of `s1` and `y` of `s2`, if they are of one kind and one
@@ -222,7 +222,7 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (B : LamSrc → List Ty 
       let fo := resOkB R Ts U
       let c2s := if fo then B s2 Ts else [s2.b]
       (if fo then B s1 Ts else [s1.b]).flatMap fun c1 => c2s.filterMap fun c2 =>
-        match pairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
+        match lamPairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
         | some xs => if pairsFn xs && xs.all fun p => (capPair D s1 s2 p).isSome then
             some (xs.filterMap (capPair D s1 s2)) else none
         | none => none
@@ -507,7 +507,7 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s1.closure w1)
       (s2.closure w') := by
     have hev := clo_ev_pairs (vs := env_vars (capture (.Env [] (s1.vars w1)) (.Lambda s1.ps s1.b)))
-      (vs' := env_vars (capture (.Env [] (s2.vars w')) (.Lambda s2.ps s2.b))) (pairsOf_eq hxs) fun x y hm => ?_
+      (vs' := env_vars (capture (.Env [] (s2.vars w')) (.Lambda s2.ps s2.b))) (lamPairsOf_eq hxs) fun x y hm => ?_
     · cases hU : resOkB R Ts U with
       | true =>
         rw [hU, ite_eq_left rfl] at hc1 hc2

@@ -2125,12 +2125,19 @@ def Link.fieldsAllOf (L : Link) (R : InputRead) (chk : LK → Bool) (l : Id → 
     | .Ok (.Constructor _ _ fs) => ((L.instFields R i fs).map (L.fieldKind R i)).all chk
     | _ => true
 
+/-- The instance `i` is of a quotient whose equivalence the reader reads as a predicate (`R.props`):
+the lowered program doesn't compare its values. -/
+def Link.propSort (L : Link) (R : InputRead) (i : Id) : Bool :=
+  R.sorts.any fun | .Sort s _ _ eq => s == L.srt i && match eq with
+    | some f => R.props.contains f
+    | none => false
+
 /-- The largest set of datatypes of the input whose fields are of the kinds that `chk` says for
 that set, found by removing the others as many times as there are sorts, and none unless the result
 is such a set and no sort has an equality of its own, or the link lowers quotients. -/
 def Link.keptList (L : Link) (R : InputRead) (chk : (Id → Bool) → LK → Bool) : List Id :=
   let step := fun (l : List Id) => l.filter fun s => L.fieldsAll R (chk (l.contains ·)) (· == s)
-  let l := Nat.iterate step (L.instIds R).length (L.instIds R)
+  let l := Nat.iterate step (L.instIds R).length ((L.instIds R).filter fun s => !L.propSort R s)
   if (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) &&
     L.fieldsAll R (chk (l.contains ·)) (l.contains ·)
   then l else []
@@ -3441,6 +3448,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
         | _ => none
       | _ => none
     | _ => none
+  invFn c := if !L.quots.isNone then none else match lookup_ctor R.ctors c with
+    | .Ok (.Constructor _ s _) => match lookup_sort R.sorts s with
+      | .Ok (.Sort _ _ (some inv) _) => some inv
+      | _ => none
+    | _ => none
   apps g := if L.na.contains g then none else
     (L.appTy R g).bind fun T => (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) T).map fun (ks, k) =>
       (ks, ((L.resCode g).map LK.code).getD k)
@@ -3498,6 +3510,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   -- next to quotients, the graph of the input answers the applications of the function values, and of the
   -- closures of the lambdas that the query may name by codes
   betas e := L.quots.isNone || L.ψ.isEmpty && !R.codes e
+  lamInst e := L.quots.isNone || R.codes e
   hasQuots := L.quots.isSome
   quots c := L.quots.isSome && (sort_equality R.sorted c).isSome
   quotf f := match L.quots with

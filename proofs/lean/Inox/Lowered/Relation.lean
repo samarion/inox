@@ -666,22 +666,44 @@ theorem invLetChk_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr �
     · cases h
   · cases h
 
+/-- The check `chk` of the invariant of the constructor `c` at the type arguments `tps`, lowered to
+`J`, as a call of the function of the invariant on the value, which is lowered to the construction
+of `c'` at `tps'` of the variables `xs`, of the kind `k` (`adtInvCall`). The variable of the value is
+named `c`. -/
+def invCallChk (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (c : Id)
+    (tps : List Ty) (c' : Id) (tps' : List Ty) (xs : List Id) (k : LK) (J : Expr) : Bool :=
+  match S.invFn c with
+  | some f => chk (bindCtx (fun _ => none) c (some (.ADT c' tps' (xs.map .Variable), k)))
+      (.FunctionInvocation f tps [.Variable c]) J .prim
+  | none => false
+
+theorem invCallChk_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {c : Id} {tps : List Ty} {c' : Id} {tps' : List Ty} {xs : List Id} {k : LK} {J : Expr}
+    (h : invCallChk S chk c tps c' tps' xs k J = true) :
+    ∃ f, S.invFn c = some f ∧
+      chk (bindCtx (fun _ => none) c (some (.ADT c' tps' (xs.map .Variable), k)))
+        (.FunctionInvocation f tps [.Variable c]) J .prim = true := by
+  unfold invCallChk at h
+  split at h
+  · next f hf => exact ⟨f, hf, h⟩
+  · cases h
+
 /-- The check of a construction with an invariant that is lowered to lets of its arguments
-(`adtInvLet`), with the checks `chk` of expressions and `args` of the arguments. -/
+(`adtInvLet`, `adtInvCall`), with the checks `chk` of expressions and `args` of the arguments. -/
 def adtInvLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
     (args : List Expr → List Expr → List LK → Bool) (k : LK) (c : Id) (tps : List Ty)
     (es : List Expr) (e' : Expr) : Bool :=
   let u := unlets e'
   let chkI (ks : List LK) (J : Expr) : Bool := invLetChk S chk c u.1 ks J
   match u.2.2 with
-  | .Assume J (.ADT c' _ vs) =>
+  | .Assume J (.ADT c' tps' vs) =>
     S.ctorAtB c tps c' && varsEq vs u.1 && letsOk u.1 u.2.1 &&
       ((match S.kindsAt c tps with
         | some (s, ks) => Sub (.data s) k && args es u.2.1 ks && u.1.length == ks.length &&
-          chkI ks J
+          (chkI ks J || invCallChk S chk c tps c' tps' u.1 (.data s) J)
         | none => false) ||
         (Sub .any k && args es u.2.1 (es.map fun _ => .any) && u.1.length == es.length &&
-          chkI (es.map fun _ => .any) J))
+          (chkI (es.map fun _ => .any) J || invCallChk S chk c tps c' tps' u.1 .any J)))
   | _ => false
 
 /-- The check of a finite map that is lowered to lets of its keys, values and default
@@ -893,7 +915,7 @@ def inlineArm (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr → E
         (!S.isPartial || es.all (totalB 1000 Γ · .any) ||
           match inlineBody ps es b with
           | some b0 =>
-            es.all (fun a => totalB 1000 Γ a .any || strictB S.noInvB 1000 Γ a b0) && chk Γ b0 e' k
+            es.all (fun a => totalB 1000 Γ a .any || dropB S.noInvB 1000 Γ a b0) && chk Γ b0 e' k
           | none => false))
   | none => false
 
@@ -1030,7 +1052,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | none => false)) ||
       S.isPartial && !(a matches .Lambda _ _) && !isLetsLam b &&
         (match Inox.Simplified.substL x a 1000 b with
-        | some b' => strictB S.noInvB 1000 Γ a b' && lowersCheck S n Γ b' e' k
+        | some b' => dropB S.noInvB 1000 Γ a b' && lowersCheck S n Γ b' e' k
         | none => false) ||
       -- a field of an expression, whose body reads another field of it first, which the values
       -- without the first don't have either
@@ -1644,7 +1666,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | letSubst {Γ : Id → Option (Expr × LK)} {x : Id} {a b b' e' : Expr} {k : LK}
       {m : Nat} (hs : Inox.Simplified.substL x a m b = some b')
       (hb : LowersAt S Θ Γ b' e' k)
-      (ht : S.isPartial = true → TotalK Γ a .any ∨ ∃ n, strictB S.noInvB n Γ a b' = true) :
+      (ht : S.isPartial = true → TotalK Γ a .any ∨ ∃ n, dropB S.noInvB n Γ a b' = true) :
       LowersAt S Θ Γ (.Let x a b) e' k
   /-- A let of a field `f` of an expression, which the lowering inlines, under partial functions,
   in a body that always reads another field `g` of the expression first, where the values of its
@@ -2313,7 +2335,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hb : LowersAt S (S.inlEnv Θ f tps) (argsCtx Γ ps es ω) body e' k)
       (hs : st = true → LowersAt S Θ Γ b0 e' k)
       (ht : S.isPartial = true → ∀ a ∈ es, TotalK Γ a .any ∨
-        st = true ∧ ∃ m, strictB S.noInvB m Γ a b0 = true) :
+        st = true ∧ ∃ m, dropB S.noInvB m Γ a b0 = true) :
       LowersAt S Θ Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}
@@ -2400,6 +2422,23 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
         S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧
         boundTys Θ tps = true) :
       LowersAt S Θ Γ (.ADT c tps es) (lets xs es' (.Assume J (.ADT c' tps' (xs.map .Variable)))) k
+  /-- A construction of a constructor with an invariant, lowered as in `adtInvLet`, where the check of
+  the invariant is the lowering `J` of a call of the function `f` of the invariant on a variable `q`
+  of the value, which is the lowered construction of the variables `xs`, of the kind of the value: the
+  input calls `f` on the value that it constructs, which is of its kind before the invariant holds of
+  it (`Source.pre`). -/
+  | adtInvCall {Γ : Id → Option (Expr × LK)} {c c' f q : Id} {J : Expr} {ks : List LK} {k : LK}
+      {tps tps' : List Ty} {es es' : List Expr} {xs : List Id}
+      (hc : (S.at Θ).CtorAt c tps c') (hf : S.invFn c = some f)
+      (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
+      (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)
+      (hi : LowersAt S Θ (bindCtx (fun _ => none) q (some (.ADT c' tps' (xs.map .Variable), k)))
+        (.FunctionInvocation f tps [.Variable q]) J .prim)
+      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
+        S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧
+        boundTys Θ tps = true) :
+      LowersAt S Θ Γ (.ADT c tps es) (lets xs es' (.Assume J (.ADT c' tps' (xs.map .Variable)))) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
       (hf : S.fields s f = some f') (hk : S.fieldKinds s f = some k)
@@ -2411,7 +2450,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       {a a' : Expr}
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
-      (hc : S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c') (ha : LowersAt S Θ Γ a a' k)
+      (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
       (hni : S.isPartial = true → S.invs c = none) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which
@@ -2771,6 +2810,10 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm ft c0 s s0 tps eq inv tparams,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
       lookup_sort ss s = .Ok (.Sort s0 tps (some inv) eq) ∧ FunIn inv tparams [p] B Ps
+  /-- the function of the invariant of a constructor of `S.invFn` is that of its sort -/
+  invFn : ∀ c f, S.invFn c = some f → ∃ fns cs ss is eqm ft c0 s fs s0 tps eq,
+    Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
+      lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) := by intros; simp_all
   /-- the sorts of `P` have no equalities of their own, as those of Logos don't -/
   noEq : ∀ c, sort_equality P c = none
   /-- the fields of the datatypes of `eqSorts` are of kinds whose equality the lowering keeps -/

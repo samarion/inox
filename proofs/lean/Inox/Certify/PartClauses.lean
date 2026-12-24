@@ -42,13 +42,10 @@ namespace Inox.Certify
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
 open Inox.Joined (PartOf)
 
-/-- The type of the term `t`, one of the variables `ys` or a field or component of one, with the tests of the
+/-- The type of the term `t`, one that `B` gives a type or a field or component of one, with the tests of the
 constructors that its selections are of. -/
-def partTy (D : List Data) (Γ : List (Id × Ty)) (ys : List Id) : SmtTerm → Option (List SmtTerm × Ty)
-  | .UConst s A => ys.findSome? fun y => match Γ.lookup y with
-    | some T => if s = nm y ∧ A = trT D T then some ([], T) else none
-    | none => none
-  | .Apply (.DtSel s dd i j) a => match partTy D Γ ys a with
+def rootTy (D : List Data) (B : SmtTerm → Option Ty) : SmtTerm → Option (List SmtTerm × Ty)
+  | .Apply (.DtSel s dd i j) a => match rootTy D B a with
     | some (gs, .ADTType n []) => match D.find? (·.name == n) with
       | some d => match d.ctors[i]? with
         | some (_, fs) => match fs[j]? with
@@ -61,17 +58,34 @@ def partTy (D : List Data) (Γ : List (Id × Ty)) (ys : List Id) : SmtTerm → O
       | some d, some U => if s = nm d.name ∧ dd = d.decl ∧ i = 0 then some (gs, U) else none
       | _, _ => none
     | _ => none
+  | t => (B t).map ([], ·)
+
+/-- The type of the term `t`, where it is one of the variables `ys`. -/
+def varTy (D : List Data) (Γ : List (Id × Ty)) (ys : List Id) : SmtTerm → Option Ty
+  | .UConst s A => ys.findSome? fun y => match Γ.lookup y with
+    | some T => if s = nm y ∧ A = trT D T then some T else none
+    | none => none
   | _ => none
 
-/-- The fields among the terms `ts` of the datatype of `q`, with their tests, as items of
-`quotClausesOf`. -/
-def partItems (D : List Data) (q : ClassSig) (k : ClassShape) (Γ : List (Id × Ty)) (ys : List Id)
+/-- The type of the term `t`, one of the variables `ys` or a field or component of one, with the tests of the
+constructors that its selections are of. -/
+def partTy (D : List Data) (Γ : List (Id × Ty)) (ys : List Id) : SmtTerm → Option (List SmtTerm × Ty) :=
+  rootTy D (varTy D Γ ys)
+
+/-- The fields among the terms `ts` of the datatype of `q` of terms that `B` gives a type, with their tests, as
+items of `quotClausesOf`. -/
+def fieldItems (D : List Data) (q : ClassSig) (k : ClassShape) (B : SmtTerm → Option Ty)
     (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
   ts.filterMap fun t => match t with
-    | .Apply _ _ => match partTy D Γ ys t with
+    | .Apply (.DtSel _ _ _ _) _ => match rootTy D B t with
       | some (gs, T) => if tyBeq T (.ADTType q.d []) then some (gs, t, k.sel t) else none
       | none => none
     | _ => none
+
+/-- The fields among the terms `ts` of the datatype of `q` of the variables `ys` (`fieldItems`). -/
+def partItems (D : List Data) (q : ClassSig) (k : ClassShape) (Γ : List (Id × Ty)) (ys : List Id)
+    (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
+  fieldItems D q k (varTy D Γ ys) ts
 
 /-- The items of the quotient `q` among the terms `ts`, with their tests: the fields of the variables `ys`
 (`partItems`), and without tests the calls of the class function and the constructions (`classItems`) and
@@ -159,27 +173,17 @@ def IsPart (Γ : List (Id × Ty)) (ys : List Id) (env : Env) (M : SmtModel) (t :
   ∃ y ∈ ys, ∃ T0 v w, Γ.lookup y = some T0 ∧ lookup_var (env_vars env) y = .Ok v ∧
     PartOf D v T0 w T ∧ HasV D w T ∧ __smtx_model_eval M t = trV D w
 
-theorem partTy_sound (hD : DataOk D) {Γ : List (Id × Ty)} {ys : List Id} {env : Env}
-    (hvars : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
-    {M : SmtModel} (hV : VarsOk D Γ env M) : ∀ (t : SmtTerm) {gs : List SmtTerm} {T : Ty},
-      partTy D Γ ys t = some (gs, T) → (∀ g ∈ gs, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
-        ((∀ g ∈ gs, __smtx_model_eval M g = .Boolean true) → IsPart D Γ ys env M t T) := by
+/-- A term that `rootTy` gives the type `T` has the value of a field, of the type `T`, of a value of one that `B`
+gives a type, where `Good` holds of the values of these. -/
+theorem rootTy_sound (hD : DataOk D) {B : SmtTerm → Option Ty} {Good : Value → Ty → Prop} {M : SmtModel}
+    (hB : ∀ t T, B t = some T → ∃ v, HasV D v T ∧ Good v T ∧ __smtx_model_eval M t = trV D v) :
+    ∀ (t : SmtTerm) {gs : List SmtTerm} {T : Ty},
+      rootTy D B t = some (gs, T) → (∀ g ∈ gs, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
+        ((∀ g ∈ gs, __smtx_model_eval M g = .Boolean true) → ∃ T0 v w, Good v T0 ∧ PartOf D v T0 w T ∧
+          HasV D w T ∧ __smtx_model_eval M t = trV D w) := by
   intro t
-  fun_induction partTy D Γ ys t with
-  | case1 s A =>
-    intro gs T h
-    obtain ⟨y, hy, h1⟩ := List.exists_of_findSome?_eq_some h
-    split at h1
-    · next T0 hl =>
-      split at h1
-      · next he =>
-        obtain ⟨rfl, rfl⟩ := he
-        cases h1
-        obtain ⟨v, hv, hT⟩ := hvars y _ hl
-        exact ⟨fun _ h => (by cases h), fun _ => ⟨y, hy, _, v, v, hl, hv, .self, hT, hV y _ hl v hv⟩⟩
-      · cases h1
-    · cases h1
-  | case2 s dd i j a gs0 n ha d hd c fs hi f hj he ih =>
+  fun_induction rootTy D B t with
+  | case1 s dd i j a gs0 n ha d hd c fs hi f hj he ih =>
     intro gs T h
     obtain ⟨rfl, rfl⟩ := he
     cases h
@@ -194,7 +198,7 @@ theorem partTy_sound (hD : DataOk D) {Γ : List (Id × Ty)} {ys : List Id} {env 
     · split
       · exact ih1
       · exact List.forall_mem_cons.mpr ⟨hb, ih1⟩
-    obtain ⟨y, hy, T0, v, w, h1, h2, h3, h4, h5⟩ := ih2 fun g hg => h g (by split <;> simp [hg])
+    obtain ⟨T0, v, w, h1, h3, h4, h5⟩ := ih2 fun g hg => h g (by split <;> simp [hg])
     obtain ⟨c', us, d', i', fs', rfl, hc', hname, hvs⟩ := hasV_data h4
     obtain ⟨hd', hi'⟩ := findCtor_spec hc'
     obtain rfl : d' = d := data_eq_of_name hD.nodup hd' hdm hname
@@ -214,29 +218,99 @@ theorem partTy_sound (hD : DataOk D) {Γ : List (Id × Ty)} {ys : List Id} {env 
     have hlen : us.length = fs.length := by simpa using hvs.length_eq
     have hjl := (List.getElem?_eq_some_iff.mp hj).1
     have hw : us[j]? = some us[j] := List.getElem?_eq_getElem (by omega)
-    exact ⟨y, hy, T0, v, us[j], h1, h2, .field h3 hc' hw hj,
+    exact ⟨T0, v, us[j], h1, .field h3 hc' hw hj,
       Inox.Bridge.forall₂_getElem? hvs hw (by simp [hj]), eval_field hD hc' hlen hw h5⟩
-  | case7 s dd i j a gs Ts ha d U hj hd he ih =>
+  | case6 s dd i j a gs Ts ha d U hj hd he ih =>
     intro gs' T h
     obtain ⟨rfl, rfl, rfl⟩ := he
     cases h
     obtain ⟨ih1, ih2⟩ := ih ha
     refine ⟨ih1, fun h => ?_⟩
-    obtain ⟨y, hy, T0, v, w, h1, h2, h3, h4, h5⟩ := ih2 h
+    obtain ⟨T0, v, w, h1, h3, h4, h5⟩ := ih2 h
     obtain ⟨us, rfl, hvs⟩ := hasV_tuple h4
     have hjl := (List.getElem?_eq_some_iff.mp hj).1
     have hl := hvs.length_eq
     have hw : us[j]? = some us[j] := List.getElem?_eq_getElem (by omega)
-    exact ⟨y, hy, T0, v, us[j], h1, h2, .comp h3 hw hj, Inox.Bridge.forall₂_getElem? hvs hw hj,
+    exact ⟨T0, v, us[j], h1, .comp h3 hw hj, Inox.Bridge.forall₂_getElem? hvs hw hj,
       eval_sel (tupSorts_spec (findTuple_spec hd).2).2 (by simp [trTs_eq, hl]) hw
         (h5.trans (trV_tuple hD hd hvs))⟩
+  | case10 t =>
+    intro gs T h
+    obtain ⟨T', hT, h⟩ := Option.map_eq_some_iff.mp h
+    cases h
+    obtain ⟨v, h1, h2, h3⟩ := hB _ _ hT
+    exact ⟨fun _ h => (by cases h), fun _ => ⟨_, v, v, h2, .self, h1, h3⟩⟩
   | _ => intro gs T h; cases h
+
+/-- The value `v` is that of one of the variables `ys`, of the type `T`. -/
+def IsVar (Γ : List (Id × Ty)) (ys : List Id) (env : Env) (v : Value) (T : Ty) : Prop :=
+  ∃ y ∈ ys, Γ.lookup y = some T ∧ lookup_var (env_vars env) y = .Ok v
+
+theorem varTy_sound {Γ : List (Id × Ty)} {ys : List Id} {env : Env}
+    (hvars : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
+    {M : SmtModel} (hV : VarsOk D Γ env M) (t : SmtTerm) (T : Ty) (h : varTy D Γ ys t = some T) :
+    ∃ v, HasV D v T ∧ IsVar Γ ys env v T ∧ __smtx_model_eval M t = trV D v := by
+  unfold varTy at h
+  split at h
+  swap
+  · cases h
+  obtain ⟨y, hy, h1⟩ := List.exists_of_findSome?_eq_some h
+  split at h1
+  · next T0 hl =>
+    split at h1
+    · next he =>
+      obtain ⟨rfl, rfl⟩ := he
+      cases h1
+      obtain ⟨v, hv, hT⟩ := hvars y _ hl
+      exact ⟨v, hT, ⟨y, hy, hl, hv⟩, hV y _ hl v hv⟩
+    · cases h1
+  · cases h1
+
+theorem partTy_sound (hD : DataOk D) {Γ : List (Id × Ty)} {ys : List Id} {env : Env}
+    (hvars : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
+    {M : SmtModel} (hV : VarsOk D Γ env M) (t : SmtTerm) {gs : List SmtTerm} {T : Ty}
+    (h : partTy D Γ ys t = some (gs, T)) : (∀ g ∈ gs, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
+      ((∀ g ∈ gs, __smtx_model_eval M g = .Boolean true) → IsPart D Γ ys env M t T) := by
+  obtain ⟨h1, h2⟩ := rootTy_sound hD (varTy_sound hvars hV) t h
+  refine ⟨h1, fun h => ?_⟩
+  obtain ⟨T0, v, w, ⟨y, hy, a1, a2⟩, a3, a4, a5⟩ := h2 h
+  exact ⟨y, hy, T0, v, w, a1, a2, a3, a4, a5⟩
 
 variable (G O P D) in
 /-- The tests of the item are Booleans, and it is one of the quotient `q` (`ItemOk`) where they hold. -/
 def TestedOk (q : ClassSig) (M : SmtModel) (p : List SmtTerm × SmtTerm × SmtTerm) : Prop :=
   (∀ g ∈ p.1, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
     ((∀ g ∈ p.1, __smtx_model_eval M g = .Boolean true) → ItemOk G O P D q M p.2)
+
+/-- The items `fieldItems` are ones where the fields of the values of the terms that `B` gives a type are their
+own classes. -/
+theorem fieldItems_ok (hD : DataOk D) {q : ClassSig} {k : ClassShape} {fx : Id}
+    (hct : findCtor D q.c = some (k.d, k.i, [(fx, k.T)])) (hq : ClassOk G O P D q)
+    {B : SmtTerm → Option Ty} {Good : Value → Ty → Prop} {M : SmtModel}
+    (hB : ∀ t T, B t = some T → ∃ v, HasV D v T ∧ Good v T ∧ __smtx_model_eval M t = trV D v)
+    (hG : ∀ v T w, Good v T → PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w) {ts : List SmtTerm} :
+    ∀ p ∈ fieldItems D q k B ts, TestedOk G O P D q M p := by
+  intro p hp
+  obtain ⟨t, -, ht⟩ := List.mem_filterMap.mp hp
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  next gs T hT =>
+  split at ht
+  swap
+  · cases ht
+  next he =>
+  cases ht
+  cases tyBeq_eq _ _ he
+  obtain ⟨h1, h2⟩ := rootTy_sound hD hB _ hT
+  refine ⟨h1, fun h => ?_⟩
+  obtain ⟨T0, v, w, a1, a3, a4, a5⟩ := h2 h
+  have hww := hG v T0 w a1 a3
+  obtain ⟨x, rfl⟩ := hq.shape w a4
+  exact ⟨x, _, a4, hww, a4, hww, a5, eval_sel1 hD hct a5⟩
 
 /-- The items `testedItems` are ones in a model where the calls and the variables agree with a solution
 whose variables `ys` have fields that are their own classes. -/
@@ -254,24 +328,8 @@ theorem testedItems_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List Id}
   have hD := dataOk_of_check hDc
   intro p hp
   rcases List.mem_append.mp hp with hp | hp
-  · obtain ⟨t, -, ht⟩ := List.mem_filterMap.mp hp
-    split at ht
-    · next f a =>
-      split at ht
-      · next gs T hT =>
-        split at ht
-        · next he =>
-          cases ht
-          cases tyBeq_eq _ _ he
-          obtain ⟨h1, h2⟩ := partTy_sound hD hvars hV _ hT
-          refine ⟨h1, fun h => ?_⟩
-          obtain ⟨y, hy, T0, v, w, a1, a2, a3, a4, a5⟩ := h2 h
-          have hww := hparts y hy T0 v w a1 a2 a3
-          obtain ⟨x, rfl⟩ := hq.shape w a4
-          exact ⟨x, _, a4, hww, a4, hww, a5, eval_sel1 hD hct a5⟩
-        · cases ht
-      · cases ht
-    · cases ht
+  · exact fieldItems_ok hD hct hq (varTy_sound hvars hV)
+      (fun v T w ⟨y, hy, h1, h2⟩ hw => hparts y hy T v w h1 h2 hw) p hp
   · obtain ⟨it, hit, rfl⟩ := List.mem_map.mp hp
     refine ⟨fun _ h => (by cases h), fun _ => ?_⟩
     rcases List.mem_append.mp hit with h | h

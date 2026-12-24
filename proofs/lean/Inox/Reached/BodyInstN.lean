@@ -1040,9 +1040,9 @@ theorem bodyInstNB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
   | _ => simp at hasm
 
 /-- Soundness of `letInstNB`. -/
-theorem letInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+theorem letInstNB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
+    (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : letInstNB D S eqs K ψ c' = true) :
@@ -2008,7 +2008,7 @@ theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D
   | _ => simp at hasm
 
 /-- Soundness of `letInstNRB`. -/
-theorem letInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
+theorem letInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
@@ -2018,7 +2018,7 @@ theorem letInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e)
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
     (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}

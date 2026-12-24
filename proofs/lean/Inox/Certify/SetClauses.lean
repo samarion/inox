@@ -338,6 +338,20 @@ theorem trueCalls_hold (hty : LogosTyping) {gs : List Id} {ts : List SmtTerm} {M
     · cases hc
   · cases hc
 
+omit [FunTyping] [FunCodes] in
+/-- The definitions of the steps hold where the steps do. -/
+theorem stepDefs_hold {r : TermSteps} {M : SmtModel} (h : Satisfies M (extend r.base r.fresh)) :
+    ∀ p ∈ stepDefs r, __smtx_model_eval M (.eq p.1 p.2) = .Boolean true := by
+  intro p hp
+  obtain ⟨t, ht, he⟩ := List.mem_filterMap.mp hp
+  obtain ⟨st, hst, ht⟩ := List.mem_flatMap.mp ht
+  have h := h.2 t (clause_mem_extend hst ht)
+  split at he
+  · next c u hcu =>
+    cases he
+    rw [← hcu]; exact h
+  · cases he
+
 /-- **The clauses of the typings of sets of quotients hold** in the intended models of a solution `env` of
 the query of `r`, where the functions `gs` hold of every value, and the elements of the variables `ys` and of
 the sets inside of the variables `ps` are their own classes. -/
@@ -365,17 +379,9 @@ theorem setX_holds (hty : LogosTyping) {r : TermSteps} {gs ys ps : List Id} {qs 
   rcases List.mem_append.mp hc with hc | hc
   · exact trueCalls_hold hty hsat.1 hM.1.1 hgs c hc
   · obtain ⟨q, hq, hc⟩ := List.mem_flatMap.mp hc
-    refine elemClauses_hold hty (hok q hq) hsat.1 hM.1.1 hM.1.2.2 (hown q hq) hvars hM.1.2.1 (fun y hy hT => ?_) (hparts q hq) (fun p hp => ?_) c hc
-    · obtain ⟨B, xs, h1, h2, h3⟩ := hys q hq y hy hT
-      exact ⟨B, xs, h2, h3, hM.1.2.1 y _ hT _ h1⟩
-    · obtain ⟨t, ht, he⟩ := List.mem_filterMap.mp hp
-      obtain ⟨st, hst, ht⟩ := List.mem_flatMap.mp ht
-      have h := hsat.2 t (clause_mem_extend hst ht)
-      split at he
-      · next c u hcu =>
-        cases he
-        rw [← hcu]; exact h
-      · cases he
+    refine elemClauses_hold hty (hok q hq) hsat.1 hM.1.1 hM.1.2.2 (hown q hq) hvars hM.1.2.1 (fun y hy hT => ?_) (hparts q hq) (stepDefs_hold hsat) c hc
+    obtain ⟨B, xs, h1, h2, h3⟩ := hys q hq y hy hT
+    exact ⟨B, xs, h2, h3, hM.1.2.1 y _ hT _ h1⟩
 
 end Sound
 

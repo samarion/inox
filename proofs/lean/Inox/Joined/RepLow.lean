@@ -177,10 +177,62 @@ end
 
 /-! ## Every value has representatives -/
 
+theorem repVs_exists {n : Nat} (ih : ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w) :
+    ∀ vs : List Value, (∀ v ∈ vs, sizeOf v < n) → ∃ ws, RepVs rep vs ws
+  | [], _ => ⟨[], .nil⟩
+  | v :: vs, h =>
+    let ⟨w, hw⟩ := ih v (h v List.mem_cons_self)
+    let ⟨ws, hws⟩ := repVs_exists ih vs fun u hu => h u (List.mem_cons_of_mem _ hu)
+    ⟨w :: ws, .cons hw hws⟩
+
+theorem repVE_exists {n : Nat} (ih : ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w) :
+    ∀ xs : List MapEntry, sizeOf xs < n → ∃ ys, RepVE rep xs ys
+  | [], _ => ⟨[], .nil⟩
+  | .MapEntry a b :: xs, h => by
+    simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at h
+    obtain ⟨a', ha⟩ := ih a (by omega)
+    obtain ⟨b', hb⟩ := ih b (by omega)
+    obtain ⟨ys, hys⟩ := repVE_exists ih xs (by omega)
+    exact ⟨_, .cons ha hb hys⟩
+
+theorem repV_exists (hS : RepsSmaller rep) (v : Value) : ∃ w, RepV rep v w := by
+  suffices h : ∀ n, ∀ v : Value, sizeOf v < n → ∃ w, RepV rep v w from h _ v (Nat.lt_succ_self _)
+  intro n
+  induction n with
+  | zero => exact fun _ h => absurd h (Nat.not_lt_zero _)
+  | succ n ih =>
+    intro v hv
+    cases v with
+    | ADTV c tps vs =>
+      obtain ⟨ws, hws⟩ := repVs_exists ih (rep c tps vs) fun w hw => by
+        have := hS c tps vs w hw; omega
+      exact ⟨_, .adt hws⟩
+    | TupleV vs =>
+      obtain ⟨ws, hws⟩ := repVs_exists ih vs fun w hw => by
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.TupleV.sizeOf_spec] at hv; omega
+      exact ⟨_, .tuple hws⟩
+    | SetV A vs =>
+      obtain ⟨ws, hws⟩ := repVs_exists ih vs fun w hw => by
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.SetV.sizeOf_spec] at hv; omega
+      exact ⟨_, .set hws⟩
+    | MapV A B xs d =>
+      simp only [Value.MapV.sizeOf_spec] at hv
+      obtain ⟨ys, hys⟩ := repVE_exists ih xs (by omega)
+      obtain ⟨e, he⟩ := ih d (by omega)
+      exact ⟨_, .map hys he⟩
+    | _ => exact ⟨_, .leaf rfl⟩
+
 open Classical in
 /-- The value `v` with the representatives of the quotients in it. -/
 noncomputable def repOf (rep : Id → List Ty → List Value → List Value) (v : Value) : Value :=
   if h : ∃ w, RepV rep v w then h.choose else v
+
+theorem repOf_spec (hS : RepsSmaller rep) (v : Value) : RepV rep v (repOf rep v) := by
+  unfold repOf
+  rw [dite_eq_left (repV_exists hS v)]
+  exact (repV_exists hS v).choose_spec
 
 /-! ## The lowering -/
 
@@ -395,7 +447,7 @@ def QuotTys (P : Program) (G N : Ty → Prop) : Prop :=
 
 /-- The chosen members of the classes of the values of quotients are of the types of these. -/
 theorem repsOfTy_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
-    (hL : Inox.Quotient.Laws O P (LinkRep E O P))
+    (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     (hN : FlatTys P N) (hq : QuotTys P G N) :
     RepsOfTy (pCs P) (pSs P) G
@@ -424,7 +476,7 @@ theorem repsOfTy_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
 
 /-- They aren't larger. -/
 theorem repsSmaller_chosen (hO : O.Sound) {Rep : Id → List Ty → Value → Prop}
-    (hL : Inox.Quotient.Laws O P Rep)
+    (hL : Inox.Quotient.GLaws O P Rep)
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     {F : Id → List Ty → Option (List Inox.Quotient.Shape)} :
     RepsSmaller (chosenRep O P F Rep) := by
@@ -448,7 +500,7 @@ def QuotTysClosed (P : Program) (W : Id → List Ty → Bool) (M : List (Ty × I
 
 /-- The chosen members of the classes of the values of quotients have the types of these. -/
 theorem repsTyped_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
-    (hL : Inox.Quotient.Laws O P (LinkRep E O P))
+    (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W) (hI : Inox.Quotient.InvDet O P W)
     {M : List (Ty × Id)} (hM : QuotTysClosed P W M) :
@@ -536,7 +588,7 @@ theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {
     (hrep : C.rep = chosenRep O (.Program fns cs ss is eqm ft)
       (Inox.Quotient.fieldShapes (.Program fns cs ss is eqm ft))
       (LinkRep E O (.Program fns cs ss is eqm ft)))
-    (hL : Inox.Quotient.Laws O (.Program fns cs ss is eqm ft)
+    (hL : Inox.Quotient.GLaws O (.Program fns cs ss is eqm ft)
       (LinkRep E O (.Program fns cs ss is eqm ft)))
     (hinj : ∀ {c d f : Id}, sort_equality (.Program fns cs ss is eqm ft) c = some f →
       sort_equality (.Program fns cs ss is eqm ft) d = some f → c = d)

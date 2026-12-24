@@ -33,37 +33,9 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv
 open Inox.Quotient (allCtors_ok HasE HasQuotients QuotientAssumption SortsCmp cmpT cmpA ctors sorts ctorSort
   fieldTys fieldTysB allCtors ctorId simpleT simpleA detB detBs inList fieldShapes Stored
-  AnsweredFn CongruentAt Within)
+  AnsweredFn CongruentAt Within cmpRound sortNames cmpDecls cmpSorts)
 
 /-! ## The sorts whose values are compared -/
-
-/-- The fields of the constructor `c` hold no function, by the sorts of `E`, in `n` rounds of
-removing the sorts whose fields may hold some. With `b`, those of representations of quotients
-count too. -/
-def cmpRound (P : Program) (E : Id → Bool) (b : Bool) : Nat → List Id → List Id
-  | 0, S => S
-  | n + 1, S =>
-    let S' := S.filter fun s => allCtors P s fun c => (!b && (sort_equality P c).isSome) ||
-      match lookup_ctor (ctors P) c with
-      | .Ok (.Constructor _ _ fs) =>
-        cmpA (fun b' s => if b' then (if b then S.contains s else E s) else S.contains s) b
-          (param_types fs)
-      | _ => true
-    if S'.length == S.length then S else cmpRound P E b n S'
-
-/-- The names of the sorts of a program. -/
-def sortNames (P : Program) : List Id := (sorts P).map fun | .Sort s _ _ _ => s
-
-/-- The sorts of a program whose values hold no function, in representations of quotients either
-(`true`), or but for these (`false`). -/
-def cmpDecls (P : Program) : Inox.Quotient.Decls :=
-  let S := sortNames P
-  let S1 := cmpRound P (fun _ => false) true (S.length + 1) S
-  { cmp := cmpRound P S1.contains false (S.length + 1) S, cmpS := S1, sigs := [], claws := []
-    cons := [], ints := [], reps := [], data := [], ans := [] }
-
-/-- The sorts of a program whose values are compared (`SortsCmp`), as `cmpDecls` computes them. -/
-def cmpSorts (P : Program) : Bool → Id → Bool := (cmpDecls P).E
 
 /-- The check that `cmpSorts` are comparable. -/
 def cmpSortsB (P : Program) : Bool :=
@@ -485,11 +457,18 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
 structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   /-- `QuotientAssumption`, of the representations that are compared (`cmpSorts`), for the program of `R`
   and the constraints on its variables that are lowered. Where the input has variables of functions,
-  these are congruent, and the solver answers their applications by the results. -/
+  these are congruent, and the solver answers their applications by the results. The equivalences that
+  the reader doesn't read as predicates (`R.props`) give Booleans. -/
   quots : QuotientAssumption (LinkRep (cmpSorts R.program) O R.program) O R.program (fieldShapes R.program)
     (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
     (fun f => R.hasFns = true →
       CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
+    (fun f => R.props.contains f = true)
+  /-- The semantics decides the propositions that the equivalences that the reader reads as predicates
+  give on representations. -/
+  decided : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
+    LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
+    PredDecided O R.program f tps x y
   /-- The closures of the lambdas of the input that the query may name by codes, and which have no free
   variables, are congruent. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys,
@@ -517,10 +496,11 @@ variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L
 
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
 hold, under what the solver assumes of the quotients, if its function values are congruent. -/
-theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
+theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
-    (hchk : firstOrderCheck R r L = true) (hft : R.funTysOk = true)
+    {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true)
+    (hxq : ∀ k, xq k = true → quotXq R.program es.contains L.srt k = true) (hft : R.funTysOk = true)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
     (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
@@ -551,6 +531,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
   simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
   obtain ⟨t10, t8⟩ := t8
   have hLams := (hA hHQ).lams
+  have hdec := (hA hHQ).decided
   have hA := (hA hHQ).quots
   have hlc : lamsClosed R r L = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -568,7 +549,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
-    exact hl.1.2.1
+    simpa [hQL] using hl.1.2.1
   have hHG : HeldOn (linkSrc (cmpSorts R.program) O R (R.Answers O)) R.funs R.ctors R.sorts :=
     heldOn_srcGraph fun f hf => ⟨by
       simp only [quotLinkCheck, Bool.and_eq_true] at hq
@@ -577,10 +558,14 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
       exact this, rfl⟩
   have hD := detFields_flat t1 O
   have hDi := (invDet_flat hO.toSoundRest hTW hD (Bool.and_eq_true_iff.mp t1).2 : Inox.Quotient.InvDet O _ _)
-  refine quot_model off hO hRsp hL hTW hTQ hsrc hQL hq hchk hft hinst hHQ (sortsCmp_cmpSorts t2)
-    (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
+  refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hxq hft hinst hHQ (sortsCmp_cmpSorts t2)
+    (fun s hs => t3 s (List.contains_iff_mem.mp hs))
+    (fun x hx T hT => by
+      obtain ⟨T', hT', hc, -⟩ := R.selfs_spec hx
+      rw [hT] at hT'; cases hT'
+      exact hc) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
-    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA
+    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hdec
     (fun v h => h.2.2.1) (fun ps b e hψ hc hv => by
       rcases hv.1 with h | ⟨ps', b', e', he, h⟩
       · simp [hψ, h] at t9
@@ -658,11 +643,13 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
       · cases h8
     exact ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, _, _, .refl _, (key ts u he).1⟩, key⟩
   · -- the closures of the lambdas that the link names by codes, which capture nothing
-    intro c ps b g hl tys vs hcd
+    intro c ps0 b0 g hl ps b hcodes hclosed tys vs hcd
     obtain ⟨hlcS, -, -, -⟩ := lamsClosed_spec hlc
-    obtain ⟨-, -, -, hcodes, hclT, hdisp⟩ := hlcS _ (Inox.Lowered.mem_of_lookup hl)
-    rw [capture_lc hlc hl tys vs] at hcd ⊢
-    have hc := hLams ps b hcodes (lc_closed hlc hl) tys
+    obtain ⟨-, -, -, -, hclT, hdisp⟩ := hlcS _ (Inox.Lowered.mem_of_lookup hl)
+    have hcap : capture (.Env tys vs) (.Lambda ps b) = .Env tys [] := by
+      simp only [capture, trim_vars_closed hclosed, sort_bindings]
+    simp only [lamClo, hcap] at hcd ⊢
+    have hc := hLams ps b hcodes hclosed tys
     have ht : ∀ E, O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env tys [])) (erase (L.dTy R g)) =
         true := by
       obtain ⟨T, hT, -, hty⟩ := hcd

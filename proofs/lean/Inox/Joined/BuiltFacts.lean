@@ -22,13 +22,13 @@ import all Inox.Semantics
 What the call of a function has that is lowered with values of kinds whose equality is kept: its
 arguments have the types of the parameters in any types of the type parameters (`typedArgs_of_has`) and
 hold no function values (`no_holds`), the representations whose classes are lowered alike are
-equivalent (`rep_alike`), and equal results are lowered to the same value (`lowered_same`).
+equivalent (`rep_alike`), and equal results are lowered to the same SMT value (`lowered_same`).
 -/
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv
 open Inox.Semantics.Intended (resolveT resolveA)
-open Inox.Quotient (HasE Holds TypedArgs RepR Veq Laws Shape simpleA simpleT inList sq_closed hasE_closed)
+open Inox.Quotient (HasE Holds TypedArgs RepR Veq Laws BoolOn Shape simpleA simpleT inList sq_closed hasE_closed)
 
 section
 variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id → Bool} {D : Id → List Ty}
@@ -37,7 +37,7 @@ variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id →
 theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
     repKind E k = true → ∀ f, ¬ Inox.Quotient.Holds v f := by
   induction h with
-  | int | bool | real _ | str _ | bv _ => exact fun _ _ h => by cases h
+  | int | bool | real _ | str _ | bv _ | char _ | sbv _ => exact fun _ _ h => by cases h
   | tupleNil => exact fun _ f h => by cases h with | tuple h => cases h
   | tupleCons _ _ ih ihs =>
     intro hk f hf
@@ -147,37 +147,40 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
     (hm : Has K.kinds Cd k m) (hd : Cd.data (.ADTV c tps [m])) (hvm : VK K C k m m' CT)
     (ha : absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' [] [m']] = .Ok w2)
     (hp : qArg S (kindLowTy nm (.data s)) = true) (hT : HasV D w' (kindLowTy nm (.data s)))
-    (hT2 : HasV D w2 (kindLowTy nm (.data s))) (he : trV D w' = trV D w2) : RepR O Ps Rep f tps x m := by
-  have hs := H.kinds.quot hf hc
+    (hT2 : HasV D w2 (kindLowTy nm (.data s))) (he : trV D w' = trV D w2)
+    (hb : ∀ y z, Rep f tps y → Rep f tps z → BoolOn O Ps f tps y z) : RepR O Ps Rep f tps x m := by
   have hm1 : Has K.kinds Cd (.data s) (.ADTV c tps [m]) := .data hc (.tupleCons hm .tupleNil) hd
   obtain ⟨w1, a1, a2⟩ := H.abs hf hc hm hd hvm
   rw [a1 _ [] hc'] at ha
   cases ha
   have r1 := H.reps.rep H.kinds hf hc hx
   have r2 := H.reps.rep H.kinds hf hc hm1
-  obtain ⟨n, b, hb⟩ := H.laws.total c f tps x m hf r1 r2
-  have e := (H.keeps.el (repKind_clK (k := .data s) H.sub rfl hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
-    (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
+  obtain ⟨n, hn⟩ := H.laws.total c f tps x m hf r1 r2
+  obtain ⟨b, hb'⟩ : ∃ b, call O Ps false n f tps [] [x, m] = .Ok (.BoolV b) := by
+    rcases hn with h | ⟨t, env, ht⟩
+    · exact h
+    · obtain ⟨b, e⟩ := hb x m r1 r2 n _ ht; cases e
+  have hE := (H.quot_iff hf hc hx hm1 hv a2 hp hT hT2).2 he
   refine ⟨r1, r2, n, ?_⟩
-  rw [hb, e]
-  simpa using (canonD_iff_trV H.dataOk H.fo hp hT hT2).2 he
+  rw [hb', (eqvH_of_call H.sound hb').1 hE]
 
-/-- Equal values of a kind whose equality is kept are lowered to the same value of a plain type. -/
-theorem lowered_same {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hm : keysIn E' k = true)
-    (hk : repKind E k = true) {v w v' w' : Value}
+/-- Equal values of a kind whose equality is kept are lowered to the same SMT value of a type that SMT
+compares. -/
+theorem lowered_same {k : LK} (hm : keysIn E' k = true)
+    (hk : repKind (boolSorts E E'') k = true) {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
-    (h : Veq O Ps v w true) {U : Ty} (hU : plainQField S' U = true) (h1 : HasV D v' U)
-    (h2 : HasV D w' U) : v' = w' := by
+    (h : Veq O Ps v w true) {U : Ty} (hU : EqTy D U) (h1 : HasV D v' U)
+    (h2 : HasV D w' U) : trV D v' = trV D w' := by
   obtain ⟨M, hM⟩ := h
-  have e := (H.keeps.el (repKind_clK H.sub hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
-  exact eq_of_canonD_plain H.dataOk hS hU h1 h2 (by simpa using e)
+  have e := (H.keeps.el (repKind_clK H.boolKinds.cmp hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
+  exact (trV_canonD_eq H.dataOk hU h1 h2).2 (by simpa using e)
 
-/-- A value of a kind whose equality is kept is lowered to one value of a plain type. -/
-theorem lowered_unique {S' : List Id} (hS : S'.all (plainData D S') = true) {k : LK} (hm : keysIn E' k = true)
-    (hk : repKind E k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
-    (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : plainQField S' U = true)
-    (h1 : HasV D v' U) (h2 : HasV D w' U) : v' = w' :=
-  lowered_same H hS hm hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws (H.reps.hasS hk hv)) hU h1 h2
+/-- A value of a kind whose equality is kept is lowered to one SMT value of a type that SMT compares. -/
+theorem lowered_unique {k : LK} (hm : keysIn E' k = true)
+    (hk : repKind (boolSorts E E'') k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
+    (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : EqTy D U)
+    (h1 : HasV D v' U) (h2 : HasV D w' U) : trV D v' = trV D w' :=
+  lowered_same H hm hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws.bool (H.bools hk hv)) hU h1 h2
 
 end
 
@@ -185,35 +188,34 @@ section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- **The body of a function has the value that the graph answers**: where the graph of the query answers
-a call of a function of `Q.ans` whose results are scalars or of a kind whose equality is kept, in a plain type,
-the body of the function has the same value there. -/
+a call of a function of `Q.ans` whose results are scalars or of a kind whose equality is kept, in a type that
+SMT compares, the body of the function has the same SMT value there. -/
 theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program) {g : Id}
     (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
     (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w)
     (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) →
-      (repKind es.contains k && keysIn (L.sig R).eqSorts k || k.eqB .prim) = true)
+      (repKind (boolSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) = true)
     {U : Ty}
-    (hU : plainQField (plainDatas (dataOf r)) U = true) (hw : HasV (dataOf r) w U)
+    (hU : EqTy (dataOf r) U) (hw : HasV (dataOf r) w U)
     (hb : ∀ params body bs m v', Inox.Encoded.FunIn g [] params body (linkProgram R r L) →
       bind_all params vs' = .Ok bs →
       feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m (.Env [] bs) body = .Ok v' →
       HasV (dataOf r) v' U) :
-    ∃ params body bs m, Inox.Encoded.FunIn g [] params body (linkProgram R r L) ∧
-      bind_all params vs' = .Ok bs ∧ ∀ m', m ≤ m' →
-        feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok w := by
+    ∃ params body bs m w', Inox.Encoded.FunIn g [] params body (linkProgram R r L) ∧
+      bind_all params vs' = .Ok bs ∧ trV (dataOf r) w' = trV (dataOf r) w ∧ ∀ m', m ≤ m' →
+        feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok w' := by
   obtain ⟨f, o, ks, k, v, params, body, bs, h1, h2, h3, h4, h5, v', m, h6, h7⟩ := H.body hO hTW hg hc
-  have hwv : w = v' := by
+  have hwv : trV (dataOf r) v' = trV (dataOf r) w := by
     rcases Bool.or_eq_true_iff.mp (hk _ _ _ _ h1) with hk | hk
     · simp only [Bool.and_eq_true] at hk
-      exact lowered_unique H.hyps H.plain hk.2 hk.1 h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
+      exact (lowered_unique H.hyps hk.2 hk.1 h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))).symm
     · cases LK.eqB_eq _ _ hk
-      exact h5.2.trans h6.2.symm
-  cases hwv
-  exact ⟨params, body, bs, m, h2, h3, h7⟩
+      rw [h6.2, h5.2]
+  exact ⟨params, body, bs, m, v', h2, h3, hwv, h7⟩
 
 /-- **The equations of the functions hold with the answers of the graph** (`AnswerOk`): the equation of a
-function that the graph answers, which the check of the link accepts (`ansEqOk`), gives a call the value
+function that the graph answers, which the check of the link accepts (`ansEqOk`), gives a call the SMT value
 that the body has. -/
 theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hL : Inox.Extend.LogosTyping)
@@ -261,11 +263,11 @@ theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} 
     exact infer_sound hDk hDf _ _ _ k0 (hty.2.trans hk0)
   intro vs hvs n v hc bs hbs
   have hv := (call_ty' hO hL hS hP n).1 (sigOf e) hsig a2 [] vs v hvs hc
-  obtain ⟨params, body, bs', m, hf, hb, hm⟩ := H.body_eq hO hTW hg hc (fun f o ks k h => by
+  obtain ⟨params, body, bs', m, w, hf, hb, hwv, hm⟩ := H.body_eq hO hTW hg hc (fun f o ks k h => by
       obtain ⟨n, h1, h2⟩ := funs_name h
       obtain ⟨h3, h4⟩ := nameAt_spec h1
       have h6 := a6 _ h2
-      simpa [h3, h4, h] using h6) a5 hv
+      simpa [h3, h4, h] using h6) (eqTy_of_check hDk a5) hv
     fun params body bs1 m v' hf hb hv' => by
       obtain ⟨_, _, h1⟩ := hf
       obtain ⟨_, _, h2⟩ := hfun
@@ -278,7 +280,7 @@ theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} 
   obtain ⟨_, _, h2⟩ := hfun
   cases h1.symm.trans h2
   cases hb.symm.trans hbs
-  exact ⟨m, v, by rw [hrefs]; exact hm m (Int.le_refl _), rfl⟩
+  exact ⟨m, w, by rw [hrefs]; exact hm m (Int.le_refl _), hwv⟩
 
 end
 

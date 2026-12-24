@@ -166,7 +166,7 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
       ⟨H.lam,
         fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h)⟩
       H.inl
-      (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+      hS.refsOk
       ⟨H.merges, H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
       (fun h => absurd hS.urefs h)
@@ -210,8 +210,8 @@ theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P
     LinkLowers Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT :=
   { H with
     none := ansGraph_calls hO (H.calls hO hTW hsrc hAp) hG
-    lam := fun c ps b k hl env ws hws n v hv =>
-      let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam c ps b k hl env ws hws n v hv
+    lam := fun Θ c e k hl env hTy ws hws n v hv =>
+      let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam Θ c e k hl env hTy ws hws n v hv
       ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩
     consts := fun g h =>
       let ⟨K, V, h'⟩ := H.consts g h
@@ -234,9 +234,9 @@ theorem AppsOk.answered (h : AppsOk Gs G O Ps S C Cd CT) (hA : ∀ g, A g = true
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- What the link needs of the graphs holds of the one that answers `A`. -/
-theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} {B : List Id} (h : InputOn Gs G O Ps P S C Cd CT cd B)
+theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} (h : InputOn Gs G O Ps P S C Cd CT cd)
     (hA : ∀ g, A g = true → G g = none) :
-    InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd B :=
+    InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd :=
   { h with src := source_ansGraph hA h.src }
 
 omit [G.Unfolds] [S.Applies Gs] in

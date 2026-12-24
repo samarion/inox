@@ -2,6 +2,7 @@
 module
 
 public import Inox.Source
+public import Inox.Props
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -31,13 +32,15 @@ open Inox.Semantics Inox.Bridge
 
 /-- A quotient of the query: its datatype `d`, the constructor `c` of `d`, the class function `g`, and
 the equivalence `f` of the representations. Where `full` is false, only some of the constructions have a
-class: those of representations that satisfy their invariants. -/
+class: those of representations that satisfy their invariants. Where `prop` is true, the equivalence is a
+predicate, whose calls hold or fail (`ptruth`). -/
 structure ClassSig where
   d : Id
   c : Id
   g : Id
   f : Id
   full : Bool := true
+  prop : Bool := false
 deriving DecidableEq, Repr
 
 variable [FunTyping] [FunCodes]
@@ -49,7 +52,8 @@ def ClassOf (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : ClassSig
 
 /-- Each value of the datatype of `q` is a construction, whose class, which it has if `q` is `full`, is a
 value of the datatype that is its own class, and the equivalence of `q` holds of two representations where the classes of their
-constructions are the same SMT value, and is false of others. -/
+constructions are the same SMT value, and is false of others: as the Boolean that its call gives, or, for a
+predicate, as the truth of its call. -/
 structure ClassOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : ClassSig) : Prop where
   shape : ∀ v, HasV D v (.ADTType q.d []) → ∃ x, v = .ADTV q.c [] [x]
   total : q.full = true → ∀ v, HasV D v (.ADTType q.d []) → ∃ w, ClassOf G O P D q v w ∧
@@ -57,6 +61,7 @@ structure ClassOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : Cl
   eqv : ∀ x y v w, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) →
     HasV D (.ADTV q.c [] [y]) (.ADTType q.d []) → ClassOf G O P D q (.ADTV q.c [] [x]) v →
     ClassOf G O P D q (.ADTV q.c [] [y]) w →
-    ∃ n b, fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV b) ∧ (b = true ↔ trV D v = trV D w)
+    ∃ n b, (fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV b) ∨
+      q.prop = true ∧ ptruth G O P n q.f [] [x, y] = .Ok b) ∧ (b = true ↔ trV D v = trV D w)
 
 end Inox.Certify

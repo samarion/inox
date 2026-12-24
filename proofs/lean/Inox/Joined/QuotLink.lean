@@ -46,15 +46,15 @@ states (`Link.wa`) apply, no uninterpreted functions, no merges of maps, no oper
 floating-point numbers, no typing symbols and no refinements of results. It may lower constant maps
 (`Link.cs`). -/
 def Link.firstOrder (L : Link) : Bool :=
-  L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
+  L.invSorts.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty &&
   L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
-  L.fnT.isEmpty && L.tysD.isEmpty && !L.qt
+  L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && L.jf.isEmpty)
 
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩,
     hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩, htyD⟩, -⟩ := h
   exact {
     tenv := rfl
@@ -65,17 +65,18 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     gfuns := fun f => by simp [Link.sig, hgf]
     valKinds := fun t => by
       simp [Link.sig, Link.valKindsOf, htys]
-    urefs := hur
+    urefs := by simp [Link.sig, hur]
     fps := fun g => by simp [Link.sig, hfps]
     nf := fun f => by simp [Link.sig, hnf]
     tysI := fun t => by simp [Link.sig, htys, tysKept]
     typFns := htf
     typs := fun t => by simp [Link.sig, Link.tysAll, htys, htyD]
-    qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf] }
+    qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf]
+    invSorts := by simp [Link.sig, hinvS] }
 
 /-- What `PerLink` asks of a link whose function values the classes tell apart where they are different,
 which quantifies over no function values. -/
-theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) {O : Oracle} {R : InputRead} {L : Link}
+theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) (hful : ByResults.fulls = []) {O : Oracle} {R : InputRead} {L : Link}
     (h : L.firstOrder = true) : PerLink O R L := by
   simp only [Link.firstOrder, Bool.and_eq_true, Bool.not_eq_true'] at h
   exact {
@@ -85,9 +86,18 @@ theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) {O : Oracle} 
     cap := fun h => absurd h off
     var := fun h => absurd h off
     tot := fun h => absurd h off
-    quant := fun hq => by rw [h.2] at hq; cases hq
+    quant := fun hq => by rw [h.2.1] at hq; cases hq
     mono := fun h => absurd h off
-    qtOn := fun h => absurd h off }
+    qtOn := fun h => absurd h off
+    full := fun T _ hT => by simp [ByResults.full, hful] at hT
+    junk := fun T hT => by
+      have hqf := h.1.1.1.2
+      simp only [List.isEmpty_iff] at hqf
+      simp [Link.qfTy, hqf] at hT
+    jq := fun T hT => by
+      have hj := h.2.2
+      simp only [List.isEmpty_iff] at hj
+      simp [Link.jfTy, hj] at hT }
 
 /-- The dispatchers of such a link are those of the variables of the input and those that the
 certificate states (`Link.wa`). -/
@@ -95,7 +105,7 @@ theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead
     {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
     (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψr⟩, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
   rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
@@ -113,6 +123,22 @@ theorem Link.apps_disp {L : Link} (h : L.firstOrder = true) {R : InputRead} {g :
   · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
   · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
 
+/-- The expressions of `boolQ` are of the type of the Booleans. -/
+theorem boolQ_tyE {D : List Data} {Sq : List Sig} {Γ : List (Id × Ty)} :
+    ∀ {e : Expr}, Inox.Bridge.boolQ e = true → tyE D Sq Γ e = .BooleanType
+  | e, h => by
+    cases e with
+    | IfExpr _ a _ => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | Assume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | PropAssume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | _ => simp_all [Inox.Bridge.boolQ, tyE]
+
+/-- No function that no equation defines is known not to get stuck where `r` names none. -/
+theorem freeSigs_safe {r : TermSteps} (hr : r.safe = []) : ∀ s ∈ freeSigs r, s.safe = false := by
+  intro s hs
+  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
+  simp [markSig, hr]
+
 /-- The variables of the query. -/
 abbrev queryVars (r : TermSteps) : List (Id × Ty) :=
   varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -128,7 +154,7 @@ def coreVars (r : TermSteps) : List (Id × Ty) :=
 /-- The functions of the query of one parameter that hold of every value, as nothing defines them and
 the input has no function for them: the typing symbols. -/
 def typingSyms (r : TermSteps) (L : Link) : List Id :=
-  ((freeSigs r).filter fun s => !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
+  ((freeSigs r).filter fun s => !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
     L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
     L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
 
@@ -169,12 +195,38 @@ def solverLit (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
     | _ => false) &&
   litOk L [] (queryVars r) (queryOf r.tuples (appIds r) r.query) q'
 
+/-- The kinds of `xq` but those of function values and of sets: the kinds at which an extensional
+equality of the input may be lowered to an equality of the query (`fkQ`). -/
+def xqOk (xq : LK → Bool) (k : LK) : Bool :=
+  xq k && !fnKind k && !(k matches .mset _ _)
+
+/-- The operand `a` of an extensional equality is lowered to `a'` at the kind `k`, one of `xqOk`. -/
+def fkQ (S : LSig) (xq : LK → Bool) (Γ : Id → Option (Expr × LK)) (a a' : Expr) (k : LK) : Bool :=
+  xqOk xq k && lowersCheck S 1000 Γ a a' k
+
+/-- Whether the Boolean expression `e` of the input is lowered to `e'`, which holds where `e` does
+(`holdsCheck`, without typings, witnesses or guards of quantifiers). -/
+def holdsQ (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
+  holdsCheck (L.sig R) (fun _ => false) noNx R.sorted (fun _ => false) (fun _ _ _ _ => false) [] Γ [] {} [] []
+    1000 e e'
+
+/-- Whether the proposition `q` of the input is lowered to `q'` (`plowP`): its Boolean expressions as
+`holdsQ` says where they hold and as `lowersCheck` says where they don't, and its extensional
+equalities of values of the kinds of `xq` as equalities of the lowered values (`fkQ`). -/
+def quotPlow (R : InputRead) (L : Link) (xq : LK → Bool) (q q' : Expr) : Bool :=
+  plowP (L.sig R) PCtx.plain (holdsQ R L) (fun Γ e e' => lowersCheck (L.sig R) 1000 Γ e e' .prim)
+    (fun _ => false) (fun _ => false) (fkQ (L.sig R) xq) (fkQ (L.sig R) xq) 1000 (L.ctx R) q q'
+
 /-- Whether the constraint `q'` of the query is one that a constraint of the input is lowered to, but
-for the typings that it assumes, or an assumption of a Boolean variable of the solver. -/
-def firstOrderArm (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
-  solverLit r L q' || R.final.any fun q => holdsCheck (L.sig R) (fun _ => false) noNx R.sorted (fun _ => false) (fun _ _ _ _ => false) []
+for the typings that it assumes, or an assumption of a Boolean variable of the solver. A proposition
+of the input may be lowered to it (`quotPlow`), where it has no equality of function values and its
+value follows from those of its parts (`evalShape`). -/
+def firstOrderArm (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (q' : Expr) : Bool :=
+  solverLit r L q' || (R.final.any fun q => holdsCheck (L.sig R) (fun _ => false) noNx R.sorted (fun _ => false) (fun _ _ _ _ => false) []
     (L.ctx R) [] {} [] [] 1000 q
-    (lamSub L (dropQ r L q'))
+    (lamSub L (dropQ r L q'))) ||
+  !hasFnEq (dataOf r) (sigsR r) (queryVars r) (dropQ r L q') && evalShape true (dropQ r L q') &&
+    R.final.any fun q => quotPlow R L xq q (dropQ r L q')
 
 /-- The constructors have no fields of function types. -/
 def noFnFields (cs : List Constructor) : Bool :=
@@ -204,7 +256,7 @@ def isPlainTup : Ty → Bool
 
 /-- The type is one of scalars, a datatype, one of sets or maps, or one of tuples of scalars and
 datatypes. -/
-def isFoTy (T : Ty) : Bool := isPrimTy T || isDataTy T || isCollTy T || isPlainTup T
+def isFoTy (T : Ty) : Bool := isPrimTy T || isDataTy T || isSetMapTy T || isPlainTup T
 
 /-- The values of the type `T`, where it is an instance of a sort, are lowered as ones without function
 values. -/
@@ -216,14 +268,14 @@ def dataNoFn (R : InputRead) (L : Link) : Ty → Bool
 elements have kinds, without function values. -/
 def foVarTy (R : InputRead) (L : Link) (T : Ty) : Bool :=
   isFoTy T && dataNoFn R L T && (L.fk R T).isNone &&
-    (if isCollTy T then (smKind L.τ (L.ds R) T).isSome && richFree (L.ds R) T
+    (if isSetMapTy T then (smKind L.τ (L.ds R) T).isSome && richFree (L.ds R) T
       else (smKind L.τ (L.ds R) T).isNone) &&
     (!isPlainTup T || (compKind (L.dataArg R) (L.compFn R) T).isSome)
 
 theorem foVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : foVarTy R L T = true) :
     isFoTy T = true ∧ L.fk R T = none ∧ dataNoFn R L T = true ∧
       (((isPrimTy T || isDataTy T || isPlainTup T) = true ∧ smKind L.τ (L.ds R) T = none) ∨
-        (isCollTy T = true ∧ (smKind L.τ (L.ds R) T).isSome = true ∧ richFree (L.ds R) T = true)) ∧
+        (isSetMapTy T = true ∧ (smKind L.τ (L.ds R) T).isSome = true ∧ richFree (L.ds R) T = true)) ∧
       (isPlainTup T = true → (compKind (L.dataArg R) (L.compFn R) T).isSome = true) := by
   simp only [foVarTy, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
   obtain ⟨⟨⟨⟨h1, h0⟩, h2⟩, h3⟩, h4⟩ := h
@@ -238,11 +290,11 @@ theorem foVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : foVarTy R L T = tr
 of their fields, which may be tuples (`Link.fk`), or one of sets or maps of such values, without function
 values inside, where the link lowers each of these datatypes. -/
 def richVarTy (R : InputRead) (L : Link) (T : Ty) : Bool :=
-  (isDataTy T || isCollTy T) && (smKind L.τ (L.ds R) T).isNone && (L.fk R T).any (elK (L.sig R).eqSorts) &&
+  (isDataTy T || isSetMapTy T) && (smKind L.τ (L.ds R) T).isNone && (L.fk R T).any (elK (L.sig R).eqSorts) &&
     L.kf.all fun (s, tps) => L.μ.any fun p => Inox.Lowered.tyEq 100 (unRich p.1) (.ADTType s tps)
 
 theorem richVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : richVarTy R L T = true) :
-    (isDataTy T || isCollTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
+    (isDataTy T || isSetMapTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
       (∃ k, L.fk R T = some k ∧ elK (L.sig R).eqSorts k = true) ∧
       ∀ s tps, L.kfdom s tps = true → ∃ s', (Ty.ADTType s tps, s') ∈ L.μ.map fun p => (unRich p.1, p.2) := by
   simp only [richVarTy, Bool.and_eq_true, Option.isNone_iff_eq_none, Option.any_eq_true,
@@ -270,32 +322,39 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
   isFunArrow p.2 && (L.fk R p.2).isNone &&
     ((L.ψ.lookup p.1).isSome || (fnTyGraph (L.cg R) p.2).isNone)
 
-/-- The lambdas that the link names by codes are variables of the query, capture no variables, have no
-other names and are lambdas of the input that the query may name by codes (`InputRead.codes`), with
-dispatchers of the variables or that the certificate states, whose function values have their types.
-The link names no lambdas by closures or lifted functions. -/
+/-- The lambdas that the link names by codes are variables of the query, capture no variables and are
+lambdas of the input that the query may name by codes (`InputRead.codes`), with dispatchers of the
+variables or that the certificate states, whose function values have their types. Their other names
+(`Link.lr`) are such lambdas up to the names of the variables that they bind (`lrCheck`). The link
+names no lambdas by closures or lifted functions. -/
 def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lc.all (fun p => lcCheck R r L p && ((L.la.lookup p.1).getD []).isEmpty &&
     (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) && L.clTyped R p.2.2.2 &&
     (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
-  L.lr.isEmpty && L.lm.isEmpty && L.lf.isEmpty
+  L.lr.all (fun p => lrCheck R L p && R.codes (.Lambda p.2.1 p.2.2) && (L.lc.lookup p.1).isSome) &&
+  L.lm.isEmpty && L.lf.isEmpty
 
 theorem lamsClosed_spec [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClosed R r L = true) :
     (∀ p ∈ L.lc, lcCheck R r L p = true ∧ (L.la.lookup p.1).getD [] = [] ∧
       p.1 ∈ (coreVars r).map Prod.fst ∧ R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
       L.clTyped R p.2.2.2 = true ∧ p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
-    L.lr = [] ∧ L.lm = [] ∧ L.lf = [] := by
+    (∀ p ∈ L.lr, lrCheck R L p = true ∧ R.codes (.Lambda p.2.1 p.2.2) = true ∧
+      (L.lc.lookup p.1).isSome = true) ∧ L.lm = [] ∧ L.lf = [] := by
   simp only [lamsClosed, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-  refine ⟨fun p hp => ?_, h.1.1.2, h.1.2, h.2⟩
+  refine ⟨fun p hp => ?_, fun p hp => ?_, h.1.2, h.2⟩
+  swap
+  · obtain ⟨⟨h1, h2⟩, h3⟩ := h.1.1.2 p hp
+    exact ⟨h1, h2, h3⟩
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h.1.1.1 p hp
   obtain ⟨q, hq, he⟩ := List.any_eq_true.mp h3
   exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, beq_iff_eq.mp he⟩, h4, h5, List.contains_iff_mem.mp h6⟩
 
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
-typed whatever the invariants of their sorts. No function of the query is marked to never get stuck. -/
-def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  linkCheckOn (coreVars r) (firstOrderArm R r L) R r L &&
+typed whatever the invariants of their sorts. No function of the query is marked to never get stuck. Its
+extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). -/
+def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool := fun _ => false) : Bool :=
+  linkCheckOn (coreVars r) (firstOrderArm R r L xq) R r L &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && !R.loose p.2) &&
   (noFnFields R.ctors && (L.fnSorts R).isEmpty) &&
@@ -323,7 +382,7 @@ theorem envOk_reps {G : Graph} {O : Oracle} {P P0 : Program} {K : CMap} {C : Cod
 /-- The types of scalars, datatypes, sets and maps aren't types of functions. -/
 theorem not_funArrow_of_data {T : Ty} (h : isFoTy T = true) :
     isFunArrow T = false := by
-  cases T <;> simp_all [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy, isFunArrow]
+  cases T <;> simp_all [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy, isFunArrow]
 
 theorem bind_repOf {rep : Id → List Ty → List Value → List Value} : ∀ {xs : List Id} {vs : List Value}
     {bs : List Binding}, bind_all xs vs = .Ok bs → ∃ bsR, bind_all xs (vs.map (repOf rep)) = .Ok bsR ∧
@@ -387,9 +446,9 @@ theorem fieldFns_none {O : Oracle} {R : InputRead} {L : Link} (h : L.fnSorts R =
     (hT : isFoTy T = true) {v : Value} (hv : OfTy R.ctors R.sorts T v) :
     FieldFns O R T v ∨ ((∀ Ts, T ≠ .TupleType Ts) ∧ L.fnSorts R = []) := by
   cases hv with
-  | tuple _ => refine .inl ?_; simp only [FieldFns]; exact compFns_none (by simpa [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy] using hT) _
+  | tuple _ => refine .inl ?_; simp only [FieldFns]; exact compFns_none (by simpa [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy] using hT) _
   | adt => exact .inr ⟨fun _ h => (by cases h), h⟩
-  | _ => first | (simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy] at hT; done) | (refine .inl ?_; simp only [FieldFns])
+  | _ => first | (simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy] at hT; done) | (refine .inl ?_; simp only [FieldFns])
 
 section
 variable {R : InputRead} {L : Link}
@@ -408,7 +467,7 @@ theorem plainTup_noClo {Cd : Vals} : ∀ {T : Ty} {k : LK} {v : Value},
   | .ADTType s Us, _, _, hk, _, h => by
     simp only [compKind, Option.map_eq_some_iff] at hk
     obtain ⟨i, hi, rfl⟩ := hk
-    have : ByResults := ⟨false⟩
+    have : ByResults := ⟨false, []⟩
     exact dataKind_noClo (dataArg_spec hi).1 h
   | .TupleType Ts, _, _, hk, hT, h => by
     simp only [compKind, Option.map_eq_some_iff] at hk
@@ -580,7 +639,7 @@ theorem values_of_firstOrder (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : 
         · refine .inl ⟨hT, hQ, h.resolve_right fun h => ?_⟩
           have := h.1.1
           revert hT this
-          cases p.2 <;> simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy, isArrow]
+          cases p.2 <;> simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy, isArrow]
         · obtain ⟨hT, hnl⟩ := hT
           refine .inr ⟨hT, (h.resolve_left fun h => ?_).imp_right (· hnl)⟩
           have := h.2.2
@@ -624,7 +683,7 @@ theorem LinkLowers.constOk {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSi
 
 omit [FunTyping] in
 /-- The functions that constant maps are lowered to are those that `constCheck` accepts. -/
-theorem firstOrder_consts [ByResults] (hchk : firstOrderCheck R r L = true) : ∀ c ∈ L.cs, constCheck R r L c = true := by
+theorem firstOrder_consts [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) : ∀ c ∈ L.cs, constCheck R r L c = true := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
   unfold linkCheckOn at hlink
@@ -636,7 +695,7 @@ theorem firstOrder_consts [ByResults] (hchk : firstOrderCheck R r L = true) : �
 
 omit [FunTyping] in
 /-- The functions that merges of maps are lowered to are those that `mergeCheck` accepts. -/
-theorem firstOrder_merges [ByResults] (hchk : firstOrderCheck R r L = true) : ∀ m ∈ L.mg, mergeCheck R r L m = true := by
+theorem firstOrder_merges [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) : ∀ m ∈ L.mg, mergeCheck R r L m = true := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
   unfold linkCheckOn at hlink
@@ -646,8 +705,17 @@ theorem firstOrder_merges [ByResults] (hchk : firstOrderCheck R r L = true) : �
     -⟩, -⟩, -⟩, ⟨-, -⟩⟩, ⟨-, -⟩, -⟩ := hlink
   exact hmgc
 
+omit [FunTyping] in
+/-- A link that `firstOrderCheck` accepts has no typing symbols. -/
+theorem firstOrder_tys [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) : L.tys = [] := by
+  simp only [firstOrderCheck, Bool.and_eq_true] at hchk
+  have h := hchk.1.1.1.1.1.1.2
+  simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  exact htys
+
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
-theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hchk : firstOrderCheck R r L = true) {Gs G : Graph}
+theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) {Gs G : Graph}
     (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
@@ -712,7 +780,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨ha, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -722,11 +790,13 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
     have : L.φ.find? (·.2 == s.name) = none := by
       rw [List.find?_eq_none]; intro p hp; simpa using hφ p hp
     simp only [this]
-  have hd : dfltBody s = .BooleanLiteral true := by
-    unfold dfltBody
-    revert hr
-    cases s.ret <;> simp
-  have hp := zip_map_mem (f := fun s => ((freeBody R L s).getD (dfltBody s))) hs
+  have hd : dfltBody (dataLiterals (dataOf r)) s = .BooleanLiteral true := by
+    have hrb : s.ret = .BooleanType := by
+      revert hr
+      cases s.ret <;> simp
+    simp [dfltBody, hrb, literalOf]
+  have hp := zip_map_mem (f := fun s => (freeBody R L s).getD
+    (if mergeFails r L s then .BooleanLiteral false else dfltBody (dataLiterals (dataOf r)) s)) hs
   have hlk : lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name =
       .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret
         (.BooleanLiteral true)) := by
@@ -735,7 +805,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
       exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
         (List.mem_map_of_mem hs) heq)]
     have := lookup_freeDefs hnd2 _ hp (by simp [ha, hf])
-    simp only [hb, Option.getD_none, hd] at this
+    simp only [hb, Option.getD_none, hmf, Bool.false_eq_true, ite_false, hd] at this
     exact this
   obtain ⟨p, hp1⟩ : ∃ p, s.params = [p] := by
     match h : s.params, hl with
@@ -772,6 +842,68 @@ theorem distinct_tail {P : Program} {n : Int} {x : Value} {xs : List Value}
   repeat' split at h
   all_goals first | exact h | cases h
 
+omit [FunTyping] in
+/-- What `lowersCheck` accepts evaluates to the lowering of the value of the expression of the input, where
+the graph of the query answers the dispatchers of the function values as the input applies these, the
+constants of lambdas with the lowerings of their closures and the constant maps (`holds_applyLams`). -/
+theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P : Program} {S : LSig}
+    [S.Applies Gs] [S.Selects Gs] {C : Codes} {Cd : Vals} {CT : DCodes} {cd : Ty → Value → Int}
+    (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
+    (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+    (hIn : InputOn Gs G O Ps P S C Cd CT cd)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hpt : partialFns Ps = true → S.isPartial = true)
+    {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
+    (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
+    {e e' : Expr} {k : LK} (h : lowersCheck S 1000 Γ e e' k = true) {fuel : Int} {v : Value}
+    (hv : feval Gs O Ps fuel env e = .Ok v) :
+    Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧
+      ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v' := by
+  obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hG hIn.src hAp.ok
+    (fun f _ _ h => by rw [hS.unints] at h; cases h)
+    (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
+    (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
+    ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun t h => (by rw [hS.typs] at h; cases h)⟩
+    hInl
+    hS.refsOk
+    ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
+    (fun h => absurd hS.urefs h)
+    (fun hp => ⟨hpt hp, hAp.stuck,
+      fun f _ _ h => (by rw [hS.unints] at h; cases h),
+      fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
+      fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
+    (hS.tyOk0 hO) fuel.toNat ((lowers_sound _ 1000).1 _ _ _ _ h) B env env' hE hty fuel (Int.self_le_toNat fuel) v hv
+  exact ⟨h1, v', h2, max fuel B', h3⟩
+
+omit [FunTyping] in
+theorem xqOk_xq {xq : LK → Bool} {k : LK} (h : xqOk xq k = true) : xq k = true := by
+  simp only [xqOk, Bool.and_eq_true] at h; exact h.1.1
+
+omit [FunTyping] in
+theorem xqOk_fn {xq : LK → Bool} {k : LK} (h : xqOk xq k = true) : fnKind k = false := by
+  simp only [xqOk, Bool.and_eq_true, Bool.not_eq_true'] at h; exact h.1.2
+
+/-- The values of the kinds of `xq` are lowered to values that the query finds equal exactly where the
+input finds them extensionally equal, whatever the fuel, where the oracle determines that equality or
+it is well-founded. -/
+def QuotExt (O : Oracle) (Ps Pq : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+    (xq : LK → Bool) : Prop :=
+  ∀ k v w v' w' m, xq k = true → Has S.kinds Cd k v → Has S.kinds Cd k w → VK S.cmap C k v v' CT →
+    VK S.cmap C k w w' CT →
+    (O.Det (.ext_equal Ps v w) (O.ext_equal Ps v w) ∨ O.WFC (.ext_equal Ps v w)) →
+    O.value_eq Pq m v' w' = .Ok (O.ext_equal Ps v w)
+
+omit [FunTyping] in
+/-- Where no kind is of `xq`, nothing is needed. -/
+theorem quotExt_none {O : Oracle} {Ps Pq : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} :
+    QuotExt O Ps Pq S C Cd CT (fun _ => false) := fun _ _ _ _ _ _ h => by cases h
+
 /-- A solution of the input gives one of the query of a link that `firstOrderCheck` accepts, where
 the constraints of the input are read with the graph `Gs`, the values of its variables are lowered
 with the representatives `C.rep`, and `G` answers the functions of the query that no body defines,
@@ -782,9 +914,9 @@ The variables of the elements and of the rests of the sets whose typings the que
 the values of these sets. `Own` holds of them at their types where it does of the elements of the
 lowerings of sets (`hOwnS`), and of some value of each of these types (`hdflt`). The functions of
 `quotInv` hold of the parts of the lowerings of the variables (`hInvS`). -/
-theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
-    (hchk : firstOrderCheck R r L = true) (hft : R.funTysOk = true)
+    (hchk : firstOrderCheck R r L xq = true) (hft : R.funTysOk = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [G.Reads] [(L.sig R).Applies Gs] [(L.sig R).Selects Gs] [G.Unfolds] {C : Codes} {Cd : Vals}
     {GT : Ty → Prop} (hflat : C.flat = codesT O R.program (linkCd O R.program))
     (hRs : RepsSmaller C.rep)
@@ -794,7 +926,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
     (hL : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L))
     (hIn : InputOn Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
-      (linkCT O (linkCd O R.program) R L) (linkCd O R.program) (L.sig R).held)
+      (linkCT O (linkCd O R.program) R L) (linkCd O R.program))
     (hGt : ∀ g ∈ typingSyms r L, G g = none)
     (hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s)
     {Own : Value → Ty → Prop}
@@ -825,7 +957,9 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
     (hGm : ∀ m ∈ L.mg, G m.h ≠ none ∧ G m.c ≠ none)
     (hGc : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
       gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))))
-    (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true) :
+    (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true)
+    (hXK : QuotExt O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) xq := by
+      exact quotExt_none) :
     ∃ vs', FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
@@ -838,7 +972,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
           ∀ p ∈ queryVars r, p ∉ coreVars r → ∀ v, lookup_var bs' p.1 = .Ok v →
             GoodV O (linkProgram R r L) (dataOf r) (setElTy R r L) Own v p.2 := by
   let cd : Ty → Value → Int := linkCd O R.program
-  have : PerLink O R L := Link.perLink_firstOrder off (by
+  have : PerLink O R L := Link.perLink_firstOrder off hful (by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk; exact hchk.1.1.1.1.1.1.2)
   have hRTμ := repsTyped_unRich hO hRT
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
@@ -850,7 +984,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
   obtain ⟨hS, hLam, -, -, hF, hC, hGn, hInl, hpt⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψre⟩, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩,
     hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
@@ -1034,7 +1168,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
       refine hN (foV_noClo (has_foV hC.eqKinds.fo hh (elK_foK (ekOf_elK hdE (A := T) ?_))))
       rcases hs with ⟨-, h⟩ | ⟨h, -⟩
       · rw [hk0] at h; cases h
-      · revert h hk0; cases T <;> simp [isCollTy, smKind]
+      · revert h hk0; cases T <;> simp [isSetMapTy, smKind]
     · next hk0 =>
       have hpT := (hs.resolve_right fun h => by rw [hk0] at h; cases h.2.1).1
       simp only [hfk] at hx'
@@ -1101,7 +1235,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
     (fun y ps b h hl => by rw [hlme] at hl; cases hl) hgN hpd hRCw hnd'
     (fun _ h => by cases h) hAWadt
   -- the values of the variables of sets and maps, with the representatives of their elements
-  have hSm : ∀ {T T0 : Ty} {u v : Value}, isCollTy T = true → richFree (L.ds R) T = true →
+  have hSm : ∀ {T T0 : Ty} {u v : Value}, isSetMapTy T = true → richFree (L.ds R) T = true →
       RepV C.rep u v → OfTy R.ctors R.sorts T u → OfTy R.ctors R.sorts T v → HasNA O R.program T u →
       smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
         O.has_type (linkProgram R r L) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
@@ -1116,7 +1250,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
         (hIn.src.keeps.el (elK_clK hC.eqCl h)).clo h1⟩)
       hdE hT hrf hr hu hv
       (hasNA_has (fun Ts hTs => by subst hTs; cases hc)
-        (by revert hc; cases T <;> simp [isCollTy, isArrow]) hna)
+        (by revert hc; cases T <;> simp [isSetMapTy, isArrow]) hna)
     · intro s Us e hn he hok u v hr hv htu
       simp only [ekOf, hn, Bool.false_eq_true, ite_false] at he
       split at he
@@ -1159,7 +1293,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
       (fun _ _ h => nomatch h) (partsH_tcv (O := O) (P := R.program) (kindsF_link hkf)) hRs
       (fun c tps vs s args E hd h => ?_) (sizeOf u + 1) u (Nat.lt_succ_self _) T (.Env [] []) (.Env [] [])
       (hasNA_has (fun Ts hTs => by subst hTs; cases hda)
-        (by revert hda; cases T <;> simp [isDataTy, isCollTy, isArrow]) hna) _
+        (by revert hda; cases T <;> simp [isDataTy, isSetMapTy, isArrow]) hna) _
       (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]) v hr hv (tcv_of_fk hk he hv)
       ⟨_, hkA⟩ hok
     obtain ⟨s', hm⟩ := hμ _ _ hd
@@ -1342,8 +1476,8 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
     rw [kind_spec hk]
     exact infer_sound hDo hFd _ _ _ k (h.2.trans hk)
   · have h := hq q' hq'
-    simp only [firstOrderArm, Bool.or_eq_true, List.any_eq_true] at h
-    rcases h with h | ⟨q, hqm, hc⟩
+    simp only [firstOrderArm, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, Bool.not_eq_true'] at h
+    rcases h with (h | ⟨q, hqm, hc⟩) | ⟨⟨hfe, hes⟩, q, hqm, hp⟩
     · -- a Boolean variable that the solver assumed of its own
       have hlv : ∀ y, (coreVars r).any (·.1 == y) = true → L.pre y = none →
           ((queryVars r).lookup y matches some .BooleanType) = true →
@@ -1375,49 +1509,125 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
           simp only [fevalA, feval_boolA, env_vars, hlv y hy hpre hyb, hn, Bool.not_true,
             Bool.not_false]))⟩
       · cases hy
-    -- the graph answers the constants of the lambdas with their values in the query
-    have hcs : Inox.Subst.ConstsOk G (L.lmArgsW false) bs' := by
-      intro p hp
-      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
-      have hq : q ∈ L.lc := by simpa only [hlme, List.nil_append] using (List.mem_filter.mp hq).1
-      obtain ⟨-, hla, hcore, -⟩ := (lamsClosed_spec hlc).1 q hq
-      obtain ⟨⟨ps, b, h⟩, hlk⟩ := Inox.Typing.lookup_of_mem' (c := q.1) (v := q.2) hq
-      obtain ⟨hcq, hla', -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
-      obtain ⟨gc, hG, hgc⟩ := hGc _ _ _ _ hlk
-      refine ⟨gc, _, [], hG, by simp only [hla, List.map_nil]; exact .nil, hgc, ?_⟩
-      rw [hl' _ hcore]
-      obtain ⟨hv, hpre, -⟩ := lcCheck_spec hcq
-      simp only at hla' hv hpre
-      simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, hla']
-      rfl
-    obtain ⟨n, hn⟩ := hsol q hqm
-    obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
-      hInl hpt ⟨rfl, rfl⟩
-      (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
-        (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
-      (fun v' a c s' E' hw h => by
-        simp only [Link.sig] at hw
-        split at hw
-        · next c0 s0 h1 h2 =>
-          simp only [Option.some.injEq, Prod.mk.injEq] at hw
-          obtain ⟨rfl, rfl⟩ := hw
-          have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
-          simp only [h2] at hc
-          exact wrap_typed hO hTQ hc h
-        · cases hw) hBI rfl hEnv hc hn
-    have hB2 : ∀ m, max B 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropQ r L q') =
-        .Ok (.BoolV true) := fun m h1 => by
-      have h := hB m (le_trans (le_max_left _ _) h1)
-      unfold lamSub lamSubW at h
-      split at h
-      · next hsc =>
-        exact (Inox.Subst.feval_substC_eq hO (lt_of_lt_of_le Int.zero_lt_one (le_trans (le_max_right _ _) h1))
-          hsc hcs).trans h
-      · exact h
-    obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
-      (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP hB2
-    exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
-
+    · -- the graph answers the constants of the lambdas with their values in the query
+      have hcs : Inox.Subst.ConstsOk G (L.lmArgsW false) bs' := by
+        intro p hp
+        obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+        have hq : q ∈ L.lc := by simpa only [hlme, List.nil_append] using (List.mem_filter.mp hq).1
+        obtain ⟨-, hla, hcore, -⟩ := (lamsClosed_spec hlc).1 q hq
+        obtain ⟨⟨ps, b, h⟩, hlk⟩ := Inox.Typing.lookup_of_mem' (c := q.1) (v := q.2) hq
+        obtain ⟨hcq, hla', -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
+        obtain ⟨gc, hG, hgc⟩ := hGc _ _ _ _ hlk
+        refine ⟨gc, _, [], hG, by simp only [hla, List.map_nil]; exact .nil, hgc, ?_⟩
+        rw [hl' _ hcore]
+        obtain ⟨hv, hpre, -⟩ := lcCheck_spec hcq
+        simp only at hla' hv hpre
+        simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, hla']
+        rfl
+      obtain ⟨n, hn⟩ := hsol q hqm
+      obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
+        hInl hpt ⟨rfl, rfl⟩
+        (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
+          (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
+        (fun v' a c s' E' hw h => by
+          simp only [Link.sig] at hw
+          split at hw
+          · next c0 s0 h1 h2 =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at hw
+            obtain ⟨rfl, rfl⟩ := hw
+            have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
+            simp only [h2] at hc
+            exact wrap_typed hO hTQ hc h
+          · cases hw) hBI rfl hEnv hc hn
+      have hB2 : ∀ m, max B 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropQ r L q') =
+          .Ok (.BoolV true) := fun m h1 => by
+        have h := hB m (le_trans (le_max_left _ _) h1)
+        unfold lamSub lamSubW at h
+        split at h
+        · next hsc =>
+          exact (Inox.Subst.feval_substC_eq hO (lt_of_lt_of_le Int.zero_lt_one (le_trans (le_max_right _ _) h1))
+            hsc hcs).trans h
+        · exact h
+      obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
+        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP hB2
+      exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
+    · -- a proposition of the input, lowered as `quotPlow` says
+      obtain ⟨n, hn⟩ := hsol q hqm
+      have hHold : ∀ (fuel : Int) e e', holdsQ R L (L.ctx R) e e' = true →
+          ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
+          ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
+        fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
+          hInl hpt ⟨rfl, rfl⟩
+          (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
+            (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
+          (fun v' a c s' E' hw h => by
+            simp only [Link.sig] at hw
+            split at hw
+            · next c0 s0 h1 h2 =>
+              simp only [Option.some.injEq, Prod.mk.injEq] at hw
+              obtain ⟨rfl, rfl⟩ := hw
+              have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
+              simp only [h2] at hc
+              exact wrap_typed hO hTQ hc h
+            · cases hw) hBI rfl hEnv hc hn
+      have hLow : ∀ (fuel : Int) e e' k v, lowersCheck (L.sig R) 1000 (L.ctx R) e e' k = true →
+          feval Gs O R.program fuel (.Env [] bs) e = .Ok v →
+          Has (L.sig R).kinds Cd k v ∧ ∃ v', VK (L.sig R).cmap C k v v' (linkCT O cd R L) ∧
+            ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok v' :=
+        fun fuel e e' k v hc hv => lowers_applyLams hO hTW hS hLam hKo hMo hAp hF hC hGn hIn hInl hpt rfl hEnv hc hv
+      obtain ⟨N, hN⟩ := (plow_sound (Gs := Gs) (A := asmC Gs O R.program) (f := n) (G := G)
+        (Pq := linkProgram R r L) (D := dataOf r) (Sq := sigsR r) (Γq := queryVars r)
+        (env' := .Env [] bs') (S := L.sig R) (X := PCtx.plain)
+        (Inv := fun γ E => γ = L.ctx R ∧ E = .Env [] bs)
+        (H := holdsQ R L) (HF := fun Γ e e' => lowersCheck (L.sig R) 1000 Γ e e' .prim)
+        (Bl := fun _ => false) (Gd := fun _ => false)
+        (FkP := fkQ (L.sig R) xq) (FkN := fkQ (L.sig R) xq)
+        (Rel := fun k v v' => xqOk xq k = true ∧ Has (L.sig R).kinds Cd k v ∧
+          VK (L.sig R).cmap C k v v' (linkCT O cd R L))
+        (fun γ E hI e e' k hk v hv => by
+          obtain ⟨rfl, rfl⟩ := hI
+          have hk := hk.elim id id
+          simp only [fkQ, Bool.and_eq_true] at hk
+          obtain ⟨h1, v', h2, B, h3⟩ := hLow _ e e' k v hk.2 hv
+          exact ⟨v', ⟨hk.1, h1, h2⟩, B, h3⟩)
+        (fun γ E hI e e' hc hh => by
+          obtain ⟨rfl, rfl⟩ := hI
+          exact hHold _ e e' hc hh)
+        (fun γ E hI e e' hc hh => by
+          obtain ⟨rfl, rfl⟩ := hI
+          obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).mp hh
+          exact hHold m e e' hc hm)
+        (fun _ k v w v' w' a b a' b' m _ _ hv hw h ha hb => by
+          have := feval_equals_ok ha hb
+          rw [hXK k v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2 h.2, h.1] at this
+          exact ⟨.bool this, fun _ _ => this⟩)
+        (fun _ k k' v w v' w' a b a' b' m _ _ hc hv hw h ha hb => by
+          obtain rfl : k = k' := by
+            have hkf := xqOk_fn hv.1
+            cases k <;> first | (simp [fnKind] at hkf; done) | exact LK.eqB_eq _ _ hc
+          have := feval_equals_ok ha hb
+          rw [hXK _ v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2 h.2, h.1] at this
+          exact nf_of_false this)
+        (fun _ _ h => by cases h)
+        (fun γ E hI e e' hc hh => by
+          obtain ⟨rfl, rfl⟩ := hI
+          obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hh
+          obtain ⟨h1, v', h2, B, h3⟩ := hLow _ e e' .prim v hc hev
+          obtain rfl := vt_prim_bool h1 hvt
+          rw [vk_primLike_eq rfl h2] at h3
+          exact ⟨B, fun m hm => nf_of_false (h3 m hm)⟩)
+        hO
+        (fun _ k a a' v v' A xs s' m _ _ hs => absurd hs.1 (by simp [xqOk]))
+        (fun _ k a a' A xs s' B ys t' m _ h1 _ => absurd h1.1 (by simp [xqOk]))
+        Inox.FLocal.asmC_local
+        (fun _ h => by cases h)
+        (fun _ _ _ _ _ _ _ h _ => by cases h)
+        (fun _ h => boolQ_tyE h)
+        1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropQ r L q') hp hn
+      obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
+        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP
+        (B := max N 1) fun m hm => (hN m (le_trans (le_max_left _ _) hm)).2 hfe hes
+      exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
 end
 
 end Inox.Joined
