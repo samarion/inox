@@ -458,13 +458,13 @@ def distinctKeys (acc : List Value) : List MapEntry → Result Int
 def keysCover (P : Program) (t : Ty) (xs ys : List MapEntry) : Result Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
-    (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (1 : Int) (erase t)) with
+    (match (bounded_count ss cs (1 : Int) (erase t)) with
     | Option.none =>
       (Result.Ok false)
     | (Option.some _) =>
       (match (distinctKeys eq List.nil (append_entries xs ys)) with
       | Result.Ok n =>
-        (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (n + (1 : Int)) (erase t)) with
+        (match (bounded_count ss cs (n + (1 : Int)) (erase t)) with
         | (Option.some c) =>
           (Result.Ok (decide (c ≤ n)))
         | Option.none =>

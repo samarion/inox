@@ -189,14 +189,15 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
 
 Two maps whose key type is finite are equal when they agree at every key, whatever their
 defaults: `value_eq` asks `keys_cover` (`proofs/semantics.md`) whether the distinct keys of the two
-maps are all the values of the key type, counted exactly by `count_upto` (Booleans, the unit
+maps are all the values of the key type, counted exactly by `bounded_count` (Booleans, the unit
 type, characters, rounding modes, bit-vectors of every width, floating-point numbers with one NaN,
-and tuples, sets, maps and non-recursive datatypes of these that don't nest too deep, see below),
-and then compares the entries only. `count_upto` unfolds the sorts one more time than the program has sorts without an invariant nor an
-equality (`unfold_count`), so that the encoder of bags, whose sorts have one, keeps the counts
-(`countsCheck_count`, `Inox/CountsEnc.lean`). A datatype whose sorts nest deeper than that, such as
-an option of an option of an option of the unit type in a program of one sort, counts as infinite,
-and its maps compare as those of infinite key types.
+and tuples, sets, maps and datatypes of these whose sorts don't reach themselves through the types
+of their fields), and then compares the entries only. `bounded_count` counts with `count_upto` at a
+depth computed from the sorts and the type, which is always deep enough (`bounded_count_eq` and
+`boundedCount_eq`, `Inox/CountBridge.lean` and `Inox/CountBound.lean`), so that the encoder of bags
+keeps the counts (`countsCheck_count`, `Inox/CountsEncBound.lean`). A sort that reaches itself
+through the types of its fields counts as infinite, as Inox's `keyCount` counts it, even where such
+a type argument isn't used and the type has finitely many values.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
 A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
