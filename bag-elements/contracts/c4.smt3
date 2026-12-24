@@ -1,0 +1,7 @@
+(set-option :assume-checked true)
+(declare-const x Int)
+(declare-const c (Bag Int))
+(define-fun-rec h ((f (-> Int (Bag Int))) (b (Bag Int))) (! (Bag Int) :var r :restrict (<= 0 (bag.multiplicity 1 r))) (bag.union (@ f 1) b))
+(declare-const F (-> Int (Bag Int)))(assert (not (= (h F c) (bag.union (@ F 1) c))))
+(check-sat)
+(get-proof)

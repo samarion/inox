@@ -1,0 +1,7 @@
+(set-option :assume-checked true)
+(declare-const x Int)
+(declare-const c (Bag Int))
+(define-fun-rec (par (T) (ap ((v T) (f (-> (! T :var z :restrict (= z v)) Int)) (b (Bag T))) Int (+ (@ f v) (bag.multiplicity v b)))))
+(declare-const F (-> (! Int :var z :restrict (= z x)) Int))(assert (not (= (ap x F c) (+ (@ F x) (bag.multiplicity x c)))))
+(check-sat)
+(get-proof)
