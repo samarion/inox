@@ -1517,9 +1517,9 @@ def checkWP (Δ : Id → Option Ty) (B : List Id) : Expr → WTM Unit
   | .Forall ps b => do
     let e := Expr.Forall ps b
     req (!S.loose) .quantifier e
-    let ks ← orFail (quantKs S ps (renameParams S.tenv ps (param_ids ps))) .quantifier e
+    let ks ← orFail (quantKs S ps (S.quantParams ps (param_ids ps))) .quantifier e
     req (paramKindsB S ps ks) .quantifier e
-    req (decide (param_ids (renameParams S.tenv ps (param_ids ps)) = param_ids ps)) .quantifier e
+    req (decide (param_ids (S.quantParams ps (param_ids ps)) = param_ids ps)) .quantifier e
     req (decide (param_ids ps).Nodup) .quantifier e
     req ((param_ids ps).all fun x => Q x && !B.contains x) .quantifier e
     checkWP (bindPs Δ ps) (param_ids ps ++ B) b

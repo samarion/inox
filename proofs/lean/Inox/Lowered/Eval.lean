@@ -4,6 +4,7 @@ module
 public import Inox.Lowered.Values
 public import Inox.Lowered.CollOps
 public import Inox.FLocal
+public import Inox.TypingClass
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -1468,6 +1469,149 @@ theorem envOk_foralls {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
       · cases h2
     · cases h1
     · cases h1
+
+/-- The values `us` of the parameters of a quantifier of the input and those, `us'`, of the
+parameters of the quantifier of the query, of the kinds `ks`: each is of its kind and related to
+the other. -/
+def DataVs (K : CMap) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
+    (C : Codes) (CT : DCodes) : List LK → List Value → List Value → Prop
+  | [], [], [] => True
+  | k :: ks, u :: us, u' :: us' => Has T Cd k u ∧ VK K C k u u' CT ∧ DataVs K T Cd C CT ks us us'
+  | _, _, _ => False
+
+/-- The variables of `Γ` in the body of a quantifier, where its parameters are the values `us` in
+the input and `us'` in the query. -/
+theorem envOk_forallsV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
+    ∀ {xs xs' : List Id} {ks : List LK} {us us' : List Value} {bs bs' : List Binding},
+      DataVs K T Cd C CT ks us us' → bind_all xs us = .Ok bs → bind_all xs' us' = .Ok bs' →
+      EnvOk G O P K C T Cd B (forallsCtx Γ xs xs' ks)
+        (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) CT
+  | [], [], [], [], [], bs, bs', _, h1, h2 => by
+    simp only [bind_all, Result.Ok.injEq] at h1 h2
+    subst h1 h2
+    exact h
+  | x :: xs, x' :: xs', k :: ks, u :: us, u' :: us', bs, bs', ⟨hk, hv, hvs⟩, h1, h2 => by
+    simp only [bind_all] at h1 h2
+    split at h1
+    · next bs0 hb0 =>
+      split at h2
+      · next bs0' hb0' =>
+        simp only [Result.Ok.injEq] at h1 h2
+        subst h1 h2
+        exact envOk_forallV (envOk_forallsV h hvs hb0 hb0') hk hv
+      · cases h2
+      · cases h2
+    · cases h1
+    · cases h1
+  | [], _ :: _, _, [], _ :: _, _, _, hv, _, _ | _ :: _, [], _, _ :: _, [], _, _, hv, _, _ => by
+    cases ‹List LK› <;> exact hv.elim
+  | [], _, _, _ :: _, _, _, _, _, h1, _ => by simp [bind_all] at h1
+  | _ :: _, _, _, [], _, _, _, _, h1, _ => by simp [bind_all] at h1
+  | _, [], _, _, _ :: _, _, _, _, _, h2 => by simp [bind_all] at h2
+  | _, _ :: _, _, _, [], _, _, _, _, h2 => by simp [bind_all] at h2
+
+/-- The types that `LSig.qtys` pairs, `T` of the input and `T'` of the query, have the same values, up to
+the lowering at the kind of the pair: each value of `T'` is lowered from one of `T`, and each value of `T`
+is lowered to one of `T'`. A quantifier over the one then says what one over the other does. -/
+def QTysOk (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) : Prop :=
+  ∀ T T' k, S.qtys T = some (T', k) →
+    (∀ E' w, O.WFC (.has_type P E' w T')) ∧
+    ∀ E T0, O.resolve (env_types E) T0 = T →
+      (∀ E' w, O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T0 = true ∧
+        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT) ∧
+      ∀ u, O.has_type Ps E u T0 = true → ∃ w, (∀ E', O.has_type P E' w T' = true) ∧
+        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT
+
+theorem qtysOk_none {S : LSig} (h : ∀ T, S.qtys T = none) : QTysOk O Ps P S C Cd CT :=
+  fun T _ _ hq => by rw [h T] at hq; cases hq
+
+/-- The first value of the parameters is of the type of the first parameter, and the others of theirs. -/
+theorem params_cons_inv (hO : O.Sound) (hA : O.Answered) {Q : Program} {env : Env} {v : Value}
+    {rest : List Value} {x : Id} {T : Ty} {ps : List Param}
+    (h : O.params_have_types Q env (v :: rest) (.Param x T :: ps) = true) :
+    O.has_type Q env v T = true ∧ O.params_have_types Q (env_bind env x v) rest ps = true := by
+  rw [(hA.so hO).params_have_types _ _ _ _
+    (hA.wf (q := .params_have_types Q env (v :: rest) (.Param x T :: ps)) h)] at h
+  simpa using h
+
+/-- The typing of the value of a parameter of a quantifier of the query is determined. -/
+theorem wfc_quantPs {S : LSig} (hO : O.Sound) (hA : O.Answered) (hQ : QTysOk O Ps P S C Cd CT)
+    {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK}, QuantPs S.qtys Θ ps ps' ks →
+      ∀ (E' : Env) (ws : List Value), O.WFC (.params_have_types P E' ws ps')
+  | [], [], [], _, E', ws => hA.wfc (show O.WF (.params_have_types P E' ws []) by cases ws <;> wf_leaf)
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _, E', [] =>
+    hA.wfc (show O.WF (.params_have_types P E' [] _) by wf_leaf)
+  | .Param _ T :: ps, .Param x' T' :: ps', k :: ks, ⟨hT, h⟩, E', w :: ws => by
+    refine hA.wfc_params_cons ?_ (wfc_quantPs hO hA hQ h _ ws)
+    rcases hT with ⟨-, hk, -⟩ | ⟨-, hq⟩
+    · exact hA.wfc (kept_wf hk)
+    · exact (hQ _ _ _ hq).1 E' w
+
+/-- Values of the parameters of a quantifier of the query are what values of the parameters of that of the
+input are lowered to. -/
+theorem quantPs_up {S : LSig} (hO : O.Sound) (hA : O.Answered) (hQ : QTysOk O Ps P S C Cd CT)
+    {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK}, QuantPs S.qtys Θ ps ps' ks →
+      ∀ (E E' : Env) (ws : List Value), TyOk O Θ E → O.params_have_types P E' ws ps' = true →
+        ∃ us, O.params_have_types Ps E us ps = true ∧ DataVs S.cmap S.kinds Cd C CT ks us ws
+  | [], [], [], _, E, E', ws, _, h => by
+    rw [hO.params_have_types _ _ _ _ (by cases ws <;> wf_leaf)] at h
+    cases ws with
+    | cons _ _ => simp at h
+    | nil => exact ⟨[], by rw [hO.params_have_types _ _ _ _ (by wf_leaf)], trivial⟩
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _, E, E', [], _, h => by
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h; simp at h
+  | .Param x T :: ps, .Param x' T' :: ps', k :: ks, ⟨hT, hr⟩, E, E', w :: ws, hty, h => by
+    obtain ⟨h1, h2⟩ := params_cons_inv hO hA h
+    obtain ⟨u, hu, hk, hv⟩ : ∃ u, O.has_type Ps E u T = true ∧ Has S.kinds Cd k u ∧
+        VK S.cmap C k u w CT := by
+      rcases hT with ⟨hT, hk, rfl⟩ | ⟨hb, hq⟩
+      · rw [has_type_kept hO hk] at h1
+        exact ⟨w, (has_type_param hO hty hT hk w).2.trans h1, (has_primOf ⟨hk, rfl⟩ h1).1,
+          vk_self (primK_sub _) (has_primOf (K := S.kinds) (Cd := Cd) ⟨hk, rfl⟩ h1).1⟩
+      · exact ((hQ _ _ _ hq).2 E T (resolve_tyAt hO hty hb)).1 E' w h1
+    obtain ⟨us, hus, hvs⟩ := quantPs_up hO hA hQ hr (env_bind E x u) (env_bind E' x' w) ws
+      (tyOk_types hty (by cases E; rfl)) h2
+    exact ⟨u :: us, hA.params_cons_up hO hu hus, hk, hv, hvs⟩
+
+/-- Values of the parameters of a quantifier of the input are lowered to values of the parameters of that of
+the query. -/
+theorem quantPs_down {S : LSig} (hO : O.Sound) (hA : O.Answered) (hQ : QTysOk O Ps P S C Cd CT)
+    {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK}, QuantPs S.qtys Θ ps ps' ks →
+      ∀ (E : Env) (us : List Value), TyOk O Θ E → O.params_have_types Ps E us ps = true →
+        ∃ ws, (∀ E', O.params_have_types P E' ws ps' = true) ∧
+          DataVs S.cmap S.kinds Cd C CT ks us ws
+  | [], [], [], _, E, us, _, h => by
+    rw [hO.params_have_types _ _ _ _ (by cases us <;> wf_leaf)] at h
+    cases us with
+    | cons _ _ => simp at h
+    | nil => exact ⟨[], fun E' => by rw [hO.params_have_types _ _ _ _ (by wf_leaf)], trivial⟩
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _, E, [], _, h => by
+    rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h; simp at h
+  | .Param x T :: ps, .Param x' T' :: ps', k :: ks, ⟨hT, hr⟩, E, u :: us, hty, h => by
+    obtain ⟨h1, h2⟩ := params_cons_inv hO hA h
+    obtain ⟨w, hw, hk, hv⟩ : ∃ w, (∀ E', O.has_type P E' w T' = true) ∧ Has S.kinds Cd k u ∧
+        VK S.cmap C k u w CT := by
+      rcases hT with ⟨hT, hk, rfl⟩ | ⟨hb, hq⟩
+      · rw [(has_type_param hO hty hT hk u).2] at h1
+        exact ⟨u, fun E' => (has_type_kept hO hk).trans h1, (has_primOf ⟨hk, rfl⟩ h1).1,
+          vk_self (primK_sub _) (has_primOf (K := S.kinds) (Cd := Cd) ⟨hk, rfl⟩ h1).1⟩
+      · exact ((hQ _ _ _ hq).2 E T (resolve_tyAt hO hty hb)).2 u h1
+    obtain ⟨ws, hws, hvs⟩ := quantPs_down hO hA hQ hr (env_bind E x u) us
+      (tyOk_types hty (by cases E; rfl)) h2
+    exact ⟨w :: ws, fun E' => hA.params_cons_up hO (hw E') (hws _), hk, hv, hvs⟩
+
+/-- Values of the parameters of a quantifier can be bound to their names. -/
+theorem bind_quantPs {Θ : List (Id × Ty)} {qt : Ty → Option (Ty × LK)} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} : ∀ {ps ps' : List Param} {ks : List LK},
+      QuantPs qt Θ ps ps' ks → ∀ {us ws : List Value}, DataVs K T Cd C CT ks us ws →
+        (∃ bs, bind_all (param_ids ps) us = .Ok bs) ∧ ∃ bs, bind_all (param_ids ps') ws = .Ok bs
+  | [], [], [], _, [], [], _ => ⟨⟨[], rfl⟩, [], rfl⟩
+  | .Param x _ :: ps, .Param x' _ :: ps', _ :: _, ⟨_, h⟩, u :: us, w :: ws, ⟨_, _, hv⟩ => by
+    obtain ⟨⟨bs, h1⟩, bs', h2⟩ := bind_quantPs h hv
+    exact ⟨⟨.Binding x u :: bs, by simp only [param_ids, bind_all, h1]⟩,
+      .Binding x' w :: bs', by simp only [param_ids, bind_all, h2]⟩
 
 theorem feval_list_cons_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr}
     {es : List Expr} {v : Value} {vs : List Value}

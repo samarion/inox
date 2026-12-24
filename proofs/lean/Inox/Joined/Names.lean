@@ -604,6 +604,9 @@ captures, with the code of the closure in the environment of these values, as fo
   /-- the parts of sets and maps of the input that the unfolded typings of the query name, whose
   variables are variables of the input that the values of the parts are given to (`PartAt`) -/
   parts : List PartDef := []
+  /-- the types of the quantifiers in the bodies of functions, with the type of the parameters of those of
+  the query and the kind of their values (`Link.qtyOk`) -/
+  qe : List (Ty × Ty × LK) := []
   /-- under partial functions, the lowering takes the values of local definitions, and the arguments of
   calls of functions that it writes the bodies of, that may fail or run out of fuel, where it leaves
   them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/
@@ -3465,6 +3468,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   tenv := Inox.Lowered.absTys (L.τ.map (·.1))
   total := R.total
   isPartial := !R.total && R.keepStuck
+  qtys T := if L.quots.isSome then none else
+    (L.qe.find? fun p => Inox.Lowered.tyEq 100 p.1 T).map (·.2)
   propAsm := R.propAsm
   eqSorts s := (L.eqList R).contains s
   clSorts s := (L.eqList R).contains s || (L.clList R).contains s

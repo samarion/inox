@@ -56,7 +56,7 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT) :
     ∀ (d : Depth), (∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks → S.quants = true →
+      {ks : List LK} {b b' : Expr}, S.loose = false → QuantPs S.qtys Θ ps ps' ks → S.quants = true →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -91,64 +91,60 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
     | Env tys vars =>
     cases env' with
     | Env tys' vars' =>
-    have inst : ∀ vs, PrimVs ps' vs → ∀ (c : Bool) (m : Int),
-        ftinstanceA (asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) Gs O Ps m
-          (.Env tys vars) ps vs b = .Ok c →
+    have inst : ∀ us vs, DataVs S.cmap S.kinds Cd C CT ks us vs → ∀ (c : Bool) (m : Int),
+        ftinstanceA (asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b us)) Gs O Ps m
+          (.Env tys vars) ps us b = .Ok c →
         ∃ m', ftinstance G O P m' (.Env tys' vars') ps' vs b' = .Ok c := by
-      intro vs hv c m hm
-      obtain ⟨bs, hbs⟩ := bind_all_prims hT hv
-      obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
+      intro us vs hv c m hm
+      obtain ⟨⟨bs, hbs⟩, bs', hbs'⟩ := bind_quantPs hT hv
       simp only [ftinstanceA, hbs] at hm
-      have both := lowers_both (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
+      have both := lowers_both (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b us))
         hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (Inox.FMono.asmD_le_asmC hO _)
         (Inox.FLocal.asmD_local _)
-        (fun hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr')
-        (ih _ _ _ vs).2
+        (fun hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ us).1 hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (ih _ _ _ us).2
         m.toNat hb
-      have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
+      have hΓ' := envOk_forallsV hΓ hv hbs hbs'
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy)
         (fun hp => both.2 hp B _ _ hΓ' hTy) m (Int.self_le_toNat m) c hm
       exact ⟨max m B', by simp only [ftinstanceA, hbs']; exact em _ (Int.le_refl _)⟩
-    have instS : partialFns Ps = true → ∀ vs, PrimVs ps' vs → ∀ (m : Int),
-        finstanceA (asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs)) Gs O Ps m
-          (.Env tys vars) ps vs b = .Stuck →
+    have instS : partialFns Ps = true → ∀ us vs, DataVs S.cmap S.kinds Cd C CT ks us vs → ∀ (m : Int),
+        finstanceA (asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b us)) Gs O Ps m
+          (.Env tys vars) ps us b = .Stuck →
         ∃ m', finstance G O P m' (.Env tys' vars') ps' vs b' = .Stuck := by
-      intro hpS vs hv m hm
+      intro hpS us vs hv m hm
       have hSP : S.isPartial = true := by
         replace hq : S.quants = true := hq
         cases ht : S.total
         · simpa only [LSig.quants, ht, Bool.false_or] using hq
         · rw [hC.totalP ht] at hpS; cases hpS
       obtain ⟨hAppS, hUnS, hUnTS, hGFS⟩ := hPS hpS hSP
-      obtain ⟨bs, hbs⟩ := bind_all_prims hT hv
-      obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
+      obtain ⟨⟨bs, hbs⟩, bs', hbs'⟩ := bind_quantPs hT hv
       simp only [finstanceA, hbs] at hm
-      have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
-      obtain ⟨m', hm'⟩ := lowers_stuck (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
+      have hΓ' := envOk_forallsV hΓ hv hbs hbs'
+      obtain ⟨m', hm'⟩ := lowers_stuck (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b us))
         hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (Inox.FMono.asmD_le_asmC hO _)
         (Inox.FLocal.asmD_local _)
-        (fun hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr')
-        (ih _ _ _ vs).2 (fun _ _ _ _ _ _ => hpS) hSP hSL hAppS hUnS hUnTS hGFS
+        (fun hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ us).1 hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (ih _ _ _ us).2 (fun _ _ _ _ _ _ => hpS) hSP hSL hAppS hUnS hUnTS hGFS
         m.toNat hb B _ _ hΓ' hTy m (Int.self_le_toNat m) hm
       exact ⟨m', by simp only [finstanceA, hbs']; exact peelK_stuck (hm' m' (Int.le_refl _))⟩
     have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
       simpa [capture, TyOk, env_types] using hTy
-    have hq := pht_prims (Q := P) hO (hT.right (Θ' := []))
-      (capture (.Env tys' vars') (.Forall ps' (.BooleanLiteral true))) (tyOk_nil _ _)
-    have hi := pht_prims (Q := Ps) hO hT _ hcT
-    rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
-    · have hv := ((hi vs).2).mp hvs
+    rcases hc with ⟨rfl, us, -, hus, m, hm⟩ | ⟨rfl, hall⟩
+    · obtain ⟨vs, hvs, hv⟩ := quantPs_down hO hTW.toAnswered hSrc.qty hT _ us hcT hus
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-      obtain ⟨m', hm'⟩ := inst vs hv _ _ hm
+      obtain ⟨m', hm'⟩ := inst us vs hv _ _ hm
       exact (Inox.FLocal.asmC_false_iff hO).2
-        ⟨vs, hTW.wfc (hq vs).1, ((hq vs).2).mpr hv, m', hm'⟩
+        ⟨vs, wfc_quantPs hO hTW.toAnswered hSrc.qty hT _ vs, hvs _, m', hm'⟩
     · refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hnsP => ?_
-      have hv := ((hq vs).2).mp (hvs (hTW.wfc (hq vs).1))
-      obtain ⟨m, hm⟩ := hall vs (fun _ => ((hi vs).2).mpr hv) (fun hpS _ ⟨ms, hms⟩ => by
+      obtain ⟨us, hus, hv⟩ := quantPs_up hO hTW.toAnswered hSrc.qty hT _ _ vs hcT
+        (hvs (wfc_quantPs hO hTW.toAnswered hSrc.qty hT _ vs))
+      obtain ⟨m, hm⟩ := hall us (fun _ => hus) (fun hpS _ ⟨ms, hms⟩ => by
         rw [Inox.FLocal.finstance_capture (Inox.FLocal.asmD_local _)] at hms
-        exact hnsP (hC.partialP hpS) (bind_all_prims (hT.right (Θ' := [])) hv) (instS hpS vs hv ms hms))
+        exact hnsP (hC.partialP hpS) (bind_quantPs hT hv).2 (instS hpS us vs hv ms hms))
       rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-      exact inst vs hv _ _ hm
+      exact inst us vs hv _ _ hm
 
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables

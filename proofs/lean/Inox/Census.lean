@@ -646,6 +646,17 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
         | _, _ => some s!"{f} or {g} has no body"
     | none => none
+  -- the types of the quantifiers in the bodies of functions that the link doesn't pair, and why
+  let quantNotes := (L.bodyQuants R).filterMap fun T =>
+    if Inox.Lowered.keptTy T || (L.qe.any fun p => Inox.Lowered.tyEq 100 p.1 T) then none else
+    let ky := Inox.Joined.foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
+    let no := [("its values are not all of fields without refinements",
+        (Inox.Joined.kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome),
+      ("its values have no kind", (L.fnK R T).isSome), ("its values are not known to be typed", (L.qk R T).isSome),
+      ("some integers are the code of no function", !Inox.Joined.isFnTy T || L.ontoFn R T),
+      ("Inox doesn't type its values", L.typesTcv R T), ("Logos doesn't type its values", L.sortTyped R r T),
+      ("the query has other values", Inox.Joined.ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky T)]
+    some s!"a quantifier in a body over {ppT 6 T} is not lowered: {(no.filter (!·.2)).map (·.1)}"
   let others := [("the refinements of the fields of Logos are those of the input",
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
     (s!"the types of the variables are those of their refined types: " ++
@@ -731,6 +742,6 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
         | none => [("appTy h", false)])
     s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(parts.filter (!·.2)).map (·.1)}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
-    unread ++ stepStops ++ bodyStops ++ unmatched ++ fdiag ++ lamDiag ++ liftDiag
+    unread ++ stepStops ++ bodyStops ++ quantNotes ++ unmatched ++ fdiag ++ lamDiag ++ liftDiag
 
 end Census

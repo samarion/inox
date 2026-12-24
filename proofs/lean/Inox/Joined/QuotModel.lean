@@ -1106,7 +1106,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         exact this, rfl⟩)
       hHQ hC hQt hKt hQ hK hBE hPr (by simp [Link.sig, hQL]) hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow
       (fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩)
-      (hIS fun _ _ => rfl)
+      (hIS fun _ _ => rfl) (fun _ => by simp [Link.sig, hQL])
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl

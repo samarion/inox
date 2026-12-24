@@ -1391,9 +1391,10 @@ def typedCheckW (I IA : Id → Option Id) (R : InputRead) (r : TermSteps) (L : L
     L.τ.all fun (_, c) => (L.refinements R).all (·.1 != c)
 
 /-- `typedCheckW` with the functions that the invariants of the input are lowered to, for an input whose
-constraints are simplified without the laws of its quotients (`InputRead.selfs`). -/
+constraints are simplified without the laws of its quotients (`InputRead.selfs`), and that pairs the types
+of the quantifiers in the bodies of its functions with those of the query (`Link.qtyOk`). -/
 def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L && R.selfs.isEmpty
+  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L && (R.selfs.isEmpty && L.qe.all (Link.qtyOk R r L))
 
 theorem typedCheck_W {R : InputRead} {r : TermSteps} {L : Link} (h : typedCheck R r L = true) :
     typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L = true :=
