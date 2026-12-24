@@ -41,7 +41,7 @@ The proof has one statement and one pipeline.
 | Merge of the lines of work | One tree with quotients, joined semantics, bags and polymorphic functions | Done, and kept up to date in batches |
 | Joined semantics | One semantics of admissible function values | On this branch |
 | Typed values, quantifiers | Quantifiers in connectives and over refined types | On this branch |
-| Collections in function values | Sets, maps and bags of any type inside lambdas | On this branch, waiting for the full build |
+| Collections in function values | Sets and maps of any type inside lambdas | On this branch, waiting for the full build |
 | Lambdas under partial functions | Function values that may not terminate | First part on this branch; the rest is ready on `partial-lets` |
 | Quotients | Quotient sorts in the link and the lowering | On this branch; functions and datatypes next to quotients continue |
 | Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | Partly on this branch; the rest is on `proof-lines-encoder` and `quotient-bags-certify` |
@@ -60,7 +60,7 @@ The proof has one statement and one pipeline.
 | `fcef9fa6d` | Running | Not measured yet |
 
 `certify_sound_closed`, the theorem without assumptions on Logos, is only built by the workflow on GitHub.
-It passes at `82a8bcbb8`; the runs of `1f0d6f607` and `3faa6377c` haven't finished.
+It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished.
 
 ## Next steps
 
