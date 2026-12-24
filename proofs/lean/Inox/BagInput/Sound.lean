@@ -58,6 +58,10 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     exact fun vars vars' v => has_type_same hO hB.sortsP hB.sortsP hSo.1 pP pP
       (Inox.CallPred.pred_same hO ⟨hC.2, hC.2⟩ hB.sortsP hB.sortsP (invCalls hSo hB.sortsP))
       (sizeOf v) v (Nat.le_refl _) 0 vars vars' h (by simp [Cond])
+  | inst h =>
+    exact fun vars vars' v => has_type_same hO hB.sortsP hB.sortsP (sortsWF_true hSo.1) pP pP
+      (Inox.CallPred.pred_same hO ⟨hC.2, hC.2⟩ hB.sortsP hB.sortsP (invCalls hSo hB.sortsP))
+      (sizeOf v) v (Nat.le_refl _) 0 vars vars' (inst_pure h) (by simp [Cond])
   | bag h hk hi hA hA' hq _ =>
     have w := (param_alike hB hSo hC hT (.bag h hk hi hA hA' hq)).wfP
     intro vars vars' v

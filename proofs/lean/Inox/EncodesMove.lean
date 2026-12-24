@@ -94,6 +94,7 @@ theorem ParamKind.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {T T' 
   induction h with
   | elem h hq hk hT hn => exact .elem h (hX.quantQ _ hq) (hX.bag _ _ hk) hT hn
   | pure h => exact .pure h
+  | inst h hPc hw => exact .inst h hPc hw
   | bag _ hk hT hA hA' hq ih => exact .bag ih (hX.bag _ _ hk) hT hA hA' (hX.quantQ _ hq)
   | set _ hk hA hA' hn ih => exact .set ih (hk.move hX) hA hA' hn
   | map _ _ hf hA hA' hn hB hB' hm ih iv => exact .map ih iv (hf.move hX) hA hA' hn hB hB' hm

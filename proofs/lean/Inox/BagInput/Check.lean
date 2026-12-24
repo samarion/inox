@@ -220,7 +220,7 @@ def checkAt (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
 
 /-- The names of the encoder of bags in the encoded input `Re` of the certificate, and a coverage of its
 input that `checkAt` accepts: that of `coversRead`, or that where the bodies of functions have values
-and type parameters are of no type (`coversTotal`). -/
+(`coversTotal`). -/
 def coverageOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>

@@ -389,6 +389,105 @@ theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.so
     (hr : Rel O P N R E T0 S (pureKind S.paramKind T) v v') : v' = v :=
   pureRel_eq hO hSo rel_pureRel (fun h hC => encTy_resolve_pure hO N h hC) hQ hR sz v hs n vars hT hC hv v' hr
 
+/-- Values of types of `InstKind` relate only to themselves. -/
+theorem rel_inst_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {Q : Program}
+    (hQ : SortsIn S.sorts S.invs Q) (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q) :
+    ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {G : List (Id × Kind)} {T : Ty} {k : Kind}
+      {tenv : List TypeBinding} (vars : List Binding), S.inst G T k → CondI S n G tenv →
+        O.has_type Q (.Env tenv vars) v T = true → ∀ v', Rel O P N R E T0 S k v v' → v' = v := by
+  have hW := sortsWF_true hSo.1
+  intro sz
+  induction sz using Nat.strongRecOn with
+  | _ sz ihs =>
+  intro v hv n
+  induction n using Nat.strongRecOn with
+  | _ n ihn =>
+  intro G T k tenv vars hT hC hty v' hr
+  have wf : ∀ {T : Ty} {k : Kind} (vars : List Binding) (v : Value), S.inst G T k →
+      O.WF (.has_type Q (.Env tenv vars) v T) :=
+    fun vars v h => pure_wf hO hQ hW hR vars (inst_pure h) (hC.cond n) v
+  cases hT with
+  | pure h => exact rel_pure_eq hO hSo hQ hR (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hty v' hr
+  | tparam h =>
+    rw [hO.has_type _ _ _ _ (wf vars v (.tparam h))] at hty
+    cases n with
+    | zero => simp only [CondI] at hC; subst hC; simp at h
+    | succ m =>
+      obtain ⟨u, uenv, G', h1, h2, hC'⟩ := hC _ _ h
+      simp only [env_types] at hty
+      rw [h1] at hty
+      exact ihn m (Nat.lt_succ_self m) [] h2 hC' hty v' hr
+  | tupleNil => cases hr; rfl
+  | tupleCons h hr' =>
+    cases hr with
+    | @tupleCons _ _ w w' ws ws' h1 h2 =>
+      rw [(tuple_typed hO (wf vars w h) (wf vars _ hr')).2] at hty
+      simp only [Bool.and_eq_true] at hty
+      have s1 : sizeOf w < sz := by simp at hv; omega
+      have s2 : sizeOf (Value.TupleV ws) < sz := by simp at hv ⊢; omega
+      rw [ihs _ s1 w (Nat.le_refl _) n vars h hC hty.1 w' h1]
+      have := ihs _ s2 _ (Nat.le_refl _) n vars hr' hC hty.2 _ h2
+      simp only [Value.TupleV.injEq] at this
+      rw [this]
+  | @app s args ks tps ctors hs hl ha hp =>
+    cases hr with
+    | @app c _ fs' _ vtps _ vs vs' hc' hr' htps hnb =>
+      obtain ⟨fs, hlc, hvt, hps, -⟩ :=
+        (has_type_adt hO hQ hs tenv vars c vtps vs args (wf vars _ (.app hs hl ha hp))).1 hty
+      have hCc := hC.cond n
+      have hpa := (inst_pure ha).tuple_inv
+      have hvt' : encTys N vtps = vtps := by rw [hvt]; exact encTys_resolve_pure hO N hCc hpa
+      obtain ⟨pfs, hpc, hpf⟩ := hPc s tps ctors hs hp c fs (mem_of_lookup' hlc)
+      have e : fs' = pfs := by
+        rw [hpc] at hc'
+        simp only [Option.some.injEq, Prod.mk.injEq] at hc'
+        exact hc'.2.symm
+      subst e
+      rw [htps, hvt']
+      congr 1
+      rw [substFields_snd] at hr'
+      have hC2 : CondI S (n + 1) ((paramKindsAt 0 tps).map fun p => (p.1, substKind ks p.2))
+          (bind_types tps args tenv) := fun a k hk => by
+        obtain ⟨u, h1, h2⟩ := inst_bind (tenv := tenv) tps args 0 hl
+          (fun i t ht => by simpa using inst_tuple ha i t ht) a k hk
+        exact ⟨u, tenv, G, h1, h2, hC⟩
+      have hCb := cond_bind (tenv := tenv) (tenv' := tenv) hpa (fun _ _ => trivial) hl hCc
+      have hfs := fun p hp => (hSo.1 s tps ctors hs c fs (mem_of_lookup' hlc) p hp).mono
+        (ok' := fun _ => True) (fun _ _ => trivial) (fun _ h => h)
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.ADTV.sizeOf_spec] at hv
+        omega
+      clear hlc hv ihn hty hpc hp
+      generalize ([] : List Binding) = vars0 at hps
+      generalize fs'.map Prod.snd = fks at hpf hr'
+      revert hsz hpf hps hfs hr'
+      induction vs generalizing fs fks vars0 vs' with
+      | nil =>
+        intro _ _ _ _ hr'
+        cases fks <;> simp only [substKinds] at hr' <;> cases hr'
+        rfl
+      | cons w rest ih =>
+        intro hfs hsz hps hpf hr'
+        cases fs with
+        | nil => (rw [hO.params_have_types] at hps <;> try wf_leaf); simp at hps
+        | cons p fs =>
+          cases fks with
+          | nil => simp [PFields] at hpf
+          | cons fk fks =>
+          cases p with
+          | Param x t =>
+          simp only [PFields] at hpf
+          rw [hO.params_have_types _ _ _ _ (params_pure_wf hO hQ hW hR hCb _ _ _ hfs)] at hps
+          simp only [Bool.and_eq_true, env_bind] at hps
+          simp only [substKinds] at hr'
+          cases hr' with
+          | @tupleCons _ _ _ w' _ ws' h1 h2 =>
+          rw [ihs _ (hsz w (by simp)) w (Nat.le_refl _) (n + 1) vars0 (hpf.1.subst ks) hC2 hps.1 w' h1,
+            ih fs _ fks (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw])) hps.2
+              hpf.2 h2]
+
 /-- The values of `P` that relate to a value of the type `t` of `Ps`, at the kind `k`, are of the
 type `t'` of `P`. -/
 def PairTyped (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -428,6 +527,19 @@ theorem pure_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   rw [← has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
     (Nat.le_refl _) 0 vars vars' h (by simp [Cond])]
+  exact hv
+
+theorem inst_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hPc : S.PCtorsOk)
+    (hC : Inox.CallPred.Same S.calls Ps P) {tys tys' : List TypeBinding} {t : Ty} {k : Kind}
+    (h : S.inst [] t k) : PairTyped O Ps P N R E T0 S tys tys' t t k := by
+  have hO := hB.sound
+  intro vars vars' v v' hr hv
+  have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
+  rw [rel_inst_eq hO hSo hPc hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h rfl hv v' hr]
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  rw [← has_type_same hO hB.sortsS hB.sortsP (sortsWF_true hSo.1) pS pP
+    (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
+    (Nat.le_refl _) 0 vars vars' (inst_pure h) (by simp [Cond])]
   exact hv
 
 theorem bag_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A A' : Ty}
@@ -622,6 +734,7 @@ theorem paramKind_plain {Te : Nat → Ty → Prop} {t t' : Ty} {k : Kind}
   induction h with
   | elem _ _ _ hT _ => exact fun _ => hT
   | pure h => exact fun _ => (encTy_pure N h).symm
+  | inst h => exact fun _ => (encTy_pure N (inst_pure h)).symm
   | bag _ _ _ _ _ _ ih =>
     intro e
     simp only [erase, Ty.BagType.injEq] at e
@@ -650,6 +763,7 @@ theorem paramKind_erase (hO : O.Sound) {Te : Nat → Ty → Prop} (tys : List Ty
   induction h with
   | elem _ _ _ hT _ => rw [hT]
   | pure h => rw [encTy_pure N h]
+  | inst h => rw [encTy_pure N (inst_pure h)]
   | bag _ _ _ _ _ _ ih =>
     rw [encTy, hO.resolve, hO.resolve tys (.ADTType _ _)]
     simp only [hO.resolve_all, erase, erase_all, ih]
@@ -686,6 +800,7 @@ theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | @elem i T T' k h hq hk hT' hn =>
     exact elem_pair hB hq hk (hT.2.2.2 i _ h hq) (hT' ▸ hT.exactP hB.sound h hq) (he i hq)
   | pure h => exact pure_pair hB hSo hC h
+  | inst h hPc hw => exact inst_pair hB hSo hPc hC h
   | @bag i T A A' k h hk hi hA hA' hq ih =>
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
