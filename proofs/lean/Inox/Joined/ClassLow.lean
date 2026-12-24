@@ -823,6 +823,17 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
           exact lowEq_of_per on n hs gB fun W hW => by
             rw [mget_lookupK, mget_lookupK]; exact (hWs W hW).2 _
       · exact fo hf
+    | SetType A =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.SetType A))
+      · simp only [erase] at h0 hf
+        obtain ⟨-, -, t, xs, t', ys, rfl, rfl, hl⟩ := (perT_set hf).1 h0
+        simp only [Value.SetV.sizeOf_spec] at hsz
+        have ih : ∀ x ∈ xs, ∀ y, PerS O P (erase A) x y → LowEq P cd Kc τ τs M A x y := fun x hx y h =>
+          lowEq_of_per on n (by have := List.sizeOf_lt_of_mem hx; omega) (hG.set hU)
+            fun W hW => by obtain rfl := world_on on hW; exact h
+        exact lowEq_set (fun x hx => let ⟨y, hy, h⟩ := hl.1 x hx; ⟨y, hy, ih x hx y h⟩)
+          fun y hy => let ⟨x, hx, h⟩ := hl.2 y hy; ⟨x, hx, ih x hx y h⟩
+      · exact fo hf
     | FunctionType Ts V =>
       simp only [LowEq]
       have hc := hF _ _ _ rfl hU (cstep_of_per on h)
@@ -839,7 +850,8 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
     | _ =>
       refine fo ?_
       exact ((perT_base (fun _ _ h => by simp [erase] at h) (fun _ h => by simp [erase] at h)
-        (fun _ _ h => by simp [erase] at h) (fun _ _ h => by simp [erase] at h)).1 h0).2.1
+        (fun _ _ h => by simp [erase] at h) (fun _ _ h => by simp [erase] at h)
+        (fun _ h => by simp [erase] at h)).1 h0).2.1
 
 /-- **Values of one class are lowered to values of one normal form**, along any type of `G`: also sets
 and maps with function values in them. -/

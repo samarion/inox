@@ -8,6 +8,7 @@ public import Inox.Joined.PartsInput
 public import Inox.Joined.LamHasType
 public import Inox.Joined.LamTyped
 public import Inox.Joined.SafeUnints
+public import Inox.Joined.TypedHeads
 public import Inox.Joined.UnintInstances
 import all Inox.FEval
 import all Inox.Semantics
@@ -35,7 +36,7 @@ captured variables the query leaves out, whatever the types of these variables a
 
 namespace Inox.Joined
 
-open Inox.Semantics Inox.Bridge
+open Inox.Semantics Inox.Bridge Inox.TypedTerms
 
 /-- The variable `x` for the lambda of the parameters `ps` and the body `b`, a function value of the
 type `.FunctionType Ts U`. -/
@@ -74,16 +75,25 @@ def namedNeed (R : InputRead) (d : NamedLam) : Bool :=
 def namedTotal (R : InputRead) (d : NamedLam) : Bool :=
   lamValuedB R (sideCtx R (.Lambda d.ps d.b)) (sideFuns R (.Lambda d.ps d.b)) d.ps d.b d.Ts
 
+/-- The lambda of `d` has closures of its type by `lamHead`, whose body may take the function values that
+Inox types, those of the variables of `R` too, pass them on and return them. -/
+def namedHead (R : InputRead) (d : NamedLam) : Bool :=
+  let e := .Lambda d.ps d.b
+  let GT := R.stepGt e
+  let insts := fun f => GT.filterMap fun q => if q.1 == .DefinedFun f then some q.2.1 else none
+  (fvE e).all (fun x => ((inTys R).lookup x).any fun T => !appTy R (erase T) || sameClosed [] T (erase T)) &&
+    lamHead R (contractVals R insts) (contractTys R insts) GT 8 [] (sideCtx R e) e
+
 /-- Inox gives the closures of the lambda of `d`, of the variables of `R`, the type of `d`: its
 parameters and its results are of types without refinements whose values evaluation tells apart, and
-where functions are total, its body always has a value and `namedNeed` holds. -/
+where functions are total, its body always has a value and `namedNeed` holds, or `namedHead` does. -/
 def namedTyOk (R : InputRead) (d : NamedLam) : Bool :=
-  @sideTy ⟨false, []⟩ R noCond (.Lambda d.ps d.b) (.FunctionType d.Ts d.U) &&
+  @sideTy ⟨false, [], []⟩ R noCond (.Lambda d.ps d.b) (.FunctionType d.Ts d.U) &&
   Inox.Lowered.tyEq 1000 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
   if R.total then
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) d.Ts && congTys R.ctors R.sorts d.Ts &&
       congTy R.ctors R.sorts d.U && totalTy R.ctors R.sorts d.U &&
-      namedTotal R d && namedNeed R d
+      namedTotal R d && namedNeed R d || namedHead R d
   else typedPart R.ctors R.sorts (.FunctionType d.Ts d.U)
 
 /-- The variable of `d` is fresh for `R`, and names a lambda of the type of `d`. -/
@@ -173,6 +183,38 @@ theorem named_need (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [I
     (by rw [Inox.QEquiv.resolveT_nil]; exact hF)
     (open_type hTW (openAns_true hTW (by simp [Question.IsExt]) ht))) hN
 
+/-- The closure of a lambda of `namedHead` in a solution is of its type as Inox types it. -/
+theorem named_head (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
+    (hTW : O.TypingWF R.program) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {d : NamedLam} (hd : namedHead R d = true) {T : Ty}
+    (hs : sideVars R (.Lambda d.ps d.b) = true)
+    (hT : tcE R.ctors R.sorts (R.stepGt (.Lambda d.ps d.b)) [] (sideCtx R (.Lambda d.ps d.b))
+      (.Lambda d.ps d.b) = some T)
+    (hp : lamsPure R.ctors R.sorts (R.stepGt (.Lambda d.ps d.b)) []
+      (sideCtx R (.Lambda d.ps d.b)) (.Lambda d.ps d.b) = true)
+    {v : Value} {m : Int} (hv : feval noGraph O R.program m (.Env [] bs) (.Lambda d.ps d.b) = .Ok v) :
+    TypedV O R.program (erase T) v := by
+  simp only [namedHead, Bool.and_eq_true, List.all_eq_true, Option.any_eq_true] at hd
+  obtain ⟨hc, hl⟩ := hd
+  obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hs
+  have hGT := stepGt_sub hO hTW (.Lambda d.ps d.b)
+  have hU : erase T = T := by
+    simp only [lamHead, hT, Bool.and_eq_true] at hl
+    exact ebeq_sound hl.1.1.1
+  rw [hU]
+  refine lamHead_sound hO hTW hGT hRsp (contractVals_ok hO hRsp hTW InterpsOk.typed headV_arrow _)
+    (contractTys_ok hO hRsp hTW InterpsOk.typed _) 8 [] _ bs _ d.ps d.b T bs 0 v hl hT
+    ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self tyAgree_nil hV hB (fun x U w hx hw ha E => ?_)
+    (by rw [eval]; simpa only [fevalA, capture] using hv)
+  obtain ⟨hm, T0, hT0, rfl⟩ := ibVarTy_sideCtx hx
+  rw [erase_erase] at ha ⊢
+  obtain ⟨T1, hT1, hc⟩ := hc x hm
+  rw [hT0] at hT1; cases hT1
+  obtain ⟨w', hw', ht⟩ := inTys_typed h hbs hT0
+  rw [hw] at hw'; cases hw'
+  rw [has_type_sameClosed hTW ((Bool.or_eq_true _ _ ▸ hc).resolve_left (by simp [ha])) bs E] at ht
+  exact hTW.true_detC _ (by simp [Question.IsExt]) ht
+
 /-- The lambda of a definition of `namedTyOk` has a closure in every solution of `R`, which Inox gives
 the type of the definition. -/
 theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
@@ -182,7 +224,7 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
       ∀ E, O.has_type R.program (.Env [] E) v (.FunctionType d.Ts d.U) = true := by
   simp only [namedTyOk, Bool.and_eq_true] at hd
   obtain ⟨⟨hs, hE⟩, hd⟩ := hd
-  let : ByResults := ⟨false, []⟩
+  let : ByResults := ⟨false, [], []⟩
   obtain ⟨v, m, hv, ht⟩ := side_value hO hRsp hTW h hbs noCond_holds (fun on => by cases on) hs
   replace hv : ∀ n, feval noGraph O R.program n (.Env [] bs) (.Lambda d.ps d.b) = .Ok v := fun n => by
     simpa only [fevalA] using hv
@@ -191,13 +233,6 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
   refine ⟨v, hv, fun E => ?_⟩
   split at hd
   · next htot =>
-    simp only [Bool.and_eq_true] at hd
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h6⟩, h7⟩ := hd
-    have hE' := hE
-    simp only [erase, Ty.FunctionType.injEq] at hE'
-    obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
-    refine typed_lam_of hO hTW ht (named_need hO hTW h hbs h7 (hv 0)) h1 hE'.1 hE'.2 h2 h3 (.inr h4)
-      (fun qa hqa ys hyt => ?_) E
     have hs' := hs
     simp only [sideTy, Bool.and_eq_true] at hs'
     obtain ⟨-, hs'⟩ := hs'
@@ -207,8 +242,20 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
     next T hT =>
     simp only [Bool.and_eq_true] at hs'
     rw [instL_lamGtU fun on => by cases on] at hT hs'
-    exact named_total_with hO hRsp hTW htot h hbs (sideTy_vars hs) h6 hT
-      (Inox.Lowered.tyEq_eq _ _ _ hs'.1) hs'.2 (hv 0) hyt hqa
+    have hT' := Inox.Lowered.tyEq_eq _ _ _ hs'.1
+    rcases Bool.or_eq_true _ _ ▸ hd with hd | hd
+    rotate_left
+    · have hv' := named_head hO hRsp hTW h hbs hd (sideTy_vars hs) hT hs'.2 (hv 0) E
+      rw [hT'] at hv'
+      exact hTW.detC _ _ hv'
+    simp only [Bool.and_eq_true] at hd
+    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h6⟩, h7⟩ := hd
+    have hE' := hE
+    simp only [erase, Ty.FunctionType.injEq] at hE'
+    obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
+    refine typed_lam_of hO hTW ht (named_need hO hTW h hbs h7 (hv 0)) h1 hE'.1 hE'.2 h2 h3 (.inr h4)
+      (fun qa hqa ys hyt => ?_) E
+    exact named_total_with hO hRsp hTW htot h hbs (sideTy_vars hs) h6 hT hT' hs'.2 (hv 0) hyt hqa
   · next hpart =>
     exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
@@ -263,7 +310,7 @@ theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
         simp [zipBinds, lookup_var],
       fun n => by
         rw [← hv n]
-        exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false, []⟩ _ _ _ _ (by
+        exact (Inox.FLocal.feval_local (side_agree hbs (@sideTy_vars ⟨false, [], []⟩ _ _ _ _ (by
           simp only [namedTyOk, Bool.and_eq_true] at hty; exact hty.1.1)) _) n).symm⟩
   refine ⟨n, ?_⟩
   show ftruth noGraph O R.program n _ _ = _
@@ -275,7 +322,14 @@ theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
   exact (lookup_append_fresh hbs (lookup_zipBinds_not hzx)).symm
 
 theorem namedCheck_interps (R : InputRead) (is : List Interpretation) (d : NamedLam) :
-    namedCheck { R with interps := is } d = namedCheck R d := rfl
+    namedCheck { R with interps := is } d = namedCheck R d := by
+  have h : namedHead { R with interps := is } d = namedHead R d := by
+    have h1 : appTy { R with interps := is } = appTy R := by funext T; cases T <;> rfl
+    simp only [namedHead, h1, contractVals_interps, contractTys_interps, lamHead_interps]
+    rfl
+  unfold namedCheck namedTyOk
+  rw [h]
+  rfl
 
 theorem namedsCheck_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (R : InputRead),
     namedsCheck { R with interps := is } ds = namedsCheck R ds

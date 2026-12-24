@@ -615,6 +615,7 @@ def _root_.Inox.Rules.LamCode.FailsIn [FunTyping] (Q : Id → List Value → Pro
     (P : Program) (D : List Data) (S : List Sig) (q : LamCode) (M : SmtModel) : Prop :=
   __smtx_model_eval M q.guard = SmtValue.Boolean true →
     ∃ vars, q.EnvOk D M [] vars ∧ ∀ c C xs s, LamHead D S q c C xs s → s.prop = false →
+      (∃ f, HasV D f C ∧ trV D f = __smtx_model_eval M q.code) ∧
       ∀ f ws, HasV D f C → trV D f = __smtx_model_eval M q.code →
         List.Forall₂ (fun u p => HasV D u p.2) ws xs → Q s.name ws → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
         ((∃ n a, SRes G O P n s (f :: ws) a) ↔
@@ -623,6 +624,17 @@ def _root_.Inox.Rules.LamCode.FailsIn [FunTyping] (Q : Id → List Value → Pro
 section Lam
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+
+/-- Where the body of the lambda of `q` has a value, the application of its code does. -/
+theorem valuesOn_of_failsIn {q : LamCode} {M : SmtModel} {Q : Id → List Value → Prop}
+    (h : q.FailsIn Q G O P D S M) :
+    q.ValuesOn (!·.prop) (Q (sigOf q.eq).name) G O P D S M := fun hg => by
+  obtain ⟨vars, hE, h⟩ := h hg
+  refine ⟨vars, hE, fun c C xs s hh hs => ?_⟩
+  obtain ⟨⟨f, hf, hfc⟩, h⟩ := h c C xs s hh (by simpa using hs)
+  refine ⟨f, hf, hfc, fun ws hws hQ => ?_⟩
+  obtain ⟨ws', bs, hw', hiff⟩ := h f ws hf hfc hws (hh.name ▸ hQ)
+  exact ⟨ws', bs, hw', fun n v hv => hiff.mpr ⟨n, v, hv⟩⟩
 
 /-- The term of the failure of the body of the lambda of `q`, with the terms of its constants in
 place, is false exactly where the application of the code has a value. -/
@@ -641,7 +653,7 @@ theorem lamCode_failsIn [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk
     (hnb : noBinder ft = true) :
     FalseIff M (substSmt (q.subst D us) ft) (∃ n a, SRes G O P n s (f :: ws) a) := by
   obtain ⟨vars, hE, hf0⟩ := hq hg
-  obtain ⟨ws', bs, hw', hiff⟩ := hf0 c C xs s hh hp f ws hf hfc hxs hQ
+  obtain ⟨ws', bs, hw', hiff⟩ := (hf0 c C xs s hh hp).2 f ws hf hfc hxs hQ
   obtain ⟨M', hwf', hC', hV', hsub⟩ :=
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hEb := envTy_bounds hE.ty hw'.ty hw'.bind
@@ -1017,6 +1029,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     (hcs : Inox.Subst.ConstsOk G cs vars)
     (hcode : __smtx_model_eval M q.code = .Numeral j) :
     ∀ c C xs s, LamHead (dataOf r) (sigsR r) q c C xs s → s.prop = false →
+      (∃ f, HasV (dataOf r) f C ∧ trV (dataOf r) f = __smtx_model_eval M q.code) ∧
       ∀ f ws, HasV (dataOf r) f C → trV (dataOf r) f = __smtx_model_eval M q.code →
         List.Forall₂ (fun u p => HasV (dataOf r) u p.2) ws xs → CodeArgs O R L all s.name ws → ∃ ws' bs, ArgsAs (dataOf r) xs ws ws' bs ∧
         ((∃ n a, SRes G O (linkProgram R r L0) n s (f :: ws) a) ↔
@@ -1032,10 +1045,11 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     rcases List.mem_cons.mp hb1 with rfl | hb1
     · exact runTo_refl
     · exact runTo_of_simpBodiesRev hO hL.steps hb1
-  intro c0 C0 xs' s hh hsp f vs' hf hfc hvs hQ
+  intro c0 C0 xs' s hh hsp
   have hpe := hh.params.symm.trans hpar
   simp only [List.cons.injEq, Prod.mk.injEq] at hpe
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hpe
+  refine ⟨⟨.IntV j, trivial, hcode.symm⟩, fun f vs' hf hfc hvs hQ => ?_⟩
   obtain ⟨i, rfl⟩ := hasV_int hf
   obtain rfl : i = j := by
     have := hfc.trans hcode
@@ -1262,6 +1276,23 @@ facts. -/
 def scriptTerms (r : TermSteps) : List SmtTerm :=
   distinctSubterms ((extend r.base r.fresh ++ r.facts).map __eo_to_smt)
 
+/-- The failures of the applications by `ps` in the script `r` to a constant that nothing defines, neither a
+step nor the base clauses: the model may choose it as an argument where the function value isn't of a type
+(`Inox.Certify.witsOf`), so that the clauses say where the application fails also if the script doesn't, as
+for functions that are total. -/
+def choiceFails (r : TermSteps) (ps : List (Sig × Sig)) : List SmtTerm :=
+  let steps := addClauseNames {} (r.fresh.map (·.const))
+  let base := addClauseNames {} r.base
+  let free : SmtTerm → Bool
+    | .UConst _ .Bool => false
+    | .UConst n _ => !steps.contains n && !base.contains n
+    | _ => false
+  (scriptTerms r).flatMap fun t =>
+    let us := smtArgs t
+    if us.tail.any free then
+      ps.filterMap fun p => if t = callT (dataOf r) p.2 us then some (callT (dataOf r) p.1 us) else none
+    else []
+
 /-- The functions of the query that no equation defines and that the link lowers from the input, with
 their bodies, where the graph of the link model doesn't answer their calls (`Link.answers`) and the
 bodies check no refinements of their results. -/
@@ -1280,12 +1311,12 @@ equation of the query or by the link (`freeFailBodies`). -/
       (totalCall (totalFns (sigsR r) R L) fun _ _ => none))
     (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
 
-/-- The applications of codes that the script `r` says the failures of, and those of the codes `zs`
+/-- The applications of codes that the script `r` says the failures of, or that are of `choiceFails`, and those of the codes `zs`
 to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
 def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) (zs : List SmtTerm) : List AppTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
-    failTerms (dataOf r) V ps zs (scriptTerms r)
+    failTerms (dataOf r) V ps zs (scriptTerms r ++ choiceFails r ps)
 
 /-- The equalities of `ts` with a term of `zs` as a side, each as a clause that says that it implies the
 equality with its sides the other way around: `lamClauses` has the code of the lambda on the right, and
@@ -1404,7 +1435,8 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall R r L) (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r) ++
+        (codeFailCall R r L) (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
+        (scriptTerms r ++ choiceFails r ps) ++
       (flipClauses (run.map (·.code)) (scriptTerms r) ++
         argClauses (run.map (·.code)) (scriptTerms r))
 

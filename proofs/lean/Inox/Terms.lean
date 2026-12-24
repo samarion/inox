@@ -1221,6 +1221,10 @@ structure FnHints where
   /-- functions of the input that the certificate doesn't have, but the bodies of its functions
   call, with names that the script has no function of and their sorts (`Link.withCalls`) -/
   calls : List (SmtEval.native_String × SmtType) := []
+  /-- the symbols of the script that stand for the lambdas in the bodies of lambdas of the input that
+  the certificate doesn't have the bodies of, as nothing applies them: variables of the query too
+  (`madeClauses`) -/
+  inner : List String := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -2581,12 +2585,26 @@ def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
       | none => false
     | _ => false
 
+/-- The constants that the steps `sts` define as another constant, where a guard holds or always, each with
+the other: the solver names a lambda without variables from outside it so, by its representative. -/
+def constDefs (sts : List Step) : List (Term × Term) :=
+  sts.filterMap fun
+    | .define c x | .defineGuarded c _ x | .defineGuardedR c _ x =>
+      if (asConst (__eo_to_smt x)).isSome then some (c, x) else none
+    | _ => none
+
 /-- The clauses `(or true (= l l))` of the variables `l` of the lambdas of `r` that no base clause mentions
 and no step defines: those of the lambdas that the solver makes, which the link gives the values of
-their bodies where the input has them (`Inox.Joined.InputRead.addMade`). They hold in every model. -/
-def madeClauses (r : TermSteps) : List Term :=
+their bodies where the input has them (`Inox.Joined.InputRead.addMade`), and those in the bodies of
+lambdas (`FnHints.inner`), or the constants that the steps define these as (`constDefs`). They hold in every
+model. -/
+def madeClauses (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
   let baseNames := addClauseNames {} r.base
-  let vars := r.lambdas.filterMap fun e => e.args.head?.filter fun l => match asConst (__eo_to_smt l) with
+  let defs := constDefs r.fresh
+  let inner := if fns.inner.isEmpty then [] else (namedTerms checked fns.inner).filterMap fun
+    | (_, .Apply (.Apply (.UOp .eq) l) _) => some ((defs.lookup l).getD l)
+    | _ => none
+  let vars := (r.lambdas.filterMap (·.args.head?) ++ inner).filter fun l => match asConst (__eo_to_smt l) with
     | some (s, _) => !baseNames.contains s && mentionsNone r.fresh l
     | none => false
   vars.eraseDups.map fun l =>
@@ -3678,7 +3696,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
         | some (s, _) => sks.contains s
         | none => false
       let cxEqs := namedVars checked fns r
-      { r with assums, query := query ++ cxEqs ++ r.splits ++ madeClauses r,
+      { r with assums, query := query ++ cxEqs ++ r.splits ++ madeClauses checked fns r,
                base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,
@@ -3764,7 +3782,7 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
         | some (s, _) => sks.contains s
         | none => false
       let cxEqs := namedVars checked fns r
-      { r with assums, query := query ++ cxEqs ++ r.splits ++ madeClauses r,
+      { r with assums, query := query ++ cxEqs ++ r.splits ++ madeClauses checked fns r,
                base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,

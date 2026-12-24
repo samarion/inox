@@ -234,6 +234,7 @@ theorem sameW_per (on : ByResults.on) (hW : Worlds Ws A O P) {T : Ty} {a b : Val
       | tr l hl h1 h2 =>
         exact per_of_both (hW.runs w)
           (LeafOks.ok (O := W) (Ws := (· = W)) (A := A) rfl (hl.mono fun _ e => e ▸ w))
+          (LeafOks.symm (O := W) (Ws := (· = W)) (A := A) rfl (hl.mono fun _ e => e ▸ w))
           (fun {Ts xs} hx => by
             have := hl.1
             have hx : TCVLA A P Ts xs := tcvla_iff.2 ((tcvla_iff.1 hx).imp fun _ _ => hW.ask on w)

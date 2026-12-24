@@ -295,16 +295,18 @@ theorem set_dist {T t : Ty} {xs : List Value} (h : TCV O P (.SetType T) (.SetV t
   obtain ⟨_, _, e, -, -, d⟩ := tcva_set h
   cases e; exact d
 
-/-- The elements of sets, whose types are first-order where the classes go by results. -/
+/-- The elements of sets, at a type of `perTy` where the classes go by results. -/
 theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
     ∃ t xs, v = .SetV t xs ∧ (∀ x ∈ xs, CVal O P T x) ∧ storedOk T t xs = true ∧
-      (ByResults.on → FoTy P T) := by
+      (ByResults.on → perTy P (.SetType T) = true) := by
   obtain ⟨t, xs, rfl, hx, ho⟩ := tcv_set h.1
-  have hfo : ByResults.on → FoTy P T := fun on => by
-    have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on)).2.1
-    simpa only [foTy] using h
-  exact ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => perT_self_fo (hfo on) (hx x hm)⟩, ho, hfo⟩
+  refine ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => ?_⟩, ho, fun on => (h.2 on).1⟩
+  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+  · obtain ⟨-, -, _, _, _, _, e, -, hs⟩ := (perT_set hf).1 (h.2 on)
+    cases e
+    obtain ⟨_, _, h⟩ := hs.1 x hm
+    exact perT_left h
+  · exact perT_self_fo (by simpa only [foTy] using hf) (hx x hm)
 
 /-- The entries of maps, at a type of `perTy` where the classes go by results. -/
 theorem val_map {K V : Ty} {v : Value} (h : CVal O P (.MapType K V) v) :
@@ -577,7 +579,7 @@ omit br in
 include hO hTW in
 theorem has_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
     {xs : List Value} (hx : TCVL O P Ts xs) {a : Value} (ha : Has O P f xs a) : TCV O P U a :=
-  (has_val (br := ⟨false, []⟩) hO hTW ⟨hf, fun h => by cases h⟩ ⟨hx, fun h => by cases h⟩ ha).1
+  (has_val (br := ⟨false, [], []⟩) hO hTW ⟨hf, fun h => by cases h⟩ ⟨hx, fun h => by cases h⟩ ha).1
 
 omit br [KeepsAdmitted O P] in
 theorem relTs_trq {l : Leaf} : ∀ {Ts : List Ty} {xs ys : List Value}, TCVL O P Ts xs → TCVL O P Ts ys →

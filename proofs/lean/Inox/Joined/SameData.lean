@@ -245,7 +245,7 @@ theorem sameTy_of_sameG {qa : Question → Bool} (hqa : O.ConsistentC qa)
       · exact .fo hf
       · have hF : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
         exact .map hF (.inr (cmpTy_of_cmpK hc)) hf
-          (fun _ _ _ _ hA hx κ => cls_of_distinct hO hF hx hA.choose_spec κ) (.inl h)
+          (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hF hx hA.choose_spec κ) (.inl h)
   · exact h.step.mono id id fun _ h => Or.inr h
 
 /-- Types of `sameTy` are of `SameTy` with any answers that agree with determination, where the

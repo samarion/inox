@@ -39,12 +39,12 @@ open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 /-- The definition `d` extends `R` by arguments where two expressions of the input differ: `f` and
 `g` have function values of parameters `Ts`, of `inTy`, and results `U`, of `extIn` (`sideTy`), which
 have values at every argument where functions are total (`sideTotal`, or since the classes go by
-results); the variables `ws` are distinct, one for each parameter, and fresh. The function values exist
+results and the functions of the type are total); the variables `ws` are distinct, one for each parameter, and fresh. The function values exist
 under the condition of `DiffDef.guard`. -/
 def diffTyCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   let c := d.guard R.ctors
   sideTy R c d.f (.FunctionType d.Ts d.U) && sideTy R c d.g (.FunctionType d.Ts d.U) &&
-  (!R.total || ByResults.on || sideTotal R c d.f d.Ts d.U && sideTotal R c d.g d.Ts d.U) &&
+  (!R.total || ByResults.on && !ByResults.looseT (.FunctionType d.Ts d.U) || sideTotal R c d.f d.Ts d.U && sideTotal R c d.g d.Ts d.U) &&
   d.Ts.all (inTy R.program) &&
   extIn R.program d.U &&
   tyEq 100 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
@@ -174,10 +174,12 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
       · rw [ext_symm hO hTW hEC hE (.fn (argsIn_of hO hTW (fun on => (hR on).told) hTs)
           (extIn_of hO hTW (fun on => (hR on).told) hU)) hfT hgT he] at hxy; cases hxy
   · have hyt := vals_of_inTy hO hTW (fun on => (hR on).told) hTs hys
-    by_cases on : ByResults.on
-    · have hP : TotalFns R.program := by simp [InputRead.program, ht, TotalFns]
-      exact ⟨val_total on hP hfT hyt, val_total on hP hgT hyt⟩
-    simp only [ht, on, Bool.not_true, Bool.or_false, Bool.false_or, Bool.and_eq_true] at htot
+    by_cases hon : ByResults.on = true ∧ ByResults.looseT (.FunctionType d.Ts d.U) = false
+    · obtain ⟨on, hl⟩ := hon
+      have hP : TotalFns R.program := by simp [InputRead.program, ht, TotalFns]
+      exact ⟨val_total on hP hl hfT hyt, val_total on hP hl hgT hyt⟩
+    simp only [ht, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at htot
+    replace htot := htot.resolve_left hon
     have hyb := (Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs [] bs hys)
     exact ⟨side_total hO hTW ht hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
       side_total hO hTW ht hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩

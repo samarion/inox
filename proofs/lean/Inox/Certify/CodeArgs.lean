@@ -120,6 +120,17 @@ def witValues (R : InputRead) (r : TermSteps) (L : Link) (ps : List (Sig × Sig)
       else []
     | _, _ => []
 
+/-- The lambdas of `lamCodeFailsOf` whose applications fail exactly where their bodies do at the
+arguments of `CodeArgs`, but aren't shown to at all values of the types of the parameters. -/
+def lamCodeFailsAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List LamCode :=
+  (lamCodeFailsOf false R r L).filter fun q =>
+    !(lamCodeFailOkB true R r { L with ur := [] } q.guard q.eq &&
+      lamCodeFailOkB true R r (L.withRefs R r) q.guard q.eq)
+
+theorem lamCodeFailsAt_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps)
+    (L : Link) : lamCodeFailsAt { R with interps := is } r L = lamCodeFailsAt R r L := by
+  simp only [lamCodeFailsAt, lamCodeFailsOf_interps, lamCodeFailOkB_interps, withRefs_interps]
+
 /-- The lambdas of `lamFailsOf` whose applications fail exactly where their bodies do at the arguments
 of `CodeArgs`, but aren't shown to at all values of the types of the parameters. -/
 def lamFailsAt (R : InputRead) (r : TermSteps) (L : Link) : List LamCode :=
@@ -149,9 +160,7 @@ def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
       (codeFailCall R r L) (fun p As u us =>
-        codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] ((lamCodeFailsOf false R r L).filter fun q =>
-        !(lamCodeFailOkB true R r { L with ur := [] } q.guard q.eq &&
-          lamCodeFailOkB true R r (L.withRefs R r) q.guard q.eq)) (scriptTerms r) ++
+        codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] (lamCodeFailsAt R r L) (scriptTerms r) ++
     appFailClauses (dataOf r) (sigsR r) V (codeFailCall R r L)
       (fun q => codeArgsAt R r L V gs (lamDisp L q))
       (lamFailsAt R r L)
@@ -167,7 +176,7 @@ theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpreta
   have h3 : ∀ V ps, headRefs { R with interps := is } r L V ps = headRefs R r L V ps := fun _ _ => rfl
   have h4 : ∀ p As u us, appConds { R with interps := is } r L p As u us = appConds R r L p As u us :=
     fun _ _ _ _ => rfl
-  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsOf_interps, codeFailCall_interps, lamCodeFailOkB_interps, withRefs_interps,
+  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
     linkVals_interps, lamFailsAt_interps]
 
 section

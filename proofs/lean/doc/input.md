@@ -1142,6 +1142,23 @@ The integers of the function values are a parameter of the bridge (`FunCodes`):
 any coding that gives the equivalent values one integer. By default the code of
 a function value (`funCode`) is the integer of its class.
 
+### Classes by results ([`Joined/PerClass.lean`](../Inox/Joined/PerClass.lean))
+
+An input with total functions (`--assume-checked`) that compares functions that take functions needs
+coarser classes: `certifyTotal` puts function values that have related results at related arguments in one
+class (`PerT`). At the types without refinements that the relation speaks of, the function values of the
+semantics are those related to themselves (`ResTold`).
+
+A function value of a type with refined parameters needn't terminate outside of the refinements, and its code
+is at the type without them. So whether functions are total is said for each type (`FnSpec.tot`):
+
+- `ByResults.looses` lists the types without refinements of the function values that needn't terminate, which
+  are those of the input (`InputRead.loosePats`). Two such values are the same where neither has a result, or
+  both have related ones.
+- The semantics tells the values of the types that are made of none of these (`tightTy`, `perS_tight`).
+- At one of these types with first-order parameters and results, every function value is related to itself, as
+  evaluation gives one result at most (`perS_looseFo`).
+
 ### The oracle of the semantics ([`Intended.lean`](../Inox/Intended.lean))
 
 The theorems hold of any oracle with `Oracle.Sound`, `Oracle.Respects` and
@@ -1313,6 +1330,11 @@ differ.
   at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
   They differ where the solver found the lambdas to differ, which is what the
   facts about the solver's lambda need.
+- A lambda that another passes on, such as `λx. x` in `λg. g(λx. x)`, and that
+  nothing applies has no body in the certificate, but the body of the other
+  mentions its name. The query names it in such a clause too, and the
+  constraint has the lambda that the body of the input has in its place
+  (`innerTemplateLams`).
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
@@ -2125,9 +2147,9 @@ any parameters and result. So the intended models know what `f` is of the applic
 An application of the code of a lambda has a value where the body does, whether the lambda is one of the
 input or a function creates it and returns it. The checker finds the applications of these that have
 values (`lamValues`, [`Rules/LamValues.lean`](../Inox/Rules/LamValues.lean)). For the function `h` that
-applies codes, it needs only that direction (`LamCode.Answers`), which holds of the lambdas in the
-bodies of functions too (`failsIn_answers`,
-[`Certify/CodeValues.lean`](../Inox/Certify/CodeValues.lean)).
+applies codes, it needs only that direction (`LamCode.ValuesOn`), which holds of the lambdas in the
+bodies of functions too (`valuesOn_of_failsIn`,
+[`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
 
 Where Inox compares two functions that differ, it also asks whether they agree at the witness, with a
 Boolean constant that no other clause mentions: `d` in `d = (h x w = h y w)`. The reader makes it a
@@ -2180,7 +2202,7 @@ Predicates of strings, bit-vectors, reals and rounding modes, and those that cal
 functions, themselves or through definitions, have a Boolean value where their expressions have values of
 their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A
 predicate may also apply the function values of the variables, and those that calls and applications
-return, as in `f(x)(y)`, since Inox types them (`typeH`). A term is
+return, as in `f(x)(y)`, since Inox types them (`typeH`), and pass them and lambdas to functions. A term is
 then of a refinement by such a predicate unless the negation of the predicate is true of the term
 (`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
 that say so (`typsX`, `typsX_hold`,
@@ -2219,7 +2241,8 @@ terminate. Those of a lambda of integers and Booleans do where the checker finds
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,
 [`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
-values of calls and of captured function values, apply them, and pass them to functions (`typedHead`,
+values of calls and of captured function values, apply them, and pass them and lambdas to functions
+(`typedHead`, `lamHead`,
 [`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
