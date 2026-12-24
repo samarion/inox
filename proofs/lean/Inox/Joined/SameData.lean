@@ -347,7 +347,7 @@ theorem open_knD : ∀ (T : Ty), knD (pCs P) (pSs P) T = true → OpenTcv O P T
     simp only [knD, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨⟨hK, -⟩, h⟩
     · exact kn_open hO hTW _ h
-    · exact openTcv_map hO hTW hK (open_knD V h)
+    · exact openTcv_map hO hTW hK.1 (open_knD V h)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h

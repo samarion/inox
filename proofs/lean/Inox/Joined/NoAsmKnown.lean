@@ -187,7 +187,7 @@ theorem knOkAt_free (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) : ∀ (T : 
   | .PiType _ _, hk, hf, _ | .SigmaType _ _, hk, hf, _ | .RefinementType _ _ _, hk, hf, _ =>
     fun tenv E => by
     simp only [Kn, knTy, Bool.and_eq_true] at hk
-    exact knOkAt_fo hO hk.1 hf tenv E
+    exact knOkAt_fo hO hk.1.1 hf tenv E
 termination_by T => sizeOf T
 
 end Free
@@ -679,7 +679,7 @@ theorem knOk_map {K V : Ty} (hK : keyTy K = true) (hV : KnOk O P V) :
 
 /-- Maps of keys of `keyTy` are the same alike with any answers that agree with determination where
 their values are. -/
-theorem sameOk_map {K V : Ty} (hK : keyTy K = true) (hV : SameOk O P V) :
+theorem sameOk_map {K V : Ty} (hK : keyTy K = true) (hck : FoKeys P (.MapType K V)) (hV : SameOk O P V) :
     SameOk O P (.MapType K V) := by
   intro qa qa' hqa hqa' n a b ha hb na nb h
   by_cases hn : 0 < n
@@ -697,8 +697,9 @@ theorem sameOk_map {K V : Ty} (hK : keyTy K = true) (hV : SameOk O P V) :
           rcases List.mem_append.mp hx with hx | hx
           · exact tcv_valTy (hl k0 w0 hx).1
           · exact tcv_valTy (hl' k0 w0 hx).1
-        rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa) hn hF hk] at h
-        rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa') hn hF hk]
+        have hki := FoKeys.keysInf hck hok.1
+        rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa) hn hF (FoKeys.mapK hck) hki hk] at h
+        rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa') hn hF (FoKeys.mapK hck) hki hk]
         simp only [noAsmV, Bool.and_eq_true, noAsmMap_iff] at na nb
         have look : ∀ {zs : List MapEntry} {z : Value} (c : Int),
             (∀ k w, MapEntry.MapEntry k w ∈ zs → TCV O P V w ∧ noAsmV (Sf P) w = true) →
@@ -762,10 +763,10 @@ theorem knR_ok [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v 
       all_goals exact ok_false fun _ => rfl
   | .MapType K V, hk => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
-    rcases hk with hk | ⟨⟨⟨hK, -⟩, -⟩, hV⟩
+    rcases hk with hk | ⟨⟨⟨⟨hK, hck⟩, -⟩, -⟩, hV⟩
     · exact knOk_sameOk hO hA _ hk
     · have hVo := knR_ok hO hA V hV
-      exact ⟨knOk_map hO hK hVo.1, sameOk_map hO hK hVo.2⟩
+      exact ⟨knOk_map hO hK hVo.1, sameOk_map hO hK hck hVo.2⟩
   | .IntegerType, hk | .BooleanType, hk | .UnitType, hk | .CharType, hk | .RealType, hk
   | .StringType, hk | .BVType _ _, hk | .FPType _ _, hk | .RoundingModeType, hk
   | .TypeParameter _, hk | .SetType _, hk | .BagType _, hk
