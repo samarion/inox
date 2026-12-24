@@ -1698,8 +1698,25 @@ keys of the kind that are pairwise not equal: the comparison of the maps of the 
 equivalence. -/
 def KeyMaps (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) : Prop :=
-  ∀ kk t u, S.keyTy (fun i T => T = T0 i) kk t → S.keyTy (fun i T => T = T0 i) kk u →
+  ∀ kk, Fo S kk → ∀ t u, S.keyTy (fun i T => T = T0 i) kk t → S.keyTy (fun i T => T = T0 i) kk u →
     sameCount Ps Ps t u ∧ (keysInf Ps t = true ∨ KeyBound O Ps (Dom (Rel O P N R E T0 S kk)) t)
+
+theorem KeyBound.mono {O : Oracle} {Ps : Program} {K K' : Value → Prop} {t : Ty} (hK : ∀ x, K' x → K x)
+    (h : KeyBound O Ps K t) : KeyBound O Ps K' t := by
+  cases Ps
+  obtain ⟨n, hc, hb⟩ := h
+  exact ⟨n, hc, fun L hL => hb L fun x hx => hK x (hL x hx)⟩
+
+/-- `KeyMaps` for fewer keys of the kinds without functions, and for another signature with the same types of
+keys. -/
+theorem KeyMaps.mono {O : Oracle} {Ps P P' : Program} {N : Names} {R R' : Nat → Value → Value → Prop}
+    {E E' : Nat → Value → Value → Bool} {T0 T0' : Nat → Ty} {S S' : Sig}
+    (h : KeyMaps O Ps P N R E T0 S) (hfo : ∀ k, Fo S' k → Fo S k)
+    (hk : ∀ k t, S'.keyTy (fun i T => T = T0' i) k t → S.keyTy (fun i T => T = T0 i) k t)
+    (hD : ∀ k, Fo S' k → ∀ v, Dom (Rel O P' N R' E' T0' S' k) v → Dom (Rel O P N R E T0 S k) v) :
+    KeyMaps O Ps P' N R' E' T0' S' := fun k hk' t u ht hu =>
+  let ⟨h1, h2⟩ := h k (hfo k hk') t u (hk _ _ ht) (hk _ _ hu)
+  ⟨h1, h2.imp_right (.mono (hD k hk'))⟩
 
 open Classical in
 /-- What the theorems assume of the program `Ps` of the input and of the encoded program `P`,

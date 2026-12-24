@@ -401,7 +401,7 @@ theorem leafV_prim {c : Inox.Prim.PrimC} {v : Value} (h : c.has v = true) : Leaf
 open Classical in
 /-- `fo_same`, for values of a size below `n`. -/
 theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S))
+    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S)) (hKM : KeyMaps O Ps P N R E T0 S)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool}
     (hA : S.fo A)
@@ -410,7 +410,7 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
     ∀ (n : Nat) {k : Kind}, FK S A k → ∀ {a b : Value}, sizeOf a < n → sizeOf b < n →
       Dom (Rel O P N R E T0 S k) a → Dom (Rel O P N R E T0 S k) b → ∀ d, 0 < d →
         same_upto_with O qa Ps d a b = veq O Ps a b := by
-  have key := fun {k} (hk : FK S A k) => rel_keyEq (P := P) (N := N) (T0 := T0) hO hR hq cS pS hA hk.1 hk.2
+  have key := fun {k} (hk : FK S A k) => rel_keyEq (P := P) (N := N) (T0 := T0) hO hR hq hKM cS pS hA hk.1 hk.2
   intro n
   induction n with
   | zero => intro _ _ _ _ h; omega
@@ -666,7 +666,7 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
   have hO := hB.sound
   have tot : ∀ {k : Kind}, FK S A k → ∀ {a a' b b' : Value}, Rel O P N R E T0 S k a a' →
       Rel O P N R E T0 S k b b' → ∃ r, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r :=
-    fun hk _ _ _ _ ha hb => ⟨_, ((rel_keyEq hO hB.keyS hB.quot hB.ctorS hB.pctorS hA hk.1 hk.2).eq
+    fun hk _ _ _ _ ha hb => ⟨_, ((rel_keyEq hO hB.keyS hB.quot hB.keyMaps hB.ctorS hB.pctorS hA hk.1 hk.2).eq
       _ _ ⟨_, ha⟩ ⟨_, hb⟩).ev⟩
   intro n
   induction n with
@@ -848,7 +848,7 @@ theorem stage_same (hO : O.Sound)
       fun i hi a b ⟨_, h1⟩ ⟨_, h2⟩ d hd => (ih i hi _ _ _ _ h1 h2).1 d hd
     have ha' : Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S (κ i) a a' := ha
     have hb' : Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S (κ i) b b' := hb
-    exact ⟨fun d hd => fo_same_size hO (ok n).keyS (ok n).quot cS pS hA elS (sizeOf a + sizeOf b + 1)
+    exact ⟨fun d hd => fo_same_size hO (ok n).keyS (ok n).quot (ok n).keyMaps cS pS hA elS (sizeOf a + sizeOf b + 1)
         (hfo i hi) (by omega) (by omega) ⟨_, ha'⟩ ⟨_, hb'⟩ d hd,
       fo_sameUp_size (ok n) (fun i hi a a' b b' h1 h2 => (ih i hi _ _ _ _ h1 h2).2) elS hA
         (sizeOf a + sizeOf b + 1) (hfo i hi) (by omega) (by omega) ha' hb'⟩

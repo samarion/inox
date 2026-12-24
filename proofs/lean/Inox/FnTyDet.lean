@@ -617,7 +617,9 @@ theorem elems_same {κ : Nat → Kind}
     | succ n ih =>
       intro i hi a b ha hb d hd
       exact fo_same_size hB.sound (key n) (hB.quot.mono fun _ _ _ _ h =>
-        rel_lift hB.sound hB.names hB.bags (fun _ _ _ h => ⟨n, h⟩) hB.keyS hB.key h) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
+        rel_lift hB.sound hB.names hB.bags (fun _ _ _ h => ⟨n, h⟩) hB.keyS hB.key h)
+        (hB.keyMaps.mono (fun _ h => h) (fun _ _ h => h) fun _ _ _ ⟨v', h⟩ =>
+          ⟨v', rel_lift hB.sound hB.names hB.bags (fun _ _ _ h => ⟨n, h⟩) hB.keyS hB.key h⟩) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
         (by omega) (by omega) ha hb d hd
   intro i hi a b ⟨a', n, ha⟩ ⟨b', m, hb⟩ d hd
   obtain ⟨h1, h2⟩ := same n m i a b ⟨_, ha⟩ ⟨_, hb⟩

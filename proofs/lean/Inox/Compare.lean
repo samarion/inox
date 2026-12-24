@@ -88,7 +88,8 @@ theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | map _ _ hk hn hm hkk ihk ihv =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [erase]
-    exact map_alike hB.toBaseCore ihk ihv hk (enc hn) (enc hm) (hB.keyAt _ _ _ _ hkk _ _ hT)
+    exact map_alike hB.toBaseCore ihk ihv hk (enc hn) (enc hm)
+      (by rw [Inox.Bridge.resolve_empty hO, erase_erase]; exact hB.keyAt _ _ _ _ hkk _ _ hT)
   | tupleNil =>
     rw [encTy, encTys, hO.resolve, hO.resolve tys']
     simp only [hO.resolve_all, erase, erase_all]
