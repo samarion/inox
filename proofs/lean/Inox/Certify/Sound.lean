@@ -14,6 +14,7 @@ public import Inox.Joined.CollDistinct
 public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
+public import Inox.BagInput.MergeCalls
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -360,7 +361,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     split at h
     · next hbags =>
       simp only [Bool.and_eq_true] at hbags
-      obtain ⟨⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩, hun⟩ := hbags
+      obtain ⟨⟨⟨hbags, hcc⟩, hty'⟩, hsig⟩ := hbags
       exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW R0.program) (hAA _) hbags hcc hty' is hit.1
         (fun hit' _ =>
           have h : (linkedWhy 0 _ checked r Re).isSome = true := by simpa using h
@@ -370,8 +371,9 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
             (sigsFitB_ok hsig)
           linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes' h (Nat.zero_le _) _ hit'
             (keepsAdmitted_of_lists hO hTW hLL (hAA _).listed hG hcl (Inox.BagInput.interpsPure_encoded _ _ _))
-            _ (callsTyped_untold (R := { Re with interps := Inox.BagInput.encodedInterps certificate R0 Re })
-              hun _)) vs hs
+            _ (Inox.BagInput.MergeTyped.callsTyped_merges hO (hTW Re.program).toAnswered
+              (by simp only [Inox.BagInput.MergeTyped.mergesOnlyCheck, Bool.and_eq_true] at hty'; exact hty'.2) _))
+        vs hs
     · simp at h
   · simp at h
 

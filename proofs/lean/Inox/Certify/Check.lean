@@ -400,7 +400,8 @@ def untold (R : InputRead) : Bool := !R.total || R.unintTys.isEmpty
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
-uninterpreted functions (`Inox.BagInput.encodedInterps`). `Re` assumes the contracts of its functions
+uninterpreted functions (`Inox.BagInput.encodedInterps`): merges of maps, whose results hold no
+functions and are of their types at all arguments (`InputRead.CallsTyped`). `Re` assumes the contracts of its functions
 that encode those of `R0` (`Inox.BagInput.keepContract`), which hold where those of `R0` do. -/
 def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
@@ -411,7 +412,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
-        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && untold Re then
+        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) then
       (linkedWhy 0 encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
