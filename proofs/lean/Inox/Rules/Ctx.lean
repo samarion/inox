@@ -3,6 +3,7 @@ module
 
 public import Inox.Rules.Model
 public import Inox.Justified
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -74,8 +74,8 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
   hSr : S = sigsR r
   hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
     ∃ n v, feval G O P n env q = .Ok v
-  hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e
-  hEB : ∀ e ∈ funEqs r, EqBody G P D S e
+  hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e
+  hEB : ∀ e ∈ funEqs r, EqBody G O P D S e
   halls : AllsOk G O P D S Γ env (pathsOf r).alls
   hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
@@ -155,7 +155,7 @@ end FactRule
 calls and the variables agree with a solution, and that the rule `R` is about, satisfies the base
 clauses of the certificate, given that the facts that `R` doesn't cover hold in the intended models
 that it is about. -/
-theorem no_agreeing_model_of_rules {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem no_agreeing_model_of_rules {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     (C : RulesCtx G O P D S Γ env r Rf) (R : FactRule G O P D S Γ env r Rf)
     (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ R.Good M) R.covers

@@ -357,10 +357,10 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (elemCode C i)) = true then erase (elemCode C i)
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.and_false, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -429,10 +429,10 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (elemCode C i)) = true then erase (elemCode C i)
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.and_false, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -550,7 +550,7 @@ theorem tyClosed_enc {C : Coverage} {Re : InputRead} {G : List Inst} (hG : Insts
   exact fun h => hwb ts ha h.1 h.2
 
 /-- **`VarKeeps` for the oracle of the encoded input, where `encPlainB` checks the types of the
-coverage**, `O` admits every closure and lists the lambdas of the encoded program, its primitive
+coverage**, `O` admits the closures that check and lists the lambdas of the encoded program, its primitive
 types are of `HasTyOk`, and the equality of the datatype of the bags of the encoder evaluates at
 the types of `encOk`. -/
 theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}

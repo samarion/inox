@@ -39,7 +39,7 @@ abbrev CovSame (O : Oracle) (C : Coverage) (R0 Re : InputRead) (t : Ty) (k : Kin
 /-- The values of the sorts of `D` that `sameInstCheck` accepts are the same where their encodings are, with the same
 answers, where functions may take values of the sorts `Y`, and this holds of the sorts of `I`. -/
 theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -89,7 +89,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hs : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
-  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc
+  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have ownd : ∀ i ∈ C.own, OwnedC (varOracle O C R0 Re Ls) Re.program C.names
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
@@ -105,7 +105,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
   have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the types of functions, with the derivations of their types
   obtain ⟨X, hX⟩ : ∃ X : Ty → Kind → Prop, X = Owns (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls)
@@ -204,7 +204,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- **The sorts that functions may take are as `SortsArg` says**, where `argSortsCheck` holds. -/
 theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)

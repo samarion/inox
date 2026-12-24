@@ -2,10 +2,11 @@
 module
 
 public import Inox.Joined.Admissible
-public import Inox.DeclaredErase
 public import Inox.Joined.FreeVars
 public import Inox.QEquiv
 public import Inox.MonoWith
+public import Inox.DeclaredErase
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,7 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -593,8 +593,7 @@ class EvalAdmits (A : Ask) (P : Program) : Prop where
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
     CtxBound Γ vs (.Lambda ps b) → CtxVA A P Γ vs → TyAgree σ tys →
-    A (.FunctionType
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs)) →
     LamsAt A P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
@@ -624,10 +623,10 @@ theorem LamsOk.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : L
     (hag : TyAgree σ tys) (hT : TysInv A P σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) :
     ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)) := by
   rcases hT with hall | hT
-  · exact ⟨.inl hall, hall _ _⟩
+  · exact ⟨.inl hall, .inl (hall _ _)⟩
   · exact h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- `LamsAt` at a lambda. -/
@@ -639,7 +638,7 @@ theorem LamsAt.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ Δ
     (hag : TyAgree σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) (hR : RootAt Γ0 vs0 Δ vs (.Lambda ps b)) :
     ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)) :=
   h Δ ps b hm U hU hag vs hB hV hR
 
@@ -708,7 +707,7 @@ macro "kid_ok" : tactic => `(tactic|
 
 /-- An expression whose evaluation comes to lambdas of `Q` alone is of `Q`, if `Q` has all else. -/
 theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {Q : Parts}
-    (hc : ∀ g, Q.call g = true) (hct : ∀ c, Q.ctor c = true) (hp : Q.prop = true) :
+    (hc : ∀ g, Q.call g = true) (hct : ∀ c, Q.ctor c = true) (hp : Q.prop = true) (hu : Q.unint = true) :
     ∀ (s : Nat) (e : Expr), sizeOf e < s → ∀ Γ,
       (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → Q.lam Δ ps b = true) →
       partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true
@@ -716,7 +715,7 @@ theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
   | s + 1, e, hs, Γ, h => by
     have ih : ∀ (e : Expr), sizeOf e < s → ∀ Γ,
         (∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → Q.lam Δ ps b = true) →
-        partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true := partsOk_of_lams hc hct hp s
+        partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true := partsOk_of_lams hc hct hp hu s
     have ihL : ∀ es : List Expr, sizeOf es < s → (∀ a ∈ es, a ∈ valKids e) →
         partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true := fun es hes hk =>
       partsOkL_iff.2 fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) Γ
@@ -738,10 +737,10 @@ theorem partsOk_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ : L
       refine ⟨ih a (by omega) Γ fun Δ ps b hm => h Δ ps b (.letA hm), ?_⟩
       split
       · exact ih c (by omega) _ fun Δ ps b hm => h Δ ps b (.letV ‹_› hm)
-      · rfl
+      · rw [hu]; rfl
     all_goals
       simp at hs
-      simp only [partsOk, hc, hct, hp, Bool.and_eq_true, true_and]
+      simp only [partsOk, hc, hct, hp, hu, Bool.and_eq_true, true_and]
       try (repeat' apply And.intro)
       all_goals first
         | kid_ok
@@ -1587,7 +1586,7 @@ theorem lamsAt_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : L
     (LamsAt A P GT σ r.ctx r.tys r.vs1 Γ e ∧ LamsAt A P GT σ r.ctx r.tys r.vs2 Γ e) ↔
       partsOk (leafParts (some (askLeaf A P rel)) GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
   refine ⟨fun h => ?_, fun h => ⟨fun Δ ps b hm => ?_, fun Δ ps b hm => ?_⟩⟩
-  · refine partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl _ e (Nat.lt_succ_self _) Γ
+  · refine partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ e (Nat.lt_succ_self _) Γ
       fun Δ ps b hm => leafParts_lam.2 fun L hL => ?_
     cases hL
     exact ⟨h.1.lam hm, h.2.lam hm⟩
@@ -1683,8 +1682,8 @@ any others that agree with determination. -/
 class KeepsAdmitted (O : Oracle) (P : Program) : Prop extends AdmitsCaptured (.admitted O P) O P where
   /-- lists of equivalent values are of distinct elements alike -/
   distinct : DistinctEv O P
-  /-- the oracle admits each closure that type checks -/
-  checked : AskChecked (.admitted O P) O P
+  /-- the oracle admits each closure of a pure body that type checks -/
+  pure : AdmitsPure O P
   admits : EvalAdmits (.admitted O P) P
   /-- equivalent values are admitted alike -/
   ev : AskEv (.admitted O P)
@@ -1726,7 +1725,7 @@ theorem eval_with_tcva [EvalAdmits A P] (hO : O.Sound) (qa : Question → Bool)
 /-- Nothing is asked of the closures that evaluation makes. -/
 theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
     LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ _ =>
-  ⟨.inl fun _ _ => trivial, trivial⟩
+  ⟨.inl fun _ _ => trivial, .inl trivial⟩
 
 instance : EvalAdmits (.none O) P where
   apply _ _ _ _ _ _ := lamsOk_none.root (.inl fun _ _ => trivial)

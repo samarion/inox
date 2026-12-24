@@ -2,12 +2,14 @@
 module
 
 public import Inox.Joined.AlwaysValued
-public import Inox.Joined.LamsPure
 public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.LamHasType
 public import Inox.Joined.LamInstances
 public import Inox.Joined.BodyVal
 public import Inox.Joined.CallArgs
+public import Inox.Joined.LamsPure
+public import Inox.Joined.UnintInstances
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,10 +18,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Expressions that call uninterpreted functions, under total functions
@@ -396,8 +396,8 @@ def tyAll (f : Expr → Option Ty) : List Expr → Option (List Ty)
 `σ`, where `valued` finds that it has a
 value and the semantics admits the closures that it makes (`lamsPure`). -/
 def typeV (R : InputRead) (σ Γ : List (Id × Ty)) (e : Expr) : Option Ty :=
-  let GT := gtOf R.funs R.ctors R.sorts e
-  if (fvE e).all (fun x => (ibVarTy Γ x).isSome) && valued R.funs R.ctors R.sorts GT 200 σ [] Γ e &&
+  let GT := R.stepGt e
+  if (fvE e).all (fun x => (ibVarTy Γ x).isSome) && valued R.funs R.ctors R.sorts GT 200 σ {} Γ e &&
       lamsPure R.ctors R.sorts GT σ Γ e then
     tcE R.ctors R.sorts GT σ Γ e
   else none
@@ -410,7 +410,8 @@ def unintTy (R : InputRead) (f : Id) (As : List Ty) : Option Ty :=
     | some (_, _, T) => match fnParts T with
       | some (ps, U, _) =>
         if ebeqs (param_types ps) As && ebeqs (erase_all As) As &&
-            As.all (fun T => totalTy R.ctors R.sorts T) && HasTyOk R.sorts U then some (erase U) else none
+            As.all (fun T => totalTy R.ctors R.sorts T) && HasTyOk R.sorts U &&
+            eqCovB R.program (erase U) then some (erase U) else none
       | none => none
     | none => none
   else none
@@ -489,7 +490,7 @@ theorem tcvl_erased {P : Program} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O
       exact .cons (by rw [hT T (.head _)]; exact h) (tcvl_erased hs fun U hU => hT U (.tail _ hU))
 
 /-- An expression of `typeV` has a value, of its type. -/
-theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     {tys : List TypeBinding} (hag : TyAgree σ tys) (hTys : TysOk R.program σ tys) {vs : List Binding}
     (h : typeV R σ Γ e = some T) (hE : EnvT O R.program Γ vs) :
     ∃ v, (∃ m, eval O R.program true m (.Env tys vs) e = .Ok v) ∧ TCV O R.program T v ∧
@@ -501,8 +502,8 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ 
   · cases h
   next hc =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨v, hv, hT⟩ := valued_sound (evalOk_of_sound hO) (gtOf_ok R.program e) 200 hag (.inr hTys) [] Γ e vs hc.1.2
-    (KeepsAdmitted.lamsOk hO (gtOf_ok R.program e) hc.2)
+  obtain ⟨v, hv, hT⟩ := valued_sound (A := .admitted O R.program) (evalOk_of_sound hO) (stepGt_sub hO hTW e) 200 hag (.inr hTys) {} Γ e vs hc.1.2
+    (KeepsAdmitted.lamsOk_sub hO (stepGt_sub hO hTW e) hc.2)
     (fun x U a hx ha => by
       obtain ⟨b, hb, ht⟩ := hE x U hx
       rw [ha] at hb; cases hb; exact ht)
@@ -511,7 +512,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ 
       obtain ⟨U, hU⟩ := Option.isSome_iff_exists.mp hs
       obtain ⟨b, hb, -⟩ := hE x U hU
       exact ⟨fun _ => ⟨b, hb⟩, fun _ => hs⟩)
-    (fun _ _ _ hf => by simp at hf)
+    knownV_nil
   exact ⟨v, hv, hT T h, tcE_erased' h⟩
 
 theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) :
@@ -554,7 +555,7 @@ theorem unint_tcv (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hT
   next hks =>
   cases h
   simp only [Bool.and_eq_true] at hks
-  obtain ⟨⟨⟨hps, her⟩, hok⟩, hU⟩ := hks
+  obtain ⟨⟨⟨⟨hps, her⟩, hok⟩, hU⟩, hUq⟩ := hks
   have her := fun T hT => erased_mem (ebeqs_sound her) (T := T) hT
   obtain rfl := ebeqs_sound hps
   have hc := List.find?_some hfd
@@ -562,6 +563,7 @@ theorem unint_tcv (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hT
   obtain ⟨rfl, rfl⟩ := hc
   have hmem := List.mem_of_find?_eq_some hfd
   obtain ⟨ps0, _, _, b0, hi0⟩ := hit.2.1 _ _ hmem
+  let _ : ByResults := ⟨false, []⟩
   obtain ⟨i, hl⟩ := lookup_interpretation_some hi0
   obtain ⟨hi, ps', _, _, b, rfl⟩ := lookup_interpretation_mem hl
   have ht := (hit.2.2 _ _ _ hmem [] ps' _ _ b hi rfl).2.1
@@ -570,7 +572,7 @@ theorem unint_tcv (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hT
     paramsTyped_of_tcv hO hTW ⟨_, rfl⟩ hvs her hok
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by
     rw [InputRead.program, htot]; rfl⟩ hparts ht hpt
-  refine ⟨n, a, ?_, tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hfields) hU
+  refine ⟨n, a, ?_, tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hfields) hU (eqCovB_ok hUq)
     (has_type_result hO hTW hparts ht hpt ha), erase_erase U⟩
   have hpos : ¬ n ≤ 0 := by
     intro h0
@@ -625,7 +627,7 @@ theorem tyAll_ok (hO : O.Sound) {P : Program} {env : Env} {g : Expr → Option T
     · cases h
 
 /-- An expression has a value, of the type of `typeU`. -/
-theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) : ∀ (n : Nat) {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     {tys : List TypeBinding} {vs : List Binding}, TyAgree σ tys → TysOk R.program σ tys → typeU R n σ Γ e = some T →
       EnvT O R.program Γ vs →
@@ -637,7 +639,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW
     have ihl := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag hTys h hE
     unfold typeU at h
     split at h
-    · next hv => cases h; exact typeV_ok hO hag hTys hv hE
+    · next hv => cases h; exact typeV_ok hO hTW hag hTys hv hE
     split at h
     · split at h
       · next U hU =>
@@ -678,10 +680,11 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW
           · next hn =>
             obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
             obtain ⟨bs, hbs⟩ := bind_all_ok' (hn.1.trans (tcvl_length hx))
-            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hag hTys h (envT_bind (tcvl_erased hx he) hbs)
+            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hTW hag hTys h (envT_bind (tcvl_erased hx he) hbs)
             refine ⟨w, ⟨max m k, ?_⟩, hw⟩
             have hl := lookup_bind_all [] hn.2 hbs
             rw [append_env_nil] at hl
+            let _ : ByResults := ⟨false, []⟩
             rw [parts_eval hp (up_list (evalOk_of_sound hO) (le_max_left m k) _ hm) (eval_vars_sem hl)
               (env' := .Env tys bs) rfl]
             exact eval_up (evalOk_of_sound hO) (le_max_right m k) hk
@@ -745,12 +748,15 @@ theorem tyAgree_tenvT : ∀ (tenv : List TypeBinding), TyAgree (tenvT tenv) tenv
         cases b
         rw [resolveT_tp_some hl, resolveT_tp_some (by simpa [lookup_type, hx] using hl)]
 
-/-- The types of the variables of a context, of those that `HasTyOk` accepts, where the type
-parameters stand for what `tenv` binds them to. -/
-def ctxT (ss : List ADTSort) (tenv : List TypeBinding) : List CVar → List (Id × Ty)
+/-- The types of the variables of a context, of those that `HasTyOk` accepts and whose data types
+have the typing of their equalities, where the type parameters stand for what `tenv` binds them
+to. -/
+def ctxT (P : Program) (tenv : List TypeBinding) : List CVar → List (Id × Ty)
   | [] => []
-  | c :: cs => if HasTyOk ss c.T then (c.x, erase (Intended.resolveT tenv c.T)) :: ctxT ss tenv cs
-    else (ctxT ss tenv cs).filter fun p => !decide (p.1 = c.x)
+  | c :: cs =>
+    if HasTyOk (pSs P) c.T && eqCovB P (erase (Intended.resolveT tenv c.T)) then
+      (c.x, erase (Intended.resolveT tenv c.T)) :: ctxT P tenv cs
+    else (ctxT P tenv cs).filter fun p => !decide (p.1 = c.x)
 
 theorem ibVarTy_filter {x y : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)},
     ibVarTy (Γ.filter fun p => !decide (p.1 = y)) x = some T → x ≠ y ∧ ibVarTy Γ x = some T
@@ -775,7 +781,7 @@ theorem ctxT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sou
     (hTW : O.TypingWF P) (hF : HasTyFields P) {D : List Data} {K : CMap}
     {tenv : List TypeBinding} (hE : HasTyEnv (pSs P) tenv) :
     ∀ {ctx : List CVar} {bs : List Binding}, CtxOk D O P K C CT M tenv ctx bs →
-      EnvT O P (ctxT (pSs P) tenv ctx) bs
+      EnvT O P (ctxT P tenv ctx) bs
   | [], [], _ => envT_nil
   | [], _ :: _, h | _ :: _, [], h => by simp [CtxOk] at h
   | u :: ctx, .Binding x v :: bs, ⟨hx, ⟨_, _, _, hT, _⟩, hr⟩ => by
@@ -784,7 +790,9 @@ theorem ctxT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sou
     unfold ctxT
     split
     · next hk =>
-      exact envT_cons ih _ (by rw [erase_erase]; exact tcv_of_has_type hO hTW hF hE hk hT.1)
+      simp only [Bool.and_eq_true] at hk
+      exact envT_cons ih _ (by
+        rw [erase_erase]; exact tcv_of_has_type hO hTW hF hE hk.1 (eqCovB_ok hk.2) hT.1)
     · intro y T hy
       obtain ⟨hne, hy⟩ := ibVarTy_filter hy
       simpa [lookup_var, hne] using ih y T hy
@@ -792,12 +800,12 @@ theorem ctxT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sou
 /-- The predicate `p` has a Boolean value, where the variables of `ctx` have values of their types. -/
 def boolT (R : InputRead) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr) : Bool :=
   tenvOk R.sorts 32 tenv && hasTyFieldsB R.program && tysDeclB R.sorts tenv &&
-    match typeU R 32 (tenvT tenv) (ctxT R.sorts tenv ctx) p with
+    match typeU R 32 (tenvT tenv) (ctxT R.program tenv ctx) p with
     | some .BooleanType => true
     | _ => false
 
 theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sound)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {D : List Data} {K : CMap} {tenv : List TypeBinding} {ctx : List CVar}
     {bs : List Binding} {p : Expr} (h : boolT R tenv ctx p = true)
     (hc : CtxOk D O R.program K C CT M tenv ctx bs) :
@@ -824,10 +832,19 @@ theorem typeU_interps (R : InputRead) (is : List Interpretation) (n : Nat) :
   | zero => funext σ Γ e; rfl
   | succ n ih => funext σ Γ e; simp only [typeU, ih, hV, hu]
 
+/-- `ctxT` doesn't read the interpretations. -/
+theorem ctxT_interps {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is is' : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} (tenv : List TypeBinding) :
+    ∀ ctx : List CVar, ctxT (.Program fs cs ss is fe ft) tenv ctx = ctxT (.Program fs cs ss is' fe ft) tenv ctx
+  | [] => rfl
+  | c :: ctx => by
+    rw [ctxT, ctxT, eqCovB_interps (is := is) (is' := is'), ctxT_interps (is := is) (is' := is') tenv ctx]
+    rfl
+
 theorem boolT_interps (R : InputRead) (is : List Interpretation) :
     boolT { R with interps := is } = boolT R := by
   funext tenv ctx p
-  simp only [boolT, typeU_interps]
+  simp only [boolT, typeU_interps, InputRead.program, ctxT_interps (is := is) (is' := R.interps)]
   rfl
 
 end Inox.Joined

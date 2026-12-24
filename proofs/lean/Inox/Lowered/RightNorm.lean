@@ -51,14 +51,6 @@ theorem nrms_eq_map : ∀ xs : List Value, nrms xs = xs.map nrm
   | [] => rfl
   | _ :: xs => by simp [nrms, nrms_eq_map xs]
 
-theorem mem_nrmE {a b : Value} : ∀ {es : List MapEntry}, MapEntry.MapEntry a b ∈ nrmE es →
-    ∃ a0 b0, MapEntry.MapEntry a0 b0 ∈ es ∧ a = nrm a0 ∧ b = nrm b0
-  | [], h => by simp [nrmE] at h
-  | .MapEntry a0 b0 :: es, h => by
-    rcases List.mem_cons.mp h with h | h
-    · cases h; exact ⟨a0, b0, .head _, rfl, rfl⟩
-    · obtain ⟨a1, b1, h, h1⟩ := mem_nrmE h; exact ⟨a1, b1, .tail _ h, h1⟩
-
 theorem mem_nrmEs {a b d : Value} {es : List MapEntry} : MapEntry.MapEntry a b ∈ nrmEs es d ↔
     a ∈ entryKeys es ∧ canonD (mget es d a) ≠ canonD d ∧ b = mget es d a := by
   simp only [nrmEs, List.mem_map, List.mem_filter, decide_eq_true_eq, MapEntry.MapEntry.injEq]

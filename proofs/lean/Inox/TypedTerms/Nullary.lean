@@ -2,6 +2,7 @@
 module
 
 public import Inox.TypedTerms.Steps
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -67,10 +67,6 @@ def litVal : SmtTerm → Option SmtValue
     | none => none
   | .Apply f a => appVal (litVal f) (litVal a)
   | _ => none
-
-theorem litVal_apply {f a : SmtTerm} (hf : Inox.Fresh.plainHead f = true) :
-    litVal (.Apply f a) = appVal (litVal f) (litVal a) := by
-  cases f <;> first | rfl | simp [Inox.Fresh.plainHead] at hf
 
 /-- The value that `litVal` gives is the value of the term in every model. -/
 theorem litVal_eval (M : SmtModel) (t : SmtTerm) {v : SmtValue} (h : litVal t = some v) :

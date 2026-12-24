@@ -3,6 +3,8 @@ module
 
 public import Inox.Joined.CallArgs
 public import Inox.Joined.LamRuns
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,8 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -41,7 +41,7 @@ open Inox.TypedTerms Inox.FMono
 
 /-- The signature of the link that the check accepts reads the applications, the uninterpreted
 functions, the kinds and the constructors as that of the link does. -/
-theorem accepted_sig_parts [FunTyping] (L : Link) (R : InputRead) (r : TermSteps) :
+theorem accepted_sig_parts [ByResults] [FunTyping] (L : Link) (R : InputRead) (r : TermSteps) :
     ((L.accepted R r).sig R).apps = (L.sig R).apps ∧
       ((L.accepted R r).sig R).unints = (L.sig R).unints ∧
       ((L.accepted R r).sig R).unintsT = (L.sig R).unintsT ∧
@@ -56,27 +56,13 @@ variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- The quantifiers of the assumptions of the input have a truth (`QD`), at the lowering of the
 link. -/
-def AssumesQD (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Prop :=
+def AssumesQD [ByResults] (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Prop :=
   ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (((L.accepted R r).sig R).at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
     ∀ (B : Int) (env env' : Env), EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).cmap
       (codesT O R.program (linkCd O R.program)) ((L.accepted R r).sig R).kinds (CodeTy O R L) B Γ
       env env' (linkCT O (linkCd O R.program) R L) →
       TyOk O Θ env → QD O R.program env p
-
-omit [FunTyping] in
-/-- Where a call of a function has a value in the semantics, it has it in the evaluator of the
-proofs. -/
-theorem fcall_of_call {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int} {f : Id}
-    {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : call O P true n f tps tenv vs = .Ok v) : fcall noGraph O P n f tps tenv vs = .Ok v := by
-  have h1 : fcall noGraph O P n f tps tenv vs =
-      call_with O (qaOf (asmC noGraph O P)) P true n f tps tenv vs :=
-    feq_call (fun _ env e => feval_eq_asmC O P (n - 1) env e) f tps tenv vs
-  rw [h1]
-  exact (Inox.AnswerMono.le_call_of (Int.le_refl n) (fun _ e env =>
-    Inox.AnswerMono.eval_mono hO (Inox.Complete.ansLe_good hD) (Int.le_refl _) e env) f tps tenv
-      vs).ok (by rw [call_with_answer']; exact h)
 
 omit [FunTyping] in
 /-- A tuple of the kind of `ks` has as many components. -/
@@ -87,7 +73,7 @@ theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : V
 
 /-- The graph of the link answers the applications of the code of the interpretation of an
 uninterpreted function of the link only where its calls halt. -/
-theorem codes_halt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem codes_halt [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {f c g : Id} (hc : L.υ.lookup f = some c)
     (hg : L.ψ.lookup f = some g) {ks : List LK} {k : LK}
     (hk : (L.sig R).apps g = some (ks, k)) :
@@ -111,13 +97,18 @@ theorem codes_halt (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
 
 /-- The graph of the link answers the applications of function values and the calls of
 uninterpreted functions only where those of the input halt. -/
-theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (hAsQ : AssumesQD G O R r L) :
+theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hL : LinkTruth O R r L G) (hAsQ : AssumesQD G O R r L) (hll : L.looseLets = false) :
     BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
-  own c s tps ks hk hs := link_noOwnEq (L.accepted R r) R c s tps ks hk
-    (Bool.or_eq_true_iff.mpr (.inl hs))
+  noSep := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, Link.withRefs, hL.noQuots]
+  noLoose := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hll
+  own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (link_clKinds (L.accepted R r) R)
+    (ownHalts_of_noOwn (link_noOwnEq (L.accepted R r) R
+      (by rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hL.noQuots))) codeTy_clo
   app g ks k hg w hw j B hj hB vs vs' hHas hvks := by
     obtain ⟨ha, -, -, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [ha] at hg
@@ -154,7 +145,7 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
     simp only [Link.sig] at hu
     split at hu
     · next h0 hn =>
-      obtain ⟨rfl, hθ⟩ := fkey_spec hn
+      obtain ⟨rfl, hθ⟩ := ukey_spec hn
       split at hu
       · next c0 g0 hc0 hg0 =>
         simp only [Option.some.injEq, Prod.mk.injEq] at hu
@@ -166,7 +157,7 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
         obtain ⟨gg, hgg, hq⟩ := hH vs vs' hHas hvks
         refine ⟨gg, hgg, fun q hq' => ?_⟩
         obtain ⟨n, hn⟩ := hq q hq'
-        rw [hθ, Option.getD_some] at hn
+        rw [show (L.θs.lookup h0).getD [] = θ from hθ] at hn
         exact ⟨n, hn⟩
       · cases hu
     · cases hu
@@ -182,7 +173,7 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
 
 /-- Where the lowering of the link lowers no assumption of a proposition, their quantifiers have a
 truth. -/
-theorem assumesQD_of (htot : R.total = false) (hp : R.propAsm = false) : AssumesQD G O R r L := by
+theorem assumesQD_of [ByResults] (htot : R.total = false) (hp : R.propAsm = false) : AssumesQD G O R r L := by
   intro Θ Γ p p' a a' k h
   have h1 := lowers_propAsm h (by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, LSig.at, htot]) ⟨p, a, rfl⟩
@@ -195,9 +186,9 @@ theorem assumesQD_of (htot : R.total = false) (hp : R.propAsm = false) : Assumes
 /-- Where the call of the query of the function `g` that a function `f` of the input is lowered to
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
-theorem def_call_back (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (htot : R.total = false) (hAsQ : AssumesQD G O R r L)
-    {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
+theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hL : LinkTruth O R r L G) (htot : R.total = false)
+    (hll : L.looseLets = false) (hAsQ : AssumesQD G O R r L) {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
     (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
     (hidl : ids.length = ks.length) {vs ws : List Value} {bs : List Binding}
@@ -234,7 +225,7 @@ theorem def_call_back (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
       fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
   have hpS : partialFns R.program = true := by simp [InputRead.program, partialFns, htot]
-  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hAsQ)
+  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hAsQ hll)
   have hl := Inox.Lowered.feval_list_vars (G := G) (O := O) (P := linkProgram R r L) (n := m)
     (env := .Env [] bs') (forall2_imp_mem (bind_lookups hnd hbs') fun x _ _ h => by
       simpa [env_vars] using h)

@@ -3,8 +3,8 @@ module
 
 public import Inox.Quotient.BagQuotient
 public import Inox.Quotient.Admits
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

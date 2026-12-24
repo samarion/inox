@@ -3,6 +3,7 @@ module
 
 public import Inox.Input
 public import Inox.BagInput.Typed
+public import Inox.ExactEq
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -40,31 +41,33 @@ open Inox.Semantics Inox.Encoded Inox.Input Inox.Joined
 /-! ## Constructors and sorts -/
 
 /-- The program of `R` has the constructor `c` of the sort `s`, with fields named as `fs`, of a sort
-with the invariant that `I` gives and without an equality (`Inox.Encoded.CtorIn`). -/
-def ctorIn (I : Id → Option Id) (R : InputRead) (c s : Id) (fs : List (Id × Kind)) : Bool :=
+with the invariant that `I` gives and the equality that `F` gives (`Inox.Encoded.CtorIn`). -/
+def ctorIn (I F : Id → Option Id) (R : InputRead) (c s : Id) (fs : List (Id × Kind)) : Bool :=
   match lookup_ctor R.ctors c, lookup_sort R.sorts s with
-  | .Ok (.Constructor c' s' params), .Ok (.Sort s'' _ inv none) =>
-    decide (inv = I s) && decide (c' = c) && decide (s' = s) && decide (s'' = s) &&
+  | .Ok (.Constructor c' s' params), .Ok (.Sort s'' _ inv q) =>
+    decide (inv = I s) && decide (q = F s) && decide (c' = c) && decide (s' = s) && decide (s'' = s) &&
       decide (paramNames params = fs.map Prod.fst)
   | _, _ => false
 
-theorem ctorIn_sound {I : Id → Option Id} {R : InputRead} {c s : Id} {fs : List (Id × Kind)}
-    (h : ctorIn I R c s fs = true) : CtorIn I c s fs R.program := by
+theorem ctorIn_sound {I F : Id → Option Id} {R : InputRead} {c s : Id} {fs : List (Id × Kind)}
+    (h : ctorIn I F R c s fs = true) : CtorIn I c s fs R.program F := by
   unfold ctorIn at h
   split at h
-  · next c' s' params s'' tps inv hc hs =>
+  · next c' s' params s'' tps inv q hc hs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hp⟩ := h
+    obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hp⟩ := h
     exact ⟨params, tps, hc, hp, hs⟩
   · cases h
 
-/-- Each constructor of the signature, with or without type parameters, is one of the program of
-`R` (`ctorIn`). -/
+/-- Each constructor of the signature is one of the program of `R` (`ctorIn`): those without type
+parameters of a sort with the equality of the signature (`CSig.eqs`), which the encoded program keeps
+with the sort, and those with type parameters of a sort without an equality. -/
 def ctorsIn (S : CSig) (R : InputRead) : Bool :=
-  S.ctors.all (fun (c, s, fs) => ctorIn S.sig.invs R c s fs) && S.pctors.all fun (c, s, fs) => ctorIn S.sig.invs R c s fs
+  S.ctors.all (fun (c, s, fs) => ctorIn S.sig.invs S.sig.eqs R c s fs) &&
+    S.pctors.all fun (c, s, fs) => ctorIn S.sig.invs (fun _ => none) R c s fs
 
 theorem ctors_of {S : CSig} {R : InputRead} (h : ctorsIn S R = true) :
-    ∀ c s fs, S.sig.ctors c = some (s, fs) → CtorIn S.sig.invs c s fs R.program := by
+    ∀ c s fs, S.sig.ctors c = some (s, fs) → CtorIn S.sig.invs c s fs R.program S.sig.eqs := by
   intro c s fs hc
   simp only [ctorsIn, Bool.and_eq_true] at h
   exact ctorIn_sound (List.all_eq_true.1 h.1 _ (mem_of_lookup hc))
@@ -81,12 +84,15 @@ functions; the other sorts may have fields of function types. -/
 def foOf (S : CSig) (s : Id) : Bool :=
   !S.allCtors.any (fun e => e.2.1 == s) || (foSorts S).contains s
 
-/-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`). -/
+/-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`),
+and the sorts with an equality (`CSig.eqs`) are of `foOf` (`quotFo_of`). -/
 def foCtors (S : CSig) : Bool :=
-  S.allCtors.all fun (_, s, fs) => !foOf S s ||
-    foKinds (foOf S) (fs.map Prod.snd) && elemsFos S.sig.foElem (fs.map Prod.snd)
+  (S.allCtors.all fun (_, s, fs) => !foOf S s ||
+    foKinds (foOf S) (fs.map Prod.snd) && elemsFos S.sig.foElem (fs.map Prod.snd)) &&
+  S.eqs.all fun (s, _) => foOf S s
 
 theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (foOf S) := by
+  replace h := ((Bool.and_eq_true _ _).mp h).1
   have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → foOf S s = true →
       foKinds (foOf S) (fs.map Prod.snd) = true ∧ elemsFos S.sig.foElem (fs.map Prod.snd) = true := by
     intro c s fs hmem hs
@@ -101,6 +107,14 @@ theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (foOf S) := by
 (`Inox.Encoded.Sig.ParamFo`). -/
 def paramFo (S : CSig) : Bool :=
   foKind (foOf S) S.sig.paramKind && S.sorts.all fun e => foOf S e.1
+/-- The sorts with an equality have no functions in them (`base_exists`). -/
+theorem quotFo_of {S : CSig} (h : foCtors S = true) : ∀ s, S.sig.eqs s ≠ none → Fo S.sig (.adt s) := by
+  intro s hs
+  cases hf : S.eqs.lookup s with
+  | none => exact absurd hf hs
+  | some f =>
+    have h2 := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp h).2 _ (mem_of_lookup hf)
+    exact ⟨foOf S, fo_of h, h2, by simp [elemsFo]⟩
 
 /-- The sorts without bags in them: those of no constructor of the signature, and those that
 `nbSorts` keeps. -/
@@ -540,7 +554,8 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
     | some (tparams, params, body, body'), some c =>
       funIn R0 f tparams params body && funIn Re f tparams params body' &&
         Inox.Local.tysGround tps && c.types.all fun (i, T) => resolvesTo (tparams.zip tps) T (T0 i)
-    | _, _ => false
+    | _, none => true
+    | none, _ => false
 
 /-- A key that is bound to a value at `f` is bound to `true` at `g` where it isn't bound to `false`. -/
 theorem lookup_true_of {f : Nat → Ty} {g : Nat → Bool} {a : Id} {V : Ty} : ∀ {xs : List Id} {is : List Nat},
@@ -611,16 +626,19 @@ def mergeOnlyCheck (S : CSig) (R : InputRead) : Bool :=
 
 /-- The functions that drop the keys of multiplicity 0 are two, other than the uninterpreted functions of the
 signature and of merges, which the checker interprets too, and they are at types without type parameters and
-refinements. -/
-def dropCheck (S : CSig) : Bool :=
+refinements, at which the equality of the encoded program of `R` holds only between equal values (`exactTy`), so
+that the tidy encodings of their bags are typed where they relate to typed bags (`dropTyped_exact`). -/
+def dropCheck (S : CSig) (R : InputRead) : Bool :=
   match S.drop with
   | none => true
   | some (w, d) => w != d && (match S.merge with | some (_, g) => g != w && g != d | none => true) &&
-    S.unint.all (fun u => u.1 != w && u.1 != d) && S.dropTys.all (fun T => closedTy T && tyEq (erase T) T)
+    S.unint.all (fun u => u.1 != w && u.1 != d) && S.dropTys.all (fun T => closedTy T && tyEq (erase T) T) &&
+    S.dropTys.all (fun T => Inox.Encoded.exactTy (.Program [] R.ctors R.sorts [] .NoFunctionEquality .TotalFunctions)
+      (R.sorts.length + 1) T)
 
 /-- What the checker takes of the functions that the encoder adds to the encoded program: the encoder's function of
 merges (`mergeOnlyCheck`) and the functions that drop the keys of multiplicity 0 (`dropCheck`). -/
-def mergeCheck (S : CSig) (R : InputRead) : Bool := mergeOnlyCheck S R && dropCheck S
+def mergeCheck (S : CSig) (R : InputRead) : Bool := mergeOnlyCheck S R && dropCheck S R
 
 /-- The interpretations of the uninterpreted function of merges as the merge, at the type arguments of
 the merges of maps (`CSig.mergeAt`), with the parameters of the encoder's function of merges. -/
@@ -740,6 +758,22 @@ theorem dropInterpsOf_tps {N : Inox.Bags.Names} {S : CSig} {g : Id} {us : List T
       exact ⟨T, e.2.1⟩
   · cases h
 
+/-- Where `dropCheck` holds and the signature drops keys of multiplicity 0, the types of elements where it does are
+exact in the program of `R`. -/
+theorem exact_of_drop {S : CSig} {R : InputRead} (hc : dropCheck S R = true) (hd : S.sig.drop.isSome = true)
+    {T : Ty} (hT : S.sig.dropTys T = true) : Inox.Encoded.exactTy R.program (R.sorts.length + 1) T = true := by
+  unfold InputRead.program
+  refine Inox.Encoded.exactTy_of_same (fs := []) (is := []) (e := .NoFunctionEquality) (f := .TotalFunctions) _ _ ?_
+  change (S.drop.map Prod.snd).isSome = true at hd
+  obtain ⟨⟨w, d'⟩, hS⟩ := Option.isSome_iff_exists.1 (by simpa using hd)
+  unfold dropCheck at hc
+  rw [hS] at hc
+  simp only [Bool.and_eq_true, List.all_eq_true] at hc
+  change S.dropTys.any (tyEq T) = true at hT
+  obtain ⟨T', hm, he⟩ := List.any_eq_true.1 hT
+  cases tyEq_eq he
+  exact hc.2 _ hm
+
 /-- Where `mergeCheck` holds, a program that has the interpretations that the checker adds interprets the
 functions that drop the keys of multiplicity 0 as `dropInterps` does, at the types of `CSig.dropTys`, which have
 no type parameters and no refinements: as `Base.drop` asks. -/
@@ -748,13 +782,13 @@ theorem drop_of_added {N : Inox.Bags.Names} {S : CSig} {R : InputRead} (hc : mer
     ∀ d, S.sig.drop = some d → ∃ walk, ∀ T, S.sig.dropTys T = true →
       Inox.Bags.HasDrop N walk d T R.program ∧ closedTy T = true ∧ erase T = T := by
   intro d hd
-  have hc : dropCheck S = true := (Bool.and_eq_true _ _ ▸ hc).2
+  have hc : dropCheck S R = true := (Bool.and_eq_true _ _ ▸ hc).2
   change S.drop.map Prod.snd = some d at hd
   obtain ⟨⟨w, d'⟩, hS, rfl⟩ := Option.map_eq_some_iff.1 hd
   unfold dropCheck at hc
   rw [hS] at hc
   simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true] at hc
-  obtain ⟨⟨⟨hwd, hg⟩, -⟩, hT⟩ := hc
+  obtain ⟨⟨⟨⟨hwd, hg⟩, -⟩, hT⟩, -⟩ := hc
   refine ⟨w, fun T hT' => ?_⟩
   change S.dropTys.any (tyEq T) = true at hT'
   obtain ⟨T', hm, he⟩ := List.any_eq_true.1 hT'

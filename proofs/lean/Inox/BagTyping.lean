@@ -2,8 +2,8 @@
 module
 
 public import Inox.Bags
-public import Inox.ContainsFunction
 public import Inox.FSound
+public import Inox.ContainsFunction
 import all Inox.Semantics
 
 @[expose] public section

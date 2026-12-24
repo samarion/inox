@@ -123,7 +123,9 @@ def bestK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool
     | .BooleanType => if Sub k .any then .bool else k
     | .RealType => if Sub k .any then .real else k
     | .StringType => if Sub k .any then .str else k
-    | .BVType s w => if Sub k .any then (if 0 < w then .bv s w else .prim) else k
+    | .BVType s w => if Sub k .any then
+        (if 0 < w then (match k with | .sbv _ => .sbv w | _ => .bv s w) else .prim)
+      else k
     | .CharType | .UnitType | .RoundingModeType | .FPType _ _ => if Sub k .any then .prim else k
     | .TupleType Ts => .tuple (List.zipWith (bestK atomH atomR atomC n tenv) Ts (k.comps Ts.length))
     | .SigmaType ps U => .tuple (List.zipWith (bestK atomH atomR atomC n tenv)

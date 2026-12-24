@@ -4,6 +4,7 @@ module
 public import Inox.Reached.Lambdas
 public import Inox.Reached.ReflCheck
 public import Inox.SelFold
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,7 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -399,7 +399,7 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let sub := (substituted r).filter fun q => ok q.2
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
-    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   { r0 := { r with equations := [] }
     inst0 := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts

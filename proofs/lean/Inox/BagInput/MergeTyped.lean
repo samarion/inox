@@ -1615,15 +1615,19 @@ variable (hO : O.Sound) {R : InputRead}
 include hO hK hV hs
 
 /-- The interpretation is a function value of the type of the function, as `FunTyped` asks. -/
-theorem funTyped_merge {x y m0 a0 b0 m a b : Id}
+theorem funTyped_merge (hadm : MergeAdm O R.program K V) {x y m0 a0 b0 m a b : Id}
     (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hxy : x ≠ y) (hxm : x ≠ m0) (hxa : x ≠ a0)
     (hxb : x ≠ b0) (hym : y ≠ m0) (hya : y ≠ a0) (hyb : y ≠ b0) (hma0 : m0 ≠ a0) (hmb0 : m0 ≠ b0)
     (hab0 : a0 ≠ b0) :
     FunTyped O R (mergeTy K V s x y m0 a0 b0)
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) := by
   refine ⟨?_, ?_⟩
-  · exact admissible_merge (fs := R.funs) (is := R.interps) hK.erase hV.erase hK.subst hV.subst
-      hK.fo hK.declared hV.declared hma hmb hab _
+  · have ea : admissible O R.program (O.lambdas R.program) (mergeTy K V s x y m0 a0 b0)
+        (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) = true :=
+      admissible_merge (fs := R.funs) (is := R.interps) hK.erase hV.erase hK.subst hV.subst
+        hK.fo hK.declared hV.declared hma hmb hab _
+    simp only [admitted, ea, erase_mergeTy hK.erase hV.erase, hadm m a b hma hmb hab, Bool.or_true,
+      Bool.and_true]
   rw [mergeTy_eq]
   refine ⟨⟨_, _, _, rfl, ?_⟩, ?_⟩
   · simp only [env_types, erase_mergeParams_all hO hK hV.toTyDet, erase_mergeParams hO hK hV.toTyDet]
@@ -2222,8 +2226,8 @@ def mergeValTy (wide : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) 
 
 /-- The type of the bound variable of the predicate that the check takes: the type of the keys, or,
 for keys of a primitive type or a type parameter, one of the same shape, or, where `skips`,
-quantifiers skip stuck instances, a primitive type or a type parameter, such as the type parameter of
-the declaration of the function of merges, which the type at type arguments leaves in the predicate. -/
+quantifiers skip stuck instances, a primitive type or a type parameter, whose values are stuck against
+the keys. -/
 def mergeBinderTy (skips : Bool) (s K : Ty) : Bool :=
   keyTy s && (subKey s K || skips) || tyBeq s K
 
@@ -2320,7 +2324,7 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} {wide : Ty → Bool}
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
   simp only [interpClosure_merge hK'.erase hV'.erase]
-  exact ⟨funTyped_merge hO hK' hV' hs' hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
+  exact ⟨funTyped_merge hO hK' hV' hs' (hadm _ _ hK hV) hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
     hO.det (det_has_type_merge hO hK' hV' hs' (hadm _ _ hK hV) hma hmb hab hxy hxm hxa hxb hym hya
       hyb hma0 hmb0 hab0)⟩
 

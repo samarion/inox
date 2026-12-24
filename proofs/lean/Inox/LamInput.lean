@@ -3,6 +3,8 @@ module
 
 public import Inox.Truth
 public import Inox.Joined
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,11 +13,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
-
 
 /-!
 # The outcomes of the bodies of lambdas
@@ -149,15 +148,6 @@ def inFun (fs : List FunDef) (f : Id) : Option Fn :=
   match lookup_fun fs f with
   | .Ok (.FunDef _ [] [q] _ _ (.Assume c a)) => some (q, c, a)
   | _ => none
-
-/-- The function `f` of the equations, if it has one integer parameter and its body is an
-assumption. -/
-def eqFun (eqs : List Equation) (f : Id) : Option Fn :=
-  match eqs.find? (fun e => (sigOf e).name == f) with
-  | some e => match (sigOf e).params, bodyOf e with
-    | [(q, .IntegerType)], .Assume c a => if e.refs.isEmpty then some (q, c, a) else none
-    | _, _ => none
-  | none => none
 
 section Outcomes
 variable {O : Oracle} {i : Int}
@@ -389,24 +379,6 @@ theorem inFun_spec {fs : List FunDef} {f q : Id} {c a : Expr}
   · next g q' pts r c' a' hl => cases h; exact ⟨g, pts, r, hl⟩
   · cases h
 
-theorem eqFun_spec {eqs : List Equation} {f q : Id} {c a : Expr}
-    (h : eqFun eqs f = some (q, c, a)) :
-    ∃ e ∈ eqs, (sigOf e).name = f ∧ (sigOf e).params = [(q, .IntegerType)] ∧
-      bodyOf e = .Assume c a ∧ e.refs = [] := by
-  unfold eqFun at h
-  split at h
-  · next e he =>
-    split at h
-    · next q' c' a' hps hb =>
-      split at h
-      · next hr =>
-        cases h
-        exact ⟨e, List.mem_of_find?_eq_some he, by simpa using List.find?_some he, hps, hb,
-          by simpa using hr⟩
-      · cases h
-    · cases h
-  · cases h
-
 /-- The bindings of `env` with `y` bound to the value of `L` at `i`. -/
 theorem lookups_bind {ev : Env} {env : List (Id × (Int × Int))}
     (hρ : ∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i)))
@@ -549,84 +521,6 @@ theorem eval_out (hO : O.Sound) {fs : List FunDef} {x1 x2 x3 x4 x5} :
 termination_by e => sizeOf e
 decreasing_by all_goals omega
 
-theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
-    (hB : ∀ e ∈ eqs, HasBodyW G P (sigOf e) (refsOf e) (bodyOf e)) :
-    ∀ (e : Expr) {env : List (Id × (Int × Int))} {ev : Env} {p : LP} {V : PV},
-      (∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) →
-      outOf (eqFun eqs) env e = some (p, V) →
-      (evalLP i p = true → ∀ fuel, ¬ fuel ≤ 0 →
-        feval G O P fuel ev e = .Ok (.IntV (evalPV i V))) ∧
-      (∀ fuel v, feval G O P fuel ev e = .Ok v → evalLP i p = true ∧ v = .IntV (evalPV i V))
-      := by
-  intro e env ev p V hρ h
-  rcases outOf_inv h with ⟨L, hl, rfl, rfl⟩ | ⟨y, v, b, L, he, hv, hb⟩ |
-    ⟨f, arg, L, q, c, a, W, rfl, hL', hf, hc, ha, rfl⟩ |
-    ⟨c, t, f, q, p1, V1, p2, V2, he, hq, ht, hf, rfl, rfl⟩
-  · refine ⟨fun _ fuel _ => feval_linE hρ e L hl, fun fuel v hv => ?_⟩
-    rw [feval_linE hρ e L hl] at hv
-    cases hv
-    exact ⟨rfl, rfl⟩
-  · have hlt : sizeOf b < sizeOf e := by subst he; simp
-    obtain ⟨h1, h2⟩ := feval_out hO hB b (lookups_bind hρ y L) hb
-    subst he
-    refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
-    · rw [fevalA, feval_linE hρ v L hv]; exact h1 hp fuel hf
-    · rw [fevalA, feval_linE hρ v L hv] at hw; exact h2 fuel w hw
-  · obtain ⟨ef, hef, hname, hps, hbody, hre⟩ := eqFun_spec hf
-    have hBe := hasBody_of_refs (hB ef hef) (refsOf_eq_nil hre)
-    rw [hbody] at hBe
-    have hcall : ∀ fuel, feval G O P fuel ev (.FunctionInvocation f [] [arg]) =
-        if fuel ≤ 0 then .OutOfFuel else
-          feval G O P (fuel - 1)
-            (.Env (bind_types [] [] (env_types ev)) [.Binding q (.IntV (at_ L i))])
-            (.Assume c a) := by
-      intro fuel
-      conv_lhs => rw [fevalA]
-      rw [feval_listA.eq_def]
-      simp only [feval_linE hρ arg L hL', feval_listA.eq_def]
-      by_cases hfu : fuel ≤ 0
-      · simp [hfu, fcall_zero hfu]
-      · rw [← hname, fcall_body hBe hfu, hps]
-        simp [hfu, bind_all]
-    refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
-    · rw [hcall, if_neg_eq hf, fevalA]
-      simp only [feval_boolA, feval_linP hO (lookups_one _ q L) c p hc, hp, dite_true]
-      exact feval_linE (lookups_one _ q L) a W ha
-    · rw [hcall] at hw
-      split at hw
-      · cases hw
-      rw [fevalA] at hw
-      simp only [feval_boolA, feval_linP hO (lookups_one _ q L) c p hc] at hw
-      split at hw
-      · next hp =>
-        rw [feval_linE (lookups_one _ q L) a W ha] at hw
-        cases hw
-        exact ⟨hp, rfl⟩
-      · cases hw
-  · have hlt1 : sizeOf t < sizeOf e := by subst he; simp; omega
-    have hlt2 : sizeOf f < sizeOf e := by subst he; simp
-    obtain ⟨t1, t2⟩ := feval_out hO hB t hρ ht
-    obtain ⟨f1, f2⟩ := feval_out hO hB f hρ hf
-    subst he
-    have hcq := fun fuel => feval_linP (G := G) (P := P) (fuel := fuel) hO hρ c q hq
-    refine ⟨fun hp fuel hfu => ?_, fun fuel w hw => ?_⟩
-    · rw [fevalA]
-      simp only [feval_boolA, hcq]
-      cases hqv : evalLP i q
-      · simp only [evalLP, evalPV, hqv, Bool.false_eq_true, ite_false, dite_false] at hp ⊢
-        exact f1 hp fuel hfu
-      · simp only [evalLP, evalPV, hqv, ite_true, dite_true] at hp ⊢
-        exact t1 hp fuel hfu
-    · rw [fevalA] at hw
-      simp only [feval_boolA, hcq] at hw
-      cases hqv : evalLP i q
-      · simp only [hqv, Bool.false_eq_true, dite_false] at hw
-        simpa [evalLP, evalPV, hqv] using f2 fuel w hw
-      · simp only [hqv, dite_true] at hw
-        simpa [evalLP, evalPV, hqv] using t2 fuel w hw
-termination_by e => sizeOf e
-decreasing_by all_goals omega
-
 end Outcomes
 
 /-! ## The input -/
@@ -637,17 +531,6 @@ def inputLams : List Expr → Option (Id × Expr × Id × Expr)
   | [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
       (.Lambda [.Param x2 .IntegerType] b2))] => some (x1, b1, x2, b2)
   | _ => none
-
-theorem inputLams_spec {qs : List Expr} {x1 x2 : Id} {b1 b2 : Expr}
-    (h : inputLams qs = some (x1, b1, x2, b2)) :
-    qs = [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
-      (.Lambda [.Param x2 .IntegerType] b2))] := by
-  unfold inputLams at h
-  split at h
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := h
-    rfl
-  · cases h
 
 theorem eht_int {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {vs : List Value} {x : Id}
     {T : Ty} (hT : erase T = .IntegerType)
@@ -694,24 +577,6 @@ theorem apply_lam {O : Oracle} {P : Program} {x : Id} {b : Expr} {bs : List Bind
   · simp [apply, hf]
   · simp [apply, hf, param_ids, bind_all, append_env]
 
-/-- A solution of an input whose only constraint is that two lambdas differ, whose bodies have
-outcomes, gives a point where one gives a value and the other doesn't, or both give different
-values. -/
-theorem input_differ {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
-    (hq : R.query = [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
-      (.Lambda [.Param x2 .IntegerType] b2))]) {D1 D2 : Out}
-    (_h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)
-    (_h2 : outOf (inFun R.funs) [(x2, (1, 0))] b2 = some D2) (vs : List Value)
-    (hsol : InputSolution O R vs) :
-    ∃ i, evalLP i D1.1 ≠ evalLP i D2.1 ∨
-      (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
-  obtain ⟨_, bs, _, hs⟩ := hsol
-  obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
-  replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
-    (fun _ hv => by first | exact feval_not_bool hv))
-  exfalso
-  simp [eval, eval_bool, hO.value_eq] at hn
-
 /-- The names of the query of an input whose two lambdas differ: the constants `y1` and `y2` of
 the lambdas, the variable `d` of whether their applications differ at `w`, the dispatch
 function `f`, and the lambdas `ya` and `yb` of its applications. -/
@@ -723,45 +588,6 @@ structure Shape where
   ya : Id
   yb : Id
   w : Id
-
-def queryShape : List Expr → Option Shape
-  | [.Not (.Equals (.Variable y1) (.Variable y2)),
-      .Equals (.Variable d) (.Not (.Equals (.FunctionInvocation f _ [.Variable ya, .Variable w])
-        (.FunctionInvocation f' _ [.Variable yb, .Variable w'])))] =>
-    if f' = f ∧ w' = w then some ⟨y1, y2, d, f, ya, yb, w⟩ else none
-  | _ => none
-
-theorem queryShape_spec {qs : List Expr} {s : Shape} (h : queryShape qs = some s) :
-    ∃ ta tb, qs = [.Not (.Equals (.Variable s.y1) (.Variable s.y2)),
-      .Equals (.Variable s.d) (.Not (.Equals (.FunctionInvocation s.f ta [.Variable s.ya,
-        .Variable s.w]) (.FunctionInvocation s.f tb [.Variable s.yb, .Variable s.w])))] := by
-  unfold queryShape at h
-  split at h
-  · split at h
-    · rename_i hfw
-      obtain ⟨rfl, rfl⟩ := hfw
-      simp only [Option.some.injEq] at h
-      subst h
-      exact ⟨_, _, rfl⟩
-    · cases h
-  · cases h
-
-/-- The variables of the query are the constants of the lambdas, the variable of whether their
-applications differ and the point. -/
-def varsShape (s : Shape) : List (Id × Ty) → Bool
-  | [(a, .IntegerType), (b, .IntegerType), (c, .BooleanType), (e, .IntegerType)] =>
-    decide (a = s.y1 ∧ b = s.y2 ∧ c = s.d ∧ e = s.w)
-  | _ => false
-
-theorem varsShape_spec {s : Shape} {Γ : List (Id × Ty)} (h : varsShape s Γ = true) :
-    Γ = [(s.y1, .IntegerType), (s.y2, .IntegerType), (s.d, .BooleanType),
-      (s.w, .IntegerType)] := by
-  unfold varsShape at h
-  split at h
-  · simp only [decide_eq_true_eq] at h
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := h
-    rfl
-  · cases h
 
 /-! ## The graph -/
 
@@ -782,15 +608,15 @@ def gfail (D1 D2 : Out) : List Value → Result Value
   | _ => .Stuck
 
 /-- The graph of the dispatch function `f`, and of the functions `fails` of failures. -/
-def graph (f : Id) (fails : List Id) (D1 D2 : Out) : Graph := fun n =>
-  if n = f then some (gdyn D1 D2)
-  else if n ∈ fails then some (gfail D1 D2) else none
+def graph (f : Id) (fails : List Id) (D1 D2 : Out) : Graph where
+  call n := if n = f then some (gdyn D1 D2)
+    else if n ∈ fails then some (gfail D1 D2) else none
+
+instance {f : Id} {fails : List Id} {D1 D2 : Out} : (graph f fails D1 D2).Unfolds :=
+  ⟨fun _ => rfl⟩
 
 /-- The code of the constant `y` of a lambda. -/
 def code (s : Shape) (y : Id) : Int := if y = s.y1 then 0 else 1
-
-theorem code_01 (s : Shape) (y : Id) : code s y = 0 ∨ code s y = 1 := by
-  unfold code; split <;> simp
 
 /-- The values of the variables of the query, where the lambdas differ at `i`, with `dv` the
 value of whether their applications differ. -/
@@ -799,10 +625,6 @@ def vals (i : Int) (dv : Bool) : List Value := [.IntV 0, .IntV 1, .BoolV dv, .In
 def binds (s : Shape) (i : Int) (dv : Bool) : List Binding :=
   [.Binding s.y1 (.IntV 0), .Binding s.y2 (.IntV 1), .Binding s.d (.BoolV dv),
     .Binding s.w (.IntV i)]
-
-theorem bind_vals (s : Shape) (i : Int) (dv : Bool) :
-    bind_all [s.y1, s.y2, s.d, s.w] (vals i dv) = .Ok (binds s i dv) := by
-  simp [bind_all, vals, binds]
 
 theorem lookups {s : Shape} (hnd : [s.y1, s.y2, s.d, s.w].Nodup) (i : Int) (dv : Bool) :
     lookup_var (binds s i dv) s.y1 = .Ok (.IntV 0) ∧
@@ -814,16 +636,6 @@ theorem lookups {s : Shape} (hnd : [s.y1, s.y2, s.d, s.w].Nodup) (i : Int) (dv :
   obtain ⟨⟨h12, h1d, h1w⟩, ⟨h2d, h2w⟩, hdw⟩ := hnd
   simp [binds, lookup_var, Ne.symm h12, Ne.symm h1d, Ne.symm h1w, Ne.symm h2d, Ne.symm h2w,
     Ne.symm hdw]
-
-theorem lookup_code {s : Shape} (hnd : [s.y1, s.y2, s.d, s.w].Nodup) (i : Int) (dv : Bool)
-    {y : Id} (hy : y ∈ [s.y1, s.y2]) : lookup_var (binds s i dv) y = .Ok (.IntV (code s y)) := by
-  have hl := lookups hnd i dv
-  have h12 : s.y2 ≠ s.y1 := by
-    intro h; simp [h] at hnd
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
-  rcases hy with rfl | rfl
-  · simp [code, hl.1]
-  · simp [code, h12, hl.2.1]
 
 theorem lookup_mem : ∀ (bs : List Binding) (x : Id) (v : Value), Binding.Binding x v ∈ bs →
     ∃ c, lookup_var bs x = .Ok c

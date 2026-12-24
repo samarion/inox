@@ -4,6 +4,7 @@ module
 public import Inox.Joined.Names
 public import Inox.Joined.PropLink
 public import Inox.Joined.ExtTypes
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -37,6 +37,8 @@ set_option linter.unusedSectionVars false
 def kindTy (R : InputRead) (L : Link) : LK → Ty
   | .fn h _ | .code h => (L.appTy R h).getD .UnitType
   | _ => .UnitType
-
+/-- The type at which the codes of the function values that the dispatcher `g` applies are
+taken: the type of its function values. -/
+def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
 
 end Inox.Joined

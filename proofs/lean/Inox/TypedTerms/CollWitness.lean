@@ -2,6 +2,7 @@
 module
 
 public import Inox.TypedTerms.MapWitness
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,10 +12,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The witnesses where collections aren't of their types
@@ -111,8 +110,8 @@ theorem choose_colls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : 
     exact ⟨M2, h4, h6, fun w' hw' => (List.mem_cons.mp hw').elim (fun h => h ▸ h7) (h5 w')⟩
 
 /-- The typings that the constants of `w` give hold in the models that take them. -/
-theorem collRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
-    {c : BuildSig} (hD : DataOk c.data) (hvals : ValsOk c.data M c.vals) (hcmp : CmpOk O Ps c.cmp)
+theorem collRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain) {c : BuildSig}
+    (hD : DataOk c.data) (hvals : ValsOk c.data M c.vals) (hcmp : CmpOk O Ps c.cmp)
     (hkey : KeyOk O Ps K C c.key) (hb : RecOk c.data O Ps K C CT M (build c 12)) {w : CollWit}
     (h : CollOk c.data O Ps K C CT M w) : GHold c.data O Ps K C CT M (collRefs c w) := by
   cases w with

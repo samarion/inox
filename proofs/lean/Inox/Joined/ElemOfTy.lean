@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ElemOnto
 public import Inox.Joined.LowTyped
 public import Inox.Joined.ParamTyping
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -79,20 +79,20 @@ theorem kA_ofTyE (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} {Q : Env → Prop
       exact ofTy_of_typed (vars := []) hO hTW h1 ((h3 _).symm.trans hv)
     cases T with
     | IntegerType | BooleanType | StringType | RealType | CharType | UnitType | RoundingModeType =>
-      exact hp (by simp [erase, tcvTy]) (by rw [hO.resolve]) (fun E' => by
+      exact hp (by simp [erase, tcvTyC]) (by rw [hO.resolve]) (fun E' => by
         rw [hO.has_type P E _ _ (by wf_leaf), hO.has_type P E' _ _ (by wf_leaf)])
     | BVType s w =>
       rw [hO.resolve] at hk
       simp only [kA] at hk
       split at hk
-      · next h => exact hp (by simpa [erase, tcvTy] using h) (by rw [hO.resolve]) (fun E' => by
+      · next h => exact hp (by simpa [erase, tcvTyC] using h) (by rw [hO.resolve]) (fun E' => by
         rw [hO.has_type P E _ _ (by wf_leaf), hO.has_type P E' _ _ (by wf_leaf)])
       · cases hk
     | FPType e s =>
       rw [hO.resolve] at hk
       simp only [kA] at hk
       split at hk
-      · next h => exact hp (by simpa [erase, tcvTy] using h) (by rw [hO.resolve]) (fun E' => by
+      · next h => exact hp (by simpa [erase, tcvTyC] using h) (by rw [hO.resolve]) (fun E' => by
         rw [hO.has_type P E _ _ (by wf_leaf), hO.has_type P E' _ _ (by wf_leaf)])
       · cases hk
     | TypeParameter a =>

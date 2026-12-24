@@ -3,8 +3,8 @@ module
 
 public import Inox.Lowered.KindDet
 public import Inox.Lowered.CollOps
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

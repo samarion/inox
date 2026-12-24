@@ -8,6 +8,7 @@ public import Inox.Joined.CollLow
 public import Inox.Joined.Down
 public import Inox.Joined.RepTyped
 public import Inox.Quotient.Ground
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,10 +17,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The lowering of inputs of the types of quotients
@@ -62,7 +61,7 @@ variable {G : Ty → Prop}
 
 /-- A construction is of the types of another of the same constructor whose fields are of the types
 of its fields. -/
-theorem ofTy_fields (hG : ClosedTys cs ss G) {c : Id} {tps : List Ty} {vs ws : List Value}
+theorem ofTy_fields (hG : ClosedUnder cs ss G) {c : Id} {tps : List Ty} {vs ws : List Value}
     (h : ∀ fs, ParamsIn G fs → OfTys cs ss fs vs → OfTys cs ss fs ws) :
     ∀ {T : Ty}, G (erase T) → OfTy cs ss T (.ADTV c tps vs) → OfTy cs ss T (.ADTV c tps ws)
   | T, hT, hv => by
@@ -77,7 +76,7 @@ theorem ofTy_fields (hG : ClosedTys cs ss G) {c : Id} {tps : List Ty} {vs ws : L
 termination_by T => sizeOf T
 
 /-- So is a tuple. -/
-theorem ofTy_components (hG : ClosedTys cs ss G) {vs ws : List Value}
+theorem ofTy_components (hG : ClosedUnder cs ss G) {vs ws : List Value}
     (h : ∀ fs, ParamsIn G fs → OfTys cs ss fs vs → OfTys cs ss fs ws) :
     ∀ {T : Ty}, G (erase T) → OfTy cs ss T (.TupleV vs) → OfTy cs ss T (.TupleV ws)
   | _, hT, .refine hv => .refine (ofTy_components hG h hT hv)
@@ -103,7 +102,7 @@ theorem repVE_eqPrim : ∀ {xs ys : List MapEntry}, RepVE rep xs ys →
 
 /-- A set is of the types of another whose elements are of the types of its elements, and that is
 the same where its elements are scalars. -/
-theorem ofTy_elemsR (hG : ClosedTys cs ss G) {B : Ty} {vs ws : List Value}
+theorem ofTy_elemsR (hG : ClosedUnder cs ss G) {B : Ty} {vs ws : List Value}
     (h : ∀ A, G (erase A) → (∀ v ∈ vs, OfTy cs ss A v) → ∀ w ∈ ws, OfTy cs ss A w)
     (he : (∀ w ∈ ws, eqPrim w = true) → ws = vs) :
     ∀ {T : Ty}, G (erase T) → OfTy cs ss T (.SetV B vs) → OfTy cs ss T (.SetV B ws)
@@ -114,7 +113,7 @@ theorem ofTy_elemsR (hG : ClosedTys cs ss G) {B : Ty} {vs ws : List Value}
       exact hn hw
 
 /-- So is a map. -/
-theorem ofTy_entriesR (hG : ClosedTys cs ss G) {B B' : Ty} {xs ys : List MapEntry} {d e : Value}
+theorem ofTy_entriesR (hG : ClosedUnder cs ss G) {B B' : Ty} {xs ys : List MapEntry} {d e : Value}
     (hk : ∀ A, G (erase A) → (∀ k w, MapEntry.MapEntry k w ∈ xs → OfTy cs ss A k) →
       ∀ k w, MapEntry.MapEntry k w ∈ ys → OfTy cs ss A k)
     (hw : ∀ A, G (erase A) → (∀ k w, MapEntry.MapEntry k w ∈ xs → OfTy cs ss A w) →
@@ -132,7 +131,7 @@ theorem ofTy_entriesR (hG : ClosedTys cs ss G) {B B' : Ty} {xs ys : List MapEntr
 
 mutual
 /-- A value with its representatives is of the types of the value. -/
-theorem ofTy_repV (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
+theorem ofTy_repV (hG : ClosedUnder cs ss G) (hR : RepsOfTy cs ss G rep) :
     ∀ {v w : Value}, RepV rep v w → ∀ {T : Ty}, G (erase T) → OfTy cs ss T v → OfTy cs ss T w
   | _, _, .leaf _, _, _, hv => hv
   | _, _, .adt h, _, hT, hv =>
@@ -144,14 +143,14 @@ theorem ofTy_repV (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
     ofTy_entriesR hG (fun _ hA hv => (ofTy_repVE hG hR h).1 hA hv)
       (fun _ hA hv => (ofTy_repVE hG hR h).2 hA hv) (fun _ hA hv => ofTy_repV hG hR hd hA hv)
       (repVE_eqPrim h) hT hv
-theorem ofTy_repVs (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
+theorem ofTy_repVs (hG : ClosedUnder cs ss G) (hR : RepsOfTy cs ss G rep) :
     ∀ {vs ws : List Value}, RepVs rep vs ws → ∀ {A : Ty}, G (erase A) →
       (∀ v ∈ vs, OfTy cs ss A v) → ∀ w ∈ ws, OfTy cs ss A w
   | _, _, .nil, _, _, _ => fun _ h => by cases h
   | _, _, .cons h hs, _, hA, hv =>
     List.forall_mem_cons.mpr ⟨ofTy_repV hG hR h hA (hv _ (.head _)),
       ofTy_repVs hG hR hs hA fun v h => hv v (.tail _ h)⟩
-theorem ofTy_repVE (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
+theorem ofTy_repVE (hG : ClosedUnder cs ss G) (hR : RepsOfTy cs ss G rep) :
     ∀ {xs ys : List MapEntry}, RepVE rep xs ys →
       (∀ {A : Ty}, G (erase A) → (∀ k w, MapEntry.MapEntry k w ∈ xs → OfTy cs ss A k) →
         ∀ k w, MapEntry.MapEntry k w ∈ ys → OfTy cs ss A k) ∧
@@ -167,7 +166,7 @@ theorem ofTy_repVE (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
       rcases List.mem_cons.mp h with h | h
       · cases h; exact ofTy_repV hG hR hb hA (hv _ _ (.head _))
       · exact (ofTy_repVE hG hR hs).2 hA (fun k w h => hv k w (.tail _ h)) k w h⟩
-theorem ofTys_repVs (hG : ClosedTys cs ss G) (hR : RepsOfTy cs ss G rep) :
+theorem ofTys_repVs (hG : ClosedUnder cs ss G) (hR : RepsOfTy cs ss G rep) :
     ∀ {vs ws : List Value}, RepVs rep vs ws → ∀ {fs : List Param}, ParamsIn G fs →
       OfTys cs ss fs vs → OfTys cs ss fs ws
   | _, _, .nil, _, _, h => h
@@ -247,7 +246,7 @@ theorem ownReps_flat : OwnReps cs M C.flat := fun _ _ _ _ _ _ _ _ _ _ => rfl
 /-- A value of the input of a type that is lowered to a type of Logos is related to each of the
 lowerings of the value with its representatives, which are of that type. -/
 theorem lower_tyR (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedTys cs ss G)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedUnder cs ss G)
     (hR : RepsOfTy cs ss G C.rep)
     {T : Ty} {v u : Value} {T' : Ty} {w : Value}
     (hT : G (erase T)) (hv : OfTy cs ss T v)
@@ -258,7 +257,7 @@ theorem lower_tyR (hM : dataMapOk cs ss K D M = true)
 
 /-- `lower_tyR` of a tuple. -/
 theorem lower_tupR (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedTys cs ss G)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedUnder cs ss G)
     (hR : RepsOfTy cs ss G C.rep)
     {T : Ty} {v u : Value} {T' : Ty} {w : Value}
     (hT : G (erase T)) (hv : OfTy cs ss T v)
@@ -413,7 +412,7 @@ of the input of its type is related to each of the lowerings of the value with i
 which are of the type of Logos. -/
 theorem lower_vhR (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft))
     (hM : dataMapOk cs ss K D M = true) (hA : AritiesOk ss M)
-    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedTys cs ss G)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedUnder cs ss G)
     (hR : RepsOfTy cs ss G C.rep) {T T' : Ty} {E : Env} {v u w : Value}
     (h : O.has_type (.Program fns cs ss is eqm ft) E v T = true)
     (hT : fieldTyOk M (O.resolve (env_types E) T) T' = true)
@@ -447,8 +446,8 @@ def QuotTys (P : Program) (G N : Ty → Prop) : Prop :=
     G (.ADTType s tps) → N (.ADTType s tps)
 
 /-- The chosen members of the classes of the values of quotients are of the types of these. -/
-theorem repsOfTy_chosen [KeepsAdmitted O P] (hO : O.Sound) (hT : O.TypingWF P)
-    (hL : Inox.Quotient.Laws O P (LinkRep E O P))
+theorem repsOfTy_chosen [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hT : O.TypingWF P)
+    (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     (hN : FlatTys P N) (hq : QuotTys P G N) :
     RepsOfTy (pCs P) (pSs P) G
@@ -464,7 +463,7 @@ theorem repsOfTy_chosen [KeepsAdmitted O P] (hO : O.Sound) (hT : O.TypingWF P)
     refine ofTy_of_tcv (A := .admitted O P) ?_
     rw [he] at hG ⊢
     have := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
-    refine tcv_of_hasE hO.toSoundRest hN ?_ (hq c s fs tps hc (by simp [hf]) hG)
+    refine tcv_of_hasE hO hN ?_ (hq c s fs tps hc (by simp [hf]) hG)
     rw [Intended.resolveT] at this
     simp only [erase] at this ⊢
     cases this with
@@ -477,7 +476,7 @@ theorem repsOfTy_chosen [KeepsAdmitted O P] (hO : O.Sound) (hT : O.TypingWF P)
 
 /-- They aren't larger. -/
 theorem repsSmaller_chosen (hO : O.Sound) {Rep : Id → List Ty → Value → Prop}
-    (hL : Inox.Quotient.Laws O P Rep)
+    (hL : Inox.Quotient.GLaws O P Rep)
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     {F : Id → List Ty → Option (List Inox.Quotient.Shape)} :
     RepsSmaller (chosenRep O P F Rep) := by
@@ -500,8 +499,8 @@ def QuotTysClosed (P : Program) (W : Id → List Ty → Bool) (M : List (Ty × I
       Inox.Quotient.simpleA tps = true ∧ W s tps = true
 
 /-- The chosen members of the classes of the values of quotients have the types of these. -/
-theorem repsTyped_chosen (hO : O.Sound) (hT : O.TypingWF P)
-    (hL : Inox.Quotient.Laws O P (LinkRep E O P))
+theorem repsTyped_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
+    (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W) (hI : Inox.Quotient.InvDet O P W)
     {M : List (Ty × Id)} (hM : QuotTysClosed P W M) :
@@ -581,40 +580,16 @@ variable {O : Oracle} {fns : List FunDef} {is : List Interpretation} {eqm : Func
   {ft : FunctionTypes} {K : CMap} {D : List Data} {M : List (Ty × Id)}
   {C : Codes} {cd : Ty → Value → Int}
 
-/-- Values that represent themselves are lowered as they are, whatever their types. -/
-theorem repsOk_own {Rf : List Refinement} {I : Id → Option Id} (hO : O.Sound)
-    (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
-    (hRC : RefCtors fns cs ss K D Rf I M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
-    (h : ∀ c tps vs, C.rep c tps vs = vs) :
-    RepsOk O (.Program fns cs ss is eqm ft) K D M C cd fun _ => True := by
-  have e : C.rep = fun _ _ vs => vs := by funext c tps vs; exact h c tps vs
-  have hown : OwnReps cs M C := fun _ _ _ _ _ _ tps vs _ _ => h _ tps vs
-  have eq : ∀ {v u : Value}, RepV C.rep v u → u = v := fun hu => by
-    rw [e] at hu; exact repV_det hu (repV_own _)
-  exact {
-    small := fun c tps vs w hw => by
-      rw [h] at hw
-      have := List.sizeOf_lt_of_mem hw
-      simp only [Value.ADTV.sizeOf_spec]
-      omega
-    typed := fun c tps vs s args E s' _ ht => by rwa [h]
-    low := fun {T T' E v u w} ht hT _ hu hw => by
-      cases eq hu
-      exact lower_vhL hO hTW hM hRC hC hown _ v (Nat.lt_succ_self _) _ T T' E (Nat.lt_succ_self _)
-        ht hT w hw
-    lowTy := fun hv hT _ hu hw => by cases eq hu; exact lower_tyL hM hC hown hv hT hw
-    lowTup := fun hv hT _ hu hw => by cases eq hu; exact lower_tupL hM hC hown hv hT hw }
-
 /-- Values are lowered as the values with the chosen members of the classes of the quotients in
 them. -/
-theorem repsOk_chosen {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool}
+theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool}
     [KeepsAdmitted O (.Program fns cs ss is eqm ft)] (hO : O.Sound)
     (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
-    (hA : AritiesOk ss M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedTys cs ss G)
+    (hA : AritiesOk ss M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedUnder cs ss G)
     (hrep : C.rep = chosenRep O (.Program fns cs ss is eqm ft)
       (Inox.Quotient.fieldShapes (.Program fns cs ss is eqm ft))
       (LinkRep E O (.Program fns cs ss is eqm ft)))
-    (hL : Inox.Quotient.Laws O (.Program fns cs ss is eqm ft)
+    (hL : Inox.Quotient.GLaws O (.Program fns cs ss is eqm ft)
       (LinkRep E O (.Program fns cs ss is eqm ft)))
     (hinj : ∀ {c d f : Id}, sort_equality (.Program fns cs ss is eqm ft) c = some f →
       sort_equality (.Program fns cs ss is eqm ft) d = some f → c = d)
@@ -630,15 +605,6 @@ theorem repsOk_chosen {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → L
     low := fun ht hT hGT hu hw => lower_vhR hO hTW hM hA hC hG hR ht hT hGT hu hw
     lowTy := fun hv hT hGT hu hw => lower_tyR hM hC hG hR hGT hv hT hu hw
     lowTup := fun hv hT hGT hu hw => lower_tupR hM hC hG hR hGT hv hT hu hw }
-
-/-- Where values represent themselves, a value is the one with its representatives. -/
-theorem repOf_own (h : ∀ c tps vs, C.rep c tps vs = vs) (v : Value) : repOf C.rep v = v := by
-  have e : C.rep = fun _ _ vs => vs := by funext c tps vs; exact h c tps vs
-  rw [e]
-  refine repV_det (repOf_spec (fun c tps vs w hw => ?_) v) (repV_own v)
-  have := List.sizeOf_lt_of_mem (show w ∈ vs from hw)
-  simp only [Value.ADTV.sizeOf_spec]
-  omega
 
 end
 

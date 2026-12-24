@@ -82,7 +82,7 @@ theorem adm_of_tcv (hC : AdmitsChecked O P) : ∀ {T : Ty} {v : Value}, TCV O P 
   | _, _, .bag (hA := _) h _ => .bag (admB_of_tcvb hC h)
   | _, _, .map (hA := _) h hd _ => .map (admM_of_tcvm hC h).1 (admM_of_tcvm hC h).2 (adm_of_tcv hC hd)
   | _, _, .refine h => .refine (adm_of_tcv hC h)
-  | _, _, .clo (hA := h1) .. => .fn (hC _ _ _ _ h1.out)
+  | _, _, .clo (hA := h1) .. => .fn (hC _ _ _ _ (CloAsk.admissible h1.out))
 theorem admL_of_tcvl (hC : AdmitsChecked O P) : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
     ∀ T x, (T, x) ∈ Ts.zip xs → Adm O P T x
   | _, _, .nil => fun _ _ hm => by simp at hm
@@ -135,7 +135,7 @@ theorem resAdm_of_admitsChecked (hA : AdmitsChecked O P) : ResAdm O P :=
   fun _ _ _ _ _ _ _ _ _ _ _ h => adm_of_tcv hA h
 
 /-- An oracle that admits every closure has `ResAdm`. -/
-theorem _root_.Inox.Semantics.Oracle.TypingWF.resAdm (hTW : O.TypingWF P) : ResAdm O P :=
-  resAdm_of_admitsChecked hTW.admitsChecked
+theorem _root_.Inox.Semantics.Oracle.AdmitsAll.resAdm (hA : O.AdmitsAll P) : ResAdm O P :=
+  resAdm_of_admitsChecked hA.admitsChecked
 
 end Inox.Joined

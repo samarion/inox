@@ -3,10 +3,10 @@ module
 
 public import Inox.Guarded
 public import Inox.QClass
+public import Inox.Joined.NoAsm
 import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Well-founded questions
@@ -537,11 +537,6 @@ theorem Oracle.rhsWith_withAnswers (qa : Question → Bool) :
   funext q
   cases q <;> rfl
 
-theorem Oracle.det_withAnswers (qa : Question → Bool) :
-    (O.withAnswers qa).Det = O.Det := by
-  unfold Oracle.Det Oracle.detStep
-  rw [Oracle.rhsWith_withAnswers]
-
 set_option smartUnfolding false in
 theorem Oracle.soundRest_withAnswers (hO : O.SoundRest) (qa : Question → Bool) :
     (O.withAnswers qa).SoundRest := by
@@ -557,24 +552,6 @@ theorem Oracle.detAnswer_eq {q : Question} {β : Bool} (h : O.Det q β) : O.detA
   have he : ∃ β, O.Det q β := ⟨β, h⟩
   unfold Oracle.detAnswer; rw [dite_eq_left_of_eq_true (eq_true he)]
   exact Oracle.Det.functional _ _ _ he.choose_spec h
-
-/-- Every oracle that is sound on the functions that aren't questions, with the answers that
-determination gives, is sound. -/
-theorem Oracle.sound_detAnswer (hO : O.SoundRest) : (O.withAnswers O.detAnswer).Sound := by
-  refine Oracle.Sound.of_answer (Oracle.soundRest_withAnswers hO _) ?_
-  intro q hq
-  rw [Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
-  obtain ⟨β, h⟩ := hq
-  rw [Oracle.det_withAnswers] at h
-  obtain ⟨E, hE, _, hs⟩ := h.unfold
-  rw [Oracle.detAnswer_eq h]
-  exact (hs _ fun r γ e => Oracle.detAnswer_eq (hE r γ e)).symm
-
-/-- An oracle that is sound on the functions that aren't questions has answers to the questions
-that make it sound. -/
-theorem Oracle.exists_sound (hO : O.SoundRest) :
-    ∃ qa : Question → Bool, (O.withAnswers qa).Sound :=
-  ⟨_, Oracle.sound_detAnswer hO⟩
 
 /-! ## Well-foundedness of particular questions -/
 
@@ -979,12 +956,6 @@ theorem Oracle.Sound.wf_adt_inv {fs : List FunDef} {cs : List Constructor}
     simp only [Oracle.rhsWith, hc, hs, flipAt, ite_eq_left, Oracle.answer] at h ⊢
     simp_all)
 
-theorem Oracle.Sound.wf_refinement_holds' {P : Program} {env : Env} {v : Value} {x : Id}
-    {u : Ty} {p : Expr} (hw : O.WF (.has_type P env v (.RefinementType x u p)))
-    (h : O.has_type P env v u = true) : O.WF (.holds P (env_bind env x v) p) := by
-  have e := hO.has_type _ _ _ _ hw
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
-
 theorem Oracle.Sound.wf_have_types_tail' {P : Program} {env : Env} {v : Value}
     {rest : List Value} {t : Ty} {ts : List Ty}
     (hw : O.WF (.have_types P env (v :: rest) (t :: ts)))
@@ -997,17 +968,6 @@ theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List P
     (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
-  have h' := h
-  rw [hO.has_type _ _ _ _ hw] at h'
-  simp only [Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by
-    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
-
-theorem Oracle.Sound.wf_congruent {P : Program} {env : Env} {ps : List Param}
-    {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
-    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
-    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
-    O.WF (.congruent P (.ClosureV ps body cenv)) := by
   have h' := h
   rw [hO.has_type _ _ _ _ hw] at h'
   simp only [Bool.and_eq_true] at h'
@@ -1036,15 +996,6 @@ theorem Oracle.Sound.wf_apply_result {P : Program} {env : Env} {f : Value} {As :
   rw [apply_with_congr' (fun _ => agreeGuard_flipAt (by simp) (by simp)), apply_with_answer'] at this
   simp [flipAt, ha, hvs, hr, Oracle.answer] at this
 
-theorem Oracle.Sound.wf_map_head {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
-    {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
-    (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
-    O.WF (.has_type P env k u) ∧ O.WF (.has_type P env w t) := by
-  have h' := h
-  rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact ⟨hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h]),
-    hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])⟩
-
 theorem Oracle.Sound.wf_map_tail {P : Program} {env : Env} {k w : Value} {xs : List MapEntry}
     {u t : Ty} (hw : O.WF (.map_has_type P env (.MapEntry k w :: xs) u t))
     (h : O.map_has_type P env (.MapEntry k w :: xs) u t = true) :
@@ -1072,11 +1023,6 @@ theorem Oracle.Det.detC {q : Question} {β : Bool} (h : O.Det q β) : O.DetC S q
     Oracle.DetC.closed ⟨E, hE,
       fun r r' γ γ' hr e e' => Oracle.DetC.classFun hS hrhs (hE r γ e) hr (hE r' γ' e'),
       fun qa _ he => hs qa he⟩) h
-
-/-- Determination never answers two equivalent questions differently. -/
-theorem Oracle.Det.agree_equiv {q q' : Question} {β γ : Bool} (h : O.Det q β) (hq : S q q')
-    (h' : O.Det q' γ) : β = γ :=
-  Oracle.DetC.classFun hS hrhs (h.detC hS hrhs) hq (h'.detC hS hrhs)
 
 end
 
@@ -1183,11 +1129,27 @@ structure Oracle.Answered (O : Oracle) : Prop where
   detC : ∀ q β, O.DetC QEquiv.SQ q β → O.answer q = β
   true_detC : ∀ q, ¬q.IsExt → O.answer q = true → O.DetC QEquiv.SQ q true
 
-/-- Such an oracle that admits every closure in `P`. The proofs of Inox's answers admit every
-closure whose body type checks (`admits`, see Admissible programs in `semantics.md`): the
-quantifiers of Inox's solver range over all the closures that a program can write. -/
+/-- Whether the functions of the program are partial. -/
+def progPartial : Program → Bool
+  | .Program _ _ _ _ _ .PartialFunctions => true
+  | _ => false
+
+/-- The oracle admits every closure at `P`. -/
+def Oracle.AdmitsAll (O : Oracle) (P : Program) : Prop := ∀ t v, O.admits P t v = true
+
+/-- The closures that the proofs of typings take as admitted in `P`: all of them where the oracle
+admits all or where functions are partial, and otherwise those that come to no `PropAssume` when
+applied, calling only safe functions (`noAsmV` of `safeAll P`). The oracle of the semantics admits
+all closures. One whose typings are determined where functions are total (`TypesDet`) admits no
+closure that may assume a proposition that isn't determined, whose termination isn't determined
+(`Inox/Joined/TypesDetCex.lean`). -/
+abbrev Oracle.AdmitNeed (O : Oracle) (P : Program) (v : Value) : Prop :=
+  O.AdmitsAll P ∨ progPartial P = true ∨ noAsmV (safeAll P) v = true
+
+/-- `Oracle.Answered`, where the oracle admits at `P` exactly the closures of `AdmitNeed` (see
+Admissible programs in `semantics.md`). -/
 structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop extends O.Answered where
-  admits : ∀ t v, O.admits P t v = true
+  admits_iff : ∀ t v, O.admits P t v = true ↔ O.AdmitNeed P v
 
 /-- An oracle that admits every closure answers as determined: the theorems that only need the
 latter take it. -/
@@ -1200,31 +1162,6 @@ theorem Oracle.Answered.wf (hT : O.Answered) {q : Question}
 theorem Oracle.Answered.has_type (hT : O.Answered) {Q : Program} {env : Env}
     {v : Value} {T : Ty} (h : O.has_type Q env v T = true) : O.WFC (.has_type Q env v T) :=
   hT.wf (q := .has_type Q env v T) h
-
-/-- Determination determines what such an oracle does. -/
-theorem Oracle.Answered.detC_of_det (hT : O.Answered) {q : Question} {β : Bool}
-    (h : O.Det q β) : O.DetC QEquiv.SQ q β :=
-  h.detC QEquiv.sq_equivalence hT.rhs_sq
-
-/-- Such an oracle answers each question that it determines as the definition of the question
-does with its answers. -/
-theorem Oracle.Answered.answer (hT : O.Answered) {q : Question} (h : O.WFC q) :
-    O.answer q = O.rhsWith O.answer q := by
-  obtain ⟨β, h⟩ := h
-  obtain ⟨E, hE, _, hs⟩ := h.unfold
-  rw [hT.detC q β h, hs _ hT.respecting fun r γ e => hT.detC r γ (hE r γ e)]
-
-/-- Such an oracle, sound on the functions that aren't questions, is sound on the questions that
-it determines. -/
-theorem Oracle.Answered.sound (hT : O.Answered) (hO : O.SoundRest) :
-    O.SoundOn O.WFC :=
-  Oracle.SoundOn.of_answer hO (fun _ _ e ⟨β, h⟩ => ⟨β, h.of_rhs e⟩) fun _ h => hT.answer h
-
-/-- Such an oracle is sound. -/
-theorem Oracle.Answered.toSound (hT : O.Answered) (hO : O.SoundRest) :
-    O.Sound :=
-  Oracle.SoundOn.of_answer hO (fun _ _ e ⟨β, h⟩ => ⟨β, h.of_rhs e⟩)
-    fun _ ⟨β, h⟩ => hT.answer ⟨β, hT.detC_of_det h⟩
 
 /-- A true answer of such an oracle is determined. -/
 theorem Oracle.Answered.det (hT : O.Answered) (_hO : O.Sound) {q : Question}
@@ -1242,6 +1179,39 @@ theorem Oracle.Answered.det_of_rhs (hT : O.Answered) (_hO : O.Sound)
     fun r _γ ⟨hx, hr, hγ⟩ => hγ ▸ hT.true_detC r hx hr,
     fun _ _ _ _ _ ⟨_, _, h1⟩ ⟨_, _, h2⟩ => h1.trans h2.symm,
     fun qa _ hqa => h qa fun r hr hx => hqa r true ⟨hx, hr, rfl⟩⟩
+
+theorem Oracle.TypingWF.admits {P : Program} (hT : O.TypingWF P) (t : Ty) (v : Value)
+    (h : O.AdmitNeed P v) : O.admits P t v = true :=
+  (hT.admits_iff t v).2 h
+
+/-- An oracle that admits every closure at `P` admits exactly the closures of `AdmitNeed`. -/
+theorem Oracle.admits_iff_of_all {P : Program} (h : O.AdmitsAll P) (t : Ty) (v : Value) :
+    O.admits P t v = true ↔ O.AdmitNeed P v :=
+  ⟨fun _ => .inl h, fun _ => h t v⟩
+
+/-- Determination determines what such an oracle does. -/
+theorem Oracle.Answered.detC_of_det (hT : O.Answered) {q : Question} {β : Bool}
+    (h : O.Det q β) : O.DetC QEquiv.SQ q β :=
+  h.detC QEquiv.sq_equivalence hT.rhs_sq
+
+/-- Such an oracle answers each question that it determines as the definition of the question
+does with its answers. -/
+theorem Oracle.Answered.answer (hT : O.Answered) {q : Question} (h : O.WFC q) :
+    O.answer q = O.rhsWith O.answer q := by
+  obtain ⟨β, h⟩ := h
+  obtain ⟨E, hE, _, hs⟩ := h.unfold
+  rw [hT.detC q β h, hs _ hT.respecting fun r γ e => hT.detC r γ (hE r γ e)]
+
+/-- Such an oracle, sound on the functions that aren't questions, is sound. -/
+theorem Oracle.Answered.toSound (hT : O.Answered) (hO : O.SoundRest) : O.Sound :=
+  Oracle.SoundOn.of_answer hO (fun _ _ e ⟨β, h⟩ => ⟨β, h.of_rhs e⟩)
+    fun _ ⟨β, h⟩ => hT.answer ⟨β, hT.detC_of_det h⟩
+
+/-- Such an oracle, sound on the functions that aren't questions, is sound on the questions that
+it determines. -/
+theorem Oracle.Answered.sound (hT : O.Answered) (hO : O.SoundRest) :
+    O.SoundOn O.WFC :=
+  Oracle.SoundOn.of_answer hO (fun _ _ e ⟨β, h⟩ => ⟨β, h.of_rhs e⟩) fun _ h => hT.answer h
 
 /-! ## The definitions of the typing questions consult the answers only positively -/
 

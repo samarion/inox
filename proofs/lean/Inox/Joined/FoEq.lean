@@ -2,6 +2,7 @@ module
 
 public import Inox.Joined.LamTR
 public import Inox.NormalEq
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -357,8 +357,6 @@ theorem cls_cons (κ : Int) (v : Value) (xs : List Value) :
     cls κ (v :: xs) = if eqKey v = κ then v :: cls κ xs else cls κ xs := by
   simp only [cls, List.filter_cons, decide_eq_true_eq]
 
-theorem classEq_refl (xs : List Value) : ClassEq xs xs := fun _ => Iff.rfl
-
 theorem classEq_symm {xs ys : List Value} (h : ClassEq xs ys) : ClassEq ys xs := fun κ => (h κ).symm
 
 theorem exists_iff_cls {xs : List Value} {v : Value} :
@@ -391,13 +389,6 @@ theorem canonD_set_iff {t t' : Ty} {xs ys : List Value} :
       exact h y ⟨hy, eqKey_eq_iff.mpr he⟩
   · exact fun h => ⟨fun x hx => classEq_mem h hx, fun y hy => classEq_mem (classEq_symm h) hy⟩
 
-theorem classEq_cons {xs ys : List Value} {v v' : Value} (h : ClassEq xs ys)
-    (hv : canonD v = canonD v') : ClassEq (v :: xs) (v' :: ys) := fun κ => by
-  rw [cls_cons, cls_cons, eqKey_eq_iff.mpr hv]
-  split
-  · simp
-  · exact h κ
-
 section FoSets
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {T : Ty}
   (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
@@ -407,12 +398,6 @@ theorem set_contains_fo {xs : List Value} {v : Value}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
     O.set_contains P n xs v = .Ok (decide (∃ x ∈ xs, canonD x = canonD v)) :=
   set_contains_c hO fun x hx' => value_eq_canonD hO hT (hx x hx') hv
-
-theorem subset_fo {xs ys : List Value}
-    (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true)
-    (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true) :
-    O.subset P n xs ys = .Ok (decide (∀ x ∈ xs, ∃ y ∈ ys, canonD y = canonD x)) :=
-  subset_c hO fun x hx' y hy' => value_eq_canonD hO hT (hy y hy') (hx x hx')
 
 theorem set_insert_fo {xs : List Value} {v : Value}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
@@ -475,51 +460,7 @@ theorem set_insert_all_fuel {m : Int} : ∀ {vs xs : List Value},
       · exact hv0
       · exact hx z hz
 
-omit hO hT in
-theorem classEq_insert_all {xs ys vs ws r r' : List Value} (hxy : ClassEq xs ys) (hvw : ClassEq vs ws)
-    (hr : ∀ κ, cls κ r = if cls κ xs = [] then (cls κ vs).take 1 else cls κ xs)
-    (hr' : ∀ κ, cls κ r' = if cls κ ys = [] then (cls κ ws).take 1 else cls κ ys) :
-    ClassEq r r' := fun κ => by
-  rw [hr κ, hr' κ]
-  by_cases h : cls κ xs = []
-  · rw [ite_eq_left h, ite_eq_left ((hxy κ).mp h)]
-    simpa using hvw κ
-  · rw [ite_eq_right h, ite_eq_right (fun h' => h ((hxy κ).mpr h'))]
-    exact hxy κ
-
-theorem set_filter_fo {ys : List Value} (keep : Bool)
-    (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true) : ∀ {xs : List Value},
-    (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) →
-    set_filter O P n xs ys keep =
-      .Ok (xs.filter fun x => decide (∃ y ∈ ys, canonD y = canonD x) == keep)
-  | [], _ => by unfold set_filter; rfl
-  | x :: xs, hx => by
-    unfold set_filter
-    rw [set_contains_fo hO hT hy (hx x List.mem_cons_self)]
-    dsimp only
-    rw [set_filter_fo keep hy (fun z hz => hx z (List.mem_cons_of_mem _ hz))]
-    dsimp only
-    rw [List.filter_cons]
-    by_cases h : decide (∃ y ∈ ys, canonD y = canonD x) = keep
-    · rw [dite_eq_left h]; simp [h]
-    · rw [dite_eq_right h]; simp [h]
-
 end FoSets
-
-theorem classEq_filter {xs xs' ys ys' : List Value} (keep : Bool) (hx : ClassEq xs xs')
-    (hy : ClassEq ys ys') :
-    ClassEq (xs.filter fun x => decide (∃ y ∈ ys, canonD y = canonD x) == keep)
-      (xs'.filter fun x => decide (∃ y ∈ ys', canonD y = canonD x) == keep) := by
-  have key : ∀ {xs xs' ys ys' : List Value}, ClassEq xs xs' → ClassEq ys ys' → ∀ κ,
-      cls κ (xs.filter fun x => decide (∃ y ∈ ys, canonD y = canonD x) == keep) = [] →
-      cls κ (xs'.filter fun x => decide (∃ y ∈ ys', canonD y = canonD x) == keep) = [] := by
-    intro xs xs' ys ys' hx hy κ h
-    simp only [List.eq_nil_iff_forall_not_mem, mem_cls, List.mem_filter] at h ⊢
-    rintro b ⟨⟨hb, hk⟩, rfl⟩
-    obtain ⟨a, ha, hab⟩ := classEq_mem (classEq_symm hx) hb
-    refine h a ⟨⟨ha, ?_⟩, eqKey_eq_iff.mpr hab⟩
-    rwa [decide_eq_decide.mpr (classEq_exists hy hab)]
-  exact fun κ => ⟨key hx hy κ, key (classEq_symm hx) (classEq_symm hy) κ⟩
 
 /-! ## Maps by the classes of their keys -/
 

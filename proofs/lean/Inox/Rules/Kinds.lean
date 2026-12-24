@@ -2,6 +2,7 @@
 module
 
 public import Inox.Sources.Sound
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -55,7 +55,7 @@ theorem ctx_intended (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {r :
     (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsI r) M :=
   { ctx_sem (all := r.fresh) (cands := startCands r) hM.1
@@ -64,10 +64,10 @@ theorem ctx_intended (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {r :
     known := kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht) }
 
 /-- The guards of `callsI` imply that their calls give values, in the intended models. -/
-theorem inv_callsI (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
+theorem inv_callsI [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e) {M : SmtModel} (hM : Intended G O P D S Γ env r M)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e) {M : SmtModel} (hM : Intended G O P D S Γ env r M)
     (hC : Ctx G O P D S Γ env (pathsI r) M) : Inv G O P D S M (callsI r) :=
   inv_guardedCallsOn hO hTW hty hS hP hEnv hDr hSr hEB hC (inv_startsI hM)
 

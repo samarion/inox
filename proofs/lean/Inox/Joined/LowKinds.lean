@@ -6,6 +6,7 @@ public import Inox.Joined.FoEq
 public import Inox.Joined.Stored
 public import Inox.Joined.ValueRange
 public import Inox.Joined.LamTREval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,7 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -170,6 +170,24 @@ structure PartsH (cs : List Constructor) (ss : List ADTSort) (dom : Id → List 
     (∀ a b, MapEntry.MapEntry a b ∈ es → H A a ∧ H B b) ∧ H B d
   adt : ∀ {s tps c t vs}, dom s tps = true → H (.ADTType s tps) (.ADTV c t vs) →
     List.Forall₂ H (fieldsAt cs ss s tps c) vs
+
+theorem forall₂_both {α β : Type} {R S : α → β → Prop} {as : List α} {bs : List β}
+    (h : List.Forall₂ R as bs) (h' : List.Forall₂ S as bs) :
+    List.Forall₂ (fun a b => R a b ∧ S a b) as bs := by
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih => cases h' with | cons h1 h2 => exact .cons ⟨h, h1⟩ (ih h2)
+
+/-- The parts of a value of two predicates are of both. -/
+theorem PartsH.and {H H' : Ty → Value → Prop} (h : PartsH cs ss dom H) (h' : PartsH cs ss dom H') :
+    PartsH cs ss dom fun T v => H T v ∧ H' T v where
+  refine hv := ⟨h.refine hv.1, h'.refine hv.2⟩
+  sigma hv := ⟨h.sigma hv.1, h'.sigma hv.2⟩
+  tuple hv := forall₂_both (h.tuple hv.1) (h'.tuple hv.2)
+  set hv x hx := ⟨h.set hv.1 x hx, h'.set hv.2 x hx⟩
+  map hv := ⟨fun a b hm => ⟨⟨((h.map hv.1).1 a b hm).1, ((h'.map hv.2).1 a b hm).1⟩,
+    ⟨((h.map hv.1).1 a b hm).2, ((h'.map hv.2).1 a b hm).2⟩⟩, (h.map hv.1).2, (h'.map hv.2).2⟩
+  adt hd hv := forall₂_both (h.adt hd hv.1) (h'.adt hd hv.2)
 
 theorem PartsH.bare {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) {v : Value} :
     ∀ {T : Ty}, H T v → H (bareTy T) v

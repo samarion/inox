@@ -11,6 +11,8 @@ public import Inox.BagInput.RefInsts
 public import Inox.RefParams
 public import Inox.FnEncDet
 public import Inox.DataResults
+public import Inox.DropTyped
+public import Inox.BagInput.DropOnlyOf
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -72,7 +74,8 @@ def posTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own prs : 
           match u, k with
           | .BagType B, .bag i =>
             fnTyCheck N S T0 Te own prs X Y false (.BagType B) (.bag i) && argFo A (.bag i) &&
-              Te.any (fun p => p.1 == i && tyEq p.2 B) && dropsAt N S.sig (.FunctionType ts (.BagType B))
+              Te.any (fun p => p.1 == i && tyEq p.2 B) && dropsAt N S.sig (.FunctionType ts (.BagType B)) &&
+              (argTyCheck N S Te B (.elem i) || argTyCheck N S Te B (S.sig.elemKind i)) && S.sig.foElem i
           | _, _ => false)
     | .TupleType (t :: ts), .tuple (k :: ks) =>
       posTyCheck N S T0 Te own prs A X Y G F t k && posTyCheck N S T0 Te own prs A X Y G F (.TupleType ts) (.tuple ks)
@@ -113,11 +116,16 @@ theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {
             (posTyCheck_sound h hp n (by simp at hn; omega) h3) h5
         · split at h3
           · next B i =>
-            simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h3
-            obtain ⟨⟨⟨h6, h7⟩, ⟨j, T⟩, hj, rfl, hT⟩, h8⟩ := h3
+            simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true, beq_iff_eq] at h3
+            obtain ⟨⟨⟨⟨⟨h6, h7⟩, ⟨j, T⟩, hj, rfl, hT⟩, h8⟩, h9⟩, h10⟩ := h3
             cases tyEq_eq hT
-            exact .drop hm (fnTyCheck_sound h hp _ (Nat.lt_succ_self _) h1) h4
-              (fnTyCheck_sound h hp _ (Nat.lt_succ_self _) h6) h7 hj h8
+            rcases h9 with h9 | h9
+            · exact .drop hm (fnTyCheck_sound h hp _ (Nat.lt_succ_self _) h1) h4
+                (fnTyCheck_sound h hp _ (Nat.lt_succ_self _) h6) h7 hj
+                (argTyCheck_sound _ (Nat.lt_succ_self _) h9) ⟨.inl rfl, h10⟩ h8
+            · exact .drop hm (fnTyCheck_sound h hp _ (Nat.lt_succ_self _) h1) h4
+                (fnTyCheck_sound h hp _ (Nat.lt_succ_self _) h6) h7 hj
+                (argTyCheck_sound _ (Nat.lt_succ_self _) h9) ⟨.inr rfl, h10⟩ h8
           · cases h3
       · simp only [Bool.and_eq_true] at hc
         exact .tupleCons (posTyCheck_sound h hp n (by simp at hn; omega) hc.1)
@@ -133,15 +141,16 @@ theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {
 theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    (hE : S.Extends ek fa ta qt fu fl tot fe un) {N : Names} {Te : Nat → Ty → Prop}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hE : S.Extends ek fa ta qt fu fl tot fe un lt et) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
-    PosTy (S.withElems ek fa ta qt fu fl tot fe un) N Te ok F X Y G D t k := by
+    PosTy (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te ok F X Y G D t k := by
   induction h with
   | base h hF ht => exact .base (h.move hE) hF ht
   | sort h => exact .sort h
   | fn hg hts hF _ htd ih => exact .fn hg (hts.move hE) hF ih htd
-  | drop hg hts hF hu hFu hi hd => exact .drop hg (hts.move hE) hF (hu.move hE) hFu hi hd
+  | drop hg hts hF hu hFu hi ha hb hd => exact .drop hg (hts.move hE) hF (hu.move hE) hFu hi (ha.move hE) (hE.bag _ _ hb) hd
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | set _ hn ht ih => exact .set ih hn ht
   | map _ _ hn hn' ht ht' ih ihv => exact .map ih ihv hn hn' ht ht'
@@ -175,7 +184,7 @@ theorem atTy_pos {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {
     rw [← atTy_eq hO hr hT hY hts h1, ← ihu hx'.2]
     rw [e, hO.resolve]
     rfl
-  | @drop ts A _ _ _ hts _ hu _ _ _ =>
+  | @drop ts A _ _ _ _ hts _ hu _ _ _ _ _ =>
     have hx' := hx
     rw [hO.resolve] at hx'
     simp only [erase, Ty.FunctionType.injEq] at hx'
@@ -629,17 +638,17 @@ theorem paramFo_of {C : Coverage} (h : paramFo C.sig = true) : (sigOf C).ParamFo
   simp only [paramFo, Bool.and_eq_true] at h
   exact ⟨h.1, fun s d hs => List.all_eq_true.1 h.2 (s, d) (Inox.Input.mem_of_lookup hs)⟩
 
-/-- Whether the tidy encodings of the bags whose keys the signature drops are of the encoded type (`DropsTyped`):
-the signature drops no keys. -/
-def dropsTypedCheck (C : Coverage) : Bool := C.sig.sig.drop.isNone
-
 /-- The checks of the signature of a coverage that the functions of its variables take: functions of the
 signature are total, the kinds of the type parameters of sorts have no functions, and, where there are values
 that are functions and bodies may assume propositions, the input has total functions. With partial functions, an
 assumption may be one that nothing determines, such as one of a function about itself. Two encodings of a bag may then
-have different answers, and a function that is congruent has an encoding that isn't. -/
+have different answers, and a function that is congruent has an encoding that isn't. Sorts with an
+equality (`CSig.eqs`) are refused on this path by `sigOfCheck`: the theorems on applications take that no
+sort has one (`sigOf_noEqs`), as the stuck instances of the input would have to be those of the encoded
+input with the same fuel (`endsBack`, in `EndsBack.lean`), which doesn't hold where quotients compare their
+values with their own equality. -/
 def varSigCheck (C : Coverage) (P0 : Program) : Bool :=
-  C.sig.sig.totalFns && paramFo C.sig && (C.fnKinds.isEmpty || !C.sig.asms || totalProg P0) && dropsTypedCheck C
+  C.sig.sig.totalFns && paramFo C.sig && (C.fnKinds.isEmpty || !C.sig.asms || totalProg P0)
 
 /-- `varSigCheck` on types of functions with the kinds of the coverage. -/
 theorem varAsms {P0 : Program} {G : Ty → Kind → Prop}
@@ -653,7 +662,7 @@ theorem varAsms {P0 : Program} {G : Ty → Kind → Prop}
 
 /-- `varOracle` admits the encodings of the functions of the types of `foPosTyCheck`, and these have
 encodings, in environments of the types of elements. -/
-theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)
+theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
     (hok : C.Ok) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {Te : Types}
     {tys tys' : List TypeBinding} (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys') {S : Sig} {ok : Ty → Prop}
@@ -830,20 +839,30 @@ theorem admitsExact_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
       Te, tys, tys', ts, u, ks, k, hT, rfl, rfl, hcmp⟩
   exact hEx hx _ _ hfa
 
-/-- The tidy encodings of the bags of the elements of `Te` at whose encoded types the signature drops keys are of
-the encoded type, where they relate to typed bags (`DropTyped`). -/
-def DropsTyped (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Te : Types) : Prop :=
-  ∀ A i, TeOf Te i A → (sigOf C).drop.isSome = true → (sigOf C).dropTys (encTy C.names A) = true →
-    DropTyped O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C) A i
-
-theorem dropsTyped_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Te : Types}
-    (h : dropsTypedCheck C = true) : DropsTyped O C R0 Re Te := fun _ _ _ hs _ => by
-  simp only [dropsTypedCheck, Option.isNone_iff_eq_none] at h
-  simp only [sigOf, h, Option.isSome_none, Bool.false_eq_true] at hs
+/-- **The tidy encodings of the bags that functions give, and whose keys of multiplicity 0 they drop, are typed**
+where they relate to typed bags: `dropCheck` asks that the encoded types of their elements be exact
+(`dropTyped_exact`). -/
+theorem dropTyped_of {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
+    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) (hSo : (sigOf C).Ok)
+    (hC : Inox.CallPred.Same (sigOf C).calls R0.program Re.program) (hdc : dropCheck C.plain.sig Re = true)
+    {Te : Nat → Ty → Prop} (hT : TysAt O C.names (sigOf C).quant Te (elemsAt C) [] []) {A : Ty} {i : Nat}
+    (hd : (sigOf C).drop.isSome = true) (hdt : (sigOf C).dropTys (encTy C.names A) = true)
+    (hi : Te i A) {k : Kind} (ha : ArgTy (sigOf C) C.names Te A k) (hbk : BagKind (sigOf C) i k) (he : erase A = A) :
+    DropTyped O R0.program Re.program C.names R E (elemsAt C) (sigOf C) A i := by
+  have hO := hB.sound
+  have al := arg_alike hB hSo hC hT (.bag ha hbk hi)
+  have hA' : erase (encTy C.names A) = encTy C.names A := by rw [erase_enc, he]
+  simp only [Inox.Bridge.resolve_empty hO, erase, erase_all, encTy, he, hA'] at al
+  have hw : ∀ x, O.WF (.has_type Re.program (.Env [] []) x (encTy C.names A)) := by
+    have al' := arg_alike hB hSo hC hT ha
+    simp only [Inox.Bridge.resolve_empty hO, he, hA'] at al'
+    exact al'.wfP []
+  exact dropTyped_exact hB.toBaseCore al hw hA' (exact_of_drop hdc hd hdt) hdt
 
 /-- The values of the types of `foPosTyCheck` have encodings under `varOracle`, in environments of the
 types of elements, and what relates to a value of such a type and is admitted is of the encoded type. -/
-theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)
+theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
     (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
@@ -878,17 +897,20 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hs : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
-  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, hdc⟩ := hsc
+  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
-  have hdrop : DropsTyped (varOracle O C R0 Re Ls) C R0 Re Te := dropsTyped_of_check hdc
+  have hT0 : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) [] [] :=
+    TysAt.of hO1 (fun i T h => by rw [Inox.Bridge.resolve_empty hO1, ← hr0 T]; exact hT.1 i T h)
+      (fun i T h hq => by rw [Inox.Bridge.resolve_empty hO1, ← hr0 T]; exact hT.2.2.2 i T h hq) (TysRel.nil _)
+  have hdc := dropCheck_of_cover h
   generalize varOracle O C R0 Re Ls = O1 at *
   have hpos := (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) hc').move (sigOf_extends hfa)
   exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
     (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ h⟩) fun h => ⟨_, h⟩)
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT
-    (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
+    (fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 hr)
     hY.alike hpos
     (fun t k h => hk.plain Te tys tys' hT t k (h.mono id id fun hs => (hD _ _ _ hs).1))
     (hk.plainA Te tys tys' hT)
@@ -896,10 +918,13 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
     (fun _ _ _ _ hpt hg ee => hadm (fun b s args k hs => (hY b s args k hs).1 tys)
       (fun s args k hs => (hD s args k hs).2.1 tys) hpt hg ee (by rw [hr0]; exact hpt.fn_tidy))
     (fun s args k hs => ⟨(hD s args k hs).2.1 tys, (hD s args k hs).2.2⟩)
-    (fun t ht => by rw [hr0]; exact ht) (fun A i hi hs hd => by rw [hr0]; exact hdrop A i hi hs hd) ht
+    (fun t ht => by rw [hr0]; exact ht)
+    (fun A i hi hs hd k ha hbk he => by
+      rw [hr0]
+      exact dropTyped_of hB hSo hFn.2.2.2 hdc hT0 hs hd hi ha hbk he) ht
 
 /-- The values of the sorts `dataSorts` have encodings under `varOracle`. -/
-theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)
+theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
     (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
@@ -930,7 +955,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
     simp only [FnTyping.SameFns, InputRead.program, htot]
   have hsc' := hsc
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc'
-  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc'
+  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
@@ -960,7 +985,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   exact ⟨hsub hd, (sorts s args k hd).2.1, dataSorts_pos hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
     (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ h⟩) fun h => ⟨_, h⟩)
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov
-    (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
+    (fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 hr)
     hY.alike
     (fun t k h ht => by
       have := hk.plain C.elems [] [] hcov t k (h.mono id id hsub) ht

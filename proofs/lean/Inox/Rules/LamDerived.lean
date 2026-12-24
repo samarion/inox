@@ -74,7 +74,7 @@ def lamUnfoldD (p : Paths) (cs : List Term) (J : List (SmtTerm × SmtTerm)) (D :
 
 section Sound
 variable [FunTyping]
-variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+variable {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
   {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
 
 theorem kSound_closeF (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)

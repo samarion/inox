@@ -8,6 +8,7 @@ public import Inox.MonoAll
 public import Inox.Quant
 public import Inox.Scoped
 public import Inox.EncodedBack
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,7 +17,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -190,10 +190,6 @@ def ofApp : List Expr → Expr
 
 section
 variable {O : Oracle} {P : Program}
-
-theorem list_nil {n : Int} {E : Env} {vs : List Value} :
-    eval_list O P true n E [] = .Ok vs ↔ vs = [] := by
-  rw [eval_list]; simp [eq_comm]
 
 theorem evals_cons {n : Int} {E : Env} {e : Expr} {es : List Expr} {vs : List Value} :
     eval_list O P true n E (e :: es) = .Ok vs ↔

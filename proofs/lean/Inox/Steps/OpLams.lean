@@ -3,6 +3,8 @@ module
 
 public import Inox.Closures
 public import Inox.Joined.LamBeta
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,8 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -305,13 +305,31 @@ end
 
 /-! ## In the body of a quantifier -/
 
+/-- The operation `e` as the application of a lambda that the fact `Fs` gives, where the variables `B`
+have values. -/
+def opStep (cs : List Constructor) (nc : Id → Bool) (Fs : List Fact) (B : List Id) (e : Expr) :
+    Option Expr :=
+  match refinedBy Fs e with
+  | some e' => if betaB e e' && stuckB cs nc B e e' then some e' else none
+  | none => none
+
+/-- `opStep` at the position `q` of `e`, through the arguments of applications of function values.
+These need the same values, and not only ones that are equal up to closures as `rewriteX` keeps,
+since a function value may tell these apart. -/
+def opInArgs (cs : List Constructor) (nc : Id → Bool) (Fs : List Fact) (B : List Id) :
+    List Nat → Expr → Option Expr
+  | (i + 2) :: q, .Application a es => (atIdx (opInArgs cs nc Fs B q) i es).map (.Application a)
+  | [], e => opStep cs nc Fs B e
+  | _, _ => none
+
 /-- `b` with `t'` in the place of `t` at the position `p`, where the variables `B` have values and
-`t'` is an application of a lambda that is the operation `t`. -/
+`t'` is an application of a lambda that is the operation `t`. The end of the position may go through
+the arguments of applications (`opInArgs`). -/
 def opAt (cs : List Constructor) (nc : Id → Bool) (fe : Bool) (t t' : Expr) : List Id → List Nat → Expr → Option Expr
   | B, 2 :: p, .Let x v b => (opAt cs nc fe t t' (x :: B) p b).map (.Let x v)
-  | B, p, b => rewriteX (fun _ _ => []) fe nc (fun _ Fs B _ e => match refinedBy Fs e with
-      | some e' => if betaB e e' && stuckB cs nc B e e' then some e' else none
-      | none => none) true [.refines t t'] B [] p b
+  | B, p, b => (List.range (p.length + 1)).findSome? fun k =>
+      rewriteX (fun _ _ => []) fe (fun c _ => nc c) (fun _ Fs B _ e => opInArgs cs nc Fs B (p.drop k) e)
+        true [.refines t t'] B [] (p.take k) b
 
 /-- `operation`: a quantifier whose body has an operation as the application of a lambda, where the
 step gives that of the other quantifier. -/
@@ -346,6 +364,116 @@ theorem up_truth (hO : O.Sound) {Fs : List Fact} {b b' : Expr} (h : Up O P b b')
   obtain ⟨v, hv, hvt⟩ := ftruth_vt ht
   obtain ⟨m, v', hv', hx⟩ := h n env v hv
   exact vt_ftruth hO hv' (ext_vt hx hvt)
+
+/-- The step of the fact gives the same value with the same fuel, and gets stuck where the operation
+does. -/
+theorem opStep_ok (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft) {nc : Id → Bool}
+    (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
+      fconstruct noGraph O P fuel env c tps vs =
+        .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+    {Fs : List Fact} {B : List Id} {e e' : Expr} (h : opStep cs nc Fs B e = some e') {k : Int} {env : Env} :
+    ((∀ f ∈ Fs, f.Holds O P k env) → ∀ {v}, feval noGraph O P k env e = .Ok v →
+      feval noGraph O P k env e' = .Ok v) ∧
+    (BoundIn B env → feval noGraph O P k env e = .Stuck → ∃ m, feval noGraph O P m env e' = .Stuck) := by
+  unfold opStep at h
+  split at h
+  · next a' ha =>
+    split at h
+    · next hc =>
+      cases h
+      simp only [Bool.and_eq_true] at hc
+      refine ⟨fun hF v hv => ?_, fun hB hv => beta_stuck hO hP hnc hc.1 hc.2 hB hv⟩
+      obtain ⟨f, hf, hfa⟩ := List.exists_of_findSome?_eq_some ha
+      split at hfa
+      · next c c' =>
+        split at hfa
+        · next hce =>
+          cases hfa
+          cases exprEq_eq _ _ _ hce
+          exact (hF _ hf).2 k v (Int.le_refl k) hv
+        · cases hfa
+      · cases hfa
+    · cases h
+  · cases h
+
+/-- `opStep_ok` through the arguments of applications. -/
+theorem opInArgs_ok (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft) {nc : Id → Bool}
+    (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
+      fconstruct noGraph O P fuel env c tps vs =
+        .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
+    {Fs : List Fact} {B : List Id} {G : List (Id × Expr)} :
+    ∀ (q : List Nat) (e e' : Expr), opInArgs cs nc Fs B q e = some e' →
+      (∀ {k : Int} {env : Env}, (∀ f ∈ Fs, f.Holds O P k env) → ∀ {v},
+        feval noGraph O P k env e = .Ok v → feval noGraph O P k env e' = .Ok v) ∧
+      StuckG (O := O) (P := P) Fs B G e e' := by
+  intro q
+  induction q with
+  | nil =>
+    intro e e' h
+    have h : opStep cs nc Fs B e = some e' := by cases e <;> exact h
+    exact ⟨fun hF => (opStep_ok hO hP hnc h).1 hF, fun k env _ hB _ => (opStep_ok hO hP hnc h).2 hB⟩
+  | cons n q ih =>
+    intro e e' h
+    unfold opInArgs at h
+    split at h
+    case h_2 => contradiction
+    case h_3 => cases h
+    rename_i i q' a es heq
+    cases heq
+    obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨t, t', post, hd, ht, rfl⟩ := atIdx_some hes
+    obtain ⟨hv', hs'⟩ := ih _ _ ht
+    have hes : es = es.take i ++ t :: post := by rw [← hd, List.take_append_drop]
+    have hval : ∀ {k : Int} {env : Env}, (∀ f ∈ Fs, f.Holds O P k env) → ∀ {vs},
+        feval_list noGraph O P k env es = .Ok vs →
+          feval_list noGraph O P k env (es.take i ++ t' :: post) = .Ok vs := by
+      intro k env hF vs hvs
+      rw [hes] at hvs
+      refine Inox.Joined.vals_list.mpr ?_
+      have hvs := Inox.Joined.vals_list.mp hvs
+      have gen : ∀ {pre : List Expr} {vs}, EvalsTo O P k env (pre ++ t :: post) vs →
+          EvalsTo O P k env (pre ++ t' :: post) vs := by
+        intro pre
+        induction pre with
+        | nil =>
+          intro vs h
+          cases h with
+          | cons h1 h2 => exact .cons (hv' hF h1) h2
+        | cons x pre ih =>
+          intro vs h
+          cases h with
+          | cons h1 h2 => exact .cons h1 (ih h2)
+      exact gen hvs
+    constructor
+    · intro k env hF v hv
+      rw [fevalA] at hv ⊢
+      split at hv
+      · next f hf =>
+        split at hv
+        · next vs hvs =>
+          rw [hval hF hvs]
+          exact hv
+        · cases hv
+        · cases hv
+      · cases hv
+      · cases hv
+    · intro k env hF hB hG hv
+      rw [fevalA] at hv
+      split at hv
+      · next f hf =>
+        split at hv
+        · next vs hvs => exact ⟨k, by rw [fevalA, hf, hval hF hvs]; exact hv⟩
+        · next hvs =>
+          obtain ⟨m, hm, hm'⟩ := list_stuck_at hO
+            (fun k env v hF _ hv => ⟨v, hv' hF hv, .refl v⟩) hs' hF hB hG i es post hd hvs
+          exact ⟨m, by rw [fevalA, (feval_mono_all hO hm _ _).ok hf, hm']⟩
+        · cases hv
+      · next hf => exact ⟨k, by rw [fevalA, hf]⟩
+      · cases hv
 
 theorem opAt_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -389,28 +517,11 @@ theorem opAt_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {s
   | case2 B p b hne =>
     intro b' hb
     rw [opAt.eq_2 _ _ _ _ _ _ _ _ hne] at hb
-    obtain ⟨h1, h2⟩ := rewriteX_refines hO (fun _ _ => bodyFacts_nil) hEq hfe hnc (r := _) (by
+    obtain ⟨k, -, hb⟩ := List.exists_of_findSome?_eq_some hb
+    obtain ⟨h1, h2⟩ := rewriteX_refines hO (fun _ _ => bodyFacts_nil) hfe (fun c _ h => ⟨.inl hEq, hnc c h⟩) (r := _) (by
       intro sp Fs B G e e' he
-      split at he
-      · next a' ha =>
-        split at he
-        · next hc =>
-          cases he
-          simp only [Bool.and_eq_true] at hc
-          refine ⟨fun k env v hF _ hv => ⟨v, ?_, .refl v⟩,
-            fun _ k env _ hB _ hv => beta_stuck hO hP hnc hc.1 hc.2 hB hv⟩
-          obtain ⟨f, hf, hfa⟩ := List.exists_of_findSome?_eq_some ha
-          split at hfa
-          · next c c' =>
-            split at hfa
-            · next hce =>
-              cases hfa
-              cases exprEq_eq _ _ _ hce
-              exact (hF _ hf).2 k v (Int.le_refl k) hv
-            · cases hfa
-          · cases hfa
-        · cases he
-      · cases he) true _ B [] p b b' hb
+      obtain ⟨hv, hs⟩ := opInArgs_ok hO hP hnc (G := G) _ _ _ he
+      exact ⟨fun k env v hF _ h => ⟨v, hv hF h, .refl v⟩, fun _ => hs⟩) true _ B [] _ b b' hb
     -- the fact holds with enough fuel
     have fact : ∀ (n : Int) (env : Env), ∃ N, n ≤ N ∧
         ∀ f ∈ [Fact.refines t t'], f.Holds O P N env := by

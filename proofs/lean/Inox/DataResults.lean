@@ -288,7 +288,7 @@ theorem posTy_same {t : Ty} {k : Kind}
       simp only [erase, Ty.FunctionType.injEq] at ht
       exact fun a a' b b' _ _ => fn_sameTyAt hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht.1
         (base hts (by simp only [erase, ht.1]) hk).2.1 hd (low hu ht.2) a a' b b'
-    | drop hg hts hk hu hku _ _ =>
+    | drop hg hts hk hu hku _ _ _ _ =>
       simp only [erase, Ty.FunctionType.injEq] at ht
       exact fun a a' b b' _ _ => fn_sameTyAt hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht.1
         (base hts (by simp only [erase, ht.1]) hk).2.1 hd
@@ -369,7 +369,7 @@ theorem posTy_pair {t : Ty} {k : Kind}
       rintro ts ks vs vs' rfl rfl - r c tv
       exact ((base h ht hk).1 rfl [] []).pair _ _ ⟨r.toE, c⟩ tv
     | sort _ => rintro ts ks vs vs' e; cases e
-    | fn _ _ _ _ _ _ | drop _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
+    | fn _ _ _ _ _ _ | drop _ _ _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
     | set _ _ _ _ | map _ _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
     | tupleCons hk _ _ ihr =>
       rintro ts ks vs vs' e1 e2 hz r c tv
@@ -405,7 +405,7 @@ theorem posTy_pair {t : Ty} {k : Kind}
       (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht'.1 b.2.1 b.2.2 (same hu ht'.2)) ad
       hZ (TR := Tidy O P N (keptAt N S) u) (fun x x' hx hr _ _ => ih _ hx _ _ _ rfl hu ht'.2 hnd.2 _ hr) .one ⟨⟨w, r, hE⟩, c⟩
       (fun _ _ _ _ _ _ => .free htu) hv
-  | drop _ _ _ _ _ _ hdd =>
+  | drop _ _ _ _ _ _ _ _ hdd =>
     simp only [noDrops, Bool.and_eq_true] at hnd
     rw [hdd] at hnd
     exact absurd hnd.1 (by decide)
@@ -475,7 +475,7 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
         intro v _ hv
         obtain ⟨w, f', q, r, c, -⟩ := (hadm _ _ _ _ (.fn hg hts hk hu htd) hg ht).fwd v (fn_parts hO hT hv).2.2.2.2
         exact ⟨w, f', q, pair (.fn hg hts hk hu htd) ht hnd ⟨r.toE, c⟩ (by rw [← has_type_ev hT q]; exact hv), r⟩
-      | @drop _ _ _ _ _ _ _ _ _ _ hd =>
+      | @drop _ _ _ _ _ _ _ _ _ _ _ _ _ hd =>
         simp only [noDrops, hd, Bool.not_true, Bool.false_and] at hnd
         cases hnd
       | tupleCons _ _ ih1 ih2 =>

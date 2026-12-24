@@ -2,10 +2,10 @@
 module
 
 public import Inox.Lowered.CanonK
-public import Inox.Lowered.Distinct
 public import Inox.SetOps
 public import Inox.MonoAll
 public import Inox.PrimsDistinct
+public import Inox.Lowered.Distinct
 import all Inox.Semantics
 
 @[expose] public section
@@ -762,13 +762,6 @@ theorem foV_noClo {v : Value} (h : FoV v) : contains_function v = false := by
     exact ⟨any_no_closure_map_iff.mpr fun k v hm => ⟨ihk k v hm, ihw k v hm⟩, ihd⟩
 
 namespace Own
-
-/-- The semantics compares values of a kind of elements, and what they are lowered to, alike. -/
-theorem vh_eqOn (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
-    {e : LK} (he : elK E e = true) : EqOn O Ps P fun a b => VH K.kinds Cd K C e a b CT :=
-  fun ha hb => ⟨_, ⟨0, (eq_low hO hK hE hs hne he ha hb 0).1⟩,
-    fun n => (eq_low hO hK hE hs hne he ha hb n).2⟩
 
 /-- Values of a kind of elements, and what they are lowered to, have no closures. -/
 theorem vh_noClo (hE : ElCtors E K.kinds) {e : LK} (he : elK E e = true) :

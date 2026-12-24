@@ -2,8 +2,8 @@
 module
 
 public import Inox.Encoded
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -1873,7 +1873,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
         cases fwd_rel hB hSo hF hA hle hf hu hT hΓ efv hfv' with
         | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [fapplyA] at hv'
+          rw [fapplyA_closure] at hv'
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv'
             cases hv'
@@ -1902,7 +1902,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
                 (fuel - 1) (by omega) v' hv'
               refine ⟨v, ?_⟩
               simp only [fevalA, efv, eval_tuple_inv et]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf0)]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false hf0)]
               simp only [hbs]
               exact ev
             · cases hv'

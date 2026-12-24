@@ -3,6 +3,9 @@ module
 
 public import Cpc.Logos
 public import Cpc.SmtTranslate
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.SmtEval
 
 /-!
 # Matching instances of universal quantifiers

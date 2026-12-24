@@ -5,11 +5,10 @@ public import Inox.EquivSymm
 public import Inox.FMono
 public import Inox.Classes
 public import Inox.QEquiv
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The proof evaluator gives equivalent values to matching expressions
@@ -112,9 +111,13 @@ macro "rl_scalar_stuck" : tactic =>
 
 /-! ## The hypotheses -/
 
-/-- The graph answers the calls of a function to equivalent arguments with equivalent results. -/
-def GraphRespects (Gr : Graph) : Prop :=
-  ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
+/-- The graph answers the calls of a function to equivalent arguments with equivalent results, and
+so the applications of equivalent function values, of which it answers both or none. -/
+structure GraphRespects (Gr : Graph) : Prop where
+  call : ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → RL EV (g vs) (g ws)
+  app : ∀ v w, EV v w → (Gr.app v = none ∧ Gr.app w = none) ∨
+    ∃ g h, Gr.app v = some g ∧ Gr.app w = some h ∧ ∀ vs ws, EVs vs ws → RL EV (g vs) (h ws)
+  sel : ∀ s g, Gr.sel s = some g → ∀ v w, EV v w → RL EV (g v) (g w)
 
 /-- What the assignment `A1` says of a quantifier, or of an assumed proposition, `A2` says of one
 that matches it, in an environment that gives equivalent values to the variables that the match
@@ -462,14 +465,25 @@ variable {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program} {n : Int}
     RL EV (fevalA A1 Gr O P (n - 1) (.Env ta v1) e) (fevalA A2 Gr O P (n - 1) (.Env tb v2) f))
 include hpred
 
-theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
-    RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) := by
+theorem fapply_rl (hG : GraphRespects Gr) {f g : Value} {vs ws : List Value} (hf : EV f g)
+    (hv : EVs vs ws) : RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) := by
+  rcases hG.app f g hf with ⟨h1, h2⟩ | ⟨g1, g2, h1, h2, h⟩
+  case inr =>
+    unfold fapplyA
+    rw [h1, h2]
+    by_cases h0 : n ≤ 0
+    · simp only [h0, ite_true]; exact Or.inl rfl
+    · simp only [h0, ite_false]; exact h _ _ hv
+  revert h1 h2
   apply eqv_elim _ _ hf
   case scalar =>
-    intro v hs; cases v <;> simp [scalar] at hs <;> (unfold fapplyA; exact Or.inr trivial)
+    intro v hs; cases v <;> simp [scalar] at hs <;>
+      (intro h1 _; unfold fapplyA; simp only [h1]; exact Or.inr trivial)
   case closure =>
-    intro ps b ta vars qs c tb vars2 pairs hj hc
+    intro ps b ta vars qs c tb vars2 pairs hj hc h1 h2
     unfold fapplyA
+    rw [h1, h2]
+    dsimp only
     split
     · exact Or.inl rfl
     · rename_i hn
@@ -484,7 +498,7 @@ theorem fapply_rl {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs 
       · omega
       · omega
       · rw [hb, hb']; exact Or.inr trivial
-  all_goals (intros; unfold fapplyA; exact Or.inr trivial)
+  all_goals (intros; next h1 h2 => unfold fapplyA; simp only [h1, h2]; exact Or.inr trivial)
 
 theorem fcall_rl (hG : GraphRespects Gr) (f : Id) {tps1 tps2 : List Ty}
     {tenv1 tenv2 : List TypeBinding} {rho ps0 : List IdPair}
@@ -496,7 +510,7 @@ theorem fcall_rl (hG : GraphRespects Gr) (f : Id) {tps1 tps2 : List Ty}
   · rename_i hn
     split
     · rename_i g hg
-      exact hG f g hg vs ws hv
+      exact hG.call f g hg vs ws hv
     · cases P with
       | Program fs cs ss is eq _ =>
         dsimp only
@@ -711,7 +725,7 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         feqv_pre
         rl_step fih_sub with g hg
         rl_step (rl_list _ _ fih_list (by assumption)) with ws hws
-        exact fapply_rl hpredE hg hws
+        exact fapply_rl hpredE hG hg hws
       case Lambda ps b =>
         split at h
         rotate_left
@@ -771,7 +785,11 @@ theorem feval_step : ∀ (e f : Expr) (rho : List IdPair) (v1 v2 : List Binding)
         apply eqv_elim _ _ hw <;> intros <;> exact RL.refl_ev _
       case ADTSelector a sel =>
         feqv_pre
-        rl_step fih_sub with w hw
+        rl_step' fih_sub with v w hw
+        split
+        · next g hsg =>
+          exact hG.sel _ g hsg v w hw
+        next hsg =>
         apply eqv_elim _ _ hw
         case adt =>
           intro c tps vs ws hvs
@@ -1080,7 +1098,7 @@ theorem fapply_respects {A1 A2 : Asm} {Gr : Graph} {O : Oracle} {P : Program}
     (n : Int) {f g : Value} {vs ws : List Value} (hf : EV f g) (hv : EVs vs ws) :
     RL EV (fapplyA A1 Gr O P n f vs) (fapplyA A2 Gr O P n g ws) :=
   fapply_rl (fun _ e f rho v1 v2 ta tb hm =>
-    (feval_respects_k hR hG hA hX _ (n - 1) (Nat.le_refl _) e f rho v1 v2 ta tb hm).1) hf hv
+    (feval_respects_k hR hG hA hX _ (n - 1) (Nat.le_refl _) e f rho v1 v2 ta tb hm).1) hG hf hv
 
 /-! ## The truth of quantifiers -/
 
@@ -1352,13 +1370,6 @@ theorem _root_.Inox.Semantics.Depth.shift_le (Gr : Graph) (O : Oracle) (P : Prog
       · exact ⟨_, _, _, _, ih _ _ _ _⟩
       · exact ⟨env, qs, c, vs, trivial⟩
 
-/-- Propositions that evaluate to equivalent values match in the environments that they capture. -/
-theorem prop_match {t u : Expr} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (h : EV (.PropV t (.Env tys vars)) (.PropV u (.Env tys' vars'))) :
-    G [] vars vars' (pair_expr tys tys' [] t u) := by
-  obtain ⟨pairs, hj, hc⟩ := prop_inv h
-  exact ⟨pairs, hj, Rel.of_captures hc⟩
-
 /-- The instances of `Depth.shift` are of depths of the instances of a matching quantifier, and of a
 matching assumed proposition, of which the depth says something, where there are any. -/
 theorem shift_node (hO : O.Sound) (g : Env → List Param → Expr → List Value → Depth) :
@@ -1383,6 +1394,13 @@ theorem shift_node (hO : O.Sound) (g : Env → List Param → Expr → List Valu
     refine ⟨_, _, h1, h2, h3, ?_⟩
     rw [dite_eq_left hex]
     exact Inox.FMono.asmD_join_right hO _ _
+
+/-- Propositions that evaluate to equivalent values match in the environments that they capture. -/
+theorem prop_match {t u : Expr} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+    (h : EV (.PropV t (.Env tys vars)) (.PropV u (.Env tys' vars'))) :
+    G [] vars vars' (pair_expr tys tys' [] t u) := by
+  obtain ⟨pairs, hj, hc⟩ := prop_inv h
+  exact ⟨pairs, hj, Rel.of_captures hc⟩
 
 /-- What a depth says of a quantifier, or of an assumed proposition, the depth `Depth.shift` of it
 says of one that matches it. -/
@@ -1448,13 +1466,6 @@ structure FRespects (Gr : Graph) (O : Oracle) (P : Program) : Prop where
 section
 variable {Gr : Graph} {O : Oracle} {P : Program}
 
-/-- Equivalent closures applied with `fapply` to equivalent arguments have equivalent results, or
-the first is out of fuel. -/
-theorem fapply_ev (h : FRespects Gr O P) (n : Int) {f g : Value} {vs ws : List Value}
-    (hf : EV f g) (hv : EVs vs ws) : RL EV (fapply Gr O P n f vs) (fapply Gr O P n g ws) :=
-  fapply_respects h.oracle h.graph (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext n
-    hf hv
-
 /-- An instance of a quantifier holds at values equivalent to those of one that does, where the
 assumptions of the second say of quantifiers what those of the first say of matching ones. -/
 theorem ftinstanceA_evs (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
@@ -1519,30 +1530,6 @@ theorem ftinstance_evs (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List P
     {vs ws : List Value} (hv : EVs vs ws) {r : Bool} (hi : ftinstance Gr O P n env ps vs b = .Ok r) :
     ftinstance Gr O P n env ps ws b = .Ok r :=
   ftinstanceA_evs h.oracle h.graph h.ext (asmC_respects h.sound h.oracle h.graph h.ext h.types) hv hi
-
-/-- Closures of one class applied with `fapply` to values give results of one class, at the same
-fuel. -/
-theorem fapply_same (h : FRespects Gr O P) {f g : Value} (hfg : Inox.Classes.Same f g) :
-    (∀ n vs a, fapply Gr O P n f vs = .Ok a →
-      ∃ a', fapply Gr O P n g vs = .Ok a' ∧ Inox.Classes.Same a a') ∧
-    (∀ n vs a, fapply Gr O P n g vs = .Ok a →
-      ∃ a', fapply Gr O P n f vs = .Ok a' ∧ Inox.Classes.Same a a') := by
-  induction hfg with
-  | step hab =>
-    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
-    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n hab (values_refl' vs)).ok hr
-      exact ⟨r', h1, .step h2⟩
-    · obtain ⟨r', h1, h2⟩ := (fapply_ev h n (eqv_symm hab) (values_refl' vs)).ok hr
-      exact ⟨r', h1, .step h2⟩
-  | symm _ ih => exact ⟨ih.2, ih.1⟩
-  | trans _ _ ih1 ih2 =>
-    refine ⟨fun n vs r hr => ?_, fun n vs r hr => ?_⟩
-    · obtain ⟨r1, h1, s1⟩ := ih1.1 n vs r hr
-      obtain ⟨r2, h2, s2⟩ := ih2.1 n vs r1 h1
-      exact ⟨r2, h2, .trans s1 s2⟩
-    · obtain ⟨r1, h1, s1⟩ := ih2.2 n vs r hr
-      obtain ⟨r2, h2, s2⟩ := ih1.2 n vs r1 h1
-      exact ⟨r2, h2, .trans s1 s2⟩
 
 end
 

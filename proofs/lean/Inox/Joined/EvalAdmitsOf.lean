@@ -29,6 +29,23 @@ def LamsListed (O : Oracle) (P : Program) (S : USig) : Prop :=
   ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true ↔
     ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ listedLams P S
 
+/-- The oracle admits the closures of the lambdas of `P` that type check, whatever the other oracle that
+says so: those that a sound oracle lists, where these are the lambdas of `P`, and those of pure
+lambdas. An oracle that admits every closure does. -/
+def _root_.Inox.Semantics.Oracle.AdmitsListed (O : Oracle) (P : Program) : Prop :=
+  ∀ (O' : Oracle) (S : USig), O'.SoundRest → LamsListed O' P S → ∀ T v,
+    admissible O' P (O'.lambdas P) T v = true → O.admits P (erase T) v = true
+
+theorem _root_.Inox.Semantics.Oracle.AdmitsAll.listed (h : O.AdmitsAll P) : O.AdmitsListed P :=
+  fun _ _ _ _ T v _ => h (erase T) v
+
+/-- An oracle that lists the lambdas of `P` admits the closures that check, where it admits what
+one that admits those of the lambdas of `P` does. -/
+theorem _root_.Inox.Semantics.Oracle.AdmitsListed.checked {O' : Oracle} {S : USig}
+    (h : O.AdmitsListed P) (hO : O'.SoundRest) (hLL : LamsListed O' P S)
+    (ha : ∀ T v, O.admits P T v = true → O'.admits P T v = true) : O'.AdmitsChecked P :=
+  fun T v hv => ha _ _ (h O' S hO hLL T v hv)
+
 theorem lamsListed_listing (P : Program) : LamsListed Oracle.listing P (genSig P) :=
   fun _ _ _ => by rw [listing_lambdas, mem_lamEntries]; rfl
 
@@ -46,7 +63,7 @@ theorem admissible_lamsListed {S : USig}
     (hag : TyAgree σ tys)
     (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
       declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admitted O P) P Γ vs) :
+    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admissible O P) P Γ vs) :
     admissible O P (O.lambdas P) (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs)) = true :=
@@ -69,7 +86,7 @@ theorem lams_admitted_lamsListed {S : USig}
     {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree σ tys)
     (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
       declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Δ vs (.Lambda ps b)) (hval : CtxVA (.admitted O P) P Δ vs) :
+    (hbd : CtxBound Δ vs (.Lambda ps b)) (hval : CtxVA (.admissible O P) P Δ vs) :
     (∀ x T, ibVarTy Δ x = some T → occurs_free x (.Lambda ps b) = true →
       declared_type (pSs P) (erase T) = true) ∧
     admissible O P (O.lambdas P) (.FunctionType
@@ -91,14 +108,14 @@ theorem apply_lamsListed {S : USig}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty} (hGT : GTOk P GT)
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admitted O P) P Γ vs)
+    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admissible O P) P Γ vs)
     (hag : TyAgree σ tys)
-    (hadm : Ask.admitted O P (.FunctionType
+    (hadm : Ask.admissible O P (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs))) :
-    LamsAt (.admitted O P) P GT σ Γ tys vs ((param_ids ps).zip
+    LamsAt (.admissible O P) P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
-  have hAC := askChecked_admitted hD
+  have hAC := askChecked_admissible hD
   intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
   have h0 : admissible _ _ _ _ _ = true := hadm
   unfold admissible at h0
@@ -120,7 +137,7 @@ theorem apply_lamsListed {S : USig}
         (erase_all ((param_types qs2).map
           (esubst fun x => (ctxL (env_subst O tw)).lookup x))) (erase U2))
         (.ClosureV qs2 c2 (.Env tw ws2)) = true →
-      Ask.admitted O P (.FunctionType
+      Ask.admissible O P (.FunctionType
         (erase_all ((param_types ps2).map (esubst fun x => σ.lookup x))) (erase U2))
         (.ClosureV ps2 b2 (.Env tys ws)) := fun hev2 hpe hw => by
     show admissible _ _ _ _ _ = true
@@ -159,7 +176,7 @@ theorem apply_lamsListed {S : USig}
         (fun _ _ h => by simp [env_subst, ctxL, ibVarTy] at h) hin2 hpu hΓ
       have hw := admissible_of_clo hD hO hGT' htc (tyAgree_env_subst hO []) hpc
         (reads_declared_of_declared hpd) hbw2 hDF hvw2
-      refine ⟨.inr fun x T hT hx => ?_, hfin hev2 hpe hw⟩
+      refine ⟨.inr fun x T hT hx => ?_, .inl (hfin hev2 hpe hw)⟩
       obtain ⟨y, T', hT', he, hy⟩ := hdc x T hT hx
       rw [he]; exact hDF y T' hT' hy
     · cases hu
@@ -179,7 +196,7 @@ theorem apply_lamsListed {S : USig}
       have hw := admissible_of_listed hO hD hGT' htc hag' hbw2 hvw2
         ((hLL _ _ _).2 ⟨Δ1, rfl, hl1⟩) (progLams_declared hG hl1)
         hs (ctx_subst_free hO hag' hC1 qs2 c2)
-      refine ⟨.inr fun x T hT hx => ?_, hfin hev2 hpe hw⟩
+      refine ⟨.inr fun x T hT hx => ?_, .inl (hfin hev2 hpe hw)⟩
       obtain ⟨y, T', hT', he, hy⟩ := hdc x T hT hx
       rw [he]; exact ctxDecl_listed hO hG hl1 hC1 hag' hs y T' hT' hy
     · cases hu
@@ -189,13 +206,13 @@ check generically, whose type check is closed, and whose interpretations have pu
 theorem evalAdmits_lamsListed {S : USig}
     (hO : O.SoundRest) (hD : DistinctEv O P) (hLL : LamsListed O P S)
     (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) :
-    EvalAdmits (.admitted O P) P where
-  apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hLL hG hcl hGT hb hbd hval hag hA
+    EvalAdmits (.admissible O P) P where
+  apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hLL hG hcl hGT hb hbd hval hag (CloAsk.admissible hA)
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨hd, ha⟩ := lams_admitted_lamsListed hO hD hLL hG
       hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
-    ⟨.inr hd, ha⟩
+    ⟨.inr hd, .inl ha⟩
   interp hGT _ hq _ hf _ _ _ _ _ _ hl := interp_lamsOk_pure hO hD hG hIP hGT hq hf hl
 
 

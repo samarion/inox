@@ -2,6 +2,7 @@
 module
 
 public import Inox.Quotient.Folds
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
@@ -96,7 +97,8 @@ variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
   (Rep : Id → List Ty → Value → Prop)
 
 /-- The value has the shape: of a kind of data; a tuple, set, bag or map of values of shapes, the
-elements of a bag distinct; a value of a sort without an equivalence, whose constructor `c` has
+elements of a bag distinct, the keys of a map of a type that every program counts as infinite
+(`infKey`), so that maps are compared by their defaults and entries; a value of a sort without an equivalence, whose constructor `c` has
 the fields of shapes `F c tps`, or a value of a quotient of equivalence `f`, whose representation
 is of `Rep f tps`. -/
 inductive HasS : Shape → Value → Prop where
@@ -109,7 +111,7 @@ inductive HasS : Shape → Value → Prop where
       HasS (.bag s) (.BagV b xs)
   | map {k w : Shape} {kt vt : Ty} {xs : List MapEntry} {d : Value} :
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS k x) → (∀ x v, MapEntry.MapEntry x v ∈ xs → HasS w v) →
-      HasS w d → HasS (.map k w) (.MapV kt vt xs d)
+      HasS w d → infKey kt = true → HasS (.map k w) (.MapV kt vt xs d)
   | adt {s c : Id} {tps : List Ty} {ss : List Shape} {vs : List Value} : ctorSort P c = some s →
       sort_equality P c = none → F c tps = some ss → vs.length = ss.length →
       (∀ p ∈ vs.zip ss, HasS p.2 p.1) → HasS (.adt s tps) (.ADTV c tps vs)
@@ -214,9 +216,10 @@ theorem veq_bag (e : Value → Value → Bool) {b b' : Ty} {xs ys : List BagEntr
   simp only [e1, bagEqB]
   cases subBagB e ys xs <;> simp [e2]
 
-/-- Two maps are compared by their defaults and their values at each key. -/
+/-- Two maps whose keys are of a type counted as infinite are compared by their defaults and
+their values at each key. -/
 theorem veq_map (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
-    {d d' : Value}
+    {d d' : Value} (hkt : infKey kt = true)
     (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
       Veq O P x y (e x y))
     (hv : ∀ a b, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a →
@@ -246,9 +249,92 @@ theorem veq_map (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : Lis
   obtain ⟨-, e2⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only at e0 e1 e2 ⊢
   rw [hO.value_eq]
-  simp only [e0, mapEqB]
+  simp only [e0, mapEqB, keys_cover_keysInf (keysInf_of_infKey hkt)]
   cases e d d' <;> simp [e1]
   cases sameEntriesB e xs d ys d' xs <;> simp [e2]
+
+omit hO in
+theorem mem_map_keys_entry {x : Value} : ∀ {xs : List MapEntry}, x ∈ map_keys xs →
+    ∃ v, MapEntry.MapEntry x v ∈ xs
+  | [], h => by simp [map_keys] at h
+  | .MapEntry k v :: rest, h => by
+    simp only [map_keys, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨v, List.mem_cons_self⟩
+    · obtain ⟨w, hw⟩ := mem_map_keys_entry h; exact ⟨w, List.mem_cons_of_mem _ hw⟩
+
+/-- Counting the keys of `ys` that are not among `ks` has a result where the comparisons of the
+keys do. -/
+theorem ev_new_keys (e : Value → Value → Bool) {ks : List Value} : ∀ {ys : List MapEntry},
+    (∀ k w, MapEntry.MapEntry k w ∈ ys → ∀ x ∈ ks, Veq O P x k (e x k)) →
+    ∃ r, Ev (fun n => new_keys O P n ks ys) r
+  | [], _ => ⟨0, ev_const fun m => by simp only [new_keys]⟩
+  | .MapEntry k w :: rest, h => by
+    have h1 := ev_set_contains hO e (v := k) (xs := ks) fun x hx => h k w List.mem_cons_self x hx
+    obtain ⟨r, h2⟩ := ev_new_keys e (ys := rest) fun k' w' hk => h k' w' (List.mem_cons_of_mem _ hk)
+    exact ⟨if ks.any (fun x => e x k) = true then r else r + 1, Ev.step2 h1 h2 fun m e1 e2 => by
+      simp only [new_keys, e1, e2]; split <;> simp_all⟩
+
+/-- Whether the keys of two maps cover their type has a result where the comparisons of the keys
+do. -/
+theorem ev_keys_cover (e : Value → Value → Bool) {t : Ty} {xs ys : List MapEntry}
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs →
+      Veq O P x k (e x k)) :
+    ∃ r, Ev (fun n => keys_cover O P n t xs ys) r := by
+  cases P with
+  | Program fs cs ss is fe ft =>
+  rcases hc : count_upto ss cs (sort_count ss + 1) 1 (erase t) with _ | c
+  · exact ⟨false, ev_const fun n => by simp only [keys_cover, hc]⟩
+  · obtain ⟨r, hr⟩ := ev_new_keys hO e (P := .Program fs cs ss is fe ft) (ks := map_keys xs)
+      (ys := ys) fun k w hk x hx =>
+        let ⟨_, hv⟩ := mem_map_keys_entry hx; h k w hk x _ hv
+    rcases hc2 : count_upto ss cs (sort_count ss + 1) (entry_count xs + r + 1) (erase t) with _ | c2
+    · exact ⟨false, Ev.step1 hr fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
+    · exact ⟨decide (c2 ≤ entry_count xs + r), Ev.step1 hr fun m e1 => by
+        simp only [keys_cover, hc, e1, hc2]⟩
+
+/-- Two maps compare with a Boolean from some fuel on where their keys and values do, whatever the
+type of their keys. -/
+theorem veq_map_total (e : Value → Value → Bool) {kt vt kt' vt' : Ty} {xs ys : List MapEntry}
+    {d d' : Value}
+    (hk : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → ∀ y w, MapEntry.MapEntry y w ∈ xs ++ ys →
+      Veq O P x y (e x y))
+    (hv : ∀ a b, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a →
+      MapVal (xs ++ ys) d b ∨ MapVal (xs ++ ys) d' b → Veq O P a b (e a b)) :
+    ∃ r, Veq O P (.MapV kt vt xs d) (.MapV kt' vt' ys d') r := by
+  have mx : ∀ {a}, MapVal xs d a → MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a := by
+    rintro a (rfl | ⟨x, hx⟩)
+    · exact .inl (.inl rfl)
+    · exact .inl (.inr ⟨x, List.mem_append_left _ hx⟩)
+  have my : ∀ {a}, MapVal ys d' a → MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a := by
+    rintro a (rfl | ⟨x, hx⟩)
+    · exact .inr (.inl rfl)
+    · exact .inr (.inr ⟨x, List.mem_append_right _ hx⟩)
+  have h0 := hv d d' (.inl (.inl rfl)) (.inr (.inl rfl))
+  have h1 := ev_same_entries hO e (ks := xs) (xs := xs) (ys := ys) (d := d) (d' := d')
+    (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_left _ hkw),
+      fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_left _ hkw)⟩)
+    fun a b ha hb => hv a b (mx ha) (my hb)
+  have h2 := ev_same_entries hO e (ks := ys) (xs := xs) (ys := ys) (d := d) (d' := d')
+    (fun k w hkw => ⟨fun x v hx => hk x v (List.mem_append_left _ hx) k w (List.mem_append_right _ hkw),
+      fun x v hx => hk x v (List.mem_append_right _ hx) k w (List.mem_append_right _ hkw)⟩)
+    fun a b ha hb => hv a b (mx ha) (my hb)
+  obtain ⟨rc, hc⟩ := ev_keys_cover hO e (t := kt) (xs := xs) (ys := ys) fun k w hkw x v hx =>
+    hk x v (List.mem_append_left _ hx) k w (List.mem_append_right _ hkw)
+  obtain ⟨N, hN⟩ := h0.and h1
+  obtain ⟨N', hN'⟩ := hc.and h2
+  refine ⟨(e d d' || rc) && (sameEntriesB e xs d ys d' xs && sameEntriesB e xs d ys d' ys),
+    max N N', fun m hm => ?_⟩
+  obtain ⟨e0, e1⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
+  obtain ⟨ec, e2⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
+  dsimp only at e0 e1 ec e2 ⊢
+  rw [hO.value_eq]
+  simp only [e0]
+  cases e d d' <;> simp only [ec, e1, dite_true, dite_false, Bool.true_or, Bool.false_or,
+    Bool.true_and, Bool.false_eq_true]
+  · cases rc <;> simp only [dite_true, dite_false, Bool.false_and, Bool.true_and, Bool.false_eq_true]
+    cases sameEntriesB e xs d ys d' xs <;> simp [e2]
+  · cases sameEntriesB e xs d ys d' xs <;> simp [e2]
 
 end Unfold
 
@@ -661,7 +747,7 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
     (wy : ∀ x v, MapEntry.MapEntry x v ∈ ys → HasS O P F Rep W v ∧ sizeOf v < N)
     (wz : ∀ x v, MapEntry.MapEntry x v ∈ zs → HasS O P F Rep W v ∧ sizeOf v < N)
     (h1 : HasS O P F Rep W d1 ∧ sizeOf d1 < N) (h2 : HasS O P F Rep W d2 ∧ sizeOf d2 < N)
-    (h3 : HasS O P F Rep W d3 ∧ sizeOf d3 < N) :
+    (h3 : HasS O P F Rep W d3 ∧ sizeOf d3 < N) (i1 : infKey kt1 = true) (i2 : infKey kt2 = true) :
     Tri O P (.MapV kt1 vt1 xs d1) (.MapV kt2 vt2 ys d2) (.MapV kt3 vt3 zs d3) := by
   let CK := fun x => HasS O P F Rep K x ∧ sizeOf x < N
   let CV := fun x => HasS O P F Rep W x ∧ sizeOf x < N
@@ -676,9 +762,9 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
   have cy := mi ky wy
   have cz := mi kz wz
   have v : ∀ {a1 b1 a2 b2 : Ty} {us vs : List MapEntry} {e1 e2 : Value}, MapIn CK CV us →
-      MapIn CK CV vs → CV e1 → CV e2 →
+      MapIn CK CV vs → CV e1 → CV e2 → infKey a1 = true →
       Veq O P (.MapV a1 b1 us e1) (.MapV a2 b2 vs e2) (mapEqB (eqB O P) us e1 vs e2) := by
-    intro a1 b1 a2 b2 us vs e1 e2 cu cv ce1 ce2
+    intro a1 b1 a2 b2 us vs e1 e2 cu cv ce1 ce2 ia
     have ck : ∀ x v, MapEntry.MapEntry x v ∈ us ++ vs → CK x := fun x v hm =>
       (List.mem_append.1 hm).elim (fun h => (cu x v h).1) (fun h => (cv x v h).1)
     have cw : ∀ a, MapVal (us ++ vs) e1 a ∨ MapVal (us ++ vs) e2 a → CV a := by
@@ -687,12 +773,13 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
       · exact (List.mem_append.1 hx).elim (fun h => (cu x a h).2) (fun h => (cv x a h).2)
       · exact ce2
       · exact (List.mem_append.1 hx).elim (fun h => (cu x a h).2) (fun h => (cv x a h).2)
-    exact veq_map hO.toSoundRest (eqB O P)
+    exact veq_map hO.toSoundRest (eqB O P) ia
       (fun x _ hx y _ hy => (ih K x y x (ck x _ hx).2 (ck y _ hy).2 (ck x _ hx).2 (ck x _ hx).1
         (ck y _ hy).1 (ck x _ hx).1).veq)
       (fun a b ha hb => (ih W a b a (cw a ha).2 (cw b hb).2 (cw a ha).2 (cw a ha).1 (cw b hb).1
         (cw a ha).1).veq)
-  exact tri_of (v cx cy h1 h2) (v cx cx h1 h1) (v cy cx h2 h1) (v cx cz h1 h3) (v cy cz h2 h3)
+  exact tri_of (v cx cy h1 h2 i1) (v cx cx h1 h1 i1) (v cy cx h2 h1 i2) (v cx cz h1 h3 i1)
+    (v cy cz h2 h3 i2)
     (mapEqB_refl hK hV cx h1) (mapEqB_symm hK hV cx cy h1 h2) (mapEqB_eucl hK hV cx cy cz h1 h2 h3)
 
 end Cases
@@ -728,8 +815,8 @@ theorem tri_below (hO : O.Sound) (hL : Laws O P Rep) : ∀ N, TriBelow O P F Rep
         (fun _ _ m => Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sa))
         (fun _ _ m => Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sb))
         (fun _ _ m => Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sc))
-    | map kx wx hd1 =>
-      cases hb with | map ky wy hd2 =>
+    | map kx wx hd1 i1 =>
+      cases hb with | map ky wy hd2 i2 =>
       cases hc with | map kz wz hd3 =>
       exact tri_map ih hO
         (fun x v m => ⟨kx x v m, Nat.lt_of_lt_of_le (size_map_key m) (Nat.le_of_lt_succ sa)⟩)
@@ -740,7 +827,7 @@ theorem tri_below (hO : O.Sound) (hL : Laws O P Rep) : ∀ N, TriBelow O P F Rep
         (fun x v m => ⟨wz x v m, Nat.lt_of_lt_of_le (size_map_val m) (Nat.le_of_lt_succ sc)⟩)
         ⟨hd1, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sa)⟩
         ⟨hd2, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sb)⟩
-        ⟨hd3, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sc)⟩
+        ⟨hd3, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sc)⟩ i1 i2
     | adt hs1 he1 hf1 hx hxs =>
       cases hb with
       | adt hs2 he2 hf2 hy hys =>
