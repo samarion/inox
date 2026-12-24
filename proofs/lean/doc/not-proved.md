@@ -52,13 +52,20 @@ On the interpretations and the values:
 The checker checks none of these.
 
 Open, to be proved before this goes upstream: the field `resCoded` of `InputRead.QuotientsOk`
-([`QuotTypes.lean`](../Inox/Joined/QuotTypes.lean)) says that the closures in the results of the
-function values whose applications the solver answers are of lambdas that the query names by codes,
-where the input has no variables of functions. It is meant to follow from the invariant of
-[`LamsBy.lean`](../Inox/Joined/LamsBy.lean) (evaluation makes closures of lambdas of a closed
-predicate), with a check that the lambdas of the coded lambdas and of the functions are coded, and that
-the uninterpreted functions take and give no function values. What is missing is the step of the
-interpretations: closures that their bodies make don't reach values of first-order types.
+([`QuotTypes.lean`](../Inox/Joined/QuotTypes.lean)) says that applications of the function values whose
+applications the solver answers, on arguments that hold closures of coded lambdas only, give results
+that hold such closures only, where the input has no variables of functions. `InputRead.Answers` asks
+of these function values that the closures they hold at any depth are coded (`DeepBy`). The field is
+meant to follow from `deepBy_apply` ([`CodedClosed.lean`](../Inox/Joined/CodedClosed.lean)), which
+evaluation's invariant ([`LamsBy.lean`](../Inox/Joined/LamsBy.lean)) gives where the lambdas of the
+functions and of the coded lambdas are coded. What is missing is the step of the interpretations of
+uninterpreted functions, whose bodies may make closures of any lambda.
+
+The checker asks for this only of the class dispatchers whose results hold function values
+(`resCodeOk`). Unless the input has variables of functions, it refuses such an input where a lambda
+is not one that the query may name by a code (`InputRead.codedClosedB`), in the body of a function of
+the input (reached or not), of a coded lambda, or of a divisor of one (`InputRead.codedDivs`). That
+includes a lambda that is applied where it is written, and one more than 1000 deep.
 
 The other forms of the theorem differ in these hypotheses:
 

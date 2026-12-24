@@ -625,8 +625,9 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   arguments that hold closures of lambdas that the query may name by codes only, hold such closures only too,
   where the input has no variables of functions: these are the lambdas in the bodies of those that the query
   may name by codes. -/
-  resCoded : ∀ v, R.Answers O v → R.hasFnVars = false → ∀ n vs r, (∀ x ∈ vs, DeepBy R.Coded x) →
-    fapply noGraph O R.program n v vs = .Ok r → DeepBy R.Coded r
+  resCoded : ∀ v, R.Answers O v → R.hasFnVars = false → ∀ Ts U, TCV O R.program (.FunctionType Ts U) v →
+    ∀ vs, TCVL O R.program Ts vs → (∀ x ∈ vs, DeepBy R.Coded x) → ∀ n r,
+      apply O R.program true n v vs = .Ok r → DeepBy R.Coded r
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
   results: the solver reads the one that the value is built from. This is false of an input that reaches
   a function that tells the members of a class apart, as one that returns the representation does. -/
@@ -928,16 +929,23 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       cases hfv : R.hasFnVars with
       | true => exact .inl rfl
       | false =>
-      have hks : clsKs ks = true := by
+      have hks : clsKs ks = true ∧ erase (L.dTy R g) =
+          .FunctionType (clsTys (L.fnTys R) ks) (clsTy (L.fnTys R) k) := by
         simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
         have h := hq.2.1.1 _ (Link.apps_disp hFO hg)
         simp only [hg, dispAt, hcg, ite_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-        exact h.2.1.1.1.1
+        exact ⟨h.2.1.1.1.1, clsTyB_spec h.2.1.1.2⟩
       have hvs' : DeepBy R.Coded (.TupleV vs) := deepBy_of_has (fun g' w' hw' => by
         rcases hw'.2.1.1 with h | ⟨_, _, _, -, -, h⟩
         · rw [hfv] at h; cases h
-        · exact h) hvs (by simpa only [clsK] using hks)
-      have hd := hRC w hj.1.2.1 hfv m vs r (fun x hx => hvs'.part (.tuple hx (.refl _))) hr
+        · exact h) hvs (by simpa only [clsK] using hks.1)
+      have hTw : TCV O R.program (.FunctionType (clsTys (L.fnTys R) ks) (clsTy (L.fnTys R) k)) w :=
+        hks.2 ▸ (codeTy_val hj.1.1).1
+      have hTa := tcvs_cls (O := O) (Ps := R.program) (τc := L.fnTys R) (T := (L.sig R).kinds)
+        (Cd := quotVals (cmpSorts R.program) O R L es (R.Answers O))
+        (fun g v hv => (codeTy_val hv.1).1) hks.1 hvs
+      have hd := hRC w hj.1.2.1 hfv _ _ hTw vs hTa (fun x hx => hvs'.part (.tuple hx (.refl _))) m r
+        (Inox.Truth.fapply_sound_guarded hO hTW hr)
       have hpart : ∀ {y}, ValPart r y → HeldIn r y := fun {y} hy => by
         induction hy with
         | refl => exact .refl _
