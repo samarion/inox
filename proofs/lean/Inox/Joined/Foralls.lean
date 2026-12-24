@@ -3907,7 +3907,7 @@ def guardSortsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   R.total || (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
     L.ur.all fun (f, _) => match L.unintTyOf R f with
     | some (.PiType ps _) => (param_types ps).all fun T => deepParOk R r L T &&
-        (L.freePar R T || L.fnPar R T || collTy R.funs R.ctors R.sorts T || L.decDeep R T ||
+        (L.freePar R T || L.fnPar R T || collTy R.stepGt R.ctors R.sorts T || L.decDeep R T ||
           (parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T).isSome)
     | _ => true
 

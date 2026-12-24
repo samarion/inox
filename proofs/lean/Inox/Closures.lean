@@ -2074,6 +2074,10 @@ def simC (st : Bool) : Nat → List (Id × Expr × Nat) → Expr → Expr → Op
         optWhen (g == g' && es.length == es'.length)
           (((es.zip es').mapM (fun p => simC st n σ p.1 p.2)).bind fun ms =>
             if ms.foldr max 0 ≤ 1 then some 1 else none)
+      | .UninterpretedCall g [] es, .UninterpretedCall g' [] es' =>
+        optWhen (g == g' && es.length == es'.length)
+          (((es.zip es').mapM (fun p => simC st n σ p.1 p.2)).bind fun ms =>
+            if ms.foldr max 0 ≤ 1 then some 1 else none)
       | .IfExpr c a b, _ =>
         match (msubst (eqPart σ) 100 c).bind (geval 100) with
         | some (.BoolV bc) => simC st n σ (if bc then a else b) e'
@@ -2627,6 +2631,44 @@ theorem simC_sound (hO : O.Sound) (hC : Inox.Quotient.CodeOk noGraph O P) (hNo :
             (evs_of_forall₂ (forall₂_mode hle hC hNo hrs)) hv
         | _ => rw [hvs] at hv; cases hv
       · cases h
+    · -- a call of an uninterpreted function
+      next g es g' es' =>
+      obtain ⟨hl, h1⟩ := optWhen_some h
+      clear h
+      simp only [Bool.and_eq_true, beq_iff_eq] at hl
+      obtain ⟨rfl, hln⟩ := hl
+      obtain ⟨ms, hms, h⟩ := Option.bind_eq_some_iff.mp h1
+      split at h
+      · next hle =>
+        cases h
+        simp only [fevalA] at hv ⊢
+        cases hvs : feval_list noGraph O P fuel (.Env tys1 vars1) es with
+        | Ok vs =>
+          rw [hvs] at hv
+          simp only at hv
+          obtain ⟨vs', hvs', hrs, _⟩ := sims_list (fun e e' m h v hv =>
+            ih σ e e' m h tys1 tys2 vars1 vars2 hT hS fuel v hv) es es' ms hln hms vs hvs
+          rw [hvs']
+          simp only [env_types, Inox.Scoped.resolve_all_nil hO] at hv ⊢
+          split at hv
+          · cases hv
+          next hn =>
+          rw [dite_eq_right hn]
+          cases P with
+          | Program fs cs ss is eqm ft =>
+          dsimp only at hv ⊢
+          split at hv <;> try cases hv
+          next i _ =>
+          obtain ⟨_, _, params, _, _, body⟩ := i
+          dsimp only at hv ⊢
+          split at hv <;> try cases hv
+          next bs hbs =>
+          obtain ⟨bs', hbs', w, hw, he⟩ := Inox.SameValues.body_ev hC
+            (evs_of_forall₂ (forall₂_mode hle hC hNo hrs)) hbs hv
+          rw [hbs']
+          exact ⟨w, hw, he⟩
+        | _ => rw [hvs] at hv; cases hv
+      · cases h
     · -- a conditional on a ground condition
       next _ c a b =>
       split at h
@@ -2981,7 +3023,7 @@ def safe : List Id → Nat → Expr → Bool
     | .IfExpr c a b => safe X n c && safe X n a && safe X n b
     | .IsConstructor a _ => safe X n a
     | .ADTSelector a _ => safe X n a
-    | .FunctionInvocation _ _ es => es.all (atomFree X)
+    | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es => es.all (atomFree X)
     | .Application f es => safe X n f && es.all (atomFree X)
     | .Lambda ps b => safe (X.filter fun y => !(param_ids ps).contains y) n b
     | .Plus a b => safe X n a && safe X n b
@@ -3210,6 +3252,10 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
             exact select_ext (exts_of_same hC hNo hw) hv
           | _ => rw [hk] at hv; cases hv
       | _ => rw [ha] at hv; cases hv
+    · next f tps es =>
+      simp only [fevalA] at hv ⊢
+      rw [← atoms_eval hR h, ← hR.1]
+      exact ⟨v, hv, .refl v⟩
     · next f tps es =>
       simp only [fevalA] at hv ⊢
       rw [← atoms_eval hR h, ← hR.1]

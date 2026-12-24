@@ -2987,10 +2987,10 @@ theorem primKeyTy_spec {T : Ty} (h : primKeyTy T = true) :
 
 /-- The types of sets and maps that the typing symbols of the query decide at their lowerings: of
 primitive elements, maybe refined, primitive keys without refinements, as the SMT value of a map says
-nothing of a key of the default, and refinements of such types by predicates that type check. -/
-def collTy (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .RefinementType x B p => collTy fs cs ss B &&
-    match tcE cs ss (gtOf fs cs ss p) [] [(x, B)] p with
+nothing of a key of the default, and refinements of such types by predicates that type check, with the instances that `gt` gives. -/
+def collTy (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .RefinementType x B p => collTy gt cs ss B &&
+    match tcE cs ss (gt p) [] [(x, B)] p with
     | some .BooleanType => true
     | _ => false
   | .SetType E => primElTy E
@@ -3017,7 +3017,7 @@ def Link.decTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
     ((argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo (erase T) &&
         LK.eqB (valK L.τ (L.ds R) (erase T)) (valK L.τ (L.ds R) T)) &&
       (tcvTyC false R.sorts (tcvSortsC false R.ctors R.sorts) (erase T) &&
-          argL (L.plainSorts R) (L.ins R) L.τ {} R.fo T || collTy R.funs R.ctors R.sorts T))
+          argL (L.plainSorts R) (L.ins R) L.τ {} R.fo T || collTy R.stepGt R.ctors R.sorts T))
 
 /-- A type of a parameter of function values whose arguments are function values that a graph
 of `fg` applies: a type of function values, of any parameters and result. -/

@@ -4013,6 +4013,7 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .Application f _ => match kindOf S Γ f with
     | some (.code g) | some (.fn g _) => (S.apps g).map (·.2)
     | _ => none
+  | .UninterpretedCall f tps _ => (S.unintOf f tps).bind fun r => (S.apps r.2.2).map (·.2)
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with
     | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f

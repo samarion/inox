@@ -162,7 +162,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
     ∀ {ps : List Param} {vs vs' : List Value} {ts : List (Option Id)},
       L.paramSyms R (param_types ps) = some ts →
       (∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
-        collTy R.funs R.ctors R.sorts T = true ∨ ∃ A, parSort D Q L.μ L.τ T = some A) →
+        collTy R.stepGt R.ctors R.sorts T = true ∨ ∃ A, parSort D Q L.μ L.τ T = some A) →
       (∀ T ∈ param_types ps, L.decDeep R T = true → ∀ t A, L.paramSym R T = some (some t) →
         (L.mng R t).ty = some A → L.argN R T = true ∧ qArg Q A = true ∧ FragTy D A ∧
           rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) →
@@ -249,8 +249,8 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           rw [hkd] at hk hbv
           rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1))] at hbv
           have hbv := typingGS_of_typingGB hbv
-          by_cases hcl : collTy R.funs R.ctors R.sorts T = true
-          · exact coll_param_typed hO hTW (dsIn_link L R) (richIn_link L R fun _ h => h)
+          by_cases hcl : collTy R.stepGt R.ctors R.sorts T = true
+          · exact coll_param_typed hO hTW (stepGt_sub hO hTW hit) (dsIn_link L R) (richIn_link L R fun _ h => h)
               (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
             have hd2 := Bool.and_eq_true_iff.mp ((Bool.or_eq_true _ _ ▸ hdt.2.2).resolve_right hcl)

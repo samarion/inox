@@ -708,7 +708,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       · next hn => exact ⟨by revert hn; cases R.total <;> simp, this⟩
     obtain ⟨hQ, hsorts⟩ := guardSortsOk_spec hυ htot (hur ▸ hr) hfd0
     have hsorts' : ∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
-        collTy R.funs R.ctors R.sorts T = true ∨
+        collTy R.stepGt R.ctors R.sorts T = true ∨
           ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A := fun T hT h1 h2 => by
       rcases (hsorts T hT).1 with (((h | h) | h) | h) | h
       · rw [h] at h2; cases h2

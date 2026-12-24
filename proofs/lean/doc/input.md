@@ -1364,6 +1364,10 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   have values at arguments of the types of the parameters (`sideUnints`, `unintVals`), and come to no
   `PropAssume` either (`unint_safe`, [`SafeUnints.lean`](../Inox/Joined/SafeUnints.lean)). A lambda that
   calls them is then typed as one that calls functions of the input is.
+- **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
+  maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
+  symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
+  without type parameters.
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
   parameters are of primitive types (`basicTy`), may also be lowered under the
