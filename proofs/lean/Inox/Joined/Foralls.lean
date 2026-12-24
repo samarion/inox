@@ -7687,11 +7687,12 @@ def fieldDepthP : Nat → Expr → Nat
 
 /-- The proposition `a` of the query is what the call of the invariant of the datatype of the type
 `T` on the expression `es` of the input is lowered to (`Link.pqLow0`), in the context `Γ`, not at
-the top of the query. -/
+the top of the query. The invariant may give a Boolean or a proposition: either way it holds of the
+values of the datatype (`inv_call_truth`), and its call is lowered as a proposition. -/
 def invLeafP (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es : Expr) (T : Ty)
     (a : Expr) : Bool :=
   match T with
-  | .ADTType s tps => match lookup_sort (boolSorts R.funs R.sorts) s with
+  | .ADTType s tps => match lookup_sort R.sorts s with
     | .Ok (.Sort _ _ (some f) _) =>
       (L.pqLow0 R).low 1000 (false, Γ) true (.FunctionInvocation f tps [es]) a
     | _ => false

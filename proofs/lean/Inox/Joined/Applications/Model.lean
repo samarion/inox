@@ -111,6 +111,54 @@ open Inox.Encoded (FunIn IsPrim)
 variable {fe : FunctionEquality} {cd : Ty → Value → Int} {D : List Data}
 variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
+/-- The invariant of a datatype holds of a value of the datatype, as a proposition: its call at an
+expression of that value is true in the truth evaluator, with enough fuel, whether it gives a
+Boolean or a proposition. -/
+theorem inv_call_truth {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead}
+    (hTW : O.TypingWF R.program) (hIH : InvsOn noGraph O R.program) {bs : List Binding} {e : Expr}
+    {s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
+    (he : ∀ m, feval noGraph O R.program m (.Env [] bs) e = .Ok v)
+    {w : List Binding} (hv : O.has_type R.program (.Env [] w) v (.ADTType s tps) = true)
+    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 tparams (some f) eq)) :
+    ∃ N : Int, ∀ m, N ≤ m →
+      ftruth noGraph O R.program m (.Env [] bs) (.FunctionInvocation f tps [e]) = .Ok true := by
+  suffices h : ∃ N, ftruth noGraph O R.program N (.Env [] bs) (.FunctionInvocation f tps [e]) = .Ok true by
+    obtain ⟨N, hN⟩ := h
+    exact ⟨N, fun m hm => (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) hm _ _).ok hN⟩
+  simp only [InputRead.program] at hv he ⊢
+  have hv0 := hv
+  (rw [(hTW.so hO).has_type] at hv <;> try twf)
+  cases v with
+  | ADTV c tps0 vs =>
+    simp only at hv
+    split at hv
+    · next c' s2 fs2 hc' =>
+      rw [hs] at hv
+      have hwi := hTW.wf_adt_inv hO hv0 hc' hs
+      simp (disch := exact hwi) only [Bool.and_eq_true, (hTW.so hO).invariant_holds,
+        decide_eq_true_eq] at hv
+      obtain ⟨_, _, N, r, hN, hr⟩ := hv
+      simp only [env_types] at hN
+      obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
+      have hcall : feval noGraph O (.Program R.funs R.ctors R.sorts R.interps
+          (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+          (if R.total then .TotalFunctions else .PartialFunctions)) N (.Env [] bs)
+          (.FunctionInvocation f tps [e]) = .Ok r := by
+        simp [fevalA, feval_listA, he N, hN, env_types]
+      cases r with
+      | BoolV b =>
+        simp only [value_holds] at hr
+        subst hr
+        exact ⟨N, Inox.FMono.ftruth_of_bool hcall⟩
+      | PropV t penv =>
+        simp only [value_holds] at hr
+        obtain ⟨ht, k, hk⟩ := Inox.Complete.good_of_detC hO hR hTW
+          (hTW.true_detC _ (by simp [Question.IsExt]) hr) (q := .prop_holds _ penv t) rfl
+        exact Inox.Complete.ftruth_of_prop hO hcall ht hk
+      | _ => simp [value_holds] at hr
+    · simp at hv
+  | _ => simp at hv
+
 set_option maxHeartbeats 8000000 in
 /-- The core of `input_link_model_base`, retaining
 the full `(L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B)` typing conclusion from `noInput_typed`. -/
@@ -4068,13 +4116,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               · next s tps =>
                 split at hl
                 · next s0 tp f eqf hsl =>
-                  obtain ⟨N0, hN0⟩ := inv_call_holds hO hTW hBI hIH (bs := bs) (fun m => hu _ m) hty hsl
+                  obtain ⟨N0, hN0⟩ := inv_call_truth hO hRsp hTW hIH (bs := bs) (fun m => hu _ m) hty hsl
                   have hl0 := (low_inv_eq (L.pqLow0 R) (qInv (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
         (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L)
         (linkCT O cd R L) fun _ _ => True) 1000
                     (false, γ.2) true _ a).trans hl
                   exact PolLow.sound hO hok0 (γ := (false, γ.2)) ⟨fun _ => trivial, B, hEo⟩ hl0
-                    (Inox.FMono.ftruth_of_bool (hN0 N0 (le_refl _)))
+                    (hN0 N0 (le_refl _))
                 · cases hl
               · cases hl
           · cases hxg)
