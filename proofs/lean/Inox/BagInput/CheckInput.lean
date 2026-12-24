@@ -167,8 +167,17 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     unfold dataSorts
     rw [a]
     exact congrArg (fun p => keepAll p _ _) rfl
-  have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re :=
-    fun _ => rfl
+  have hty : ∀ F, interpTyCheck C F { R0 with interps := is } Re = interpTyCheck C F R0 Re := fun F => by
+    unfold interpTyCheck
+    rw [hr, he]
+  have huc : ∀ F, unintCallOk C F { R0 with interps := is } Re = unintCallOk C F R0 Re := fun F => by
+    unfold unintCallOk resultsRefCheck
+    rw [hty]
+    rfl
+  have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re := fun F => by
+    unfold unintInterpsCheck
+    rw [huc]
+    rfl
   have hve : varsEncCheck C ({ R0 with interps := is } : InputRead).program Re.program = varsEncCheck C R0.program Re.program := by
     dsimp only [varsEncCheck]
     rw [h11, hr, he]
@@ -258,9 +267,15 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     unfold dataSorts
     rw [a]
     exact congrArg (fun p => keepAll p _ _) rfl
+  have hty : ∀ F, interpTyCheck C F R0 { Re with interps := js } = interpTyCheck C F R0 Re := fun F => by
+    unfold interpTyCheck
+    rw [hr, he]
+  have huc : ∀ F, unintCallOk C F R0 { Re with interps := js } = unintCallOk C F R0 Re := fun F => by
+    unfold unintCallOk resultsRefCheck
+    rw [hty]
   have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
     fun F => by
-      simp only [unintInterpsCheck, funext (keepContract_interps C R0 Re js (some (resultBaseCheck C F)))]; rfl
+      simp only [unintInterpsCheck, funext (keepContract_interps C R0 Re js (some (resultBaseCheck C F))), huc]; rfl
   have hve : varsEncCheck C R0.program ({ Re with interps := js } : InputRead).program = varsEncCheck C R0.program Re.program := by
     dsimp only [varsEncCheck]
     rw [h11, hr, he]
@@ -327,8 +342,8 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {ce
 /-- The types of functions in those of the uninterpreted functions of the coverage. -/
 def unintKinds (C : Coverage) (R0 : InputRead) : List (Ty × Kind) :=
   C.sig.unint.flatMap fun u => match unintTyOf R0 u.1 with
-    | some t => match pkind C [] t with
-      | some k => fnKindsIn (elemTy C.elems) C.elems t k
+    | some t => match pkind C [] (erase t) with
+      | some k => fnKindsIn (elemTy C.elems) C.elems (erase t) k
       | none => []
     | none => []
 
@@ -338,14 +353,18 @@ def varKinds (C : Coverage) : List (Ty × Kind) :=
 
 /-- The coverage `C` of the input `R0` with the types of its variables that hold functions and those of its
 uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`, and otherwise
-over types with refinements but no functions. -/
-def varsCover (C : Coverage) (R0 : InputRead) (quants : Bool) : Coverage :=
+over types with refinements but no functions. The elements `own` of the types of functions are all those whose values
+in the encoded input `Re` are typed where they check. -/
+def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
   let fns := if quants then C.sig.fns else
     C.sig.fns.filter fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k
   let C := { C with sig := { C.sig with fns := fns }, varFns := C.varTypes }
+  let G := checkedRanges C R0 Re ownFuel
+  let C := { C with own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel) }
   gate { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
 
-theorem varsCover_ok (C : Coverage) (R0 : InputRead) (quants : Bool) : (varsCover C R0 quants).Ok := gate_ok _
+theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
+    (varsCover C R0 Re quants).Ok := gate_ok _
 
 /-- The encoded input `Re` with the interpretations of merges of maps of the coverage `C`. -/
 def withMerges (C : Coverage) (Re : InputRead) : InputRead :=
@@ -362,7 +381,7 @@ def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × C
   | some L =>
     let C0 := coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N)).withGenerics
     [false, true].findSome? fun quants =>
-      let C := varsCover C0 R0 quants
+      let C := varsCover C0 R0 Re quants
       let Re := withMerges C Re
       if checkVars L C (lamEntries Re) (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C)
       else none
@@ -379,7 +398,7 @@ theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink
     split at h
     · next h1 =>
       cases h
-      exact ⟨varsCover_ok _ _ _, h1⟩
+      exact ⟨varsCover_ok _ _ _ _, h1⟩
     · cases h
   · cases h
 

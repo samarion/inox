@@ -171,9 +171,9 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (fun hx => varOracle_admitsLams hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
       (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hxl (hin hx)) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
-      (sigOfCheck_sound hc).1 how hel hf hEx hk hY
+      (sigOfCheck_sound hc).1 how hel hf hEx hk hkS hY
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk hY hW) hm hit hP hco) vs' hs1
+        how hel hf hEx hk hY hW) hW hm hit hP hco) vs' hs1
 
 end
 

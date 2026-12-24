@@ -61,7 +61,7 @@ theorem instances_declared {C : Coverage} {R0 : InputRead} (hU : UnintDecl C R0)
     refine declared_of_erase _ ?_
     rw [e]
     exact declared_erase _ _ (declared_subst (ctxDeclared_zip hus) _ (hfun _ _ _ _ _ _ _ hl))
-  · obtain ⟨-, ts', u', -, -, rfl, hd, -⟩ := hU _ _ _ _ (instDecl_of_all hgt _ hm)
+  · obtain ⟨-, _, ts', u', -, -, -, rfl, hd, -⟩ := hU _ _ _ _ (instDecl_of_all hgt _ hm)
     simp only [declared_type, Bool.and_eq_true] at hd
     exact declared_of_erase _ hd.2
 
