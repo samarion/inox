@@ -1198,6 +1198,23 @@ facts. -/
 def scriptTerms (r : TermSteps) : List SmtTerm :=
   distinctSubterms ((extend r.base r.fresh ++ r.facts).map __eo_to_smt)
 
+/-- The failures of the applications by `ps` in the script `r` to a constant that nothing defines, neither a
+step nor the base clauses: the model may choose it as an argument where the function value isn't of a type
+(`Inox.Certify.witsOf`), so that the clauses say where the application fails also if the script doesn't, as
+for functions that are total. -/
+def choiceFails (r : TermSteps) (ps : List (Sig × Sig)) : List SmtTerm :=
+  let steps := addClauseNames {} (r.fresh.map (·.const))
+  let base := addClauseNames {} r.base
+  let free : SmtTerm → Bool
+    | .UConst _ .Bool => false
+    | .UConst n _ => !steps.contains n && !base.contains n
+    | _ => false
+  (scriptTerms r).flatMap fun t =>
+    let us := smtArgs t
+    if us.tail.any free then
+      ps.filterMap fun p => if t = callT (dataOf r) p.2 us then some (callT (dataOf r) p.1 us) else none
+    else []
+
 /-- The functions of the query that no equation defines and that the link lowers from the input, with
 their bodies, where the graph of the link model doesn't answer their calls (`Link.answers`) and the
 bodies check no refinements of their results. -/
@@ -1216,12 +1233,12 @@ equation of the query or by the link (`freeFailBodies`). -/
       (totalCall (totalFns (sigsR r) R L) fun _ _ => none))
     (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
 
-/-- The applications of codes that the script `r` says the failures of, and those of the codes `zs`
+/-- The applications of codes that the script `r` says the failures of, or that are of `choiceFails`, and those of the codes `zs`
 to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
 def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) (zs : List SmtTerm) : List AppTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
-    failTerms (dataOf r) V ps zs (scriptTerms r)
+    failTerms (dataOf r) V ps zs (scriptTerms r ++ choiceFails r ps)
 
 /-- The equalities of `ts` with a term of `zs` as a side, each as a clause that says that it implies the
 equality with its sides the other way around: `lamClauses` has the code of the lambda on the right, and
@@ -1340,7 +1357,8 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall R r L) (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r) ++
+        (codeFailCall R r L) (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L)
+        (scriptTerms r ++ choiceFails r ps) ++
       (flipClauses (run.map (·.code)) (scriptTerms r) ++
         argClauses (run.map (·.code)) (scriptTerms r))
 
