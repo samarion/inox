@@ -98,7 +98,8 @@ theorem Coverage.funsFor {C : Coverage} (hC : C.Ok) {S : CSig} {fs : List (Id ×
         (entryOf_filter (p := fun f tps => gs.any fun g => g.1 == f && tysEq g.2 tps) (by
           simp only [CSig.sig, hgs] at hf
           exact hf)) hd he
-      exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
+      exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, fun tys =>
+        ⟨(h3 tys).1, fun i T hT hq => (h3 tys).2 i T hT ((hqt i hq) ▸ hq)⟩⟩
     · cases hall
 
 /-- The kinds of the elements of bags have no functions, where the check holds. -/

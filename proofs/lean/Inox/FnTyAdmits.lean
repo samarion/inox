@@ -34,19 +34,19 @@ theorem ty_pos (t : Ty) : 0 < sizeOf t := by
 /-- The types of `G` smaller than `n` that are of `FnsTy`, without refinements, and of kinds whose arguments have no
 functions but in types of functions. -/
 def Below (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
-    (D : Id → List Ty → Kind → Prop) (A : Id → Bool) (n : Nat) (t : Ty) (k : Kind) : Prop :=
+    (D : Bool → Id → List Ty → Kind → Prop) (A : Id → Bool) (n : Nat) (t : Ty) (k : Kind) : Prop :=
   G t k ∧ sizeOf t < n ∧ FnsTy S N Te ok G D t k ∧ erase t = t ∧ argFo A k = true
 
 /-- The types of functions in a type of `FnsTy` are no larger, are of `FnsTy` themselves, have no refinements
 where the type has none, and are of kinds whose arguments have no functions but in types of functions. -/
 theorem FnsTyAt.within {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
-    {D : Id → List Ty → Kind → Prop} {A : Id → Bool}
+    {D : Bool → Id → List Ty → Kind → Prop} {A : Id → Bool}
     {b : Bool} {t : Ty} {k : Kind} (h : FnsTyAt S N Te ok G D b t k) (ht : erase t = t) (hk : argFo A k = true) {n : Nat}
     (hn : sizeOf t < n) :
     FnsTyAt S N Te ok (Below S N Te ok G D A n) D b t k := by
   induction h with
   | base h ho => exact .base h ho
-  | sort h => exact .sort h
+  | sort h hb => exact .sort h hb
   | @fn b ts u ks k hg hc hts hu iht ihu =>
     have ht0 := ht
     have hk0 := hk
@@ -82,12 +82,11 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
-    (hDd : ∀ s args k, D s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
+        (Rel O P N R E T0 S k) f f') {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : SortsAlike O Ps P N R E T0 S D)
+    (hDd : ∀ b s args k, D b s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
       SameAns O Ps P N R E T0 S (.ADTType s args) k)
-    (hDb : ∀ s args k, D s args k → ∀ r r', RelE O P N R E T0 S k r r' →
+    (hDb : ∀ s args k, D true s args k → ∀ r r', RelE O P N R E T0 S k r r' →
       admissible O Ps (O.lambdas Ps) (.ADTType s args) r = true →
       O.has_type P (.Env [] []) r' (encTy N (.ADTType s args)) = true →
       O.has_type Ps (.Env [] []) r (.ADTType s args) = true)
@@ -128,10 +127,10 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     have hu1 := hu.within ht.2 hkf.2 (n := n) (by omega)
     have low : ∀ {G : Ty → Kind → Prop} {b t k}, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 S Te) G D b t k →
         FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k :=
-      fun h => h.mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h) fun _ _ _ h => h
+      fun h => h.mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h) fun _ _ _ _ h => h
     have down : ∀ {ok : Ty → Prop} {b t k},
         FnsTyAt S N Te ok (Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n) D b t k →
-        FnsTyAt S N Te ok G D b t k := fun h => h.mono (fun _ h => h) (fun _ _ h => h.1) fun _ _ _ h => h
+        FnsTyAt S N Te ok G D b t k := fun h => h.mono (fun _ h => h) (fun _ _ h => h.1) fun _ _ _ _ h => h
     have dt1 := hdt.imp id fun h ts u ks k (hf : FnsTy S N Te (PartsC O Ps P N R T0 S Te)
       (Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n) D
       (.FunctionType ts u) (.fn ks k)) he => h ts u ks k (hf.fn_inv hq).1.1 he
@@ -175,13 +174,15 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       exact fnTy_fn_back hB hR hSo hF htot hFt hA1 hfo hq hpk hC hs hT ha hD hp1 adm1 hel dt1 fw1 hK hKS hAd hDd
         (hA ⟨_, _, _, hg⟩) (hdt.imp id fun h => h _ _ _ _ hg htf) (hpS _ _ hts hte) (low hts1) (low hu1) htf hkf0 hub hr
         (admissible_of_admitted h1) h2 h3 cg
-    refine ⟨fun f f' hf hr hc => enc.adm f f' ?_ (fun _ => hf) hr hc, fun f' h => ?_, fun f' h => ?_, enc.fwd⟩
+    refine ⟨fun f f' hf hr hc => enc.adm f f' ?_ (by
+      rw [r1] at hf ee ⊢
+      exact .of_typed ee hf) hr hc, fun f' h => ?_, fun f' h => ?_, enc.fwd⟩
     · rw [r1] at hf ⊢
       have := FnTyping.typed_admitted hO hTP hf
       rwa [env_types, Inox.Bridge.resolve_empty hO] at this
     · obtain ⟨f, h1, h2, h3⟩ := enc.enc f' h
       cases hasm : S.asms with
-      | true => exact .inl ⟨f, h2 hasm, h3⟩
+      | true => exact .inl ⟨f, h2.typed hasm, h3⟩
       | false =>
         have al := al.2.2
         rw [r2] at al

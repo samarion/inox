@@ -173,6 +173,28 @@ theorem sort_same (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {s : Id} {ar
 
 /-! ## The sorts -/
 
+/-- Tuples are the same at a depth where their components are, below a size. -/
+theorem tuple_sameBelow (hO : O.Sound) (hT : O.Answered) {d : Int} (hd : 0 < d) {n : Nat} {t : Ty} {ts : List Ty} {k : Kind}
+    {ks : List Kind} (h1 : SameBelow O Ps P N R E T0 S d t k n)
+    (h2 : SameBelow O Ps P N R E T0 S d (.TupleType ts) (.tuple ks) n) :
+    SameBelow O Ps P N R E T0 S d (.TupleType (t :: ts)) (.tuple (k :: ks)) n := by
+  intro a a' b b' hs hs' ha hb ta tb qa hqa
+  cases ha with
+  | tupleCons r1 r2 =>
+  cases hb with
+  | tupleCons r3 r4 =>
+  obtain ⟨v, vs, e1, hv, hvs⟩ := (tuple_cons_iff hO hT).1 ta
+  obtain ⟨w, ws, e2, hw, hws⟩ := (tuple_cons_iff hO hT).1 tb
+  cases e1
+  cases e2
+  simp at hs hs'
+  have c1 := h1 _ _ _ _ (by omega) (by omega) r1 r3 hv hw qa hqa
+  have c2 := h2 _ _ _ _ (by simp; omega) (by simp; omega) r2 r4 hvs hws qa hqa
+  rw [same_upto_tuple hd, same_upto_tuple hd] at c2
+  rw [same_upto_tuple hd, same_upto_tuple hd]
+  simp only [all_same_upto_with]
+  rw [c1, c2]
+
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
@@ -185,9 +207,9 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
     FnTyping.ApplyAlike O Ps P
       (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 S k) f f') {Y D : Id → List Ty → Kind → Prop}
-  (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-    EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+      (Rel O P N R E T0 S k) f f') {Y : Bool → Id → List Ty → Kind → Prop}
+  {D : Id → List Ty → Kind → Prop}
+  (hY : SortsAlike O Ps P N R E T0 S Y)
   (hp : ∀ t k, PosTy S N Te (PartsC O Ps P N R T0 S Te) (fun _ => True) X Y G D t k →
     erase t = t → plain (encTy N t))
   (hpA : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) X Y false t k → erase t = t →
@@ -275,22 +297,7 @@ theorem posTy_same {t : Ty} {k : Kind}
       simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
       have h1 := ih ht.1
       have h2 := ihr (by simp only [erase, ht.2])
-      intro a a' b b' hs hs' ha hb ta tb qa hqa
-      cases ha with
-      | tupleCons r1 r2 =>
-      cases hb with
-      | tupleCons r3 r4 =>
-      obtain ⟨v, vs, e1, hv, hvs⟩ := (tuple_cons_iff hO hT).1 ta
-      obtain ⟨w, ws, e2, hw, hws⟩ := (tuple_cons_iff hO hT).1 tb
-      cases e1
-      cases e2
-      simp at hs hs'
-      have c1 := h1 _ _ _ _ (by omega) (by omega) r1 r3 hv hw qa hqa
-      have c2 := h2 _ _ _ _ (by simp; omega) (by simp; omega) r2 r4 hvs hws qa hqa
-      rw [same_upto_tuple hd, same_upto_tuple hd] at c2
-      rw [same_upto_tuple hd, same_upto_tuple hd]
-      simp only [all_same_upto_with]
-      rw [c1, c2]
+      exact tuple_sameBelow hO hT hd h1 h2
     | set _ _ _ ih =>
       simp only [erase, Ty.SetType.injEq] at ht
       exact fun a a' b b' hs hs' => set_sameBelow hO hT hd (ih ht) a a' b b' (Nat.lt_succ_of_lt hs)

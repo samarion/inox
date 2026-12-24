@@ -48,12 +48,28 @@ theorem EncAlike.pos {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k)
     (ht : tidyFree (keptAt N S) t = true) : EncPos O Ps P N R E T0 S t k :=
   .of_free ht (fun vars vars' => (h vars vars').pair) fun vars => (h vars []).fwd
 
+/-- Whether a type is one of functions, dependent or not. -/
+def IsFn : Ty → Prop
+  | .FunctionType _ _ | .PiType _ _ => True
+  | _ => False
+
+/-- What the functions that encodings encode are, at the type `t` without refinements: of it, where bodies may assume
+propositions, and otherwise maybe only of a type of functions that refines it. -/
+structure FnFits (O : Oracle) (Ps : Program) (S : Sig) (t : Ty) (f : Value) : Prop where
+  typed : S.asms = true → O.has_type Ps (.Env [] []) f t = true
+  results : ∃ vars T, IsFn T ∧ erase T = t ∧ O.has_type Ps (.Env [] vars) f T = true
+
+/-- The functions of a type are as `FnFits` says. -/
+theorem FnFits.of_typed {O : Oracle} {Ps : Program} {S : Sig} {ts : List Ty} {u : Ty} {f : Value} (he : erase (.FunctionType ts u) = .FunctionType ts u)
+    (h : O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true) : FnFits O Ps S (.FunctionType ts u) f :=
+  ⟨fun _ => h, [], .FunctionType ts u, trivial, he, h⟩
+
 /-- What the encodings of the functions of the input take of the encoded program: it admits those of functions
-admitted at the type `t`, and of the type where bodies may assume propositions, that type check at the encoded type, and each function that the input admits at the type `t` has
-one, which is tidy (`Tidy`). -/
+of the type `t` that type check at the encoded type, and each function that the input admits at the type `t` has one,
+which is tidy (`Tidy`). -/
 structure AdmitsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop where
-  adm : ∀ f f', admitted O Ps t f = true → (S.asms = true → O.has_type Ps (.Env [] []) f t = true) →
+  adm : ∀ f f', admitted O Ps t f = true → FnFits O Ps S t f →
     RelE O P N R E T0 S k f f' → admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
   fwd : ∀ f, admitted O Ps t f = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true ∧ Tidy O P N (keptAt N S) t f'
@@ -173,7 +189,7 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   rw [has_type_vars hO hT hef Ps vars []] at hf
   have ha0 := FnTyping.typed_admitted hO hT hf
   rw [env_types, Inox.Bridge.resolve_empty hO] at ha0
-  exact hadm.adm f f' ha0 (fun _ => hf) hr.1 hr.2
+  exact hadm.adm f f' ha0 (.of_typed hef hf) hr.1 hr.2
 
 /-- A function of a type is one that the program admits, of parameters of the types, and congruent. -/
 theorem fn_parts (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars : List Binding} {f : Value} {ts : List Ty}
@@ -277,26 +293,24 @@ theorem EncPos.below (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncPos O Ps P N
   rw [← has_type_ev hTP hE] at g
   exact ⟨w, v', q, g, hr⟩
 
-/-- What a type of values with encodings below each size gives: the tidy values that relate to its values are of the
-encoded type, as `EncPos` and `EncAlike` say, and its values have encodings of that type below each size. -/
-structure PosBelow (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop where
-  pair : ∀ vars vars' v v', RelA O P N R E T0 S t k v v' → Tidy O P N (keptAt N S) t v' →
+/-- The tidy values that relate to values of the type `t` are of the encoded type, as `EncPos` and `EncAlike` say. -/
+def PosPair (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop :=
+  ∀ vars vars' v v', RelA O P N R E T0 S t k v v' → Tidy O P N (keptAt N S) t v' →
     O.has_type Ps (.Env [] vars) v t = true → O.has_type P (.Env [] vars') v' (encTy N t) = true
-  below : ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n
 
-theorem EncPos.encBelow (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncPos O Ps P N R E T0 S t k) :
-    PosBelow O Ps P N R E T0 S t k :=
-  ⟨h.pair, h.below hTP⟩
+theorem EncPos.toPair {t : Ty} {k : Kind} (h : EncPos O Ps P N R E T0 S t k) : PosPair O Ps P N R E T0 S t k :=
+  h.pair
 
-theorem EncAlike.encBelow (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) :
-    PosBelow O Ps P N R E T0 S t k := by
-  refine ⟨fun vars vars' v v' hr _ hv => (h vars vars').pair v v' hr hv, fun n v _ hv => ?_⟩
-  obtain ⟨w, v'', q, ⟨⟨v', hr, hE⟩, hc⟩⟩ := (h [] []).fwd v hv
-  have hw : O.has_type Ps (.Env [] []) w t = true := by rw [← has_type_ev hTP q]; exact hv
-  have g := (h [] []).pair w v'' ⟨⟨v', hr, hE⟩, hc⟩ hw
-  rw [← has_type_ev hTP hE] at g
-  exact ⟨w, v', q, g, hr⟩
+theorem EncAlike.toPair {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) : PosPair O Ps P N R E T0 S t k :=
+  fun vars vars' v v' hr _ hv => (h vars vars').pair v v' hr hv
+
+/-- The values of the type of an argument of functions have encodings of the encoded type. -/
+theorem ArgAlike.below (hT : O.Answered) {t : Ty} {k : Kind} (h : ArgAlike O Ps P N R E T0 S t k) (n : Nat) :
+    FwdBelow O Ps P N R E T0 S t (encTy N t) k n := by
+  intro v _ hv
+  obtain ⟨w, _, q, ⟨⟨v', hr, hE⟩, -⟩, ht⟩ := (h [] []).fwd v hv
+  exact ⟨w, v', q, by rw [has_type_ev hT hE]; exact ht, hr⟩
 
 /-- A type has encodings where its values have them below each size, and what relates to its values and is
 admitted is typed. -/
@@ -384,7 +398,7 @@ takes are to have counterparts in the input. Its values are tidy (`tidyFree`), b
 whose encodings drop the keys of multiplicity 0 from the bags they give (`Inox.Bags.dropsAt`), which may be bags of
 any elements that functions may take (`drop`). -/
 inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (F : Kind → Prop)
-    (X : Ty → Kind → Prop) (Y : Id → List Ty → Kind → Prop) (G : Ty → Kind → Prop)
+    (X : Ty → Kind → Prop) (Y : Bool → Id → List Ty → Kind → Prop) (G : Ty → Kind → Prop)
     (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
   | base {t : Ty} {k : Kind} (h : FnsTy S N Te ok X Y t k) (hF : F k) (ht : tidyFree (keptAt N S) t = true) :
       PosTy S N Te ok F X Y G D t k
@@ -412,7 +426,7 @@ inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Pr
       PosTy S N Te ok F X Y G D (.MapType t u) (.map kk kv)
 
 theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind → Prop} {X G G' : Ty → Kind → Prop}
-    {Y : Id → List Ty → Kind → Prop}
+    {Y : Bool → Id → List Ty → Kind → Prop}
     {D D' : Id → List Ty → Kind → Prop} (hF : ∀ {k}, F k → F' k) (hG : ∀ {t k}, G t k → G' t k)
     (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
     PosTy S N Te ok F' X Y G' D' t k := by
@@ -460,7 +474,7 @@ end
 
 /-- The functions of a type of `PosTy` give tidy values, or bags whose encodings drop their keys of multiplicity 0. -/
 theorem PosTy.fn_tidy {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop}
-    {Y D : Id → List Ty → Kind → Prop} {ts : List Ty} {u : Ty} {k : Kind}
+    {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} {ts : List Ty} {u : Ty} {k : Kind}
     (h : PosTy S N Te ok F X Y G D (.FunctionType ts u) k) :
     tidyFree (keptAt N S) (.FunctionType ts u) = true ∨ Inox.Bags.dropsAt N S (.FunctionType ts u) = true := by
   cases h with
@@ -489,9 +503,9 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {Y D : Id → List Ty → Kind → Prop}
-    (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+        (Rel O P N R E T0 S k) f f') {Y : Bool → Id → List Ty → Kind → Prop}
+    {D : Id → List Ty → Kind → Prop}
+    (hY : SortsAlike O Ps P N R E T0 S Y)
     {t : Ty} {k : Kind}
     (h : PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
     (hp : ∀ t k, PosTy S N Te (PartsC O Ps P N R T0 S Te) (fun _ => True) X Y G D t k →

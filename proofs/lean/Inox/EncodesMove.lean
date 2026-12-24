@@ -287,9 +287,9 @@ theorem Funs.move (hX : S.Extends ek fa ta qt fu fl tot fe) {O : Oracle} {Ps P :
     simp only [Sig.withElems, hfl, hto]; exact he.move hX
   · obtain ⟨tps0, h0, ht, hb⟩ := hfa f tps _ h
     obtain ⟨Tf, tparams, params, body, body', i1, i2, he, hr⟩ := h3 f tps0 ks k h0
-    refine ⟨Tf, tparams, params, body, body', i1, i2, ?_, fun tys i T hT => ?_⟩
+    refine ⟨Tf, tparams, params, body, body', i1, i2, ?_, fun tys => ?_⟩
     · simp only [Sig.withElems, ht]; exact he.move hX
-    · rw [hb tparams params body i1 tys]; exact hr tys i T hT
+    · rw [hb tparams params body i1 tys]; exact hr tys
 
 end
 

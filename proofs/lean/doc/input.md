@@ -438,8 +438,9 @@ A quantifier over functions ranges over the closures that the oracle admits (`Or
 those of the encoded program are more than the encodings of functions of the input. So the solution of
 the encoded input is one for another oracle, `encOracle`: at what the encoder makes of a type of
 functions that quantifiers range over or that functions take (`exactFns`), it admits the closures equivalent
-to an encoding of a typed function of the input (`EncodesFn`), and it answers all else as the given
-oracle does.
+to an encoding of a function of the input, of this type or of one that refines it (`EncodesFn`,
+`FnFits`). At the other types whose values may hold functions of these types (`Held`), such as functions that return
+one, it admits none, as nothing would relate these functions. It answers all else as the given oracle does.
 
 - `encOracle` has the laws of the oracle (`encOracle_sound`, `encOracle_answered`,
   `encOracle_respects`, `encOracle_extCoherent`), and a solution of the input stays one, because the
@@ -455,7 +456,12 @@ oracle does.
 - The certificate refutes the encoded input for each oracle that admits the closures of its lambdas.
   `varOracle_admitsLams` ([`BagInput/ExactLams.lean`](../Inox/BagInput/ExactLams.lean)) says that `varOracle`
   does, as each of these closures relates to one of a lambda of the input
-  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)). `exactLamsCheck` decides what it takes of the lambdas.
+  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)). `exactLamsCheck` decides what it takes of the lambdas: those of a
+  type that the encoder makes of one of `exactFns` are encodings, and the values of the others hold no functions
+  (`otherLamsCheck`).
+- Applying a function that `varOracle` admits gives only functions that it admits (`varOracle_resAdm`), as its values
+  encode those of a function of the input, which are typed. So evaluation of the encoded program makes no other
+  functions than those of the lambdas.
 
 ### Variables that hold functions next to bags ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean), [`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean))
 
@@ -477,11 +483,14 @@ of the encoded set are distinct only because equality gives the same answer on r
 included (`distinct_rel` in [`CollPos.lean`](../Inox/CollPos.lean)).
 
 **Datatypes that functions take.** A function may take values of a datatype that holds functions, such as
-`Box[T](f : T → T)`. `SortsArg` ([`FnSortsArg.lean`](../Inox/FnSortsArg.lean)) is what the proofs take of such a
+`Box[T](f : T → T)`. `SortsArg` ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean)) is what the proofs take of such a
 datatype: its values and their encodings correspond in both directions, are the same where these are, with the same
 answers, and its typing is determined. `argSorts_of` ([`BagInput/ArgSorts.lean`](../Inox/BagInput/ArgSorts.lean))
-shows it of the datatypes that `argInsts` finds, one layer after the other, as the functions in their fields may take
-values of others. Invariants and predicates on the fields are allowed.
+shows it of the datatypes that `argLayers` finds, one layer after the other, as the functions in their fields may take
+values of others. Invariants and predicates on the fields are allowed, and so are refinements in the types of the
+functions that they hold, as in `Box(f : {x : Int | 0 < x} → {y : Int | 0 < y})`. Such a function may be of no type
+without the refinements, but its values at arguments of the wider types are of the wider type, so it is the same as
+another exactly where their encodings are (`insts_same` in [`SortSame.lean`](../Inox/SortSame.lean)).
 
 **Refined types.** The types of variables, of what quantifiers range over, and of the parameters and results of
 functions may have refinements at any depth, dependent types of functions and of tuples included (`RefTy` in
@@ -538,7 +547,7 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
 **Limits.** Next to bags, these inputs are refused:
 
 - variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
-- maps and sets of functions whose types mention bags, and bags of functions;
+- bags of functions;
 - types of functions with refinements that mention type parameters, in the functions of the input that have some;
 - sorts with an equality of their own that have type parameters or function fields;
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order

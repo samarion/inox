@@ -395,6 +395,9 @@ structure Coverage where
   /-- The elements of which every value that relates to a value of its type is of the encoded type, which the types
   of the results of functions need. -/
   pairs : List Nat := []
+  /-- The sorts of `fnSorts` of which every value that relates to a value of its type is of the encoded type. Functions may
+  give their values, and take those of the others. -/
+  fullSorts : List (Id × List Ty × Kind) := []
   /-- The types of functions that quantifiers range over, as the environments of these quantifiers
   make them, and the kinds of their values. -/
   fnKinds : List (Ty × Kind) := []
@@ -552,13 +555,14 @@ termination_by t => sizeOf t
 
 /-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
 functions, of the types and the kinds `G`, and the sorts `F` at type arguments, of the kinds of `F` (`FnsTyAt`):
-where `b`, the elements of the bags in it are of `own`, but in the arguments of functions. -/
+where `b`, the elements of the bags in it are of `own`, and its sorts are those that `F` tells by `true`, but in the
+arguments of functions. -/
 def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own prs : List Nat)
-    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Bool → Ty → Kind → Bool
+    (G : List (Ty × Kind)) (F : List (Bool × Id × List Ty × Kind)) : Bool → Ty → Kind → Bool
   | b, t, k =>
     (argTyCheck N S Te t k && (!b || partsCheck Te own prs t)) ||
     match t, k with
-    | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
+    | .ADTType s args, k => F.any fun r => r.2.1 == s && tysEq r.2.2.1 args && kindEq r.2.2.2 k && (!b || r.1)
     | .FunctionType ts u, .fn ks k =>
       (G.any fun p => tyEq p.1 (atTy T0 Te (.FunctionType ts u)) && kindEq p.2 (.fn ks k)) &&
         (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType ts) (.tuple ks)) &&
@@ -601,7 +605,7 @@ def fnsCheck (N : Names) (S : CSig) (G : List (Ty × Kind)) : Bool :=
 types `t'` of, where the values of the elements `own` of bags are of their types: they are of `FnsTy`, with the
 types of functions `G` and the sorts `F`, but for those with refinements, which other checks decide. -/
 def quantFnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
-    (F : List (Id × List Ty × Kind)) : Bool :=
+    (F : List (Bool × Id × List Ty × Kind)) : Bool :=
   S.fns.all fun (Te, k, t, t') => !tyEq (erase t) t || S.totalFns && tyEq (encTy N t) t' &&
     fnTyCheck N S (elemTy elems) Te own (Te.map (·.1)) G F true t k
 
@@ -1597,9 +1601,18 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let fns := (fnTypes ((varTys.filter fun q => holdsFns q.2.1) ++ quants.filter fun (c, t, t') =>
       holdsFns t || !tyEq (erase t) t && (paramKindCheck N SP c.types t t').isNone)).filter fun f =>
     let G := fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1 ++ fieldKinds
-    fnsCheck N S G && quantFnsCheck N { S with fns := [f] } Te own G fnSorts
+    fnsCheck N S G && quantFnsCheck N { S with fns := [f] } Te own G (fnSorts.map (true, ·))
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
+  -- where the input may hold closures, which may call functions with type parameters at any type, the
+  -- elements of the type parameters of the functions whose bodies have elements that mention them are
+  -- only passed around: no bag holds them, nothing compares them and no quantifier ranges over them
+  let passTPs := (entries.filter fun e => e.atElems && e.scope.types.any fun p => mentions e.fn.tparams p.2).flatMap
+    (·.fn.tparams)
+  let nonFo := if fnKinds.isEmpty && unints.isEmpty then [] else
+    (elems.zipIdx.filter fun | (.TypeParameter a, _) => passTPs.contains a | _ => false).map (·.2)
+  let S := { S with nonFo := nonFo, elems := S.elems.zipIdx.map fun ((e : Kind × Bool × Bool), i) =>
+    if nonFo.contains i then (e.1, e.2.1, false) else e }
   -- the signature of the functions `es`
   let sigOf (es : List Entry) (flat : List (Id × List Nat)) (total : List (Id × List Ty)) : CSig :=
     let isTotal (e : Entry) := total.any fun t => t.1 == e.fn.name && tysEq t.2 e.tps
@@ -1787,11 +1800,13 @@ def Coverage.FunsIn (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → T
     ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
       InterpIn f (is.map fun i => encTy C.names (T0 i)) params body' P ∧
       Encodes C.names C.sig.sig Tu (C.sig.sig.total f is) (fun x => (params.zip ks).lookup x)
-        body body' k (C.sig.sig.flat f is) ∧ ∀ i T, Tu i T → O.resolve [] T = T0 i) ∧
+        body body' k (C.sig.sig.flat f is) ∧ (∀ i T, Tu i T → erase (O.resolve [] T) = T0 i) ∧
+          ∀ i T, Tu i T → C.sig.sig.quant i = true → O.resolve [] T = T0 i) ∧
   ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
+        ∀ tys, (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+          ∀ i T, (i, T) ∈ c.types → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i
 
 /-- `Coverage.FunsIn` without its uninterpreted functions. -/
 def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → Ty) : Prop :=
@@ -1805,7 +1820,8 @@ def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat →
   ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
+        ∀ tys, (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+          ∀ i T, (i, T) ∈ c.types → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i
 
 theorem Coverage.FunsIn.defs {C : Coverage} {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (h : C.FunsIn O Ps P T0) : C.FunsDefs O Ps P T0 := ⟨h.1, h.2.2⟩
@@ -1827,7 +1843,8 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
         FunIn f tparams params body' P ∧
         Encodes C.names C.sig.sig Tf (C.sig.sig.totalAt f tps) (fun x => (params.zip ks).lookup x) body
           body' k false ∧
-        ∀ tys i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+        ∀ tys, (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+          ∀ i T, Tf i T → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
     Inox.CallPred.Same C.sig.sig.calls Ps P := by
   obtain ⟨hdefs, hinsts⟩ := h
   have hD := hC.2.1

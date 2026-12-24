@@ -363,11 +363,6 @@ theorem bind_all_rel {ids : List Id} {ks : List Kind} {vs ws : List Value} {bs :
 
 /-! ## Functions -/
 
-/-- Whether a type is one of functions, dependent or not. -/
-def IsFn : Ty → Prop
-  | .FunctionType _ _ | .PiType _ _ => True
-  | _ => False
-
 /-- A value that a program doesn't admit at a type of functions isn't of the type, whatever the answers. -/
 theorem wfc_not_admitted (hO : O.Sound) {Q : Program} {vars : List Binding} {f : Value} {t : Ty} (ht : IsFn t)
     (h : admitted O Q t f = false) : O.WFC (.has_type Q (.Env [] vars) f t) := by
@@ -383,6 +378,39 @@ theorem typed_admitted_fn (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars :
     | exact ht.elim
     | exact (fn_parts hO hT h).2.2.2.2
     | exact (FnTyping.pi_parts hO hT h).2.2.2.2
+
+/-- The results of a function that is as `FnFits` says are of the type of the results at arguments of the types of the
+parameters. -/
+theorem FnFits.result (hO : O.Sound) (hT : O.Answered) {Q : Program} {ts : List Ty} {u : Ty} {f : Value}
+    (h : FnFits O Q S (.FunctionType ts u) f) {qa : Question → Bool} (hqa : O.ConsistentC qa) {vs : List Value}
+    {n : Int} {r : Value} (e : apply_with O qa Q true n f vs = .Ok r)
+    (hv : O.have_types Q (.Env [] []) vs ts = true) : O.has_type Q (.Env [] []) r u = true := by
+  obtain ⟨vars, T, hfn, he, hf⟩ := h.results
+  have hu : erase u = u := by
+    have := congrArg erase he
+    rw [erase_erase, he] at this
+    simp only [erase, Ty.FunctionType.injEq] at this
+    exact this.2.symm
+  have hts : erase_all ts = ts := by
+    have := congrArg erase he
+    rw [erase_erase, he] at this
+    simp only [erase, Ty.FunctionType.injEq] at this
+    exact this.1.symm
+  have ht : erase (.TupleType ts) = .TupleType ts := by simp only [erase, hts]
+  have hv : O.have_types Q (.Env [] vars) vs ts = true :=
+    (tupleV_iff hO hT).1 (by rw [has_type_vars hO hT ht Q vars []]; exact (tupleV_iff hO hT).2 hv)
+  rw [← has_type_vars hO hT hu Q vars []]
+  cases T <;> try exact hfn.elim
+  · simp only [erase, Ty.FunctionType.injEq] at he
+    have := (Inox.Joined.fht_with hO hT (fn_parts hO hT hf).2.1 hqa e).1 (by
+      simpa only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO, he.1] using hv)
+    simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO, he.2] using this
+  · next ps u' =>
+    simp only [erase, Ty.FunctionType.injEq] at he
+    obtain ⟨bs, hbs⟩ := bind_all_params ps vs (by rw [he.1]; exact Inox.Typing.have_types_length hO vs _ hv)
+    have := (Inox.Joined.pht_with hO hT (FnTyping.pi_parts hO hT hf).2.1 hqa hbs e).1 (by
+      simpa only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO, he.1] using hv)
+    simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO, he.2] using this
 
 /-- The arguments `vs` are equivalent to ones that `vs'` encode, and check at the types `As`. -/
 def ArgsTo (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
