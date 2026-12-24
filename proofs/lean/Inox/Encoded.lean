@@ -143,6 +143,51 @@ def primKind : Inox.Prim.PrimK → Kind
   | .bool => .bool
   | .prim c => .prim c
 
+/-- The type of the keys of the kind `k`, where the kind decides it: the integers, the Booleans and
+the primitive types but the floating-point numbers. -/
+def keyTyOf : Kind → Option Ty
+  | .int => some .IntegerType
+  | .bool => some .BooleanType
+  | .prim .unit => some .UnitType
+  | .prim .char => some .CharType
+  | .prim .real => some .RealType
+  | .prim .string => some .StringType
+  | .prim (.bv sg w) => some (.BVType sg w)
+  | .prim .rm => some .RoundingModeType
+  | _ => none
+
+/-- Whether `t` is the base type `u`. -/
+def isBaseTy (u t : Ty) : Bool :=
+  match u, t with
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .UnitType, .UnitType
+  | .CharType, .CharType | .RealType, .RealType | .StringType, .StringType
+  | .RoundingModeType, .RoundingModeType => true
+  | .BVType sg w, .BVType sg' w' => sg == sg' && w == w'
+  | _, _ => false
+
+mutual
+/-- Types that every program counts as infinite, without type parameters: those with integers, reals
+or strings in a tuple, a set, or a map. -/
+def keyInfTy : Ty → Bool
+  | .IntegerType | .RealType | .StringType => true
+  | .RefinementType _ t _ => keyInfTy t
+  | .TupleType ts => keyInfTys ts
+  | .SetType t => keyInfTy t
+  | .MapType k v => keyInfTy k || keyInfTy v
+  | _ => false
+def keyInfTys : List Ty → Bool
+  | [] => false
+  | t :: ts => keyInfTy t || keyInfTys ts
+end
+
+/-- The types of the keys of maps of the kind `k` that the checks accept: the type that the kind decides
+(`keyTyOf`), if it decides one, or else a type that every program counts as infinite (`keyInfTy`). The maps
+of each kind then compare with an equivalence (`keyTyOk_maps`, in `Inox.KeyTypes`). -/
+def keyTyOk (k : Kind) (t : Ty) : Bool :=
+  match keyTyOf k with
+  | some u => isBaseTy u (erase t)
+  | none => keyInfTy t
+
 /-- The signature of a program: the sort of each constructor with the names and the kinds of
 its fields, the kinds of the parameters and of the result of each function where its type parameters
 stand for the types of the elements `is`, and the sorts whose values are typed alike in both
