@@ -678,8 +678,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   · -- the closures of the lambdas that the link names by codes, whose captured values are primitive
     -- or function values of the input
     intro c ps0 b0 g hl ps b hcodes tys vs hprim hcd
-    obtain ⟨hlcS, -, -, -⟩ := lamsClosed_spec hlc
-    obtain ⟨-, -, -, -, hclT, hdisp⟩ := hlcS _ (Inox.Lowered.mem_of_lookup hl)
+    obtain ⟨-, -, -, -, hclT, hdisp⟩ := lamsClosed_lam hlc hl
     have hc := hLams ps b hcodes tys vs fun y w hy hw => (hprim y w hy hw).imp id
       fun ⟨_, Ts, U, hT, hf⟩ => ⟨erase_all Ts, erase U, hf.2.2 _ _ (by
         simp only [Link.dTy, hT, Option.getD_some]; rfl)⟩
