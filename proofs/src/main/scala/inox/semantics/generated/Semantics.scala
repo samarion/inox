@@ -1596,7 +1596,7 @@ object Semantics {
             }
           case _ => Stuck()
         })
-      case MapV(_, _, xs, d) =>
+      case MapV(kt, _, xs, d) =>
         ((b) match {
           case MapV(_, _, ys, e) => value_eq(v_P, fuel, d, e) match {
               case Ok(same) => (if (same) {
@@ -1610,7 +1610,23 @@ object Semantics {
                   case OutOfFuel() => OutOfFuel()
                 }
               } else {
-                Ok(false)
+                keys_cover(v_P, fuel, kt, xs, ys) match {
+                  case Ok(all) => (if (all) {
+                    same_entries(v_P, fuel, xs, xs, d, ys, e) match {
+                      case Ok(l) => (if (l) {
+                        same_entries(v_P, fuel, ys, xs, d, ys, e)
+                      } else {
+                        Ok(false)
+                      })
+                      case Stuck() => Stuck()
+                      case OutOfFuel() => OutOfFuel()
+                    }
+                  } else {
+                    Ok(false)
+                  })
+                  case Stuck() => Stuck()
+                  case OutOfFuel() => OutOfFuel()
+                }
               })
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -3137,6 +3153,126 @@ object Semantics {
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
+      })
+
+    def count_upto(ss: List[Sort], cs: List[Constructor], k: BigInt, c: BigInt, t: Type): Option[BigInt] =
+      ((t) match {
+        case BooleanType() => Some(min(BigInt(2), c))
+        case UnitType() => Some(min(BigInt(1), c))
+        case CharType() => Some(min(BigInt(65536), c))
+        case RoundingModeType() => Some(min(BigInt(5), c))
+        case BVType(_, w) => Some(pow_upto(BigInt(1), BigInt(2), w, c))
+        case FPType(e, s) => Some(min((pow_upto((pow_upto(BigInt(1), BigInt(2), e, c) - BigInt(1)), BigInt(2), s, c) + BigInt(3)), c))
+        case TupleType(ts) => count_product(ss, cs, k, c, ts)
+        case SetType(u) => ((count_upto(ss, cs, k, c, u)) match {
+            case Some(n) => Some(pow_upto(BigInt(1), BigInt(2), n, c))
+            case None() => None()
+          })
+        case MapType(u, w) => ((count_upto(ss, cs, k, c, u)) match {
+            case Some(n) => ((count_upto(ss, cs, k, c, w)) match {
+                case Some(m) => Some(pow_upto(BigInt(1), m, n, c))
+                case None() => None()
+              })
+            case None() => None()
+          })
+        case ADTType(s, tps) => ((lookup_sort(ss, s)) match {
+            case Ok(Sort(_, tparams, _, None())) => count_ctors(ss, cs, k, c, s, zip_params(tparams, tps), cs)
+            case _ => None()
+          })
+        case _ => None()
+      })
+
+    def count_product(ss: List[Sort], cs: List[Constructor], k: BigInt, c: BigInt, ts: List[Type]): Option[BigInt] =
+      ((ts) match {
+        case Nil() => Some(min(BigInt(1), c))
+        case Cons(t, rest) => ((count_upto(ss, cs, k, c, t)) match {
+            case Some(n) => ((count_product(ss, cs, k, c, rest)) match {
+                case Some(m) => Some(min((n * m), c))
+                case None() => None()
+              })
+            case None() => None()
+          })
+      })
+
+    def count_ctors(ss: List[Sort], cs: List[Constructor], k: BigInt, c: BigInt, s: Id, targs: List[Param], xs: List[Constructor]): Option[BigInt] =
+      (if ((k <= BigInt(0))) {
+        None()
+      } else {
+        ((xs) match {
+          case Nil() => Some(BigInt(0))
+          case Cons(Constructor(_, s2, fs), rest) => ((count_ctors(ss, cs, k, c, s, targs, rest)) match {
+              case Some(m) => (if ((s2 == s)) {
+                  ((count_product(ss, cs, (k - BigInt(1)), c, erase_all(subst_types(targs, param_types(fs))))) match {
+                    case Some(n) => Some(min((n + m), c))
+                    case None() => None()
+                  })
+                } else {
+                  Some(m)
+                })
+              case None() => None()
+            })
+        })
+      })
+
+    def pow_upto(acc: BigInt, b: BigInt, e: BigInt, c: BigInt): BigInt =
+      (if ((c <= acc)) {
+        c
+      } else {
+        (if ((e <= BigInt(0))) {
+          acc
+        } else {
+          (if ((b <= BigInt(1))) {
+            (acc * b)
+          } else {
+            pow_upto((acc * b), b, (e - BigInt(1)), c)
+          })
+        })
+      })
+
+    def append_entries(xs: List[MapEntry], ys: List[MapEntry]): List[MapEntry] =
+      ((xs) match {
+        case Nil() => ys
+        case Cons(e, rest) => Cons(e, append_entries(rest, ys))
+      })
+
+    def distinct_keys(v_P: Program, fuel: BigInt, acc: List[Value], es: List[MapEntry]): Result[BigInt] =
+      ((es) match {
+        case Nil() => Ok(BigInt(0))
+        case Cons(MapEntry(k, _), rest) => set_contains(v_P, fuel, acc, k) match {
+            case Ok(in) => (if (in) {
+              distinct_keys(v_P, fuel, acc, rest)
+            } else {
+              distinct_keys(v_P, fuel, Cons(k, acc), rest) match {
+                case Ok(m) => Ok((m + BigInt(1)))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
+            case Stuck() => Stuck()
+            case OutOfFuel() => OutOfFuel()
+          }
+      })
+
+    def unfold_count(ss: List[Sort]): BigInt =
+      ((ss) match {
+        case Nil() => BigInt(0)
+        case Cons(Sort(_, _, None(), None()), rest) => (BigInt(1) + unfold_count(rest))
+        case Cons(_, rest) => unfold_count(rest)
+      })
+
+    def keys_cover(v_P: Program, fuel: BigInt, t: Type, xs: List[MapEntry], ys: List[MapEntry]): Result[Boolean] =
+      ((v_P) match {
+        case Program(_, cs, ss, _, _, _) => ((count_upto(ss, cs, (unfold_count(ss) + BigInt(1)), BigInt(1), erase(t))) match {
+            case None() => Ok(false)
+            case Some(_) => distinct_keys(v_P, fuel, Nil(), append_entries(xs, ys)) match {
+                case Ok(n) => ((count_upto(ss, cs, (unfold_count(ss) + BigInt(1)), (n + BigInt(1)), erase(t))) match {
+                  case Some(c) => Ok((c <= n))
+                  case None() => Ok(false)
+                })
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+          })
       })
 
     def map_without(v_P: Program, fuel: BigInt, xs: List[MapEntry], ks: List[Value]): Result[List[MapEntry]] =

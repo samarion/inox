@@ -33,11 +33,12 @@ open Inox.TypeSubst (dsubst bindS noS)
 mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them where
 functions are partial (`typedPart`), with the instances of datatypes of `dt`. The elements of a set are
-compared as values (`elemTy`), or not at all (`fnEl`). -/
+of `typedPart`, or not compared at all (`fnEl`), and the keys of a map of `flatTy` without function
+values. -/
 def typedIn (cs : List Constructor) (ss : List ADTSort) (dt : Id → List Ty → Bool) : Ty → Bool
   | .TupleType Ts => typedIns cs ss dt Ts
-  | .SetType T => elemTy T && argTyOk0 cs ss T || fnEl T && typedIn cs ss dt T
-  | .MapType K V => elemTy K && argTyOk0 cs ss K && typedIn cs ss dt V
+  | .SetType T => typedPart cs ss (.SetType T) || fnEl T && typedIn cs ss dt T
+  | .MapType K V => flatTy cs ss K && noFun K && typedIn cs ss dt V
   | .ADTType s Us => typedPart cs ss (.ADTType s Us) || dt s Us
   | T => typedPart cs ss T
 /-- `typedIn` of each type. -/
@@ -160,7 +161,7 @@ theorem typed_of_tcvIn [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (
     | SetType T =>
       simp only [typedIn, Bool.or_eq_true] at hT
       rcases hT with hT | hT
-      · exact hold (by simp only [typedPart, typedTy, flatTy, hT, Bool.true_or])
+      · exact hold hT
       simp only [Bool.and_eq_true] at hT
       simp only [erase, Ty.SetType.injEq] at hE
       cases h with
@@ -178,20 +179,20 @@ theorem typed_of_tcvIn [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (
       simp only [erase, Ty.MapType.injEq] at hE
       cases h with
       | base h => simp [baseV] at h
-      | @map _ _ k t xs d h hd hok =>
+      | @map _ _ k t xs d h hd hok hA =>
+      have hn : ∃ n, distinct_values O P n (map_keys xs) = .Ok true := hA.out
       obtain ⟨hok, ht⟩ := hok
       simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
       simp only [Value.MapV.sizeOf_spec] at hs
       refine (has_type_map hO hTW).mpr ⟨k, t, xs, d, rfl, ?_, ?_,
-        typed_of_tcvIn hO hTW hP hdt n d V (by omega) hT.2 hE.2 hd E, fun a b hm => ?_, 0, ?_⟩
+        typed_of_tcvIn hO hTW hP hdt n d V (by omega) hT.2 hE.2 hd E, fun a b hm => ?_, hn⟩
       · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hok.1
       · rw [env_types, Inox.Bridge.resolve_empty hO]; exact ht
       · obtain ⟨ha, hb⟩ := tcvm_iff.mp h a b hm
         have := Inox.Bridge.sizeOf_entries hm
         simp only [Inox.Bridge.entKey, Inox.Bridge.entVal] at this
-        exact ⟨hTW.detC _ _ (typed_of_flat hO hTW K (.inl hP) (flatTy_elem hT.1.1 hT.1.2) hE.1 E ha),
+        exact ⟨hTW.detC _ _ (typed_of_flat hO hTW K (.inl hP) hT.1.1 hE.1 E ha),
           typed_of_tcvIn hO hTW hP hdt n b V (by omega) hT.2 hE.2 hb E⟩
-      · exact distinct_of_prims hO hT.1.1 _ _ (tcve_keys h) hok.2
     | ADTType s Us =>
       simp only [typedIn, Bool.or_eq_true] at hT
       rcases hT with hT | hT

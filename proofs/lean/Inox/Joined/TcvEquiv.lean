@@ -643,7 +643,7 @@ theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TC
       ⟨storedOk_iff.mpr ⟨hk.symm.trans hs.1, prims_distinct_ev (map_keys_ev hv) hs.2⟩, ht.symm.trans hok.2⟩
   | _, _, .refine h, _, hev => .refine (tcva_ev hO hE h hev)
   | _, _, .clo (hA := _) (U := U) GT hGT σ Γ hb hbd hval hag hdecl, v, hev => by
-    have hadm := (‹Asked (A _ _)›).out
+    have hadm := (‹Asked (CloAsk A _ _ _)›).out
     obtain ⟨ps, b, tys, vs, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
     obtain ⟨_, _, _, _, pairs, he, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     cases he
@@ -660,7 +660,7 @@ theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TC
         subst_types_map, instL_surj] at t1
       exact t1
     rw [← e1, ← e2, subst_types_map] at hadm ⊢
-    refine .clo (hA := ⟨hE _ _ _ hev hadm⟩) GT hGT (ctxL (env_subst O tys)) (ctxL (eCtx (pairCtx Γ pairs))) hb' ?_ ?_
+    refine .clo (hA := ⟨hadm.imp (hE _ _ _ hev) (hE _ _ _ hev)⟩) GT hGT (ctxL (env_subst O tys)) (ctxL (eCtx (pairCtx Γ pairs))) hb' ?_ ?_
       (tyAgree_env_subst hO tys) (hdecl.imp_right fun hd x T hT _ => by
         rw [eCtx_eq, ibVarTy_map_erase] at hT
         obtain ⟨T1, hT1, rfl⟩ := Option.map_eq_some_iff.mp hT

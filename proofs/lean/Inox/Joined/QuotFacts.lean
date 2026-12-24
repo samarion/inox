@@ -218,6 +218,7 @@ theorem up_ex (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : 
       cases v' <;> simp only [HasV] at h
       next A' B' es d' =>
       simp only [Bool.and_eq_true] at hk
+      replace hk := hk.1
       simp only [setTags, Bool.and_eq_true] at hg
       obtain ⟨⟨⟨⟨⟨gA, gB⟩, ek⟩, ew⟩, gk⟩, gw⟩ := hg
       have ek : erase (Inox.Lowered.kindTy σ T k) = Inox.Lowered.kindTy σ T k := Option.some.inj (optTyEq_eq ek)

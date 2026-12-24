@@ -139,6 +139,25 @@ theorem uninterp_eq {A : Asm} {Q : Program} {f : Id} {tps tps0 : List Ty} {param
     · simp only [dite_eq_right_of_eq_false (eq_false hf), hr, h]
       cases bind_all params vs <;> rfl
 
+theorem uninterp_eq_none {A : Asm} {Q : Program} {f : Id} {tps tps0 : List Ty}
+    (h : NoInterp f tps0 Q) {fuel : Int} {env : Env}
+    (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) (es : List Expr) :
+    fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) =
+      bindR (feval_listA A noGraph O Q fuel env es) fun _ =>
+        if _h : fuel ≤ 0 then .OutOfFuel else .Stuck := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  have h : lookup_interpretation is f tps0 = .Stuck := h
+  rw [fevalA]
+  cases feval_listA A noGraph O (.Program fns cs ss is eqs _) fuel env es with
+  | Stuck => rfl
+  | OutOfFuel => rfl
+  | Ok vs =>
+    simp only [bindR]
+    by_cases hf : fuel ≤ 0
+    · simp only [dite_eq_left_of_eq_true (eq_true hf)]
+    · simp only [dite_eq_right_of_eq_false (eq_false hf), hr, h]
+
 theorem apply_eq {A : Asm} {G : Graph} [G.Unfolds] {Q : Program} {ps : List Param} {body : Expr}
     {tys : List TypeBinding} {vars : List Binding} {fuel : Int} {vs : List Value} :
     fapplyA A G O Q fuel (.ClosureV ps body (.Env tys vars)) vs =
@@ -576,7 +595,7 @@ theorem callAt {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind} {es es' : Li
   rw [hcl] at hEnc
   have hT : TysAt O N S.quant Tf T0 (bind_types tparams tps (env_types env))
       (bind_types tparams (encTys N tps) (env_types env')) :=
-    .exact C.base.sound C.base.erased (hTf _) (hE.1.2.2.1.bind tparams hnb)
+    .ofAnd C.base.sound (hTf _) (hE.1.2.2.1.bind tparams hnb)
   have sa := C.args ha iha hE hfn
   simp only [fevalA] at hst
   split at hst
@@ -624,17 +643,35 @@ theorem app {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind} {k : 
   · cases hst
 
 theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind}
-    {es es' : List Expr} (hf : S.unint f is = some (ks, k)) (hts : ElemTys Te is tps)
+    {es es' : List Expr} (hf : S.unint f is = some (ks, k)) (hts : ElemTys Te is (erase_all tps))
     (hcl : S.total f is = true)
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
     (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
     StuckAt O Ps P N R E T0 S A A' n Te Γ (.UninterpretedCall f tps es)
       (.UninterpretedCall f (encTys N tps) es') := by
   intro env env' hE fuel hfn hst
-  obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := C.funs.2.1 _ _ _ _ hf
   obtain ⟨_, hrS, hrP⟩ := poly_tys C.base.toBaseCore hE.1 hts
-  rw [hcl] at hEnc
+  rw [erase_resolve_erase_all C.base.sound] at hrS
+  rw [← erase_all_enc, erase_resolve_erase_all C.base.sound] at hrP
   have sa := C.args ha iha hE hfn
+  obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, hNP⟩ := C.funs.2.1 _ _ _ _ hf
+  case inr =>
+    rw [uninterp_eq_none hNS hrS] at hst
+    cases hl : feval_listA A noGraph O Ps fuel env es with
+    | Stuck => exact (sa.1 hl).mono fun _ h' => by rw [uninterp_eq_none hNP hrP]; simp only [h', bindR]
+    | OutOfFuel => rw [hl] at hst; cases hst
+    | Ok vs =>
+      rw [hl] at hst
+      simp only [bindR] at hst
+      have hpos : ¬ fuel ≤ 0 := fun h => by rw [dite_eq_left_of_eq_true (eq_true h)] at hst; cases hst
+      rcases sa.2 vs hl with ⟨vs', hR, ev⟩ | sv
+      · obtain ⟨m1, -, h1⟩ := ev
+        exact .of (max m1 1) fun f' hf' => by
+          rw [uninterp_eq_none hNP hrP]
+          simp only [h1 f' (by omega), bindR]
+          rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+      · exact sv.mono fun _ h' => by rw [uninterp_eq_none hNP hrP]; simp only [h', bindR]
+  rw [hcl] at hEnc
   rw [uninterp_eq hIS hrS] at hst
   cases hl : feval_listA A noGraph O Ps fuel env es with
   | Stuck => exact (sa.1 hl).mono fun _ h' => by rw [uninterp_eq hIP hrP]; simp only [h', bindR]
@@ -657,7 +694,7 @@ theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List 
         rw [hb] at hst
         obtain ⟨bs', hbs', hl'⟩ := rel_bind hR hb
         obtain ⟨m, -, hm⟩ := C.below (fuel - 1).toNat (by omega) hEnc (Env.Env [] bs)
-          (Env.Env [] bs') ⟨.exact C.base.sound C.base.erased hTu (TysRel.nil N), fun x k hx => hl' x k hx⟩
+          (Env.Env [] bs') ⟨.of C.base.sound hTu.1 hTu.2 (TysRel.nil N), fun x k hx => hl' x k hx⟩
           (fuel - 1) (Int.self_le_toNat _) hst
         exact .of (max m1 (max (m + 1) 1)) fun f' hf' => by
           rw [uninterp_eq hIP hrP]

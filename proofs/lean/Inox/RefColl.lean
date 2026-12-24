@@ -613,10 +613,11 @@ include hB hR hK hSo hF htot hFt hs ha
 /-- **The values of the types of `RefTy` have encodings**, of what the encoder makes of the type, where the
 variables in scope have values that relate; of those below a size `m`, where this holds of the sorts of `inst`, but
 for those in the results of functions, where it holds of any size. -/
-theorem refTy_encAt {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
+theorem refTy_encAt {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
+    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ a t k, pos a t k → erase t = t ∧
+      (a = false → PosPair O Ps P N R E T0 S t k) ∧ ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n)
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
         O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
@@ -630,19 +631,19 @@ theorem refTy_encAt {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → K
     {m0 : Option Nat} (hinst : ∀ a d s args args' k, inst a d s args args' k → ∀ Γ m, (d = true → m = none) →
       (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ (.ADTType s args) (.ADTType s args') k)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
-    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a d : Bool} {Γ : List (Id × Kind)}
+    (hfld : ∀ a t k, fld t k → ClosedTy O t ∧ pos a t k) {a d : Bool} {Γ : List (Id × Kind)}
     {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ T T' k) : ∀ m, (d = true → m = none) →
       (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
-  have base : ∀ (a : Bool) (Γ : List (Id × Kind)) (t : Ty) (k : Kind), pos t k →
+  have base : ∀ (a : Bool) (Γ : List (Id × Kind)) (t : Ty) (k : Kind), pos a t k →
       RefEnc O Ps P N R E T0 S a Γ t (encTy N t) k := by
     intro a Γ t k h
-    obtain ⟨e, h⟩ := hpos t k h
-    refine .of (by rw [erase_enc]) (fun _ vars vars' v v' _ hr _ hv => h.pair vars vars' v v' (by rwa [e] at hr) hv)
+    obtain ⟨e, h, hf⟩ := hpos a t k h
+    refine .of (by rw [erase_enc]) (fun ha vars vars' v v' _ hr htv hv => h ha vars vars' v v' (by rwa [e] at hr) htv hv)
       fun vars vars0 v hΓ0 hv => ?_
     rw [has_type_vars hO hT e Ps vars []] at hv
-    obtain ⟨w, v', q, t1, hr⟩ := h.below hT _ v (Nat.lt_succ_self _) hv
+    obtain ⟨w, v', q, t1, hr⟩ := hf _ v (Nat.lt_succ_self _) hv
     exact ⟨w, v', q, hr, fun vars' _ => by
       rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []]; exact t1⟩
   induction h with
@@ -732,9 +733,9 @@ theorem refTy_encAt {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → K
   | @sort a _ _ _ _ _ _ _ hs hl hl' hk hn _ ih =>
     refine fun m _ _ => RefEnc.below (sort_refEnc hB.toBaseCore hFB hD (fun t k h => ?_) hs hl hl' hk hn
       (fun j A A' k h1 h2 h3 => ih j A A' k h1 h2 h3 none (fun _ => rfl) (fun h => by cases h)) _) m
-    have := base a [] t k (hfld t k h).2
+    have := base a [] t k (hfld a t k h).2
     rw [(hFB t k h).2.2.2.2.1] at this
-    exact ⟨(hfld t k h).1, this⟩
+    exact ⟨(hfld a t k h).1, this⟩
 
 end
 

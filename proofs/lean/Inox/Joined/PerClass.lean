@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ByResults
 public import Inox.Joined.ChainRuns
 public import Inox.Joined.Per
+public import Inox.Joined.TightTy
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -37,18 +38,90 @@ def TotalFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .TotalFunctions
 
 /-- The values of types of functions that Inox gives: the admitted ones, total where functions
-are. Only the types of `perTy` have any, whose parts are all types that `PerT` tells the values of. -/
-def fnSpec (O : Oracle) (P : Program) : FnSpec O P where
-  tot := TotalFns P
+are, but for those of the types of `lo`. Only the types of `perTy` have any, whose parts are all types that
+`PerT` tells the values of. -/
+def fnSpecL (lo : Ty → Bool) (O : Oracle) (P : Program) : FnSpec O P where
+  tot T := TotalFns P ∧ lo T = false
   adm T v := erase T = T ∧ perTy P T = true ∧ admitted O P T v = true ∧ TCV O P T v
   tcv h := h.2.2.2
 
+/-- `fnSpecL` where the function values of all types are total if functions are: what the semantics
+types. -/
+abbrev fnSpecT (O : Oracle) (P : Program) : FnSpec O P := fnSpecL (fun _ => false) O P
+
+/-- `fnSpecL` where those of the types of `ByResults.looses` needn't be. -/
+abbrev fnSpec [ByResults] (O : Oracle) (P : Program) : FnSpec O P := fnSpecL ByResults.looseT O P
+
 /-- Values of a type that are the same as functions. -/
-abbrev PerS (O : Oracle) (P : Program) : Ty → Value → Value → Prop := PerT (fnSpec O P)
+abbrev PerS [ByResults] (O : Oracle) (P : Program) : Ty → Value → Value → Prop := PerT (fnSpec O P)
 
 variable {S : FnSpec O P}
 
 /-! ## What the relation gives -/
+
+/-- Types closed under what the relation of the values of a type compares: the parameters and the
+results of functions, components, fields, and values of maps. -/
+structure SubTys (P : Program) (G : Ty → Prop) : Prop where
+  fn : ∀ {Ts U}, G (.FunctionType Ts U) → (∀ T ∈ Ts, G T) ∧ G U
+  tuple : ∀ {Ts}, G (.TupleType Ts) → ∀ T ∈ Ts, G T
+  map : ∀ {K V}, G (.MapType K V) → G V
+  adt : ∀ {s tps c Fs}, G (.ADTType s tps) → foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps) = false →
+    ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ T ∈ erase_all Fs, G T
+
+/-- The relation is the same at the types of `G` where the same functions of these are total. -/
+theorem lev_congr {G : Ty → Prop} (hG : SubTys P G) : ∀ (k : Nat) {lo lo' : Ty → Bool},
+    (∀ Ts U, G (.FunctionType Ts U) → lo (.FunctionType Ts U) = lo' (.FunctionType Ts U)) →
+    ∀ {T : Ty} {a b : Value}, G T → Lev (fnSpecL lo O P) k T a b → Lev (fnSpecL lo' O P) k T a b
+  | 0, _, _, _, _, _, _, _, h => h.elim
+  | k + 1, lo, lo', ht, T, a, b, hT, h => by
+    refine lev_coind (fun T a b => G T ∧ Lev (fnSpecL lo O P) (k + 1) T a b)
+      (fun _ _ _ h => lev_tcv h.2) (fun T a b ⟨hT, h⟩ => ?_) ⟨hT, h⟩
+    have h := (lev_unfold.1 h).2
+    cases T
+    case FunctionType Ts U =>
+      simp only [PerF] at h ⊢
+      refine ⟨h.1, h.2.1, fun xs ys hl => ?_⟩
+      have hr := h.2.2 xs ys (relL_imp (fun T hm _ _ h => lev_congr hG k (fun Ts U h => (ht Ts U h).symm)
+        ((hG.fn hT).1 T hm) h) hl)
+      exact ⟨fun t => hr.1 ⟨t.1, (ht _ _ hT).trans t.2⟩,
+        fun n r hn => let ⟨m, s, hs, h⟩ := hr.2.1 n r hn; ⟨m, s, hs, (hG.fn hT).2, h⟩,
+        fun m s hm => let ⟨n, r, hn, h⟩ := hr.2.2 m s hm; ⟨n, r, hn, (hG.fn hT).2, h⟩⟩
+    case TupleType Ts =>
+      simp only [PerF] at h ⊢
+      obtain ⟨xs, ys, ha, hb, h⟩ := h
+      exact ⟨xs, ys, ha, hb, relL_imp (fun T hm _ _ h => ⟨hG.tuple hT T hm, h⟩) h⟩
+    case ADTType s tps =>
+      simp only [PerF] at h ⊢
+      refine h.imp id fun h => ⟨h.1, ?_⟩
+      obtain ⟨c, xs, ys, Fs, ha, hb, hF, hl⟩ := h.2
+      exact ⟨c, xs, ys, Fs, ha, hb, hF, relL_imp (fun T hm _ _ hr => ⟨hG.adt hT h.1 hF T hm, hr⟩) hl⟩
+    case MapType K V =>
+      simp only [PerF] at h ⊢
+      refine h.imp id fun h => ⟨h.1, h.2.1, ?_⟩
+      obtain ⟨k, t, xs, d, k', t', ys, d', ha, hb, hd, hok, hc⟩ := h.2.2
+      exact ⟨k, t, xs, d, k', t', ys, d', ha, hb, ⟨hG.map hT, hd⟩, hok,
+        fun κ => relC_imp (fun _ _ h => ⟨hG.map hT, h⟩) (hc κ)⟩
+    all_goals simp only [PerF] at h ⊢; exact h
+
+theorem perT_congr {G : Ty → Prop} (hG : SubTys P G) {lo lo' : Ty → Bool}
+    (ht : ∀ Ts U, G (.FunctionType Ts U) → lo (.FunctionType Ts U) = lo' (.FunctionType Ts U)) {T : Ty}
+    {a b : Value} (hT : G T) : PerT (fnSpecL lo O P) T a b ↔ PerT (fnSpecL lo' O P) T a b :=
+  ⟨fun h => ⟨h.1, lev_congr hG _ ht hT h.2⟩,
+    fun h => ⟨h.1, lev_congr hG _ (fun Ts U h => (ht Ts U h).symm) hT h.2⟩⟩
+
+theorem tightTy_closed [ByResults] : SubTys P fun T => tightTy ByResults.looses (pCs P) (pSs P) T = true where
+  fn h := (tightTy_fn h).2
+  tuple h := by simpa only [tightTy, tightTys_iff] using h
+  map h := by simpa only [tightTy] using h
+  adt h hf _ _ _ := by
+    simp only [tightTy, hf, Bool.or_false] at h
+    exact tightTy_empty h _
+
+/-- At the types of `tightTy`, the values that are the same as functions are those that the semantics
+gives. -/
+theorem perS_tight [ByResults] {T : Ty} (hT : tightTy ByResults.looses (pCs P) (pSs P) T = true) {a b : Value} :
+    PerS O P T a b ↔ PerT (fnSpecT O P) T a b :=
+  perT_congr tightTy_closed (fun _ _ h => (tightTy_fn h).1) hT
 
 theorem perT_left {T : Ty} {a b : Value} (h : PerT S T a b) : PerT S T a a :=
   perT_trans _ _ _ _ h (perT_symm _ _ _ h)
@@ -154,11 +227,11 @@ theorem perT_self_fo {T : Ty} {a : Value} (hT : FoTy P T) (h : TCV O P T a) : Pe
   perT_of_fo T a a hT h h rfl
 
 /-- Values are only related at types of `perTy`. -/
-theorem perS_perTy (T : Ty) (a b : Value) (h : PerS O P T a b) : perTy P T = true := h.1
+theorem perS_perTy [ByResults] (T : Ty) (a b : Value) (h : PerS O P T a b) : perTy P T = true := h.1
 
 /-- Values that are the same as functions are related by the typed relation, with that relation of
 closures as its leaves. -/
-theorem trq_of_perS {T : Ty} {a b : Value} (h : PerS O P T a b) :
+theorem trq_of_perS [ByResults] {T : Ty} {a b : Value} (h : PerS O P T a b) :
     TRq (· = O) P (some (perLeaf (fnSpec O P))) T a b := trp_of_per h
 
 /-! ## Steps between values related to themselves -/

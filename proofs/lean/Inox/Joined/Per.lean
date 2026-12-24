@@ -40,9 +40,10 @@ open Inox.Semantics Inox.Bridge
 variable {O : Oracle} {P : Program}
 
 /-- What the values of types of functions are besides functions that give the same results on the
-same arguments: whether they are total, and which closures are admitted, all of them type checked. -/
+same arguments: the types at which they are total, and which closures are admitted, all of them type checked. -/
 structure FnSpec (O : Oracle) (P : Program) where
-  tot : Prop
+  /-- the types of functions whose function values are total -/
+  tot : Ty → Prop
   adm : Ty → Value → Prop
   tcv : ∀ {T : Ty} {v : Value}, adm T v → TCV O P T v
 
@@ -50,9 +51,9 @@ variable {S : FnSpec O P}
 
 /-- Function values at arguments: neither has a value, or both do, of `R`; where functions are
 total, both do. -/
-def Results {O : Oracle} {P : Program} (S : FnSpec O P) (R : Value → Value → Prop) (f g : Value)
+def Results {O : Oracle} {P : Program} (S : FnSpec O P) (T : Ty) (R : Value → Value → Prop) (f g : Value)
     (xs ys : List Value) : Prop :=
-  (S.tot → ∃ n r, apply O P true n f xs = .Ok r) ∧
+  (S.tot T → ∃ n r, apply O P true n f xs = .Ok r) ∧
   (∀ n r, apply O P true n f xs = .Ok r → ∃ m s, apply O P true m g ys = .Ok s ∧ R r s) ∧
   ∀ m s, apply O P true m g ys = .Ok s → ∃ n r, apply O P true n f xs = .Ok r ∧ R r s
 
@@ -124,7 +125,7 @@ forms. -/
 def PerF {O : Oracle} {P : Program} (S : FnSpec O P) (A R : Ty → Value → Value → Prop) :
     Ty → Value → Value → Prop
   | .FunctionType Ts U, f, g => S.adm (.FunctionType Ts U) f ∧ S.adm (.FunctionType Ts U) g ∧
-      ∀ xs ys, RelL A Ts xs ys → Results S (R U) f g xs ys
+      ∀ xs ys, RelL A Ts xs ys → Results S (.FunctionType Ts U) (R U) f g xs ys
   | .TupleType Ts, a, b => ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelL R Ts xs ys
   | .ADTType s tps, a, b => FoRel P (.ADTType s tps) a b ∨
       (foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps) = false ∧
@@ -193,20 +194,20 @@ theorem perL_iff_relL : ∀ {Ts : List Ty} {xs ys : List Value},
   | _ :: _, [], _ | _ :: _, _ :: _, [] => by simp [PerL, RelL]
   | _ :: _, _ :: _, _ :: _ => by simp only [PerL, RelL, perL_iff_relL]
 
-theorem Results.mono {R R' : Value → Value → Prop} (hR : ∀ a b, R a b → R' a b) {f g : Value}
-    {xs ys : List Value} (h : Results S R f g xs ys) : Results S R' f g xs ys :=
+theorem Results.mono {R R' : Value → Value → Prop} (hR : ∀ a b, R a b → R' a b) {T : Ty} {f g : Value}
+    {xs ys : List Value} (h : Results S T R f g xs ys) : Results S T R' f g xs ys :=
   ⟨h.1, fun n r hr => let ⟨m, s, hs, h⟩ := h.2.1 n r hr; ⟨m, s, hs, hR _ _ h⟩,
     fun m s hs => let ⟨n, r, hr, h⟩ := h.2.2 m s hs; ⟨n, r, hr, hR _ _ h⟩⟩
 
-theorem Results.symm {R R' : Value → Value → Prop} (hR : ∀ a b, R a b → R' b a) {f g : Value}
-    {xs ys : List Value} (h : Results S R f g xs ys) : Results S R' g f ys xs :=
+theorem Results.symm {R R' : Value → Value → Prop} (hR : ∀ a b, R a b → R' b a) {T : Ty} {f g : Value}
+    {xs ys : List Value} (h : Results S T R f g xs ys) : Results S T R' g f ys xs :=
   ⟨fun ht => let ⟨n, r, hr⟩ := h.1 ht; let ⟨m, s, hs, _⟩ := h.2.1 n r hr; ⟨m, s, hs⟩,
     fun m s hs => let ⟨n, r, hr, h⟩ := h.2.2 m s hs; ⟨n, r, hr, hR _ _ h⟩,
     fun n r hr => let ⟨m, s, hs, h⟩ := h.2.1 n r hr; ⟨m, s, hs, hR _ _ h⟩⟩
 
-theorem Results.comp {R1 R2 : Value → Value → Prop} {f g h : Value} {xs ys zs : List Value}
-    (h1 : Results S R1 f g xs ys) (h2 : Results S R2 g h ys zs) :
-    Results S (fun a c => ∃ b, R1 a b ∧ R2 b c) f h xs zs := by
+theorem Results.comp {R1 R2 : Value → Value → Prop} {T : Ty} {f g h : Value} {xs ys zs : List Value}
+    (h1 : Results S T R1 f g xs ys) (h2 : Results S T R2 g h ys zs) :
+    Results S T (fun a c => ∃ b, R1 a b ∧ R2 b c) f h xs zs := by
   refine ⟨h1.1, fun n r hr => ?_, fun m s hs => ?_⟩
   · obtain ⟨m, s, hs, a⟩ := h1.2.1 n r hr
     obtain ⟨k, t, ht, b⟩ := h2.2.1 m s hs
@@ -216,8 +217,8 @@ theorem Results.comp {R1 R2 : Value → Value → Prop} {f g h : Value} {xs ys z
     exact ⟨n, r, hr, _, a, b⟩
 
 theorem Results.trans {R : Value → Value → Prop} (hR : ∀ a b c, R a b → R b c → R a c)
-    {f g h : Value} {xs ys zs : List Value} (h1 : Results S R f g xs ys)
-    (h2 : Results S R g h ys zs) : Results S R f h xs zs :=
+    {T : Ty} {f g h : Value} {xs ys zs : List Value} (h1 : Results S T R f g xs ys)
+    (h2 : Results S T R g h ys zs) : Results S T R f h xs zs :=
   (h1.comp h2).mono fun _ _ ⟨_, a, b⟩ => hR _ _ _ a b
 
 theorem FoRel.symm {T : Ty} {a b : Value} (h : FoRel P T a b) : FoRel P T b a :=
@@ -665,7 +666,7 @@ theorem perL_of_relL {k : Nat} {Ts : List Ty} (hk : ∀ T ∈ Ts, perTy P T = tr
 arguments. -/
 theorem perT_fn {Ts : List Ty} {U : Ty} {f g : Value} (h : PerT S (.FunctionType Ts U) f g) :
     S.adm (.FunctionType Ts U) f ∧ S.adm (.FunctionType Ts U) g ∧
-      ∀ xs ys, PerL S Ts xs ys → Results S (PerT S U) f g xs ys := by
+      ∀ xs ys, PerL S Ts xs ys → Results S (.FunctionType Ts U) (PerT S U) f g xs ys := by
   obtain ⟨hTs, hU, hrU⟩ := perTy_rk_fn h.1
   have u := (lev_unfold.1 h.2).2
   simp only [PerF] at u
@@ -676,7 +677,7 @@ theorem perT_fn {Ts : List Ty} {U : Ty} {f g : Value} (h : PerT S (.FunctionType
 theorem perT_fn_intro {Ts : List Ty} {U : Ty} {f g : Value}
     (hT : perTy P (.FunctionType Ts U) = true) (hf : S.adm (.FunctionType Ts U) f)
     (hg : S.adm (.FunctionType Ts U) g)
-    (h : ∀ xs ys, PerL S Ts xs ys → Results S (PerT S U) f g xs ys) :
+    (h : ∀ xs ys, PerL S Ts xs ys → Results S (.FunctionType Ts U) (PerT S U) f g xs ys) :
     PerT S (.FunctionType Ts U) f g := by
   obtain ⟨hTs, hU, hrU⟩ := perTy_rk_fn hT
   refine ⟨hT, lev_unfold.2 ⟨⟨S.tcv hf, S.tcv hg⟩, ?_⟩⟩
@@ -688,7 +689,7 @@ theorem perT_fn_intro {Ts : List Ty} {U : Ty} {f g : Value}
 theorem perT_fn_iff {Ts : List Ty} {U : Ty} {f g : Value}
     (hT : perTy P (.FunctionType Ts U) = true) :
     PerT S (.FunctionType Ts U) f g ↔ S.adm (.FunctionType Ts U) f ∧ S.adm (.FunctionType Ts U) g ∧
-      ∀ xs ys, PerL S Ts xs ys → Results S (PerT S U) f g xs ys :=
+      ∀ xs ys, PerL S Ts xs ys → Results S (.FunctionType Ts U) (PerT S U) f g xs ys :=
   ⟨perT_fn, fun h => perT_fn_intro hT h.1 h.2.1 h.2.2⟩
 
 /-- Tuples related position by position. -/
@@ -1386,7 +1387,7 @@ structure Levels {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee 
   adm : ∀ {Ts : List Ty} {U : Ty} {v : Value}, perTy P (.FunctionType Ts U) = true →
     erase (.FunctionType Ts U) = .FunctionType Ts U → TCV O P (.FunctionType Ts U) v →
       S.adm (.FunctionType Ts U) v
-  term : S.tot → ∀ k σ Γ ps b U, (Q (k + 1) σ).lam Γ ps b = true →
+  term : ∀ k σ Γ ps b U, S.tot (.FunctionType (lamTys σ ps) (erase U)) → (Q (k + 1) σ).lam Γ ps b = true →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U →
     ∀ tys vs vs', TyAgree σ tys → TEnvp S Γ vs vs' → CtxV O P Γ vs ∧ CtxV O P Γ vs' →
     TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs)) →
@@ -1523,7 +1524,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
       have a1 := hQ.adm hFT he t1
       have a2 := hQ.adm hFT he t2
       refine perT_fn_intro hFT a1 a2 fun xs ys hxy =>
-        ⟨fun ht => hQ.term ht k σ Γ ps b U hq hU tys vs1 vs2 hag hE hV t1 b1 xs ys hxy,
+        ⟨fun ht => hQ.term k σ Γ ps b U ht hq hU tys vs1 vs2 hag hE hV t1 b1 xs ys hxy,
           fun n r hr => per_apply_clo hO hM hGT (per_eval k) hU hU' hb hag hE hV (S.tcv a1) (S.tcv a2)
             b1 b2 hxy hr,
           fun m s hs => ?_⟩

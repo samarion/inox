@@ -679,14 +679,18 @@ environment of type parameters where it was built.
         (if sub (sub-bag P fuel ys xs) (Ok false))))
     (_ (Stuck))))
 
-(case value-eq (MapV _ _ xs d)
+(case value-eq (MapV kt _ xs d)
   (match b
     ((MapV _ _ ys e)
       (let! ((same (value-eq P fuel d e)))
         (if same
           (let! ((l (same-entries P fuel xs xs d ys e)))
             (if l (same-entries P fuel ys xs d ys e) (Ok false)))
-          (Ok false))))
+          (let! ((all (keys-cover P fuel kt xs ys)))
+            (if all
+              (let! ((l (same-entries P fuel xs xs d ys e)))
+                (if l (same-entries P fuel ys xs d ys e) (Ok false)))
+              (Ok false))))))
     (_ (Stuck))))
 
 (define (sort-equality (P Program) (c Id)) (Option Id)
@@ -2070,10 +2074,16 @@ A map gives each key its value, or the default value. Building a map keeps
 the last value given for a key: setting the value of a key drops every entry
 of a key equal to it, as Inox does. Building a map evaluates the pairs before the default.
 `MapMerge` takes the keys of the set `mask` from the first map, and the
-others, and the default, from the second. Two maps are equal when their
-defaults are, and they give each key of either the same value. That
-comparison checks every key, and gets stuck if any check does, so the
-order in which a map lists its entries doesn't change the result.
+others, and the default, from the second. Two maps are equal when they
+give each key of either the same value, and their defaults are equal unless
+these keys are all the values of the type of the keys, which is then finite:
+their defaults are then the value of no key. That comparison checks every
+key, and gets stuck if any check does, so the order in which a map lists its
+entries doesn't change the result. The keys are counted without their
+refinements, and the values of a type are counted only up to one more than
+the number of keys, so that a wide type, such as that of the 64-bit vectors,
+costs no more than a narrow one. A floating-point type has one NaN, and a sort
+is finite when it has no equality of its own and isn't recursive.
 
 ```inox-sem
 (define (map-get (P Program) (fuel Int) (xs (List MapEntry)) (k Value) (d Value)) (Result Value)
@@ -2106,6 +2116,115 @@ order in which a map lists its entries doesn't change the result.
              (same (value-eq P fuel a b))
              (others (same-entries P fuel rest xs d ys e)))
         (Ok (and same others))))))
+
+;; the number of values of the erased type `t` where it is finite, or `c` where it has at least
+;; `c` of them; the sorts are unfolded at most `k` times, so that a recursive sort is infinite
+(define (count-upto (ss (List Sort)) (cs (List Constructor)) (k Int) (c Int) (t Type)) (Option Int)
+  (match t
+    ((BooleanType) (Some (min 2 c)))
+    ((UnitType) (Some (min 1 c)))
+    ((CharType) (Some (min 65536 c)))
+    ((RoundingModeType) (Some (min 5 c)))
+    ((BVType _ w) (Some (pow-upto 1 2 w c)))
+    ;; 2^(e + s) bit patterns, of which the 2^s - 2 of NaN are one value
+    ((FPType e s) (Some (min (+ (pow-upto (- (pow-upto 1 2 e c) 1) 2 s c) 3) c)))
+    ((TupleType ts) (count-product ss cs k c ts))
+    ((SetType u)
+      (match (count-upto ss cs k c u)
+        ((Some n) (Some (pow-upto 1 2 n c)))
+        ((None) (None))))
+    ((MapType u w)
+      (match (count-upto ss cs k c u)
+        ((Some n)
+          (match (count-upto ss cs k c w)
+            ((Some m) (Some (pow-upto 1 m n c)))
+            ((None) (None))))
+        ((None) (None))))
+    ((ADTType s tps)
+      (match (lookup-sort ss s)
+        ((Ok (Sort _ tparams _ (None))) (count-ctors ss cs k c s (zip-params tparams tps) cs))
+        (_ (None))))
+    (_ (None))))
+
+;; the product of the numbers of values of the types `ts`, up to `c`
+(define (count-product (ss (List Sort)) (cs (List Constructor)) (k Int) (c Int) (ts (List Type))) (Option Int)
+  (match ts
+    ((Nil) (Some (min 1 c)))
+    ((Cons t rest)
+      (match (count-upto ss cs k c t)
+        ((Some n)
+          (match (count-product ss cs k c rest)
+            ((Some m) (Some (min (* n m) c)))
+            ((None) (None))))
+        ((None) (None))))))
+
+;; the sum, over the constructors of `xs` of the sort `s`, of the numbers of values of their fields
+;; at the type arguments `targs`, up to `c`, unfolding the sorts at most `k` times
+(define (count-ctors (ss (List Sort)) (cs (List Constructor)) (k Int) (c Int) (s Id) (targs (List Param)) (xs (List Constructor))) (Option Int)
+  (if (<= k 0)
+    (None)
+    (match xs
+      ((Nil) (Some 0))
+      ((Cons (Constructor _ s2 fs) rest)
+        (match (count-ctors ss cs k c s targs rest)
+          ((Some m)
+            (if (= s2 s)
+              (match (count-product ss cs (- k 1) c (erase-all (subst-types targs (param-types fs))))
+                ((Some n) (Some (min (+ n m) c)))
+                ((None) (None)))
+              (Some m)))
+          ((None) (None)))))))
+
+;; `acc` times `b` to the power `e`, or `c` if that is at least `c`, for `acc` and `b` not negative
+(define (pow-upto (acc Int) (b Int) (e Int) (c Int)) Int
+  (if (<= c acc)
+    c
+    (if (<= e 0)
+      acc
+      (if (<= b 1)
+        (* acc b)
+        (pow-upto (* acc b) b (- e 1) c)))))
+
+;; the entries `xs` followed by the entries `ys`
+(define (append-entries (xs (List MapEntry)) (ys (List MapEntry))) (List MapEntry)
+  (match xs
+    ((Nil) ys)
+    ((Cons e rest) (Cons e (append-entries rest ys)))))
+
+;; the number of different keys of the entries `es` that are not among `acc`
+(define (distinct-keys (P Program) (fuel Int) (acc (List Value)) (es (List MapEntry))) (Result Int)
+  (match es
+    ((Nil) (Ok 0))
+    ((Cons (MapEntry k _) rest)
+      (let! ((in (set-contains P fuel acc k)))
+        (if in
+          (distinct-keys P fuel acc rest)
+          (let! ((m (distinct-keys P fuel (Cons k acc) rest)))
+            (Ok (+ m 1))))))))
+
+;; the number of sorts of `ss` with neither an invariant nor an equality: those that count-upto
+;; unfolds, but for the sorts with an invariant, which a program that encodes another one may add
+(define (unfold-count (ss (List Sort))) Int
+  (match ss
+    ((Nil) 0)
+    ((Cons (Sort _ _ (None) (None)) rest) (+ 1 (unfold-count rest)))
+    ((Cons _ rest) (unfold-count rest))))
+
+;; the keys of the maps of the entries `xs` and `ys` are all the values of the type `t`: it is
+;; finite, and has no more values than they have different keys. Where it is infinite, no key is
+;; compared. The sorts are unfolded one more time than there are sorts without an invariant nor an
+;; equality, so that a program which adds sorts with one counts the types of another alike; a type
+;; whose sorts nest deeper (such as an option of an option of a sort) counts as infinite.
+(define (keys-cover (P Program) (fuel Int) (t Type) (xs (List MapEntry)) (ys (List MapEntry))) (Result Bool)
+  (match P
+    ((Program _ cs ss _ _ _)
+      (match (count-upto ss cs (+ (unfold-count ss) 1) 1 (erase t))
+        ((None) (Ok false))
+        ((Some _)
+          (let! ((n (distinct-keys P fuel (Nil) (append-entries xs ys))))
+            (match (count-upto ss cs (+ (unfold-count ss) 1) (+ n 1) (erase t))
+              ((Some c) (Ok (<= c n)))
+              ((None) (Ok false)))))))))
 
 (define (map-without (P Program) (fuel Int) (xs (List MapEntry)) (ks (List Value))) (Result (List MapEntry))
   (match xs
@@ -2604,8 +2723,9 @@ well-founded.
 ;; that are the same in `n - 1` applications, whatever the equality of functions of the program;
 ;; propositions when they hold alike and fail alike; tuples, and values of sorts without an
 ;; equality of their own, part by part; sets when each element of one is the same as one of the
-;; other, bags when each element occurs in both as many times, maps when their defaults and the
-;; values of their keys are the same; and the other values, those of quotients included, as
+;; other, bags when each element occurs in both as many times, maps when the values of their keys
+;; are the same, and so are their defaults unless their keys are all the values of their key type;
+;; and the other values, those of quotients included, as
 ;; `value-eq` says
 (define (same-upto (P Program) (n Int) (a Value) (b Value)) Bool
   (if (<= n 0)
@@ -2631,10 +2751,11 @@ well-founded.
       ((TupleV xs) (match b ((TupleV ys) (all-same-upto P n xs ys)) (_ false)))
       ((SetV _ xs) (match b ((SetV _ ys) (and (same-subset P n xs ys) (same-subset P n ys xs))) (_ false)))
       ((BagV _ xs) (match b ((BagV _ ys) (and (same-counts P n (Nil) xs ys) (same-counts P n (Nil) ys xs))) (_ false)))
-      ((MapV _ _ xs d)
+      ((MapV kt _ xs d)
         (match b
           ((MapV _ _ ys e)
-            (and (same-upto P n d e) (and (same-entries-of P n (Nil) xs ys e) (same-entries-of P n (Nil) ys xs d))))
+            (and (or (same-upto P n d e) (exists ((fuel Int)) (= (keys-cover P fuel kt xs ys) (Ok true))))
+              (and (same-entries-of P n (Nil) xs ys e) (same-entries-of P n (Nil) ys xs d))))
           (_ false)))
       ((ADTV c _ xs)
         (match (sort-equality P c)

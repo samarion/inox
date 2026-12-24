@@ -458,6 +458,9 @@ theorem refTruthSoundGD_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (
   split at hq
   case isFalse => cases hq
   case isTrue hS0 =>
+  obtain ⟨hS0, hqt⟩ := (Bool.and_eq_true _ _).mp hS0
+  obtain ⟨hS0, hSL⟩ := Bool.and_eq_true_iff.mp hS0
+  replace hSL := (Bool.not_eq_true' _).mp hSL
   replace hS0 := tyOk0_base hO hS0
   split at hq
   case h_2 => cases hq
@@ -511,7 +514,7 @@ theorem refTruthSoundGD_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (
       simp only [finstanceA, hbs] at hms
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-        hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx (by envty) hms
+        hMerge hBase hPS hpf (hC.part_of_quants hqt hpf) hSL hS0 (lowerBody_lowers hb') hEx (by envty) hms
       refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' 1, ?_⟩
       simp only [finstanceA, hbs']
       exact underGuards_stuck (hall ▸ hge _ (by omega))

@@ -144,11 +144,12 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
 def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
+  let R := R.addMade (Inox.Joined.madeLams certificate checked r)
   let L0 := Inox.Joined.Link.choose certificate checked R r
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n }
-  let ws := Inox.Joined.witDiffs R r L0
+  let ws := Inox.Joined.witDiffs R r L0 (Inox.Joined.solverVarTys certificate checked R)
   let R := R.addVarsL ws
   let L := L0.addWits ws
   let r0 := r
@@ -192,7 +193,14 @@ def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : 
       let bags := match Inox.Joined.readInput encoded false false true with
         | .ok Re => if Inox.BagInput.check certificate R0 Re then
             (diagnoseLinked 0 encoded checked r remaining Re).toList
-          else []
+          else
+            let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
+            match Inox.BagInput.varsOf certificate R0 Re with
+            | some (L, C) =>
+              match ((Inox.BagInput.admChecks L C R0 Re).filter (!·.2)).map (·.1) with
+              | [] => (diagnoseLinked 0 encoded checked r remaining Re).toList
+              | why => [{ stage := 2, why := s!"the input isn't encoded as the checker covers: {"; ".intercalate why}" }]
+            | none => []
         | .error _ => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
@@ -248,14 +256,14 @@ def main (args : List String) : IO UInt32 := do
         -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
-        let acc := acceptTable certificate
-        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        let acc := Thunk.mk fun _ => acceptTable certificate
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate, loosesOf byResults certificate⟩
         match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
         | none =>
-          let d := diagnose certificate acc remaining
+          let d := diagnose certificate acc.get remaining
           IO.println s!"not shown {file} {n}: {d.why}"
           if links then
             if let some (c, checked, R, r) := d.at? then

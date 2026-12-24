@@ -436,22 +436,36 @@ theorem refuted_sound {M : SmtModel} {ls : List Literal} (h : refuted ls = true)
 def comparisonsIn : SmtTerm → List SmtTerm
   | .or a b | .and a b | .imp a b | .eq a b => comparisonsIn a ++ comparisonsIn b
   | .not a => comparisonsIn a
+  | .ite c a b => comparisonsIn c ++ comparisonsIn a ++ comparisonsIn b
   | t => if (comparison t).isSome then [t] else []
 
+/-- The terms of `l` that aren't in `ts`, after `ts`. -/
+def addTerms (ts : List (Bool × SmtTerm)) (l : Linear) : List (Bool × SmtTerm) :=
+  l.sum.foldl (fun ts e => if ts.any fun t => t.1 == e.1.1 && smtBEq.beq t.2 e.1.2 then ts else ts ++ [e.1]) ts
+
+/-- A number of the linear combination `l`, by one of each of the terms `ts`: those of combinations whose
+sum is constant add up to 0, and those of others hardly ever do. It only saves the check `refuted`. -/
+def Linear.key (ts : List (Bool × SmtTerm)) (l : Linear) : Int :=
+  l.sum.foldl (fun k e =>
+    let i := ts.findIdx fun t => t.1 == e.1.1 && smtBEq.beq t.2 e.1.2
+    k + e.2 * ((hash i).toNat % 1125899906842597 : Nat)) 0
+
 /-- The lists of one literal of each of up to `n` of the comparisons `ls`, after `acc`, that can't
-hold together, and of which no part is such a list already. -/
-def conflicts : Nat → List Literal → List (List Literal) → List (List Literal)
-  | _, acc, [] => if refuted acc then [acc] else []
-  | 0, acc, _ => if refuted acc then [acc] else []
-  | n + 1, acc, g :: gs =>
-    if refuted acc then [acc] else
-      (g.flatMap fun l => conflicts n (l :: acc) gs) ++ conflicts (n + 1) acc gs
+hold together, and of which no part is such a list already. Each literal comes with its number
+(`Linear.key`), and `k` is the sum of those of `acc`. -/
+def conflicts : Nat → Int → List Literal → List (List (Int × Literal)) → List (List Literal)
+  | _, k, acc, [] => if k == 0 && refuted acc then [acc] else []
+  | 0, k, acc, _ => if k == 0 && refuted acc then [acc] else []
+  | n + 1, k, acc, g :: gs =>
+    if k == 0 && refuted acc then [acc] else
+      (g.flatMap fun l => conflicts n (k + l.1) (l.2 :: acc) gs) ++ conflicts (n + 1) k acc gs
 
 /-- The equalities of integers in the Boolean term `t`, such as that of a constant that names the
 result of a call, `(= uc (f x))`. -/
 def eqsIn : SmtTerm → List SmtTerm
   | .or a b | .and a b | .imp a b => eqsIn a ++ eqsIn b
   | .not a => eqsIn a
+  | .ite c a b => eqsIn c ++ eqsIn a ++ eqsIn b
   | t@(.eq a b) => if (linear a).isSome && (linear b).isSome then [t] else eqsIn a ++ eqsIn b
   | _ => []
 
@@ -469,29 +483,33 @@ are few. -/
 def linearClauses (C : List SmtTerm) : List SmtTerm :=
   let E := cmpEqClauses C
   let n := (C.flatMap comparisonsIn).eraseDups.length
-  let ls := ((C ++ E).flatMap comparisonsIn).eraseDups.map literals
-  E ++ ((conflicts (if n ≤ 24 then 3 else 2) [] (ls.take 128)).map noneOf).eraseDups
+  let ls := (((C ++ E).flatMap comparisonsIn).eraseDups.map literals).take 128
+  let ts := ls.foldl (fun ts g => g.foldl (fun ts l => addTerms ts l.linear) ts) []
+  E ++ (conflicts (if n ≤ 24 then 3 else 2) 0 [] (ls.map fun g => g.map fun l => (l.linear.key ts, l))).map
+    noneOf
 
-theorem conflicts_ok {M : SmtModel} : ∀ {n : Nat} {acc : List Literal} {gs : List (List Literal)},
-    (∀ l ∈ acc, l.Ok M) → (∀ g ∈ gs, ∀ l ∈ g, l.Ok M) →
-      ∀ ls ∈ conflicts n acc gs, refuted ls = true ∧ ∀ l ∈ ls, l.Ok M := by
-  intro n acc gs
-  fun_induction conflicts n acc gs with
+theorem conflicts_ok {M : SmtModel} : ∀ {n : Nat} {k : Int} {acc : List Literal}
+    {gs : List (List (Int × Literal))},
+    (∀ l ∈ acc, l.Ok M) → (∀ g ∈ gs, ∀ l ∈ g, l.2.Ok M) →
+      ∀ ls ∈ conflicts n k acc gs, refuted ls = true ∧ ∀ l ∈ ls, l.Ok M := by
+  intro n k acc gs
+  fun_induction conflicts n k acc gs with
   | case1 | case3 | case5 =>
     intro ha _ ls hl
     obtain rfl := List.mem_singleton.mp hl
-    exact ⟨by assumption, ha⟩
+    rename_i h
+    exact ⟨(Bool.and_eq_true_iff.mp h).2, ha⟩
   | case2 | case4 =>
     intro _ _ ls hl
     cases hl
-  | case6 n acc g gs hr ih1 ih2 =>
+  | case6 n k acc g gs hr ih1 ih2 =>
     intro ha hg ls hl
     rcases List.mem_append.mp hl with hl | hl
     · obtain ⟨l, hlg, hl⟩ := List.mem_flatMap.mp hl
-      refine ih1 l (fun k hk => ?_) (fun g' h' => hg g' (.tail _ h')) ls hl
-      rcases List.mem_cons.mp hk with rfl | hk
+      refine ih1 l (fun j hj => ?_) (fun g' h' => hg g' (.tail _ h')) ls hl
+      rcases List.mem_cons.mp hj with rfl | hj
       · exact hg g (.head _) _ hlg
-      · exact ha k hk
+      · exact ha j hj
     · exact ih2 ha (fun g' h' => hg g' (.tail _ h')) ls hl
 
 /-- The clauses of `linearClauses` hold in every model. -/
@@ -502,16 +520,19 @@ theorem eqsIn_spec (u : SmtTerm) : ∀ {t : SmtTerm}, t ∈ eqsIn u →
     intro t ht
     exact (List.mem_append.mp ht).elim iha ihb
   | case4 a iha => intro t ht; exact iha ht
-  | case5 a b hs =>
+  | case5 c a b ihc iha ihb =>
+    intro t ht
+    exact (List.mem_append.mp ht).elim (fun ht => (List.mem_append.mp ht).elim ihc iha) ihb
+  | case6 a b hs =>
     intro t ht
     obtain rfl := List.mem_singleton.mp ht
     simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hs
     obtain ⟨⟨p, hp⟩, q, hq⟩ := hs
     exact ⟨a, b, p, q, rfl, hp, hq⟩
-  | case6 a b _ iha ihb =>
+  | case7 a b _ iha ihb =>
     intro t ht
     exact (List.mem_append.mp ht).elim iha ihb
-  | case7 => intro t ht; simp at ht
+  | case8 => intro t ht; simp at ht
 
 /-- The clauses of `cmpEqClauses` hold in every model. -/
 theorem cmpEqClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C : List SmtTerm) :
@@ -533,10 +554,12 @@ theorem linearClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) 
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact cmpEqClauses_hold hty hw C c hc
-  obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hc)
+  obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp hc
   obtain ⟨hr, hok⟩ := conflicts_ok (M := M) (fun _ h => absurd h List.not_mem_nil) (fun g hg l hl => by
-    obtain ⟨t, -, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hg)
-    exact literals_ok hty hw l hl) ls hls
+    obtain ⟨g, hg', rfl⟩ := List.mem_map.mp hg
+    obtain ⟨t, -, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hg')
+    obtain ⟨l, hl', rfl⟩ := List.mem_map.mp hl
+    exact literals_ok hty hw l hl') ls hls
   exact refuted_sound hr hok
 
 end Inox.Certify

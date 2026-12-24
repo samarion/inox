@@ -80,24 +80,108 @@ theorem ctxDecl_of_mem {ss : List ADTSort} {e : Expr} : ∀ {Γ : List (Id × Ty
 at their types, beyond that they are of these types. -/
 abbrev Ask := Ty → Value → Prop
 
+/-- The type at which an ask says which closures of the types of parameters `Ts` and of result `U` are
+opaque: values of their type for their type-checked bodies and captured values, without what the ask
+asks of closures at their type (`CloAsk`). No value has this type. -/
+def opaqueTy (Ts : List Ty) (U : Ty) : Ty := .PiType [.Param "$opaque" (.TupleType Ts)] U
+
+/-- The closures that an oracle has as opaque at the types of their parameters and results: those
+that it admits at `opaqueTy`, and not at a second such type, so that an oracle that admits every
+closure has none. The semantics doesn't ask the oracle about either type, which no value has. -/
+def _root_.Inox.Semantics.Oracle.Opaque (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) (f : Value) : Prop :=
+  O.admits P (opaqueTy Ts U) f = true ∧ O.admits P (.PiType [.Param "$plain" (.TupleType Ts)] U) f = false
+
 /-- Nothing beyond the types, whatever the oracle. -/
 @[reducible] def Ask.none (_O : Oracle) : Ask := fun _ _ => True
 
-/-- What `semantics.md` asks: that it admits each closure, that sets, bags and the keys of maps are of
-distinct elements, and that bags have positive counts of elements of types with an equality. -/
+/-- What an ask that says which closures are opaque by the oracle asks at a type of dependent functions,
+which no value has: at `opaqueTy`, that the closure is admissible and opaque. -/
+def opaqueAsk (O : Oracle) (P : Program) (ps : List Param) (U : Ty) (f : Value) : Prop :=
+  ∀ Ts, ps = [.Param "$opaque" (.TupleType Ts)] →
+    Inox.Semantics.admissible O P (O.lambdas P) (.FunctionType Ts U) f = true ∧ O.Opaque P Ts U f
+
+theorem opaqueAsk_opaqueTy {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {f : Value} :
+    opaqueAsk O P [.Param "$opaque" (.TupleType Ts)] U f ↔
+      Inox.Semantics.admissible O P (O.lambdas P) (.FunctionType Ts U) f = true ∧ O.Opaque P Ts U f :=
+  ⟨fun h => h Ts rfl, fun h Ts' e => by
+    simp only [List.cons.injEq, Param.Param.injEq, Ty.TupleType.injEq, and_true, true_and] at e
+    exact e ▸ h⟩
+
+/-- What an ask of admissible closures asks at a type of dependent functions, which no value has: at
+`opaqueTy`, that the closure is admissible. -/
+def opaqueAdmAsk (O : Oracle) (P : Program) (ps : List Param) (U : Ty) (f : Value) : Prop :=
+  ∀ Ts, ps = [.Param "$opaque" (.TupleType Ts)] →
+    Inox.Semantics.admissible O P (O.lambdas P) (.FunctionType Ts U) f = true
+
+theorem opaqueAdmAsk_opaqueTy {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {f : Value} :
+    opaqueAdmAsk O P [.Param "$opaque" (.TupleType Ts)] U f ↔
+      Inox.Semantics.admissible O P (O.lambdas P) (.FunctionType Ts U) f = true :=
+  ⟨fun h => h Ts rfl, fun h Ts' e => by
+    simp only [List.cons.injEq, Param.Param.injEq, Ty.TupleType.injEq, and_true, true_and] at e
+    exact e ▸ h⟩
+
+theorem opaqueAdmAsk_of {O : Oracle} {P : Program} {ps : List Param} {U : Ty} {f : Value}
+    (h : opaqueAsk O P ps U f) : opaqueAdmAsk O P ps U f := fun Ts e => (h Ts e).1
+
+/-- What `semantics.md` asks of the parts of values: that it admits each closure, that sets, bags and
+the keys of maps are of distinct elements, and that bags have positive counts of elements of types
+with an equality. -/
 def Ask.admitted (O : Oracle) (P : Program) : Ask
   | .FunctionType Ts U, v => Inox.Semantics.admitted O P (.FunctionType Ts U) v = true
+  | .PiType ps U, f => opaqueAsk O P ps U f
   | .SetType _, .SetV _ xs => ∃ n, distinct_values O P n xs = .Ok true
   | .BagType T, .BagV _ xs => eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true ∧
       (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k) ∧ ∃ n, distinct_values O P n (bag_elems xs) = .Ok true
   | .MapType _ _, .MapV _ _ xs _ => ∃ n, distinct_values O P n (map_keys xs) = .Ok true
   | _, _ => True
 
+/-- What `Ask.admitted` asks, with closures that are admissible in place of admitted ones: those of the
+lambdas that the oracle lists, or pure, whatever the oracle admits. -/
+def Ask.admissible (O : Oracle) (P : Program) : Ask
+  | .FunctionType Ts U, v => Inox.Semantics.admissible O P (O.lambdas P) (.FunctionType Ts U) v = true
+  | .PiType ps U, f => opaqueAdmAsk O P ps U f
+  | .SetType _, .SetV _ xs => ∃ n, distinct_values O P n xs = .Ok true
+  | .BagType T, .BagV _ xs => eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true ∧
+      (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k) ∧ ∃ n, distinct_values O P n (bag_elems xs) = .Ok true
+  | .MapType _ _, .MapV _ _ xs _ => ∃ n, distinct_values O P n (map_keys xs) = .Ok true
+  | _, _ => True
+
+/-- What `A` asks of a closure of a type-checked body at the types of its parameters `Ts` and of its
+result `U`: what it asks at its type, or that it is opaque. -/
+def CloAsk (A : Ask) (Ts : List Ty) (U : Ty) (f : Value) : Prop :=
+  A (.FunctionType Ts U) f ∨ A (opaqueTy Ts U) f
+
 /-- `p` holds, as an instance. -/
 class Asked (p : Prop) : Prop where
   out : p
 
 instance : Asked True := ⟨trivial⟩
+
+instance {A : Ask} {Ts : List Ty} {U : Ty} {f : Value} [h : Asked (A (.FunctionType Ts U) f)] :
+    Asked (CloAsk A Ts U f) := ⟨.inl h.out⟩
+
+instance {O : Oracle} {Ts : List Ty} {U : Ty} {f : Value} : Asked (CloAsk (Ask.none O) Ts U f) :=
+  ⟨.inl trivial⟩
+
+/-- An oracle has no opaque closures. -/
+def _root_.Inox.Semantics.Oracle.NoOpaque (O : Oracle) (P : Program) : Prop :=
+  ∀ Ts U f, ¬ O.Opaque P Ts U f
+
+/-- An oracle that admits every closure has none opaque. -/
+theorem noOpaque_of_admits {O : Oracle} {P : Program} (h : ∀ t v, O.admits P t v = true) :
+    O.NoOpaque P := fun _ _ _ ⟨_, h2⟩ => by rw [h] at h2; cases h2
+
+/-- An oracle that admits every closure or those that come to no `PropAssume` has none opaque: it admits
+closures whatever their type. -/
+theorem noOpaque_of_typingWF {O : Oracle} {P : Program} (h : O.TypingWF P) : O.NoOpaque P :=
+  fun _ _ _ ⟨h1, h2⟩ => by rw [(h.admits_iff _ _).2 ((h.admits_iff _ _).1 h1)] at h2; cases h2
+
+/-- What `Ask.admitted` asks of a closure of a type-checked body, of an oracle without opaque
+closures. -/
+theorem CloAsk.admitted {O : Oracle} {P : Program} (hN : O.NoOpaque P) {Ts : List Ty} {U : Ty}
+    {f : Value} (h : CloAsk (.admitted O P) Ts U f) :
+    Inox.Semantics.admitted O P (.FunctionType Ts U) f = true :=
+  h.resolve_right fun h' => hN _ _ _ (opaqueAsk_opaqueTy.mp h').2
 
 mutual
 /-- `v` is a value of `T` whose closures have type-checked bodies, as far as `TR` goes by its
@@ -131,8 +215,8 @@ inductive TCVA (A : Ask) (P : Program) : Ty → Value → Prop where
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
       (hag : TyAgree σ tys)
       (hdecl : (∀ T v, A T v) ∨ CtxDecl (pSs P) Γ (.Lambda ps b))
-      [hA : Asked (A (.FunctionType
-        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      [hA : Asked (CloAsk A
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)))] :
       TCVA A P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U))
@@ -197,7 +281,7 @@ theorem tcva_mono (hA : ∀ T v, A T v → A' T v) :
   | _, _, .map (hA := h1) h hd hok => .map (hA := ⟨hA _ _ h1.out⟩) (tcvma_mono hA h) (tcva_mono hA hd) hok
   | _, _, .refine h => .refine (tcva_mono hA h)
   | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag hdecl =>
-    .clo (hA := ⟨hA _ _ (‹Asked (A _ _)›).out⟩) GT hGT σ Γ hb' hbd
+    .clo (hA := ⟨(‹Asked (CloAsk A _ _ _)›).out.imp (hA _ _) (hA _ _)⟩) GT hGT σ Γ hb' hbd
       (fun x T a hx ha => tcva_mono hA (hval x T a hx ha)) hag
       (hdecl.imp_left fun h T v => hA T v (h T v))
 theorem tcvla_mono (hA : ∀ T v, A T v → A' T v) :
@@ -221,6 +305,10 @@ end
 /-- The semantics admits data of values that it admits. -/
 instance {O : Oracle} {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List Value} :
     Asked (Ask.admitted O P (.ADTType s tps) (.ADTV c t xs)) := ⟨trivial⟩
+
+/-- Data asks nothing of admissibility either. -/
+instance {O : Oracle} {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List Value} :
+    Asked (Ask.admissible O P (.ADTType s tps) (.ADTV c t xs)) := ⟨trivial⟩
 
 /-- What the semantics admits at a type of functions is a value of `TCVA A`. For `A` the closures
 that the semantics admits, those that a closure captures are admitted where it is. -/
@@ -300,8 +388,7 @@ def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
     ∀ tys vs, TyAgree σ tys → TysOk P σ tys → CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
       ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      A (.FunctionType
-        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs))
 
 /-- `LamsOk` in the body of a closure of the context `Γ0`, the type bindings `tys` and the
@@ -315,15 +402,14 @@ def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
     TyAgree σ tys → ∀ vs, CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
       RootAt Γ0 vs0 Δ vs (.Lambda ps b) →
       ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      A (.FunctionType
-        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs))
 
 theorem LamsOk.root {A : Ask} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsOk A P GT σ Γ e) (hT : (∀ T v, A T v) ∨ TysOk P σ tys) :
     LamsAt A P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => ⟨.inl hall, hall _ _⟩)
+  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => ⟨.inl hall, .inl (hall _ _)⟩)
     fun hT => h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- The typed relation lets closures be related by their bodies and environments, and its leaf
@@ -342,9 +428,9 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
     (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCVA A P (erase T) a) →
     (∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → TCVA A P (erase T) a) →
     TyAgree σ tys →
-    A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs1)) →
-    A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs2)) →
     partsOk (leafParts l GT σ ⟨Γ, tys, vs1, vs2⟩) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true
@@ -352,7 +438,7 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   which the leaf relation takes its type bindings -/
   tys : ∀ {σ : List (Id × Ty)} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vs : List Binding} {U : Ty}, TyAgree σ tys →
-    A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs)) →
     ∃ σ', SubstAgree σ σ' ∧ TyAgree σ' tys ∧ leafTys l σ' tys
   tysOk : ∀ {σ : List (Id × Ty)} {tys : List TypeBinding}, TysOk P σ tys → leafTys l σ tys
