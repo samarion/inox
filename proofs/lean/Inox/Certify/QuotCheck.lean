@@ -421,10 +421,30 @@ theorem dispTyB_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
   have h3 : L.deadDisp { R with interps := is } = L.deadDisp R := rfl
   simp only [dispTyB, Link.argTy, h1, h2, h3]
 
+theorem clsDisp_interps : L.clsDisp { R with interps := is } = L.clsDisp R := by
+  let _ : ByResults := ⟨false, []⟩
+  funext g
+  unfold Link.clsDisp
+  rw [sig_interps]
+
+theorem clsTyB_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
+    clsTyB { R with interps := is } L g ks k = clsTyB R L g ks k := by
+  rfl
+
+theorem clsArgOk_interps : clsArgOk { R with interps := is } L = clsArgOk R L := rfl
+
+theorem dispAt_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
+    dispAt { R with interps := is } r L es g ks k = dispAt R r L es g ks k := by
+  let _ : ByResults := ⟨false, []⟩
+  have h2 : L.instTargs { R with interps := is } = L.instTargs R := rfl
+  have h3 : L.deadDisp { R with interps := is } = L.deadDisp R := rfl
+  simp only [dispAt, clsDisp_interps, clsTyB_interps, clsArgOk_interps, dispArgOk_interps, dispTyB_interps,
+    typedInsts_interps, sig_interps, h2, h3]
+
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
   unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
-  simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispArgOk_interps, dispTyB_interps]
+  simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps]
   rfl
 
 theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
@@ -573,7 +593,7 @@ theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLa
       funext Γ xs
       simp only [quotDivLams, sig_interps]
       rfl
-    simp only [quotBodyOk, sig_interps, hd]
+    simp only [quotBodyOk, sig_interps, hd, clsDisp_interps]
   have h2 : quotLamOk { R with interps := is } r L es = quotLamOk R r L es := by
     funext e
     simp only [quotLamOk, h1, ctx_interps]
@@ -623,7 +643,7 @@ theorem dispOwnB_interps (qs : List ClassSig) :
   have h : instsApart { R with interps := is } L = instsApart R L := rfl
   have h' : quotTab { R with interps := is } L = quotTab R L := rfl
   unfold dispOwnB
-  simp only [sig_interps, h, h']
+  simp only [sig_interps, h, h', clsDisp_interps]
 
 theorem nestClasses_interps :
     nestClasses { R with interps := is } r L Q es = nestClasses R r L Q es := by

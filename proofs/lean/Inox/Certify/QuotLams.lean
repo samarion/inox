@@ -70,7 +70,8 @@ def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Eq
   | (_, .IntegerType) :: xs, some (ks, k) =>
     let Γb := quotCapCtx Γ ps b (xs.map Prod.fst)
     let ds := quotDivLams R L Γb (param_ids ps)
-    decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup && eqTyCheck (dataOf r) (sigOf e).ret &&
+    !L.clsDisp R h && decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup &&
+      eqTyCheck (dataOf r) (sigOf e).ret &&
       repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
       (b :: if ds.isEmpty then [] else [divApps (ds.map Prod.fst) (ds.map Prod.snd) b]).any fun b =>
         lamLowersB (L.sig R) (lamBodyCtx Γb (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e) k
@@ -267,7 +268,7 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
   · cases he
   next c xs ks k hpar hap =>
   simp only [Bool.and_eq_true, decide_eq_true_eq] at he
-  obtain ⟨⟨⟨⟨⟨hname, hnd⟩, hret⟩, hrk⟩, hkeys⟩, hlow⟩ := he
+  obtain ⟨⟨⟨⟨⟨⟨hcls, hname⟩, hnd⟩, hret⟩, hrk⟩, hkeys⟩, hlow⟩ := he
   intro c0 C0 xs0 s hh f ws n a hf hfc hws hres
   have hpe := hh.params.symm.trans hpar
   simp only [List.cons.injEq, Prod.mk.injEq] at hpe
@@ -296,7 +297,7 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     · cases he
       rw [fapplyA_other (by intros; simp)] at hres
       cases hres
-  obtain ⟨us, u, hus, hvks, hu, hua, hlen, hbody⟩ := H.lamRuns c1 ps b h hl ks k hap vs hcap i hj gg hgg ws a hans
+  obtain ⟨us, u, hus, hvks, hu, hua, hlen, hbody⟩ := H.lamRuns c1 ps b h hl ks k hap (by simpa using hcls) vs hcap i hj gg hgg ws a hans
   -- the body has a value there, which is lowered to that of the body of the equation
   obtain ⟨b1, hb1⟩ := bind_all_ok (ids := param_ids ps) (vs := us) (by rw [param_ids_length, hlen])
   obtain ⟨b2, hb2⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws) (by simpa using hws.length_eq.symm)
