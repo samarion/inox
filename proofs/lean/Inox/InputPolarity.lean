@@ -22,7 +22,11 @@ left of implications, the conditions of conditionals, equivalences, nor in a val
 stored, passed or compared), a proposition that holds with the leaves `l` holds with the leaves
 `l'`, wherever the latter has a truth (`posR_truth`). So where the proposition with the leaves `l'`
 fails, it doesn't hold with the leaves `l` (`posR_fails`): if the extensional reading of a set of
-constraints has no solution, nor does any reading by a relation that implies it.
+constraints has no solution, nor does any reading by a relation that implies it. `strengthen σ e`
+reads each comparison `l` (an extensional equality, membership or inclusion, `isCmp`) in a positive
+position of `e` as `σ l` (`posR_strengthen`), so where `σ l` holding makes `l` hold, `e` failing
+rules out `strengthen σ e` holding (`strengthen_fails`); `l ∧ q l` is such a reading
+(`andWith_up`).
 
 The proof is by induction on the fuel (the truth of a proposition that a value holds is read with
 one unit of fuel less) and, for quantifiers, on the depth of the truth of quantifiers (`asmD`):
@@ -439,21 +443,93 @@ theorem posR_fails (hO : O.Sound) (hS : LeafUp S O P) {e e' : Expr} (h : PosR S 
     ¬ ∃ n, ftruthA (asmC noGraph O P) noGraph O P n env e = .Ok true :=
   fun ⟨_, h1⟩ => Bool.false_ne_true (posR_truth hO hS h h1 h2)
 
-/-! ## An instance: comparisons by a relation that implies extensional equality
+/-! ## Strengthening the comparisons in positive positions
 
-A comparison by a relation that is extensional equality and more, `a ≐ b ∧ q`, holding makes the
-extensional comparison `a ≐ b` hold. -/
+`strengthen σ e` reads each comparison `l` of `e` in a positive position as `σ l`; where `σ l`
+holding makes `l` hold, `e` with its comparisons so read holding makes `e` hold. -/
 
-/-- `l` compares `a` and `b` extensionally and by `q`, and `l'` extensionally only. -/
-def ExtAnd (l l' : Expr) : Prop :=
-  ∃ a b q, l = .PropAnd [.ExtEquals a b, q] ∧ l' = .ExtEquals a b
+/-- The comparisons: extensional equalities, memberships and inclusions. -/
+def isCmp : Expr → Bool
+  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | _ => false
 
-theorem extAnd_up (hO : O.Sound) : LeafUp ExtAnd O P where
-  form := by rintro _ _ ⟨a, b, q, rfl, rfl⟩; exact ⟨rfl, rfl⟩
+/-- `e` with each comparison `l` in a positive position read as `σ l`. -/
+def strengthen (σ : Expr → Expr) : Expr → Expr
+  | .PropAnd es => .PropAnd (es.attach.map fun x => strengthen σ x.1)
+  | .PropOr es => .PropOr (es.attach.map fun x => strengthen σ x.1)
+  | .PropImplies a b => .PropImplies a (strengthen σ b)
+  | .PropIf c a b => .PropIf c (strengthen σ a) (strengthen σ b)
+  | .Forall ps b => .Forall ps (strengthen σ b)
+  | .Let x v b => .Let x v (strengthen σ b)
+  | .IfExpr c a b => .IfExpr c (strengthen σ a) (strengthen σ b)
+  | .Assume c b => .Assume c (strengthen σ b)
+  | .PropAssume q b => .PropAssume q (strengthen σ b)
+  | e => if isCmp e then σ e else e
+termination_by e => sizeOf e
+decreasing_by
+  all_goals first
+    | (have := List.sizeOf_lt_of_mem x.2; simp_wf; omega)
+    | decreasing_tactic
+
+/-- A comparison and its reading by `σ`. -/
+def ByS (σ : Expr → Expr) (l l' : Expr) : Prop := isCmp l' = true ∧ l = σ l'
+
+theorem posR_zip {S : Expr → Expr → Prop} {f : Expr → Expr} :
+    ∀ (es : List Expr), (∀ x ∈ es, PosR S (f x) x) →
+      (es.map f).length = es.length ∧ ∀ p ∈ (es.map f).zip es, PosR S p.1 p.2
+  | [], _ => ⟨rfl, fun _ h => by simp at h⟩
+  | x :: es, h => by
+    obtain ⟨hl, hz⟩ := posR_zip es fun y hy => h y (List.mem_cons_of_mem _ hy)
+    refine ⟨by simp, fun p hp => ?_⟩
+    simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact h x List.mem_cons_self
+    · exact hz p hp
+
+/-- The comparisons read by `σ` are in positive positions. -/
+theorem posR_strengthen (σ : Expr → Expr) (e : Expr) : PosR (ByS σ) (strengthen σ e) e := by
+  fun_induction strengthen σ e with
+  | case1 es ih =>
+    rw [List.attach_map_val (f := strengthen σ)]
+    obtain ⟨hl, hz⟩ := posR_zip es fun x hx => ih ⟨x, hx⟩
+    exact .and_ hl hz
+  | case2 es ih =>
+    rw [List.attach_map_val (f := strengthen σ)]
+    obtain ⟨hl, hz⟩ := posR_zip es fun x hx => ih ⟨x, hx⟩
+    exact .or_ hl hz
+  | case3 a b ih => exact .implies a ih
+  | case4 c a b ih1 ih2 => exact .if_ c ih1 ih2
+  | case5 ps b ih => exact .forall_ ps ih
+  | case6 x v b ih => exact .let_ x v ih
+  | case7 c a b ih1 ih2 => exact .ite c ih1 ih2
+  | case8 c b ih => exact .assume c ih
+  | case9 q b ih => exact .propAssume q ih
+  | case10 e _ _ _ _ _ _ _ _ _ h => exact .leaf ⟨h, rfl⟩
+  | case11 e _ _ _ _ _ _ _ _ _ _ => exact .refl e
+
+
+/-- **Corollary for readings of the comparisons.** Where `e` fails, `e` with each comparison `l`
+in a positive position read as `σ l`, which holding makes `l` hold, doesn't hold. -/
+theorem strengthen_fails (hO : O.Sound) {σ : Expr → Expr} (hσ : LeafUp (ByS σ) O P) {e : Expr}
+    {env : Env} {m : Int} (h2 : ftruthA (asmC noGraph O P) noGraph O P m env e = .Ok false) :
+    ¬ ∃ n, ftruthA (asmC noGraph O P) noGraph O P n env (strengthen σ e) = .Ok true :=
+  posR_fails hO hσ (posR_strengthen σ e) h2
+
+/-! ## An instance: comparisons by relations that imply them
+
+A comparison `l` read as `l ∧ q l`, by a relation that is the comparison and more, holding makes
+the comparison hold. -/
+
+theorem isCmp_propForm {l : Expr} (h : isCmp l = true) : Inox.FMono.propForm l = true := by
+  cases l <;> simp_all [isCmp, Inox.FMono.propForm]
+
+theorem andWith_up (hO : O.Sound) (q : Expr → Expr) :
+    LeafUp (ByS fun l => .PropAnd [l, q l]) O P where
+  form := by rintro _ l ⟨hl, rfl⟩; exact ⟨rfl, isCmp_propForm hl⟩
   truth := by
-    rintro A A' hA _ _ ⟨a, b, q, rfl, rfl⟩ n env x y h1 h2 rfl
+    rintro A A' hA _ l ⟨-, rfl⟩ n env x y h1 h2 rfl
     rw [ftruthA, ftruth_allA] at h1
-    rcases r1 : ftruthA A noGraph O P n env (.ExtEquals a b) with z | _ | _ <;>
+    rcases r1 : ftruthA A noGraph O P n env l with z | _ | _ <;>
       simp only [r1] at h1 <;> try cases h1
     cases z
     · simp only [Bool.false_eq_true, ↓reduceDIte] at h1; cases h1
