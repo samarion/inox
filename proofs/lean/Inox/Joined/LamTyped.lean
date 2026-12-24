@@ -311,7 +311,7 @@ theorem tcvl_of_evals {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O
 /-- First-order values are rich. -/
 theorem rich_fo {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
-    {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E) {Ts : List Ty} {vs : List Value}
+    {E : List (Id × Ty) → List Binding → Prop} {N : Prop} (hA : Rich O P GT A R E N) {Ts : List Ty} {vs : List Value}
     (h : TCVL O P Ts vs) (hTs : ∀ T ∈ Ts, foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) :
     List.Forall₂ R Ts vs := by
   induction Ts generalizing vs with
@@ -325,7 +325,7 @@ variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} [KeepsAdm
   {W : List (Callee × List Ty × List Ty)} {R : Ty → Value → Prop} (hW : CallsV O P R W)
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
   {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool}
-  {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E)
+  {E : List (Id × Ty) → List Binding → Prop} {N : Prop} (hA : Rich O P GT A R E N)
 include hO hRsp hTW hW hGT hA
 
 omit hRsp hTW in
@@ -448,7 +448,7 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
         · exact ⟨_, _, rfl⟩
         · cases hf
       exact hR _ _ _ (hA.eval σ Γ e _ [] vs m r _ _ ha hT
-        ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hag hΓ hB (hE hq) hr)
+        ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hag (.inr rfl) hΓ hB (hE hq) hr)
     split at h
     · next x =>
       split at h
@@ -480,7 +480,7 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
           have hRw : R (erase T) w := by
             rw [tcE_erased' hT] at hwt ⊢
             exact hq.2.elim (fun h => hA.fo _ _ h hwt) fun h => hA.eval σ Γ v T [] vs m w _ _ h hT
-              ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hag hΓ
+              ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hag (.inr rfl) hΓ
               (fun x hx => hB x (by simp [occurs_free, hx])) (hE hq.1) hw
           have := hA.bind Γ vs [y] [T] [w] _ (hE hq.1) (by rw [erase_all_cons]; exact .cons hRw .nil) hb1
           simpa [append_env] using this

@@ -380,7 +380,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp
     cases he
     rw [hT]
     have hclL : L.CloSorts R (L.cloSorts R) := by obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hcl0
-    exact lamDet_ok hO hRsp hTW hclL (contractVals_ok hO hTW hit headV_arrow _) (contractTys_ok hO hTW hit _) (fun p hp => by
+    exact lamDet_ok hO hRsp hTW hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) (contractTys_ok hO hRsp hTW hit _) (fun p hp => by
       obtain ⟨_, w, h1, -, h3⟩ := exists_of_forall₂ hcap p hp
       exact ⟨w, h1, h3.1⟩) (erase_all_erase_params _) hd
 
@@ -522,7 +522,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
       simp only [capture] at htcv ⊢
       rw [Option.getD_some, hTe]
       rw [hTe] at htcv
-      refine lamValued_typed hO hRsp hTW hclL (contractVals_ok hO hTW hit headV_arrow _) (contractTys_ok hO hTW hit _)
+      refine lamValued_typed hO hRsp hTW hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) (contractTys_ok hO hRsp hTW hit _)
         (fun p hp => ?_) hcl htcv []
       obtain ⟨w, h1, h2⟩ := hcap p hp
       exact ⟨w, (Canon.lookup_sort_trim (hfree p hp) ws).trans h1, h2⟩
@@ -537,7 +537,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
     simp only [Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at hd
     obtain ⟨⟨hds, hfree⟩, hk⟩ := hd
     rw [hT, hds, letsFn_nil hO]
-    refine lamDet_ok hO hRsp hTW hclL (contractVals_ok hO hTW hit headV_arrow _) (contractTys_ok hO hTW hit _) (fun p hp => ?_)
+    refine lamDet_ok hO hRsp hTW hclL (contractVals_ok hO hRsp hTW hit headV_arrow _) (contractTys_ok hO hRsp hTW hit _) (fun p hp => ?_)
       (erase_all_erase_params _) hk
     obtain ⟨w, h1, h2⟩ := hcap p hp
     exact ⟨w, (Canon.lookup_sort_trim (hfree p hp) ws).trans h1, h2⟩

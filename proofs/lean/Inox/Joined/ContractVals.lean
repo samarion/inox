@@ -147,7 +147,7 @@ theorem paramsTyped_at [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.Typin
           fun h3 => hTW.detC _ _ (hf h3 [])
 
 /-- The value of a call of a function at arguments of the types of its contract. -/
-theorem contractAt_call [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem contractAt_call [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hC : R.InterpsTyped O) (htot : R.total = true) {d : Contract} (hd : d ∈ R.contracts)
     {θ : List Ty} (hc : contractAtOk R d θ = true) {xs : List Value}
     (hxs : TCVL O R.program ((param_types d.ps).map (atTy (bind_types d.tparams θ []))) xs)
@@ -156,7 +156,7 @@ theorem contractAt_call [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] 
       O.has_type R.program (.Env (bind_types d.tparams θ []) (bindArgs d.ps xs [])) a d.U = true := by
   simp only [contractAtOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨hs, ha⟩, -⟩, hok⟩ := hc
-  obtain ⟨n, a, bs, hbs, hev, hty⟩ := contract_call hO hTW hC htot hd hok
+  obtain ⟨n, a, bs, hbs, hev, hty⟩ := contract_call hO hRsp hTW hC htot hd hok
     (paramsTyped_at hO hTW hs ha hxs hfs)
   have hnd : (param_ids d.ps).Nodup := by
     simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
@@ -226,7 +226,7 @@ theorem unintVals_ok [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingW
   exact unintSem_eq hO ▸ hv
 
 /-- The functions of `contractVals` have values at arguments of its types. -/
-theorem contractVals_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem contractVals_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hC : R.InterpsTyped O)
     {Rv : Ty → Value → Prop} (hRv : ∀ T v, arrowTy T = true → Rv T v → TypedV O R.program T v)
     (insts : Id → List (List Ty)) :
@@ -243,7 +243,7 @@ theorem contractVals_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] 
   · cases hq
   next hc =>
   cases hq
-  obtain ⟨n, a, h, -⟩ := contractAt_call hO hTW hC htot hd hc hxs (hfs.imp hRv)
+  obtain ⟨n, a, h, -⟩ := contractAt_call hO hRsp hTW hC htot hd hc hxs (hfs.imp hRv)
   exact ⟨n, a, h⟩
 
 theorem callsT_append {P : Program} {W W' : List (Callee × List Ty × List Ty × Ty)}
@@ -300,7 +300,7 @@ theorem unintResults_ok [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.Typi
   exact hTW.true_detC _ (by simp [Question.IsExt]) ht
 
 /-- The calls of the functions of `contractTys` have values of its types only. -/
-theorem contractTys_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem contractTys_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hC : R.InterpsTyped O) (insts : Id → List (List Ty)) :
     CallsT O R.program (contractTys R insts) := by
   refine callsT_append (fun q hq xs hxs hfs n r hr E => ?_) (unintResults_ok hO hTW hC)
@@ -317,7 +317,7 @@ theorem contractTys_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (
   next hc =>
   cases hq
   rw [Bool.and_eq_true] at hc
-  obtain ⟨m, a, h, ht⟩ := contractAt_call hO hTW hC htot hd hc.1 hxs hfs
+  obtain ⟨m, a, h, ht⟩ := contractAt_call hO hRsp hTW hC htot hd hc.1 hxs hfs
   have h1 := (call_mono_all hO (Int.le_max_left n m) d.f θ [] xs).ok hr
   have h2 := (call_mono_all hO (Int.le_max_right n m) d.f θ [] xs).ok h
   rw [h1] at h2
@@ -359,5 +359,24 @@ theorem funs_of_typed_args [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.T
   exact ⟨a, n, ha⟩
 
 end
+
+theorem contractAtOk_interps (R : InputRead) (is : List Interpretation) :
+    contractAtOk { R with interps := is } = contractAtOk R := by
+  funext d θ
+  unfold contractAtOk
+  simp only [contractOk_interps, contractArgTys_interps]
+
+theorem contractVals_interps (R : InputRead) (is : List Interpretation) :
+    contractVals { R with interps := is } = contractVals R := by
+  funext insts
+  unfold contractVals unintVals
+  simp only [contractAtOk_interps, unintAt_interps]
+
+theorem contractTys_interps (R : InputRead) (is : List Interpretation) :
+    contractTys { R with interps := is } = contractTys R := by
+  funext insts
+  unfold contractTys
+  simp only [contractAtOk_interps]
+  rfl
 
 end Inox.Joined

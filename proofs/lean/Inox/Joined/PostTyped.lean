@@ -83,7 +83,7 @@ theorem boolV_of_tcv {A : Ask} {P : Program} {v : Value} (h : TCVA A P .BooleanT
   cases v <;> simp [baseV] at hb
   exact ⟨_, rfl⟩
 
-theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+theorem predTy_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) {tenv : List TypeBinding} {Γ : List (Id × Ty)} {q : Expr}
     (h : predTy R tenv Γ q = true) {vs : List Binding} (hE : EnvT O R.program Γ vs) {n : Int}
     {w : Value} (hw : eval O R.program true n (.Env tenv vs) q = .Ok w) : ∃ b, w = .BoolV b := by
@@ -108,7 +108,7 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [In
   · obtain ⟨hD, h⟩ := h
     split at h
     · next hT =>
-      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT hE typedEnv_nil
+      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hRsp hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT hE typedEnv_nil
       have h1 := eval_up (evalOk_of_sound hO) (le_max_left m n) hm
       rw [eval_up (evalOk_of_sound hO) (le_max_right m n) hw] at h1
       cases h1
@@ -124,7 +124,7 @@ def postTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) : Ty
   | _ => true
 
 /-- The predicates of the refinements of `U` have Boolean values, at the value `v` of the type `U`. -/
-theorem postTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+theorem postTy_ok (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hF : HasTyFields R.program) {tenv : List TypeBinding}
     (hE : HasTyEnv R.sorts tenv) {Γ : List (Id × Ty)} {vs : List Binding}
     (hvs : EnvT O R.program Γ vs) {v : Value} (U : Ty) (h : postTy R tenv Γ U = true)
@@ -140,7 +140,7 @@ theorem postTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [In
     rcases h.1 with (hp | hp) | ⟨⟨hk, hq⟩, hp⟩
     · exact .inl hp
     · exact .inr fun _ _ hw => boolOp_val hp hw
-    · exact .inr fun _ _ hw => predTy_ok hO hTW hit hp (envT_cons hvs y (by
+    · exact .inr fun _ _ hw => predTy_ok hO hRsp hTW hit hp (envT_cons hvs y (by
         rw [erase_erase]; exact tcv_of_has_type hO hTW hF hE hk (eqCovB_ok hq) hv.1)) hw
   | case2 U hU => cases U <;> first | trivial | exact absurd rfl (hU _ _ _)
 
