@@ -20,7 +20,7 @@ namespace Inox.Semantics
 it. -/
 def keysInf (P : Program) (t : Ty) : Bool :=
   match P with
-  | .Program _ cs ss _ _ _ => (count_upto ss cs (unfold_count ss + 1) 1 (erase t)).isNone
+  | .Program _ cs ss _ _ _ => (bounded_count ss cs 1 (erase t)).isNone
 
 theorem keysInf_erase {P : Program} {t t' : Ty} (h : erase t = erase t') :
     keysInf P t = keysInf P t' := by
@@ -53,7 +53,7 @@ theorem keysInf_of_infKey {P : Program} {t : Ty} (h : infKey t = true) : keysInf
   revert h
   generalize erase t = u
   intro h
-  cases u <;> simp only [reduceCtorEq] at h <;> simp [count_upto]
+  cases u <;> simp only [reduceCtorEq] at h <;> simp [bounded_count, key_depth, count_upto]
 
 theorem mem_append_entries {e : MapEntry} : ∀ {xs ys : List MapEntry},
     e ∈ append_entries xs ys ↔ e ∈ xs ∨ e ∈ ys
