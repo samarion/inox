@@ -723,7 +723,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           exact tup_hasV hT hf (tup_dflt hT)
 
 /-- The type is one of sets or maps. -/
-def isCollTy : Ty → Bool
+def isSetMapTy : Ty → Bool
   | .SetType _ | .MapType _ _ => true
   | _ => false
 
@@ -809,7 +809,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
             ∀ T0, smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∨
-          ((isDataTy T || isCollTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
+          ((isDataTy T || isSetMapTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
             ∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true)) ∧ lookup_var bs x = .Ok v ∧
@@ -896,7 +896,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           simp only [hnf, Bool.false_eq_true, ↓reduceIte]
           simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
             ite_false, ite_true]
-          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy, isCollTy])
+          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy, isSetMapTy])
           rcases hv with ⟨ho, ht, -⟩ | hf
           swap
           · simp [FunPlain, isArrow] at hf

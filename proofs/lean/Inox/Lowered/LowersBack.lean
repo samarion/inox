@@ -1435,7 +1435,7 @@ end
 
 /-- Where `a` runs out of fuel, an expression that always evaluates what `a` can run out of fuel on has
 no value. -/
-theorem drop_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem drop_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {fuel : Int}

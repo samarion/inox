@@ -201,7 +201,7 @@ theorem list_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
     · cases h
 
 /-- Where `a` gets stuck, so does an expression that always evaluates what `a` can get stuck on. -/
-theorem drop_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem drop_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {fuel : Int}

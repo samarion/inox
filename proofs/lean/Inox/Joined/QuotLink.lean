@@ -204,7 +204,7 @@ def isPlainTup : Ty → Bool
 
 /-- The type is one of scalars, a datatype, one of sets or maps, or one of tuples of scalars and
 datatypes. -/
-def isFoTy (T : Ty) : Bool := isPrimTy T || isDataTy T || isCollTy T || isPlainTup T
+def isFoTy (T : Ty) : Bool := isPrimTy T || isDataTy T || isSetMapTy T || isPlainTup T
 
 /-- The values of the type `T`, where it is an instance of a sort, are lowered as ones without function
 values. -/
@@ -216,14 +216,14 @@ def dataNoFn (R : InputRead) (L : Link) : Ty → Bool
 elements have kinds, without function values. -/
 def foVarTy (R : InputRead) (L : Link) (T : Ty) : Bool :=
   isFoTy T && dataNoFn R L T && (L.fk R T).isNone &&
-    (if isCollTy T then (smKind L.τ (L.ds R) T).isSome && richFree (L.ds R) T
+    (if isSetMapTy T then (smKind L.τ (L.ds R) T).isSome && richFree (L.ds R) T
       else (smKind L.τ (L.ds R) T).isNone) &&
     (!isPlainTup T || (compKind (L.dataArg R) (L.compFn R) T).isSome)
 
 theorem foVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : foVarTy R L T = true) :
     isFoTy T = true ∧ L.fk R T = none ∧ dataNoFn R L T = true ∧
       (((isPrimTy T || isDataTy T || isPlainTup T) = true ∧ smKind L.τ (L.ds R) T = none) ∨
-        (isCollTy T = true ∧ (smKind L.τ (L.ds R) T).isSome = true ∧ richFree (L.ds R) T = true)) ∧
+        (isSetMapTy T = true ∧ (smKind L.τ (L.ds R) T).isSome = true ∧ richFree (L.ds R) T = true)) ∧
       (isPlainTup T = true → (compKind (L.dataArg R) (L.compFn R) T).isSome = true) := by
   simp only [foVarTy, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
   obtain ⟨⟨⟨⟨h1, h0⟩, h2⟩, h3⟩, h4⟩ := h
@@ -238,11 +238,11 @@ theorem foVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : foVarTy R L T = tr
 of their fields, which may be tuples (`Link.fk`), or one of sets or maps of such values, without function
 values inside, where the link lowers each of these datatypes. -/
 def richVarTy (R : InputRead) (L : Link) (T : Ty) : Bool :=
-  (isDataTy T || isCollTy T) && (smKind L.τ (L.ds R) T).isNone && (L.fk R T).any (elK (L.sig R).eqSorts) &&
+  (isDataTy T || isSetMapTy T) && (smKind L.τ (L.ds R) T).isNone && (L.fk R T).any (elK (L.sig R).eqSorts) &&
     L.kf.all fun (s, tps) => L.μ.any fun p => Inox.Lowered.tyEq 100 (unRich p.1) (.ADTType s tps)
 
 theorem richVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : richVarTy R L T = true) :
-    (isDataTy T || isCollTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
+    (isDataTy T || isSetMapTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
       (∃ k, L.fk R T = some k ∧ elK (L.sig R).eqSorts k = true) ∧
       ∀ s tps, L.kfdom s tps = true → ∃ s', (Ty.ADTType s tps, s') ∈ L.μ.map fun p => (unRich p.1, p.2) := by
   simp only [richVarTy, Bool.and_eq_true, Option.isNone_iff_eq_none, Option.any_eq_true,
@@ -323,7 +323,7 @@ theorem envOk_reps {G : Graph} {O : Oracle} {P P0 : Program} {K : CMap} {C : Cod
 /-- The types of scalars, datatypes, sets and maps aren't types of functions. -/
 theorem not_funArrow_of_data {T : Ty} (h : isFoTy T = true) :
     isFunArrow T = false := by
-  cases T <;> simp_all [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy, isFunArrow]
+  cases T <;> simp_all [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy, isFunArrow]
 
 theorem bind_repOf {rep : Id → List Ty → List Value → List Value} : ∀ {xs : List Id} {vs : List Value}
     {bs : List Binding}, bind_all xs vs = .Ok bs → ∃ bsR, bind_all xs (vs.map (repOf rep)) = .Ok bsR ∧
@@ -387,9 +387,9 @@ theorem fieldFns_none {O : Oracle} {R : InputRead} {L : Link} (h : L.fnSorts R =
     (hT : isFoTy T = true) {v : Value} (hv : OfTy R.ctors R.sorts T v) :
     FieldFns O R T v ∨ ((∀ Ts, T ≠ .TupleType Ts) ∧ L.fnSorts R = []) := by
   cases hv with
-  | tuple _ => refine .inl ?_; simp only [FieldFns]; exact compFns_none (by simpa [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy] using hT) _
+  | tuple _ => refine .inl ?_; simp only [FieldFns]; exact compFns_none (by simpa [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy] using hT) _
   | adt => exact .inr ⟨fun _ h => (by cases h), h⟩
-  | _ => first | (simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy] at hT; done) | (refine .inl ?_; simp only [FieldFns])
+  | _ => first | (simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy] at hT; done) | (refine .inl ?_; simp only [FieldFns])
 
 section
 variable {R : InputRead} {L : Link}
@@ -580,7 +580,7 @@ theorem values_of_firstOrder (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : 
         · refine .inl ⟨hT, hQ, h.resolve_right fun h => ?_⟩
           have := h.1.1
           revert hT this
-          cases p.2 <;> simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isCollTy, isArrow]
+          cases p.2 <;> simp [isFoTy, isPlainTup, isPrimTy, isDataTy, isSetMapTy, isArrow]
         · obtain ⟨hT, hnl⟩ := hT
           refine .inr ⟨hT, (h.resolve_left fun h => ?_).imp_right (· hnl)⟩
           have := h.2.2
@@ -1034,7 +1034,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
       refine hN (foV_noClo (has_foV hC.eqKinds.fo hh (elK_foK (ekOf_elK hdE (A := T) ?_))))
       rcases hs with ⟨-, h⟩ | ⟨h, -⟩
       · rw [hk0] at h; cases h
-      · revert h hk0; cases T <;> simp [isCollTy, smKind]
+      · revert h hk0; cases T <;> simp [isSetMapTy, smKind]
     · next hk0 =>
       have hpT := (hs.resolve_right fun h => by rw [hk0] at h; cases h.2.1).1
       simp only [hfk] at hx'
@@ -1101,7 +1101,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
     (fun y ps b h hl => by rw [hlme] at hl; cases hl) hgN hpd hRCw hnd'
     (fun _ h => by cases h) hAWadt
   -- the values of the variables of sets and maps, with the representatives of their elements
-  have hSm : ∀ {T T0 : Ty} {u v : Value}, isCollTy T = true → richFree (L.ds R) T = true →
+  have hSm : ∀ {T T0 : Ty} {u v : Value}, isSetMapTy T = true → richFree (L.ds R) T = true →
       RepV C.rep u v → OfTy R.ctors R.sorts T u → OfTy R.ctors R.sorts T v → HasNA O R.program T u →
       smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
         O.has_type (linkProgram R r L) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
@@ -1116,7 +1116,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
         (hIn.src.keeps.el (elK_clK hC.eqCl h)).clo h1⟩)
       hdE hT hrf hr hu hv
       (hasNA_has (fun Ts hTs => by subst hTs; cases hc)
-        (by revert hc; cases T <;> simp [isCollTy, isArrow]) hna)
+        (by revert hc; cases T <;> simp [isSetMapTy, isArrow]) hna)
     · intro s Us e hn he hok u v hr hv htu
       simp only [ekOf, hn, Bool.false_eq_true, ite_false] at he
       split at he
@@ -1159,7 +1159,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
       (fun _ _ h => nomatch h) (partsH_tcv (O := O) (P := R.program) (kindsF_link hkf)) hRs
       (fun c tps vs s args E hd h => ?_) (sizeOf u + 1) u (Nat.lt_succ_self _) T (.Env [] []) (.Env [] [])
       (hasNA_has (fun Ts hTs => by subst hTs; cases hda)
-        (by revert hda; cases T <;> simp [isDataTy, isCollTy, isArrow]) hna) _
+        (by revert hda; cases T <;> simp [isDataTy, isSetMapTy, isArrow]) hna) _
       (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]) v hr hv (tcv_of_fk hk he hv)
       ⟨_, hkA⟩ hok
     obtain ⟨s', hm⟩ := hμ _ _ hd
