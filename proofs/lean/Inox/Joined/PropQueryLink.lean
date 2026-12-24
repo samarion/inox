@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.PolLink
+public import Inox.Joined.LemmaLink
 public import Inox.Lowered.Eval
 public import Inox.Lowered.Lower
 public import Inox.Lowered.Values
@@ -135,15 +136,15 @@ theorem lemmaPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id
       ∀ c : Bool, K.low 1001 (false, paramsCtx ps ps' p.2.2) c b q' = true := by
   unfold lemmaPairOk at h
   split at h
-  next f0 tp ps pts rt b g0 tp' ps' pts' rt' q' hf hg =>
-    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
-      Bool.not_eq_true'] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hpf⟩, hT⟩, hF⟩ := h
-    refine ⟨tp, ps, pts, rt, b, ps', pts', rt', q', hf, hg, hnd, hl1, hl2, hpf, fun c => ?_⟩
-    cases c
-    · exact hF
-    · exact hT
-  all_goals cases h
+  · next f0 tp ps pts rt b g0 tp' ps' pts' rt' q' hf hg =>
+      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
+        Bool.not_eq_true'] at h
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hpf⟩, hT⟩, hF⟩ := h
+      refine ⟨tp, ps, pts, rt, b, ps', pts', rt', q', hf, hg, hnd, hl1, hl2, hpf, fun c => ?_⟩
+      cases c
+      · exact hF
+      · exact hT
+  · cases h
 
 theorem predPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id × List LK}
     (h : predPairOk K Ps Pqs p = true) :
@@ -392,6 +393,38 @@ theorem unfoldQ_ok {lc : List Param → Expr → Option Id} {ufs : List Id}
       · cases h
     · cases h
   all_goals simp [unfoldQ] at h
+
+/-- The lemmas `lps` of the input that `lemmaPairOk` links to functions of the query, answered by
+none of the graphs: a call of one that holds or fails (`r`, read as a proposition from its
+result), at arguments that relate to those of the query, is one of the query that gives `true` or
+is stuck at any fuel from `1` on (`Source.lem`). -/
+theorem lemmaPairs_sound {U : QCtx → Expr → Option (QCtx × Expr)} (hO : O.Sound)
+    (hK : (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U).Ok
+      Gs G O (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft'))
+    {lps : List (Id × Id × List LK)}
+    (hpairs : ∀ p ∈ lps, lemmaPairOk (qLowB S prs leaf Gq U) Ps Pqs p = true)
+    (hGs : ∀ p ∈ lps, Gs p.1 = none) (hG : ∀ p ∈ lps, G p.2.1 = none)
+    {f g : Id} {ks : List LK} (hf : (f, g, ks) ∈ lps) {vs vs' : List Value}
+    (hHas : Has T Cd (.tuple ks) (.TupleV vs)) (hvrs : VKs K C ks vs vs' CT)
+    (tps tps' : List Ty) (tenv tenv' : List TypeBinding) {n : Int} {r : Bool}
+    (h : leafT (fcall Gs O (.Program Ps cs ss is eqm ft) n f tps tenv vs) (fun t penv =>
+      if n ≤ 0 then .OutOfFuel else if propForm t then
+        ftruth Gs O (.Program Ps cs ss is eqm ft) (n - 1) penv t else .Stuck) = .Ok r)
+    {m : Int} (hm : 0 < m) :
+    fcall G O (.Program Pqs cs' ss' is' eqm' ft') m g tps' tenv' vs' =
+      if r then .Ok (.BoolV true) else .Stuck := by
+  obtain ⟨tparams, ps, pts, rt, b, ps', pts', rt', q', hfl, hgl, hnd, hl1, hl2, hpf, hlow⟩ :=
+    lemmaPairOk_sound (hpairs _ hf)
+  obtain ⟨bs0, hbs0⟩ := Inox.Typing.bind_all_of_length ps vs (by rw [← (vks_length hvrs).2, hl1])
+  obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs0
+  have hlow' := (low_inv_eq (qLowB S prs leaf Gq U)
+    (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) 1001
+    (false, paramsCtx ps ps' ks) r b q').trans (hlow r)
+  exact PolLow.lemma_call hO hK (hGs _ hf) ⟨pts, rt, hfl⟩ hpf (hG _ hf) ⟨pts', rt', hgl⟩ hbs'
+    (fun bs hbs => by
+      rw [hbs0] at hbs
+      cases hbs
+      exact ⟨fun h => (by cases h), 0, envOk_params hl 0⟩) hlow' h hm
 
 end Sound
 

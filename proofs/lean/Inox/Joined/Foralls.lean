@@ -7022,10 +7022,11 @@ that hold at its top (`Link.guardQ`). -/
 def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
   qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) (L.guardQ R) (L.pqU R)
 
-/-- The signature without lemmas: the bodies of lemmas are lowered with it, so that the calls of
-lemmas don't assume what lemmas state. -/
-def _root_.Inox.Lowered.LSig.noLem (S : Inox.Lowered.LSig) : Inox.Lowered.LSig :=
-  { S with lemmas := fun _ => none }
+/-- The signature that the bodies of lemmas are lowered with: without lemmas, functions and
+refinements of results of uninterpreted functions, so that what it lowers is sound whatever the
+lemmas state. -/
+def _root_.Inox.Lowered.LSig.lemSig (S : Inox.Lowered.LSig) : Inox.Lowered.LSig :=
+  { S with lemmas := fun _ => none, funs := fun _ _ => none, urefs := [] }
 
 /-- The lemmas of the link, with the kinds of their parameters. -/
 def Link.lemPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
@@ -7034,8 +7035,8 @@ def Link.lemPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
 /-- The lowering of the bodies of the lemmas of the input to the conditions of those of the query:
 that of the propositions of the input (`Link.pqLow0`), with the signature without lemmas. -/
 def Link.lemLow (R : InputRead) (L : Link) : PolLow QCtx :=
-  qLowB (L.sig R).noLem (L.predPairs R) (pqLeaf (L.sig R).noLem) (fun _ _ => false)
-    (unfoldQ (L.sig R).noLem L.lamCode R.funs (L.pqUfs R))
+  qLowB (L.sig R).lemSig (L.predPairs R) (pqLeaf (L.sig R).lemSig) (fun _ _ => false)
+    (unfoldQ (L.sig R).lemSig L.lamCode R.funs (L.pqUfs R))
 
 /-- The lemmas of the link are lowered to those of the query (`lemmaPairOk`), which equations
 define, and so are the predicates that their bodies call, with `Link.lemLow`. -/
