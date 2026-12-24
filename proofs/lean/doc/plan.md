@@ -88,12 +88,11 @@ December 23 replaces them: `a40b2f226` proves 406 of its 433 certificates. The o
 |---|---|---|
 | `expressions/bags`, `domain-bag-with-refined-elements`, `reads-of-nested-collections`, `split-preserves-content`, `MergeSort2` (11) | The current encoding of bags isn't linked | `proof-lines-encoder` |
 | `BinarySearchTreeQuant2` (2) | Calls of predicates in assumptions, invariants with quantifiers | In progress |
-| `Tutorial` (1) | Steps of the simplification under assumptions and quantifiers | In progress |
+| `Tutorial`, `Weird`, `Instantiation` | Steps of the simplification in bodies, under assumptions, propositional connectives and quantifiers | In progress |
 | `extensional-lambdas-on-functions-and-abstract-values`, `sort-preserves-content-2`, `Formulas-1` | The check takes over 200 seconds | The search is being made faster |
-| `Instantiation`, `Weird`, `PARSING/regression001` | To be looked at | Nobody yet |
-| `ground-subexpressions-are-normalized-like-variables` | A comparison of functions that the solver simplified to false | To be looked at |
-| `none-no-intensional-counterexamples`, `none-nullary-lambda-that-calls-a-captured-function` | Witnesses under partial functions | To be looked at |
-| `intensional-nullary-lambda`, `hof-captures` 3 and 4, `quantifiers-with-failing-instances` 3, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
+| `PARSING/regression001`, from the older set | A datatype with a map whose keys are of a type with finitely many values | `proof-lines-encoder` |
+| `none-no-intensional-counterexamples`, `none-nullary-lambda-that-calls-a-captured-function` | Witnesses under partial functions | In progress |
+| `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `quantifiers-with-failing-instances` 3, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
 ### Inputs with quotients that are still refused
 
