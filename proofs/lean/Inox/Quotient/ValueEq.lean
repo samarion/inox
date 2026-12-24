@@ -280,13 +280,13 @@ theorem ev_keys_cover (e : Value → Value → Bool) {t : Ty} {xs ys : List MapE
     ∃ r, Ev (fun n => keys_cover O P n t xs ys) r := by
   cases P with
   | Program fs cs ss is fe ft =>
-  rcases hc : count_upto ss cs (sort_count ss + 1) 1 (erase t) with _ | c
+  rcases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | c
   · exact ⟨false, ev_const fun n => by simp only [keys_cover, hc]⟩
   · obtain ⟨r, hr⟩ := ev_distinct_keys hO e (P := .Program fs cs ss is fe ft) (acc := [])
       (es := append_entries xs ys) fun k w hk x hx => by
         obtain ⟨v, hv⟩ := hx.resolve_left (by simp)
         exact h k w (List.mem_append.2 (mem_append_entries.1 hk)) x v (List.mem_append.2 (mem_append_entries.1 hv))
-    rcases hc2 : count_upto ss cs (sort_count ss + 1) (r + 1) (erase t) with _ | c2
+    rcases hc2 : count_upto ss cs (unfold_count ss + 1) (r + 1) (erase t) with _ | c2
     · exact ⟨false, Ev.step1 hr fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
     · exact ⟨decide (c2 ≤ r), Ev.step1 hr fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
 
