@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.LamTR
-public import Inox.KeysInf
+public import Inox.Joined.KeyCheck
 import all Inox.Semantics
 
 @[expose] public section
@@ -24,120 +24,8 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-mutual
-/-- The types of the keys of the maps of the type are `countless`. -/
-def keysTop : Ty → Bool
-  | .TupleType Ts => keysTops Ts
-  | .SetType T => keysTop T
-  | .MapType K W => countless K && keysTop K && keysTop W
-  | .ADTType _ tps => keysTops tps
-  | .RefinementType _ T _ => keysTop T
-  | _ => true
-
-/-- `keysTop` of each type. -/
-def keysTops : List Ty → Bool
-  | [] => true
-  | T :: Ts => keysTop T && keysTops Ts
-end
-
-mutual
-/-- The types of the keys of the maps of the type are `countless` without type parameters, so
-they stay so where the type parameters are bound (`keysTop_tsubst`). -/
-def keysFixed : Ty → Bool
-  | .TupleType Ts => keysFixeds Ts
-  | .SetType T => keysFixed T
-  | .MapType K W => countless K && Inox.Local.tpFree K && keysFixed K && keysFixed W
-  | .ADTType _ tps => keysFixeds tps
-  | .RefinementType _ T _ => keysFixed T
-  | _ => true
-
-/-- `keysFixed` of each type. -/
-def keysFixeds : List Ty → Bool
-  | [] => true
-  | T :: Ts => keysFixed T && keysFixeds Ts
-end
-
-/-- The erased fields of every constructor are of `keysFixed` types. -/
-def ctorKeysOk (cs : List Constructor) : Bool :=
-  cs.all fun | .Constructor _ _ fs => (param_types fs).all fun F => keysFixed (erase F)
-
-set_option linter.unusedVariables false in
-/-- The maps of values of the type `T`, of the constructors `cs` and sorts `ss`, have keys of types
-that the program counts as infinite, also in the fields of its data values. The check of the normal
-forms of maps: `value_eq_canonD` holds at the types of `foKeys`. -/
-def foKeys (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool := keysTop T && ctorKeysOk cs
-
 /-- `foKeys` of a type of the program `P`. -/
 abbrev FoKeys (P : Program) (T : Ty) : Prop := foKeys (pCs P) (pSs P) T = true
-
-theorem keysTops_iff : ∀ {Ts : List Ty}, keysTops Ts = true ↔ ∀ T ∈ Ts, keysTop T = true
-  | [] => by simp [keysTops]
-  | T :: Ts => by simp [keysTops, keysTops_iff (Ts := Ts)]
-
-mutual
-theorem keysFixed_keysTop : ∀ {T : Ty}, keysFixed T = true → keysTop T = true
-  | .TupleType Ts, h => by
-    simp only [keysFixed] at h; simp only [keysTop]; exact keysFixeds_keysTops h
-  | .SetType T, h => by simp only [keysFixed] at h; simp only [keysTop]; exact keysFixed_keysTop h
-  | .MapType K W, h => by
-    simp only [keysFixed, Bool.and_eq_true] at h
-    simp only [keysTop, Bool.and_eq_true]
-    exact ⟨⟨h.1.1.1, keysFixed_keysTop h.1.2⟩, keysFixed_keysTop h.2⟩
-  | .ADTType _ tps, h => by
-    simp only [keysFixed] at h; simp only [keysTop]; exact keysFixeds_keysTops h
-  | .RefinementType _ T _, h => by
-    simp only [keysFixed] at h; simp only [keysTop]; exact keysFixed_keysTop h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
-  | .BagType _, _ | .FunctionType _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => rfl
-
-theorem keysFixeds_keysTops : ∀ {Ts : List Ty}, keysFixeds Ts = true → keysTops Ts = true
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [keysFixeds, Bool.and_eq_true] at h
-    simp only [keysTops, Bool.and_eq_true]
-    exact ⟨keysFixed_keysTop h.1, keysFixeds_keysTops h.2⟩
-end
-
-mutual
-/-- A type of `keysFixed` with its type parameters bound to types of `keysTop` is of `keysTop`. -/
-theorem keysTop_tsubst {σ : Id → Option Ty} (hσ : ∀ x u, σ x = some u → keysTop u = true) :
-    ∀ T, keysFixed T = true → keysTop (Inox.Local.tsubst σ T) = true
-  | .TypeParameter x, _ => by
-    simp only [Inox.Local.tsubst]
-    cases h : σ x with
-    | none => rfl
-    | some u => exact hσ x u h
-  | .TupleType Ts, h => by
-    simp only [keysFixed] at h; simp only [Inox.Local.tsubst, keysTop]
-    exact keysTops_tsubsts hσ Ts h
-  | .SetType T, h => by
-    simp only [keysFixed] at h; simp only [Inox.Local.tsubst, keysTop]
-    exact keysTop_tsubst hσ T h
-  | .MapType K W, h => by
-    simp only [keysFixed, Bool.and_eq_true] at h
-    simp only [Inox.Local.tsubst, keysTop, Bool.and_eq_true]
-    rw [Inox.Local.tsubst_free σ h.1.1.2]
-    exact ⟨⟨h.1.1.1, keysFixed_keysTop h.1.2⟩, keysTop_tsubst hσ W h.2⟩
-  | .ADTType _ tps, h => by
-    simp only [keysFixed] at h; simp only [Inox.Local.tsubst, keysTop]
-    exact keysTops_tsubsts hσ tps h
-  | .RefinementType _ T _, h => by
-    simp only [keysFixed] at h; simp only [Inox.Local.tsubst, keysTop]
-    exact keysFixed_keysTop h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
-  | .BagType _, _ | .FunctionType _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by
-    simp [Inox.Local.tsubst, keysTop]
-
-theorem keysTops_tsubsts {σ : Id → Option Ty} (hσ : ∀ x u, σ x = some u → keysTop u = true) :
-    ∀ Ts, keysFixeds Ts = true → keysTops (Inox.Local.tsubsts σ Ts) = true
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [keysFixeds, Bool.and_eq_true] at h
-    simp only [Inox.Local.tsubsts, keysTops, Bool.and_eq_true]
-    exact ⟨keysTop_tsubst hσ T h.1, keysTops_tsubsts hσ Ts h.2⟩
-end
 
 section Erase
 variable {ss : List ADTSort} {E : List Id}
@@ -180,17 +68,6 @@ theorem keysTops_erase : ∀ {Ts : List Ty}, foTys ss E Ts = true → keysTops T
 end
 
 end Erase
-
-theorem lookup_zip_keysTop : ∀ {tparams : List Id} {tps : List Ty} {x : Id} {u : Ty},
-    keysTops tps = true → (tparams.zip tps).lookup x = some u → keysTop u = true
-  | [], _, _, _, _, h => by simp at h
-  | _ :: _, [], _, _, _, h => by simp at h
-  | y :: ys, t :: ts, x, u, ht, h => by
-    simp only [keysTops, Bool.and_eq_true] at ht
-    simp only [List.zip_cons_cons, List.lookup] at h
-    split at h
-    · cases h; exact ht.1
-    · exact lookup_zip_keysTop ht.2 h
 
 /-- The fields of a constructor of a first-order data type of `keysTop`, in a program of
 `ctorKeysOk`, are of `keysTop` types. -/
