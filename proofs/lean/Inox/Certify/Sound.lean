@@ -151,7 +151,9 @@ their lambdas. -/
 theorem keepsAdmitted_of_lists {O : Oracle} (hO : O.Sound) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P)) {P : Program} (hAL : O.AdmitsListed P) (hG : GenericBodies P) (hcl : closedTC P = true)
     (hIP : InterpsPure P) : KeepsAdmitted O P :=
-  keepsAdmitted_lamsListed hO (hTW P) (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h) (noOpaque_of_typingWF (hTW P)).ev (hLL P) (genSig_spec hG) hcl hIP
+  keepsAdmitted_lamsListed hO (hTW P) (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h).joined.orOpaque
+    (hAL.checked hO.toSoundRest (hLL P) fun _ _ h => h).joined.ev (noOpaque_of_typingWF (hTW P)).ev (hLL P)
+    (genSig_spec hG) hcl hIP
 
 /-- A program that the input of the certificate gives, with any interpretations of its uninterpreted
 functions: that of the input, or that of the input with its bags encoded. -/
@@ -284,7 +286,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   obtain ⟨-, bs, hbs, -⟩ := id hvs
   replace hvs : InputSolution O { R.addMade (madeLams input checked r) with interps := is } vs :=
     inputSolution_addMade (madeLams input checked r) hvs
-  replace hit : InputRead.InterpsTyped O { R.addMade (madeLams input checked r) with interps := is } := hit
+  replace hit : InterpsOk O { R.addMade (madeLams input checked r) with interps := is } := ⟨hit.1, hit.2⟩
   replace hKA : KeepsAdmitted O
     ({ R.addMade (madeLams input checked r) with interps := is } : InputRead).program := hKA
   replace hcalls : InputRead.CallsTyped O { R.addMade (madeLams input checked r) with interps := is } n
@@ -647,13 +649,17 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have : InterpsOk O { R with interps := is } := ⟨hit, hfit⟩
   have := keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP
   dsimp only at h
+  obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs certificate checked' r, (withCalls _ r0 _ _).isSome = true := by
+    simpa only [List.findSome?_isSome_iff] using h
+  rw [← (withFactEqvs_same hr0).1] at hassums
+  rw [← (withFactEqvs_same hr0).2] at htr
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
   split at h
   · next L es _ =>
     split at h
     · next Q hQ =>
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
-      have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+      have hr1 : r'.assums = r0.assums ∧ r'.trusted = r0.trusted := by
         obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
         simp only [markSafe, markRound_fields] at hs1 hs2
         rw [← ha1, ← ht1]
@@ -743,15 +749,15 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
   intro is hi hA hfit vs hC hc
   have hit := interpsTyped_of hO hi hc
   unfold inputSolutionWhy at h
+  rcases isSome_orElse h with h | h
+  · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs
   split at h
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
     · exact quotientWhy_sound sound hty hO hEC hRsp hTW hLL hAccept h hR is (hAL _ ⟨R, is, .inl hR, rfl⟩) hfit hA hit vs hC
-    rcases isSome_orElse h with h | h
-    · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
-      exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAL hAA hRes h hR is hit hfit vs hc
-    · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs
-  · exact inputWhy_sound hO hEC hRsp hTW h hR is hit hfit.sigs vs
+    obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
+    exact hintedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hAL hAA hRes h hR is hit hfit vs hc
+  · cases h
 
 /-- `solutionWhyWith` is `inputSolutionWhy` with some types whose codes are all the integers. -/
 theorem solutionWhyWith_some {on : Bool} {certificate : Logos.Sexp}

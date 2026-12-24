@@ -1739,7 +1739,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
           subst he
           exact lamsAt_apply (tys := tys) hGT hb hB'.trim (ctxV_trim hV _) hag
             (hL.at (.kid (by simp [valKids]) .lam) hb hag hB'.trim (ctxV_trim hV _)
-              (hRt.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)).2
+              (hRt.at fun x hx => Inox.Canon.lookup_sort_trim hx vs))
         obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedS_sound hO hGT n hag hTI _ _ _ b
           (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h hLb
           (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hbs)

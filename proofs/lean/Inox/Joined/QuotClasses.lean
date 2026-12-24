@@ -446,7 +446,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   · have := H.applies
     have := H.selects
     exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
-      H.lowers.inl H.lowers.part (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4 (hkr hp)
+      H.lowers.inl (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4 (hkr hp)
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 hx hy hvx hvy hc
   · -- an equivalence that is a predicate
@@ -456,7 +456,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     have := H.applies
     have := H.selects
     refine eqvP_lowered_of hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps
-      H.lowers.funs H.lowers.ctors H.lowers.none H.source H.lowers.inl H.lowers.part
+      H.lowers.funs H.lowers.ctors H.lowers.none H.source H.lowers.inl
       (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (H.predLow _ _ _ _ h4 hna hpf) ?_
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 hx hy hvx hvy
@@ -685,7 +685,7 @@ theorem quotClasses_vars {vs' : List Value}
     rw [fevalA] at h0
     cases hv.symm.trans h0
     exact quotClasses_low H.toQuotBase h1 h2 h3 h5 h6 h7 h8 h13 hu hv' hT
-  · refine (hP _ hy hyc v hv).2.2 q h (Bool.eq_true_of_ne_false fun hn => hyc ?_) rfl
+  · refine (hP.1 _ hy hyc v hv).2.2 q h (Bool.eq_true_of_ne_false fun hn => hyc ?_) rfl
     obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
     obtain ⟨c, θ, s, k, f, kr, -, -, -, -, -, -, -, -, -, -, -, -, -, h12, -⟩ := classAt_spec he
     exact h12.2 hn y hy
@@ -735,7 +735,7 @@ theorem quotClasses_sets {vs' : List Value}
       simp [hp] at this
     have hA := List.all_eq_true.mp hall _ hyT
     simp only [bne_self_eq_false, Bool.false_or] at hA
-    exact fun x hx => (hP _ hyT hn _ hv).2.2 hA B xs rfl x hx q h hfull rfl
+    exact fun x hx => (hP.1 _ hyT hn _ hv).2.2 hA B xs rfl x hx q h hfull rfl
 
 end
 

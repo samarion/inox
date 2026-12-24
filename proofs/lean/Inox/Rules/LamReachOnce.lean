@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.LamReach
+public import Inox.Rules.ReachTab
 public import Inox.Rules.Coverage.Units
 
 @[expose] public section
@@ -164,22 +165,35 @@ def knowPre (ds : List (SmtTerm × List SmtTerm)) (nm : SmtTerm → SmtTerm)
   let (m, K) := withDefinedM ds 8 (litSet K) K
   (K, (K ++ (K.map fun k => (nm k.1, k.2)).filter fun k => !m.has k) ++ eqs)
 
-/-- `Paths.knowEq`, after `knowPre`. -/
-def knowPost (p : Paths) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm)
+/-- `altEqs`, which reads the equalities of `K` once. -/
+def altEqsM (K : List (SmtTerm × Bool)) (hs : List SmtTerm) : List (SmtTerm × Bool) :=
+  let ps := eqPairs K
+  let n := ps.length
+  let same := fun t => if valueSortB t then eqCloseLoop ps n [t] else []
+  hs.flatMap fun h => (same h ++ fieldAlts K h).map fun w => (.eq h w, true)
+
+theorem altEqsM_eq : altEqsM = altEqs := rfl
+
+/-- `Paths.knowEq`, after `knowPre`, where `T` is the table of the calls (`callIdx`). -/
+def knowPost (p : Paths) (T : CallIdx) (hs : List SmtTerm)
     (K : List (SmtTerm × Bool) × List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  let m := LitO.over (litMap K.1)
   let K' := K.2 ++
-    ((hs.filter fun h => calledIn J K.1 h || reachedBy p.eqs p.base p.alls J K.1 h).filterMap
-      (eqInstOfCall? p.eqs)).map (·, true)
-  dedupLits (K' ++ altEqs K' hs)
+    ((hs.filter fun h => T.called m h || T.by p.alls m K.1 h).filterMap (eqInstOfCall? p.eqs)).map (·, true)
+  dedupLits (K' ++ altEqsM K' hs)
 
 /-- The equations that `Paths.knowEq` adds for the definitions and the terms of `hs`. -/
 def defEqsOf (p : Paths) (nm : SmtTerm → SmtTerm) (hs : List SmtTerm) : List (SmtTerm × Bool) :=
   p.defs.map (fun d => (.eq d.1 d.2, true)) ++
     (hs.filter valueSortB).map (fun h => (.eq h (nm h), true))
 
-theorem knowPost_eq (p : Paths) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm)
+/-- The table of the calls `J` for `p` and the lambdas `qs`. -/
+abbrev Paths.idx (p : Paths) (D : List Data) (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) : CallIdx :=
+  callIdx D qs (baseWalks p) (bodyWalk (eqBodies p.eqs)) J
+
+theorem knowPost_eq (p : Paths) (D : List Data) (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm)
     (K : List (SmtTerm × Bool)) :
-    knowPost p J hs (knowPre (boolDefs p) p.norm (defEqsOf p p.norm hs) K) = p.knowEq J hs K := by
+    knowPost p (Paths.idx p D qs J) hs (knowPre (boolDefs p) p.norm (defEqsOf p p.norm hs) K) = p.knowEq J hs K := by
   obtain ⟨h1, h2⟩ := withDefinedM_spec p 8 (litSet_of (K := K) litSet_nil)
   unfold knowPost knowPre Paths.knowEq Paths.withNorm
   simp only [List.nil_append] at h1 h2
@@ -187,55 +201,68 @@ theorem knowPost_eq (p : Paths) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTe
   obtain ⟨m, K1⟩ := r
   dsimp only at h1 h2
   subst h2
-  simp only [dedupLits_eq, has_eq_contains h1, defEqsOf, List.append_assoc]
+  simp only [dedupLits_eq, has_eq_contains h1, defEqsOf, List.append_assoc, callIdx_called D qs J _ _ (LitO.over_of _),
+    callIdx_by p D qs J (LitO.over_of _),
+    altEqsM_eq]
 
 /-- `Paths.lamEqs`, where `nm` puts definitions in place. -/
 def lamEqsBy (nm : SmtTerm → SmtTerm) (D : List Data) (S : List Sig) (qs : List LamCode)
-    (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
-  ((lamAppsIn D qs J K).filter fun a => noBinder (a.1.bodyT D S)).flatMap fun a =>
+    (T : CallIdx) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
+  ((T.lamApps D qs (LitO.over (litMap K)) K).filter fun a => noBinder (a.1.bodyT D S)).flatMap fun a =>
     let b := substSmt (a.1.subst D a.2) (a.1.bodyT D S)
     [(.eq (a.1.call D (a.1.code :: a.2)) b, true), (.eq (a.1.call D (a.1.code :: a.2)) (nm b), true)]
 
 /-- `Paths.lamIn`, with the literals in tables. -/
 def lamInM (nm : SmtTerm → SmtTerm) (D : List Data) (S : List Sig) (qs : List LamCode)
-    (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm) :
+    (T : CallIdx) (hs : List SmtTerm) :
     Nat → List (SmtTerm × Bool) → List (SmtTerm × Bool)
   | 0, K => K
   | n + 1, K =>
-    let L := lamEqsBy nm D S qs J K
+    let L := lamEqsBy nm D S qs T K
     if L.isEmpty then K else
     let m := litSet K
     let E := L.filter fun e => !m.has e
-    if E.isEmpty then K else lamInM nm D S qs J hs n (dedupLits ((K ++ E) ++ altEqs (K ++ E) hs))
+    if E.isEmpty then K else lamInM nm D S qs T hs n (dedupLits ((K ++ E) ++ altEqsM (K ++ E) hs))
 
 theorem lamInM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm) : ∀ (n : Nat) (K : List (SmtTerm × Bool)),
-      lamInM p.norm D S qs J hs n K = p.lamIn D S qs J hs n K
+      lamInM p.norm D S qs (Paths.idx p D qs J) hs n K = p.lamIn D S qs J hs n K
   | 0, _ => rfl
   | n + 1, K => by
     have hm : (litSet K).Of K := by simpa using litSet_of (K := K) litSet_nil
-    have hl : lamEqsBy p.norm D S qs J K = p.lamEqs D S qs J K := rfl
+    have hl : lamEqsBy p.norm D S qs (Paths.idx p D qs J) K = p.lamEqs D S qs J K := by
+      simp only [lamEqsBy, callIdx_lamApps D qs J _ _ (LitO.over_of _)]
+      rfl
     unfold lamInM Paths.lamIn
-    simp only [hl, has_eq_contains hm, dedupLits_eq, lamInM_eq p D S qs J hs n]
+    simp only [hl, has_eq_contains hm, dedupLits_eq, altEqsM_eq, lamInM_eq p D S qs J hs n]
     split
     · next h => simp [List.isEmpty_iff.mp h]
     · rfl
 
 /-! ## The calls -/
 
-/-- `lamStep`, where `KK` gives the cases of the guard, each after `knowPre`. -/
-def lamStepM (p : Paths) (nm : SmtTerm → SmtTerm) (D : List Data) (S : List Sig) (qs : List LamCode)
-    (hs : List SmtTerm) (J : List (SmtTerm × SmtTerm)) (g : SmtTerm) (cs : List SmtTerm)
+/-- `lamStep`, where `KK` gives the cases of the guard, each after `knowPre`, and `mk` the table of the
+calls. -/
+def lamStepM (p : Paths) (mk : List (SmtTerm × SmtTerm) → CallIdx) (nm : SmtTerm → SmtTerm) (D : List Data)
+    (S : List Sig) (qs : List LamCode) (hs : List SmtTerm) (J : List (SmtTerm × SmtTerm) × CallIdx)
+    (g : SmtTerm) (cs : List SmtTerm)
     (KK : Thunk (List (List (List (SmtTerm × Bool) × List (SmtTerm × Bool))))) :
-    List (SmtTerm × SmtTerm) :=
-  let new := cs.filter fun c => !J.contains (g, c)
+    List (SmtTerm × SmtTerm) × CallIdx :=
+  let T := J.2
+  let new := cs.filter fun c => !(T.guards.getD c []).contains g
   if new.isEmpty then J
   else
-    let KK := KK.get.map fun Ks => Ks.map fun K => lamInM nm D S qs J hs J.length (knowPost p J hs K)
-    ((new.filter fun c => KK.any fun Ks => Ks.all fun K =>
-      p.reachedLam D S qs J K c || p.reachedLam D S qs J K (spine (smtHead c) ((smtArgs c).map nm)) ||
-        p.reachedLam D S qs J K (p.pickCall K c)).flatMap fun c =>
-        [(g, c), (g, spine (smtHead c) ((smtArgs c).map nm))]) ++ J
+    let KK := KK.get.map fun Ks => Ks.map fun K =>
+      let K := lamInM nm D S qs T hs J.1.length (knowPost p T hs K)
+      let m := LitO.over (litMap K)
+      (K, m, lamWalks D S (T.lamApps D qs m K))
+    let E := (new.filter fun c => KK.any fun Ks => Ks.all fun (K, m, ls) =>
+      T.lamBy p.alls m K ls c || T.lamBy p.alls m K ls (spine (smtHead c) ((smtArgs c).map nm)) ||
+        T.lamBy p.alls m K ls (p.pickCall K c)).flatMap fun c =>
+        [(g, c), (g, spine (smtHead c) ((smtArgs c).map nm))]
+    if E.isEmpty then J else
+      let J' := E ++ J.1
+      (J', mk J')
 
 /-- The cases of the guard `g`, each after `knowPre`. -/
 def casesPre (p : Paths) (hs : List SmtTerm) (g : SmtTerm) :
@@ -244,41 +271,58 @@ def casesPre (p : Paths) (hs : List SmtTerm) (g : SmtTerm) :
 
 theorem lamStepM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     (hs : List SmtTerm) (J : List (SmtTerm × SmtTerm)) (g : SmtTerm) (cs : List SmtTerm) :
-    lamStepM p p.norm D S qs hs J g cs (Thunk.mk fun _ => casesPre p hs g) =
-      lamStep p D S qs hs J g cs := by
-  have hk : (casesPre p hs g).map (fun Ks => Ks.map fun K =>
-      lamInM p.norm D S qs J hs J.length (knowPost p J hs K)) =
-      (p.casesOf g).map fun Ks => Ks.map (p.knowLam D S qs J hs) := by
-    simp only [casesPre, List.map_map]
-    refine List.map_congr_left fun Ks _ => ?_
-    simp only [Function.comp_apply, List.map_map]
-    refine List.map_congr_left fun K _ => ?_
-    simp only [Function.comp_apply, knowPost_eq, lamInM_eq, Paths.knowLam]
+    lamStepM p (Paths.idx p D qs) p.norm D S qs hs (J, Paths.idx p D qs J) g cs (Thunk.mk fun _ => casesPre p hs g) =
+      (lamStep p D S qs hs J g cs, Paths.idx p D qs (lamStep p D S qs hs J g cs)) := by
   unfold lamStepM lamStep
-  simp only [Thunk.get, hk, Paths.normCall]
+  simp only [callIdx_guards, Thunk.get, casesPre, List.map_map, Function.comp_def, List.any_map, List.all_map,
+    knowPost_eq, lamInM_eq, Paths.knowLam, callIdx_lamApps D qs J _ _ (LitO.over_of _),
+    callIdx_lamBy p D S qs J (LitO.over_of _), Paths.normCall]
+  split
+  · rfl
+  · split
+    · next h => rw [List.isEmpty_iff.mp h]; rfl
+    · rfl
 
 /-- `lamIter`, where the calls `gs` come with the cases of their guards. -/
-def lamIterM (p : Paths) (nm : SmtTerm → SmtTerm) (D : List Data) (S : List Sig) (qs : List LamCode)
-    (hs : List SmtTerm)
+def lamIterM (p : Paths) (mk : List (SmtTerm × SmtTerm) → CallIdx) (nm : SmtTerm → SmtTerm) (D : List Data)
+    (S : List Sig) (qs : List LamCode) (hs : List SmtTerm)
     (gs : List (SmtTerm × List SmtTerm ×
       Thunk (List (List (List (SmtTerm × Bool) × List (SmtTerm × Bool)))))) :
-    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
-  | 0, J => J
+    Nat → List (SmtTerm × SmtTerm) × CallIdx → List (SmtTerm × SmtTerm)
+  | 0, J => J.1
   | n + 1, J =>
-    let J' := gs.foldl (fun J g => lamStepM p nm D S qs hs J g.1 g.2.1 g.2.2) J
-    if J'.length = J.length then J else lamIterM p nm D S qs hs gs n J'
+    let J' := gs.foldl (fun J g => lamStepM p mk nm D S qs hs J g.1 g.2.1 g.2.2) J
+    if J'.1.length = J.1.length then J.1 else lamIterM p mk nm D S qs hs gs n J'
 
 theorem lamIterM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     (hs : List SmtTerm) (gs : List (SmtTerm × List SmtTerm)) :
     ∀ (n : Nat) (J : List (SmtTerm × SmtTerm)),
-      lamIterM p p.norm D S qs hs (gs.map fun g => (g.1, g.2, Thunk.mk fun _ => casesPre p hs g.1)) n J =
+      lamIterM p (Paths.idx p D qs) p.norm D S qs hs
+          (gs.map fun g => (g.1, g.2, Thunk.mk fun _ => casesPre p hs g.1)) n (J, Paths.idx p D qs J) =
         lamIter p D S qs hs gs n J
   | 0, _ => rfl
   | n + 1, J => by
+    have h : ∀ (gs : List (SmtTerm × List SmtTerm)) (J : List (SmtTerm × SmtTerm)),
+        gs.foldl (fun J g => lamStepM p (Paths.idx p D qs) p.norm D S qs hs J g.1 g.2
+          (Thunk.mk fun _ => casesPre p hs g.1)) (J, Paths.idx p D qs J) =
+        (gs.foldl (fun J g => lamStep p D S qs hs J g.1 g.2) J,
+          Paths.idx p D qs (gs.foldl (fun J g => lamStep p D S qs hs J g.1 g.2) J)) := by
+      intro gs
+      induction gs with
+      | nil => exact fun _ => rfl
+      | cons g gs ih => intro J; rw [List.foldl_cons, lamStepM_eq, ih]; rfl
     unfold lamIterM lamIter
-    simp only [List.foldl_map, lamStepM_eq, lamIterM_eq p D S qs hs gs n]
+    simp only [List.foldl_map, h, lamIterM_eq p D S qs hs gs n]
 
-/-- `lamCalls`, which reads the definitions once, and collects what the cases of a guard make known
+/-- The pairs `J`, where equal terms are one object. -/
+def shareP (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let m := memoOf id (J.map Prod.fst ++ J.map Prod.snd)
+  J.map fun j => (memoGet id m j.1, memoGet id m j.2)
+
+theorem shareP_eq (J : List (SmtTerm × SmtTerm)) : shareP J = J := by
+  simp [shareP, memoGet_eq]
+
+/-- `lamCalls`, which reads the definitions and the bodies of the calls once, and collects what the cases of a guard make known
 whatever the calls once. -/
 def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
@@ -293,16 +337,22 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
     let nm := byTab nm0 tab
     let ds := boolDefs p
     let eqs := defEqsOf p nm hs
-    lamIterM p nm D S (((qs.filter (lamCodeB D S)).map (LamCode.norm p)).filter (lamCodeB D S)) hs
+    let J := shareP (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm)))
+    let es := eqBodies p.eqs
+    let bs := baseWalks p
+    let ws := memoOf (bodyWalk es) (J.map Prod.snd)
+    let qs := ((qs.filter (lamCodeB D S)).map (LamCode.norm p)).filter (lamCodeB D S)
+    let mk := fun J => callIdx D qs bs (memoGet (bodyWalk es) ws) J
+    lamIterM p mk nm D S qs hs
       (gs.map fun g => (g.1, g.2, Thunk.mk fun _ =>
         (p.casesOf g.1).map fun Ks => Ks.map (knowPre ds nm eqs)))
-      gs.length (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm)))
+      gs.length (J, mk J)
 
 @[csimp] theorem lamCalls_eq_once : @lamCalls = @lamCallsOnce := by
   funext r p D S qs J
   have hn : (fun t => flatT (normT p.binds 8 t)) = p.norm := rfl
   unfold lamCalls lamCallsOnce
-  simp only [hn, byTab_tabOf]
+  simp only [hn, byTab_tabOf, memoGet_eq, shareP_eq]
   split
   · rfl
   · exact (lamIterM_eq p D S _ _ _ _ _).symm

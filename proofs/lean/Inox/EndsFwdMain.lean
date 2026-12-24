@@ -351,7 +351,7 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | selApp sl he hk ihe => intro hcl; subst hcl; exact ⟨C.selApp sl he (ihe rfl).1, by intro _ _ h; cases h⟩
   | isCtor c he ihe => intro hcl; subst hcl; exact ⟨C.isCtor c he (ihe rfl).1, by intro _ _ h; cases h⟩
   | isCtorApp c he ihe => intro hcl; subst hcl; exact ⟨C.isCtorApp c he (ihe rfl).1, by intro _ _ h; cases h⟩
-  | callPoly hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.callPoly hf hts hnb (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩
+  | callPoly hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.callPolyE hf hts hnb (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩
   | callAt hf ha hnb hcl iha => intro hc; subst hc; exact ⟨C.callAt hf ha hnb (hcl rfl) (iha rfl).1, by intro _ _ h; cases h⟩
   | app hub hcl hf ha ihf iha => intro hc; subst hc; exact ⟨C.app (hcl rfl) hf ha (ihf rfl).1 (iha rfl).1, by intro _ _ h; cases h⟩
   | uninterp hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.uninterp hf hts (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩

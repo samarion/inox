@@ -281,6 +281,11 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
     intro v v' hr hv _
     rw [← erase_enc, he] at hv
     exact pure_back hB hSo hC hW h [] [] hr hv
+  | @inst t k h hc he hPc _ =>
+    rw [resolve_closed hO _ _ hc]
+    intro v v' hr hv _
+    rw [← erase_enc, he] at hv
+    exact inst_back hB hSo hC hW hPc h [] [] hr hv
   | @bag i t k _ hk hi ih =>
     rw [hO.resolve]
     simp only [PartsOf] at ho
@@ -557,6 +562,11 @@ theorem argTy_not_fn {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id �
       simp only [erase] at h1
       cases h1 with
       | prim h => cases h
+    | inst h1 _ _ _ _ =>
+      simp only [erase] at h1
+      cases h1 with
+      | pure h => cases h with
+        | prim h => cases h
   simp [foKind] at this
 
 /-- A type of `FnsTy` of a kind of functions is one of functions, where the elements that quantifiers range over

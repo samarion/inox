@@ -434,11 +434,58 @@ theorem infKey_resolveT {tenv : List TypeBinding} : ∀ {t : Ty}, infKey t = tru
   | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [infKey, erase] at h
 
+theorem finTy_erase (t : Ty) : finTy (erase t) = finTy t := by simp only [finTy, erase_erase]
+
+theorem keyT_erase (t : Ty) : keyT (erase t) = keyT t := by
+  simp only [keyT, finTy_erase, infKey_erase]
+
+/-- A key type of `keyT` is so with its type parameters resolved. -/
+theorem keyT_resolveT {tenv : List TypeBinding} : ∀ {t : Ty}, keyT t = true →
+    keyT (resolveT tenv t) = true
+  | .RefinementType x u p, h => by
+    rw [resolveT]; simp only [keyT, finTy, infKey, erase] at h ⊢; exact keyT_resolveT (t := u) h
+  | .IntegerType, h | .RealType, h | .StringType, h | .BVType _ _, h | .BooleanType, h
+  | .UnitType, h | .RoundingModeType, h => by unfold resolveT; exact h
+  | .CharType, h | .FPType _ _, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [keyT, finTy, infKey, erase] at h
+
+/-- A key type of `finTy` erases to the same type with its type parameters resolved. -/
+theorem erase_resolveT_finTy {tenv : List TypeBinding} : ∀ {t : Ty}, finTy t = true →
+    erase (resolveT tenv t) = erase t
+  | .RefinementType x u p, h => by
+    rw [resolveT]; simp only [finTy, erase] at h ⊢; exact erase_resolveT_finTy (t := u) h
+  | .BooleanType, _ | .UnitType, _ | .RoundingModeType, _ => by unfold resolveT; rfl
+  | .IntegerType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .CharType, h | .FPType _ _, h
+  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [finTy, erase] at h
+
+/-- The key type of a map stays of `keyOkS` with its type parameters resolved. -/
+theorem keyOkS_resolveT {tenv : List TypeBinding} {K : Shape} {t : Ty} (h : keyOkS K t = true) :
+    keyOkS K (resolveT tenv t) = true := by
+  cases hf : finShape K with
+  | none =>
+    simp only [keyOkS, hf] at h ⊢; exact infKey_resolveT h
+  | some u =>
+    have hft : finTy t = true := by
+      simp only [keyOkS, hf] at h; unfold finTy; revert h; cases u <;> cases erase t <;> simp
+    rw [keyOkS_congr (erase_resolveT_finTy hft)]; exact h
+
+/-- The keys of a map of a key type of `keyT` are of the shape of their erased type. -/
+theorem keysOk_shapeT {kt : Ty} (h : keyT kt = true) : KeysOk (shapeT (erase kt)) kt := by
+  unfold KeysOk keyOkS infKey
+  unfold keyT finTy infKey at h
+  revert h
+  cases erase kt <;> simp [shapeT, finShape]
+
 variable (E : Bool → Id → Bool)
 
 mutual
 /-- Whether values of the type are compared: it holds no function and no proposition, the keys of
-its maps are of a type of `infKey`, and its sorts are of `E b`. With `b`, those are the sorts whose values hold no function either in the
+its maps are of a type of `keyT`, and its sorts are of `E b`. With `b`, those are the sorts whose values hold no function either in the
 representations of quotients, as the elements of bags and the type arguments of sorts don't. -/
 def cmpT (b : Bool) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
@@ -446,7 +493,7 @@ def cmpT (b : Bool) : Ty → Bool
   | .TupleType ts => cmpA b ts
   | .SetType u => cmpT b u
   | .BagType u => cmpT true u
-  | .MapType u w => cmpT b u && cmpT b w && infKey u
+  | .MapType u w => cmpT b u && cmpT b w && keyT u
   | .ADTType s ts => E b s && cmpA true ts
   | .RefinementType _ u _ => cmpT b u
   | .SigmaType ps u => cmpP b ps && cmpT b u
@@ -483,7 +530,7 @@ theorem cmpT_erase : ∀ {t : Ty} {b : Bool}, cmpT E b t = true → cmpT E b (er
   | .BagType u, b, h => by simp only [cmpT, erase] at h ⊢; exact cmpT_erase h
   | .MapType u w, b, h => by
     simp only [cmpT, erase, Bool.and_eq_true] at h ⊢
-    exact ⟨⟨cmpT_erase h.1.1, cmpT_erase h.1.2⟩, by rw [infKey_erase]; exact h.2⟩
+    exact ⟨⟨cmpT_erase h.1.1, cmpT_erase h.1.2⟩, by rw [keyT_erase]; exact h.2⟩
   | .ADTType s ts, b, h => by
     simp only [cmpT, erase, Bool.and_eq_true] at h ⊢; exact ⟨h.1, cmpA_erase h.2⟩
   | .RefinementType _ u _, b, h => by simp only [cmpT, erase] at h ⊢; exact cmpT_erase h
@@ -570,7 +617,7 @@ theorem cmpT_bind : ∀ {t : Ty} {b : Bool}, cmpT E b t = true →
   | .BagType u, b, h => by rw [resolveT]; simp only [cmpT, erase] at h ⊢; exact cmpT_bind h
   | .MapType u w, b, h => by
     rw [resolveT]; simp only [cmpT, erase, Bool.and_eq_true] at h ⊢
-    exact ⟨⟨cmpT_bind h.1.1, cmpT_bind h.1.2⟩, by rw [infKey_erase]; exact infKey_resolveT h.2⟩
+    exact ⟨⟨cmpT_bind h.1.1, cmpT_bind h.1.2⟩, by rw [keyT_erase]; exact keyT_resolveT h.2⟩
   | .ADTType s ts, b, h => by
     rw [resolveT]; simp only [cmpT, erase, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, cmpA_bind h.2⟩
@@ -799,7 +846,7 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     exact .map (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)) hc.1.1)
       (fun x v m => ih2 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_val m) hk)) hc.1.2)
       (ih3 (Nat.le_of_lt (Nat.lt_of_lt_of_le size_map_default hk)) hc.1.2)
-      (by rw [← infKey_erase, hku]; exact hc.2)
+      (by subst hku; exact keysOk_shapeT (by rw [← keyT_erase]; exact hc.2))
   | @adt s c tps ts vs hs hf hl _ ht ih =>
     intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc

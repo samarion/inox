@@ -361,10 +361,20 @@ def unintTParams (C : Coverage) (f : Id) : Option (List Id) :=
       | none => none
     else none
 
+/-- Whether the body of the function `f` of the coverage has a lambda whose parameters mention the type
+parameters of `f`. Where the input compares functions, such a function isn't `polyPlain`: its lambdas are then
+checked at the elements that its instances pin its type parameters to (`lamTyOk`). -/
+def polyLamTP (C : Coverage) (f : Id) : Bool :=
+  match C.defs.lookup f with
+  | some (xs, _, body, _) =>
+    anyE (fun e => match e with | .Lambda qs _ => mentionsInP xs qs | _ => false) (fun _ => false) body
+  | none => false
+
 /-- Whether the types of the elements of the body of a function with type parameters don't mention
-them: its body then resolves the same types at any type arguments. -/
+them: its body then resolves the same types at any type arguments. Where the input compares functions, a
+function with a lambda whose parameters mention its type parameters (`polyLamTP`) isn't plain. -/
 def polyPlain (C : Coverage) (f : Id) : Bool :=
-  match polyOf C f with
+  (C.sig.cmpArgs.isEmpty || !polyLamTP C f) && match polyOf C f with
   | some xs => match tparamElems C xs with
     | some js => match entryAt C.scopes f js with
       | some c => c.types.all fun p => !mentionsIn xs p.2
@@ -837,18 +847,34 @@ def argKindsOk (C : Coverage) : List Kind → Bool
   | k :: ks => argKindOk C k && argKindsOk C ks
 end
 
+/-- What the encodings of a lambda whose kinds mention the type parameters `xs` ask of the types `ts` of its
+parameters and their kinds `ks`, where the input compares functions: `xs` isn't empty, the types have their type
+parameters among `xs`, bags of elements of the coverage where they mention `xs`, the type arguments that the
+signature gives their sorts, and the kinds `ks`. At an instance or a closure, the parameters are then of the
+types that the substitution makes of `ts`, whose kinds are those that `instSub` makes of `ks`, so that where
+these are compared, `fitBase` gives them `ArgTy` from their kinds, at the elements past the coverage that the
+type parameters are bound to (the pins of `lamTe` and `instTe`). -/
+def lamArgsOk (C : Coverage) (xs : List Id) (ts : List Ty) (ks : List Kind) : Bool :=
+  !xs.isEmpty && tpsInL xs ts && bagsInL C xs ts && paramTysOk C.sig ts &&
+    match pkindsIn C [] [] ts with
+    | some l => kindsEq l ks
+    | none => false
+
 /-- What the kinds of the parameters of the lambdas in a function with the type parameters `xs` are to their
 types `ts`: they don't mention `xs`, and where the input compares functions of these kinds, they are the
 kinds of the types, which are closed and of `ArgTy`. The closures of every instance of the function then have
-the kinds and the types of the parameters of the lambda. -/
-def lamTyOk (C : Coverage) (xs : List Id) (ts : List Ty) (ks : List Kind) : Bool :=
+the kinds and the types of the parameters of the lambda. Where `rel`, the function's instances pin its type
+parameters (`instTe`), and the parameters may instead be of `lamArgsOk`. -/
+def lamTyOk (C : Coverage) (xs : List Id) (rel : Bool) (ts : List Ty) (ks : List Kind) : Bool :=
   fixedKs C xs ks && (!C.sig.sig.cmpArgs ks || (closedTys ts &&
     (match pkindsIn C [] [] ts with
       | some l => kindsEq l ks
-      | none => false) && paramTysOk C.sig ts && argKindsOk C ks))
+      | none => false) && paramTysOk C.sig ts && argKindsOk C ks)) ||
+    rel && lamArgsOk C xs ts ks
 
 /-- The signature of the coverage, where lambdas are checked with `lamTyOk` at the elements `Te`. -/
-def lamSig (C : Coverage) (xs : List Id) (Te : Types) : CSig := { C.sig with lam := some (Te, lamTyOk C xs) }
+def lamSig (C : Coverage) (xs : List Id) (rel : Bool) (Te : Types) : CSig :=
+  { C.sig with lam := some (Te, lamTyOk C xs rel) }
 
 /-- A function of the coverage with type parameters has no entries, or an entry at the elements of its
 type parameters as `polyOk` asks, and its other entries are what `instSub` makes of this one, or, for a
@@ -856,7 +882,10 @@ function of `polyPassed`, entries at first-order elements whose kinds no instanc
 its instances send the elements that are only passed around to those of `passOf`, not to these. Its body has
 no quantifiers, and where the signature compares functions (`cmpArgs`), its lambdas are of `lamTyOk`: the
 kinds of a lambda over its type parameters can become, at an instance, kinds of functions that the input
-compares. -/
+compares. Those whose kinds mention the type parameters are accepted only where the body has elements of the
+type parameters (not `polyPlain`), and the kinds of the compared functions are of `argKindsOk`. Where the input
+compares functions, the types of the elements of the body have the type arguments of their sorts, which those
+of its instances (`argTysAt`) then have too. -/
 def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Bool :=
   d.2.1.isEmpty || (C.sig.funs.all fun e => e.1 != d.1) ||
   match tparamElems C d.2.1, C.defs.lookup d.1 with
@@ -864,11 +893,13 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
     | some (ks, k), some c =>
       xs == d.2.1 && (!anyE isQ (fun _ => false) body &&
         (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body ||
-          encodesCheck C.names (lamSig C xs c.types) c.types (kindOf C.kinds C.sig c)
-            (C.sig.total.contains (d.1, js)) (ps.zip ks) body body' k (C.sig.flat.contains (d.1, js)))) &&
+          encodesCheck C.names (lamSig C xs (!polyPlain C d.1) c.types) c.types (kindOf C.kinds C.sig c)
+            (C.sig.total.contains (d.1, js)) (ps.zip ks) body body' k (C.sig.flat.contains (d.1, js)) &&
+            C.sig.cmpArgs.all (argKindsOk C))) &&
       c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
         okTyC C p.2 && bagsIn C xs p.2) &&
       c.types.all (polyQElem C xs) && genK C xs k && genKs C xs ks &&
+      (C.sig.cmpArgs.isEmpty || c.types.all fun p => paramTyOk C.sig p.2) &&
       C.sig.funs.all fun e => e.1 != d.1 || (e.2.1.length == xs.length && e.2.1.all (· < top C) &&
         ((match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
           | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
@@ -909,6 +940,12 @@ def polyOk (C : Coverage) : Bool :=
     C.sig.pctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     fixedAll C C.sig.paramKind && C.defs.all (polyFnOk C) && elemsOk C.plain
 
+/-- Whether the instances of `f` at the type arguments `tps` may pin its type parameters to them (`instTe`):
+where the input compares functions and the body of `f` has elements of its type parameters, the type
+arguments have the type arguments of their sorts. -/
+def argTysAt (C : Coverage) (f : Id) (tps : List Ty) : Bool :=
+  C.sig.cmpArgs.isEmpty || polyPlain C f || tps.all (paramTyOk C.sig)
+
 /-- Whether the entry `e` of the coverage at type arguments, such as types of functions, is the one of a function
 with type parameters that its entry at the elements of these gives there (`polyAt`, `atOk_sound`), of kinds
 that no instance of a function changes. The entries of the bodies of functions with type parameters at type
@@ -918,8 +955,9 @@ def atOk (C : Coverage) (e : Id × List Ty × List Kind × Kind) : Bool :=
   | some xs => match tparamElems C xs with
     | some js => match C.sig.sig.funs e.1 js with
       | some (ks, k) => e.2.1.length == xs.length &&
-          (polyPlain C e.1 || !freeTPs e.2.1 && tysEq (erase_all e.2.1) e.2.1 &&
+          ((polyPlain C e.1 || !freeTPs e.2.1 && tysEq (erase_all e.2.1) e.2.1 &&
             ((erase_all e.2.1).all (okTyC C) || polyPassed C e.1 && e.2.1.all (noBag C.names))) &&
+            argTysAt C e.1 e.2.1) &&
           (match instKindsC C xs (erase_all e.2.1) (k :: ks) with
             | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
             | none => false) && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)
@@ -954,10 +992,12 @@ noncomputable def polyQOk (C : Coverage) (f : Id) (is : List Nat) : Bool :=
     | none => true
   | none => true
 
-/-- The entry of a function with type parameters at the elements `is`, where the coverage has none. -/
+/-- The entry of a function with type parameters at the elements `is`, where the coverage has none, and where
+the types of the elements may pin its type parameters (`argTysAt`). -/
 noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
   if polyOk C && (okArgs C (is.map (elemsAt C)) || polyPassed C f && (is.map (elemsAt C)).all (noBag C.names)) &&
-      (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone && polyQOk C f is
+      (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone && polyQOk C f is &&
+      argTysAt C f (is.map (elemsAt C))
   then polyEntry C f (is.map (elemsAt C))
   else none
 
@@ -991,7 +1031,8 @@ type arguments if the types of the elements of its body don't mention its type p
 (`polyPlain`), and at erased ones of `okTy` without type parameters otherwise. -/
 noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List Kind × Kind) :=
   if polyOk C && (polyPlain C f || (!freeTPs tps && okArgs C (erase_all tps) && tysEq (erase_all tps) tps) ||
-      polyPassed C f && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)) then
+      polyPassed C f && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)) &&
+      argTysAt C f tps then
     polyEntry C f (erase_all tps)
   else none
 
@@ -2142,21 +2183,21 @@ end
 coverage, encoded, that the encoding keeps (`noBag`): the encoder then gives the elements of their bags that
 type (`Fit.dropTy`). -/
 def dropElemsCheck (C : Coverage) : Bool :=
-  C.sig.dropTys.all fun T => noBag C.names T && tyEq (encTy C.names T) T &&
-    C.elems.any fun p => tyEq p.2 T && C.sig.sig.foElem p.1
+  C.sig.dropTys.all fun T =>
+    C.elems.any fun p => tyEq (encTy C.names p.2) T && noBag C.names p.2 && C.sig.sig.foElem p.1
 
 theorem dropTy_of (hel : elemsOk C.plain = true) (hd : dropElemsCheck C = true) {t : Ty}
-    (h : C.sig.sig.dropTys (encTy C.names (erase t)) = true) : elemsAt C (bagOf C (erase t)) = erase t := by
+    (h : C.sig.sig.dropTys (encTy C.names (erase t)) = true) (hn : noBag C.names (erase t) = true) :
+    elemsAt C (bagOf C (erase t)) = erase t := by
   change C.sig.dropTys.any (tyEq _) = true at h
   obtain ⟨T, hm, he⟩ := List.any_eq_true.1 h
   have he := tyEq_eq he
   have hT := List.all_eq_true.1 hd T hm
-  simp only [Bool.and_eq_true] at hT
-  obtain ⟨⟨hn, hs⟩, hc⟩ := hT
-  have hself := encTy_self_of_noBag C.names (erase t) (he ▸ hn)
-  rw [hself] at he
-  subst he
-  exact elemsAt_bagOf_in hel hc
+  obtain ⟨p, hp, hc⟩ := List.any_eq_true.1 hT
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨he', hn'⟩, hf⟩ := hc
+  have e : p.2 = erase t := Inox.Encoded.encTy_inj hn' hn ((tyEq_eq he').trans he.symm)
+  exact elemsAt_bagOf_in hel (List.any_eq_true.2 ⟨p, hp, by rw [e]; simp only [Inox.Input.tyEq, Inox.tyBeq_refl, hf, Bool.and_self]⟩)
 
 /-! ## Compared functions -/
 
@@ -2435,6 +2476,7 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
     exact .elem (hTe _ _ h) (by simp only [sigOf, quantOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => exact .pure h hc he
+  | inst h hc he hPc hw => exact .inst h hc he hPc hw
   | bag _ hk h ih => exact .bag ih (hB _ _ _ h hk) (hTe _ _ h)
   | set _ hk hn ih => exact .set ih (fo_sigOf hk) hn
   | map _ _ hk hn hm ih iv => exact .map ih iv (fo_sigOf hk) hn hm
@@ -2865,7 +2907,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       ctor := ?_
       inv := ?_
       sel := ?_
-      call := hcall
+      call := fun g tps nm itps ts u h1 h2 => (hcall g tps nm itps ts u h1 h2).imp id .inl
       ucall := hucall
       bagOp := fun t hok => teOf_eq hel (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
       bagLit := fun base hok => ?_
@@ -2878,7 +2920,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       drop := fun _ h => h
       dropTys := fun _ h => h
       lam := fun _ _ => trivial
-      dropTy := fun t _ _ h => teOf_eq hel (dropTy_of hel hdr h) }
+      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn) }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs

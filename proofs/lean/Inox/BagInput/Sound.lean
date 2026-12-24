@@ -738,16 +738,18 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       (elems O R0.program Re.program C.names (elemTy C.elems) C.sig.sig (elemKindAt C.sig))
       (fun _ => veq O R0.program) (elemTy C.elems) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
-  rw [hnames] at hI hR hQ ⊢
-  obtain ⟨hN, hP, hS, hE, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   simp only [programsCheck, Bool.and_eq_true] at hpr
-  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hpr
+  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk⟩ := hpr
+  have hCK : CountsKept C.names R0.program Re.program := fun _ _ ht => by
+    unfold sameCount; exact Inox.Encoded.countsCheck_keys hcnt ht
+  rw [hnames] at hI hR hQ hCK ⊢
+  obtain ⟨hN, hP, hS, hE, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
   exact base_exists (κ := elemKindAt C.sig) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hE h12 hSo hC (quotFo_of hfo) hQ.stages
+    hO hTW hN hP hS hW hoT hoW hE h12 hCK hSo hC (quotFo_of hfo) hQ.stages
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => mergeIn_of hm hi.merges _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))
@@ -774,7 +776,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       rw [Bool.and_eq_true] at h
       exact ⟨hnames ▸ elemOfCheck_sound _ h.1, fun he => by simpa [he] using h.2⟩)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
-    (by rw [← hnames]; exact drop_of_added hm hi)
+    (by rw [← hnames]; exact drop_of_added hm hi) (by rw [← hnames]; exact dropKey_of hdk)
 
 /-- How the elements of bags of a coverage relate to those of the encoded input (`base_exists`). -/
 def relOf (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Nat → Value → Value → Prop :=
@@ -843,7 +845,7 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, hcs⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
   have hf : funsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [programsCheck, Bool.and_eq_true] at hsig
-    exact hsig.2
+    exact hsig.2.1
   have hFs : C.FunsDefs O R0.program Re.program (elemTy C.elems) := funsDefs_of (C := C.plain) hO (elemTy_erase (C := C.plain) hel) hf
   have hT := elems_res (C := C.plain) hO hel
   have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hQ hb hsig hi

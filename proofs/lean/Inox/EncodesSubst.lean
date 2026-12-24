@@ -188,6 +188,9 @@ structure Fits (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) 
   pctors : ∀ c s fs, S.pctors c = some (s, fs) → ∀ p ∈ fs, σ.kind p.2 = p.2
   paramKind : σ.kind S.paramKind = S.paramKind
   mergeTys : ∀ (T0 : Nat → Ty) tps, S.mergeTys (fun i => T0 (σ.bag i)) tps → S.mergeTys T0 tps
+  /-- The calls of `Sig.erased` are at kinds without functions (`Encodes.callPoly`): the substitution
+  keeps these where the signature has such calls. -/
+  noFn : ∀ f, S.erased f = true → ∀ k, NoFn S k → NoFn S (σ.kind k)
 
 /-- What a signature has to keep of a substitution for the encodings of lambdas: what the kinds of their
 parameters are to the types (`Sig.lamTys`), and where it compares the functions of these kinds, the types of
@@ -294,6 +297,7 @@ theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (�
   | elem h hq' hk => exact .elem (hte _ _ h) (hq _ _ h hq') (hbag _ _ _ h hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => rw [KSub.kind_pureKind, hpk]; exact .pure h hc he
+  | inst h hc he hPc hw => exact .inst (by simpa using h.ksub hpk) hc he hPc hw
   | bag _ hk hT ih => rw [KSub.kind_bag]; exact .bag ih (hbag _ _ _ hT hk) (hte _ _ hT)
   | set _ hk hn ih => rw [KSub.kind_set]; exact .set ih (hfo _ hk) hn
   | map _ _ hk hn hm ih iv => rw [KSub.kind_map]; exact .map ih iv (hfo _ hk) hn hm
@@ -585,8 +589,12 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
   case callPoly _ _ _ f is tps ks k es es' hf hts hnb hu hcl _ iha =>
     have := iha (by qs) hΓ
     rw [KSub.kind_tuple] at this
-    exact .callPoly (is := is.map σ.bag) (hσ.funs _ _ _ _ _ hts hf) (hts.subst hσ) hnb
-      (fun h => by simp only [Bool.and_eq_true] at h; exact (hb h.2).flat _ _ (hu h.1)) (fun h => hσ.total _ _ _ hts (hcl h)) this
+    have hts' : ElemTys Te is tps ∨ ElemTys Te is (erase_all tps) := hts.imp id fun h => h.2.1
+    obtain ⟨tps0, hts0⟩ : ∃ tps0, ElemTys Te is tps0 := hts'.elim (⟨_, ·⟩) (⟨_, ·⟩)
+    exact .callPoly (is := is.map σ.bag) (hσ.funs _ _ _ _ _ hts0 hf)
+      (hts.imp (·.subst hσ) fun h => ⟨h.1, h.2.1.subst hσ, hσ.noFn f h.1 k h.2.2⟩) hnb
+      (fun h => by simp only [Bool.and_eq_true] at h; exact (hb h.2).flat _ _ (hu h.1))
+      (fun h => hσ.total _ _ _ hts0 (hcl h)) this
   case callAt _ _ f tps ks k es es' hf _ hnb hcl iha =>
     have := iha (by qs) hΓ
     rw [KSub.kind_tuple] at this

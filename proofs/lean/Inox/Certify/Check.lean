@@ -520,6 +520,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   if !genericB R then none else
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
+  (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls R r ((Link.choose certificate checked R r).withQueryInsts R) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
@@ -549,15 +550,14 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
-and of the input. -/
+and of the input. The arms of the input alone come first: they need no proof to be read. -/
 def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option String :=
-  match accept certificate with
-  | .ok checked =>
-    -- the arm of quotients first: the others can't apply where the query has some
-    quotientWhy certificate checked <|>
-      (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      inputWhy certificate
-  | .error _ => inputWhy certificate
+  inputWhy certificate <|> match accept certificate with
+    | .ok checked =>
+      -- the arm of quotients first: the others can't apply where the query has some
+      quotientWhy certificate checked <|>
+        (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
+    | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the
 certificate. -/

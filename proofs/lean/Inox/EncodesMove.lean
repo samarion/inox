@@ -108,6 +108,7 @@ theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {t : Ty} {
   | elem h hq hk => exact .elem h (hX.quantQ _ hq) (hX.bag _ _ hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => exact .pure h hc he
+  | inst h hc he hPc hw => exact .inst h hc he hPc hw
   | bag _ hk hT ih => exact .bag ih (hX.bag _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hk.move hX) hn
   | map _ _ hk hn hm ih iv => exact .map ih iv (hk.move hX) hn hm
@@ -230,7 +231,10 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {cl : Bo
   case adtApp => apply Encodes.adtApp <;> mv
   case selApp => apply Encodes.selApp <;> mv
   case isCtorApp => apply Encodes.isCtorApp <;> mv
-  case callPoly => apply Encodes.callPoly <;> mv
+  case callPoly _ _ _ _ _ _ _ _ _ _ _ hts _ _ _ _ _ =>
+    apply Encodes.callPoly <;> try mv
+    exact hts.imp id fun h => ⟨h.1, h.2.1, NoFn.congr (S := S) (S' := S.withElems ek fa ta qt fu fl tot fe un lt et) rfl rfl
+      (fun i hi => Sig.Extends.fo ‹_› i hi) h.2.2⟩
   case callAt => apply Encodes.callAt <;> mv
   case mapMerge => apply Encodes.mapMerge <;> mv
   case mapMergeOp => apply Encodes.mapMergeOp <;> mv

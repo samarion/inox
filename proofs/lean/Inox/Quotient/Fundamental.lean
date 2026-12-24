@@ -740,9 +740,9 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
   | bagInter _ _ iha ihb => exact lf rfl (val_bagInter hO hL (iha he).1 (ihb he).1)
   | bagUnion _ _ iha ihb => exact lf rfl (val_bagUnion hO hL (iha he).1 (ihb he).1)
   | bagDiff _ _ iha ihb => exact lf rfl (val_bagDiff hO hL (iha he).1 (ihb he).1)
-  | mapLit _ _ _ ihk ihv ihd =>
+  | mapLit _ _ _ hk ihk ihv ihd =>
     exact lf rfl (val_mapLit hO hL (fun k v m => (ihk k v m he).1) (fun k v m => (ihv k v m he).1)
-      (ihd he).1)
+      (ihd he).1 hk (by show (tag O tys' [_]).all _ = true; rw [← hD.tag ht]; exact hk))
   | mapGet _ _ iha ihb => exact lf rfl (val_mapGet hO hL (iha he).1 (ihb he).1)
   | mapPut _ _ _ iha ihb ihc => exact lf rfl (val_mapPut hO hL (iha he).1 (ihb he).1 (ihc he).1)
   | mapMerge _ _ _ iha ihb ihc =>

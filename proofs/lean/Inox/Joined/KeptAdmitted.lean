@@ -43,6 +43,11 @@ theorem admitted_of_checked {O : Oracle} {P : Program} (hCh : O.AdmitsChecked P)
   unfold admitted
   simp [h, hCh _ _ h]
 
+/-- `admitted_of_checked`, as `AdmitsChecked`. -/
+theorem _root_.Inox.Semantics.Oracle.AdmitsChecked.joined {O : Oracle} {P : Program}
+    (hCh : O.AdmitsChecked P) : AdmitsChecked O P :=
+  admitted_of_checked hCh
+
 section
 variable {O : Oracle} {P : Program}
 
@@ -55,28 +60,26 @@ theorem tcva_admissible_of_admitted {T : Ty} {v : Value} (h : TCV O P T v) :
     TCVA (.admissible O P) P T v :=
   tcva_mono (AsksAdmissible.out (A := .admitted O P)) h
 
-/-- The closures that evaluation makes are admitted where they are admissible, if the oracle admits
-each closure that type checks. -/
-theorem lamsOk_admitted_of (hA : AdmitsChecked O P) {GT : List (Callee × List Ty × List Ty × Ty)}
+/-- The closures that evaluation makes are admitted or opaque where they are admissible, if the oracle
+admits each admissible closure or marks it opaque. -/
+theorem lamsOk_admitted_of (hA : AdmitsOrOpaque O P) {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ : List (Id × Ty)} {e : Expr} (h : LamsOk (.admissible O P) P GT σ Γ e) :
     LamsOk (.admitted O P) P GT σ Γ e :=
   fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    let ⟨hd, hB⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
-      tcva_admissible_of_admitted (hv x T a hx ha)
-    ⟨.inr (hd.resolve_left admissible_not_all), .inl (hA _ _ _ _ (CloAsk.admissible hB))⟩
+    hA.cloAsk (CloAsk.admissible (h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+      tcva_admissible_of_admitted (hv x T a hx ha)))
 
 /-- `lamsOk_admitted_of`, at a root. -/
-theorem lamsAt_admitted_of (hA : AdmitsChecked O P) {GT : List (Callee × List Ty × List Ty × Ty)}
+theorem lamsAt_admitted_of (hA : AdmitsOrOpaque O P) {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsAt (.admissible O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e :=
   fun Δ ps b hm U hb hag vs hbd hv hR =>
-    let ⟨hd, hB⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
-      tcva_admissible_of_admitted (hv x T a hx ha)) hR
-    ⟨.inr (hd.resolve_left admissible_not_all), .inl (hA _ _ _ _ (CloAsk.admissible hB))⟩
+    hA.cloAsk (CloAsk.admissible (h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+      tcva_admissible_of_admitted (hv x T a hx ha)) hR))
 
 /-- Evaluation makes admitted closures where it makes admissible ones, if the oracle admits each
 closure that type checks. -/
-theorem evalAdmits_admitted_of (hA : AdmitsChecked O P) (h : EvalAdmits (.admissible O P) P) :
+theorem evalAdmits_admitted_of (hA : AdmitsOrOpaque O P) (h : EvalAdmits (.admissible O P) P) :
     EvalAdmits (.admitted O P) P where
   apply hGT hb hbd hv hag hA' := lamsAt_admitted_of hA (h.apply hGT hb hbd
     (fun x T a hx ha => tcva_admissible_of_admitted (hv x T a hx ha)) hag
@@ -103,15 +106,15 @@ theorem keepsAdmitted_of {O : Oracle} (hO : O.Sound) {P : Program} (hD : Distinc
     colls := hC hO.toSoundRest
     collsWith := fun _ => hC (Oracle.soundRest_withAnswers hO.toSoundRest _) }
 
-/-- `keepsAdmitted_of`, for an oracle that answers as determined and admits each closure that type
-checks. -/
+/-- `keepsAdmitted_of`, for an oracle that answers as determined, admits each admissible closure or
+marks it opaque, and admits and marks equivalent closures alike. -/
 theorem keepsAdmitted_of_checked {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
-    (hA : AdmitsChecked O P) (hOe : OpaqueEv O P)
+    (hA : AdmitsOrOpaque O P) (hAe : AdmittedEv O P) (hOe : OpaqueEv O P)
     (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
     (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
   have hD : DistinctEv O P := distinctEv_of_respecting hO.toSoundRest hTW.respecting
   keepsAdmitted_of hO hD
-    (admitsCaptured hO.toSoundRest (askChecked_admitted hD hA) (askEv_admitted hD hA.ev hOe)) hA.ev hOe hA.pure
+    (admitsCaptured hO.toSoundRest (askChecked_admitted hD hAe hA) (askEv_admitted hD hAe hOe)) hAe hOe hA.pure
     hC hE
 
 end Inox.Joined

@@ -7,10 +7,12 @@ public import Inox.TypingClass
 public import Inox.Typing
 public import Inox.BagTyping
 public import Inox.SetOps
+public import Inox.MapKeysEq
 public import Inox.SetTyping
 public import Inox.FSound
 public import Inox.FLocal
 public import Inox.FEquivalent
+public import Inox.ErasedEval
 public import Inox.CallPred
 public import Inox.PrimOp
 public import Inox.BagDrop
@@ -224,6 +226,10 @@ structure Sig where
   /-- The equalities of the sorts of `ctors`, such as those of quotients: the function that compares
   their values in both programs. -/
   eqs : Id → Option Id := fun _ => none
+  /-- The functions with type parameters that `Encodes.callPoly` may call at type arguments whose
+  erasures, but not themselves, are of elements: their calls give equivalent values at type
+  arguments and at their erasures (`Base.erasedFns`). -/
+  erased : Id → Bool := fun _ => false
 
 mutual
 /-- Whether a kind has neither functions nor propositions in it, given the sorts `A` that have none
@@ -637,6 +643,10 @@ inductive ArgTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Kind �
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : ArgTy S N Te t k)
       (hr : ArgTy S N Te (.TupleType ts) (.tuple ks)) :
       ArgTy S N Te (.TupleType (t :: ts)) (.tuple (k :: ks))
+  /-- A type built from generic datatypes at type arguments of other kinds (`InstKind`), once
+  erased, where the constructors of the sorts have the fields of `S.pctors`. -/
+  | inst {t : Ty} {k : Kind} (h : S.inst [] (erase t) k) (hc : closedTy t = true) (he : encTy N t = t)
+      (hPc : S.PCtorsOk) (hw : ∀ d, S.sorts N.wbag ≠ some d) : ArgTy S N Te t k
 
 /-- What the parts of values of a kind are of, in a set of kinds `K` whose values the input may
 compare extensionally, given the kinds `F` of functions that it may compare. Bags and maps are
@@ -840,6 +850,11 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Q : Nat → Bool} {
     simp only [erase] at ihr ⊢
     rw [hO.resolve_all]
     exact .tupleCons ih ihr
+  | @inst t k h hc hn hPc hw =>
+    rw [resolve_closed hO _ _ hc]
+    have := ArgTy.inst (S := S) (N := N) (Te := fun i T => T = T0 i) (t := erase t)
+      (by rwa [erase_erase]) (closedTy_erase t hc) (by rw [← erase_enc, hn]) hPc hw
+    exact this
 
 /-- Each environment that relates the types of elements `Te` to types without refinements makes `t`,
 without its refinements, a type of `ArgTy`: what the comparison of functions takes of the types of
@@ -954,6 +969,31 @@ theorem TruthKind.strict {ka : Kind} {a : Expr} {u cl : Bool} (h : TruthKind ka 
   · exact .inl h
   · exact .inr h
   · rcases hu with h | h <;> simp_all
+
+/-- Kinds without functions or propositions, closed under their parts: those at which `Rel` relates
+the values equivalent to those it relates (`rel_ev`). -/
+structure NoFnKinds (S : Sig) (K : Kind → Prop) : Prop where
+  fn : ∀ ks k, ¬ K (.fn ks k)
+  /-- The elements are first-order: the others may be functions. -/
+  elem : ∀ i, K (.elem i) → S.foElem i = true
+  prop : ¬ K .prop
+  tuple : ∀ k ks, K (.tuple (k :: ks)) → K k ∧ K (.tuple ks)
+  adt : ∀ c s fs, S.ctors c = some (s, fs) → K (.adt s) → K (.tuple (fs.map Prod.snd))
+  app : ∀ c s fs ks, S.pctors c = some (s, fs) → K (.app s ks) →
+    K (.tuple ((substFields ks fs).map Prod.snd))
+  map : ∀ k v, K (.map k v) → K k ∧ K v
+  set : ∀ k, K (.set k) → K k
+
+/-- The kind `k` is of a set of `NoFnKinds`. -/
+def NoFn (S : Sig) (k : Kind) : Prop := ∃ K, NoFnKinds S K ∧ K k
+
+/-- `NoFn` reads only the constructors of a signature. -/
+theorem NoFn.congr {S S' : Sig} (hc : S'.ctors = S.ctors) (hp : S'.pctors = S.pctors)
+    (hf : ∀ i, S.foElem i = true → S'.foElem i = true) {k : Kind}
+    (h : NoFn S k) : NoFn S' k :=
+  let ⟨K, hK, hk⟩ := h
+  ⟨K, ⟨hK.fn, fun i h => hf i (hK.elem i h), hK.prop, hK.tuple, fun c s fs h => hK.adt c s fs (hc ▸ h),
+    fun c s fs ks h => hK.app c s fs ks (hp ▸ h), hK.map, hK.set⟩, hk⟩
 
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the types
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
@@ -1155,7 +1195,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.IsConstructor e c) (.IsConstructor e' c) .bool u
   | callPoly {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {f : Id} {is : List Nat} {tps : List Ty}
       {ks : List Kind} {k : Kind} {es es' : List Expr} (hf : S.funs f is = some (ks, k))
-      (hts : ElemTys Te is tps) (hnb : noBags N tps = true) (hu : u = true → S.flat f is = true)
+      (hts : ElemTys Te is tps ∨ S.erased f = true ∧ ElemTys Te is (erase_all tps) ∧ NoFn S k)
+      (hnb : noBags N tps = true) (hu : u = true → S.flat f is = true)
       (hcl : cl = true → S.total f is = true)
       (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple ks) u) :
       Encodes N S Te cl Γ (.FunctionInvocation f tps es) (.FunctionInvocation f (encTys N tps) es') k u
@@ -1630,6 +1671,8 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   onlyWrap : OnlyWrap N P
   equals : HasEquals N eq b1 b2 P
   h12 : b1 ≠ b2
+  /-- The encoded program counts the types as the input does (`map_eq_count`). -/
+  counts : CountsKept N Ps P
   keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i)
   /-- Where no sort has an equality, the input compares the elements with any fuel, which the
   converse of the encoding with the same fuel needs (`Inox/EncodedBack.lean`). -/
@@ -1710,6 +1753,18 @@ theorem RelEnv.nil {O : Oracle} {P : Program} {N : Names} {R : Nat → Value →
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} (vars vars' : List Binding) : RelEnv O P N R E T0 S [] vars vars' :=
   fun _ _ h => by cases h
 
+/-- What a call of a function `f` of `Sig.erased` at type arguments and at their erasures asks: the
+oracle and the relations of the elements and their equalities respect the equivalence of values, and
+the calls of `f` give equivalent values in both programs, under any assignment. -/
+def ErasedFn (O : Oracle) (Ps P : Program) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (S : Sig) (f : Id) : Prop :=
+  O.Respects ∧
+    (∀ i, S.foElem i = true → ∀ a b a' b', R i a b → Inox.Equivalent.EV a a' →
+      Inox.Equivalent.EV b b' → R i a' b') ∧
+    (∀ i, S.foElem i = true → ∀ a b a' b', Inox.Equivalent.EV a a' → Inox.Equivalent.EV b b' →
+      E i a' b' = E i a b) ∧
+    ∀ A, Inox.TypeFree.CallsErased A noGraph O Ps f ∧ Inox.TypeFree.CallsErased A noGraph O P f
+
 /-- What the theorems assume of the programs and of the elements of bags: `BaseCore`, and that the
 types of elements that quantifiers range over have the same values in both programs. -/
 structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -1730,8 +1785,14 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
         O.holds P (.Env tys' (.Binding x v' :: vars')) p'
   /-- The program interprets the function that drops the keys of multiplicity 0 from the encodings of bags at the
   types of `dropTys`, which have no type parameters and no refinements. -/
-  drop : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true → HasDrop N walk d T P ∧ closedTy T = true ∧
-    erase T = T := by intro d h; simp_all
+  drop : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true →
+    HasDrop N walk d (innerOf N d S.dropTys T) T P ∧ closedTy T = true ∧ erase T = T := by intro d h; simp_all
+  /-- Where the function that drops the keys of multiplicity 0 also drops them from the keys of the bags of elements
+  `i`, which are the encoder's bags of elements `A`, the elements `i` are bags of elements whose encoding is `A`. -/
+  dropKey : ∀ d, S.drop = some d → ∀ i, S.foElem i = true → ∀ A, innerOf N d S.dropTys (encTy N (T0 i)) = some (d, A) →
+    ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A := by intro d h; simp_all
+  /-- The functions that the encoding calls at type arguments whose erasures are of elements. -/
+  erasedFns : ∀ f, S.erased f = true → ErasedFn O Ps P R E S f := by intro f h; exact nomatch h
 
 /-- `Base.refined` for the predicates that mention no variable before their own. -/
 theorem Base.refined0 {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -1768,6 +1829,8 @@ structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
   quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
+  /-- The encoded program counts the types as the input does (`map_eq_count`). -/
+  counts : CountsKept N Ps P
 
 theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
@@ -1789,6 +1852,7 @@ theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Valu
   pctorS := h.pctorS
   pctor := h.pctor
   quot := h.quot
+  counts := h.counts
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
     O.WF (.has_type P (.Env [] []) v T0) := hs.wf [] [] T0 v hs.nil
@@ -2029,7 +2093,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {B : Id → B
         have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩
     exact set_eq_up hB.sound (b := nbKind S.flatElem B k = true) ih
       (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ he
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd hkt _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
     have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
@@ -2047,10 +2111,11 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {B : Id → B
           exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩
     have hn : nbKind S.flatElem B (.map kk kv) = true → nbKind S.flatElem B kk = true ∧
       nbKind S.flatElem B kv = true := by simp [nbKind]
-    exact map_eq_up hB.sound (fun _ _ _ _ _ h1 h2 h3 => (ih _ _ _ _ _ h1 h2 h3).weaken
+    exact map_eq_count hB.sound (fun _ _ _ _ _ h1 h2 h3 => (ih _ _ _ _ _ h1 h2 h3).weaken
         fun h => (hn h).1)
       (fun _ _ _ _ _ h1 h2 h3 => (ih _ _ _ _ _ h1 h2 h3).weaken fun h => (hn h).2)
-      ⟨hd, by omega⟩ ⟨he', by omega⟩ (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ he
+      ⟨hd, by omega⟩ ⟨he', by omega⟩ (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _
+      (hB.counts kt kt' hkt.1) he
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>
@@ -2419,6 +2484,294 @@ theorem rel_capture {vars vars' : List Binding} : ∀ (Γ0 : List (Id × Kind)),
 
 end Values
 
+section EquivalentValues
+open Inox.Equivalent
+
+/-! ## Relating equivalent values -/
+
+theorem ev_scalar {v w : Value} (h : EV v w) (hs : scalar v = true) : w = v := by
+  rcases eqv_scalar_or h with rfl | ⟨h1, _⟩
+  · rfl
+  · rw [hs] at h1; cases h1
+
+theorem ev_tuple_inv {vs : List Value} {w : Value} (h : EV (.TupleV vs) w) :
+    ∃ ws, w = .TupleV ws ∧ EVs vs ws := by
+  have := (eqv_iff _ _).1 h; simpa [Equivalent.Inv] using this
+
+theorem ev_adt_inv {c : Id} {tps : List Ty} {vs : List Value} {w : Value}
+    (h : EV (.ADTV c tps vs) w) : ∃ ws, w = .ADTV c tps ws ∧ EVs vs ws := by
+  have := (eqv_iff _ _).1 h; simpa [Equivalent.Inv] using this
+
+theorem ev_set_inv {t : Ty} {xs : List Value} {w : Value} (h : EV (.SetV t xs) w) :
+    ∃ u ys, w = .SetV u ys ∧ erase t = erase u ∧ EVs xs ys := by
+  have := (eqv_iff _ _).1 h; simpa [Equivalent.Inv] using this
+
+theorem ev_bag_inv {t : Ty} {xs : List BagEntry} {w : Value} (h : EV (.BagV t xs) w) :
+    ∃ u ys, w = .BagV u ys ∧ erase t = erase u ∧ EB xs ys := by
+  have := (eqv_iff _ _).1 h; simpa [Equivalent.Inv] using this
+
+theorem ev_map_inv {k t : Ty} {xs : List MapEntry} {d w : Value} (h : EV (.MapV k t xs d) w) :
+    ∃ k2 t2 ys e, w = .MapV k2 t2 ys e ∧ erase k = erase k2 ∧ erase t = erase t2 ∧ EM xs ys ∧
+      EV d e := by
+  have := (eqv_iff _ _).1 h; simpa [Equivalent.Inv] using this
+
+theorem evs_cons_inv {v : Value} {vs ws : List Value} (h : EVs (v :: vs) ws) :
+    ∃ w ws', ws = w :: ws' ∧ EV v w ∧ EVs vs ws' := by
+  cases ws with
+  | nil => simp [EVs] at h
+  | cons w ws => simp only [EVs, values_cons, Bool.and_eq_true] at h; exact ⟨w, ws, rfl, h⟩
+
+theorem evs_nil_inv {ws : List Value} (h : EVs [] ws) : ws = [] := by
+  cases ws with
+  | nil => rfl
+  | cons w ws => simp [EVs] at h
+
+theorem evs_zip {F : Value → Value → Prop} :
+    ∀ {xs ys xs' ys' : List Value}, EVs xs ys → EVs xs' ys' → ∀ {y y'}, (y, y') ∈ ys.zip ys' →
+      (∀ x x', (x, x') ∈ xs.zip xs' → EV x y → EV x' y' → F y y') → F y y'
+  | [], _, _, _, h, _, _, _, hm, _ => by rw [evs_nil_inv h] at hm; simp at hm
+  | _ :: _, _, [], _, _, h', _, _, hm, _ => by rw [evs_nil_inv h'] at hm; simp at hm
+  | x :: xs, ys, x' :: xs', ys', h, h', y, y', hm, hF => by
+    obtain ⟨w, ws, rfl, hw, hws⟩ := evs_cons_inv h
+    obtain ⟨w', ws', rfl, hw', hws'⟩ := evs_cons_inv h'
+    simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩ | hm
+    · exact hF x x' (by simp) hw hw'
+    · exact evs_zip hws hws' hm fun a a' ha => hF a a' (by simp [ha])
+
+theorem em_cons_inv {k v : Value} {xs ys : List MapEntry} (h : EM (.MapEntry k v :: xs) ys) :
+    ∃ l w ys', ys = .MapEntry l w :: ys' ∧ EV k l ∧ EV v w ∧ EM xs ys' := by
+  match ys, h with
+  | [], h => simp [EM] at h
+  | .MapEntry l w :: ys, h =>
+    simp only [EM, map_cons, Bool.and_eq_true] at h; exact ⟨l, w, ys, rfl, h.1.1, h.1.2, h.2⟩
+
+theorem em_nil_inv {ys : List MapEntry} (h : EM [] ys) : ys = [] := by
+  cases ys with
+  | nil => rfl
+  | cons y ys => simp [EM] at h
+
+theorem em_length : ∀ {xs ys : List MapEntry}, EM xs ys → xs.length = ys.length
+  | [], _, h => by rw [em_nil_inv h]
+  | .MapEntry _ _ :: _, _, h => by
+    obtain ⟨_, _, _, rfl, _, _, h⟩ := em_cons_inv h; simp [em_length h]
+
+theorem evs_length {xs ys : List Value} (h : EVs xs ys) : xs.length = ys.length :=
+  values_length h
+
+theorem em_zip {F : Value → Value → Value → Value → Prop} :
+    ∀ {xs ys xs' ys' : List MapEntry}, EM xs ys → EM xs' ys' → ∀ {l w l' w'},
+      (MapEntry.MapEntry l w, MapEntry.MapEntry l' w') ∈ ys.zip ys' →
+      (∀ k v k' v', (MapEntry.MapEntry k v, MapEntry.MapEntry k' v') ∈ xs.zip xs' → EV k l →
+        EV v w → EV k' l' → EV v' w' → F l w l' w') → F l w l' w'
+  | [], _, _, _, h, _, _, _, _, _, hm, _ => by rw [em_nil_inv h] at hm; simp at hm
+  | .MapEntry _ _ :: _, _, [], _, _, h', _, _, _, _, hm, _ => by
+    rw [em_nil_inv h'] at hm; simp at hm
+  | .MapEntry k v :: xs, ys, .MapEntry k' v' :: xs', ys', h, h', l, w, l', w', hm, hF => by
+    obtain ⟨a, b, ws, rfl, ha, hb, hws⟩ := em_cons_inv h
+    obtain ⟨a', b', ws', rfl, ha', hb', hws'⟩ := em_cons_inv h'
+    simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq, MapEntry.MapEntry.injEq] at hm
+    rcases hm with ⟨⟨rfl, rfl⟩, rfl, rfl⟩ | hm
+    · exact hF k v k' v' (by simp) ha hb ha' hb'
+    · exact em_zip hws hws' hm fun a b a' b' hab => hF a b a' b' (by simp [hab])
+
+theorem tyEnc_ev {t t' u u' : Ty} (h : TyEnc N t t') (hu : erase t = erase u)
+    (hu' : erase t' = erase u') : TyEnc N u u' := by
+  unfold TyEnc at *; rw [← hu, ← hu']; exact h
+
+section Trees
+variable {O : Oracle} {P : Program} {N : Names}
+
+theorem treeOf_ev {T : Ty} {t t' : Value} (h : TreeOf N T t) (he : EV t t') : TreeOf N T t' := by
+  induction h generalizing t' with
+  | leaf =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he; rw [evs_nil_inv hws]; exact .leaf
+  | elem v n hn =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨w, ws, rfl, _, hws⟩ := evs_cons_inv hws
+    obtain ⟨w2, ws, rfl, hn2, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hn2 rfl]; exact .elem _ n hn
+  | node op _ _ iha ihb =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨w, ws, rfl, hop, hws⟩ := evs_cons_inv hws
+    obtain ⟨a', ws, rfl, ha, hws⟩ := evs_cons_inv hws
+    obtain ⟨b', ws, rfl, hb, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hop rfl]; exact .node op (iha ha) (ihb hb)
+
+theorem shape_ev {K : Value → Prop} (hK : ∀ k k', K k → EV k k' → K k') {t t' : Value} {d : Nat}
+    {ks : List Value} (h : Shape N K t d ks) (he : EV t t') : ∃ ks', Shape N K t' d ks' := by
+  induction h generalizing t' with
+  | leaf tps =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he; rw [evs_nil_inv hws]; exact ⟨_, .leaf tps⟩
+  | elem tps k n hk =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨k', ws, rfl, hk', hws⟩ := evs_cons_inv hws
+    obtain ⟨w2, ws, rfl, hn2, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hn2 rfl]; exact ⟨_, .elem tps k' n (hK k k' hk hk')⟩
+  | node tps op l r d1 d2 ks1 ks2 _ _ ih1 ih2 =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨w, ws, rfl, hop, hws⟩ := evs_cons_inv hws
+    obtain ⟨a', ws, rfl, ha, hws⟩ := evs_cons_inv hws
+    obtain ⟨b', ws, rfl, hb, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hop rfl]
+    obtain ⟨_, s1⟩ := ih1 ha
+    obtain ⟨_, s2⟩ := ih2 hb
+    exact ⟨_, .node tps op a' b' d1 d2 _ _ s1 s2⟩
+
+theorem mult_ev (hR : O.Respects) {t t' x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m)
+    (he : EV t t') : Mult O P N t' x d m := by
+  induction h generalizing t' with
+  | leaf tps x =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he; rw [evs_nil_inv hws]; exact .leaf tps x
+  | elem tps k x n same d hs =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨k', ws, rfl, hk', hws⟩ := evs_cons_inv hws
+    obtain ⟨w2, ws, rfl, hn2, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hn2 rfl]
+    exact .elem tps k' x n same d fun fuel hf => by
+      rw [← value_eq_eq hR hk' (eqv_refl x)]; exact hs fuel hf
+  | node tps op l r x d1 d2 m1 m2 _ _ ih1 ih2 =>
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv he
+    obtain ⟨w, ws, rfl, hop, hws⟩ := evs_cons_inv hws
+    obtain ⟨a', ws, rfl, ha, hws⟩ := evs_cons_inv hws
+    obtain ⟨b', ws, rfl, hb, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws, ev_scalar hop rfl]
+    exact .node tps op a' b' x d1 d2 m1 m2 (ih1 ha) (ih2 hb)
+
+end Trees
+
+section Bags
+variable {E : Value → Value → Bool}
+
+theorem eb_cons_inv {v : Value} {n : Int} {xs ys : List BagEntry} (h : EB (.BagEntry v n :: xs) ys) :
+    ∃ w ys', ys = .BagEntry w n :: ys' ∧ EV v w ∧ EB xs ys' := by
+  match ys, h with
+  | [], h => simp [EB] at h
+  | .BagEntry w m :: ys, h =>
+    simp only [EB, bag_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+    exact ⟨w, ys, rfl, h1, h2⟩
+
+theorem eb_nil_inv {ys : List BagEntry} (h : EB [] ys) : ys = [] := by
+  cases ys with
+  | nil => rfl
+  | cons y ys => simp [EB] at h
+
+/-- Where `E` reads its first argument up to equivalence, equivalent entries give the same
+multiplicities. -/
+theorem mult_eb (hE : ∀ a a' b, EV a a' → E a' b = E a b) {v : Value} :
+    ∀ {xs ys : List BagEntry}, EB xs ys → mult E ys v = mult E xs v
+  | [], _, h => by rw [eb_nil_inv h]
+  | .BagEntry x n :: xs, _, h => by
+    obtain ⟨w, ys, rfl, hw, h⟩ := eb_cons_inv h
+    simp only [mult, hE x w v hw, mult_eb hE h]
+
+theorem mult_ev_right (hE : ∀ a b b', EV b b' → E a b' = E a b) {v v' : Value} (hv : EV v v') :
+    ∀ xs : List BagEntry, mult E xs v' = mult E xs v
+  | [] => rfl
+  | .BagEntry x n :: xs => by simp only [mult, hE x v v' hv, mult_ev_right hE hv xs]
+
+theorem canon_eb {K : Value → Prop} (hK : ∀ k k', K k → EV k k' → K k')
+    (hE1 : ∀ a a' b, EV a a' → E a' b = E a b) (hE2 : ∀ a b b', EV b b' → E a b' = E a b) :
+    ∀ {xs ys : List BagEntry}, EB xs ys → Canon E K xs → Canon E K ys
+  | [], _, h, _ => by rw [eb_nil_inv h]; trivial
+  | .BagEntry x n :: xs, _, h, ⟨hk, hn, hm, hc⟩ => by
+    obtain ⟨w, ys, rfl, hw, h⟩ := eb_cons_inv h
+    exact ⟨hK x w hk hw, hn, by rw [mult_eb hE1 h, mult_ev_right hE2 hw, hm],
+      canon_eb hK hE1 hE2 h hc⟩
+
+end Bags
+
+section Rel
+variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
+
+/-- `Rel` relates the values equivalent to those it relates, at kinds without functions, where the
+oracle, the relations of the elements and their equalities respect the equivalence of values. -/
+theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
+    (hR : ∀ i, S.foElem i = true → ∀ a b a' b', R i a b → EV a a' → EV b b' → R i a' b')
+    (hE : ∀ i, S.foElem i = true → ∀ a b a' b', EV a a' → EV b b' → E i a' b' = E i a b)
+    {k : Kind} {a b : Value} (h : Rel O P N R E T0 S k a b) :
+    K k → ∀ {a' b'}, EV a a' → EV b b' → Rel O P N R E T0 S k a' b' := by
+  induction h with
+  | elem i v v' h => intro hk a' b' ha hb; exact .elem i _ _ (hR i (hK.elem i hk) v v' a' b' h ha hb)
+  | int n => intro _ a' b' ha hb; rw [ev_scalar ha rfl, ev_scalar hb rfl]; exact .int n
+  | bool c => intro _ a' b' ha hb; rw [ev_scalar ha rfl, ev_scalar hb rfl]; exact .bool c
+  | bag i t xs c args hxs henc hc ht hto hfo =>
+    intro _ a' b' ha hb
+    obtain ⟨u, ys, rfl, hu, hys⟩ := ev_bag_inv ha
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv hb
+    obtain ⟨w, ws, rfl, hw, hws⟩ := evs_cons_inv hws
+    rw [evs_nil_inv hws]
+    obtain ⟨args', rfl, hargs⟩ := ev_adt_inv hw
+    have hE1 : ∀ a a' b, EV a a' → E i a' b = E i a b := fun a a' b h =>
+      hE i hfo a b a' b h (eqv_refl b)
+    have hE2 : ∀ a b b', EV b b' → E i a b' = E i a b := fun a b b' h =>
+      hE i hfo a b a b' (eqv_refl a) h
+    have hDom : ∀ k k', Dom (R i) k → EV k k' → Dom (R i) k' := fun k k' ⟨v', hv⟩ h =>
+      ⟨v', hR i hfo k v' k' v' hv h (eqv_refl v')⟩
+    have hCod : ∀ k k', Cod (R i) k → EV k k' → Cod (R i) k' := fun k k' ⟨v, hv⟩ h =>
+      ⟨v, hR i hfo v k v k' hv (eqv_refl v) h⟩
+    obtain ⟨⟨d, ks, hs⟩, hm⟩ := henc
+    refine .bag i u ys c args' (canon_eb hDom hE1 hE2 hys hxs) ⟨?_, fun x x' hx => ?_⟩ hc
+      (hu ▸ ht) (treeOf_ev hto hw) hfo
+    · obtain ⟨ks', hs'⟩ := shape_ev hCod hs hw; exact ⟨d, ks', hs'⟩
+    · obtain ⟨d, hd⟩ := hm x x' hx
+      exact ⟨d, by rw [mult_eb hE1 hys]; exact mult_ev hO hd hw⟩
+  | tupleNil =>
+    intro _ a' b' ha hb
+    obtain ⟨ws, rfl, hws⟩ := ev_tuple_inv ha
+    obtain ⟨ws', rfl, hws'⟩ := ev_tuple_inv hb
+    rw [evs_nil_inv hws, evs_nil_inv hws']; exact .tupleNil
+  | tupleCons _ _ ih ihr =>
+    intro hk a' b' ha hb
+    obtain ⟨ws, rfl, hws⟩ := ev_tuple_inv ha
+    obtain ⟨w, ws, rfl, hw, hws⟩ := evs_cons_inv hws
+    obtain ⟨ws', rfl, hws'⟩ := ev_tuple_inv hb
+    obtain ⟨w', ws', rfl, hw', hws'⟩ := evs_cons_inv hws'
+    obtain ⟨hk1, hk2⟩ := hK.tuple _ _ hk
+    exact .tupleCons (ih hk1 hw hw') (ihr hk2 (ev_tuple hws) (ev_tuple hws'))
+  | adt h _ htps ihr =>
+    intro hk a' b' ha hb
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
+    obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
+    exact .adt h (ihr (hK.adt _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps
+  | closure => intro hk; exact absurd hk (hK.fn _ _)
+  | const => intro hk; exact absurd hk (hK.fn _ _)
+  | prim c v h =>
+    intro _ a' b' ha hb
+    have hs : scalar v = true := by cases v <;> simp [Prim.PrimC.has] at h <;> rfl
+    rw [ev_scalar ha hs, ev_scalar hb hs]; exact .prim c v h
+  | other x n => intro _ a' b' ha hb; rw [ev_scalar ha rfl, ev_scalar hb rfl]; exact .other x n
+  | app h _ htps hnb ihr =>
+    intro hk a' b' ha hb
+    obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
+    obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
+    exact .app h (ihr (hK.app _ _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps hnb
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+    intro hk a' b' ha hb
+    obtain ⟨k2, t2, ys, e, rfl, hk2, ht2, hys, hd⟩ := ev_map_inv ha
+    obtain ⟨k2', t2', ys', e', rfl, hk2', ht2', hys', hd'⟩ := ev_map_inv hb
+    obtain ⟨hkk, hkv⟩ := hK.map _ _ hk
+    refine .map k2 k2' t2 t2' ys ys' e e' (by rw [← em_length hys, ← em_length hys', hl])
+      (fun l w l' w' hm => em_zip (F := fun l _ l' _ => Rel O P N R E T0 S _ l l') hys hys' hm
+        fun k v k' v' hm' h1 _ h3 _ => ihk k v k' v' hm' hkk h1 h3)
+      (fun l w l' w' hm => em_zip (F := fun _ w _ w' => Rel O P N R E T0 S _ w w') hys hys' hm
+        fun k v k' v' hm' _ h2 _ h4 => ihw k v k' v' hm' hkv h2 h4)
+      (ihd hkv hd hd') (tyEnc_ev hkt hk2 hk2') (tyEnc_ev hvt ht2 ht2')
+  | set t t' xs xs' hl _ ht ih =>
+    intro hk a' b' ha hb
+    obtain ⟨u, ys, rfl, hu, hys⟩ := ev_set_inv ha
+    obtain ⟨u', ys', rfl, hu', hys'⟩ := ev_set_inv hb
+    refine .set u u' ys ys' (by rw [← evs_length hys, ← evs_length hys', hl])
+      (fun y y' hm => evs_zip (F := fun y y' => Rel O P N R E T0 S _ y y') hys hys' hm
+        fun x x' hm' h1 h2 => ih x x' hm' (hK.set _ hk) h1 h2) (tyEnc_ev ht hu hu')
+  | prop => intro hk; exact absurd hk hK.prop
+
+end Rel
+
+end EquivalentValues
+
 
 /-- The types `us` are the types `T0` of the elements `is` up to refinements, and exactly these where
 the elements are of `Q`. -/
@@ -2563,45 +2916,6 @@ theorem noBagPs_of_resolve (hO : O.Sound) {N : Names} {tenv : List TypeBinding} 
     simp only [noBagPs, Bool.and_eq_true] at h ⊢
     exact ⟨noBag_of_resolve hO h.1, noBagPs_of_resolve hO h.2⟩
 end
-
-/-! ## Resolving reads only the erasure of a type -/
-
-theorem substE_append (s : List Param) : ∀ ts us : List Ty,
-    subst_types s (append_types ts us) = append_types (subst_types s ts) (subst_types s us)
-  | [], _ => by simp [append_types, subst_types]
-  | t :: ts, us => by simp [append_types, subst_types, substE_append s ts us]
-
-mutual
-theorem substE (s : List Param) : ∀ t : Ty, subst_type s (erase t) = subst_type s t
-  | .TupleType ts => by simp only [erase, subst_type, substE_all s ts]
-  | .SetType u => by simp only [erase, subst_type, substE s u]
-  | .BagType u => by simp only [erase, subst_type, substE s u]
-  | .MapType u w => by simp only [erase, subst_type, substE s u, substE s w]
-  | .FunctionType ts u => by simp only [erase, subst_type, substE_all s ts, substE s u]
-  | .ADTType _ ts => by simp only [erase, subst_type, substE_all s ts]
-  | .RefinementType _ u _ => by simp only [erase, subst_type]; exact substE s u
-  | .PiType ps u => by simp only [erase, subst_type, substE_params s ps, substE s u]
-  | .SigmaType ps u => by
-    simp only [erase, subst_type, substE_append, substE_params s ps, subst_types,
-      substE s u]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by
-    simp only [erase]
-theorem substE_all (s : List Param) : ∀ ts : List Ty,
-    subst_types s (erase_all ts) = subst_types s ts
-  | [] => by simp [erase_all, subst_types]
-  | t :: ts => by simp only [erase_all, subst_types, substE s t, substE_all s ts]
-theorem substE_params (s : List Param) : ∀ ps : List Param,
-    subst_types s (erase_params ps) = subst_params s ps
-  | [] => by simp [erase_params, subst_types, subst_params]
-  | .Param _ t :: ps => by
-    simp only [erase_params, subst_types, subst_params, substE s t, substE_params s ps]
-end
-
-/-- Resolving types erases alike with or without their refinements. -/
-theorem erase_resolve_erase_all {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) (ts : List Ty) :
-    erase_all (O.resolve_all tys (erase_all ts)) = erase_all (O.resolve_all tys ts) := by
-  rw [← erase_subst_resolve_all hO tys, ← erase_subst_resolve_all hO tys, substE_all]
 
 /-- The type arguments of a call of a function that is given elements, in both programs. -/
 theorem poly_tys (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
@@ -5223,6 +5537,86 @@ theorem drop_ty (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.d
   simp only [List.cons.injEq, and_true] at h
   exact h ▸ hT
 
+theorem innerOf_some {drop d : Id} {D : Ty → Bool} {T A : Ty} (h : innerOf N drop D T = some (d, A)) :
+    d = drop ∧ T = .ADTType N.wbag [A] ∧ D A = true := by
+  unfold innerOf at h
+  split at h
+  · rename_i s A'
+    split at h
+    · next hs => cases h; exact ⟨rfl, by rw [hs.1], hs.2⟩
+    · cases h
+  · cases h
+
+/-- `drop_rel`, at the elements whose encoded type is of a size below `n`. -/
+theorem drop_rel_lt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) :
+    ∀ (n : Nat) {i : Nat}, sizeOf (encTy N (T0 i)) < n → S.dropTys (encTy N (T0 i)) = true →
+    ∀ {v v' : Value}, Rel O P N R E T0 S (.bag i) v v' →
+    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
+      (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
+      feval_listA A noGraph O P fuel env args = .Ok [v'] →
+      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' := by
+  intro n
+  induction n with
+  | zero => intro i h; omega
+  | succ n ih =>
+  intro i hn hT v v' hR
+  obtain ⟨walk, hD⟩ := hB.drop d hS
+  obtain ⟨hD1, hD2, hD3⟩ := hD _ hT
+  cases hR with
+  | bag _ b xs c args hxs henc _ htt hto hfo =>
+  obtain ⟨⟨d0, ks, sh⟩, hm⟩ := henc
+  have hKE := KeyRel.eqAt (hB.keyS i hfo) (hB.key i hfo)
+  obtain ⟨f, hf⟩ : ∃ f : Value → Value, ∀ k, Cod (R i) k → Cod (R i) (f k) ∧
+      E i (pre (R i) (f k)) (pre (R i) k) = true ∧ ∃ F : Int, ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env) (e : Expr),
+        fevalA A noGraph O P fuel env e = .Ok k →
+        fevalA A noGraph O P fuel env (keyOf (innerOf N d S.dropTys (encTy N (T0 i))) e) = .Ok (f k) := by
+    cases hI : innerOf N d S.dropTys (encTy N (T0 i)) with
+    | none => exact ⟨id, fun k hk => ⟨hk, hKE.refl k hk, 0, fun _ _ _ _ _ h => by simpa [keyOf] using h⟩⟩
+    | some p =>
+      obtain ⟨d', A⟩ := p
+      obtain ⟨rfl, hA, hDA⟩ := innerOf_some hI
+      obtain ⟨j, hkj, rfl⟩ := hB.dropKey d' hS i hfo _ hI
+      have hTj : S.dropTys (encTy N (T0 j)) = true := by simpa [tyIn] using hDA
+      have hnj : sizeOf (encTy N (T0 j)) < n := by
+        have := congrArg sizeOf hA
+        simp only [Ty.ADTType.sizeOf_spec, List.cons.sizeOf_spec, List.nil.sizeOf_spec] at this
+        omega
+      have hex : ∀ k, Cod (R i) k → ∃ v'', Rel O P N R E T0 S (.bag j) (pre (R i) k) v'' ∧ ∃ F : Int,
+          ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env) (tps : List Ty) (args : List Expr),
+          erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 j)] →
+          feval_listA A noGraph O P fuel env args = .Ok [k] →
+          fevalA A noGraph O P fuel env (.UninterpretedCall d' tps args) = .Ok v'' := by
+        intro k hk
+        have hr := hB.relK i hfo _ _ (pre_rel hk)
+        rw [hkj] at hr
+        obtain ⟨v'', F, h1, h2⟩ := ih hnj hTj hr
+        exact ⟨v'', h1, F, h2⟩
+      classical
+      refine ⟨fun k => if h : Cod (R i) k then Classical.choose (hex k h) else k, fun k hk => ?_⟩
+      simp only [dite_eq_left_of_eq_true (eq_true hk)]
+      obtain ⟨hr, F, hF⟩ := Classical.choose_spec (hex k hk)
+      have hr' : R i (pre (R i) k) (Classical.choose (hex k hk)) := hB.kindR i hfo _ _ (by rw [hkj]; exact hr)
+      have hc : Cod (R i) (Classical.choose (hex k hk)) := ⟨_, hr'⟩
+      refine ⟨hc, ?_, F, fun fuel hf A env e he => ?_⟩
+      · obtain ⟨m1, hm1⟩ := hKE.eq _ _ hc hk
+        obtain ⟨m2, hm2⟩ := (hB.key i hfo).eq _ _ _ _ hr' (pre_rel hk)
+        have e1 := hm1 (max m1 m2) (by omega)
+        rw [hm2 (max m1 m2) (by omega)] at e1
+        injection e1 with e2
+        rw [← e2]
+        exact (hB.keyS i hfo).refl _ ⟨_, pre_rel hk⟩
+      · have hcl := (hD _ hTj).2.1
+        have her := (hD _ hTj).2.2
+        refine hF fuel hf A env [encTy N (T0 j)] [e] ?_ (by simp only [feval_listA, he])
+        rw [resolve_all_closed hB.sound _ [_] (by simp [closedTys, hcl]), erase_all, erase_all, her]
+  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD1
+    (by rw [resolve_all_closed hB.sound [] [_] (by simp [closedTys, hD2]), erase_all, erase_all, hD3]) hKE hf
+    (tree_of_shape sh hto)
+  obtain ⟨d1, ks1, sh1, -⟩ := hsh sh fun k _ hk => (hf k hk).1
+  obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
+  exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
+    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto' hfo, fun f hf A env tps args => hF f hf A env tps _ args⟩
+
 /-- A call of the function that drops the keys of multiplicity 0, on an encoding of a bag, gives with enough fuel
 an encoding of the same bag. -/
 theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) {i : Nat}
@@ -5230,18 +5624,8 @@ theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.
     ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
       (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
       feval_listA A noGraph O P fuel env args = .Ok [v'] →
-      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' := by
-  obtain ⟨walk, hD⟩ := hB.drop d hS
-  obtain ⟨hD1, hD2, hD3⟩ := hD _ hT
-  cases hR with
-  | bag _ b xs c args hxs henc _ htt hto hfo =>
-  obtain ⟨⟨d0, ks, sh⟩, hm⟩ := henc
-  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD1
-    (by rw [resolve_all_closed hB.sound [] [_] (by simp [closedTys, hD2]), erase_all, erase_all, hD3]) (KeyRel.eqAt (hB.keyS i hfo) (hB.key i hfo)) (tree_of_shape sh hto)
-  obtain ⟨d1, ks1, sh1, -⟩ := hsh sh
-  obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
-  exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
-    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto' hfo, fun f hf A env tps args => hF f hf A env tps _ args⟩
+      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' :=
+  drop_rel_lt hB hS _ (Nat.lt_succ_self _) hT hR
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags. An encoded
@@ -6462,33 +6846,58 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := (iha hw).1
-    intro env env' hT hΓ fuel hfn v hv
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    have hr1 := (poly_tys hB.toBaseCore hT hts).1
-    simp only [fevalA] at hv
-    split at hv
-    · next vs hvs =>
-      obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hv
-      obtain ⟨t', n1, bd1, hR, e1⟩ :=
-        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
-      obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
-      cases h1
-      obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
-      cases n with
-      | zero => omega
-      | succ m =>
-      obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc fun h => hcl (hw h)).1
-        (Env.Env (bind_types tparams tps (env_types env)) bs)
-        (Env.Env (bind_types tparams (encTys N tps) (env_types env')) bs')
-        (.ofAnd hO (hTf _ _ hr1) (hT.2.2.1.bind tparams hnb))
-        (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
-      refine ⟨v', max (max n1 (m2 + 1)) 1,
-        fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
-      simp only [fevalA, eval_tuple_inv (e1 f' (by omega))]
-      rw [call_fun hFP (by omega) _ _ hbs']
-      exact e2 (f' - 1) (by omega)
-    · cases hv
-    · cases hv
+    -- The call at type arguments of elements.
+    have key : ∀ tps : List Ty, ElemTys Te is tps → noBags N tps = true →
+        ∀ (env env' : Env), TysAt O N S.quant Te T0 (env_types env) (env_types env') →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value),
+          fevalA A noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok v →
+          ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧ Rel O P N R E T0 S k v v' ∧
+            ∀ fuel' : Int, m ≤ fuel' →
+              fevalA A' noGraph O P fuel' env' (.FunctionInvocation f (encTys N tps) es') = .Ok v' := by
+      intro tps hts hnb env env' hT hΓ fuel hfn v hv
+      have hr1 := (poly_tys hB.toBaseCore hT hts).1
+      simp only [fevalA] at hv
+      split at hv
+      · next vs hvs =>
+        obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hv
+        obtain ⟨t', n1, bd1, hR, e1⟩ :=
+          iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+        obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
+        cases h1
+        obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
+        cases n with
+        | zero => omega
+        | succ m =>
+        obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc fun h => hcl (hw h)).1
+          (Env.Env (bind_types tparams tps (env_types env)) bs)
+          (Env.Env (bind_types tparams (encTys N tps) (env_types env')) bs')
+          (.ofAnd hO (hTf _ _ hr1) (hT.2.2.1.bind tparams hnb))
+          (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
+        refine ⟨v', max (max n1 (m2 + 1)) 1,
+          fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
+        simp only [fevalA, eval_tuple_inv (e1 f' (by omega))]
+        rw [call_fun hFP (by omega) _ _ hbs']
+        exact e2 (f' - 1) (by omega)
+      · cases hv
+      · cases hv
+    rcases hts with hts | ⟨he, hts, K, hK, hk⟩
+    · exact key tps hts hnb
+    -- At type arguments whose erasures are of elements, the calls give equivalent values.
+    intro env env' hT hΓ fuel hfn v hv
+    obtain ⟨hRo, hR, hE, hC⟩ := hB.erasedFns f he
+    obtain ⟨v0, hv0, hev⟩ := ((hC A).1.eval fuel env tps es).1.ok hv
+    obtain ⟨v', m, hb, hr, e2⟩ := key (erase_all tps) hts (noBags_erase N tps hnb) env env' hT hΓ
+      fuel hfn v0 hv0
+    have e3 : ∀ fuel', m ≤ fuel' → fevalA A' noGraph O P fuel' env'
+        (.FunctionInvocation f (erase_all (encTys N tps)) es') = .Ok v' := by
+      rw [erase_all_enc]; exact e2
+    obtain ⟨w, hw1, hw2⟩ := ((hC A').2.eval m env' (encTys N tps) es').2.ok (e3 m (Int.le_refl m))
+    refine ⟨w, m, hb, rel_ev hRo hK hR hE hr hk (Inox.Equivalent.eqv_symm hev) hw2,
+      fun f' hf' => ?_⟩
+    exact Inox.Bridge.Le.ok (Inox.FMono.feval_mono_allA hO (Asm.Le.refl A') hf' _ env') hw1
   | @callAt cl Γ f tps ks k es es' hf _ hnb hcl iha =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

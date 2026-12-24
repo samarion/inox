@@ -3,6 +3,7 @@ module
 
 public import Inox.Compare
 public import Inox.BagStages
+public import Inox.OkBack
 import all Inox.Semantics
 
 @[expose] public section
@@ -63,10 +64,12 @@ theorem same_upto_bag (hd : 0 < d) (t u : Ty) (xs ys : List BagEntry) :
 
 theorem same_upto_map (hd : 0 < d) (t t' u u' : Ty) (xs ys : List MapEntry) (e e' : Value) :
     same_upto_with O qa Q d (.MapV t t' xs e) (.MapV u u' ys e') =
-      (same_upto_with O qa Q d e e' && (same_entries_of_with O qa Q d [] xs ys e' &&
-        same_entries_of_with O qa Q d [] ys xs e)) := by
+      ((same_upto_with O qa Q d e e' || covers O Q t xs ys) &&
+        (same_entries_of_with O qa Q d [] xs ys e' && same_entries_of_with O qa Q d [] ys xs e)) := by
   rw [same_upto_with.eq_def]
-  simp only [show ¬ d ≤ 0 by omega, dite_false]
+  simp only [show ¬ d ≤ 0 by omega, dite_false, covers]
+  congr 2
+  exact decide_eq_decide.2 ⟨fun ⟨f, h⟩ => ⟨f, by simpa using h⟩, fun ⟨f, h⟩ => ⟨f, by simpa using h⟩⟩
 
 theorem same_upto_adt (hd : 0 < d) {c c' : Id} (hc : sort_equality Q c = none) (tps tps' : List Ty)
     (xs ys : List Value) :
@@ -808,7 +811,8 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
       fun a a' b b' ha hb r1 r2 => ih hk.2 ha hb r1 r2 qa hqa d
     have kd : Kp d0 := by simp only [Kp]; simp at hna; omega
     have ke : Kp e0 := by simp only [Kp]; simp at hnb; omega
-    rw [same_upto_map hd, same_upto_map hd, hV _ _ _ _ kd ke hd0 he0,
+    have hcv := rel_covers hB hkt (each hl hks hws) (each hl' hks' hws')
+    rw [same_upto_map hd, same_upto_map hd, hcv, hV _ _ _ _ kd ke hd0 he0,
       entries_transport hK hV ke he0 (each hl' hks' hws') (sz hnb) .nil (fun _ _ h => by cases h)
         (each hl hks hws) (sz hna),
       entries_transport hK hV kd hd0 (each hl hks hws) (sz hna) .nil (fun _ _ h => by cases h)

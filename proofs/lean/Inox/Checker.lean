@@ -1088,7 +1088,7 @@ def check (certificate : Sexp) : Check Checked := do
               | .expr [.atom x, d] => some (x, d)
               | _ => none
             | _ => []
-          statedTypes defs 20 true e
+          statedTypes defs e
         | _ => rest.flatMap binderTypes
       let decls := tables.datatypes
       let invs := tables.invariants

@@ -54,13 +54,14 @@ end
 theorem keptAt_of_dropsAt {N : Names} {S : Sig} {ts : List Ty} {A : Ty}
     (h : dropsAt N S (.FunctionType ts (.BagType A)) = true) : keptAt N S A = false := by
   simp only [dropsAt, Bool.and_eq_true] at h
-  simp only [keptAt, h.2, Bool.not_true]
+  simp only [keptAt, h.1.2, Bool.not_true]
 
 /-- The encodings of the encoded program `P` at a type without refinements whose bags, at the
 positions that `Tidy` looks at, give each of their keys a positive multiplicity. -/
 inductive Sums (O : Oracle) (P : Program) (N : Names) : Ty → Value → Prop
   | free {T : Ty} {v : Value} (h : bagFree T = true) : Sums O P N T v
-  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) : Sums O P N (.BagType A) (.ADTV N.wrap tps [t])
+  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) (hk : ∀ k ∈ tkeys N t, WSum N (encTy N A) k) :
+      Sums O P N (.BagType A) (.ADTV N.wrap tps [t])
   | fn {ts : List Ty} {u : Ty} {f : Value}
       (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Sums O P N u r) :
       Sums O P N (.FunctionType ts u) f
@@ -223,10 +224,12 @@ theorem tidy_of_core {v : Value} {t : Ty}
 theorem Sums.tidy {t : Ty} {v : Value} (h : Sums O P N t v) : ∀ T, erase T = t → Tidy O P N ow T v := by
   induction h with
   | free hf => exact fun T e => .free (tidyFree_of_bagFree T (e ▸ hf))
-  | @bag A tps t hs =>
+  | @bag A tps t hs hk =>
     refine tidy_of_core fun T e hn => ?_
     cases T with
-    | BagType _ => exact .bag hs
+    | BagType A' =>
+      simp only [erase, Ty.BagType.injEq] at e
+      exact .bag hs fun k hk' => (wsum_erase N _ k).1 (by rw [erase_enc, e]; exact hk k hk')
     | RefinementType x u p => exact absurd rfl (hn x u p)
     | _ => simp [erase] at e
   | @fn ts u f _ ih =>
@@ -271,7 +274,7 @@ theorem Sums.tidy {t : Ty} {v : Value} (h : Sums O P N t v) : ∀ T, erase T = t
 theorem _root_.Inox.Encoded.Tidy.erase {T : Ty} {v : Value} (h : Tidy O P N ow T v) : Tidy O P N ow (erase T) v := by
   induction h with
   | free h => exact .free (tidyFree_erase _ h)
-  | bag h => exact .bag h
+  | bag h hk => exact .bag h fun k hk' => by rw [← erase_enc]; exact (wsum_erase N _ k).2 (hk k hk')
   | refine _ ih => simpa only [Inox.Semantics.erase] using ih
   | fn _ ih => exact .fn ih
   | pi _ ih => exact .fn ih
@@ -284,11 +287,46 @@ theorem _root_.Inox.Encoded.Tidy.erase {T : Ty} {v : Value} (h : Tidy O P N ow T
     rw [← erase_params_append_types] at ihr
     exact .tupleCons ih ihr
 
+theorem erase_ne_refinement : ∀ (X : Ty) {x : Id} {Z : Ty} {p : Expr}, erase X ≠ .RefinementType x Z p
+  | .RefinementType _ X _, _, _, _ => by simp only [erase]; exact erase_ne_refinement X
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _ | .RealType, _, _, _
+  | .StringType, _, _, _ | .BVType _ _, _, _, _ | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _
+  | .TypeParameter _, _, _, _ | .PropType, _, _, _ | .TupleType _, _, _, _ | .SetType _, _, _, _
+  | .BagType _, _, _, _ | .MapType _ _, _, _, _ | .FunctionType _ _, _, _, _ | .ADTType _ _, _, _, _
+  | .PiType _ _, _, _, _ | .SigmaType _ _, _, _, _ => by simp [erase]
+
+/-- The values of `DeepSum` at a type of `D` without refinements, where `D` takes the types of the elements of the
+encoder's bags that it takes, wrap trees whose keys are of `WSum`. -/
+theorem deepSum_wsum {D : Ty → Bool} (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true)
+    (hres : ∀ T, D T = true → erase T = T) :
+    ∀ (T : Ty) {r : Value}, D T = true → DeepSum N D T r →
+      ∃ tps t, r = .ADTV N.wrap tps [t] ∧ SumTree N t ∧ ∀ k ∈ tkeys N t, WSum N T k
+  | .ADTType s [Y], r, hT, ⟨tps, t, e, hs, hk⟩ => by
+    refine ⟨tps, t, e, hs, fun k hk' => ?_⟩
+    simp only [WSum]
+    rintro rfl
+    have hY := hcl Y hT
+    exact deepSum_wsum hcl hres Y hY (hk ⟨rfl, hY⟩ k hk')
+  | .RefinementType x X p, _, hT, _ => absurd (hres _ hT) (erase_ne_refinement X)
+  | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h | .RealType, _, _, h
+  | .StringType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
+  | .TypeParameter _, _, _, h | .PropType, _, _, h | .TupleType _, _, _, h | .SetType _, _, _, h
+  | .BagType _, _, _, h | .MapType _ _, _, _, h | .FunctionType _ _, _, _, h | .ADTType _ [], _, _, h
+  | .ADTType _ (_ :: _ :: _), _, _, h | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h => by
+    obtain ⟨tps, t, e, hs⟩ := h
+    exact ⟨tps, t, e, hs, fun _ _ => by simp [WSum]⟩
+
 /-- **A closure whose body drops the keys of multiplicity 0 from a bag is of `Sums`** at a type of functions that
-give bags, where the program interprets `walk` and `drop` only as `dropInterps` does. -/
-theorem sums_drop_closure (hN : N.Distinct) {walk drop : Id} (hD : DropOnly N walk drop P) {ts : List Ty} {A : Ty}
-    {ps : List Param} {tps : List Ty} {args : List Expr} {env : Env} :
-    Sums O P N (.FunctionType ts (.BagType A)) (.ClosureV ps (.UninterpretedCall drop tps args) env) := by
+give bags of elements `A` whose encoding `D` takes, where the body drops them at that encoding and the program
+interprets `walk` and `drop` only as `dropInterps` does at the types of `D`, which are closed and take the types of
+the elements of the encoder's bags that they take. -/
+theorem sums_drop_closure (hO : O.Sound) (hN : N.Distinct) {walk drop : Id} {D : Ty → Bool}
+    (hD : DropOnly N walk drop D P) (hres : ∀ T, D T = true → closedTy T = true ∧ erase T = T)
+    (hcl : ∀ Y, D (.ADTType N.wbag [Y]) = true → D Y = true) {ts : List Ty} {A : Ty} (hA : D (encTy N A) = true)
+    {ps : List Param} {args : List Expr} {env : Env} :
+    Sums O P N (.FunctionType ts (.BagType A)) (.ClosureV ps (.UninterpretedCall drop [encTy N A] args) env) := by
+  have hres0 : ∀ T, D T = true → erase_all (O.resolve_all [] [T]) = [T] := fun T hT => by
+    rw [resolve_all_closed hO [] [T] (by simp [closedTys, (hres T hT).1]), erase_all, erase_all, (hres T hT).2]
   refine .fn fun qa _ vs n r hr => ?_
   rw [← Inox.Encoded.fapply_with] at hr
   cases env with
@@ -297,8 +335,13 @@ theorem sums_drop_closure (hN : N.Distinct) {walk drop : Id} (hD : DropOnly N wa
   split at hr
   · cases hr
   split at hr
-  · obtain ⟨tps', t', rfl, hs⟩ := drop_sums hN hD hr
-    exact .bag hs
+  · rename_i bs _
+    obtain ⟨T, eT, hT, hd⟩ := drop_deep hD hN hres0 hr
+    rw [resolve_all_closed hO _ [_] (by simp [closedTys, (hres _ hA).1]), erase_all, erase_all, (hres _ hA).2] at eT
+    simp only [List.cons.injEq, and_true] at eT
+    subst eT
+    obtain ⟨tps', t', rfl, hs, hk⟩ := deepSum_wsum hcl (fun T h => (hres T h).2) _ hA hd
+    exact .bag hs hk
   · cases hr
   · cases hr
 

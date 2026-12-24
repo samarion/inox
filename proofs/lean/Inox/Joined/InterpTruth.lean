@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.InterpAgree
+public import Inox.Joined.TypedEvalIn
 public import Inox.Joined.GenericCheck
 public import Inox.FEq
 public import Inox.QEquiv
@@ -74,18 +75,18 @@ def PsBound (Γ : List (Id × Ty)) (vars : List Binding) (ps : List Param) : Pro
   ∀ x, occurs_free_params x ps = true → ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vars x = .Ok a)
 
 /-- The oracle determines alike in `P` and `P'` whether values have the types of parameters that
-`pok` takes in `Γ`, in environments of no type bindings and of values of the types of `Γ` that bind
-the free variables of the parameters; and the values that it doesn't determine to be of other types
-in `P` are values of `TCVA A P` at their types. -/
-structure ParamsAgree (A : Ask) (O : Oracle) (P P' : Program)
+`pok` takes in `Γ`, in environments of no type bindings and of values of `TCVA A P0` of the types
+of `Γ` that bind the free variables of the parameters; and the values that it doesn't determine to
+be of other types in `P` are values of `TCVA A P0` at their types. -/
+structure ParamsAgree (A : Ask) (O : Oracle) (P0 P P' : Program)
     (pok : List (Id × Ty) → List Param → Bool) : Prop where
-  det : ∀ Γ vars vs ps β, pok Γ ps = true → CtxVA A P Γ vars → PsBound Γ vars ps →
+  det : ∀ Γ vars vs ps β, pok Γ ps = true → CtxVA A P0 Γ vars → PsBound Γ vars ps →
     (O.DetC QEquiv.SQ (.params_have_types P (.Env [] vars) vs ps) β ↔
       O.DetC QEquiv.SQ (.params_have_types P' (.Env [] vars) vs ps) β)
-  typed : ∀ Γ vars vs ps, pok Γ ps = true → CtxVA A P Γ vars → PsBound Γ vars ps →
+  typed : ∀ Γ vars vs ps, pok Γ ps = true → CtxVA A P0 Γ vars → PsBound Γ vars ps →
     (O.WFC (.params_have_types P (.Env [] vars) vs ps) →
       O.params_have_types P (.Env [] vars) vs ps = true) →
-    TCVLA A P (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) vs
+    TCVLA A P0 (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) vs
 
 
 /-! ## Leaves and forms -/
@@ -567,43 +568,40 @@ theorem asmC_agree [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
 end
 
 section
-variable {A : Ask} {O : Oracle} {P P' : Program} {pok : List (Id × Ty) → List Param → Bool}
+variable {A : Ask} {O : Oracle} {P0 P P' : Program} {pok : List (Id × Ty) → List Param → Bool}
 
-/-- **The truth of queries agrees across interpretations.** Where `P'` differs from `P` only in
-its interpretations, which have the same results as those of `P` at arguments of their types,
-the oracles with any answers compare values of `TCVA A P` alike in both, nothing is assumed, and
-the oracle determines the types of the parameters of quantifiers alike, a query that `tcQ`
-types, in an environment of such values, has the same truth in both programs, maybe with
-different fuels: it holds in one where it holds in the other, fails where it fails, and gets
-stuck where it gets stuck. -/
-theorem ftruth_interps_iff [EvalAdmits A P] [DataFree A] (hO : O.Sound) (hTW : O.Answered)
-    (hP : AlikeBut P P') (hC : ∀ qa, CollsOk A (O.withAnswers qa) P)
-    (hM : ∀ qa, CallMono (O.withAnswers qa) P)
-    (hops : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P')
-    (hops' : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P)
-    (hI : ∀ qa qa', InterpsAgree A P (O.withAnswers qa) P (O.withAnswers qa') P')
-    (hI' : ∀ qa qa', InterpsAgree A P (O.withAnswers qa') P' (O.withAnswers qa) P)
-    (hQ : AsmsIn A P (fun _ => False)) (hpa : ParamsAgree A O P P' pok)
-    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
-    {q : Expr} (hq : tcQ (pCs P) (pSs P) GT pok Γ q = true)
-    (hl : QLeaves (AsmsOk (fun _ => False)) q) {bs : List Binding} (hE : CtxVA A P Γ bs)
+/-- **The truth of queries agrees across interpretations.** Where `P` and `P'` differ from `P0`
+only in their interpretations, the results of those of `P` at arguments of the types of the
+instances are values of `TCVA A P0` (`InterpsTypedAt`), those of `P'` are the same as those of `P`
+at arguments of their types, the oracles with any answers compare values of `TCVA A P0` alike in
+both, nothing is assumed, and the oracle determines the types of the parameters of quantifiers
+alike, a query that `tcQ` types in `P0`, in an environment of such values, has the same truth in
+both programs, maybe with different fuels: it holds in one where it holds in the other, fails
+where it fails, and gets stuck where it gets stuck. -/
+theorem ftruth_interps_iff [EvalAdmits A P0] [DataFree A] (hO : O.Sound) (hTW : O.Answered)
+    (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') (hC : ∀ qa, CollsIn A (O.withAnswers qa) P0 P)
+    (hS : ∀ qa, ScalarStepIn A P0 P (O.withAnswers qa))
+    (hIT : ∀ qa n, InterpsTypedAt A P0 (O.withAnswers qa) P n)
+    (hops : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P')
+    (hops' : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P)
+    (hI : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa) P (O.withAnswers qa') P')
+    (hI' : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa') P' (O.withAnswers qa) P)
+    (hQ : AsmsIn A P0 (fun _ => False)) (hpa : ParamsAgree A O P0 P P' pok)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT) {Γ : List (Id × Ty)}
+    {q : Expr} (hq : tcQ (pCs P0) (pSs P0) GT pok Γ q = true)
+    (hl : QLeaves (AsmsOk (fun _ => False)) q) {bs : List Binding} (hE : CtxVA A P0 Γ bs)
     (hB : CtxBound Γ bs q) (r : Result Bool) (hr : r ≠ .OutOfFuel) :
     (∃ n, ftruth noGraph O P n (.Env [] bs) q = r) ↔ ∃ n, ftruth noGraph O P' n (.Env [] bs) q = r := by
-  have hT : ∀ qa qa', TypedBy A P (O.withAnswers qa) P (O.withAnswers qa') P' :=
-    fun qa _ n GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v hv _ =>
-      haveI := hC qa
-      tcva_eval_at (Oracle.soundRest_withAnswers hO.toSoundRest qa) (hM qa) n GT hGT σ Γ e T tys
-        vs Γ0 vs0 hok hL hR hE hB hag v hv
-  have hT' : ∀ qa qa', TypedBy A P (O.withAnswers qa) P' (O.withAnswers qa') P :=
-    fun _ qa' _ GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v _ hv =>
-      haveI := hC qa'
-      let ⟨N, hN⟩ := hv
-      tcva_eval_at (Oracle.soundRest_withAnswers hO.toSoundRest qa') (hM qa') N GT hGT σ Γ e T tys
-        vs Γ0 vs0 hok hL hR hE hB hag v (hN N (Int.le_refl _))
-  have D : TruthDir A O P P P' pok :=
-    ⟨AlikeBut.refl P, hP, hops, hI, hT, hpa.det, hpa.typed⟩
-  have D' : TruthDir A O P P' P pok :=
-    ⟨hP, AlikeBut.refl P, fun qa qa' => hops' qa' qa, fun qa qa' => hI' qa' qa, hT',
+  have hS' := fun qa => Oracle.soundRest_withAnswers hO.toSoundRest qa
+  have hT : ∀ qa qa', TypedBy A P0 (O.withAnswers qa) P (O.withAnswers qa') P' := fun qa _ =>
+    have := hC qa
+    typedBy_in (hS' qa) hP (hS qa) (hIT qa)
+  have hT' : ∀ qa qa', TypedBy A P0 (O.withAnswers qa) P' (O.withAnswers qa') P := fun _ qa' =>
+    have := hC qa'
+    typedBy_back (hS' qa') hP (hS qa') (hIT qa')
+  have D : TruthDir A O P0 P P' pok := ⟨hP, hP', hops, hI, hT, hpa.det, hpa.typed⟩
+  have D' : TruthDir A O P0 P' P pok :=
+    ⟨hP', hP, fun qa qa' => hops' qa' qa, fun qa qa' => hI' qa' qa, hT',
       fun Γ vars vs ps β hp hE hPB => (hpa.det Γ vars vs ps β hp hE hPB).symm,
       fun Γ vars vs ps hp hE hPB h => hpa.typed Γ vars vs ps hp hE hPB (D.back hTW hp hE hPB h)⟩
   have hc := fun (Q : Program) => Inox.FMono.asmD_as_capture (G := noGraph) (O := O) (P := Q)

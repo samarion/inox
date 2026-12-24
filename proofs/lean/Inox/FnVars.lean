@@ -389,12 +389,12 @@ theorem set_sameTy (hO : O.Sound) (hT : O.Answered) {t : Ty} {k : Kind} (h : Sam
       rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
 
 /-- Maps are the same where their keys and values are. -/
-theorem map_sameTy (hO : O.Sound) (hT : O.Answered) {t u : Ty} {kk kv : Kind}
+theorem map_sameTy (hB : EqBase O Ps P N R E T0 S eq b1 b2) (hT : O.Answered) {t u : Ty} {kk kv : Kind}
     (h : SameTy O Ps P N R E T0 S t kk) (h' : SameTy O Ps P N R E T0 S u kv) :
     SameTy O Ps P N R E T0 S (.MapType t u) (.map kk kv) :=
   .of_at fun d => by
     by_cases hd : 0 < d
-    · exact SameBelow.all fun n a a' b b' hs hs' => map_sameBelow hO hT hd ((h.at d).below n) ((h'.at d).below n)
+    · exact SameBelow.all fun n a a' b b' hs hs' => map_sameBelow hB hT hd ((h.at d).below n) ((h'.at d).below n)
         a a' b b' (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
     · intro a a' b b' _ _ _ _ qa _
       rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
@@ -584,7 +584,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     have ht1 := base hts (by simp only [erase, ht.1]) hkf
     have hu1 := base hu (by simpa only [erase] using ht.2) hku
     simp only [Inox.Bags.dropsAt, Bool.and_eq_true] at hd
-    have hdr := hdrop A i hi hd.1 hd.2 k' hae hbk (by simpa only [erase, Ty.BagType.injEq] using ht.2)
+    have hdr := hdrop A i hi hd.1.1 hd.1.2 k' hae hbk (by simpa only [erase, Ty.BagType.injEq] using ht.2)
     have er : O.resolve tys (.BagType A) = .BagType (O.resolve tys A) := by rw [hO.resolve]
     have ef : O.resolve tys (.FunctionType ts (.BagType A)) =
         .FunctionType (O.resolve_all tys ts) (.BagType (O.resolve tys A)) := by
@@ -631,7 +631,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     rw [hO.resolve] at pl ⊢
     have nb := fun {t} => noBag_resolve hO N tys t (hT.2.2.1.2 _ hO)
     exact ⟨by simp only [erase, h1, g1],
-      map_enc_pos hB.toBaseCore hK h1 g1 (nb hn) (nb hn') (hkt _ htf) (hkt _ htf') pl h2 g2, map_sameTy hO hTP h3 g3⟩
+      map_enc_pos hB.toBaseCore hK h1 g1 (nb hn) (nb hn') (hkt _ htf) (hkt _ htf') pl h2 g2, map_sameTy hB.toBaseCore.eqs hTP h3 g3⟩
 
 /-- The values of a type whose values have encodings below each size have encodings of the encoded type,
 in any environments with the type bindings of `TysAt`, as `TypedFwd` asks of the values of variables. -/

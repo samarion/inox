@@ -114,6 +114,16 @@ theorem param_types_psubst (σ : Id → Option Ty) : ∀ ps : List Param,
   | .Param _ t :: ps => by
     simp only [TypeSubst.psubst, param_types, TypeSubst.dsubsts, param_types_psubst σ ps]
 
+/-- Without refinements, the types of parameters where the type parameters are replaced everywhere are those where
+they are replaced outside of the expressions of refinements. -/
+theorem erase_paramTys_psubst (σ : List (Id × Ty)) : ∀ ps : List Param,
+    erase_all (param_types (Inox.TypeSubst.psubst (fun a => σ.lookup a) ps)) =
+      erase_all (param_types (Simplified.substParams σ ps))
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [Inox.TypeSubst.psubst, Simplified.substParams, param_types, erase_all, erase_dsubst σ t,
+      erase_paramTys_psubst σ ps]
+
 /-- The types of the parameters of a type of functions at type arguments, without refinements. -/
 theorem paramTys_tyAt {σ : List (Id × Ty)} {s : List Param} (hσ : ∀ a, (σ.lookup a).map erase = ctx_type s a)
     {T : Ty} (hT : isArrow T = true) : erase_all (paramTysOf (tyAt σ T)) = subst_types s (paramTysOf T) := by

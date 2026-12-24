@@ -387,31 +387,13 @@ theorem encodes_lambda_guardSwap (hfl : S.flatFns = false) {cl : Bool} {Γ : Id 
       (.Lambda cps' (guardWrap ps qs xs y y0 b' p'')) (.fn ks k) false := by
   cases h with
   | primOp hp => cases hp
-  | @lambda _ _ _ cb ub hub hcb Γ0 _ _ _ _ _ _ hΓ0 hfree hfree' hpp hbody hcps hnb hty =>
+  | @lambda _ _ _ cb ub hub hcb Γ0 _ _ _ _ _ _ hΓ0 hfree hfree' hpp hbody hcps hnb hty hlt =>
     cases Γ0 with
     | cons q _ => have := hΓ0 q List.mem_cons_self; rw [hΓ] at this; cases this
     | nil =>
     simp only [List.append_nil] at hbody
     have hk : qs.map (fun x => ((param_ids cps).zip ks).lookup x) = ks.map some := by
-      rw [hqs]
-      clear hqs hpq hxq hy0 hps hxs hbody hty hpp hfree hfree' hub hcb hΓ0 hp
-      induction qs generalizing ks with
-      | nil => cases ks with
-        | nil => rfl
-        | cons => simp at hks
-      | cons q qs ih =>
-        cases ks with
-        | nil => simp at hks
-        | cons k1 ks =>
-          simp only [List.length_cons, Nat.add_right_cancel_iff] at hks
-          have hn := List.nodup_cons.1 hq
-          simp only [List.map_cons, List.zip_cons_cons, List.lookup_cons, beq_self_eq_true, List.cons.injEq,
-            true_and]
-          rw [← ih hn.2 hks]
-          refine List.map_congr_left fun z hz => ?_
-          have : (z == q) = false := by
-            rw [beq_eq_false_iff_ne]; rintro rfl; exact hn.1 hz
-          simp [this]
+      rw [hqs]; exact map_lookup_zip hq hks
     obtain ⟨hb, -⟩ := encodes_guardWrap_inv hps hxs hk hpq hxq hy0 hy0x hbody
     have hxk : xs.length = ks.length := hxs.trans hks.symm
     have hp' : Encodes N S Te cb (bindKind (ovr xs.reverse ks.reverse
@@ -424,8 +406,8 @@ theorem encodes_lambda_guardSwap (hfl : S.flatFns = false) {cl : Bool} {Γ : Id 
           rw [this] at hz
           simp only [bindKind, e, ite_false]
           exact ovr_rev_lookup hxk hz
-    exact .lambda (fun h => by rcases h with h | h <;> simp_all) (fun h => hcb h) [] (fun _ h => by cases h)
+    exact .lambda (ub := false) (fun h => by rcases h with h | h; exact hfl ▸ h; cases h) (fun h => hcb h) [] (fun _ h => by cases h)
       (fun _ h => by cases h) (fun _ h => by cases h) hpp
-      (by simpa using encodes_guardWrap hps hxs hk hpq hxq hy0 hy0x hb.unflat hp') hcps hnb hty
+      (by simpa using encodes_guardWrap hps hxs hk hpq hxq hy0 hy0x hb.unflat hp') hcps hnb hty hlt
 
 end Inox.Encoded
