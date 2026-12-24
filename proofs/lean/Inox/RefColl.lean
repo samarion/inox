@@ -218,58 +218,63 @@ variable (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env}
 section
 include hT
 
-theorem wfc_all_have {A : Ty} (h : ∀ x, O.WFC (.has_type Q env x A)) :
-    ∀ xs, O.WFC (.all_have_type Q env xs A)
-  | [] => Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
-  | x :: xs => wfc_of hT fun qa1 qa2 h1 h2 e => by
+theorem wfc_all_have {A : Ty} : ∀ xs, (∀ x ∈ xs, O.WFC (.has_type Q env x A)) → O.WFC (.all_have_type Q env xs A)
+  | [], _ => Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
+  | x :: xs, h => wfc_of hT fun qa1 qa2 h1 h2 e => by
+    have w1 := h x List.mem_cons_self
+    have w2 := wfc_all_have xs fun y hy => h y (List.mem_cons_of_mem _ hy)
     simp only [Oracle.rhsWith] at e ⊢
-    rw [wfc_answer hT h1 (h x), wfc_answer hT h1 (wfc_all_have h xs)] at e
-    rwa [wfc_answer hT h2 (h x), wfc_answer hT h2 (wfc_all_have h xs)]
+    rw [wfc_answer hT h1 w1, wfc_answer hT h1 w2] at e
+    rwa [wfc_answer hT h2 w1, wfc_answer hT h2 w2]
 
 /-- Whether a value is a set of a type is determined where this is so for the elements. -/
-theorem wfc_setType {A : Ty} (h : ∀ x, O.WFC (.has_type Q env x A)) (v : Value) :
+theorem wfc_setType {A : Ty} {v : Value} (h : ∀ t xs, v = .SetV t xs → ∀ x ∈ xs, O.WFC (.has_type Q env x A)) :
     O.WFC (.has_type Q env v (.SetType A)) := by
   cases v with
   | SetV b xs =>
-    have w := wfc_all_have hT h xs
+    have w := wfc_all_have hT xs (h b xs rfl)
     refine wfc_of hT fun qa1 qa2 h1 h2 e => ?_
     simp only [Oracle.rhsWith] at e ⊢
     rw [wfc_answer hT h1 w] at e
     rwa [wfc_answer hT h2 w]
   | _ => exact Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
 
-theorem wfc_map_has {A B : Ty} (hA : ∀ x, O.WFC (.has_type Q env x A)) (hB : ∀ x, O.WFC (.has_type Q env x B)) :
-    ∀ xs, O.WFC (.map_has_type Q env xs A B)
-  | [] => Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
-  | .MapEntry k w :: xs => wfc_of hT fun qa1 qa2 h1 h2 e => by
+theorem wfc_map_has {A B : Ty} : ∀ xs, (∀ k w, .MapEntry k w ∈ xs → O.WFC (.has_type Q env k A) ∧
+    O.WFC (.has_type Q env w B)) → O.WFC (.map_has_type Q env xs A B)
+  | [], _ => Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
+  | .MapEntry k w :: xs, h => wfc_of hT fun qa1 qa2 h1 h2 e => by
+    obtain ⟨hA, hB⟩ := h k w List.mem_cons_self
+    have hr := wfc_map_has xs fun k w hm => h k w (List.mem_cons_of_mem _ hm)
     simp only [Oracle.rhsWith] at e ⊢
-    rw [wfc_answer hT h1 (hA k), wfc_answer hT h1 (hB w), wfc_answer hT h1 (wfc_map_has hA hB xs)] at e
-    rwa [wfc_answer hT h2 (hA k), wfc_answer hT h2 (hB w), wfc_answer hT h2 (wfc_map_has hA hB xs)]
+    rw [wfc_answer hT h1 hA, wfc_answer hT h1 hB, wfc_answer hT h1 hr] at e
+    rwa [wfc_answer hT h2 hA, wfc_answer hT h2 hB, wfc_answer hT h2 hr]
 
 /-- Whether a value is a map of a type is determined where this is so for the keys and values. -/
-theorem wfc_mapType {A B : Ty} (hA : ∀ x, O.WFC (.has_type Q env x A)) (hB : ∀ x, O.WFC (.has_type Q env x B))
-    (v : Value) : O.WFC (.has_type Q env v (.MapType A B)) := by
+theorem wfc_mapType {A B : Ty} {v : Value} (h : ∀ t u xs d, v = .MapV t u xs d → O.WFC (.has_type Q env d B) ∧
+    ∀ k w, .MapEntry k w ∈ xs → O.WFC (.has_type Q env k A) ∧ O.WFC (.has_type Q env w B)) : O.WFC (.has_type Q env v (.MapType A B)) := by
   cases v with
   | MapV kt vt xs d =>
-    have w := wfc_map_has hT hA hB xs
+    obtain ⟨hd, h⟩ := h kt vt xs d rfl
+    have w := wfc_map_has hT xs h
     refine wfc_of hT fun qa1 qa2 h1 h2 e => ?_
     simp only [Oracle.rhsWith] at e ⊢
-    rw [wfc_answer hT h1 (hB d), wfc_answer hT h1 w] at e
-    rwa [wfc_answer hT h2 (hB d), wfc_answer hT h2 w]
+    rw [wfc_answer hT h1 hd, wfc_answer hT h1 w] at e
+    rwa [wfc_answer hT h2 hd, wfc_answer hT h2 w]
   | _ => exact Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
 
 /-- Whether a value is a dependent tuple of one component is determined where this is so for it. -/
-theorem wfc_sigmaNil {U : Ty} (h : ∀ x, O.WFC (.has_type Q env x U)) (v : Value) :
+theorem wfc_sigmaNil {U : Ty} {v : Value} (h : ∀ u us, v = .TupleV (u :: us) → O.WFC (.has_type Q env u U)) :
     O.WFC (.has_type Q env v (.SigmaType [] U)) := by
   cases v with
   | TupleV vs =>
     have w : O.WFC (.sigma_has_type Q env vs [] U) := by
       match vs with
       | [u] =>
+        have h := h u [] rfl
         refine wfc_of hT fun qa1 qa2 h1 h2 e => ?_
         simp only [Oracle.rhsWith] at e ⊢
-        rw [wfc_answer hT h1 (h u)] at e
-        rwa [wfc_answer hT h2 (h u)]
+        rw [wfc_answer hT h1 h] at e
+        rwa [wfc_answer hT h2 h]
       | [] => exact Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
       | _ :: _ :: _ => exact Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
     refine wfc_of hT fun qa1 qa2 h1 h2 e => ?_
@@ -280,23 +285,24 @@ theorem wfc_sigmaNil {U : Ty} (h : ∀ x, O.WFC (.has_type Q env x U)) (v : Valu
 
 /-- Whether a value is a dependent tuple is determined where this is so for its first component, and for the
 others where the first is of its type. -/
-theorem wfc_sigmaCons {x : Id} {A U : Ty} {ps : List Param} (hA : ∀ w, O.WFC (.has_type Q env w A))
-    (h : ∀ w, O.has_type Q env w A = true → ∀ v, O.WFC (.has_type Q (env_bind env x w) v (.SigmaType ps U)))
-    (v : Value) : O.WFC (.has_type Q env v (.SigmaType (.Param x A :: ps) U)) := by
+theorem wfc_sigmaCons {x : Id} {A U : Ty} {ps : List Param} {v : Value} (h : ∀ u us, v = .TupleV (u :: us) →
+    O.WFC (.has_type Q env u A) ∧ (O.has_type Q env u A = true →
+      O.WFC (.has_type Q (env_bind env x u) (.TupleV us) (.SigmaType ps U)))) : O.WFC (.has_type Q env v (.SigmaType (.Param x A :: ps) U)) := by
   cases v with
   | TupleV vs =>
     have w : O.WFC (.sigma_has_type Q env vs (.Param x A :: ps) U) := by
       cases vs with
       | nil => exact Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
       | cons v vs =>
+        obtain ⟨hA, h⟩ := h v vs rfl
         refine wfc_of hT fun qa1 qa2 h1 h2 e => ?_
         simp only [Oracle.rhsWith, Bool.and_eq_true] at e ⊢
         obtain ⟨e1, e2⟩ := e
-        rw [wfc_answer hT h1 (hA v)] at e1
+        rw [wfc_answer hT h1 hA] at e1
         have w := hT.wfc_asked (r := .sigma_has_type Q (env_bind env x v) vs ps U)
-          (fun qa => by simp only [Oracle.rhsWith]) (h v e1 (.TupleV vs))
+          (fun qa => by simp only [Oracle.rhsWith]) (h e1)
         rw [wfc_answer hT h1 w] at e2
-        rw [wfc_answer hT h2 (hA v), wfc_answer hT h2 w]
+        rw [wfc_answer hT h2 hA, wfc_answer hT h2 w]
         exact ⟨e1, e2⟩
     refine wfc_of hT fun qa1 qa2 h1 h2 e => ?_
     simp only [Oracle.rhsWith] at e ⊢
@@ -417,15 +423,30 @@ theorem sumTree_typed {A A' : Ty} {i : Nat}
   exact hO.det (has_type_wrap hO hB.names hB.bags hB.sort hB.wrap eP.symm hto
     (shape_of sh fun k' hk' => hO.det_true (hw k') (keys k' hk')) vars')
 
+omit hB in
+/-- The elements of a set are below its size. -/
+theorem SizeBelow.set {m : Option Nat} {t : Ty} {xs : List Value} (h : SizeBelow m (.SetV t xs)) {x : Value} (hx : x ∈ xs) :
+    SizeBelow m x :=
+  h.of_lt (by have := List.sizeOf_lt_of_mem hx; simp only [Value.SetV.sizeOf_spec]; omega)
+
+omit hB in
+/-- The default, keys and values of a map are below its size. -/
+theorem SizeBelow.map {m : Option Nat} {t u : Ty} {xs : List MapEntry} {d : Value} (h : SizeBelow m (.MapV t u xs d)) :
+    SizeBelow m d ∧ ∀ k w, .MapEntry k w ∈ xs → SizeBelow m k ∧ SizeBelow m w := by
+  refine ⟨h.of_lt (by simp only [Value.MapV.sizeOf_spec]; omega), fun k w hx => ?_⟩
+  have := List.sizeOf_lt_of_mem hx
+  simp only [MapEntry.MapEntry.sizeOf_spec] at this
+  constructor <;> exact h.of_lt (by simp only [Value.MapV.sizeOf_spec]; omega)
+
 /-- Sets have encodings where their elements do. -/
-theorem set_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (hn : noBag N (erase A) = true)
-    (h : RefEnc O Ps P N R E T0 S a Γ A A' k) :
-    RefEnc O Ps P N R E T0 S a Γ (.SetType A) (.SetType A') (.set k) := by
+theorem set_refEnc {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (hn : noBag N (erase A) = true)
+    (h : RefEncAt O Ps P N R E T0 S m a Γ A A' k) :
+    RefEncAt O Ps P N R E T0 S m a Γ (.SetType A) (.SetType A') (.set k) := by
   have hO := hB.sound
   have hT := hB.typing
   have res : ∀ T, O.resolve [] T = T := Inox.Bridge.resolve_empty hO
-  refine ⟨by simp only [erase, encTy, h.erased], fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_,
-    fun vars vars0 v hΓ0 hv => ?_⟩
+  refine ⟨by simp only [erase, encTy, h.erased], fun ha0 vars vars' v v' hm hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_,
+    fun vars vars0 v hm hΓ0 hv => ?_⟩
   · rw [← has_type_ev hT hE]
     rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
     simp only [erase, encTy] at hc
@@ -437,9 +458,9 @@ theorem set_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h
     · simp only [env_types, res]
       rw [ht.1, hb, h.erased]
     · obtain ⟨x, hx1, hr⟩ := hx.symm.left' x' hx'
-      exact h.pair ha0 vars vars' x x' hΓ ⟨hr.toE, admissible_set hc x' hx'⟩ (htv.set_inv x') (ha x hx1)
+      exact h.pair ha0 vars vars' x x' (hm.set hx1) hΓ ⟨hr.toE, admissible_set hc x' hx'⟩ (htv.set_inv x') (ha x hx1)
   · obtain ⟨b, xs, rfl, hb, hx, hd⟩ := (set_typed_iff hO hT).1 hv
-    obtain ⟨ws, xs', q, hr, hx'⟩ := each_encode fun x hm => h.fwd vars vars0 x hΓ0 (hx x hm)
+    obtain ⟨ws, xs', q, hr, hx'⟩ := each_encode fun x hx1 => h.fwd vars vars0 x (hm.set hx1) hΓ0 (hx x hx1)
     simp only [env_types, res] at hb
     obtain ⟨b', eb, ht⟩ := tyEnc_right (N := N) b (by rw [hb]; exact hn)
     have q' : equiv_value (.SetV b xs) (.SetV b ws) = true := Inox.Equivalent.ev_set q
@@ -452,15 +473,15 @@ theorem set_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h
     rw [ht.1, hb, h.erased]
 
 /-- Maps have encodings where their keys and values do. -/
-theorem map_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (hn : noBag N (erase A) = true)
-    (hn' : noBag N (erase B) = true) (hA : RefEnc O Ps P N R E T0 S a Γ A A' kk)
-    (hV : RefEnc O Ps P N R E T0 S a Γ B B' kv) :
-    RefEnc O Ps P N R E T0 S a Γ (.MapType A B) (.MapType A' B') (.map kk kv) := by
+theorem map_refEnc {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (hn : noBag N (erase A) = true)
+    (hn' : noBag N (erase B) = true) (hA : RefEncAt O Ps P N R E T0 S m a Γ A A' kk)
+    (hV : RefEncAt O Ps P N R E T0 S m a Γ B B' kv) :
+    RefEncAt O Ps P N R E T0 S m a Γ (.MapType A B) (.MapType A' B') (.map kk kv) := by
   have hO := hB.sound
   have hT := hB.typing
   have res : ∀ T, O.resolve [] T = T := Inox.Bridge.resolve_empty hO
-  refine ⟨by simp only [erase, encTy, hA.erased, hV.erased], fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_,
-    fun vars vars0 v hΓ0 hv => ?_⟩
+  refine ⟨by simp only [erase, encTy, hA.erased, hV.erased], fun ha0 vars vars' v v' hm hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_,
+    fun vars vars0 v hm hΓ0 hv => ?_⟩
   · rw [← has_type_ev hT hE]
     rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
     simp only [erase, encTy] at hc
@@ -470,17 +491,18 @@ theorem map_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv :
     simp only [env_types, res] at hb hb'
     obtain ⟨cd, cx⟩ := admissible_map hc
     refine (map_typed_iff hO hT).2 ⟨_, _, _, _, rfl, ?_, ?_,
-      hV.pair ha0 vars vars' d d' hΓ ⟨hd.toE, cd⟩ (htv.map_inv d' d').2 td,
-      fun k' w' hm => ?_, (distinct_rel hB hx.keys).1 hn⟩
+      hV.pair ha0 vars vars' d d' hm.map.1 hΓ ⟨hd.toE, cd⟩ (htv.map_inv d' d').2 td,
+      fun k' w' hm2 => ?_, (distinct_rel hB hx.keys).1 hn⟩
     · simp only [env_types, res]; rw [ht.1, hb, hA.erased]
     · simp only [env_types, res]; rw [hu.1, hb', hV.erased]
-    · obtain ⟨⟨k, w⟩, hm1, hr⟩ := hx.symm.left' _ hm
-      exact ⟨hA.pair ha0 vars vars' k k' hΓ ⟨hr.1.toE, (cx k' w' hm).1⟩ (htv.map_inv k' w').1 (ha k w hm1).1,
-        hV.pair ha0 vars vars' w w' hΓ ⟨hr.2.toE, (cx k' w' hm).2⟩ (htv.map_inv k' w').2 (ha k w hm1).2⟩
+    · obtain ⟨⟨k, w⟩, hm1, hr⟩ := hx.symm.left' _ hm2
+      exact ⟨hA.pair ha0 vars vars' k k' (hm.map.2 k w hm1).1 hΓ ⟨hr.1.toE, (cx k' w' hm2).1⟩ (htv.map_inv k' w').1 (ha k w hm1).1,
+        hV.pair ha0 vars vars' w w' (hm.map.2 k w hm1).2 hΓ ⟨hr.2.toE, (cx k' w' hm2).2⟩ (htv.map_inv k' w').2 (ha k w hm1).2⟩
   · obtain ⟨b, c, xs, d, rfl, hb, hc, hd, hx, -⟩ := (map_typed_iff hO hT).1 hv
-    obtain ⟨d1, d', q1, r1, h1⟩ := hV.fwd vars vars0 d hΓ0 hd
-    obtain ⟨ws, xs', q, hr, hx'⟩ := entries_encode fun k w hm =>
-      ⟨hA.fwd vars vars0 k hΓ0 (hx k w hm).1, hV.fwd vars vars0 w hΓ0 (hx k w hm).2⟩
+    obtain ⟨d1, d', q1, r1, h1⟩ := hV.fwd vars vars0 d hm.map.1 hΓ0 hd
+    obtain ⟨ws, xs', q, hr, hx'⟩ := entries_encode fun k w h1 =>
+      ⟨hA.fwd vars vars0 k (hm.map.2 k w h1).1 hΓ0 (hx k w h1).1,
+        hV.fwd vars vars0 w (hm.map.2 k w h1).2 hΓ0 (hx k w h1).2⟩
     simp only [env_types, res] at hb hc
     obtain ⟨b', eb, ht⟩ := tyEnc_right (N := N) b (by rw [hb]; exact hn)
     obtain ⟨c', ec, ht'⟩ := tyEnc_right (N := N) c (by rw [hc]; exact hn')
@@ -495,12 +517,12 @@ theorem map_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv :
     · simp only [env_types, res]; rw [ht'.1, hc, hV.erased]
 
 /-- The last component of a dependent tuple has encodings, and so do tuples of it alone. -/
-theorem sigmaLast_refEnc {a : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Kind} (h : RefEnc O Ps P N R E T0 S a Γ U U' k) :
-    RefEnc O Ps P N R E T0 S a Γ (.SigmaType [] U) (.SigmaType [] U') (.tuple [k]) := by
+theorem sigmaLast_refEnc {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Kind} (h : RefEncAt O Ps P N R E T0 S m a Γ U U' k) :
+    RefEncAt O Ps P N R E T0 S m a Γ (.SigmaType [] U) (.SigmaType [] U') (.tuple [k]) := by
   have hO := hB.sound
   have hT := hB.typing
   refine ⟨by simp only [erase, erase_params, append_types, encTy, encTys, h.erased],
-    fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_, fun vars vars0 v hΓ0 hv => ?_⟩
+    fun ha0 vars vars' v v' hm hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_, fun vars vars0 v hm hΓ0 hv => ?_⟩
   · simp only [erase, erase_params, append_types, encTy, encTys] at hc
     obtain ⟨u, rfl, hu⟩ := (sigma_nil_typed_iff hO hT).1 hv
     cases hr with
@@ -515,25 +537,25 @@ theorem sigmaLast_refEnc {a : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Ki
       | nil =>
       simp only [equiv_values, Bool.and_true] at q
       exact (sigma_nil_typed_iff hO hT).2 ⟨_, rfl,
-        h.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r1, q⟩, (admissible_cons hc).1⟩ htv.sigmaLast_inv hu⟩
+        h.pair ha0 vars vars' _ _ hm.cons.1 hΓ ⟨⟨_, r1, q⟩, (admissible_cons hc).1⟩ htv.sigmaLast_inv hu⟩
   · obtain ⟨u, rfl, hu⟩ := (sigma_nil_typed_iff hO hT).1 hv
-    obtain ⟨w, v', q, r, t⟩ := h.fwd vars vars0 u hΓ0 hu
+    obtain ⟨w, v', q, r, t⟩ := h.fwd vars vars0 u hm.cons.1 hΓ0 hu
     exact ⟨.TupleV [w], .TupleV [v'], Inox.Equivalent.ev_tuple
       (show equiv_values [u] [w] = true by simp [q]), .tupleCons r .tupleNil, fun vars' hΓ =>
       (sigma_nil_typed_iff hO hT).2 ⟨v', rfl, t vars' hΓ⟩⟩
 
 /-- Dependent tuples have encodings where their first component does, and the others in its scope. -/
-theorem sigmaCons_refEnc {a : Bool} {Γ : List (Id × Kind)} {x : Id} {A A' U U' : Ty} {ps ps' : List Param} {k : Kind}
-    {ks : List Kind} (h : RefEnc O Ps P N R E T0 S a Γ A A' k)
-    (hr : RefEnc O Ps P N R E T0 S a ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)) :
-    RefEnc O Ps P N R E T0 S a Γ (.SigmaType (.Param x A :: ps) U) (.SigmaType (.Param x A' :: ps') U')
+theorem sigmaCons_refEnc {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {x : Id} {A A' U U' : Ty} {ps ps' : List Param} {k : Kind}
+    {ks : List Kind} (h : RefEncAt O Ps P N R E T0 S m a Γ A A' k)
+    (hr : RefEncAt O Ps P N R E T0 S m a ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)) :
+    RefEncAt O Ps P N R E T0 S m a Γ (.SigmaType (.Param x A :: ps) U) (.SigmaType (.Param x A' :: ps') U')
       (.tuple (k :: ks)) := by
   have hO := hB.sound
   have hT := hB.typing
   have er := hr.erased
   simp only [erase, encTy, Ty.TupleType.injEq] at er
   refine ⟨by simp only [erase, erase_params, append_types, encTy, encTys, h.erased, er],
-    fun ha0 vars vars' v v' hΓ ⟨⟨w', hr0, hE⟩, hc⟩ htv hv => ?_, fun vars vars0 v hΓ0 hv => ?_⟩
+    fun ha0 vars vars' v v' hm hΓ ⟨⟨w', hr0, hE⟩, hc⟩ htv hv => ?_, fun vars vars0 v hm hΓ0 hv => ?_⟩
   · simp only [erase, erase_params, append_types, encTy, encTys] at hc
     obtain ⟨a, as, rfl, h1, h2⟩ := (sigma_cons_typed_iff hO hT).1 hv
     cases hr0 with
@@ -545,15 +567,15 @@ theorem sigmaCons_refEnc {a : Bool} {Γ : List (Id × Kind)} {x : Id} {A A' U U'
       simp only [equiv_values, Bool.and_eq_true] at q
       have c := admissible_cons hc
       have ht := htv.sigmaCons_inv
-      exact (sigma_cons_typed_iff hO hT).2 ⟨_, _, rfl, h.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r1, q.1⟩, c.1⟩ ht.1 h1,
-        hr.pair ha0 _ _ _ _ (hΓ.cons x ⟨_, r1, q.1⟩) ⟨⟨_, r2, Inox.Equivalent.ev_tuple q.2⟩,
+      exact (sigma_cons_typed_iff hO hT).2 ⟨_, _, rfl, h.pair ha0 vars vars' _ _ hm.cons.1 hΓ
+          ⟨⟨_, r1, q.1⟩, c.1⟩ ht.1 h1, hr.pair ha0 _ _ _ _ hm.cons.2 (hΓ.cons x ⟨_, r1, q.1⟩) ⟨⟨_, r2, Inox.Equivalent.ev_tuple q.2⟩,
           by simpa only [erase, encTy] using c.2⟩ ht.2 h2⟩
   · obtain ⟨a, as, rfl, h1, h2⟩ := (sigma_cons_typed_iff hO hT).1 hv
-    obtain ⟨w1, v1, q1, r1, t1⟩ := h.fwd vars vars0 a hΓ0 h1
+    obtain ⟨w1, v1, q1, r1, t1⟩ := h.fwd vars vars0 a hm.cons.1 hΓ0 h1
     -- the other components, where the first has the equivalent value that has an encoding
     simp only [env_bind] at h2
     rw [has_type_envEV hT (envEV_cons (envEV_refl vars) x q1)] at h2
-    obtain ⟨W, w1', q2, r2, t2⟩ := hr.fwd _ _ _ (hΓ0.cons x r1.toE) h2
+    obtain ⟨W, w1', q2, r2, t2⟩ := hr.fwd _ _ _ hm.cons.2 (hΓ0.cons x r1.toE) h2
     obtain ⟨ws, vs', rfl, rfl⟩ := rel_tuple_inv r2 rfl
     obtain ⟨_, e, q2⟩ := (Inox.Equivalent.eqv_iff _ _).1 q2
     cases e
@@ -575,11 +597,12 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
 include hB hR hK hSo hF htot hFt hs ha
 
 /-- **The values of the types of `RefTy` have encodings**, of what the encoder makes of the type, where the
-variables in scope have values that relate. -/
-theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
+variables in scope have values that relate; of those below a size `m`, where this holds of the sorts of `inst`, but
+for those in the results of functions, where it holds of any size. -/
+theorem refTy_encAt {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    {srt : Id → List Id → Prop} {inst : Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
+    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
         O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
@@ -590,34 +613,37 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
     (hbag : ∀ A A' i, bag A A' i → erase A' = encTy N (erase A) ∧
       (∀ x, O.WF (.has_type P (.Env [] []) x A')) ∧
         TypedAlike O Ps P N R E T0 S [] [] (.BagType A) (.ADTType N.wbag [A']) (.bag i))
-    (hinst : ∀ a s args args' k, inst a s args args' k → ∀ Γ,
-      RefEnc O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k)
+    {m0 : Option Nat} (hinst : ∀ a d s args args' k, inst a d s args args' k → ∀ Γ m, (d = true → m = none) →
+      (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ (.ADTType s args) (.ADTType s args') k)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
-    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a Γ T T' k) :
-    RefEnc O Ps P N R E T0 S a Γ T T' k := by
+    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a d : Bool} {Γ : List (Id × Kind)}
+    {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ T T' k) : ∀ m, (d = true → m = none) →
+      (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
   have base : ∀ (a : Bool) (Γ : List (Id × Kind)) (t : Ty) (k : Kind), pos t k →
       RefEnc O Ps P N R E T0 S a Γ t (encTy N t) k := by
     intro a Γ t k h
     obtain ⟨e, h⟩ := hpos t k h
-    refine ⟨by rw [erase_enc], fun _ vars vars' v v' _ hr _ hv => h.pair vars vars' v v' (by rwa [e] at hr) hv,
-      fun vars vars0 v hΓ0 hv => ?_⟩
+    refine .of (by rw [erase_enc]) (fun _ vars vars' v v' _ hr _ hv => h.pair vars vars' v v' (by rwa [e] at hr) hv)
+      fun vars vars0 v hΓ0 hv => ?_
     rw [has_type_vars hO hT e Ps vars []] at hv
     obtain ⟨w, v', q, t1, hr⟩ := h.below hT _ v (Nat.lt_succ_self _) hv
     exact ⟨w, v', q, hr, fun vars' _ => by
       rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []]; exact t1⟩
   induction h with
-  | base h => exact base _ _ _ _ h
-  | @bag Γ A A' i h =>
+  | base h => exact fun m _ _ => (base _ _ _ _ h).below m
+  | @bag d Γ A A' i h =>
+    refine fun m _ _ => RefEnc.below ?_ m
     obtain ⟨e, hw, h⟩ := hbag A A' i h
-    refine ⟨by simp only [erase, erase_all, encTy, e], fun h => (by cases h), fun vars vars0 v _ hv => ?_⟩
+    refine .of (by simp only [erase, erase_all, encTy, e]) (fun h => (by cases h)) fun vars vars0 v _ hv => ?_
     obtain ⟨v', t1, hr⟩ := h.fwd vars vars0 v hv
     exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ => wrap_typed_vars hB.toBaseCore hw t1 vars'⟩
-  | @resBag Γ A A' i h hrf hb =>
+  | @resBag d Γ A A' i h hrf hb =>
+    refine fun m _ _ => RefEnc.below ?_ m
     obtain ⟨e, hw, h⟩ := hbag A A' i h
-    refine ⟨by simp only [erase, erase_all, encTy, e], fun _ vars vars' v v' _ hr htv hv => ?_,
-      fun vars vars0 v _ hv => ?_⟩
+    refine .of (by simp only [erase, erase_all, encTy, e]) (fun _ vars vars' v v' _ hr htv hv => ?_)
+      fun vars vars0 v _ hv => ?_
     · obtain ⟨⟨w', hw', hE⟩, -⟩ := hr
       cases htv with
       | free hf => simp only [tidyFree, hrf] at hf; cases hf
@@ -632,27 +658,34 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
         | [], q | _ :: _ :: _, q => simp at q
     · obtain ⟨v', t1, hr⟩ := h.fwd vars vars0 v hv
       exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ => wrap_typed_vars hB.toBaseCore hw t1 vars'⟩
-  | @refine a Γ t t' k x p p' _ hp ih =>
-    refine ⟨by simpa only [erase] using ih.erased, fun ha0 vars vars' v v' hΓ hr htv hv => ?_,
-      fun vars vars0 v hΓ0 hv => ?_⟩
+  | @refine a d Γ t t' k x p p' _ hp ih =>
+    intro m hd hm0
+    have ih := ih m hd hm0
+    refine ⟨by simpa only [erase] using ih.erased, fun ha0 vars vars' v v' hm hΓ hr htv hv => ?_,
+      fun vars vars0 v hm hΓ0 hv => ?_⟩
     · obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hv
-      have t1 := ih.pair ha0 vars vars' v v' hΓ (by simpa only [erase] using hr) htv.refine_inv h1
+      have t1 := ih.pair ha0 vars vars' v v' hm hΓ (by simpa only [erase] using hr) htv.refine_inv h1
       obtain ⟨⟨w', hw, hE⟩, -⟩ := hr
       rw [← has_type_ev hT hE] at t1 ⊢
       exact (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨t1, hpred _ _ _ _ _ hp vars vars' v w' hΓ hw h2⟩
-    · obtain ⟨w, v', q, hr, t1⟩ := ih.fwd vars vars0 v hΓ0 ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1
+    · obtain ⟨w, v', q, hr, t1⟩ := ih.fwd vars vars0 v hm hΓ0 ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1
       rw [has_type_ev hT q] at hv
       exact ⟨w, v', q, hr, fun vars' hΓ => (refine_iff hO hT _ _ _ _ _ _ _).2
         ⟨t1 vars' hΓ, hpred _ _ _ _ _ hp vars vars' w v' hΓ hr ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).2⟩⟩
-  | fn hf _ ih => exact fn_refEnc hB hR hK hSo hF htot hFt hs ha (hfn _ _ _ _ _ _ hf) ih
+  | fn hf _ ih =>
+    exact fun m _ _ => (fn_refEnc hB hR hK hSo hF htot hFt hs ha (hfn _ _ _ _ _ _ hf)
+      (ih none (fun _ => rfl) (fun h => by cases h))).below m
   | pi hf _ ih =>
     obtain ⟨h1, h2⟩ := hpi _ _ _ _ _ _ hf
-    exact pi_refEnc hB hR hK hSo hF htot hFt hs ha h2 h1 ih
-  | @tupleCons a Γ t t' ts ts' k ks _ _ ih ihr =>
+    exact fun m _ _ => (pi_refEnc hB hR hK hSo hF htot hFt hs ha h2 h1 (ih none (fun _ => rfl) (fun h => by cases h))).below m
+  | @tupleCons a d Γ t t' ts ts' k ks _ _ ih ihr =>
+    intro m hd hm0
+    have ih := ih m hd hm0
+    have ihr := ihr m hd hm0
     have er := ihr.erased
     simp only [erase, encTy, Ty.TupleType.injEq] at er
-    refine ⟨by simp only [erase, erase_all, encTy, encTys, ih.erased, er], fun ha0 vars vars' v v' hΓ hr htv hv => ?_,
-      fun vars vars0 v hΓ0 hv => ?_⟩
+    refine ⟨by simp only [erase, erase_all, encTy, encTys, ih.erased, er], fun ha0 vars vars' v v' hm hΓ hr htv hv => ?_,
+      fun vars vars0 v hm hΓ0 hv => ?_⟩
     · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
       obtain ⟨⟨w1, hw, hE⟩, hc⟩ := hr
       cases hw with
@@ -665,25 +698,26 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
         simp only [erase, erase_all, encTy, encTys] at hc
         have c := admissible_cons hc
         have ht := htv.tuple_inv
-        exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r1, q.1⟩, c.1⟩ ht.1 h1,
-          ihr.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r2, Inox.Equivalent.ev_tuple q.2⟩,
+        exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih.pair ha0 vars vars' _ _ hm.cons.1 hΓ ⟨⟨_, r1, q.1⟩, c.1⟩ ht.1 h1,
+          ihr.pair ha0 vars vars' _ _ hm.cons.2 hΓ ⟨⟨_, r2, Inox.Equivalent.ev_tuple q.2⟩,
             by simpa only [erase, encTy] using c.2⟩ ht.2 h2⟩
     · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
-      obtain ⟨w1, v1, q1, r1, t1⟩ := ih.fwd vars vars0 a hΓ0 h1
-      obtain ⟨W, w1', q2, r2, t2⟩ := ihr.fwd vars vars0 _ hΓ0 h2
+      obtain ⟨w1, v1, q1, r1, t1⟩ := ih.fwd vars vars0 a hm.cons.1 hΓ0 h1
+      obtain ⟨W, w1', q2, r2, t2⟩ := ihr.fwd vars vars0 _ hm.cons.2 hΓ0 h2
       obtain ⟨ws, vs', rfl, rfl⟩ := rel_tuple_inv r2 rfl
       obtain ⟨_, e, q2⟩ := (Inox.Equivalent.eqv_iff _ _).1 q2
       cases e
       exact ⟨.TupleV (w1 :: ws), _, Inox.Equivalent.ev_tuple
         (show equiv_values (a :: as) (w1 :: ws) = true by simp [q1, q2]), .tupleCons r1 r2,
         fun vars' hΓ => (tuple_cons_iff hO hT).2 ⟨_, _, rfl, t1 vars' hΓ, t2 vars' hΓ⟩⟩
-  | inst h => exact hinst _ _ _ _ _ h _
-  | set _ hn ih => exact set_refEnc hB.toBaseCore hn ih
-  | map _ _ hn hn' ih ih' => exact map_refEnc hB.toBaseCore hn hn' ih ih'
-  | sigmaLast _ ih => exact sigmaLast_refEnc hB.toBaseCore ih
-  | sigmaCons _ _ ih ihr => exact sigmaCons_refEnc hB.toBaseCore ih ihr
-  | @sort a _ _ _ _ _ _ hs hl hl' hk hn _ ih =>
-    refine sort_refEnc hB.toBaseCore hFB hD (fun t k h => ?_) hs hl hl' hk hn ih _
+  | inst h => exact fun m hd hm0 => hinst _ _ _ _ _ _ h _ m hd hm0
+  | set _ hn ih => exact fun m hd hm => set_refEnc hB.toBaseCore hn (ih m hd hm)
+  | map _ _ hn hn' ih ih' => exact fun m hd hm => map_refEnc hB.toBaseCore hn hn' (ih m hd hm) (ih' m hd hm)
+  | sigmaLast _ ih => exact fun m hd hm => sigmaLast_refEnc hB.toBaseCore (ih m hd hm)
+  | sigmaCons _ _ ih ihr => exact fun m hd hm => sigmaCons_refEnc hB.toBaseCore (ih m hd hm) (ihr m hd hm)
+  | @sort a _ _ _ _ _ _ _ hs hl hl' hk hn _ ih =>
+    refine fun m _ _ => RefEnc.below (sort_refEnc hB.toBaseCore hFB hD (fun t k h => ?_) hs hl hl' hk hn
+      (fun j A A' k h1 h2 h3 => ih j A A' k h1 h2 h3 none (fun _ => rfl) (fun h => by cases h)) _) m
     have := base a [] t k (hfld t k h).2
     rw [(hFB t k h).2.2.2.2.1] at this
     exact ⟨(hfld t k h).1, this⟩

@@ -91,8 +91,10 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
   have hs : lamsSubstCheck C { R0 with interps := is } Re LC = lamsSubstCheck C R0 Re LC := by
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps (is := is) (js := R0.interps)]
     rfl
-  have hr : refInsts C ({ R0 with interps := is } : InputRead).program Re.program =
-      refInsts C R0.program Re.program := by unfold refInsts InstRead.of; rfl
+  have hr : detInsts C ({ R0 with interps := is } : InputRead).program Re.program =
+      detInsts C R0.program Re.program := by unfold detInsts refInsts InstRead.of; rfl
+  have he : ∀ F J, encInsts C F J ({ R0 with interps := is } : InputRead).program Re.program =
+      encInsts C F J R0.program Re.program := fun F J => by unfold encInsts refInsts InstRead.of; rfl
   have hw : fnsWayCheck C { R0 with interps := is } Re = fnsWayCheck C R0 Re := by
     unfold fnsWayCheck
     rw [hr]
@@ -152,8 +154,11 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     exact congrArg (fun p => keepAll p _ _) rfl
   have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re :=
     fun _ => rfl
+  have hve : varsEncCheck C ({ R0 with interps := is } : InputRead).program Re.program = varsEncCheck C R0.program Re.program := by
+    dsimp only [varsEncCheck]
+    rw [h11, hr, he]
   unfold checkVars varsChecks
-  rw [hc, hr, u5, u6, hl, hp, hs, hw, hx, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10]
+  rw [hc, hve, u5, u6, hl, hp, hs, hw, hx, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10]
 
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
 theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
@@ -182,8 +187,10 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
   have hs : lamsSubstCheck C R0 { Re with interps := js } LC = lamsSubstCheck C R0 Re LC := by
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps_enc (is := js) (js := Re.interps)]
     rfl
-  have hr : refInsts C R0.program ({ Re with interps := js } : InputRead).program =
-      refInsts C R0.program Re.program := by unfold refInsts InstRead.of; rfl
+  have hr : detInsts C R0.program ({ Re with interps := js } : InputRead).program =
+      detInsts C R0.program Re.program := by unfold detInsts refInsts InstRead.of; rfl
+  have he : ∀ F J, encInsts C F J R0.program ({ Re with interps := js } : InputRead).program =
+      encInsts C F J R0.program Re.program := fun F J => by unfold encInsts refInsts InstRead.of; rfl
   have hw : fnsWayCheck C R0 { Re with interps := js } = fnsWayCheck C R0 Re := by
     unfold fnsWayCheck
     rw [hr]
@@ -238,8 +245,11 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
   have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
     fun F => by
       simp only [unintInterpsCheck, funext (keepContract_interps C R0 Re js (some (resultBaseCheck C F)))]; rfl
+  have hve : varsEncCheck C R0.program ({ Re with interps := js } : InputRead).program = varsEncCheck C R0.program Re.program := by
+    dsimp only [varsEncCheck]
+    rw [h11, hr, he]
   unfold checkVars varsChecks
-  rw [hc, hr, u6, hl, hp, hs, hw, hx, hv, h11, h6, u2, i, u4, h7, h8, h9, hb]
+  rw [hc, hve, u6, hl, hp, hs, hw, hx, hv, h11, h6, u2, i, u4, h7, h8, h9, hb]
 
 /-! ## Inputs without functions -/
 

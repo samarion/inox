@@ -102,7 +102,7 @@ theorem inst_refEnc {a : Bool} {s : Id} {args args' : List Ty} {k : Kind}
       ∀ n vars vars', SameTyped O Ps P N R E T0 S n vars vars' (.ADTType s args) (.ADTType s args') k)
     (Γ : List (Id × Kind)) : RefEnc O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k := by
   have al := (refArg_alike hB hSo hC hT hT0 hI h).1
-  refine ⟨h.erased, fun ha vars vars' v v' _ hr _ hv => ?_, fun vars vars0 v _ hv => ?_⟩
+  refine .of h.erased (fun ha vars vars' v v' _ hr _ hv => ?_) fun vars vars0 v _ hv => ?_
   · obtain ⟨hp, hs⟩ := hs ha
     have h1 := h.typed_erase hB hT hI vars v hv
     have h2 := hp.pair vars vars' v v' hr h1
@@ -126,8 +126,8 @@ theorem inst_refDet {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
     (Γ : List (Id × Kind)) : RefDet O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k := by
   have hO := hB.sound
   obtain ⟨al, -, hE⟩ := refArg_alike hB hSo hC hT hT0 hI h
-  refine ⟨fun vars vars' v' _ => hT.wfc (al.wfP vars' v'), fun _ vars vars' v _ => hT.wfc (al.wfS vars v),
-    fun ha vars vars' v v' _ hr hc hv => ?_, fun vars vars' v' _ hv => ?_, fun vars v hv => ?_, fun vars' v' hv => ?_⟩
+  refine .of (fun vars vars' v' _ => hT.wfc (al.wfP vars' v')) (fun _ vars vars' v _ => hT.wfc (al.wfS vars v))
+    (fun ha vars vars' v v' _ hr hc hv => ?_) (fun vars vars' v' _ hv => ?_) (fun vars v hv => ?_) fun vars' v' hv => ?_
   · obtain ⟨hb, hs⟩ := hs ha
     have h2 := hE vars' v' hv
     have h1 := hb v v' hr hc (by rwa [has_type_vars hO hT (by rw [erase_enc, erase_erase]) P [] vars'])

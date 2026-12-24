@@ -2,6 +2,7 @@
 import Inox.BagInput.ExactLams
 import Inox.RefTyDet
 import Inox.ResBag
+import Inox.BagInput.FnInstsCheck
 
 /-!
 # Quantifiers that range over functions
@@ -25,14 +26,62 @@ def refWayCheck (C : Coverage) (J : Insts) (t t' : Ty) (k : Kind) : Bool :=
 says, with the sorts of `fnSortsOk`, or have refinements as `refWayCheck` says. -/
 def fnsWayCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
   C.sig.fns.isEmpty || fnsFoCheck C && fnSortsOk C R0 Re &&
-    let J := refInsts C R0.program Re.program C.elems
+    let J := detInsts C R0.program Re.program
     C.sig.fns.all fun (_, k, t, t') => tyEq (erase t) t || refWayCheck C J t t' k
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-/-- **The values of the types of `refDetCheck` correspond in both directions** under `varOracle`. -/
-theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+/-- `RefEncAt` for the relation of a coverage. -/
+abbrev CovEnc (O : Oracle) (C : Coverage) (R0 Re : InputRead) (m : Option Nat) (a : Bool) (Γ : List (Id × Kind))
+    (t t' : Ty) (k : Kind) : Prop :=
+  RefEncAt O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
+    m a Γ t t' k
+
+/-- `RefDetAt` for the relation of a coverage. -/
+abbrev CovDet (O : Oracle) (C : Coverage) (R0 Re : InputRead) (m : Option Nat) (a : Bool) (Γ : List (Id × Kind))
+    (t t' : Ty) (k : Kind) : Prop :=
+  RefDetAt O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
+    m a Γ t t' k
+
+/-- The predicates of `quantPredCheck` have the same truth, which is determined, where the variables relate. -/
+theorem quantPred_alike (hO : O.Sound) (hT : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (Γ : List (Id × Kind)) (k : Kind) (x : Id) (p p' : Expr)
+    (hq : quantPredCheck C Γ k x p p' = true) (vars vars' : List Binding) (v v' : Value)
+    (hΓ : VarsRel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C) Γ vars vars')
+    (hv : Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k v v') :
+    O.WFC (.holds R0.program (.Env [] (.Binding x v :: vars)) p) ∧
+      O.WFC (.holds Re.program (.Env [] (.Binding x v' :: vars')) p') ∧
+      O.holds R0.program (.Env [] (.Binding x v :: vars)) p =
+        O.holds Re.program (.Env [] (.Binding x v' :: vars')) p' := by
+  have hcov := tysAt_cover hO hT hok h hi hc (Q := (sigOf C).quant)
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO hT hok h hi hc
+  have hFn := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
+  have hSo : (sigOf C).Ok := sigOk_sound hok.1
+  obtain ⟨V, hE, hL⟩ := hΓ
+  have ee := envEV_cons hE x (Inox.Equivalent.eqv_refl v')
+  suffices key : O.WF (.holds R0.program (.Env [] (.Binding x v :: vars)) p) ∧
+      O.WF (.holds Re.program (.Env [] (.Binding x v' :: V)) p') ∧
+      O.holds R0.program (.Env [] (.Binding x v :: vars)) p =
+        O.holds Re.program (.Env [] (.Binding x v' :: V)) p' by
+    refine ⟨hT.wfc key.1, ?_, key.2.2.trans (holds_envEV hT ee _ _)⟩
+    obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self [])
+      Inox.Equivalent.Diag.nil p'
+    exact wfc_sq hT (.inr (.step (.holds ⟨[], [], _, _, [], rfl, rfl, ps, hps,
+      Inox.Equivalent.Rel.same hd ee⟩))) (hT.wfc key.2.1)
+  simp only [quantPredCheck, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hq
+  rcases hq with hq | ⟨has, hq⟩
+  · exact hB.refined _ _ _ _ _ _ (predCheck_sound hq) _ _ hcov vars V hL v v' hv
+  · exact pred_alike hB hSo hFn has ((encodesCheck_sound hq).move (sigOf_extends hfa))
+      (env := .Env [] (.Binding x v :: vars)) (env' := .Env [] (.Binding x v' :: V)) hcov
+      (RelEnv.cons (x := x) hL hv)
+
+/-- **The values of the types of `refDetOf` have encodings, and correspond to them in both directions**, under
+`varOracle`, where the values of the parameters of functions do, and those of the sorts that hold functions; those
+below the size `m0` where those of the sorts of `D` do. -/
+theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
@@ -42,18 +91,23 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls)
     (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C)) {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
-    (hG : exactFnsCheck C = true) : ∀ (fuel : Nat) {a : Bool}
-    {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, refDetCheck C (refInsts C R0.program Re.program C.elems)
-      fuel a Γ t t' k = true →
-    RefEnc (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) a Γ t t' k ∧
-      RefDet (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) a Γ t t' k := by
-  intro fuel
-  induction fuel with
-  | zero => intro a Γ t t' k hrt; simp only [refDetCheck, Bool.false_eq_true] at hrt
-  | succ fuel IH =>
-  intro a Γ t t' k hrt
+    (hG : exactFnsCheck C = true) {J : Insts}
+    (hJ : J.all = (refInsts C R0.program Re.program C.elems).all)
+    (hJs : J.same = (refInsts C R0.program Re.program C.elems).same)
+    (hJf : ∀ a s args args' k, (a, (s, args, args', k)) ∈ J.fns → ∀ Γ,
+      CovEnc (varOracle O C R0 Re Ls) C R0 Re none a Γ (.ADTType s args) (.ADTType s args') k ∧
+        CovDet (varOracle O C R0 Re Ls) C R0 Re none a Γ (.ADTType s args) (.ADTType s args') k)
+    {argsOk : List (Id × Kind) → Ty → Ty → Kind → Bool}
+    (IH : ∀ {Γ t t' k}, argsOk Γ t t' k = true → CovEnc (varOracle O C R0 Re Ls) C R0 Re none true Γ t t' k ∧
+      CovDet (varOracle O C R0 Re Ls) C R0 Re none true Γ t t' k) {D : List (Bool × SortInst)} {m0 : Option Nat}
+    (hD : ∀ a s args args' k, (a, (s, args, args', k)) ∈ D → ∀ Γ,
+      CovEnc (varOracle O C R0 Re Ls) C R0 Re m0 a Γ (.ADTType s args) (.ADTType s args') k)
+    {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} (hrt : refDetOf C J argsOk D a d Γ t t' k = true)
+    (m : Option Nat) (hm : d = true → m = none) (hm0 : d = false → m = m0) :
+    CovEnc (varOracle O C R0 Re Ls) C R0 Re m a Γ t t' k ∧
+      ((∀ a s args args' k, (a, (s, args, args', k)) ∈ D → ∀ Γ,
+        CovDet (varOracle O C R0 Re Ls) C R0 Re m0 a Γ (.ADTType s args) (.ADTType s args') k) →
+          CovDet (varOracle O C R0 Re Ls) C R0 Re m a Γ t t' k) := by
   simp only [exactFnsCheck, Bool.and_eq_true] at hG
   obtain ⟨hre, hG⟩ := hG
   have hre := List.all_eq_true.1 hre
@@ -221,6 +275,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun t k hft het => by rw [r0]; exact hkS.plain t k hft het)
     hAd hW back hft
   simp only [r0] at hal hdet hbk hp
+  have pred := quantPred_alike hO1 hT1 hok h hi hc hU
   have hk' := hk.keeps
   clear hf hEx hk hO hTW hR hTWF hs1 hrel hveq hro had1 hae hlS hcov0 hadm hfw
   generalize varOracle O C R0 Re Ls = O1 at *
@@ -240,37 +295,13 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨hft, hkf⟩ := fnsTy h1
     exact ⟨(hdet (low hft) he hkf).1, hkS.plain t k (hft.mono (fun _ h => h) (fun _ _ h => h) (fun _ _ _ h => h.elim))
       he, hp _ _ (low hft) he⟩
-  -- the predicates
-  have pred : ∀ Γ k x p p', quantPredCheck C Γ k x p p' = true → ∀ vars vars' v v',
-      VarsRel O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) Γ vars vars' →
-      Rel O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) k v v' →
-      O1.WFC (.holds R0.program (.Env [] (.Binding x v :: vars)) p) ∧
-        O1.WFC (.holds Re.program (.Env [] (.Binding x v' :: vars')) p') ∧
-        O1.holds R0.program (.Env [] (.Binding x v :: vars)) p =
-          O1.holds Re.program (.Env [] (.Binding x v' :: vars')) p' := by
-    intro Γ k x p p' hc vars vars' v v' ⟨V, hE, hL⟩ hv
-    have ee := envEV_cons hE x (Inox.Equivalent.eqv_refl v')
-    suffices key : O1.WF (.holds R0.program (.Env [] (.Binding x v :: vars)) p) ∧
-        O1.WF (.holds Re.program (.Env [] (.Binding x v' :: V)) p') ∧
-        O1.holds R0.program (.Env [] (.Binding x v :: vars)) p =
-          O1.holds Re.program (.Env [] (.Binding x v' :: V)) p' by
-      refine ⟨hT1.wfc key.1, ?_, key.2.2.trans (holds_envEV hT1 ee _ _)⟩
-      obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self [])
-        Inox.Equivalent.Diag.nil p'
-      exact wfc_sq hT1 (.inr (.step (.holds ⟨[], [], _, _, [], rfl, rfl, ps, hps,
-        Inox.Equivalent.Rel.same hd ee⟩))) (hT1.wfc key.2.1)
-    simp only [quantPredCheck, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
-    rcases hc with hc | ⟨has, hc⟩
-    · exact (hB.refined _ _ _ _ _ _ (predCheck_sound hc) _ _ hcov vars V hL v v' hv)
-    · exact (pred_alike hB hSo hFn has ((encodesCheck_sound hc).move (sigOf_extends hfa))
-        (env := .Env [] (.Binding x v :: vars)) (env' := .Env [] (.Binding x v' :: V)) hcov
-        (RelEnv.cons (x := x) hL hv))
   -- the sorts at type arguments with refinements
   have hI := refInsts_sound hO1 hok h hc hbl hF hB C.elems
   have hIs := refInsts_same (R0 := R0) (Re := Re) hc C.elems
-  generalize refInsts C R0.program Re.program C.elems = J at *
+  rw [← hJ] at hI hIs
+  rw [← hJs] at hIs
   -- the functions
-  have fns : ∀ Γ T t t' As As' u ks k qS qP, fnDetCheck C J (refDetCheck C J fuel true) Γ As t t' u ks k = true →
+  have fns : ∀ Γ T t t' As As' u ks k qS qP, fnDetCheck C J argsOk Γ As t t' u ks k = true →
       erase T = .FunctionType As (erase u) → erase t = .TupleType As → erase t' = .TupleType As' →
       TeleQ O1 R0.program t qS → TeleQ O1 Re.program t' qP →
       ((sigOf C).asms = true → erase t = t → ∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true →
@@ -333,7 +364,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     · rw [ee] at hf ⊢
       obtain ⟨w, f', q, hr, hc⟩ := hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
       exact ⟨w, f', q, hr, hc, .free (htd htf)⟩
-  have fnT : ∀ Γ ts ts' u ks k, fnDetCheck C J (refDetCheck C J fuel true) Γ (erase_all ts) (.TupleType ts)
+  have fnT : ∀ Γ ts ts' u ks k, fnDetCheck C J argsOk Γ (erase_all ts) (.TupleType ts)
         (.TupleType ts') u ks k = true →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
         Γ (.FunctionType ts u) (erase_all ts) (erase_all ts') (HaveQ R0.program ts) (HaveQ Re.program ts') u ks k ∧
@@ -345,7 +376,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rw [he]
         rwa [has_type_vars hO1 hT1 (by simp only [erase, he, erase_erase]) _ vars []] at this)
       (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf) fun h => by simpa only [tidyFree] using h
-  have piT : ∀ Γ ps ps' u ks k, (param_ids ps' == param_ids ps && fnDetCheck C J (refDetCheck C J fuel true) Γ
+  have piT : ∀ Γ ps ps' u ks k, (param_ids ps' == param_ids ps && fnDetCheck C J argsOk Γ
         (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true → param_ids ps' = param_ids ps ∧
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
         Γ (.PiType ps u) (erase_params ps) (erase_params ps') (ParamsQ R0.program ps) (ParamsQ Re.program ps') u ks k ∧
@@ -378,17 +409,20 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     refine ⟨(refArgCheck_sound _ (Nat.lt_succ_self _) h1).move (sigOf_extends hfa), h4, h5, h3, fun ha n vars vars' => ?_⟩
     subst ha
     exact sameInsts_below hB hT1 hcov hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars'
-  have henc : ∀ a Γ T T' k, RefTy C.names (fun t k => erase t = t ∧ foFnTyCheck C.names C.sig (elemTy C.elems) C.elems
+  have fnsAt : ∀ a d s args args' k, hasFnInst J.fns D a d (s, args, args', k) = true → ∃ b, (b = true → a = true) ∧
+      ((b, (s, args, args', k)) ∈ J.fns ∨ d = false ∧ (b, (s, args, args', k)) ∈ D) := fun _ _ _ _ _ _ h =>
+    hasFnInst_sound h
+  have henc : ∀ a d Γ T T' k, RefTy C.names (fun t k => erase t = t ∧ foFnTyCheck C.names C.sig (elemTy C.elems) C.elems
       C.own (exactFns C) (foOf C.sig) t k = true) (fun Γ k x p p' => quantPredCheck C Γ k x p p' = true)
-      (fun Γ ts ts' u ks k => fnDetCheck C J (refDetCheck C J fuel true) Γ (erase_all ts) (.TupleType ts)
+      (fun Γ ts ts' u ks k => fnDetCheck C J argsOk Γ (erase_all ts) (.TupleType ts)
         (.TupleType ts') u ks k = true)
-      (fun Γ ps ps' u ks k => (param_ids ps' == param_ids ps && fnDetCheck C J (refDetCheck C J fuel true) Γ
+      (fun Γ ps ps' u ks k => (param_ids ps' == param_ids ps && fnDetCheck C J argsOk Γ
         (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true)
       (fun A A' i => quantBagCheck C J A A' i = true) (fun s tps => fieldSort C.sig C.names (foFnTyCheck C.names C.sig
         (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)) s = some tps)
-      (fun a s args args' k => quantInstCheck C J a s args args' k = true) a Γ T T' k →
-      RefEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
-        a Γ T T' k := fun a Γ T T' k h => refTy_enc hB hR1 hk' hSo hFn ht0 (ftOf_same hs) hs hap
+      (fun a d s args args' k => (quantInstCheck C J a s args args' k || hasFnInst J.fns D a d (s, args, args', k)) = true)
+      a d Γ T T' k → ∀ m, (d = true → m = none) → (d = false → m = m0) → CovEnc O1 C R0 Re m a Γ T T' k :=
+    fun a d Γ T T' k h => refTy_encAt hB hR1 hk' hSo hFn ht0 (ftOf_same hs) hs hap
     (fun t k ht => ⟨ht.1, (pos t k ht).2.1.pos⟩)
     (fun Γ k x p p' h vars vars' v v' hΓ hr hp => by rw [← (pred Γ k x p p' h vars vars' v v' hΓ hr).2.2]; exact hp)
     (fun Γ ts ts' u ks k h => (fnT Γ ts ts' u ks k h).1.fn)
@@ -396,14 +430,19 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun A A' i h => by
       obtain ⟨k, h1, h2, h3, -⟩ := bags A A' i h
       exact refArg_bag hB hSo hFn.2.2.2 hT1 hcov hI h1 h2 h3)
-    (fun a s args args' k h Γ => by
-      obtain ⟨h1, -, -, h3, h4⟩ := insts _ _ _ _ _ h
-      exact inst_refEnc hB hSo hFn.2.2.2 hT1 hcov hI h1 (fun ha => ⟨(pos _ _ ⟨erase_erase _, h3⟩).2.1.pos, h4 ha⟩) Γ)
+    (fun a d s args args' k h Γ m _ hm0 => by
+      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      · obtain ⟨h1, -, -, h3, h4⟩ := insts _ _ _ _ _ h
+        exact (inst_refEnc hB hSo hFn.2.2.2 hT1 hcov hI h1
+          (fun ha => ⟨(pos _ _ ⟨erase_erase _, h3⟩).2.1.pos, h4 ha⟩) Γ).below m
+      · obtain ⟨b, hb, h | ⟨hd, h⟩⟩ := fnsAt _ _ _ _ _ _ h
+        · exact ((RefEnc.below (hJf _ _ _ _ _ h Γ).1 m)).arg hb
+        · exact hm0 hd ▸ (hD _ _ _ _ _ h Γ).arg hb)
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
     (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) h
-  rw [refDetCheck] at hrt
+  rw [refDetOf] at hrt
   have hrt := refTyOf_sound _ (Nat.lt_succ_self _) hrt
-  exact ⟨henc _ _ _ _ _ hrt, refTy_det hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fnT piT
+  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fnT piT
     (fun A A' i h => by
       obtain ⟨k, h1, h2, h3, h4, h5⟩ := bags A A' i h
       have hra : RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
@@ -427,12 +466,118 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       have t2 := (pos _ _ ⟨e, h.2⟩).2.2 v v' hr hc t1
       rw [has_type_vars hO1 hT1 e _ [] vars] at t2
       exact resBag_back hB hT1 hcov h1 h2 hb hr t2 hv')
-    (fun a s args args' k h Γ => by
-      obtain ⟨h1, h2, h3, h4, h5⟩ := insts _ _ _ _ _ h
-      exact inst_refDet hB hSo hFn.2.2.2 hT1 hcov hI hk' hkS.keeps h1 h2 h3
-        (fun ha => ⟨(pos _ _ ⟨erase_erase _, h4⟩).2.2, h5 ha⟩) Γ)
+    (fun a d s args args' k h Γ m _ hm0 => by
+      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      · obtain ⟨h1, h2, h3, h4, h5⟩ := insts _ _ _ _ _ h
+        exact (inst_refDet hB hSo hFn.2.2.2 hT1 hcov hI hk' hkS.keeps h1 h2 h3
+          (fun ha => ⟨(pos _ _ ⟨erase_erase _, h4⟩).2.2, h5 ha⟩) Γ).below m
+      · obtain ⟨b, hb, h | ⟨hd, h⟩⟩ := fnsAt _ _ _ _ _ _ h
+        · exact (RefDet.below (hJf _ _ _ _ _ h Γ).2 m).arg hb
+        · exact hm0 hd ▸ (hDd _ _ _ _ _ h Γ).arg hb)
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
-    (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) hrt⟩
+    (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) hrt m hm hm0⟩
+
+/-- **The values of the types of `refDetCheck` correspond in both directions** under `varOracle`. -/
+theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
+    (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
+    (hpl : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls)
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C)) {plain plainS : Ty → Prop}
+    (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
+    (hG : exactFnsCheck C = true) {J : Insts}
+    (hJ : J.all = (refInsts C R0.program Re.program C.elems).all)
+    (hJs : J.same = (refInsts C R0.program Re.program C.elems).same)
+    (hJf : ∀ a s args args' k, (a, (s, args, args', k)) ∈ J.fns → ∀ Γ,
+      CovEnc (varOracle O C R0 Re Ls) C R0 Re none a Γ (.ADTType s args) (.ADTType s args') k ∧
+        CovDet (varOracle O C R0 Re Ls) C R0 Re none a Γ (.ADTType s args) (.ADTType s args') k) :
+    ∀ (fuel : Nat) {a : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, refDetCheck C J fuel a Γ t t' k = true →
+      CovEnc (varOracle O C R0 Re Ls) C R0 Re none a Γ t t' k ∧
+        CovDet (varOracle O C R0 Re Ls) C R0 Re none a Γ t t' k
+  | 0, _, _, _, _, _, h => by simp only [refDetCheck, Bool.false_eq_true] at h
+  | fuel + 1, _, _, _, _, _, hrt =>
+    have := refDetOf_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hY hk hkS hG hJ hJs hJf
+      (refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hY hk hkS hG hJ hJs hJf fuel)
+      (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) (by rwa [refDetCheck] at hrt) none (fun h => by cases h) fun _ => rfl
+    ⟨this.1, this.2 fun _ _ _ _ _ h => by cases h⟩
+
+/-- **The values of the sorts of `detInsts` that hold functions correspond to their encodings in both directions**
+under `varOracle`. -/
+theorem detInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
+    (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
+    (hpl : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls)
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C)) {plain plainS : Ty → Prop}
+    (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
+    (hG : exactFnsCheck C = true) :
+    ∀ e ∈ (detInsts C R0.program Re.program).fns, ∀ Γ,
+      CovEnc (varOracle O C R0 Re Ls) C R0 Re none e.1 Γ (.ADTType e.2.1 e.2.2.1) (.ADTType e.2.1 e.2.2.2.1) e.2.2.2.2 ∧
+        CovDet (varOracle O C R0 Re Ls) C R0 Re none e.1 Γ (.ADTType e.2.1 e.2.2.1) (.ADTType e.2.1 e.2.2.2.1)
+          e.2.2.2.2 := by
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hB := (coverCheck_sigOf_fixed hO1 hT1 hok h hi hc).2.1.toBaseCore
+  have pred := quantPred_alike hO1 hT1 hok h hi hc hU []
+  refine instLayers_all (fun I D hI hD => ?_) _ _ _ fun _ h => by cases h
+  have hJf : ∀ a s args args' k, (a, (s, args, args', k)) ∈ I → ∀ Γ,
+      CovEnc (varOracle O C R0 Re Ls) C R0 Re none a Γ (.ADTType s args) (.ADTType s args') k ∧
+        CovDet (varOracle O C R0 Re Ls) C R0 Re none a Γ (.ADTType s args) (.ADTType s args') k :=
+    fun _ _ _ _ _ h Γ => hI _ h Γ
+  have rd := fun {m0 : Option Nat} hD' {a G G' k} hr => refDetOf_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel
+    hpl hf hEx hY hk hkS hG (J := { refInsts C R0.program Re.program C.elems with fns := I }) rfl rfl hJf
+    (fun hr => refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hY hk hkS hG
+      (J := { refInsts C R0.program Re.program C.elems with fns := I }) rfl rfl hJf refFuel hr) (D := D) (m0 := m0) hD'
+    (a := a) (d := false) (Γ := []) (t := G) (t' := G') (k := k) hr m0 (fun h => by cases h) fun _ => rfl
+  have sound := fun a s args args' k (h : (a, (s, args, args', k)) ∈ D) => fnInstCheck_sound hO1 (hD _ h)
+  have enc := fun {a s args args' k} (h : (a, (s, args, args', k)) ∈ D) => fnInsts_enc hB
+    (D := fun a s args args' k => (a, (s, args, args', k)) ∈ D)
+    (rel := fun a G G' k => refDetOf C { refInsts C R0.program Re.program C.elems with fns := I }
+      (refDetCheck C { refInsts C R0.program Re.program C.elems with fns := I } refFuel true) D a false [] G G' k = true)
+    (fun n ih a G G' k hr => (rd ih hr).1)
+    (fun a s args args' k h => by
+      obtain ⟨h1, h2, tps, h3⟩ := sound _ _ _ _ _ h
+      refine ⟨h1.fwd hO1 hT1 h2 fun k x p p' hp v v' hv hh => ?_, tps, h3.mono fun h => ?_⟩
+      · rw [← (pred k x p p' hp [] [] v v' (varsRel_nil _ _) hv).2.2]; exact hh
+      · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+        exact ⟨h.1, fun ha => h.2.resolve_left (by simp [ha])⟩) h
+  rintro ⟨a, s, args, args', k⟩ he Γ
+  refine ⟨enc he Γ, ?_⟩
+  exact fnInsts_det hB (D := fun a s args args' k => (a, (s, args, args', k)) ∈ D)
+    (rel := fun a G G' k => refDetOf C { refInsts C R0.program Re.program C.elems with fns := I }
+      (refDetCheck C { refInsts C R0.program Re.program C.elems with fns := I } refFuel true) D a false [] G G' k = true)
+    (fun n a G G' k hr => (rd (fun _ _ _ _ _ h Γ => RefEnc.below (enc h Γ) _) hr).1)
+    (fun n ih a G G' k hr => (rd (fun _ _ _ _ _ h Γ => RefEnc.below (enc h Γ) _) hr).2 ih)
+    (fun a s args args' k h => by
+      obtain ⟨h1, h2, tps, h3⟩ := sound _ _ _ _ _ h
+      exact ⟨h1.same hO1 hT1 h2 fun k x p p' hp v v' hv => pred k x p p' hp [] [] v v' (varsRel_nil _ _) hv, tps,
+        h3.mono fun h => by simp only [Bool.and_eq_true] at h; exact h.1⟩) he Γ
+
+/-- `refDet_of` with the sorts of `detInsts`. -/
+theorem refDetCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
+    (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
+    (hpl : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls)
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C)) {plain plainS : Ty → Prop}
+    (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
+    (hG : exactFnsCheck C = true)
+    {fuel : Nat} {a : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (hrt : refDetCheck C (detInsts C R0.program Re.program) fuel a Γ t t' k = true) :
+    CovEnc (varOracle O C R0 Re Ls) C R0 Re none a Γ t t' k ∧
+      CovDet (varOracle O C R0 Re Ls) C R0 Re none a Γ t t' k :=
+  refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hY hk hkS hG
+    (J := detInsts C R0.program Re.program) rfl rfl (fun a s args args' k hm => detInsts_sound hO hTW hR hTWF hok h hi hc
+      hU hne htot hsc hbl how hel hpl hf hEx hY hk hkS hG (a, s, args, args', k) hm) fuel hrt
 
 /-- **The functions of a type with refinements that a quantifier ranges over correspond** under `varOracle`. -/
 theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -489,7 +634,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
       simp only [he, Bool.false_or] at this
       simp only [refWayCheck, Bool.and_eq_true] at this
       obtain ⟨⟨⟨hG, hct⟩, hct'⟩, hrt⟩ := this
-      obtain ⟨hE, hD⟩ := refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hY hk hkS hG _ hrt
+      obtain ⟨hE, hD⟩ := refDetCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hY hk hkS hG hrt
       exact TypedFwd.of_refDet hO1 hT1 hR1 (tyEq_eq hct) (tyEq_eq hct') hE hD
   by_cases hun : ∀ L0 k t t', (L0, k, t, t') ∈ C.sig.fns → tyEq (erase t) t = false
   · exact fun _ Γ k t t' ⟨L0, hm, _⟩ tys tys' _ => (ref L0 k t t' hm (hun L0 k t t' hm) tys tys').at Γ

@@ -459,16 +459,29 @@ structure Insts where
   all : List SortInst
   /-- Those whose values are of the sort exactly where their encodings are of the encoded one (`SameInsts`). -/
   same : List SortInst
+  /-- Those that may hold functions, whose values have encodings (`RefEnc`), or correspond to them (`RefDet`), as arguments
+  only, or also as results of functions. -/
+  fns : List (Bool × SortInst)
+
+/-- Whether the sort at type arguments `i` is one of `I`, or, but in the result of a function (`d`), of `D`, as an
+argument (`a`), or also as the result of a function. -/
+def hasFnInst (I D : List (Bool × SortInst)) (a d : Bool) (i : SortInst) : Bool :=
+  let has := fun J : List (Bool × SortInst) => J.any fun b => (!b.1 || a) && instEq b.2 i
+  has I || !d && has D
+
+/-- The sorts at type arguments in the types of the coverage. -/
+def typeInsts (C : Coverage) : List SortInst :=
+  (C.varFns.map (·.2.2) ++ C.sig.fns.map (·.2)).flatMap fun (k, t, t') => instsIn C.names C.sig t t' k
 
 /-- The sorts at type arguments with refinements that the types of the coverage reach, where the elements are of the
 types `Te`. -/
 def refInsts (C : Coverage) (Ps P : Program) (Te : Types) : Insts :=
-  let new := (C.varFns.map (·.2.2) ++ C.sig.fns.map (·.2)).flatMap fun (k, t, t') => instsIn C.names C.sig t t' k
-  if new.isEmpty then ⟨[], []⟩ else
+  let new := typeInsts C
+  if new.isEmpty then ⟨[], [], []⟩ else
     let L := InstRead.of Ps P
     let I := instClose (instStep C L) 20 [] new
     let I := keepAll (instCheck C Te L) (I.length + 1) I
-    ⟨I, keepAll (instSameCheck C Te L) (I.length + 1) I⟩
+    ⟨I, keepAll (instSameCheck C Te L) (I.length + 1) I, []⟩
 
 /-! ## Soundness -/
 

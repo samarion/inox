@@ -440,11 +440,11 @@ theorem sort_refDet {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
     | nil => rfl
     | cons t ts ih => simp only [erase_all, List.map_cons, ih]
   have lt := fun v : Value => Nat.lt_succ_self (sizeOf v)
-  exact ⟨fun vars vars' v' _ => (key _).wf vars' v' (lt v'), fun hA vars vars' v _ => (key _).wfS hA vars v (lt v),
-    fun ha0 vars vars' v v' _ hr hc hv => (key _).back ha0 vars vars' v v' (lt v) hr (by simpa only [erase, em] using hc) hv,
-    fun vars vars' v' _ hv => (key _).exist vars vars' v' (lt v') hv,
-    fun vars v hv => by simp only [erase, em]; exact (key _).adm vars v (lt v) hv,
-    fun vars' v' hv => by simp only [erase, em]; exact (key _).admP vars' v' (lt v') hv⟩
+  exact .of (fun vars vars' v' _ => (key _).wf vars' v' (lt v')) (fun hA vars vars' v _ => (key _).wfS hA vars v (lt v))
+    (fun ha0 vars vars' v v' _ hr hc hv => (key _).back ha0 vars vars' v v' (lt v) hr (by simpa only [erase, em] using hc) hv)
+    (fun vars vars' v' _ hv => (key _).exist vars vars' v' (lt v') hv)
+    (fun vars v hv => by simp only [erase, em]; exact (key _).adm vars v (lt v) hv)
+    fun vars' v' hv => by simp only [erase, em]; exact (key _).admP vars' v' (lt v') hv
 
 end
 

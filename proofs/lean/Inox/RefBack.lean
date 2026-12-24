@@ -60,24 +60,91 @@ structure FnDet (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value →
       (S.asms = true → O.has_type Ps (.Env [] []) f (erase T) = true) ∧
       RelE O P N R E T0 S (.fn ks k) f f'
 
-/-- The values of the type `T` of the input and those of the type `T'` of the encoded program, where the variables
-`Γ` have values that relate: whether a value is of `T'` is determined, and whether one is of `T` where bodies have no
-assumptions, a value of the input that checks is of `T` where its encoding is of `T'`, unless `a`, each value of `T'`
-encodes one of `T`, and the values of the types check. A bag of the input whose elements are refined by a predicate
-needn't be of its type where its encoding is, as `a` says: this is up to equality of the elements. -/
-structure RefDet (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (a : Bool) (Γ : List (Id × Kind)) (T T' : Ty)
-    (k : Kind) : Prop where
-  wf : ∀ vars vars' v', VarsRel O P N R E T0 S Γ vars vars' → O.WFC (.has_type P (.Env [] vars') v' T')
-  wfS : S.asms = false → ∀ vars vars' v, VarsRel O P N R E T0 S Γ vars vars' → O.WFC (.has_type Ps (.Env [] vars) v T)
-  back : a = false → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' → RelE O P N R E T0 S k v v' →
+/-- The values of the type `T` of the input below the size `m`, if any, and those of the type `T'` of the encoded
+program, where the variables `Γ` have values that relate: whether a value is of `T'` is determined, and whether one is
+of `T` where bodies have no assumptions, a value of the input that checks is of `T` where its encoding is of `T'`,
+unless `a`, each value of `T'` encodes one of `T`, and the values of the types check. A bag of the input whose elements
+are refined by a predicate needn't be of its type where its encoding is, as `a` says: this is up to equality of the
+elements. -/
+structure RefDetAt (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (m : Option Nat) (a : Bool) (Γ : List (Id × Kind))
+    (T T' : Ty) (k : Kind) : Prop where
+  wf : ∀ vars vars' v', SizeBelow m v' → VarsRel O P N R E T0 S Γ vars vars' → O.WFC (.has_type P (.Env [] vars') v' T')
+  wfS : S.asms = false → ∀ vars vars' v, SizeBelow m v → VarsRel O P N R E T0 S Γ vars vars' →
+    O.WFC (.has_type Ps (.Env [] vars) v T)
+  back : a = false → ∀ vars vars' v v', SizeBelow m v → VarsRel O P N R E T0 S Γ vars vars' → RelE O P N R E T0 S k v v' →
     admissible O Ps (O.lambdas Ps) (erase T) v = true → O.has_type P (.Env [] vars') v' T' = true →
       O.has_type Ps (.Env [] vars) v T = true
-  exist : ∀ vars vars' v', VarsRel O P N R E T0 S Γ vars vars' → O.has_type P (.Env [] vars') v' T' = true →
-    ∃ v, RelE O P N R E T0 S k v v' ∧ O.has_type Ps (.Env [] vars) v T = true
-  adm : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true → admissible O Ps (O.lambdas Ps) (erase T) v = true
-  admP : ∀ vars' v', O.has_type P (.Env [] vars') v' T' = true →
+  exist : ∀ vars vars' v', SizeBelow m v' → VarsRel O P N R E T0 S Γ vars vars' →
+    O.has_type P (.Env [] vars') v' T' = true →
+      ∃ v, RelE O P N R E T0 S k v v' ∧ O.has_type Ps (.Env [] vars) v T = true
+  adm : ∀ vars v, SizeBelow m v → O.has_type Ps (.Env [] vars) v T = true →
+    admissible O Ps (O.lambdas Ps) (erase T) v = true
+  admP : ∀ vars' v', SizeBelow m v' → O.has_type P (.Env [] vars') v' T' = true →
     admissible O P (O.lambdas P) (encTy N (erase T)) v' = true
+
+/-- `RefDetAt` of the values of any size. -/
+def RefDet (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (a : Bool) (Γ : List (Id × Kind)) (T T' : Ty)
+    (k : Kind) : Prop :=
+  RefDetAt O Ps P N R E T0 S none a Γ T T' k
+
+section
+variable {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind}
+
+theorem RefDet.of
+    (wf : ∀ vars vars' v', VarsRel O P N R E T0 S Γ vars vars' → O.WFC (.has_type P (.Env [] vars') v' T'))
+    (wfS : S.asms = false → ∀ vars vars' v, VarsRel O P N R E T0 S Γ vars vars' →
+      O.WFC (.has_type Ps (.Env [] vars) v T))
+    (back : a = false → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' → RelE O P N R E T0 S k v v' →
+      admissible O Ps (O.lambdas Ps) (erase T) v = true → O.has_type P (.Env [] vars') v' T' = true →
+        O.has_type Ps (.Env [] vars) v T = true)
+    (exist : ∀ vars vars' v', VarsRel O P N R E T0 S Γ vars vars' → O.has_type P (.Env [] vars') v' T' = true →
+      ∃ v, RelE O P N R E T0 S k v v' ∧ O.has_type Ps (.Env [] vars) v T = true)
+    (adm : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true → admissible O Ps (O.lambdas Ps) (erase T) v = true)
+    (admP : ∀ vars' v', O.has_type P (.Env [] vars') v' T' = true →
+      admissible O P (O.lambdas P) (encTy N (erase T)) v' = true) : RefDet O Ps P N R E T0 S a Γ T T' k :=
+  ⟨fun vars vars' v' _ => wf vars vars' v', fun hA vars vars' v _ => wfS hA vars vars' v,
+    fun ha vars vars' v v' _ => back ha vars vars' v v', fun vars vars' v' _ => exist vars vars' v',
+    fun vars v _ => adm vars v, fun vars' v' _ => admP vars' v'⟩
+
+variable (h : RefDet O Ps P N R E T0 S a Γ T T' k)
+include h
+
+theorem RefDet.wf (vars vars' : List Binding) (v' : Value) (hΓ : VarsRel O P N R E T0 S Γ vars vars') :
+    O.WFC (.has_type P (.Env [] vars') v' T') :=
+  RefDetAt.wf h vars vars' v' (sizeBelow_none v') hΓ
+
+theorem RefDet.wfS (hA : S.asms = false) (vars vars' : List Binding) (v : Value)
+    (hΓ : VarsRel O P N R E T0 S Γ vars vars') : O.WFC (.has_type Ps (.Env [] vars) v T) :=
+  RefDetAt.wfS h hA vars vars' v (sizeBelow_none v) hΓ
+
+theorem RefDet.back (ha : a = false) (vars vars' : List Binding) (v v' : Value)
+    (hΓ : VarsRel O P N R E T0 S Γ vars vars') (hr : RelE O P N R E T0 S k v v')
+    (hc : admissible O Ps (O.lambdas Ps) (erase T) v = true) (hv : O.has_type P (.Env [] vars') v' T' = true) :
+    O.has_type Ps (.Env [] vars) v T = true :=
+  RefDetAt.back h ha vars vars' v v' (sizeBelow_none v) hΓ hr hc hv
+
+theorem RefDet.exist (vars vars' : List Binding) (v' : Value) (hΓ : VarsRel O P N R E T0 S Γ vars vars')
+    (hv : O.has_type P (.Env [] vars') v' T' = true) :
+    ∃ v, RelE O P N R E T0 S k v v' ∧ O.has_type Ps (.Env [] vars) v T = true :=
+  RefDetAt.exist h vars vars' v' (sizeBelow_none v') hΓ hv
+
+theorem RefDet.adm (vars : List Binding) (v : Value) (hv : O.has_type Ps (.Env [] vars) v T = true) :
+    admissible O Ps (O.lambdas Ps) (erase T) v = true :=
+  RefDetAt.adm h vars v (sizeBelow_none v) hv
+
+theorem RefDet.admP (vars' : List Binding) (v' : Value) (hv : O.has_type P (.Env [] vars') v' T' = true) :
+    admissible O P (O.lambdas P) (encTy N (erase T)) v' = true :=
+  RefDetAt.admP h vars' v' (sizeBelow_none v') hv
+
+/-- What holds of the values of any size holds of those below one. -/
+theorem RefDet.below (m : Option Nat) : RefDetAt O Ps P N R E T0 S m a Γ T T' k :=
+  ⟨fun vars vars' v' _ => h.wf vars vars' v', fun hA vars vars' v _ => h.wfS hA vars vars' v,
+    fun ha vars vars' v v' _ => h.back ha vars vars' v v', fun vars vars' v' _ => h.exist vars vars' v',
+    fun vars v _ => h.adm vars v, fun vars' v' _ => h.admP vars' v'⟩
+
+end
 
 open Classical in
 /-- A tuple checks where its components do. -/
@@ -106,7 +173,8 @@ theorem admissible_tuple {L : List LambdaEntry} {t : Ty} {ts : List Ty} {v : Val
 
 /-- Whether a value is of a type of tuples is determined where it is for the components. -/
 theorem wfc_tupleType (hT : O.Answered) {Q : Program} {env : Env} {t : Ty} {ts : List Ty}
-    (h : ∀ v, O.WFC (.has_type Q env v t)) (hr : ∀ v, O.WFC (.has_type Q env v (.TupleType ts))) (v : Value) :
+    {v : Value} (h : ∀ u us, v = .TupleV (u :: us) → O.WFC (.has_type Q env u t) ∧
+      O.WFC (.has_type Q env (.TupleV us) (.TupleType ts))) :
     O.WFC (.has_type Q env v (.TupleType (t :: ts))) := by
   cases v with
   | TupleV vs =>
@@ -118,8 +186,8 @@ theorem wfc_tupleType (hT : O.Answered) {Q : Program} {env : Env} {t : Ty} {ts :
     cases vs with
     | nil => exact Oracle.WFC.leaf fun _ _ => by simp only [Oracle.rhsWith]
     | cons v vs =>
-      have w1 := h v
-      have w := hT.wfc_asked (r := .have_types Q env vs ts) (fun qa => by simp only [Oracle.rhsWith]) (hr (.TupleV vs))
+      obtain ⟨w1, hr⟩ := h v vs rfl
+      have w := hT.wfc_asked (r := .have_types Q env vs ts) (fun qa => by simp only [Oracle.rhsWith]) hr
       refine wfc_of hT fun qa1 qa2 h1 h2 e => ?_
       simp only [Oracle.rhsWith] at e ⊢
       rw [wfc_answer hT h1 w1, wfc_answer hT h1 w] at e
@@ -515,8 +583,8 @@ theorem FnDet.refDet {a : Bool} {T' : Ty} (hfT : IsFn T) (hfT' : IsFn T') (e0 : 
   have aP : ∀ f', admitted O P T' f' = admitted O P (encTy N (erase T)) f' := fun f' =>
     admitted_erase (by rw [← e0, erase_erase])
   have aS : ∀ f, admitted O Ps T f = admitted O Ps (erase T) f := fun f => admitted_erase (erase_erase _).symm
-  refine ⟨fun vars vars' f' hΓ => ?_, fun hA vars vars' f hΓ => ?_, fun _ => back, fun vars vars' f' hΓ hv => ?_,
-    fun vars f hv => ?_, fun vars' f' hv => ?_⟩
+  refine .of (fun vars vars' f' hΓ => ?_) (fun hA vars vars' f hΓ => ?_) (fun _ => back) (fun vars vars' f' hΓ hv => ?_)
+    (fun vars f hv => ?_) fun vars' f' hv => ?_
   · cases had : admitted O P T' f' with
     | false => exact wfc_not_admitted hO hfT' had
     | true => exact hP vars vars' f' hΓ (by rwa [← aP])

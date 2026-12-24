@@ -494,7 +494,7 @@ theorem sort_refEnc {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
       ClosEnc O Ps P N R E T0 S a' n [] [] (.ADTType s args) (.ADTType s args') (.app s ks)
         (.ADTType s (args.map erase)) := fun a' ht n => by
     have wk : ∀ {Γ T T' k}, RefEnc O Ps P N R E T0 S a Γ T T' k → RefEnc O Ps P N R E T0 S a' Γ T T' k :=
-      fun h => ⟨h.erased, fun h' => h.pair (ht h').1, h.fwd⟩
+      fun h => .of h.erased (fun h' => h.pair (ht h').1) h.fwd
     refine (fieldTy_induct (G := ClosEnc O Ps P N R E T0 S a') hFB hD ?_ ?_ ?_ ?_ ?_ ?_ n).2 hs hl
       (Clos4.of_each (by rw [hl', hl]) (by rw [hk, hl]) fun j A A' k h1 h2 h3 =>
         ClosEnc.of_refEnc hO (wk (ha j A A' k h1 h2 h3)) (noBags_at hn h1) (fun h => tidyFrees_at (ht h).2 h1) n)
@@ -562,7 +562,7 @@ theorem sort_refEnc {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
     induction args with
     | nil => rfl
     | cons t ts ih => simp only [erase_all, List.map_cons, ih]
-  refine ⟨?_, fun ha0 vars vars' v v' _ hr htv hv => ?_, fun vars vars0 v _ hv => ?_⟩
+  refine .of ?_ (fun ha0 vars vars' v v' _ hr htv hv => ?_) fun vars vars0 v _ hv => ?_
   · have := (key true (by simp) 0).eP
     rw [r0] at this
     rw [this]; simp only [erase, em]
