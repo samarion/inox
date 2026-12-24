@@ -1426,7 +1426,7 @@ def failQs : Nat → Option Bool → Expr → List Expr
       else failQs n none a ++ failQs n none b
     | .PropEquals a b => failQs n none a ++ failQs n none b
     | .PropIf c a b => failQs n none c ++ failQs n p a ++ failQs n p b
-    | .PropAssume _ a => failQs n p a
+    | .PropAssume _ a | .Assume _ a => failQs n p a
     | _ => []
 
 /-- The quantifiers `e` and `f` have a parameter in common, or are calls of one function, so that

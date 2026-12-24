@@ -7137,6 +7137,13 @@ def condVar : Expr → Option Id
 def InputRead.dets (R : InputRead) : List Expr :=
   R.queryProps.flatMap (Inox.Joined.dets 1000 (some true))
 
+/-- Whether the expressions are the same up to the names of the variables that they bind: the input
+may repeat a quantifier under other names for its parameters. -/
+def sameBound (e e' : Expr) : Bool :=
+  match Inox.Alpha.pairE 1000 [] e e' with
+  | some prs => prs.all fun | .IdPair x y => x == y
+  | none => false
+
 /-- The expression `q'` of the query says what follows where a variable is true, not where it is
 false (`condVar`). -/
 def condPos : Expr → Bool
@@ -7155,7 +7162,7 @@ where the quantifier holds, or only where it fails (`truthPos`). -/
 def truthDefOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   match condVar q' with
   | some y => match L.truth R r y with
-    | some e => (R.dets.any (exprEq 1000 e) || truthPos r y == condPos q') && truthDef R r L y e q'
+    | some e => (R.dets.any (sameBound · e) || truthPos r y == condPos q') && truthDef R r L y e q'
     | none => false
   | none => false
 
@@ -7168,7 +7175,7 @@ def Link.withTruths [ByResults] (L : Link) (R : InputRead) (r : TermSteps) : Lin
   let D := R.dets
   let Q := D ++ R.queryProps.flatMap (propQs 1000)
   { L with tv := ys.filterMap fun y =>
-      (Q.find? fun e => let det := D.any (exprEq 1000 e)
+      (Q.find? fun e => let det := D.any (sameBound · e)
         (Qt.filter (condVar · == some y)).all fun q =>
           (det || truthPos r y == condPos q) && truthDef R r L y e q).map (y, ·) }
 

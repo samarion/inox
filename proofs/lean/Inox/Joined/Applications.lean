@@ -17195,11 +17195,14 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           ((∃ n, ftruth noGraph O R.program n (Env.Env [] bs) e = .Ok c) ∨ c = !condPos q') := by
         rcases Bool.or_eq_true_iff.mp hdet with hdet | hdet
         · obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp hdet
-          obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
           obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
-          obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol hFin q hq
-          obtain ⟨c, hc⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true
-            (fun c hc => by cases hc; rfl) hf0 e hd
+          obtain ⟨f1, hf0⟩ := queryProps_holds hO hsol hFin q hq
+          obtain ⟨c, hc0⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true
+            (fun c hc => by cases hc; rfl) hf0 e0 hd
+          -- the quantifier is the one of the constraint, up to the names of its parameters
+          obtain ⟨f0, hc⟩ := alphaLets_truth hO hRsp hTW e0 [] bs f1
+            (by unfold alphaLets; exact Bool.or_eq_true_iff.mpr (.inl hee))
+            (fun _ => rfl) hc0
           refine ⟨c, ?_, .inl ⟨f0, hc⟩⟩
           cases c
           · exact truthVal_false hO he ⟨f0, hc⟩
