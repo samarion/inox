@@ -19,10 +19,10 @@ import all Inox.Semantics
 # Values of types closed under the unfolding of the semantics
 
 `tcv_of_has_type` asks `HasTyOk` of the type, which excludes the datatypes with an equality of
-their own. `tcv_of_has_type_cl` asks instead that the type, resolved and erased, is of a predicate
+their own. `tcva_of_has_type_cl` asks instead that the type, resolved and erased, is of a predicate
 `Q` that is closed under the components of types and the fields of datatypes (`TyClosed`), where
 the datatypes with an equality of their own have one that evaluates (`EqEv`) at their type
-arguments. `keeps_of_admitted_cl` is `keeps_of_admitted` for such a predicate.
+arguments. `keeps_of_admissible_cl` is `keeps_of_admissible` for such a predicate.
 -/
 
 namespace Inox.Joined
@@ -108,17 +108,17 @@ theorem tcvl_of_paramsTyped_cl {A : Ask} {tenv : List TypeBinding} {σ : List (I
       fun a ha => ih a (List.mem_cons_of_mem _ ha))
   | _, [], _ :: _, _, h, _, _ | _, _ :: _, [], _, h, _, _ => by simp [Lowered.ParamsTyped] at h
 
-variable [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Answered)
+variable {A : Ask} [AdmitsCaptured A O P] [AsksData A O P] (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- A value that the semantics types at a type whose resolution in the environment is, erased, of
 a predicate closed under the unfolding of the semantics, is a value of `TCV` at the erasure of
 the resolved type. -/
-theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
+theorem tcva_of_has_type_cl (hQ : TyClosed P Q) :
     ∀ n (v : Value), sizeOf v < n → ∀ m (env : Env) (T : Ty),
       sizeOf (env_types env) + sizeOf T < m → Q (erase (Intended.resolveT (env_types env) T)) →
       O.has_type P env v T = true →
-      TCV O P (erase (Intended.resolveT (env_types env) T)) v := by
+      TCVA A P (erase (Intended.resolveT (env_types env) T)) v := by
   have hR := Intended.soundRest_resolve_eq hO.toSoundRest
   have hRA := Intended.soundRest_resolve_all_eq hO.toSoundRest
   intro n
@@ -128,7 +128,7 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
   intro v hv m
   have IH : ∀ a, sizeOf a < sizeOf v → ∀ env T, Q (erase (Intended.resolveT (env_types env) T)) →
       O.has_type P env a T = true →
-      TCV O P (erase (Intended.resolveT (env_types env) T)) a :=
+      TCVA A P (erase (Intended.resolveT (env_types env) T)) a :=
     fun a ha env T hT h => ihn a (by omega) _ env T (Nat.lt_succ_self _) hT h
   induction m with
   | zero => intro env T h; omega
@@ -174,7 +174,7 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
     rw [Intended.resolveT] at hT ⊢
     simp only [erase] at hT ⊢
     have hu := hQ.set _ hT
-    exact .set (hA := ⟨fuel, hd⟩) (tcve_iff.mpr fun x hx => IH x
+    exact .set (hA := ⟨AsksData.out _ _ (by simp) (⟨fuel, hd⟩ : Ask.admitted O P (.SetType _) (.SetV _ _))⟩) (tcve_iff.mpr fun x hx => IH x
       (by have := List.sizeOf_lt_of_mem hx; simp; omega) env u hu (hxs x hx))
       (storedOk_iff.mpr ⟨by rw [erase_erase]; exact hb, prims_distinct_of_distinct_values hO hd⟩)
   | BagType u =>
@@ -183,7 +183,8 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
     rw [Intended.resolveT] at hT ⊢
     simp only [erase] at hT ⊢
     obtain ⟨hu, hbt⟩ := hQ.bag _ hT
-    refine .bag (hA := ⟨?_, fun x k hx => (hxs x k hx).1, fuel, hd⟩) (tcvba_iff.mpr fun x k hx => IH x
+    refine .bag (hA := ⟨AsksData.out _ _ (by simp)
+      (⟨?_, fun x k hx => (hxs x k hx).1, fuel, hd⟩ : Ask.admitted O P (.BagType _) (.BagV _ _))⟩) (tcvba_iff.mpr fun x k hx => IH x
       (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env u hu (hxs x k hx).2)
       (by rw [erase_erase]; exact hb)
     rw [erase_erase]
@@ -194,7 +195,7 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
     rw [Intended.resolveT] at hT ⊢
     simp only [erase] at hT ⊢
     obtain ⟨hu, hw⟩ := hQ.map _ _ hT
-    refine .map (hA := ⟨fuel, hdv⟩) (tcvm_iff.mpr fun a c hx => ⟨IH a
+    refine .map (hA := ⟨AsksData.out _ _ (by simp) (⟨fuel, hdv⟩ : Ask.admitted O P (.MapType _ _) (.MapV _ _ _ _))⟩) (tcvm_iff.mpr fun a c hx => ⟨IH a
       (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env u hu (hxs a c hx).1,
       IH c (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env w hw
         (hxs a c hx).2⟩)
@@ -208,12 +209,12 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
     exact ihm env u (by simp at hm; omega) hT h'
   | FunctionType As B =>
     obtain ⟨ps, body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_fn hO hTW).mp h
-    have htcv := AdmitsCaptured.tcv (A := .admitted O P) hO.toSoundRest hadm
+    have htcv := AdmitsCaptured.tcv (A := A) hO.toSoundRest hadm
     rw [hR] at htcv
     exact htcv
   | «PiType» ps B =>
     obtain ⟨ps', body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_pi hO hTW).mp h
-    have htcv := AdmitsCaptured.tcv (A := .admitted O P) hO.toSoundRest hadm
+    have htcv := AdmitsCaptured.tcv (A := A) hO.toSoundRest hadm
     rw [hR] at htcv
     exact htcv
   | «SigmaType» ps B0 =>
@@ -241,7 +242,7 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
           (tparams.zip (erase_all (Intended.resolveA (env_types env) args))).lookup x)) := by
       simp [ctorTys, hc, hs, erase_all_len, resolveA_length, har]
     obtain ⟨hF, heq⟩ := hfl c _ hct
-    refine .adt (P := .Program fs cs ss is fe ft) hct ?_ heq rfl
+    refine .adt (P := .Program fs cs ss is fe ft) (hA := ⟨by apply AdmitsCaptured.data (A := A) (O := O) (P := .Program fs cs ss is fe ft)⟩) hct ?_ heq rfl
     exact tcvl_of_paramsTyped_cl (tyAgree_bind_resolve (env_types env) tparams args) rfl hp
       (fun t ht => hF _ (List.mem_map_of_mem ht))
       fun a ha env' t he ht h => by
@@ -249,23 +250,29 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
         rwa [he] at this
 
 /-- `tcv_of_has_type_cl`, without type parameters bound. -/
-theorem tcv_of_has_type_cl_nil (hQ : TyClosed P Q) {vars : List Binding} {v : Value} {T : Ty}
-    (hT : Q (erase T)) (h : O.has_type P (.Env [] vars) v T = true) : TCV O P (erase T) v := by
-  have := tcv_of_has_type_cl hO hTW hQ _ v (Nat.lt_succ_self _) _ (.Env [] vars) T
+theorem tcva_of_has_type_cl_nil (hQ : TyClosed P Q) {vars : List Binding} {v : Value} {T : Ty}
+    (hT : Q (erase T)) (h : O.has_type P (.Env [] vars) v T = true) : TCVA A P (erase T) v := by
+  have := tcva_of_has_type_cl (A := A) hO hTW hQ _ v (Nat.lt_succ_self _) _ (.Env [] vars) T
     (Nat.lt_succ_self _) (by rwa [show env_types (.Env [] vars) = [] from rfl,
       Inox.QEquiv.resolveT_nil]) h
   rwa [show env_types (.Env [] vars) = [] from rfl, Inox.QEquiv.resolveT_nil] at this
 
-/-- Evaluation keeps the values that the semantics admits, of the types of a predicate closed
-under the unfolding of the semantics. -/
-theorem keeps_of_admitted_cl (hQ : TyClosed P Q) : Inox.Encoded.Keeps O P Q := by
-  have hD : DistinctEv O P := KeepsAdmitted.distinct
-  have hAd : AskChecked (.admitted O P) O P := KeepsAdmitted.checked
-  have hE : AskEv (.admitted O P) := KeepsAdmitted.ev
-  have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔ TCV O P (erase T) v :=
-    fun {_ _} => admissible_iff_tcad hD hO.toSoundRest hAd hE
-  exact ⟨fun t he hp vars v h => hI.2 (tcv_of_has_type_cl_nil hO hTW hQ (by rwa [he]) h),
-    fun ts u f vs hf hv qa _ => admitted_apply hO ts u f vs hf hv qa⟩
+/-- `tcva_of_has_type_cl_nil`, for `TCV`. -/
+theorem tcv_of_has_type_cl_nil [KeepsAdmitted O P] (hQ : TyClosed P Q) {vars : List Binding} {v : Value}
+    {T : Ty} (hT : Q (erase T)) (h : O.has_type P (.Env [] vars) v T = true) : TCV O P (erase T) v :=
+  tcva_of_has_type_cl_nil (A := .admitted O P) hO hTW hQ hT h
+
+/-- The type checks of values in a program keep their values, of the types of a predicate closed
+under the unfolding of the semantics, where evaluation makes admissible closures. -/
+theorem keeps_of_admissible_cl (hD : DistinctEv O P) [EvalAdmits (.admissible O P) P]
+    (hQ : TyClosed P Q) : Inox.Encoded.Keeps O P Q := by
+  have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔
+      TCVA (.admissible O P) P (erase T) v :=
+    fun {_ _} => admissible_iff_tcad hD hO.toSoundRest (askChecked_admissible hD) (askEv_admissible hD)
+  have := admitsCaptured_admissible hD
+  exact ⟨fun t he hp vars v h => hI.2 (tcva_of_has_type_cl_nil (A := .admissible O P) hO hTW hQ
+      (by rwa [he]) h),
+    fun ts u f vs hf hv qa _ => admissible_apply hO hD ts u f vs hf hv qa⟩
 
 end
 

@@ -19,7 +19,8 @@ import all Inox.Semantics
 /-!
 # Evaluation keeps the values that the semantics admits
 
-`KeepsAdmitted O P` holds of an oracle that admits every closure (`Oracle.TypingWF`).
+`KeepsAdmitted O P` holds of an oracle that admits every closure (`Oracle.TypingWF`), and of one that
+admits each closure that type checks.
 -/
 
 namespace Inox.Joined
@@ -34,25 +35,80 @@ theorem admitted_of_typingWF {O : Oracle} {P : Program} (hTW : O.TypingWF P) (T 
   unfold admitted
   simp [h, hTW.admits]
 
-/-- `KeepsAdmitted`, where lists of equivalent values are of distinct elements alike, the operations
-on collections keep their elements distinct, and evaluation the closures that the semantics admits. -/
+section
+variable {O : Oracle} {P : Program}
+
+/-- Admissibility doesn't hold of every value: bags have positive counts. -/
+theorem admissible_not_all : ¬∀ T v, Ask.admissible O P T v := fun h => by
+  have := (h (.BagType .IntegerType) (.BagV .IntegerType [.BagEntry (.IntV 0) 0])).2.1 _ _ (.head _)
+  omega
+
+theorem tcva_admissible_of_admitted {T : Ty} {v : Value} (h : TCV O P T v) :
+    TCVA (.admissible O P) P T v :=
+  tcva_mono (AsksAdmissible.out (A := .admitted O P)) h
+
+/-- The closures that evaluation makes are admitted where they are admissible, if the oracle admits
+each closure that type checks. -/
+theorem lamsOk_admitted_of (hA : AdmitsChecked O P) {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ : List (Id × Ty)} {e : Expr} (h : LamsOk (.admissible O P) P GT σ Γ e) :
+    LamsOk (.admitted O P) P GT σ Γ e :=
+  fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
+    let ⟨hd, hB⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+      tcva_admissible_of_admitted (hv x T a hx ha)
+    ⟨.inr (hd.resolve_left admissible_not_all), hA _ _ _ _ hB⟩
+
+/-- `lamsOk_admitted_of`, at a root. -/
+theorem lamsAt_admitted_of (hA : AdmitsChecked O P) {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
+    (h : LamsAt (.admissible O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e :=
+  fun Δ ps b hm U hb hag vs hbd hv hR =>
+    let ⟨hd, hB⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+      tcva_admissible_of_admitted (hv x T a hx ha)) hR
+    ⟨.inr (hd.resolve_left admissible_not_all), hA _ _ _ _ hB⟩
+
+/-- Evaluation makes admitted closures where it makes admissible ones, if the oracle admits each
+closure that type checks. -/
+theorem evalAdmits_admitted_of (hA : AdmitsChecked O P) (h : EvalAdmits (.admissible O P) P) :
+    EvalAdmits (.admitted O P) P where
+  apply hGT hb hbd hv hag hA' := lamsAt_admitted_of hA (h.apply hGT hb hbd
+    (fun x T a hx ha => tcva_admissible_of_admitted (hv x T a hx ha)) hag
+    (Inox.Semantics.admissible_of_admitted hA'))
+  call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_admitted_of hA (h.call hGT q hq g hg _ _ _ _ _ _ hf)
+  interp hGT q hq f hf _ _ _ _ _ _ hl := lamsOk_admitted_of hA (h.interp hGT q hq f hf _ _ _ _ _ _ hl)
+
+end
+
+/-- `KeepsAdmitted`, where lists of equivalent values are of distinct elements alike, admitted
+closures are of type-checked closures, equivalent closures are admitted alike, the oracle admits
+the closures of pure bodies that type check, the operations on collections keep their elements
+distinct, and evaluation keeps the closures that the semantics admits. -/
 theorem keepsAdmitted_of {O : Oracle} (hO : O.Sound) {P : Program} (hD : DistinctEv O P)
+    (hAC : AdmitsCaptured (.admitted O P) O P) (hAe : AdmittedEv O P) (hP : AdmitsPure O P)
     (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
     (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
-  have hc := askChecked_admitted hD
-  have he := askEv_admitted hD
-  { admitsCaptured hO.toSoundRest hc he with
+  { hAC with
     distinct := hD
-    checked := hc
+    pure := hP
     admits := hE
-    ev := he
+    ev := askEv_admitted hD hAe
     colls := hC hO.toSoundRest
     collsWith := fun _ => hC (Oracle.soundRest_withAnswers hO.toSoundRest _) }
 
-/-- `keepsAdmitted_of`, for an oracle that answers as determined. -/
-theorem keepsAdmitted_of_typingWF {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
+/-- `keepsAdmitted_of`, for an oracle that answers as determined and admits each closure that type
+checks. -/
+theorem keepsAdmitted_of_checked {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
+    (hA : AdmitsChecked O P)
     (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
     (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
-  keepsAdmitted_of hO (distinctEv_of_respecting hO.toSoundRest hTW.respecting) hC hE
+  have hD : DistinctEv O P := distinctEv_of_respecting hO.toSoundRest hTW.respecting
+  keepsAdmitted_of hO hD
+    (admitsCaptured hO.toSoundRest (askChecked_admitted hD hA) (askEv_admitted hD hA.ev)) hA.ev hA.pure
+    hC hE
+
+/-- `keepsAdmitted_of`, for an oracle that admits every closure. -/
+theorem keepsAdmitted_of_typingWF {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
+    (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
+  keepsAdmitted_of_checked hO hTW.toAnswered hTW.admitsChecked hC hE
 
 end Inox.Joined

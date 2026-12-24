@@ -2110,7 +2110,7 @@ the results are of the type of the result as Inox types them (`has_type`), refin
 those nested in it too, where those of a dependent type of function values have the parameters
 bound to the arguments. -/
 def FunTypedE (O : Oracle) (R : InputRead) (E : List Binding) (T : Ty) (v : Value) : Prop :=
-  admissible O R.program (O.lambdas R.program) T v = true ∧
+  admitted O R.program T v = true ∧
   match T with
   | .FunctionType Ts U => (∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) =
@@ -2186,11 +2186,11 @@ theorem funPlain_erase {O : Oracle} {R : InputRead} {T T' : Ty} {v : Value}
     FunPlain O R T' v := ⟨hT, he ▸ h.2⟩
 
 /-- A function value that the semantics admits at its type. -/
-theorem funPlain_of_admissible {O : Oracle} (hO : O.SoundRest) {R : InputRead}
+theorem funPlain_of_admitted {O : Oracle} (hO : O.SoundRest) {R : InputRead}
     [KeepsAdmitted O R.program] {T : Ty} {v : Value}
     (hT : isArrow T = true)
-    (h : admissible O R.program (O.lambdas R.program) T v = true) : FunPlain O R T v :=
-  ⟨hT, tcad_of_admissible hO KeepsAdmitted.checked KeepsAdmitted.ev h⟩
+    (h : admitted O R.program T v = true) : FunPlain O R T v :=
+  ⟨hT, AdmitsCaptured.tcv (A := .admitted O R.program) hO h⟩
 
 /-- A function value is a closure. -/
 theorem funPlain_closure {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
@@ -2372,7 +2372,7 @@ theorem admissible_of_erase {O : Oracle} {P : Program} {L : List LambdaEntry} {t
 theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R T v := by
-  refine funPlain_of_admissible hO.toSoundRest ?_ h.1
+  refine funPlain_of_admitted hO.toSoundRest ?_ h.1
   have h := h.2
   split at h
   · rfl
@@ -2384,7 +2384,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program]
     (hTW : O.Answered) {vars : List Binding} {T : Ty} {v : Value} (hT : isArrow T = true)
     (h : O.has_type R.program (.Env [] vars) v T = true) : FunPlain O R T v := by
-  refine funPlain_of_admissible hO.toSoundRest hT ?_
+  refine funPlain_of_admitted hO.toSoundRest hT ?_
   cases T <;> simp [isArrow] at hT
   all_goals
     (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -2393,7 +2393,7 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true] at h
       have ha := h.2.2
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at ha
-      exact admissible_of_admitted ha
+      exact ha
     | _ => simp at h
 
 theorem isArrow_of {T : Ty} (h : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W) :
@@ -3823,8 +3823,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      replace hadm := admissible_of_admitted hadm
-      have hP := funPlain_of_admissible hO.toSoundRest (R := R) rfl hadm
+      have hP := funPlain_of_admitted hO.toSoundRest (R := R) rfl hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       have F := fht_with hO hTW hf hqa ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
@@ -3838,8 +3837,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      replace hadm := admissible_of_admitted hadm
-      have hP := funPlain_of_admissible hO.toSoundRest (R := R) rfl hadm
+      have hP := funPlain_of_admitted hO.toSoundRest (R := R) rfl hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])

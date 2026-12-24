@@ -153,7 +153,7 @@ theorem typed_lambda {E : Env} {As : List Ty} {U : Ty} {ps : List Param} {b : Ex
   · exact hT.true_detC _ (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
       (fun qa hqa T hm => (hA T hm).2 qa hqa) hU
       fun xs hx => tcvl_of_openTcv hT (fun T hm => (hA T hm).1) (fun _ h => h) hx)
-  · refine admitted_of_tcv hT.admitsChecked ?_ h
+  · refine admitted_of_tcv ?_ h
     rw [hR, Intended.resolveT]; simp only [erase]
 
 /-- `typed_lambda` for a dependent function type, whose result is typed where the parameters are
@@ -186,7 +186,7 @@ theorem typed_lambda_pi {E : Env} {qs : List Param} {U : Ty} {ps : List Param} {
   · exact hT.true_detC _ (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
       (fun qa hqa T hm => (hA T hm).2 qa hqa) hU
       fun xs hx => tcvl_of_openTcv hT (fun T hm => (hA T hm).1) (fun _ h => h) hx)
-  · refine admitted_of_tcv hT.admitsChecked ?_ h
+  · refine admitted_of_tcv ?_ h
     rw [hR, Intended.resolveT]; simp only [erase]
 
 /-- **Lambdas over types without function values.** A type-checked closure whose parameters are of

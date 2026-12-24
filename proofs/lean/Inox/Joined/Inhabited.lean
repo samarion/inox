@@ -196,7 +196,7 @@ def _root_.Inox.Semantics.Oracle.AdmitsConsts (O : Oracle) (P : Program) : Prop 
     admitted O P (.FunctionType Ts U) (constV Ts v) = true
 
 /-- A constant function of a value that the semantics admits is one that it admits. -/
-theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P) {Ts : List Ty} {U : Ty} {v : Value}
+theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P) (hC : O.AdmitsConsts P) {Ts : List Ty} {U : Ty} {v : Value}
     (hU : declared_type (pSs P) (erase U) = true) (h : TCV O P (erase U) v) :
     TCV O P (.FunctionType (erase_all Ts) (erase U)) (constV Ts v) := by
   have hps : erase_all ((param_types (constParams Ts)).map (esubst fun x => List.lookup x [])) =
@@ -244,7 +244,7 @@ theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P) {Ts : List Ty} {U : Ty}
       exact hU) hval
   have ha : admissible O P (O.lambdas P) (.FunctionType Ts U) (constV Ts v) = true := by
     unfold admissible at ha ⊢; rw [← he]; exact ha
-  have ha := (Inox.QEquiv.admissible_erase he).trans ha
+  have ha := (Inox.Semantics.admitted_erase he).trans (hC _ _ _ ha)
   have := TCVA.clo (hA := ⟨ha⟩) [] gtOk_nil [] [(constVar, U)] hb hbd hval tyAgree_nil
     (.inr (ctxDecl_of_mem fun p hp _ => by simp at hp; subst hp; exact hU))
   rwa [hps, erase_erase] at this
@@ -431,7 +431,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts 
       obtain ⟨hcg, hss⟩ := constV_congruent hO hTW Ts (hs rfl)
       have hcg := hTW.true_detC (.congruent P (constV Ts v)) (by simp [Question.IsExt]) hcg
       have hR : DistinctEv O P := distinctEv_of_respecting hO.toSoundRest hTW.respecting
-      have ht := tcad_constV hO hR (Ts := Ts)
+      have ht := tcad_constV hO hR hC (Ts := Ts)
         (by rw [hU]; exact h.1.2) h1
       refine ⟨constV Ts v, ⟨ht, fun E => ?_⟩, fun _ => hss⟩
       have hf : O.DetC QEquiv.SQ (.function_has_type P (.Env [] E) (constV Ts v) Ts U) true :=
@@ -444,7 +444,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts 
               Bool.or_true, Bool.and_self]
           · simp [ha]
       have hadm : admitted O P (.FunctionType Ts U) (constV Ts v) = true :=
-        hC _ _ _ (admissible_of_tcv (by simp only [erase]) ht)
+        admitted_of_tcv (by simp only [erase]) ht
       exact hTW.step fun qa hqa => by
         have h3 := hqa.2 _ _ hf
         have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))

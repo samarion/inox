@@ -511,16 +511,16 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty} (hGT : GTOk P GT)
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admitted Oracle.listing P) P Γ vs)
+    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admissible Oracle.listing P) P Γ vs)
     (hag : TyAgree σ tys)
-    (hadm : Ask.admitted Oracle.listing P (.FunctionType
+    (hadm : Ask.admissible Oracle.listing P (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs))) :
-    LamsAt (.admitted Oracle.listing P) P GT σ Γ tys vs ((param_ids ps).zip
+    LamsAt (.admissible Oracle.listing P) P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
   have hO := Oracle.listing_sound.toSoundRest
   have hD : DistinctEv Oracle.listing P := distinctEv_of_respects Oracle.listing_respects
-  have hAC := askChecked_admitted hD
+  have hAC := askChecked_admissible hD
   intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
   have h0 : admissible _ _ _ _ _ = true := hadm
   unfold admissible at h0
@@ -542,7 +542,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
         (erase_all ((param_types qs2).map
           (esubst fun x => (ctxL (env_subst Oracle.listing tw)).lookup x))) (erase U2))
         (.ClosureV qs2 c2 (.Env tw ws2)) = true →
-      Ask.admitted Oracle.listing P (.FunctionType
+      Ask.admissible Oracle.listing P (.FunctionType
         (erase_all ((param_types ps2).map (esubst fun x => σ.lookup x))) (erase U2))
         (.ClosureV ps2 b2 (.Env tys ws)) := fun hev2 hpe hw => by
     show admissible _ _ _ _ _ = true
@@ -609,7 +609,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
 /-- Evaluation keeps the closures that `Oracle.listing` admits, for a program whose bodies type
 check generically, whose type check is closed, and whose interpretations have pure bodies. -/
 theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) (hIP : InterpsPure P) :
-    EvalAdmits (.admitted Oracle.listing P) P where
+    EvalAdmits (.admissible Oracle.listing P) P where
   apply hGT hb hbd hval hag hA := apply_listing hG hcl hGT hb hbd hval hag hA
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨hd, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2

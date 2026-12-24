@@ -87,7 +87,7 @@ theorem admittedFn_of_tcv {As : List Ty} {U : Ty} {v : Value}
     | base h => simp [baseV] at h
     | clo => simp only [erase, erase_all_erase_all, erase_erase]
   obtain ⟨qs, b, cenv, rfl⟩ := closure_of_tcv h
-  exact ⟨qs, b, cenv, rfl, tcv_params hO.toSoundRest h, hcg, admitted_of_tcv hTW.admitsChecked he h⟩
+  exact ⟨qs, b, cenv, rfl, tcv_params hO.toSoundRest h, hcg, admitted_of_tcv he h⟩
 
 theorem admittedFn_of_typed {As : List Ty} {U : Ty} {v : Value} {E : List Binding}
     (h : O.has_type P (.Env [] E) v (.FunctionType (erase_all As) (erase U)) = true) :

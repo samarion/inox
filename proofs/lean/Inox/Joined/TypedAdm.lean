@@ -419,7 +419,7 @@ theorem adm_of_held {T : Ty} {v : Value} (hc : TCV O P T v) (h : ∀ Ts U ps b e
       (ih _ (by simp at hv; omega) _ hd fun Ts U _ _ _ hh => h Ts U _ _ _ (.val hh))
   | refine hc =>
     exact .refine (ihm _ (by simp at hm; omega) hc fun Ts U _ _ _ hh => h Ts U _ _ _ (.refine hh))
-  | clo => rename_i hA; exact .fn (h _ _ _ _ _ (.fn rfl) hA.out)
+  | clo => rename_i hA; exact .fn (h _ _ _ _ _ (.fn rfl) (admissible_of_admitted hA.out))
 
 /-- The values of literals of functions that the semantics admits whatever the oracle. -/
 def litV : Value → Bool
