@@ -268,6 +268,7 @@ theorem Base.congrFo {Ps : Program} {S : Sig} {R R' : Nat → Value → Value �
   exact {
     sound := h.sound, typing := h.typing, names := h.names, bags := h.bags, sort := h.sort,
     wrap := h.wrap, onlyTrees := h.onlyTrees, onlyWrap := h.onlyWrap, equals := h.equals, h12 := h.h12
+    counts := h.counts
     keyS := fun i hi => by rw [hR i hi]; exact h.keyS i hi
     keyT := fun hn i hi => by rw [hR i hi]; exact h.keyT hn i hi
     key := fun i hi => by rw [hR i hi]; exact h.key i hi
@@ -535,6 +536,7 @@ theorem BaseCore.restrictBelow {O : Oracle} {Ps P : Program} {N : Names} {R : Na
   exact {
     sound := h.sound, typing := h.typing, names := h.names, bags := h.bags, sort := h.sort,
     wrap := h.wrap, onlyTrees := h.onlyTrees, onlyWrap := h.onlyWrap, equals := h.equals, h12 := h.h12
+    counts := h.counts
     keyS := fun i hi => by rw [hl i hi]; exact h.keyS i (hf i hi)
     key := fun i hi => by rw [hl i hi]; exact h.key i (hf i hi)
     keyT := fun hn i hi => by rw [hl i hi]; exact h.keyT hn i (hf i hi)
@@ -805,6 +807,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true)
     (hbl : belowCheck C = true)
     (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
+    (hCK : CountsKept C.names R0.program Re.program)
     (hqF : ∀ s, C.sig.sig.eqs s ≠ none → Fo C.sig.sig (.adt s)) {V : Id → Value → Prop}
     (hQ : QuotPremises O R0.program Re.program C.names (elemsAt C) (bareOf C) (κOf C) V)
     (cS : ∀ c s fs, C.sig.sig.ctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs R0.program C.sig.sig.eqs)
@@ -832,7 +835,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       L.inv L.bi L.eq L.b1 L.b2 ∧
       ElemsFixed O C Re := by
   unfold ElemsFixed
-  rw [hnames] at hI hR hQ ⊢
+  rw [hnames] at hI hR hQ hCK ⊢
   have qlt : ∀ {i}, i < top C → (bareOf C).quant i = C.sig.sig.quant i := sigOf_quant_lt
   have elt : ∀ {i}, i < top C → (bareOf C).elemKind i = C.sig.sig.elemKind i := sigOf_elemKind_lt
   have ege : ∀ {i}, ¬ i < top C → (bareOf C).elemKind i = κOf C i := sigOf_elemKind_ge
@@ -881,7 +884,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
   have hpf0 : elemsFo C.sig.noPreds.sig.foElem C.sig.noPreds.sig.paramKind = true :=
     (foElemsOk_sound (foElemsOk_of hel)).2.2
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hEq h12 hSo hC hqF hQ.stages cS cP pS pP hm sS sP
+    hO hTW hN hP hS hW hoT hoW hEq h12 hCK hSo hC hqF hQ.stages cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C
       · rw [elt hi, κOf_lt hi]; exact elemKind_or (S := C.sig.noPreds) (elemOk_all hel i)

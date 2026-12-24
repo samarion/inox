@@ -250,7 +250,7 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
           have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩)
     exact set_eq_up hB.sound ih
       (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ he
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd hkt _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
     have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
@@ -268,8 +268,8 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
             have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1
             simp only [MapEntry.MapEntry.sizeOf_spec] at this
             exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩))
-    exact map_eq_up hB.sound ih ih ⟨hd, by omega⟩ ⟨he', by omega⟩
-      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ he
+    exact map_eq_count hB.sound ih ih ⟨hd, by omega⟩ ⟨he', by omega⟩
+      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ (hB.counts kt kt' hkt.1).symm he
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>
@@ -461,7 +461,7 @@ theorem rel_value_eq_ev_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {fuel : In
           have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩)
     exact set_eq_up hB.sound ih
       (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ he
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd hkt _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
     have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
@@ -479,8 +479,8 @@ theorem rel_value_eq_ev_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {fuel : In
             have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1
             simp only [MapEntry.MapEntry.sizeOf_spec] at this
             exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩))
-    exact map_eq_up hB.sound ih ih ⟨hd, by omega⟩ ⟨he', by omega⟩
-      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ he
+    exact map_eq_count hB.sound ih ih ⟨hd, by omega⟩ ⟨he', by omega⟩
+      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ (hB.counts kt kt' hkt.1).symm he
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>

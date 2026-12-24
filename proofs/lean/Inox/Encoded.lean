@@ -7,6 +7,7 @@ public import Inox.TypingClass
 public import Inox.Typing
 public import Inox.BagTyping
 public import Inox.SetOps
+public import Inox.MapKeysEq
 public import Inox.SetTyping
 public import Inox.FSound
 public import Inox.FLocal
@@ -1630,6 +1631,8 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   onlyWrap : OnlyWrap N P
   equals : HasEquals N eq b1 b2 P
   h12 : b1 ≠ b2
+  /-- The encoded program counts the types as the input does (`map_eq_count`). -/
+  counts : CountsKept N Ps P
   keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i)
   /-- Where no sort has an equality, the input compares the elements with any fuel, which the
   converse of the encoding with the same fuel needs (`Inox/EncodedBack.lean`). -/
@@ -1768,6 +1771,8 @@ structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
   quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
+  /-- The encoded program counts the types as the input does (`map_eq_count`). -/
+  counts : CountsKept N Ps P
 
 theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
@@ -1789,6 +1794,7 @@ theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Valu
   pctorS := h.pctorS
   pctor := h.pctor
   quot := h.quot
+  counts := h.counts
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
     O.WF (.has_type P (.Env [] []) v T0) := hs.wf [] [] T0 v hs.nil
@@ -2029,7 +2035,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {B : Id → B
         have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩
     exact set_eq_up hB.sound (b := nbKind S.flatElem B k = true) ih
       (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ he
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd hkt _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
     have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
@@ -2047,10 +2053,11 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {B : Id → B
           exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩
     have hn : nbKind S.flatElem B (.map kk kv) = true → nbKind S.flatElem B kk = true ∧
       nbKind S.flatElem B kv = true := by simp [nbKind]
-    exact map_eq_up hB.sound (fun _ _ _ _ _ h1 h2 h3 => (ih _ _ _ _ _ h1 h2 h3).weaken
+    exact map_eq_count hB.sound (fun _ _ _ _ _ h1 h2 h3 => (ih _ _ _ _ _ h1 h2 h3).weaken
         fun h => (hn h).1)
       (fun _ _ _ _ _ h1 h2 h3 => (ih _ _ _ _ _ h1 h2 h3).weaken fun h => (hn h).2)
-      ⟨hd, by omega⟩ ⟨he', by omega⟩ (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ he
+      ⟨hd, by omega⟩ ⟨he', by omega⟩ (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _
+      (hB.counts kt kt' hkt.1) he
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>
