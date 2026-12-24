@@ -957,6 +957,11 @@ key. The greatest such set of types. -/
 def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
   ∃ S : Ty → Prop, S T ∧ ∀ U, S U → CmpStep cs ss S U
 
+/-- The check of the keys of the maps of a map type is that of the type of its keys. -/
+theorem foKeys_map_keys {cs : List Constructor} {ss : List ADTSort} {K V : Ty}
+    (h : foKeys cs ss (.MapType K V) = true) : foKeys cs ss (.MapType K .UnitType) = true := by
+  simp only [foKeys, keyCTy, Bool.and_eq_true] at h ⊢; exact ⟨h.1, trivial⟩
+
 /-- Values without closures that the equality finds the same. -/
 def CE (x y : Value) : Prop :=
   canonD x = canonD y ∧ contains_function x = false ∧ contains_function y = false
