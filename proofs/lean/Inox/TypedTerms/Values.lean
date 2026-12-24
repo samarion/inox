@@ -354,12 +354,12 @@ theorem atTy_setOp (hD : DataOk D) {a b z : SmtTerm} {B : Ty} (ha : AtTy D M a (
 theorem atTy_select (hD : DataOk D) {m k : SmtTerm} {A B : Ty} (hm : AtTy D M m (.MapType A B))
     (hk : AtTy D M k A) : AtTy D M (.select m k) B := by
   obtain ⟨v, hv, hem⟩ := hm
-  obtain ⟨x, -, hex⟩ := hk
+  obtain ⟨x, hx, hex⟩ := hk
   obtain ⟨A', B', xs, d, rfl, hA', -, hA, -, hkA, hd, hxs⟩ := hasV_map hv
   rw [trV_map_retag (B := B) xs d hA' hA] at hem
   exact ⟨_, (getE_props hd hxs A B).1, by
     simp only [__smtx_model_eval, hem, hex]
-    exact trV_select hD hA hkA hd hxs x⟩
+    exact trV_select_ok hD hA hkA hd hxs hx⟩
 
 /-- The store of a value at a key of a map. -/
 theorem atTy_store (hD : DataOk D) {m k v : SmtTerm} {A B : Ty} (hm : AtTy D M m (.MapType A B))
@@ -377,7 +377,7 @@ theorem atTy_store (hD : DataOk D) {m k v : SmtTerm} {A B : Ty} (hm : AtTy D M m
       · exact hxs e he
   exact ⟨_, hasV_map_of hA hB hkA hE.1 hE.2 hd hys, by
     simp only [__smtx_model_eval, hem, hex, hey]
-    exact trV_store hD hA hkA hd hxs hys hx hy fun _ _ => rfl⟩
+    exact trV_store_ok hD hA hkA hd hxs hys hx hy fun _ _ => rfl⟩
 
 /-- A constant map of a type has the value of its argument. -/
 def CstOk (D : List Data) (M : SmtModel) (cst : Ty → Ty → SmtTerm → Option SmtTerm) : Prop :=

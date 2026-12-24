@@ -184,7 +184,7 @@ theorem map_typedAs {A B A' B' : Ty} {es : List MapEntry} {d : Value}
   · have h1 : trV D (.MapV A' B' es d) = trV D (.MapV A B es d) := by
       simp only [trV, hA', erase_frag hFA]
     rw [h1]
-    refine (trV_map_eq hD hFA hKI hd2 hdV hyV hesV).mpr ⟨hd1, fun k _ => ?_⟩
+    refine trV_map_eq_of hD hFA hKI hd2 hdV hyV hesV hd1 fun k _ => ?_
     rw [getE_dedup]
     exact trV_getE_map hd1 fun e he => ⟨(hf _ ⟨e, he, rfl⟩).1, (hg _ ⟨e, he, rfl⟩).1⟩
   · refine (Inox.Lowered.has_type_map hO hTW).mpr ⟨A, B, ys, d', rfl, ?_, ?_, hd3 env',
