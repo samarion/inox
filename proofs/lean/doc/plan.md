@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 23:06 (Zurich).
+Last update: December 24, 2026, 23:05 (Zurich).
 
 ## The goal
 
@@ -71,18 +71,41 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Merge and build the next batch: quantifiers over any type in the bodies of functions
-   (`collections-in-function-values`), more of the lambda rules (`partial-lets`), datatypes that hold functions
-   as arguments of witnesses (`merged-function-values`), lambdas that the solver makes up
-   (`solver-made-lambdas`), and faster checks (`function-witnesses-speed`).
+1. Build the batch that was just merged, and repair what fails: quantifiers over any type in the bodies of
+   functions, more of the lambda rules, datatypes that hold functions as arguments of witnesses, lambdas that the
+   solver makes up, and faster checks.
 2. Measure both sets of certificates at that build. `proof-lines-merged` moves only if neither loses any.
 3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
-4. Settle what is left for the quotients pull request, and prepare it.
+4. Close the inputs with quotients that the pull request needs (see below), and prepare it.
 5. Finish the converse: the steps of the simplification, then the rules.
 6. Take up the certificates that are still refused, and the clean-up.
 
+### Inputs with quotients that are still refused
+
+Needed for the quotients pull request:
+
+| Input | Where |
+|---|---|
+| A function parameter applied to give a quotient that is then read | `built-read-expressions` |
+| A function called on a call that builds a quotient over a type with a conditional invariant | In progress |
+| Equivalences with a quantifier | In progress; needs `propositional-equivalences` |
+| Quotients in bags | `quotient-bags-certify` |
+| Functions that return functions, and datatypes that hold functions, next to quotients | In progress in three branches |
+
+Can follow the pull request:
+
+- refined results of functions next to quotients;
+- invariants of sorts that hold quotients or have type parameters;
+- asserted quantifiers of several parameters whose body calls functions on quotients;
+- maps with keys of finite types next to quotients (`quotient-key-counts`).
+
+Refused by design: a function that returns the representative itself, since it gives different results for
+equal arguments.
+
 ## Changes
 
+- **December 24, 23:05.** The next batch is merged and its full build is running. The list of quotient inputs that are still
+  refused is added.
 - **December 24, 23:06.** The full build of `19dcbe01a` passes: one more certificate is proved, none of the regression
   certificates is lost. A second set of certificates showed that most quotient inputs were refused since the
   batch before; this is repaired, and the set is now measured at every build.

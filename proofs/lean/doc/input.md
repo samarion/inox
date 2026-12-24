@@ -1329,11 +1329,20 @@ differ.
   [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). The certificate has the
   lambda in the template of its body (`templateLams`), and the link reads its
   name from the two clauses. The body of a lambda can't compare functions, but
-  the solver's may, `λx. ite (x = λ₁) …`: the lambda of the constraint compares
-  the applications of `x` and of `λ₁` instead, at the values without variables
-  at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
-  They differ where the solver found the lambdas to differ, which is what the
-  facts about the solver's lambda need.
+  the solver's may, `λx. ite (x = f) …`, where `f` is a lambda or any other
+  function value: the lambda of the constraint compares the applications of `x`
+  and of `f` instead, at points at which the certificate compares `f` with the
+  other function values of the lambda (`comparePoints`). These are the points
+  without variables, which the solver takes from a model where two of them
+  differ, or else those of variables that the script declares before the lambda,
+  such as the argument where the two differ if they do (`pointsBefore` of
+  [`Terms.lean`](../Inox/Terms.lean)). They differ there, which is what the facts
+  about the solver's lambda need.
+- A lambda of the solver that mentions such arguments extends the input after
+  them, and may itself be one of the function values that later arguments are
+  about: `linkedWhy` adds the lambdas without variables of the solver, then the
+  arguments, and then the other lambdas (`solverVars`). The constraint holds in
+  every environment, so nothing is required of the lambda.
 - A lambda that another passes on, such as `λx. x` in `λg. g(λx. x)`, and that
   nothing applies has no body in the certificate, but the body of the other
   mentions its name. The query names it in such a clause too, and the
@@ -1944,6 +1953,12 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   types that the semantics gives exactly to such values (`keepsCalls_ok`,
   [`KeptCalls.lean`](../Inox/Joined/KeptCalls.lean)). Functions with refined parameters aren't covered so:
   their contracts say nothing of the arguments outside of the refinements.
+- **Lambdas that apply their parameters, under total functions.** A function that a lambda takes has a value
+  at arguments of the types of its parameters, where these hold no functions, as the typings of the closures
+  that the oracle admits are determined (`parTF_ok`,
+  [`ContractVals.lean`](../Inox/Joined/ContractVals.lean)). So the applications of a lambda that applies
+  such parameters have values, also in the lambdas of its body (`typedAs`, `lamRuns`,
+  [`LamTyped.lean`](../Inox/Joined/LamTyped.lean)).
 - **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
   maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
   symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
