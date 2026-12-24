@@ -1090,10 +1090,10 @@ structure Missing : Prop where
   rnd1 : ∀ {f : Expr → Expr → Expr}, Rnd1 f → ∀ {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind},
     IsScalarK k → Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (f r a) (f r' a') k false
-  fpCast : ∀ (ex m : Int) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
+  fpCast : ∀ (ex m : Int), 1 ≤ ex ∧ 2 ≤ m → ∀ {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPCast ex m r a) (.FPCast ex m r' a') (.prim (.fp ex m)) false
-  fpFromBinary : ∀ (ex m : Int) {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
+  fpFromBinary : ∀ (ex m : Int), 1 ≤ ex ∧ 2 ≤ m → ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPFromBinary ex m a) (.FPFromBinary ex m a') (.prim (.fp ex m)) false
   fpToBV : ∀ (w : Int) (sg : Bool) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
@@ -1134,13 +1134,13 @@ theorem Missing.holds : Missing N S Te where
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
     cases hf <;> exact .prim2 (pa := .prim .rm) (pb := pk) (k := pk) (by constructor) hr ha
   fpCast := by
-    intro ex m Γ r r' a a' k hk hr ha
+    intro ex m hf Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.fp ex m)) (by constructor) hr ha
+    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim (.fp ex m)) (.fpCast ex m _ _ _ _ hf) hr ha
   fpFromBinary := by
-    intro ex m Γ a a' k hk ha
+    intro ex m hf Γ a a' k hk ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
-    exact .prim1 (pa := pk) (k := .prim (.fp ex m)) (by constructor) ha
+    exact .prim1 (pa := pk) (k := .prim (.fp ex m)) (.fpFromBinary ex m _ _ hf) ha
   fpToBV := by
     intro w sg Γ r r' a a' k hk hr ha
     obtain ⟨pk, rfl⟩ := primKind_of_scalar hk

@@ -3391,7 +3391,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
       first
       | exact h
       | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact ⟨rfl, rfl, h⟩)
-      | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact ⟨rfl, rfl, fun _ _ => ⟨h.1, h.2.symm⟩⟩)
+      | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact ⟨rfl, rfl, by simpa [fp_format] using (‹fp_format _ _ = true›), h.1, h.2.symm⟩)
   | @tparam a h =>
     intro hC hty
     cases n with

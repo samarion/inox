@@ -732,7 +732,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       obtain ⟨t, ht⟩ := is_some_type_inv hr.2.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpCast ex m (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
+      exact hM.fpCast ex m (by simpa [fp_format] using hr.1) (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
     · cases hT
   | FPToBV w sg r a =>
     simp only [type_of] at hT
@@ -752,7 +752,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       obtain ⟨t, ht⟩ := is_some_type_inv hr.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpFromBinary ex m (sck hsc) (ihc a ha)
+      exact hM.fpFromBinary ex m (by simpa [fp_format] using hr.1) (sck hsc) (ihc a ha)
     · cases hT
   | FPToReal a =>
     simp only [type_of] at hT
@@ -793,7 +793,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases hT
     simp only [enc, kindOf]
     simp only [fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hc
-    exact .primOp (.fpLit (Inox.Lowered.FpRange.fp_canonical_range hc.1.1 hc.1.2 hc.2)) .tupleNil rfl
+    exact .primOp (.fpLit hc.1 (Inox.Lowered.FpRange.fp_canonical_range hc.1.1 hc.1.2 hc.2)) .tupleNil rfl
   | BVLiteral a b d =>
     simp only [type_of] at hT
     split at hT
