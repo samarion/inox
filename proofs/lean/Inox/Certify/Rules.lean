@@ -1472,18 +1472,19 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
   simp only [Inox.Rules.ruleCtx, Bool.or_assoc]
   simp only [Bool.or_left_comm (Inox.Rules.lamFactsB _ _ _ _ _ _ _)]
 
-/-- `coveredITExtWith` without what `CoverIT.coversChain` covers. -/
+/-- `coveredITExtWith` without what `CoverIT.coversChain` covers. The rules that read all the
+paths for each fact (`extraRulesBP`, `factRulesWithB`) come after those that find it by its tag. -/
 def coveredITExtFirst (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) : Bool :=
   Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   c.coversFirst r t ||
-  Inox.Rules.extraRulesBP k r t ||
   (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
-  Inox.Rules.factRulesWithB r Rf typed [] t ||
-  tagI r te t
+  tagI r te t ||
+  Inox.Rules.extraRulesBP k r t ||
+  Inox.Rules.factRulesWithB r Rf typed [] t
 
 theorem coveredITExtFirst_or (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
