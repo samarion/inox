@@ -1,8 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
-import Inox.MonoAll
-import Inox.FMono
-import Inox.Quotient.Eventually
+module
+
+public import Inox.Semantics
+public import Inox.MonoAll
+public import Inox.FMono
+public import Inox.Quotient.Eventually
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 The encoder of bags (`inox.solvers.theories.BagEncoder`), in the semantics of Inox.

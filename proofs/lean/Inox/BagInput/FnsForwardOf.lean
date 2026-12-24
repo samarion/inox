@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.LamChecks
-import Inox.BagInput.FitInsts
+module
+
+public import Inox.BagInput.LamChecks
+public import Inox.BagInput.FitInsts
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the functions that the input admits, from checks
@@ -26,18 +40,21 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hFA : FitAll C R0) (hfb : fitBase C R0 = true)
     (hvc : valsPlainCheck C = true)
     (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true) (hdc : declCheck R0 = true)
     (hUD : UnintDecl C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
+    (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d Re.program)
+    (hKd : (K_of C).drop = (sigOf C).drop)
+    (hKt : ∀ d, (sigOf C).drop = some d → ∀ T, (K_of C).dropTys T = (sigOf C).dropTys T)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     {Ls : List LambdaEntry}
     (hL : ∀ gt, instances_ok R0.program gt gt = true →
-      LamsEnc O C R0 gt (QLD O R0.program Re.program Ls R0.sorts C.names)) :
+      LamsEnc O C R0 gt (QLDS O R0.program Re.program Ls R0.sorts C.names (sigOf C))) :
     FnsForward O C R0 Re Ls := by
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
@@ -45,7 +62,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
   have hW := plainCheck_sort hpl
   have hgen := fitBase_eqSorts hfb
   refine fnsForward_of hO hTW hok h hi hc hfc hfd
-    (admHooks_of hO hTW.toAnswered hok h hi hc hb hpf hef hdc hUD hIF)
+    (admHooks_of hO hTW.toAnswered hok h hi hc hb hpf hef hdc hUD hIF hD hKd hKt)
     (fun gt hgt => (hFA gt hgt).ctor)
     (fun t ht => (hFA [] (by simp [instances_ok])).bagKind t ht)
     fun gt w T k hm he hgt hck => ?_
@@ -68,22 +85,25 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
 
 /-- **`FnsForward` with functions with type parameters**. -/
 theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheckQ C R0 = true)
     (hvc : valsPlainCheck C = true)
     (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true) (hdc : declCheck R0 = true)
     (hUD : UnintDecl C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
+    (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d Re.program)
+    (hKd : (K_of C).drop = (sigOf C).drop)
+    (hKt : ∀ d, (sigOf C).drop = some d → ∀ T, (K_of C).dropTys T = (sigOf C).dropTys T)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     {Ls : List LambdaEntry}
     (hL : ∀ gt, instances_ok R0.program gt gt = true →
-      LamsEnc O C R0 gt (QLD O R0.program Re.program Ls R0.sorts C.names)) :
+      LamsEnc O C R0 gt (QLDS O R0.program Re.program Ls R0.sorts C.names (sigOf C))) :
     FnsForward O C R0 Re Ls :=
   fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hb hpf hef hL
+    exact h.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
 end
 
 end Inox.BagInput

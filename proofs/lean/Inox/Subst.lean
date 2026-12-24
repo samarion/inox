@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Batteries.Data.List.Basic
-import Inox.Scoped
-import Inox.FLocal
+module
+
+public import Batteries.Data.List.Basic
+public import Inox.Scoped
+public import Inox.FLocal
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Constants of the query read as calls

@@ -1,10 +1,17 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reading
-import Inox.VarRefs
-import Inox.ElemCheck
-import Inox.Refined
-import Inox.PropRead
-import Inox.EncodesTruth
+module
+
+public import Inox.Reading
+public import Inox.VarRefs
+public import Inox.ElemCheck
+public import Inox.Refined
+public import Inox.PropRead
+public import Inox.EncodesTruth
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The input of a certificate in the semantics
@@ -354,7 +361,7 @@ def CSig.low (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty))
 /-- The signature `CSig.low`, without quantifiers over the types of elements, for the invariants of sorts and
 the predicates of the types of their fields: whether a value is of its type depends on their truth. -/
 def CSig.bare (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty)) : CSig :=
-  { S.low fs gs with elems := S.elems.map fun e => (e.1, e.2.1, false) }
+  { S.low fs gs with elems := S.elems.map fun e => (e.1, e.2.1, false), drop := none, dropTys := [] }
 
 /-- What `covers_encoded` is about for a certificate: the names of the encoder, the signature
 of the input, its functions with their type parameters, their parameters and their bodies in the
@@ -389,7 +396,7 @@ structure Coverage where
   make them, and the kinds of their values. -/
   fnKinds : List (Ty × Kind) := []
   /-- The sorts at type arguments whose fields hold functions, in the values of the types that
-  quantifiers range over, with the kinds of their values (`Inox.Encoded.FnSorts`). -/
+  quantifiers range over, with the kinds of their values (`Inox.Encoded.DataSortsInv`). -/
   fnSorts : List (Id × List Ty × Kind) := []
   /-- The predicates that refine the types of the fields of the sorts of `ranges`. -/
   refs : List SortRefs := []
@@ -398,10 +405,11 @@ structure Coverage where
   bare : List (Id × List Nat) := []
   bareAt : List (Id × List Ty) := []
   /-- The types that hold functions of the variables of the input, as `CSig.fns` gives those that
-  quantifiers range over, where no quantifier needs to range over them. -/
-  varFns : List (Types × Kind × Ty × Ty) := []
+  quantifiers range over, where no quantifier needs to range over them, with the variables before them,
+  with their kinds, that the types may mention. -/
+  varFns : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
   /-- These types as they are read, for `varFns`: a quantifier may not be able to range over them. -/
-  varTypes : List (Types × Kind × Ty × Ty) := []
+  varTypes : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
@@ -532,18 +540,19 @@ def atTy (T0 : Nat → Ty) (Te : Types) : Ty → Ty
 termination_by t => sizeOf t
 
 /-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
-functions, of the types and the kinds `G` (`FnsTy`). -/
+functions, of the types and the kinds `G`, and the sorts `F` at type arguments, of the kinds of `F` (`FnsTy`). -/
 def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) : Ty → Kind → Bool
+    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool
   | t, k =>
     (argTyCheck N S Te t k && bagsOfCheck Te own t) ||
     match t, k with
+    | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
     | .FunctionType ts u, .fn ks k =>
       (G.any fun p => tyEq p.1 (atTy T0 Te (.FunctionType ts u)) && kindEq p.2 (.fn ks k)) &&
         (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType ts) (.tuple ks)) &&
-        fnTyCheck N S T0 Te own G (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own G u k
+        fnTyCheck N S T0 Te own G F (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own G F u k
     | .TupleType (t :: ts), .tuple (k :: ks) =>
-      fnTyCheck N S T0 Te own G t k && fnTyCheck N S T0 Te own G (.TupleType ts) (.tuple ks)
+      fnTyCheck N S T0 Te own G F t k && fnTyCheck N S T0 Te own G F (.TupleType ts) (.tuple ks)
     | _, _ => false
 termination_by t => sizeOf t
 
@@ -559,13 +568,6 @@ def dataCheck (base : Ty → Kind → Bool) (F : List (Id × List Ty × Kind)) :
     | _, _ => false
 termination_by t => sizeOf t
 
-/-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
-functions in the fields of the sorts `F` at type arguments, of the kinds of `F`, and in tuples of such
-types, besides those of `fnTyCheck`. -/
-def fnDataCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool :=
-  dataCheck (fnTyCheck N S T0 Te own G) F
-
 /-- Whether the kind of the results `u` of functions is that of a literal, where `u` is the type of
 one. -/
 def litKind : Ty → Kind → Bool
@@ -577,17 +579,19 @@ def litKind : Ty → Kind → Bool
 def litKindAt (S : CSig) (u : Ty) (k : Kind) : Bool :=
   litKind u k || match k with | .elem i => litKind u (elemKindAt S i) | _ => false
 
-/-- Whether the types of quantified parameters that may hold functions, whose typing need not be
-determined in the input, are without refinements, of `FnsTy`, and encoded, where the values of the
-elements `own` of bags are of their types, and the types of functions `G` that they hold are of one
-kind each, whose results are of the kinds of literals where they are of their types (`litKindAt`). Functions then have values in the input where their encodings do. -/
-def fnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
-    (F : List (Id × List Ty × Kind)) : Bool :=
-  (S.fns.all fun (Te, k, t, t') =>
-    S.totalFns && tyEq (erase t) t && tyEq (encTy N t) t' && (Te.all fun p => tyEq p.2 p.2) &&
-      (F.isEmpty || elems.all fun p => tyEq p.2 p.2) && fnDataCheck N S (elemTy elems) Te own G F t k) &&
+/-- Whether the types of functions `G`, which mention no bags of the encoder, are of one kind each, and their
+results are of the kinds of literals where they are of their types (`litKindAt`). -/
+def fnsCheck (N : Names) (S : CSig) (G : List (Ty × Kind)) : Bool :=
   G.all fun p => noBag N p.1 && (match p with | (.FunctionType _ u, .fn _ k) => litKindAt S u k | _ => true) &&
     G.all fun q => tyNe p.1 q.1 || kindEq p.2 q.2
+
+/-- Whether quantifiers may range over the types `S.fns`, that may hold functions, which the encoder makes the
+types `t'` of, where the values of the elements `own` of bags are of their types: they are of `FnsTy`, with the
+types of functions `G` and the sorts `F`, but for those with refinements, which other checks decide. -/
+def quantFnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
+    (F : List (Id × List Ty × Kind)) : Bool :=
+  S.fns.all fun (Te, k, t, t') => !tyEq (erase t) t || S.totalFns && tyEq (encTy N t) t' &&
+    fnTyCheck N S (elemTy elems) Te own G F t k
 
 /-- The types of functions in the type `t` of the kind `k`, as `atTy` makes them. -/
 def fnKindsIn (T0 : Nat → Ty) (Te : Types) : Ty → Kind → List (Ty × Kind)
@@ -644,7 +648,7 @@ def Coverage.Ok (C : Coverage) : Prop :=
     predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt = true ∧
     invsCheck C.names C.sig (C.sig.bare C.bare C.bareAt) C.elems C.kinds C.defs C.scopes C.scopesAt
       C.ranges C.refs = true ∧
-    fnsCheck C.names C.sig C.elems C.own C.fnKinds C.fnSorts = true
+    fnsCheck C.names C.sig C.fnKinds = true
 
 /-- The coverage `C` with the constraints among `C.covered` that the check accepts, where the
 functions are checked. -/
@@ -653,7 +657,7 @@ def gate (C : Coverage) : Coverage :=
       predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt &&
       invsCheck C.names C.sig (C.sig.bare C.bare C.bareAt) C.elems C.kinds C.defs C.scopes C.scopesAt
         C.ranges C.refs &&
-      fnsCheck C.names C.sig C.elems C.own C.fnKinds C.fnSorts then
+      fnsCheck C.names C.sig C.fnKinds then
     let covered := C.covered.filter fun p =>
       encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.sig.asms C.vars p.1 p.2
         (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false C.sig.asms) false
@@ -859,12 +863,22 @@ def Table.unints (t : Table) (us : List String) : Table :=
   { t with rows := t.rows.map fun (a, k, ds) =>
       if k == "uninterpreted" && us.contains a then (a, k, [a]) else (a, k, ds) }
 
+/-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
+which are the same sorts of the program. -/
+def splitDatatypes : Sexp → List Sexp
+  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
+    if sorts.length == decls.length && sorts.length > 1 then
+      (sorts.zip decls).map fun (s, d) =>
+        .expr [.atom "declare-datatypes", .expr [s], .expr [d]]
+    else [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]]
+  | d => [d]
+
 /-- The input of a certificate as it is read, with the names `names` of the encoder where they are
 given, and otherwise those that `namesOf` finds by the names Inox gives them. -/
 def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
-  let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
+  let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds.flatMap splitDatatypes | _ => []
   let us : List (String × List Sexp) := definitions.filterMap fun
     | .expr [.atom "declare-fun", .atom f, _, _] => some (f, [])
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr (.atom f :: _)]] =>
@@ -945,7 +959,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
       | .expr [.atom sort, .atom g] => some (sort, g)
       | _ => none
     | _ => []
-  let encoded := sectionOf certificate "source-definitions"
+  let encoded := (sectionOf certificate "source-definitions").flatMap splitDatatypes
   let invsOut : List (String × Fun) := invsOf cout encoded
   let funsOut : List Fun := funsOf cout encoded
   let invs : List (Id × Fun × Option Fun) := (invsOf cin definitions).map fun ((sort, f) : String × Fun) =>
@@ -974,7 +988,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | none => (x, s, none)
   let varTys : List (Id × Ty × Ty) := varSorts.filterMap fun (x, s, s') => do
     let T0 ← erasedTy cin s
-    let base (c : Ctx) (s : Sexp) := readSortTy c [] 100 (Inox.Joined.peelRefs 100 s).1
+    let base (c : Ctx) (s : Sexp) := match s, Inox.Joined.varRefs (readSortTy c [] 100) x s with
+      | .expr (.atom "Tuple" :: _), some (T, _, _) => some T
+      | _, _ => readSortTy c [] 100 (Inox.Joined.peelRefs 100 s).1
     match base cin s, s'.bind (base cout) with
     | some T, some T' => some (x, T, T')
     | _, _ => some (x, T0, encTy N T0)
@@ -1121,69 +1137,45 @@ partial def predsIn (N : Names) (S : CSig) (Te : Types) (t t' : Ty) :
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => predsIn N S Te t t'
   | _, _ => []
 
-/-- The predicates that refine the type `t` of a parameter of functions, encoded as `t'`, on values of the kinds
-that `kindOf` gives, the innermost first. -/
-partial def paramPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
+/-- The predicates that refine the type `t`, encoded as `t'`, or its parts, also the parameters and results of functions,
+on values of the kinds that `kindOf` gives, each with the variables in scope and their kinds, the last first: those of
+the lists `Γs`, and the parameters and components before it. Those in types of parts are also given without the
+variables in scope. -/
+partial def refPreds (kindOf : Ty → Option Kind) (Te : Types) (Γs : List (List (Id × Kind))) (t t' : Ty) :
+    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
+  let inner := if Γs.any (·.isEmpty) then Γs else [] :: Γs
+  -- the types of parameters or components in turn, and that of the result or of the last component
+  let rec go (Γs : List (List (Id × Kind))) (U U' : Ty) :
+      List (Param × Param) → List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr)
+    | [] => refPreds kindOf Te Γs U U'
+    | (.Param x A, .Param _ A') :: rest => refPreds kindOf Te Γs A A' ++ match kindOf A with
+      | some k => go (Γs.map ((x, k) :: ·)) U U' rest
+      | none => []
   match t, t' with
   | .RefinementType x A p, .RefinementType _ A' p' =>
-    paramPreds kindOf Te A A' ++ (kindOf A).toList.map fun k => (Te, k, x, p, p')
-  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => paramPreds kindOf Te A A'
-  | .MapType A B, .MapType A' B' => paramPreds kindOf Te A A' ++ paramPreds kindOf Te B B'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => paramPreds kindOf Te t t'
-  -- the refinements of the components of a dependent tuple are those of `depPreds`
-  | .SigmaType ps U, .SigmaType ps' U' =>
-    ((ps.map paramTy ++ [U]).zip (ps'.map paramTy ++ [U'])).flatMap fun (t, t') => match t, t' with
-      | .RefinementType _ A _, .RefinementType _ A' _ => paramPreds kindOf Te A A'
-      | t, t' => paramPreds kindOf Te t t'
-  | _, _ => []
-
-/-- The predicates that refine the components of the dependent tuples of the type `t` of a parameter of
-functions, encoded as `t'`, which may mention the components before them, with these and their kinds, the last
-first (`RefArg`). -/
-partial def depPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
-  match t, t' with
-  | .RefinementType _ A _, .RefinementType _ A' _ => depPreds kindOf Te A A'
-  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => depPreds kindOf Te A A'
-  | .MapType A B, .MapType A' B' => depPreds kindOf Te A A' ++ depPreds kindOf Te B B'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => depPreds kindOf Te t t'
-  | .SigmaType ps U, .SigmaType ps' U' =>
-    let comp (Γ : List (Id × Kind)) (t t' : Ty) := depPreds kindOf Te t t' ++ match t, t' with
-      | .RefinementType x A p, .RefinementType _ _ p' => (kindOf A).toList.map fun k => (Te, Γ, k, x, p, p')
-      | _, _ => []
-    let rec go (Γ : List (Id × Kind)) :
-        List (Param × Param) → List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr)
-      | [] => comp Γ U U'
-      | (.Param x A, .Param _ A') :: rest =>
-        comp Γ A A' ++ match kindOf A with
-          | some k => go ((x, k) :: Γ) rest
-          | none => []
-    go [] (ps.zip ps')
-  | _, _ => []
-
-/-- `depPreds` for the parameters of the functions in the type `t`, encoded as `t'`. -/
-partial def fnDepPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × List (Id × Kind) × Kind × Id × Expr × Expr) :=
-  match t, t' with
+    refPreds kindOf Te inner A A' ++ (kindOf A).toList.flatMap fun k => Γs.map (Te, ·, k, x, p, p')
+  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => refPreds kindOf Te inner A A'
+  | .MapType A B, .MapType A' B' => refPreds kindOf Te inner A A' ++ refPreds kindOf Te inner B B'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => refPreds kindOf Te inner t t'
+  | .ADTType _ ts, .ADTType _ ts' => (ts.zip ts').flatMap fun (t, t') => refPreds kindOf Te inner t t'
   | .FunctionType ts u, .FunctionType ts' u' =>
-    depPreds kindOf Te (.TupleType ts) (.TupleType ts') ++ fnDepPreds kindOf Te u u'
-  | .RefinementType _ A _, .RefinementType _ A' _ => fnDepPreds kindOf Te A A'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnDepPreds kindOf Te t t'
+    (ts.zip ts').flatMap (fun (t, t') => refPreds kindOf Te inner t t') ++ refPreds kindOf Te Γs u u'
+  -- the first parameter of a name is the one that the result is on
+  | .PiType ps u, .PiType ps' u' => go Γs .UnitType .UnitType (ps.zip ps') ++
+      match ps.mapM fun p => kindOf (paramTy p) with
+      | some ks => refPreds kindOf Te (Γs.map ((param_ids ps).zip ks ++ ·)) u u'
+      | none => []
+  | .SigmaType ps u, .SigmaType ps' u' => go Γs u u' (ps.zip ps')
   | _, _ => []
 
-/-- `paramPreds` for the parameters of the functions in the type `t`, encoded as `t'`. -/
-partial def fnParamPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
-    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
-  match t, t' with
-  | .FunctionType ts u, .FunctionType ts' u' =>
-    paramPreds kindOf Te (.TupleType ts) (.TupleType ts') ++ fnParamPreds kindOf Te u u'
-  | .RefinementType _ A _, .RefinementType _ A' _ => fnParamPreds kindOf Te A A'
-  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnParamPreds kindOf Te t t'
-  | _, _ => []
+/-- The predicates `es` without those that are among the ones before them. -/
+def dedupPreds (es : List (Types × List (Id × Kind) × Kind × Id × Expr × Expr)) :
+    List (Types × List (Id × Kind) × Kind × Id × Expr × Expr) :=
+  (es.foldl (fun l e => if l.any fun d => ctxEq d.2.1 e.2.1 && kindEq d.2.2.1 e.2.2.1 && d.2.2.2.1 == e.2.2.2.1 &&
+    exprEq d.2.2.2.2.1 e.2.2.2.2.1 && exprEq d.2.2.2.2.2 e.2.2.2.2.2 && typesEq d.1 e.1 then l else e :: l) []).reverse
 
 /-- Whether functions may be parts of the values of the type `t`, other than in the fields of sorts. -/
-def mentionsFns (t : Ty) : Bool := (partsTy t).any fun | .FunctionType _ _ | .PiType _ _ => true | _ => false
+def mentionsFns (t : Ty) : Bool := (partsTy (erase t)).any fun | .FunctionType _ _ | .PiType _ _ => true | _ => false
 
 /-- Whether the values of the kind of the type `t` of elements of bags are all of the type: it has no
 types that don't show in the kinds, such as those of bit vectors of a width. -/
@@ -1199,7 +1191,7 @@ encoder that they call do. -/
 def Read.freeFuns (R : Read) : Nat → List Id → List Id
   | 0, _ => []
   | n + 1, F =>
-    let free := Inox.TypeFree.tyFree (fun f => F.contains f || !R.funs.any (·.name == f)) fun _ => true
+    let free := Inox.TypeFree.tyFree (fun _ => true) (fun f => F.contains f || !R.funs.any (·.name == f)) fun _ => true
     let kept := F.filter fun f => R.funs.all fun g => g.name != f || (free g.body && free g.body')
     if kept.length == F.length then F else R.freeFuns n kept
 
@@ -1349,11 +1341,18 @@ def Read.mergeAt (R : Read) : List (List Ty) :=
 def assumesIn (e : Expr) : Bool :=
   !(allE (fun | .Assume _ _ | .PropAssume _ _ => [()] | _ => []) e).isEmpty
 
-/-- The sorts of `withFns` at type arguments among the parts of the types `ts`, once each. -/
+/-- Whether the type `t` holds functions: in types of functions or in sorts of `withFns`. -/
+def holdsFnsIn (withFns : List Id) (t : Ty) : Bool := mentionsFns t || (partsTy (erase t)).any fun
+  | .ADTType s _ => withFns.contains s
+  | _ => false
+
+/-- The sorts at type arguments that hold functions among the parts of the types `ts` without refinements,
+once each. -/
 def fnSortsIn (withFns : List Id) (ts : List Ty) : List (Id × List Ty) :=
-  (ts.flatMap partsTy).foldl (fun l t => match t with
+  (ts.flatMap fun t => partsTy (erase t)).foldl (fun l t => match t with
     | .ADTType s args =>
-      if withFns.contains s && !l.any (fun q => q.1 == s && tysEq q.2 args) then l ++ [(s, args)] else l
+      if (withFns.contains s || args.any (holdsFnsIn withFns)) && !l.any (fun q => q.1 == s && tysEq q.2 args)
+      then l ++ [(s, args)] else l
     | _ => l) []
 
 /-- The types of the fields of the constructors of the sort `s` at the type arguments `args`, in the
@@ -1538,10 +1537,11 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     ((es.filter (·.atElems)).map fun e => (e.fn.name, e.is),
       (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps))
   let quants := R.quants.map ((closed, ·)) ++ entries.flatMap fun e => e.fn.quants.map ((e.scope, ·))
-  let preds := ((quants.flatMap fun (C, t, t') => predsIn N S C.types t t') ++
-    R.varTys.flatMap fun (_, t, t') => fnParamPreds (E.of closed) closed.types t t').map
-      (fun (L, e) => (L, [], e)) ++
-    R.varTys.flatMap fun (_, t, t') => fnDepPreds (E.of closed) closed.types t t'
+  -- the types with refinements that quantifiers range over
+  let refQuants := (quants.filter fun (_, t, _) => !tyEq (erase t) t).map (·.2)
+  let preds := dedupPreds <|
+    (quants.flatMap fun (C, t, t') => (predsIn N S C.types t t').map fun (L, e) => (L, [], e)) ++
+      (R.varTys.map (·.2) ++ refQuants).flatMap fun (t, t') => refPreds (E.of closed) closed.types [[]] t t'
   let rec keepLow (sigOf : CSig → List (Id × List Nat) → List (Id × List Ty) → CSig) :
       Nat → List Entry → List Entry
     | 0, es => es
@@ -1561,25 +1561,33 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let own := (elems.zipIdx.filter fun e => ownTy e.1).map (·.2)
   -- the sorts at type arguments whose fields hold functions, in these types and in the fields of these
   -- sorts, and the types of functions in their fields
-  let holdsFns (t : Ty) : Bool := mentionsFns t || (partsTy t).any fun
-    | .ADTType s _ => withFns.contains s
-    | _ => false
+  let holdsFns := holdsFnsIn withFns
   let fnSorts := (sortsClosure R.sortsEnc withFns (R.datas.length + 1)
       (fnSortsIn withFns (R.vars.map (·.2) ++ quants.map (·.2.1)))).filterMap fun (s, args) =>
     (E.of closed (.ADTType s args)).map (s, args, ·)
   let fieldKinds := fnSorts.flatMap fun (s, args, k) => match R.sortsEnc.lookup s with
     | some (tps, ctors) => ctors.flatMap fun (c, ps, _) => match ctorKinds S c s args k with
       | some ks => (ps.zip ks).flatMap fun
-        | (.Param _ T, kf) => fnKindsIn (elemTy Te) closed.types (Inox.Local.tsubst (Inox.Local.argS tps args) T) kf
+        | (.Param _ T, kf) => fnKindsIn (elemTy Te) closed.types (erase (Inox.Local.tsubst (Inox.Local.argS tps args) T)) kf
       | none => []
     | none => []
-  let fnVars := (R.varTys.filter fun v => holdsFns v.2.1).map ((closed, ·.2))
-  let fnTypes (l : List (Scope × Ty × Ty)) := (l.filter fun q => holdsFns q.2.1).filterMap
+  -- the variables of the input with their kinds, which the types of the others may mention
+  let varKinds := R.vars.filterMap fun (x, T) => (E.of closed T).map (x, ·)
+  -- the variables that the type `t` of the variable `x` mentions
+  let deps (x : Id) (t : Ty) := varKinds.filter fun p => p.1 != x && occurs_free_type p.1 t
+  let fnTypes (l : List (Scope × Ty × Ty)) := l.filterMap
     fun (C, t, t') => (E.of C t).map fun k => (C.types, k, t, t')
-  let fns := (fnTypes (fnVars ++ quants)).filter fun f =>
-    fnsCheck N { S with fns := [f] } Te own (fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1 ++ fieldKinds) fnSorts
+  -- quantifiers range over the types of the variables that mention no other variables
+  let varTys := (R.varTys.filter fun v => (deps v.1 v.2.1).isEmpty).map ((closed, ·.2))
+  -- the types that hold functions, and those with refinements that quantifiers range over and that
+  -- `paramKindCheck` doesn't take
+  let SP := { S with preds := preds }
+  let fns := (fnTypes ((varTys.filter fun q => holdsFns q.2.1) ++ quants.filter fun (c, t, t') =>
+      holdsFns t || !tyEq (erase t) t && (paramKindCheck N SP c.types t t').isNone)).filter fun f =>
+    let G := fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1 ++ fieldKinds
+    fnsCheck N S G && quantFnsCheck N { S with fns := [f] } Te own G fnSorts
   let S := { S with preds := preds, fns := fns }
-  let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1) ++ fieldKinds
+  let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
   -- the signature of the functions `es`
   let sigOf (es : List Entry) (flat : List (Id × List Nat)) (total : List (Id × List Ty)) : CSig :=
     let isTotal (e : Entry) := total.any fun t => t.1 == e.fn.name && tysEq t.2 e.tps
@@ -1626,11 +1634,22 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   (gate
     { names := N, sig := S, kinds := E, ranges := F, refs := refs, low := low, lowAt := lowAt
       bare := bare, bareAt := bareAt, own := own, fnKinds := fnKinds, fnSorts := fnSorts
-      varTypes := fnTypes fnVars
+      varTypes := (R.varTys.filter fun v => holdsFns v.2.1 || !tyEq (erase v.2.1) v.2.1).flatMap fun (x, t, t') =>
+        -- a type of functions whose result mentions other variables may also be read as that of dependent
+        -- functions, with parameters named after their positions, as `Inox.Joined.readPiSort` reads them
+        let dep (t : Ty) : Ty := match t with
+          | .FunctionType Ts U => .PiType (Ts.zipIdx.map fun (T, i) => .Param s!"$arg{i}" T) U
+          | _ => t
+        let forms := match t with
+          | .FunctionType _ _ => if (deps x t).isEmpty then [(t, t')] else [(t, t'), (dep t, dep t')]
+          | _ => [(t, t')]
+        match E.of closed t with
+        | some k => forms.map fun (t, t') => (closed.types, deps x t, k, t, t')
+        | none => []
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)
-      elems := Te, vars := R.vars.filterMap fun (x, T) => (E.of closed T).map (x, ·)
+      elems := Te, vars := varKinds
       covered := R.constraints.filterMap (·.toOption), constraints := R.constraints.length
       first := (R.constraints.findSome? fun | .error why => some why | .ok _ => none).or
         (some "it is read, and its encoded term is not what the theorem expects") }, bad.map (·.1))

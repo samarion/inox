@@ -1,6 +1,20 @@
-import Inox.ValueChecksEnc
-import Inox.TypesFitCheck
-import Inox.DeclaredTypes
+module
+
+public import Inox.ValueChecksEnc
+public import Inox.TypesFitCheck
+public import Inox.DeclaredTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of values are checked in the encoded program
@@ -63,7 +77,7 @@ theorem field_types_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id}
       · cases h
         rename_i fields _ _ tparams _ _ _ hs
         rename_i ha
-        simp only [hs, same_arity_erase, ha, and_self, dite_true]
+        simp only [hs, same_arity_erase, and_self, dite_true]
         exact ⟨_, rfl, erase_all_subst_types_zip tparams (by rw [erase_all_erase_all]) _⟩
       · cases h
     · cases h

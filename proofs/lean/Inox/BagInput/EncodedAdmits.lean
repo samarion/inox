@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedLams
-import Inox.BagInput.CapturedLams
+module
+
+public import Inox.EncodedLams
+public import Inox.BagInput.CapturedLams
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The oracle of the encoded program admits the closures of its lambdas
@@ -23,6 +37,17 @@ variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value 
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S0 : Sig}
   {G : List (Ty × Kind)} {L : List LambdaEntry}
 
+/-- The oracle of the encoded program admits in the input what `O` does. -/
+theorem encOracle_admissible_Ps (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
+    (t : Ty) (v : Value) :
+    admissible (encOracle O Ps P N R E T0 S G L) Ps ((encOracle O Ps P N R E T0 S G L).lambdas Ps) t v =
+      admissible O Ps (O.lambdas Ps) t v := by
+  have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
+    (S := S) (G := G) (L := L) hO hT hR hne
+  have hl : (encOracle O Ps P N R E T0 S G L).lambdas Ps = O.lambdas Ps := by
+    simp [encOracle, Oracle.splice, Oracle.withAnswers, hne]
+  rw [hl, ← admissible_oracle hO.toSoundRest hO1.toSoundRest]
+
 /-- **The oracle of the encoded program admits the closures of its lambdas** (`Oracle.AdmitsLams`), where
 `encLamsCheck` holds of them, the values of the types of the variables that they capture relate to values of the
 input (`hcap`), the closures of the lambdas of the input are admitted (`hin`), and are of the types of `G` where
@@ -38,7 +63,9 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
     (hcap : ∀ T k, base T k = true → erase T = T → ∀ v',
       (encOracle O Ps P N R E T0 S0 G L).has_type P (.Env [] []) v' (encTy N T) = true →
         ∃ v, (encOracle O Ps P N R E T0 S0 G L).has_type Ps (.Env [] []) v T = true ∧
-          RelE (encOracle O Ps P N R E T0 S0 G L) P N R E T0 S0 k v v')
+          RelE (encOracle O Ps P N R E T0 S0 G L) P N R E T0 S0 k v v' ∧
+          admissible (encOracle O Ps P N R E T0 S0 G L) Ps ((encOracle O Ps P N R E T0 S0 G L).lambdas Ps)
+            T v = true)
     (hin : O.AdmitsTyped Ps (Cc.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
     (hback : ∀ ts u ks k, (.FunctionType ts u, .fn ks k) ∈ G → ∀ f f',
       RelE (encOracle O Ps P N R E T0 S0 G L) P N R E T0 S0 (.fn ks k) f f' →
@@ -82,7 +109,8 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
   have hpf : erase (.FunctionType (param_types ps) u) = erase (.FunctionType ts u) := by
     simp only [erase, hpt, he2.1]
   refine encOracle_closure hO hT hR hne hTk hee henc hTy (fun h => argTy_resolved hO hT0 hTy (hcmp h))
-    (Q := fun x v => ∃ T, ctx_type ctx x = some T ∧ ∀ E, O.has_type Ps (.Env [] E) v (erase T) = true)
+    (Q := fun x v => ∃ T, ctx_type ctx x = some T ∧ (∀ E, O.has_type Ps (.Env [] E) v (erase T) = true) ∧
+      admissible O Ps (O.lambdas Ps) (erase T) v = true)
     (fun x kx hx hf => ?_) (fun vars hq hr => ?_) ?_
   · obtain ⟨kx', T, T', e1, e2, e3, e4, e5, e6⟩ := hcaps x hf
     rw [e1] at hx
@@ -90,19 +118,24 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
     obtain ⟨T'', w, e7, hw, ht⟩ := hct x e6
     rw [e3] at e7
     cases e7
-    obtain ⟨v, hv, hr⟩ := hcap _ _ e5 (erase_erase T) w (by rw [e4]; exact ht [])
+    obtain ⟨v, hv, hr, hva⟩ := hcap _ _ e5 (erase_erase T) w (by rw [e4]; exact ht [])
     exact ⟨v, w, hw, ⟨T, e2, fun V => by
       rw [← encOracle_has_type (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (S := S0) (G := G) (L := L),
         has_type_vars hO1 hT1 (erase_erase T) Ps V []]
-      exact hv⟩, hr⟩
+      exact hv, by rwa [← encOracle_admissible_Ps hO hT hR hne]⟩, hr⟩
   · refine hback _ _ _ _ hTk _ _ hr ?_ ?_ ?_ hcg
     · rw [encOracle_admitted_Ps hO hT hR hne, ← admitted_erase hpf]
-      refine hin ps b ctx (List.mem_map.2 ⟨_, hl, rfl⟩) vars u (fun x hx => ?_) hty
-      obtain ⟨kx, T, -, e1, e2, -⟩ := hcaps x hx
-      obtain ⟨v, hv, T', e2', ht⟩ := hq x kx e1 hx
-      rw [e2] at e2'
-      cases e2'
-      exact ⟨T, v, e2, hv, ht⟩
+      refine hin ps b ctx (List.mem_map.2 ⟨_, hl, rfl⟩) vars u (fun x hx => ?_) (fun x hx => ?_) hty
+      · obtain ⟨kx, T, -, e1, e2, -⟩ := hcaps x hx
+        obtain ⟨v, hv, T', e2', ht, -⟩ := hq x kx e1 hx
+        rw [e2] at e2'
+        cases e2'
+        exact ⟨T, v, e2, hv, ht⟩
+      · obtain ⟨kx, T, -, e1, e2, -⟩ := hcaps x hx
+        obtain ⟨v, hv, T', e2', -, ha⟩ := hq x kx e1 hx
+        rw [e2] at e2'
+        cases e2'
+        exact ⟨T, v, e2, hv, ha⟩
     · have := h1 []
       rwa [heT.1, heT.2] at this
     · have := h2 []

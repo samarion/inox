@@ -1,5 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reading
+module
+
+public import Inox.Reading
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The refinements of the types of variables

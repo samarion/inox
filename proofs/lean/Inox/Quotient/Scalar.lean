@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FMono
-import Inox.Quotient.ValueEq
+module
+
+public import Inox.FMono
+public import Inox.Quotient.ValueEq
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The operators on scalars

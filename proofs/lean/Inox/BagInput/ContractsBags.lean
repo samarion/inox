@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.ContractsEnc
+public import Inox.BagInput.ContractsEnc
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The contracts of encoded functions whose types have bags

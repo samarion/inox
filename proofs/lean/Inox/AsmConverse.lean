@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedBack
-import Inox.EncodedBackEv
-import Inox.Hopeful
-import Inox.Bridge.Complete
+module
+
+public import Inox.EncodedBack
+public import Inox.Hopeful
+public import Inox.Bridge.Complete
+public import Inox.EncodedBackEv
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encoded questions are determined as those of the input
@@ -104,7 +110,7 @@ equalities of values that relate. -/
 structure Hyps : Prop where
   /-- The parameters of quantifiers whose types the encoder encodes. -/
   params : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
-    {ks : List Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
+    {ks : List Kind} {Γp : Id → Option Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true Γp ps ps' ks →
     ∀ (vars vars' : List Binding),
       (∀ vs', ∃ β, O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps') β) ∧
       (∀ vs, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true →
@@ -442,7 +448,7 @@ structure StepProps (qa qa' : Question → Bool) (β fa : Bool) : Prop where
   truth : ∀ {r r'}, QRel O Ps P N R E T0 S r r' → qa r = dflt β fa r ∨ qa' r' = qa r
   aux : ∀ {r γ}, qaux r = true → O.DetC SQ r γ → qa r = γ
   paramsT : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
-    {ks : List Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
+    {ks : List Kind} {Γp : Id → Option Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true Γp ps ps' ks →
     ∀ {vars : List Binding} {vs : List Value}, qa (.params_have_types Ps (.Env tys vars) vs ps) = true →
       O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true
   paramsU : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps : List Param},
@@ -659,13 +665,13 @@ theorem rhs_forall_fails {O : Oracle} {qa : Question → Bool} {Q : Program}
     exact ⟨vs, hp, by simp only [hbs]; exact h⟩
 
 theorem paramsOk_ids {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} {b : Bool} :
-    ∀ {ps ps' : List Param} {ks : List Kind}, ParamsOk S N Te b ps ps' ks →
+    ∀ {Γ : Id → Option Kind} {ps ps' : List Param} {ks : List Kind}, ParamsOk S N Te b Γ ps ps' ks →
       param_ids ps' = param_ids ps ∧ ks.length = ps.length
-  | _, _, _, .nil => ⟨rfl, rfl⟩
-  | _, _, _, .cons _ hr => by
+  | _, _, _, _, .nil => ⟨rfl, rfl⟩
+  | _, _, _, _, .cons _ hr => by
     obtain ⟨h1, h2⟩ := paramsOk_ids hr
     simp [param_ids, h1, h2]
-  | _, _, _, .oneWay _ _ hr => by
+  | _, _, _, _, .oneWay _ _ _ hr => by
     obtain ⟨h1, h2⟩ := paramsOk_ids hr
     simp [param_ids, h1, h2]
 
@@ -1094,7 +1100,8 @@ theorem param_ids_len : ∀ (ps : List Param), (param_ids ps).length = ps.length
 omit hB hSo hF hasms in
 /-- The environments of instances of quantifiers whose parameters the body reads relate. -/
 theorem used_alike {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {ps ps' : List Param}
-    {ks : List Kind} {b : Bool} (hk : ParamsOk S N Te b ps ps' ks) {tys tys' : List TypeBinding}
+    {ks : List Kind} {b : Bool} {Γp : Id → Option Kind} (hk : ParamsOk S N Te b Γp ps ps' ks)
+    {tys tys' : List TypeBinding}
     {vars vars' : List Binding}
     (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) {bs bs' : List Binding}
@@ -1142,7 +1149,7 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub hb2 =>
+  case forall_ hkb hcb hk hb hub hb2 =>
     obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
@@ -1252,7 +1259,7 @@ theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 S)
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub hb2 =>
+  case forall_ hkb hcb hk hb hub hb2 =>
     obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb

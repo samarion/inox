@@ -1,4 +1,10 @@
-import Inox.Encoded
+module
+
+public import Inox.Encoded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-! # Encodings at a signature with more elements
 
@@ -101,12 +107,13 @@ theorem ArgTyAt.move (hX : S.Extends ek fa ta qt fu fl tot fe) {t : Ty} {k : Kin
     ArgTyAt (S.withElems ek fa ta qt fu fl tot fe) N Te t k :=
   fun O hO T0 he tys tys' hT => (h O hO T0 he tys tys' hT).move hX
 
-theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot fe) {b : Bool} {ps ps' : List Param} {ks : List Kind}
-    (h : ParamsOk S N Te b ps ps' ks) : ParamsOk (S.withElems ek fa ta qt fu fl tot fe) N Te b ps ps' ks := by
+theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot fe) {b : Bool} {Γ : Id → Option Kind}
+    {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
+    ParamsOk (S.withElems ek fa ta qt fu fl tot fe) N Te b Γ ps ps' ks := by
   induction h with
   | nil => exact .nil
   | cons hk _ ih => exact .cons (hk.move hX) ih
-  | oneWay hb hk _ ih => exact .oneWay hb hk ih
+  | oneWay hb hk hΓ _ ih => exact .oneWay hb hk hΓ ih
 
 theorem Inhab.move (hX : S.Extends ek fa ta qt fu fl tot fe) {t : Ty} (h : Inhab S Te t) :
     Inhab (S.withElems ek fa ta qt fu fl tot fe) Te t := by
@@ -214,6 +221,7 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt fu fl tot fe) {cl : Bool} {Γ :
   case callAt => apply Encodes.callAt <;> mv
   case mapMerge => apply Encodes.mapMerge <;> mv
   case mapMergeOp => apply Encodes.mapMergeOp <;> mv
+  case drop => apply Encodes.drop <;> mv
   case lambda => apply Encodes.lambda <;> mv
   case app => apply Encodes.app <;> mv
   case forall_ => apply Encodes.forall_ <;> mv

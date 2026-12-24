@@ -1,9 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CanonK
-import Inox.Lowered.Distinct
-import Inox.SetOps
-import Inox.MonoAll
-import Inox.PrimsDistinct
+module
+
+public import Inox.Lowered.CanonK
+public import Inox.Lowered.Distinct
+public import Inox.SetOps
+public import Inox.MonoAll
+public import Inox.PrimsDistinct
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Operations on sets and maps of values that are lowered

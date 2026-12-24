@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FSound
-import Inox.Quotient.Entries
+module
+
+public import Inox.FSound
+public import Inox.Quotient.Entries
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The trees of the encoder of sets, on elements of any type whose values are compared

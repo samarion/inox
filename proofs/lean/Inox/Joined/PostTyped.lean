@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Contracts
-import Inox.Joined.TotalPred
-import Inox.TypedTerms.Results
+module
+
+public import Inox.Joined.Contracts
+public import Inox.Joined.TotalPred
+public import Inox.TypedTerms.Results
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The predicates of the refinements of results
@@ -54,9 +68,10 @@ def predTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) (q :
     match tcE R.ctors R.sorts (gtOf R.funs R.ctors R.sorts q) (tenvT tenv) Γ q with
     | some .BooleanType => true
     | _ => false) ||
-  match typeU R 32 (tenvT tenv) Γ q with
-  | some .BooleanType => true
-  | _ => false
+  (tysDeclB R.sorts tenv &&
+    match typeU R 32 (tenvT tenv) Γ q with
+    | some .BooleanType => true
+    | _ => false)
 
 theorem boolV_of_tcv {A : Ask} {P : Program} {v : Value} (h : TCVA A P .BooleanType v) :
     ∃ b, v = .BoolV b := by
@@ -85,9 +100,10 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hT
         (tyAgree_tenvT tenv) (by rwa [eval_with_answer])
       simpa [erase] using this
     · cases h
-  · split at h
+  · obtain ⟨hD, h⟩ := h
+    split at h
     · next hT =>
-      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hTW hit 32 (tyAgree_tenvT tenv) hT hE
+      obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT hE
       have h1 := eval_up (evalOk_of_sound hO) (le_max_left m n) hm
       rw [eval_up (evalOk_of_sound hO) (le_max_right m n) hw] at h1
       cases h1

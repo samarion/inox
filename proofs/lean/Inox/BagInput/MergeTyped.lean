@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Read
-import Inox.ClosedTyping
-import Inox.Canon
-import Inox.ExprEq
-import Inox.Equivalent
-import Inox.BagInput.PlainTy
-import Inox.Joined.SameUpto
+module
+
+public import Inox.Joined.Read
+public import Inox.ClosedTyping
+public import Inox.Canon
+public import Inox.ExprEq
+public import Inox.Equivalent
+public import Inox.BagInput.PlainTy
+public import Inox.Joined.SameUpto
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The interpretation of the function of merges is typed
@@ -72,12 +86,16 @@ theorem ofTy_kind {cs : List Constructor} {ss : List ADTSort} {t : Ty} {v : Valu
     (ht : keyTy t = true) (h : OfTy cs ss t v) : kindOk t v = true := by
   cases h <;> simp_all [keyTy, kindOk]
 
+set_option maxHeartbeats 1000000 in
 theorem subKey_keyOk {s t : Ty} {v : Value} (h : subKey s t = true) (hv : keyOk s v = true) :
     kindOk t v = true := by
   cases s <;> cases t <;> cases v <;> simp_all [subKey, keyOk, kindOk, prim_has_type]
 
 theorem subKey_keyTy {s t : Ty} (h : subKey s t = true) : keyTy s = true ∧ keyTy t = true := by
   cases s <;> cases t <;> simp_all [subKey, keyTy]
+
+theorem declared_key {ss : List ADTSort} {t : Ty} (ht : keyTy t = true) : declared_type ss t = true := by
+  cases t <;> simp_all [keyTy, declared_type]
 
 theorem fo_type_key {ss : List ADTSort} {es : List Id} {t : Ty} (ht : keyTy t = true) :
     fo_type ss es t = true := by
@@ -450,6 +468,7 @@ structure TyDet (O : Oracle) (P : Program) (t : Ty) (ok : Value → Bool) : Prop
   erase : erase t = t
   subst : subst_type [] t = t
   free : ∀ z, occurs_free_type z t = false
+  declared : declared_type (program_sorts P) t = true
   det : ∀ vars v, O.Det (.has_type P (.Env [] vars) v t) (ok v)
 
 /-- What the merges ask of the type `K` of their keys, in the program `P` of the constructors `cs`
@@ -1044,10 +1063,10 @@ def mergeParams (K V : Ty) (m a b : Id) : List Param :=
 theorem mergeTy_eq (K V s : Ty) (x y m a b : Id) : mergeTy K V s x y m a b =
     .PiType (mergeParams K V m a b) (.RefinementType y (.MapType K V) (mergePred x s y m a b)) := rfl
 
-theorem interpClosure_merge (K V s : Ty) (x y m0 a0 b0 m a b : Id) :
+theorem interpClosure_merge {K V : Ty} (hK : erase K = K) (hV : erase V = V) (s : Ty) (x y m0 a0 b0 m a b : Id) :
     interpClosure (mergeTy K V s x y m0 a0 b0) [m, a, b] (mergeBody m a b) =
       .ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []) := by
-  simp [interpClosure, mergeTy, interpParams, param_types, mergeParams]
+  simp [interpClosure, mergeTy, interpParams, param_types, mergeParams, erase, hK, hV]
 
 theorem param_ids_mergeParams (K V : Ty) (m a b : Id) : param_ids (mergeParams K V m a b) = [m, a, b] := by
   simp [mergeParams, param_ids]
@@ -1069,7 +1088,8 @@ def MergeAdm (O : Oracle) (P : Program) (K V : Ty) : Prop :=
 theorem admissible_merge {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes} {K V s : Ty}
     (hK : erase K = K) (hV : erase V = V) (hKs : subst_type [] K = K) (hVs : subst_type [] V = V)
-    (hfo : fo_type ss (fo_sorts cs ss) K = true) {x y m0 a0 b0 : Id}
+    (hfo : fo_type ss (fo_sorts cs ss) K = true) (hKd : declared_type ss K = true)
+    (hVd : declared_type ss V = true) {x y m0 a0 b0 : Id}
     {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (L : List LambdaEntry) :
     admissible O (.Program fs cs ss is eq ft) L (mergeTy K V s x y m0 a0 b0)
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) = true := by
@@ -1079,8 +1099,8 @@ theorem admissible_merge {fs : List FunDef} {cs : List Constructor} {ss : List A
   simp [instances_ok, value_checks, mergeTy, erase, erase_params, hK, hV,
     env_subst, subst_types, param_types, mergeParams, subst_type, hKs,
     hVs, type_of, mergeBody, zip_params, erase_all, append_params,
-    ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr,
-    captured_typed, no_type_bindings, hfo]
+    ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr, reads_declared,
+    program_sorts, declared_type, hKd, hVd, captured_typed, no_type_bindings, hfo]
   exact .inl ⟨⟨[], by simp [ctx_bound, ctx_covers, declared_params]⟩, by simp [is_type]⟩
 
 /-- The values of the types of the parameters of the function of merges, position by position. -/
@@ -1117,6 +1137,7 @@ theorem tyDet_set : TyDet O P (.SetType K) (setOkE K okK E) where
   erase := by simp [erase, hK.erase]
   subst := by simp [subst_type, hK.subst]
   free z := by simp [occurs_free_type, hK.free z]
+  declared := by simp [declared_type, hK.declared]
   det _ v := det_setE hO hK v
 
 include hV
@@ -1126,6 +1147,7 @@ theorem tyDet_map : TyDet O P (.MapType K V) (mapOkE K V okK okV E) where
   erase := by simp [erase, hK.erase, hV.erase]
   subst := by simp [subst_type, hK.subst, hV.subst]
   free z := by simp [occurs_free_type, hK.free z, hV.free z]
+  declared := by simp [declared_type, hK.declared, hV.declared]
   det _ v := det_mapE hO hK hV v
 
 theorem det_mergeParams {m a b : Id} {vars : List Binding} (vs : List Value) :
@@ -1558,7 +1580,7 @@ theorem det_has_type_merge (hadm : MergeAdm O (.Program fs cs ss is eqs ft) K V)
       hma hmb hab)
     have ea := admissible_merge (O := O) (fs := fs) (is := is) (eq := eqs) (ft := ft) (s := s)
       (x := x) (y := y) (m0 := m0) (a0 := a0) (b0 := b0) hK.erase hV.erase hK.subst hV.subst hK.fo
-      hma hmb hab (O.lambdas (.Program fs cs ss is eqs ft))
+      hK.declared hV.declared hma hmb hab (O.lambdas (.Program fs cs ss is eqs ft))
     have ec := hqa _ _ (det_congruent_merge hO hK hV hma hmb hab)
     simp only [Oracle.rhsWith]
     simp only [env_types, Bridge.resolve_empty hO, admitted, ea, erase_mergeTy hK.erase hV.erase,
@@ -1601,7 +1623,7 @@ theorem funTyped_merge {x y m0 a0 b0 m a b : Id}
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) := by
   refine ⟨?_, ?_⟩
   · exact admissible_merge (fs := R.funs) (is := R.interps) hK.erase hV.erase hK.subst hV.subst
-      hK.fo hma hmb hab _
+      hK.fo hK.declared hV.declared hma hmb hab _
   rw [mergeTy_eq]
   refine ⟨⟨_, _, _, rfl, ?_⟩, ?_⟩
   · simp only [env_types, erase_mergeParams_all hO hK hV.toTyDet, erase_mergeParams hO hK hV.toTyDet]
@@ -1708,6 +1730,7 @@ theorem tyDet_key {t : Ty} (ht : keyTy t = true) : TyDet O P t (keyOk t) where
   erase := erase_key ht
   subst := subst_type_key ht
   free _ := occurs_free_type_key ht
+  declared := declared_key ht
   det _ v := det_key ht v
 
 /-- Keys of a primitive type or a type parameter: the equality of the semantics compares them as
@@ -1823,6 +1846,46 @@ theorem free_plains {ss : List ADTSort} {S : List Id} {bd : Id → Bool} (z : Id
     simp only [occurs_free_types, free_plain z h.1, free_plains z h.2, Bool.or_false]
 end
 
+theorem same_arity_of_length : ∀ {xs : List Id} {ts : List Ty}, xs.length = ts.length →
+    same_arity xs ts = true
+  | [], [], _ => rfl
+  | _ :: xs, _ :: ts, h => same_arity_of_length (xs := xs) (ts := ts) (by simpa using h)
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+mutual
+/-- Plain types are declared. -/
+theorem declared_plain {ss : List ADTSort} {S : List Id} {bd : Id → Bool} :
+    ∀ {T : Ty}, PlainTy.plainTy ss S bd T = true → declared_type ss T = true
+  | .TupleType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [declared_type, declared_plains h]
+  | .SetType _, h | .BagType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [declared_type, declared_plain h]
+  | .MapType _ _, h => by
+    simp only [PlainTy.plainTy, Bool.and_eq_true] at h
+    simp only [declared_type, declared_plain h.1, declared_plain h.2, Bool.and_self]
+  | .ADTType _ _, h => by
+    simp only [PlainTy.plainTy, Bool.and_eq_true] at h
+    have hs := h.1.2
+    simp only [PlainTy.sortArity] at hs
+    simp only [declared_type, declared_plains h.2, Bool.and_true]
+    split at hs
+    · next hk => simp only [hk, same_arity_of_length (beq_iff_eq.mp hs)]
+    · cases hs
+  | .TypeParameter _, _ | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _
+  | .RealType, _ | .StringType, _ | .RoundingModeType, _ | .BVType _ _, _ | .FPType _ _, _ => rfl
+  | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
+  | .RefinementType _ _ _, h => by simp [PlainTy.plainTy, PlainTy.primTy] at h
+
+theorem declared_plains {ss : List ADTSort} {S : List Id} {bd : Id → Bool} :
+    ∀ {Ts : List Ty}, PlainTy.plainTys ss S bd Ts = true → declared_types ss Ts = true
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [PlainTy.plainTys, Bool.and_eq_true] at h
+    simp only [declared_types, declared_plain h.1, declared_plains h.2, Bool.and_self]
+end
+
 set_option linter.unusedTactic false in
 /-- Values of a type without refinements are primitive values alike, and those are their own normal
 forms. -/
@@ -1858,6 +1921,7 @@ theorem tyDet_plain {T : Ty} (hT : PlainTy.Plain (.Program fs cs ss is eqs ft) T
   erase := PlainTy.erase_plain hT
   subst := subst_plain hT
   free z := free_plain z hT
+  declared := declared_plain hT
   det vars v := PlainTy.fixed_plain hO hT (sizeOf v + 1) [] vars T v (Nat.lt_succ_self _)
     (Inox.Bridge.resolve_empty hO T)
 
@@ -2047,7 +2111,7 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} {wide : Ty → Bool}
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
-  simp only [interpClosure_merge]
+  simp only [interpClosure_merge hK'.erase hV'.erase]
   exact ⟨funTyped_merge hO hK' hV' hs' hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
     hO.det (det_has_type_merge hO hK' hV' hs' (hadm _ _ hK hV) hma hmb hab hxy hxm hxa hxb hym hya
       hyb hma0 hmb0 hab0)⟩
@@ -2072,7 +2136,8 @@ theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Ty �
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
-  simp only [interpClosure_merge]
+  obtain ⟨_, _, _, _, _, hKe, hVe, -⟩ := mergeOk_of hO hK hV hs
+  simp only [interpClosure_merge hKe.erase hVe.erase]
   have hK0 : keyTy K = true := by
     simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk
     cases K <;> simp_all [keyTy]

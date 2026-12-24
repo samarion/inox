@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Input
-import Inox.PredInput
-import Inox.BagNames
-import Inox.BagInput.Typed
-import Inox.BagInput.Programs
-import Inox.EncTypes
+module
+
+public import Inox.Input
+public import Inox.PredInput
+public import Inox.BagNames
+public import Inox.BagInput.Typed
+public import Inox.BagInput.Programs
+public import Inox.EncTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The input with bags and its encoding: the check
@@ -108,24 +122,55 @@ def varIn (C : Coverage) (l : List (Types × Kind × Ty × Ty)) (T U : Ty) (k : 
   l.any fun (Te, k', t, t') => tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
     q.1 == p.1 && tyEq q.2 p.2
 
+/-- Whether the type `T`, encoded as `U`, of the kind `k`, is one of `l`, at types of elements of the
+coverage, where it may mention the variables of `Γ`, of the same kinds, as those of `l` do. -/
+def varInAt (C : Coverage) (l : List (Types × List (Id × Kind) × Kind × Ty × Ty)) (Γ : List (Id × Kind)) (T U : Ty)
+    (k : Kind) : Bool :=
+  l.any fun (Te, Γ', k', t, t') => tyEq t T && tyEq t' U && kindEq k' k &&
+    (Γ'.all fun p => match Γ.lookup p.1 with
+      | some k => kindEq k p.2
+      | none => false) && Te.all fun p => C.elems.any fun q => q.1 == p.1 && tyEq q.2 p.2
+
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
 kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is of a type
 of functions, or of a type of `fnClosedOk` that may hold functions, whose values correspond, where it is
 without refinements (`fnsCheck`), or have encodings (`Coverage.varFns`). -/
-def varOk (C : Coverage) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
+def varOk (C : Coverage) (ss : List ADTSort) (Γ : List (Id × Kind)) (T U : Ty) (k : Kind) : Bool :=
   (closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
     | some k' => kindEq k' k
     | none => false) ||
   ((isFnTy U || fnClosedOk ss U) &&
-    (tyEq (erase U) U && varIn C C.sig.fns T U k || varIn C C.varFns T U k))
+    (tyEq (erase U) U && varIn C C.sig.fns T U k || varInAt C C.varFns Γ T U k))
 
-/-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/
-def varsOk (C : Coverage) (ss : List ADTSort) :
-    List (Id × Ty) → List (Id × Ty) → List (Id × Kind) → Bool
-  | [], [], [] => true
-  | (x, T) :: r0, (y, U) :: re, (z, k) :: rc =>
-    x == y && x == z && varOk C ss T U k && varsOk C ss r0 re rc
-  | _, _, _ => false
+/-- The variables `ord` of the two inputs and of the coverage, in this order, are of `varOk`, where the types of each
+may mention the variables `Γ` before it, and those before it in `ord`. -/
+def varsOrdOk (C : Coverage) (ss : List ADTSort) (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) :
+    List (Id × Kind) → List Id → Bool
+  | _, [] => true
+  | Γ, x :: ord => match r0.lookup x, re.lookup x, rc.lookup x with
+    | some T, some U, some k => varOk C ss Γ T U k && varsOrdOk C ss r0 re rc (Γ ++ [(x, k)]) ord
+    | _, _, _ => false
+
+/-- An order of the variables `rest` in which the types of each may mention those before it, and the variables `Γ`:
+the first of those whose types are of `varOk`, then the others. -/
+def varsOrder (C : Coverage) (ss : List ADTSort) (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) :
+    Nat → List (Id × Kind) → List Id → List Id
+  | 0, _, _ => []
+  | n + 1, Γ, rest =>
+    let ok (x : Id) : Option Kind := match r0.lookup x, re.lookup x, rc.lookup x with
+      | some T, some U, some k => if varOk C ss Γ T U k then some k else none
+      | _, _, _ => none
+    match rest.findSome? fun x => (ok x).map (x, ·) with
+    | some (x, k) => x :: varsOrder C ss r0 re rc n (Γ ++ [(x, k)]) (rest.erase x)
+    | none => []
+
+/-- The variables of the two inputs and of the coverage are the same, of distinct names, and are of `varOk` in an
+order in which the types of each mention only those before it (`varsOrdOk`). -/
+def varsOk (C : Coverage) (ss : List ADTSort) (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) : Bool :=
+  let xs := r0.map Prod.fst
+  let ord := varsOrder C ss r0 re rc xs.length [] xs
+  re.map Prod.fst == xs && rc.map Prod.fst == xs && decide xs.Nodup && decide ord.Nodup && xs.all ord.contains &&
+    varsOrdOk C ss r0 re rc [] ord
 
 /-- The variables of an input with their types, which have the refinements of those of functions
 (`InputRead.tyOf`). -/
@@ -207,10 +252,10 @@ input `Re` (`Inox.BagInput.solution_encoded`). -/
 def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   (coverageOf certificate R0 Re).isSome
 
-/-- The interpretations of the encoded input that the solution of `check` is of (`mergeInterps`). -/
+/-- The interpretations of the encoded input that the solution of `check` is of (`addedInterps`). -/
 def encodedInterps (certificate : Logos.Sexp) (R0 Re : InputRead) : List Interpretation :=
   match coverageOf certificate R0 Re with
-  | some (_, C) => mergeInterps C.plain.sig Re
+  | some (_, C) => addedInterps C.names C.plain.sig Re
   | none => []
 
 /-- `checkAt` doesn't read the interpretations of the encoded input. -/

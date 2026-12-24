@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EndsFwdMain
+module
+
+public import Inox.EndsFwdMain
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encoded propositions are true where those of the input are
@@ -81,6 +87,21 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases henc with
     | @forall_ _ _ _ _ _ _ hcb _ _ _ _ ks kb _ _ hk hkb hb =>
       have alike := params_fwd hB hSo hF.2.2.2 hW (tys := tys) (tys' := tys') hT hk
+      -- the variables free in the types of the parameters have values that relate in what the quantifiers
+      -- capture
+      have hcap : RelAt O P N R E T0 S (freeKinds Γ ps ps')
+          (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))
+          (sort_bindings (trim_vars (.Forall ps' (.BooleanLiteral true)) [] vars')) := by
+        intro y ky hy
+        simp only [freeKinds] at hy
+        split at hy
+        · next hf =>
+          simp only [Bool.and_eq_true] at hf
+          obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ y ky hy
+          refine ⟨u1, u1', ?_, ?_, h3⟩
+          · rw [Inox.Canon.lookup_sort_trim (by simp [occurs_free, hf.1])]; exact h1
+          · rw [Inox.Canon.lookup_sort_trim (by simp [occurs_free, hf.2])]; exact h2
+        · cases hy
       have inst : ∀ (d : Depth) vs0, d.Le (g (capture (.Env tys vars) (.Forall ps body)) ps body vs0) →
           ∀ vs vs', Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
           ∀ (c : Bool) (m : Int),
@@ -147,8 +168,7 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [capture] at hvs
-        obtain ⟨ws, vs', hE, hw, hvs', hr⟩ := alike.fwd _ (sort_bindings (trim_vars
-          (.Forall ps' (.BooleanLiteral true)) [] vars')) vs hvs
+        obtain ⟨ws, vs', hE, hw, hvs', hr⟩ := alike.fwd _ _ hcap vs hvs
         obtain ⟨m', hm'⟩ : ∃ m', ftinstance noGraph O P m' (.Env tys' vars') ps' vs' body' = .Ok false := by
           rcases hw with rfl | hw
           · exact inst _ ws (.refl _) ws vs' hr _ _ hm
@@ -164,8 +184,7 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           Inox.FLocal.finstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs' hvs hns => ?_
-        obtain ⟨vs, ws', hvs', hr, hE, hw⟩ := alike.back (sort_bindings (trim_vars
-          (.Forall ps (.BooleanLiteral true)) [] vars)) _ vs' (hvs (alike.wfP _ vs'))
+        obtain ⟨vs, ws', hvs', hr, hE, hw⟩ := alike.back _ _ hcap vs' (hvs (alike.wfP _ vs'))
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs') fun hp hbs ⟨m, hs⟩ => by
           have hp' : partialFns P = true := hpe.trans hp
           rw [Inox.FLocal.finstance_capture (Inox.FLocal.asmD_local _)] at hs

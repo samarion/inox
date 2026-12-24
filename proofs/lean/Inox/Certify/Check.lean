@@ -1,18 +1,34 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.Hints
-import Inox.Certify.OpReadings
-import Inox.Certify.Share
-import Inox.Joined
-import Inox.LamInput
-import Inox.LamExt
-import Inox.LamSetMem
-import Inox.LamClo
-import Inox.BagInput.Check
-import Inox.BagInput.ContractsCheck
-import Inox.BagInput.MergeTyped
-import Inox.Certify.Rules
-import Inox.Certify.Cover
-import Inox.Rules.Arrange
+module
+
+public import Inox.Certify.Hints
+public import Inox.Certify.OpReadings
+public import Inox.Certify.Share
+public import Inox.Joined
+public import Inox.Joined.GenericCheck
+public import Inox.LamInput
+public import Inox.LamExt
+public import Inox.LamSetMem
+public import Inox.LamClo
+public import Inox.BagInput.Check
+public import Inox.BagInput.ContractsCheck
+public import Inox.BagInput.MergeTyped
+public import Inox.BagInput.Linked
+public import Inox.Certify.Rules
+public import Inox.Certify.Cover
+public import Inox.Rules.Arrange
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The verdict on a certificate
@@ -192,6 +208,8 @@ it, with the counterexamples of the query and the refinements of the members of 
 input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
+  -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
+  if !genericB R then none else
   let L0 := Link.choose certificate checked R r
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
@@ -218,20 +236,40 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   | .ok Re =>
     let Re := { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re }
     if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
-        Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re (Inox.BagInput.encodedInterps certificate R0 Re) then
+        Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
+          (Inox.BagInput.encodedInterps certificate R0 Re) &&
+        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) then
       (linkedWhy encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none
 
+/-- The arms of the input with bags whose variables or uninterpreted functions may be of any types that hold
+functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
+(`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
+the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`). -/
+def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
+    Option String :=
+  let encoded := encodedInput certificate
+  match readInput encoded false false true with
+  | .ok Re =>
+    let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
+    match Inox.BagInput.varsOf certificate R0 Re with
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re then
+        (linkedWhy encoded checked r Re).map fun _ =>
+          "the input has no solution, through the encoding of its bags and of its functions"
+      else none
+    | none => none
+  | .error _ => none
+
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
-input linked with the query, and that of its bags. -/
+input linked with the query, and those of its bags. -/
 def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
-      bagsWhy certificate checked r R0
+      bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
   | .error _ => none
 
 /-- `termsWhy` of the reading of the script with the hints `tups` and `h`, and, where its

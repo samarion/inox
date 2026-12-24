@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DiffCheck
-import Inox.Joined.Parts
-import Inox.Joined.LinkCodes
+module
+
+public import Inox.Joined.DiffCheck
+public import Inox.Joined.Parts
+public import Inox.Joined.LinkCodes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inputs extended by the parts of their sets and maps
@@ -450,6 +464,7 @@ theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
     (h : ∀ (is : List Interpretation),
       InputRead.InterpsTyped O { (R.addParts ps).addVarsL ds with interps := is } →
       O.TypingWF { (R.addParts ps).addVarsL ds with interps := is }.program →
+      KeepsAdmitted O { (R.addParts ps).addVarsL ds with interps := is }.program →
       ∀ vs, WitFIn O { (R.addParts ps).addVarsL ds with interps := is } (L.addWits ds) vs →
         ¬ InputSolution O { (R.addParts ps).addVarsL ds with interps := is } vs) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →

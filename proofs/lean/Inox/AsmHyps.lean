@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmBack
-import Inox.Compare
+module
+
+public import Inox.AsmBack
+public import Inox.Compare
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing hypotheses of the determination of encodings
@@ -34,7 +40,7 @@ include hB hSo hC hT
 /-- The typing of the parameters of the encoding of a quantifier none of whose parameters is of
 `S.oneWay` is determined. -/
 theorem params_wfP {b : Bool} (hb : b = true) {ps ps' : List Param} {ks : List Kind}
-    (h : ParamsOk S N Te b ps ps' ks) :
+    {Γ : Id → Option Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
     ∀ vars vs, O.WFC (.params_have_types P (.Env tys' vars) vs ps') := by
   induction h with
   | nil => exact fun _ vs => by cases vs <;> wfc_leaf
@@ -50,7 +56,7 @@ theorem params_wfP {b : Bool} (hb : b = true) {ps ps' : List Param} {ks : List K
 /-- The values of the parameters of a quantifier none of which is of `S.oneWay` relate to values of
 the parameters of its encoding. -/
 theorem params_fwd_det {b : Bool} (hb : b = true) {ps ps' : List Param} {ks : List Kind}
-    (h : ParamsOk S N Te b ps ps' ks) :
+    {Γ : Id → Option Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
     ∀ vars vars' vs, O.params_have_types Ps (.Env tys vars) vs ps = true →
       ∃ vs', O.params_have_types P (.Env tys' vars') vs' ps' = true ∧
         Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') := by
@@ -67,7 +73,7 @@ theorem params_fwd_det {b : Bool} (hb : b = true) {ps ps' : List Param} {ks : Li
       have w : O.WF (.params_have_types Ps (.Env tys vars) (v :: vs) []) := by wf_leaf
       rw [hO.params_have_types _ _ _ _ w] at hv
       cases hv
-  | @cons x _ _ _ _ _ _ hk _ ih =>
+  | @cons _ x _ _ _ _ _ _ hk _ ih =>
     intro vars vars' vs hv
     obtain ⟨u, us, rfl, g1, g2⟩ := (params_parts hO hTP _ _ _ _ _ vs).1 hv
     obtain ⟨u', g1', r1⟩ := (param_alike hB hSo hC hT hk).fwd vars vars' u g1
@@ -104,7 +110,7 @@ theorem Base.hyps (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have hC := hF.2.2.2
   have up : ∀ {q : Question}, ¬q.IsExt → O.answer q = true → O.DetC SQ q true :=
     fun hq h => hTP.true_detC _ hq h
-  refine ⟨fun {Te tys tys' ps ps' ks} hT hk vars vars' => ⟨fun vs' => ?_, fun vs hv => ?_,
+  refine ⟨fun {Te tys tys' ps ps' ks _} hT hk vars vars' => ⟨fun vs' => ?_, fun vs hv => ?_,
     fun vs' hv => ?_⟩, fun {Te tys tys' ps} hT hps vars vars' => ⟨fun vs' => ?_, ?_, ?_,
     fun vs hv => ?_, fun vs' hv => ?_⟩, fun hc _ _ _ _ ha hb => ext_det hB hSo hF hc ha hb⟩
   · exact params_wfP hB hSo hC hT rfl hk vars' vs'

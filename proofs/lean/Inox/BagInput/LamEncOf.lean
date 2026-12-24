@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.EncodedAdmits
-import Inox.BagInput.FnsForward
-import Inox.LamCheck
+module
+
+public import Inox.BagInput.EncodedAdmits
+public import Inox.BagInput.FnsForward
+public import Inox.LamCheck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the lambdas of the input for a coverage
@@ -23,7 +37,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hcl : elemsClosedCheck C = true)
     {g : List (Id × Kind) → Expr → Kind} {P : Program} {gt : List Inst}
     {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)}

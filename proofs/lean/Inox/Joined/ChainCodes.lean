@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedEval
-import Inox.QEquiv
-import Inox.EquivSymm
-import Inox.Countable
-import Inox.Extensional
-import Inox.MonoWith
+module
+
+public import Inox.Joined.TypedEval
+public import Inox.QEquiv
+public import Inox.EquivSymm
+public import Inox.Countable
+public import Inox.Extensional
+public import Inox.MonoWith
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 
 /-!
@@ -318,7 +332,7 @@ theorem results_self (hW : Worlds Ws A O P) {Ts : List Ty} {U : Ty} {f : Value}
   have := hW.admits
   have := hW.colls hW.mem
   have hO := hW.runs hW.mem
-  tcva_apply (fun _ => tcva_eval hO.rest hO.mono _) hf hx ha
+  tcva_apply (fun _ => tcva_eval_at hO.rest hO.mono _) hf hx ha
 
 /-- Function values related both ways, applied to arguments related both ways, with one leaf
 relation, have results related both ways. -/

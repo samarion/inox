@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.SolutionAt
-import Inox.BagInput.FitPoly
-import Inox.EncodesCl
-import Inox.TypedEncodes
+public import Inox.BagInput.SolutionAt
+public import Inox.BagInput.FitPoly
+public import Inox.EncodesCl
+public import Inox.TypedEncodes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The uninterpreted functions of a coverage at `sigOf C`
@@ -34,11 +48,23 @@ def resTyOf : Ty → Ty
   | .PiType _ U => U
   | T => T
 
-/-- The types of the uninterpreted functions of the coverage, in the input. -/
+/-- A type of functions, dependent or not, without the refinements of its parameters and of its result. -/
+theorem erase_arrow {T : Ty} {ts : List Ty} {u : Ty} (h : erase T = .FunctionType ts u) (hT : isArrow T = true) :
+    erase_all (paramTysOf T) = ts ∧ erase (resTyOf T) = u := by
+  cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, Ty.FunctionType.injEq] at h
+  · exact h
+  · exact ⟨by rw [paramTysOf, ← erase_params_types]; exact h.1, h.2⟩
+
+theorem arrow_erase {T : Ty} (hT : isArrow T = true) :
+    erase T = .FunctionType (erase_all (paramTysOf T)) (erase (resTyOf T)) := by
+  cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, paramTysOf, resTyOf]
+  rw [← erase_params_types]
+
+/-- The types of the uninterpreted functions of the coverage, in the input, without refinements. -/
 def inSigs (C : Coverage) (R0 : InputRead) : InterpSigs :=
   C.sig.unint.filterMap fun u => match unintTyOf R0 u.1 with
-    | some (.FunctionType ts r) => some (u.1, [], ts, r)
-    | _ => none
+    | some T => if isArrow T then some (u.1, [], erase_all (paramTysOf T), erase (resTyOf T)) else none
+    | none => none
 
 /-- The context of the parameters `ps` of an interpretation of a function of type `T`. -/
 def interpCtx (T : Ty) (ps : List Id) : List Param := zip_params ps (erase_all (paramTysOf T))
@@ -89,7 +115,7 @@ noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option In
   match lookup_interpretation R0.interps f [], unintTyOf R0 f with
   | .Ok (.Interpretation _ _ ps _ _ b), some T =>
     some (.Interpretation f [] ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T)))
-      (enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
+      (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
   | _, _ => none
 
 /-- The interpretations of the uninterpreted functions of the coverage in the encoded input. -/
@@ -140,13 +166,14 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
       obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hE
       have hF := hFA _ hgt
       have he := enc_encodes_ctx hF hty hg hbo
+      replace he := encLamBody_encodes hF hty hg he
       rw [pkind_kind C _ _ hk] at he
       have hΓ : ctxKinds (K_of C) (interpCtx T ps) = fun x => (ps.zip ks).lookup x := by
         funext x
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
       refine ⟨teOf C, ps, b,
-        enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
+        encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
         hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T))) _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl

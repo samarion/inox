@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Flat
-import Inox.Lowered.Representatives
-import Inox.Joined.ChosenCodes
-import Inox.Joined.CollLow
-import Inox.Joined.Down
-import Inox.Joined.RepTyped
-import Inox.Quotient.Ground
+module
+
+public import Inox.Lowered.Flat
+public import Inox.Lowered.Representatives
+public import Inox.Joined.ChosenCodes
+public import Inox.Joined.CollLow
+public import Inox.Joined.Down
+public import Inox.Joined.RepTyped
+public import Inox.Quotient.Ground
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lowering of inputs of the types of quotients
@@ -433,7 +447,7 @@ def QuotTys (P : Program) (G N : Ty → Prop) : Prop :=
     G (.ADTType s tps) → N (.ADTType s tps)
 
 /-- The chosen members of the classes of the values of quotients are of the types of these. -/
-theorem repsOfTy_chosen (hO : O.Sound) (hT : O.TypingWF P)
+theorem repsOfTy_chosen [KeepsAdmitted O P] (hO : O.Sound) (hT : O.TypingWF P)
     (hL : Inox.Quotient.Laws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     (hN : FlatTys P N) (hq : QuotTys P G N) :
@@ -447,7 +461,7 @@ theorem repsOfTy_chosen (hO : O.Sound) (hT : O.TypingWF P)
     obtain ⟨-, c', env, s', args, hf', ht⟩ := hy
     cases hinj hf' hf
     obtain ⟨s, fs, he, hc⟩ := ofTy_adt_erase hv
-    refine ofTy_of_tcv ?_
+    refine ofTy_of_tcv (A := .admitted O P) ?_
     rw [he] at hG ⊢
     have := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
     refine tcv_of_hasE hO.toSoundRest hN ?_ (hq c s fs tps hc (by simp [hf]) hG)
@@ -593,7 +607,8 @@ theorem repsOk_own {Rf : List Refinement} {I : Id → Option Id} (hO : O.Sound)
 
 /-- Values are lowered as the values with the chosen members of the classes of the quotients in
 them. -/
-theorem repsOk_chosen {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool} (hO : O.Sound)
+theorem repsOk_chosen {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool}
+    [KeepsAdmitted O (.Program fns cs ss is eqm ft)] (hO : O.Sound)
     (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
     (hA : AritiesOk ss M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedTys cs ss G)
     (hrep : C.rep = chosenRep O (.Program fns cs ss is eqm ft)

@@ -1,10 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DiffInput
-import Inox.Joined.FreeVarsComplete
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.LamInstances
-import Inox.Joined.AlwaysValued
-import Inox.Joined.LamsPure
+module
+
+public import Inox.Joined.DiffInput
+public import Inox.Joined.FreeVarsComplete
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.LamInstances
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.LamsPure
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Expressions of the input that have function values of a type
@@ -156,7 +171,7 @@ theorem side_value (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
   have : CollsOk (.admitted O R.program) (O.withAnswers O.answer) R.program :=
     KeepsAdmitted.collsWith hTW.consistentC
   exact ⟨v, hev, eval_with_tcva hO O.answer hGT hU (KeepsAdmitted.lamsOk hO hGT hp) hV hB
-    tyAgree_nil (n := 0) (tys := [])
+    tyAgree_nil (.inr tysOk_nil) (n := 0) (tys := [])
     (by rw [eval_with_answer]; exact Inox.Truth.feval_sound_guarded hO hTW (hev 0))⟩
 
 /-- `Sh`, as a check. -/
@@ -169,16 +184,24 @@ def sideFuns (R : InputRead) (e : Expr) : List (Id × List Ty) :=
     | some (.FunctionType Ts _) => if Ts.all (shB R.program) then some (x, Ts) else none
     | _ => none
 
+/-- The variables of `e` that the input types as such, of types of `inTy`. -/
+def sideTys (R : InputRead) (e : Expr) : List (Id × Ty) :=
+  (fvE e).filterMap fun x => match (inTys R).lookup x with
+    | some T => if inTy R.program T then some (x, T) else none
+    | none => none
+
 /-- The function value of `e`, of `sideTy` at `FunctionType Ts U`, has a value at every argument,
-where functions are total: `e` is a variable of the type, or a lambda whose body always has a value
-(`valued`). -/
+where functions are total: `e` is a variable of the type, or a lambda of parameters of `inTy` whose
+body always has a value (`valuedS`), where the semantics types the parameters and the variables of
+the input. -/
 def sideTotal (R : InputRead) (e : Expr) (Ts : List Ty) (U : Ty) : Bool :=
   match e with
   | .Variable x => match (inTys R).lookup x with
     | some T => Inox.Lowered.tyEq 100 T (.FunctionType Ts U)
     | none => false
-  | .Lambda ps b => (param_ids ps).length == Ts.length &&
-      valued R.funs R.ctors R.sorts (instL (lamGt R e)) 1000 []
+  | .Lambda ps b => (param_ids ps).length == Ts.length && Ts.all (inTy R.program) &&
+      valuedS R.funs R.ctors R.sorts (instL (lamGt R e)) 1000 []
+        ((param_ids ps).zip Ts ++ (sideTys R e).filter fun p => !mem_id p.1 (param_ids ps))
         ((sideFuns R e).filter fun p => !mem_id p.1 (param_ids ps))
         ((param_ids ps).zip Ts ++ sideCtx R e) b
   | _ => false
@@ -188,17 +211,51 @@ of its parameters, where functions are total. -/
 theorem inTys_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (htot : R.total = true) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {x : Id} {Ts : List Ty} {U : Ty}
-    (hx : (inTys R).lookup x = some (.FunctionType Ts U)) (hTs : ∀ T ∈ Ts, Sh R.program T)
-    {w : Value} (hw : lookup_var bs x = .Ok w) {A : Ask} {ys : List Value} (hys : TCVLA A R.program Ts ys) :
+    (hx : (inTys R).lookup x = some (.FunctionType Ts U))
+    {w : Value} (hw : lookup_var bs x = .Ok w) {ys : List Value}
+    (hh : O.have_types R.program (.Env [] bs) ys Ts = true) :
     ∃ a, Has O R.program w ys a := by
   obtain ⟨w', hw', ht⟩ := inTys_typed h hbs hx
   rw [hw] at hw'; cases hw'
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
     simp [InputRead.program, htot]
-  have hh := (have_types_told hO hTW (fun T h => by simp [Told, toldTy, hTs T h]) bs ys).2 (tcvl_sh hO hTs hys)
   rw [hP] at ht hh hTW ⊢
   exact has_of_total hO hTW ht hh
+
+/-- Values of the types `Ts` that the variables `ids` are bound to. -/
+theorem bind_all_typed {P : Program} {E : Env} : ∀ {ids : List Id} {Ts : List Ty} {vs : List Value}
+    {bs : List Binding}, ids.length = Ts.length → bind_all ids vs = .Ok bs →
+    List.Forall₂ (fun v T => O.has_type P E v T = true) vs Ts → ∀ {x : Id}, x ∈ ids →
+    ∃ T, (ids.zip Ts).lookup x = some T ∧ ∃ w, lookup_var bs x = .Ok w ∧ O.has_type P E w T = true
+  | [], _, _, _, _, _, _, _, hx => by cases hx
+  | y :: ids, [], _, _, hl, _, _, _, _ => by simp at hl
+  | y :: ids, T :: Ts, [], _, _, h, _, _, _ => by simp [bind_all] at h
+  | y :: ids, T :: Ts, v :: vs, bs, hl, h, .cons ht hts, x, hx => by
+    simp only [bind_all] at h
+    split at h
+    · next bs' h' =>
+      simp only [Result.Ok.injEq] at h; subst h
+      by_cases hxy : x = y
+      · subst hxy
+        exact ⟨T, by simp, v, by simp [lookup_var], ht⟩
+      · obtain ⟨T', h1, w, h2, h3⟩ := bind_all_typed (by simpa using hl) h' hts
+          ((List.mem_cons.mp hx).resolve_left hxy)
+        have hb : (x == y) = false := by simpa using hxy
+        exact ⟨T', by rw [List.zip_cons_cons, List.lookup_cons, hb]; exact h1, w,
+          by simp [lookup_var, hxy, h2], h3⟩
+    · cases h
+    · cases h
+
+theorem lookup_zip_not_mem : ∀ {ids : List Id} {Ts : List Ty} {x : Id}, x ∉ ids →
+    (ids.zip Ts).lookup x = none
+  | [], _, _, _ => rfl
+  | _ :: _, [], _, _ => rfl
+  | y :: ids, T :: Ts, x, hx => by
+    simp only [List.mem_cons, not_or] at hx
+    have hb : (x == y) = false := by simpa using hx.1
+    rw [List.zip_cons_cons, List.lookup_cons, hb]
+    exact lookup_zip_not_mem hx.2
 
 /-- A function value of `sideTotal` has a value at arguments of the types of its parameters, where
 functions are total. -/
@@ -208,8 +265,9 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} {Ts : List Ty} {U : Ty}
     (hs : sideVars R e = true) (he : sideTotal R e Ts U = true) {v : Value}
     {m : Int}
-    (hev : feval noGraph O R.program m (.Env [] bs) e = .Ok v) (hTs : ∀ T ∈ Ts, Sh R.program T)
-    {ys : List Value} (hyt : TCVL O R.program Ts ys) :
+    (hev : feval noGraph O R.program m (.Env [] bs) e = .Ok v)
+    {ys : List Value} (hyt : TCVL O R.program Ts ys)
+    (hyh : O.have_types R.program (.Env [] bs) ys Ts = true) :
     ∃ a, Has O R.program v ys a := by
   unfold sideTotal at he
   split at he
@@ -218,11 +276,12 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
     · next T hT =>
       rw [Inox.Lowered.tyEq_eq _ _ _ he] at hT
       simp only [fevalA, env_vars] at hev
-      exact inTys_total hO hTW htot h hbs hT hTs hev hyt
+      exact inTys_total hO hTW htot h hbs hT hev hyh
     · cases he
   · next ps b =>
     simp only [Bool.and_eq_true, beq_iff_eq] at he
-    obtain ⟨hl, hk⟩ := he
+    obtain ⟨⟨hl, hTs⟩, hk⟩ := he
+    replace hTs : ∀ T ∈ Ts, inTy R.program T = true := List.all_eq_true.mp hTs
     obtain ⟨cs, hcs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hyt))
     obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hs
     have hF : FunsV (.none O) O R.program (sideFuns R (.Lambda ps b))
@@ -238,15 +297,46 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
       · cases hy
       next hsh =>
       cases hy
-      exact inTys_total hO hTW htot h hbs hT (List.all_eq_true.mp hsh) (lookup_trim_ok hw).2 hx
+      replace hsh : ∀ T ∈ As, Sh R.program T := List.all_eq_true.mp hsh
+      exact inTys_total hO hTW htot h hbs hT (lookup_trim_ok hw).2
+        ((have_types_told hO hTW (fun T h => by simp [Told, toldTy, hsh T h]) bs xs).2 (tcvl_sh hO hsh hx))
+    -- the semantics types the arguments and the variables of the input
+    have hS : TysV O R.program
+        ((param_ids ps).zip Ts ++ (sideTys R (.Lambda ps b)).filter fun p => !mem_id p.1 (param_ids ps))
+        (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) := by
+      refine ⟨fun _ => ⟨hO, hTW, by simp [InputRead.program, TotalFns, htot]⟩, fun x T hx => ?_⟩
+      by_cases hm : x ∈ param_ids ps
+      · obtain ⟨T', hT', w, hw, ht⟩ := bind_all_typed hl hcs (have_types_inTy hO hTW hTs bs [] hyh) hm
+        rw [List.lookup_append, hT', Option.some_or, Option.some.injEq] at hx
+        subst hx
+        exact ⟨w, by rw [append_env_list, lookup_append_of_ok hw], ht⟩
+      · rw [List.lookup_append, lookup_zip_not_mem hm, Option.none_or] at hx
+        obtain ⟨-, hx⟩ := lookup_filter_some (q := fun y => !mem_id y (param_ids ps)) hx
+        obtain ⟨y, hy, he⟩ := List.mem_filterMap.mp (Inox.Lowered.mem_of_lookup hx)
+        split at he
+        rotate_left
+        · cases he
+        next T' hT =>
+        split at he
+        rotate_left
+        · cases he
+        next hin =>
+        cases he
+        obtain ⟨w, hw, ht⟩ := inTys_typed h hbs hT
+        have ht := (have_types_inTy hO hTW (Ts := [T]) (xs := [w]) (by simpa using hin) bs []
+          (by simp [(Inox.Lowered.have_types_iff hO hTW), ht]))
+        cases ht with | cons ht _ =>
+        refine ⟨w, ?_, ht⟩
+        rw [Inox.Bridge.lookup_bind_not _ hcs hm, Inox.Canon.lookup_sort_trim (fvE_complete _ hy)]
+        exact hw
     simp only [fevalA, Result.Ok.injEq] at hev
     subst hev
-    obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) (evalOk_of_sound hO) (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
-      _ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
-      (lamsOk_none (O := O)) (ctxV_bind (ctxV_trim (fun x T a hx ha => (hV x T a hx ha).weak) _) (by have := hyt.weak (O := O); rwa [erase_all_id fun T hT => sh_erase (hTs T hT)]) hcs)
+    obtain ⟨a, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) (evalOk_of_sound hO) (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
+      _ tyAgree_nil (.inl fun _ _ => trivial) _ _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
+      ((lamsOk_none (O := O)).root (Γ0 := []) (vs0 := append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) (.inl fun _ _ => trivial)) rooted_self (ctxV_bind (ctxV_trim (fun x T a hx ha => (hV x T a hx ha).weak) _) (by have := hyt.weak (O := O); rwa [erase_all_id fun T hT => inTy_erase (hTs T hT)]) hcs)
       (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
       (funsV_bind hF hcs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
-        simp [Inox.Canon.mem_id_iff.mpr hm] at hf)
+        simp [Inox.Canon.mem_id_iff.mpr hm] at hf) hS
     refine ⟨a, max k 0 + 1, ?_⟩
     have hn : ¬ (max k 0 + 1 ≤ 0) := by omega
     simp only [apply, capture, hn, hcs, ↓reduceDIte, add_sub_cancel_right]

@@ -1,14 +1,29 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.VarFns
-import Inox.BagInput.UnintTypes
-import Inox.Joined.LamInstances
-import Inox.Lams
+module
+
+public import Inox.BagInput.VarFns
+public import Inox.BagInput.UnintTypes
+public import Inox.Joined.LamInstances
+public import Inox.Joined.ProgLamsCheck
+public import Inox.Lams
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The certificate of the lambdas of an input with bags
 
 `lamsCertOf` computes what `lamsEncCheck` checks: the lambdas of the input and of the encoded input with the
-types of the variables in scope (`inputLams`), for each lambda of the input the lambda of the encoded input
+types of the variables in scope (`certLams`), for each lambda of the input the lambda of the encoded input
 that encodes it, and the instances of functions under which their bodies type check. `funInsts` computes the
 instances of the functions of the encoded input that `progFitCheck` takes. Nothing is proved here: the
 checks decide whether the result is right.
@@ -22,14 +37,18 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 def boundTy (R : InputRead) (ctx : List Param) (e : Expr) : Option Ty :=
   tcE R.ctors R.sorts [] [] (ctx.map fun | .Param x t => (x, t)) e
 
+/-- The variables of a scope with their types without refinements. -/
+def eraseCtx (ctx : List Param) : List Param := ctx.map fun | .Param x t => .Param x (erase t)
+
 /-- The lambdas of the functions, sorts, variables and constraints of the input, with the variables
-in scope. -/
+in scope and their types without refinements: the types of `CtxTyped`, and those that the encoder keeps up to
+the names of the datatype of bags. -/
 def inputLams (R : InputRead) : List LambdaEntry :=
   let vars := R.vars.map fun p => Param.Param p.1 p.2
   (R.funs.flatMap (Inox.Lams.funLams (boundTy R)) ++ R.ctors.flatMap (Inox.Lams.ctorLams (boundTy R)) ++
     Inox.Lams.tysLams (boundTy R) [] (R.vars.map Prod.snd) ++
     Inox.Lams.exprsLams (boundTy R) vars R.query ++ Inox.Lams.exprsLams (boundTy R) vars R.final).map
-      fun (ps, b, ctx) => .LambdaEntry ps b ctx
+      fun (ps, b, ctx) => .LambdaEntry ps b (eraseCtx ctx)
 
 /-- The calls in the bodies of the lambdas `Ls`. -/
 def lamCalls (R : InputRead) (Ls : List LambdaEntry) : List (Id × List Ty) :=
@@ -84,11 +103,16 @@ its context and of its body. -/
 def entryTps (R0 : InputRead) (Gi : List Inst) (ps : List Param) (b : Expr) (ctx : List Param) : List Id :=
   (tpsOfP ps ++ tpsOfP ctx ++ ((type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b).map tpsOf).getD []).eraseDups
 
+/-- The lambdas of `R` that its certificate lists: those that the oracle of the semantics lists (`progLamsC`)
+and, where quantifiers range over functions or functions take functions, those of `inputLams`. -/
+def certLams (C : Coverage) (R : InputRead) : List LambdaEntry :=
+  (progLamsC R).map lamEntry ++ if (exactFns C).isEmpty then [] else inputLams R
+
 /-- The certificate of the lambdas of the input. A lambda without an encoding gets one that no check
 accepts. -/
 def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
-  let L0 := inputLams R0
-  let Le := inputLams Re
+  let L0 := certLams C R0
+  let Le := certLams C Re
   -- with the functions with type parameters, whose instances `instsFitCheck` types (`genCopyCheck`)
   let Gi := instsOf R0 (lamCalls R0 L0 ++ (funCalls R0).filter (!·.2.isEmpty))
   let Gs := Gi ++ sigInsts (inSigs C R0)

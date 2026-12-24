@@ -1,7 +1,21 @@
-import Inox.Joined.LamTROracle
-import Inox.Joined.ValueRange
-import Inox.Joined.ValueParts
-import Inox.Joined.EqElems
+module
+
+public import Inox.Joined.LamTROracle
+public import Inox.Joined.ValueRange
+public import Inox.Joined.ValueParts
+public import Inox.Joined.EqElems
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Evaluation keeps the typed relation
@@ -691,9 +705,11 @@ theorem forall₂_eval_list {O : Oracle} {P : Program} {G : Ty → Value → Pro
 /-- What keeping the typed relation in the evaluation of an expression of the parts `Q` with the
 fuel `n` asks of what evaluation doesn't do by itself: applications and calls keep the relation,
 and the closures of a lambda in related environments are related. What the leaf relation asks of
-arguments holds of the values of expressions in environments of such values. -/
+arguments holds of the values of expressions in environments of such values. The environments
+of evaluation are those of the invariant `I`, which `Let` keeps. -/
 structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int)
-    (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts) : Prop where
+    (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (Q : Parts)
+    (I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop) : Prop where
   app : ∀ {Ts : List Ty} {U : Ty} {f g : Value} {xs ys : List Value},
     TRq Ws P l (.FunctionType Ts U) f g → TRLq Ws P l Ts xs ys →
       List.Forall₂ (leafAsks l) Ts xs → List.Forall₂ (leafAsks l) Ts ys →
@@ -703,6 +719,7 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
       {xs ys : List Value}, TRLq Ws P l (erase_all Ts) xs ys →
       List.Forall₂ (leafAsks l) (erase_all Ts) xs → List.Forall₂ (leafAsks l) (erase_all Ts) ys →
       (∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) →
+      Side l (erase_all (Intended.resolveA tenv tps0) = tps) →
       ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs)
         (fun m => call O P true m g tps0 tenv ys)
   interp : ∀ {f : Id} {tps Ts : List Ty} {U : Ty}, Q.call f = true →
@@ -715,23 +732,30 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
   ctor : ∀ {c g : Id}, Q.ctor c = true → ctorInv P c = some g → Q.call g = true
   lam : ∀ {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
     {vs1 vs2 : List Binding}, Q.lam Γ ps b = true →
+    (∃ ws1 ws2, I tys Γ ws1 ws2 ∧ ∀ x, occurs_free x (.Lambda ps b) = true →
+      lookup_var vs1 x = lookup_var ws1 x ∧ lookup_var vs2 x = lookup_var ws2 x) →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
-    TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 → leafEnv l Γ vs2 → TyAgree σ tys →
+    TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 → leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys →
     Side l (CtxBound Γ vs1 (.Lambda ps b) ∧ CtxBound Γ vs2 (.Lambda ps b)) →
     TRq Ws P l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
   prop : Q.prop = true → ∀ L, l = some L → L.syn
   keeps : ∀ L, l = some L → LeafKeeps Ws P L
-  asks : ∀ {Γ : List (Id × Ty)} {e : Expr} {T : Ty} {tys : List TypeBinding} {vs : List Binding}
+  asks : ∀ {Γ : List (Id × Ty)} {e : Expr} {T : Ty} {tys : List TypeBinding} {vs ws1 ws2 : List Binding}
     {m : Int} {v : Value}, tcE (pCs P) (pSs P) GT σ Γ e = some T →
-    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → leafEnv l Γ vs → Side l (CtxBound Γ vs e) →
-    TyAgree σ tys → eval O P true m (.Env tys vs) e = .Ok v → leafAsks l (erase T) v
+    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → I tys Γ ws1 ws2 → (vs = ws1 ∨ vs = ws2) →
+    leafEnv l Γ vs → Side l (CtxBound Γ vs e) →
+    TyAgree σ tys → leafTys l σ tys → eval O P true m (.Env tys vs) e = .Ok v →
+    leafAsks l (erase T) v
+  icons : ∀ {tys : List TypeBinding} {Γ : List (Id × Ty)} {ws1 ws2 : List Binding} (y : Id) (U : Ty)
+    (a a' : Value), I tys Γ ws1 ws2 → I tys ((y, U) :: Γ) (.Binding y a :: ws1) (.Binding y a' :: ws2)
 
 section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
-  {Q : Parts} (hS : StepOk Ws O P l n GT σ Q) (hC : EqResp O P n) (hGT : GTOk P GT)
+  {Q : Parts} {I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop}
+  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n) (hGT : GTOk P GT)
 include hO hM hS hC hGT
 
 set_option linter.unusedTactic false in
@@ -739,21 +763,21 @@ set_option maxHeartbeats 40000000 in
 /-- Evaluation of an expression of the parts `Q` with the fuel `n` keeps the typed relation. -/
 theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
     tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvq Ws P l Γ vs1 vs2 → leafEnv l Γ vs1 →
-    leafEnv l Γ vs2 → TyAgree σ tys →
+    leafEnv l Γ vs2 → TyAgree σ tys → leafTys l σ tys →
     Side l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
-    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true →
+    partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ e = true → I tys Γ vs1 vs2 →
     ER (TRq Ws P l (erase T)) (eval O P true n (.Env tys vs1) e) (fun m => eval O P true m (.Env tys vs2) e) := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
-    intro e hs Γ T tys vs1 vs2 hok hE hG1 hG2 hag hB hQ v hv
+    intro e hs Γ T tys vs1 vs2 hok hE hG1 hG2 hag htys hB hQ hI v hv
     have IH : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
         partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
-      fun a U ha hoka => ih a ha.1 Γ U tys vs1 vs2 hoka hE hG1 hG2 hag
+      fun a U ha hoka => ih a ha.1 Γ U tys vs1 vs2 hoka hE hG1 hG2 hag htys
         ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (ha.2.1 x hx),
-          fun x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩⟩ ha.2.2
+          fun x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩⟩ ha.2.2 hI
     have IHL : ∀ es : List Expr, (sizeOf es < s ∧ (∀ x, occurs_free_exprs x es = true →
         occurs_free x e = true) ∧ partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
@@ -765,10 +789,10 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
         ER (TRasked Ws P l (erase U))
           (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
       fun a U ha hoka => er_with (IH a U ha hoka)
-        (fun _ hv => hS.asks hoka ha.2.2 hG1
-          ⟨fun L h x hx => (hB.out L h).1 x (ha.2.1 x hx)⟩ hag hv)
-        (fun _ _ hv => hS.asks hoka ha.2.2 hG2
-          ⟨fun L h x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩ hag hv)
+        (fun _ hv => hS.asks hoka ha.2.2 hI (.inl rfl) hG1
+          ⟨fun L h x hx => (hB.out L h).1 x (ha.2.1 x hx)⟩ hag htys hv)
+        (fun _ _ hv => hS.asks hoka ha.2.2 hI (.inr rfl) hG2
+          ⟨fun L h x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩ hag htys hv)
     have IHLG : ∀ (es : List Expr) (Ts : List Ty), (sizeOf es < s ∧ (∀ x,
         occurs_free_exprs x es = true → occurs_free x e = true) ∧
         partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) →
@@ -777,11 +801,11 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
           (eval_list O P true n (.Env tys vs1) es) (fun m => eval_list O P true m (.Env tys vs2) es) :=
       fun es Ts hes hT => er_with (er_tlist hT (IHL es hes))
         (fun _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-          hS.asks hU (partsOkL_mem hes.2.2 ha) hG1 ⟨fun L h x hx =>
-            (hB.out L h).1 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag hw) hv)
+          hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inl rfl) hG1 ⟨fun L h x hx =>
+            (hB.out L h).1 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
         (fun _ _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-          hS.asks hU (partsOkL_mem hes.2.2 ha) hG2 ⟨fun L h x hx =>
-            (hB.out L h).2 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag hw) hv)
+          hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inr rfl) hG2 ⟨fun L h x hx =>
+            (hB.out L h).2 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
     cases e <;> (simp at hs) <;> simp only [tcE] at hok <;>
       simp only [partsOk, Bool.and_eq_true] at hQ
     case IntegerLiteral i =>
@@ -814,10 +838,10 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
           rintro w' ⟨hww, hw1, hw2⟩
           simp only [env_bind] at hv
           obtain ⟨N2, v', hvv, h2⟩ := ih b (by omega) _ T tys _ _ hok (tenv_cons hE y hww)
-            (leafEnv_cons hG1 y hw1) (leafEnv_cons hG2 y hw2) hag
+            (leafEnv_cons hG1 y hw1) (leafEnv_cons hG2 y hw2) hag htys
             ⟨fun L h => ⟨.cons (fun x hxy hx => (hB.out L h).1 x (by simp [occurs_free, hxy, hx])) U w,
               .cons (fun x hxy hx => (hB.out L h).2 x (by simp [occurs_free, hxy, hx])) U w'⟩⟩
-            (by have := hQ.2; rwa [hU] at this) v hv
+            (by have := hQ.2; rwa [hU] at this) (hS.icons y U w w' hI) v hv
           exact ⟨N2, v', hvv, fun m hm h1 => by
             dsimp only at h1 ⊢; rw [eval, h1]; simp only [env_bind]; exact h2 m hm⟩
         all_goals cases hv
@@ -1967,9 +1991,10 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
       simp only [capture]
       have hE' := tenv_trim hE (.Lambda ps b)
       simp only [erase, erase_all_erase_all]
-      exact ⟨0, _, hS.lam hQ hU hE'
+      exact ⟨0, _, hS.lam hQ ⟨vs1, vs2, hI, fun x hx =>
+          ⟨Inox.Canon.lookup_sort_trim hx vs1, Inox.Canon.lookup_sort_trim hx vs2⟩⟩ hU hE'
           (fun x T a hx hw => hG1 x T a hx (lookup_trim_ok hw).2)
-          (fun x T a hx hw => hG2 x T a hx (lookup_trim_ok hw).2) hag
+          (fun x T a hx hw => hG2 x T a hx (lookup_trim_ok hw).2) hag htys
           ⟨fun L h => ⟨(hB.out L h).1.trim, (hB.out L h).2.trim⟩⟩, fun m _ => by
         rw [eval]; simp only [capture]⟩
     case Application f args =>
@@ -2013,7 +2038,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
             rintro ys ⟨hys, hx1, hx2⟩
             rw [erase_all_erase_all] at hys hx1 hx2
             simp only [env_types] at hv
-            refine absorbV (hS.call hQ.1 hg tps tys hys hx1 hx2 (fun tparams => tyAgree_bind hag tparams tps) v hv) ?_
+            refine absorbV (hS.call hQ.1 hg tps tys hys hx1 hx2 (fun tparams => tyAgree_bind hag tparams tps)
+              ⟨fun _ _ => tyAgree_map hag tps⟩ v hv) ?_
             intro w hw
             exact closeV 0 w (fun m _ h2 h1 => by
               dsimp only at *; rw [eval, h1]; dsimp only; simp only [env_types]; exact h2) hw
@@ -2112,7 +2138,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
                             refine absorbV (hS.call (hS.ctor hQ.1 (by simp [ctorInv, hk, hsrt])) hfi _ _
                               (by rw [hTs]; exact .cons hta .nil)
                               (by rw [hTs]; exact .cons h1 .nil) (by rw [hTs]; exact .cons h2 .nil)
-                              (fun tparams => tyAgree_bind hag tparams tps) holds hh) ?_
+                              (fun tparams => tyAgree_bind hag tparams tps) ⟨fun _ _ => tyAgree_map hag _⟩ holds hh) ?_
                             intro holds' hhh
                             rw [hB] at hhh
                             have hb := tr_eq hhh rfl
@@ -2810,37 +2836,59 @@ end
 theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)
     (hl : LeafOk Ws P l) {n : Int} (hpred : 0 < n → TvHq Ws O P l (n - 1))
     (hU : 0 < n → TvHq (· = O.unguarded) O.unguarded P none (n - 1)) : TvHq Ws O P l n :=
-  fun GT hGT σ Γ e T tys vs1 vs2 hok hE hag hB => by
+  fun GT hGT σ Γ e T tys vs1 vs2 hok hE hag htys hB => by
     have hG : leafEnv l Γ vs1 ∧ leafEnv l Γ vs2 :=
       ⟨fun x T a hx hw L h => (hB.out L h).2.1.1 x T a hx hw L h,
         fun x T a hx hw L h => (hB.out L h).2.1.2 x T a hx hw L h⟩
-    have hQ : partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
+    obtain ⟨r, hr, hQ⟩ : ∃ r : Root,
+        Side l (r.tys = tys ∧ Rooted r.ctx r.vs1 Γ vs1 ∧ Rooted r.ctx r.vs2 Γ vs2) ∧
+          partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true := by
       cases l with
-      | none => rw [leafParts_none]; exact partsOk_all _ _
-      | some L => exact (hB.out L rfl).2.2
-    refine tr_step_s (Q := leafParts l GT σ) hO hM
+      | none => exact ⟨⟨[], tys, vs1, vs2⟩, inferInstance, by rw [leafParts_none]; exact partsOk_all _ _⟩
+      | some L =>
+        obtain ⟨r, hr, hq⟩ := (hB.out L rfl).2.2
+        exact ⟨r, ⟨fun _ h => by cases h; exact hr⟩, hq⟩
+    refine tr_step_s (Q := leafParts l GT σ r)
+      (I := fun tys' Γ' ws1 ws2 => Side l (r.tys = tys' ∧ Rooted r.ctx r.vs1 Γ' ws1 ∧
+        Rooted r.ctx r.vs2 Γ' ws2)) hO hM
       { app := fun h h' => tr_apply_leaf hW hpred hl h h'
-        call := fun _ => tr_call hpred hl hGT
+        call := fun _ hg tps0 tenv => fun hxy hx hy hag htd =>
+          have := htd
+          tr_call hpred hl hGT hg tps0 tenv hxy hx hy hag
         interp := fun _ => tr_interp hpred hl hGT
         ctor := fun _ _ => rfl
-        lam := fun {Γ ps b U tys vs1 vs2} hQ hU hE hG1 hG2 hag hB =>
-          have : SideC l (CloSide P l GT σ Γ ps b U tys vs1 vs2) := ⟨fun L h => ⟨(hl L h).1, hB.out L h,
-            ⟨hG1, hG2⟩, ⟨fun L h => by
-              subst h
-              exact (hl L rfl).2.1.clo hGT hU hG1 (hB.out L rfl).1 hag (leafParts_lam.1 hQ L rfl),
-              fun L h => by
-              subst h
-              exact (hl L rfl).2.1.clo hGT hU hG2 (hB.out L rfl).2 hag (leafParts_lam.1 hQ L rfl)⟩, by
-              subst h
-              exact (hl L rfl).2.1.body hGT hU hG1 (hB.out L rfl).1 hag (leafParts_lam.1 hQ L rfl)⟩⟩
-          .clo GT hGT _ _ hU hE.1 hE.2.1 hE.2.2 hag
+        lam := fun {Γ' ps b U tys' w1 w2} hQ' hw hU hE hG1 hG2 hag htys hB' => by
+          have : SideC l (CloSide P l GT σ Γ' ps b U tys' w1 w2) := ⟨fun L h => by
+            subst h
+            obtain ⟨ws1, ws2, hI, hx⟩ := hw
+            obtain ⟨hrt, h1, h2⟩ := hI.out _ rfl
+            subst hrt
+            have hL := leafParts_lam.1 hQ' _ rfl
+            have r1 := h1.at (e := .Lambda ps b) fun x hx' => (hx x hx').1
+            have r2 := h2.at (e := .Lambda ps b) fun x hx' => (hx x hx').2
+            exact ⟨(hl _ rfl).1, hB'.out _ rfl, ⟨hG1, hG2⟩,
+              ⟨fun L h => by
+                cases h
+                exact (hl _ rfl).2.1.clo hGT hU hG1 (hB'.out _ rfl).1 hag (htys _ rfl) hL.1 r1,
+               fun L h => by
+                cases h
+                exact (hl _ rfl).2.1.clo hGT hU hG2 (hB'.out _ rfl).2 hag (htys _ rfl) hL.2 r2⟩,
+              (hl _ rfl).2.1.body hGT hU hG1 hG2 (hB'.out _ rfl).1 (hB'.out _ rfl).2 hag (htys _ rfl)
+                hL.1 r1 hL.2 r2, htys⟩⟩
+          exact .clo GT hGT _ _ hU hE.1 hE.2.1 hE.2.2 hag
         prop := fun _ L h => (hl L h).1
         keeps := fun L h => (hl L h).2.1
-        asks := fun hok hQ hG hB hag hv L h => by
+        asks := fun hok hQ' hI hor hG hB' hag htys hv L h => by
           subst h
-          exact (hl L rfl).2.1.eval hW hGT hok hQ hG (hB.out L rfl) hag hv }
-      (eqResp_of hO hU) hGT _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hG.1 hG.2 hag
-      ⟨fun L h => (hB.out L h).1⟩ hQ
+          obtain ⟨hrt, h1, h2⟩ := hI.out _ rfl
+          exact (hl _ rfl).2.1.eval hW hGT hok hQ' hrt
+            (by rcases hor with rfl | rfl; exacts [.inl h1, .inr h2]) hG (hB'.out _ rfl) hag
+            (htys _ rfl) hv
+        icons := fun y U a a' hI => ⟨fun L h =>
+          have ⟨hrt, h1, h2⟩ := hI.out L h
+          ⟨hrt, h1.cons y U a, h2.cons y U a'⟩⟩ }
+      (eqResp_of hO hU) hGT _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hG.1 hG.2 hag htys
+      ⟨fun L h => (hB.out L h).1⟩ hQ hr
 
 /-- By induction on the fuel, for all oracles at once: the custom equalities evaluate unguarded,
 which is guarded evaluation with another oracle, one fuel lower. -/

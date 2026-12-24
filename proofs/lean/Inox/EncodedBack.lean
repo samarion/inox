@@ -1,5 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
+module
+
+public import Inox.Encoded
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The converse of `encodes_both`
@@ -677,35 +684,37 @@ theorem set_of_eval {A : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} 
     feval_setA A noGraph O Q fuel env e = .Ok (.SetV t xs) := by
   simp only [feval_setA, h]
 
+/-- Where a list of terms evaluates, so does each of them. -/
+theorem adt_arg.list_arg {A : Asm} {Q : Program} {fuel : Int} {env : Env}
+    {es : List Expr} {vs : List Value}
+    (h : feval_listA A noGraph O Q fuel env es = .Ok vs) :
+    ∀ e ∈ es, ∃ w, fevalA A noGraph O Q fuel env e = .Ok w := by
+  induction es generalizing vs with
+  | nil => simp
+  | cons e es ih =>
+    rw [feval_listA] at h
+    split at h
+    · next w hw =>
+      split at h
+      · next ws hws =>
+        intro a ha
+        rcases List.mem_cons.1 ha with rfl | ha
+        · exact ⟨w, hw⟩
+        · exact ih hws a ha
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
 /-- Where a term of a constructor evaluates, so do its arguments. -/
 theorem adt_arg {A : Asm} {Q : Program} {fuel : Int} {env : Env} {c : Id} {tps : List Ty}
     {es : List Expr} {v : Value} (h : fevalA A noGraph O Q fuel env (.ADT c tps es) = .Ok v) :
     ∀ e ∈ es, ∃ w, fevalA A noGraph O Q fuel env e = .Ok w := by
   simp only [fevalA] at h
   split at h
-  · next vs hvs => exact list_arg hvs
+  · next vs hvs => exact adt_arg.list_arg hvs
   · cases h
   · cases h
-where
-  list_arg {es : List Expr} {vs : List Value}
-      (h : feval_listA A noGraph O Q fuel env es = .Ok vs) :
-      ∀ e ∈ es, ∃ w, fevalA A noGraph O Q fuel env e = .Ok w := by
-    induction es generalizing vs with
-    | nil => simp
-    | cons e es ih =>
-      rw [feval_listA] at h
-      split at h
-      · next w hw =>
-        split at h
-        · next ws hws =>
-          intro a ha
-          rcases List.mem_cons.1 ha with rfl | ha
-          · exact ⟨w, hw⟩
-          · exact ih hws a ha
-        · cases h
-        · cases h
-      · cases h
-      · cases h
 
 /-- Where the operand that the encoder makes of a bag evaluates, so does the bag. -/
 theorem operand_inv {A : Asm} {Q : Program} {N : Names} {eq : Id} (hW : HasWrap N eq Q)
@@ -1663,6 +1672,13 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
       · cases hsv'
     · cases hv'
     · cases hv'
+  | @drop cl Γ d i T e e' hS _ ht hpf _ ih =>
+    intro hu
+    refine ⟨?_, fun _ hp => by rw [hpf] at hp; cases hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    cases h1 : fevalA A' noGraph O P fuel env' e' with
+    | Ok w' => exact (ih hu).1 env env' hT hΓ fuel hfn w' h1
+    | _ => simp [fevalA, feval_listA, h1] at hv'
   | tupleNil =>
     intro _
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

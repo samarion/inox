@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedClosures
-import Inox.Joined.LamTR
-import Inox.Quotient.Match
-import Inox.Quotient.Typed
-import Inox.TypingClass
+module
+
+public import Inox.Joined.TypedClosures
+public import Inox.Joined.LamTR
+public import Inox.Quotient.Match
+public import Inox.Quotient.Typed
+public import Inox.TypingClass
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inox types values whose parts it types

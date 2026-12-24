@@ -1,35 +1,50 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Joined.Never
-import Inox.Joined.TypedOfTy
-import Inox.Joined.LeafTcv
-import Inox.Joined.ChainCodes
-import Inox.Joined.TypingGraphTy
-import Inox.Reached
-import Inox.Halts
-import Inox.Input
-import Inox.Lowered
-import Inox.MergeFn
-import Inox.Joined.BoolInv
-import Inox.Simplified
-import Inox.Closures
-import Inox.LamBodies
-import Inox.Countable
-import Inox.ClassCodes
-import Inox.Joined.ClosedEnv
-import Inox.TypeSubst
-import Inox.TypingClass
-import Inox.ApplyTyping
-import Inox.PropRead
-import Inox.PropLets
-import Inox.Extensional
-import Inox.BoundTyping
-import Inox.Lowered.TypingOf
-import Inox.Lowered.PropAssumes
-import Inox.Joined.AdmitsLams
-import Inox.Joined.SetGuard
-import Inox.Joined.StepCtx
-import Inox.Joined.InlineCalls
+module
+
+public import Inox.FLocal
+public import Inox.Joined.Never
+public import Inox.Joined.TypedOfTy
+public import Inox.Joined.LeafTcv
+public import Inox.Joined.ChainCodes
+public import Inox.Joined.TypingGraphTy
+public import Inox.Reached
+public import Inox.Halts
+public import Inox.Input
+public import Inox.Lowered
+public import Inox.MergeFn
+public import Inox.Joined.BoolInv
+public import Inox.Simplified
+public import Inox.Closures
+public import Inox.LamBodies
+public import Inox.Countable
+public import Inox.ClassCodes
+public import Inox.Joined.ClosedEnv
+public import Inox.TypeSubst
+public import Inox.TypingClass
+public import Inox.ApplyTyping
+public import Inox.PropRead
+public import Inox.PropLets
+public import Inox.Extensional
+public import Inox.BoundTyping
+public import Inox.Lowered.TypingOf
+public import Inox.Lowered.PropAssumes
+public import Inox.Joined.AdmitsLams
+public import Inox.Joined.SetGuard
+public import Inox.Joined.StepCtx
+public import Inox.Joined.InlineCalls
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Joined
 
@@ -2437,13 +2452,14 @@ def interpParams : List Id → List Ty → List Param
   | x :: ps, T :: Ts => .Param x T :: interpParams ps Ts
 
 /-- The closure that the interpretation of an uninterpreted function of the type `T`, of the
-parameters `ps` and the body `b`, is: its calls evaluate `b` where `ps` are the arguments. -/
+parameters `ps` and the body `b`, is: its calls evaluate `b` where `ps` are the arguments. Its parameters
+are annotated without refinements, which the typing of closures doesn't read. -/
 def interpClosure (T : Ty) (ps : List Id) (b : Expr) : Value :=
   let Ts := match T with
     | .FunctionType Ts _ => Ts
     | .PiType qs _ => param_types qs
     | _ => []
-  .ClosureV (interpParams ps Ts) b (.Env [] [])
+  .ClosureV (interpParams ps (erase_all Ts)) b (.Env [] [])
 
 theorem param_ids_interpParams : ∀ (ps : List Id) (Ts : List Ty),
     param_ids (interpParams ps Ts) = ps
@@ -4121,6 +4137,7 @@ theorem ofTy_sigPlain {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : 
     (h : OfTy cs ss T v) : OfTy cs ss (sigPlain T) v := by
   cases T <;> first | exact h | exact ofTy_sigComp h
 
+set_option maxHeartbeats 1000000 in
 mutual
 /-- A value of a type, in an environment of variables, is of `HasNA` of its `sigComp` where that
 mentions no variable. -/
@@ -4819,16 +4836,6 @@ def parCallsOk (f : String) (ps : List Sexp) (decl : List (String × Sexp)) : Na
     else args.all (parCallsOk f ps decl n)
   | n + 1, .expr items => items.all (parCallsOk f ps decl n)
 
-/-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
-which are the same sorts of the program. -/
-def splitDatatypes : Sexp → List Sexp
-  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
-    if sorts.length == decls.length && sorts.length > 1 then
-      (sorts.zip decls).map fun (s, d) =>
-        .expr [.atom "declare-datatypes", .expr [s], .expr [d]]
-    else [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]]
-  | d => [d]
-
 /-- The symbols, but those of the uninterpreted functions `us`, which are read as variables. -/
 def unintTable (us : List String) (symbols : List Sexp) : Table :=
   Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)
@@ -5110,23 +5117,40 @@ def closedRefs : Nat → Ty → Bool
     | _ => true
 
 /-- The predicate of a refinement mentions the variables `xs` only: as `ownOnly`, with selections, and
-with equalities where `eqs` says that those of function values aren't propositions. -/
+with equalities, also those that sets and maps ask of their elements, where `eqs` says that those of function
+values aren't propositions. The types of its literals mention no other variables (`closedRefs`). -/
 def predIn (eqs : Bool) (xs : List Id) : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, e => match e with
-    | .IntegerLiteral _ | .BooleanLiteral _ => true
+    | .IntegerLiteral _ | .BooleanLiteral _ | .CharLiteral _ | .BVLiteral _ _ _ | .FractionLiteral _ _
+    | .FPLiteral _ _ _ | .StringLiteral _ | .UnitLiteral | .RoundNearestTiesToEven | .RoundNearestTiesToAway
+    | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
     | .Variable z => xs.contains z
-    | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ =>
+    | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ | .StringLength a
+    | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+    | .BVToInt a | .IntToBV _ _ a =>
       predIn eqs xs n a
-    | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-    | .GreaterEquals a b | .Implies a b | .Assume a b
-    | .MultiplicityInBag a b | .BagAdd a b | .BagUnion a b | .BagIntersection a b | .BagDifference a b =>
+    | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
+    | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .Implies a b | .Assume a b
+    | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+    | .BVLShiftRight a b | .MapApply a b
+    | .MultiplicityInBag a b | .BagAdd a b | .BagUnion a b | .BagIntersection a b | .BagDifference a b
+    | .SetAdd a b | .SetUnion a b | .SetIntersection a b | .SetDifference a b =>
       predIn eqs xs n a && predIn eqs xs n b
-    | .Equals a b => eqs && predIn eqs xs n a && predIn eqs xs n b
-    | .IfExpr a b c => predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
-    | .And es | .Or es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
+    | .Equals a b | .ElementOfSet a b | .SubsetOf a b => eqs && predIn eqs xs n a && predIn eqs xs n b
+    | .IfExpr a b c | .SubString a b c | .MapUpdated a b c | .MapMerge a b c =>
+      predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
+    | .And es | .Or es | .Tuple es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
       es.all (predIn eqs xs n)
+    | .ADT _ Ts es => Ts.all (closedRefs n) && es.all (predIn eqs xs n)
+    | .FiniteSet es A => closedRefs n A && es.all (predIn eqs xs n)
+    | .FiniteBag es A => closedRefs n A && es.all fun | .ExprPair a b => predIn eqs xs n a && predIn eqs xs n b
+    | .FiniteMap es d K V => closedRefs n K && closedRefs n V && predIn eqs xs n d &&
+      es.all fun | .ExprPair a b => predIn eqs xs n a && predIn eqs xs n b
     | .Application f es => predIn eqs xs n f && es.all (predIn eqs xs n)
+    | .Let y a b => predIn eqs xs n a && predIn eqs (y :: xs) n b
+    | .Forall ps b | .Lambda ps b => ps.all (fun | .Param _ A => closedRefs n A) &&
+      predIn eqs (param_ids ps ++ xs) n b
     | _ => false
 
 /-- The refinements of the type mention the variables `xs`, their own and those of the parameters
@@ -5513,7 +5537,7 @@ def readInputKinds (certificate : Sexp) :
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
   let definitions0 := definitions
-  let definitions := (definitions.map (unintApps us 1000)).flatMap splitDatatypes
+  let definitions := (definitions.map (unintApps us 1000)).flatMap Inox.Input.splitDatatypes
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
     | _ => none
@@ -5679,14 +5703,19 @@ def readInputKinds (certificate : Sexp) :
   -- the components before them in a tuple, is read as a variable of the sort, and its refinements as
   -- a constraint of the input (`varRefs`)
   let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => do
+    -- a function that is a component of a tuple is of its type, where the refinements in it don't mention other
+    -- components, as those of tuples without refined components are
+    let fnTy (T : Ty) : Ty := match s with
+      | .expr (.atom "Tuple" :: _) => if refsIn (!extEqs) 100 [] T then T else plainTy T
+      | _ => plainTy T
     let baseTy (b : Sexp) : Option Ty := match Inox.Input.readSortTy c [] 100 b with
       | some (.ADTType a tps) => some (.ADTType a tps)
       | some (.BagType A) => some (.BagType A)
       | some (.SetType A) => some (.SetType A)
       | some (.MapType K V) => some (.MapType K V)
       | some (.TupleType Ts) => some (.TupleType Ts)
-      | some (.FunctionType Ts U) => some (plainTy (.FunctionType Ts U))
-      | some (.PiType ps U) => some (plainTy (.PiType ps U))
+      | some (.FunctionType Ts U) => some (fnTy (.FunctionType Ts U))
+      | some (.PiType ps U) => some (fnTy (.PiType ps U))
       | _ => none
     let (T, rs, mk) ← varRefs baseTy x s
     -- the predicate of a component of a tuple may mention the components before it

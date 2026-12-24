@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Names
-import Inox.Lowered.RepK
-import Inox.PrimsDistinct
-import Inox.Joined.HasColls
+module
+
+public import Inox.Joined.Names
+public import Inox.Lowered.RepK
+public import Inox.PrimsDistinct
+public import Inox.Joined.HasColls
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Lowering the values of first-order types

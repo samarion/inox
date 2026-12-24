@@ -1,7 +1,21 @@
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.Fit
-import Inox.Refined
-import Inox.EncodesMove
+public import Inox.BagInput.Fit
+public import Inox.Refined
+public import Inox.EncodesMove
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The elements of bags of the encoder of a coverage
@@ -263,7 +277,7 @@ theorem Base.congrFo {Ps : Program} {S : Sig} {R R' : Nat → Value → Value �
     passed := hP
     quantFo := h.quantFo, paramFo := h.paramFo, erased := h.erased, noBag := h.noBag
     quot := h.quot.mono fun s hs _ _ hr => let ⟨_, hA', hk, he⟩ := h.quotFo s hs; mv' hA' hr hk he
-    quotFo := h.quotFo
+    quotFo := h.quotFo, drop := h.drop
     kindR := fun i hi v v' hr => by
       rw [hR i hi]; exact h.kindR i hi v v' (mv' hA hr (hEk i hi).1 (hEk i hi).2)
     relK := fun i hi v v' hr => by
@@ -763,6 +777,8 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (pS : ∀ c s fs, C.sig.sig.pctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs R0.program)
     (pP : ∀ c s fs, C.sig.sig.pctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs Re.program)
     (hm : ∀ f g, C.sig.sig.merge = some (f, g) → MergeIn f g (C.sig.sig.mergeTys (elemsAt C)) Re.program)
+    (hd : ∀ d, C.sig.sig.drop = some d → ∃ walk, ∀ T, C.sig.sig.dropTys T = true →
+      HasDrop C.names walk d T Re.program ∧ closedTy T = true ∧ erase T = T)
     (sS : SortsIn C.sig.sig.sorts C.sig.sig.invs R0.program)
     (sP : SortsIn C.sig.sig.sorts C.sig.sig.invs Re.program)
     (hA : C.sig.sig.fo (foOf C.sig))
@@ -890,6 +906,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       have h := h.2
       rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
+    (hnames ▸ hd)
 
 /-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
 functions. -/
@@ -977,6 +994,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
       hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (fun _ h => absurd rfl h) hB.toBaseCore
   have h1 : Base O Ps P C.names (relBelow (top C) R) E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
     { h0 with
+      drop := fun d h => hB.drop d h
       typed := fun i h => by rw [relBelow_lt (hql i h)]; exact hB.typed i (hq i h)
       inhab := fun i h hk => hB.inhab i (hq i h) (by
         have hi : i < top C := by
@@ -1014,7 +1032,7 @@ encoded input (`hi`). -/
 theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
     (hbl : belowCheck C = true)
-    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) :
+    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
@@ -1044,7 +1062,8 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     (Coverage.funs_parts hok hFs).2.2
     (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
     (pctors_of (S := C.sig.noPreds) hc0) (pctors_of (S := C.sig.noPreds) hce)
-    (fun f g h => mergeIn_of (S := C.sig.noPreds) hm hi (elemsAt C) f g h)
+    (fun f g h => mergeIn_of (S := C.sig.noPreds) hm hi.merges (elemsAt C) f g h)
+    (drop_of_added (S := C.sig.noPreds) hm hi)
     (sorts_of (S := C.sig.noPreds) hs0) (sorts_of (S := C.sig.noPreds) hse) hA hf
     (fun hB s args k hr => C.invs hok hB hFs hTe hr)
     (fun hB s args tps hl => C.fields hok hB hFs hTe (s := s) hl)

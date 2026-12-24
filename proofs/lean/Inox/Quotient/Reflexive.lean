@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Derive
+module
+
+public import Inox.Quotient.Derive
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typed values are related to themselves

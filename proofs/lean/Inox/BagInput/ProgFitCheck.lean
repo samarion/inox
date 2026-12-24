@@ -1,7 +1,21 @@
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.TypeCheck
-import Inox.TypesFitCheck
-import Inox.BagInput.Fit
+public import Inox.TypeCheck
+public import Inox.TypesFitCheck
+public import Inox.BagInput.Fit
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A check of what the typing of encodings needs of the two programs
@@ -109,7 +123,7 @@ def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
 /-- What `ProgFit` asks of the input `R0` and the encoded program `Re`. -/
 def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) : Bool :=
   match R0, Re with
-  | .Program fs cs ss _ _ _, .Program fs' cs' ss' is2 eqv2 ft2 =>
+  | .Program fs cs ss _ _ _, .Program fs' cs' ss' _ _ _ =>
     cs.all (fun k => match k with
       | .Constructor c _ _ => match lookup_ctor cs c, lookup_ctor cs' c with
         | .Ok k0, .Ok k1 => ctorEq k1 (encCtor N k0) && match k0 with

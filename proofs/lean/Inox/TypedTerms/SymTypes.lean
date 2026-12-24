@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.SetParts
-import Inox.TypedTerms.Steps
+module
+
+public import Inox.TypedTerms.SetParts
+public import Inox.TypedTerms.Steps
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What a typing symbol says of a value of the query

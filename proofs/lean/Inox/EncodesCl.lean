@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
+module
+
+public import Inox.Encoded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encodings where values may be missing
@@ -107,6 +113,7 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
     | (apply Encodes.callAt <;> cl_close)
     | (apply Encodes.mapMerge <;> cl_close)
     | (apply Encodes.mapMergeOp <;> cl_close)
+    | (apply Encodes.drop <;> cl_close)
     | (apply Encodes.app <;> cl_close)
     | (apply Encodes.forallUnused <;> cl_close)
     | (apply Encodes.propNot <;> cl_close)
@@ -242,6 +249,7 @@ theorem Encodes.unflat {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : 
     | (apply Encodes.callAt <;> u_close)
     | (apply Encodes.mapMerge <;> u_close)
     | (apply Encodes.mapMergeOp <;> u_close)
+    | (apply Encodes.drop <;> u_close)
     | (apply Encodes.app <;> u_close)
     | (apply Encodes.propNot <;> u_close)
     | (apply Encodes.propImplies <;> u_close)

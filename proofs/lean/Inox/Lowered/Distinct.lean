@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
-import Inox.MonoAll
-import Inox.PrimsDistinct
+module
+
+public import Inox.Lowered.Kinds
+public import Inox.MonoAll
+public import Inox.PrimsDistinct
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Collections whose elements the semantics finds distinct

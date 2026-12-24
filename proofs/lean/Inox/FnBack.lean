@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnApplyBack
-import Inox.FnTypedBack
-import Inox.SameAlike
-import Inox.ConstFns
-import Inox.AsmApply
+module
+
+public import Inox.FnApplyBack
+public import Inox.FnTypedBack
+public import Inox.SameAlike
+public import Inox.ConstFns
+public import Inox.AsmApply
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions of the input are of a type of functions where their encodings are
@@ -361,7 +375,7 @@ theorem congr_back {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : e
 omit hB hSo hF ht hR h0 hFt in
 /-- A closure that checks at a type of functions has the types of its parameters. -/
 theorem closure_params (hO : O.Sound) {L : List LambdaEntry} {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
-    (hets : erase_all ts = ts) {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
+    {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
     (hc : admissible O Ps L (.FunctionType ts u) f = true) : FnTyping.ParamsAre O (.Env [] []) ts f := by
   obtain ⟨g', hg, -⟩ := hf
   obtain ⟨ps, body, tys, vars, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hg
@@ -395,7 +409,7 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
   have hetu : erase (.TupleType ts) = .TupleType ts := by simp only [erase, hets]
   have r0 := Inox.Bridge.resolve_empty hO
   have ra0 := Inox.Bridge.resolve_all_empty hO
-  have cl := closure_params hO hets hf hc
+  have cl := closure_params hO hf hc
   -- the arguments and the values that relate up to equivalence and check
   let RA := fun vs vs' => (∃ xs, equiv_values vs xs = true ∧
     RelE O P N R E T0 S (.tuple ks) (.TupleV xs) (.TupleV vs')) ∧
@@ -427,7 +441,7 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
       obtain ⟨y, e1, hy⟩ := (Inox.QEquiv.apply_rr' hR hT.hopeful_consistentC.1 (P := Ps) (gd := true)
         (Inox.Equivalent.eqv_refl f) hvs n).ok e
       obtain ⟨m, r', e2, hr⟩ := hb0.hope _ _ hr n y e1
-      exact ⟨m, r', e2, ⟨y, hy, hr⟩, hK.apply _ _ _ _ hc ha _ _ _ e⟩
+      exact ⟨m, r', e2, ⟨y, hy, hr⟩, hK.apply _ _ _ _ hc ha _ hT.hopeful_consistentC _ _ e⟩
     · obtain ⟨⟨xs, hvs, hr⟩, ha⟩ := hv
       obtain ⟨m, r, e1⟩ := hb0.doubt _ _ hr n r' e
       obtain ⟨y, e2, -⟩ := (Inox.QEquiv.apply_rr' hR hT.doubtful_consistentC.1 (P := Ps) (gd := true)

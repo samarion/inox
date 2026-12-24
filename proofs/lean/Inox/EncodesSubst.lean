@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodesMove
-import Inox.TypedEncoder
+module
+
+public import Inox.EncodesMove
+public import Inox.TypedEncoder
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-! # Encodings at other elements
 
@@ -199,7 +205,8 @@ structure FitsQ (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub)
   fo : ∀ k, Fo S k → Fo S (σ.kind k)
   cmpExt : ∀ k, CmpExt S k → CmpExt S (σ.kind k)
   refine : ∀ k x p p', S.refine Te [] k x p p' → S.refine Te' [] (σ.kind k) x p p'
-  oneWay : ∀ k t t', S.oneWay Te k t t' → S.oneWay Te' (σ.kind k) t t'
+  oneWay : ∀ Γ0 k t t', S.oneWay Te Γ0 k t t' →
+    S.oneWay Te' (Γ0.map fun p => (p.1, σ.kind p.2)) (σ.kind k) t t'
 
 /-- What a substitution has to keep of a signature for flat encodings to be flat: the kinds whose
 equality needs no more fuel, and the flat functions. -/
@@ -241,12 +248,29 @@ theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T
     simp only [KSub.kind_tuple, List.map_cons] at ir ⊢; exact .tupleCons ih ir
   | refine _ hp ih => exact .refine ih (hQ.refine _ _ _ _ hp)
 
-theorem ParamsOk.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {b : Bool} {ps ps' : List Param} {ks : List Kind}
-    (h : ParamsOk S N Te b ps ps' ks) : ParamsOk S N Te' b ps ps' (ks.map σ.kind) := by
+theorem lookup_map_snd (f : Kind → Kind) : ∀ (l : List (Id × Kind)) (x : Id),
+    (l.map fun p => (p.1, f p.2)).lookup x = (l.lookup x).map f
+  | [], _ => rfl
+  | (y, k) :: l, x => by
+    simp only [List.map_cons, List.lookup]
+    split <;> simp_all [lookup_map_snd f l x]
+
+theorem ParamsOk.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {b : Bool} {Γ : Id → Option Kind}
+    {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
+    ∀ {Γ' : Id → Option Kind}, (∀ x, Γ' x = (Γ x).map σ.kind) → ParamsOk S N Te' b Γ' ps ps' (ks.map σ.kind) := by
+  have bind : ∀ {Γ Γ' : Id → Option Kind}, (∀ x, Γ' x = (Γ x).map σ.kind) → ∀ (x : Id) (k : Kind) y,
+      bindKind Γ' x (σ.kind k) y = (bindKind Γ x k y).map σ.kind := by
+    intro Γ Γ' hΓ x k y
+    by_cases e : y = x <;> simp [bindKind, e, hΓ]
   induction h with
-  | nil => exact .nil
-  | cons hk _ ih => exact .cons (hk.subst hσ hQ) ih
-  | oneWay hb hk _ ih => exact .oneWay hb (hQ.oneWay _ _ _ hk) ih
+  | nil => exact fun _ => .nil
+  | cons hk _ ih => exact fun hΓ => .cons (hk.subst hσ hQ) (ih (bind hΓ _ _))
+  | oneWay hb hk hΓ0 _ ih =>
+    exact fun hΓ => .oneWay hb (hQ.oneWay _ _ _ _ hk) (fun y ky hy => by
+      rw [lookup_map_snd] at hy
+      obtain ⟨k0, h0, rfl⟩ := Option.map_eq_some_iff.1 hy
+      obtain ⟨g1, g2, g3⟩ := hΓ0 y k0 h0
+      exact ⟨by rw [hΓ, g1]; rfl, g2, g3⟩) (ih (bind hΓ _ _))
 
 /-- `ArgTy` at the types of elements that the substitution gives. -/
 theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (σ.bag i) T)
@@ -348,13 +372,6 @@ theorem lookup_zip_map (f : Kind → Kind) : ∀ (xs : List Id) (ks : List Kind)
   | y :: xs, k :: ks, x => by
     simp only [List.map_cons, List.zip_cons_cons, List.lookup]
     split <;> simp_all [lookup_zip_map f xs ks x]
-
-theorem lookup_map_snd (f : Kind → Kind) : ∀ (l : List (Id × Kind)) (x : Id),
-    (l.map fun p => (p.1, f p.2)).lookup x = (l.lookup x).map f
-  | [], _ => rfl
-  | (y, k) :: l, x => by
-    simp only [List.map_cons, List.lookup]
-    split <;> simp_all [lookup_map_snd f l x]
 
 
 theorem fieldKind_mem : ∀ {fs : List (Id × Kind)} {sel : Id} {k : Kind}, fieldKind fs sel = some k →
@@ -576,6 +593,11 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     rw [KSub.kind_set] at h1
     rw [KSub.kind_map] at h2 h3 ⊢
     exact .mapMergeOp h1 h2 h3
+  case drop _ _ d i T e e' hS hT0 ht hpf _ ih =>
+    have h1 := ih hQ hΓ
+    rw [KSub.kind_bag, Bool.false_and] at h1
+    rw [KSub.kind_bag, Bool.false_and]
+    exact .drop hS hT0 (fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)) hpf h1
   case lambda _ _ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty ihb =>
     rw [KSub.kind_fn]
     have hub' : S.flatFns = true ∨ (u && b) = true → (ub && b) = true := by
@@ -610,7 +632,7 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     refine .forall_ (ub := ub && b)
       (fun h => by simp only [Bool.and_eq_true] at h ⊢; exact ⟨hub h.1, h.2⟩) hcb
       (fun h => h2 (h.imp (fun h => by simp only [Bool.and_eq_true] at h; exact h.1) id))
-      (hk.subst hσ hQ') (truthKind_subst b hkb) (ihb (by qs) fun x => ?_)
+      (hk.subst hσ hQ' hΓ) (truthKind_subst b hkb) (ihb (by qs) fun x => ?_)
     rw [lookup_zip_map, hΓ]
     dsimp only
     cases ((param_ids ps).zip ks).lookup x <;> rfl

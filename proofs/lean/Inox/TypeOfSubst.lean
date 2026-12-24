@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypeParams
-import Inox.BagInput.PolyFns
-import Inox.EncPure
-import Inox.Joined.InstComplete
+module
+
+public import Inox.TypeParams
+public import Inox.BagInput.PolyFns
+public import Inox.EncPure
+public import Inox.Joined.InstComplete
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing under a substitution of the type parameters
@@ -5767,10 +5781,10 @@ theorem subst_params_eq (s : List Param) : ∀ ctx : List Param,
 
 /-- The context of captured values, at `[]` and at `σ`. -/
 theorem ctxRel_captured (ids : List Id) (ctx : List Param) :
-    CtxRel σ (zip_params ids (subst_params [] ctx)) (zip_params ids (subst_params σ ctx)) :=
+    CtxRel σ (zip_params ids (erase_all (subst_params [] ctx))) (zip_params ids (erase_all (subst_params σ ctx))) :=
   fun x => ctxRel_zip x ids (by
-    rw [subst_params_map_erase, subst_params_eq, List.map_map]
-    exact List.map_congr_left (fun t _ => (sty_nil t).symm))
+    rw [map_sty_erase_all, erase_all_eq_map_erase, subst_params_map_erase, subst_params_eq, List.map_map, List.map_map]
+    exact List.map_congr_left (fun t _ => by simp only [Function.comp, erase_sty, sty_nil]))
 
 /-- **Two typings of an expression**, at `s` under `gt` and at `s'` under `gt0`: the second type is the
 image under `σ` of the first, and the comparisons of the expression pass at `σ` if it has no
@@ -6028,7 +6042,7 @@ variable {P : Program} {gt gt0 : List Inst} {σ : List Param}
 `lamBodyCtx` of `BagInput.LamChecks`, unfolded. -/
 def bodyCtx (sub ps ctx : List Param) : List Param :=
   append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps))))
-    (zip_params (param_ids ctx) (subst_params sub ctx))
+    (zip_params (param_ids ctx) (erase_all (subst_params sub ctx)))
 
 theorem ctxRel_bodyCtx (ps ctx : List Param) : CtxRel σ (bodyCtx [] ps ctx) (bodyCtx σ ps ctx) :=
   (ctxRel_captured (param_ids ctx) ctx).append (param_ids ps) (by

@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodesCheck
-import Inox.ArgTyping
-import Inox.BagBase
-import Inox.TypeFree
+module
+
+public import Inox.EncodesCheck
+public import Inox.ArgTyping
+public import Inox.BagBase
+public import Inox.TypeFree
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types of elements that quantifiers may range over: the check
@@ -373,7 +379,7 @@ theorem fieldsOk_sound {N : Inox.Bags.Names} {field : Ty → Kind → Bool} {ref
 /-- Whether the truth of the invariant `g` depends only on what its type arguments resolve to. -/
 def movesCheck (Q : Program) (g : Id) : Bool :=
   match Q with
-  | .Program fs _ _ _ _ _ => (Inox.TypeFree.freeFuns Q (fs.length + 2) (g :: fs.map fun
+  | .Program fs _ _ _ _ _ => (Inox.TypeFree.freeFuns (fun _ => true) Q (fs.length + 2) (g :: fs.map fun
       | .FunDef f _ _ _ _ _ => f)).contains g
 
 theorem movesCheck_sound {O : Oracle} (hO : O.Sound) {Q : Program} {g : Id} (h : movesCheck Q g = true) :
@@ -391,7 +397,7 @@ def rangesCheck (N : Inox.Bags.Names) (S : CSig) (refs : List SortRefs) (T0 : Na
       | some g => movesCheck Ps g && movesCheck P g
       | none => true) && (args.isEmpty || refs.all fun (s', _, _, _, rs) =>
       s' != s || rs.all fun (_, _, p, p') =>
-        Inox.TypeFree.freeCheck Ps p && Inox.TypeFree.freeCheck P p') && match sortDefCheck Ps P (S.invs.lookup s) s with
+        Inox.TypeFree.freeCheck (fun _ => true) Ps p && Inox.TypeFree.freeCheck (fun _ => true) P p') && match sortDefCheck Ps P (S.invs.lookup s) s with
     | some d => sortCheck N S refs T0 F [(s, d)] (s, args, k)
     | none => false
 
@@ -404,8 +410,8 @@ theorem rangesCheck_same {N : Inox.Bags.Names} {S : CSig} {refs : List SortRefs}
     fun g => by
       simp only [movesCheck, Inox.TypeFree.freeFuns_same (is := is) (is' := is') (eq := eq) (eq' := eq')
         (ft := ft) (ft' := ft')]
-  have h2 : ∀ p, Inox.TypeFree.freeCheck (.Program fs cs ss is eq ft) p =
-      Inox.TypeFree.freeCheck (.Program fs cs ss is' eq' ft') p := fun p => Inox.TypeFree.freeCheck_same p
+  have h2 : ∀ p, Inox.TypeFree.freeCheck (fun _ => true) (.Program fs cs ss is eq ft) p =
+      Inox.TypeFree.freeCheck (fun _ => true) (.Program fs cs ss is' eq' ft') p := fun p => Inox.TypeFree.freeCheck_same p
   have h3 : ∀ I s, sortDefCheck (.Program fs cs ss is eq ft) P I s =
       sortDefCheck (.Program fs cs ss is' eq' ft') P I s := fun I s => by cases P; rfl
   simp only [rangesCheck, h1, h2, h3]
@@ -419,8 +425,8 @@ theorem rangesCheck_same' {N : Inox.Bags.Names} {S : CSig} {refs : List SortRefs
     fun g => by
       simp only [movesCheck, Inox.TypeFree.freeFuns_same (is := is) (is' := is') (eq := eq) (eq' := eq')
         (ft := ft) (ft' := ft')]
-  have h2 : ∀ p, Inox.TypeFree.freeCheck (.Program fs cs ss is eq ft) p =
-      Inox.TypeFree.freeCheck (.Program fs cs ss is' eq' ft') p := fun p => Inox.TypeFree.freeCheck_same p
+  have h2 : ∀ p, Inox.TypeFree.freeCheck (fun _ => true) (.Program fs cs ss is eq ft) p =
+      Inox.TypeFree.freeCheck (fun _ => true) (.Program fs cs ss is' eq' ft') p := fun p => Inox.TypeFree.freeCheck_same p
   have h3 : ∀ I s, sortDefCheck Ps (.Program fs cs ss is eq ft) I s =
       sortDefCheck Ps (.Program fs cs ss is' eq' ft') I s := fun I s => by cases Ps; rfl
   simp only [rangesCheck, h1, h2, h3]

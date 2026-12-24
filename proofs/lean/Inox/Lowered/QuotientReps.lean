@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Representatives
-import Inox.Quotient.Chosen
+module
+
+public import Inox.Lowered.Representatives
+public import Inox.Quotient.Chosen
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The representatives that the lowering of quotients chooses
@@ -138,7 +144,7 @@ theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O
   have hdef : chosenRep O Ps F Rep c tps vs =
       match least O Ps F Rep (.ADTV c tps vs) with
       | .ADTV _ _ ws => ws
-      | _ => vs := by rw [chosenRep, ite_eq_left ⟨by simp [hf], _, _, h0⟩]
+      | _ => vs := by rw [chosenRep, ite_eq_left ⟨by simp [hf], _, _, h0⟩]; rfl
   generalize least O Ps F Rep (.ADTV c tps vs) = l at h2 hle hdef ⊢
   have hD := (hQ.eqOk _ _ _ _ hc hs).2
   have heq := hQ.sort hc

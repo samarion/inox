@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemOnto
-import Inox.Joined.LowTyped
-import Inox.Joined.ParamTyping
+module
+
+public import Inox.Joined.ElemOnto
+public import Inox.Joined.LowTyped
+public import Inox.Joined.ParamTyping
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values that Inox gives a type of elements

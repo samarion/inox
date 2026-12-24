@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.PairTy
-import Inox.Decode
+module
+
+public import Inox.PairTy
+public import Inox.Decode
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values of the input are typed where their encodings are

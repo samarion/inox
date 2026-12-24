@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reached.Lambdas
-import Inox.Reached.ReflCheck
-import Inox.SelFold
+module
+
+public import Inox.Reached.Lambdas
+public import Inox.Reached.ReflCheck
+public import Inox.SelFold
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 namespace Inox.Bridge
 

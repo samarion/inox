@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Ends
-import Inox.SetStuck
+module
+
+public import Inox.Ends
+public import Inox.SetStuck
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Encodings end where the input ends

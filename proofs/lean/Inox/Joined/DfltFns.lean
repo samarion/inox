@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamTR
+module
+
+public import Inox.Joined.LamTR
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The default function values of types of functions
@@ -28,18 +42,18 @@ def dfltTys (cs : List Constructor) (ss : List ADTSort) : DfltTys where
 
 mutual
 /-- A closed expression of a type, where the type has one without datatypes, which names types of `E`
-only. -/
+only, without refinements. -/
 def dfltE (E : DfltTys) : Ty → Option Expr
   | .IntegerType => some (.IntegerLiteral 0)
   | .BooleanType => some (.BooleanLiteral false)
   | .UnitType => some .UnitLiteral
   | .RealType => some (.FractionLiteral 0 1)
   | .StringType => some (.StringLiteral [])
-  | .SetType T => if E.decl T then some (.FiniteSet [] T) else none
-  | .BagType T => if E.bag T then some (.FiniteBag [] T) else none
+  | .SetType T => if E.decl T then some (.FiniteSet [] (erase T)) else none
+  | .BagType T => if E.bag T then some (.FiniteBag [] (erase T)) else none
   | .TupleType Ts => (dfltEs E Ts).map .Tuple
   | .FunctionType Ts U =>
-    if Ts.all E.decl then (dfltE E U).map (.Lambda (Ts.map (.Param "$x"))) else none
+    if Ts.all E.decl then (dfltE E U).map (.Lambda ((erase_all Ts).map (.Param "$x"))) else none
   | _ => none
 /-- `dfltE` of each type. -/
 def dfltEs (E : DfltTys) : List Ty → Option (List Expr)

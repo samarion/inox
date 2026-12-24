@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedOfTcva
-import Inox.QaFree
-import Inox.Unguarded
+module
+
+public import Inox.Joined.TypedOfTcva
+public import Inox.QaFree
+public import Inox.Unguarded
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Invariants that evaluation finds to hold
@@ -82,8 +96,9 @@ gives a boolean. -/
 theorem invOk_of_construct {n : Int} {env : Env} {c s : Id} {c' : Id}
     {fs : List Param} {tps : List Ty} {xs : List Value} {w : Value}
     (hc : lookup_ctor (pCs P) c = .Ok (.Constructor c' s fs))
-    (hB : ∀ f r, call_with O qa P true n f tps (env_types env)
-      [.ADTV c (erase_all (O.resolve_all (env_types env) tps)) xs] = .Ok r → ∀ e E, r ≠ .PropV e E)
+    (hB : ∀ k tparams f eqf, lookup_sort (pSs P) s = .Ok (.Sort k tparams (some f) eqf) →
+      ∀ r, call_with O qa P true n f tps (env_types env)
+        [.ADTV c (erase_all (O.resolve_all (env_types env) tps)) xs] = .Ok r → ∀ e E, r ≠ .PropV e E)
     (h : construct_with O qa P true n env c tps xs = .Ok w) :
     ∀ k tparams f eqf, lookup_sort (pSs P) s = .Ok (.Sort k tparams (some f) eqf) →
       call O P false n f tps (env_types env)
@@ -91,13 +106,14 @@ theorem invOk_of_construct {n : Int} {env : Env} {c s : Id} {c' : Id}
   intro k tparams f eqf hs
   cases P with
   | Program fns cs ss is eqs ft =>
+    replace hB := hB k tparams f eqf hs
     simp only [pCs, pSs] at hc hs
     simp only [construct_with, hc, hs] at h
     split at h
     · rename_i r hr
       split at h
       · exact call_false_of_with hr
-      · exact absurd rfl (hB f _ hr _ _)
+      · exact absurd rfl (hB _ hr _ _)
       · cases h
     · cases h
     · cases h

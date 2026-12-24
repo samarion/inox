@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FMono
-import Batteries.Data.List.Basic
+module
+
+public import Inox.FMono
+public import Batteries.Data.List.Basic
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Lowered
 

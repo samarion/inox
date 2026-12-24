@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AdmissibleIff
-import Inox.Joined.Read
-import Inox.Joined.SameUpto
-import Inox.Joined.ShTy
-import Inox.Joined.TypedTy
+module
+
+public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.Read
+public import Inox.Joined.SameUpto
+public import Inox.Joined.ShTy
+public import Inox.Joined.TypedTy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types that Inox gives exactly to their type-checked values, functions of any order included
@@ -432,7 +446,7 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
         simp [hqa.2 _ _ hd]
     · simp [ha]
   · rw [env_types, resolve_empty hO]
-    exact admitted_of_tcv hEr hf
+    exact admitted_of_tcv hTW.admitsChecked hEr hf
 
 /-- Where functions are partial, Inox gives the types of `knTy` exactly to the values of type-checked
 closures of them. -/

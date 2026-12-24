@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnTypedBack
-import Inox.FnApply
-import Inox.AsmConverse
+module
+
+public import Inox.FnTypedBack
+public import Inox.FnApply
+public import Inox.AsmConverse
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encoded functions have the values of functions of the input, in both directions

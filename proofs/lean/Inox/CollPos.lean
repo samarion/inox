@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.PairTy
-import Inox.StuckEq
+module
+
+public import Inox.PairTy
+public import Inox.StuckEq
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Sets and maps of functions

@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CheckEquiv
-import Inox.QEquiv
-import Inox.Quotient.Derive
+module
+
+public import Inox.CheckEquiv
+public import Inox.QEquiv
+public import Inox.Quotient.Derive
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Equivalent code has the same types

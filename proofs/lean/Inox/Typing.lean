@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
-import Inox.MonoAll
+module
+
+public import Inox.Semantics
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types whose values are the same in two programs
@@ -285,14 +291,14 @@ def paramTy : Param → Ty
   | .Param _ t => t
 
 /-- The types of primitive values other than integers and booleans, whose values are typed
-alike in any program. -/
+alike in any program: bit-vectors of a positive width, and floating-point numbers of a valid format. -/
 inductive PrimTy : Ty → Prop where
   | unit : PrimTy .UnitType
   | char : PrimTy .CharType
   | real : PrimTy .RealType
   | string : PrimTy .StringType
-  | bv (s : Bool) (w : Int) : PrimTy (.BVType s w)
-  | fp (e s : Int) : PrimTy (.FPType e s)
+  | bv {s : Bool} {w : Int} (hw : 0 < w) : PrimTy (.BVType s w)
+  | fp {e s : Int} (hf : fp_format e s = true) : PrimTy (.FPType e s)
   | rm : PrimTy .RoundingModeType
 
 /-- The types of integers, booleans, other primitive values and refinements of these. -/

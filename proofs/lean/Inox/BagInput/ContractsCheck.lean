@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.Check
-import Inox.TypeCheck
+public import Inox.BagInput.Check
+public import Inox.TypeCheck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The checks of the contracts of the encoded input
@@ -56,13 +70,15 @@ def bagBaseCheck (C : Coverage) (T T' : Ty) (k : Kind) : Bool :=
 /-- Whether the encoded function of the contract `c'` of `Re`, of the contract `c` of the input at the
 kinds `ks` of its parameters, keeps closures admissible: its parameters have the encodings of those of
 `c` once without refinements, these are of types of compared arguments whose bags hold elements that
-the coverage owns, and the body of `c'` is pure and of the type of its result without refinements. -/
+the coverage owns, the types of those that the body of `c'` reads are declared, and this body is pure and
+of the type of its result without refinements. -/
 def keepsCheck (C : Coverage) (Re : InputRead) (c c' : Contract) (ks : List Kind) : Bool :=
   let ts := erase_all (param_types c'.ps)
   let t0 := Ty.TupleType (erase_all (param_types c.ps))
   tyEq (.TupleType (erase_all (param_types (encParams C.names c.ps)))) (.TupleType ts) &&
   tyEq (encTy C.names t0) (.TupleType ts) && argTyCheck C.names C.sig C.elems t0 (.tuple ks) &&
   bagsOfCheck C.elems C.own t0 && pure_expr (program_sorts Re.program) c'.body &&
+  reads_declared (program_sorts Re.program) (encParams C.names c.ps) c'.body &&
   (match type_of Re.program [] [] (zip_params (param_ids c.ps) ts) c'.body with
     | some u => tyEq u (erase c'.U)
     | none => false)

@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Halts
-import Inox.Lowered.StuckValues
+module
+
+public import Inox.Halts
+public import Inox.Lowered.StuckValues
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Operations on named operands

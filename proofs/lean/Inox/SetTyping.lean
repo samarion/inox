@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagTyping
-import Inox.SetOps
-import Inox.Typing
+module
+
+public import Inox.BagTyping
+public import Inox.SetOps
+public import Inox.Typing
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of sets and maps whose elements and keys relate

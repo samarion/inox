@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.LamsPoly
-import Inox.BagInput.UnintTypes
-import Inox.BagInput.GenericCopies
+module
+
+public import Inox.BagInput.LamsPoly
+public import Inox.BagInput.UnintTypes
+public import Inox.BagInput.GenericCopies
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The bodies of lambdas with type parameters under substitutions
@@ -196,7 +210,7 @@ theorem LamsCert.subst_of_check
   have hc := List.all_eq_true.1 hp _ hm
   have hpc := List.all_eq_true.1 hlq _ hm
   simp only [lamPolyCheck, Bool.and_eq_true, List.isEmpty_iff] at hpc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc0⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hpc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc0⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hpc
   have htc := htc0
   simp only [lamTypedCheck, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, hsub] at htc
   obtain ⟨-, htc⟩ := htc

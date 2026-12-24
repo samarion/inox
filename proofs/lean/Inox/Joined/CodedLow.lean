@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DefCodes
-import Inox.Joined.KindClasses
+module
+
+public import Inox.Joined.DefCodes
+public import Inox.Joined.KindClasses
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values lowered with the codes of their function values
@@ -50,14 +64,14 @@ theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
   | .SetType T, _, _, h => by
     simp only [dfltE, Option.ite_none_right_eq_some, Option.some.injEq] at h
     obtain ⟨-, rfl⟩ := h
-    simp [tcE, tcL, erase, hσ T]
+    simp [tcE, tcL, erase, hσ (erase T), erase_erase]
   | .BagType T, _, _, h => by
     simp only [dfltE] at h
     split at h
     · next hE =>
       cases h
       simp only [dfltTys, Bool.and_eq_true] at hE
-      simp [tcE, tcP, erase, hσ T, hE.2]
+      simp [tcE, tcP, erase, hσ (erase T), erase_erase, hE.2]
     · cases h
   | .TupleType Ts, _, _, h => by
     simp only [dfltE, Option.map_eq_some_iff] at h
@@ -67,7 +81,7 @@ theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
     simp only [dfltE, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
     obtain ⟨-, b, h, rfl⟩ := h
     simp only [tcE, erase, dfltE_tcS hσ h, Option.map_some, param_types_dflt]
-    rw [erases_esubst hσ Ts]
+    rw [erases_esubst hσ (erase_all Ts), erase_all_erase_all]
   | .CharType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
   | .TypeParameter _, _, _, h | .MapType _ _, _, _, h | .ADTType _ _, _, _, h
   | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h

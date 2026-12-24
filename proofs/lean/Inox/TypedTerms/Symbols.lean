@@ -1,6 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Build
-import Inox.Joined.Applications
+module
+
+public import Inox.TypedTerms.Build
+public import Inox.Joined.Applications
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What a typing symbol says of its term where it holds
@@ -618,7 +635,7 @@ theorem sigmaTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {en
   | [], _, [], _, h | [], _, _ :: _ :: _, _, h | .Param _ _ :: _, _, [], _, h => by
     simp [Inox.Lowered.SigmaTyped] at h
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 1600000 in
 mutual
 /-- A value of the type `T` of the input of a lowering `w'` has a lowering of the SMT value of `w'`
 that is a value of the type `B` that `collTy` relates to `T`, where a value of `B` has that SMT

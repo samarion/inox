@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedEncodes
-import Inox.BagInput.AnnBag
+module
+
+public import Inox.TypedEncodes
+public import Inox.BagInput.AnnBag
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typed expressions check the elements of their bags
@@ -791,7 +805,7 @@ variable {N : Names} {K : EncCfg} {fs : List FunDef} {cs : List Constructor} {ss
   {sub ctx : List Param} {e : Expr} {T : Ty}
 
 /-- A configuration, for the part of `typed_lt` that doesn't read it. -/
-private def anyCfg : EncCfg where
+def anyCfg : EncCfg where
   bag _ := 0
   elemTy t := t
   tparam _ := .int

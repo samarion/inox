@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmPartial
-import Inox.AsmFlip
+module
+
+public import Inox.AsmPartial
+public import Inox.AsmFlip
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encodings keep the end of evaluations

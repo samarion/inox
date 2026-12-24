@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedEncoder
-import Inox.CheckEquiv
-import Inox.EncTypeLaws
+module
+
+public import Inox.TypedEncoder
+public import Inox.CheckEquiv
+public import Inox.EncTypeLaws
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Substitutions of type parameters

@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LeafTcv
-import Inox.Joined.TypedEval
-import Inox.Intended
+module
+
+public import Inox.Joined.LeafTcv
+public import Inox.Joined.TypedEval
+public import Inox.Intended
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Collections keep distinct elements
@@ -78,7 +92,7 @@ theorem mem_bag_elems {x : Value} : ∀ {xs : List BagEntry}, x ∈ bag_elems xs
 asks of collections, if those that they take are. -/
 theorem collsOk_admitted (hO : O.Sound) (hO' : O'.SoundRest) :
     CollsOk (.admitted O P) O' P where
-  adt _ _ _ := trivial
+  adt _ _ _ _ := trivial
   setNil _ _ := dist_nil
   setInsert {T t n xs ys v} hx hd hv h := by
     change Dist O P xs at hd

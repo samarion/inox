@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.SolutionAt
-import Inox.FnInput
-import Inox.Rules.FRespectsGraph
+module
+
+public import Inox.BagInput.SolutionAt
+public import Inox.FnInput
+public import Inox.Rules.FRespectsGraph
+public import Inox.Sums
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inputs with bags whose quantifiers range over functions
@@ -11,7 +26,7 @@ quantifiers over functions, or with functions that take functions, gives one of 
 oracle, the one that admits in the encoded program the encodings of the functions of the input only
 (`varOracle`, at the types `exactFns`). It answers the questions about the input as the given oracle does, so the
 solution of the input is one for it too (`Solves.sameAt`), and the functions that quantifiers range over
-correspond (`Coverage.oneWay`).
+correspond (`oneWay_of`).
 -/
 
 namespace Inox.BagInput
@@ -20,9 +35,9 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-- The types of functions of the coverage at which the encoded program admits only the encodings of the functions
 of the input: all of them, where a quantifier ranges over functions or a function takes functions, and none
-otherwise. -/
+otherwise, where the types that `CSig.fns` gives have refinements but no functions. -/
 def exactFns (C : Coverage) : List (Ty × Kind) :=
-  if C.sig.fns.isEmpty && C.fnKinds.all fun p =>
+  if (C.sig.fns.all fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k) && C.fnKinds.all fun p =>
       match p.2 with | .fn ks _ => foKind (fun _ => true) (.tuple ks) | _ => true
   then [] else C.fnKinds
 
@@ -37,23 +52,27 @@ theorem exactFns_sub {C : Coverage} : ∀ p ∈ exactFns C, p ∈ C.fnKinds := f
 theorem exactFns_of_mem {C : Coverage} {p : Ty × Kind} (h : p ∈ exactFns C) : exactFns C = C.fnKinds :=
   (exactFns_or C).resolve_left fun e => by rw [e] at h; cases h
 
-theorem exactFns_of_fns {C : Coverage} (h : C.sig.fns ≠ []) : exactFns C = C.fnKinds := by
+theorem exactFns_of_fns {C : Coverage} {Te : Types} {k : Kind} {t t' : Ty} (h : (Te, k, t, t') ∈ C.sig.fns)
+    (he : tyEq (erase t) t = true) : exactFns C = C.fnKinds := by
   unfold exactFns
   rw [ite_eq_right]
-  simp [h]
+  simp only [Bool.and_eq_true, List.all_eq_true, not_and]
+  exact fun hc => absurd (hc _ h).1 (by simp [he])
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- Each function that the input admits at the types that quantifiers range over is equivalent to one that has
 an encoding that type checks, at `sigOf C`: the encoding is that of the value that `admissible`
-picks. -/
+picks. Where the encoder drops the keys of multiplicity 0 from the bags that functions give, the encodings of
+functions that give bags are of `Sums`, under any sound oracle. -/
 def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
   ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f,
     O.has_type R0.program (.Env [] []) f t = true ∨ admitted O R0.program t f = true →
     ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k w f' ∧
-        admissible O Re.program L (encTy C.names t) f' = true
+        admissible O Re.program L (encTy C.names t) f' = true ∧
+          (dropsAt C.names (sigOf C) t = true → ∀ O' : Oracle, O'.Sound → Sums O' Re.program C.names t f')
 
 /-- The elements of the coverage are elements of the signature, where the checks hold. -/
 theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) :
@@ -66,23 +85,10 @@ theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = tr
 
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
 theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {Q : Nat → Bool} :
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true) {Q : Nat → Bool} :
     TysAt O C.names Q (TeOf C.elems) (elemsAt C) [] [] := by
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   exact tysAt_elemsAt (cover_elems_lt h hc) (hT Q)
-
-/-- The sorts of the coverage whose fields hold functions are as `FnSorts` takes them, at the types of
-the elements, the types of functions and the sorts without functions of the coverage
-(`Inox.Input.fnSortsCheck`). -/
-def fnSortsOk (C : Coverage) (R0 Re : InputRead) : Bool :=
-  fnSortsCheck C.names C.sig (elemTy C.elems) C.elems C.own C.fnKinds C.fnSorts (foOf C.sig) R0.program
-    Re.program
-
-/-- Whether the types that quantifiers range over and that may hold functions hold them as `FnsData`
-says, given the sorts without functions of the coverage. -/
-def fnsFoCheck (C : Coverage) : Bool :=
-  C.sig.fns.all fun (Te, k, t, _) =>
-    dataCheck (foFnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.fnKinds (foOf C.sig)) C.fnSorts t k
 
 /-- The oracle of the encoded input that lists the lambdas `Ls` for it. It admits only the encodings of the
 functions of the input at the types `exactFns C`, and what `O` does elsewhere. -/

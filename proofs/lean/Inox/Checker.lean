@@ -1,9 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
-import Inox.Lowering
-import Inox.Encoders
-import Inox.Meanings
-import Inox.Opaque
+module
+
+public import Inox.Sexp
+public import Inox.Lowering
+public import Inox.Encoders
+public import Inox.Meanings
+public import Inox.Opaque
+import all Logos.Sexp
+
+@[expose] public section
+
 
 /-!
 The checker of the certificates that Inox prints for its unsat answers, as the Scala checker
@@ -903,6 +909,8 @@ def check (certificate : Sexp) : Check Checked := do
     let templateClauses := assertsOf templateScript
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
+    let tables := { tables with
+      totalFunctions := simplifications.contains (.expr [.atom "function-types", .atom "total"]) }
     -- the datatype types with refined type arguments of a datatype that has several of them, whose
     -- typings are read as the calls of their typing functions (`typingFnName`): the fields of
     -- the datatype of the session can't have the refinements of all of them

@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagOwned
-import Inox.BagInput.SolutionAt
-import Inox.PairTy
+module
+
+public import Inox.BagOwned
+public import Inox.BagInput.SolutionAt
+public import Inox.PairTy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The elements of bags whose values check are typed: the check
@@ -368,7 +382,7 @@ theorem pairSorts_of (hbl : belowCheck C = true) (n : Nat) :
 /-- The values of the encoded input that relate to typed values of the elements that quantifiers range
 over, and check, are typed, where the check holds. -/
 theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) {L : BagLink} (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hbl : belowCheck C = true) {n : Nat} (he : elemsCheck C R0 Re n = true) :
     ∀ i, (sigOf C).quant i = true → ∀ gt v v', relAt O C R0 Re i v v' →
       O.has_type R0.program (.Env [] []) v (elemsAt C i) = true →

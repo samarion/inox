@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AdmissibleIff
-import Inox.Joined.KnownTy
-import Inox.Joined.RankedTypes
-import Inox.Joined.TypedTy
+module
+
+public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.KnownTy
+public import Inox.Joined.RankedTypes
+public import Inox.Joined.TypedTy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inox types the values of type-checked closures
@@ -76,7 +90,7 @@ theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
     (hcg : O.congruent P (.ClosureV ps b e) = true) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U)) true := by
   have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := by simp only [erase, hE1, hE2]
-  have hadm : admitted O P (.FunctionType Ts U) (.ClosureV ps b e) = true := admitted_of_tcv hE h
+  have hadm : admitted O P (.FunctionType Ts U) (.ClosureV ps b e) = true := admitted_of_tcv hTW.admitsChecked hE h
   have hpe := tcv_params hO.toSoundRest h
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   have hmem : ∀ T ∈ Ts, tcvTy ss (tcvSorts cs ss)

@@ -1,7 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered
-import Inox.Lowered.SubstA
-import Inox.ClosedTyping
+module
+
+public import Inox.Lowered
+public import Inox.Lowered.SubstA
+public import Inox.ClosedTyping
+public import Inox.ReadsDeclared
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The steps of the simplifications
@@ -4163,7 +4171,10 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
       have hU : O.resolve tys U = U := by
         rw [hO.resolve]; cases U <;> simp [baseWitness] at hu <;> rfl
       rw [hO.resolve]
-      simp only [instances_ok, erase, value_checks, no_type_bindings, param_types_wit, hpu, hU, hpl, Bool.true_and,
+      have hrd : ∀ ss, reads_declared ss (witParams Ts') wu = true := fun ss =>
+        reads_declared_of_closed (fun x => by
+          cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl) _
+      simp only [instances_ok, erase, value_checks, no_type_bindings, param_types_wit, hpu, hrd, hU, hpl, Bool.true_and,
         Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
       rw [erase_subst_resolve_all hO [] Ts', Inox.Bridge.resolve_all_empty hO]
       exact ⟨by simp only [Ts', Inox.Semantics.erase_all_erase_all],

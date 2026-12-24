@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ClosureEncodes
-import Inox.BagTyping
+module
+
+public import Inox.ClosureEncodes
+public import Inox.BagTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Every value that checks has an encoding
@@ -217,9 +223,9 @@ abbrev Pin (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' :
     (eqv : FunctionEquality) (ft : FunctionTypes) : Program := .Program fs cs ss is' eqv ft
 
 /-- The context in which `value_checks` checks the values that a closure of an entry `(ps, b, ctx)`
-of the lambdas captures: that of the entry, resolved in the closure's type bindings. -/
+of the lambdas captures: that of the entry, resolved in the closure's type bindings, without refinements. -/
 abbrev entryCtx (O : Oracle) (tys : List TypeBinding) (ctx : List Param) : List Param :=
-  zip_params (param_ids ctx) (subst_params (env_subst O tys) ctx)
+  zip_params (param_ids ctx) (erase_all (subst_params (env_subst O tys) ctx))
 
 /-- The type that the check gives the body `b` of a closure, with its parameters `ps` and the captured
 values at the types of `c`. -/
@@ -387,7 +393,7 @@ structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → V
     ((pure_expr ss b = true ∧ tys = [] ∧ declared_params ss c = true ∧ gapFree N K (.Lambda ps b) = true ∧
         bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
         ps' = encParams N ps ∧ tys' = encTBs N tys ∧
-        b' = enc N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
+        b' = encLamBody N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
       (declared_params ss (env_subst O tys) = true ∧
         ∃ ctx, mem_lambda ps b ctx L = true ∧ declared_params ss ctx = true ∧
           c = entryCtx O tys ctx ∧ QL ps b ctx tys ps' b' tys')) →
@@ -700,7 +706,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         occurs_free x (.Lambda ps b) = true → ∃ t, ctx_type c x = some t := fun c hcv x v' hl hf => by
       obtain ⟨v, hv⟩ := lookup_encVarsBy_inv hl
       exact ctx_covers_lookup hcv hv hf
-    rcases hbr with ⟨⟨hp, htys⟩, c, ⟨⟨⟨hcb, hcv⟩, hd⟩, hct⟩, hty⟩ |
+    rcases hbr with ⟨⟨⟨hp, -⟩, htys⟩, c, ⟨⟨⟨hcb, hcv⟩, hd⟩, hct⟩, hty⟩ |
       ⟨ctx, ⟨⟨⟨hm, hdx⟩, hd⟩, ⟨hcb, hcv⟩, hct⟩, hty⟩
     · have htn : tys = [] := by cases tys <;> simp_all [no_type_bindings]
       have hcc : PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c :=

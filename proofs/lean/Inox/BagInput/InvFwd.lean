@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Functions
-import Inox.CoverageMove
+module
+
+public import Inox.BagInput.Functions
+public import Inox.CoverageMove
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Datatypes that hold functions, with invariants and refined fields
@@ -102,7 +116,7 @@ def refsFwdCheck (C : Coverage) (refs : List SortRefs) : Bool :=
 accepts and of the sorts `F`, or that refine such types by predicates of `refs`. -/
 def sortInvCheck (C : Coverage) (refs : List SortRefs) (base : Ty → Kind → Bool) (Ps P : Program)
     (F : List (Id × List Ty × Kind)) (e : Id × List Ty × Kind) : Bool :=
-  closedTys e.2.1 && match sortDefCheck Ps P (C.sig.invs.lookup e.1) e.1 with
+  Inox.Lowered.closedTys e.2.1 && match sortDefCheck Ps P (C.sig.invs.lookup e.1) e.1 with
     | some d => sortFieldsCheck C.names C.sig refs (dataCheck base F) [(e.1, d)] e
     | none => false
 
@@ -136,7 +150,8 @@ theorem sortInvCheck_sound {O : Oracle} (hO : O.Sound) {C : Coverage} {refs : Li
     obtain ⟨he, tps, hE⟩ := sortFieldsCheck_sound
       (field' := DataTy B (fun s args k => (s, args, k) ∈ F))
       (fun _ _ h => dataCheck_sound h0 _ (Nat.lt_succ_self _) h) hd h
-    refine ⟨he, fun tys => resolve_closed hO tys (.ADTType s args) hc, tps, ?_⟩
+    refine ⟨he, fun tys => Inox.Lowered.resolve_closed hO tys (t := .ADTType s args)
+      (by simp only [Inox.Lowered.closedTy]; exact hc), tps, ?_⟩
     refine ⟨hE.len, hE.noBag, hE.kind, hE.sortS, hE.sortP, fun c ps hc => ?_, hE.ctorP⟩
     obtain ⟨ps', ks, e1, e2, e3⟩ := hE.ctorS c ps hc
     exact ⟨ps', ks, e1, e2, e3.mono_field fun T k h => ⟨h.1, h.2.1⟩⟩

@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassClo
-import Inox.Joined.ScopedTyping
-import Inox.Joined.TypedEval
-import Inox.Truth
-import Inox.Bridge.Complete
+module
+
+public import Inox.Joined.ClassClo
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.TypedEval
+public import Inox.Truth
+public import Inox.Bridge.Complete
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The closures of lambdas with lets around them
@@ -47,12 +62,13 @@ theorem let_val [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {GT : Li
   have hb : tcE (pCs P) (pSs P) GT [] ((param_ids []).zip
       (erase_all ((param_types []).map (esubst fun x => List.lookup x []))) ++ Γ) e = some U := by
     simpa [param_ids, param_types] using hT
+  have h0 := hL _ _ _ .lam _ hb [] vs1 tyAgree_nil tysOk_nil hbd hval
   have : Asked (Ask.admitted O P (.FunctionType (erase_all (param_types [])) (erase U))
       (.ClosureV [] e (.Env tys vs1))) :=
     ⟨KeepsAdmitted.ev _ _ _ (ev_lam_tys hcl tys [] vs1)
-      (hL _ _ _ .lam _ hb [] vs1 tyAgree_nil hbd hval)⟩
+      h0.2⟩
   have hc := tcv_lam hGT hcl (ps := []) (b := e) (Γ := Γ) (by simpa [param_ids, param_types] using hT)
-    (vs := vs1) hbd hval tys
+    (vs := vs1) hbd hval tys h0.1
   have hcode := lam_code hGT (ps := []) (b := e) (Γ := Γ) (U := U)
     hb hL hbd hbd2 h rfl hc (ev_lam_tys hcl tys [] vs1)
   -- the bodies of the closures are the expression

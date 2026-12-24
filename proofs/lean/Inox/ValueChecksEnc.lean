@@ -1,8 +1,15 @@
-import Inox.ValueEncodes
-import Inox.EncPure
-import Inox.EncTypeLaws
-import Inox.CheckEquiv
-import Inox.PrimsDistinct
+module
+
+public import Inox.ValueEncodes
+public import Inox.EncPure
+public import Inox.EncTypeLaws
+public import Inox.CheckEquiv
+public import Inox.PrimsDistinct
+public import Inox.ReadsDeclared
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of values that the input checks are checked in the encoded program
@@ -56,9 +63,10 @@ theorem base_check (hR : PrimSame R) {P0 : Program} {gt0 : List Inst}
     | TypeParameter a =>
       cases v <;> simp only [base_value, Bool.false_eq_true] at hb
       exact rel_prim hR hr (.inl rfl)
-    | _ =>
-      simp only [base_value, Bool.false_eq_true] at hb
-      all_goals simp only [kindOf] at hr; cases hr; rfl
+    | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType _ _ | FPType _ _
+      | RoundingModeType =>
+      simp only [kindOf] at hr; cases hr; rfl
+    | _ => simp only [base_value, Bool.false_eq_true] at hb
   subst e
   cases t <;> simp only [base_value, Bool.false_eq_true] at hb <;>
     simp_all [value_checks, erase, encTy, base_value]
@@ -120,6 +128,7 @@ result in a context of the captured values, is checked at the encoded type. -/
 theorem closure_check {P' : Program} {gt' : List Inst} {L' : List LambdaEntry}
     {ts : List Ty} {u : Ty} {ps : List Param} {b' : Expr} {vars' : List Binding} {c' : List Param}
     (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr (program_sorts P') b' = true)
+    (hread : reads_declared (program_sorts P') (encParams N ps) b' = true)
     (hbound : ctx_bound c' vars' = true) (hcov : ctx_covers c' vars' (.Lambda (encParams N ps) b') = true)
     (hdecl : declared_params (program_sorts P') c' = true)
     (hcap : captured_typed O P' gt' L' c' [] vars' = true)
@@ -134,7 +143,7 @@ theorem closure_check {P' : Program} {gt' : List Inst} {L' : List LambdaEntry}
   rw [value_checks]
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
   simp only [env_subst, hp, param_ids_encParams]
-  refine ⟨by rw [hpts, erase_all_enc, erase_all_erase_all], .inl ⟨⟨hpure, by simp [no_type_bindings]⟩, c', ?_⟩⟩
+  refine ⟨by rw [hpts, erase_all_enc, erase_all_erase_all], .inl ⟨⟨⟨hpure, hread⟩, by simp [no_type_bindings]⟩, c', ?_⟩⟩
   simp only [hbound, hcov, hdecl, hcap, hty, is_type, erase_enc, erase_erase, decide_true, and_self]
 
 theorem rel_tuple_length : ∀ {ks : List Kind} {xs xs' : List Value},
@@ -434,16 +443,18 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
         value_checks O P' gt' L' (encTy N (erase t)) v' = true)
     (hcv : ∀ x v', lookup_var vars' x = .Ok v' → occurs_free x (.Lambda ps b) = true →
       ∃ t, ctx_type c x = some t)
-    (hty : type_of P' gt' [] (encParams N (bodyCtx [] c ps)) (enc N K Pi gti [] (bodyCtx [] c ps) b) =
+    (hty : type_of P' gt' [] (encParams N (bodyCtx [] c ps)) (encLamBody N K Pi gti [] (bodyCtx [] c ps) b) =
       some (encTy N (erase u))) :
     value_checks O P' gt' L' (encTy N (erase (.FunctionType ts u)))
-      (.ClosureV (encParams N ps) (enc N K Pi gti [] (bodyCtx [] c ps) b) (.Env [] vars')) = true := by
+      (.ClosureV (encParams N ps) (encLamBody N K Pi gti [] (bodyCtx [] c ps) b) (.Env [] vars')) = true := by
   let f := fun x => occurs_free x (.Lambda ps b)
   have hl : (param_ids ps).length = (encTys N (erase_all (param_types ps))).length := by
     rw [encTys_len, eraseAll_length, ids_types_length]
   have hbc := bodyCtx_declared hps hdc
   refine closure_check (c' := keepCtx f (encParams N c)) hpts
-    (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure) ?_ ?_
+    (pure_encLamBody hD hKd hTy hbc hpure
+      (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure))
+    (reads_declared_of_declared (encParams_decl hD _ hps)) ?_ ?_
     (declared_keep f _ (encParams_decl hD _ hdc)) ?_ ?_
   · refine ctx_bound_of fun x t' hm => ?_
     obtain ⟨hm, hf⟩ := mem_keep hm
@@ -455,7 +466,7 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
   · refine ctx_covers_of fun x v' hl hfr => ?_
     have hf : occurs_free x (.Lambda ps b) = true := fv_enc (P := Pi) (gt := gti) (sub := []) hK _ c x hfr
     obtain ⟨t, ht⟩ := hcv x v' hl hf
-    exact ⟨encTy N t, by rw [ctx_type_keep, if_pos hf, ctx_type_encParams, ht]; rfl⟩
+    exact ⟨encTy N t, by rw [ctx_type_keep, ite_eq_left hf, ctx_type_encParams, ht]; rfl⟩
   · refine captured_typed_of fun x v' t' _ hl' ht' => ?_
     rw [ctx_type_keep] at ht'
     split at ht'
@@ -468,7 +479,7 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
       cases hv''
       rw [erase_enc]; exact hc
     · cases ht'
-  · rw [type_of_keep hO hl (fun x hx => fv_enc hK _ _ x hx)]
+  · rw [type_of_keep hO hl (fun x hx => fv_enc hK _ _ x (by rwa [fv_encLamBody N K Pi gti [] hK] at hx))]
     have he : encParams N (bodyCtx [] c ps) = append_params (zip_params (param_ids ps)
         (encTys N (erase_all (param_types ps)))) (encParams N c) := by
       simp only [bodyCtx, encParams_append, encParams_zip, erase_substs_nil]

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Admits
+module
+
+public import Inox.Quotient.Admits
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The function values of checked code

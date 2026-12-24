@@ -1,10 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamSim
-import Inox.Joined.ChainLower
-import Inox.Joined.LinkCodes
-import Inox.Joined.LinkRich
-import Inox.Joined.ParamTyping
-import Inox.Joined.TypedEval
+module
+
+public import Inox.Joined.LamSim
+public import Inox.Joined.Mk
+public import Inox.Joined.ChainLower
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.LinkRich
+public import Inox.Joined.ParamTyping
+public import Inox.Joined.TypedEval
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The results of function values are lowered to one value of Logos
@@ -12,7 +27,7 @@ import Inox.Joined.TypedEval
 A value of the input may be lowered to several values: a code of a function value that a query
 quantifies over, for instance, is any integer that stands for it. The results of the lambdas of a
 query are of kinds whose values are lowered to one value of Logos (`detRes`): the codes of function
-values, primitive values, values of datatypes of fields of such kinds (`detP`), values that the
+values, the closures that apply these codes, primitive values, values of datatypes of fields of such kinds (`detP`), values that the
 semantics compares, of types whose equality is that of Logos, and tuples of these.
 -/
 
@@ -125,10 +140,11 @@ mutual
 /-- The results of the kind `k`, of the type `U` of the input, are lowered to one value of Logos of
 the type `T`: they are of a kind of `detP`, or of one whose equality the lowering keeps, of a type of
 `fo`, of values that the semantics compares, where the equality of `T` is that of Logos, or they are
-tuples of such values. -/
+closures that apply the function values of a function of `q`, or tuples of such values. -/
 def detRes (D : List Data) (E F q S : Id → Bool) (fo : Ty → Bool) (k : LK) (U T : Ty) : Bool :=
   detP q S k || eqLK E F k && fo U && eqTyCheck D T || match k, U, T with
     | .tuple ks, .TupleType Us, .TupleType Ts => detRess D E F q S fo ks Us Ts
+    | .fn h _, _, .FunctionType _ _ => q h
     | _, _, _ => false
 /-- `detRes` position by position. -/
 def detRess (D : List Data) (E F q S : Id → Bool) (fo : Ty → Bool) : List LK → List Ty → List Ty → Bool
@@ -137,14 +153,23 @@ def detRess (D : List Data) (E F q S : Id → Bool) (fo : Ty → Bool) : List LK
   | _, _, _ => false
 end
 
+/-- The parameters of the closures `mkClo` of a type of function values. -/
+theorem fnParams_of (hFP : FnParamsTy) {h : Id} {ps : List Param} {j : Int} {As : List Ty} {B : Ty}
+    (hv : HasV D (mkClo h ps j) (.FunctionType As B)) : ps = Inox.Lowered.fnParams As.length := by
+  simp only [mkClo, HasV] at hv
+  obtain ⟨h', j', he⟩ := hFP _ _ _ hv.2
+  simp only [mkClo, Value.ClosureV.injEq] at he
+  exact he.1
+
 mutual
 /-- **A result is lowered to one value of Logos.** Two values of the type `T` that the value `r` of
 the kind `k` and of the type `U` is lowered to are the same value of Logos. For the function values,
-each integer that the dispatcher takes for one has to be its code (`hq`). This fails where the query
+each integer that the dispatcher takes for one has to be its code (`hq`), and the closures have the
+parameters `fnParams` (`hFP`). This fails where the query
 quantifies over function values of the type: with `g` an integer that codes nothing, which stands for
 the default function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of
 the default one. -/
-theorem vk_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
+theorem vk_det (hFP : FnParamsTy) {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
     {Cd : Vals} {CT : DCodes} (hsim : LinkSim noGraph G O P PI S C Cd CT) (hD : DataOk D)
     (hPD : ProgData D P) {q E : Id → Bool}
     (hT : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps)
@@ -172,11 +197,21 @@ theorem vk_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Soun
         cases h1
         obtain ⟨bs, rfl, hb⟩ := vk_tuple_inv hb
         simp only [HasV] at haT hbT
-        exact trV_tuple_congr (vks_det hrp hO hsim hD hPD hT hE hq ks Us Ts h (tr_tuple_inv hr) hH ha hb
+        exact trV_tuple_congr (vks_det hFP hrp hO hsim hD hPD hT hE hq ks Us Ts h (tr_tuple_inv hr) hH ha hb
           haT.2 hbT.2)
+      · next h0 n As B =>
+        simp only [VK] at ha hb
+        obtain ⟨j1, ps1, hc1, rfl, -, hl1⟩ := ha
+        obtain ⟨j2, ps2, hc2, rfl, -, hl2⟩ := hb
+        cases hc1 with
+        | mk hj1 hb1 =>
+        cases hc2 with
+        | mk hj2 hb2 =>
+        rw [hq _ h _ _ _ (codesAt_inv hj1 hb1).2 (codesAt_inv hj2 hb2).2,
+          fnParams_of hFP haT, fnParams_of hFP hbT]
       · cases h
 /-- `vk_det` position by position. -/
-theorem vks_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
+theorem vks_det (hFP : FnParamsTy) {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sound) {PI P : Program} {S : LSig}
     {Cd : Vals} {CT : DCodes} (hsim : LinkSim noGraph G O P PI S C Cd CT) (hD : DataOk D)
     (hPD : ProgData D P) {q E : Id → Bool}
     (hT : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps)
@@ -205,8 +240,8 @@ theorem vks_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sou
     simp only [VKs] at ha hb
     simp only [HasVs] at haT hbT
     simp only [List.map_cons, List.cons.injEq]
-    exact ⟨vk_det hrp hO hsim hD hPD hT hE hq k U T h.1 hr hH ha.1 hb.1 haT.1 hbT.1,
-      vks_det hrp hO hsim hD hPD hT hE hq ks Us Ts h.2 hrs hHs ha.2 hb.2 haT.2 hbT.2⟩
+    exact ⟨vk_det hFP hrp hO hsim hD hPD hT hE hq k U T h.1 hr hH ha.1 hb.1 haT.1 hbT.1,
+      vks_det hFP hrp hO hsim hD hPD hT hE hq ks Us Ts h.2 hrs hHs ha.2 hb.2 haT.2 hbT.2⟩
 end
 
 end

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Table
+module
+
+public import Inox.Quotient.Table
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A check that decides whether a program meets the conditions

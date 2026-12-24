@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.NormalForm
+module
+
+public import Inox.NormalForm
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The equality of the semantics by normal forms

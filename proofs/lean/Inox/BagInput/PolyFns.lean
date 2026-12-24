@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.FitBase
-import Inox.AnnChecks
+module
+
+public import Inox.BagInput.FitBase
+public import Inox.AnnChecks
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions with type parameters next to bags
@@ -1684,7 +1698,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
       unfold instBag
       split
       · exact foElem_okTy (by rw [erase_erase]; exact hsub i T h)
-      · first | exact hk.2 | exact foElem_sigOf hk.2
+      · exact hk.2
     rcases hk with ⟨rfl | hk, hki⟩
     · exact ⟨.inl rfl, hfi⟩
     · refine ⟨.inr ?_, hfi⟩

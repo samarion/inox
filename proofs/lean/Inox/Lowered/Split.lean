@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Conjuncts
-import Inox.Steps.DropPart
+module
+
+public import Inox.Lowered.Conjuncts
+public import Inox.Steps.DropPart
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Quantifiers split at their conjuncts

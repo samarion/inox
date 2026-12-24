@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnVars
-import Inox.PiTyping
+module
+
+public import Inox.FnEncDet
+public import Inox.Tidy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the values of types with refinements that hold functions
@@ -13,15 +27,25 @@ always of the type without them. What its encoding takes of it is that the progr
 congruent, and that its results are of their type, which hold there too (`FnEnc`).
 
 The result of a dependent type of functions `(x₁ : T₁, …, xₙ : Tₙ) → U` may mention the parameters, so
-that the predicates of `U` hold in environments that bind them (`PiEnc`): the types of `RefTy` are those of
+that the predicates of `U` hold in environments that bind them: the types of `RefTy` are those of
 the variables `Γ` in scope, whose values relate, up to equivalence in the encoding (`VarsRel`).
 
-`refTy_enc` gives, for the types of `RefTy`, that what relates to a value of the type and type checks is of
-the encoded type (`RefEnc.pair`), and that each value of the type relates to such a value (`RefEnc.fwd`).
+`refTy_enc` (`Inox/RefColl.lean`) gives, for the types of `RefTy`, that what relates to a value of the type and type
+checks is of the encoded type (`RefEnc.pair`), and that each value of the type relates to such a value (`RefEnc.fwd`).
 -/
 
 namespace Inox.Encoded
 open Inox.Semantics Inox.SetOps Inox.Bags
+
+/-- The elements of a tree make its keys. -/
+theorem _root_.Inox.Bags.Tree.shape {N : Names} {K : Value → Prop} {t : Value} (h : Tree N K t) : ∃ d ks, Shape N K t d ks := by
+  induction h with
+  | leaf tps => exact ⟨_, _, .leaf tps⟩
+  | elem tps v n hv _ => exact ⟨_, _, .elem tps v n hv⟩
+  | node tps op a b _ _ ha hb =>
+    obtain ⟨_, _, ha⟩ := ha
+    obtain ⟨_, _, hb⟩ := hb
+    exact ⟨_, _, .node tps op a b _ _ _ _ ha hb⟩
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
@@ -112,15 +136,6 @@ theorem varsRel_bind {Γ : List (Id × Kind)} {vars vars' : List Binding} (hΓ :
       · simp at hb
       · simp at hb
 
-/-- The parameters of a dependent type of functions are bound to arguments of their number. -/
-theorem bind_all_params : ∀ (ps : List Param) (vs : List Value), vs.length = (erase_params ps).length →
-    ∃ bs, bind_all (param_ids ps) vs = .Ok bs
-  | [], [], _ => ⟨[], rfl⟩
-  | [], _ :: _, h | .Param _ _ :: _, [], h => by simp [erase_params] at h
-  | .Param x _ :: ps, v :: vs, h => by
-    obtain ⟨bs, hb⟩ := bind_all_params ps vs (by simpa [erase_params] using h)
-    exact ⟨.Binding x v :: bs, by simp [param_ids, bind_all, hb]⟩
-
 /-- `terminates_at` for dependent types of functions. -/
 theorem pi_terminates_at (hO : O.Sound) (hT : O.Answered)
     (hft : Inox.AsmConverse.ftOf Ps = .TotalFunctions) {vars : List Binding} {f : Value} {ps : List Param}
@@ -140,90 +155,193 @@ theorem pi_terminates_at (hO : O.Sound) (hT : O.Answered)
 /-- The type `T` of the input, what the encoder makes of it, and the kind of its values, where the variables
 `Γ` are in scope: a type of `pos`, or one that refines such types by predicates of `pred`, which may mention
 the variables of `Γ`, also in the results of functions, and in their arguments as `fn` says, and dependent types
-of functions as `pi` says, whose results may mention their parameters. -/
+of functions as `pi` says, whose results may mention their parameters; tuples, sets and maps of these, and dependent
+tuples, whose components may mention those before them; and the bags of `bag`, whose elements may be refined, and,
+in the results of functions, for which `a` is `false`, are of types whose values are compared as they are; and sorts at such types, by their fields (`srt`) or as `inst`
+says, which `d` tells whether the sort is in the result of a function or a type argument, so that its values needn't be
+parts of the value of the whole type. -/
 inductive RefTy (N : Names) (pos : Ty → Kind → Prop)
     (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop)
-    (fn : List Ty → List Ty → Ty → List Kind → Kind → Prop)
-    (pi : List Param → List Param → Ty → List Kind → Kind → Prop) :
-    List (Id × Kind) → Ty → Ty → Kind → Prop
-  | base {Γ : List (Id × Kind)} {t : Ty} {k : Kind} (h : pos t k) : RefTy N pos pred fn pi Γ t (encTy N t) k
-  | refine {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} {x : Id} {p p' : Expr}
-      (h : RefTy N pos pred fn pi Γ t t' k) (hp : pred Γ k x p p') :
-      RefTy N pos pred fn pi Γ (.RefinementType x t p) (.RefinementType x t' p') k
-  | fn {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : List Kind} {k : Kind}
-      (hf : fn ts ts' u ks k) (h : RefTy N pos pred fn pi Γ u u' k) :
-      RefTy N pos pred fn pi Γ (.FunctionType ts u) (.FunctionType ts' u') (.fn ks k)
-  | pi {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks : List Kind} {k : Kind}
-      (hf : pi ps ps' u ks k) (h : RefTy N pos pred fn pi ((param_ids ps).zip ks ++ Γ) u u' k) :
-      RefTy N pos pred fn pi Γ (.PiType ps u) (.PiType ps' u') (.fn ks k)
-  | tupleCons {Γ : List (Id × Kind)} {t t' : Ty} {ts ts' : List Ty} {k : Kind} {ks : List Kind}
-      (h : RefTy N pos pred fn pi Γ t t' k)
-      (hr : RefTy N pos pred fn pi Γ (.TupleType ts) (.TupleType ts') (.tuple ks)) :
-      RefTy N pos pred fn pi Γ (.TupleType (t :: ts)) (.TupleType (t' :: ts')) (.tuple (k :: ks))
+    (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop)
+    (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop) (bag : Ty → Ty → Nat → Prop)
+    (srt : Id → List Id → Prop) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop) :
+    Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Prop
+  | base {a d : Bool} {Γ : List (Id × Kind)} {t : Ty} {k : Kind} (h : pos t k) :
+      RefTy N pos pred fn pi bag srt inst a d Γ t (encTy N t) k
+  | bag {d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {i : Nat} (h : bag A A' i) :
+      RefTy N pos pred fn pi bag srt inst true d Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
+  /-- A bag of refined elements that isn't an argument, such as the result of a function: its encodings are of the
+  encoded type where they are tidy, and its elements are compared as they are (`baseRef`). -/
+  | resBag {d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {i : Nat} (h : bag A A' i) (hr : Inox.Input.tyEq (erase A) A = false)
+      (hb : baseRef A' = true) :
+      RefTy N pos pred fn pi bag srt inst false d Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
+  | refine {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} {x : Id} {p p' : Expr}
+      (h : RefTy N pos pred fn pi bag srt inst a d Γ t t' k) (hp : pred Γ k x p p') :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.RefinementType x t p) (.RefinementType x t' p') k
+  | fn {a d : Bool} {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : List Kind} {k : Kind}
+      (hf : fn Γ ts ts' u ks k) (h : RefTy N pos pred fn pi bag srt inst false true Γ u u' k) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.FunctionType ts u) (.FunctionType ts' u') (.fn ks k)
+  | pi {a d : Bool} {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks : List Kind} {k : Kind}
+      (hf : pi Γ ps ps' u ks k) (h : RefTy N pos pred fn pi bag srt inst false true ((param_ids ps).zip ks ++ Γ) u u' k) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.PiType ps u) (.PiType ps' u') (.fn ks k)
+  | tupleCons {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {ts ts' : List Ty} {k : Kind} {ks : List Kind}
+      (h : RefTy N pos pred fn pi bag srt inst a d Γ t t' k)
+      (hr : RefTy N pos pred fn pi bag srt inst a d Γ (.TupleType ts) (.TupleType ts') (.tuple ks)) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.TupleType (t :: ts)) (.TupleType (t' :: ts')) (.tuple (k :: ks))
+  | set {a d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ A A' k)
+      (hn : noBag N (erase A) = true) : RefTy N pos pred fn pi bag srt inst a d Γ (.SetType A) (.SetType A') (.set k)
+  | map {a d : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ A A' kk)
+      (h' : RefTy N pos pred fn pi bag srt inst a d Γ B B' kv) (hn : noBag N (erase A) = true)
+      (hn' : noBag N (erase B) = true) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.MapType A B) (.MapType A' B') (.map kk kv)
+  | sigmaLast {a d : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ U U' k) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.SigmaType [] U) (.SigmaType [] U') (.tuple [k])
+  | sigmaCons {a d : Bool} {Γ : List (Id × Kind)} {x : Id} {A A' U U' : Ty} {ps ps' : List Param} {k : Kind}
+      {ks : List Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ A A' k)
+      (hr : RefTy N pos pred fn pi bag srt inst a d ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.SigmaType (.Param x A :: ps) U) (.SigmaType (.Param x A' :: ps') U')
+        (.tuple (k :: ks))
+  /-- A sort of the type parameters `tps` at type arguments, whose refinements mention no variables in scope. -/
+  | sort {a d : Bool} {Γ : List (Id × Kind)} {s : Id} {tps : List Id} {args args' : List Ty} {ks : List Kind}
+      (hs : srt s tps) (hl : args.length = tps.length) (hl' : args'.length = tps.length) (hk : ks.length = tps.length)
+      (hn : noBags N (erase_all args) = true) (ha : ∀ (j : Nat) A A' k, args[j]? = some A → args'[j]? = some A' →
+        ks[j]? = some k → RefTy N pos pred fn pi bag srt inst a true [] A A' k) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.ADTType s args) (.ADTType s args') (.app s ks)
+  /-- A sort at type arguments of `inst`, whatever its fields. -/
+  | inst {a d : Bool} {Γ : List (Id × Kind)} {s : Id} {args args' : List Ty} {k : Kind} (h : inst a d s args args' k) :
+      RefTy N pos pred fn pi bag srt inst a d Γ (.ADTType s args) (.ADTType s args') k
 
-/-- What the encodings of the functions of the type `ts → u` take, of its parameters `ts'` in the encoding: the
-arguments of the types without refinements correspond, and are the same where their encodings are; the results do
-in one direction; the encoded program admits the encodings of the functions of the type, and each admitted function has one;
-and typed arguments of the encoding relate to typed ones. Where bodies may have assumptions, functions have to be
-total and their parameters without refinements. -/
-structure FnEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (ts ts' : List Ty) (u : Ty) (ks : List Kind)
-    (k : Kind) : Prop where
-  args0 : EncAlike O Ps P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks)
-  sameA : SameTy O Ps P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks)
-  res0 : EncPos O Ps P N R E T0 S (erase u) k
-  sameR : SameTy O Ps P N R E T0 S (erase u) k
-  adm : ∀ vars f f', O.has_type Ps (.Env [] vars) f (.FunctionType ts u) = true → RelE O P N R E T0 S (.fn ks k) f f' →
-    admissible O P (O.lambdas P) (encTy N (erase (.FunctionType ts u))) f' = true →
-      admitted O P (encTy N (erase (.FunctionType ts u))) f' = true
-  fwd : ∀ f, admitted O Ps (erase (.FunctionType ts u)) f = true → ∃ w f', equiv_value f w = true ∧
-    Rel O P N R E T0 S (.fn ks k) w f' ∧
-      admissible O P (O.lambdas P) (encTy N (erase (.FunctionType ts u))) f' = true
-  erased : erase_all ts' = encTys N (erase_all ts)
-  argsWf : ∀ vars vs', O.WFC (.have_types P (.Env [] vars) vs' ts')
-  argsBack : ∀ vars vars' vs', O.have_types P (.Env [] vars') vs' ts' = true →
-    ∃ vs, O.have_types Ps (.Env [] vars) vs ts = true ∧
-      RelA O P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks) (.TupleV vs) (.TupleV vs')
-  asm : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions ∧ erase_all ts = ts
+/-- Whether values are of the types `ts`, in the variables `vars`. -/
+abbrev HaveQ (Q : Program) (ts : List Ty) (vars : List Binding) (vs : List Value) : Question :=
+  .have_types Q (.Env [] vars) vs ts
 
-/-- What the encodings of the functions of the dependent type `ps → u` take, of its parameters `ps'` in the
-encoding: as `FnEnc` does for the types of the parameters without their refinements, and arguments of the
-parameters `ps'` relate to arguments of `ps`. -/
-structure PiEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (ps ps' : List Param) (u : Ty) (ks : List Kind)
-    (k : Kind) : Prop where
-  args0 : EncAlike O Ps P N R E T0 S (.TupleType (erase_params ps)) (.tuple ks)
-  sameA : SameTy O Ps P N R E T0 S (.TupleType (erase_params ps)) (.tuple ks)
-  res0 : EncPos O Ps P N R E T0 S (erase u) k
-  sameR : SameTy O Ps P N R E T0 S (erase u) k
-  adm : ∀ f f', RelE O P N R E T0 S (.fn ks k) f f' →
-    admissible O P (O.lambdas P) (encTy N (erase (.PiType ps u))) f' = true →
-      admitted O P (encTy N (erase (.PiType ps u))) f' = true
-  fwd : ∀ f, admitted O Ps (erase (.PiType ps u)) f = true → ∃ w f', equiv_value f w = true ∧
-    Rel O P N R E T0 S (.fn ks k) w f' ∧
-      admissible O P (O.lambdas P) (encTy N (erase (.PiType ps u))) f' = true
-  erased : erase_params ps' = encTys N (erase_params ps)
-  ids : param_ids ps' = param_ids ps
-  argsWf : ∀ vars vs', O.WFC (.params_have_types P (.Env [] vars) vs' ps')
-  argsBack : ∀ vars vars' vs', O.params_have_types P (.Env [] vars') vs' ps' = true →
-    ∃ vs, O.params_have_types Ps (.Env [] vars) vs ps = true ∧
-      RelA O P N R E T0 S (.TupleType (erase_params ps)) (.tuple ks) (.TupleV vs) (.TupleV vs')
+/-- Whether values are ones of the parameters `ps`, in the variables `vars`. -/
+abbrev ParamsQ (Q : Program) (ps : List Param) (vars : List Binding) (vs : List Value) : Question :=
+  .params_have_types Q (.Env [] vars) vs ps
+
+/-- The arguments of the types `As` without refinements that the questions `qS` of the input ask for and those of the
+types `As'` that `qP` ask for in the encoded program, where the variables `Γ` are in scope: whether arguments of the
+encoding are typed is determined, those that are relate to ones that the input types, and, where bodies may have
+assumptions, functions have to be total and `qS` asks for no more than the types `As`. -/
+structure ArgsEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (Γ : List (Id × Kind)) (As As' : List Ty)
+    (qS qP : List Binding → List Value → Question) (ks : List Kind) : Prop where
+  erased : As' = encTys N As
+  argsWf : ∀ vars vars' vs', VarsRel O P N R E T0 S Γ vars vars' → O.WFC (qP vars' vs')
+  argsBack : ∀ vars vars' vs', VarsRel O P N R E T0 S Γ vars vars' → O.answer (qP vars' vs') = true →
+    ∃ vs, O.answer (qS vars vs) = true ∧
+      RelA O P N R E T0 S (.TupleType As) (.tuple ks) (.TupleV vs) (.TupleV vs')
   asm : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions ∧ ∀ vars vs,
-    O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType (erase_params ps)) = true →
-      O.params_have_types Ps (.Env [] vars) vs ps = true
+    O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType As) = true ↔ O.answer (qS vars vs) = true
 
-/-- The values of the type `T` of the input and those of the type `T'` of the encoded program, where the
-variables `Γ` have values that relate: what relates to a value of `T` and type checks is of `T'`, and each value
-of `T` is equivalent to one that relates to a value of `T'`. -/
-structure RefEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (Γ : List (Id × Kind)) (T T' : Ty) (k : Kind) :
-    Prop where
+/-- What the encodings of the functions of the type `T` take, a type of functions `ts → u` or a dependent one, where
+the variables `Γ` are in scope: `As` are the types of its parameters without their refinements, and `As'` those of the
+encoding. The arguments of the types without refinements correspond, and are the same where their encodings are; the
+results do in one direction; the encoded program admits the encodings of the functions of the type, and each admitted
+function has one; and the arguments that the types ask for by `qS` and `qP` are as `ArgsEnc` says. -/
+structure FnEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (Γ : List (Id × Kind)) (T : Ty) (As As' : List Ty)
+    (qS qP : List Binding → List Value → Question) (u : Ty) (ks : List Kind) (k : Kind) : Prop
+    extends ArgsEnc O Ps P N R E T0 S Γ As As' qS qP ks where
+  shape : erase T = .FunctionType As (erase u)
+  args0 : EncAlike O Ps P N R E T0 S (.TupleType As) (.tuple ks)
+  sameA : SameTy O Ps P N R E T0 S (.TupleType As) (.tuple ks)
+  res0 : EncPos O Ps P N R E T0 S (erase u) k
+  sameR : SameTy O Ps P N R E T0 S (erase u) k
+  adm : ∀ vars f f', O.has_type Ps (.Env [] vars) f T = true → RelE O P N R E T0 S (.fn ks k) f f' →
+    admissible O P (O.lambdas P) (encTy N (erase T)) f' = true → admitted O P (encTy N (erase T)) f' = true
+  fwd : ∀ f, admitted O Ps (erase T) f = true → ∃ w f', equiv_value f w = true ∧
+    Rel O P N R E T0 S (.fn ks k) w f' ∧ admissible O P (O.lambdas P) (encTy N (erase T)) f' = true ∧
+      Tidy O P N T f'
+
+theorem FnEnc.argsErased {Γ : List (Id × Kind)} {T : Ty} {As As' : List Ty}
+    {qS qP : List Binding → List Value → Question} {u : Ty} {ks : List Kind} {k : Kind}
+    (h : FnEnc O Ps P N R E T0 S Γ T As As' qS qP u ks k) : erase_all As = As := by
+  have := erase_erase T
+  rw [h.shape] at this
+  simp only [erase, Ty.FunctionType.injEq] at this
+  exact this.1
+
+/-- The arguments of the types without refinements have arguments of the input that they encode. -/
+theorem FnEnc.backAlike (hO : O.Sound) (hT : O.Answered) {Γ : List (Id × Kind)} {T : Ty} {As As' : List Ty}
+    {qS qP : List Binding → List Value → Question} {u : Ty} {ks : List Kind} {k : Kind}
+    (h : FnEnc O Ps P N R E T0 S Γ T As As' qS qP u ks k) (vars vars' : List Binding) : FnTyping.BackAlike O Ps P
+      (fun vs vs' => RelA O P N R E T0 S (.TupleType As) (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (.Env [] vars) (.Env [] vars') As (encTys N As) := by
+  have h := h.args0 vars vars'
+  rw [encTy] at h
+  refine ⟨fun vs' => hT.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (h.wf (.TupleV vs')), fun vs' hv => ?_⟩
+  obtain ⟨v, hv, hr⟩ := h.back _ ((tupleV_iff hO hT).2 hv)
+  obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
+  exact ⟨vs, (tupleV_iff hO hT).1 hv, hr⟩
+
+/-- The values whose size is below `m`, if any. -/
+def SizeBelow (m : Option Nat) (v : Value) : Prop := ∀ n, m = some n → sizeOf v < n
+
+theorem sizeBelow_none (v : Value) : SizeBelow none v := fun _ h => by cases h
+
+theorem SizeBelow.of_lt {m : Option Nat} {v w : Value} (h : SizeBelow m v) (hs : sizeOf w < sizeOf v) : SizeBelow m w :=
+  fun n e => Nat.lt_trans hs (h n e)
+
+/-- The components of a tuple are below its size. -/
+theorem SizeBelow.cons {m : Option Nat} {v : Value} {vs : List Value} (h : SizeBelow m (.TupleV (v :: vs))) :
+    SizeBelow m v ∧ SizeBelow m (.TupleV vs) :=
+  ⟨h.of_lt (by simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec]; omega),
+    h.of_lt (by simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec]; omega)⟩
+
+/-- The values of the type `T` of the input below the size `m`, if any, and those of the type `T'` of the encoded
+program, where the variables `Γ` have values that relate: each value of `T` is equivalent to one that relates to a value of `T'`, and,
+unless `a`, what relates to a value of `T`, type checks and is tidy is of `T'`. A bag of refined elements also relates
+to trees whose keys of the multiplicity 0 are not refined, which aren't tidy (`Tidy`). -/
+structure RefEncAt (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (m : Option Nat) (a : Bool) (Γ : List (Id × Kind))
+    (T T' : Ty) (k : Kind) : Prop where
   erased : erase T' = encTy N (erase T)
-  pair : ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' → RelA O P N R E T0 S (erase T) k v v' →
-    O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true
-  fwd : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true → ∃ w v', equiv_value v w = true ∧
-    Rel O P N R E T0 S k w v' ∧ ∀ vars', VarsRel O P N R E T0 S Γ vars vars' →
+  pair : a = false → ∀ vars vars' v v', SizeBelow m v → VarsRel O P N R E T0 S Γ vars vars' →
+    RelA O P N R E T0 S (erase T) k v v' → Tidy O P N T v' → O.has_type Ps (.Env [] vars) v T = true →
       O.has_type P (.Env [] vars') v' T' = true
+  fwd : ∀ vars vars0 v, SizeBelow m v → VarsRel O P N R E T0 S Γ vars vars0 → O.has_type Ps (.Env [] vars) v T = true →
+    ∃ w v', equiv_value v w = true ∧ Rel O P N R E T0 S k w v' ∧ ∀ vars', VarsRel O P N R E T0 S Γ vars vars' →
+      O.has_type P (.Env [] vars') v' T' = true
+
+/-- `RefEncAt` of the values of any size. -/
+def RefEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (a : Bool) (Γ : List (Id × Kind)) (T T' : Ty)
+    (k : Kind) : Prop :=
+  RefEncAt O Ps P N R E T0 S none a Γ T T' k
+
+section
+variable {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind}
+
+theorem RefEnc.of (erased : erase T' = encTy N (erase T))
+    (pair : a = false → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
+      RelA O P N R E T0 S (erase T) k v v' → Tidy O P N T v' → O.has_type Ps (.Env [] vars) v T = true →
+        O.has_type P (.Env [] vars') v' T' = true)
+    (fwd : ∀ vars vars0 v, VarsRel O P N R E T0 S Γ vars vars0 → O.has_type Ps (.Env [] vars) v T = true →
+      ∃ w v', equiv_value v w = true ∧ Rel O P N R E T0 S k w v' ∧ ∀ vars', VarsRel O P N R E T0 S Γ vars vars' →
+        O.has_type P (.Env [] vars') v' T' = true) : RefEnc O Ps P N R E T0 S a Γ T T' k :=
+  ⟨erased, fun ha vars vars' v v' _ => pair ha vars vars' v v', fun vars vars0 v _ => fwd vars vars0 v⟩
+
+variable (h : RefEnc O Ps P N R E T0 S a Γ T T' k)
+include h
+
+theorem RefEnc.erased : erase T' = encTy N (erase T) := RefEncAt.erased h
+
+theorem RefEnc.pair (ha : a = false) (vars vars' : List Binding) (v v' : Value)
+    (hΓ : VarsRel O P N R E T0 S Γ vars vars') (hr : RelA O P N R E T0 S (erase T) k v v') (ht : Tidy O P N T v')
+    (hv : O.has_type Ps (.Env [] vars) v T = true) : O.has_type P (.Env [] vars') v' T' = true :=
+  RefEncAt.pair h ha vars vars' v v' (sizeBelow_none v) hΓ hr ht hv
+
+theorem RefEnc.fwd (vars vars0 : List Binding) (v : Value) (hΓ : VarsRel O P N R E T0 S Γ vars vars0)
+    (hv : O.has_type Ps (.Env [] vars) v T = true) : ∃ w v', equiv_value v w = true ∧ Rel O P N R E T0 S k w v' ∧
+      ∀ vars', VarsRel O P N R E T0 S Γ vars vars' → O.has_type P (.Env [] vars') v' T' = true :=
+  RefEncAt.fwd h vars vars0 v (sizeBelow_none v) hΓ hv
+
+/-- What holds of the values of any size holds of those below one. -/
+theorem RefEnc.below (m : Option Nat) : RefEncAt O Ps P N R E T0 S m a Γ T T' k :=
+  ⟨h.erased, fun ha vars vars' v v' _ => h.pair ha vars vars' v v', fun vars vars0 v _ => h.fwd vars vars0 v⟩
+
+end
 
 /-- The typing at a type without refinements is determined alike in any environment of no types. -/
 theorem detC_vars (hO : O.Sound) (hT : O.Answered) {t : Ty} (he : erase t = t) {Q : Program}
@@ -296,35 +414,6 @@ theorem have_of_pht (hO : O.Sound) (hT : O.Answered) {Q : Program} :
     have d2 := have_of_pht hO hT ps (.Binding x v :: vars) vars0 vs he.2 (by classical exact of_decide_eq_true hd.2)
     exact hT.step fun qa hqa => by simp only [Oracle.rhsWith, param_types, hqa.2 _ _ d1, hqa.2 _ _ d2, Bool.and_self]
 
-/-- The functions of a dependent type whose parameters have no refinements have encodings as those of the
-type of functions of the types of the parameters do, where the encoded program admits the encodings. -/
-theorem piEnc_of_fnEnc (hO : O.Sound) (hT : O.Answered) {ps ps' : List Param} {u : Ty} {ks : List Kind}
-    {k : Kind} (h : FnEnc O Ps P N R E T0 S (param_types ps) (param_types ps') u ks k)
-    (hadm : ∀ f f', RelE O P N R E T0 S (.fn ks k) f f' →
-      admissible O P (O.lambdas P) (encTy N (erase (.PiType ps u))) f' = true →
-        admitted O P (encTy N (erase (.PiType ps u))) f' = true)
-    (he : erase_params ps = param_types ps) (he' : erase_params ps' = param_types ps')
-    (hids : param_ids ps' = param_ids ps) : PiEnc O Ps P N R E T0 S ps ps' u ks k := by
-  have ets : erase_all (param_types ps) = erase_params ps := by rw [← he, erase_all_erase_params]
-  have ets' : erase_all (param_types ps') = erase_params ps' := by rw [← he', erase_all_erase_params]
-  have eT : erase (.PiType ps u) = erase (.FunctionType (param_types ps) u) := by simp only [erase, ets]
-  have hA := h.args0
-  have hS := h.sameA
-  rw [ets] at hA hS
-  refine ⟨hA, hS, h.res0, h.sameR, hadm, by rw [eT]; exact h.fwd,
-    by rw [← ets, ← ets']; exact h.erased, hids, fun vars vs' => ?_, fun vars vars' vs' hv => ?_,
-    h.asm.imp id fun ⟨hft, _⟩ => ⟨hft, fun vars vs tv => ?_⟩⟩
-  · obtain ⟨β, d⟩ := h.argsWf vars vs'
-    exact ⟨β, pht_of_have hO hT ps' vars vars vs' β he' d⟩
-  · have hv' : O.have_types P (.Env [] vars') vs' (param_types ps') = true :=
-      hT.detC _ _ (have_of_pht hO hT ps' vars' vars' vs' he' (hT.det hO (q := .params_have_types ..) hv))
-    obtain ⟨vs, hvs, hr⟩ := h.argsBack vars vars' vs' hv'
-    refine ⟨vs, hT.detC _ _ (pht_of_have hO hT ps vars vars vs true he (hT.det hO (q := .have_types ..) hvs)), ?_⟩
-    rwa [ets] at hr
-  · rw [he] at tv
-    exact hT.detC _ _ (pht_of_have hO hT ps vars [] vs true he
-      (hT.det hO (q := .have_types ..) ((tupleV_iff hO hT).1 tv)))
-
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
@@ -337,39 +426,33 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
 include hB hR hK hSo hF htot hFt hs ha
 
 /-- The functions of a type with refinements have encodings where its results do. -/
-theorem fn_refEnc {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : List Kind} {k : Kind}
-    (h : FnEnc O Ps P N R E T0 S ts ts' u ks k) (hu : RefEnc O Ps P N R E T0 S Γ u u' k) :
-    RefEnc O Ps P N R E T0 S Γ (.FunctionType ts u) (.FunctionType ts' u') (.fn ks k) := by
+theorem fn_refEnc {a : Bool} {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : List Kind} {k : Kind}
+    (h : FnEnc O Ps P N R E T0 S Γ (.FunctionType ts u) (erase_all ts) (erase_all ts') (HaveQ Ps ts) (HaveQ P ts')
+      u ks k)
+    (hu : RefEnc O Ps P N R E T0 S false Γ u u' k) :
+    RefEnc O Ps P N R E T0 S a Γ (.FunctionType ts u) (.FunctionType ts' u') (.fn ks k) := by
   have hO := hB.sound
   have hT := hB.typing
   have ee : erase (.FunctionType ts u) = .FunctionType (erase_all ts) (erase u) := by simp only [erase]
   have e0 : erase (.FunctionType ts' u') = encTy N (erase (.FunctionType ts u)) := by
     rw [ee, encTy]; simp only [erase, h.erased, hu.erased]
   have pair : ∀ vars vars' f f', VarsRel O P N R E T0 S Γ vars vars' →
-      RelA O P N R E T0 S (erase (.FunctionType ts u)) (.fn ks k) f f' →
+      RelA O P N R E T0 S (erase (.FunctionType ts u)) (.fn ks k) f f' → Tidy O P N (.FunctionType ts u) f' →
       O.has_type Ps (.Env [] vars) f (.FunctionType ts u) = true →
         O.has_type P (.Env [] vars') f' (.FunctionType ts' u') = true := by
-    intro vars vars' f f' hΓ hr hf
+    intro vars vars' f f' hΓ hr htf hf
     obtain ⟨hps, hfn, hterm, hcg, -⟩ := fn_parts hO hT hf
     rw [ee] at hr
-    have args0 : FnTyping.BackAlike O Ps P
-        (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (.Env [] vars) (.Env [] vars') (erase_all ts) (encTys N (erase_all ts)) := by
-      have h := h.args0 vars vars'
-      rw [encTy] at h
-      refine ⟨fun vs' => hT.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (h.wf (.TupleV vs')),
-        fun vs' hv => ?_⟩
-      obtain ⟨v, hv, hr⟩ := h.back _ ((tupleV_iff hO hT).2 hv)
-      obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
-      exact ⟨vs, (tupleV_iff hO hT).1 hv, hr⟩
     have hF' : FnTyping.FnTys O Ps P
         (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (RelA O P N R E T0 S (erase u) k) (.Env [] vars) (.Env [] vars') ts ts' u u' := by
-      refine ⟨?_, ?_, ⟨h.argsWf vars', fun vs' hv => h.argsBack vars vars' vs' hv⟩, ⟨fun v v' => hu.pair vars vars' v v' hΓ⟩⟩
+        (fun r r' => RelA O P N R E T0 S (erase u) k r r' ∧ Tidy O P N u r') (.Env [] vars) (.Env [] vars')
+        ts ts' u u' := by
+      refine ⟨?_, ?_, ⟨fun vs' => h.argsWf vars vars' vs' hΓ, fun vs' hv => h.argsBack vars vars' vs' hΓ hv⟩,
+        ⟨fun v v' hr => hu.pair rfl vars vars' v v' hΓ hr.1 hr.2⟩⟩
       · simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO, h.erased]
-        exact args0
+        exact h.backAlike hO hT vars vars'
       · simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hu.erased]
-        exact ⟨h.res0.pair vars vars'⟩
+        exact ⟨fun v v' hr => h.res0.pair vars vars' v v' hr.1⟩
     -- the function of the input at arguments without their refinements
     have hets : erase_all (erase_all ts) = erase_all ts := erase_all_erase_all ts
     have res : ∀ vs n x, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) = true →
@@ -381,9 +464,9 @@ theorem fn_refEnc {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : 
       rw [has_type_vars hO hT (erase_erase u) Ps [] vars]
       simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO] using this
     have cg := congr_fwd_of hB hSo hF htot hR (eqs_of_notBoth (h.asm.imp id And.left)) hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
-      (h.asm.imp id fun ⟨hft, he⟩ vs tv => terminates_at hO hT hft hterm (by
-        rw [has_type_vars hO hT (by simp only [erase, he]) Ps vars [], ← he]; exact tv))
-    refine hT.detC _ _ (FnTyping.fn_typed hO hT hs hF' (apply_alike_ad hR hK ha hr) ?_ cg ?_ hf)
+      (h.asm.imp id fun ⟨hft, he⟩ vs tv => terminates_at hO hT hft hterm
+        ((tupleV_iff hO hT).2 ((he vars vs).1 tv)))
+    refine hT.detC _ _ (FnTyping.fn_typed hO hT hs hF' ((apply_alike_ad hR hK ha hr).tidy htf.results) ?_ cg ?_ hf)
     · obtain ⟨g', hg, hE⟩ := hr.1
       refine paramsAre_ev hO hE ?_
       obtain ⟨ps, b, tys, vs, ps', b', tys', vs', rfl, rfl, het, -⟩ := rel_fn_inv hO hg
@@ -392,18 +475,19 @@ theorem fn_refEnc {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : 
     · simp only [env_types, Inox.Bridge.resolve_empty hO]
       rw [admitted_erase (u := encTy N (erase (.FunctionType ts u))) (by rw [← e0, erase_erase])]
       exact h.adm vars f f' hf hr.1 (by rw [ee]; exact hr.2)
-  refine ⟨e0, pair, fun vars f hf => ?_⟩
+  refine .of e0 (fun _ => pair) fun vars _ f _ hf => ?_
   obtain ⟨-, -, -, -, had⟩ := fn_parts hO hT hf
-  obtain ⟨w, f', q, hr, hc⟩ := h.fwd f (by rwa [admitted_erase (u := .FunctionType ts u) (erase_erase _)])
-  exact ⟨w, f', q, hr, fun vars' hΓ => pair vars vars' w f' hΓ ⟨hr.toE, hc⟩
+  obtain ⟨w, f', q, hr, hc, htf⟩ := h.fwd f (by rwa [admitted_erase (u := .FunctionType ts u) (erase_erase _)])
+  exact ⟨w, f', q, hr, fun vars' hΓ => pair vars vars' w f' hΓ ⟨hr.toE, hc⟩ htf
     (by rw [← has_type_ev hT q]; exact hf)⟩
 
 /-- The functions of a dependent type with refinements have encodings where its results do, in the
 environments that bind the parameters to arguments that relate. -/
-theorem pi_refEnc {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks : List Kind} {k : Kind}
-    (h : PiEnc O Ps P N R E T0 S ps ps' u ks k)
-    (hu : RefEnc O Ps P N R E T0 S ((param_ids ps).zip ks ++ Γ) u u' k) :
-    RefEnc O Ps P N R E T0 S Γ (.PiType ps u) (.PiType ps' u') (.fn ks k) := by
+theorem pi_refEnc {a : Bool} {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks : List Kind} {k : Kind}
+    (h : FnEnc O Ps P N R E T0 S Γ (.PiType ps u) (erase_params ps) (erase_params ps') (ParamsQ Ps ps)
+      (ParamsQ P ps') u ks k) (hids : param_ids ps' = param_ids ps)
+    (hu : RefEnc O Ps P N R E T0 S false ((param_ids ps).zip ks ++ Γ) u u' k) :
+    RefEnc O Ps P N R E T0 S a Γ (.PiType ps u) (.PiType ps' u') (.fn ks k) := by
   have hO := hB.sound
   have hT := hB.typing
   have ee : erase (.PiType ps u) = .FunctionType (erase_params ps) (erase u) := by simp only [erase]
@@ -411,35 +495,26 @@ theorem pi_refEnc {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks
   have e0 : erase (.PiType ps' u') = encTy N (erase (.PiType ps u)) := by
     rw [ee, encTy]; simp only [erase, h.erased, hu.erased]
   have pair : ∀ vars vars' f f', VarsRel O P N R E T0 S Γ vars vars' →
-      RelA O P N R E T0 S (erase (.PiType ps u)) (.fn ks k) f f' →
+      RelA O P N R E T0 S (erase (.PiType ps u)) (.fn ks k) f f' → Tidy O P N (.PiType ps u) f' →
       O.has_type Ps (.Env [] vars) f (.PiType ps u) = true →
         O.has_type P (.Env [] vars') f' (.PiType ps' u') = true := by
-    intro vars vars' f f' hΓ hr hf
+    intro vars vars' f f' hΓ hr htf hf
     obtain ⟨hps, hfn, hterm, hcg, -⟩ := FnTyping.pi_parts hO hT hf
     rw [ee] at hr
-    have args0 : FnTyping.BackAlike O Ps P
-        (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_params ps)) (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (.Env [] vars) (.Env [] vars') (erase_params ps) (encTys N (erase_params ps)) := by
-      have h := h.args0 vars vars'
-      rw [encTy] at h
-      refine ⟨fun vs' => hT.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (h.wf (.TupleV vs')),
-        fun vs' hv => ?_⟩
-      obtain ⟨v, hv, hr⟩ := h.back _ ((tupleV_iff hO hT).2 hv)
-      obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
-      exact ⟨vs, (tupleV_iff hO hT).1 hv, hr⟩
     have hF' : FnTyping.PiTys O Ps P
         (fun vs vs' => RelA O P N R E T0 S (.TupleType (erase_params ps)) (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (RelA O P N R E T0 S (erase u) k) (.Env [] vars) (.Env [] vars') ps ps' u u' := by
-      refine ⟨?_, ?_, h.argsWf vars', fun vs' hv => h.argsBack vars vars' vs' hv, ?_⟩
+        (fun r r' => RelA O P N R E T0 S (erase u) k r r' ∧ Tidy O P N u r') (.Env [] vars) (.Env [] vars')
+        ps ps' u u' := by
+      refine ⟨?_, ?_, fun vs' => h.argsWf vars vars' vs' hΓ, fun vs' hv => h.argsBack vars vars' vs' hΓ hv, ?_⟩
       · simp only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO, h.erased]
-        exact args0
+        exact h.backAlike hO hT vars vars'
       · simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hu.erased]
-        exact ⟨h.res0.pair vars vars'⟩
+        exact ⟨fun v v' hr => h.res0.pair vars vars' v v' hr.1⟩
       · intro vs vs' r r' bs' hra hrr hb
-        rw [h.ids] at hb
+        rw [hids] at hb
         obtain ⟨ws, hw, hq⟩ := relE_tuple hra.1
         obtain ⟨bs, hbs, hV⟩ := varsRel_bind hΓ hw hq hb
-        exact ⟨bs, hbs, fun ht => hu.pair _ _ r r' hV hrr ht⟩
+        exact ⟨bs, hbs, fun ht => hu.pair rfl _ _ r r' hV hrr.1 hrr.2 ht⟩
     -- the function of the input at arguments without their refinements
     have res : ∀ vs n x, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType (erase_params ps)) = true →
         apply_with O O.answer Ps true n f vs = .Ok x → O.has_type Ps (.Env [] []) x (erase u) = true := by
@@ -452,8 +527,9 @@ theorem pi_refEnc {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks
       rw [has_type_vars hO hT (erase_erase u) Ps [] vars]
       simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO] using this
     have cg := congr_fwd_of hB hSo hF htot hR (eqs_of_notBoth (h.asm.imp id And.left)) hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
-      (h.asm.imp id fun ⟨hft, himp⟩ vs tv => pi_terminates_at hO hT hft hterm (himp vars vs tv))
-    refine hT.detC _ _ (FnTyping.pi_fn_typed hO hT hs hF' (apply_alike_ad hR hK ha hr) ?_ cg ?_ hf)
+      (h.asm.imp id fun ⟨hft, himp⟩ vs tv => pi_terminates_at hO hT hft hterm ((himp vars vs).1 tv))
+    refine hT.detC _ _ (FnTyping.pi_fn_typed hO hT hs hF' ((apply_alike_ad hR hK ha hr).tidy htf.pi_results) ?_
+      cg ?_ hf)
     · obtain ⟨g', hg, hE⟩ := hr.1
       refine paramsAre_ev hO hE ?_
       obtain ⟨ps0, b, tys, vs, ps1, b', tys', vs', rfl, rfl, het, -⟩ := rel_fn_inv hO hg
@@ -462,75 +538,41 @@ theorem pi_refEnc {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks
       rw [het, hps, h.erased]
     · simp only [env_types, Inox.Bridge.resolve_empty hO]
       rw [admitted_erase (u := encTy N (erase (.PiType ps u))) (by rw [← e0, erase_erase])]
-      exact h.adm f f' hr.1 (by rw [ee]; exact hr.2)
-  refine ⟨e0, pair, fun vars f hf => ?_⟩
+      exact h.adm vars f f' hf hr.1 (by rw [ee]; exact hr.2)
+  refine .of e0 (fun _ => pair) fun vars _ f _ hf => ?_
   obtain ⟨-, -, -, -, had⟩ := FnTyping.pi_parts hO hT hf
-  obtain ⟨w, f', q, hr, hc⟩ := h.fwd f (by rwa [admitted_erase (u := .PiType ps u) (erase_erase _)])
-  exact ⟨w, f', q, hr, fun vars' hΓ => pair vars vars' w f' hΓ ⟨hr.toE, hc⟩
+  obtain ⟨w, f', q, hr, hc, htf⟩ := h.fwd f (by rwa [admitted_erase (u := .PiType ps u) (erase_erase _)])
+  exact ⟨w, f', q, hr, fun vars' hΓ => pair vars vars' w f' hΓ ⟨hr.toE, hc⟩ htf
     (by rw [← has_type_ev hT q]; exact hf)⟩
 
-/-- **The values of the types of `RefTy` have encodings**, of what the encoder makes of the type, where the
-variables in scope have values that relate. -/
-theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
-    {fn : List Ty → List Ty → Ty → List Kind → Kind → Prop}
-    {pi : List Param → List Param → Ty → List Kind → Kind → Prop}
-    (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
-    (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
-      Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
-        O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
-    (hfn : ∀ ts ts' u ks k, fn ts ts' u ks k → FnEnc O Ps P N R E T0 S ts ts' u ks k)
-    (hpi : ∀ ps ps' u ks k, pi ps ps' u ks k → PiEnc O Ps P N R E T0 S ps ps' u ks k)
-    {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi Γ T T' k) :
-    RefEnc O Ps P N R E T0 S Γ T T' k := by
+end
+
+/-- **A value of the encoding of a function at arguments that type check without refinements comes from the function**:
+the arguments relate to those of the input, at which the function has a value that relates to that one, where bodies have
+no assumptions. -/
+theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects) {plain : Ty → Prop}
+    (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S) (htot : S.totalFns = true) (hA : S.asms = false)
+    (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    {f f' : Value} (hf : RelA O P N R E T0 S (.FunctionType ts u) (.fn ks k) f f')
+    (hal : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {vs' : List Value}
+    (tv : O.have_types P (.Env [] []) vs' (encTys N ts) = true) {n : Int} {r' : Value}
+    (e : apply O P true n f' vs' = .Ok r') :
+    ∃ vs m r, O.have_types Ps (.Env [] []) vs ts = true ∧ RelE O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
+      apply O Ps true m f vs = .Ok r ∧ RelA O P N R E T0 S u k r r' := by
   have hO := hB.sound
   have hT := hB.typing
-  induction h with
-  | @base Γ t k h =>
-    obtain ⟨e, h⟩ := hpos t k h
-    refine ⟨by rw [erase_enc], fun vars vars' v v' _ hr hv => h.pair vars vars' v v' (by rwa [e] at hr) hv,
-      fun vars v hv => ?_⟩
-    rw [has_type_vars hO hT e Ps vars []] at hv
-    obtain ⟨w, v', q, t1, hr⟩ := h.below hT _ v (Nat.lt_succ_self _) hv
-    exact ⟨w, v', q, hr, fun vars' _ => by
-      rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []]; exact t1⟩
-  | @refine Γ t t' k x p p' _ hp ih =>
-    refine ⟨by simpa only [erase] using ih.erased, fun vars vars' v v' hΓ hr hv => ?_, fun vars v hv => ?_⟩
-    · obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hv
-      have t1 := ih.pair vars vars' v v' hΓ (by simpa only [erase] using hr) h1
-      obtain ⟨⟨w', hw, hE⟩, -⟩ := hr
-      rw [← has_type_ev hT hE] at t1 ⊢
-      exact (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨t1, hpred _ _ _ _ _ hp vars vars' v w' hΓ hw h2⟩
-    · obtain ⟨w, v', q, hr, t1⟩ := ih.fwd vars v ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1
-      rw [has_type_ev hT q] at hv
-      exact ⟨w, v', q, hr, fun vars' hΓ => (refine_iff hO hT _ _ _ _ _ _ _).2
-        ⟨t1 vars' hΓ, hpred _ _ _ _ _ hp vars vars' w v' hΓ hr ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).2⟩⟩
-  | fn hf _ ih => exact fn_refEnc hB hR hK hSo hF htot hFt hs ha (hfn _ _ _ _ _ hf) ih
-  | pi hf _ ih => exact pi_refEnc hB hR hK hSo hF htot hFt hs ha (hpi _ _ _ _ _ hf) ih
-  | @tupleCons Γ t t' ts ts' k ks _ _ ih ihr =>
-    have er := ihr.erased
-    simp only [erase, encTy, Ty.TupleType.injEq] at er
-    refine ⟨by simp only [erase, erase_all, encTy, encTys, ih.erased, er], fun vars vars' v v' hΓ hr hv => ?_,
-      fun vars v hv => ?_⟩
-    · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
-      obtain ⟨⟨w1, hw, hE⟩, hc⟩ := hr
-      rw [← has_type_ev hT hE]
-      rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
-      cases hw with
-      | tupleCons r1 r2 =>
-        simp only [erase, erase_all, encTy, encTys] at hc
-        have c := admissible_cons hc
-        exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih.pair vars vars' _ _ hΓ ⟨r1.toE, c.1⟩ h1,
-          ihr.pair vars vars' _ _ hΓ ⟨r2.toE, by simpa only [erase, encTy] using c.2⟩ h2⟩
-    · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
-      obtain ⟨w1, v1, q1, r1, t1⟩ := ih.fwd vars a h1
-      obtain ⟨W, w1', q2, r2, t2⟩ := ihr.fwd vars _ h2
-      obtain ⟨ws, vs', rfl, rfl⟩ := rel_tuple_inv r2 rfl
-      obtain ⟨_, e, q2⟩ := (Inox.Equivalent.eqv_iff _ _).1 q2
-      cases e
-      exact ⟨.TupleV (w1 :: ws), _, Inox.Equivalent.ev_tuple
-        (show equiv_values (a :: as) (w1 :: ws) = true by simp [q1, q2]), .tupleCons r1 r2,
-        fun vars' hΓ => (tuple_cons_iff hO hT).2 ⟨_, _, rfl, t1 vars' hΓ, t2 vars' hΓ⟩⟩
-
-end
+  obtain ⟨v, hv, hr⟩ := (hal [] []).back _ (by rw [encTy]; exact (tupleV_iff hO hT).2 tv)
+  obtain ⟨vs, _, rfl, -⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
+  obtain ⟨g', hg, hge⟩ := hf.1
+  obtain ⟨ws', hw, hwe⟩ := relE_tuple hr.1
+  rw [← apply_with_answer'] at e
+  obtain ⟨m, r, e1⟩ := apply_backE hB hSo hF htot hR hg hge hw hwe hT.consistentC (.inl hA) e
+  obtain ⟨m', x', x2, hx, hxe, e2⟩ := apply_fwdE hB hSo hF htot hR (fun h _ => by simp [hA] at h) hFt hg hge hw hwe hT.consistentC e1
+  have e3 := e2 (max m' n) (Int.le_max_left _ _)
+  have e4 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right m' n) _ _).ok e
+  rw [e3] at e4
+  cases e4
+  refine ⟨vs, m, r, (tupleV_iff hO hT).1 hv, hr.1, by rw [← apply_with_answer']; exact e1, ⟨x', hx, hxe⟩, ?_⟩
+  exact hK.apply _ _ _ _ (by have := hf.2; rwa [encTy] at this) (by have := hr.2; rwa [encTy] at this) _ hT.consistentC _ _ e
 
 end Inox.Encoded

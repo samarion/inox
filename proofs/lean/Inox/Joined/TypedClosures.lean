@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamTR
-import Inox.Joined.Stored
+module
+
+public import Inox.Joined.GTMono
+public import Inox.Joined.Stored
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values of type-checked closures
@@ -32,6 +46,36 @@ theorem ibVarTy_map_erase (x : Id) : ∀ Γ : List (Id × Ty),
     · rfl
     · exact ibVarTy_map_erase x Γ
 
+/-- The types that the type bindings `tys` bind are declared. -/
+def TysDecl (P : Program) (tys : List TypeBinding) : Prop :=
+  ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
+    declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true
+
+/-- What evaluation keeps of the typing substitution `σ` and the type bindings `tys`: without
+type parameters there are no bindings, and the bound types are declared. -/
+def TysOk (P : Program) (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
+  (σ = [] → tys = []) ∧ TysDecl P tys
+
+theorem tysDecl_nil {P : Program} : TysDecl P [] := fun _ _ _ h => by cases h
+
+theorem tysOk_nil {P : Program} {σ : List (Id × Ty)} : TysOk P σ [] :=
+  ⟨fun _ => rfl, tysDecl_nil⟩
+
+/-- The free variables of `e` that `Γ` types are at declared types. -/
+def CtxDecl (ss : List ADTSort) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
+  ∀ x T, ibVarTy Γ x = some T → occurs_free x e = true → declared_type ss (erase T) = true
+
+theorem ctxDecl_of_mem {ss : List ADTSort} {e : Expr} : ∀ {Γ : List (Id × Ty)},
+    (∀ p ∈ Γ, occurs_free p.1 e = true → declared_type ss (erase p.2) = true) → CtxDecl ss Γ e
+  | [], _ => fun x T hx _ => by simp [ibVarTy] at hx
+  | (y, U) :: Γ, h => fun x T hx hf => by
+    simp only [ibVarTy] at hx
+    split at hx
+    · rename_i hxy
+      subst hxy; cases hx
+      exact h _ List.mem_cons_self hf
+    · exact ctxDecl_of_mem (fun p hp => h p (List.mem_cons_of_mem _ hp)) x T hx hf
+
 /-- What is asked of the data values, sets, bags, maps and closures in values of type-checked closures,
 at their types, beyond that they are of these types. -/
 abbrev Ask := Ty → Value → Prop
@@ -39,10 +83,12 @@ abbrev Ask := Ty → Value → Prop
 /-- Nothing beyond the types, whatever the oracle. -/
 @[reducible] def Ask.none (_O : Oracle) : Ask := fun _ _ => True
 
-/-- What `semantics.md` asks: that it admits each closure, that sets, bags and the keys of maps are of
-distinct elements, and that bags have positive counts of elements of types with an equality. -/
+/-- What `semantics.md` asks of the parts of values: that each closure is admissible (of the lambdas
+that the oracle lists, or pure), that sets, bags and the keys of maps are of distinct elements, and
+that bags have positive counts of elements of types with an equality. Where the oracle admits each
+closure, the closures are those that the semantics admits (`admitted_of_typingWF`). -/
 def Ask.admitted (O : Oracle) (P : Program) : Ask
-  | .FunctionType Ts U, v => Inox.Semantics.admitted O P (.FunctionType Ts U) v = true
+  | .FunctionType Ts U, v => admissible O P (O.lambdas P) (.FunctionType Ts U) v = true
   | .SetType _, .SetV _ xs => ∃ n, distinct_values O P n xs = .Ok true
   | .BagType T, .BagV _ xs => eqTy (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase T) = true ∧
       (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k) ∧ ∃ n, distinct_values O P n (bag_elems xs) = .Ok true
@@ -86,6 +132,7 @@ inductive TCVA (A : Ask) (P : Program) : Ty → Value → Prop where
       (hbd : CtxBound Γ vs (.Lambda ps b))
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
       (hag : TyAgree σ tys)
+      (hdecl : (∀ T v, A T v) ∨ CtxDecl (pSs P) Γ (.Lambda ps b))
       [hA : Asked (A (.FunctionType
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs)))] :
@@ -151,8 +198,10 @@ theorem tcva_mono (hA : ∀ T v, A T v → A' T v) :
   | _, _, .bag (hA := h1) h ht => .bag (hA := ⟨hA _ _ h1.out⟩) (tcvba_mono hA h) ht
   | _, _, .map (hA := h1) h hd hok => .map (hA := ⟨hA _ _ h1.out⟩) (tcvma_mono hA h) (tcva_mono hA hd) hok
   | _, _, .refine h => .refine (tcva_mono hA h)
-  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag => .clo (hA := ⟨hA _ _ (‹Asked (A _ _)›).out⟩) GT hGT σ Γ hb' hbd
+  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag hdecl =>
+    .clo (hA := ⟨hA _ _ (‹Asked (A _ _)›).out⟩) GT hGT σ Γ hb' hbd
       (fun x T a hx ha => tcva_mono hA (hval x T a hx ha)) hag
+      (hdecl.imp_left fun h T v => hA T v (h T v))
 theorem tcvla_mono (hA : ∀ T v, A T v → A' T v) :
     ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → TCVLA A' P Ts xs
   | _, _, .nil => .nil
@@ -242,15 +291,38 @@ inductive LamIn (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (
 
 /-- The semantics admits the closures that the evaluation of `e` makes itself, in environments of
 the context `Γ` and the type environments of `σ`, where they capture values of type-checked
-closures. -/
+closures. Unless nothing is asked, the captured variables are also at declared types. -/
 def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
-    ∀ tys vs, TyAgree σ tys → CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
+    ∀ tys vs, TyAgree σ tys → TysOk P σ tys → CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
+      ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
       A (.FunctionType
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs))
+
+/-- `LamsOk` in the body of a closure of the context `Γ0`, the type bindings `tys` and the
+environment `vs0`: of the closures that the evaluation of `e` makes with these type bindings, in
+environments that agree with `vs0` on the variables that the body doesn't bind. -/
+def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+    (σ Γ0 : List (Id × Ty)) (tys : List TypeBinding) (vs0 : List Binding) (Γ : List (Id × Ty))
+    (e : Expr) : Prop :=
+  ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
+    TyAgree σ tys → ∀ vs, CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
+      RootAt Γ0 vs0 Δ vs (.Lambda ps b) →
+      ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
+      A (.FunctionType
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+        (.ClosureV ps b (.Env tys vs))
+
+theorem LamsOk.root {A : Ask} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
+    (h : LamsOk A P GT σ Γ e) (hT : (∀ T v, A T v) ∨ TysOk P σ tys) :
+    LamsAt A P GT σ Γ0 tys vs0 Γ e :=
+  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => ⟨.inl hall, hall _ _⟩)
+    fun hT => h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- The typed relation lets closures be related by their bodies and environments, and its leaf
 relation asks nothing that `TCVA A` doesn't give. -/
@@ -258,24 +330,36 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   syn : ∀ L, l = some L → L.syn
   asks : ∀ {T v}, TCVA A P T v → leafAsks l T v
   parts : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
-    LamsOk A P GT σ Γ e →
-      partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true
+    LamsOk A P GT σ Γ e → ∀ r : Root, ((∀ T v, A T v) ∨ TysOk P σ r.tys) →
+      partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
-    {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty}, GTOk P GT →
+    {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} {U : Ty}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
-    CtxBound Γ vs (.Lambda ps b) →
-    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a) →
+    CtxBound Γ vs1 (.Lambda ps b) → CtxBound Γ vs2 (.Lambda ps b) →
+    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCVA A P (erase T) a) →
+    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → TCVA A P (erase T) a) →
     TyAgree σ tys →
     A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
-      (.ClosureV ps b (.Env tys vs)) →
-    partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
+      (.ClosureV ps b (.Env tys vs1)) →
+    A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      (.ClosureV ps b (.Env tys vs2)) →
+    partsOk (leafParts l GT σ ⟨Γ, tys, vs1, vs2⟩) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true
+  /-- a closure that `A` asks for has a typing substitution, at the same types up to erasure, at
+  which the leaf relation takes its type bindings -/
+  tys : ∀ {σ : List (Id × Ty)} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vs : List Binding} {U : Ty}, TyAgree σ tys →
+    A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      (.ClosureV ps b (.Env tys vs)) →
+    ∃ σ', SubstAgree σ σ' ∧ TyAgree σ' tys ∧ leafTys l σ' tys
+  tysOk : ∀ {σ : List (Id × Ty)} {tys : List TypeBinding}, TysOk P σ tys → leafTys l σ tys
 
 instance {A : Ask} {P : Program} : Takes A P none :=
   ⟨fun _ h => (by cases h), fun _ => leafAsks_none,
-    fun _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ => by
-    rw [leafParts_none]; exact partsOk_all _ _⟩
+    fun _ _ _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ _ _ _ => by
+    rw [leafParts_none]; exact partsOk_all _ _,
+    fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none⟩
 
 section
 mutual
@@ -292,12 +376,23 @@ theorem tcv_tr [hl : Takes A P l] : ∀ {T : Ty} {v : Value}, TCVA A P T v → T
   | _, _, .bag (hA := _) h ht => .bag (hsd := ⟨fun _ _ => ht⟩) (tcvb_tr h)
   | _, _, .map (hA := _) h hd hok => .map (tcvm_tr h) (tcv_tr hd) ⟨hok.1, hok.1, hok.2⟩
   | _, _, .refine h => .refine (tcv_tr h)
-  | _, _, .clo (hA := _) GT hGT σ Γ hb hbd hval hag => .clo (hsd := ⟨fun L h => ⟨hl.syn L h, ⟨hbd, hbd⟩,
+  | _, _, .clo (hA := _) GT hGT σ Γ (U := U) hb hbd hval hag hdecl => by
+    rename_i ps b tys vs hA
+    have hc : TCVA A P _ (.ClosureV ps b (.Env tys vs)) := .clo GT hGT σ Γ hb hbd hval hag hdecl
+    obtain ⟨σ', hs, hag', htys⟩ := hl.tys (U := U) hag hA.out
+    have hA' := hA.out
+    have he := hs.all (param_types ps)
+    have hb' : tcE (pCs P) (pSs P) GT σ' ((param_ids ps).zip
+        (erase_all ((param_types ps).map (esubst fun x => σ'.lookup x))) ++ Γ) b = some U := by
+      rw [he]
+      exact tcE_mono_of (instAgree_refl GT) hs b (ctxAgree_refl _) U hb
+    rw [← he] at hc hA' ⊢
+    exact .clo (hsd := ⟨fun L h => ⟨hl.syn L h, ⟨hbd, hbd⟩,
       ⟨fun x T a hx ha => hl.asks (hval x T a hx ha), fun x T a hx ha => hl.asks (hval x T a hx ha)⟩,
-      ⟨hl.asks (.clo GT hGT σ Γ hb hbd hval hag), hl.asks (.clo GT hGT σ Γ hb hbd hval hag)⟩,
-      hl.body hGT hb hbd hval hag Asked.out⟩⟩) GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
+      ⟨hl.asks hc, hl.asks hc⟩, hl.body hGT hb' hbd hbd hval hval hag' hA' hA', htys⟩⟩) GT hGT σ' Γ hb'
+      (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
-      (fun _ _ _ h => h) hag
+      (fun _ _ _ h => h) hag'
 theorem tcvl_tr [hl : Takes A P l] : ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → TRLq Ws P l Ts xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcvl_tr t)

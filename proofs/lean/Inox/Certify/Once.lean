@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.Check
+module
+
+public import Inox.Certify.Check
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # `certifyWhy`, parsing the certificate once
@@ -61,7 +75,7 @@ def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
-      bagsWhy certificate checked r R0
+      bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
   | .error _ => none
 
 theorem termsWhyC_eq (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) :

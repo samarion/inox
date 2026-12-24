@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CollPos
+module
+
+public import Inox.CollPos
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the function values of the variables of the input
@@ -321,25 +327,27 @@ the values of types of `FnsTy` are of `F`. The encoded program may admit more fu
 those of the input at the types `G`, and no more than these at the types `X`: the functions that a function
 takes are to have counterparts in the input. -/
 inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (F : Kind → Prop)
-    (X G : Ty → Kind → Prop) (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
-  | base {t : Ty} {k : Kind} (h : FnsTy S N Te ok X t k) (hF : F k) : PosTy S N Te ok F X G D t k
-  | sort {s : Id} {args : List Ty} {k : Kind} (h : D s args k) : PosTy S N Te ok F X G D (.ADTType s args) k
+    (X : Ty → Kind → Prop) (Y : Id → List Ty → Kind → Prop) (G : Ty → Kind → Prop)
+    (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
+  | base {t : Ty} {k : Kind} (h : FnsTy S N Te ok X Y t k) (hF : F k) : PosTy S N Te ok F X Y G D t k
+  | sort {s : Id} {args : List Ty} {k : Kind} (h : D s args k) : PosTy S N Te ok F X Y G D (.ADTType s args) k
   | fn {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hg : G (.FunctionType ts u) (.fn ks k))
-      (hts : FnsTy S N Te ok X (.TupleType ts) (.tuple ks)) (hF : F (.tuple ks))
-      (hu : PosTy S N Te ok F X G D u k) : PosTy S N Te ok F X G D (.FunctionType ts u) (.fn ks k)
-  | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : PosTy S N Te ok F X G D t k)
-      (hr : PosTy S N Te ok F X G D (.TupleType ts) (.tuple ks)) :
-      PosTy S N Te ok F X G D (.TupleType (t :: ts)) (.tuple (k :: ks))
-  | set {t : Ty} {k : Kind} (hk : PosTy S N Te ok F X G D t k) (hn : noBag N t = true) :
-      PosTy S N Te ok F X G D (.SetType t) (.set k)
-  | map {t u : Ty} {kk kv : Kind} (hk : PosTy S N Te ok F X G D t kk) (hv : PosTy S N Te ok F X G D u kv)
+      (hts : FnsTy S N Te ok X Y (.TupleType ts) (.tuple ks)) (hF : F (.tuple ks))
+      (hu : PosTy S N Te ok F X Y G D u k) : PosTy S N Te ok F X Y G D (.FunctionType ts u) (.fn ks k)
+  | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : PosTy S N Te ok F X Y G D t k)
+      (hr : PosTy S N Te ok F X Y G D (.TupleType ts) (.tuple ks)) :
+      PosTy S N Te ok F X Y G D (.TupleType (t :: ts)) (.tuple (k :: ks))
+  | set {t : Ty} {k : Kind} (hk : PosTy S N Te ok F X Y G D t k) (hn : noBag N t = true) :
+      PosTy S N Te ok F X Y G D (.SetType t) (.set k)
+  | map {t u : Ty} {kk kv : Kind} (hk : PosTy S N Te ok F X Y G D t kk) (hv : PosTy S N Te ok F X Y G D u kv)
       (hn : noBag N t = true) (hn' : noBag N u = true) :
-      PosTy S N Te ok F X G D (.MapType t u) (.map kk kv)
+      PosTy S N Te ok F X Y G D (.MapType t u) (.map kk kv)
 
 theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind → Prop} {X G G' : Ty → Kind → Prop}
+    {Y : Id → List Ty → Kind → Prop}
     {D D' : Id → List Ty → Kind → Prop} (hF : ∀ {k}, F k → F' k) (hG : ∀ {t k}, G t k → G' t k)
-    (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind} (h : PosTy S N Te ok F X G D t k) :
-    PosTy S N Te ok F' X G' D' t k := by
+    (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
+    PosTy S N Te ok F' X Y G' D' t k := by
   induction h with
   | base h hk => exact .base h (hF hk)
   | sort h => exact .sort (hD h)
@@ -356,7 +364,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
     (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
-    (hpk : foKind A S.paramKind = true)
+    (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
@@ -365,18 +373,20 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {X G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
+        (Rel O P N R E T0 S k) f f') {X G : Ty → Kind → Prop} {Y D : Id → List Ty → Kind → Prop}
+    (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
+      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
     {t : Ty} {k : Kind}
-    (h : PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X G D t k)
-    (hp : ∀ t k, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (fun _ => True) X G D t k →
+    (h : PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k)
+    (hp : ∀ t k, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (fun _ => True) X Y G D t k →
       erase t = t → plain (encTy N (O.resolve tys t)))
-    (hX : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X
+    (hX : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y
         (.FunctionType ts u) (.fn ks k) → X (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
       Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
     (hadm : ∀ ts u ks k,
-      PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X G D
+      PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D
         (.FunctionType ts u) (.fn ks k) →
       G (.FunctionType ts u) (.fn ks k) →
       erase (O.resolve tys (.FunctionType ts u)) = O.resolve tys (.FunctionType ts u) →
@@ -390,12 +400,12 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
   have hO := hB.sound
   have hTP := hB.typing
   -- the types of `FnsTy` correspond in both directions
-  have base : ∀ {t : Ty} {k : Kind}, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X t k →
+  have base : ∀ {t : Ty} {k : Kind}, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y t k →
       erase t = t → argFo A k = true →
       erase (O.resolve tys t) = O.resolve tys t ∧
         EncAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
           SameTy O Ps P N R E T0 S (O.resolve tys t) k := fun h ht hkf =>
-    fnTy_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha h
+    fnTy_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hY h
       (fun t k h' ht => hp t k (.base h' trivial) ht) hX ht hkf
   induction h with
   | base h hkf =>

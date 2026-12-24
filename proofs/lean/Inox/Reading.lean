@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Sexp
-import Inox.ExprEq
-import Inox.CallPred
+module
+
+public import Inox.Sexp
+public import Inox.ExprEq
+public import Inox.CallPred
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Reading the terms and the definitions of a certificate
@@ -920,7 +927,7 @@ partial def quantTysIn (c : Ctx) : Sexp → List (Option Ty)
         | .expr [.atom _, sort] =>
           some (paramTyOf { c with pred := fun p => (readExpr c 1000 p).toOption } sort)
         | _ => none
-      else ps.flatMap (quantTysIn c)) ++ quantTysIn c b
+      else quantTysIn c (.expr ps)) ++ quantTysIn c b
   | .expr xs => xs.flatMap (quantTysIn c)
   | .atom _ => []
 

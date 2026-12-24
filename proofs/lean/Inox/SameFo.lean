@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Compare
-import Inox.BagStages
+module
+
+public import Inox.Compare
+public import Inox.BagStages
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values without functions that relate are the same in both programs

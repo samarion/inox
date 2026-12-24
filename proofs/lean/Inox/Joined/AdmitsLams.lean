@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ProgramLams
+module
+
+public import Inox.Joined.ProgramLams
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lambdas whose closures an oracle admits
@@ -27,12 +41,21 @@ where functions are called at some instances whose bodies type check. -/
 def BodyTyped (P : Program) (ctx : List Param) (ps : List Param) (b : Expr) (U : Ty) : Prop :=
   ∃ GT, GTOk P GT ∧ tcE (pCs P) (pSs P) GT [] (lamCtx ps (ctxL ctx)) b = some (erase U)
 
+/-- The type check gives an expression one type, whatever instances that `semantics.md` accepts it reads. -/
+theorem tcE_unique_gt {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT)
+    (h' : GTOk P GT') {σ Γ : List (Id × Ty)} {e : Expr} {T T' : Ty}
+    (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hT' : tcE (pCs P) (pSs P) GT' σ Γ e = some T') :
+    T = T' := by
+  have h1 := tcE_mono (instAgree_append GT GT') e Γ T hT
+  rw [tcE_mono (instAgree_shadow_gt h h') e Γ T' hT'] at h1
+  exact (Option.some.inj h1).symm
+
 /-- A body has one type. -/
 theorem BodyTyped.unique {P : Program} {ctx ps : List Param} {b : Expr} {U V : Ty}
     (h : BodyTyped P ctx ps b U) (h' : BodyTyped P ctx ps b V) : erase U = erase V :=
   let ⟨_, g, h⟩ := h
   let ⟨_, g', h'⟩ := h'
-  tcE_unique g g' h h'
+  tcE_unique_gt g g' h h'
 
 /-- The oracle admits in `P` the closures of the lambdas `lams`, entries `(ps, b, ctx)` of a
 lambda `Lambda ps b` with the types of the variables of its scope (`Inox.Lams.Entry`), that the
@@ -62,13 +85,20 @@ theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
     (hs : ∀ l ∈ lams, l ∈ lams') : O.AdmitsLams P lams :=
   fun ps b ctx hm => h ps b ctx (hs _ hm)
 
-/-- The closures of the lambdas `lams` of `P` whose captured values have the types of their variables are
-admitted at the types of their parameters and bodies. It holds of the lambdas of an input where its evaluation
+/-- The variables that the lambda `Lambda ps b` captures have values in `vs` that the oracle
+admits at the erasures of their types in `ctx`. -/
+def CtxAdm (O : Oracle) (P : Program) (ctx : List Param) (ps : List Param) (b : Expr)
+    (vs : List Binding) : Prop :=
+  ∀ x, occurs_free x (.Lambda ps b) = true → ∃ T w, ctx_type ctx x = some T ∧
+    lookup_var vs x = .Ok w ∧ admissible O P (O.lambdas P) (erase T) w = true
+
+/-- The closures of the lambdas `lams` of `P` whose captured values have the types of their variables, and
+are admissible there, are admitted at the types of their parameters and bodies. It holds of the lambdas of an input where its evaluation
 keeps closures admissible. -/
 def _root_.Inox.Semantics.Oracle.AdmitsTyped (O : Oracle) (P : Program)
     (lams : List (List Param × Expr × List Param)) : Prop :=
   ∀ ps b ctx, (ps, b, ctx) ∈ lams → ∀ (vs : List Binding) (U : Ty), CtxTyped O P ctx ps b vs →
-    BodyTyped P ctx ps b U →
+    CtxAdm O P ctx ps b vs → BodyTyped P ctx ps b U →
     admitted O P (.FunctionType (param_types ps) U) (.ClosureV ps b (.Env [] vs)) = true
 
 end Inox.Joined

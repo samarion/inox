@@ -1,15 +1,30 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Clauses
-import Inox.TypedTerms.Literals
-import Inox.TypedTerms.Negation
-import Inox.TypedTerms.PredKinds
-import Inox.TypedTerms.Query
-import Inox.TypedTerms.Leaves
-import Inox.TypedTerms.MapParts
-import Inox.TypedTerms.SetParts
-import Inox.TypedTerms.SymTypes
-import Inox.Reached.Total
-import Inox.Joined.TypingGraphTy
+module
+
+public import Inox.TypedTerms.Clauses
+public import Inox.TypedTerms.Literals
+public import Inox.TypedTerms.Negation
+public import Inox.TypedTerms.PredKinds
+public import Inox.TypedTerms.Query
+public import Inox.TypedTerms.Leaves
+public import Inox.TypedTerms.MapParts
+public import Inox.TypedTerms.SetParts
+public import Inox.TypedTerms.SymTypes
+public import Inox.Reached.Total
+public import Inox.Joined.TypingGraphTy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of a term from the parts of its value

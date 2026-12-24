@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bags
-import Inox.ContainsFunction
-import Inox.FSound
+module
+
+public import Inox.Bags
+public import Inox.ContainsFunction
+public import Inox.FSound
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values of the encoder's datatypes of bags
