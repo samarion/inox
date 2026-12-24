@@ -77,7 +77,8 @@ theorem plainFuns_sound {C : Coverage} (h : plainFuns C = true) {f : Id} {ks : L
 def sigOfCheck (C : Coverage) : Bool :=
   belowCheck C && scopesBelow C && C.sig.funsAt.isEmpty &&
     (C.sig.fns.all fun f => f.1.all fun p => decide (p.1 < top C)) && plainFuns C &&
-    C.fnKinds.all fun p => match p.2 with | .fn _ (.elem i) => decide (i < top C) | _ => true
+    (C.fnKinds.all fun p => match p.2 with | .fn _ (.elem i) => decide (i < top C) | _ => true) &&
+    passAtCheck C
 
 section
 variable {C : Coverage}
@@ -88,13 +89,17 @@ theorem sigOfCheck_sound (h : sigOfCheck C = true) :
       ∀ t ks i, (t, .fn ks (.elem i)) ∈ C.fnKinds → i < top C := by
   unfold sigOfCheck at h
   simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨hb, hf⟩, ha⟩, hn⟩, -⟩, hk⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨hb, hf⟩, ha⟩, hn⟩, -⟩, hk⟩, -⟩ := h
   simp only [List.all_eq_true, decide_eq_true_eq] at hn hk
   exact ⟨hb, hf, ha, fun L k t t' hm => hn _ hm, fun t ks i hm => by simpa using hk _ hm⟩
 
 theorem sigOfCheck_plainFuns (h : sigOfCheck C = true) : plainFuns C = true := by
   simp only [sigOfCheck, Bool.and_eq_true] at h
-  exact h.1.2
+  exact h.1.1.2
+
+theorem sigOfCheck_passAt (h : sigOfCheck C = true) : passAtCheck C = true := by
+  simp only [sigOfCheck, Bool.and_eq_true] at h
+  exact h.2
 
 theorem resElems_congr {Q : Nat → Bool} {T0 T1 : Nat → Ty} :
     ∀ {is : List Nat} {us : List Ty}, (∀ i ∈ is, T0 i = T1 i) → ResElems Q T0 is us → ResElems Q T1 is us
@@ -295,6 +300,7 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   have hC := (Coverage.funs_parts hok hFs).2.2
   have hF := funs_sigOf hO hok hfa (sigOfCheck_plainFuns hc) hsb hFs hU
   have hX := sigOf_extends hfa
+  have hXp := withPass_extends hel hfa (sigOfCheck_passAt hc)
   have hT' := tysAt_elemsAt (C := C) (fun p hp => elems_lt (C := C.plain) hel p.1 p.2 hp) (hT (sigOf C).quant)
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc hX hB (sigOk_sound hok.1) hC
@@ -302,7 +308,7 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
     (by rw [typedVars_fst]; exact hbind) (by rw [typedVars_snd, ← bindsOf_eq hbind]; exact hty)
   rw [typedVars_fst] at hbw hbind'
   simp only [typedVars_snd] at htys
-  have henc := Coverage.encoded_at hok hX hB hF hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
+  have henc := Coverage.encoded_at hok hXp hB hF hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
     (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
   refine ⟨vs', ?_, bs', hbind', ?_⟩
   · rw [bindsOf_eq hbind']

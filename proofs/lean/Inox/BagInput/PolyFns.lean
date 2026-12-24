@@ -2312,6 +2312,69 @@ theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigO
 theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
   ⟨_, _, _, _, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
 
+/-- An instance of `passAt` is that of `polyAt` (`passAtCheck`), of a function with type parameters. -/
+theorem passAt_polyAt (hel : elemsOk C.plain = true) (h : passAtCheck C = true) {f : Id} {tps : List Ty}
+    {x : List Kind × Kind} (hx : entryOf C.passAt f tps = some x) :
+    polyAt C f tps = some x ∧ C.sig.sig.funs f [] = none := by
+  have hm := entryOf_mem hx
+  simp only [passAtCheck, List.all_eq_true] at h
+  have he := h _ hm
+  simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at he
+  obtain ⟨⟨⟨⟨⟨⟨hpo, hpp⟩, hft⟩, hte⟩, hnb⟩, hf0⟩, hm'⟩ := he
+  refine ⟨?_, hf0⟩
+  have hte' := tysEq_eq hte
+  unfold polyAt
+  rw [if_pos (by simp only [hpo, hpp, hft, hte, hnb, Bool.not_false, Bool.and_self, Bool.or_true,
+    Bool.true_and]), hte']
+  unfold polyEntry
+  revert hm'
+  cases hp : polyOf C f with
+  | none => simp
+  | some xs =>
+    cases ht : tparamElems C xs with
+    | none => simp
+    | some js =>
+      cases hfj : C.sig.sig.funs f js with
+      | none => simp
+      | some e =>
+        obtain ⟨ks, k⟩ := e
+        cases hik : instKindsC C xs tps (k :: ks) with
+        | none => simp
+        | some l =>
+          intro hm'
+          simp only [Bool.and_eq_true, beq_iff_eq] at hm'
+          obtain ⟨hlen, hl⟩ := hm'
+          have h2 : (instSub C xs tps).kinds (k :: ks) = x.2 :: x.1 := by
+            rw [instKindsC_sound hel xs tps (k :: ks) l hik, kindsEq_eq hl]
+          simp only [KSub.kinds_eq, List.map_cons, List.cons.injEq] at h2
+          simp only [hlen, ↓reduceIte, Option.map_some, h2.1, h2.2]
+
+/-- The signature in which the constraints are encoded (`Coverage.withPass`) keeps that of the coverage
+in `sigOf C`, whose instances of `polyAt` are those of `passAt`. -/
+theorem withPass_extends (hel : elemsOk C.plain = true) (hfa : C.sig.funsAt = []) (hpa : passAtCheck C = true) :
+    C.withPass.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
+      (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
+      (sigOf C).lamTys (sigOf C).elemTys where
+  bag i k h := (sigOf_extends hfa).bag i k h
+  quant i h := (sigOf_extends hfa).quant i h
+  quantQ i h := (sigOf_extends hfa).quantQ i h
+  funsAt f tps x h := by
+    change entryOf (C.sig.funsAt ++ C.passAt) f tps = some x at h
+    rw [hfa, List.nil_append] at h
+    obtain ⟨hp, hf0⟩ := passAt_polyAt hel hpa h
+    have hna : C.sig.sig.funsAt f tps = none := by simp [CSig.sig, hfa, entryOf]
+    show ((C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps)).or (polyAt C f tps) = some x
+    rw [hf0, hna, hp]
+    rfl
+  totalAt f tps h := (sigOf_extends hfa).totalAt f tps h
+  funs f is x h := (sigOf_extends hfa).funs f is x h
+  flat f is h := (sigOf_extends hfa).flat f is h
+  total f is h := (sigOf_extends hfa).total f is h
+  fo i h := (sigOf_extends hfa).fo i h
+  unint f is x h := (sigOf_extends hfa).unint f is x h
+  lam _ _ _ _ := trivial
+  tys _ _ := trivial
+
 /-- `ArgTy` in a signature with the same kinds of elements, the same elements that quantifiers range over and
 the same first-order kinds. -/
 theorem argTy_sig {S S' : Sig} {N : Names} {Te : Nat → Ty → Prop} (hb : ∀ i k, BagKind S i k → BagKind S' i k)

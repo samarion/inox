@@ -43,13 +43,14 @@ theorem _root_.Inox.Encoded.TruthEnc.move {S : Encoded.Sig} {N : Names} {Te : Na
   | orNil => exact .orNil
   | orCons _ _ iha ihr => exact .orCons iha ihr
 
-/-- `Coverage.encoded` at a signature that keeps that of the coverage. -/
+/-- `Coverage.encoded` at a signature that keeps that of the coverage with the instances of `passAt`
+(`Coverage.withPass`), in which the constraints are encoded. -/
 theorem Coverage.encoded_at {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
     {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe un lt et)
+    (hX : C.withPass.sig.Extends ek fa ta qt fu fl tot fe un lt et)
     (hB : Base O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) inv bi eq b1 b2)
     (hF : Funs O Ps P C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et))
     (hW : OneWay O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et))
@@ -63,8 +64,10 @@ theorem Coverage.encoded_at {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
   have hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et).Ok := sigOk_sound hC.1
-  obtain ⟨m, hm⟩ := encodes_truth_at hB hSo hF hW (ext_alike hB hSo hF) hpe hsk
-    ((truthCheck_sound _ (Nat.lt_succ_self _) (hC.2.2.1 p hp)).move hX) hT hΓ hn
+  have ht : TruthEnc C.names (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf C.elems)
+      (fun x => C.vars.lookup x) p.1 p.2 :=
+    (truthCheck_sound _ (Nat.lt_succ_self _) (hC.2.2.1 p hp)).move hX
+  obtain ⟨m, hm⟩ := encodes_truth_at hB hSo hF hW (ext_alike hB hSo hF) hpe hsk ht hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 end Inox.Input

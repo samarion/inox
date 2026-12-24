@@ -949,6 +949,22 @@ noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List 
     polyEntry C f (erase_all tps)
   else none
 
+/-- The instances of `passAt` are those of `polyAt`: of functions of `polyPassed` at erased type arguments
+without type parameters and without the datatype of the encoder, with the kinds that `instSub` makes of
+those of the entry of the function at the elements of its type parameters (`instKindsC`). -/
+def passAtCheck (C : Coverage) : Bool :=
+  C.passAt.all fun e => polyOk C && polyPassed C e.1 && !freeTPs e.2.1 && tysEq (erase_all e.2.1) e.2.1 &&
+    e.2.1.all (noBag C.names) && (C.sig.sig.funs e.1 []).isNone &&
+    match polyOf C e.1 with
+    | some xs => match tparamElems C xs with
+      | some js => match C.sig.sig.funs e.1 js with
+        | some (ks, k) => e.2.1.length == xs.length && (match instKindsC C xs e.2.1 (k :: ks) with
+          | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
+          | none => false)
+        | none => false
+      | none => false
+    | none => false
+
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
 types, where quantifiers may range over those of other type parameters, functions without type
 parameters called at any type arguments, functions with type parameters at the instances of

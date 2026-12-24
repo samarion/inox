@@ -416,6 +416,18 @@ structure Coverage where
   varFns : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
   /-- These types as they are read, for `varFns`: a quantifier may not be able to range over them. -/
   varTypes : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
+  /-- The functions with type parameters that only pass their values around, at type arguments that aren't
+  elements, with the kinds of their instances there: the constraints may call them so (`Coverage.withPass`).
+  Their bodies aren't checked there: the check takes these kinds from the entry of the function at the
+  elements of its type parameters. -/
+  passAt : List (Id × List Ty × List Kind × Kind) := []
+
+/-- The signature of the coverage, with the functions of `passAt` at their type arguments, in which the
+constraints are encoded. -/
+def Coverage.withPass (C : Coverage) : CSig := { C.sig with funsAt := C.sig.funsAt ++ C.passAt }
+
+theorem Coverage.withPass_nil {C : Coverage} (h : C.passAt = []) : C.withPass = C.sig := by
+  simp [Coverage.withPass, h]
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
@@ -756,7 +768,7 @@ theorem truthCheck_sound {N : Names} {S : CSig} {Te : Types} {g : List (Id × Ki
 /-- What the checks give of a coverage. -/
 def Coverage.Ok (C : Coverage) : Prop :=
   sigOk C.sig = true ∧ defsCheck C.names C.sig C.kinds C.defs C.scopes C.scopesAt = true ∧
-    (∀ p ∈ C.covered, truthCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.vars p.1 p.2 = true) ∧
+    (∀ p ∈ C.covered, truthCheck C.names C.withPass C.elems (kindOf C.kinds C.withPass ⟨C.elems, []⟩) C.vars p.1 p.2 = true) ∧
     predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt = true ∧
     invsCheck C.names C.sig (C.sig.bare C.bare C.bareAt) C.elems C.kinds C.defs C.scopes C.scopesAt
       C.ranges C.refs = true ∧
@@ -771,7 +783,7 @@ def gate (C : Coverage) : Coverage :=
         C.ranges C.refs &&
       fnsCheck C.names C.sig C.fnKinds then
     let covered := C.covered.filter fun p =>
-      truthCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.vars p.1 p.2
+      truthCheck C.names C.withPass C.elems (kindOf C.kinds C.withPass ⟨C.elems, []⟩) C.vars p.1 p.2
     { C with covered := covered, first := if covered.length == C.constraints then none else C.first }
   else Coverage.none C.constraints "its functions are not checked"
 
@@ -1652,6 +1664,12 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     let kind ← if Inox.FMono.propForm f.body then some .prop else E.of scope f.ret
     pure { i with is := is, scope := scope, kinds := ← f.sorts.mapM (E.of scope)
                   kind := kind }
+  -- the functions with type parameters without bags of them, at type arguments that aren't elements: the
+  -- constraints may call them there, at the kinds of their entries at the elements of their type
+  -- parameters (`Coverage.passAt`), and their bodies aren't checked there
+  let passes (e : Entry) : Bool := !e.atElems && !e.fn.tparams.isEmpty && !e.fn.elems.any (mentions e.fn.tparams)
+  let passAt := (entries.filter passes).map fun e => (e.fn.name, e.tps, e.kinds, e.kind)
+  let entries := entries.filter (!passes ·)
   let unints := (R.unints.flatMap fun (f, tps, ts, t) =>
     (if tps.isEmpty then [[]] else (calls.filter (·.1 == f)).map (·.2)).filterMap fun args => do
       if args.length != tps.length then none
@@ -1809,6 +1827,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
         | some k => forms.map fun (t, t') => (closed.types, deps x t, k, t, t')
         | none => []
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
+      passAt := passAt
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)
       elems := Te, vars := varKinds
@@ -2046,7 +2065,7 @@ theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {
 datatype of the encoder as the encoder does, both programs have the constructors that are
 read and each function that is read, with its body in the input for `Ps` and its body after
 the encoders for `P` (`hF`), and the values of the free variables relate (`hΓ`). -/
-theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
+theorem Coverage.encoded {C : Coverage} (hC : C.Ok) (hpa : C.passAt = []) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     (hB : Base O Ps P C.names R E T0 C.sig.sig inv bi eq b1 b2)
     (hF : C.FunsIn O Ps P T0) (hW : OneWay O Ps P C.names R E T0 C.sig.sig)
@@ -2060,11 +2079,12 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
   obtain ⟨n, hn⟩ := hsol p hp
   obtain ⟨m, hm⟩ := encodes_truth_at hB (sigOk_sound hC.1) (C.funs hC hF) hW
     (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF)) hpe hsk
-    (truthCheck_sound _ (Nat.lt_succ_self _) (hC.2.2.1 p hp)) hT hΓ hn
+    (truthCheck_sound _ (Nat.lt_succ_self _) (by simpa only [Coverage.withPass_nil hpa] using hC.2.2.1 p hp))
+    hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/
-theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
+theorem covers_encoded (certificate : Sexp) (hpa : (covers certificate).passAt = []) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     (hB : Base O Ps P (covers certificate).names R E T0 (covers certificate).sig.sig
       inv bi eq b1 b2)
@@ -2081,6 +2101,6 @@ theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
     (hsol : ∀ p ∈ (covers certificate).covered,
       ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
     ∀ p ∈ (covers certificate).covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true :=
-  Coverage.encoded (covers_ok certificate) hB hF hW hpe hsk hT hΓ hsol
+  Coverage.encoded (covers_ok certificate) hpa hB hF hW hpe hsk hT hΓ hsol
 
 end Inox.Input
