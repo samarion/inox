@@ -179,7 +179,7 @@ def equalityOkC (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) (f
     | (Option.some f) =>
       (match (findInstanceC gt f tps) with
       | (Option.some (Inst.Instance _ _ ts r)) =>
-        ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (append_types (erase_all fs) (erase_all fs)))))
+        (((decide ((erase r) = Ty.BooleanType)) || (decide ((erase r) = Ty.PropType))) && (decide ((erase_all ts) = (append_types (erase_all fs) (erase_all fs)))))
       | _ =>
         false))
   | _ =>

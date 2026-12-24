@@ -320,7 +320,8 @@ theorem eqResp_of {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
     simp only [hfi, Bool.false_eq_true, Bool.and_eq_true, tysSame] at hok
   rcases hfi' : findInst GT' f tps with _ | ⟨Ts', B'⟩ <;>
     simp only [hfi', Bool.false_eq_true, Bool.and_eq_true, tysSame] at hok'
-  have hB := ebeq_sound hok.1
+  have hB : erase B = .BooleanType ∨ erase B = .PropType :=
+    (Bool.or_eq_true _ _ ▸ hok.1).imp ebeq_sound ebeq_sound
   have hTs := ebeqs_sound hok.2
   have hFcd : erase_all Fc = erase_all Fd :=
     append_self_inj (hTs.symm.trans ((findInst_params hGT hGT' hfi hfi').trans (ebeqs_sound hok'.2)))
@@ -352,7 +353,10 @@ theorem eqResp_of {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
     · cases hv
       obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (O := O.unguarded) (l := none) hU leafOk_none hGT
         hfi t [] hargs (asksL_none hargs).1 (asksL_none hargs).2 hag _ hr
-      rw [hB] at hrr
+      -- a proposition is no Boolean, so the equality is stuck where it gives one
+      rcases hB with hB | hB <;> rw [hB] at hrr
+      swap
+      · have := tr_valTy hrr; simp [valTy, baseV] at this
       have := tr_eq hrr (by simp [eqTy])
       subst this
       refine ⟨N, fun m hm => ?_⟩

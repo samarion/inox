@@ -616,9 +616,9 @@ theorem equality_ok_enc (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 
         obtain ⟨i', hfi'⟩ := hcall f tps _ hfi
         obtain ⟨-, itps', ts', r', rfl, -⟩ := find_instance_mem hfi'
         obtain ⟨e1, e2⟩ := call_types hF hgt hgt' hfi hfi'
-        simp only [hfi, hfi', Bool.and_eq_true, decide_eq_true_eq] at h ⊢
-        rw [e1, e2, h.1, h.2, hfe, encTys_append]
-        simp [encTy]
+        simp only [hfi, hfi', Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h ⊢
+        rw [e1, e2, h.2, hfe, encTys_append]
+        rcases h.1 with h | h <;> simp [h, encTy]
   · cases h
 
 /-- The wrapper's sort has its equality at a type whose `equals` instance is the encoder's. -/

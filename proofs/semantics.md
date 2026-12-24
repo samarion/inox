@@ -2975,8 +2975,11 @@ relate the values of a type by their parts. A constructor of a sort with an
 equality of its own has fields of types with an equality (`eq-type`), the types
 that bags hold: not functions nor propositions, which the custom equality could
 tell apart where they are related, and its equality has an instance that
-compares two such lists of fields to Booleans (`equality-ok`), as `value-eq`
-calls it on the fields of the values it compares. A proposition's assumption has free
+compares two such lists of fields (`equality-ok`), as `value-eq`
+calls it on the fields of the values it compares. Its result is a Boolean or a
+proposition, as where the equality quantifies over what the fields hold:
+comparing two values is then stuck, as no value tells whether they are equal,
+and such values are only equal as propositions (`ExtEquals`). A proposition's assumption has free
 variables of types whose related values are the same, without sets and maps,
 which related values may list in another order, so that the assumption tells
 apart only values that are the same anyway. An operation that compares values
@@ -3524,7 +3527,8 @@ through one variable is admissible where the other is.
     (_ false)))
 
 ;; the custom equality of the sort `s`, if any, has an instance at `tps` that compares two
-;; lists of fields of the types `fs`: value-eq calls it on the fields of the values it compares
+;; lists of fields of the types `fs`, to a Boolean or a proposition: value-eq calls it on the fields
+;; of the values it compares, and is stuck where the result is a proposition
 (define (equality-ok (ss (List Sort)) (gt (List Inst)) (s Id) (tps (List Type)) (fs (List Type))) Bool
   (match (lookup-sort ss s)
     ((Ok (Sort _ _ _ eq))
@@ -3533,7 +3537,7 @@ through one variable is admissible where the other is.
         ((Some f)
           (match (find-instance gt f tps)
             ((Some (Instance _ _ ts r))
-              (and (= (erase r) (BooleanType))
+              (and (or (= (erase r) (BooleanType)) (= (erase r) (PropType)))
                 (= (erase-all ts) (append-types (erase-all fs) (erase-all fs)))))
             (_ false)))))
     (_ false)))

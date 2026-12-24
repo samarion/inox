@@ -1055,9 +1055,10 @@ theorem equality_ok_map {ss : List ADTSort} {s0 : Id} {K fs fs' : List Ty} (hfs 
       · rename_i g0 us ts r hf
         obtain ⟨g1, us', ts', u', hf', e1, e2⟩ := find_sub hs ha hs' hc hcl hf
         rw [hf']
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
-        refine ⟨by rw [e2, ← sty_erase, h.1, sty_bool], ?_⟩
-        rw [e1, ← map_sty_erase_all, h.2, append_types_map, map_sty_erase_all, hfs]
+        simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h ⊢
+        refine ⟨?_, by rw [e1, ← map_sty_erase_all, h.2, append_types_map, map_sty_erase_all, hfs]⟩
+        rw [e2, ← sty_erase]
+        exact h.1.imp (fun h => by rw [h, sty_bool]) (fun h => by rw [h]; simp [sty, subst_type, erase])
       · cases h
   · cases h
 

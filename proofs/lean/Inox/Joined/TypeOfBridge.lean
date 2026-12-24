@@ -311,7 +311,7 @@ theorem equality_ok_eq (ss : List ADTSort) (gt : List Inst) (s : Id) (tps fs : L
       · obtain ⟨_, _, ts, r, rfl⟩ := find_instance_inst hfi
         · simp only [Option.map_some, instTU, tysSame, append_types_eq]
           congr 1
-          · exact Bool.eq_iff_iff.mpr ⟨fun h => (ebeq_iff_l (erase_erase r)).2 (of_decide_eq_true h),
+          · congr 1 <;> exact Bool.eq_iff_iff.mpr ⟨fun h => (ebeq_iff_l (erase_erase r)).2 (of_decide_eq_true h),
               fun h => decide_eq_true ((ebeq_iff_l (erase_erase r)).1 h)⟩
           · exact Bool.eq_iff_iff.mpr ⟨fun h => (ebeqs_iff_l (erase_all_erase_all ts)).2 (of_decide_eq_true h),
               fun h => decide_eq_true ((ebeqs_iff_l (erase_all_erase_all ts)).1 h)⟩

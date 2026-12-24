@@ -443,13 +443,14 @@ def invOk (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (
     | _ => false
 
 /-- The custom equality of the sort `s`, if any, has an instance at `tps` from two lists of fields
-of the types `Fs` to Booleans (`equality-ok`). -/
+of the types `Fs` to Booleans or propositions (`equality-ok`). -/
 def eqOk (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty)
     (Fs : List Ty) : Bool :=
     match lookup_sort ss s with
     | .Ok (.Sort _ _ _ none) => true
     | .Ok (.Sort _ _ _ (some f)) => match findInst GT f tps with
-      | some (Ts, B) => ebeq (erase B) .BooleanType && tysSame (erase_all Ts) (erase_all Fs ++ erase_all Fs)
+      | some (Ts, B) => (ebeq (erase B) .BooleanType || ebeq (erase B) .PropType) &&
+          tysSame (erase_all Ts) (erase_all Fs ++ erase_all Fs)
       | _ => false
     | _ => false
 
@@ -931,7 +932,8 @@ theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 /-- What a data value of the sort `s` at `tps`, of a constructor whose fields are of the types `Fs`,
 has of the custom equality of its sort: its fields are of types with an equality, and the equality
 has an instance, in instances whose bodies type check, from two lists of fields of these types to
-Booleans. Evaluation calls it on the fields of the values it compares. -/
+Booleans or propositions. Evaluation calls it on the fields of the values it compares, and is stuck
+where it gives a proposition. -/
 def EqEv (P : Program) (s : Id) (tps Fs : List Ty) : Prop :=
   eqTys (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase_all Fs) = true ∧
     ∃ GT, GTOk P GT ∧ eqOk (pSs P) GT s tps Fs = true

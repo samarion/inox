@@ -4291,7 +4291,7 @@ object Semantics {
         case Ok(Sort(_, _, _, eq)) => ((eq) match {
             case None() => true
             case Some(f) => ((find_instance(gt, f, tps)) match {
-                case Some(Instance(_, _, ts, r)) => ((erase(r) == BooleanType()) && (erase_all(ts) == append_types(erase_all(fs), erase_all(fs))))
+                case Some(Instance(_, _, ts, r)) => (((erase(r) == BooleanType()) || (erase(r) == PropType())) && (erase_all(ts) == append_types(erase_all(fs), erase_all(fs))))
                 case _ => false
               })
           })
