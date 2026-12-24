@@ -36,7 +36,7 @@ variable [FunTyping] {O : Oracle} {Ps P : Program} {K : CMap} {Cd : Vals} {C : C
 
 /-- **A value of a kind of `nestKind` without maps, whose parts of the instances `U` are lowerings where `Q`
 holds of them, is the lowering of a value whose sets the semantics admits.** -/
-theorem up_own_stored (hO : O.Sound)
+theorem up_own_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs)
     (hW : ∀ (k : LK) (v' : Value), repKind W k = true → setTags σ T k = true → storedK k = true →
       HasV D v' (kindLowTy nm k) →
       ∃ v, Has K.kinds Cd k v ∧ VK K C k v v' CT ∧ Stored O Ps (Inox.Lowered.kindTy σ T k) v)
@@ -135,7 +135,7 @@ theorem up_own_stored (hO : O.Sound)
         (fun a ha b hb => hH e a b hk (h2 a ha).choose_spec.2.1.1 (h2 b hb).choose_spec.2.1.1)
       have h2 : ∀ x ∈ ys, ∃ x' ∈ xs', _ := fun x hx => h2 x (hsub.subset hx)
       refine ⟨.SetV (Inox.Lowered.kindTy σ T e) ys,
-        .mset (fun x hx => ?_) (fun V hV => ?_) (Inox.prims_distinct_of_nodup hnd), ?_,
+        .mset (fun x hx => ?_) (fun V hV => ?_) (Inox.prims_distinct_of_nodup hnd) (hcl _), ?_,
         .set he ⟨n0, hdist⟩ fun x hx => ?_⟩
       · obtain ⟨_, -, ⟨h, -⟩, -⟩ := h2 x hx; exact h
       · rw [optTyEq_eq hg.1.1] at hV; cases hV; exact he

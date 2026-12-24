@@ -88,12 +88,12 @@ include H
 
 /-- The equality of the semantics on the values of a kind over the compared datatypes, without maps, follows that
 of what they are lowered to. -/
-theorem ClassHyps.storedEl {e : LK} (hk : repKind (boolSorts E E'') e = true) (hs : storedK e = true) :
+theorem ClassHyps.storedEl {e : LK} (hk : repKind (comparedSorts E E'') e = true) (hs : storedK e = true) :
     ElRel O Ps P fun x x' => Has K.kinds Cd e x ∧ VK K C e x x' CT :=
   H.keeps.el (repKind_clK H.boolKinds.cmp (keysIn_of_storedK hs) hk)
 
 /-- The semantics compares two values of a kind over the compared datatypes, with enough fuel. -/
-theorem ClassHyps.storedVeq {e : LK} {a b : Value} (hk : repKind (boolSorts E E'') e = true)
+theorem ClassHyps.storedVeq {e : LK} {a b : Value} (hk : repKind (comparedSorts E E'') e = true)
     (ha : Has K.kinds Cd e a) (hb : Has K.kinds Cd e b) : ∃ r, Veq O Ps a b r :=
   Inox.Quotient.veq_total H.sound H.laws.bool (H.bools hk ha) (H.bools hk hb)
 

@@ -22,7 +22,7 @@ A value of a sort has its type where its fields have their erased types (`HasE`)
 that the semantics admits (`Stored`): sets whose elements the program finds different. With that, the fields of
 the constructors of the instances can be sets of any values that are typed this way (`storedTyB`), not only of
 primitive ones (`flatTyB`): sets of datatypes, of tuples, of sets and of quotients (`stored_adt`). The types hold
-no bag, and their maps are of primitive types, as the types of the values of a quotient's representations don't (`storedTys_inst`).
+no bag, and their maps are of primitive types, and they hold the types of their parts (`storedTys_closed`).
 
 The instances whose constructors have fields of such types are `storedInsts`, which hold those of `quotInsts`
 (`storedTyB_of_flat`).
@@ -170,8 +170,9 @@ theorem stored_fields {s c : Id} {θ ts : List Ty} (hs : inList W s θ = true)
   obtain ⟨hd, h⟩ := (stored_ctor hW hs hk).2 ts hf
   exact fun t ht => ⟨Inox.Quotient.detBs_mem hd t ht, storedTysB_mem h t ht⟩
 
-/-- The types of the values of `W` hold no bag, and hold those of their parts. -/
-theorem storedTys_inst : FlatTys P (StoredTy P W) where
+/-- The types of the values of `W` hold those of their parts. They aren't `FlatTys`, whose sets are of
+elements that equality compares as values: theirs may be of any stored type. -/
+theorem storedTys_closed : ClosedUnder (pCs P) (pSs P) (StoredTy P W) where
   tuple h t ht := by
     obtain ⟨h1, h2⟩ := h
     simp only [detB, storedTyB] at h1 h2
@@ -210,10 +211,16 @@ theorem storedTys_inst : FlatTys P (StoredTy P W) where
     obtain ⟨Fs', h3, rfl⟩ := ctorTys_of_fieldTys hs hf h2.1
     cases hc.symm.trans h3
     exact stored_fields hW h1.2 hs hf F hF
-  ok h := storedTyB_ok h.2
-  noBag {T} h := by
-    have := h.2
-    cases T <;> first | rfl | simp [storedTyB] at this
+
+omit hW in
+/-- The types of the values of `W` are typed ones. -/
+theorem storedTy_ok {T : Ty} (h : StoredTy P W T) : HasTyOk (pSs P) T = true := storedTyB_ok h.2
+
+omit hW in
+/-- The types of the values of `W` hold no bag. -/
+theorem storedTy_noBag {T : Ty} (h : StoredTy P W T) : notBag T = true := by
+  have := h.2
+  cases T <;> first | rfl | simp [storedTyB] at this
 
 /-- The values of the types of the instances of `W` whose collections the semantics admits have them
 whatever is assumed. -/

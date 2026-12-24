@@ -55,7 +55,7 @@ variable [FunTyping] {O : Oracle} {Ps P : Program} {K : CMap} {Cd : Vals} {C : C
 
 /-- **A value of a type of the query whose datatypes are of `W`, which have no quotient, and without maps, is
 the lowering of a value of the kind of that type whose sets the semantics admits.** -/
-theorem up_stored (hO : O.Sound) (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : KindsFn K.kinds)
+theorem up_stored (hO : O.Sound) (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : KindsFn K.kinds)
     (hsort : ∀ {c s : Id} {tps : List Ty} {ks : List LK}, K.kinds c tps = some (s, ks) →
       ctorSort Ps c = some (σ s))
     (hUp : CtorsUp D K W T nm) (hWE : ∀ s, W s = true → E s = true)
@@ -201,7 +201,7 @@ theorem up_stored (hO : O.Sound) (hK : KindTys Ps K.kinds E T σ) (hD : KindData
       have h2 : ∀ x ∈ ys, ∃ x' ∈ xs', _ := fun x hx => h2 x (hsub.subset hx)
       refine ⟨.SetV (Inox.Lowered.kindTy σ T e) ys,
         .set he (Inox.prims_distinct_of_nodup hnd) fun x hx => ?_,
-        .mset (fun x hx => ?_) (fun U hU => ?_) (Inox.prims_distinct_of_nodup hnd),
+        .mset (fun x hx => ?_) (fun U hU => ?_) (Inox.prims_distinct_of_nodup hnd) (hcl _),
         ⟨fun x hx => ?_, fun x' hx' => ?_⟩, .set (repVs_of_mem fun x hx => ?_),
         .set he ⟨n0, hdist⟩ fun x hx => ?_⟩
       · obtain ⟨_, -, h, -⟩ := h2 x hx; exact h
