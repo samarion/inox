@@ -79,6 +79,12 @@ asked is not proved.
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
+- **Comparisons of functions under intensional equality.** The semantics
+  compares functions extensionally, or not at all. An input that compares values
+  with functions where `function-equality` is `intensional`, that compares
+  elements or keys with functions in bags, maps, intersections or differences, or
+  that compares values whose types the reader can't infer, is refused
+  (`Inox.PropRead.gaps`).
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean

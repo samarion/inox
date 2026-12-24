@@ -59,8 +59,14 @@ example : ext (.ElementOfSet (.UninterpretedCall "h" [] [i0]) (v "sf")) = true :
 example : gap true [] (.Equals (.MultiplicityInBag (v "f") (v "bf")) i1) = true := by decide +kernel
 -- 10 map with function keys: refused
 example : gap true [] (.Equals (.MapApply (v "mf") (v "f")) i1) = true := by decide +kernel
--- 11 set of two functions: refused
-example : gap true [] (.ExtElementOfSet (v "f") (.FiniteSet [v "f", v "g"] II)) = true := by decide +kernel
+-- 11 set of two functions, which is built without comparing them: kept; the difference of two sets
+-- of functions: refused
+example : gap true [] (.ExtElementOfSet (v "f") (.FiniteSet [v "f", v "g"] II)) = false ∧
+  gap true [] (.ExtElementOfSet (v "f") (.SetUnion (.SetAdd (v "sf") (v "f")) (v "sf"))) = false ∧
+  gap true [] (.ExtElementOfSet (v "f") (.SetDifference (v "sf") (v "sf"))) = true := by decide +kernel
+-- a constructor of fields without functions: compared without extensional equality; not one of functions
+example : gap false [] (.Equals (v "b1") (.ADT "box" [.IntegerType] [i0])) = false ∧
+  gap false [] (.Equals (v "b1") (.ADT "box" [II] [v "f"])) = true := by decide +kernel
 -- 12 generic comparison (= x y) at A: kept, and a call of a comparing function at functions refused
 example : gap true [] (.Equals (v "x") (v "y")) = false ∧
   gap true ["eqA"] (.FunctionInvocation "eqA" [II] [v "f", v "g"]) = true ∧
