@@ -2334,16 +2334,19 @@ def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
 
 /-- The typing symbol of the query, of primitive values, whose type is that of the
 interpretation of the uninterpreted function that `f` names (`Link.unintTyOf`), and without its
-refinements unless under total functions its parameters have some: the lowering of the calls of `f` assumes it of the code of the interpretation
-(`LSig.utyp`), as Inox does where the result of `f` is refined. -/
+refinements unless under total functions its parameters have some: the lowering of the calls of `f`
+assumes it of the code of the interpretation (`LSig.utyp`), as Inox does where the result of `f` is
+refined. The symbol is at the kind of codes where a dispatcher, such as that of `f`, applies the
+function values of the type. -/
 def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
   match L.unintTyOf R f with
   | some T =>
     if isFnTy T then
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
-        | some (_, .any, U) =>
-          if tyEq 100 U (if !R.total || totalFnTy T then erase T else T) then some t else none
-        | _ => none
+        | some (_, k, U) =>
+          if (k matches .any | .code _) &&
+              tyEq 100 U (if !R.total || totalFnTy T then erase T else T) then some t else none
+        | none => none
     else none
   | none => none
 
