@@ -5,6 +5,7 @@ module
 public import Inox.BagInput.UnintInterps
 public import Inox.BagInput.VarSolution
 public import Inox.BagInput.ArgSorts
+public import Inox.Joined.ProgramLams
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -32,6 +33,60 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined In
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+
+/-- The evaluation of a merge of variables comes to no lambdas. -/
+theorem not_lamIn_mapMerge {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ Δ : List (Id × Ty)} {x y z : Id} {ps : List Param} {b : Expr} :
+    ¬ LamIn P GT σ Γ (.MapMerge (.Variable x) (.Variable y) (.Variable z)) Δ ps b := by
+  intro h
+  cases h with
+  | kid ha h =>
+    simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl <;>
+      (cases h with | kid ha _ => simp [valKids] at ha)
+
+/-- **The interpretations of the encoded input have pure bodies** (`InterpsPure`): those of merges
+are merges of their parameters, and the others are encodings of the pure bodies of the
+interpretations of the input (`InterpsEncodable`), with parameters of encodings of declared types. -/
+theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
+    (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
+    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hE : InterpsEncodable C R0)
+    (h : unintDeclCheck C R0 = true) : InterpsPure Re.program := by
+  have hF := progFit_of hb hpf hef
+  intro f us qs pts r body hm
+  change _ ∈ Re.interps at hm
+  rw [hi, allInterps] at hm
+  rcases List.mem_append.1 hm with hm | hm
+  · unfold mergeInterps at hm
+    split at hm
+    · split at hm
+      · obtain ⟨tps, -, he⟩ := List.mem_map.1 hm
+        cases he
+        exact ⟨by simp [pure_expr], fun ⟨_, _, _, _, _, _, hl⟩ => absurd hl not_lamIn_mapMerge⟩
+      · cases hm
+    · cases hm
+  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
+    obtain ⟨rfl, rfl, T, k, us0, pts0, r0, b, hT, hl, rfl, rfl, rfl⟩ := encInterp_spec he
+    obtain ⟨-, ts0, u0, rfl, -, hts, hu', hd, -⟩ := unintDeclCheck_spec h (unintTyOf_mem hT)
+    obtain ⟨ps', pts', r', b', gt, hl', -, hEn⟩ := hE _ is ks k0 hu _ hT
+    rw [hl] at hl'
+    cases hl'
+    obtain ⟨hgt, hp, -, -, -⟩ := interpInsts_spec hEn
+    have hgtd := instances_declared hUD (declCheck_funs hdc) hgt
+    have hds : declared_types R0.sorts ts0 = true := by
+      simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
+    simp only [interpCtx, paramTysOf, hts]
+    refine ⟨pure_enc (sub := []) hF.declEnc (fun t ht => declared_erase _ _ ht)
+        (fun x u h => by simp [ctx_type] at h)
+        (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
+          (fun x u h => by simp [ctx_type] at h) hc he hT) _ _
+        (ctxDeclared_zip hds) hp, fun _ => ?_⟩
+    have := hF.declEnc _ hd
+    simp only [encTy, declared_type, Bool.and_eq_true] at this
+    rw [erase_all_enc, hts]
+    exact this.1
 
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
 def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)

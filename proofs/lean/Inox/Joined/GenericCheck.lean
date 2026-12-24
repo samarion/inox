@@ -86,17 +86,12 @@ def InputRead.declSig (R : InputRead) : USig := fun f =>
   | _ => ([], [], .UnitType)
 
 /-- Every uninterpreted function has one declaration, that of the input where it has one, and its
-interpretations are of the types that it declares, at their type arguments. The lambdas in the
-bodies of the interpretations only capture variables of declared types, and so no propositions.
-The results that the declarations give the uninterpreted functions are of declared types, so the
+interpretations are of the types that it declares, at their type arguments. The results that the declarations give the uninterpreted functions are of declared types, so the
 results of their interpretations are too, at declared type arguments: `sigsFitB` checks this of the
 declarations of the input, and it is a check on the certificate, not a restriction of the
 interpretations that the theorem is about. -/
 def InputRead.SigsFit (R : InputRead) : Prop :=
   ∃ S, SigsOk R.program S ∧ (∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) ∧
-    (∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ R.interps →
-      ∀ t ∈ genLams R.program S (qs.zip (erase_all pts)) body,
-        declared_params R.sorts (lamFrees t.1 t.2.1 t.2.2) = true) ∧
     ∀ f, declared_type R.sorts (erase (S f).2.2) = true
 
 /-- The instance of `g` at the type arguments `tps`, of the types that the input declares. -/
@@ -283,7 +278,7 @@ theorem genLams_declared {R : InputRead} {S : USig}
 /-- The bodies of the functions of an input that `genericB` accepts type check generically. -/
 theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
     GenericBodies R.program ∧ closedTC R.program = true := by
-  obtain ⟨S, h1, h2, h3, h4⟩ := hS
+  obtain ⟨S, h1, h2, h4⟩ := hS
   rw [genericB, Bool.and_eq_true, Bool.and_eq_true] at h
   obtain ⟨⟨hc, h⟩, hd⟩ := h
   refine ⟨?_, hc⟩
@@ -294,12 +289,10 @@ theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
     have := List.all_eq_true.1 h _ (Inox.Bridge.lookup_fun_mem hl)
     simp only [hasLam_of_lamIn hlam, Bool.not_true, Bool.false_or] at this
     exact (genericAt_ok h2 this).1
-  · rcases List.mem_append.1 ht with ht | ht <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 ht
-    · obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
-      have := List.all_eq_true.1 h _ hd
-      exact genLams_declared h2 this t hm
-    · obtain ⟨f, us, qs, pts, r, body⟩ := d
-      exact h3 f us qs pts r body hd t hm
+  · obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 ht
+    obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
+    have := List.all_eq_true.1 h _ hd
+    exact genLams_declared h2 this t hm
 
 theorem genericB_interps (R : InputRead) (is : List Interpretation) :
     genericB { R with interps := is } = genericB R := rfl
@@ -309,13 +302,12 @@ def sigsFitB (R : InputRead) (is : List Interpretation) : Bool :=
   (R.unintTys.all fun u => tpClosed (R.declSig u.1).1 (erase (R.declSig u.1).2.2) &&
     declared_type R.sorts (erase (R.declSig u.1).2.2)) &&
     is.all fun
-      | .Interpretation f us qs pts r body =>
+      | .Interpretation f us _ pts r _ =>
         decide ((R.declSig f).1.length = us.length) &&
           ebeqs (erase_all pts) (erase_all ((R.declSig f).2.1.map
             (esubst fun x => ((R.declSig f).1.zip us).lookup x))) &&
           ebeq (erase r) (erase (esubst (fun x => ((R.declSig f).1.zip us).lookup x)
-            (R.declSig f).2.2)) &&
-          (!hasLam 1000 body || genericAt R (qs.zip (erase_all pts)) body)
+            (R.declSig f).2.2))
 
 theorem sigsFitB_ok {R : InputRead} {is : List Interpretation} (h : sigsFitB R is = true) :
     InputRead.SigsFit { R with interps := is } := by
@@ -332,12 +324,9 @@ theorem sigsFitB_ok {R : InputRead} {is : List Interpretation} (h : sigsFitB R i
       simp [InputRead.declSig, this, erase, tpClosed, declared_type]
   simp only [Bool.and_eq_true] at hu
   refine ⟨R.declSig, ⟨fun f => (hu f).1, fun f us qs pts r body hm => ?_⟩, fun _ _ => rfl,
-    fun f us qs pts r body hm => ?_, fun f => (hu f).2⟩
-  · have := h.2 _ hm
-    simp only [decide_eq_true_eq] at this
-    exact ⟨this.1.1.1, ebeqs_sound this.1.1.2, ebeq_sound this.1.2⟩
-  · have := h.2 _ hm
-    simp only [decide_eq_true_eq] at this
-    exact genLams_declared (R := { R with interps := is }) (fun _ _ => rfl) this.2
+    fun f => (hu f).2⟩
+  have := h.2 _ hm
+  simp only [decide_eq_true_eq] at this
+  exact ⟨this.1.1, ebeqs_sound this.1.2, ebeq_sound this.2⟩
 
 end Inox.Joined
