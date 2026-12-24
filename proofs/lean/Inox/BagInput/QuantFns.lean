@@ -36,14 +36,14 @@ def refWayCheck (C : Coverage) (J : Insts) (t t' : Ty) (k : Kind) : Bool :=
   exactFnsCheck C && tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t) t &&
     tyEq (Inox.TypeSubst.dsubst Inox.TypeSubst.unitS t') t' && refDetCheck C J refFuel true [] t t' k
 
-/-- What the quantifiers that range over functions take of the coverage: their types hold functions as `FnsTy`
-says, with the sorts `argSorts`, or have refinements as `refWayCheck` says. -/
+/-- What the quantifiers that range over functions take of the coverage: their types hold functions as `FnsTyAt`
+says of arguments, with the sorts `argSorts`, or have refinements as `refWayCheck` says. -/
 def fnsWayCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
   C.sig.fns.isEmpty ||
     let J := detInsts C R0.program Re.program
     C.sig.fns.all fun (Te, k, t, t') => if tyEq (erase t) t then
         tyEq (encTy C.names t) t' && typesBelow C Te &&
-          fnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.pairs (exactFns C) (argSorts C) true t k && argFo (foOf C.sig) k
+          fnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.pairs (exactFns C) (argSorts C) false t k && argFo (foOf C.sig) k
       else refWayCheck C J t t' k
 
 section
@@ -664,6 +664,14 @@ theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat �
   · obtain ⟨v, ⟨w', hr, q⟩, ht⟩ := hD.exist vars vars' v' (varsRel_nil _ _) ((eP vars' v').symm.trans hv)
     exact ⟨v, (eS vars v).trans ht, w', hr, q, .inr (Inox.Rules.fRespects_noGraph_answered hO hR hT)⟩
 
+/-- The values of the type of an argument of functions, below any size, and those of the encoded type correspond. -/
+theorem _root_.Inox.Encoded.ArgAlike.encBelow {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} (hT : O.Answered) {t : Ty} {k : Kind}
+    (h : ArgAlike O Ps P N R E T0 S t k) (n : Nat) : EncBelow O Ps P N R E T0 S t (encTy N t) k n :=
+  ⟨fun v' _ => (h [] []).wf v', h.below hT n, fun v' _ hv => by
+    obtain ⟨v, h1, ⟨⟨w', hr, he⟩, -⟩, -⟩ := (h [] []).back v' hv
+    exact ⟨v, w', h1, hr, he⟩⟩
+
 /-- The functions that quantifiers range over correspond under `varOracle`. -/
 theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
@@ -707,7 +715,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     have hex := fun {ok X Y} hY {ts u ks k} =>
       @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ h2 hT ok X Y hY ts u ks k
     have hft := (fnTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h3).move (sigOf_extends hfa)
-    obtain ⟨e, al, -⟩ := fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
+    obtain ⟨e, -, al, -⟩ := fnTyAt_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
       (hna fun _ _ h => by exact ⟨_, exactFns_sub _ h⟩) (coverCheck_fo_sigOf h).1
       (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT
       (fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 hr)
@@ -715,7 +723,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
       (fun t k hft => hk.plainA _ tys tys' hT t k hft)
       (fun ts u ks k hft hg hcmp he => hex (fun b s args k h => (hY b s args k h).1) hft hg hcmp he) he hkf
     exact below_fwd hB (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
-      (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) hT e (al.below hT1)
+      (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) hT e (al.encBelow hT1)
   · simp only [refWayCheck, Bool.and_eq_true] at hw
     obtain ⟨⟨⟨hG, hct⟩, hct'⟩, hrt⟩ := hw
     obtain ⟨hE, hD⟩ := refDetCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG hY hrt
