@@ -209,7 +209,12 @@ def valsPlainCheck (C : Coverage) : Bool :=
 
 /-- `K0` with the elements and the calls that the encoder takes. -/
 noncomputable def K_of (C : Coverage) : EncCfg :=
-  { K0 C with elemOk := elemOkOf C, paramOk := paramTyOk C.sig, callOk := callOkOf C }
+  { K0 C with
+    elemOk := elemOkOf C
+    paramOk := paramTyOk C.sig
+    callOk := callOkOf C
+    drop := C.sig.sig.drop
+    dropTys := C.sig.sig.dropTys }
 
 theorem kindOf_K (C : Coverage) (t : Ty) : kindOf (K_of C) t = kindOf (K0 C) t :=
   kindOf_congr (K := K_of C) (K' := K0 C) rfl rfl rfl rfl t
@@ -1388,6 +1393,85 @@ theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
     simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
       Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte]
 
+/-- The elements of bags of a type of elements of the coverage are of that type, whatever `okTy`. -/
+theorem elemsAt_bagOf_in (hel : elemsOk C.plain = true) {u : Ty} (h : C.elems.any (fun p => tyEq p.2 u) = true) :
+    elemsAt C (bagOf C u) = u := by
+  have hel : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
+    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
+    intro p hp
+    have := hel.1 p hp
+    exact ⟨this.1, tyEq_eq this.2⟩
+  cases hi : indexOf C u with
+  | some i =>
+    obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
+    have hm := List.mem_of_find?_eq_some hp
+    have hpu := List.find?_some hp
+    cases tyEq_eq hpu
+    obtain ⟨hlt, he⟩ := hel p hm
+    simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
+  | none =>
+    simp only [indexOf, Option.map_eq_none_iff, List.find?_eq_none] at hi
+    obtain ⟨p, hp, he⟩ := List.any_eq_true.1 h
+    exact absurd he (hi p hp)
+
+mutual
+/-- A type whose encoding doesn't use the datatype of the encoder is its own encoding. -/
+theorem encTy_self_of_noBag (N : Names) : ∀ t : Ty, noBag N (encTy N t) = true → encTy N t = t
+  | .BagType _, h => by simp [encTy, noBag] at h
+  | .TupleType ts, h => by
+    simp only [encTy, noBag] at h ⊢; rw [encTys_self_of_noBag N ts h]
+  | .SetType t, h => by simp only [encTy, noBag] at h ⊢; rw [encTy_self_of_noBag N t h]
+  | .MapType k v, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encTy_self_of_noBag N k h.1, encTy_self_of_noBag N v h.2]
+  | .FunctionType ts t, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encTys_self_of_noBag N ts h.1, encTy_self_of_noBag N t h.2]
+  | .ADTType s ts, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢; rw [encTys_self_of_noBag N ts h.2]
+  | .RefinementType y t p, h => by
+    simp only [encTy, noBag] at h ⊢; rw [encTy_self_of_noBag N t h]
+  | .PiType ps t, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encParams_self_of_noBag N ps h.1, encTy_self_of_noBag N t h.2]
+  | .SigmaType ps t, h => by
+    simp only [encTy, noBag, Bool.and_eq_true] at h ⊢
+    rw [encParams_self_of_noBag N ps h.1, encTy_self_of_noBag N t h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ => rfl
+theorem encTys_self_of_noBag (N : Names) : ∀ ts : List Ty, noBags N (encTys N ts) = true → encTys N ts = ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [encTys, noBags, Bool.and_eq_true] at h ⊢
+    rw [encTy_self_of_noBag N t h.1, encTys_self_of_noBag N ts h.2]
+theorem encParams_self_of_noBag (N : Names) : ∀ ps : List Param, noBagPs N (encParams N ps) = true →
+    encParams N ps = ps
+  | [], _ => rfl
+  | .Param x t :: ps, h => by
+    simp only [encParams, noBagPs, Bool.and_eq_true] at h ⊢
+    rw [encTy_self_of_noBag N t h.1, encParams_self_of_noBag N ps h.2]
+end
+
+/-- The types of elements at which the encoder drops the keys of multiplicity 0 are types of elements of the
+coverage, encoded, that the encoding keeps (`noBag`): the encoder then gives the elements of their bags that
+type (`Fit.dropTy`). -/
+def dropElemsCheck (C : Coverage) : Bool :=
+  C.sig.dropTys.all fun T => noBag C.names T && tyEq (encTy C.names T) T && C.elems.any fun p => tyEq p.2 T
+
+theorem dropTy_of (hel : elemsOk C.plain = true) (hd : dropElemsCheck C = true) {t : Ty}
+    (h : C.sig.sig.dropTys (encTy C.names (erase t)) = true) : elemsAt C (bagOf C (erase t)) = erase t := by
+  change C.sig.dropTys.any (tyEq _) = true at h
+  obtain ⟨T, hm, he⟩ := List.any_eq_true.1 h
+  have he := tyEq_eq he
+  have hT := List.all_eq_true.1 hd T hm
+  simp only [Bool.and_eq_true] at hT
+  obtain ⟨⟨hn, hs⟩, hc⟩ := hT
+  have hself := encTy_self_of_noBag C.names (erase t) (he ▸ hn)
+  rw [hself] at he
+  subst he
+  exact elemsAt_bagOf_in hel hc
+
 /-! ## Compared functions -/
 
 /-- An element of `bagOf` below `top C` is one of the coverage. -/
@@ -1740,7 +1824,7 @@ theorem ucallFit_of (hU : UnintDecl C R0) {gt : List Inst}
 /-- The definitions of the input `R0`, but its functions, are those of the signature of the coverage, with the
 kinds that `K_of C` gives their types, and so are the types of functions that quantifiers range over. -/
 def fitBase (C : Coverage) (R0 : InputRead) : Bool :=
-  C.sig.totalFns && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
+  (C.sig.totalFns && dropElemsCheck C) && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
     C.sig.ctors.all (fun e => genOf C e.2.1 || entryOk C R0.ctors R0.sorts false e) &&
     C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) &&
     C.sig.invs.all (fun e => if genOf C e.1 then invGenIn R0 e else invIn C e) &&
@@ -1815,7 +1899,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
     {gt : List Inst} (hif : InvFit C R0) (hcall : CallFit C gt) (hucall : UCallFit C gt) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitBase, Bool.and_eq_true, List.all_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hdr⟩, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
   have hgen : ∀ s, (K_of C).gen s = genOf C s := fun _ => rfl
   refine
     { totalFns := by simpa [sigOf, CSig.sig] using htot
@@ -1833,9 +1917,9 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       fresh := fun x e h => h ▸ freshOf_not_free e
       merge := fun f h => by simp [K_of, K0] at h
       mergeTys := fun h => by simp [K_of, K0] at h
-      drop := fun _ h => by simp [K_of, K0] at h
-      dropTys := fun _ h => by simp [K_of, K0] at h
-      dropTy := fun _ _ h => by simp [K_of, K0] at h }
+      drop := fun _ h => h
+      dropTys := fun _ h => h
+      dropTy := fun t _ _ h => dropTy_of hel hdr h }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs
