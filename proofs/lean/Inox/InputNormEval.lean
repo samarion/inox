@@ -3,6 +3,7 @@ module
 
 public import Inox.InputNormTr
 public import Inox.InputEval
+public import Inox.InputReadFree
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.InputNorm
@@ -13,6 +14,7 @@ import all Inox.InputNormData
 import all Inox.InputNormTr
 import all Inox.InputEval
 import all Inox.InputPrint
+import all Inox.InputReadFree
 
 @[expose] public section
 
@@ -24,9 +26,10 @@ each lambda and each proposition in value position read back as themselves, sinc
 them. Here they may read back otherwise: the read-back form is a translation (`Tr`) of the
 expression, whose values are the expression's values with every expression that they hold read
 back (`normV (readBack N c)`), in the read-back program (`normP (readBack N c) P`). The conditions
-(`EvalOk3`) are those of `EvalOk` with, in place of the reading back of a body as itself, that the
-read-back form has the same free variables (`FvSame`), and, for a proposition in value position,
-that its read-back form is a proposition too; the conditions on the values of operands are on
+(`EvalOk3`) are those of `EvalOk` with, in place of the reading back of a body as itself, that its
+bags of one pair have the type that the reader gives them (`BagTysOk`), so that its read-back form
+has its free variables (`fv_readBack`), and, for a proposition in value position, that its
+read-back form is a proposition too; the conditions on the values of operands are on
 their read-back forms in the read-back program.
 -/
 
@@ -665,10 +668,6 @@ theorem refPairs_refl {As : Asm} {O : Oracle} {P : Program} :
   | [] => .nil
   | .ExprPair _ _ :: _ => .cons ref_refl ref_refl refPairs_refl
 
-/-- The read-back form of `e` has the free variables of `e`. -/
-def FvSame (N : Names) (c : Inox.Input.Ctx) (e : Expr) : Prop :=
-  ∀ x, occurs_free x (readBack N c e) = occurs_free x e
-
 section
 variable (As As' : Asm) (O : Oracle) (P : Program)
 
@@ -682,10 +681,10 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .Variable _ => True
   | .Let _ value body => EvalOk3 N c value ∧ EvalOk3 N c body
   | .Application f as => EvalOk3 N c f ∧ EvalOks3 N c as
-  -- the body of a lambda, which its value holds, is read back with the same free variables
-  | .Lambda ps b => EvalOk3 N c b ∧ FvSame N c (.Lambda ps b)
-  -- a forall, which its value holds, is read back with the same free variables
-  | .Forall ps b => FvSame N c (.Forall ps b)
+  -- the body of a lambda, which its value holds, has bags of one pair of the context's type
+  | .Lambda _ b => EvalOk3 N c b ∧ BagTysOk c b
+  -- the body of a forall, which its value holds, has bags of one pair of the context's type
+  | .Forall _ b => BagTysOk c b
   | .UninterpretedCall _ _ as => EvalOks3 N c as
   | .Error => True
   | .FunctionInvocation _ _ as => EvalOks3 N c as
@@ -798,17 +797,17 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .MapUpdated map key value => EvalOk3 N c map ∧ EvalOk3 N c key ∧ EvalOk3 N c value
   | .MapMerge mask map1 map2 => EvalOk3 N c mask ∧ EvalOk3 N c map1 ∧ EvalOk3 N c map2
   -- a proposition, which its value holds, reads back as itself
-  | .PropAnd es => PropForm (readBack N c (.PropAnd es)) ∧ FvSame N c (.PropAnd es)
+  | .PropAnd es => PropForm (readBack N c (.PropAnd es)) ∧ BagTysOk c (.PropAnd es)
   -- a proposition, which its value holds, reads back as itself
-  | .PropOr es => PropForm (readBack N c (.PropOr es)) ∧ FvSame N c (.PropOr es)
+  | .PropOr es => PropForm (readBack N c (.PropOr es)) ∧ BagTysOk c (.PropOr es)
   -- a proposition, which its value holds, reads back as itself
-  | .PropImplies a b => PropForm (readBack N c (.PropImplies a b)) ∧ FvSame N c (.PropImplies a b)
+  | .PropImplies a b => PropForm (readBack N c (.PropImplies a b)) ∧ BagTysOk c (.PropImplies a b)
   -- a proposition, which its value holds, reads back as itself
-  | .PropNot a => PropForm (readBack N c (.PropNot a)) ∧ FvSame N c (.PropNot a)
+  | .PropNot a => PropForm (readBack N c (.PropNot a)) ∧ BagTysOk c (.PropNot a)
   -- a proposition, which its value holds, reads back as itself
-  | .PropEquals a b => PropForm (readBack N c (.PropEquals a b)) ∧ FvSame N c (.PropEquals a b)
+  | .PropEquals a b => PropForm (readBack N c (.PropEquals a b)) ∧ BagTysOk c (.PropEquals a b)
   -- a proposition, which its value holds, reads back as itself
-  | .PropIf i a b => PropForm (readBack N c (.PropIf i a b)) ∧ FvSame N c (.PropIf i a b)
+  | .PropIf i a b => PropForm (readBack N c (.PropIf i a b)) ∧ BagTysOk c (.PropIf i a b)
   -- the reader reads the condition as a proposition, which is the one that it is
   | .PropAssume p b => Inox.Input.mkAssume (readBack N c p) (readBack N c b) =
       .PropAssume (readBack N c p) (readBack N c b) ∧ AsHoldsAll (readBack N c) As As' p (readBack N c p) ∧
@@ -859,14 +858,14 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
     exact tcong_Application (tr_readBack N c hN hM f h.1) (trs_readBacks N c hN hM as h.2)
   | .Lambda ps b, h => by
     simp only [EvalOk3] at h
-    have hfv := h.2
-    simp only [FvSame, readBack] at hfv
-    simp only [readBack]
+    have hfv := fun x => fv_readBack N c x (.Lambda ps b) (by simpa only [BagTysOk] using h.2)
+    simp only [readBack] at hfv ⊢
     exact tr_of_sim fun _ => scong_Lambda ps h.1 hfv
   | .Forall ps b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, PropForm]) h0 h
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, PropForm]) h0
+      (fun x => fv_readBack N c x _ (by simpa only [BagTysOk] using h))
   | .UninterpretedCall f tps as, h => by
     simp only [EvalOk3] at h
     simp only [readBack]
@@ -1274,27 +1273,27 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
   | .PropAnd es, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 h.2
+    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
   | .PropOr es, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 h.2
+    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
   | .PropImplies a b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 h.2
+    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
   | .PropNot a, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 h.2
+    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
   | .PropEquals a b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 h.2
+    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
   | .PropIf i a b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 h.2
+    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
   | .PropAssume p b, h => by
     simp only [EvalOk3] at h
     simp only [readBack, h.1]
