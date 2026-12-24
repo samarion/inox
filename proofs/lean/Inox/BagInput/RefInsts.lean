@@ -462,6 +462,8 @@ structure Insts where
   /-- Those that may hold functions, whose values have encodings (`RefEnc`), or correspond to them (`RefDet`), as arguments
   only, or also as results of functions. -/
   fns : List (Bool × SortInst)
+  /-- The sorts that hold functions whose values functions may take (`SortsArg`). -/
+  args : List (Id × List Ty × Kind)
 
 /-- Whether the sort at type arguments `i` is one of `I`, or, but in the result of a function (`d`), of `D`, as an
 argument (`a`), or also as the result of a function. -/
@@ -477,11 +479,11 @@ def typeInsts (C : Coverage) : List SortInst :=
 types `Te`. -/
 def refInsts (C : Coverage) (Ps P : Program) (Te : Types) : Insts :=
   let new := typeInsts C
-  if new.isEmpty then ⟨[], [], []⟩ else
+  if new.isEmpty then ⟨[], [], [], []⟩ else
     let L := InstRead.of Ps P
     let I := instClose (instStep C L) 20 [] new
     let I := keepAll (instCheck C Te L) (I.length + 1) I
-    ⟨I, keepAll (instSameCheck C Te L) (I.length + 1) I, []⟩
+    ⟨I, keepAll (instSameCheck C Te L) (I.length + 1) I, [], []⟩
 
 /-! ## Soundness -/
 

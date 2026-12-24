@@ -168,9 +168,9 @@ coverage, where the encoded program admits only encodings at some types of funct
 def argSorts (C : Coverage) : List (Id × List Ty × Kind) := if (exactFns C).isEmpty then [] else C.fnSorts
 
 /-- Whether the type `t` of the kind `k` is a type of functions of the coverage, of `FnsTy` with the sorts
-`argSorts`, of a kind whose arguments have no functions but in types of functions. -/
-def argFnTyCheck (C : Coverage) (t : Ty) (k : Kind) : Bool :=
-  fnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (argSorts C) t k && argFo (foOf C.sig) k
+`Y`, of a kind whose arguments have no functions but in types of functions. -/
+def argFnTyCheck (C : Coverage) (Y : List (Id × List Ty × Kind)) (t : Ty) (k : Kind) : Bool :=
+  fnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) Y t k && argFo (foOf C.sig) k
 
 /-- Whether the type `t` of the kind `k` is of `PosTy`, with the types of functions of the coverage, the
 sorts without functions of the coverage, and the sorts `F`, whose values hold functions. The functions take
@@ -197,7 +197,7 @@ def exactFnsCheck (C : Coverage) : Bool :=
     tyEq (erase p.1) p.1 && tyEq (atTy (elemTy C.elems) C.elems p.1) p.1 &&
       match p with
       | (.FunctionType ts u, .fn ks k) =>
-        argFnTyCheck C (.FunctionType ts u) (.fn ks k) &&
+        argFnTyCheck C (argSorts C) (.FunctionType ts u) (.fn ks k) &&
           (!C.sig.asms || argTyCheck C.names C.sig C.elems (.TupleType ts) (.tuple ks))
       | _ => false
 
@@ -402,23 +402,23 @@ def argsCheck (C : Coverage) (Te : Types) (I : Insts) (args : List (Id × Kind) 
 
 /-- Whether quantifiers may range over the functions of a type of the parameters `As`, without refinements, and the
 result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
-type of functions that quantifiers may range over, which may take values of the sorts `argSorts`, the arguments are
+type of functions that quantifiers may range over, which may take values of the sorts of `J.args`, the arguments are
 as `argsCheck` says, and every encoding is tidy at `u` (`tidyFree`). -/
 def fnDetCheck (C : Coverage) (J : Insts) (args : List (Id × Kind) → Ty → Ty → Kind → Bool)
     (Γ : List (Id × Kind)) (As : List Ty) (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
-  argFnTyCheck C (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems J args Γ t t' ks && tidyFree u
+  argFnTyCheck C J.args (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems J args Γ t t' ks && tidyFree u
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
 refine a type that has no functions. -/
 def quantBagCheck (C : Coverage) (J : Insts) (A A' : Ty) (i : Nat) : Bool :=
   refBagCheck C C.elems J A A' i &&
-    foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (.BagType (erase A)) (.bag i)
+    argFnTyCheck C J.args (.BagType (erase A)) (.bag i)
 
 /-- Whether quantifiers may range over the values of the sort `s` at the type arguments `args`, encoded as `args'`, as
 `refInstCheck` says. -/
 def quantInstCheck (C : Coverage) (J : Insts) (a : Bool) (s : Id) (args args' : List Ty) (k : Kind) : Bool :=
   refInstCheck C C.elems J a s args args' k &&
-    foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (erase (.ADTType s args)) k
+    argFnTyCheck C J.args (erase (.ADTType s args)) k
 
 /-- Whether the values of the type `t` of the kind `k` and those of `t'` correspond in both directions, where the
 variables `Γ` are in scope and `args` checks the parameters of functions: `t` may refine types that quantifiers may range over, the results and parameters of
@@ -426,12 +426,11 @@ functions of these, dependent or not, their components, and, where `a`, the elem
 bags (`RefTy`), and sorts of `J` or, but in the results of functions, of `D`. -/
 def refDetOf (C : Coverage) (J : Insts) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (D : List (Bool × SortInst)) :
     Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Bool :=
-  refTyOf C.names (foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)) (quantPredCheck C)
+  refTyOf C.names (argFnTyCheck C J.args) (quantPredCheck C)
     (fun Γ ts ts' => fnDetCheck C J args Γ (erase_all ts) (.TupleType ts) (.TupleType ts'))
     (fun Γ ps ps' u ks k => param_ids ps' == param_ids ps &&
       fnDetCheck C J args Γ (erase_params ps) (argTuple ps) (argTuple ps') u ks k)
-    (quantBagCheck C J) (fieldSort C.sig C.names (foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C)
-      (foOf C.sig))) (fun a d s args args' k => quantInstCheck C J a s args args' k ||
+    (quantBagCheck C J) (fieldSort C.sig C.names (argFnTyCheck C J.args)) (fun a d s args args' k => quantInstCheck C J a s args args' k ||
         hasFnInst J.fns D a d (s, args, args', k))
 
 /-- `refDetOf` where functions may take functions of the types that it checks, of any order up to `n`. -/

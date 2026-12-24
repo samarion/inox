@@ -234,17 +234,42 @@ theorem hasFnInst_sound {I D : List (Bool × SortInst)} {a d : Bool} {i : SortIn
   · obtain ⟨b, h1, h2⟩ := key _ h
     exact ⟨b, h1, .inr ⟨hd, h2⟩⟩
 
+/-- Whether the values of a sort at type arguments, whose fields may hold functions and values of the sorts of `D` and
+of `J`, correspond to their encodings in both directions. -/
+def detInstCheck (C : Coverage) (L : InstRead) (J : Insts) (D : List (Bool × SortInst)) : Bool × SortInst → Bool
+  | (a, i) =>
+    let check := refDetOf C J (refDetCheck C J refFuel true) D a false []
+    fnInstCheck C L (fun G G' k => check G G' k && (a || tidyFree G)) (quantPredCheck C []) i
+
 /-- `refInsts`, with the sorts that hold functions whose values and those of their encodings correspond in both
-directions, at the types of elements of the coverage. -/
+directions, at the types of elements of the coverage, where functions may take values of the sorts `argSorts`. -/
 def detInsts (C : Coverage) (Ps P : Program) : Insts :=
+  let J := { refInsts C Ps P C.elems with args := argSorts C }
+  let L := InstRead.of Ps P
+  { J with fns := instLayers (fun I => detInstCheck C L { J with fns := I }) 20 [] (fnInstCands C L) }
+
+/-- A sort at type arguments of `SortInst`, with the kind of its values. -/
+def argInst (e : Bool × SortInst) : Id × List Ty × Kind := (e.2.1, e.2.2.1, e.2.2.2.2)
+
+/-- The sorts of the coverage whose fields hold functions, at type arguments without refinements, whose values and those
+of their encodings are as functions that take them need (`SortsArg`): each may have fields of the others and of itself,
+and functions that take the sorts that were found before. -/
+def argInsts (C : Coverage) (Ps P : Program) : List (Bool × SortInst) :=
   let J := refInsts C Ps P C.elems
   let L := InstRead.of Ps P
-  { J with
-    fns := instLayers (fun I D (a, i) =>
-      let J := ({ J with fns := I } : Insts)
-      let check := refDetOf C J (refDetCheck C J refFuel true) D a false []
-      fnInstCheck C L (fun G G' k => check G G' k && (a || tidyFree G)) (quantPredCheck C []) i)
-      20 [] (fnInstCands C L) }
+  let refs := fnRefs C Ps P
+  instLayers (fun I D e =>
+    let Y := I.map argInst
+    !e.1 && tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 &&
+      ((argSorts C).any fun r => r.1 == e.2.1 && tysEq r.2.1 e.2.2.1 && kindEq r.2.2 e.2.2.2.2) &&
+      detInstCheck C L { J with fns := [], args := Y } D e &&
+      sortInvCheck C refs (argFnTyCheck C Y) Ps P (D.map argInst) (argInst e))
+    20 [] ((argSorts C).map fun (s, args, k) => (false, s, args, encTys C.names args, k))
+
+/-- Whether the sorts that functions may take are of `argInsts`. -/
+def argSortsCheck (C : Coverage) (Ps P : Program) : Bool :=
+  let A := argInsts C Ps P
+  (argSorts C).all fun (s, args, k) => A.any fun e => e.2.1 == s && tysEq e.2.2.1 args && kindEq e.2.2.2.2 k
 
 /-- `refInsts`, with the sorts that hold functions whose values have encodings, at the types of elements `Te`, and with
 those of `J` in parameters of functions. -/

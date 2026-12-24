@@ -1,8 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.UnintInterps
-import Inox.BagInput.ExactLams
 import Inox.BagInput.VarSolution
+import Inox.BagInput.ArgSorts
 
 /-!
 # The check of inputs with bags whose variables are functions
@@ -49,6 +49,7 @@ def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
     ("the values of the elements of functions are typed", ownCheck C R0 Re ownFuel),
     ("the values of the elements of quantifiers are typed", elemsCheck C R0 Re ownFuel),
     ("the types of the functions that quantifiers range over are encoded", fnsWayCheck C R0 Re),
+    ("the datatypes that hold functions and that functions take are encoded", argSortsCheck C R0.program Re.program),
     ("functions are total in both or neither", R0.total == Re.total),
     ("the programs differ", R0.ctors.length != Re.ctors.length),
     ("the interpretations of uninterpreted functions are typed", unintInterpsCheck C (dataSorts C R0.program Re.program) R0 Re),
@@ -99,7 +100,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hTA : O.Answered := (hTW R0.program).toAnswered
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, htot, hlen, hm, hlp, hsc,
+  obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, hsc,
     hvc, hvs, hls, hlq, hlt, hxl⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
     simp only [InputRead.program, Program.Program.injEq] at e
@@ -136,10 +137,13 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
   have hU := unintsAt_of hO h hi hfa hpl har hdc hUD hm hit hP hco
-  obtain ⟨hEx, hY⟩ := exactAdmits_of hO hTA hR hTW hok h hi' hc hU hne htot hsc
-    (sigOfCheck_sound hc).1 how hel (plainCheck_sort hpl) hf hk hkS fun hx => by
-      simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
-      exact hxl.1
+  have hG : exactFns C ≠ [] → exactFnsCheck C = true := fun hx => by
+    simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
+    exact hxl.1
+  have hY := argSorts_of hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
+    (plainCheck_sort hpl) hf hk hkS hG has
+  have hEx := exactAdmits_of hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
+    (plainCheck_sort hpl) hf hk hkS hG hY
   have hW := oneWay_of hO hTA hR hTW hok h hi' hc hU hne htot hfw hsc (sigOfCheck_sound hc).1 how hel
     (plainCheck_sort hpl) hf hEx hY hk hkS
   intro vs hs
