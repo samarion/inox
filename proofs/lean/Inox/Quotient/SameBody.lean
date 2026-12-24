@@ -15,7 +15,8 @@ The steps of the simplification of a body (`Joined.BodySteps`) are proved where 
 decides what a call and a selection give. Next to quotients, the selections of representations give
 those of chosen values, and a step such as the one that selects from a construction doesn't hold.
 The steps that only rearrange a body do: `(ite c a false)` is `(and c a)`, a conjunction of
-conjunctions is one conjunction, and a let of a variable is its body with the variable in its place.
+conjunctions is one conjunction, `(ite c a true)` is `(or (not c) a)`, and a let of a variable is its body with
+the variable in its place.
 `norm` takes these steps everywhere in the logical structure of an expression, and keeps its result
 with every graph and the same fuel (`norm_eval`): two expressions of the same `norm` have the same
 results (`sameBody_eval`), so that the simplified body may stand for the body of the definition
@@ -63,7 +64,13 @@ def norm : Nat → List Id → Expr → Expr
         if boolShaped 1000 a then .And (conjs c ++ conjs a) else .IfExpr c a (.BooleanLiteral false)
       | .BooleanLiteral true, b =>
         if boolShaped 1000 b then .Or (disjs c ++ disjs b) else .IfExpr c (.BooleanLiteral true) b
+      | a, .BooleanLiteral true =>
+        if boolShaped 1000 a then .Or (.Not c :: disjs a) else .IfExpr c a (.BooleanLiteral true)
+      | .BooleanLiteral false, b =>
+        if boolShaped 1000 b then .And (.Not c :: conjs b) else .IfExpr c (.BooleanLiteral false) b
       | a, b => .IfExpr c a b
+    | .ADT c tps es => .ADT c tps (es.map (norm n Γ))
+    | .FunctionInvocation f tps es => .FunctionInvocation f tps (es.map (norm n Γ))
     | e => e
 
 section
@@ -202,6 +209,23 @@ theorem Bound.bind {Γ : List Id} {env : Env} (h : Bound Γ env) (x : Id) (v : V
   · obtain ⟨w, hw⟩ := h y ((List.mem_cons.mp hy).resolve_left hyx)
     exact ⟨w, by simpa [env_bind, env_vars, lookup_var, hyx] using hw⟩
 
+/-- The proposition that a negation is. -/
+theorem not_bool {fuel : Int} {env : Env} (a : Expr) :
+    feval_boolA As G O P fuel env (.Not a) = (match feval_boolA As G O P fuel env a with
+      | .Ok b => .Ok (!b)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) := by
+  rw [feval_boolA, fevalA]
+  cases feval_boolA As G O P fuel env a <;> rfl
+
+theorem list_map {fuel : Int} {env : Env} {f : Expr → Expr} : ∀ (es : List Expr),
+    (∀ a ∈ es, fevalA As G O P fuel env (f a) = fevalA As G O P fuel env a) →
+      feval_listA As G O P fuel env (es.map f) = feval_listA As G O P fuel env es
+  | [], _ => rfl
+  | a :: es, h => by
+    rw [List.map_cons, feval_listA, feval_listA, h a List.mem_cons_self,
+      list_map es fun b hb => h b (List.mem_cons_of_mem _ hb)]
+
 /-- **`norm` keeps the result**, with the same fuel, whatever the graph answers. -/
 theorem norm_eval : ∀ (n : Nat) (Γ : List Id) (e : Expr) (fuel : Int) (env : Env), Bound Γ env →
     fevalA As G O P fuel env (norm n Γ e) = fevalA As G O P fuel env e
@@ -281,7 +305,32 @@ theorem norm_eval : ∀ (n : Nat) (Γ : List Id) (e : Expr) (fuel : Int) (env : 
           | Stuck => rfl
           | OutOfFuel => rfl
         · rw [fevalA, hc, ha, hb]; conv_rhs => rw [fevalA]
+      · next b' hb' _ =>
+        have hb0 : norm n Γ b = .BooleanLiteral true := by assumption
+        rw [hb0] at hb
+        split
+        · next hs =>
+          rw [or_eval, feval_orA, not_bool, or_disjs, hc, ← shaped_eval hs, ha]
+          conv_rhs => rw [fevalA, ← hb]
+          cases feval_boolA As G O P fuel env c with
+          | Ok v => cases v <;> simp [fevalA]
+          | Stuck => rfl
+          | OutOfFuel => rfl
+        · rw [fevalA, hc, ha, hb]; conv_rhs => rw [fevalA]
+      · have ha' : norm n Γ a = .BooleanLiteral false := by assumption
+        rw [ha'] at ha
+        split
+        · next hs =>
+          rw [and_eval, feval_andA, not_bool, and_conjs, hc, ← shaped_eval hs, hb]
+          conv_rhs => rw [fevalA, ← ha]
+          cases feval_boolA As G O P fuel env c with
+          | Ok v => cases v <;> simp [fevalA]
+          | Stuck => rfl
+          | OutOfFuel => rfl
+        · rw [fevalA, hc, ha, hb]; conv_rhs => rw [fevalA]
       · rw [fevalA, hc, ha, hb]; conv_rhs => rw [fevalA]
+    · next es => simp only [fevalA, list_map es fun a _ => ih _ _ _ _ hΓ]
+    · next es => simp only [fevalA, list_map es fun a _ => ih _ _ _ _ hΓ]
     · rfl
 
 end

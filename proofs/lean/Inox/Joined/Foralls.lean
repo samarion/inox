@@ -3297,6 +3297,46 @@ bit-vector, whose context entry isn't a variable. -/
 def paramsFresh (ps' : List Id) (ks : List LK) (x' : Id) : Bool :=
   ks.all (fun k => !(k matches .sbv _)) && !ps'.contains x'
 
+/-- The expression `e`, a lowering, with the types `h` gives for those of the elements of its finite sets and of
+the keys and values of its finite maps, `n` deep: the lowering keeps the types of datatypes of the input. -/
+def retypeE (h : Ty → Ty) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let r := retypeE h n
+    match e with
+    | .FiniteSet es T => .FiniteSet (es.map r) (h T)
+    | .FiniteMap ps d K V => .FiniteMap (ps.map fun | .ExprPair a b => .ExprPair (r a) (r b)) (r d) (h K) (h V)
+    | .IsConstructor a c => .IsConstructor (r a) c
+    | .ADT c tps es => .ADT c tps (es.map r)
+    | .ADTSelector a f => .ADTSelector (r a) f
+    | .FunctionInvocation f tps es => .FunctionInvocation f tps (es.map r)
+    | .Tuple es => .Tuple (es.map r)
+    | .TupleSelect a i => .TupleSelect (r a) i
+    | .Assume a b => .Assume (r a) (r b)
+    | .IfExpr c a b => .IfExpr (r c) (r a) (r b)
+    | .Let x a b => .Let x (r a) (r b)
+    | .Not a => .Not (r a)
+    | .And es => .And (es.map r)
+    | .Or es => .Or (es.map r)
+    | .Implies a b => .Implies (r a) (r b)
+    | .Equals a b => .Equals (r a) (r b)
+    | .Plus a b => .Plus (r a) (r b)
+    | .Minus a b => .Minus (r a) (r b)
+    | .Times a b => .Times (r a) (r b)
+    | .LessThan a b => .LessThan (r a) (r b)
+    | .GreaterThan a b => .GreaterThan (r a) (r b)
+    | .LessEquals a b => .LessEquals (r a) (r b)
+    | .GreaterEquals a b => .GreaterEquals (r a) (r b)
+    | .SetAdd a b => .SetAdd (r a) (r b)
+    | .ElementOfSet a b => .ElementOfSet (r a) (r b)
+    | .SubsetOf a b => .SubsetOf (r a) (r b)
+    | .SetUnion a b => .SetUnion (r a) (r b)
+    | .SetIntersection a b => .SetIntersection (r a) (r b)
+    | .SetDifference a b => .SetDifference (r a) (r b)
+    | .MapApply a b => .MapApply (r a) (r b)
+    | .MapUpdated m a b => .MapUpdated (r m) (r a) (r b)
+    | e => e
+
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: the body of `freeBodyRen` where the body of the function of the input is
 lowered to it, and otherwise the lowering of that body (`lower`), with its lets inlined and its
@@ -3338,8 +3378,9 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
               pure (.Let y' a' c')
             else none
           | _, _ => none
-        let low : Option Expr := lowLet <|> lowAt b <|>
-          (if S.isPartial then none else lowAt (peelResultRefs b))
+        let low : Option Expr := (lowLet <|> lowAt b <|>
+          (if S.isPartial then none else lowAt (peelResultRefs b))).map
+            (retypeE (lowTy L.τs L.μ) 1000)
         match freeBodyRen R L0 s with
         | some b' =>
           let ok := match k with
