@@ -155,12 +155,10 @@ theorem dn_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
   simp only [keys_cover]
   split
   · exact Dn.ok _
-  · split
-    · dn_step (dn_new_keys hO fun y w hy x hx => by
-        obtain ⟨v, hv⟩ := mem_map_keys hx
-        exact h y w hy x v hv)
-      exact Dn.ok _
-    · exact Dn.ok _
+  · dn_step (dn_new_keys hO fun y w hy x hx => by
+      obtain ⟨v, hv⟩ := mem_map_keys hx
+      exact h y w hy x v hv)
+    split <;> exact Dn.ok _
 
 open Inox.Bridge (MapVal sizeOf_mem_lt) in
 /-- The comparison of values doesn't run out of fuel where no sort has an equality of its own. -/

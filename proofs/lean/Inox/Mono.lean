@@ -321,12 +321,10 @@ theorem le_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
   simp only [keys_cover]
   split
   · exact Le.refl _
-  · split
-    · le_step (le_new_keys hO fun y w hy x hx => by
-        obtain ⟨v, hv⟩ := mem_map_keys hx
-        exact h y w hy x v hv)
-      exact Le.refl _
-    · exact Le.refl _
+  · le_step (le_new_keys hO fun y w hy x hx => by
+      obtain ⟨v, hv⟩ := mem_map_keys hx
+      exact h y w hy x v hv)
+    exact Le.refl _
 
 /-- The equality of values is monotone in the fuel where calls are. -/
 theorem le_value_eq (hO : O.SoundRest)

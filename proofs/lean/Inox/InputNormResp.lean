@@ -228,20 +228,14 @@ theorem n_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
   simp only [keys_cover, normP] at h ⊢
   split at h
   · simp_all
-  · rename_i c
-    split at h
-    · rename_i hle
-      simp only [hle, dite_true]
-      rcases h1 : new_keys O (.Program fs cs ss is eq ft) n (map_keys xs) ys with m | _ | _ <;>
-        simp only [h1] at h <;> cases h
-      have := n_new_keys (f := f) hO (fun y w hy x hx => by
-        obtain ⟨v, hv⟩ := mem_map_keys hx
-        exact h0 y w hy x v hv) m h1
-      simp only [normP] at this
-      rw [map_keys_normMap, this, entry_count_normMap]
-    · rename_i hle
-      simp only [hle, dite_false]
-      exact h
+  · rcases h1 : new_keys O (.Program fs cs ss is eq ft) n (map_keys xs) ys with m | _ | _ <;>
+      simp only [h1] at h <;> try cases h
+    have := n_new_keys (f := f) hO (fun y w hy x hx => by
+      obtain ⟨v, hv⟩ := mem_map_keys hx
+      exact h0 y w hy x v hv) m h1
+    simp only [normP] at this
+    rw [map_keys_normMap, this, entry_count_normMap]
+    exact h
 
 /-- The equality of values answers the same up to the rewriting, where the calls of the
 equalities of sorts do. -/

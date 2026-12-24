@@ -2537,7 +2537,7 @@ theorem keys_cover_keyInf {D : List Data} (hD : DataOk D) {P : Program} (hPD : P
     {O : Oracle} {fuel : Int} {A t : Ty} (hA : FragTy D A) (hk : KeyInf D A) (ht : erase t = A)
     (xs ys : List MapEntry) : keys_cover O P fuel t xs ys = .Ok false := by
   obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
-  have h := count_keyInf hD hPD (sort_count ss + 1) 2147483648 hA hk
+  have h := count_keyInf hD hPD (sort_count ss + 1) 1 hA hk
   rw [erase_frag hA, ← ht] at h
   simp only [keys_cover, h]
 

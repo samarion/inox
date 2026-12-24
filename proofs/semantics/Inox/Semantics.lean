@@ -3651,18 +3651,19 @@ def map_keys (xs : List MapEntry) : List Value :=
 def keys_cover (O : Oracle) (P : Program) (fuel : Int) (t : Ty) (xs : List MapEntry) (ys : List MapEntry) : Result Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
-    (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (2147483648 : Int) (erase t)) with
+    (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (1 : Int) (erase t)) with
     | Option.none =>
       (Result.Ok false)
-    | (Option.some c) =>
-      (if _h : c ≤ (2147483647 : Int) then
-        (match (new_keys O P fuel (map_keys xs) ys) with
-        | Result.Ok m =>
+    | (Option.some _) =>
+      (match (new_keys O P fuel (map_keys xs) ys) with
+      | Result.Ok m =>
+        (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (((entry_count xs) + m) + (1 : Int)) (erase t)) with
+        | (Option.some c) =>
           (Result.Ok (decide (c ≤ ((entry_count xs) + m))))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
-      else
-        (Result.Ok false))))
+        | Option.none =>
+          (Result.Ok false))
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)))
 
 def valid_chars (cs : List Int) : Bool :=
   (match cs with

@@ -174,27 +174,27 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
 
 ## Maps with finite key sorts
 
-A certificate over a map whose keys are Booleans, bit-vectors or the unit type
-is refused: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where
-`infSort` holds of the sort of its keys.
+Two maps whose key type is finite are equal when they agree at every key, whatever their
+defaults: `value_eq` asks `keys_cover` (`proofs/semantics.md`) whether the distinct keys of the two
+maps are all the values of the key type, counted exactly by `count_upto` (Booleans, the unit
+type, characters, rounding modes, bit-vectors of every width, floating-point numbers with one NaN,
+and tuples, sets, maps and non-recursive datatypes of these), and then compares the entries only.
+Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
-No lemma can lift this with the semantics as it is. There, two maps are equal
-where their defaults are equal and their entries agree (`same_upto`,
-`proofs/semantics/Inox/Semantics.lean`), also where the entries cover every key.
-So `FiniteMap(Seq(() -> 1), 0)` and `FiniteMap(Seq(), 1)`, of the type
-`Map[Unit, Int]`, are different values. The arrays of the solver are
-extensional and do not tell them apart, so a translation of the values to Logos
-that keeps equality does not exist. The evaluator of Inox also compares the
-defaults (`RecursiveEvaluator.valuesEqual`).
+A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the
+SMT bridge: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where `infSort` holds of the
+sort of its keys. The map of Logos of such a map is the default of the sort of the values with an
+entry for every other key, which the bridge does not build yet.
 
-A proof needs the semantics, and the evaluator with it, to compare maps over
-finite key sorts key by key. Then, for each such sort, it needs:
+Three layers still compare maps by their defaults and entries, and refuse every map whose key
+type is finite (`keysInf` false), by a check of their input, not by an assumption:
 
-- the list of its canonical values, with a proof that it is complete;
-- the map of Logos of a map of Inox over such keys: the default of the sort of
-  the values, with an entry for every key whose value differs from it;
-- for that map, what `mapOf_canonical`, `mapOf_lookup`, `mapOf_ext` and
-  `map_inv` say of `mapOf`;
-- then `kind` without the `infSort` condition, and the same in
-  `Inox/Joined/ElemLow.lean`, `Inox/Joined/LowAll.lean` and the check of types
-  in `Inox/Joined/Read.lean`.
+- the normal forms of first-order values (`canonD`, `Inox/NormalEq.lean`, `Inox/Joined/FoEq.lean`,
+  and the Lowered layer through `Inox/Lowered/CanonK.lean`);
+- the quotients (`mapEqB` and its laws, `Inox/Quotient/`);
+- the encoding of bags (`SetOps.map_eq_up`, `Inox/Encoded.lean`, `Inox/EncodedBack.lean`).
+
+Bit-vector keys of 32 and 64 bits are finite, so Stainless's `Int`- and `Long`-keyed maps are
+refused next to bags, in normal forms and next to quotients until these layers compare maps over
+finite keys key by key. Their maps over integer, real, string and type-parameter keys are not
+affected.

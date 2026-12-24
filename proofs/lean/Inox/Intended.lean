@@ -457,18 +457,19 @@ def newKeys (ks : List Value) : List MapEntry → Result Int
 def keysCover (P : Program) (t : Ty) (xs ys : List MapEntry) : Result Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
-    (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (2147483648 : Int) (erase t)) with
+    (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (1 : Int) (erase t)) with
     | Option.none =>
       (Result.Ok false)
-    | (Option.some c) =>
-      (if _h : c ≤ (2147483647 : Int) then
-        (match (newKeys eq (map_keys xs) ys) with
-        | Result.Ok m =>
+    | (Option.some _) =>
+      (match (newKeys eq (map_keys xs) ys) with
+      | Result.Ok m =>
+        (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (((entry_count xs) + m) + (1 : Int)) (erase t)) with
+        | (Option.some c) =>
           (Result.Ok (decide (c ≤ ((entry_count xs) + m))))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
-      else
-        (Result.Ok false))))
+        | Option.none =>
+          (Result.Ok false))
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)))
 
 /-- The equality of values, as the semantics defines it, where `eq` gives the equality of the
 values that these hold and `ce` calls the custom equality of a sort. -/
