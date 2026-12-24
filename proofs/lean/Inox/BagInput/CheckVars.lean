@@ -53,7 +53,7 @@ theorem noLam_sound {P : Program} {GT : List (Callee × List Ty × List Ty × Ty
     | zero => rfl
     | succ n =>
       have : (valKids e).all (noLam n) = false :=
-        Bool.eq_false_iff.2 fun h => by rw [List.all_eq_true.1 h a ha] at ih; exact absurd (ih n) (by simp)
+        Bool.eq_false_iff.2 fun h => absurd (List.all_eq_true.1 h a ha) (by rw [ih n]; simp)
       cases e <;> first | exact this | simp [valKids] at ha
   | letV _ _ ih => intro n; cases n with | zero => rfl | succ n => simp only [noLam, ih n, Bool.and_false]
   | letA _ ih => intro n; cases n with | zero => rfl | succ n => simp only [noLam, ih n, Bool.false_and]

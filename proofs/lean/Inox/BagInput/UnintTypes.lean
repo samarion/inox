@@ -439,7 +439,7 @@ theorem instsFit_of (hi : Re.interps = allInterps C R0 Re)
       rw [hS]
       exact List.mem_flatMap.2 ⟨_, hm, List.mem_cons_of_mem _ List.mem_cons_self⟩
     · rw [hk]
-      simp [dropInterp, erase_all, erase, encTy, encTys, erase_enc, erase_erase, he]
+      simp [dropInterp, erase_all, erase, encTy, erase_enc, he]
 
 /-- **The uninterpreted functions of the encoded input have typed interpretations.** -/
 theorem interped_out (hi : Re.interps = allInterps C R0 Re)

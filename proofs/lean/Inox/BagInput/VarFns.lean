@@ -642,10 +642,11 @@ theorem fnsFwdVar_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hne : 
 theorem admitsFwdS_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {Te : Types}
     {tys tys' : List TypeBinding} (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys') {S : Sig} {ok : Ty → Prop}
-    {K : Kind → Prop} {X : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} (hD : ∀ s args k, D s args k →
+    {K : Kind → Prop} {X : Ty → Kind → Prop} {Y D : Id → List Ty → Kind → Prop} (hY : ∀ s args k, Y s args k →
+      (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args) (hD : ∀ s args k, D s args k →
       (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
-    (hpt : PosTy S C.names (TeOf Te) ok K X (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) D
+    (hpt : PosTy S C.names (TeOf Te) ok K X Y (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) D
       (.FunctionType ts u) (.fn ks k))
     (hg : (atTy (elemTy C.elems) Te (.FunctionType ts u), .fn ks k) ∈ C.fnKinds)
     (ee : erase ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) =
@@ -666,7 +667,7 @@ theorem admitsFwdS_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hne :
       fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.1 i T h, hT.2.2.1,
       fun i T h hq => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.2.2 i T h hq⟩
   have er : (varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u) = atTy (elemTy C.elems) Te (.FunctionType ts u) :=
-    atTy_pos hO1 (fun p hp => (hTe p hp).1) hT0 hD hpt ee
+    atTy_pos hO1 (fun p hp => (hTe p hp).1) hT0 hY hD hpt ee
   intro f hf1
   rw [er] at hf1 ee ⊢
   exact fnsFwdVar_of hO hTW hR hne hf hg ee hf1

@@ -141,7 +141,8 @@ structure KeyEqAt (O : Oracle) (P : Program) (K : Value → Prop) (E : Value →
 
 theorem KeyEq.eqAt {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool} (h : KeyEq O P K E) :
     KeyEqAt O P K E :=
-  ⟨fun a b ha hb => ⟨0, fun fuel _ => h.eq fuel a b ha hb⟩, h.refl, h.symm, h.trans⟩
+  ⟨fun a b ha hb => have ⟨N, hN⟩ := (h.eq a b ha hb).ev; ⟨N.toNat, fun fuel hf => hN fuel (by omega)⟩,
+    h.refl, h.symm, h.trans⟩
 
 open Classical in
 /-- The element that an encoding encodes, where it encodes one. -/

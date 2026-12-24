@@ -4684,14 +4684,14 @@ theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.
   obtain ⟨walk, hD⟩ := hB.drop d hS
   obtain ⟨hD1, hD2, hD3⟩ := hD _ hT
   cases hR with
-  | bag _ b xs c args hxs henc _ htt hto =>
+  | bag _ b xs c args hxs henc _ htt hto hfo =>
   obtain ⟨⟨d0, ks, sh⟩, hm⟩ := henc
   obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap hD1
-    (by rw [resolve_all_closed hB.sound [] [_] (by simp [closedTys, hD2]), erase_all, erase_all, hD3]) (KeyRel.eqAt (hB.keyS i) (hB.key i)) (tree_of_shape sh hto)
+    (by rw [resolve_all_closed hB.sound [] [_] (by simp [closedTys, hD2]), erase_all, erase_all, hD3]) (KeyRel.eqAt (hB.keyS i hfo) (hB.key i hfo)) (tree_of_shape sh hto)
   obtain ⟨d1, ks1, sh1, -⟩ := hsh sh
   obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
   exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
-    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto', fun f hf A env tps args => hF f hf A env tps _ args⟩
+    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto' hfo, fun f hf A env tps args => hF f hf A env tps _ args⟩
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags. An encoded

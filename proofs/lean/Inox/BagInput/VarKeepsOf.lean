@@ -98,7 +98,7 @@ theorem keepsAdmitted_varOracle {S : USig}
     (hIP : InterpsPure Re.program) :
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne)
-    (encOracle_answered hO hTA hR hne) (lamsListed_varOracle hS hLs) hG hcl
+    (encOracle_answered hO hTA hR hne) (lamsListed_varOracle hS hLs) hG hcl hIP
 
 /-- `VarKeeps`, where `Ls` has the lambdas of the encoded input, and the encodings of the types of
 the coverage are of `HasTyOk`. -/

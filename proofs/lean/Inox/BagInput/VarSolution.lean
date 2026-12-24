@@ -196,7 +196,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
     have ad := hadm (fun s args k hs => (hY s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
       (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd _ (Nat.lt_succ_self _) h4)) hg (by
         rw [r0, ← ee, erase_erase])
-    have adS := hadmS (fun s args k hs => (hD s args k hs).2.1 [])
+    have adS := hadmS (fun s args k hs => (hY s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
       (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd _ (Nat.lt_succ_self _) h4)) hg (by
         rw [r0, ← ee, erase_erase])
     rw [r0] at ad adS

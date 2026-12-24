@@ -1440,8 +1440,8 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
       simp [erase_all, erase_enc, erase_erase], hl2] at hl1
     cases hl1
     refine ⟨_, us', ts', u', h1, ?_, ?_⟩
-    · rw [e1, ← e3]; simp [erase_all, encTy, erase, encTys, erase_enc, he]
-    · rw [e2, ← e4]; simp [encTy, erase, erase_all, encTys, erase_enc, he]
+    · rw [e1, ← e3]; simp [erase_all, encTy, erase_enc, he]
+    · rw [e2, ← e4]; simp [encTy, erase_all, erase_enc, he]
   have hsig : ∀ i ∈ sigInsts U, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' [i] = true := by
     intro i hi
     obtain ⟨⟨f, us, ts, u⟩, hm, rfl⟩ := List.mem_map.1 hi

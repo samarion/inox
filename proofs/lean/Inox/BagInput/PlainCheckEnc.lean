@@ -246,7 +246,7 @@ def encPlainB (C : Coverage) (Re : InputRead) (G : List Inst) : Bool :=
     (C.sig.sorts.all fun e => sortArityEq (pSs P) e.1 (e.2.1.map .TypeParameter) &&
       !Inox.Joined.sortEq (pSs P) e.1) &&
     sortArityEq (pSs P) C.names.wbag [.TypeParameter C.names.T] &&
-    ((argSorts C ++ C.fnSorts).all fun a => closedTys a.2.1) &&
+    ((argSorts C ++ C.fnSorts).all fun a => Lowered.closedTys a.2.1) &&
     (C.elems.all fun p => encOk C Re (encTy C.names (erase p.2))) && encCmpB C Re
 
 section
@@ -477,7 +477,7 @@ theorem encOk_sort {s : Id} {args : List Ty} {k : Kind} (hm : (s, args, k) ∈ a
     encOk C Re (encTy C.names (O.resolve tys (.ADTType s args))) = true := by
   simp only [encPlainB, Bool.and_eq_true, List.all_eq_true] at h
   have hc := h.1.1.2 _ hm
-  rw [resolve_closed hO tys (.ADTType s args) (by simpa [closedTy] using hc)]
+  rw [Lowered.resolve_closed hO tys (t := .ADTType s args) (by simpa [Lowered.closedTy] using hc)]
   simp only [encTy, encOk, tyOkS, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
   exact .inl ⟨(s, encTys C.names args), mem_adsFor (List.mem_map.2 ⟨_, hm, rfl⟩), rfl, tysBeq_refl _⟩
 

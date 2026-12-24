@@ -1417,20 +1417,21 @@ theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
     simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
       Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte]
 
-/-- The elements of bags of a type of elements of the coverage are of that type, whatever `okTy`. -/
-theorem elemsAt_bagOf_in (hel : elemsOk C.plain = true) {u : Ty} (h : C.elems.any (fun p => tyEq p.2 u) = true) :
+/-- The elements of bags of a type of elements of the coverage that keep first-order elements are of that type,
+whatever `okTy`. -/
+theorem elemsAt_bagOf_in (hel : elemsOk C.plain = true) {u : Ty} (h : C.elems.any (fun p => tyEq p.2 u && C.sig.sig.foElem p.1) = true) :
     elemsAt C (bagOf C u) = u := by
   have hel : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
     intro p hp
-    have := hel.1 p hp
+    have := hel.1.1 p hp
     exact ⟨this.1, tyEq_eq this.2⟩
   cases hi : indexOf C u with
   | some i =>
     obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
     have hm := List.mem_of_find?_eq_some hp
     have hpu := List.find?_some hp
-    cases tyEq_eq hpu
+    cases tyEq_eq (Bool.and_eq_true _ _ ▸ hpu).1
     obtain ⟨hlt, he⟩ := hel p hm
     simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
   | none =>
@@ -1481,7 +1482,8 @@ end
 coverage, encoded, that the encoding keeps (`noBag`): the encoder then gives the elements of their bags that
 type (`Fit.dropTy`). -/
 def dropElemsCheck (C : Coverage) : Bool :=
-  C.sig.dropTys.all fun T => noBag C.names T && tyEq (encTy C.names T) T && C.elems.any fun p => tyEq p.2 T
+  C.sig.dropTys.all fun T => noBag C.names T && tyEq (encTy C.names T) T &&
+    C.elems.any fun p => tyEq p.2 T && C.sig.sig.foElem p.1
 
 theorem dropTy_of (hel : elemsOk C.plain = true) (hd : dropElemsCheck C = true) {t : Ty}
     (h : C.sig.sig.dropTys (encTy C.names (erase t)) = true) : elemsAt C (bagOf C (erase t)) = erase t := by
