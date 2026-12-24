@@ -827,6 +827,38 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
   rw [ctxL_zip_params, ← hpts, ← hts0, hu0, hr] at *
   simpa [ctxL, standInProgram, pCs, pSs, InputRead.program] using hty
 
+/-- **The interpretations of `R` are typed in the program of their stand-ins**, at every fuel and with any answers:
+the calls of the interpretations in `R.program`, at arguments of the types of an instance of a table that the program
+of the stand-ins accepts, have results of the type of its result (`interpsTypedAt_of_bodies`, `bodies_standIn`). -/
+theorem interpsTypedAt_standIn {O : Oracle} (hO : O.Sound) {R : InputRead} (hid : InterpsDeclared R)
+    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R)
+    (hS : ∀ qa, ScalarStepIn (.none O) (standInProgram R) R.program (O.withAnswers qa)) :
+    ∀ qa n, InterpsTypedAt (.none O) (standInProgram R) (O.withAnswers qa) R.program n := fun qa n =>
+  interpsTypedAt_of_bodies (P := standInProgram R) (Pe := R.program)
+    (Oracle.soundRest_withAnswers hO.toSoundRest qa) (by unfold AlikeBut; rfl) (hS qa)
+    (fun _ hGT _ _ _ _ hf _ _ _ _ _ _ hl =>
+      bodies_standIn hO.toSoundRest (A := .none O) (fun _ _ => trivial) hid hit hL hGT hf hl)
+    n.toNat n le_rfl
+
+theorem standIn_guardInterp (C : Coverage) (R0 Re : InputRead) (i : Interpretation) :
+    standIn (guardInterp C R0 Re i) = standIn i := by
+  obtain ⟨f, tps, qs, pts, r, c⟩ := i
+  simp only [guardInterp]
+  split
+  · split
+    · split
+      · simp only [standIn, freshNames_length]
+      · rfl
+    · rfl
+  · rfl
+
+/-- The guarded interpretations have the stand-ins of the interpretations that they guard. -/
+theorem standInProgram_guardInterps (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) :
+    standInProgram { R0 with interps := guardInterps C R0 Re is } = standInProgram { R0 with interps := is } := by
+  simp only [standInProgram, guardInterps, List.map_map]
+  congr 1
+  exact List.map_congr_left fun i _ => standIn_guardInterp C R0 Re i
+
 /-! ### The transfer to the guarded interpretations -/
 
 /-- **The guarded interpretations keep what the checker asks of the interpretations**, with the same oracle: they
