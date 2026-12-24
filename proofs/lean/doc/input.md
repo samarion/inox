@@ -587,6 +587,12 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
   lambdas with type parameters in the types of their own parameters (`lamPolyCheck`): at an instance, their
   closures would be compared at other types than those of the lambda;
 - sorts with an equality of their own that have type parameters or function fields;
+- inputs whose encoded program doesn't count the values of each type as the input counts those of
+  the type it encodes (`countsCheckP`, [`CountsEnc.lean`](../Inox/CountsEnc.lean)): both must
+  unfold as many sorts, and each sort must be counted by neither program, or by both with the same
+  type parameters and constructors, in the same order, whose fields in the encoded program are the
+  encodings of those of the input. Maps over finite keys compare key by key, so the two programs
+  must count their keys alike (`map_eq_count`, [`MapKeysEq.lean`](../Inox/MapKeysEq.lean));
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order
   types, which no certificate has (`mergeKeyTy` in
   [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets and maps of these,
