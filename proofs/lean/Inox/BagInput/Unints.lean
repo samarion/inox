@@ -118,9 +118,162 @@ noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option In
       (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
   | _, _ => none
 
-/-- The interpretations of the uninterpreted functions of the coverage in the encoded input. -/
+/-- The type parameters and the type of the uninterpreted function `f` of the input. -/
+def unintTyAt (R0 : InputRead) (f : Id) : Option (List Id × Ty) :=
+  (R0.unintTys.find? fun u => u.1 == f).map (·.2)
+
+/-- Whether the encoded input interprets the uninterpreted function `f` with type parameters at the
+encodings of the type arguments `tps`: `f` is one of the coverage with type parameters
+(`unintTParams`), `tps` are as many as its type parameters in the input, and have no types of the
+encoder, so that their encodings are distinct. -/
+noncomputable def genKeep (C : Coverage) (R0 : InputRead) (f : Id) (tps : List Ty) : Bool :=
+  (unintTParams C f).isSome && match unintTyAt R0 f with
+    | some (xs, _) => !xs.isEmpty && xs.length == tps.length && noBags C.names tps
+    | none => false
+
+/-- What the encoder makes of an interpretation of the parameters `ps` and the body `b` of the
+uninterpreted function `f` with type parameters at the type arguments `tps`: an interpretation at
+their encodings, of the encodings of the types of the function at `tps`. -/
+noncomputable def encGen (C : Coverage) (R0 : InputRead) (f : Id) (tps : List Ty) (ps : List Id) (b : Expr) :
+    Option Interpretation :=
+  match unintTyAt R0 f with
+  | some (xs, T) =>
+    some (.Interpretation f (encTys C.names tps) ps
+      (encTys C.names (erase_all (paramTysOf (tyAt (xs.zip tps) T))))
+      (encTy C.names (erase (resTyOf (tyAt (xs.zip tps) T))))
+      (encLamBody C.names (K_of C) R0.program (interpInsts C R0 (tyAt (xs.zip tps) T) ps b) []
+        (interpCtx (tyAt (xs.zip tps) T) ps) b))
+  | none => none
+
+/-- The encoding of an interpretation of the input of an uninterpreted function with type parameters. -/
+noncomputable def encInterpG (C : Coverage) (R0 : InputRead) : Interpretation → Option Interpretation
+  | .Interpretation f tps ps _ _ b => if genKeep C R0 f tps then encGen C R0 f tps ps b else none
+
+/-- The encodings of the interpretations of the input of uninterpreted functions with type parameters,
+at all their type arguments. -/
+noncomputable def genInterps (C : Coverage) (R0 : InputRead) : List Interpretation :=
+  R0.interps.filterMap (encInterpG C R0)
+
+/-- The interpretations of the uninterpreted functions of the coverage in the encoded input: those
+without type parameters, and those with type parameters at all type arguments that the input
+interprets them at. -/
 noncomputable def encInterps (C : Coverage) (R0 : InputRead) : List Interpretation :=
-  C.sig.unint.filterMap fun u => encInterp C R0 u.1
+  (C.sig.unint.filterMap fun u => encInterp C R0 u.1) ++ genInterps C R0
+
+theorem encGen_spec {C : Coverage} {R0 : InputRead} {f g : Id} {tps us : List Ty} {ps qs : List Id} {b c : Expr}
+    {pts : List Ty} {r : Ty} (h : encGen C R0 f tps ps b = some (.Interpretation g us qs pts r c)) :
+    g = f ∧ us = encTys C.names tps ∧ qs = ps := by
+  unfold encGen at h
+  split at h
+  · cases h; exact ⟨rfl, rfl, rfl⟩
+  · cases h
+
+theorem encGen_isSome {C : Coverage} {R0 : InputRead} {f : Id} {tps : List Ty} (h : genKeep C R0 f tps = true)
+    (ps : List Id) (b : Expr) : ∃ i, encGen C R0 f tps ps b = some i := by
+  unfold genKeep at h
+  unfold encGen
+  split at h
+  · simp
+  · simp at h
+
+/-- **The interpretations of the encoded input of an uninterpreted function with type parameters** are
+the encodings of the first of the input at the same type arguments. -/
+theorem lookup_genInterps {C : Coverage} {R0 : InputRead} {f : Id} {tps : List Ty} (hk : genKeep C R0 f tps = true) :
+    ∀ (is : List Interpretation),
+      (∀ g us ps pts r b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts r b) →
+        ∃ i, encGen C R0 f tps ps b = some i ∧
+          lookup_interpretation (is.filterMap (encInterpG C R0)) f (encTys C.names tps) = .Ok i) ∧
+      (lookup_interpretation is f tps = .Stuck →
+        lookup_interpretation (is.filterMap (encInterpG C R0)) f (encTys C.names tps) = .Stuck)
+  | [] => by
+    refine ⟨fun _ _ _ _ _ _ h => ?_, fun _ => rfl⟩
+    simp [lookup_interpretation] at h
+  | .Interpretation g us ps pts r b :: is => by
+    obtain ⟨ih1, ih2⟩ := lookup_genInterps hk is
+    by_cases e : f = g ∧ tps = us
+    · obtain ⟨e1, e2⟩ := e
+      subst g us
+      obtain ⟨i, hi⟩ := encGen_isSome hk ps b
+      have hi' := hi
+      obtain ⟨g', us', qs, pts', r', c⟩ := i
+      obtain ⟨e1, e2, e3⟩ := encGen_spec hi'
+      subst g' us' qs
+      have hd : lookup_interpretation (.Interpretation f tps ps pts r b :: is) f tps =
+          .Ok (.Interpretation f tps ps pts r b) := by
+        rw [lookup_interpretation, dite_eq_left ⟨rfl, rfl⟩]
+      refine ⟨fun g1 us1 ps1 pts1 r1 b1 h => ?_, fun h => by rw [hd] at h; cases h⟩
+      rw [hd] at h
+      cases h
+      refine ⟨_, hi, ?_⟩
+      simp only [List.filterMap_cons, encInterpG, hk, ↓reduceIte, hi]
+      rw [lookup_interpretation, dite_eq_left ⟨rfl, rfl⟩]
+    · have hd : lookup_interpretation (.Interpretation g us ps pts r b :: is) f tps = lookup_interpretation is f tps := by
+        rw [lookup_interpretation, dite_eq_right e]
+      have hskip : lookup_interpretation ((Interpretation.Interpretation g us ps pts r b :: is).filterMap (encInterpG C R0))
+          f (encTys C.names tps) = lookup_interpretation (is.filterMap (encInterpG C R0)) f (encTys C.names tps) := by
+        rw [List.filterMap_cons]
+        split
+        · rfl
+        · next j hj =>
+          obtain ⟨g', us', qs, pts', r', c⟩ := j
+          simp only [encInterpG] at hj
+          split at hj
+          · next hk' =>
+            obtain ⟨e1, e2, e3⟩ := encGen_spec hj
+            subst g' us' qs
+            rw [lookup_interpretation, dite_eq_right]
+            rintro ⟨e1, e2⟩
+            refine e ⟨e1, encTys_inj ?_ ?_ e2⟩
+            · simp only [genKeep, Bool.and_eq_true] at hk
+              split at hk
+              · simp only [Bool.and_eq_true] at hk; exact hk.2.2
+              · simp at hk
+            · simp only [genKeep, Bool.and_eq_true] at hk'
+              split at hk'
+              · simp only [Bool.and_eq_true] at hk'; exact hk'.2.2
+              · simp at hk'
+          · cases hj
+      rw [hd, hskip]
+      exact ⟨ih1, ih2⟩
+
+/-- An interpretation of `genInterps` is one of a function of the coverage at encodings of type arguments. -/
+theorem mem_genInterps {C : Coverage} {R0 : InputRead} {i : Interpretation} (hm : i ∈ genInterps C R0) :
+    ∃ f tps ps pts r b, i = .Interpretation f (encTys C.names tps) ps pts r b ∧ genKeep C R0 f tps = true ∧
+      ∃ e ∈ C.sig.unint, e.1 = f := by
+  obtain ⟨⟨f, tps, ps0, pts0, r0, b0⟩, -, he⟩ := List.mem_filterMap.1 hm
+  simp only [encInterpG] at he
+  split at he
+  · next hk =>
+    obtain ⟨g, us, qs, pts, r, c⟩ := i
+    obtain ⟨e1, e2, e3⟩ := encGen_spec he
+    subst g us qs
+    refine ⟨f, tps, ps0, pts, r, c, rfl, hk, ?_⟩
+    simp only [genKeep, Bool.and_eq_true, Option.isSome_iff_exists] at hk
+    obtain ⟨⟨xs, hxs⟩, -⟩ := hk
+    exact unintTParams_mem hxs
+  · cases he
+
+/-- A coverage without uninterpreted functions with type parameters has no interpretations of these. -/
+theorem genInterps_nil_tp {C : Coverage} {R0 : InputRead} (h : ∀ f, unintTParams C f = none) :
+    genInterps C R0 = [] := by
+  refine List.filterMap_eq_nil_iff.2 fun i _ => ?_
+  obtain ⟨f, tps, ps, pts, r, b⟩ := i
+  simp [encInterpG, genKeep, h f]
+
+/-- An input whose uninterpreted functions have no type parameters has no interpretations of these. -/
+theorem genInterps_nil {C : Coverage} {R0 : InputRead} (h : ∀ f xs T, unintTyAt R0 f = some (xs, T) → xs = []) :
+    genInterps C R0 = [] := by
+  refine List.filterMap_eq_nil_iff.2 fun i _ => ?_
+  obtain ⟨f, tps, ps, pts, r, b⟩ := i
+  simp only [encInterpG]
+  split
+  · next hk =>
+    exfalso
+    simp only [genKeep, Bool.and_eq_true] at hk
+    split at hk
+    · next xs T hT => simp [h f xs T hT] at hk
+    · simp at hk
+  · rfl
 
 theorem ctxKinds_zip (K : EncCfg) : ∀ (ps : List Id) (ts : List Ty) (x : Id),
     ctxKinds K (zip_params ps ts) x = (ps.zip (kindsOf K ts)).lookup x

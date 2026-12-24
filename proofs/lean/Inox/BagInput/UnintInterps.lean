@@ -386,7 +386,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   refine ⟨encTys C.names (erase_all (paramTysOf T)), encTy C.names (erase (resTyOf T)), ?_⟩
   show lookup_interpretation Re.interps g [] = _
   rw [hi, allInterps, lookup_interpretation_append]
-  · exact lookup_encInterps hg hm
+  · exact lookup_interpretation_append_left (lookup_encInterps hg hm)
   · rintro g' us' ps' _ _ b' hm rfl
     rcases List.mem_append.1 hm with hm | hm
     · simpa using hck.1.2.1 _ hm
@@ -603,7 +603,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       ⟨_, _, _, by simp only [encInterp, hl, hT]; rfl⟩
     exact ⟨ps, _, _, b', by
       rw [hi]
-      exact List.mem_append_right _ (List.mem_filterMap.2 ⟨u, hu, he⟩)⟩
+      exact List.mem_append_right _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨u, hu, he⟩))⟩
   · rw [hi] at hmi
     rcases List.mem_append.1 hmi with hmi | hmi
     on_goal 1 => rcases List.mem_append.1 hmi with hmi | hmi
@@ -618,7 +618,9 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           simp only [coverCheck, Bool.and_eq_true] at h
           exact h.1.1.1.1.1.1.1.2
         exact mergeAdm_encoded hO (hTWF _) (hTWF _) hok hel hfit.1 hfc (mergeFit_of hO hK) (mergeFit_of hO hV)
-    · obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
+    · rw [encInterps, genInterps_nil_tp (fun f => unintTParams_nil
+        (fun e he => (unintInterpsCheck_unint hck he).1) f), List.append_nil] at hmi
+      obtain ⟨u, hu, he⟩ := List.mem_filterMap.1 hmi
       obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
       cases List.length_eq_zero_iff.1 hl
       have h1 := hun _ hm

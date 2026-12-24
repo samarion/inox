@@ -149,6 +149,20 @@ theorem unintDeclCheck_spec {C : Coverage} {R0 : InputRead} (h : unintDeclCheck 
   cases tyEq_eq h2
   exact ⟨h1, h3, hT, _, _, arrow_erase h3, rfl, rfl, erase_all_erase_all _, erase_erase _, arrow_erase h3 ▸ h3', h4, h5⟩
 
+/-- Where `unintDeclCheck` holds, the input has no uninterpreted functions with type parameters. -/
+theorem genInterps_nil_of {C : Coverage} {R0 : InputRead} (h : unintDeclCheck C R0 = true) :
+    genInterps C R0 = [] := by
+  refine genInterps_nil fun f xs T hT => ?_
+  simp only [unintTyAt, Option.map_eq_some_iff] at hT
+  obtain ⟨⟨g, xs', T'⟩, hf, he⟩ := hT
+  cases he
+  exact (unintDeclCheck_spec h (List.mem_of_find?_eq_some hf)).1
+
+theorem mem_encInterps_plain {C : Coverage} {R0 : InputRead} (h : unintDeclCheck C R0 = true) {i : Interpretation}
+    (hm : i ∈ encInterps C R0) : i ∈ C.sig.unint.filterMap fun u => encInterp C R0 u.1 := by
+  rw [encInterps, genInterps_nil_of h, List.append_nil] at hm
+  exact hm
+
 /-- **The interpretations of the input are of the types of the coverage.** -/
 theorem unintDecl_of {C : Coverage} {R0 : InputRead} (hat : unintsAtCheck C R0 = true)
     (h : unintDeclCheck C R0 = true) (hid : InterpsDeclared R0) : UnintDecl C R0 := by
@@ -371,7 +385,7 @@ theorem encInterp_of (hi : Re.interps = allInterps C R0 Re)
       .inr ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, rfl, encParams_zip _ _ _, ?_, ?_⟩⟩
     · show lookup_interpretation Re.interps f [] = _
       rw [hi, allInterps, lookup_interpretation_append]
-      · exact lookup_encInterps hen ⟨_, hu, rfl⟩
+      · exact lookup_interpretation_append_left (lookup_encInterps hen ⟨_, hu, rfl⟩)
       · rintro g' us' ps' pts' r' b' hm rfl
         rcases List.mem_append.1 hm with hm | hm
         · have := hmc' _ (List.mem_append_left _ hm)

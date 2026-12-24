@@ -32,10 +32,6 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
-/-- The type parameters and the type of the uninterpreted function `f` of the input. -/
-def unintTyAt (R0 : InputRead) (f : Id) : Option (List Id × Ty) :=
-  (R0.unintTys.find? fun u => u.1 == f).map (·.2)
-
 /-- The type of a function of the type parameters `xs` and the type `T`, at the types of the elements
 `is` of the coverage. -/
 noncomputable def tyAtElems (C : Coverage) (xs : List Id) (T : Ty) (is : List Nat) : Ty :=
