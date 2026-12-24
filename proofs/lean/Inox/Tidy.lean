@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FnEncDet
+import Inox.SumTree
 
 /-!
 # Tidy encodings
@@ -18,14 +19,6 @@ positions of the type that have bags of refined elements. Elsewhere (`tidyFree`)
 
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags
-
-/-- The trees of the encoder that give each of their keys a positive multiplicity: sums of elements of positive
-multiplicities. -/
-inductive SumTree (N : Names) : Value → Prop
-  | leaf (tps : List Ty) : SumTree N (.ADTV N.leaf tps [])
-  | elem (tps : List Ty) (k : Value) (n : Int) (hn : 0 < n) : SumTree N (.ADTV N.elem tps [k, .IntV n])
-  | node (tps : List Ty) {a b : Value} (ha : SumTree N a) (hb : SumTree N b) :
-      SumTree N (.ADTV N.node tps [.IntV 0, a, b])
 
 mutual
 /-- Whether the type has no bags of refined elements, but in the parameters of functions, so that every value of
@@ -153,25 +146,6 @@ open Inox.Semantics
 
 section
 variable {O : Oracle} {P : Program} {N : Names}
-
-theorem TreeOf.elem_inv {T0 : Ty} {tps : List Ty} {k : Value} {n : Int}
-    (h : TreeOf N T0 (.ADTV N.elem tps [k, .IntV n])) : 0 ≤ n := by
-  generalize e : Value.ADTV N.elem tps [k, .IntV n] = t at h
-  cases h with
-  | leaf => simp at e
-  | elem v m hm => simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e; omega
-  | node => simp at e
-
-theorem TreeOf.node_inv {T0 : Ty} {tps : List Ty} {op : Int} {a b : Value}
-    (h : TreeOf N T0 (.ADTV N.node tps [.IntV op, a, b])) : TreeOf N T0 a ∧ TreeOf N T0 b := by
-  generalize e : Value.ADTV N.node tps [.IntV op, a, b] = t at h
-  cases h with
-  | leaf => simp at e
-  | elem => simp at e
-  | node _ ha hb =>
-    simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e
-    obtain ⟨-, -, -, rfl, rfl, -⟩ := e
-    exact ⟨ha, hb⟩
 
 theorem Shape.leaf_inv {K : Value → Prop} {tps : List Ty} {d : Nat} {ks : List Value}
     (h : Shape N K (.ADTV N.leaf tps []) d ks) : ks = [] := by

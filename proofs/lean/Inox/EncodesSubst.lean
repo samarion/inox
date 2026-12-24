@@ -576,6 +576,11 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     rw [KSub.kind_set] at h1
     rw [KSub.kind_map] at h2 h3 ⊢
     exact .mapMergeOp h1 h2 h3
+  case drop _ _ d i T e e' hS ht hpf _ ih =>
+    have h1 := ih hQ hΓ
+    rw [KSub.kind_bag, Bool.false_and] at h1
+    rw [KSub.kind_bag, Bool.false_and]
+    exact .drop hS (fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)) hpf h1
   case lambda _ _ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty ihb =>
     rw [KSub.kind_fn]
     have hub' : S.flatFns = true ∨ (u && b) = true → (ub && b) = true := by

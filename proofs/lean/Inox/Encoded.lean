@@ -4,6 +4,7 @@ import Inox.EncTypes
 import Inox.TypingClass
 import Inox.Typing
 import Inox.BagTyping
+import Inox.BagDrop
 import Inox.SetOps
 import Inox.SetTyping
 import Inox.FSound
@@ -150,6 +151,9 @@ structure Sig where
   /-- The type arguments, given the types of the elements, at which the program interprets the
   uninterpreted function of merges as the merge: those that the merges of maps resolve to. -/
   mergeTys : (Nat → Ty) → List Ty → Prop := fun _ _ => True
+  /-- The uninterpreted function that drops the keys of multiplicity 0 from the encodings of bags, which the
+  checker adds to the encoded program (`DropIn`). -/
+  drop : Option Id := none
   /-- The functions with type parameters called at other types than the elements: at each of
   these type arguments, the type of the elements in their bodies and the kinds of their
   parameters and of their bodies. -/
@@ -1035,6 +1039,13 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (ha : Encodes N S Te cl Γ a a' (.map kk kv) false)
       (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
       Encodes N S Te cl Γ (.MapMerge m a b) (.MapMerge m' a' b') (.map kk kv) false
+  /-- An encoded bag given to the function that drops its keys of multiplicity 0 (`Sig.drop`), at the encoding
+  of the type of its elements. -/
+  | drop {cl : Bool} {Γ : Id → Option Kind} {d : Id} {i : Nat} {T : Ty} {e e' : Expr} (hS : S.drop = some d)
+      (ht : ∀ (O : Oracle), O.Sound → ∀ T0 tys tys', TysAt O N (fun _ => false) Te T0 tys tys' →
+        erase_all (O.resolve_all tys' [T]) = [encTy N (T0 i)])
+      (hp : Inox.FMono.propForm e = false) (he : Encodes N S Te cl Γ e e' (.bag i) false) :
+      Encodes N S Te cl Γ e (.UninterpretedCall d [T] [e']) (.bag i) false
   | lambda {cl : Bool} {Γ : Id → Option Kind} {u cb ub : Bool}
       (hub : S.flatFns = true ∨ u = true → ub = true)
       (hcb : S.totalFns = true ∨ cl = true → cb = true) (Γ0 : List (Id × Kind)) {ps ps' : List Param}
@@ -1492,6 +1503,10 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
         O.holds P (.Env tys' (.Binding x v' :: vars')) p'
+  /-- The program interprets the function that drops the keys of multiplicity 0 from the encodings of bags, at the
+  encodings of the types of the elements, which have no type parameters. -/
+  drop : ∀ d, S.drop = some d → ∃ walk, ∀ i, HasDrop N walk d (encTy N (T0 i)) P ∧
+    erase_all (O.resolve_all [] [encTy N (T0 i)]) = [encTy N (T0 i)] := by intro d h; simp_all
 
 /-- `Base.refined` for the predicates that mention no variable before their own. -/
 theorem Base.refined0 {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -4120,6 +4135,7 @@ theorem encodes_propForm {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Opt
     Inox.FMono.propForm e' = Inox.FMono.propForm e := by
   cases h <;> try rfl
   case primOp hp _ _ => cases hp <;> rfl
+  case drop hp _ => rw [hp]; rfl
 
 /-- `operand_truth` for the operands that may be propositions by their values, whose truth is read with less
 fuel. -/
@@ -4337,6 +4353,25 @@ theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (
     rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
     · exact .inl rfl
     · exact .inr ⟨_, _, rfl⟩
+
+/-- A call of the function that drops the keys of multiplicity 0, on an encoding of a bag, gives with enough fuel
+an encoding of the same bag. -/
+theorem drop_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {d : Id} (hS : S.drop = some d) {i : Nat}
+    {v v' : Value} (hR : Rel O P N R E T0 S (.bag i) v v') :
+    ∃ v'', ∃ F : Int, Rel O P N R E T0 S (.bag i) v v'' ∧ ∀ fuel, F ≤ fuel → ∀ (A : Asm) (env : Env)
+      (tps : List Ty) (args : List Expr), erase_all (O.resolve_all (env_types env) tps) = [encTy N (T0 i)] →
+      feval_listA A noGraph O P fuel env args = .Ok [v'] →
+      fevalA A noGraph O P fuel env (.UninterpretedCall d tps args) = .Ok v'' := by
+  obtain ⟨walk, hD⟩ := hB.drop d hS
+  cases hR with
+  | bag _ b xs c args hxs henc _ htt hto =>
+  obtain ⟨⟨d0, ks, sh⟩, hm⟩ := henc
+  obtain ⟨t', -, hto', -, hsh, -, hmult, F, hF⟩ := drop_eval hB.sound hB.names hB.bags hB.sort hB.wrap (hD i).1
+    (hD i).2 (KeyRel.eqAt (hB.keyS i) (hB.key i)) (tree_of_shape sh hto)
+  obtain ⟨d1, ks1, sh1, -⟩ := hsh sh
+  obtain ⟨c', args', rfl, hc'⟩ := hto'.ctor
+  exact ⟨_, F, .bag i b xs c' args' hxs ⟨⟨d1, ks1, sh1⟩, fun w w' hw =>
+    let ⟨_, m⟩ := hm w w' hw; hmult ⟨w, hw⟩ m⟩ hc' htt hto', fun f hf A env tps args => hF f hf A env tps _ args⟩
 
 /-- An encoded expression evaluates, with enough fuel, to a value that relates to the value of
 the expression, and with no more fuel than it does when it has no operations of bags. An encoded
@@ -5682,6 +5717,16 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       · cases hsv
     · cases hv'
     · cases hv'
+  | @drop cl Γ d i T e e' hS ht hpf _ ih =>
+    intro hw
+    refine ⟨?_, fun _ hp => by rw [hpf] at hp; cases hp⟩
+    replace ih := (ih hw).1
+    intro env env' hT hΓ fuel hfn v hv
+    obtain ⟨v', m, -, hR, e1⟩ := ih env env' hT hΓ fuel hfn v hv
+    obtain ⟨v'', F, hR', e2⟩ := drop_rel hB hS hR
+    have eT := ht O hO T0 _ _ hT.weak
+    refine ⟨v'', max m F, nofun, hR', fun f hf => e2 f (by omega) A' env' [T] [e'] eT ?_⟩
+    simp only [feval_listA, e1 f (by omega)]
   | mapMergeOp _ _ _ ihm iha ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩

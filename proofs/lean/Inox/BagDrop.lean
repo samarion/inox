@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Tidy
+import Inox.SumTree
+import Inox.BagTyping
 
 /-!
 # Dropping the keys of multiplicity 0 from the encoder's trees
@@ -529,7 +530,7 @@ theorem drop_eval (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasS
     · exact e
     · rw [e]
       have n := tmult_nonneg (E := E) ht x
-      by_contra hne
+      refine Classical.byContradiction fun hne => ?_
       have p : 0 < tmult N E x t := by omega
       obtain ⟨k, hk, ekx⟩ := tmult_pos_key ht p
       have kK := tkeys_of ht k hk
@@ -576,5 +577,45 @@ theorem drop_eval (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasS
     simp [fevalA, feval_list_cons hw feval_list_nil, construct_wrap (A := A) hW, env_types, hT]
 
 end Eval
+
+section
+variable {N : Names}
+
+theorem TreeOf.elem_inv {T0 : Ty} {tps : List Ty} {k : Value} {n : Int}
+    (h : TreeOf N T0 (.ADTV N.elem tps [k, .IntV n])) : 0 ≤ n := by
+  generalize e : Value.ADTV N.elem tps [k, .IntV n] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem v m hm => simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e; omega
+  | node => simp at e
+
+theorem TreeOf.node_inv {T0 : Ty} {tps : List Ty} {op : Int} {a b : Value}
+    (h : TreeOf N T0 (.ADTV N.node tps [.IntV op, a, b])) : TreeOf N T0 a ∧ TreeOf N T0 b := by
+  generalize e : Value.ADTV N.node tps [.IntV op, a, b] = t at h
+  cases h with
+  | leaf => simp at e
+  | elem => simp at e
+  | node _ ha hb =>
+    simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq] at e
+    obtain ⟨-, -, -, rfl, rfl, -⟩ := e
+    exact ⟨ha, hb⟩
+
+/-- A tree of the type of trees of `T0` whose keys are of `K` is a tree of keys of `K`. -/
+theorem tree_of_shape {K : Value → Prop} {T0 : Ty} {t : Value} {d : Nat} {ks : List Value}
+    (hs : Shape N K t d ks) (ht : TreeOf N T0 t) : Tree N K t := by
+  induction hs with
+  | leaf tps => exact .leaf tps
+  | elem tps k n hk => exact .elem tps k n hk ht.elem_inv
+  | node tps op l r _ _ _ _ _ _ ih1 ih2 => exact .node tps op l r (ih1 ht.node_inv.1) (ih2 ht.node_inv.2)
+
+/-- The trees of the type of trees of `T0` are nodes, elements or leaves at `T0`. -/
+theorem TreeOf.ctor {T0 : Ty} {t : Value} (h : TreeOf N T0 t) :
+    ∃ c args, t = .ADTV c [T0] args ∧ (c = N.node ∨ c = N.elem ∨ c = N.leaf) := by
+  cases h with
+  | leaf => exact ⟨_, _, rfl, .inr (.inr rfl)⟩
+  | elem => exact ⟨_, _, rfl, .inr (.inl rfl)⟩
+  | node => exact ⟨_, _, rfl, .inl rfl⟩
+
+end
 
 end Inox.Bags
