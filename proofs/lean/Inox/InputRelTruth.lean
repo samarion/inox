@@ -265,4 +265,89 @@ theorem rtsim_ExtSubsetOf (hN : RespR R O P P') {a a' b b' : Expr}
   · cases hr
 
 end
+/-- The oracle decides the extensional comparisons of related values in `P'` as those of the
+values in `P`, where it decides the latter. -/
+structure ExtR (R : Expr → Expr → Prop) (O : Oracle) (P P' : Program) : Prop where
+  ext_equal : ∀ a a' b b', RV R a a' → RV R b b' →
+    (O.Det (.ext_equal P a b) (O.ext_equal P a b) ∨ O.WFC (.ext_equal P a b)) →
+    (O.Det (.ext_equal P' a' b') (O.ext_equal P' a' b') ∨ O.WFC (.ext_equal P' a' b')) ∧
+      O.ext_equal P' a' b' = O.ext_equal P a b
+  member : ∀ xs xs' a a', RVs R xs xs' → RV R a a' → ExtMemDet O P xs a →
+    ExtMemDet O P' xs' a' ∧ ext_member O P' xs' a' = ext_member O P xs a
+  subset : ∀ xs xs' ys ys', RVs R xs xs' → RVs R ys ys' → ExtSubDet O P xs ys →
+    ExtSubDet O P' xs' ys' ∧ ext_subset O P' xs' ys' = ext_subset O P xs ys
+
+section
+variable {R : Expr → Expr → Prop} {As As' : Asm} {O : Oracle} {P P' : Program} {fuel : Int}
+
+theorem rtsim_ExtEquals_self (hX : ExtR R O P P') {a a' b b' : Expr}
+    (ha : SimR R As As' O P P' fuel a a') (hb : SimR R As As' O P P' fuel b b') :
+    TSimR R As As' O P P' fuel (.ExtEquals a b) (.ExtEquals a' b') := by
+  intro env env' r he hr
+  rw [ftruthA] at hr ⊢
+  rcases hva : fevalA As noGraph O P fuel env a with va | _ | _ <;> simp only [hva] at hr <;>
+    try cases hr
+  rcases hvb : fevalA As noGraph O P fuel env b with vb | _ | _ <;> simp only [hvb] at hr <;>
+    try cases hr
+  obtain ⟨va', ea, ra⟩ := ha env env' va he hva
+  obtain ⟨vb', eb, rb⟩ := hb env env' vb he hvb
+  rw [ea, eb]
+  split at hr
+  · next hd =>
+    cases hr
+    obtain ⟨hd', e⟩ := hX.ext_equal _ _ _ _ ra rb hd
+    simp only [hd', ↓reduceDIte]; rw [e]
+  · cases hr
+
+theorem rtsim_ExtElementOfSet_self (hX : ExtR R O P P') {e e' t t' : Expr}
+    (he : SimR R As As' O P P' fuel e e') (ht : SimR R As As' O P P' fuel t t') :
+    TSimR R As As' O P P' fuel (.ExtElementOfSet e t) (.ExtElementOfSet e' t') := by
+  intro env env' r hE hr
+  rw [ftruthA] at hr ⊢
+  rcases hv : fevalA As noGraph O P fuel env e with v | _ | _ <;> simp only [hv] at hr <;>
+    try cases hr
+  rcases hs : fevalA As noGraph O P fuel env t with u | _ | _ <;> simp only [hs] at hr <;>
+    try cases hr
+  cases u <;> simp only at hr <;> try cases hr
+  obtain ⟨v', ev, rv⟩ := he env env' v hE hv
+  obtain ⟨u', eu, ru⟩ := ht env env' _ hE hs
+  rw [ev, eu]
+  cases ru with
+  | scalar hsc => cases hsc
+  | set rxs =>
+    split at hr
+    · next hd =>
+      cases hr
+      obtain ⟨hd', e⟩ := hX.member _ _ _ _ rxs rv hd
+      simp only [hd', ↓reduceDIte]; rw [e]
+    · cases hr
+
+theorem rtsim_ExtSubsetOf_self (hX : ExtR R O P P') {a a' b b' : Expr}
+    (ha : SimR R As As' O P P' fuel a a') (hb : SimR R As As' O P P' fuel b b') :
+    TSimR R As As' O P P' fuel (.ExtSubsetOf a b) (.ExtSubsetOf a' b') := by
+  intro env env' r hE hr
+  rw [ftruthA] at hr ⊢
+  rcases hva : fevalA As noGraph O P fuel env a with u | _ | _ <;> simp only [hva] at hr <;>
+    try cases hr
+  cases u <;> simp only at hr <;> try cases hr
+  rcases hvb : fevalA As noGraph O P fuel env b with w | _ | _ <;> simp only [hvb] at hr <;>
+    try cases hr
+  cases w <;> simp only at hr <;> try cases hr
+  obtain ⟨u', eu, ru⟩ := ha env env' _ hE hva
+  obtain ⟨w', ew, rw'⟩ := hb env env' _ hE hvb
+  rw [eu, ew]
+  cases ru with
+  | scalar hsc => cases hsc
+  | set rxs =>
+  cases rw' with
+  | scalar hsc => cases hsc
+  | set rys =>
+    split at hr
+    · next hd =>
+      cases hr
+      obtain ⟨hd', e⟩ := hX.subset _ _ _ _ rxs rys hd
+      simp only [hd', ↓reduceDIte]; rw [e]
+    · cases hr
+
+end
 end Inox.InputNorm
