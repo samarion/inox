@@ -5315,6 +5315,15 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     | some W => Link.prune R r (Link.ofWitness R' r W F')
     | none => Link.ofNames R' r F'
   let L : Link := { L with ψ := L.ψ.filter fun (x, _) => apps.all (·.1 != x) }
+  -- a function value isn't applied by the function that the certificate states applies those of another
+  -- type, where it states which one applies those of its type: the matching pairs `(f 0)` with an
+  -- application of the lambda `g ↦ g(0)` to `f`, which the solver makes of it
+  let stated := readApps certificate checked R
+  let L : Link := { L with ψ := L.ψ.map fun (x, g) => match stated.lookup g, L.xTy R x with
+    | some T, some U =>
+      if tyEq 100 (erase T) (erase U) then (x, g) else
+        (x, ((stated.find? fun p => tyEq 100 (erase p.2) (erase U)).map (·.1)).getD g)
+    | _, _ => (x, g) }
   -- the instances of the functions with type parameters that the lowering lowers them at
   let L := { L with θs := if L.θs.isEmpty then funInsts R (R.funs.length + 1) [] else L.θs }
   -- the free functions that Logos reads the constant arrays with
