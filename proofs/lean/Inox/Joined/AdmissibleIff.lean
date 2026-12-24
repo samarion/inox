@@ -60,6 +60,13 @@ theorem admitted_of_tcv (hA : AdmitsChecked O P) {T : Ty} {Ts : List Ty} {U : Ty
   | _ => cases h with
     | base h => simp [baseV] at h
 
+/-- `admitted_of_tcv` at the type of the value. -/
+theorem admitted_of_tcv' (hA : AdmitsChecked O P) {Ts : List Ty} {U : Ty} {f : Value}
+    (h : TCV O P (.FunctionType Ts U) f) : admitted O P (.FunctionType Ts U) f = true := by
+  cases h with
+  | base h => simp [baseV] at h
+  | clo => rename_i h; exact hA _ _ _ _ h.out
+
 /-- The closures that `semantics.md` admits at a type of functions are those of `TCV` at the erased
 type, where the oracle admits each admissible closure. -/
 theorem admitted_iff_tcv (hO : O.SoundRest) (hA : AdmitsChecked O P) (hAd : AskChecked (.admitted O P) O P)
