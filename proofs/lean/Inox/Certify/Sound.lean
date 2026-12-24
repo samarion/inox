@@ -256,10 +256,24 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   split at h
   · simp at h
   simp only at h
+  -- the input extended by the lambdas that the solver makes, of the same variables and functions
+  suffices ¬ InputSolution O { R.addMade (madeLams input checked r) with interps := is } vs from
+    fun hvs => this (inputSolution_addMade (madeLams input checked r) hvs)
+  replace hit : InputRead.InterpsTyped O { R.addMade (madeLams input checked r) with interps := is } := hit
+  replace hKA : KeepsAdmitted O
+    ({ R.addMade (madeLams input checked r) with interps := is } : InputRead).program := hKA
+  replace hcalls : InputRead.CallsTyped O { R.addMade (madeLams input checked r) with interps := is } n
+    (InputRead.bindsOf { R.addMade (madeLams input checked r) with interps := is } vs) := hcalls
+  replace hn : n ≤ (R.addMade (madeLams input checked r)).vars.length := hn
+  replace hRes : ByResults.on → (R.addMade (madeLams input checked r)).total = true →
+    ∀ is : List Interpretation,
+      ResultsIf O { R.addMade (madeLams input checked r) with interps := is }.program := hRes
+  generalize R.addMade (madeLams input checked r) = R at h hit hKA hcalls hn hRes ⊢
   obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
     { (Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)) with
-      outer := n }
-  -- which link it is doesn't matter
+      outer := n } (solverVarTys input checked _)
+  -- which link and which types of variables these are doesn't matter
+  generalize solverVarTys input checked (R.addParts (chooseParts R r (Link.choose input checked R r))) = tys at h hws hEw
   generalize Link.choose input checked R r = L0 at h hws hEw
   have htot : ByResults.on → R.total = true := fun on => by
     obtain ⟨r1, L1, -, -, h⟩ := withCalls_isSome h
