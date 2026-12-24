@@ -133,7 +133,7 @@ theorem keeps_result {plain : Ty → Prop} (hO : O.Sound) (hTW : O.Answered)
     exact this
   have ha : admissible O P (O.lambdas P) (.TupleType (erase_all (param_types c'.ps))) (.TupleV vs') = true :=
     hK.typed _ (by simp only [erase, hts]) hpl [] _ (paramsEnc_tuple hO hTW hBe hpe hv)
-  have := hK.apply _ _ _ _ hcl ha O.answer n r' (by rw [apply_with_answer']; exact hr)
+  have := hK.apply _ _ _ _ hcl ha O.answer hTW.consistentC n r' (by rw [apply_with_answer']; exact hr)
   rwa [admissible_erase (u := c'.U) (erase_erase _)] at this
 
 /-! ## The bases of the types of results -/

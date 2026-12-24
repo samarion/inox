@@ -263,7 +263,7 @@ theorem keeps_of_admitted_cl (hQ : TyClosed P Q) : Inox.Encoded.Keeps O P Q := b
   have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔ TCV O P (erase T) v :=
     fun {_ _} => admissible_iff_tcad hD hO.toSoundRest hAd hE
   exact ⟨fun t he hp vars v h => hI.2 (tcv_of_has_type_cl_nil hO hTW hQ (by rwa [he]) h),
-    admitted_apply hO⟩
+    fun ts u f vs hf hv qa _ => admitted_apply hO ts u f vs hf hv qa⟩
 
 end
 

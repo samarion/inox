@@ -53,7 +53,8 @@ theorem keeps_of_admitted [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Answered)
   have hE : AskEv (.admitted O P) := KeepsAdmitted.ev
   have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔ TCV O P (erase T) v :=
     fun {_ _} => admissible_iff_tcad hD hO.toSoundRest hAd hE
-  exact ⟨fun t _ hp vars v h => hI.2 (tcv_of_has_type_nil hO hTW hF hp h), admitted_apply hO⟩
+  exact ⟨fun t _ hp vars v h => hI.2 (tcv_of_has_type_nil hO hTW hF hp h),
+    fun ts u f vs hf hv qa _ => admitted_apply hO ts u f vs hf hv qa⟩
 
 /-- `KeepsAdmitted` of a sound oracle that admits every closure and lists the lambdas of the
 program, for a program whose bodies type check generically and whose type check is closed. -/

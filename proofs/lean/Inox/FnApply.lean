@@ -69,8 +69,8 @@ structure Keeps (O : Oracle) (P : Program) (plain : Ty → Prop) : Prop where
   typed : ∀ t, erase t = t → plain t → ∀ vars v, O.has_type P (.Env [] vars) v t = true →
     admissible O P (O.lambdas P) t v = true
   apply : ∀ ts u f vs, admissible O P (O.lambdas P) (.FunctionType ts u) f = true →
-    admissible O P (O.lambdas P) (.TupleType ts) (.TupleV vs) = true → ∀ qa n r,
-      apply_with O qa P true n f vs = .Ok r → admissible O P (O.lambdas P) u r = true
+    admissible O P (O.lambdas P) (.TupleType ts) (.TupleV vs) = true → ∀ qa, O.ConsistentC qa →
+      ∀ n r, apply_with O qa P true n f vs = .Ok r → admissible O P (O.lambdas P) u r = true
 
 /-- `RelE`, where the value of the encoded program type checks at what the encoder makes of the
 type `t`. -/
@@ -116,9 +116,9 @@ theorem apply_alike_ad {plain : Ty → Prop} (hR : O.Respects) (hK : Keeps O P p
   rw [encTy] at hc
   refine ⟨fun vs vs' hv n r e qa hqa => ?_, fun vs vs' hv qa hqa n r' e => ?_⟩
   · obtain ⟨m, r', e1, hr⟩ := h.fwd _ _ hv.1 n r e qa hqa
-    exact ⟨m, r', e1, hr, hK.apply _ _ _ _ hc (by have := hv.2; rwa [encTy] at this) _ _ _ e1⟩
+    exact ⟨m, r', e1, hr, hK.apply _ _ _ _ hc (by have := hv.2; rwa [encTy] at this) _ hqa _ _ e1⟩
   · obtain ⟨m, r, e1, hr⟩ := h.back _ _ hv.1 qa hqa n r' e
-    exact ⟨m, r, e1, hr, hK.apply _ _ _ _ hc (by have := hv.2; rwa [encTy] at this) _ _ _ e⟩
+    exact ⟨m, r, e1, hr, hK.apply _ _ _ _ hc (by have := hv.2; rwa [encTy] at this) _ hqa _ _ e⟩
 
 /-- Equivalent values have the same types. -/
 theorem sq_ev {v w : Value} (h : equiv_value v w = true) (Q : Program) (env : Env) (t : Ty) :
