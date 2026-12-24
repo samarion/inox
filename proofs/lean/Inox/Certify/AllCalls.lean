@@ -45,11 +45,14 @@ goes through in instances of the quantifiers that the query assumes, under their
 def allVals (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   let p := Inox.Rules.pathsI r
   if p.alls.isEmpty then [] else
-  let A := p.alls.map fun a => (a, (appTerms a.2.2).map fun t => (t, normCall p t))
+  -- a term of the type of the parameter, for the calls that don't mention it
+  let ts := .Numeral 0 :: .Boolean true :: stepSubterms r
+  let A := p.alls.map fun a => (a, ts.find? fun u => paramsB [(a.1, a.2.1)] [u],
+    (appTerms a.2.2).map fun t => (t, normCall p t))
   (Inox.Rules.clauseCalls r fun _ => true).filter fun q =>
     let c := normCall p q.2
-    A.any fun (a, ts) => ts.any fun (t, n) => decide (smtHead t = smtHead q.2) &&
-      ((matchVar (.UConst a.1 a.2.1) n c).eraseDups.any fun u =>
+    A.any fun (a, d, ts) => ts.any fun (t, n) => decide (smtHead t = smtHead q.2) &&
+      ((match matchVar (.UConst a.1 a.2.1) n c with | [] => d.toList | us => us.eraseDups).any fun u =>
         let i := substSmt (bindParams [(a.1, a.2.1)] [u]) t
         decide (normCall p i = c) && reachesAll (p.under q.1) i a u)
 
