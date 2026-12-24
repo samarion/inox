@@ -404,8 +404,10 @@ theorem interpsEncodableG_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   simp only [Bool.and_eq_true, hx, unintGenCheck, hT] at hck
   obtain ⟨-, ⟨-, ⟨⟨⟨⟨⟨-, hA⟩, hd⟩, -⟩, -⟩, -⟩⟩, -⟩ := hck
   have hlen : xs.length = tps.length := by
-    simp only [genKeep, hx, Option.isSome_some, Bool.true_and, hT, Bool.and_eq_true, beq_iff_eq] at hk
-    exact hk.1.2
+    obtain ⟨xs', -, T', -, hT', -, hl, -⟩ := genKeep_spec hk
+    rw [hT] at hT'
+    cases hT'
+    exact hl
   obtain ⟨h1, h2, h3⟩ := interpEncodable_gen hO h hfit hpl har hdc hUD (hco hne) hit (hL hne) (unintTyAt_mem hT) hA hd
     (hds _ _ _ _ _ _ hmi hk) hlen hmi
   exact ⟨h1, h2, _, h3⟩
@@ -440,14 +442,7 @@ theorem genDecl_of (hck : unintInterpsCheck C F R0 Re = true) {f : Id} {tps : Li
   simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq,
     Bool.or_eq_true] at hck
   obtain ⟨⟨⟨⟨⟨-, -⟩, hu⟩, hp⟩, -⟩, -⟩ := hck
-  have hk' := hk
-  simp only [genKeep, Bool.and_eq_true, Option.isSome_iff_exists] at hk'
-  obtain ⟨⟨ys, hys⟩, hk'⟩ := hk'
-  split at hk'
-  on_goal 2 => cases hk'
-  next xs T hT =>
-  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, beq_iff_eq] at hk'
-  obtain ⟨⟨hxs, hlen⟩, hnb⟩ := hk'
+  obtain ⟨xs, ys, T, hys, hT, hxs, hlen, hnb, -⟩ := genKeep_spec hk
   have hall : ∀ tparams T', (f, tparams, T') ∈ Re.unintTys → tparams = xs ∧ T' = encTy C.names (erase T) ∧
       isArrow T = true := fun tparams T' hm => by
     have h := (hp _ hm).2
@@ -503,21 +498,16 @@ theorem lookup_allInterps_gen {C : Coverage} {R0 Re : InputRead} (hc : unintsAtC
     {tps : List Ty} (hk : genKeep C R0 f tps = true) :
     lookup_interpretation (allInterps C R0 Re) f (encTys C.names tps) =
       lookup_interpretation (genInterps C R0) f (encTys C.names tps) := by
-  obtain ⟨xs, hx⟩ := Option.isSome_iff_exists.1 (by simp only [genKeep, Bool.and_eq_true] at hk; exact hk.1)
+  obtain ⟨xs0, xs, -, hx, -, hxs, hl, -⟩ := genKeep_spec hk
   obtain ⟨e, he, rfl⟩ := unintTParams_mem hx
   have hck := List.all_eq_true.1 hc _ he
   simp only [Bool.and_eq_true, hx, unintGenCheck] at hck
   obtain ⟨-, ⟨⟨⟨-, hmg⟩, hdr⟩, -⟩, -⟩ := hck
   have hne : encTys C.names tps ≠ [] := by
-    simp only [genKeep, hx, Option.isSome_some, Bool.true_and] at hk
-    split at hk
-    · simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, beq_iff_eq] at hk
-      obtain ⟨⟨hxs, hl⟩, -⟩ := hk
-      intro h0
-      rw [encTys_map, List.map_eq_nil_iff] at h0
-      subst h0
-      exact hxs (List.length_eq_zero_iff.1 hl)
-    · cases hk
+    intro h0
+    rw [encTys_map, List.map_eq_nil_iff] at h0
+    subst h0
+    exact hxs (List.length_eq_zero_iff.1 hl)
   rw [allInterps, encInterps, ← List.append_assoc, lookup_interpretation_skip]
   rintro g us ps pts r b hm ⟨rfl, rfl⟩
   rcases List.mem_append.1 hm with hm | hm
