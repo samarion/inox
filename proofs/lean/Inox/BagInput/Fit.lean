@@ -69,7 +69,14 @@ theorem tyOfCode_tyCode (t : Ty) : tyOfCode (tyCode t) = t := by
 def top (C : Coverage) : Nat := C.sig.elems.length
 
 /-- The elements of the coverage of the type `u`. -/
-def indexOf (C : Coverage) (u : Ty) : Option Nat := (C.elems.find? fun p => tyEq p.2 u).map Prod.fst
+def indexOf (C : Coverage) (u : Ty) : Option Nat :=
+  (C.elems.find? fun p => tyEq p.2 u && C.sig.sig.foElem p.1).map Prod.fst
+
+/-- The elements of `indexOf` are first-order: bags of the types of elements that are only passed
+around are those of the elements past the coverage. -/
+theorem indexOf_fo {C : Coverage} {u : Ty} {i : Nat} (h : indexOf C u = some i) : C.sig.sig.foElem i = true := by
+  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
+  exact (Bool.and_eq_true _ _ ▸ List.find?_some hp).2
 
 /-- The elements of bags of the type `u`: those of the coverage, or the code of `u` past them. -/
 noncomputable def bagOf (C : Coverage) (u : Ty) : Nat := (indexOf C u).getD (top C + tyCode u)
@@ -1190,7 +1197,7 @@ def funFits (C : Coverage) : FunDef → Bool
 /-- The elements of the coverage are of the kinds of their types, or of their own. -/
 def elemKindIn (C : Coverage) (e : Nat × Ty) : Bool :=
   match pkind C [] e.2 with
-  | some k => kindEq k (.elem e.1) || kindEq k (C.sig.sig.elemKind e.1)
+  | some k => (kindEq k (.elem e.1) || kindEq k (C.sig.sig.elemKind e.1)) && C.sig.sig.foElem e.1
   | none => false
 
 /-- The types of functions that quantifiers range over are of their kinds. -/
@@ -1385,14 +1392,14 @@ theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
   have hel : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
     intro p hp
-    have := hel.1 p hp
+    have := hel.1.1 p hp
     exact ⟨this.1, tyEq_eq this.2⟩
   cases hi : indexOf C u with
   | some i =>
     obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
     have hm := List.mem_of_find?_eq_some hp
     have hpu := List.find?_some hp
-    cases tyEq_eq hpu
+    cases tyEq_eq (Bool.and_eq_true _ _ ▸ hpu).1
     obtain ⟨hlt, he⟩ := hel p hm
     refine ⟨?_, fun i h => ?_⟩
     · simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
@@ -1412,15 +1419,101 @@ theorem bagOf_lt {u : Ty} (h : bagOf C u < top C) : (bagOf C u, u) ∈ C.elems :
     obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 hi
     have hm := List.mem_of_find?_eq_some hp
     have hpu := List.find?_some hp
-    cases tyEq_eq hpu
+    cases tyEq_eq (Bool.and_eq_true _ _ ▸ hpu).1
     simpa only [bagOf, hi, Option.getD_some] using hm
 
 theorem elems_plain (hel : elemsOk C.plain = true) :
     ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
   simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
   intro p hp
-  have := hel.1 p hp
+  have := hel.1.1 p hp
   exact ⟨this.1, tyEq_eq this.2⟩
+
+theorem elemsFos_append_true {F : Nat → Bool} : ∀ {xs ys : List Kind},
+    elemsFos F xs = true → elemsFos F ys = true → elemsFos F (xs ++ ys) = true
+  | [], _, _, h => h
+  | k :: xs, ys, h1, h2 => by
+    simp only [List.cons_append, elemsFos, Bool.and_eq_true] at h1 ⊢
+    exact ⟨h1.1, elemsFos_append_true h1.2 h2⟩
+
+mutual
+/-- `elemsFo` keeps where more elements are first-order. -/
+theorem elemsFo_mono {F G : Nat → Bool} (h : ∀ i, F i = true → G i = true) :
+    ∀ k, elemsFo F k = true → elemsFo G k = true
+  | .elem i, e | .bag i, e => h i e
+  | .app _ ks, e | .tuple ks, e => elemsFos_mono h ks e
+  | .fn ks k, e => by
+    simp only [elemsFo, Bool.and_eq_true] at e ⊢; exact ⟨elemsFos_mono h ks e.1, elemsFo_mono h k e.2⟩
+  | .set k, e => elemsFo_mono h k e
+  | .map k v, e => by
+    simp only [elemsFo, Bool.and_eq_true] at e ⊢; exact ⟨elemsFo_mono h k e.1, elemsFo_mono h v e.2⟩
+  | .int, _ | .bool, _ | .prim _, _ | .other _, _ | .prop, _ | .adt _, _ | .param _, _ => rfl
+theorem elemsFos_mono {F G : Nat → Bool} (h : ∀ i, F i = true → G i = true) :
+    ∀ ks, elemsFos F ks = true → elemsFos G ks = true
+  | [], _ => rfl
+  | k :: ks, e => by
+    simp only [elemsFos, Bool.and_eq_true] at e ⊢; exact ⟨elemsFo_mono h k e.1, elemsFos_mono h ks e.2⟩
+end
+
+/-- The first-order elements of the coverage are those of `sigOf C`. -/
+theorem foElem_sigOf {i : Nat} (h : C.sig.sig.foElem i = true) : (sigOf C).foElem i = true := h
+
+/-- The elements past the coverage are first-order. -/
+theorem foElem_ge (hel : elemsOk C.plain = true) {i : Nat} (h : ¬ i < top C) : C.sig.sig.foElem i = true := by
+  cases e : C.sig.sig.foElem i
+  · have := ((foElemsOk_sound (foElemsOk_of hel)).1 i e).1
+    have hn : C.sig.elems[i]? = none := List.getElem?_eq_none (by simp only [top] at h; omega)
+    simp [elemKindAt, CSig.sig, CSig.noPreds, Coverage.plain, hn, passedKind] at this
+  · rfl
+
+/-- The elements of the bags of every type are first-order in `sigOf C`. -/
+theorem foElem_bagOf (hel : elemsOk C.plain = true) (u : Ty) : (sigOf C).foElem (bagOf C u) = true := by
+  cases hi : indexOf C u with
+  | some i => rw [bagOf_index hi]; exact indexOf_fo hi
+  | none => exact foElem_ge hel (by simp only [bagOf, hi, Option.getD_none]; omega)
+
+theorem elemsFos_inner (hel : elemsOk C.plain = true) (s : Id) (ts : List Ty) : elemsFos (sigOf C).foElem ((K_of C).inner s ts) = true := by
+  simp only [K_of, K0]
+  generalize innerElems C s ts = l
+  induction l with
+  | nil => rfl
+  | cons u l ih => simp only [List.map_cons, elemsFos, elemsFo, foElem_bagOf hel, ih, Bool.and_self]
+
+mutual
+/-- The kinds of types at `K_of C` have only first-order elements in `sigOf C`. -/
+theorem elemsFo_kindOf (hel : elemsOk C.plain = true) : ∀ u : Ty, elemsFo (sigOf C).foElem (Encoded.kindOf (K_of C) u) = true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => rfl
+  | .TupleType ts => elemsFo_kindsOf hel ts
+  | .SetType t => elemsFo_kindOf hel t
+  | .BagType t => foElem_bagOf hel _
+  | .MapType k v => by simp only [Encoded.kindOf, elemsFo, elemsFo_kindOf hel k, elemsFo_kindOf hel v, Bool.and_self]
+  | .FunctionType ts t => by simp only [Encoded.kindOf, elemsFo, elemsFo_kindsOf hel ts, elemsFo_kindOf hel t, Bool.and_self]
+  | .ADTType s ts => by
+    simp only [Encoded.kindOf]
+    split
+    · simp only [elemsFo]
+      exact elemsFos_append_true (elemsFo_kindsOf hel ts) (elemsFos_inner hel _ _)
+    · rfl
+  | .RefinementType _ t _ => elemsFo_kindOf hel t
+  | .PiType ps t => by simp only [Encoded.kindOf, elemsFo, elemsFo_kindsOfP hel ps, elemsFo_kindOf hel t, Bool.and_self]
+  | .SigmaType ps t => by
+    simp only [Encoded.kindOf, elemsFo]
+    exact elemsFos_append_true (elemsFo_kindsOfP hel ps) (by simp only [elemsFos, elemsFo_kindOf hel t, Bool.and_self])
+theorem elemsFo_kindsOf (hel : elemsOk C.plain = true) : ∀ ts : List Ty, elemsFos (sigOf C).foElem (Encoded.kindsOf (K_of C) ts) = true
+  | [] => rfl
+  | t :: ts => by simp only [Encoded.kindsOf, elemsFos, elemsFo_kindOf hel t, elemsFo_kindsOf hel ts, Bool.and_self]
+theorem elemsFo_kindsOfP (hel : elemsOk C.plain = true) : ∀ ps : List Param, elemsFos (sigOf C).foElem (Encoded.kindsOfP (K_of C) ps) = true
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [Encoded.kindsOfP, elemsFos, elemsFo_kindOf hel t, elemsFo_kindsOfP hel ps, Bool.and_self]
+end
+
+/-- `Fo` in the signature of the coverage is `Fo` in `sigOf C`. -/
+theorem fo_sigOf {k : Kind} (h : Fo C.sig.sig k) : Fo (sigOf C) k := by
+  obtain ⟨A, ⟨h1, h2⟩, hk, he⟩ := h
+  exact ⟨A, ⟨fun c s fs hc hA => ⟨(h1 c s fs hc hA).1, elemsFos_mono (fun _ => foElem_sigOf) _ (h1 c s fs hc hA).2⟩,
+    fun c s fs hc hA => ⟨(h2 c s fs hc hA).1, elemsFos_mono (fun _ => foElem_sigOf) _ (h2 c s fs hc hA).2⟩⟩,
+    hk, elemsFo_mono (fun _ => foElem_sigOf) _ he⟩
 
 /-- `ArgTy` at the elements of the coverage is `ArgTy` at those of `sigOf C`. -/
 theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kind}
@@ -1430,15 +1523,16 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
     simp only [teOf, elemsAt, hlt, ↓reduceIte, he]
   have hB : ∀ i T k, TeOf C.elems i T → BagKind C.sig.sig i k → BagKind (sigOf C) i k :=
     fun i T k h hk => ⟨hk.1.imp id fun hk => by
-      simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hk], rfl⟩
+      simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hk],
+      by simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte]; exact hk.2⟩
   induction h with
   | elem h hq hk =>
     exact .elem (hTe _ _ h) (by simp only [sigOf, quantOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => exact .pure h hc he
   | bag _ hk h ih => exact .bag ih (hB _ _ _ h hk) (hTe _ _ h)
-  | set _ hk hn ih => exact .set ih hk hn
-  | map _ _ hk hn hm ih iv => exact .map ih iv hk hn hm
+  | set _ hk hn ih => exact .set ih (fo_sigOf hk) hn
+  | map _ _ hk hn hm ih iv => exact .map ih iv (fo_sigOf hk) hn hm
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
 
@@ -1596,11 +1690,12 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
       simp only [hi, argKindOk, Bool.and_eq_true, decide_eq_true_eq] at h
       rw [bagOf_index hi] at he
       exact .elem he (by simp only [sigOf, quantOf, h.1.1, ↓reduceIte, h.1.2])
-        ⟨.inr (by simp only [sigOf, h.1.1, ↓reduceIte, kindEq_eq h.2]), rfl⟩
+        ⟨.inr (by simp only [sigOf, h.1.1, ↓reduceIte, kindEq_eq h.2]),
+          (quant_fo hel i h.1.2).1⟩
     | none =>
       have hge : ¬ bagOf C (.TypeParameter a) < top C := by
         simp only [bagOf, hi, Option.getD_none]; omega
-      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) ⟨.inr ?_, rfl⟩
+      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) ⟨.inr ?_, foElem_ge hel hge⟩
       simp only [sigOf, hge, ↓reduceIte, he, Encoded.kindOf, K_of, K0]
   | .RefinementType _ t _, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢
@@ -1615,13 +1710,13 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
     simp only [Encoded.kindOf, paramTyOk, argKindOk, Bool.and_eq_true] at hp h
     obtain ⟨ha, hn⟩ := argTy_of_kind hel t hp h.1
     simp only [Encoded.kindOf, erase, noBag]
-    exact ⟨.set ha (foCheck_sound h.2) hn, hn⟩
+    exact ⟨.set ha (fo_sigOf (foCheck_sound h.2)) hn, hn⟩
   | .MapType a b, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, argKindOk, Bool.and_eq_true] at hp h
     obtain ⟨ha, hn⟩ := argTy_of_kind hel a hp.1 h.1.1
     obtain ⟨hb, hm⟩ := argTy_of_kind hel b hp.2 h.1.2
     simp only [Encoded.kindOf, erase, noBag, hn, hm, Bool.and_self, and_true]
-    exact .map ha hb (foCheck_sound h.2) hn hm
+    exact .map ha hb (fo_sigOf (foCheck_sound h.2)) hn hm
   | .TupleType ts, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, argKindOk] at hp h
     simp only [Encoded.kindOf, erase, noBag]
@@ -2000,12 +2095,12 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
         show BagKind (sigOf C) (bagOf C (erase t)) (Encoded.kindOf (K_of C) t)
         rw [bagOf_index hi, hk']
         simp only [BagKind, sigOf, hlt, ↓reduceIte]
-        simp only [Bool.or_eq_true] at h
-        exact ⟨h.imp kindEq_eq kindEq_eq, rfl⟩
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+        exact ⟨h.1.imp kindEq_eq kindEq_eq, h.2⟩
       · cases h
     | none =>
-      refine ⟨Or.inr ?_, rfl⟩
       have hlt : ¬ top C + tyCode (erase t) < top C := by omega
+      refine ⟨Or.inr ?_, foElem_ge hel (by simpa only [K_of, K0, bagOf, hi, Option.getD_none] using hlt)⟩
       simp only [K_of, K0, bagOf, hi, Option.getD_none, sigOf, ↓reduceIte, elemsAt, hlt, ↓reduceIte,
         Nat.add_sub_cancel_left, tyOfCode_tyCode, erase_erase, kindOf_erase, hok]
   · -- comparisons

@@ -203,7 +203,7 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
 theorem elems_lt (hel : elemsOk C = true) : ∀ i T, (i, T) ∈ C.elems → i < top C := by
   intro i T hm
   simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hel
-  exact (hel.1 _ hm).1
+  exact (hel.1.1 _ hm).1
 
 /-- `TysAt` at the types of the elements of `sigOf C`. -/
 theorem tysAt_elemsAt {O : Oracle} {Q : Nat → Bool} {Te : Types} (hlt : ∀ p ∈ Te, p.1 < top C)

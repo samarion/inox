@@ -360,17 +360,18 @@ def quantPredCheck (C : Coverage) (Γ : List (Id × Kind)) (k : Kind) (x : Id) (
 /-- Whether the bags of elements `A` are encoded as the trees of elements `A'`, where `A` may refine a type that has
 no functions (`RefArg`), with the sorts `I` at type arguments with refinements: bags of `Te`, once refinements are erased. -/
 def refBagCheck (C : Coverage) (Te : Types) (I : Insts) (A A' : Ty) (i : Nat) : Bool :=
-  (refArgCheck C.names C.sig Te I.all [] A A' (.elem i) || refArgCheck C.names C.sig Te I.all [] A A' (C.sig.sig.elemKind i)) &&
+  (refArgCheck C.names C.sig Te I.all [] A A' (.elem i) ||
+      refArgCheck C.names C.sig Te I.all [] A A' (C.sig.sig.elemKind i)) && C.sig.sig.foElem i &&
     Te.any fun p => p.1 == i && tyEq p.2 (erase A)
 
 theorem refBagCheck_sound {C : Coverage} {Te : Types} {I : Insts} {A A' : Ty} {i : Nat} (h : refBagCheck C Te I A A' i = true) :
     ∃ k, RefArg C.sig.sig C.names (TeOf Te) (InstOf I.all) [] A A' k ∧ BagKind C.sig.sig i k ∧ TeOf Te i (erase A) := by
   simp only [refBagCheck, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
-  obtain ⟨h1, ⟨j, T⟩, hm, hj, hT⟩ := h
+  obtain ⟨⟨h1, hfo⟩, ⟨j, T⟩, hm, hj, hT⟩ := h
   cases hj
   cases tyEq_eq hT
-  exact h1.elim (fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, ⟨.inl rfl, rfl⟩, hm⟩)
-    fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, ⟨.inr rfl, rfl⟩, hm⟩
+  exact h1.elim (fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, ⟨.inl rfl, hfo⟩, hm⟩)
+    fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, ⟨.inr rfl, hfo⟩, hm⟩
 
 /-- Whether the sort `s` at the type arguments `args`, encoded as `args'`, is one of `I`, as an argument (`a`), or also
 in the results of functions, where it has no bags of refined elements, whose trees would have to be tidy. -/

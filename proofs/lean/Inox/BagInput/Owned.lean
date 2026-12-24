@@ -286,7 +286,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
     intro i T hm
     have h := hel
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-    rw [elemsAt_lt (C := C) (h.1 _ hm).1]
+    rw [elemsAt_lt (C := C) (h.1.1 _ hm).1]
     exact elems_res (C := C.plain) hO hel i T hm
   have hE : ∀ i, C.sig.sig.elemKind i = .elem i ∨ ((sigOf C).elemKind i = C.sig.sig.elemKind i ∧
       foKind (foOf C.sig) (C.sig.sig.elemKind i) = true) := fun i => by
@@ -294,7 +294,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
     · have h := sigOf_elemKind_lt hi
       exact .inr ⟨h, h ▸ sigOf_elemKind_fo hel i⟩
     · exact .inl (sig_elemKind_ge hi)
-  have hB := BaseCore.restrict (S := C.sig.noPreds.sig) hA hE (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _) hB
+  have hB := BaseCore.restrict (S := C.sig.noPreds.sig) hA hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 hB
   simp only [belowCheck, Bool.and_eq_true, List.all_eq_true] at hbl
   refine ⟨fun s args k hr => invAlike_move (S := C.sig.noPreds.sig) hA (hbl.1.1.1.2 _ hr).2 ?_, fun s args tps hl =>
     predsAlike_move (S := C.sig.noPreds.sig) hA (fun k x p p' h => ?_) ?_⟩

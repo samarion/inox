@@ -316,6 +316,65 @@ theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = tr
     simp only [Encoded.kindOf, K_of, K0]
   | _ => simp [he, isTParam] at hq
 
+/-- The sorts without functions of the coverage are without functions in `sigOf C`. -/
+theorem sigOf_fo {A : Id → Bool} (h : C.sig.sig.fo A) : (sigOf C).fo A :=
+  ⟨fun c s fs hc hA => ⟨(h.1 c s fs hc hA).1, elemsFos_mono (fun _ => foElem_sigOf) _ (h.1 c s fs hc hA).2⟩,
+    fun c s fs hc hA => ⟨(h.2 c s fs hc hA).1, elemsFos_mono (fun _ => foElem_sigOf) _ (h.2 c s fs hc hA).2⟩⟩
+
+theorem sigOf_foElem_lt {i : Nat} (_h : i < top C) : (sigOf C).foElem i = C.sig.sig.foElem i := rfl
+
+variable (hel : elemsOk C.plain = true)
+include hel
+
+theorem sigOf_foElem_ge {i : Nat} (h : ¬ i < top C) : (sigOf C).foElem i = true := foElem_ge hel h
+
+/-- The kinds of the first-order elements of `sigOf C` have first-order elements. -/
+theorem elemsFo_κOf (i : Nat) (hi : (sigOf C).foElem i = true) : elemsFo (sigOf C).foElem (κOf C i) = true := by
+  by_cases hlt : i < top C
+  · rw [κOf_lt hlt]
+    rw [sigOf_foElem_lt hlt] at hi
+    exact elemsFo_mono (fun _ => foElem_sigOf) _ ((foElemsOk_sound (foElemsOk_of hel)).2.1 i hi)
+  · simp only [κOf, hlt, ↓reduceIte]
+    exact elemsFo_kindOf hel _
+
+/-- The elements that `sigOf C` only passes around are of kinds of `passedKind`. -/
+theorem passed_κOf (i : Nat) (hi : (sigOf C).foElem i = false) : passedKind (κOf C i) = true := by
+  by_cases hlt : i < top C
+  · rw [κOf_lt hlt]
+    rw [sigOf_foElem_lt hlt] at hi
+    exact ((foElemsOk_sound (foElemsOk_of hel)).1 i hi).1
+  · rw [sigOf_foElem_ge hel hlt] at hi; cases hi
+
+/-- The elements that quantifiers range over in `sigOf C` are first-order, and so are those of
+their kinds. -/
+theorem quantFo_sigOf (i : Nat) (hq : (sigOf C).quant i = true) :
+    (sigOf C).foElem i = true ∧ elemsFo (sigOf C).foElem ((sigOf C).elemKind i) = true := by
+  by_cases hlt : i < top C
+  · rw [sigOf_quant_lt hlt] at hq
+    obtain ⟨h1, h2⟩ := quant_fo hel i hq
+    rw [sigOf_foElem_lt hlt, sigOf_elemKind_lt hlt]
+    exact ⟨h1, elemsFo_mono (fun _ => foElem_sigOf) _ h2⟩
+  · rw [sigOf_foElem_ge hel hlt, sigOf_elemKind_ge hlt]
+    simp only [κOf, hlt, ↓reduceIte, true_and]
+    exact elemsFo_kindOf hel _
+
+theorem quant_fo_plain (i : Nat) (hq : C.sig.noPreds.sig.quant i = true) :
+    C.sig.noPreds.sig.foElem i = true ∧
+      elemsFo C.sig.noPreds.sig.foElem (C.sig.noPreds.sig.elemKind i) = true :=
+  quant_fo hel i hq
+
+theorem elemsFo_elemKind_sigOf (i : Nat) (hi : (sigOf C).foElem i = true) :
+    elemsFo (sigOf C).foElem ((sigOf C).elemKind i) = true := by
+  by_cases hlt : i < top C
+  · rw [sigOf_elemKind_lt hlt]
+    rcases elemKind_or (S := C.sig.noPreds) (elemOk_all hel i) with h | h
+    · rw [show C.sig.sig.elemKind i = .elem i from h]; exact hi
+    · rw [show C.sig.sig.elemKind i = elemKindAt C.sig i from h, ← κOf_lt hlt]; exact elemsFo_κOf hel i hi
+  · rw [sigOf_elemKind_ge hlt]; exact elemsFo_κOf hel i hi
+
+theorem paramFo_sigOf : elemsFo (sigOf C).foElem (sigOf C).paramKind = true :=
+  elemsFo_mono (fun _ => foElem_sigOf) _ (foElemsOk_sound (foElemsOk_of hel)).2.2
+
 end Coverage
 
 /-- The sorts without functions don't depend on the predicates of refined types. -/
@@ -407,6 +466,11 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (fun s args k h => (hbr _ h).1)
     (fun c s fs h => hbc _ (lookup_mem h))
     (fun c s fs h => hbp _ (lookup_mem h)) (rangesCheck_sound (S := C.sig.noPreds) hF)
+  have hqf0 : ∀ i, C.sig.noPreds.sig.quant i = true →
+      C.sig.noPreds.sig.foElem i = true ∧ elemsFo C.sig.noPreds.sig.foElem (C.sig.noPreds.sig.elemKind i) = true :=
+    quant_fo_plain hel
+  have hpf0 : elemsFo C.sig.noPreds.sig.foElem C.sig.noPreds.sig.paramKind = true :=
+    (foElemsOk_sound (foElemsOk_of hel)).2.2
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
     cS cP pS pP hm sS sP
@@ -414,12 +478,12 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       by_cases hi : i < top C
       · rw [elt hi, κOf_lt hi]; exact elemKind_or (S := C.sig.noPreds) (elemOk_all hel i)
       · exact .inr (ege hi))
-    hA
-    (fun i _ => FK.of_all rfl (by
+    (sigOf_fo hA)
+    (fun i hi => ⟨by
       by_cases hi : i < top C
       · rw [κOf_lt hi]; exact okf i
-      · simp only [κOf, hi, ↓reduceIte]; exact eag hi))
-    (fun _ h => Bool.noConfusion h) (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _)
+      · simp only [κOf, hi, ↓reduceIte]; exact eag hi, elemsFo_κOf hel i hi⟩)
+    (passed_κOf hel) (quantFo_sigOf hel) (paramFo_sigOf hel)
     (fun i _ h => by
       by_cases hi : i < top C
       · rw [κOf_lt hi]; exact hf i h
@@ -444,12 +508,12 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       · rw [← hnames]; exact (elemsAt_ge hi).2.1)
     (plainSorts_none _) (plainSorts_none _) hsF (rangesCheck_moves (S := C.sig.noPreds) hF hO)
     (fun hB s args k hr =>
-      invAlike_move (S := C.sig.noPreds.sig) hA (hbr _ hr).2 (hI (BaseCore.restrict hA hE (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _) hB) s args k hr))
+      invAlike_move (S := C.sig.noPreds.sig) hA (hbr _ hr).2 (hI (BaseCore.restrict hA hE hqf0 hpf0 hB) s args k hr))
     (fun hB s args _ tps _ hl => predsAlike_move (S := C.sig.noPreds.sig) hA
       (fun k x p p' h => by
         obtain ⟨L', rs, hm', hr'⟩ := refsFor_mem h
         exact hbf (_, _, _, L', rs) hm' (k, x, p, p') hr')
-      (hR (BaseCore.restrict hA hE (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _) hB) s args tps hl))
+      (hR (BaseCore.restrict hA hE hqf0 hpf0 hB) s args tps hl))
     (fun i hi => by
       by_cases hlt : i < top C
       swap
@@ -531,7 +595,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
     rw [sigOf_quant_lt hi]
     exact h
   have h0 : BaseCore O Ps P C.names R E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
-    BaseCore.restrict (S := C.sig.noPreds.sig) (A := foOf C.sig) hA hE (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _) hB.toBaseCore
+    BaseCore.restrict (S := C.sig.noPreds.sig) (A := foOf C.sig) hA hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 hB.toBaseCore
   have h1 : Base O Ps P C.names R E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
     { h0 with
       typed := fun i h => hB.typed i (hq i h)
@@ -545,7 +609,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
   have h2 := Coverage.base hok h1 hFs
   have hp := hok.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
-  refine hB.under (S' := sigOf C) (fun i _ => ⟨_, hA, sigOf_elemKind_fo hel i, elemsFo_true _⟩)
+  refine hB.under (S' := sigOf C) (fun i hi => ⟨_, hA, sigOf_elemKind_fo hel i, elemsFo_elemKind_sigOf hel i hi⟩)
     fun Te Γ k x p p' hr tys tys' hT vars vars' hΓ v v' hv => ?_
   obtain ⟨L, hm, rfl⟩ := hr
   rcases hp with hp1 | ⟨-, hp⟩
@@ -556,7 +620,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
   obtain ⟨A, hA', hk⟩ := foCheck_sound h1
   exact h2.refined _ Γ k x p p' ⟨L, hm, rfl⟩ tys tys' (hT.mono hq) vars vars'
     (relEnv_ctors (S := sigOf C) (S' := C.sig.sig) rfl rfl rfl
-      (fun y ky hy => let ⟨A, hA, hk⟩ := foCheck_sound (h3 _ (mem_of_lookup' hy)); ⟨A, hA, hk.1, elemsFo_true _⟩) hΓ) v v'
+      (fun y ky hy => let ⟨A, hA, hk⟩ := foCheck_sound (h3 _ (mem_of_lookup' hy)); ⟨A, hA, hk.1, hk.2⟩) hΓ) v v'
     (rel_ctors (S := sigOf C) (S' := C.sig.sig) rfl rfl rfl hA' hv hk.1)
 
 /-- `base_sigOf` where the coverage is checked (`coverCheck`), given its functions at the elements `elemsAt C` (`hFs`, from `funsDefs_elemsAt`) and the interpretations of the
@@ -578,7 +642,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     intro i T hm
     have h := hel
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-    have hi := h.1 _ hm
+    have hi := h.1.1 _ hm
     rw [elemsAt_lt (C := C) hi.1]
     exact elems_res (C := C.plain) hO hel i T hm
   have ok := fun i => by
