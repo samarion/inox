@@ -27,15 +27,43 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 
 set_option linter.internalConstructors false
 
+/-- Whether the literals `S` can't all hold where the clauses of `C` do, by propagation. -/
+def clashes (C : List SmtTerm) (S : List Lit) : Bool :=
+  clash (propagate C S)
+
+/-- `clashes`, with the literals in tables. -/
+def clashesM (C : List SmtTerm) (S : List Lit) : Bool :=
+  let (m, T) := usatM C (ulits C S).length (S.foldl LitSet.add {}) S
+  T.any fun l => m.known l.1 (!l.2)
+
+theorem litSet_foldl : ∀ (S : List Lit) {m : LitSet} {T : List Lit}, m.Of T →
+    (S.foldl LitSet.add m).Of (S ++ T)
+  | [], _, _, h => h
+  | l :: S, m, T, h => fun l' => by
+    rw [List.foldl_cons, litSet_foldl S (T := l :: T) (fun l' => by rw [LitSet.has_add, h, List.mem_cons]) l']
+    simp only [List.mem_append, List.mem_cons]
+    rw [or_left_comm, or_assoc]
+
+@[csimp] theorem clashes_eq_M : @clashes = @clashesM := by
+  funext C S
+  have h0 : (S.foldl LitSet.add {}).Of S := by
+    have := litSet_foldl S (m := {}) (T := []) fun l => by
+      obtain ⟨t, v⟩ := l
+      cases v <;> simp [LitSet.has, LitSet.side]
+    rwa [List.append_nil] at this
+  obtain ⟨h1, h2⟩ := usatM_spec C (ulits C S).length h0 (T := S) fun _ => .rfl
+  rw [Bool.eq_iff_iff]
+  simp only [clashes, clashesM, propagate, clash, List.any_eq_true, h1.known_eq, h2]
+
 /-- `t` is not true where the literals `S` hold, by propagation from `t` being true, by cases on
 the disjunctions and conjunctions of `t`, or by `k` on its other subterms. -/
 def refuteWith (C : List SmtTerm) (S : List Lit) (k : SmtTerm → Bool) : SmtTerm → Bool
   | .Boolean false => true
-  | t@(.or x y) => clash (propagate C ((t, true) :: S)) ||
+  | t@(.or x y) => clashes C ((t, true) :: S) ||
       (refuteWith C S k x && refuteWith C S k y)
-  | t@(.and x y) => clash (propagate C ((t, true) :: S)) ||
+  | t@(.and x y) => clashes C ((t, true) :: S) ||
       (refuteWith C S k x || refuteWith C S k y)
-  | t => clash (propagate C ((t, true) :: S)) || k t
+  | t => clashes C ((t, true) :: S) || k t
 
 /-- `refuteWith`, which refutes a term defined by a clause `(= t a)` of `C` by its definition, `n`
 definitions deep. -/
@@ -57,7 +85,7 @@ variable (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C : List SmtTerm
 include hty hwf hC
 
 theorem clash_cons_sound {S : List Lit} (hS : LitsHold M S) {t : SmtTerm}
-    (h : clash (propagate C ((t, true) :: S)) = true) : __smtx_model_eval M t ≠ .Boolean true := by
+    (h : clashes C ((t, true) :: S) = true) : __smtx_model_eval M t ≠ .Boolean true := by
   intro ht
   have hS' : LitsHold M ((t, true) :: S) := by
     intro l hl
@@ -65,7 +93,7 @@ theorem clash_cons_sound {S : List Lit} (hS : LitsHold M S) {t : SmtTerm}
     · exact ht
     · exact hS l hl
   have := clash_sound (propagate_sound hty hwf hC hS')
-  rw [h] at this; cases this
+  rw [show clash (propagate C ((t, true) :: S)) = true from h] at this; cases this
 
 theorem refuteWith_sound {S : List Lit} (hS : LitsHold M S) {k : SmtTerm → Bool}
     (hk : ∀ t, k t = true → __smtx_model_eval M t ≠ .Boolean true) :
@@ -184,7 +212,7 @@ inductive Refuted (C : List SmtTerm) (S : List Lit) : SmtTerm → Prop
   | andR {x y : SmtTerm} : Refuted C S y → Refuted C S (.and x y)
 
 theorem clash_of_derives {C : List SmtTerm} {S : List Lit} {t : SmtTerm}
-    (h : UDerives C S (t, false)) : clash (propagate C ((t, true) :: S)) = true := by
+    (h : UDerives C S (t, false)) : clashes C ((t, true) :: S) = true := by
   obtain ⟨hcl, hsub⟩ := propagate_closed C ((t, true) :: S)
   have h1 : (t, true) ∈ propagate C ((t, true) :: S) := hsub (List.mem_cons_self)
   have h2 := (h.mono (List.subset_cons_self _ _)).mem hcl hsub

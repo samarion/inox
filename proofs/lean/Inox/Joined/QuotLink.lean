@@ -187,11 +187,12 @@ def setElTy (R : InputRead) (r : TermSteps) (L : Link) (A : Ty) : Bool :=
   plainQField S A && foInB S A && qTyB (dataOf r) A && plainFields (dataOf r) (L.refinements R) S &&
     inhabited false (pCs (linkProgram R r L)) (pSs (linkProgram R r L)) 20 A
 
-/-- Whether the constraint `q'` of the query is a Boolean variable of the solver, or the negation of one,
-which the values of the variables make true whatever the input (`litOk`). -/
+/-- Whether the constraint `q'` of the query is a Boolean variable of the solver, the negation of one, or a
+variable equal to itself, by which the query names a variable that its constraints don't mention, which the values of the variables make true whatever the input (`litOk`). -/
 def solverLit (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   (match q' with
     | .Variable y | .Not (.Variable y) => (coreVars r).any (·.1 == y)
+    | .Equals (.Variable _) (.Variable _) => (inferQ (dataOf r) (sigsR r) (queryVars r) q').isSome
     | _ => false) &&
   litOk L [] (queryVars r) (queryOf r.tuples (appIds r) r.query) q'
 
@@ -1508,6 +1509,21 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
         exact ⟨1, .inl (Inox.FMono.ftruth_of_bool (by
           simp only [fevalA, feval_boolA, env_vars, hlv y hy hpre hyb, hn, Bool.not_true,
             Bool.not_false]))⟩
+      · next y y' =>
+        simp only [litOk, Bool.and_eq_true, beq_iff_eq] at hlit
+        obtain ⟨rfl, hyT⟩ := hlit
+        split at hyT
+        · cases hyT
+        · cases hyT
+        next T hns hm =>
+        have hmm := Inox.Lowered.mem_of_lookup hm
+        have hE := varEq_holds (G := G) (env := .Env [] bs') (m := 1) hO hDo hFd hPD hy hm
+          (fun As B h => hns As B (h ▸ rfl)) (hl1 y (List.mem_map.mpr ⟨_, hmm, rfl⟩))
+          (forall₂_mapP_mem g1 hHV _ hmm)
+        refine ⟨1, ?_⟩
+        cases hfe : hasFnEq (dataOf r) (sigsR r) (queryVars r) (.Equals (.Variable y) (.Variable y)) with
+        | false => exact .inl (Inox.FMono.ftruth_of_bool (hE.2 hfe))
+        | true => exact .inr ⟨rfl, hy, hE.1⟩
       · cases hy
     · -- the graph answers the constants of the lambdas with their values in the query
       have hcs : Inox.Subst.ConstsOk G (L.lmArgsW false) bs' := by

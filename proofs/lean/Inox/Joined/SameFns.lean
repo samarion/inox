@@ -45,16 +45,16 @@ def eqDef (e : Equation) : FnDef := ⟨sigOf e, refsOf e, bodyOf e, e.answered�
 
 /-- The program `P` gives the function `e` its body, which is of the type of its result, or the graph
 answers its calls with values that the body has (`BodyOk`). -/
-def DefOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
+def DefOk [FunTyping] (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
   e.sig ∈ S ∧ BodyOk G O P D e.answered e.sig e.refs e.body ∧ HasTy D S e.sig.params e.body e.sig.ret ∧
     e.sig.prop = false
 
-theorem defOk_eqDef {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
+theorem defOk_eqDef [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
     (h : EqBody G O P D S e) : DefOk G O P D S (eqDef e) :=
   ⟨h.1, h.2.1, h.2.2.1, h.prop⟩
 
 /-- The calls of a function that the graph may not answer are unfolded. -/
-theorem DefOk.hasBodyW {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {e : FnDef}
+theorem DefOk.hasBodyW [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {e : FnDef}
     (h : DefOk G O P D S e) (ha : e.answered = false) : HasBodyW G P e.sig e.refs e.body := by
   have hb := h.2.1
   rw [ha] at hb
