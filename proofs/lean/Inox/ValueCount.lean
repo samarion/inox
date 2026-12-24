@@ -637,6 +637,369 @@ theorem good_tuple_cons (hO : O.Sound) {k : Int} {t : Ty} {ts : List Ty}
     simp only [decide_eq_true_eq, Code.node.injEq, List.cons.injEq, and_true, r]
     rw [i1 v w hv hw, i2 _ _ hvs hws]
 
+/-! ## Sets -/
+
+theorem typed_set {u : Ty} {v : Value} (h : Typed ss cs (.SetType u) v) :
+    ∃ st xs, v = .SetV st xs ∧ ∀ x ∈ xs, Typed ss cs u x := by
+  cases h with
+  | set h => exact ⟨_, _, rfl, h⟩
+  | prim hp _ => simp [primTy] at hp
+
+theorem pow2_le_of_le {a : Nat} {n : Int} (h : (a : Int) ≤ n) : ((2 ^ a : Nat) : Int) ≤ pow2 n := by
+  rw [pow2_toNat]
+  have : 2 ^ a ≤ 2 ^ n.toNat := Nat.pow_le_pow_right (by decide) (by omega)
+  have e : ((2 ^ n.toNat : Nat) : Int) = (2 : Int) ^ n.toNat := by simp
+  omega
+
+open Classical in
+theorem good_set (hO : O.Sound) {k : Int} {u : Ty} (h1 : Good O PP ss cs k u) :
+    Good O PP ss cs k (.SetType u) := by
+  obtain ⟨n, p, cu, hE, R, g, l, m, i⟩ := h1
+  let r : Value → Value → Prop := fun
+    | .SetV _ xs, .SetV _ ys => ∀ w, Typed ss cs u w → xs.any (veq O PP · w) = ys.any (veq O PP · w)
+    | _, _ => False
+  have ends : ∀ a b, Typed ss cs (.SetType u) a → Typed ss cs (.SetType u) b →
+      Ends (fun fuel => O.value_eq PP fuel a b) (decide (r a b)) := by
+    intro a b ha hb
+    obtain ⟨t, xs, rfl, hx⟩ := typed_set ha
+    obtain ⟨t', ys, rfl, hy⟩ := typed_set hb
+    exact (set_value_ends hO hE hx hy _ _).result (by simp [r])
+  have hK : KeyEq O PP (Typed ss cs (.SetType u)) (veq O PP) := by
+    refine .of r ends ?_ ?_ ?_
+    · intro a ha
+      obtain ⟨t, xs, rfl, hx⟩ := typed_set ha
+      exact fun _ _ => rfl
+    · intro a b ha hb h
+      obtain ⟨t, xs, rfl, hx⟩ := typed_set ha
+      obtain ⟨t', ys, rfl, hy⟩ := typed_set hb
+      exact fun w hw => (h w hw).symm
+    · intro a b c ha hb hc h h'
+      obtain ⟨t, xs, rfl, hx⟩ := typed_set ha
+      obtain ⟨t', ys, rfl, hy⟩ := typed_set hb
+      obtain ⟨t'', zs, rfl, hz⟩ := typed_set hc
+      exact fun w hw => (h w hw).trans (h' w hw)
+  have hp : 1 ≤ pow2 n := KeyCount.pow2_pos n
+  refine ⟨pow2 n, hp, fun c hc => ?_, hK, (vecs [.leaf 0, .leaf 1] R.length).map .node,
+    fun | .SetV _ xs => .node (R.map fun q => .leaf (if ∃ x ∈ xs, g x = q then 1 else 0)) | _ => .leaf 0,
+    ?_, ?_, ?_⟩
+  · rw [count_upto, cu c hc]
+    simp only []
+    rw [pow_upto_eq _ 1 2 c (by omega) (by omega), ← pow2_toNat, Int.one_mul]
+    by_cases hn : n ≤ c
+    · rw [min_eq_left hn]
+    · rw [min_eq_right (by omega : c ≤ n)]
+      have h1 := le_pow2 c
+      have h2 := pow2_mono (show c ≤ n by omega)
+      rw [min_eq_right (by omega), min_eq_right (by omega)]
+  · simp only [List.length_map, length_vecs, List.length_cons, List.length_nil]
+    exact pow2_le_of_le l
+  · intro a ha
+    obtain ⟨t, xs, rfl, hx⟩ := typed_set ha
+    refine List.mem_map.2 ⟨_, mem_vecs (by simp) fun q hq => ?_, rfl⟩
+    obtain ⟨q', _, rfl⟩ := List.mem_map.1 hq
+    split <;> simp
+  · intro a b ha hb
+    have e := veq_of_ends (ends a b ha hb)
+    obtain ⟨t, xs, rfl, hx⟩ := typed_set ha
+    obtain ⟨t', ys, rfl, hy⟩ := typed_set hb
+    rw [e]
+    simp only [decide_eq_true_eq, Code.node.injEq, List.map_inj_left, r]
+    have bit : ∀ (P Q : Prop) [Decidable P] [Decidable Q],
+        ((if P then 1 else 0 : Nat) = if Q then 1 else 0) ↔ (P ↔ Q) := by
+      intro P Q _ _; by_cases hP : P <;> by_cases hQ : Q <;> simp [hP, hQ]
+    simp only [Code.leaf.injEq, bit]
+    have any_iff : ∀ {zs : List Value}, (∀ z ∈ zs, Typed ss cs u z) → ∀ w, Typed ss cs u w →
+        (zs.any (veq O PP · w) = true ↔ ∃ z ∈ zs, g z = g w) := by
+      intro zs hz w hw
+      simp only [List.any_eq_true]
+      exact ⟨fun ⟨z, hm, e⟩ => ⟨z, hm, (i z w (hz z hm) hw).2 e⟩,
+        fun ⟨z, hm, e⟩ => ⟨z, hm, (i z w (hz z hm) hw).1 e⟩⟩
+    constructor
+    · intro h w hw
+      rw [Bool.eq_iff_iff, any_iff hx w hw, any_iff hy w hw]
+      exact h (g w) (m w hw)
+    · intro h q _
+      constructor
+      · rintro ⟨x, hm, rfl⟩
+        have := (any_iff hy x (hx x hm)).1 ((h x (hx x hm)) ▸ (any_iff hx x (hx x hm)).2 ⟨x, hm, rfl⟩)
+        exact this
+      · rintro ⟨y, hm, rfl⟩
+        exact (any_iff hx y (hy y hm)).1 ((h y (hy y hm)).symm ▸ (any_iff hy y (hy y hm)).2 ⟨y, hm, rfl⟩)
+
+/-! ## Maps -/
+
+theorem pow_mono_base {a b : Int} (ha : 0 ≤ a) (h : a ≤ b) : ∀ k : Nat, a ^ k ≤ b ^ k
+  | 0 => by simp
+  | k + 1 => by
+    rw [Int.pow_succ, Int.pow_succ]
+    have := pow_mono_base ha h k
+    have : 0 ≤ a ^ k := Int.pow_nonneg ha
+    exact Int.mul_le_mul (by assumption) h ha (by omega)
+
+theorem pow_mono_exp {a : Int} (ha : 1 ≤ a) {i j : Nat} (h : i ≤ j) : a ^ i ≤ a ^ j := by
+  induction j with
+  | zero => rw [show i = 0 by omega]; exact Int.le_refl _
+  | succ j ih =>
+    by_cases e : i = j + 1
+    · rw [e]; exact Int.le_refl _
+    · have := ih (by omega)
+      rw [Int.pow_succ]
+      exact Int.le_trans this (le_mul_one (Int.pow_nonneg (by omega)) ha)
+
+theorem lt_two_pow (k : Nat) : (k : Int) < 2 ^ k := by
+  have := Nat.lt_two_pow_self (n := k)
+  have e : ((2 ^ k : Nat) : Int) = (2 : Int) ^ k := by simp
+  omega
+
+/-- A power capped at `c` only depends on its base and exponent capped at `c`. -/
+theorem min_pow_min {m n c : Int} (hm : 1 ≤ m) (hn : 1 ≤ n) (hc : 0 < c) :
+    Semantics.min (Semantics.min m c ^ (Semantics.min n c).toNat) c = Semantics.min (m ^ n.toNat) c := by
+  have big : ∀ {a : Int} {k : Nat}, 1 ≤ a → 1 ≤ k → a ≤ a ^ k := fun {a k} ha hk => by
+    have := pow_mono_exp ha hk; rw [Int.pow_one] at this; exact this
+  by_cases hnc : n ≤ c
+  · rw [min_eq_left hnc]
+    by_cases hmc : m ≤ c
+    · rw [min_eq_left hmc]
+    · rw [min_eq_right (by omega : c ≤ m)]
+      have h1 := big (a := c) (k := n.toNat) (by omega) (by omega)
+      have h2 := big (a := m) (k := n.toNat) hm (by omega)
+      rw [min_eq_right h1, min_eq_right (by omega)]
+  · rw [min_eq_right (by omega : c ≤ n)]
+    have hcn : c.toNat ≤ n.toNat := by omega
+    by_cases hmc : m ≤ c
+    · rw [min_eq_left hmc]
+      by_cases m1 : m = 1
+      · subst m1; rw [Int.one_pow, Int.one_pow]
+      · have h1 : (c.toNat : Int) < 2 ^ c.toNat := lt_two_pow _
+        have h2 := pow_mono_base (by omega) (show (2 : Int) ≤ m by omega) c.toNat
+        have h3 := pow_mono_exp hm hcn
+        rw [min_eq_right (by omega), min_eq_right (by omega)]
+    · rw [min_eq_right (by omega : c ≤ m)]
+      have h1 := big (a := c) (k := c.toNat) (by omega) (by omega)
+      have h2 := big (a := m) (k := n.toNat) hm (by omega)
+      rw [min_eq_right h1, min_eq_right (by omega)]
+
+theorem typed_map {u w : Ty} {v : Value} (h : Typed ss cs (.MapType u w) v) :
+    ∃ kt wt xs d, v = .MapV kt wt xs d ∧ erase kt = u ∧ EntriesOf (Typed ss cs u) (Typed ss cs w) xs ∧
+      Typed ss cs w d := by
+  cases h with
+  | map e hk hw hd => exact ⟨_, _, _, _, rfl, e, fun x y hm => ⟨hk x y hm, hw x y hm⟩, hd⟩
+  | prim hp _ => simp [primTy] at hp
+
+open Classical in
+/-- A list of pairwise distinct values of `K` to which every value of `K` is equal, where no such list
+is longer than `n`. -/
+theorem exists_max {K : Value → Prop} {E : Value → Value → Bool} {n : Int} (hB : ∀ L : List Value,
+    (∀ x ∈ L, K x) → L.Pairwise (fun a b => E a b = false) → (L.length : Int) ≤ n) :
+    ∃ L : List Value, (∀ x ∈ L, K x) ∧ L.Pairwise (fun a b => E a b = false) ∧
+      ∀ x, K x → ∃ l ∈ L, E x l = true := by
+  have key : ∀ j : Nat, ∀ L : List Value, (∀ x ∈ L, K x) → L.Pairwise (fun a b => E a b = false) →
+      n - L.length ≤ j → ∃ L' : List Value, (∀ x ∈ L', K x) ∧ L'.Pairwise (fun a b => E a b = false) ∧
+        ∀ x, K x → ∃ l ∈ L', E x l = true := by
+    intro j
+    induction j with
+    | zero =>
+      intro L hL hp hj
+      refine ⟨L, hL, hp, fun x hx => Classical.byContradiction fun hn => ?_⟩
+      have := hB (x :: L) (fun y hy => (List.mem_cons.1 hy).elim (fun e => e ▸ hx) (hL y))
+        (List.pairwise_cons.2 ⟨fun l hl => by
+          cases h : E x l
+          · rfl
+          · exact absurd ⟨l, hl, h⟩ hn, hp⟩)
+      simp only [List.length_cons] at this
+      omega
+    | succ j ih =>
+      intro L hL hp hj
+      by_cases hc : ∀ x, K x → ∃ l ∈ L, E x l = true
+      · exact ⟨L, hL, hp, hc⟩
+      · obtain ⟨x, hx⟩ := Classical.not_forall.1 hc
+        obtain ⟨hx, hn⟩ := Classical.not_imp.1 hx
+        refine ih (x :: L) (fun y hy => (List.mem_cons.1 hy).elim (fun e => e ▸ hx) (hL y))
+          (List.pairwise_cons.2 ⟨fun l hl => by
+            cases h : E x l
+            · rfl
+            · exact absurd ⟨l, hl, h⟩ hn, hp⟩) ?_
+        simp only [List.length_cons]; omega
+  exact key (n.toNat) [] (fun _ h => by cases h) List.Pairwise.nil (by simp; omega)
+
+open Classical in
+/-- Maps whose keys are counted at a depth at which `keys_cover` counts them too. -/
+theorem good_map (hO : O.Sound) {k : Int} (hk : k ≤ unfold_count ss + 1) {u w : Ty}
+    (h1 : Good O PP ss cs k u) (h2 : Good O PP ss cs k w) :
+    Good O PP ss cs k (.MapType u w) := by
+  obtain ⟨n, p, cu, hE, RK, gK, lK, mK, iK⟩ := h1
+  obtain ⟨m, q, cw, hE', RW, gW, lW, mW, iW⟩ := h2
+  have eK := hE.equivOn
+  have eV := hE'.equivOn
+  have hB : Inox.Quotient.Bound (Typed ss cs u) (veq O PP) (some n) := fun n' e L hL hp => by
+    cases e; exact Coded.length_le ⟨RK, gK, lK, mK, iK⟩ hL hp
+  -- the keys of maps of type `u` cover it as `count_upto` counts them
+  have cov : ∀ {kt : Ty} {xs ys : List MapEntry}, erase kt = u →
+      EntriesOf (Typed ss cs u) (Typed ss cs w) xs → EntriesOf (Typed ss cs u) (Typed ss cs w) ys →
+      covers O PP kt xs ys = Inox.Quotient.coverB (veq O PP) (some n) xs ys := by
+    intro kt xs ys e hx hy
+    have hc : CountN PP kt n := fun c hc => by rw [e]; exact count_upto_mono c hk u (cu c hc)
+    rw [covers_count hO hE hx hy hc]
+    simp [Inox.Quotient.coverB]
+  let r : Value → Value → Prop := fun
+    | .MapV _ _ xs d, .MapV _ _ ys e => Inox.Quotient.mapEqC (veq O PP) (some n) xs d ys e = true
+    | _, _ => False
+  have ends : ∀ a b, Typed ss cs (.MapType u w) a → Typed ss cs (.MapType u w) b →
+      Ends (fun fuel => O.value_eq PP fuel a b) (decide (r a b)) := by
+    intro a b ha hb
+    obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+    obtain ⟨kt', wt', ys, e, rfl, ek', hy, he⟩ := typed_map hb
+    have := map_value_ends_all hO hE hE' hd he hx hy kt wt kt' wt'
+    rw [all_sameEntriesB, all_sameEntriesB, cov ek hx hy] at this
+    exact this.result (by simp [r, Inox.Quotient.mapEqC])
+  have hK : KeyEq O PP (Typed ss cs (.MapType u w)) (veq O PP) := by
+    refine .of r ends ?_ ?_ ?_
+    · intro a ha
+      obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+      exact Inox.Quotient.mapEqC_refl eV hx hd
+    · intro a b ha hb h
+      obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+      obtain ⟨kt', wt', ys, e, rfl, ek', hy, he⟩ := typed_map hb
+      show Inox.Quotient.mapEqC _ _ _ _ _ _ = true
+      rw [← Inox.Quotient.mapEqC_symm eK eV hB hx hy hd he]; exact h
+    · intro a b c ha hb hc h h'
+      obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+      obtain ⟨kt', wt', ys, e, rfl, ek', hy, he⟩ := typed_map hb
+      obtain ⟨kt'', wt'', zs, f, rfl, ek'', hz, hf⟩ := typed_map hc
+      show Inox.Quotient.mapEqC _ _ _ _ _ _ = true
+      have hba : Inox.Quotient.mapEqC (veq O PP) (some n) ys e xs d = true := by
+        rw [← Inox.Quotient.mapEqC_symm eK eV hB hx hy hd he]; exact h
+      rw [← Inox.Quotient.mapEqC_eucl eK eV hB hy hx hz he hd hf hba]; exact h'
+  -- a greatest list of pairwise distinct keys
+  obtain ⟨L, hL, hLp, hLm⟩ := exists_max (K := Typed ss cs u) (E := veq O PP) (n := n)
+    (fun L hL hp => Coded.length_le ⟨RK, gK, lK, mK, iK⟩ hL hp)
+  have hLn : (L.length : Int) ≤ n := Coded.length_le ⟨RK, gK, lK, mK, iK⟩ hL hLp
+  have veq_iff : ∀ {kt wt kt' wt' : Ty} {xs ys : List MapEntry} {d e : Value},
+      Typed ss cs (.MapType u w) (.MapV kt wt xs d) → Typed ss cs (.MapType u w) (.MapV kt' wt' ys e) →
+      (veq O PP (.MapV kt wt xs d) (.MapV kt' wt' ys e) = true ↔
+        Inox.Quotient.mapEqC (veq O PP) (some n) xs d ys e = true) := fun ha hb => by
+    rw [veq_of_ends (ends _ _ ha hb)]; simp [r]
+  -- the values of two maps agree at every key where they agree at the keys of `L`
+  have agree : ∀ {xs ys : List MapEntry} {d e : Value}, EntriesOf (Typed ss cs u) (Typed ss cs w) xs →
+      EntriesOf (Typed ss cs u) (Typed ss cs w) ys →
+      ((∀ l ∈ L, veq O PP (Inox.Quotient.mapGetB (veq O PP) l d xs)
+          (Inox.Quotient.mapGetB (veq O PP) l e ys) = true) ↔
+        ∀ x, Typed ss cs u x → veq O PP (Inox.Quotient.mapGetB (veq O PP) x d xs)
+          (Inox.Quotient.mapGetB (veq O PP) x e ys) = true) := by
+    intro xs ys d e hx hy
+    refine ⟨fun h x hxt => ?_, fun h l hl => h l (hL l hl)⟩
+    obtain ⟨l, hl, hxl⟩ := hLm x hxt
+    rw [Inox.Quotient.mapGetB_congr eK hxt (hL l hl) hxl hx, Inox.Quotient.mapGetB_congr eK hxt (hL l hl) hxl hy]
+    exact h l hl
+  have keysT : ∀ {xs ys : List MapEntry}, EntriesOf (Typed ss cs u) (Typed ss cs w) xs →
+      EntriesOf (Typed ss cs u) (Typed ss cs w) ys →
+      ∀ x ∈ Inox.Quotient.reps (veq O PP) [] (map_keys (xs ++ ys)), Typed ss cs u x :=
+    fun hx hy x hm => Inox.Quotient.keys_in (Inox.Quotient.mapIn_append hx hy) x (Inox.Quotient.mem_reps hm)
+  -- with fewer than `n` classes of keys, the keys of no maps cover the count
+  have noCov : (L.length : Int) < n → ∀ {xs ys : List MapEntry}, EntriesOf (Typed ss cs u) (Typed ss cs w) xs →
+      EntriesOf (Typed ss cs u) (Typed ss cs w) ys → ¬ Inox.Quotient.Cov (veq O PP) (some n) xs ys := by
+    rintro hlt xs ys hx hy ⟨n', e, hle⟩
+    cases e
+    have := Inox.Quotient.length_le_of_sub eK (keysT hx hy) hL Inox.Quotient.reps_distinct.2
+      fun a ha => hLm a (keysT hx hy a ha)
+    unfold Inox.Quotient.countB at hle
+    omega
+  -- with `n` classes of keys, maps that agree at every key and differ by their defaults cover it
+  have yesCov : (L.length : Int) = n → ∀ {xs ys : List MapEntry} {d e : Value},
+      EntriesOf (Typed ss cs u) (Typed ss cs w) xs → EntriesOf (Typed ss cs u) (Typed ss cs w) ys →
+      Typed ss cs w d → Typed ss cs w e → veq O PP d e = false →
+      (∀ l ∈ L, veq O PP (Inox.Quotient.mapGetB (veq O PP) l d xs)
+          (Inox.Quotient.mapGetB (veq O PP) l e ys) = true) →
+      Inox.Quotient.Cov (veq O PP) (some n) xs ys := by
+    intro hn xs ys d e hx hy hd he hde h
+    refine ⟨n, rfl, ?_⟩
+    have : ∀ l ∈ L, ∃ x ∈ Inox.Quotient.reps (veq O PP) [] (map_keys (xs ++ ys)), veq O PP l x = true := by
+      intro l hl
+      have hlt := hL l hl
+      have : ∃ x v, MapEntry.MapEntry x v ∈ xs ++ ys ∧ veq O PP x l = true := by
+        refine Classical.byContradiction fun hn => ?_
+        have none : ∀ (zs : List MapEntry), (∀ x v, MapEntry.MapEntry x v ∈ zs → MapEntry.MapEntry x v ∈ xs ++ ys) →
+            ∀ x v, MapEntry.MapEntry x v ∈ zs → veq O PP x l = false := fun zs hz x v hm => by
+          cases hb : veq O PP x l
+          · rfl
+          · exact absurd ⟨x, v, hz x v hm, hb⟩ hn
+        have h1 := Inox.Quotient.mapGetB_none (e := veq O PP) (d := d)
+          (none xs fun x v hm => List.mem_append_left _ hm)
+        have h2 := Inox.Quotient.mapGetB_none (e := veq O PP) (d := e)
+          (none ys fun x v hm => List.mem_append_right _ hm)
+        have := h l hl
+        rw [h1, h2, hde] at this
+        cases this
+      obtain ⟨x, v, hm, hxl⟩ := this
+      have hxt := (Inox.Quotient.mapIn_append hx hy x v hm).1
+      rcases Inox.Quotient.reps_cover eK (acc := []) (Inox.Quotient.keys_in (Inox.Quotient.mapIn_append hx hy))
+        x (Inox.Quotient.mem_map_keys.2 ⟨v, hm⟩) with ⟨_, hn, _⟩ | ⟨r', hr, hrx⟩
+      · cases hn
+      · have hrt := keysT hx hy r' hr
+        exact ⟨r', hr, hE.trans l x r' hlt hxt hrt (hE.symm x l hxt hlt hxl) (hE.symm r' x hrt hxt hrx)⟩
+    have := Inox.Quotient.length_le_of_sub eK hL (keysT hx hy) hLp this
+    unfold Inox.Quotient.countB
+    omega
+  have hcount : CountAt ss cs k (.MapType u w) (m ^ n.toNat) := fun c hc => by
+    rw [count_upto, cu c hc, cw c hc]
+    simp only []
+    have : 1 ≤ Semantics.min m c := le_min q (by omega)
+    rw [pow_upto_eq _ 1 _ c (by omega) this, Int.one_mul, min_pow_min q p hc]
+  have hpos : 1 ≤ m ^ n.toNat := one_le_pow q _
+  have getT : ∀ {xs : List MapEntry} {d : Value}, EntriesOf (Typed ss cs u) (Typed ss cs w) xs →
+      Typed ss cs w d → ∀ l, Typed ss cs w (Inox.Quotient.mapGetB (veq O PP) l d xs) :=
+    fun hx hd _ => Inox.Quotient.mapGetB_in hd hx
+  have lenP : ∀ j : Nat, (j : Int) ≤ n → ((RW.length ^ j : Nat) : Int) ≤ m ^ n.toNat := fun j hj => by
+    rw [Int.natCast_pow]
+    exact Int.le_trans (pow_mono_base (by omega) lW j) (pow_mono_exp q (by omega))
+  by_cases hA : (L.length : Int) = n
+  · refine ⟨m ^ n.toNat, hpos, hcount, hK, (vecs RW L.length).map .node,
+      fun | .MapV _ _ xs d => .node (L.map fun l => gW (Inox.Quotient.mapGetB (veq O PP) l d xs))
+          | _ => .leaf 0, ?_, ?_, ?_⟩
+    · simp only [List.length_map, length_vecs]; exact lenP _ (by omega)
+    · intro a ha
+      obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+      exact List.mem_map.2 ⟨_, mem_vecs (by simp) fun c hc => by
+        obtain ⟨l, _, rfl⟩ := List.mem_map.1 hc; exact mW _ (getT hx hd l), rfl⟩
+    · intro a b ha hb
+      obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+      obtain ⟨kt', wt', ys, e, rfl, ek', hy, he⟩ := typed_map hb
+      rw [veq_iff ha hb, Inox.Quotient.mapEqC_iff eK hB hx hy, ← agree hx hy]
+      simp only [Code.node.injEq, List.map_inj_left]
+      constructor
+      · intro h
+        have h' : ∀ l ∈ L, veq O PP (Inox.Quotient.mapGetB (veq O PP) l d xs)
+            (Inox.Quotient.mapGetB (veq O PP) l e ys) = true := fun l hl =>
+          (iW _ _ (getT hx hd l) (getT hy he l)).1 (h l hl)
+        refine ⟨?_, h'⟩
+        cases hde : veq O PP d e
+        · exact .inr (yesCov hA hx hy hd he hde h')
+        · exact .inl rfl
+      · rintro ⟨-, h⟩ l hl
+        exact (iW _ _ (getT hx hd l) (getT hy he l)).2 (h l hl)
+  · have hlt : (L.length : Int) < n := by omega
+    refine ⟨m ^ n.toNat, hpos, hcount, hK, (vecs RW (L.length + 1)).map .node,
+      fun | .MapV _ _ xs d => .node (gW d :: L.map fun l => gW (Inox.Quotient.mapGetB (veq O PP) l d xs))
+          | _ => .leaf 0, ?_, ?_, ?_⟩
+    · simp only [List.length_map, length_vecs]; exact lenP _ (by omega)
+    · intro a ha
+      obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+      exact List.mem_map.2 ⟨_, mem_vecs (by simp) fun c hc => by
+        rcases List.mem_cons.1 hc with rfl | hc
+        · exact mW _ hd
+        · obtain ⟨l, _, rfl⟩ := List.mem_map.1 hc; exact mW _ (getT hx hd l), rfl⟩
+    · intro a b ha hb
+      obtain ⟨kt, wt, xs, d, rfl, ek, hx, hd⟩ := typed_map ha
+      obtain ⟨kt', wt', ys, e, rfl, ek', hy, he⟩ := typed_map hb
+      rw [veq_iff ha hb, Inox.Quotient.mapEqC_iff eK hB hx hy, ← agree hx hy]
+      simp only [Code.node.injEq, List.cons.injEq, List.map_inj_left]
+      constructor
+      · rintro ⟨h0, h⟩
+        exact ⟨.inl ((iW _ _ hd he).1 h0), fun l hl => (iW _ _ (getT hx hd l) (getT hy he l)).1 (h l hl)⟩
+      · rintro ⟨h0, h⟩
+        refine ⟨(iW _ _ hd he).2 (h0.resolve_right (noCov hlt hx hy)), fun l hl =>
+          (iW _ _ (getT hx hd l) (getT hy he l)).2 (h l hl)⟩
+
 /-! ## Datatypes -/
 
 /-- The datatypes whose sorts have no equality, given the counts of the types of the fields of
@@ -646,6 +1009,98 @@ theorem good_adt (hO : O.Sound) (hS : SortsInhabited ss cs) {k c0 m : Int} {s : 
     (IH : ∀ ts c m, count_product ss cs (k - 1) c ts = some m → Good O PP ss cs (k - 1) (.TupleType ts)) :
     Good O PP ss cs k (.ADTType s tps) := by
   sorry
+
+
+/-! ## Every type with a count -/
+
+theorem count_ctors_pos {k c : Int} {s : Id} {targs : List Param} {xs : List Constructor} {m : Int}
+    (h : count_ctors ss cs k c s targs xs = some m) : 0 < k := by
+  rw [count_ctors.eq_def] at h
+  split at h
+  · cases h
+  · omega
+
+/-- Each type that `count_upto` counts at a depth up to that of `keys_cover` meets `Good`. -/
+theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) (hk : k ≤ unfold_count ss + 1) :
+    ∀ (t : Ty) (c0 m : Int), count_upto ss cs k c0 t = some m → Good O PP ss cs k t
+  | .BooleanType, _, _, _ => good_fin hO k rfl
+  | .UnitType, _, _, _ => good_fin hO k rfl
+  | .CharType, _, _, _ => good_fin hO k rfl
+  | .RoundingModeType, _, _, _ => good_fin hO k rfl
+  | .BVType _ _, _, _, _ => good_fin hO k rfl
+  | .FPType e s, _, _, _ => good_fp hO k e s
+  | .TupleType [], _, _, _ => good_tuple_nil hO k
+  | .TupleType (t :: ts), c0, m, h => by
+    rw [count_tuple, count_product] at h
+    cases h1 : count_upto ss cs k c0 t with
+    | none => rw [h1] at h; cases h
+    | some n1 =>
+      rw [h1] at h
+      cases h2 : count_product ss cs k c0 ts with
+      | none => rw [h2] at h; cases h
+      | some n2 =>
+        exact good_tuple_cons hO (good_of_count hO hS k hk t c0 n1 h1)
+          (good_of_count hO hS k hk (.TupleType ts) c0 n2 (by rw [count_tuple]; exact h2))
+  | .SetType u, c0, m, h => by
+    rw [count_upto] at h
+    cases h1 : count_upto ss cs k c0 u with
+    | none => rw [h1] at h; cases h
+    | some n1 => exact good_set hO (good_of_count hO hS k hk u c0 n1 h1)
+  | .MapType u w, c0, m, h => by
+    rw [count_upto] at h
+    cases h1 : count_upto ss cs k c0 u with
+    | none => rw [h1] at h; cases h
+    | some n1 =>
+      rw [h1] at h
+      cases h2 : count_upto ss cs k c0 w with
+      | none => rw [h2] at h; cases h
+      | some n2 =>
+        exact good_map hO hk (good_of_count hO hS k hk u c0 n1 h1) (good_of_count hO hS k hk w c0 n2 h2)
+  | .ADTType s tps, c0, m, h => by
+    have hk0 : 0 < k := by
+      rw [count_upto] at h
+      split at h
+      · exact count_ctors_pos h
+      · cases h
+    exact good_adt hO hS h fun ts c m' h' =>
+      good_of_count hO hS (k - 1) (by omega) (.TupleType ts) c m' (by rw [count_tuple]; exact h')
+  | .IntegerType, _, _, h | .RealType, _, _, h | .StringType, _, _, h | .TypeParameter _, _, _, h
+  | .BagType _, _, _, h | .FunctionType _ _, _, _, h | .RefinementType _ _ _, _, _, h | .PropType, _, _, h
+  | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h => by simp [count_upto] at h
+termination_by t => (k.toNat, sizeOf t)
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | (apply Prod.Lex.left; omega)
+    | (apply Prod.Lex.right; omega)
+
+open Classical in
+/-- **The values of a type that are pairwise not equal are no more than its count.** Where
+`count_upto` counts the type `t` at a depth up to that of `keys_cover`, in a program whose sorts
+have constructors, it counts `n` values capped at the bound it is asked for, the equality of the
+program is an equivalence on the values of `t`, and no list of pairwise distinct ones is longer
+than `n`. -/
+theorem typed_count (hO : O.Sound) (hS : SortsInhabited ss cs) {k c0 m : Int} {t : Ty}
+    (hk : k ≤ unfold_count ss + 1) (h : count_upto ss cs k c0 t = some m) :
+    ∃ n, 1 ≤ n ∧ (∀ c, 0 < c → count_upto ss cs k c t = some (Semantics.min n c)) ∧
+      KeyEq O PP (Typed ss cs t) (veq O PP) ∧
+      ∀ L : List Value, (∀ x ∈ L, Typed ss cs t x) →
+        L.Pairwise (fun a b => ¬ ∃ fuel, O.value_eq PP fuel a b = .Ok true) → (L.length : Int) ≤ n := by
+  obtain ⟨n, hn, hc, hE, hC⟩ := good_of_count hO hS k hk t c0 m h
+  exact ⟨n, hn, hc, hE, fun L hL hp => hC.length_le hL (hp.imp fun h => by simpa [veq] using h)⟩
+
+/-- The values of a type that are pairwise not equal are no more than its count, capped at the bound
+it is asked for. -/
+theorem typed_count_le (hO : O.Sound) (hS : SortsInhabited ss cs) {k c m : Int} {t : Ty}
+    (hk : k ≤ unfold_count ss + 1) (hc : 0 < c) (h : count_upto ss cs k c t = some m)
+    {L : List Value} (hL : ∀ x ∈ L, Typed ss cs t x)
+    (hp : L.Pairwise (fun a b => ¬ ∃ fuel, O.value_eq PP fuel a b = .Ok true)) :
+    Semantics.min L.length c ≤ m := by
+  obtain ⟨n, -, hcn, -, hb⟩ := typed_count hO hS hk h
+  have := hb L hL hp
+  rw [hcn c hc] at h
+  cases h
+  unfold Semantics.min; split <;> split <;> omega
 
 end
 end Inox.ValueCount
