@@ -171,6 +171,52 @@ def eqPlain (R : InputRead) : Bool :=
     | .Sort _ _ _ (some g) => R.funs.all fun
       | .FunDef h _ _ _ _ body => h != g || (guardInsts R body).all isInstance
 
+/-- The sorts of `A` whose constructors carry no environments but in sorts of `A`, after `n` rounds of leaving
+out the others. -/
+def keepPlain (cs : List Constructor) : Nat → List Id → List Id
+  | 0, A => A
+  | n + 1, A => keepPlain cs n (A.filter fun s =>
+      cs.all fun | .Constructor _ s' fs => s' != s || plainTys A.contains (param_types fs))
+
+/-- The sorts of `R` that `keepPlain` keeps. -/
+def plainSortsOf (R : InputRead) : List Id :=
+  keepPlain R.ctors (R.sorts.length + 1) (R.sorts.map fun | .Sort s _ _ _ => s)
+
+/-- The values that the equality functions of the sorts of `R` compare hold no closures: the sorts with
+equalities of their own are among sorts whose constructors carry no environments but in these sorts. -/
+def eqFieldsPlain (R : InputRead) : Bool :=
+  plainSorts R.ctors (plainSortsOf R) &&
+    R.sorts.all fun
+      | .Sort _ _ _ none => true
+      | .Sort s _ _ (some _) => (plainSortsOf R).contains s
+
+/-- The equality functions of the sorts of `R` have instances that type check without interpretations: the sorts
+with equalities of their own have no type parameters, and the instances of the functions that a call of the
+equality function makes, whose bodies type check (`gtOf`), have one of the equality function. As `gtOf` adds
+instances of defined functions only, the table holds no interpretations, and it is one of any program of the
+functions, constructors and sorts of `R` (`gtOf_ok`). -/
+def eqTables (R : InputRead) : Bool :=
+  R.sorts.all fun
+    | .Sort _ _ _ none => true
+    | .Sort _ tps _ (some f) => tps.isEmpty &&
+      (findInst (gtOf R.funs R.ctors R.sorts (.FunctionInvocation f [] [])) f []).isSome
+
+theorem eqTables_spec {R : InputRead} (h : eqTables R = true) {s : Id} {tps : List Id} {inv : Option Id} {f : Id}
+    (hs : ADTSort.Sort s tps inv (some f) ∈ R.sorts) :
+    tps = [] ∧ ∃ Ts B, findInst (gtOf R.funs R.ctors R.sorts (.FunctionInvocation f [] [])) f [] = some (Ts, B) := by
+  have h1 := List.all_eq_true.1 h _ hs
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at h1
+  obtain ⟨⟨Ts, B⟩, hf⟩ := Option.isSome_iff_exists.1 h1.2
+  exact ⟨h1.1, Ts, B, hf⟩
+
+theorem eqFieldsPlain_spec {R : InputRead} (h : eqFieldsPlain R = true) :
+    plainSorts R.ctors (plainSortsOf R) = true ∧ ∀ s tps inv g, ADTSort.Sort s tps inv (some g) ∈ R.sorts →
+      s ∈ plainSortsOf R := by
+  simp only [eqFieldsPlain, Bool.and_eq_true] at h
+  refine ⟨h.1, fun s tps inv g hs => ?_⟩
+  have := List.all_eq_true.1 h.2 _ hs
+  simpa using this
+
 theorem eqPlain_spec {R : InputRead} (h : eqPlain R = true) {s : Id} {tps : List Id} {inv : Option Id} {g : Id}
     (hs : ADTSort.Sort s tps inv (some g) ∈ R.sorts) {tps' : List Id} {ps : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hf : FunDef.FunDef g tps' ps pts r body ∈ R.funs) : (guardInsts R body).all isInstance = true := by
@@ -178,12 +224,17 @@ theorem eqPlain_spec {R : InputRead} (h : eqPlain R = true) {s : Id} {tps : List
   have h2 := List.all_eq_true.1 h1 _ hf
   simpa using h2
 
+/-- No sort of `R` has an equality of its own, so that the equality of values reads no function of the program and
+is the same with the interpretations and with the guarded ones (`eqAlike_of_noEqs`, at `noEqs R.sorts`). -/
+def sortsNoEq (R : InputRead) : Bool :=
+  R.sorts.all fun | .Sort _ _ _ eq => eq.isNone
+
 /-- The parameters and the base `B` of the result of the type `T` of the input hold no functions, so that the
 guard is evaluated in an environment without closures. -/
 def guardNoFn (R0 : InputRead) (T : Ty) : Bool :=
   match resTyOf T with
   | .RefinementType _ B _ => plainTys (fnFreeOf R0).contains (paramTysOf T) && plainTy (fnFreeOf R0).contains B &&
-    eqPlain R0
+    eqPlain R0 && eqFieldsPlain R0 && eqTables R0 && sortsNoEq R0
   | _ => false
 
 /-- `guardCheckCore` of the types of an uninterpreted function, whose guard is evaluated in an environment
@@ -418,13 +469,14 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
 functions. -/
 theorem guardCheckAt_noFn {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : guardCheckAt C R0 Re T T' = true) :
     ∃ y B p, resTyOf T = .RefinementType y B p ∧ plainTys (fnFreeOf R0).contains (paramTysOf T) = true ∧
-      plainTy (fnFreeOf R0).contains B = true ∧ eqPlain R0 = true := by
+      plainTy (fnFreeOf R0).contains B = true ∧ eqPlain R0 = true ∧ eqFieldsPlain R0 = true ∧
+      eqTables R0 = true ∧ sortsNoEq R0 = true := by
   unfold guardCheckAt guardNoFn at h
   replace h := (Bool.and_eq_true_iff.1 h).2
   split at h
   · next y B p hr =>
     simp only [Bool.and_eq_true] at h
-    exact ⟨y, B, p, hr, h.1.1, h.1.2, h.2⟩
+    exact ⟨y, B, p, hr, h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
   · cases h
 
 /-- Where `guardCheck` holds of `f`, the parameters and the base of the result of its type in the input hold
@@ -432,7 +484,7 @@ no functions. -/
 theorem guardCheck_noFn {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = true) :
     ∃ T y B p, unintTyOf R0 f = some T ∧ resTyOf T = .RefinementType y B p ∧
       plainTys (fnFreeOf R0).contains (paramTysOf T) = true ∧ plainTy (fnFreeOf R0).contains B = true ∧
-      eqPlain R0 = true := by
+      eqPlain R0 = true ∧ eqFieldsPlain R0 = true ∧ eqTables R0 = true ∧ sortsNoEq R0 = true := by
   unfold guardCheck at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨-, h⟩ := h
