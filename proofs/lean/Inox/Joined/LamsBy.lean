@@ -33,22 +33,22 @@ def Ask.lamsBy (C : List Param → Expr → Prop) (O : Oracle) (P : Program) : A
 section
 variable {C : List Param → Expr → Prop} {O : Oracle} {P : Program}
 
-theorem ibVarTy_filter (f : Id → Bool) : ∀ (Γ : List (Id × Ty)) (x : Id),
+theorem ibVarTy_filterBy (f : Id → Bool) : ∀ (Γ : List (Id × Ty)) (x : Id),
     ibVarTy (Γ.filter fun p => f p.1) x = if f x then ibVarTy Γ x else none
   | [], x => by simp [ibVarTy]
   | (y, U) :: Γ, x => by
     by_cases hxy : x = y
     · subst hxy
-      by_cases hf : f x <;> simp [List.filter, hf, ibVarTy, ibVarTy_filter f Γ x]
-    · by_cases hf : f y <;> simp [List.filter, hf, ibVarTy, hxy, ibVarTy_filter f Γ x]
+      by_cases hf : f x <;> simp [List.filter, hf, ibVarTy, ibVarTy_filterBy f Γ x]
+    · by_cases hf : f y <;> simp [List.filter, hf, ibVarTy, hxy, ibVarTy_filterBy f Γ x]
 
 theorem ibVarTy_filter_pos (f : Id → Bool) (Γ : List (Id × Ty)) {x : Id} (h : f x = true) :
     ibVarTy (Γ.filter fun p => f p.1) x = ibVarTy Γ x := by
-  rw [ibVarTy_filter]; simp [h]
+  rw [ibVarTy_filterBy]; simp [h]
 
 theorem ibVarTy_filter_some (f : Id → Bool) (Γ : List (Id × Ty)) {x : Id} {T : Ty}
     (h : ibVarTy (Γ.filter fun p => f p.1) x = some T) : f x = true ∧ ibVarTy Γ x = some T := by
-  rw [ibVarTy_filter] at h
+  rw [ibVarTy_filterBy] at h
   split at h
   · exact ⟨‹_›, h⟩
   · cases h
@@ -77,7 +77,7 @@ theorem ibVarTy_lam_filter {ps : List Param} {b : Expr} {Ts : List Ty} (hl : (pa
     (Γ : List (Id × Ty)) {x : Id} (hx : occurs_free x b = true) :
     ibVarTy ((param_ids ps).zip Ts ++ Γ) x =
       ibVarTy ((param_ids ps).zip Ts ++ Γ.filter fun p => occurs_free p.1 (.Lambda ps b)) x := by
-  rw [ibVarTy_append, ibVarTy_append, ibVarTy_filter (fun y => occurs_free y (.Lambda ps b))]
+  rw [ibVarTy_append, ibVarTy_append, ibVarTy_filterBy (fun y => occurs_free y (.Lambda ps b))]
   split
   · rfl
   · next hf =>

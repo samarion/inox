@@ -109,6 +109,18 @@ theorem interp_deepBy {C : List Param → Expr → Prop} (hD : Inox.BagInput.Int
   rw [hU, hr]
   exact hfo
 
+/-- **The lambdas that the query may name by codes are closed** (`LamsClosedBy`), where
+`codedClosedB` holds and the input has no uninterpreted functions, so that its interpretations are none. -/
+theorem lamsClosedBy_coded (h : R.codedClosedB = true) (hD : Inox.BagInput.InterpsDeclared R)
+    (hu : R.unintTys = []) : LamsClosedBy R.Coded R.program where
+  body hc hm := codedClosed_body h hc hm
+  fn hf hm := codedClosed_fn h hf hm
+  interp hl _ := by
+    obtain ⟨-, -, hm⟩ := lookup_interpretation_spec hl
+    obtain ⟨_, _, hT, -⟩ := hD _ _ _ _ _ _ hm
+    rw [hu] at hT
+    cases hT
+
 /-- **The results of applications of function values that hold coded closures only, on arguments
 that do, hold coded closures only**, where evaluation keeps these (`EvalAdmits`). -/
 theorem deepBy_apply {O : Oracle} [KeepsAdmitted O R.program]
