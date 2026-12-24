@@ -1057,7 +1057,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
   | .UninterpretedCall u tps args, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
     simp only [ExprOk] at hok
-    obtain ⟨⟨hsym, hq, hb, hx, hkind, hid⟩, hargs, hpoly, htps⟩ := hok
+    obtain ⟨⟨hsym, hq, hb, hx, hkind, hid⟩, hargs, ⟨hpoly, hkeyed⟩, htps⟩ := hok
     simp only [Expr.UninterpretedCall.sizeOf_spec] at hn
     rcases hss : printExprs N args with _ | ss <;> simp [printExpr, hss] at hp
     have ia := read_prints N c args ss m hargs hss (by omega)
@@ -1065,17 +1065,55 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     have hc : c.table.kind (N.unint u tps) ≠ "constructor" := by rw [hkind]; decide
     cases tps with
     | nil =>
-      simp only [hpoly rfl, Bool.false_eq_true, ite_false, Option.some.injEq] at hp; subst hp
-      cases ss with
-      | nil =>
-        have := printExprs_nil hss; subst this
-        rw [appOrAtom, read_bang c m _ (bang_of_sym hsym) hq hb hx]
-        simp [hkind, hid, readBack, readBacks]
-      | cons s0 ss =>
-        rw [appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_call c _ _ _ hsym), readCall]
-        simp only [hkind, beq_self_eq_true, ite_true, ia, hid, beq_iff_eq]
-        rfl
+      cases hpu : N.unintPoly u with
+      | false =>
+        simp only [hpu, Bool.false_eq_true, ite_false, Option.some.injEq] at hp; subst hp
+        cases ss with
+        | nil =>
+          have := printExprs_nil hss; subst this
+          rw [appOrAtom, read_bang c m _ (bang_of_sym hsym) hq hb hx]
+          simp [hkind, hid, readBack, readBacks]
+        | cons s0 ss =>
+          rw [appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_call c _ _ _ hsym), readCall]
+          simp only [hkind, beq_self_eq_true, ite_true, ia, hid, beq_iff_eq]
+          rfl
+      | true =>
+        -- under the sort of its result, which the reader leaves aside (`Table.unkeyed`)
+        have hu := hpoly rfl hpu
+        have hu' : N.unint u [] ∈ c.table.unkeyed := by simpa using hu
+        simp only [hpu, ite_true, Option.some.injEq] at hp; subst hp
+        cases ss with
+        | nil =>
+          have := printExprs_nil hss; subst this
+          rw [keyed, appOrAtom]
+          generalize N.sortOf _ = r
+          have hk0 : readKeyed0 c (N.unint u []) (.atom "") [] =
+              .ok (.UninterpretedCall u [] []) := by
+            simp [readKeyed0, hkind, hid, hu', pure, Except.pure]
+          match r with
+          | .expr (t :: ts) =>
+            rw [read_of_sym (readSym_keyed0 c _ _ _ _ hsym)]
+            simp [readKeyed0, hkind, hid, hu', readBack, readBacks, pure, Except.pure]
+          | .atom _ =>
+            rw [read_of_sym (readSym_unkeyed0 c _ _ _ hsym hu (by intro _ _ h; cases h)), hk0]
+            simp [readBack, readBacks]
+          | .expr [] =>
+            rw [read_of_sym (readSym_unkeyed0 c _ _ _ hsym hu (by intro _ _ h; cases h)), hk0]
+            simp [readBack, readBacks]
+        | cons s0 ss =>
+          rw [keyed, appOrAtom.eq_2 _ _ (by simp)]
+          generalize N.sortOf _ = r
+          match r with
+          | .expr ts =>
+            rw [read_of_sym (readSym_keyed c _ _ _ _ hsym), readKeyed]
+            simp only [ia, hkind, hid, hu, ite_true]
+            rfl
+          | .atom _ =>
+            rw [read_of_sym (readSym_unkeyed c _ _ _ _ hsym hu (by intro _ h; cases h)), readKeyed]
+            simp only [ia, hkind, hid, hu, ite_true]
+            rfl
     | cons t ts =>
+      have hk := hkeyed (by simp)
       rcases htt : printTys N (t :: ts) with _ | sts <;> simp [htt] at hp
       subst hp
       have hty := tys_read N c (t :: ts) sts htps htt
@@ -1086,12 +1124,13 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
         | nil => exact absurd hty (by intro h; cases h)
         | cons st sts =>
           rw [keyed, appOrAtom, read_of_sym (readSym_keyed0 c _ _ _ _ hsym), readKeyed0]
-          simp only [hkind, beq_self_eq_true, beq_iff_eq, ite_true, hid, hty]
+          simp only [hkind, beq_self_eq_true, beq_iff_eq, ite_true, hid, hty, hk,
+            Bool.false_eq_true, ite_false]
           rfl
       | cons s0 ss =>
         rw [keyed, appOrAtom.eq_2 _ _ (by simp), read_of_sym (readSym_keyed c _ _ _ _ hsym),
           readKeyed]
-        simp only [ia, hkind, hid, hty]
+        simp only [ia, hkind, hid, hty, hk, Bool.false_eq_true, ite_false]
         rfl
   | .ADT k tps es, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn

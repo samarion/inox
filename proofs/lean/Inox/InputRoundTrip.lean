@@ -760,6 +760,26 @@ theorem readSym_keyed0 (c : Ctx) (rd : Sexp → Except String Expr) (k : String)
     readSym c rd (.expr [.atom "as", .atom k, .expr (t :: ts)]) = some (readKeyed0 c k t ts) := by
   simp [readSym, h]
 
+theorem readSym_unkeyed0 (c : Ctx) (rd : Sexp → Except String Expr) (k : String) (r : Sexp)
+    (h : isSym k = true) (hu : c.table.unkeyed.contains k = true)
+    (hr : ∀ t ts, r ≠ .expr (t :: ts)) :
+    readSym c rd (.expr [.atom "as", .atom k, r]) = some (readKeyed0 c k (.atom "") []) := by
+  have hu : k ∈ c.table.unkeyed := by simpa using hu
+  match r, hr with
+  | .atom _, _ => simp [readSym, h, hu]
+  | .expr [], _ => simp [readSym, h, hu]
+  | .expr (t :: ts), hr => exact absurd rfl (hr t ts)
+
+theorem readSym_unkeyed (c : Ctx) (rd : Sexp → Except String Expr) (k : String) (r : Sexp)
+    (args : List Sexp) (h : isSym k = true) (hu : c.table.unkeyed.contains k = true)
+    (hr : ∀ ts, r ≠ .expr ts) :
+    readSym c rd (.expr (.expr [.atom "as", .atom k, r] :: args)) =
+      some (readKeyed c rd k [] args) := by
+  have hu : k ∈ c.table.unkeyed := by simpa using hu
+  match r, hr with
+  | .atom _, _ => simp [readSym, h, hu]
+  | .expr ts, hr => exact absurd rfl (hr ts)
+
 theorem tyRead_of {c : Ctx} {s : Sexp} {t : Ty} (h : tyOf c s = some t) : tyRead c s = .ok t := by
   simp only [tyRead, h]
 
