@@ -5,6 +5,7 @@ public import Inox.Joined.PolBack
 public import Inox.Joined.PropQueryLink
 public import Inox.Lowered.LowersBack
 public import Inox.Lowered.CheckSound
+public import Inox.Lowered.Check
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -39,6 +40,46 @@ variable {G : Graph} {O : Oracle} {Ps Pqs : List FunDef} {cs cs' : List Construc
   {ft ft' : FunctionTypes} {S : LSig} {prs : List (Id × Id × List LK)}
   {leaf : QCtx → Bool → Expr → Expr → Bool} {C : Codes} {Cd : Vals} {CT : DCodes}
   {Itop : Env → Env → Prop} {U : QCtx → Expr → Option (QCtx × Expr)} {Di : QCtx → Expr → Bool}
+
+/-- `backHyps_of` at `S.lemSig`, from what it needs at `S` but `Source` and `BackExtra`, which it
+needs at `S.lemSig`: the functions, lemmas and refinements of results that `S.lemSig` drops need
+nothing. -/
+theorem backHyps_lemSig {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
+    {Cd : Vals} {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hC : Ctors Ps P S)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, codesAt CT g C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r,
+      unintEval noGraph O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.cmap C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
+      unintEvalAt noGraph O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hLamC : ValuesOk CT S C Cd noGraph G O Ps)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hMerge : MapsOk G O P S)
+    (hPS : PartialOk noGraph G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
+    (hSrc : Source noGraph G O Ps P S.lemSig C Cd CT) (hX : BackExtra G O Ps P S.lemSig C Cd CT) :
+    BackHyps G O Ps P S.lemSig C Cd CT :=
+  backHyps_of (S := S.lemSig) hO hTW (fun _ _ _ _ _ h => by cases h) hC.lemSig
+    (fun _ _ _ _ _ h => by cases h) hSrc hApp hUn hUnT hGF { hLamC with } hInl
+    (fun _ _ _ _ h => by cases h) hMerge (fun h => absurd rfl h) hPS hpS hX
 
 /-- Variables in scope have values. -/
 theorem vars_eval {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {P' : Program} {B : Int}
