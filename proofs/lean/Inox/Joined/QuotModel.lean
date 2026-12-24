@@ -641,11 +641,18 @@ theorem selects_classGraph {O : Oracle} {Ps P : Program} {S : LSig} {ch : Value 
   · rfl
 
 /-- The body `b` of the closure of a lambda of the parameters `ps` in the environment `env` has a value on
-the graph `Gs` at the arguments `us`, one that the program finds equal to `v`. -/
-def BodyReads (Gs : Graph) (O : Oracle) (P : Program) (ps : List Param) (b : Expr) (env : Env) (us : List Value)
-    (v : Value) : Prop :=
+the graph `Gs` at the arguments `us`, one that the program finds equal to `v`, or, where the type `U` of the
+results holds function values, which the program doesn't compare, `v` itself. -/
+def BodyReads (Gs : Graph) (O : Oracle) (P : Program) (U : Ty) (ps : List Param) (b : Expr) (env : Env)
+    (us : List Value) (v : Value) : Prop :=
   ∀ bs tys vs, bind_all (param_ids ps) us = .Ok bs → env = .Env tys vs →
-    ∃ m w, feval Gs O P m (.Env tys (append_env bs vs)) b = .Ok w ∧ Inox.Quotient.Veq O P v w true
+    ∃ m w, feval Gs O P m (.Env tys (append_env bs vs)) b = .Ok w ∧
+      (Inox.Quotient.Veq O P v w true ∨ Inox.Quotient.fnFreeT U = false ∧ w = v)
+
+/-- The type of the results of a type of function values. -/
+def arrowRes : Ty → Ty
+  | .FunctionType _ u => u
+  | t => t
 
 /-- The captured values of the lambda of the parameters `ps` and the body `b` in the environment `vs` are
 primitive, tuples of such values, or function values that dispatchers of the link take codes for. -/
@@ -719,7 +726,8 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
         VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k u a
           (linkCT O (linkCd O R.program) R L) ∧
         us.length = ps.length ∧
-        BodyReads (linkSrc E O R F) O R.program ps b (capture (.Env [] vs) (.Lambda ps b)) us u
+        BodyReads (linkSrc E O R F) O R.program (arrowRes (erase (L.dTy R g))) ps b
+          (capture (.Env [] vs) (.Lambda ps b)) us u
   /-- the wrappers of type parameters in the kinds of the instances of `es` -/
   wraps : WrapsLink R r L es
   /-- The graph answers the calls of the dispatchers of function values with what values of the input of
@@ -860,7 +868,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       ∀ us, us.length = ts.length → (∀ (i : Nat) t a, ts[i]? = some t → us[i]? = some a →
         GoodArg O R.program (LinkRep E O R.program) t a) →
       ∀ n v, fapply noGraph O R.program n (lamClo ps b [] vs) us = .Ok v →
-        BodyReads (linkSrc E O R F) O R.program ps b (capture (.Env [] vs) (.Lambda ps b)) us v)
+        BodyReads (linkSrc E O R F) O R.program u ps b (capture (.Env [] vs) (.Lambda ps b)) us v)
     {Own : Value → Ty → Prop}
     (hOwnS : QuotBase E O R r L Q es F → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
       L.ctx R x = some (.Variable y, k) → SetPart r y v' T0 p w A → Has (L.sig R).kinds (quotVals E O R L es F) k v →
@@ -1755,7 +1763,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
             rw [Inox.Typing.bind_all_stuck_of_length _ _ h] at hb; cases hb
         · cases hu
         · cases hu
-      · exact hlb c ps b g hlk vs hcap _ _ h5 hj.1 us hl gd m u hu
+      · rw [h5]
+        exact hlb c ps b g hlk vs hcap _ _ h5 hj.1 us hl gd m u hu
     wraps := wrapsLink_of q11w
     disp := fun g ks k hg hcg gg hgg vs v hv => by
       have hA : Q.ans.contains g = false := by

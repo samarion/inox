@@ -568,14 +568,15 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   /-- The bodies of these lambdas can't tell the members of a class apart, as the constraints can't: where
   such a closure has a result on arguments of a type that it is admitted at, where those that are functions
   are congruent, its body has an equal one where
-  the chosen members of the classes are read, as the solver reads it. -/
+  the chosen members of the classes are read, as the solver reads it, or the same one where the results
+  hold function values, which the program doesn't compare. -/
   lamReads : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs, R.LamEnv O ps b vs → ∀ T ts u,
     erase T = .FunctionType ts u →
     admitted O R.program T (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) = true →
     ∀ us, us.length = ts.length → (∀ (i : Nat) t a, ts[i]? = some t → us[i]? = some a →
       GoodArg O R.program (LinkRep (cmpSorts R.program) O R.program) t a) →
     ∀ n v, fapply noGraph O R.program n (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) us = .Ok v →
-      BodyReads (srcGraph (cmpSorts R.program) O R.program (fun _ => none) (R.Answers O)) O R.program ps b
+      BodyReads (srcGraph (cmpSorts R.program) O R.program (fun _ => none) (R.Answers O)) O R.program u ps b
         (capture (.Env tys vs) (.Lambda ps b)) us v
   /-- The closures in the results of the applications of the function values whose applications the solver
   answers are closures of lambdas that the query may name by codes too, where the input has no variables of

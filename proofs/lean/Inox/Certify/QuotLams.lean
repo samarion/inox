@@ -353,8 +353,10 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
   have hvT : HasV (dataOf r) v' (sigOf q.eq).ret :=
     (ev hO hty hS hP.data (call_ty' hO hty hS hP B') hh.body _ v'
       (envTy_bounds hEnv hws hb2) (hB' _ (Int.le_refl _))).1
-  exact ⟨ws, b2, B', v', ⟨hws, rfl, hb2⟩, hB' _ (Int.le_refl _),
-    (lowered_same H.hyps hkeys hrk hu hu2 hua hv' hveq (eqTy_of_check hDk hret) haT hvT).symm⟩
+  refine ⟨ws, b2, B', v', ⟨hws, rfl, hb2⟩, hB' _ (Int.le_refl _), ?_⟩
+  rcases hveq with hveq | ⟨-, rfl⟩
+  · exact (lowered_same H.hyps hkeys hrk hu hu2 hua hv' hveq (eqTy_of_check hDk hret) haT hvT).symm
+  · exact (lowered_unique H.hyps hkeys hrk hu hua hv' (eqTy_of_check hDk hret) haT hvT).symm
 
 /-- **The applications of a lambda that `quotLamOk` accepts run its body**, in the graph of the query
 of an input with quotients. -/
