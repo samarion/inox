@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.CallTables
 public import Inox.Joined.CallArgs
 public import Inox.Joined.ContractRuns
 public import Inox.Joined.DecidedTypes
@@ -73,6 +74,22 @@ def appTermsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : 
           (g = .Boolean true ∨ __smtx_typeof g = .Bool) then
         some ⟨c, s, z, us, if g = .Boolean true then [] else [.not g]⟩ else none
     | _, _ => none
+
+/-- `appTermsOf`, which reads the functions and the sorts of the guards once for all calls. -/
+def appTermsOfOnce (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) : List AppTerm :=
+  let T := S.map fun s => (SmtTerm.UConst (nm s.name) (s.toDef D).ty, s)
+  let m := boolTab (J.map Prod.fst)
+  J.filterMap fun (g, c) =>
+    let h := smtHead c
+    match (T.find? fun q => decide (h = q.1)).map Prod.snd, smtArgs c with
+    | some s, z :: us => if spine h (smtArgs c) = c ∧ (g = .Boolean true ∨ m.isBool g = true) then
+        some ⟨c, s, z, us, if g = .Boolean true then [] else [.not g]⟩ else none
+    | _, _ => none
+
+@[csimp] theorem appTermsOf_eq_once : @appTermsOf = @appTermsOfOnce := by
+  funext D S J
+  simp only [appTermsOf, appTermsOfOnce, boolTab_isBool, decide_eq_true_eq, List.find?_map,
+    Option.map_map, Function.comp_def, Option.map_id']
 
 /-- The function of the link that the application by `s` of a function value of the kind `k` to `n`
 arguments calls. -/
