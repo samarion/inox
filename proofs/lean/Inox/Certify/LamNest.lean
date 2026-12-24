@@ -594,7 +594,7 @@ theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) 
     · cases hxs
     next xs hxs' =>
     rw [List.all_eq_true] at hxs
-    have hpe := lamPairsOf_eq (tys := []) (tys' := []) hxs'
+    have hpe := lamPairsOf_eq hxs'
     refine csame_of_evals hO hTW hU hc hpe (V1 := V) hs1 m1.1
       (fun ys hys bx hbx => LamSrc.factsH ok1 hws hys hbx) (fun x y hm => ?_) fun W hW ys bx hbx n => ?_
     · have h := hxs _ hm

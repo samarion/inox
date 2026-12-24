@@ -107,6 +107,15 @@ def lamPairsS (R : InputRead) (L : Link) (D : List Data) (o1 o2 : Option LamSrc)
     else []
   | _, _ => []
 
+/-- `nestRefs` of the lambdas `o1` and `o2`. -/
+def nestRefsS (R : InputRead) (L : Link) (D : List Data) (o1 o2 : Option LamSrc) :
+    List (List (SmtTerm × SmtTerm)) :=
+  match o1, o2 with
+  | some s1, some s2 =>
+    if s1.okB && !L.jfTy (erase (L.dTy R s1.h)) && (s2.okB && !L.jfTy (erase (L.dTy R s2.h))) then
+      nestPairs R L D s1 s2 else []
+  | _, _ => []
+
 /-- What the rules read of a lambda that the query names: whether the link accepts it (`srcOk2`), and the
 lambda without the lets around it (`lamSrc?`) and with them (`letSrc?`). -/
 structure ReadName where
@@ -119,9 +128,9 @@ def namePairsS (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc)
     (a1 a2 : ReadName) : List (List (SmtTerm × SmtTerm)) :=
   let ps := if a1.ok && a2.ok then lamPairsS R L D a1.lets a2.lets else []
   if ps.isEmpty && a1.ok && a2.ok then
-    match a1.src, a2.src with
-    | some s1, some s2 => innerPairs R L D Ns s1 s2
-    | _, _ => []
+    (match a1.src, a2.src with
+      | some s1, some s2 => innerPairs R L D Ns s1 s2
+      | _, _ => []) ++ nestRefsS R L D a1.lets a2.lets
   else ps
 
 /-- `lamEqX`, which reads each lambda that the query names once. -/
