@@ -3169,8 +3169,18 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => false
     let given := given0
     let lams := lambdas0.map ({ · with tuples := tups, fns := fns })
+    let defConsts := defs.filterMap fun t => match freshStep "Define" t with
+      | .ok st => some st.const
+      | .error _ => none
     let copies := lambdaCopies base lams ++ if checked.lambdaDecls.isEmpty then
-      instanceCopies base eqs lams fresh facts else []
+      -- (the constants of the instances of typings are defined where these are unfolded)
+      (instanceCopies base eqs lams fresh ((facts.zip (factKinds checked counts ruleTerms
+        (fresh ++ fresh0))).filterMap fun (t, k, _) => if k.startsWith "Unfold" then none else some t)).filter
+        -- (nor are those that a definition of the certificate defines: `addDefinitions` takes none that
+        -- has two)
+        (fun t => match freshStep "Define" t with
+          | .ok st => !defConsts.contains st.const
+          | .error _ => true) else []
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
       -- a copy of a lambda of the query is this lambda, also where an instance gives it another
