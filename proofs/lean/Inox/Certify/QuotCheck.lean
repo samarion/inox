@@ -409,7 +409,7 @@ theorem typedInsts_interps : typedInsts { R with interps := is } L es = typedIns
   simp only [typedInsts, quotInsts_interps, h]
 
 theorem dispArgOk_interps : dispArgOk { R with interps := is } L es = dispArgOk R L es := by
-  let _ : ByResults := ⟨false, []⟩
+  let _ : ByResults := ⟨false, [], []⟩
   funext i
   unfold dispArgOk
   rw [typedInsts_interps, sig_interps]
