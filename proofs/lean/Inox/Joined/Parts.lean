@@ -455,6 +455,7 @@ theorem set_empty_eval {U : Ty} {p : Expr} {B : Ty} {xs : List Value}
 
 /-- A set with members is the union of the set of one of them and of the set. -/
 theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase U) = true)
+    (hUc : FoKeys P (erase U))
     {p : Expr} {e rest : Id} {B : Ty} {x : Value} {xs : List Value}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.SetV B xs))
     (hv : OfTy (pCs P) (pSs P) (.SetType U) (.SetV B xs)) (hx : x ∈ xs)
@@ -467,14 +468,14 @@ theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (er
   have hval : ∀ y ∈ xs, valTy (pCs P) (pSs P) (erase U) y = true := fun y hy =>
     valTy_of_ofTy _ _ _ (Nat.lt_succ_self _) (hvx y hy) hU
   have h1 : ∀ z ∈ [x], valTy (pCs P) (pSs P) (erase U) z = true := by simpa using hval x hx
-  obtain ⟨r, hr1, hrv, hrc⟩ := set_insert_all_fo (n := n) hR hU h1 hval
+  obtain ⟨r, hr1, hrv, hrc⟩ := set_insert_all_fo (n := n) hR hU hUc h1 hval
   have hF : fevalA A G O P n (.Env [] bs) (.SetUnion (.SetAdd (.FiniteSet [] U) (.Variable e))
       (.Variable rest)) = .Ok (.SetV U r) := by
     have h0 : fevalA A G O P n (.Env [] bs) (.FiniteSet [] U) = .Ok (.SetV U []) := by
       rw [fevalA]; simp [feval_listA, set_insert_all, env_types, resolve_empty hO]
     have h1 : fevalA A G O P n (.Env [] bs) (.SetAdd (.FiniteSet [] U) (.Variable e)) =
         .Ok (.SetV U [x]) := by
-      have hx1 := set_insert_fo (n := n) hR hU (xs := []) (fun _ h => by cases h) (hval x hx)
+      have hx1 := set_insert_fo (n := n) hR hU hUc (xs := []) (fun _ h => by cases h) (hval x hx)
       rw [fevalA]
       simp only [feval_setA, h0, fevalA, env_vars, he, set_elems, set_with, hx1]
       simp
@@ -483,7 +484,7 @@ theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (er
   rw [fevalA, hp, hF]
   dsimp only
   rw [value_eq_set_c hR fun y hy z hz =>
-    ⟨value_eq_canonD hR hU (hrv z hz) (hval y hy), value_eq_canonD hR hU (hval y hy) (hrv z hz)⟩]
+    ⟨value_eq_canonD hR hU hUc (hrv z hz) (hval y hy), value_eq_canonD hR hU hUc (hval y hy) (hrv z hz)⟩]
   dsimp only
   rw [decide_eq_true]
   refine canonD_set_iff.mpr fun κ => ?_
@@ -504,7 +505,7 @@ theorem ofTy_map_keysInf {K V k0 v0 : Ty} {es : List MapEntry} {d : Value}
 
 /-- The map `p` is compared with the map without entries of its default. -/
 theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K) = true)
-    (hKc : countless (erase K) = true)
+    (hM : FoKeys P (erase (.MapType K V)))
     (hV : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase V) = true)
     {p : Expr} {k0 v0 : Ty} {es : List MapEntry} {d : Value} {dv : Id}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.MapV k0 v0 es d))
@@ -520,7 +521,8 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
       ∀ {y}, OfTy (pCs P) (pSs P) T y → valTy (pCs P) (pSs P) (erase T) y = true := fun hT _ hy =>
     valTy_of_ofTy _ _ _ (Nat.lt_succ_self _) hy hT
-  have hk0 := ofTy_map_keysInf hv hKc
+  simp only [FoKeys, foKeys, erase, keyCTy, Bool.and_eq_true] at hM
+  have hk0 := ofTy_map_keysInf hv (by rw [← keyCnt_true]; exact hM.1.1)
   rw [fevalA, hp, hF]
   dsimp only
   rw [value_eq_map_c hO.toSoundRest hk0 ?_ ?_]
@@ -528,10 +530,10 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
     obtain ⟨a, b⟩ := x
     obtain ⟨a', b'⟩ := y
     rw [List.append_nil] at hx hy
-    exact value_eq_canonD hO.toSoundRest hK (hval hK (hkv a b hx).1) (hval hK (hkv a' b' hy).1)
+    exact value_eq_canonD hO.toSoundRest hK hM.1.2 (hval hK (hkv a b hx).1) (hval hK (hkv a' b' hy).1)
   · intro a b ha hb
     rcases hb with rfl | ⟨y, hy, -⟩
-    · refine value_eq_canonD hO.toSoundRest hV (hval hV ?_) (hval hV hdT)
+    · refine value_eq_canonD hO.toSoundRest hV hM.2 (hval hV ?_) (hval hV hdT)
       rcases ha with rfl | ⟨⟨a', _⟩, hx, rfl⟩
       · exact hdT
       · exact (hkv a' _ hx).2
@@ -539,7 +541,7 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
 
 /-- A map with entries is its update at the first of its keys by the value of the key. -/
 theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K) = true)
-    (hKc : countless (erase K) = true)
+    (hM : FoKeys P (erase (.MapType K V)))
     (hV : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase V) = true)
     {p : Expr} {k0 v0 : Ty} {a b : Value} {es : List MapEntry} {d : Value} {kv vv rest : Id}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.MapV k0 v0 (.MapEntry a b :: es) d))
@@ -549,7 +551,8 @@ theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
     fevalA A G O P n (.Env [] bs) (.Equals p
       (.MapUpdated (.Variable rest) (.Variable kv) (.Variable vv))) = .Ok (.BoolV true) := by
   have hR := hO.toSoundRest
-  have hk0 := ofTy_map_keysInf hv hKc
+  simp only [FoKeys, foKeys, erase, keyCTy, Bool.and_eq_true] at hM
+  have hk0 := ofTy_map_keysInf hv (by rw [← keyCnt_true]; exact hM.1.1)
   obtain ⟨_, _, _, _, he, hdT, hkv⟩ := ofTy_entries hv
   cases he
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
@@ -558,7 +561,7 @@ theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
   have hka := hval hK (hkv a b (.head _)).1
   have hks : ∀ x ∈ (MapEntry.MapEntry a b :: es),
       valTy (pCs P) (pSs P) (erase K) (entryKey x) = true := fun ⟨x, y⟩ hx => hval hK (hkv x y hx).1
-  obtain ⟨r, hrm, hrs, hrc⟩ := map_remove_fo hR hK (n := n) hka hks
+  obtain ⟨r, hrm, hrs, hrc⟩ := map_remove_fo hR hK hM.1.2 (n := n) hka hks
   have hr2 : r.Sublist es := by
     rcases List.sublist_cons_iff.mp hrs with h | ⟨r', rfl, -⟩
     · exact h
@@ -585,14 +588,14 @@ theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
     have hin : ∀ z, z ∈ (MapEntry.MapEntry a b :: es) ++ (MapEntry.MapEntry a b :: r) →
         z ∈ (MapEntry.MapEntry a b :: es) := fun z hz =>
       (List.mem_append.mp hz).elim id (hmem z)
-    exact value_eq_canonD hR hK (hks x (hin x hx)) (hks y (hin y hy))
+    exact value_eq_canonD hR hK hM.1.2 (hks x (hin x hx)) (hks y (hin y hy))
   · intro x y hx hy
     have h1 : ∀ z, (z = d ∨ ∃ e ∈ (MapEntry.MapEntry a b :: es), z = entryVal e) →
         valTy (pCs P) (pSs P) (erase V) z = true := by
       rintro z (rfl | ⟨⟨a', _⟩, hx, rfl⟩)
       · exact hval hV hdT
       · exact hval hV (hkv a' _ hx).2
-    exact value_eq_canonD hR hV (h1 x hx)
+    exact value_eq_canonD hR hV hM.2 (h1 x hx)
       (h1 y (hy.imp_right fun ⟨e, he, h⟩ => ⟨e, hmem e he, h⟩))
 
 end
