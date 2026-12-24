@@ -3,6 +3,7 @@ module
 
 public import Inox.Compare
 public import Inox.BagStages
+public import Inox.OkBack
 import all Inox.Semantics
 
 @[expose] public section
@@ -653,33 +654,6 @@ theorem all_sameUp {qa : Question → Bool} {d : Int} :
       all_sameUp r1 r2 fun k hk a a' b b' ha hb =>
         h k (by simp [hk]) a a' b b' (by simp [ha]) (by simp [hb])]
 
-open Classical in
-/-- Maps whose entries relate have keys that cover their type in the input where they do in the encoded
-program, where the programs count the type alike. -/
-theorem covers_transport (hO : O.Sound) {K : Value → Prop} {E : Value → Value → Bool} (hE : KeyEq O Ps K E)
-    {R R' : Value → Value → Prop} (hR : ∀ v v', R v v' → K v)
-    (he : ∀ fuel, EqUp O Ps P False fuel R) {t t' : Ty} (hs : sameCount Ps P t t')
-    {xs xs' ys ys' : List MapEntry} (hx : Each (EntryRel R R') xs xs') (hy : Each (EntryRel R R') ys ys') :
-    covers O Ps t xs ys = covers O P t' xs' ys' := by
-  have ent : ∀ {zs zs' : List MapEntry}, Each (EntryRel R R') zs zs' → EntriesOf K (fun _ => True) zs :=
-    fun h k w hm => by
-      obtain ⟨⟨k', w'⟩, -, hr⟩ := Each.left h _ hm
-      exact ⟨hR _ _ hr.1, trivial⟩
-  have h1 := keys_cover_ends hO hE (ent hx) (ent hy) t
-  obtain ⟨N, hN⟩ := h1.ev
-  obtain ⟨m, -, hm⟩ := keys_cover_up hO (he N) hs hx hy (hN N (Int.le_refl _))
-  have mono : ∀ {n n' : Int}, n ≤ n' → Inox.Bridge.Le (keys_cover O P n t' xs' ys') (keys_cover O P n' t' xs' ys') :=
-    fun h => Inox.Bridge.le_keys_cover hO.toSoundRest fun k w _ x w' _ => Inox.Bridge.value_eq_mono_all hO h x k
-  rw [Bool.eq_iff_iff]
-  constructor
-  · intro hc
-    exact decide_eq_true ⟨m, by rw [hm m (Int.le_refl _), hc]⟩
-  · intro hc
-    obtain ⟨n, hn⟩ := of_decide_eq_true hc
-    have e := (mono (Int.le_max_left n m)).ok hn
-    rw [hm _ (Int.le_max_right n m)] at e
-    exact Result.Ok.inj e
-
 /-- `fo_sameUp`, for values of a size below `n`. -/
 theorem fo_sameUp_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
     (el : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameUp O Ps P a a' b b')
@@ -837,10 +811,7 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
       fun a a' b b' ha hb r1 r2 => ih hk.2 ha hb r1 r2 qa hqa d
     have kd : Kp d0 := by simp only [Kp]; simp at hna; omega
     have ke : Kp e0 := by simp only [Kp]; simp at hnb; omega
-    have hcv : covers O Ps kt xs ys = covers O P kt' xs' ys' :=
-      covers_transport hO (rel_keyEq hO hB.keyS hB.quot hB.ctorS hB.pctorS hA hk.1.1 hk.1.2)
-        (fun _ _ h => ⟨_, h⟩) (fun fuel a a' b b' _ ha hb h => (hB.value_eq a a' b b' _ ha hb h).weaken False.elim)
-        (hB.counts kt kt' hkt.1) (each hl hks hws) (each hl' hks' hws')
+    have hcv := rel_covers hB hkt (each hl hks hws) (each hl' hks' hws')
     rw [same_upto_map hd, same_upto_map hd, hcv, hV _ _ _ _ kd ke hd0 he0,
       entries_transport hK hV ke he0 (each hl' hks' hws') (sz hnb) .nil (fun _ _ h => by cases h)
         (each hl hks hws) (sz hna),

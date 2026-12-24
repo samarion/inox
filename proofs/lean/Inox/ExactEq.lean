@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.ExprEq
 public import Inox.PairTyping
 public import Inox.Quotient.Typed
 import all Inox.Semantics
@@ -35,7 +36,7 @@ def exactIn (E : List Ty) : Ty → Bool
   | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | .RefinementType _ t _ => exactIn E t
   | .TupleType ts => exactsIn E ts
-  | .ADTType s tps => E.any (tyEq (.ADTType s tps))
+  | .ADTType s tps => E.any (Input.tyEq (.ADTType s tps))
   | _ => false
 /-- The types of a list are so. -/
 def exactsIn (E : List Ty) : List Ty → Bool
@@ -75,7 +76,7 @@ def dataReach (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → 
           | some fs => datasIn (erase_all fs)
           | none => []
       | _ => []
-    let new := fields.foldl (fun l T => if l.any (tyEq T) || E.any (tyEq T) then l else T :: l) []
+    let new := fields.foldl (fun l T => if l.any (Input.tyEq T) || E.any (Input.tyEq T) then l else T :: l) []
     if new.isEmpty then E else dataReach cs ss n (new ++ E)
 
 /-- The types where the equality of the semantics is that of the values: base types of a `decide` equality,
@@ -288,8 +289,10 @@ theorem hasE_of_typed : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat
       rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
       rw [resolveT]
       obtain ⟨hb, ha, hk⟩ := h
-      obtain ⟨k, hk⟩ := of_decide_eq_true hk
-      exact .set (of_decide_eq_true hb) (prims_distinct_of_values (of_decide_eq_true hk)) fun x hx => sub x (size_set hx) env u (exE_all hT hO ha x hx)
+      obtain ⟨k, hk⟩ : ∃ k, _ := by classical exact of_decide_eq_true hk
+      have hb := by classical exact of_decide_eq_true hb
+      have hk := by classical exact of_decide_eq_true hk
+      exact .set hb (prims_distinct_of_values hO.toSoundRest hk) fun x hx => sub x (size_set hx) env u (exE_all hT hO ha x hx)
     · cases h
   | BagType u =>
     dsimp only at h
@@ -306,13 +309,15 @@ theorem hasE_of_typed : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat
       rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
       rw [resolveT]
       obtain ⟨⟨hk, hv⟩, hd, hes, hks⟩ := h
-      obtain ⟨n, hn⟩ := of_decide_eq_true hks
+      obtain ⟨n, hn⟩ : ∃ n, _ := by classical exact of_decide_eq_true hks
       have t := exE_map hT hO hes
+      have hk := by classical exact of_decide_eq_true hk
+      have hv := by classical exact of_decide_eq_true hv
+      have hn := by classical exact of_decide_eq_true hn
       exact .map (fun x v hx => sub x (size_map_key hx) env u (t x v hx).1)
         (fun x v hx => sub v (size_map_val hx) env w (t x v hx).2)
         (sub _ size_map_default env w hd)
-        (of_decide_eq_true hk) (of_decide_eq_true hv)
-        (prims_distinct_of_values (of_decide_eq_true hn))
+        hk hv (prims_distinct_of_values hO.toSoundRest hn)
     · cases h
   | ADTType s args =>
     cases P with
@@ -453,7 +458,7 @@ theorem exact_eq_of {fns : List FunDef} {cs : List Constructor} {ss : List ADTSo
   | .ADTType s tps, h, x, y, w, L, hx, hyw, hw, he => by
     rw [exactIn] at h
     obtain ⟨T', hm', he'⟩ := List.any_eq_true.1 h
-    cases tyEq_eq he'
+    cases Input.tyEq_eq he'
     have h := hE' _ hm'
     simp only [exactData, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
     simp only [erase] at hx
