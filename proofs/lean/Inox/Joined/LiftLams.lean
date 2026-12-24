@@ -119,12 +119,14 @@ def placeConds (r : TermSteps) (c : Term) : List (List Term) :=
 /-- The lambdas of the certificate that a step defines as the call of a function of the signatures
 `S`, with the constants `capConst` in the place of what they capture: in the body of the lambda that
 the function lifts, and otherwise in the place of the terms of the captures in the equation of the
-lambda, which may have them also where the body doesn't read the captures. -/
+lambda, which may have them also where the body doesn't read the captures. The bodies read the
+variables of the query as variables (`lamEqs`): one may name another lambda. -/
 def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
   let ds := r.fresh.filterMap fun
     | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
     | _ => none
   let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
+  let vars := (varsOf r.tuples (fnVars r.tuples r.fns) S r.query).map Prod.fst
   r.lambdas.flatMap fun e => Option.getD (dflt := []) do
     let c ← e.args.head?
     let rhs ← r.fresh.findSome? fun
@@ -142,7 +144,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
       eq := { e with
         term := replaceAll (ts.zip ks) e.term
         source := e.source.map (replaceAll (ts.zip ks))
-        locals := ids }
+        locals := ids ++ vars }
       defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
       places := ((placeConds r c).map fun ts =>
         ts.map fun t => __eo_to_smt (replaceAll (us.zip ks) t)).filter (!·.isEmpty) }
@@ -210,6 +212,17 @@ def lamEqs (r : TermSteps) : List Equation :=
   r.lambdas.map fun e => { e with locals :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }
 
+/-- `lamEqs`, which reads the variables of the query once for all lambdas, with the signatures of
+`O`. -/
+def lamEqsO (O : StepsOnce) (r : TermSteps) : List Equation :=
+  let xs := (varsOf r.tuples (fnVars r.tuples r.fns) O.sigs r.query).map Prod.fst
+  r.lambdas.map fun e => { e with locals := xs }
+
+/-- `lamEqs`, which reads the variables of the query once for all lambdas. -/
+def lamEqsOnce (r : TermSteps) : List Equation := lamEqsO (stepsOnce r) r
+
+@[csimp] theorem lamEqs_eq_once : @lamEqs = @lamEqsOnce := rfl
+
 /-- The functions that lift the lambdas of the bodies of the lambdas `lams` of the constraints,
 which constants of the query name: the calls of the equations of these constants. They capture the
 variables of the input, which `L` matches with those of the query, and the parameters of the
@@ -248,13 +261,20 @@ def innerLams (eqs : List Equation) (named : Id → Bool) :
           else acc ++ [(y', ps', b')]
     if more.isEmpty then lams else innerLams eqs named n (lams ++ more)
 
+/-- `ls` with what `step` finds of it, and so on, up to `n` times or until it finds nothing more. -/
+def liftedIter (step : List Lifted → List Lifted) : Nat → List Lifted → List Lifted
+  | 0, ls => ls
+  | n + 1, ls =>
+    let more := step ls
+    if more.isEmpty then ls else liftedIter step n (ls ++ more)
+
 /-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
 `n` deep: the calls of the equations of the lambdas that the certificate defines (`liftLams`), whose
 bodies are those of the input or what the steps of the simplification make of these (`simpBodies`). -/
-def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat → List Lifted → List Lifted
-  | 0, ls => ls
-  | n + 1, ls =>
-    let more := (liftLams r S { L with la := ls.map fun (c, _, _, _, xs) =>
+def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) (n : Nat)
+    (ls : List Lifted) : List Lifted :=
+  let step (ls : List Lifted) : List Lifted :=
+    (liftLams r S { L with la := ls.map fun (c, _, _, _, xs) =>
         (c, xs.map fun (x, _) => (x, x)) }).foldl (init := []) fun acc l =>
       match ls.lookup l.sig.name with
       | some (ds, ps, b, xs) =>
@@ -267,7 +287,7 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat �
           (b0 :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
             (pairs 1000 b0 q).lfs)
       | none => acc
-    if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)
+  liftedIter step n ls
 
 /-- The types of the type parameters of the function of the input whose body, at the instance that
 the function of the query is of, has the lambda that `c` lifts: the function whose equation calls

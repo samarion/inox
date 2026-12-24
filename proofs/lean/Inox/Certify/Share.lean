@@ -73,7 +73,7 @@ theorem readInputKinds_mapSections (f : List Sexp → List Sexp) (certificate : 
     simp only [unintTable, inputPart, List.flatMap_cons, List.flatMap_nil, h1, h2, h3, h4]
   have hs : @readSimps (mapSections f certificate) = @readSimps certificate := by
     funext us c encs
-    unfold readSimps
+    unfold readSimps simpCtx
     rw [ht, h2, h3, h4]
   unfold readInputKinds
   rw [ht, h1, h2, h3, hs]

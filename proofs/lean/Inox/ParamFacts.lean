@@ -58,11 +58,13 @@ def isNoTys : Fact → Bool
   | _ => false
 
 /-- Whether the value of the term is the same with any fuel, and where the variables `xs` are bound: a
-literal, or a variable that isn't one of them, and selections of their fields and components. -/
+literal, a variable that isn't one of them, or a lambda that doesn't mention them, and selections of
+their fields and components. -/
 def plainTerm (xs : List Id) : Expr → Bool
   | .Variable y => !xs.contains y
   | .IntegerLiteral _ | .BooleanLiteral _ | .CharLiteral _ | .BVLiteral _ _ _ | .FractionLiteral _ _
   | .FPLiteral _ _ _ | .StringLiteral _ | .UnitLiteral => true
+  | .Lambda ps b => xs.all fun x => !occurs_free x (.Lambda ps b)
   | .TupleSelect a _ | .ADTSelector a _ => plainTerm xs a
   | _ => false
 
@@ -146,6 +148,11 @@ theorem plainTerm_eval {xs : List Id} {tys : List TypeBinding} {vars E : List Bi
   | .IntegerLiteral _, _ | .BooleanLiteral _, _ | .CharLiteral _, _ | .BVLiteral _ _ _, _
   | .FractionLiteral _ _, _ | .FPLiteral _ _ _, _ | .StringLiteral _, _ | .UnitLiteral, _ => by
     simp only [fevalA]
+  | .Lambda ps b, h => by
+    have ha : Inox.Local.Agree (.Lambda ps b) E vars := fun y hy => hE y fun hx => by
+      have := List.all_eq_true.mp h y hx
+      rw [hy] at this; cases this
+    rw [Inox.FLocal.feval_local ha, fevalA, fevalA]
   | .TupleSelect a _, h | .ADTSelector a _, h => by
     have := plainTerm_eval (n := n) (m := m) (tys := tys) hE (v := a) (by simpa [plainTerm] using h)
     simp only [fevalA, this]

@@ -3,6 +3,7 @@ module
 
 public import Inox.Accept
 public import Inox.InstArgs
+public import Inox.TermEq
 public import Inox.TypingFold
 public import Cpc.SmtTranslate
 import all Cpc.Logos
@@ -1414,12 +1415,28 @@ def dropMentioning : Nat → List Sexp → List Sexp → List Sexp × List Sexp
 def binderNames (bs : List Sexp) : List String :=
   bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none
 
+/-- The lambdas `l` and `m` are the same up to the names of their parameters: one function lifts both
+(`liftLambdas`), as a body may have a lambda at several places, each with its own names. -/
+def sameLambda (l m : Sexp) : Bool :=
+  l == m || match l, m with
+    | .expr [.atom "lambda", .expr bs, b], .expr [.atom "lambda", .expr cs, c] =>
+      let sorts := List.map fun d : Sexp => match d with
+        | .expr (.atom _ :: ss) => ss
+        | d => [d]
+      let xs := binderNames bs
+      let ys := binderNames cs
+      sorts bs == sorts cs && xs.length == bs.length && ys.length == cs.length &&
+        ys.all (fun y => xs.contains y || !mentionsAtomS y b) &&
+        substitute (Std.HashMap.ofList (xs.zip (ys.map .atom))) [] b == c
+    | _, _ => false
+
 /-- `e` with each of its lambdas in place of the call `(inox.lam.i x…)` of a function of its
 captures `x…`, which a defining equation declares (`liftSources`): the parameters `ps` of the
 equation, with their sorts, that it mentions. The variables of `scope` are those that the enclosing
 binders bind, the innermost first: a lambda that mentions one that a `let` defines has this `let`
 around its body, as the lowering of the input has it. The state is the lambdas lifted so far, with
-the sorts of their captures: the same lambda of the same captures is the same function. There is no
+the sorts of their captures: the same lambda of the same captures is the same function, whatever the
+names of its parameters (`sameLambda`). There is no
 result where a lambda mentions another variable of `scope`, or the value of a `let` around its body
 one of its parameters, or where it is under a `match`. -/
 def liftLambdas (ps : List (String × Sexp)) (scope : List (String × Option Sexp)) :
@@ -1438,7 +1455,7 @@ def liftLambdas (ps : List (String × Sexp)) (scope : List (String × Option Sex
     let bound := scope.map Prod.fst
     let caps := ps.filter fun (p, _) => !own.contains p && !bound.contains p && mentionsAtomS p e
     let lams ← get
-    let i ← match lams.findIdx? (· == (e, caps)) with
+    let i ← match lams.findIdx? (fun l => l.2 == caps && sameLambda l.1 e) with
       | some i => pure i
       | none => do set (lams ++ [(e, caps)]); pure lams.length
     let c := Sexp.atom s!"inox.lam.{i}"
@@ -1960,7 +1977,8 @@ def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) 
 what it captures. -/
 def liftedCall (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) (l : Sexp) :
     Option Sexp := do
-  let i ← (lams.findIdx? (·.1 == l)).or (lams.findIdx? (isLambdaUnder l 100 ·.1))
+  let i ← ((lams.findIdx? (·.1 == l)).or (lams.findIdx? (sameLambda ·.1 l))).or
+    (lams.findIdx? (isLambdaUnder l 100 ·.1))
   let (_, caps) ← lams[i]?
   let as ← caps.mapM fun (x, _) => σ x
   let f := Sexp.atom s!"inox.lam.{i}"
@@ -2644,14 +2662,6 @@ def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
   terms.drop (checked.query.length + ((checked.applied.map fun (_, cs) => cs.length).sum) +
     checked.complete.length + (checked.defined.map List.length).sum)
 
-/-- The term `t` with `u` in the place of each `c` of the pairs `(c, u)` of `σ`. -/
-def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
-  match σ.lookup t with
-  | some u => u
-  | none => match t with
-    | .Apply f a => .Apply (replaceAll σ f) (replaceAll σ a)
-    | t => t
-
 /-- The typing `T` that the term `t` calls on the rest of the set `s` without one of its elements:
 the one that Logos chooses of it, `(T (set.minus s (set.singleton (set.choose s))))`, or the
 rest `r` of a split `(s, r)` of `rs` that the facts state (`splitsOf`), if it calls one. -/
@@ -2962,11 +2972,20 @@ def falseElses (fresh : List Step) (facts : List Term) : List Term :=
       else none
     | _ => none
 
-/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of
-`unreachedSyms` or of `elses` is the definition `(= c (and g rhs))`, which makes `c` false where
-the guard is, and the clauses of these guarded definitions, which are then facts. -/
-def strictDefs (fresh : List Step) (facts elses : List Term) : List Step × List Term :=
-  let syms := unreachedSyms fresh facts ++ elses
+/-- The Boolean symbols that the facts say are the same, `(= c d)` or `(=> g (= c d))`. -/
+def sameSyms (facts : List Term) : List Term :=
+  (facts.flatMap fun t =>
+    let e := match t with
+      | .Apply (.Apply (.UOp .imp) _) e => e
+      | e => e
+    match e with
+    | .Apply (.Apply (.UOp .eq) c@(.UConst _ _)) d@(.UConst _ _) => [c, d]
+    | _ => []).eraseDups.filter fun c => decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+
+/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of `syms` is the
+definition `(= c (and g rhs))`, which makes `c` false where the guard is, and the clauses of these guarded
+definitions, which are then facts. -/
+def strictDefs (fresh : List Step) (syms : List Term) : List Step × List Term :=
   (fresh.map fun st => match st with
     | .defineGuarded c g rhs => if syms.contains c then .define c (Extend.mkAnd g rhs) else st
     | st => st,
@@ -3097,9 +3116,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
   | .ok (fresh0, facts, derived, cyclic) =>
     -- the failures that the facts say are false are false where their guards are, and so are the
     -- symbols that the facts say are
-    let unreachable := ((facts.zip (factKinds checked counts ruleTerms fresh0)).filter
-      (·.2.1 == "Unreachable")).map (·.1)
-    let (fresh, strict) := strictDefs fresh0 unreachable (falseElses fresh0 facts)
+    let kinds := factKinds checked counts ruleTerms fresh0
+    let ofKind := fun (k : String) => ((facts.zip kinds).filter (·.2.1 == k)).map (·.1)
+    let unreachable := ofKind "Unreachable"
+    -- and so are those that are the failures of applications, as these fail only where a function runs
+    let (fresh, strict) := strictDefs fresh0
+      (unreachedSyms fresh0 unreachable ++ falseElses fresh0 facts ++ sameSyms (ofKind "DispatchFailure"))
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
     -- of a quantifier of one variable, and none for one of several; the source expressions have
@@ -3374,14 +3396,16 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         | .error _ => {}
       else {}) splitEqs
     -- (a set that is an element of a set of sets, and that is split in turn, is that element, and not
-    -- the union of what it is split into, which is defined from it)
+    -- the union of what it is split into, which is defined from it; and so is an argument that is a set,
+    -- which the typing of a function chooses)
     let splitOf (ds : List Term) (d : Term) : Bool := match d with
       | .Apply (.Apply (.UOp .eq) s)
           (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) e) _)) _) =>
         ds.contains (Extend.mkEq e (.Apply (.UOp .set_choose) s))
       | _ => false
+    let chosen := splitDefs ++ defs
     let definedOther : Std.HashSet SmtEval.native_String := Std.HashSet.ofList (defs.filterMap fun d =>
-      if splitOf splitDefs d then none else match d with
+      if splitOf chosen d then none else match d with
       | .Apply (.Apply (.UOp .eq) v) _ => (asConst (__eo_to_smt v)).map (·.1)
       | _ => none)
     let splitDefs := splitDefs.filter fun d => match d with
@@ -3389,7 +3413,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         !((asConst (__eo_to_smt v)).map (fun (n, _) => definedOther.contains n || markedNames.contains n)
           |>.getD false)
       | _ => true
-    let defs := defs.filter (!splitOf splitDefs ·)
+    let defs := defs.filter (!splitOf chosen ·)
     -- nor is one that the certificate gives for the element or the rest of a set
     -- (`Meanings.setTyping`), of a symbol that the marked readings mention, nor one of a symbol as
     -- itself, such as that of a lambda that the solver makes (`madeClauses`)
@@ -3433,12 +3457,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such
     -- unrolling, and one with a conjunct `(ite g e false)`, the refinement of a call under its
     -- precondition, is the call's, which a fact unfolds rather than the definition, as is one
-    -- that is an implication `(=> w e)`, a refinement under a choice, as in the typing of a pi
+    -- that is an implication `(=> w e)`, a refinement under a choice, as in the typing of a pi, but not
+    -- where `w` says that an element is in a set, as in the typing of a field
     let defd (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) th) (.Boolean true)) =>
         v == c && (typingCall.mentions rhs ||
           (!(symbolsOnly th && hasConstConj th) && !guardedCallConj th &&
-            !(match th with | .Apply (.Apply (.UOp .imp) _) _ => true | _ => false)))
+            !(match th with | .Apply (.Apply (.UOp .imp) w) _ => symbolsOnly w | _ => false)))
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
@@ -3458,6 +3483,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         (fun t => match freshStep "Define" t with
           | .ok st => !defConsts.contains st.const
           | .error _ => true) else []
+    -- (a symbol that has a definition of its own is no copy)
+    let copies := copies.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) c) _ => !defs.any fun d' => match d' with
+        | .Apply (.Apply (.UOp .eq) c') _ | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c') _) =>
+          c' == c
+        | _ => false
+      | _ => true
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
       -- a copy of a lambda of the query is this lambda, also where an instance gives it another
@@ -4002,6 +4034,102 @@ def cmpR (t : SmtTerm) : SmtTerm :=
     | _, _ => t
   | _ => t
 
+/-! ### `cmpR`, compiled
+
+Most comparisons are not of integers: `cmpRL` gives up at the first operand that isn't one, and asks
+for the sorts of the fields of a construction only where the selected one is an integer. -/
+
+/-- `selR`, whatever the sorts of the fields. -/
+def selU : SmtTerm → SmtTerm
+  | .Apply (.DtSel s d i j) y => match (ctorSpine (selU y)).bind fun q => q.2[j]? with
+    | some t => t
+    | none => .Apply (.DtSel s d i j) y
+  | t => t
+
+theorem selU_eq (y : SmtTerm) : ((ctorSpine (selR y)).isSome ∨ ∃ k, selR y = .Numeral k) →
+    selU y = selR y := by
+  fun_induction selR y with
+  | case1 s d i j y t ht ih =>
+    intro _
+    unfold selArg at ht
+    split at ht
+    · next s' d' i' args hc =>
+      rw [selU, ih (.inl (by rw [hc]; rfl)), hc]
+      split at ht
+      · simp only [Option.bind_some, ht]
+      · cases ht
+    · cases ht
+  | case2 s d i j y ht ih =>
+    rintro (h | ⟨k, h⟩)
+    · simp [ctorSpine] at h
+    · cases h
+  | case3 t h => intro _; unfold selU; split <;> first | rfl | exact absurd rfl (h _ _ _ _ _)
+
+/-- `numR`, which gives up at the first operand that isn't an integer. -/
+def numRL : SmtTerm → Option Int
+  | .Numeral i => some i
+  | .Apply (.DtSel s d i j) x => match selU (.Apply (.DtSel s d i j) x) with
+    | .Numeral _ => match selR (.Apply (.DtSel s d i j) x) with
+      | .Numeral k => some k
+      | _ => none
+    | _ => none
+  | .plus x y => (numRL x).bind fun i => (numRL y).map fun j => i + j
+  | .neg x y => (numRL x).bind fun i => (numRL y).map fun j => i + -j
+  | _ => none
+
+@[csimp] theorem numR_eq_L : @numR = @numRL := by
+  funext t
+  fun_induction numR t with
+  | case1 => rfl
+  | case2 s d i j x k h =>
+    simp only [numRL]
+    rw [selU_eq _ (.inr ⟨k, h⟩), h]
+  | case3 s d i j x h =>
+    simp only [numRL]
+    split
+    · cases hk : selR (.Apply (.DtSel s d i j) x) <;> first | rfl | exact (h _ hk).elim
+    · rfl
+  | case4 x y i j hx hy ihx ihy | case6 x y i j hx hy ihx ihy =>
+    simp only [numRL, ← ihx, ← ihy, hx, hy, Option.bind_some, Option.map_some]
+  | case5 x y h ihx ihy | case7 x y h ihx ihy =>
+    simp only [numRL, ← ihx, ← ihy]
+    cases hx : numR x with
+    | none => rfl
+    | some i => cases hy : numR y with
+      | none => rfl
+      | some j => exact (h i j hx hy).elim
+  | case8 t h1 h2 h3 h4 =>
+    unfold numRL
+    split
+    · exact (h1 _ rfl).elim
+    · exact (h2 _ _ _ _ _ rfl).elim
+    · exact (h3 _ _ rfl).elim
+    · exact (h4 _ _ rfl).elim
+    · rfl
+
+/-- `cmpR`, with `numRL`. -/
+def cmpRL (t : SmtTerm) : SmtTerm :=
+  let cmp (x y : SmtTerm) (p : Int → Int → Bool) : SmtTerm := match numRL x with
+    | some i => match numRL y with
+      | some j => .Boolean (p i j)
+      | none => t
+    | none => t
+  match t with
+  | .lt x y => cmp x y fun i j => decide (i < j)
+  | .leq x y => cmp x y fun i j => decide (i ≤ j)
+  | .gt x y => cmp x y fun i j => decide (j < i)
+  | .geq x y => cmp x y fun i j => decide (j ≤ i)
+  | _ => t
+
+@[csimp] theorem cmpR_eq_L : @cmpR = @cmpRL := by
+  funext t
+  unfold cmpR cmpRL
+  rw [numR_eq_L]
+  split
+  all_goals first
+    | rfl
+    | (dsimp only; generalize numRL _ = a; generalize numRL _ = b; cases a <;> cases b <;> rfl)
+
 /-- `t` reduced under the literals `K`: the subterms that `K` gives a value are that value, an
 `ite` whose condition reduces to a literal is its branch, Boolean operators of literals are
 reduced, an equality of two terms that reduce to the same term is true and one of two
@@ -4049,7 +4177,8 @@ instead, and the functions that reduce many terms under the same literals are co
 (`unitLits` here, `verifyD` in `Inox/Entailed.lean`), building the table once
 for each set of literals. -/
 
-/-- A hash of the top `n` levels of a term, for the table of the literals: equal terms have equal
+/-- A hash of the top `n` levels of a term, of which a conjunction and those that it ends with, such as a
+guard, are one, for the table of the literals: equal terms have equal
 hashes, which is all `Std.HashMap` needs of it. Hashing the whole term at each of its subterms, as
 the reduction looks each of them up, would cost the square of its size. -/
 def smtHashD : Nat → SmtTerm → UInt64
@@ -4066,7 +4195,7 @@ def smtHashD : Nat → SmtTerm → UInt64
   | n + 1, .ite c a b => mixHash (mixHash (mixHash 10 (smtHashD n c)) (smtHashD n a)) (smtHashD n b)
   | n + 1, .not x => mixHash 11 (smtHashD n x)
   | n + 1, .or x y => mixHash (mixHash 12 (smtHashD n x)) (smtHashD n y)
-  | n + 1, .and x y => mixHash (mixHash 13 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .and x y => mixHash (mixHash 13 (smtHashD n x)) (smtHashD (n + 1) y)
   | n + 1, .imp x y => mixHash (mixHash 14 (smtHashD n x)) (smtHashD n y)
   | n + 1, .eq x y => mixHash (mixHash 15 (smtHashD n x)) (smtHashD n y)
   | n + 1, .plus x y => mixHash (mixHash 16 (smtHashD n x)) (smtHashD n y)
@@ -4077,6 +4206,14 @@ def smtHashD : Nat → SmtTerm → UInt64
   | n + 1, .gt x y => mixHash (mixHash 21 (smtHashD n x)) (smtHashD n y)
   | n + 1, .geq x y => mixHash (mixHash 22 (smtHashD n x)) (smtHashD n y)
   | n + 1, .select x y => mixHash (mixHash 23 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .store x y z => mixHash (mixHash (mixHash 24 (smtHashD n x)) (smtHashD n y)) (smtHashD n z)
+  | n + 1, .uneg x => mixHash 25 (smtHashD n x)
+  | n + 1, .set_singleton x => mixHash 26 (smtHashD n x)
+  | n + 1, .set_union x y => mixHash (mixHash 27 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_inter x y => mixHash (mixHash 28 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_minus x y => mixHash (mixHash 29 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_member x y => mixHash (mixHash 30 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_subset x y => mixHash (mixHash 31 (smtHashD n x)) (smtHashD n y)
   | _ + 1, t => hash t.ctorIdx
 
 /-- `smtHashD`, of the top 8 levels, which tell most terms apart. -/

@@ -2395,6 +2395,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
         simp only [Bool.and_eq_true] at h
         obtain ⟨hk, ht⟩ := h
         obtain ⟨sk, -, ht⟩ := List.any_eq_true.mp ht
+        obtain ⟨hsl, ht⟩ := Bool.and_eq_true_iff.mp ht
         refine ⟨0, fun f _ => ?_⟩
         obtain ⟨tys', vars'⟩ := env'
         have hfa : ftruth G O P f (.Env tys' vars') (.Forall ps' b') = .Ok true := by
@@ -2406,8 +2407,8 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
           obtain ⟨N, hN⟩ := true_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hTr hTI hU (fun _ _ _ _ _ _ _ h _ => by cases h)
             (env' := .Env tys' (append_env bs vars'))
             (fun y T h1 h2 => by simpa only [env_vars] using htps y T h1 h2) 1000 _ env _ b' fuel nx hNx
-            hty hE' ht hq fun _ hpf ⟨m, hm⟩ =>
-              hns (hC.partialP hpf) ⟨bs, hbs⟩ ⟨m, by simpa only [finstanceA, hbs] using hm⟩
+            hty hE' ht hq fun hsk hpf => ⟨by simpa [hsk] using hsl, fun ⟨m, hm⟩ =>
+              hns (hC.partialP hpf) ⟨bs, hbs⟩ ⟨m, by simpa only [finstanceA, hbs] using hm⟩⟩
           refine ⟨N, ?_⟩
           simp only [ftinstanceA, hbs]
           exact Inox.FMono.ftruth_of_bool (hN N (Int.le_refl _))

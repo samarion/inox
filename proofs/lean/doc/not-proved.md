@@ -108,10 +108,21 @@ asked is not proved.
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
-- **Merges of bags in inputs with total functions.** The checker takes the encoding of the bags of an
-  input with total functions (`--assume-checked`) only where it has no uninterpreted functions
-  (`untold`): nothing proves yet that the merges give results of their types at all arguments, as
-  `InputRead.CallsChecked` asks.
+- **Bags under total functions, where results hold functions.** Under total functions
+  (`--assume-checked`), the checker takes the encoding of the bags of an input whose uninterpreted
+  functions, those of the merges of maps included, have results of first-order types
+  (`foResultsCheck`): `InputRead.CallsChecked` then asks only of the interpretations themselves that
+  they have results of their types at all arguments (`callsTyped_of_foResults`,
+  `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
+  functions does with the keys of its arguments, nothing tells that this function has results of its
+  types at all arguments.
+- **Function values that needn't terminate next to ones that must.** Where functions are total and the classes go
+  by results (`certifyTotal`), the link takes the types made of functions with refined parameters where evaluation
+  alone tells their classes (`selfFn`). It refuses the others: those with a parameter that takes functions which
+  must terminate, such as the type of the functions of a `(-> (! Int :var m :restrict (> m 0)) Int)` and a
+  `(-> (-> Int Bool) Int)`, and an input that has both `(-> (-> Int Int) Int)` and
+  `(-> (! Int :var m :restrict (> m 0)) Int)` where it needs that function values of the first terminate, as to
+  compare them.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares

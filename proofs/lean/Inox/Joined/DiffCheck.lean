@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.SideTyping
+public import Inox.Joined.UnintInstances
 public import Inox.Joined.Inhabited
 public import Inox.Joined.WitVals
 public import Inox.Joined.Link
@@ -38,12 +39,12 @@ open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 /-- The definition `d` extends `R` by arguments where two expressions of the input differ: `f` and
 `g` have function values of parameters `Ts`, of `inTy`, and results `U`, of `extIn` (`sideTy`), which
 have values at every argument where functions are total (`sideTotal`, or since the classes go by
-results); the variables `ws` are distinct, one for each parameter, and fresh. The function values exist
+results and the functions of the type are total); the variables `ws` are distinct, one for each parameter, and fresh. The function values exist
 under the condition of `DiffDef.guard`. -/
 def diffTyCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   let c := d.guard R.ctors
   sideTy R c d.f (.FunctionType d.Ts d.U) && sideTy R c d.g (.FunctionType d.Ts d.U) &&
-  (!R.total || ByResults.on || sideTotal R c d.f d.Ts d.U && sideTotal R c d.g d.Ts d.U) &&
+  (!R.total || ByResults.on && !ByResults.looseT (.FunctionType d.Ts d.U) || sideTotal R c d.f d.Ts d.U && sideTotal R c d.g d.Ts d.U) &&
   d.Ts.all (inTy R.program) &&
   extIn R.program d.U &&
   tyEq 100 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
@@ -84,7 +85,7 @@ theorem hasValues_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 /-- The condition of `diffGuardCheck` has a value in every solution, and the parameters have values
 of their types where it doesn't hold. -/
 theorem diffGuard_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program) {d : DiffDef}
     (h : diffGuardCheck R d = true) {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
@@ -119,7 +120,7 @@ def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
 /-- What `diffTyCheck` gives of a definition in every solution of `R` where its condition holds: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
 theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program]
+    [KeepsAdmitted O R.program] [InterpsOk O R]
     (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     (hE : IsExt R.program) {d : DiffDef}
     (h : diffTyCheck R d = true) :
@@ -175,10 +176,12 @@ theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
       · rw [ext_symm hO hTW hEC hE (.fn (argsIn_of hO hTW (fun on => (hR on).told) hTs)
           (extIn_of hO hTW (fun on => (hR on).told) hU)) hfT hgT he] at hxy; cases hxy
   · have hyt := vals_of_inTy hO hTW (fun on => (hR on).told) hTs hys
-    by_cases on : ByResults.on
-    · have hP : TotalFns R.program := by simp [InputRead.program, ht, TotalFns]
-      exact ⟨val_total on hP hfT hyt, val_total on hP hgT hyt⟩
-    simp only [ht, on, Bool.not_true, Bool.or_false, Bool.false_or, Bool.and_eq_true] at htot
+    by_cases hon : ByResults.on = true ∧ ByResults.looseT (.FunctionType d.Ts d.U) = false
+    · obtain ⟨on, hl⟩ := hon
+      have hP : TotalFns R.program := by simp [InputRead.program, ht, TotalFns]
+      exact ⟨val_total on hP hl hfT hyt, val_total on hP hl hgT hyt⟩
+    simp only [ht, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at htot
+    replace htot := htot.resolve_left hon
     have hyb := (Inox.Lowered.have_types_iff hO hTW).2 (have_types_inTy hO hTW hTs [] bs hys)
     exact ⟨side_total hO hTW ht hsol hbs hc (sideTy_vars hsf) htot.1 hf hyt.1 hyb,
       side_total hO hTW ht hsol hbs hc (sideTy_vars hsg) htot.2 hg hyt.1 hyb⟩
@@ -249,7 +252,7 @@ def openSubs : Nat → Expr → List Expr
 
 /-- The type of the function values of the expression `e` of the input, erased, if it is one of these. -/
 def sideFnTy (R : InputRead) (e : Expr) : Option (List Ty × Ty) :=
-  match (tcE R.ctors R.sorts (instL (lamGt R e)) [] (sideCtx R e) e).map erase with
+  match (tcE R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e).map erase with
   | some (.FunctionType Ts U) => some (Ts, U)
   | _ => none
 
@@ -538,16 +541,17 @@ theorem allPasses_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link)
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     (hEC : O.ExtCoherent) :
-    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program], O.TypingWF R.program →
+    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R], O.TypingWF R.program →
       IsExt R.program → (ByResults.on → ResultsOk O R.program) → diffsCheckP R ds = true →
       DiffsOkP O R ds
-  | [], _, _, _, _, _, _ => trivial
-  | d :: ds, R, _, hTW, hE, hR, h => by
+  | [], _, _, _, _, _, _, _ => trivial
+  | d :: ds, R, _, _, hTW, hE, hR, h => by
     simp only [diffsCheckP, Bool.and_eq_true] at h
     have h1 := h.1
     simp only [diffStepCheckP, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h1
     obtain ⟨hTs, hU, -, hlen, hfr, hfg⟩ := diffTy_of_check hO hRsp hEC hTW hR hE h1.1.2
     have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
+    have : InterpsOk O (R.addVars d.ws d.Ts) := ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit (O := O) (R := R)⟩
     refine ⟨⟨hTs, hU, hlen, hfr, fun vs hs bs hbs => ?_⟩,
       diffsOkP_of_check hO hRsp hEC ds (R := R.addVars d.ws d.Ts) hTW hE hR h.2⟩
     · obtain ⟨hg1, hin⟩ := h1
@@ -656,10 +660,11 @@ theorem addVarsL_take {n : Nat} : ∀ (ds : List DiffDef) (R : InputRead), n ≤
       simp only [InputRead.addVars, List.length_append]; omega)).trans (by
       simp only [InputRead.addVars]; exact List.take_append_of_le_length h)
 
-theorem interpsTyped_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
-    InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addVarsL ds)
+/-- The input with the variables of definitions has the interpretations of the input. -/
+theorem interpsOk_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
+    InterpsOk O R → InterpsOk O (R.addVarsL ds)
   | [], _, h => h
-  | d :: ds, R, h => interpsTyped_addVarsL ds (R := R.addVars d.ws d.Ts) h
+  | d :: ds, R, h => interpsOk_addVarsL ds (R := R.addVars d.ws d.Ts) ⟨h.typed, h.fit⟩
 
 theorem diffStepCheckP_interps [ByResults] (R : InputRead) (is : List Interpretation) (d : DiffDef) :
     diffStepCheckP { R with interps := is } d = diffStepCheckP R d := by
@@ -685,15 +690,15 @@ other variables are bound, and its function values are of `CallsTyped`. -/
 theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ds : List DiffDef} (hok : diffsCheckP R ds = true)
     (hE : ds = [] ∨ R.extEq = true) (hn : L.outer ≤ R.vars.length)
-    (hR : ByResults.on → ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    (hR : ByResults.on → ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → KeepsAdmitted O { R with interps := is }.program →
         ResultsOk O { R with interps := is }.program)
-    (h : ∀ (is : List Interpretation), InputRead.InterpsTyped O { R.addVarsL ds with interps := is } →
+    (h : ∀ (is : List Interpretation), InterpsOk O { R.addVarsL ds with interps := is } →
       O.TypingWF { R.addVarsL ds with interps := is }.program →
       KeepsAdmitted O { R.addVarsL ds with interps := is }.program →
       ∀ vs, WitFIn O { R.addVarsL ds with interps := is } (L.addWits ds) vs →
         ¬ InputSolution O { R.addVarsL ds with interps := is } vs) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       KeepsAdmitted O { R with interps := is }.program →
       ∀ vs, (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ d ∈ L.parts,
@@ -702,7 +707,7 @@ theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.R
           (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW hKA vs hparts hcalls
-  have h' := h is (by rw [← addVarsL_interps]; exact interpsTyped_addVarsL ds hit)
+  have h' := h is (by rw [← addVarsL_interps]; exact interpsOk_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hKA)
   rcases hE with rfl | hx

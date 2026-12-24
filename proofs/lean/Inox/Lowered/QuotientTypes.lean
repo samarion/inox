@@ -36,6 +36,7 @@ def kindTy (σ : Id → Id) (D : Id → List Ty) : LK → Ty
   | .bv s w => .BVType s w
   | .char => .CharType
   | .sbv w => .BVType true w
+  | .wrap w => .TypeParameter w.1
   | .data s => .ADTType (σ s) (D s)
   | .tuple ks => .TupleType (kindTys σ D ks)
   | .mset _ e => .SetType (kindTy σ D e)
@@ -132,6 +133,7 @@ theorem hasE_of_has (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     refine .prim ?_
     simp only [kindTy, prim_has_type, pow2_pow_eq (Int.le_of_lt h.1)]
     simp [h.2.1, h.2.2]
+  | wrap _ => exact .generic
   | tupleNil => exact .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     simp only [repKind, repKinds, Bool.and_eq_true] at hk
@@ -206,7 +208,7 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy, prim_has_type] at h <;>
       try cases hk
     case prim.data | prim.tuple | prim.mset | prim.mmap => cases h
-    all_goals split at h <;> try cases h
+    all_goals (try split at h) <;> try cases h
     · exact .int _
     · exact .bool _
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -258,6 +260,11 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     exact .mmap (fun x v m => ih1 x v m rfl hk.1 hT.1.2) (fun x v m => ih2 x v m rfl hk.2 hT.2)
       (ih3 rfl hk.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
       (fun T h => by rw [optTyEq_eq hT.1.1.1.1.2] at h; cases h; exact hc) hn (hcl _)
+  | @generic x i =>
+    intro k hA hk _
+    cases k <;> simp [repKind, kindTy] at hk hA
+    subst hA
+    exact .wrap i
   | _ =>
     intro k hA hk hT
     cases k <;> simp [repKind, kindTy] at hk hA
@@ -360,7 +367,8 @@ theorem shapeT_kindTy {σ : Id → Id} {D : Id → List Ty} : ∀ {k : LK}, repK
   | .mmap _ _ k w, h => by
     simp only [repKind, Bool.and_eq_true] at h
     simp only [kindTy, kShape, shapeT, shapeT_kindTy h.1, shapeT_kindTy h.2]
-  | .prim, h | .any, h | .code _, h | .wrap _, h
+  | .wrap _, _ => rfl
+  | .prim, h | .any, h | .code _, h
   | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h | .tupd _ _, h => by simp [repKind] at h
 theorem shapeA_kindTys {σ : Id → Id} {D : Id → List Ty} : ∀ {ks : List LK}, repKinds E ks = true →
     shapeA (kindTys σ D ks) = kShapes σ D ks
@@ -383,7 +391,7 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
     repKind E k = true →
       HasS O Ps (fieldShapes Ps) Rep' (shapeT (kindTy σ D k)) v := by
   induction h with
-  | int | bool | real | str | bv | char | sbv => exact fun _ => .base rfl
+  | int | bool | real | str | bv | char | sbv | wrap => exact fun _ => .base rfl
   | tupleNil => exact fun _ => .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     intro hk

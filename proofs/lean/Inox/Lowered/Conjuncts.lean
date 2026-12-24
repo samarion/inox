@@ -43,7 +43,7 @@ def lowerAsms (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
 names do, since the lowering relates a parameter to any name (`forallsCtx`). -/
 def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
-  match primKs S.tenv ps (renameParams S.tenv ps xs) with
+  match if S.loose then none else quantKs S ps (renameParams S.tenv ps xs) with
   | some ks =>
     (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids (renameParams S.tenv ps xs)) ks) b)
       (propK b)).map (.Forall (renameParams S.tenv ps xs) ·)
@@ -90,7 +90,7 @@ instance. -/
 def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
-  if S.baseTy then
+  if S.baseTy && !S.loose && S.quants then
     match dataParams S.wraps S.qfn M S.instOf ps xs with
     | some (ps', ks) =>
       (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map

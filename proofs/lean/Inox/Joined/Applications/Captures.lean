@@ -200,17 +200,20 @@ def interpTy (R : InputRead) (f : Id) (θ : List Ty) : Ty :=
   tyAt ((R.unintTparams f).zip θ) (R.unintTy f)
 
 /-- What the classes by results need of the link: the semantics gives its types to the values of the
-classes (`ResultsOk`), these are the values of the types of the functions that apply function values,
+classes (`ResultsOk`), these are the values of the types of the functions that apply function values, or
+the types are ones whose function values needn't terminate and are the same as themselves as functions (`selfFn`),
 and the relation of the classes speaks of the types of the variables that lambdas capture. -/
 class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
   res : ByResults.on → ResultsOk O R.program
   app : ByResults.on → ∀ g T, L.appTy R g = some T →
-    toldTy true true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
-  tight : ByResults.on → ∀ g T, L.appTy R g = some T → R.loose T = false
+    (toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∨
+      selfFn R.loosePats R.ctors R.sorts (erase T) = true) ∧ perTy R.program (erase T) = true
+  looses : ByResults.on → ByResults.looses = R.loosePats
   cap : ByResults.on → ∀ c x T, L.laTy R c x = some T → perTy R.program (erase T) = true
   var : ByResults.on → ∀ x T, R.vars.lookup x = some T → (L.fk R T).isSome = true →
-    toldTy true true R.ctors R.sorts (erase T) = true ∧
-      (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true)
+    toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∧
+        (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true) ∨
+      selfFn R.loosePats R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
   tot : ByResults.on → R.total = true
   quant : L.qt = true → ByResults.on
   mono : ByResults.on → ∀ f θ, L.θs.lookup f = some θ →
@@ -699,14 +702,28 @@ theorem trV_inj_kept {D : List Data} {v v' : Value} {T : Ty} (h : WitV.WitV0 v T
   exact trV_inj_plain (D := []) ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ (S := []) rfl v v' T
     (kept_plainQ h.1) (kept_hasV h) (kept_hasV h') (by rw [hn h, hn h', he])
 
-/-- `CodeTy` of a function value that Inox types in every environment. -/
+/-- The function values of a type of `toldTy` are total. -/
+theorem loose_of_told {R : InputRead} {T : Ty} (h : toldTy R.loosePats true true R.ctors R.sorts (erase T) = true)
+    (ha : isArrow T = true) : R.loose T = false := by
+  have h := toldTy_tight h
+  unfold isArrow at ha
+  split at ha
+  · simp only [InputRead.loose, erase, looseIn_up (tightTy_fn h).1, Bool.and_false]
+  · simp only [InputRead.loose, erase, looseIn_up (tightTy_fn h).1, Bool.and_false]
+  · cases ha
+
+/-- `CodeTy` of a function value that Inox types in every environment, or of a type whose function values
+needn't terminate. -/
 theorem codeTy_of_typed {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] {g : Id} {w : Value} {T : Ty}
     (hT : L.appTy R g = some T) (h : FunPlain O R T w)
     (ht : R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) :
     CodeTy O R L g w :=
   ⟨T, hT, h, fun hc => ht (clTyped_loose hc hT), fun on =>
-    (((PerLink.res (L := L) on).told _ (PerLink.app (O := O) on _ _ hT).1 [] w).1
-      (ht (PerLink.tight (O := O) on _ _ hT) [])).2 on⟩
+    let ⟨h1, hp⟩ := PerLink.app (O := O) on _ _ hT
+    h1.elim (fun h1 => (((PerLink.res (L := L) on).told _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) [] w).1
+        (ht (loose_of_told h1 h.1) [])).2 on)
+      fun h1 => (PerLink.res (L := L) on).loose _ _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) hp
+        (erase_erase T) h.2⟩
 
 /-- An argument `x` of a parameter of the type `T` of a function value, that, where `T` is a type of
 function values of `H`, Inox gives the erasure of `T` in any environment of variables, and that the

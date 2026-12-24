@@ -198,17 +198,6 @@ def primKindTy (k : LK) : Ty → Bool
     | _ => false
   | _ => false
 
-/-- The values of the type `T` of the input have lowerings of the kind `k` and of the type `A` of the
-query: `A` is the sort of a type of scalars or of datatypes, or of tuples of such types and of types
-of function values, or `T` is a type of function values, which are lowered to codes, of the
-dispatcher of `k` if it is one. -/
-def Link.lowTy (L : Link) (R : InputRead) (D : List Data) (T : Ty) (k : LK) (A : Ty) : Bool :=
-  (fieldTyOk L.μ T A || tupTyOk D L.μ T A) && ((k matches .any) || primKindTy k T) ||
-    isFnTy T && tyBeq A .IntegerType && match k with
-      | .any => true
-      | .code g => tyEq 100 (erase T) (erase (L.dTy R g))
-      | _ => false
-
 /-- The sort `s` at the type arguments `θ` is of `dsorts`, and none whose values are lowered along the
 types of their fields (`Link.rich`). -/
 def Link.plainInst (L : Link) (R : InputRead) (s : Id) (θ : List Ty) : Bool :=
@@ -222,6 +211,29 @@ def dataKindTy (ds : Id → List Ty → Bool) (inst : Id → List Ty → Id) (k 
       | .data i => i == inst s (erase_all Us)
       | _ => false) && ds s (erase_all Us) && closedTys Us
   | _ => false
+
+/-- The kind that the values of the type `T` of the input are lowered at along the type: that of the types of
+elements (`ekOf`), and of the types with function values inside (`Link.gk`). -/
+def Link.elKind (L : Link) (R : InputRead) (T : Ty) : Option LK :=
+  (ekOf L.τ (L.witDs R) T).or (L.gk R T)
+
+/-- The values of the type `T` of the input, one of datatypes, sets, maps or tuples whose parts may have
+refined types and hold function values, are lowered along the type, to values of the kind `k` and of the
+type `A` of the query. -/
+def Link.lowEl (L : Link) (R : InputRead) (D : List Data) (T : Ty) (k : LK) (A : Ty) : Bool :=
+  (L.elKind R T).any (·.eqB k) && ekTyOk D L.τ L.τs L.μ T && tyEq 100 (Inox.Joined.lowTy L.τs L.μ T) A
+
+/-- The values of the type `T` of the input have lowerings of the kind `k` and of the type `A` of the
+query: `A` is the sort of a type of scalars or of datatypes, or of tuples of such types and of types
+of function values, or `T` is a type of function values, which are lowered to codes, of the
+dispatcher of `k` if it is one, or they are lowered along the type (`Link.lowEl`). -/
+def Link.lowTy (L : Link) (R : InputRead) (D : List Data) (T : Ty) (k : LK) (A : Ty) : Bool :=
+  L.lowEl R D T k A || (fieldTyOk L.μ T A || tupTyOk D L.μ T A) && ((k matches .any) || primKindTy k T ||
+      dataKindTy (L.plainInst R) (L.sig R).instOf k T) ||
+    isFnTy T && tyBeq A .IntegerType && match k with
+      | .any => true
+      | .code g => tyEq 100 (erase T) (erase (L.dTy R g))
+      | _ => false
 
 /-- The lowerings, at the kind `k'` of a typing symbol, of the values of the type `T` of the input have the SMT
 values of lowerings at the kind `k` that are of the type `A` of the query (`Inox.TypedTerms.UpOk`). -/

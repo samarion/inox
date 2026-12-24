@@ -899,8 +899,15 @@ def InstOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) :
 def GTOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
   ∀ q ∈ GT, InstOk P GT q
 
-/-- What `GTOk` says of an instance of a function of the program. -/
-theorem GTOk.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+/-- The instances of `GT` of functions of the program are consistent with it, with the other ones. -/
+def FnsOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ q ∈ GT, ∀ g, q.1 = .DefinedFun g → InstOk P GT q
+
+theorem GTOk.fns {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) : FnsOk P GT :=
+  fun q hq _ _ => hGT q hq
+
+/-- What `FnsOk` says of an instance of a function of the program. -/
+theorem FnsOk.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : FnsOk P GT)
     {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g) :
     ∃ nm tparams ids pts r body,
       lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
@@ -911,7 +918,19 @@ theorem GTOk.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (
       tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) := by
   obtain ⟨k, tps, Ts, U⟩ := q
   dsimp only at hg; subst hg
-  exact hGT _ hq
+  exact hGT _ hq _ rfl
+
+/-- What `GTOk` says of an instance of a function of the program. -/
+theorem GTOk.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g) :
+    ∃ nm tparams ids pts r body,
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
+      ids.length = q.2.2.1.length ∧
+      (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
+        erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r) ∧
+        declared_types (pSs P) q.2.1 = true ∧ tparams.length = q.2.1.length) ∧
+      tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) :=
+  hGT.fns.fn hq hg
 
 /-- What `GTOk` says of an instance of an uninterpreted function. -/
 theorem GTOk.unint {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
@@ -2659,7 +2678,7 @@ theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
 omit hW hpred in
 /-- A call of an instance of `GT` on related arguments, given that the evaluation of its body with
 less fuel keeps the relation. -/
-theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : FnsOk P GT) {g : Id}
     (tps0 : List Ty) (tenv : List TypeBinding) {tps : List Ty}
     (hbody : 0 < n → ∀ q ∈ GT, q.1 = .DefinedFun g → erase_all q.2.1 = tps → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
       {r : Ty} {body : Expr}, lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
@@ -2828,7 +2847,7 @@ theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty ×
         L.tys (tparams.zip q.2.1) (bind_types tparams tps0 tenv) :=
     fun q hq h L hL _ _ _ _ _ _ hf =>
       (hl L hL).2.1.tys_call hGT q hq h.1 hf tps0 tenv (by rw [h.2]; exact htd.out L hL)
-  exact tr_call_body hGT tps0 tenv (fun hn q hq hqg hqt' _ _ _ _ _ _ hf w1 w2 hok hE hag hB hG =>
+  exact tr_call_body hGT.fns tps0 tenv (fun hn q hq hqg hqt' _ _ _ _ _ _ hf w1 w2 hok hE hag hB hG =>
     hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag (fun L h => hqt q hq ⟨hqg, hqt'⟩ L h hf)
       ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
         subst h; exact (hl L rfl).2.1.call hGT q hq hqg hf tps0 tenv

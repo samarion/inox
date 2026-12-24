@@ -69,10 +69,9 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     {f g : Id} {ks : List LK} {tps : List Ty} {o : Option (List Ty)}
     (hL : PredLowers Gs G Ps P S f g o ks)
-    (ho : ∀ θ, o = some θ → θ = tps) (hcl : closedTys tps = true)
+    (ho : ∀ θ, o = some θ → θ = tps) (hcl : boundTys S.tenv tps = true)
     {vs vs' : List Value} (hHas : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     (hvrs : VKs S.cmap C ks vs vs' CT)
     {n m : Int} {t : Expr} {env : Env} (hc : fcall Gs O Ps n f tps [] vs = .Ok (.PropV t env))
@@ -102,7 +101,7 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
     hS.refsOk
     ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨hpt hp, hAp.stuck,
+    (fun _ _ => ⟨hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
@@ -134,14 +133,13 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
     (hL : PredLowers Gs G Ps P S f g o [k, k])
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
-    (hcl : closedTys tps = true)
+    (hcl : boundTys S.tenv tps = true)
     {x y x' y' : Value} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
     (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
     (htot : ∃ n, (∃ b, call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) ∨
@@ -165,7 +163,7 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
   obtain ⟨n, ⟨b, hb⟩ | ⟨t, env, hc⟩⟩ := htot
   · obtain ⟨_, _, h⟩ := hprop hb; cases h
   obtain ⟨m, b, hr, hans⟩ := hdec n t env hc
-  obtain ⟨N, hN⟩ := predCall_truth hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hL ho hcl
+  obtain ⟨N, hN⟩ := predCall_truth hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hL ho hcl
     (.tupleCons hx (.tupleCons hy .tupleNil)) (vs' := [x', y']) (by simp only [VKs]; exact ⟨hvx, hvy, trivial⟩)
     (held hc) hr
   refine ⟨N, b, hN N (Int.le_refl _), ⟨fun hb => .inr ⟨n, t, env, hc, hans.trans hb⟩, ?_⟩⟩
@@ -374,7 +372,6 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
@@ -383,14 +380,14 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
       FunIn f tparams params body Ps → heldTP (nonRep cs ss) (heldSet fs cs ss) body = true)
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
-    (hcl : closedTys tps = true)
+    (hcl : boundTys S.tenv tps = true)
     {x y x' y' : Value} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
     (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
     (htot : ∃ n, (∃ b, call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) ∨
       ∃ t env, call O Ps false n f tps [] [x, y] = .Ok (.PropV t env))
     (hdec : PredDecided O Ps f tps x y) :
     ∃ n β, ptruth G O P n g [] [x', y'] = .Ok β ∧ (β = true ↔ Inox.Quotient.EqvH O Ps f tps x y) := by
-  refine eqvP_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hheld hL ho hh hcl hx hy hvx hvy
+  refine eqvP_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hheld hL ho hh hcl hx hy hvx hvy
     htot ?_
   cases Ps with
   | Program fs cs ss is eqs ft =>
@@ -404,59 +401,40 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
 
 /-! ## The predicates that the link lowers -/
 
-/-- The bodies of the function `f` of the input and of the function `g` of the query are
-propositions. -/
-def predFormsB (fs P : List FunDef) (f g : Id) : Bool :=
+/-- The bodies of the function `f` of the input, at the type arguments `o`, and of the function `g` of the
+query are propositions, and the second is the lowering of the first as it is, without simplifications, for
+parameters of the kinds `ks`. -/
+def predFormsB (S : LSig) (fs P : List FunDef) (f : Id) (o : Option (List Ty)) (g : Id) (ks : List LK) : Bool :=
   match lookup_fun fs f, lookup_fun P g with
-  | .Ok (.FunDef _ _ _ _ _ b), .Ok (.FunDef _ _ _ _ _ b') =>
-    Inox.FMono.propForm b && Inox.FMono.propForm b'
+  | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
+    Inox.FMono.propForm b && Inox.FMono.propForm b' &&
+      funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' .any (paramsFresh ps' ks)
   | _, _ => false
 
-/-- Some environment binds the variables `Γ`. -/
-theorem exists_bound : ∀ Γ : List Id, ∃ env, SameBody.Bound Γ env
-  | [] => ⟨.Env [] [], fun _ h => by cases h⟩
-  | x :: Γ => let ⟨_, h⟩ := exists_bound Γ; ⟨_, h.bind x .UnitV⟩
-
-/-- Propositions of the same `norm` are the same. -/
-theorem sameBody_prop {params : List Id} {b b1 : Expr} (h : SameBody.sameBody params b b1 = true)
-    (hb : Inox.FMono.propForm b = true) (hb1 : Inox.FMono.propForm b1 = true) (O : Oracle)
-    (P : Program) : b1 = b := by
-  obtain ⟨env, hE⟩ := exists_bound params
-  have he := SameBody.sameBody_eval (As := asmC noGraph O P) (G := noGraph) (O := O) (P := P) h
-    (fuel := 1) hE
-  rw [Inox.FMono.feval_propForm hb, Inox.FMono.feval_propForm hb1] at he
-  injection he with he
-  injection he
-
-/-- A predicate whose body the link lowers (`funCheck`), in an input with quotients, where it lowers
-the body as it is, or rearranged into the same proposition, and whose body and that of its lowering are propositions, is lowered to a
-predicate of the query (`PredLowers`). -/
-theorem predLow_of_funCheck (O : Oracle) {Gs G : Graph} {S : LSig} {R : InputRead} {P : List FunDef}
+/-- A predicate that the link lowers (`funCheck`), whose body and that of its lowering are propositions,
+where the second is the lowering of the first as it is (`predFormsB`), is lowered to a predicate of the
+query (`PredLowers`). -/
+theorem predLow_of_funCheck {Gs G : Graph} {S : LSig} {R : InputRead} {P : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     {ft : FunctionTypes} {f g : Id} {o : Option (List Ty)} {ks : List LK}
-    (h : funCheck S R P f o g ks .any = true) (hq : S.hasQuots = true)
-    (hp : predFormsB R.funs P f g = true) (hGs : Gs f = none) (hG : G g = none) :
+    (h : funCheck S R P f o g ks .any = true)
+    (hp : predFormsB S R.funs P f o g ks = true) (hGs : Gs f = none) (hG : G g = none) :
     PredLowers Gs G R.program (.Program P cs ss is eqm ft) S f g o ks := by
   refine ⟨?_, hGs, hG⟩
   unfold funCheck at h
   split at h
   · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
-    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
-      Bool.or_eq_true, hq, Bool.not_true, Bool.false_and, Bool.false_eq_true, or_false] at h
-    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := h
+    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, -⟩ := h
     simp only [predFormsB, hb, hb', Bool.and_eq_true] at hp
-    replace hl : funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' .any (paramsFresh ps' ks) = true := by
-      rcases hl with hl | ⟨-, ⟨hs, hf⟩, hl⟩
-      · exact hl
-      · rwa [sameBody_prop hs hp.1 (hf.resolve_left (by simp [hp.1])) O R.program] at hl
-    exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, hp.1, hp.2,
-      funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+    exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, hp.1.1, hp.1.2,
+      funBodyCheck_sound hp.2 (paramsCtx_fresh _ _ _)⟩
   · cases h
 
 /-- The link that `firstOrderCheck` accepts lowers the bodies of the functions that it lowers
 (`funCheck`). -/
 theorem funCheck_of_firstOrder [ByResults] {R : InputRead} {r : TermSteps} {L : Link}
-    {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK}
+    {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true) {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK}
     (hf : (L.sig R).funs f o = some (g, ks, k)) :
     funCheck (L.sig R) R (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f o g ks k =
       true := by
