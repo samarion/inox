@@ -279,40 +279,40 @@ noncomputable def progLams (P : Program) : List (List (Id × Ty) × List Param �
   progLamsWith P (genSig P)
 
 /-- The lambdas of `progLams P` only capture variables of declared types. -/
-theorem progLams_declared {P : Program} (hG : GenericBodies P)
-    {t : List (Id × Ty) × List Param × Expr} (h : t ∈ progLams P) :
+theorem progLams_declared {P : Program} {S : USig} (hG : GenericWith P S)
+    {t : List (Id × Ty) × List Param × Expr} (h : t ∈ progLamsWith P S) :
     declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true :=
-  (genSig_spec hG).2.2.1 t h
+  hG.2.2.1 t h
 
 /-- The program declares its types. -/
-theorem tysDeclared {P : Program} (hG : GenericBodies P) : TysDeclared P (genSig P) :=
-  (genSig_spec hG).2.2.2
+theorem tysDeclared {P : Program} {S : USig} (hG : GenericWith P S) : TysDeclared P S :=
+  hG.2.2.2
 
-theorem progLams_fn {P : Program} (hG : GenericBodies P)
-    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSig P (genSig P) GT)
+theorem progLams_fn {P : Program} {S : USig} (hG : GenericWith P S)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSig P S GT)
     {g nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hg : lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body))
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
-    (h : LamIn P GT [] (ids.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ progLams P :=
+    (h : LamIn P GT [] (ids.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ progLamsWith P S :=
   List.mem_append_left _ (List.mem_flatMap.2 ⟨_, lookup_fun_mem hg,
-    mem_genLams.2 ⟨(genSig_spec hG).2.1 _ _ _ _ _ _ _ hg ⟨_, _, _, _, _, _, h⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩)
+    mem_genLams.2 ⟨hG.2.1 _ _ _ _ _ _ _ hg ⟨_, _, _, _, _, _, h⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩)
 
-theorem progLams_interp {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hGT : GTSig P (genSig P) GT) {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty}
+theorem progLams_interp {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {S : USig}
+    (hGT : GTSig P S GT) {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hf : Interpretation.Interpretation f us qs pts r body ∈ pIs P) {T : Ty}
     (hT : tcE (pCs P) (pSs P) GT [] (qs.zip (erase_all pts)) body = some T)
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
-    (h : LamIn P GT [] (qs.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ progLams P :=
+    (h : LamIn P GT [] (qs.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ progLamsWith P S :=
   List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hf,
     mem_genLams.2 ⟨⟨GT, T, hGT, hT⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩)
 
 /-- Evaluating the body of a lambda of `progLams P`, in the context of its free variables, comes to
 lambdas of `progLams P` alone. -/
-theorem progLams_closed {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hGT : GTSig P (genSig P) GT) {Δ0 Δ : List (Id × Ty)} {ps0 ps : List Param} {b0 b : Expr}
-    (h0 : (Δ0, ps0, b0) ∈ progLams P)
+theorem progLams_closed {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {S : USig}
+    (hGT : GTSig P S GT) {Δ0 Δ : List (Id × Ty)} {ps0 ps : List Param} {b0 b : Expr}
+    (h0 : (Δ0, ps0, b0) ∈ progLamsWith P S)
     (h : LamIn P GT [] (lamCtx ps0 (ctxL (lamFrees Δ0 ps0 b0))) b0 Δ ps b) :
-    (Δ, ps, b) ∈ progLams P := by
+    (Δ, ps, b) ∈ progLamsWith P S := by
   obtain ⟨Γ, e, hg, hm, hs⟩ := mem_progLamsWith h0
   obtain ⟨_, h1, h2⟩ := lamsOf_body (Nat.lt_succ_self _) hm
   exact hs (mem_genLams.2 ⟨hg, h2 (lamsOf_of_lamIn hGT h h1)⟩)

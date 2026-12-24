@@ -45,15 +45,15 @@ theorem keeps_of_admitted [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Answered)
 
 /-- `KeepsAdmitted` of a sound oracle that admits every closure and lists the lambdas of the
 program, for a program whose bodies type check generically and whose type check is closed. -/
-theorem keepsAdmitted_lamsListed (hO : O.Sound) (hTW : O.TypingWF P) (hLL : LamsListed O P)
-    (hG : GenericBodies P) (hcl : closedTC P = true) : KeepsAdmitted O P :=
+theorem keepsAdmitted_lamsListed {S : USig} (hO : O.Sound) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+    (hG : GenericWith P S) (hcl : closedTC P = true) : KeepsAdmitted O P :=
   keepsAdmitted_of_typingWF hO hTW (collsOk_admitted hO)
     (evalAdmits_lamsListed hO.toSoundRest (distinctEv_of_respecting hO.toSoundRest hTW.respecting)
       hTW hLL hG hcl)
 
 /-- `keeps_of_admitted` for such an oracle. -/
-theorem keeps_lamsListed (hO : O.Sound) (hTW : O.TypingWF P) (hLL : LamsListed O P)
-    (hG : GenericBodies P) (hcl : closedTC P = true) (hF : HasTyFields P) :
+theorem keeps_lamsListed {S : USig} (hO : O.Sound) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+    (hG : GenericWith P S) (hcl : closedTC P = true) (hF : HasTyFields P) :
     Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true) :=
   have := keepsAdmitted_lamsListed hO hTW hLL hG hcl
   keeps_of_admitted hO hTW.toAnswered hF

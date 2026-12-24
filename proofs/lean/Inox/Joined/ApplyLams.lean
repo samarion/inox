@@ -579,7 +579,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
         | none =>
           rw [hz, Option.none_or, ← ctx_type_eq] at hT
           exact declared_erase _ _ (declared_ctx_type hd hT)
-      have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT')
+      have hDF := declFree_lamIn (tysDeclared (genSig_spec hG)).1 (instResults_of (genSig_spec hG) hGT')
         (fun _ _ h => by simp [env_subst, ctxL, ibVarTy] at h) hin2 hpu hΓ
       have hw := admissible_of_clo hD hO hGT' htc (tyAgree_env_subst hO []) hpc
         (reads_declared_of_declared hpd) hbw2 hDF hvw2
@@ -601,11 +601,11 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
         (ctxSubst_body _ qs _) hin2
       have hag' := tyAgree_env_subst hO tw
       have hw := admissible_of_listed hO hD hGT' htc hag' hbw2 hvw2
-        (by rw [listing_lambdas]; exact mem_lamEntries.2 ⟨Δ1, rfl, hl1⟩) (progLams_declared hG hl1)
+        (by rw [listing_lambdas]; exact mem_lamEntries.2 ⟨Δ1, rfl, hl1⟩) (progLams_declared (genSig_spec hG) hl1)
         hs (ctx_subst_free hO hag' hC1 qs2 c2)
       refine ⟨.inr fun x T hT hx => ?_, hfin hev2 hpe hw⟩
       obtain ⟨y, T', hT', he, hy⟩ := hdc x T hT hx
-      rw [he]; exact ctxDecl_listed hO hG hl1 hC1 hag' hs y T' hT' hy
+      rw [he]; exact ctxDecl_listed hO (genSig_spec hG) hl1 hC1 hag' hs y T' hT' hy
     · cases hu
 
 /-- Evaluation keeps the closures that `Oracle.listing` admits, for a program whose bodies type
@@ -614,11 +614,11 @@ theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) :
     EvalAdmits (.admitted Oracle.listing P) P where
   apply hGT hb hbd hval hag hA := apply_listing hG hcl hGT hb hbd hval hag hA
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨hd, ha⟩ := lams_admitted hG hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
+    let ⟨hd, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
     ⟨.inr hd, ha⟩
   interp hGT _ hq _ hf _ _ _ _ _ _ hl := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨hd, ha⟩ := lams_admitted hG hGT (interp_lams_admitted hG hcl hGT hq hf hl) hm hU hag hT.2
+    let ⟨hd, ha⟩ := lams_admitted hG hGT (interp_lams_admitted (genSig_spec hG) hcl hGT hq hf hl) hm hU hag hT.2
       hbd hval
     ⟨.inr hd, ha⟩
 
