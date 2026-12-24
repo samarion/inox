@@ -37,7 +37,8 @@ open Inox.Semantics Inox.Bridge
 
 /-! ## Plain types -/
 
-/-- A type whose check runs no code: no refinements, functions or dependent functions. -/
+/-- A type whose check runs no code and whose values hold no expressions: no refinements,
+functions, dependent functions or propositions. -/
 inductive PlainTy : Ty → Prop
   | int : PlainTy .IntegerType
   | bool : PlainTy .BooleanType
@@ -54,7 +55,6 @@ inductive PlainTy : Ty → Prop
   | bag {u : Ty} : PlainTy u → PlainTy (.BagType u)
   | map {u w : Ty} : PlainTy u → PlainTy w → PlainTy (.MapType u w)
   | adt {s : Id} {args : List Ty} : (∀ t ∈ args, PlainTy t) → PlainTy (.ADTType s args)
-  | prop : PlainTy .PropType
   | sigma {ps : List Param} {r : Ty} : (∀ x t, Param.Param x t ∈ ps → PlainTy t) → PlainTy r →
       PlainTy (.SigmaType ps r)
 
@@ -93,7 +93,6 @@ inductive TyOk : List TypeBinding → Ty → Prop
   | bag {tys} {u : Ty} : TyOk tys u → TyOk tys (.BagType u)
   | map {tys} {u w : Ty} : TyOk tys u → TyOk tys w → TyOk tys (.MapType u w)
   | adt {tys} {s : Id} {args : List Ty} : (∀ t ∈ args, TyOk tys t) → TyOk tys (.ADTType s args)
-  | prop {tys} : TyOk tys .PropType
   | sigma {tys} {ps : List Param} {r : Ty} : (∀ x t, Param.Param x t ∈ ps → TyOk tys t) →
       TyOk tys r → TyOk tys (.SigmaType ps r)
 
@@ -113,7 +112,6 @@ inductive GroundTy : Ty → Prop
   | bag {u : Ty} : GroundTy u → GroundTy (.BagType u)
   | map {u w : Ty} : GroundTy u → GroundTy w → GroundTy (.MapType u w)
   | adt {s : Id} {args : List Ty} : (∀ t ∈ args, GroundTy t) → GroundTy (.ADTType s args)
-  | prop : GroundTy .PropType
   | sigma {ps : List Param} {r : Ty} : (∀ x t, Param.Param x t ∈ ps → GroundTy t) → GroundTy r →
       GroundTy (.SigmaType ps r)
 
@@ -141,7 +139,6 @@ theorem GroundTy.tyOk {t : Ty} (h : GroundTy t) (tys : List TypeBinding) : TyOk 
   | bv => exact .bv
   | fp => exact .fp
   | rm => exact .rm
-  | prop => exact .prop
 
 theorem lookup_bind_types {tys : List TypeBinding} :
     ∀ {ids : List Id} {args : List Ty} {x : Id},
@@ -183,7 +180,6 @@ theorem PlainTy.tyOk_bind {tys : List TypeBinding} {ids : List Id} {args : List 
   | bv => exact .bv
   | fp => exact .fp
   | rm => exact .rm
-  | prop => exact .prop
 
 theorem PlainTys.lookup : ∀ {tys : List TypeBinding} {x y : Id} {u : Ty} {uenv : List TypeBinding},
     PlainTys tys → lookup_type tys x = some (.TypeBinding y u uenv) → PlainTy u ∧ PlainTys uenv
@@ -225,7 +221,6 @@ theorem PlainTys.tyOk {tys : List TypeBinding} (htys : PlainTys tys) :
     | bv => exact .bv
     | fp => exact .fp
     | rm => exact .rm
-    | prop => exact .prop
   | @cons z u uenv rest hu _ _ ihu ihr =>
     intro t h
     induction h with
@@ -253,7 +248,6 @@ theorem PlainTys.tyOk {tys : List TypeBinding} (htys : PlainTys tys) :
     | bv => exact .bv
     | fp => exact .fp
     | rm => exact .rm
-    | prop => exact .prop
 
 theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
     lookup_ctor cs c = .Ok k → k ∈ cs
