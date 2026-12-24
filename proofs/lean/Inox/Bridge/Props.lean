@@ -55,6 +55,14 @@ def arrowTyB : Ty → Bool
   | .FunctionType _ _ => true
   | _ => false
 
+/-- The expressions whose equality to themselves the reading `QH` takes as true whatever their
+values: all but equalities, whose terms the reading reads, and applications at Boolean literals, whose
+values the query names. -/
+def selfEqOk : Expr → Bool
+  | .Equals _ _ => false
+  | .Application _ es => !es.all (· matches .BooleanLiteral _)
+  | _ => true
+
 variable (G O P D S) in
 mutual
 /-- The Boolean constraint `e` of the query holds in the environment `env`, at the fuel `n`,
@@ -89,6 +97,9 @@ inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
       (hs : findSig S f = some s) (hf : s.fail = true)
       (ha : feval_list G O P n env args = .Ok (v :: vs)) (h : Fails G O P v vs) :
       QH n Γ env (.FunctionInvocation f [] args)
+  /-- an expression equal to itself, which holds of the terms of the solver whether or not the
+  expression has a value, but for equalities and applications at Boolean literals (`selfEqOk`) -/
+  | refl {a : Expr} (ha : selfEqOk a = true) : QH n Γ env (.Equals a a)
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV true)) : QH n Γ env e
 /-- The Boolean constraint `e` of the query doesn't hold, as `QH`. -/
 inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
@@ -236,6 +247,10 @@ theorem fails_sound [G.Reads] {f : Id} {args : List Expr} (ht : HasTy D S Γ (.F
     exact hc.2.2 s' (findSig_spec hs').1 hf v vs hvsT
   | _ => cases he
 
+/-- Each value of the solver is equal to itself. -/
+theorem smt_eq_self (v : SmtValue) : __smtx_model_eval_eq v v = .Boolean true := by
+  cases v <;> simp [__smtx_model_eval_eq, native_veq]
+
 mutual
 theorem qh_sound [G.Reads] : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean true
@@ -310,6 +325,7 @@ theorem qh_sound [G.Reads] : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D
       rfl
   | _, .fails hs hf ha h, ht => by
     rw [fails_sound hO hty hS hPD hct hE hw hc hV ht hs hf ha]; simp [h]
+  | _, .refl _, _ => by simp only [tr, __smtx_model_eval]; exact smt_eq_self hO hty hS hPD hct hE hw hc hV _
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 theorem qf_sound [G.Reads] : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean false
