@@ -190,13 +190,13 @@ theorem unguarded_answer_holds (P : Program) (env : Env) (p : Expr) :
 /-- Unguarded evaluation is guarded evaluation with the oracle by which every assumption holds. -/
 theorem eval_false_unguarded (P : Program) (n : Int) (env : Env) (e : Expr) :
     eval O P false n env e = eval O.unguarded P true n env e := by
-  rw [← eval_with_answer, ← eval_with_answer, eval_with_unguarded O.answer O.unguarded.answer,
+  rw [← eval_with_answer, ← eval_with_answer, eval_with_congr (qa' := O.unguarded.answer) (fun h => Bool.noConfusion h),
     eval_with_false_true (unguarded_answer_holds P), eval_with_unguarded_oracle]
 
 /-- The two oracles evaluate the same without the guard. -/
 theorem eval_unguarded_false (P : Program) (n : Int) (env : Env) (e : Expr) :
     eval O.unguarded P false n env e = eval O P false n env e := by
-  rw [← eval_with_answer, ← eval_with_answer, eval_with_unguarded O.unguarded.answer O.answer,
+  rw [← eval_with_answer, ← eval_with_answer, eval_with_congr (qa' := O.answer) (fun h => Bool.noConfusion h),
     eval_with_unguarded_oracle]
 
 set_option smartUnfolding false in

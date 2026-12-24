@@ -4,8 +4,8 @@ module
 public import Inox.Joined.LamRen
 public import Inox.Canon
 public import Inox.Founded
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

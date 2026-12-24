@@ -1134,6 +1134,7 @@ section
 variable {σ : List Param} (hσ : ∀ x u, ctx_type σ x = some u → fkTy C u = true)
 include hσ
 
+set_option linter.unusedSectionVars false in
 mutual
 /-- Types of kinds without functions stay so where such types stand for type parameters. -/
 theorem fkTy_subst : ∀ t : Ty, fkTy C t = true → fkTy C (subst_type σ t) = true
@@ -1218,6 +1219,7 @@ variable {σ : List Param}
   (hσ : ∀ x u, ctx_type σ x = some u → fkTy C u = true ∧ bagsFo C u = true)
 include hσ
 
+set_option linter.unusedSectionVars false in
 mutual
 /-- Types whose bags have elements of `fkTy` stay so where such types of `fkTy` stand for type
 parameters. -/
@@ -2193,6 +2195,7 @@ section
 variable {σ : List Param} (hσ : ∀ x u, ctx_type σ x = some u → noGen C u = true)
 include hσ
 
+set_option linter.unusedSectionVars false in
 mutual
 theorem noGen_subst : ∀ t : Ty, noGen C t = true → noGen C (subst_type σ t) = true
   | .TypeParameter x, _ => by

@@ -29,6 +29,23 @@ def LamsListed (O : Oracle) (P : Program) (S : USig) : Prop :=
   ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true ↔
     ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ listedLams P S
 
+/-- The oracle admits the closures of the lambdas of `P` that type check, whatever the other oracle that
+says so: those that a sound oracle lists, where these are the lambdas of `P`, and those of pure
+lambdas. An oracle that admits every closure does. -/
+def _root_.Inox.Semantics.Oracle.AdmitsListed (O : Oracle) (P : Program) : Prop :=
+  ∀ (O' : Oracle) (S : USig), O'.SoundRest → LamsListed O' P S → ∀ T v,
+    admissible O' P (O'.lambdas P) T v = true → O.admits P (erase T) v = true
+
+theorem _root_.Inox.Semantics.Oracle.AdmitsAll.listed (h : O.AdmitsAll P) : O.AdmitsListed P :=
+  fun _ _ _ _ T v _ => h (erase T) v
+
+/-- An oracle that lists the lambdas of `P` admits the closures that check, where it admits what
+one that admits those of the lambdas of `P` does. -/
+theorem _root_.Inox.Semantics.Oracle.AdmitsListed.checked {O' : Oracle} {S : USig}
+    (h : O.AdmitsListed P) (hO : O'.SoundRest) (hLL : LamsListed O' P S)
+    (ha : ∀ T v, O.admits P T v = true → O'.admits P T v = true) : O'.AdmitsChecked P :=
+  fun T v hv => ha _ _ (h O' S hO hLL T v hv)
+
 theorem lamsListed_listing (P : Program) : LamsListed Oracle.listing P (genSig P) :=
   fun _ _ _ => by rw [listing_lambdas, mem_lamEntries]; rfl
 

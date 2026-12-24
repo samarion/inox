@@ -4,8 +4,8 @@ module
 public import Inox.Simplified
 public import Inox.Scoped
 public import Inox.FLocal
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

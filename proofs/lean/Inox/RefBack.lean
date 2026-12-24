@@ -426,6 +426,7 @@ def ResTo (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value
 
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
+  (h0 : S.asms = true → Inox.AsmConverse.ftOf Ps = .PartialFunctions → ∀ s, S.eqs s = none)
   (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
   (hs : FnTyping.SameFns Ps P)
@@ -471,7 +472,7 @@ theorem FnDet.resBack (vars vars' : List Binding) : FnTyping.PairBack O Ps P (Re
   rw [has_type_vars hO hT (by rw [erase_enc, erase_erase]) P vars' []] at hv
   exact h.back y r' hr ha hv
 
-include hR hSo hF htot hFt
+include hR h0 hSo hF htot hFt
 
 /-- The results of a function that checks correspond to those of its encoding. -/
 theorem FnDet.applyBack {plainS : Ty → Prop} (hKS : Keeps O Ps plainS) {f f' : Value}
@@ -480,7 +481,7 @@ theorem FnDet.applyBack {plainS : Ty → Prop} (hKS : Keeps O Ps plainS) {f f' :
   have hO := hB.sound
   have hT := hB.typing
   rw [h.fn.shape] at hc
-  have hb0 := applyBack_ev hT hR (fun _ _ _ _ hr => applyBack_base hB (eqs_of_notBoth (h.fn.asm.imp id And.left)) hSo hF hR hFt htot hr) hf
+  have hb0 := applyBack_ev hT hR (fun _ _ _ _ h => applyBack_base hB h0 hSo hF hR hFt htot h) hf
   refine ⟨fun vs vs' hv n r e => ?_, fun vs vs' hv n r' e => ?_⟩
   · obtain ⟨⟨xs, hvs, hr⟩, ha⟩ := hv
     obtain ⟨y, e1, hy⟩ := (Inox.QEquiv.apply_rr' hR hT.hopeful_consistentC.1 (P := Ps) (gd := true)
@@ -512,12 +513,12 @@ theorem FnDet.partsBack (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.
     obtain ⟨_, hr0, -⟩ := hf
     obtain ⟨_, _, _, _, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hr0
     exact hAd _ _ _ _ hc
-  · refine congr_back hB hSo hF htot hR (eqs_of_notBoth (h.fn.asm.imp id And.left)) hFt hets h.fn.args0 h.det h.fn.sameA h.ansA h.fn.sameR h.ansR hf cl
+  · refine congr_back hB hSo hF htot hR h0 hFt hets h.fn.args0 h.det h.fn.sameA h.ansA h.fn.sameR h.ansR hf cl
       (h.fn.asm.imp id fun ⟨hft, he⟩ => ⟨hft, ?_⟩) hty cg
     exact terminates_of_results hT h.det fun _ qa hqa vs tv =>
       ht hft qa hqa vs ((he vars vs).1 ((tupleV_iff hO hT).2 tv))
 
-omit hSo hF htot hFt h in
+omit h0 hSo hF htot hFt h in
 /-- Values of the encoded program are the same whatever the answers, where they are arguments or results. -/
 theorem encAlike_same {t : Ty} {k : Kind} (h : ArgAlike O Ps P N R E T0 S t k) (hs : SameTy O Ps P N R E T0 S t k)
     {v w : Value} (hv : O.has_type P (.Env [] []) v (encTy N t) = true)
@@ -528,7 +529,7 @@ theorem encAlike_same {t : Ty} {k : Kind} (h : ArgAlike O Ps P N R E T0 S t k) (
   have := (hs _ _ _ _ ra rb ha hb).ev hB.sound hR ea eb
   rw [← this qa hqa d, ← this _ hB.typing.consistentC d]
 
-omit hSo hF htot hFt h in
+omit h0 hSo hF htot hFt h in
 /-- `encAlike_same` in the input. -/
 theorem inp_same {t : Ty} {k : Kind} (h : ArgAlike O Ps P N R E T0 S t k) (hs : SameAns O Ps P N R E T0 S t k)
     {v w : Value} (hv : O.has_type Ps (.Env [] []) v t = true) (hw : O.has_type Ps (.Env [] []) w t = true)
@@ -578,14 +579,14 @@ theorem FnDet.encValues {vars vars' : List Binding} (hΓ : VarsRel O P N R E T0 
     obtain ⟨g', hg, hfe⟩ := hf
     obtain ⟨_, ws', e1, hr', hve⟩ := relE_of_tuple hr
     cases e1
-    obtain ⟨m2, _, x2, -, -, e2⟩ := apply_fwdE hB hSo hF htot hR (fun _ hp => by rw [hft] at hp; cases hp) hFt hg hfe hr' hve h2 e0
+    obtain ⟨m2, _, x2, -, -, e2⟩ := apply_fwdE hB hSo hF htot hR h0 hFt hg hfe hr' hve h2 e0
     have f1 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m2) _ vs').ok (h1.apply_hopeful e)
     have f2 := h2.apply_hopeful (e2 _ (Int.le_max_right n m2))
     rw [f1] at f2
     cases f2
     exact ⟨m2, e2⟩
 
-omit hFt in
+omit h0 hFt in
 /-- `FnDet.encValues` in the input, where bodies have no assumptions. -/
 theorem FnDet.inpValues (hA : S.asms = false) {vars vars' : List Binding}
     (hΓ : VarsRel O P N R E T0 S Γ vars vars') {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
@@ -646,7 +647,7 @@ theorem FnDet.refDet {a : Bool} {T' : Ty} (hfT : IsFn T) (hfT' : IsFn T') (e0 : 
     rw [aP] at this
     exact admissible_of_admitted this
 
-include hB hR hSo hF htot hFt hs
+include hB hR h0 hSo hF htot hFt hs
 
 /-- **A function of the input is of a type of functions with refinements where its encoding is of what the encoder
 makes of it**, where it checks at the type without them: `fn_back` for these types. -/
@@ -675,7 +676,7 @@ theorem ref_fn_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     rw [has_type_ev hT hy]
     rw [Inox.QEquiv.admissible_ev Ps _ _ hy] at ha
     exact hu.back rfl vars vars' y r' hΓ hr ha hv
-  have hb := h.applyBack hB hR hSo hF htot hFt hKS hf hc
+  have hb := h.applyBack hB hR h0 hSo hF htot hFt hKS hf hc
   have hE : FnTyping.FnTysBack O Ps P (ArgsTo O Ps P N R E T0 S (erase_all ts) ks)
       (ResTo O Ps P N R E T0 S (erase u) k) (.Env [] vars) (.Env [] vars') ts ts' u u' := by
     refine ⟨?_, ?_, args, res⟩
@@ -685,7 +686,7 @@ theorem ref_fn_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     hT.detC _ _ (FnTyping.function_typed_back hO hT hE hb h1)
   have t2 : O.function_terminates Ps (.Env [] vars) f ts = true :=
     hT.detC _ _ (FnTyping.function_total_back hO hT hs args hb h2)
-  obtain ⟨cl, had, hcg⟩ := h.partsBack hB hR hSo hF htot hFt hAd (vars := vars) hf hc
+  obtain ⟨cl, had, hcg⟩ := h.partsBack hB hR h0 hSo hF htot hFt hAd (vars := vars) hf hc
     (fun hft qa hqa vs tv => results_of_terminates hO hT hft t2 hqa tv) (fht_erased hO hT h.det t1) cg
   refine FnTyping.fn_typed_back hO hT hs hE hb ?_ (by rwa [env_types, r0]) h1 h2 hcg
   simpa only [FnTyping.ParamsAre, env_types, ra0, erase_all_erase_all, erase_all_erase_params] using cl
@@ -711,7 +712,7 @@ theorem ref_pi_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
   obtain ⟨args0, args⟩ := h.argsFwd hB hKS hpl hΓ
   have args : FnTyping.ParamsFwd O Ps P (ArgsTo O Ps P N R E T0 S (erase_params ps) ks) (.Env [] vars)
     (.Env [] vars') ps ps' := ⟨fun vs => h.args.wf vars vars' vs hΓ, args⟩
-  have hb := h.applyBack hB hR hSo hF htot hFt hKS hf hc
+  have hb := h.applyBack hB hR h0 hSo hF htot hFt hKS hf hc
   have hE : FnTyping.PiTysBack O Ps P (ArgsTo O Ps P N R E T0 S (erase_params ps) ks)
       (ResTo O Ps P N R E T0 S (erase u) k) (.Env [] vars) (.Env [] vars') ps ps' u u' := by
     refine ⟨?_, ?_, args, ?_, ?_⟩
@@ -736,7 +737,7 @@ theorem ref_pi_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
   have t1 : O.pi_has_type Ps (.Env [] vars) f ps u = true := hT.detC _ _ (FnTyping.pi_typed_back hO hT hE hb h1)
   have t2 : O.pi_terminates Ps (.Env [] vars) f ps = true :=
     hT.detC _ _ (FnTyping.pi_total_back hO hT hs args hb h2)
-  obtain ⟨cl, had, hcg⟩ := h.partsBack hB hR hSo hF htot hFt hAd (vars := vars) hf hc
+  obtain ⟨cl, had, hcg⟩ := h.partsBack hB hR h0 hSo hF htot hFt hAd (vars := vars) hf hc
     (fun hft qa hqa vs tv => results_of_pi_terminates hO hT hft t2 hqa tv) (pht_erased hO hT h.det t1) cg
   refine FnTyping.pi_fn_typed_back hO hT hs hE hb ?_ (by rwa [env_types, r0]) h1 h2 hcg
   simpa only [FnTyping.ParamsAre, env_types, ra0, erase_all_erase_all, erase_all_erase_params] using cl
@@ -763,10 +764,10 @@ theorem fn_refDet {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
   refine h.refDet hB (T' := .FunctionType ts' u') trivial trivial
     (by simp only [erase, encTy, h.fn.erased, hue.erased]) (fun vars vars' f' hΓ had => ?_)
     (fun hA vars vars' f f' hΓ hf => ?_)
-    (fun vars vars' f f' hΓ hf hc hv => ref_fn_back hB hR hSo hF htot hFt hs hKS hAd h hpl hue.erased hu hΓ hf hc hv)
+    (fun vars vars' f f' hΓ hf hc hv => ref_fn_back hB hR h0 hSo hF htot hFt hs hKS hAd h hpl hue.erased hu hΓ hf hc hv)
   · exact closure_typeDet_ref hO hT (by rw [h.fn.erased]; exact al.wf) (by rw [hue.erased]; exact alu.wf)
       (fun vs => h.fn.argsWf vars vars' vs hΓ) (fun v => hu.wf vars vars' v hΓ)
-      (fun vs' hv qa1 qa2 h1 h2 n x e => h.encValues hB hR hSo hF htot hFt hΓ had hv h1 h2 e)
+      (fun vs' hv qa1 qa2 h1 h2 n x e => h.encValues hB hR h0 hSo hF htot hFt hΓ had hv h1 h2 e)
       (by rw [h.fn.erased]; exact s1)
       (by rw [hue.erased]; exact fun v w hv hw qa hqa d => encAlike_same hB hR (h.res.arg hB.typing) h.fn.sameR hv hw hqa d)
   · exact closure_typeDet_ref hO hT h.det (h.detR hA) (fun vs => h.args.wf vars vars' vs hΓ)
@@ -798,10 +799,10 @@ theorem pi_refDet {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     (by simp only [erase, encTy, h.fn.erased, hue.erased]) (fun vars vars' f' hΓ had => ?_)
     (fun hA vars vars' f f' hΓ hf => ?_)
     (fun vars vars' f f' hΓ hf hc hv =>
-      ref_pi_back hB hR hSo hF htot hFt hs hKS hAd h hids hpl hue.erased hu hΓ hf hc hv)
+      ref_pi_back hB hR h0 hSo hF htot hFt hs hKS hAd h hids hpl hue.erased hu hΓ hf hc hv)
   · refine closure_typeDet_pi hO hT (by rw [h.fn.erased]; exact al.wf) (by rw [hue.erased]; exact alu.wf)
       (fun vs => h.fn.argsWf vars vars' vs hΓ) (fun vs' bs' hv hb v => ?_)
-      (fun vs' hv qa1 qa2 h1 h2 n x e => h.encValues hB hR hSo hF htot hFt hΓ had hv h1 h2 e)
+      (fun vs' hv qa1 qa2 h1 h2 n x e => h.encValues hB hR h0 hSo hF htot hFt hΓ had hv h1 h2 e)
       (by rw [h.fn.erased]; exact s1)
       (by rw [hue.erased]; exact fun v w hv hw qa hqa d => encAlike_same hB hR (h.res.arg hB.typing) h.fn.sameR hv hw hqa d)
     obtain ⟨vs, -, hr⟩ := h.fn.argsBack vars vars' vs' hΓ hv

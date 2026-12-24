@@ -39,7 +39,7 @@ abbrev CovSame (O : Oracle) (C : Coverage) (R0 Re : InputRead) (t : Ty) (k : Kin
 /-- The values of the sorts of `D` that `sameInstCheck` accepts are the same where their encodings are, with the same
 answers, where functions may take values of the sorts `Y`, and this holds of the sorts of `I`. -/
 theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -204,7 +204,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- **The sorts that functions may take are as `SortsArg` says**, where `argSortsCheck` holds. -/
 theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)

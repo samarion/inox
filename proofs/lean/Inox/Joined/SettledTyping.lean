@@ -366,7 +366,7 @@ theorem settled_holds (hO : O.Sound) (hT : O.Answered)
   exact ⟨n, _, (eval_qaFree (qa' := qa') hO hF (Int.le_refl n) E hp.1).ok hr, rfl⟩
 
 theorem settled_invariant (hO : O.Sound) (hT : O.Answered)
-    (hF : QaProg F (.Program fns cs ss is eqs ft)) (hB : invsBool fns ss = true)
+    (hF : QaProg F (.Program fns cs ss is eqs ft)) (hB : allInvsBool fns ss = true)
     {s k f : Id} {tparams : List Id} {eqf : Option Id}
     (hs : lookup_sort ss s = .Ok (.Sort k tparams (some f) eqf)) (args : List Ty)
     (tenv : List TypeBinding) (v : Value) :
@@ -377,7 +377,7 @@ theorem settled_invariant (hO : O.Sound) (hT : O.Answered)
   have key : ∀ qa', call_with O qa' (.Program fns cs ss is eqs ft) true n f args tenv [v] = .Ok r :=
     fun qa' => (le_call_qf hF (Int.le_refl n) (fun _ e env he =>
       eval_qaFree hO hF (Int.le_refl _) env he) f (hF.2 _ _ _ _ _ hs) args tenv [v]).ok hr
-  obtain ⟨b, rfl⟩ := invsBool_sound (O := O) (cs := cs) (is := is) (eqs := eqs) (ft := ft) hO hB
+  obtain ⟨b, rfl⟩ := allInvsBool_sound (O := O) (cs := cs) (is := is) (eqs := eqs) (ft := ft) hO hB
     _ _ _ _ _ hs n args tenv [v] r (by rw [← call_with_answer_eq]; exact key _)
   simp only [value_holds_with] at hv
   subst hv
@@ -391,7 +391,7 @@ def settledFields (ok : Expr → Bool) (S : List Id) (cs : List Constructor) : B
 
 /-- What `SettledProg` asks, by the syntax of the program. -/
 theorem settledProg_ok (hO : O.Sound) (hT : O.Answered)
-    (hF : QaProg F (.Program fns cs ss is eqs ft)) (hB : invsBool fns ss = true) {S : List Id}
+    (hF : QaProg F (.Program fns cs ss is eqs ft)) (hB : allInvsBool fns ss = true) {S : List Id}
     (hS : settledFields (settledPred fns F) S cs = true) :
     SettledProg O (.Program fns cs ss is eqs ft) (settledPred fns F) S where
   fields _ _ _ _ hs hc := by

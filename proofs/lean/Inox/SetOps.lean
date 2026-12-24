@@ -45,15 +45,6 @@ theorem contains_inv {v : Value} : ∀ {xs : List Value} {r : Bool}, O.set_conta
     · cases h
     · cases h
 
-/-- A value that is equal to no element isn't in a set. -/
-theorem contains_false_of {v : Value} : ∀ {xs : List Value},
-    (∀ x ∈ xs, O.value_eq P n x v = .Ok false) → O.set_contains P n xs v = .Ok false
-  | [], _ => by rw [hO.set_contains]
-  | x :: xs, h => by
-    rw [hO.set_contains]; dsimp only; rw [h x (.head _)]
-    simp only [Bool.false_eq_true, dite_false]
-    exact contains_false_of fun y hy => h y (.tail _ hy)
-
 /-- What inclusion says of the elements: all are in the other set, or one isn't. -/
 theorem subset_cases {ys : List Value} : ∀ {xs : List Value} {r : Bool}, O.subset P n xs ys = .Ok r →
     r = true ∧ (∀ x ∈ xs, O.set_contains P n ys x = .Ok true) ∨

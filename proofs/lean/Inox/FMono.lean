@@ -4,8 +4,8 @@ module
 public import Inox.FEval
 public import Inox.MonoAll
 public import Inox.Local
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -228,6 +228,10 @@ theorem le_apply_of (hnm : n ≤ m)
   unfold fapplyA
   split
   · by_cases h0 : n ≤ 0
+    · rw [ite_eq_left h0]; exact Or.inl rfl
+    · rw [ite_eq_right h0, ite_eq_right (by omega)]; exact Le.refl _
+  split
+  · by_cases h0 : n ≤ 0
     · rw [dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
     · rw [dite_eq_right_of_eq_false (eq_false h0),
         dite_eq_right_of_eq_false (eq_false (by omega))]
@@ -388,10 +392,6 @@ theorem feval_mono_all (hO : O.Sound) (hnm : n ≤ m) (e : Expr) (env : Env) :
     Le (fevalA A G O P n env e) (fevalA A G O P m env e) :=
   feval_mono_allA hO (Asm.Le.refl A) hnm e env
 
-theorem fpred_mono_all (hO : O.Sound) (hnm : n ≤ m) :
-    0 < n → ∀ e env, Le (fevalA A G O P (n - 1) env e) (fevalA A G O P (m - 1) env e) :=
-  fpred_mono_allA hO (Asm.Le.refl A) hnm
-
 theorem fcall_mono_all (hO : O.Sound) (hnm : n ≤ m) (f tps tenv vs) :
     Le (fcallA A G O P n f tps tenv vs) (fcallA A G O P m f tps tenv vs) :=
   fcall_mono_allA hO (Asm.Le.refl A) hnm f tps tenv vs
@@ -429,22 +429,6 @@ theorem finstance_mono {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n m : Int} (h
     · exact feval_mono_allA hO hA hnm _ _
     · exact Le.refl _
     · exact Le.refl _
-
-theorem finstance_le {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n : Int}
-    {env : Env} {ps : List Param} {vs : List Value} {b : Expr} {v : Value}
-    (h : finstanceA A G O P n env ps vs b = .Ok v) :
-    finstanceA A' G O P n env ps vs b = .Ok v :=
-  (finstance_mono hO hA (Int.le_refl n) env ps vs b).ok h
-
-theorem finstance_det {A : Asm} (hO : O.Sound) {n m : Int}
-    {env : Env} {ps : List Param} {vs : List Value} {b : Expr} {v v' : Value}
-    (h : finstanceA A G O P n env ps vs b = .Ok v) (h' : finstanceA A G O P m env ps vs b = .Ok v') :
-    v = v' := by
-  rcases Int.le_total n m with hnm | hnm
-  · have := (finstance_mono hO (Asm.Le.refl A) hnm env ps vs b).ok h
-    rw [h'] at this; cases this; rfl
-  · have := (finstance_mono hO (Asm.Le.refl A) hnm env ps vs b).ok h'
-    rw [h] at this; cases this; rfl
 
 theorem ftruth_mono_allA {A A' : Asm} (hO : O.Sound) (hA : A.Le A') {n m : Int} (hnm : n ≤ m)
     (e : Expr) (env : Env) : Le (ftruthA A G O P n env e) (ftruthA A' G O P m env e) :=
@@ -694,17 +678,6 @@ theorem asmD_as_det (hO : O.Sound) {d d' : Depth} {env : Env} {p : Expr}
   rw [h1] at h2
   cases h2; rfl
 
-/-- The truth of a quantifier at a depth depends on the depths of its instances only. -/
-theorem asmD_node_congr (hO : O.Sound) {g g' : Env → List Param → Expr → List Value → Depth}
-    {env : Env} {ps : List Param} {b : Expr}
-    (h : ∀ vs, g (capture env (.Forall ps b)) ps b vs = g' (capture env (.Forall ps b)) ps b vs) {r : Bool}
-    (hr : asmD G O P (.node g) env ps b = some r) : asmD G O P (.node g') env ps b = some r := by
-  obtain ⟨rfl, vs, hwv, hvs, m, hm⟩ | ⟨rfl, ht⟩ := asmD_node_inv hr
-  · exact asmD_node_false ⟨vs, hwv, hvs, m, by rw [← h]; exact hm⟩
-  · exact asmD_node_true hO fun vs hvs hns => by
-      obtain ⟨m, hm⟩ := ht vs hvs fun hp hb ⟨m, hm⟩ => hns hp hb ⟨m, by rw [← h]; exact hm⟩
-      exact ⟨m, by rw [← h]; exact hm⟩
-
 /-- Capturing the environment of an expression twice captures it once. -/
 theorem capture_idem (env : Env) (e : Expr) : capture (capture env e) e = capture env e :=
   Inox.Local.capture_capture (fun _ h => h) env
@@ -809,16 +782,6 @@ theorem asmC_as_of_capture (hO : O.Sound) {env : Env} {p : Expr} {m : Int} {r : 
     (hm : ftruth G O P m (capture env p) p = .Ok r) : (asmC G O P).as env p = some r :=
   (asmD_le_asmC hO (.node fun _ _ _ _ => dstar G O P)).2 _ _ _ (asmD_node_as hO hm)
 
-/-- A value with the truth of quantifiers at a depth is a value with their truth. -/
-theorem feval_of_depth (hO : O.Sound) {d : Depth} {n : Int} {env : Env} {e : Expr} {v : Value}
-    (h : fevalA (asmD G O P d) G O P n env e = .Ok v) : feval G O P n env e = .Ok v :=
-  fevalA_le hO (asmD_le_asmC hO d) h
-
-/-- The values with the truth of quantifiers are values with their truth at a depth. -/
-theorem feval_depth (G : Graph) (O : Oracle) (P : Program) :
-    ∃ d, ∀ n env e, feval G O P n env e = fevalA (asmD G O P d) G O P n env e :=
-  ⟨dstar G O P, fun _ _ _ => rfl⟩
-
 /-- A quantifier is true when each of its instances at values that aren't determined to be of
 other types than those of its parameters is, with some fuel. -/
 theorem asmC_true_iff (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} :
@@ -875,15 +838,6 @@ theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
       ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok (.BoolV true)) :
     asmC G O P env ps b = some true :=
   (asmC_true_iff hO).2 fun vs hvs _ => (h vs (hvs (hw vs))).imp fun _ => ftinstance_of_bool
-
-/-- A quantifier fails where an instance at values of the types of its parameters evaluates to
-`false`. -/
-theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
-    (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
-      ∃ m, finstance G O P m (capture env (.Forall ps b)) ps vs b = .Ok (.BoolV false)) :
-    asmC G O P env ps b = some false :=
-  (asmC_false_iff hO).2 (let ⟨vs, hvs, m, hm⟩ := h; ⟨vs, hw vs, hvs, m, ftinstance_of_bool hm⟩)
 
 /-- What the truth of a quantifier says of its instances. -/
 theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
@@ -968,6 +922,36 @@ theorem feval_propAssume_body {A : Asm} {n : Int} {env : Env} {p b : Expr} {v : 
 end Truth
 
 /-- The graph of no function. -/
-abbrev _root_.Inox.Semantics.noGraph : Graph := fun _ => none
+abbrev _root_.Inox.Semantics.noGraph : Graph := { call := fun _ => none }
+
+instance : noGraph.Unfolds := ⟨fun _ => rfl⟩
+
+instance : noGraph.Reads := ⟨fun _ => rfl⟩
+
+/-- The application of a closure evaluates its body, where the graph answers no application. -/
+theorem _root_.Inox.Semantics.fapplyA_closure {A : Asm} {G : Graph} [hG : G.Unfolds] {O : Oracle}
+    {P : Program} {n : Int} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vars : List Binding} {vs : List Value} :
+    fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs =
+      if _h : n ≤ 0 then .OutOfFuel else
+        match bind_all (param_ids ps) vs with
+        | .Ok bs => fevalA A G O P (n - 1) (.Env tys (append_env bs vars)) b
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel := by
+  unfold fapplyA
+  split
+  · next h => rw [hG.app] at h; cases h
+  · rfl
+
+/-- The application of a value that is no closure is stuck, where the graph answers none. -/
+theorem _root_.Inox.Semantics.fapplyA_other {A : Asm} {G : Graph} [hG : G.Unfolds] {O : Oracle}
+    {P : Program} {n : Int} {f : Value} {vs : List Value} (hf : ∀ ps b e, f ≠ .ClosureV ps b e) :
+    fapplyA A G O P n f vs = .Stuck := by
+  unfold fapplyA
+  split
+  · next h => rw [hG.app] at h; cases h
+  · split
+    · exact absurd rfl (hf _ _ _)
+    · rfl
 
 end Inox.FMono

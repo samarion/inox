@@ -33,7 +33,8 @@ theorem free_of_body {ps : List Param} {b : Expr} {x : Id} (hx : occurs_free x b
 
 /-- **An oracle that admits every closure that checks admits those of lambdas that it lists, or whose
 bodies are pure, where they capture admissible values of their types.** -/
-theorem admitsTyped_of {O : Oracle} {P : Program} {S : USig} (hO : O.SoundRest) (hTW : O.TypingWF P)
+theorem admitsTyped_of {O : Oracle} {P : Program} {S : USig} (hO : O.SoundRest) (hTW : O.Answered)
+    (hCh : O.AdmitsChecked P)
     (hLL : LamsListed O P S) (hG : GenericWith P S) {lams : List (List Param × Expr × List Param)}
     (h : ∀ l ∈ lams, (∃ Δ, l.2.2 = lamFrees Δ l.1 l.2.1 ∧ (Δ, l.1, l.2.1) ∈ listedLams P S) ∨
       (pure_expr (pSs P) l.2.1 = true ∧ reads_declared (pSs P) l.1 l.2.1 = true ∧
@@ -42,7 +43,7 @@ theorem admitsTyped_of {O : Oracle} {P : Program} {S : USig} (hO : O.SoundRest) 
   intro ps b ctx hm vs U hct hca hbt
   obtain ⟨GT, hGT, hb0⟩ := hbt
   have hD : DistinctEv O P := distinctEv_of_respecting hO hTW.respecting
-  have hAdm := admitted_of_typingWF hTW
+  have hAdm := admitted_of_checked hCh
   have hAd := askChecked_of_admits hD hAdm
   have hE := askEv_of_admits hD hAdm
   let L : Expr := .Lambda ps b
@@ -110,13 +111,13 @@ def admitsTypedB (R : InputRead) (lams : List (List Param × Expr × List Param)
 
 /-- **`admitsTyped_of`, checked.** -/
 theorem admitsTyped_of_check {O : Oracle} {R : InputRead} {S : USig} (hO : O.SoundRest)
-    (hTW : O.TypingWF R.program) (hLL : LamsListed O R.program S) (hG : GenericWith R.program S)
+    (hTW : O.Answered) (hCh : O.AdmitsChecked R.program) (hLL : LamsListed O R.program S) (hG : GenericWith R.program S)
     (hS : R.SigAgree S)
     {lams : List (List Param × Expr × List Param)} (h : admitsTypedB R lams = true) :
     O.AdmitsTyped R.program lams := by
   simp only [admitsTypedB, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
   obtain ⟨hg, h⟩ := h
-  refine admitsTyped_of hO hTW hLL hG fun l hl => ?_
+  refine admitsTyped_of hO hTW hCh hLL hG fun l hl => ?_
   rcases h l hl with h | ⟨⟨h1, h2⟩, h3⟩
   · left
     obtain ⟨⟨Δ, qs, c⟩, hm, he⟩ := List.mem_map.1 (entryIn_mem h)

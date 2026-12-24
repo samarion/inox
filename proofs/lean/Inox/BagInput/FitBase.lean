@@ -472,6 +472,28 @@ theorem predsAlike_move {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → V
       (hk k x p p' hp))
 
 
+mutual
+/-- `elemsFo` of a kind below `n`, where the elements below `n` are first-order in `G` as in `F`. -/
+theorem elemsFo_of_below {F G : Nat → Bool} {n : Nat} (h : ∀ i, i < n → F i = true → G i = true) :
+    ∀ k, kindBelow n k = true → elemsFo F k = true → elemsFo G k = true
+  | .elem i, hb, e | .bag i, hb, e => h i (by simpa only [kindBelow, decide_eq_true_eq] using hb) e
+  | .app _ ks, hb, e | .tuple ks, hb, e => elemsFos_of_below h ks hb e
+  | .fn ks k, hb, e => by
+    simp only [kindBelow, elemsFo, Bool.and_eq_true] at hb e ⊢
+    exact ⟨elemsFos_of_below h ks hb.1 e.1, elemsFo_of_below h k hb.2 e.2⟩
+  | .set k, hb, e => elemsFo_of_below h k hb e
+  | .map k v, hb, e => by
+    simp only [kindBelow, elemsFo, Bool.and_eq_true] at hb e ⊢
+    exact ⟨elemsFo_of_below h k hb.1 e.1, elemsFo_of_below h v hb.2 e.2⟩
+  | .int, _, _ | .bool, _, _ | .prim _, _, _ | .other _, _, _ | .prop, _, _ | .adt _, _, _ | .param _, _, _ => rfl
+theorem elemsFos_of_below {F G : Nat → Bool} {n : Nat} (h : ∀ i, i < n → F i = true → G i = true) :
+    ∀ ks, kindsBelow n ks = true → elemsFos F ks = true → elemsFos G ks = true
+  | [], _, _ => rfl
+  | k :: ks, hb, e => by
+    simp only [kindsBelow, elemsFos, Bool.and_eq_true] at hb e ⊢
+    exact ⟨elemsFo_of_below h k hb.1 e.1, elemsFos_of_below h ks hb.2 e.2⟩
+end
+
 /-- `BaseCore.restrict` where the other signature has other first-order elements past `n`: what
 `BaseCore` assumes there gives it in `S` for the relation of the elements below `n` (`relBelow`),
 where `S` has first-order elements only below `n` and the same ones as the other signature, and its
@@ -494,6 +516,11 @@ theorem BaseCore.restrictBelow {O : Oracle} {Ps P : Program} {N : Names} {R : Na
   have hS : (S.withRefs ek fa ta qt fu fl tot fe un lt et rf).fo A :=
     ⟨fun c s fs hc hA' => ⟨(hA.1 c s fs hc hA').1, elemsFos_mono hf _ (hA.1 c s fs hc hA').2⟩,
       fun c s fs hc hA' => ⟨(hA.2 c s fs hc hA').1, elemsFos_mono hf _ (hA.2 c s fs hc hA').2⟩⟩
+  have fo_back : ∀ {A'}, (S.withRefs ek fa ta qt fu fl tot fe rf).fo A' → S.fo A' := fun hA' =>
+    ⟨fun c s fs hc' hA'' => ⟨(hA'.1 c s fs hc' hA'').1,
+      elemsFos_of_below hf' _ (hc c s fs hc') (hA'.1 c s fs hc' hA'').2⟩,
+      fun c s fs hc' hA'' => ⟨(hA'.2 c s fs hc' hA'').1,
+        elemsFos_of_below hf' _ (hpc c s fs hc') (hA'.2 c s fs hc' hA'').2⟩⟩
   -- from `S` with `relBelow n R` to the other signature with `R`, and back
   have up : ∀ {A'} (hA' : S.fo A') {k v v'}, Rel O P N (relBelow n R) E T0 S k v v' → foKind A' k = true →
       kindBelow n k = true → Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot fe un lt et rf) k v v' :=

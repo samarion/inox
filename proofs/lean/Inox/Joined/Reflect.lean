@@ -2,11 +2,14 @@
 module
 
 public import Inox.Abstracted
+public import Inox.Closures
 public import Inox.Joined.LamRuns
 public import Inox.Joined.BodySteps
 public import Inox.Lowered.CheckSound
 public import Inox.Lowered.Total
 public import Inox.ExprEq
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,8 +18,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -439,6 +440,79 @@ theorem FunInsts.mem_of_has {T : FunInsts} {f g : Id} {o : Option (List Ty)}
   cases instEq_eq h2
   exact hp
 
+/-- The application of the lambda of the parameters `ps` and the body `b` to the arguments `es` as
+lets of the parameters, where these are distinct and free in none of the arguments. -/
+def letsOf (ps : List Param) (es : List Expr) (b : Expr) : Option Expr :=
+  if decide (param_ids ps).Nodup && es.all (fun a => (param_ids ps).all fun x => !occurs_free x a)
+  then Inox.Closures.betaLets ps es b else none
+
+/-- The arguments of lets that have a value have values. -/
+theorem lets_args {O : Oracle} {P : Program} {fuel : Int} {tys : List TypeBinding}
+    {vars : List Binding} :
+    ∀ (ps : List Param) (args : List Expr) {b e : Expr} (acc : List Binding) {v : Value},
+      Inox.Closures.betaLets ps args b = some e →
+      (∀ a ∈ args, ∀ z, occurs_free z a = true →
+        z ∉ param_ids ps ∧ ∀ c ∈ acc, Inox.Canon.key c ≠ z) →
+      feval noGraph O P fuel (.Env tys (acc ++ vars)) e = .Ok v →
+      ∃ vs, feval_list noGraph O P fuel (.Env tys vars) args = .Ok vs
+  | [], [], _, _, _, _, _, _, _ => ⟨[], by rw [feval_listA]⟩
+  | .Param x T :: ps, a :: as, b, e, acc, v, h, hfree, hv => by
+    simp only [Inox.Closures.betaLets] at h
+    obtain ⟨e1, h1, rfl⟩ := Option.map_eq_some_iff.mp h
+    have hfa := hfree a List.mem_cons_self
+    have ha' : feval noGraph O P fuel (.Env tys (acc ++ vars)) a =
+        feval noGraph O P fuel (.Env tys vars) a :=
+      Inox.FLocal.feval_local (fun z hz => Inox.Closures.lookup_skip vars (hfa z hz).2) fuel
+    simp only [fevalA] at hv
+    split at hv
+    · next va hva =>
+      rw [ha'] at hva
+      obtain ⟨vs, hvs⟩ := lets_args ps as (.Binding x va :: acc) h1
+        (fun a' ha'' z hz => by
+          have := hfree a' (List.mem_cons_of_mem _ ha'') z hz
+          simp only [param_ids, List.mem_cons, not_or] at this
+          refine ⟨this.1.2, fun c hc => ?_⟩
+          rcases List.mem_cons.mp hc with rfl | hc
+          · exact fun e => this.1.1 (by simpa [Inox.Canon.key] using e.symm)
+          · exact this.2 c hc) hv
+      exact ⟨va :: vs, by rw [feval_listA, hva, hvs]⟩
+    · cases hv
+    · cases hv
+  | [], _ :: _, _, _, _, _, h, _, _ => by simp [Inox.Closures.betaLets] at h
+  | _ :: _, [], _, _, _, _, h, _, _ => by simp [Inox.Closures.betaLets] at h
+
+/-- The application of a lambda has a value where the lets of its parameters have one. -/
+theorem letsOf_val {O : Oracle} {P : Program} (hO : O.Sound) {env : Env} {ps : List Param}
+    {es : List Expr} {b e : Expr} (h : letsOf ps es b = some e) (hv : HasVal noGraph O P env e) :
+    HasVal noGraph O P env (.Application (.Lambda ps b) es) := by
+  unfold letsOf at h
+  split at h
+  · next hc =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.not_eq_true'] at hc
+    obtain ⟨hnd, hfr⟩ := hc
+    obtain ⟨m, v, hv⟩ := hv
+    cases env with
+    | Env tys vars =>
+    have hf : ∀ a ∈ es, ∀ z, occurs_free z a = true →
+        z ∉ param_ids ps ∧ ∀ c ∈ ([] : List Binding), Inox.Canon.key c ≠ z :=
+      fun a ha z hz => ⟨fun hm => by simp [hfr a ha z hm] at hz, by simp⟩
+    obtain ⟨vs, hvs⟩ := lets_args ps es [] h hf hv
+    obtain ⟨bs, hbs, hl⟩ := Inox.Closures.lets_eval ps es b e [] vs h hf hvs
+    simp only [List.nil_append] at hl
+    rw [hl] at hv
+    refine ⟨max m 0 + 1, v, ?_⟩
+    simp only [fevalA, (Inox.FMono.le_eval_list fun a _ =>
+      feval_mono_all hO (show m ≤ max m 0 + 1 by omega) a _).ok hvs,
+      Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, fapplyA]
+    rw [dite_eq_right (by omega), hbs]
+    refine (feval_mono_all hO (show m ≤ _ by omega) b _).ok ?_
+    rw [← hv, Inox.FLocal.append_env_eq]
+    refine Inox.FLocal.feval_local (fun z _ => ?_) m
+    rw [List.append_nil]
+    exact (Inox.Closures.lookup_reverse vars
+      (by rw [Inox.Closures.bind_all_keys_eq hbs]; exact hnd)).symm
+  · cases h
+
 /-- **Whether `e` has a value wherever `e'`, which it is lowered to, has one**, in at most `n`
 steps, where `F'` gives the parameters and the bodies of the functions of the lowered program (`reflB_sound`). -/
 def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Option (List Id × Expr)) :
@@ -464,8 +538,14 @@ def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Op
     (match e' with
       | .Assume _ e0 => re Γ e e0
       | _ => false) ||
+    (match e with
+      | .Application (.Lambda ps b) es => (decide (ps.length = es.length) &&
+          es.all (totalB 1000 Γ · .any) && re (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b e') ||
+        (letsOf ps es b).any (re Γ · e')
+      | _ => false) ||
     match e, e' with
     | .Variable x, _ => (Γ x).isSome
+    | .Lambda _ _, _ => true
     | .Let x a b, e' =>
       (match findVar x 1000 b e' with
         | some a' => (totalB 1000 Γ a .any ||
@@ -519,9 +599,11 @@ def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Op
     | _, _ => false
 
 /-- The bodies that stand for the body `b` of a function of the parameters `ps` of the kinds `ks`: it
-and what the steps of its simplification that keep its failures make of it. -/
+and what the steps of its simplification that keep its failures make of it, without and with the
+guards of its lambdas. -/
 def fnBodies (R : Inox.Joined.InputRead) (S : LSig) (ps : List Id) (ks : List LK) (b : Expr) : List Expr :=
-  [b, Inox.Joined.bodySimp R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b]
+  [b, Inox.Joined.bodySimp R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b,
+    Inox.Joined.bodySimpG R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b]
 
 /-- The body of a function has a value where one that stands for it has. -/
 theorem fnBodies_ok {O : Oracle} (hO : O.Sound) {R : Inox.Joined.InputRead} {S : LSig}
@@ -532,19 +614,34 @@ theorem fnBodies_ok {O : Oracle} (hO : O.Sound) {R : Inox.Joined.InputRead} {S :
     {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {tys : List TypeBinding}
     (hv : HasVal noGraph O R.program (.Env tys bs) b1) :
     HasVal noGraph O R.program (.Env tys bs) b := by
+  have hF : ∀ n, ∀ f ∈ Inox.Joined.kindFacts ⟨S.kinds, S.dtargs⟩ ps ks ++
+      (Inox.Steps.Exact.boolFns R.funs).map Inox.Simplified.Fact.boolFn,
+      f.Holds O R.program n (.Env tys bs) := fun n f hf => (List.mem_append.mp hf).elim
+    (Inox.Joined.kindFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hH hbs n f)
+    (Inox.Steps.Exact.boolFns_hold n _ f)
   rcases List.mem_cons.mp h with rfl | h
   · exact hv
+  rcases List.mem_cons.mp h with rfl | h
+  · revert hv
+    unfold Inox.Joined.bodySimp
+    split
+    · next steps _ =>
+      rintro ⟨n, v, hv⟩
+      refine ⟨n, v, ?_⟩
+      rw [← hv]
+      exact (Inox.Joined.bodySteps_keeps (part := true) hO Inox.FLocal.asmC_local
+        ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ (hF n)
+    · exact id
   cases List.mem_singleton.mp h
   revert hv
-  unfold Inox.Joined.bodySimp
+  unfold Inox.Joined.bodySimpG
   split
   · next steps _ =>
     rintro ⟨n, v, hv⟩
     refine ⟨n, v, ?_⟩
     rw [← hv]
-    exact (Inox.Joined.bodySteps_keeps (part := true) hO Inox.FLocal.asmC_local
-      ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ fun f hf => (List.mem_append.mp hf).elim
-        (Inox.Joined.kindFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hH hbs n f) (Inox.Steps.Exact.boolFns_hold n _ f)
+    exact (Inox.Joined.bodyStepsG_keeps (part := true) hO Inox.FLocal.asmC_local
+      ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ (hF n)
   · exact id
 
 /-- Whether the function `p.2.2` of the query has a value only where the function `p.1` of the input
@@ -571,6 +668,7 @@ def callsIn (S : LSig) : Nat → Expr → List (Id × Option (List Ty))
   | 0, _ => []
   | n + 1, .FunctionInvocation f tps es => (f, S.instAt f tps) :: es.flatMap (callsIn S n)
   | n + 1, .UninterpretedCall _ _ es => es.flatMap (callsIn S n)
+  | n + 1, .Application (.Lambda _ b) es => (b :: es).flatMap (callsIn S n)
   | n + 1, .Application f es => (f :: es).flatMap (callsIn S n)
   | n + 1, .Let _ a b => callsIn S n a ++ callsIn S n b
   | n + 1, e => ((Inox.Halts.subs e).getD []).flatMap (callsIn S n)
@@ -800,6 +898,17 @@ theorem list_vals (hO : O.Sound) {n : Int} {env env' : Env} : ∀ {es es' : List
     · cases h
     · cases h
 
+/-- Expressions that each have a value have values together. -/
+theorem list_total (hO : O.Sound) {env : Env} : ∀ {es : List Expr},
+    (∀ e ∈ es, HasVal G O P env e) → ∃ m vs, feval_list G O P m env es = .Ok vs
+  | [], _ => ⟨0, [], by rw [feval_listA]⟩
+  | e :: es, h => by
+    obtain ⟨k, v, hv⟩ := h e List.mem_cons_self
+    obtain ⟨m, vs, hvs⟩ := list_total hO fun a ha => h a (List.mem_cons_of_mem _ ha)
+    refine ⟨max m k, v :: vs, ?_⟩
+    rw [feval_listA, (feval_mono_all hO (by omega) e env).ok hv,
+      (Inox.FMono.le_eval_list fun a _ => feval_mono_all hO (Int.le_max_left m k) a env).ok hvs]
+
 theorem tuple_val {env : Env} {es : List Expr} {n : Int} {vs : List Value}
     (h : feval_list G O P n env es = .Ok vs) :
     feval G O P n env (.Tuple es) = .Ok (.TupleV vs) := by
@@ -807,7 +916,7 @@ theorem tuple_val {env : Env} {es : List Expr} {n : Int} {vs : List Value}
 
 include hO hsim in
 /-- **An operation that `opB` accepts has a value wherever what it is lowered to does.** -/
-theorem opB_sound {Γ : Id → Option (Expr × LK)}
+theorem opB_sound [Gs.Reads] {Γ : Id → Option (Expr × LK)}
     {re : (Id → Option (Expr × LK)) → Expr → Expr → Bool} {e e' : Expr}
     (h : opB Ps S Γ re e e' = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
@@ -891,7 +1000,7 @@ variable (hO : O.Sound) (hsim : OpSim noGraph G O P R.program S C Cd CT)
 
 include hO hsim hKd hF' hA in
 /-- **An expression that `reflIn` accepts has a value wherever the one it is lowered to does.** -/
-theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = true) :
+theorem reflIn_sound {T : FunInsts} [G.Unfolds] (hT : ∀ p ∈ T, funReflB T R S F' p = true) :
     ∀ (N : Nat) (m : Int), m.toNat ≤ N → ∀ {S' : LSig}, (∃ Θ, S' = S.at Θ) → ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
     reflIn T R S' F' n Γ e e' = true → ∀ {B : Int} {env env' : Env},
     EnvOk G O P S'.cmap C S'.kinds Cd B Γ env env' CT → TyOk O S'.tenv env →
@@ -951,7 +1060,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = tru
   unfold reflIn at h
   dsimp only at h
   simp only [Bool.or_eq_true, or_assoc] at h
-  rcases h with h | h | h | h | h | h
+  rcases h with h | h | h | h | h | h | h
   · exact tot h
   · exact opB_sound hO hsim h hE ht (fun a a' hr => ih hr hE ht) hv
   · split at h
@@ -996,12 +1105,37 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = tru
     rw [fevalA] at hv
     repeat' split at hv
     all_goals first | exact hv | cases hv
+  · -- the application of a lambda
+    split at h
+    swap
+    · cases h
+    next ps b es =>
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    swap
+    · obtain ⟨e1, he, h1⟩ := (Option.any_eq_true ..).mp h
+      exact letsOf_val hO he (ih h1 hE ht hv)
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+    obtain ⟨⟨hl, htot⟩, hb⟩ := h
+    obtain ⟨m1, vs, hvs⟩ := list_total hO fun a ha => tot (htot a ha)
+    obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
+      (by rw [list_length hvs, pids_length, hl])
+    cases env with
+    | Env tys vars =>
+    obtain ⟨m2, v, hv⟩ := ih hb (envOk_beta (b := b) hE hvs hbs) (tyOk_types ht rfl) hv
+    refine ⟨max m1 (max m2 0) + 1, v, ?_⟩
+    rw [fevalA, (Inox.FMono.le_eval_list fun a _ =>
+      feval_mono_all hO (show m1 ≤ _ by omega) a _).ok hvs]
+    simp only [fevalA, capture, fapplyA]
+    rw [dite_eq_right (by omega), hbs]
+    exact (feval_mono_all hO (by omega) b _).ok hv
   · split at h
     · -- a variable
       next x =>
       obtain ⟨⟨y, k⟩, hx⟩ := Option.isSome_iff_exists.mp h
       obtain ⟨v, hv, -⟩ := hE x y k hx
       exact ⟨0, v, by rw [fevalA]; exact hv⟩
+    · -- a lambda, whose value is a closure
+      exact ⟨0, _, by rw [fevalA]⟩
     · -- a let
       next x a b =>
       have fin : ∀ {va : Value} {m : Int}, feval noGraph O R.program m env a = .Ok va →
@@ -1351,7 +1485,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = tru
 
 include hO hsim hKd hF' hA in
 /-- **An expression that `reflB` accepts has a value wherever the one it is lowered to does.** -/
-theorem reflB_sound (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr}
+theorem reflB_sound [G.Unfolds] (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (h : reflB R S F' n Γ e e' = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
     (hv : HasVal G O P env' e') : HasVal noGraph O R.program env e :=

@@ -339,7 +339,7 @@ none** with typed interpretations of merges of maps, at interpretations of the i
 contracts hold. -/
 theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {certificate : Logos.Sexp}
     {R0 Re : InputRead}
-    (hTW : O.TypingWF { Re with interps := encodedInterps certificate R0 Re }.program)
+    (hTA : O.Answered) (hTW : O.AdmitsAll { Re with interps := encodedInterps certificate R0 Re }.program)
     (h : check certificate R0 Re = true) (hcc : contractsCheck certificate R0 Re = true)
     (ht : mergesOnlyCheck (fun _ => true) Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
     (hC0 : InputRead.ContractsHold O { R0 with interps := is })
@@ -349,10 +349,10 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {ce
   intro vs hs
   rw [← check_interps _ _ _ is] at h
   rw [← contractsCheck_interps _ _ _ is] at hcc
-  obtain ⟨vs', hs'⟩ := solution_encoded hO hTW.toAnswered h hs
-  have hC := contractsHold_encoded hO hTW.toAnswered hR hcc hC0
+  obtain ⟨vs', hs'⟩ := solution_encoded hO hTA h hs
+  have hC := contractsHold_encoded hO hTA hR hcc hC0
   rw [encodedInterps_interps_input] at hs' hC
-  exact hno (interpsTyped_of_merges hO (fun K V _ _ _ _ _ _ _ _ => hTW.admits _ _) ht hC) vs' hs'
+  exact hno (interpsTyped_of_merges hO (fun K V _ _ _ _ _ _ _ _ => hTW _ _) ht hC) vs' hs'
 
 /-! ## The check of a certificate -/
 
@@ -454,7 +454,7 @@ interpretations, given that these are of the types of its uninterpreted function
 (`InterpsDeclared`), that the oracle lists for the input its lambdas and admits them (`hin`), and that evaluation keeps
 closures admissible in the encoded program. -/
 theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
-    (hTW : ∀ Q, O.TypingWF Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0))
@@ -481,7 +481,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA
   simp only [withMerges, withInterps] at this
-  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit hk hkS
+  refine no_solution_of_checkVars hO hR hE hTA hTW hok rfl h hid ?_ hit hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4 h8
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)

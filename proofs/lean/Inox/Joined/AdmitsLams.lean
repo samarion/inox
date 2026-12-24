@@ -20,7 +20,7 @@ import all Inox.Semantics
 
 `Oracle.AdmitsLams` says that an oracle admits the closures of given lambdas of a program that the proofs of
 certificates build: those whose captured values have the types of their variables (`CtxTyped`), and whose
-bodies type check (`BodyTyped`). An oracle that admits every closure that checks does
+bodies type check (`BodyTyped`). An oracle that admits every closure does
 (`Oracle.TypingWF.admitsLams`); an oracle that admits fewer closures, as that of an encoded program, needs it
 of the lambdas of the input.
 -/
@@ -75,10 +75,11 @@ def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
     O.congruent P (.ClosureV ps b (.Env [] vs)) = true →
     admitted O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true
 
-/-- An oracle that admits every closure that checks admits those of any lambdas. -/
+/-- An oracle that admits every closure admits those of any lambdas. -/
 theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsLams {O : Oracle} {P : Program} (hT : O.TypingWF P)
+    (hA : O.AdmitsAll P)
     (lams : List (List Param × Expr × List Param)) : O.AdmitsLams P lams :=
-  fun _ _ _ _ _ _ _ _ _ _ hA _ _ _ => by rw [hT.admitted]; exact hA
+  fun _ _ _ _ _ _ _ _ _ _ h _ _ _ => by rw [hT.admitted _ _ _ _ (.inl hA)]; exact h
 
 theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
     {lams lams' : List (List Param × Expr × List Param)} (h : O.AdmitsLams P lams')

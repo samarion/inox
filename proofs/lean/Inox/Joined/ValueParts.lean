@@ -26,9 +26,12 @@ structure Parts where
   /-- the lambdas, given the types of the variables where they are -/
   lam : List (Id × Ty) → List Param → Expr → Bool
   prop : Bool
+  /-- what `tcE` doesn't type: uninterpreted calls, whose interpretations nothing checks, and
+  anything after a `let` of an expression that it doesn't type. None by default -/
+  unint : Bool := false
 
 /-- All of them. -/
-def Parts.all : Parts := ⟨fun _ => true, fun _ => true, fun _ _ _ => true, true⟩
+def Parts.all : Parts := ⟨fun _ => true, fun _ => true, fun _ _ _ => true, true, true⟩
 
 mutual
 /-- The calls, constructions, lambdas and propositions that the evaluation of `e` may come to
@@ -39,11 +42,11 @@ def partsOk (Q : Parts) (tc : List (Id × Ty) → Expr → Option Ty) (Γ : List
   | .Variable _ => true
   | .Let y v b => partsOk Q tc Γ v && match tc Γ v with
     | some U => partsOk Q tc ((y, U) :: Γ) b
-    | none => true
+    | none => Q.unint || partsOk Q tc Γ b
   | .Application f as => partsOk Q tc Γ f && partsOkL Q tc Γ as
   | .Lambda ps b => Q.lam Γ ps b
   | .Forall _ _ => Q.prop
-  | .UninterpretedCall f _ as => Q.call f && partsOkL Q tc Γ as
+  | .UninterpretedCall f _ as => Q.unint && Q.call f && partsOkL Q tc Γ as
   | .FunctionInvocation f _ as => Q.call f && partsOkL Q tc Γ as
   | .IfExpr c a b => partsOk Q tc Γ c && partsOk Q tc Γ a && partsOk Q tc Γ b
   | .ADT c _ as => Q.ctor c && partsOkL Q tc Γ as
@@ -133,7 +136,10 @@ def partsOk (Q : Parts) (tc : List (Id × Ty) → Expr → Option Ty) (Γ : List
   | .PropNot _ => Q.prop
   | .PropEquals _ _ => Q.prop
   | .PropIf _ _ _ => Q.prop
-  | .PropAssume _ b => partsOk Q tc Γ b
+  -- Evaluation reads the oracle's answers at a `PropAssume`: a lambda that comes to one may make
+  -- its own typing undetermined (`not_all_admits_typesDet`), so only parts with propositions
+  -- allow it.
+  | .PropAssume _ b => Q.prop && partsOk Q tc Γ b
   | .ExtEquals _ _ => Q.prop
   | .ExtElementOfSet _ _ => Q.prop
   | .ExtSubsetOf _ _ => Q.prop
@@ -178,8 +184,9 @@ theorem partsOk_all_aux {tc : List (Id × Ty) → Expr → Option Ty} : ∀ (s :
     have h2 : ∀ x, Parts.all.ctor x = true := fun _ => rfl
     have h3 : ∀ x y z, Parts.all.lam x y z = true := fun _ _ _ => rfl
     have h4 : Parts.all.prop = true := rfl
+    have h5 : Parts.all.unint = true := rfl
     cases e <;> simp at hs <;>
-      simp (disch := omega) only [partsOk, h1, h2, h3, h4, ih, ihL, ihE, Bool.and_self]
+      simp (disch := omega) only [partsOk, h1, h2, h3, h4, h5, ih, ihL, ihE, Bool.true_or, Bool.and_self]
     split <;> simp (disch := omega) only [Bool.and_self]
 
 theorem partsOk_all {tc : List (Id × Ty) → Expr → Option Ty} (e : Expr) (Γ : List (Id × Ty)) :

@@ -550,7 +550,7 @@ theorem tyClosed_enc {C : Coverage} {Re : InputRead} {G : List Inst} (hG : Insts
   exact fun h => hwb ts ha h.1 h.2
 
 /-- **`VarKeeps` for the oracle of the encoded input, where `encPlainB` checks the types of the
-coverage**, `O` admits every closure and lists the lambdas of the encoded program, its primitive
+coverage**, `O` admits the closures that check and lists the lambdas of the encoded program, its primitive
 types are of `HasTyOk`, and the equality of the datatype of the bags of the encoder evaluates at
 the types of `encOk`. -/
 theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}

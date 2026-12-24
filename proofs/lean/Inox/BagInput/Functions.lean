@@ -104,15 +104,19 @@ theorem varOracle_admits (hx : exactFns C = []) {Ls : List LambdaEntry} :
     (elemsAt C) (sigOf C) (exactFns C) Q t v = O.admits Q t v
   simp [encAdmits, hx]
 
+/-- `varOracle_admits`, where `O` admits every closure. -/
+theorem varOracle_admitsAll (hx : exactFns C = []) {Ls : List LambdaEntry} {Q : Program} (hQ : O.AdmitsAll Q) :
+    (varOracle O C R0 Re Ls).AdmitsAll Q := fun t v => by rw [varOracle_admits hx]; exact hQ t v
+
 /-- It admits every function where `O` does and no type of functions is of `exactFns`. -/
 theorem varOracle_typingWF (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hne : R0.program ≠ Re.program) (hx : exactFns C = []) {Ls : List LambdaEntry} {Q : Program}
-    (hQ : O.TypingWF Q) : (varOracle O C R0 Re Ls).TypingWF Q where
+    (hQ : O.AdmitsAll Q) : (varOracle O C R0 Re Ls).TypingWF Q where
   toAnswered := encOracle_answered hO hTW hR hne
-  admits := fun t v => by rw [varOracle_admits hx]; exact hQ.admits t v
+  admits_iff := Oracle.admits_iff_of_all (varOracle_admitsAll hx hQ)
 
 /-- It admits the encodings of the functions that the input admits and that are as `FnFits` says. -/
-theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)
+theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)
     (hok : C.Ok) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} {ts : List Ty} {u : Ty} {ks : List Kind}
     {k : Kind} (hg : (.FunctionType ts u, .fn ks k) ∈ C.fnKinds)
     (he : erase (.FunctionType ts u) = .FunctionType ts u) {f f' : Value}
@@ -149,7 +153,7 @@ theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     · next h' =>
       obtain ⟨-, _, _, k', hm, -⟩ := h'
       exact absurd ⟨rfl, _, _, exactFns_of_mem hm ▸ hg, by rw [erase_enc, he]⟩ h
-    · exact hTWF.admits _ _
+    · exact hTWF _ _
 
 end
 

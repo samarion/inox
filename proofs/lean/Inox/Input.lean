@@ -653,7 +653,7 @@ def CSig.empty : CSig :=
   { ctors := [], funs := [], unint := [], flat := [], sorts := [], elems := [], paramKind := .int }
 
 def Coverage.none (n : Nat) (why : String) : Coverage :=
-  { names := namesOf ⟨[], []⟩, sig := .empty, kinds := {}, defs := [], scopes := [], scopesAt := [],
+  { names := namesOf { rows := [] }, sig := .empty, kinds := {}, defs := [], scopes := [], scopesAt := [],
     elems := [], vars := [], covered := [], constraints := n, first := some why }
 
 /-- The check of a proposition in a position where its truth is read, such as a constraint (`TruthEnc`): its
@@ -919,7 +919,7 @@ partial def usesIn (c : Ctx) (I : Inner) (withBags : List Id) (s : Sexp) (acc : 
   | .expr [.atom "as", .atom k, .expr ts] =>
     if ["function", "uninterpreted"].contains (c.table.kind k) then
       let acc := ts.foldl (fun acc t => usesIn c I withBags t acc) acc
-      callOf k (ts.map (tyOf c)) acc
+      callOf k (ts.map fun t => (tyOf c t).getD (readTy t)) acc
     else usesIn c I withBags (.expr ts) acc
   | .expr [.atom "forall", .expr ps, b] | .expr [.atom "exists", .expr ps, b] =>
     let acc := ps.foldl (fun acc p => match p with
@@ -984,6 +984,52 @@ def splitDatatypes : Sexp → List Sexp
     else [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]]
   | d => [d]
 
+/-- What `s`, `n` deep, says of the sorts of the symbols: the sorts `R` under which it names each
+symbol `f`, `(as f R)`; the type parameters that a `par` binds in it, but those of the
+declarations of uninterpreted functions `(declare-fun (par (A …) (f (S …) R)))`; and these
+declarations, with their type parameters and the sort of their results. None where `s` is deeper
+than `n`. -/
+def sortsNamed : Nat → Sexp → Option (List (String × Sexp) × List String × List (String × List Sexp × Sexp))
+  | 0, _ => none
+  | _ + 1, .atom _ => some ([], [], [])
+  | n + 1, .expr items => do
+    -- the parts of `items` that are looked into, and what `items` itself says
+    let (parts, own) : List Sexp × (List (String × Sexp) × List String × List (String × List Sexp × Sexp)) :=
+      match items with
+      | [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
+        (ret :: ps, [], [], [(f, tps, ret)])
+      | [.atom "as", .atom f, R] => (items, [(f, R)], [], [])
+      | .atom "par" :: .expr tps :: _ => (items, [], tps.filterMap (fun | .atom a => some a | _ => none), [])
+      | _ => (items, [], [], [])
+    let rs ← parts.mapM (sortsNamed n)
+    pure (own.1 ++ rs.flatMap (·.1), own.2.1 ++ rs.flatMap (·.2.1), own.2.2 ++ rs.flatMap (·.2.2))
+
+/-- The table where the uninterpreted functions without type arguments (`Table.unkeyed`) whose
+calls the certificate `cert` doesn't name at a single instance are of no kind that the reader
+reads, so that their calls are refused. A call of one of them reads as the call of the function
+`UninterpretedCall f []` whatever the sort `R` that it is under, `(as f R)`, which picks the
+instance of the function, and so must be the same for all its calls. The instance is single where
+every call is under the same sort `R`, where `R` mentions no type parameter that a `par` binds,
+whose instances may be several (those of the function of a `define-fun` of `par`, whose body calls
+it, at each type argument), and where every type parameter of the declaration of the function is
+in the sort of its result, so that `R` gives each (the sorts of the arguments, which the reader
+doesn't read, give no other). -/
+def Table.oneInstance (cert : Sexp) (t : Table) : Table :=
+  let ok : String → Bool := match sortsNamed 100000 cert with
+    | none => fun _ => false
+    | some (keys, pars, decls) => fun f =>
+      let at1 := match (keys.filter (·.1 == f)).map (·.2) with
+        | [] => true
+        | r :: rs => rs.all (sexpEq r) && !pars.any (sexpMentions · r)
+      at1 && (decls.filter (·.1 == f)).all fun (_, tps, ret) => tps.all fun
+        | .atom a => sexpMentions a ret
+        | _ => false
+  let bad := t.unkeyed.filter (!ok ·)
+  { t with
+    rows := t.rows.map fun (a, k, d) =>
+      if bad.contains a then (a, "uninterpreted at several instances", d) else (a, k, d)
+    unkeyed := t.unkeyed.filter ok }
+
 /-- The input of a certificate as it is read, with the names `names` of the encoder where they are
 given, and otherwise those that `namesOf` finds by the names Inox gives them. -/
 def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
@@ -1005,10 +1051,10 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | .expr (.atom "constraint" :: i :: .expr [.atom "encoded", e] :: _) =>
       some (unintArgs us i, unintArgs us e)
     | _ => none
-  let tin := Table.of symbols
+  let tin := (Table.of symbols).oneInstance certificate
   let same := tin.sameUnints
   let tin := tin.unints same
-  let tout := Table.of (sectionOf certificate "source-symbols")
+  let tout := (Table.of (sectionOf certificate "source-symbols")).oneInstance certificate
   let made := encoderSymbols certificate
   let N := names.getD (namesOf tout made)
   let bound := definitions.flatMap fun
@@ -1157,11 +1203,13 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   -- calls of functions whose bodies are (`Inox.PropRead.propify`)
   let ctors (enc : Ty → Ty) : List Constructor := datas.flatMap fun d => d.ctors.map fun (c, fs) =>
     .Constructor c d.name (fs.map fun (f, T) => .Param f (enc T))
-  let rets (enc : Ty → Ty) : List (Id × Ty) := funs.map fun f => (f.name, enc f.ret)
-  let props := Inox.PropRead.propFuns extEq (ctors id) (rets id)
+  let tySig (enc : Ty → Ty) : Inox.PropRead.TySig :=
+    { ctors := ctors enc, sorts := sortsIn.map fun (s, tps, _) => (s, tps)
+      fns := funs.map fun f => (f.name, f.tparams, enc f.ret) }
+  let props := Inox.PropRead.propFuns extEq [] (tySig id)
     (funs.map fun f => (f.name, f.params.zip f.sorts, f.body)) (funs.length + 1) []
   let prop (enc : Ty → Ty) (Γ : List (Id × Ty)) (e : Expr) : Expr :=
-    Inox.PropRead.propify extEq (ctors enc) (rets enc) props 1000 (Γ.map fun (x, T) => (x, enc T)) e
+    Inox.PropRead.propify extEq [] (tySig enc) props 1000 (Γ.map fun (x, T) => (x, enc T)) e
   let funs := funs.map fun f => { f with
     body := prop id (f.params.zip f.sorts) f.body
     body' := prop (encTy N) (f.params.zip f.sorts) f.body' }

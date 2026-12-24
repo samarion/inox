@@ -5,6 +5,8 @@ public import Inox.TypedTerms.Build
 public import Inox.TypedTerms.FnTypes
 public import Inox.TypedTerms.Preds
 public import Inox.TypedTerms.TupleVals
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,8 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 

@@ -553,7 +553,7 @@ theorem apply_congr_at {O O' : Oracle} {Q : Program} (h : O.SameAt O' Q) (n : In
 /-- What the encoded program types without refinements relates to values that the input does: the results of the encoding
 `f'` of a function `f` of the input are of the type of the result of `T'`, where those of `f` are of that of `T`. -/
 theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
@@ -643,8 +643,8 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hx0 : TCV O R0.program (.TupleType (erase_all (paramTysOf T))) (.TupleV xs) := by
     have h1 := hkS.keeps.typed _ heT hadS [] _ ((tupleV_iff hO1 hT1).2 tx)
     rw [hlS, ← hae] at h1
-    have hd : DistinctEv O R0.program := distinctEv_of_respecting hO.toSoundRest (hTWF R0.program).respecting
-    have hAd := admitted_of_typingWF (hTWF R0.program)
+    have hd : DistinctEv O R0.program := distinctEv_of_respecting hO.toSoundRest hTW.respecting
+    have hAd := admitted_of_checked (hTWF R0.program).checked
     have := tcad_of_admissible hO.toSoundRest (askChecked_of_admits hd hAd) (askEv_of_admits hd hAd) h1
     rwa [heT] at this
   obtain ⟨_, e2, hx1⟩ := tcv_tuple hx0
@@ -677,7 +677,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 the oracle `varOracle`, where those of the input are and evaluation of the encoded program keeps the values
 that the semantics admits (`KeepsAdmitted`). -/
 theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
@@ -746,13 +746,14 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     · refine mergesTyped_of_check hO1 (fun K V hK hV => ?_) hmt hm hmi hl
       by_cases hx : exactFns C = []
       · exact fun _ _ _ _ _ _ => (varOracle_typingWF hO hTW hR hne hx (hTWF _)).admits _ _
+          (.inr (.inr (by simp [noAsmV, noAsmFree, mergeBody, noAsm])))
       · have hw : mergeWideOf C R0 = mergeWide C R0 := by
           funext t; simp [mergeWideOf, List.isEmpty_iff, hx]
         rw [hw] at hK hV
         have hel : elemsOk C.plain = true := by
           simp only [coverCheck, Bool.and_eq_true] at h
           exact h.1.1.1.1.1.1.1.2
-        exact mergeAdm_encoded hO (hTWF _) (hTWF _) hok hel hfit.1 hfc (mergeFit_of hO hK) (mergeFit_of hO hV)
+        exact mergeAdm_encoded hO hTW (hTWF _) (hTWF _) hok hel hfit.1 hfc (mergeFit_of hO hK) (mergeFit_of hO hV)
           (fun _ _ => merge_not_held (Q := Re.program) hK) (fun _ _ => merge_not_held (Q := Re.program) hV)
     · rw [encInterps, genInterps_nil_tp (fun f => unintTParams_nil
         (fun e he => (unintInterpsCheck_unint hck he).1) f), List.append_nil] at hmi

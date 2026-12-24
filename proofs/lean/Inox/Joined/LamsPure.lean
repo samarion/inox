@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.AdmissibleIff
+public import Inox.ExprEq
 public import Inox.Joined.ScopedTyping
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -27,20 +28,30 @@ declared types (`lamsPure`), if the oracle admits each closure that type checks.
 namespace Inox.Joined
 
 open Inox.Semantics
+open Inox.TypeSubst (unitS)
+
+/-- The lambda names no type parameter. -/
+def noTyLam (ps : List Param) (b : Expr) : Bool :=
+  Inox.Input.exprEq (Inox.TypeSubst.esubst unitS (.Lambda ps b)) (.Lambda ps b)
+
+theorem noTyLam_noTy {ps : List Param} {b : Expr} (h : noTyLam ps b = true) :
+    Inox.TypeSubst.psubst unitS ps = ps ∧ Inox.TypeSubst.esubst unitS b = b := by
+  have := Inox.Input.exprEq_eq h
+  simpa only [Inox.TypeSubst.esubst, Expr.Lambda.injEq] using this
 
 /-- The lambdas with a pure body and declared types of the variables that they capture and of the
 parameters that the body reads, which name no type parameters. -/
-def pureParts (ss : List ADTSort) : Parts where
+def pureParts (ss : List ADTSort) (nt : Bool) : Parts where
   call _ := true
   ctor _ := true
   prop := true
-  lam Γ ps b := pure_expr ss b && reads_declared ss ps b && lamClosedIn (fvE (.Lambda ps b)) ps b &&
+  lam Γ ps b := pure_expr ss b && reads_declared ss ps b && (nt || noTyLam ps b) &&
     Γ.all fun p => !occurs_free p.1 (.Lambda ps b) || declared_type ss (erase p.2)
 
 /-- The lambdas that the evaluation of `e` comes to are of `pureParts`. -/
 def lamsPure (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Bool :=
-  partsOk (pureParts ss) (tcE cs ss GT σ) Γ e
+  partsOk (pureParts ss σ.isEmpty) (tcE cs ss GT σ) Γ e
 
 theorem mem_of_ibVarTy {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)}, ibVarTy Γ x = some T → (x, T) ∈ Γ
   | [], h => by simp [ibVarTy] at h
@@ -55,21 +66,27 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     (hAd : AdmitsPure O P) (hE : AskEv (.admitted O P))
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e := by
-  intro Δ ps b hm U hb tys vs _ _ hbd hval
+  intro Δ ps b hm U hb tys vs hag hT hbd hval
   have hl := partsOk_lam hm h
   simp only [pureParts, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
-    Bool.not_eq_true'] at hl
+    Bool.not_eq_true', List.isEmpty_iff] at hl
   obtain ⟨⟨⟨hp, hrd⟩, hcl⟩, hd⟩ := hl
-  obtain ⟨hn1, hn2⟩ := lamClosedIn_noTy hcl
   refine ⟨.inr (ctxDecl_of_mem fun p hp hx => (hd p hp).resolve_left (by simp [hx])), ?_⟩
+  have hdecl : ∀ x T, ibVarTy Δ x = some T → occurs_free x (.Lambda ps b) = true →
+      declared_type (pSs P) (erase T) = true :=
+    fun x T hT hx => (hd _ (mem_of_ibVarTy hT)).resolve_left (by simp [hx])
+  rcases hcl with rfl | hcl
+  · cases hT.1 rfl
+    exact hAd _ _ _ _ hp
+      (admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd hdecl hval)
+  obtain ⟨hn1, hn2⟩ := noTyLam_noTy hcl
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
       erase_all (param_types ps) := fun σ => by
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]
   rw [hps σ, tcE_noTyParams σ hn2, ← hps []] at hb
   rw [hps σ, ← hps []]
-  refine hE _ _ _ (ev_lam_tys hcl tys [] vs) (hAd _ _ _ _ hp ?_)
-  exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd
-    (fun x T hT hx => (hd _ (mem_of_ibVarTy hT)).resolve_left (by simp [hx])) hval
+  refine hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs) (hAd _ _ _ _ hp ?_)
+  exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd hdecl hval
 
 /-- `lamsOk_of_pure`, where evaluation keeps the values that the semantics admits. -/
 theorem KeepsAdmitted.lamsOk {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)

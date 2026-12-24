@@ -158,13 +158,13 @@ theorem uninterp_eq_none {A : Asm} {Q : Program} {f : Id} {tps tps0 : List Ty}
     · simp only [dite_eq_left_of_eq_true (eq_true hf)]
     · simp only [dite_eq_right_of_eq_false (eq_false hf), hr, h]
 
-theorem apply_eq {A : Asm} {G : Graph} {Q : Program} {ps : List Param} {body : Expr}
+theorem apply_eq {A : Asm} {G : Graph} [G.Unfolds] {Q : Program} {ps : List Param} {body : Expr}
     {tys : List TypeBinding} {vars : List Binding} {fuel : Int} {vs : List Value} :
     fapplyA A G O Q fuel (.ClosureV ps body (.Env tys vars)) vs =
       if _h : fuel ≤ 0 then .OutOfFuel else
         bindR (bind_all (param_ids ps) vs)
           (fun bs => fevalA A G O Q (fuel - 1) (Env.Env tys (append_env bs vars)) body) := by
-  rw [fapplyA]
+  rw [fapplyA_closure]
   by_cases hf : fuel ≤ 0
   · simp only [dite_eq_left_of_eq_true (eq_true hf)]
   · simp only [dite_eq_right_of_eq_false (eq_false hf)]

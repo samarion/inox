@@ -3,11 +3,13 @@ module
 
 public import Inox.Joined.Admissible
 public import Inox.Joined.GtOf
-public import Inox.Joined.LamsPure
+public import Inox.Joined.PerCheck
 public import Inox.Joined.Read
 public import Inox.Joined.ScopedTyping
-public import Inox.Joined.TcvEquiv
 public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.LamsPure
+public import Inox.Joined.TcvEquiv
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,10 +18,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The instances of the functions that a lambda calls
@@ -87,13 +87,16 @@ theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b)
   · exact instances_ok_of_gtOkB (by assumption)
   · simp [instances_ok]
 
-/-- The expression `e`, a lambda or lets around one, names no type parameter and only variables of
-`Γ`, and it type checks at `T` without refinements, with the instances of the functions that it
+/-- The expression `e`, a lambda or lets around one, names only variables of `Γ`, and it type
+checks at `T` without refinements, with the instances of the functions that it
 calls (`lamGt`), where the variables of `Γ` have their types, erased, and its lambdas are of
 `lamsPure`: its values in environments
-of values of the same codes are then function values of `T` of the same code (`let_val`). -/
-def lamWfB (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
+of values of the same codes are then function values of `T` of the same code (`let_val`). Where the
+classes go by results, it has the same results in environments of values of one class (`sameB`). -/
+def lamWfB [ByResults] (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
   lamClosedIn (Γ.map Prod.fst) [] e &&
+    (!ByResults.on ||
+      sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e) &&
     (match tcE R.ctors R.sorts (instL (lamGt R e)) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e with
     | some U => ebeq U (erase T)

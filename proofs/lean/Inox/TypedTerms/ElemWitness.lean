@@ -3,6 +3,7 @@ module
 
 public import Inox.TypedTerms.Build
 public import Inox.TypedTerms.Witness
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,10 +13,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The elements where a set is not of its type
@@ -151,8 +150,8 @@ theorem choose_elems (hD : DataOk D) {Good : SmtModel → Prop} :
     exact ⟨M2, h4, h6, fun w' hw' => (List.mem_cons.mp hw').elim (fun h => h ▸ h7) (h5 w')⟩
 
 /-- The typings that the constant of `w` gives of its set hold in the models that take it. -/
-theorem elemRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
-    {c : BuildSig} (hvals : ValsOk c.data M c.vals) (hcmp : CmpOk O Ps c.cmp)
+theorem elemRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain) {c : BuildSig}
+    (hvals : ValsOk c.data M c.vals) (hcmp : CmpOk O Ps c.cmp)
     (hb : RecOk c.data O Ps K C CT M (build c 12)) {w : ElemWit}
     (h : ElemOk c.data O Ps K C CT M w) : GHold c.data O Ps K C CT M (elemRefs c w) := by
   intro G r hr

@@ -2443,12 +2443,12 @@ theorem const_rel {b : Expr} {w : Value} {k : Kind} (h : constVal b = some (w, k
   · exact .prim .unit _ rfl
 
 /-- The function of a constant gives it, where it takes the arguments. -/
-theorem const_apply {G : Graph} {Q : Program} {b : Expr} {w : Value} {k : Kind}
+theorem const_apply {G : Graph} [G.Unfolds] {Q : Program} {b : Expr} {w : Value} {k : Kind}
     (h : constVal b = some (w, k)) {ps : List Param} {e : Env} {vs : List Value} {fuel : Int} {v : Value}
     (hv : fapplyA A G O Q fuel (.ClosureV ps b e) vs = .Ok v) :
     ¬ fuel ≤ 0 ∧ ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧ w = v := by
   obtain ⟨tys, vars⟩ := e
-  rw [fapplyA] at hv
+  rw [fapplyA_closure] at hv
   by_cases hf0 : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
     cases hv
@@ -2465,12 +2465,12 @@ theorem const_apply {G : Graph} {Q : Program} {b : Expr} {w : Value} {k : Kind}
     · cases hv
     · cases hv
 
-theorem const_eval {G : Graph} {Q : Program} {b : Expr} {w : Value} {k : Kind}
+theorem const_eval {G : Graph} [G.Unfolds] {Q : Program} {b : Expr} {w : Value} {k : Kind}
     (h : constVal b = some (w, k)) {ps : List Param} {e : Env} {vs : List Value} {fuel : Int}
     (hf : ¬ fuel ≤ 0) {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs) :
     fapplyA A G O Q fuel (.ClosureV ps b e) vs = .Ok w := by
   obtain ⟨tys, vars⟩ := e
-  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf)]
+  rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false hf)]
   simp only [hbs]
   cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
   all_goals
@@ -6277,7 +6277,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         cases hRf with
         | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [fapplyA] at hv
+          rw [fapplyA_closure] at hv
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
             cases hv
@@ -6304,7 +6304,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
                 fun hu => by have := bd1 hu; have := bd2 hu; have := bdm (hub (hff hu)); omega, hRv,
                 fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, hbs']
               exact e3 (f' - 1) (by omega)
             · cases hv

@@ -39,7 +39,7 @@ def LamsEnc (O : Oracle) (C : Coverage) (R0 : InputRead) (gt : List Inst)
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
+theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hFA : FitAll C R0) (hfb : fitBase C R0 = true)
@@ -62,7 +62,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
   have hW := plainCheck_sort hpl
   have hgen := fitBase_eqSorts hfb
   refine fnsForward_of hO hTW hok h hi hc hfc hfd
-    (admHooks_of hO hTW.toAnswered hok h hi hc hb hpf hef hdc hUD hIF hD hKd hKt)
+    (admHooks_of hO hTW hok h hi hc hb hpf hef hdc hUD hIF hD hKd hKt)
     (fun gt hgt => (hFA gt hgt).ctor)
     (fun t ht => (hFA [] (by simp [instances_ok])).bagKind t ht)
     fun gt w T k hm he hgt hck => ?_
@@ -84,7 +84,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
   · exact h.1.1.2
 
 /-- **`FnsForward` with functions with type parameters**. -/
-theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
+theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheckQ C R0 = true)

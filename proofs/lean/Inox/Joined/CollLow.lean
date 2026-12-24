@@ -6,6 +6,7 @@ public import Inox.Joined.ClassParts
 public import Inox.Joined.ExtTy
 public import Inox.Joined.Codes
 public import Inox.Lowered.RepK
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,10 +15,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Lowering the results of function values
@@ -720,7 +719,7 @@ end Results
 /-! ## Results of one class are lowered alike -/
 
 section Class
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {br : ByResults}
 
 variable {D : List Data} {M : List (Ty × Id)} {K : CMap} {τ τs : List (Id × Id)}
   {ds : Insts} {fo : Ty → Bool}
@@ -732,7 +731,7 @@ theorem lowerD_clo (hC : ClassCd O P cd) {U : Ty} (hU : isArrow U = true) {r : V
   have hN : NoColl (.ClosureV ps b e) := by simp [NoColl]
   have hr : canonD r = r := by
     have h1 := (noColl_csame hc).mpr hN
-    have h2 := tcv_valTy ((csame_self hc).1)
+    have h2 := tcv_valTy (csame_self hc).1.tcv
     cases r <;> simp only [NoColl] at h1
     all_goals cases U <;> simp_all [isArrow, erase, valTy, baseV, canonD]
   cases U <;> simp only [isArrow, Bool.false_eq_true] at hU <;>
@@ -773,7 +772,7 @@ theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M 
     have hN := noColl_fieldTy hM hr h
     simp only [lowerD, lowC, richIn_field hM h, Bool.false_eq_true, ite_false]
     rw [unCanon_eq hN (valTy_fieldTy hM hr h),
-      unCanon_eq ((noColl_csame hc).mpr hN) (tcv_valTy ((csame_self hc).1)), lowerIn_csame_cd hC hc hN]
+      unCanon_eq ((noColl_csame hc).mpr hN) (tcv_valTy (csame_self hc).1.tcv), lowerIn_csame_cd hC hc hN]
   | .FunctionType As B, T', r, r0, h, hr, hc | .PiType As B, T', r, r0, h, hr, hc => by
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
     exact lowerD_clo hC rfl hc

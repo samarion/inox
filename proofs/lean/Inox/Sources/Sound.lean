@@ -4,6 +4,7 @@ module
 public import Inox.Sources.Check
 public import Inox.Rules.Model
 public import Inox.Reached.Sound
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,7 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -121,8 +121,8 @@ variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- A call that `startedCall` accepts gives a value, where the calls of the starts that hold do. -/
-theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
+theorem called_of_startedCall [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G O P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
@@ -137,8 +137,8 @@ theorem called_of_startedCall (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
 
 /-- The instances of the defining equations of functions that `eqInstS` accepts hold in a model
 where the calls agree and the calls of the starts that hold give values. -/
-theorem eqInstOk_of_inv (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
+theorem eqInstOk_of_inv [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G O P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {starts : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M starts) :
     EqInstOk eqs starts M := by
@@ -226,9 +226,9 @@ theorem inv_semStarts {M : SmtModel} {J : List (SmtTerm × SmtTerm)} (hJ : Inv G
 
 /-- The clauses of the instances that `sourceFacts` accepts hold in the intended models where the
 base clauses and the clauses of the fresh-symbol steps hold. -/
-theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_sourceFact [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel}
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e) {M : SmtModel}
     (hM : Intended G O P D S Γ env r M) (hsat : Satisfies M (extend r.base r.fresh))
     {t : Term} (ht : t ∈ sourceFacts r) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by

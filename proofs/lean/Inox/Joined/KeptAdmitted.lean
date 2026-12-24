@@ -19,21 +19,29 @@ import all Inox.Semantics
 /-!
 # Evaluation keeps the values that the semantics admits
 
-`KeepsAdmitted O P` holds of an oracle that admits every closure (`Oracle.TypingWF`), and of one that
-admits each closure that type checks.
+`KeepsAdmitted O P` holds of an oracle that admits each closure that type checks, as one that admits every
+closure does (`Oracle.AdmitsChecked`).
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
 
+/-- The oracle admits the closures that type check at `P`. -/
+def _root_.Inox.Semantics.Oracle.AdmitsChecked (O : Oracle) (P : Program) : Prop :=
+  ∀ T v, admissible O P (O.lambdas P) T v = true → O.admits P (erase T) v = true
+
 /-- An oracle that admits every closure admits those that type check. -/
-theorem admitted_of_typingWF {O : Oracle} {P : Program} (hTW : O.TypingWF P) (T : Ty)
+theorem _root_.Inox.Semantics.Oracle.AdmitsAll.checked {O : Oracle} {P : Program}
+    (h : O.AdmitsAll P) : O.AdmitsChecked P := fun T v _ => h (erase T) v
+
+/-- Such an oracle admits, as the semantics does, those that type check. -/
+theorem admitted_of_checked {O : Oracle} {P : Program} (hCh : O.AdmitsChecked P) (T : Ty)
     (ps : List Param) (b : Expr) (e : Env)
     (h : admissible O P (O.lambdas P) T (.ClosureV ps b e) = true) :
     admitted O P T (.ClosureV ps b e) = true := by
   unfold admitted
-  simp [h, hTW.admits]
+  simp [h, hCh _ _ h]
 
 section
 variable {O : Oracle} {P : Program}
@@ -104,11 +112,5 @@ theorem keepsAdmitted_of_checked {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   keepsAdmitted_of hO hD
     (admitsCaptured hO.toSoundRest (askChecked_admitted hD hA) (askEv_admitted hD hA.ev)) hA.ev hA.pure
     hC hE
-
-/-- `keepsAdmitted_of`, for an oracle that admits every closure. -/
-theorem keepsAdmitted_of_typingWF {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hC : ∀ {O' : Oracle}, O'.SoundRest → CollsOk (.admitted O P) O' P)
-    (hE : EvalAdmits (.admitted O P) P) : KeepsAdmitted O P :=
-  keepsAdmitted_of_checked hO hTW.toAnswered hTW.admitsChecked hC hE
 
 end Inox.Joined

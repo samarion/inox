@@ -31,10 +31,14 @@ theorem Oracle.intended_answer :
     Oracle.intended.answer = Oracle.base.detCAnswer SQ := by
   rw [Oracle.intended, Oracle.answer_withAnswers]
 
+/-- The oracle of the semantics admits every closure. -/
+theorem Oracle.intended_admits (P : Program) : Oracle.intended.AdmitsAll P := fun _ _ => by
+  simp [Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]
+
 /-- The oracle of the semantics answers equivalent questions alike, as determination by answers
 that do so determines, and `true` only where that determines `true`. -/
 theorem Oracle.intended_typingWF (P : Program) : Oracle.intended.TypingWF P where
-  admits _ _ := by simp [Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]
+  admits_iff := Oracle.admits_iff_of_all (Oracle.intended_admits P)
   rhs_sq := by rw [Oracle.intended, Oracle.rhsWith_withAnswers]; exact Oracle.base_rhs_sq
   respecting := by
     rw [Oracle.intended_answer]

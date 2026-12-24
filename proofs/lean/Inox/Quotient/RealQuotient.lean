@@ -4,8 +4,8 @@ module
 public import Inox.Mathlib.LinearCombination
 public import Inox.Quotient.BagQuotient
 public import Inox.Quotient.Entries
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

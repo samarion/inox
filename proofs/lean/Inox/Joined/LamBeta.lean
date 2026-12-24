@@ -4,8 +4,8 @@ module
 public import Inox.Simplified
 public import Inox.FLocal
 public import Inox.SameUpTo
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -167,33 +167,6 @@ theorem withArgs_eval {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es
   · rw [fevalA, fevalA, vals_list.mpr h1, vals_list.mpr h2]
     rfl
 
-theorem withArgs_back {t b : Expr} {es es' : List Expr} (ht : opArgs t = some es)
-    (hb : withArgs t es' = some b) (hl : es.length = es'.length) : withArgs b es = some t := by
-  unfold withArgs at hb
-  split at hb
-  all_goals try (cases hb; done)
-  all_goals (cases hb; cases ht; rfl)
-
-theorem occurs_opArgs {b : Expr} {es : List Expr} (hb : opArgs b = some es) {e : Expr}
-    (he : e ∈ es) {z : Id} (hz : occurs_free z e = true) : occurs_free z b = true := by
-  unfold opArgs at hb
-  split at hb
-  all_goals try (cases hb; done)
-  all_goals cases hb
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · cases List.mem_singleton.mp he; simp [occurs_free, hz]
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · cases List.mem_singleton.mp he; simp [occurs_free, hz]
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · cases List.mem_singleton.mp he; simp [occurs_free, hz]
-  · rcases List.mem_cons.mp he with rfl | he
-    · simp [occurs_free, hz]
-    · simp [occurs_free, occurs_exprs_mem he hz]
-  · simp [occurs_free, occurs_exprs_mem he hz]
-
 theorem bind_all_ex : ∀ {ids : List Id} {vs : List Value}, ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs
   | [], [], _ => ⟨_, rfl⟩
@@ -342,7 +315,7 @@ theorem beta_up (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int} {
   refine ⟨N + 1, ?_⟩
   rw [fevalA]
   simp only [fevalA, vals_list.mpr (vals_mono hO (show N ≤ N + 1 by omega) havs)]
-  rw [fapply_capture asmC_local, fapplyA, dite_eq_right (by omega)]
+  rw [fapply_capture asmC_local, fapplyA_closure, dite_eq_right (by omega)]
   simp only [hbs, Int.add_sub_cancel]
   rw [← withArgs_eval h1 h3 hvs hvs', hw]
 
@@ -357,7 +330,7 @@ theorem beta_down (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int}
   split at hw
   · next avs havs =>
     have havs := vals_list.mp havs
-    rw [fapply_capture asmC_local, fapplyA] at hw
+    rw [fapply_capture asmC_local, fapplyA_closure] at hw
     split at hw
     · cases hw
     · next hn =>
@@ -466,6 +439,57 @@ def applyAt (t t' : Expr) (p : List Nat) (b : Expr) : Option Expr :=
     (exchange t t' p b).filter fun b' => (exchange t' t p b').any (exprEq 1000 · b)
   else none
 
+/-- The operands of an operation, with a number for it: those of `Inox.Lowered.kids`, and of the operations
+of sets, bags, maps, tuples and floating-point numbers. An operation that compares sets extensionally has
+the number of the plain one. It only finds what names may stand for, which checks accept or not. -/
+def operands : Expr → Option (Nat × List Expr)
+  | .TupleSelect a i => some (100 + i.toNat, [a])
+  | .FiniteSet es _ => some (50, es)
+  | .SetAdd s a => some (51, [s, a])
+  | .ElementOfSet a s | .ExtElementOfSet a s => some (52, [a, s])
+  | .SubsetOf a b | .ExtSubsetOf a b => some (53, [a, b])
+  | .SetUnion a b => some (54, [a, b])
+  | .SetIntersection a b => some (55, [a, b])
+  | .SetDifference a b => some (56, [a, b])
+  | .BagAdd s a => some (57, [s, a])
+  | .MultiplicityInBag a s => some (58, [a, s])
+  | .BagUnion a b => some (59, [a, b])
+  | .BagIntersection a b => some (60, [a, b])
+  | .BagDifference a b => some (61, [a, b])
+  | .FiniteMap [] d _ _ => some (62, [d])
+  | .MapApply m a => some (63, [m, a])
+  | .MapUpdated m a b => some (64, [m, a, b])
+  | .MapMerge s a b => some (65, [s, a, b])
+  | .BVUnsignedToSigned a | .BVSignedToUnsigned a => some (66, [a])
+  | .FPAdd r a b => some (67, [r, a, b])
+  | .FPSub r a b => some (68, [r, a, b])
+  | .FPMul r a b => some (69, [r, a, b])
+  | .FPDiv r a b => some (70, [r, a, b])
+  | .FPFMA r a b c => some (71, [r, a, b, c])
+  | .FPRound r a => some (72, [r, a])
+  | .Sqrt r a => some (73, [r, a])
+  | .FPCast _ _ r a => some (74, [r, a])
+  | .FPToBV _ _ r a => some (75, [r, a])
+  | .FPFromBinary _ _ a => some (76, [a])
+  | .FPToReal a => some (77, [a])
+  | .FPUMinus a => some (78, [a])
+  | .FPAbs a => some (79, [a])
+  | .FPMax a b => some (80, [a, b])
+  | .FPMin a b => some (81, [a, b])
+  | .FPEquals a b => some (82, [a, b])
+  | .FPLessThan a b => some (83, [a, b])
+  | .FPGreaterThan a b => some (84, [a, b])
+  | .FPLessEquals a b => some (85, [a, b])
+  | .FPGreaterEquals a b => some (86, [a, b])
+  | .FPIsZero a => some (87, [a])
+  | .FPIsInfinite a => some (88, [a])
+  | .FPIsNaN a => some (89, [a])
+  | .FPIsNegative a => some (90, [a])
+  | .FPIsPositive a => some (91, [a])
+  | .FPIsNormal a => some (92, [a])
+  | .FPIsSubnormal a => some (93, [a])
+  | e => Inox.Lowered.kids e
+
 /-- The operations of `e` that aren't in a lambda, to the depth `n`, with their positions. -/
 def opsIn : Nat → Expr → List (List Nat × Expr)
   | 0, _ => []
@@ -480,7 +504,7 @@ def opsIn : Nat → Expr → List (List Nat × Expr)
         es.zipIdx.flatMap fun (a, i) => under [i + 1] a
       | .IfExpr c a b => under [1] c ++ under [2] a ++ under [3] b
       | .Assume q a => under [1] q ++ under [2] a
-      | e => match kids e with
+      | e => match operands e with
         | some (_, es) => es.zipIdx.flatMap fun (a, i) => under [i + 1] a
         | none => []
 

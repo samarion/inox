@@ -10,6 +10,7 @@ public import Inox.Certify.Sound
 public import Cpc.ApiCorrect
 public import Cpc.Proofs.TypePreservation.Full
 public import Cpc.Proofs.Canonical.Eval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -78,7 +79,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -175,14 +175,19 @@ theorem no_good_model_of_unfold_on_closed (ok : Equation → List Smtm.SmtValue 
 
 /-- Where `Inox.Certify.certify` holds of a certificate, the input that it reads has no solution,
 whatever the interpretations of its uninterpreted functions, without any hypothesis on Logos or
-the oracle. -/
+the oracle, where the solver's assumption of the quotients of the input holds, if it has some
+(`InputRead.QuotientsAssumed`), and for values whose functions are congruent then
+(`InputRead.CongruentValues`). -/
 theorem certify_sound_closed {certificate : Sexp}
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
-      Joined.InputRead.InterpsTyped Semantics.Oracle.listing { R with interps := is } →
+      Joined.InputRead.InterpsOfTypes Semantics.Oracle.listing { R with interps := is } →
+      Joined.InputRead.QuotientsAssumed Semantics.Oracle.listing { R with interps := is } →
       Certify.InterpsFit { R with interps := is } →
-      ∀ vs, ¬ Joined.InputSolution Semantics.Oracle.listing { R with interps := is } vs :=
+      ∀ vs, Joined.InputRead.CongruentValues Semantics.Oracle.listing { R with interps := is } vs →
+        Joined.InputRead.CallsChecked Semantics.Oracle.listing { R with interps := is } vs →
+        ¬ Joined.InputSolution Semantics.Oracle.listing { R with interps := is } vs :=
   Certify.certify_sound_intended logos_sound logos_typing h hR
 
 /-- Semantic version of `certify_sound_closed`: where `Inox.Certify.certify` holds of a
@@ -192,9 +197,12 @@ theorem certify_sound_closed_sem {certificate : Sexp}
     (h : Certify.certify certificate = true) {R : Joined.InputRead}
     (hR : Joined.readInput certificate = .ok R) :
     ∀ (is : List Semantics.Interpretation),
-      Joined.InputRead.InterpsTyped Semantics.Oracle.listing { R with interps := is } →
+      Joined.InputRead.InterpsOfTypes Semantics.Oracle.listing { R with interps := is } →
+      Joined.InputRead.QuotientsAssumed Semantics.Oracle.listing { R with interps := is } →
       Certify.InterpsFit { R with interps := is } →
-      ∀ vs, ¬ Joined.DecidedSolution Semantics.Oracle.listing { R with interps := is } vs :=
+      ∀ vs, Joined.InputRead.CongruentValues Semantics.Oracle.listing { R with interps := is } vs →
+        Joined.InputRead.CallsChecked Semantics.Oracle.listing { R with interps := is } vs →
+        ¬ Joined.DecidedSolution Semantics.Oracle.listing { R with interps := is } vs :=
   Certify.certify_sound_intended_sem logos_sound logos_typing h hR
 
 end Inox

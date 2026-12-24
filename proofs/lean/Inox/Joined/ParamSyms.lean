@@ -9,6 +9,7 @@ public import Inox.Joined.Foralls
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamGuards
 public import Inox.Joined.ParamTyping
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -17,7 +18,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -39,7 +39,7 @@ arguments (`Link.uguardOf`):
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
-variable [Inox.Bridge.FunTyping]
+variable [Inox.Bridge.FunTyping] [ByResults]
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy OfTys)
@@ -57,13 +57,10 @@ theorem fnPar_isFnTy {L : Link} {R : InputRead} {T : Ty} (h : L.fnPar R T = true
 
 /-- The strict symbols: those of function types that guard the results of an uninterpreted
 function. -/
-theorem opn_uguard {L : Link} {R : InputRead} {f f' t : Id} {tps : List Id} {F : Ty}
-    (hfd : R.unintTys.find? (·.1 == f) = some (f', tps, F)) {ts : List (Option Id)}
+theorem opn_uguard {L : Link} {R : InputRead} {f t : Id}
+    (hm : f ∈ L.υ.map Prod.fst) {ts : List (Option Id)}
     (hts : L.uguardOf R f = some ts) (ht : some t ∈ ts) {g : Id} {k : LK} {T : Ty}
     (hf : L.tys.find? (·.1 == t) = some (g, k, T)) (hT : isFnTy T = true) : L.opn R t = false := by
-  have hm := List.mem_of_find?_eq_some hfd
-  have he : f' = f := by simpa using List.find?_some hfd
-  subst he
   simp only [Link.opn, hf, Option.any_some, hT, Bool.not_true, Bool.false_or,
     Bool.not_eq_false', List.any_eq_true]
   exact ⟨_, hm, by simp only [hts, Option.any_some]; exact List.contains_iff_mem.mpr ht⟩
@@ -153,7 +150,7 @@ theorem params_free {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 the types of the parameters without their contracts, and where they are all `true`, the arguments
 are of the types of the parameters: also function values, whose contracts the strict meaning of the
 symbols decides (`Link.opn`). -/
-theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
     {L : Link} {G : Graph} {D : List Data} (hD : DataOk D) {Q : List Id}
@@ -220,10 +217,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead}
         have hCU : L.fnCodes O cd R (codesT O R.program cd) U =
             L.fnCodes O cd R (codesT O R.program cd) T := by
           rw [← fnCodes_erase U, tyAlpha_erase hal, fnCodes_erase]
-        rw [hCU, typingGB_alpha hTW hal fun hs => by
-          cases hU : isFnTy U with
-          | false => rfl
-          | true => rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop hU] at hs; cases hs] at hgt
+        rw [hCU, typingGB_alpha hTW hal] at hgt
         classical
         obtain ⟨b, hbv⟩ : ∃ b, typingGB (L.mngC O cd R t) D O R.program (L.sig R).cmap
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T [v'] = .Ok (.BoolV b) :=
@@ -267,7 +261,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead}
           have hty : (L.mngC O cd R t).ty = some A := by simp only [Link.mngC, Link.mng, hf, Option.bind_some, hsy]
           obtain ⟨hN, hqA, hFA, hrA⟩ := hE T List.mem_cons_self hdd t A h1 hty
           simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
-          obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩ := hdd
+          obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩, hQe⟩ := hdd
           have hP : Inox.Typing.PartialFns R.program := by
             simp [Inox.Typing.PartialFns, InputRead.program, hpt]
           have tv : TCV O R.program (erase T) v := erase_erase T ▸ hv.1.2
@@ -276,7 +270,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead}
           exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
-            (hasTyFieldsB_ok hTf) hTo hfn hg hN hnd hqA hFA hrA hty tv
+            (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hrA hty tv
             (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs
 

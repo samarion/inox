@@ -46,15 +46,15 @@ theorem admissible_apply (hO : O.Sound) (hD : DistinctEv O P) [EvalAdmits (.admi
 `TCV` does, where evaluation makes admissible closures. -/
 theorem keeps_of_admissible (hO : O.Sound) (hTW : O.Answered) (hD : DistinctEv O P)
     [EvalAdmits (.admissible O P) P] (hF : HasTyFields P) :
-    Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true) := by
+    Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true ∧ EqCov P (erase t)) := by
   have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔
       TCVA (.admissible O P) P (erase T) v :=
     fun {_ _} => admissible_iff_tcad hD hO.toSoundRest (askChecked_admissible hD) (askEv_admissible hD)
   have := admitsCaptured_admissible hD
-  exact ⟨fun t _ hp vars v h => hI.2 (tcva_of_has_type_nil (A := .admissible O P) hO hTW hF hp h),
+  exact ⟨fun t _ hp vars v h => hI.2 (tcva_of_has_type_nil (A := .admissible O P) hO hTW hF hp.1 hp.2 h),
     fun ts u f vs hf hv qa _ => admissible_apply hO hD ts u f vs hf hv qa⟩
 
-/-- `KeepsAdmitted` of a sound oracle that answers as determined and lists the lambdas of the
+/-- `KeepsAdmitted` of a sound oracle that admits the closures that check and lists the lambdas of the
 program, for a program whose bodies type check generically, whose type check is closed, and whose
 interpretations have pure bodies. -/
 theorem keepsAdmitted_lamsListed {S : USig} (hO : O.Sound) (hTW : O.Answered) (hA : AdmitsChecked O P)
@@ -67,7 +67,7 @@ theorem keepsAdmitted_lamsListed {S : USig} (hO : O.Sound) (hTW : O.Answered) (h
 /-- `keeps_of_admissible` for such an oracle. -/
 theorem keeps_lamsListed {S : USig} (hO : O.Sound) (hTW : O.Answered) (hLL : LamsListed O P S)
     (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) (hF : HasTyFields P) :
-    Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true) :=
+    Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true ∧ EqCov P (erase t)) :=
   have hD : DistinctEv O P := distinctEv_of_respecting hO.toSoundRest hTW.respecting
   have := evalAdmits_lamsListed hO.toSoundRest hD hLL hG hcl hIP
   keeps_of_admissible hO hTW hD hF

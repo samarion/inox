@@ -5,6 +5,7 @@ public import Inox.Joined.Names
 public import Inox.Lowered.RepK
 public import Inox.PrimsDistinct
 public import Inox.Joined.HasColls
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,7 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -246,6 +246,29 @@ theorem rep_tuple {Ts : List Ty} {y : Value} (h : Rep cs ss (.TupleType Ts) y) :
     · exact ⟨_, rfl, (key h).1⟩
     · exact ⟨_, by simp only [canonD], (key h).2⟩
 
+/-- The values of a dependent tuple type are those of the tuple type of its components. -/
+theorem ofTy_sigma_tuple {ps : List Param} {U : Ty} {v : Value} :
+    OfTy cs ss (.SigmaType ps U) v ↔ OfTy cs ss (.TupleType (param_types ps ++ [U])) v := by
+  have key : ∀ {ps : List Param} {vs : List Value}, OfTys cs ss (ps ++ [.Param "" U]) vs ↔
+      OfTys cs ss ((param_types ps ++ [U]).map (Param.Param "")) vs := by
+    intro ps
+    induction ps with
+    | nil => intro vs; exact Iff.rfl
+    | cons p ps ih =>
+      intro vs
+      cases p
+      constructor
+      · intro h; cases h with | cons h hr => exact .cons h (ih.mp hr)
+      · intro h; cases h with | cons h hr => exact .cons h (ih.mpr hr)
+  constructor
+  · intro h; cases h with | sigma h => exact .tuple (key.mp h)
+  · intro h; cases h with | tuple h => exact .sigma (key.mpr h)
+
+theorem rep_sigma {ps : List Param} {U : Ty} {y : Value} (h : Rep cs ss (.SigmaType ps U) y) :
+    ∃ ys, y = .TupleV ys ∧ List.Forall₂ (Rep cs ss) (param_types ps ++ [U]) ys :=
+  let ⟨v, h, hy⟩ := h
+  rep_tuple ⟨v, ofTy_sigma_tuple.mp h, hy⟩
+
 /-- Values of one type are all of those that the equality of the semantics compares as values, or
 none is. -/
 theorem eqPrim_ofTy : ∀ {T : Ty} {x y : Value}, OfTy cs ss T x → OfTy cs ss T y →
@@ -398,6 +421,10 @@ theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us)
   | .TupleType Ts, _, h => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [foK]; exact ekOfs_foK hdE hk
+  | .SigmaType ps U, _, h => by
+    rw [ekOf_sigma] at h
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [foK]; exact ekOfs_foK hdE hk
   | .SetType A, _, h => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [foK]; exact ekOf_foK hdE (A := A) hk
@@ -406,13 +433,17 @@ theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us)
     split at h <;> cases h
     next hk hw => simp only [foK, ekOf_foK hdE hk, ekOf_foK hdE hw, Bool.and_self]
   | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
-  | .PiType _ _, _, h | .SigmaType _ _, _, h => by simp [ekOf] at h
+  | .PiType _ _, _, h => by simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 theorem ekOfs_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → foK E e = true) : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → foKs E es = true
   | [], _, h => by cases h; rfl
   | A :: As, _, h => by
     simp only [ekOfs] at h
     split at h <;> cases h
     next hk hks => simp only [foKs, ekOf_foK hdE hk, ekOfs_foK hdE hks, Bool.and_self]
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 mutual
@@ -446,6 +477,11 @@ theorem ek_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
   | .TupleType Ts, _, h, _, hx => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     cases hx with | tuple hx => exact eks_hasT hD hk hx
+  | .SigmaType ps U, _, h, _, hx => by
+    rw [ekOf_sigma] at h
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    replace hx := ofTy_sigma_tuple.mp hx
+    cases hx with | tuple hx => exact eks_hasT hD hk hx
   | .SetType A, _, h, _, hx => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     cases hx with
@@ -464,8 +500,10 @@ theorem ek_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
           obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
         trivial
   | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
-  | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by
+  | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ => by
     simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 theorem eks_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
     ∀ {As : List Ty} {es : List LK},
     ekOfs τ ds As = some es → ∀ {xs : List Value}, OfTys cs ss (As.map (Param.Param "")) xs →
@@ -476,6 +514,8 @@ theorem eks_hasT (hD : DataHas cd Cd K C CT cs ss τ τs M ds) :
     split at h <;> cases h
     next hk hks =>
     cases hx with | cons hx hxs => exact .tupleCons (ek_hasT hD hk hx) (eks_hasT hD hks hxs)
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 /-- The values of a type are of the kind of the type, where `Cd.coll` holds of their sets and
@@ -554,6 +594,13 @@ theorem ek_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE :
     obtain ⟨ys, rfl, hys⟩ := rep_tuple hy
     simp only [lowC, VK]
     exact eks_vk hr hD hE hK hk hys
+  | .SigmaType ps U, _, h, _, hy => by
+    rw [ekOf_sigma] at h
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨ys, rfl, hys⟩ := rep_sigma hy
+    rw [lowC_sigma]
+    simp only [lowC, VK]
+    exact eks_vk hr hD hE hK hk hys
   | .SetType A, _, h, _, hy => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨A', ys, rfl, hys⟩ := rep_set hy
@@ -574,8 +621,10 @@ theorem ek_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE :
         (vk_own hr).mp (ek_vk hr hD hE hK hw (hes a b hm).2)⟩)
       ((vk_own hr).mp (ek_vk hr hD hE hK hw hd))
   | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
-  | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by
+  | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ => by
     simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 theorem eks_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
     ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → ∀ {ys : List Value},
@@ -587,6 +636,8 @@ theorem eks_vk (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE 
     next hk hks =>
     simp only [lowCs, VKs]
     exact ⟨ek_vk hr hD hE hK hk hy, eks_vk hr hD hE hK hks hys⟩
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 /-- The normal form of a value of a type that has a kind is lowered to what the kind relates the
@@ -759,6 +810,17 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     simp only [lowTy] at hfr
     simp only [lowC, lowTy, HasV]
     exact ⟨hfr, ek_hasVs hF hD hk hok.1 hys⟩
+  | .SigmaType ps U, _, h, hok, _, hy => by
+    rw [ekOf_sigma] at h
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨ys, rfl, hys⟩ := rep_sigma hy
+    rw [lowC_sigma, lowTy_sigma]
+    rw [ekTyOk_sigma] at hok
+    have hfr := ek_frag hF hok
+    simp only [ekTyOk, Bool.and_eq_true] at hok
+    simp only [lowTy] at hfr
+    simp only [lowC, lowTy, HasV]
+    exact ⟨hfr, ek_hasVs hF hD hk hok.1 hys⟩
   | .SetType A, _, h, hok, _, hy => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨A', ys, rfl, hys⟩ := rep_set hy
@@ -782,8 +844,10 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
     exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩
   | .BagType _, _, h, _, _, _
-  | .FunctionType _ _, _, h, _, _, _ | .PropType, _, h, _, _, _ | .PiType _ _, _, h, _, _, _
-  | .SigmaType _ _, _, h, _, _, _ => by simp [ekOf] at h
+  | .FunctionType _ _, _, h, _, _, _ | .PropType, _, h, _, _, _ | .PiType _ _, _, h, _, _, _ => by
+    simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 theorem ek_hasVs (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → ekTysOk D τ τs M As = true →
       ∀ {ys : List Value}, List.Forall₂ (Rep cs ss) As ys →
@@ -796,6 +860,8 @@ theorem ek_hasVs (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     simp only [ekTysOk, Bool.and_eq_true] at hok
     simp only [lowCs, lowTys, HasVs]
     exact ⟨ek_hasV hF hD hk hok.1 hy, ek_hasVs hF hD hks hok.2 hys⟩
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 /-! ## Variables of sets and maps -/
