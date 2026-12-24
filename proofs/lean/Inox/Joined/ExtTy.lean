@@ -182,9 +182,9 @@ theorem csame_fo {T : Ty} (hT : FoTy P T) {a b : Value} (h : CSame O P T a b) :
 
 /-! ## The types -/
 
-theorem ext_fo (hO : O.Sound) (hEC : O.ExtCoherent) {T : Ty} (hT : FoTy P T) {a b : Value}
+theorem ext_fo (hO : O.Sound) (hEC : O.ExtCoherent) {T : Ty} (hT : FoTy P T) (hk : FoKeys P T) {a b : Value}
     (ha : TCV O P T a) (hb : TCV O P T b) : O.ext_equal P a b = true ↔ canonD a = canonD b :=
-  ext_canonD hO hEC (max (sizeOf a) (sizeOf b) + 1) T a b (by omega) (by omega) hT (tcv_valTy ha)
+  ext_canonD hO hEC (max (sizeOf a) (sizeOf b) + 1) T a b (by omega) (by omega) hT hk (tcv_valTy ha)
     (tcv_valTy hb)
 
 theorem ext_tuple (hEC : O.ExtCoherent) {xs ys : List Value} :
@@ -335,7 +335,7 @@ family `G` closed under fields: a field is of a datatype of `G`, which the value
 reach by getting smaller, or of a type of `ExtT`. A datatype that comes back to itself through the
 result of a function is not of `ExtT`: its extensional equality needn't be determined. -/
 inductive ExtT (O : Oracle) (P : Program) : Ty → Prop where
-  | fo {T : Ty} (h : FoTy P T) : ExtT O P T
+  | fo {T : Ty} (h : FoTy P T) (hk : FoKeys P T) : ExtT O P T
   | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, ExtT O P T) : ExtT O P (.TupleType Ts)
   | fn {Ts : List Ty} {U : Ty} (hTs : ArgsVal O P Ts) (hU : ExtT O P U) :
       ExtT O P (.FunctionType Ts U)
@@ -355,7 +355,7 @@ def ArgsIn (O : Oracle) (P : Program) (Ts : List Ty) : Prop :=
 type are extensionally equal (`ext_of_csame`), but extensionally equal ones may differ at arguments that
 the semantics doesn't type. -/
 inductive ExtIn (O : Oracle) (P : Program) : Ty → Prop where
-  | fo {T : Ty} (h : FoTy P T) : ExtIn O P T
+  | fo {T : Ty} (h : FoTy P T) (hk : FoKeys P T) : ExtIn O P T
   | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, ExtIn O P T) : ExtIn O P (.TupleType Ts)
   | fn {Ts : List Ty} {U : Ty} (hTs : ArgsIn O P Ts) (hU : ExtIn O P U) :
       ExtIn O P (.FunctionType Ts U)
@@ -367,7 +367,7 @@ inductive ExtIn (O : Oracle) (P : Program) : Ty → Prop where
 
 theorem ExtT.extIn {T : Ty} (h : ExtT O P T) : ExtIn O P T := by
   induction h with
-  | fo h => exact .fo h
+  | fo h hk => exact .fo h hk
   | tuple _ ih => exact .tuple ih
   | fn hTs _ ih => exact .fn (fun xs h => (hTs xs).1 h) ih
   | adt G hT hG _ ih => exact .adt G hT hG ih
@@ -827,9 +827,9 @@ theorem ext_symm {T : Ty} (hT : ExtIn O P T) {a b : Value} (ha : CVal O P T a) (
       cases xs <;> cases ys <;> try exact h.elim
       exact all_ext_cons.2 ⟨h.1, ih h.2⟩
   induction hT with
-  | fo hT =>
+  | fo hT hk =>
     rintro a b ⟨ha, hb, he⟩
-    exact (ext_fo hO hEC hT hb.1 ha.1).2 ((ext_fo hO hEC hT ha.1 hb.1).1 he).symm
+    exact (ext_fo hO hEC hT hk hb.1 ha.1).2 ((ext_fo hO hEC hT hk ha.1 hb.1).1 he).symm
   | tuple _ ih =>
     intro a b h
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := extVals_tuple hEC h
@@ -854,9 +854,9 @@ include hTW in
 theorem ext_of_csame {T : Ty} (hT : ExtIn O P T) : ∀ {a b : Value}, CSame O P T a b →
     O.ext_equal P a b = true := by
   induction hT with
-  | fo hT =>
+  | fo hT hk =>
     intro a b hc
-    exact (ext_fo hO hEC hT (csame_self hc).1.1 (csame_self hc).2.1).2 (csame_fo hT hc)
+    exact (ext_fo hO hEC hT hk (csame_self hc).1.1 (csame_self hc).2.1).2 (csame_fo hT hc)
   | tuple _ ih =>
     intro a b hc
     obtain ⟨xs, ys, rfl, rfl, h⟩ := csame_tuple_inv hc
@@ -885,7 +885,7 @@ semantics types only values of type-checked closures at the types of the argumen
 theorem sameRes_of_ext (off : ¬ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value},
     ExtVals O P T a b → SameRes O P T a b := by
   induction hT with
-  | fo hT => exact fun ⟨ha, hb, he⟩ => .fo hT ha.1 hb.1 ((ext_fo hO hEC hT ha.1 hb.1).1 he)
+  | fo hT hk => exact fun ⟨ha, hb, he⟩ => .fo hT ha.1 hb.1 ((ext_fo hO hEC hT hk ha.1 hb.1).1 he)
   | tuple _ ih =>
     intro a b h
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := extVals_tuple hEC h
@@ -933,9 +933,9 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
       simp only [PerL]
       exact ⟨h.1, ih h.2⟩
   induction hT with
-  | fo hT =>
+  | fo hT hk =>
     rintro a b ⟨ha, hb, he⟩
-    exact perT_of_fo _ _ _ hT ha.1 hb.1 ((ext_fo hO hEC hT ha.1 hb.1).1 he)
+    exact perT_of_fo _ _ _ hT ha.1 hb.1 ((ext_fo hO hEC hT hk ha.1 hb.1).1 he)
   | tuple _ ih =>
     intro a b h
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := extVals_tuple hEC h

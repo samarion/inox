@@ -1931,12 +1931,12 @@ theorem tyDet_plain {T : Ty} (hT : PlainTy.Plain (.Program fs cs ss is eqs ft) T
 
 /-- `same-upto` at a positive depth compares values of first-order types by their normal forms,
 whatever the answers. -/
-theorem same_plain {P : Program} {T : Ty} (hT : FoTy P T) {qa : Question → Bool} {n : Int}
+theorem same_plain {P : Program} {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T) {qa : Question → Bool} {n : Int}
     (hn : 0 < n) {a b : Value} (ha : valTy (pCs P) (pSs P) T a = true)
     (hb : valTy (pCs P) (pSs P) T b = true) :
     same_upto_with O qa P n a b = decide (canonD a = canonD b) := by
   have e := same_fo (O := O.withAnswers qa) (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
-    hn hT ha hb
+    hn hT hTk ha hb
   simp only [sameR, ← same_upto_with_answer, Oracle.answer_withAnswers] at e
   rw [same_upto_with_withAnswers] at e
   exact Bool.eq_iff_iff.mpr (by simpa using e)
@@ -1944,7 +1944,7 @@ theorem same_plain {P : Program} {T : Ty} (hT : FoTy P T) {qa : Question → Boo
 /-- Keys of a plain first-order type: the equality of the semantics compares them by their normal
 forms. -/
 theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K)
-    (hfo : FoTy (.Program fs cs ss is eqs ft) K) :
+    (hfo : FoTy (.Program fs cs ss is eqs ft) K) (hfk : FoKeys (.Program fs cs ss is eqs ft) K) :
     KeyEq O (.Program fs cs ss is eqs ft) cs ss K (plainOk O (.Program fs cs ss is eqs ft) K)
       (fun v => valTy cs ss K v = true) (fun a b => canonD a = canonD b) where
   toTyDet := tyDet_plain hO hK
@@ -1952,8 +1952,8 @@ theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K
   dom_ok _ h := PlainTy.valTy_of_plain hO hK h
   dom_of _ h := PlainTy.valTy_of_ofTy_plain hK hfo h
   equiv := ⟨fun _ _ => rfl, fun _ _ _ _ h => h.symm, fun _ _ _ _ _ _ h1 h2 => h1.trans h2⟩
-  value_eq _ _ _ ha hb := value_eq_canonD hO.toSoundRest hfo ha hb
-  same _ _ _ _ hn ha hb := same_plain hO hfo hn ha hb
+  value_eq _ _ _ ha hb := value_eq_canonD hO.toSoundRest hfo hfk ha hb
+  same _ _ _ _ hn ha hb := same_plain hO hfo hfk hn ha hb
   noFun _ ha := fo_no_closure hfo ha
   prim a b ha hb hp := by
     obtain ⟨e1, e2⟩ := (eqPrim_valTy (plain_ne_refine hK) ha hb).2 hp
@@ -1962,17 +1962,17 @@ theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K
 
 /-- Values of a plain first-order type. -/
 theorem valEq_plain {V : Ty} (hV : PlainTy.Plain (.Program fs cs ss is eqs ft) V)
-    (hfo : FoTy (.Program fs cs ss is eqs ft) V) :
+    (hfo : FoTy (.Program fs cs ss is eqs ft) V) (hfk : FoKeys (.Program fs cs ss is eqs ft) V) :
     ValEq O (.Program fs cs ss is eqs ft) V (plainOk O (.Program fs cs ss is eqs ft) V) where
   toTyDet := tyDet_plain hO hV
   refl _ v h := by
     have hv := PlainTy.valTy_of_plain hO hV h
-    rw [value_eq_canonD hO.toSoundRest hfo hv hv]; simp
+    rw [value_eq_canonD hO.toSoundRest hfo hfk hv hv]; simp
   same_symm qa n a b ha hb := by
     have ha' := PlainTy.valTy_of_plain hO hV ha
     have hb' := PlainTy.valTy_of_plain hO hV hb
     by_cases hn : 0 < n
-    · rw [same_plain hO hfo hn ha' hb', same_plain hO hfo hn hb' ha']
+    · rw [same_plain hO hfo hfk hn ha' hb', same_plain hO hfo hfk hn hb' ha']
       exact decide_eq_decide.mpr eq_comm
     · rw [same_upto_with.eq_def, same_upto_with.eq_def]; simp [show n ≤ 0 by omega]
 /-- The equality of the semantics is stuck at a value of a plain type that isn't primitive, nor a type
@@ -2218,7 +2218,7 @@ theorem mapOkE_of_tcv (hO : O.Sound) {P : Program} {cs : List Constructor} {ss :
 of `wide`, the plain first-order types of the program (`PlainTy.plainTy`, `FoTy`). -/
 def mergeKeyTy (wide : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (K : Ty) : Bool :=
   keyTy K || wide K && PlainTy.plainTy ss (PlainTy.plainSorts cs ss) (fun _ => true) K &&
-    foTy ss (foSorts cs ss) K
+    foTy ss (foSorts cs ss) K && foKeys cs ss K
 
 /-- The types of the values of merges that the check takes: the same as those of keys. -/
 def mergeValTy (wide : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (V : Ty) : Bool :=
@@ -2251,20 +2251,20 @@ theorem mergeTcv_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {s
   have hV' : ∃ okV, ValEq O (.Program fs cs ss is eqs ft) V okV ∧
       ∀ x, TCV O (.Program fs cs ss is eqs ft) V x → okV x = true := by
     simp only [mergeValTy, mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at hV
-    rcases hV with hV | ⟨⟨-, hp⟩, hfo⟩
+    rcases hV with hV | ⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩
     · exact ⟨_, valEq_key hO hV, fun _ h => keyOk_of_tcv hV h⟩
-    · exact ⟨_, valEq_plain hO hp hfo, fun _ h => plainOk_of_tcv hO hp h⟩
+    · exact ⟨_, valEq_plain hO hp hfo hfk, fun _ h => plainOk_of_tcv hO hp h⟩
   obtain ⟨okV, hV', htV⟩ := hV'
   simp only [mergeBinderTy, Bool.or_eq_true, Bool.and_eq_true] at hs
   cases hk : keyTy K
   · simp only [mergeKeyTy, hk, Bool.false_or, Bool.and_eq_true] at hK
-    obtain ⟨⟨-, hp⟩, hfo⟩ := hK
+    obtain ⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩ := hK
     rcases hs with ⟨hs1, hsk | hsk⟩ | hs
     · cases hk.symm.trans (subKey_keyTy hsk).2
-    · exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo, hV', binderOk_plain hO hp hk hs1 hsk,
+    · exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo hfk, hV', binderOk_plain hO hp hk hs1 hsk,
         fun _ h => plainOk_of_tcv hO hp h, htV⟩
     cases tyBeq_eq _ _ hs
-    exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo, hV', binderOk_self (keyEq_plain hO hp hfo),
+    exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo hfk, hV', binderOk_self (keyEq_plain hO hp hfo hfk),
       fun _ h => plainOk_of_tcv hO hp h, htV⟩
   · have hKe := keyEq_key hO (P := .Program fs cs ss is eqs ft) (cs := cs) (ss := ss) hk
     rcases hs with ⟨hs1, hs2⟩ | hs

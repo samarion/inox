@@ -77,8 +77,8 @@ theorem extT_of_told [ByResults] {lo : List Ty} {part on : Bool} (h : ∀ T, tol
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    .fo (by simpa only [extTyOf] using h)
+  | .SigmaType _ _, h | .RefinementType _ _ _, h => by
+    simp only [extTyOf, Bool.and_eq_true] at h; exact .fo h.1 h.2
 
 /-- Where the classes go by results, the semantics gives the types of `toldTy` exactly the values that
 are the same as themselves as functions, in every environment. -/

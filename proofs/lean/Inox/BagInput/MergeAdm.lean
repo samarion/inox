@@ -43,7 +43,7 @@ signature. -/
 def mergeWide (C : Coverage) (R0 : InputRead) (t : Ty) : Bool :=
   tyBeq (encTy C.names t) t && noBag C.names t && paramTyOk C.sig t &&
     PlainTy.plainTy R0.sorts (PlainTy.plainSorts R0.ctors R0.sorts) (fun _ => true) t &&
-    foTy R0.sorts (foSorts R0.ctors R0.sorts) t
+    foTy R0.sorts (foSorts R0.ctors R0.sorts) t && foKeys R0.ctors R0.sorts t
 
 /-- The types of keys and values of merges, other than primitive types and type parameters, that the encoded
 input takes: any where its oracle admits every function, and those of `mergeWide` otherwise. -/
@@ -64,14 +64,14 @@ theorem mergeFit_of (hO : O.Sound) {C : Coverage} {R0 : InputRead} {cs : List Co
     {ss : List ADTSort} {t : Ty} (h : mergeKeyTy (mergeWide C R0) cs ss t = true) :
     MergeFit O C R0 t := by
   simp only [mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with h | ⟨⟨h, -⟩, -⟩
+  rcases h with h | ⟨⟨⟨h, -⟩, -⟩, -⟩
   · exact ⟨encTy_key h, noBag_key h, paramTyOk_key h, erase_key h, subst_type_key h,
       ⟨_, _, _, keyEq_key hO h⟩, ⟨_, valEq_key hO h⟩⟩
   · simp only [mergeWide, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨he, hn⟩, hp⟩, hpl⟩, hfo⟩ := h
+    obtain ⟨⟨⟨⟨⟨he, hn⟩, hp⟩, hpl⟩, hfo⟩, hfk⟩ := h
     exact ⟨tyBeq_eq _ _ he, hn, hp, PlainTy.erase_plain hpl, subst_plain hpl,
-      ⟨_, _, _, keyEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo⟩,
-      ⟨_, valEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo⟩⟩
+      ⟨_, _, _, keyEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo hfk⟩,
+      ⟨_, valEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo hfk⟩⟩
 
 /-- Values of the types of keys and values of merges hold no functions. -/
 theorem merge_not_held {Q : Program} {wide : Ty → Bool} {T : Ty} (h : mergeKeyTy wide (pCs Q) (pSs Q) T = true)
