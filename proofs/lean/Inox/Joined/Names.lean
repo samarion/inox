@@ -4072,7 +4072,8 @@ the lowering doesn't call otherwise, whose parameters are the code of the functi
 integer, and its arguments, and whose result is of the type of the result of the function value,
 or no function of the query, where the query doesn't apply `x`. The arguments are integers or values of sorts whose values are integers and values of such sorts,
 and so are the parameters of `g` after the first, with Booleans also, so that values of them
-that are the same SMT values are the same. -/
+that are the same SMT values are the same. Next to quotients the arguments may be of any type: the graph
+of the query answers the dispatchers there (`QuotBase.disp`), at the kinds that `dispatchOk` checks. -/
 def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some T, some T' => isFunArrow T && tyEq 100 T T' &&
@@ -4081,8 +4082,8 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     | .FunctionType Ts U =>
       let S := L.plainSorts R
       let SD := foDatas (dataOf r)
-      S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      (L.quots.isSome || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+        Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T)) &&
       SD.all (foData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
         L.resTo R r g U s.ret &&
@@ -4243,7 +4244,7 @@ def resTys (D : List Data) (M : List (Ty × Id)) (τs : List (Id × Id)) (U : Ty
 variable of the query (the reading with the hints for function values), which the link lowers to
 a closure that applies its value through the function `g` of the graph (`fnT`): `x` is of the type
 of function values of `g`, `g` is no function of the query, of the equations or of `φ`, its
-arguments are as `appCheck` asks, and the query has a type for its results (`resOk`), whether it
+arguments are as `appCheck` asks (of any type next to quotients), and the query has a type for its results (`resOk`), whether it
 applies function values of the type or not, or a graph applies them (`fnRes`). -/
 def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
@@ -4253,8 +4254,8 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     | .FunctionType Ts U =>
       let S := L.plainSorts R
       let SD := foDatas (dataOf r)
-      S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      (L.quots.isSome || S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+        Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T)) &&
       SD.all (foData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
@@ -4271,13 +4272,11 @@ def appCheckN (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && (L.resCode g).isNone
   | _, _ => false
 
-/-- `appCheckN` where `na` has `g`, `appCheckT` where `fnT` has it, or `appCheck`. Next to quotients,
-`appCheckN` is enough: the graph of the query answers the dispatchers there (`QuotBase.disp`), at
-arguments of the kinds that `dispatchOk` checks, and not by the codes of `ArgsL`. -/
+/-- `appCheckN` where `na` has `g`, `appCheckT` where `fnT` has it, or `appCheck`. -/
 def appCheckL (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   if L.na.contains g then appCheckN R r L x g else
   if (L.fnT.lookup g).isSome then appCheckT R r L x g else
-    appCheck R r L x g || L.quots.isSome && appCheckN R r L x g
+    appCheck R r L x g
 
 /-- The applications of the results of the applications of the curried function value `x` call
 the function `g` of Logos: the results are of the type of function values of `g`, and `g` is
