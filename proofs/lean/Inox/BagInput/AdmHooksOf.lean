@@ -65,7 +65,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)

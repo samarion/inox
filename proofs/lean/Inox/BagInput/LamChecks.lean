@@ -260,7 +260,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 /-- `lamEnc_of` with `lamTypedCheck`: the closures of the lambdas `Ls` of the input whose type
 bindings make an instantiation that the certificate lists, have the encodings that `LamEnc` asks with `QLD`, which `admHooks_of` takes. -/
 theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hcl : elemsClosedCheck C = true)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)

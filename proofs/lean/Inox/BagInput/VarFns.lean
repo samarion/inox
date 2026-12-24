@@ -705,7 +705,7 @@ def ExactAdmits (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Ls : List Lambd
 /-- `varOracle` admits the encodings of the functions that the input admits at the types of functions of `exactFns`,
 and no others. -/
 theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry}
     (hf : FnsForward O C R0 Re Ls) (hx : exactFns C ≠ []) {t : Ty} {k : Kind}
     (hfa : C.FnsAt (varOracle O C R0 Re Ls) (elemsAt C) (sigOf C) t k) :
@@ -732,7 +732,7 @@ theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
 /-- The functions of the encoded program are the encodings of those of the input (`ExactAdmits`), at the types of
 functions of `exactFns` in environments of the types of elements. -/
 theorem admitsExact_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry}
     (hEx : ExactAdmits O C R0 Re Ls) {Te : Types} {tys tys' : List TypeBinding} (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys')
@@ -764,7 +764,7 @@ theorem admitsExact_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
 types of elements, and what relates to a value of such a type and is admitted is of the encoded type. -/
 theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)
     (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
     (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
@@ -811,7 +811,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
 /-- The values of the sorts `dataSorts` have encodings under `varOracle`. -/
 theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)
     (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
     (hvs : varSortsCheck C R0.program Re.program = true) {n : Nat} (hbl : belowCheck C = true)

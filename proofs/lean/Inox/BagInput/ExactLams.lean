@@ -44,7 +44,7 @@ theorem ownedBack_of_checkedAt (hbl : belowCheck C = true) (hfx : ElemsFixed O C
 /-- The elements that quantifiers range over are typed in the input where they relate to a typed value and
 check, where `elemsCheck` holds. -/
 theorem elemsBack_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hbl : belowCheck C = true) {n : Nat} (he : elemsCheck C R0 Re n = true)
     (hW : ∀ d, (sigOf C).sorts C.names.wbag ≠ some d) :
     ∀ i, (sigOf C).quant i = true → ∀ gt v v', relAt O C R0 Re i v v' →
@@ -108,7 +108,7 @@ structure InKeeps (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty �
 `varOracle` admits only encodings, where the checks hold: by `fnTy_admits`. -/
 theorem exactAdmits_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
     {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
@@ -250,7 +250,7 @@ theorem exactAdmits_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 admits its own. -/
 theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
     {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)

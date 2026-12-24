@@ -60,17 +60,6 @@ theorem lookup_interpretation_append {f : Id} {tps : List Ty} {js : List Interpr
     rw [List.cons_append, lookup_interpretation, dite_eq_right fun e => h g us ps pts r b List.mem_cons_self e.2.symm]
     exact lookup_interpretation_append fun g us ps pts r b hm => h g us ps pts r b (List.mem_cons_of_mem _ hm)
 
-theorem lookup_interpretation_append_left {f : Id} {tps : List Ty} {i : Interpretation}
-    {js : List Interpretation} : ∀ {is : List Interpretation}, lookup_interpretation is f tps = .Ok i →
-      lookup_interpretation (is ++ js) f tps = .Ok i
-  | [], h => by simp [lookup_interpretation] at h
-  | .Interpretation g us ps pts r b :: is, h => by
-    rw [lookup_interpretation] at h
-    rw [List.cons_append, lookup_interpretation]
-    split at h
-    · next e => rw [dite_eq_left e]; exact h
-    · next e => rw [dite_eq_right e]; exact lookup_interpretation_append_left h
-
 /-- An interpretation of `encInterps` is the encoding of one of the input. -/
 theorem encInterp_spec {C : Coverage} {R0 : InputRead} {f g : Id} {tps : List Ty} {ps : List Id}
     {pts : List Ty} {r : Ty} {b' : Expr}
@@ -106,10 +95,10 @@ theorem lookup_encInterps {C : Coverage} {R0 : InputRead} {f : Id} {i : Interpre
 
 /-- The interpretations of the encoded input. -/
 noncomputable def allInterps (C : Coverage) (R0 Re : InputRead) : List Interpretation :=
-  mergeInterps C.plain.sig Re ++ encInterps C R0
+  addedInterps C.names C.plain.sig Re ++ encInterps C R0
 
 theorem allInterps_merges (hi : Re.interps = allInterps C R0 Re) :
-    Interprets Re.interps (mergeInterps C.plain.sig Re) := fun _ _ _ h => by
+    Interprets Re.interps (addedInterps C.names C.plain.sig Re) := fun _ _ _ h => by
   rw [hi]; exact lookup_interpretation_append_left h
 
 /-! ## The uninterpreted functions of the input -/
@@ -316,8 +305,11 @@ theorem encInterp_of (hi : Re.interps = allInterps C R0 Re)
       rw [hi, allInterps, lookup_interpretation_append]
       · exact lookup_encInterps hen ⟨_, hu, rfl⟩
       · rintro g' us' ps' pts' r' b' hm rfl
-        have := hmc _ hm
-        simp at this
+        rcases List.mem_append.1 hm with hm | hm
+        · have := hmc _ hm
+          simp at this
+        · obtain ⟨T, e⟩ := dropInterpsOf_tps hm
+          cases e
     · rw [erase_enc, hu']
     · have hds : declared_types R0.sorts ts0 = true := by
         simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
@@ -338,7 +330,7 @@ theorem encInterp_of (hi : Re.interps = allInterps C R0 Re)
     refine ⟨hds, g', us', ps, pts', r', b, ?_, h1.1.2, ?_, ?_, .inl ⟨[], rfl, ?_⟩⟩
     · show lookup_interpretation Re.interps f (erase_all us) = _
       rw [tysEq_eq htp]
-      exact allInterps_merges hi _ _ _ hl
+      exact (allInterps_merges hi).merges _ _ _ hl
     · rw [erase_all_erase_all, tysEq_eq h1.1.1.1]
     · rw [erase_erase, tyEq_eq h1.1.1.2]
     · rw [erase_erase]; exact optTyIs_eq h1.2

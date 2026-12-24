@@ -250,7 +250,7 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
   split at hcc
   · next L C hC =>
     have hi : ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).interps =
-        mergeInterps C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
+        addedInterps C.names C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
       simp only [encodedInterps, hC]
       rfl
     obtain ⟨hok, h⟩ := coverageOf_sound hC
@@ -313,7 +313,7 @@ theorem varsCover_ok (C : Coverage) (R0 : InputRead) (quants : Bool) : (varsCove
 
 /-- The encoded input `Re` with the interpretations of merges of maps of the coverage `C`. -/
 def withMerges (C : Coverage) (Re : InputRead) : InputRead :=
-  { Re with interps := mergeInterps C.plain.sig Re }
+  { Re with interps := addedInterps C.names C.plain.sig Re }
 
 /-- The lambdas of the input `R`, with the variables that they may capture. -/
 def lamEntries (R : InputRead) : List LamEntry := (inputLams R).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)

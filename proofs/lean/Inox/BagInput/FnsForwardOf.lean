@@ -26,7 +26,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hFA : FitAll C R0) (hfb : fitBase C R0 = true)
     (hvc : valsPlainCheck C = true)
@@ -68,7 +68,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
 
 /-- **`FnsForward` with functions with type parameters**. -/
 theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheckQ C R0 = true)
     (hvc : valsPlainCheck C = true)

@@ -47,9 +47,10 @@ theorem admissible_of_encChk {O : Oracle} {R0 Re : InputRead} {N : Bags.Names}
 
 /-- What `fnsForward_of` takes of the types of functions of the coverage: they are types of
 functions, of the kinds that `K_of C` gives them. The elements of bags of the type of a type
-parameter are of the kind of its values. -/
+parameter are of the kind of its values. The encodings of functions don't yet drop the keys of multiplicity 0
+from their bags. -/
 def fnsForwardCheck (C : Coverage) : Bool :=
-  (C.fnKinds.all fun p => (match p.1 with | .FunctionType _ _ => true | _ => false) && fnKindIn C p) &&
+  C.sig.drop.isNone && (C.fnKinds.all fun p => (match p.1 with | .FunctionType _ _ => true | _ => false) && fnKindIn C p) &&
     C.elems.all fun p => match p.2 with
       | .TypeParameter a => kindEq (elemKindAt C.sig p.1) (.other a)
       | _ => true
@@ -68,7 +69,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true)
     {Ls : List LambdaEntry}
@@ -94,7 +95,9 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2
   intro t k hm he f hf
-  have hfk := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
+  have hnd : C.sig.drop = none := by
+    simpa using (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hfc).1).1
+  have hfk := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hfc).1).2 _ hm
   simp only [Bool.and_eq_true] at hfk
   obtain ⟨hft, hki⟩ := hfk
   have hdt : declared_type R0.sorts t = true := List.all_eq_true.1 hfd _ hm
@@ -116,7 +119,8 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
     (fun i v v' h => (hB.noClosure i v v' h).1) (fun a n => .other a n) (hQ gt hgt)
     (ha gt w _ _ hm (by rw [he]) hgt hck) hck
-  refine ⟨w, w', hew, hk ▸ hrw, ?_, fun hd => by cases u <;> simp [dropsAt, sigOf, CSig.sig] at hd⟩
+  refine ⟨w, w', hew, hk ▸ hrw, ?_, fun hd => by
+    cases u <;> simp [dropsAt, sigOf, CSig.sig, hnd] at hd⟩
   have := admissible_of_encChk (by rw [he]; exact hdt) hq
   simpa only [he] using this
 

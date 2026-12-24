@@ -71,7 +71,7 @@ theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = tr
 
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
 theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {Q : Nat → Bool} :
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true) {Q : Nat → Bool} :
     TysAt O C.names Q (TeOf C.elems) (elemsAt C) [] [] := by
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   exact tysAt_elemsAt (cover_elems_lt h hc) (hT Q)

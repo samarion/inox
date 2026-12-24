@@ -47,6 +47,10 @@ structure CSig where
   /-- The type arguments of the merges of maps, which have no type parameters: where the encoded
   program interprets the uninterpreted function of merges as the merge. -/
   mergeAt : List (List Ty) := []
+  /-- The encoder's functions `walk` and `drop`, which drop the keys of multiplicity 0 from the encodings of bags
+  and which the checker interprets (`dropInterps`), and the encoded types of the elements where it does. -/
+  drop : Option (Id × Id) := none
+  dropTys : List Ty := []
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and their bodies, the same on both sides of the encoders. -/
   calls : List (Id × List Id × Expr) := []
@@ -115,6 +119,8 @@ def CSig.sig (S : CSig) : Sig where
   pctors c := S.pctors.lookup c
   merge := S.merge
   mergeTys _ tps := S.mergeAt.any (tysEq tps)
+  drop := S.drop.map Prod.snd
+  dropTys T := S.dropTys.any (tyEq T)
   calls f := S.calls.lookup f
   invs s := S.invs.lookup s
   totalFns := S.totalFns

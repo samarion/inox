@@ -89,6 +89,17 @@ theorem lookup_interpretation_append {pre : List Interpretation} {f : Id} {tps :
       · rw [dite_eq_left_of_eq_true (eq_true c)] at h; cases h
       · rw [dite_eq_right_of_eq_false (eq_false c)] at h ⊢; exact ih h
 
+theorem lookup_interpretation_append_left {f : Id} {tps : List Ty} {i : Interpretation}
+    {js : List Interpretation} : ∀ {is : List Interpretation}, lookup_interpretation is f tps = .Ok i →
+      lookup_interpretation (is ++ js) f tps = .Ok i
+  | [], h => by simp [lookup_interpretation] at h
+  | .Interpretation g us ps pts r b :: is, h => by
+    rw [lookup_interpretation] at h
+    rw [List.cons_append, lookup_interpretation]
+    split at h
+    · next e => rw [dite_eq_left e]; exact h
+    · next e => rw [dite_eq_right e]; exact lookup_interpretation_append_left h
+
 /-- `dropInterps` interprets `walk` and `drop` at each of its types. -/
 theorem lookup_dropInterps {N : Names} {walk drop : Id} (hwd : walk ≠ drop) {T : Ty} :
     ∀ {Ts : List Ty}, T ∈ Ts → ∀ is : List Interpretation,
