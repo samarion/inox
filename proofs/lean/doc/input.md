@@ -135,7 +135,9 @@ relate, and the encoded program compares them by calling the encoder's `equals`,
 with more fuel than the input needs (`KeyRel`). In a function with type
 parameters, a type parameter is of the elements that the call instantiates it with
 (`Encodes` takes the types of elements of the context, `Te`, and the signature
-gives each function at the elements it is called at).
+gives each function at the elements it is called at). A lambda with type parameters is encoded once, in the
+signature of the functions whose kinds don't mention them (`polySig`), and its closures have the encoding that
+their types make of it (`lamPolyEnc`).
 
 **What it covers.**
 
@@ -568,6 +570,10 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
 - variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
 - bags of functions;
 - types of functions with refinements that mention type parameters, in the functions of the input that have some;
+- where the input compares functions, lambdas in functions with type parameters whose parameters have kinds that
+  mention these type parameters, or have types that mention them and kinds that are compared (`lamTyOk`), and
+  lambdas with type parameters in the types of their own parameters (`lamPolyCheck`): at an instance, their
+  closures would be compared at other types than those of the lambda;
 - sorts with an equality of their own that have type parameters or function fields;
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order
   types, which no certificate has (`mergeKeyTy` in

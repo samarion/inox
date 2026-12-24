@@ -195,14 +195,16 @@ theorem polySig_grows (hfa : C.sig.funsAt = []) (xs : List Id) : (polySig C xs).
       lam := fun _ _ _ _ => trivial, tys := fun _ _ => trivial }⟩
 
 /-- Whether `polySig` keeps its kinds where kinds stand for the type parameters `xs`, and the elements without
-type parameters: the kinds of its constructors, type parameters of sorts and elements don't mention `xs`, and
-the elements without type parameters don't mention `xs`. -/
+type parameters: the kinds of its constructors and type parameters of sorts don't mention `xs`, and neither do
+the elements without type parameters and their kinds. -/
 def sigFixed (C : Coverage) (xs : List Id) : Bool :=
   (C.sig.ctors.all fun e => e.2.2.all fun p => fixedK C xs p.2) &&
     (C.sig.pctors.all fun e => e.2.2.all fun p => fixedK C xs p.2) &&
     fixedK C xs C.sig.paramKind &&
-    (C.sig.elems.all fun e => fixedK C xs e.1) &&
-    (closedElems C).all fun p => fixedK C xs (.elem p.1)
+    (closedElems C).all fun p => fixedK C xs (.elem p.1) &&
+      match C.sig.elems[p.1]? with
+        | some e => fixedK C xs e.1
+        | none => true
 
 theorem instBag_fixed {xs : List Id} (us : List Ty) {i : Nat} (h : fixedK C xs (.elem i) = true) :
     instBag C xs us i = i := by
@@ -225,9 +227,9 @@ parameters, where the signature keeps the kinds. -/
 theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C xs = true) (us : List Ty) :
     (instSub C xs us).Fits C.names (polySig C xs).sig (TeOf (closedElems C)) (TeOf (closedElems C)) := by
   simp only [sigFixed, Bool.and_eq_true, List.all_eq_true] at hfx
-  obtain ⟨⟨⟨⟨hct, hpc⟩, hpk⟩, hel⟩, hcl⟩ := hfx
+  obtain ⟨⟨⟨hct, hpc⟩, hpk⟩, hcl⟩ := hfx
   have hb : ∀ i T, TeOf (closedElems C) i T → instBag C xs us i = i := fun i T h =>
-    instBag_fixed us (hcl (i, T) h)
+    instBag_fixed us (hcl (i, T) h).1
   have his : ∀ {is tps}, ElemTys (TeOf (closedElems C)) is tps → is.map (instBag C xs us) = is := by
     intro is tps hE
     conv => rhs; rw [← List.map_id is]
@@ -250,7 +252,10 @@ theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C x
       show (instSub C xs us).kind (match C.sig.elems[i]? with | some e => e.1 | none => .elem i) =
         (match C.sig.elems[i]? with | some e => e.1 | none => .elem i)
       cases he : C.sig.elems[i]? with
-      | some e => exact fixedK_kind xs us _ (hel e (List.mem_of_getElem? he))
+      | some e =>
+        have hk := (hcl (i, T) h).2
+        simp only [he] at hk
+        exact fixedK_kind xs us _ hk
       | none => simp only [KSub.kind_elem, instSub, hb i T h]
   case funs =>
     intro f is tps ks k hE h
