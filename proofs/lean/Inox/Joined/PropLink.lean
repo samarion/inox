@@ -1116,10 +1116,12 @@ end WrapSound
 
 variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   {H HF : C → Expr → Expr → Bool} {FkP FkN : C → Expr → Expr → LK → Bool}
+  -- how values are related to those of the query, where an equality holds, and where it doesn't
+  {RelE : Bool → LK → Value → Value → Prop}
   -- the lowering of function values relates their values
-  (hL : ∀ γ env, Inv γ env → ∀ e e' k, (FkP γ e e' k = true ∨ FkN γ e e' k = true) →
+  (hL : ∀ γ env, Inv γ env → ∀ neg e e' k, (if neg then FkN γ e e' k else FkP γ e e' k) = true →
     ∀ v, fevalA A Gs O P f env e = .Ok v →
-      ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
+      ∃ v', RelE neg k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
   -- Boolean expressions that hold are lowered to expressions that are true
   (hB : ∀ γ env, Inv γ env → ∀ e e', H γ e e' = true →
     ftruthA A Gs O P f env e = .Ok true →
@@ -1129,13 +1131,14 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   -- function values of one kind that are extensionally equal are lowered to an equality that
   -- holds
-  (hEqP : ∀ γ k v w v' w' a b a' b' m, FkP γ a a' k = true → FkP γ b b' k = true → Rel k v v' →
-    Rel k w w' → O.ext_equal P v w = true → feval G O Pq m env' a' = .Ok v' →
+  (hEqP : ∀ γ k v w v' w' a b a' b' m, FkP γ a a' k = true → FkP γ b b' k = true →
+    RelE false k v v' → RelE false k w w' → O.ext_equal P v w = true → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → PH O G Pq D Sq Γq env' m (.Equals a' b'))
   -- function values that are not are lowered to one that doesn't
   (hEqN : ∀ γ k k' v w v' w' a b a' b' m, FkN γ a a' k = true → FkN γ b b' k' = true →
     extCompat k k' = true →
-    Rel k v v' → Rel k' w w' → O.ext_equal P v w = false → feval G O Pq m env' a' = .Ok v' →
+    RelE true k v v' → RelE true k' w w' → O.ext_equal P v w = false →
+    feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → NF O G Pq D Sq Γq env' m (.Equals a' b'))
   -- the expressions of `Bl` evaluate to Booleans
   (hBl : ∀ env, ∀ e, Bl e = true → ∀ v, fevalA A Gs O P f env e = .Ok v → ∃ c, v = .BoolV c)
@@ -1144,12 +1147,12 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
     ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m e')
   (hO : O.Sound)
   -- extensional memberships and inclusions of what is lowered are those of the query
-  (hMem : ∀ γ k a a' v v' A xs s' m, (FkP γ a a' k = true ∨ FkN γ a a' k = true) → Rel k v v' →
-    Rel (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
+  (hMem : ∀ neg γ k a a' v v' A xs s' m, (if neg then FkN γ a a' k else FkP γ a a' k) = true →
+    RelE neg k v v' → RelE neg (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
       O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
-  (hSub : ∀ γ k a a' A xs s' B ys t' m,
-    (FkP γ a a' (.mset none k) = true ∨ FkN γ a a' (.mset none k) = true) →
-    Rel (.mset none k) (.SetV A xs) s' → Rel (.mset none k) (.SetV B ys) t' →
+  (hSub : ∀ neg γ k a a' A xs s' B ys t' m,
+    (if neg then FkN γ a a' (.mset none k) else FkP γ a a' (.mset none k)) = true →
+    RelE neg (.mset none k) (.SetV A xs) s' → RelE neg (.mset none k) (.SetV B ys) t' →
     ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
       O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
   -- propositions under assumptions and bindings are read in what they capture
@@ -1366,8 +1369,8 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           simp only [Bool.and_eq_true] at hq
           obtain ⟨⟨hf, hf'⟩, _⟩ := hq
           obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-          obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inl hf) x hx
-          obtain ⟨y', hy', N2, h2⟩ := hL b b' k (.inl hf') y hy
+          obtain ⟨x', hx', N1, h1⟩ := hL false a a' k hf x hx
+          obtain ⟨y', hy', N2, h2⟩ := hL false b b' k hf' y hy
           exact ⟨max N1 N2, fun m hm => hEqP k x y x' y' a b a' b' m hf hf' hx' hy' hxy
             (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
         · cases hq
@@ -1474,12 +1477,12 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · refine ⟨N, fun m hm => ⟨.impR (hor m hm).1, fun hf _ => ?_⟩⟩
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf) (by simp [evalShape]))
       · -- an extensional membership that holds
-        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL e e' k (.inl h))
-          (fun k a a' v v' A xs s' m h => hMem γ k a a' v v' A xs s' m (.inl h)) hq hh
+        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL false e e' k h)
+          (fun k a a' v v' A xs s' m h => hMem false γ k a a' v v' A xs s' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- an extensional inclusion that holds
-        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inl h))
-          (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inl h)) hq hh
+        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL false e e' k h)
+          (fun k a a' A xs s' B ys t' m h => hSub false γ k a a' A xs s' B ys t' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- `true`
         have ht : ∀ m, feval G O Pq m env' (.BooleanLiteral true) = .Ok (.BoolV true) := fun m => by
@@ -1559,12 +1562,12 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf)
             (evalShape_impliesN hs))
       · -- an extensional membership that doesn't hold
-        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL e e' k (.inr h))
-          (fun k a a' v v' A xs s' m h => hMem γ k a a' v v' A xs s' m (.inr h)) hq hh
+        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL true e e' k h)
+          (fun k a a' v v' A xs s' m h => hMem true γ k a a' v v' A xs s' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- an extensional inclusion that doesn't hold
-        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inr h))
-          (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inr h)) hq hh
+        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL true e e' k h)
+          (fun k a a' A xs s' B ys t' m h => hSub true γ k a a' A xs s' B ys t' m h) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- what the base check lowers
         exact hHF _ _ hq hh
@@ -1588,8 +1591,8 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           simp only [Bool.and_eq_true] at hq
           obtain ⟨⟨hf, hf'⟩, hc⟩ := hq
           obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-          obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inr hf) x hx
-          obtain ⟨y', hy', N2, h2⟩ := hL b b' k' (.inr hf') y hy
+          obtain ⟨x', hx', N1, h1⟩ := hL true a a' k hf x hx
+          obtain ⟨y', hy', N2, h2⟩ := hL true b b' k' hf' y hy
           exact ⟨max N1 N2, fun m hm => hEqN k k' x y x' y' a b a' b' m hf hf' hc hx' hy' hxy
             (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
         · cases hq

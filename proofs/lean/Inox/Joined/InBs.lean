@@ -59,6 +59,24 @@ theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := r
 
 theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := rfl
 
+theorem codeShape_inBs (Γt : List (Id × Ty)) (T : Ty) :
+    codeShape R (L.withInBs bs) Γt T = codeShape R L Γt T := by
+  have h : codeLeaf R (L.withInBs bs) Γt T = codeLeaf R L Γt T := by
+    funext e
+    unfold codeLeaf
+    rfl
+  funext e
+  unfold codeShape
+  rw [h]
+  rfl
+
+theorem sideLowE_inBs (h : Id) (k : LK) :
+    sideLowE R r (L.withInBs bs) h k = sideLowE R r L h k := by
+  funext e e'
+  unfold sideLowE
+  simp only [codeShape_inBs]
+  rfl
+
 theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
     (τok : TypGuards) (cg : Wits) (ω : List (Id × Id)) :
     falseQ S R (L.withInBs bs) D Sq Γt τok cg ω = falseQ S R L D Sq Γt τok cg ω := by
@@ -200,7 +218,7 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
 theorem diffWitOk_inBs : diffWitOk R r (L.withInBs bs) = diffWitOk R r L := by
   funext t a b ws
   unfold diffWitOk
-  simp only [sig_inBs, ctx_inBs, ds_inBs]
+  simp only [sig_inBs, ctx_inBs, ds_inBs, sideLowE_inBs]
   rfl
 
 theorem witFOk_inBs : witFOk R r (L.withInBs bs) = witFOk R r L := by

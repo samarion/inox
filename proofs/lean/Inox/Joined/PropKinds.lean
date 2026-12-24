@@ -37,6 +37,8 @@ set_option linter.unusedSectionVars false
 def kindTy (R : InputRead) (L : Link) : LK → Ty
   | .fn h _ | .code h => (L.appTy R h).getD .UnitType
   | _ => .UnitType
-
+/-- The type at which the codes of the function values that the dispatcher `g` applies are
+taken: the type of its function values. -/
+def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
 
 end Inox.Joined

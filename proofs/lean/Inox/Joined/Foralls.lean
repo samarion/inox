@@ -6010,10 +6010,6 @@ def testAt (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     | _, _ => none
   | _ => none
 
-/-- The type at which the codes of the function values that the dispatcher `g` applies are
-taken: the type of its function values. -/
-def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
-
 /-- The dispatcher `g` takes one code for each function value: the query quantifies over no function
 values of its type. -/
 def Link.oneAt (L : Link) (R : InputRead) (g : Id) : Bool := !L.qfTy (erase (L.dTy R g))
@@ -6905,13 +6901,13 @@ def sideLow (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (k : LK) (e : Ex
     lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L (.Variable y)) k
 
 /-- The expression `e` of the input is lowered to the expression `e'` of the query at the kind `k` of the
-dispatcher `h` (`sideKind`): `e'` is a variable (`sideLow`), or `k` is the kind of codes, of function
-values of a type that the query doesn't quantify over. -/
+dispatcher `h` (`sideKind`): `e'` is a variable (`sideLow`), or `k` is the kind of codes, and the values of
+`e'` are codes (`codeShape`). -/
 def sideLowE (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (k : LK) (e e' : Expr) : Bool :=
   match e' with
   | .Variable y => sideLow R r L h k e y
   | _ => (match k with | .code _ => true | _ => false) &&
-    !L.qfTy (erase ((L.appTy R h).getD .UnitType)) &&
+    codeShape R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.dTy R h) e' &&
       lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L e') k
 
 /-- The dispatcher of the function values that `t` applies, one of which is `a`: `t` itself where it
