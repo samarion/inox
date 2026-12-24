@@ -135,11 +135,17 @@ theorem boolQ_tyE {D : List Data} {Sq : List Sig} {Γ : List (Id × Ty)} :
     | PropAssume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
     | _ => simp_all [Inox.Bridge.boolQ, tyE]
 
-/-- No function that no equation defines is known not to get stuck where `r` names none. -/
-theorem freeSigs_safe {r : TermSteps} (hr : r.safe = []) : ∀ s ∈ freeSigs r, s.safe = false := by
-  intro s hs
-  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp [markSig, hr]
+/-- The functions that no equation defines are marked to never get stuck where `r` names them. -/
+theorem freeSigs_safe {r : TermSteps} {s : Sig} (hs : s ∈ freeSigs r) (h : s.safe = true) : s.name ∈ r.safe := by
+  obtain ⟨p, -, rfl⟩ := List.mem_map.mp hs
+  simpa [markSig] using h
+
+/-- Whether `g` is a class function of the quotients of the link, which the graph of the query answers and
+which never gets stuck (`Inox.Lowered.absBy_ns`). -/
+def Link.absFn (L : Link) (g : Id) : Bool :=
+  match L.quots with
+  | some Q => Q.abs.any (·.2.2 == g)
+  | none => false
 
 /-- The variables of the query. -/
 abbrev queryVars (r : TermSteps) : List (Id × Ty) :=
@@ -850,17 +856,18 @@ theorem lamsClosed_lam [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h
 
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
-typed whatever the invariants of their sorts. No function of the query is marked to never get stuck. Its
+typed whatever the invariants of their sorts. Of the functions that no equation defines, only the class
+functions of quotients may be marked to never get stuck (`Link.absFn`). Its
 extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). -/
 def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool := fun _ => false)
     (M : List (Id × List Ty × Id) := []) : Bool :=
-  linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L &&
+  linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L L.absFn &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && !R.loose p.2) &&
   (noFnFields R.ctors && (L.fnSorts R).isEmpty) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
-  (noAdtWits R L && (r.safe.isEmpty && matchOk R r L M)) &&
+  (noAdtWits R L && (r.safe.all L.absFn && matchOk R r L M)) &&
   ((freeSigs r).all (fun s => !s.app && !s.fail && !s.ord) && lamsClosed R r L)
 
 /-- An environment that is lowered as the one with the representatives of its values. -/
@@ -1476,6 +1483,7 @@ omit [FunTyping] in
 theorem quotExt_none {O : Oracle} {Ps Pq : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} :
     QuotExt O Ps Pq S C Cd CT (fun _ => false) := fun _ _ _ _ _ _ h => by cases h
 
+set_option maxHeartbeats 400000 in
 /-- A solution of the input gives one of the query of a link that `firstOrderCheck` accepts, where
 the constraints of the input are read with the graph `Gs`, the values of its variables are lowered
 with the representatives `C.rep`, and `G` answers the functions of the query that no body defines,
@@ -1504,6 +1512,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     (hGt : ∀ g ∈ typingSyms r L, G g = none)
     (hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s)
     (hGlf : ∀ q ∈ L.lf, G q.1 ≠ none)
+    (hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s)
     {Own : Value → Ty → Prop}
     (hOwnS : ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k) →
       SetPart r y v' T0 p w A → Has (L.sig R).kinds Cd k v →
@@ -1572,7 +1581,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hRTμ := repsTyped_unRich hO hRT
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
     Bool.not_eq_true'] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, -, hnf⟩, htyped, hinvq⟩, hnaw, hsafe, hmt⟩, hfs, hlc⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, -, hnf⟩, htyped, hinvq⟩, hnaw, -, hmt⟩, hfs, hlc⟩ := hchk
   have hKo := hL.constOk
   have hKs := hL.consts
   have hMo := hL.merges
@@ -2169,8 +2178,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       rfl
   refine ⟨_, freeOk_of_bodiesApp _ hDo hFd hsrc'.1.1.1.2 ⟨by simp [freeBodies], fun p hp hA hFl => ?_⟩
       (fun s hs h => by have := hfs s hs; simp [h] at this)
-      (fun s hs h => by have := hfs s hs; simp [h] at this) (fun s hs => (hfs s hs).2) (fun p hp hs => by
-        rw [freeSigs_safe hsafe _ (List.of_mem_zip hp).1] at hs; cases hs),
+      (fun s hs h => by have := hfs s hs; simp [h] at this) (fun s hs => (hfs s hs).2) (fun p hp hs => .inr (hNS _ (List.of_mem_zip hp).1 hs)),
     hTy, ⟨hHV, bs', hbs', fun q' hq' => ?_⟩, bs', hbs', hEnv, fun p hp hn v hv => by
       cases (hl1 _ (List.mem_map_of_mem hp)).symm.trans hv
       exact hGood p hp hn, fun c ps b h hlk =>

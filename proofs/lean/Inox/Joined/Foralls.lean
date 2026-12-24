@@ -8124,16 +8124,18 @@ def Link.total (L : Link) (g : Id) : Bool :=
 
 /-- The calls of the function `s` of the query that no equation defines can't get stuck, as `s` is
 marked: the graph always answers it (`Link.total`), or it is a function that the link lowers from
-the input, with the body `b`, which can't get stuck, and whose result has no checks. -/
-def safeFree (r : TermSteps) (L : Link) (s : Sig) (b : Expr) : Bool :=
-  L.total s.name || !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty &&
+the input, with the body `b`, which can't get stuck, and whose result has no checks, or it is one of
+`nf`, which the arm shows to never get stuck. -/
+def safeFree (r : TermSteps) (L : Link) (s : Sig) (b : Expr) (nf : Id → Bool := fun _ => false) : Bool :=
+  nf s.name || L.total s.name || !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty &&
     (kind (dataOf r) s.ret).isSome &&
     infer (dataOf r) (sigsR r) s.params (splitRefs b).2 == kind (dataOf r) s.ret &&
     safeB (dataOf r) (sigsR r) s.params (splitRefs b).2
 
 /-- `linkCheckWith` where only the variables `Γq` of the query need to come from the input or to be ones
-that the model gives values. -/
-def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+that the model gives values. The functions of `nf` may be marked to never get stuck, whatever their bodies. -/
+def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link)
+    (nf : Id → Bool := fun _ => false) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -8142,7 +8144,7 @@ def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r
   let W := L.wkeys R
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   dataLinkCheck R L (linkProgram R r L) M &&
-  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (!s.safe || safeFree r L s b) &&
+  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (!s.safe || safeFree r L s b nf) &&
     if s.fail then failSigOk r L s else
     if s.app then appSigOk r L s else
     (S.apps s.name).isSome ||
