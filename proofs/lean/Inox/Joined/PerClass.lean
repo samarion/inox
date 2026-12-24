@@ -60,10 +60,11 @@ variable {S : FnSpec O P}
 /-! ## What the relation gives -/
 
 /-- Types closed under what the relation of the values of a type compares: the parameters and the
-results of functions, components, fields, and values of maps. -/
+results of functions, components, elements of sets, fields, and values of maps. -/
 structure SubTys (P : Program) (G : Ty → Prop) : Prop where
   fn : ∀ {Ts U}, G (.FunctionType Ts U) → (∀ T ∈ Ts, G T) ∧ G U
   tuple : ∀ {Ts}, G (.TupleType Ts) → ∀ T ∈ Ts, G T
+  set : ∀ {T}, G (.SetType T) → G T
   map : ∀ {K V}, G (.MapType K V) → G V
   adt : ∀ {s tps c Fs}, G (.ADTType s tps) → foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps) = false →
     ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ T ∈ erase_all Fs, G T
@@ -95,6 +96,11 @@ theorem lev_congr {G : Ty → Prop} (hG : SubTys P G) : ∀ (k : Nat) {lo lo' : 
       refine h.imp id fun h => ⟨h.1, ?_⟩
       obtain ⟨c, xs, ys, Fs, ha, hb, hF, hl⟩ := h.2
       exact ⟨c, xs, ys, Fs, ha, hb, hF, relL_imp (fun T hm _ _ hr => ⟨hG.adt hT h.1 hF T hm, hr⟩) hl⟩
+    case SetType T =>
+      simp only [PerF] at h ⊢
+      refine h.imp id fun h => ⟨h.1, ?_⟩
+      obtain ⟨t, xs, t', ys, ha, hb, h⟩ := h.2
+      exact ⟨t, xs, t', ys, ha, hb, setR_imp (fun _ _ h => ⟨hG.set hT, h⟩) h⟩
     case MapType K V =>
       simp only [PerF] at h ⊢
       refine h.imp id fun h => ⟨h.1, h.2.1, ?_⟩
@@ -112,6 +118,7 @@ theorem perT_congr {G : Ty → Prop} (hG : SubTys P G) {lo lo' : Ty → Bool}
 theorem tightTy_closed [ByResults] : SubTys P fun T => tightTy ByResults.looses (pCs P) (pSs P) T = true where
   fn h := (tightTy_fn h).2
   tuple h := by simpa only [tightTy, tightTys_iff] using h
+  set h := by simpa only [tightTy] using h
   map h := by simpa only [tightTy] using h
   adt h hf _ _ _ := by
     simp only [tightTy, hf, Bool.or_false] at h
@@ -229,7 +236,7 @@ theorem perT_self_fo {T : Ty} {a : Value} (hT : FoTy P T) (h : TCV O P T a) : Pe
   perT_of_fo T a a hT h h rfl
 
 /-- A set of a type of `perTy` is related with itself where its elements are. -/
-theorem perS_set {T t : Ty} {xs : List Value} (hp : perTy P (.SetType T) = true)
+theorem perS_set [ByResults] {T t : Ty} {xs : List Value} (hp : perTy P (.SetType T) = true)
     (h : TCV O P (.SetType T) (.SetV t xs)) (hx : ∀ x ∈ xs, PerS O P T x x) :
     PerS O P (.SetType T) (.SetV t xs) (.SetV t xs) := by
   cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
