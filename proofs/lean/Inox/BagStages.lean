@@ -140,8 +140,8 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | prim c v h => exact .prim c v h
   | other a n => exact .other a n
   | app h _ htps hnb ih => exact .app h ih htps hnb
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
-    exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
+    exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt hkk
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht
   | prop p p' he hcl hT hd _ ih => exact .prop p p' he hcl hT hd ih
 
@@ -211,7 +211,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1)
     exact ⟨n, .app h h' htps hnb⟩
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
     obtain ⟨n, h1⟩ := exists_stage (l := xs.zip xs') (p := fun n p => match p with
@@ -227,7 +227,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     obtain ⟨m, h2⟩ := ihd hk.2
     exact ⟨max n m, .map kt kt' vt vt' xs xs' d d' hl
       (fun k w k' w' hm => up (Nat.le_max_left ..) (h1 _ hm).1)
-      (fun k w k' w' hm => up (Nat.le_max_left ..) (h1 _ hm).2) (up (Nat.le_max_right ..) h2) hkt hvt⟩
+      (fun k w k' w' hm => up (Nat.le_max_left ..) (h1 _ hm).2) (up (Nat.le_max_right ..) h2) hkt hvt hkk⟩
   | set t t' xs xs' hl _ ht ih =>
     intro hk
     simp only [foKind] at hk
@@ -315,7 +315,7 @@ theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
     simp only [contains_function]
     exact ⟨Inox.any_no_closure_iff.2 fun x hx => let ⟨y, hy⟩ := h1 x hx; (ih x y hy hk hF).1,
       Inox.any_no_closure_iff.2 fun y hy => let ⟨x, hx⟩ := h2 y hy; (ih x y hx hk hF).2⟩
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ _ ihk ihw ihd =>
     intro hk hF
     simp only [foKind, Bool.and_eq_true] at hk
     simp only [elemsFo, Bool.and_eq_true] at hF

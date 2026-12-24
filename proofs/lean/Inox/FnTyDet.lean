@@ -308,7 +308,7 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
       exact hc.set_type
     · obtain ⟨x', hx1, hr⟩ := hx.left' x hx'
       exact ih ho.2 hr (ha x' hx1) (hc.set x hx')
-  | map h h' hk hn hm ihk ihv =>
+  | map h h' hk hn hm _ ihk ihv =>
     rw [hO.resolve]
     simp only [PartsOf] at ho
     simp only [erase, encTy]

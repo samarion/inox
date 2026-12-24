@@ -136,7 +136,7 @@ theorem atTy_arg (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : T
     rw [hO.resolve] at hx1
     simp only [erase, Ty.SetType.injEq] at hx1
     rw [atTy]; exact getD_eq hO hT hx (by rw [hO.resolve]; simp only [ih hx1])
-  | map _ _ _ _ _ ih ih' =>
+  | map _ _ _ _ _ _ ih ih' =>
     have hx1 := hx
     rw [hO.resolve] at hx1
     simp only [erase, Ty.MapType.injEq] at hx1

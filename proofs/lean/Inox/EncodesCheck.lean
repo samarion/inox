@@ -232,7 +232,7 @@ theorem invCheck_sound {S : CSig} {Te : Types} {cl u : Bool} {s : Id} {tps : Lis
     simp only [Bool.and_eq_true] at h
     cases kindEq_eq h.1
     obtain ⟨is, he, hts, hu, hcl⟩ := S.entry_sound he
-    exact ⟨kb, truthOf_sound h.2, .inl ⟨is, he, hts, hu, hcl⟩⟩
+    exact ⟨kb, truthOf_sound h.2, .inl ⟨is, he, .inl hts, hu, hcl⟩⟩
   · cases h
   · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
     obtain ⟨hu, h⟩ := h
@@ -2167,7 +2167,7 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
       simp only [Bool.and_eq_true] at h
       cases kindEq_eq h.1
       obtain ⟨is, he, hts, hu, hcl⟩ := S.entry_sound hl
-      exact .callPoly he hts hnb hu hcl (ih1 _ h.2)
+      exact .callPoly he (.inl hts) hnb hu hcl (ih1 _ h.2)
     · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
       obtain ⟨hu, h⟩ := h
       subst hu

@@ -153,7 +153,7 @@ theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
   | drop hg hts hF hu hFu hi ha hb hd => exact .drop hg (hts.move hE) hF (hu.move hE) hFu hi (ha.move hE) (hE.bag _ _ hb) hd
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | set _ hn ht ih => exact .set ih hn ht
-  | map _ _ hn hn' ht ht' ih ihv => exact .map ih ihv hn hn' ht ht'
+  | map _ _ hn hn' ht ht' hkk ih ihv => exact .map ih ihv hn hn' ht ht' hkk
 
 /-- What an environment makes of a type of `PosTy`, from what it makes of the types of elements
 (`atTy_eq`), where the types of the sorts of `D` have no type parameters. -/
@@ -269,35 +269,35 @@ def exactFnsCheck (C : Coverage) : Bool :=
 mutual
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and is a type of `RefTy`, where `pos`, `pred`, `fn` and
 `pi` check its parts and the variables `Γ` are in scope, and `bag` does for the elements of bags, which, but where
-`a`, are refined types whose values are compared as they are (`baseRef`). -/
+`a`, are refined types whose values are compared as they are (`baseRef`), and `key` the types of the keys of maps. -/
 def refTyOf (N : Names) (pos : Bool → Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool)
-    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) : Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
+    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) (key : Kind → Ty → Bool) : Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
   | a, d, Γ, t, t', k =>
     (tyEq (erase t) t && tyEq (encTy N t) t' && pos a t k) ||
     match t, t', k with
     | .RefinementType x t p, .RefinementType x' t' p', k =>
-      x == x' && refTyOf N pos pred fn pi bag srt inst a d Γ t t' k && pred Γ k x p p'
+      x == x' && refTyOf N pos pred fn pi bag srt inst key a d Γ t t' k && pred Γ k x p p'
     | .FunctionType ts u, .FunctionType ts' u', .fn ks k =>
-      fn Γ ts ts' u ks k && refTyOf N pos pred fn pi bag srt inst false true Γ u u' k
+      fn Γ ts ts' u ks k && refTyOf N pos pred fn pi bag srt inst key false true Γ u u' k
     | .PiType ps u, .PiType ps' u', .fn ks k =>
-      pi Γ ps ps' u ks k && refTyOf N pos pred fn pi bag srt inst false true ((param_ids ps).zip ks ++ Γ) u u' k
+      pi Γ ps ps' u ks k && refTyOf N pos pred fn pi bag srt inst key false true ((param_ids ps).zip ks ++ Γ) u u' k
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
-      refTyOf N pos pred fn pi bag srt inst a d Γ t t' k &&
-        refTyOf N pos pred fn pi bag srt inst a d Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
+      refTyOf N pos pred fn pi bag srt inst key a d Γ t t' k &&
+        refTyOf N pos pred fn pi bag srt inst key a d Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
     | .BagType A, .ADTType s [A'], .bag i => s == N.wbag && bag A A' i && (a || !tyEq (erase A) A && baseRef A')
-    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag srt inst a d Γ A A' k && noBag N (erase A)
+    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag srt inst key a d Γ A A' k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
-      refTyOf N pos pred fn pi bag srt inst a d Γ A A' kk && refTyOf N pos pred fn pi bag srt inst a d Γ B B' kv &&
-        noBag N (erase A) && noBag N (erase B)
-    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi bag srt inst a d Γ U U' k
+      refTyOf N pos pred fn pi bag srt inst key a d Γ A A' kk && refTyOf N pos pred fn pi bag srt inst key a d Γ B B' kv &&
+        noBag N (erase A) && noBag N (erase B) && key kk (erase A)
+    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi bag srt inst key a d Γ U U' k
     | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
-      x == x' && refTyOf N pos pred fn pi bag srt inst a d Γ A A' k &&
-        refTyOf N pos pred fn pi bag srt inst a d ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
+      x == x' && refTyOf N pos pred fn pi bag srt inst key a d Γ A A' k &&
+        refTyOf N pos pred fn pi bag srt inst key a d ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
     | .ADTType s args, .ADTType s' args', k => s' == s && (inst a d s args args' k || match k with
       | .app s'' ks => s'' == s && args'.length == args.length && ks.length == args.length && noBags N (erase_all args) &&
-        refTysOf N pos pred fn pi bag srt inst a args args' ks && match srt s with
+        refTysOf N pos pred fn pi bag srt inst key a args args' ks && match srt s with
           | some tps => args.length == tps.length
           | none => false
       | _ => false)
@@ -308,9 +308,9 @@ termination_by _ _ _ t => sizeOf t
 def refTysOf (N : Names) (pos : Bool → Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool)
-    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) : Bool → List Ty → List Ty → List Kind → Bool
-  | a, A :: as, A' :: as', k :: ks => refTyOf N pos pred fn pi bag srt inst a true [] A A' k &&
-      refTysOf N pos pred fn pi bag srt inst a as as' ks
+    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) (key : Kind → Ty → Bool) : Bool → List Ty → List Ty → List Kind → Bool
+  | a, A :: as, A' :: as', k :: ks => refTyOf N pos pred fn pi bag srt inst key a true [] A A' k &&
+      refTysOf N pos pred fn pi bag srt inst key a as as' ks
   | _, _, _, _ => true
 termination_by _ as => sizeOf as
 end
@@ -318,12 +318,12 @@ end
 theorem refTyOf_sound {N : Names} {pos : Bool → Ty → Kind → Bool} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool} {bag : Ty → Ty → Nat → Bool}
-    {srt : Id → Option (List Id)} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool} : ∀ (n : Nat) {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
-      refTyOf N pos pred fn pi bag srt inst a d Γ t t' k = true →
+    {srt : Id → Option (List Id)} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool} {key : Kind → Ty → Bool} : ∀ (n : Nat) {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
+      refTyOf N pos pred fn pi bag srt inst key a d Γ t t' k = true →
       RefTy N (fun a t k => erase t = t ∧ pos a t k = true) (fun Γ k x p p' => pred Γ k x p p' = true)
         (fun Γ ts ts' u ks k => fn Γ ts ts' u ks k = true) (fun Γ ps ps' u ks k => pi Γ ps ps' u ks k = true)
         (fun A A' i => bag A A' i = true) (fun s tps => srt s = some tps)
-        (fun a d s args args' k => inst a d s args args' k = true) a d Γ t t' k
+        (fun a d s args args' k => inst a d s args args' k = true) (fun k t => key k t = true) a d Γ t t' k
   | 0, _, _, _, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, a, d, Γ, t, t', k, hn, hc => by
     rw [refTyOf.eq_def] at hc
@@ -352,8 +352,8 @@ theorem refTyOf_sound {N : Names} {pos : Bool → Ty → Kind → Bool} {pred : 
       · simp only [Bool.and_eq_true] at hc
         exact .set (refTyOf_sound n (by simp at hn; omega) hc.1) hc.2
       · simp only [Bool.and_eq_true] at hc
-        exact .map (refTyOf_sound n (by simp at hn; omega) hc.1.1.1) (refTyOf_sound n (by simp at hn; omega) hc.1.1.2)
-          hc.1.2 hc.2
+        exact .map (refTyOf_sound n (by simp at hn; omega) hc.1.1.1.1) (refTyOf_sound n (by simp at hn; omega) hc.1.1.1.2)
+          hc.1.1.2 hc.1.2 hc.2
       · exact .sigmaLast (refTyOf_sound n (by simp at hn; omega) hc)
       · simp only [Bool.and_eq_true, beq_iff_eq] at hc
         obtain ⟨⟨rfl, h1⟩, h2⟩ := hc
@@ -868,13 +868,176 @@ theorem admitsExact_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
       Te, tys, tys', ts, u, ks, k, hT, rfl, rfl, hcmp⟩
   exact hEx hx _ _ hfa
 
+/-- A type of `exactW` that isn't exact is of the encoder's bags, of elements of a type of `exactW`. -/
+theorem exactW_wbag {N : Inox.Bags.Names} {P : Program} {n : Nat} {T : Ty} (h : exactW N P n T = true)
+    (hx : Inox.Encoded.exactTy P n T = false) : ∃ Y, T = .ADTType N.wbag [Y] ∧ exactW N P n Y = true := by
+  unfold exactW at h
+  split at h
+  · rename_i s Y
+    simp only [hx, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨Y, by rw [h.1], h.2⟩
+  · rw [hx] at h; cases h
+
+/-- The keys of the encodings of bags of the elements that quantifiers range over, whose keys of multiplicity 0 are
+dropped, are typed: their types are exact, or bags of elements that quantifiers range over (`dropKeysCheck`). -/
+theorem keysTyped_quant {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
+    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2)
+    (hdk : dropKeysCheck C.plain (elemTy C.elems) Re = true) {d : Id} (hd : (sigOf C).drop = some d) :
+    ∀ n j, sizeOf (encTy C.names (elemsAt C j)) < n → (sigOf C).quant j = true →
+      (sigOf C).dropTys (encTy C.names (elemsAt C j)) = true →
+      ∀ gt, KeysTyped O Re.program C.names gt (Cod (R j)) (encTy C.names (elemsAt C j)) := by
+  have hds : C.plain.sig.sig.drop.isSome = true := by
+    rw [show C.plain.sig.sig.drop = some d from hd]; rfl
+  intro n
+  induction n with
+  | zero => intro j h; exact absurd h (Nat.not_lt_zero _)
+  | succ n ih =>
+    intro j hs hq hdt gt
+    have hty := hB.typed j hq
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (elemsAt C j))
+    · obtain ⟨Y, hY, -⟩ := exactW_wbag (exact_of_drop (C := C.plain) hdk hds hdt) hx
+      have hlt : j < top C := by
+        by_contra hlt
+        obtain ⟨a, ea, -⟩ := sigOf_quant_ge hlt hq
+        rw [ea] at hY; simp [encTy] at hY
+      have hYd : (sigOf C).dropTys Y = true :=
+        dropTys_inner (C := C.plain) hdk hds (Y := Y) (by rw [← hY]; exact hdt)
+      have hin : Inox.Bags.innerOf C.names d (sigOf C).dropTys (encTy C.names (elemsAt C j)) = some (d, Y) := by
+        rw [hY]; simp only [Inox.Bags.innerOf, hYd, and_true]; exact ite_eq_left rfl
+      have hfo := (hB.quantFo j hq).1
+      obtain ⟨j', hkj, eY⟩ := hB.dropKey d hd j hfo Y hin
+      have hq' : C.sig.sig.quant j = true := by rw [← sigOf_quant_lt hlt]; exact hq
+      rw [elemsAt_lt hlt] at hin
+      obtain ⟨j'', hkj', hq''⟩ := quant_inner (C := C.plain) hdk hd hq' hin
+      have e : Kind.bag j'' = .bag j' := hkj'.symm.trans ((sigOf_elemKind_lt hlt).symm.trans hkj)
+      cases e
+      have hlt' : j' < top C := by
+        by_contra h'
+        rw [show C.plain.sig.sig.quant j' = C.sig.sig.quant j' from rfl, sig_quant_ge h'] at hq''
+        cases hq''
+      have hq3 : (sigOf C).quant j' = true := by rw [sigOf_quant_lt hlt']; exact hq''
+      have hs' : sizeOf (encTy C.names (elemsAt C j')) < n := by
+        rw [eY]; rw [hY] at hs; simp only [Ty.ADTType.sizeOf_spec, List.cons.sizeOf_spec, List.nil.sizeOf_spec] at hs; omega
+      have hd' : (sigOf C).dropTys (encTy C.names (elemsAt C j')) = true := by rw [eY]; exact hYd
+      have hYe : erase Y = Y := by
+        have h1 : erase (encTy C.names (elemsAt C j)) = encTy C.names (elemsAt C j) := by
+          rw [erase_enc, hB.erased j]
+        rw [hY] at h1
+        simpa [erase] using h1
+      rw [hY]
+      have := ih j' hs' hq3 hd' gt
+      rw [eY] at this
+      exact keysTyped_bag hB.toBaseCore hfo hkj hYe this
+    · exact keysTyped_exact hB.toBaseCore hx (fun x => hty.tyP.wf [] [] _ x hty.tyP.nil) gt _
+
+/-- **The keys of the encodings of bags whose keys of multiplicity 0 are dropped are typed**: the elements of the bags
+are of exact types, or bags of elements whose keys are typed (`dropKeysCheck`), where quantifiers don't range over
+bags whose keys are dropped. -/
+theorem keysTyped_of {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
+    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) (hSo : (sigOf C).Ok)
+    (hC : Inox.CallPred.Same (sigOf C).calls R0.program Re.program)
+    (hdk : dropKeysCheck C.plain (elemTy C.elems) Re = true)
+    {Te : Nat → Ty → Prop} (hT : TysAt O C.names (sigOf C).quant Te (elemsAt C) [] [])
+    (hd : (sigOf C).drop.isSome = true) {A : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names Te A k) :
+    ∀ {i : Nat}, Te i A → BagKind (sigOf C) i k → erase A = A → (sigOf C).dropTys (encTy C.names A) = true →
+      ∀ gt, KeysTyped O Re.program C.names gt (Cod (R i)) (encTy C.names A) := by
+  have hO := hB.sound
+  have ex : ∀ {t k'} (_ : ArgTy (sigOf C) C.names Te t k'), erase t = t →
+      Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names t) = true →
+      ∀ i gt, KeysTyped O Re.program C.names gt (Cod (R i)) (encTy C.names t) := by
+    intro t k' h he hx i gt
+    have hA' : erase (encTy C.names t) = encTy C.names t := by rw [erase_enc, he]
+    have al' := arg_alike hB hSo hC hT h
+    simp only [Inox.Bridge.resolve_empty hO, he, hA'] at al'
+    exact keysTyped_exact hB.toBaseCore hx (al'.wfP []) gt _
+  have nb : ∀ {i t}, Te i t → erase t = t → noBag C.names t = true := fun {i t} h he => by
+    have := hT.1 i t h
+    rw [Inox.Bridge.resolve_empty hO, he] at this
+    rw [this]; exact hB.noBag i
+  have wb : ∀ {t}, (sigOf C).dropTys (encTy C.names t) = true →
+      Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names t) = false →
+      ∃ Y, encTy C.names t = .ADTType C.names.wbag [Y] := fun {t} hdt hx =>
+    let ⟨Y, hY, _⟩ := exactW_wbag (exact_of_drop (C := C.plain) hdk hd hdt) hx
+    ⟨Y, hY⟩
+  induction ha with
+  | @elem i' t k' h hq hk' =>
+    intro i hi hbk he hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names t)
+    · have e := hT.2.2.2 i' t h hq
+      rw [Inox.Bridge.resolve_empty hO] at e
+      subst e
+      obtain ⟨d, hdd⟩ := Option.isSome_iff_exists.1 hd
+      have hK := keysTyped_quant hB hdk hdd _ i' (Nat.lt_succ_self _) hq hdt gt
+      have mv : ∀ {w y}, R i w y → R i' w y := fun {w y} hw => by
+        refine rel_bagKind hB.toBaseCore hk' ?_
+        rcases hbk with ⟨rfl | rfl, hfo⟩
+        · exact .elem _ _ _ hw
+        · exact hB.relK i hfo _ _ hw
+      intro fuel x y hx' hy he' hW ⟨w, hw⟩ ⟨w', hw'⟩
+      exact hK fuel x y hx' hy he' hW ⟨w, mv hw⟩ ⟨w', mv hw'⟩
+    · exact ex (.elem h hq hk') he hx i gt
+  | @refine x t p k' h _ =>
+    intro i hi _ he hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.RefinementType x t p))
+    · obtain ⟨Y, hY⟩ := wb hdt hx
+      obtain ⟨B, hB', -⟩ := enc_wbag (nb hi he) hY
+      cases hB'
+    · exact ex (.refine h) he hx i gt
+  | @pure t h hc he' =>
+    intro i hi _ he hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names t)
+    · obtain ⟨Y, hY⟩ := wb hdt hx
+      obtain ⟨B, rfl, -⟩ := enc_wbag (nb hi he) hY
+      simp [encTy] at he'
+    · exact ex (.pure h hc he') he hx i gt
+  | @bag i' t k' h hk hT' ih =>
+    intro i hi hbk he hdt gt
+    have hkj : (sigOf C).elemKind i = .bag i' := by
+      rcases hbk.1 with e | e
+      · cases e
+      · exact e.symm
+    have het : erase t = t := by simpa [erase] using he
+    have hdt' : (sigOf C).dropTys (encTy C.names t) = true :=
+      dropTys_inner (C := C.plain) hdk hd (Y := encTy C.names t) hdt
+    have hY : erase (encTy C.names t) = encTy C.names t := by rw [erase_enc, het]
+    exact keysTyped_bag hB.toBaseCore hbk.2 hkj hY (ih hT' hk het hdt' gt)
+  | @set t k' h hk hn _ =>
+    intro i hi _ he hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.SetType t))
+    · obtain ⟨Y, hY⟩ := wb hdt hx
+      obtain ⟨B, hB', -⟩ := enc_wbag (nb hi he) hY
+      cases hB'
+    · exact ex (.set h hk hn) he hx i gt
+  | @map t u kk kv h hv _ _ _ _ _ =>
+    intro i hi _ he hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.MapType t u))
+    · obtain ⟨Y, hY⟩ := wb hdt hx
+      obtain ⟨B, hB', -⟩ := enc_wbag (nb hi he) hY
+      cases hB'
+    · exact ex (.map h hv ‹_› ‹_› ‹_›) he hx i gt
+  | tupleNil =>
+    intro i hi _ he hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.TupleType []))
+    · obtain ⟨Y, hY⟩ := wb hdt hx
+      simp [encTy] at hY
+    · exact ex .tupleNil he hx i gt
+  | @tupleCons t ts k' ks hk hr _ _ =>
+    intro i hi _ he hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.TupleType (t :: ts)))
+    · obtain ⟨Y, hY⟩ := wb hdt hx
+      simp [encTy] at hY
+    · exact ex (.tupleCons hk hr) he hx i gt
+
 /-- **The tidy encodings of the bags that functions give, and whose keys of multiplicity 0 they drop, are typed**
 where they relate to typed bags: `dropCheck` asks that the encoded types of their elements be exact
 (`dropTyped_exact`). -/
 theorem dropTyped_of {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
     (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) (hSo : (sigOf C).Ok)
-    (hC : Inox.CallPred.Same (sigOf C).calls R0.program Re.program) (hdc : dropCheck C.plain.sig Re = true)
+    (hC : Inox.CallPred.Same (sigOf C).calls R0.program Re.program)
+    (hdk : dropKeysCheck C.plain (elemTy C.elems) Re = true)
     {Te : Nat → Ty → Prop} (hT : TysAt O C.names (sigOf C).quant Te (elemsAt C) [] []) {A : Ty} {i : Nat}
     (hd : (sigOf C).drop.isSome = true) (hdt : (sigOf C).dropTys (encTy C.names A) = true)
     (hi : Te i A) {k : Kind} (ha : ArgTy (sigOf C) C.names Te A k) (hbk : BagKind (sigOf C) i k) (he : erase A = A) :
@@ -883,11 +1046,7 @@ theorem dropTyped_of {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat �
   have al := arg_alike hB hSo hC hT (.bag ha hbk hi)
   have hA' : erase (encTy C.names A) = encTy C.names A := by rw [erase_enc, he]
   simp only [Inox.Bridge.resolve_empty hO, erase, erase_all, encTy, he, hA'] at al
-  have hw : ∀ x, O.WF (.has_type Re.program (.Env [] []) x (encTy C.names A)) := by
-    have al' := arg_alike hB hSo hC hT ha
-    simp only [Inox.Bridge.resolve_empty hO, he, hA'] at al'
-    exact al'.wfP []
-  exact dropTyped_exact hB.toBaseCore al hw hA' (exact_of_drop hdc hd hdt) hdt
+  exact dropTyped_exact hB.toBaseCore al hA' (keysTyped_of hB hSo hC hdk hT hd ha hi hbk he hdt) hdt
 
 /-- The values of the types of `foPosTyCheck` have encodings under `varOracle`, in environments of the
 types of elements, and what relates to a value of such a type and is admitted is of the encoded type. -/
@@ -933,7 +1092,11 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hT0 : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) [] [] :=
     TysAt.of hO1 (fun i T h => by rw [Inox.Bridge.resolve_empty hO1, ← hr0 T]; exact hT.1 i T h)
       (fun i T h hq => by rw [Inox.Bridge.resolve_empty hO1, ← hr0 T]; exact hT.2.2.2 i T h hq) (TysRel.nil _)
-  have hdc := dropCheck_of_cover h
+  have hdk : dropKeysCheck C.plain (elemTy C.elems) Re = true := by
+    have h1 : programsCheck C.plain (elemTy C.elems) R0 Re = true := by
+      simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
+    simp only [programsCheck, Bool.and_eq_true] at h1
+    exact h1.2.2
   generalize varOracle O C R0 Re Ls = O1 at *
   have hpos := (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) hc').move (sigOf_extends hfa)
   exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
@@ -950,7 +1113,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
     (fun t ht => by rw [hr0]; exact ht)
     (fun A i hi hs hd k ha hbk he => by
       rw [hr0]
-      exact dropTyped_of hB hSo hFn.2.2.2 hdc hT0 hs hd hi ha hbk he) ht
+      exact dropTyped_of hB hSo hFn.2.2.2 hdk hT0 hs hd hi ha hbk he) ht
 
 /-- The values of the sorts `dataSorts` have encodings under `varOracle`. -/
 theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.AdmitsAll Re.program)

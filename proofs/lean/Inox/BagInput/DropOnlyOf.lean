@@ -29,7 +29,7 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = allInterps C R0 Re)
     (hc : dropCheck C.plain.sig Re = true) :
-    ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d Re.program := by
+    ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d (sigOf C).dropTys Re.program := by
   intro d hd
   change C.sig.drop.map Prod.snd = some d at hd
   obtain ⟨⟨w, d'⟩, hwd, e⟩ := Option.map_eq_some_iff.1 hd
@@ -39,7 +39,7 @@ theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = al
   unfold dropCheck at hc
   rw [hp] at hc
   simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true] at hc
-  obtain ⟨⟨⟨⟨hne, hg⟩, hu⟩, -⟩, -⟩ := hc
+  obtain ⟨⟨⟨hne, hg⟩, hu⟩, -⟩ := hc
   unfold InputRead.program
   rw [hi, allInterps, addedInterps, dropInterpsOf, hp, List.append_assoc]
   refine dropOnly_mid hne (fun g us ps pts rt body hm => ?_) (fun g us ps pts rt body hm => ?_)

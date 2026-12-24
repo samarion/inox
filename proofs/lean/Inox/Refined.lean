@@ -154,7 +154,7 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'
     refine .app (h2 ▸ h) (ih ?_) htps hnb
     simp only [foKind, substFields_snd]
     exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
     exact .map kt kt' vt vt' xs xs' d d' hl (fun k w k' w' hm => ihk k w k' w' hm hk.1)
@@ -259,7 +259,12 @@ theorem refined_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo
 /-- The signature with the functions of another, without quantifiers over the types of elements and without
 predicates of refined types. -/
 def Sig.bare (S S' : Sig) : Sig :=
-  { S.under S' with quant := fun _ => false, refine := fun _ _ _ _ _ _ => False, drop := none, dropTys := fun _ => false }
+  { S.under S' with
+    quant := fun _ => false
+    refine := fun _ _ _ _ _ _ => False
+    drop := none
+    dropTys := fun _ => false
+    erased := fun _ => false }
 
 /-- What the theorems assume of the programs for a signature without quantifiers over the types of
 elements asks nothing of the typing of the values of these types. -/
@@ -271,6 +276,8 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
       fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl rfl hA h hk⟩
   { hB with
     drop := fun _ h => nomatch h
+    erasedFns := fun _ h => nomatch h
+    dropKey := fun _ h => nomatch h
     kindR := fun i hi v v' h => hB.kindR i hi v v' ((iff (hE i hi)).2 h)
     relK := fun i hi v v' h => (iff (hE i hi)).1 (hB.relK i hi v v' h)
     keyK := fun k hk => by
