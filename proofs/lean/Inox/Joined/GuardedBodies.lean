@@ -204,8 +204,8 @@ theorem type_of_guardBody {P gt sub ctx} {y y0 : Id} {p : Expr} {U : Ty} (hU : c
 
 
 /-- The context after `letVars`. -/
-def letCtx : List Id → List Ty → List Param → List Param
-  | x :: xs, t :: ts, ctx => letCtx xs ts (.Param x (erase t) :: ctx)
+def varsCtx : List Id → List Ty → List Param → List Param
+  | x :: xs, t :: ts, ctx => varsCtx xs ts (.Param x (erase t) :: ctx)
   | _, _, ctx => ctx
 
 theorem ctx_type_cons_ne {x z : Id} {t : Ty} {ctx : List Param} (h : z ≠ x) :
@@ -215,10 +215,10 @@ theorem ctx_type_cons_ne {x z : Id} {t : Ty} {ctx : List Param} (h : z ≠ x) :
 theorem type_of_letVars {P : Program} {gt : List Inst} {sub : List Param} {e : Expr} :
     ∀ {xs zs : List Id} {ts : List Ty} {ctx : List Param}, xs.length = zs.length →
       zs.map (ctx_type ctx) = ts.map some → (∀ x ∈ xs, x ∉ zs) →
-      type_of P gt sub ctx (letVars xs zs e) = type_of P gt sub (letCtx xs ts ctx) e
+      type_of P gt sub ctx (letVars xs zs e) = type_of P gt sub (varsCtx xs ts ctx) e
   | [], [], ts, _, _, hk, _ => by
     cases ts with
-    | nil => simp [letVars, letCtx]
+    | nil => simp [letVars, varsCtx]
     | cons => simp at hk
   | x :: xs, z :: zs, [], _, _, hk, _ => by simp at hk
   | x :: xs, z :: zs, t :: ts, ctx, hl, hk, hd => by
@@ -236,23 +236,23 @@ theorem type_of_letVars {P : Program} {gt : List Inst} {sub : List Param} {e : E
     rfl
   | [], _ :: _, _, _, hl, _, _ | _ :: _, [], _, _, hl, _, _ => by simp at hl
 
-theorem ctx_type_letCtx_not {z : Id} : ∀ {xs : List Id} {ts : List Ty} {ctx : List Param}, z ∉ xs →
-    ctx_type (letCtx xs ts ctx) z = ctx_type ctx z
-  | [], _, _, _ => by simp [letCtx]
-  | _ :: _, [], _, _ => by simp [letCtx]
+theorem ctx_type_varsCtx_not {z : Id} : ∀ {xs : List Id} {ts : List Ty} {ctx : List Param}, z ∉ xs →
+    ctx_type (varsCtx xs ts ctx) z = ctx_type ctx z
+  | [], _, _, _ => by simp [varsCtx]
+  | _ :: _, [], _, _ => by simp [varsCtx]
   | x :: xs, t :: ts, ctx, h => by
     simp only [List.mem_cons, not_or] at h
-    simp only [letCtx]
-    rw [ctx_type_letCtx_not h.2, ctx_type_cons_ne h.1]
+    simp only [varsCtx]
+    rw [ctx_type_varsCtx_not h.2, ctx_type_cons_ne h.1]
 
 /-- The type of the body that checks the refinement of the result is that of the body. -/
 theorem type_of_guardWrap {P : Program} {gt : List Inst} {sub ctx : List Param} {ps qs xs : List Id}
     {ts : List Ty} {y y0 : Id} {b p : Expr} {U : Ty}
     (hps : ps.length = qs.length) (hxs : xs.length = qs.length) (hk : qs.map (ctx_type ctx) = ts.map some)
     (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
-    (hb : type_of P gt sub (letCtx ps.reverse ts.reverse ctx) b = some U)
+    (hb : type_of P gt sub (varsCtx ps.reverse ts.reverse ctx) b = some U)
     (hp : is_type .BooleanType (type_of P gt sub
-      (.Param y (erase U) :: letCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) p) = true) :
+      (.Param y (erase U) :: varsCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) p) = true) :
     type_of P gt sub ctx (guardWrap ps qs xs y y0 b p) = some (erase (erase U)) := by
   have hkr : qs.reverse.map (ctx_type ctx) = ts.reverse.map some := by
     rw [List.map_reverse, hk, List.map_reverse]
@@ -265,7 +265,7 @@ theorem type_of_guardWrap {P : Program} {gt : List Inst} {sub ctx : List Param} 
   rw [type_of_letVars (by simp [hxs]) hk0
     (fun x hx hm => hxq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm))]
   refine type_of_guardBody ?_ hp
-  rw [ctx_type_letCtx_not (fun h => hy0x (List.mem_reverse.1 h))]
+  rw [ctx_type_varsCtx_not (fun h => hy0x (List.mem_reverse.1 h))]
   simp [ctx_type]
 
 /-! ## The results of guarded closures -/

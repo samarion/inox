@@ -69,12 +69,12 @@ theorem zip_params_zipWith : ∀ (xs : List Id) (ts : List Ty), zip_params xs ts
   | _ :: _, [] => by simp [zip_params]
   | x :: xs, t :: ts => by simp [zip_params, zip_params_zipWith xs ts]
 
-theorem letCtx_eq : ∀ (xs : List Id) (ts : List Ty) (ctx : List Param),
-    letCtx xs ts ctx = (zip_params xs (erase_all ts)).reverse ++ ctx
-  | [], _, _ => by simp [letCtx, zip_params]
-  | _ :: _, [], _ => by simp [letCtx, zip_params, erase_all]
+theorem varsCtx_eq : ∀ (xs : List Id) (ts : List Ty) (ctx : List Param),
+    varsCtx xs ts ctx = (zip_params xs (erase_all ts)).reverse ++ ctx
+  | [], _, _ => by simp [varsCtx, zip_params]
+  | _ :: _, [], _ => by simp [varsCtx, zip_params, erase_all]
   | x :: xs, t :: ts, ctx => by
-    simp only [letCtx, letCtx_eq xs ts, erase_all, zip_params, List.reverse_cons, List.append_assoc]
+    simp only [varsCtx, varsCtx_eq xs ts, erase_all, zip_params, List.reverse_cons, List.append_assoc]
     rfl
 
 theorem erase_all_map : ∀ ts : List Ty, erase_all ts = ts.map erase
@@ -84,9 +84,9 @@ theorem erase_all_map : ∀ ts : List Ty, erase_all ts = ts.map erase
 theorem erase_all_reverse (ts : List Ty) : erase_all ts.reverse = (erase_all ts).reverse := by
   rw [erase_all_map, List.map_reverse, erase_all_map]
 
-theorem letCtx_reverse {xs : List Id} {ts : List Ty} (h : xs.length = ts.length) (ctx : List Param) :
-    letCtx xs.reverse ts.reverse ctx = zip_params xs (erase_all ts) ++ ctx := by
-  rw [letCtx_eq, erase_all_reverse, zip_params_zipWith, zip_params_zipWith,
+theorem varsCtx_reverse {xs : List Id} {ts : List Ty} (h : xs.length = ts.length) (ctx : List Param) :
+    varsCtx xs.reverse ts.reverse ctx = zip_params xs (erase_all ts) ++ ctx := by
+  rw [varsCtx_eq, erase_all_reverse, zip_params_zipWith, zip_params_zipWith,
     ← List.reverse_zipWith (by rw [erase_all_map, List.length_map, h]), List.reverse_reverse]
 
 theorem ctx_type_append (x : Id) : ∀ (l r : List Param), ctx_type (l ++ r) x = (ctx_type l x).or (ctx_type r x)
@@ -184,8 +184,8 @@ theorem value_checks_guardWrap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
   generalize hpts : erase_all (subst_types [] (param_types cps)) = pts at hl hty hts0 hp
   have hpe : erase_all pts = pts := by rw [← hpts, erase_all_erase_all]
   -- the body, in the context of the guard
-  have hb : type_of P (g ++ g0) [] (letCtx ps.reverse pts.reverse (zip_params qs pts)) b = some (erase U) := by
-    rw [letCtx_reverse (hpl.trans hl), hpe]
+  have hb : type_of P (g ++ g0) [] (varsCtx ps.reverse pts.reverse (zip_params qs pts)) b = some (erase U) := by
+    rw [varsCtx_reverse (hpl.trans hl), hpe]
     refine type_of_mono A1 ?_
     rw [← is_type_some hty]
     refine Inox.QEquiv.type_of_ctx_congr (P := P) (gt := g) hO [] b _ _ fun x hx => ?_
@@ -194,8 +194,8 @@ theorem value_checks_guardWrap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
     cases ctx_type (zip_params ps pts) x <;> rfl
   -- the refinement, in the context of the guard
   have hpr : is_type .BooleanType (type_of P (g ++ g0) []
-      (.Param y (erase (erase U)) :: letCtx xs.reverse pts.reverse (.Param y0 (erase U) :: zip_params qs pts)) p) = true := by
-    rw [letCtx_reverse (hxl.trans hl), hpe, erase_erase]
+      (.Param y (erase (erase U)) :: varsCtx xs.reverse pts.reverse (.Param y0 (erase U) :: zip_params qs pts)) p) = true := by
+    rw [varsCtx_reverse (hxl.trans hl), hpe, erase_erase]
     cases ht : type_of P g0 [] (.Param y (erase U) :: zip_params xs pts) p with
     | none => rw [ht] at hp; cases hp
     | some T =>
@@ -242,9 +242,9 @@ theorem type_of_guardWrap_inv {P : Program} {gt : List Inst} {sub ctx : List Par
     (hps : ps.length = qs.length) (hxs : xs.length = qs.length) (hk : qs.map (ctx_type ctx) = ts.map some)
     (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
     (h : type_of P gt sub ctx (guardWrap ps qs xs y y0 b p) = some T) :
-    ∃ U, type_of P gt sub (letCtx ps.reverse ts.reverse ctx) b = some U ∧
+    ∃ U, type_of P gt sub (varsCtx ps.reverse ts.reverse ctx) b = some U ∧
       is_type .BooleanType (type_of P gt sub
-        (.Param y (erase U) :: letCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) p) = true ∧
+        (.Param y (erase U) :: varsCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) p) = true ∧
       T = erase (erase U) := by
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   have hkr : qs.reverse.map (ctx_type ctx) = ts.reverse.map some := by
@@ -255,7 +255,7 @@ theorem type_of_guardWrap_inv {P : Program} {gt : List Inst} {sub ctx : List Par
   have h0 := h
   rw [guardWrap, type_of, type_of_letVars (by simp [hps]) hkr
     (fun x hx hm => hpq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm))] at h
-  cases hb : type_of (.Program fs cs ss is eqs ft) gt sub (letCtx ps.reverse ts.reverse ctx) b with
+  cases hb : type_of (.Program fs cs ss is eqs ft) gt sub (varsCtx ps.reverse ts.reverse ctx) b with
   | none => rw [hb] at h; cases h
   | some U =>
     rw [hb] at h
@@ -263,7 +263,7 @@ theorem type_of_guardWrap_inv {P : Program} {gt : List Inst} {sub ctx : List Par
     rw [type_of_letVars (by simp [hxs]) (hk0 U)
       (fun x hx hm => hxq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm))] at h
     have hp := type_of_guardBody_inv (U := U) (by
-      rw [ctx_type_letCtx_not (fun h => hy0x (List.mem_reverse.1 h))]; simp [ctx_type]) h
+      rw [ctx_type_varsCtx_not (fun h => hy0x (List.mem_reverse.1 h))]; simp [ctx_type]) h
     refine ⟨U, rfl, hp, ?_⟩
     rw [type_of_guardWrap hps hxs hk hpq hxq hy0 hy0x hb hp] at h0
     cases h0; rfl
@@ -298,8 +298,8 @@ theorem value_checks_guardSwap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
   obtain ⟨U0, hb, -, hU⟩ := type_of_guardWrap_inv hpl hxl hk hpq hxq hy0 hy0x (is_type_some hty)
   have hb' := type_of_mono A1 hb
   have hpr : is_type .BooleanType (type_of P (g ++ g0) []
-      (.Param y (erase U0) :: letCtx xs.reverse pts.reverse (.Param y0 U0 :: zip_params qs pts)) p) = true := by
-    rw [letCtx_reverse (hxl.trans hl), hpe, ← erase_erase U0, ← hU]
+      (.Param y (erase U0) :: varsCtx xs.reverse pts.reverse (.Param y0 U0 :: zip_params qs pts)) p) = true := by
+    rw [varsCtx_reverse (hxl.trans hl), hpe, ← erase_erase U0, ← hU]
     cases ht : type_of P g0 [] (.Param y (erase U) :: zip_params xs pts) p with
     | none => rw [ht] at hp; cases hp
     | some T =>

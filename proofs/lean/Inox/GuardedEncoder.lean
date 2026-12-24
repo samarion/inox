@@ -18,17 +18,17 @@ the body and the guard in the contexts of their bindings (`enc_guardWrap`).
 namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags
-open Inox.Joined (letVars guardBody guardWrap letCtx)
+open Inox.Joined (letVars guardBody guardWrap varsCtx)
 
 variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
 
 theorem enc_letVars {e : Expr} :
     ∀ {xs zs : List Id} {ts : List Ty} {ctx : List Param}, xs.length = zs.length →
       zs.map (ctx_type ctx) = ts.map some → (∀ x ∈ xs, x ∉ zs) →
-      enc N K P gt sub ctx (letVars xs zs e) = letVars xs zs (enc N K P gt sub (letCtx xs ts ctx) e)
+      enc N K P gt sub ctx (letVars xs zs e) = letVars xs zs (enc N K P gt sub (varsCtx xs ts ctx) e)
   | [], [], ts, _, _, hk, _ => by
     cases ts with
-    | nil => simp [letVars, letCtx]
+    | nil => simp [letVars, varsCtx]
     | cons => simp at hk
   | x :: xs, z :: zs, [], _, _, hk, _ => by simp at hk
   | x :: xs, z :: zs, t :: ts, ctx, hl, hk, hd => by
@@ -43,7 +43,7 @@ theorem enc_letVars {e : Expr} :
       simp [ctx_type, this]
     have hv : type_of P gt sub ctx (.Variable z) = some (erase t) := by
       rw [type_of, hk.1]; rfl
-    simp only [letVars, letCtx]
+    simp only [letVars, varsCtx]
     rw [enc, hv]
     simp only [enc]
     rw [enc_letVars hl hk' hd']
@@ -55,10 +55,10 @@ theorem enc_guardWrap {ctx : List Param} {ps qs xs : List Id} {ts : List Ty} {y 
     {U : Ty} (hps : ps.length = qs.length) (hxs : xs.length = qs.length)
     (hk : qs.map (ctx_type ctx) = ts.map some)
     (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
-    (hb : type_of P gt sub (letCtx ps.reverse ts.reverse ctx) b = some U) :
+    (hb : type_of P gt sub (varsCtx ps.reverse ts.reverse ctx) b = some U) :
     enc N K P gt sub ctx (guardWrap ps qs xs y y0 b p) =
-      guardWrap ps qs xs y y0 (enc N K P gt sub (letCtx ps.reverse ts.reverse ctx) b)
-        (enc N K P gt sub (.Param y (erase U) :: letCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) p) := by
+      guardWrap ps qs xs y y0 (enc N K P gt sub (varsCtx ps.reverse ts.reverse ctx) b)
+        (enc N K P gt sub (.Param y (erase U) :: varsCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) p) := by
   have hkr : qs.reverse.map (ctx_type ctx) = ts.reverse.map some := by
     rw [List.map_reverse, hk, List.map_reverse]
   have hk0 : qs.reverse.map (ctx_type (.Param y0 U :: ctx)) = ts.reverse.map some := by
@@ -74,9 +74,9 @@ theorem enc_guardWrap {ctx : List Param} {ps qs xs : List Id} {ts : List Ty} {y 
   rw [enc, ht]
   simp only
   rw [enc_letVars N K P gt sub (by simp [hps]) hkr hpr, enc_letVars N K P gt sub (by simp [hxs]) hk0 hxr]
-  have hU : type_of P gt sub (letCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) (.Variable y0) =
+  have hU : type_of P gt sub (varsCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) (.Variable y0) =
       some (erase U) := by
-    rw [type_of, Inox.Joined.ctx_type_letCtx_not (fun h => hy0x (List.mem_reverse.1 h))]
+    rw [type_of, Inox.Joined.ctx_type_varsCtx_not (fun h => hy0x (List.mem_reverse.1 h))]
     simp [ctx_type, erase_type]
   simp only [guardBody]
   rw [enc, hU]
