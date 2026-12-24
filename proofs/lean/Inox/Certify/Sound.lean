@@ -642,22 +642,17 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
       (fun hq => (hA hq).1) vs hC hS
   next hn =>
   have hn' : negCheck { R with interps := is } = true := (negCheck_interps R is).trans hn
+  -- `R.negated` differs from `R` in its variables, its constraints and its simplifications only
+  obtain ⟨qs, vars, hshape⟩ := openAll_shape 100 { ({ R with interps := is } : InputRead) with
+    query := ({ R with interps := is } : InputRead).final, simps := [] }
+  replace hshape := (negated_interps R is).symm.trans hshape
   have hP : ({ R.negated with interps := is } : InputRead).program = ({ R with interps := is } : InputRead).program := by
-    rw [← negated_interps]
-    exact (openAll_decls 100 _).1
+    rw [hshape]; rfl
   have hgen : genericB R.negated = true := by
     cases hg : genericB R.negated with
     | true => rfl
     | false => simp [quotLinkedWhy, hg] at h
-  have hfit' : InputRead.SigsFit { R.negated with interps := is } := by
-    obtain ⟨S, h1, h2, h3⟩ := hfit
-    obtain ⟨-, u, s, d⟩ := openAll_decls 100 { ({ R with interps := is } : InputRead) with
-      query := ({ R with interps := is } : InputRead).final, simps := [] }
-    refine ⟨S, hP ▸ h1, ?_⟩
-    rw [← negated_interps]
-    unfold InputRead.negated
-    rw [u, s, d]
-    exact ⟨h2, h3⟩
+  have hfit' : InputRead.SigsFit { R.negated with interps := is } := by rw [hshape]; exact hfit
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.negated with interps := is })
     ((genericB_interps _ _).trans hgen) hfit'
   have := keepsAdmitted_of_lists hO hTW hLL hAL (hP ▸ hG) (hP ▸ hcl) hIP

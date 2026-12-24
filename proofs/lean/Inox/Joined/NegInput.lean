@@ -3,7 +3,6 @@ module
 
 public import Inox.Joined.DiffInput
 public import Inox.Joined.DropGuards
-public import Inox.Joined.GenericCheck
 public import Inox.Joined.QuotModel
 public import Inox.Joined.QuotTypes
 public import Inox.Joined.Applications.Refined
@@ -269,26 +268,25 @@ theorem inputSolution_openAll [ByResults] {O : Oracle} (hO : O.Sound) : ∀ {n :
       exact (List.mem_append.mp h).elim (hn x) (hm x)
     · exact ⟨rfl, [], by simpa using h, by simp⟩
 
-/-- The variables of quantifiers that the constraints negate change neither the program of the input nor what it
-declares. -/
-theorem openAll_decls [ByResults] : ∀ (n : Nat) (R : InputRead), (R.openAll n).program = R.program ∧
-    (R.openAll n).unintTys = R.unintTys ∧ (R.openAll n).sorts = R.sorts ∧ (R.openAll n).declSig = R.declSig
-  | 0, _ => ⟨rfl, rfl, rfl, rfl⟩
+/-- The variables of quantifiers that the constraints negate change only the variables and the constraints. -/
+theorem openAll_shape [ByResults] : ∀ (n : Nat) (R : InputRead),
+    ∃ qs vars, R.openAll n = { R with query := qs, vars := vars }
+  | 0, R => ⟨R.query, R.vars, rfl⟩
   | n + 1, R => by
     unfold InputRead.openAll
     split
     · next R' hR' =>
-      have h : R'.program = R.program ∧ R'.unintTys = R.unintTys ∧ R'.sorts = R.sorts ∧ R'.declSig = R.declSig := by
+      obtain ⟨qs, vars, rfl⟩ : ∃ qs vars, R' = { R with query := qs, vars := vars } := by
         unfold InputRead.openFirst at hR'
         obtain ⟨t, -, h⟩ := List.exists_of_findSome?_eq_some hR'
         split at h
         · split at h
-          · cases h; exact ⟨rfl, rfl, rfl, rfl⟩
+          · cases h; exact ⟨_, _, rfl⟩
           · cases h
         · cases h
-      obtain ⟨h1, h2, h3, h4⟩ := openAll_decls n R'
-      exact ⟨h1.trans h.1, h2.trans h.2.1, h3.trans h.2.2.1, h4.trans h.2.2.2⟩
-    · exact ⟨rfl, rfl, rfl, rfl⟩
+      obtain ⟨qs', vars', h⟩ := openAll_shape n { R with query := qs, vars := vars }
+      exact ⟨qs', vars', h⟩
+    · exact ⟨R.query, R.vars, rfl⟩
 
 /-- A solution of the input whose function values are congruent gives one of the input that has the
 variables of the quantifiers that its constraints negate. -/
