@@ -230,72 +230,121 @@ theorem same_entries_ends {d u : Value} (hd : K' d) (hu : K' u) {xs ys : List Ma
       simp only [h1 m (by omega), h2 m (by omega), h3 m (by omega), h4 m (by omega), List.all_cons,
         ekey]
 
+include hO hE in
+/-- The count of the distinct keys of entries has a result. -/
+theorem distinct_keys_ends : ∀ {es : List MapEntry} {acc : List Value}, EntriesOf K K' es →
+    (∀ x ∈ acc, K x) → ∃ r, Ends (fun fuel => distinct_keys O P fuel acc es) r
+  | [], _, _, _ => ⟨0, .const fun _ => by rw [distinct_keys]⟩
+  | .MapEntry k v :: es, acc, h, ha => by
+    have hk := (h k v (by simp)).1
+    have h1 := contains_ends hO hE hk ha
+    cases hb : acc.any (E · k)
+    · obtain ⟨r, hr⟩ := distinct_keys_ends (es := es) (acc := k :: acc) h.tail
+        fun x hx => (List.mem_cons.1 hx).elim (fun e => e ▸ hk) (ha x)
+      rw [hb] at h1
+      refine ⟨r + 1, fun n => ?_, ?_⟩
+      · rw [distinct_keys]
+        rcases h1.le n with e | e <;> simp only [e]
+        · exact .inl trivial
+        rcases hr.le n with e | e <;> simp [e]
+      · obtain ⟨N1, a1⟩ := h1.ev
+        obtain ⟨N2, a2⟩ := hr.ev
+        refine ⟨max N1 N2, fun m hm => ?_⟩
+        simp only []
+        rw [distinct_keys]
+        simp [a1 m (by omega), a2 m (by omega)]
+    · obtain ⟨r, hr⟩ := distinct_keys_ends (es := es) (acc := acc) h.tail ha
+      rw [hb] at h1
+      refine ⟨r, fun n => ?_, ?_⟩
+      · rw [distinct_keys]
+        rcases h1.le n with e | e <;> simp only [e]
+        · exact .inl trivial
+        simpa using hr.le n
+      · obtain ⟨N1, a1⟩ := h1.ev
+        obtain ⟨N2, a2⟩ := hr.ev
+        refine ⟨max N1 N2, fun m hm => ?_⟩
+        simp only []
+        rw [distinct_keys]
+        simp [a1 m (by omega), a2 m (by omega)]
+
+open Classical in
+/-- Whether the keys of two maps cover the type `t`, with some fuel. -/
+noncomputable def covers (O : Oracle) (P : Program) (t : Ty) (xs ys : List MapEntry) : Bool :=
+  decide (∃ fuel, keys_cover O P fuel t xs ys = .Ok true)
+
+theorem entriesOf_append {xs ys : List MapEntry} (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) :
+    EntriesOf K K' (append_entries xs ys) := fun k v hm =>
+  (mem_append_entries.1 hm).elim (hx k v) (hy k v)
+
+include hO hE in
+theorem keys_cover_ends {xs ys : List MapEntry} (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys)
+    (t : Ty) : Ends (fun fuel => keys_cover O P fuel t xs ys) (covers O P t xs ys) := by
+  suffices h : ∃ r, Ends (fun fuel => keys_cover O P fuel t xs ys) r by
+    obtain ⟨r, hr⟩ := h
+    exact hr.result hr.exists_true.symm
+  obtain ⟨r, hr⟩ := distinct_keys_ends hO hE (entriesOf_append hx hy) (acc := []) fun _ h => by cases h
+  cases P with
+  | Program fs cs ss is fe ft =>
+  cases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
+  | none => exact ⟨false, .const fun _ => by simp only [keys_cover, hc]⟩
+  | some c =>
+    cases hc2 : count_upto ss cs (unfold_count ss + 1) (r + 1) (erase t) with
+    | none =>
+      refine ⟨false, fun n => ?_, ?_⟩
+      · rcases hr.le n with e | e <;> simp [keys_cover, hc, e, hc2]
+      · obtain ⟨N, hN⟩ := hr.ev
+        exact ⟨N, fun m hm => by have := hN m hm; simp only [] at this; simp [keys_cover, hc, this, hc2]⟩
+    | some c2 =>
+      refine ⟨decide (c2 ≤ r), fun n => ?_, ?_⟩
+      · rcases hr.le n with e | e <;> simp [keys_cover, hc, e, hc2]
+      · obtain ⟨N, hN⟩ := hr.ev
+        exact ⟨N, fun m hm => by have := hN m hm; simp only [] at this; simp [keys_cover, hc, this, hc2]⟩
+
 include hO hE hE' in
-/-- Two maps are equal when their defaults are equal and they give each key of each equal values. -/
+/-- Two maps are equal when their defaults are equal, or their keys cover the type of the keys, and they
+give each key of each equal values. -/
 theorem map_value_ends_all {xs ys : List MapEntry} {d u : Value} (hd : K' d) (hu : K' u)
     (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) (t t' s s' : Ty) :
     Ends (fun fuel => O.value_eq P fuel (.MapV t t' xs d) (.MapV s s' ys u))
-      (E' d u && ((xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) &&
-        (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)))) := by
+      ((E' d u || covers O P t xs ys) &&
+        ((xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) &&
+          (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)))) := by
   have e1 := hE'.eq d u hd hu
+  have e0 := keys_cover_ends hO hE hx hy t
   have e2 := same_entries_ends hO hE hE' hd hu hx hy hx
   have e3 := same_entries_ends hO hE hE' hd hu hx hy hy
   generalize (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = A at e2
   generalize (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = B at e3
+  generalize covers O P t xs ys = C at e0
+  generalize E' d u = D at e1
   refine ⟨fun fuel => ?_, ?_⟩
   · rw [hO.value_eq]
     rcases e1.le fuel with e | e <;> simp only [e]
     · exact .inl trivial
-    by_cases c1 : E' d u = true
-    · simp only [c1, dite_true]
-      rcases e2.le fuel with e | e <;> simp only [e]
+    cases D
+    · rcases e0.le fuel with e | e <;> simp only [Bool.false_eq_true, dite_false, e]
       · exact .inl trivial
-      by_cases c2 : A = true
-      · simpa [c2] using e3.le fuel
-      · simp [c2]
-    · simp [c1]
-  · obtain ⟨N1, h1⟩ := e1.ev
+      cases C
+      · simp
+      · rcases e2.le fuel with e | e <;> simp only [dite_true, e]
+        · exact .inl trivial
+        cases A
+        · simp
+        · simpa using e3.le fuel
+    · rcases e2.le fuel with e | e <;> simp only [dite_true, e]
+      · exact .inl trivial
+      cases A
+      · simp
+      · simpa using e3.le fuel
+  · obtain ⟨N0, h0⟩ := e0.ev
+    obtain ⟨N1, h1⟩ := e1.ev
     obtain ⟨N2, h2⟩ := e2.ev
     obtain ⟨N3, h3⟩ := e3.ev
-    refine ⟨max N1 (max N2 N3), fun m hm => ?_⟩
+    refine ⟨max (max N0 N1) (max N2 N3), fun m hm => ?_⟩
     simp only []
     rw [hO.value_eq]
-    simp only [h1 m (by omega), h2 m (by omega), h3 m (by omega)]
-    by_cases c1 : E' d u = true <;> by_cases c2 : A = true <;> simp [c1, c2]
-
-open Classical in
-open Classical in
-include hO hE hE' in
-/-- Two maps are equal when their defaults are equal and they give each key equal values. -/
-theorem map_value_ends {xs ys : List MapEntry} {d u : Value} (hd : K' d) (hu : K' u)
-    (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) (t t' s s' : Ty) :
-    Ends (fun fuel => O.value_eq P fuel (.MapV t t' xs d) (.MapV s s' ys u))
-      (decide (E' d u = true ∧ ∀ k, K k → E' (mget E xs k d) (mget E ys k u) = true)) := by
-  have key : (E' d u = true ∧ ∀ k, K k → E' (mget E xs k d) (mget E ys k u) = true) ↔
-      E' d u = true ∧ (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = true ∧
-        (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = true := by
-    simp only [List.all_eq_true]
-    constructor
-    · rintro ⟨h1, h⟩
-      exact ⟨h1, fun
-        | .MapEntry k v, hm => h k (hx k v hm).1, fun
-        | .MapEntry k v, hm => h k (hy k v hm).1⟩
-    · rintro ⟨h1, h2, h3⟩
-      refine ⟨h1, fun k hk => ?_⟩
-      by_cases c : ∃ x v, .MapEntry x v ∈ xs ∧ E x k = true
-      · obtain ⟨x, v, hm, e⟩ := c
-        rw [← mget_congr hE (hx x v hm).1 hk e hx, ← mget_congr hE (hx x v hm).1 hk e hy]
-        exact h2 _ hm
-      · by_cases c' : ∃ x v, .MapEntry x v ∈ ys ∧ E x k = true
-        · obtain ⟨x, v, hm, e⟩ := c'
-          rw [← mget_congr hE (hy x v hm).1 hk e hx, ← mget_congr hE (hy x v hm).1 hk e hy]
-          exact h3 _ hm
-        · rw [mget_default fun x v hm => by simpa using fun e => c ⟨x, v, hm, e⟩,
-            mget_default fun x v hm => by simpa using fun e => c' ⟨x, v, hm, e⟩]
-          exact h1
-  refine (map_value_ends_all hO hE hE' hd hu hx hy t t' s s').result ?_
-  rw [Bool.eq_iff_iff, decide_eq_true_iff, key]
-  simp only [Bool.and_eq_true]
+    simp only [h0 m (by omega), h1 m (by omega), h2 m (by omega), h3 m (by omega)]
+    cases D <;> cases C <;> cases A <;> simp
 end
 
 section
@@ -375,42 +424,43 @@ theorem same_entries_eq {d u : Value} (hd : K' d) (hu : K' u) {xs ys : List MapE
       hT' fuel _ _ (mget_of hd hx) (mget_of hu hy), same_entries_eq hd hu hx hy h.tail,
       List.all_cons, ekey]
 
-open Classical in
-include hO hE hT hT' in
-/-- `map_value_ends`, where the keys and the values are compared with any fuel. -/
+include hO hT in
+theorem distinct_keys_eq : ∀ {es : List MapEntry} {acc : List Value}, EntriesOf K K' es →
+    (∀ x ∈ acc, K x) → ∃ r, distinct_keys O P fuel acc es = .Ok r
+  | [], _, _, _ => ⟨0, by rw [distinct_keys]⟩
+  | .MapEntry k v :: es, acc, h, ha => by
+    have hk := (h k v (by simp)).1
+    rw [distinct_keys, contains_eq hO hT hk ha]
+    cases acc.any (E · k)
+    · obtain ⟨r, hr⟩ := distinct_keys_eq (es := es) (acc := k :: acc) h.tail
+        fun x hx => (List.mem_cons.1 hx).elim (fun e => e ▸ hk) (ha x)
+      exact ⟨r + 1, by simp [hr]⟩
+    · obtain ⟨r, hr⟩ := distinct_keys_eq (es := es) (acc := acc) h.tail ha
+      exact ⟨r, by simp [hr]⟩
+
+include hO hT in
+theorem keys_cover_total {xs ys : List MapEntry} (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys)
+    (t : Ty) : ∃ r, keys_cover O P fuel t xs ys = .Ok r := by
+  obtain ⟨r, hr⟩ := distinct_keys_eq hO hT (fuel := fuel) (entriesOf_append hx hy) (acc := [])
+    fun _ h => by cases h
+  cases P with
+  | Program fs cs ss is fe ft =>
+  simp only [keys_cover, hr]
+  split
+  · exact ⟨_, rfl⟩
+  · split <;> exact ⟨_, rfl⟩
+
+include hO hT hT' in
+/-- Maps have a comparison with any fuel, where the keys and the values are compared with any fuel. -/
 theorem map_value_eq {xs ys : List MapEntry} {d u : Value} (hd : K' d) (hu : K' u)
     (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) (t t' s s' : Ty) :
-    O.value_eq P fuel (.MapV t t' xs d) (.MapV s s' ys u) =
-      .Ok (decide (E' d u = true ∧ ∀ k, K k → E' (mget E xs k d) (mget E ys k u) = true)) := by
+    ∃ r, O.value_eq P fuel (.MapV t t' xs d) (.MapV s s' ys u) = .Ok r := by
+  obtain ⟨c, hc⟩ := keys_cover_total (fuel := fuel) hO hT hx hy t
   rw [hO.value_eq]
-  simp only [hT' fuel d u hd hu, same_entries_eq hO hT hT' hd hu hx hy hx,
+  simp only [hT' fuel d u hd hu, hc, same_entries_eq hO hT hT' hd hu hx hy hx,
     same_entries_eq hO hT hT' hd hu hx hy hy]
-  have key : (E' d u = true ∧ ∀ k, K k → E' (mget E xs k d) (mget E ys k u) = true) ↔
-      E' d u = true ∧ (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = true ∧
-        (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = true := by
-    simp only [List.all_eq_true]
-    constructor
-    · rintro ⟨h1, h⟩
-      exact ⟨h1, fun
-        | .MapEntry k v, hm => h k (hx k v hm).1, fun
-        | .MapEntry k v, hm => h k (hy k v hm).1⟩
-    · rintro ⟨h1, h2, h3⟩
-      refine ⟨h1, fun k hk => ?_⟩
-      by_cases c : ∃ x v, .MapEntry x v ∈ xs ∧ E x k = true
-      · obtain ⟨x, v, hm, e⟩ := c
-        rw [← mget_congr hE (hx x v hm).1 hk e hx, ← mget_congr hE (hx x v hm).1 hk e hy]
-        exact h2 _ hm
-      · by_cases c' : ∃ x v, .MapEntry x v ∈ ys ∧ E x k = true
-        · obtain ⟨x, v, hm, e⟩ := c'
-          rw [← mget_congr hE (hy x v hm).1 hk e hx, ← mget_congr hE (hy x v hm).1 hk e hy]
-          exact h3 _ hm
-        · rw [mget_default fun x v hm => by simpa using fun e => c ⟨x, v, hm, e⟩,
-            mget_default fun x v hm => by simpa using fun e => c' ⟨x, v, hm, e⟩]
-          exact h1
-  simp only [key]
-  generalize E' d u = a, (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = b,
-    (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = c
-  cases a <;> cases b <;> cases c <;> simp
+  generalize (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = A
+  cases E' d u <;> cases c <;> cases A <;> simp
 end
 
 end Inox.Bags
@@ -834,7 +884,7 @@ theorem rel_keyAll_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq 
     intro fuel a b ha hb
     obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
     obtain ⟨u, u', ys, e, rfl, hy, he⟩ := inv b hb
-    exact ⟨_, map_value_eq hO (keq n k hk.1 hF.1) (ih k hk.1 hF.1) (ih l hk.2 hF.2) hd he hx hy _ _ _ _⟩
+    exact map_value_eq hO (ih k hk.1 hF.1) (ih l hk.2 hF.2) hd he hx hy _ _ _ _
   | tuple ks =>
     cases ks with
     | nil =>
