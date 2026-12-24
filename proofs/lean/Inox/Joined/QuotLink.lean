@@ -334,13 +334,89 @@ def Link.lcTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
     | .FunctionType ts u => tcvTys R.sorts (tcvSorts R.ctors R.sorts) ts && typedTy R.ctors R.sorts u
     | _ => false
 
-/-- The lambdas that the link names by codes are variables of the query, capture no variables and are
+/-- The types of the variables that a lambda of the link may capture next to quotients: those of
+values that no quotient and no function value is part of, which their lowerings are (`LK.primLike`). -/
+def capPlain : Ty → Bool
+  | .IntegerType | .BooleanType => true
+  | _ => false
+
+theorem capPlain_cases {T : Ty} (h : capPlain T = true) : T = .IntegerType ∨ T = .BooleanType := by
+  cases T <;> simp_all [capPlain]
+
+/-- The variables that the lambda `c` of the link captures are variables of the input of `capPlain`
+types, not of function values (`Link.capG`), which the query passes as the variables of the query that
+stand for them (`Link.pre`). -/
+def Link.capsPlain (L : Link) (R : InputRead) (r : TermSteps) (c : Id) : Bool :=
+  ((L.la.lookup c).getD []).all fun q => (L.capG R c q.1).isNone && capPlain (L.ltTy c q.1) &&
+    L.pre q.2 == some q.1 && (coreVars r).any (·.1 == q.2)
+
+theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : L.capsPlain R r c = true) :
+    ∀ q ∈ (L.la.lookup c).getD [], L.capG R c q.1 = none ∧ capPlain (L.ltTy c q.1) = true ∧
+      L.pre q.2 = some q.1 ∧ q.2 ∈ (coreVars r).map Prod.fst := by
+  intro q hq
+  have h := List.all_eq_true.mp h q hq
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, List.any_eq_true] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, y, hy, he⟩ := h
+  exact ⟨h1, h2, h3, List.mem_map.mpr ⟨y, hy, he⟩⟩
+
+/-- The kind that the signature gives a variable of a `capPlain` type that a lambda captures is one of
+values that are lowered to themselves. -/
+theorem lamKind_plain {L : Link} {R : InputRead} {c x : Id} (hg : L.capG R c x = none)
+    (hp : capPlain (L.ltTy c x) = true) :
+    (L.sig R).lamKind c x = .int ∨ (L.sig R).lamKind c x = .bool := by
+  simp only [Link.sig, hg]
+  revert hp
+  cases L.ltTy c x <;> simp [capPlain, argK, valK]
+
+/-- The values of the variables of `capPlain` types that the lambda `c` captures are those that the query
+passes for them. -/
+theorem dec_plain [ByResults] {O : Oracle} {cd : Ty → Value → Int} {L : Link} {R : InputRead} {c x : Id}
+    (hg : L.capG R c x = none) {w : Value}
+    (hw : ((L.sig R).lamKind c x = .int ∧ ∃ i, w = .IntV i) ∨
+      ((L.sig R).lamKind c x = .bool ∧ ∃ b, w = .BoolV b)) :
+    L.dec O cd R c x w = w := by
+  have hk : argK L.τ (L.ds R) (L.cg R) (L.ltTy c x) = (L.sig R).lamKind c x := by
+    simp only [Link.sig, hg]
+  simp only [Link.dec, hg, hk]
+  rcases hw with ⟨hk', i, rfl⟩ | ⟨hk', b, rfl⟩ <;> rw [hk'] <;> unfold decodeK
+  · have hex : ∃ u v', Has (L.sig R).cmap.kinds (CodeTy O R L) .int u ∧
+        VK (L.sig R).cmap (codesT O R.program cd) .int u v' (linkCT O cd R L) ∧
+        canonD v' = canonD (.IntV i) := ⟨_, _, .int i, ⟨⟨i, rfl⟩, rfl⟩, rfl⟩
+    rw [dite_eq_left hex]
+    obtain ⟨v', hH, hV, hc⟩ := hex.choose_spec
+    obtain ⟨⟨j, hj⟩, rfl⟩ := hV
+    rw [hj] at hc ⊢
+    exact eq_int_of_canonD hc.symm
+  · have hex : ∃ u v', Has (L.sig R).cmap.kinds (CodeTy O R L) .bool u ∧
+        VK (L.sig R).cmap (codesT O R.program cd) .bool u v' (linkCT O cd R L) ∧
+        canonD v' = canonD (.BoolV b) := ⟨_, _, .bool b, ⟨⟨b, rfl⟩, rfl⟩, rfl⟩
+    rw [dite_eq_left hex]
+    obtain ⟨v', hH, hV, hc⟩ := hex.choose_spec
+    obtain ⟨⟨j, hj⟩, rfl⟩ := hV
+    rw [hj] at hc ⊢
+    cases b <;> cases j <;> simp_all [canonD]
+
+/-- `dec_plain` of each variable that the lambda `c` captures. -/
+theorem decArgs_plain [ByResults] {O : Oracle} {cd : Ty → Value → Int} {L : Link} {R : InputRead} {c : Id} :
+    ∀ {as : List (Id × Id)} {ws : List Value},
+    List.Forall₂ (fun p w => L.capG R c p.1 = none ∧ capPlain (L.ltTy c p.1) = true ∧
+      (((L.sig R).lamKind c p.1 = .int ∧ ∃ i, w = .IntV i) ∨
+        ((L.sig R).lamKind c p.1 = .bool ∧ ∃ b, w = .BoolV b))) as ws →
+    decArgs (L.decs O cd R c as) ws = ws
+  | [], [], .nil => rfl
+  | _ :: _, _ :: _, .cons ⟨hg, _, hw⟩ hr => by
+    have h := decArgs_plain (O := O) (cd := cd) hr
+    simp only [Link.decs] at h
+    simp only [Link.decs, List.map_cons, decArgs, h, dec_plain hg hw]
+
+/-- The lambdas that the link names by codes are variables of the query, capture variables of
+`capPlain` types only (`Link.capsPlain`) and are
 lambdas of the input that the query may name by codes (`InputRead.codes`), with dispatchers of the
 variables or that the certificate states, whose function values have their types. Their other names
 (`Link.lr`) are such lambdas up to the names of the variables that they bind (`lrCheck`). The link
 names no lambdas by closures or lifted functions. -/
 def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  L.lc.all (fun p => lcCheck R r L p && ((L.la.lookup p.1).getD []).isEmpty &&
+  L.lc.all (fun p => lcCheck R r L p && L.capsPlain R r p.1 &&
     (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) &&
     (L.clTyped R p.2.2.2 || L.lcTyped R p.2.2.2) &&
     (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
@@ -348,7 +424,7 @@ def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lm.isEmpty && L.lf.isEmpty
 
 theorem lamsClosed_spec [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClosed R r L = true) :
-    (∀ p ∈ L.lc, lcCheck R r L p = true ∧ (L.la.lookup p.1).getD [] = [] ∧
+    (∀ p ∈ L.lc, lcCheck R r L p = true ∧ L.capsPlain R r p.1 = true ∧
       p.1 ∈ (coreVars r).map Prod.fst ∧ R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
       (L.clTyped R p.2.2.2 = true ∨ L.lcTyped R p.2.2.2 = true) ∧
       p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
@@ -970,8 +1046,10 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
     (hAp : AppsOk Gs G O R.program (L.sig R) C Cd (linkCT O (linkCd O R.program) R L))
     (hGa : ∀ g p, (L.sig R).apps g = some p → G g ≠ none)
     (hGm : ∀ m ∈ L.mg, G m.h ≠ none ∧ G m.c ≠ none)
-    (hGc : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
-      gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))))
+    (hGc : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧ ∀ ws,
+      List.Forall₂ (fun p w => Has (L.sig R).kinds Cd ((L.sig R).lamKind c p.1) w) ((L.la.lookup c).getD []) ws →
+      gc ws = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b
+        (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst) ws)) (.Lambda ps b))))))
     (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true)
     (hXK : QuotExt O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) xq := by
       exact quotExt_none) :
@@ -1544,16 +1622,58 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
         intro p hp
         obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
         have hq : q ∈ L.lc := by simpa only [hlme, List.nil_append] using (List.mem_filter.mp hq).1
-        obtain ⟨-, hla, hcore, -⟩ := (lamsClosed_spec hlc).1 q hq
+        obtain ⟨-, -, hcore, -⟩ := (lamsClosed_spec hlc).1 q hq
         obtain ⟨⟨ps, b, h⟩, hlk⟩ := Inox.Typing.lookup_of_mem' (c := q.1) (v := q.2) hq
-        obtain ⟨hcq, hla', -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
+        obtain ⟨hcq, hcp, -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
         obtain ⟨gc, hG, hgc⟩ := hGc _ _ _ _ hlk
-        refine ⟨gc, _, [], hG, by simp only [hla, List.map_nil]; exact .nil, hgc, ?_⟩
-        rw [hl' _ hcore]
-        obtain ⟨hv, hpre, -⟩ := lcCheck_spec hcq
-        simp only at hla' hv hpre
-        simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, hla']
-        rfl
+        obtain ⟨hv, hpre, -, -, -, -, -, -, -, -, -, -, hlaO, -⟩ := lcCheck_spec hcq
+        simp only at hv hpre hcp hlaO
+        -- the values that the query passes for the captured variables are theirs, of their kinds
+        have hcap : ∀ p ∈ (L.la.lookup q.1).getD [], lookup_var bs' p.2 = .Ok (laVal cd R r L bsR [] p) ∧
+            L.capG R q.1 p.1 = none ∧ capPlain (L.ltTy q.1 p.1) = true ∧
+            (((L.sig R).lamKind q.1 p.1 = .int ∧ ∃ i, laVal cd R r L bsR [] p = .IntV i) ∨
+              ((L.sig R).lamKind q.1 p.1 = .bool ∧ ∃ b, laVal cd R r L bsR [] p = .BoolV b)) := by
+          intro p hp
+          obtain ⟨hg, hpl, hpp, hpc⟩ := capsPlain_spec hcp p hp
+          have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
+          have hT : R.vars.lookup p.1 = some (L.ltTy q.1 p.1) := by
+            rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
+            · rw [hpp] at hn; cases hn
+            · exact hT
+            · rw [hg] at hg'; cases hg'
+            · rw [hψ] at hg'; cases hg'
+          obtain ⟨v, hv1, hv2, hgv⟩ := hgN p.1 _ p.2 hT hpp
+          have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
+          refine ⟨by rw [hlv]; exact hl' _ hpc, hg, hpl, ?_⟩
+          rw [hlv, hgv]
+          have hof : OfTy R.ctors R.sorts (L.ltTy q.1 p.1) v := hv2.elim (·.1) fun h => by
+            have h1 := h.1.1
+            revert h1 hpl; cases L.ltTy q.1 p.1 <;> simp [capPlain, isArrow]
+          have hkk : (L.sig R).lamKind q.1 p.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy q.1 p.1) := by
+            simp only [Link.sig, hg]
+          rw [hkk]
+          revert hpl hof; generalize L.ltTy q.1 p.1 = T; intro hpl hof
+          cases T <;> simp [capPlain] at hpl <;> cases hof <;>
+            simp [argK, valK, isFunArrow, lowerQ, smKind, Link.fk, alongTy, lowerIn, wrapTy, lowerT, lowerV] <;>
+            generalize List.lookup p.2 L.td = t <;> cases t <;> simp [tdWrap]
+        refine ⟨gc, _, ((L.la.lookup q.1).getD []).map fun p => laVal cd R r L bsR [] p, hG,
+          ?_, hgc _ ?_, ?_⟩
+        · simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+          exact List.forall₂_same.mpr fun p hp => (hcap p hp).1
+        · simp only [List.forall₂_map_right_iff]
+          refine List.forall₂_same.mpr fun p hp => ?_
+          rcases (hcap p hp).2.2.2 with ⟨hk, i, hi⟩ | ⟨hk, b, hb⟩
+          · rw [hk, hi]; exact .int i
+          · rw [hk, hb]; exact .bool b
+        · rw [hl' _ hcore]
+          have hd := decArgs_plain (O := O) (cd := cd) (L := L) (R := R) (c := q.1)
+            (as := (L.la.lookup q.1).getD []) (ws := ((L.la.lookup q.1).getD []).map
+              fun p => laVal cd R r L bsR [] p) (by
+            simp only [List.forall₂_map_right_iff]
+            exact List.forall₂_same.mpr fun p hp => (hcap p hp).2)
+          simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, List.append_nil]
+          rw [hd]
+          rfl
       obtain ⟨n, hn⟩ := hsol q hqm
       obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
         hInl hpt ⟨rfl, rfl⟩
