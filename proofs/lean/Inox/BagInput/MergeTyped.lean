@@ -2253,7 +2253,7 @@ theorem mergeTcv_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {s
     simp only [mergeValTy, mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at hV
     rcases hV with hV | ⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩
     · exact ⟨_, valEq_key hO hV, fun _ h => keyOk_of_tcv hV h⟩
-    · exact ⟨_, valEq_plain hO hp hfo hfk, fun _ h => plainOk_of_tcv hO hp h⟩
+    · exact ⟨_, valEq_plain hO hp hfo (FoKeys.of_foKeys hfk), fun _ h => plainOk_of_tcv hO hp h⟩
   obtain ⟨okV, hV', htV⟩ := hV'
   simp only [mergeBinderTy, Bool.or_eq_true, Bool.and_eq_true] at hs
   cases hk : keyTy K
@@ -2261,10 +2261,10 @@ theorem mergeTcv_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {s
     obtain ⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩ := hK
     rcases hs with ⟨hs1, hsk | hsk⟩ | hs
     · cases hk.symm.trans (subKey_keyTy hsk).2
-    · exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo hfk, hV', binderOk_plain hO hp hk hs1 hsk,
+    · exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo (FoKeys.of_foKeys hfk), hV', binderOk_plain hO hp hk hs1 hsk,
         fun _ h => plainOk_of_tcv hO hp h, htV⟩
     cases tyBeq_eq _ _ hs
-    exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo hfk, hV', binderOk_self (keyEq_plain hO hp hfo hfk),
+    exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo (FoKeys.of_foKeys hfk), hV', binderOk_self (keyEq_plain hO hp hfo (FoKeys.of_foKeys hfk)),
       fun _ h => plainOk_of_tcv hO hp h, htV⟩
   · have hKe := keyEq_key hO (P := .Program fs cs ss is eqs ft) (cs := cs) (ss := ss) hk
     rcases hs with ⟨hs1, hs2⟩ | hs
