@@ -927,6 +927,19 @@ theorem own_core (hco : CallOwn G O P D S qs n) {Γ : List (Id × Ty)} {e : Expr
     · exact ihb hT k Δ env v hc hE hΔ hEo he
     · cases he
     · cases he
+  | assumeP _ hb ihb =>
+    intro hT k Δ env v hc hE hΔ hEo he
+    cases k with
+    | zero => simp [ownB] at hc
+    | succ k =>
+    simp only [ownB, Bool.or_eq_true] at hc
+    rcases hc with hc | hc
+    · exact own_freeB hO hty hS hPD hct hc hΔ he
+    rw [fevalA] at he
+    split at he
+    · exact ihb hT k Δ env v hc hE hΔ hEo he
+    · cases he
+    · cases he
   | _ => intro hT; simp [tyIn] at hT
 
 /-- The own values of an expression that passes the check, given the calls. -/

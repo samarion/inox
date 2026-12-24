@@ -210,8 +210,8 @@ theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P
     LinkLowers Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT :=
   { H with
     none := ansGraph_calls hO (H.calls hO hTW hsrc hAp) hG
-    lam := fun c ps b k hl env ws hws n v hv =>
-      let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam c ps b k hl env ws hws n v hv
+    lam := fun Θ c e k hl env hTy ws hws n v hv =>
+      let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam Θ c e k hl env hTy ws hws n v hv
       ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩
     consts := fun g h =>
       let ⟨K, V, h'⟩ := H.consts g h
