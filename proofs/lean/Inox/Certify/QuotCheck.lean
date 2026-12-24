@@ -439,11 +439,7 @@ theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTer
 
 theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by
   funext f g
-  have hp : partialFns ({ R with interps := is } : InputRead).program = partialFns R.program := by
-    simp only [InputRead.program]
-    cases R.total <;> rfl
   unfold predOkB bodyHeldB
-  rw [hp]
   rfl
 
 theorem classAt_interps (W : List Id) :

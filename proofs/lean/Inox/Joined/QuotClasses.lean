@@ -78,10 +78,10 @@ def bodyHeldB (R : InputRead) (f : Id) : Bool :=
   | _ => false
 
 /-- An equivalence that the reader reads as a predicate is lowered to a predicate of the query that
-no answer defines (`predFormsB`), its body is held, and the functions of the input are total. -/
+no answer defines (`predFormsB`), and its body is held. -/
 def predOkB (R : InputRead) (r : TermSteps) (Q : Quots) (L : Link) (f g : Id) : Bool :=
   predFormsB R.funs (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g &&
-    bodyHeldB R f && !partialFns R.program && !Q.ans.contains g
+    bodyHeldB R f && !Q.ans.contains g
 
 /-- The constructor `c` at `θ`, whose class function is `g`, as a quotient of the query, which is `full`
 where its representations are of a kind of `W`, and has no variables but those of the input otherwise. No other constructor is of its datatype, its equivalence is
@@ -383,11 +383,11 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   · -- an equivalence that is a predicate
     obtain ⟨rfl, hok⟩ := classAt_pred he hp h3 h4
     simp only [predOkB, Bool.and_eq_true, Bool.not_eq_true'] at hok
-    obtain ⟨⟨⟨hpf, hbh⟩, hnp⟩, hna⟩ := hok
+    obtain ⟨⟨hpf, hbh⟩, hna⟩ := hok
     have := H.applies
     have := H.selects
     refine eqvP_lowered_of hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.lowers.merges H.apps
-      H.lowers.funs H.lowers.ctors H.lowers.none H.source H.lowers.inl H.lowers.part hnp
+      H.lowers.funs H.lowers.ctors H.lowers.none H.source H.lowers.inl H.lowers.part
       (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) (H.predLow _ _ _ _ h4 hna hpf) ?_
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 hx hy hvx hvy

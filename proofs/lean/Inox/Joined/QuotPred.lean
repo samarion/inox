@@ -7,6 +7,7 @@ public import Inox.Props
 public import Inox.Quotient.Laws
 public import Inox.Joined.Foralls
 public import Inox.Joined.QuotLink
+public import Inox.Joined.HeldGraphEq
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -227,10 +228,24 @@ theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : (invNames ss).all
   | Stuck => rw [hv] at h; cases h
   | OutOfFuel => rw [hv] at h; cases h
 
-/-- **A held proposition holds or fails on any two graphs alike**, in a program whose functions are
-total: those that answer none of the functions of `B`, where `B` holds the functions that its
-functions call. The quantifiers have the same truth on both, as their instances do. -/
-theorem ftruth_graphs (hO : O.Sound) (hpf : partialFns PP = false) (hB : heldFuns Q fs B = true)
+/-- A held proposition evaluates alike on any two graphs: to itself where it is a proposition, and as
+a held expression otherwise (`held_graph_eq`). -/
+theorem feval_graphs_heldTP (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+    {A A' : Asm} {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
+    (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
+    {e : Expr} (he : heldTP Q B e = true) {fuel : Int} {env : Env} :
+    fevalA A G O PP fuel env e = fevalA A' G' O PP fuel env e := by
+  cases hp : Inox.FMono.propForm e
+  · have he' : heldE Q B e = true := by
+      cases e <;> simp_all [heldTP, Inox.FMono.propForm]
+    exact held_graph_eq hB hI hG hG' hS he'
+  · rw [Inox.FMono.feval_propForm hp, Inox.FMono.feval_propForm hp]
+
+/-- **A held proposition holds or fails on any two graphs alike**: those that answer none of the
+functions of `B`, where `B` holds the functions that its functions call. The quantifiers have the
+same truth on both, as their instances do, and these get stuck on both alike, which matters where the
+functions are partial. -/
+theorem ftruth_graphs (hO : O.Sound) (hB : heldFuns Q fs B = true)
     (hI : (invNames ss).all B.contains = true) :
     ∀ e, heldTP Q B e = true → ∀ {G G' : Graph}, (∀ f, B.contains f = true → G f = none) →
       (∀ f, B.contains f = true → G' f = none) → (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
@@ -242,7 +257,7 @@ theorem ftruth_graphs (hO : O.Sound) (hpf : partialFns PP = false) (hB : heldFun
         (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
         ∀ fuel env r, ftruthA (asmC G O PP) G O PP fuel env a = .Ok r →
           ftruthA (asmC G' O PP) G' O PP fuel env a = .Ok r :=
-      fun a _ ha => ftruth_graphs hO hpf hB hI a ha
+      fun a _ ha => ftruth_graphs hO hB hI a ha
     cases e
     case Forall ps b =>
       simp only [heldTP] at he
@@ -262,8 +277,19 @@ theorem ftruth_graphs (hO : O.Sound) (hpf : partialFns PP = false) (hB : heldFun
       have hS' : ∀ s, Q s = true → G'.sel s = none ∧ G.sel s = none := fun s hs => (hS s hs).symm
       have hq : asmC G O PP env ps b = asmC G' O PP env ps b := by
         apply opt_bool_eq
-        · rw [Inox.FLocal.asmC_true_iff_total hO hpf, Inox.FLocal.asmC_true_iff_total hO hpf]
-          exact forall_congr' fun vs => imp_congr_right fun _ =>
+        · have hfin : ∀ m vs, finstanceA (asmC G O PP) G O PP m env ps vs b =
+              finstanceA (asmC G' O PP) G' O PP m env ps vs b := by
+            intro m vs
+            cases env with
+            | Env tys vars =>
+              simp only [finstanceA]
+              cases bind_all (param_ids ps) vs with
+              | Ok bs => exact feval_graphs_heldTP hB hI hG hG' hS he
+              | Stuck => rfl
+              | OutOfFuel => rfl
+          rw [Inox.FLocal.asmC_true_iff hO, Inox.FLocal.asmC_true_iff hO]
+          simp only [hfin]
+          exact forall_congr' fun vs => imp_congr_right fun _ => imp_congr_right fun _ =>
             ⟨fun ⟨m, hm⟩ => ⟨m, hinst hG hG' hS _ _ _ _ hm⟩, fun ⟨m, hm⟩ => ⟨m, hinst hG' hG hS' _ _ _ _ hm⟩⟩
         · rw [Inox.FLocal.asmC_false_iff hO, Inox.FLocal.asmC_false_iff hO]
           exact exists_congr fun vs => and_congr_right fun _ => and_congr_right fun _ =>
@@ -325,7 +351,6 @@ them (`ftruth_prop`), and the graph decides them alike (`ftruth_graphs`). -/
 theorem predDecidedOn_of {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
     (hO : O.Sound) (hTW : O.TypingWF (.Program fs cs ss is eqs ft))
-    (hpf : partialFns (.Program fs cs ss is eqs ft) = false)
     (hh : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id} {tps : List Ty} {x y : Value}
     (hT : ∀ n t env, call O (.Program fs cs ss is eqs ft) false n f tps [] [x, y] = .Ok (.PropV t env) →
       Inox.FMono.propForm t = true ∧ heldTP (nonRep cs ss) (heldSet fs cs ss) t = true)
@@ -335,7 +360,7 @@ theorem predDecidedOn_of {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List
   obtain ⟨hp, ht⟩ := hT n t env hc
   obtain ⟨m, b, hb⟩ := hd n t env hc
   simp only [heldOk, Bool.and_eq_true] at hh
-  refine ⟨m, b, ftruth_graphs hO hpf hh.1 hh.2 t ht (fun _ _ => rfl) hG.1
+  refine ⟨m, b, ftruth_graphs hO hh.1 hh.2 t ht (fun _ _ => rfl) hG.1
     (fun s hs => ⟨rfl, hG.2 s hs⟩) _ _ _ hb, ?_⟩
   exact (Inox.Truth.ftruth_prop hO hTW hp hb).2.1
 
@@ -352,7 +377,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true) (hpf : partialFns Ps = false)
+    (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
@@ -373,7 +398,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
   cases Ps with
   | Program fs cs ss is eqs ft =>
     obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
-    refine predDecidedOn_of hO hTW hpf h1 h2 (fun n t env hc => ?_) hdec
+    refine predDecidedOn_of hO hTW h1 h2 (fun n t env hc => ?_) hdec
     obtain ⟨tparams, params, params', body, body', hFS, -, -, -, -, hp, -⟩ := hL.low
     obtain ⟨-, bs, -, hbody⟩ := fcall_inv hL.free hFS (call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) hc)
     rw [Inox.FMono.feval_propForm hp] at hbody
