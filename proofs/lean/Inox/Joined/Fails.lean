@@ -102,7 +102,9 @@ theorem witVar_prim {T : Ty} (hT : keptTy T = true) (cg cg' : Wits)
     (ω : List (Id × Id)) (x : Id) : witVar cg ω x T = witVar cg' ω x T := by
   have hk : witKindT (baseTy T) = some (primK T) := by
     cases T <;> simp [keptTy] at hT <;> simp [baseTy, witKindT, ewitKind, witKind, keptTy, hT]
-  simp only [witVar, hk]
+  have hA : ∀ s tps, baseTy T ≠ .ADTType s tps := by
+    cases T <;> simp [keptTy] at hT <;> simp [baseTy]
+  simp only [witVar, witKindW_eq hA, hk]
   rcases List.lookup x ω with _ | y <;> rfl
 
 theorem named_prim {cg cg' : Wits} {ω : List (Id × Id)} :

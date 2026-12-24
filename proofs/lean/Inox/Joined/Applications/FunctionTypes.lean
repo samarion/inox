@@ -526,6 +526,29 @@ theorem witDK_notRich {L : Link} {R : InputRead} {i s : Id} {tps : List Ty}
   · exact dataKind_notRich hd
   · exact fnSort_notRich hfn
 
+/-- The witnesses of the sorts of `witInst` are lowered at the kinds of these, and not along their
+types. -/
+theorem witInst_ek {L : Link} {R : InputRead} {i s : Id} {tps : List Ty} {e : Expr}
+    (h : witInst (L.sig R) (exDK (L.witDK R) e) s tps = some i) (hcl : closedTys tps = true) :
+    (L.wits R).ek (.ADTType s tps) = none := by
+  refine wits_ek_notRich hcl ?_
+  rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+  · simp only [dataWitI] at h
+    split at h
+    · next hd =>
+      simp only [dataWit, Bool.and_eq_true] at hd
+      have := dsorts_notRich hd.1
+      simpa [Link.sig, erase_all_erase_all] using this
+    · cases h
+  · unfold exDK at h
+    split at h
+    · cases h
+    · have hn := witDK_notRich h
+      unfold Link.witDK at h
+      simp only at h
+      split at h <;> cases h
+      exact hn
+
 /-- The values of the datatypes of the link are of their kinds, and lowered to values that these
 kinds relate them to. -/
 theorem dataHas_link {O : Oracle} {R : InputRead} {L : Link} {D : List Data} {CT : DCodes}

@@ -3059,14 +3059,41 @@ def Link.witDK (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Option Id :
       (!R.total || R.looseArgs || tysEqB (erase_all tps) tps))
   then some i else none
 
+/-- The types of the variables of the query that witness the parameters of the quantifiers in the
+bodies of the functions that the input calls at type arguments: their values are of these types in an
+environment of these type arguments, which refinements may mention. -/
+def Link.polyWits (L : Link) (R : InputRead) : List Ty :=
+  (Link.exs R).flatMap fun
+    | e@(.FunctionInvocation _ (_ :: _) _) =>
+      (witKeysC R.funs {} L.ω e ++ witKeysC R.funs {} L.ωg e).map (·.2)
+    | _ => []
+
+/-- The datatypes whose values are lowered along the types of their fields (`Link.rich`), and so are
+those of the variables of the query that witness them, unless these are of `polyWits`. -/
+def Link.witRich (L : Link) (R : InputRead) : Ty → Bool
+  | .ADTType s tps =>
+    let i := L.nm s (erase_all tps)
+    L.rich i && (L.polyWits R).all fun
+      | .ADTType s' tps' => L.nm s' (erase_all tps') != i
+      | _ => true
+  | _ => false
+
 /-- What the variables of the query that witness parameters of quantifiers are: the functions of
 `wg` apply those of function types, those of the other types of elements are lowered by
-`lowC`, at the kinds of `ekOf`, and those of the types with function values inside along the type, at
-the kinds of `Link.gk`. -/
+`lowC`, at the kinds of `ekOf`, and those of the types with function values inside, and of the
+datatypes of `witRich`, along the type, at the kinds of `Link.gk`. -/
 def Link.wits (L : Link) (R : InputRead) : Wits where
   fns := L.wg R
-  ek T := if (witKindT T).isSome then none else (ekOf L.τ (L.witDs R) T).or (L.gk R T)
-  ek_wit U h := ⟨by simp [h], by simp [witKindT_witTy h]⟩
+  ek T := if (witKindT T).isSome && !L.witRich R T then none
+    else (ekOf L.τ (L.witDs R) T).or (L.gk R T)
+  ek_wit U h hA := by
+    have hw : L.witRich R (witTy U) = false := by
+      have : ∀ s tps, witTy U ≠ .ADTType s tps := fun s tps he => by
+        unfold witTy at he
+        split at he <;> first | exact hA _ _ he | cases he
+      cases hT : witTy U <;> first | rfl | exact absurd hT (this _ _)
+    have hu : L.witRich R U = false := by cases U <;> first | rfl | exact absurd rfl (hA _ _)
+    exact ⟨by simp [h, hu], by simp [witKindT_witTy h, hw]⟩
   ek_fn As B := by simp [ekOf, Link.gk, isFnTy]
   ek_pi ps B := by simp [ekOf, Link.gk, isFnTy]
   dk := L.witDK R
@@ -3076,6 +3103,36 @@ def Link.wits (L : Link) (R : InputRead) : Wits where
 def witElOk (D : List Data) (L : Link) (T' T : Ty) : Bool :=
   Inox.Lowered.tyEq 100 (lowTy L.τs L.μ T') T &&
     ekTyOk D L.τ L.τs L.μ T'
+
+/-- The witnesses of the other datatypes, at closed type arguments, aren't lowered along their types. -/
+theorem wits_ek_notRich {L : Link} {R : InputRead} {s : Id} {tps : List Ty}
+    (hcl : closedTys tps = true) (h : (!L.rich (L.nm s (erase_all tps))) = true) :
+    (L.wits R).ek (.ADTType s tps) = none := by
+  simp only [Bool.not_eq_true'] at h
+  simp [Link.wits, Link.witRich, h, witKindT, ewitKind, hcl]
+
+/-- Nor are the witnesses in the bodies of the functions that the input calls at type arguments. -/
+theorem wits_ek_poly {L : Link} {R : InputRead} {e : Expr} {f : Id} {Ts : List Ty} {es : List Expr}
+    {ω : List (Id × Id)} (hω : ω = L.ω ∨ ω = L.ωg) (he : e ∈ Link.exs R)
+    (hf : e = .FunctionInvocation f Ts es) (hT : Ts ≠ []) {y s : Id} {tps : List Ty}
+    (hk : (y, .ADTType s tps) ∈ witKeysC R.funs (L.wits R) ω e) (hcl : closedTys tps = true) :
+    (L.wits R).ek (.ADTType s tps) = none := by
+  subst hf
+  obtain _ | ⟨T, Ts⟩ := Ts
+  · exact absurd rfl hT
+  have hk' : (y, .ADTType s tps) ∈ witKeysC R.funs {} ω (.FunctionInvocation f (T :: Ts) es) := by
+    simpa only [witKeysC, reduceCtorEq, ite_false] using hk
+  have hm : .ADTType s tps ∈ L.polyWits R := by
+    refine List.mem_flatMap.mpr ⟨_, he, List.mem_map.mpr
+      ⟨(y, .ADTType s tps), List.mem_append.mpr ?_, rfl⟩⟩
+    rcases hω with rfl | rfl
+    · exact .inl hk'
+    · exact .inr hk'
+  have hr : L.witRich R (.ADTType s tps) = false := by
+    simp only [Link.witRich, Bool.and_eq_false_iff]
+    refine .inr (Bool.eq_false_iff.mpr fun h => ?_)
+    simpa using List.all_eq_true.mp h _ hm
+  simp [Link.wits, hr, witKindT, ewitKind, hcl]
 
 /-- The variables of the query that witness the parameters of those, with their types. -/
 def Link.wkeys (L : Link) (R : InputRead) : List (Id × Ty) :=
