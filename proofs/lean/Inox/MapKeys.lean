@@ -9,16 +9,17 @@ import all Inox.Semantics
 /-!
 # Key types that every program counts alike
 
-The semantics compares two maps whose keys cover a finite type by their values only, whatever their
-defaults (`keys_cover`), and it counts the values of the type of the keys in the program. The theorem
-on the encoder of bags covers maps whose key types the input and the encoded program count alike
-(`sameCount`): their comparison is then the same in both (`map_eq_count`, in `Inox.MapKeysEq`). `keyOk` decides it of a
-type without the program:
+The semantics compares two maps whose keys cover a finite type by their values only, whatever
+their defaults (`keys_cover`), and it counts the values of the type of the keys in the program.
+The theorem on the encoder of bags covers maps whose key types the input and the encoded program
+count alike (`sameCount`): their comparison is then the same in both (`map_eq_count`, in
+`Inox.MapKeysEq`). `mapKeyOk` decides it of a type without the program:
 
 * no program counts the integers, the reals, the strings, the types of functions, nor the tuples,
   sets and maps of types without a count (`countless_none`). With `tp`, type parameters have no
   count either, as in the semantics while they aren't resolved: it holds of the types of maps that
-  are values, and `keyOk false` of the types in the program, which `resolve` keeps (`keyOk_resolve`);
+  are values, and `mapKeyOk false` of the types in the program, which `resolve` keeps
+  (`mapKeyOk_resolve`);
 * every program counts the booleans, the unit, the characters, the rounding modes, the bit vectors
   and the floating point numbers, and the tuples, sets and maps of such types, alike
   (`countFree_count`). The encoder keeps these types (`countFree_enc`, in `Inox.MapKeysEq`).
@@ -63,7 +64,7 @@ end
 
 /-- The encoder of bags takes maps whose keys are of the type `t`: every program counts its values
 alike, or none does. -/
-def keyOk (tp : Bool) (t : Ty) : Bool := countless tp t || countFree t
+def mapKeyOk (tp : Bool) (t : Ty) : Bool := countless tp t || countFree t
 
 /-! ## The counts -/
 
@@ -113,7 +114,8 @@ theorem countFree_count {ss ss' : List ADTSort} {cs cs' : List Constructor} {k k
   | .TypeParameter _, h | .PiType _ _, h | .BagType _, h | .ADTType _ _, h
   | .SigmaType _ _, h => by simp [countFree] at h
 theorem countFreeAll_count {ss ss' : List ADTSort} {cs cs' : List Constructor} {k k' c : Int} :
-    ∀ {ts : List Ty}, countFreeAll ts = true → count_product ss cs k c ts = count_product ss' cs' k' c ts
+    ∀ {ts : List Ty}, countFreeAll ts = true →
+      count_product ss cs k c ts = count_product ss' cs' k' c ts
   | [], _ => by rw [count_product, count_product]
   | t :: ts, h => by
     rw [count_product, count_product]
@@ -138,7 +140,8 @@ theorem countless_mono : ∀ {t : Ty}, countless false t = true → countless tr
   | .RoundingModeType, h | .BagType _, h | .ADTType _ _, h | .SigmaType _ _, h => by
     simp [countless] at h
 termination_by t => sizeOf t
-theorem countlessAny_mono : ∀ {ts : List Ty}, countlessAny false ts = true → countlessAny true ts = true
+theorem countlessAny_mono : ∀ {ts : List Ty}, countlessAny false ts = true →
+    countlessAny true ts = true
   | [], h => by simp [countlessAny] at h
   | t :: ts, h => by
     simp only [countlessAny, Bool.or_eq_true] at h ⊢
@@ -146,8 +149,8 @@ theorem countlessAny_mono : ∀ {ts : List Ty}, countlessAny false ts = true →
 termination_by ts => sizeOf ts
 end
 
-theorem keyOk_mono {t : Ty} (h : keyOk false t = true) : keyOk true t = true := by
-  simp only [keyOk, Bool.or_eq_true] at h ⊢
+theorem mapKeyOk_mono {t : Ty} (h : mapKeyOk false t = true) : mapKeyOk true t = true := by
+  simp only [mapKeyOk, Bool.or_eq_true] at h ⊢
   exact h.imp_left countless_mono
 
 mutual
@@ -204,9 +207,10 @@ theorem countFreeAll_erase : ∀ {ts : List Ty}, countFreeAll ts = true →
     exact ⟨countFree_erase h.1, countFreeAll_erase h.2⟩
 end
 
-/-- Erasing the refinements keeps the key types of `keyOk`. -/
-theorem keyOk_erase {tp : Bool} {t : Ty} (h : keyOk tp t = true) : keyOk tp (erase t) = true := by
-  simp only [keyOk, Bool.or_eq_true] at h ⊢
+/-- Erasing the refinements keeps the key types of `mapKeyOk`. -/
+theorem mapKeyOk_erase {tp : Bool} {t : Ty} (h : mapKeyOk tp t = true) :
+    mapKeyOk tp (erase t) = true := by
+  simp only [mapKeyOk, Bool.or_eq_true] at h ⊢
   exact h.imp countless_erase countFree_erase
 
 section
@@ -264,21 +268,22 @@ theorem countFreeAll_resolve : ∀ {ts : List Ty}, countFreeAll ts = true →
     exact ⟨countFree_resolve h.1, countFreeAll_resolve h.2⟩
 end
 
-/-- `resolve` keeps the types of the program of `keyOk false`. -/
-theorem keyOk_resolve {t : Ty} (h : keyOk false t = true) : keyOk false (O.resolve tys t) = true := by
-  simp only [keyOk, Bool.or_eq_true] at h ⊢
+/-- `resolve` keeps the types of the program of `mapKeyOk false`. -/
+theorem mapKeyOk_resolve {t : Ty} (h : mapKeyOk false t = true) :
+    mapKeyOk false (O.resolve tys t) = true := by
+  simp only [mapKeyOk, Bool.or_eq_true] at h ⊢
   exact h.imp (countless_resolve hO tys) (countFree_resolve hO tys)
 
-/-- What `resolve` makes of a type of the program of `keyOk false` is of `keyOk true` once erased:
-the types of the values of maps. -/
-theorem keyOk_resolved {t : Ty} (h : keyOk false t = true) :
-    keyOk true (erase (O.resolve tys t)) = true :=
-  keyOk_erase (keyOk_mono (keyOk_resolve hO tys h))
+/-- What `resolve` makes of a type of the program of `mapKeyOk false` is of `mapKeyOk true` once
+erased: the types of the values of maps. -/
+theorem mapKeyOk_resolved {t : Ty} (h : mapKeyOk false t = true) :
+    mapKeyOk true (erase (O.resolve tys t)) = true :=
+  mapKeyOk_erase (mapKeyOk_mono (mapKeyOk_resolve hO tys h))
 
-/-- `resolve` keeps the types of the program of `keyOk false`, once erased. -/
-theorem keyOk_resolve_erase {t : Ty} (h : keyOk false t = true) :
-    keyOk false (erase (O.resolve tys t)) = true :=
-  keyOk_erase (keyOk_resolve hO tys h)
+/-- `resolve` keeps the types of the program of `mapKeyOk false`, once erased. -/
+theorem mapKeyOk_resolve_erase {t : Ty} (h : mapKeyOk false t = true) :
+    mapKeyOk false (erase (O.resolve tys t)) = true :=
+  mapKeyOk_erase (mapKeyOk_resolve hO tys h)
 end
 
 /-! ## The comparison of maps -/
