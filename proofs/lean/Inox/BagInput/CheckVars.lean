@@ -93,7 +93,8 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hE : InterpsEncodable C R0)
-    (h : unintDeclCheck C R0 = true) (hmc : mergeSigsCheck C Re = true) : InterpsPure Re.program := by
+    (h : unintDeclCheck C R0 = true) (hat : unintsAtCheck C R0 = true) (hEG : InterpsEncodableG C R0)
+    (hmc : mergeSigsCheck C Re = true) : InterpsPure Re.program := by
   have hF := progFit_of hb hpf hef
   intro f us qs pts r body hm
   change _ ∈ Re.interps at hm
@@ -105,7 +106,29 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
       exact this.1.1.2
     have h := pure_addedInterps hm hd (P := Re.program)
     exact ⟨h.1, fun hl => absurd hl h.2⟩
-  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 (mem_encInterps_plain h hm)
+  · rcases List.mem_append.1 hm with hm | hm
+    on_goal 2 =>
+      obtain ⟨g, tps, ps, pts0, r0, b, xs, T, hm0, hk, hT, he⟩ := mem_genInterps_tys hm
+      cases he
+      obtain ⟨xs', hx⟩ := Option.isSome_iff_exists.1 (by simp only [genKeep, Bool.and_eq_true] at hk; exact hk.1)
+      obtain ⟨T', hT', -⟩ := unintTParams_tyAt hat hx
+      rw [hT] at hT'
+      cases hT'
+      obtain ⟨-, hds, gt, hEn⟩ := hEG _ xs T tps _ pts0 r0 b hx hT hk hm0
+      obtain ⟨hgt, hp, -, -, -⟩ := interpInsts_spec hEn
+      have hgtd := instances_declared hUD (declCheck_funs hdc) hgt
+      simp only [interpCtx]
+      refine ⟨pure_encLamBody hF.declEnc (fun t ht => declared_erase _ _ ht)
+          (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
+            (fun x u h => by simp [ctx_type] at h) hc he hT) (ctxDeclared_zip hds) hp
+          (pure_enc (sub := []) hF.declEnc (fun t ht => declared_erase _ _ ht)
+            (fun x u h => by simp [ctx_type] at h)
+            (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
+              (fun x u h => by simp [ctx_type] at h) hc he hT) _ _
+            (ctxDeclared_zip hds) hp), fun _ => ?_⟩
+      rw [erase_all_enc, erase_all_erase_all]
+      exact declared_encTys hF.declEnc _ hds
+    obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
     obtain ⟨rfl, rfl, T, k, us0, pts0, r0, b, hT, hl, rfl, rfl, rfl⟩ := encInterp_spec he
     obtain ⟨-, -, -, ts0, u0, -, hts, -, hts', -, hd, -⟩ := unintDeclCheck_spec h (unintTyOf_mem hT)
     obtain ⟨ps', pts', r', b', gt, hl', -, hEn⟩ := hE _ is ks k0 hu _ hT
@@ -221,7 +244,10 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
     have h := hif
     simp only [instsFitCheck, Bool.and_eq_true] at h
     exact h.1.2
-  exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hud hmc, hud,
+  have hEG : InterpsEncodableG C R0 := fun f _ _ _ _ _ _ _ hx => by
+    rw [unintTParams_nil (fun e he => (unintInterpsCheck_unint hm he).1) f] at hx
+    cases hx
+  exact ⟨hne, interpsPure_allInterps hi hb hpf hef hdc hUD hEn hud hat hEG hmc, hud,
     fun _ => instsHold_of_rel (interped_in hud hid hEn),
     fun _ => instsHold_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF)⟩
 

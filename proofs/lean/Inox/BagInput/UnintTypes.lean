@@ -6,6 +6,7 @@ public import Inox.BagInput.AdmHooksOf
 public import Inox.BagInput.ClosureHook
 public import Inox.BagInput.LamChecks
 public import Inox.BagInput.Unints
+public import Inox.BagInput.UnintsPoly
 public import Inox.Joined.Read
 public import Inox.Joined.GtOf
 public import Inox.BagInput.GenericCopies
@@ -158,10 +159,73 @@ theorem genInterps_nil_of {C : Coverage} {R0 : InputRead} (h : unintDeclCheck C 
   cases he
   exact (unintDeclCheck_spec h (List.mem_of_find?_eq_some hf)).1
 
-theorem mem_encInterps_plain {C : Coverage} {R0 : InputRead} (h : unintDeclCheck C R0 = true) {i : Interpretation}
-    (hm : i ∈ encInterps C R0) : i ∈ C.sig.unint.filterMap fun u => encInterp C R0 u.1 := by
-  rw [encInterps, genInterps_nil_of h, List.append_nil] at hm
-  exact hm
+/-- The types of an uninterpreted function with type parameters at type arguments, encoded and without
+refinements, are the instances of the encodings of its types at the encodings of the type arguments,
+as `esubst` makes them (`InputRead.declSig`, `SigsOk`). -/
+theorem genSig_tys (N : Names) {xs : List Id} {tps : List Ty} {T : Ty} (hT : isArrow T = true) :
+    erase_all (encTys N (erase_all (paramTysOf (tyAt (xs.zip tps) T)))) =
+      erase_all ((encTys N (erase_all (paramTysOf T))).map (esubst fun x => (xs.zip (encTys N tps)).lookup x)) ∧
+    erase (encTy N (erase (resTyOf (tyAt (xs.zip tps) T)))) =
+      erase (esubst (fun x => (xs.zip (encTys N tps)).lookup x) (encTy N (erase (resTyOf T)))) := by
+  have hσ : ∀ a, ((xs.zip tps).lookup a).map erase = ctx_type (zip_params xs (erase_all tps)) a := fun a => by
+    rw [ctx_type_zip_lookup, Inox.Joined.zip_lookup_erase]
+  have hz : zip_params xs (encTys N tps) = encParams N (zip_params xs tps) := (Inox.Encoded.encParams_zip N xs tps).symm
+  refine ⟨?_, ?_⟩
+  · rw [← Inox.Joined.ctxL_zip xs (encTys N tps), ← Inox.Joined.subst_types_map, hz, subst_encTys,
+      Inox.QEquiv.subst_erase_all, paramTys_tyAt hσ hT, erase_all_enc, erase_all_enc, erase_subst_erase_all]
+  · rw [← Inox.Joined.ctxL_zip xs (encTys N tps), ← Inox.Joined.subst_type_eq, hz, subst_encTy,
+      Inox.QEquiv.subst_erase, resTy_tyAt hσ hT, erase_enc, erase_enc, erase_subst_erase]
+
+/-- **An interpretation of `genInterps`** is the encoding of one of the input of an uninterpreted function
+with type parameters, at the encodings of its type arguments and of the types of the function there. -/
+theorem mem_genInterps_tys {C : Coverage} {R0 : InputRead} {i : Interpretation} (hm : i ∈ genInterps C R0) :
+    ∃ f tps ps pts0 r0 b xs T, Interpretation.Interpretation f tps ps pts0 r0 b ∈ R0.interps ∧
+      genKeep C R0 f tps = true ∧ unintTyAt R0 f = some (xs, T) ∧
+      i = .Interpretation f (encTys C.names tps) ps
+        (encTys C.names (erase_all (paramTysOf (tyAt (xs.zip tps) T))))
+        (encTy C.names (erase (resTyOf (tyAt (xs.zip tps) T))))
+        (encLamBody C.names (K_of C) R0.program (interpInsts C R0 (tyAt (xs.zip tps) T) ps b) []
+          (interpCtx (tyAt (xs.zip tps) T) ps) b) := by
+  obtain ⟨⟨f, tps, ps, pts0, r0, b⟩, hm0, he⟩ := List.mem_filterMap.1 hm
+  simp only [encInterpG] at he
+  split at he
+  on_goal 2 => cases he
+  next hk =>
+  unfold encGen at he
+  split at he
+  on_goal 2 => cases he
+  next xs T hT =>
+  cases he
+  exact ⟨f, tps, ps, pts0, r0, b, xs, T, hm0, hk, hT, rfl⟩
+
+/-- The type parameters of an uninterpreted function with type parameters of the coverage are those that
+the input declares, where `unintsAtCheck` holds. -/
+theorem unintTParams_tyAt {C : Coverage} {R0 : InputRead} (hc : unintsAtCheck C R0 = true) {f : Id} {xs : List Id}
+    (hx : unintTParams C f = some xs) : ∃ T, unintTyAt R0 f = some (xs, T) ∧ isArrow T = true := by
+  obtain ⟨e, he, hef⟩ := unintTParams_mem hx
+  have hck := List.all_eq_true.1 hc _ he
+  obtain ⟨g, is, ks, k⟩ := e
+  simp only at hef
+  subst hef
+  simp only [hx, Bool.and_eq_true] at hck
+  obtain ⟨-, hg, -⟩ := hck
+  unfold unintGenCheck at hg
+  simp only [Bool.and_eq_true] at hg
+  obtain ⟨-, hg⟩ := hg
+  split at hg
+  · next xs' T hT =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
+    obtain ⟨⟨⟨⟨⟨rfl, hA⟩, -⟩, -⟩, -⟩, -⟩ := hg
+    exact ⟨T, hT, hA⟩
+  · cases hg
+
+theorem declared_encTys {N : Names} {ss ss' : List ADTSort}
+    (hD : ∀ t, declared_type ss t = true → declared_type ss' (encTy N t) = true) :
+    ∀ ts, declared_types ss ts = true → declared_types ss' (encTys N ts) = true
+  | [], _ => by simp [encTys, declared_types]
+  | t :: ts, h => by
+    simp only [declared_types, Bool.and_eq_true, encTys] at h ⊢
+    exact ⟨hD t h.1, declared_encTys hD ts h.2⟩
 
 /-- **The interpretations of the input are of the types of the coverage.** -/
 theorem unintDecl_of {C : Coverage} {R0 : InputRead} (hat : unintsAtCheck C R0 = true)

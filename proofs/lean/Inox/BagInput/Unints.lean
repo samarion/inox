@@ -168,14 +168,43 @@ noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option In
       (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
   | _, _ => none
 
+/-- The type arguments `tps` of the uninterpreted function `f` are the types of the elements of an entry
+of `f` in `sigOf C`. -/
+def ElemArgs (C : Coverage) (f : Id) (tps : List Ty) : Prop :=
+  ∃ is : List Nat, tps = is.map (elemsAt C) ∧ ((sigOf C).unint f is).isSome = true
+
+open Classical in
 /-- Whether the encoded input interprets the uninterpreted function `f` with type parameters at the
 encodings of the type arguments `tps`: `f` is one of the coverage with type parameters
 (`unintTParams`), `tps` are as many as its type parameters in the input, and have no types of the
-encoder, so that their encodings are distinct. -/
+encoder, so that their encodings are distinct, and they are the types of elements of an entry of `f` in
+`sigOf C` (`ElemArgs`), where the encoder relates the values of their bags. -/
 noncomputable def genKeep (C : Coverage) (R0 : InputRead) (f : Id) (tps : List Ty) : Bool :=
   (unintTParams C f).isSome && match unintTyAt R0 f with
-    | some (xs, _) => !xs.isEmpty && xs.length == tps.length && noBags C.names tps
+    | some (xs, _) => !xs.isEmpty && xs.length == tps.length && noBags C.names tps && decide (ElemArgs C f tps)
     | none => false
+
+theorem genKeep_spec {C : Coverage} {R0 : InputRead} {f : Id} {tps : List Ty} (h : genKeep C R0 f tps = true) :
+    ∃ xs ys T, unintTParams C f = some ys ∧ unintTyAt R0 f = some (xs, T) ∧ xs ≠ [] ∧ xs.length = tps.length ∧
+      noBags C.names tps = true ∧ ElemArgs C f tps := by
+  unfold genKeep at h
+  simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
+  obtain ⟨⟨ys, hys⟩, h⟩ := h
+  split at h
+  · next xs T hT =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, beq_iff_eq,
+      decide_eq_true_eq] at h
+    obtain ⟨⟨⟨hxs, hl⟩, hnb⟩, he⟩ := h
+    exact ⟨xs, ys, T, hys, hT, hxs, hl, hnb, he⟩
+  · cases h
+
+theorem genKeep_of {C : Coverage} {R0 : InputRead} {f : Id} {tps : List Ty} {xs : List Id} {T : Ty}
+    (hu : (unintTParams C f).isSome = true) (hT : unintTyAt R0 f = some (xs, T)) (hxs : xs ≠ [])
+    (hl : xs.length = tps.length) (hnb : noBags C.names tps = true) (he : ElemArgs C f tps) :
+    genKeep C R0 f tps = true := by
+  simp only [genKeep, hu, hT, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    beq_iff_eq, decide_eq_true_eq]
+  exact ⟨⟨⟨hxs, hl⟩, hnb⟩, he⟩
 
 /-- **The interpretations of the uninterpreted functions with type parameters are pure and typed**: each
 interpretation of the input of such a function at type arguments that the encoder interprets it at
@@ -281,14 +310,8 @@ theorem lookup_genInterps {C : Coverage} {R0 : InputRead} {f : Id} {tps : List T
             rw [lookup_interpretation, dite_eq_right]
             rintro ⟨e1, e2⟩
             refine e ⟨e1, encTys_inj ?_ ?_ e2⟩
-            · simp only [genKeep, Bool.and_eq_true] at hk
-              split at hk
-              · simp only [Bool.and_eq_true] at hk; exact hk.2.2
-              · simp at hk
-            · simp only [genKeep, Bool.and_eq_true] at hk'
-              split at hk'
-              · simp only [Bool.and_eq_true] at hk'; exact hk'.2.2
-              · simp at hk'
+            · exact (genKeep_spec hk).choose_spec.choose_spec.choose_spec.2.2.2.2.1
+            · exact (genKeep_spec hk').choose_spec.choose_spec.choose_spec.2.2.2.2.1
           · cases hj
       rw [hd, hskip]
       exact ⟨ih1, ih2⟩
@@ -305,8 +328,7 @@ theorem mem_genInterps {C : Coverage} {R0 : InputRead} {i : Interpretation} (hm 
     obtain ⟨e1, e2, e3⟩ := encGen_spec he
     subst g us qs
     refine ⟨f, tps, ps0, pts, r, c, rfl, hk, ?_⟩
-    simp only [genKeep, Bool.and_eq_true, Option.isSome_iff_exists] at hk
-    obtain ⟨⟨xs, hxs⟩, -⟩ := hk
+    obtain ⟨-, ys, -, hxs, -⟩ := genKeep_spec hk
     exact unintTParams_mem hxs
   · cases he
 
@@ -326,10 +348,8 @@ theorem genInterps_nil {C : Coverage} {R0 : InputRead} (h : ∀ f xs T, unintTyA
   split
   · next hk =>
     exfalso
-    simp only [genKeep, Bool.and_eq_true] at hk
-    split at hk
-    · next xs T hT => simp [h f xs T hT] at hk
-    · simp at hk
+    obtain ⟨xs, -, T, -, hT, hxs, -⟩ := genKeep_spec hk
+    exact hxs (h f xs T hT)
   · rfl
 
 theorem ctxKinds_zip (K : EncCfg) : ∀ (ps : List Id) (ts : List Ty) (x : Id),
