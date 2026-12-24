@@ -20,8 +20,9 @@ import all Inox.InputRelMain
 The conditions of `readBack_truth_rel` on the oracle, for the relation `RB` of the read-back
 input, where the program runs no code to compare values or check plain types: `RespR` where no
 sort has an equality of its own (`respR_rb`), `ExtR` where moreover no functions are compared
-extensionally (`extR_rb`), and `TypesR` on parameters of plain types in environments that bind
-plain types, where the sorts are plain (`typesROn_rb`).
+extensionally (`extR_rb`), and `TypesR` on parameters whose checks run no code in the type bindings of
+the environment (`typesROn_rb`), such as ground parameters in any environment
+(`typesROn_rb_ground`), where the sorts are plain.
 -/
 
 namespace Inox.InputNorm
@@ -39,7 +40,12 @@ theorem extR_rb (hO : O.Sound) (hF : ExtFree P) : ExtR (RB N c O P) O P (PB N c 
   extR_of_extFree hO (progR_rb hP) hF
 
 theorem typesROn_rb (hO : O.Sound) (hRs : O.Respects) (hEq : ∀ c, sort_equality P c = none)
-    (hPl : PlainProg P) : TypesROn (RB N c O P) O P (PB N c P) PlainParams :=
-  typesROn_plain hO hRs (progR_rb hP) rb_refl hEq hPl
+    (hPl : PlainProg P) : TypesROn (RB N c O P) O P (PB N c P) TyOkParams :=
+  typesROn_tyOk hO hRs (progR_rb hP) rb_refl hEq hPl
+
+theorem typesROn_rb_ground (hO : O.Sound) (hRs : O.Respects)
+    (hEq : ∀ c, sort_equality P c = none) (hPl : PlainProg P) :
+    TypesROn (RB N c O P) O P (PB N c P) GroundParams :=
+  typesROn_ground hO hRs (progR_rb hP) rb_refl hEq hPl
 
 end Inox.InputNorm

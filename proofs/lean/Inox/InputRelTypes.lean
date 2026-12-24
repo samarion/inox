@@ -73,6 +73,118 @@ def PlainProg : Program → Prop
     (∀ c s fs, Constructor.Constructor c s fs ∈ cs → PlainPs fs) ∧
       ∀ s tps inv eq, ADTSort.Sort s tps inv eq ∈ ss → inv = none
 
+/-- A type whose check runs no code in the type bindings `tys`: a plain type, whose type parameters
+are unbound or bound to such types in their own bindings. -/
+inductive TyOk : List TypeBinding → Ty → Prop
+  | int {tys} : TyOk tys .IntegerType
+  | bool {tys} : TyOk tys .BooleanType
+  | unit {tys} : TyOk tys .UnitType
+  | char {tys} : TyOk tys .CharType
+  | real {tys} : TyOk tys .RealType
+  | string {tys} : TyOk tys .StringType
+  | bv {tys} {s : Bool} {w : Int} : TyOk tys (.BVType s w)
+  | fp {tys} {e s : Int} : TyOk tys (.FPType e s)
+  | rm {tys} : TyOk tys .RoundingModeType
+  | tpNone {tys} {x : Id} : lookup_type tys x = none → TyOk tys (.TypeParameter x)
+  | tpSome {tys} {x y : Id} {u : Ty} {uenv : List TypeBinding} :
+      lookup_type tys x = some (.TypeBinding y u uenv) → TyOk uenv u → TyOk tys (.TypeParameter x)
+  | tuple {tys} {ts : List Ty} : (∀ t ∈ ts, TyOk tys t) → TyOk tys (.TupleType ts)
+  | set {tys} {u : Ty} : TyOk tys u → TyOk tys (.SetType u)
+  | bag {tys} {u : Ty} : TyOk tys u → TyOk tys (.BagType u)
+  | map {tys} {u w : Ty} : TyOk tys u → TyOk tys w → TyOk tys (.MapType u w)
+  | adt {tys} {s : Id} {args : List Ty} : (∀ t ∈ args, TyOk tys t) → TyOk tys (.ADTType s args)
+  | prop {tys} : TyOk tys .PropType
+  | sigma {tys} {ps : List Param} {r : Ty} : (∀ x t, Param.Param x t ∈ ps → TyOk tys t) →
+      TyOk tys r → TyOk tys (.SigmaType ps r)
+
+/-- A plain type without type parameters. -/
+inductive GroundTy : Ty → Prop
+  | int : GroundTy .IntegerType
+  | bool : GroundTy .BooleanType
+  | unit : GroundTy .UnitType
+  | char : GroundTy .CharType
+  | real : GroundTy .RealType
+  | string : GroundTy .StringType
+  | bv {s : Bool} {w : Int} : GroundTy (.BVType s w)
+  | fp {e s : Int} : GroundTy (.FPType e s)
+  | rm : GroundTy .RoundingModeType
+  | tuple {ts : List Ty} : (∀ t ∈ ts, GroundTy t) → GroundTy (.TupleType ts)
+  | set {u : Ty} : GroundTy u → GroundTy (.SetType u)
+  | bag {u : Ty} : GroundTy u → GroundTy (.BagType u)
+  | map {u w : Ty} : GroundTy u → GroundTy w → GroundTy (.MapType u w)
+  | adt {s : Id} {args : List Ty} : (∀ t ∈ args, GroundTy t) → GroundTy (.ADTType s args)
+  | prop : GroundTy .PropType
+  | sigma {ps : List Param} {r : Ty} : (∀ x t, Param.Param x t ∈ ps → GroundTy t) → GroundTy r →
+      GroundTy (.SigmaType ps r)
+
+/-- Parameters of ground types. -/
+def GroundPs (ps : List Param) : Prop := ∀ x t, Param.Param x t ∈ ps → GroundTy t
+
+/-- Parameters whose checks run no code in the type bindings `tys`. -/
+def TyOkPs (tys : List TypeBinding) (ps : List Param) : Prop :=
+  ∀ x t, Param.Param x t ∈ ps → TyOk tys t
+
+theorem GroundTy.tyOk {t : Ty} (h : GroundTy t) (tys : List TypeBinding) : TyOk tys t := by
+  induction h with
+  | tuple _ ih => exact .tuple ih
+  | set _ ih => exact .set ih
+  | bag _ ih => exact .bag ih
+  | map _ _ ih1 ih2 => exact .map ih1 ih2
+  | adt _ ih => exact .adt ih
+  | sigma _ _ ih1 ih2 => exact .sigma ih1 ih2
+  | int => exact .int
+  | bool => exact .bool
+  | unit => exact .unit
+  | char => exact .char
+  | real => exact .real
+  | string => exact .string
+  | bv => exact .bv
+  | fp => exact .fp
+  | rm => exact .rm
+  | prop => exact .prop
+
+theorem lookup_bind_types {tys : List TypeBinding} :
+    ∀ {ids : List Id} {args : List Ty} {x : Id},
+      lookup_type (bind_types ids args tys) x = none ∨
+        ∃ y a, a ∈ args ∧ lookup_type (bind_types ids args tys) x = some (.TypeBinding y a tys)
+  | [], _, _ => by simp [bind_types, lookup_type]
+  | _ :: _, [], _ => by simp [bind_types, lookup_type]
+  | z :: _, a :: _, x => by
+    simp only [bind_types, lookup_type]
+    split
+    · exact .inr ⟨z, a, List.mem_cons_self, rfl⟩
+    · rcases lookup_bind_types (tys := tys) with h | ⟨y, b, hb, h⟩
+      · exact .inl h
+      · exact .inr ⟨y, b, List.mem_cons_of_mem _ hb, h⟩
+
+/-- The fields of plain types of a sort, with its type parameters bound to types whose checks run
+no code, have checks that run no code. -/
+theorem PlainTy.tyOk_bind {tys : List TypeBinding} {ids : List Id} {args : List Ty}
+    (hargs : ∀ a ∈ args, TyOk tys a) {t : Ty} (h : PlainTy t) :
+    TyOk (bind_types ids args tys) t := by
+  induction h with
+  | tparam =>
+    rename_i x
+    rcases lookup_bind_types (tys := tys) (ids := ids) (args := args) (x := x) with e | ⟨y, a, ha, e⟩
+    · exact .tpNone e
+    · exact .tpSome e (hargs a ha)
+  | tuple _ ih => exact .tuple ih
+  | set _ ih => exact .set ih
+  | bag _ ih => exact .bag ih
+  | map _ _ ih1 ih2 => exact .map ih1 ih2
+  | adt _ ih => exact .adt ih
+  | sigma _ _ ih1 ih2 => exact .sigma ih1 ih2
+  | int => exact .int
+  | bool => exact .bool
+  | unit => exact .unit
+  | char => exact .char
+  | real => exact .real
+  | string => exact .string
+  | bv => exact .bv
+  | fp => exact .fp
+  | rm => exact .rm
+  | prop => exact .prop
+
 theorem PlainTys.lookup : ∀ {tys : List TypeBinding} {x y : Id} {u : Ty} {uenv : List TypeBinding},
     PlainTys tys → lookup_type tys x = some (.TypeBinding y u uenv) → PlainTy u ∧ PlainTys uenv
   | [], _, _, _, _, _, h => by simp [lookup_type] at h
@@ -90,6 +202,58 @@ theorem PlainTys.bind {env : List TypeBinding} (henv : PlainTys env) : ∀ {ids 
     simp only [bind_types]
     exact .cons (h t List.mem_cons_self) henv
       (PlainTys.bind henv fun t' ht => h t' (List.mem_cons_of_mem _ ht))
+
+theorem PlainTys.tyOk {tys : List TypeBinding} (htys : PlainTys tys) :
+    ∀ {t : Ty}, PlainTy t → TyOk tys t := by
+  induction htys with
+  | nil =>
+    intro t h
+    induction h with
+    | tparam => exact .tpNone rfl
+    | tuple _ ih => exact .tuple ih
+    | set _ ih => exact .set ih
+    | bag _ ih => exact .bag ih
+    | map _ _ ih1 ih2 => exact .map ih1 ih2
+    | adt _ ih => exact .adt ih
+    | sigma _ _ ih1 ih2 => exact .sigma ih1 ih2
+    | int => exact .int
+    | bool => exact .bool
+    | unit => exact .unit
+    | char => exact .char
+    | real => exact .real
+    | string => exact .string
+    | bv => exact .bv
+    | fp => exact .fp
+    | rm => exact .rm
+    | prop => exact .prop
+  | @cons z u uenv rest hu _ _ ihu ihr =>
+    intro t h
+    induction h with
+    | tparam =>
+      rename_i y
+      by_cases hy : y = z
+      · exact .tpSome (y := z) (by simp only [lookup_type, hy, dite_true]) (ihu hu)
+      · have e : lookup_type (.TypeBinding z u uenv :: rest) y = lookup_type rest y := by
+          simp only [lookup_type, hy, dite_false]
+        cases ihr (t := .TypeParameter y) .tparam with
+        | tpNone h => exact .tpNone (e.trans h)
+        | tpSome h h' => exact .tpSome (e.trans h) h'
+    | tuple _ ih => exact .tuple ih
+    | set _ ih => exact .set ih
+    | bag _ ih => exact .bag ih
+    | map _ _ ih1 ih2 => exact .map ih1 ih2
+    | adt _ ih => exact .adt ih
+    | sigma _ _ ih1 ih2 => exact .sigma ih1 ih2
+    | int => exact .int
+    | bool => exact .bool
+    | unit => exact .unit
+    | char => exact .char
+    | real => exact .real
+    | string => exact .string
+    | bv => exact .bv
+    | fp => exact .fp
+    | rm => exact .rm
+    | prop => exact .prop
 
 theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
     lookup_ctor cs c = .Ok k → k ∈ cs
@@ -173,15 +337,15 @@ def Corr (P P' : Program) : Question → Question → Prop
     P = Q ∧ P' = Q' ∧ env_types e' = env_types e ∧ vs = vs' ∧ ps = ps' ∧ r = r'
   | _, _ => False
 
-/-- The questions of plain types, in environments that bind plain types. -/
+/-- The questions of types whose checks run no code in the type bindings of the environment. -/
 def PQ : Question → Prop
-  | .has_type _ e _ t => PlainTy t ∧ PlainTys (env_types e)
-  | .have_types _ e _ ts => (∀ t ∈ ts, PlainTy t) ∧ PlainTys (env_types e)
-  | .params_have_types _ e _ ps => PlainPs ps ∧ PlainTys (env_types e)
-  | .all_have_type _ e _ t => PlainTy t ∧ PlainTys (env_types e)
-  | .bag_has_type _ e _ t => PlainTy t ∧ PlainTys (env_types e)
-  | .map_has_type _ e _ t u => PlainTy t ∧ PlainTy u ∧ PlainTys (env_types e)
-  | .sigma_has_type _ e _ ps r => PlainPs ps ∧ PlainTy r ∧ PlainTys (env_types e)
+  | .has_type _ e _ t => TyOk (env_types e) t
+  | .have_types _ e _ ts => ∀ t ∈ ts, TyOk (env_types e) t
+  | .params_have_types _ e _ ps => TyOkPs (env_types e) ps
+  | .all_have_type _ e _ t => TyOk (env_types e) t
+  | .bag_has_type _ e _ t => TyOk (env_types e) t
+  | .map_has_type _ e _ t u => TyOk (env_types e) t ∧ TyOk (env_types e) u
+  | .sigma_has_type _ e _ ps r => TyOkPs (env_types e) ps ∧ TyOk (env_types e) r
   | _ => False
 
 /-- The size of the values that a question is about. -/
@@ -203,37 +367,45 @@ def AgreeBelow (qa qa' : Question → Bool) (P P' : Program) (n : Nat) : Prop :=
 theorem agree_has_type (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
     (hEq : ∀ c, sort_equality P c = none) (hPl : PlainProg P) {qa qa' : Question → Bool} :
     ∀ (k : Nat) (tys : List TypeBinding) (vars vars' : List Binding) (v : Value) (t : Ty),
-    sizeOf (Env.Env tys vars) + sizeOf t < k → PlainTy t → PlainTys tys →
+    sizeOf (Env.Env tys vars) + sizeOf t < k → TyOk tys t →
     AgreeBelow qa qa' P P' (sizeOf v) →
     O.rhsWith qa (.has_type P (.Env tys vars) v t) =
       O.rhsWith qa' (.has_type P' (.Env tys vars') v t)
-  | 0, _, _, _, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | k + 1, tys, vars, vars', v, t, hk, ht, htys, hq => by
+  | 0, _, _, _, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
+  | k + 1, tys, vars, vars', v, t, hk, ht, hq => by
     have ih := agree_has_type hO hP hR hEq hPl (qa := qa) (qa' := qa') k
     cases ht with
-    | tparam =>
-      rename_i x
+    | tpNone hl =>
       simp only [Oracle.rhsWith, env_types]
       split
-      · rename_i y u uenv hl
-        rw [Oracle.rhs_has_type_eq, Oracle.rhs_has_type_eq]
-        obtain ⟨hu, huenv⟩ := htys.lookup hl
-        have hs := Oracle.tparam_sizeOf (env := Env.Env tys vars) hl
-        exact ih uenv [] [] v u (by omega) hu huenv hq
+      · rename_i hl'
+        rw [hl] at hl'
+        cases hl'
       · rfl
+    | @tpSome _ x y u uenv hl hu =>
+      simp only [Oracle.rhsWith, env_types]
+      split
+      · rename_i hl'
+        rw [hl] at hl'
+        cases hl'
+        rw [Oracle.rhs_has_type_eq, Oracle.rhs_has_type_eq]
+        have hs := Oracle.tparam_sizeOf (env := Env.Env tys vars) hl
+        exact ih uenv [] [] v u (by omega) hu hq
+      · rename_i hl'
+        rw [hl] at hl'
     | tuple hts =>
       rename_i ts
       simp only [Oracle.rhsWith]
       cases v <;> try rfl
       rename_i vs
-      exact hq _ _ ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨hts, htys⟩ (by simp only [meas, Value.TupleV.sizeOf_spec]; omega)
+      exact hq _ _ ⟨rfl, rfl, rfl, rfl, rfl⟩ hts (by simp only [meas, Value.TupleV.sizeOf_spec]; omega)
     | set hu =>
       rename_i u
       simp only [Oracle.rhsWith, env_types]
       cases v <;> try rfl
       rename_i base xs
       dsimp only
-      rw [hq (.all_have_type P (.Env tys vars) xs u) (.all_have_type P' (.Env tys vars') xs u) ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨hu, htys⟩
+      rw [hq (.all_have_type P (.Env tys vars) xs u) (.all_have_type P' (.Env tys vars') xs u) ⟨rfl, rfl, rfl, rfl, rfl⟩ hu
         (by simp only [meas, Value.SetV.sizeOf_spec]; omega)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_values_iff hO hP hR hEq]
@@ -244,7 +416,7 @@ theorem agree_has_type (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b
       cases v <;> try rfl
       rename_i base xs
       dsimp only
-      rw [hq (.bag_has_type P (.Env tys vars) xs u) (.bag_has_type P' (.Env tys vars') xs u) ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨hu, htys⟩
+      rw [hq (.bag_has_type P (.Env tys vars) xs u) (.bag_has_type P' (.Env tys vars') xs u) ⟨rfl, rfl, rfl, rfl, rfl⟩ hu
         (by simp only [meas, Value.BagV.sizeOf_spec]; omega)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_values_iff hO hP hR hEq]
@@ -255,10 +427,10 @@ theorem agree_has_type (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b
       cases v <;> try rfl
       rename_i kt vt xs d
       dsimp only
-      rw [hq (.has_type P (.Env tys vars) d w) (.has_type P' (.Env tys vars') d w) ⟨rfl, rfl, rfl, rfl, rfl⟩ ⟨hw, htys⟩
+      rw [hq (.has_type P (.Env tys vars) d w) (.has_type P' (.Env tys vars') d w) ⟨rfl, rfl, rfl, rfl, rfl⟩ hw
           (by simp only [meas, Value.MapV.sizeOf_spec]; omega),
         hq (.map_has_type P (.Env tys vars) xs u w) (.map_has_type P' (.Env tys vars') xs u w) ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-          ⟨hu, hw, htys⟩ (by simp only [meas, Value.MapV.sizeOf_spec]; omega)]
+          ⟨hu, hw⟩ (by simp only [meas, Value.MapV.sizeOf_spec]; omega)]
       rw [Bool.eq_iff_iff]
       simp only [Bool.and_eq_true, decide_eq_true_eq, distinct_values_iff hO hP hR hEq]
       exact iff_of_eq (by congr)
@@ -267,7 +439,7 @@ theorem agree_has_type (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b
       simp only [Oracle.rhsWith]
       cases v <;> try rfl
       rename_i vs
-      exact hq _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨hps, hr, htys⟩
+      exact hq _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨hps, hr⟩
         (by simp only [meas, Value.TupleV.sizeOf_spec]; omega)
     | adt hargs =>
       rename_i s0 args
@@ -292,7 +464,7 @@ theorem agree_has_type (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b
               (.Env (bind_types tparams args tys) []) vs fields)
             (.params_have_types (.Program fs' cs' ss' is' eq' ft')
               (.Env (bind_types tparams args tys) []) vs fields) ⟨rfl, rfl, rfl, rfl, rfl⟩
-            ⟨hf, htys.bind hargs⟩ (by simp only [meas, Value.ADTV.sizeOf_spec]; omega)]
+            (fun x t h => (hf x t h).tyOk_bind hargs) (by simp only [meas, Value.ADTV.sizeOf_spec]; omega)]
           rfl
         · rfl
       · rfl
@@ -317,7 +489,7 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
     obtain ⟨tys', vars'⟩ := e'
     simp only [env_types] at he
     subst he
-    exact agree_has_type hO hP hR hEq hPl _ tys' vars vars' v t (Nat.lt_succ_self _) hq.1 hq.2 hb
+    exact agree_has_type hO hP hR hEq hPl _ tys' vars vars' v t (Nat.lt_succ_self _) hq hb
   case have_types Q e vs ts =>
     cases q' <;> try exact False.elim hc
     rename_i Q' e' vs' ts'
@@ -330,9 +502,9 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
       | cons t more =>
         simp only [Oracle.rhsWith]
         rw [hb (.has_type P e v t) (.has_type P' e' v t) ⟨rfl, rfl, he, rfl, rfl⟩
-            ⟨hq.1 t List.mem_cons_self, hq.2⟩ (by simp only [meas, List.cons.sizeOf_spec]; omega),
+            (hq t List.mem_cons_self) (by simp only [meas, List.cons.sizeOf_spec]; omega),
           hb (.have_types P e rest more) (.have_types P' e' rest more) ⟨rfl, rfl, he, rfl, rfl⟩
-            ⟨fun t' h => hq.1 t' (List.mem_cons_of_mem _ h), hq.2⟩ (by simp only [meas, List.cons.sizeOf_spec]; omega)]
+            (fun t' h => hq t' (List.mem_cons_of_mem _ h)) (by simp only [meas, List.cons.sizeOf_spec]; omega)]
   case params_have_types Q e vs ps =>
     cases q' <;> try exact False.elim hc
     rename_i Q' e' vs' ps'
@@ -346,11 +518,11 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
         obtain ⟨x, t⟩ := p
         simp only [Oracle.rhsWith]
         rw [hb (.has_type P e v t) (.has_type P' e' v t) ⟨rfl, rfl, he, rfl, rfl⟩
-            ⟨hq.1 x t List.mem_cons_self, hq.2⟩ (by simp only [meas, List.cons.sizeOf_spec]; omega),
+            (hq x t List.mem_cons_self) (by simp only [meas, List.cons.sizeOf_spec]; omega),
           hb (.params_have_types P (env_bind e x v) rest more)
             (.params_have_types P' (env_bind e' x v) rest more)
             ⟨rfl, rfl, by rw [env_types_bind, env_types_bind, he], rfl, rfl⟩
-            ⟨fun y t' h => hq.1 y t' (List.mem_cons_of_mem _ h), by rw [env_types_bind]; exact hq.2⟩
+            (by simp only [PQ, env_types_bind]; exact fun y t' h => hq y t' (List.mem_cons_of_mem _ h))
             (by simp only [meas, List.cons.sizeOf_spec]; omega)]
   case all_have_type Q e vs t =>
     cases q' <;> try exact False.elim hc
@@ -360,7 +532,7 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
     | nil => rfl
     | cons v rest =>
       simp only [Oracle.rhsWith]
-      rw [hb (.has_type P e v t) (.has_type P' e' v t) ⟨rfl, rfl, he, rfl, rfl⟩ ⟨hq.1, hq.2⟩
+      rw [hb (.has_type P e v t) (.has_type P' e' v t) ⟨rfl, rfl, he, rfl, rfl⟩ hq
           (by simp only [meas, List.cons.sizeOf_spec]; omega),
         hb (.all_have_type P e rest t) (.all_have_type P' e' rest t) ⟨rfl, rfl, he, rfl, rfl⟩ hq
           (by simp only [meas, List.cons.sizeOf_spec]; omega)]
@@ -373,7 +545,7 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
     | cons x rest =>
       obtain ⟨x, n⟩ := x
       simp only [Oracle.rhsWith]
-      rw [hb (.has_type P e x t) (.has_type P' e' x t) ⟨rfl, rfl, he, rfl, rfl⟩ ⟨hq.1, hq.2⟩
+      rw [hb (.has_type P e x t) (.has_type P' e' x t) ⟨rfl, rfl, he, rfl, rfl⟩ hq
           (by simp only [meas, List.cons.sizeOf_spec, BagEntry.BagEntry.sizeOf_spec]; omega),
         hb (.bag_has_type P e rest t) (.bag_has_type P' e' rest t) ⟨rfl, rfl, he, rfl, rfl⟩ hq
           (by simp only [meas, List.cons.sizeOf_spec]; omega)]
@@ -386,9 +558,9 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
     | cons x rest =>
       obtain ⟨k, w⟩ := x
       simp only [Oracle.rhsWith]
-      rw [hb (.has_type P e k t) (.has_type P' e' k t) ⟨rfl, rfl, he, rfl, rfl⟩ ⟨hq.1, hq.2.2⟩
+      rw [hb (.has_type P e k t) (.has_type P' e' k t) ⟨rfl, rfl, he, rfl, rfl⟩ hq.1
           (by simp only [meas, List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec]; omega),
-        hb (.has_type P e w u) (.has_type P' e' w u) ⟨rfl, rfl, he, rfl, rfl⟩ ⟨hq.2.1, hq.2.2⟩
+        hb (.has_type P e w u) (.has_type P' e' w u) ⟨rfl, rfl, he, rfl, rfl⟩ hq.2
           (by simp only [meas, List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec]; omega),
         hb (.map_has_type P e rest t u) (.map_has_type P' e' rest t u)
           ⟨rfl, rfl, he, rfl, rfl, rfl⟩ hq (by simp only [meas, List.cons.sizeOf_spec]; omega)]
@@ -406,7 +578,7 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
         | nil =>
           simp only [Oracle.rhsWith]
           rw [hb (.has_type P e v r) (.has_type P' e' v r) ⟨rfl, rfl, he, rfl, rfl⟩
-            ⟨hq.2.1, hq.2.2⟩ (by simp only [meas, List.cons.sizeOf_spec]; omega)]
+            hq.2 (by simp only [meas, List.cons.sizeOf_spec]; omega)]
     | cons p more =>
       obtain ⟨x, t⟩ := p
       cases vs with
@@ -414,12 +586,11 @@ theorem agree_rhs (hO : O.SoundRest) (hP : ProgR R P P') (hR : ∀ b, R b b)
       | cons v rest =>
         simp only [Oracle.rhsWith]
         rw [hb (.has_type P e v t) (.has_type P' e' v t) ⟨rfl, rfl, he, rfl, rfl⟩
-            ⟨hq.1 x t List.mem_cons_self, hq.2.2⟩ (by simp only [meas, List.cons.sizeOf_spec]; omega),
+            (hq.1 x t List.mem_cons_self) (by simp only [meas, List.cons.sizeOf_spec]; omega),
           hb (.sigma_has_type P (env_bind e x v) rest more r)
             (.sigma_has_type P' (env_bind e' x v) rest more r)
             ⟨rfl, rfl, by rw [env_types_bind, env_types_bind, he], rfl, rfl, rfl⟩
-            ⟨fun y t' h => hq.1 y t' (List.mem_cons_of_mem _ h), hq.2.1,
-              by rw [env_types_bind]; exact hq.2.2⟩
+            (by simp only [PQ, env_types_bind]; exact ⟨fun y t' h => hq.1 y t' (List.mem_cons_of_mem _ h), hq.2⟩)
             (by simp only [meas, List.cons.sizeOf_spec]; omega)]
 
 theorem corr_self {q q' : Question} (h : Corr P P' q q') : Corr P P q q ∧ Corr P' P' q' q' := by
@@ -476,24 +647,35 @@ def TypesROn (S : Env → List Param → Prop) : Prop :=
     (O.WFC (.params_have_types P penv vs ps) ↔ O.WFC (.params_have_types P' penv' vs ps)) ∧
       O.params_have_types P' penv' vs ps = O.params_have_types P penv vs ps
 
+/-- Parameters whose checks run no code in the type bindings of the environment. -/
+def TyOkParams (penv : Env) (ps : List Param) : Prop := TyOkPs (env_types penv) ps
+
+/-- Parameters of ground types, in any environment. -/
+def GroundParams (_ : Env) (ps : List Param) : Prop := GroundPs ps
+
 /-- Parameters of plain types in an environment that binds plain types. -/
 def PlainParams (penv : Env) (ps : List Param) : Prop := PlainPs ps ∧ PlainTys (env_types penv)
 end
 
-/-- A question of plain types is determined in a program of plain sorts without equalities of
-sorts. -/
+theorem TypesROn.mono {R : Expr → Expr → Prop} {O : Oracle} {P P' : Program}
+    {S S' : Env → List Param → Prop} (h : TypesROn R O P P' S)
+    (hS : ∀ penv ps, S' penv ps → S penv ps) : TypesROn R O P P' S' :=
+  fun penv penv' vs ps hs he => h penv penv' vs ps (hS penv ps hs) he
+
+/-- A question of types whose checks run no code is determined in a program of plain sorts without
+equalities of sorts. -/
 theorem det_plain (hO : O.Sound) {Q : Program} (hPl : PlainProg Q)
     (hEq : ∀ c, sort_equality Q c = none) {q : Question} (hc : Corr Q Q q q) (hq : PQ q) :
     O.Det q (O.answer q) :=
   ((typesAt_all hO (meas q + 1)).1 Q hPl hEq q q hc hq (Nat.lt_succ_self _)).1
 
-/-- A sound oracle that answers equivalent values alike answers the types of parameters of plain
-types alike in related environments of related programs, where the sorts of the program are plain
-and have no equalities of their own: these questions are determined, and their definitions don't
-look at the values of the variables or at the bodies of the functions. -/
-theorem typesROn_plain (hO : O.Sound) (hRs : O.Respects) (hP : ProgR R P P') (hR : ∀ b, R b b)
+/-- A sound oracle that answers equivalent values alike answers the types of parameters whose
+checks run no code alike in related environments of related programs, where the sorts of the
+program are plain and have no equalities of their own: these questions are determined, and their
+definitions don't look at the values of the variables or at the bodies of the functions. -/
+theorem typesROn_tyOk (hO : O.Sound) (hRs : O.Respects) (hP : ProgR R P P') (hR : ∀ b, R b b)
     (hEq : ∀ c, sort_equality P c = none) (hPl : PlainProg P) :
-    TypesROn R O P P' PlainParams := by
+    TypesROn R O P P' TyOkParams := by
   intro penv penv' vs ps hS he
   have hc : Corr P P' (.params_have_types P penv vs ps) (.params_have_types P' penv' vs ps) :=
     ⟨rfl, rfl, he.types, rfl, rfl⟩
@@ -508,5 +690,17 @@ theorem typesROn_plain (hO : O.Sound) (hRs : O.Respects) (hP : ProgR R P P') (hR
     fun _ => hwfc hPl hEq (corr_self hc).1 hq⟩, ?_⟩
   exact (typesAt_all hO (meas (.params_have_types P penv vs ps) + 1)).2 R P P' hP hR hEq hPl _ _
     hc hq (Nat.lt_succ_self _)
+
+/-- `typesROn_tyOk` for parameters of ground types, in every environment. -/
+theorem typesROn_ground (hO : O.Sound) (hRs : O.Respects) (hP : ProgR R P P') (hR : ∀ b, R b b)
+    (hEq : ∀ c, sort_equality P c = none) (hPl : PlainProg P) :
+    TypesROn R O P P' GroundParams :=
+  (typesROn_tyOk hO hRs hP hR hEq hPl).mono fun _ _ h x t ht => (h x t ht).tyOk _
+
+/-- `typesROn_tyOk` for parameters of plain types, in environments that bind plain types. -/
+theorem typesROn_plain (hO : O.Sound) (hRs : O.Respects) (hP : ProgR R P P') (hR : ∀ b, R b b)
+    (hEq : ∀ c, sort_equality P c = none) (hPl : PlainProg P) :
+    TypesROn R O P P' PlainParams :=
+  (typesROn_tyOk hO hRs hP hR hEq hPl).mono fun _ _ h x t ht => h.2.tyOk (h.1 x t ht)
 
 end Inox.InputNorm
