@@ -3426,10 +3426,10 @@ theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × 
 /-- The function that applies the codes of the function values of the type `T`, where every integer
 stands for a function value of `T`, as Inox types it: a type without refinements over which a
 quantifier of the query quantifies (`qfTy`), with a default function value, where the functions are
-partial or the classes go by results (`Link.qt`). -/
+partial, or the classes go by results (`Link.qt`) and the function values of `T` are total. -/
 def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
-    (if R.total then L.qt else typedPart R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
+    (if R.total then L.qt && !R.loose T else typedPart R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
 /-- The type of a variable `x` that the lambda `c` captures and that `Link.capG` doesn't read as a function
@@ -3836,7 +3836,7 @@ types are ones whose values are of the classes: without function values inside, 
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
       foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
-      Inox.Lowered.tyEq 100 (erase T) T && toldTy true true R.ctors R.sorts T)
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
   then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the

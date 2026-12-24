@@ -1706,29 +1706,12 @@ structure InputRead where
   encodes the same -/
   contractArgs : List Ty → Bool := fun _ => true
 
-mutual
-/-- Whether `T` is an instance of `p`, a type without refinements. -/
-def tyMatch : Ty → Ty → Bool
-  | .TypeParameter _, _ => true
-  | .FunctionType As U, .FunctionType Bs V => tysMatch As Bs && tyMatch U V
-  | .TupleType As, .TupleType Bs => tysMatch As Bs
-  | .SetType A, .SetType B | .BagType A, .BagType B => tyMatch A B
-  | .MapType A B, .MapType A' B' => tyMatch A A' && tyMatch B B'
-  | .ADTType s As, .ADTType s' Bs => s == s' && tysMatch As Bs
-  | p, T => Inox.Lowered.tyEq 100 p T
-/-- `tyMatch` of each type. -/
-def tysMatch : List Ty → List Ty → Bool
-  | [], [] => true
-  | p :: ps, T :: Ts => tyMatch p T && tysMatch ps Ts
-  | _, _ => false
-end
-
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
 of the erasures of the types of their parameters: functions are total, and one of the types of the
 input with this erasure has parameters with refinements, outside of which its function values
 needn't terminate. Inox then types them at `T`, and not at its erasure. -/
 def InputRead.loose (R : InputRead) (T : Ty) : Bool :=
-  R.total && R.loosePats.any fun p => tyMatch p (erase T)
+  R.total && looseIn R.loosePats (erase T)
 
 theorem loose_erase {R : InputRead} {T U : Ty} (h : erase T = erase U) : R.loose T = R.loose U := by
   simp only [InputRead.loose, h]

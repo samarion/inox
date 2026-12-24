@@ -1196,6 +1196,23 @@ The integers of the function values are a parameter of the bridge (`FunCodes`):
 any coding that gives the equivalent values one integer. By default the code of
 a function value (`funCode`) is the integer of its class.
 
+### Classes by results ([`Joined/PerClass.lean`](../Inox/Joined/PerClass.lean))
+
+An input with total functions (`--assume-checked`) that compares functions that take functions needs
+coarser classes: `certifyTotal` puts function values that have related results at related arguments in one
+class (`PerT`). At the types without refinements that the relation speaks of, the function values of the
+semantics are those related to themselves (`ResTold`).
+
+A function value of a type with refined parameters needn't terminate outside of the refinements, and its code
+is at the type without them. So whether functions are total is said for each type (`FnSpec.tot`):
+
+- `ByResults.looses` lists the types without refinements of the function values that needn't terminate, which
+  are those of the input (`InputRead.loosePats`). Two such values are the same where neither has a result, or
+  both have related ones.
+- The semantics tells the values of the types that are made of none of these (`tightTy`, `perS_tight`).
+- At one of these types with first-order parameters and results, every function value is related to itself, as
+  evaluation gives one result at most (`perS_looseFo`).
+
 ### The oracle of the semantics ([`Intended.lean`](../Inox/Intended.lean))
 
 The theorems hold of any oracle with `Oracle.Sound`, `Oracle.Respects` and

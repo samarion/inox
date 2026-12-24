@@ -444,7 +444,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
     | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re then
-        (@linkedWhy ⟨false, []⟩ 0 encoded checked r Re).map fun _ =>
+        (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r Re).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none
@@ -519,7 +519,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
   -- function values compare by their own classes, not by their results
-  let _ : ByResults := ⟨false, []⟩
+  let _ : ByResults := ⟨false, [], []⟩
   withCalls R r ((Link.choose certificate checked R r).withQueryInsts R) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
@@ -566,13 +566,21 @@ def fullsOf (on : Bool) (certificate : Logos.Sexp) : List Ty :=
   | .ok R => fullTys on R
   | .error _ => []
 
+/-- Where functions are total, the types of functions of the input of the certificate whose function values
+needn't terminate (`InputRead.loosePats`): the classes that go by results need them. -/
+def loosesOf (on : Bool) (certificate : Logos.Sexp) : List Ty :=
+  if !on then [] else match readInput certificate with
+  | .ok R => R.loosePats
+  | .error _ => []
+
 /-- `inputSolutionWhy` with the classes that go by results or not, as `on` says, where all the integers
 are codes of the function values of the types of `fullsOf`, or of none: the link may be of an input
 with other datatypes than that of the certificate. -/
 def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
   let Ts := fullsOf on certificate
-  inputSolutionWhy (_inst := ⟨on, Ts⟩) certificate <|>
-    if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, []⟩) certificate
+  let Ls := loosesOf on certificate
+  inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate <|>
+    if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, [], Ls⟩) certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
 so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). The types of

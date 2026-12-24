@@ -806,7 +806,6 @@ theorem perTy_field {s c : Id} {tps Fs : List Ty} (hp : perTy P (.ADTType s tps)
   · exact (perTy_rk_adt hp hf hF F hm).1
   · exact perTy_of_fo F (foTys_mem (ctorTys_foTys hF hf) F hm)
 
-omit [ByResults] in
 theorem perL_values {Ts : List Ty} (h : ∀ T ∈ Ts, ∃ v, PerS O P T v v) :
     ∃ xs, PerL (fnSpec O P) Ts xs xs := by
   induction Ts with
@@ -875,7 +874,6 @@ theorem perL_around {S : FnSpec O P} {A : Ty} {Us : List Ty} : ∀ {Ts : List Ty
     exact ⟨x :: x1, v, x2, y :: y1, w, y2, rfl, rfl, by simp [h1], by simp [h2], h3, h4, h5⟩
   | [], [], _, h | [], _ :: _, [], h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by simp [PerL] at h
 
-omit [ByResults] in
 /-- An environment of values that are related to themselves is related to itself. -/
 theorem tenvp_self {Γ : List (Id × Ty)} {vs : List Binding} (h : ∀ x T a, ibVarTy Γ x = some T →
     lookup_var vs x = .Ok a → erase T = T ∧ perTy P T = true ∧ PerS O P T a a) :

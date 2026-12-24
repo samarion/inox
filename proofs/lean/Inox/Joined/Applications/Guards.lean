@@ -841,8 +841,13 @@ theorem qfn_code {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
   have hfp : FunPlain O R T u := ⟨harr, htc.1⟩
   have hht : ∀ E, O.has_type R.program (.Env [] E) u (erase T) = true := fun E => by
     split at hty
-    · have on := PerLink.quant (O := O) (R := R) hty
-      exact ((PerLink.res (L := L) on).told _ (he ▸ (PerLink.app (O := O) (L := L) on _ _ hgT).1)
+    · next ht =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hty
+      have on := PerLink.quant (O := O) (R := R) hty.1
+      have h1 := (PerLink.app (O := O) (L := L) on _ _ hgT).1.resolve_right fun h => by
+        have h := looseFo_loose (he ▸ h)
+        simp [InputRead.loose, ht, h] at hty
+      exact ((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ he ▸ h1)
         E u).2 htc
     · next hP => exact has_type_of_funPlain hO hTW (by simpa using hP) hty hfp E
   obtain ⟨ps, b, e, rfl⟩ := funPlain_closure hfp
@@ -991,7 +996,8 @@ theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermStep
   obtain ⟨k0, hk, -⟩ := Option.map_eq_some_iff.mp h'
   simp only [Bool.and_eq_true] at hc
   have hfn := fnOnto_link (L := L) hO hTW hCd
-  exact guardUp_free hO hTW (fun on => (PerLink.res (L := L) on).told) (PerLink.quant (O := O) (R := R)) hTQ codesT_plain hfn (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial)
+  exact guardUp_free hO hTW (fun on => (PerLink.res (L := L) on).told) (PerLink.quant (O := O) (R := R))
+    (PerLink.looses (O := O) (R := R) (L := L)) hTQ codesT_plain hfn (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial)
         (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj) hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
     hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_val hc)
     (fun _ h => h) h

@@ -257,7 +257,7 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
         let acc := acceptTable certificate
-        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate, loosesOf byResults certificate⟩
         match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1

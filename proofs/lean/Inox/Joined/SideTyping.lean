@@ -72,9 +72,9 @@ def hasVal [ByResults] (R : InputRead) (c e : Expr) : Bool :=
 
 /-- The variables of `e` have values of one class each, and `e` has the same results in environments
 of values of one class (`sameB`), as where the classes go by results. -/
-def sideSame (R : InputRead) (e : Expr) : Bool :=
+def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
-    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy true true R.ctors R.sorts T
+    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
     | none => false) &&
   lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (sideCtx R e) e
 
@@ -461,12 +461,12 @@ def sideTotal [ByResults] (R : InputRead) (c e : Expr) (Ts : List Ty) (U : Ty) :
     | _ => false)
 
 /-- Where the classes go by results, a function value that they speak of has a value at every such
-argument, where functions are total. -/
+argument, where the functions of the type are total. -/
 theorem val_total [ByResults] (on : ByResults.on) {P : Program} (htot : TotalFns P) {Ts : List Ty}
-    {U : Ty} {v : Value} (hv : CVal O P (.FunctionType Ts U) v) {ys : List Value} (hy : CVals O P Ts ys) :
+    {U : Ty} (hl : ByResults.looseT (.FunctionType Ts U) = false) {v : Value} (hv : CVal O P (.FunctionType Ts U) v) {ys : List Value} (hy : CVals O P Ts ys) :
     ∃ a, Has O P v ys a := by
   have h := perT_fn (hv.2 on)
-  obtain ⟨n, r, hr⟩ := (h.2.2 ys ys (hy.2 on)).1 htot
+  obtain ⟨n, r, hr⟩ := (h.2.2 ys ys (hy.2 on)).1 ⟨htot, hl⟩
   exact ⟨r, n, hr⟩
 
 /-- A function value of `sideTotal` has a value at arguments of the types of its parameters, where
