@@ -38,7 +38,8 @@ quantifiers and assumed propositions meet the conditions of truth) or about the 
 
 * `RespR`: the oracle compares related values in the read-back program as the values in `P`;
 * `ExtR`: it decides their extensional comparisons alike;
-* `TypesR`: it answers the types of parameters alike in related environments;
+* `TypesQ`: it answers the types of the parameters of the quantifiers alike in related
+  environments (`TypesR` gives it for all parameters);
 * and, where the functions are partial only, a stuck instance of a quantifier stays stuck
   (`hstuck`; `readBack_truth_total` is the case of total functions, without it).
 -/
@@ -129,13 +130,13 @@ include hN hX hP in
 In related environments, a quantifier whose body meets the conditions of its truth has the truth of
 its read-back form, and every quantifier that of itself, in the read-back program; and likewise
 for assumed propositions. -/
-theorem asmR_readBack (hO : O.Sound) (hT : TypesR (RB N c O P) O P (PB N c P))
+theorem asmR_readBack (hO : O.Sound) (hT : TypesQ (RB N c O P) O P (PB N c P) (QB N c O P))
     (hstuck : partialFns P = true → ∀ A, AsmR (RB N c O P) A (AB N c O P) (QB N c O P) (QaB N c O P) →
       ∀ ps b b', QB N c O P ps b b' → ∀ fuel e e', REnv (RB N c O P) e e' →
         fevalA A noGraph O P fuel e b = .Stuck →
           ∃ m, fevalA (AB N c O P) noGraph O (PB N c P) m e' b' = .Stuck) :
     AsmR (RB N c O P) (asmC noGraph O P) (AB N c O P) (QB N c O P) (QaB N c O P) := by
-  refine asmR_asmC hO rb_refl hT (partialFns_normP _) ?_ ?_ (hsim_rb hN hX hP) hstuck
+  refine asmR_asmC hO rb_refl (partialFns_normP _) hT ?_ ?_ (hsim_rb hN hX hP) hstuck
   · rintro ps b b' (e | ⟨h1, -, rfl⟩) x
     · rw [e]
     · have := fv_readBack N c x (.Forall ps b) (by simpa only [BagTysOk] using h1)
@@ -148,10 +149,10 @@ include hN hX hP in
 /-- **A proposition reads back with its truth, quantifiers included.** Where a proposition meets
 the conditions of its truth, the bodies of the program meet the conditions, and the oracle
 answers about related values in the read-back program as about the values (`RespR`, `ExtR`,
-`TypesR`), wherever the proposition holds or fails in an environment, its read-back form does the
+`TypesQ`), wherever the proposition holds or fails in an environment, its read-back form does the
 same in each related environment, in the read-back program, with the truth of quantifiers on both
 sides. -/
-theorem readBack_truth_rel (hO : O.Sound) (hT : TypesR (RB N c O P) O P (PB N c P))
+theorem readBack_truth_rel (hO : O.Sound) (hT : TypesQ (RB N c O P) O P (PB N c P) (QB N c O P))
     (hstuck : partialFns P = true → ∀ A, AsmR (RB N c O P) A (AB N c O P) (QB N c O P) (QaB N c O P) →
       ∀ ps b b', QB N c O P ps b b' → ∀ fuel e e', REnv (RB N c O P) e e' →
         fevalA A noGraph O P fuel e b = .Stuck →
@@ -165,7 +166,7 @@ theorem readBack_truth_rel (hO : O.Sound) (hT : TypesR (RB N c O P) O P (PB N c 
 
 include hN hX hP in
 /-- `readBack_truth_rel` where the functions are total, so that no instance is skipped. -/
-theorem readBack_truth_total (hO : O.Sound) (hT : TypesR (RB N c O P) O P (PB N c P))
+theorem readBack_truth_total (hO : O.Sound) (hT : TypesQ (RB N c O P) O P (PB N c P) (QB N c O P))
     (hpf : partialFns P = false)
     {e : Expr} (h : TruthOk4 (AB N c O P) O P (PB N c P) N c e) (he : BagTysOk N c e)
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P) env env')
