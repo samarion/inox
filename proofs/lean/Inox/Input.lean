@@ -1714,8 +1714,8 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
       pure (f, ← args.mapM index, ← ts.mapM (fun T => E.of closed (substTy σ T)),
         ← E.of closed (substTy σ t)))
   -- the arguments of the functions that are compared, of the types of `ArgTy` wherever the input
-  -- has such functions
-  let args : List (List Kind × Bool) := if !cmp then [] else
+  -- has such functions; none where functions aren't compared by their values
+  let args : List (List Kind × Bool) := if !cmp || !R.extEq then [] else
     let at_ (C : Scope) (l : List (List Ty)) := l.filterMap fun ts => (ts.mapM (E.of C)).map fun ks =>
       (ks, argTyCheck N S C.types (.TupleType ts) (.tuple ks))
     at_ closed (R.lams ++ argsIn (R.vars.map (·.2) ++ R.quants.map (·.1) ++
