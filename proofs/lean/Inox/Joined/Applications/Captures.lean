@@ -239,6 +239,60 @@ noncomputable def decodeK (K : CMap) (C : Codes) (Cd : Vals) (CT : DCodes) (k : 
   if h : ∃ u v', Has K.kinds Cd k u ∧ VK K C k u v' CT ∧ canonD v' = canonD v then h.choose
   else .UnitV
 
+section CodeEq
+variable {K : CMap} {C C' : Codes} {CT : DCodes} {R R' : LK → Value → Value → Prop}
+
+mutual
+/-- `Own.AnyR` reads the codes only, not the representatives. -/
+theorem anyR_codeEq (hC : C.code = C'.code) (h : ∀ k v v', R k v v' → R' k v v') :
+    ∀ {v v' : Value}, Own.AnyR K C R v v' → Own.AnyR K C' R' v v'
+  | _, _, .prim h' => .prim h'
+  | _, _, .adt h' hs => .adt h' (anyRs_codeEq hC h hs)
+  | _, _, .tuple hs => .tuple (anyRs_codeEq hC h hs)
+  | _, _, .code h' hb => .code (show C'.code _ = _ by rw [← hC]; exact h') hb
+  | _, _, .prop p p' e e' => .prop p p' e e'
+  | _, _, .kind hk h' => .kind hk (h _ _ _ h')
+theorem anyRs_codeEq (hC : C.code = C'.code) (h : ∀ k v v', R k v v' → R' k v v') :
+    ∀ {vs vs' : List Value}, Own.AnyRs K C R vs vs' → Own.AnyRs K C' R' vs vs'
+  | _, _, .nil => .nil
+  | _, _, .cons h' hs => .cons (anyR_codeEq hC h h') (anyRs_codeEq hC h hs)
+end
+
+theorem codesAt_codeEq (hC : C.code = C'.code) (h : Id) : (codesAt CT h C).code = (codesAt CT h C').code := by
+  simp only [codesAt, hC]
+
+theorem codeR_codeEq {D D' : Codes} (hC : D.code = D'.code) {v v' : Value} :
+    Own.CodeR D v v' → Own.CodeR D' v v'
+  | .mk hj hb => .mk (show D'.code _ = _ by rw [← hC]; exact hj) hb
+
+theorem vkF_codeEq (hC : C.code = C'.code) (h : ∀ k v v', R k v v' → R' k v v') {k : LK} {v v' : Value}
+    (hv : Own.VKF K C CT R k v v') : Own.VKF K C' CT R' k v v' := by
+  cases k
+  case any => exact anyR_codeEq hC h hv
+  case data => exact Own.dataR_mono h hv
+  case tuple => cases v <;> cases v' <;> first | exact hv.elim | exact Own.rels_mono h hv
+  case tupd => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, Own.rels_mono h hv.2⟩
+  case mset => cases v <;> cases v' <;> first | exact hv.elim | exact pm_mono (h _) hv
+  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact lookRel_mono (h _) (h _) hv
+  case code g => exact codeR_codeEq (codesAt_codeEq hC g) hv
+  case fn g n =>
+    obtain ⟨j, ps, h1, h2⟩ := hv
+    exact ⟨j, ps, codeR_codeEq (codesAt_codeEq hC g) h1, h2⟩
+  all_goals exact hv
+
+theorem vkn_codeEq (hC : C.code = C'.code) :
+    ∀ (n : Nat) {k : LK} {v v' : Value}, Own.VKn K C CT n k v v' → Own.VKn K C' CT n k v v'
+  | 0, _, _, _, h => h
+  | n + 1, _, _, _, h => vkF_codeEq hC (fun _ _ _ => vkn_codeEq hC n) h
+
+/-- **What values are lowered to without their representatives reads the codes only.** -/
+theorem ownVK_codeEq (hC : C.code = C'.code) {k : LK} {v v' : Value} (h : Own.VK K C k v v' CT) :
+    Own.VK K C' k v v' CT := by
+  obtain ⟨n, h⟩ := Own.vk_iff_vkw.mp h
+  exact Own.vk_iff_vkw.mpr ⟨n, vkn_codeEq hC n h⟩
+
+end CodeEq
+
 /-- The value that a value `v` of the kind `tdK d k` is lowered to at the kind `k`: the components of
 the construction of a datatype of tuples, as a tuple. -/
 def untdK : Option Id → LK → Value → Value

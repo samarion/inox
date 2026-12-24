@@ -683,19 +683,57 @@ theorem foTys_plain {ss : List ADTSort} {E : List Id} : ∀ {Ts : List Ty}, capP
 termination_by Ts => sizeOf Ts
 end
 
-/-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type,
-not of function values (`Link.capG`), or one of function values whose dispatcher takes their codes. -/
+/-- The values of the type `T` hold no value of a quotient: their sorts, at their instances, and those of
+the fields of their constructors, have no equality of their own (`ownSort`, for a type). -/
+def ownTy (P : Program) (T : Ty) : Bool :=
+  let W := closeInsts P ((Inox.Quotient.sorts P).length + 1) (instsIn T)
+  ownTyB W T && W.all (ownInst P W)
+
+mutual
+/-- The types of the variables that a lambda may capture next to quotients whose values are not lowered
+to themselves: those of `capScalar`, sets of these, maps of these to such types, tuples of such types,
+and datatypes of the sorts `S` of their instances in `A` at the type arguments of these. -/
+def capColl (S : List Id) (A : Insts) : Ty → Bool
+  | .TupleType Ts => capColls S A Ts
+  | .SetType E => capScalar E
+  | .MapType B U => capScalar B && capColl S A U
+  | .ADTType s Us => S.contains (A.name s Us) && A.sort (A.name s Us) == s && tysEqB Us (A.targs (A.name s Us))
+  | T => capScalar T
+/-- `capColl` of each type. -/
+def capColls (S : List Id) (A : Insts) : List Ty → Bool
+  | [] => true
+  | T :: Ts => capColl S A T && capColls S A Ts
+end
+
+/-- A type of `capColl`, at the plain sorts of the link (`Link.plainSorts`), whose values the query passes as values of their kinds (`Link.argP`), without
+values of quotients (`ownTy`), of a type that is compared and whose values Inox types as values of
+type-checked closures (`totalTy`). -/
+def Link.capCollQ (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  L.argP R T && capColl (L.plainSorts R) (L.ins R) T && ownTy R.program (erase T) &&
+    Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase T) &&
+    totalTy (pCs R.program) (pSs R.program) (erase T)
+
+/-- A value that a lambda of the link may capture next to quotients, other than a function value: a
+primitive value or a tuple of these (`primTup`), or a value without function values of a type that is
+compared. -/
+def CapV (O : Oracle) (P : Program) (w : Value) : Prop :=
+  primTup w = true ∨ (∃ T, Inox.Quotient.HasE O P T w ∧
+    Inox.Quotient.cmpT (Inox.Quotient.cmpSorts P) false T = true) ∧ FoV w
+
+/-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type or
+of `Link.capCollQ`, not of function values (`Link.capG`), or one of function values whose dispatcher
+takes their codes. -/
 def Link.capQ (L : Link) (R : InputRead) (c x : Id) : Bool :=
   match L.capG R c x with
-  | none => capPlain (L.ltTy c x)
+  | none => capPlain (L.ltTy c x) || L.capCollQ R (L.ltTy c x)
   | some g => (L.fnT.lookup g).isNone
 
 theorem capQ_spec {L : Link} {R : InputRead} {c x : Id} (h : L.capQ R c x = true) :
-    L.capG R c x = none ∧ capPlain (L.ltTy c x) = true ∨
+    L.capG R c x = none ∧ (capPlain (L.ltTy c x) = true ∨ L.capCollQ R (L.ltTy c x) = true) ∨
       ∃ g, L.capG R c x = some g ∧ L.fnT.lookup g = none := by
   unfold Link.capQ at h
   split at h
-  · next hg => exact .inl ⟨hg, h⟩
+  · next hg => exact .inl ⟨hg, by simpa only [Bool.or_eq_true] using h⟩
   · next g hg => exact .inr ⟨g, hg, Option.isNone_iff_eq_none.mp h⟩
 
 /-- The variables that the lambda `c` of the link captures are of `Link.capQ`. -/
@@ -793,6 +831,23 @@ theorem dec_plain [ByResults] {O : Oracle} {cd : Ty → Value → Int} {L : Link
   refine capLow_inj hp hH0 hw0 ?_
   rw [← (has_plain hp hH0).2.2.1, ← h1, hc', h2]
   exact (has_plain hp hw0).2.2.1
+
+/-- The values of an `ownTy` type are their own representatives. -/
+theorem repV_ownTy {rep : Id → List Ty → List Value → List Value} {O : Oracle} {P : Program}
+    (hrep : ∀ c tps vs, sort_equality P c = none → rep c tps vs = vs) {T : Ty} (hT : ownTy P T = true)
+    {v : Value} (h : Inox.Quotient.HasE O P T v) : RepV rep v v := by
+  simp only [ownTy, Bool.and_eq_true, List.all_eq_true] at hT
+  exact repV_of_hasE hrep hT.2 h hT.1
+
+/-- **A value of an `ownTy` type is lowered as it is with the codes of `codesT`**, whatever the
+representatives of `C`, where these are those of the values of sorts without an equality. -/
+theorem vk_codesT_of_own [ByResults] {O : Oracle} {P : Program} {cd : Ty → Value → Int} {K : CMap} {C : Codes}
+    {CT : DCodes} (hrep : ∀ c tps vs, sort_equality P c = none → C.rep c tps vs = vs)
+    (hC : C.code = (codesT O P cd).code) {T : Ty} (hT : ownTy P T = true) {w : Value} (hE : Inox.Quotient.HasE O P T w)
+    {k : LK} {v : Value} (h : VK K C k w v CT) : VK K (codesT O P cd) k w v CT := by
+  obtain ⟨w', hr, ho⟩ := vk_rep.mp h
+  obtain rfl := repV_det hr (repV_ownTy hrep hT hE)
+  exact (vk_own codesT_plain).mpr (ownVK_codeEq hC ho)
 
 /-- The lambdas that the link names by codes are variables of the query (`Link.lc`), or functions of
 the query that the certificate lifts them to (`Link.lf`), without lets around them. Those of `Link.lc`
