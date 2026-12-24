@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Input
+module
+
+public import Inox.Input
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Propositions of the input
@@ -104,18 +109,20 @@ def tyOfE (cs : List Constructor) (fns : List (Id × Ty)) : Nat → List (Id × 
 
 /-- `e` with the connectives, conditionals, equalities and assumptions over propositions read as
 propositional ones (`Inox.Input.isProp`), where the calls of the functions of `props` are
-propositions. With `ext`, where the solver compares functions by their values, its equalities of
-values of types that contain functions are also read as `ExtEquals`, its memberships of such
-values in sets as `ExtElementOfSet` and its inclusions of sets of such values as `ExtSubsetOf`,
-which are propositions too. Without `ext`, an expression without calls of functions of `props`
-is read as it is. -/
+propositions, as are the variables of `vars`, which lets around `e` bind to propositions. With
+`ext`, where the solver compares functions by their values, its equalities of values of types that
+contain functions are also read as `ExtEquals`, its memberships of such values in sets as
+`ExtElementOfSet` and its inclusions of sets of such values as `ExtSubsetOf`, which are
+propositions too. Without `ext`, an expression without calls of functions of `props` and without
+lets of propositions is read as it is. -/
 def propify (ext : Bool) (cs : List Constructor) (fns : List (Id × Ty)) (props : List Id) :
-    Nat → List (Id × Ty) → Expr → Expr
-  | 0, _, e => e
-  | n + 1, Γ, e =>
-    let go := propify ext cs fns props n Γ
-    let under (ps : List Param) :=
-      propify ext cs fns props n (ps.map (fun | .Param x T => (x, T)) ++ Γ)
+    Nat → List (Id × Ty) → Expr → (vars : List Id := []) → Expr
+  | 0, _, e, _ => e
+  | n + 1, Γ, e, vars =>
+    let go := fun a => propify ext cs fns props n Γ a vars
+    let under (ps : List Param) : Expr → Expr :=
+      fun b => propify ext cs fns props n (ps.map (fun | .Param x T => (x, T)) ++ Γ) b
+        (vars.filter fun x => !(param_ids ps).contains x)
     let fnTy : Expr → Bool := fun a => ext && match tyOfE cs fns 100 Γ a with
       | some T => hasFn cs 100 [] T
       | none => false
@@ -123,17 +130,17 @@ def propify (ext : Bool) (cs : List Constructor) (fns : List (Id × Ty)) (props 
     | .Equals a b =>
       let a' := go a
       let b' := go b
-      if Inox.Input.isProp a' props || Inox.Input.isProp b' props then .PropEquals a' b'
+      if Inox.Input.isProp a' props vars || Inox.Input.isProp b' props vars then .PropEquals a' b'
       else if fnTy a || fnTy b then .ExtEquals a' b'
       else .Equals a' b'
     | .ElementOfSet a s => if fnTy a then .ExtElementOfSet (go a) (go s) else .ElementOfSet (go a) (go s)
     | .SubsetOf a b => if fnTy a || fnTy b then .ExtSubsetOf (go a) (go b) else .SubsetOf (go a) (go b)
-    | .Not a => Inox.Input.mkNot (go a) props
-    | .And es => Inox.Input.mkAnd (es.attach.map fun ⟨x, _⟩ => go x) props
-    | .Or es => Inox.Input.mkOr (es.attach.map fun ⟨x, _⟩ => go x) props
-    | .Implies a b => Inox.Input.mkImplies (go a) (go b) props
-    | .IfExpr c a b => Inox.Input.mkIte (go c) (go a) (go b) props
-    | .Assume p b => Inox.Input.mkAssume (go p) (go b) props
+    | .Not a => Inox.Input.mkNot (go a) props vars
+    | .And es => Inox.Input.mkAnd (es.attach.map fun ⟨x, _⟩ => go x) props vars
+    | .Or es => Inox.Input.mkOr (es.attach.map fun ⟨x, _⟩ => go x) props vars
+    | .Implies a b => Inox.Input.mkImplies (go a) (go b) props vars
+    | .IfExpr c a b => Inox.Input.mkIte (go c) (go a) (go b) props vars
+    | .Assume p b => Inox.Input.mkAssume (go p) (go b) props vars
     | .PropNot a => .PropNot (go a)
     | .PropAnd es => .PropAnd (es.attach.map fun ⟨x, _⟩ => go x)
     | .PropOr es => .PropOr (es.attach.map fun ⟨x, _⟩ => go x)
@@ -145,7 +152,9 @@ def propify (ext : Bool) (cs : List Constructor) (fns : List (Id × Ty)) (props 
       let Γ' := match tyOfE cs fns 100 Γ a with
         | some T => (x, T) :: Γ
         | none => Γ
-      .Let x (go a) (propify ext cs fns props n Γ' b)
+      let a' := go a
+      .Let x a' (propify ext cs fns props n Γ' b
+        (Inox.Input.isProp.letVars x (Inox.Input.isProp a' props vars) vars))
     | .Forall ps b => .Forall ps (under ps b)
     | .Lambda ps b => .Lambda ps (under ps b)
     | .Application f args => .Application (go f) (args.attach.map fun ⟨x, _⟩ => go x)
