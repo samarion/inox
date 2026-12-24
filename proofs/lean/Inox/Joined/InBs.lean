@@ -176,11 +176,22 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
+theorem quantP_inBs : quantP R r (L.withInBs bs) = quantP R r L := by
+  have h : quantBody R r (L.withInBs bs) = quantBody R r L := by
+    funext tps Γ e b'
+    unfold quantBody
+    simp only [sig_inBs]
+    rfl
+  funext e e'
+  unfold quantP
+  simp only [h, sig_inBs, ctx_inBs, linkProgram_inBs, qdOf_inBs, lowM_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, sig_inBs, ctx_inBs,
+  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantP_inBs, sig_inBs, ctx_inBs,
     linkProgram_inBs]
   rfl
 

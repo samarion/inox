@@ -588,7 +588,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       let tps := ps'.map Inox.Joined.pparam
       let Γ' := Inox.Joined.shadow Γ (param_ids ps')
       s!"forall: pick={ps.map (Inox.Joined.pickOk M S.wraps S.instOf ω' tps)} " ++
-        s!"true={Inox.Joined.trueCheck S (!S.total) M ω' tps 1000 Γ' e b'} " ++
+        s!"true={Inox.Joined.trueCheck S (!S.total) (fun _ _ _ => false) M ω' tps 1000 Γ' e b'} " ++
         s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps S.instOf ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
   -- the parts of `lcCheck` and `lamCheck` that fail, for each lambda of the link

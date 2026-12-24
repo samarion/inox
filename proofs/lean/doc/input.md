@@ -2301,6 +2301,13 @@ conclusion is.
   function whose body is one, is lowered, where it holds, to a quantifier over
   several parameters, whose values are those of the quantifiers of the
   constraint and of its conclusions (`trueCheck`, `true_sound`).
+- **Bodies with extensional equalities.** The body of such a quantifier may be a
+  proposition with equalities of function values. It is lowered as the propositions
+  of the constraints are, by the integers of the sides of its equalities, where the
+  parameters of the quantifier of the query are none of its variables
+  (`quantBody`, `quantP`). The parameters may also be function values that every
+  integer stands for (`dataParams`, `dataProp_sound`). Evaluation doesn't get stuck
+  on a proposition, so no instance is skipped where functions are partial.
 - **Disjunctions.** A disjunction that holds is lowered to a disjunction where
   its disjuncts before the last are lowered to those at their positions, and
   the last, which holds where they are false, as constraints that hold are
