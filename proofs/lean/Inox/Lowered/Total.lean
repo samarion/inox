@@ -330,7 +330,7 @@ theorem goes_ok {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P
     | Stuck => exact .inr rfl
     | OutOfFuel => exact absurd hb h'
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 1000000 in
 mutual
 
 /-- Where `a` gets stuck, so does an expression that always evaluates it. -/
@@ -360,6 +360,8 @@ theorem strict_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Soun
          first
          | (rw [fevalA]; simp only [h1])
          | (rw [fevalA]; simp only [feval_boolA, h1])
+         | (rw [fevalA]; simp only [feval_stringA, h1])
+         | (rw [fevalA]; simp only [feval_intA, h1])
          | (rw [fevalA, feval_andA]; simp only [feval_boolA, h1])
          | (rw [fevalA, feval_orA]; simp only [feval_boolA, h1]))
       | (have h1 := ihL _ h
@@ -383,6 +385,7 @@ theorem strict_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Soun
            | (rw [fevalA]; simp only [h1])
            | (rw [fevalA]; simp only [feval_boolA, h1])
            | (rw [fevalA]; simp only [feval_setA, h1])
+           | (rw [fevalA]; simp only [feval_stringA, h1])
          · first
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
               · have h1 := ih _ h2
@@ -392,6 +395,10 @@ theorem strict_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Soun
               · have h1 := ih _ h2
                 rw [fevalA]; cases v <;> simp only [feval_setA, hv, h1]; done
               · rw [fevalA]; simp only [feval_setA, hv])
+           | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+              · have h1 := ih _ h2
+                rw [fevalA]; cases v <;> simp only [feval_stringA, hv, h1]; done
+              · rw [fevalA]; simp only [feval_stringA, hv])
            | (obtain ⟨v, hv, hk⟩ := tot h
               have h1 := ih _ h2
               first

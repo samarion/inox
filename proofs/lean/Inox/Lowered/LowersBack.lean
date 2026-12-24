@@ -1392,7 +1392,7 @@ theorem feval_orGuardLet_oof {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : P
   · cases hb0
   · next hw => exact absurd hw hsel
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 1000000 in
 mutual
 
 /-- Where `a` runs out of fuel, an expression that always evaluates it has no value. -/
@@ -1423,6 +1423,8 @@ theorem strict_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound)
          first
          | (rw [fevalA]; simp [h1]; done)
          | (rw [fevalA]; simp [feval_boolA, h1]; done)
+         | (rw [fevalA]; simp [feval_stringA, h1]; done)
+         | (rw [fevalA]; simp [feval_intA, h1]; done)
          | (rw [fevalA, feval_andA]; simp [feval_boolA, h1])
          | (rw [fevalA, feval_orA]; simp [feval_boolA, h1]))
       | (have hL := ihL _ h
@@ -1446,6 +1448,7 @@ theorem strict_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound)
            | (rw [fevalA]; simp [h1]; done)
            | (rw [fevalA]; simp [feval_boolA, h1])
            | (rw [fevalA]; simp [feval_setA, h1])
+           | (rw [fevalA]; simp [feval_stringA, h1])
          · first
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
               · rcases ih _ h2 with h1 | h1 <;> (rw [fevalA]; simp [hv, h1]; done)
@@ -1454,6 +1457,10 @@ theorem strict_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound)
               · rcases ih _ h2 with h1 | h1 <;>
                   (rw [fevalA]; cases v <;> simp [feval_setA, hv, h1]; done)
               · rw [fevalA]; simp [feval_setA, hv])
+           | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+              · rcases ih _ h2 with h1 | h1 <;>
+                  (rw [fevalA]; cases v <;> simp [feval_stringA, hv, h1]; done)
+              · rw [fevalA]; simp [feval_stringA, hv])
            | (obtain ⟨v, hv, hk⟩ := tot h
               rcases ih _ h2 with h1 | h1 <;>
               first

@@ -4417,17 +4417,20 @@ def strictB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)
   | n + 1, Γ, a, e => exprEq 1000 a e ||
     match e with
     | .Not b | .UMinus b | .ADTSelector b _ | .IsConstructor b _ | .TupleSelect b _
-    | .Implies b _ | .Let _ b _ => strictB ni n Γ a b
+    | .Implies b _ | .Let _ b _ | .BVNot b | .BVUnsignedToSigned b | .BVSignedToUnsigned b
+    | .BVNarrowingCast b _ | .BVWideningCast b _ | .BVToInt b | .IntToBV _ _ b | .StringLength b
+    | .SubString b _ _ | .MapUpdated b _ _ => strictB ni n Γ a b
     | .Plus b c | .Minus b c | .Times b c | .Division b c | .Remainder b c | .Modulo b c
     | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c
     | .SetAdd b c | .ElementOfSet b c | .SubsetOf b c | .SetUnion b c | .SetIntersection b c
-    | .SetDifference b c | .MapApply b c =>
+    | .SetDifference b c | .MapApply b c | .BVAnd b c | .BVOr b c | .BVXor b c | .BVShiftLeft b c
+    | .BVAShiftRight b c | .BVLShiftRight b c | .StringConcat b c =>
       strictB ni n Γ a b || ((totalB 1000 Γ b .any || nofB ni 1000 b) && strictB ni n Γ a c)
     | .Assume p b => strictB ni n Γ a p || (totalB 1000 Γ p .bool && strictB ni n Γ a b)
     | .IfExpr c b d =>
       strictB ni n Γ a c || (totalB 1000 Γ c .bool && strictB ni n Γ a b && strictB ni n Γ a d)
     | .And (b :: _) | .Or (b :: _) => strictB ni n Γ a b
-    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es | .FiniteSet es _ => strictL ni n Γ a es
+    | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es | .ADT _ _ es | .Tuple es | .FiniteSet es _ => strictL ni n Γ a es
     | .Application f es => strictL ni n Γ a (f :: es)
     | _ => false
 
