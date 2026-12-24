@@ -432,26 +432,32 @@ def callsCheck (S : CSig) (defs : List (Id × List Id × List Id × Expr × Expr
     | _ => false
 
 /-- Whether the body after the encoders of each function of the signature is what the
-encoder makes of its body in the input. -/
+encoder makes of its body in the input, at type arguments for those of `ats`. -/
 def bodiesCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × List Id × Expr × Expr))
-    (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope)) : Bool :=
+    (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope))
+    (ats : List (Id × List Ty × List Kind × Kind) := S.funsAt) : Bool :=
   (S.funs.all fun (f, is, ks, k) =>
     match defs.lookup f, entryAt scopes f is with
     | some (_, params, body, body'), some C =>
       encodesCheck N S C.types (kindOf E S C) (S.total.contains (f, is)) (params.zip ks) body body' k
         (S.flat.contains (f, is))
     | _, _ => false) &&
-  S.funsAt.all fun (f, tps, ks, k) =>
+  ats.all fun (f, tps, ks, k) =>
     match defs.lookup f, entryOf scopesAt f tps with
     | some (_, params, body, body'), some C =>
       encodesCheck N S C.types (kindOf E S C) (S.sig.totalAt f tps) (params.zip ks) body body' k false
     | _, _ => false
 
-/-- Whether the bodies of the functions of the signature are encoded (`bodiesCheck`), and the functions that
-predicates may call are checked (`callsCheck`). -/
+/-- Whether an entry at type arguments has a scope, in which its body is checked. The entries without one are of
+functions with type parameters, whose bodies are checked at the elements of these (`Inox.BagInput.AtsOk`). -/
+def scopedAt (scopesAt : List (Id × List Ty × Scope)) (e : Id × List Ty × List Kind × Kind) : Bool :=
+  (entryOf scopesAt e.1 e.2.1).isSome
+
+/-- Whether the bodies of the functions of the signature are encoded (`bodiesCheck`), at type arguments where these
+have a scope, and the functions that predicates may call are checked (`callsCheck`). -/
 def defsCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × List Id × Expr × Expr))
     (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope)) : Bool :=
-  bodiesCheck N S E defs scopes scopesAt && callsCheck S defs
+  bodiesCheck N S E defs scopes scopesAt (S.funsAt.filter (scopedAt scopesAt)) && callsCheck S defs
 
 /-- Whether a predicate of a refined type on values that hold bags, which may mention the variables before
 it (the components before it of a dependent tuple), is encoded for the signature `S`, whose functions have
@@ -1797,14 +1803,24 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     (elems.zipIdx.filter fun | (.TypeParameter a, _) => passTPs.contains a | _ => false).map (·.2)
   let S := { S with nonFo := nonFo, elems := S.elems.zipIdx.map fun ((e : Kind × Bool × Bool), i) =>
     if nonFo.contains i then (e.1, e.2.1, false) else e }
+  -- the functions with type parameters at type arguments that aren't elements, such as types of functions,
+  -- where the coverage has them at their type parameters (`Read.withGenerics`): their bodies are checked at these,
+  -- and their entries are those of any instance (`Inox.BagInput.atOk`)
+  let genericOf (e g : Entry) : Bool := g.atElems && g.fn.name == e.fn.name &&
+    tysEq g.tps (e.fn.tparams.map .TypeParameter)
+  let isInst (e : Entry) : Bool := !e.atElems && !e.fn.tparams.isEmpty && entries.any (genericOf e)
+  let instances := entries.filter isInst
+  let entries := entries.filter (!isInst ·)
   -- the signature of the functions `es`
   let sigOf (es : List Entry) (flat : List (Id × List Nat)) (total : List (Id × List Ty)) : CSig :=
     let isTotal (e : Entry) := total.any fun t => t.1 == e.fn.name && tysEq t.2 e.tps
     { S with total := if !conv then [] else unints.map (fun u => (u.1, u.2.1)) ++
                (es.filter fun e => e.atElems && isTotal e).map fun e => (e.fn.name, e.is)
-             totalAt := total.filter fun t => es.any fun e => !e.atElems && e.fn.name == t.1 && tysEq t.2 e.tps
+             totalAt := (total.filter fun t => es.any fun e => !e.atElems && e.fn.name == t.1 && tysEq t.2 e.tps) ++
+               (instances.filter fun e => es.any fun g => genericOf e g && isTotal g).map fun e => (e.fn.name, e.tps)
              funs := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.kinds, e.kind)
-             funsAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.kinds, e.kind)
+             funsAt := (es.filter (!·.atElems) ++ instances.filter fun e => es.any (genericOf e)).map
+               fun e => (e.fn.name, e.tps, e.kinds, e.kind)
              -- the uninterpreted functions aren't flat: their interpretations may have bags
              flat := flat }
   -- those whose encoded bodies are what the encoder makes of them, given the others, and
@@ -2022,7 +2038,7 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
         ∀ tys tps, ResElems C.sig.sig.quant T0 is (O.resolve_all tys tps) →
           (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
             ∀ i T, Tf i T → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
-    (∀ f tps ks k, C.sig.sig.funsAt f tps = some (ks, k) →
+    (∀ f tps ks k, C.sig.sig.funsAt f tps = some (ks, k) → (entryOf C.scopesAt f tps).isSome = true →
       ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
         FunIn f tparams params body' P ∧
         Encodes C.names C.sig.sig Tf (C.sig.sig.totalAt f tps) (fun x => (params.zip ks).lookup x) body
@@ -2043,7 +2059,7 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
     split at hall
     · next tparams params body body' c hd hc => exact ⟨tparams, params, body, body', c, hd, hc, hall⟩
     · cases hall
-  refine ⟨fun f is ks k hf => ?_, fun f tps ks k hf => ?_, ?_⟩
+  refine ⟨fun f is ks k hf => ?_, fun f tps ks k hf hsc => ?_, ?_⟩
   rotate_left 2
   · have hc : ∀ f ps body, C.sig.sig.calls f = some (ps, body) →
         Inox.CallPred.CallExpr C.sig.sig.calls ps body ∧ FunIn f [] ps body Ps ∧
@@ -2074,7 +2090,7 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
     obtain ⟨h1, h2, h3⟩ := hdefs f is ks k tparams params body body' c hf hd he
     exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, fun tys tps hr =>
       ⟨(h3 _ tys tps hr).1, fun i T hT hq => (h3 _ tys tps hr).2 i T hT (.inl ⟨rfl, hq⟩)⟩⟩
-  · have hall := List.all_eq_true.1 hD.1.2 _ (entryOf_mem hf)
+  · have hall := List.all_eq_true.1 hD.1.2 _ (List.mem_filter.2 ⟨entryOf_mem hf, hsc⟩)
     dsimp only at hall
     split at hall
     · next tparams params body body' c hd he =>
@@ -2082,18 +2098,23 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
       exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
     · cases hall
 
-/-- The functions of a coverage are what the theorems assume of them. -/
-theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+/-- Whether the coverage checks the bodies of its functions at type arguments there (`scopedAt`). -/
+def Coverage.scoped (C : Coverage) : Bool := C.sig.funsAt.all (scopedAt C.scopesAt)
+
+/-- The functions of a coverage are what the theorems assume of them, where it checks their bodies at their
+type arguments. -/
+theorem Coverage.funs {C : Coverage} (hC : C.Ok) (hs : C.scoped = true) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig :=
   have hp := Coverage.funs_parts hC h.defs
-  ⟨hp.1, fun f is ks k hf => .inl (h.2.1 f is ks k hf), hp.2.1, hp.2.2⟩
+  ⟨hp.1, fun f is ks k hf => .inl (h.2.1 f is ks k hf),
+    fun f tps ks k hf => hp.2.1 f tps ks k hf (List.all_eq_true.1 hs _ (entryOf_mem hf)), hp.2.2⟩
 
 /-- Where the constraints of the input that are covered all evaluate to `true` in the program
 `Ps` of the input, so do their encoded terms in the encoded program `P`: `P` defines the
 datatype of the encoder as the encoder does, both programs have the constructors that are
 read and each function that is read, with its body in the input for `Ps` and its body after
 the encoders for `P` (`hF`), and the values of the free variables relate (`hΓ`). -/
-theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
+theorem Coverage.encoded {C : Coverage} (hC : C.Ok) (hs : C.scoped = true) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     (hB : Base O Ps P C.names R E T0 C.sig.sig inv bi eq b1 b2)
     (hF : C.FunsIn O Ps P T0) (hW : OneWay O Ps P C.names R E T0 C.sig.sig)
@@ -2105,13 +2126,13 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
     ∀ p ∈ C.covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true := by
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
-  obtain ⟨m, hm⟩ := encodes_truth_at hB (sigOk_sound hC.1) (C.funs hC hF) hW
-    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF)) hpe hsk
+  obtain ⟨m, hm⟩ := encodes_truth_at hB (sigOk_sound hC.1) (C.funs hC hs hF) hW
+    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hs hF)) hpe hsk
     (truthCheck_sound _ (Nat.lt_succ_self _) (hC.2.2.1 p hp)) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/
-theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
+theorem covers_encoded (certificate : Sexp) (hs : (covers certificate).scoped = true) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     (hB : Base O Ps P (covers certificate).names R E T0 (covers certificate).sig.sig
       inv bi eq b1 b2)
@@ -2128,6 +2149,6 @@ theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
     (hsol : ∀ p ∈ (covers certificate).covered,
       ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
     ∀ p ∈ (covers certificate).covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true :=
-  Coverage.encoded (covers_ok certificate) hB hF hW hpe hsk hT hΓ hsol
+  Coverage.encoded (covers_ok certificate) hs hB hF hW hpe hsk hT hΓ hsol
 
 end Inox.Input

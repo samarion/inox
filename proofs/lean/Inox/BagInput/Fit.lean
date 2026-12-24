@@ -871,7 +871,7 @@ def unintGenOk (C : Coverage) (f : Id) (xs : List Id) (e : Id × List Nat × Lis
 
 /-- Whether the signature of the coverage takes the functions with type parameters at other types. -/
 def polyOk (C : Coverage) : Bool :=
-  elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone) &&
+  elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone || polyTotal C e.1) &&
     C.sig.flat.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.total.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.funs.all (fun e => (polyOf C e.1).isSome ||
@@ -883,6 +883,27 @@ def polyOk (C : Coverage) : Bool :=
     C.sig.ctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     C.sig.pctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     fixedAll C C.sig.paramKind && C.defs.all (polyFnOk C) && elemsOk C.plain
+
+/-- Whether the entry `e` of the coverage at type arguments, such as types of functions, is the one of a function
+with type parameters that its entry at the elements of these gives there (`polyAt`, `atOk_sound`), of kinds
+that no instance of a function changes. The entries of the bodies of functions with type parameters at type
+arguments that mention these have other kinds at their instances. -/
+def atOk (C : Coverage) (e : Id × List Ty × List Kind × Kind) : Bool :=
+  match polyOf C e.1 with
+  | some xs => match tparamElems C xs with
+    | some js => match C.sig.sig.funs e.1 js with
+      | some (ks, k) => e.2.1.length == xs.length &&
+          (polyPlain C e.1 || !freeTPs e.2.1 && tysEq (erase_all e.2.1) e.2.1 &&
+            ((erase_all e.2.1).all (okTyC C) || polyPassed C e.1 && e.2.1.all (noBag C.names))) &&
+          (match instKindsC C xs (erase_all e.2.1) (k :: ks) with
+            | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
+            | none => false) && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)
+      | none => false
+    | none => false
+  | none => false
+
+/-- Whether the entries of the coverage at type arguments are those that `polyAt` gives (`atOk`). -/
+def atsOk (C : Coverage) : Bool := C.sig.funsAt.isEmpty || polyOk C && C.sig.funsAt.all (atOk C)
 
 /-- The types `us` are of `okTy`. -/
 noncomputable def okArgs (C : Coverage) (us : List Ty) : Bool := us.all (okTy C)
@@ -948,6 +969,12 @@ noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List 
       polyPassed C f && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)) then
     polyEntry C f (erase_all tps)
   else none
+
+/-- The entries of the coverage at type arguments are those that `polyAt` gives there, of kinds that no
+instance of a function changes (`atsOk_sound`). -/
+def AtsOk (C : Coverage) : Prop :=
+  ∀ f tps ks k, (f, tps, ks, k) ∈ C.sig.funsAt → C.sig.sig.funs f [] = none ∧ polyAt C f tps = some (ks, k) ∧
+    fixedAll C k = true ∧ ∀ k' ∈ ks, fixedAll C k' = true
 
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
 types, where quantifiers may range over those of other type parameters, functions without type

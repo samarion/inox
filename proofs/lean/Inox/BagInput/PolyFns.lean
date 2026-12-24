@@ -1129,8 +1129,8 @@ include h
 theorem polyOk_fit : elemsFit C = true := by
   simp only [polyOk, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.1
 
-theorem polyOk_totalAt : ∀ e ∈ C.sig.totalAt, polyOf C e.1 = none := by
-  simp only [polyOk, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at h
+theorem polyOk_totalAt : ∀ e ∈ C.sig.totalAt, polyOf C e.1 = none ∨ polyTotal C e.1 = true := by
+  simp only [polyOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Option.isNone_iff_eq_none] at h
   exact h.1.1.1.1.1.1.1.1.1.2
 
 theorem polyOk_flat {f : Id} {is : List Nat} (hf : C.sig.sig.flat f is = true) :
@@ -1568,6 +1568,54 @@ theorem polyEntry_eq {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind} {k
       some (ks.map (instSub C xs us).kind, (instSub C xs us).kind k) else none := by
   simp only [polyEntry, hf, hP.elems, hP.funs, Option.map_some]
 
+/-- An entry at type arguments of `atOk` is that of `polyAt`. -/
+theorem atOk_sound (hpo : polyOk C = true) {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind}
+    (h : atOk C (f, tps, ks, k) = true) : C.sig.sig.funs f [] = none ∧ polyAt C f tps = some (ks, k) ∧
+      fixedAll C k = true ∧ ∀ k' ∈ ks, fixedAll C k' = true := by
+  have hel := polyOk_elems hpo
+  unfold atOk at h
+  dsimp only at h
+  split at h <;> [skip; cases h]
+  rename_i xs hf
+  split at h <;> [skip; cases h]
+  rename_i js hjs
+  split at h <;> [skip; cases h]
+  rename_i ks0 k0 hfs
+  rcases polyOk_gen hel hpo hf with hn | ⟨js', ks1, k1, c, ps, body, body', hP⟩
+  · rw [hn] at hfs; cases hfs
+  · cases hjs.symm.trans hP.elems
+    cases hfs.symm.trans hP.funs
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+    obtain ⟨⟨⟨⟨hlen, hpl⟩, hi⟩, hk⟩, hks⟩ := h
+    split at hi <;> [skip; cases hi]
+    rename_i l hl
+    have e := instKindsC_sound hel xs _ _ _ hl
+    rw [kindsEq_eq hi] at e
+    simp only [KSub.kinds, List.cons.injEq] at e
+    rw [KSub.kinds_eq] at e
+    refine ⟨?_, ?_, hk, hks⟩
+    · cases h0 : C.sig.sig.funs f [] with
+      | none => rfl
+      | some x =>
+        obtain ⟨hl0, -⟩ := hP.others [] x.1 x.2 h0
+        exact absurd (List.length_eq_zero_iff.1 hl0.symm) (polyOf_some hf).1
+    · have hc : (polyPlain C f || (!freeTPs tps && okArgs C (erase_all tps) && tysEq (erase_all tps) tps) ||
+          polyPassed C f && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)) = true := by
+        have ho : (erase_all tps).all (okTyC C) = okArgs C (erase_all tps) := by
+          simp only [okArgs, funext (okTyC_eq (C := C))]
+        rw [ho] at hpl
+        revert hpl
+        cases polyPlain C f <;> cases freeTPs tps <;> cases tysEq (erase_all tps) tps <;>
+          cases okArgs C (erase_all tps) <;> cases polyPassed C f <;> cases tps.all (noBag C.names) <;> decide
+      rw [polyAt, hpo, Bool.true_and, if_pos hc, polyEntry_eq hP hf, if_pos (by rw [length_erase_all]; exact hlen),
+        e.1, e.2]
+
+theorem atsOk_sound (h : atsOk C = true) : AtsOk C := fun f tps ks k hm => by
+  simp only [atsOk, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at h
+  rcases h with h | ⟨hpo, h⟩
+  · rw [h] at hm; cases hm
+  · exact atOk_sound hpo (h _ hm)
+
 theorem polyEntry_none {f : Id} (hf : polyOf C f = none) (us : List Ty) : polyEntry C f us = none := by
   simp only [polyEntry, hf]
 
@@ -1952,7 +2000,7 @@ theorem passArgs {g : Id} {ys : List Id} {js' : List Nat} {ks_g : List Kind} {k_
 /-- **The substitution of an instance fits `sigOfN C`**: at types `us` that make types of `okTy` of the
 elements of the entry of `f` at the elements of its type parameters, the substitution of kinds that
 `us` make, from the types of those elements to the elements that `us` make of them. -/
-theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa : C.sig.funsAt = [])
+theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa : AtsOk C)
     {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind} {k : Kind} {c : Scope} {ps : List Id}
     {body body' : Expr} (hP : PolyEntry C f xs js ks k c ps body body') (hf : polyOf C f = some xs)
     {us : List Ty} (hsub : ∀ i T, TeOf c.types i T → SubOk C f xs us i) :
@@ -2212,11 +2260,17 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
       exact this.symm
   case funsAt =>
     intro g tps ks' k' h
-    have hna : C.sig.sig.funsAt g tps = none := by simp [CSig.sig, hfa, entryOf]
     change (C.sig.sig.funs g []).or (C.sig.sig.funsAt g tps) = _ at h
     show (C.sig.sig.funs g []).or (C.sig.sig.funsAt g tps) = _
-    rw [hna, Option.or_none] at h ⊢
-    rw [h]
+    cases hna : C.sig.sig.funsAt g tps with
+    | some x =>
+      obtain ⟨h0, -, hk, hks⟩ := hfa g tps x.1 x.2 (entryOf_mem hna)
+      rw [hna, h0, Option.none_or] at h
+      cases h
+      rw [h0, Option.none_or, kinds_fixed hxs us hks, fixedK_kind xs us _ (fixedAll_sound hk hxs)]
+    | none =>
+    rw [hna, Option.or_none] at h
+    rw [Option.or_none, h]
     cases hpg : polyOf C g with
     | none =>
       obtain ⟨-, hk, hks⟩ := polyOk_plain hpo h hpg
@@ -2238,7 +2292,7 @@ theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).fu
   rfl
 
 /-- `sigOf C` keeps the signature of the coverage. -/
-theorem sigOf_extends (hfa : C.sig.funsAt = []) :
+theorem sigOf_extends (hfa : AtsOk C) :
     C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
       (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
       (sigOf C).lamTys (sigOf C).elemTys where
@@ -2260,7 +2314,9 @@ theorem sigOf_extends (hfa : C.sig.funsAt = []) :
       rw [sig_quant_ge hi] at h
       cases h
     rw [sigOf_quant_lt hi, h]
-  funsAt f tps x h := by simp [CSig.sig, hfa, entryOf] at h
+  funsAt f tps x h := by
+    show ((C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps)).or (polyAt C f tps) = _
+    rw [(hfa f tps x.1 x.2 (entryOf_mem h)).1, h, Option.none_or, Option.some_or]
   totalAt f tps h := by simp only [sigOf, h, Bool.or_true, Bool.true_or]
   funs f is x h := by rw [sigOf_funs, h, Option.some_or]
   total f is h := by rw [sigOf_total, h, Bool.true_or, Bool.true_or]
@@ -2269,7 +2325,7 @@ theorem sigOf_extends (hfa : C.sig.funsAt = []) :
   lam _ _ _ _ := trivial
   tys _ _ := trivial
 
-theorem sigOfN_extends (hfa : C.sig.funsAt = []) :
+theorem sigOfN_extends (hfa : AtsOk C) :
     C.sig.sig.Extends (sigOf C).elemKind (fun f tps => (C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps))
       (fun f tps => C.sig.sig.total f [] || C.sig.sig.totalAt f tps) (sigOf C).quant
       (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
@@ -2277,7 +2333,7 @@ theorem sigOfN_extends (hfa : C.sig.funsAt = []) :
   bag := (sigOf_extends hfa).bag
   quant := (sigOf_extends hfa).quant
   quantQ := (sigOf_extends hfa).quantQ
-  funsAt f tps x h := by simp [CSig.sig, hfa, entryOf] at h
+  funsAt f tps x h := by rw [(hfa f tps x.1 x.2 (entryOf_mem h)).1, h, Option.none_or]
   totalAt f tps h := by simp only [h, Bool.or_true]
   funs := (sigOf_extends hfa).funs
   total := (sigOf_extends hfa).total
@@ -2309,7 +2365,7 @@ theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigO
   lam _ _ _ _ := trivial
   tys _ h := h
 
-theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
+theorem sigOf_grows (hfa : AtsOk C) : C.sig.sig.Grows (sigOf C) :=
   ⟨_, _, _, _, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
 
 /-- `ArgTy` in a signature with the same kinds of elements, the same elements that quantifiers range over and
@@ -2382,7 +2438,7 @@ theorem mem_resolve_all {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) {t 
 /-- **The body of an instance**: at types `us` that make types of `okTy` of the elements of its body,
 the body of a function with type parameters is encoded at `sigOf C` with the kinds that `instSub` makes
 of its entry at the elements of its type parameters. -/
-theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : C.sig.funsAt = [])
+theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : AtsOk C)
     {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind} {k : Kind} {c : Scope} {ps : List Id}
     {body body' : Expr} (hP : PolyEntry C f xs js ks k c ps body body') (hf : polyOf C f = some xs)
     {us : List Ty} (hsub : ∀ i T, TeOf c.types i T → SubOk C f xs us i) :
@@ -2586,7 +2642,7 @@ theorem subOk_of (hel : elemsOk C.plain = true) {f : Id} {xs : List Id} {js : Li
 
 /-- `polyInst_enc` at types `us` of `okTy`, or without the datatype of the encoder for a function of
 `polyPassed`, and the types of the elements resolve to those of the elements of the instance. -/
-theorem polyInst {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hpo : polyOk C = true) (hfa : C.sig.funsAt = [])
+theorem polyInst {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hpo : polyOk C = true) (hfa : AtsOk C)
     {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind} {k : Kind} {c : Scope} {ps : List Id}
     {body body' : Expr} (hP : PolyEntry C f xs js ks k c ps body body') (hf : polyOf C f = some xs)
     {Ps P : Program} {T0 : Nat → Ty} (hFs : C.FunsDefs O Ps P T0)
@@ -2645,7 +2701,7 @@ end
 the types of the elements up to refinements, and exactly these at the elements that quantifiers range
 over, the types of the elements of the instance resolve to theirs up to refinements, and exactly to
 these at the elements that quantifiers range over (`polyQOk`). -/
-theorem polyFuns_funs {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt = [])
+theorem polyFuns_funs {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : AtsOk C)
     {Ps P : Program} {T0 : Nat → Ty} (hFs : C.FunsDefs O Ps P T0) {f : Id} {is : List Nat} {ks' : List Kind}
     {k' : Kind} (h : polyFuns C f is = some (ks', k')) :
     ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
@@ -2726,7 +2782,7 @@ theorem polyPlain_sound {f : Id} {xs : List Id} {js : List Nat} {ks : List Kind}
   exact h
 
 /-- The functions of `polyAt` are what `Funs` asks of the functions at type arguments of `sigOf C`. -/
-theorem polyAt_funs {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt = [])
+theorem polyAt_funs {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : AtsOk C)
     {Ps P : Program} {T0 : Nat → Ty} (hFs : C.FunsDefs O Ps P T0) {f : Id} {tps : List Ty} {ks' : List Kind}
     {k' : Kind} (h : polyAt C f tps = some (ks', k')) :
     ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
@@ -2771,13 +2827,17 @@ theorem polyAt_funs {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt
               exact absurd (List.length_eq_zero_iff.1 hl0.symm) (polyOf_some hf).1
             · obtain ⟨⟨a, b⟩, h'⟩ := Option.isSome_iff_exists.1 h'
               rw [polyOk_unint hpo h'] at hf; cases hf
-        have h2 : C.sig.sig.totalAt f tps = false := by
-          simp only [CSig.sig, List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and]
-          intro e he hef
+        have h2 : C.sig.sig.totalAt f tps = true → polyTotal C f = true := by
+          simp only [CSig.sig, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+          rintro ⟨e, he, hef, -⟩
           have := polyOk_totalAt hpo e he
-          rw [hef, hf] at this; cases this
+          rw [hef, hf] at this
+          exact this.resolve_left (by simp)
         show (C.sig.sig.total f [] || C.sig.sig.totalAt f tps || ((polyAt C f tps).isSome && polyTotal C f)) = _
-        rw [h1, h2, hpa, Option.isSome_some, Bool.true_and, Bool.false_or, Bool.false_or, polyTotal_eq hP hf]
+        rw [← polyTotal_eq hP hf, h1, hpa, Option.isSome_some, Bool.true_and, Bool.false_or]
+        cases ht : C.sig.sig.totalAt f tps
+        · rw [Bool.false_or]
+        · rw [h2 ht, Bool.true_or]
       refine ⟨_, xs, ps, body, body', i1, i2, by rw [ht]; exact he, fun tys j T hT => ?_⟩
       rcases hpl with (hpl | ⟨⟨hfr, hoa⟩, hte⟩) | ⟨⟨⟨hpp, hfr⟩, hte⟩, hnb⟩
       · obtain ⟨i, hi, rfl⟩ := hT

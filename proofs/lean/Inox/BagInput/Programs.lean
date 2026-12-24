@@ -541,7 +541,8 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
     | some (tparams, params, body, body'), some c =>
       funIn R0 f tparams params body && funIn Re f tparams params body' &&
         Inox.Local.tysGround tps && c.types.all fun (i, T) => resolvesTo (tparams.zip tps) T (T0 i)
-    | _, _ => false
+    | _, none => true
+    | none, _ => false
 
 /-- A key that is bound to a value at `f` is bound to `true` at `g` where it isn't bound to `false`. -/
 theorem lookup_true_of {f : Nat → Ty} {g : Nat → Bool} {a : Id} {V : Ty} : ∀ {xs : List Id} {is : List Nat},

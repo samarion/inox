@@ -859,7 +859,7 @@ theorem truth_evs {Q : Program} {xs : List Id} {vs ws : List Value} {bs ws' : Li
 functions that quantifiers range over correspond (`OneWay`). -/
 theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
     {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
-    (hu : C.sig.unint = [])
+    (hu : C.sig.unint = []) (hsc : C.scoped = true)
     (hW : OneWay O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
       (elemTy C.elems) C.sig.sig)
     (hV : VarsFwd O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
@@ -873,11 +873,11 @@ theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hvars⟩, hqs⟩ := h
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc (Sig.Extends.refl _) hB
-    (sigOk_sound hok.1) (Coverage.funs hok hFs).2.2.2 (hT _) hW hV hcs _ _ _ vs bs hvars
+    (sigOk_sound hok.1) (Coverage.funs hok hsc hFs).2.2.2 (hT _) hW hV hcs _ _ _ vs bs hvars
     (by rw [typedVars_fst]; exact hbind) (by rw [typedVars_snd, ← bindsOf_eq hbind]; exact hty)
   rw [typedVars_fst] at hbw hbind'
   simp only [typedVars_snd] at htys
-  have henc := Coverage.encoded hok hB hFs hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') (hT _) hrel
+  have henc := Coverage.encoded hok hsc hB hFs hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') (hT _) hrel
     (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
   refine ⟨vs', ?_, bs', hbind', ?_⟩
   · rw [bindsOf_eq hbind']
@@ -901,8 +901,8 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   obtain ⟨hok, h⟩ := coverageOf_sound hC
   rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
   simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨hfns, hvf⟩, hun⟩, h⟩ := h
-  refine solution_of hO hTW hok h (.of_eq hi) hun ?_ (varsFwd_nil hvf) (vs := vs) ?_
+  obtain ⟨⟨⟨⟨hfns, hvf⟩, hun⟩, hsc⟩, h⟩ := h
+  refine solution_of hO hTW hok h (.of_eq hi) hun hsc ?_ (varsFwd_nil hvf) (vs := vs) ?_
   · exact fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
   · obtain ⟨hty, hq⟩ := hs
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩

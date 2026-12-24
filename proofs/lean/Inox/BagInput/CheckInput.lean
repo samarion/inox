@@ -324,12 +324,12 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
     obtain ⟨hok, h⟩ := coverageOf_sound hC
     rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
     simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨-, -⟩, hun⟩, h⟩ := h
+    obtain ⟨⟨⟨⟨-, -⟩, hun⟩, hsc⟩, h⟩ := h
     obtain ⟨hFs0, hT, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi)
     have hFs : C.FunsIn O R0.program ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program
         (elemTy C.elems) :=
       ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hun, entryAt] at hl, hFs0.2⟩
-    exact contractsHold_of_keep (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hFs) hR hTW
+    exact contractsHold_of_keep (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hsc hFs) hR hTW
       (hT _) (rb := none) (fun _ h => by cases h) hC0
       (by simpa only [funext (keepContract_interps C R0 Re (encodedInterps certificate R0 Re) none)] using hcc)
   · cases hcc

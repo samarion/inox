@@ -241,7 +241,7 @@ theorem hasE_of_typed : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat
     · unfold resolveT; exact .prop (.inl ⟨_, rfl⟩)
     · unfold resolveT; exact .prop (.inr ⟨_, _, rfl⟩)
     · cases h
-  | FunctionType | PiType =>
+  | FunctionType | «PiType» =>
     dsimp only at h
     split at h
     · simp only [Bool.and_eq_true] at h

@@ -172,7 +172,7 @@ section
 variable {O : Oracle} {C : Coverage} {Ps P : Program} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
   (hB : Base O Ps P C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) (hok : C.Ok)
-  (hfa : C.sig.funsAt = []) (hF : Funs O Ps P C.names (elemsAt C) (sigOf C))
+  (hfa : AtsOk C) (hF : Funs O Ps P C.names (elemsAt C) (sigOf C))
   (hW : OneWay O Ps P C.names R E (elemsAt C) (sigOf C))
   (hpe : partialFns P = partialFns Ps) (hsk : partialFns P = true → C.sig.skips = true)
   (hR : O.Respects) (hTW : O.Answered)
