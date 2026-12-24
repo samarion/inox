@@ -542,6 +542,23 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
 
 end
 
+/-- No type of functions is of `ArgTy`, where the elements that quantifiers range over have none. -/
+theorem argTy_not_fn {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bool}
+    (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    (h : ArgTy S N Te (.FunctionType ts u) (.fn ks k)) : False := by
+  have : foKind A (.fn ks k) = true := by
+    generalize hk : Kind.fn ks k = kf at h
+    cases h with
+    | elem _ hq' hb =>
+      rcases hb with rfl | rfl
+      · cases hk
+      · exact hq _ hq'
+    | pure h1 _ _ =>
+      simp only [erase] at h1
+      cases h1 with
+      | prim h => cases h
+  simp [foKind] at this
+
 /-- A type of `FnsTy` of a kind of functions is one of functions, where the elements that quantifiers range over
 have none. -/
 theorem FnsTyAt.fn_inv {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
@@ -552,19 +569,7 @@ theorem FnsTyAt.fn_inv {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty
       FnsTyAt S N Te ok G D false (.TupleType ts) (.tuple ks) ∧ FnsTy S N Te ok G D u k := by
   cases h with
   | fn hg hc hts hu => exact ⟨hg, hc, hts, hu⟩
-  | base h _ =>
-    have : foKind A (.fn ks k) = true := by
-      generalize hk : Kind.fn ks k = kf at h
-      cases h with
-      | elem _ hq' hb =>
-        rcases hb with rfl | rfl
-        · cases hk
-        · exact hq _ hq'
-      | pure h1 _ _ =>
-        simp only [erase] at h1
-        cases h1 with
-        | prim h => cases h
-    simp [foKind] at this
+  | base h _ => exact (argTy_not_fn hq h).elim
 
 /-- The elements of the stages of `elems` are the same where `value_eq` says so, whatever the answers. -/
 theorem elems_same {κ : Nat → Kind}

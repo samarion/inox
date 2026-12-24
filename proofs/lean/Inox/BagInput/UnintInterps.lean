@@ -233,7 +233,7 @@ are of types without these, or `resultsRefCheck` holds. -/
 def unintCallOk (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) (f : Id) (T' : Ty) : Bool :=
   match unintTyOf R0 f with
   | some T =>
-    isArrow T && isArrow T' && declared_type R0.sorts (erase T) && tidyFree T &&
+    isArrow T && isArrow T' && declared_type R0.sorts (erase T) && tidyFree (keptAt C.names C.sig.sig) T &&
       (match pkind C [] (erase T) with
         | some k => interpTyCheck C F R0 Re [] T T' k &&
           (!Re.total || argTyOk Re.ctors Re.sorts (resTyOf T') || (match T' with
@@ -246,7 +246,8 @@ def unintCallOk (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : Input
 `bagBaseCheck`, and types without refinements of `foPosTyCheck`, with the sorts `F`, and their
 encodings. -/
 def resultBaseCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (T T' : Ty) (k : Kind) : Bool :=
-  bagBaseCheck C T T' k || tyEq (erase T) T && tyEq T' (encTy C.names T) && foPosTyCheck C F C.elems T k
+  bagBaseCheck C T T' k || tyEq (erase T) T && tyEq T' (encTy C.names T) && foPosTyCheck C F C.elems T k &&
+    tidyFree (keptAt C.names C.sig.sig) T
 
 /-- The encoded input doesn't declare the functions that drop the keys of multiplicity 0 from the encodings of bags
 as uninterpreted functions: the checker interprets them, and their typing is not asked of the interpretations. -/
@@ -289,7 +290,7 @@ def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re :
 /-- What `unintCallOk` says of the type of an uninterpreted function. -/
 theorem unintCallOk_spec {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead} {f : Id} {T' : Ty}
     (h : unintCallOk C F R0 Re f T' = true) : ∃ T, unintTyOf R0 f = some T ∧ isArrow T = true ∧ isArrow T' = true ∧
-      declared_type R0.sorts (erase T) = true ∧ tidyFree T = true ∧
+      declared_type R0.sorts (erase T) = true ∧ tidyFree (keptAt C.names C.sig.sig) T = true ∧
       interpTyCheck C F R0 Re [] T T' (Encoded.kindOf (K_of C) (erase T)) = true ∧
       (Re.total = true → argTyOk Re.ctors Re.sorts (resTyOf T') = true ∨
         (∃ ts u, T' = .FunctionType ts u ∧ ∀ t ∈ ts, argTyOk Re.ctors Re.sorts t = true) ∨
@@ -571,7 +572,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C))
     (hTe : typesBelow C C.elems = true) {T T' : Ty} {k : Kind} (hA : isArrow T = true) (hA' : isArrow T' = true)
-    (hee : erase T' = encTy C.names (erase T)) (htf : tidyFree T = true) (hck : resultsRefCheck C F R0 Re T T' k = true)
+    (hee : erase T' = encTy C.names (erase T)) (htf : tidyFree (keptAt C.names (sigOf C)) T = true) (hck : resultsRefCheck C F R0 Re T T' k = true)
     {ps : List Param} {b : Expr} {f' : Value}
     (hr : RelA (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) (erase T) k (.ClosureV ps b (.Env [] [])) f')
@@ -591,7 +592,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have ht0 : (sigOf C).totalFns = true := by
     have h := hsc
     simp only [varSigCheck, Bool.and_eq_true] at h
-    exact h.1.1
+    exact h.1.1.1
   simp only [resultsRefCheck, Bool.and_eq_true, Bool.not_eq_true'] at hck
   obtain ⟨⟨hasm, hta⟩, hck⟩ := hck
   split at hck
@@ -664,7 +665,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       ⟨ofTy_of_tcv (P := R0.program) (T := erase t) (by rw [erase_erase]; exact hx), by rw [erase_erase]; exact hx⟩)
   have hres := hs xs hxs0 m' r e1
   obtain ⟨ws, hw, hwe⟩ := relE_tuple hv
-  have htu : tidyFree (resTyOf T) = true := by
+  have htu : tidyFree (keptAt C.names (sigOf C)) (resTyOf T) = true := by
     cases T <;> simp only [isArrow, Bool.false_eq_true] at hA <;> simpa only [tidyFree, resTyOf] using htf
   cases T <;> cases T' <;> simp only [resScope, reduceCtorEq, Option.some.injEq] at hΓ
   · subst hΓ
@@ -725,13 +726,13 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           have := hk.plainA C.elems [] [] hcov t k (.base ha fun h => by cases h) he
           rwa [r0] at this⟩, fun T T' k hr => ?_⟩
         simp only [resultBaseCheck, Bool.or_eq_true, Bool.and_eq_true] at hr
-        rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
+        rcases hr with hr | ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
         · exact bagBaseCheck_sound (sigOf_extends hfa) hown (elems_of_check hO1 hT1 hok h hi' hc hbl hel) T T' k hr
         · have he := tyEq_eq h1
           obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk
-            htb hcov hY hD h3 he
+            htb hcov hY hD r0 h3 he
           rw [r0] at hp
-          exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
+          exact .inr (.inr ⟨he, tyEq_eq h2, hp, h4⟩))
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
   · have h1 := hun _ hm
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,

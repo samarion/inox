@@ -58,11 +58,11 @@ inductive AdmA (A : Ask) (O : Oracle) (P : Program) : Ty → Value → Prop wher
 abbrev Adm (O : Oracle) (P : Program) : Ty → Value → Prop := AdmA (.none O) O P
 
 /-- The results of applying, with any answers that agree with determination, a closure that the semantics admits to
-arguments of its parameter types without refinements, that are values of type-checked closures, hold closures that it
-admits. -/
+arguments that the answers say are of its parameter types without refinements, that are values of type-checked closures,
+hold closures that it admits. -/
 def ResAdm (O : Oracle) (P : Program) : Prop :=
-  ∀ (Ts : List Ty) (U : Ty) (f : Value) (vs : List Value), admitted O P (.FunctionType Ts U) f = true →
-    O.have_types P (.Env [] []) vs (erase_all Ts) = true → ∀ qa, O.ConsistentC qa → ∀ n r,
+  ∀ (Ts : List Ty) (U : Ty) (f : Value), admitted O P (.FunctionType Ts U) f = true → ∀ qa, O.ConsistentC qa →
+    ∀ vs, qa (.have_types P (.Env [] []) vs (erase_all Ts)) = true → ∀ n r,
       apply_with O qa P true n f vs = .Ok r → TCV O P (erase U) r → Adm O P (erase U) r
 
 variable {O : Oracle} {P : Program}
