@@ -190,13 +190,13 @@ theorem unguarded_answer_holds (P : Program) (env : Env) (p : Expr) :
 /-- Unguarded evaluation is guarded evaluation with the oracle by which every assumption holds. -/
 theorem eval_false_unguarded (P : Program) (n : Int) (env : Env) (e : Expr) :
     eval O P false n env e = eval O.unguarded P true n env e := by
-  rw [← eval_with_answer, ← eval_with_answer, eval_with_unguarded O.answer O.unguarded.answer,
+  rw [← eval_with_answer, ← eval_with_answer, eval_with_congr (qa' := O.unguarded.answer) (fun h => Bool.noConfusion h),
     eval_with_false_true (unguarded_answer_holds P), eval_with_unguarded_oracle]
 
 /-- The two oracles evaluate the same without the guard. -/
 theorem eval_unguarded_false (P : Program) (n : Int) (env : Env) (e : Expr) :
     eval O.unguarded P false n env e = eval O P false n env e := by
-  rw [← eval_with_answer, ← eval_with_answer, eval_with_unguarded O.unguarded.answer O.answer,
+  rw [← eval_with_answer, ← eval_with_answer, eval_with_congr (qa' := O.answer) (fun h => Bool.noConfusion h),
     eval_with_unguarded_oracle]
 
 set_option smartUnfolding false in
@@ -221,12 +221,16 @@ theorem call_unguarded_false (P : Program) (n : Int) (f : Id) (tps : List Ty)
 theorem call_unguarded_false_eq (P : Program) : call O.unguarded P false = call O P false := by
   funext n f tps tenv vs; exact call_unguarded_false P n f tps tenv vs
 
+set_option smartUnfolding false in
+theorem keys_cover_unguarded : keys_cover O.unguarded = keys_cover O := by
+  with_unfolding_all rfl
+
 /-- The oracle by which every assumption holds is as sound as `O` on the rest. -/
 theorem Oracle.SoundRest.unguarded (hO : O.SoundRest) : O.unguarded.SoundRest :=
   { hO with
     value_eq := fun P fuel a b => by
       show O.value_eq P fuel a b = _
-      exact (hO.value_eq P fuel a b).trans (by rw [call_unguarded_false_eq]; rfl) }
+      exact (hO.value_eq P fuel a b).trans (by rw [call_unguarded_false_eq, keys_cover_unguarded]; rfl) }
 
 theorem eval_unguarded_false_eq : eval O.unguarded P false = eval O P false := by
   funext n env e; exact eval_unguarded_false P n env e

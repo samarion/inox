@@ -6,7 +6,6 @@ import all Logos.Sexp
 
 @[expose] public section
 
-
 /-!
 The lowering of the sources of the templates of a certificate, which Inox's SMT-LIB 3 printer
 prints, to the syntax of the solver's session, in which the clauses of the templates are: the port
@@ -27,9 +26,13 @@ one session symbol of its definition. Sorts are compared without their refinemen
 parameters of the definition, which the type arguments of a call, the key of its head, replace.
 
 An error `(error S "message")` is lowered to an assumption that never holds, `(assume false v)`,
-where `v` is a value of its sort that Logos reads, `0` or `false`, in place of the Scala
-checker's `(error S')`: the terms of a source are read by Logos. An error of another sort is
-refused.
+where `v` is a term of its sort that Logos reads, in place of the Scala checker's `(error S')`:
+the terms of a source are read by Logos. That is `false` or `0`, and at any other sort a constant
+that stands for no more than some value of that sort (`errorName`), which the checker declares.
+
+An uninterpreted function of the input that the session has no symbol of, such as a predicate
+that only refinements call, is a variable of the script, which the lowering witness names
+(`interpretedCalls`): a call of it is the application of that variable.
 
 A lambda, which a source has under a quantifier whose instances name it by a symbol of theirs,
 is lowered to the lambda of its parameters, of the lowered sorts, and of its lowered body. Only the
@@ -91,6 +94,14 @@ def entry (line : Sexp) : Lower Entry :=
     | [s] => pure ⟨name, kind, descriptions, some (erase s)⟩
     | _ => refuse s!"{text line} doesn't describe a symbol"
   | other => refuse s!"{text other} doesn't describe a symbol"
+
+/-- The name of the constant that stands for the value of an error of the lowered sort `S`: an
+assumption that never holds needs a value of its sort (`Lowering.Tables.lower`). -/
+def errorName (S : Sexp) : String := "inox.error." ++ hexOf (text S)
+
+/-- The sort of the constant named `n` (`errorName`). -/
+def errorSort (n : String) : Option String :=
+  if n.startsWith "inox.error." then unhexOf (n.drop 11).toString else none
 
 def isDigits (t : String) : Bool := !t.isEmpty && t.all Char.isDigit
 
@@ -187,11 +198,18 @@ structure Tables where
   declared : Std.HashSet String
   /-- the session's functions of their own, which `((as @ S) f ts)` applies directly -/
   predicates : Std.HashSet String
+  /-- the uninterpreted functions of the input that the session calls as a variable of function
+  type, with the function of the script that applies it and that variable (`interpretedCalls`) -/
+  interpreted : Std.HashMap String (Sexp × Sexp) := {}
   /-- the equality functions of the datatypes of the sources: `(datatype-equality S f)` -/
   equalities : Std.HashSet String := {}
   /-- the typing functions of the datatype types with refined type arguments whose datatype has
   several such instances (`typingFnName`), whose typings are read as calls of them -/
   typingFns : Std.HashSet String := {}
+  /-- the datatypes of the sources, and the invariants of these that typing functions can state
+  (`invariantForm`) -/
+  datatypes : List (String × List String × List (String × List (String × Sexp))) := []
+  invariants : List (String × List String × String × Sexp) := []
   /-- whether the values of function types are total, as the certificate says -/
   totalFunctions : Bool := false
 
@@ -233,9 +251,22 @@ def definitionsOf (d : Sexp) : Lower (List (String × Definition)) := do
     else pure []
   | _ => pure []
 
+/-- The pairs `(interpretations (u v) ..)` and `(dispatchers (u d) ..)` of the lowering witness:
+each uninterpreted function `u` of the input whose calls are the applications `(d v x ..)` of the
+variable `v` of the script. -/
+def interpretedCalls (lowering : List Sexp) : List (String × Sexp × Sexp) :=
+  let pairs (k : String) : List (String × Sexp) := lowering.flatMap fun
+    | .expr (.atom k' :: ps) => if k' != k then [] else ps.filterMap fun
+      | .expr [.atom u, v] => some (u, v)
+      | _ => none
+    | _ => []
+  let dispatchers := pairs "dispatchers"
+  (pairs "interpretations").filterMap fun (u, v) => (dispatchers.lookup u).map (u, ·, v)
+
 /-- The tables of a certificate: its `script` (with that of its templates), its session's
 `solverSymbols`, and its source `declarations` (the `source-definitions`) and `sourceSymbols`. -/
-def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : Lower Tables := do
+def Tables.make (script solverSymbols declarations sourceSymbols lowering : List Sexp) :
+    Lower Tables := do
   let session ← solverSymbols.mapM entry
   let sources ← sourceSymbols.mapM entry
   let mut definitions : Std.HashMap String Definition := {}
@@ -254,11 +285,19 @@ def Tables.make (script solverSymbols declarations sourceSymbols : List Sexp) : 
     sessionNames := Std.HashMap.ofList (session.map fun e => (e.name, e)),
     sources := Std.HashMap.ofList (sources.map fun e => (e.name, e)),
     definitions,
+    interpreted := Std.HashMap.ofList (interpretedCalls lowering),
     declared := Std.HashSet.ofList declared,
     predicates := Std.HashSet.ofList predicates,
     equalities := Std.HashSet.ofList (declarations.filterMap fun d => match d with
       | .expr [.atom "datatype-equality", _, .atom f] => some f
-      | _ => none) }
+      | _ => none),
+    datatypes := datatypeDecls declarations,
+    -- those that are expressions of the fields of a value
+    invariants := (datatypeInvariants declarations).filterMap fun (S, ps, x, body) =>
+      (invariantForm (fun f => (definitions.get? f).bind fun d =>
+        if d.params.isEmpty then some (d.arguments, d.body) else none)
+        ((datatypeDecls declarations).flatMap fun (_, _, cs) => cs.flatMap fun (_, fs) => fs.map (·.1))
+        8 x body).map (S, ps, x, ·) }
 
 namespace Tables
 
@@ -314,6 +353,9 @@ partial def lowerSortIn (ps : List String) (s : Sexp) : Lower Sexp :=
   | .expr (.atom "->" :: _) => pure intSort
   | .expr [.atom "Array", k, v] => do pure (app "Array" [← lowerSortIn ps k, ← lowerSortIn ps v])
   | .expr [.atom "Set", e] => do pure (app "Set" [← lowerSortIn ps e])
+  -- the session's name of a floating-point sort is `FloatingPoint`, without its sizes
+  | .expr [.atom "_", .atom "FloatingPoint", e, m] =>
+    pure (.expr [.atom "_", .atom "FloatingPoint", e, m])
   | other => fallback other
 where
   fallback (other : Sexp) : Lower Sexp :=
@@ -405,21 +447,54 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
   | .expr (.expr [.atom "as", x, k] :: args) => some (x, k, args)
   | _ => none
 
+/-- The value of `e` may be that of the variable `x`: it is `x`, or a conditional with such a branch. -/
+partial def mayBeVar (x : String) : Sexp → Bool
+  | .atom a => a == x
+  | .expr [.atom "ite", _, a, b] => mayBeVar x a || mayBeVar x b
+  | _ => false
+
+/-- An equality of the variable `x` may make `e` hold, or not hold (`!pos`). -/
+partial def holdsByEq (x : String) (pos : Bool) : Sexp → Bool
+  | .expr [.atom "=", a, b] => pos && (mayBeVar x a || mayBeVar x b) ||
+      (holdsByEq x true a || holdsByEq x false a || holdsByEq x true b || holdsByEq x false b)
+  | .expr (.atom "distinct" :: es) => !pos && es.any (mayBeVar x)
+  | .expr [.atom "not", a] => holdsByEq x (!pos) a
+  | .expr (.atom "=>" :: es) =>
+    es.dropLast.any (holdsByEq x (!pos)) || es.getLast?.any (holdsByEq x pos)
+  | .expr [.atom "ite", c, a, b] =>
+    holdsByEq x true c || holdsByEq x false c || holdsByEq x pos a || holdsByEq x pos b
+  | .expr [.atom "assume", g, b] => holdsByEq x (!pos) g || holdsByEq x pos b
+  | .expr [.atom "let", _, b] | .expr [.atom "forall", _, b] | .expr [.atom "exists", _, b] =>
+    holdsByEq x pos b
+  | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.any (holdsByEq x pos)
+  | _ => false
+
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
 `(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
-values, such as `(Set Int)`: the quantifier is over the values of these types only, as Inox means
-it, and its body is guarded by them. Not every value of the sort of such a type is the lowering of
-one of the type, such as a set of elements of a refined type, so that the link reads the guard as
+values, such as `(Set Int)`, or of which the certificate has the typing function, as that of a
+datatype with an invariant, or whose datatypes hold function values with contracts (`contractData`)
+or collections, tuples or datatypes of values with refinements (`collData`),
+or whose values have rounding modes or floating-point numbers in them (`codedData`):
+the quantifier is over the values of these types only, as Inox means it, and its body is guarded by
+them. Not every value of the sort of such a type is the lowering of
+one of the type, such as a set of elements of a refined type or the bits of a NaN other than Inox's,
+so that the link reads the guard as
 the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
 unguarded where functions may be partial: every code that the dispatcher of their type applies is one
-of a function of the type. Where functions are total, a code may be one of a function without a value
-at some arguments, which isn't of the type, so that the body is guarded by the typing. -/
-def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
-  let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
-    (atomsS s).any (· == "->") && t.totalFunctions || (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
+of a function of the type, and the other integers are read as a default one. That isn't so of an
+equality of the parameter that makes the body hold, which the code of the default function may
+satisfy and the other integers don't: the parameters `eqs` that have one are guarded. Where functions
+are total, a code may be one of a function without a value at some arguments, which isn't of the type,
+so that the body is guarded by the typing. -/
+def typingGuard (bs : List (String × Sexp)) (eqs : String → Bool := fun _ => false) : Option Sexp :=
+  let guarded (x : String) (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
+    (atomsS s).any (· == "->") && (t.totalFunctions || eqs x) || (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
-      if guarded s then some (app (typingFnName s) [.atom x]) else none with
+      if guarded x s || contractData t.datatypes 100 s || collData t.datatypes 100 s ||
+          codedData t.datatypes 100 s || t.typingFns.contains (typingFnName s) then
+        some (app (typingFnName s) [.atom x])
+      else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
@@ -464,8 +539,16 @@ def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
       e.kind == "selector" && e.descriptions.length == 2 && e.descriptions[1]? == some (index i)
   | .expr [.atom "_", .atom "is", .atom c] =>
     match (t.source c "constructor").bind (·.descriptions.head?) with
-    | some id => pick s!"tester of {id}" fun e =>
-        e.kind == "tester" && e.descriptions.length == 2 && e.descriptions.head? == some id
+    | some id =>
+      let isTester (e : Entry) := e.kind == "tester" && e.descriptions.length == 2 &&
+        e.descriptions.head? == some id
+      -- the session only has the testers that its clauses mention, but a typing function tests
+      -- values for constructors of which the session may only have the symbol
+      let ctors := t.session.toList.filter fun e => e.kind == "constructor" &&
+        e.descriptions.length == 2 && e.descriptions.head? == some id && key.all (e.sort == some ·)
+      match t.session.any (p' isTester), ctors with
+      | false, [e] => pure (.atom ("is-" ++ e.name))
+      | _, _ => pick s!"tester of {id}" isTester
     | none => refuse s!"{c} is not a constructor of the sources"
   | .atom a => match t.sources.get? a with
     | some ⟨_, "constructor", id :: _, _⟩ =>
@@ -485,6 +568,15 @@ def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
   | other => refuse s!"{text other} is no symbol of the sources"
 
 def applied (head : Sexp) (args : List Sexp) : Sexp := if args.isEmpty then head else .expr (head :: args)
+
+/-- The call of the head `head` of the sources, of the name `u`, on the lowered arguments
+`args`: that of the session's symbol, or, of an uninterpreted function that the session only
+calls as a variable of the script, the application of that variable (`interpretedCalls`). -/
+def call (head : Sexp) (u : String) (key : Option Sexp) (args : List Sexp) : Lower Sexp :=
+  match t.symbol head key, t.interpreted[u]? with
+  | .ok f, _ => pure (applied f args)
+  | .error _, some (d, v) => pure (applied d (v :: args))
+  | .error why, none => refuse why
 
 def cannot {α : Type} (e : Sexp) : Lower α := refuse s!"{text e} can't be lowered"
 
@@ -527,7 +619,7 @@ partial def lower (bound : Std.HashSet String) (e : Sexp) : Lower Sexp := do
             return applied (app "as" [head, k]) (← args.mapM (lower bound))
           let d ← t.unique s!"application of sort {text sort}" fun s => s.kind == "application" && s.sort == some sort
           return .expr (d :: (← args.mapM (lower bound)))
-        pure (applied (← t.symbol head (some (erase k))) (← args.mapM (lower bound)))
+        t.call head m (some (erase k)) (← args.mapM (lower bound))
       | _, _ => pure (applied (← t.symbol head (some (erase k))) (← args.mapM (lower bound)))
     | none => unkeyed bound e
 where
@@ -558,7 +650,7 @@ where
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
       let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
-      let body := match t.typingGuard unguarded with
+      let body := match t.typingGuard unguarded (holdsByEq · true body) with
         | some g => mkImplies g body
         | none => body
       let body ← lower (bound.insertMany (bs.map (·.1))) body
@@ -600,7 +692,8 @@ where
       match ← t.lowerSort s with
       | .atom "Bool" => pure (app "assume" [ff, ff])
       | .atom "Int" => pure (app "assume" [ff, .atom "0"])
-      | other => refuse s!"an error of sort {text other} is not lowered yet"
+      -- of another sort, a constant of its own, which the checker declares
+      | other => pure (app "assume" [ff, .atom (errorName other)])
     | .expr (.atom op :: args) =>
       match setOperations.lookup op with
       | some op' => do pure (app op' (← args.mapM (lower bound)))
@@ -608,8 +701,12 @@ where
         if (op == "assume" && args.length == 2) || same.contains op then do pure (app op (← args.mapM (lower bound)))
         -- the call of a typing function (`typingFnName`), which the checker declares
         else if op.startsWith "typing." then do pure (app op (← args.mapM (lower bound)))
-        else pure (applied (← t.symbol (.atom op) none) (← args.mapM (lower bound)))
-    | .expr (head :: args) => pure (applied (← t.symbol head none) (← args.mapM (lower bound)))
+        else do t.call (.atom op) op none (← args.mapM (lower bound))
+    | .expr (head :: args) => do
+      let args ← args.mapM (lower bound)
+      match head with
+      | .expr [.atom "as", .atom u, _] => t.call head u none args
+      | _ => pure (applied (← t.symbol head none) args)
     | other => cannot other
 
 /-- The term `e` where each outermost subterm that `table` names is its name, and the subterms named. -/
@@ -748,14 +845,21 @@ partial def domainTypings (e : Sexp) : Sexp :=
   | .expr items => .expr (items.map domainTypings)
   | other => other
 
-/-- `e` without the assumptions whose conditions have a marker or are `true`, outside of the
-bodies of lambdas, `(assume c b)` being `b`. The value of `e`, where it has one, is that of the
+/-- `e` without the conjuncts of the conditions of its assumptions that have a marker, and without the
+assumptions whose conditions then have one or are `true`, outside of the bodies of lambdas,
+`(assume c b)` being `b`: the assumption of the refined result of an uninterpreted function keeps
+the refinement without the typing of the result. The value of `e`, where it has one, is that of the
 result: a quantifier whose instances have values has the value of the quantifier of their
 results. -/
 partial def unassume (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
-    let c := unassume c
+    let c := match unassume c with
+      | .expr (.atom "and" :: cs) => match cs.filter (!t.hasMarker ·) with
+        | [] => tt
+        | [c] => c
+        | kept => .expr (.atom "and" :: kept)
+      | c => c
     if t.hasMarker c || c == tt then unassume b else .expr [.atom "assume", c, unassume b]
   | .expr (.atom q :: rest) =>
     if q == "lambda" then e
@@ -763,16 +867,18 @@ partial def unassume (e : Sexp) : Sexp :=
   | .expr items => .expr (items.map unassume)
   | other => other
 
+mutual
 /-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
 of the conditions of its assumptions there, and without the assumptions whose conditions are
-then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
+then `true` or still have a marker (`stripBranches`), `(assume c b)` being `b`, there and inside its other
 subterms (`unassume`). The typings of values are the calls of their typing symbols first
 (`typingSymbolCalls`), which are kept. The other assumptions are kept, for the readings of
 `Inox/Terms.lean`. -/
 partial def strip (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
-    let c := strip (typingSymbolCalls c)
+    let c' := strip (typingSymbolCalls c)
+    let c := if t.hasMarker c' then stripBranches c else c'
     if t.hasMarker c || c == tt then strip b else .expr [.atom "assume", c, strip b]
   | .expr (.atom "and" :: cs) =>
     match (cs.map fun c => strip (typingSymbolCalls c)).filter (!t.hasMarker ·) with
@@ -780,6 +886,24 @@ partial def strip (e : Sexp) : Sexp :=
     | [c] => c
     | kept => .expr (.atom "and" :: kept)
   | other => t.unassume other
+
+/-- `strip` of the condition of an assumption that has markers left, such as the typing of a value of a
+datatype, which has those of the fields of each constructor in the branches of conditionals: without the
+conjuncts of these that have markers. -/
+partial def stripBranches (e : Sexp) : Sexp :=
+  match e with
+  | .expr [.atom "ite", c, a, b] =>
+    let (a, b) := (stripBranches a, stripBranches b)
+    if t.hasMarker c || (a == tt && b == tt) then tt else .expr [.atom "ite", c, a, b]
+  | .expr (.atom "and" :: cs) =>
+    match (cs.map stripBranches).filter (· != tt) with
+    | [] => tt
+    | [c] => c
+    | kept => .expr (.atom "and" :: kept)
+  | other =>
+    let c := strip (typingSymbolCalls other)
+    if t.hasMarker c then tt else c
+end
 
 /-- `e` mentions the atom `x`. -/
 partial def mentionsAtom (x : String) : Sexp → Bool

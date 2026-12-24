@@ -4,8 +4,14 @@ module
 public import Inox.Steps.Arith
 public import Inox.Steps.Assoc
 public import Inox.Steps.Beta
+public import Inox.Steps.Data
+public import Inox.Steps.Lets
+public import Inox.Steps.IteTree
+public import Inox.Steps.LetIte
+public import Inox.Steps.NotLet
 public import Inox.Steps.Drop
 public import Inox.Steps.DropPart
+public import Inox.Steps.Exact
 public import Inox.Steps.Fold
 public import Inox.Steps.FoldId
 public import Inox.Steps.Lift
@@ -14,6 +20,7 @@ public import Inox.Steps.LiftAssumptions
 public import Inox.Steps.Merge
 public import Inox.Steps.PrenexPart
 public import Inox.Steps.Logic
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -22,7 +29,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -56,18 +62,26 @@ def table : List (String × List StepCheck) :=
   [("logic", [⟨Logic.litIte, fun _ _ h => Logic.litIte_refines h⟩,
      ⟨Logic.trueAssume, fun _ _ h => Logic.trueAssume_refines h⟩,
      ⟨Logic.letSubst, fun _ _ h => Logic.letSubst_refines h⟩,
+     ⟨Lets.unletAll, fun _ _ h => Lets.unletAll_refines h⟩,
+     ⟨IteTree.iteCheckAll, fun _ _ h => IteTree.iteCheckAll_refines h⟩,
+     ⟨LetIte.letIte, fun _ hA h => LetIte.letIte_refines hA h⟩,
+     ⟨NotLet.notLetCheck, fun _ _ h => NotLet.notLetCheck_refines h⟩,
      ⟨Logic.boolId, fun _ _ h => Logic.boolId_refines h⟩,
      ⟨Logic.andOrCheck, fun _ _ h => Logic.andOrCheck_refines h⟩,
      ⟨Logic.boolLogic, fun hO _ h => Logic.boolLogic_refines hO h⟩,
+     ⟨Exact.factLit, fun _ _ h => Exact.factLit_refines h⟩,
      ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩]),
    ("arith", [⟨Arith.primRefl, fun hO _ h => Arith.primRefl_refines hO h⟩,
      ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩,
-     ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩]),
+     ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩,
+     ⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩]),
    ("beta", [⟨Beta.betaLet, fun hO hA h => Beta.betaLet_refines hO hA h⟩]),
    ("lift", [⟨Lift.lift, fun _ _ h => Lift.lift_refines h⟩]),
    ("fold", [⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩,
      ⟨Fold.foldConst, fun hO _ h => Fold.foldConst_refines hO h⟩,
      ⟨FoldId.foldId, fun _ _ h => FoldId.foldId_refines h⟩]),
+   ("bind", [⟨Data.bindFree, fun _ hA h => Data.bindFree_refines hA h⟩]),
+   ("expand", [⟨Data.expandChain, fun _ _ h => Data.expandChain_refines h⟩]),
    ("matchers", [⟨Matchers.matchSet, fun _ _ h => Matchers.matchSet_refines h⟩,
      ⟨Matchers.matchSame, fun _ _ h => Matchers.matchSame_refines h⟩])]
 

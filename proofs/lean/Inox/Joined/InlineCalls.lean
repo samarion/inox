@@ -8,8 +8,8 @@ public import Inox.TypeSubst
 public import Inox.Alpha
 public import Inox.Simplified
 public import Inox.FLocal
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -18,7 +18,7 @@ import all Inox.FEval
 # The calls of propositions, as their bodies
 
 A constraint of the input may call a function whose body is a proposition, such as the quantifier that a
-function is commutative, at type arguments that mention type parameters. `inlineCalls` puts the body in the
+function is commutative, at type arguments. `inlineCalls` puts the body in the
 place of such a call, at the type arguments and at the variables that are its arguments, wherever the call
 is an operand of connectives of propositions. The body holds or fails as the call does
 (`inlineCalls_truth`): it matches the body of the function, in the environment of the call, up to the names
@@ -29,14 +29,74 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Equivalent Inox.QEquiv
 
+/-- `e` with the names that `σ` gives its free variables, `n` deep. A binder keeps the name of its
+variables, which a name of `σ` must not be, and constructs that this doesn't read stay as they are:
+`bodyAt` checks what it gives. -/
+def renVars : Nat → (Id → Id) → Expr → Expr
+  | 0, _, e => e
+  | n + 1, σ, e =>
+    let r := renVars n σ
+    let under (ps : List Param) : Id → Id :=
+      fun z => if ps.any (fun | .Param x _ => x == z) then z else σ z
+    match e with
+    | .Variable x => .Variable (σ x)
+    | .Let x a b => .Let x (r a) (renVars n (fun z => if z = x then z else σ z) b)
+    | .Forall ps b => .Forall ps (renVars n (under ps) b)
+    | .Lambda ps b => .Lambda ps (renVars n (under ps) b)
+    | .Application f es => .Application (r f) (es.map r)
+    | .FunctionInvocation f tps es => .FunctionInvocation f tps (es.map r)
+    | .UninterpretedCall f tps es => .UninterpretedCall f tps (es.map r)
+    | .ADT c tps es => .ADT c tps (es.map r)
+    | .IsConstructor a c => .IsConstructor (r a) c
+    | .ADTSelector a f => .ADTSelector (r a) f
+    | .TupleSelect a i => .TupleSelect (r a) i
+    | .FiniteSet es T => .FiniteSet (es.map r) T
+    | .IfExpr a b c => .IfExpr (r a) (r b) (r c)
+    | .PropIf a b c => .PropIf (r a) (r b) (r c)
+    | .MapUpdated a b c => .MapUpdated (r a) (r b) (r c)
+    | .Not a => .Not (r a)
+    | .UMinus a => .UMinus (r a)
+    | .PropNot a => .PropNot (r a)
+    | .Assume a b => .Assume (r a) (r b)
+    | .Implies a b => .Implies (r a) (r b)
+    | .Plus a b => .Plus (r a) (r b)
+    | .Minus a b => .Minus (r a) (r b)
+    | .Times a b => .Times (r a) (r b)
+    | .Division a b => .Division (r a) (r b)
+    | .Remainder a b => .Remainder (r a) (r b)
+    | .Modulo a b => .Modulo (r a) (r b)
+    | .LessThan a b => .LessThan (r a) (r b)
+    | .GreaterThan a b => .GreaterThan (r a) (r b)
+    | .LessEquals a b => .LessEquals (r a) (r b)
+    | .GreaterEquals a b => .GreaterEquals (r a) (r b)
+    | .Equals a b => .Equals (r a) (r b)
+    | .SetAdd a b => .SetAdd (r a) (r b)
+    | .ElementOfSet a b => .ElementOfSet (r a) (r b)
+    | .SubsetOf a b => .SubsetOf (r a) (r b)
+    | .SetIntersection a b => .SetIntersection (r a) (r b)
+    | .SetUnion a b => .SetUnion (r a) (r b)
+    | .SetDifference a b => .SetDifference (r a) (r b)
+    | .MapApply a b => .MapApply (r a) (r b)
+    | .PropImplies a b => .PropImplies (r a) (r b)
+    | .PropAssume a b => .PropAssume (r a) (r b)
+    | .PropEquals a b => .PropEquals (r a) (r b)
+    | .ExtEquals a b => .ExtEquals (r a) (r b)
+    | .ExtElementOfSet a b => .ExtElementOfSet (r a) (r b)
+    | .ExtSubsetOf a b => .ExtSubsetOf (r a) (r b)
+    | .And es => .And (es.map r)
+    | .Or es => .Or (es.map r)
+    | .Tuple es => .Tuple (es.map r)
+    | .PropAnd es => .PropAnd (es.map r)
+    | .PropOr es => .PropOr (es.map r)
+    | e => e
+
 /-- The body `body` of a function with the type parameters `tparams` and the parameters `xs`, at the type
-arguments `tps`, which mention no variables, and at the variables `ys`, for which `subst` puts names that
+arguments `tps`, which mention no variables, and at the variables `ys`, for which `renVars` puts names that
 the match with `body` reads back. -/
 def bodyAt (tparams : List Id) (tps : List Ty) (xs ys : List Id) (body : Expr) : Option Expr :=
   let body' := Inox.TypeSubst.esubst (fun a => (tparams.zip tps).lookup a) body
   if tps.all fun T => match Inox.Alpha.pairT 1000 [] T T with | some [] => true | _ => false then
-    ((xs.zip ys).foldl (fun e (x, y) => e.bind (Inox.Simplified.subst x (.Variable y) 1000))
-      (some body')).filter fun q => match Inox.Alpha.pairE 1000 [] body' q with
+    (some (renVars 1000 (fun x => ((xs.zip ys).lookup x).getD x) body')).filter fun q => match Inox.Alpha.pairE 1000 [] body' q with
         | some prs => prs.all fun | .IdPair x y => (xs.zip ys).lookup x == some y
         | none => false
   else none
@@ -47,10 +107,10 @@ def varIds : List Expr → Option (List Id)
   | .Variable y :: es => (varIds es).map (y :: ·)
   | _ => none
 
-/-- What a call of the function `f` at type arguments with type parameters is, where its body is a
-proposition: its body, at the type arguments and at the arguments. -/
+/-- What a call of the function `f` at type arguments is, where its body is a proposition: its body, at the
+type arguments and at the arguments. -/
 def callBody (funs : List FunDef) (f : Id) (tps : List Ty) (es : List Expr) : Option Expr :=
-  if Inox.Lowered.closedTys tps then none else
+  if tps.isEmpty then none else
   match lookup_fun funs f, varIds es with
   | .Ok (.FunDef _ tparams ps _ _ body), some ys =>
     if Inox.FMono.propForm body then bodyAt tparams tps ps ys body else none

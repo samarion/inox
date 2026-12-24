@@ -1,6 +1,7 @@
 module
 
 public import Inox.Joined.CompTy
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -9,7 +10,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -96,7 +96,7 @@ theorem tr_setRel {T : Ty} {u w : Value} (h : TRq Ws P l (.SetType T) u w) :
       exact ⟨y, hym, valAll_iff.mp hx x hxm, valAll_iff.mp hy y hym, hp.imp (tre_zip h _) id⟩
     · obtain ⟨x, hxm, hp⟩ := hm.2 y hym
       exact ⟨x, hxm, valAll_iff.mp hx x hxm, valAll_iff.mp hy y hym, hp.imp (tre_zip h _) id⟩
-  | perm hT ha hb hc =>
+  | perm hT _ ha hb hc =>
     cases u <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     cases w <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
     simp only [Bool.and_eq_true, valAll_iff] at ha hb

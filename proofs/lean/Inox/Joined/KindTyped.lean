@@ -4,6 +4,7 @@ module
 public import Inox.Joined.FnLink
 public import Inox.Joined.FnSorts
 public import Inox.Joined.FnTyErase
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,10 +13,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The function values inside of values that Inox types
@@ -92,13 +91,6 @@ theorem innersOk_append : ∀ (ps : List Param) (U : Ty), R.innerOk (erase U) = 
     simp only [erase_params, append_types, innersOkB, innerOk_erase T, innersOk_append ps U h,
       Bool.and_self]
 end
-
-theorem innersOk_mem : ∀ {Ts : List Ty}, R.innersOk Ts = true → ∀ T ∈ Ts, R.innerOk T = true
-  | _ :: _, h, _, hT => by
-    simp only [innersOkB, Bool.and_eq_true] at h
-    cases hT with
-    | head => exact h.1
-    | tail _ hT => exact innersOk_mem h.2 _ hT
 
 /-- A value that Inox types at an erasure is of `TyAt`. -/
 theorem tyAt_erase {T : Ty} {v : Value} {E : List Binding}

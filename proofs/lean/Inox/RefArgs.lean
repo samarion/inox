@@ -50,7 +50,7 @@ inductive RefArg (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (D : Id → Li
       (hn : noBag N (erase A) = true) : RefArg S N Te D Γ (.SetType A) (.SetType A') (.set k)
   | map {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (h : RefArg S N Te D [] A A' kk)
       (h' : RefArg S N Te D [] B B' kv) (hk : Fo S kk) (hn : noBag N (erase A) = true)
-      (hm : noBag N (erase B) = true) : RefArg S N Te D Γ (.MapType A B) (.MapType A' B') (.map kk kv)
+      (hm : noBag N (erase B) = true) (hkk : S.keyTy Te kk (erase A)) : RefArg S N Te D Γ (.MapType A B) (.MapType A' B') (.map kk kv)
   | sigmaLast {Γ : List (Id × Kind)} {U U' : Ty} {k : Kind} (h : RefArg S N Te D Γ U U' k) :
       RefArg S N Te D Γ (.SigmaType [] U) (.SigmaType [] U') (.tuple [k])
   | sigmaCons {Γ : List (Id × Kind)} {x : Id} {A A' U U' : Ty} {ps ps' : List Param} {k : Kind}
@@ -81,9 +81,10 @@ theorem length_erase_all : ∀ ts : List Ty, (erase_all ts).length = ts.length
 /-- The parameters of a signature are those of one with more elements and functions. -/
 theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot fe) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
-    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe) N Te D Γ t t' k := by
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te D Γ t t' k := by
   induction h with
   | base he h => exact .base he (h.move hX)
   | refine _ hp ih => exact .refine ih hp
@@ -91,7 +92,7 @@ theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id →
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | bag _ hk hT ih => exact .bag ih (hX.bag _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hk.move hX) hn
-  | map _ _ hk hn hm ih ih' => exact .map ih ih' (hk.move hX) hn hm
+  | map _ _ hk hn hm hkk ih ih' => exact .map ih ih' (hk.move hX) hn hm hkk
   | sigmaLast _ ih => exact .sigmaLast ih
   | sigmaCons _ _ ih ihr => exact .sigmaCons ih ihr
   | inst h he => exact .inst h he
@@ -108,7 +109,7 @@ theorem RefArg.erased {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id �
     simp only [erase, erase_all, encTy, encTys, ih, ihr]
   | bag _ _ _ ih => simp only [erase, erase_all, encTy, ih]
   | set _ _ _ ih => simp only [erase, encTy, ih]
-  | map _ _ _ _ _ ih ih' => simp only [erase, encTy, ih, ih']
+  | map _ _ _ _ _ _ ih ih' => simp only [erase, encTy, ih, ih']
   | sigmaLast _ ih => simp only [erase, erase_params, append_types, encTy, encTys, ih]
   | sigmaCons _ _ ih ihr =>
     simp only [erase, encTy, Ty.TupleType.injEq] at ihr
@@ -132,10 +133,11 @@ theorem RefArg.plain {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id �
     exact .tupleCons (ih []) ihr
   | bag _ hk hT ih => intro Δ; simp only [erase, encTy]; exact .bag (ih []) hk (by rw [erase_erase]; exact hT)
   | set _ hk hn ih => intro Δ; simp only [erase, encTy]; exact .set (ih []) hk (by rw [erase_erase]; exact hn)
-  | map _ _ hk hn hm ih ih' =>
+  | map _ _ hk hn hm hkk ih ih' =>
     intro Δ
     simp only [erase, encTy]
     exact .map (ih []) (ih' []) hk (by rw [erase_erase]; exact hn) (by rw [erase_erase]; exact hm)
+      (by rw [erase_erase]; exact hkk)
   | sigmaLast _ ih =>
     intro Δ
     simp only [erase, erase_params, append_types, encTy, encTys]
@@ -306,9 +308,10 @@ theorem refArg_below (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       (by rw [rs0]; simp only [erase_all, h.erased, eS])).mono (Nat.le_succ n))
   | @set Γ A A' k h hk hn ih =>
     exact all ((set_below hB.toBaseCore (of ih) hk (by rw [r0, r0]; exact ⟨h.erased, hn⟩)).mono (Nat.le_succ n))
-  | @map Γ A A' B B' kk kv h h' hk hn hm ih ih' =>
+  | @map Γ A A' B B' kk kv h h' hk hn hm hkk ih ih' =>
     exact all ((map_below hB.toBaseCore (of ih) (of ih') hk (by rw [r0, r0]; exact ⟨h.erased, hn⟩)
-      (by rw [r0, r0]; exact ⟨h'.erased, hm⟩)).mono (Nat.le_succ n))
+      (by rw [r0, r0]; exact ⟨h'.erased, hm⟩)
+      (by have := hB.keyAt _ _ _ _ hkk _ _ hT; rwa [r0, erase_erase] at this; rwa [r0])).mono (Nat.le_succ n))
   | @sigmaLast Γ U U' k h ih =>
     intro vars vars' hΓ
     have a := ih vars vars' hΓ
@@ -556,7 +559,7 @@ theorem RefArg.flat {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} (h : RefArg 
   | tupleCons _ _ ih ihr => exact ⟨.tupleCons ih.1 ihr.1, .tupleCons ih.2 ihr.2⟩
   | bag _ _ _ ih => exact ⟨.bag ih.1, .sort hD.wbag (by simpa using ih.2)⟩
   | set _ _ _ ih => exact ⟨.set ih.1, .set ih.2⟩
-  | map _ _ _ _ _ ih ih' => exact ⟨.map ih.1 ih'.1, .map ih.2 ih'.2⟩
+  | map _ _ _ _ _ _ ih ih' => exact ⟨.map ih.1 ih'.1, .map ih.2 ih'.2⟩
   | sigmaLast _ ih => exact ⟨.sigmaLast ih.1, .sigmaLast ih.2⟩
   | sigmaCons _ _ ih ihr => exact ⟨.sigmaCons ih.1 ihr.1, .sigmaCons ih.2 ihr.2⟩
   | inst h _ =>

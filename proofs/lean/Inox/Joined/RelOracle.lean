@@ -1,6 +1,7 @@
 module
 
 public import Inox.Joined.TypeBase
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -9,7 +10,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -74,37 +74,6 @@ def HVr (O : Oracle) (P : Program) (R : Value → Value → Prop) (n : Int) (s :
 section
 variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int} {s : Nat} (HV : HVr O P R n s)
 include hO HV
-
-theorem rr_values_eq : ∀ {xs xs' ys ys' : List Value}, (∀ x ∈ xs, sizeOf x < s) →
-    (∀ y ∈ ys, sizeOf y < s) → RL R xs xs' → RL R ys ys' →
-    ER Eq (O.values_eq P n xs ys) (fun m => O.values_eq P m xs' ys')
-  | _, _, _, _, _, _, .nil, .nil => fun r hr =>
-    ⟨0, r, rfl, fun m _ => by dsimp only; rw [hO.values_eq] at hr ⊢; exact hr⟩
-  | _, _, _, _, _, _, .nil, .cons _ _ => fun r hr =>
-    ⟨0, r, rfl, fun m _ => by dsimp only; rw [hO.values_eq] at hr ⊢; exact hr⟩
-  | _, _, _, _, _, _, .cons _ _, .nil => fun r hr =>
-    ⟨0, r, rfl, fun m _ => by dsimp only; rw [hO.values_eq] at hr ⊢; exact hr⟩
-  | x :: _, x' :: _, y :: _, y' :: _, hsx, hsy, .cons hx tx, .cons hy ty => by
-    intro r hr
-    rw [hO.values_eq] at hr
-    dsimp only at hr
-    split at hr
-    · rename_i same heq
-      refine absorbV (HV x y x' y' (hsx x (.head _)) (hsy y (.head _)) hx hy same heq) ?_
-      intro b hb; subst hb
-      by_cases hs : same = true
-      · subst hs
-        rw [dite_eq_left rfl] at hr
-        refine absorbV (rr_values_eq (fun z hz => hsx z (.tail _ hz))
-          (fun z hz => hsy z (.tail _ hz)) tx ty r hr) ?_
-        intro c hc; subst hc
-        exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.values_eq]; simp only [h1, dite_true]; exact h2)
-          rfl
-      · rw [dite_eq_right hs] at hr
-        exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.values_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr)
-          rfl
-    · cases hr
-    · cases hr
 
 theorem rr_set_contains {v v' : Value} (hv : sizeOf v < s) (hvv : R v v') :
     ∀ {xs xs' : List Value}, (∀ x ∈ xs, sizeOf x < s) → RL R xs xs' →
@@ -310,6 +279,70 @@ theorem rr_same_entries {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
         · cases hr
       · cases hr
       · cases hr
+    · cases hr
+    · cases hr
+
+end
+
+section
+variable {O : Oracle} {P : Program} {R S : Value → Value → Prop}
+
+theorem RM.append {xs xs' ys ys' : List MapEntry} (hx : RM R S xs xs') (hy : RM R S ys ys') :
+    RM R S (append_entries xs ys) (append_entries xs' ys') := by
+  induction hx with
+  | nil => simp only [append_entries]; exact hy
+  | cons h hv _ ih => simp only [append_entries]; exact .cons h hv ih
+
+variable (hO : O.SoundRest) {n : Int} {s : Nat} (HV : HVr O P R n s)
+include hO HV
+
+theorem rr_distinct_keys : ∀ {es es' : List MapEntry} {acc acc' : List Value},
+    (∀ x w, MapEntry.MapEntry x w ∈ es → sizeOf x < s) → (∀ x ∈ acc, sizeOf x < s) → RM R S es es' → RL R acc acc' →
+    ER Eq (distinct_keys O P n acc es) (fun m => distinct_keys O P m acc' es')
+  | _, _, _, _, _, _, .nil, _ => fun r hr =>
+    ⟨0, r, rfl, fun m _ => by dsimp only; rw [distinct_keys] at hr ⊢; exact hr⟩
+  | .MapEntry k w :: _, .MapEntry k' _ :: _, _, _, hse, hsa, .cons hk _ te, ha => by
+    intro r hr
+    rw [distinct_keys] at hr
+    split at hr
+    · rename_i c hc
+      refine absorbV (rr_set_contains hO HV (hse k w (.head _)) hk hsa ha c hc) ?_
+      intro b hb; subst hb
+      split at hr
+      · next hct =>
+        refine absorbV (rr_distinct_keys (fun z j hz => hse z j (.tail _ hz)) hsa te ha r hr) ?_
+        intro b hb; subst hb
+        exact closeV 0 r (fun m _ h2 h1 => by
+          dsimp only; rw [distinct_keys]; simp only [h1, hct, dite_true]; exact h2) rfl
+      · next hct =>
+        split at hr
+        · rename_i m' hm'
+          refine absorbV (rr_distinct_keys (fun z j hz => hse z j (.tail _ hz))
+            (fun x hx => (List.mem_cons.1 hx).elim (fun e => e ▸ hse k w (.head _)) (hsa x)) te (.cons hk ha) m' hm') ?_
+          intro b hb; subst hb
+          exact closeV 0 r (fun m _ h2 h1 => by
+            dsimp only; rw [distinct_keys]; simp only [h1, hct, h2]; exact hr) rfl
+        · cases hr
+        · cases hr
+    · cases hr
+    · cases hr
+
+theorem rr_keys_cover {xs xs' ys ys' : List MapEntry} (t : Ty)
+    (hsx : ∀ x w, MapEntry.MapEntry x w ∈ xs → sizeOf x < s) (hsy : ∀ x w, MapEntry.MapEntry x w ∈ ys → sizeOf x < s)
+    (hx : RM R S xs xs') (hy : RM R S ys ys') :
+    ER Eq (keys_cover O P n t xs ys) (fun m => keys_cover O P m t xs' ys') := by
+  intro r hr
+  cases P with
+  | Program fs cs ss is fe ft =>
+  simp only [keys_cover] at hr ⊢
+  split at hr
+  · exact ⟨0, r, rfl, fun _ _ => hr⟩
+  · split at hr
+    · rename_i m' hm'
+      refine absorbV (rr_distinct_keys hO HV (fun x w h => (mem_append_entries.1 h).elim (hsx x w) (hsy x w))
+        (fun _ h => by cases h) (hx.append hy) .nil m' hm') ?_
+      intro b hb; subst hb
+      exact closeV 0 r (fun m _ h1 => by simp only [h1]; exact hr) rfl
     · cases hr
     · cases hr
 
@@ -860,8 +893,40 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
             · cases hr
             · cases hr
           · rw [dite_eq_right hs] at hr
-            exact closeV 0 r (fun m _ h1 => by
-              dsimp only; rw [hO.value_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr) rfl
+            split at hr
+            · rename_i all hall
+              refine absorbV (rr_keys_cover hO (ih _) kt (fun z w hz => (sx z w hz).1) (fun z w hz => (sy z w hz).1)
+                hxs hys all hall) ?_
+              intro c hc; subst hc
+              by_cases hal : all = true
+              · subst hal
+                rw [dite_eq_left rfl] at hr
+                split at hr
+                · rename_i l hl
+                  refine absorbV (rr_same_entries hO (ih _) (ih _) sx sy (by omega) (by omega) hxs hys hd he
+                    (fun z w hz => (sx z w hz).1) hxs l hl) ?_
+                  intro c hc; subst hc
+                  by_cases hl2 : l = true
+                  · subst hl2
+                    rw [dite_eq_left rfl] at hr
+                    refine absorbV (rr_same_entries hO (ih _) (ih _) sx sy (by omega) (by omega) hxs hys hd he
+                      (fun z w hz => (sy z w hz).1) hys r hr) ?_
+                    intro c hc; subst hc
+                    exact closeV 0 r (fun m _ h4 h3 h2 h1 => by
+                      dsimp only; rw [hO.value_eq]
+                      simp only [h1, h2, h3, hs, Bool.false_eq_true, dite_true, dite_false]; exact h4) rfl
+                  · rw [dite_eq_right hl2] at hr
+                    exact closeV 0 r (fun m _ h3 h2 h1 => by
+                      dsimp only; rw [hO.value_eq]
+                      simp only [h1, h2, h3, hs, hl2, Bool.false_eq_true, dite_true, dite_false]; exact hr) rfl
+                · cases hr
+                · cases hr
+              · rw [dite_eq_right hal] at hr
+                exact closeV 0 r (fun m _ h2 h1 => by
+                  dsimp only; rw [hO.value_eq]
+                  simp only [h1, h2, hs, hal, Bool.false_eq_true, dite_false]; exact hr) rfl
+            · cases hr
+            · cases hr
         · cases hr
         · cases hr
       · cases hr

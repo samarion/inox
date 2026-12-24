@@ -139,13 +139,32 @@ theorem uninterp_eq {A : Asm} {Q : Program} {f : Id} {tps tps0 : List Ty} {param
     · simp only [dite_eq_right_of_eq_false (eq_false hf), hr, h]
       cases bind_all params vs <;> rfl
 
-theorem apply_eq {A : Asm} {G : Graph} {Q : Program} {ps : List Param} {body : Expr}
+theorem uninterp_eq_none {A : Asm} {Q : Program} {f : Id} {tps tps0 : List Ty}
+    (h : NoInterp f tps0 Q) {fuel : Int} {env : Env}
+    (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) (es : List Expr) :
+    fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) =
+      bindR (feval_listA A noGraph O Q fuel env es) fun _ =>
+        if _h : fuel ≤ 0 then .OutOfFuel else .Stuck := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  have h : lookup_interpretation is f tps0 = .Stuck := h
+  rw [fevalA]
+  cases feval_listA A noGraph O (.Program fns cs ss is eqs _) fuel env es with
+  | Stuck => rfl
+  | OutOfFuel => rfl
+  | Ok vs =>
+    simp only [bindR]
+    by_cases hf : fuel ≤ 0
+    · simp only [dite_eq_left_of_eq_true (eq_true hf)]
+    · simp only [dite_eq_right_of_eq_false (eq_false hf), hr, h]
+
+theorem apply_eq {A : Asm} {G : Graph} [G.Unfolds] {Q : Program} {ps : List Param} {body : Expr}
     {tys : List TypeBinding} {vars : List Binding} {fuel : Int} {vs : List Value} :
     fapplyA A G O Q fuel (.ClosureV ps body (.Env tys vars)) vs =
       if _h : fuel ≤ 0 then .OutOfFuel else
         bindR (bind_all (param_ids ps) vs)
           (fun bs => fevalA A G O Q (fuel - 1) (Env.Env tys (append_env bs vars)) body) := by
-  rw [fapplyA]
+  rw [fapplyA_closure]
   by_cases hf : fuel ≤ 0
   · simp only [dite_eq_left_of_eq_true (eq_true hf)]
   · simp only [dite_eq_right_of_eq_false (eq_false hf)]
@@ -183,6 +202,25 @@ theorem construct_stuck_inv {A : Asm} {Q : Program} {I : Id → Option Id} {c s 
         simp at hst
       · rintro t e rfl
         simp at hst
+
+/-- A call of an invariant that fails, gets stuck or gives another value than `true` or a proposition, does so at
+an equivalent result. -/
+theorem fails_rl {r s : Result Value} (h : Inox.FEquivalent.RL Inox.Equivalent.EV r s)
+    (hr : r = .Stuck ∨ ∃ v, r = .Ok v ∧ v ≠ .BoolV true ∧ ∀ t e, v ≠ .PropV t e) :
+    s = .Stuck ∨ ∃ w, s = .Ok w ∧ w ≠ .BoolV true ∧ ∀ t e, w ≠ .PropV t e := by
+  rcases h with rfl | h
+  · rcases hr with h | ⟨_, h, _⟩ <;> cases h
+  rcases hr with rfl | ⟨v, rfl, h1, h2⟩
+  · cases s <;> simp only [Inox.Equivalent.RR] at h; exact .inl rfl
+  · cases s <;> simp only [Inox.Equivalent.RR] at h
+    rename_i w
+    refine .inr ⟨w, rfl, fun hw => ?_, fun t e hw => ?_⟩
+    · rcases inv_shape_ev (Inox.Equivalent.eqv_symm h) (.inl hw) with e | ⟨t, e, e'⟩
+      · exact h1 e
+      · exact h2 t e e'
+    · rcases inv_shape_ev (Inox.Equivalent.eqv_symm h) (.inr ⟨t, e, hw⟩) with e | ⟨t, e, e'⟩
+      · exact h1 e
+      · exact h2 t e e'
 
 /-- The program constructs no value where the invariant of the sort is stuck, or neither holds nor
 is a proposition. -/
@@ -305,13 +343,20 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
     {fuel : Int} (hfn : fuel ≤ n) (hst : fconstructA A noGraph O Ps fuel env c tps vs = .Stuck) :
     Ev fun f => fconstructA A' noGraph O P f env' c (encTys N tps) vs' = .Stuck := by
   obtain ⟨g, hI, hcall⟩ := construct_stuck_inv hc hst
-  obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
+  obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
     inv_body C.base C.funs (hi g hI) hnb hT
   obtain rfl := hcl rfl
+  replace hcall := fails_rl (hat.calls C.base A (.inl rfl) fuel _ _).1 hcall
+  have back : ∀ f, (fcallA A' noGraph O P f g (encTys N tps0) (env_types env')
+        [.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs'] = .Stuck ∨
+      ∃ r, fcallA A' noGraph O P f g (encTys N tps0) (env_types env')
+        [.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs'] = .Ok r ∧
+        r ≠ .BoolV true ∧ ∀ t e, r ≠ .PropV t e) →
+      fconstructA A' noGraph O P f env' c (encTys N tps) vs' = .Stuck := fun f h =>
+    construct_of_call hc' hI (fails_rl (hat.callsEnc C.base A' f (env_types env') _).2 h)
   have hR1 := Rel.tupleCons hR .tupleNil
   rcases hcall with h1 | ⟨r, h1, h2, h3⟩
-  · exact (C.call_stuck hFS hFP hEnc hTb hR1 hfn h1).mono fun f h' =>
-      construct_of_call hc' hI (.inl h')
+  · exact (C.call_stuck hFS hFP hEnc hTb hR1 hfn h1).mono fun f h' => back f (.inl h')
   · rcases C.call_ok hFS hFP hEnc hTb hR1 h1 with ⟨r', hRr, e⟩ | e
     · have hne : r' ≠ .BoolV true ∧ ∀ t e, r' ≠ .PropV t e := by
         rcases hkb with rfl | rfl
@@ -319,8 +364,8 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
           exact ⟨h2, fun _ _ h => by cases h⟩
         · cases hRr
           exact absurd rfl (h3 _ _)
-      exact e.mono fun f h' => construct_of_call hc' hI (.inr ⟨r', h', hne⟩)
-    · exact e.mono fun f h' => construct_of_call hc' hI (.inl h')
+      exact e.mono fun f h' => back f (.inr ⟨r', h', hne⟩)
+    · exact e.mono fun f h' => back f (.inl h')
 
 /-- An application of a function to arguments that relate: where the input's is stuck, so is the
 encoded one. -/
@@ -564,6 +609,25 @@ theorem callPoly {u : Bool} {f : Id} {is : List Nat} {tps : List Ty} {ks : List 
     exact (sa.1 hvs).mono fun f' h' => by simp only [fevalA, h']
   · cases hst
 
+/-- `callPoly`, also at type arguments whose erasures are of elements, for a function of
+`Sig.erased`. -/
+theorem callPolyE {u : Bool} {f : Id} {is : List Nat} {tps : List Ty} {ks : List Kind} {k : Kind}
+    {es es' : List Expr} (hf : S.funs f is = some (ks, k))
+    (hts : ElemTys Te is tps ∨ S.erased f = true ∧ ElemTys Te is (erase_all tps) ∧ NoFn S k)
+    (hnb : noBags N tps = true) (hcl : S.total f is = true)
+    (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FunctionInvocation f tps es)
+      (.FunctionInvocation f (encTys N tps) es') := by
+  rcases hts with hts | ⟨he, hts, -⟩
+  · exact C.callPoly hf hts hnb hcl ha iha
+  intro env env' hE fuel hfn hst
+  obtain ⟨-, -, -, hC⟩ := C.base.erasedFns f he
+  have h1 := ((hC A).1.eval fuel env tps es).1.stuck hst
+  have h2 := C.callPoly hf hts (noBags_erase N tps hnb) hcl ha iha env env' hE fuel hfn h1
+  rw [← erase_all_enc] at h2
+  exact h2.mono fun f' h' => ((hC A').2.eval f' env' (encTys N tps) es').2.stuck h'
+
 theorem callAt {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind} {es es' : List Expr}
     (hf : S.funsAt f tps = some (ks, k))
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) false)
@@ -624,17 +688,35 @@ theorem app {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind} {k : 
   · cases hst
 
 theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind}
-    {es es' : List Expr} (hf : S.unint f is = some (ks, k)) (hts : ElemTys Te is tps)
+    {es es' : List Expr} (hf : S.unint f is = some (ks, k)) (hts : ElemTys Te is (erase_all tps))
     (hcl : S.total f is = true)
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
     (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
     StuckAt O Ps P N R E T0 S A A' n Te Γ (.UninterpretedCall f tps es)
       (.UninterpretedCall f (encTys N tps) es') := by
   intro env env' hE fuel hfn hst
-  obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := C.funs.2.1 _ _ _ _ hf
   obtain ⟨_, hrS, hrP⟩ := poly_tys C.base.toBaseCore hE.1 hts
-  rw [hcl] at hEnc
+  rw [erase_resolve_erase_all C.base.sound] at hrS
+  rw [← erase_all_enc, erase_resolve_erase_all C.base.sound] at hrP
   have sa := C.args ha iha hE hfn
+  obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, hNP⟩ := C.funs.2.1 _ _ _ _ hf
+  case inr =>
+    rw [uninterp_eq_none hNS hrS] at hst
+    cases hl : feval_listA A noGraph O Ps fuel env es with
+    | Stuck => exact (sa.1 hl).mono fun _ h' => by rw [uninterp_eq_none hNP hrP]; simp only [h', bindR]
+    | OutOfFuel => rw [hl] at hst; cases hst
+    | Ok vs =>
+      rw [hl] at hst
+      simp only [bindR] at hst
+      have hpos : ¬ fuel ≤ 0 := fun h => by rw [dite_eq_left_of_eq_true (eq_true h)] at hst; cases hst
+      rcases sa.2 vs hl with ⟨vs', hR, ev⟩ | sv
+      · obtain ⟨m1, -, h1⟩ := ev
+        exact .of (max m1 1) fun f' hf' => by
+          rw [uninterp_eq_none hNP hrP]
+          simp only [h1 f' (by omega), bindR]
+          rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+      · exact sv.mono fun _ h' => by rw [uninterp_eq_none hNP hrP]; simp only [h', bindR]
+  rw [hcl] at hEnc
   rw [uninterp_eq hIS hrS] at hst
   cases hl : feval_listA A noGraph O Ps fuel env es with
   | Stuck => exact (sa.1 hl).mono fun _ h' => by rw [uninterp_eq hIP hrP]; simp only [h', bindR]

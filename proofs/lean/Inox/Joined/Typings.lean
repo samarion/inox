@@ -2,6 +2,9 @@
 module
 
 public import Inox.Joined.Up
+public import Inox.Joined.InvGen
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,8 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -101,10 +102,11 @@ arguments of an instance, matched with the fields `fs'` of its constructor of Lo
 selections of these from `p`: for a refinement by a predicate on the value alone that has a value
 on each value of the type of the field (`pkind`), the predicate at the selection; for a datatype type with refined type arguments,
 the call of its typing function of `A` at the selection, of a datatype of Logos that is that of
-the field; none for the other fields, which `fieldPair` matches with those of Logos. -/
-def guardsOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (p : Id) :
-    List Param → List Param → List Expr → Bool
-  | [], [], cs => cs.isEmpty
+the field; none for the other fields, which `fieldPair` matches with those of Logos. `iv` accepts the
+conjuncts after those of the fields, of the invariant of the datatype. -/
+def guardsOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (p : Id)
+    (iv : List Expr → Bool) : List Param → List Param → List Expr → Bool
+  | [], [], cs => iv cs
   | .Param _ U :: fs, .Param f' T' :: fs', cs =>
     let sel := Expr.ADTSelector (.Variable p) f'
     match U with
@@ -112,15 +114,15 @@ def guardsOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × List
       Inox.Input.pureExprCheck y q && fieldPair F M B T' &&
       decide (pkind (fun z => if z = y then some (valKOf T') else none) q = some .bool) &&
       match cs with
-      | c :: cs => exprEq 100 c (substVar y sel q) && guardsOk F A M p fs fs' cs
+      | c :: cs => exprEq 100 c (substVar y sel q) && guardsOk F A M p iv fs fs' cs
       | [] => false
     | U =>
-      if hasRef U then
+      if hasRef U || (typFnOf A U).isSome then
         match typFnOf A U, cs with
         | some (g, s'), .FunctionInvocation g' [] [a] :: cs =>
-          g' == g && exprEq 100 a sel && tyEq 100 T' (.ADTType s' []) && guardsOk F A M p fs fs' cs
+          g' == g && exprEq 100 a sel && tyEq 100 T' (.ADTType s' []) && guardsOk F A M p iv fs fs' cs
         | _, _ => false
-      else fieldPair F M U T' && guardsOk F A M p fs fs' cs
+      else fieldPair F M U T' && guardsOk F A M p iv fs fs' cs
   | _, _, _ => false
 
 /-- Whether `e` is the literal `true`. -/
@@ -130,24 +132,55 @@ def isTrueE : Expr → Bool
 
 /-- The body `e` of a typing function of `p` checks, for each constructor `c` of `cs` of the
 input, at the type arguments of `σ`, with fields to check, whether `p` is of the constructor
-that `κ` matches with `c` at the instance `i`, and then the guards of its fields (`guardsOk`); it is `true` for the
-others. -/
+that `κ` matches with `c` at the instance `i`, and then the guards of its fields (`guardsOk`) and what
+`iv` accepts for the invariant of the datatype; it is `true` for the others. -/
 def branchesOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × List Ty × Id)) (L : Link) (Q : Program)
-    (p i : Id) (σ : List (Id × Ty)) : List Constructor → Expr → Bool
+    (p i : Id) (σ : List (Id × Ty)) (iv : Id → List Param → List Param → List Expr → Bool) :
+    List Constructor → Expr → Bool
   | [], e => isTrueE e
   | .Constructor c _ fs :: cs, e =>
     match L.κ.lookup (c, i) with
     | some c' => match lookup_ctor (Inox.Simplified.ctorsOf Q) c' with
       | .Ok (.Constructor _ _ fs') =>
         let fs := Inox.Simplified.substParams σ fs
-        if guardsOk F A M p fs fs' [] then branchesOk F A M L Q p i σ cs e
+        if guardsOk F A M p (iv c fs fs') fs fs' [] then branchesOk F A M L Q p i σ iv cs e
         else match e with
           | .IfExpr (.IsConstructor (.Variable p') c'') g rest =>
-            p' == p && c'' == c' && guardsOk F A M p fs fs' (conjsOf g) &&
-              branchesOk F A M L Q p i σ cs rest
+            p' == p && c'' == c' && guardsOk F A M p (iv c fs fs') fs fs' (conjsOf g) &&
+              branchesOk F A M L Q p i σ iv cs rest
           | _ => false
       | _ => false
     | none => false
+
+/-- The selection of the field `g` of the input from the value of `p`, of a constructor whose fields
+`fs` are matched with the fields `fs'` of Logos, with the kind of its values, which has to be one of
+those that predicates compute with. -/
+def fieldSel (p : Id) : List Param → List Param → Id → Option (Expr × ValK)
+  | .Param f _ :: fs, .Param f' T' :: fs', g =>
+    if f = g then
+      if valKOf T' = .other then none else some (.ADTSelector (.Variable p) f', valKOf T')
+    else fieldSel p fs fs' g
+  | _, _, _ => none
+
+/-- The conjuncts `cs` are those of `e`, or `e`, or none where `e` is `true`. -/
+def conjsAre (e : Expr) : List Expr → Bool
+  | [] => isLitB true e
+  | cs => exprEq 100 (invConj cs) e
+
+/-- The conjuncts `cs` of a branch of a typing function for the constructor `c` of a datatype state its
+invariant `inv`, if it has one, at the value of `p` (`invGen`), whose fields `fs` are matched with the
+fields `fs'` of Logos. -/
+def invTail (F : List FunDef) (inv : Option Id) (p c : Id) (fs fs' : List Param) (cs : List Expr) :
+    Bool :=
+  match inv with
+  | none => cs.isEmpty
+  | some f => match lookup_fun F f with
+    | .Ok (.FunDef _ _ [a] _ _ body) =>
+      match invGen F (fieldSel p fs fs') (fun d => decide (d = c)) 8
+          (fun x => if x = a then some .self else none) body with
+      | some (e, .bool) => conjsAre e cs
+      | _ => false
+    | _ => false
 
 /-- The names of parameters. -/
 def paramNames (fs : List Param) : List Id := fs.map fun | .Param f _ => f
@@ -157,11 +190,11 @@ def instCtors (R : InputRead) (s : Id) : List Constructor :=
   R.ctors.filter fun | .Constructor _ s1 _ => s1 == s
 
 /-- Each typing function `g` of `A`, of the type `T` of the input, of the values of the datatype
-`s'` of Logos, is that of `T`: `T` is an instance of a sort of the input, without invariant, at
+`s'` of Logos, is that of `T`: `T` is an instance of a sort of the input at
 type arguments of `argTys`, `s'` is a datatype of Logos without type parameters, each of whose
 constructors `κ` matches with one of the sort, of as many fields, of distinct names, at type
 arguments that are those of `T` without their refinements, and the body of `g` checks the fields
-of the constructors of the sort (`branchesOk`), which `κ` matches with distinct constructors. -/
+of the constructors of the sort and its invariant (`branchesOk`, `invTail`), which `κ` matches with distinct constructors. -/
 def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List Ty × Id))
     (A : List (Ty × Id × Id)) : Ty × Id × Id → Bool :=
   fun (T, g, s') => match T with
@@ -172,9 +205,9 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
       | _ => false) &&
     ((instCtors R s).filterMap fun | .Constructor c _ _ => L.κ.lookup (c, i)).Nodup &&
     (match lookup_fun (progFuns Q) g, lookup_sort R.sorts s with
-    | .Ok (.FunDef g0 [] [p] _ _ body), .Ok (.Sort s0 tps none _) =>
+    | .Ok (.FunDef g0 [] [p] _ _ body), .Ok (.Sort s0 tps inv _) =>
       g0 == g && s0 == s && tps.length == Ts.length &&
-        branchesOk R.funs A M L Q p i (tps.zip Ts) (instCtors R s) body
+        branchesOk R.funs A M L Q p i (tps.zip Ts) (invTail R.funs inv p) (instCtors R s) body
     | _, _ => false) &&
     (Inox.Simplified.ctorsOf Q).all fun
       | .Constructor c'' s2 fs' => s2 != s' || match L.ctorPre c'' with
@@ -237,7 +270,7 @@ theorem nodup_tail_names {pre : List Param} {f : Id} {T : Ty} {rest : List Param
   exact (List.nodup_append.mp h).2.2 _ hm _ (by simp) rfl
 
 /-- The selection of the field `f'` from the value of `p` is the value of the field. -/
-theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+theorem feval_sel {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
     {p c' f' s2 : Id} {tps : List Ty} {T' : Ty} {pre rest : List Param} {vpre vrest : List Value}
     {w : Value} (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ w :: vrest)))
     (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ .Param f' T' :: rest)))
@@ -246,27 +279,28 @@ theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
   cases Q with
   | Program fns cs ss is eqs ft =>
   simp only [Inox.Simplified.ctorsOf] at hc
-  simp only [fevalA, hp, hc]
+  simp only [fevalA, hp, hc, Graph.Reads.sel]
   exact select_field_app pre vpre f' T' rest w vrest hpre hn
 
 /-- The fields whose guards hold, at the selections from the value of `p`, are of `FieldG`. -/
-theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Program}
+theorem guards_sem {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Ps Q : Program}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id} {fuel : Int} {env : Env}
-    {c' : Id} {tps : List Ty} {s2 : Id} :
+    {c' : Id} {tps : List Ty} {s2 : Id} {iv : List Expr → Bool} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (cs : List Expr),
       lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
-      guardsOk (progFuns Ps) A M p fs fs' cs = true →
+      guardsOk (progFuns Ps) A M p iv fs fs' cs = true →
       (∀ e ∈ cs, fevalA As G O Q fuel env e = .Ok (.BoolV true)) →
       fs'.length = vs.length →
-      FieldsG O Ps Q M A As G fs fs' vs
-  | [], [], _, _, [], _, _, _, _, _, _, _, _ => trivial
+      FieldsG O Ps Q M A As G fs fs' vs ∧
+        ∃ cs0, iv cs0 = true ∧ ∀ e ∈ cs0, fevalA As G O Q fuel env e = .Ok (.BoolV true)
+  | [], [], _, _, [], cs, _, _, _, _, h, hcs, _ => ⟨trivial, cs, h, hcs⟩
   | [], [], _, _, _ :: _, _, _, _, _, _, _, _, hl => by simp at hl
   | .Param x U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, cs, hp, hc, hpre, hn, h, hcs, hl => by
     obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
     have hsel := feval_sel (As := As) (G := G) (O := O) (fuel := fuel) hp hc hpre hnf
-    have hrec := fun cs' (h' : guardsOk (progFuns Ps) A M p fs fs' cs' = true)
+    have hrec := fun cs' (h' : guardsOk (progFuns Ps) A M p iv fs fs' cs' = true)
         (hcs' : ∀ e ∈ cs', fevalA As G O Q fuel env e = .Ok (.BoolV true)) =>
       guards_sem hO (Ps := Ps) fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs'
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' hcs' (by simpa using hl)
@@ -283,8 +317,8 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Pr
         subst this
         have hct := hcs _ (List.Mem.head _)
         rw [feval_substVar hO (Q' := Ps) hsel (Inox.Input.pureExprCheck_sound hq) [] []] at hct
-        exact ⟨.inr (.inl ⟨y, B, q, rfl, hq, hfp, fuel, hct⟩),
-          hrec cs' h fun e he => hcs e (List.mem_cons_of_mem _ he)⟩
+        have hr := hrec cs' h fun e he => hcs e (List.mem_cons_of_mem _ he)
+        exact ⟨⟨.inr (.inl ⟨y, B, q, rfl, hq, hfp, fuel, hct⟩), hr.1⟩, hr.2⟩
       · cases h
     · next U hU =>
       split at h
@@ -297,11 +331,12 @@ theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Pr
           have hT := Inox.Lowered.tyEq_eq _ _ _ hT
           have hct := hcs _ (List.Mem.head _)
           simp only [fevalA, feval_listA, hsel] at hct
-          exact ⟨.inr (.inr ⟨_, _, hg, hT, fuel, _, hct⟩),
-            hrec cs' h fun e he => hcs e (List.mem_cons_of_mem _ he)⟩
+          have hr := hrec cs' h fun e he => hcs e (List.mem_cons_of_mem _ he)
+          exact ⟨⟨.inr (.inr ⟨_, _, hg, hT, fuel, _, hct⟩), hr.1⟩, hr.2⟩
         · cases h
       · simp only [Bool.and_eq_true] at h
-        exact ⟨.inl h.1, hrec cs h.2 hcs⟩
+        have hr := hrec cs h.2 hcs
+        exact ⟨⟨.inl h.1, hr.1⟩, hr.2⟩
   | [], _ :: _, _, _, _, _, _, _, _, _, h, _, _ | _ :: _, [], _, _, _, _, _, _, _, _, h, _, _ => by
     simp [guardsOk] at h
   | .Param _ _ :: _, .Param _ _ :: _, _, _, [], _, _, _, _, _, _, _, hl => by simp at hl
@@ -350,13 +385,15 @@ the constructor `c` of the input, the fields of `c` have guards that hold. -/
 theorem branches_sem {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
     {A : List (Ty × Id × Id)} {M : List (Id × List Ty × Id)} {L : Link} {p i c' : Id}
     {σ : List (Id × Ty)} {tps : List Ty} {vs : List Value}
+    {iv : Id → List Param → List Param → List Expr → Bool}
     (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs)) :
-    ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p i σ cs e = true →
+    ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p i σ iv cs e = true →
       fevalA As G O Q fuel env e = .Ok (.BoolV true) →
       (cs.filterMap fun | .Constructor c _ _ => L.κ.lookup (c, i)).Nodup →
       ∀ c s fs, Constructor.Constructor c s fs ∈ cs → L.κ.lookup (c, i) = some c' →
       ∃ s2 fs', lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs') ∧
-        ∃ gs, guardsOk F A M p (Inox.Simplified.substParams σ fs) fs' gs = true ∧
+        ∃ gs, guardsOk F A M p (iv c (Inox.Simplified.substParams σ fs) fs')
+            (Inox.Simplified.substParams σ fs) fs' gs = true ∧
           ∀ e ∈ gs, fevalA As G O Q fuel env e = .Ok (.BoolV true)
   | [], _, _, _, _, _, _, _, hm, _ => by simp at hm
   | .Constructor c1 s1 fs1 :: cs, e, h, he, hnd, c, s, fs, hm, hk => by
@@ -428,44 +465,52 @@ theorem tot_of {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {e 
     Tot As G O Q env e :=
   ⟨b, f0, fun _ hf => (Inox.FMono.feval_mono_all hO hf e env).ok h⟩
 
-theorem andA_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} :
-    ∀ {es : List Expr}, (∀ e ∈ es, Tot As G O Q env e) →
-      ∃ b f0, ∀ f, f0 ≤ f → feval_andA As G O Q f env es = .Ok (.BoolV b)
-  | [], _ => ⟨true, 0, fun f _ => by rw [feval_andA]⟩
+/-- The conjunction of the expressions `es` has a Boolean value. -/
+def TotL (As : Asm) (G : Graph) (O : Oracle) (Q : Program) (env : Env) (es : List Expr) : Prop :=
+  ∃ b f0, ∀ f, f0 ≤ f → feval_andA As G O Q f env es = .Ok (.BoolV b)
+
+theorem totL_cons {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {e : Expr}
+    {es : List Expr} (h : Tot As G O Q env e) (hs : TotL As G O Q env es) :
+    TotL As G O Q env (e :: es) := by
+  obtain ⟨b, f0, he⟩ := h
+  obtain ⟨b', f1, hr⟩ := hs
+  refine ⟨b && b', max f0 f1, fun f hf => ?_⟩
+  rw [feval_andA]
+  simp only [feval_boolA, he f (by omega)]
+  cases b <;> simp [hr f (by omega)]
+
+/-- A conjunction whose conjuncts all hold holds. -/
+theorem feval_andA_all {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr}, (∀ e ∈ es, fevalA As G O Q fuel env e = .Ok (.BoolV true)) →
+      feval_andA As G O Q fuel env es = .Ok (.BoolV true)
+  | [], _ => by rw [feval_andA]
   | e :: es, h => by
-    obtain ⟨b, f0, he⟩ := h e (List.Mem.head _)
-    obtain ⟨b', f1, hr⟩ := andA_total (es := es) fun e' he' => h e' (List.mem_cons_of_mem _ he')
-    refine ⟨b && b', max f0 f1, fun f hf => ?_⟩
-    rw [feval_andA]
-    simp only [feval_boolA, he f (by omega)]
-    cases b <;> simp [hr f (by omega)]
+    simp only [feval_andA, feval_boolA, h e (List.Mem.head _), dite_true]
+    exact feval_andA_all fun e' he => h e' (List.mem_cons_of_mem _ he)
 
 theorem conjs_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {g : Expr}
-    (h : ∀ e ∈ conjsOf g, Tot As G O Q env e) : Tot As G O Q env g := by
+    (h : TotL As G O Q env (conjsOf g)) : Tot As G O Q env g := by
+  obtain ⟨b, f0, hb⟩ := h
   cases g with
-  | And es =>
-    obtain ⟨b, f0, hb⟩ := andA_total (As := As) (G := G) (O := O) (Q := Q) (env := env) h
-    exact ⟨b, f0, fun f hf => by simp only [fevalA]; exact hb f hf⟩
-  | _ => exact h _ (List.Mem.head _)
+  | And es => exact ⟨b, f0, fun f hf => by simp only [fevalA]; exact hb f hf⟩
+  | _ => exact ⟨b, f0, fun f hf => feval_and_one (hb f hf)⟩
 
 /-- The guards of the fields of a value, where the calls of typing functions at its fields have
 Boolean values, have Boolean values. -/
-theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
+theorem guards_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} (hO : O.Sound)
     (hTQ : O.TypingWF Q) {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id}
-    {env : Env} {c' : Id} {tps : List Ty} {s2 : Id} :
+    {env : Env} {c' : Id} {tps : List Ty} {s2 : Id} {iv : List Expr → Bool}
+    (hiv : ∀ cs, iv cs = true → TotL As G O Q env cs) :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (cs : List Expr) (E : Env),
       lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
       lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
       pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
-      guardsOk F A M p fs fs' cs = true →
+      guardsOk F A M p iv fs fs' cs = true →
       O.params_have_types Q E vs fs' = true →
       (∀ w ∈ vs, ∀ U g s'' E', (U, g, s'') ∈ A → O.has_type Q E' w (.ADTType s'' []) = true →
         ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q f g [] (env_types env) [w] = .Ok (.BoolV b)) →
-      ∀ e ∈ cs, Tot As G O Q env e
-  | [], [], _, _, _, cs, _, _, _, _, _, h, _, _ => by
-    simp only [guardsOk, List.isEmpty_iff] at h
-    subst h
-    simp
+      TotL As G O Q env cs
+  | [], [], _, _, _, cs, _, _, _, _, _, h, _, _ => hiv cs h
   | .Param x U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, cs, E, hp, hc, hpre, hn, h, ht,
       hih => by
     obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
@@ -474,8 +519,8 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
     (rw [(hTQ.so hO).params_have_types] at ht <;> try twf)
     simp only [Bool.and_eq_true] at ht
     obtain ⟨hw, ht⟩ := ht
-    have hrec := fun cs' (h' : guardsOk F A M p fs fs' cs' = true) =>
-      guards_total hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs' _
+    have hrec := fun cs' (h' : guardsOk F A M p iv fs fs' cs' = true) =>
+      guards_total hO hTQ hiv fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws cs' _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' h' ht
         (fun w' hw' => hih w' (List.mem_cons_of_mem _ hw'))
     simp only [guardsOk] at h
@@ -489,8 +534,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
         obtain ⟨he, h⟩ := h
         have := Inox.Lowered.exprEq_eq _ _ _ he
         subst this
-        intro e he
-        rcases List.mem_cons.mp he with rfl | he
+        refine totL_cons ?_ (hrec cs' h)
         · have hpe := Inox.Input.pureExprCheck_sound hq
           have hl : lookup_var (env_vars (.Env [] [.Binding y w])) y = .Ok w := by
             simp [env_vars, lookup_var]
@@ -504,7 +548,6 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
           rw [substVar_self hpe] at hself
           rw [hself, ← feval_substVar hO (hsel 0) hpe] at hw'
           exact tot_of hO hw'
-        · exact hrec cs' h e he
       · cases h
     · next U0 hU =>
       split at h
@@ -517,11 +560,9 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
           subst this
           have hT := Inox.Lowered.tyEq_eq _ _ _ hT
           subst hT
-          intro e he
-          rcases List.mem_cons.mp he with rfl | he
+          refine totL_cons ?_ (hrec cs' h)
           · obtain ⟨b, f0, hb⟩ := hih w (List.Mem.head _) _ g s' E (typFnOf_mem hg) hw
             exact ⟨b, f0, fun f hf => by simp only [fevalA, feval_listA, hsel]; exact hb f hf⟩
-          · exact hrec cs' h e he
         · cases h
       · simp only [Bool.and_eq_true] at h
         exact hrec cs h.2
@@ -532,25 +573,28 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
 
 /-- The body of a typing function, at a value of a constructor of Logos whose fields are typed
 and where the calls of typing functions at its fields have Boolean values, has a Boolean value. -/
-theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
+theorem branches_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} (hO : O.Sound)
     (hTQ : O.TypingWF Q) {A : List (Ty × Id × Id)} {M : List (Id × List Ty × Id)} {L : Link}
     {p : Id} {σ : List (Id × Ty)} {env : Env} {cv : Id} {tps : List Ty} {vs : List Value}
-    {sv : Id} {fsv : List Param} {E : Env}
+    {sv : Id} {fsv : List Param} {E : Env} {iv : Id → List Param → List Param → List Expr → Bool}
     (hp : lookup_var (env_vars env) p = .Ok (.ADTV cv tps vs))
     (hl : lookup_ctor (Inox.Simplified.ctorsOf Q) cv = .Ok (.Constructor cv sv fsv))
     (hn : (paramNames fsv).Nodup) (ht : O.params_have_types Q E vs fsv = true)
     (hih : ∀ w ∈ vs, ∀ U g s'' E', (U, g, s'') ∈ A → O.has_type Q E' w (.ADTType s'' []) = true →
       ∃ b f0, ∀ f, f0 ≤ f → fcallA As G O Q f g [] (env_types env) [w] = .Ok (.BoolV b)) :
-    ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p i σ cs e = true →
+    ∀ (cs : List Constructor) (e : Expr), branchesOk F A M L Q p i σ iv cs e = true →
+      (∀ c s fs, Constructor.Constructor c s fs ∈ cs → L.κ.lookup (c, i) = some cv →
+        ∀ es, iv c (Inox.Simplified.substParams σ fs) fsv es = true → TotL As G O Q env es) →
       Tot As G O Q env e
-  | [], e, h => by
+  | [], e, h, _ => by
     cases e with
     | BooleanLiteral b =>
       cases b
       · simp [branchesOk, isTrueE] at h
       · exact tot_of (f0 := 0) (b := true) hO (by simp [fevalA])
     | _ => simp [branchesOk, isTrueE] at h
-  | .Constructor c1 s1 fs1 :: cs, e, h => by
+  | .Constructor c1 s1 fs1 :: cs, e, h, hiv => by
+    have hiv' := fun c s fs hm => hiv c s fs (List.mem_cons_of_mem _ hm)
     simp only [branchesOk] at h
     split at h
     · next c' hk1 =>
@@ -559,7 +603,7 @@ theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O
         obtain ⟨_, _, _, hn1⟩ := Inox.Simplified.lookup_ctor_mem hl1
         cases hn1
         split at h
-        · exact branches_total hO hTQ hp hl hn ht hih cs e h
+        · exact branches_total hO hTQ hp hl hn ht hih cs e h hiv'
         · split at h
           · next p' c'' g rest =>
             simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -570,14 +614,15 @@ theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O
               rw [hl] at hl1
               simp only [Result.Ok.injEq, Constructor.Constructor.injEq] at hl1
               obtain ⟨-, -, rfl⟩ := hl1
-              have hgt := guards_total (cs := conjsOf g) hO hTQ _ fsv [] [] vs E
+              have hgt := guards_total (cs := conjsOf g) hO hTQ
+                (hiv c1 s1 fs1 (List.Mem.head _) hk1) _ fsv [] [] vs E
                 (by simpa using hp) (by simpa using hl) rfl (by simpa using hn) hg ht hih
               obtain ⟨b, f0, hb⟩ := conjs_total hgt
               exact ⟨b, f0, fun f hf => by
                 simp only [fevalA, feval_boolA, hp]
                 rw [dite_eq_left (by simp)]
                 exact hb f hf⟩
-            · obtain ⟨b, f0, hb⟩ := branches_total hO hTQ hp hl hn ht hih cs rest hr
+            · obtain ⟨b, f0, hb⟩ := branches_total hO hTQ hp hl hn ht hih cs rest hr hiv'
               exact ⟨b, f0, fun f hf => by
                 simp only [fevalA, feval_boolA, hp]
                 rw [dite_eq_right (by simpa using hc)]
@@ -586,9 +631,144 @@ theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O
       · cases h
     · cases h
 
+/-- Two elements of a list that `f` gives the same value are the same, where the values are distinct. -/
+theorem filterMap_nodup_inj {α β : Type} {f : α → Option β} {x y : α} {b : β} :
+    ∀ {l : List α}, (l.filterMap f).Nodup → x ∈ l → y ∈ l → f x = some b → f y = some b → x = y
+  | [], _, h, _, _, _ => by simp at h
+  | z :: l, hn, hx, hy, fx, fy => by
+    have key : ∀ {w}, w ∈ l → f w = some b → f z ≠ some b := fun hw fw fz => by
+      simp only [List.filterMap_cons, fz, List.nodup_cons] at hn
+      exact hn.1 (List.mem_filterMap.mpr ⟨_, hw, fw⟩)
+    rcases List.mem_cons.mp hx with rfl | hx' <;> rcases List.mem_cons.mp hy with rfl | hy'
+    · rfl
+    · exact absurd fx (key hy' fy)
+    · exact absurd fy (key hx' fx)
+    · refine filterMap_nodup_inj (l := l) ?_ hx' hy' fx fy
+      simp only [List.filterMap_cons] at hn
+      split at hn
+      · exact hn
+      · exact (List.nodup_cons.mp hn).2
+
+theorem select_substParams (σ : List (Id × Ty)) (g : Id) : ∀ (fs : List Param) (vs : List Value),
+    select_field (Inox.Simplified.substParams σ fs) vs g = select_field fs vs g
+  | [], _ => rfl
+  | .Param _ _ :: _, [] => rfl
+  | .Param f _ :: fs, v :: vs => by
+    simp only [Inox.Simplified.substParams, select_field, select_substParams σ g fs vs]
+
+theorem isPrim_of_has {k : ValK} (hk : k ≠ .other) {v : Value} (h : k.has v) : IsPrim v = true := by
+  cases k <;> first
+    | exact absurd rfl hk
+    | (obtain ⟨_, rfl⟩ := h; rfl)
+    | (obtain ⟨_, _, rfl, _⟩ := h; rfl)
+
+/-- The selection of a field from the value of `p` (`fieldSel`) gives the value of the field of the
+value of the input that it is lowered from. -/
+theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+    (hTQ : O.TypingWF Q) {L : Link} {B : Id → List Ty} {p : Id} {env : Env} {c' : Id}
+    {tps : List Ty} {s2 g : Id} {e : Expr} {k : ValK} :
+    ∀ (fs fs' pre : List Param) (vpre vs : List Value) (E : Env),
+      lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
+      lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ fs')) →
+      pre.length = vpre.length → (paramNames (pre ++ fs')).Nodup →
+      O.params_have_types Q E vs fs' = true → fieldSel p fs fs' g = some (e, k) →
+      ∃ w, LowV As G O Q env e k w ∧ select_field fs (upVs L B vs) g = .Ok w
+  | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, [], E, _, _, _, _, ht, _ => by
+    (rw [(hTQ.so hO).params_have_types] at ht <;> try twf); simp at ht
+  | .Param f U :: fs, .Param f' T' :: fs', pre, vpre, w :: ws, E, hp, hc, hpre, hn, ht, h => by
+    obtain ⟨hnf, hn'⟩ := nodup_tail_names hn
+    (rw [(hTQ.so hO).params_have_types] at ht <;> try twf)
+    simp only [Bool.and_eq_true] at ht
+    simp only [fieldSel] at h
+    split at h
+    · next hfg =>
+      subst hfg
+      split at h
+      · cases h
+      · next hk =>
+        cases h
+        have hw := valKOf_has hO hTQ ht.1
+        refine ⟨w, ⟨hw, fun fuel => feval_sel hp hc hpre hnf⟩, ?_⟩
+        simp only [upVs, select_field, upV_prim (isPrim_of_has hk hw), dite_true]
+    · next hfg =>
+      obtain ⟨w', h1, h2⟩ := fieldSel_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
+        (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 h
+      exact ⟨w', h1, by simpa only [upVs, select_field, hfg, dite_false] using h2⟩
+  | [], _, _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
+  | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
+
+/-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
+invariant at the value of the input, with enough fuel. -/
+theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+    (hTQ : O.TypingWF Q) {R : InputRead} {L : Link} {B : Id → List Ty} {p : Id} {env : Env}
+    {c c' : Id} {tps : List Ty} {s s2 : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
+    {vs : List Value} {E : Env} {inv : Option Id} {es : List Expr}
+    (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs))
+    (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs'))
+    (hn : (paramNames fs').Nodup) (ht : O.params_have_types Q E vs fs' = true)
+    (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
+    (h : invTail R.funs inv p c (Inox.Simplified.substParams σ fs) fs' es = true) :
+    ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
+      ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
+        call_with O qa R.program true fuel f args tenv [.ADTV c Ts (upVs L B vs)] = .Ok (.BoolV b) := by
+  unfold invTail at h
+  split at h
+  · simp only [List.isEmpty_iff] at h
+    subst h
+    exact ⟨true, fun _ => by simp only [feval_andA], fun f hf => by cases hf⟩
+  · next f =>
+    split at h
+    · next f0 tparams a pts r body hlf =>
+      split at h
+      · next e hg =>
+        have key : ∀ Ts E', lookup_var (env_vars E') a = .Ok (.ADTV c Ts (upVs L B vs)) →
+            GenV As G O Q R.program env E' body e .bool := fun Ts E' hE' => by
+          refine invGen_eval (v := .ADTV c Ts (upVs L B vs)) hO (fun g e1 k1 hs => ?_)
+            (fun d qa fuel E1 x hx => ?_) 8 _ body e .bool E' (fun x s hx => ?_) hg
+          · obtain ⟨w, h1, h2⟩ := fieldSel_val (As := As) (G := G) (L := L) (B := B) hO hTQ
+              (Inox.Simplified.substParams σ fs) fs' [] [] vs E
+              (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
+            refine ⟨w, h1, fun qa fuel E1 x hx => ?_⟩
+            rw [select_substParams] at h2
+            simp only [eval_with, hx, hlc]
+            exact h2
+          · simp only [eval_with, hx]
+          · split at hx
+            · next hxa => subst hxa; cases hx; exact ⟨_, hE', rfl⟩
+            · cases hx
+        obtain ⟨b, h1, -⟩ := genV_bool (key [] (.Env [] [.Binding a (.ADTV c [] (upVs L B vs))])
+          (by simp [env_vars, lookup_var]))
+        refine ⟨b, fun fuel => ?_, fun f' hf' Ts args tenv => ?_⟩
+        · unfold conjsAre at h
+          split at h
+          · cases lit_val h h1
+            simp only [feval_andA]
+          · have := Inox.Lowered.exprEq_eq _ _ _ h
+            subst this
+            have h1 := h1 fuel
+            match es with
+            | [] => simpa [invConj, feval_andA, fevalA] using h1
+            | [x] =>
+              simp only [invConj] at h1
+              simp only [feval_andA, feval_boolA, h1]
+              cases b <;> rfl
+            | x :: y :: es => simpa only [invConj, fevalA] using h1
+        · cases hf'
+          obtain ⟨b', h3, N, h4⟩ := genV_bool (key Ts (.Env (bind_types tparams args tenv)
+            [.Binding a (.ADTV c Ts (upVs L B vs))]) (by simp [env_vars, lookup_var]))
+          have : b' = b := by have := (h1 0).symm.trans (h3 0); simpa using this.symm
+          subst this
+          refine ⟨max (N + 1) 1, fun qa fuel hf => ?_⟩
+          unfold call_with
+          rw [dite_eq_right (by omega)]
+          simp only [InputRead.program, hlf, bind_all]
+          exact h4 qa (fuel - 1) (by omega)
+      · cases h
+    · cases h
+
 /-- The calls of the typing functions of `A` at values of their datatypes of Logos have Boolean
 values. -/
-theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Link}
+theorem typing_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {R : InputRead} {L : Link}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none) :
@@ -602,7 +782,8 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
     cases U with
     | ADTType s Ts =>
       simp only [Bool.and_eq_true] at hc
-      obtain ⟨⟨⟨⟨-, hsQ⟩, -⟩, hfn⟩, hcs⟩ := hc
+      obtain ⟨⟨⟨⟨-, hsQ⟩, hnd⟩, hfn⟩, hcs⟩ := hc
+      have hnd := of_decide_eq_true hnd
       have hG' := hG _ _ _ hm
       cases Q with
       | Program fns cs ss is eqs ft =>
@@ -627,9 +808,9 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
             simp only [bne_self_eq_false, Bool.false_or] at hcc
             split at hcc
             · simp only [Bool.and_eq_true, decide_eq_true_eq] at hcc
-              obtain ⟨⟨⟨-, -⟩, hnodup⟩, -⟩ := hcc
+              obtain ⟨⟨⟨⟨hji, hκ⟩, -⟩, hnodup⟩, hcc⟩ := hcc
               split at hfn
-              · rename_i g0 p _ _ body s4 tps4 eq4 hlf hls4
+              · rename_i g0 p _ _ body s4 tps4 inv4 eq4 hlf hls4
                 simp only [Bool.and_eq_true, beq_iff_eq] at hfn
                 obtain ⟨⟨⟨hg0, -⟩, -⟩, hbr⟩ := hfn
                 subst g0
@@ -642,11 +823,33 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
                   omega
+                have hiv : ∀ c s1 fs, Constructor.Constructor c s1 fs ∈ instCtors R s →
+                    L.κ.lookup (c, L.nm s (erase_all Ts)) = some c'' →
+                    ∀ es, invTail R.funs inv4 p c (Inox.Simplified.substParams (tps4.zip Ts) fs)
+                      fields' es = true → TotL As G O (.Program fns cs ss is eqs ft)
+                        (.Env [] [.Binding p
+                          (.ADTV c'' (erase_all (O.resolve_all (env_types E) [])) vs)]) es := by
+                  intro c s1 fs hcm hck es hes
+                  split at hcc
+                  · next c0 s0 fs0 hlc0 =>
+                    simp only [Bool.and_eq_true, beq_iff_eq] at hcc
+                    obtain ⟨⟨⟨⟨hc0, hs0⟩, -⟩, -⟩, -⟩ := hcc
+                    subst c0 s0
+                    have := filterMap_nodup_inj hnd hcm
+                      (y := .Constructor _ s fs0) (by
+                        simp only [instCtors, List.mem_filter, beq_self_eq_true, and_true]
+                        exact (Inox.Simplified.lookup_ctor_mem hlc0).1) hck (beq_iff_eq.mp hκ)
+                    simp only [Constructor.Constructor.injEq] at this
+                    obtain ⟨rfl, rfl, rfl⟩ := this
+                    obtain ⟨b, h1, -⟩ := invTail_val (As := As) (G := G) (B := L.targs) (L := L)
+                      hO hTQ hp (by simpa [Inox.Simplified.ctorsOf] using hlc) hnodup hpv' hlc0 hes
+                    exact ⟨b, 0, fun f _ => h1 f⟩
+                  · cases hcc
                 obtain ⟨b, f0, hb⟩ := branches_total hO hTQ hp
                   (by simpa [Inox.Simplified.ctorsOf] using hlc) hnodup hpv'
                   (fun w hw U g s'' E' hm' ht' =>
                     typing_total hO hTQ hA hG n w (hvs w hw) U g s'' E' _ hm' ht')
-                  (instCtors R s) body hbr
+                  (instCtors R s) body hbr hiv
                 refine ⟨b, max f0 0 + 1, fun f hf => ?_⟩
                 unfold fcallA
                 rw [dite_eq_right (by omega), hG']
@@ -820,7 +1023,7 @@ theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
 /-- A value of the datatype of Logos of a typing function of `A` that holds of it is lowered from
 its `upV`, which is of the type of the input of the typing function, at type arguments that
 resolve to those of the type. -/
-theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
+theorem up_guarded [G.Reads] (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none)
     (hCd : Cd.Typed O R.program)
@@ -871,7 +1074,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
               obtain ⟨⟨⟨⟨hc0, hs0⟩, hl⟩, hpk⟩, hfs⟩ := hcc
               subst c0 s0
               split at hfn
-              · rename_i g0 p _ _ body s4 tps4 eq4 hlf hls4
+              · rename_i g0 p _ _ body s4 tps4 inv4 eq4 hlf hls4
                 simp only [Bool.and_eq_true, beq_iff_eq] at hfn
                 obtain ⟨⟨⟨hg0, hs4⟩, hlen⟩, hbr⟩ := hfn
                 subst g0 s4
@@ -909,13 +1112,31 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                   (fun f T hm => by
                     show O.resolve (bind_types tps4 args (env_types E)) T = _
                     rw [resolve_inst hO tps4 args (env_types E) T, hres])
-                  hFG hpv'
+                  hFG.1 hpv'
                 simp only [upV, hpre, Option.map_some, Option.getD_some]
                 refine and_from ?_ fun ht => ⟨?_, ?_, by simp only [contains_function]; exact e⟩
                 · simp only [InputRead.program] at a ⊢
                   refine hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => ?_)
                   have ha := hqa.2 _ _ (hTW.det_params hO a)
-                  simp [Oracle.rhsWith, hlc0, hls4, herase, hres, ha]
+                  simp only [Oracle.rhsWith, hlc0, hls4, herase, hres, ha, decide_true, Bool.true_and]
+                  cases inv4 with
+                  | none => rfl
+                  | some f =>
+                    simp only []
+                    refine hqa.2 _ _ (hTW.detC_of_det (Oracle.Det.leaf fun qa _ => ?_))
+                    obtain ⟨cs0, hcs0, hcst⟩ := hFG.2
+                    obtain ⟨b, h1, h2⟩ := invTail_val (As := As) (G := G) (B := L.targs) (L := L)
+                      hO hTQ hp (by simpa [Inox.Simplified.ctorsOf] using hlc)
+                      (by simpa using hnodup) hpv' hlc0 hcs0
+                    have hb : b = true := by
+                      have := feval_andA_all (fuel := fuel - 1) hcst
+                      rw [h1] at this
+                      simpa using this
+                    subst hb
+                    obtain ⟨N, h2⟩ := h2 f rfl (erase_all Ts) args (env_types E)
+                    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
+                    exact ⟨N, .BoolV true, by simpa only [InputRead.program] using h2 qa N (by omega),
+                      by simp [value_holds_with]⟩
                 all_goals
                   have hT : erase_all (L.sortTargs j) = erase_all Ts := by
                     rw [← herase]

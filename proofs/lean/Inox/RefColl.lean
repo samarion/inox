@@ -488,7 +488,7 @@ theorem set_refEnc {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {A A' : 
 
 /-- Maps have encodings where their keys and values do. -/
 theorem map_refEnc {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (hn : noBag N (erase A) = true)
-    (hn' : noBag N (erase B) = true) (hA : RefEncAt O Ps P N R E T0 S m a Γ A A' kk)
+    (hn' : noBag N (erase B) = true) (hkk : S.keyTy (fun i T => T = T0 i) kk (erase A)) (hA : RefEncAt O Ps P N R E T0 S m a Γ A A' kk)
     (hV : RefEncAt O Ps P N R E T0 S m a Γ B B' kv) :
     RefEncAt O Ps P N R E T0 S m a Γ (.MapType A B) (.MapType A' B') (.map kk kv) := by
   have hO := hB.sound
@@ -521,7 +521,7 @@ theorem map_refEnc {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {A A' B 
     obtain ⟨b', eb, ht⟩ := tyEnc_right (N := N) b (by rw [hb]; exact hn)
     obtain ⟨c', ec, ht'⟩ := tyEnc_right (N := N) c (by rw [hc]; exact hn')
     have q' : equiv_value (.MapV b c xs d) (.MapV b c ws d1) = true := Inox.Equivalent.ev_map q q1
-    refine ⟨_, _, q', rel_map hr r1 ht ht', fun vars' hΓ => ?_⟩
+    refine ⟨_, _, q', rel_map hr r1 ht ht' (by rw [hb]; exact hkk), fun vars' hΓ => ?_⟩
     rw [has_type_ev hT q'] at hv
     obtain ⟨_, _, _, _, e, -, -, -, -, hu⟩ := (map_typed_iff hO hT).1 hv
     cases e
@@ -616,8 +616,10 @@ for those in the results of functions, where it holds of any size. -/
 theorem refTy_encAt {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ a t k, pos a t k → erase t = t ∧
-      (a = false → EncPos O Ps P N R E T0 S t k) ∧ ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n)
+    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop}
+    {key : Kind → Ty → Prop} (hkey : ∀ k t, key k t → S.keyTy (fun i T => T = T0 i) k t)
+    (hpos : ∀ a t k, pos a t k → erase t = t ∧
+      (a = false → PosPair O Ps P N R E T0 S t k) ∧ ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n)
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
         O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
@@ -632,7 +634,7 @@ theorem refTy_encAt {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Ki
       (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ (.ADTType s args) (.ADTType s args') k)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
     (hfld : ∀ a t k, fld t k → ClosedTy O t ∧ pos a t k) {a d : Bool} {Γ : List (Id × Kind)}
-    {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ T T' k) : ∀ m, (d = true → m = none) →
+    {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst key a d Γ T T' k) : ∀ m, (d = true → m = none) →
       (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
@@ -640,7 +642,7 @@ theorem refTy_encAt {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Ki
       RefEnc O Ps P N R E T0 S a Γ t (encTy N t) k := by
     intro a Γ t k h
     obtain ⟨e, h, hf⟩ := hpos a t k h
-    refine .of (by rw [erase_enc]) (fun ha vars vars' v v' _ hr _ hv => (h ha).pair vars vars' v v' (by rwa [e] at hr) hv)
+    refine .of (by rw [erase_enc]) (fun ha vars vars' v v' _ hr htv hv => h ha vars vars' v v' (by rwa [e] at hr) htv hv)
       fun vars vars0 v hΓ0 hv => ?_
     rw [has_type_vars hO hT e Ps vars []] at hv
     obtain ⟨w, v', q, t1, hr⟩ := hf _ v (Nat.lt_succ_self _) hv
@@ -727,7 +729,7 @@ theorem refTy_encAt {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Ki
         fun vars' hΓ => (tuple_cons_iff hO hT).2 ⟨_, _, rfl, t1 vars' hΓ, t2 vars' hΓ⟩⟩
   | inst h => exact fun m hd hm0 => hinst _ _ _ _ _ _ h _ m hd hm0
   | set _ hn ih => exact fun m hd hm => set_refEnc hB.toBaseCore hn (ih m hd hm)
-  | map _ _ hn hn' ih ih' => exact fun m hd hm => map_refEnc hB.toBaseCore hn hn' (ih m hd hm) (ih' m hd hm)
+  | map _ _ hn hn' hkk ih ih' => exact fun m hd hm => map_refEnc hB.toBaseCore hn hn' (hkey _ _ hkk) (ih m hd hm) (ih' m hd hm)
   | sigmaLast _ ih => exact fun m hd hm => sigmaLast_refEnc hB.toBaseCore (ih m hd hm)
   | sigmaCons _ _ ih ihr => exact fun m hd hm => sigmaCons_refEnc hB.toBaseCore (ih m hd hm) (ihr m hd hm)
   | @sort a _ _ _ _ _ _ _ hs hl hl' hk hn _ ih =>

@@ -143,7 +143,7 @@ theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     rename_i xs d _ _ xs' d' _ _ ys e _ _ ys' e'
     cases tx with | mmap tk tw td _ _ _ =>
     cases ty with | mmap uk uw ud _ _ _ =>
-    have fk : ∀ {a}, Has K.kinds Cd kk a → FoV a := fun h => has_foV hE.fo h (elK_foK hk.1)
+    have fk : ∀ {a}, Has K.kinds Cd kk a → FoV a := fun h => has_foV hE.fo h (elK_foK hk.1.1)
     have fx : ∀ a ∈ entryKeys xs, FoV a := fun a ha =>
       let ⟨_, hm⟩ := entryKeys_mem ha; fk (tk _ _ hm)
     have fy : ∀ a ∈ entryKeys ys, FoV a := fun a ha =>
@@ -157,8 +157,8 @@ theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
       · rw [h]; exact ud
       · exact uw _ _ h
     have key : ∀ {a a'}, FoV a → R kk a a' → R w (mget xs d a) (mget ys' e' a') := fun fa r =>
-      hR _ hk.2 (gx _) (gy _) (lookRel_get (hr _ (elK_foK hk.1)) (hl w) (A := A.getD .UnitType) (B := .UnitType) (.inr fx) hx fa r)
-        (lookRel_get (hr _ (elK_foK hk.1)) (hl w) (A := .UnitType) (B := .UnitType) (.inr fy) hy fa r) (mget_canonD he _)
+      hR _ hk.2 (gx _) (gy _) (lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := A.getD .UnitType) (B := .UnitType) (.inr fx) hx fa r)
+        (lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := .UnitType) (B := .UnitType) (.inr fy) hy fa r) (mget_canonD he _)
     refine ⟨hR _ hk.2 td ud hx.1 hy.1 (canonD_map_get.mp he).1, fun a ha hn => ?_, fun a' ha => ?_,
       hy.2.2.2⟩
     · obtain ⟨a', r, -⟩ := hx.2.1 a ha hn
@@ -357,9 +357,11 @@ theorem vkF_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → 
     cases x <;> cases x' <;> try exact hx.elim
     cases y <;> cases y' <;> try exact hy.elim
     rename_i xs d _ _ xs' d' _ _ ys e _ _ ys' e'
-    cases tx with | mmap tk tw td _ _ _ =>
+    cases tx with | mmap tk tw td tA _ _ =>
     cases ty with | mmap uk uw ud _ _ _ =>
-    have fk : ∀ {a}, Has K.kinds Cd kk a → FoV a := fun h => has_foV hE.fo h (elK_foK hk.1)
+    obtain ⟨T0, hT0, hc0⟩ := (Option.any_eq_true _ _).mp hk.1.2
+    have hKx := keysInf_of_erase (P := Ps) (tA T0 hT0) hc0
+    have fk : ∀ {a}, Has K.kinds Cd kk a → FoV a := fun h => has_foV hE.fo h (elK_foK hk.1.1)
     have kx : ∀ a ∈ entryKeys xs, Has K.kinds Cd kk a := fun a ha =>
       let ⟨_, hm⟩ := entryKeys_mem ha; tk _ _ hm
     have ky : ∀ a ∈ entryKeys ys, Has K.kinds Cd kk a := fun a ha =>
@@ -373,17 +375,17 @@ theorem vkF_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → 
       · rw [h]; exact ud
       · exact uw _ _ h
     have lx : ∀ {a a'}, FoV a → R kk a a' → R w (mget xs d a) (mget xs' d' a') := fun fa r =>
-      lookRel_get (hr _ (elK_foK hk.1)) (hl w) (A := .UnitType) (B := .UnitType)
+      lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := .UnitType) (B := .UnitType)
         (.inr fun a h => fk (kx a h)) hx fa r
     have ly : ∀ {a a'}, FoV a → R kk a a' → R w (mget ys e a) (mget ys' e' a') := fun fa r =>
-      lookRel_get (hr _ (elK_foK hk.1)) (hl w) (A := .UnitType) (B := .UnitType)
+      lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := .UnitType) (B := .UnitType)
         (.inr fun a h => fk (ky a h)) hy fa r
     have hkk : ∀ {ks : List MapEntry}, (∀ a ∈ entryKeys ks, Has K.kinds Cd kk a) →
         ∀ k ∈ entryKeys ks,
           (∀ a ∈ entryKeys xs, O.value_eq Ps n a k = .Ok (decide (canonD a = canonD k))) ∧
           ∀ a ∈ entryKeys ys, O.value_eq Ps n a k = .Ok (decide (canonD a = canonD k)) :=
-      fun h k hm => ⟨fun a ha => (eqC2_has hO hE hsE hk.1 (kx a ha) (h k hm)).1 n,
-        fun a ha => (eqC2_has hO hE hsE hk.1 (ky a ha) (h k hm)).1 n⟩
+      fun h k hm => ⟨fun a ha => (eqC2_has hO hE hsE hk.1.1 (kx a ha) (h k hm)).1 n,
+        fun a ha => (eqC2_has hO hE hsE hk.1.1 (ky a ha) (h k hm)).1 n⟩
     -- a key whose lookups differ
     have hne : ∀ {k}, Has K.kinds Cd kk k → k ∈ entryKeys xs ∨ k ∈ entryKeys ys →
         O.value_eq Ps n (mget xs d k) (mget ys e k) = .Ok false →
@@ -449,7 +451,9 @@ theorem vkF_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → 
             obtain ⟨k, hm, h⟩ := i2 (by simpa using hbt)
             rw [eq_comm, decide_eq_false_iff_not]; exact hne (kx k hm) (.inl hm) h
         all_goals cases he
-      · rw [dite_eq_right hqt] at he
+      · rw [dite_eq_right hqt, keys_cover_keysInf hKx] at he
+        dsimp only at he
+        rw [dite_eq_right Bool.false_ne_true] at he
         cases he
         rw [Bool.not_eq_true] at hqt
         rw [hqt, eq_comm, decide_eq_false_iff_not] at hq'

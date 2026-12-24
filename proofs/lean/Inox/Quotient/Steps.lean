@@ -2,8 +2,8 @@
 module
 
 public import Inox.Quotient.Relate
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -368,47 +368,65 @@ theorem ctorSort_lookup {c k s s' : Id} {fs : List Param} (h : ctorSort P c = so
   simp only [ctors] at h'
   simpa [ctorSort, h'] using h
 
-theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.raw s θ))
+theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST}
+    (hpl : ∀ {c tps vs}, sort_equality P c = none →
+      G.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel ∧
+        G'.select P sel (.ADTV c tps vs) = selectField P (.ADTV c tps vs) sel)
+    (he : Vl e (.raw s θ))
     (hT : ∀ c k fs Ts U, ctorSort P c = some s →
       lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) → D.FT c θ = some Ts →
         fieldT fs Ts sel = some U → U = T) : Vl (.ADTSelector e sel) T := by
   intro v hv
-  rw [fevalA] at hv
+  rw [fevalA_select] at hv
   split at hv <;> try cases hv
   next u hu =>
   obtain ⟨u', h1, r⟩ := he u hu
-  obtain ⟨d, Ts, xs, ys, rfl, rfl, hs, -, hF, r'⟩ := r_raw_inv r
+  obtain ⟨d, Ts, xs, ys, rfl, rfl, hs, hq, hF, r'⟩ := r_raw_inv r
+  rw [(hpl hq).1] at hv
+  have hpl' := (hpl (tps := θ) (vs := ys) hq).2
   cases P with
   | Program fs cs ss is eqm ft =>
-  dsimp only at hv
-  split at hv <;> try cases hv
-  next k hk =>
+  dsimp only [selectField] at hv
+  cases hk : lookup_ctor cs d with
+  | Stuck | OutOfFuel => rw [hk] at hv; cases hv
+  | Ok k =>
+  rw [hk] at hv
   obtain ⟨c', s', flds⟩ := k
   dsimp only at hv
   obtain ⟨U, w, e1, e2, r⟩ := r'.field hv
   cases ctorSort_lookup hs hk
   cases hT _ _ _ _ _ hs hk hF e1
-  exact ⟨w, h1.step1 fun m e => by rw [fevalA, e]; dsimp only; rw [hk]; exact e2, r⟩
+  exact ⟨w, h1.step1 fun m e => by
+    rw [fevalA_select, e]; dsimp only; rw [hpl']; dsimp only [selectField]; rw [hk]; exact e2, r⟩
 
-/-- Reads of equal values of a quotient are of representations of the same class. -/
-theorem val_sel (hO : O.Sound) {e : Expr} {s sel g : Id} {θ : List Ty}
-    (he : Vl e (.sh (.adt s θ))) (hs : RepSel P s sel g) : Vl (.ADTSelector e sel) (.rep g θ) := by
+/-- Reads of equal values of a quotient are of representations of the same class, where the graphs
+read them so. -/
+theorem val_sel {e : Expr} {s sel g : Id} {θ : List Ty}
+    (hsl : ∀ {a b x}, Rl (.sh (.adt s θ)) a b → G.select P sel a = .Ok x →
+      ∃ y, G'.select P sel b = .Ok y ∧ RepR O P Rep g θ x y)
+    (he : Vl e (.sh (.adt s θ))) : Vl (.ADTSelector e sel) (.rep g θ) := by
   intro v hv
-  rw [fevalA] at hv
+  rw [fevalA_select] at hv
   split at hv <;> try cases hv
   next u hu =>
   obtain ⟨u', h1, r⟩ := he u hu
+  obtain ⟨y, hy, r⟩ := hsl r hv
+  exact ⟨y, h1.step1 fun m e => by rw [fevalA_select, e]; exact hy, r_rep.2 r⟩
+
+/-- The reads of the representations of related values of a quotient, where no graph answers them. -/
+theorem sel_reads (hO : O.Sound) [G.Reads] [G'.Reads] {s sel g : Id} {θ : List Ty}
+    (hs : RepSel P s sel g) {a b x : Value} (r : Rl (.sh (.adt s θ)) a b)
+    (hv : G.select P sel a = .Ok x) : ∃ y, G'.select P sel b = .Ok y ∧ RepR O P Rep g θ x y := by
+  rw [Graph.select_reads] at hv ⊢
   obtain ⟨c, d, x, y, rfl, rfl, hc, hd, r⟩ := r_rep_of hO hs r
   obtain ⟨-, k, t, hk⟩ := hs c hc
   obtain ⟨-, k', t', hk'⟩ := hs d hd
   cases P with
   | Program fs cs ss is eqm ft =>
-  dsimp only [ctors] at hk hk' hv
-  rw [hk] at hv
-  simp only [select_field, dite_true, Result.Ok.injEq] at hv
+  dsimp only [ctors] at hk hk'
+  simp only [selectField, hk, select_field, dite_true, Result.Ok.injEq] at hv
   subst hv
-  exact ⟨y, h1.step1 fun m e => by rw [fevalA, e]; dsimp only; rw [hk']; simp [select_field],
-    r_rep.2 r⟩
+  exact ⟨y, by simp [selectField, hk', select_field], r⟩
 
 /-! ## Sets, bags and maps -/
 
@@ -771,9 +789,28 @@ theorem val_bagUnion {a b : Expr} {S : Shape} (ha : Vl a (.sh (.bag S)))
     rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only [bag_entries]; rw [e3]; rfl,
     r_bag (t' := t') hO hL (r.add hO hL r2)⟩
 
+omit hO hL in
+/-- The tag of one type is its resolution, erased. -/
+theorem tag_single (hR : O.SoundRest) {tys : List TypeBinding} {t : Ty} :
+    tag O tys [t] = [erase (O.resolve tys t)] := by
+  unfold tag
+  rw [Intended.soundRest_resolve_all_eq hR, Intended.soundRest_resolve_eq hR, Intended.resolveA,
+    Intended.resolveA]
+  rfl
+
+omit hL in
+/-- The key type of a map literal is of `keyOkS` once resolved, where its tag is. -/
+theorem keysOk_of_tag {tys : List TypeBinding} {t : Ty} {K : Shape}
+    (h : (tag O tys [t]).all (keyOkS K) = true) : KeysOk K (O.resolve tys t) := by
+  rw [tag_single hO.toSoundRest] at h
+  simp only [List.all_cons, List.all_nil, Bool.and_true] at h
+  exact (keyOkS_congr (erase_erase _)).symm.trans h
+
 theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : ST}
     (hk : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl k (.sh K))
-    (hv : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) (hd : Vl d V) :
+    (hv : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) (hd : Vl d V)
+    (ht : (tag O (env_types env) [t]).all (keyOkS K) = true)
+    (ht' : (tag O (env_types env') [t]).all (keyOkS K) = true) :
     Vl (.FiniteMap es d t u) (.map K V) := by
   have hC := cmp_shape (F := D.F) hO hL K
   have key : ∀ {d d' : Value}, Rl V d d' → ∀ {es : List ExprPair},
@@ -821,7 +858,7 @@ theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : S
   next x hx =>
   obtain ⟨x', e1, r1⟩ := hd x hx
   obtain ⟨zs', e, r⟩ := key r1 hk hv (.nil r1) hz
-  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], r_map.2 r⟩
+  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (keysOk_of_tag hO ht) (keysOk_of_tag hO ht')).2 r⟩
 
 theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb : Vl b (.sh K)) :
     Vl (.MapApply a b) V := by
@@ -832,7 +869,7 @@ theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb 
   split at hv <;> try cases hv
   next k hk =>
   obtain ⟨m', h1, r0'⟩ := ha m hm
-  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r⟩ := r_map_inv r0'
+  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   obtain ⟨k', h2, r2⟩ := hb k hk
   have r2 := r_sh.1 r2
   have hC := cmp_shape (F := D.F) hO hL K
@@ -854,7 +891,7 @@ theorem val_mapPut {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V))
   split at hv <;> try cases hv
   next y hy =>
   obtain ⟨m', h1, r0'⟩ := ha m hm
-  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r⟩ := r_map_inv r0'
+  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   dsimp only at hv
   split at hv <;> cases hv
   next zs hz =>
@@ -867,7 +904,7 @@ theorem val_mapPut {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V))
   cases h3.det (fun m hm => le_map_put (ve_le hO hm)) hz
   obtain ⟨N, hN⟩ := h1.and h2
   obtain ⟨N', hN'⟩ := h5.and h4
-  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t') (u' := u')).2 (r.put hO hL r2 r3)⟩
+  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t') (u' := u') i1 i2).2 (r.put hO hL r2 r3)⟩
   obtain ⟨f1, f2⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
   obtain ⟨f3, f4⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only
@@ -885,9 +922,9 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
   next q hq =>
   obtain ⟨t0, ks, t0', ks', rfl, h0, r0⟩ := val_setA hO hL ha hs
   obtain ⟨m', h1, r0'⟩ := hb m hm
-  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r⟩ := r_map_inv r0'
+  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   obtain ⟨q', h2, r2'⟩ := hc q hq
-  obtain ⟨t2, u2, xs2, d2, t2', u2', ys2, d2', rfl, rfl, r2⟩ := r_map_inv r2'
+  obtain ⟨t2, u2, xs2, d2, t2', u2', ys2, d2', rfl, rfl, r2, j1, j2⟩ := r_map_inv r2'
   dsimp only [set_elems] at hv
   split at hv <;> try cases hv
   next zs hz =>
@@ -897,9 +934,9 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
   have h3 := ev_map_without hO.toSoundRest hC r0.has.1 r2.keys_left
   have h4 := ev_map_without hO.toSoundRest hC r0.has.2 r2.keys_right
   cases h3.det (fun m hm => le_map_without hO (ve_le hO hm)) hz
-  have h5 := ev_map_take hO.toSoundRest hC r.keys_left ⟨_, r.dflt⟩ (acc := withoutB (eqB O P) ks xs2)
+  have h5 := ev_map_take hO.toSoundRest hC r.keys_left r.dl (acc := withoutB (eqB O P) ks xs2)
     (fun x v m => r2.keys_left x v (withoutB_sub _ m)) r0.has.1
-  have h6 := ev_map_take hO.toSoundRest hC r.keys_right ⟨_, r.dflt⟩
+  have h6 := ev_map_take hO.toSoundRest hC r.keys_right r.dr
     (acc := withoutB (eqB O P) ks' ys2) (fun x v m => r2.keys_right x v (withoutB_sub _ m)) r0.has.2
   cases h5.det (fun m hm => le_map_take hO (ve_le hO hm)) hz2
   obtain ⟨N, hN⟩ := h0.and h1
@@ -911,7 +948,7 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
         | .Ok rest => map_take O P m rest ks' ys d'
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel) _))
-  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t2') (u' := u2')).2 (r.merge hO hL r0 r2)⟩
+  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t2') (u' := u2') j1 j2).2 (r.merge hO hL r0 r2)⟩
   obtain ⟨f1, f2⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
   obtain ⟨f3, f4⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only at f4 ⊢

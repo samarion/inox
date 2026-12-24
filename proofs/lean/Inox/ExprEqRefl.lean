@@ -14,10 +14,6 @@ namespace Inox
 
 open Inox.Semantics
 
-theorem exprBeq_refl (e : Expr) : exprBeq e e = true := by
-  unfold exprBeq
-  rw [(fullEqFuel_refl _).2 e (Nat.lt_succ_self _)]
-
 theorem tysBeq_refl : ∀ Ts : List Ty, tysBeq Ts Ts = true
   | [] => rfl
   | T :: Ts => by simp only [tysBeq, tyBeq_refl T, tysBeq_refl Ts, Bool.and_self]

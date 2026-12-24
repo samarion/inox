@@ -2,11 +2,12 @@
 module
 
 public import Inox.Input
-public import Inox.PredInput
 public import Inox.BagNames
+public import Inox.PredInput
 public import Inox.BagInput.Typed
 public import Inox.BagInput.Programs
 public import Inox.EncTypes
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,7 +16,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -214,13 +214,14 @@ def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
     queriesOk R0.query Re.query C.covered
 
 /-- The checks of `check` for the names `L` of the encoder and the coverage `C`: those of `coverCheck`,
-where the coverage has no types of functions and no uninterpreted functions. -/
+where the coverage has no types of functions and no uninterpreted functions, and checks the bodies of its functions
+at their type arguments. -/
 def checkAt (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
-  C.sig.fns.isEmpty && C.varFns.isEmpty && C.sig.unint.isEmpty && coverCheck L C R0 Re
+  C.sig.fns.isEmpty && C.varFns.isEmpty && C.sig.unint.isEmpty && C.scoped && coverCheck L C R0 Re
 
 /-- The names of the encoder of bags in the encoded input `Re` of the certificate, and a coverage of its
 input that `checkAt` accepts: that of `coversRead`, or that where the bodies of functions have values
-and type parameters are of no type (`coversTotal`). -/
+(`coversTotal`). -/
 def coverageOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>

@@ -5,6 +5,7 @@ public import Inox.Joined.ClassLow
 public import Inox.Joined.CollLow
 public import Inox.Joined.FnLink
 public import Inox.Joined.TypedOfTy
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,7 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -34,7 +34,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy)
 
-variable {L : Link} {R : InputRead}
+variable {L : Link} {R : InputRead} {br : ByResults}
 
 /-- The kind of a type relates a value of the type to the lowering of each value of the type that has
 the normal form of its own. -/
@@ -129,7 +129,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     have hb : Rep R.ctors R.sorts A b := rep_self (ofTy_of_tcv hb)
     have fo : ∀ {y}, Rep R.ctors R.sorts A y → FoV y := fun {y} hy =>
       lowA_foV (E := (L.sig R).eqSorts) (fun s tps hd he c fs hc => by
-        obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
+        obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
         obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
         exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩) _ y A (Nat.lt_succ_self _) hy h1 hf
     exact (vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
@@ -140,10 +140,10 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     simp only [kA] at h1
     split at h1 <;> cases h1
     next hd =>
-    obtain ⟨tparams, inv, hs, hl, _, _, hE, -, hf⟩ := kfOk_spec hk hd
+    obtain ⟨tparams, inv, eq, hs, hl, _, _, hE, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨fs, hc, hFs⟩ : ∃ fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
         Fs = (param_types fs).map (esubst fun x => (tparams.zip (erase_all tps)).lookup x) := by
-      have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv none) := hs
+      have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv eq) := hs
       unfold ctorTys at hF
       rw [hs'] at hF
       split at hF

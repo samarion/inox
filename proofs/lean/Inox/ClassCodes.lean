@@ -3,6 +3,7 @@ module
 
 public import Inox.Data
 public import Inox.Countable
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -35,9 +35,6 @@ open Inox.Equivalent
 
 /-- The integer of the class of `v`. -/
 noncomputable def classCode (v : Value) : Int := Inox.Countable.valueCode (rep v)
-
-/-- The integer of the class of `v`, at every type. -/
-noncomputable abbrev classCodeT : Ty → Value → Int := fun _ => classCode
 
 /-- Two values have the same integer exactly when they are in the same class. -/
 theorem classCode_eq_iff {v w : Value} : classCode v = classCode w ↔ Same v w := by

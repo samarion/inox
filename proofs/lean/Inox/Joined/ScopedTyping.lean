@@ -6,6 +6,7 @@ public import Inox.BoundTyping
 public import Inox.Joined.FreeVars
 public import Inox.Joined.TypedClosures
 public import Inox.Joined.LamTREval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,20 +15,17 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Lambdas that name no type parameter
 
 An expression that names no type parameter (`NoTyParams`), in the types of its lambdas and calls
-too, type checks alike whatever types its context binds (`tcE_noTyParams`). A lambda that names
-none has closures of its type in any type environment (`tcv_lam`), and those over the same values
-are equivalent (`ev_lam_tys`), whatever the types of its parameters, of the variables that it
-captures and of its body. `lamClosedIn` checks it, with that the lambda only captures some
-variables (`free_lam_closedIn`).
+too, type checks alike whatever types its context binds (`tcE_noTyParams`), and the closures of a lambda
+that names none over the same values are equivalent (`ev_lam_tys`), whatever types their
+environments bind. `lamClosedIn` checks that a lambda only captures some variables
+(`free_lam_closedIn`).
 -/
 
 namespace Inox.Joined
@@ -217,48 +215,23 @@ theorem tyAgree_tysOf : ∀ tys : List TypeBinding, TyAgree (tysOf tys) tys
 
 variable {A : Ask} {P : Program}
 
-/-- The lambda captures only variables of `X` and names no type parameter. -/
+/-- The lambda captures only variables of `X`. -/
 def lamClosedIn (X : List Id) (ps : List Param) (b : Expr) : Bool :=
-  (fvE (.Lambda ps b)).all X.contains &&
-    Inox.Lowered.exprEq 10000 (Inox.TypeSubst.esubst unitS (.Lambda ps b)) (.Lambda ps b)
+  (fvE (.Lambda ps b)).all X.contains
 
 /-- The free variables of a lambda of `lamClosedIn`. -/
 theorem free_lam_closedIn {X : List Id} {ps : List Param} {b : Expr} {z : Id}
     (h : lamClosedIn X ps b = true) (hz : occurs_free z (.Lambda ps b) = true) : z ∈ X := by
-  simp only [lamClosedIn, Bool.and_eq_true, List.all_eq_true] at h
-  exact List.contains_iff_mem.mp (h.1 z (fvE_sound _ hz))
-
-theorem lamClosedIn_noTy {X : List Id} {ps : List Param} {b : Expr}
-    (h : lamClosedIn X ps b = true) :
-    Inox.TypeSubst.psubst unitS ps = ps ∧ Inox.TypeSubst.esubst unitS b = b := by
-  simp only [lamClosedIn, Bool.and_eq_true] at h
-  have := Inox.Lowered.exprEq_eq _ _ _ h.2
-  simpa only [Inox.TypeSubst.esubst, Expr.Lambda.injEq] using this
-
-/-- The closures of a lambda that type checks and names no type parameter are values of its type
-in any type environment, where the variables that it captures have such values of their types. -/
-theorem tcv_lam {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
-    {U : Ty} {ps : List Param} {b : Expr} {X : List Id} (hcl : lamClosedIn X ps b = true)
-    (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all (param_types ps)) ++ Γ) b =
-      some U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
-    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
-    (tys : List TypeBinding) (hdecl : (∀ Ts R f, A (.FunctionType Ts R) f) ∨ CtxDecl (pSs P) Γ (.Lambda ps b))
-    [hA : Asked (A (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)))] :
-    TCVA A P (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)) := by
-  obtain ⟨h1, h2⟩ := lamClosedIn_noTy hcl
-  have hps : erase_all ((param_types ps).map (esubst fun x => (tysOf tys).lookup x)) =
-      erase_all (param_types ps) := by
-    rw [esubsts_noTy _ (dsubsts_param_types h1), erase_all_map_erase]
-  rw [← hps] at hb hA ⊢
-  exact .clo GT hGT (tysOf tys) Γ ((tcE_noTyParams _ h2 _).trans hb) hbd hval (tyAgree_tysOf tys)
-    hdecl
+  simp only [lamClosedIn, List.all_eq_true] at h
+  exact List.contains_iff_mem.mp (h z (fvE_sound _ hz))
 
 /-- The closures of a lambda that names no type parameter over the same values are equivalent,
 whatever types their environments bind. -/
-theorem ev_lam_tys {X : List Id} {ps : List Param} {b : Expr} (h : lamClosedIn X ps b = true)
+theorem ev_lam_tys {ps : List Param} {b : Expr} (h : NoTyParams (.Lambda ps b))
     (tys tys' : List TypeBinding) (vs : List Binding) :
-    Inox.Equivalent.EV (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs)) :=
-  Inox.TypeSubst.ev_tyfree_clo (lamClosedIn_noTy h).1 (lamClosedIn_noTy h).2 tys tys' vs
+    Inox.Equivalent.EV (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs)) := by
+  simp only [NoTyParams, Inox.TypeSubst.esubst, Expr.Lambda.injEq] at h
+  exact Inox.TypeSubst.ev_tyfree_clo h.1 h.2 tys tys' vs
 
 /-! ## Types of substituted type parameters, without their refinements -/
 

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.StepIn
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -395,12 +395,12 @@ end
 /-! ## Terms and values before and after a step -/
 
 /-- The term `e'` may replace `e` where the variables have values of the types `Γ` and the facts of
-the path `Fs` hold: `e` type checks, `e'` has the values of `e`, and, given `S`, it gets stuck where
+the path `Fs` hold, and without types in `σ` none are bound: `e` type checks, `e'` has the values of `e`, and, given `S`, it gets stuck where
 `e` does. -/
 def PartStep (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (Fs : List Fact) (e e' : Expr) : Prop :=
   (∃ T, tcE (pCs P) (pSs P) GT σ Γ e = some T) ∧
-  ∀ tys vs, TyAgree σ tys → Bnd Γ vs → CtxW O P Γ vs → PathH O P Fs (.Env tys vs) →
+  ∀ tys vs, TyAgree σ tys → (σ = [] → tys = []) → Bnd Γ vs → CtxW O P Γ vs → PathH O P Fs (.Env tys vs) →
     (∀ m v, eval O P true m (.Env tys vs) e = .Ok v → ∃ k, eval O P true k (.Env tys vs) e' = .Ok v) ∧
     (S → ∀ m, eval O P true m (.Env tys vs) e = .Stuck → ∃ k, eval O P true k (.Env tys vs) e' = .Stuck)
 
@@ -467,7 +467,7 @@ inductive VR (O : Oracle) (P : Program) (S : Prop) : Value → Value → Prop wh
       (hdom : ∀ x, (∃ a, lookup_var vs x = .Ok a) ↔ ∃ a, lookup_var vs' x = .Ok a)
       (hrel : ∀ x a a', lookup_var vs x = .Ok a → lookup_var vs' x = .Ok a' → VR O P S a a')
       (hB : CtxBound Γ vs' (.Lambda ps b'))
-      (hX : b = b' ∨ Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧
+      (hX : b = b' ∨ (σ = [] → tys = []) ∧ Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧
         XR O P S GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) (Fs.filterMap (dropPath (param_ids ps))) b b')
       (hE : E = capture (.Env tys vs) (.Lambda ps b)) (hE' : E' = capture (.Env tys vs') (.Lambda ps b')) :
       VR O P S (.ClosureV ps b E) (.ClosureV ps b' E')

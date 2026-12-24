@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ClassLower
 public import Inox.Joined.LowAll
 public import Inox.Joined.LowKinds
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,10 +13,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Values of one class are lowered to one value
@@ -37,7 +36,7 @@ set_option linter.unusedSectionVars false
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Encoded (IsPrim)
 
-variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {Kc : Id → List Ty → Option Id}
+variable {br : ByResults} {O : Oracle} {P : Program} {cd : Ty → Value → Int} {Kc : Id → List Ty → Option Id}
   {τ τs : List (Id × Id)} {M : List (Ty × Id)}
 
 /-- Values that are lowered to values of one normal form at the type `T`. -/
@@ -203,6 +202,13 @@ theorem tcv_mget {K V : Ty} {xs : List MapEntry} {d : Value}
   · rwa [h']
   · exact (h _ _ h').2
 
+/-- What holds of the values and the default of a map holds of what it gives keys. -/
+theorem mget_holds {Q : Value → Prop} {xs : List MapEntry} {d : Value}
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ xs → Q w) (hd : Q d) (a : Value) : Q (mget xs d a) := by
+  rcases mget_mem xs d a with h' | ⟨b, h', -⟩
+  · rwa [h']
+  · exact h _ _ h'
+
 /-! ## Values of one normal form -/
 
 section Main
@@ -313,11 +319,12 @@ theorem lowEq_fn (hF : ∀ T a b, isArrow T = true → G T → CStep O P (erase 
   | _ => simp only [erase, reduceCtorEq] at he'
 
 omit hG in
-theorem selfT_map {K V k t : Ty} {xs : List MapEntry} {d : Value}
+theorem selfT_map_parts {K V k t : Ty} {xs : List MapEntry} {d : Value}
     (h : SelfT O P (.MapType K V) (.MapV k t xs d)) :
     (∀ a w, MapEntry.MapEntry a w ∈ xs → SelfT O P K a ∧ SelfT O P V w) ∧ SelfT O P V d := by
-  obtain ⟨_, _, _, _, e, h1, h2, -⟩ := tcv_map h
-  cases e; exact ⟨h1, h2⟩
+  obtain ⟨_, _, _, _, e, h1, h2, -⟩ := val_map h.val
+  cases e
+  exact ⟨fun a w hm => ⟨(h1 a w hm).1.selfT, (h1 a w hm).2.selfT⟩, h2.selfT⟩
 
 /-- Maps are lowered alike where their defaults are, and what each class of keys finds in them. -/
 theorem lowEq_lookups {A B K' V' k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
@@ -331,12 +338,13 @@ theorem lowEq_lookups {A B K' V' k t k' t' : Ty} {xs ys : List MapEntry} {d d' :
     LowEq P cd Kc τ τs M (.MapType A B) (.MapV k t xs d) (.MapV k' t' ys d') := by
   subst e1 e2
   obtain ⟨-, -, hk⟩ := hG.map hU
-  obtain ⟨hx, hdx⟩ := selfT_map ha
-  obtain ⟨hy, hdy⟩ := selfT_map hb
+  obtain ⟨hx, hdx⟩ := selfT_map_parts ha
+  obtain ⟨hy, hdy⟩ := selfT_map_parts hb
   have hd := hd hdx hdy
-  refine lowEq_map (Q := TCV O P (erase A)) (tcv_keys hx) (tcv_keys hy) hk hd fun a => ?_
-  have h1 : SelfT O P (erase B) (mget xs d a) := tcv_mget hx hdx a
-  have h2 : SelfT O P (erase B) (mget ys d' a) := tcv_mget hy hdy a
+  refine lowEq_map (Q := TCV O P (erase A)) (tcv_keys fun a w h => ⟨(hx a w h).1.tcv, (hx a w h).2.tcv⟩)
+    (tcv_keys fun a w h => ⟨(hy a w h).1.tcv, (hy a w h).2.tcv⟩) hk hd fun a => ?_
+  have h1 : SelfT O P (erase B) (mget xs d a) := mget_holds (fun a w h => (hx a w h).2) hdx a
+  have h2 : SelfT O P (erase B) (mget ys d' a) := mget_holds (fun a w h => (hy a w h).2) hdy a
   rw [mget_lookupK] at h1 h2
   rw [mget_lookupK, mget_lookupK]
   exact h _ hd h1 h2
@@ -360,18 +368,18 @@ theorem tre_zip_mem {Ws : Oracle → Prop} {l : Leaf} {T : Ty} : ∀ {xs ys : Li
 omit hG in
 theorem selfT_mem {T t : Ty} {xs : List Value} (h : SelfT O P (.SetType T) (.SetV t xs)) :
     ∀ x ∈ xs, SelfT O P T x := by
-  obtain ⟨_, _, e, h, -⟩ := tcv_set h; cases e; exact h
+  obtain ⟨_, _, e, h, -⟩ := val_set h.val; cases e; exact fun x hx => (h x hx).selfT
 
 omit hG in
 /-- The elements of equivalent lists are each at the position of one of the other. -/
-theorem evs_zip : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys →
+theorem evs_zip_mem : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys →
     (∀ x ∈ xs, ∃ y, (x, y) ∈ xs.zip ys) ∧ ∀ y ∈ ys, ∃ x, (x, y) ∈ xs.zip ys
   | [], [], _ => by simp
   | [], _ :: _, h | _ :: _, [], h => by simp [Inox.Equivalent.EVs] at h
   | a :: as, b :: bs, h => by
     have h' : equiv_values _ _ = true := h
     unfold equiv_values at h'
-    obtain ⟨h1, h2⟩ := evs_zip (Bool.and_eq_true_iff.mp h').2
+    obtain ⟨h1, h2⟩ := evs_zip_mem (Bool.and_eq_true_iff.mp h').2
     refine ⟨fun x hx => ?_, fun y hy => ?_⟩
     · rcases List.mem_cons.mp hx with rfl | hx
       · exact ⟨b, .head _⟩
@@ -442,8 +450,10 @@ theorem lowEq_of_ev
       | cons T Ts ih =>
         intro xs ys hs hT hx hy h
         simp only [erase_all] at hx hy
-        cases hx with | cons hx tx =>
-        cases hy with | cons hy ty =>
+        cases hx.1 with | cons _ _ =>
+        cases hy.1 with | cons _ _ =>
+        obtain ⟨hx, tx⟩ := selfTs_cons hx
+        obtain ⟨hy, ty⟩ := selfTs_cons hy
         have h' : equiv_values _ _ = true := h
         unfold equiv_values at h'
         obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h'
@@ -458,8 +468,8 @@ theorem lowEq_of_ev
     | RefinementType x V p => exact absurd rfl (hne.1 x V p)
     | TupleType Ts =>
       simp only [erase] at ha hb
-      obtain ⟨xs, rfl, -⟩ := tcv_tuple ha
-      obtain ⟨ys, rfl, -⟩ := tcv_tuple hb
+      obtain ⟨xs, rfl, -⟩ := tcv_tuple ha.tcv
+      obtain ⟨ys, rfl, -⟩ := tcv_tuple hb.tcv
       obtain ⟨zs, e, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       simp only [Value.TupleV.sizeOf_spec] at hsz
@@ -467,8 +477,8 @@ theorem lowEq_of_ev
         (selfT_tuple ha) (selfT_tuple hb) he)
     | ADTType s tps =>
       simp only [erase] at ha hb
-      obtain ⟨c, xs, Fs, rfl, hF1, -⟩ := tcv_adt ha
-      obtain ⟨c', ys, Fs', rfl, hF', -⟩ := tcv_adt hb
+      obtain ⟨c, xs, Fs, rfl, hF1, -⟩ := tcv_adt ha.tcv
+      obtain ⟨c', ys, Fs', rfl, hF', -⟩ := tcv_adt hb.tcv
       obtain ⟨zs, e, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       obtain ⟨h1, h2⟩ := hG.adt hU c Fs hF1
@@ -479,12 +489,12 @@ theorem lowEq_of_ev
       exact lowEq_adt (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) h1 hx hy he)
     | SetType A =>
       simp only [erase] at ha hb
-      obtain ⟨t, xs, rfl, -⟩ := tcv_set ha
-      obtain ⟨t', ys, rfl, -⟩ := tcv_set hb
+      obtain ⟨t, xs, rfl, -⟩ := tcv_set ha.tcv
+      obtain ⟨t', ys, rfl, -⟩ := tcv_set hb.tcv
       obtain ⟨_, zs, e, -, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       simp only [Value.SetV.sizeOf_spec] at hsz
-      obtain ⟨z1, z2⟩ := evs_zip he
+      obtain ⟨z1, z2⟩ := evs_zip_mem he
       have ih : ∀ x y, (x, y) ∈ xs.zip ys → LowEq P cd Kc τ τs M A x y := fun x y hm => by
         have hx := (List.of_mem_zip hm).1
         have hy := (List.of_mem_zip hm).2
@@ -494,14 +504,14 @@ theorem lowEq_of_ev
         fun y hy => let ⟨x, hm⟩ := z2 y hy; ⟨x, (List.of_mem_zip hm).1, ih x y hm⟩
     | MapType A B =>
       simp only [erase] at ha hb
-      obtain ⟨k, t, xs, d, rfl, -⟩ := tcv_map ha
-      obtain ⟨k', t', ys, d', rfl, -⟩ := tcv_map hb
+      obtain ⟨k, t, xs, d, rfl, -⟩ := tcv_map ha.tcv
+      obtain ⟨k', t', ys, d', rfl, -⟩ := tcv_map hb.tcv
       obtain ⟨_, _, _, _, e, -, -, he, hd⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       obtain ⟨hA, hB, hk⟩ := hG.map hU
       simp only [Value.MapV.sizeOf_spec] at hsz
-      obtain ⟨hx, hdx⟩ := selfT_map ha
-      obtain ⟨hy, hdy⟩ := selfT_map hb
+      obtain ⟨hx, hdx⟩ := selfT_map_parts ha
+      obtain ⟨hy, hdy⟩ := selfT_map_parts hb
       refine lowEq_lookups hG hU rfl rfl ha hb
         (fun h1 h2 => lowEq_of_ev hF n (by omega) hB h1 h2 hd) fun κ hdd _ _ => ?_
       refine lowEq_lookupK κ hdd (em_forall₂ (R := fun a v b w => canonD a = canonD b ∧
@@ -509,7 +519,7 @@ theorem lowEq_of_ev
       intro a v b w h1 h2 e1 e2
       have := List.sizeOf_lt_of_mem h1
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      exact ⟨(hk a b (hx _ _ h1).1 (hy _ _ h2).1).mp
+      exact ⟨(hk a b (hx _ _ h1).1.tcv (hy _ _ h2).1.tcv).mp
           (lowEq_of_ev hF n (by omega) hA (hx _ _ h1).1 (hy _ _ h2).1 e1),
         lowEq_of_ev hF n (by omega) hB (hx _ _ h1).2 (hy _ _ h2).2 e2⟩
     | PropType => exact absurd hU hG.prop
@@ -519,10 +529,10 @@ theorem lowEq_of_ev
       have ha' := ha
       have hb' := hb
       simp only [erase] at ha' hb'
-      exact lowEq_fn hG hF hU rfl (tcv_closure ha') (tcv_closure hb')
+      exact lowEq_fn hG hF hU rfl (tcv_closure ha'.tcv) (tcv_closure hb'.tcv)
         (by simpa only [erase] using ⟨ha, hb, .inr h⟩)
     | _ =>
-      have hv := tcv_valTy ha
+      have hv := tcv_valTy ha.tcv
       have : a = b := by
         have hi := (Inox.Equivalent.eqv_iff _ _).1 h
         cases a <;> simp_all [erase, valTy, baseV, Inox.Equivalent.Inv]
@@ -541,7 +551,7 @@ theorem lowEq_fnq {Ws : Oracle → Prop} {l : Leaf} {T U' : Ty} {Ts' : List Ty} 
     (h : TRq Ws P l (.FunctionType Ts' U') a b) (ha : SelfT O P (.FunctionType Ts' U') a)
     (hb : SelfT O P (.FunctionType Ts' U') b) : LowEq P cd Kc τ τs M T a b := by
   subst hW
-  exact lowEq_fn hG hF hT he hf hg ⟨ha, hb, .inl ⟨l, hl, h, hl.symm world_self _ _ _ h⟩⟩
+  exact lowEq_fn hG hF hT he hf hg ⟨ha, hb, .inl (.tr l hl h (hl.symm world_self _ _ _ h))⟩
 
 mutual
 /-- Values of one step of a class are lowered to values of one normal form, where they are related
@@ -551,7 +561,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     LowEq P cd Kc τ τs M T a b
   | _, _, _, _, _, .base _, _, _, _, _, _, _, _ => rfl
   | _, _, _, _, _, .perm _ _ _ h, _, _, _, hT, he, ha, hb =>
-    lowEq_of_canonD hG _ (Nat.lt_succ_self _) hT (he ▸ ha) (he ▸ hb) h
+    lowEq_of_canonD hG _ (Nat.lt_succ_self _) hT (he ▸ ha.tcv) (he ▸ hb.tcv) h
   | _, _, _, _, _, .refine _, _, _, _, _, he, _, _ => absurd he (erase_ne_refine _ _ _ _)
   | _, _, _, _, _, .tuple h, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -627,7 +637,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
       have key : ∀ x ∈ xs, ∀ y ∈ ys, ((x, y) ∈ _ ∨ CE x y) → LowEq P cd Kc τ τs M _ x y :=
         fun x hx y hy h => h.elim (fun h => ih x y h (selfT_mem ha x hx) (selfT_mem hb y hy))
           fun h => lowEq_of_canonD hG _ (Nat.lt_succ_self _) (hG.set hU)
-            (he' ▸ (selfT_mem ha x hx)) (he' ▸ (selfT_mem hb y hy)) h.1
+            (he' ▸ (selfT_mem ha x hx).tcv) (he' ▸ (selfT_mem hb y hy).tcv) h.1
       exact lowEq_set (fun x hx => let ⟨y, hy, h⟩ := hm.1 x hx; ⟨y, hy, key x hx y hy h⟩)
         fun y hy => let ⟨x, hx, h⟩ := hm.2 y hy; ⟨x, hx, key x hx y hy h⟩
     | RefinementType => exact absurd rfl (hne.1 _ _ _)
@@ -641,7 +651,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
       simp only [erase, Ty.MapType.injEq] at he'
       obtain ⟨hA, hB, hk⟩ := hG.map hU
       obtain ⟨e1, e2⟩ := he'
-      have h := lowEq_of_trmq h hl hW hA e1 hB e2 (e1 ▸ hk) (selfT_map ha).1 (selfT_map hb).1
+      have h := lowEq_of_trmq h hl hW hA e1 hB e2 (e1 ▸ hk) (selfT_map_parts ha).1 (selfT_map_parts hb).1
       exact lowEq_lookups hG hU e1 e2 ha hb (fun h1 h2 => lowEq_of_trq hd hl hW hB e2 h1 h2)
         fun κ h0 _ _ => lowEq_lookupK κ h0 h
     | RefinementType => exact absurd rfl (hne.1 _ _ _)
@@ -697,7 +707,7 @@ theorem lowEq_of_trmq : ∀ {Ws : Oracle → Prop} {l : Leaf} {A' B' : Ty} {xs y
       LowEq P cd Kc τ τs M B (entryVal e) (entryVal e')) xs ys
   | _, _, _, _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _ => .nil
   | _, _, _, _, _, _, .cons h hv t, hl, hW, _, _, hA, e1, hB, e2, hk, hx, hy =>
-    .cons ⟨(hk _ _ (hx _ _ (.head _)).1 (hy _ _ (.head _)).1).mp
+    .cons ⟨(hk _ _ (hx _ _ (.head _)).1.tcv (hy _ _ (.head _)).1.tcv).mp
         (lowEq_of_trq h hl hW hA e1 (hx _ _ (.head _)).1 (hy _ _ (.head _)).1),
       lowEq_of_trq hv hl hW hB e2 (hx _ _ (.head _)).2 (hy _ _ (.head _)).2⟩
       (lowEq_of_trmq t hl hW hA e1 hB e2 hk (fun a w h => hx a w (.tail _ h))
@@ -715,14 +725,132 @@ theorem lowEq_of_trcq : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V' : Ty} {d d' 
   | _, _, _, _, _, _, _, _, .right _ _ h, hl, hW, _, hV, he, _, h1, h2 => lowEq_of_trq h hl hW hV he h1 h2
 end
 
+omit hG hF in
+/-- Where the classes go by results, values that are the same as functions are one step of a class. -/
+theorem cstep_of_per (on : ByResults.on) {T : Ty} {a b : Value} (h : ∀ W, World O P W → PerS W P T a b) :
+    CStep O P T a b :=
+  have h0 := h O world_self
+  ⟨selfT_of_tcv (perT_tcv _ _ _ h0) fun _ => perT_left h0,
+    selfT_of_tcv (perT_tcv _ _ _ (perT_symm _ _ _ h0)) fun _ => perT_right h0, .inl (.per on h)⟩
+
+/-- Where the classes go by results, values that are the same as functions are lowered to values of
+one normal form: function values are of one class, and the other ones have one normal form. -/
+theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value}, sizeOf a < n → G T →
+    (∀ W, World O P W → PerS W P (erase T) a b) → LowEq P cd Kc τ τs M T a b
+  | 0, _, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, T, a, b, hsz, hT, h => by
+    have h0 := h O world_self
+    obtain ⟨U, hU, he, hne, hs⟩ := lowEq_bare hG hT
+    refine hs a b ?_
+    rw [← he] at h h0
+    have fo : FoTy P (erase U) → LowEq P cd Kc τ τs M U a b := fun hf =>
+      lowEq_of_canonD hG _ (Nat.lt_succ_self _) hU (perT_tcv _ _ _ h0) (perT_tcv _ _ _ (perT_symm _ _ _ h0))
+        (perT_fo _ _ _ hf h0).2.2
+    have key : ∀ (Ts : List Ty) (xs ys : List Value), (∀ T ∈ Ts, G T) → (∀ x ∈ xs, sizeOf x < n) →
+        (∀ W, World O P W → PerL (fnSpec W P) (erase_all Ts) xs ys) →
+        canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts xs) =
+          canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts ys) := by
+      intro Ts
+      induction Ts with
+      | nil => intro xs ys _ _ _; simp only [lowAs]
+      | cons T Ts ih =>
+        intro xs ys hG' hsz' h
+        have h0 := h O world_self
+        simp only [erase_all] at h h0
+        match xs, ys, h0 with
+        | x :: xs, y :: ys, _ =>
+          simp only [PerL] at h
+          simp only [lowAs, canonDs]
+          rw [show canonD _ = canonD _ from lowEq_of_per on n (hsz' _ (.head _)) (hG' _ (.head _))
+              fun W hW => (h W hW).1,
+            ih xs ys (fun T hT => hG' T (.tail _ hT)) (fun x hx => hsz' x (.tail _ hx))
+              fun W hW => (h W hW).2]
+    cases U with
+    | RefinementType x V p => exact absurd rfl (hne.1 x V p)
+    | TupleType Ts =>
+      simp only [erase] at h h0
+      obtain ⟨xs, ys, rfl, rfl, -⟩ := perT_tuple.1 h0
+      have h : ∀ W, World O P W → PerL (fnSpec W P) (erase_all Ts) xs ys := fun W hW => by
+        obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 (h W hW)
+        cases e1; cases e2; exact h
+      simp only [Value.TupleV.sizeOf_spec] at hsz
+      exact lowEq_tuple (key Ts xs ys (hG.tuple hU)
+        (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) h)
+    | ADTType s tps =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.ADTType s tps))
+      · simp only [erase] at h h0 hf
+        obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, -⟩ := (perT_adt hf).1 h0
+        have h : ∀ W, World O P W → PerL (fnSpec W P) (erase_all Fs) xs ys := fun W hW => by
+          obtain ⟨-, _, _, _, _, e1, e2, hF', h⟩ := (perT_adt hf).1 (h W hW)
+          simp only [Value.ADTV.injEq, true_and] at e1 e2
+          obtain ⟨rfl, rfl⟩ := e1
+          obtain ⟨-, rfl⟩ := e2
+          rw [hF] at hF'
+          cases hF'
+          exact h
+        obtain ⟨h1, h2⟩ := hG.adt hU c Fs hF
+        simp only [Value.ADTV.sizeOf_spec] at hsz
+        exact lowEq_adt (key _ xs ys h1 (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+          fun W hW => by rw [h2]; exact h W hW)
+      · exact fo hf
+    | MapType A B =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.MapType A B))
+      · simp only [erase] at h h0 hf
+        obtain ⟨-, -, -, k, t, xs, d, k', t', ys, d', rfl, rfl, -, -, -⟩ := (perT_map hf).1 h0
+        have hWs : ∀ W, World O P W → PerS W P (erase B) d d' ∧
+            ∀ κ, PerS W P (erase B) (lookupK κ xs d) (lookupK κ ys d') := fun W hW => by
+          obtain ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, hd, -, hc⟩ := (perT_map hf).1 (h W hW)
+          simp only [Value.MapV.injEq] at e1 e2
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := e1
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := e2
+          exact ⟨hd, fun κ => relC_head (hc κ) hd⟩
+        obtain ⟨gA, gB, hQ⟩ := hG.map hU
+        simp only [Value.MapV.sizeOf_spec] at hsz
+        obtain ⟨_, _, _, _, e1, tx, -⟩ := tcv_map (perT_tcv _ _ _ h0)
+        obtain ⟨_, _, _, _, e2, ty, -⟩ := tcv_map (perT_tcv _ _ _ (perT_symm _ _ _ h0))
+        cases e1; cases e2
+        refine lowEq_map (Q := TCV O P (erase A)) (fun a ha => ?_) (fun a ha => ?_) hQ
+          (lowEq_of_per on n (by omega) gB fun W hW => (hWs W hW).1) fun a => ?_
+        · obtain ⟨w, hm⟩ := entryKeys_mem ha
+          exact (tx a w hm).1
+        · obtain ⟨w, hm⟩ := entryKeys_mem ha
+          exact (ty a w hm).1
+        · have hs : sizeOf (mget xs d a) < n := by
+            rcases mget_mem xs d a with h1 | ⟨b, hm, -⟩
+            · rw [h1]; omega
+            · have := List.sizeOf_lt_of_mem hm
+              simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
+          exact lowEq_of_per on n hs gB fun W hW => by
+            rw [mget_lookupK, mget_lookupK]; exact (hWs W hW).2 _
+      · exact fo hf
+    | FunctionType Ts V =>
+      simp only [LowEq]
+      have hc := hF _ _ _ rfl hU (cstep_of_per on h)
+      obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ h0)
+      obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ (perT_symm _ _ _ h0))
+      simp only [lowA, hc]
+    | «PiType» ps V =>
+      simp only [LowEq]
+      have hc := hF _ _ _ rfl hU (cstep_of_per on h)
+      obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ h0)
+      obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ (perT_symm _ _ _ h0))
+      simp only [lowA, hc]
+    | SigmaType ps V => exact absurd rfl (hne.2 ps V)
+    | _ =>
+      refine fo ?_
+      exact ((perT_base (fun _ _ h => by simp [erase] at h) (fun _ h => by simp [erase] at h)
+        (fun _ _ h => by simp [erase] at h) (fun _ _ h => by simp [erase] at h)).1 h0).2.1
+
 /-- **Values of one class are lowered to values of one normal form**, along any type of `G`: also sets
 and maps with function values in them. -/
 theorem lowEq_of_csame {T : Ty} (hT : G T) {a b : Value} (h : CSame O P (erase T) a b) :
     LowEq P cd Kc τ τs M T a b := by
   induction h with
   | step h =>
-    obtain ⟨h1, h2, ⟨l, hl, h, -⟩ | h⟩ := h
-    · exact lowEq_of_trq hG hF h hl rfl hT rfl h1 h2
+    obtain ⟨h1, h2, h | h⟩ := h
+    · cases h with
+      | tr l hl h _ => exact lowEq_of_trq hG hF h hl rfl hT rfl h1 h2
+      | per on h => exact lowEq_of_per hG hF on _ (Nat.lt_succ_self _) hT h
     · exact lowEq_of_ev hG hF _ (Nat.lt_succ_self _) hT h1 h2 h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2

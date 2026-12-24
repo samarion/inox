@@ -39,7 +39,7 @@ abbrev CovSame (O : Oracle) (C : Coverage) (R0 Re : InputRead) (t : Ty) (k : Kin
 /-- The values of the sorts of `D` that `sameInstCheck` accepts are the same where their encodings are, with the same
 answers, where functions may take values of the sorts `Y`, and this holds of the sorts of `I`. -/
 theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -105,7 +105,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
   have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the types of functions, with the derivations of their types
   obtain ⟨X, hX⟩ : ∃ X : Ty → Kind → Prop, X = Owns (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls)
@@ -204,7 +204,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- **The sorts that functions may take are as `SortsArg` says**, where `argSortsCheck` holds. -/
 theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -230,7 +230,7 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨⟨a, s, args, args', k⟩, hm, e⟩ := List.mem_map.1 hY
     cases e
     obtain ⟨hm, h1⟩ := List.mem_filter.1 hm
-    obtain ⟨he, h2, hcl, -⟩ := isArgInst_sound h1
+    obtain ⟨he, h2, hcl, -, htf⟩ := isArgInst_sound h1
     obtain ⟨det, hsm⟩ := hI _ hm
     dsimp only at he h2 hcl det hsm ⊢
     subst h2
@@ -239,7 +239,8 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨sm, sa⟩ := SameIn.all hsm
     have hee : erase (.ADTType s args) = .ADTType s args := by simp only [erase, he]
     obtain ⟨hE, hDt⟩ := det []
-    have htd : tidyFree (.ADTType s args) = true := tidyFree_of_erase _ hee
+    have htd : tidyFree (keptAt C.names (sigOf C)) (.ADTType s args) = true := by
+      simp only [tidyFree]; exact htf
     have ad : ∀ vars' v', (varOracle O C R0 Re Ls).has_type Re.program (.Env [] vars') v'
         (.ADTType s (encTys C.names args)) = true → admissible (varOracle O C R0 Re Ls) Re.program
           ((varOracle O C R0 Re Ls).lambdas Re.program) (encTy C.names (.ADTType s args)) v' = true := fun vars' v' hv => by
@@ -273,7 +274,7 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     refine instLayers_all (fun I D hI hD => ?_) _ _ _ fun _ h => by cases h
     have hYs : ∀ e ∈ argsOf C (argSorts C) I, e ∈ argSorts C := fun e he => by
       obtain ⟨e, hm, rfl⟩ := List.mem_map.1 he
-      exact (isArgInst_sound (List.mem_filter.1 hm).2).2.2.2
+      exact (isArgInst_sound (List.mem_filter.1 hm).2).2.2.2.1
     simp only [Bool.and_eq_true] at hD
     have det := detInstCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG
       (J := { refInsts C R0.program Re.program C.elems with fns := I, args := argsOf C (argSorts C) I }) hYs (args_of I hI)

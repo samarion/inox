@@ -417,79 +417,11 @@ theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : Dis
 
 /-! ## Types without bags and functions -/
 
-/-- The types of `PureTy` don't use the datatype of the encoder, where the sorts have none of its name. -/
-theorem noBag_resolve_pure (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Pr : Id → Expr → Prop}
-    (hW : ∀ d, D N.wbag ≠ some d) : ∀ (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding},
-      PureTy D ok Pr B T → Cond D ok Pr n B tenv tenv' → noBag N (erase (O.resolve tenv T)) = true := by
-  intro n
-  induction n using Nat.strongRecOn with
-  | _ n ihn =>
-  intro B T tenv tenv' h
-  have all : ∀ {ts : List Ty}, (∀ t ∈ ts, noBag N (erase (O.resolve tenv t)) = true) →
-      noBags N (erase_all (O.resolve_all tenv ts)) = true := by
-    intro ts
-    induction ts with
-    | nil => intro _; rw [hO.resolve_all]; simp only [erase_all, noBags]
-    | cons t ts ih =>
-      intro h
-      rw [hO.resolve_all]
-      simp only [erase_all, noBags, h t List.mem_cons_self, ih fun t ht => h t (List.mem_cons_of_mem _ ht),
-        Bool.and_true]
-  induction h with
-  | int | bool => intro _; rw [hO.resolve]; rfl
-  | prim h => intro _; cases h <;> (rw [hO.resolve]; rfl)
-  | @tparam a h =>
-    intro hC
-    cases n with
-    | zero => simp only [Cond] at hC; subst hC; simp at h
-    | succ m =>
-      obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, hok, hC'⟩ := hC a h
-      rw [hO.resolve]
-      simp only [h1]
-      exact ihn m (Nat.lt_succ_self m) hu hC'
-  | tuple _ ih =>
-    intro hC
-    rw [hO.resolve]
-    simpa only [erase, noBag] using all fun t ht => ih t ht hC
-  | set _ _ ih => intro hC; rw [hO.resolve]; simpa only [erase, noBag] using ih hC
-  | map _ _ _ _ ih ih' =>
-    intro hC; rw [hO.resolve]; simp only [erase, noBag, ih hC, ih' hC, Bool.and_true]
-  | refine _ _ _ ih => intro hC; rw [hO.resolve]; simpa only [erase] using ih hC
-  | @adt s args tps ctors hs _ _ _ ih =>
-    intro hC
-    rw [hO.resolve]
-    simp only [erase, noBag, Bool.and_eq_true, bne_iff_ne]
-    exact ⟨fun e => hW _ (e ▸ hs), all fun t ht => ih t ht hC⟩
-  | @sigma ps u _ _ _ ih ihu =>
-    intro hC
-    have base : ∀ t, noBag N (erase (O.resolve tenv (baseTy t))) = true →
-        noBag N (erase (O.resolve tenv t)) = true := by
-      intro t h
-      cases t with
-      | RefinementType _ _ _ => rw [hO.resolve]; simpa only [baseTy, erase] using h
-      | _ => exact h
-    have params : ∀ ps, (∀ p ∈ ps, noBag N (erase (O.resolve tenv (paramTy p))) = true) →
-        noBags N (erase_params (O.resolve_params tenv ps)) = true := by
-      intro ps
-      induction ps with
-      | nil => intro _; rw [hO.resolve_params]; simp only [erase_params, noBags]
-      | cons p ps ih =>
-        intro h
-        cases p
-        rw [hO.resolve_params]
-        simp only [erase_params, noBags, Bool.and_eq_true]
-        exact ⟨h _ List.mem_cons_self, ih fun p hp => h p (List.mem_cons_of_mem _ hp)⟩
-    rw [hO.resolve]
-    simp only [erase, noBag]
-    exact noBags_append N (params ps fun p hp => base _ (ih p hp hC))
-      (by simp only [noBags, base _ (ihu hC), Bool.and_true])
-
 theorem tyEnc_back {t t' : Ty} (ht : encTy N (erase t') = erase t' ∧ noBag N (erase t') = true)
-    (h : TyEnc N t t') : t = t' := by
-  rcases h.2.1 with e | hn
+    (h : TyEnc N t t') : erase t = erase t' := by
+  rcases h.2 with e | hn
   · exact e.symm
-  · have e := encTy_inj ht.2 hn (ht.1.trans h.1)
-    exact (h.2.2 (by rw [← e, ht.1])).symm
+  · exact (encTy_inj ht.2 hn (ht.1.trans h.1)).symm
 
 /-- What `Rel` relates to, for values of the encoded program. -/
 theorem relBack_pureRel : PureRel S (fun t => encTy N t = t ∧ noBag N t = true)
@@ -508,19 +440,21 @@ theorem relBack_pureRel : PureRel S (fun t => encTy N t = t ∧ noBag N t = true
       cases h'
       rcases htps with ⟨rfl, _⟩ | ⟨e, hn⟩
       · exact ⟨_, rfl, hr⟩
-      · obtain rfl := encTys_inj ht.2 hn (ht.1.trans e)
+      · obtain rfl := (decs_encs _ _ ht.2).symm.trans
+          ((congrArg (decTys _) (ht.1.trans e)).trans (decs_encs _ _ hn))
         exact ⟨_, rfl, hr⟩
   set h ht := by
     obtain ⟨t', _, xs', _, rfl, e, he, ht'⟩ := rel_set_inv h
     cases e
-    exact ⟨_, by rw [tyEnc_back ht ht'], he.symm⟩
+    exact ⟨_, _, rfl, tyEnc_back ht ht', he.symm⟩
   map h ht hu := by
     obtain ⟨kt', _, vt', _, xs', _, d', _, rfl, e, he, hd, hk', hv'⟩ := rel_map_inv h
     cases e
-    exact ⟨_, _, by rw [tyEnc_back ht hk', tyEnc_back hu hv'],
+    exact ⟨_, _, _, _, rfl, tyEnc_back ht hk', tyEnc_back hu hv',
       he.symm.imp fun a b h => by cases a; cases b; exact h, hd⟩
 
-/-- A value of the input that relates to a typed value of a type of `PureTy` is that value. -/
+/-- A value of the input that relates to a typed value of a type of `PureTy` is that value, up to refinements in the
+types of sets and maps. -/
 theorem pure_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) (hW : ∀ d, S.sorts N.wbag ≠ some d) {t : Ty}
     (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t) (vars vars' : List Binding) {v v' : Value}
@@ -529,12 +463,30 @@ theorem pure_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have hO := hB.sound
   have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
-  rw [pureRel_eq hO hSo relBack_pureRel (fun h hC => ⟨encTy_resolve_pure hO N h hC,
+  rw [has_type_ev hB.typing (pureRel_eq hO hSo relBack_pureRel (fun h hC => ⟨encTy_resolve_pure hO N h hC,
     noBag_resolve_pure hO hW _ h hC⟩) hB.sortsP pP (sizeOf v') v' (Nat.le_refl _) 0 vars' h (by simp [Cond])
-    hv v hr]
+    hv v hr)]
   rw [has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v') v'
     (Nat.le_refl _) 0 vars vars' h (by simp [Cond])]
+  exact hv
+
+/-- A value of the input that relates to a typed value of a type of `InstKind` is that value. -/
+theorem inst_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hW : ∀ d, S.sorts N.wbag ≠ some d) (hPc : S.PCtorsOk)
+    {t : Ty} {k : Kind} (h : S.inst [] t k) (vars vars' : List Binding) {v v' : Value}
+    (hr : Rel O P N R E T0 S k v v') (hv : O.has_type P (.Env [] vars') v' t = true) :
+    O.has_type Ps (.Env [] vars) v t = true := by
+  have hO := hB.sound
+  have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  rw [has_type_ev hB.typing (instRel_eq hO hSo hPc relBack_pureRel relBack_appRel
+    (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩)
+    (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩) hB.sortsP pP
+    (sizeOf v') v' (Nat.le_refl _) 0 vars' h rfl hv v hr)]
+  rw [has_type_same hO hB.sortsS hB.sortsP (sortsWF_true hSo.1) pS pP
+    (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v') v'
+    (Nat.le_refl _) 0 vars vars' (inst_pure h) (by simp [Cond])]
   exact hv
 
 /-! ## Types with bags -/

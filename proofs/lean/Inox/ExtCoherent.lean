@@ -67,6 +67,8 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
     fun n f vs => apply_with_congr' (fun _ => h.guard) n f vs
   have hty : ∀ env vs ts, qa (.have_types P env vs ts) = qa' (.have_types P env vs ts) :=
     fun _ _ _ => h.1 _ (by simp [Question.IsExt])
+  have hph : ∀ env t, qa (.prop_holds P env t) = qa' (.prop_holds P env t) :=
+    fun _ _ => h.1 _ (by simp [Question.IsExt])
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
   cases a <;> cases b <;> simp only [Oracle.rhsWith] at hr ⊢ <;> try exact hr
   case ClosureV.ClosureV =>
@@ -85,7 +87,8 @@ theorem rhs_ext_mono {qa qa' : Question → Bool} (h : ExtLe qa qa') (P : Progra
     simp only [Bool.and_eq_true] at hr ⊢
     exact ⟨ext_subset_with_mono h _ _ _ hr.1, ext_subset_with_mono h _ _ _ hr.2⟩
   split at hr
-  · exact hr
+  · revert hr
+    split <;> (try split) <;> simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, hph] <;> exact id
   · simp only [Bool.and_eq_true] at hr ⊢
     exact ⟨hr.1, all_ext_equal_with_mono h _ _ _ hr.2⟩
 
@@ -268,7 +271,7 @@ theorem Oracle.Answered.extVariant (hT : O.Answered) : O.extVariant.Answered whe
 theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     O.extVariant.TypingWF P where
   toAnswered := hT.toAnswered.extVariant
-  admits t v := by rw [Oracle.extVariant]; exact hT.admits t v
+  admits_iff t v := hT.admits_iff t v
 
 /-- The variant is sound. -/
 theorem Oracle.Answered.extVariant_sound (hT : O.Answered) (hO : O.SoundRest) :

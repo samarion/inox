@@ -79,6 +79,7 @@ theorem set_refDet (hR : O.Respects) {m : Option Nat} {a : Bool} {Γ : List (Id 
 /-- The maps of a type and those of its encoding correspond where the keys and values do. -/
 theorem map_refDet (hR : O.Respects) {m : Option Nat} {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind}
     (hn : noBag N (erase A) = true) (hn' : noBag N (erase B) = true)
+    (hkk : S.keyTy (fun i T => T = T0 i) kk (erase A))
     (hE : RefEncAt O Ps P N R E T0 S m a Γ A A' kk) (hE' : RefEncAt O Ps P N R E T0 S m a Γ B B' kv)
     (h : RefDetAt O Ps P N R E T0 S m a Γ A A' kk) (h' : RefDetAt O Ps P N R E T0 S m a Γ B B' kv) :
     RefDetAt O Ps P N R E T0 S m a Γ (.MapType A B) (.MapType A' B') (.map kk kv) := by
@@ -120,7 +121,7 @@ theorem map_refDet (hR : O.Respects) {m : Option Nat} {a : Bool} {Γ : List (Id 
     rw [← has_type_ev hT q'] at hv
     obtain ⟨_, _, _, _, e, -, -, -, -, hd⟩ := (map_typed_iff hO hT).1 hv
     cases e
-    refine ⟨.MapV u u2 xs d, ⟨_, rel_map hr rd ht ht2, q'⟩,
+    refine ⟨.MapV u u2 xs d, ⟨_, rel_map hr rd ht ht2 (by rw [hu, erase_erase]; exact hkk), q'⟩,
       (map_typed_iff hO hT).2 ⟨_, _, _, _, rfl, ?_, ?_, td, hx, (distinct_rel hB hr.keys).2 hd⟩⟩
     · simp only [env_types, res]; rw [hu, erase_erase]
     · simp only [env_types, res]; rw [hu2, erase_erase]
@@ -217,10 +218,11 @@ end
 
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
+  (h0 : S.asms = true → Inox.AsmConverse.ftOf Ps = .PartialFunctions → ∀ s, S.eqs s = none)
   (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
   (hs : FnTyping.SameFns Ps P)
-include hB hR hSo hF htot hFt hs
+include hB hR h0 hSo hF htot hFt hs
 
 /-- **The values of the types of `RefTy` and those of what the encoder makes of these correspond**, where the
 variables in scope have values that relate; those below a size `m`, where this holds of the sorts of `inst`, as in
@@ -231,8 +233,9 @@ theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
     {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} {m0 : Option Nat}
-    (henc : ∀ a d Γ T T' k, RefTy N pos pred fn pi bag srt inst a d Γ T T' k → ∀ m, (d = true → m = none) →
+    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} {key : Kind → Ty → Prop} {m0 : Option Nat}
+    (hkey : ∀ k t, key k t → S.keyTy (fun i T => T = T0 i) k t)
+    (henc : ∀ a d Γ T T' k, RefTy N pos pred fn pi bag srt inst key a d Γ T T' k → ∀ m, (d = true → m = none) →
       (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ T T' k)
     (hpos : ∀ a t k, pos a t k → erase t = t ∧ ArgAlike O Ps P N R E T0 S t k ∧
       (a = false → ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) t r = true →
@@ -260,7 +263,7 @@ theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
       (d = false → m = m0) → RefDetAt O Ps P N R E T0 S m a Γ (.ADTType s args) (.ADTType s args') k)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
     (hfld : ∀ a t k, fld t k → ClosedTy O t ∧ pos a t k) {a d : Bool} {Γ : List (Id × Kind)}
-    {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ T T' k) : ∀ m, (d = true → m = none) →
+    {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst key a d Γ T T' k) : ∀ m, (d = true → m = none) →
       (d = false → m = m0) → RefDetAt O Ps P N R E T0 S m a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
@@ -338,11 +341,11 @@ theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
       exact ⟨v, hr, (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨t1, by rw [(hpE vars vars' v v' hΓ hr).2]; exact h2⟩⟩
   | fn hf h ih =>
     obtain ⟨h1, h2⟩ := hfn _ _ _ _ _ _ hf
-    exact fun m _ _ => (fn_refDet hB hR hSo hF htot hFt hs hKS hAd h1 h2 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
+    exact fun m _ _ => (fn_refDet hB hR h0 hSo hF htot hFt hs hKS hAd h1 h2 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
       (ih none (fun _ => rfl) (fun h => by cases h))).below m
   | pi hf h ih =>
     obtain ⟨h1, h2, h3⟩ := hpi _ _ _ _ _ _ hf
-    exact fun m _ _ => (pi_refDet hB hR hSo hF htot hFt hs hKS hAd h2 h1 h3 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
+    exact fun m _ _ => (pi_refDet hB hR h0 hSo hF htot hFt hs hKS hAd h2 h1 h3 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
       (ih none (fun _ => rfl) (fun h => by cases h))).below m
   | bag h =>
     obtain ⟨h, h1, h2⟩ := hbag _ _ _ h
@@ -402,8 +405,8 @@ theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
       exact admissible_tuple (ih.admP vars' _ hm.cons.1 t1) a2
   | inst h => exact fun m hd hm0 => hinst _ _ _ _ _ _ h _ m hd hm0
   | set h hn ih => exact fun m hd hm => set_refDet hB.toBaseCore hR hn (henc _ _ _ _ _ _ h m hd hm) (ih m hd hm)
-  | map h h' hn hn' ih ih' =>
-    exact fun m hd hm => map_refDet hB.toBaseCore hR hn hn' (henc _ _ _ _ _ _ h m hd hm) (henc _ _ _ _ _ _ h' m hd hm)
+  | map h h' hn hn' hkk ih ih' =>
+    exact fun m hd hm => map_refDet hB.toBaseCore hR hn hn' (hkey _ _ hkk) (henc _ _ _ _ _ _ h m hd hm) (henc _ _ _ _ _ _ h' m hd hm)
       (ih m hd hm) (ih' m hd hm)
   | sigmaLast _ ih => exact fun m hd hm => sigmaLast_refDet hB.toBaseCore (ih m hd hm)
   | sigmaCons h _ ih ihr =>

@@ -85,7 +85,8 @@ theorem merge_not_held {Q : Program} {wide : Ty → Bool} {T : Ty} (h : mergeKey
 open Classical in
 /-- The oracle of the encoded input admits the merges of maps, which are functions of the input that
 encode to themselves. -/
-theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program)
+theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R0.program)
+    (hTWF : O.AdmitsAll Re.program)
     (hok : C.Ok) (hel : elemsOk C.plain = true) (hfit : FitAll C R0)
     (hfc : fnsForwardCheck C = true) {Ls : List LambdaEntry}
     {K V : Ty} (hK : MergeFit O C R0 K) (hV : MergeFit O C R0 V)
@@ -111,8 +112,8 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     obtain ⟨_, hV'⟩ := hV.val
     have hty : O.has_type R0.program (.Env [] []) (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))
         (mergeFnTy K V) = true :=
-      hO.det (det_has_type_mergeFn hO hK' hV' hma hmb hab fun _ _ _ _ _ _ => hTW0.admits _ _)
-    have had := FnTyping.typed_admitted hO hTW0.toAnswered hty
+      hO.det (det_has_type_mergeFn hO hK' hV' hma hmb hab fun _ _ _ _ _ _ => hTW0 _ _)
+    have had := FnTyping.typed_admitted hO hTA hty
     rw [env_types, Inox.Bridge.resolve_empty hO] at had
     refine decide_eq_true ⟨_, k, _, hm0, e, had, .of_typed (by simp only [erase, erase_all, hK.erase, hV.erase]) hty, ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
@@ -147,7 +148,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
         cases hh with
         | key hh => exact absurd hh (hKh _ _)
         | val hh => exact absurd hh (hVh _ _)
-    · exact hTWF.admits _ _
+    · rw [tagAdmits_eq (by simp [mergeFnTy, erase])]; exact hTWF _ _
 
 end
 

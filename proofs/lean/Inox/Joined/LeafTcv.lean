@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.TypedEval
 public import Inox.Joined.HasColls
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,10 +12,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The typed relation with a leaf relation relates values of type-checked closures
@@ -211,12 +210,6 @@ theorem tcv_of_noFn (T : Ty) (v : Value) (hT : CmpTy (pCs P) (pSs P) T)
     (h : valTy (pCs P) (pSs P) T v = true) (hc : contains_function v = false) : TCW O P T v :=
   tcva_of_noFn T v hT h hc
 
-theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TRL Ws P Ts xs ys → TCWL O P Ts xs
-  | _, _, _, _, .nil => .nil
-  | _, _, _, hT, .cons h t => .cons (tcva_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
-      (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
-
 theorem tcv_closure {A : Ask} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
     (h : TCVA A P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
   cases h with
@@ -329,8 +322,8 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
     obtain ⟨L, h1, -⟩ := hL
     have hs := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h1).2.1
-    exact ⟨.clo GT hGT σ Γ hb hs.1 hv.1 hag (.inl fun _ _ _ => trivial),
-      .clo GT hGT σ Γ hb hs.2 hv.2 hag (.inl fun _ _ _ => trivial)⟩
+    exact ⟨.clo GT hGT σ Γ hb hs.1 hv.1 hag,
+      .clo GT hGT σ Γ hb hs.2 hv.2 hag⟩
 
 theorem trlq_tcv : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →

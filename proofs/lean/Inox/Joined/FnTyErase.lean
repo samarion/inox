@@ -7,6 +7,7 @@ public import Inox.QEquiv
 public import Inox.Joined.WitFns
 public import Inox.Joined.LamTR
 public import Inox.Joined.ScopedTyping
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,7 +16,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -451,11 +451,15 @@ theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       · exact has_type_erase_isFn hO hTW hfT (fnOk_spec (hx3 hfT) hlo) h.1 E
     | some T' =>
       rw [hl, Option.getD_some] at h hx3
-      simp only [hl] at hx
-      have he := Inox.Lowered.tyEq_eq _ _ _ hx
+      simp only [hl, Bool.and_eq_true] at hx
+      have he := Inox.Lowered.tyEq_eq _ _ _ hx.1
       subst he
       have hfT' : isFnTy T' = true := by
-        cases T' <;> exact hfT
+        rw [← varTy_peel] at hfT
+        rw [← isFnTy_peel]
+        have hr := @peel_not_ref _ T'
+        generalize peelRefTy T' = U at hfT hr ⊢
+        cases U <;> first | exact hfT | exact absurd rfl hr
       rw [erase_varTy]
       rcases h with h | h
       · rw [h.2.2] at hfT'; cases hfT'
@@ -633,7 +637,7 @@ theorem compFn_sigComp {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitte
   | .BVType .., _, _, _, _ | .FPType .., _, _, _, _ | .RoundingModeType, _, _, _, _
   | .PropType, _, _, _, _ | .TypeParameter _, _, _, _, _ | .SetType _, _, _, _, _
   | .BagType _, _, _, _, _ | .MapType .., _, _, _, _ | .ADTType .., _, _, _, _ => by
-    simp [sigComp, plainTy, CompFn]
+    simp [sigComp, setPlain, plainTy, CompFn]
 termination_by T => sizeOf T
 /-- `compFn_sigComp` of the components of a dependent tuple. -/
 theorem compFns_sigComps {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
@@ -692,42 +696,47 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead}
     have ht : O.has_type R.program (Env.Env [] B) v (R.tyOf x T) = true := by
       rcases h with ⟨-, ht, -⟩ | ⟨ht, -⟩ <;> exact ht
     have h2 := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hR'.1.2 (x, T) hx)).2
+    replace ht := has_type_peel hO hTW _ ht
+    rw [← compOk_peel] at h2
+    have hr := @peel_not_ref _ (R.tyOf x T)
+    have hv : varTy (peelRefTy (R.tyOf x T)) = T ∨ R.tyOf x T = T := by
+      unfold InputRead.tyOf
+      simp only at h1
+      split at h1
+      · next T' hl =>
+        rw [hl, varTy_peel]
+        exact .inl (Inox.Lowered.tyEq_eq 100 _ _ (Bool.and_eq_true_iff.mp h1).1)
+      · next hl => rw [hl]; exact .inr rfl
     cases T
     case ADTType s Us =>
-      have hty : R.tyOf x (.ADTType s Us) = .ADTType s Us := by
-        unfold InputRead.tyOf
-        simp only at h1
-        split at h1
-        · next T' hl =>
-          rw [hl]
-          have he := Inox.Lowered.tyEq_eq 100 _ _ h1
-          cases T' <;> simp [varTy, sigComp, plainTy] at he
-          simp [he]
-        · next hl => rw [hl]; rfl
-      simp only [hty] at ht h3
+      have hty : peelRefTy (R.tyOf x (.ADTType s Us)) = .ADTType s Us := by
+        rcases hv with hv | hv
+        · generalize peelRefTy (R.tyOf x (.ADTType s Us)) = T' at hv hr
+          cases T' <;> simp [varTy, sigComp, plainTy] at hv <;>
+            first | exact absurd rfl hr | simp [hv]
+        · rw [hv]; rfl
+      rw [hty] at ht
       have hc : closedIn 100 [] (.ADTType s Us) = true := by
-        simpa [isFnTy, varClosed] using h3
+        have := isFnTy_peel (R.tyOf x (.ADTType s Us))
+        rw [hty] at this
+        simpa [← this, isFnTy, varClosed] using h3
       have hc : ∀ U ∈ Us, closedIn 99 [] U = true := List.all_eq_true.mp (by unfold closedIn at hc; exact hc)
       cases v <;> exact ⟨hc, _, ht⟩
     case TupleType Ts =>
       have hc : CompFn O R (.TupleType Ts) v := by
-        unfold InputRead.tyOf at ht h2
-        simp only at h1
-        split at h1
-        · next T' hl =>
-          rw [hl, Option.getD_some] at ht
-          have he := Inox.Lowered.tyEq_eq 100 _ _ h1
+        rcases hv with hv | hv
+        · generalize peelRefTy (R.tyOf x (.TupleType Ts)) = T' at hv hr ht h2
           by_cases hσ : ∃ qs W, T' = .SigmaType qs W
           · obtain ⟨qs, W, rfl⟩ := hσ
-            rw [← he]
-            exact compFn_sigComp hO hTW _ ht (by simpa only [hl, Option.getD_some] using h2)
-          · rw [(varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩)).1] at he
-            cases T' <;> simp [plainTy] at he
-            subst he
-            exact compFn_of_has_type hO hTW _ _ (by simpa only [hl, Option.getD_some] using h2) ht
-        · next hl =>
-          rw [hl, Option.getD_none] at ht
-          exact compFn_of_has_type hO hTW _ _ (by simpa only [hl, Option.getD_none] using h2) ht
+            rw [← hv]
+            exact compFn_sigComp hO hTW _ ht h2
+          · rw [(varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩)
+              (fun A h => by subst h; simp [varTy] at hv) (fun _ _ _ h => hr h)).1] at hv
+            cases T' <;> simp [plainTy] at hv
+            subst hv
+            exact compFn_of_has_type hO hTW _ _ h2 ht
+        · rw [hv] at ht h2
+          exact compFn_of_has_type hO hTW _ _ h2 ht
       cases v <;> simp only [FieldFns]
       trivial
     all_goals (cases v <;> simp [FieldFns])

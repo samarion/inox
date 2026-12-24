@@ -80,7 +80,7 @@ the properties that it asks of the oracle, under which the guarded interpretatio
 pure and fit the signatures, and under which the solutions of the input with `is` are solutions of the input with
 the guarded interpretations. -/
 def GuardTransfer (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop :=
-  ∃ O' : Oracle, O'.Sound ∧ O'.Respects ∧ O'.ExtCoherent ∧ (∀ Q, O'.TypingWF Q) ∧
+  ∃ O' : Oracle, O'.Sound ∧ O'.Respects ∧ O'.ExtCoherent ∧ O'.Answered ∧ (∀ Q, O'.AdmitsAll Q) ∧
     (∀ P, LamsListed O' P (genSig P)) ∧
     InterpsDeclared { R0 with interps := guardInterps C R0 Re is } ∧
     InterpsPure ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
@@ -94,7 +94,7 @@ where they are typed, of the declared types and pure, where the encoded input ha
 its uninterpreted functions, under the oracles that admit every function that evaluation makes. Under total
 functions, this is at the guarded interpretations of `GuardTransfer`. -/
 theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
-    (hTW : ∀ Q, O.TypingWF Q) (hLL : ∀ P, LamsListed O P (genSig P))
+    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
@@ -109,10 +109,10 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound) (hR : O.Respects
         ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   cases ht : Re.total
-  · exact no_solution_of_admCheck hO hR hE hTW hLL h hK is hid hIP hfit hit (guardsOk_partial ht) (hno is)
-  · obtain ⟨O', h1, h2, h3, h4, h5, hid', hIP', hfit', hit', hs⟩ := hX ht
+  · exact no_solution_of_admCheck hO hR hE hTA hTW hLL h hK is hid hIP hfit hit (guardsOk_partial ht) (hno is)
+  · obtain ⟨O', h1, h2, h3, h4, h5, h6, hid', hIP', hfit', hit', hs⟩ := hX ht
     intro vs hv
-    exact no_solution_of_admCheck h1 h2 h3 h4 h5 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
+    exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
       (hno _) vs (hs vs hv)
 
 end Inox.BagInput

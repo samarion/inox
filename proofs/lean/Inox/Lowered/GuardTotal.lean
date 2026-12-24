@@ -4,8 +4,9 @@ module
 public import Inox.FEval
 public import Inox.FMono
 public import Inox.Truth
-import all Inox.Semantics
+public import Inox.ClosedTyping
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -155,9 +156,9 @@ def tk (asm : Bool) (fk : GFK) (Γ : List (Id × SK)) : Expr → Option (SK × N
   | .Plus a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
   | .Minus a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
   | .Times a b => tkII (tk asm fk Γ a) (tk asm fk Γ b) .int
-  | .FunctionInvocation f _ args =>
+  | .FunctionInvocation f tps args =>
     match fk.lookup f, tkL asm fk Γ args with
-    | some (ks, k, d), some (ks', na) => if ks = ks' then some (k, max d na) else none
+    | some (ks, k, d), some (ks', na) => if ks = ks' ∧ Inox.Local.tysClosed tps = true then some (k, max d na) else none
     | _, _ => none
   | _ => none
 
@@ -228,24 +229,6 @@ theorem envK_bind_all : ∀ {params : List Id} {ks : List SK} {vs : List Value},
 section
 variable {asm : Bool} {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
-theorem done_mono {k : SK} {r : Result Value} (h : k.Done asm r) : r ≠ .OutOfFuel := by
-  rcases h with ⟨hs, h⟩ | ⟨v, h, -⟩ <;> rw [h] <;> simp
-
-theorem arith_plus_done {a b : Value} (ha : SK.int.has a) (hb : SK.int.has b) :
-    SK.int.Done asm (arith_plus a b) := by
-  obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
-  exact .inr ⟨.IntV (i + j), by simp [arith_plus], i + j, rfl⟩
-
-theorem arith_minus_done {a b : Value} (ha : SK.int.has a) (hb : SK.int.has b) :
-    SK.int.Done asm (arith_minus a b) := by
-  obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
-  exact .inr ⟨.IntV (i - j), by simp [arith_minus], i - j, rfl⟩
-
-theorem arith_times_done {a b : Value} (ha : SK.int.has a) (hb : SK.int.has b) :
-    SK.int.Done asm (arith_times a b) := by
-  obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb
-  exact .inr ⟨.IntV (i * j), by simp [arith_times], i * j, rfl⟩
-
 end
 
 /-- Lists of operands that are stuck, or have values of their kinds. -/
@@ -275,24 +258,6 @@ theorem done_bool {asm : Bool} {A : Asm} {G : Graph} {O : Oracle} {P : Program} 
   rcases h with ⟨hs, h⟩ | ⟨v, h, b, rfl⟩ <;> rw [h]
   · exact .inl ⟨hs, rfl⟩
   · exact .inr ⟨b, rfl⟩
-
-theorem bin_done {asm : Bool} {ra rb : Result Value} {k1 k2 k : SK} (h1 : k1.Done asm ra) (h2 : k2.Done asm rb)
-    (op : Value → Value → Result Value) (hop : ∀ a b, k1.has a → k2.has b → k.Done asm (op a b)) :
-    k.Done asm (match ra with
-      | .Ok a => (match rb with | .Ok b => op a b | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
-      | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) := by
-  rcases h1 with ⟨hs, h1⟩ | ⟨a, h1, ha⟩ <;> subst h1
-  · exact .inl ⟨hs, rfl⟩
-  · rcases h2 with ⟨hs, h2⟩ | ⟨b, h2, hb⟩ <;> subst h2
-    · exact .inl ⟨hs, rfl⟩
-    · exact hop a b ha hb
-
-theorem un_done {asm : Bool} {ra : Result Value} {k1 k : SK} (h1 : k1.Done asm ra)
-    (op : Value → Result Value) (hop : ∀ a, k1.has a → k.Done asm (op a)) :
-    k.Done asm (match ra with | .Ok a => op a | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) := by
-  rcases h1 with ⟨hs, h1⟩ | ⟨a, h1, ha⟩ <;> subst h1
-  · exact .inl ⟨hs, rfl⟩
-  · exact hop a ha
 
 section
 variable {asm : Bool} {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fk : GFK}
@@ -522,8 +487,10 @@ theorem tk_go (hO : O.Sound) (hG : ∀ f x, fk.lookup f = some x → G f = none)
   case FunctionInvocation f tps args =>
     rcases hl : fk.lookup f with _ | ⟨ks, k0, d⟩ <;> rcases hx : tkL asm fk Γ args with _ | ⟨ks', na⟩ <;>
       simp only [tk, hl, hx] at h <;> try contradiction
-    have hk : ks = ks' := Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
+    have hk : ks = ks' ∧ Inox.Local.tysClosed tps = true :=
+      Classical.byContradiction fun hk => by rw [ite_eq_right hk] at h; cases h
     rw [ite_eq_left hk] at h
+    obtain ⟨hk, -⟩ := hk
     subst hk
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -606,34 +573,6 @@ theorem tk_done {asm : Bool} {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f
     TkDone asm A G O P fk N := by
   induction N using Nat.strongRecOn with
   | _ N ih => exact fun e Γ k n h hN env hE fuel hf => tk_go hO hG hP N ih e Γ k n h hN env hE fuel hf
-
-/-- A predicate of the fragment whose lowering `e'` evaluates to a Boolean evaluates to it, where the
-lowering has the values of the predicate where it has one (`lowers_eval`), and gets stuck where it
-does (`lowers_stuck`): the predicate never runs out of fuel past its bound, so it has a value or
-gets stuck. -/
-theorem lowered_agree {asm : Bool} {G : Graph} {O : Oracle} {P Ps : Program} {fk : GFK} (hO : O.Sound)
-    (hP : fkOk asm Ps fk = true) {Γ : List (Id × SK)} {env env' : Env} {e e' : Expr} {n : Nat}
-    (hT : tk asm fk Γ e = some (.bool, n)) (hE : EnvK Γ env)
-    (hEv : ∀ fuel r, feval noGraph O Ps fuel env e = .Ok (.BoolV r) →
-      ∃ B : Int, ∀ f, B ≤ f → feval G O P f env' e' = .Ok (.BoolV r))
-    (hSt : ∀ fuel, feval noGraph O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck)
-    {m : Int} {b : Bool} (hm : feval G O P m env' e' = .Ok (.BoolV b)) :
-    feval noGraph O Ps n env e = .Ok (.BoolV b) := by
-  rcases tk_done (A := asmC noGraph O Ps) (G := noGraph) hO (fun _ _ _ => rfl) hP n e Γ _ n hT
-      (Nat.le_refl _) env hE n (Int.le_refl _) with ⟨-, h⟩ | ⟨v, h, r, rfl⟩
-  · obtain ⟨m', hm'⟩ := hSt _ h
-    have h1 := Inox.Bridge.Le.ok (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO (Int.le_max_left m m') e' env') hm
-    have h2 := Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO (Int.le_max_right m m') e' env'
-    rcases h2 with h2 | h2
-    · rw [hm'] at h2; cases h2
-    · rw [h1, hm'] at h2; cases h2
-  · obtain ⟨B, hB⟩ := hEv _ _ h
-    have h1 := Inox.Bridge.Le.ok (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO (Int.le_max_left m B) e' env') hm
-    have h2 := hB _ (Int.le_max_right m B)
-    rw [show feval G O P (max m B) env' e' = fevalA (asmC G O P) G O P (max m B) env' e' from rfl] at h2
-    rw [h1] at h2
-    cases h2
-    exact h
 
 /-- A predicate of the fragment without assumptions has a value. -/
 theorem tk_total {O : Oracle} {Ps : Program} {fk : GFK} (hO : O.Sound)
