@@ -1368,6 +1368,23 @@ where the input does (`lowers_stuck`) -/
   /-- type parameters of the input itself, the types of its variables: no environment binds them,
   but in the bodies of the functions that have type parameters of the same name -/
   abs : List Id := []
+  /-- whether the lowering may drop or inline operands that fail or don't terminate under partial
+  functions, such as the value of a let that only a lambda reads: what it lowers an expression to
+  then has the value of the expression where this has one, but may have one where it has none, so that
+  no quantifiers are lowered, whose instances that fail don't count -/
+  loose : Bool := false
+
+/-- Whether the operands that the lowering drops or inlines must have values: under partial functions,
+unless the signature lets them fail (`LSig.loose`). -/
+def LSig.strict (S : LSig) : Bool := S.isPartial && !S.loose
+
+theorem LSig.strict_partial {S : LSig} (h : S.strict = true) : S.isPartial = true := by
+  simp only [LSig.strict, Bool.and_eq_true] at h
+  exact h.1
+
+theorem LSig.strict_of {S : LSig} (hp : S.isPartial = true) (hl : S.loose = false) :
+    S.strict = true := by
+  simp [LSig.strict, hp, hl]
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1528,7 +1545,7 @@ def LSig.invB (S : LSig) : LSig :=
     eqSorts := fun _ => false, clSorts := fun _ => false,
     absf := fun _ _ => none, reads := fun _ _ => none, selReads := fun _ _ => none,
     apps := fun _ => none, unints := fun _ => none, unintsT := fun _ _ => none,
-    gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false,
+    gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false, loose := false,
     lams := fun _ => none, valKinds := fun _ => [], typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
     inl := fun _ => none, inlT := fun _ => none, abs := [], mergeOf := fun _ _ => none,
@@ -4521,28 +4538,32 @@ def dropB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) 
     | _ => false
 
 /-- The values of the lets of `ds` can't get stuck (`TotalK`) where the variables of `Γ` have values
-of their kinds and those of the lets before each have any values. -/
+of their kinds and those of the lets before each have values of the kinds of these. -/
 def LetsTotal : (Id → Option (Expr × LK)) → List (Id × Expr) → Prop
   | _, [] => True
-  | Γ, (x, a) :: ds => TotalK Γ a .any ∧ LetsTotal (bindCtx Γ x (some (.Variable x, .any))) ds
+  | Γ, (x, a) :: ds => ∃ k, TotalK Γ a k ∧ LetsTotal (bindCtx Γ x (some (.Variable x, k))) ds
 
 /-- Whether `LetsTotal` holds, as `totalB` finds it. -/
 def letsTotalB : (Id → Option (Expr × LK)) → List (Id × Expr) → Bool
   | _, [] => true
   | Γ, (x, a) :: ds =>
-    totalB 1000 Γ a .any && letsTotalB (bindCtx Γ x (some (.Variable x, .any))) ds
+    match [LK.int, .bool, .any].find? (totalB 1000 Γ a) with
+    | some k => letsTotalB (bindCtx Γ x (some (.Variable x, k))) ds
+    | none => false
 
 theorem letsTotalB_sound : ∀ {ds : List (Id × Expr)} {Γ : Id → Option (Expr × LK)},
     letsTotalB Γ ds = true → LetsTotal Γ ds
   | [], _, _ => trivial
   | (x, a) :: ds, Γ, h => by
-    simp only [letsTotalB, Bool.and_eq_true] at h
-    exact ⟨totalB_sound h.1, letsTotalB_sound h.2⟩
+    rw [letsTotalB] at h
+    split at h
+    · next k hk => exact ⟨k, totalB_sound (List.find?_some hk), letsTotalB_sound h⟩
+    · cases h
 
 /-- The values of the arguments `es` of a call that the lowering inlines, or of a lambda that it
 applies, can't get stuck under partial functions, as those that it doesn't read are dropped. -/
 def ArgsTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (es : List Expr) : Prop :=
-  S.isPartial = true → ∀ a ∈ es, TotalK Γ a .any
+  S.strict = true → ∀ a ∈ es, TotalK Γ a .any
 
 theorem chk_rm {S : LSig} {r : Expr} (h : (!S.isPartial || rmLit r) = true) :
     S.isPartial = true → ∃ m, r = rmExpr m :=

@@ -192,15 +192,15 @@ theorem lets_not_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Pr
     fevalA A G O P fuel env (letsE ds (.Lambda ps b)) ≠ .Stuck
   | [], _, _, _, _ => by
     simp only [letsE, List.foldr_nil, fevalA]; exact fun h => by cases h
-  | (x, a) :: ds, Γ, .Env tys vs, hΓ, ⟨ha, hds⟩ => by
-    obtain ⟨v, hv, -⟩ := total_ok hO (A := A) (G := G) (O := O) (P := P) hΓ ha fuel
+  | (x, a) :: ds, Γ, .Env tys vs, hΓ, ⟨k, ha, hds⟩ => by
+    obtain ⟨v, hv, hk⟩ := total_ok hO (A := A) (G := G) (O := O) (P := P) hΓ ha fuel
     simp only [letsE, List.foldr_cons, fevalA, hv]
     refine lets_not_stuck hO (T := T) (Cd := Cd) fuel (fun z y k hz => ?_) hds
     simp only [bindCtx] at hz
     split at hz
     · next h =>
       cases hz
-      exact ⟨v, by simp [env_bind, env_vars, lookup_var, h], .any v⟩
+      exact ⟨v, by simp [env_bind, env_vars, lookup_var, h], hk⟩
     · next h =>
       obtain ⟨w, hw, hk⟩ := hΓ _ _ _ hz
       exact ⟨w, by simpa [env_bind, env_vars, lookup_var, h] using hw, hk⟩

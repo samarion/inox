@@ -607,6 +607,10 @@ captures, with the code of the closure in the environment of these values, as fo
   /-- the parts of sets and maps of the input that the unfolded typings of the query name, whose
   variables are variables of the input that the values of the parts are given to (`PartAt`) -/
   parts : List PartDef := []
+  /-- under partial functions, the lowering takes the values of local definitions, and the arguments of
+  calls of functions that it writes the bodies of, that may fail or run out of fuel, where it leaves
+  them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/
+  looseLets : Bool := false
 
 /-- The graph answers the function `g` by an uninterpreted function (`Link.gf`) or as the failures of
 applications (`Link.nf`). -/
@@ -3575,6 +3579,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   selReads f s := match L.quots with
     | some Q => Q.selReadAt f s
     | none => none
+  loose := L.looseLets
 
 /-- A signature reads the quotients of `L.quots` as the lowering of quotients does. -/
 theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : L.quots = some Q) :

@@ -428,6 +428,13 @@ theorem sameBody_prop {params : List Id} {b b1 : Expr} (h : SameBody.sameBody pa
   injection he with he
   injection he
 
+/-- A proposition has no lets that `flatLets` puts in place. -/
+theorem flatLets_prop (F : FlatSig) (n : Nat) (Γ : FlatCtx) {e : Expr}
+    (h : Inox.FMono.propForm e = true) : flatLets F n Γ e = e := by
+  cases n with
+  | zero => rfl
+  | succ n => cases e <;> first | rfl | cases h
+
 /-- A predicate whose body the link lowers (`funCheck`), in an input with quotients, where it lowers
 the body as it is, or rearranged into the same proposition, and whose body and that of its lowering are propositions, is lowered to a
 predicate of the query (`PredLowers`). -/
@@ -446,9 +453,13 @@ theorem predLow_of_funCheck (O : Oracle) {Gs G : Graph} {S : LSig} {R : InputRea
     obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := h
     simp only [predFormsB, hb, hb', Bool.and_eq_true] at hp
     replace hl : funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' .any (paramsFresh ps' ks) = true := by
-      rcases hl with hl | ⟨-, ⟨hs, hf⟩, hl⟩
+      have hflat : flatBody S R ps ks b = b := flatLets_prop _ _ _ hp.1
+      rcases hl with (hl | ⟨-, ⟨hs, hf⟩, hl⟩) | ⟨-, hl | ⟨h0 | ⟨hs, hf⟩, hl⟩⟩
       · exact hl
       · rwa [sameBody_prop hs hp.1 (hf.resolve_left (by simp [hp.1])) O R.program] at hl
+      · rwa [hflat] at hl
+      · exact h0.elim
+      · rwa [sameBody_prop hs hp.1 (hf.resolve_left (by simp [hp.1])) O R.program, hflat] at hl
     exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, hp.1, hp.2,
       funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
   · cases h
