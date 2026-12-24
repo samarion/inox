@@ -389,7 +389,7 @@ theorem perOk [KeepsAdmitted O P] : ∀ (T : Ty), Kn P T → PerOk O P T
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact perOk_sh hO hTW h.1.1 h.2 fun a b =>
+    exact perOk_sh hO hTW h.1.1 (FoKeys.of_foKeys h.2) fun a b =>
       perT_fo_iff (perFo_iff.2 ⟨sh_fo h.1.1, h.2⟩) (fun _ h => by cases h)
 termination_by T => sizeOf T
 
