@@ -465,8 +465,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       lookup_var (R.bindsOf vs) x = .Ok v →
       (∀ E, O.has_type R.program (.Env [] E) v (erase (L.dTy R g)) = true) →
         CodeTy O R L g v → FnVal E O R L F g v)
-    (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b,
-      ((ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr) → ∀ tys vs,
+    (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b, R.codes (.Lambda ps b) = true →
+      (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys vs,
       CodeTy O R L g (lamClo ps b tys vs) → FnVal E O R L F g (lamClo ps b tys vs))
     {Own : Value → Ty → Prop}
     (hOwnS : QuotBase E O R r L Q es F → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
@@ -927,7 +927,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     exact ((hno0 c (q16 _ hm).1).trans (appsBy_none hap)).trans (lamsBy_lam hl)
   have hGcB : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
       gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))) :=
-    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc hl), lamBy_link off hO hTW hlc hqf hCc hl⟩
+    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc hl), lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hqf hCc hl⟩
   -- the graph answers the functions that constant maps are lowered to with these maps
   have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
     intro g h
@@ -970,7 +970,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       exact mergesBy_c hm hmc
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
-      (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc hCc hfl hGl)
+      (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc (by rw [hQL]; rfl) hCc hfl hGl)
       (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk) hGmB)
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧
       ∀ e ∈ r.equations, (sigOf e).name = g → ansEqOk R r L es e = true := by

@@ -99,7 +99,7 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
-    (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+    hS.refsOk
     ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
     (fun hp => ⟨hpt hp, hAp.stuck,

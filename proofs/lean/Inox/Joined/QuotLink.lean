@@ -65,7 +65,7 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     gfuns := fun f => by simp [Link.sig, hgf]
     valKinds := fun t => by
       simp [Link.sig, Link.valKindsOf, htys]
-    urefs := hur
+    urefs := by simp [Link.sig, hur]
     fps := fun g => by simp [Link.sig, hfps]
     nf := fun f => by simp [Link.sig, hnf]
     tysI := fun t => by simp [Link.sig, htys, tysKept]
@@ -123,6 +123,16 @@ theorem Link.apps_disp {L : Link} (h : L.firstOrder = true) {R : InputRead} {g :
   · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
   · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
 
+/-- The expressions of `boolQ` are of the type of the Booleans. -/
+theorem boolQ_tyE {D : List Data} {Sq : List Sig} {Γ : List (Id × Ty)} :
+    ∀ {e : Expr}, Inox.Bridge.boolQ e = true → tyE D Sq Γ e = .BooleanType
+  | e, h => by
+    cases e with
+    | IfExpr _ a _ => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | Assume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | PropAssume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | _ => simp_all [Inox.Bridge.boolQ, tyE]
+
 /-- No function that no equation defines is known not to get stuck where `r` names none. -/
 theorem freeSigs_safe {r : TermSteps} (hr : r.safe = []) : ∀ s ∈ freeSigs r, s.safe = false := by
   intro s hs
@@ -144,7 +154,7 @@ def coreVars (r : TermSteps) : List (Id × Ty) :=
 /-- The functions of the query of one parameter that hold of every value, as nothing defines them and
 the input has no function for them: the typing symbols. -/
 def typingSyms (r : TermSteps) (L : Link) : List Id :=
-  ((freeSigs r).filter fun s => !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
+  ((freeSigs r).filter fun s => !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
     L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
     L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
 
@@ -697,7 +707,7 @@ theorem firstOrder_merges [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck
 
 omit [FunTyping] in
 /-- A link that `firstOrderCheck` accepts has no typing symbols. -/
-theorem firstOrder_tys [ByResults] (hchk : firstOrderCheck R r L = true) : L.tys = [] := by
+theorem firstOrder_tys [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) : L.tys = [] := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   have h := hchk.1.1.1.1.1.1.2
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
@@ -770,7 +780,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨ha, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -780,11 +790,13 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
     have : L.φ.find? (·.2 == s.name) = none := by
       rw [List.find?_eq_none]; intro p hp; simpa using hφ p hp
     simp only [this]
-  have hd : dfltBody s = .BooleanLiteral true := by
-    unfold dfltBody
-    revert hr
-    cases s.ret <;> simp
-  have hp := zip_map_mem (f := fun s => ((freeBody R L s).getD (dfltBody s))) hs
+  have hd : dfltBody (dataLiterals (dataOf r)) s = .BooleanLiteral true := by
+    have hrb : s.ret = .BooleanType := by
+      revert hr
+      cases s.ret <;> simp
+    simp [dfltBody, hrb, literalOf]
+  have hp := zip_map_mem (f := fun s => (freeBody R L s).getD
+    (if mergeFails r L s then .BooleanLiteral false else dfltBody (dataLiterals (dataOf r)) s)) hs
   have hlk : lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name =
       .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret
         (.BooleanLiteral true)) := by
@@ -793,7 +805,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
       exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
         (List.mem_map_of_mem hs) heq)]
     have := lookup_freeDefs hnd2 _ hp (by simp [ha, hf])
-    simp only [hb, Option.getD_none, hd] at this
+    simp only [hb, Option.getD_none, hmf, Bool.false_eq_true, ite_false, hd] at this
     exact this
   obtain ⟨p, hp1⟩ : ∃ p, s.params = [p] := by
     match h : s.params, hl with
@@ -842,7 +854,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
-    (hIn : InputOn Gs G O Ps P S C Cd CT cd S.held)
+    (hIn : InputOn Gs G O Ps P S C Cd CT cd)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
@@ -859,7 +871,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
-    (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+    hS.refsOk
     ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
     (fun hp => ⟨hpt hp, hAp.stuck,

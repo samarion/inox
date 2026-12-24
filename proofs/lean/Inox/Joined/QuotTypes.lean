@@ -667,10 +667,9 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · cases h8
     exact ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, _, _, .refl _, (key ts u he).1⟩, key⟩
   · -- the closures of the lambdas that the link names by codes, which capture nothing
-    intro c ps0 b0 g hl ps b hr tys vs hcd
+    intro c ps0 b0 g hl ps b hcodes hclosed tys vs hcd
     obtain ⟨hlcS, -, -, -⟩ := lamsClosed_spec hlc
     obtain ⟨-, -, -, -, hclT, hdisp⟩ := hlcS _ (Inox.Lowered.mem_of_lookup hl)
-    obtain ⟨-, -, -, -, -, hclosed, hcodes, -⟩ := lamRen_code off hO hTW hlc hl hr tys vs
     have hcap : capture (.Env tys vs) (.Lambda ps b) = .Env tys [] := by
       simp only [capture, trim_vars_closed hclosed, sort_bindings]
     simp only [lamClo, hcap] at hcd ⊢

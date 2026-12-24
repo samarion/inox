@@ -1267,7 +1267,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U)
               (letsFn O R.program ((L.sig R).lamDefs c) ps0 b0 vs2) by
         obtain ⟨hwfE, H⟩ := H
-        rcases hq with ⟨hn, rfl⟩ | ⟨he, hX, hq⟩
+        rcases hq with ⟨hn, rfl⟩ | ⟨-, he, hX, hq⟩
         · exact h _ (lamWf_val hO hTW (PerLink.res (L := L)) hwfE hb hrel (.inr hn) hvE).1 (H _ (.inr hn) _ _ hvE)
         · have hq : Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e =
               letsE ((L.sig R).lamDefs c) (.Lambda ps1 b1) := hq

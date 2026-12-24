@@ -3505,6 +3505,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   -- next to quotients, the graph of the input answers the applications of the function values, and of the
   -- closures of the lambdas that the query may name by codes
   betas e := L.quots.isNone || L.ψ.isEmpty && !R.codes e
+  lamInst e := L.quots.isNone || R.codes e
   hasQuots := L.quots.isSome
   quots c := L.quots.isSome && (sort_equality R.sorted c).isSome
   quotf f := match L.quots with

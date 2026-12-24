@@ -1163,6 +1163,9 @@ structure LSig where
   /-- the lambdas of the input whose applications the lowering may replace by their bodies: none that
   the graph of the input answers (`LSig.Applies`) -/
   betas : Expr → Bool := fun _ => true
+  /-- the lambdas of the input that a constant may name by what they are where the type parameters in
+  scope have their types (`LSig.NamesLam`) -/
+  lamInst : Expr → Bool := fun _ => true
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
   /-- the types of the type parameters in scope: those of the instance of the function whose
@@ -3522,12 +3525,13 @@ theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = tru
 
 /-- The constant `c` names the closures, of the kind `k`, of the expression `e`, a lambda or lets
 around one: the lambda of `LSig.lams`, or one of `LSig.lamRens`, with the lets of `LSig.lamDefs`
-around it, which names no type parameter, or an expression that is this one where the type parameters in scope are replaced by
-their types, as in the body of a function of these type parameters. -/
+around it, which names no type parameter, or an expression of `LSig.lamInst` that is this one where the
+type parameters in scope are replaced by their types, as in the body of a function of these type
+parameters. -/
 def LSig.NamesLam (S : LSig) (c : Id) (e : Expr) (k : LK) : Prop :=
   ∃ ps0 b0, S.lams c = some (ps0, b0, k) ∧ ∃ q, (q = (ps0, b0) ∨ q ∈ S.lamRens c) ∧
     (Inox.TypeSubst.esubst Inox.TypeSubst.unitS e = e ∧ e = letsE (S.lamDefs c) (.Lambda q.1 q.2) ∨
-      (∀ a u, S.tenv.lookup a = some u → erase u = u) ∧
+      S.lamInst e = true ∧ (∀ a u, S.tenv.lookup a = some u → erase u = u) ∧
       Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS S.tenv)) e = e ∧
       Inox.TypeSubst.esubst (Inox.TypeSubst.instS S.tenv) e = letsE (S.lamDefs c) (.Lambda q.1 q.2))
 
@@ -3536,7 +3540,7 @@ def LSig.lamOf (S : LSig) (c : Id) (e : Expr) : Option LK :=
   (S.lams c).bind fun (ps0, b0, k) =>
     let named (e : Expr) : Bool :=
       ((ps0, b0) :: S.lamRens c).any fun q => exprEq 1000 e (letsE (S.lamDefs c) (.Lambda q.1 q.2))
-    if named e && exprEq 1000 (Inox.TypeSubst.esubst Inox.TypeSubst.unitS e) e || (!S.tenv.isEmpty && (S.tenv.all fun p => tyEq 1000 (erase p.2) p.2) &&
+    if named e && exprEq 1000 (Inox.TypeSubst.esubst Inox.TypeSubst.unitS e) e || (!S.tenv.isEmpty && S.lamInst e && (S.tenv.all fun p => tyEq 1000 (erase p.2) p.2) &&
         named (Inox.TypeSubst.esubst (Inox.TypeSubst.instS S.tenv) e) &&
         exprEq 1000 (Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS S.tenv)) e) e)
     then some k else none
@@ -3560,9 +3564,9 @@ theorem LSig.lamOf_spec {S : LSig} {c : Id} {e : Expr} {k : LK}
       obtain ⟨q, hq, he⟩ := named ha.1
       exact ⟨ps0, b0, hl, q, hq, .inl ⟨exprEq_eq _ _ _ ha.2, he⟩⟩
     · simp only [Bool.and_eq_true, List.all_eq_true] at ha
-      obtain ⟨⟨⟨-, ht⟩, hn⟩, hx⟩ := ha
+      obtain ⟨⟨⟨⟨-, hi⟩, ht⟩, hn⟩, hx⟩ := ha
       obtain ⟨q, hq, he⟩ := named hn
-      exact ⟨ps0, b0, hl, q, hq, .inr ⟨fun a u hu => tyEq_eq _ _ _ (ht _ (lookup_tenv_mem hu)),
+      exact ⟨ps0, b0, hl, q, hq, .inr ⟨hi, fun a u hu => tyEq_eq _ _ _ (ht _ (lookup_tenv_mem hu)),
         exprEq_eq _ _ _ hx, he⟩⟩
   · cases h
 
@@ -3601,7 +3605,7 @@ theorem isLetsLam_esubst (σ : Id → Option Ty) (e : Expr) :
 theorem LSig.NamesLam.lets {S : LSig} {c : Id} {e : Expr} {k : LK} (h : S.NamesLam c e k) :
     ∃ ps b, e = letsE (peelLets e).1 (.Lambda ps b) := by
   have he : isLetsLam e = true := by
-    obtain ⟨_, _, _, q, _, ⟨_, h⟩ | ⟨_, _, h⟩⟩ := h
+    obtain ⟨_, _, _, q, _, ⟨_, h⟩ | ⟨_, _, _, h⟩⟩ := h
     · rw [h]; exact isLetsLam_letsE _ _ _
     · rw [← isLetsLam_esubst (Inox.TypeSubst.instS S.tenv), h]; exact isLetsLam_letsE _ _ _
   obtain ⟨ps, b, hb⟩ := peelLets_lam e he
