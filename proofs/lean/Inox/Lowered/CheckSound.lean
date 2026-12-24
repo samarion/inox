@@ -742,6 +742,13 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨hp, rfl⟩ := known?_spec hk
           exact .known hp (ih _ _ _ _ h)
         · cases h
+      rw [Bool.or_eq_true] at h
+      rcases h with h | h
+      swap
+      · split at h
+        · simp only [Bool.and_eq_true] at h
+          exact .sbvOf (ih _ _ _ _ h.2)
+        · cases h
       rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
       rcases h with (((h | h) | h) | h) | h
       rotate_left

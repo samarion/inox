@@ -1437,6 +1437,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (match e with
         | .Assume _ a | .PropAssume _ a => !S.isPartial && lowersCheck S n Γ a e' k
         | _ => false)) ||
+      -- a signed bit-vector whose lowering is its unsigned bits, such as an element of a set
+      (match k with
+        | .sbv w => (signedWidth S Γ e e').isNone &&
+          lowersCheck S n Γ e (.BVUnsignedToSigned e') (.bv true w)
+        | _ => false) ||
       -- or without the branches that the conditions around them leave out
       match known? S Γ e with
       | some e2 => lowersCheck S n Γ e2 e' k
