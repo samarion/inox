@@ -1275,15 +1275,24 @@ theorem value_of_sort_k {ns : List Id} {D : List Data} (hD : DataOk D)
       refine ⟨.MapV A B es dv, ?_,
         hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 hdT hes',
         ⟨?_, hdn, nodupEs_iff.mpr fun e he => ⟨(hes e he).2.1, (hes e he).2.2.2⟩⟩⟩
-      · have : trV D (.MapV A B es dv) =
-            .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
-          simp only [trV, erase_frag hT.1, hdv]
+      · rcases hT.2.2.1 with hkI | hkF
+        · have : trV D (.MapV A B es dv) =
+              .Map (mapOf (trT D A) (__smtx_map_get_default m) (entries m)) := by
+            simp only [trV, erase_frag hT.1, hdv]
+            rw [mapV_inf hkI.finKey]
+            congr 1
+            apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
+              (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
+            intro x
+            rw [trEs_eq, ← hwsL]
+          rw [this, ← hm]
+        · simp only [trV, erase_frag hT.1, hdv]
+          conv => rhs; rw [← mapV_of_canonical uc hkF.1 h hc]
+          rw [mapV_fin hkF.1, mapV_fin hkF.1]
           congr 1
-          apply mapOf_ext uc _ _ hdc (entries_canonical hD uc hes')
-            (fun e he => ⟨(hks e he).2.2.1, (hks e he).2.2.2.1⟩)
-          intro x
+          apply tableOf_ext
+          intro x _
           rw [trEs_eq, ← hwsL]
-        rw [this, ← hm]
       · rw [map_keys_eq]
         simpa [List.map_map, Function.comp_def] using hwsN
     · obtain ⟨i, rfl⟩ := int_of_typeof h
