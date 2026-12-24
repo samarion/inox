@@ -38,19 +38,44 @@ type check, with those of the uninterpreted functions of `R` at their declared t
 def queryGT (R : InputRead) : List (Callee × List Ty × List Ty × Ty) :=
   gtOfU R.unintTys R.funs R.ctors R.sorts (.PropAnd R.query)
 
+/-- The functions of `R` assume no propositions, so that evaluation in the program of the stand-ins comes to no
+assumption, whose answers would be questions on different programs where the interpretations differ. -/
+def funsNoAsm (R : InputRead) : Bool :=
+  R.funs.all fun | .FunDef _ _ _ _ _ body => noAsm body
+
+theorem funsNoAsm_spec {R : InputRead} (h : funsNoAsm R = true) {g : Id} {tps : List Id} {ps : List Id}
+    {pts : List Ty} {r : Ty} {body : Expr} (hf : FunDef.FunDef g tps ps pts r body ∈ R.funs) :
+    AsmsOk (fun _ => False) body :=
+  noAsm_sound _ body (Nat.lt_succ_self _) (List.all_eq_true.1 h _ hf)
+
+/-- The variables of `R` hold no functions nor propositions, so that what is asked of their values is asked of
+collections only. -/
+def varsPlain (R : InputRead) : Bool :=
+  (queryCtx R).all fun p => plainTy (fnFreeOf R).contains p.2
+
+theorem varsPlain_spec {R : InputRead} (h : varsPlain R = true) {x : Id} {T : Ty} (hx : (x, T) ∈ queryCtx R) :
+    plainTy (fnFreeOf R).contains T = true :=
+  List.all_eq_true.1 h _ hx
+
 /-- The queries of `R` type check as propositions in the context of its variables, with the classes of the
-types of their quantifiers checked, and their leaves assume no propositions. -/
+types of their quantifiers checked, and their leaves assume no propositions; its functions assume none either
+(`funsNoAsm`), and its variables hold no functions (`varsPlain`). -/
 def queryGuardOk (R : InputRead) : Bool :=
   hasTyFieldsB R.program && (queryCtx R).all (fun p => HasTyOk R.sorts p.2) &&
-  R.query.all fun q =>
-    tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q && qNoAsm q
+  (R.query.all fun q =>
+    tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q && qNoAsm q) &&
+  funsNoAsm R && varsPlain R
 
 theorem queryGuardOk_spec {R : InputRead} (h : queryGuardOk R = true) :
     hasTyFieldsB R.program = true ∧ (∀ p ∈ queryCtx R, HasTyOk R.sorts p.2 = true) ∧
     ∀ q ∈ R.query, tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q =
       true ∧ qNoAsm q = true := by
   simp only [queryGuardOk, Bool.and_eq_true, List.all_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2⟩
+
+theorem queryGuardOk_plain {R : InputRead} (h : queryGuardOk R = true) : funsNoAsm R = true ∧ varsPlain R = true := by
+  simp only [queryGuardOk, Bool.and_eq_true] at h
+  exact ⟨h.1.2, h.2⟩
 
 /-- `guardCheck` holds of no uninterpreted function of the input. -/
 def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
