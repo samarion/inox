@@ -1679,9 +1679,9 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     ?pctors, ?paramKind, fun _ _ h => h⟩
   case bag =>
     intro i T k' h hk
-    rcases hk with rfl | hk
-    · exact .inl rfl
-    · refine .inr ?_
+    rcases hk with ⟨rfl | hk, -⟩
+    · exact ⟨.inl rfl, rfl⟩
+    · refine ⟨.inr ?_, rfl⟩
       show (instSub C xs us).kind k' = (sigOf C).elemKind (instBag C xs us i)
       rw [hk, sigOf_elemKind_fit hfit, sigOf_elemKind_fit hfit, hinst i T h, Encoded.kindOf_erase,
         kindOf_subst hel xs us _ (hty i T h).2.1]
@@ -1793,11 +1793,11 @@ theorem sigOf_extends (hfa : C.sig.funsAt = []) :
     C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
       (sigOf C).funs (sigOf C).flat (sigOf C).total where
   bag i k h := by
-    rcases h with h | h
-    · exact .inl h
+    rcases h with ⟨h | h, hf⟩
+    · exact ⟨.inl h, hf⟩
     · by_cases hi : i < top C
-      · exact .inr (by rw [h]; exact (sigOf_elemKind_lt hi).symm)
-      · exact .inl (by rw [h, sig_elemKind_ge hi])
+      · exact ⟨.inr (by rw [h]; exact (sigOf_elemKind_lt hi).symm), hf⟩
+      · exact ⟨.inl (by rw [h, sig_elemKind_ge hi]), hf⟩
   quant i h := by
     have hi : i < top C := by
       by_contra hi

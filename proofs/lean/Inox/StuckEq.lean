@@ -573,9 +573,13 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>
-      obtain ⟨m, hm⟩ := (hB.key i).eq _ _ _ _ hv hw
+      cases hfo : S.foElem i
+      · rcases passed_cases (hB.passed i hfo _ _ hv) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ <;>
+        rcases passed_cases (hB.passed i hfo _ _ hw) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ <;>
+        simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
+      obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
       rw [value_eq_settled hB.sound (Int.le_max_left fuel m) hn,
-        hm _ (Int.le_max_right fuel m), (hB.keyS i).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩]
+        hm _ (Int.le_max_right fuel m), (hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩]
   | other a n =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
@@ -585,15 +589,15 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
   | bool n =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
-  | bag i t xs c args hxs henc hc =>
+  | bag i t xs c args hxs henc hc _ _ hfo =>
     cases hb with
     | bag _ u ys c2 args2 hys henc2 hc2 =>
       obtain ⟨_, m, hm⟩ := enc_equal (A := asmC noGraph O P) hB.sound hB.names hB.bags hB.equals
-        hB.h12 (hB.keyS i) (hB.key i) (tps := [encTy N (T0 i)]) hxs hys henc henc2
+        hB.h12 (hB.keyS i hfo) (hB.key i hfo) (tps := [encTy N (T0 i)]) hxs hys henc henc2
       rw [value_eq_settled hB.sound (Int.le_max_left fuel m) hn, hB.sound.value_eq P]
       simp only [sort_equality_bag hB.wrap,
         Inox.FMono.fcall_sound (hm _ (Int.le_max_right fuel m))]
-      exact bag_value_eq hB.sound (hB.keyS i) hxs hys _ _
+      exact bag_value_eq hB.sound (hB.keyS i hfo) hxs hys _ _
   | tupleNil =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P, hB.sound.values_eq Ps,

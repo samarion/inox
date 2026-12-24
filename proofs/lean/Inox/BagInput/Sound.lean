@@ -680,8 +680,9 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => mergeIn_of hm hi _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))
-    (fo_of hfo) (fun i => (ok i).1.1.2)
-    (fun i hi => ⟨nbOf C.sig, nb_of hnb, by simpa [hi] using (ok i).1.2⟩)
+    (fo_of hfo) (fun i _ => FK.of_all rfl (ok i).1.1.2) (fun _ h => Bool.noConfusion h)
+    (fun _ _ => ⟨rfl, elemsFo_true _⟩) (elemsFo_true _)
+    (fun i _ hi => ⟨nbOf C.sig, nb_of hnb, by simpa [hi] using (ok i).1.2⟩)
     (fun ⟨ks, hks⟩ => by
       have hne : C.sig.cmpArgs.isEmpty = false := by
         have hks : C.sig.cmpArgs.any (kindsEq ks) = true := hks

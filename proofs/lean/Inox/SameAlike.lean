@@ -76,7 +76,7 @@ theorem SameUp.ev (hO : O.Sound) (hR : O.Respects) {a a' b b' a2 b2 : Value}
 
 /-- Values of the kinds without functions are the same in the input where their encodings are. -/
 theorem fo_sameUp (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A : Id → Bool}
-    (hA : S.fo A) {k : Kind} (hk : foKind A k = true) {a a' b b' : Value}
+    (hA : S.fo A) {k : Kind} (hk : FK S A k) {a a' b b' : Value}
     (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b') :
     SameUp O Ps P a a' b b' :=
   fo_sameUp_size hB.eqs hB.same hB.sameS hA (sizeOf a + sizeOf b + 1) hk (by omega)
@@ -594,7 +594,7 @@ theorem argTy_fo {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bo
     argFo A k = true → foKind A k = true := by
   induction h with
   | elem _ hq' hk =>
-    rcases hk with rfl | rfl
+    rcases hk with ⟨rfl | rfl, _⟩
     · exact fun _ => rfl
     · exact fun _ => hq _ hq'
   | refine _ ih => exact ih
@@ -609,6 +609,59 @@ theorem argTy_fo {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bo
     have h2 := ihr (by simp only [argFo]; exact e.2)
     simp only [foKind, foKinds] at h2 ⊢
     simp only [ih e.1, h2, Bool.and_self]
+
+theorem elemsFos_append {F : Nat → Bool} : ∀ {xs ys : List Kind},
+    elemsFos F (xs ++ ys) = (elemsFos F xs && elemsFos F ys)
+  | [], _ => by simp only [List.nil_append, elemsFos, Bool.true_and]
+  | k :: xs, ys => by simp only [List.cons_append, elemsFos, elemsFos_append, Bool.and_assoc]
+
+mutual
+/-- The elements of the kinds of pure types are those of the kind of their type parameters. -/
+theorem pureKind_elemsFo {F : Nat → Bool} {κ : Kind} (h : elemsFo F κ = true) :
+    ∀ t : Ty, elemsFo F (pureKind κ t) = true
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .ADTType _ _ => by
+    simp only [pureKind, elemsFo]
+  | .TypeParameter _ | .BagType _ | .FunctionType _ _ | .PropType | .PiType _ _ => by
+    simpa only [pureKind] using h
+  | .RefinementType _ t _ => by simp only [pureKind]; exact pureKind_elemsFo h t
+  | .MapType k v => by
+    simp only [pureKind, elemsFo, Bool.and_eq_true]; exact ⟨pureKind_elemsFo h k, pureKind_elemsFo h v⟩
+  | .SetType t => by simp only [pureKind, elemsFo]; exact pureKind_elemsFo h t
+  | .TupleType ts => by simp only [pureKind, elemsFo]; exact pureKinds_elemsFo h ts
+  | .SigmaType ps u => by
+    simp only [pureKind, elemsFo, elemsFos_append, elemsFos, Bool.and_true, Bool.and_eq_true]
+    exact ⟨pureKindsP_elemsFo h ps, pureKind_elemsFo h u⟩
+theorem pureKinds_elemsFo {F : Nat → Bool} {κ : Kind} (h : elemsFo F κ = true) :
+    ∀ ts : List Ty, elemsFos F (pureKinds κ ts) = true
+  | [] => rfl
+  | t :: ts => by
+    simp only [pureKinds, elemsFos, Bool.and_eq_true]; exact ⟨pureKind_elemsFo h t, pureKinds_elemsFo h ts⟩
+theorem pureKindsP_elemsFo {F : Nat → Bool} {κ : Kind} (h : elemsFo F κ = true) :
+    ∀ ps : List Param, elemsFos F (pureKindsP κ ps) = true
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [pureKindsP, elemsFos, Bool.and_eq_true]; exact ⟨pureKind_elemsFo h t, pureKindsP_elemsFo h ps⟩
+end
+
+/-- The elements in the kinds of the arguments of compared functions are first-order. -/
+theorem argTy_elemsFo {S : Sig} {N : Names} {Te : Nat → Ty → Prop}
+    (hq : ∀ i, S.quant i = true → S.foElem i = true ∧ elemsFo S.foElem (S.elemKind i) = true)
+    (hp : elemsFo S.foElem S.paramKind = true) {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    elemsFo S.foElem k = true := by
+  induction h with
+  | elem _ hq' hk =>
+    rcases hk with ⟨rfl | rfl, _⟩
+    · simpa only [elemsFo] using (hq _ hq').1
+    · exact (hq _ hq').2
+  | refine _ ih => exact ih
+  | pure _ _ _ => exact pureKind_elemsFo hp _
+  | bag _ hk _ _ => simpa only [elemsFo] using hk.2
+  | set _ _ _ ih => simpa only [elemsFo] using ih
+  | map _ _ _ _ _ ih ihv => simp only [elemsFo, Bool.and_eq_true]; exact ⟨ih, ihv⟩
+  | tupleNil => rfl
+  | tupleCons _ _ ih ihr =>
+    simp only [elemsFo, elemsFos, Bool.and_eq_true] at ihr ⊢; exact ⟨ih, ihr⟩
 
 /-! ## Types of functions -/
 
@@ -656,7 +709,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
           SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
     intro t k h ho ht hkf
     have sa : SameTy O Ps P N R E T0 S (O.resolve tys t) k := fun _ _ _ _ ha hb _ _ =>
-      fo_sameUp hB.toBaseCore hfo (argTy_fo hq hpk h hkf) ha hb
+      fo_sameUp hB.toBaseCore hfo ⟨argTy_fo hq hpk h hkf, argTy_elemsFo hB.quantFo hB.paramFo h⟩ ha hb
     have a := arg_alike hB hSo hC hT h
     have p := arg_pairC hB hSo hC hT he h ho
     have e := argTy_resolve hB.toBaseCore hT h ht

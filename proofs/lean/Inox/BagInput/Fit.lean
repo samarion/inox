@@ -1415,8 +1415,8 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
     obtain ⟨hlt, he⟩ := elems_plain hel _ h
     simp only [teOf, elemsAt, hlt, ↓reduceIte, he]
   have hB : ∀ i T k, TeOf C.elems i T → BagKind C.sig.sig i k → BagKind (sigOf C) i k :=
-    fun i T k h hk => hk.imp id fun hk => by
-      simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hk]
+    fun i T k h hk => ⟨hk.1.imp id fun hk => by
+      simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hk], rfl⟩
   induction h with
   | elem h hq hk =>
     exact .elem (hTe _ _ h) (by simp only [sigOf, quantOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)
@@ -1582,11 +1582,11 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
       simp only [hi, argKindOk, Bool.and_eq_true, decide_eq_true_eq] at h
       rw [bagOf_index hi] at he
       exact .elem he (by simp only [sigOf, quantOf, h.1.1, ↓reduceIte, h.1.2])
-        (.inr (by simp only [sigOf, h.1.1, ↓reduceIte, kindEq_eq h.2]))
+        ⟨.inr (by simp only [sigOf, h.1.1, ↓reduceIte, kindEq_eq h.2]), rfl⟩
     | none =>
       have hge : ¬ bagOf C (.TypeParameter a) < top C := by
         simp only [bagOf, hi, Option.getD_none]; omega
-      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) (.inr ?_)
+      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) ⟨.inr ?_, rfl⟩
       simp only [sigOf, hge, ↓reduceIte, he, Encoded.kindOf, K_of, K0]
   | .RefinementType _ t _, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢
@@ -1987,10 +1987,10 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
         rw [bagOf_index hi, hk']
         simp only [BagKind, sigOf, hlt, ↓reduceIte]
         simp only [Bool.or_eq_true] at h
-        exact h.imp kindEq_eq kindEq_eq
+        exact ⟨h.imp kindEq_eq kindEq_eq, rfl⟩
       · cases h
     | none =>
-      right
+      refine ⟨Or.inr ?_, rfl⟩
       have hlt : ¬ top C + tyCode (erase t) < top C := by omega
       simp only [K_of, K0, bagOf, hi, Option.getD_none, sigOf, ↓reduceIte, elemsAt, hlt, ↓reduceIte,
         Nat.add_sub_cancel_left, tyOfCode_tyCode, erase_erase, kindOf_erase, hok]

@@ -88,7 +88,14 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>
-      rw [(hB.keyS i).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩] at he
+      cases hfo : S.foElem i
+      · rcases passed_cases (hB.passed i hfo _ _ hv) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+        · exact same fun f => by rw [hB.sound.value_eq]
+        · rcases passed_cases (hB.passed i hfo _ _ hw) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+          · rw [hB.sound.value_eq] at he
+            exact same fun f => by rw [hB.sound.value_eq]
+          · exact same fun f => by rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
+      rw [(hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩] at he
       cases he
   | other a n =>
     cases hb
@@ -101,10 +108,10 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
     cases hb
     simp only [hB.sound.value_eq] at he
     cases he
-  | bag i t xs c args hxs henc hc =>
+  | bag i t xs c args hxs henc hc _ _ hfo =>
     cases hb with
     | bag _ u ys c2 args2 hys henc2 hc2 =>
-      rw [bag_value_eq hB.sound (hB.keyS i) hxs hys] at he
+      rw [bag_value_eq hB.sound (hB.keyS i hfo) hxs hys] at he
       cases he
   | tupleNil =>
     cases hb

@@ -92,6 +92,67 @@ theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
 
 /-! ## The values of functions at related arguments -/
 
+/-- A kind without functions, whose elements are first-order (`Fo`, at the sorts `A`). -/
+def FK (S : Sig) (A : Id → Bool) (k : Kind) : Prop := foKind A k = true ∧ elemsFo S.foElem k = true
+
+mutual
+theorem elemsFo_true : ∀ k, elemsFo (fun _ => true) k = true
+  | .elem _ | .bag _ | .int | .bool | .prim _ | .other _ | .prop | .adt _ | .param _ => rfl
+  | .app _ ks | .tuple ks => by simp only [elemsFo]; exact elemsFos_true ks
+  | .fn ks k => by simp only [elemsFo, Bool.and_eq_true]; exact ⟨elemsFos_true ks, elemsFo_true k⟩
+  | .set k => by simp only [elemsFo]; exact elemsFo_true k
+  | .map k v => by simp only [elemsFo, Bool.and_eq_true]; exact ⟨elemsFo_true k, elemsFo_true v⟩
+theorem elemsFos_true : ∀ ks, elemsFos (fun _ => true) ks = true
+  | [] => rfl
+  | k :: ks => by simp only [elemsFos, Bool.and_eq_true]; exact ⟨elemsFo_true k, elemsFos_true ks⟩
+end
+
+/-- Where all elements are first-order, `FK` is `foKind`. -/
+theorem FK.of_all {S : Sig} {A : Id → Bool} {k : Kind} (hS : S.foElem = fun _ => true)
+    (h : foKind A k = true) : FK S A k := ⟨h, hS ▸ elemsFo_true k⟩
+
+theorem FK.set {S : Sig} {A : Id → Bool} {k : Kind} (h : FK S A (.set k)) : FK S A k := by
+  simpa only [FK, foKind, elemsFo] using h
+
+theorem FK.map {S : Sig} {A : Id → Bool} {k v : Kind} (h : FK S A (.map k v)) : FK S A k ∧ FK S A v := by
+  simp only [FK, foKind, elemsFo, Bool.and_eq_true] at h ⊢
+  exact ⟨⟨h.1.1, h.2.1⟩, h.1.2, h.2.2⟩
+
+theorem FK.cons {S : Sig} {A : Id → Bool} {k : Kind} {ks : List Kind} (h : FK S A (.tuple (k :: ks))) :
+    FK S A k ∧ FK S A (.tuple ks) := by
+  simp only [FK, foKind, elemsFo, foKinds, elemsFos, Bool.and_eq_true] at h ⊢
+  exact ⟨⟨h.1.1, h.2.1⟩, h.1.2, h.2.2⟩
+
+theorem FK.mem {S : Sig} {A : Id → Bool} : ∀ {ks : List Kind}, FK S A (.tuple ks) → ∀ k ∈ ks, FK S A k
+  | [], _, _, h => by cases h
+  | _ :: _, h, k, hk => by
+    rcases List.mem_cons.1 hk with rfl | hk
+    · exact h.cons.1
+    · exact FK.mem h.cons.2 k hk
+
+theorem FK.adt {S : Sig} {A : Id → Bool} (hA : S.fo A) {c s : Id} {fs : List (Id × Kind)}
+    (hc : S.ctors c = some (s, fs)) (h : FK S A (.adt s)) : FK S A (.tuple (fs.map Prod.snd)) := by
+  have := hA.1 _ _ _ hc (by simpa only [FK, foKind] using h.1)
+  exact ⟨by simpa only [foKind] using this.1, by simpa only [elemsFo] using this.2⟩
+
+theorem FK.app {S : Sig} {A : Id → Bool} (hA : S.fo A) {c s : Id} {fs : List (Id × Kind)} {ks : List Kind}
+    (hc : S.pctors c = some (s, fs)) (h : FK S A (.app s ks)) :
+    FK S A (.tuple ((substFields ks fs).map Prod.snd)) := by
+  simp only [FK, foKind, elemsFo, Bool.and_eq_true] at h
+  have := hA.2 _ _ _ hc h.1.1
+  refine ⟨?_, ?_⟩
+  · simp only [foKind, substFields_snd]; exact foKinds_subst h.1.2 _ this.1
+  · simp only [elemsFo, substFields_snd]; exact elemsFos_subst h.2 _ this.2
+
+theorem FK.elem {S : Sig} {A : Id → Bool} {i : Nat} (h : FK S A (.elem i)) : S.foElem i = true := by
+  simpa only [FK, elemsFo] using h.2
+
+theorem FK.bag {S : Sig} {A : Id → Bool} {i : Nat} (h : FK S A (.bag i)) : S.foElem i = true := by
+  simpa only [FK, elemsFo] using h.2
+
+theorem Fo.fk {S : Sig} {k : Kind} (h : Fo S k) : ∃ A, S.fo A ∧ FK S A k :=
+  let ⟨A, hA, h1, h2⟩ := h; ⟨A, hA, h1, h2⟩
+
 section
 variable {A A' A2 : Asm}
 
@@ -458,7 +519,7 @@ theorem subset_sameExt (hO : O.Sound) {qa qa' : Question → Bool} (hqa : O.Cons
 encodings are, where the elements, the values of the other type parameters and the functions in them
 are. -/
 theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
-    (ext : ∀ i a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
+    (ext : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
     {K : Kind → Prop} {F : List Kind → Kind → Prop} (hK : ∀ k, K k → ExtParts S K F k)
     (hF : ∀ ks k, F ks k → ∀ f f' g g', Rel O P N R E T0 S (.fn ks k) f f' →
       Rel O P N R E T0 S (.fn ks k) g g' → SameExt O Ps P f f' g g') :
@@ -493,7 +554,7 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
     · simp [hcd]
   have ha0 := ha
   cases ha with
-  | elem i _ _ h => cases hb with | elem _ _ _ h' => exact ext i _ _ _ _ h h'
+  | elem i _ _ h => cases hb with | elem _ _ _ h' => exact ext i hp _ _ _ _ h h'
   | closure | const => exact hF _ _ hp _ _ _ _ ha0 hb
   | prop => exact hp.elim
   | int n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.int n) hb
@@ -504,8 +565,8 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
       cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
         exact fun _ _ => rfl
     exact leaf_sameExt hB (l _) (l _) (.prim c a h) hb
-  | bag i t xs c args hxs henc hc ht hto =>
-    refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht hto)
+  | bag i t xs c args hxs henc hc ht hto hfo =>
+    refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht hto hfo)
       hb
     simp only [Oracle.rhsWith, sort_equality_bag hB.wrap]
   | map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 =>
@@ -555,37 +616,47 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
       (sort_equality_ctor (hB.pctor _ _ _ h)) (hp c fs h) hr hr'
 
 /-- The parts of values of a kind without functions have none. -/
-theorem fo_parts {A : Id → Bool} (hA : S.fo A) (k : Kind) (h : foKind A k = true) :
-    ExtParts S (fun k => foKind A k = true) (fun _ _ => False) k := by
-  have all : ∀ {ks : List Kind}, foKinds A ks = true → ∀ k ∈ ks, foKind A k = true := by
+theorem fo_parts {A : Id → Bool} (hA : S.fo A) (k : Kind)
+    (h : foKind A k = true ∧ elemsFo S.foElem k = true) :
+    ExtParts S (fun k => foKind A k = true ∧ elemsFo S.foElem k = true) (fun _ _ => False) k := by
+  have all : ∀ {ks : List Kind}, foKinds A ks = true → elemsFos S.foElem ks = true →
+      ∀ k ∈ ks, foKind A k = true ∧ elemsFo S.foElem k = true := by
     intro ks
     induction ks with
-    | nil => intro _ _ h; cases h
+    | nil => intro _ _ _ h; cases h
     | cons k ks ih =>
-      intro h k' hk
-      simp only [foKinds, Bool.and_eq_true] at h
+      intro h h' k' hk
+      simp only [foKinds, elemsFos, Bool.and_eq_true] at h h'
       rcases List.mem_cons.1 hk with rfl | hk
-      · exact h.1
-      · exact ih h.2 k' hk
+      · exact ⟨h.1, h'.1⟩
+      · exact ih h.2 h'.2 k' hk
+  obtain ⟨h, h'⟩ := h
   cases k with
-  | tuple ks => exact all (by simpa only [foKind] using h)
-  | adt s => exact fun c fs hc => all (hA.1 _ _ _ hc (by simpa only [foKind] using h))
+  | tuple ks => exact all (by simpa only [foKind] using h) (by simpa only [elemsFo] using h')
+  | adt s =>
+    intro c fs hc
+    have := hA.1 _ _ _ hc (by simpa only [foKind] using h)
+    exact all this.1 this.2
   | app s ks =>
     simp only [foKind, Bool.and_eq_true] at h
+    simp only [elemsFo] at h'
     exact fun c fs hc => all (by
       rw [substFields_snd]
-      exact foKinds_subst h.2 _ (hA.2 _ _ _ hc h.1))
-  | set => simpa only [ExtParts, foKind] using h
+      exact foKinds_subst h.2 _ (hA.2 _ _ _ hc h.1).1) (by
+      rw [substFields_snd]
+      exact elemsFos_subst h' _ (hA.2 _ _ _ hc h.1).2)
+  | set => exact ⟨by simpa only [foKind] using h, by simpa only [elemsFo] using h'⟩
   | fn | prop => simp [foKind] at h
+  | elem i => simpa only [ExtParts, elemsFo] using h'
   | _ => trivial
 
 /-- Values of kinds without functions are equal in the input where their encodings are. -/
 theorem fo_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
-    (ext : ∀ i a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
+    (ext : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
     {A : Id → Bool} (hA : S.fo A) {k : Kind}
-    (hk : foKind A k = true) {a a' b b' : Value} (ha : Rel O P N R E T0 S k a a')
+    (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) {a a' b b' : Value} (ha : Rel O P N R E T0 S k a a')
     (hb : Rel O P N R E T0 S k b b') : SameExt O Ps P a a' b b' :=
-  parts_sameExt hB ext (fo_parts hA) (fun _ _ h => h.elim) _ hk (Nat.lt_succ_self _) ha hb
+  parts_sameExt hB ext (fo_parts hA) (fun _ _ h => h.elim) _ ⟨hk, hF⟩ (Nat.lt_succ_self _) ha hb
 
 /-- Values that relate, of the kinds that the input may compare extensionally, are equal in the
 input where their encodings are. -/

@@ -114,17 +114,17 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R R' : Nat → Value → Val
 
 /-- Values that relate do so where more elements relate. -/
 theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
-    (hs : ∀ i v v', R i v v' → R' i v v') (hE : ∀ i, KeyEq O Ps (Dom (R' i)) (E i))
-    (hR : ∀ i, KeyRel O P (R' i) (E i)) {k : Kind} {v v' : Value}
+    (hs : ∀ i v v', R i v v' → R' i v v') (hE : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R' i)) (E i))
+    (hR : ∀ i, S.foElem i = true → KeyRel O P (R' i) (E i)) {k : Kind} {v v' : Value}
     (h : Rel O P N R E T0 S k v v') : Rel O P N R' E T0 S k v v' := by
   induction h with
   | elem i v v' h => exact .elem i v v' (hs i _ _ h)
   | int n => exact .int n
   | bool b => exact .bool b
-  | bag i t xs c args hxs henc hc ht hto =>
+  | bag i t xs c args hxs henc hc ht hto hfo =>
     exact .bag i t xs c args (canon_of hxs fun x n hm =>
         let ⟨x', h⟩ := canon_key hxs hm; ⟨x', hs i _ _ h⟩)
-      (enc_lift hO hN hP (hs i) (hE i) (hR i) hxs henc) hc ht hto
+      (enc_lift hO hN hP (hs i) (hE i hfo) (hR i hfo) hxs henc) hc ht hto hfo
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | adt h _ htps ih => exact .adt h ih htps
@@ -155,7 +155,8 @@ theorem exists_stage {α : Type _} {p : Nat → α → Prop} (hm : ∀ n m x, n 
 at one. -/
 theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     {St : Nat → Nat → Value → Value → Prop} (hs : ∀ n m i v v', n ≤ m → St n i v v' → St m i v v')
-    (hE : ∀ n i, KeyEq O Ps (Dom (St n i)) (E i)) (hR : ∀ n i, KeyRel O P (St n i) (E i))
+    (hE : ∀ n i, S.foElem i = true → KeyEq O Ps (Dom (St n i)) (E i))
+    (hR : ∀ n i, S.foElem i = true → KeyRel O P (St n i) (E i))
     {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
     (h : Rel O P N (fun i v v' => ∃ n, St n i v v') E T0 S k v v') : foKind A k = true →
       ∃ n, Rel O P N (St n) E T0 S k v v' := by
@@ -166,7 +167,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | elem i v v' h => exact fun _ => let ⟨n, h⟩ := h; ⟨n, .elem i v v' h⟩
   | int n => exact fun _ => ⟨0, .int n⟩
   | bool b => exact fun _ => ⟨0, .bool b⟩
-  | bag i t xs c args hxs henc hc ht hto =>
+  | bag i t xs c args hxs henc hc ht hto hfo =>
     intro _
     obtain ⟨⟨d, ks, sh⟩, hm⟩ := henc
     obtain ⟨n1, h1⟩ := exists_stage (p := fun n k' => Cod (St n i) k')
@@ -178,7 +179,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       fun e he => match e, he with
         | .BagEntry x n, he => let ⟨x', n, h⟩ := canon_key hxs he; ⟨n, x', h⟩
     refine ⟨max n1 n2, .bag i t xs c args (canon_of hxs fun x n hx => ?_)
-      ⟨⟨d, ks, shape_of sh fun k' hk => ?_⟩, fun w w' hw => hm w w' ⟨_, hw⟩⟩ hc ht hto⟩
+      ⟨⟨d, ks, shape_of sh fun k' hk => ?_⟩, fun w w' hw => hm w w' ⟨_, hw⟩⟩ hc ht hto hfo⟩
     · obtain ⟨x', hx⟩ := h2 _ hx
       exact ⟨x', hs _ _ i _ _ (Nat.le_max_right ..) hx⟩
     · obtain ⟨k, hk⟩ := h1 k' hk
@@ -192,7 +193,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     exact ⟨max n m, .tupleCons (up (Nat.le_max_left ..) h) (up (Nat.le_max_right ..) h')⟩
   | adt h _ htps ih =>
     intro hk
-    obtain ⟨n, h'⟩ := ih (by simpa only [foKind] using hA.1 _ _ _ h (by simpa only [foKind] using hk))
+    obtain ⟨n, h'⟩ := ih (by simpa only [foKind] using (hA.1 _ _ _ h (by simpa only [foKind] using hk)).1)
     exact ⟨n, .adt h h' htps⟩
   | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => ⟨0, .prim c v h⟩
@@ -202,7 +203,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     simp only [foKind, Bool.and_eq_true] at hk
     obtain ⟨n, h'⟩ := ih (by
       simp only [foKind, substFields_snd]
-      exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1))
+      exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1)
     exact ⟨n, .app h h' htps hnb⟩
   | @map kk kv kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
     intro hk
@@ -244,60 +245,76 @@ theorem mem_zip_both {α β : Type} : ∀ {xs : List α} {ys : List β}, xs.leng
 
 /-- Values of a kind without functions have no functions in them. -/
 theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
-    (hR : ∀ i v v', R i v v' → contains_function v = false ∧ contains_function v' = false)
+    (hR : ∀ i, S.foElem i = true → ∀ v v', R i v v' →
+      contains_function v = false ∧ contains_function v' = false)
     {k : Kind} {v v' : Value}
-    (h : Rel O P N R E T0 S k v v') :
-    foKind A k = true → contains_function v = false ∧ contains_function v' = false := by
+    (h : Rel O P N R E T0 S k v v') : foKind A k = true → elemsFo S.foElem k = true →
+      contains_function v = false ∧ contains_function v' = false := by
   induction h with
-  | elem i v v' h => exact fun _ => hR i v v' h
-  | bag i t xs c args hxs henc hc ht hto =>
+  | elem i v v' h => exact fun _ hF => hR i (by simpa only [elemsFo] using hF) v v' h
+  | bag i t xs c args hxs henc hc ht hto hfo =>
     obtain ⟨⟨_, _, h⟩, _⟩ := henc
-    have := shape_closure (fun v' ⟨v, h⟩ => (hR i v v' h).2) h
+    have := shape_closure (fun v' ⟨v, h⟩ => (hR i hfo v v' h).2) h
     simp only [contains_function, any_contains_function, Bool.or_false] at this ⊢
-    refine fun _ => ⟨Inox.any_no_closure_bag_iff.2 fun x n hm => ?_, this⟩
+    refine fun _ _ => ⟨Inox.any_no_closure_bag_iff.2 fun x n hm => ?_, this⟩
     obtain ⟨v', h⟩ := canon_key hxs hm
-    exact (hR i x v' h).1
+    exact (hR i hfo x v' h).1
   | set t t' xs xs' hl _ _ ih =>
-    intro hk
+    intro hk hF
     simp only [foKind] at hk
+    simp only [elemsFo] at hF
     obtain ⟨h1, h2⟩ := mem_zip_both hl
     simp only [contains_function]
-    exact ⟨Inox.any_no_closure_iff.2 fun x hx => let ⟨y, hy⟩ := h1 x hx; (ih x y hy hk).1,
-      Inox.any_no_closure_iff.2 fun y hy => let ⟨x, hx⟩ := h2 y hy; (ih x y hx hk).2⟩
+    exact ⟨Inox.any_no_closure_iff.2 fun x hx => let ⟨y, hy⟩ := h1 x hx; (ih x y hy hk hF).1,
+      Inox.any_no_closure_iff.2 fun y hy => let ⟨x, hx⟩ := h2 y hy; (ih x y hx hk hF).2⟩
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ ihk ihw ihd =>
-    intro hk
+    intro hk hF
     simp only [foKind, Bool.and_eq_true] at hk
+    simp only [elemsFo, Bool.and_eq_true] at hF
     obtain ⟨h1, h2⟩ := mem_zip_both hl
     simp only [contains_function, Bool.or_eq_false_iff]
-    refine ⟨⟨Inox.any_no_closure_map_iff.2 fun x w hx => ?_, (ihd hk.2).1⟩,
-      Inox.any_no_closure_map_iff.2 fun y z hy => ?_, (ihd hk.2).2⟩
+    refine ⟨⟨Inox.any_no_closure_map_iff.2 fun x w hx => ?_, (ihd hk.2 hF.2).1⟩,
+      Inox.any_no_closure_map_iff.2 fun y z hy => ?_, (ihd hk.2 hF.2).2⟩
     · obtain ⟨⟨y, z⟩, hy⟩ := h1 _ hx
-      exact ⟨(ihk x w y z hy hk.1).1, (ihw x w y z hy hk.2).1⟩
+      exact ⟨(ihk x w y z hy hk.1 hF.1).1, (ihw x w y z hy hk.2 hF.2).1⟩
     · obtain ⟨⟨x, w⟩, hx⟩ := h2 _ hy
-      exact ⟨(ihk x w y z hx hk.1).2, (ihw x w y z hx hk.2).2⟩
+      exact ⟨(ihk x w y z hx hk.1 hF.1).2, (ihw x w y z hx hk.2 hF.2).2⟩
   | tupleCons _ _ ih ihr =>
-    intro hk
+    intro hk hF
     simp only [foKind, foKinds, Bool.and_eq_true] at hk ihr
-    have h1 := ih hk.1
-    have h2 := ihr hk.2
+    simp only [elemsFo, elemsFos, Bool.and_eq_true] at hF ihr
+    have h1 := ih hk.1 hF.1
+    have h2 := ihr hk.2 hF.2
     simp only [contains_function, any_contains_function] at h2 ⊢
     simp [h1.1, h1.2, h2.1, h2.2]
   | adt h _ _ ih =>
-    intro hk
+    intro hk _
+    have hc := hA.1 _ _ _ h (by simpa only [foKind] using hk)
     simpa only [contains_function] using
-      ih (by simpa only [foKind] using hA.1 _ _ _ h (by simpa only [foKind] using hk))
+      ih (by simpa only [foKind] using hc.1) (by simpa only [elemsFo] using hc.2)
   | app h _ _ _ ih =>
-    intro hk
+    intro hk hF
     simp only [foKind, Bool.and_eq_true] at hk
     simpa only [contains_function] using ih (by
       simp only [foKind, substFields_snd]
-      exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1))
+      exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1) (by
+      simp only [elemsFo, substFields_snd]
+      exact elemsFos_subst (by simpa only [elemsFo] using hF) _ (hA.2 _ _ _ h hk.1).2)
   | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h =>
-    intro _
+    intro _ _
     cases c <;> cases v <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
       simp [contains_function]
   | _ => simp [contains_function, any_contains_function]
+
+/-- The kinds of elements that are only passed around (`Passed`): functions and type parameters. -/
+def passedKind : Kind → Bool
+  | .fn _ _ | .other _ => true
+  | _ => false
+
+theorem rel_passed {k : Kind} (hk : passedKind k = true) {v v' : Value}
+    (h : Rel O P N R E T0 S k v v') : Passed v v' := by
+  cases h <;> simp_all [passedKind, Passed]
 
 /-! ## Stages -/
 
@@ -322,8 +339,10 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
-    {A : Id → Bool} (hA : S.fo A) (hκ : ∀ i, foKind A (κ i) = true)
-    (hf : ∀ i, S.flatElem i = true → Nb S (κ i)) : ∀ n,
+    {A : Id → Bool} (hA : S.fo A)
+    (hκ : ∀ i, S.foElem i = true → foKind A (κ i) = true ∧ elemsFo S.foElem (κ i) = true)
+    (hp : ∀ i, S.foElem i = false → passedKind (κ i) = true)
+    (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i)) : ∀ n,
       EqBase O Ps P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) S eq b1 b2 ∧
       ∀ i v v', stage O Ps P N T0 S κ n i v v' → stage O Ps P N T0 S κ (n + 1) i v v' := by
   intro n
@@ -332,31 +351,32 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
-      keyS := fun i => ?_, key := fun i => ⟨fun _ _ _ _ h => h.elim⟩
-      flat := fun _ _ _ _ _ _ h => h.elim }, fun _ _ _ h => h.elim⟩
+      keyS := fun i _ => ?_, key := fun i _ => ⟨fun _ _ _ _ h => h.elim⟩
+      flat := fun _ _ _ _ _ _ _ h => h.elim, passed := fun _ _ _ _ h => h.elim }, fun _ _ _ h => h.elim⟩
     have no : ∀ v, ¬ Dom (stage O Ps P N T0 S κ 0 i) v := fun _ ⟨_, h⟩ => h
     exact ⟨fun _ a _ h => absurd h (no a), fun a h => absurd h (no a), fun a _ h => absurd h (no a),
       fun a _ _ h => absurd h (no a)⟩
   | succ n ih =>
     obtain ⟨hB, up⟩ := ih
-    have keyS : ∀ i, KeyEq O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) := fun i =>
-      rel_keyEq hO hB.keyS cS pS hA (hκ i)
-    have at0 : ∀ (fuel : Int) i a a' b b', stage O Ps P N T0 S κ (n + 1) i a a' →
+    have keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) :=
+      fun i hi => rel_keyEq hO hB.keyS cS pS hA (hκ i hi).1 (hκ i hi).2
+    have at0 : ∀ (fuel : Int) i, S.foElem i = true → ∀ a a' b b', stage O Ps P N T0 S κ (n + 1) i a a' →
         stage O Ps P N T0 S κ (n + 1) i b b' →
         Up (Nb S (κ i)) fuel fun f => O.value_eq P f a' b' = .Ok (veq O Ps a b) :=
-      fun fuel i a a' b b' ha hb => hB.value_eq a a' b b' _ ha hb
-        ((keyS i).eq fuel a b ⟨_, ha⟩ ⟨_, hb⟩)
-    have key : ∀ i, KeyRel O P (stage O Ps P N T0 S κ (n + 1) i) (veq O Ps) := fun i =>
-      ⟨fun a a' b b' ha hb => by
-        obtain ⟨m, _, h⟩ := at0 0 i a a' b b' ha hb
+      fun fuel i hi a a' b b' ha hb => hB.value_eq a a' b b' _ ha hb
+        ((keyS i hi).eq fuel a b ⟨_, ha⟩ ⟨_, hb⟩)
+    have key : ∀ i, S.foElem i = true → KeyRel O P (stage O Ps P N T0 S κ (n + 1) i) (veq O Ps) :=
+      fun i hi => ⟨fun a a' b b' ha hb => by
+        obtain ⟨m, _, h⟩ := at0 0 i hi a a' b b' ha hb
         exact ⟨m.toNat, fun f hf => h f (by omega)⟩⟩
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
       keyS := keyS, key := key
-      flat := fun i hi a a' b b' ha hb fuel => by
-        obtain ⟨m, h1, h⟩ := at0 fuel i a a' b b' ha hb
-        exact h fuel (h1 (hf i hi)) }, fun i v v' h => ?_⟩
+      flat := fun i hfo hi a a' b b' ha hb fuel => by
+        obtain ⟨m, h1, h⟩ := at0 fuel i hfo a a' b b' ha hb
+        exact h fuel (h1 (hf i hfo hi))
+      passed := fun i hi v v' h => rel_passed (hp i hi) h }, fun i v v' h => ?_⟩
     exact rel_lift hO hN hP up keyS key h
 end
 

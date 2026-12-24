@@ -69,14 +69,15 @@ def foOf (S : CSig) (s : Id) : Bool :=
 
 /-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`). -/
 def foCtors (S : CSig) : Bool :=
-  S.allCtors.all fun (_, s, fs) => !foOf S s || foKinds (foOf S) (fs.map Prod.snd)
+  S.allCtors.all fun (_, s, fs) => !foOf S s ||
+    foKinds (foOf S) (fs.map Prod.snd) && elemsFos S.sig.foElem (fs.map Prod.snd)
 
 theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (foOf S) := by
   have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → foOf S s = true →
-      foKinds (foOf S) (fs.map Prod.snd) = true := by
+      foKinds (foOf S) (fs.map Prod.snd) = true ∧ elemsFos S.sig.foElem (fs.map Prod.snd) = true := by
     intro c s fs hmem hs
     have h := List.all_eq_true.1 h _ hmem
-    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+    simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true] at h
     rw [hs] at h
     simpa using h
   exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),

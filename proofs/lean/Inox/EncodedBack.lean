@@ -266,10 +266,18 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>
-      obtain ⟨m, hm⟩ := (hB.key i).eq _ _ _ _ hv hw
+      cases hfo : S.foElem i
+      · rcases passed_cases (hB.passed i hfo _ _ hv) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+        · rw [hB.sound.value_eq] at he; cases he
+        · rcases passed_cases (hB.passed i hfo _ _ hw) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+          · rw [hB.sound.value_eq] at he; simp at he
+          · refine same ?_
+            rw [← he]
+            simp only [hB.sound.value_eq]
+      obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
       have e := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel m) _ _).ok he
       rw [hm _ (Int.le_max_right fuel m)] at e
-      exact same (by rw [(hB.keyS i).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩, e])
+      exact same (by rw [(hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩, e])
   | other a n =>
     cases hb
     refine same ?_
@@ -285,16 +293,16 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
     refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq]
-  | bag i t xs c args hxs henc hc =>
+  | bag i t xs c args hxs henc hc _ _ hfo =>
     cases hb with
     | bag _ u ys c2 args2 hys henc2 hc2 =>
       obtain ⟨_, m, hm⟩ := enc_equal (A := asmC noGraph O P) hB.sound hB.names hB.bags hB.equals
-        hB.h12 (hB.keyS i) (hB.key i) (tps := [encTy N (T0 i)]) hxs hys henc henc2
+        hB.h12 (hB.keyS i hfo) (hB.key i hfo) (tps := [encTy N (T0 i)]) hxs hys henc henc2
       have e := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel m) _ _).ok he
       rw [hB.sound.value_eq] at e
       simp only [sort_equality_bag hB.wrap,
         Inox.FMono.fcall_sound (hm _ (Int.le_max_right fuel m))] at e
-      exact same (by rw [bag_value_eq hB.sound (hB.keyS i) hxs hys, ← e])
+      exact same (by rw [bag_value_eq hB.sound (hB.keyS i hfo) hxs hys, ← e])
   | tupleNil =>
     cases hb
     refine same ?_
@@ -1020,6 +1028,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     intro env env' hT hΓ fuel hfn v' hv'
     exact ⟨_, by simp only [fevalA, feval_bag_entriesA]; rfl⟩
   | single i hi hbase hA0 n hn hek he ihe =>
+    have hfo := hek.2
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1030,9 +1039,10 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have hk : Dom (R i) ve := ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
     exact ⟨_, by
       simp only [fevalA, feval_bag_entriesA, feval_intA, ee,
-        bag_set_eq (hB.keyS i) (xs := []) trivial hk]
+        bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
       rfl⟩
   | singleZero i hi hbase hA0 n hn hek he ihe =>
+    have hfo := hek.2
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1045,6 +1055,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         dite_eq_right (show ¬ 0 < n by omega)]
       rfl⟩
   | @singleIf cl Γ i T hi e e' m m' m'' k base A0 hbase hA0 hek he hm hm2 ihe ihm ihm2 =>
+    have hfo := hek.2
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1067,7 +1078,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           | int mv =>
           exact ⟨_, by
             simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
-              bag_set_eq (hB.keyS i) (xs := []) trivial hk]
+              bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
             rfl⟩
         · cases hbv
         · cases hbv
@@ -1076,6 +1087,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · cases h3
     · cases h3
   | @singleLet cl Γ i T hi e e' m m' m'' k base A0 hbase hA0 hek he x hm hm2 ihe ihm ihm2 =>
+    have hfo := hek.2
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1111,7 +1123,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
             by_cases hpos : 0 < mv
             · exact ⟨_, by
                 simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
-                  bag_set_eq (hB.keyS i) (xs := []) trivial hk]
+                  bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
                 rfl⟩
             · exact ⟨_, by
                 simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em, bag_set, bag_remove,
@@ -1126,6 +1138,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · cases hv'
     · cases hv'
   | @snoc cl Γ i T hi ps e e' m m' b' k base A0 hA0 hek b x y hxb hyb hyx hb he hm ihb ihe ihm =>
+    have hfo := hek.2
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1157,7 +1170,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
             cases eb
             exact ⟨_, by
               simp only [fevalA, bag_entries_append, hacc, feval_bag_entriesA, ee, feval_intA, em,
-                bag_set_eq (hB.keyS i) hxs hk]
+                bag_set_eq (hB.keyS i hfo) hxs hk]
               rfl⟩
           · cases eb
           · cases eb
@@ -1168,6 +1181,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · cases hv'
     · cases hv'
   | add i hi hek hb ob he ihb ihe =>
+    have hfo := hek.2
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1182,8 +1196,8 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ t xs c args hxs henc hc =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i) hxs hk,
-        bag_set_eq (hB.keyS i) hxs hk, bag_with]
+      simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk,
+        bag_set_eq (hB.keyS i hfo) hxs hk, bag_with]
       rfl⟩
   | union i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1197,11 +1211,11 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     obtain ⟨va, ea⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ ha'
     obtain ⟨vb, eb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn _ hb'
     cases fwd_rel hB hSo hF hA hle ha hu hT hΓ ea ha' with
-    | bag _ t xs c args hxs hea hc =>
+    | bag _ t xs c args hxs hea hc _ _ hfo =>
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_add_all_eq hO (hB.keyS i) hxs hys, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_add_all_eq hO (hB.keyS i hfo) hxs hys, bag_with]
       rfl⟩
   | difference i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1215,11 +1229,11 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     obtain ⟨va, ea⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ ha'
     obtain ⟨vb, eb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn _ hb'
     cases fwd_rel hB hSo hF hA hle ha hu hT hΓ ea ha' with
-    | bag _ t xs c args hxs hea hc =>
+    | bag _ t xs c args hxs hea hc _ _ hfo =>
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i) .DifferenceOp hys (acc := []) trivial hxs, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) .DifferenceOp hys (acc := []) trivial hxs, bag_with]
       rfl⟩
   | intersection i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1233,13 +1247,14 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     obtain ⟨va, ea⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ ha'
     obtain ⟨vb, eb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn _ hb'
     cases fwd_rel hB hSo hF hA hle ha hu hT hΓ ea ha' with
-    | bag _ t xs c args hxs hea hc =>
+    | bag _ t xs c args hxs hea hc _ _ hfo =>
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i) .IntersectionOp hys (acc := []) trivial hxs, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) .IntersectionOp hys (acc := []) trivial hxs, bag_with]
       rfl⟩
   | mult i hi hek he hb ob ihe ihb =>
+    have hfo := hek.2
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1256,7 +1271,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
       | bag _ t xs c args hxs henc hc =>
       exact ⟨_, by
-        simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i) hxs hk]
+        simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk]
         rfl⟩
     · cases hv'
     · cases hv'

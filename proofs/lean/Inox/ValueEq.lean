@@ -247,10 +247,10 @@ theorem prim_value_eq (hO : O.Sound) {c : Inox.Prim.PrimC} {a b : Value} (ha : c
 
 open Classical in
 /-- `rel_keyEq`, for values of a size below `n`. -/
-theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
+theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
-    ∀ (n : Nat) (k : Kind), foKind A k = true →
+    ∀ (n : Nat) (k : Kind), foKind A k = true → elemsFo S.foElem k = true →
       KeyEq O Ps (fun v => (∃ v', Rel O P N R E T0 S k v v') ∧ sizeOf v < n) (veq O Ps) := by
   -- values of constructors, whose fields are of a kind given by the constructor
   have ctors : ∀ {n : Nat} {C : Id → Option (List Kind)} {J : Value → Prop},
@@ -301,18 +301,18 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
   intro n
   induction n with
   | zero =>
-    intro k _
+    intro k _ _
     exact .of (fun _ _ => False) (fun _ _ _ h => absurd h.2 (Nat.not_lt_zero _))
       (fun _ h => absurd h.2 (Nat.not_lt_zero _)) (fun _ _ h => absurd h.2 (Nat.not_lt_zero _))
       (fun _ _ _ h => absurd h.2 (Nat.not_lt_zero _))
   | succ n ih =>
-  intro k hk
+  intro k hk hF
   cases k with
   | fn | prop => simp [foKind] at hk
   | param i =>
     exact .of (fun _ _ => False) (fun _ _ _ ⟨⟨_, h⟩, _⟩ => nomatch h) (fun _ ⟨⟨_, h⟩, _⟩ => nomatch h)
       (fun _ _ ⟨⟨_, h⟩, _⟩ => nomatch h) fun _ _ _ ⟨⟨_, h⟩, _⟩ => nomatch h
-  | elem i => exact (hR i).veq.sub fun v ⟨⟨_, h⟩, _⟩ => by cases h with | elem _ _ _ h => exact ⟨_, h⟩
+  | elem i => exact (hR i hF).veq.sub fun v ⟨⟨_, h⟩, _⟩ => by cases h with | elem _ _ _ h => exact ⟨_, h⟩
   | int =>
     refine same fun fuel a b ⟨⟨_, h⟩, _⟩ ⟨⟨_, h'⟩, _⟩ => ?_
     cases h; cases h'
@@ -343,7 +343,7 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
     · intro fuel a b ha hb
       obtain ⟨t, xs, rfl, hx⟩ := inv a ha
       obtain ⟨u, ys, rfl, hy⟩ := inv b hb
-      rw [bag_value_eq hO (hR i) hx hy]
+      rw [bag_value_eq hO (hR i hF) hx hy]
     · intro a ha
       obtain ⟨t, xs, rfl, hx⟩ := inv a ha
       exact fun _ _ => rfl
@@ -357,7 +357,7 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
       obtain ⟨u', zs, rfl, hz⟩ := inv c hc
       exact fun w hw => (h w hw).trans (h' w hw)
   | set k =>
-    have hE := ih k (by simpa only [foKind] using hk)
+    have hE := ih k (by simpa only [foKind] using hk) (by simpa only [elemsFo] using hF)
     have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.set k) v v') ∧ sizeOf v < n + 1) →
         ∃ t xs, v = .SetV t xs ∧ ∀ x ∈ xs, (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n :=
       fun v ⟨⟨_, h⟩, hn⟩ => by
@@ -389,8 +389,9 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
       exact fun w hw => (h w hw).trans (h' w hw)
   | map k l =>
     simp only [foKind, Bool.and_eq_true] at hk
-    have hE := ih k hk.1
-    have hE' := ih l hk.2
+    simp only [elemsFo, Bool.and_eq_true] at hF
+    have hE := ih k hk.1 hF.1
+    have hE' := ih l hk.2 hF.2
     have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.map k l) v v') ∧ sizeOf v < n + 1) →
         ∃ t t' xs d, v = .MapV t t' xs d ∧ EntriesOf
           (fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n)
@@ -438,8 +439,9 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
       simp
     | cons k ks =>
       simp only [foKind, foKinds, Bool.and_eq_true] at hk
-      have hE := ih k hk.1
-      have hE' := ih (.tuple ks) (by simpa only [foKind] using hk.2)
+      simp only [elemsFo, elemsFos, Bool.and_eq_true] at hF
+      have hE := ih k hk.1 hF.1
+      have hE' := ih (.tuple ks) (by simpa only [foKind] using hk.2) (by simpa only [elemsFo] using hF.2)
       have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.tuple (k :: ks)) v v') ∧ sizeOf v < n + 1) →
           ∃ w ws, v = .TupleV (w :: ws) ∧ ((∃ w', Rel O P N R E T0 S k w w') ∧ sizeOf w < n) ∧
             (∃ v', Rel O P N R E T0 S (.tuple ks) (.TupleV ws) v') ∧
@@ -484,7 +486,8 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
           subst hs
           cases h
           exact ⟨sort_equality_ctor (cS _ _ _ hc), ih _ (by
-            simpa only [foKind] using hA.1 _ _ _ hc (by simpa only [foKind] using hk))⟩
+            simpa only [foKind] using (hA.1 _ _ _ hc (by simpa only [foKind] using hk)).1) (by
+            simpa only [elemsFo] using (hA.1 _ _ _ hc (by simpa only [foKind] using hk)).2)⟩
         · cases h
       · cases h
     · cases h with
@@ -506,7 +509,9 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
           cases h
           exact ⟨sort_equality_ctor (pS _ _ _ hc), ih _ (by
             simp only [foKind, substFields_snd]
-            exact foKinds_subst hk.2 _ (hA.2 _ _ _ hc hk.1))⟩
+            exact foKinds_subst hk.2 _ (hA.2 _ _ _ hc hk.1).1) (by
+            simp only [elemsFo, substFields_snd]
+            exact elemsFos_subst (by simpa only [elemsFo] using hF) _ (hA.2 _ _ _ hc hk.1).2)⟩
         · cases h
       · cases h
     · cases h with
@@ -518,12 +523,12 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
 
 /-- The equality of the program of the input is an equivalence on the values of a kind without
 functions that relate, given that of the elements and of the values of type parameters. -/
-theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
+theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A)
-    {k : Kind} (hk : foKind A k = true) :
+    {k : Kind} (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) :
     KeyEq O Ps (Dom (Rel O P N R E T0 S k)) (veq O Ps) := by
-  have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR cS pS hA n k hk
+  have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR cS pS hA n k hk hF
   exact {
     eq := fun fuel a b ha hb => (h (max (sizeOf a) (sizeOf b) + 1)).eq fuel a b ⟨ha, by omega⟩
       ⟨hb, by omega⟩

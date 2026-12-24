@@ -62,7 +62,7 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
   | elem i v v' h => exact .elem i v v' h
   | int n => exact .int n
   | bool b => exact .bool b
-  | bag i t xs c args hxs henc hc ht hto => exact .bag i t xs c args hxs (enc_oracle h henc) hc ht hto
+  | bag i t xs c args hxs henc hc ht hto hfo => exact .bag i t xs c args hxs (enc_oracle h henc) hc ht hto hfo
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | adt hc _ htps ih => exact .adt hc ih htps

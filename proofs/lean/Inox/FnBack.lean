@@ -41,13 +41,13 @@ def SameAns (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Val
 def TypeDet (O : Oracle) (Q : Program) (t : Ty) : Prop := ∀ v, O.WFC (.has_type Q (.Env [] []) v t)
 
 /-- The values of the elements are the same where `E` says they are, whatever the answers. -/
-def ElemsSame (O : Oracle) (Ps : Program) (R : Nat → Value → Value → Prop)
+def ElemsSame (O : Oracle) (Ps : Program) (S : Sig) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) : Prop :=
-  ∀ qa i a b, Dom (R i) a → Dom (R i) b → ∀ d, 0 < d → same_upto_with O qa Ps d a b = E i a b
+  ∀ qa i, S.foElem i = true → ∀ a b, Dom (R i) a → Dom (R i) b → ∀ d, 0 < d → same_upto_with O qa Ps d a b = E i a b
 
 /-- Values of the kinds without functions. -/
-theorem fo_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hel : ElemsSame O Ps R E)
-    {A : Id → Bool} (hA : S.fo A) {t : Ty} {k : Kind} (hk : foKind A k = true) :
+theorem fo_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hel : ElemsSame O Ps S R E)
+    {A : Id → Bool} (hA : S.fo A) {t : Ty} {k : Kind} (hk : FK S A k) :
     SameAns O Ps P N R E T0 S t k := by
   intro d a a' b b' ha hb _ _ qa _
   by_cases hd : 0 < d
