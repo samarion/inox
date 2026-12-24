@@ -56,9 +56,10 @@ theorem base_check (hR : PrimSame R) {P0 : Program} {gt0 : List Inst}
     | TypeParameter a =>
       cases v <;> simp only [base_value, Bool.false_eq_true] at hb
       exact rel_prim hR hr (.inl rfl)
-    | _ =>
-      simp only [base_value, Bool.false_eq_true] at hb
-      all_goals simp only [kindOf] at hr; cases hr; rfl
+    | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType _ _ | FPType _ _
+      | RoundingModeType =>
+      simp only [kindOf] at hr; cases hr; rfl
+    | _ => simp only [base_value, Bool.false_eq_true] at hb
   subst e
   cases t <;> simp only [base_value, Bool.false_eq_true] at hb <;>
     simp_all [value_checks, erase, encTy, base_value]
@@ -455,7 +456,7 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
   · refine ctx_covers_of fun x v' hl hfr => ?_
     have hf : occurs_free x (.Lambda ps b) = true := fv_enc (P := Pi) (gt := gti) (sub := []) hK _ c x hfr
     obtain ⟨t, ht⟩ := hcv x v' hl hf
-    exact ⟨encTy N t, by rw [ctx_type_keep, if_pos hf, ctx_type_encParams, ht]; rfl⟩
+    exact ⟨encTy N t, by rw [ctx_type_keep, ite_eq_left hf, ctx_type_encParams, ht]; rfl⟩
   · refine captured_typed_of fun x v' t' _ hl' ht' => ?_
     rw [ctx_type_keep] at ht'
     split at ht'

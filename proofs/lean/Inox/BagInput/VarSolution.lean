@@ -28,7 +28,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS) {F : List (Id × List Ty × Kind)}
     (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C))
-    (hvc : varFnsCheck C F = true) :
+    (hvc : varFnsCheck C F (refInsts C R0.program Re.program) = true) :
     VarsFwd (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) C.varFns := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
@@ -70,6 +70,10 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
   have hap := fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
+  -- the sorts at type arguments with refinements
+  have hI := refInsts_sound hO1 hok h hc hbl hF hB Te
+  generalize refInsts C R0.program Re.program Te = I at *
+  generalize refInsts C R0.program Re.program C.elems = J at *
   -- the predicates, which may mention the variables in scope
   have hpred : ∀ Γ k x p p', termsCheck C Te ((x, k) :: Γ) p p' = true → ∀ vars vars' v v',
       VarsRel O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) Γ
@@ -92,7 +96,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
       obtain ⟨a, a', h3, h4, h5⟩ := hL y ky hy
       exact ⟨a, a', by simpa [env_vars, lookup_var, e] using h3, by simpa [env_vars, lookup_var, e] using h4, h5⟩
   -- the functions of types whose results have refinements
-  have hfnE : ∀ Γ T t t' As As' u ks k qS qP, fnEncCheck C F Te Γ As t t' u ks k = true →
+  have hfnE : ∀ Γ T t t' As As' u ks k qS qP, fnEncCheck C F I J Te Γ As t t' u ks k = true →
       erase T = .FunctionType As (erase u) → erase t = .TupleType As → erase t' = .TupleType As' →
       TeleQ O1 R0.program t qS → TeleQ O1 Re.program t' qP →
       ((sigOf C).asms = true → erase t = t → ∀ vars f f',
@@ -125,8 +129,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     rw [r0] at ad
     obtain ⟨p1, p2⟩ := pos _ _ h4 (erase_erase u)
     have hAA : (erase t = t ∧ t' = encTy C.names t) ∨
-        (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf Te) [] t t' (.tuple ks) ∨
-          refParamsCheck C Γ t t' (.tuple ks) = true) := by
+        (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf Te) (InstOf I) [] t t' (.tuple ks) ∨
+          refParamsCheck C J Γ t t' (.tuple ks) = true) := by
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h5
       exact h5.imp (fun h => ⟨tyEq_eq h.1, (tyEq_eq h.2).symm⟩) fun h => ⟨h.1, h.2.imp
         (fun h => (refArgCheck_sound _ (Nat.lt_succ_self _) h).move (sigOf_extends hfa)) id⟩
@@ -134,7 +138,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
         (sigOf C) Γ As As' qS qP ks := by
       rcases hAA with ⟨h3, h4⟩ | ⟨h0, h3 | h3⟩
       · exact argsEnc_plain hO1 hT1 tS tP eA eA' h3 h4 (by rw [h3.symm.trans eA]; exact hal.1) hna Γ
-      · exact argsEnc_refArg hT1 tS tP eA eA' hB hSo (Coverage.funs_parts hok hF).2.2 hT h3 hal.1 h0 Γ
+      · exact argsEnc_refArg hT1 tS tP eA eA' hB hSo (Coverage.funs_parts hok hF).2.2 hT hI h3 hal.1 h0 Γ
       · simp only [refParamsCheck, Bool.and_eq_true] at h3
         obtain ⟨hE, hD⟩ := hRD h3.1 h3.2
         exact argsEnc_refDet tS tP eA eA' hE hD h0
@@ -184,7 +188,7 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
         exact .inl (pi_typed_erase hO1 hT1 (argTuple_plain he) this hf))
     (fun A A' i hc => by
       obtain ⟨k, h1, h2, h3⟩ := refBagCheck_sound hc
-      exact refArg_bag hB hSo hFn.2.2.2 hT1 hT (h1.move (sigOf_extends hfa)) ((sigOf_extends hfa).bag _ _ h2) h3)
+      exact refArg_bag hB hSo hFn.2.2.2 hT1 hT hI (h1.move (sigOf_extends hfa)) ((sigOf_extends hfa).bag _ _ h2) h3)
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
     (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩)
     (refTyOf_sound _ (Nat.lt_succ_self _) hrt)
@@ -197,7 +201,7 @@ theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
-    (hvc : varFnsCheck C (dataSorts C R0.program Re.program) = true)
+    (hvc : varFnsCheck C (dataSorts C R0.program Re.program) (refInsts C R0.program Re.program) = true)
     (hvs : varSortsCheck C R0.program Re.program = true)
     {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true)
     (hel : elemsCheck C R0 Re n = true) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plain plainS : Ty → Prop}

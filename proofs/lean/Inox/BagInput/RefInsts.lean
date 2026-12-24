@@ -392,7 +392,7 @@ def instClose (step : SortInst → List SortInst) : Nat → List SortInst → Li
 /-- The sorts at type arguments with refinements that the types of the coverage reach, where the elements are of the
 types `Te`, whose values and those of their encodings relate. -/
 def refInsts (C : Coverage) (Ps P : Program) (Te : Types) : List SortInst :=
-  let new := (C.varFns.map (·.2) ++ C.sig.fns.map (·.2)).flatMap fun (k, t, t') => instsIn C.names C.sig t t' k
+  let new := (C.varFns.map (·.2.2) ++ C.sig.fns.map (·.2)).flatMap fun (k, t, t') => instsIn C.names C.sig t t' k
   if new.isEmpty then [] else
     let L := InstRead.of Ps P
     let I := instClose (instStep C L) 20 [] new

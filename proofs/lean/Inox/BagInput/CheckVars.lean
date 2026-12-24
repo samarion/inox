@@ -56,7 +56,8 @@ def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
       C.sig.unint.isEmpty || LC.lams.all fun
         | .LambdaEntry _ b _ => pure_expr R0.sorts b),
     ("the functions of the signature are total", varSigCheck C R0.program),
-    ("the functions of the variables have encodings", varFnsCheck C (dataSorts C R0.program Re.program)),
+    ("the functions of the variables have encodings", varFnsCheck C (dataSorts C R0.program Re.program)
+      (refInsts C R0.program Re.program)),
     ("the invariants and predicates of datatypes that hold functions have encodings", varSortsCheck C R0.program Re.program),
     ("the lambdas of the input have encodings",
       lamsEncCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
