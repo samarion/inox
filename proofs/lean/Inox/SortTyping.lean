@@ -568,6 +568,12 @@ inductive FieldsRel (rel : Ty → Ty → Kind → Prop) : List Param → List Pa
   | cons {x x' : Id} {F F' : Ty} {k : Kind} {ps ps' : List Param} {ks : List Kind} (h : rel F F' k)
       (hr : FieldsRel rel ps ps' ks) : FieldsRel rel (.Param x F :: ps) (.Param x' F' :: ps') (k :: ks)
 
+theorem FieldsRel.mono {rel rel' : Ty → Ty → Kind → Prop} (hr : ∀ {F F' k}, rel F F' k → rel' F F' k)
+    {ps ps' : List Param} {ks : List Kind} (h : FieldsRel rel ps ps' ks) : FieldsRel rel' ps ps' ks := by
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons (hr h) ih
+
 /-- The values of the fields of a constructor relate to those of the fields of its encoding, where those of
 each field do. -/
 theorem fields_rel_below {n : Nat} {rel : Ty → Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}

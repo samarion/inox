@@ -441,12 +441,8 @@ structure RefSorts (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
     PredsAlike O Ps P N R E T0 S (pred s (erase_all args) tps) (bind_types tps (erase_all args) [])
       (bind_types tps (encTys N (erase_all args)) [])
   /-- The predicates of the types of fields. -/
-  moves : ∀ s args args' k tps, D s args args' k → ∀ k' x p p', pred s (erase_all args) tps k' x p p' →
+  moves : ∀ s args args' k tps, D s args args' k → SortDef Ps s tps (S.invs s) → ∀ k' x p p', pred s (erase_all args) tps k' x p p' →
     HoldsErased O Ps p ∧ HoldsErased O P p'
-
-theorem erase_params_enc_length {N : Names} {args args' : List Ty} (h : erase_all args' = encTys N (erase_all args)) :
-    args'.length = args.length := by
-  rw [← length_erase_all args', h, encTys_length, length_erase_all]
 
 /-- The values of the types of a field below a size, in the environments that bind the type arguments. -/
 theorem field_inst_below (hO : O.Sound) {tps : List Id} {args args' : List Ty} {n : Nat} {k : Kind} {okS okP : Id → Bool}
@@ -477,15 +473,16 @@ theorem field_inst_below (hO : O.Sound) {tps : List Id} {args args' : List Ty} {
         ⟨v', fun vars => (dS vars v' _).2 h1, h2⟩⟩
   | refine _ hx ih => exact field_refine hO (ih h1 h2 hf) (hp _ _ _ hx)
 
-theorem sortDef_inv {Q : Program} {s : Id} {tps tps' : List Id} {I I' : Option Id} (h : SortDef Q s tps I)
-    (h' : SortDef Q s tps' I') : I = I' := by
+/-- A program defines a sort once. -/
+theorem sortDef_eq {Q : Program} {s : Id} {tps tps' : List Id} {I I' : Option Id} (h : SortDef Q s tps I)
+    (h' : SortDef Q s tps' I') : tps = tps' ∧ I = I' := by
   cases Q with
   | Program _ _ ss _ _ _ =>
   obtain ⟨_, _, h⟩ := h
   obtain ⟨_, _, h'⟩ := h'
   rw [h] at h'
   cases h'
-  rfl
+  exact ⟨rfl, rfl⟩
 
 /-- **The values of the sorts of `D` at type arguments with refinements relate to those of their encodings.** -/
 theorem refSorts_below (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
@@ -520,12 +517,12 @@ theorem refSorts_below (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
     refine ⟨ps', ks, hc', hk, fields_rel_below hfs fun {F F' k'} ⟨B, h1, h2, h3, h4⟩ =>
       field_inst_below hO hD.sortsS hD.sortsP (fun x p p' hx vars vars' v v' hv => ?_) h1 h2 h3
         (typedBelow_of_at fun vars vars' => refArg_below hB hSo hC hTW hT ih h4 vars vars' (.nil _ _))⟩
-    obtain ⟨m1, m2⟩ := hD.moves s args args' k tps hs k' x p p' hx
+    obtain ⟨m1, m2⟩ := hD.moves s args args' k tps hs h.sortS k' x p p' hx
     exact move (m1 _ _ (erasedAlike_bind hO tps _ _ eS) _) (m2 _ _ (erasedAlike_bind hO tps _ _ eP) _)
       (hD.preds s args args' k tps hs h.len k' x p p' hx vars vars' v v' hv)
   · obtain ⟨_, _, h1, h2, -⟩ := hD.sortsS s h.fineS
     obtain ⟨_, _, h1', h2', -⟩ := hD.sortsP s h.fineP
-    exact move (h2 g ((sortDef_inv h1 h.sortS).trans hg) _ _ _ _ eS _) (h2' g ((sortDef_inv h1' h.sortP).trans hg) _ _ _ _ eP _)
+    exact move (h2 g ((sortDef_eq h1 h.sortS).2.trans hg) _ _ _ _ eS _) (h2' g ((sortDef_eq h1' h.sortP).2.trans hg) _ _ _ _ eP _)
       (hD.invs s args args' k hs g hg v v' hv)
 
 section
