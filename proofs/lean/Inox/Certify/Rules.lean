@@ -2720,7 +2720,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
-    simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
+    simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps, lemsCheck_interps]
   have e3 := funTysOk_interps R is
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck typedCheckW

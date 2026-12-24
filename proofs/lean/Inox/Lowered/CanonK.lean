@@ -363,6 +363,11 @@ theorem vkF_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)
     cases x <;> cases x' <;> try exact h.elim
     cases y <;> try (simp only [canonD, reduceCtorEq] at he; done)
     exact map_leftD (hR k) (hR w) h he
+  case truth =>
+    obtain ⟨⟨p, env, rfl⟩, h2⟩ := h
+    cases y <;> simp only [canonD, reduceCtorEq] at he
+    cases he
+    exact ⟨⟨_, _, rfl⟩, h2⟩
   all_goals
     have hp : IsPrim x = true := by
       first
@@ -633,7 +638,7 @@ theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     simp only [foK, Bool.and_eq_true] at hk
     exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1) fun a b hm => ihw a b hm hk.2
   | tupd _ ih => exact .tuple (foV_tuple (ih hk))
-  | any | code | fn => simp [foK] at hk
+  | any | code | fn | truth => simp [foK] at hk
   | _ => exact .prim rfl
 
 /-- The datatypes of `E` have no equality of their own in the program `P`. -/
@@ -702,7 +707,7 @@ theorem eqC2_has_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List 
             · have := List.sizeOf_lt_of_mem hm; simp at this
               exact ⟨by omega, h2' _ _ hm⟩
           exact ih va.1 vb.1 hk.2 va.2 vb.2
-    | prim | any | code | fn | tupd => simp [elK] at hk
+    | prim | any | code | fn | tupd | truth => simp [elK] at hk
     | _ => cases hb; constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
 
 /-- The semantics compares values of a kind of elements by their normal forms. -/

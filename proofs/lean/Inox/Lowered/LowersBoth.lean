@@ -34,12 +34,14 @@ theorem vk_mmap_none {K : CMap} {A B : Option Ty} {k w : LK} {v v' : Value}
   refine vk_rep.mpr ⟨u, r, ?_⟩
   cases u <;> cases v' <;> exact h
 
-/-- A proposition is only of the kind of any value where it has a lowering. -/
+/-- A proposition is only of the kind of any value, or of the results of lemmas, where it has a
+lowering. -/
 theorem vk_prop_any {T : Id → List Ty → Option (Id × List LK)} {K : CMap} {k : LK}
     {p : Expr} {env : Env} {v' : Value} (h : Has T Cd k (.PropV p env))
-    (hR : VK K C k (.PropV p env) v' CT) : k = .any := by
+    (hR : VK K C k (.PropV p env) v' CT) : k = .any ∨ k = .truth := by
   cases h with
-  | any _ => rfl
+  | any _ => exact .inl rfl
+  | truth _ _ => exact .inr rfl
   | prim h => simp [IsPrim] at h
   | code _ => cases hR
   | fn _ => obtain ⟨_, _, h, _⟩ := hR; cases h
@@ -818,6 +820,17 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
       VKs S.cmap C ks vs vs' CT →
         (∀ v, hs vs = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ gg vs' = .Ok v') ∧
         (hs vs = .Stuck → gg vs' = .Stuck)
+  /-- the lemmas of `S` are functions of `Ps` that the graph doesn't answer, whose calls, at values
+  that are lowered as their parameters are, give propositions where the calls of the query give
+  `true`, and get stuck where these do -/
+  lem : ∀ f g ks, S.lemmas f = some (g, ks) →
+    ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+      ∀ tps tps' tenv tenv' n r, Inox.FMono.leafT (fcall Gs O Ps n f tps tenv vs) (fun t penv =>
+          if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth Gs O Ps (n - 1) penv t
+          else .Stuck) = .Ok r →
+        ∀ m, 0 < m → fcall G O P m g tps' tenv' vs' = if r then .Ok (.BoolV true) else .Stuck
+  /-- The propositions of `holdsP` hold in every environment. -/
+  holds : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth Gs O Ps m env p = .Ok true
   keeps : KeepsEq O Ps P S.kinds Cd S.cmap C CT S.eqSorts S.clSorts
   good : ∀ {A : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value} {w : Value}
     {s : Id} {ks : List LK}, (S.quots c = true → ∃ tps' x, S.absf c tps' = some x) →
@@ -851,11 +864,15 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
     (hs : NoOwnEq S.clSorts S.kinds Ps) (hr : C.Plain)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
     (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none)
-    (hsd : ∀ f s, S.selReads f s = none) (hsep : S.invSep = false) (hcoll : Cd.CollOk O Ps) :
+    (hsd : ∀ f s, S.selReads f s = none) (hsep : S.invSep = false) (hcoll : Cd.CollOk O Ps)
+    (hl : ∀ f, S.lemmas f = none)
+    (hh : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth noGraph O Ps m env p = .Ok true) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
   ans _ _ _ _ _ _ _ h := by cases h
+  lem f _ _ h := by rw [hl f] at h; cases h
+  holds := hh
   keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcl hcoll
   good _ _ _ _ _ := hcd _
   pre _ _ _ _ := hcd _
@@ -1279,6 +1296,27 @@ theorem invCallB_val (hO : O.Sound) (hC : Ctors Ps P S) {C : Codes} {Cd : Vals} 
       (by rw [resolve_all_tyAt hO hTy hcl]; exact hs1) (vks_rels.mp (by rw [hown]; exact hvks)))⟩
     cases he
     exact absurd (hq.symm.trans hq2) (by simp)
+/-- An assumption of a call that holds or fails (`r`): the arguments of the call have values at some
+fuel, at which the call holds or fails as `r` (`Source.lem`). -/
+theorem lemma_leaf {Gs : Graph} {O : Oracle} {Ps : Program} (hO : O.Sound) {env : Env} {f : Id}
+    {tps : List Ty} {es : List Expr} {r : Bool}
+    (h : (asmC Gs O Ps).as env (.FunctionInvocation f tps es) = some r) : ∃ m vs,
+      fevalA (asmC Gs O Ps) Gs O Ps m env (.Tuple es) = .Ok (.TupleV vs) ∧
+      Inox.FMono.leafT (fcall Gs O Ps m f tps (env_types env) vs) (fun t penv =>
+        if m ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then ftruth Gs O Ps (m - 1) penv t
+        else .Stuck) = .Ok r := by
+  obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).1 h
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl] at hm
+  cases hw : fevalA (asmC Gs O Ps) Gs O Ps m env (.FunctionInvocation f tps es) with
+  | Stuck => rw [hw] at hm; cases hm
+  | OutOfFuel => rw [hw] at hm; cases hm
+  | Ok w =>
+  rw [hw] at hm
+  simp only [fevalA] at hw
+  split at hw
+  · next vs hvs => exact ⟨m, vs, by simp only [fevalA, hvs], by rw [hw]; exact hm⟩
+  · cases hw
+  · cases hw
 
 set_option maxHeartbeats 3200000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
@@ -1883,10 +1921,11 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · obtain ⟨hk, v', hR, B', _, e⟩ :=
         h1 B env env' hΓ hTy fuel hfn _ (Inox.FMono.feval_propForm hp)
       obtain ⟨w, x, h, -⟩ := toSigned_inv (e _ (Int.le_refl _))
-      have hk' := vk_prop_any hk hR
-      cases hk'
-      obtain ⟨p', env0, rfl⟩ := any_prop hR
-      cases h
+      rcases vk_prop_any hk hR with rfl | rfl
+      · obtain ⟨p', env0, rfl⟩ := any_prop hR
+        cases h
+      · obtain ⟨-, rfl⟩ := hR
+        cases h
     replace ih := ih.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨hk, v', r1, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
@@ -4148,6 +4187,28 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨hk, v', r2, B2, bd2, e2⟩ := iha.1 Bf env env' hΓ hTy fuel hfn v hv
       have hc' := hAs (Θ := Θ) hpL Bf env env' hΓ hTy true hc
       exact ⟨hk, v', r2, B2, bd2, fun f hf => by simp only [fevalA, hc', e2 f hf]⟩
+    · cases hv
+    · cases hv
+  | @lemmaAssume Θ Γ f g ks tps tps' es es' a a' k _ hf hfr _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hlem := hSrc.lem f g ks hf
+    simp only [fevalA] at hv
+    split at hv
+    · next hc =>
+      obtain ⟨m, vs, hvs, hleaf⟩ := lemma_leaf hO (hAle.2 _ _ _ hc)
+      have hvsA : fevalA A Gs O Ps fuel env (.Tuple es) = .Ok (.TupleV vs) := by
+        rw [Inox.FMono.fevalA_tuple_fuelFree (A' := asmC Gs O Ps) hO fuel m hfr]; exact hvs
+      obtain ⟨hHas, t', rt, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hvsA
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      have hq := hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env') m true hleaf
+      obtain ⟨hk, v', r2, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn v hv
+      refine ⟨hk, v', r2, max 1 (max Bf (max Ne1 Ne2)),
+        fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
+      simp only [fevalA, feval_boolA, eval_tuple_inv (e1 f' (by omega)), hq f' (by omega),
+        ↓reduceIte, dite_true, e2 f' (by omega)]
     · cases hv
     · cases hv
   | @propImplies Θ Γ a a' b b' _ _ iha ihb =>

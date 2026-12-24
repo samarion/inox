@@ -28,7 +28,7 @@ def LSig.vals (S : LSig) : LSig :=
   { S with
     funs := fun _ _ => none, rfuns := fun _ _ => none, apps := fun _ => none,
     unints := fun _ => none, unintsT := fun _ _ => none, inl := fun _ => none,
-    gfuns := fun _ => none, urefs := [], total := false, isPartial := true,
+    gfuns := fun _ => none, lemmas := fun _ => none, urefs := [], total := false, isPartial := true,
     invFn := fun _ => none, invSep := false }
 
 /-- The constructors of `Ps` are of sorts without invariants, apart from those of `S.invs`. -/
@@ -93,7 +93,9 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
       shapes := hC.shapes }
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
-      ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
+      ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h,
+      lem := fun _ _ _ h => by simp [LSig.vals] at h,
+      holds := fun p h => hSrc.holds p (by simpa [LSig.vals] using h), keeps := hSrc.keeps,
       good := hSrc.good, pre := fun _ h => by simp [LSig.vals] at h,
       call := fun h => by simp [LSig.vals] at h, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead }
     (fun _ _ _ h => by simp [LSig.vals] at h)

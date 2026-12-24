@@ -631,9 +631,12 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 
+theorem lemsCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    lemsCheck { R with interps := is } r L = lemsCheck R r L := rfl
+
 theorem accepted_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     L.accepted { R with interps := is } r = L.accepted R r := by
-  simp only [Link.accepted, refsOf_interps, linkCheckAt_interps, withRefs_interps]
+  simp only [Link.accepted, refsOf_interps, linkCheckAt_interps, withRefs_interps, lemsCheck_interps]
 
 theorem linkPredEval_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     linkPredEval { R with interps := is } r L = linkPredEval R r L := by

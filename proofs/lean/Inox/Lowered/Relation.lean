@@ -6,6 +6,7 @@ public import Inox.Lowered.Shape
 public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
 public import Inox.FLocal
+public import Inox.Lowered.FuelFree
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -846,6 +847,19 @@ def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr →
       | none => false
   | _, _ => false
 
+/-- The check of an assumption of a call of a lemma (`LSig.lemmas`), lowered to the assumption of
+the call of the lemma of the query, at arguments of the input whose values don't depend on the fuel,
+with the check `chk` of the arguments and of the body. -/
+def lemmaArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
+  match e, e' with
+  | .PropAssume (.FunctionInvocation f _ es) a, .Assume (.FunctionInvocation g _ es') a' =>
+    S.propAsm && (match S.lemmas f with
+      | some (g0, ks) => g0 == g && es.all Inox.FMono.fuelFree &&
+        chk Γ (.Tuple es) (.Tuple es') (.tuple ks)
+      | none => false) && chk Γ a a' k
+  | _, _ => false
+
 /-- The width of the results of the uninterpreted function `f` at the type arguments `tps`, where
 they are signed bit-vectors, lowered to their unsigned bits. -/
 def unintWidth (S : LSig) (f : Id) (tps : List Ty) : Option Int :=
@@ -1014,6 +1028,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || bvIntArm (lowersCheck S n) Γ e e' k ||
+      lemmaArm S (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1535,9 +1550,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false
         | _ => false) ||
       -- the body of an assumption that the query leaves out, where functions are total: Inox
-      -- lifts the assumptions of the body of a quantifier that don't read its parameters out of it
+      -- lifts the assumptions of the body of a quantifier that don't read its parameters out of it;
+      -- or of a proposition that holds in every environment (`holdsP`)
       (match e with
-        | .Assume _ a | .PropAssume _ a => !S.isPartial && lowersCheck S n Γ a e' k
+        | .Assume _ a => !S.isPartial && lowersCheck S n Γ a e' k
+        | .PropAssume p a => (!S.isPartial || S.propAsm && S.holdsP p) && lowersCheck S n Γ a e' k
         | _ => false)) ||
       -- a signed bit-vector whose lowering is its unsigned bits, such as an element of a set
       (match k with
@@ -2039,7 +2056,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   /-- An assumption of a proposition that the lowering leaves out, such as the check of a
   quantified refinement of a function's result. -/
   | dropPropAssume {Γ : Id → Option (Expr × LK)} {p a a' : Expr} {k : LK}
-      (hnp : S.isPartial = false) (ha : LowersAt S Θ Γ a a' k) :
+      (hnp : S.isPartial = false ∨ S.propAsm = true ∧ S.holdsP p = true) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) a' k
   /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
   one or has a primitive value. -/
@@ -2051,6 +2068,14 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | propAssume {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hpa : S.propAsm = true) (hp : LowersAt S Θ Γ p p' (propK p)) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) (.PropAssume p' a') k
+  /-- An assumption of a call of a lemma, at arguments of the input whose values don't depend on
+  the fuel (`fuelFree`), lowered to the assumption that the call of the lemma of the query gives `true`. -/
+  | lemmaAssume {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {tps tps' : List Ty}
+      {es es' : List Expr} {a a' : Expr} {k : LK} (hpa : S.propAsm = true)
+      (hf : S.lemmas f = some (g, ks)) (hfr : ∀ e ∈ es, Inox.FMono.fuelFree e = true)
+      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hb : LowersAt S Θ Γ a a' k) :
+      LowersAt S Θ Γ (.PropAssume (.FunctionInvocation f tps es) a)
+        (.Assume (.FunctionInvocation g tps' es') a') k
   /-- The negation of a proposition. -/
   | propNot {Γ : Id → Option (Expr × LK)} {a a' : Expr}
       (ha : LowersAt S Θ Γ a a' (propK a)) : LowersAt S Θ Γ (.PropNot a) (.PropNot a') .any

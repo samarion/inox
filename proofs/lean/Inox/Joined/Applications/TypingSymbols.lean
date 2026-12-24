@@ -152,7 +152,8 @@ open Eo SmtEval Smtm in
 /-- The link that `linkCheckAt` holds of where `linkCheck` holds of `L`: `L`, without the
 refinements of the results of calls or with them. -/
 def Link.accepted (L : Link) (R : InputRead) (r : TermSteps) : Link :=
-  if (L.refsOf R).isEmpty || linkCheckAt R r { L with ur := [] } then { L with ur := [] }
+  if (L.refsOf R).isEmpty || lemsCheck R r { L with ur := [] } && linkCheckAt R r { L with ur := [] }
+  then { L with ur := [] }
   else L.withRefs R r
 
 theorem accepted_cases (L : Link) (R : InputRead) (r : TermSteps) :
@@ -169,14 +170,42 @@ theorem linkCheckAt_accepted {R : InputRead} {r : TermSteps} {L : Link}
   split
   · next hc =>
     rcases h with h | h
-    · exact h
-    · rcases Bool.or_eq_true_iff.mp hc with hc | hc
+    · exact h.2
+    · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with hc | hc
       · rw [h.1] at hc; cases hc
-      · exact hc
+      · exact hc.2
+  · next hc =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true, not_or] at hc
+    rcases h with h | h
+    · exact absurd h hc.2
+    · exact h.2.2
+
+/-- The lemmas of the link that the check accepts are lowered to those of the query. -/
+theorem lemsCheck_accepted {R : InputRead} {r : TermSteps} {L : Link}
+    (h : linkCheck R r L = true) : lemsCheck R r (L.accepted R r) = true := by
+  unfold linkCheck at h
+  unfold Link.accepted
+  simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+  split
   · next hc =>
     rcases h with h | h
-    · exact absurd (Bool.or_eq_true_iff.mpr (.inr h)) hc
-    · exact h.2
+    · exact h.1
+    · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with hc | hc
+      · rw [h.1] at hc; cases hc
+      · exact hc.1
+  · next hc =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true, not_or] at hc
+    rcases h with h | h
+    · exact absurd h hc.2
+    · exact h.2.1
+
+theorem lemsCheck_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
+    lemsCheck R r (L.withInBs bs) = lemsCheck R r L := by
+  unfold lemsCheck Link.lemPairs Link.lemLow Link.lemU Link.predPairs
+  simp only [sig_inBs, freeBodies_inBs]
+  rfl
 
 open Eo SmtEval Smtm in
 /-- What a predicate that evaluates to true gives of the terms that its variables have: its
@@ -297,6 +326,22 @@ theorem argsTruth_link {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : 
   obtain ⟨-, -, xs, -, ⟨xs'', hc, hvk⟩, hxs, -⟩ := appFun_okA hu
   exact ⟨xs, xs'', hc, hvk, hxs⟩
 
+/-- Under partial functions, where the converse of the lowering with the signature without lemmas
+has what `BackExtra` gives, the calls of the lemmas of the query that return come from calls of the
+lemmas of the input that hold, from some fuel on (`BackExtra.lem`). -/
+def LemsBack (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G : Graph) : Prop :=
+  partialFns R.program = true →
+  BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R).lemSig
+    (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L) →
+  ∀ f g ks, ((L.accepted R r).sig R).lemmas f = some (g, ks) → ∀ tps tps' tenv tenv' vs vs',
+    Has ((L.accepted R r).sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) →
+    VKs ((L.accepted R r).sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs vs'
+      (linkCT O (linkCd O R.program) R L) →
+    ∀ m q, fcall G O (linkProgram R r L) m g tps' tenv' vs' = .Ok q → ∃ N, ∀ n, N ≤ n →
+      Inox.FMono.leafT (fcall noGraph O R.program n f tps tenv vs) (fun t penv =>
+        if n ≤ 0 then .OutOfFuel else if Inox.FMono.propForm t then
+          ftruth noGraph O R.program (n - 1) penv t else .Stuck) = .Ok true
+
 /-- What the link `L` gives of the query of the input `R` in the graph `G`. -/
 structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G : Graph) :
     Prop where
@@ -330,6 +375,8 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   parameters, without their refinements -/
   args : ∀ g ks k v vs, (L.sig R).apps g = some (ks, k) → CodeTy O R L g v →
     Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ArgsOfClo O R.program v vs
+  /-- the calls of the lemmas of the query come from calls of the lemmas of the input that hold -/
+  lems : LemsBack O R r L G
   /-- every value of the sort of a type that needs no guard (`Link.freeElem`) is what a value of the type
   is lowered to -/
   free : ∀ T T' k, isFnTy T = false → L.freeElem R r T = some (T', k) → ∀ E w,

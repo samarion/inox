@@ -251,7 +251,7 @@ mutual
 /-- The kinds whose values have the SMT values of their lowerings by `lowerT`: no function values that
 are lowered to closures, and no tuples that are lowered to constructions. -/
 def _root_.Inox.Lowered.LK.lowOk : LK → Bool
-  | .fn _ _ | .tupd _ _ => false
+  | .fn _ _ | .tupd _ _ | .truth => false
   | .tuple ks => lowOks ks
   | _ => true
 /-- `LK.lowOk` of each kind. -/
@@ -342,7 +342,7 @@ theorem trV_low_prim {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} {k : L
       cases v <;> simp at h; cases T <;> simp [HasV] at hv
     case sbv => simp only [VK] at h; obtain ⟨_, rfl, rfl, -⟩ := h; simp [trV]
     case tuple => cases v <;> first | (simp [Inox.Encoded.IsPrim] at hp; done) | simp [VK] at h
-    case fn | tupd => simp [LK.lowOk] at hk
+    case fn | tupd | truth => simp [LK.lowOk] at hk
     all_goals exact absurd rfl hs
 
 /-- A construction is lowered at a kind of `LK.lowOk` to a construction of fields that are lowered at

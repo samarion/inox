@@ -3551,7 +3551,7 @@ theorem lowers_of_peelResultRefs {S : LSig} (hnp : S.isPartial = false)
       by_cases hy : y = y'
       · subst hy
         simp only [ite_true] at h
-        exact .letIn (lowers_of_peelResultRefs hnp h) (.dropPropAssume hnp (.var (by simp [bindCtx])))
+        exact .letIn (lowers_of_peelResultRefs hnp h) (.dropPropAssume (.inl hnp) (.var (by simp [bindCtx])))
           (fun h => absurd h (by rw [show (S.at []).isPartial = false from hnp]; simp))
       · simpa [hy] using h
     · exact h
@@ -7022,6 +7022,12 @@ def fieldDepth : Nat → Expr → Nat
     | .Variable _ | .BooleanLiteral _ | .IntegerLiteral _ => 0
     | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es => all es
     | .Application f es => all (f :: es)
+    | .Forall _ b | .Lambda _ b => fieldDepth n b
+    | .And es | .Or es | .PropAnd es | .PropOr es => all es
+    | .Not a | .PropNot a => fieldDepth n a
+    | .Implies a b | .PropImplies a b | .PropEquals a b | .PropAssume a b | .Assume a b
+    | .Equals a b | .Let _ a b => all [a, b]
+    | .IfExpr c a b | .PropIf c a b => all [c, a, b]
     | e => match Inox.Halts.subs e with
       | some es => all es
       | none => 1000
@@ -7742,6 +7748,54 @@ that hold at its top (`Link.guardQ`). -/
 def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
   qLowB ((L.sig R).at []) (L.predPairs R) (pqLeaf ((L.sig R).at [])) (L.guardQ R) (L.pqU R)
 
+/-- The lemmas of the link, with the kinds of their parameters. -/
+def Link.lemPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
+  L.lem.filterMap fun (f, g) => (R.sigs.lookup f).map fun (ks, _) => (f, g, ks)
+
+/-- A call whose arguments are variables in scope (`Γ`). -/
+def varArgs (Γ : Id → Option (Expr × LK)) : Expr → Bool
+  | .FunctionInvocation _ _ args => args.all fun a => match a with
+    | .Variable x => (Γ x).isSome
+    | _ => false
+  | _ => false
+
+/-- The leaves of `pqLeaf` that aren't propositions: the truth of a leaf of the query then gives
+that of the leaf of the input (a quantifier of the query skips the instances that get stuck, see
+`Inox.Lowered.QD`). -/
+def npLeaf (S : LSig) (γ : QCtx) (b : Bool) (e e' : Expr) : Bool :=
+  pqLeaf S γ b e e' && !Inox.FMono.propForm e
+
+/-- The calls of `Link.pqUfs` that the lowering of the bodies of lemmas unfolds: those at
+variables, which have values, as the input evaluates the arguments that the query may not read. -/
+def Link.lemU (R : InputRead) (L : Link) (γ : QCtx) (e : Expr) : Option (QCtx × Expr) :=
+  if varArgs γ.2 e then unfoldQ (L.sig R).lemSig L.lamCode R.funs (L.pqUfs R) γ e else none
+
+/-- The lowering of the bodies of the lemmas of the input to the conditions of those of the query:
+that of the propositions of the input (`Link.pqLow0`), with the signature without lemmas, at
+leaves that aren't propositions (`npLeaf`), unfolding calls at variables (`Link.lemU`) and dropping
+only assumptions of the input that hold in every environment (`LSig.holdsP`), so that it has a
+converse: where the condition of a lemma of the query holds, so does the body of the lemma. -/
+def Link.lemLow (R : InputRead) (L : Link) : PolLow QCtx :=
+  qLowB (L.sig R).lemSig (L.predPairs R) (npLeaf (L.sig R).lemSig) (fun _ _ => false)
+    (L.lemU R) (fun _ p => (L.sig R).lemSig.holdsP p)
+
+/-- The lemmas of the link are lowered to those of the query (`lemmaPairOk`), which equations
+define, and so are the predicates that their bodies call, with `Link.lemLow`. -/
+def lemsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  let Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)
+  L.lem.isEmpty || (L.lemPairs R).all (fun p => lemmaPairOk (L.lemLow R) R.funs Pqs p &&
+    r.equations.any fun e => (sigOf e).name == p.2.1) &&
+  (L.lemPairs R).all (fun p => (R.sigs.lookup p.1).isSome && L.plainFn p.1) &&
+  (L.predPairs R).all (fun p => predPairOk (L.lemLow R) R.funs Pqs p &&
+    r.equations.any fun e => (sigOf e).name == p.2.1)
+
+/-- The link with the functions of `φ` that are lemmas (`lemmaPairOk`) as lemmas (`Link.lem`). -/
+def Link.withLemmas (R : InputRead) (r : TermSteps) (L : Link) : Link :=
+  let lem := L.φ.filter fun (f, g) => L.plainFn f && match R.sigs.lookup f with
+    | some (ks, _) => lemmaPairOk (L.lemLow R) R.funs (r.equations.map funOf) (f, g, ks)
+    | none => false
+  if lem.isEmpty then L else { L with lem, φ := L.φ.filter fun (f, _) => !lem.any (·.1 == f) }
+
 /-- `qLowB` reads its conditions only in the contexts `P` it is given, which its lowerings of
 propositions and of bodies keep, unfolded calls included. -/
 theorem qLowB_low_blow_congr {S : LSig} {prs : List (Id × Id × List LK)}
@@ -8385,8 +8439,8 @@ theorem withRefs_ur {R : InputRead} {r : TermSteps} (L : Link) :
 of calls (`Link.withRefs`), which universal quantifiers can't be lowered with, for an input without
 quotients. -/
 def linkCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  L.quots.isNone && (linkCheckAt R r { L with ur := [] } ||
-    (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r)))
+  L.quots.isNone && (lemsCheck R r { L with ur := [] } && linkCheckAt R r { L with ur := [] } ||
+    (!(L.refsOf R).isEmpty && (lemsCheck R r (L.withRefs R r) && linkCheckAt R r (L.withRefs R r))))
 
 theorem linkCheck_noQuots [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : linkCheck R r L = true) :
     L.quots = none :=
@@ -8516,7 +8570,8 @@ them. The fields that no
 function applies, and the results of curried function values that it applies only where calls return
 them, have that of their type (`Link.withFieldApps`, `Link.withResultApps`) where the link links with
 it. The types of typing symbols may name the variables of refinements in their own way
-(`Link.withAlphaTys`). -/
+(`Link.withAlphaTys`). The functions that are lemmas (`Link.withLemmas`) are lemmas where the link
+with them links. -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (rich : Bool) : Link :=
   let L := ((((Link.chooseWith certificate checked R r true rich).withPathTys checked R
@@ -8524,11 +8579,13 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
   let U := L.withUnintTys R
   let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
   let F := (L.withFieldApps R).withResultApps R
-  if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
-  if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-    ((((Link.chooseWith certificate checked R r false rich).withPathTys checked R
-      r).withAlphaTys R).withTruths R r).withDeepTys R r
-  else L
+  let X := if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
+    if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
+      ((((Link.chooseWith certificate checked R r false rich).withPathTys checked R
+        r).withAlphaTys R).withTruths R r).withDeepTys R r
+    else L
+  let W := X.withLemmas R r
+  if !W.lem.isEmpty && linkCheck R r W then W else X
 
 /-- The link that the checks are of (`Link.chooseAs`): where it doesn't link and quantifiers range over
 datatypes at refined type arguments (`richQTys`), the one that reads these with the kinds of their

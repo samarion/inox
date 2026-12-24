@@ -669,6 +669,18 @@ theorem bvIntArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr �
       rw [signedIntOf_spec hw]
       exact .weaken (.bv2intSigned (ih _ _ _ _ ha)) hs
     · cases ha
+theorem lemmaArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+    {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (hchk : ∀ Γ e e' k, chk Γ e e' k = true → Lowers S Γ e e' k)
+    (h : lemmaArm S chk Γ e e' k = true) : Lowers S Γ e e' k := by
+  unfold lemmaArm at h
+  split at h
+  · split at h
+    · next hl =>
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+      obtain ⟨⟨hpa, ⟨rfl, hfr⟩, ha⟩, hb⟩ := h
+      exact .lemmaAssume hpa hl hfr (hchk _ _ _ _ ha) (hchk _ _ _ _ hb)
+    · simp at h
   · cases h
 
 theorem quotArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
@@ -764,11 +776,12 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · simp only [Bool.and_eq_true] at h
           exact .sbvOf (ih _ _ _ _ h.2)
         · cases h
-      rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
-      rcases h with (((h | h) | h) | h) | h
+      rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
+      rcases h with ((((h | h) | h) | h) | h) | h
       rotate_left
       · exact quotArm_sound ih h
       · exact bvIntArm_sound ih h
+      · exact lemmaArm_sound ih h
       rotate_right
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h
@@ -1346,7 +1359,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
         rcases h with h | ⟨hnp, ha⟩
         · exact .propAssume h.1.1 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)
-        · exact .dropPropAssume hnp (ih _ _ _ _ ha)
+        · exact .dropPropAssume (.inl hnp) (ih _ _ _ _ ha)
       · simp only [Bool.and_eq_true] at h
         exact .weaken (.propNot (ih _ _ _ _ h.2)) h.1
       · simp only [Bool.and_eq_true] at h
@@ -1519,8 +1532,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · next a =>
             simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
             exact .dropAssume h.1 (ih _ _ _ _ h.2)
-          · next a =>
-            simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+          · next =>
+            simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
             exact .dropPropAssume h.1 (ih _ _ _ _ h.2)
           · cases h
         · simp only [Bool.and_eq_true] at h

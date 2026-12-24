@@ -20,6 +20,7 @@ public import Inox.ExprEqRefl
 public import Inox.Lowered.Quots
 public import Inox.Joined.CodedLams
 public import Inox.Joined.SplitConjuncts
+public import Inox.Joined.ClosedTrue
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -461,6 +462,11 @@ structure Link where
   Booleans on their parameters, with the free functions of the query that they are lowered to
   calls of, whose graph is the evaluation of that uninterpreted function (`gfGraph`) -/
   gf : List (Id × Id) := []
+  /-- the lemmas of the input, functions whose bodies are propositions, with the functions of the
+  query that they are lowered to, whose bodies assume what the lemmas state and give `true`: the
+  assumptions of their calls are lowered to the assumptions of the calls of the query
+  (`LSig.lemmas`), and they aren't functions of `φ` -/
+  lem : List (Id × Id) := []
   /-- the functions of `ψ` whose applications the query reads as applications of typed function
   variables (the reading with the hints for function values), with the numbers of their
   arguments: the variables of `ψ` are lowered to closures that apply their values through them
@@ -3407,6 +3413,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
   isPartial := !R.total
   propAsm := R.propAsm
+  holdsP := closedTrue R.funs R.ctors R.sorts
+  lemmas f := (L.lem.lookup f).bind fun g => (R.sigs.lookup f).map fun (ks, _) => (g, ks)
   eqSorts s := (L.eqList R).contains s
   clSorts s := (L.eqList R).contains s || (L.clList R).contains s
   injSorts s := (L.injList R).contains s
