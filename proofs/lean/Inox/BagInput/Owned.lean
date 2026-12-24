@@ -278,7 +278,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
       foKind (foOf C.sig) (C.sig.sig.elemKind i) = true) := fun i => by
     by_cases hi : i < top C
     · have h := sigOf_elemKind_lt hi
-      exact .inr ⟨h, h ▸ sigOf_elemKind_fo hel i⟩
+      exact .inr ⟨h, h ▸ sigOf_elemKind_fo hel (.inl hi)⟩
     · exact .inl (sig_elemKind_ge hi)
   simp only [belowCheck, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hbl
   obtain ⟨⟨⟨⟨hbe, hbr⟩, hbc⟩, hbp⟩, hbf⟩ := hbl

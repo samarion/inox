@@ -128,21 +128,51 @@ noncomputable def K0 (C : Coverage) : EncCfg where
   fresh := freshOf
   inner s ts := (innerElems C s ts).map fun u => .bag (bagOf C u)
 
+/-- The types of functions, possibly refined: their values are closures. -/
+def fnTy : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
+  | .RefinementType _ t _ => fnTy t
+  | _ => false
+
+mutual
+/-- Whether the bags of a type, in its kind at `K0 C`, have elements that aren't functions: the elements
+of the types of functions past the coverage are only passed around (`Sig.foElem`). -/
+def bagsFo (C : Coverage) : Ty → Bool
+  | .BagType t => !fnTy (erase t) && bagsFo C t
+  | .TupleType ts => bagsFos C ts
+  | .SetType t | .RefinementType _ t _ => bagsFo C t
+  | .MapType k v => bagsFo C k && bagsFo C v
+  | .FunctionType ts t => bagsFos C ts && bagsFo C t
+  | .ADTType s ts => !genOf C s || (bagsFos C ts && (innerElems C s (erase_all ts)).all fun u => !fnTy (erase u))
+  | .PiType ps t | .SigmaType ps t => bagsFoP C ps && bagsFo C t
+  | _ => true
+def bagsFos (C : Coverage) : List Ty → Bool
+  | [] => true
+  | t :: ts => bagsFo C t && bagsFos C ts
+def bagsFoP (C : Coverage) : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => bagsFo C t && bagsFoP C ps
+end
+
 /-- The types whose bags the encoder takes past those of the coverage: those that don't mention the
 datatype of the encoder (`noBag`) and whose kind has neither functions nor propositions in it
-(`foKind`). The rule of typing on the elements of bags (`bag_elem_type`) gives the second
-(`foKind_eq_type`). -/
+(`foKind`), nor bags of functions (`bagsFo`). The rule of typing on the elements of bags
+(`bag_elem_type`) gives the second (`foKind_eq_type`). -/
 noncomputable def okTy (C : Coverage) (u : Ty) : Bool :=
-  noBag C.names u && foKind (foOf C.sig) (kindOf (K0 C) u)
+  noBag C.names u && foKind (foOf C.sig) (kindOf (K0 C) u) && bagsFo C u
+
+/-- The types of the elements past the coverage that are only passed around: types of functions. -/
+def fnElem (C : Coverage) (u : Ty) : Bool := noBag C.names u && fnTy u
 
 /-- Whether the encoder takes the bags of the elements of type `t` (`okTy` of its erasure). -/
 noncomputable def elemOkOf (C : Coverage) (t : Ty) : Bool := okTy C (erase t)
 
-/-- The types of the elements: those of the coverage, then every other type of `okTy`, erased, and
-integers in place of the others. -/
+/-- The types of the elements: those of the coverage, then every other type of `okTy` or of `fnElem`,
+erased, and integers in place of the others. -/
 noncomputable def elemsAt (C : Coverage) (i : Nat) : Ty :=
   if i < top C then elemTy C.elems i
-  else if okTy C (erase (tyOfCode (i - top C))) then erase (tyOfCode (i - top C)) else .IntegerType
+  else if okTy C (erase (tyOfCode (i - top C))) || fnElem C (erase (tyOfCode (i - top C))) then
+    erase (tyOfCode (i - top C)) else .IntegerType
 
 /-- How many type parameters the signature gives the sort `s`: none to those whose constructors have no
 kinds in terms of these, such as the sorts whose fields hold bags. -/
@@ -392,7 +422,7 @@ def KC (C : Coverage) : EncCfg where
   inner s ts := (innerElems C s ts).map fun u => .bag ((indexOf C u).getD (top C))
 
 /-- `okTy`, computed. -/
-def okTyC (C : Coverage) (u : Ty) : Bool := noBag C.names u && foKind (foOf C.sig) (kindOf (KC C) u)
+def okTyC (C : Coverage) (u : Ty) : Bool := noBag C.names u && foKind (foOf C.sig) (kindOf (KC C) u) && bagsFo C u
 
 mutual
 /-- Whether `instSub C xs us` keeps a kind, whatever `us`: it has no `.other a` of `xs`, and its
@@ -598,7 +628,7 @@ noncomputable def sigOf (C : Coverage) : Sig :=
   { S with
     elemKind := fun i => if i < top C then S.elemKind i else kindOf (K_of C) (elemsAt C i)
     quant := quantOf C
-    foElem := fun i => if i < top C then S.foElem i else true
+    foElem := fun i => if i < top C then S.foElem i else !fnElem C (elemsAt C i)
     funsAt := fun f tps => ((S.funs f []).or (S.funsAt f tps)).or (polyAt C f tps)
     totalAt := fun f tps => S.total f [] || S.totalAt f tps || ((polyAt C f tps).isSome && polyTotal C f)
     funs := fun f is => (S.funs f is).or (polyFuns C f is)
@@ -661,6 +691,118 @@ theorem innerElems_erased (C : Coverage) (s : Id) (ts : List Ty) : ∀ u ∈ inn
     · obtain ⟨b, -, rfl⟩ := List.mem_map.1 hu; exact erase_erase _
     · obtain ⟨b, -, rfl⟩ := List.mem_map.1 hu; rfl
   · cases hu
+
+theorem fnTy_erase_eq : ∀ t : Ty, fnTy (erase t) = fnTy t
+  | .RefinementType _ t _ => by simp only [erase, fnTy]; exact fnTy_erase_eq t
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType | .TupleType _ | .SetType _ | .BagType _
+  | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PiType _ _ | .SigmaType _ _ => rfl
+
+theorem fnTy_subst {σ : List Param} (hσ : ∀ x u, ctx_type σ x = some u → fnTy u = false) :
+    ∀ t : Ty, fnTy t = false → fnTy (subst_type σ t) = false
+  | .TypeParameter x, _ => by
+    simp only [subst_type]
+    cases h : ctx_type σ x with
+    | none => rfl
+    | some u => exact hσ x u h
+  | .RefinementType _ t _, h => by simp only [subst_type]; exact fnTy_subst hσ t h
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [fnTy] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ | .TupleType _, _ | .SetType _, _
+  | .BagType _, _ | .MapType _ _, _ | .ADTType _ _, _ | .SigmaType _ _, _ => rfl
+
+theorem bagsFos_append : ∀ {ts us : List Ty}, bagsFos C ts = true → bagsFos C us = true →
+    bagsFos C (append_types ts us) = true
+  | [], _, _, h => h
+  | t :: ts, us, h1, h2 => by
+    simp only [bagsFos, append_types, Bool.and_eq_true] at h1 ⊢
+    exact ⟨h1.1, bagsFos_append h1.2 h2⟩
+
+mutual
+/-- Erasure keeps the types without bags of functions. -/
+theorem bagsFo_erase : ∀ t : Ty, bagsFo C t = true → bagsFo C (erase t) = true
+  | .BagType t, h => by
+    simp only [bagsFo, erase, Bool.and_eq_true, erase_erase] at h ⊢
+    exact ⟨h.1, bagsFo_erase t h.2⟩
+  | .TupleType ts, h => by simp only [bagsFo, erase] at h ⊢; exact bagsFos_erase ts h
+  | .SetType t, h => by simp only [bagsFo, erase] at h ⊢; exact bagsFo_erase t h
+  | .RefinementType _ t _, h => by simp only [bagsFo, erase] at h ⊢; exact bagsFo_erase t h
+  | .MapType k v, h => by
+    simp only [bagsFo, erase, Bool.and_eq_true] at h ⊢; exact ⟨bagsFo_erase k h.1, bagsFo_erase v h.2⟩
+  | .FunctionType ts t, h => by
+    simp only [bagsFo, erase, Bool.and_eq_true] at h ⊢; exact ⟨bagsFos_erase ts h.1, bagsFo_erase t h.2⟩
+  | .ADTType s ts, h => by
+    simp only [bagsFo, erase, Bool.or_eq_true, Bool.and_eq_true, erase_all_erase_all] at h ⊢
+    exact h.imp id fun h => ⟨bagsFos_erase ts h.1, h.2⟩
+  | .PiType ps t, h => by
+    simp only [bagsFo, erase, Bool.and_eq_true] at h ⊢; exact ⟨bagsFoP_erase ps h.1, bagsFo_erase t h.2⟩
+  | .SigmaType ps t, h => by
+    simp only [bagsFo, erase, Bool.and_eq_true] at h ⊢
+    exact bagsFos_append (bagsFoP_erase ps h.1) (by simp only [bagsFos, bagsFo_erase t h.2, Bool.and_self])
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ | .TypeParameter _, _ => rfl
+theorem bagsFos_erase : ∀ ts : List Ty, bagsFos C ts = true → bagsFos C (erase_all ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [bagsFos, erase_all, Bool.and_eq_true] at h ⊢; exact ⟨bagsFo_erase t h.1, bagsFos_erase ts h.2⟩
+theorem bagsFoP_erase : ∀ ps : List Param, bagsFoP C ps = true → bagsFos C (erase_params ps) = true
+  | [], _ => rfl
+  | .Param _ t :: ps, h => by
+    simp only [bagsFoP, bagsFos, erase_params, Bool.and_eq_true] at h ⊢
+    exact ⟨bagsFo_erase t h.1, bagsFoP_erase ps h.2⟩
+end
+
+section
+variable {xs : List Id} {us : List Ty}
+  (hσ : ∀ x u, ctx_type (zip_params xs us) x = some u → fnTy u = false ∧ bagsFo C u = true)
+include hσ
+
+mutual
+/-- Types without bags of functions stay so where such types that aren't of functions stand for
+type parameters. -/
+theorem bagsFo_subst : ∀ t : Ty, bagsFo C t = true → bagsFo C (subst_type (zip_params xs us) t) = true
+  | .TypeParameter x, _ => by
+    simp only [subst_type]
+    cases h : ctx_type (zip_params xs us) x with
+    | none => rfl
+    | some u => exact (hσ x u h).2
+  | .BagType t, h => by
+    simp only [bagsFo, subst_type, Bool.and_eq_true, Bool.not_eq_true', fnTy_erase_eq] at h ⊢
+    exact ⟨fnTy_subst (fun x u h => (hσ x u h).1) t h.1, bagsFo_subst t h.2⟩
+  | .TupleType ts, h => by simp only [bagsFo, subst_type] at h ⊢; exact bagsFos_subst ts h
+  | .SetType t, h => by simp only [bagsFo, subst_type] at h ⊢; exact bagsFo_subst t h
+  | .RefinementType _ t _, h => by simp only [bagsFo, subst_type] at h ⊢; exact bagsFo_subst t h
+  | .MapType k v, h => by
+    simp only [bagsFo, subst_type, Bool.and_eq_true] at h ⊢; exact ⟨bagsFo_subst k h.1, bagsFo_subst v h.2⟩
+  | .FunctionType ts t, h => by
+    simp only [bagsFo, subst_type, Bool.and_eq_true] at h ⊢; exact ⟨bagsFos_subst ts h.1, bagsFo_subst t h.2⟩
+  | .ADTType s ts, h => by
+    simp only [bagsFo, subst_type, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    refine h.imp id fun h => ⟨bagsFos_subst ts h.1, ?_⟩
+    rw [innerElems_erase, innerElems_subst]
+    rw [innerElems_erase] at h
+    simp only [List.all_map, List.all_eq_true, Function.comp, Bool.not_eq_true', erase_erase, fnTy_erase_eq] at h ⊢
+    intro u hu
+    have := h.2 u hu
+    exact fnTy_subst (fun x u h => (hσ x u h).1) u this
+  | .PiType ps t, h => by
+    simp only [bagsFo, subst_type, Bool.and_eq_true] at h ⊢; exact ⟨bagsFoP_subst ps h.1, bagsFo_subst t h.2⟩
+  | .SigmaType ps t, h => by
+    simp only [bagsFo, subst_type, Bool.and_eq_true] at h ⊢
+    exact bagsFos_append (bagsFoP_subst ps h.1) (by simp only [bagsFos, bagsFo_subst t h.2, Bool.and_self])
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
+theorem bagsFos_subst : ∀ ts : List Ty, bagsFos C ts = true → bagsFos C (subst_types (zip_params xs us) ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [bagsFos, subst_types, Bool.and_eq_true] at h ⊢; exact ⟨bagsFo_subst t h.1, bagsFos_subst ts h.2⟩
+theorem bagsFoP_subst : ∀ ps : List Param, bagsFoP C ps = true → bagsFos C (subst_params (zip_params xs us) ps) = true
+  | [], _ => rfl
+  | .Param _ t :: ps, h => by
+    simp only [bagsFoP, bagsFos, subst_params, Bool.and_eq_true] at h ⊢
+    exact ⟨bagsFo_subst t h.1, bagsFoP_subst ps h.2⟩
+end
+end
 
 /-- The kinds of the bags of the elements `us`. -/
 noncomputable def bagKinds (C : Coverage) (us : List Ty) : List Kind := us.map fun u => .bag (bagOf C u)
@@ -1198,18 +1340,22 @@ arguments of the coverage, and neither these nor the ones of `es`, with fields t
 have functions in them (`foOf`). -/
 def EqSorts (C : Coverage) (ss : List ADTSort) (es : List Id) : Prop :=
   (∀ s, sort_has_equality ss s = true → genOf C s = false) ∧
-    ∀ s, sort_has_equality ss s = true ∨ mem_id s es = true → foOf C.sig s = true
+    (∀ s, sort_has_equality ss s = true ∨ mem_id s es = true → foOf C.sig s = true) ∧
+    ∀ e ∈ C.kinds.inner, ∀ b ∈ e.2.2, fnTy (elemOfBag b) = false
 
 /-- `EqSorts` for the sorts of a program. -/
 def eqSortsCheck (C : Coverage) (cs : List Constructor) (ss : List ADTSort) : Bool :=
   C.sig.pctors.all (fun e => !sort_has_equality ss e.2.1) &&
-    C.sig.allCtors.all fun e => foOf C.sig e.2.1 ||
-      !(sort_has_equality ss e.2.1 || mem_id e.2.1 (eq_sorts cs ss true))
+    (C.sig.allCtors.all fun e => foOf C.sig e.2.1 ||
+      !(sort_has_equality ss e.2.1 || mem_id e.2.1 (eq_sorts cs ss true))) &&
+    C.kinds.inner.all fun e => e.2.2.all fun b => !fnTy (elemOfBag b)
 
 theorem eqSortsCheck_sound {C : Coverage} {cs : List Constructor} {ss : List ADTSort}
     (h : eqSortsCheck C cs ss = true) : EqSorts C ss (eq_sorts cs ss true) := by
   simp only [eqSortsCheck, Bool.and_eq_true] at h
-  refine ⟨fun s hs => ?_, fun s hs => ?_⟩
+  obtain ⟨h, hin⟩ := h
+  refine ⟨fun s hs => ?_, fun s hs => ?_, fun e he b hb => ?_⟩
+
   · simp only [genOf, List.any_eq_false, beq_iff_eq]
     intro e he hes
     have := List.all_eq_true.1 h.1 e he
@@ -1223,6 +1369,8 @@ theorem eqSortsCheck_sound {C : Coverage} {cs : List Constructor} {ss : List ADT
       rcases hs with hs | hs <;> simp [hs] at h'
     · simp only [foOf, Bool.or_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
       exact .inl fun e he hes => hm ⟨e, he, hes⟩
+  · have := List.all_eq_true.1 (List.all_eq_true.1 hin e he) b hb
+    simpa using this
 
 /-! ## `Fit` from the check -/
 
@@ -1394,7 +1542,7 @@ theorem elemsAt_bagOf (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u)
   | none =>
     refine ⟨?_, fun i h => by cases h⟩
     simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
-      Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte]
+      Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, Bool.true_or, ↓reduceIte]
 
 /-! ## Compared functions -/
 
@@ -1425,64 +1573,121 @@ theorem elemsFos_append_true {F : Nat → Bool} : ∀ {xs ys : List Kind},
 
 
 /-- The first-order elements of the coverage are those of `sigOf C`. -/
-theorem foElem_sigOf {i : Nat} (h : C.sig.sig.foElem i = true) : (sigOf C).foElem i = true := by
-  by_cases hl : i < top C
-  · simp only [sigOf, hl, ↓reduceIte]; exact h
-  · simp only [sigOf, hl, ↓reduceIte]
-
-theorem sigOf_foElem_lt {i : Nat} (h : i < top C) : (sigOf C).foElem i = C.sig.sig.foElem i := by
-  simp only [sigOf, h, ↓reduceIte]
-
-/-- The first-order elements of the coverage are below `top C`. -/
 theorem foElem_lt {i : Nat} (h : C.sig.sig.foElem i = true) : i < top C := by
   simp only [CSig.sig, Bool.and_eq_true, decide_eq_true_eq] at h
   exact h.1
 
-/-- The elements past the coverage are first-order. -/
-theorem foElem_ge (_hel : elemsOk C.plain = true) {i : Nat} (h : ¬ i < top C) : (sigOf C).foElem i = true := by
+theorem foElem_sigOf {i : Nat} (h : C.sig.sig.foElem i = true) : (sigOf C).foElem i = true := by
+  simp only [sigOf, foElem_lt h, ↓reduceIte]; exact h
+
+theorem sigOf_foElem_lt {i : Nat} (h : i < top C) : (sigOf C).foElem i = C.sig.sig.foElem i := by
   simp only [sigOf, h, ↓reduceIte]
 
-/-- The elements of the bags of every type are first-order in `sigOf C`. -/
-theorem foElem_bagOf (hel : elemsOk C.plain = true) (u : Ty) : (sigOf C).foElem (bagOf C u) = true := by
+/-- The elements past the coverage are first-order, but for those of `fnElem`. -/
+theorem foElem_ge {i : Nat} (h : ¬ i < top C) (hn : fnElem C (elemsAt C i) = false) : (sigOf C).foElem i = true := by
+  simp only [sigOf, h, ↓reduceIte, hn, Bool.not_false]
+
+/-- The elements past the coverage that `sigOf C` passes around are of `fnElem`. -/
+theorem fnElem_ge {i : Nat} (h : ¬ i < top C) (hn : (sigOf C).foElem i = false) : fnElem C (elemsAt C i) = true := by
+  simp only [sigOf, h, ↓reduceIte, Bool.not_eq_false'] at hn
+  exact hn
+
+/-- The element past the coverage of a type that isn't one of functions is first-order. -/
+theorem foElem_code {u : Ty} (hf : fnTy (erase u) = false) : (sigOf C).foElem (top C + tyCode u) = true := by
+  have hlt : ¬ top C + tyCode u < top C := by omega
+  refine foElem_ge hlt ?_
+  simp only [elemsAt, hlt, ↓reduceIte, Nat.add_sub_cancel_left, tyOfCode_tyCode]
+  split
+  · simp only [fnElem, hf, Bool.and_false]
+  · rfl
+
+/-- The elements of the bags of every type but those of functions are first-order in `sigOf C`. -/
+theorem foElem_bagOf {u : Ty} (hf : fnTy (erase u) = false) : (sigOf C).foElem (bagOf C u) = true := by
   cases hi : indexOf C u with
   | some i => rw [bagOf_index hi]; exact foElem_sigOf (indexOf_fo hi)
-  | none => exact foElem_ge hel (by simp only [bagOf, hi, Option.getD_none]; omega)
+  | none => simp only [bagOf, hi, Option.getD_none]; exact foElem_code hf
 
-theorem elemsFos_inner (hel : elemsOk C.plain = true) (s : Id) (ts : List Ty) : elemsFos (sigOf C).foElem ((K_of C).inner s ts) = true := by
+theorem elemsFos_inner {s : Id} {ts : List Ty} (h : ((innerElems C s ts).all fun u => !fnTy (erase u)) = true) :
+    elemsFos (sigOf C).foElem ((K_of C).inner s ts) = true := by
   simp only [K_of, K0]
-  generalize innerElems C s ts = l
+  generalize innerElems C s ts = l at h
   induction l with
   | nil => rfl
-  | cons u l ih => simp only [List.map_cons, elemsFos, elemsFo, foElem_bagOf hel, ih, Bool.and_self]
+  | cons u l ih =>
+    simp only [List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [List.map_cons, elemsFos, elemsFo, foElem_bagOf h.1, ih h.2, Bool.and_self]
 
 mutual
-/-- The kinds of types at `K_of C` have only first-order elements in `sigOf C`. -/
-theorem elemsFo_kindOf (hel : elemsOk C.plain = true) : ∀ u : Ty, elemsFo (sigOf C).foElem (Encoded.kindOf (K_of C) u) = true
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => rfl
-  | .TupleType ts => elemsFo_kindsOf hel ts
-  | .SetType t => elemsFo_kindOf hel t
-  | .BagType t => foElem_bagOf hel _
-  | .MapType k v => by simp only [Encoded.kindOf, elemsFo, elemsFo_kindOf hel k, elemsFo_kindOf hel v, Bool.and_self]
-  | .FunctionType ts t => by simp only [Encoded.kindOf, elemsFo, elemsFo_kindsOf hel ts, elemsFo_kindOf hel t, Bool.and_self]
-  | .ADTType s ts => by
+/-- The kinds of types at `K_of C` without bags of functions (`bagsFo`) have only first-order elements in `sigOf C`. -/
+theorem elemsFo_kindOf : ∀ u : Ty, bagsFo C u = true → elemsFo (sigOf C).foElem (Encoded.kindOf (K_of C) u) = true
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _
+  | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _ => rfl
+  | .TupleType ts, h => elemsFo_kindsOf ts h
+  | .SetType t, h => elemsFo_kindOf t h
+  | .BagType t, h => by
+    simp only [bagsFo, Bool.and_eq_true, Bool.not_eq_true'] at h
+    exact foElem_bagOf (by rw [erase_erase]; exact h.1)
+  | .MapType k v, h => by
+    simp only [bagsFo, Bool.and_eq_true] at h
+    simp only [Encoded.kindOf, elemsFo, elemsFo_kindOf k h.1, elemsFo_kindOf v h.2, Bool.and_self]
+  | .FunctionType ts t, h => by
+    simp only [bagsFo, Bool.and_eq_true] at h
+    simp only [Encoded.kindOf, elemsFo, elemsFo_kindsOf ts h.1, elemsFo_kindOf t h.2, Bool.and_self]
+  | .ADTType s ts, h => by
     simp only [Encoded.kindOf]
     split
-    · simp only [elemsFo]
-      exact elemsFos_append_true (elemsFo_kindsOf hel ts) (elemsFos_inner hel _ _)
+    · rename_i hg
+      have hg : genOf C s = true := hg
+      simp only [bagsFo, hg, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+      simp only [elemsFo]
+      exact elemsFos_append_true (elemsFo_kindsOf ts h.1) (elemsFos_inner h.2)
     · rfl
-  | .RefinementType _ t _ => elemsFo_kindOf hel t
-  | .PiType ps t => by simp only [Encoded.kindOf, elemsFo, elemsFo_kindsOfP hel ps, elemsFo_kindOf hel t, Bool.and_self]
-  | .SigmaType ps t => by
+  | .RefinementType _ t _, h => elemsFo_kindOf t h
+  | .PiType ps t, h => by
+    simp only [bagsFo, Bool.and_eq_true] at h
+    simp only [Encoded.kindOf, elemsFo, elemsFo_kindsOfP ps h.1, elemsFo_kindOf t h.2, Bool.and_self]
+  | .SigmaType ps t, h => by
+    simp only [bagsFo, Bool.and_eq_true] at h
     simp only [Encoded.kindOf, elemsFo]
-    exact elemsFos_append_true (elemsFo_kindsOfP hel ps) (by simp only [elemsFos, elemsFo_kindOf hel t, Bool.and_self])
-theorem elemsFo_kindsOf (hel : elemsOk C.plain = true) : ∀ ts : List Ty, elemsFos (sigOf C).foElem (Encoded.kindsOf (K_of C) ts) = true
-  | [] => rfl
-  | t :: ts => by simp only [Encoded.kindsOf, elemsFos, elemsFo_kindOf hel t, elemsFo_kindsOf hel ts, Bool.and_self]
-theorem elemsFo_kindsOfP (hel : elemsOk C.plain = true) : ∀ ps : List Param, elemsFos (sigOf C).foElem (Encoded.kindsOfP (K_of C) ps) = true
-  | [] => rfl
-  | .Param _ t :: ps => by simp only [Encoded.kindsOfP, elemsFos, elemsFo_kindOf hel t, elemsFo_kindsOfP hel ps, Bool.and_self]
+    exact elemsFos_append_true (elemsFo_kindsOfP ps h.1) (by simp only [elemsFos, elemsFo_kindOf t h.2, Bool.and_self])
+theorem elemsFo_kindsOf : ∀ ts : List Ty, bagsFos C ts = true → elemsFos (sigOf C).foElem (Encoded.kindsOf (K_of C) ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [bagsFos, Bool.and_eq_true] at h
+    simp only [Encoded.kindsOf, elemsFos, elemsFo_kindOf t h.1, elemsFo_kindsOf ts h.2, Bool.and_self]
+theorem elemsFo_kindsOfP : ∀ ps : List Param, bagsFoP C ps = true → elemsFos (sigOf C).foElem (Encoded.kindsOfP (K_of C) ps) = true
+  | [], _ => rfl
+  | .Param _ t :: ps, h => by
+    simp only [bagsFoP, Bool.and_eq_true] at h
+    simp only [Encoded.kindsOfP, elemsFos, elemsFo_kindOf t h.1, elemsFo_kindsOfP ps h.2, Bool.and_self]
 end
+
+/-- The kinds of the types of functions are kinds of functions. -/
+theorem kindOf_fnTy {K : EncCfg} : ∀ {u : Ty}, fnTy u = true → ∃ ks k, Encoded.kindOf K u = .fn ks k
+  | .FunctionType _ _, _ => ⟨_, _, rfl⟩
+  | .PiType _ _, _ => ⟨_, _, rfl⟩
+  | .RefinementType _ t _, h => kindOf_fnTy (u := t) h
+
+/-- The types of `okTy` aren't types of functions. -/
+theorem fnTy_okTy {u : Ty} (h : okTy C u = true) : fnTy u = false := by
+  cases e : fnTy u
+  · rfl
+  · obtain ⟨ks, k, hk⟩ := kindOf_fnTy (K := K0 C) e
+    simp only [okTy, hk, foKind, Bool.and_false, Bool.false_and, Bool.false_eq_true] at h
+
+/-- The first-order elements past the coverage have types without bags of functions. -/
+theorem bagsFo_elemsAt {i : Nat} (h : ¬ i < top C) (hf : (sigOf C).foElem i = true) : bagsFo C (elemsAt C i) = true := by
+  have hf' : fnElem C (elemsAt C i) = false := by
+    simpa only [sigOf, h, ↓reduceIte, Bool.not_eq_true'] using hf
+  revert hf'
+  simp only [elemsAt, h, ↓reduceIte]
+  split
+  · rename_i hc
+    intro hn
+    rw [hn, Bool.or_false] at hc
+    simp only [okTy, Bool.and_eq_true] at hc
+    exact hc.2
+  · intro _; rfl
 
 /-- `Fo` in the signature of the coverage is `Fo` in `sigOf C`. -/
 theorem fo_sigOf {k : Kind} (h : Fo C.sig.sig k) : Fo (sigOf C) k := by
@@ -1671,7 +1876,7 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
     | none =>
       have hge : ¬ bagOf C (.TypeParameter a) < top C := by
         simp only [bagOf, hi, Option.getD_none]; omega
-      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) ⟨.inr ?_, foElem_ge hel hge⟩
+      refine .elem he (by simp only [sigOf, quantOf, hge, ↓reduceIte, he, isTParam, hi, Option.isNone_none]) ⟨.inr ?_, foElem_bagOf (u := .TypeParameter a) rfl⟩
       simp only [sigOf, hge, ↓reduceIte, he, Encoded.kindOf, K_of, K0]
   | .RefinementType _ t _, hp, h => by
     simp only [Encoded.kindOf, paramTyOk, erase] at hp h ⊢
@@ -2076,9 +2281,9 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       · cases h
     | none =>
       have hlt : ¬ top C + tyCode (erase t) < top C := by omega
-      refine ⟨Or.inr ?_, foElem_ge hel (by simpa only [K_of, K0, bagOf, hi, Option.getD_none] using hlt)⟩
+      refine ⟨Or.inr ?_, foElem_bagOf (u := erase t) (by rw [erase_erase]; exact fnTy_okTy hok)⟩
       simp only [K_of, K0, bagOf, hi, Option.getD_none, sigOf, ↓reduceIte, elemsAt, hlt, ↓reduceIte,
-        Nat.add_sub_cancel_left, tyOfCode_tyCode, erase_erase, kindOf_erase, hok]
+        Nat.add_sub_cancel_left, tyOfCode_tyCode, erase_erase, kindOf_erase, hok, Bool.true_or]
   · -- comparisons
     rw [subst_nils, erase_all_erase_all, kindsOf_erase] at h ⊢
     exact argTyAt_of_kinds hel hcmp (paramTysOk_all hp) h
