@@ -547,4 +547,32 @@ theorem pi_refEnc {a : Bool} {Γ : List (Id × Kind)} {ps ps' : List Param} {u u
 
 end
 
+/-- **A value of the encoding of a function at arguments that type check without refinements comes from the function**:
+the arguments relate to those of the input, at which the function has a value that relates to that one, where bodies have
+no assumptions. -/
+theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects) {plain : Ty → Prop}
+    (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S) (htot : S.totalFns = true) (hA : S.asms = false)
+    (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    {f f' : Value} (hf : RelA O P N R E T0 S (.FunctionType ts u) (.fn ks k) f f')
+    (hal : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {vs' : List Value}
+    (tv : O.have_types P (.Env [] []) vs' (encTys N ts) = true) {n : Int} {r' : Value}
+    (e : apply O P true n f' vs' = .Ok r') :
+    ∃ vs m r, O.have_types Ps (.Env [] []) vs ts = true ∧ RelE O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
+      apply O Ps true m f vs = .Ok r ∧ RelA O P N R E T0 S u k r r' := by
+  have hO := hB.sound
+  have hT := hB.typing
+  obtain ⟨v, hv, hr⟩ := (hal [] []).back _ (by rw [encTy]; exact (tupleV_iff hO hT).2 tv)
+  obtain ⟨vs, _, rfl, -⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
+  obtain ⟨g', hg, hge⟩ := hf.1
+  obtain ⟨ws', hw, hwe⟩ := relE_tuple hr.1
+  rw [← apply_with_answer'] at e
+  obtain ⟨m, r, e1⟩ := apply_backE hB hSo hF htot hR hg hge hw hwe hT.consistentC (.inl hA) e
+  obtain ⟨m', x', x2, hx, hxe, e2⟩ := apply_fwdE hB hSo hF htot hR hFt hg hge hw hwe hT.consistentC e1
+  have e3 := e2 (max m' n) (Int.le_max_left _ _)
+  have e4 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right m' n) _ _).ok e
+  rw [e3] at e4
+  cases e4
+  refine ⟨vs, m, r, (tupleV_iff hO hT).1 hv, hr.1, by rw [← apply_with_answer']; exact e1, ⟨x', hx, hxe⟩, ?_⟩
+  exact hK.apply _ _ _ _ (by have := hf.2; rwa [encTy] at this) (by have := hr.2; rwa [encTy] at this) _ _ _ e
+
 end Inox.Encoded

@@ -503,7 +503,7 @@ theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
     (hD : InvDet (admitting a₀) P (dataSort E))
     (hI : InvAlike (dc.rules P (admitting a₀)) (admitting a₀) P
       (TypedRep (CmpArgs E) (admitting a₀) P) (SameTys (admitting a₀))) :
-    ∃ O : Oracle, O.Sound ∧ (∃ P', O.Answered) ∧ O.Respects ∧
+    ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧
       Laws O P (TypedRep (CmpArgs E) O P) ∧ ∀ T v, O.admits P T v = true ↔
         Disciplined E (dc.rules P O) O P (TypedRep (CmpArgs E) O P) (SameTys O) T v := by
   have hW := hP.sorts hC

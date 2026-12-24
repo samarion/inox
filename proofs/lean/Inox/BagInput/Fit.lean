@@ -1824,12 +1824,12 @@ def unintTyOf (R0 : InputRead) (f : Id) : Option Ty :=
   (R0.unintTys.find? fun u => u.1 == f && u.2.1.isEmpty).map (·.2.2)
 
 /-- **The instances of the uninterpreted functions of the input are of the types that it declares**: the
-functions have no type parameters, are of a type of functions without refinements, and are in the
-coverage at the kinds of their types, where they are total. The interpretations of an input give this
+functions have no type parameters, are of a type of functions, dependent or not, whose refinements are erased, and are
+in the coverage at the kinds of their types, where they are total. The interpretations of an input give this
 where they are of the declared types (`unintDecl_of`). -/
 def UnintDecl (C : Coverage) (R0 : InputRead) : Prop :=
-  ∀ f us ts u, InstDecl R0.program (.Interp f us ts u) → us = [] ∧ ∃ ts' u',
-    unintTyOf R0 f = some (.FunctionType ts' u') ∧ erase_all ts = ts' ∧ erase u = u' ∧
+  ∀ f us ts u, InstDecl R0.program (.Interp f us ts u) → us = [] ∧ ∃ T ts' u',
+    unintTyOf R0 f = some T ∧ erase T = .FunctionType ts' u' ∧ erase_all ts = ts' ∧ erase u = u' ∧
       declared_type R0.sorts (.FunctionType ts' u') = true ∧
       C.sig.sig.unint f [] = some (kindsOf (K_of C) ts', kindOf (K_of C) u') ∧ C.sig.sig.total f [] = true
 
@@ -1838,7 +1838,7 @@ theorem ucallFit_of (hU : UnintDecl C R0) {gt : List Inst}
   intro f tps nm itps ts u hfi
   obtain ⟨hm, us, ts', u', he, hus⟩ := find_interp_mem hfi
   cases he
-  obtain ⟨rfl, ts1, u1, -, rfl, rfl, -, h1, h2⟩ := hU _ _ _ _ (hgt _ hm)
+  obtain ⟨rfl, _, ts1, u1, -, -, rfl, rfl, -, h1, h2⟩ := hU _ _ _ _ (hgt _ hm)
   obtain rfl : tps = [] := by
     cases tps with
     | nil => rfl

@@ -2452,13 +2452,14 @@ def interpParams : List Id → List Ty → List Param
   | x :: ps, T :: Ts => .Param x T :: interpParams ps Ts
 
 /-- The closure that the interpretation of an uninterpreted function of the type `T`, of the
-parameters `ps` and the body `b`, is: its calls evaluate `b` where `ps` are the arguments. -/
+parameters `ps` and the body `b`, is: its calls evaluate `b` where `ps` are the arguments. Its parameters
+are annotated without refinements, which the typing of closures doesn't read. -/
 def interpClosure (T : Ty) (ps : List Id) (b : Expr) : Value :=
   let Ts := match T with
     | .FunctionType Ts _ => Ts
     | .PiType qs _ => param_types qs
     | _ => []
-  .ClosureV (interpParams ps Ts) b (.Env [] [])
+  .ClosureV (interpParams ps (erase_all Ts)) b (.Env [] [])
 
 theorem param_ids_interpParams : ∀ (ps : List Id) (Ts : List Ty),
     param_ids (interpParams ps Ts) = ps

@@ -1063,10 +1063,10 @@ def mergeParams (K V : Ty) (m a b : Id) : List Param :=
 theorem mergeTy_eq (K V s : Ty) (x y m a b : Id) : mergeTy K V s x y m a b =
     .PiType (mergeParams K V m a b) (.RefinementType y (.MapType K V) (mergePred x s y m a b)) := rfl
 
-theorem interpClosure_merge (K V s : Ty) (x y m0 a0 b0 m a b : Id) :
+theorem interpClosure_merge {K V : Ty} (hK : erase K = K) (hV : erase V = V) (s : Ty) (x y m0 a0 b0 m a b : Id) :
     interpClosure (mergeTy K V s x y m0 a0 b0) [m, a, b] (mergeBody m a b) =
       .ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []) := by
-  simp [interpClosure, mergeTy, interpParams, param_types, mergeParams]
+  simp [interpClosure, mergeTy, interpParams, param_types, mergeParams, erase, hK, hV]
 
 theorem param_ids_mergeParams (K V : Ty) (m a b : Id) : param_ids (mergeParams K V m a b) = [m, a, b] := by
   simp [mergeParams, param_ids]
@@ -2111,7 +2111,7 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} {wide : Ty → Bool}
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
-  simp only [interpClosure_merge]
+  simp only [interpClosure_merge hK'.erase hV'.erase]
   exact ⟨funTyped_merge hO hK' hV' hs' hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
     hO.det (det_has_type_merge hO hK' hV' hs' (hadm _ _ hK hV) hma hmb hab hxy hxm hxa hxb hym hya
       hyb hma0 hmb0 hab0)⟩
@@ -2136,7 +2136,8 @@ theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Ty �
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
-  simp only [interpClosure_merge]
+  obtain ⟨_, _, _, _, _, hKe, hVe, -⟩ := mergeOk_of hO hK hV hs
+  simp only [interpClosure_merge hKe.erase hVe.erase]
   have hK0 : keyTy K = true := by
     simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk
     cases K <;> simp_all [keyTy]

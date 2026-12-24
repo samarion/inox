@@ -48,11 +48,23 @@ def resTyOf : Ty → Ty
   | .PiType _ U => U
   | T => T
 
-/-- The types of the uninterpreted functions of the coverage, in the input. -/
+/-- A type of functions, dependent or not, without the refinements of its parameters and of its result. -/
+theorem erase_arrow {T : Ty} {ts : List Ty} {u : Ty} (h : erase T = .FunctionType ts u) (hT : isArrow T = true) :
+    erase_all (paramTysOf T) = ts ∧ erase (resTyOf T) = u := by
+  cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, Ty.FunctionType.injEq] at h
+  · exact h
+  · exact ⟨by rw [paramTysOf, ← erase_params_types]; exact h.1, h.2⟩
+
+theorem arrow_erase {T : Ty} (hT : isArrow T = true) :
+    erase T = .FunctionType (erase_all (paramTysOf T)) (erase (resTyOf T)) := by
+  cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;> simp only [erase, paramTysOf, resTyOf]
+  rw [← erase_params_types]
+
+/-- The types of the uninterpreted functions of the coverage, in the input, without refinements. -/
 def inSigs (C : Coverage) (R0 : InputRead) : InterpSigs :=
   C.sig.unint.filterMap fun u => match unintTyOf R0 u.1 with
-    | some (.FunctionType ts r) => some (u.1, [], ts, r)
-    | _ => none
+    | some T => if isArrow T then some (u.1, [], erase_all (paramTysOf T), erase (resTyOf T)) else none
+    | none => none
 
 /-- The context of the parameters `ps` of an interpretation of a function of type `T`. -/
 def interpCtx (T : Ty) (ps : List Id) : List Param := zip_params ps (erase_all (paramTysOf T))
