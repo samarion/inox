@@ -407,8 +407,9 @@ def callNoFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
 /-- A clause of `callNoFail` holds where its start means that its call gives a value. -/
 theorem eval_callNoFail {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {call : Id → List SmtTerm → SmtTerm} (hcall : CallOk G O P D S call)
     {q : SmtTerm × SmtTerm} {e : Equation} {u : SmtTerm} (hEB : EqBody G O P D S e)
-    (h : callNoFail D S q e = some u) {M : SmtModel} (hwf : model_wf M)
+    (h : callNoFail call D S q e = some u) {M : SmtModel} (hwf : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hq1 : __smtx_typeof q.1 = .Bool)
     (hcalled : __smtx_model_eval M q.1 = .Boolean true → Called G O P D S M q.2) :
     __smtx_model_eval M u = .Boolean true := by
@@ -465,10 +466,10 @@ theorem eval_callNoFail {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : Li
   have hval : Val G O P (Env.Env (bind_types [] [] []) bs) (Inox.Bridge.bodyOf e) := by
     obtain ⟨m, w, hm, -⟩ := hbody.unfold vs hvs n v hres bs hbs
     exact ⟨_, _, feval_wrapRefs_ok _ hm⟩
-  have hf := failO_ok hO hty hS hP callOk_false hbty hE htot hwf' (fun m => hcallsT m (hC m))
+  have hf := failO_ok hO hty hS hP hcall hbty hE htot hwf' (fun m => hcallsT m (hC m))
     (hVgen bs hbs) hval
   have hev : __smtx_model_eval M (substSmt (bindParams (ptys D (sigOf e).params) (smtArgs q.2))
-      (failO D S (fun _ _ => .Boolean false) (sigOf e).params (Inox.Bridge.bodyOf e))) =
+      (failO D S call (sigOf e).params (Inox.Bridge.bodyOf e))) =
       .Boolean false := by
     rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hus']
     exact hf
@@ -491,7 +492,59 @@ theorem callNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.F
   · simp at hu
   rename_i hc
   obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
-  exact eval_callNoFail hO hty hS hP (hEB e he) heu hwf hM.1.1 hc
+  exact eval_callNoFail hO hty hS hP callOk_false (hEB e he) heu hwf hM.1.1 hc
+    (Inox.Rules.inv_callsI hO hTW hty hS hP hEnv rfl rfl hEB hM hC q hq)
+
+/-- The terms of the failures of the calls of a body that apply codes of function values, by the functions
+`nf` of these (`Inox.Joined.Link.nf`), with `false` for the other calls. -/
+def codeFailT (r : TermSteps) (nf : List (Id × Id)) (f : Id) (us : List SmtTerm) : SmtTerm :=
+  (codeCall (dataOf r) (failPairsOf (sigsR r) nf) (fun _ _ => none) f us).getD (.Boolean false)
+
+/-- The clauses of `callNoFailClauses` for the functions whose bodies apply codes of function values: these
+applications don't fail either where the call gives a value (`codeFailT`). -/
+def codeNoFailClauses (r : TermSteps) (nf : List (Id × Id)) : List SmtTerm :=
+  if (failPairsOf (sigsR r) nf).isEmpty then [] else
+  (Inox.Rules.callsI r).flatMap fun q =>
+    if __smtx_typeof q.1 = .Bool then
+      (funEqs r).filterMap fun e =>
+        let c := callNoFail (codeFailT r nf) (dataOf r) (sigsR r) q e
+        if c = callNoFail (fun _ _ => .Boolean false) (dataOf r) (sigsR r) q e then none else c
+    else []
+
+theorem codeFailT_ok {G : Graph} {O : Oracle} [Inox.Bridge.FunTyping] {P : Program} {r : TermSteps}
+    (hS : SigOk (dataOf r) (sigsR r)) {nf : List (Id × Id)} (hnf : ∀ p ∈ nf, NoAnswer G p.1 p.2) :
+    CallOk G O P (dataOf r) (sigsR r) (codeFailT r nf) := by
+  intro s hs M hw hC ts vs tenv hvs hts hv
+  unfold codeFailT
+  rcases h : codeCall (dataOf r) (failPairsOf (sigsR r) nf) (fun _ _ => none) s.name ts with _ | t
+  · rfl
+  obtain ⟨b, hb, hbi⟩ := codeCall_spec hS (failPairsOf_ok hnf)
+    (call := fun _ _ => none) (fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht) s hs hw hC vs ts hvs hts tenv h
+  rw [Option.getD_some, hb, hbi.mpr hv]
+
+/-- The clauses of `codeNoFailClauses` hold in the intended models. -/
+theorem codeNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.FunTyping] (hO : O.Sound)
+    {P PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) {r : TermSteps} {Γ : List (Id × Ty)} {env : Env}
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hEnv : EnvTy (dataOf r) Γ env) (hEB : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel}
+    (hM : Inox.Rules.Intended G O P (dataOf r) (sigsR r) Γ env r M)
+    (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M) (hwf : model_wf M)
+    {nf : List (Id × Id)} (hnf : ∀ p ∈ nf, NoAnswer G p.1 p.2) :
+    ∀ u ∈ codeNoFailClauses r nf, __smtx_model_eval M u = .Boolean true := by
+  intro u hu
+  unfold codeNoFailClauses at hu
+  split at hu
+  · cases hu
+  obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
+  split at hu
+  swap
+  · cases hu
+  rename_i hc
+  obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
+  simp only at heu
+  split at heu
+  · cases heu
+  exact eval_callNoFail hO hty hS hP (codeFailT_ok hS hnf) (hEB e he) heu hwf hM.1.1 hc
     (Inox.Rules.inv_callsI hO hTW hty hS hP hEnv rfl rfl hEB hM hC q hq)
 
 theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
@@ -1686,12 +1739,14 @@ def plainX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 
 /-- The clauses that hold in the intended models: `plainX`, with the failures that the facts say can't occur, and
 those that these go through, where they follow one level at a time (`Inox.Rules.failLevels`) from these clauses, the
-steps, and the calls that give values not failing (`callNoFailClauses`). -/
+steps, and the calls that give values not failing (`callNoFailClauses`, and `codeNoFailClauses`, which are
+there too). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let X := plainX R r L
   let Fs := r.facts.map __eo_to_smt
   let E := (extend r.base r.fresh).map __eo_to_smt
-  X ++ Inox.Rules.failLevels Fs E (X ++ callNoFailClauses r)
+  let C := codeNoFailClauses r L.nf
+  X ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ callNoFailClauses r)))
 
 theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     callEqs { R with interps := is } r L = callEqs R r L := by
@@ -1860,7 +1915,8 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
   let X := plainXWith J te R r L
   let Fs := r.facts.map __eo_to_smt
   let E := (extend r.base r.fresh).map __eo_to_smt
-  X ++ Inox.Rules.failLevels Fs E (X ++ callNoFailClauses r)
+  let C := codeNoFailClauses r L.nf
+  X ++ (C ++ Inox.Rules.failLevels Fs E (X ++ (C ++ callNoFailClauses r)))
 
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
     teOfWith (valuesOf R r L) R r L = teOf R r L := rfl
@@ -2674,10 +2730,13 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
             __smtx_model_eval M c = SmtValue.Boolean true := fun _ hc => by
           obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
           exact hsat.2 a ha
-        exact fun c hc => (List.mem_append.mp hc).elim (hX c)
+        have hcx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
+        have hN := codeNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hcx hsat.1
+          (nf := L.nf) fun p hp => (hTr.fails p hp).2
+        exact fun c hc => (List.mem_append.mp hc).elim (hX c) fun hc => (List.mem_append.mp hc).elim (hN c)
           (Inox.Rules.failLevels_hold hty hsat.1 hE' (fun c hc => (List.mem_append.mp hc).elim (hX c)
-            (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM
-              (Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls) hsat.1 c)) c)
+            fun hc => (List.mem_append.mp hc).elim (hN c)
+              (callNoFailClauses_hold hO hTQ hty hS_sig hP hEnv hEB hM hcx hsat.1 c)) c)
     refine withSel_hold hty hsat.1 (withAlias_hold hty hsat.1 (withCtors_hold hty hsat.1 hS_sig.data fun c hc => ?_))
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     obtain ⟨hLm, hLf, hLq, hLc⟩ := hLam M hM hsat.1

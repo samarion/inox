@@ -123,13 +123,14 @@ def srcOk2 (R : InputRead) (r : TermSteps) (L0 : Link) (n : LamRef) : Bool :=
 
 /-- The clause that the start `q.1` of an instance of the call `q.2` makes known, of the defining
 equation `e` of the function of the call: where the start holds, the call gives a value, so the
-failure term of the body of the function at the arguments of the call (`failO`, with `false` for
-the calls of the body) is false. -/
-def callNoFail (D : List Data) (S : List Sig) (q : SmtTerm × SmtTerm) (e : Equation) :
+failure term of the body of the function at the arguments of the call (`failO`, with the terms `call`
+for the calls of the body) is false. -/
+def callNoFail (call : Id → List SmtTerm → SmtTerm) (D : List Data) (S : List Sig)
+    (q : SmtTerm × SmtTerm) (e : Equation) :
     Option SmtTerm :=
   let s := sigOf e
   let us := smtArgs q.2
-  let φ := failO D S (fun _ _ => .Boolean false) s.params (Inox.Bridge.bodyOf e)
+  let φ := failO D S call s.params (Inox.Bridge.bodyOf e)
   if (!s.app && decide (spine (.UConst (nm s.name) (s.toDef D).ty) us = q.2) && noBinder φ &&
       paramsB (ptys D s.params) us) = true then
     let φ' := substSmt (bindParams (ptys D s.params) us) φ
@@ -137,11 +138,12 @@ def callNoFail (D : List Data) (S : List Sig) (q : SmtTerm × SmtTerm) (e : Equa
   else none
 
 /-- The clauses of `callNoFail` of the starts of the instances of calls that are targets of
-`Enables` steps, whose meaning in the intended model is that the calls give values. -/
+`Enables` steps, whose meaning in the intended model is that the calls give values, with `false` for the
+calls of the bodies. -/
 def callNoFailClauses (r : TermSteps) : List SmtTerm :=
   (Inox.Rules.callsI r).flatMap fun q =>
     if __smtx_typeof q.1 = .Bool then
-      (funEqs r).filterMap (callNoFail (dataOf r) (sigsR r) q)
+      (funEqs r).filterMap (callNoFail (fun _ _ => .Boolean false) (dataOf r) (sigsR r) q)
     else []
 
 /-- The calls of functions that lift lambdas (`lift`) in what the starts of calls say of the bodies of their
