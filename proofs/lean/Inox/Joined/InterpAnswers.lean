@@ -61,14 +61,14 @@ def EvAlike (env : Env) (e : Expr) : Prop :=
 
 /-- The invariant `f` at `args` evaluates at `v` to the same values in `P` and `P'`, with any
 answers, and to Booleans. -/
-def InvOk (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value) : Prop :=
+def InvAlike (f : Id) (args : List Ty) (tenv : List TypeBinding) (v : Value) : Prop :=
   (∀ (qa qa' : Question → Bool) (r : Value),
     (∃ n, call_with O qa P true n f args tenv [v] = .Ok r) ↔
       ∃ n, call_with O qa' P' true n f args tenv [v] = .Ok r) ∧
   ∀ (qa : Question → Bool) n r, call_with O qa P true n f args tenv [v] = .Ok r → ∃ b, r = .BoolV b
 
 /-- The types whose typings don't read the program. -/
-def primTy : Ty → Bool
+def primTyC : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
   | _ => false
@@ -115,7 +115,7 @@ inductive PropC : Env → Expr → Prop where
 /-- The types whose typings in `env` the class asks: those whose predicates hold alike, whose
 function types are from types of `tcvTy`, and whose data types are of `tcvTy`. -/
 inductive TyC : Env → Ty → Prop where
-  | prim {env : Env} {t : Ty} (h : primTy t = true) : TyC env t
+  | prim {env : Env} {t : Ty} (h : primTyC t = true) : TyC env t
   | tp_none {env : Env} {x : Id} (h : lookup_type (env_types env) x = none) :
       TyC env (.TypeParameter x)
   | tp_some {env : Env} {x y : Id} {u : Ty} {uenv : List TypeBinding}
@@ -145,7 +145,7 @@ inductive TyC : Env → Ty → Prop where
       (hargs : TyCs (.Env (env_types env) []) args)
       (hinv : ∀ s3 tparams f eqf, lookup_sort (pSs P) s = .Ok (.Sort s3 tparams (some f) eqf) →
         ∀ v, TCVA A P (erase (Intended.resolveT (env_types env) (.ADTType s args))) v →
-          InvOk O P P' f args (env_types env) v) :
+          InvAlike O P P' f args (env_types env) v) :
       TyC env (.ADTType s args)
 /-- `TyC` of each type. -/
 inductive TyCs : Env → List Ty → Prop where
@@ -196,7 +196,7 @@ def Asks : Question → Prop
   | .fails Q env e => Q = P ∧ HoldC O P P' A env e
   | .prop_holds Q env t => Q = P ∧ PropC O P P' A env t
   | .prop_fails Q env t => Q = P ∧ PropC O P P' A env t
-  | .invariant_holds Q f args tenv v => Q = P ∧ InvOk O P P' f args tenv v
+  | .invariant_holds Q f args tenv v => Q = P ∧ InvAlike O P P' f args tenv v
   | .function_has_type Q env f ts t => Q = P ∧ FnC O P P' A env ts t ∧
       TCVA A P (erase (Intended.resolveT (env_types env) (.FunctionType ts t))) f
   | .pi_has_type Q env f ps t => Q = P ∧ PiC O P P' A env ps t ∧

@@ -69,7 +69,7 @@ include hO hTW
 
 /-- The entries of a bag that Inox gives a type of bags of elements of `tcvTy` types are of
 type-checked closures, of positive counts. -/
-theorem tcvb_of_bag {tenv : List TypeBinding} {vars : List Binding} {u : Ty}
+theorem tcvb_of_bagTy {tenv : List TypeBinding} {vars : List Binding} {u : Ty}
     (hu : tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv u)) = true) :
     ∀ {xs : List BagEntry}, openAns O (.bag_has_type (.Program fs cs ss is eqs ft) (.Env tenv vars) xs u) = true →
       TCVBA A (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv u)) xs ∧
@@ -79,7 +79,7 @@ theorem tcvb_of_bag {tenv : List TypeBinding} {vars : List Binding} {u : Ty}
     replace h := open_bag hTW h
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨hk, hx⟩, hr⟩ := h
-    obtain ⟨ih1, ih2⟩ := tcvb_of_bag hu hr
+    obtain ⟨ih1, ih2⟩ := tcvb_of_bagTy hu hr
     refine ⟨.cons (tcv_of_typed hO hTW x tenv u vars hu (open_type hTW hx)) ih1, ?_⟩
     intro y j hm
     rcases List.mem_cons.mp hm with he | hm
@@ -102,7 +102,7 @@ theorem tcb_of_typed [hB : AdmitsBags A O (.Program fs cs ss is eqs ft)] (v : Va
     rename_i base xs
     simp only [Bool.and_eq_true, decide_eq_true_eq, env_types] at h
     obtain ⟨hb, hbag, hd⟩ := h
-    obtain ⟨hx, hpos⟩ := tcvb_of_bag (A := A) hO hTW htcv hbag
+    obtain ⟨hx, hpos⟩ := tcvb_of_bagTy (A := A) hO hTW htcv hbag
     rw [Intended.soundRest_resolve_eq hO.toSoundRest] at hb
     have hb : erase base = erase (Intended.resolveT tenv u) := @of_decide_eq_true _ (Classical.propDecidable _) hb
     have : Asked (A (.BagType (erase (Intended.resolveT tenv u))) (.BagV base xs)) :=

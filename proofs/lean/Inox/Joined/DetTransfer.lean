@@ -91,6 +91,36 @@ theorem Oracle.DetC.transfer {G : Question → Prop} (hG : ∀ r r', S r r' → 
   rw [← hsem q hq _ qa' hres hqa' hag]
   exact hs _ hres hl
 
+include hS hrhs hφ in
+/-- **Determination at a question whose definition reads as that of a determined one.** Where the
+definition of `q'` reads answers that agree through `φ` as that of a question `q` determined `β`
+reads them, `q'` is determined `β`: the questions that `q` reads are moved by `φ` as in
+`Oracle.DetC.transfer`, but `q'` itself needn't be the image of `q`, such as a question about another
+value with the same reads. -/
+theorem Oracle.DetC.transfer_top {G : Question → Prop} (hG : ∀ r r', S r r' → G r → G r')
+    (hsem : ReadsAlike O S φ G G) {q q' : Question} {β : Bool} (h : O.DetC S q β)
+    (htop : ∀ qa qa', Respecting S qa → Respecting S qa' → AgreeVia O S φ G qa qa' →
+      O.rhsWith qa q = O.rhsWith qa' q') :
+    O.DetC S q' β := by
+  obtain ⟨E, hE, hf, hs⟩ := h.unfold
+  refine Oracle.DetC.closed ⟨O.DetC S, fun _ _ h => h,
+    fun r r' γ γ' hr e e' => Oracle.DetC.classFun hS hrhs e hr e', fun qa' hqa' he' => ?_⟩
+  let E' : Question → Bool → Prop := fun r γ => (G r ∨ BothFalse O S φ r) ∧ qa' (φ r) = γ
+  have hf' : ClassFun S E' := fun r r' γ γ' hr ⟨_, e⟩ ⟨_, e'⟩ =>
+    e.symm.trans ((hqa' _ _ (hφ r r' hr)).trans e')
+  obtain ⟨hres, hl, hr⟩ := classAnswers_spec hS hf hf' (fun r r' β γ hrr e ⟨hb, e'⟩ => by
+    rcases hb with hg | ⟨hb1, hb2⟩
+    · have hd := Oracle.DetC.transfer hS hrhs hφ hG hsem (hE r β e) (hG r' r (hS.symm hrr) hg)
+      rw [← e', ← hqa' _ _ (hφ r r' hrr)]
+      exact (he' _ _ hd).symm
+    · rw [Oracle.DetC.classFun hS hrhs (hE r β e) hrr hb1, ← e']
+      exact (he' _ _ hb2).symm)
+  have hag : AgreeVia O S φ G (classAnswers S E E') qa' :=
+    ⟨fun r hg => hr r _ ⟨.inl hg, rfl⟩, fun r hb =>
+      ⟨(hr r _ ⟨.inr hb, rfl⟩).trans (he' _ _ hb.2), he' _ _ hb.2⟩⟩
+  rw [← htop _ qa' hres hqa' hag]
+  exact hs _ hres hl
+
 end
 
 end Inox.Semantics
