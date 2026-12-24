@@ -84,6 +84,12 @@ partial def mentionsSexp (x : Sexp) (e : Sexp) : Bool :=
     | .expr es => es.any (mentionsSexp x)
     | _ => false
 
+/-- The clause of the quantifier of the literal `quantification` where `blocker` holds. A quantifier that
+is asserted has the literal `true`, which the solver simplifies the clause to. -/
+def holdsClause (blocker : Sexp) : Sexp → Sexp
+  | .atom "true" => tt
+  | quantification => mkImplies blocker quantification
+
 /-- The clauses of the rule of kind `kind` on `args`, for the rules that don't instantiate a
 template (see `unrolling.RuleKernel` in Inox). -/
 def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
@@ -105,7 +111,7 @@ def ruleClauses (kind : String) (args : Arguments) : Check (List Sexp) := do
     pure [mkImplies (← args.one "blocker") (mkEq (← args.one "typing") tt)]
   | "Holds" =>
     args.only ["blocker", "quantification"]
-    pure [mkImplies (← args.one "blocker") (← args.one "quantification")]
+    pure [holdsClause (← args.one "blocker") (← args.one "quantification")]
   | "Unreachable" =>
     args.only ["literal", "under"]
     pure [guarded (← args.opt "under") (mkNot (← args.one "literal"))]

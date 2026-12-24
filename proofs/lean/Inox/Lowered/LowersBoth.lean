@@ -12,6 +12,7 @@ public import Inox.Lowered.CheckSound
 public import Inox.Lowered.KnownEval
 public import Inox.Lowered.Lets
 public import Inox.Lowered.Total
+public import Inox.Lowered.FoldSound
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -1447,6 +1448,44 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ihb Bf env env' hΓ hTy fuel hfn v hv
     · cases hv
     · cases hv
+  | iteJunct hf hk hs hs' _ _ ihc iha =>
+    refine ⟨?_, fun hp => by unfold iteFold at hf; split at hf <;> simp [Inox.FMono.propForm] at hf hp⟩
+    replace ihc := ihc.1
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    rw [iteFold_eval hf] at hv
+    split at hv
+    · next b hb =>
+      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hb)
+      rw [vk_bool_eq r1] at e1
+      split at hv
+      · next hbj =>
+        obtain ⟨hka, _, r2, Ne2, Ue2, e2⟩ := iha Bf env env' hΓ hTy fuel hfn _ hv
+        obtain ⟨d, rfl⟩ : ∃ d, v = .BoolV d := by
+          rcases hk with rfl | ⟨hk, -⟩
+          · cases hka; exact ⟨_, rfl⟩
+          · exact boolHead_bool hk hv
+        rw [vk_bool_eq r2 (by rcases hk with rfl | ⟨-, rfl⟩ <;> rfl)] at e2
+        exact ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => by
+            rw [spread_append hs hs']
+            simp [feval_boolA, e1 f (by omega), e2 f (by omega), hbj]⟩
+      · next hbj =>
+        cases hv
+        exact ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf => by
+          rw [spread_append hs hs']
+          simp [feval_boolA, e1 f (by omega), hbj]⟩
+    · cases hv
+    · cases hv
+  | selCtor hs _ ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v (selAt_ok hO hC (envOk_all hΓ).has hs hv)
+  | impTrue ha _ ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v
+      (implies_ok ((trueB_ok hO hC (envOk_all hΓ).has (at_trueB.symm.trans ha)).1 fuel) hv)
   | letSubst hs _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1

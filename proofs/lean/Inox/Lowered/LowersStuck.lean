@@ -31,6 +31,8 @@ def peel : Expr → Expr
 /-- `peel`, at any kind. -/
 def peelK (_ : LK) (e : Expr) : Expr := peel e
 
+theorem peel_junct (j : Bool) (es : List Expr) : peel (junct j es) = junct j es := by cases j <;> rfl
+
 theorem peel_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {e : Expr} (h : fevalA A G O P fuel env (peel e) = .Stuck) : fevalA A G O P fuel env e = .Stuck := by
   cases e with
@@ -1130,6 +1132,36 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     | OutOfFuel =>
       generalize Expr.ADTSelector y f = a at hs ha hst'
       simp [fevalA, ha] at hst'
+  case iteJunct e c a c' a' j ka es fs hf hk hs hs' hc ha ihc iha =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    rw [iteFold_eval hf] at hst
+    simp only [peelK, peel_junct, spread_append hs hs']
+    split at hst
+    · next b hb =>
+      obtain ⟨m0, hm0⟩ := bool_same (okAny hc Bf env env' hΓ hTy fuel hfn)
+        (fun h => st_of (ihc Bf env env' hΓ hTy fuel hfn h)) hb (by simp)
+      split at hst
+      · next hbj =>
+        obtain ⟨m1, hm1⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn hst)
+        exact ⟨max m0 m1, fun f hf => by
+          simp only [hm0 f (by omega), hbj, ite_true, bool_of_stuck (hm1 f (by omega))]⟩
+      · cases hst
+    · next hb =>
+      obtain ⟨m0, hm0⟩ := bool_same (okAny hc Bf env env' hΓ hTy fuel hfn)
+        (fun h => st_of (ihc Bf env env' hΓ hTy fuel hfn h)) hb (by simp)
+      exact ⟨m0, fun f hf => by simp only [hm0 f hf]⟩
+    · cases hst
+  case selCtor c tps as f a e' k hs ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    exact iha Bf env env' hΓ hTy fuel hfn
+      ((selAt_eq hO hC hSP (envOk_all hΓ).has hs fuel).symm.trans hst)
+  case impTrue a b e' m ha hb ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    obtain ⟨h1, -, h3⟩ := trueB_ok (A := A) (G := Gs) (Ps := Ps) hO hC (envOk_all hΓ).has (at_trueB.symm.trans ha)
+    refine ihb Bf env env' hΓ hTy fuel hfn (implies_stuck (h1 fuel) (h3 hSP fuel) (fun v hv => ?_) hst)
+    have hk := ((both n hb).1 Bf env env' hΓ hTy fuel hfn v hv).1
+    cases hk
+    exact ⟨_, rfl⟩
   case letSubst x a b b' e' k m hs hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn hst
     simp only [fevalA] at hst
