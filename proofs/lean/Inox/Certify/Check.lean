@@ -182,12 +182,21 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact ⟨rfl, rfl⟩
     · exact markRound_fields R L n _
 
+/-- `r` with all of its functions marked as never getting stuck, as `markSafe` starts. -/
+def markAll (r : TermSteps) : TermSteps :=
+  { r with equations := r.equations.map fun e => { e with safe := true }
+           safe := (freeSigs r).map (·.name) }
+
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
 that the link lowers from the input. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
-  let equations := r.equations.map fun e => { e with safe := true }
-  let safe := (freeSigs r).map (·.name)
-  markRound R L (equations.length + safe.length + 1) { r with equations, safe }
+  markRound R L ((markAll r).equations.length + (markAll r).safe.length + 1) (markAll r)
+
+/-- Whether the steps `r` may be of the fragment, once the functions that never get stuck are
+marked (`markSafe`): with all of them marked (`markAll`). It only sets aside, before the input is
+read, the steps that no marks bring into the fragment: the proofs use nothing of it but that the
+steps trust nothing, and `linkedCheck` decides the fragment again with the marks that hold. -/
+def sourceGate (r : TermSteps) : Bool := sourceCheck (markAll r)
 
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
@@ -265,7 +274,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
 input linked with the query, and those of its bags. -/
 def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
-  if !(r.trusted.isEmpty && sourceCheck r) then none else
+  if !(r.trusted.isEmpty && sourceGate r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>

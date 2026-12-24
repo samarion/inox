@@ -45,7 +45,7 @@ def readingOf (t : Unit → Except String TermSteps) : Reading :=
   let s : Thunk (Except String TermSteps) := Thunk.mk t
   { steps := s
     ok := Thunk.mk fun _ => match s.get with
-      | .ok r => sourceCheck r
+      | .ok r => sourceGate r
       | .error _ => false }
 
 /-- The readings of the script with the hints `tups` and `h`: as they are (`base`), with the
@@ -79,7 +79,7 @@ def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok
   | .error _ => none
 
 theorem termsWhyC_eq (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) :
-    termsWhyC certificate checked r (sourceCheck r) = termsWhy certificate checked r := by
+    termsWhyC certificate checked r (sourceGate r) = termsWhy certificate checked r := by
   simp only [termsWhyC, termsWhy]
   rfl
 
