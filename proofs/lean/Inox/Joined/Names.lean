@@ -1095,7 +1095,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- the functions of the query that these calls are matched with, of the instances that nothing above
   -- gives: a function may build the only values of an instance
   let μ0 := μ0 ++ ((N.funs.eraseDups.flatMap fun (f, g) =>
-    match lookup_fun R.funs f, (sigsR r).find? (·.name == g) with
+    match lookup_fun R.funs f, sigs.find? (·.name == g) with
     | .Ok (.FunDef _ tparams _ Ts T _), some s =>
       let θ := ((N.finsts.find? fun (f0, _, g0) => f0 == f && g0 == g).map (·.2.1)).getD []
       if tparams.length == θ.length && (θ.isEmpty || argTys θ) then
@@ -1206,7 +1206,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let inColls := (Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map (inColl · T')).getD []
     | none => []) ++ (N.apps.eraseDups.flatMap fun (x, g) =>
-      match R.vars.lookup x, (freeSigs r).find? (·.name == g) with
+      match R.vars.lookup x, free.find? (·.name == g) with
       | some (.FunctionType Ts U), some s =>
         ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') => inColl T T'
       | _, _ => []) ++
@@ -1227,7 +1227,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       | .ADTType _ tps => tysEqB (erase_all tps) tps
       | _ => false)) (plain.length + 1) plain
   let appArgs := N.apps.eraseDups.flatMap fun (x, g) =>
-    match R.vars.lookup x, (freeSigs r).find? (·.name == g) with
+    match R.vars.lookup x, free.find? (·.name == g) with
     | some (.FunctionType Ts _), some s =>
       (Ts.zip ((s.params.map Prod.snd).drop 1)).flatMap fun (T, T') => dataPairs 100 T T'
     | _, _ => []
@@ -4070,6 +4070,38 @@ theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id
     (h : resOk D M τ τs ds fo U T' = true) : baseTy U = U := by
   cases U <;> simp_all [resOk, baseTy]
 
+/-- What the checks of a link read of the certificate again and again, read once: the datatypes of the
+certificate (`dataOf`), the signatures of the functions that no equation defines (`freeSigs`), those
+of all its functions (`sigsR`), and the datatypes whose values are compared by their terms
+(`foDatas`). Each is computed where it is first read (`stepsOnce`); the variants of the checks that
+take it compute what the checks do. -/
+structure StepsOnce where
+  dataT : Thunk (List Data)
+  freeT : Thunk (List Sig)
+  sigsT : Thunk (List Sig)
+  foT : Thunk (List Id)
+
+/-- The datatypes of `StepsOnce`. -/
+@[inline] def StepsOnce.data (O : StepsOnce) : List Data := O.dataT.get
+/-- The signatures of the functions that no equation defines, of `StepsOnce`. -/
+@[inline] def StepsOnce.free (O : StepsOnce) : List Sig := O.freeT.get
+/-- The signatures of `StepsOnce`. -/
+@[inline] def StepsOnce.sigs (O : StepsOnce) : List Sig := O.sigsT.get
+/-- The datatypes whose values are compared by their terms, of `StepsOnce`. -/
+@[inline] def StepsOnce.fo (O : StepsOnce) : List Id := O.foT.get
+
+/-- The lists of `StepsOnce` of the certificate `r`, each computed once, where it is first read. -/
+def stepsOnce (r : TermSteps) : StepsOnce :=
+  let D : Thunk (List Data) := .mk fun _ => dataOf r
+  let FS : Thunk (List Sig) := .mk fun _ => freeSigs r
+  { dataT := D, freeT := FS, sigsT := .mk fun _ => sigsOf r.equations ++ FS.get,
+    foT := .mk fun _ => foDatas D.get }
+
+@[simp] theorem stepsOnce_data (r : TermSteps) : (stepsOnce r).data = dataOf r := rfl
+@[simp] theorem stepsOnce_free (r : TermSteps) : (stepsOnce r).free = freeSigs r := rfl
+@[simp] theorem stepsOnce_sigs (r : TermSteps) : (stepsOnce r).sigs = sigsR r := rfl
+@[simp] theorem stepsOnce_fo (r : TermSteps) : (stepsOnce r).fo = foDatas (dataOf r) := rfl
+
 /-- The results of the type `U` of the function values that the function `g` applies are values of the
 type `T'` of Logos: they are lowered as `resOk` says, or, where `Link.resCode` gives a function that
 applies them, they are function values whose codes that function applies. -/
@@ -4078,6 +4110,20 @@ def Link.resTo (L : Link) (R : InputRead) (r : TermSteps) (g : Id) (U T' : Ty) :
   | none => resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U T'
   | some g0 => (T' matches .IntegerType) && (U matches .FunctionType _ _) &&
     (fnRes L.fg U).isNone && (L.appTy R g0).any (tyEq 100 U)
+
+/-- `Link.resTo`, which reads the lists of `StepsOnce` from `O`. -/
+def Link.resToO (O : StepsOnce) (L : Link) (R : InputRead) (g : Id) (U T' : Ty) : Bool :=
+  match L.resCode g with
+  | none => resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U T'
+  | some g0 => (T' matches .IntegerType) && (U matches .FunctionType _ _) &&
+    (fnRes L.fg U).isNone && (L.appTy R g0).any (tyEq 100 U)
+
+/-- `Link.resTo`, which reads the lists of `StepsOnce` once. -/
+def Link.resToOnce (L : Link) (R : InputRead) (r : TermSteps) (g : Id) (U T' : Ty) : Bool :=
+  Link.resToO (stepsOnce r) L R g U T'
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.resTo_eq_once : @Link.resTo = @Link.resToOnce := rfl
 
 theorem resTo_spec {L : Link} {R : InputRead} {r : TermSteps} {g : Id} {U T' : Ty}
     (h : L.resTo R r g U T' = true) :
@@ -4130,6 +4176,35 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
           resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U)
     | _ => false
   | _, _ => false
+
+/-- `appCheck`, which reads the lists of `StepsOnce` from `O`. -/
+def appCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  match L.xTy R x, L.appTy R g with
+  | some T, some T' => isFunArrow T && tyEq 100 T T' &&
+    (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) &&
+    match T with
+    | .FunctionType Ts U =>
+      let S := L.plainSorts R
+      let SD := O.fo
+      S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      SD.all (foData O.data SD) &&
+      ((O.free.any fun s => s.name == g &&
+        L.resToO O R g U s.ret &&
+        (match s.params.map Prod.snd with
+          | .IntegerType :: Ts' => Ts'.all (qArg SD)
+          | _ => false)) ||
+        O.free.all (·.name != g) && (L.resCode g).isNone &&
+          resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U U)
+    | _ => false
+  | _, _ => false
+
+/-- `appCheck`, which reads the lists of `StepsOnce` once. -/
+def appCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  appCheckO (stepsOnce r) R r L x g
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem appCheck_eq_once : @appCheck = @appCheckOnce := rfl
 
 /-- Whether `a` and `b` are different types (`tyNeq_ne`). -/
 def tyNeq (a b : Ty) : Bool := (tyFullEqFuel (tyDepth a + 1) a b) == some false
@@ -4300,6 +4375,32 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     | _ => false
   | _, _ => false
 
+/-- `appCheckT`, which reads the lists of `StepsOnce` from `O`. -/
+def appCheckTO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  match L.xTy R x, L.appTy R g with
+  | some T, some T' => isFunArrow T && tyEq 100 T T' &&
+    (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) &&
+    match T with
+    | .FunctionType Ts U =>
+      let S := L.plainSorts R
+      let SD := O.fo
+      S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      SD.all (foData O.data SD) &&
+      O.sigs.all (·.name != g) && (L.resCode g).isNone &&
+      L.fnT.lookup g == some Ts.length &&
+      ((fnRes L.fg U).isSome || (resTys O.data L.μ L.τs U ++ O.free.map (·.ret)).any
+        (resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U))
+    | _ => false
+  | _, _ => false
+
+/-- `appCheckT`, which reads the lists of `StepsOnce` once. -/
+def appCheckTOnce (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  appCheckTO (stepsOnce r) R r L x g
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem appCheckT_eq_once : @appCheckT = @appCheckTOnce := rfl
+
 /-- The graph `g` of `Link.na` applies the function values of the variable `x` of the input: it is
 of the type of `x`, and no function of the query, of its equations or of `φ`. -/
 def appCheckN (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
@@ -4308,6 +4409,20 @@ def appCheckN (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && (L.resCode g).isNone
   | _, _ => false
 
+/-- `appCheckN`, which reads the lists of `StepsOnce` from `O`. -/
+def appCheckNO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  match L.xTy R x, L.appTy R g with
+  | some T, some T' => isFunArrow T && tyEq 100 T T' && O.sigs.all (·.name != g) &&
+    (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && (L.resCode g).isNone
+  | _, _ => false
+
+/-- `appCheckN`, which reads the lists of `StepsOnce` once. -/
+def appCheckNOnce (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  appCheckNO (stepsOnce r) R r L x g
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem appCheckN_eq_once : @appCheckN = @appCheckNOnce := rfl
+
 /-- `appCheckN` where `na` has `g`, `appCheckT` where `fnT` has it, or `appCheck`. Next to quotients,
 `appCheckN` is enough: the graph of the query answers the dispatchers there (`QuotBase.disp`), at
 arguments of the kinds that `dispatchOk` checks, and not by the codes of `ArgsL`. -/
@@ -4315,6 +4430,19 @@ def appCheckL (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   if L.na.contains g then appCheckN R r L x g else
   if (L.fnT.lookup g).isSome then appCheckT R r L x g else
     appCheck R r L x g || L.quots.isSome && appCheckN R r L x g
+
+/-- `appCheckL`, which reads the lists of `StepsOnce` from `O`. -/
+def appCheckLO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  if L.na.contains g then appCheckNO O R r L x g else
+  if (L.fnT.lookup g).isSome then appCheckTO O R r L x g else
+    appCheckO O R r L x g || L.quots.isSome && appCheckNO O R r L x g
+
+/-- `appCheckL`, which reads the lists of `StepsOnce` once. -/
+def appCheckLOnce (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  appCheckLO (stepsOnce r) R r L x g
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem appCheckL_eq_once : @appCheckL = @appCheckLOnce := rfl
 
 /-- The applications of the results of the applications of the curried function value `x` call
 the function `g` of Logos: the results are of the type of function values of `g`, and `g` is
@@ -4338,6 +4466,31 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       | .IntegerType :: Ts' => Ts'.all (qArg SD)
       | _ => false
   | _, _ => false
+
+/-- `rappCheck`, which reads the lists of `StepsOnce` from `O`. -/
+def rappCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  match L.xTy R x, L.appTy R g with
+  | some (.FunctionType _ (.FunctionType Ts U)), some T' =>
+    !L.na.contains g && (fnRes L.fg (.FunctionType Ts U)).isNone &&
+    Ts.all (fun T => L.argC R T || fnArg (L.cg R) T) &&
+    tyEq 100 (.FunctionType Ts U) T' &&
+    (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&
+    let S := L.plainSorts R
+    let SD := O.fo
+    S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+    SD.all (foData O.data SD) &&
+    O.free.any fun s => s.name == g && L.resToO O R g U s.ret &&
+      match s.params.map Prod.snd with
+      | .IntegerType :: Ts' => Ts'.all (qArg SD)
+      | _ => false
+  | _, _ => false
+
+/-- `rappCheck`, which reads the lists of `StepsOnce` once. -/
+def rappCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
+  rappCheckO (stepsOnce r) R r L x g
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem rappCheck_eq_once : @rappCheck = @rappCheckOnce := rfl
 
 /-- The projection on the last argument is a value of the type `T` (`has_type_projV`): `T` is
 `(A, B, C) → C`, without refinements, of types whose values are those of type-checked closures. -/

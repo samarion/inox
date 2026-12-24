@@ -188,6 +188,17 @@ def lamEqs (r : TermSteps) : List Equation :=
   r.lambdas.map fun e => { e with locals :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }
 
+/-- `lamEqs`, which reads the variables of the query once for all lambdas, with the signatures of
+`O`. -/
+def lamEqsO (O : StepsOnce) (r : TermSteps) : List Equation :=
+  let xs := (varsOf r.tuples (fnVars r.tuples r.fns) O.sigs r.query).map Prod.fst
+  r.lambdas.map fun e => { e with locals := xs }
+
+/-- `lamEqs`, which reads the variables of the query once for all lambdas. -/
+def lamEqsOnce (r : TermSteps) : List Equation := lamEqsO (stepsOnce r) r
+
+@[csimp] theorem lamEqs_eq_once : @lamEqs = @lamEqsOnce := rfl
+
 /-- The functions that lift the lambdas of the bodies of the lambdas `lams` of the constraints,
 which constants of the query name: the calls of the equations of these constants. They capture the
 variables of the input, which `L` matches with those of the query, and the parameters of the
