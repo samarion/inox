@@ -102,7 +102,7 @@ def inputSolutionWhyW [_inst : ByResults] (certificate : Logos.Sexp) (acc : Exce
     Option String :=
   match acc with
   | .ok (checked, ss) =>
-    ss.findSome? (hintedWhyS certificate checked) <|>
+    quotientWhy certificate checked <|> ss.findSome? (hintedWhyS certificate checked) <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 

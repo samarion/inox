@@ -329,7 +329,7 @@ theorem cloSorts_link {R : InputRead} {r : TermSteps} {L : Link} (hlink : linkCh
   have hlink := linkCheckAt_accepted hlink
   have key : ∀ {L' : Link}, linkCheckAt R r L' = true → L'.CloSorts R (L'.cloSorts R) := by
     intro L hlink
-    unfold linkCheckAt linkCheckWith qArms at hlink
+    unfold linkCheckAt linkCheckWith linkCheckOn qArms at hlink
     simp only [Bool.and_eq_true, List.all_eq_true] at hlink
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hψ⟩, -⟩, -⟩, -⟩,
       -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink

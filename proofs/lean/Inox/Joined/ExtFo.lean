@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.ExtTy
 public import Inox.Joined.ExtTypes
+public import Inox.Joined.KnownPartial
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -35,11 +36,10 @@ include hO hTW
 environment. -/
 theorem has_type_told {T : Ty} (hT : Told P T) (E : List Binding) (v : Value) :
     O.has_type P (.Env [] E) v T = true ↔ TCV O P T v := by
-  rcases toldTy_cases hT with h | ⟨hP, h⟩ | ⟨h, -⟩
+  rcases toldTy_cases hT with h | ⟨hP, h⟩
   · exact (has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) h).trans
       ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (sh_fo h), tcv_valTy⟩
-  · exact has_type_kn hO hTW (partFns_iff.1 hP) T h E v
-  · cases h
+  · exact has_type_knR hO hTW (partFns_iff.1 (hP.resolve_right (by simp))) T h E v
 
 theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List Binding)
     (xs : List Value) : O.have_types P (.Env [] E) xs Ts = true ↔ TCVL O P Ts xs := by
@@ -90,7 +90,7 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
     (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := by
   by_cases on : ByResults.on
   · refine hR on T ?_ E v
-    rcases toldTy_cases hT with h | ⟨-, h⟩ | ⟨-, h⟩ <;> simp [toldTy, h]
+    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h]
   · refine (has_type_told hO hTW (by simpa only [Told, ToldR, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 

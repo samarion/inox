@@ -892,7 +892,7 @@ theorem lookup_append_notMem {x : Id} : ∀ {ids : List Id} {vs : List Value} {b
 
 /-- The instances of the body of a quantifier that can't get stuck where the facts `Φ` hold
 (`safeP`) don't, in an environment where they do. -/
-theorem nsAt_of_facts (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem nsAt_of_facts [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ m, CallTy G O P D S m) {Γ ps : List (Id × Ty)} {b : Expr} {T : Ty}
     (hb : HasTy D S (ps ++ Γ) b T) {Φ : List (Expr × Bool)}
     (hs : safeP D S (factsUnder (ps.map Prod.fst) Φ) (ps ++ Γ) b = true)
@@ -1374,7 +1374,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {n : Int} {QF : List Expr}
 
 /-- The agreement of an assumption of the query: where it holds, its term is true, in the
 models where the calls agree with every fuel. -/
-theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem ev_formula [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
     (hR : qNoReal (tr D S Γ p) = true)
@@ -1447,7 +1447,7 @@ theorem qAssumed_of (h : Assumed G O P D S n Γ e) : QAssumed G O P D S QF n Γ 
 
 /-- The term of an expression of the query is that of a value of its expression of the fragment,
 where it has one. -/
-theorem q_agrees (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem q_agrees [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e')
     {env : Env} (hE : EnvTy D Γ env) {b : Bool} (hb : feval_bool G O P n env e = .Ok b)
     {M : SmtModel}
@@ -1463,7 +1463,7 @@ variable {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
   {K : List (SmtTerm × Bool)} (hK : KSound M K) {φ : SmtTerm}
 include hE hw hc hV hK
 
-theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem q_assumed_and [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S QF n Γ q.1) →
@@ -1485,7 +1485,7 @@ theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD :
       exact q_assumed_and hO hty hS hPD hct es es' v (by simpa using hl)
         (fun q hq' => hq q (by simp [hq'])) (fun q hq' => ih q (by simp [hq'])) h hr
 
-theorem q_assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem q_assumed_or [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S QF n Γ q.1) →
@@ -1513,7 +1513,7 @@ end Lists
 has a value, in the models where the calls and the variables agree: those of its expressions of
 the fragment (`holds_of_assumesW`), and its assumptions, which are true there, by the agreement of
 their quantifiers. -/
-theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr}
     (h : QTy D S Γ e e') (hQF : ∀ p ∈ qForalls e, p ∈ QF) : QAssumed G O P D S QF n Γ e := by
   induction h with

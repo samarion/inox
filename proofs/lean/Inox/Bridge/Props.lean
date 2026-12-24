@@ -192,7 +192,7 @@ variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P
   (hV : VarsOk D Γ env M)
 include hO hty hS hPD hct hE hw hc hV
 
-theorem bool_sound {e : Expr} (ht : HasTy D S Γ e .BooleanType) {b : Bool}
+theorem bool_sound [G.Reads] {e : Expr} (ht : HasTy D S Γ e .BooleanType) {b : Bool}
     (h : feval G O P n env e = .Ok (.BoolV b)) :
     __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
   (ev hO hty hS hPD hct ht env _ hE h).2 M hw hc hV
@@ -201,7 +201,7 @@ theorem bool_is {e : Expr} (ht : HasTy D S Γ e .BooleanType) :
     ∃ b, __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
   Inox.Extend.eval_bool hty hw (tr_typeof hS ht)
 
-theorem fnEq_sound {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
+theorem fnEq_sound [G.Reads] {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
     (hT : arrowTyB (tyE D S Γ a) = true) {x y : Value} (ha : feval G O P n env a = .Ok x)
     (hb : feval G O P n env b = .Ok y) :
     __smtx_model_eval M (tr D S Γ (.Equals a b)) = .Boolean (decide (trV D x = trV D y)) := by
@@ -217,7 +217,7 @@ theorem fnEq_sound {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
     rfl
 
 /-- The term of the failure of an application is whether the application has no value. -/
-theorem fails_sound {f : Id} {args : List Expr} (ht : HasTy D S Γ (.FunctionInvocation f [] args) .BooleanType)
+theorem fails_sound [G.Reads] {f : Id} {args : List Expr} (ht : HasTy D S Γ (.FunctionInvocation f [] args) .BooleanType)
     {s : Sig} {v : Value} {vs : List Value} (hs : findSig S f = some s) (hf : s.fail = true)
     (ha : feval_list G O P n env args = .Ok (v :: vs)) :
     __smtx_model_eval M (tr D S Γ (.FunctionInvocation f [] args)) =
@@ -236,7 +236,7 @@ theorem fails_sound {f : Id} {args : List Expr} (ht : HasTy D S Γ (.FunctionInv
   | _ => cases he
 
 mutual
-theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
+theorem qh_sound [G.Reads] : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean true
   | _, .fnEq hT ha hb h, ht => by rw [fnEq_sound hO hty hS hPD hct hE hw hc hV ht hT ha hb]; simp [h]
   | _, .not h, ht => by
@@ -310,7 +310,7 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
   | _, .fails hs hf ha h, ht => by
     rw [fails_sound hO hty hS hPD hct hE hw hc hV ht hs hf ha]; simp [h]
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
-theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
+theorem qf_sound [G.Reads] : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean false
   | _, .fnEq hT ha hb h, ht => by rw [fnEq_sound hO hty hS hPD hct hE hw hc hV ht hT ha hb]; simp [h]
   | _, .not h, ht => by

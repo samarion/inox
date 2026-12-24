@@ -914,7 +914,7 @@ theorem tuple_val {env : Env} {es : List Expr} {n : Int} {vs : List Value}
 
 include hO hsim in
 /-- **An operation that `opB` accepts has a value wherever what it is lowered to does.** -/
-theorem opB_sound {Γ : Id → Option (Expr × LK)}
+theorem opB_sound [Gs.Reads] {Γ : Id → Option (Expr × LK)}
     {re : (Id → Option (Expr × LK)) → Expr → Expr → Bool} {e e' : Expr}
     (h : opB Ps S Γ re e e' = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
@@ -998,7 +998,7 @@ variable (hO : O.Sound) (hsim : OpSim noGraph G O P R.program S C Cd CT)
 
 include hO hsim hKd hF' hA in
 /-- **An expression that `reflIn` accepts has a value wherever the one it is lowered to does.** -/
-theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = true) :
+theorem reflIn_sound {T : FunInsts} [G.Unfolds] (hT : ∀ p ∈ T, funReflB T R S F' p = true) :
     ∀ (N : Nat) (m : Int), m.toNat ≤ N → ∀ {S' : LSig}, (∃ Θ, S' = S.at Θ) → ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
     reflIn T R S' F' n Γ e e' = true → ∀ {B : Int} {env env' : Env},
     EnvOk G O P S'.cmap C S'.kinds Cd B Γ env env' CT → TyOk O S'.tenv env →
@@ -1481,7 +1481,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = tru
 
 include hO hsim hKd hF' hA in
 /-- **An expression that `reflB` accepts has a value wherever the one it is lowered to does.** -/
-theorem reflB_sound (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr}
+theorem reflB_sound [G.Unfolds] (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (h : reflB R S F' n Γ e e' = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
     (hv : HasVal G O P env' e') : HasVal noGraph O R.program env e :=

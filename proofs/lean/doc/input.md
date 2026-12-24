@@ -922,6 +922,10 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   types (`var_typing_holds`, `typing_holds`), with enough fuel. The parameter of
   an invariant is of the kind of the values of its datatype, so that its body
   reads their fields.
+- An invariant that is a proposition, such as one with a quantifier, may have no
+  equation in the query. Its free predicate is then read as the typing of its
+  datatype (`Link.tys`), which is true of the values of the datatype. Only the
+  invariants with Boolean results are evaluated (`boolSorts`).
 - The query may assume what a constraint of the input, after its steps, is
   lowered to, as that holds where the constraints do.
 
@@ -1264,6 +1268,32 @@ the results as they apply any function value, where the types of the query are
 those of the graphs down the chain of results (`Link.resFits`). The parameters
 of these types may be function values too, of types whose own parameters are,
 to any depth (`fnParts1`, `gtCheck`).
+
+**Arguments of the same SMT value.** Two values of Inox may be one SMT value, such as sets that list
+their elements in different orders. The call of a function at one of them has a value where the call at
+the other does, if the graph answers the function at every value, or if its body only uses operations and
+calls of such functions (`respFns_ok`, [`Joined/SameCalls.lean`](../Inox/Joined/SameCalls.lean)). The
+functions that apply function values are among them: the graph of the link has a value at some arguments
+where it has one at arguments of the same normal forms (`appGraph_same`,
+[`Joined/Applications/SameResults.lean`](../Inox/Joined/Applications/SameResults.lean)).
+
+**Quantifiers over datatypes that hold function values or floating-point numbers.** A quantifier may
+range over boxes and maps of function values, floating-point numbers and rounding modes. The query guards
+its body with the typing symbols of the parameters
+([`Joined/ForallTyped.lean`](../Inox/Joined/ForallTyped.lean)), which hold of the codes and bits that a
+value of the input is lowered to only. A counterexample of such a quantifier has these typings and is
+the lowering of a value of the input, whose fields of function values apply their codes through the graph
+of their type. Where the field is of a type parameter that the quantifier takes at a type of functions,
+the graph is that of this type.
+
+**Types that mention variables of the input.** The refinements of a type may mention variables, as in
+`(! Int :var r :restrict (> r x))` for a variable `x`. The typing symbol of such a type means the type at
+the values that the solution gives these variables (`DepGraph`,
+[`Joined/Applications/TypingSymbols.lean`](../Inox/Joined/Applications/TypingSymbols.lean)). A term whose
+type mentions variables that have no term in the query is known to be of the type without its
+refinements (`openRefs_hold`, `bareRefs_hold`). The applications of a function value of a dependent type
+are known to be of the typing symbol of its result (`varCalls_ok`,
+[`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)).
 
 **Typings that the query may assume of applications.** Where the value of a term of function values
 is of its type, the value of each of its applications to arguments of the types of its parameters is

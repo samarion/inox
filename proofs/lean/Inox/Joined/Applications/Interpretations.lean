@@ -36,6 +36,7 @@ public import Inox.Joined.LamRen
 public import Inox.Joined.PathTy
 public import Inox.Joined.Parts
 public import Inox.Joined.InBs
+public import Inox.Joined.WitsAt
 public import Inox.Joined.InstTyping
 public import Inox.Joined.LetVals
 public import Inox.Joined.ScopedTyping
@@ -327,7 +328,7 @@ theorem typedAsm_interps (R : InputRead) (is : List Interpretation) (L : Link) (
   funext a
   unfold typedAsm
   simp only [unfTypingOk_interps, pathTypedAsm_interps, witTypedAsm_interps, depTypedAsm_interps]
-  unfold fnTypedAsm setTypingAsm refTypingAt
+  unfold fnTypedAsm refTypedAsm setTypingAsm refTypingAt
   rfl
 
 theorem typedAsmsOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
@@ -358,8 +359,8 @@ theorem guardElem_interps (R : InputRead) (is : List Interpretation) (r : TermSt
     L.guardElem { R with interps := is } r = L.guardElem R r := rfl
 
 theorem lowerConsWBy_interps (R : InputRead) (is : List Interpretation) (L : Link)
-    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
-    lowerConsWBy rfm { R with interps := is } L = lowerConsWBy rfm R L := by
+    (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rft rfm { R with interps := is } L = lowerConsWBy rft rfm R L := by
   funext M gs cs q'
   unfold lowerConsWBy
   simp only [sig_interps, ctx_interps]
@@ -480,7 +481,7 @@ theorem typFnsCheck_interps (R : InputRead) (is : List Interpretation) (r : Term
 
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
-  unfold linkCheckAt linkCheckWith qArms
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, keptPairs_interps, lp_interps,
     fb_interps, finals_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps, droppedOk_interps,
@@ -520,9 +521,19 @@ theorem witCOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     witCOk { R with interps := is } r L = witCOk R r L :=
   rfl
 
-theorem witFlag_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    witFlag { R with interps := is } r L = witFlag R r L := by
-  simp only [witFlag, witsAt, withRefs_interps, witFOk_interps, witCOk_interps]
+theorem witOkF_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    witOkF { R with interps := is } r L = witOkF R r L := by
+  funext w
+  simp only [witOkF, witOkAt, withRefs_interps, witFOk_interps, witCOk_interps]
+
+theorem witOkT_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    witOkT { R with interps := is } r L = witOkT R r L := by
+  funext w
+  simp only [witOkT, witOkTAt, withRefs_interps, witFOk_interps, witCOk_interps]
+
+theorem witClausesW_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    witClausesW { R with interps := is } r L = witClausesW R r L := by
+  simp only [witClausesW, witOkF_interps, witOkT_interps]
 
 theorem fnTCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     fnTCheck { R with interps := is } r L = fnTCheck R r L := by

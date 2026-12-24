@@ -499,20 +499,25 @@ def lowerInv (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Option 
     (Γ : Id → Option (Expr × LK)) (c c' : Id) (tps : List Ty) (es : List Expr) :
     Option (Expr × LK) :=
   match S.kindsAt c tps, S.invs c with
-  | some (s, ks), some (p, fields, B) => do
-    let es' ← argsAt (rec Γ) es ks
-    let xs := offVars es' ks.length
-    let I ← instInv c p fields (xs.map .Variable) 1000 B
-    let J ← atK (rec (varsCtx xs ks) I) .prim
-    pure (lets xs es' (.Assume J (.ADT c' [] (xs.map .Variable))), .data s)
+  | some (s, ks), some (p, fields, B) => if S.plainFields fields then do
+      let es' ← argsAt (rec Γ) es ks
+      let xs := offVars es' ks.length
+      let I ← instInv c p fields (xs.map .Variable) 1000 B
+      let J ← atK (rec (varsCtx xs ks) I) .prim
+      pure (lets xs es' (.Assume J (.ADT c' [] (xs.map .Variable))), .data s)
+    else none
   | _, _ => none
 
-/-- The selection of the component `i` of a lowered tuple. -/
-def selectAt (ra : Option (Expr × LK)) (i : Int) : Option (Expr × LK) :=
+/-- The selection of the component `i` of a lowered tuple: of a tuple of Logos, or of a construction
+of the constructor `c` of its components (`tupd`), the selection of the field of `c` at its position. -/
+def selectAt (S : LSig) (ra : Option (Expr × LK)) (i : Int) : Option (Expr × LK) :=
   match ra with
   | some (a', .tuple ks) => match nthK ks i with
     | some k => some (.TupleSelect a' i, k)
     | none => none
+  | some (a', .tupd c ks) => match S.tctors c, nthK ks i with
+    | some fs, some k => (nthI fs i).map fun f' => (.ADTSelector a' f', k)
+    | _, _ => none
   | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
 
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
@@ -792,7 +797,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
         | _ => none
   | .ADT c tps es => match S.absAt c tps with
     | some (g, s, k) => if S.isPartial && (S.invs c).isSome then none else match es with
-      | [a] => un1 (rec Γ a) k (fun a' => .FunctionInvocation g [] [a']) (.data s)
+      | [a] => match S.ctors c (erase_all (tps.map (tyAt S.tenv))) with
+        | some c' =>
+          un1 (rec Γ a) k (fun a' => .FunctionInvocation g [] [.ADT c' [] [a']]) (.data s)
+        | none => none
       | _ => none
     | none => match S.ctorAt c tps with
     | some c' => if S.isPartial && (S.invs c).isSome then lowerInv S rec Γ c c' tps es else
@@ -813,7 +821,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | none => match S.ctors1 c with
       | some c' => un1 (rec Γ a) .any (fun a' => .IsConstructor a' c') .prim
       | none => none
-  | .ADTSelector a f => if S.quotf f then none else
+  | .ADTSelector a f => if S.quotf f then
+      (S.instsOf Γ a f).findSome? fun s => match S.selReads f s with
+        | some (f', k) => un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') k
+        | none => none
+    else
     match (S.instsAt (rec Γ a) f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
       | some f', some kf =>
         un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') kf
@@ -828,10 +840,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .TupleSelect (.Tuple es) i => match nthE es i with
     | some ei =>
       if S.isPartial && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then
-        selectAt (rec Γ (.Tuple es)) i
+        selectAt S (rec Γ (.Tuple es)) i
       else rec Γ ei
     | none => none
-  | .TupleSelect a i => selectAt (rec Γ a) i
+  | .TupleSelect a i => selectAt S (rec Γ a) i
   | .FiniteSet es T =>
     let mkSet (ek : LK) : Option (Expr × LK) :=
       if S.insOk ek then do

@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
+public import Inox.SubtermsOnce
 public import Inox.Rules.Typed
 public import Inox.Rules.CycleBlock
 public import Inox.Rules.Complete
@@ -70,7 +72,15 @@ open Inox.Semantics
 section Helpers
 
 /-- The subterms of `t` that are not under a binder (deduplicated). -/
-def subtermsSmt (t : SmtTerm) : List SmtTerm := (subterms t).eraseDups
+def subtermsSmt (t : SmtTerm) : List SmtTerm := (subterms t).uniqT
+
+/-- The different subterms of the terms `ts`. -/
+@[reducible] def subtermsAll (ts : List SmtTerm) : List SmtTerm := (ts.flatMap subtermsSmt).eraseDups
+
+@[csimp] theorem subtermsAll_eq : @subtermsAll = @Inox.Fresh.subtermsOf := by
+  funext ts
+  rw [← Inox.Fresh.distinctSubterms_eq]
+  exact Inox.Fresh.eraseDups_flatMap_subterms ts
 
 /-- Whether an `SmtTerm` is an application spine headed by a `UConst`. -/
 def isConstSpine (t : SmtTerm) : Bool :=
@@ -80,11 +90,25 @@ def isConstSpine (t : SmtTerm) : Bool :=
 
 /-- All `UConst`-headed application spines occurring in `ts`. -/
 def callsInTerms (ts : List SmtTerm) : List SmtTerm :=
-  ((ts.flatMap subtermsSmt).filter isConstSpine).eraseDups
+  ((ts.flatMap subtermsSmt).filter isConstSpine).uniqT
 
 /-- All subterms occurring in the literal list `K`. -/
 def termsInK (K : List (SmtTerm × Bool)) : List SmtTerm :=
-  (K.flatMap fun q => subtermsSmt q.1).eraseDups
+  (K.flatMap fun q => subtermsSmt q.1).uniqT
+
+/-- `callsInTerms`, which goes through each subterm once. -/
+def callsInTermsOnce (ts : List SmtTerm) : List SmtTerm := (subtermsAll ts).filter isConstSpine
+
+@[csimp] theorem callsInTerms_eq_once : @callsInTerms = @callsInTermsOnce := by
+  funext ts
+  exact Inox.Fresh.eraseDups_filter _ _
+
+/-- `termsInK`, which goes through each subterm once. -/
+def termsInKOnce (K : List (SmtTerm × Bool)) : List SmtTerm := subtermsAll (K.map Prod.fst)
+
+@[csimp] theorem termsInK_eq_once : @termsInK = @termsInKOnce := by
+  funext K
+  simp only [termsInK, termsInKOnce, subtermsAll, List.flatMap_map]
 
 /-- Guard-closure matching `Paths.under` starting from an arbitrary literal list `K`. -/
 def closeUnder (p : Paths) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
@@ -421,7 +445,7 @@ private theorem map_eval_eq_of_callEqAlts (hty : LogosTyping) {M : SmtModel} (hw
       simp only [List.map_cons, List.cons.injEq] at h ⊢
       exact ⟨huEq.trans h.1, map_eval_eq_of_callEqAlts hty hwf hK hxs h.2⟩
 
-theorem called_of_reachedByEq {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem called_of_reachedByEq {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
@@ -442,10 +466,10 @@ theorem called_of_reachedByEq {G : Graph} {O : Oracle} {P : Program} {D : List D
   refine ⟨s, hs, smtArgs c, vs, ?_, map_eval_eq_of_callEqAlts hty hM.wf hK hargs' hus, hvs, hn⟩
   rw [← hhead, spine_smtHead_smtArgs]
 
-theorem eqInstOfCall?_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem eqInstOfCall?_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation}
-    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e) {M : SmtModel} (hwf : model_wf M)
+    (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G O P D S s e) {M : SmtModel} (hwf : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {c φ : SmtTerm} (hC : Called G O P D S M c)
     (hinst : eqInstOfCall? eqs c = some φ) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -525,9 +549,11 @@ def pureRefPredB (eqSyms : List Id) : List Id → Expr → Bool
   | _, _ => false
 
 /-- The equation `e` is that of a function of the program with the body read from it, and its
-function checks no result: its calls get the values of its body. -/
-def EqBodyP (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
-  EqBody G P D S e ∧ e.refs = []
+function checks no result and is unfolded (`Equation.unfolds`): its calls get the values of its
+body. -/
+def EqBodyP [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : List Data)
+    (S : List Sig) (e : Equation) : Prop :=
+  EqBody G O P D S e ∧ e.unfolds = true
 
 /-- Loops down from `init` to a closed subset of `funEqs` equations whose bodies lie in
 `pureRefPredB`. -/
@@ -536,7 +562,7 @@ def pureEqSymsLoop (eqs : List Equation) : Nat → List Id → List Id
   | n + 1, syms =>
     let next := syms.filter fun f =>
       eqs.any fun e =>
-        (sigOf e).name == f && (!(sigOf e).prop && e.refs.isEmpty) &&
+        (sigOf e).name == f && (!(sigOf e).prop && e.unfolds) &&
           pureRefPredB syms ((sigOf e).params.map Prod.fst) (bodyOf e)
     if next.length == syms.length then syms else pureEqSymsLoop eqs n next
 
@@ -651,7 +677,7 @@ def adtInvFunOkB (D : List Data) (S : List Sig) (Rf : List Refinement) (eqs : Li
     eqSyms.contains invId &&
     match (sigOf e).params with
     | [(x0, .ADTType a' [])] =>
-      a' == a && e.refs.isEmpty &&
+      a' == a && e.unfolds &&
       d.ctors.all fun (c, fs) => symInvOkB D S Rf eqSyms invId a x0 c fs 32 (bodyOf e)
     | _ => false
   | _, _, _ => false
@@ -818,7 +844,7 @@ private theorem mem_filter_length_eq {α : Type _} (p : α → Bool) :
 
 theorem pureEqSymsLoop_spec {eqs : List Equation} :
     ∀ n syms f, f ∈ pureEqSymsLoop eqs n syms →
-      ∃ e ∈ eqs, (sigOf e).name = f ∧ ((sigOf e).prop = false ∧ e.refs = []) ∧
+      ∃ e ∈ eqs, (sigOf e).name = f ∧ ((sigOf e).prop = false ∧ e.unfolds = true) ∧
         pureRefPredB (pureEqSymsLoop eqs n syms) ((sigOf e).params.map Prod.fst) (bodyOf e) = true
   | 0, _, f, hf => by simp [pureEqSymsLoop] at hf
   | n + 1, syms, f, hf => by
@@ -826,8 +852,7 @@ theorem pureEqSymsLoop_spec {eqs : List Equation} :
     split at hf
     · next hlen =>
       have hmem := mem_filter_length_eq _ (beq_iff_eq.mp hlen) f hf
-      simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq,
-        List.isEmpty_iff] at hmem
+      simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hmem
       obtain ⟨e, he, ⟨rfl, hprop⟩, hp⟩ := hmem
       exact ⟨e, he, rfl, hprop, by simp [hlen, hp]⟩
     · next hne =>
@@ -835,7 +860,7 @@ theorem pureEqSymsLoop_spec {eqs : List Equation} :
       simpa [hne] using ih
 
 theorem pureEqSyms_spec {eqs : List Equation} {f : Id} (hf : f ∈ pureEqSyms eqs) :
-    ∃ e ∈ eqs, (sigOf e).name = f ∧ ((sigOf e).prop = false ∧ e.refs = []) ∧
+    ∃ e ∈ eqs, (sigOf e).name = f ∧ ((sigOf e).prop = false ∧ e.unfolds = true) ∧
       pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true :=
   pureEqSymsLoop_spec _ _ f hf
 
@@ -883,7 +908,7 @@ private theorem lookup_var_env_bind_eq {vars1 vars2 : List Binding} {x : Id} {v 
 
 private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {k : Nat}
     (ihK : ∀ (fuel : Int) (e : Expr) (env1 env2 : Env) (bound : List Id),
@@ -899,7 +924,7 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
     rw [fcallA]; simp only [hf0, ↓reduceDIte]
   · obtain ⟨e, -, rfl, ⟨hEB, hre⟩, hpure⟩ := hEq f hf
     obtain ⟨_, hbody, _, _, _, _⟩ := hEB
-    obtain ⟨hG, hlu⟩ := hasBody_of_refs hbody (refsOf_eq_nil hre)
+    obtain ⟨hG, hlu⟩ := hasBody_of_unfolds hbody hre
     cases P with
     | Program fs cs ss is eqsP ft =>
       dsimp only at hlu
@@ -912,7 +937,7 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
       | Stuck => rfl
       | OutOfFuel => rfl
 
-private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {eqSyms : List Id} {fuel : Int}
     (hCall : ∀ f tenv vs, f ∈ eqSyms →
       call O P true fuel f [] tenv vs = fcallA A G O P fuel f [] [] vs) :
@@ -1105,7 +1130,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       simp only [pureRefPredB] at hp
       rw [eval, fevalA,
         ihS (sizeOf a) (by simp at hsize; omega) a env1 env2 bound (Nat.le_refl _) hp hvars]
-      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a <;> rfl
+      cases fevalA A G O P fuel (.Env [] (env_vars env2)) a <;> first | rfl | (simp only [Graph.Reads.sel]; rfl)
     | Implies a b =>
       simp only [pureRefPredB, Bool.and_eq_true] at hp
       simp only [Expr.Implies.sizeOf_spec] at hsize
@@ -1156,9 +1181,9 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
       | OutOfFuel => rfl
     | _ => simp [pureRefPredB] at hp
 
-private theorem eval_eq_feval_pure_Aux {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+private theorem eval_eq_feval_pure_Aux {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true) :
     ∀ (k s : Nat) (fuel : Int) (e : Expr) (env1 env2 : Env) (bound : List Id),
       fuel.toNat ≤ k → sizeOf e ≤ s →
@@ -1178,9 +1203,9 @@ private theorem eval_eq_feval_pure_Aux {A : Asm} {G : Graph} {O : Oracle} {P : P
       (fun fuel' e' env1' env2' bound' hf' => ihK (sizeOf e') fuel' e' env1' env2' bound' hf' (Nat.le_refl _))
       fuel · · · hfuel) s e env1 env2 bound hsize hp hvars
 
-theorem eval_eq_feval_pure {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+theorem eval_eq_feval_pure {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {fuel : Int} {e : Expr} {env1 env2 : Env} {bound : List Id}
     (hp : pureRefPredB eqSyms bound e = true)
@@ -1194,10 +1219,10 @@ private theorem hasTy_bool_of_infer {D : List Data} {S : List Sig} (hD : DataOk 
     HasTy D S Γ e .BooleanType :=
   infer_sound hD hF S Γ e .bool h
 
-private theorem eval_pure_bool_value {G : Graph} {O : Oracle} {P : Program}
+private theorem eval_pure_bool_value {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FoData D) {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {E : Env} {y : Id} {A : Ty} {v w : Value} {pred : Expr} {fuel : Int}
     (hvA : HasV D v A) (hpure : pureRefPredB eqSyms [y] pred = true)
@@ -1231,11 +1256,11 @@ private theorem eval_pure_bool_value {G : Graph} {O : Oracle} {P : Program}
   | false => simp [value_holds] at hvh
   | true => exact ⟨rfl, hfev⟩
 
-theorem refinement_eval_true {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem refinement_eval_true {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : FoData D)
     {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {E : Env} {v : Value} {y : Id} {A : Ty} {pred : Expr} {u : SmtTerm}
@@ -1839,17 +1864,17 @@ private theorem nodup_map_fst_of_sels {D : List Data} (hD : DataOk D) {d : Data}
   have hnd := sels_nodup hD hd
   exact ((List.nodup_flatMap.mp hnd).1 (c, fs) hmem)
 
-private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+private theorem adtInv_sound_aux {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe) {eqs : List Equation}
-    (hEB : ∀ e ∈ eqs, EqBody G P D S e)
+    (hEB : ∀ e ∈ eqs, EqBody G O P D S e)
     {invId a x0 : Id} {d : Data} {eInv : Equation}
     (hDc : dataCheck D = true) (hda : findData D a = some d)
     (heInv : eInv ∈ eqs) (heName : (sigOf eInv).name = invId)
-    (heParams : (sigOf eInv).params = [(x0, .ADTType a [])]) (hreInv : eInv.refs = [])
-    (hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+    (heParams : (sigOf eInv).params = [(x0, .ADTType a [])]) (hreInv : eInv.unfolds = true)
+    (hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
       pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     (hCtors : ∀ c fs, (c, fs) ∈ d.ctors →
       symInvOkB D S Rf (pureEqSyms eqs) invId a x0 c fs 32 (bodyOf eInv) = true) :
@@ -1893,7 +1918,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
       | Env tys' vars' =>
         simp only [fevalA, env_vars] at hlu ⊢
         rw [hlu, hpw]
-        simp only [programWithR, lookup_ctor_ofR Rf hc', select_field_refineParams]
+        simp only [programWithR, lookup_ctor_ofR Rf hc', select_field_refineParams, Graph.Reads.sel]
         exact select_field_get fs vs j f A vf hndFs hlen.symm hfj hvf
     have hSymLemma : ∀ (k : Nat) (expr : Expr),
         symInvOkB D S Rf (pureEqSyms eqs) invId d'.name x0 c fs k expr = true →
@@ -2162,7 +2187,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
     obtain ⟨nB, hnB⟩ := hSymLemma 32 (bodyOf eInv) hsym
     have hEBinv := hEB eInv heInv
     obtain ⟨_, hbody, _, _, _, _⟩ := hEBinv
-    obtain ⟨hG, hluFn⟩ := hasBody_of_refs hbody (refsOf_eq_nil hreInv)
+    obtain ⟨hG, hluFn⟩ := hasBody_of_unfolds hbody hreInv
     rw [heName] at hG hluFn
     simp only [heParams, List.map] at hluFn
     cases P with
@@ -2198,12 +2223,12 @@ private theorem mem_dedupInfos : ∀ {xs : List TypedInfo} {x : TypedInfo},
       · exact .head _
       · exact .tail _ (mem_dedupInfos h')
 
-theorem adtInv_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem adtInv_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe) {eqs : List Equation}
-    (hEB : ∀ e ∈ eqs, EqBody G P D S e)
+    (hEB : ∀ e ∈ eqs, EqBody G O P D S e)
     {invId a : Id} (hok : adtInvFunOkB D S Rf eqs invId a = true) :
     ∃ s ∈ S, s.name = invId ∧ s.prop = false ∧ s.params.map Prod.snd = [.ADTType a []] ∧
       s.ret = .BooleanType ∧
@@ -2219,14 +2244,14 @@ theorem adtInv_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     obtain ⟨hsProp, hsPars, hsRet⟩ := isAdt1Sig_spec hs1
     split at hrest
     · next x0 a' hparsE =>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.isEmpty_iff] at hrest
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hrest
       obtain ⟨⟨rfl, hreInv⟩, hCtors⟩ := hrest
       obtain ⟨hsS, hsName⟩ := findSig_spec hs
       have heMem := List.mem_of_find?_eq_some heInv
       have heName : (sigOf eInv).name = invId := by
         have hp := List.find?_some heInv
         simpa [beq_iff_eq] using hp
-      have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+      have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
           pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true := by
         intro f hf
         obtain ⟨e, he, hn, ⟨_, hre⟩, hp⟩ := pureEqSyms_spec hf
@@ -2407,13 +2432,13 @@ private theorem collectTypedTerms_sound {O : Oracle} (hO : O.Sound) {PW : Progra
     · exact hacc info hi
     · exact ih _ (collectTypedStep_sound hO hTW hty hD hpw hwf hK pool hacc) info hi
 
-theorem adtFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem adtFactsUnder_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe) {eqs : List Equation}
-    (hEB : ∀ e ∈ eqs, EqBody G P D S e)
+    (hEB : ∀ e ∈ eqs, EqBody G O P D S e)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
@@ -2435,7 +2460,7 @@ theorem adtFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Dat
       cases hdc : dataCheck D <;> simp_all
     have hD : DataOk D := dataOk_of_check hDc
     have hF : FoData D := foData_of_check hDc
-    have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
+    have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
         pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true := by
       intro f hf
       obtain ⟨e, he, hn, ⟨_, hre⟩, hp⟩ := pureEqSyms_spec hf
@@ -2657,7 +2682,7 @@ end
 /-- Non-quantified `Bool` query assumptions accepted by `assumesW` under `K`. -/
 def assumeQueryFactsUnder (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (qs : List Expr) (K : List (SmtTerm × Bool)) : List SmtTerm :=
-  let cands := (SmtTerm.Boolean false :: qs.flatMap (candAssumsW D S Γ id)).eraseDups
+  let cands := (SmtTerm.Boolean false :: qs.flatMap (candAssumsW D S Γ id)).uniqT
   cands.filter fun ψ =>
     decide (__smtx_typeof ψ = .Bool) && !isQuant ψ &&
     qs.any fun q => assumesW D S Γ (fun t => t) K ψ q
@@ -2670,7 +2695,7 @@ def assumeBodyFactsUnder (D : List Data) (S : List Sig) (p : Paths)
       p.eqs.flatMap fun e =>
         candAssumsW D S (sigOf e).params
           (substSmt (Inox.bindParams e.params (smtArgs q.2))) (bodyOf e)
-    else []).eraseDups
+    else []).uniqT
   cands.filter fun ψ =>
     decide (__smtx_typeof ψ = .Bool) && noBinder ψ &&
     J.any fun q =>
@@ -2679,7 +2704,7 @@ def assumeBodyFactsUnder (D : List Data) (S : List Sig) (p : Paths)
 /-- Negated failure-call terms `(not c)` for calls rejected by `p.failsAt` under `K`. -/
 def failsAtTermsIn (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (pool : List SmtTerm) : List SmtTerm :=
-  ((p.defs.map Prod.fst ++ pool).eraseDups.filter fun c =>
+  ((p.defs.map Prod.fst ++ pool).uniqT.filter fun c =>
     decide (__smtx_typeof c = .Bool) && p.failsAt D S J K c).map SmtTerm.not
 
 /-- Collects all `noBinder` semantic context clauses derivable along `p := pathsI r` under `K`,
@@ -2693,20 +2718,20 @@ def pathContextClauses (r : TermSteps) (Rf : List Refinement)
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let pool := ((seeds ++ [SmtTerm.Boolean false] ++ termsInK K ++ p.defs.map Prod.fst ++
-    p.defs.map Prod.snd ++ J.map Prod.snd ++ baseCtx r).flatMap subtermsSmt).eraseDups
+  let pool := subtermsAll (seeds ++ [SmtTerm.Boolean false] ++ termsInK K ++ p.defs.map Prod.fst ++
+    p.defs.map Prod.snd ++ J.map Prod.snd ++ baseCtx r)
   let rootClauses := (baseCtx r).filter noBinder
   let defClauses := (p.defs.map fun d => SmtTerm.eq d.1 d.2).filter noBinder
   let subClauses := ((substituted r).map (fun q => SmtTerm.eq (__eo_to_smt q.1) q.2) ++
     (foldedE r).map (fun q => SmtTerm.eq (__eo_to_smt q.1) q.2.1)).filter noBinder
-  let eqClauses := (((p.defs.map Prod.snd ++ callsInTerms pool).eraseDups).filter fun c =>
+  let eqClauses := (((p.defs.map Prod.snd ++ callsInTerms pool).uniqT).filter fun c =>
     reachedByEq p.eqs p.base p.alls J K c).filterMap (eqInstOfCall? p.eqs)
   let qAssums := assumeQueryFactsUnder D S Γ (queryEv r) K
   let bAssums := assumeBodyFactsUnder D S p J K
   let failClauses := failsAtTermsIn p D S J K pool
   let adtClauses := adtFactsUnder D S Γ Rf p.eqs typed invs K pool
   ((rootClauses ++ defClauses ++ subClauses ++ eqClauses ++ qAssums ++ bAssums ++
-    failClauses ++ adtClauses).filter noBinder).eraseDups
+    failClauses ++ adtClauses).filter noBinder).uniqT
 
 /-- Syntactic literal clash in `K`. -/
 def clashKB (K : List (SmtTerm × Bool)) : Bool :=
@@ -2784,7 +2809,7 @@ set_option linter.concreteInstances false
 
 variable [FunTyping] [FunCodes]
 
-theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem assumeQueryFactsUnder_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
@@ -2805,9 +2830,9 @@ theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : 
   · exact hT
   · exact absurd hq (by simp [hnq])
 
-theorem assumeBodyFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem assumeBodyFactsUnder_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {p : Paths} (hE : ∀ e ∈ p.eqs, EqBody G P D S e)
+    (hP : ProgTy G O D S P) {p : Paths} (hE : ∀ e ∈ p.eqs, EqBody G O P D S e)
     {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {ψ : SmtTerm}
@@ -2820,7 +2845,7 @@ theorem assumeBodyFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : L
   have hPar : Called G O P D S M q.2 := hJ q hqMem hqTrue
   exact assumesBody_sound hO hty hS hP hE hwf hcalls hK hPar hass
 
-theorem failsAtTermsIn_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem failsAtTermsIn_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel} (hC : Ctx G O P D S Γ env p M)
@@ -2834,10 +2859,10 @@ theorem failsAtTermsIn_sound {G : Graph} {O : Oracle} {P : Program} {D : List Da
   have hf := failsAt_sound hO hTW hty hS hP hEnv hC hJ hK hfails
   simp [__smtx_model_eval, hf]; rfl
 
-private theorem eval_of_foldedE_intended {G : Graph} {O : Oracle} {P : Program}
+private theorem eval_of_foldedE_intended {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     {q : Term × SmtTerm × Term} (hq : q ∈ foldedE r) :
@@ -2864,7 +2889,7 @@ private theorem eval_of_foldedE_intended {G : Graph} {O : Oracle} {P : Program}
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
 
-theorem pathContextClauses_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem pathContextClauses_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -2872,8 +2897,8 @@ theorem pathContextClauses_sound {G : Graph} {O : Oracle} {P : Program} {D : Lis
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -2982,7 +3007,7 @@ theorem goalWithCtxB_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
         exact eval_eq_self _
     · cases heq
 
-theorem factTermWithFuelB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem factTermWithFuelB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -2990,8 +3015,8 @@ theorem factTermWithFuelB_sound {G : Graph} {O : Oracle} {P : Program} {D : List
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -3090,7 +3115,7 @@ theorem factTermWithFuelB_sound {G : Graph} {O : Oracle} {P : Program} {D : List
       · exact hLeaf gs (.not g) hgs hleaf
     · exact hLeaf gs _ hgs hrest
 
-theorem factTermB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem factTermB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -3098,8 +3123,8 @@ theorem factTermB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
@@ -3140,7 +3165,7 @@ set_option linter.concreteInstances false
 variable [FunTyping] [FunCodes]
 
 /-- Soundness of `factRulesWithB` in `Intended G O P D S Γ env r`. -/
-theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem holds_factRulesWithB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -3149,8 +3174,8 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -3173,7 +3198,7 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
     hbound hAdt hInvs hC hJ hsub hsat hf
 
 /-- Soundness of `factRulesB` in `Intended G O P D S Γ env r`. -/
-theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem holds_factRulesB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -3182,8 +3207,8 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -3199,7 +3224,7 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     hqs hbound hAdt (fun _ _ h => by cases h) hf hsub
 
 /-- The fact rules (`factRulesWithB`), with the invariants `invs` of datatypes. -/
-def ruleFacts {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+def ruleFacts {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →

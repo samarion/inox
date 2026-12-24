@@ -5,6 +5,7 @@ public import Inox.SetOps
 public import Inox.Quotient.Lowering
 public import Inox.CheckEquiv
 public import Inox.Typing
+public import Inox.PrimsDistinct
 import all Inox.Semantics
 
 @[expose] public section
@@ -102,13 +103,15 @@ def fieldTys : Program → Id → List Ty → Option (List Ty)
     | _ => none
 
 /-- The value has the erased type: what the typing of a value says of it without the refinements
-of the type. A value of a sort keeps that it is typed, and a function that it is admitted. -/
+of the type. A set keeps that its type is that of its elements and that these are distinct where they
+are primitive, a value of a sort that it is typed, and a function that it is admitted. -/
 inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
   | prim {T : Ty} {v : Value} : prim_has_type v T = true → HasE O P T v
   | generic {x : Id} {i : Int} : HasE O P (.TypeParameter x) (.GenericV x i)
   | tuple {ts : List Ty} {vs : List Value} : vs.length = ts.length →
       (∀ p ∈ vs.zip ts, HasE O P p.2 p.1) → HasE O P (.TupleType ts) (.TupleV vs)
-  | set {u b : Ty} {xs : List Value} : (∀ x ∈ xs, HasE O P u x) →
+  | set {u b : Ty} {xs : List Value} : erase b = u →
+      prims_distinct xs = true → (∀ x ∈ xs, HasE O P u x) →
       HasE O P (.SetType u) (.SetV b xs)
   | bag {u b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → HasE O P u x) →
       (∃ fuel, distinct_values O P fuel (bag_elems xs) = .Ok true) →
@@ -116,6 +119,7 @@ inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
   | map {u w kt vt : Ty} {xs : List MapEntry} {d : Value} :
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasE O P u x) →
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasE O P w v) → HasE O P w d →
+      erase kt = u → erase vt = w → prims_distinct (map_keys xs) = true →
       HasE O P (.MapType u w) (.MapV kt vt xs d)
   | adt {s c : Id} {tps ts : List Ty} {vs : List Value} : ctorSort P c = some s →
       fieldTys P c tps = some ts → vs.length = ts.length → (∀ p ∈ vs.zip ts, HasE O P p.2 p.1) →
@@ -281,7 +285,7 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
     · unfold resolveT; exact .prop (.inl ⟨_, rfl⟩)
     · unfold resolveT; exact .prop (.inr ⟨_, _, rfl⟩)
     · cases h
-  | FunctionType | PiType =>
+  | FunctionType | «PiType» =>
     dsimp only at h
     split at h
     · simp only [Bool.and_eq_true] at h
@@ -321,9 +325,11 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
   | SetType u =>
     dsimp only at h
     split at h
-    · simp only [Bool.and_eq_true] at h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       rw [resolveT]
-      exact .set fun x hx => sub x (size_set hx) env u (all_typed hT hO h.2.1 x hx)
+      rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
+      exact .set h.1 (prims_distinct_of_values hO.toSoundRest h.2.2.choose_spec) fun x hx =>
+        sub x (size_set hx) env u (all_typed hT hO h.2.1 x hx)
     · cases h
   | BagType u =>
     dsimp only at h
@@ -336,12 +342,15 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
   | MapType u w =>
     dsimp only at h
     split at h
-    · simp only [Bool.and_eq_true] at h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       rw [resolveT]
       have t := map_typed hT hO h.2.2.1
       exact .map (fun x v hx => sub x (size_map_key hx) env u (t x v hx).1)
         (fun x v hx => sub v (size_map_val hx) env w (t x v hx).2)
         (sub _ size_map_default env w h.2.1)
+        (by rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact h.1.1)
+        (by rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact h.1.2)
+        (prims_distinct_of_values hO.toSoundRest h.2.2.2.choose_spec)
     · cases h
   | ADTType s args =>
     cases P with
@@ -654,7 +663,7 @@ theorem no_closure {T : Ty} {v : Value} (h : HasE O P T v) :
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals (split at h <;> first | simp [contains_function] | cases h)
   | generic => intro _; simp [contains_function]
-  | set _ ih =>
+  | set _ _ _ ih =>
     intro hc
     simp only [cmpT] at hc
     simp only [contains_function]
@@ -664,7 +673,7 @@ theorem no_closure {T : Ty} {v : Value} (h : HasE O P T v) :
     simp only [cmpT] at hc
     simp only [contains_function]
     exact any_no_closure_bag_iff.2 fun x n hx => ih x n hx hc
-  | map _ _ _ ih1 ih2 ih3 =>
+  | map _ _ _ _ _ _ ih1 ih2 ih3 =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
     simp only [contains_function, Bool.or_eq_false_iff]
@@ -747,7 +756,7 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     exact .tuple (by rw [shapeA_length, hl]) (zip_shapeA fun p hp =>
       ih p hp (by have := List.sizeOf_lt_of_mem (List.of_mem_zip (a := p.1) (b := p.2) hp).1; omega)
         (cmpA_mem hc _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
-  | set _ ih =>
+  | set _ _ _ ih =>
     intro hk hc
     simp only [Value.SetV.sizeOf_spec] at hk
     exact .set fun x hx => ih x hx (by have := List.sizeOf_lt_of_mem hx; omega) hc
@@ -764,7 +773,7 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     · exact (veq_iff hO).1 (veq_symm hO hL sy sx ((veq_iff hO).2 h))
     · obtain ⟨k, hk⟩ := mem_bag_elems' h
       exact ⟨hx x k hk, no_closure hC (he x k hk) hc⟩
-  | map _ _ _ ih1 ih2 ih3 =>
+  | map _ _ _ _ _ _ ih1 ih2 ih3 =>
     intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc
     exact .map (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)) hc.1)
@@ -847,13 +856,14 @@ theorem laws_of_small (h : ∀ k, Laws O P (SmallRep Rep k) → Laws O P (SmallR
         ⟨hx, by omega⟩ ⟨hy, by omega⟩ ⟨hz, by omega⟩ }
 
 variable {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) (hL : QuotientLaws Rep O P)
-  (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x)
+  (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → BoolRep O P Rep f tps x)
 include hT hO hL hR
 
-/-- A typed value of a comparable type has the shape of its type. -/
+/-- A typed value of a comparable type has the shape of its type, where the equivalences give
+Booleans on the representations of typed values, so that `value_eq` compares these. -/
 theorem hasS_of_type {env : Env} {T : Ty} (hc : cmpT E false (erase (resolveT (env_types env) T)) = true)
     {v : Value} (h : O.has_type P env v T = true) :
-    HasS O P (fieldShapes P) Rep (shapeT (erase (resolveT (env_types env) T))) v :=
+    HasS O P (fieldShapes P) (BoolRep O P Rep) (shapeT (erase (resolveT (env_types env) T))) v :=
   hasS_of_hasE hC hO hL.laws hR
     (hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) hc
 

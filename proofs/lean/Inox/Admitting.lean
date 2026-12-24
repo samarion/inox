@@ -291,12 +291,14 @@ theorem Oracle.rhsWith_congr_at (h : AgreeAt P qa qa') {q : Question} (hq : q.pr
   have h7 := fun env a b c => h (.map_has_type P env a b c) rfl
   have h8 := fun env p => h (.fails P env p) rfl
   have h9 := fun a b => h (.ext_equal P a b) rfl
+  have h10 := fun env t => h (.prop_holds P env t) rfl
   cases q <;> (replace hq := hq.symm; subst hq)
   case has_type env v t => exact rhs_has_type_congr h _ env v t (Nat.lt_succ_self _)
   case ext_equal a b =>
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     cases a <;> cases b <;> cases fe <;>
-      simp only [Oracle.rhsWith, hp, h3, h9, all_ext_equal_congr ha, ext_subset_congr ha]
+      simp only [Oracle.rhsWith, hp, h3, h9, all_ext_equal_congr ha, ext_subset_congr ha] <;>
+      (split <;> (try split) <;> (try split) <;> simp only [h10])
   all_goals
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     simp only [Oracle.rhsWith, he, hc, hp, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9,

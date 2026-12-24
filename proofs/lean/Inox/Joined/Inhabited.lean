@@ -491,6 +491,36 @@ theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ ht, hqa.2 _ _ (h4 _), Bool.and_self]
 
 open Classical in
+/-- A constant function is of the types of functions whose results are of a type without refinements of
+which its constant is a value that is the same as itself. -/
+theorem inhabR_constV (hO : O.Sound) (hTW : O.TypingWF P) {r : Bool} (Ts : List Ty) {U : Ty} {v : Value}
+    (hU : erase U = U) (hv : InhabR O P true U v) : InhabR O P r (.FunctionType Ts U) (constV Ts v) := by
+  obtain ⟨⟨h1, h2⟩, hs, ha⟩ := hv
+  obtain ⟨hcg, hss⟩ := constV_congruent hO hTW Ts (hs rfl)
+  have hcg := hTW.true_detC (.congruent P (constV Ts v)) (by simp [Question.IsExt]) hcg
+  have ht := tcv_constV (Ts := Ts) h1
+  have hac : noAsmV (safeAll P) (constV Ts v) = true := noAsmV_constV ha
+  refine ⟨⟨ht, fun E => ?_⟩, fun _ => hss, hac⟩
+  have hf : O.DetC QEquiv.SQ (.function_has_type P (.Env [] E) (constV Ts v) Ts U) true :=
+    hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, decide_eq_true_eq]
+      intro vs fuel r
+      by_cases ha : apply_with O qa P true fuel (constV Ts v) vs = .Ok r
+      · obtain rfl := apply_constV ha
+        simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hU, hqa.2 _ _ (h2 E),
+          Bool.or_true, Bool.and_self]
+      · simp [ha]
+  have hadm : admissible O P (.FunctionType Ts U) (constV Ts v) = true :=
+    admissible_of_tcv hO.toSoundRest ht
+  exact hTW.step fun qa hqa => by
+    have h3 := hqa.2 _ _ hf
+    have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))
+    have h5 := hqa.2 _ _ hcg
+    simp only [constV] at h3 h4 h5 hadm ⊢
+    simp only [Oracle.rhsWith, hTW.admitted _ _ _ _ (.inr (.inr hac)), env_types, Inox.Bridge.resolve_empty hO, hadm,
+      param_types_const, h3, h4, h5, decide_true, Bool.and_self]
+
+open Classical in
 /-- A type of `inhabitedR` has a value, which is the same as itself if `r`. -/
 theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) {pt : Bool}
     (hP : pt = true → partialFns P = true) :
@@ -597,30 +627,8 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) {pt : Bool}
             param_types_const, h3, h4, h5, decide_true, Bool.and_self]
       simp only [Bool.and_eq_true] at h
       have hU := Inox.Lowered.tyEq_eq _ _ _ h.1
-      obtain ⟨v, ⟨h1, h2⟩, hs, ha⟩ := ih true U h.2
-      obtain ⟨hcg, hss⟩ := constV_congruent hO hTW Ts (hs rfl)
-      have hcg := hTW.true_detC (.congruent P (constV Ts v)) (by simp [Question.IsExt]) hcg
-      have ht := tcv_constV (Ts := Ts) h1
-      have hac : noAsmV (safeAll P) (constV Ts v) = true := noAsmV_constV ha
-      refine ⟨constV Ts v, ⟨ht, fun E => ?_⟩, fun _ => hss, hac⟩
-      have hf : O.DetC QEquiv.SQ (.function_has_type P (.Env [] E) (constV Ts v) Ts U) true :=
-        hTW.step fun qa hqa => by
-          simp only [Oracle.rhsWith, decide_eq_true_eq]
-          intro vs fuel r
-          by_cases ha : apply_with O qa P true fuel (constV Ts v) vs = .Ok r
-          · obtain rfl := apply_constV ha
-            simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO, hU, hqa.2 _ _ (h2 E),
-              Bool.or_true, Bool.and_self]
-          · simp [ha]
-      have hadm : admissible O P (.FunctionType Ts U) (constV Ts v) = true :=
-        admissible_of_tcv hO.toSoundRest ht
-      exact hTW.step fun qa hqa => by
-        have h3 := hqa.2 _ _ hf
-        have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))
-        have h5 := hqa.2 _ _ hcg
-        simp only [constV] at h3 h4 h5 hadm ⊢
-        simp only [Oracle.rhsWith, hTW.admitted _ _ _ _ (.inr (.inr hac)), env_types, Inox.Bridge.resolve_empty hO, hadm,
-          param_types_const, h3, h4, h5, decide_true, Bool.and_self]
+      obtain ⟨v, hv⟩ := ih true U h.2
+      exact ⟨_, inhabR_constV hO hTW Ts hU hv⟩
     · next s args =>
       obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
       simp only [Bool.and_eq_true] at h

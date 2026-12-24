@@ -34,8 +34,9 @@ theorem LSig.at_tenv (S : LSig) : S.at S.tenv = S := by
   cases S; rfl
 
 /-- `lowers_eval` at the types of the type parameters of `S`. -/
-theorem lowers_eval0T (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_eval0T {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -80,8 +81,9 @@ theorem lowers_eval0T (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
 
 /-- `lowers_eval` where the type parameters in scope are those of the input, which the environment
 of types doesn't bind. -/
-theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_eval0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -125,8 +127,9 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hS0 _ hty) fuel hf v hv
 
 /-- `lowers_stuckC` where the type parameters in scope are those of the input. -/
-theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_stuck0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -166,8 +169,9 @@ theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (by rw [LSig.at_tenv S]; exact h) hE (hS0 _ hty) hs
 
 /-- `lowers_eval0` with some bound of the fuel, refinements of results assumed or not. -/
-theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_eval0N {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -213,7 +217,7 @@ theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
   exact ⟨hk, v', rv, max fuel B', e⟩
 
 /-- The lowering of `S.base` is sound where the functions of `S.rfuns` are lowered with it. -/
-theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S.base) (hC : Ctors Ps P S)
+theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S.base) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.rfuns f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S.base C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -246,7 +250,8 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     BaseSound Gs G O Ps P C Cd S CT := by
   have hCb : Ctors Ps P S.base :=
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := hC.invFn,
+      noEq := hC.noEq,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
       tctor := hC.tctor, shapes := hC.shapes }
@@ -260,10 +265,10 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
   swap
   · have hl := (lowers_sound S.base n).1 _ _ _ _ h
     rw [show LK.any = propK e by simp [propK, hp]] at hl
-    exact lowers_truth (S := S.base) (Θ := []) hO hTW hF hCb hG hSrc hApp hUn hUnT hGF
+    exact lowers_truth (S := S.base) (Θ := []) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc hApp hUn hUnT hGF
       ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl hRb hMb (fun h => absurd rfl h) hPS
       (by rw [LSig.at_self S.base rfl]; exact hl) hE (tyOk_nil _ _) hr
-  obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0T (S := S.base) hO hTW hF hCb hG hSrc
+  obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0T (S := S.base) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc
     hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl hRb hMb (fun h => absurd rfl h) hPS fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE (tyOk_nil _ _) fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩

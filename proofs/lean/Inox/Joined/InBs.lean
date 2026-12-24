@@ -141,8 +141,8 @@ theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
 theorem freeElem_inBs : (L.withInBs bs).freeElem R r = L.freeElem R r := rfl
 
 theorem lowerConsWBy_inBs
-    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
-    lowerConsWBy rfm R (L.withInBs bs) = lowerConsWBy rfm R L := by
+    (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rft rfm R (L.withInBs bs) = lowerConsWBy rft rfm R L := by
   funext M gs cs q'
   unfold lowerConsWBy
   simp only [sig_inBs, ctx_inBs]
@@ -262,11 +262,6 @@ theorem witCOk_inBs : witCOk R r (L.withInBs bs) = witCOk R r L := by
   simp only [injTy_inBs, ansTy_inBs, sig_inBs, ctx_inBs, codeLow_inBs]
   rfl
 
-theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
-  unfold witsAt
-  simp only [witFOk_inBs, witCOk_inBs]
-  rfl
-
 mutual
 theorem argN_inBs : ∀ T : Ty, (L.withInBs bs).argN R T = L.argN R T
   | .RefinementType _ T _ => by simp only [Link.argN, argN_inBs T]
@@ -358,7 +353,7 @@ theorem tdFnOk_inBs : (L.withInBs bs).tdFnOk R = L.tdFnOk R := by
 set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs [ByResults] : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
-  unfold linkCheckAt linkCheckWith qArms
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, droppedOk_inBs, typFnsCheck_inBs,
     truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,

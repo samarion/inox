@@ -355,6 +355,8 @@ theorem fcall_of_graph {G : Graph} {O : Oracle} {P : Program} {f : Id}
 
 /-- The checks of the link on constructors and fields are sound for the program of the query. -/
 theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
+    (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
+      ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hLrefs : L0.refinements R = L.refinements R)
     (hctors : ∀ p ∈ L.κ, (match L.κ.lookup p.1 with
       | some c' => ctorCheck (L.sig R) R.ctors R.sorts
@@ -379,12 +381,12 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
     { ctor := fun c θ c' hc => ?_, ctorInj := fun c θ d θ' c' hc hd => ?_,
       ctor1 := fun c c' hc θ => ?_, fieldInj := fun i f g f' hf hg => ?_,
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
-      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_,
+      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
       noEq := sortEq_programWithR _ _ _ _, elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,
       partialP := fun _ => by simp [linkProgram, programWithR, partialFns],
       totalP := fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],
-      quotF := fun _ _ _ h => by simp [Link.sig] at h,
+      quotF := hquotF,
       noInv := fun hp c θ c' hc hi => ?_, tctor := fun c fs h => ?_, shapes := shapesAll_link R L }
   · have hc0 := hc
     simp only [Link.sig, Link.ctorAt] at hc0
@@ -475,6 +477,17 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
         · cases hv
       · cases hv
     · cases hv
+  · simp only [Link.sig] at hf
+    split at hf
+    · cases hf
+    split at hf
+    · next c0 s fs0 h1 =>
+      split at hf
+      · next s0 tps inv eq h2 =>
+        cases hf
+        exact ⟨_, _, _, _, _, _, c0, s, fs0, s0, tps, eq, rfl, h1, h2⟩
+      · cases hf
+    · cases hf
   · simp only [Link.sig, Link.ctorAt] at hc
     split at hc
     swap
@@ -556,6 +569,7 @@ theorem nf_noAnswer {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
   obtain ⟨gg, ff, _, _, h1, h2, -, h3⟩ :=
     nf_graph_check (cd := cd) (O := O) (C := C) (D := D) hnf.1 hp (hnf.2 p hp)
   exact ⟨h.1 ▸ hnf.2 p hp, gg, ff, h1, h2, h3⟩
+
 
 theorem dataWit_congr {S S' : LSig} (hs : S.dsorts = S'.dsorts) (hi : S.instOf = S'.instOf) :
     (dataWit S, S.instOf) = (dataWit S', S'.instOf) := by

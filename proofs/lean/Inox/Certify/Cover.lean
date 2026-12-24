@@ -1,11 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
 public import Inox.Justified
 public import Inox.Incremental
 public import Inox.Rules.CxVacuous
 public import Inox.Rules.Typed
+public import Inox.Joined.LinkModel
 public import Inox.Certify.Comparisons
 public import Inox.TypedTerms.Closed
 import all Inox.Semantics
@@ -103,6 +103,30 @@ def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
 `X` and the facts before it (`follows`). -/
 def coverAll (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov : Term → Bool) : Bool :=
   coverFrom r cx cov (Thunk.mk fun _ => clauseCache r X) r.facts
+
+/-- `coverFrom` where `last` is only asked of the facts that `cov` doesn't cover and that don't follow
+from the clauses and the facts before them. -/
+def coverFromLast (r : TermSteps) (cx : Bool) (cov last : Term → Bool) :
+    Thunk Refute.RCache → List Term → Bool
+  | _, [] => true
+  | c, t :: ts =>
+    (cov t || follows r cx c t || last t) &&
+      coverFromLast r cx cov last (Thunk.mk fun _ => addFact c.get t) ts
+
+/-- `coverAll` where `last` is asked last (`coverFromLast`). -/
+def coverAllLast (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov last : Term → Bool) : Bool :=
+  coverFromLast r cx cov last (Thunk.mk fun _ => clauseCache r X) r.facts
+
+theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (cov last : Term → Bool) :
+    ∀ (ts : List Term) (c : Thunk Refute.RCache),
+      coverFromLast r cx cov last c ts = coverFrom r cx (fun t => cov t || last t) c ts
+  | [], _ => rfl
+  | t :: ts, c => by
+    simp only [coverFromLast, coverFrom, coverFromLast_eq r cx cov last ts, Bool.or_right_comm]
+
+theorem coverAllLast_eq (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov last : Term → Bool) :
+    coverAllLast r cx X cov last = coverAll r cx X (fun t => cov t || last t) :=
+  coverFromLast_eq ..
 
 theorem coverFrom_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps} {cx : Bool}
     {cov : Term → Bool}

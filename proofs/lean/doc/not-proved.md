@@ -34,8 +34,15 @@ On the interpretations and the values:
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
   (`--assume-checked`): that function values give results of their result types, also outside the
   domains of their contracts (`ResultsTyped`).
+- `InputRead.QuotientsAssumed` and `InputRead.CongruentValues`
+  ([`ReadForm.lean`](../Inox/Certify/ReadForm.lean)). They ask something only of an input with
+  quotients, sorts whose values are compared by an equivalence that the program gives. The first is
+  what the solver assumes of these: that the equivalences are ones on the representations of the
+  quotients' values, and that no function or constraint tells the members of a class apart. Stainless
+  proves it of its quotient classes with their laws. The second says that the function values among
+  `vs` don't tell them apart either, so the theorem concludes only about such function values.
 
-The checker checks neither of these two.
+The checker checks none of these.
 
 The other forms of the theorem differ in these hypotheses:
 
@@ -58,13 +65,27 @@ asked is not proved.
 [`measure.sh`](../measure.sh) counts the reasons over the answers of the test suite, as the
 `Lean checker on the regression suite` workflow does.
 
-- **Trusted steps.** A proof with trusted steps is refused, which includes the proofs about
+- **Trusted steps.** A proof with a trusted step is refused unless what the step trusts, that its
+  premises imply its conclusion, holds in every model by the entailment that the rules use and the
+  laws of the sets that it mentions, of elements of any sort (`trustOk` of
+  [`Trust.lean`](../Inox/Certify/Trust.lean), `setLaws` of
+  [`SetLaws.lean`](../Inox/Certify/SetLaws.lean)). This refuses the proofs about
   floating-point numbers that cvc5 doesn't check ([README](../README.md)).
+- **Lambdas that assume propositions about function values.** `type-of` of
+  [`semantics.md`](../../semantics.md) gives a type to a lambda that assumes a proposition, or that
+  calls a function whose body does, only where the variables that the proposition reads are of types
+  whose related values are the same (`eq-type`), which types with functions are not. So a lambda whose
+  body calls a function that assumes `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes
+  the contracts of functions that take functions, has no type, and an input that needs one is refused.
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those
   before it ([rules.md](rules.md)). `inox-solution` counts the others by the kinds of their rules
   and the tags of their clauses.
+- **Lambdas that the solver makes up.** The solver may compare two lambdas at a lambda of its own
+  (the function that the instance of an expression makes, such as one that fails at one of the
+  captured lambdas). The link gives the variable of such an argument any value of its type
+  (`codeArgWits`) rather than that lambda, so the facts about what it returns aren't covered.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The
@@ -79,6 +100,13 @@ asked is not proved.
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
+- **Comparisons of functions under intensional equality.** The semantics
+  compares functions extensionally, or not at all. An input that compares values
+  with functions where `function-equality` is `intensional`, that compares
+  elements or keys with functions in bags, maps, intersections or differences,
+  that compares values of quotients whose equivalences are propositions in
+  operations on sets, or that compares values whose types the reader can't infer,
+  is refused (`Inox.PropRead.gaps`).
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean
@@ -132,3 +160,30 @@ As for Logos itself: its parser is not verified, it doesn't read the constant
 arrays of Inox's maps and bags, which are in cvc5's expert signature (the
 checker then checks the rules, and Ethos the proof), and it reports a proof
 outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
+
+## Maps with finite key sorts
+
+A certificate over a map whose keys are Booleans, bit-vectors or the unit type
+is refused: `Source.kind` (`Inox/Source.lean`) gives a map a kind only where
+`infSort` holds of the sort of its keys.
+
+No lemma can lift this with the semantics as it is. There, two maps are equal
+where their defaults are equal and their entries agree (`same_upto`,
+`proofs/semantics/Inox/Semantics.lean`), also where the entries cover every key.
+So `FiniteMap(Seq(() -> 1), 0)` and `FiniteMap(Seq(), 1)`, of the type
+`Map[Unit, Int]`, are different values. The arrays of the solver are
+extensional and do not tell them apart, so a translation of the values to Logos
+that keeps equality does not exist. The evaluator of Inox also compares the
+defaults (`RecursiveEvaluator.valuesEqual`).
+
+A proof needs the semantics, and the evaluator with it, to compare maps over
+finite key sorts key by key. Then, for each such sort, it needs:
+
+- the list of its canonical values, with a proof that it is complete;
+- the map of Logos of a map of Inox over such keys: the default of the sort of
+  the values, with an entry for every key whose value differs from it;
+- for that map, what `mapOf_canonical`, `mapOf_lookup`, `mapOf_ext` and
+  `map_inv` say of `mapOf`;
+- then `kind` without the `infSort` condition, and the same in
+  `Inox/Joined/ElemLow.lean`, `Inox/Joined/LowAll.lean` and the check of types
+  in `Inox/Joined/Read.lean`.

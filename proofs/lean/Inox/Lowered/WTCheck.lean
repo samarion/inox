@@ -506,6 +506,7 @@ def inferWT (Δ : Id → Option Ty) : Expr → WTM Ty
     match S.absAt c tps with
     | some (_, s, k) =>
       req (!(S.isPartial && (S.invs c).isSome)) .signature e
+      req (S.ctors c (erase_all (tps.map (tyAt S.tenv)))).isSome .signature e
       match Ts with
       | [U] =>
         req (optKEq (S.kindAt U) (some k)) .arguments e
@@ -1160,14 +1161,14 @@ theorem inferWT_sound : ∀ (e : Expr) (Δ : Id → Option Ty) (T : Ty),
     split at h
     · next g s k hq =>
       simp only [bind_ok] at h
-      obtain ⟨_, h1, h⟩ := h
+      obtain ⟨_, h1, _, h1c, h⟩ := h
       split at h
       · next U =>
         simp only [bind_ok] at h
         obtain ⟨_, h2, h3⟩ := h
         match es, hl, hw with
         | [a], _, hw =>
-          exact .quot hq (by simpa only [req_ok, Bool.not_eq_true'] using h1) (repTy_ok h3) (optKEq_eq (req_ok.mp h2))
+          exact .quot hq (by simpa only [req_ok, Bool.not_eq_true'] using h1) (req_ok.mp h1c) (repTy_ok h3) (optKEq_eq (req_ok.mp h2))
             (hw 0 (by simp))
       · cases h
     · next hq =>

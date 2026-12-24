@@ -194,10 +194,11 @@ def calleesIn : Nat → Expr → List Id
       | none => []
 
 /-- The lambdas that are operations, which the body `q` of the query applies: those that `L` has of
-the functions that `q` calls. -/
+the functions that `q` calls, and of the variables of the query that `q` calls (`lamBodies`). -/
 def opLams (L : Link) (q : Expr) : List (Expr → Option Expr) :=
-  if L.lf.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c =>
-    (L.lf.lookup c).bind fun (ps, a, _) => if (opArgs a).isSome then some (asApplied ps a) else none
+  if L.lf.isEmpty && L.lc.isEmpty && L.lm.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c =>
+    ((L.lf.lookup c).or ((L.lc.lookup c).or (L.lm.lookup c))).bind fun (ps, a, _) =>
+      if (opArgs a).isSome then some (asApplied ps a) else none
 
 /-- The bodies `bs`, and those with the operations that the body `q` of the query applies as lambdas
 as such applications (`applyOps`). -/
@@ -518,7 +519,7 @@ theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P E
   intro n as r hA hr
   obtain ⟨m, hr⟩ := hw hr
   obtain ⟨tys, vs⟩ := env
-  rw [fapplyA] at hr
+  rw [fapplyA_closure] at hr
   split at hr
   · cases hr
   cases hb : bind_all (param_ids ps) as with
@@ -526,7 +527,7 @@ theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P E
     rw [hb] at hr
     obtain ⟨k, r', hr', he⟩ := h _ _ _ (hA _ hb) hr
     refine ⟨max k 0 + 1, r', ?_, he⟩
-    rw [fapplyA, dite_eq_right (by omega)]
+    rw [fapplyA_closure, dite_eq_right (by omega)]
     simp only [hb, Int.add_sub_cancel]
     exact (Inox.FMono.feval_mono_all hO (show k ≤ max k 0 by omega) _ _).ok hr'
   | _ => rw [hb] at hr; cases hr

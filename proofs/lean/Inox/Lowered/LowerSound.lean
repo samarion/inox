@@ -716,11 +716,14 @@ theorem lowerInv_lowers {Γ : Id → Option (Expr × LK)}
   unfold lowerInv at h
   split at h
   · next s ks p fields B hk hv =>
+    split at h
+    case isFalse => cases h
+    next hq =>
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
       Prod.mk.injEq] at h
     obtain ⟨es', hes, I, hI, J, hJ, rfl, rfl⟩ := h
     obtain ⟨hcl, hk⟩ := kindsAt_spec hk
-    exact .adtInvLet hc hv (offVars_nodup _ _) (by rw [offVars_length, argsAt_length hes])
+    exact .adtInvLet hc hv hq (offVars_nodup _ _) (by rw [offVars_length, argsAt_length hes])
       (offVars_length _ _) (fun _ hx => offVars_free hx) hI
       (atK_lowers (fun _ _ hr => hrec _ _ _ _ hr) hJ) (argsAt_lowers (hrec Γ) hes)
       (.inr ⟨s, rfl, hk, hcl⟩)
@@ -728,11 +731,17 @@ theorem lowerInv_lowers {Γ : Id → Option (Expr × LK)}
 
 theorem selectAt_lowers {Γ : Id → Option (Expr × LK)} {a : Expr} {ra : Option (Expr × LK)}
     {i : Int} {e' : Expr} {k : LK} (hrec : ∀ e' k, ra = some (e', k) → Lowers S Γ a e' k)
-    (h : selectAt ra i = some (e', k)) : Lowers S Γ (.TupleSelect a i) e' k := by
+    (h : selectAt S ra i = some (e', k)) : Lowers S Γ (.TupleSelect a i) e' k := by
   unfold selectAt at h
   split at h
   · split at h
     · next k0 hk0 => cases h; exact .tupSelK (hrec _ _ rfl) hk0
+    · cases h
+  · split at h
+    · next fs k0 hc hk0 =>
+      obtain ⟨f', hf, he⟩ := Option.map_eq_some_iff.mp h
+      cases he
+      exact .tdSel (hrec _ _ rfl) hc hf hk0
     · cases h
   · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (atK_lowers hrec ha)
 
@@ -1201,11 +1210,14 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         · cases h
         next hpi =>
         split at h
-        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
-          exact .quot hq hcl (ihk ha) fun (hp : S.isPartial = true) => by
-            cases hi : S.invs c
-            · exact hi
-            · simp [hp, hi] at hpi
+        · split at h
+          · next hc =>
+            obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+            exact .quot hq hcl hc (ihk ha) fun (hp : S.isPartial = true) => by
+              cases hi : S.invs c
+              · exact hi
+              · simp [hp, hi] at hpi
+          · cases h
         · cases h
       split at h
       · rename_i c' hc
@@ -1248,7 +1260,10 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         · cases h
     case ADTSelector a f =>
       split at h
-      · cases h
+      · obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some h
+        split at h
+        · next hr => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selRead hr (ihk ha)
+        · cases h
       next hqf =>
       replace hqf : S.quotf f = false := by simpa using hqf
       split at h

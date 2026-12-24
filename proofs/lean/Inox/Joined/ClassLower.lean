@@ -199,6 +199,26 @@ theorem evs_plain : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → Plai
     simp at h
 end
 
+/-- Values of one step, one of them plain, are the same value. -/
+theorem cstep_plain {T : Ty} {a b : Value} (h : CStep O P T a b) (hp : Plain a ∨ Plain b) :
+    a = b := by
+  obtain ⟨-, -, h | h⟩ := h
+  · obtain ⟨l, h, -⟩ := h.trq world_self
+    exact tr_plain h hp
+  · rcases hp with hp | hp
+    · exact ev_plain h hp
+    · exact (ev_plain (Inox.Equivalent.eqv_symm h) hp).symm
+
+/-- Values of one class, one of them plain, are the same value. -/
+theorem csame_plain {T : Ty} {a b : Value} (h : CSame O P T a b) : Plain a ∨ Plain b → a = b := by
+  induction h with
+  | step h => exact cstep_plain h
+  | symm _ ih => exact fun hp => (ih hp.symm).symm
+  | trans _ _ ih1 ih2 =>
+    rintro (hp | hp)
+    · have e1 := ih1 (.inl hp); subst e1; exact ih2 (.inl hp)
+    · have e2 := ih2 (.inr hp); subst e2; exact ih1 (.inr hp)
+
 mutual
 /-- Values related by `TR` hold collections outside closures alike. -/
 theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → (NoColl a ↔ NoColl b)
