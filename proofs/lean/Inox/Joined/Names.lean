@@ -3423,10 +3423,11 @@ theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × 
 /-- The function that applies the codes of the function values of the type `T`, where every integer
 stands for a function value of `T`, as Inox types it: a type without refinements over which a
 quantifier of the query quantifies (`qfTy`), with a default function value, where the functions are
-partial, or the classes go by results (`Link.qt`) and the function values of `T` are total. -/
+partial, or the classes go by results (`Link.qt`) and the function values of `T` are total, whatever function
+values they take (`looseUp`). -/
 def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
-    (if R.total then L.qt && !R.loose T else typedPart R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
+    (if R.total then L.qt && !looseUp R.loosePats (erase T) else typedPart R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
 /-- The type of a variable `x` that the lambda `c` captures and that `Link.capG` doesn't read as a function

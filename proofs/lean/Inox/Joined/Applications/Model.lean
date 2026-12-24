@@ -4147,6 +4147,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           simp only [fevalA, feval_boolA, hlv y hy hpre hnw hyb (.inr hq'), hn, Bool.not_true,
             Bool.not_false]⟩
       · exact absurd rfl (hnr _ _)
+      · exact ⟨1, by simp [fevalA, feval_orA, feval_boolA]⟩
       · cases hlit
     obtain ⟨n', hn⟩ := hFins q hqf
     have hqN := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left n' 0) q _).ok hn

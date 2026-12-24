@@ -217,9 +217,9 @@ theorem levelParts_succ (k : Nat) : levelParts P GT (k + 1) =
 tells the values of exactly to the values of a class (`ResTold`). -/
 structure ResultsOk (O : Oracle) (P : Program) : Prop where
   told : ResTold O P
-  /-- a function value that needn't terminate is the same as itself as a function, where its parameters and
-  results are first-order (`perS_looseFo`) -/
-  loose : ∀ T v, looseFo ByResults.looses (pCs P) (pSs P) T = true → perTy P T = true → erase T = T →
+  /-- a function value that needn't terminate is the same as itself as a function, at the types of `selfFn`
+  (`perS_selfFn`) -/
+  loose : ∀ T v, selfFn ByResults.looses (pCs P) (pSs P) T = true → perTy P T = true → erase T = T →
     TCV O P T v → PerS O P T v v
 
 omit [ByResults] in
