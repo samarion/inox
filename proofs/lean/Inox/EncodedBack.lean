@@ -1922,8 +1922,11 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨-, hNP⟩ := hF.2.1 _ _ _ _ hf
+    case inr => exact (uninterp_none_ok hNP hrP hv').elim
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP hrP hv'
     obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')

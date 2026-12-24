@@ -217,12 +217,11 @@ theorem clo_tcv [KeepsAdmitted O P] (hO : O.Sound) {ps : List Param} {b : Expr} 
     (hc : ∀ x, occurs_free x b = false) :
     TCV O P (.FunctionType (erase_all (param_types ps)) (erase U))
       (.ClosureV ps b (.Env [] [])) := by
-  have had := admissible_of_clo (KeepsAdmitted.distinct (O := O) (P := P)) hO.toSoundRest (Γ := [])
+  have had := admissible_of_clo (A := .admitted O P) (KeepsAdmitted.distinct (O := O) (P := P)) hO.toSoundRest (Γ := [])
     (vs := []) gtOk_nil (hb ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ [])) tyAgree_nil hp
     (reads_declared_of_closed hc ps) (fun x _ => by simp [ibVarTy, lookup_var]) (by simp [ibVarTy]) (fun x T a hx => by simp [ibVarTy] at hx)
-  have hA := KeepsAdmitted.checked (O := O) (P := P) _ _
-    (by simp only [erase, erase_erase, erase_all_erase_all]) had
+  have hA := KeepsAdmitted.pure (O := O) (P := P) _ _ _ _ hp had
   have := TCVA.clo (A := .admitted O P) (P := P) (ps := ps) (b := b) (tys := []) (vs := [])
     (hA := ⟨hA⟩) [] gtOk_nil [] [] (hb _) (fun x _ => by simp [ibVarTy, lookup_var])
     (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil (.inr (ctxDecl_of_mem (by simp)))

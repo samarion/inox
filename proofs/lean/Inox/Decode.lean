@@ -319,7 +319,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
       Expr.Tuple.inj (ihvs hu _ _ _ _ ⟨_, _, hvs2⟩ rfl hu2),
       ihd hu _ _ _ _ ⟨_, _, hd2⟩ rfl hu2, encTy_inj hkt hkt2 ek.symm,
       encTy_inj hvt hvt2 ev.symm]
-  case lambda hub _ Γ0 ps ps' body body' ks k _ _ _ hp _ hps hnb _ ih =>
+  case lambda hub _ Γ0 ps ps' body body' ks k _ _ _ hp _ hps hnb _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))

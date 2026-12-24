@@ -47,9 +47,13 @@ theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = al
     rw [hf] at hg
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hg
     exact hg
-  · obtain ⟨⟨u, ut⟩, hmu, hu'⟩ := List.mem_filterMap.1 hm
-    obtain ⟨rfl, -⟩ := encInterp_spec hu'
-    exact hu _ hmu
+  · rcases List.mem_append.1 hm with hm | hm
+    · obtain ⟨⟨u, ut⟩, hmu, hu'⟩ := List.mem_filterMap.1 hm
+      obtain ⟨rfl, -⟩ := encInterp_spec hu'
+      exact hu _ hmu
+    · obtain ⟨f, tps, ps, pts, r, b, he, -, e, hme, rfl⟩ := mem_genInterps hm
+      cases he
+      exact hu _ hme
 
 /-- `coverCheck` checks `dropCheck`. -/
 theorem dropCheck_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :

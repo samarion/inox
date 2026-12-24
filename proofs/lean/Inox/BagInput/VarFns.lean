@@ -140,11 +140,12 @@ theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {
 /-- `PosTy` at a signature with more elements. -/
 theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hE : S.Extends ek fa ta qt fu fl tot fe) {N : Names} {Te : Nat → Ty → Prop}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hE : S.Extends ek fa ta qt fu fl tot fe un lt et) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
-    PosTy (S.withElems ek fa ta qt fu fl tot fe) N Te ok F X Y G D t k := by
+    PosTy (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te ok F X Y G D t k := by
   induction h with
   | base h hF ht => exact .base (h.move hE) hF ht
   | sort h => exact .sort h

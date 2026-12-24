@@ -204,12 +204,13 @@ variable {O : Oracle}
 /-- The bases of `bagBaseCheck` are of `ResBase`. -/
 theorem bagBaseCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
-    {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe) {Ps P : Program}
+    {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe un lt et) {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
     (hown : ∀ i ∈ C.own, OwnedC O P C.names R T0 i)
-    (hprs : ∀ i ∈ C.pairs, PairE O Ps P C.names R T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) i) :
+    (hprs : ∀ i ∈ C.pairs, PairE O Ps P C.names R T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) i) :
     ∀ T T' k, bagBaseCheck C T T' k = true →
-      ResBase O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (TeOf C.elems) T T' k := by
+      ResBase O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf C.elems) T T' k := by
   intro T T' k h
   simp only [bagBaseCheck, Bool.and_eq_true] at h
   exact .inr (.inl ⟨argBaseCheck_sound hX T T' k h.1, partsCheck_sound hown hprs _ (Nat.lt_succ_self _) h.2⟩)
@@ -220,16 +221,17 @@ are of `ResBase`. -/
 theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) inv bi eq b1 b2)
-    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe).Ok)
-    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe)) (hR : O.Respects) (hTW : O.Answered)
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe un lt et)
+    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) inv bi eq b1 b2)
+    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et).Ok)
+    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et)) (hR : O.Respects) (hTW : O.Answered)
     (hTe : TysAt O C.names qt (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
     (hK : ∀ b, rb = some b → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
-      (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (TeOf C.elems) plain ∧
+      (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf C.elems) plain ∧
       ∀ T T' k, b T T' k = true → ResBase O R0.program Re.program C.names R E T0
-        (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (TeOf C.elems) T T' k)
+        (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf C.elems) T T' k)
     (hR0 : R0.ContractsHold O) {c' : Contract}
     (hk : keepContract C R0 Re rb c' = true) : ContractAt O Re.program Re.total c' [] := by
   simp only [keepContract, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.any_eq_true,
@@ -301,16 +303,17 @@ the input hold. -/
 theorem contractsHold_of_keep {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) inv bi eq b1 b2)
-    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe).Ok)
-    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe)) (hR : O.Respects) (hTW : O.Answered)
+    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe un lt et)
+    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) inv bi eq b1 b2)
+    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et).Ok)
+    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et)) (hR : O.Respects) (hTW : O.Answered)
     (hTe : TysAt O C.names qt (TeOf C.elems) T0 [] []) {rb : Option (Ty → Ty → Kind → Bool)}
     (hK : ∀ b, rb = some b → ∃ plain, ResKeeps O R0.program Re.program C.names R T0
-      (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (TeOf C.elems) plain ∧
+      (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf C.elems) plain ∧
       ∀ T T' k, b T T' k = true → ResBase O R0.program Re.program C.names R E T0
-        (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (TeOf C.elems) T T' k)
+        (C.sig.sig.withElems ek fa ta qt fu fl tot fe un lt et) (TeOf C.elems) T T' k)
     (hR0 : R0.ContractsHold O) (hall : Re.contracts.all (keepContract C R0 Re rb) = true) :
     Re.ContractsHold O := by
   intro c hc θ hl _

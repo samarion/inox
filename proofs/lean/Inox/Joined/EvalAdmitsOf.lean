@@ -46,7 +46,7 @@ theorem admissible_lamsListed {S : USig}
     (hag : TyAgree σ tys)
     (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
       declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admitted O P) P Γ vs) :
+    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admissible O P) P Γ vs) :
     admissible O P (O.lambdas P) (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs)) = true :=
@@ -69,7 +69,7 @@ theorem lams_admitted_lamsListed {S : USig}
     {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree σ tys)
     (hd : ∀ x u uenv, TypeBinding.TypeBinding x u uenv ∈ tys →
       declared_type (pSs P) (erase (Intended.resolveT uenv u)) = true)
-    (hbd : CtxBound Δ vs (.Lambda ps b)) (hval : CtxVA (.admitted O P) P Δ vs) :
+    (hbd : CtxBound Δ vs (.Lambda ps b)) (hval : CtxVA (.admissible O P) P Δ vs) :
     (∀ x T, ibVarTy Δ x = some T → occurs_free x (.Lambda ps b) = true →
       declared_type (pSs P) (erase T) = true) ∧
     admissible O P (O.lambdas P) (.FunctionType
@@ -91,14 +91,14 @@ theorem apply_lamsListed {S : USig}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty} (hGT : GTOk P GT)
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admitted O P) P Γ vs)
+    (hbd : CtxBound Γ vs (.Lambda ps b)) (hval : CtxVA (.admissible O P) P Γ vs)
     (hag : TyAgree σ tys)
-    (hadm : Ask.admitted O P (.FunctionType
+    (hadm : Ask.admissible O P (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs))) :
-    LamsAt (.admitted O P) P GT σ Γ tys vs ((param_ids ps).zip
+    LamsAt (.admissible O P) P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
-  have hAC := askChecked_admitted hD
+  have hAC := askChecked_admissible hD
   intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
   have h0 : admissible _ _ _ _ _ = true := hadm
   unfold admissible at h0
@@ -120,7 +120,7 @@ theorem apply_lamsListed {S : USig}
         (erase_all ((param_types qs2).map
           (esubst fun x => (ctxL (env_subst O tw)).lookup x))) (erase U2))
         (.ClosureV qs2 c2 (.Env tw ws2)) = true →
-      Ask.admitted O P (.FunctionType
+      Ask.admissible O P (.FunctionType
         (erase_all ((param_types ps2).map (esubst fun x => σ.lookup x))) (erase U2))
         (.ClosureV ps2 b2 (.Env tys ws)) := fun hev2 hpe hw => by
     show admissible _ _ _ _ _ = true
@@ -189,7 +189,7 @@ check generically, whose type check is closed, and whose interpretations have pu
 theorem evalAdmits_lamsListed {S : USig}
     (hO : O.SoundRest) (hD : DistinctEv O P) (hLL : LamsListed O P S)
     (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) :
-    EvalAdmits (.admitted O P) P where
+    EvalAdmits (.admissible O P) P where
   apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hLL hG hcl hGT hb hbd hval hag hA
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨hd, ha⟩ := lams_admitted_lamsListed hO hD hLL hG

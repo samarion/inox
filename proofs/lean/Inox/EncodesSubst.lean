@@ -189,11 +189,13 @@ structure Fits (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) 
   paramKind : σ.kind S.paramKind = S.paramKind
   mergeTys : ∀ (T0 : Nat → Ty) tps, S.mergeTys (fun i => T0 (σ.bag i)) tps → S.mergeTys T0 tps
 
-/-- What a signature has to keep of a substitution for the encodings of lambdas: where it compares the
-functions of the kinds of a lambda, the types of the parameters have the kinds of comparisons. -/
+/-- What a signature has to keep of a substitution for the encodings of lambdas: what the kinds of their
+parameters are to the types (`Sig.lamTys`), and where it compares the functions of these kinds, the types of
+the parameters have the kinds of comparisons. -/
 def FitsCmp (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) : Prop :=
-  ∀ ks t, S.cmpArgs (ks.map σ.kind) = true → (S.cmpArgs ks = true → ArgTyAt S N Te t (.tuple ks)) →
-    ArgTyAt S N Te' t (.tuple (ks.map σ.kind))
+  ∀ ks ts, S.lamTys Te ts ks → (S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType ts) (.tuple ks)) →
+    S.lamTys Te' ts (ks.map σ.kind) ∧
+      (S.cmpArgs (ks.map σ.kind) = true → ArgTyAt S N Te' (.TupleType ts) (.tuple (ks.map σ.kind)))
 
 /-- What a signature has to keep of a substitution for the encodings of quantifiers and of extensional
 operations: the elements that quantifiers range over and their inhabited kinds, first-order kinds,
@@ -293,10 +295,11 @@ range over of every element. -/
 theorem ArgTyAt.subst (hte : ∀ i T, Te i T → Te' (σ.bag i) T)
     (hbag : ∀ i k, BagKind S i k → BagKind S (σ.bag i) (σ.kind k))
     (hq : ∀ i, S.quant i = true → S.quant (σ.bag i) = true) (hpk : σ.kind S.paramKind = S.paramKind)
-    (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
+    (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) (htt : ∀ T0, S.elemTys T0 → S.elemTys fun i => T0 (σ.bag i))
+    {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
     ArgTyAt S N Te' t (σ.kind k) := by
-  intro O hO T0 he tys tys' hT
-  exact (h O hO (fun i => T0 (σ.bag i)) (fun i => he _) tys tys'
+  intro O hO T0 he hE tys tys' hT
+  exact (h O hO (fun i => T0 (σ.bag i)) (fun i => he _) (htt _ hE) tys tys'
     ⟨fun i T hT' => hT.1 _ _ (hte i T hT'), fun i T hT' => hT.2.1 _ _ (hte i T hT'), hT.2.2.1,
       fun _ _ _ h => nomatch h⟩).subst
     (U' := fun i T => T = T0 i) (fun _ _ h => h) (fun i _ k _ h => hbag i k h) (fun i _ _ h => hq i h)
@@ -598,7 +601,8 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     rw [KSub.kind_bag, Bool.false_and] at h1
     rw [KSub.kind_bag, Bool.false_and]
     exact .drop hS hT0 (fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)) hpf h1
-  case lambda _ _ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty ihb =>
+  case lambda _ _ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty hlt ihb =>
+    have hfl' := (hQ.2.resolve_right (by simp [anyE, isLam])) _ _ hlt hty
     rw [KSub.kind_fn]
     have hub' : S.flatFns = true ∨ (u && b) = true → (ub && b) = true := by
       intro h
@@ -608,7 +612,7 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
         · rw [hfl rfl] at h; cases h
         · simp at h
       | true => simp only [Bool.and_true] at h ⊢; exact hub h
-    refine .lambda (ub := ub && b) hub' hcb (Γ0.map fun p => (p.1, σ.kind p.2)) ?_ ?_ ?_ hp (ihb (by qs) ?_) hps hnb ?_
+    refine .lambda (ub := ub && b) hub' hcb (Γ0.map fun p => (p.1, σ.kind p.2)) ?_ ?_ ?_ hp (ihb (by qs) ?_) hps hnb hfl'.2 hfl'.1
     · intro p hp
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
       rw [hΓ, hΓ0 q hq]; rfl
@@ -620,7 +624,6 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
       exact hfree' q hq
     · intro x
       rw [← lookup_map_snd σ.kind, List.map_append, zip_map_snd]
-    · exact fun h => (hQ.2.resolve_right (by simp [anyE, isLam])) _ _ h hty
   case app _ _ _ f f' es es' ks k hub hcl _ _ ihf iha =>
     have h1 := ihf (by qs) hΓ
     have h2 := iha (by qs) hΓ
@@ -768,12 +771,14 @@ theorem Encodes.subst_lambda (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = tru
     (h : Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
     (hQ : σ.FitsQ N S Te Te' ∨ anyE isQ (fun _ => false) body = false)
     (hL : anyE isLam (fun _ => false) body = false)
-    (hC : S.cmpArgs (ks.map σ.kind) = true → (S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple ks)) →
-      ArgTyAt S N Te' (.TupleType (param_types ps)) (.tuple (ks.map σ.kind)))
+    (hC : S.lamTys Te (param_types ps) ks →
+      (S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple ks)) →
+      S.lamTys Te' (param_types ps) (ks.map σ.kind) ∧
+        (S.cmpArgs (ks.map σ.kind) = true → ArgTyAt S N Te' (.TupleType (param_types ps)) (.tuple (ks.map σ.kind))))
     {Γ' : Id → Option Kind} (hΓ : ∀ x, Γ' x = (Γ x).map σ.kind) :
     Encodes N S Te' cl Γ' (.Lambda ps body) (.Lambda ps' body') (σ.kind (.fn ks k)) (u && b) := by
   cases h with
-  | lambda hub hcb Γ0 hΓ0 hfree hfree' hp hbd hps hnb hty =>
+  | lambda hub hcb Γ0 hΓ0 hfree hfree' hp hbd hps hnb hty hlt =>
     rename_i cb ub
     rw [KSub.kind_fn]
     have hub' : S.flatFns = true ∨ (u && b) = true → (ub && b) = true := by
@@ -785,7 +790,7 @@ theorem Encodes.subst_lambda (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = tru
         · simp at h
       | true => simp only [Bool.and_true] at h ⊢; exact hub h
     refine .lambda (ub := ub && b) hub' hcb (Γ0.map fun p => (p.1, σ.kind p.2)) ?_ ?_ ?_ hp
-      (hbd.subst hσ b hb hfl ⟨hQ, .inr hL⟩ ?_) hps hnb (fun h => hC h hty)
+      (hbd.subst hσ b hb hfl ⟨hQ, .inr hL⟩ ?_) hps hnb (hC hlt hty).2 (hC hlt hty).1
     · intro p hp
       obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
       rw [hΓ, hΓ0 q hq]; rfl

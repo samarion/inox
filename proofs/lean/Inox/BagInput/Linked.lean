@@ -237,7 +237,7 @@ theorem encSigs_of_mem {C : Coverage} {R0 Re : InputRead} (hud : unintDeclCheck 
   rcases List.mem_append.1 hm with hm | hm
   · exact ⟨_, _, List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩), (erase_all_erase_all _).symm,
       (erase_erase _).symm⟩
-  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
+  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 (mem_encInterps_plain hud hm)
     obtain ⟨rfl, rfl, T, _, _, _, _, _, hT, -, rfl, rfl, -⟩ := encInterp_spec he
     obtain ⟨-, ha, -⟩ := unintDeclCheck_spec hud (unintTyOf_mem hT)
     exact ⟨_, _, List.mem_append_left _ (List.mem_map.2 ⟨_, mem_inSigs hu hT ha, rfl⟩), rfl, rfl⟩
@@ -291,7 +291,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
     (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne hAgE hLs hGwE hclE hIPe)
+    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _) hAgE hLs hGwE hclE hIPe)
     (fun hx' => absurd hx hx')
     fun O1 h1 _ h3 h4 h5 h6 _ _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
 

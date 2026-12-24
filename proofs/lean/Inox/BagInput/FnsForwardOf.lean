@@ -103,7 +103,7 @@ theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok 
     FnsForward O C R0 Re Ls :=
   fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
 end
 
 end Inox.BagInput

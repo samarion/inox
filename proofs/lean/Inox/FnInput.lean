@@ -191,10 +191,11 @@ end
 /-- `FnsTyAt` at a signature with more elements. -/
 theorem _root_.Inox.Encoded.FnsTyAt.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot fe) {N : Names} {Te : Nat → Ty → Prop}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {G : Ty → Kind → Prop} {D : Bool → Id → List Ty → Kind → Prop} {b : Bool} {t : Ty}
-    {k : Kind} (h : FnsTyAt S N Te ok G D b t k) : FnsTyAt (S.withElems ek fa ta qt fu fl tot fe) N Te ok G D b t k := by
+    {k : Kind} (h : FnsTyAt S N Te ok G D b t k) : FnsTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te ok G D b t k := by
   induction h with
   | base h ho => exact .base (h.move hX) ho
   | sort h hb => exact .sort h hb

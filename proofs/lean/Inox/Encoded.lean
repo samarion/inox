@@ -200,6 +200,11 @@ structure Sig where
   totalAt : Id → List Ty → Bool := fun _ _ => false
   /-- The kinds of the arguments of the functions that the input compares. -/
   cmpArgs : List Kind → Bool := fun _ => false
+  /-- What the kinds of the parameters of lambdas are to their types, given the types of the elements:
+  asked of the lambdas of functions with type parameters, whose instances may be compared. -/
+  lamTys : (Nat → Ty → Prop) → List Ty → List Kind → Prop := fun _ _ _ => True
+  /-- What is known of the types of the elements. -/
+  elemTys : (Nat → Ty) → Prop := fun _ => True
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and bodies, which are the same in both programs. -/
   calls : Inox.CallPred.Calls := fun _ => none
@@ -794,11 +799,11 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Q : Nat → Bool} {
 without its refinements, a type of `ArgTy`: what the comparison of functions takes of the types of
 their parameters. -/
 def ArgTyAt (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (t : Ty) (k : Kind) : Prop :=
-  ∀ O : Oracle, O.Sound → ∀ T0 : Nat → Ty, (∀ i, erase (T0 i) = T0 i) → ∀ tys tys',
+  ∀ O : Oracle, O.Sound → ∀ T0 : Nat → Ty, (∀ i, erase (T0 i) = T0 i) → S.elemTys T0 → ∀ tys tys',
     TysAt O N (fun _ => false) Te T0 tys tys' → ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k
 
 theorem ArgTy.at {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
-    ArgTyAt S N Te t k := fun _ hO _ he _ _ hT => argTy_resolved hO he hT h
+    ArgTyAt S N Te t k := fun _ hO _ he _ _ _ hT => argTy_resolved hO he hT h
 
 end
 
@@ -1147,7 +1152,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hp : param_ids ps = param_ids ps')
       (hb : Encodes N S Te cb (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k ub)
       (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true)
-      (hty : S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple ks)) :
+      (hty : S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple ks))
+      (hlt : S.lamTys Te (param_types ps) ks) :
       Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u
   | app {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind}
       {k : Kind} (hub : u = true → S.flatFns = true)
@@ -1203,7 +1209,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.PropAssume p b) (.PropAssume p' b') k u
   | uninterp {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {is : List Nat} {f : Id} {tps : List Ty}
       {ks : List Kind} {k : Kind} {es es' : List Expr} (hf : S.unint f is = some (ks, k))
-      (hts : ElemTys Te is tps) (hnb : noBags N tps = true) (hu : u = true → S.flat f is = true)
+      (hts : ElemTys Te is (erase_all tps)) (hnb : noBags N tps = true) (hu : u = true → S.flat f is = true)
       (hcl : cl = true → S.total f is = true)
       (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple ks) u) :
       Encodes N S Te cl Γ (.UninterpretedCall f tps es) (.UninterpretedCall f (encTys N tps) es') k u
@@ -1524,6 +1530,11 @@ def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program
   | .Program _ _ _ is _ _ =>
     ∃ pts r, lookup_interpretation is f tps = .Ok (.Interpretation f tps params pts r body)
 
+/-- The program has no interpretation of the uninterpreted function `f` at the type arguments `tps`:
+its calls there are stuck. -/
+def NoInterp (f : Id) (tps : List Ty) : Program → Prop
+  | .Program _ _ _ is _ _ => lookup_interpretation is f tps = .Stuck
+
 /-- The program has the function `f` of the encoder of merges of maps, whose body calls the
 uninterpreted function `g`, which it interprets as the merge at the type arguments `M`. -/
 def MergeIn (f g : Id) (M : List Ty → Prop) (Q : Program) : Prop :=
@@ -1622,6 +1633,8 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   /-- Where the input may compare functions, both programs compare them by their values, or neither
   does. -/
   funEq : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P)
+  /-- The types of the elements are as the signature says. -/
+  elemTys : S.elemTys T0
 
 /-- The variables `Γ` have values that relate, at their kinds, in the environments `vars` and `vars'`. -/
 def RelEnv (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -2391,7 +2404,8 @@ theorem ResElems.of_eq {Q : Nat → Bool} {T0 : Nat → Ty} (he : ∀ i, erase (
   | i :: is, _, rfl => .cons ⟨he i, fun _ => rfl⟩ (ResElems.of_eq he rfl)
 
 /-- The functions of the encoded program are what the encoder makes of those of the input, and
-so are the interpretations of its uninterpreted functions. -/
+so are the interpretations of its uninterpreted functions, where the input has some: an entry of an
+uninterpreted function at type arguments that neither program interprets is stuck in both. -/
 def Funs (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig) : Prop :=
   (∀ f is ks k, S.funs f is = some (ks, k) →
     ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
@@ -2401,10 +2415,11 @@ def Funs (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig) :
         (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
           ∀ i T, Tf i T → S.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
   (∀ f is ks k, S.unint f is = some (ks, k) →
-    ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
+    (∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
       InterpIn f (is.map fun i => encTy N (T0 i)) params body' P ∧
       Encodes N S Tu (S.total f is) (fun x => (params.zip ks).lookup x) body body' k (S.flat f is) ∧
-      (∀ i T, Tu i T → erase (O.resolve [] T) = T0 i) ∧ ∀ i T, Tu i T → S.quant i = true → O.resolve [] T = T0 i) ∧
+      (∀ i T, Tu i T → erase (O.resolve [] T) = T0 i) ∧ ∀ i T, Tu i T → S.quant i = true → O.resolve [] T = T0 i) ∨
+    NoInterp f (is.map T0) Ps ∧ NoInterp f (is.map fun i => encTy N (T0 i)) P) ∧
   (∀ f tps ks k, S.funsAt f tps = some (ks, k) →
     ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
       FunIn f tparams params body' P ∧
@@ -2509,6 +2524,45 @@ theorem noBagPs_of_resolve (hO : O.Sound) {N : Names} {tenv : List TypeBinding} 
     simp only [noBagPs, Bool.and_eq_true] at h ⊢
     exact ⟨noBag_of_resolve hO h.1, noBagPs_of_resolve hO h.2⟩
 end
+
+/-! ## Resolving reads only the erasure of a type -/
+
+theorem substE_append (s : List Param) : ∀ ts us : List Ty,
+    subst_types s (append_types ts us) = append_types (subst_types s ts) (subst_types s us)
+  | [], _ => by simp [append_types, subst_types]
+  | t :: ts, us => by simp [append_types, subst_types, substE_append s ts us]
+
+mutual
+theorem substE (s : List Param) : ∀ t : Ty, subst_type s (erase t) = subst_type s t
+  | .TupleType ts => by simp only [erase, subst_type, substE_all s ts]
+  | .SetType u => by simp only [erase, subst_type, substE s u]
+  | .BagType u => by simp only [erase, subst_type, substE s u]
+  | .MapType u w => by simp only [erase, subst_type, substE s u, substE s w]
+  | .FunctionType ts u => by simp only [erase, subst_type, substE_all s ts, substE s u]
+  | .ADTType _ ts => by simp only [erase, subst_type, substE_all s ts]
+  | .RefinementType _ u _ => by simp only [erase, subst_type]; exact substE s u
+  | .PiType ps u => by simp only [erase, subst_type, substE_params s ps, substE s u]
+  | .SigmaType ps u => by
+    simp only [erase, subst_type, substE_append, substE_params s ps, subst_types,
+      substE s u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by
+    simp only [erase]
+theorem substE_all (s : List Param) : ∀ ts : List Ty,
+    subst_types s (erase_all ts) = subst_types s ts
+  | [] => by simp [erase_all, subst_types]
+  | t :: ts => by simp only [erase_all, subst_types, substE s t, substE_all s ts]
+theorem substE_params (s : List Param) : ∀ ps : List Param,
+    subst_types s (erase_params ps) = subst_params s ps
+  | [] => by simp [erase_params, subst_types, subst_params]
+  | .Param _ t :: ps => by
+    simp only [erase_params, subst_types, subst_params, substE s t, substE_params s ps]
+end
+
+/-- Resolving types erases alike with or without their refinements. -/
+theorem erase_resolve_erase_all {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) (ts : List Ty) :
+    erase_all (O.resolve_all tys (erase_all ts)) = erase_all (O.resolve_all tys ts) := by
+  rw [← erase_subst_resolve_all hO tys, ← erase_subst_resolve_all hO tys, substE_all]
 
 /-- The type arguments of a call of a function that is given elements, in both programs. -/
 theorem poly_tys (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
@@ -2723,6 +2777,38 @@ theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hr, h, hbs]
+
+/-- A call of an uninterpreted function where the program has no interpretation is stuck, once its
+arguments evaluate. -/
+theorem uninterp_none {Q : Program} {f : Id} {tps tps0 : List Ty} (h : NoInterp f tps0 Q) {fuel : Int}
+    {env : Env} (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) {es : List Expr}
+    {vs : List Value} (hvs : feval_listA A noGraph O Q fuel env es = .Ok vs) (hf : 0 < fuel) :
+    fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Stuck := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  have h : lookup_interpretation is f tps0 = .Stuck := h
+  rw [fevalA, hvs]
+  simp only []
+  rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+  simp only [hr, h]
+
+/-- A call of an uninterpreted function where the program has no interpretation has no value. -/
+theorem uninterp_none_ok {Q : Program} {f : Id} {tps tps0 : List Ty} (h : NoInterp f tps0 Q)
+    {fuel : Int} {env : Env} (hr : erase_all (O.resolve_all (env_types env) tps) = tps0)
+    {es : List Expr} {v : Value} (hc : fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Ok v) :
+    False := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  have h : lookup_interpretation is f tps0 = .Stuck := h
+  rw [fevalA] at hc
+  split at hc
+  · by_cases hf : fuel ≤ 0
+    · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
+      cases hc
+    · rw [dite_eq_right_of_eq_false (eq_false hf)] at hc
+      simp only [hr, h, reduceCtorEq] at hc
+  · cases hc
+  · cases hc
 
 /-- The type parameters `[A, B]` of the encoder's function of merges, bound to two type arguments,
 resolve to these. -/
@@ -6150,7 +6236,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       · cases hsv
     · cases hv'
     · cases hv'
-  | @lambda cl Γ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty _ =>
+  | @lambda cl Γ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty _ _ =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
@@ -6170,7 +6256,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
         .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb
-          fun h => hty h _ hO _ hB.erased _ _ (by simpa [env_types] using hT.weak),
+          fun h => hty h _ hO _ hB.erased hB.elemTys _ _ (by simpa [env_types] using hT.weak),
       fun _ _ => by rw [fevalA]; rfl⟩
   | app hff hcl _ _ ihf iha =>
     intro hw
@@ -6240,8 +6326,11 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := (iha hw).1
     intro env env' hT hΓ fuel hfn v hv
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, -⟩ := hF.2.1 _ _ _ _ hf
+    case inr => exact (uninterp_none_ok hNS hrS hv).elim
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS hrS hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
