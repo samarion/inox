@@ -163,10 +163,10 @@ end
 /-- `FnsTy` at a signature with more elements. -/
 theorem _root_.Inox.Encoded.FnsTy.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot) {N : Names} {Te : Nat → Ty → Prop}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
+    (hX : S.Extends ek fa ta qt fu fl tot fe) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G t k) :
-    FnsTy (S.withElems ek fa ta qt fu fl tot) N Te ok G t k := by
+    FnsTy (S.withElems ek fa ta qt fu fl tot fe) N Te ok G t k := by
   induction h with
   | base h ho => exact .base (h.move hX) ho
   | fn hg hc _ _ ih ihu => exact .fn hg (fun h => (hc h).move hX) ih ihu
@@ -204,11 +204,11 @@ theorem fnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {o
 /-- `FoFnsTy` at a signature with more elements. -/
 theorem _root_.Inox.Encoded.FoFnsTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot)
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
+    (hX : S.Extends ek fa ta qt fu fl tot fe)
     {N : Names} {A : Id → Bool} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
     {t : Ty} {k : Kind} (h : FoFnsTy S N A Te ok G t k) :
-    FoFnsTy (S.withElems ek fa ta qt fu fl tot) N A Te ok G t k := ⟨h.1.move hX, h.2⟩
+    FoFnsTy (S.withElems ek fa ta qt fu fl tot fe) N A Te ok G t k := ⟨h.1.move hX, h.2⟩
 
 theorem _root_.Inox.Encoded.FieldsEnc.mono_field {N : Names} {pred : Kind → Id → Expr → Expr → Prop}
     {field field' : Ty → Kind → Prop} {tps : List Id} {args : List Ty} {ps ps' : List Param}
@@ -221,10 +221,10 @@ theorem _root_.Inox.Encoded.FieldsEnc.mono_field {N : Names} {pred : Kind → Id
 /-- `DataSorts` at a signature with more elements. -/
 theorem _root_.Inox.Encoded.DataSorts.move {O : Oracle} {Ps P : Program} {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
     {N : Names} {B B' : Ty → Kind → Prop} (hB : ∀ t k, B t k → B' t k)
     {D : Id → List Ty → Kind → Prop} (h : DataSorts O Ps P S N B D) :
-    DataSorts O Ps P (S.withElems ek fa ta qt fu fl tot) N B' D := by
+    DataSorts O Ps P (S.withElems ek fa ta qt fu fl tot fe) N B' D := by
   intro s args k hd
   obtain ⟨h1, h2, h3, tps, hE⟩ := h s args k hd
   refine ⟨h1, h2, h3, tps, ⟨hE.len, hE.noBag, hE.kind, hE.sortS, hE.sortP, fun c ps hc => ?_, hE.ctorP⟩⟩
@@ -286,16 +286,16 @@ checks. -/
 theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
+    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot fe)
     (hT0 : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → ∀ p ∈ L, T0 p.1 = elemTy C.elems p.1)
-    (hB : Base O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
-    (hFn : Funs O Ps P C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot))
+    (hB : Base O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) inv bi eq b1 b2)
+    (hFn : Funs O Ps P C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe))
     (hRs : Inox.FEquivalent.FRespects noGraph O Ps)
     (hR : Inox.FEquivalent.FRespects noGraph O P) (hs : FnTyping.SameFns Ps P)
     {plain : Ty → Prop} (hK : Keeps O P plain)
     (hp : ∀ Te tys tys', TysAt O C.names qt (TeOf Te) T0 tys tys' → ∀ t k,
-      FnsTy (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
+      FnsTy (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
         OwnedC O P C.names R T0 i) (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
         t k → erase t = t → plain (encTy C.names (O.resolve tys t)))
     (he : ∀ i, qt i = true → ∀ gt v v', R i v v' →
@@ -303,23 +303,23 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       ValChecks O P gt (encTy C.names (T0 i)) v' →
         O.has_type P (.Env [] []) v' (encTy C.names (T0 i)) = true)
     (how : ∀ i ∈ C.own, OwnedC O P C.names R T0 i)
-    {A : Id → Bool} (hfo : (C.sig.sig.withElems ek fa ta qt fu fl tot).fo A)
-    (hq : ∀ i, (C.sig.sig.withElems ek fa ta qt fu fl tot).quant i = true →
-      foKind A ((C.sig.sig.withElems ek fa ta qt fu fl tot).elemKind i) = true)
-    (hpk : foKind A (C.sig.sig.withElems ek fa ta qt fu fl tot).paramKind = true)
+    {A : Id → Bool} (hfo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe).fo A)
+    (hq : ∀ i, (C.sig.sig.withElems ek fa ta qt fu fl tot fe).quant i = true →
+      foKind A ((C.sig.sig.withElems ek fa ta qt fu fl tot fe).elemKind i) = true)
+    (hpk : foKind A (C.sig.sig.withElems ek fa ta qt fu fl tot fe).paramKind = true)
     (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → dataCheck
       (foFnTyCheck C.names C.sig (elemTy C.elems) L C.own C.fnKinds A) C.fnSorts t k = true)
-    (hna : (C.sig.sig.withElems ek fa ta qt fu fl tot).asms = false ∨
+    (hna : (C.sig.sig.withElems ek fa ta qt fu fl tot fe).asms = false ∨
       Inox.AsmConverse.ftOf Ps = .TotalFunctions)
-    (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) t k →
-      Admits O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) t k)
+    (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) t k →
+      Admits O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) t k)
     (hTe : C.fnSorts ≠ [] → TysAt O C.names qt (TeOf C.elems) T0 [] [] ∧
       ∀ p ∈ C.elems, T0 p.1 = elemTy C.elems p.1)
-    (hD : FnSorts O Ps P (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names A (TeOf C.elems)
+    (hD : FnSorts O Ps P (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.names A (TeOf C.elems)
       (fun A => ∀ i, TeOf C.elems i A → OwnedC O P C.names R T0 i)
       (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ C.fnKinds)
       (fun s args k => (s, args, k) ∈ C.fnSorts)) :
-    OneWay O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) := by
+    OneWay O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
   simp only [Bool.and_eq_true, Bool.or_eq_true] at h
@@ -328,19 +328,19 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hFD := (dataCheck_sound (foFnTyCheck_sound how) _ (Nat.lt_succ_self _) (hak _ _ _ _ hm)).mono
     fun _ _ h => h.move hX
   have hO := hB.sound
-  have hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok := sigOk_sound hC.1
+  have hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe).Ok := sigOk_sound hC.1
   -- the encoded program admits the encodings of the functions of the types of functions of a
   -- configuration of the types of elements
   have hadm : ∀ {L : Types} {tys tys' : List TypeBinding}, (∀ p ∈ L, T0 p.1 = elemTy C.elems p.1) →
       (∀ p ∈ L, tyEq p.2 p.2 = true) → TysAt O C.names qt (TeOf L) T0 tys tys' → ∀ ts u ks k,
-      FnsTy (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names (TeOf L)
+      FnsTy (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.names (TeOf L)
         (fun A => ∀ i, TeOf L i A → OwnedC O P C.names R T0 i)
         (fun t k => (atTy (elemTy C.elems) L t, k) ∈ C.fnKinds) (.FunctionType ts u) (.fn ks k) →
       (atTy (elemTy C.elems) L (.FunctionType ts u), .fn ks k) ∈ C.fnKinds →
-      ((C.sig.sig.withElems ek fa ta qt fu fl tot).cmpArgs ks = true →
-        ArgTy (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names (TeOf L) (.TupleType ts) (.tuple ks)) →
+      ((C.sig.sig.withElems ek fa ta qt fu fl tot fe).cmpArgs ks = true →
+        ArgTy (C.sig.sig.withElems ek fa ta qt fu fl tot fe) C.names (TeOf L) (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
-      Admits O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)
+      Admits O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe)
         (O.resolve tys (.FunctionType ts u)) (.fn ks k) := by
     intro L tys tys' e hr hT ts u ks k hf hg hc he
     refine ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k, hT, rfl, rfl, hc⟩
@@ -353,7 +353,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have e := data_erase hO (fun _ _ h => fnTy_erase hB.toBaseCore hT h.1)
     (fun s args k hd => ⟨(hD s args k hd).2.2.1 tys, (hD s args k hd).1⟩) hFD (tyEq_eq he1)
   refine below_fwd hB hRs hR hT e fun n => ?_
-  have ha' := fun ks k f f' (hr : Rel O P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) (.fn ks k) f f') =>
+  have ha' := fun ks k f f' (hr : Rel O P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot fe) (.fn ks k) f f') =>
     apply_alike_base hB hSo hFn hR.oracle (ftOf_same hs) htot hr
   by_cases hF : C.fnSorts = []
   · -- without such sorts, `FnsData` is `FnsTy`

@@ -75,7 +75,7 @@ theorem elemsBack_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
   rw [κOf_lt hl]
   have := pairCheck_sound n he
   rw [← elemsAt_lt hl] at this
-  exact sigOf_eq (C := C) ▸ pairTy_move (fun i => elemsAt_lt) (fun i => κOf_lt) hbe this (hbe i hl)
+  exact sigOf_eq (C := C) ▸ pairTy_move (fun i => elemsAt_lt) (fun i => κOf_lt) hbe (fun _ h => foElem_sigOf (C := C) h) this (hbe i hl)
 
 /-- The sorts whose values hold functions that the lambdas of the input may capture, where the encoded program
 admits only encodings: those that quantifiers may range over. -/

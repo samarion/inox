@@ -154,7 +154,11 @@ theorem bare_sig (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List 
   have e4 : (S.bare fs gs).sig.refine = fun _ _ _ _ _ _ => False := by
     funext Te Γ k x p p'
     simp [CSig.sig, CSig.bare, CSig.low]
-  rw [Sig.bare, Sig.under, ← e1, ← e2, ← e3, ← e4]
+  have e5 : (S.bare fs gs).sig.foElem = S.noPreds.sig.foElem := by
+    funext i
+    simp only [CSig.sig, CSig.bare, CSig.noPreds, CSig.low, List.length_map]
+    rfl
+  rw [Sig.bare, Sig.under, ← e1, ← e2, ← e3, ← e4, ← e5]
   rfl
 
 /-- The invariants of the sorts of `ranges` have the same truth on values that relate, where the coverage is

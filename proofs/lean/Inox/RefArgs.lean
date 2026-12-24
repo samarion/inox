@@ -46,17 +46,17 @@ inductive RefArg (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : List (Id × 
 /-- The parameters of a signature are those of one with more elements and functions. -/
 theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
-    (h : RefArg S N Te Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot) N Te Γ t t' k := by
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
+    (hX : S.Extends ek fa ta qt fu fl tot fe) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (h : RefArg S N Te Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe) N Te Γ t t' k := by
   induction h with
   | base he h => exact .base he (h.move hX)
   | refine _ hp ih => exact .refine ih hp
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | bag _ hk hT ih => exact .bag ih (hX.bag _ _ hk) hT
-  | set _ hk hn ih => exact .set ih hk hn
-  | map _ _ hk hn hm ih ih' => exact .map ih ih' hk hn hm
+  | set _ hk hn ih => exact .set ih (hk.move hX) hn
+  | map _ _ hk hn hm ih ih' => exact .map ih ih' (hk.move hX) hn hm
   | sigmaLast _ ih => exact .sigmaLast ih
   | sigmaCons _ _ ih ihr => exact .sigmaCons ih ihr
 
