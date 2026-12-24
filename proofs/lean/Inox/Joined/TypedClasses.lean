@@ -2,7 +2,7 @@
 module
 
 public import Inox.Joined.ExtTy
-public import Inox.Joined.ChainLower
+public import Inox.Joined.ClassLower
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -180,6 +180,20 @@ theorem csameH_apply [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
   obtain ⟨m', c, hc, hbc⟩ := csame_apply hO hTW (.step (cstep_self (csameH_self hf).2)) hx hb
   exact ⟨m', c, hc, .trans hab (csame_csameH hbc)⟩
 
+/-- `csameH_apply`, asking that the semantics types the arguments only at a type of `H`: elsewhere
+the classes are those of `CSame`. -/
+theorem csameH_apply' [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    {H : Ty → Bool} {Ts : List Ty} {U : Ty} {f g : Value}
+    (hf : CSameH O P H (.FunctionType Ts U) f g) {xs ys : List Value}
+    (hx : RelTs (CSame O P) Ts xs ys)
+    (hty : H (.FunctionType Ts U) = true → O.have_types P (.Env [] []) xs Ts = true)
+    {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
+    ∃ m b, apply O P true m g ys = .Ok b ∧ CSameH O P H U a b := by
+  cases hH : H (.FunctionType Ts U)
+  · obtain ⟨m, b, hb, hab⟩ := csame_apply hO hTW ((csameH_not hH).1 hf) hx ha
+    exact ⟨m, b, hb, csame_csameH hab⟩
+  · exact csameH_apply hO hTW hf hx (hty hH) ha
+
 /-! ## Codes by the classes of `CSameH` -/
 
 /-- A representative of the class of `v` at the type `T`, the same for every value of the class. -/
@@ -265,6 +279,49 @@ theorem chainCodeH_apply [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW 
   obtain ⟨m', b', hb', hab⟩ := csameH_apply hO hTW hfg hx hty ha
   rw [apply_ok_unique hO hb' hb] at hab
   exact hab
+
+/-! ## Codes by classes, given `H` -/
+
+/-- Codes that tell the erased type they were made at, and the class of `CSameH` there of the
+values that have them. -/
+def ClassCodesH (O : Oracle) (P : Program) (H : Ty → Bool) (cd : Ty → Value → Int) : Prop :=
+  ∀ {T T' : Ty} {u w : Value}, cd T u = cd T' w →
+    erase T = erase T' ∧ (u = w ∨ CSameH O P H (erase T) u w)
+
+/-- With no type of `H`, these are `ClassCodes`. -/
+theorem classCodesH_none {cd : Ty → Value → Int} :
+    ClassCodesH O P (fun _ => false) cd ↔ ClassCodes O P cd := by
+  unfold ClassCodesH ClassCodes
+  simp only [csameH_none]
+
+/-- At a type that isn't of `H`, codes of `ClassCodesH` give classes of `CSame`. -/
+theorem ClassCodesH.not {H : Ty → Bool} {cd : Ty → Value → Int} (hC : ClassCodesH O P H cd)
+    {T T' : Ty} {u w : Value} (hT : H (erase T) = false) (h : cd T u = cd T' w) :
+    erase T = erase T' ∧ (u = w ∨ CSame O P (erase T) u w) :=
+  let ⟨he, h⟩ := hC h; ⟨he, h.imp_right (csameH_not hT).1⟩
+
+/-- `ClassCd` with the classes of `CSameH`: the codes are taken at the erasure of their type, and
+give the values of one step of `CStep` at an erased function type one code. -/
+def ClassCdH (O : Oracle) (P : Program) (H : Ty → Bool) (cd : Ty → Value → Int) : Prop :=
+  ClassCodesH O P H cd ∧ ∃ c : Ty → Value → Int, cd = (fun T => c (erase T)) ∧
+    ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
+      CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b
+
+theorem classCdH_none {cd : Ty → Value → Int} :
+    ClassCdH O P (fun _ => false) cd ↔ ClassCd O P cd := by
+  unfold ClassCdH ClassCd
+  rw [classCodesH_none]
+
+/-- The codes by the classes of `CSameH`, at the erased type. -/
+theorem classCdH_chain {H : Ty → Bool} :
+    ClassCdH O P H (fun T => chainCodeH O P H (erase T)) :=
+  ⟨fun h => ⟨(chainCodeH_inv h).1, (chainCodeH_inv h).2⟩, _, rfl,
+    fun _ _ _ _ _ h => chainCodeH_eq (.step (cstep_cstepH h))⟩
+
+/-- A value of one code of `ClassCdH` as a value of type-checked closures is of the class of that
+value. -/
+theorem ClassCdH.codes {H : Ty → Bool} {cd : Ty → Value → Int} (hC : ClassCdH O P H cd) :
+    ClassCodesH O P H cd := hC.1
 
 section
 variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
