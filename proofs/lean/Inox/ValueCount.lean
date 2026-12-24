@@ -50,14 +50,18 @@ def primTy : Ty → Bool
 mutual
 /-- `v` is a value of the type `t` of the program of sorts `ss` and constructors `cs`: in the
 range of its primitive type, a tuple, set or map of such values, or a value of a constructor of
-a sort without equality, with fields of the types of the fields of the constructor. -/
+a sort without equality, with fields of the types of the fields of the constructor. The stored
+types of sets and the type arguments of datatype values are free; the stored key type of a map is
+counted as the key type at the depth of `keys_cover`. -/
 inductive Typed (ss : List ADTSort) (cs : List Constructor) : Ty → Value → Prop
   | prim {t : Ty} {v : Value} : primTy t = true → prim_has_type v t = true → Typed ss cs t v
   | tuple {ts : List Ty} {vs : List Value} : TypedL ss cs ts vs →
       Typed ss cs (.TupleType ts) (.TupleV vs)
   | set {u st : Ty} {xs : List Value} : (∀ x ∈ xs, Typed ss cs u x) →
       Typed ss cs (.SetType u) (.SetV st xs)
-  | map {u w kt wt : Ty} {xs : List MapEntry} {d : Value} : erase kt = u →
+  | map {u w kt wt : Ty} {xs : List MapEntry} {d : Value} :
+      (∀ c, count_upto ss cs (unfold_count ss + 1) c (erase kt) =
+        count_upto ss cs (unfold_count ss + 1) c u) →
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Typed ss cs u x) →
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Typed ss cs w y) → Typed ss cs w d →
       Typed ss cs (.MapType u w) (.MapV kt wt xs d)
@@ -783,7 +787,8 @@ theorem min_pow_min {m n c : Int} (hm : 1 ≤ m) (hn : 1 ≤ n) (hc : 0 < c) :
       rw [min_eq_right h1, min_eq_right (by omega)]
 
 theorem typed_map {u w : Ty} {v : Value} (h : Typed ss cs (.MapType u w) v) :
-    ∃ kt wt xs d, v = .MapV kt wt xs d ∧ erase kt = u ∧ EntriesOf (Typed ss cs u) (Typed ss cs w) xs ∧
+    ∃ kt wt xs d, v = .MapV kt wt xs d ∧ (∀ c, count_upto ss cs (unfold_count ss + 1) c (erase kt) =
+        count_upto ss cs (unfold_count ss + 1) c u) ∧ EntriesOf (Typed ss cs u) (Typed ss cs w) xs ∧
       Typed ss cs w d := by
   cases h with
   | map e hk hw hd => exact ⟨_, _, _, _, rfl, e, fun x y hm => ⟨hk x y hm, hw x y hm⟩, hd⟩
@@ -837,7 +842,8 @@ theorem good_map (hO : O.Sound) {k : Int} (hk : k ≤ unfold_count ss + 1) {u w 
   have hB : Inox.Quotient.Bound (Typed ss cs u) (veq O PP) (some n) := fun n' e L hL hp => by
     cases e; exact Coded.length_le ⟨RK, gK, lK, mK, iK⟩ hL hp
   -- the keys of maps of type `u` cover it as `count_upto` counts them
-  have cov : ∀ {kt : Ty} {xs ys : List MapEntry}, erase kt = u →
+  have cov : ∀ {kt : Ty} {xs ys : List MapEntry}, (∀ c, count_upto ss cs (unfold_count ss + 1) c (erase kt) =
+        count_upto ss cs (unfold_count ss + 1) c u) →
       EntriesOf (Typed ss cs u) (Typed ss cs w) xs → EntriesOf (Typed ss cs u) (Typed ss cs w) ys →
       covers O PP kt xs ys = Inox.Quotient.coverB (veq O PP) (some n) xs ys := by
     intro kt xs ys e hx hy
