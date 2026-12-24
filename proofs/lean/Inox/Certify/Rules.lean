@@ -557,19 +557,107 @@ def allInstClauses (r : TermSteps) (ks : List SmtTerm) : List SmtTerm :=
       some (substSmt (bindParams [(a.1, a.2.1)] [u]) a.2.2)
     else none
 
+/-- A type of the scalars whose values hold no other values. -/
+def scalarTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | _ => false
+
+mutual
+/-- A type of tuples of scalars and of such tuples, at any depth: its values hold no collections,
+and the reals among their components may be irrational in Logos. -/
+def scalarTup : Ty → Bool
+  | .TupleType Ts => scalarTups Ts
+  | _ => false
+/-- `scalarTy` or `scalarTup` of each type. -/
+def scalarTups : List Ty → Bool
+  | [] => true
+  | T :: Ts => (scalarTy T || scalarTup T) && scalarTups Ts
+end
+
+theorem nodupV_scalar [Inox.Bridge.FunTyping] {D : List Data} {v : Value} {T : Ty} (h : scalarTy T = true)
+    (hv : HasV D v T) : NodupV D v := by
+  cases T <;> simp only [scalarTy, Bool.false_eq_true] at h <;> cases v <;>
+    simp_all [HasV, NodupV]
+
+mutual
+/-- The values of the types of `scalarTup` have no repeated elements, as they have none. -/
+theorem nodupV_scalarTup [Inox.Bridge.FunTyping] {D : List Data} : ∀ {v : Value} {T : Ty}, scalarTup T = true →
+    HasV D v T → NodupV D v
+  | .TupleV vs, T, h, hv => by
+    cases T with
+    | TupleType Ts =>
+      simp only [scalarTup] at h
+      simp only [HasV] at hv
+      simpa only [NodupV] using nodupVs_scalarTups h hv.2
+    | _ => simp_all [scalarTup]
+  | .IntV _, _, h, hv | .BoolV _, _, h, hv | .RealV _ _, _, h, hv | .BVV _ _ _, _, h, hv
+  | .StringV _, _, h, hv | .CharV _, _, h, hv | .UnitV, _, h, hv | .FPV _ _ _, _, h, hv
+  | .RoundingModeV _, _, h, hv | .GenericV _ _, _, h, hv | .ClosureV _ _ _, _, h, hv
+  | .PropV _ _, _, h, hv => by simp [NodupV]
+  | .ADTV _ _ _, T, h, hv | .SetV _ _, T, h, hv | .BagV _ _, T, h, hv | .MapV _ _ _ _, T, h, hv => by
+    cases T <;> simp_all [scalarTup, HasV]
+/-- `nodupV_scalarTup` of each component. -/
+theorem nodupVs_scalarTups [Inox.Bridge.FunTyping] {D : List Data} : ∀ {vs : List Value} {Ts : List Ty}, scalarTups Ts = true →
+    HasVs D vs Ts → NodupVs D vs
+  | [], _, _, _ => by simp [NodupVs]
+  | _ :: _, [], _, hv => by simp [HasVs] at hv
+  | v :: vs, T :: Ts, h, hv => by
+    simp only [scalarTups, Bool.and_eq_true, Bool.or_eq_true] at h
+    simp only [HasVs] at hv
+    simp only [NodupVs]
+    exact ⟨h.1.elim (fun h1 => nodupV_scalar h1 hv.1) (fun h1 => nodupV_scalarTup h1 hv.1),
+      nodupVs_scalarTups h.2 hv.2⟩
+end
+
+/-- The constants of the variables of `Γ` are the translations of values of their types. -/
+def ValsOk [Inox.Bridge.FunTyping] (D : List Data) (Γ : List (Id × Ty)) (M : SmtModel) : Prop :=
+  ∀ x T, Γ.lookup x = some T →
+    ∃ v, __smtx_model_eval M (.UConst (nm x) (trT D T)) = trV D v ∧ HasV D v T
+
+theorem valsOk_of [Inox.Bridge.FunTyping] {D : List Data} {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
+    (hEnv : EnvTy D Γ env) (htot : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w)
+    (hV : VarsOk D Γ env M) : ValsOk D Γ M := fun x T hl => by
+  obtain ⟨w, hw⟩ := htot x T hl
+  exact ⟨w, hV x T hl w hw, hEnv x T hl w hw⟩
+
+/-- The term `u` is the constant of a variable of `Γ` of the type `T` of tuples of `scalarTup`: its
+value is the translation of one of `T`, whose reals are rational. -/
+def varTupB (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
+  scalarTup T && Γ.any fun (x, _) => decide (u = .UConst (nm x) (trT D T)) && match Γ.lookup x with
+    | some T' => Inox.Lowered.tyEq 100 T' T
+    | none => false
+
 /-- Whether each value of the sort of the type `T` that the term `u` may have is that of a value of
 Inox: every one is, but for the reals that aren't rational, and those of terms of `ratB` are, given the
-constants `cs` that have rational values. -/
-def valueB (cs : List SmtTerm) (D : List Data) (T : Ty) (u : SmtTerm) : Bool :=
+constants `cs` that have rational values, as are those of the constants of variables of `Γ` of tuples
+with reals inside (`varTupB`). -/
+def valueB (cs : List SmtTerm) (Γ : List (Id × Ty)) (D : List Data) (T : Ty) (u : SmtTerm) : Bool :=
   smtNoReal (trT D T) || (match T with
     | .RealType => ratB cs u
-    | _ => false)
+    | _ => false) || varTupB D Γ T u
 
-theorem value_of_valueB [Inox.Bridge.FunTyping] {cs : List SmtTerm} {D : List Data} {S : List Sig} (hD : DataOk D)
-    {x : Id} {T : Ty} (hB : QBinder D S x T) {u : SmtTerm} (h : valueB cs D T u = true)
-    {M : SmtModel} (hcs : ∀ c ∈ cs, RatV (__smtx_model_eval M c)) (hTy : __smtx_typeof_value (__smtx_model_eval M u) = trT D T) {uc : SmtUSortDom}
+theorem value_of_valueB [Inox.Bridge.FunTyping] {cs : List SmtTerm} {Γ : List (Id × Ty)} {D : List Data} {S : List Sig} (hD : DataOk D)
+    {x : Id} {T : Ty} (hB : QBinder D S x T) {u : SmtTerm} (h : valueB cs Γ D T u = true)
+    {M : SmtModel} (hcs : ∀ c ∈ cs, RatV (__smtx_model_eval M c)) (hvo : ValsOk D Γ M)
+    (hTy : __smtx_typeof_value (__smtx_model_eval M u) = trT D T) {uc : SmtUSortDom}
     (hc : __smtx_value_canonical uc (__smtx_model_eval M u) = true) :
     ∃ v, trV D v = __smtx_model_eval M u ∧ HasV D v T ∧ NodupV D v := by
+  unfold valueB at h
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  swap
+  · -- the constant of a variable of tuples
+    unfold varTupB at h
+    obtain ⟨hst, ha⟩ := Bool.and_eq_true_iff.mp h
+    obtain ⟨⟨y, _⟩, -, hy⟩ := List.any_eq_true.mp ha
+    obtain ⟨hu, hl⟩ := Bool.and_eq_true_iff.mp hy
+    have hu := of_decide_eq_true hu
+    cases hlk : Γ.lookup y with
+    | none => rw [hlk] at hl; cases hl
+    | some T' =>
+      rw [hlk] at hl
+      cases Inox.Lowered.tyEq_eq _ _ _ hl
+      obtain ⟨v, hv, hvT⟩ := hvo y _ hlk
+      exact ⟨v, by rw [hu, hv], hvT, nodupV_scalarTup hst hvT⟩
   rcases Bool.or_eq_true _ _ ▸ h with hR | h
   · exact value_of_typeof hD hB hR hTy hc
   cases T <;> try cases h
@@ -592,9 +680,10 @@ def altsOf (te : TagEnv) : List (Id × Ty) → List SmtTerm → List (List SmtTe
 the program gives the types of the parameters. -/
 theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {te : TagEnv} {M : SmtModel} (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
-    (hte : te.Holds G O P D S M) {cs : List SmtTerm} (hcs : ∀ c ∈ cs, RatV (__smtx_model_eval M c)) :
+    (hte : te.Holds G O P D S M) {cs : List SmtTerm} (hcs : ∀ c ∈ cs, RatV (__smtx_model_eval M c))
+    {Γ : List (Id × Ty)} (hvo : ValsOk D Γ M) :
     ∀ {ps : List (Id × Ty)} {us : List SmtTerm}, (∀ p ∈ ps, QBinder D S p.1 p.2) →
-      (∀ q ∈ ps.zip us, valueB cs D q.1.2 q.2 = true) →
+      (∀ q ∈ ps.zip us, valueB cs Γ D q.1.2 q.2 = true) →
       List.Forall₂ (Typed M) (ptys D ps) (us.map (__smtx_model_eval M)) →
       ∀ A ∈ altsOf te ps us, (∃ g ∈ A, __smtx_model_eval M g = SmtValue.Boolean true) ∨
         ∃ vs, List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env, O.has_type P env v p.2 = true) vs ps ∧
@@ -607,7 +696,7 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
     simp only [altsOf, List.mem_flatMap, List.mem_map] at hA
     obtain ⟨A1, hA1, A2, hA2, rfl⟩ := hA
     have hBp := hB p List.mem_cons_self
-    obtain ⟨w, hw, hwT, hwn⟩ := value_of_valueB hD hBp (hR (p, u) List.mem_cons_self) hcs hTy hcan
+    obtain ⟨w, hw, hwT, hwn⟩ := value_of_valueB hD hBp (hR (p, u) List.mem_cons_self) hcs hvo hTy hcan
     have hal : (∃ g ∈ A1, __smtx_model_eval M g = SmtValue.Boolean true) ∨
         ∃ v, trV D v = trV D w ∧ HasV D v p.2 ∧ ∀ env, O.has_type P env v p.2 = true := by
       split at hA1
@@ -616,7 +705,7 @@ theorem altsOf_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Progra
       · exact hte.alts p.2 u w hBp.ty hwT hwn hw.symm A1 hA1
     rcases hal with ⟨g, hg, hgt⟩ | ⟨v, hv, hv'⟩
     · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
-    rcases altsOf_hold hO hD hPD hte hcs (fun p hp => hB p (List.mem_cons_of_mem _ hp))
+    rcases altsOf_hold hO hD hPD hte hcs hvo (fun p hp => hB p (List.mem_cons_of_mem _ hp))
       (fun p hp => hR p (List.mem_cons_of_mem _ hp)) hT A2 hA2 with ⟨g, hg, hgt⟩ | ⟨vs, hvs, he⟩
     · exact .inl ⟨g, List.mem_append_right _ hg, hgt⟩
     · exact .inr ⟨v :: vs, .cons hv' hvs, by simp [he, hv, hw]⟩
@@ -657,7 +746,7 @@ def altInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtT
       let b := tr D S (a.ps ++ Γ) a.body
       (instTuples ks (instConsts r) D a.ps).flatMap fun us =>
         let V := Inox.Rules.instC D S te.vals Γ a.ps a.body us
-        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB cs D q.1.2 q.2) = true ∧
+        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all fun q => valueB cs Γ D q.1.2 q.2) = true ∧
             !V.contains (.Boolean true) then
           (altsOf te a.ps us).filterMap fun A =>
             let c := Inox.TypedTerms.orAll ((V ++ (G ++ A)).filter (!Inox.TypedTerms.refuted ·))
@@ -679,7 +768,7 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
       let G := a.guards D S Γ
       let b := tr D S (a.ps ++ Γ) a.body
       (instTuples ks (instConsts r) D a.ps).flatMap fun us =>
-        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all (fun q => valueB cs D q.1.2 q.2) &&
+        if (paramsB (ptys D a.ps) us && (a.ps.zip us).all (fun q => valueB cs Γ D q.1.2 q.2) &&
             ((noBinder f || (quantOnly f && us.all noVarB)) &&
               (ptys D a.ps).all fun k => Inox.Fresh.avoidK k f)) = true then
           (altsOf te a.ps us).filterMap fun A =>
@@ -863,6 +952,7 @@ theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : O
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.Rules.pathsI r) M)
     (hrc : ∀ c ∈ ratConsts r, RatV (__smtx_model_eval M c))
+    (hvo : ValsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) M)
     (hte : te.Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M) (ks : List SmtTerm) :
     ∀ u ∈ altInstClauses r te ks, __smtx_model_eval M u = SmtValue.Boolean true := by
   intro u hu
@@ -890,7 +980,7 @@ theorem altInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : O
     (Or.imp_left Inox.TypedTerms.holds_not_refuted ?_)
   rcases hg with ⟨g, hg, hgt⟩ | hasm
   · exact .inl ⟨g, List.mem_append_right _ (List.mem_append_left _ hg), hgt⟩
-  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hB (List.all_eq_true.mp hRT)
+  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hvo hB (List.all_eq_true.mp hRT)
     (params_of_paramsB hty hC.wf hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
   · exact .inl ⟨g, List.mem_append_right _ (List.mem_append_right _ hg), hgt⟩
   exact (Inox.Rules.eval_allsInstC hO hTQ hty hS_sig hP hEnv hC.wf hC.calls hC.vars hB hn hb halls.1
@@ -913,6 +1003,7 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.Rules.pathsI r) M)
     (hrc : ∀ c ∈ ratConsts r, RatV (__smtx_model_eval M c))
+    (hvo : ValsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) M)
     (hte : te.Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (hcl : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) te.call) (ks : List SmtTerm) :
     ∀ u ∈ failInstClauses r te ks, __smtx_model_eval M u = SmtValue.Boolean true := by
@@ -949,7 +1040,7 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
     (Or.imp_left Inox.TypedTerms.holds_not_refuted ?_)
   rcases hg with ⟨g, hg, hgt⟩ | hasm
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_left _ hg), hgt⟩
-  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hB (List.all_eq_true.mp hRT)
+  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hvo hB (List.all_eq_true.mp hRT)
     (params_of_paramsB hty hC.wf hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
   · exact .inl ⟨g, List.mem_append_left _ (List.mem_append_right _ hg), hgt⟩
   exact (eval_allsInst_or_failsP hO hTQ hty hS_sig hF hP hEnv hC.wf hC.calls hC.vars hB hn hb
@@ -1033,9 +1124,9 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
   swap
   · exact (List.mem_append.mp hu).elim
       (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
-        (ratConsts_ok hty hEnv htot hM hC) hte _ u)
+        (ratConsts_ok hty hEnv htot hM hC) (valsOk_of hEnv htot hC.vars) hte _ u)
       (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
-        (ratConsts_ok hty hEnv htot hM hC) hte hcl _ u)
+        (ratConsts_ok hty hEnv htot hM hC) (valsOk_of hEnv htot hC.vars) hte hcl _ u)
   rcases List.mem_append.mp hu with hu | hu
   · obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp hu
     obtain ⟨k, -, hu⟩ := List.mem_filterMap.mp hu
@@ -1473,6 +1564,27 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
   simp only [Inox.Rules.ruleCtx, Bool.or_assoc]
   simp only [Bool.or_left_comm (Inox.Rules.lamFactsB _ _ _ _ _ _ _)]
 
+/-- `coveredITExtWith` without what `CoverIT.coversChain` covers. -/
+def coveredITExtFirst (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
+    (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) : Bool :=
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
+  c.coversFirst r t ||
+  Inox.Rules.extraRulesBP k r t ||
+  (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
+  Inox.Rules.openJunctionB r t ||
+  Inox.Rules.equalityIP k ids t ||
+  Inox.Rules.factRulesWithB r Rf typed [] t ||
+  tagI r te t
+
+theorem coveredITExtFirst_or (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
+    (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) :
+    (coveredITExtFirst c k ids r Rf typed T Jl t te || c.coversChain r t) =
+      coveredITExtWith c k ids r Rf typed T Jl t te := by
+  simp only [coveredITExtFirst, coveredITExtWith, Inox.Rules.CoverIT.covers_eq]
+  ac_rfl
+
 /-- `teOf`, given what `valuesOf` reads from the certificate. -/
 def teOfWith (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps)
     (L : Link) : TagEnv :=
@@ -1515,9 +1627,10 @@ theorem intendedXWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
     intendedXWith (valuesOf R r L) (teOf R r L) R r L = intendedX R r L := rfl
 
 /-- What `k` makes of the clauses that hold in the intended models (`intendedX`, `silentX`, `lamFailX`) and of the check
-whether a rule covers a fact (`coveredITExt`), which read the certificate once rather than once for each fact. -/
+whether a rule covers a fact (`coveredITExt`), which read the certificate once rather than once for each fact,
+split into what is asked first (`coveredITExtFirst`) and last (`CoverIT.coversChain`). -/
 def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
-    (k : List SmtTerm → (Term → Bool) → α) : α :=
+    (k : List SmtTerm → (Term → Bool) → (Term → Bool) → α) : α :=
   let Rf := L.refinements R
   let typed := L.fnT.isEmpty
   let J := valuesOf R r L
@@ -1529,19 +1642,19 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let T := lamTab R r L
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
   k (X ++ silentX r ++ Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail)
-    fun t => coveredITExtWith c rc ids r Rf typed T Jl t te
+    (fun t => coveredITExtFirst c rc ids r Rf typed T Jl t te) (c.coversChain r)
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
 def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    (cxsOk R r L || cxAllsCheck r) && withCovered R r L (coverAll r true)
+    (cxsOk R r L || cxAllsCheck r) && withCovered R r L (coverAllLast r true)
 
 omit [ByResults] in
 @[csimp] theorem rulesCheck_eq_once : @rulesCheck = @rulesCheckOnce := by
   funext _ R r L
-  simp only [rulesCheck, rulesCheckOnce, withCovered, teOfWith_eq, intendedXWith_eq, coveredITExtWith_eq,
-    lamFailX]
+  simp only [rulesCheck, rulesCheckOnce, withCovered, coverAllLast_eq, coveredITExtFirst_or, teOfWith_eq,
+    intendedXWith_eq, coveredITExtWith_eq, lamFailX]
 
 theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesCheck { R with interps := is } r L = rulesCheck R r L := by
@@ -2290,10 +2403,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · cases hc
       exact (List.mem_append.mp hc).elim
         (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx
-          (ratConsts_ok hty hEnv htot hM hctx) (hBt M hM hsat) _ c)
+          (ratConsts_ok hty hEnv htot hM hctx) (valsOk_of hEnv htot hctx.vars) (hBt M hM hsat) _ c)
         fun hc => (List.mem_append.mp hc).elim
           (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hctx
-          (ratConsts_ok hty hEnv htot hM hctx) (hBt M hM hsat) hCl _ c)
+          (ratConsts_ok hty hEnv htot hM hctx) (valsOk_of hEnv htot hctx.vars) (hBt M hM hsat) hCl _ c)
           (fun hc => by
             split at hc
             · cases hc

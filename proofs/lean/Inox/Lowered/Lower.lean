@@ -507,12 +507,16 @@ def lowerInv (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Option 
     pure (lets xs es' (.Assume J (.ADT c' [] (xs.map .Variable))), .data s)
   | _, _ => none
 
-/-- The selection of the component `i` of a lowered tuple. -/
-def selectAt (ra : Option (Expr × LK)) (i : Int) : Option (Expr × LK) :=
+/-- The selection of the component `i` of a lowered tuple: of a tuple of Logos, or of a construction
+of the constructor `c` of its components (`tupd`), the selection of the field of `c` at its position. -/
+def selectAt (S : LSig) (ra : Option (Expr × LK)) (i : Int) : Option (Expr × LK) :=
   match ra with
   | some (a', .tuple ks) => match nthK ks i with
     | some k => some (.TupleSelect a' i, k)
     | none => none
+  | some (a', .tupd c ks) => match S.tctors c, nthK ks i with
+    | some fs, some k => (nthI fs i).map fun f' => (.ADTSelector a' f', k)
+    | _, _ => none
   | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
 
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
@@ -835,10 +839,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .TupleSelect (.Tuple es) i => match nthE es i with
     | some ei =>
       if S.isPartial && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then
-        selectAt (rec Γ (.Tuple es)) i
+        selectAt S (rec Γ (.Tuple es)) i
       else rec Γ ei
     | none => none
-  | .TupleSelect a i => selectAt (rec Γ a) i
+  | .TupleSelect a i => selectAt S (rec Γ a) i
   | .FiniteSet es T =>
     let mkSet (ek : LK) : Option (Expr × LK) :=
       if S.insOk ek then do

@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Certify.LamHoles
+public import Inox.Certify.LamInner
 import all Inox.FEval
 import all Inox.Rules.LamCheck
 import all Inox.Semantics
@@ -191,8 +191,17 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     swap
     · cases hts
     next s1 s2 hs1 hs2 =>
-    obtain ⟨ok1, ok2⟩ := srcPairs_ok hts
-    exact srcPairs_eq hO hTW hS.data (hat n1 hn1 hg1 h1 s1 hs1 ok1) (hat n2 hn2 hg2 h2 s2 hs2 ok2) hts ht
+    split at hts
+    swap
+    · cases hts
+    next hq =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hq
+    obtain ⟨⟨ok1, q1⟩, ok2, q2⟩ := hq
+    have c1 := (hat n1 hn1 hg1 h1 s1 hs1 ok1).coded q1
+    have c2 := (hat n2 hn2 hg2 h2 s2 hs2 ok2).coded q2
+    rcases List.mem_append.mp hts with hts | hts
+    · exact srcPairs_eq hO hTW hS.data c1 c2 (fun _ _ _ h => h) hts ht
+    · exact liftPairs_eq hO hTW hS.data hty hw c1 c2 hts ht
   unfold namePairs namePairsWith at hts
   dsimp only at hts
   split at hts
@@ -206,11 +215,11 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   swap
   · cases hts
   next s1 s2 hs1 hs2 =>
-  have hh : holePairs R L0 (dataOf r) = holePairs R L (dataOf r) := by
+  have hh : innerPairs R L0 (dataOf r) = innerPairs R L (dataOf r) := by
     obtain ⟨_, rfl | rfl⟩ := hL.link <;>
-      refine (holePairs_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ _).symm <;> rfl
+      refine (innerPairs_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ _).symm <;> rfl
   rw [hh] at hts
-  refine holePairs_eq hO hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
+  refine innerPairs_eq hO hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
     (fun n hn => ?_) hts ht
   obtain ⟨n, hm, hn⟩ := List.mem_filterMap.mp hn
   rw [Option.ite_none_right_eq_some] at hn

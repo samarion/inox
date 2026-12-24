@@ -1036,6 +1036,7 @@ theorem holds_instanceFact (hty : LogosTyping) {r : TermSteps} {t : Term}
     kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht)
   refine instClause_sound hty hM hsat.1 ?_ hK hc
   intro e he
+  rw [← List.filterMap_append, ← List.filter_append] at he
   obtain ⟨d, hd, hb⟩ := List.mem_filterMap.mp he
   simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
   exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
