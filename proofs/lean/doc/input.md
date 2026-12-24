@@ -655,7 +655,7 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
   refinements or bags, where `guardCheck` fails: the refinement has quantifiers or lambdas, `encodesCheck` doesn't
   accept its encoding, the type of the result is a bag, functions are called at type arguments (`CSig.funsAt`),
   the encoded input declares the function more than once, or a parameter or the base of the result holds
-  functions (`guardNoFn`): the guard would then apply closures, whose results under the answers of the oracle
+  functions or propositions (`guardNoFn`): the guard would then apply closures, whose results under the answers of the oracle
   that evaluation asks may differ from those under its own;
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes
   through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
