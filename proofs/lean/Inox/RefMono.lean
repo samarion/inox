@@ -2,6 +2,7 @@
 module
 
 public import Inox.TypeFree
+public import Inox.ErasedAlike
 public import Inox.PairBack
 public import Inox.RefColl
 public import Inox.SortArgs
@@ -33,63 +34,6 @@ namespace Inox.TypeFree
 open Inox.Semantics Inox.Local
 
 variable {O : Oracle}
-
-/-- Each type parameter is bound in both lists or in none, to types that are the same without their refinements. -/
-def ErasedAlike (O : Oracle) (e1 e2 : List TypeBinding) : Prop :=
-  ∀ x, (lookup_type e1 x = none ∧ lookup_type e2 x = none) ∨
-    ∃ y t u y' t' u', lookup_type e1 x = some (.TypeBinding y t u) ∧
-      lookup_type e2 x = some (.TypeBinding y' t' u') ∧ erase (O.resolve u t) = erase (O.resolve u' t')
-
-mutual
-theorem ErasedAlike.resolve (hO : O.Sound) {e1 e2 : List TypeBinding} (h : ErasedAlike O e1 e2) :
-    ∀ T : Ty, erase (O.resolve e1 T) = erase (O.resolve e2 T)
-  | .TypeParameter x => by
-    rw [hO.resolve e1, hO.resolve e2]
-    rcases h x with ⟨h1, h2⟩ | ⟨y, t, u, y', t', u', h1, h2, h3⟩ <;> simp only [h1, h2]
-    exact h3
-  | .TupleType ts => by rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve_all hO ts]
-  | .SetType t => by rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve hO t]
-  | .BagType t => by rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve hO t]
-  | .MapType a b => by
-    rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve hO a, h.resolve hO b]
-  | .FunctionType ts t => by
-    rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve_all hO ts, h.resolve hO t]
-  | .ADTType s ts => by rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve_all hO ts]
-  | .RefinementType x t p => by rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve hO t]
-  | .PiType ps t => by
-    rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve_params hO ps, h.resolve hO t]
-  | .SigmaType ps t => by
-    rw [hO.resolve e1, hO.resolve e2]; simp only [erase, h.resolve_params hO ps, h.resolve hO t]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .PropType => by rw [hO.resolve e1, hO.resolve e2]
-theorem ErasedAlike.resolve_all (hO : O.Sound) {e1 e2 : List TypeBinding} (h : ErasedAlike O e1 e2) :
-    ∀ ts : List Ty, erase_all (O.resolve_all e1 ts) = erase_all (O.resolve_all e2 ts)
-  | [] => by rw [hO.resolve_all e1, hO.resolve_all e2]
-  | t :: ts => by
-    rw [hO.resolve_all e1, hO.resolve_all e2]; simp only [erase_all, h.resolve hO t, h.resolve_all hO ts]
-theorem ErasedAlike.resolve_params (hO : O.Sound) {e1 e2 : List TypeBinding} (h : ErasedAlike O e1 e2) :
-    ∀ ps : List Param, erase_params (O.resolve_params e1 ps) = erase_params (O.resolve_params e2 ps)
-  | [] => by rw [hO.resolve_params e1, hO.resolve_params e2]
-  | .Param x t :: ps => by
-    rw [hO.resolve_params e1, hO.resolve_params e2]
-    simp only [erase_params, h.resolve hO t, h.resolve_params hO ps]
-end
-
-theorem erasedAlike_bind (hO : O.Sound) {e1 e2 : List TypeBinding} : ∀ (ps : List Id) (ts1 ts2 : List Ty),
-    erase_all (O.resolve_all e1 ts1) = erase_all (O.resolve_all e2 ts2) →
-      ErasedAlike O (bind_types ps ts1 e1) (bind_types ps ts2 e2)
-  | [], _, _, _ => fun x => .inl (by simp [bind_types, lookup_type])
-  | _ :: _, [], [], _ => fun x => .inl (by simp [bind_types, lookup_type])
-  | _ :: _, [], _ :: _, h | _ :: _, _ :: _, [], h => by
-    rw [hO.resolve_all e1, hO.resolve_all e2] at h
-    simp [erase_all] at h
-  | p :: ps, t1 :: ts1, t2 :: ts2, h => fun x => by
-    rw [hO.resolve_all e1, hO.resolve_all e2] at h
-    simp only [erase_all, List.cons.injEq] at h
-    simp only [bind_types, lookup_type]
-    split
-    · exact .inr ⟨_, _, _, _, _, _, rfl, rfl, h.1⟩
-    · exact erasedAlike_bind hO ps ts1 ts2 h.2 x
 
 /-- Type arguments that are the same without their refinements. The types of literal sets, bags and maps mention no
 type parameters, as the values keep these types with their refinements. -/

@@ -12,6 +12,7 @@ public import Inox.SetTyping
 public import Inox.FSound
 public import Inox.FLocal
 public import Inox.FEquivalent
+public import Inox.ErasedEval
 public import Inox.CallPred
 public import Inox.PrimOp
 public import Inox.BagDrop
@@ -2570,45 +2571,6 @@ theorem noBagPs_of_resolve (hO : O.Sound) {N : Names} {tenv : List TypeBinding} 
     simp only [noBagPs, Bool.and_eq_true] at h ⊢
     exact ⟨noBag_of_resolve hO h.1, noBagPs_of_resolve hO h.2⟩
 end
-
-/-! ## Resolving reads only the erasure of a type -/
-
-theorem substE_append (s : List Param) : ∀ ts us : List Ty,
-    subst_types s (append_types ts us) = append_types (subst_types s ts) (subst_types s us)
-  | [], _ => by simp [append_types, subst_types]
-  | t :: ts, us => by simp [append_types, subst_types, substE_append s ts us]
-
-mutual
-theorem substE (s : List Param) : ∀ t : Ty, subst_type s (erase t) = subst_type s t
-  | .TupleType ts => by simp only [erase, subst_type, substE_all s ts]
-  | .SetType u => by simp only [erase, subst_type, substE s u]
-  | .BagType u => by simp only [erase, subst_type, substE s u]
-  | .MapType u w => by simp only [erase, subst_type, substE s u, substE s w]
-  | .FunctionType ts u => by simp only [erase, subst_type, substE_all s ts, substE s u]
-  | .ADTType _ ts => by simp only [erase, subst_type, substE_all s ts]
-  | .RefinementType _ u _ => by simp only [erase, subst_type]; exact substE s u
-  | .PiType ps u => by simp only [erase, subst_type, substE_params s ps, substE s u]
-  | .SigmaType ps u => by
-    simp only [erase, subst_type, substE_append, substE_params s ps, subst_types,
-      substE s u]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by
-    simp only [erase]
-theorem substE_all (s : List Param) : ∀ ts : List Ty,
-    subst_types s (erase_all ts) = subst_types s ts
-  | [] => by simp [erase_all, subst_types]
-  | t :: ts => by simp only [erase_all, subst_types, substE s t, substE_all s ts]
-theorem substE_params (s : List Param) : ∀ ps : List Param,
-    subst_types s (erase_params ps) = subst_params s ps
-  | [] => by simp [erase_params, subst_types, subst_params]
-  | .Param _ t :: ps => by
-    simp only [erase_params, subst_types, subst_params, substE s t, substE_params s ps]
-end
-
-/-- Resolving types erases alike with or without their refinements. -/
-theorem erase_resolve_erase_all {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) (ts : List Ty) :
-    erase_all (O.resolve_all tys (erase_all ts)) = erase_all (O.resolve_all tys ts) := by
-  rw [← erase_subst_resolve_all hO tys, ← erase_subst_resolve_all hO tys, substE_all]
 
 /-- The type arguments of a call of a function that is given elements, in both programs. -/
 theorem poly_tys (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
