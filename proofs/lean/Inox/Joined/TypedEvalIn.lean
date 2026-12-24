@@ -1028,6 +1028,32 @@ theorem eval_interps_iff_in [EvalAdmits A P0] [DataFree A] [CollsIn A O P0 P] (h
     exact (evAgree hO' hP' hP hops' hI' hQ (typedBy_back hO hP hS hIT) n GT hGT σ Γ e T tys vs
       Γ0 vs0 hok hL hR hE hB hag he hr).exists
 
+/-- **Evaluation agrees across interpretations, with values typed in a third program, where the
+questions and the interpretations agree from agreement below.** `eval_interps_iff_in` where the
+comparisons of values, as the equalities of sorts call functions without the guard, agree by the
+agreement of unguarded evaluation below their fuel, with values typed in `Pu` (`AgreeSteps`). -/
+theorem eval_interps_iff_steps {Pu : Program} [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A]
+    [CollsIn A O P0 P] [CollsIn A O.unguarded Pu P] (hO : O.SoundRest) (hO' : O'.SoundRest)
+    (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') (hu : AlikeBut Pu P) (hu' : AlikeBut Pu P')
+    (hS : ScalarStepIn A P0 P O) (hSU : ScalarStepIn A Pu P O.unguarded)
+    (hIT : ∀ n, InterpsTypedAt A P0 O P n) (hITU : ∀ n, InterpsTypedAt A Pu O.unguarded P n)
+    (H : AgreeSteps A P0 Pu Q O P O' P') (H' : AgreeSteps A P0 Pu Q O' P' O P) (hQ : AsmsIn A P0 Q)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT) {σ Γ : List (Id × Ty)}
+    {e : Expr} {T : Ty} {tys : List TypeBinding} {vs vs0 : List Binding} {Γ0 : List (Id × Ty)}
+    (hok : tcE (pCs P0) (pSs P0) GT σ Γ e = some T) (hL : LamsAt A P0 GT σ Γ0 tys vs0 Γ e)
+    (hR : Rooted Γ0 vs0 Γ vs) (hE : CtxVA A P0 Γ vs) (hB : CtxBound Γ vs e)
+    (hag : TyAgree σ tys) (he : AsmsOk Q e) (r : Result Value) (hr : r ≠ .OutOfFuel) :
+    (∃ n, eval O P true n (.Env tys vs) e = r) ↔ ∃ n, eval O' P' true n (.Env tys vs) e = r := by
+  constructor
+  · rintro ⟨n, rfl⟩
+    exact ((evAgree_steps hO hP hP' hu hu' H hQ (typedBy_in hO hP hS hIT)
+      (typedBy_in hO.unguarded hu hSU hITU) n).1 GT hGT σ Γ e T tys vs Γ0 vs0
+      hok hL hR hE hB hag he hr).exists
+  · rintro ⟨n, rfl⟩
+    exact ((evAgree_steps hO' hP' hP hu' hu H' hQ (typedBy_back hO hP hS hIT)
+      (typedBy_back hO.unguarded hu hSU hITU) n).1 GT hGT σ Γ e T tys vs
+      Γ0 vs0 hok hL hR hE hB hag he hr).exists
+
 end
 
 end Inox.Joined

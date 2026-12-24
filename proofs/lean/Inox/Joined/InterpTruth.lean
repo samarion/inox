@@ -125,8 +125,7 @@ theorem feval_as_eval {A : Inox.Semantics.Asm} {O : Oracle} {P : Program}
 structure TruthDir (A : Ask) (O : Oracle) (P P₁ P₂ : Program) (pok : List (Id × Ty) → List Param → Bool) : Prop where
   h₁ : AlikeBut P P₁
   h₂ : AlikeBut P P₂
-  ops : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂
-  interps : ∀ qa qa', InterpsAgree A P (O.withAnswers qa) P₁ (O.withAnswers qa') P₂
+  agree : ∀ qa qa' n, EvAgree A P (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n
   typed : ∀ qa qa', TypedBy A P (O.withAnswers qa) P₁ (O.withAnswers qa') P₂
   det : ∀ Γ vars vs ps β, pok Γ ps = true → CtxVA A P Γ vars → PsBound Γ vars ps →
     (O.DetC QEquiv.SQ (.params_have_types P₁ (.Env [] vars) vs ps) β ↔
@@ -194,7 +193,7 @@ variable {A : Ask} {O : Oracle} {P P₁ P₂ : Program} {pok : List (Id × Ty) �
 
 /-- A leaf of a typed query has eventually in `P₂` the truth that it has in `P₁`. -/
 theorem truth_leaf [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok) (hO : O.Sound)
-    (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT)
+    (hGT : GTOk P GT)
     (hc₁ : ∀ env p, A₁.as (capture env p) p = A₁.as env p)
     (hc₂ : ∀ env p, A₂.as (capture env p) p = A₂.as env p) {e : Expr}
     (hpf : Inox.FMono.propForm e = false) {Γ : List (Id × Ty)} {vs : List Binding} (n : Int)
@@ -217,8 +216,7 @@ theorem truth_leaf [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hpf, ev1] at hne
   have hne' : eval (O.withAnswers (Inox.FMono.qaOf A₁)) P₁ true n (.Env [] vs) e ≠ .OutOfFuel :=
     fun e' => hne (by rw [e']; rfl)
-  obtain ⟨N, H⟩ := evAgree hO₁ D.h₁ D.h₂ (D.ops _ (Inox.FMono.qaOf A₂)) (D.interps _ _) hQ
-    (D.typed _ _) n GT hGT [] Γ e .BooleanType [] vs [] vs hok hL rooted_self hE hB tyAgree_nil hl hne'
+  obtain ⟨N, H⟩ := D.agree _ (Inox.FMono.qaOf A₂) n GT hGT [] Γ e .BooleanType [] vs [] vs hok hL rooted_self hE hB tyAgree_nil hl hne'
   cases hv : eval (O.withAnswers (Inox.FMono.qaOf A₁)) P₁ true n (.Env [] vs) e with
   | Ok v =>
     have hT := D.typed _ (Inox.FMono.qaOf A₂) n GT hGT [] Γ e .BooleanType [] vs [] vs hok hL
@@ -255,7 +253,7 @@ def FaAgree (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × 
 /-- A typed query has eventually in `P₂` with `A₂` the truth that it has in `P₁` with `A₁`, where
 `A₂` gives its quantifiers the truth that `A₁` gives them. -/
 theorem truth_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok) (hO : O.Sound)
-    (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT)
+    (hGT : GTOk P GT)
     (hc₁ : ∀ env p, A₁.as (capture env p) p = A₁.as env p)
     (hc₂ : ∀ env p, A₂.as (capture env p) p = A₂.as env p) (HA : FaAgree A P GT pok A₁ A₂)
     (n : Int) : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ vs,
@@ -267,7 +265,7 @@ theorem truth_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
   | succ s ih =>
     intro e hs Γ vs hq hl hE hB
     cases hpf : Inox.FMono.propForm e
-    · exact truth_leaf D hO hQ hGT hc₁ hc₂ hpf n hq hl hE hB
+    · exact truth_leaf D hO hGT hc₁ hc₂ hpf n hq hl hE hB
     have IH : ∀ a, sizeOf a < s → tcQ (pCs P) (pSs P) GT pok Γ a = true →
         QLeaves (AsmsOk (fun _ => False)) a → (∀ x, occurs_free x a = true → occurs_free x e = true) →
         TrAt O A₁ P₁ A₂ P₂ n (.Env [] vs) a := fun a ha hqa hla hf =>
@@ -386,7 +384,7 @@ theorem eval_propForm {O : Oracle} {P : Program} {g : Bool} {n : Int} {env : Env
 /-- An instance of a typed quantifier at values of its types has eventually in `P₂` with `A₂` the
 truth that it has in `P₁` with `A₁`. -/
 theorem truth_inst [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok) (hO : O.Sound)
-    (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT)
+    (hGT : GTOk P GT)
     (hc₁ : ∀ env p, A₁.as (capture env p) p = A₁.as env p)
     (hc₂ : ∀ env p, A₂.as (capture env p) p = A₂.as env p) (HA : FaAgree A P GT pok A₁ A₂)
     {Γ : List (Id × Ty)} {us : List Binding} {ps : List Param} {b : Expr}
@@ -403,7 +401,7 @@ theorem truth_inst [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
   cases hbs : bind_all (param_ids ps) vs with
   | Ok bs =>
     simp only [hbs] at h ⊢
-    exact truth_step D hO hQ hGT hc₁ hc₂ HA n _ b (Nat.lt_succ_self _) (forallCtx ps Γ) _ hq.2 hl
+    exact truth_step D hO hGT hc₁ hc₂ HA n _ b (Nat.lt_succ_self _) (forallCtx ps Γ) _ hq.2 hl
       (ctxV_bind (ctxV_trim hE _) (by rw [erase_all_erase_all]; exact hv) hbs)
       (CtxBound.bind (by simp [erase_all_len, Inox.Typing.param_ids_length',
           Inox.QEquiv.param_types_length]) hbs fun x hx hxb =>
@@ -414,7 +412,7 @@ theorem truth_inst [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
 /-- An instance of a typed quantifier at values of its types that gets stuck in `P₁` with `A₁` gets
 stuck in `P₂` with `A₂`. -/
 theorem stuck_inst [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok) (hO : O.Sound)
-    (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT)
+    (hGT : GTOk P GT)
     (hc₁ : ∀ env p, A₁.as (capture env p) p = A₁.as env p)
     (hc₂ : ∀ env p, A₂.as (capture env p) p = A₂.as env p)
     {Γ : List (Id × Ty)} {us : List Binding} {ps : List Param} {b : Expr}
@@ -438,8 +436,7 @@ theorem stuck_inst [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
       have hO₁ := Oracle.soundRest_withAnswers hO.toSoundRest (Inox.FMono.qaOf A₁)
       have hL := lamsAt_of_hasLam (A := A) (P := P) (GT := GT) (σ := []) (Γ0 := []) (tys := [])
         (vs0 := append_env bs (sort_bindings (trim_vars (.Forall ps b) [] us))) (Γ := forallCtx ps Γ) hlam
-      have H := evAgree hO₁ D.h₁ D.h₂ (D.ops _ (Inox.FMono.qaOf A₂)) (D.interps _ _) hQ
-        (D.typed _ _) n GT hGT [] (forallCtx ps Γ) b .BooleanType [] _ [] _ hok hL rooted_self
+      have H := D.agree _ (Inox.FMono.qaOf A₂) n GT hGT [] (forallCtx ps Γ) b .BooleanType [] _ [] _ hok hL rooted_self
         (ctxV_bind (ctxV_trim hE _) (by rw [erase_all_erase_all]; exact hv) hbs)
         (CtxBound.bind (by simp [erase_all_len, Inox.Typing.param_ids_length',
             Inox.QEquiv.param_types_length]) hbs fun x hx hxb =>
@@ -493,7 +490,7 @@ theorem partialFns_alike {P Q : Program} (h : AlikeBut P Q) : partialFns Q = par
 truths at `node g` agree. -/
 theorem fa_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
     (D' : TruthDir A O P P₂ P₁ pok) (hO : O.Sound) (hTW : O.Answered)
-    (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT)
+    (hGT : GTOk P GT)
     {g : Env → List Param → Expr → List Value → Depth}
     (IH : ∀ env ps b vs, FaAgree A P GT pok (asmD noGraph O P₁ (g env ps b vs))
       (asmD noGraph O P₂ (g env ps b vs)) ∧
@@ -515,7 +512,7 @@ theorem fa_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
   · cases h1
     obtain ⟨vs, hw, ha, m, hm⟩ := c1
     have hv := D.ty _ _ vs ps hp hEc hPc (fun _ => ha)
-    obtain ⟨m', hm'⟩ := (truth_inst D hO hQ hGT (hca _) (hcb _) (IH _ ps b vs).1 hq hl hE hB hv m
+    obtain ⟨m', hm'⟩ := (truth_inst D hO hGT (hca _) (hcb _) (IH _ ps b vs).1 hq hl hE hB hv m
       (by rw [hm]; simp)).exists
     rw [hm] at hm'
     have h2 := D.holds hTW hp hEc hPc ⟨hw, ha⟩
@@ -525,7 +522,7 @@ theorem fa_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
     · exfalso
       obtain ⟨vs, hw, ha, m, hm⟩ := d1
       have hv := D'.ty _ _ vs ps hp hEc hPc (fun _ => ha)
-      obtain ⟨m', hm'⟩ := (truth_inst D' hO hQ hGT (hcb _) (hca _) (IH _ ps b vs).2 hq hl hE hB hv m
+      obtain ⟨m', hm'⟩ := (truth_inst D' hO hGT (hcb _) (hca _) (IH _ ps b vs).2 hq hl hE hB hv m
         (by rw [hm]; simp)).exists
       rw [hm] at hm'
       have h2 := D'.holds hTW hp hEc hPc ⟨hw, ha⟩
@@ -537,8 +534,8 @@ theorem fa_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
       have hc1 := D.back hTW hp hEc hPc hc2
       have hv := D.ty _ _ vs ps hp hEc hPc hc1
       obtain ⟨m, hm⟩ := c2 vs hc1 fun hpart hbs ⟨k, hk⟩ =>
-        hs2 (hpf ▸ hpart) hbs (stuck_inst D hO hQ hGT (hca _) (hcb _) hq hl hE hB hv k hk)
-      obtain ⟨m', hm'⟩ := (truth_inst D hO hQ hGT (hca _) (hcb _) (IH _ ps b vs).1 hq hl hE hB hv m
+        hs2 (hpf ▸ hpart) hbs (stuck_inst D hO hGT (hca _) (hcb _) hq hl hE hB hv k hk)
+      obtain ⟨m', hm'⟩ := (truth_inst D hO hGT (hca _) (hcb _) (IH _ ps b vs).1 hq hl hE hB hv m
         (by rw [hm]; simp)).exists
       rw [hm] at hm'
       exact ⟨m', hm'⟩
@@ -546,24 +543,24 @@ theorem fa_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
 /-- The truths of typed quantifiers at each depth agree both ways. -/
 theorem asmD_agree [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
     (D' : TruthDir A O P P₂ P₁ pok) (hO : O.Sound) (hTW : O.Answered)
-    (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT) : ∀ d : Depth,
+    (hGT : GTOk P GT) : ∀ d : Depth,
     FaAgree A P GT pok (asmD noGraph O P₁ d) (asmD noGraph O P₂ d) ∧
       FaAgree A P GT pok (asmD noGraph O P₂ d) (asmD noGraph O P₁ d)
   | .zero => ⟨fun _ _ _ _ _ _ _ _ _ h => by simp [asmD] at h,
       fun _ _ _ _ _ _ _ _ _ h => by simp [asmD] at h⟩
   | .node g =>
-    ⟨fa_step D D' hO hTW hQ hGT fun e ps b vs => asmD_agree D D' hO hTW hQ hGT (g e ps b vs),
-      fa_step D' D hO hTW hQ hGT fun e ps b vs =>
-        (asmD_agree D D' hO hTW hQ hGT (g e ps b vs)).symm⟩
+    ⟨fa_step D D' hO hTW hGT fun e ps b vs => asmD_agree D D' hO hTW hGT (g e ps b vs),
+      fa_step D' D hO hTW hGT fun e ps b vs =>
+        (asmD_agree D D' hO hTW hGT (g e ps b vs)).symm⟩
 
 /-- The truths of typed quantifiers agree. -/
 theorem asmC_agree [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
     (D' : TruthDir A O P P₂ P₁ pok) (hO : O.Sound) (hTW : O.Answered)
-    (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT) :
+    (hGT : GTOk P GT) :
     FaAgree A P GT pok (asmC noGraph O P₁) (asmC noGraph O P₂) :=
   fun Γ us ps b hq hl hE hB r h =>
     (Inox.FMono.asmD_le_asmC hO _).1 _ _ _ _
-      ((asmD_agree D D' hO hTW hQ hGT (dstar noGraph O P₁)).1 Γ us ps b hq hl hE hB r h)
+      ((asmD_agree D D' hO hTW hGT (dstar noGraph O P₁)).1 Γ us ps b hq hl hE hB r h)
 
 end
 
@@ -572,20 +569,23 @@ variable {A : Ask} {O : Oracle} {P0 P P' : Program} {pok : List (Id × Ty) → L
 
 /-- **The truth of queries agrees across interpretations.** Where `P` and `P'` differ from `P0`
 only in their interpretations, the results of those of `P` at arguments of the types of the
-instances are values of `TCVA A P0` (`InterpsTypedAt`), those of `P'` are the same as those of `P`
-at arguments of their types, the oracles with any answers compare values of `TCVA A P0` alike in
-both, nothing is assumed, and the oracle determines the types of the parameters of quantifiers
-alike, a query that `tcQ` types in `P0`, in an environment of such values, has the same truth in
-both programs, maybe with different fuels: it holds in one where it holds in the other, fails
-where it fails, and gets stuck where it gets stuck. -/
-theorem ftruth_interps_iff [EvalAdmits A P0] [DataFree A] (hO : O.Sound) (hTW : O.Answered)
-    (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') (hC : ∀ qa, CollsIn A (O.withAnswers qa) P0 P)
+instances are values of `TCVA A P0` (`InterpsTypedAt`), and of `TCVA A Pu` with the oracles by
+which every assumption holds, the questions and the interpretations of the oracles with any
+answers agree from the agreement of evaluation below (`AgreeSteps`), nothing is assumed, and the
+oracle determines the types of the parameters of quantifiers alike, a query that `tcQ` types in
+`P0`, in an environment of such values, has the same truth in both programs, maybe with
+different fuels: it holds in one where it holds in the other, fails where it fails, and gets stuck
+where it gets stuck. -/
+theorem ftruth_interps_iff {Pu : Program} [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A]
+    (hO : O.Sound) (hTW : O.Answered) (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P')
+    (hu : AlikeBut Pu P) (hu' : AlikeBut Pu P') (hC : ∀ qa, CollsIn A (O.withAnswers qa) P0 P)
+    (hCU : ∀ qa, CollsIn A (O.withAnswers qa).unguarded Pu P)
     (hS : ∀ qa, ScalarStepIn A P0 P (O.withAnswers qa))
+    (hSU : ∀ qa, ScalarStepIn A Pu P (O.withAnswers qa).unguarded)
     (hIT : ∀ qa n, InterpsTypedAt A P0 (O.withAnswers qa) P n)
-    (hops : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P')
-    (hops' : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P)
-    (hI : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa) P (O.withAnswers qa') P')
-    (hI' : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa') P' (O.withAnswers qa) P)
+    (hITU : ∀ qa n, InterpsTypedAt A Pu (O.withAnswers qa).unguarded P n)
+    (H : ∀ qa qa', AgreeSteps A P0 Pu (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P')
+    (H' : ∀ qa qa', AgreeSteps A P0 Pu (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P)
     (hQ : AsmsIn A P0 (fun _ => False)) (hpa : ParamsAgree A O P0 P P' pok)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT) {Γ : List (Id × Ty)}
     {q : Expr} (hq : tcQ (pCs P0) (pSs P0) GT pok Γ q = true)
@@ -599,19 +599,31 @@ theorem ftruth_interps_iff [EvalAdmits A P0] [DataFree A] (hO : O.Sound) (hTW : 
   have hT' : ∀ qa qa', TypedBy A P0 (O.withAnswers qa) P' (O.withAnswers qa') P := fun _ qa' =>
     have := hC qa'
     typedBy_back (hS' qa') hP (hS qa') (hIT qa')
-  have D : TruthDir A O P0 P P' pok := ⟨hP, hP', hops, hI, hT, hpa.det, hpa.typed⟩
+  have hTU : ∀ qa qa', TypedBy A Pu (O.withAnswers qa).unguarded P (O.withAnswers qa').unguarded P' :=
+    fun qa _ =>
+      have := hCU qa
+      typedBy_in (hS' qa).unguarded hu (hSU qa) (hITU qa)
+  have hTU' : ∀ qa qa', TypedBy A Pu (O.withAnswers qa).unguarded P' (O.withAnswers qa').unguarded P :=
+    fun _ qa' =>
+      have := hCU qa'
+      typedBy_back (hS' qa').unguarded hu (hSU qa') (hITU qa')
+  have D : TruthDir A O P0 P P' pok := ⟨hP, hP',
+    fun qa qa' n => (evAgree_steps (hS' qa) hP hP' hu hu' (H qa qa') hQ (hT qa qa') (hTU qa qa') n).1,
+    hT, hpa.det, hpa.typed⟩
   have D' : TruthDir A O P0 P' P pok :=
-    ⟨hP', hP, fun qa qa' => hops' qa' qa, fun qa qa' => hI' qa' qa, hT',
+    ⟨hP', hP,
+      fun qa qa' n => (evAgree_steps (hS' qa) hP' hP hu' hu (H' qa' qa) hQ (hT' qa qa') (hTU' qa qa')
+        n).1, hT',
       fun Γ vars vs ps β hp hE hPB => (hpa.det Γ vars vs ps β hp hE hPB).symm,
       fun Γ vars vs ps hp hE hPB h => hpa.typed Γ vars vs ps hp hE hPB (D.back hTW hp hE hPB h)⟩
   have hc := fun (Q : Program) => Inox.FMono.asmD_as_capture (G := noGraph) (O := O) (P := Q)
     (dstar noGraph O Q)
   constructor
   · rintro ⟨n, rfl⟩
-    exact (truth_step D hO hQ hGT (hc P) (hc P') (asmC_agree D D' hO hTW hQ hGT) n _ q
+    exact (truth_step D hO hGT (hc P) (hc P') (asmC_agree D D' hO hTW hGT) n _ q
       (Nat.lt_succ_self _) Γ bs hq hl hE hB hr).exists
   · rintro ⟨n, rfl⟩
-    exact (truth_step D' hO hQ hGT (hc P') (hc P) (asmC_agree D' D hO hTW hQ hGT) n _ q
+    exact (truth_step D' hO hGT (hc P') (hc P) (asmC_agree D' D hO hTW hGT) n _ q
       (Nat.lt_succ_self _) Γ bs hq hl hE hB hr).exists
 
 end
