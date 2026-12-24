@@ -94,14 +94,14 @@ def coverFrom (r : TermSteps) (cx : Bool) (cov : Term → Bool) :
 
 /-- The cache of the clauses of the steps of `r` and of the clauses `X`, as they are and with the
 literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders, of what
-their equalities say of the parts of datatypes (`partClauses`), and of what linear
-arithmetic says of the comparisons of these and of the facts (`linearClauses`). -/
+their equalities say of the parts of datatypes and sets (`partClauses`), and of what linear
+arithmetic says of the comparisons of these but those of sets, and of the facts (`linearClauses`). -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
   let C := (extend r.base r.fresh).map __eo_to_smt ++
     (X ++ Inox.TypedTerms.closedClauses X)
   let F := r.facts.map __eo_to_smt
-  let C := C ++ partClauses (C ++ F)
-  Refute.refuteCache ((C ++ linearClauses (C ++ F)).filter noBinder) []
+  let P := partClauses (C ++ F)
+  Refute.refuteCache ((C ++ P ++ linearClauses (C ++ P.filter ofField ++ F)).filter noBinder) []
 
 /-- Whether `cov` covers each fact of `r`, or it follows from the clauses of the steps, the clauses
 `X` and the facts before it (`follows`). -/
