@@ -271,7 +271,7 @@ theorem side_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdmi
   obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hv
   have hGT := gtOk_of_instances_ok (lamGt_ok R e)
   obtain ⟨v, ⟨m, hm⟩, -⟩ := valuedS_sound (A := .none O) (evalOk_of_sound hO) hGT _ tyAgree_nil (.inl fun _ _ => trivial) _ _ _ e bs hval
-    lamsOk_none (fun x T a hx ha => (hV x T a hx ha).weak) hB
+    ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial)) rooted_self (fun x T a hx ha => (hV x T a hx ha).weak) hB
     (sideKnown_ok hO hTW h hbs hc e)
     (by split
         · next ht => exact sideTys_ok hO hTW ht h hbs e

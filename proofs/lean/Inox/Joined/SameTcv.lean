@@ -288,8 +288,8 @@ theorem same_symm : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n : Int) (a :
     rcases same_apply hO hS hn h ha hG hv with h | ⟨m, x, y, hx, hy, h⟩
     · exact .inl fun m x => (h m x).symm
     · exact .inr ⟨m, y, x, hy, hx, same_symm hU (n - 1) x
-        (tcva_apply (fun _ => tcva_eval hO hM _) ha hv hx)
-        (tcva_apply (fun _ => tcva_eval hO hM _) hb hv hy) h⟩
+        (tcva_apply (fun _ => tcva_eval_at hO hM _) ha hv hx)
+        (tcva_apply (fun _ => tcva_eval_at hO hM _) hb hv hy) h⟩
 termination_by _ _ n a => (n.toNat, sizeOf a)
 
 omit hO hM hA hS in
@@ -361,8 +361,8 @@ theorem same_anti : ∀ {T : Ty} (_ : SameTyW False True A O P T) (n m : Int) (a
     rcases same_apply hO hS hn h ha hG hv with h | ⟨k, x, y, hx, hy, h⟩
     · exact .inl h
     · exact .inr ⟨k, x, y, hx, hy, same_anti hU (n - 1) (m - 1) x (by omega)
-        (tcva_apply (fun _ => tcva_eval hO hM _) ha hv hx)
-        (tcva_apply (fun _ => tcva_eval hO hM _) hb hv hy) h⟩
+        (tcva_apply (fun _ => tcva_eval_at hO hM _) ha hv hx)
+        (tcva_apply (fun _ => tcva_eval_at hO hM _) hb hv hy) h⟩
 termination_by _ _ n _ a => (n.toNat, sizeOf a)
 
 omit hO hM hA hS in
@@ -505,8 +505,8 @@ theorem sameLeaf_ok : LeafOk (· = O) P (some (sameLeaf A O P S)) := by
     · rw [hA.unique hr hx]; exact ⟨m, y, hy, h⟩
   obtain ⟨N, r', hr', -⟩ := hn 1 (by omega)
   refine ⟨N, r', fun m hm => hA _ _ hm _ _ _ hr', fun a ha => ?_⟩
-  refine trq_same hO hM hS hU _ _ ha (fun n => ?_) (tcva_apply (fun _ => tcva_eval hO hM _) hb hy hr)
-    (tcva_apply (fun _ => tcva_eval hO hM _) hc hy hr')
+  refine trq_same hO hM hS hU _ _ ha (fun n => ?_) (tcva_apply (fun _ => tcva_eval_at hO hM _) hb hy hr)
+    (tcva_apply (fun _ => tcva_eval_at hO hM _) hc hy hr')
   by_cases h0 : 0 ≤ n
   · obtain ⟨m, y, hy, h⟩ := hn (n + 1) (by omega)
     rw [hA.unique hr' hy]
@@ -733,8 +733,8 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
       obtain ⟨N', x', hyx, hN'⟩ := trq_apply (A := A) hO hM hl h' hr has has N y hy
       rw [← hA.unique hx (hN' N' (Int.le_refl _))] at hyx
       exact .inr ⟨max m N, x, y, hA _ _ (by omega) _ _ _ hx, hN _ (by omega),
-        ihN _ hU (n - 1) x y (by omega) (Nat.lt_succ_self _) (tcva_apply (fun _ => tcva_eval hO hM _) ha hv hx)
-          (tcva_apply (fun _ => tcva_eval hO hM _) hb hv hy) hxy hyx⟩
+        ihN _ hU (n - 1) x y (by omega) (Nat.lt_succ_self _) (tcva_apply (fun _ => tcva_eval_at hO hM _) ha hv hx)
+          (tcva_apply (fun _ => tcva_eval_at hO hM _) hb hv hy) hxy hyx⟩
     · refine .inl fun m x => ⟨fun h => hx ⟨m, x, h⟩, fun hy => ?_⟩
       obtain ⟨N', x', -, hN'⟩ := trq_apply (A := A) hO hM hl h' hr has has m x hy
       exact hx ⟨N', x', hN' N' (Int.le_refl _)⟩
@@ -764,8 +764,8 @@ theorem same_results_of {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
     obtain ⟨N', x', hyx, hN'⟩ := trq_apply (A := A) hO hM hl hr h' aw av N y (hN N (Int.le_refl _))
     rw [← hA.unique hx (hN' N' (Int.le_refl _))] at hyx
     exact .inr ⟨max m N, x, y, hA _ _ (by omega) _ _ _ hx, hN _ (by omega),
-      fun n => same_of_trq hO hM hA hS hl hsy hU n x y (tcva_apply (fun _ => tcva_eval hO hM _) hf hv hx)
-        (tcva_apply (fun _ => tcva_eval hO hM _) hf hw (hN N (Int.le_refl _))) hxy hyx⟩
+      fun n => same_of_trq hO hM hA hS hl hsy hU n x y (tcva_apply (fun _ => tcva_eval_at hO hM _) hf hv hx)
+        (tcva_apply (fun _ => tcva_eval_at hO hM _) hf hw (hN N (Int.le_refl _))) hxy hyx⟩
   · refine .inl fun m x => ⟨fun h => hx ⟨m, x, h⟩, fun hy => ?_⟩
     obtain ⟨N', x', -, hN'⟩ := trq_apply (A := A) hO hM hl hr h' aw av m x hy
     exact hx ⟨N', x', hN' N' (Int.le_refl _)⟩

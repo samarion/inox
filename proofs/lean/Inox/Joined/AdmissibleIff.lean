@@ -276,14 +276,16 @@ theorem lookup_mapVals {f : Id → Value → Value} {x : Id} : ∀ {vs : List Bi
 
 open Classical in
 /-- If the captured values of `e` are equivalent to values that check, bindings of such values can
-replace them: they are typed by the part of the context whose variables are free in `e`, and
+replace them: they are typed by any context that gives the variables free in `e` their types, and
 captured alike. -/
-theorem captured_checks {gt : List Inst} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
+theorem captured_checks_ctx {gt : List Inst} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
     {vs : List Binding} (hbd : CtxBound Γ vs e)
-    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
+    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a)
+    (ctx : List Param)
+    (hct : ∀ x, ctx_type ctx x = if occurs_free x e then (ibVarTy Γ x).map erase else none) :
     ∃ ws pairs, pair_expr tys tys [] e e = some pairs ∧ equiv_captures pairs vs ws = true ∧
-      ctx_bound (freeCtx e (eCtx Γ)) ws = true ∧ ctx_covers (freeCtx e (eCtx Γ)) ws e = true ∧
-      captured_typed O P gt (O.lambdas P) (freeCtx e (eCtx Γ)) [] ws = true := by
+      ctx_bound ctx ws = true ∧ ctx_covers ctx ws e = true ∧
+      captured_typed O P gt (O.lambdas P) ctx [] ws = true := by
   let f : Id → Value → Value := fun x a =>
     if h : ∃ w, equiv_value a w = true ∧ ∀ T, ibVarTy Γ x = some T →
         value_checks O P gt (O.lambdas P) (erase T) w = true then h.choose else a
@@ -300,9 +302,6 @@ theorem captured_checks {gt : List Inst} {Γ : List (Id × Ty)} {e : Expr} {tys 
     split
     · rename_i h; exact h.choose_spec.1
     · exact Inox.Equivalent.eqv_refl a
-  have hct : ∀ x, ctx_type (freeCtx e (eCtx Γ)) x =
-      if occurs_free x e then (ibVarTy Γ x).map erase else none := fun x => by
-    rw [freeCtx_type, ctx_type_eCtx]
   obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_expr (tys1 := tys) (tys2 := tys)
     (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil e
   refine ⟨mapVals f vs, ps, hps, (Inox.Equivalent.captures_iff _ _ _).2 fun x y hm => ?_,
@@ -332,6 +331,16 @@ theorem captured_checks {gt : List Inst} {Γ : List (Id × Ty)} {e : Expr} {tys 
       · cases ha
       · cases ha
     · cases hT
+
+open Classical in
+/-- `captured_checks_ctx` with the part of the context whose variables are free in `e`. -/
+theorem captured_checks {gt : List Inst} {Γ : List (Id × Ty)} {e : Expr} {tys : List TypeBinding}
+    {vs : List Binding} (hbd : CtxBound Γ vs e)
+    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a) :
+    ∃ ws pairs, pair_expr tys tys [] e e = some pairs ∧ equiv_captures pairs vs ws = true ∧
+      ctx_bound (freeCtx e (eCtx Γ)) ws = true ∧ ctx_covers (freeCtx e (eCtx Γ)) ws e = true ∧
+      captured_typed O P gt (O.lambdas P) (freeCtx e (eCtx Γ)) [] ws = true :=
+  captured_checks_ctx hbd hval _ fun x => by rw [freeCtx_type, ctx_type_eCtx]
 
 open Classical in
 /-- A proposition whose captured values are equivalent to values that check is equivalent to one
@@ -422,6 +431,47 @@ theorem clo_checks (hO : O.SoundRest) {gt : List Inst} {GT : List (Callee × Lis
   · refine ⟨⟨⟨⟨h1, h2⟩, ?_⟩, h3⟩, ?_⟩
     · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact declared_freeCtx hdecl
     · rw [ht, erase_erase, tcE_erased' hb]; exact decide_eq_true rfl
+
+open Classical in
+/-- A closure of a lambda that the oracle lists, with a declared context whose types, with the
+type parameters replaced as the closure's type bindings say, are those of the free variables, is
+equivalent to one that checks, if its captured values are equivalent to values that check. -/
+theorem listed_clo_checks (hO : O.SoundRest) {gt : List Inst}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hA : InstAgree GT (instL gt))
+    {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
+    {vs : List Binding} {ctx : List Param}
+    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
+    (hag : TyAgree σ tys) (hbd : CtxBound Γ vs (.Lambda ps b))
+    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → ChecksEv O P gt (erase T) a)
+    (hmem : mem_lambda ps b ctx (O.lambdas P) = true)
+    (hcd : declared_params (pSs P) ctx = true)
+    (hsd : declared_params (pSs P) (env_subst O tys) = true)
+    (hct : ∀ x, ctx_type (zip_params (param_ids ctx) (erase_all (subst_params (env_subst O tys) ctx))) x =
+      if occurs_free x (.Lambda ps b) then (ibVarTy Γ x).map erase else none) :
+    ChecksEv O P gt (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+      (erase U)) (.ClosureV ps b (.Env tys vs)) := by
+  obtain ⟨ws, pairs, hps, hc, h1, h2, h3⟩ := captured_checks_ctx (tys := tys) hbd hval _ hct
+  obtain ⟨e1, ht⟩ := clo_type_of (gt := gt) hO hA hb hag
+  refine ⟨.ClosureV ps b (.Env tys ws), Inox.Equivalent.ev_closure
+    (by unfold pair_expr at hps; exact hps) hc, ?_⟩
+  have hl : ∀ ps : List Param, (param_ids ps).length = (param_types ps).length := fun ps => by
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => obtain ⟨x, t⟩ := p; simpa [param_ids, param_types] using ih
+  rw [Inox.QEquiv.type_of_ctx_congr P gt hO _ b _ (append_params (zip_params (param_ids ps)
+    (erase_all (subst_types (env_subst O tys) (param_types ps))))
+      (zip_params (param_ids ctx) (erase_all (subst_params (env_subst O tys) ctx))))
+    fun x hx => ctx_type_append_congr (by rw [e1, erase_all_len, List.length_map, hl]) fun hm => by
+      rw [hct, ite_eq_left (by simp [occurs_free, hm, hx]), ctx_type_eCtx]] at ht
+  unfold value_checks
+  simp only [Bool.and_eq_true, Bool.or_eq_true]
+  refine ⟨decide_eq_true (by rw [e1, erase_all_erase_all]), .inr
+    (decide_eq_true ⟨ctx, ?_⟩)⟩
+  refine ⟨⟨⟨⟨hmem, ?_⟩, ?_⟩, ⟨⟨h1, h2⟩, h3⟩⟩, ?_⟩
+  · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact hcd
+  · obtain ⟨fs, cs, ss, is, eqs, x⟩ := P; exact hsd
+  · rw [ht, erase_erase, tcE_erased' hb]; exact decide_eq_true rfl
 
 /-- A sort without a custom equality asks for no instance. -/
 theorem eqOk_of_not {cs : List Constructor} {ss : List ADTSort}
