@@ -1219,13 +1219,26 @@ fails and the values differ.
   where the two differ, and are any values of their types elsewhere. So the
   input doesn't have to say that the two differ: it may say so in a disjunction
   or under an assumption.
-- The two function values are those of variables or lambdas of the input
-  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
-  the link lowers to the variables of the fact (`witFOk`). Where functions are
-  total, a lambda has a value at every argument where its body assumes nothing,
-  divides only integers by literals, selects only fields that every
-  constructor has, and calls only functions whose bodies do so and aren't
-  recursive (`valued` of [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)).
+- The two function values are those of any two expressions of the input of one
+  type of function values: variables, lambdas, applications, fields and calls,
+  also at the arguments of earlier witnesses (`sideFrom` of
+  [`DiffCheck.lean`](../Inox/Joined/DiffCheck.lean), `side_value` of
+  [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)). The link lowers them to
+  the terms that the fact compares (`sideLowE`).
+- An expression has a value where evaluation can't fail, or where a constraint
+  that holds has evaluated it (`settled` of
+  [`QueryKnown.lean`](../Inox/Joined/QueryKnown.lean)). A field that not every
+  constructor has exists only where its value is of the constructor
+  (`sideGuard` of [`SelGuards.lean`](../Inox/SelGuards.lean)): the clause of
+  the fact is then under this test, on both sides of the link.
+- Where functions are total, a function value has a value at every argument
+  where its expression is of a type of functions for the semantics, or is a
+  lambda whose body always has one (`totS` of
+  [`TotalFun.lean`](../Inox/Joined/TotalFun.lean), `valuedS` of
+  [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)): one that assumes
+  nothing, divides only integers by literals, selects only fields that exist on
+  the path that it is on, and calls only functions whose bodies do so and
+  aren't recursive.
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
@@ -2328,10 +2341,26 @@ conclusion is.
   function whose body is one, is lowered, where it holds, to a quantifier over
   several parameters, whose values are those of the quantifiers of the
   constraint and of its conclusions (`trueCheck`, `true_sound`).
+- **Bodies with extensional equalities.** The body of such a quantifier may be a
+  proposition with equalities of function values. It is lowered as the propositions
+  of the constraints are, by the integers of the sides of its equalities, where the
+  parameters of the quantifier of the query are none of its variables
+  (`quantBody`, `quantP`). The parameters may also be function values that every
+  integer stands for, or be guarded by the typing symbols of their types, as where
+  functions are total (`guardedParams`, `guardProp_sound`). Evaluation doesn't get stuck
+  on a proposition, so no instance is skipped where functions are partial.
 - **Disjunctions.** A disjunction that holds is lowered to a disjunction where
   its disjuncts before the last are lowered to those at their positions, and
   the last, which holds where they are false, as constraints that hold are
-  (`or_cons_true`), so that a quantifier may be its last disjunct.
+  (`or_cons_true`), so that a quantifier may be its last disjunct. An equality of
+  function values may be one of those before the last where both of its sides are codes
+  in the query, so that it is true there exactly where it is true in the input (`eqReads`),
+  and so may one of the conjuncts of a conjunction that doesn't hold.
+- **Witnesses that nothing applies.** A variable of the query that witnesses a parameter
+  of function values is the code of its witness, or of the default function value of the
+  type where the quantifier has no counterexample (`dfltCode`), so that its equalities
+  are read as those of the other codes (`witCodeOk`). The query needn't apply it, where
+  it applies other function values of its type (`Link.wg`).
 - **Conjunctions.** A quantifier of a conjunction that holds is lowered to quantifiers of its conjuncts.
   Where functions are partial, an instance where a conjunct gets stuck is skipped, so each conjunct
   holds only where those before it do: `forall x. p && q` gives `forall x. p` and `forall x. p ==> q`

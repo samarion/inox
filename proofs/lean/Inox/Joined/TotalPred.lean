@@ -397,7 +397,7 @@ def tyAll (f : Expr → Option Ty) : List Expr → Option (List Ty)
 value and the semantics admits the closures that it makes (`lamsPure`). -/
 def typeV (R : InputRead) (σ Γ : List (Id × Ty)) (e : Expr) : Option Ty :=
   let GT := gtOf R.funs R.ctors R.sorts e
-  if (fvE e).all (fun x => (ibVarTy Γ x).isSome) && valued R.funs R.ctors R.sorts GT 200 σ [] Γ e &&
+  if (fvE e).all (fun x => (ibVarTy Γ x).isSome) && valued R.funs R.ctors R.sorts GT 200 σ {} Γ e &&
       lamsPure R.ctors R.sorts GT σ Γ e then
     tcE R.ctors R.sorts GT σ Γ e
   else none
@@ -501,7 +501,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ 
   · cases h
   next hc =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨v, hv, hT⟩ := valued_sound (evalOk_of_sound hO) (gtOf_ok R.program e) 200 hag (.inr hTys) [] Γ e vs hc.1.2
+  obtain ⟨v, hv, hT⟩ := valued_sound (evalOk_of_sound hO) (gtOf_ok R.program e) 200 hag (.inr hTys) {} Γ e vs hc.1.2
     (KeepsAdmitted.lamsOk hO (gtOf_ok R.program e) hc.2)
     (fun x U a hx ha => by
       obtain ⟨b, hb, ht⟩ := hE x U hx
@@ -511,7 +511,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ 
       obtain ⟨U, hU⟩ := Option.isSome_iff_exists.mp hs
       obtain ⟨b, hb, -⟩ := hE x U hU
       exact ⟨fun _ => ⟨b, hb⟩, fun _ => hs⟩)
-    (fun _ _ _ hf => by simp at hf)
+    knownV_nil
   exact ⟨v, hv, hT T h, tcE_erased' h⟩
 
 theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) :

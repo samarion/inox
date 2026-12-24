@@ -2789,11 +2789,14 @@ def boolRes : SmtType → SmtType
   | _ => .Bool
 
 /-- The functions that the hints name as those that apply codes of function values, and as those of
-the failures of these applications, where only the facts call them: the instances of a quantifier
-may apply function values of types that the query applies none of. -/
+the failures of these applications, where only the facts and the definitions of the steps call them: the
+instances of a quantifier may apply function values of types that the query applies none of, and so
+may the definition of whether two function values differ at an argument. -/
 def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
   if r.fns.codeFails.isEmpty then [] else
-    ((r.base ++ r.facts).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
+    ((r.base ++ r.facts ++ r.fresh.filterMap fun st => match st with
+      | .define _ rhs | .defineGuarded _ _ rhs | .defineGuardedR _ _ rhs => some rhs
+      | _ => none).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
       r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
 
 /-- The functions that the hints name as those of the failures of the applications of codes of

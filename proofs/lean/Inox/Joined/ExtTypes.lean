@@ -77,14 +77,6 @@ def extTy (P : Program) : Ty → Bool := extTyOf (partFns P) (pCs P) (pSs P)
 /-- The types of `toldTy` in the program. -/
 abbrev Told (P : Program) (T : Ty) : Prop := toldTy (partFns P) (pCs P) (pSs P) T = true
 
-/-- Where the input has extensional equalities of function values, those of the type `T` are
-compared by their codes: the type is of `extTy`. -/
-def InputRead.extOk (R : InputRead) (T : Ty) : Bool := !R.extEq || extTy R.program (erase T)
-
-theorem InputRead.extOk_spec {R : InputRead} {T : Ty} (h : R.extOk T = true) (hx : R.extEq = true) :
-    extTy R.program (erase T) = true := by
-  simpa [InputRead.extOk, hx] using h
-
 /-! ## The kinds of tuples and datatypes with function values -/
 
 open Inox.Lowered in

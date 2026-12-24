@@ -38,10 +38,10 @@ theorem relK_lamRen
     [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
     (h : lamRen ps b ps' b' = true) {tys : List TypeBinding} {vars : List Binding}
-    {Tk : Inox.Lowered.LK → Ty} {k : Inox.Lowered.LK} {v' : Value}
-    (hf : TCV O P (erase (Tk k)) (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))))
-    (hr : RelK O P Tk k (.ClosureV ps' b' (capture (.Env tys vars) (.Lambda ps' b'))) v') :
-    RelK O P Tk k (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) v' := by
+    {Tk : Inox.Lowered.LK → Ty} {q : Ty → Option Value} {k : Inox.Lowered.LK}
+    {v' : Value} (hf : TCV O P (erase (Tk k)) (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))))
+    (hr : RelK O P Tk q k (.ClosureV ps' b' (capture (.Env tys vars) (.Lambda ps' b'))) v') :
+    RelK O P Tk q k (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) v' := by
   obtain ⟨-, hfr⟩ := lamRen_spec h
   have hv : ∀ x ∈ capsOf ps b,
       lookup_var (sort_bindings (trim_vars (.Lambda ps b) [] vars)) x =
@@ -53,8 +53,8 @@ theorem relK_lamRen
     simp only [capture]
     exact ⟨fun ⟨m, hm⟩ => ⟨m, (apply_lamRen hO h hv xs r).1 hm⟩,
       fun ⟨m, hm⟩ => ⟨m, (apply_lamRen hO h hv xs r).2 hm⟩⟩
-  obtain ⟨rfl, hc, hT, hb⟩ := hr
+  obtain ⟨⟨j, rfl, hj⟩, hc, hT, hb⟩ := hr
   have hcs := csame_of_results hO hTW hE hT.resultTy hb hf hc hR
-  exact ⟨by rw [chainCodeT_eq hcs], ⟨_, _, _, rfl⟩, hT, hf⟩
+  exact ⟨⟨j, rfl, by rwa [Stands, chainCodeT_eq hcs]⟩, ⟨_, _, _, rfl⟩, hT, hf⟩
 
 end Inox.Joined

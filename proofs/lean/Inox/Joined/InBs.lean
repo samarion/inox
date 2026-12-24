@@ -59,6 +59,24 @@ theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := r
 
 theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := rfl
 
+theorem codeShape_inBs (Γt : List (Id × Ty)) (T : Ty) :
+    codeShape R (L.withInBs bs) Γt T = codeShape R L Γt T := by
+  have h : codeLeaf R (L.withInBs bs) Γt T = codeLeaf R L Γt T := by
+    funext e
+    unfold codeLeaf
+    rfl
+  funext e
+  unfold codeShape
+  rw [h]
+  rfl
+
+theorem sideLowE_inBs (h : Id) (k : LK) :
+    sideLowE R r (L.withInBs bs) h k = sideLowE R r L h k := by
+  funext e e'
+  unfold sideLowE
+  simp only [codeShape_inBs]
+  rfl
+
 theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
     (τok : TypGuards) (cg : Wits) (ω : List (Id × Id)) :
     falseQ S R (L.withInBs bs) D Sq Γt τok cg ω = falseQ S R L D Sq Γt τok cg ω := by
@@ -158,11 +176,23 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
+theorem quantP_inBs : quantP R r (L.withInBs bs) = quantP R r L := by
+  have h : quantBody R r (L.withInBs bs) = quantBody R r L := by
+    funext tps Γ e b'
+    unfold quantBody
+    simp only [sig_inBs]
+    rfl
+  funext e e'
+  unfold quantP
+  simp only [h, sig_inBs, ctx_inBs, linkProgram_inBs, qdOf_inBs, lowM_inBs, guardElem_inBs,
+    freeElem_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, sig_inBs, ctx_inBs,
+  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantP_inBs, sig_inBs, ctx_inBs,
     linkProgram_inBs]
   rfl
 
@@ -197,11 +227,15 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
   rw [h]
   rfl
 
+theorem diffWitOk_inBs : diffWitOk R r (L.withInBs bs) = diffWitOk R r L := by
+  funext t a b ws
+  unfold diffWitOk
+  simp only [sig_inBs, ctx_inBs, ds_inBs, sideLowE_inBs]
+  rfl
+
 theorem witFOk_inBs : witFOk R r (L.withInBs bs) = witFOk R r L := by
   funext w
-  unfold witFOk
-  simp only [sig_inBs, ctx_inBs, ds_inBs]
-  rfl
+  simp only [witFOk, diffWitOk_inBs]
 
 theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
   unfold witsAt

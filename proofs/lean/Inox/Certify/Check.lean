@@ -84,10 +84,14 @@ def loweredCodes (certificate : Logos.Sexp) (checked : Checked) : List String :=
   | some N => (N.unints.map (·.2)).eraseDups
   | none => []
 
-/-- The functions that the hints `fns` name as those of the failures of the applications of the
-function values of a type, each with the one that they name as the function that applies these. -/
+/-- The functions that say where the applications of the function values of a type fail, each with the
+one that the hints `fns` name as the function that applies these: the one that the hints name, or, where
+the script has none, one of a name of its own, which the query doesn't call but the clauses of the
+failures of the bodies of lambdas do. -/
 def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_String) :=
-  fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
+  (fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)) ++
+    (fns.apps.filter fun a => !fns.fails.any fun f => beqFnTy a.2 f.2).map fun a =>
+      (a.1 ++ "$fails".toList.map Char.toNat, a.1)
 
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
 function values with, and with the symbols of the variables of the input (`loweredVars`) and of the

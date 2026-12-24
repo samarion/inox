@@ -155,7 +155,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   simp only at h
   obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
     ((Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)))
-  refine no_solution_withParts hO hEC (L := (Link.choose input checked R r).addParts _)
+  refine no_solution_withParts hO hRsp hEC (L := (Link.choose input checked R r).addParts _)
     (chooseParts_ok R r _) hws hEw rfl ?_ is hit (hTW _) hKA
   intro is hit _ hK
   split at h

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.SelGuards
 public import Inox.Joined.DiffArgs
 public import Inox.Bridge.Complete
 public import Inox.LocalTyping
@@ -228,6 +229,9 @@ structure DiffDef where
   Ts : List Ty
   U : Ty
 
+/-- The condition under which the function values of `d` exist, where `cs` are the constructors. -/
+def DiffDef.guard (cs : List Constructor) (d : DiffDef) : Expr := sideGuard (ctorGuard cs) d.f d.g
+
 /-! ## The arguments -/
 
 section
@@ -348,20 +352,23 @@ theorem inputSolution_addVars (hO : O.Sound) {R : InputRead}
         rw [inTy_erase hT1]; exact tcv_valTy (tcv_of_inTy hO hTW hT1 (h [])))
   exact key (forall₂_all fun E => have_types_inTy hO hTW hTs [] E hxs) hTs
 
-/-- What `inputSolution_addVarsL` asks of a definition, in every solution of `R`: `f`
+/-- What `inputSolution_addVarsL` asks of a definition, in every solution of `R`: the types of the parameters
+have values, or the function values exist (`DiffDef.guard`), and where they do `f`
 and `g` are function values of its types, which may be equal if their type is of `extTy` and those of
 their parameters have values: elsewhere, two extensionally equal function values may have distinct codes. -/
 def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
   (∀ T ∈ d.Ts, inTy R.program T = true) ∧ extIn R.program d.U = true ∧ d.ws.length = d.Ts.length ∧
   FreshFor R d.ws ∧
-  ∀ vs, InputSolution O R vs → ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∃ n fv gv,
+  ∀ vs, InputSolution O R vs → ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∃ k b,
+    feval noGraph O R.program k (.Env [] bs) (d.guard R.ctors) = .Ok (.BoolV b) ∧
+    (b = false → ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true) ∧ (b = true → ∃ n fv gv,
     feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
     feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
     TCV O R.program (.FunctionType d.Ts d.U) fv ∧ TCV O R.program (.FunctionType d.Ts d.U) gv ∧
     (O.ext_equal R.program fv gv = false ∨
       extTy R.program (.FunctionType d.Ts d.U) = true ∧ ∃ ys, TCVL O R.program d.Ts ys) ∧
     (R.total = true → ∀ ys, O.have_types R.program (.Env [] []) ys d.Ts = true →
-      (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c)
+      (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c))
 
 /-- The input extended by the arguments of the definitions `ds`, one after the other. -/
 def InputRead.addVarsL (R : InputRead) : List DiffDef → InputRead
@@ -374,14 +381,15 @@ def DiffsOkP (O : Oracle) (R : InputRead) : List DiffDef → Prop
   | d :: ds => DiffStepP O R d ∧ DiffsOkP O (R.addVars d.ws d.Ts) ds
 
 /-- The values `xs` of the arguments of the definitions `ds`, after the bindings `bs` of `R`, are
-where the values of `f` and `g` differ (`WDiff`), unless these are of one class, one definition after
+where the values of `f` and `g` differ (`WDiff`), if they exist (`DiffDef.guard`), unless these are of one class, one definition after
 the other. -/
 def DiffsHold (O : Oracle) (R : InputRead) : List DiffDef → List Binding → List Value → Prop
   | [], _, xs => xs = []
   | d :: ds, bs, xs => ∃ ys zs, xs = ys ++ zs ∧ ys.length = d.ws.length ∧
-      (∃ n fv gv, feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
+      (∃ k b, feval noGraph O R.program k (.Env [] bs) (d.guard R.ctors) = .Ok (.BoolV b) ∧
+        (b = true → ∃ n fv gv, feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
         feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
-        (WDiff O R.program d.U R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv)) ∧
+        (WDiff O R.program d.U R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv))) ∧
       DiffsHold O (R.addVars d.ws d.Ts) ds (bs ++ zipBinds d.ws ys) zs
 
 /-- Every solution of `R` extends to a solution of `R` extended by the arguments of definitions
@@ -394,9 +402,21 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
     ∃ xs, InputSolution O (R.addVarsL ds) (vs ++ xs) ∧ DiffsHold O R ds bs xs
   | [], _, _, _, _, _, _, h, _, _ => ⟨[], by simpa [InputRead.addVarsL] using h, rfl⟩
   | d :: ds, R, _, hTW, hE, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
-    obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, hT⟩ := hfg vs hsol bs hbs
-    obtain ⟨ys, hys, hd⟩ : ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true ∧
-        (WDiff O R.program d.U R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv) := by
+    obtain ⟨k, b, hk, hb0, hb1⟩ := hfg vs hsol bs hbs
+    obtain ⟨ys, hys, hd⟩ : ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true ∧ (b = true →
+        ∃ n fv gv, feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
+          feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
+          (WDiff O R.program d.U R.total fv gv ys ∨
+            CSame O R.program (.FunctionType d.Ts d.U) fv gv)) := by
+      cases b
+      · obtain ⟨ys, hys⟩ := hb0 rfl
+        exact ⟨ys, hys, fun h => by cases h⟩
+      obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, hT⟩ := hb1 rfl
+      suffices ∃ ys, O.have_types R.program (.Env [] []) ys d.Ts = true ∧
+          (WDiff O R.program d.U R.total fv gv ys ∨
+            CSame O R.program (.FunctionType d.Ts d.U) fv gv) by
+        obtain ⟨ys, hys, hd⟩ := this
+        exact ⟨ys, hys, fun _ => ⟨n, fv, gv, hf, hg, hd⟩⟩
       cases he : O.ext_equal R.program fv gv
       · obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE (argsIn_of hO hTW hTs) (extIn_of hO hTW hU) hfE hgE he
         exact ⟨ys, hys, .inl (hd.wdiff fun htot => hT htot ys hys)⟩
@@ -412,7 +432,7 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
     obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hok
       hsol' hbs'
     refine ⟨ys ++ zs, by simpa [InputRead.addVarsL, List.append_assoc] using hzs,
-      ys, zs, rfl, ?_, ⟨n, fv, gv, hf, hg, hd⟩, hh⟩
+      ys, zs, rfl, ?_, ⟨k, b, hk, hd⟩, hh⟩
     rw [hlen]; exact (tcvl_iff_forall₂.1 (tcvl_of_inTy hO hTW hTs hys)).length_eq
 
 end
