@@ -134,7 +134,7 @@ theorem perS_looseFo [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
   rename_i Ts U
   obtain ⟨⟨hl, hTs⟩, hU⟩ := hT
   replace hTs := foTys_all.1 hTs
-  have hadm : (fnSpec O P).adm (.FunctionType Ts U) f := ⟨hE, hp, tcva_fn_ask hf, hf⟩
+  have hadm : (fnSpec O P).adm (.FunctionType Ts U) f := ⟨hE, hp, hf⟩
   refine perT_fn_intro hp hadm hadm fun xs ys hxy => ?_
   have hc := perL_fo hTs hxy
   have hx := perL_tcvl hxy

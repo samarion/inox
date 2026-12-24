@@ -380,7 +380,7 @@ def cutParts (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (N k
   if k ≤ N then levelParts P GT k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩
 
 /-- The levels up to `N` are levels, if evaluation by those below keeps the relation. -/
-theorem levels_cut (hM : CallMono O P) (hNo : O.NoOpaque P) {N : Nat}
+theorem levels_cut (hM : CallMono O P) {N : Nat}
     (hN : ∀ k < N, ∀ n, PerEval (fnSpec O P) GT (levelParts P GT k) n) :
     Levels (fnSpec O P) GT (cutParts P GT N) := by
   have hlam : ∀ {k σ Γ ps b U}, (levelParts P GT (k + 1) σ).lam Γ ps b = true →
@@ -445,20 +445,20 @@ theorem levels_cut (hM : CallMono O P) (hNo : O.NoOpaque P) {N : Nat}
     rcases hc k with ⟨-, e⟩ | e
     · rw [e]; exact h3
     · simp only [cutParts, Nat.le_of_lt hk, ite_true]; exact h3
-  · exact ⟨he, hp, CloAsk.admitted hNo (tcva_fn_cloAsk hv), hv⟩
+  · exact ⟨he, hp, hv⟩
   · obtain ⟨hk, h⟩ := hl h
     obtain ⟨⟨⟨h1, -⟩, -⟩, h4⟩ := hlam h hU
     have h4 := h4.resolve_left (by rw [looseFn, ht.2]; exact Bool.false_ne_true)
     exact clo_valued hO hGT hM ht.1 (hN k hk) h4 hag hE hV.1 hB hU hC hxy
 
 /-- Evaluation by a level keeps the relation. -/
-theorem per_levels (hM : CallMono O P) (hNo : O.NoOpaque P) : ∀ (N k : Nat), k ≤ N → ∀ n,
+theorem per_levels (hM : CallMono O P) : ∀ (N k : Nat), k ≤ N → ∀ n,
     PerEval (fnSpec O P) GT (levelParts P GT k) n := by
   have step : ∀ N, (∀ k < N, ∀ n, PerEval (fnSpec O P) GT (levelParts P GT k) n) → ∀ k ≤ N, ∀ n,
       PerEval (fnSpec O P) GT (levelParts P GT k) n := by
     intro N hN k hk n
     have := per_eval hO.toSoundRest hM (applyMono_withAnswers (P := P) hO O.answer) hGT
-      (levels_cut hO hGT hM hNo hN) k n
+      (levels_cut hO hGT hM hN) k n
     rwa [show cutParts P GT N k = levelParts P GT k by simp only [cutParts, hk, ite_true]] at this
   intro N
   induction N with
@@ -470,7 +470,7 @@ end
 /-! ## Values equivalent to related ones -/
 
 /-- Values of a type that are equivalent to related ones are related. -/
-theorem per_ev_ends [KeepsAdmitted O P] (hO : Runs O P) (hNo : O.NoOpaque P) (T : Ty) {a a' b b' : Value}
+theorem per_ev_ends [KeepsAdmitted O P] (hO : Runs O P) (T : Ty) {a a' b b' : Value}
     (h : PerS O P T b b') (e : Inox.Equivalent.EV a b) (e' : Inox.Equivalent.EV a' b')
     (ha : TCV O P T a) (ha' : TCV O P T a') : PerS O P T a a' := by
   refine perT_coind (fun T a a' => ∃ b b', PerS O P T b b' ∧ Inox.Equivalent.EV a b ∧
@@ -500,7 +500,7 @@ theorem per_ev_ends [KeepsAdmitted O P] (hO : Runs O P) (hNo : O.NoOpaque P) (T 
     have adm : ∀ {f g : Value}, (fnSpec O P).adm (.FunctionType Ts U) g →
         TCV O P (.FunctionType Ts U) f → (fnSpec O P).adm (.FunctionType Ts U) f := by
       intro f g hg hf
-      exact ⟨hg.1, hg.2.1, CloAsk.admitted hNo (tcva_fn_cloAsk hf), hf⟩
+      exact ⟨hg.1, hg.2.1, hf⟩
     simp only [PerF]
     refine ⟨adm h'.1 ha, adm h'.2.1 ha', fun xs ys hxy => ?_⟩
     have hxy := perL_iff_relL.2 hxy
@@ -635,7 +635,7 @@ theorem evalSame_of_check [KeepsAdmitted O P] (on : ByResults.on) (hO : O.Sound)
       EnvRel (PerS O P) Γ vs1 vs2 → ∀ {n v}, eval O P true n (.Env [] vs1) e = .Ok v →
       ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧ PerS O P (erase U) v v' := by
     intro vs1 vs2 b1 b2 hP n v hv
-    obtain ⟨N, v1, hr, hN⟩ := per_levels hO hGT hRuns.mono (noOpaque_of_typingWF hTW) sameLevels sameLevels (Nat.le_refl _) n []
+    obtain ⟨N, v1, hr, hN⟩ := per_levels hO hGT hRuns.mono sameLevels sameLevels (Nat.le_refl _) n []
       Γ e U [] vs1 vs2 hT (tenv_of_vals (hP.mono fun T a b h => trp_of_per h))
       ⟨ctxV_left hP, ctxV_left (envRel_symm hP)⟩ (admitsAt_of_lams hL (.inr tysOk_nil)) tyAgree_nil
       ⟨hB' b1, hB' b2⟩ h v hv
@@ -646,7 +646,7 @@ theorem evalSame_of_check [KeepsAdmitted O P] (on : ByResults.on) (hO : O.Sound)
   refine ⟨fun n v hv => ?_, fun n v hv => ?_⟩
   · obtain ⟨n0, v0, h0, e0⟩ := hev hc hv
     obtain ⟨m, v', hv', hr⟩ := hS b1 b2 hP h0
-    refine ⟨m, v', hv', (csame_iff_per on hO hTW).2 (per_ev_ends hRuns (noOpaque_of_typingWF hTW) _ hr e0
+    refine ⟨m, v', hv', (csame_iff_per on hO hTW).2 (per_ev_ends hRuns _ hr e0
       (Inox.Equivalent.eqv_refl _) (tcva_ev hO.toSoundRest KeepsAdmitted.ev (perT_tcv _ _ _ hr) e0)
       (perT_tcv _ _ _ (perT_symm _ _ _ hr)))⟩
   · obtain ⟨n0, v0, h0, -⟩ := hS b2 b1 (envRel_symm hP) hv
