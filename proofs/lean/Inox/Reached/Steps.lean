@@ -344,23 +344,28 @@ def WitVF (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env)
       (Fails G O P ca cs ∧ ¬Fails G O P cb cs) ∨ (¬Fails G O P ca cs ∧ Fails G O P cb cs) ∨
       ∃ n x m y, fapply G O P n ca cs = .Ok x ∧ fapply G O P m cb cs = .Ok y ∧ trV D x ≠ trV D y)
 
-/-- The values of the variables of the witnesses without failures whose `d` is a step are witnesses:
-where the two function values differ, both have a value at the values of the arguments, and these
-values differ. -/
-def WitVT (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env)
-    (Ws : List WitF) : Prop :=
-  ∀ w ∈ Ws, ∃ ca cb cs, lookup_var (env_vars env) w.2.2.1.1 = .Ok ca ∧
-    lookup_var (env_vars env) w.2.2.2.1.1 = .Ok cb ∧
-    List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.2 cs ∧
+/-- The values of the expressions and of the variables of the witness `w` are a witness, where the
+function values exist (`witGuard`): where the two
+function values differ, both have a value at the values of the arguments, and these values differ, if
+functions are total (`tot`), and, for the codes of function values, otherwise one of them may also have a value where the other has none. -/
+def WitVT (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env) (tot : Bool) (w : WitT) : Prop :=
+  ∃ n0 bg, feval G O P n0 env (witGuard D w) = .Ok (.BoolV bg) ∧ (bg = true → ∃ n ca cb cs, feval G O P n env w.a = .Ok ca ∧ feval G O P n env w.b = .Ok cb ∧
+    List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.ws cs ∧
     (trV D ca ≠ trV D cb →
-      ∃ n x m y, fapply G O P n ca cs = .Ok x ∧ fapply G O P m cb cs = .Ok y ∧ trV D x ≠ trV D y)
+      (w.app.app = false →
+        ((∃ n x, SRes G O P n w.app (ca :: cs) x) ∧ ¬∃ n x, SRes G O P n w.app (cb :: cs) x) ∨
+        ((¬∃ n x, SRes G O P n w.app (ca :: cs) x) ∧ ∃ n x, SRes G O P n w.app (cb :: cs) x) ∨
+        ∃ n x m y, SRes G O P n w.app (ca :: cs) x ∧ SRes G O P m w.app (cb :: cs) y ∧
+          trV D x ≠ trV D y) ∧
+      (tot = true → ∃ n x m y, SRes G O P n w.app (ca :: cs) x ∧ SRes G O P m w.app (cb :: cs) y ∧
+        trV D x ≠ trV D y)))
 
-/-- The values of the variables of the witnesses of `r` are witnesses (`WitVF`, `WitVT`), and the applications that the constraints of the query need have values (`AppOkV`). -/
+/-- The values of the variables of the witnesses with failures of `r` are witnesses (`WitVF`), and the
+applications that the constraints of the query need have values (`AppOkV`). -/
 def WitsV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) : Prop :=
   AppOkV G O P env (appOksOf r D S Γ) ∧
-    WitVF G O P D env ((witFsOf r D S Γ).filter fun w => w.1.fail) ∧
-    WitVT G O P D env (witTsOf r D S Γ)
+    WitVF G O P D env ((witFsOf r D S Γ).filter fun w => w.1.fail)
 
 theorem appOksOf_spec {r : TermSteps} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
     {a : AppOk} (h : a ∈ appOksOf r D S Γ) :
@@ -409,7 +414,6 @@ theorem appOkClause_sound {Γ : List (Id × Ty)} {env : Env} {S : List Sig}
 structure WitFSpec (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : WitF) : Prop where
   sig : w.1 ∈ S
   app : w.2.1 ∈ S
-  isApp : w.2.1.app = true
   a : Γ.lookup w.2.2.1.1 = some w.2.2.1.2
   b : Γ.lookup w.2.2.2.1.1 = some w.2.2.2.1.2
   ws : ∀ q ∈ w.2.2.2.2, Γ.lookup q.1 = some q.2
@@ -427,8 +431,8 @@ theorem witFOfDefs_spec {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
     · next hc =>
       cases h
       simp only [Bool.and_eq_true] at hc
-      obtain ⟨_, _, ⟨⟨⟨⟨⟨_, happ⟩, _⟩, htys⟩, httys⟩, hab⟩⟩ := hc
-      exact ⟨List.mem_of_find?_eq_some hs, List.mem_of_find?_eq_some ht, happ, (gvar_spec ha).1,
+      obtain ⟨_, _, ⟨⟨⟨_, htys⟩, httys⟩, hab⟩⟩ := hc
+      exact ⟨List.mem_of_find?_eq_some hs, List.mem_of_find?_eq_some ht, (gvar_spec ha).1,
         (gvar_spec hb).1, gvars_spec hws, tysEqB_eq htys, tysEqB_eq httys, tyEqB_eq hab⟩
     · cases h
   · cases h
@@ -446,36 +450,74 @@ theorem witFOf_spec {r : TermSteps} {D : List Data} {S : List Sig} {Γ : List (I
     · cases h
   · cases h
 
-theorem witTOfDefs_spec {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
-    {A B : SmtTerm} {w : WitF} (h : witTOfDefs D S Γ A B = some w) : WitFSpec D S Γ w := by
-  unfold witTOfDefs at h
+/-- The function that compares the values of a witness with failures applies function values. -/
+theorem witFsOf_app {r : TermSteps} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
+    {w : WitF} (h : w ∈ witFsOf r D S Γ) : w.2.1.app = true := by
+  obtain ⟨φ, _, h⟩ := List.mem_filterMap.mp h
+  unfold witFOf at h
   split at h
-  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨t, ht, av, ha, bv, hb, ws, hws, h⟩ := h
-    split at h
-    · next hc =>
-      cases h
-      simp only [Bool.and_eq_true] at hc
-      obtain ⟨_, _, ⟨⟨⟨happ, _⟩, httys⟩, hab⟩⟩ := hc
-      exact ⟨List.mem_of_find?_eq_some ht, List.mem_of_find?_eq_some ht, happ, (gvar_spec ha).1,
-        (gvar_spec hb).1, gvars_spec hws, tysEqB_eq httys, tysEqB_eq httys, tyEqB_eq hab⟩
-    · cases h
-  · cases h
-
-theorem witTOf_spec {r : TermSteps} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)}
-    {φ : SmtTerm} {w : WitF} (h : witTOf r D S Γ φ = some w) : WitFSpec D S Γ w := by
-  unfold witTOf at h
-  split at h
-  · simp only [Option.bind_eq_some_iff] at h
-    obtain ⟨δ, _, h⟩ := h
-    split at h
+  · split at h
     · simp only [Option.bind_eq_some_iff] at h
-      obtain ⟨_, _, w', hw, h⟩ := h
+      obtain ⟨_, _, _, _, δ, _, h⟩ := h
       split at h
-      · cases h; exact witTOfDefs_spec hw
+      · unfold witFOfDefs at h
+        split at h
+        · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+          obtain ⟨s, _, t, _, av, _, bv, _, ws, _, h⟩ := h
+          split at h
+          · next hc =>
+            cases h
+            simp only [Bool.and_eq_true] at hc
+            exact hc.2.2.1.1.1.1.2
+          · cases h
+        · cases h
       · cases h
     · cases h
   · cases h
+
+/-- What `witTOf` checks of a witness. -/
+structure WitTSpec (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (w : WitT) : Prop where
+  app : w.app ∈ S
+  a : sideOk D S Γ w.ty w.a = true
+  b : sideOk D S Γ w.ty w.b = true
+  g : sideOk D S Γ .BooleanType (witGuard D w) = true
+  ws : ∀ q ∈ w.ws, Γ.lookup q.1 = some q.2
+  tys : w.app.params.map Prod.snd = w.ty :: w.ws.map Prod.snd
+
+theorem witTsOf_spec {r : TermSteps} {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {w : WitT}
+    (h : w ∈ witTsOf r D S Γ) : WitTSpec D S Γ w := by
+  obtain ⟨φ, -, h⟩ := List.mem_flatMap.mp h
+  unfold witsTOf at h
+  split at h
+  rotate_left
+  · cases h
+  split at h
+  rotate_left
+  · cases h
+  split at h
+  rotate_left
+  · cases h
+  split at h
+  rotate_left
+  · cases h
+  obtain ⟨a', -, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨b', -, h⟩ := List.mem_filterMap.mp h
+  split at h
+  · cases h
+  simp only [witTOf, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨t, ht, ws, hws, h⟩ := h
+  split at h
+  rotate_left
+  · cases h
+  next y T ps hp =>
+  split at h
+  rotate_left
+  · cases h
+  next hc =>
+  cases h
+  simp only [Bool.and_eq_true] at hc
+  exact ⟨List.mem_of_find?_eq_some ht, hc.1.1.2, hc.1.2, hc.2, gvars_spec hws, by
+    simp only [hp, List.map_cons, tysEqB_eq hc.1.1.1.2]⟩
 
 /-- The equality of the SMT values of two values is whether they are equal. -/
 theorem eval_eq_trV' (D : List Data) (x y : Value) :
@@ -504,7 +546,7 @@ theorem gconsts_eval {D : List Data} {Γ : List (Id × Ty)} {env : Env} {M : Smt
 /-- The clause of a witness with failures holds where its values are a witness. -/
 theorem witClauseF_sound {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {w : WitF}
-    (hs : WitFSpec D S Γ w) (hfail : w.1.fail = true)
+    (hs : WitFSpec D S Γ w) (happ : w.2.1.app = true) (hfail : w.1.fail = true)
     (h : ∃ ca cb cs, lookup_var (env_vars env) w.2.2.1.1 = .Ok ca ∧
       lookup_var (env_vars env) w.2.2.2.1.1 = .Ok cb ∧
       List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.2 cs ∧
@@ -533,7 +575,7 @@ theorem witClauseF_sound {Γ : List (Id × Ty)} {env : Env}
         (gconst D q :: w.2.2.2.2.map (gconst D))) = trV D x := by
     intro q c n x hq hc hx
     rw [eval_spine _ _ _ rfl, List.map_cons, hq, hcs1]
-    exact (hA.1 n).2.1 w.2.1 hs.app hs.isApp c cs x (by rw [hs.ttys]; exact .cons hc hcs2) hx
+    exact (hA.1 n).2.1 w.2.1 hs.app happ c cs x (by rw [hs.ttys]; exact .cons hc hcs2) hx
   have hFA := hfl _ ca ha1 ha2
   have hFB := hfl _ cb hb1 hb2
   obtain ⟨e, he⟩ : ∃ e, __smtx_model_eval_eq
@@ -571,43 +613,93 @@ theorem witClauseF_sound {Γ : List (Id × Ty)} {env : Env}
     simp_all [__smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not,
       __smtx_model_eval_and, native_not, native_or, native_and]
 
+/-- The value of an expression of `sideOk` is of its type, and that of its term. -/
+theorem sideT_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
+    (hwf : model_wf M) (hA : Agrees G O P D S Γ env M) {T : Ty} {e : Expr}
+    (he : sideOk D S Γ T e = true) {n : Int} {c : Value} (hc : feval G O P n env e = .Ok c) :
+    __smtx_model_eval M (sideT D S Γ T e) = trV D c ∧ HasV D c T := by
+  unfold sideOk at he
+  split at he
+  · next y =>
+    split at he
+    · next U hU =>
+      obtain rfl := tyEqB_eq he
+      simp only [fevalA] at hc
+      exact ⟨hA.2.1 y U hU c hc, hE y U hU c hc⟩
+    · cases he
+  · next hne =>
+    split at he
+    · next k hk =>
+      obtain rfl := tyEqB_eq he
+      obtain ⟨h1, h2⟩ := val_ty hO hty hS hP hE hwf hA.1 hA.2.1 (infer_sound hS.data hF S Γ e k hk) hc
+      refine ⟨?_, h1⟩
+      unfold sideT
+      split
+      · exact absurd rfl (hne _)
+      · exact h2
+    · cases he
+
+/-- A clause under a condition holds where it does if the condition holds. -/
+theorem underGuard_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {g c : SmtTerm}
+    {b : Bool} (hg : __smtx_model_eval M g = SmtValue.Boolean b)
+    (hc : b = true → __smtx_model_eval M c = SmtValue.Boolean true) :
+    __smtx_model_eval M (underGuard g c) = SmtValue.Boolean true := by
+  unfold underGuard
+  split
+  · next h =>
+    subst h
+    simp only [__smtx_model_eval, SmtValue.Boolean.injEq] at hg
+    exact hc hg.symm
+  · split
+    · next h =>
+      obtain ⟨d, hd⟩ := Inox.Extend.eval_bool hty hwf h
+      cases b
+      · simp [__smtx_model_eval, hg, hd, __smtx_model_eval_imp, __smtx_model_eval_or,
+          __smtx_model_eval_not, native_not, native_or]
+      · simp [__smtx_model_eval, hg, hc rfl, __smtx_model_eval_imp, __smtx_model_eval_or,
+          __smtx_model_eval_not, native_not, native_or]
+    · simp only [__smtx_model_eval]
+
 /-- The clause of a witness without failures whose `d` is a step holds where its values are a
 witness. -/
-theorem witClauseT_sound {Γ : List (Id × Ty)} {env : Env}
-    (hE : EnvTy D Γ env) {M : SmtModel} (hA : Agrees G O P D S Γ env M) {w : WitF}
-    (hs : WitFSpec D S Γ w)
-    (h : ∃ ca cb cs, lookup_var (env_vars env) w.2.2.1.1 = .Ok ca ∧
-      lookup_var (env_vars env) w.2.2.2.1.1 = .Ok cb ∧
-      List.Forall₂ (fun q c => lookup_var (env_vars env) q.1 = .Ok c) w.2.2.2.2 cs ∧
-      (trV D ca ≠ trV D cb → ∃ n x m y, fapply G O P n ca cs = .Ok x ∧
-        fapply G O P m cb cs = .Ok y ∧ trV D x ≠ trV D y)) :
-    __smtx_model_eval M (witClauseT D w) = SmtValue.Boolean true := by
-  obtain ⟨ca, cb, cs, hca, hcb, hcs, himp⟩ := h
+theorem witClauseT_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hF : FoData D)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
+    (hwf : model_wf M) (hA : Agrees G O P D S Γ env M) {w : WitT}
+    (hs : WitTSpec D S Γ w) (h : WitVT G O P D env true w) :
+    __smtx_model_eval M (witClauseT D S Γ w) = SmtValue.Boolean true := by
+  obtain ⟨n0, bg, hbg, h⟩ := h
+  refine underGuard_sound hty hwf (sideT_eval hO hty hS hF hP hE hwf hA hs.g hbg).1 fun hb => ?_
+  obtain ⟨f, ca, cb, cs, hca, hcb, hcs, himp⟩ := h hb
   have hconst : ∀ q c, Γ.lookup q.1 = some q.2 → lookup_var (env_vars env) q.1 = .Ok c →
       __smtx_model_eval M (gconst D q) = trV D c ∧ HasV D c q.2 :=
     fun q c hq hc => ⟨hA.2.1 q.1 q.2 hq c hc, hE q.1 q.2 hq c hc⟩
   obtain ⟨hcs1, hcs2⟩ := gconsts_eval hconst hs.ws hcs
-  obtain ⟨ha1, ha2⟩ := hconst _ ca hs.a hca
-  obtain ⟨hb1, hb2⟩ := hconst _ cb hs.b hcb
-  rw [hs.ab] at hb2
-  have hap : ∀ (q : Id × Ty) c n x, __smtx_model_eval M (gconst D q) = trV D c →
-      HasV D c w.2.2.1.2 → fapply G O P n c cs = .Ok x →
-      __smtx_model_eval M (spine (.UConst (nm w.2.1.name) (w.2.1.toDef D).ty)
-        (gconst D q :: w.2.2.2.2.map (gconst D))) = trV D x := by
+  obtain ⟨ha1, ha2⟩ := sideT_eval hO hty hS hF hP hE hwf hA hs.a hca
+  obtain ⟨hb1, hb2⟩ := sideT_eval hO hty hS hF hP hE hwf hA hs.b hcb
+  have hap : ∀ (t : SmtTerm) c n x, __smtx_model_eval M t = trV D c →
+      HasV D c w.ty → SRes G O P n w.app (c :: cs) x →
+      __smtx_model_eval M (spine (.UConst (nm w.app.name) (w.app.toDef D).ty)
+        (t :: w.ws.map (gconst D))) = trV D x := by
     intro q c n x hq hc hx
     rw [eval_spine _ _ _ rfl, List.map_cons, hq, hcs1]
-    exact (hA.1 n).2.1 w.2.1 hs.app hs.isApp c cs x (by rw [hs.ttys]; exact .cons hc hcs2) hx
+    have hT : List.Forall₂ (HasV D) (c :: cs) (w.app.params.map Prod.snd) := by
+      rw [hs.tys]; exact .cons hc hcs2
+    rcases hx with ⟨hp, hx⟩ | ⟨happ, f, xs, he, hx⟩
+    · exact (hA.1 n).1 w.app hs.app hp [] _ x hT hx
+    · cases he
+      exact (hA.1 n).2.1 w.app hs.app happ c cs x hT hx
   obtain ⟨e, he⟩ : ∃ e, __smtx_model_eval_eq
-      (__smtx_model_eval M (spine (.UConst (nm w.2.1.name) (w.2.1.toDef D).ty)
-        (gconst D w.2.2.1 :: w.2.2.2.2.map (gconst D))))
-      (__smtx_model_eval M (spine (.UConst (nm w.2.1.name) (w.2.1.toDef D).ty)
-        (gconst D w.2.2.2.1 :: w.2.2.2.2.map (gconst D)))) = .Boolean e := by
+      (__smtx_model_eval M (spine (.UConst (nm w.app.name) (w.app.toDef D).ty)
+        (sideT D S Γ w.ty w.a :: w.ws.map (gconst D))))
+      (__smtx_model_eval M (spine (.UConst (nm w.app.name) (w.app.toDef D).ty)
+        (sideT D S Γ w.ty w.b :: w.ws.map (gconst D)))) = .Boolean e := by
     unfold __smtx_model_eval_eq; split <;> exact ⟨_, rfl⟩
-  simp only [witClauseT, __smtx_model_eval, he, ha1, hb1, eval_eq_trV']
+  simp only [__smtx_model_eval, he, ha1, hb1, eval_eq_trV']
   by_cases heq : trV D ca = trV D cb
   · simp [heq, __smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not, native_not,
       native_or]
-  · obtain ⟨n, x, m, y, hx, hy, hxy⟩ := himp heq
+  · obtain ⟨n, x, m, y, hx, hy, hxy⟩ := (himp heq).2 rfl
     rw [hap _ ca n x ha1 ha2 hx, hap _ cb m y hb1 hb2 hy, eval_eq_trV' D x y] at he
     simp only [SmtValue.Boolean.injEq] at he
     simp [heq, ← he, hxy, __smtx_model_eval_imp, __smtx_model_eval_or, __smtx_model_eval_not,
@@ -629,14 +721,9 @@ theorem witClausesV_sound {Γ : List (Id × Ty)}
   rcases List.mem_append.mp hc with hc | hc
   swap
   · obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hc
-    obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp hw'
-    exact witClauseT_sound hE hA (witTOf_spec hφ) ((hW hwit).2.2 w hw')
-  rcases List.mem_append.mp hc with hc | hc
-  swap
-  · obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hc
     obtain ⟨hw'', hfail⟩ := List.mem_filter.mp hw'
     obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp hw''
-    exact witClauseF_sound hE hA (witFOf_spec hφ) hfail ((hW hwit).2.1 w hw')
+    exact witClauseF_sound hE hA (witFOf_spec hφ) (witFsOf_app hw'') hfail ((hW hwit).2 w hw')
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
   obtain ⟨h1, h2, h3, h4⟩ := appOksOf_spec ha
   exact appOkClause_sound hE hA h1 h2 h3 h4 ((hW hwit).1 a ha)

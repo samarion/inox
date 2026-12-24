@@ -522,7 +522,7 @@ theorem lamFailAt_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D =
   obtain ⟨vars, hE, -⟩ := hq hg
   obtain ⟨ws, hws, hus⟩ := argVals_sound C hD hctx hJ hE hp hlen hargs
   obtain ⟨b, h1, h2⟩ := lamCode_fails C.hO C.hty C.hS C.hP hctx.wf hctx.calls hh hq hg hpar hsF
-    hfail (by rw [tysEqB_eq htys, hh.params]; rfl) hws hus (failCall_spec C) hftm hnb
+    hfail (by rw [tysEqB_eq htys, hh.params]; rfl) hws trivial hus (failCall_spec C) hftm hnb
   refine eval_eq_of_eq ?_
   rw [hrhs, h2, ← h1, hlhs, eval_spine _ _ _ rfl, eval_spine _ _ _ rfl]
   simp only [List.map_cons, hu]

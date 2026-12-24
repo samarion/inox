@@ -197,11 +197,15 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
   rw [h]
   rfl
 
-theorem witFOk_inBs : witFOk R r (L.withInBs bs) = witFOk R r L := by
-  funext w
-  unfold witFOk
+theorem diffWitOk_inBs : diffWitOk R r (L.withInBs bs) = diffWitOk R r L := by
+  funext t a b ws
+  unfold diffWitOk
   simp only [sig_inBs, ctx_inBs, ds_inBs]
   rfl
+
+theorem witFOk_inBs : witFOk R r (L.withInBs bs) = witFOk R r L := by
+  funext w
+  simp only [witFOk, diffWitOk_inBs]
 
 theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
   unfold witsAt

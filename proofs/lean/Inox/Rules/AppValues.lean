@@ -1,7 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.LamValues
+public import Inox.Rules.LamRule
+public import Inox.Joined.BodyVal
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -129,7 +130,7 @@ theorem hasTyB_eq {z : Id} {T : Ty} (h : hasTyB D Γ z T = true) : Γ.lookup z =
 theorem argGuards_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = true)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     (hJ : Inv G O P D S M J) (hb : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w)
-    {qf : List LamCode} (hqf : ∀ q ∈ qf, q.FailsAs G O P D S M) {T : Ty} {u g : SmtTerm}
+    {qf : List LamCode} (hqf : ∀ q ∈ qf, ∃ Q, LamCode.FailsOn Q G O P D S q M) {T : Ty} {u g : SmtTerm}
     (hg : g ∈ argGuards D S Γ qf J T u) (h : __smtx_model_eval M g = SmtValue.Boolean true) :
     ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
   unfold argGuards at hg
@@ -146,7 +147,8 @@ theorem argGuards_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D =
   · rcases List.mem_append.mp hg with hg | hg
     · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hg
       obtain ⟨hq, hc⟩ := List.mem_filter.mp hq
-      obtain ⟨vars, hE, hF⟩ := hqf q hq h
+      obtain ⟨_, hqf⟩ := hqf q hq
+      obtain ⟨vars, hE, hF⟩ := hqf h
       simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at hc
       rcases hc with ⟨z, -, hu, hz⟩ | ⟨hu, hz⟩
       · obtain ⟨v, hv, hm⟩ := hE.val _ _ (hasTyB_eq hz)
@@ -178,7 +180,7 @@ theorem argGuards_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D =
 theorem argsC_ok (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = true)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     (hJ : Inv G O P D S M J) (hb : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w)
-    {qf : List LamCode} (hqf : ∀ q ∈ qf, q.FailsAs G O P D S M) :
+    {qf : List LamCode} (hqf : ∀ q ∈ qf, ∃ Q, LamCode.FailsOn Q G O P D S q M) :
     ∀ {Ts : List Ty} {us : List SmtTerm}, Ts.length = us.length →
       Hit M ((Ts.zip us).flatMap fun a => noneC (argGuards D S Γ qf J a.1 a.2)) ∨
       ∃ vs, List.Forall₂ (HasV D) vs Ts ∧ us.map (__smtx_model_eval M) = vs.map (trV D)
@@ -199,7 +201,7 @@ calls give values, where those of `J` do. -/
 theorem inv_appValues (C : RulesCtx G O P D S Γ env r Rf) {p : Paths} {M : SmtModel}
     (hctx : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     (hb : ∀ x A, Γ.lookup x = some A → ∃ w, lookup_var (env_vars env) x = .Ok w)
-    {qf : List LamCode} (hqf : ∀ q ∈ qf, q.FailsAs G O P D S M) (Cs : List SmtTerm) :
+    {qf : List LamCode} (hqf : ∀ q ∈ qf, ∃ Q, LamCode.FailsOn Q G O P D S q M) (Cs : List SmtTerm) :
     Inv G O P D S M (appValues D S Γ qf J Cs) := by
   rintro ⟨g, c⟩ hm hg
   unfold appValues at hm

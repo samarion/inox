@@ -27,6 +27,7 @@ on the typings of these. The clauses `codeArgClauses` say it:
 - an application of the code of a lambda fails exactly where the body of the lambda does, unless one
   of the conditions holds under which the terms of its arguments may not be codes of function values
   (`codeArgsAt`);
+- so does an application of the closure of a lambda (`appFailClauses`);
 - under partial functions, the application of a function value that isn't of its type has a value at
   the arguments that the certificate names for it (`witValues`), as the results that the type
   excludes are values.
@@ -69,6 +70,24 @@ def witValues (R : InputRead) (r : TermSteps) (L : Link) (ps : List (Sig × Sig)
       else []
     | _, _ => []
 
+/-- The lambdas of `lamFailsOf` whose applications fail exactly where their bodies do at the arguments
+of `CodeArgs`, but aren't shown to at all values of the types of the parameters. -/
+def lamFailsAt (R : InputRead) (r : TermSteps) (L : Link) : List LamCode :=
+  (lamFailsOf false R r L).filter fun q =>
+    !(lamFailOkB true R r { L with ur := [] } q.eq && lamFailOkB true R r (L.withRefs R r) q.eq)
+
+theorem lamFailsAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    lamFailsAt { R with interps := is } r L = lamFailsAt R r L := by
+  simp only [lamFailsAt, lamFailsOf_interps, lamFailOkB_interps, withRefs_interps]
+
+theorem codeArgsAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : ValSig) (gs : List (List SmtTerm × TRef)) :
+    codeArgsAt { R with interps := is } r L V gs = codeArgsAt R r L V gs := by
+  funext h As us
+  unfold codeArgsAt
+  rw [appBuild_interps, linkKindTo_interps]
+  rfl
+
 /-- The clauses of the failures of the applications of codes to arguments that are function values,
 and to those of `ws`, where the terms `gs` are of their types unless one of their conditions holds. -/
 def codeArgClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
@@ -77,24 +96,23 @@ def codeArgClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm
   let V := linkVals R r L J
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
-      (codeFailCall r L) (codeArgsAt R r L V gs) [] ((lamCodeFailsOf false R r L).filter fun q =>
+      (codeFailCall R r L) (codeArgsAt R r L V gs) [] ((lamCodeFailsOf false R r L).filter fun q =>
         !(lamCodeFailOkB true R r { L with ur := [] } q.eq &&
-          lamCodeFailOkB true R r (L.withRefs R r) q.eq)) (scriptTerms r)
+          lamCodeFailOkB true R r (L.withRefs R r) q.eq)) (scriptTerms r) ++
+    appFailClauses (dataOf r) (sigsR r) V (codeFailCall R r L)
+      (fun q => codeArgsAt R r L V gs (lamDisp L q))
+      (lamFailsAt R r L)
+      (scriptTerms r)
 
 theorem codeArgClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) (gs : List (List SmtTerm × TRef)) (ws : List ArgWit) :
     codeArgClauses { R with interps := is } r L J gs ws = codeArgClauses R r L J gs ws := by
-  have h1 : ∀ V, codeArgsAt { R with interps := is } r L V gs = codeArgsAt R r L V gs := fun V => by
-    funext h As us
-    unfold codeArgsAt
-    rw [appBuild_interps, linkKindTo_interps]
-    rfl
   have h2 : ∀ ps, witValues { R with interps := is } r L ps ws = witValues R r L ps ws := fun ps => by
     unfold witValues
     rw [linkKindTo_interps]
     rfl
-  simp only [codeArgClauses, h1, h2, lamCodeFailsOf_interps, lamCodeFailOkB_interps, withRefs_interps,
-    linkVals_interps]
+  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, lamCodeFailsOf_interps, lamCodeFailOkB_interps, withRefs_interps,
+    linkVals_interps, lamFailsAt_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
@@ -208,9 +226,11 @@ theorem codeArgClauses_ok (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     {J : List (SmtTerm × SmtTerm)} (hvals : ValsOk (dataOf r) M (linkVals R r L J).vals)
-    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L))
+    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L))
     (hfail : ∀ q ∈ lamCodeFailsOf false R r L,
       q.FailsIn (CodeArgs O R L false) G O (linkProgram R r L) (dataOf r) (sigsR r) M)
+    (hfail' : ∀ q ∈ lamFailsOf false R r L, LamCode.FailsOn (CodeArgs O R L false (lamDisp L q)) G O
+      (linkProgram R r L) (dataOf r) (sigsR r) q M)
     {gs : List (List SmtTerm × TRef)}
     (hgs : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M gs) {ws : List ArgWit}
@@ -221,11 +241,18 @@ theorem codeArgClauses_ok (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   have hps := failPairsOf_ok (S := sigsR r) fun p hp => (hL.fails p hp).2
   intro c hc
+  have hargs := fun h As us ws B (hB : B ∈ codeArgsAt R r L (linkVals R r L J) gs h As us) hv hu =>
+    codeArgsAt_ok (ws := ws) hO hRsp hTW hty hsrc hP hG hL hM hw hvals hgs hB hv hu
+  rcases List.mem_append.mp hc with hc | hc
+  swap
+  · exact appFailClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hvals hcall
+      (Q := fun q => CodeArgs O R L false (lamDisp L q))
+      (fun q hq => hfail' q (List.mem_filter.mp hq).1) (fun q => hargs (lamDisp L q)) c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact witValues_ok hO hRsp hTW hty hS hL hw hM.1 hps hws c hc
   · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hvals hps hcall
       (fun _ h => absurd h List.not_mem_nil) (fun q hq => hfail q (List.mem_filter.mp hq).1)
-      (fun _ _ _ _ _ h hv hu => codeArgsAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hvals hgs h hv hu) c hc
+      hargs c hc
 
 end
 

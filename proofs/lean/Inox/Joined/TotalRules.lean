@@ -149,17 +149,53 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let C := ((clauseCalls r keep).map Prod.snd).eraseDups
   bodyCands es D keep 2 (C ++ instCalls r keep C).eraseDups
 
+/-- The calls of `A`, each with the conjuncts of its guard, that `K` doesn't have under a guard of some
+of these conjuncts, nor those of `A` before them. -/
+def weakestIn : List (List SmtTerm × SmtTerm × SmtTerm) → List (List SmtTerm × SmtTerm × SmtTerm) →
+    List (SmtTerm × SmtTerm)
+  | _, [] => []
+  | K, p :: A =>
+    if K.any fun q => decide (q.2.2 = p.2.2) && q.1.all p.1.contains then weakestIn K A
+    else p.2 :: weakestIn (p :: K) A
+
+theorem mem_weakestIn {q : SmtTerm × SmtTerm} : ∀ {A K : List (List SmtTerm × SmtTerm × SmtTerm)},
+    q ∈ weakestIn K A → ∃ p ∈ A, p.2 = q
+  | [], _, h => by simp [weakestIn] at h
+  | p :: A, K, h => by
+    unfold weakestIn at h
+    split at h
+    · obtain ⟨p', hp, he⟩ := mem_weakestIn h
+      exact ⟨p', List.mem_cons_of_mem _ hp, he⟩
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨p, List.mem_cons_self, rfl⟩
+      · obtain ⟨p', hp, he⟩ := mem_weakestIn h
+        exact ⟨p', List.mem_cons_of_mem _ hp, he⟩
+
+/-- The calls of `A` that have values under weaker guards than in `K` and than the others of `A`: a
+call that has a value under a guard has one under each guard with more conjuncts, so that these say
+nothing more. -/
+def weakest (K A : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let lits := fun (q : SmtTerm × SmtTerm) => (Inox.Rules.conjuncts q.1, q)
+  weakestIn (K.map lits) ((A.map lits).mergeSort fun p q => p.1.length ≤ q.1.length)
+
+theorem mem_weakest {K A : List (SmtTerm × SmtTerm)} {q : SmtTerm × SmtTerm} (h : q ∈ weakest K A) :
+    q ∈ A := by
+  obtain ⟨p, hp, rfl⟩ := mem_weakestIn h
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp (List.mem_mergeSort.mp hp)
+  exact hq
+
 /-- The calls among `C` that have values, given that those of `J` and `K` have
 some, after `K`: the applications of function values under total functions, and the calls of the
-functions whose bodies have values with them, `n` times over. -/
+functions whose bodies have values with them, under the weakest guards (`weakest`), `n` times over. -/
 def totalIter (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, K => K
   | n + 1, K =>
-    let K1 := K ++ (totalApps R r L Ca (J ++ K)).filter fun q => !(J ++ K).contains q
-    let B := (defCalls r (linkVals R r L (J ++ K1)) (J ++ K1) Cd).filter fun q => !(J ++ K1).contains q
-    if B.isEmpty then K1 else totalIter R r L Ca Cd J n (K1 ++ B)
+    let A := weakest (J ++ K) (totalApps R r L Ca (J ++ K))
+    let K1 := K ++ A
+    let B := weakest (J ++ K1) (defCalls r (linkVals R r L (J ++ K1)) (J ++ K1) Cd)
+    if A.isEmpty && B.isEmpty then K1 else totalIter R r L Ca Cd J n (K1 ++ B)
 
 /-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
 applications of function values only under total functions. -/
@@ -169,7 +205,7 @@ def totalK (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtT
   let D := dataOf r
   let S := sigsR r
   let es := funEqs r
-  totalIter R r L (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome) J 3
+  totalIter R r L (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome) J 8
     (modelCalls R r L (linkVals R r L J) C)
 
 /-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
@@ -367,10 +403,10 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   have hS := sigOk_of_check (dataOk_of_check hsrc'.1.1.1.1) hFo hsrc'.1.1.1.2
-  have hf : ∀ {K : List (SmtTerm × SmtTerm)} (p : _ → Bool),
+  have hf : ∀ {K : List (SmtTerm × SmtTerm)} (K' : _),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
-        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
-    fun p h q hq => h q (List.mem_filter.mp hq).1
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (weakest K' K) :=
+    fun _ h q hq => h q (mem_weakest hq)
   have hiter : ∀ (Ca Cd : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L Ca Cd J n K) := by
@@ -381,7 +417,7 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program
       intro K hK
       simp only [totalIter]
       have hA := inv_append hK
-        (hf (fun q => !(J ++ K).contains q)
+        (hf (J ++ K)
           (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hit hVals hK Ca))
       rw [List.append_assoc] at hA
       split

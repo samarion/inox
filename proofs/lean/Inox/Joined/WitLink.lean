@@ -190,6 +190,64 @@ theorem witF_apps {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
     exact .inl ⟨fun n x hx => let ⟨a, h⟩ := b1 n x hx; ha a h, fun hF => hF 2 y hy⟩
   · exact .inr (.inr (hv h))
 
+/-- Function values that differ at arguments (`PDiff`) are lowered to codes that the dispatcher tells
+apart at the lowerings of the arguments: it has a value for one and none for the other, or values for
+both that differ, as where both function values have values. -/
+theorem witC_apps {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
+    {D : List Data} {ks : List LK} {k : LK} {h : Id}
+    (hA : AppsBoth G O Ps K T C Cd CT h ks k)
+    {U : Ty} (hne : NeK O Ps T Cd K C CT D k U fun x =>
+      ∃ h' gg vs, (h' = h ∨ h' = h) ∧ G h' = some gg ∧ gg vs = .Ok x)
+    {fv gv fv' gv' : Value}
+    (hf : Inox.Lowered.Has T Cd (.code h) fv) (hg : Inox.Lowered.Has T Cd (.code h) gv)
+    (hfk : VK K C (.code h) fv fv' CT) (hgk : VK K C (.code h) gv gv' CT)
+    {xs xs' : List Value}
+    (hxs : Inox.Lowered.Has T Cd (.tuple ks) (.TupleV xs)) (hvk : VKs K C ks xs xs' CT)
+    {tot : Bool} (hd : WDiff O Ps U tot fv gv xs) :
+    (((∃ n x, fcall G O P n h [] [] (fv' :: xs') = .Ok x) ∧
+        ¬∃ n x, fcall G O P n h [] [] (gv' :: xs') = .Ok x) ∨
+      ((¬∃ n x, fcall G O P n h [] [] (fv' :: xs') = .Ok x) ∧
+        ∃ n x, fcall G O P n h [] [] (gv' :: xs') = .Ok x) ∨
+      ∃ n x m y, fcall G O P n h [] [] (fv' :: xs') = .Ok x ∧
+        fcall G O P m h [] [] (gv' :: xs') = .Ok y ∧ trV D x ≠ trV D y) ∧
+    (tot = true → ∃ n x m y, fcall G O P n h [] [] (fv' :: xs') = .Ok x ∧
+      fcall G O P m h [] [] (gv' :: xs') = .Ok y ∧ trV D x ≠ trV D y) := by
+  have key : ∀ {w w' : Value}, Inox.Lowered.Has T Cd (.code h) w → VK K C (.code h) w w' CT →
+      (∀ m q, fcall G O P m h [] [] (w' :: xs') = .Ok q → ∃ v, Has O Ps w xs v) ∧
+      ∀ v, Has O Ps w xs v → Inox.Lowered.Has T Cd k v ∧
+        ∃ v', VK K C k v v' CT ∧ fcall G O P 2 h [] [] (w' :: xs') = .Ok v' ∧
+          ∃ h' gg vs, (h' = h ∨ h' = h) ∧ G h' = some gg ∧ gg vs = .Ok v' := by
+    intro w w' hw hwk
+    obtain ⟨ps, b, e, j, B, rfl, rfl, hj, hB⟩ := vk_code_clo hwk
+    have hcd : Cd h (.ClosureV ps b e) := by cases hw; assumption
+    obtain ⟨gg, hgg, hback, hfwd⟩ := hA _ hcd j B hj hB xs xs' hxs hvk
+    refine ⟨fun m q hq => ?_, fun v ⟨m, hv⟩ => ?_⟩
+    · by_cases hm : m ≤ 0
+      · rw [fcall_zero hm] at hq; cases hq
+      · rw [fcall_graph hgg hm] at hq
+        obtain ⟨n, v, hv⟩ := hback q hq
+        exact ⟨v, n, hv⟩
+    · obtain ⟨hk, v', hv', hq⟩ := hfwd m v hv
+      exact ⟨hk, v', hv', by rw [fcall_graph hgg (by omega)]; exact hq, h, gg, _, .inl rfl, hgg, hq⟩
+  obtain ⟨b1, f1⟩ := key hf hfk
+  obtain ⟨b2, f2⟩ := key hg hgk
+  have hv : (∃ a c, Has O Ps fv xs a ∧ Has O Ps gv xs c ∧ TCV O Ps U a ∧ TCV O Ps U c ∧
+      ¬CSame O Ps U a c) →
+      ∃ n x m y, fcall G O P n h [] [] (fv' :: xs') = .Ok x ∧
+        fcall G O P m h [] [] (gv' :: xs') = .Ok y ∧ trV D x ≠ trV D y := by
+    rintro ⟨a, c, ha, hc, ta, tc, hac⟩
+    obtain ⟨ka, x, vx, hx, tx⟩ := f1 a ha
+    obtain ⟨kc, y, vy, hy, ty⟩ := f2 c hc
+    exact ⟨2, x, 2, y, hx, hy, hne ka kc vx vy tx ty ta tc hac⟩
+  refine ⟨?_, fun ht => hv (hd.2 ht)⟩
+  rcases hd.1 with ⟨⟨a, ha⟩, hc⟩ | ⟨ha, ⟨c, hc⟩⟩ | h
+  · obtain ⟨-, x, -, hx, -⟩ := f1 a ha
+    exact .inl ⟨⟨2, x, hx⟩, fun ⟨n, y, hy⟩ => let ⟨c, h⟩ := b2 n y hy; hc c h⟩
+  · obtain ⟨-, y, -, hy, -⟩ := f2 c hc
+    exact .inr (.inl ⟨fun ⟨n, x, hx⟩ => let ⟨a, h⟩ := b1 n x hx; ha a h, 2, y, hy⟩)
+  · exact .inr (.inr (hv h))
+
 /-- The type of the results of a type of functions. -/
 def resultOf : Ty → Ty
   | .FunctionType _ U => U
@@ -197,14 +255,15 @@ def resultOf : Ty → Ty
 
 /-- At the values `bs` of the variables of the input, those of the variables `p.2.2.1` are arguments
 where the applications of the values of the expressions `p.1` and `p.2.1` differ, unless these two
-values are of one class at the type `p.2.2.2`; where functions are total (`tot`), both applications
+values are of one class at the type `p.2.2.2`, if they exist (`sideGuard`); where functions are total (`tot`), both applications
 have values. -/
 def DiffAt (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
     (p : Expr × Expr × List Id × Ty) : Prop :=
-  ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
+  ∃ k b, feval noGraph O P k (.Env [] bs) (sideGuard (ctorGuard (pCs P)) p.1 p.2.1) = .Ok (.BoolV b) ∧
+    (b = true → ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
     feval noGraph O P n (.Env [] bs) p.2.1 = .Ok gv ∧
     List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
-    (WDiff O P (resultOf (erase p.2.2.2)) tot fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
+    (WDiff O P (resultOf (erase p.2.2.2)) tot fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv))
 
 /-- The bindings `bs` give the variables of the definition the parts of the value `v`: the first
 element of a set, or the first key of a map, its value and the default, where there are some, and `v`

@@ -159,12 +159,13 @@ theorem xDt_ok {R : InputRead} {L : Link} {i s : Id} {tps : List Ty}
   rw [Inox.Lowered.tysEqB_eq h.2, h.1.2]
   exact List.all_eq_true.mp (filterFix_all (by simp)) i h.1.1
 
-/-- The variable `y` of the query (of `Γt`) names the closure of a lambda, or stands for a variable of
-function values of the input: the closures that are its values have the parameters `fnParams`. -/
+/-- The variable `y` of the query (of `Γt`) names the closure of a lambda or its code, or stands for a
+variable of function values of the input: the closures that are its values have the parameters
+`fnParams`. -/
 def fnVarOk (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (y : Id) : Bool :=
   (Γt.lookup y).isSome && match L.pre y with
   | some x => (R.vars.lookup x).any isFunArrow
-  | none => (L.lm.lookup y).isSome
+  | none => (L.lm.lookup y).isSome || (L.lc.lookup y).isSome
 
 /-- An expression of the query whose values that are closures are those of the variables of
 `ok`. -/

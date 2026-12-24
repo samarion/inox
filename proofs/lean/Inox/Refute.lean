@@ -1633,7 +1633,7 @@ theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf 
     (hc : c.Sound M) {φ : SmtTerm} {lf lc : Nodes → Vals → Bool}
     (hlf : c.ok = true → ∀ T V, SoundV M T V → lf T V = true →
       __smtx_model_eval M φ = SmtValue.Boolean true)
-    (hlc : ∀ T V, SoundV M T V → lc T V = true → False)
+    (hlc : ∀ T V, Wf T → SoundV M T V → lc T V = true → False)
     (h : c.entails lf lc φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold RCache.entails at h
@@ -1642,7 +1642,7 @@ theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf 
   obtain ⟨hT, hs, _⟩ := hc hok
   have hφ' := (smtBEq_iff _ _).mp hφ
   have := entailsAt_sound hty hwf (wf_append hT hX) (extState_sound hs hsz _ _)
-    (fun V hV hl => by rw [hφ']; exact hlf hok _ V hV hl) (hlc _) hm
+    (fun V hV hl => by rw [hφ']; exact hlf hok _ V hV hl) (hlc _ · (wf_append hT hX)) hm
   rwa [hφ'] at this
 
 end Inox.Refute

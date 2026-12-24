@@ -1181,13 +1181,26 @@ fails and the values differ.
   where the two differ, and are any values of their types elsewhere. So the
   input doesn't have to say that the two differ: it may say so in a disjunction
   or under an assumption.
-- The two function values are those of variables or lambdas of the input
-  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
-  the link lowers to the variables of the fact (`witFOk`). Where functions are
-  total, a lambda has a value at every argument where its body assumes nothing,
-  divides only integers by literals, selects only fields that every
-  constructor has, and calls only functions whose bodies do so and aren't
-  recursive (`valued` of [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)).
+- The two function values are those of any two expressions of the input of one
+  type of function values: variables, lambdas, applications, fields and calls,
+  also at the arguments of earlier witnesses (`sideFrom` of
+  [`DiffCheck.lean`](../Inox/Joined/DiffCheck.lean), `side_value` of
+  [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)). The link lowers them to
+  the terms that the fact compares (`sideLowE`).
+- An expression has a value where evaluation can't fail, or where a constraint
+  that holds has evaluated it (`settled` of
+  [`QueryKnown.lean`](../Inox/Joined/QueryKnown.lean)). A field that not every
+  constructor has exists only where its value is of the constructor
+  (`sideGuard` of [`SelGuards.lean`](../Inox/SelGuards.lean)): the clause of
+  the fact is then under this test, on both sides of the link.
+- Where functions are total, a function value has a value at every argument
+  where its expression is of a type of functions for the semantics, or is a
+  lambda whose body always has one (`totS` of
+  [`TotalFun.lean`](../Inox/Joined/TotalFun.lean), `valuedS` of
+  [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)): one that assumes
+  nothing, divides only integers by literals, selects only fields that exist on
+  the path that it is on, and calls only functions whose bodies do so and
+  aren't recursive.
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).

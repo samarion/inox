@@ -614,7 +614,6 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       (match L.appTy R h with
         | some (.FunctionType Ts U) =>
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
-           ("extEq", R.extOk (.FunctionType Ts U)),
            ("lamWfB", Inox.Joined.lamWfB R Γl (.Lambda ps b) (.FunctionType Ts U))]
         | _ => [])
     some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGt R b).length}"
