@@ -632,7 +632,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
     suffices hv : ∃ v m, eval O P true m (.Env tys vs) e = .Ok v by
       obtain ⟨v, m, hm⟩ := hv
       refine ⟨v, ⟨m, hm⟩, fun T hT => ?_⟩
-      have := tcva_eval_at hO.rest hO.call m GT hGT σ Γ e T tys vs Γ0 vs0 hT hL hRt hV hB hag hTI v hm
+      have := tcva_eval_at hO.rest hO.call m GT hGT σ Γ e T tys vs Γ0 vs0 hT hL hRt hV hB hag v hm
       rwa [tcE_erased' hT] at this
     have IH : ∀ {a : Expr}, valuedS (pFs P) (pCs P) (pSs P) GT n σ S F Γ a = true →
         (∀ x, occurs_free x a = true → occurs_free x e = true) →
@@ -1527,7 +1527,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
           have he := ebeqs_sound he
           subst he
           exact EvalAdmits.apply (tys := tys) hGT hb hB'.trim (ctxV_trim hV _) hag
-            (hL.at (.kid (by simp [valKids]) .lam) hb hag hTI hB'.trim (ctxV_trim hV _)
+            (hL.at (.kid (by simp [valKids]) .lam) hb hag hB'.trim (ctxV_trim hV _)
               (hRt.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)).2
         obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedS_sound hO hGT n hag hTI _ _ _ b
           (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h hLb
@@ -1567,7 +1567,7 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
       obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hx))
       have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
       obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) hO hGT n tyAgree_nil (.inl fun _ _ => trivial) [] [] (ids.zip As) b bs h
-        lamsOk_none.root rooted_self (by
+        (lamsOk_none.root (.inl fun _ _ => trivial)) rooted_self (by
           have := ctxV_bind (A := .none O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)
             (by rw [tcL_erased' hAs]; exact hx.weak) hbs
           rwa [List.append_nil, hap] at this)
@@ -1693,7 +1693,7 @@ theorem hasTyE_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
           have hBv : CtxBound Γ vs v := fun x hx => hB x (by simp [occurs_free, hx])
           obtain ⟨w, m, hm, hw⟩ := hasTyE_sound hO hGT n hag hTI S F Γ v vs hv hLv hRt hV hBv hF hS
           have hwc := tcva_eval_at hO.rest hO.call m GT hGT σ Γ v Tc tys vs Γ0 vs0 hTc hLv hRt hV hBv hag
-            hTI w hm
+            w hm
           have hb1 : bind_all [y] [w] = .Ok [.Binding y w] := by simp [bind_all]
           obtain ⟨r, k, hk, hr⟩ := hasTyE_sound hO hGT n hag hTI _ _ _ b (.Binding y w :: vs) hb
             (fun Δ ps b hm => hL Δ ps b (.letV hTc hm)) (hRt.cons y Tc w) (ctxV_cons hV y hwc)
@@ -1748,7 +1748,7 @@ theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
       valued (pFs P) (pCs P) (pSs P) GT n σ F Γ e = true → LamsOk A P GT σ Γ e → CtxVA A P Γ vs → CtxBound Γ vs e → FunsV A O P F vs →
       Val A O P GT σ tys Γ vs e := by
   intro n A _ _ σ tys hag hTI F Γ e vs h hL hV hB hF
-  exact valuedS_sound hO hGT n hag hTI [] F Γ e vs h (hL.root (Γ0 := []) (vs0 := vs)) rooted_self hV hB
+  exact valuedS_sound hO hGT n hag hTI [] F Γ e vs h (hL.root (Γ0 := []) (vs0 := vs) hTI) rooted_self hV hB
     hF tysV_nil
 
 end Inox.Joined

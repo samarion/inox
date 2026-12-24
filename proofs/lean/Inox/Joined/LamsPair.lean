@@ -50,13 +50,13 @@ theorem forall₂_mono {R S : Expr → Expr → Prop} (H : ∀ a b, R a b → S 
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (H _ _ h) (forall₂_mono H t)
 
-theorem forall₂_mem {R : Expr → Expr → Prop} {a : Expr} :
+theorem forall₂_mem_rel {R : Expr → Expr → Prop} {a : Expr} :
     ∀ {es fs : List Expr}, List.Forall₂ R es fs → a ∈ es → ∃ b ∈ fs, R a b
   | _, _, .nil, h => by cases h
   | _, _, .cons hr t, h => by
     rcases List.mem_cons.1 h with rfl | h
     · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨b, hb, r⟩ := forall₂_mem t h
+    · obtain ⟨b, hb, r⟩ := forall₂_mem_rel t h
       exact ⟨b, List.mem_cons_of_mem _ hb, r⟩
 
 theorem pair_exprs_kids {rho : List IdPair} : ∀ {es fs : List Expr} {ps : List IdPair},
@@ -183,7 +183,7 @@ theorem lamIn_pair_of (HT : LetsPair P GT GT' σ σ' ta tb) {Q : List IdPair} :
     exact ⟨_, _, _, rho, ps, .lam, hp, fun _ h => h, hc, ⟨_, ht⟩, [], [], [], rfl, rfl, rfl, rfl, rfl⟩
   | kid ha hin ih =>
     intro rho ps e2 Γ2 T2 hp hQ hc ht
-    obtain ⟨a2, ha2, qs, hq, hm⟩ := forall₂_mem (pair_valKids hp) ha
+    obtain ⟨a2, ha2, qs, hq, hm⟩ := forall₂_mem_rel (pair_valKids hp) ha
     have hne : isError a2 = false := by
       cases h : isError a2
       · rfl

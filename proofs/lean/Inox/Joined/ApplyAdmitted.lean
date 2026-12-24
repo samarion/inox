@@ -266,11 +266,11 @@ theorem pure_lamIn {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : 
   | letV _ _ ih => simp only [pure_expr, Bool.and_eq_true] at hp; exact ih hp.2
   | letA _ ih => simp only [pure_expr, Bool.and_eq_true] at hp; exact ih hp.1
 
-theorem ibVarTy_filter {a : Expr} {x : Id} : ∀ Γ : List (Id × Ty),
+theorem ibVarTy_filter_free {a : Expr} {x : Id} : ∀ Γ : List (Id × Ty),
     ibVarTy (Γ.filter fun q => occurs_free q.1 a) x = if occurs_free x a then ibVarTy Γ x else none
   | [] => by simp [ibVarTy]
   | (y, T) :: Γ => by
-    have ih := ibVarTy_filter (a := a) (x := x) Γ
+    have ih := ibVarTy_filter_free (a := a) (x := x) Γ
     by_cases hx : x = y
     · subst hx
       cases hy : occurs_free x a <;> simp_all [ibVarTy]
@@ -292,7 +292,7 @@ theorem declared_tcE (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ pCs P
     (hU : tcE (pCs P) (pSs P) GT σ Γ a = some U) : declared_type (pSs P) (erase U) = true := by
   have hO := Oracle.listing_sound.toSoundRest
   rw [tcE_free_congr hO (Γ' := Γ.filter fun q => occurs_free q.1 a) fun x hx => by
-    simp only [ibVarTy_filter, hx, ↓reduceIte]] at hU
+    simp only [ibVarTy_filter_free, hx, ↓reduceIte]] at hU
   obtain ⟨fs, cs, ss, is, eqs, fx⟩ := P
   dsimp only [pCs, pSs] at hU hcs hgt hσ hΓ hp ⊢
   have e2 := type_of_eq fs cs ss is eqs fx (GT.map tupInst) _ a (Nat.lt_succ_self _) (pCtx σ)
@@ -301,7 +301,7 @@ theorem declared_tcE (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ pCs P
   rw [← e2] at hU
   refine declared_erase _ _ (type_of_declared' hcs hgt (fun x u h => ?_) (fun x u h => ?_) hp hU)
   · rw [ctx_type_eq, ctxL_pCtx] at h; exact hσ x u h
-  · rw [ctx_type_eq, ctxL_pCtx, ibVarTy_filter] at h
+  · rw [ctx_type_eq, ctxL_pCtx, ibVarTy_filter_free] at h
     split at h
     · exact Inox.Encoded.declared_of_erase _ (hΓ x u h ‹_›)
     · cases h

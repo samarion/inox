@@ -385,12 +385,12 @@ theorem clo_transport (hO : O.SoundRest) (hAd : AskChecked A O P)
     rw [← e1, e2]
   have hlZ : (param_ids ps).length = pts.length := by
     simp only [hpts, erase_all_len, Inox.QEquiv.subst_types_length, Inox.QEquiv.param_types_length,
-      param_ids_length, hlen]
+      ids_len_param_types, hlen]
   have hc : CRel (bind_pairs ps qs []) (xs ++ ys)
       (eCtx ((param_ids ps).zip (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ))
       (eCtx (ctxL (append_params (zip_params (param_ids qs) pts) cx))) := by
     refine crel_congr (Inox.QEquiv.CRel.binds ps qs pts hlen (by
-      simp only [← hlZ, param_ids_length, Inox.QEquiv.param_types_length]) hcr0) ?_ ?_
+      simp only [← hlZ, ids_len_param_types, Inox.QEquiv.param_types_length]) hcr0) ?_ ?_
     · rw [ctxL_append, ctxL_zip, hZ, eCtx_eq, eCtx_eq, List.map_append, hpts, zip_map_erase,
         erase_all_erase_all]
     · rw [ctxL_append, ctxL_zip, eCtx_eq, eCtx_eq, ctxL_append, ctxL_zip, List.map_append, hpts,
@@ -522,7 +522,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
   have hD : DistinctEv Oracle.listing P := distinctEv_of_respects Oracle.listing_respects
   have hAd := admitted_of_typingWF (Oracle.listing_typingWF P)
   have hAC := askChecked_of_admits hD hAd
-  intro Δ ps2 b2 hin U2 hb2 _ _ ws hbd2 hval2 hroot
+  intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
   have h0 := Inox.Semantics.admissible_of_admitted (show admitted _ _ _ _ = true from hadm)
   unfold admissible at h0
   obtain ⟨w, gt, hg⟩ := of_decide_eq_true h0
@@ -607,6 +607,20 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
       obtain ⟨y, T', hT', he, hy⟩ := hdc x T hT hx
       rw [he]; exact ctxDecl_listed hO hG hl1 hC1 hag' hs y T' hT' hy
     · cases hu
+
+/-- Evaluation keeps the closures that `Oracle.listing` admits, for a program whose bodies type
+check generically and whose type check is closed. -/
+theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) :
+    EvalAdmits (.admitted Oracle.listing P) P where
+  apply hGT hb hbd hval hag hA := apply_listing hG hcl hGT hb hbd hval hag hA
+  call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
+    let ⟨hd, ha⟩ := lams_admitted hG hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
+      hbd hval
+    ⟨.inr hd, ha⟩
+  interp hGT _ hq _ hf _ _ _ _ _ _ hl := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
+    let ⟨hd, ha⟩ := lams_admitted hG hGT (interp_lams_admitted hG hcl hGT hq hf hl) hm hU hag hT.2
+      hbd hval
+    ⟨.inr hd, ha⟩
 
 end Listing
 

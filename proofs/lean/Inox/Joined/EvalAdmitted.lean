@@ -229,9 +229,9 @@ theorem mem_id_of_zip_none {x : Id} : ∀ {ids : List Id} {Ts : List Ty}, ids.le
       simp only [mem_id, Bool.or_eq_false_iff, decide_eq_false_iff_not]
       exact ⟨hx, mem_id_of_zip_none (by simpa using hl) h⟩
 
-theorem param_ids_length : ∀ ps : List Param, (param_ids ps).length = (param_types ps).length
+theorem ids_len_param_types : ∀ ps : List Param, (param_ids ps).length = (param_types ps).length
   | [] => rfl
-  | .Param _ _ :: ps => by simpa [param_ids, param_types] using param_ids_length ps
+  | .Param _ _ :: ps => by simpa [param_ids, param_types] using ids_len_param_types ps
 
 /-- The body of a lambda that type checks generically in an erased context type checks in the
 context of its parameters and of its free variables. -/
@@ -248,7 +248,7 @@ theorem body_lamCtx {O : Oracle} (hO : O.SoundRest) {P : Program}
   apply tcE_free_congr hO
   intro x hx
   have hl : (param_ids ps).length = (erase_all (param_types ps)).length := by
-    rw [erase_all_len, param_ids_length]
+    rw [erase_all_len, ids_len_param_types]
   have e1 : erase_all ((param_types ps).map (esubst fun x => List.lookup x [])) =
       erase_all (param_types ps) := esubsts_nil _
   rw [e1, ibVarTy_append, lamCtx, ibVarTy_append]

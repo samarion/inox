@@ -308,7 +308,7 @@ def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
     (e : Expr) : Prop :=
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
-    TyAgree σ tys → TysOk P σ tys → ∀ vs, CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
+    TyAgree σ tys → ∀ vs, CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
       RootAt Γ0 vs0 Δ vs (.Lambda ps b) →
       ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
       A (.FunctionType
@@ -317,8 +317,10 @@ def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
 
 theorem LamsOk.root {A : Ask} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
-    (h : LamsOk A P GT σ Γ e) : LamsAt A P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hU hag hT vs hB hV _ => h Δ ps b hm U hU tys vs hag hT hB hV
+    (h : LamsOk A P GT σ Γ e) (hT : (∀ T v, A T v) ∨ TysOk P σ tys) :
+    LamsAt A P GT σ Γ0 tys vs0 Γ e :=
+  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => ⟨.inl hall, hall _ _⟩)
+    fun hT => h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- The typed relation lets closures be related by their bodies and environments, and its leaf
 relation asks nothing that `TCVA A` doesn't give. -/
@@ -326,7 +328,7 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   syn : ∀ L, l = some L → L.syn
   asks : ∀ {T v}, TCVA A P T v → leafAsks l T v
   parts : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
-    LamsOk A P GT σ Γ e → ∀ r : Root,
+    LamsOk A P GT σ Γ e → ∀ r : Root, ((∀ T v, A T v) ∨ TysOk P σ r.tys) →
       partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} {U : Ty}, GTOk P GT →
@@ -353,7 +355,7 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
 
 instance {A : Ask} {P : Program} : Takes A P none :=
   ⟨fun _ h => (by cases h), fun _ => leafAsks_none,
-    fun _ _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ _ _ _ => by
+    fun _ _ _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ _ _ _ => by
     rw [leafParts_none]; exact partsOk_all _ _,
     fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none⟩
 

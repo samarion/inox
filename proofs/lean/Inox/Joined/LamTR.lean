@@ -1834,14 +1834,18 @@ structure LeafKeeps (Ws : Oracle → Prop) (P : Program) (L : LeafRel) : Prop wh
   call : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {g : Id},
     q.1 = .DefinedFun g →
     ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
-      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) → ∀ rt : Root,
+      lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+      ∀ (tps0 : List Ty) (tenv : List TypeBinding),
+        erase_all (Intended.resolveA tenv tps0) = erase_all q.2.1 →
+      ∀ rt : Root, rt.tys = bind_types tparams tps0 tenv →
       partsOk (leafParts (some L) GT (tparams.zip q.2.1) rt)
         (tcE (pCs P) (pSs P) GT (tparams.zip q.2.1)) (ids.zip q.2.2.1) body = true
   interp : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {f : Id},
     q.1 = .UninterpretedFun f →
     ∀ {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {body : Expr},
       lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) →
-      ∀ rt : Root, partsOk (leafParts (some L) GT [] rt) (tcE (pCs P) (pSs P) GT []) (ps.zip q.2.2.1) body = true
+      ∀ rt : Root, rt.tys = [] →
+        partsOk (leafParts (some L) GT [] rt) (tcE (pCs P) (pSs P) GT []) (ps.zip q.2.2.1) body = true
   tys_call : ∀ {GT : List (Callee × List Ty × List Ty × Ty)}, GTOk P GT → ∀ q ∈ GT, ∀ {g : Id},
     q.1 = .DefinedFun g →
     ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
@@ -2872,7 +2876,8 @@ theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty ×
   exact tr_call_body hGT tps0 tenv (fun hn q hq hqg hqt' _ _ _ _ _ _ hf w1 w2 hok hE hag hB hG =>
     hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag (fun L h => hqt q hq ⟨hqg, hqt'⟩ L h hf)
       ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
-        subst h; exact (hl L rfl).2.1.call hGT q hq hqg hf _⟩⟩) hg hxy hx hy hag
+        subst h; exact (hl L rfl).2.1.call hGT q hq hqg hf tps0 tenv
+          (by rw [hqt']; exact htd.out L rfl) _ rfl⟩⟩) hg hxy hx hy hag
 
 
 omit hW in
@@ -2889,7 +2894,7 @@ theorem tr_interp (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty 
   tr_interp_body hGT (fun hn q hq hqf _ _ _ _ _ _ hf w1 w2 hok hE hB hG =>
     hpred hn GT hGT _ _ _ _ _ _ _ hok hE tyAgree_nil (fun L h => (hl L h).2.1.tys_interp)
       ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
-      subst h; exact (hl L rfl).2.1.interp hGT q hq hqf hf _⟩⟩) hg tps0 tenv hxy hx hy htps
+      subst h; exact (hl L rfl).2.1.interp hGT q hq hqf hf _ rfl⟩⟩) hg tps0 tenv hxy hx hy htps
 end
 
 /-- Related function values applied to related arguments, without a leaf relation. -/
