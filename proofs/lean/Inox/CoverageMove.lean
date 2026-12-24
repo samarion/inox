@@ -20,6 +20,29 @@ namespace Inox.Input
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Typing Logos
 
+/-- A proposition in a position where its truth is read, at a signature that keeps that of the coverage. -/
+theorem _root_.Inox.Encoded.TruthEnc.move {S : Encoded.Sig} {N : Names} {Te : Nat → Ty → Prop} {ek : Nat → Kind}
+    {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
+    {un : Id → List Nat → Option (List Kind × Kind)}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un) {Γ : Id → Option Kind} {e e' : Expr} (h : TruthEnc N S Te Γ e e') :
+    TruthEnc N (S.withElems ek fa ta qt fu fl tot fe un) Te Γ e e' := by
+  induction h with
+  | enc h hcl hk => exact .enc (h.move hX) hcl hk
+  | forall_ hk _ hs ih =>
+    exact .forall_ (hk.move hX) ih fun h => let ⟨kb, ub, h1, h2⟩ := hs h; ⟨kb, ub, h1, h2.move hX⟩
+  | forallUnused hps _ hs ih =>
+    exact .forallUnused (fun p hp => (hps p hp).move hX) ih
+      fun h => let ⟨kb, ub, h1, h2⟩ := hs h; ⟨kb, ub, h1, h2.move hX⟩
+  | not _ ih => exact .not ih
+  | implies _ _ iha ihb => exact .implies iha ihb
+  | equals _ _ iha ihb => exact .equals iha ihb
+  | ite _ _ _ ihc iha ihb => exact .ite ihc iha ihb
+  | andNil => exact .andNil
+  | andCons _ _ iha ihr => exact .andCons iha ihr
+  | orNil => exact .orNil
+  | orCons _ _ iha ihr => exact .orCons iha ihr
+
 /-- `Coverage.encoded` at a signature that keeps that of the coverage. -/
 theorem Coverage.encoded_at {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id} {ek : Nat → Kind}
@@ -39,8 +62,8 @@ theorem Coverage.encoded_at {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
   have hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot fe un).Ok := sigOk_sound hC.1
-  obtain ⟨m, hm⟩ := encodes_truth hB hSo hF hW (ext_alike hB hSo hF) hpe hsk
-    ((encodesCheck_sound (hC.2.2.1 p hp)).move hX) (fun h => h) (truthKind_ok _ _ _ _) hT hΓ hn
+  obtain ⟨m, hm⟩ := encodes_truth_at hB hSo hF hW (ext_alike hB hSo hF) hpe hsk
+    ((truthCheck_sound _ (Nat.lt_succ_self _) (hC.2.2.1 p hp)).move hX) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 end Inox.Input

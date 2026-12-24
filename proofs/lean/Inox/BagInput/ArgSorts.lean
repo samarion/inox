@@ -89,7 +89,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hs : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
-  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
+  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have ownd : ∀ i ∈ C.own, OwnedC (varOracle O C R0 Re Ls) Re.program C.names
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
@@ -230,7 +230,7 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨⟨a, s, args, args', k⟩, hm, e⟩ := List.mem_map.1 hY
     cases e
     obtain ⟨hm, h1⟩ := List.mem_filter.1 hm
-    obtain ⟨he, h2, hcl, -⟩ := isArgInst_sound h1
+    obtain ⟨he, h2, hcl, -, htf⟩ := isArgInst_sound h1
     obtain ⟨det, hsm⟩ := hI _ hm
     dsimp only at he h2 hcl det hsm ⊢
     subst h2
@@ -239,7 +239,8 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨sm, sa⟩ := SameIn.all hsm
     have hee : erase (.ADTType s args) = .ADTType s args := by simp only [erase, he]
     obtain ⟨hE, hDt⟩ := det []
-    have htd : tidyFree (.ADTType s args) = true := tidyFree_of_erase _ hee
+    have htd : tidyFree (keptAt C.names (sigOf C)) (.ADTType s args) = true := by
+      simp only [tidyFree]; exact htf
     have ad : ∀ vars' v', (varOracle O C R0 Re Ls).has_type Re.program (.Env [] vars') v'
         (.ADTType s (encTys C.names args)) = true → admissible (varOracle O C R0 Re Ls) Re.program
           ((varOracle O C R0 Re Ls).lambdas Re.program) (encTy C.names (.ADTType s args)) v' = true := fun vars' v' hv => by
@@ -273,7 +274,7 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     refine instLayers_all (fun I D hI hD => ?_) _ _ _ fun _ h => by cases h
     have hYs : ∀ e ∈ argsOf C (argSorts C) I, e ∈ argSorts C := fun e he => by
       obtain ⟨e, hm, rfl⟩ := List.mem_map.1 he
-      exact (isArgInst_sound (List.mem_filter.1 hm).2).2.2.2
+      exact (isArgInst_sound (List.mem_filter.1 hm).2).2.2.2.1
     simp only [Bool.and_eq_true] at hD
     have det := detInstCheck_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hk hkS hG
       (J := { refInsts C R0.program Re.program C.elems with fns := I, args := argsOf C (argSorts C) I }) hYs (args_of I hI)

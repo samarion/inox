@@ -254,7 +254,7 @@ of `J`, correspond to their encodings in both directions. -/
 def detInstCheck (C : Coverage) (L : InstRead) (J : Insts) (D : List (Bool × SortInst)) : Bool × SortInst → Bool
   | (a, i) =>
     let check := refDetOf C J (refDetCheck C J refFuel true) D a false []
-    fnInstCheck C L (fun G G' k => check G G' k && (a || tidyFree G)) (quantPredCheck C []) i
+    fnInstCheck C L (fun G G' k => check G G' k && (a || tidyFree (keptAt C.names C.sig.sig) G)) (quantPredCheck C []) i
 
 /-- `refInsts`, with the sorts that hold functions whose values and those of their encodings correspond in both
 directions, at the types of elements of the coverage, where functions may take values of the sorts `argSorts`. -/
@@ -342,19 +342,20 @@ def sameInstCheck (C : Coverage) (L : InstRead) (Y : List (Bool × Id × List Ty
 /-- Whether `e` is a sort of `A` at type arguments without refinements. -/
 def isArgInst (C : Coverage) (A : List (Bool × Id × List Ty × Kind)) (e : Bool × SortInst) : Bool :=
   tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 && Inox.Lowered.closedTys e.2.2.1 &&
-    A.any fun r => r.1 == !e.1 && (r.2.1 == e.2.1 && tysEq r.2.2.1 e.2.2.1 && kindEq r.2.2.2 e.2.2.2.2)
+    (A.any fun r => r.1 == !e.1 && (r.2.1 == e.2.1 && tysEq r.2.2.1 e.2.2.1 && kindEq r.2.2.2 e.2.2.2.2)) &&
+    tidyFrees (keptAt C.names C.sig.sig) e.2.2.1
 
 theorem isArgInst_sound {C : Coverage} {A : List (Bool × Id × List Ty × Kind)} {e : Bool × SortInst}
     (h : isArgInst C A e = true) : erase_all e.2.2.1 = e.2.2.1 ∧ e.2.2.2.1 = encTys C.names e.2.2.1 ∧
-      Inox.Lowered.closedTys e.2.2.1 = true ∧ (!e.1, argInst e) ∈ A := by
+      Inox.Lowered.closedTys e.2.2.1 = true ∧ (!e.1, argInst e) ∈ A ∧ tidyFrees (keptAt C.names C.sig.sig) e.2.2.1 = true := by
   obtain ⟨a, s, args, args', k⟩ := e
   simp only [isArgInst, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨h1, h2⟩, h3⟩, ⟨b, s', as', k'⟩, hm, h0, ⟨h4, h5⟩, h6⟩ := h
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, ⟨b, s', as', k'⟩, hm, h0, ⟨h4, h5⟩, h6⟩, h7⟩ := h
   cases h0
   cases h4
   cases tysEq_eq h5
   cases kindEq_eq h6
-  exact ⟨tysEq_eq h1, (tysEq_eq h2).symm, h3, hm⟩
+  exact ⟨tysEq_eq h1, (tysEq_eq h2).symm, h3, hm, h7⟩
 
 /-- The sorts of `I` that functions may take, or also give, as `A` tells. -/
 def argsOf (C : Coverage) (A : List (Bool × Id × List Ty × Kind)) (I : List (Bool × SortInst)) :
@@ -397,7 +398,7 @@ def encInsts (C : Coverage) (F : List (Id × List Ty × Kind)) (J : Insts) (Ps P
   { I0 with
     fns := instLayers (fun I D (a, i) =>
       let I := { I0 with fns := I }
-      fnInstCheck C L (fun G G' k => refTyCheck C F I J Te D a false [] G G' k && (a || tidyFree G))
+      fnInstCheck C L (fun G G' k => refTyCheck C F I J Te D a false [] G G' k && (a || tidyFree (keptAt C.names C.sig.sig) G))
         (fun k x p p' => termsCheck C Te [(x, k)] p p') i)
       20 [] (fnInstCands C L F) }
 

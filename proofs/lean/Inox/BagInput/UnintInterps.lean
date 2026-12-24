@@ -73,17 +73,10 @@ theorem interpClosure_arrow {T : Ty} {ps : List Id} {b : Expr} (hT : isArrow T =
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-/-- **The calls in the bodies of the interpretations of the input that the encoder takes**: every call of a
-function and of an uninterpreted function, at any type arguments, since an interpretation is any closure of its
-type. -/
-structure InterpCalls (C : Coverage) : Prop where
-  call : ∀ g ts, (K_of C).callOk g ts = true
-  ucall : ∀ g ts, (K_of C).ucallOk g ts = true
-
 /-- The closure of an interpretation of the input that type checks is one that the encoder covers. -/
 theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : InterpCalls C)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
     {ts : List Ty} {u : Ty} (hd : declared_type R0.sorts (.FunctionType ts u) = true)
     (hts : erase_all ts = ts) (hu : erase u = u) {qs : List Param} {b : Expr}
@@ -103,7 +96,7 @@ theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   exact pureEnc_of_fit hel hfit.1 hO hgt har (fitBase_eqSorts hfit.2) hW
     (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
     ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>
-      declared_noBag hW u h) hco.call hco.ucall hd hck
+      declared_noBag hW u h) hco hd hck
 
 /-- The context without variables of an interpretation. -/
 theorem interp_ctx {gt : List Inst} {ts : List Ty} {u : Ty} {qs : List Param} {b : Expr}
@@ -119,7 +112,7 @@ theorem interp_ctx {gt : List Inst} {ts : List Ty} {u : Ty} {qs : List Param} {b
 /-- The body of an interpretation of the input that type checks is one that the encoder covers. -/
 theorem interp_enc_body (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : InterpCalls C)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
     {ts : List Ty} {u : Ty} (hd : declared_type R0.sorts (.FunctionType ts u) = true)
     (hts : erase_all ts = ts) (hu : erase u = u) {qs : List Param} {b : Expr}
@@ -139,7 +132,7 @@ relates to the closure of its encoding, and that one checks in the encoded progr
 theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : InterpCalls C)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -233,7 +226,7 @@ are of types without these, or `resultsRefCheck` holds. -/
 def unintCallOk (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) (f : Id) (T' : Ty) : Bool :=
   match unintTyOf R0 f with
   | some T =>
-    isArrow T && isArrow T' && declared_type R0.sorts (erase T) && tidyFree T &&
+    isArrow T && isArrow T' && declared_type R0.sorts (erase T) && tidyFree (keptAt C.names C.sig.sig) T &&
       (match pkind C [] (erase T) with
         | some k => interpTyCheck C F R0 Re [] T T' k &&
           (!Re.total || argTyOk Re.ctors Re.sorts (resTyOf T') || (match T' with
@@ -246,7 +239,8 @@ def unintCallOk (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : Input
 `bagBaseCheck`, and types without refinements of `foPosTyCheck`, with the sorts `F`, and their
 encodings. -/
 def resultBaseCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (T T' : Ty) (k : Kind) : Bool :=
-  bagBaseCheck C T T' k || tyEq (erase T) T && tyEq T' (encTy C.names T) && foPosTyCheck C F C.elems T k
+  bagBaseCheck C T T' k || tyEq (erase T) T && tyEq T' (encTy C.names T) && foPosTyCheck C F C.elems T k &&
+    tidyFree (keptAt C.names C.sig.sig) T
 
 /-- The encoded input doesn't declare the functions that drop the keys of multiplicity 0 from the encodings of bags
 as uninterpreted functions: the checker interprets them, and their typing is not asked of the interpretations. -/
@@ -299,7 +293,7 @@ def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re :
 /-- What `unintCallOk` says of the type of an uninterpreted function. -/
 theorem unintCallOk_spec {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead} {f : Id} {T' : Ty}
     (h : unintCallOk C F R0 Re f T' = true) : ∃ T, unintTyOf R0 f = some T ∧ isArrow T = true ∧ isArrow T' = true ∧
-      declared_type R0.sorts (erase T) = true ∧ tidyFree T = true ∧
+      declared_type R0.sorts (erase T) = true ∧ tidyFree (keptAt C.names C.sig.sig) T = true ∧
       interpTyCheck C F R0 Re [] T T' (Encoded.kindOf (K_of C) (erase T)) = true ∧
       (Re.total = true → argTyOk Re.ctors Re.sorts (resTyOf T') = true ∨
         (∃ ts u, T' = .FunctionType ts u ∧ ∀ t ∈ ts, argTyOk Re.ctors Re.sorts t = true) ∨
@@ -331,7 +325,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead} {F : List
 parameters of the types of the function, and whose body the encoder covers. -/
 theorem interp_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : InterpCalls C)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     (hit : InputRead.InterpsTyped O R0) (hL : O.LamsPure R0) {f : Id} {T : Ty}
     (hT : unintTyOf R0 f = some T) (hA : isArrow T = true)
     (hd : declared_type R0.sorts (erase T) = true) :
@@ -361,7 +355,7 @@ theorem isArrow_tyAt {σ : List (Id × Ty)} {T : Ty} (h : isArrow T = true) : is
 one that the encoder covers**, at the type of the function at these, where the type is declared. -/
 theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
-    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : InterpCalls C)
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hco : ∀ g ts, (K_of C).callOk g ts = true)
     (hit : InputRead.InterpsTyped O R0) (hL : O.LamsPure R0) {f : Id} {tparams : List Id} {T : Ty}
     {tps : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr} (hm : (f, tparams, T) ∈ R0.unintTys)
     (hA : isArrow T = true) (hd : declared_type R0.sorts (erase T) = true)
@@ -403,7 +397,7 @@ theorem interpsEncodableG_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hds : ∀ f tps ps pts r b, Interpretation.Interpretation f tps ps pts r b ∈ R0.interps → genKeep C R0 f tps = true →
       declared_types R0.sorts tps = true)
     (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
-    (hco : C.sig.unint ≠ [] → InterpCalls C) : InterpsEncodableG C R0 := by
+    (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true) : InterpsEncodableG C R0 := by
   intro f xs T tps ps pts r b hx hT hk hmi
   obtain ⟨e, he, rfl⟩ := unintTParams_mem hx
   have hne : C.sig.unint ≠ [] := List.ne_nil_of_mem he
@@ -466,7 +460,7 @@ theorem interpsEncodable_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
     (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
-    (hco : C.sig.unint ≠ [] → InterpCalls C) :
+    (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true) :
     InterpsEncodable C R0 := by
   intro f is ks k hm T hT
   obtain ⟨-, T', -, hT'⟩ := unintInterpsCheck_unint hck hm
@@ -539,7 +533,7 @@ theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
     (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0)
-    (hL : C.sig.unint ≠ [] → O.LamsPure R0) (hco : C.sig.unint ≠ [] → InterpCalls C) :
+    (hL : C.sig.unint ≠ [] → O.LamsPure R0) (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true) :
     UnintsAt C R0.program Re.program (elemsAt C) := by
   have hE := interpsEncodable_of hO h hfit hpl har hdc hUD hck hit hL hco
   have hck' := hck
@@ -605,7 +599,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C))
     (hTe : typesBelow C C.elems = true) {T T' : Ty} {k : Kind} (hA : isArrow T = true) (hA' : isArrow T' = true)
-    (hee : erase T' = encTy C.names (erase T)) (htf : tidyFree T = true) (hck : resultsRefCheck C F R0 Re T T' k = true)
+    (hee : erase T' = encTy C.names (erase T)) (htf : tidyFree (keptAt C.names (sigOf C)) T = true) (hck : resultsRefCheck C F R0 Re T T' k = true)
     {ps : List Param} {b : Expr} {f' : Value}
     (hr : RelA (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) (erase T) k (.ClosureV ps b (.Env [] [])) f')
@@ -625,7 +619,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have ht0 : (sigOf C).totalFns = true := by
     have h := hsc
     simp only [varSigCheck, Bool.and_eq_true] at h
-    exact h.1.1
+    exact h.1.1.1
   simp only [resultsRefCheck, Bool.and_eq_true, Bool.not_eq_true'] at hck
   obtain ⟨⟨hasm, hta⟩, hck⟩ := hck
   split at hck
@@ -698,7 +692,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       ⟨ofTy_of_tcv (P := R0.program) (T := erase t) (by rw [erase_erase]; exact hx), by rw [erase_erase]; exact hx⟩)
   have hres := hs xs hxs0 m' r e1
   obtain ⟨ws, hw, hwe⟩ := relE_tuple hv
-  have htu : tidyFree (resTyOf T) = true := by
+  have htu : tidyFree (keptAt C.names (sigOf C)) (resTyOf T) = true := by
     cases T <;> simp only [isArrow, Bool.false_eq_true] at hA <;> simpa only [tidyFree, resTyOf] using htf
   cases T <;> cases T' <;> simp only [resScope, reduceCtorEq, Option.some.injEq] at hΓ
   · subst hΓ
@@ -749,7 +743,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C))
     [KeepsAdmitted (varOracle O C R0 Re Ls) Re.program]
     (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
-    (hco : C.sig.unint ≠ [] → InterpCalls C) :
+    (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true) :
     InputRead.InterpsTyped (varOracle O C R0 Re Ls) Re := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
@@ -774,13 +768,13 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           have := hk.plainA C.elems [] [] hcov t k (.base ha fun h => by cases h) he
           rwa [r0] at this⟩, fun T T' k hr => ?_⟩
         simp only [resultBaseCheck, Bool.or_eq_true, Bool.and_eq_true] at hr
-        rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
+        rcases hr with hr | ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
         · exact bagBaseCheck_sound (sigOf_extends hfa) hown (elems_of_check hO1 hT1 hok h hi' hc hbl hel) T T' k hr
         · have he := tyEq_eq h1
           obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk
-            htb hcov hY hD h3 he
+            htb hcov hY hD r0 h3 he
           rw [r0] at hp
-          exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
+          exact .inr (.inr ⟨he, tyEq_eq h2, hp, h4⟩))
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
   · have h1 := (hun _ hm).1
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,

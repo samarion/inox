@@ -1446,6 +1446,8 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hE.1 hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
     have Ba := Back.list (back_of hB h0 hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
     · simp only [fevalA, e2]

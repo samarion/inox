@@ -209,14 +209,6 @@ def checkVars (L : BagLink) (C : Coverage) (es : List LamEntry)
     (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : Bool :=
   (varsChecks L C es G0 LC R0 Re).all (·.2)
 
-/-- The calls in the bodies of the interpretations of the input are those that the encoder takes, where the
-coverage has uninterpreted functions: `valsPlainCheck` gives the calls of functions, and leaves the coverage
-no uninterpreted functions with type parameters, whose calls are the only ones of uninterpreted functions that
-the encoder may not take (`ucallOkOf`). -/
-theorem interpCalls_of (hvl : valsPlainCheck C = true) (hne : C.sig.unint ≠ []) : InterpCalls C where
-  call := callOk_of_vals hvl (.inr hne)
-  ucall := ucallOk_of_vals hvl
-
 /-- **What `checkVars` says of the programs of the input and of the encoded input**, for typed interpretations of
 the input, of the types of its uninterpreted functions: they differ, those of the encoded input have pure bodies,
 and the instances of functions that `relInstsOk` accepts in either hold, next to those of its uninterpreted
@@ -245,7 +237,8 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2) hfit hUD.gen, fitBase_of_Q hfit⟩
-  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP (interpCalls_of hvl)
+  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP fun hne =>
+    callOk_of_vals hvl (.inr hne)
   have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
   have hmc : mergeSigsCheck C Re = true := by
     have h := hif
@@ -302,7 +295,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2) hfit hUD.gen, fitBase_of_Q hfit⟩
-  have hco : C.sig.unint ≠ [] → InterpCalls C := interpCalls_of hvl
+  have hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true := fun hne =>
+    callOk_of_vals hvl (.inr hne)
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP hco
   have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
   have hmc : mergeSigsCheck C Re = true := by

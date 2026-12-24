@@ -139,12 +139,12 @@ theorem keeps_result {plain : Ty → Prop} (hO : O.Sound) (hTW : O.Answered)
 /-! ## The bases of the types of results -/
 
 /-- The bases of the types of results: those of `PureBase`, those of `ArgBase` whose bags hold
-elements of `OwnedC`, and types without refinements whose values have encodings (`EncPos`). -/
+elements of `OwnedC`, and types without refinements whose values have encodings (`EncPos`) and are all tidy. -/
 def ResBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (Te : Nat → Ty → Prop) (T T' : Ty)
     (k : Kind) : Prop :=
   PureBase S T T' k ∨ (ArgBase S N Te T T' k ∧ PartsOf (PartsC O Ps P N R T0 S Te) T) ∨
-    (erase T = T ∧ T' = encTy N T ∧ EncPos O Ps P N R E T0 S T k)
+    (erase T = T ∧ T' = encTy N T ∧ EncPos O Ps P N R E T0 S T k ∧ tidyFree (keptAt N S) T = true)
 
 theorem plain_post {T : Ty} (he : erase T = T) (b : Expr) : postBody T b = b ∧ postBody (encTy N T) b = b := by
   have he' : erase (encTy N T) = encTy N T := by rw [erase_enc, he]
@@ -181,8 +181,8 @@ theorem resBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) 
     exact a gt vars vars' v v' hr hv (by
       rw [Inox.Bridge.resolve_empty hO, erase_enc, he']
       exact ⟨L, w', Inox.Equivalent.eqv_trans hw hw', hc⟩)
-  | T, _, k, vars, vars', v, v', w, .inr (.inr ⟨_, rfl, hp⟩), hr, hw, ha, hv => by
-    have := hp.pair vars vars' v w ⟨⟨v', hr, hw⟩, ha⟩ hv
+  | T, _, k, vars, vars', v, v', w, .inr (.inr ⟨_, rfl, hp, htf⟩), hr, hw, ha, hv => by
+    have := hp.pair vars vars' v w ⟨⟨v', hr, hw⟩, ha⟩ (.free htf) hv
     rwa [← has_type_varsEV hTW (varsEV_refl vars') hw] at this
 
 /-! ## The contracts that the encoded input keeps -/
