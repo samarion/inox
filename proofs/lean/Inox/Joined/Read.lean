@@ -4722,10 +4722,16 @@ def splitDatatypes : Sexp → List Sexp
     else [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]]
   | d => [d]
 
+/-- The part of a certificate that its input is read from, with the calls that the table of the
+input is about (`Table.oneInstance`): the other sections speak of the script. -/
+def inputPart (certificate : Sexp) : Sexp :=
+  .expr (["input", "simplifications", "source-symbols", "source-definitions"].flatMap
+    (sectionOf certificate))
+
 /-- The symbols, but those of the uninterpreted functions `us`, which are read as variables. -/
 def unintTable (certificate : Sexp) (us : List String) (symbols : List Sexp) : Table :=
   (Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)).oneInstance
-    certificate
+    (inputPart certificate)
 
 /-- The pairs of the subterms where `a` and `b` differ, `n` deep: the outermost subterms at the
 same position that aren't the same, where those around them have the same heads and as many

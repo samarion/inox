@@ -129,6 +129,7 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
     ⟨gg, ansGraph_some hA h1, h2⟩
   keeps := h.keeps
   good := h.good
+  pre := h.pre
   own := h.own
   abs c tps g s k ha :=
     let ⟨h1, h2, gg, h3, h4⟩ := h.abs c tps g s k ha
