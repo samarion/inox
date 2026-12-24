@@ -392,38 +392,60 @@ theorem fieldVals_13 {k : Nat} {xs ys zs : List Value} (hx : xs.length = k) (hy 
       hx, hy]
     congr 1; omega
 
+/-- The functions of a program. -/
+def progFuns : Program → List FunDef
+  | .Program fs _ _ _ _ _ => fs
+
+/-- The equality `f` of the program has two parameters and a body that is decided to be an equivalence:
+the formula `φ`, on representations with the fields `names` of the kinds `ks`. -/
+def FunOk (P : Program) (f : Id) (names : List Id) (ks : List Kind) (φ : EqForm) : Prop :=
+  ∃ f' tps0 x y pts r body, lookup_fun (progFuns P) f = .Ok (.FunDef f' tps0 [x, y] pts r body) ∧
+    eqBodyOk x y names ks body = true ∧ parseEq x y names ks body = some φ
+
+include hO in
+/-- Two values of a quotient compare with some fuel only. -/
+theorem veq_quot_pos {P : Program} {cq dq f : Id} {tq tq' : List Ty} {a b : Value} {n : Int} {r : Bool}
+    (hq : sort_equality P cq = some f) (h : O.value_eq P n (.ADTV cq tq [a]) (.ADTV dq tq' [b]) = .Ok r) :
+    0 < n := by
+  have h1 := ve_adt_quot' hO hq h
+  rw [call] at h1
+  by_cases hn : n ≤ 0
+  · simp only [hn, dite_true, reduceCtorEq] at h1
+  · omega
+
 section Laws
-variable (hO : O.SoundRest) {f f' : Id} {tps0 : List Id} {pts : List Ty} {r : Ty} {body : Expr}
+variable (hO : O.SoundRest) {f : Id} {φ : EqForm}
   (hc : lookup_ctor cs c = .Ok (.Constructor c s fields))
-  (hf : lookup_fun fs f = .Ok (.FunDef f' tps0 [x, y] pts r body))
-  (hok : eqBodyOk x y (param_ids fields) ks body = true)
-include hO hc hf hok
+  (hfun : FunOk (.Program fs cs ss is eqm ft) f (param_ids fields) ks φ)
+include hO hc hfun
 open Classical
 
 /-- The formula of a decided equality, by which two values of the quotient whose representations
-are of the constructor compare. -/
-theorem eqBodyOk_form : ∃ φ : EqForm, φ.inVars (2 * ks.length) = true ∧ reflB ks.length φ = true ∧
+are of the constructor compare with any fuel. -/
+theorem funOk_form : φ.inVars (2 * ks.length) = true ∧ reflB ks.length φ = true ∧
     symmB ks.length φ = true ∧ transB ks.length φ = true ∧
-    ∀ {cq dq : Id} {tq tq' t1 t2 : List Ty} {xs ys : List Value},
-      sort_equality (.Program fs cs ss is eqm ft) cq = some f → KindsOf ks xs → KindsOf ks ys →
-      Ev (fun n => O.value_eq (.Program fs cs ss is eqm ft) n (.ADTV cq tq [.ADTV c t1 xs])
-        (.ADTV dq tq' [.ADTV c t2 ys])) (φ.eval (fieldVals xs ys)) := by
+    ∀ {cq dq : Id} {tq tq' t1 t2 : List Ty} {xs ys : List Value} {n : Int},
+      sort_equality (.Program fs cs ss is eqm ft) cq = some f → KindsOf ks xs → KindsOf ks ys → 0 < n →
+      O.value_eq (.Program fs cs ss is eqm ft) n (.ADTV cq tq [.ADTV c t1 xs])
+        (.ADTV dq tq' [.ADTV c t2 ys]) = .Ok (φ.eval (fieldVals xs ys)) := by
+  obtain ⟨f', tps0, x, y, pts, r, body, hf, hok, hφ⟩ := hfun
   unfold eqBodyOk at hok
-  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hok
-  obtain ⟨⟨hxy, hks⟩, hm⟩ := hok
-  split at hm
-  · rename_i φ hφ
-    simp only [Bool.and_eq_true] at hm
-    obtain ⟨⟨⟨hb, h1⟩, h2⟩, h3⟩ := hm
-    rw [← hks] at hb h1 h2 h3
-    refine ⟨φ, hb, h1, h2, h3, fun {cq dq tq tq' t1 t2 xs ys} hq ha hb' => ?_⟩
-    exact veq_parseEq hO hxy hc (by have := ha.1; omega) (by have := hb'.1; omega) hks
-      (hks ▸ fieldVals_kinds ha hb') hf hφ hq
-  · cases hm
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq, hφ] at hok
+  obtain ⟨⟨hxy, hks⟩, ⟨⟨hb, h1⟩, h2⟩, h3⟩ := hok
+  rw [← hks] at hb h1 h2 h3
+  refine ⟨hb, h1, h2, h3, fun {cq dq tq tq' t1 t2 xs ys n} hq hx hy hn => ?_⟩
+  exact ve_adt_quot hO hq (call_parseEq hO hxy hc (by have := hx.1; omega) (by have := hy.1; omega) hks
+    (hks ▸ fieldVals_kinds hx hy) hf hφ hn tq)
 
 /-- A decided equality is an equivalence on the values of the quotient. -/
-theorem eqBodyOk_laws : EqLaws O (.Program fs cs ss is eqm ft) (QuotOf (.Program fs cs ss is eqm ft) f c ks) := by
-  obtain ⟨φ, hb, h1, h2, h3, hv⟩ := eqBodyOk_form hO hc hf hok
+theorem funOk_laws :
+    EqLaws O (.Program fs cs ss is eqm ft) (QuotOf (.Program fs cs ss is eqm ft) f c ks) := by
+  obtain ⟨hb, h1, h2, h3, hv0⟩ := funOk_form hO hc hfun
+  have hv : ∀ {cq dq : Id} {tq tq' t1 t2 : List Ty} {xs ys : List Value},
+      sort_equality (.Program fs cs ss is eqm ft) cq = some f → KindsOf ks xs → KindsOf ks ys →
+      Ev (fun n => O.value_eq (.Program fs cs ss is eqm ft) n (.ADTV cq tq [.ADTV c t1 xs])
+        (.ADTV dq tq' [.ADTV c t2 ys])) (φ.eval (fieldVals xs ys)) :=
+    fun hq hx hy => ⟨1, fun m hm => hv0 hq hx hy (by omega)⟩
   refine ⟨?_, ?_, ?_, ?_⟩
   · rintro _ _ ⟨cq, tq, t1, xs, rfl, hq, hx⟩ ⟨dq, tq', t2, ys, rfl, -, hy⟩
     exact ⟨_, hv hq hx hy⟩
