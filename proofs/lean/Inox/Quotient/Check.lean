@@ -622,7 +622,7 @@ def infer (Γ : List (Id × ST)) (w : Bool) (e : Expr) : Option ST :=
     bothT bagOf (fun S => .sh (.bag S)) (infer Γ false a) (infer Γ false b)
   | .FiniteMap es d t _ =>
     match K.ty t, infer Γ false d with
-    | .sh S, some V => if allP Γ (.sh S) V es then some (mkMap S V) else none
+    | .sh S, some V => if allP Γ (.sh S) V es && infKey t then some (mkMap S V) else none
     | _, _ => none
   | .MapApply a b =>
     match mapOf (infer Γ false a) with
@@ -1257,8 +1257,9 @@ theorem infer_step (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T
     next hd =>
     split at h <;> cases h
     next hs =>
-    exact mkMap_sound (.mapLit (fun k v m => (allP_sound hK Γ es hs k v m).1)
-      (fun k v m => (allP_sound hK Γ es hs k v m).2) (infer_sound hK Γ false d hd))
+    simp only [Bool.and_eq_true] at hs
+    exact mkMap_sound (.mapLit (fun k v m => (allP_sound hK Γ es hs.1 k v m).1)
+      (fun k v m => (allP_sound hK Γ es hs.1 k v m).2) (infer_sound hK Γ false d hd) hs.2)
   | .MapApply a b, hx, h => by
     rw [infer, hx] at h; dsimp only at h
     split at h

@@ -348,9 +348,9 @@ theorem lowT_map {A B : Ty} {xs : List MapEntry} {d : Value} (h : LowTight O R L
     | map hre hrd =>
     cases hu with
     | mmap hhk hhw hhd _ _ _ =>
-    refine ⟨fun a b m => ?_, ⟨w, _, hk.2, hhd, _, hrd, hd⟩⟩
+    refine ⟨fun a b m => ?_, ⟨w, _, hk.1.2, hhd, _, hrd, hd⟩⟩
     obtain ⟨a0, b0, m0, r1, r2⟩ := repVE_mem hre (hm a b m)
-    exact ⟨⟨k, a0, hk.1, hhk a0 b0 m0, _, r1, hfa a b m⟩, ⟨w, b0, hk.2, hhw a0 b0 m0, _, r2, hfb a b m⟩⟩
+    exact ⟨⟨k, a0, hk.1.1, hhk a0 b0 m0, _, r1, hfa a b m⟩, ⟨w, b0, hk.1.2, hhw a0 b0 m0, _, r2, hfb a b m⟩⟩
 
 /-- The fields of a tight lowering of a construction are tight lowerings: those of the representative of
 its class where it is of a quotient. -/

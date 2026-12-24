@@ -52,7 +52,7 @@ end
 types, and the sorts that aren't comparable are of `W`. -/
 def okT (W : Id → List Ty → Prop) : Ty → Prop
   | .TupleType ts => okA ts
-  | .MapType u w => cmpT E false u = true ∧ okT W w
+  | .MapType u w => (cmpT E false u = true ∧ infKey u = true) ∧ okT W w
   | .ADTType s ts => cmpT E false (.ADTType s ts) = true ∨ W s ts
   | .FunctionType _ _ => True
   | T => cmpT E false T = true
@@ -167,7 +167,7 @@ theorem okA_mem : ∀ {ts : List Ty}, okT.okA E W ts → ∀ t ∈ ts, okT E W t
 
 /-- The values of a comparable type are of its shape. -/
 theorem stT_cmp {T : Ty} (h : cmpT E false T = true) : stT E T = .sh (shapeT T) := by
-  cases T <;> simp only [cmpT, Bool.false_eq_true] at h <;> simp [stT, shapeT, h]
+  cases T <;> simp only [cmpT, Bool.false_eq_true, Bool.and_eq_true] at h <;> simp [stT, shapeT, h]
 
 /-- The bags in a typed value have positive multiplicities. -/
 theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) :
@@ -194,7 +194,7 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
   | map _ _ _ _ _ _ ih1 ih2 ih3 =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
-    exact .map (fun x v m => ih1 x v m hc.1) (fun x v m => ih2 x v m hc.2) (ih3 hc.2)
+    exact .map (fun x v m => ih1 x v m hc.1.1) (fun x v m => ih2 x v m hc.1.2) (ih3 hc.1.2)
   | @adt s c tps ts vs hs hf hl _ ht ih =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
@@ -278,8 +278,8 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) (hI : Within I v) :
     intro hk
     simp only [okT] at hk
     by_cases hc : cmpT E false w = true
-    · exact cmp (.map h1 h2 h3 h4 h5 h6) (by simp [cmpT, hk.1, hc])
-    · simp only [stT, hc, hk.1, Bool.and_false, Bool.false_eq_true, ite_false]
+    · exact cmp (.map h1 h2 h3 h4 h5 h6) (by simp [cmpT, hk.1.1, hk.1.2, hc])
+    · simp only [stT, hc, hk.1.1, Bool.and_false, Bool.false_eq_true, ite_false]
       -- the same keys, with values related to themselves
       have go : ∀ xs : List MapEntry, (∀ x a, MapEntry.MapEntry x a ∈ xs → HasE O P u x) →
           (∀ x a, MapEntry.MapEntry x a ∈ xs → NearV V D O P Rep Te (stT E w) a) →
@@ -306,7 +306,7 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) (hI : Within I v) :
           · rcases List.mem_cons.1 hx with e | hx
             · cases e
               have hk' := g1 k a (.head _)
-              exact ⟨⟨by rw [hF]; exact hasS_of_hasE hC hO hL hS hk' hk.1, pos_of_hasE hC hk' hk.1⟩, e3⟩
+              exact ⟨⟨by rw [hF]; exact hasS_of_hasE hC hO hL hS hk' hk.1.1, pos_of_hasE hC hk' hk.1.1⟩, e3⟩
             · exact f3 x c hx
       obtain ⟨ys, g1, g2, m⟩ := go xs h1 fun x a hx => ih2 x a hx
         (fun f hf => hI f (.entry hx hf)) hk.2
@@ -317,7 +317,8 @@ theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) (hI : Within I v) :
       · rcases g2 with rfl | g2
         · exact eqs _ d2
         · exact .inr g2
-      · exact r_map.2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
+      · have ik : infKey kt = true := by rw [← infKey_erase, h4]; exact hk.1.2
+        exact (r_map ik ik).2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
           fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩, d3, fun k _ =>
             mapGetB_in (CV := fun a => R D O P Rep Te (stT E w) a a) d3 m⟩
   | @adt s c tps ts vs hs hf hl h ht ih =>

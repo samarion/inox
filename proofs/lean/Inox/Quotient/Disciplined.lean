@@ -87,8 +87,8 @@ theorem Part.self_rel {T U : ST} {v w : Value} (h : Part D O P Rep T v U w) :
     intro h
     cases h with
     | adt _ _ hF _ _ h _ _ => rw [h0] at hF; cases hF; exact ih (h _ _ _ _ h1 h2 h2)
-  | get hk _ ih => intro h; obtain ⟨-, -, -, h⟩ := r_map.1 h; exact ih (h _ hk)
-  | default _ ih => intro h; obtain ⟨-, -, h, -⟩ := r_map.1 h; exact ih h
+  | get hk _ ih => intro h; obtain ⟨-, -, -, h⟩ := r_map_left h; exact ih (h _ hk)
+  | default _ ih => intro h; obtain ⟨-, -, h, -⟩ := r_map_left h; exact ih h
 
 section
 variable (hO : O.Sound) (hL : Laws O P Rep) (h : Checked D O P Rep Te A)
