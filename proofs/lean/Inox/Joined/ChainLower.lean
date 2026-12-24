@@ -48,11 +48,12 @@ theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType 
     cases e1; cases e2; exact h
 
 theorem perL_self_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TCVL O P Ts xs → PerL S Ts xs xs
-  | _, _, _, .nil => by simp only [PerL]
-  | _, _, hT, .cons h t => by
+    (∀ T ∈ Ts, FoKeys P T) → TCVL O P Ts xs → PerL S Ts xs xs
+  | _, _, _, _, .nil => by simp only [PerL]
+  | _, _, hT, hk, .cons h t => by
     simp only [PerL]
-    exact ⟨perT_self_fo (hT _ (.head _)) h, perL_self_fo (fun T h => hT T (.tail _ h)) t⟩
+    exact ⟨perT_self_fo (hT _ (.head _)) (hk _ (.head _)) h,
+      perL_self_fo (fun T h => hT T (.tail _ h)) (fun T h => hk T (.tail _ h)) t⟩
 
 theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : SelfT O P (.ADTType s tps) (.ADTV c t xs)) :
@@ -61,7 +62,7 @@ theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List 
   cases h1; rw [hF] at hF'; cases hF'
   refine ⟨ht, fun on W hW => ?_⟩
   have h := h.2 on W hW
-  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  cases hf : perFo P (.ADTType s tps)
   · obtain ⟨-, _, _, _, _, e, -, hF'', hl⟩ := (perT_adt hf).1 h
     simp only [Value.ADTV.injEq, true_and] at e
     obtain ⟨rfl, rfl⟩ := e
@@ -69,7 +70,8 @@ theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List 
     cases hF''
     exact perL_left hl
   · obtain rfl := world_on on hW
-    exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF hf)) ht
+    exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf)))
+      (FoKeys.ctorTys hF (perFo_keys hf)) ht
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
@@ -105,7 +107,8 @@ theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefT
       have hp := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
         (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on W hW)).2.1
       obtain rfl := world_on on hW
-      exact perT_self_fo (foTy_unrefTy hp) (tcv_to_unref h.1)
+      exact perT_self_fo (foTy_unrefTy (perFo_fo hp))
+        (by rw [FoKeys, unref_foKeys]; exact perFo_keys hp) (tcv_to_unref h.1)
     · have : unrefTy T = T := by
         cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr
       rw [this]; exact h.2 on W hW⟩

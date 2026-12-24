@@ -49,7 +49,7 @@ mutual
 theorem builtB_dsubst {B : Ty → Prop} (hK : ∀ T, Kn P T → erasedB T = true → B T)
     {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ BuiltB P B U) :
     ∀ (F : Ty),
-    knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
+    knF (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
       BuiltB P B (Inox.TypeSubst.dsubst σ F)
   | .TypeParameter x, h => by
     simp only [knF, decide_eq_true_eq] at h
@@ -73,7 +73,7 @@ theorem builtB_dsubst {B : Ty → Prop} (hK : ∀ T, Kn P T → erasedB T = true
 theorem builtBs_dsubst {B : Ty → Prop} (hK : ∀ T, Kn P T → erasedB T = true → B T)
     {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ BuiltB P B U) :
     ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
+    knFs (pCs P) (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
       ∀ T ∈ Inox.TypeSubst.dsubsts σ Ts, BuiltB P B T
   | [], _ => by simp [Inox.TypeSubst.dsubsts]
   | T :: Ts, h => by
@@ -140,14 +140,15 @@ def ToldTcv (O : Oracle) (P : Program) (T : Ty) : Prop :=
 
 /-- Types whose values evaluation tells apart, where the parameters of their functions are of `G`. -/
 inductive SameG (P : Program) (G : Ty → Prop) : Ty → Prop where
-  | fo {T : Ty} (h : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) : SameG P G T
+  | fo {T : Ty} (h : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) (hk : FoKeys P T) : SameG P G T
   | kn {T : Ty} (h : Kn P T) : SameG P G T
   | fn {Ts : List Ty} {U : Ty} (hT : ∀ T ∈ Ts, G T) (hU : SameG P G U) :
       SameG P G (.FunctionType Ts U)
   | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, SameG P G T) : SameG P G (.TupleType Ts)
   | adt {s : Id} {tps : List Ty} (hs : s ∈ knSorts (pCs P) (pSs P)) (he : erasedBs tps = true)
       (h : ∀ T ∈ tps, SameG P G T) : SameG P G (.ADTType s tps)
-  | map {K V : Ty} (hk : keyTy K = true) (hc : cmpK (pCs P) (pSs P) V = true) (h : SameG P G V) :
+  | map {K V : Ty} (hk : keyTy K = true) (hf : FoKeys P (.MapType K V)) (hc : cmpK (pCs P) (pSs P) V = true)
+      (h : SameG P G V) :
       SameG P G (.MapType K V)
 
 theorem sameG_of_builtB {G : Ty → Prop} {T : Ty} (hB : BuiltB P (SameG P G) T) : SameG P G T := by
@@ -168,21 +169,21 @@ theorem sameG_of_sameTy {G : Ty → Prop} (hk : ∀ U, knD (pCs P) (pSs P) U = t
       sameG_of_sameTy hk T (h T hT)
   | .ADTType s tps, h => by
     simp only [sameTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, sameTys_iff] at h
-    rcases h with h | ⟨⟨⟨hs, -⟩, he⟩, h⟩
-    · exact .fo h
+    rcases h with ⟨h, hf⟩ | ⟨⟨⟨hs, -⟩, he⟩, h⟩
+    · exact .fo h hf
     · exact .adt hs he fun T hT =>
         have := List.sizeOf_lt_of_mem hT
         sameG_of_sameTy hk T (h T hT)
   | .MapType K V, h => by
     simp only [sameTy, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨⟨hK, hc⟩, h⟩
-    · exact .fo h
-    · exact .map hK hc (sameG_of_sameTy hk V h)
+    rcases h with ⟨h, hf⟩ | ⟨⟨⟨hK, hf⟩, hc⟩, h⟩
+    · exact .fo h hf
+    · exact .map hK hf hc (sameG_of_sameTy hk V h)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    .fo (by simpa only [sameTy] using h)
+    by simp only [sameTy, Bool.and_eq_true] at h; exact .fo h.1 h.2
 
 /-- The types of `knD` tell their values apart, where their parameters are of `G`: those smaller
 than the type. -/
@@ -210,9 +211,9 @@ theorem sameG_of_knD {G : Ty → Prop} : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf
   | .MapType K V, hk, h => by
     simp only [knD, Bool.or_eq_true, Bool.and_eq_true] at h
     simp only [Ty.MapType.sizeOf_spec] at hk
-    rcases h with h | ⟨⟨hK, hc⟩, h⟩
+    rcases h with h | ⟨⟨⟨hK, hf⟩, hc⟩, h⟩
     · exact .kn h
-    · exact .map hK hc (sameG_of_knD V (fun W hW => hk W (by omega)) h)
+    · exact .map hK hf hc (sameG_of_knD V (fun W hW => hk W (by omega)) h)
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .SetType _, _, h | .BagType _, _, h
@@ -231,7 +232,7 @@ theorem sameTy_of_sameG {qa : Question → Bool} (hqa : O.ConsistentC qa)
   refine ⟨fun T => SameG P (ToldTcv O P) T ∨ SameTy (.admitted O P) (O.withAnswers qa) P T, .inl h, fun T h => ?_⟩
   rcases h with h | h
   · cases h with
-    | fo h => exact .fo h
+    | fo h hk => exact .fo h hk
     | kn h =>
       exact (sameTy_of_kn hO hTW hqa T (fun U _ hU => hkn U hU) h).step.mono id id fun _ h => Or.inr h
     | fn hT hU => exact .fn (argsTold_with hO hTW hqa (fun T h => (hT T h).2) fun T h => (hT T h).1) (.inl hU)
@@ -240,12 +241,12 @@ theorem sameTy_of_sameG {qa : Question → Bool} (hqa : O.ConsistentC qa)
       refine .adt (perSorts_noEq (knSorts_per hs)) fun c Fs hF F hm => .inl ?_
       exact sameG_of_builtB (builtB_fields (fun T hk _ => .kn hk) hs
         (fun T hT => .base (h T hT) (erasedBs_iff.1 he T hT)) hF F hm)
-    | @map K V hk hc h =>
+    | @map K V hk hfk hc h =>
+      have hF : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
       by_cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V) = true
-      · exact .fo hf
-      · have hF : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
-        exact .map hF (.inr (cmpTy_of_cmpK hc)) hf
-          (fun _ _ _ _ hA hx κ => cls_of_distinct hO hF hx hA.choose_spec κ) (.inl h)
+      · exact .fo hf hfk
+      · exact .map hF hfk (.inr (cmpTy_of_cmpK hc)) hf
+          (fun _ _ _ _ hA hx κ => cls_of_distinct hO hF (FoKeys.mapK hfk) hx hA.choose_spec κ) (.inl h)
   · exact h.step.mono id id fun _ h => Or.inr h
 
 /-- Types of `sameTy` are of `SameTy` with any answers that agree with determination, where the
@@ -346,7 +347,7 @@ theorem open_knD : ∀ (T : Ty), knD (pCs P) (pSs P) T = true → OpenTcv O P T
     simp only [knD, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨⟨hK, -⟩, h⟩
     · exact kn_open hO hTW _ h
-    · exact openTcv_map hO hTW hK (open_knD V h)
+    · exact openTcv_map hO hTW hK.1 (open_knD V h)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h

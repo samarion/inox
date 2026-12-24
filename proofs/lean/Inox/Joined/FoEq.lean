@@ -89,14 +89,15 @@ theorem forall2_of_valTys {s : Nat}
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
       O.value_eq P n a b = .Ok (decide (canonD a = canonD b))) :
     ∀ {Ts : List Ty} {xs ys : List Value}, foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true →
-      keyCTys (keySorts (pCs P) (pSs P)) true Ts = true → valTys (pCs P) (pSs P) Ts xs = true → valTys (pCs P) (pSs P) Ts ys = true →
+      (∀ T ∈ Ts, FoKeys P T) → valTys (pCs P) (pSs P) Ts xs = true → valTys (pCs P) (pSs P) Ts ys = true →
       (∀ x ∈ xs, sizeOf x < s) → (∀ y ∈ ys, sizeOf y < s) →
       List.Forall₂ (fun x y => O.value_eq P n x y = .Ok (decide (canonD x = canonD y))) xs ys
   | [], [], [], _, _, _, _, _, _ => .nil
   | T :: Ts, x :: xs, y :: ys, hT, hK, hx, hy, hsx, hsy => by
-    simp only [foTys, keyCTys, valTys, Bool.and_eq_true] at hT hK hx hy
+    simp only [foTys, valTys, Bool.and_eq_true] at hT hx hy
     exact .cons (IH T x y (max_lt (hsx x List.mem_cons_self) (hsy y List.mem_cons_self))
-      hT.1 hK.1 hx.1 hy.1) (forall2_of_valTys IH hT.2 hK.2 hx.2 hy.2
+      hT.1 (hK T List.mem_cons_self) hx.1 hy.1)
+      (forall2_of_valTys IH hT.2 (fun U hU => hK U (List.mem_cons_of_mem _ hU)) hx.2 hy.2
         (fun z hz => hsx z (List.mem_cons_of_mem _ hz)) (fun z hz => hsy z (List.mem_cons_of_mem _ hz)))
   | [], _ :: _, _, _, _, hx, _, _, _ | [], _, _ :: _, _, _, _, hy, _, _ => by simp [valTys] at *
   | _ :: _, [], _, _, _, hx, _, _, _ | _ :: _, _, [], _, _, _, hy, _, _ => by simp [valTys] at *
@@ -112,7 +113,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
       O.value_eq P n a b = .Ok (decide (canonD a = canonD b))
   | .RefinementType _ U _, a, b, hs, hT, hK, ha, hb => by
     simp only [foTy] at hT
-    simp only [FoKeys, foKeys, keyCTy] at hK
+    replace hK := hK.refine
     rw [valTy_refine] at ha hb
     exact ve_step hO IH U a b hs hT hK ha hb
   | .IntegerType, a, b, _, _, _, ha, hb | .BooleanType, a, b, _, _, _, ha, hb
@@ -123,7 +124,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
     cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb;
       rw [hO.value_eq]; simp [canonD]
   | .TupleType Ts, a, b, hs, hT, hK, ha, hb => by
-    simp only [FoKeys, foKeys, keyCTy] at hK
+    replace hK := hK.tuple
     cases a <;> simp [valTy, baseV] at ha
     rename_i xs
     cases b <;> simp [valTy, baseV] at hb
@@ -152,7 +153,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           rw [dite_eq_left rfl]
           rw [hF] at hF'; cases hF'
           simp only [Bool.and_eq_true] at ha hb
-          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) (ctorTys_keyC hF hK)
+          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) (FoKeys.ctorTys hF hK)
             ha.2 hb.2
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
@@ -161,7 +162,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
       · simp at hb
     · simp at ha
   | .SetType U, a, b, hs, hT, hK, ha, hb => by
-    simp only [FoKeys, foKeys, keyCTy] at hK
+    replace hK := hK.set
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
     rename_i t xs
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
@@ -175,7 +176,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
       have h1 := List.sizeOf_lt_of_mem hx; have h2 := List.sizeOf_lt_of_mem hy
       exact ⟨IH U y x (by omega) hT hK (hb y hy) (ha x hx), IH U x y (by omega) hT hK (ha x hx) (hb y hy)⟩
   | .MapType K V, a, b, hs, hT, hK, ha, hb => by
-    simp only [FoKeys, foKeys, keyCTy, Bool.and_eq_true] at hK
+    replace hK : (countless K = true ∧ FoKeys P K) ∧ FoKeys P V := ⟨⟨hK.countless, hK.mapK⟩, hK.mapV⟩
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
     rename_i k t xs d
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
@@ -186,7 +187,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
     replace hb := hb.1.1
     simp only [foTy, Bool.and_eq_true] at hT
     have hk : keysInf P k = true := by
-      rw [keysInf_erase hkK]; exact keysInf_countless (by rw [← keyCnt_true]; exact hK.1.1)
+      rw [keysInf_erase hkK]; exact keysInf_countless hK.1.1
     simp only [Value.MapV.sizeOf_spec, max_lt_iff] at hs
     rw [valMap_iff] at ha hb
     have hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =

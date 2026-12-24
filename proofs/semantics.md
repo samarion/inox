@@ -2202,27 +2202,127 @@ is finite when it has no equality of its own and isn't recursive.
           (let! ((m (distinct-keys P fuel (Cons k acc) rest)))
             (Ok (+ m 1))))))))
 
-;; the number of sorts of `ss` with neither an invariant nor an equality: those that count-upto
-;; unfolds, but for the sorts with an invariant, which a program that encodes another one may add
-(define (unfold-count (ss (List Sort))) Int
-  (match ss
-    ((Nil) 0)
-    ((Cons (Sort _ _ (None) (None)) rest) (+ 1 (unfold-count rest)))
-    ((Cons _ rest) (unfold-count rest))))
+;; the greater of two depths, where both are known
+(define (depth-max (a (Option Int)) (b (Option Int))) (Option Int)
+  (match a
+    ((None) (None))
+    ((Some x)
+      (match b
+        ((None) (None))
+        ((Some y) (if (<= x y) (Some y) (Some x)))))))
+
+;; a type of fields that has no count, whatever the type arguments
+(define (countless-field (t Type)) Bool
+  (match t
+    ((IntegerType) true)
+    ((RealType) true)
+    ((StringType) true)
+    ((FunctionType _ _) true)
+    (_ false)))
+
+(define (any-countless-field (ts (List Type))) Bool
+  (match ts
+    ((Nil) false)
+    ((Cons t rest) (or (countless-field t) (any-countless-field rest)))))
+
+;; one of the constructors `xs` of the sort `s` has a field without a count
+(define (ctors-countless (s Id) (xs (List Constructor))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons (Constructor _ s2 fs) rest)
+      (or (and (= s2 s) (any-countless-field (param-types fs))) (ctors-countless s rest)))))
+
+;; count-upto counts no value of the sort `s`: it doesn't unfold it, as it isn't a sort of `ss` or
+;; has an equality, or one of its constructors has a field without a count
+(define (sort-uncounted (ss (List Sort)) (cs (List Constructor)) (s Id)) Bool
+  (match (lookup-sort ss s)
+    ((Ok (Sort _ _ _ (None))) (ctors-countless s cs))
+    (_ true)))
+
+(datatype SortDepth
+  (SortDepth (sort Id) (depth Int)))
+
+(define (lookup-depth (ds (List SortDepth)) (s Id)) (Option Int)
+  (match ds
+    ((Nil) (None))
+    ((Cons (SortDepth s2 d) rest) (if (= s2 s) (Some d) (lookup-depth rest s)))))
+
+;; a depth at which count-upto counts the values of `t` exactly, given the depths `ds` of the sorts
+;; that it counts: that of the sort of a datatype plus the greatest depth of its type arguments;
+;; none where one of these sorts has no depth
+(define (key-depth (ss (List Sort)) (cs (List Constructor)) (ds (List SortDepth)) (t Type)) (Option Int)
+  (match t
+    ((TupleType ts) (keys-depth ss cs ds ts))
+    ((SetType u) (key-depth ss cs ds u))
+    ((MapType u w) (depth-max (key-depth ss cs ds u) (key-depth ss cs ds w)))
+    ((ADTType s ts)
+      (if (sort-uncounted ss cs s)
+        (Some 0)
+        (match (lookup-depth ds s)
+          ((None) (None))
+          ((Some d)
+            (match (keys-depth ss cs ds ts)
+              ((None) (None))
+              ((Some m) (Some (+ d m))))))))
+    ((RefinementType _ u _) (key-depth ss cs ds u))
+    ((SigmaType ps u) (depth-max (params-key-depth ss cs ds ps) (key-depth ss cs ds u)))
+    (_ (Some 0))))
+
+(define (keys-depth (ss (List Sort)) (cs (List Constructor)) (ds (List SortDepth)) (ts (List Type))) (Option Int)
+  (match ts
+    ((Nil) (Some 0))
+    ((Cons t rest) (depth-max (key-depth ss cs ds t) (keys-depth ss cs ds rest)))))
+
+(define (params-key-depth (ss (List Sort)) (cs (List Constructor)) (ds (List SortDepth)) (ps (List Param))) (Option Int)
+  (match ps
+    ((Nil) (Some 0))
+    ((Cons (Param _ t) rest) (depth-max (key-depth ss cs ds t) (params-key-depth ss cs ds rest)))))
+
+;; the greatest depth of the types of the fields of the constructors `xs` of the sort `s`
+(define (ctors-depth (ss (List Sort)) (cs (List Constructor)) (ds (List SortDepth)) (s Id) (xs (List Constructor))) (Option Int)
+  (match xs
+    ((Nil) (Some 0))
+    ((Cons (Constructor _ s2 fs) rest)
+      (if (= s2 s)
+        (depth-max (keys-depth ss cs ds (param-types fs)) (ctors-depth ss cs ds s rest))
+        (ctors-depth ss cs ds s rest)))))
+
+;; the depths of the sorts `ids` after one more iteration: one more than the greatest depth of the
+;; types of their fields, where those are known
+(define (step-depths (ss (List Sort)) (cs (List Constructor)) (ds (List SortDepth)) (ids (List Id))) (List SortDepth)
+  (match ids
+    ((Nil) (Nil))
+    ((Cons s rest)
+      (match (ctors-depth ss cs ds s cs)
+        ((None) (step-depths ss cs ds rest))
+        ((Some d) (Cons (SortDepth s (+ d 1)) (step-depths ss cs ds rest)))))))
+
+(define (iter-depths (ss (List Sort)) (cs (List Constructor)) (k Int) (ds (List SortDepth))) (List SortDepth)
+  (if (<= k 0) ds (iter-depths ss cs (- k 1) (step-depths ss cs ds (sort-ids ss)))))
+
+;; the depths of the sorts: a sort that reaches itself through the types of its fields has none,
+;; and the others have one after as many iterations as there are sorts
+(define (sort-depths (ss (List Sort)) (cs (List Constructor))) (List SortDepth)
+  (iter-depths ss cs (+ (sort-count ss) 1) (Nil)))
+
+;; the number of values of the erased type `t`, up to `c`, counted at its depth; none where it has
+;; no depth, as one of its sorts reaches itself through the types of its fields
+(define (bounded-count (ss (List Sort)) (cs (List Constructor)) (c Int) (t Type)) (Option Int)
+  (match (key-depth ss cs (sort-depths ss cs) t)
+    ((None) (None))
+    ((Some d) (count-upto ss cs d c t))))
 
 ;; the keys of the maps of the entries `xs` and `ys` are all the values of the type `t`: it is
 ;; finite, and has no more values than they have different keys. Where it is infinite, no key is
-;; compared. The sorts are unfolded one more time than there are sorts without an invariant nor an
-;; equality, so that a program which adds sorts with one counts the types of another alike; a type
-;; whose sorts nest deeper (such as an option of an option of a sort) counts as infinite.
+;; compared. The values of `t` are counted at a depth that is always deep enough (bounded-count).
 (define (keys-cover (P Program) (fuel Int) (t Type) (xs (List MapEntry)) (ys (List MapEntry))) (Result Bool)
   (match P
     ((Program _ cs ss _ _ _)
-      (match (count-upto ss cs (+ (unfold-count ss) 1) 1 (erase t))
+      (match (bounded-count ss cs 1 (erase t))
         ((None) (Ok false))
         ((Some _)
           (let! ((n (distinct-keys P fuel (Nil) (append-entries xs ys))))
-            (match (count-upto ss cs (+ (unfold-count ss) 1) (+ n 1) (erase t))
+            (match (bounded-count ss cs (+ n 1) (erase t))
               ((Some c) (Ok (<= c n)))
               ((None) (Ok false)))))))))
 

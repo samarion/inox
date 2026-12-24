@@ -293,8 +293,8 @@ counts the keys of maps. -/
 def sameCount (Q Q' : Program) (t t' : Ty) : Prop :=
   match Q, Q' with
   | .Program _ cs ss _ _ _, .Program _ cs' ss' _ _ _ =>
-    ∀ c, count_upto ss cs (unfold_count ss + 1) c (erase t) =
-      count_upto ss' cs' (unfold_count ss' + 1) c (erase t')
+    ∀ c, bounded_count ss cs c (erase t) =
+      bounded_count ss' cs' c (erase t')
 
 theorem sameCount.symm {Q Q' : Program} {t t' : Ty} (h : sameCount Q Q' t t') :
     sameCount Q' Q t' t := by

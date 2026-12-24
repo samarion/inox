@@ -73,7 +73,9 @@ theorem keyBound_fin (hO : O.Sound) {k : Kind} {u : Ty} (hk : keyTyOf k = some u
     KeyBound O Ps (Dom (Rel O P N R E T0 S k)) t := by
   cases Ps with
   | Program fs cs ss is fe ft =>
-  refine ⟨KeyCount.keyCard u, fun c hc => by rw [et]; exact KeyCount.count_upto_finKey hf hc,
+  refine ⟨KeyCount.keyCard u, fun c hc => by
+      rw [et]; refine bounded_count_all ?_ fun _ => KeyCount.count_upto_finKey hf hc
+      cases u <;> simp only [KeyCount.finKey, Bool.false_eq_true] at hf <;> simp [keyDepth],
     fun L hL hp => KeyCount.length_le_keyCard hf ?_ fun x hx =>
       let ⟨_, h⟩ := hL x hx; rel_keyTyOf hk h hf⟩
   refine List.Pairwise.imp_of_mem (fun {a b} ha _ h e => h ⟨0, ?_⟩) hp
@@ -120,7 +122,7 @@ theorem keyTyOk_maps (hO : O.Sound) (hS : KeysOk S) : KeyMaps O Ps P N R E T0 S 
         rw [← et] at hc
         cases Ps with
         | Program fs cs ss is fe ft =>
-        have := count_upto_countless ss cs (unfold_count ss + 1) 1 (erase t) hc
+        have := bounded_count_none (ss := ss) (cs := cs) (c := 1) fun k => count_upto_countless ss cs k 1 (erase t) hc
         rw [erase_erase] at this
         simp [keysInf, this]
       · exact .inr (keyBound_fin hO hk hf et)

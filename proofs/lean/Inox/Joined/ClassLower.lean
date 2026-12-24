@@ -146,7 +146,7 @@ mutual
 theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → Plain a ∨ Plain b → a = b
   | _, _, _, _, .base _, _ => rfl
   | _, _, _, _, .refine h, hp => tr_plain h hp
-  | _, _, a, b, .perm _ ha hb h, hp => by
+  | _, _, a, b, .perm _ _ ha hb h, hp => by
     rcases hp with hp | hp
     · exact eq_of_canonD_noColl a b _ (noColl_of_plain hp) ha hb h
     · exact (eq_of_canonD_noColl b a _ (noColl_of_plain hp) hb ha h.symm).symm
@@ -232,7 +232,7 @@ theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → 
   | _, _, _, _, .set _ _ | _, _, _, _, .setS .. | _, _, _, _, .bag (hsd := _) _ | _, _, _, _, .map _ _ _
   | _, _, _, _, .mapS .. => by simp [NoColl]
   | _, _, _, _, .refine h => noColl_tr h
-  | _, _, a, b, .perm _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
+  | _, _, a, b, .perm _ _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
   | _, _, _, _, .clo (hsd := _) .. => by simp [NoColl]
 /-- `noColl_tr` position by position. -/
 theorem noColls_trl : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
@@ -345,7 +345,7 @@ theorem both_adt {A : Ask} {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c
   cases h with
   | tr l hl h1 h2 => exact fromTr ⟨l, hl, h1, h2⟩
   | per on h =>
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+    cases hf : perFo P (.ADTType s tps)
     · refine .per on fun W w => ?_
       obtain ⟨-, _, _, _, _, e1, e2, hF', hl⟩ := (perT_adt hf).1 (h W w)
       simp only [Value.ADTV.injEq] at e1 e2
@@ -355,8 +355,8 @@ theorem both_adt {A : Ask} {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c
       cases hF'
       exact hl
     · obtain ⟨⟨ha, hb⟩, h⟩ := (perT_fo_iff hf (fun _ h => by cases h)).1 (h O hm)
-      exact fromTr ⟨none, leafOks_none, .perm hf (tcv_valTy ha) (tcv_valTy hb) h,
-        .perm hf (tcv_valTy hb) (tcv_valTy ha) h.symm⟩
+      exact fromTr ⟨none, leafOks_none, .perm (perFo_fo hf) (perFo_keys hf) (tcv_valTy ha) (tcv_valTy hb) h,
+        .perm (perFo_fo hf) (perFo_keys hf) (tcv_valTy hb) (tcv_valTy ha) h.symm⟩
 
 theorem boths_cons {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
     (h : Boths Ws A P (T :: Ts) (x :: xs) (y :: ys)) : Both Ws A P T x y ∧ Boths Ws A P Ts xs ys := by
@@ -417,7 +417,7 @@ theorem lowerT_cstepN
   | _, _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, _, .setS .., _, _, _, hN
   | _, _, _, _, _, .bag (hsd := _) _, _, _, _, hN
   | _, _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN
-  | _, _, a, b, _, .perm _ ha hb h, _, _, _, hN => by rw [eq_of_canonD_noColl a b _ hN ha hb h]
+  | _, _, a, b, _, .perm _ _ ha hb h, _, _, _, hN => by rw [eq_of_canonD_noColl a b _ hN ha hb h]
 /-- `lowerT_cstepN` position by position. -/
 theorem lowerTs_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
@@ -475,7 +475,7 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
     · obtain ⟨l, h1, -⟩ := h1.trq world_self
       cases h1 with
       | base _ => rfl
-      | perm _ ha hb hc =>
+      | perm _ _ ha hb hc =>
         exact eq_of_canonD_noColl a b _ (by cases a <;> simp_all [valTy, baseV, NoColl]) ha hb hc
     · have hv := tcv_valTy (SelfT.tcv h0)
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at hv

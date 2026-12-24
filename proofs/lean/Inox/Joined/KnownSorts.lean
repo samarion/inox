@@ -36,11 +36,11 @@ types that hold functions, and tuples and functions of these. -/
 def knR (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => knRs cs ss Ts && knR cs ss U
   | .TupleType Ts => knRs cs ss Ts
-  | .ADTType s tps => knTy ss (shSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
+  | .ADTType s tps => knTy cs ss (shSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
       (decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps && knRs cs ss tps)
-  | .MapType K V => knTy ss (shSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
-      (keyTy K && !foTy ss (foSorts cs ss) V && cmpK cs ss V && knR cs ss V)
-  | T => knTy ss (shSorts cs ss) (tcvSorts cs ss) T
+  | .MapType K V => knTy cs ss (shSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
+      (keyTy K && foKeys cs ss (.MapType K V) && !foTy ss (foSorts cs ss) V && cmpK cs ss V && knR cs ss V)
+  | T => knTy cs ss (shSorts cs ss) (tcvSorts cs ss) T
 /-- `knR` of each type. -/
 def knRs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true

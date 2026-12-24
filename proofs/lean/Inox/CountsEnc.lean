@@ -11,14 +11,13 @@ import all Inox.Semantics
 /-!
 # The encoder of bags keeps the counts of the values of types
 
-`keys_cover` counts the values of the type of the keys of two maps (`count_upto`), unfolding the
-sorts of the program one more time than there are sorts without an invariant nor an equality
-(`unfold_count`). The encoder of bags makes a bag a value of its datatype `wbag`, which has an
-equality, so that it is counted as having no count, as bags are; it adds the sort of trees `bag`,
-which has an invariant, and keeps the other sorts, their constructors and the types of their fields
-up to `encTy`. `countsCheck` decides this of the sorts and constructors of two programs, and
-`countsCheck_count` concludes that the input and the encoded program count the values of a type
-and of its encoding alike, at every depth and so at that of `keys_cover` (`countsCheck_keys`).
+`keys_cover` counts the values of the type of the keys of two maps (`bounded_count`). The encoder
+of bags makes a bag a value of its datatype `wbag`, which has an equality, so that it is counted as
+having no count, as bags are; it adds the sort of trees `bag`, whose constructors have fields of
+integers, and keeps the other sorts, their constructors and the types of their fields up to
+`encTy`. `countsCheck` decides this of the sorts and constructors of two programs, and `count_enc`
+concludes that the input and the encoded program count the values of a type and of its encoding
+alike at every depth (`countsCheck_count`, in `Inox.CountsEncBound`, at that of `keys_cover`).
 
 Each sort of either program is one that neither program counts (`noCount`: the program doesn't
 unfold it, as it has an equality or isn't a sort of the program, or one of its constructors has a
@@ -128,8 +127,7 @@ sorts as many times, each of their sorts is of `sortOk`, and the encoded program
 values of the encoder's bags. -/
 def countsCheck (N : Names) (ss : List ADTSort) (cs : List Constructor) (ss' : List ADTSort)
     (cs' : List Constructor) : Bool :=
-  decide (unfold_count ss = unfold_count ss') && noCount ss' cs' N.wbag &&
-    (sort_ids ss ++ sort_ids ss').all (sortOk N ss cs ss' cs')
+  noCount ss' cs' N.wbag && (sort_ids ss ++ sort_ids ss').all (sortOk N ss cs ss' cs')
 
 /-! ## Counts of sorts -/
 
@@ -143,7 +141,7 @@ theorem sortOk_of_not_mem {N : Names} {ss : List ADTSort} {cs : List Constructor
 theorem countsCheck_sortOk {N : Names} {ss : List ADTSort} {cs : List Constructor}
     {ss' : List ADTSort} {cs' : List Constructor} (h : countsCheck N ss cs ss' cs' = true) (s : Id) :
     sortOk N ss cs ss' cs' s = true := by
-  simp only [countsCheck, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+  simp only [countsCheck, Bool.and_eq_true, List.all_eq_true] at h
   by_cases hs : s ∈ sort_ids ss
   · exact h.2 s (List.mem_append_left _ hs)
   by_cases hs' : s ∈ sort_ids ss'
@@ -252,34 +250,8 @@ end
 
 end
 
-/-! ## The counts of `keys_cover` -/
-
-/-- Where `countsCheck` holds, the input and the encoded program count the values of each type and
-of its encoding alike, at the depth of `keys_cover`. -/
-theorem countsCheck_count {N : Names} {ss : List ADTSort} {cs : List Constructor}
-    {ss' : List ADTSort} {cs' : List Constructor} (h : countsCheck N ss cs ss' cs' = true)
-    {t t' : Ty} (ht : erase t' = encTy N (erase t)) (c : Int) :
-    count_upto ss cs (unfold_count ss + 1) c (erase t) =
-      count_upto ss' cs' (unfold_count ss' + 1) c (erase t') := by
-  have hw : noCount ss' cs' N.wbag = true := by
-    simp only [countsCheck, Bool.and_eq_true] at h; exact h.1.2
-  have hu : unfold_count ss = unfold_count ss' := by
-    simp only [countsCheck, Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1.1
-  rw [ht, hu, count_enc (countsCheck_sortOk h) hw]
-
 /-- `countsCheck` of the sorts and constructors of two programs. -/
 def countsCheckP (N : Names) : Program → Program → Bool
   | .Program _ cs ss _ _ _, .Program _ cs' ss' _ _ _ => countsCheck N ss cs ss' cs'
-
-/-- Where `countsCheckP` holds of the input `Ps` and the encoded program `P`, `keys_cover` counts
-the keys of a type in `Ps` as it counts those of a type that encodes it in `P`. -/
-theorem countsCheck_keys {N : Names} {Ps P : Program} (h : countsCheckP N Ps P = true)
-    {t t' : Ty} (ht : erase t' = encTy N (erase t)) :
-    match Ps, P with
-    | .Program _ cs ss _ _ _, .Program _ cs' ss' _ _ _ =>
-      ∀ c, count_upto ss cs (unfold_count ss + 1) c (erase t) =
-        count_upto ss' cs' (unfold_count ss' + 1) c (erase t') := by
-  cases Ps; cases P
-  exact fun c => countsCheck_count h ht c
 
 end Inox.Encoded
