@@ -5360,7 +5360,8 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       | none => match (freeSigs r).find? (·.name == g) with
         -- the function values of the reading with the hints for them, at any graph (`LK.like`)
         | some { params := [(_, .FunctionType As _)], .. } => .fn "" As.length
-        | _ => if (L.decTy R T || L.decDeep R T) && R.guardTys.any (tyEq 100 · T) then L.parKind R T
+        | _ => if isFnTy T && (fnTyGraph (L.cg R) T).isSome then .code ((fnTyGraph (L.cg R) T).getD "")
+          else if (L.decTy R T || L.decDeep R T) && R.guardTys.any (tyEq 100 · T) then L.parKind R T
           else ((ekOf L.τ (L.ds R) T).or ((L.gk R T).or (L.fk R T))).getD (symTyKind L.τ (L.ds R) T)
     pure (g, k, T)
   let L := { L with tys := tys.filter (tysCheck R r L) }
