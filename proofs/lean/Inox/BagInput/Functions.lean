@@ -2,6 +2,7 @@
 import Inox.BagInput.SolutionAt
 import Inox.FnInput
 import Inox.Rules.FRespectsGraph
+import Inox.Sums
 
 /-!
 # Inputs with bags whose quantifiers range over functions
@@ -49,13 +50,15 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- Each function that the input admits at the types that quantifiers range over is equivalent to one that has
 an encoding that type checks, at `sigOf C`: the encoding is that of the value that `admissible`
-picks. -/
+picks. Where the encoder drops the keys of multiplicity 0 from the bags that functions give, the encodings of
+functions that give bags are of `Sums`, under any sound oracle. -/
 def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
   ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f,
     O.has_type R0.program (.Env [] []) f t = true ∨ admitted O R0.program t f = true →
     ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k w f' ∧
-        admissible O Re.program L (encTy C.names t) f' = true
+        admissible O Re.program L (encTy C.names t) f' = true ∧
+          ((sigOf C).drop.isSome → dropTy t = true → ∀ O' : Oracle, O'.Sound → Sums O' Re.program C.names t f')
 
 /-- The elements of the coverage are elements of the signature, where the checks hold. -/
 theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) :

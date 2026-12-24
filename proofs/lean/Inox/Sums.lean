@@ -36,6 +36,12 @@ def bagFreePs : List Param → Bool
   | .Param _ t :: ps => bagFree t && bagFreePs ps
 end
 
+/-- The types of functions whose encodings drop the keys of multiplicity 0 from the bags they give, where the
+encoder has a function that does: those whose results are bags. -/
+def dropTy : Ty → Bool
+  | .FunctionType _ (.BagType _) => true
+  | _ => false
+
 /-- The encodings of the encoded program `P` at a type without refinements whose bags, at the
 positions that `Tidy` looks at, give each of their keys a positive multiplicity. -/
 inductive Sums (O : Oracle) (P : Program) (N : Names) : Ty → Value → Prop
@@ -156,6 +162,24 @@ theorem Sums.tidy {t : Ty} {v : Value} (h : Sums O P N t v) : ∀ T, erase T = t
           simp only [erase, erase_params_append_types, e.2]))
     | RefinementType x u p => exact absurd rfl (hn x u p)
     | _ => simp [erase] at e
+
+/-- **A closure whose body drops the keys of multiplicity 0 from a bag is of `Sums`** at a type of functions that
+give bags, where the program interprets `walk` and `drop` only as `dropInterps` does. -/
+theorem sums_drop_closure (hN : N.Distinct) {walk drop : Id} (hD : DropOnly N walk drop P) {ts : List Ty} {A : Ty}
+    {ps : List Param} {tps : List Ty} {args : List Expr} {env : Env} :
+    Sums O P N (.FunctionType ts (.BagType A)) (.ClosureV ps (.UninterpretedCall drop tps args) env) := by
+  refine .fn fun qa _ vs n r hr => ?_
+  rw [← Inox.Encoded.fapply_with] at hr
+  cases env with
+  | Env tys vars =>
+  rw [fapplyA] at hr
+  split at hr
+  · cases hr
+  split at hr
+  · obtain ⟨tps', t', rfl, hs⟩ := drop_sums hN hD hr
+    exact .bag hs
+  · cases hr
+  · cases hr
 
 end
 

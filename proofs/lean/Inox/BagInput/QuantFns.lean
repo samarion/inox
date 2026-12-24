@@ -184,13 +184,15 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         Rel (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
           (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) k w f' ∧
           admissible (varOracle O C R0 Re Ls) Re.program ((varOracle O C R0 Re Ls).lambdas Re.program)
-            (encTy C.names t) f' = true := by
+            (encTy C.names t) f' = true ∧
+          ((sigOf C).drop.isSome → dropTy t = true → Sums (varOracle O C R0 Re Ls) Re.program C.names t f') := by
     intro t k hg he f hv
     rw [had1] at hv
-    obtain ⟨w, f', q, h1, h2⟩ := hf _ _ hg he f (.inr hv)
+    obtain ⟨w, f', q, h1, h2, h3⟩ := hf _ _ hg he f (.inr hv)
     rw [hro, hrel, hveq] at h1
     exact ⟨w, f', q, h1, by
-      rw [← hae, show (varOracle O C R0 Re Ls).lambdas Re.program = Ls from encOracle_lambdas]; exact h2⟩
+      rw [← hae, show (varOracle O C R0 Re Ls).lambdas Re.program = Ls from encOracle_lambdas]; exact h2,
+      fun hd ht => h3 hd ht _ hO1⟩
   -- the types of functions of the coverage
   have hal := fun {t k} (hft : FnsTy _ _ _ _ _ t k) => fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hcov elems hap hft hp hadm
@@ -305,8 +307,12 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       refine ad.adm f f' ha1 (fun has => ?_) hr hc
       exact hty has (hAA.elim (·.1) fun h => absurd (has.symm.trans h.1) (by simp)) vars f hf1 det
     · rw [ee] at hf ⊢
-      obtain ⟨w, f', q, hr, hc⟩ := hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
-      exact ⟨w, f', q, hr, hc, .free (htd htf)⟩
+      obtain ⟨w, f', q, hr, hc, hs⟩ := hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
+      refine ⟨w, f', q, hr, hc, ?_⟩
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at htf
+      rcases htf with htf | ⟨hd, hdt⟩
+      · exact .free (htd htf)
+      · exact (hs hd hdt).tidy T ee
   have fnT : ∀ Γ ts ts' u ks k, fnDetCheck C (refDetCheck C fuel true) Γ (erase_all ts) (.TupleType ts)
         (.TupleType ts') u ks k = true →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)

@@ -116,7 +116,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
     (fun i v v' h => (hB.noClosure i v v' h).1) (fun a n => .other a n) (hQ gt hgt)
     (ha gt w _ _ hm (by rw [he]) hgt hck) hck
-  refine ⟨w, w', hew, hk ▸ hrw, ?_⟩
+  refine ⟨w, w', hew, hk ▸ hrw, ?_, fun hd => by simp [sigOf, CSig.sig] at hd⟩
   have := admissible_of_encChk (by rw [he]; exact hdt) hq
   simpa only [he] using this
 

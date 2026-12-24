@@ -540,11 +540,13 @@ def argsCheck (C : Coverage) (Te : Types) (args : List (Id × Kind) → Ty → T
 /-- Whether quantifiers may range over the functions of a type of the parameters `As`, without refinements, and the
 result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
 type of functions that quantifiers may range over, the arguments are as `argsCheck` says, and every encoding is tidy at
-`u` (`tidyFree`). -/
+`u`: `u` has no bags of refined elements (`tidyFree`), or it is a bag and the encoder drops the keys of multiplicity 0
+from the bags that functions give (`dropTy`). -/
 def fnDetCheck (C : Coverage) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (Γ : List (Id × Kind)) (As : List Ty)
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)
-      (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks && tidyFree u
+      (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks &&
+    (tidyFree u || C.sig.sig.drop.isSome && dropTy (.FunctionType As (erase u)))
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
 refine a type that has no functions. -/
@@ -689,7 +691,7 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
     exact varOracle_adm hO hTW hR hTWF hok hne hg ee ha1 hf1 hr hc
   · rw [er] at hf1 ee ⊢
     rw [had1] at hf1
-    obtain ⟨w, f', q, h1, h2⟩ := hf _ _ hg ee f (.inr hf1)
+    obtain ⟨w, f', q, h1, h2, -⟩ := hf _ _ hg ee f (.inr hf1)
     rw [hro, hrel, hveq] at h1
     exact ⟨w, f', q, h1, by rw [← ha, hl]; exact h2⟩
 
@@ -717,7 +719,7 @@ theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   obtain ⟨-, -, -, -, hki⟩ := sigOfCheck_sound hc
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
   have ex := (exactFns_or C).resolve_left hx
-  have := C.admits hok hO hTW hR hne hB.erased (fun t k hm he f h => hf t k hm he f (.inl h))
+  have := C.admits hok hO hTW hR hne hB.erased (fun t k hm he f h => let ⟨w, f', q, h1, h2, _⟩ := hf t k hm he f (.inl h); ⟨w, f', q, h1, h2⟩)
     (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
       simp only [stage]
       rw [κOf_lt (hki _ _ _ hm)]
