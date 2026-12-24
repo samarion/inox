@@ -228,16 +228,16 @@ variables in scope have values that relate; those below a size `m`, where this h
 theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Keeps O Ps plainS)
     (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
       admitted O Ps t (.ClosureV ps b e) = true)
-    {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
+    {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
     {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} {m0 : Option Nat}
     (henc : ∀ a d Γ T T' k, RefTy N pos pred fn pi bag srt inst a d Γ T T' k → ∀ m, (d = true → m = none) →
       (d = false → m = m0) → RefEncAt O Ps P N R E T0 S m a Γ T T' k)
-    (hpos : ∀ t k, pos t k → erase t = t ∧ EncAlike O Ps P N R E T0 S t k ∧
-      ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) t r = true →
-        O.has_type P (.Env [] []) r' (encTy N t) = true → O.has_type Ps (.Env [] []) r t = true)
-    (hposD : ∀ t k, pos t k → (S.asms = false → TypeDet O Ps t) ∧ plainS t ∧ plain (encTy N t))
+    (hpos : ∀ a t k, pos a t k → erase t = t ∧ ArgAlike O Ps P N R E T0 S t k ∧
+      (a = false → ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) t r = true →
+        O.has_type P (.Env [] []) r' (encTy N t) = true → O.has_type Ps (.Env [] []) r t = true))
+    (hposD : ∀ a t k, pos a t k → (S.asms = false → TypeDet O Ps t) ∧ plainS t ∧ plain (encTy N t))
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.WFC (.holds Ps (.Env [] (.Binding x v :: vars)) p) ∧
         O.WFC (.holds P (.Env [] (.Binding x v' :: vars')) p') ∧
@@ -259,26 +259,26 @@ theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
     (hinst : ∀ a d s args args' k, inst a d s args args' k → ∀ Γ m, (d = true → m = none) →
       (d = false → m = m0) → RefDetAt O Ps P N R E T0 S m a Γ (.ADTType s args) (.ADTType s args') k)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
-    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a d : Bool} {Γ : List (Id × Kind)}
+    (hfld : ∀ a t k, fld t k → ClosedTy O t ∧ pos a t k) {a d : Bool} {Γ : List (Id × Kind)}
     {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ T T' k) : ∀ m, (d = true → m = none) →
       (d = false → m = m0) → RefDetAt O Ps P N R E T0 S m a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
-  have base : ∀ (a : Bool) (Γ : List (Id × Kind)) (t : Ty) (k : Kind), pos t k →
+  have base : ∀ (a : Bool) (Γ : List (Id × Kind)) (t : Ty) (k : Kind), pos a t k →
       RefDet O Ps P N R E T0 S a Γ t (encTy N t) k := by
     intro a Γ t k h
-    obtain ⟨hd, hpS, hp⟩ := hposD t k h
-    obtain ⟨e, h, hb⟩ := hpos t k h
+    obtain ⟨hd, hpS, hp⟩ := hposD a t k h
+    obtain ⟨e, h, hb⟩ := hpos a t k h
     refine .of (fun vars vars' v' _ => (h vars vars').wf v') (fun hA vars _ v _ => wfc_vars hO hT e Ps [] vars v (hd hA v))
-      (fun _ vars vars' v v' _ hr hc hv => ?_) (fun vars vars' v' _ hv => ?_)
+      (fun ha vars vars' v v' _ hr hc hv => ?_) (fun vars vars' v' _ hv => ?_)
       (fun vars v hv => by rw [e]; exact hKS.typed t e hpS vars v hv)
       fun vars' v' hv => by rw [e]; exact hK.typed _ (by rw [erase_enc, e]) hp vars' v' hv
     · rw [has_type_vars hO hT e Ps vars []]
       rw [has_type_vars hO hT (by rw [erase_enc, e]) P vars' []] at hv
       rw [e] at hc
-      exact hb v v' hr hc hv
+      exact hb ha v v' hr hc hv
     · obtain ⟨v, t1, hr⟩ := (h vars vars').back v' hv
-      exact ⟨v, hr.1, t1⟩
+      exact ⟨v, hr.1.1, t1⟩
   induction h with
   | base h => exact fun m _ _ => (base _ _ _ _ h).below m
   | @refine a d Γ t t' k x p p' hr0 hp ih =>
@@ -412,9 +412,9 @@ theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
     refine fun m _ _ => RefDet.below (sort_refDet hB.toBaseCore hFB hD (fun t k h => ?_) hs hl hl' hk hn
       (fun j A A' k h1 h2 h3 => (henc _ _ _ _ _ _ (ha j A A' k h1 h2 h3) none (fun _ => rfl) (fun h => by cases h)).erased)
       (fun j A A' k h1 h2 h3 => ih j A A' k h1 h2 h3 none (fun _ => rfl) (fun h => by cases h)) _) m
-    have := base a [] t k (hfld t k h).2
+    have := base a [] t k (hfld a t k h).2
     rw [(hFB t k h).2.2.2.2.1] at this
-    exact ⟨(hfld t k h).1, this⟩
+    exact ⟨(hfld a t k h).1, this⟩
 
 end
 

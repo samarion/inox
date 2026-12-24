@@ -37,12 +37,27 @@ structure EncPos (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
 theorem EncAlike.pos {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) : EncPos O Ps P N R E T0 S t k :=
   ⟨fun vars vars' => (h vars vars').pair, fun vars => (h vars []).fwd⟩
 
+/-- Whether a type is one of functions, dependent or not. -/
+def IsFn : Ty → Prop
+  | .FunctionType _ _ | .PiType _ _ => True
+  | _ => False
+
+/-- What the functions that encodings encode are, at the type `t` without refinements: of it, where bodies may assume
+propositions, and otherwise maybe only of a type of functions that refines it. -/
+structure FnFits (O : Oracle) (Ps : Program) (S : Sig) (t : Ty) (f : Value) : Prop where
+  typed : S.asms = true → O.has_type Ps (.Env [] []) f t = true
+  results : ∃ vars T, IsFn T ∧ erase T = t ∧ O.has_type Ps (.Env [] vars) f T = true
+
+/-- The functions of a type are as `FnFits` says. -/
+theorem FnFits.of_typed {O : Oracle} {Ps : Program} {S : Sig} {ts : List Ty} {u : Ty} {f : Value} (he : erase (.FunctionType ts u) = .FunctionType ts u)
+    (h : O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true) : FnFits O Ps S (.FunctionType ts u) f :=
+  ⟨fun _ => h, [], .FunctionType ts u, trivial, he, h⟩
+
 /-- What the encodings of the functions of the input take of the encoded program: it admits those of functions
-admitted at the type `t`, and of the type where bodies may assume propositions, that type check at the encoded type, and each function that the input admits at the type `t` has
-one. -/
+of the type `t` that type check at the encoded type, and each function that the input admits at the type `t` has one. -/
 structure AdmitsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop where
-  adm : ∀ f f', admitted O Ps t f = true → (S.asms = true → O.has_type Ps (.Env [] []) f t = true) →
+  adm : ∀ f f', admitted O Ps t f = true → FnFits O Ps S t f →
     RelE O P N R E T0 S k f f' → admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
   fwd : ∀ f, admitted O Ps t f = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
@@ -77,7 +92,7 @@ theorem _root_.Inox.FnTyping.ApplyAlike.needs (hO : O.Sound) (hT : O.Answered)
     obtain ⟨m, r, e, h1⟩ := h.back vs vs' hv.1 qa hqa n r' e'
     exact ⟨m, r, e, h1, needs_result hT hO hT.hopeful_consistentC e hv.2⟩
 
-/-- A function that relates to one of a type whose arguments correspond (`EncAlike`) is of the encoded type,
+/-- A function that relates to one of a type whose arguments correspond (`ArgAlike`) is of the encoded type,
 where this holds of the values of the function. `Z` are the questions that the typing of the function
 needs, for inductions on these (`needs_induct`). -/
 theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
@@ -87,7 +102,7 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
         (Rel O P N R E T0 S k) f f')
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (heu : erase u = u) (hts : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (heu : erase u = u) (hts : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hcg : CongrFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
     (hadm : AdmitsFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
     {Z : Question → Prop} (hZ : NeedsClosed O Z) {vars vars' : List Binding}
@@ -118,9 +133,9 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     refine ⟨fun vs' => tup _ _ _ _ (h.wf _), fun vs' hv => ?_⟩
     rw [← tupA _ _ _ _ (h.wf _)] at hv
     obtain ⟨v, hv, hr⟩ := h.back _ hv
-    obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
+    obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.1.choose_spec.1 rfl
     rw [tupA _ _ _ _ (hT.wf (q := .has_type ..) hv)] at hv
-    exact ⟨vs, hv, hr, hv⟩
+    exact ⟨vs, hv, hr.1, hv⟩
   have res : FnTyping.PairAlike O Ps P (fun v v' => RelA O P N R E T0 S u k v v' ∧
       Needs O (.function_has_type Ps (.Env [] vars) f ts u) (.has_type Ps (.Env [] vars) v u))
       (.Env [] vars) (.Env [] vars') u (encTy N u) :=
@@ -150,7 +165,7 @@ theorem fn_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   rw [has_type_vars hO hT hef Ps vars []] at hf
   have ha0 := FnTyping.typed_admitted hO hT hf
   rw [env_types, Inox.Bridge.resolve_empty hO] at ha0
-  exact hadm.adm f f' ha0 (fun _ => hf) hr.1 hr.2
+  exact hadm.adm f f' ha0 (.of_typed hef hf) hr.1 hr.2
 
 /-- A function of a type is one that the program admits, of parameters of the types, and congruent. -/
 theorem fn_parts (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars : List Binding} {f : Value} {ts : List Ty}
@@ -169,7 +184,7 @@ theorem fn_parts (hO : O.Sound) (hT : O.Answered) {Q : Program} {vars : List Bin
     simpa only [Inox.Bridge.resolve_all_empty hO] using e
   | _ => simp at h
 
-/-- The functions of a type whose arguments correspond (`EncAlike`) and whose results have encodings
+/-- The functions of a type whose arguments correspond (`ArgAlike`) and whose results have encodings
 have encodings. -/
 theorem fn_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
     {plain : Ty → Prop} (hK : Keeps O P plain) (hs : FnTyping.SameFns Ps P)
@@ -178,7 +193,7 @@ theorem fn_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Res
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
         (Rel O P N R E T0 S k) f f')
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (heu : erase u = u) (hts : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (heu : erase u = u) (hts : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hu : EncPos O Ps P N R E T0 S u k)
     (hcg : CongrFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
     (hadm : AdmitsFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k)) :
@@ -247,6 +262,13 @@ theorem EncPos.below (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncPos O Ps P N
   rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
   have hw : O.has_type Ps (.Env [] []) w t = true := by rw [← has_type_ev hTP q]; exact hv
   exact ⟨w, v', q, h.pair [] [] w v' ⟨hr.toE, hc⟩ hw, hr⟩
+
+/-- The values of the type of an argument of functions have encodings of the encoded type. -/
+theorem ArgAlike.below (hT : O.Answered) {t : Ty} {k : Kind} (h : ArgAlike O Ps P N R E T0 S t k) (n : Nat) :
+    FwdBelow O Ps P N R E T0 S t (encTy N t) k n := by
+  intro v _ hv
+  obtain ⟨w, _, q, ⟨⟨v', hr, hE⟩, -⟩, ht⟩ := (h [] []).fwd v hv
+  exact ⟨w, v', q, by rw [has_type_ev hT hE]; exact ht, hr⟩
 
 /-- A type has encodings where its values have them below each size, and what relates to its values and is
 admitted is typed. -/
@@ -327,12 +349,12 @@ the values of types of `FnsTy` are of `F`. The encoded program may admit more fu
 those of the input at the types `G`, and no more than these at the types `X`: the functions that a function
 takes are to have counterparts in the input. -/
 inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (F : Kind → Prop)
-    (X : Ty → Kind → Prop) (Y : Id → List Ty → Kind → Prop) (G : Ty → Kind → Prop)
+    (X : Ty → Kind → Prop) (Y : Bool → Id → List Ty → Kind → Prop) (G : Ty → Kind → Prop)
     (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
   | base {t : Ty} {k : Kind} (h : FnsTy S N Te ok X Y t k) (hF : F k) : PosTy S N Te ok F X Y G D t k
   | sort {s : Id} {args : List Ty} {k : Kind} (h : D s args k) : PosTy S N Te ok F X Y G D (.ADTType s args) k
   | fn {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hg : G (.FunctionType ts u) (.fn ks k))
-      (hts : FnsTy S N Te ok X Y (.TupleType ts) (.tuple ks)) (hF : F (.tuple ks))
+      (hts : FnsTyAt S N Te ok X Y false (.TupleType ts) (.tuple ks)) (hF : F (.tuple ks))
       (hu : PosTy S N Te ok F X Y G D u k) : PosTy S N Te ok F X Y G D (.FunctionType ts u) (.fn ks k)
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : PosTy S N Te ok F X Y G D t k)
       (hr : PosTy S N Te ok F X Y G D (.TupleType ts) (.tuple ks)) :
@@ -344,7 +366,7 @@ inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Pr
       PosTy S N Te ok F X Y G D (.MapType t u) (.map kk kv)
 
 theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind → Prop} {X G G' : Ty → Kind → Prop}
-    {Y : Id → List Ty → Kind → Prop}
+    {Y : Bool → Id → List Ty → Kind → Prop}
     {D D' : Id → List Ty → Kind → Prop} (hF : ∀ {k}, F k → F' k) (hG : ∀ {t k}, G t k → G' t k)
     (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
     PosTy S N Te ok F' X Y G' D' t k := by
@@ -367,26 +389,25 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-      ValChecks O P gt (encTy N (T0 i)) v' →
-      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {Y D : Id → List Ty → Kind → Prop}
-    (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+        (Rel O P N R E T0 S k) f f') {Y : Bool → Id → List Ty → Kind → Prop}
+    {D : Id → List Ty → Kind → Prop}
+    (hY : SortsAlike O Ps P N R E T0 S Y)
     {t : Ty} {k : Kind}
-    (h : PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k)
-    (hp : ∀ t k, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (fun _ => True) X Y G D t k →
+    (h : PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
+    (hp : ∀ t k, PosTy S N Te (PartsC O Ps P N R T0 S Te) (fun _ => True) X Y G D t k →
       erase t = t → plain (encTy N (O.resolve tys t)))
-    (hX : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y
+    (hpA : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) X Y false t k → erase t = t →
+      plain (encTy N (O.resolve tys t)))
+    (hX : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) X Y
         (.FunctionType ts u) (.fn ks k) → X (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
       Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
     (hadm : ∀ ts u ks k,
-      PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D
+      PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D
         (.FunctionType ts u) (.fn ks k) →
       G (.FunctionType ts u) (.fn ks k) →
       erase (O.resolve tys (.FunctionType ts u)) = O.resolve tys (.FunctionType ts u) →
@@ -399,18 +420,19 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
         SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
   have hO := hB.sound
   have hTP := hB.typing
-  -- the types of `FnsTy` correspond in both directions
-  have base : ∀ {t : Ty} {k : Kind}, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y t k →
-      erase t = t → argFo A k = true →
+  -- the types of `FnsTyAt` correspond in both directions
+  have base : ∀ {b : Bool} {t : Ty} {k : Kind},
+      FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) X Y b t k → erase t = t → argFo A k = true →
       erase (O.resolve tys t) = O.resolve tys t ∧
-        EncAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
-          SameTy O Ps P N R E T0 S (O.resolve tys t) k := fun h ht hkf =>
-    fnTy_alike hB hR hK hSo hF htot hFt (hA.mono fun _ _ h => .inl h) hfo hq hpk hC hs hT he ha hY h
-      (fun t k h' ht => hp t k (.base h' trivial) ht) hX ht hkf
+        (b = true → EncAlike O Ps P N R E T0 S (O.resolve tys t) k) ∧
+          ArgAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
+            SameTy O Ps P N R E T0 S (O.resolve tys t) k := fun h ht hkf =>
+    fnTyAt_alike hB hR hK hSo hF htot hFt (hA.mono fun _ _ h => .inl h) hfo hq hpk hC hs hT ha hY h
+      hpA hX ht hkf
   induction h with
   | base h hkf =>
-    obtain ⟨h1, h2, h3⟩ := base h ht hkf
-    exact ⟨h1, h2.pos, h3⟩
+    obtain ⟨h1, h2, -, h3⟩ := base h ht hkf
+    exact ⟨h1, (h2 rfl).pos, h3⟩
   | sort h =>
     obtain ⟨h1, h2⟩ := hD _ _ _ h
     rw [h1]
@@ -426,9 +448,9 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
         .FunctionType (O.resolve_all tys ts) (O.resolve tys u) := by simp only [erase, ht1.1, hu1.1]
     have ad := ad e
     exact ⟨e,
-      fn_enc_pos hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2.1 hu1.2.1
-        (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.1 ht1.2.2 hu1.2.2) ad,
-      fn_sameTy hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.1 hu1.2.2⟩
+      fn_enc_pos hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2.2.1 hu1.2.1
+        (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.2.1 ht1.2.2.2 hu1.2.2) ad,
+      fn_sameTy hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.2.1 hu1.2.2⟩
   | @tupleCons t ts k ks hk hr ih ihr =>
     have pl := hp _ _ ((PosTy.tupleCons hk hr).mono (fun _ => trivial) id id) ht
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht

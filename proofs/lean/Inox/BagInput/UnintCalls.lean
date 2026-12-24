@@ -35,10 +35,10 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 variable {C : Coverage} {R0 : InputRead}
 
 /-- The elements of the bags of types of `okTy` are of these types. -/
-theorem elemTys_bagOf : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
+theorem elemTys_bagOf (hel : elemsOk C.plain = true) : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
     ElemTys (teOf C) (tps.map (bagOf C)) tps
   | [], _ => .nil
-  | t :: _, h => .cons (h t (.head _)) (elemTys_bagOf fun t' ht' => h t' (.tail _ ht'))
+  | t :: _, h => .cons (teOf_eq hel (h t (.head _))) (elemTys_bagOf hel fun t' ht' => h t' (.tail _ ht'))
 
 /-- **The calls of the uninterpreted functions of the instances of the input are in `sigOf C`**: at no
 elements for a function without type parameters, and at the elements of the type arguments for a function
@@ -74,13 +74,17 @@ theorem ucall_at (hel : elemsOk C.plain = true) (hU : UnintDeclGen C R0) {gt : L
     rw [List.map_map]
     conv => rhs; rw [← List.map_id tps]
     exact List.map_congr_left fun t ht => hel' t ht
-  have hoa : okArgs C ((tps.map (bagOf C)).map (elemsAt C)) = true := by
-    rw [hmap]; exact List.all_eq_true.2 hok
+  have hoa : ((tps.map (bagOf C)).map (elemsAt C)).all (noBag C.names) = true := by
+    rw [hmap]
+    exact List.all_eq_true.2 fun t ht => by
+      have := hok t ht
+      simp only [okTy, Bool.and_eq_true] at this
+      exact this.1.1.1
   have hlis : (tps.map (bagOf C)).length = xs.length := by
     rw [List.length_map, ← hus, length_erase_all, hlen]
   have hsub : instSub C xs ((tps.map (bagOf C)).map (elemsAt C)) = instSub C xs itps := by
     rw [hmap, ← hus, instSub_erase]
-  refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel', sigOf_total_unint_of hP hxs hpo hlis hoa htot⟩
+  refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel hel', sigOf_total_unint_of hP hxs hpo hlis hoa htot⟩
   rw [sigOf_unint_gen_of hP hxs hpo hlis hoa, hsub]
   have h1 : kindsOf (K_of C) ts = (kindsOf (K_of C) Ts).map (instSub C xs itps).kind := by
     rw [← kindsOf_erase, e1, kindsOf_erase, kindsOf_subst hel _ _ _ (bagsInL_sound hel _ _ hb1)]

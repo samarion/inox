@@ -595,7 +595,7 @@ theorem callAt {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind} {es es' : Li
   rw [hcl] at hEnc
   have hT : TysAt O N S.quant Tf T0 (bind_types tparams tps (env_types env))
       (bind_types tparams (encTys N tps) (env_types env')) :=
-    .exact C.base.sound C.base.erased (hTf _) (hE.1.2.2.1.bind tparams hnb)
+    .ofAnd C.base.sound (hTf _) (hE.1.2.2.1.bind tparams hnb)
   have sa := C.args ha iha hE hfn
   simp only [fevalA] at hst
   split at hst
@@ -692,7 +692,7 @@ theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List 
         rw [hb] at hst
         obtain ⟨bs', hbs', hl'⟩ := rel_bind hR hb
         obtain ⟨m, -, hm⟩ := C.below (fuel - 1).toNat (by omega) hEnc (Env.Env [] bs)
-          (Env.Env [] bs') ⟨.exact C.base.sound C.base.erased hTu (TysRel.nil N), fun x k hx => hl' x k hx⟩
+          (Env.Env [] bs') ⟨.of C.base.sound hTu.1 hTu.2 (TysRel.nil N), fun x k hx => hl' x k hx⟩
           (fuel - 1) (Int.self_le_toNat _) hst
         exact .of (max m1 (max (m + 1) 1)) fun f' hf' => by
           rw [uninterp_eq hIP hrP]

@@ -210,10 +210,7 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
       split at hu
       · next hcond =>
         simp only [Bool.and_eq_true] at hcond
-        refine noBags_of_forall fun t ht => ?_
-        have := List.all_eq_true.1 hcond.1.1.2 t ht
-        simp only [okTy, Bool.and_eq_true] at this
-        exact this.1.1.1
+        exact noBags_of_forall fun t ht => List.all_eq_true.1 hcond.1.1.2 t ht
       · cases hu
   have hlen' : xs.length = us.length := by rw [hus, List.length_map, hlen]
   have hk : genKeep C R0 f us = true := by
@@ -267,9 +264,9 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
         exact ⟨_, _, hPG'.trans hlj⟩
     · rw [hflat]
       exact he.mono_cl fun _ => rfl
-    · intro O hO i T' h
-      rw [Inox.Bridge.resolve_empty hO T']
-      exact h.symm
+    · intro O hO
+      exact ⟨fun i T' h => by rw [Inox.Bridge.resolve_empty hO T']; exact h.1,
+        fun i T' h hq => by rw [Inox.Bridge.resolve_empty hO T']; exact h.2 hq⟩
   · refine .inr ⟨hl, ?_⟩
     cases P with
     | Program _ _ _ pis _ _ =>

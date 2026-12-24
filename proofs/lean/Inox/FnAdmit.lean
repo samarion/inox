@@ -5,6 +5,8 @@ public import Inox.ConstFns
 public import Inox.EquivTrans
 public import Inox.RelOracle
 public import Inox.AnswersAt
+public import Inox.FnVars
+public import Inox.Joined.HeldTypes
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -36,18 +38,20 @@ section
 variable (O : Oracle) (Ps P : Program) (N : Names)
   (R : Nat → Value → Value → Prop) (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (G : List (Ty × Kind)) (L : List LambdaEntry)
 
-/-- The value encodes a function that the input admits at a type of `G`, which the encoder makes `t` of. The function
-may be of a type that refines that type only, unless bodies may assume propositions: then it is of the type of
-`G`. -/
+/-- The value encodes a function that the input admits at a type of `G`, which the encoder makes `t` of, and that is as
+`FnFits` says. -/
 def EncodesFn (t : Ty) (f' : Value) : Prop :=
   ∃ T k f, (T, k) ∈ G ∧ t = encTy N T ∧ admitted O Ps T f = true ∧
-    (S.asms = true → O.has_type Ps (.Env [] []) f T = true) ∧ RelE O P N R E T0 S k f f'
+    FnFits O Ps S T f ∧ RelE O P N R E T0 S k f f'
 
 open Classical in
 /-- The closures that `encOracle` admits: those of `EncodesFn` in the encoded program at what the encoder
-makes of a type of `G`, and those of the oracle `O` elsewhere. -/
+makes of a type of `G`, none at the other types whose values may hold functions of these, and those of the oracle
+`O` elsewhere. Applying a function that it admits thus gives only functions that it admits. -/
 noncomputable def encAdmits (Q : Program) (t : Ty) (f' : Value) : Bool :=
-  if Q = P ∧ ∃ T k, (T, k) ∈ G ∧ t = encTy N T then decide (EncodesFn O Ps P N R E T0 S G t f') else O.admits Q t f'
+  if Q = P ∧ ∃ T k, (T, k) ∈ G ∧ t = encTy N T then decide (EncodesFn O Ps P N R E T0 S G t f')
+  else if Q = P ∧ ∃ ts u k, (.FunctionType ts u, k) ∈ G ∧
+    Inox.Joined.Held P (encTy N (.FunctionType ts u)) t then false else O.admits Q t f'
 
 open Classical in
 /-- The oracle of the encoded program of the lambdas `L`, which answers the questions about the input as
@@ -69,6 +73,8 @@ theorem encAdmits_closed (hR : O.Respects) : EquivClosed (encAdmits O Ps P N R E
       exact ⟨T, k, f, hm, ht, ha, hf, g, hr, Inox.Equivalent.eqv_trans hE h⟩
     · rintro ⟨T, k, f, hm, ht, ha, hf, g, hr, hE⟩
       exact ⟨T, k, f, hm, ht, ha, hf, g, hr, Inox.Equivalent.eqv_trans hE (Inox.Equivalent.eqv_symm h)⟩
+  split
+  · rfl
   · have := hR.admits Q t v w
     simp only [respects_admits, h, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
     exact this
@@ -114,6 +120,14 @@ theorem encOracle_has_type (env : Env) (v : Value) (t : Ty) :
     (encOracle O Ps P N R E T0 S G L).has_type Ps env v t = O.has_type Ps env v t :=
   splice_answer_of (q := .has_type Ps env v t) rfl
 
+theorem encOracle_fits {t : Ty} {f : Value} :
+    FnFits (encOracle O Ps P N R E T0 S G L) Ps S t f ↔ FnFits O Ps S t f := by
+  constructor
+  · exact fun ⟨h1, vars, T, h2, h3, h4⟩ => ⟨fun a => by rw [← encOracle_has_type]; exact h1 a, vars, T, h2, h3, by
+      rw [← encOracle_has_type]; exact h4⟩
+  · exact fun ⟨h1, vars, T, h2, h3, h4⟩ => ⟨fun a => by rw [encOracle_has_type]; exact h1 a, vars, T, h2, h3, by
+      rw [encOracle_has_type]; exact h4⟩
+
 set_option smartUnfolding false in
 theorem admissible_rest {a : Program → Ty → Value → Bool} {l : Program → List LambdaEntry}
     {qa : Question → Bool} : admissible ((O.withAdmits a l).withAnswers qa) = admissible O := by
@@ -143,20 +157,19 @@ theorem encOracle_admitted_Ps (hO : O.Sound) (hT : O.Answered) (hR : O.Respects)
   have hl : (encOracle O Ps P N R E T0 S G L).lambdas Ps = O.lambdas Ps := by
     simp [encOracle, Oracle.splice, Oracle.withAnswers, hne]
   have ha : (encOracle O Ps P N R E T0 S G L).admits Ps (erase t) v = O.admits Ps (erase t) v := by
-    rw [encOracle_admits_eq, encAdmits, ite_eq_right (fun h => hne h.1)]
+    rw [encOracle_admits_eq, encAdmits, ite_eq_right (fun h => hne h.1), ite_eq_right (fun h => hne h.1)]
   unfold admitted
   rw [hl, ← admissible_oracle hO.toSoundRest hO1.toSoundRest, ha]
 
 /-- What the oracle of the encoded program admits at the encoding of the type of functions `t`: the encodings of the
-functions that the input admits at `t`, of those of the type where bodies may assume propositions, up to
-equivalence, and no others. Each function of the type has an encoding that type checks. -/
+functions that the input admits at `t` and that are as `FnFits` says, up to equivalence, and no others. Each function of the type has an encoding that type checks. -/
 structure AdmitsEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind) : Prop where
-  adm : ∀ f f', admitted O Ps t f = true → (S.asms = true → O.has_type Ps (.Env [] []) f t = true) →
+  adm : ∀ f f', admitted O Ps t f = true → FnFits O Ps S t f →
     RelE O P N R E T0 S k f f' → admissible O P (O.lambdas P) (encTy N t) f' = true →
       admitted O P (encTy N t) f' = true
   enc : ∀ f', admitted O P (encTy N t) f' = true → ∃ f, admitted O Ps t f = true ∧
-    (S.asms = true → O.has_type Ps (.Env [] []) f t = true) ∧ RelE O P N R E T0 S k f f'
+    FnFits O Ps S t f ∧ RelE O P N R E T0 S k f f'
   fwd : ∀ f, O.has_type Ps (.Env [] []) f t = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
 
@@ -181,6 +194,8 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
     (S := S) (G := G) (L := L) hO
   have hty1 := encOracle_has_type (P := P) (N := N) (R := R) (E := E) (T0 := T0)
     (S := S) (G := G) (L := L) (O := O) (Ps := Ps)
+  have hfit : ∀ f, FnFits O Ps S (.FunctionType ts u) f ↔
+      FnFits (encOracle O Ps P N R E T0 S G L) Ps S (.FunctionType ts u) f := fun f => encOracle_fits.symm
   have ha := admissible_oracle hO.toSoundRest hO1.toSoundRest
   have hrel := rel_oracle hs (P := P) (N := N) (R := R) (E := E) (T0 := T0) (S := S)
   have hadm : (encOracle O Ps P N R E T0 S G L).admits = encAdmits O Ps P N R E T0 S G := rfl
@@ -198,7 +213,7 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
     obtain ⟨ps, b, e, rfl⟩ := relE_closure hO1 hr
     unfold admitted
     simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, adm]
-    refine .inr ⟨_, _, f, hm, by rw [erase_enc, he], by rw [← haP]; exact ha1, fun h => by rw [← hty1]; exact hf h, ?_⟩
+    refine .inr ⟨_, _, f, hm, by rw [erase_enc, he], by rw [← haP]; exact ha1, (hfit f).2 hf, ?_⟩
     unfold RelE at hr ⊢
     rw [hrel]; exact hr
   · intro f' h
@@ -210,11 +225,11 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
       · obtain ⟨f, h1, h2⟩ := const_back hO1 hT1 he hty (fun b w k' h h' => hrel ▸ hk b w k' h h') h hc
         have := FnTyping.typed_admitted hO1 hT1 h1
         rw [env_types, Inox.Bridge.resolve_empty hO1] at this
-        exact ⟨f, this, fun _ => h1, h2.toE⟩
+        exact ⟨f, this, .of_typed he h1, h2.toE⟩
       · rw [erase_enc, he] at ht
         cases encTy_inj (hn _ _ hm) (hn _ _ hm') ht
         cases hG _ _ _ hm hm'
-        exact ⟨f, by rw [haP]; exact ha1, fun h => by rw [hty1]; exact hf h, by unfold RelE; rw [← hrel]; exact hr⟩
+        exact ⟨f, by rw [haP]; exact ha1, (hfit f).1 hf, by unfold RelE; rw [← hrel]; exact hr⟩
     · simp at h
   · intro f hf
     rw [hty1] at hf

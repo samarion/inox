@@ -82,7 +82,7 @@ def inOkS (C : Coverage) : List Id := C.sig.sorts.map (·.1)
 /-- The instances of sorts of the datatypes of `argSorts`, and those that these and the types of the
 elements of the coverage unfold to in the program. -/
 def inAds (C : Coverage) (P : Program) : List (Id × List Ty) :=
-  adsFor (pSs P) (pCs P) (inOkS C) [] [] (fun _ => true) ((argSorts C).map fun a => (a.1, a.2.1))
+  adsFor (pSs P) (pCs P) (inOkS C) [] [] (fun _ => true) ((argSorts C).map fun a => (a.2.1, a.2.2.1))
     (C.elems.map fun p => erase p.2)
 
 /-- Whether the types of the coverage are of `tyOkS`, closed under the unfolding of the semantics in
@@ -184,17 +184,17 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
     simp only [tyOkS, tysOkS, Bool.and_eq_true] at this ⊢
     exact ⟨ih1 he.1, this⟩
 
-/-- **The types of `FnsTy` at the coverage are of `tyOkS`**, where its datatypes are of
+/-- **The types of `FnsTyAt` at the coverage are of `tyOkS`**, where its datatypes are of
 `argSorts`. -/
-theorem tyOkS_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (s, args, k) ∈ argSorts C) {t : Ty} {k : Kind}
-    (hf : FnsTy (sigOf C) C.names (TeOf C.elems) ok Gf D t k) (he : erase t = t) :
+theorem tyOkS_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : ∀ b s args k, D b s args k → (b, s, args, k) ∈ argSorts C) {b : Bool}
+    {t : Ty} {k : Kind} (hf : FnsTyAt (sigOf C) C.names (TeOf C.elems) ok Gf D b t k) (he : erase t = t) :
     tyOkS (pSs R0.program) (progEqS R0.program) (inOkS C) [] [] (fun _ => true) (inAds C R0.program) t = true := by
   induction hf with
   | base ha _ => exact tyOkS_argTy hprim h ha he
-  | @sort s args k hs =>
+  | @sort _ _ s args k hs _ =>
     simp only [tyOkS, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
-    exact .inl ⟨(s, args), mem_adsFor (List.mem_map.2 ⟨_, hD _ _ _ hs, rfl⟩), rfl, tysBeq_refl _⟩
+    exact .inl ⟨(s, args), mem_adsFor (List.mem_map.2 ⟨_, hD _ _ _ _ hs, rfl⟩), rfl, tysBeq_refl _⟩
   | fn => rfl
   | tupleCons _ _ ih1 ih2 =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
@@ -225,6 +225,6 @@ theorem inKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : L
     InKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t =>
       tyOkS (pSs R0.program) (progEqS R0.program) (inOkS C) [] [] (fun _ => true) (inAds C R0.program) t = true ∧ erase t = t) :=
   ⟨keeps_varOracle_in_cl hO hTA hR hne hLL hGw hcl hIP (tyClosed_in h hG),
-    fun _ _ hf he => ⟨tyOkS_fnsTy hprim h (fun _ _ _ hm => hm) hf he, he⟩⟩
+    fun _ _ hf he => ⟨tyOkS_fnsTy hprim h (fun _ _ _ _ hm => hm) hf he, he⟩⟩
 
 end Inox.BagInput
