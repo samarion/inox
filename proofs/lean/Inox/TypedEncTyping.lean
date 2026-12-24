@@ -1350,7 +1350,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
         obtain ⟨hpr, rfl⟩ := h
         obtain ⟨hc, rfl⟩ := comparing_some hT
         have hg0 := hg
-        simp only [anyE, gapE, Bool.false_or, Bool.or_eq_false_iff] at hg0
+        simp only [anyE, gapE, Bool.or_eq_false_iff] at hg0
         simp only [Expr.FiniteMap.sizeOf_spec] at hs
         obtain ⟨-, ed⟩ := IH d (by omega) ctx _ ctx' hd hg0.2.1.1.2
           (fun x hx => hag x (by simp [enc, occurs_free, hx]))
