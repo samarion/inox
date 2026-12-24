@@ -1149,9 +1149,14 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- the function values that the query applies read the datatypes of their arguments by their names only
   -- where the fields are integers, Booleans and such datatypes (`plainSort`): where the fields of one hold
   -- other scalars, all datatypes with such fields are lowered along the types of their fields
+  -- (and so where the fields of one are datatypes at type arguments with refinements)
+  let rec base : Ty → Ty
+    | .RefinementType _ T _ => base T
+    | T => T
   let plainA := filterFix (fun S (T, s') => (fieldsOfInst T s').any (·.all fun (fs, fs') =>
-    fieldsMatch S fs fs' && fs.all fun p => match erase (paramTy p) with
-      | .IntegerType | .BooleanType | .ADTType _ _ => true
+    fieldsMatch S fs fs' && fs.all fun p => match base (paramTy p) with
+      | .IntegerType | .BooleanType => true
+      | .ADTType _ tps => tysEqB (erase_all tps) tps
       | _ => false)) (plain.length + 1) plain
   let appArgs := N.apps.eraseDups.flatMap fun (x, g) =>
     match R.vars.lookup x, (freeSigs r).find? (·.name == g) with

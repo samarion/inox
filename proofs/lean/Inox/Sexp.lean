@@ -405,19 +405,19 @@ def contractData (decls : List (String × List String × List (String × List (S
     let as := atomsS U
     as.contains "->" && as.contains ":restrict"
 
-/-- Whether the type `T` has sets, maps or tuples whose elements, entries or components have refinements. -/
-partial def refinedElems : Sexp → Bool
+/-- Whether the type `T` has sets, maps, tuples or datatypes whose type arguments have refinements. -/
+partial def refinedArgs : Sexp → Bool
   | .expr es => (match es with
-      | .atom c :: ps => (c == "Set" || c == "Array" || c == "Tuple") && (ps.flatMap atomsS).contains ":restrict"
-      | _ => false) || es.any refinedElems
+      | .atom c :: ps => c != "!" && c != "->" && (ps.flatMap atomsS).contains ":restrict"
+      | _ => false) || es.any refinedArgs
   | _ => false
 
-/-- Whether the values of the type `T` of a datatype of `decls` hold sets, maps or tuples of values with
-refinements: the type of a field, `n` deep, is of such (`refinedElems`). The sorts of the fields of the
-session have no such refinements, those of the values of a field alone excepted. -/
+/-- Whether the values of the type `T` of a datatype of `decls` hold collections, tuples or datatypes of
+values with refinements: the type of a field, `n` deep, is of such (`refinedArgs`). The sorts of the
+fields of the session only have the refinements of the value of a field itself. -/
 def collData (decls : List (String × List String × List (String × List (String × Sexp))))
     (n : Nat) (T : Sexp) : Bool :=
-  (reachedTypes decls n T).any refinedElems
+  (reachedTypes decls n T).any refinedArgs
 
 /-- Whether the values of the type `T` of a datatype of `decls` have rounding modes or floating-point
 numbers in them, those of a field, `n` deep, included, but not those that function values take or

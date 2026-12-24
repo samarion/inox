@@ -450,7 +450,7 @@ sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
 `(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
 values, such as `(Set Int)`, or of which the certificate has the typing function, as that of a
 datatype with an invariant, or whose datatypes hold function values with contracts (`contractData`)
-or sets, maps or tuples of values with refinements (`collData`),
+or collections, tuples or datatypes of values with refinements (`collData`),
 or whose values have rounding modes or floating-point numbers in them (`codedData`):
 the quantifier is over the values of these types only, as Inox means it, and its body is guarded by
 them. Not every value of the sort of such a type is the lowering of

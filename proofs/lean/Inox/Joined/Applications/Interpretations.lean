@@ -502,11 +502,18 @@ theorem linkVals_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     linkVals { R with interps := is } r L = linkVals R r L :=
   rfl
 
+theorem lowAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : Inox.TypedTerms.ValSig) :
+    lowAlts { R with interps := is } r L V = lowAlts R r L V := by
+  unfold lowAlts linkBuild
+  rw [linkPredEval_interps, refs_interps]
+  rfl
+
 theorem linkAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : Inox.TypedTerms.ValSig) :
     linkAlts { R with interps := is } r L V = linkAlts R r L V := by
-  unfold linkAlts linkBuild
-  rw [linkPredEval_interps, refs_interps]
+  unfold linkAlts
+  rw [lowAlts_interps]
   rfl
 
 theorem witFOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

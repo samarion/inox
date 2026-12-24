@@ -1609,6 +1609,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
         (DepGraph O R r L G) →
     (∀ g, L.answers g = false → G g = none) →
+    GuardsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (Env.Env [] bs) (L.guardSyms R r) →
     (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       model_wf M →
@@ -1761,7 +1762,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   exact k hS_sig hP hEnv hbase hE hEB ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (guardsOk_mono (hGd (Env.Env [] bs)) hgL) hsolP⟩ hcx (hWv bs hbs) hsolP
     (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) hTysG hTr (hTVs bs hbs)
-    hAns
+    hAns (hGd (Env.Env [] bs))
     (fun M hM hw => ⟨lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP hEB hbs hEnv hw hM.1.1
       hM.1.2.1, fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hty hS_sig hP hEB hbs hEnv hw
         hM.1.1 hM.1.2.1, lamNames_eq hO hTW hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1⟩)
@@ -1824,6 +1825,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
         (DepGraph O R r L G) →
     (∀ g, L.answers g = false → G g = none) →
+    GuardsOk G O (linkProgram R r L) (dataOf r) (sigsR r) (Env.Env [] bs) (L.guardSyms R r) →
     (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       model_wf M →
@@ -1963,7 +1965,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
   obtain ⟨⟨⟨⟨hcheck, hin⟩, hapart⟩, hsk⟩, hall⟩ := hrules
   refine with_rulesIT_model hO hEC hRsp hty hsrc L hgL hplain hin hsk hlink htyped hft hfnT hinst
     hit hTW hTQ hWI hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs
-    htot hAdt hTysG hTr hTV hAns hLam hLr => ?_
+    htot hAdt hTysG hTr hTV hAns hGd hLam hLr => ?_
   have hFC := checksOk_freeChecks (R := R) hsrc hAns
   have hFr := freeOk_freeFns (R := R) hsrc hAns
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
@@ -2060,7 +2062,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
           (ws := []) (fun _ h => absurd h List.not_mem_nil) (hGs M hM hsat _ (hVal M hM hsat)) c
           (List.mem_filter.mp hc).1,
       fun _ _ _ hFT hwT hwn hz =>
-        linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1
+        linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1 hGd
           (hVls M hM hsat.1 _ (hVal M hM hsat)) hFT hwT hwn hz,
       hVal M hM hsat, hRs M hM hsat, hEqs M hM hsat⟩
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
