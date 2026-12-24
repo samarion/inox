@@ -414,7 +414,8 @@ def foResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
 uninterpreted functions (`Inox.BagInput.encodedInterps`): merges of maps, whose results hold no
 functions and are of their types at all arguments (`InputRead.CallsTyped`). `Re` assumes the contracts of its functions
-that encode those of `R0` (`Inox.BagInput.keepContract`), which hold where those of `R0` do. -/
+that encode those of `R0` (`Inox.BagInput.keepContract`), which hold where those of `R0` do. `Re` has no
+variables of `InputRead.selfs` (`selfsNone`): the laws of the quotients of the input aren't those of `Re`. -/
 def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
@@ -424,7 +425,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
-        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) then
+        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && selfsNone Re then
       (linkedWhy 0 encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
@@ -434,7 +435,8 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
 the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
-whose results are of first-order types under total functions (`foResultsCheck`). -/
+whose results are of first-order types under total functions (`foResultsCheck`), and without variables of
+`InputRead.selfs` (`selfsNone`). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
@@ -442,7 +444,7 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   | .ok Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re then
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re && selfsNone Re then
         (@linkedWhy ⟨false, []⟩ 0 encoded checked r Re).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none

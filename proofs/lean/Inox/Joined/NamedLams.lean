@@ -304,27 +304,28 @@ theorem nameLams_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (
 /-- `R` has no solution, whatever the interpretations of its uninterpreted functions, where the input
 with variables in the place of the lambdas of `namedsCheck` has none. The function values of the first `n`
 variables of `R` are of `CallsTyped`. -/
-theorem no_solution_nameLams (hO : O.Sound) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {n : Nat} :
+theorem no_solution_nameLams (hO : O.Sound) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {n : Nat}
+    {Qv : List Interpretation → Prop} :
     ∀ (ds : List NamedLam) {R : InputRead}, namedsCheck R ds = true → n ≤ R.vars.length →
       (∀ (is : List Interpretation), InterpsOk O { R.nameLams ds with interps := is } →
-        KeepsAdmitted O ({ R.nameLams ds with interps := is } : InputRead).program →
+        KeepsAdmitted O ({ R.nameLams ds with interps := is } : InputRead).program → Qv is →
         ∀ vs, InputRead.CallsTyped O { R.nameLams ds with interps := is } n
             (InputRead.bindsOf { R.nameLams ds with interps := is } vs) →
           ¬ InputSolution O { R.nameLams ds with interps := is } vs) →
       ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
-        KeepsAdmitted O ({ R with interps := is } : InputRead).program →
+        KeepsAdmitted O ({ R with interps := is } : InputRead).program → Qv is →
         ∀ vs, InputRead.CallsTyped O { R with interps := is } n
             (InputRead.bindsOf { R with interps := is } vs) →
           ¬ InputSolution O { R with interps := is } vs
   | [], _, _, _, h => h
-  | d :: ds, R, hd, hn, h => fun is hit hKA vs hcalls hs => by
+  | d :: ds, R, hd, hn, h => fun is hit hKA hq vs hcalls hs => by
     simp only [namedsCheck, Bool.and_eq_true] at hd
     obtain ⟨-, bs, hbs, -⟩ := id hs
     obtain ⟨v, cs, hv, hbs'⟩ := inputSolution_nameLam hO hRsp (R := { R with interps := is }) (hTW _) hs
       (d := d) (by rw [namedCheck_interps]; exact hd.1) hbs
     have hvars : (R.nameLam d).vars = R.vars ++ [(d.x, .FunctionType d.Ts d.U)] := rfl
     refine no_solution_nameLams hO hRsp hTW ds (R := R.nameLam d) hd.2
-      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit⟩ hKA _ ?_ hv
+      (by rw [hvars, List.length_append]; omega) h is ⟨hit.typed, hit.fit⟩ hKA hq _ ?_ hv
     rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
     rw [show InputRead.bindsOf { R.nameLam d with interps := is } (vs ++ [v]) = bs ++ cs from bindsOf_eq hbs']
     refine callsTyped_vars (R := { R with interps := is }) rfl rfl rfl rfl rfl ?_ hbs hcalls
