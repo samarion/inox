@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 22:05 (Zurich).
+Last update: December 24, 2026, 21:30 (Zurich).
 
 ## The goal
 
@@ -76,7 +76,7 @@ It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished
 
 ## Changes
 
-- **December 24, 22:05.** The files that the new batch touches check one by one up to the rules; the full build is
+- **December 24, 21:30.** The files that the new batch touches check one by one up to the rules; the full build is
   running.
 - **December 24, 21:05.** The full build of `823e319e7` passes: `proof-lines-merged` moves to it. Three more
   certificates are proved, none is lost, and measuring all of them takes less than half the time. The next batch is merged and under
