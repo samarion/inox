@@ -84,7 +84,7 @@ theorem resInj_eqK [ByResults] [FunCodes] [FunTyping] {O : Oracle} (hO : O.Sound
 
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
 lowerings of the arguments, where both have values if both function values do. -/
-theorem witF_apps [ByResults] {G : Graph} {O : Oracle} {Ps P : Program} {K : CMap}
+theorem witF_apps [ByResults] {G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
     {D : List Data} {ks : List LK} {k : LK} {h1 h2 : Id}
     (hA1 : AppsBoth G O Ps K T C Cd CT h1 ks k) (hA2 : AppsBoth G O Ps K T C Cd CT h2 ks k)

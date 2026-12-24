@@ -319,7 +319,7 @@ theorem TruthOn.holds {Gs : Graph} {ok : Expr → Bool} (hTr : TruthOn Gs O Ps o
 
 /-- The predicates whose value on the graph of the input is their truth in the semantics: all of
 them where the input has no quotients, and those that are held where it has. -/
-def truthOk (S : LSig) (e : Expr) : Bool := !S.hasQuots || heldE S.held e
+def truthOk (S : LSig) (e : Expr) : Bool := !S.hasQuots || heldE S.heldSel S.held e
 
 theorem refsOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {ok : Expr → Bool} {fn : Bool}
     (hRH : RefsHeld O Ps) : RefsOn noGraph O Ps ok fn where

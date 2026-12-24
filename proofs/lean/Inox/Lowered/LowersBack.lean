@@ -196,8 +196,14 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       TyOk O Θ env → QD O Ps env p
 
+/-- The hypothesis of `lowers_eval` on the calls of the query where the graph answers none. -/
+theorem ans_none (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → noGraph f = none → G g = none) :
+    ∀ f o g ks k, S.funs f o = some (g, ks, k) → noGraph f = none →
+      G g = none ∨ AnsCall noGraph G O Ps S.kinds Cd S.cmap C CT f o g ks k :=
+  fun f o g ks k h h' => .inl (hG f o g ks k h h')
+
 /-- The hypotheses of `lowers_eval`, under partial functions, with those of the converse. -/
-theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs noGraph O Ps P S) (hC : Ctors Ps P S)
+theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs noGraph O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → noGraph f = none → G g = none)
     (hSrc : Source noGraph G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -232,22 +238,22 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
     (hX : BackExtra G O Ps P S C Cd CT) :
     BackHyps G O Ps P S C Cd CT where
   hO := hO
-  both := lowers_both hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
+  both := lowers_both hO hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
     (Asm.Le.refl _) Inox.FLocal.asmC_local
-    (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+    (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
       (dstar noGraph O Ps)).1
-    (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+    (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
       (dstar noGraph O Ps)).2
-  fa := (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+  fa := (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
     (dstar noGraph O Ps)).1
   stuck := fun h B env env' hΓ hTy fuel hs =>
-    lowers_stuck hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
+    lowers_stuck hO hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
       (Asm.Le.refl _) Inox.FLocal.asmC_local
-      (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+      (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
         (dstar noGraph O Ps)).1
-      (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+      (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
         (dstar noGraph O Ps)).2
-      (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1 (hPS hpS).2.2.2.2
+      (fun _ _ _ _ _ _ => hpS) (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1 (hPS hpS).2.2.2.2
       fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
   hSP := (hPS hpS).1
   hSrc := hSrc
@@ -1247,12 +1253,12 @@ theorem lets_list_okA (hLoc : Inox.FLocal.ALocal Al) {xs : List Id} {es : List E
       simp only [lets] at this
       rw [this] at h; cases h
 
-theorem fapply_mkCloA {h : Id} {gh : List Value → Result Value} (hg : G h = some gh)
+theorem fapply_mkCloA [G.Unfolds] {h : Id} {gh : List Value → Result Value} (hg : G h = some gh)
     {ps : List Param} (hnd : (param_ids ps).Nodup) (j : Int) {n : Int}
     {vs : List Value} (hlen : (param_ids ps).length = vs.length) (hn : 1 < n) :
     fapplyA Al G O P n (mkClo h ps j) vs = gh (.IntV j :: vs) := by
   obtain ⟨bs, hbs⟩ := bind_all_ok' hlen
-  rw [mkClo, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
+  rw [mkClo, fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
   simp only
   rw [fevalA, feval_listA, fevalA]
   simp only
@@ -1261,10 +1267,10 @@ theorem fapply_mkCloA {h : Id} {gh : List Value → Result Value} (hg : G h = so
   simp only
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hg]
 
-theorem fapply_mkClo_fuelA {h : Id} {ps : List Param} {j : Int} {vs : List Value} {v : Value}
+theorem fapply_mkClo_fuelA [G.Unfolds] {h : Id} {ps : List Param} {j : Int} {vs : List Value} {v : Value}
     {n : Int} (hv : fapplyA Al G O P n (mkClo h ps j) vs = .Ok v) : 1 < n := by
   refine Classical.byContradiction fun hn => ?_
-  rw [mkClo, fapplyA] at hv
+  rw [mkClo, fapplyA_closure] at hv
   split at hv
   · cases hv
   · split at hv
@@ -1436,7 +1442,7 @@ theorem BackHyps.unintA {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C 
 set_option maxHeartbeats 4000000 in
 /-- Where a lowered expression has a value with the fuel `m` or less, the expression of the input
 halts. -/
-theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
+theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
     (hLoc : Inox.FLocal.ALocal Al) (hAs : AsBack G O Ps P S C Cd CT Al) :
     ∀ (m : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
@@ -1670,7 +1676,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
   case tdSel e e' i c f' fs ks k he hc hf hk ihe =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    simp only [peelK, peel, fevalA] at hv
+    simp only [peelK, peel, fevalA, Graph.Reads.sel] at hv
     repeat' (split at hv <;> try cases hv)
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
@@ -3202,17 +3208,14 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       | Ok ws => simp [construct_of hcf]
     · cases hv
     · cases hv
-  case quot c g s k0 tps tps' a a' hq htp ha hni iha =>
+  case quot c c' g s k0 tps tps' tps0 a a' hq htp hc' ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
-    obtain ⟨⟨c', hc'⟩, -, -⟩ := H.hSrc.abs c _ g s k0 hq
     obtain ⟨fs, hcf⟩ := H.hC.noInv hSP c _ c' hc' hni'
-    simp only [peelK, peel, fevalA] at hv
-    repeat' (split at hv <;> try cases hv)
-    rename_i hl
-    simp only [feval_listA] at hl
-    repeat' (split at hl <;> cases hl)
-    obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' a' = .Ok w := by
+      cases h0 : fevalA Al G O P fuel env' a' with
+      | Ok w => exact ⟨w, rfl⟩
+      | _ => simp [peelK, peel, fevalA, feval_listA, h0] at hv
     obtain ⟨N, r, hr, hN⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
     refine ⟨N, ?_⟩
@@ -3224,7 +3227,10 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
   case read f f' s k0 tps a a' hr ha iha =>
     obtain ⟨_, h, -⟩ := H.hSrc.read f s f' k0 hr
     cases h
-  case adtInv c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI hi ha hk0 ht ihi iha =>
+  case selRead f f' s k0 a a' hr ha iha =>
+    obtain ⟨_, h, -⟩ := H.hSrc.selRead f s f' k0 hr
+    cases h
+  case adtInv c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hq hI hi ha hk0 ht ihi iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       H.hC.inv c p fields B hv0
@@ -3257,7 +3263,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       rw [instInv_eval (f1 := max (max N0 N1) 0 + 1 - 1) (tps := erase_all (O.resolve_all (env_types env) tps))
         (env1 := Env.Env (bind_types tparams tps (env_types env))
           [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
-        (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hl0 rfl n0 B I hI,
+        (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ hl0 rfl (fun _ _ _ => rfl) n0 B I hI,
         hR1]
       cases r1 <;> noOOF
   case isCtor e e' c c' hc he ihe =>
@@ -3275,7 +3281,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     cases r0 <;> noOOF)
   case sel e e' f0 f0' hf hqf he ihe =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    simp only [peelK, peel, fevalA] at hv
+    simp only [peelK, peel, fevalA, Graph.Reads.sel] at hv
     repeat' (split at hv <;> try cases hv)
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
@@ -3288,7 +3294,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     cases r0 <;> noOOF)
   case selData e e' f0 f0' s0 k0 hf hk hqf he ihe =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
-    simp only [peelK, peel, fevalA] at hv
+    simp only [peelK, peel, fevalA, Graph.Reads.sel] at hv
     repeat' (split at hv <;> try cases hv)
     (
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' e' = .Ok w := by lowok
@@ -3400,7 +3406,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     rw [fcall_fun (G := noGraph) rfl hFS (show (0 : Int) < max (max N N1) 0 + 1 by omega) _ _ hbs,
       hN1 _ (by omega)]
     exact hr1
-  case beta ps b es e' k0 hb ht hl ihb =>
+  case beta ps b es e' k0 hβ hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     cases env with
     | Env tys vars =>
@@ -3411,12 +3417,12 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     have hE := envOk_beta (b := b) hΓ hvs0 hbs
     obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO (ihb Bf _ env' hE hTy fuel hfn v' hv)
     refine ⟨max N1 0 + 1, ?_⟩
-    simp only [fevalA, hvs (max N1 0 + 1) (by omega), capture, fapplyA]
+    simp only [fevalA, hvs (max N1 0 + 1) (by omega), capture, fapplyA_closure]
     rw [dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
     dsimp only
     rw [hN1 _ (by omega)]
     exact hr1
-  case betaInl f tps ps b es e' k0 hf hb ht hl ihb =>
+  case betaInl f tps ps b es e' k0 hf hβ hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨tparams, hFS, hFT⟩ := H.hInl f [] (.Lambda ps b) hf
     obtain ⟨vs, hvs⟩ := total_list_stable (Ps := Ps) hO hΓ.has (ht (by simpa [LSig.at] using hSP))
@@ -3431,7 +3437,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     simp only [fevalA, feval_listA]
     rw [fcall_fun (G := noGraph) rfl hFS (show (0 : Int) < max N1 0 + 2 by omega) _ _
       (show bind_all [] [] = .Ok [] by simp [bind_all])]
-    simp only [fevalA, hv1, capture, fapplyA]
+    simp only [fevalA, hv1, capture, fapplyA_closure]
     rw [dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
     dsimp only
     simp only [trim_vars, sort_bindings]
@@ -4389,7 +4395,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
         exact ⟨hL N x (mem_pairKeys hxy) v hxv, hkx⟩) hst
     simp only [fevalA, hsl] at hR
     exact hr hR.symm
-  case adtInvLet Θ Γ c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hx hl hlk hfr hI hi ha hk0
+  case adtInvLet Θ Γ c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hq hx hl hlk hfr hI hi ha hk0
       ihi iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
@@ -4443,7 +4449,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       rw [instInv_eval (f1 := max (max N0 N1) 0 + 1 - 1) (tps := erase_all (O.resolve_all (env_types env) tps))
         (env1 := Env.Env (bind_types tparams tps (env_types env))
           [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
-        (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ (hvx _) rfl n0 B I
+        (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ (hvx _) rfl (fun _ _ _ => rfl) n0 B I
         hI, hR1]
       cases r1 <;> noOOF
   case unintRefLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m
@@ -4599,7 +4605,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
 
 /-- Where a lowered expression has a value at a lowered truth of assumptions `Al`, the expression
 of the input has a value, which it lowers to. -/
-theorem lowers_backA (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
+theorem lowers_backA [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
     (hLoc : Inox.FLocal.ALocal Al) (hAs : AsBack G O Ps P S C Cd CT Al) {Θ : List (Id × Ty)}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k)
     {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
@@ -4626,7 +4632,7 @@ theorem lowers_backA (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     exact ⟨max N 0, v, hvN, hHas, hVK⟩
 
 /-- A lowered operand that isn't a proposition holds or fails as the operand of the input does. -/
-theorem truth_leaf (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
+theorem truth_leaf [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
     (hLoc : Inox.FLocal.ALocal Al) (hAs : AsBack G O Ps P S C Cd CT Al) {Θ : List (Id × Ty)}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} (hf : Inox.FMono.propForm e = false)
     (h : Lowers (S.at Θ) Γ e e' (propK e))
@@ -4750,7 +4756,7 @@ theorem ftruth_up (hO : O.Sound) {n n' : Int} {env : Env} {e : Expr} {b : Bool}
 set_option maxHeartbeats 4000000 in
 /-- Where a lowered proposition holds or fails at a lowered truth of assumptions `Al`, the
 proposition of the input does, when its quantifiers have a truth (`QD`). -/
-theorem truth_back (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
+theorem truth_back [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
     (hLoc : Inox.FLocal.ALocal Al) (hAs : AsBack G O Ps P S C Cd CT Al) {Θ : List (Id × Ty)}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k) :
     k = propK e → ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -4918,7 +4924,7 @@ theorem truth_back (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (as
 
 /-- The lowered truth of assumptions of any depth says that an assumption holds only where the
 assumption of the input holds: by induction on the depth, with `truth_back` at each node. -/
-theorem asBack_depth (H : BackHyps G O Ps P S C Cd CT) :
+theorem asBack_depth [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) :
     ∀ d : Depth, AsBack G O Ps P S C Cd CT (asmD G O P d) := by
   intro d
   induction d with
@@ -4936,13 +4942,13 @@ theorem asBack_depth (H : BackHyps G O Ps P S C Cd CT) :
       true hm
     exact (Inox.FMono.asmC_as_iff H.hO).2 ⟨n, hn⟩
 
-theorem asBack_asmC (H : BackHyps G O Ps P S C Cd CT) : AsBack G O Ps P S C Cd CT (asmC G O P) :=
+theorem asBack_asmC [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) : AsBack G O Ps P S C Cd CT (asmC G O P) :=
   asBack_depth H (dstar G O P)
 
 /-- Where a lowered expression has a value, the expression of the input has one, under partial
 functions: it halts (`lowers_halts`), and doesn't get stuck, where the lowered one would
 (`BackHyps.stuck`). Its value relates to the lowered one by `lowers_eval`. -/
-theorem lowers_back (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
+theorem lowers_back [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k)
     {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hTy : TyOk O Θ env) {m : Int} {v' : Value} (hv : feval G O P m env' e' = .Ok v') :

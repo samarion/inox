@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
+public import Inox.Joined.LinkModel
 public import Inox.Joined.DeepGuard
 public import Inox.TypedTerms.Results
 import all Inox.Semantics

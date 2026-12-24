@@ -635,7 +635,7 @@ theorem ceval_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
           obtain ⟨tys', vars', rfl, hr0⟩ := hr0
           split at hv
           · next vs hvs =>
-            rw [fapplyA] at hv
+            rw [fapplyA_closure] at hv
             split at hv
             · cases hv
             · split at hv

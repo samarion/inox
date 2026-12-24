@@ -66,6 +66,26 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
       obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
       exact ⟨i, [], rfl⟩) n
 
+/-- `DataRight` of the datatypes of `kf`, for those of `rightKf` (`kind_right`). -/
+theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {r : TermSteps} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Vals} {up : Value → Value}
+    (hDk : DataOk (dataOf r)) (hrp : C.Plain) (hdat : ∀ v, Cd.data v)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
+    (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
+    (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R)) (hkf : L.kfOk R = true)
+    (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)
+    (n : Nat) :
+    DataRight O (programWithR (dataOf r) Rf eqs extra fe) (dataOf r) (L.sig R).cmap C CT L.kfdom L.nmE
+      (L.rightKf R r) L.μ n :=
+  have hEl := link_elKinds L R
+  have hCl := link_clKinds L R
+  kind_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) hO hTW hrp (kindsF_link hkf)
+    (dataTyF_link hrm) hDk (dataOnto_kf hO hTW hrp hdat hK hrm hfn hkf hU) hfn hK hEl.fo foA_spec
+    (fun _ _ hd _ => (kfOk_spec hkf hd).choose_spec.choose_spec.2.2.2.2.1) hEl.1
+    (fun _ _ _ _ hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs))
+    (fun _ _ _ h => (rightKf_spec h).2.2) n
+
 /-- `GuardUp` of a parameter of a type `T` lowered along it (`Link.gk`), where the graph answers its
 typing symbol by `typingGB` at the kind of the type along it, with the meaning that the value it finds is
 of the type of the parameter, and that its codes are those of the dispatchers. -/
@@ -74,13 +94,15 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
     {Cd : Vals} {cd : Ty → Value → Int} {dk : Id → List Ty → Bool} {ns : List Id}
     (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) L.τ L.τs L.kfdom L.nmE
-      (L.sig R).eqSorts dk L.μ n) (hdk : ∀ s Us, dk s Us = true → L.kfdom s Us = true)
+      (L.sig R).eqSorts dk L.μ n) {dr : Id → List Ty → Bool}
+    (hUr : ∀ n, DataRight O P D (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) L.kfdom L.nmE dr L.μ n)
+    (hdk : ∀ s Us, dk s Us = true → L.kfdom s Us = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : L.gk R T = some k)
     (hHas : ∀ {x E}, O.has_type R.program (.Env [] E) x T = true → Has (L.sig R).kinds Cd k x)
     (hok : ekTyOk D L.τ L.τs L.μ T = true)
-    (hm : rightTy (ontoTy L.τs dk (L.ontoFn R)
-      (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R))) T = true)
+    (hm : rightTy (ontoTy L.τs dk (L.ontoFn R) (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)))
+      (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)) dr T = true)
     (hn : fieldTyN ns (lowTy L.τs L.μ T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ T))) (hcl : closedIn 100 [] T = true)
     {m : Mng} (hty : m.ty = some (lowTy L.τs L.μ T)) (hct : m.ct = linkCT O cd R L)
@@ -103,12 +125,12 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   have htc : TCV O R.program (erase T) v := tcv_of_clTy hO hTW hclT ht
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
   have hvw : VK (L.sig R).cmap (codesT O R.program cd) k v w (linkCT O cd R L) :=
-    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hfn hK
+    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hD hPD (hUr _) hfn hK
       hEl.fo foA_spec
       (fun s Us _ h => by
-        obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
+        obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
-      (Nat.lt_succ_self _) hwt hvk hc
+      (Nat.lt_succ_self _) hwt hw hvk hc
   suffices h : O.has_type R.program E0 v T = true from
     ⟨v, hTW.not_false (q := .has_type R.program E0 v T) h, hHas ht, hvw, fun _ => h⟩
   obtain ⟨tys0, vars⟩ := E0

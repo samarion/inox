@@ -64,7 +64,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The application of a lambda whose applications fail exactly where its body does has a value
 unless one of the conditions of `lamConds` holds. -/
-theorem called_of_lamConds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_lamConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {q : LamCode} {c : Id} {C : Ty}
     {s : Sig} (hh : LamHead D S q c C q.lamPars s) (hq : q.FailsAs G O P D S M)
@@ -102,7 +102,7 @@ theorem called_of_lamConds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- **The applications of lambdas whose bodies have values.** The guards of `lamValues` imply that
 their calls give values, where those of `J` do. -/
-theorem inv_lamValues (C : RulesCtx G O P D S Γ env r Rf) {p : Paths} {M : SmtModel}
+theorem inv_lamValues [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : Paths} {M : SmtModel}
     (hctx : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {qf : List LamCode} (hqf : ∀ q ∈ qf, q.FailsAs G O P D S M) (Cs : List SmtTerm) :
     Inv G O P D S M (lamValues p D S qf J Cs) := by

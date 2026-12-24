@@ -47,7 +47,7 @@ section Sound
 variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The guards of `stepCalls` imply that their calls give values, where those of `J` do. -/
-theorem inv_stepCalls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_stepCalls [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) (keep : SmtTerm → Bool) :

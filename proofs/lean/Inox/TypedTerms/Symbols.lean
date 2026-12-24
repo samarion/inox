@@ -2,7 +2,7 @@
 module
 
 public import Inox.TypedTerms.Build
-public import Inox.Joined.Applications
+public import Inox.Joined.LinkModel
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
