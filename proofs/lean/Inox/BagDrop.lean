@@ -683,6 +683,40 @@ theorem dropOnly_of {N : Names} {walk drop : Id} (hwd : walk ≠ drop) {Ts : Lis
     · exact absurd (e1 e).symm hwd
     · exact ⟨T, rfl, e⟩
 
+theorem lookup_interpretation_ne_oof : ∀ (is : List Interpretation) (f : Id) (tps : List Ty),
+    lookup_interpretation is f tps ≠ .OutOfFuel
+  | [], _, _ => by simp [lookup_interpretation]
+  | .Interpretation g us _ _ _ _ :: rest, f, tps => by
+    rw [lookup_interpretation]
+    split
+    · simp
+    · exact lookup_interpretation_ne_oof rest f tps
+
+/-- `dropOnly_of` where interpretations without `walk` and `drop` may also come before. -/
+theorem dropOnly_mid {N : Names} {walk drop : Id} (hwd : walk ≠ drop) {Ts : List Ty}
+    {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {pre is : List Interpretation}
+    {eqs : FunctionEquality} {fts : FunctionTypes}
+    (hpre : ∀ g us ps pts rt body, Interpretation.Interpretation g us ps pts rt body ∈ pre → g ≠ walk ∧ g ≠ drop)
+    (his : ∀ g us ps pts rt body, Interpretation.Interpretation g us ps pts rt body ∈ is → g ≠ walk ∧ g ≠ drop) :
+    DropOnly N walk drop (.Program fs cs ss (pre ++ (dropInterps N walk drop Ts ++ is)) eqs fts) := by
+  have h0 := dropOnly_of (N := N) (Ts := Ts) (fs := fs) (cs := cs) (ss := ss) (eqs := eqs) (fts := fts) hwd his
+  have st : ∀ f tps, (f = walk ∨ f = drop) → lookup_interpretation pre f tps = .Stuck := by
+    intro f tps hf
+    cases hl : lookup_interpretation pre f tps with
+    | Ok i =>
+      cases i with
+      | Interpretation g us ps pts rt body =>
+      obtain ⟨rfl, rfl, hm⟩ := lookup_interpretation_ok hl
+      have := hpre _ _ _ _ _ _ hm
+      rcases hf with rfl | rfl
+      · exact absurd rfl this.1
+      · exact absurd rfl this.2
+    | Stuck => rfl
+    | OutOfFuel => exact absurd hl (lookup_interpretation_ne_oof _ _ _)
+  intro tps i
+  rw [lookup_interpretation_append (st _ tps (.inl rfl)), lookup_interpretation_append (st _ tps (.inr rfl))]
+  exact h0 tps i
+
 section Sums
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {N : Names} {walk drop : Id} {fuel : Int} {env : Env}
   {r : Value}

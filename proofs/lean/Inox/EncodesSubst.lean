@@ -182,7 +182,6 @@ structure Fits (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) 
   pctors : ∀ c s fs, S.pctors c = some (s, fs) → ∀ p ∈ fs, σ.kind p.2 = p.2
   paramKind : σ.kind S.paramKind = S.paramKind
   mergeTys : ∀ (T0 : Nat → Ty) tps, S.mergeTys (fun i => T0 (σ.bag i)) tps → S.mergeTys T0 tps
-  dropAt : ∀ i d, S.dropAt i = some d → S.dropAt (σ.bag i) = some d
 
 /-- What a signature has to keep of a substitution for the encodings of lambdas: where it compares the
 functions of the kinds of a lambda, the types of the parameters have the kinds of comparisons. -/
@@ -577,11 +576,11 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
     rw [KSub.kind_set] at h1
     rw [KSub.kind_map] at h2 h3 ⊢
     exact .mapMergeOp h1 h2 h3
-  case drop _ _ d i T e e' hS ht hpf _ ih =>
+  case drop _ _ d i T e e' hS hT0 ht hpf _ ih =>
     have h1 := ih hQ hΓ
     rw [KSub.kind_bag, Bool.false_and] at h1
     rw [KSub.kind_bag, Bool.false_and]
-    exact .drop (hσ.dropAt _ _ hS) (fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)) hpf h1
+    exact .drop hS hT0 (fun O hO T0 tys tys' hT => ht O hO _ tys tys' (hT.subst hσ)) hpf h1
   case lambda _ _ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty ihb =>
     rw [KSub.kind_fn]
     have hub' : S.flatFns = true ∨ (u && b) = true → (ub && b) = true := by

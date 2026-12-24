@@ -1429,7 +1429,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       · cases hsv'
     · cases hv'
     · cases hv'
-  | @drop cl Γ d i T e e' hS ht hpf _ ih =>
+  | @drop cl Γ d i T e e' hS _ ht hpf _ ih =>
     intro hu
     refine ⟨?_, fun _ hp => by rw [hpf] at hp; cases hp⟩
     intro env env' hT hΓ fuel hfn v' hv'

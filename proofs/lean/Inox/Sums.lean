@@ -36,10 +36,10 @@ def bagFreePs : List Param → Bool
   | .Param _ t :: ps => bagFree t && bagFreePs ps
 end
 
-/-- The types of functions whose encodings drop the keys of multiplicity 0 from the bags they give, where the
-encoder has a function that does: those whose results are bags. -/
-def dropTy : Ty → Bool
-  | .FunctionType _ (.BagType _) => true
+/-- The types of functions without refinements whose encodings drop the keys of multiplicity 0 from the bags they
+give: those whose results are bags of elements at whose encoded type the signature has a function that does. -/
+def dropsAt (N : Names) (S : Sig) : Ty → Bool
+  | .FunctionType _ (.BagType A) => S.drop.isSome && S.dropTys (encTy N A)
   | _ => false
 
 /-- The encodings of the encoded program `P` at a type without refinements whose bags, at the

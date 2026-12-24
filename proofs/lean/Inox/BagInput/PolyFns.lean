@@ -1676,7 +1676,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     conv => rhs; rw [← List.map_id is]
     exact List.map_congr_left fun i hm => instBag_unmentioned us ((hi i hm).2 xs hxs)
   refine ⟨instSub_closed xs us, fun i T h => ⟨i, h, rfl⟩, ?bag, ?funs, ?total, ?unint, ?funsAt, ?ctors,
-    ?pctors, ?paramKind, fun _ _ h => h, fun _ _ h => nomatch h⟩
+    ?pctors, ?paramKind, fun _ _ h => h⟩
   case bag =>
     intro i T k' h hk
     rcases hk with rfl | hk

@@ -58,8 +58,7 @@ def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaE
     ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k w f' ∧
         admissible O Re.program L (encTy C.names t) f' = true ∧
-          (∀ ks i, k = .fn ks (.bag i) → ((sigOf C).dropAt i).isSome → dropTy t = true →
-            ∀ O' : Oracle, O'.Sound → Sums O' Re.program C.names t f')
+          (dropsAt C.names (sigOf C) t = true → ∀ O' : Oracle, O'.Sound → Sums O' Re.program C.names t f')
 
 /-- The elements of the coverage are elements of the signature, where the checks hold. -/
 theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) :

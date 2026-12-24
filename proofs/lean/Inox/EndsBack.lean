@@ -2129,7 +2129,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         · rw [at'] at h; cases h
         · rw [at'] at h; simp only [h]
 
-  | @drop cl Γ d i T e e' hS ht hpf he ih =>
+  | @drop cl Γ d i T e e' hS hT0 ht hpf he ih =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ _ h; cases h⟩
@@ -2140,8 +2140,8 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · simp [fevalA, feval_listA, e1] at hv'
     · exact e2
     exfalso
-    obtain ⟨v'', F, -, hF⟩ := drop_rel hB hS hR
     have eT := ht O hB.sound T0 _ _ hE.1.weak
+    obtain ⟨v'', F, -, hF⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
     have m1 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
       (Int.le_max_left fuel F) e' env'
     rw [e1] at m1

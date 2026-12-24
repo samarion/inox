@@ -541,14 +541,12 @@ def argsCheck (C : Coverage) (Te : Types) (args : List (Id × Kind) → Ty → T
 result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
 type of functions that quantifiers may range over, the arguments are as `argsCheck` says, and every encoding is tidy at
 `u`: `u` has no bags of refined elements (`tidyFree`), or it is a bag and the encoder drops the keys of multiplicity 0
-from the bags that functions give (`dropTy`). -/
+from the bags that functions give (`dropsAt`). -/
 def fnDetCheck (C : Coverage) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (Γ : List (Id × Kind)) (As : List Ty)
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)
       (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks &&
-    (tidyFree u || dropTy (.FunctionType As (erase u)) && match k with
-      | .bag i => (C.sig.sig.dropAt i).isSome
-      | _ => false)
+    (tidyFree u || dropsAt C.names C.sig.sig (.FunctionType As (erase u)))
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
 refine a type that has no functions. -/

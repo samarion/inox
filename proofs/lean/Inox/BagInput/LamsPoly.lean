@@ -160,7 +160,7 @@ theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C x
       ks.map (instSub C xs us).kind = ks ∧ (instSub C xs us).kind k = k := fun ks k h1 h2 =>
     ⟨by rw [← KSub.kinds_eq]; exact fixedKs_kind xs us ks h1, fixedK_kind xs us k h2⟩
   refine ⟨instSub_closed xs us, fun i T h => ?_, ?bag, ?funs, ?total, ?unint, ?funsAt, ?ctors,
-    ?pctors, fixedK_kind xs us _ hpk, fun _ _ h => h, fun _ _ h => nomatch h⟩
+    ?pctors, fixedK_kind xs us _ hpk, fun _ _ h => h⟩
   · show TeOf (closedElems C) (instBag C xs us i) T
     rw [hb i T h]; exact h
   case bag =>
