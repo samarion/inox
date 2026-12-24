@@ -2804,7 +2804,8 @@ end
 
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
 are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
-a type parameter that is a datatype at the instance and of datatypes of type parameters. -/
+a type parameter that is a datatype at the instance and of datatypes of type parameters, and next to
+quotients, all of them. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
   let (ks, k) := L.instKinds R f ks k
   match lookup_fun R.funs (L.fn f) with
@@ -2816,7 +2817,7 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
       | .ADTType _ Ts => Ts.any (· matches .TypeParameter _)
       | _ => false
     let atTy : LK → Ty → LK := fun k T =>
-      if knownK k || !(fnInside T || atData T) then k else
+      if knownK k || !(fnInside T || atData T || L.quots.isSome) then k else
       let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
       if knownK k' then k' else k
     ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
@@ -4266,10 +4267,13 @@ def appCheckN (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && (L.resCode g).isNone
   | _, _ => false
 
-/-- `appCheckN` where `na` has `g`, `appCheckT` where `fnT` has it, or `appCheck`. -/
+/-- `appCheckN` where `na` has `g`, `appCheckT` where `fnT` has it, or `appCheck`. Next to quotients,
+`appCheckN` is enough: the graph of the query answers the dispatchers there (`QuotBase.disp`), at
+arguments of the kinds that `dispatchOk` checks, and not by the codes of `ArgsL`. -/
 def appCheckL (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   if L.na.contains g then appCheckN R r L x g else
-  if (L.fnT.lookup g).isSome then appCheckT R r L x g else appCheck R r L x g
+  if (L.fnT.lookup g).isSome then appCheckT R r L x g else
+    appCheck R r L x g || L.quots.isSome && appCheckN R r L x g
 
 /-- The applications of the results of the applications of the curried function value `x` call
 the function `g` of Logos: the results are of the type of function values of `g`, and `g` is

@@ -21,9 +21,9 @@ import all Inox.FEval
 
 A link that `lamsClosed` accepts names each lambda of `Link.lc` by the code of its closures, and may
 name others by the same constant (`Link.lr`): lambdas of the input that are that of the constant up to
-the names of the variables that they bind (`lrCheck`). All of them capture nothing, and the closures of
-each, in any environment, have the code of the closure of the lambda of the constant in the empty
-environment, at the type of its dispatcher (`lamRen_code`).
+the names of the variables that they bind (`lrCheck`). The closures of each, in an environment of the
+variables that they capture, have the code of the closure of the lambda of the constant in an
+environment of values of one class with these, at the type of its dispatcher (`lamRen_code`).
 -/
 
 namespace Inox.Joined
@@ -76,49 +76,59 @@ omit [FunTyping] [ByResults] in
 theorem capture_nil (ps : List Param) (b : Expr) : capture (.Env [] []) (.Lambda ps b) = .Env [] [] := by
   simp only [capture, trim_vars, sort_bindings]
 
-/-- **The lambdas that a link of `lamsClosed` names by one constant have one code**: a lambda of the
-constant `c` of `Link.lc`, or one of its other names of `Link.lr`, is a lambda of the input that the
-query may name by codes and that captures nothing, and its closures are function values of the type of
-the dispatcher of the constant, where no type is bound or it names no type parameter, of the code of the closure of the lambda of the constant in the empty
-environment. -/
+/-- **The lambdas that a link of `lamsClosed` names by one constant have one code** over values of one
+class of the variables that they capture: a lambda of the constant `c` of `Link.lc` or `Link.lf`, or one of its other
+names of `Link.lr`, is a lambda of the input that the query may name by codes, which type checks in the
+context of the captured variables, and its closures in an environment `vs1` of these, where no type is
+bound or it names no type parameter, are function values of the type of the dispatcher of the constant,
+of the code of the closure of the lambda of the constant in an environment `vs2` of values of one class
+with those of `vs1`. -/
 theorem lamRen_code [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) {c : Id} {ps0 ps : List Param} {b0 b : Expr} {g : Id}
-    (hg : L.lc.lookup c = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
-    {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams (.Lambda ps b)) (vs : List Binding) :
+    (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
+    {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams (.Lambda ps b)) {vs1 vs2 : List Binding}
+    (hb : ∀ p ∈ L.laCtx R c ((L.la.lookup c).getD []), ∃ a, lookup_var vs1 p.1 = .Ok a)
+    (hrel : EnvSame O R.program (L.laCtx R c ((L.la.lookup c).getD [])) vs1 vs2) :
     ∃ Ts U, L.appTy R g = some (.FunctionType Ts U) ∧
-      (FunPlain O R (.FunctionType Ts U) (lamClo ps b tys vs) ∧
-        (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) (lamClo ps b tys vs)
-          (lamClo ps b tys vs))) ∧
-      linkCd O R.program (.FunctionType Ts U) (lamClo ps b tys vs) =
-        linkCd O R.program (.FunctionType Ts U) (lamClo ps0 b0 [] []) ∧
-      (∀ y, occurs_free y (.Lambda ps b) = false) ∧ R.codes (.Lambda ps b) = true ∧
-      LamWf R (L.laCtx R c []) (.Lambda ps b) (.FunctionType Ts U) := by
-  obtain ⟨hlc, hlr, hlm, hlf⟩ := lamsClosed_spec h
-  have hm := Inox.Lowered.mem_of_lookup hg
-  obtain ⟨hc, hla, -, hcodes0, -⟩ := hlc _ hm
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, Ts, U, hT, -, hwf0⟩ := lcCheck_spec hc
-  rw [hla] at hwf0
+      (FunPlain O R (.FunctionType Ts U) (lamClo ps b tys vs1) ∧
+        (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) (lamClo ps b tys vs1)
+          (lamClo ps b tys vs1))) ∧
+      linkCd O R.program (.FunctionType Ts U) (lamClo ps b tys vs1) =
+        linkCd O R.program (.FunctionType Ts U) (lamClo ps0 b0 [] vs2) ∧
+      R.codes (.Lambda ps b) = true ∧
+      LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
+  obtain ⟨-, -, hlr, hlm⟩ := lamsClosed_spec h
+  obtain ⟨⟨-, -, -, Ts, U, hT, hwf0, -⟩, hld, -, hcodes0, -⟩ := lamsClosed_lam h hg
+  rw [hld] at hwf0
+  simp only [Option.getD_none, Inox.Lowered.letsE, List.foldr_nil] at hwf0
+  have clo : ∀ ps b tys vs, eval O R.program true 0 (.Env tys vs) (.Lambda ps b) =
+      .Ok (lamClo ps b tys vs) := fun _ _ _ _ => by simp only [eval]
   rcases hr with he | hmr
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-    obtain ⟨hf, hcd⟩ := lamWf_code hO hTW hwf0 hty vs
-    exact ⟨Ts, U, hT, hf, hcd, lamWf_closed hwf0, hcodes0, hwf0⟩
+    obtain ⟨hf, m, v', hv', hcd⟩ := lamWf_val hO hTW hwf0 hb hrel hty (clo ps b tys vs1)
+    simp only [eval, Result.Ok.injEq] at hv'
+    subst hv'
+    exact ⟨Ts, U, hT, hf, hcd, hcodes0, hwf0⟩
   · obtain ⟨hrc, hcodes, -⟩ := hlr _ hmr
     have hl : (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)) = some (ps0, b0, g) := by
-      simp [hlm, hlf, hg]
+      simp only [hlm, List.lookup_nil]; exact hg
     obtain ⟨-, ha, Ts1, U1, hT1, hwf⟩ := lrCheck_spec hrc hl
     obtain ⟨rfl, rfl⟩ : Ts = Ts1 ∧ U = U1 := by
       have := hT.symm.trans hT1
       simpa using this
-    rw [hla] at hwf
-    obtain ⟨hf, hcd⟩ := lamWf_code hO hTW hwf hty vs
-    obtain ⟨hf1, -⟩ := lamWf_code hO hTW hwf (.inl rfl) []
-    obtain ⟨hf0, -⟩ := lamWf_code hO hTW hwf0 (.inl rfl) []
-    refine ⟨Ts, U, hT, hf, hcd.trans ?_, lamWf_closed hwf, hcodes, hwf⟩
-    have hev : Inox.Equivalent.EV (lamClo ps b [] []) (lamClo ps0 b0 [] []) := by
-      simp only [lamClo, capture_nil]
-      exact Inox.Alpha.lamAlpha_ev ha fun _ _ _ => rfl
-    simp only [linkCd]
-    exact chainCodeT_eq (.step ⟨CVal.selfT ⟨hf1.1.2, hf1.2⟩, CVal.selfT ⟨hf0.1.2, hf0.2⟩, .inr hev⟩)
+    have hf := (lamWf_val hO hTW hwf hb hrel hty (clo ps b tys vs1)).1
+    have hf1 := (lamWf_val hO hTW hwf hb hrel (.inl rfl) (clo ps b [] vs1)).1
+    obtain ⟨hf0, m, v', hv', hcd⟩ := lamWf_val hO hTW hwf0 hb hrel (.inl rfl) (clo ps0 b0 [] vs1)
+    simp only [eval, Result.Ok.injEq] at hv'
+    subst hv'
+    refine ⟨Ts, U, hT, hf, Eq.trans (chainCodeT_eq (.trans
+      (.step ⟨CVal.selfT ⟨hf.1.2, hf.2⟩, CVal.selfT ⟨hf1.1.2, hf1.2⟩, .inr (by
+        rcases hty with rfl | hty
+        · exact Inox.Equivalent.eqv_refl _
+        · exact ev_lam_tys hty tys [] _)⟩)
+      (.step ⟨CVal.selfT ⟨hf1.1.2, hf1.2⟩, CVal.selfT ⟨hf0.1.2, hf0.2⟩, .inr
+        (Inox.Alpha.lamAlpha_ev ha fun x h1 h0 => (Inox.Canon.lookup_sort_trim h1 vs1).trans
+          (Inox.Canon.lookup_sort_trim h0 vs1).symm)⟩))) hcd, hcodes, hwf⟩
 
 end
 
