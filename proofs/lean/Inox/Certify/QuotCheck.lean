@@ -47,7 +47,7 @@ may have variables of functions. -/
 def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
-    firstOrderCheck R r L (quotXq R.program es.contains L.srt) (quotPairs R r L es) &&
+    firstOrderCheck R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) (quotPairs R r L es) &&
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es &&
     queryRulesCheck R r L X V (predTot r Q.ans)
 
@@ -333,7 +333,7 @@ theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
 are congruent**, under what the solver assumes of the quotients. The oracle has to respect the
 equivalence of values where the input has variables of functions. -/
 theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : ByResults.fulls = []) {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
+    (hEC : O.ExtCoherent) (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
@@ -354,7 +354,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo (fun _ h => h) hft hqt
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hEC (fun _ h => (Bool.or_eq_true _ _).mp h) hft hqt
     rfl hA (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
@@ -521,8 +521,8 @@ theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L
 theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
-  have hxq : quotXq ({ R with interps := is } : InputRead).program es.contains L.srt =
-      quotXq R.program es.contains L.srt := rfl
+  have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
+      fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
   rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps, funTysOk_interps]
 

@@ -189,10 +189,10 @@ def solverLit (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
     | _ => false) &&
   litOk L [] (queryVars r) (queryOf r.tuples (appIds r) r.query) q'
 
-/-- The kinds of `xq` but those of function values and of sets: the kinds at which an extensional
+/-- The kinds of `xq` but those of closures and of sets: the kinds at which an extensional
 equality of the input may be lowered to an equality of the query (`fkQ`). -/
 def xqOk (xq : LK → Bool) (k : LK) : Bool :=
-  xq k && !fnKind k && !(k matches .mset _ _)
+  xq k && !(k matches .fn _ _) && !(k matches .mset _ _)
 
 /-- The operand `a` of an extensional equality is lowered to `a'` at the kind `k`, one of `xqOk`. -/
 def fkQ (S : LSig) (xq : LK → Bool) (Γ : Id → Option (Expr × LK)) (a a' : Expr) (k : LK) : Bool :=
@@ -907,8 +907,10 @@ theorem xqOk_xq {xq : LK → Bool} {k : LK} (h : xqOk xq k = true) : xq k = true
   simp only [xqOk, Bool.and_eq_true] at h; exact h.1.1
 
 omit [FunTyping] in
-theorem xqOk_fn {xq : LK → Bool} {k : LK} (h : xqOk xq k = true) : fnKind k = false := by
-  simp only [xqOk, Bool.and_eq_true, Bool.not_eq_true'] at h; exact h.1.2
+theorem xqOk_compat {xq : LK → Bool} {k k' : LK} (h : xqOk xq k = true) (hc : extCompat k k' = true) :
+    k = k' := by
+  simp only [xqOk, Bool.and_eq_true] at h
+  cases k <;> first | (simp at h; done) | exact LK.eqB_eq _ _ hc
 
 /-- The values of the kinds of `xq` are lowered to values that the query finds equal exactly where the
 input finds them extensionally equal, whatever the fuel, where the oracle determines that equality or
@@ -1648,9 +1650,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           rw [hXK k v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2 h.2, h.1] at this
           exact ⟨.bool this, fun _ _ => this⟩)
         (fun _ k k' v w v' w' a b a' b' m _ _ hc hv hw h ha hb => by
-          obtain rfl : k = k' := by
-            have hkf := xqOk_fn hv.1
-            cases k <;> first | (simp [fnKind] at hkf; done) | exact LK.eqB_eq _ _ hc
+          obtain rfl : k = k' := xqOk_compat hv.1 hc
           have := feval_equals_ok ha hb
           rw [hXK _ v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2 h.2, h.1] at this
           exact nf_of_false this)

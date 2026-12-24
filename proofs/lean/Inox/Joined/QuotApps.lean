@@ -339,7 +339,7 @@ variable [FunTyping] {D : List Data} {Gs : Graph} {O : Oracle} {Ps P : Program} 
 values and the same SMT values, and each is what some list is lowered to. -/
 theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S) :
     ∀ {ks : List LK} {xs ys zs xs' ys' : List Value} {Us : List Ty}, ks.all (keysIn E') = true →
-      ks.all (repKind (boolSorts E E'')) = true → Has K.kinds Cd (.tuple ks) (.TupleV xs) →
+      ks.all (repKind (comparedSorts E E'')) = true → Has K.kinds Cd (.tuple ks) (.TupleV xs) →
         Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         Has K.kinds Cd (.tuple ks) (.TupleV zs) → VKs K C ks xs xs' CT → VKs K C ks ys ys' CT →
           List.Forall₂ (HasV D) xs' Us → List.Forall₂ (HasV D) ys' Us → (∀ U ∈ Us, qArg S U = true) →
@@ -365,7 +365,7 @@ theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Re
 the same one for arguments that are the same SMT value. -/
 theorem graphTy_apps {G : Graph}
     (H : ClassHyps O Ps P Cd L.cmap C CT E E' E'' T σ nm F Rep D S) {g : Sig} {ks : List LK} {k : LK}
-    (hkm : ks.all (keysIn E') = true) (hks : ks.all (repKind (boolSorts E E'')) = true)
+    (hkm : ks.all (keysIn E') = true) (hks : ks.all (repKind (comparedSorts E E'')) = true)
     (hG : G g.name = some (appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k))
     (hret : g.ret = kindLowTy nm k) (hp : ∀ p ∈ g.params, qArg S p.2 = true) : GraphTy G D g := by
   refine ⟨_, hG, fun vs v hvs h => ?_⟩

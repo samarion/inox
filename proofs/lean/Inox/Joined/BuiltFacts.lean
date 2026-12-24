@@ -167,7 +167,7 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
 /-- Equal values of a kind whose equality is kept are lowered to the same SMT value of a type that SMT
 compares. -/
 theorem lowered_same {k : LK} (hm : keysIn E' k = true)
-    (hk : repKind (boolSorts E E'') k = true) {v w v' w' : Value}
+    (hk : repKind (comparedSorts E E'') k = true) {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
     (h : Veq O Ps v w true) {U : Ty} (hU : EqTy D U) (h1 : HasV D v' U)
     (h2 : HasV D w' U) : trV D v' = trV D w' := by
@@ -177,7 +177,7 @@ theorem lowered_same {k : LK} (hm : keysIn E' k = true)
 
 /-- A value of a kind whose equality is kept is lowered to one SMT value of a type that SMT compares. -/
 theorem lowered_unique {k : LK} (hm : keysIn E' k = true)
-    (hk : repKind (boolSorts E E'') k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
+    (hk : repKind (comparedSorts E E'') k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
     (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : EqTy D U)
     (h1 : HasV D v' U) (h2 : HasV D w' U) : trV D v' = trV D w' :=
   lowered_same H hm hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws.bool (H.bools hk hv)) hU h1 h2
@@ -195,7 +195,7 @@ theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
     (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
     (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w)
     (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) →
-      (repKind (boolSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) = true)
+      (repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) = true)
     {U : Ty}
     (hU : EqTy (dataOf r) U) (hw : HasV (dataOf r) w U)
     (hb : ∀ params body bs m v', Inox.Encoded.FunIn g [] params body (linkProgram R r L) →
