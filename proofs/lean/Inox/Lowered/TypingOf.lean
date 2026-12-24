@@ -598,7 +598,7 @@ theorem vk_map {K : CMap} {C : Codes} {A B : Option Ty} {a b : LK} {kt vt : Ty}
   obtain ⟨u, r, h⟩ := h
   cases r with
   | leaf hl => simp [isLeaf] at hl
-  | map r rd => exact ⟨_, _, _, _, rfl, _, _, .map r rd, by simpa only [Own.VK] using h⟩
+  | map r rd => exact ⟨_, _, _, _, rfl, _, _, .map r rd, by simp only [Own.VK] at h; exact h.2⟩
 
 /-- Where no representatives are chosen, these are the lookups of the map itself. -/
 theorem MapRel.look {K : CMap} {C : Codes} (hr : C.Plain) {a b : LK} {kt vt : Ty}
