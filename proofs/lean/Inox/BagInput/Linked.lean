@@ -115,6 +115,18 @@ def eqInsts (R : InputRead) (Ad : List (Id × List Ty)) : List Inst :=
     | .Ok (.Sort _ _ _ (some g)) => some (g, a.2)
     | _ => none)).filter isInstance
 
+/-- The types of the functions that drop the keys of multiplicity 0, which the checker adds to the encoded input
+without its declaring them: `walk` takes and gives the encoder's trees, and `drop` its bags, at any type of elements. -/
+def dropSigs (C : Coverage) : Inox.Joined.USig := fun f =>
+  let T := Ty.TypeParameter "T"
+  match C.plain.sig.drop with
+  | some (w, d) =>
+    if f == w then (["T"], [.ADTType C.names.bag [T], .ADTType C.names.bag [T], .ADTType C.names.bag [T]],
+      .ADTType C.names.bag [T])
+    else if f == d then (["T"], [.ADTType C.names.wbag [T]], .ADTType C.names.wbag [T])
+    else ([], [], .UnitType)
+  | none => ([], [], .UnitType)
+
 /-- The computed hypotheses of `no_solution_of_admCheck`, each with its name. -/
 def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String × Bool) :=
   let G := eqInsts R0 (inAds C R0.program)
@@ -126,7 +138,7 @@ def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String ×
     ("the lambdas of the input are read from its functions", bodiesGeneric R0),
     ("the lambdas of the encoded input are those of the certificate", lamsListedB Re (certLams C Re)),
     ("the uninterpreted functions of the encoded input are of the types that it declares",
-      sigsDeclB Re (encSigs C R0 Re)),
+      sigsDeclX Re (dropSigs C) (encSigs C R0 Re)),
     ("the instances of the equalities of the input are typed", relInstsOk R0.program (inSigs C R0) G),
     ("the instances of the equalities of the encoded input are typed",
       relInstsOk Re.program (encSigs C R0 Re) G'),
@@ -273,7 +285,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO rfl hv hid
     (fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)) hit
   have hfitE : InputRead.SigsFit (withInterps C { R0 with interps := is } Re) :=
-    sigsDeclB_ok hsd fun _ _ _ _ _ _ hm => encSigs_of_mem hud hm
+    sigsDeclX_ok hsd fun _ _ _ _ _ _ hm => encSigs_of_mem hud hm
   obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE
   refine no_solution_of_varsOf hO hR hE hTW h is hid hL hit
     (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE

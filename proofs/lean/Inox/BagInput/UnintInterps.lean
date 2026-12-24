@@ -592,7 +592,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have ht0 : (sigOf C).totalFns = true := by
     have h := hsc
     simp only [varSigCheck, Bool.and_eq_true] at h
-    exact h.1.1.1
+    exact h.1.1
   simp only [resultsRefCheck, Bool.and_eq_true, Bool.not_eq_true'] at hck
   obtain ⟨⟨hasm, hta⟩, hck⟩ := hck
   split at hck

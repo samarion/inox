@@ -511,19 +511,6 @@ def encSigs (C : Coverage) (R0 Re : InputRead) : InterpSigs :=
   funext is f tps
   exact (Inox.TypeCheck.lookupInterpC_eq f tps is).symm
 
-/-- The interpretations that the checker adds, of merges of maps and of the functions that drop the keys of
-multiplicity 0, have type arguments and a body of the type of their result, under the instances of all of
-them (`addedSigs`). -/
-def mergeSigsCheck (C : Coverage) (Re : InputRead) : Bool :=
-  (addedInterps C.names C.plain.sig Re).all fun
-    | .Interpretation g tps _ pts r _ => !tps.isEmpty && declared_types Re.sorts tps &&
-      tysEq (erase_all tps) tps &&
-      match lookup_interpretation (addedInterps C.names C.plain.sig Re) g tps with
-      | .Ok (.Interpretation _ _ ps pts' r' b) => tysEq (erase_all pts) (erase_all pts') &&
-          tyEq (erase r) (erase r') && ids_fit_exactly ps (erase_all pts) &&
-          optTyIs (type_of Re.program (sigInsts (addedSigs C Re)) [] (zip_params ps (erase_all pts)) b) (erase r)
-      | _ => false
-
 /-- An instance of an interpretation of a program, of its declared types, whose body has the type of its
 result. -/
 theorem interp_inst_ok {P : Program} {gt : List Inst} {f g : Id} {us vs ts pts : List Ty} {u r : Ty}
@@ -549,6 +536,44 @@ def ownInsts (Re : InputRead) (g : Id) (xs : List Id) : List Inst :=
 
 theorem ownInsts_interps (Re : InputRead) (js : List Interpretation) :
     ownInsts { Re with interps := js } = ownInsts Re := rfl
+
+/-- The instances of the functions of the encoded input that the bodies of the functions that drop the keys of
+multiplicity 0 call, at the types of `CSig.dropTys`: those of the encoder's function `get` and of the invariant of
+its trees and the equality of its bags, which these bodies construct, and those that their bodies call. -/
+def dropFunInsts (C : Coverage) (Re : InputRead) : List Inst :=
+  match C.plain.sig.drop with
+  | none => []
+  | some _ => (instsOf Re (C.plain.sig.dropTys.flatMap fun T => (C.names.get, [T]) :: Re.sorts.flatMap fun
+      | .Sort s _ i e => if s == C.names.bag || s == C.names.wbag then (i.toList ++ e.toList).map (·, [T]) else [])).filter
+      isInstance
+
+/-- The instances under which the bodies of the interpretations that the checker adds type check: theirs, and those
+of the functions that these bodies call (`dropFunInsts`). -/
+def addedGt (C : Coverage) (Re : InputRead) : List Inst := dropFunInsts C Re ++ sigInsts (addedSigs C Re)
+
+/-- The interpretations that the checker adds, of merges of maps and of the functions that drop the keys of
+multiplicity 0, have type arguments and a body of the type of their result, under the instances of all of
+them and of the functions that they call (`addedGt`). -/
+def mergeSigsAll (C : Coverage) (Re : InputRead) : Bool :=
+  (addedInterps C.names C.plain.sig Re).all fun
+    | .Interpretation g tps _ pts r _ => !tps.isEmpty && declared_types Re.sorts tps &&
+      tysEq (erase_all tps) tps &&
+      match lookup_interpretation (addedInterps C.names C.plain.sig Re) g tps with
+      | .Ok (.Interpretation _ _ ps pts' r' b) => tysEq (erase_all pts) (erase_all pts') &&
+          tyEq (erase r) (erase r') && ids_fit_exactly ps (erase_all pts) &&
+          optTyIs (type_of Re.program (addedGt C Re) [] (zip_params ps (erase_all pts)) b) (erase r)
+      | _ => false
+
+/-- `mergeSigsAll`, where the instances of the functions that the added interpretations call type check. -/
+def mergeSigsCheck (C : Coverage) (Re : InputRead) : Bool :=
+  mergeSigsAll C Re && instances_ok Re.program (addedGt C Re) (dropFunInsts C Re)
+
+theorem mergeSigs_all {C : Coverage} {Re : InputRead} (h : mergeSigsCheck C Re = true) : mergeSigsAll C Re = true := by
+  simp only [mergeSigsCheck, Bool.and_eq_true] at h; exact h.1
+
+theorem mergeSigs_funs {C : Coverage} {Re : InputRead} (h : mergeSigsCheck C Re = true) :
+    instances_ok Re.program (addedGt C Re) (dropFunInsts C Re) = true := by
+  simp only [mergeSigsCheck, Bool.and_eq_true] at h; exact h.2
 
 /-- Whether the instances `G0` of functions of the encoded input type check next to those of its
 uninterpreted functions (`relInstsOk`), and have one of each function of the input without type
@@ -585,10 +610,10 @@ theorem addedSig_facts (hi : Re.interps = allInterps C R0 Re) (hmc : mergeSigsCh
     declared_types Re.sorts us = true ∧ ∃ g vs ps pts r b,
       lookup_interpretation Re.interps f (erase_all us) = .Ok (.Interpretation g vs ps pts r b) ∧
       ids_fit_exactly ps ts = true ∧ erase_all ts = erase_all pts ∧ erase u = erase r ∧
-      type_of Re.program (sigInsts (addedSigs C Re)) [] (zip_params ps ts) b = some (erase u) := by
+      type_of Re.program (addedGt C Re) [] (zip_params ps ts) b = some (erase u) := by
   obtain ⟨⟨g, tps, ps0, pts, r, b0⟩, hm0, he⟩ := List.mem_map.1 hm
   cases he
-  have h1 := List.all_eq_true.1 hmc _ hm0
+  have h1 := List.all_eq_true.1 (mergeSigs_all hmc) _ hm0
   simp only [Bool.and_eq_true] at h1
   obtain ⟨⟨⟨-, hds⟩, htp⟩, h1⟩ := h1
   split at h1
@@ -604,7 +629,9 @@ theorem addedSig_facts (hi : Re.interps = allInterps C R0 Re) (hmc : mergeSigsCh
 
 /-- The instances of the interpretations that the checker adds type check under themselves. -/
 theorem addedInsts_ok (hi : Re.interps = allInterps C R0 Re) (hmc : mergeSigsCheck C Re = true) :
-    instances_ok Re.program (sigInsts (addedSigs C Re)) (sigInsts (addedSigs C Re)) = true := by
+    instances_ok Re.program (addedGt C Re) (addedGt C Re) = true := by
+  rw [show addedGt C Re = dropFunInsts C Re ++ sigInsts (addedSigs C Re) from rfl, Inox.Joined.instances_ok_append_l]
+  rw [← show addedGt C Re = dropFunInsts C Re ++ sigInsts (addedSigs C Re) from rfl, mergeSigs_funs hmc, Bool.true_and]
   refine instances_ok_of_forall fun i hm => ?_
   obtain ⟨⟨f, us, ts, u⟩, hm', rfl⟩ := List.mem_map.1 hm
   obtain ⟨hds, g, vs, ps, pts, r, b, hl, hids, hts, hu, ht⟩ := addedSig_facts hi hmc hm'
@@ -621,7 +648,7 @@ theorem encInterp_of (hi : Re.interps = allInterps C R0 Re)
     (hm : (f, us, ts, u) ∈ encSigs C R0 Re) :
     EncInterp C.names (K_of C) R0.program Re.program f us ts u := by
   have hF := progFit_of hb hpf hef
-  have hmc' := List.all_eq_true.1 hmc
+  have hmc' := List.all_eq_true.1 (mergeSigs_all hmc)
   rcases List.mem_append.1 hm with hm | hm
   · obtain ⟨⟨g, us0, ts0, u0⟩, hm0, he⟩ := List.mem_map.1 hm
     cases he

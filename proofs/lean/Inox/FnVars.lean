@@ -420,9 +420,11 @@ inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Pr
       PosTy S N Te ok F X Y G D (.FunctionType ts u) (.fn ks k)
   /-- Functions whose encodings drop the keys of multiplicity 0 from the bags they give, of elements that functions
   may take. -/
-  | drop {ts : List Ty} {A : Ty} {ks : List Kind} {i : Nat} (hg : G (.FunctionType ts (.BagType A)) (.fn ks (.bag i)))
+  | drop {ts : List Ty} {A : Ty} {ks : List Kind} {i : Nat} {k : Kind}
+      (hg : G (.FunctionType ts (.BagType A)) (.fn ks (.bag i)))
       (hts : FnsTyAt S N Te ok X Y false (.TupleType ts) (.tuple ks)) (hF : F (.tuple ks))
       (hu : FnsTyAt S N Te ok X Y false (.BagType A) (.bag i)) (hFu : F (.bag i)) (hi : Te i A)
+      (ha : ArgTy S N Te A k) (hbk : BagKind S i k)
       (hd : Inox.Bags.dropsAt N S (.FunctionType ts (.BagType A)) = true) :
       PosTy S N Te ok F X Y G D (.FunctionType ts (.BagType A)) (.fn ks (.bag i))
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : PosTy S N Te ok F X Y G D t k)
@@ -444,7 +446,7 @@ theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind �
   | base h hk ht => exact .base h (hF hk) ht
   | sort h => exact .sort (hD h)
   | fn hg hts hk _ htd ih => exact .fn (hG hg) hts (hF hk) ih htd
-  | drop hg hts hk hu hku hi hd => exact .drop (hG hg) hts (hF hk) hu (hF hku) hi hd
+  | drop hg hts hk hu hku hi ha hb hd => exact .drop (hG hg) hts (hF hk) hu (hF hku) hi ha hb hd
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | set _ hn ht ih => exact .set ih hn ht
   | map _ _ hn hn' ht ht' ih ihv => exact .map ih ihv hn hn' ht ht'
@@ -490,7 +492,7 @@ theorem PosTy.fn_tidy {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F : Kind �
   cases h with
   | base _ _ ht => exact .inl ht
   | fn _ _ _ _ htd => simpa only [tidyFree] using htd
-  | drop _ _ _ _ _ _ hd => exact .inr hd
+  | drop _ _ _ _ _ _ _ _ hd => exact .inr hd
 
 /-- The tidy encodings of the bags of the elements `i` of the type `A` that relate to typed bags are of the encoded
 type. -/
@@ -537,6 +539,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
       EncPos O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
     (hkt : ∀ t, tidyFree (keptAt N S) t = true → tidyFree (keptAt N S) (O.resolve tys t) = true)
     (hdrop : ∀ A i, Te i A → S.drop.isSome = true → S.dropTys (encTy N A) = true →
+      ∀ k, ArgTy S N Te A k → BagKind S i k → erase A = A →
       DropTyped O Ps P N R E T0 S (O.resolve tys A) i)
     (ht : erase t = t) :
     erase (O.resolve tys t) = O.resolve tys t ∧
@@ -575,13 +578,13 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
       fn_enc_pos hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2.2.1 hu1.2.1.pair
         (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.2.1 ht1.2.2.2 hu1.2.2) ad,
       fn_sameTy hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht1.1 ht1.2.2.1 hu1.2.2⟩
-  | @drop ts A ks i hg hts hkf hu hku hi hd =>
-    have ad := hadm _ _ _ _ (.drop hg hts hkf hu hku hi hd) hg
+  | @drop ts A ks i k' hg hts hkf hu hku hi hae hbk hd =>
+    have ad := hadm _ _ _ _ (.drop hg hts hkf hu hku hi hae hbk hd) hg
     simp only [erase, Ty.FunctionType.injEq] at ht
     have ht1 := base hts (by simp only [erase, ht.1]) hkf
     have hu1 := base hu (by simpa only [erase] using ht.2) hku
     simp only [Inox.Bags.dropsAt, Bool.and_eq_true] at hd
-    have hdr := hdrop A i hi hd.1 hd.2
+    have hdr := hdrop A i hi hd.1 hd.2 k' hae hbk (by simpa only [erase, Ty.BagType.injEq] using ht.2)
     have er : O.resolve tys (.BagType A) = .BagType (O.resolve tys A) := by rw [hO.resolve]
     have ef : O.resolve tys (.FunctionType ts (.BagType A)) =
         .FunctionType (O.resolve_all tys ts) (.BagType (O.resolve tys A)) := by
