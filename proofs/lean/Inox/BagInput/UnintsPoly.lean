@@ -114,19 +114,30 @@ theorem param_types_substParams (σ : List (Id × Ty)) : ∀ ps : List Param,
   | .Param _ t :: ps => by
     simp only [Simplified.substParams, param_types, Simplified.substTys, param_types_substParams σ ps]
 
+/-- Without refinements, the types of parameters where the type parameters are replaced everywhere are those where
+they are replaced outside of the expressions of refinements. -/
+theorem erase_paramTys_psubst (σ : List (Id × Ty)) : ∀ ps : List Param,
+    erase_all (param_types (Inox.TypeSubst.psubst (fun a => σ.lookup a) ps)) =
+      erase_all (param_types (Simplified.substParams σ ps))
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [Inox.TypeSubst.psubst, Simplified.substParams, param_types, erase_all, erase_dsubst σ t,
+      erase_paramTys_psubst σ ps]
+
 /-- The types of the parameters of a type of functions at type arguments, without refinements. -/
 theorem paramTys_tyAt {σ : List (Id × Ty)} {s : List Param} (hσ : ∀ a, (σ.lookup a).map erase = ctx_type s a)
     {T : Ty} (hT : isArrow T = true) : erase_all (paramTysOf (tyAt σ T)) = subst_types s (paramTysOf T) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT
-  · simp only [tyAt, paramTysOf, erase_substTys hσ]
-  · simp only [tyAt, paramTysOf, param_types_substParams, erase_substTys hσ]
+  · simp only [tyAt, Inox.TypeSubst.dsubst, paramTysOf, erase_all_dsubsts, erase_substTys hσ]
+  · simp only [tyAt, Inox.TypeSubst.dsubst, paramTysOf, erase_paramTys_psubst, param_types_substParams,
+      erase_substTys hσ]
 
 /-- The type of the result of a type of functions at type arguments, without refinements. -/
 theorem resTy_tyAt {σ : List (Id × Ty)} {s : List Param} (hσ : ∀ a, (σ.lookup a).map erase = ctx_type s a)
     {T : Ty} (hT : isArrow T = true) : erase (resTyOf (tyAt σ T)) = subst_type s (resTyOf T) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT
-  · simp only [tyAt, resTyOf, erase_substTy hσ]
-  · simp only [tyAt, resTyOf, erase_substTy hσ]
+  · simp only [tyAt, Inox.TypeSubst.dsubst, resTyOf, erase_dsubst, erase_substTy hσ]
+  · simp only [tyAt, Inox.TypeSubst.dsubst, resTyOf, erase_dsubst, erase_substTy hσ]
 
 theorem lookup_interpretation_cases : ∀ (is : List Interpretation) (f : Id) (tps : List Ty),
     (∃ i, lookup_interpretation is f tps = .Ok i) ∨ lookup_interpretation is f tps = .Stuck
