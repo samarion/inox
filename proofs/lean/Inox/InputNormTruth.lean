@@ -383,6 +383,19 @@ theorem notTruth3_readBack (N : Names) (c : Inox.Input.Ctx) (e : Expr) (h : Eval
     | (simp only [EvalOk3] at h; simp only [readBack, h.1]; rfl)
     | (simp only [readBack]; rfl)
     | (simp only [readBack]; split <;> rfl)
+  case IfExpr i a b =>
+    simp only [EvalOk3] at h
+    have e : readBack N c (.IfExpr i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e, h.2.1]
+    rfl
+  case BagUnion a b =>
+    simp only [EvalOk3] at h
+    have e : readBack N c (.BagUnion a b) = .BagUnion (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e]
+    rfl
   case Plus a b =>
     simp only [readBack]
     split
@@ -428,9 +441,12 @@ theorem ttr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N
     exact TTr.equals (ttr_readBack N c hN hM a h.2.1) (ttr_readBack N c hN hM b h.2.2)
   | .PropIf i a b, h => by
     simp only [TruthOk3] at h
-    simp only [readBack, h.1]
-    exact TTr.if_ (ttr_readBack N c hN hM i h.2.1) (ttr_readBack N c hN hM a h.2.2.1)
-      (ttr_readBack N c hN hM b h.2.2.2)
+    have e : readBack N c (.PropIf i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e, h.2.1]
+    exact TTr.if_ (ttr_readBack N c hN hM i h.2.2.1) (ttr_readBack N c hN hM a h.2.2.2.1)
+      (ttr_readBack N c hN hM b h.2.2.2.2)
   | .ExtEquals a b, h => by
     simp only [TruthOk3] at h
     obtain ⟨hm, ha, hb, hag⟩ := h
@@ -699,8 +715,15 @@ theorem good_prop (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c)
       ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
   case PropIf i a b =>
     simp only [EvalOk3] at h
-    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
-      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+    have hn : NoChain N (.PropIf i a b) := by
+      have h1 := h.1
+      simp only [BagTysOk] at h1
+      exact h1.1
+    have e : readBack N c (.PropIf i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ hn
+    exact ⟨by simp only [e, h.2.1, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact ⟨hn, h.2⟩)⟩
   all_goals simp only [EvalOk3] at h
 
 /-- **A proposition reads back with its truth.** Where a proposition meets the conditions, the

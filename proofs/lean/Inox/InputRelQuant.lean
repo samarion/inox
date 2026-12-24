@@ -19,10 +19,10 @@ of its types fails (`asmC`). Of two related programs, the quantifiers of a famil
 * the instances are simulated for truth (`TSimR`) by any assignment of the source that relates to
   the target's truth as the theorem says (`hsim`): this is what the simulation of the bodies of
   the pairs gives, with the truth of their own quantifiers as a hypothesis;
-* `R` is reflexive, so that a value that the target's quantifier binds is related to itself on
-  the source's side;
-* the oracle answers the questions of the types of parameters alike in related environments of
-  the two programs (`TypesR`);
+* a value that a quantifier of `Q` binds, of the types of its parameters, is related to itself
+  (`hV`), so that the source's quantifier binds it too;
+* the oracle answers the questions of the types of the parameters of the quantifiers of `Q` alike
+  in related environments of the two programs (`TypesQ`, which `TypesR` gives for all parameters);
 * where the functions are partial, an instance that gets stuck in the source gets stuck in the
   target (`hstuck`), since such instances don't count.
 
@@ -57,7 +57,17 @@ def TypesR : Prop :=
   ∀ penv penv' vs ps, REnv R penv penv' →
     (O.WFC (.params_have_types P penv vs ps) ↔ O.WFC (.params_have_types P' penv' vs ps)) ∧
       O.params_have_types P' penv' vs ps = O.params_have_types P penv vs ps
+
+/-- `TypesR` at the parameters of the quantifiers of `Q` only. -/
+def TypesQ (Q : List Param → Expr → Expr → Prop) : Prop :=
+  ∀ ps b b', Q ps b b' → ∀ penv penv' vs, REnv R penv penv' →
+    (O.WFC (.params_have_types P penv vs ps) ↔ O.WFC (.params_have_types P' penv' vs ps)) ∧
+      O.params_have_types P' penv' vs ps = O.params_have_types P penv vs ps
 end
+
+theorem TypesR.typesQ {R : Expr → Expr → Prop} {O : Oracle} {P P' : Program}
+    (h : TypesR R O P P') (Q : List Param → Expr → Expr → Prop) : TypesQ R O P P' Q :=
+  fun ps _ _ _ penv penv' vs he => h penv penv' vs ps he
 
 variable {R : Expr → Expr → Prop} {O : Oracle} {P P' : Program}
 
@@ -92,9 +102,11 @@ theorem inst_stuck {A A' : Asm} {b b' : Expr} {env env' : Env} (he : REnv R env 
 
 /-- The quantifiers of `Q` and the assumptions of `Qa` have the same truth in related programs,
 where their instances are simulated for truth given that they do. -/
-theorem asmR_asmC (hO : O.Sound) (hR : ∀ b, R b b) (hT : TypesR R O P P')
-    (hft : partialFns P' = partialFns P)
-    {Q : List Param → Expr → Expr → Prop} {Qa : Expr → Expr → Prop}
+theorem asmR_asmC (hO : O.Sound) (hft : partialFns P' = partialFns P)
+    {Q : List Param → Expr → Expr → Prop} {Qa : Expr → Expr → Prop} (hT : TypesQ R O P P' Q)
+    (hV : ∀ ps b b', Q ps b b' → ∀ penv vs,
+      (O.WFC (.params_have_types P penv vs ps) → O.params_have_types P penv vs ps = true) →
+        RVs R vs vs)
     (hQ : ∀ ps b b', Q ps b b' → ∀ x, occurs_free x (.Forall ps b') = occurs_free x (.Forall ps b))
     (hQa : ∀ p p', Qa p p' → ∀ x, occurs_free x p' = occurs_free x p)
     (hsim : ∀ A, AsmR R A (asmC noGraph O P') Q Qa → ∀ fuel,
@@ -116,16 +128,16 @@ theorem asmR_asmC (hO : O.Sound) (hR : ∀ b, R b b) (hT : TypesR R O P P')
       have hpc : REnv R (capture env (.Forall ps (.BooleanLiteral true)))
           (capture env' (.Forall ps (.BooleanLiteral true))) := he.capture fun _ => rfl
       rcases Inox.FMono.asmD_node_inv h with ⟨rfl, vs, hw, hv, m, hm⟩ | ⟨rfl, ht⟩
-      · obtain ⟨hw', hv'⟩ := hT _ _ vs ps hpc
+      · obtain ⟨hw', hv'⟩ := hT ps b b' hq _ _ vs hpc
         refine (Inox.FMono.asmC_false_iff hO).2 ⟨vs, hw'.1 hw, hv'.trans hv, m, ?_⟩
-        exact tinst_sim ((hsim _ (ih _ _ _ _) m).1 ps b b' hq) hc (rvs_refl hR vs) hm
+        exact tinst_sim ((hsim _ (ih _ _ _ _) m).1 ps b b' hq) hc (hV ps b b' hq _ vs fun _ => hv) hm
       · refine (Inox.FMono.asmC_true_iff hO).2 fun vs hvs' hns' => ?_
-        obtain ⟨hw', hv'⟩ := hT _ _ vs ps hpc
+        obtain ⟨hw', hv'⟩ := hT ps b b' hq _ _ vs hpc
         have hvs := fun hw => hv' ▸ hvs' (hw'.1 hw)
         obtain ⟨m, hm⟩ := ht vs hvs fun hp hb ⟨m, hm⟩ => hns' (hft ▸ hp) hb
-          (inst_stuck hc (rvs_refl hR vs)
+          (inst_stuck hc (hV ps b b' hq _ vs hvs)
             (hstuck hp _ (ih _ _ _ _) ps b b' hq) hm)
-        exact ⟨m, tinst_sim ((hsim _ (ih _ _ _ _) m).1 ps b b' hq) hc (rvs_refl hR vs) hm⟩
+        exact ⟨m, tinst_sim ((hsim _ (ih _ _ _ _) m).1 ps b b' hq) hc (hV ps b b' hq _ vs hvs) hm⟩
     · obtain ⟨m, hm⟩ := Inox.FMono.asmD_node_as_inv h
       exact Inox.FMono.asmC_as_of_capture hO
         ((hsim _ (ih _ _ _ _) m).2 p p' hq _ _ r (he.capture (hQa p p' hq)) hm)

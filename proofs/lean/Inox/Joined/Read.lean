@@ -2,6 +2,7 @@
 module
 
 public import Inox.FLocal
+public import Inox.InputPolarity
 public import Inox.Joined.Never
 public import Inox.Joined.TypedOfTy
 public import Inox.Joined.LeafTcv
@@ -5729,9 +5730,6 @@ def readInputKinds (certificate : Sexp) :
           (Inox.Input.readSortTy c tps 100 s).map (Param.Param x)).map (Ty.PiType · U)
       | none => (ps.mapM (Inox.Input.readSortTy c tps 100)).map (Ty.FunctionType · U)
     pure (t.id f, tps, T)
-  -- where the solver compares functions by their values, an equality of values of a type that
-  -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
-  let extEq := Inox.PropRead.extensional (sectionOf certificate "simplifications")
   -- the values of function types are total where the certificate says so
   let total := (sectionOf certificate "simplifications").contains
     (.expr [.atom "function-types", .atom "total"])
@@ -5749,15 +5747,35 @@ def readInputKinds (certificate : Sexp) :
   -- the parameters of the functions, of their types
   let paramTys (ps : List Id) (f : Inox.Input.Fun) : List (Id × Ty) :=
     ps.zip f.sorts |>.filterMap fun (x, s) => (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)
-  -- the functions whose bodies are propositions, whose calls are then propositions too
-  let props := Inox.PropRead.propFuns extEq eqs tySig
+  -- the functions whose bodies are propositions, whose calls are then propositions too, where
+  -- equalities of values of types that contain functions are extensional or not (`ext`)
+  let propsWith (ext : Bool) := Inox.PropRead.propFuns ext eqs tySig
     ((read.zip fs).map fun (d, f) => match d with
       | .FunDef g _ ps _ _ b => (g, paramTys ps f, b)) (fs.length + 1) []
+  let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
+  -- where the solver compares functions by their values, an equality of values of a type that
+  -- contains functions is extensional, a proposition (`Inox.PropRead.propify`). Where it compares
+  -- them as they are written (`function-equality intensional`), by a relation that implies their
+  -- extensional equality, it is read so too where the bodies of the functions have no
+  -- comparisons and the constraints have them only in positive positions
+  -- (`Inox.Polarity.positiveOnly`): a reading of these comparisons by relations that imply them
+  -- has no solution where the extensional one has none (`Inox.Polarity.strengthen_fails`)
+  let simplifications := sectionOf certificate "simplifications"
+  let positive : Bool :=
+    simplifications.contains (.expr [.atom "function-equality", .atom "intensional"]) &&
+      !simplifications.contains (.expr [.atom "function-equality", .atom "none"]) &&
+      (let props := propsWith true
+       (read.zip fs).all (fun (d, f) => match d with
+          | .FunDef _ _ ps _ _ b =>
+            Inox.Polarity.cmpFree 1000 (Inox.PropRead.propify true eqs tySig props 1000 (paramTys ps f) b)) &&
+        (query ++ refinedVars.map (·.2.2)).all fun q =>
+          Inox.Polarity.positiveOnly 1000 (Inox.PropRead.propify true eqs tySig props 1000 Γq q))
+  let extEq := Inox.PropRead.extensional simplifications || positive
+  let props := propsWith extEq
   -- every expression is read with the connectives over propositions as propositional ones, and
   -- with extensional equalities where `extEq`
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
     Inox.PropRead.propify extEq eqs tySig props 1000 Γ e
-  let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
   let read := (read.zip fs).map fun (d, f) => match d with
     | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
   -- the comparisons that the semantics can't make as Inox does, of values with functions where

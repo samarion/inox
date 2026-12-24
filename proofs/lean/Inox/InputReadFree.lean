@@ -17,7 +17,9 @@ propositions or of Booleans that the reader tells (`mkIte`, …), a sum or a pro
 otherwise, a set and a map as insertions and updates, a literal as the negation or the unsigned
 view of another, and the remainder and the modulo swapped, none of which changes the variables
 that occur free. The only types that it changes are those of the bags of one pair, which it takes
-from the context (`bagElemTy`): `BagTysOk` asks that they be the bags' own.
+from the context (`bagElemTy`): `BagTysOk` asks that they be the bags' own. It also asks that no
+union or conditional print as the unions of a bag of several pairs (`NoChain`), which the reader
+reads as the bag of the pairs, without the conditions that compare their keys.
 -/
 
 namespace Inox.InputPrint
@@ -25,17 +27,17 @@ open Inox.Semantics Inox.Input
 
 mutual
 /-- Each bag of one pair in `e` has the type of its elements that the reader gives it. -/
-def BagTysOk (c : Ctx) : Expr → Prop
-  | .Assume a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
+def BagTysOk (N : Names) (c : Ctx) : Expr → Prop
+  | .Assume a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
   | .Variable _ => True
-  | .Let _ a1 a2 => BagTysOk c a1 ∧ BagTysOk c a2
-  | .Application a0 a1 => BagTysOk c a0 ∧ BagTysOks c a1
-  | .Lambda _ a1 => BagTysOk c a1
-  | .Forall _ a1 => BagTysOk c a1
-  | .UninterpretedCall _ _ a2 => BagTysOks c a2
+  | .Let _ a1 a2 => BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .Application a0 a1 => BagTysOk N c a0 ∧ BagTysOks N c a1
+  | .Lambda _ a1 => BagTysOk N c a1
+  | .Forall _ a1 => BagTysOk N c a1
+  | .UninterpretedCall _ _ a2 => BagTysOks N c a2
   | .Error => True
-  | .FunctionInvocation _ _ a2 => BagTysOks c a2
-  | .IfExpr a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
+  | .FunctionInvocation _ _ a2 => BagTysOks N c a2
+  | .IfExpr a0 a1 a2 => NoChain N (.IfExpr a0 a1 a2) ∧ BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
   | .CharLiteral _ => True
   | .BVLiteral _ _ _ => True
   | .IntegerLiteral _ => True
@@ -49,105 +51,105 @@ def BagTysOk (c : Ctx) : Expr → Prop
   | .RoundTowardPositive => True
   | .RoundTowardNegative => True
   | .RoundTowardZero => True
-  | .ADT _ _ a2 => BagTysOks c a2
-  | .IsConstructor a0 _ => BagTysOk c a0
-  | .ADTSelector a0 _ => BagTysOk c a0
-  | .Equals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .And a0 => BagTysOks c a0
-  | .Or a0 => BagTysOks c a0
-  | .Implies a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .Not a0 => BagTysOk c a0
-  | .StringConcat a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .SubString a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .StringLength a0 => BagTysOk c a0
-  | .Plus a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .Minus a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .UMinus a0 => BagTysOk c a0
-  | .Times a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .Division a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .Remainder a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .Modulo a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .LessThan a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .GreaterThan a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .LessEquals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .GreaterEquals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BVNot a0 => BagTysOk c a0
-  | .BVAnd a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BVOr a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BVXor a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BVShiftLeft a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BVAShiftRight a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BVLShiftRight a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BVNarrowingCast a0 _ => BagTysOk c a0
-  | .BVWideningCast a0 _ => BagTysOk c a0
-  | .BVUnsignedToSigned a0 => BagTysOk c a0
-  | .BVSignedToUnsigned a0 => BagTysOk c a0
-  | .BVToInt a0 => BagTysOk c a0
-  | .IntToBV _ _ a2 => BagTysOk c a2
-  | .FPEquals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPAdd a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .FPSub a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .FPUMinus a0 => BagTysOk c a0
-  | .FPFMA a0 a1 a2 a3 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2 ∧ BagTysOk c a3
-  | .FPMul a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .FPDiv a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .FPAbs a0 => BagTysOk c a0
-  | .FPMax a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPMin a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPRound a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .Sqrt a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPCast _ _ a2 a3 => BagTysOk c a2 ∧ BagTysOk c a3
-  | .FPFromBinary _ _ a2 => BagTysOk c a2
-  | .FPToBV _ _ a2 a3 => BagTysOk c a2 ∧ BagTysOk c a3
-  | .FPToReal a0 => BagTysOk c a0
-  | .FPLessThan a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPGreaterThan a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPLessEquals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPGreaterEquals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FPIsZero a0 => BagTysOk c a0
-  | .FPIsInfinite a0 => BagTysOk c a0
-  | .FPIsNaN a0 => BagTysOk c a0
-  | .FPIsNegative a0 => BagTysOk c a0
-  | .FPIsPositive a0 => BagTysOk c a0
-  | .FPIsNormal a0 => BagTysOk c a0
-  | .FPIsSubnormal a0 => BagTysOk c a0
-  | .Tuple a0 => BagTysOks c a0
-  | .TupleSelect a0 _ => BagTysOk c a0
-  | .FiniteSet a0 _ => BagTysOks c a0
-  | .SetAdd a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .ElementOfSet a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .SubsetOf a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .SetIntersection a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .SetUnion a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .SetDifference a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FiniteBag a0 a1 => BagTysPairs c a0 ∧ (a0.length = 1 → bagElemTy c = a1)
-  | .BagAdd a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .MultiplicityInBag a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BagIntersection a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BagUnion a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .BagDifference a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .FiniteMap a0 a1 _ _ => BagTysPairs c a0 ∧ BagTysOk c a1
-  | .MapApply a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .MapUpdated a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .MapMerge a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .PropAnd a0 => BagTysOks c a0
-  | .PropOr a0 => BagTysOks c a0
-  | .PropImplies a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .PropNot a0 => BagTysOk c a0
-  | .PropEquals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .PropIf a0 a1 a2 => BagTysOk c a0 ∧ BagTysOk c a1 ∧ BagTysOk c a2
-  | .PropAssume a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .ExtEquals a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .ExtElementOfSet a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
-  | .ExtSubsetOf a0 a1 => BagTysOk c a0 ∧ BagTysOk c a1
+  | .ADT _ _ a2 => BagTysOks N c a2
+  | .IsConstructor a0 _ => BagTysOk N c a0
+  | .ADTSelector a0 _ => BagTysOk N c a0
+  | .Equals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .And a0 => BagTysOks N c a0
+  | .Or a0 => BagTysOks N c a0
+  | .Implies a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .Not a0 => BagTysOk N c a0
+  | .StringConcat a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .SubString a0 a1 a2 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .StringLength a0 => BagTysOk N c a0
+  | .Plus a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .Minus a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .UMinus a0 => BagTysOk N c a0
+  | .Times a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .Division a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .Remainder a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .Modulo a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .LessThan a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .GreaterThan a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .LessEquals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .GreaterEquals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BVNot a0 => BagTysOk N c a0
+  | .BVAnd a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BVOr a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BVXor a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BVShiftLeft a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BVAShiftRight a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BVLShiftRight a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BVNarrowingCast a0 _ => BagTysOk N c a0
+  | .BVWideningCast a0 _ => BagTysOk N c a0
+  | .BVUnsignedToSigned a0 => BagTysOk N c a0
+  | .BVSignedToUnsigned a0 => BagTysOk N c a0
+  | .BVToInt a0 => BagTysOk N c a0
+  | .IntToBV _ _ a2 => BagTysOk N c a2
+  | .FPEquals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPAdd a0 a1 a2 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .FPSub a0 a1 a2 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .FPUMinus a0 => BagTysOk N c a0
+  | .FPFMA a0 a1 a2 a3 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2 ∧ BagTysOk N c a3
+  | .FPMul a0 a1 a2 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .FPDiv a0 a1 a2 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .FPAbs a0 => BagTysOk N c a0
+  | .FPMax a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPMin a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPRound a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .Sqrt a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPCast _ _ a2 a3 => BagTysOk N c a2 ∧ BagTysOk N c a3
+  | .FPFromBinary _ _ a2 => BagTysOk N c a2
+  | .FPToBV _ _ a2 a3 => BagTysOk N c a2 ∧ BagTysOk N c a3
+  | .FPToReal a0 => BagTysOk N c a0
+  | .FPLessThan a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPGreaterThan a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPLessEquals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPGreaterEquals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FPIsZero a0 => BagTysOk N c a0
+  | .FPIsInfinite a0 => BagTysOk N c a0
+  | .FPIsNaN a0 => BagTysOk N c a0
+  | .FPIsNegative a0 => BagTysOk N c a0
+  | .FPIsPositive a0 => BagTysOk N c a0
+  | .FPIsNormal a0 => BagTysOk N c a0
+  | .FPIsSubnormal a0 => BagTysOk N c a0
+  | .Tuple a0 => BagTysOks N c a0
+  | .TupleSelect a0 _ => BagTysOk N c a0
+  | .FiniteSet a0 _ => BagTysOks N c a0
+  | .SetAdd a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .ElementOfSet a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .SubsetOf a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .SetIntersection a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .SetUnion a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .SetDifference a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FiniteBag a0 a1 => BagTysPairs N c a0 ∧ (a0.length = 1 → bagElemTy c = a1)
+  | .BagAdd a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .MultiplicityInBag a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BagIntersection a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BagUnion a0 a1 => NoChain N (.BagUnion a0 a1) ∧ BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .BagDifference a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .FiniteMap a0 a1 _ _ => BagTysPairs N c a0 ∧ BagTysOk N c a1
+  | .MapApply a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .MapUpdated a0 a1 a2 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .MapMerge a0 a1 a2 => BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .PropAnd a0 => BagTysOks N c a0
+  | .PropOr a0 => BagTysOks N c a0
+  | .PropImplies a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .PropNot a0 => BagTysOk N c a0
+  | .PropEquals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .PropIf a0 a1 a2 => NoChain N (.PropIf a0 a1 a2) ∧ BagTysOk N c a0 ∧ BagTysOk N c a1 ∧ BagTysOk N c a2
+  | .PropAssume a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .ExtEquals a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .ExtElementOfSet a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
+  | .ExtSubsetOf a0 a1 => BagTysOk N c a0 ∧ BagTysOk N c a1
 
-def BagTysOks (c : Ctx) : List Expr → Prop
+def BagTysOks (N : Names) (c : Ctx) : List Expr → Prop
   | [] => True
-  | e :: es => BagTysOk c e ∧ BagTysOks c es
+  | e :: es => BagTysOk N c e ∧ BagTysOks N c es
 
-def BagTysPairs (c : Ctx) : List ExprPair → Prop
+def BagTysPairs (N : Names) (c : Ctx) : List ExprPair → Prop
   | [] => True
-  | .ExprPair a b :: ps => BagTysOk c a ∧ BagTysOk c b ∧ BagTysPairs c ps
+  | .ExprPair a b :: ps => BagTysOk N c a ∧ BagTysOk N c b ∧ BagTysPairs N c ps
 end
 
 section
@@ -254,7 +256,7 @@ mutual
 /-- What the reader reads the print of an expression as has the free variables of the
 expression. -/
 theorem fv_readBack (N : Names) (c : Ctx) (x : Id) :
-    ∀ (e : Expr), BagTysOk c e → occurs_free x (readBack N c e) = occurs_free x e
+    ∀ (e : Expr), BagTysOk N c e → occurs_free x (readBack N c e) = occurs_free x e
   | .Assume a0 a1, h => by
     simp only [BagTysOk] at h
     simp only [readBack, occurs_free, fv_mkAssume, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2]
@@ -280,7 +282,9 @@ theorem fv_readBack (N : Names) (c : Ctx) (x : Id) :
     simp only [readBack, occurs_free, fv_readBacks N c x a2 h]
   | .IfExpr a0 a1 a2, h => by
     simp only [BagTysOk] at h
-    simp only [readBack, occurs_free, fv_mkIte, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2.1, fv_readBack N c x a2 h.2.2]
+    rw [readBack, flatBag_of_noChain _ h.1]
+    simp only [occurs_free, fv_mkIte, fv_readBack N c x a0 h.2.1, fv_readBack N c x a1 h.2.2.1,
+      fv_readBack N c x a2 h.2.2.2]
   | .CharLiteral _, _ => by simp only [readBack, occurs_free]
   | .FractionLiteral _ _, _ => by simp only [readBack, occurs_free]
   | .FPLiteral _ _ _, _ => by simp only [readBack, occurs_free]
@@ -498,7 +502,8 @@ theorem fv_readBack (N : Names) (c : Ctx) (x : Id) :
     simp only [readBack, occurs_free, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2]
   | .BagUnion a0 a1, h => by
     simp only [BagTysOk] at h
-    simp only [readBack, occurs_free, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2]
+    rw [readBack, flatBag_of_noChain _ h.1]
+    simp only [occurs_free, fv_readBack N c x a0 h.2.1, fv_readBack N c x a1 h.2.2]
   | .BagDifference a0 a1, h => by
     simp only [BagTysOk] at h
     simp only [readBack, occurs_free, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2]
@@ -528,7 +533,9 @@ theorem fv_readBack (N : Names) (c : Ctx) (x : Id) :
     simp only [readBack, occurs_free, fv_mkEquals, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2]
   | .PropIf a0 a1 a2, h => by
     simp only [BagTysOk] at h
-    simp only [readBack, occurs_free, fv_mkIte, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2.1, fv_readBack N c x a2 h.2.2]
+    rw [readBack, flatBag_of_noChain _ h.1]
+    simp only [occurs_free, fv_mkIte, fv_readBack N c x a0 h.2.1, fv_readBack N c x a1 h.2.2.1,
+      fv_readBack N c x a2 h.2.2.2]
   | .PropAssume a0 a1, h => by
     simp only [BagTysOk] at h
     simp only [readBack, occurs_free, fv_mkAssume, fv_readBack N c x a0 h.1, fv_readBack N c x a1 h.2]
@@ -599,7 +606,7 @@ theorem fv_readBack (N : Names) (c : Ctx) (x : Id) :
     · simp only [occurs_free, ← hl]
 
 theorem fv_readBacks (N : Names) (c : Ctx) (x : Id) :
-    ∀ (es : List Expr), BagTysOks c es →
+    ∀ (es : List Expr), BagTysOks N c es →
       occurs_free_exprs x (readBacks N c es) = occurs_free_exprs x es
   | [], _ => rfl
   | e :: es, h => by
@@ -607,7 +614,7 @@ theorem fv_readBacks (N : Names) (c : Ctx) (x : Id) :
     simp only [readBacks, occurs_free_exprs, fv_readBack N c x e h.1, fv_readBacks N c x es h.2]
 
 theorem fv_readBackPairs (N : Names) (c : Ctx) (x : Id) :
-    ∀ (ps : List ExprPair), BagTysPairs c ps →
+    ∀ (ps : List ExprPair), BagTysPairs N c ps →
       occurs_free_entries x (readBackPairs N c ps) = occurs_free_entries x ps
   | [], _ => rfl
   | .ExprPair a b :: ps, h => by

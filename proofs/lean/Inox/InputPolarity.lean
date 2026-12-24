@@ -2,6 +2,7 @@
 module
 
 public import Inox.FLocal
+public import Inox.PropRead
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.FLocal
@@ -514,6 +515,117 @@ theorem strengthen_fails (hO : O.Sound) {σ : Expr → Expr} (hσ : LeafUp (ByS 
     {env : Env} {m : Int} (h2 : ftruthA (asmC noGraph O P) noGraph O P m env e = .Ok false) :
     ¬ ∃ n, ftruthA (asmC noGraph O P) noGraph O P n env (strengthen σ e) = .Ok true :=
   posR_fails hO hσ (posR_strengthen σ e) h2
+
+/-! ## Comparisons only in positive positions
+
+`positiveOnly n e` checks, with the fuel `n`, that every comparison of `e` (`isCmp`) is in a
+position that `strengthen` reaches: none is under a negation, on the left of an implication, in a
+condition, an equivalence, the value of a binding, an argument, the body of a lambda, an operand of
+a comparison, or a type, such as the refinement of a parameter of a quantifier. So, where it holds,
+`strengthen σ e` reads every comparison of `e` by `σ`: it has no comparison but those of the
+readings `σ l` (`positiveOnly_strengthen`). -/
+
+/-- The types that `T` is made of, one level down. -/
+def tySubs : Ty → List Ty
+  | .TupleType Ts | .ADTType _ Ts => Ts
+  | .SetType A | .BagType A | .RefinementType _ A _ => [A]
+  | .MapType A B => [A, B]
+  | .FunctionType As B => As ++ [B]
+  | .PiType ps B | .SigmaType ps B => ps.map (fun | .Param _ T => T) ++ [B]
+  | _ => []
+
+/-- The expressions of the refinements of `T`, one level down. -/
+def tyExprs : Ty → List Expr
+  | .RefinementType _ _ p => [p]
+  | _ => []
+
+/-- The types that `e` mentions, one level down: those of the parameters of its lambdas and
+quantifiers, its type arguments and the types of its literals of collections. -/
+def tysOf : Expr → List Ty
+  | .Lambda ps _ | .Forall ps _ => ps.map fun | .Param _ T => T
+  | .UninterpretedCall _ tps _ | .FunctionInvocation _ tps _ | .ADT _ tps _ => tps
+  | .FiniteSet _ T | .FiniteBag _ T => [T]
+  | .FiniteMap _ _ K V => [K, V]
+  | _ => []
+
+mutual
+/-- The type `T` has no comparison, as far as the fuel goes. -/
+def cmpFreeT : Nat → Ty → Bool
+  | 0, _ => false
+  | n + 1, T => (tySubs T).all (cmpFreeT n) && (tyExprs T).all (cmpFree n)
+
+/-- `e` has no comparison, in its types too, as far as the fuel goes. -/
+def cmpFree : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => !isCmp e && (Inox.PropRead.subs e).all (cmpFree n) && (tysOf e).all (cmpFreeT n)
+end
+
+/-- Every comparison of `e` is in a positive position, which `strengthen` reaches, and has no
+comparison in its operands. -/
+def positiveOnly : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => match e with
+    | .PropAnd es | .PropOr es => es.all (positiveOnly n)
+    | .PropImplies a b => cmpFree n a && positiveOnly n b
+    | .PropIf c a b | .IfExpr c a b => cmpFree n c && positiveOnly n a && positiveOnly n b
+    | .Forall ps b => (ps.all fun | .Param _ T => cmpFreeT n T) && positiveOnly n b
+    | .Let _ v b | .Assume v b | .PropAssume v b => cmpFree n v && positiveOnly n b
+    | e => if isCmp e then (Inox.PropRead.subs e).all (cmpFree n) else cmpFree (n + 1) e
+
+theorem cmpFree_mono : ∀ n m, n ≤ m →
+    (∀ e, cmpFree n e = true → cmpFree m e = true) ∧
+    (∀ T, cmpFreeT n T = true → cmpFreeT m T = true)
+  | 0, _, _ => ⟨fun _ h => by simp [cmpFree] at h, fun _ h => by simp [cmpFreeT] at h⟩
+  | n + 1, m + 1, hm => by
+    have ih := cmpFree_mono n m (by omega)
+    refine ⟨fun e h => ?_, fun T h => ?_⟩
+    · simp only [cmpFree, Bool.and_eq_true, List.all_eq_true] at h ⊢
+      exact ⟨⟨h.1.1, fun x hx => ih.1 x (h.1.2 x hx)⟩, fun x hx => ih.2 x (h.2 x hx)⟩
+    · simp only [cmpFreeT, Bool.and_eq_true, List.all_eq_true] at h ⊢
+      exact ⟨fun x hx => ih.2 x (h.1 x hx), fun x hx => ih.1 x (h.2 x hx)⟩
+
+/-- The expressions on which `strengthen` and `positiveOnly` go down. -/
+def strengthens : Expr → Bool
+  | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropIf _ _ _ | .Forall _ _ | .Let _ _ _
+  | .IfExpr _ _ _ | .Assume _ _ | .PropAssume _ _ => true
+  | _ => false
+
+theorem strengthen_leaf (σ : Expr → Expr) {e : Expr} (h : strengthens e = false) :
+    strengthen σ e = if isCmp e then σ e else e := by
+  cases e <;> simp_all [strengthens, strengthen]
+
+theorem positiveOnly_leaf (n : Nat) {e : Expr} (h : strengthens e = false) :
+    positiveOnly (n + 1) e =
+      if isCmp e then (Inox.PropRead.subs e).all (cmpFree n) else cmpFree (n + 1) e := by
+  cases e <;> simp_all [strengthens, positiveOnly]
+
+/-- **Every comparison is read by `σ`.** Where every comparison of `e` is in a positive position,
+`strengthen σ e` has no comparison where the readings `σ l` of the comparisons have none. -/
+theorem positiveOnly_strengthen (σ : Expr → Expr) {k : Nat}
+    (hσ : ∀ l, isCmp l = true → cmpFree k (σ l) = true) :
+    ∀ n e, positiveOnly n e = true → cmpFree (n + k) (strengthen σ e) = true
+  | 0, _, h => by simp [positiveOnly] at h
+  | n + 1, e, h => by
+    have ih := positiveOnly_strengthen σ hσ n
+    have mono := fun e (h : cmpFree n e = true) => (cmpFree_mono n (n + k) (by omega)).1 e h
+    have monoT := fun T (h : cmpFreeT n T = true) => (cmpFree_mono n (n + k) (by omega)).2 T h
+    rcases hs : strengthens e
+    · rw [positiveOnly_leaf n hs] at h
+      rw [strengthen_leaf σ hs]
+      split
+      · exact (cmpFree_mono k _ (by omega)).1 _ (hσ e (by assumption))
+      · next hc =>
+        simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+        exact (cmpFree_mono (n + 1) _ (by omega)).1 _ h
+    · cases e <;> simp only [strengthens, Bool.false_eq_true] at hs <;>
+        simp only [positiveOnly, Bool.and_eq_true, List.all_eq_true] at h <;>
+        rw [strengthen] <;> rw [show n + 1 + k = (n + k) + 1 by omega] <;>
+        simp [cmpFree, isCmp, tysOf, Inox.PropRead.subs] <;>
+        first
+          | exact fun x hx => ih x (h x hx)
+          | exact ⟨mono _ h.1.1, ih _ h.1.2, ih _ h.2⟩
+          | exact ⟨ih _ h.2, fun x hx => by cases x; exact monoT _ (h.1 _ hx)⟩
+          | exact ⟨mono _ h.1, ih _ h.2⟩
 
 /-! ## An instance: comparisons by relations that imply them
 
