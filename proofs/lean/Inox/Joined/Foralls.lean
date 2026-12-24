@@ -6429,10 +6429,11 @@ def Link.typedKf (L : Link) (R : InputRead) : Id → List Ty → Bool :=
   instFix L.kf (typedDt R.ctors R.sorts)
 
 /-- Inox types the values of type-checked closures of the type `T`, which is without refinements: where
-functions are partial, or the type has no function values. -/
+functions are partial, or the type has no function values; or, where functions are total, those that
+the classes by results speak of (`toldTy`). -/
 def Link.typesTcv (L : Link) (R : InputRead) (T : Ty) : Bool :=
   Inox.Lowered.tyEq 100 (erase T) T && (!R.total && typedIn R.ctors R.sorts (L.typedKf R) T ||
-    noFun T && typedTy R.ctors R.sorts T)
+    noFun T && typedTy R.ctors R.sorts T || L.qt && toldTy true true R.ctors R.sorts T)
 
 /-- The sort of a parameter of a type `T` that needs no guard, and the kind of its values: those of the
 type that `T` is lowered to are all what a value of the input is lowered to (`ontoTy`), one that Inox
