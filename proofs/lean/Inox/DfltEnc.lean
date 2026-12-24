@@ -531,6 +531,106 @@ theorem dfltE_free {cs : List Constructor} {ss : List ADTSort} {D : List (Id × 
     | SigmaType => simp [dfltE] at h
     | _ => simp only [dfltE] at h; cases h; simp only [occurs_free]
 
+/-- A default expression has the free variables of that of the encoded type. -/
+theorem dfltE_occurs {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
+    (hD : CtorsBack N cs cs' ss ss' D) {L : List Id} {x : Id} :
+    ∀ (n : Nat) {seen : List Ty} {T : Ty} {e e' : Expr}, erase T = T →
+      dfltE cs ss D L n seen T = some e → dfltE cs' ss' D L n (encTys N seen) (encTy N T) = some e' →
+      occurs_free x e' = occurs_free x e := by
+  have ft : ∀ {T}, erase T = T → occurs_free_type x T = false := fun h => h ▸ (Inox.Local.fv_erase x _)
+  have fts : ∀ {Ts}, erase_all Ts = Ts → occurs_free_types x Ts = false := fun h => h ▸ (Inox.Local.fv_erase_all x _)
+  intro n
+  induction n with
+  | zero => intro _ _ _ _ _ h; cases h
+  | succ n ih =>
+    intro seen T e e' hE h h'
+    have hs : ∀ {seen Ts es es'}, erase_all Ts = Ts → allSome (dfltE cs ss D L n seen) Ts = some es →
+        allSome (dfltE cs' ss' D L n (encTys N seen)) (encTys N Ts) = some es' →
+        occurs_free_exprs x es' = occurs_free_exprs x es := by
+      intro seen Ts
+      induction Ts with
+      | nil => intro es es' _ h h'; cases h; cases h'; rfl
+      | cons T Ts ihT =>
+        intro es es' hEs h h'
+        simp only [erase_all, List.cons.injEq] at hEs
+        simp only [encTys, allSome] at h h'
+        split at h
+        · next e1 es1 h1 h2 =>
+          cases h
+          split at h'
+          · next e2 es2 h3 h4 =>
+            cases h'
+            simp only [occurs_free_exprs, ih hEs.1 h1 h3, ihT hEs.2 h2 h4]
+          · cases h'
+        · cases h
+    cases T with
+    | BagType T => simp only [encTy, dfltE, hD.wbag] at h'; split at h' <;> cases h'
+    | TypeParameter a =>
+      simp only [encTy, dfltE] at h h'
+      split at h
+      · next ha => rw [ite_eq_left ha] at h'; cases h; cases h'; rfl
+      · cases h
+    | SetType T =>
+      simp only [encTy, dfltE] at h h'; cases h; cases h'
+      simp only [erase, Ty.SetType.injEq] at hE
+      simp only [occurs_free, occurs_free_exprs, ft hE, fvT_enc]
+    | MapType k v =>
+      simp only [encTy, dfltE, Option.map_eq_some_iff] at h h'
+      obtain ⟨d, h1, rfl⟩ := h
+      obtain ⟨d', h2, rfl⟩ := h'
+      simp only [erase, Ty.MapType.injEq] at hE
+      simp only [occurs_free, occurs_free_entries, ih hE.2 h1 h2, fvT_enc]
+    | TupleType Ts =>
+      simp only [encTy, dfltE, Option.map_eq_some_iff] at h h'
+      obtain ⟨es, h1, rfl⟩ := h
+      obtain ⟨es', h2, rfl⟩ := h'
+      simp only [erase, Ty.TupleType.injEq] at hE
+      simp only [occurs_free, hs hE h1 h2]
+    | FunctionType Ts U =>
+      simp only [encTy, dfltE, Option.map_eq_some_iff] at h h'
+      obtain ⟨b, h1, rfl⟩ := h
+      obtain ⟨b', h2, rfl⟩ := h'
+      simp only [erase, Ty.FunctionType.injEq] at hE
+      have h0 : occurs_free_types x (encTys N Ts) = false := by rw [fvTs_enc]; exact fts hE.1
+      have hp : ∀ Us : List Ty, mem_id x (param_ids (Us.map (.Param "$x"))) = (!Us.isEmpty && decide (x = "$x")) := by
+        intro Us
+        induction Us with
+        | nil => simp [param_ids, mem_id]
+        | cons U Us ih => simp [param_ids, mem_id, ih]
+      have hl : (encTys N Ts).isEmpty = Ts.isEmpty := by cases Ts <;> rfl
+      simp only [occurs_free, ih hE.2 h1 h2, fv_dflt_params (fts hE.1), fv_dflt_params h0, hp, hl]
+    | ADTType s Us =>
+      simp only [encTy, dfltE] at h h'
+      simp only [erase, Ty.ADTType.injEq, true_and] at hE
+      split at h
+      · cases h
+      split at h'
+      · cases h'
+      split at h
+      · next c hc =>
+        rw [hc] at h'
+        dsimp only at h'
+        split at h
+        · next Fs hFs =>
+          split at h'
+          · next Fs' hFs' =>
+            obtain ⟨Fs2, hF2, heq⟩ := hD.fields s c hc Us Fs' hFs'
+            cases hFs.symm.trans hF2
+            simp only [Option.map_eq_some_iff] at h h'
+            obtain ⟨es, h1, rfl⟩ := h
+            obtain ⟨es', h2, rfl⟩ := h'
+            rw [heq] at h2
+            simp only [occurs_free, fvTs_enc,
+              hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) h1 h2]
+          · cases h'
+        · cases h
+      · cases h
+    | RefinementType => simp [dfltE] at h
+    | PropType => simp [dfltE] at h
+    | «PiType» => simp [dfltE] at h
+    | SigmaType => simp [dfltE] at h
+    | _ => simp only [encTy, dfltE] at h h'; cases h; cases h'; rfl
+
 /-- The parameters of the variables of default expressions. -/
 def dfltParams (L : List Id) : List Param := L.map fun a => .Param (dfltN a) (.TypeParameter a)
 
@@ -559,6 +659,48 @@ theorem lookup_dfltEnv (g : Id → Int) : ∀ {L : List Id} {a : Id}, L.contains
       have : a ≠ b := fun h => e (by rw [h])
       exact lookup_dfltEnv g (by simpa [this] using h)
 
+/-- The variables of default expressions check at the types of the type parameters. -/
+theorem dfltEnv_checks (O : Oracle) (P : Program) (gt : List Inst) (Ls : List LambdaEntry) (g : Id → Int)
+    (L : List Id) : ctx_bound (dfltParams L) (dfltEnv g L) = true ∧
+      (∀ e, ctx_covers (dfltParams L) (dfltEnv g L) e = true) ∧ (∀ ss, declared_params ss (dfltParams L) = true) ∧
+      captured_typed O P gt Ls (dfltParams L) [] (dfltEnv g L) = true := by
+  have hsub : ctx_bound (dfltParams L) (dfltEnv g L) = true := by
+    have : ∀ L', (∀ a ∈ L', L.contains a = true) → ctx_bound (dfltParams L') (dfltEnv g L) = true := by
+      intro L'
+      induction L' with
+      | nil => intro _; rfl
+      | cons a L' ih =>
+        intro ha
+        simp only [dfltParams, List.map_cons, ctx_bound, lookup_dfltEnv g (ha a (.head _)), Bool.true_and]
+        exact ih fun c hc => ha c (.tail _ hc)
+    exact this L fun a ha => by simpa using ha
+  have hcov : ∀ L', (∀ a ∈ L', L.contains a = true) → ∀ e, ctx_covers (dfltParams L) (dfltEnv g L') e = true := by
+    intro L' ha e
+    induction L' with
+    | nil => rfl
+    | cons a L' ih =>
+      simp only [dfltEnv, List.map_cons, ctx_covers, dfltVars_params L a (ha a (.head _)), is_some_type, Bool.or_true,
+        Bool.true_and]
+      exact ih fun c hc => ha c (.tail _ hc)
+  have hdp : ∀ ss L', declared_params ss (dfltParams L') = true := by
+    intro ss L'
+    induction L' with
+    | nil => rfl
+    | cons a L' ih => simp only [dfltParams, List.map_cons, declared_params, declared_type, Bool.true_and]; exact ih
+  have hcap : ∀ L', (∀ a ∈ L', L.contains a = true) → ∀ seen,
+      captured_typed O P gt Ls (dfltParams L) seen (dfltEnv g L') = true := by
+    intro L' ha
+    induction L' with
+    | nil => intro seen; simp only [dfltEnv, List.map_nil, captured_typed]
+    | cons a L' ih =>
+      intro seen
+      have ih := ih fun c hc => ha c (.tail _ hc)
+      simp only [dfltEnv] at ih
+      simp only [dfltEnv, List.map_cons, captured_typed, dfltVars_params L a (ha a (.head _)), erase, value_checks,
+        base_value, value_in_range, ih]
+      simp
+  exact ⟨hsub, hcov L fun a ha => by simpa using ha, fun ss => hdp ss L, hcap L (fun a ha => by simpa using ha) []⟩
+
 /-- **Default functions check in the input**: the function of the parameters `Ts` whose body is a default
 expression of `U`, with values for the type parameters `L`, is a value of its type in the input, where that
 of the encoded types has a type and is pure in the encoded program. -/
@@ -579,48 +721,14 @@ theorem value_checks_dflt {O : Oracle} {N : Names} {cs cs' : List Constructor} {
     induction Us with
     | nil => rfl
     | cons U Us ih => simp only [List.map_cons, reads_declared, hx, ih, Bool.not_false, Bool.true_or, Bool.and_self]
-  have hsub : ctx_bound (dfltParams L) (dfltEnv g L) = true := by
-    have : ∀ L', (∀ a ∈ L', L.contains a = true) → ctx_bound (dfltParams L') (dfltEnv g L) = true := by
-      intro L'
-      induction L' with
-      | nil => intro _; rfl
-      | cons a L' ih =>
-        intro ha
-        simp only [dfltParams, List.map_cons, ctx_bound, lookup_dfltEnv g (ha a (.head _)), Bool.true_and]
-        exact ih fun c hc => ha c (.tail _ hc)
-    exact this L fun a ha => by simpa using ha
-  have hcov : ∀ L', (∀ a ∈ L', L.contains a = true) → ∀ e, ctx_covers (dfltParams L) (dfltEnv g L') e = true := by
-    intro L' ha e
-    induction L' with
-    | nil => rfl
-    | cons a L' ih =>
-      simp only [dfltEnv, List.map_cons, ctx_covers, dfltVars_params L a (ha a (.head _)), is_some_type, Bool.or_true,
-        Bool.true_and]
-      exact ih fun c hc => ha c (.tail _ hc)
-  have hdp : ∀ L', declared_params ss (dfltParams L') = true := by
-    intro L'
-    induction L' with
-    | nil => rfl
-    | cons a L' ih => simp only [dfltParams, List.map_cons, declared_params, declared_type, Bool.true_and]; exact ih
-  have hcap : ∀ L', (∀ a ∈ L', L.contains a = true) → ∀ seen,
-      captured_typed O (.Program fs cs ss is eqs ft) gt Ls (dfltParams L) seen (dfltEnv g L') = true := by
-    intro L' ha
-    induction L' with
-    | nil => intro seen; simp only [dfltEnv, List.map_nil, captured_typed]
-    | cons a L' ih =>
-      intro seen
-      have ih := ih fun c hc => ha c (.tail _ hc)
-      simp only [dfltEnv] at ih
-      simp only [dfltEnv, List.map_cons, captured_typed, dfltVars_params L a (ha a (.head _)), erase, value_checks,
-        base_value, value_in_range, ih]
-      simp
+  obtain ⟨hsub, hcov, hdp, hcap⟩ := dfltEnv_checks O (.Program fs cs ss is eqs ft) gt Ls g L
   obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := []) hU h h'
     ((dfltVars_params L).params Ts Ts) ht
   rw [value_checks]
   simp only [env_subst, program_sorts, param_types_dflt, erase_substs_nil, hTs, p1 hp, hrd, no_type_bindings, hU]
   simp only [decide_true, Bool.true_and, Bool.and_self, Bool.or_eq_true]
   refine .inl (@decide_eq_true _ (Classical.propDecidable _) ⟨dfltParams L, ?_⟩)
-  simp only [hsub, hcov L (fun a ha => by simpa using ha), hdp, hcap L (fun a ha => by simpa using ha),
+  simp only [hsub, hcov, hdp, hcap,
     erase_substs_nil, param_types_dflt, hTs, hU, t1, is_type]
   simp
 
