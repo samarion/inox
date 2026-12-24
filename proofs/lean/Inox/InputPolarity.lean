@@ -339,9 +339,9 @@ theorem connR_truth (hS : LeafUp S O P) {n : Int} {env : Env} {e e' : Expr} (h :
     intro b b' h1 h2 hb
     rw [ftruthA] at h1 h2
     rcases ra : ftruthA A noGraph O P n env a with x | _ | _ <;> simp only [ra] at h1 <;>
-      try cases h1
+      cases h1
     rcases ra' : ftruthA A noGraph O P n env a' with y | _ | _ <;> simp only [ra'] at h2 <;>
-      try cases h2
+      cases h2
     cases y
     · rfl
     · have hx := ih _ _ ra' ra rfl
@@ -401,9 +401,9 @@ theorem posR_truth_at (hO : O.Sound) (hA : A.Le A') (hL : Inox.FLocal.ALocal A)
     intro env b b' h1 h2 hb
     rw [ftruthA] at h1 h2
     rcases ra : ftruthA A noGraph O P n env a with x | _ | _ <;> simp only [ra] at h1 <;>
-      try cases h1
+      cases h1
     rcases ra' : ftruthA A' noGraph O P n env a' with y | _ | _ <;> simp only [ra'] at h2 <;>
-      try cases h2
+      cases h2
     cases y
     · rfl
     · have hx := connR_truth hS ha _ _ ra' (Inox.FMono.ftruth_le hO hA ra) rfl
@@ -622,7 +622,7 @@ theorem connR_strengthenC (σ : Expr → Expr) (pos : Bool) (e : Expr) :
   | case5 pos c a b ih1 ih2 => cases pos <;> exact .if_ c ih1 ih2
   | case6 pos e _ _ _ _ _ h =>
     simp only [Bool.and_eq_true] at h
-    rw [if_pos h.1]; exact .leaf ⟨h.2, rfl⟩
+    rw [ite_eq_left h.1]; exact .leaf ⟨h.2, rfl⟩
   | case7 pos e => split <;> exact .refl e
 
 /-- The comparisons read by `σ` are in positive positions. -/
@@ -775,7 +775,7 @@ theorem polarOnly_strengthenC (σ : Expr → Expr) {k : Nat}
       · next hc =>
         exact (cmpFree_mono k _ (by omega)).1 _ (hσ e (Bool.and_eq_true _ _ ▸ hc).2)
       · next hc =>
-        rw [if_neg hc] at h'
+        rw [ite_eq_right hc] at h'
         exact (cmpFree_mono (n + 1) _ (by omega)).1 _ h'
     · cases e <;> simp only [connective, Bool.false_eq_true] at hs <;>
         simp only [polarOnly, Bool.and_eq_true, List.all_eq_true] at h <;>
