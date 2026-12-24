@@ -36,12 +36,15 @@ open Inox.Simplified (OfTy OfTys)
 variable {fe : FunctionEquality}
 
 mutual
-/-- The type has no datatypes that are lowered along the types of their fields (`Insts.rich`). -/
+/-- The type has no datatypes that are lowered along the types of their fields (`Insts.rich`), and no
+dependent tuples. -/
 def richFree (ds : Insts) : Ty → Bool
   | .ADTType s Us => !ds.rich s Us
   | .RefinementType _ A _ | .SetType A => richFree ds A
   | .TupleType As => richFrees ds As
   | .MapType A B => richFree ds A && richFree ds B
+  -- the representatives of the components of dependent tuples aren't related yet
+  | .SigmaType _ _ => false
   | _ => true
 /-- `richFree` of each type. -/
 def richFrees (ds : Insts) : List Ty → Bool
@@ -291,8 +294,10 @@ theorem ek_has_typeR : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekO
           (u1 a b h) (h1 a' b' h') (htm a b h).1) hf⟩
   | .BagType _, _, _, he, _, _, _, _, _, _, _
   | .FunctionType _ _, _, _, he, _, _, _, _, _, _, _ | .PropType, _, _, he, _, _, _, _, _, _, _
-  | .PiType _ _, _, _, he, _, _, _, _, _, _, _ | .SigmaType _ _, _, _, he, _, _, _, _, _, _, _ => by
+  | .PiType _ _, _, _, he, _, _, _, _, _, _, _ => by
     simp [ekOf] at he
+  | .SigmaType _ _, _, _, _, hf, _, _, _, _, _, _ => by
+    simp [richFree] at hf
 /-- `ek_has_typeR` position by position. -/
 theorem eks_have_typesR : ∀ {As : List Ty} {es : List LK}, ekTysOk D τ τs M As = true →
     ekOfs τ ds As = some es → richFrees ds As = true → ∀ {us vs : List Value}, RepVs C.rep us vs →

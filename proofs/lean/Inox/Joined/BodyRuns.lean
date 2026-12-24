@@ -87,8 +87,8 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- A call that the body of a call that gives a value reaches gives a value. -/
-theorem called_of_defReaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {e : FnDef} (he : DefOk G P D S e)
+theorem called_of_defReaches [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {e : FnDef} (he : DefOk G O P D S e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : defReaches D S e K c c' = true) : Called G O P D S M c := by
@@ -137,8 +137,8 @@ theorem called_selArgs (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {c :
     exact List.map_congr_left fun u _ => eval_selAll hty hw u
 
 /-- The calls of `runsOf` have values where their guards hold. -/
-theorem inv_runsOf (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {ds : List FnDef} (hE : ∀ e ∈ ds, DefOk G P D S e) {M : SmtModel} (hw : model_wf M)
+theorem inv_runsOf [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {ds : List FnDef} (hE : ∀ e ∈ ds, DefOk G O P D S e) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P D S n M) (keep : SmtTerm → Bool) {q : SmtTerm × SmtTerm}
     (hq : __smtx_model_eval M q.1 = .Boolean true → Called G O P D S M q.2) :
     Inv G O P D S M (runsOf D S ds keep q) := by
@@ -175,8 +175,8 @@ theorem inv_runsOf (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     exact called_selArgs hty hw hc
 
 /-- The calls of `builtRuns` have values where their guards hold. -/
-theorem inv_builtRuns (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {ds : List FnDef} (hE : ∀ e ∈ ds, DefOk G P D S e) {M : SmtModel} (hw : model_wf M)
+theorem inv_builtRuns [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {ds : List FnDef} (hE : ∀ e ∈ ds, DefOk G O P D S e) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P D S n M) (keep : SmtTerm → Bool) : ∀ (n : Nat)
       {J : List (SmtTerm × SmtTerm)}, Inv G O P D S M J →
         Inv G O P D S M (builtRuns D S ds keep n J)

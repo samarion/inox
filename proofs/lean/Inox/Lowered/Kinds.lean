@@ -827,6 +827,15 @@ def LK.key : LK → Bool
   | .int | .bool | .real | .bv _ _ | .str | .wrap _ => true
   | _ => false
 
+/-- The kinds of keys that the parameter of the quantifier of a function that merges maps ranges
+over: wrapped integers. -/
+def LK.isWrap : LK → Bool
+  | .wrap _ => true
+  | _ => false
+
+theorem LK.key_of_isWrap {e : LK} (h : e.isWrap = true) : e.key = true := by
+  cases e <;> simp_all [LK.isWrap, LK.key]
+
 /-- Whether a lowered key type `T` of a map-merge function matches the kind `kk` of keys: a
 primitive type its primitive kind, and a datatype without type arguments wrapped integers. -/
 def mergeKeyMatch : Ty → LK → Bool
@@ -1830,6 +1839,9 @@ theorem tyOk_bind {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {bs : Li
       rw [hO.resolve] at this
       simpa [env_types, hab] using this
 
+theorem canonD_prim_inj {v w : Value} (hw : IsPrim w = true) (h : canonD v = canonD w) : v = w := by
+  cases w <;> simp [IsPrim] at hw <;> cases v <;> simp_all [canonD]
+
 /-- What the codes of function values stand for: the class of the function values of each
 code; and how the lowering reads quotients, by default none. -/
 structure Codes where
@@ -2058,6 +2070,13 @@ end
 
 theorem repV_own_eq {v w : Value} (h : RepV (fun _ _ vs => vs) v w) : w = v :=
   repV_det h (repV_own v)
+
+theorem repVs_own_eq {vs ws : List Value} (h : RepVs (fun _ _ vs => vs) vs ws) : ws = vs :=
+  repVs_det h (repVs_own vs)
+
+theorem repVs_length : ∀ {vs ws : List Value}, RepVs rep vs ws → vs.length = ws.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ hs => by simp [repVs_length hs]
 
 theorem repVs_mem : ∀ {vs ws : List Value}, RepVs rep vs ws →
     (∀ v ∈ vs, ∃ w ∈ ws, RepV rep v w) ∧ ∀ w ∈ ws, ∃ v ∈ vs, RepV rep v w
@@ -2914,6 +2933,11 @@ theorem vk_own (h : C.Plain) {k : LK} {v v' : Value} :
   rw [vk_rep, h]
   exact ⟨fun ⟨_, r, h⟩ => repV_own_eq r ▸ h, fun h => ⟨_, repV_own v, h⟩⟩
 
+theorem vks_own (h : C.Plain) {ks : List LK} {vs vs' : List Value} :
+    VKs K C ks vs vs' CT ↔ Own.VKs K C ks vs vs' CT := by
+  rw [vks_rep, h]
+  exact ⟨fun ⟨_, r, h⟩ => repVs_own_eq r ▸ h, fun h => ⟨_, repVs_own vs, h⟩⟩
+
 /-- A construction is lowered to one of fields that are what the fields of its representative are
 lowered to at their kinds. -/
 theorem vk_adt_iff {s c : Id} {tps : List Ty} {vs : List Value} {v' : Value} :
@@ -3472,6 +3496,9 @@ theorem params_eq_of_all {eq : Ty → Ty → Bool} (ih : ∀ T T', eq T T' = tru
 
 /-- The structural equality of predicates (`exprBeq`). The depth is no longer used. -/
 def predEq (_ : Nat) (e e' : Expr) : Bool := exprBeq e e'
+
+theorem predEq_eq (n : Nat) (e e' : Expr) (h : predEq n e e' = true) : e = e' :=
+  exprBeq_eq e e' h
 
 /-- The structural equality of types (`tyBeq`). The depth is no longer used. -/
 def tyEq (_ : Nat) (T T' : Ty) : Bool := tyBeq T T'
