@@ -9,10 +9,7 @@ public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
 public import Inox.Joined.PerLinkCheck
-public import Inox.LamInput
-public import Inox.LamExt
-public import Inox.LamSetMem
-public import Inox.LamClo
+public import Inox.Joined.ExtInput
 public import Inox.BagInput.Check
 public import Inox.Certify.OwnVars
 public import Inox.Certify.Reads
@@ -520,20 +517,13 @@ def hintedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (tups :
     | .error _ => none
 
 /-- The arms of the input alone, which need no certificate: a constraint simplifies to `false`
-(`no_input_solution_of_false`), or the bodies of its lambdas or the outcomes of its functions
-decide its constraint against it (`Inox.LamInput.no_input_solution_lamExt`,
- `Inox.LamInput.no_input_solution_lamSetMem`,
-`Inox.LamInput.no_input_solution_lamClo`). -/
+(`no_input_solution_of_false`), or the values of its functions decide it against a solution
+(`Inox.Joined.no_input_solution_of_ext`). -/
 def inputWhy (certificate : Logos.Sexp) : Option String :=
   match readInput certificate with
   | .ok R =>
     arm R.isFalse "the input has no solution: a constraint simplifies to false" <|>
-    arm (Inox.LamInput.lamExtCheck R)
-      "the input has no solution: the bodies of its lambdas decide their extensional equality against it" <|>
-    arm (Inox.LamInput.lamSetMemCheck R)
-      "the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it" <|>
-    arm (Inox.LamInput.lamCloCheck R)
-      "the input has no solution: the outcomes of its functions decide their comparison against it"
+    arm R.extFalse "the input has no solution: the values of its functions decide a constraint against it"
   | .error _ => none
 
 /-- The hints of the reading of a certificate with quotients: the plain ones, and the class functions of
