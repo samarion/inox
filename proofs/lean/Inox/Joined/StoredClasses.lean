@@ -86,16 +86,16 @@ variable {O : Oracle} {Ps P : Program} {Cd : Vals} {K : CMap} {C : Codes} {CT : 
   (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S)
 include H
 
-/-- The equality of the semantics on the values of a kind whose equality is kept, without maps, follows that
+/-- The equality of the semantics on the values of a kind over the compared datatypes, without maps, follows that
 of what they are lowered to. -/
-theorem ClassHyps.storedEl {e : LK} (hk : repKind E e = true) (hs : storedK e = true) :
+theorem ClassHyps.storedEl {e : LK} (hk : repKind (boolSorts E E'') e = true) (hs : storedK e = true) :
     ElRel O Ps P fun x x' => Has K.kinds Cd e x ∧ VK K C e x x' CT :=
-  H.keeps.el (repKind_clK H.sub (keysIn_of_storedK hs) hk)
+  H.keeps.el (repKind_clK H.boolKinds.cmp (keysIn_of_storedK hs) hk)
 
-/-- The semantics compares two values of a kind whose equality is kept, with enough fuel. -/
-theorem ClassHyps.storedVeq {e : LK} {a b : Value} (hk : repKind E e = true) (ha : Has K.kinds Cd e a)
-    (hb : Has K.kinds Cd e b) : ∃ r, Veq O Ps a b r :=
-  Inox.Quotient.veq_total H.sound H.laws (H.reps.hasS hk ha) (H.reps.hasS hk hb)
+/-- The semantics compares two values of a kind over the compared datatypes, with enough fuel. -/
+theorem ClassHyps.storedVeq {e : LK} {a b : Value} (hk : repKind (boolSorts E E'') e = true)
+    (ha : Has K.kinds Cd e a) (hb : Has K.kinds Cd e b) : ∃ r, Veq O Ps a b r :=
+  Inox.Quotient.veq_total H.sound H.laws.bool (H.bools hk ha) (H.bools hk hb)
 
 /-- The values of a kind whose equality is kept hold no function value. -/
 theorem ClassHyps.storedNoFn {e : LK} {a : Value} (hk : repKind E e = true) (ha : Has K.kinds Cd e a) :

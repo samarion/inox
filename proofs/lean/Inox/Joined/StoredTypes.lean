@@ -22,7 +22,7 @@ A value of a sort has its type where its fields have their erased types (`HasE`)
 that the semantics admits (`Stored`): sets whose elements the program finds different. With that, the fields of
 the constructors of the instances can be sets of any values that are typed this way (`storedTyB`), not only of
 primitive ones (`flatTyB`): sets of datatypes, of tuples, of sets and of quotients (`stored_adt`). The types hold
-no bag nor map, as the types of the values of a quotient's representations don't (`storedTys_inst`).
+no bag, and their maps are of primitive types, as the types of the values of a quotient's representations don't (`storedTys_inst`).
 
 The instances whose constructors have fields of such types are `storedInsts`, which hold those of `quotInsts`
 (`storedTyB_of_flat`).
@@ -36,12 +36,13 @@ open Inox.Quotient (allCtors_ok HasE ctors sorts ctorSort fieldTys fieldTysB all
 /-! ## Types whose values are stored -/
 
 mutual
-/-- The type holds no bag nor map, and its widths, formats and arities are those of values. Its sets may
+/-- The type holds no bag, its maps are of primitive types, and its widths, formats and arities are those of values. Its sets may
 be of any such type. -/
 def storedTyB (ss : List ADTSort) : Ty → Bool
   | .TupleType ts => storedTysB ss ts
   | .SetType A => storedTyB ss A
-  | .BagType _ | .MapType _ _ => false
+  | .MapType A B => ((collPrim A).isSome && HasTyOk ss A) && ((collPrim B).isSome && HasTyOk ss B)
+  | .BagType _ => false
   | T => HasTyOk ss T
 /-- `storedTyB` of each type. -/
 def storedTysB (ss : List ADTSort) : List Ty → Bool
@@ -64,7 +65,9 @@ theorem storedTyB_ok {ss : List ADTSort} : ∀ {T : Ty}, storedTyB ss T = true �
     simp only [storedTyB] at h; simp only [HasTyOk]; exact storedTysB_ok h
   | .SetType _, h => by
     simp only [storedTyB] at h; simp only [HasTyOk]; exact storedTyB_ok h
-  | .BagType _, h | .MapType _ _, h => by simp [storedTyB] at h
+  | .MapType _ _, h => by
+    simp only [storedTyB, Bool.and_eq_true] at h; simp only [HasTyOk, h.1.2, h.2.2, Bool.and_self]
+  | .BagType _, h => by simp [storedTyB] at h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .ADTType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
@@ -86,7 +89,8 @@ theorem storedTyB_of_flat {ss : List ADTSort} : ∀ {T : Ty}, flatTyB ss T = tru
     simp only [flatTyB, Bool.and_eq_true] at h
     simp only [storedTyB]
     exact storedTyB_of_flat (flatTyB_elem h.1 h.2)
-  | .BagType _, h | .MapType _ _, h => by simp [flatTyB] at h
+  | .MapType _ _, h => by simpa only [flatTyB, storedTyB] using h
+  | .BagType _, h => by simp [flatTyB] at h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .ADTType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
@@ -166,7 +170,7 @@ theorem stored_fields {s c : Id} {θ ts : List Ty} (hs : inList W s θ = true)
   obtain ⟨hd, h⟩ := (stored_ctor hW hs hk).2 ts hf
   exact fun t ht => ⟨Inox.Quotient.detBs_mem hd t ht, storedTysB_mem h t ht⟩
 
-/-- The types of the values of `W` hold no bag nor map, and hold those of their parts. -/
+/-- The types of the values of `W` hold no bag, and hold those of their parts. -/
 theorem storedTys_inst : FlatTys P (StoredTy P W) where
   tuple h t ht := by
     obtain ⟨h1, h2⟩ := h
@@ -176,7 +180,12 @@ theorem storedTys_inst : FlatTys P (StoredTy P W) where
     obtain ⟨h1, h2⟩ := h
     simp only [storedTyB] at h2
     exact ⟨by simpa only [detB] using h1, h2⟩
-  map h := by simp [StoredTy, storedTyB] at h
+  map {t u} h := by
+    obtain ⟨h1, h2⟩ := h
+    simp only [detB, Bool.and_eq_true] at h1
+    simp only [storedTyB, Bool.and_eq_true] at h2
+    exact ⟨⟨h1.1, storedTyB_of_flat (flatTyB_elem h2.1.1 h2.1.2)⟩,
+      ⟨h1.2, storedTyB_of_flat (flatTyB_elem h2.2.1 h2.2.2)⟩⟩
   adt {s c tps Fs} h hc F hF := by
     have h1 := h.1
     simp only [detB, Bool.and_eq_true] at h1
@@ -202,7 +211,7 @@ theorem storedTys_inst : FlatTys P (StoredTy P W) where
     cases hc.symm.trans h3
     exact stored_fields hW h1.2 hs hf F hF
   ok h := storedTyB_ok h.2
-  noBagMap {T} h := by
+  noBag {T} h := by
     have := h.2
     cases T <;> first | rfl | simp [storedTyB] at this
 
