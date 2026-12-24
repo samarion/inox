@@ -517,7 +517,7 @@ hold, under what the solver assumes of the quotients, if its function values are
 theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
-    {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true)
+    {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
     (hxq : ∀ k, xq k = true → quotXq R.program es.contains L.srt k = true) (hft : R.funTysOk = true)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
@@ -532,7 +532,11 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       FragTy (dataOf r) A → setElTy R r L A = true → ∃ v,
       O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A)
     (hInvS : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) →
-      InvsHold (cmpSorts R.program) O R r L es (R.Answers O)) :
+      InvsHold (cmpSorts R.program) O R r L es (R.Answers O))
+    (hUp : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) →
+      ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R)
+        (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+        (quotVals (cmpSorts R.program) O R L es (R.Answers O)) (linkCT O (linkCd O R.program) R L) up M) :
     ∃ vs', let G := linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)
       QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) Own vs' ∧
       (∀ e ∈ r.equations, AnswerTy G (dataOf r) e ∧
@@ -589,7 +593,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · simp [hψ, h] at t9
       · cases he; rw [hc] at h; cases h)
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_
-    (constructsTyped_flat t1 hTW hO hheld hHG ?_) hSol hI ?_ ?_ hOwnS hdflt hInvS
+    (constructsTyped_flat t1 hTW hO hheld hHG ?_) hSol hI ?_ ?_ hOwnS hdflt hInvS hUp
   · intro s tps s' hm c fs hc hne
     obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
     simp only [Prod.mk.injEq] at he
