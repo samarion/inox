@@ -647,13 +647,17 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have : InterpsOk O { R with interps := is } := ⟨hit, hfit⟩
   have := keepsAdmitted_of_lists hO hTW hLL hAL hG hcl hIP
   dsimp only at h
+  obtain ⟨r0, hr0, h⟩ : ∃ r0 ∈ withFactEqvs certificate checked' r, (withCalls _ r0 _ _).isSome = true := by
+    simpa only [List.findSome?_isSome_iff] using h
+  rw [← (withFactEqvs_same hr0).1] at hassums
+  rw [← (withFactEqvs_same hr0).2] at htr
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
   split at h
   · next L es _ =>
     split at h
     · next Q hQ =>
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
-      have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+      have hr1 : r'.assums = r0.assums ∧ r'.trusted = r0.trusted := by
         obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
         simp only [markSafe, markRound_fields] at hs1 hs2
         rw [← ha1, ← ht1]
