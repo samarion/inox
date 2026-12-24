@@ -787,15 +787,20 @@ theorem ugiveBy_known (S : List Lit) (φ : SmtTerm) (v : Bool) :
   fun_induction ugive S φ v <;> simp_all [ugiveBy]
 
 /-- `known`, in the literals of `m`. -/
-@[inline] def LitSet.known (m : LitSet) (x : SmtTerm) (w : Bool) : Bool :=
-  decide (x = .Boolean w) || m.has (x, w)
+def LitSet.known (m : LitSet) (x : SmtTerm) (w : Bool) : Bool :=
+  decide (x = .Boolean w) || m.has (x, w) || match x, w with
+    | .not y, w => LitSet.known m y (!w)
+    | .and a b, true => LitSet.known m a true && LitSet.known m b true
+    | .or a b, false => LitSet.known m a false && LitSet.known m b false
+    | .eq (.Numeral m) (.Numeral n), w => decide (m = n) == w
+    | _, _ => false
 
 theorem LitSet.Of.known_eq {m : LitSet} {S : List Lit} (h : m.Of S) :
     m.known = Coverage.known S := by
-  funext x w
-  have : m.has (x, w) = S.contains (x, w) := by
+  have hm : ∀ x w, m.has (x, w) = S.contains (x, w) := fun x w => by
     rw [Bool.eq_iff_iff, h, List.contains_iff_mem]
-  simp only [LitSet.known, Coverage.known, this]
+  funext x w
+  fun_induction Coverage.known S x w <;> unfold LitSet.known <;> simp_all
 
 /-- `m` with the literals of `ls`, and those that it did not have, before those of `N`. -/
 def LitSet.addNew : List Lit → LitSet → List Lit → LitSet × List Lit
@@ -889,7 +894,7 @@ def unitFactM (C : List SmtTerm) : SmtTerm → Bool
   | .imp b φ => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof φ = .Bool) &&
       (let S := [(b, true), (φ, false)]
        let (m, T) := usatM C (ulits C S).length ((LitSet.add {} (b, true)).add (φ, false)) S
-       T.any fun l => l.2 && m.has (l.1, false))
+       T.any fun l => m.known l.1 (!l.2))
   | _ => false
 
 @[csimp] theorem unitFact_eq_M : @unitFact = @unitFactM := by
@@ -907,7 +912,7 @@ def unitFactM (C : List SmtTerm) : SmtTerm → Bool
           cases v <;> simp [LitSet.has, LitSet.side]
         simp [this, or_comm]) (fun _ => .rfl)
     rw [Bool.eq_iff_iff]
-    simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, h1 _, h2]
+    simp only [clash, List.any_eq_true, h1.known_eq, h2]
   | _ => rfl
 
 end Inox.Rules.Coverage
