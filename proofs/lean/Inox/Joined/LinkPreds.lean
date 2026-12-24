@@ -131,7 +131,7 @@ theorem quantsAgree_bindsOk (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- A call of a predicate that holds or fails makes the term of its body true or false in the
 models where the calls of the functions agree and the parameters are set to the arguments, where
 the quantifiers of its body agree. -/
-theorem pcall_eval_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem pcall_eval_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {ok : List Param → Bool} (hq : QuantsAgree G O P D S ok) (hPB : PredBodies G P D S)
     (hPQ : PredQuants G P S ok) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) {s : Sig} (hs : s ∈ S) (hpr : s.prop = true)
@@ -156,7 +156,7 @@ theorem pcall_eval_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 open Classical in
 /-- The calls of the predicates agree with the model of the functions and of the predicates,
 where the quantifiers of their bodies agree. -/
-theorem pcallsOk_star_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem pcallsOk_star_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {ok : List Param → Bool} (hq : QuantsAgree G O P D S ok)
     (hPB : PredBodies G P D S) (hPQ : PredQuants G P S ok) {M0 N : SmtModel}
     (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom)
@@ -186,18 +186,18 @@ end Agree
 
 /-- The bodies of the predicates of the equations that the check accepts have quantifiers of
 parameters that `ok` accepts. -/
-theorem predQuants_of_check {G : Graph} (R : List Refinement) {D : List Data}
+theorem predQuants_of_check {G : Graph} {O : Oracle} (R : List Refinement) {D : List Data}
     (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig} {extra : List FunDef}
     (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (h : eqs.all (eqCheckP D (sigsOf eqs ++ U)) = true) {fe : FunctionEquality}
-    (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
+    (hG : ∀ e ∈ eqs, AnswerOk G O (programWithR D R eqs extra fe) D e)
     (hUp : ∀ s ∈ U, s.prop = false) {ok : List Param → Bool}
     (hq : eqs.all (fun e => !(sigOf e).prop || quantsB ok (bodyOf e)) = true) :
     PredQuants G (programWithR D R eqs extra fe) (sigsOf eqs ++ U) ok := by
   intro s hs hp body hb
   rcases List.mem_append.mp hs with hs | hs
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
-    rw [hb.unique (hasBody_of_eqP R hD hF hS he (hG e he)
+    rw [hb.unique (hasBody_of_eqP R hD hF hS he ((hG e he).ty.none_of_prop hp)
       (List.all_eq_true.mp h e he) hp)]
     have := List.all_eq_true.mp hq e he
     rw [hp] at this
@@ -210,12 +210,13 @@ variable {fe : FunctionEquality}
 
 /-- The base clauses are true in a model that agrees with a solution, in the reading `QH`, where
 they are translations of expressions of the query of `QTy` (`plainBaseB`). -/
-theorem base_true_of_plainBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
+theorem base_true_of_plainBase {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {r : TermSteps} {Rf : List Refinement} (hsrc : sourceCheck r = true)
     (hbp : r.base.all (plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query) = true)
     {extra : List FunDef}
-    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hG : ∀ e ∈ r.equations,
+      AnswerOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) e)
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       (freeSigs r))
     {vs : List Value} {bs : List Binding}
@@ -236,7 +237,7 @@ theorem base_true_of_plainBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Lo
   have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
   have hS := sigOk_of_check hD hF hS'
-  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU (freeSigs_prop r)
+  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' (fun e he => (hG e he).ty) hU (freeSigs_prop r)
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx

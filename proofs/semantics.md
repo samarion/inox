@@ -5439,7 +5439,10 @@ give the rest:
 
 - the equivalence of each quotient gives a boolean on all representations, or a
   proposition that holds or fails on all of them, and is reflexive, symmetric
-  and transitive, and holds of equal representations;
+  and transitive, and holds of equal representations; it gives booleans where
+  its body is not a proposition (a quantifier, or a call of a function whose
+  body is one), and the solver then compares its values by `value-eq`, and
+  propositions where it is, compared by `ext-equal`;
 - a representation that is read of a value is only passed to functions, and to
   the fields of constructors, that have a law: on equivalent representations
   and equal other arguments, they give equal results, or equivalent ones for a

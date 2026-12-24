@@ -279,7 +279,7 @@ theorem quantsAllB_true : ∀ es : List Expr, quantsAllB (fun _ => true) es = tr
 end
 
 /-- What the truth of a proposition of the fragment says holds. -/
-theorem propFacts_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem propFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     {n : Int} (hct : CallTy G O P D S n) {Φ : List (Expr × Bool)} {Γ : List (Id × Ty)} {e : Expr}
     {pc : Bool} (h : PTyF D S pc Φ Γ e) {env : Env} (hE : EnvTy D Γ env) :
     ∀ {b : Bool}, ftruth G O P n env e = .Ok b → FactsHold G O P n env (propFacts e b) := by

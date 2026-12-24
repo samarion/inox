@@ -63,17 +63,28 @@ theorem isSome_findSome? {α β : Type} {f : α → Option β} :
 
 /-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
 with the same assumptions. -/
+theorem withDispatchers_isSome {R : InputRead} {r : TermSteps} {L : Link}
+    {f : TermSteps → Link → Option String} (h : (withDispatchers R r L f).isSome = true) :
+    ∃ r', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧ (f r' L).isSome = true := by
+  rcases isSome_orElse h with h | h
+  · exact ⟨r, ⟨rfl, rfl⟩, h⟩
+  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨r', hp, hs⟩ := Option.bind_eq_some_iff.mp hs
+    exact ⟨r', Link.withDispatchers_same hp, by rw [hs]; rfl⟩
+
 theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
     {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
     ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
       (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.outer = L.outer) ∧ (f r' L').isSome = true := by
   rcases isSome_orElse h with h | h
-  · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
+  · obtain ⟨r', h1, h⟩ := withDispatchers_isSome h
+    exact ⟨r', L, h1, ⟨rfl, rfl, rfl⟩, h⟩
   · obtain ⟨_, _, h⟩ := isSome_findSome? h
     obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
     obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
     obtain ⟨h1, h2⟩ := Link.withCalls_same hp
-    exact ⟨r', L', h1, h2, by rw [hs]; rfl⟩
+    obtain ⟨r'', h3, h⟩ := withDispatchers_isSome (f := f) (by rw [hs]; rfl)
+    exact ⟨r'', L', ⟨h3.1.trans h1.1, h3.2.trans h1.2⟩, h2, h⟩
 
 theorem arm_isSome {b : Bool} {why : String} (h : (arm b why).isSome = true) : b = true := by
   cases b <;> simp_all [arm]
@@ -441,7 +452,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
       ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v := by
     unfold InputRead.CongruentValues at hC; exact hC
-  let _ : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false, []⟩
   unfold quotLinkedWhy at h
   dsimp only at h
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
@@ -457,9 +468,9 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
         exact ⟨hs1, hs2⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
-      rw [← quotCheck_interps R is, ← quotClasses_interps R is,
-        ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is, ← quotVs_interps R is] at h
-      exact no_input_solution_quotients (fun h => by cases h) sound hO hty hTW hAccept hassums
+      rw [← quotCheck_interps R is, ← quotClasses_interps R is, ← nestClasses_interps R is,
+        ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is, ← linkVs_interps R is] at h
+      exact no_input_solution_quotients (fun h => by cases h) rfl sound hO hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
         hRsp vs hC hS
     · simp at h

@@ -723,7 +723,7 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           exact tup_hasV hT hf (tup_dflt hT)
 
 /-- The type is one of sets or maps. -/
-def isCollTy : Ty → Bool
+def isSetMapTy : Ty → Bool
   | .SetType _ | .MapType _ _ => true
   | _ => false
 
@@ -809,7 +809,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
             ∀ T0, smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true) ∨
-          ((isDataTy T || isCollTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
+          ((isDataTy T || isSetMapTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧
             ∀ T0, fnTyOk (dataOf r) L.τ L.τs (L.fk R) L.μ T T0 = true →
               O.has_type (linkProgram R r L0) (.Env [] []) (lowerQ R.ctors R.sorts cd (L.sig R).ctors
                 L.τ L.τs L.μ (L.ds R) (L.fk R) T v) T0 = true)) ∧ lookup_var bs x = .Ok v ∧
@@ -896,7 +896,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           simp only [hnf, Bool.false_eq_true, ↓reduceIte]
           simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
             ite_false, ite_true]
-          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy, isCollTy])
+          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy, isSetMapTy])
           rcases hv with ⟨ho, ht, -⟩ | hf
           swap
           · simp [FunPlain, isArrow] at hf
@@ -1246,7 +1246,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     have h := htypc
     unfold typFnsCheck at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    exact h.2.2.1
+    exact h.2.2.2.1
   have htys : ∀ t ∈ L.tys, tysCheck R r L t = true := fun t ht =>
     htysA t (List.mem_append_left _ ht)
   have hown : ((L.gf.map Prod.snd).Nodup ∧ ∀ p ∈ L.gf, gfCheck R r L p = true) ∧
@@ -1254,7 +1254,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
     have h := htypc
     unfold typFnsCheck at h
     simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
-    exact h.2.2.2
+    exact h.2.2.2.2
   obtain ⟨hgfnd, hnfnd⟩ := hown
   have hU := unintsCheck_spec hυ
   refine ⟨by simp [freeBodies], fun p hp hpA hpF => ?_⟩

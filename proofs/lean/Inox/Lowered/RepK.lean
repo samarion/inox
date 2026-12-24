@@ -24,6 +24,8 @@ open Inox.Semantics
 /-- The codes `C`, where values are read as they are. -/
 def Codes.flat (C : Codes) : Codes := { C with rep := fun _ _ vs => vs }
 
+theorem Codes.flat_plain {C : Codes} : C.flat.Plain := rfl
+
 variable {rep : Id → List Ty → List Value → List Value}
 
 theorem repVE_mem : ∀ {xs ys : List MapEntry}, RepVE rep xs ys → ∀ {a' b' : Value},

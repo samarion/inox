@@ -31,6 +31,7 @@ public import Inox.Lowered.PropAssumes
 public import Inox.Joined.SetGuard
 public import Inox.Joined.StepCtx
 public import Inox.Joined.InlineCalls
+public import Inox.Quotient.CmpSorts
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -1697,6 +1698,9 @@ structure InputRead where
 
   /-- whether an expression of the input may assume a proposition (`LSig.propAsm`) -/
   propAsm : Bool := true
+  /-- the functions whose bodies are propositions (`Inox.PropRead.propFuns`): the equivalences of
+  quotients among them are predicates, and the others give Booleans -/
+  props : List Id := []
 
 mutual
 /-- Whether `T` is an instance of `p`, a type without refinements. -/
@@ -1759,13 +1763,56 @@ def InputRead.varFacts (R : InputRead) : List Fact :=
   .noTys :: (Inox.Steps.Exact.boolFns R.funs).map .boolFn ++ R.vars.flatMap fun p => ((R.vars.lookup p.1).map fun T =>
     Inox.Closures.tyFacts R.ctors R.sorts true p.1 (R.tyOf p.1 T)).getD []
 
-/-- The facts that hold of the variables of the input: they have values of their types, and
-those of primitive types have primitive values. -/
+/-- The variables of an input with quotients whose types have values that are compared (`Quotient.cmpSorts`),
+where the equivalences of the quotients aren't propositions: each of their values is equal to itself, by the
+laws of the equivalences. An input without quotients has none. -/
+def InputRead.selfs (R : InputRead) : List Id :=
+  if (R.sorts.any fun | .Sort _ _ _ eq => eq.isSome) &&
+      R.sorts.all (fun | .Sort _ _ _ eq => eq.all fun f => !R.props.contains f) then
+    let E := Inox.Quotient.cmpSorts R.sorted
+    R.vars.filterMap fun p => (R.vars.lookup p.1).bind fun T =>
+      if Inox.Quotient.cmpT E false (erase (R.tyOf p.1 T)) then some p.1 else none
+  else []
+
+theorem InputRead.selfs_spec (R : InputRead) {x : Id} (h : x ∈ R.selfs) :
+    ∃ T, R.vars.lookup x = some T ∧
+      Inox.Quotient.cmpT (Inox.Quotient.cmpSorts R.program) false (erase (R.tyOf x T)) = true ∧
+      ∀ c f, sort_equality R.program c = some f → R.props.contains f = false := by
+  unfold InputRead.selfs at h
+  split at h
+  swap
+  · cases h
+  next hq =>
+  rw [Bool.and_eq_true, List.all_eq_true] at hq
+  obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp h
+  obtain ⟨T, hT, hp⟩ := Option.bind_eq_some_iff.mp hp
+  split at hp
+  swap
+  · cases hp
+  next hc =>
+  cases hp
+  refine ⟨T, hT, ?_, fun c f hf => ?_⟩
+  · rw [Inox.Quotient.cmpSorts_congr (P := R.program) (P' := R.sorted) rfl rfl]; exact hc
+  simp only [sort_equality, InputRead.program] at hf
+  split at hf
+  · split at hf
+    · next hl =>
+      cases hf
+      simpa using hq.2 _ (Inox.Simplified.lookup_sort_mem hl)
+    · cases hf
+  · cases hf
+
+/-- The variables of `selfs` don't depend on the interpretations. -/
+theorem InputRead.selfs_interps (R : InputRead) (is : List Interpretation) :
+    ({ R with interps := is } : InputRead).selfs = R.selfs := rfl
+
+/-- The facts that hold of the variables of the input: they have values of their types,
+those of primitive types have primitive values, and those of `selfs` are equal to themselves. -/
 def InputRead.facts (R : InputRead) : List Fact :=
   R.varFacts ++ (R.vars.filterMap (fun p => (R.vars.lookup p.1).bind fun T =>
       if isFunArrow T then none else some (.typed p.1 T)) ++
-    R.vars.filterMap fun p => (R.vars.lookup p.1).bind fun T =>
-      if isPrimTy T then some (.prim p.1) else none)
+    (R.vars.filterMap (fun p => (R.vars.lookup p.1).bind fun T =>
+      if isPrimTy T then some (.prim p.1) else none) ++ R.selfs.map .self))
 
 /-- The types of values whose typing in Inox is that of `OfTy`: integers, Booleans, and
 datatypes without type arguments. -/
@@ -5826,6 +5873,7 @@ def readInputKinds (certificate : Sexp) :
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
+      props
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys ++ sigVarTys ++ setVarTys ++ refVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts

@@ -22,14 +22,16 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
-/-- The value `v` is a closure of the lambda that the constant `c` names, in an environment where the
-variables that it captures have values that are lowered to `ws`. -/
+/-- The value `v` is a closure of a lambda that the constant `c` names, or of its lambda of `LSig.lams`
+where no type is bound, in an environment where the variables that it captures have values that are lowered
+to `ws`. -/
 def LamAt (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs : Graph) (O : Oracle) (Ps : Program)
     (c : Id) (ws : List Value) (v : Value) : Prop :=
-  ∃ ps b k env fuel, S.NamesLam c ps b k ∧
+  ∃ e k env fuel, ((∃ Θ, (S.at Θ).NamesLam c e k ∧ TyOk O Θ env) ∨
+      env_types env = [] ∧ ∃ ps b, S.lams c = some (ps, b, k) ∧ e = letsE (S.lamDefs c) (.Lambda ps b)) ∧
     List.Forall₂ (fun p w' => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧ LamArgV CT S C Cd c p.1 w w')
       (S.lamArgs c) ws ∧
-    feval Gs O Ps fuel env (letsE (S.lamDefs c) (.Lambda ps b)) = .Ok v
+    feval Gs O Ps fuel env e = .Ok v
 
 open Classical in
 /-- The function that the constant `c` of a lambda of the kind `k` is on the graph of the query: the
@@ -76,9 +78,9 @@ structure LamsAgree (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs : Graph
 theorem lamOk_lamsBy (hA : LamsAgree CT S C Cd Gs O Ps)
     (hG : ∀ c ps b k, S.lams c = some (ps, b, k) → G c = some (lamBy CT S C Cd Gs O Ps c k)) :
     LamOk CT S C Cd Gs G O Ps := by
-  intro c ps b k hl env ws hws fuel v hv
+  intro Θ c e k hl env hTy ws hws fuel v hv
   obtain ⟨ps0, b0, hl0, -⟩ := id hl
-  have hat : LamAt CT S C Cd Gs O Ps c ws v := ⟨ps, b, k, env, fuel, hl, hws, hv⟩
+  have hat : LamAt CT S C Cd Gs O Ps c ws v := ⟨e, k, env, fuel, .inl ⟨Θ, hl, hTy⟩, hws, hv⟩
   have h : ∃ v', ∀ u, LamAt CT S C Cd Gs O Ps c ws u → VK S.cmap C k u v' CT :=
     hA.one c ps0 b0 k hl0 ws v hat
   exact ⟨hA.has c ps0 b0 k hl0 ws v hat, h.choose, h.choose_spec v hat,

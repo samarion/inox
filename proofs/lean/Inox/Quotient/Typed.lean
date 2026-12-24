@@ -856,13 +856,14 @@ theorem laws_of_small (h : ∀ k, Laws O P (SmallRep Rep k) → Laws O P (SmallR
         ⟨hx, by omega⟩ ⟨hy, by omega⟩ ⟨hz, by omega⟩ }
 
 variable {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) (hL : QuotientLaws Rep O P)
-  (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x)
+  (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → BoolRep O P Rep f tps x)
 include hT hO hL hR
 
-/-- A typed value of a comparable type has the shape of its type. -/
+/-- A typed value of a comparable type has the shape of its type, where the equivalences give
+Booleans on the representations of typed values, so that `value_eq` compares these. -/
 theorem hasS_of_type {env : Env} {T : Ty} (hc : cmpT E false (erase (resolveT (env_types env) T)) = true)
     {v : Value} (h : O.has_type P env v T = true) :
-    HasS O P (fieldShapes P) Rep (shapeT (erase (resolveT (env_types env) T))) v :=
+    HasS O P (fieldShapes P) (BoolRep O P Rep) (shapeT (erase (resolveT (env_types env) T))) v :=
   hasS_of_hasE hC hO hL.laws hR
     (hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) hc
 

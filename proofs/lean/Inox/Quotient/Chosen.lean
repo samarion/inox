@@ -385,12 +385,13 @@ theorem equiv_of_sameV {Rep' : Id → List Ty → Value → Prop} (hO : O.Sound)
     (hQ : QuotientLaws Rep' O Ps)
     (hT : ∀ c f tps x y, sort_equality Ps c = some f → Rep' f tps x →
       Rep' f tps y → TypedArgs O Ps f tps [] [x, y]) {c f : Id} {tps : List Ty}
-    {x y : Value} (hc : sort_equality Ps c = some f) (hx : Rep' f tps x)
+    {x y : Value} (hc : sort_equality Ps c = some f) (hx : BoolRep O Ps Rep' f tps x)
     (hy : Rep' f tps y) (h : SameV O Ps x y) :
     ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true) := by
   obtain ⟨n, hn⟩ := hQ.laws.refl _ _ _ _ hc hx
-  obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (readFn_two (hT _ _ _ _ _ hc hx hx)) (hT _ _ _ _ _ hc hx hx)
-    (hT _ _ _ _ _ hc hx hy) (.cons (.refl _) (.cons h .nil))).1 n _ hn
+  have hxx := hT _ _ _ _ _ hc hx.1 hx.1
+  obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (readFn_two hxx) hxx
+    (hT _ _ _ _ _ hc hx.1 hy) (.cons (.refl _) (.cons h .nil))).1 n _ hn
   cases sameV_bool hO hw
   exact ⟨m, hm⟩
 

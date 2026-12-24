@@ -250,6 +250,9 @@ inductive Fact where
   | boolFn (f : Id)
   /-- no type argument binds a type parameter: the type parameters are uninterpreted sorts -/
   | noTys
+  /-- the variable `x` has a value that is equal to itself with any fuel that decides it, in the program
+  too, whose sorts may have equalities of their own -/
+  | self (x : Id)
   | refines (t t' : Expr)
 
 /-- The expression of a fact that an expression is `true`. -/
@@ -279,6 +282,8 @@ def Fact.Holds (fuel : Int) (env : Env) (f : Fact) (A : Asm := asmC noGraph O P)
   | .boolFn f => ∀ n tps tenv vs v, fcallA A noGraph O P n f tps tenv vs = .Ok v →
       ∃ b, v = .BoolV b
   | .noTys => env_types env = []
+  | .self x => ∃ w, lookup_var (env_vars env) x = .Ok w ∧
+      ∀ n s, O.value_eq P n w w = .Ok s → s = true
   | .refines t t' => (∀ m env' e v, fuel ≤ m → fevalA A noGraph O P fuel env' e = .Ok v →
         fevalA A noGraph O P m env' e = .Ok v) ∧
       ∀ m v, fuel ≤ m → fevalA A noGraph O P m env t = .Ok v → fevalA A noGraph O P m env t' = .Ok v
@@ -703,6 +708,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
     | noTys => cases he
+    | self _ => cases he
     | refines _ _ => cases he
   unfold logicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -1159,6 +1165,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
     | noTys => cases he
+    | self _ => cases he
     | refines _ _ => cases he
   unfold equivCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -1251,6 +1258,7 @@ def Fact.keep (x : Id) (v : Expr) : Fact → Option Fact
   | .kinded K y k => if y != x then some (.kinded K y k) else none
   | .boolFn f => some (.boolFn f)
   | .noTys => some .noTys
+  | .self y => if y != x then some (.self y) else none
   | .refines t t' => if letAvoids x v t && letAvoids x v t' then some (.refines t t') else none
 
 /-- The facts in the body of `(let ((x v)) b)`, where `Fs` hold around it: that `x` has the value
@@ -1991,6 +1999,7 @@ theorem keep_hold (hA : Inox.FLocal.ALocal As) {fuel : Int} {env : Env} {x : Id}
   case kinded K y k => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case boolFn f => subst h; exact hf
   case noTys => subst h; cases env; exact hf
+  case self y => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
 
 theorem letFacts_hold (hA : Inox.FLocal.ALocal As) {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     (hvv : fevalA As noGraph O P fuel env v = .Ok vv)
@@ -3235,6 +3244,7 @@ theorem expandCheck_refines {Fs : List Fact} {t t' : Expr} (h : expandCheck Fs t
     | kinded _ _ _ => simp at hm
     | boolFn _ => simp at hm
     | noTys => simp at hm
+    | self _ => simp at hm
     | refines _ _ => simp at hm
     | binds y w =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hm
@@ -4500,16 +4510,19 @@ theorem noInvOf_eq {ss : List ADTSort} {s : Id} (h : noInvOf ss s = true) :
   · next t eq hs => exact ⟨t, eq, hs⟩
   · cases h
 
-/-- `arith` on the equality of a variable with itself, which is `true` where its type has no datatype with
-an equality of its own, at any depth. -/
+/-- A fact says that the value of the variable `x` is equal to itself (`Fact.self`). -/
+def selfVar (Fs : List Fact) (x : Id) : Bool :=
+  Fs.any fun | .self y => y == x | _ => false
+
+/-- `arith` on the equality of a variable with itself, which is `true` where a fact says so, or where its
+type has no datatype with an equality of its own, at any depth. -/
 def reflCheck (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) :
     Bool :=
   match t with
   | .Equals a b =>
     let W := plainSorts cs ss
-    isTrue t' && exprEq 1000 a b && noEqOf W ss && ctorsNoFn W cs &&
-      match a with
-      | .Variable x => typedVarNF W Fs x
+    isTrue t' && exprEq 1000 a b && match a with
+      | .Variable x => selfVar Fs x || (noEqOf W ss && ctorsNoFn W cs && typedVarNF W Fs x)
       | _ => false
   | _ => false
 
@@ -4522,10 +4535,26 @@ theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construc
   split at h
   · next a b =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨ht, he⟩, hq⟩, hcs⟩, hx⟩ := h
+    obtain ⟨⟨ht, he⟩, hx⟩ := h
     subst hP
     split at hx
     · next x =>
+      rcases Bool.or_eq_true_iff.mp hx with hx | hx
+      · obtain ⟨f, hf, hm⟩ := List.any_eq_true.mp hx
+        cases f with
+        | self y =>
+          simp only [beq_iff_eq] at hm
+          subst hm
+          obtain ⟨w, hw, hs⟩ := hF _ hf
+          obtain ⟨x1, y1, s1, hx1, hy1, hs1, rfl⟩ := eval_equals_ok hv
+          rw [← exprEq_eq _ _ _ he, hx1] at hy1
+          cases hy1
+          rw [fevalA, hw] at hx1
+          cases hx1
+          rw [hs _ _ hs1, isTrue_eq ht]; simp [fevalA]
+        | _ => simp at hm
+      simp only [Bool.and_eq_true] at hx
+      obtain ⟨⟨hq, hcs⟩, hx⟩ := hx
       obtain ⟨T, w, hw, hty, hT⟩ := typedVarNF_holds hx hF
       obtain ⟨x1, y1, s1, hx1, hy1, hs1, rfl⟩ := eval_equals_ok hv
       rw [← exprEq_eq _ _ _ he, hx1] at hy1

@@ -1849,4 +1849,11 @@ theorem rhs_sq (hO : O.SoundRest) (hR : O.Respects) (q q' : Question) (qa : Ques
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
+/-- Determination never answers two equivalent questions differently, where the oracle gives the
+functions of the semantics as it defines them and answers alike on equivalent values. -/
+theorem _root_.Inox.Semantics.Oracle.Det.agree_sq (hO : O.SoundRest) (hR : O.Respects)
+    {q q' : Question} {β γ : Bool} (h : O.Det q β) (hq : SQ q q') (h' : O.Det q' γ) : β = γ :=
+  Oracle.DetC.classFun sq_equivalence (rhs_sq hO hR) (h.detC sq_equivalence (rhs_sq hO hR)) hq
+    (h'.detC sq_equivalence (rhs_sq hO hR))
+
 end Inox.QEquiv

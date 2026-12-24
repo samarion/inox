@@ -215,7 +215,7 @@ def quotientEquations (certificate : Sexp) (checked : Checked) : List (Sexp × L
   let defs := Input.sectionOf certificate "source-definitions"
   let rows := Input.sectionOf certificate "solver-symbols"
   match Lowering.Tables.make (checked.script ++ checked.templateScript) rows defs
-      (Input.sectionOf certificate "source-symbols") with
+      (Input.sectionOf certificate "source-symbols") (Input.sectionOf certificate "lowering") with
   | .error _ => []
   | .ok t =>
     let heads := checked.sources.filterMap sourceHead
@@ -252,7 +252,9 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
   if Q.ctors.isEmpty then checked else
   let reads := quotientReads Q checked
   let classes := quotientClassDefs Q checked
-  let ties := quotientTies Q checked
+  -- a symbol that is a class of a construction is not one that the solver chooses
+  let named := classes.flatten.map Prod.fst
+  let ties := (quotientTies Q checked).map (·.filter fun p => !named.contains p.1)
   let Q := { Q with ties := ties.flatten.map Prod.fst }
   let defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m)))
   { checked with

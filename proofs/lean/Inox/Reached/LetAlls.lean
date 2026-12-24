@@ -104,7 +104,7 @@ theorem setConsts_cons (M : SmtModel) (e : native_String × SmtType × SmtValue)
     cases e.1 == k.name && e.2.1 == k.ty <;> rfl
 
 /-- The context of the body of a `let`, with the term of its value for its variable. -/
-theorem CtxAt.letIn (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem CtxAt.letIn [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ n, CallTy G O P D S n) {M : SmtModel} {Γ : List (Id × Ty)}
     {σ : List (native_String × SmtType × SmtTerm)} {bs : List Binding}
     (hC : CtxAt G O P D S M Γ σ bs) {x : Id} {a : Expr} {T : Ty} (hx : ∀ s ∈ S, x ≠ s.name)
@@ -134,7 +134,7 @@ theorem CtxAt.letIn (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : P
   · exact envTy_bind hC.ty huT
 
 /-- The quantifiers of `qasms` hold where the expression has a value. -/
-theorem qasms_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem qasms_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ n, CallTy G O P D S n) {M : SmtModel} (hw : model_wf M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) {n : Int} {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     ∀ {σ : List (native_String × SmtType × SmtTerm)} {bs : List Binding} {v : Value},
@@ -213,8 +213,8 @@ theorem qasms_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
 
 /-- The quantifiers that the body of the function of a call assumes, with the terms of its arguments
 for the parameters, hold where the call gives a value. -/
-theorem qasms_of_called (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {e : Equation} (he : EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
+theorem qasms_of_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {e : Equation} (he : EqBody G O P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {c' : SmtTerm} (hpar : Called G O P D S M c') (hnv : ∀ t ∈ smtArgs c', noVarB t = true)
     (hhead : smtHead (lhsOf e) = smtHead c') (hparams : paramsB e.params (smtArgs c') = true) :
@@ -235,13 +235,7 @@ theorem qasms_of_called (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   have hM' : setConsts M (bindingValues M (bindParams (ptys D (sigOf e).params) us)) =
       setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D))) := by
     rw [bindingValues_bindParams, hus]
-  have hcall' := SRes.call hcall hP hs hbody
-  by_cases hn : n ≤ 0
-  · rw [fcall_zero hn] at hcall'; cases hcall'
-  rw [fcall_bodyW hbody hn] at hcall'
-  ok_split hcall'
-  rename_i bs hbs
-  replace hcall' := feval_wrapRefs_ok _ hcall'
+  obtain ⟨bs, m0, w0, hbs, -, hcall', -⟩ := hbody.run hvs (SRes.call hcall hP hs hbody)
   refine qasms_hold hO hty hS hP.data (fun m => call_ty' hO hty hS hP m) hw hK hbty ⟨fun q hq =>
     ⟨hσ q hq, hnv _ (mem_bindParams_snd hq)⟩, by rw [hM']; exact hw',
     fun m => by rw [hM']; exact hc0' m (hcalls m), by rw [hM']; exact hV' bs hbs, ?_, ?_⟩ hcall'

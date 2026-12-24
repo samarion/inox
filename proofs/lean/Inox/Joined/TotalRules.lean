@@ -106,7 +106,7 @@ def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (R
   let T := defTab (funEqs r) D
   C.filterMap fun c => match defEqT T c with
     | some e =>
-      if decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
+      if !e.answered && decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
         (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
           let G := A ++ defConds D S J Rs e (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
@@ -272,7 +272,7 @@ bodies under these are of the types of the results. -/
 def callDefs (r : TermSteps) (fs : List (Sig × Expr)) : List FnDef :=
   (funEqs r).map eqDef ++ fs.filterMap fun (s, b) =>
     match infer (dataOf r) (sigsR r) s.params (splitRefs b).2 with
-    | some k => if tyBeq k.ty s.ret then some ⟨s, (splitRefs b).1, (splitRefs b).2⟩ else none
+    | some k => if tyBeq k.ty s.ret then some ⟨s, (splitRefs b).1, (splitRefs b).2, false⟩ else none
     | none => none
 
 /-- The names of the typing symbols of the link among the functions `S`: the graph answers them at
@@ -365,7 +365,7 @@ def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTer
 
 @[csimp] theorem defClauses_eq_once : @defClauses = @defClausesOnce := by
   funext r J
-  simp only [defClauses, defClausesOnce, defEqT_eq, defBody, defEq]
+  simp only [defClauses, defClausesOnce, defEqT_eq, defBodyIn]
 
 /-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
 `y`, `z = y` or `y = z`: the name that the steps give to the body of a call. -/
@@ -548,7 +548,6 @@ theorem defClauses_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping)
   · next hg => cases h; exact guardedEq0_sound hO hty hS hP hC hJ hg
   · cases h
 
-omit [FunTyping] in
 /-- The functions of `callDefs` have their bodies in the program of the link. -/
 theorem defOk_callDefs {O : Oracle} {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataOf r) (sigsR r))
     (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) (hB : FreeOk G P (freeFns R r L)) :

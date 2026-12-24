@@ -68,10 +68,7 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
     (hvs' : ∀ m, feval_list G O P m (.Env [] bs') es' = .Ok vs') {v : Value}
     (h : fcall Gs O Ps n f tps [] vs = .Ok v) :
     ∃ v' M, VK S.cmap C k v v' CT ∧ ∀ m, M ≤ m → fcall G O P m g [] [] vs' = .Ok v' := by
-  have hθ : TysAt S.tenv tps tps := by
-    refine ⟨?_, hcl⟩
-    rw [hS.tenv]
-    exact List.map_id'' (fun t => Inox.Lowered.tyAt_nil t) _
+  have hθ : TysAt S.tenv tps tps := hS.tysAt hcl
   have hl : Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g [] es') k :=
     .call hf (fun θ h => by rw [ho θ h]; exact hθ) ha
   have hv : feval Gs O Ps n (.Env [] bs) (.FunctionInvocation f tps es) = .Ok v := by
@@ -85,7 +82,7 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
       fun t k h => (by rw [hS.valKinds] at h; cases h),
       fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
-    (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
+    hS.refsOk
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
@@ -93,7 +90,7 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
-    hS.tenv n.toNat hl 0 _ _ hE n (Int.self_le_toNat n) v hv
+    (hS.tyOk0 hO) n.toNat hl 0 _ _ hE rfl n (Int.self_le_toNat n) v hv
   refine ⟨v', max n B', h1, fun m hm => ?_⟩
   have h2 := h2 m hm
   rw [fevalA, hvs'] at h2

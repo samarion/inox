@@ -1,35 +1,6 @@
 # What is not proved
 
 The theorem of an UNSAT answer in [`semantics.md`](../../semantics.md) is
-`certify_sound` ([The verdict on a certificate](bridge-proved.md)): where
-`certify` holds of a certificate, its input has no solution. `certify` is
-computed, and the only hypotheses are on Logos, on the oracle and on the quotients
-of the input, if it has some (below), and that the interpretations and, under
-`--assume-checked`, the calls are typed
-([The theorem on inputs](input.md): `InterpsOfTypes`, `CallsTyped`).
-`inox-solution` says of each certificate whether it holds, and otherwise which
-check fails. What is left are the reasons why it may not.
-[`measure.sh`](../measure.sh) counts them over the answers of the test suite, as
-the `Lean checker on the regression suite` workflow does.
-
-- **The facts that no rule covers.** Each clause of the certificate
-  that is neither an equation, a base clause nor the clause of a step that
-  introduces a fresh symbol is a fact, which has to hold where the input has a
-  solution. The check covers the unfoldings of the defining equations, the
-  clauses of instances that hold by the meanings of their symbols, and the
-  facts that hold as they are or follow from those before them
-  ([What is proved](proved.md),
-  [the clauses about lambdas](input.md#the-clauses-about-lambdas-that-the-check-takes)).
-  `inox-solution` counts the others by the kinds of their rules and the tags
-  of their clauses: the typings of function values, of
-  sets and of values of datatypes with invariants (`typing holds`,
-  `typing result`, `root holds`, `type-adttype guarded`,
-  `type-set-type assumption`); the unfoldings of bodies of lambdas
-  that the link does not relate to the input or of programs that may fail, and of
-  bodies of functions under quantifiers or assumptions (`lambda body`,
-  `function body`, `assume holds`, `uninterpreted-call refinement`); instances
-  of quantifiers (`forall body`); and rules about function values
-  (`DispatchFailure`, `Witness`, `LambdaEquality`, `SameLambda`) and `Enables`.
 `certify_sound` ([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean),
 [The verdict on a certificate](bridge-proved.md#the-verdict-on-a-certificate)): where `certify`
 holds of a certificate and `readInput` reads its input as `R`, then, for all interpretations `is` of
@@ -63,8 +34,15 @@ On the interpretations and the values:
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
   (`--assume-checked`): that function values give results of their result types, also outside the
   domains of their contracts (`ResultsTyped`).
+- `InputRead.QuotientsAssumed` and `InputRead.CongruentValues`
+  ([`ReadForm.lean`](../Inox/Certify/ReadForm.lean)). They ask something only of an input with
+  quotients, sorts whose values are compared by an equivalence that the program gives. The first is
+  what the solver assumes of these: that the equivalences are ones on the representations of the
+  quotients' values, and that no function or constraint tells the members of a class apart. Stainless
+  proves it of its quotient classes with their laws. The second says that the function values among
+  `vs` don't tell them apart either, so the theorem concludes only about such function values.
 
-The checker checks neither of these two.
+The checker checks none of these.
 
 The other forms of the theorem differ in these hypotheses:
 
@@ -122,14 +100,6 @@ asked is not proved.
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
-- **The hypothesis on quotients.** Of an input with quotients, sorts whose
-  values are compared by an equivalence that the program gives, `certify_sound`
-  takes what the solver assumes of them (`InputRead.QuotientsAssumed`): that the
-  equivalences are ones and that no function or constraint tells the members of a
-  class apart. Inox doesn't check it, and Stainless proves it of its quotient
-  classes with their laws. An input without quotients satisfies it. Next to
-  quotients, the theorem concludes about the function values that don't tell the
-  members of a class apart (`InputRead.CongruentValues`).
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares

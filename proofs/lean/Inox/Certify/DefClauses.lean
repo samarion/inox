@@ -31,7 +31,7 @@ namespace Inox.Certify
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
 
 /-- The term `t` with the selections of fields of constructions as the fields (`selR`), in the arguments
-of applications too. -/
+of applications and in the sides of equalities too. -/
 def selIn : SmtTerm → SmtTerm
   | .Apply (.DtSel s d i j) x => selR (.Apply (.DtSel s d i j) (selIn x))
   | .Apply (.DtTester s d i) x => .Apply (.DtTester s d i) (selIn x)
@@ -39,6 +39,7 @@ def selIn : SmtTerm → SmtTerm
     | .Apply g' y' => .Apply (.Apply g' y') (selIn x)
     | _ => .Apply (.Apply g y) (selIn x)
   | .Apply f x => .Apply f (selIn x)
+  | .eq a b => .eq (selIn a) (selIn b)
   | t => t
 
 /-- The normal form of `t`, by the definitions of `p` and the fields of constructions. -/
@@ -57,9 +58,9 @@ def defUnits (norm : SmtTerm → SmtTerm) (C : List (SmtTerm × SmtTerm)) (U : L
     | _ => []
 
 /-- What the clauses `Q` say of the equalities of the terms of `U`, for those of `T` between calls that `U`
-says are equal to these. -/
+says are equal to these, or that have the fields of constructions for the selections of these. -/
 def eqClauses (T U Q : List SmtTerm) : List SmtTerm :=
-  let same := fun a => a :: U.filterMap fun
+  let same := fun a => a :: selIn a :: U.filterMap fun
     | .eq c b => if decide (c = a) then some b else none
     | _ => none
   T.flatMap fun
@@ -91,7 +92,8 @@ theorem eval_selIn (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (t : Smt
       | exact absurd rfl (h2 _ _ _)
       | exact absurd rfl (h3 _ _)
       | simp only [__smtx_model_eval, ih]
-  | case6 => rfl
+  | case6 a b ih1 ih2 => simp only [__smtx_model_eval, ih1, ih2]
+  | case7 => rfl
 
 /-- The normal form of a term has its value. -/
 theorem eval_normSel [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -148,16 +150,18 @@ theorem eval_eq_congr {u v u' v' : SmtValue} (h1 : __smtx_model_eval_eq u u' = .
       cases hb; rfl
   rw [Bool.eq_iff_iff.mpr h]
 
-theorem eqClauses_true {M : SmtModel} {T U Q : List SmtTerm}
+theorem eqClauses_true (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {T U Q : List SmtTerm}
     (hU : ∀ u ∈ U, __smtx_model_eval M u = .Boolean true)
     (hQ : ∀ u ∈ Q, __smtx_model_eval M u = .Boolean true) :
     ∀ c ∈ eqClauses T U Q, __smtx_model_eval M c = .Boolean true := by
-  have same : ∀ a c, c ∈ (a :: U.filterMap fun
+  have same : ∀ a c, c ∈ (a :: selIn a :: U.filterMap fun
       | .eq c b => if decide (c = a) then some b else none
       | _ => none) → __smtx_model_eval_eq (__smtx_model_eval M a) (__smtx_model_eval M c) = .Boolean true := by
     intro a c hc
     rcases List.mem_cons.mp hc with rfl | hc
     · exact Inox.Fresh.eval_eq_self _
+    rcases List.mem_cons.mp hc with rfl | hc
+    · rw [eval_selIn hty hw]; exact Inox.Fresh.eval_eq_self _
     · obtain ⟨u, hu, hc⟩ := List.mem_filterMap.mp hc
       split at hc
       swap

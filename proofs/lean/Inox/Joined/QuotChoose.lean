@@ -40,16 +40,17 @@ def keptInsts (tab : List (Id × List Ty × Id × List LK)) : Nat → List Id �
     let es' := es.filter fun s => tab.all fun (_, _, s', ks) => s' != s || ks.all (repKind es.contains)
     if es'.length == es.length then es else keptInsts tab n es'
 
-/-- The instances `θs` of functions with type parameters with those that the bodies of these call, each
-function at the first type arguments that are found, by at most `n` rounds. -/
-def calledInsts (R : InputRead) : Nat → List (Id × List Ty) → List (Id × List Ty)
+/-- The instances `θs` of functions with type parameters with those that the bodies of these and of the
+functions `fs` without type parameters call, each function at the first type arguments that are
+found, by at most `n` rounds. -/
+def calledInsts (R : InputRead) (fs : List Id) : Nat → List (Id × List Ty) → List (Id × List Ty)
   | 0, θs => θs
   | n + 1, θs =>
-    let calls := θs.flatMap fun (f, θ) => match lookup_fun R.funs f with
+    let calls := (fs.map (·, []) ++ θs).flatMap fun (f, θ) => match lookup_fun R.funs f with
       | .Ok (.FunDef _ tps _ _ _ b) => callInsts (tps.zip θ) 10000 b
       | _ => []
     match calls.find? fun (f, θ) => !θ.isEmpty && θ.all atomTy && (θs.lookup f).isNone with
-    | some i => calledInsts R n (θs ++ [i])
+    | some i => calledInsts R fs n (θs ++ [i])
     | none => θs
 
 /-- The entries of `Quots.invs` for the link `L` with the quotients `Q`: the functions that the invariants of the
@@ -78,7 +79,7 @@ def selFieldsIn : Nat → Expr → List Id
     | .Lambda _ b | .Forall _ b => go [b]
     | .Application g es => go (g :: es)
     | .IsConstructor a _ | .TupleSelect a _ => go [a]
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => go es
       | none => []
 
@@ -89,11 +90,16 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let D := dataOf r
   let tab := quotTab R L
   let quot := tab.filter fun (c, _) => (sort_equality P c).isSome
-  -- the clauses of a quotient call its equivalence, which no expression of the input may call
+  -- the clauses of a quotient call its equivalence, which no expression of the input may call, and
+  -- the query has the functions that it calls
   let eqvs := quot.filterMap fun (c, θ, _) => match sort_equality P c with
     | some f => if θ.isEmpty || (L.θs.lookup f).isSome then none else some (f, θ)
     | none => none
-  let L := { L with θs := if eqvs.isEmpty then L.θs else calledInsts R (R.funs.length + 1) (L.θs ++ eqvs) }
+  let fs := L.φ.filterMap fun (f, _) => if (L.θs.lookup f).isSome then none else
+    match lookup_fun R.funs (L.fn f) with
+    | .Ok (.FunDef _ [] _ _ _ _) => some (L.fn f)
+    | _ => none
+  let L := { L with θs := calledInsts R fs (R.funs.length + 1) (L.θs ++ eqvs) }
   let abs := quot.map fun (c, θ, _) =>
     match (L.ctorAt R c θ).bind (findCtor D) with
     | some (d, _, _) => match ((freeSigs r).filter fun s =>

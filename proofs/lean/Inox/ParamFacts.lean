@@ -70,7 +70,7 @@ variable that isn't one of them is, its value being that of a `plainTerm`, that 
 binds a type parameter, or what the calls of a function are. -/
 def keepFact (xs : List Id) : Fact → Bool
   | .noTys | .boolFn _ => true
-  | .typed x _ | .prim x => !xs.contains x
+  | .typed x _ | .prim x | .self x => !xs.contains x
   | .binds x v => !xs.contains x && plainTerm xs v
   | _ => false
 
@@ -163,6 +163,8 @@ theorem keepFact_hold {xs : List Id} {f : Fact} (h : keepFact xs f = true)
     exact ⟨w, (hE _ h).trans hw, hp⟩
   · exact hf
   · exact hf
+  · obtain ⟨w, hw, hp⟩ := hf
+    exact ⟨w, (hE _ h).trans hw, hp⟩
 
 theorem parFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) {nt : Bool} {tys : List TypeBinding}
     (hnt : nt = true → tys = []) {m : Int} {vars : List Binding} :

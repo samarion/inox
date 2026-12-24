@@ -892,7 +892,7 @@ theorem lookup_append_notMem {x : Id} : ∀ {ids : List Id} {vs : List Value} {b
 
 /-- The instances of the body of a quantifier that can't get stuck where the facts `Φ` hold
 (`safeP`) don't, in an environment where they do. -/
-theorem nsAt_of_facts (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem nsAt_of_facts [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ m, CallTy G O P D S m) {Γ ps : List (Id × Ty)} {b : Expr} {T : Ty}
     (hb : HasTy D S (ps ++ Γ) b T) {Φ : List (Expr × Bool)}
     (hs : safeP D S (factsUnder (ps.map Prod.fst) Φ) (ps ++ Γ) b = true)
