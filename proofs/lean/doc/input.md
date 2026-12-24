@@ -592,9 +592,8 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
 - in total programs, merges whose keys aren't primitive values or type parameters: the type of the
   function of merges at its type arguments (`tyAt`) leaves the bound variable of its predicate at the
   type parameter of the declaration, which `mergeBinderTy` takes only where quantifiers skip stuck
-  instances, that is in partial programs. The encoded input of the total samples of
-  `bag-elements/map-merges` isn't read either (a definition of the input is not that of a function or
-  a datatype that is read);
+  instances, that is in partial programs, and the semantics compares the keys with values of that
+  type parameter, which is stuck in total programs;
 - in the check of the functions of the input (`interpsTypedCheck` with `mergeWide`), the types of keys
   and values of merges other than primitive types and type parameters are also their own encodings,
   mention no bag, and their sorts have the arities of the signature, so that the merge relates to itself
