@@ -333,12 +333,12 @@ def sideUnints (R : InputRead) : List (Callee × List Ty × List Ty) :=
 
 /-- The functions of `sideUnints` have values at every such argument, where the function values of these
 types do. -/
-theorem sideUnints_ok {R : InputRead} (hit : R.InterpsTyped O) {O' : Oracle} (hO' : O'.SoundRest)
+theorem sideUnints_ok {R : InputRead} {Rv : Ty → Value → Prop} (hit : R.InterpsTyped O) {O' : Oracle} (hO' : O'.SoundRest)
     (hv : ∀ {v : Value} {Ts : List Ty} {U : Ty} {xs : List Value}, R.total = true →
       O.has_type R.program (.Env [] []) v (.FunctionType Ts U) = true →
       (∀ T ∈ Ts, shB R.program T = true) → TCVL O' R.program Ts xs → ∃ a, Has O' R.program v xs a) :
-    CallsV O' R.program (sideUnints R) := by
-  intro q hq xs hxs
+    CallsV O' R.program Rv (sideUnints R) := by
+  intro q hq xs hxs _
   unfold sideUnints at hq
   split at hq
   swap

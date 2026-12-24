@@ -2178,7 +2178,9 @@ operation may be an argument of another application, as `(g 1)` is in `(f (g 1))
 
 Predicates of strings, bit-vectors, reals and rounding modes, and those that call uninterpreted
 functions, themselves or through definitions, have a Boolean value where their expressions have values of
-their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A term is
+their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A
+predicate may also apply the function values of the variables, and those that calls and applications
+return, as in `f(x)(y)`, since Inox types them (`typeH`). A term is
 then of a refinement by such a predicate unless the negation of the predicate is true of the term
 (`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
 that say so (`typsX`, `typsX_hold`,
@@ -2216,7 +2218,9 @@ function types, and so are bags. Where functions are total, a closure has a type
 terminate. Those of a lambda of integers and Booleans do where the checker finds a value for its body at
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,
-[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The function values that other function values return have their type there where the ones
+[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
+values of calls and of captured function values, apply them, and pass them to functions (`typedHead`,
+[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
