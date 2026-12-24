@@ -2425,6 +2425,32 @@ def foldSetTypings (rs : List (Term × Term)) : Term → Term
     folded.getD (.Apply (foldSetTypings rs f) (foldSetTypings rs a))
   | t => t
 
+/-- The literals that the steps define as what the typing of the reads of a set asks, at the elements that
+the certificate reads from it: `(and (=> read typed) rest)`, where `read` says that the element is a member. -/
+def readTypings (fresh : List Step) : List Term :=
+  let rec reads : Term → Bool
+    | .UOp .set_member => true
+    | .Apply f a => reads f || reads a
+    | _ => false
+  fresh.filterMap fun
+    | .defineGuarded c _ (.Apply (.Apply (.UOp .and) (.Apply (.Apply (.UOp .imp) read) _)) _) =>
+      if reads read then some c else none
+    | _ => none
+
+/-- `t` without the literals `rs` (`readTypings`) next to the call of a typing symbol: a set of the type
+has elements of their type, so that they say no more than the call, which the source has. Nothing relies
+on this, as in `foldSetTypings`. -/
+def dropReads (rs : List Term) : Term → Term
+  | .Apply (.Apply (.UOp .and) c) b =>
+    let c' := dropReads rs c
+    let b' := dropReads rs b
+    match c', b' with
+    | .Apply (.UConst _ _) _, .Apply (.Apply (.UOp .and) r) b'' =>
+      if rs.contains r then .Apply (.Apply (.UOp .and) c') b'' else .Apply (.Apply (.UOp .and) c') b'
+    | _, _ => .Apply (.Apply (.UOp .and) c') b'
+  | .Apply f a => .Apply (dropReads rs f) (dropReads rs a)
+  | t => t
+
 /-- The definitions `(c, u, g)` of the local symbols `c` of the counterexamples, each `u` with the
 definitions of the same guard `g` in place of the symbols that they define, as often as there are
 definitions: the instance of a quantifier over a refined type, `(=> (> lt 0) (> x 0))`, where the
@@ -2833,7 +2859,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
     -- the typings of sets unfolded at their element and their rest, folded (`foldSetTypings`)
-    let foldSetTypingsR := foldSetTypings ((splitsOf facts).map fun (s, _, r, _) => (s, r))
+    let splitRests := (splitsOf facts).map fun (s, _, r, _) => (s, r)
+    let setReads := readTypings fresh
+    let foldSetTypingsR (t : Term) : Term :=
+      let u := foldSetTypings splitRests t
+      if setReads.isEmpty then u else dropReads setReads u
     let cxD := cx.map fun (c, u) => (c, foldSetTypingsR (closeDefs defs 8 u))
     -- a typing that the solver unrolls, such as that of a function with a refined codomain, has
     -- its definitions through the unrolling in place (`TypingFold.closeTyping`), where those of the
