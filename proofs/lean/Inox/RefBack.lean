@@ -104,62 +104,6 @@ theorem admissible_tuple {L : List LambdaEntry} {t : Ty} {ts : List Ty} {v : Val
   exact ⟨Inox.Equivalent.ev_tuple (show equiv_values (_ :: _) (_ :: _) = true by simp only [equiv_values, hg.1, hE, Bool.and_self]), h1, by
     simp only [erase, erase_all, value_checks, values_check, c1, c2, Bool.and_self]⟩
 
-/-- An argument of a parameter with refinements is of the type without these. -/
-theorem RefArg.typed_erase (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hT : O.Answered)
-    {Te : Nat → Ty → Prop} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} (h : RefArg S N Te Γ t t' k) :
-    ∀ vars v, O.has_type Ps (.Env [] vars) v t = true → O.has_type Ps (.Env [] vars) v (erase t) = true := by
-  have hO := hB.sound
-  have r0 := Inox.Bridge.resolve_empty hO
-  induction h with
-  | base he _ => intro vars v hv; rwa [he]
-  | refine _ _ ih => intro vars v hv; exact ih vars v ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1
-  | tupleNil => intro vars v hv; exact hv
-  | tupleCons _ _ ih ihr =>
-    intro vars v hv
-    obtain ⟨_, _, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
-    exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih vars _ h1, ihr vars _ h2⟩
-  | bag _ _ _ ih =>
-    intro vars v hv
-    obtain ⟨b, xs, rfl, h1, h2, h3⟩ := (bag_typed_iff hO hT).1 hv
-    refine (bag_typed_iff hO hT).2 ⟨b, xs, rfl, ?_, fun x n hm => ⟨(h2 x n hm).1, ih vars x (h2 x n hm).2⟩, h3⟩
-    simp only [env_types, r0] at h1 ⊢
-    rw [h1, erase_erase]
-  | set _ _ _ ih =>
-    intro vars v hv
-    obtain ⟨b, xs, rfl, h1, h2, h3⟩ := (set_typed_iff hO hT).1 hv
-    refine (set_typed_iff hO hT).2 ⟨b, xs, rfl, ?_, fun x hm => ih vars x (h2 x hm), h3⟩
-    simp only [env_types, r0] at h1 ⊢
-    rw [h1, erase_erase]
-  | map _ _ _ _ _ ih ih' =>
-    intro vars v hv
-    obtain ⟨kt, vt, xs, d, rfl, h1, h1', hd, h2, h3⟩ := (map_typed_iff hO hT).1 hv
-    refine (map_typed_iff hO hT).2 ⟨kt, vt, xs, d, rfl, ?_, ?_, ih' vars d hd,
-      fun k w hm => ⟨ih vars k (h2 k w hm).1, ih' vars w (h2 k w hm).2⟩, h3⟩
-    all_goals simp only [env_types, r0] at h1 h1' ⊢
-    · rw [h1, erase_erase]
-    · rw [h1', erase_erase]
-  | sigmaLast _ ih =>
-    intro vars v hv
-    obtain ⟨u, rfl, h⟩ := (sigma_nil_typed_iff hO hT).1 hv
-    simp only [erase, erase_params, append_types]
-    exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih vars u h, (nil_typed hO _ _ _).2.2 rfl⟩
-  | @sigmaCons Γ x A A' U U' ps ps' k ks _ _ ih ihr =>
-    intro vars v hv
-    obtain ⟨w, ws, rfl, h1, h2⟩ := (sigma_cons_typed_iff hO hT).1 hv
-    have h2 := ihr _ _ h2
-    rw [has_type_vars hO hT (erase_erase _) Ps _ vars] at h2
-    simp only [erase, erase_params, append_types] at h2 ⊢
-    exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih vars w h1, h2⟩
-  | @sort Γ s tps args args' ks hs hl hl' hk _ ha ih =>
-    intro vars v hv
-    simp only [erase]
-    refine sortArgs_mono hO hT hB.sortsS hs hl (by rw [length_erase_all, hl]) (fun j A B h1 h2 => ?_) vars v hv
-    rw [erase_all_getElem?, h1] at h2
-    cases h2
-    have hj := (List.getElem?_eq_some_iff.1 h1).1
-    exact ⟨erase_erase _, fun vars vars' v hv => (has_type_vars hO hT (erase_erase _) Ps vars' vars v).trans
-      (ih j A _ _ h1 (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega)) vars v hv)⟩
-
 /-- Whether a value is of a type of tuples is determined where it is for the components. -/
 theorem wfc_tupleType (hT : O.Answered) {Q : Program} {env : Env} {t : Ty} {ts : List Ty}
     (h : ∀ v, O.WFC (.has_type Q env v t)) (hr : ∀ v, O.WFC (.has_type Q env v (.TupleType ts))) (v : Value) :
@@ -210,10 +154,12 @@ theorem argsEnc_plain (eA' : erase t' = .TupleType As') (he : erase t = t) (he' 
 omit hO in
 /-- `ArgsEnc` of parameters with refinements that have no functions. -/
 theorem argsEnc_refArg (eA' : erase t' = .TupleType As') (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} (hTe : TysAt O N S.quant Te T0 [] [])
-    (h : RefArg S N Te [] t t' (.tuple ks)) (h0 : EncAlike O Ps P N R E T0 S (.TupleType As) (.tuple ks))
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} (hTe : TysAt O N S.quant Te T0 [] []) {D : Id → List Ty → List Ty → Kind → Prop}
+    {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop} {okS okP : Id → Bool}
+    (hD : RefSorts O Ps P N R E T0 S Te D pred okS okP)
+    (h : RefArg S N Te D [] t t' (.tuple ks)) (h0 : EncAlike O Ps P N R E T0 S (.TupleType As) (.tuple ks))
     (hasm : S.asms = false) (Γ : List (Id × Kind)) : ArgsEnc O Ps P N R E T0 S Γ As As' qS qP ks := by
-  obtain ⟨a1, -, a3⟩ := refArg_alike hB hSo hC hT hTe h
+  obtain ⟨a1, -, a3⟩ := refArg_alike hB hSo hC hT hTe hD h
   have e := h.erased
   rw [eA, eA', encTy, Ty.TupleType.injEq] at e
   refine ⟨e, fun vars vars' vs' _ => hP.wfc _ _ (hT.wfc (a1.wfP _ _)), fun vars vars' vs' _ hv => ?_, .inl hasm⟩
@@ -261,11 +207,14 @@ omit hO in
 /-- `ArgsDet` of parameters with refinements that have no functions. -/
 theorem argsDet_refArg (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) {plainS : Ty → Prop}
     (hKS : Keeps O Ps plainS) (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop}
-    (hTe : TysAt O N S.quant Te T0 [] []) (h : RefArg S N Te [] t t' (.tuple ks)) (hpl : plainS (.TupleType As))
+    (hTe : TysAt O N S.quant Te T0 [] []) {D : Id → List Ty → List Ty → Kind → Prop}
+    {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop} {okS okP : Id → Bool}
+    (hD : RefSorts O Ps P N R E T0 S Te D pred okS okP)
+    (h : RefArg S N Te D [] t t' (.tuple ks)) (hpl : plainS (.TupleType As))
     (Γ : List (Id × Kind)) : ArgsDet O Ps P N R E T0 S Γ As qS qP ks := by
-  obtain ⟨a1, -, -⟩ := refArg_alike hB hSo hC hT hTe h
+  obtain ⟨a1, -, -⟩ := refArg_alike hB hSo hC hT hTe hD h
   refine ⟨fun vars vars' vs _ => hS.wfc _ _ (hT.wfc (a1.wfS _ _)), fun vars vs hv => ?_, fun vars vars' vs _ hv => ?_⟩
-  · have := h.typed_erase hB hT vars _ ((hS.iff _ _).2 hv)
+  · have := h.typed_erase hB hT hD vars _ ((hS.iff _ _).2 hv)
     rw [eA] at this
     exact hKS.typed _ (by rw [← eA, erase_erase]) hpl _ _ this
   · obtain ⟨v', tv, hr⟩ := a1.fwd vars vars' _ ((hS.iff _ _).2 hv)

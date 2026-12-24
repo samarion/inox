@@ -468,6 +468,60 @@ theorem refine_typed (hO : O.Sound) {tys : List TypeBinding} {v : Value} {F : Ty
     have := (hO.det (h [])).symm.trans (hO.det (refine_det (γ := true) (hs []) (by simp)))
     simp at this
 
+/-- The values of a type that a predicate refines relate to those of its encoding where those of the type do and the
+predicates have the same truth on values that relate. -/
+theorem field_refine (hO : O.Sound) {tys tys' : List TypeBinding} {F F' : Ty} {k : Kind} {n : Nat} {x : Id}
+    {p p' : Expr} (ih : FieldBelow O Ps P N R E T0 S tys tys' F F' k n)
+    (hp : ∀ vars vars' v v', Rel O P N R E T0 S k v v' →
+      O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
+        O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
+          O.holds Ps (.Env tys (.Binding x v :: vars)) p = O.holds P (.Env tys' (.Binding x v' :: vars')) p') :
+    FieldBelow O Ps P N R E T0 S tys tys' (.RefinementType x F p) (.RefinementType x F' p') k n := by
+  have hp := fun vars vars' {v v'} hv => hp vars vars' v v' hv
+  -- the typings at the refined types of values that relate
+  have both : ∀ v v', Typed O Ps tys v F →
+      Typed O P tys' v' F' → Rel O P N R E T0 S k v v' →
+      ∃ β, (∀ vars, O.Det (.has_type Ps (.Env tys vars) v (.RefinementType x F p)) β) ∧
+        ∀ vars, O.Det (.has_type P (.Env tys' vars) v'
+          (.RefinementType x F' p')) β := fun v v' h1 h2 hR => by
+    refine ⟨true && O.holds Ps (.Env tys [.Binding x v]) p,
+      fun vars => refine_det (h1 vars) fun _ => ?_, fun vars => refine_det (h2 vars) fun _ => ?_⟩
+    · obtain ⟨w, -, e⟩ := hp vars [] hR
+      obtain ⟨-, -, e'⟩ := hp [] [] hR
+      rw [e', ← e]
+      exact hO.det_answer w
+    · obtain ⟨-, w, e⟩ := hp [] vars hR
+      rw [e]
+      exact hO.det_answer w
+  have typed : ∀ {Q tys v T} {β : Bool}, Typed O Q tys v T →
+      (∀ vars, O.Det (.has_type Q (.Env tys vars) v T) β) → β = true := fun h h' =>
+    (hO.det (h' [])).symm.trans (hO.det (h []))
+  refine ⟨fun v hv => ?_, fun v hv => ?_, fun v hv ht => ?_, fun v hv ht => ?_⟩
+  · obtain ⟨β, hβ⟩ := ih.steadyS v hv
+    cases β with
+    | false => exact ⟨false && true, fun vars => refine_det (hβ vars) (by simp)⟩
+    | true =>
+      obtain ⟨v', h1, h2⟩ := ih.fwd v hv hβ
+      obtain ⟨β, h, -⟩ := both v v' hβ h1 h2
+      exact ⟨β, h⟩
+  · obtain ⟨β, hβ⟩ := ih.steadyP v hv
+    cases β with
+    | false => exact ⟨false && true, fun vars => refine_det (hβ vars) (by simp)⟩
+    | true =>
+      obtain ⟨v', h1, h2⟩ := ih.back v hv hβ
+      obtain ⟨β, -, h⟩ := both v' v h1 hβ h2
+      exact ⟨β, h⟩
+  · have h0 := refine_typed hO (ih.steadyS v hv) ht
+    obtain ⟨v', h1, h2⟩ := ih.fwd v hv h0
+    obtain ⟨β, h, h'⟩ := both v v' h0 h1 h2
+    obtain rfl := typed ht h
+    exact ⟨v', h', h2⟩
+  · have h0 := refine_typed hO (ih.steadyP v hv) ht
+    obtain ⟨v', h1, h2⟩ := ih.back v hv h0
+    obtain ⟨β, h, h'⟩ := both v' v h1 h0 h2
+    obtain rfl := typed ht h'
+    exact ⟨v', h, h2⟩
+
 theorem field_below (hO : O.Sound) {tps : List Id} {args : List Ty} {n : Nat} {k : Kind}
     (hl : args.length = tps.length) {pred : Kind → Id → Expr → Expr → Prop}
     (hp : PredsAlike O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
@@ -492,52 +546,7 @@ theorem field_below (hO : O.Sound) {tps : List Id} {args : List Ty} {n : Nat} {k
         have ht := hO.det (q := .has_type P (.Env [] []) v _) ((dP [] v _).1 (ht []))
         let ⟨v', h1, h2⟩ := hf.back [] [] v hv ht
         ⟨v', fun vars => (dS vars v' _).2 h1, h2⟩⟩
-  | @refine F F' B x p p' _ hx ih =>
-    have ih := ih hm hf
-    have hp := fun vars vars' {v v'} hv => hp k x p p' hx vars vars' v v' hv
-    -- the typings at the refined types of values that relate
-    have both : ∀ v v', Typed O Ps (bind_types tps args []) v F →
-        Typed O P (bind_types tps (encTys N args) []) v' F' → Rel O P N R E T0 S k v v' →
-        ∃ β, (∀ vars, O.Det (.has_type Ps (.Env (bind_types tps args []) vars) v (.RefinementType x F p)) β) ∧
-          ∀ vars, O.Det (.has_type P (.Env (bind_types tps (encTys N args) []) vars) v'
-            (.RefinementType x F' p')) β := fun v v' h1 h2 hR => by
-      refine ⟨true && O.holds Ps (.Env (bind_types tps args []) [.Binding x v]) p,
-        fun vars => refine_det (h1 vars) fun _ => ?_, fun vars => refine_det (h2 vars) fun _ => ?_⟩
-      · obtain ⟨w, -, e⟩ := hp vars [] hR
-        obtain ⟨-, -, e'⟩ := hp [] [] hR
-        rw [e', ← e]
-        exact hO.det_answer w
-      · obtain ⟨-, w, e⟩ := hp [] vars hR
-        rw [e]
-        exact hO.det_answer w
-    have typed : ∀ {Q tys v T} {β : Bool}, Typed O Q tys v T →
-        (∀ vars, O.Det (.has_type Q (.Env tys vars) v T) β) → β = true := fun h h' =>
-      (hO.det (h' [])).symm.trans (hO.det (h []))
-    refine ⟨fun v hv => ?_, fun v hv => ?_, fun v hv ht => ?_, fun v hv ht => ?_⟩
-    · obtain ⟨β, hβ⟩ := ih.steadyS v hv
-      cases β with
-      | false => exact ⟨false && true, fun vars => refine_det (hβ vars) (by simp)⟩
-      | true =>
-        obtain ⟨v', h1, h2⟩ := ih.fwd v hv hβ
-        obtain ⟨β, h, -⟩ := both v v' hβ h1 h2
-        exact ⟨β, h⟩
-    · obtain ⟨β, hβ⟩ := ih.steadyP v hv
-      cases β with
-      | false => exact ⟨false && true, fun vars => refine_det (hβ vars) (by simp)⟩
-      | true =>
-        obtain ⟨v', h1, h2⟩ := ih.back v hv hβ
-        obtain ⟨β, -, h⟩ := both v' v h1 hβ h2
-        exact ⟨β, h⟩
-    · have h0 := refine_typed hO (ih.steadyS v hv) ht
-      obtain ⟨v', h1, h2⟩ := ih.fwd v hv h0
-      obtain ⟨β, h, h'⟩ := both v v' h0 h1 h2
-      obtain rfl := typed ht h
-      exact ⟨v', h', h2⟩
-    · have h0 := refine_typed hO (ih.steadyP v hv) ht
-      obtain ⟨v', h1, h2⟩ := ih.back v hv h0
-      obtain ⟨β, h, h'⟩ := both v' v h1 h0 h2
-      obtain rfl := typed ht h'
-      exact ⟨v', h, h2⟩
+  | @refine F F' B x p p' _ hx ih => exact field_refine hO (ih hm hf) (hp k x p p' hx)
 
 /-- The values below the size `n` of the fields `ps` relate to those of the fields `ps'` in the encoded
 program. -/
@@ -553,20 +562,24 @@ def FieldsBelow (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value →
     ∃ vs', List.Forall₂ (fun v p => Typed O Ps tys v (paramTy p)) vs' ps ∧
       Rel O P N R E T0 S (.tuple ks) (.TupleV vs') (.TupleV vs))
 
+/-- The fields of a constructor and those of its encoding, whose types and kinds are related by `rel`. -/
+inductive FieldsRel (rel : Ty → Ty → Kind → Prop) : List Param → List Param → List Kind → Prop
+  | nil : FieldsRel rel [] [] []
+  | cons {x x' : Id} {F F' : Ty} {k : Kind} {ps ps' : List Param} {ks : List Kind} (h : rel F F' k)
+      (hr : FieldsRel rel ps ps' ks) : FieldsRel rel (.Param x F :: ps) (.Param x' F' :: ps') (k :: ks)
+
 /-- The values of the fields of a constructor relate to those of the fields of its encoding, where those of
 each field do. -/
-theorem fields_below {tps : List Id} {args : List Ty} {n : Nat} {pred : Kind → Id → Expr → Expr → Prop}
-    {field : Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param} {ks : List Kind}
-    (h : FieldsEnc N pred field tps args ps ps' ks)
-    (hf : ∀ {F F' B k}, FieldEnc N (pred k) F F' B → field (fieldAt tps args B) k →
-      FieldBelow O Ps P N R E T0 S tys tys' F F' k n) :
+theorem fields_rel_below {n : Nat} {rel : Ty → Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
+    {ks : List Kind} (h : FieldsRel rel ps ps' ks)
+    (hf : ∀ {F F' k}, rel F F' k → FieldBelow O Ps P N R E T0 S tys tys' F F' k n) :
     FieldsBelow O Ps P N R E T0 S tys tys' ps ps' ks n := by
   induction h with
   | nil =>
     refine ⟨by simp, by simp, fun vs _ h => ?_, fun vs _ h => ?_⟩ <;> cases h <;>
       exact ⟨[], .nil, .tupleNil⟩
-  | cons h hk _ ih =>
-    have h := hf h hk
+  | cons h _ ih =>
+    have h := hf h
     obtain ⟨i1, i2, i3, i4⟩ := ih
     refine ⟨fun p hp => ?_, fun p hp => ?_, fun vs hs hv => ?_, fun vs hs hv => ?_⟩
     · rcases List.mem_cons.1 hp with rfl | hp
@@ -585,6 +598,18 @@ theorem fields_below {tps : List Id} {args : List Ty} {n : Nat} {pred : Kind →
         obtain ⟨v', h1, h2⟩ := h.back _ (hs _ List.mem_cons_self) hv
         obtain ⟨vs', h3, h4⟩ := i4 _ (fun v hv => hs v (List.mem_cons_of_mem _ hv)) hvs
         exact ⟨v' :: vs', .cons h1 h3, .tupleCons h2 h4⟩
+
+@[inherit_doc fields_rel_below]
+theorem fields_below {tps : List Id} {args : List Ty} {n : Nat} {pred : Kind → Id → Expr → Expr → Prop}
+    {field : Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param} {ks : List Kind}
+    (h : FieldsEnc N pred field tps args ps ps' ks)
+    (hf : ∀ {F F' B k}, FieldEnc N (pred k) F F' B → field (fieldAt tps args B) k →
+      FieldBelow O Ps P N R E T0 S tys tys' F F' k n) :
+    FieldsBelow O Ps P N R E T0 S tys tys' ps ps' ks n := by
+  refine fields_rel_below (rel := fun F F' k => FieldBelow O Ps P N R E T0 S tys tys' F F' k n) ?_ id
+  induction h with
+  | nil => exact .nil
+  | cons h hk _ ih => exact .cons (hf h hk) ih
 
 /-- Values of the fields of a constructor that relate give values that do, at type arguments `args` of the
 input and `args'` of the encoded program that are those of the input up to refinements. -/

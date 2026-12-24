@@ -18,13 +18,13 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
 
 section
-variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hT : O.Answered) {Te : Nat → Ty → Prop}
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hT : O.Answered) {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop}
   (hT0 : TysAt O N S.quant Te T0 [] [])
 include hB hT hT0
 
 /-- A value of a type of `RefArg` that is compared as it is is of the type where it is of the type without its
 refinements and relates to a value of the encoded type, in variables that relate. -/
-theorem RefArg.back_base {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h : RefArg S N Te Γ A A' k)
+theorem RefArg.back_base {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h : RefArg S N Te D Γ A A' k)
     (hb : baseRef A' = true) : ∀ vars vars', RelEnv O P N R E T0 S Γ vars vars' → ∀ x x',
       Rel O P N R E T0 S k x x' → O.has_type Ps (.Env [] vars) x (erase A) = true →
       O.has_type P (.Env [] vars') x' A' = true → O.has_type Ps (.Env [] vars) x A = true := by
@@ -36,11 +36,11 @@ theorem RefArg.back_base {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h : Re
     obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hx'
     have e := (hB.refined _ _ _ _ _ _ hp _ _ hT0 vars vars' hΓ x x' hr).2.2
     exact (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨ih hb vars vars' (.nil vars vars') x x' hr hx h1, e ▸ h2⟩
-  | tupleNil | tupleCons | bag | set | map | sigmaLast | sigmaCons | sort => simp [baseRef] at hb
+  | tupleNil | tupleCons | bag | set | map | sigmaLast | sigmaCons | inst => simp [baseRef] at hb
 
 /-- **A bag of refined elements is of its type where its encoding is**, as it is of the type without the
 refinements, where the elements are compared as they are. -/
-theorem resBag_back {A A' : Ty} {i : Nat} {k : Kind} (h : RefArg S N Te [] A A' k) (hk : BagKind S i k)
+theorem resBag_back {A A' : Ty} {i : Nat} {k : Kind} (h : RefArg S N Te D [] A A' k) (hk : BagKind S i k)
     (hb : baseRef A' = true) {vars vars' : List Binding} {v v' : Value} (hr : RelE O P N R E T0 S (.bag i) v v')
     (hv : O.has_type Ps (.Env [] vars) v (.BagType (erase A)) = true)
     (hv' : O.has_type P (.Env [] vars') v' (.ADTType N.wbag [A']) = true) :
