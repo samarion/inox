@@ -308,12 +308,10 @@ normal forms only changes the definition of `foKeys`.
 
 In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
 forms of their keys only where the type of their keys passes the check of the keys of maps
-(`FoKeys`, `foKeys` of `Inox/Joined/KeyCheck.lean`): sets and maps of first-order types
+(`FoKeys`, `KeyTy` of `Inox/Joined/KeyTy.lean`, which looks at the fields of datatypes at each
+instance and which the types that the semantics compares by normal forms, `CmpTy`, pass; the
+checkers check `foKeys` of `Inox/Joined/KeyCheck.lean`, which implies it): sets and maps of first-order types
 (`TRi.perm`), maps related class of keys by class (`TRi.mapS`, which also asks that the keys be
 `countless` or that both maps have the same classes of keys), and the maps that the equality
 compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
 
-A merge of maps (`MapMerge`) at keys that fail the key check (`clsK`, `Inox/Joined/LamTROracle.lean`)
-is open in `Inox/Joined/LamTREval/Colls.lean`: the maps it merges relate entry by entry, which needs
-a lemma relating merges entry by entry, and the check to be sharp enough that the keys the semantics
-compares by normal forms (`CmpTy`) pass it.

@@ -521,8 +521,10 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
       ∀ {y}, OfTy (pCs P) (pSs P) T y → valTy (pCs P) (pSs P) (erase T) y = true := fun hT _ hy =>
     valTy_of_ofTy _ _ _ (Nat.lt_succ_self _) hy hT
-  simp only [FoKeys, foKeys, erase, keyCTy, Bool.and_eq_true] at hM
-  have hk0 := ofTy_map_keysInf hv (by rw [← keyCnt_true]; exact hM.1.1)
+  simp only [erase] at hM
+  replace hM : (countless (erase K) = true ∧ FoKeys P (erase K)) ∧ FoKeys P (erase V) :=
+    ⟨⟨hM.countless, hM.mapK⟩, hM.mapV⟩
+  have hk0 := ofTy_map_keysInf hv hM.1.1
   rw [fevalA, hp, hF]
   dsimp only
   rw [value_eq_map_c hO.toSoundRest hk0 ?_ ?_]
@@ -551,8 +553,10 @@ theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
     fevalA A G O P n (.Env [] bs) (.Equals p
       (.MapUpdated (.Variable rest) (.Variable kv) (.Variable vv))) = .Ok (.BoolV true) := by
   have hR := hO.toSoundRest
-  simp only [FoKeys, foKeys, erase, keyCTy, Bool.and_eq_true] at hM
-  have hk0 := ofTy_map_keysInf hv (by rw [← keyCnt_true]; exact hM.1.1)
+  simp only [erase] at hM
+  replace hM : (countless (erase K) = true ∧ FoKeys P (erase K)) ∧ FoKeys P (erase V) :=
+    ⟨⟨hM.countless, hM.mapK⟩, hM.mapV⟩
+  have hk0 := ofTy_map_keysInf hv hM.1.1
   obtain ⟨_, _, _, _, he, hdT, hkv⟩ := ofTy_entries hv
   cases he
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
