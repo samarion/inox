@@ -855,7 +855,7 @@ theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) 
 encoded term evaluates, or has a truth, at some fuel, the term of the input does at that fuel,
 given that where an encoded quantifier has a truth, the quantifier of the input has one
 (`hA'`). -/
-theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.eqs s = none) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hA : AsmFwd w A A2 O Ps P N R E T0 S)
     (hle : A'.Le A2)
     (hA' : AsmBack w A A' O P N R E T0 S) :
@@ -873,7 +873,6 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') →
         ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A' noGraph O P fuel env' e' = .Ok r →
           ∃ r', ftruthA A noGraph O Ps fuel env e = .Ok r') := by
-  have h0 := hB.noEqs
   have hO := hB.sound
   intro n
   induction n using Nat.strongRecOn with

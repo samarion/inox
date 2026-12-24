@@ -140,13 +140,24 @@ theorem sort_same (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {s : Id} {ar
       exact hr
   intro a a' b b' hs hs' ha hb ta tb
   rcases h.kind with rfl | ⟨κs, rfl⟩
-  · cases ha with
+  · have ha0 := ha
+    have hb0 := hb
+    cases ha with
     | adt h1 r1 _ =>
     cases hb with
     | adt h2 r2 _ =>
-    exact key ((sort_equality_ctorQ (hB.ctorS _ _ _ h1)).trans (hB.noEqs _))
-      ((sort_equality_ctorQ (hB.ctor _ _ _ h1)).trans (hB.noEqs _))
-      (kinds rfl h1 r1) (kinds rfl h2 r2) hs hs' ta tb
+    have hcS := sort_equality_ctorQ (hB.ctorS _ _ _ h1)
+    have hcP := sort_equality_ctorQ (hB.ctor _ _ _ h1)
+    cases hq : S.eqs s with
+    | some f =>
+      -- a sort with an equality: `same_upto` compares its values as `Equals` does
+      rw [hq] at hcS hcP
+      exact fun qa hqa => leaf_sameUp hB.eqs (fun d hd => same_upto_eq_adt hd hcS _ _ _)
+        (fun _ d hd => same_upto_eq_adt hd hcP _ _ _) ha0 hb0
+        (hB.quot.total s (by simp [hq]) _ _ _ _ ha0 hb0) qa hqa d
+    | none =>
+    rw [hq] at hcS hcP
+    exact key hcS hcP (kinds rfl h1 r1) (kinds rfl h2 r2) hs hs' ta tb
   · cases ha with
     | app h1 r1 _ _ =>
     cases hb with

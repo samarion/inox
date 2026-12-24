@@ -184,7 +184,10 @@ theorem BaseCore.restrict {O : Oracle} {Ps P : Program} {N : Names} {R : Nat →
     (h : BaseCore O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot rf) inv bi eq b1 b2) :
     BaseCore O Ps P N R E T0 S inv bi eq b1 b2 :=
   { h with
-    quantFo := hqf, paramFo := hpf, quot := .ofNone h.noEqs
+    quantFo := hqf, paramFo := hpf, quot := (h.quot.mono fun s hs _ _ hr =>
+      let ⟨_, hA', hk, _⟩ := h.quotFo s hs
+      rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot rf) rfl rfl rfl hA' hr hk).sig
+      (fun _ => rfl) fun _ h => h
     kindR := fun i hi v v' hr => by
       rcases hE i with he | ⟨he, hk⟩
       · rw [he] at hr; cases hr; assumption
@@ -394,8 +397,8 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (fun c s fs h => hbc _ (lookup_mem h))
     (fun c s fs h => hbp _ (lookup_mem h)) (rangesCheck_sound (S := C.sig.noPreds) hF)
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC (fun _ => rfl)
-    cS cP pS pP hm sS sP
+    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC (fun _ h => absurd rfl h) (fun _ => .ofNone fun _ => rfl)
+    (fun c s fs h => (cS c s fs h).ofNoEq rfl) (fun c s fs h => (cP c s fs h).ofNoEq rfl) pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C
       · rw [elt hi, κOf_lt hi]; exact elemKind_or (S := C.sig.noPreds) (elemOk_all hel i)

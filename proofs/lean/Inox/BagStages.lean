@@ -230,6 +230,48 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       fun p hp => ih p.1 p.2 hp hk
     exact ⟨n, .set t t' xs xs' hl (fun x x' hm => h (x, x') hm) ht⟩
 
+/-- The sorts with an equality, which have no functions in them, compare the values that relate where
+the elements of any stage relate with an equivalence, alike in both programs, where they compare
+those of each stage with one. -/
+theorem quot_stages (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
+    {St : Nat → Nat → Value → Value → Prop} (hs : ∀ n m i v v', n ≤ m → St n i v v' → St m i v v')
+    (hE : ∀ n i, S.foElem i = true → KeyEq O Ps (Dom (St n i)) (E i))
+    (hR : ∀ n i, S.foElem i = true → KeyRel O P (St n i) (E i))
+    (hF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
+    (hq : ∀ n, QuotEqs O Ps P S (Rel O P N (St n) E T0 S)) :
+    QuotEqs O Ps P S (Rel O P N (fun i v v' => ∃ n, St n i v v') E T0 S) := by
+  have up : ∀ {n m k v v'}, n ≤ m → Rel O P N (St n) E T0 S k v v' →
+      Rel O P N (St m) E T0 S k v v' := fun {n m k v v'} h =>
+    rel_lift hO hN hP (fun i v v' => hs n m i v v' h) (hE m) (hR m)
+  have low : ∀ {s}, S.eqs s ≠ none → ∀ {a a'},
+      Rel O P N (fun i v v' => ∃ n, St n i v v') E T0 S (.adt s) a a' →
+      ∃ n, Rel O P N (St n) E T0 S (.adt s) a a' := fun {_} he {_ _} h =>
+    let ⟨_, hA, hk, _⟩ := hF _ he
+    rel_lower hO hN hP hs hE hR hA h hk
+  have two : ∀ {s}, S.eqs s ≠ none → ∀ {a a' b b'},
+      Rel O P N (fun i v v' => ∃ n, St n i v v') E T0 S (.adt s) a a' →
+      Rel O P N (fun i v v' => ∃ n, St n i v v') E T0 S (.adt s) b b' →
+      ∃ n, Rel O P N (St n) E T0 S (.adt s) a a' ∧ Rel O P N (St n) E T0 S (.adt s) b b' :=
+    fun {_} he {_ _ _ _} ha hb =>
+      let ⟨n, h1⟩ := low he ha
+      let ⟨m, h2⟩ := low he hb
+      ⟨max n m, up (Nat.le_max_left ..) h1, up (Nat.le_max_right ..) h2⟩
+  exact {
+    total := fun s hs a a' b b' ha hb =>
+      let ⟨n, h1, h2⟩ := two hs ha hb; (hq n).total s hs a a' b b' h1 h2
+    refl := fun s hs a a' ha => let ⟨n, h⟩ := low hs ha; (hq n).refl s hs a a' h
+    symm := fun s hs a a' b b' ha hb =>
+      let ⟨n, h1, h2⟩ := two hs ha hb; (hq n).symm s hs a a' b b' h1 h2
+    trans := fun s hs a a' b b' c c' ha hb hc =>
+      let ⟨n, h1, h2⟩ := two hs ha hb
+      let ⟨m, h3⟩ := low hs hc
+      (hq (max n m)).trans s hs a a' b b' c c' (up (Nat.le_max_left ..) h1)
+        (up (Nat.le_max_left ..) h2) (up (Nat.le_max_right ..) h3)
+    same := fun s hs a a' b b' ha hb =>
+      let ⟨n, h1, h2⟩ := two hs ha hb; (hq n).same s hs a a' b b' h1 h2
+    fuel := fun s hs B hB hb a a' b b' f r ha hb' =>
+      let ⟨n, h1, h2⟩ := two hs ha hb'; (hq n).fuel s hs B hB hb a a' b b' f r h1 h2 }
+
 /-- The elements of lists of the same length are in the pairs of their positions. -/
 theorem mem_zip_both {α β : Type} : ∀ {xs : List α} {ys : List β}, xs.length = ys.length →
     (∀ x ∈ xs, ∃ y, (x, y) ∈ xs.zip ys) ∧ ∀ y ∈ ys, ∃ x, (x, y) ∈ xs.zip ys
