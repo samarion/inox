@@ -140,30 +140,32 @@ end
 /-- What the bound on the keys of maps asks of a signature `S` whose types of keys are those of `KTy`
 (`KeysK`): the types of the elements are of their kinds, and the constructors of `S` have fields of the
 kinds of the fields of the program, at the types of the kinds of their sorts. -/
-structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (T0 : Nat → Ty) (S : Sig)
-    (ar : Id → Option Nat) : Prop where
-  keys : KeysK S ar S.foElem
-  elems : ∀ i, S.foElem i = true → foK (S.elemKind i) = true →
-    KTyF ar S.paramKind (fun i => erase (T0 i)) (S.elemKind i) (erase (T0 i))
+structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (T0 TF : Nat → Ty) (S : Sig)
+    (ar : Id → Option Nat) (kf : Nat → Bool) : Prop where
+  keys : KeysK S ar kf
+  /-- The erased types of the elements that key types hold. -/
+  tys : ∀ i, kf i = true → TF i = erase (T0 i)
+  elems : ∀ i, kf i = true → foK (S.elemKind i) = true →
+    KTyF ar S.paramKind TF (S.elemKind i) (TF i)
   ctors : ∀ c s fs, S.ctors c = some (s, fs) → ∀ (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → ar s = some ts.length →
-    KTysF ar S.paramKind (fun i => erase (T0 i)) (List.replicate ts.length S.paramKind) ts →
+    KTysF ar S.paramKind TF (List.replicate ts.length S.paramKind) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
-      KTysF ar S.paramKind (fun i => erase (T0 i)) (fs.map Prod.snd)
+      KTysF ar S.paramKind TF (fs.map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs')))
   pctors : ∀ c s fs, S.pctors c = some (s, fs) → ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → ar s = some ts.length → foKs ks = true →
-    KTysF ar S.paramKind (fun i => erase (T0 i)) (ks.take ts.length) ts →
+    KTysF ar S.paramKind TF (ks.take ts.length) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
-      KTysF ar S.paramKind (fun i => erase (T0 i)) ((substFields ks fs).map Prod.snd)
+      KTysF ar S.paramKind TF ((substFields ks fs).map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs')))
 
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {ar : Id → Option Nat}
-  {ss : List ADTSort} {cs : List Constructor} (hK : KeysTyped ss cs T0 S ar)
-  (hR : ∀ i v v', R i v v' → ∀ j m, count_upto ss cs j 1 (erase (T0 i)) = some m →
-    ValueCount.Typed ss cs (erase (T0 i)) v)
+  {ss : List ADTSort} {cs : List Constructor} {kf : Nat → Bool} {TF : Nat → Ty} (hK : KeysTyped ss cs T0 TF S ar kf)
+  (hR : ∀ i v v', R i v v' → ∀ j m, count_upto ss cs j 1 (TF i) = some m →
+    ValueCount.Typed ss cs (TF i) v)
 include hK hR
 
 omit hK hR in
@@ -191,7 +193,7 @@ private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (h : c.has v = true
 /-- The values of a first-order kind that the encoding relates are values of each type of the kind
 that the program counts as finite, where those of the elements are. -/
 theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
-    ∀ {t : Ty}, KTyF ar S.paramKind (fun i => erase (T0 i)) k t → erase t = t →
+    ∀ {t : Ty}, KTyF ar S.paramKind TF k t → erase t = t →
       ∀ {j m : Int}, count_upto ss cs j 1 t = some m → ValueCount.Typed ss cs t v := by
   induction h with
   | elem i v v' h => intro t ht _ j m hm; cases ht; exact hR i v v' h j m hm
@@ -239,11 +241,11 @@ theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
       rename_i kk kv t1 t2
       simp only [erase, Ty.MapType.injEq] at he
       obtain ⟨⟨_, h1m⟩, ⟨_, h2m⟩⟩ := count_map hm
-      have hE : ∀ i T, (T = T0 i ∧ S.foElem i = true) → foK (S.elemKind i) = true →
-          KTyF ar S.paramKind (fun i => erase (T0 i)) (S.elemKind i) (erase T) :=
-        fun i T ⟨h, hf⟩ hk => h ▸ hK.elems i hf hk
-      have hE' : ∀ i T, (T = T0 i ∧ S.foElem i = true) → erase T = erase (T0 i) :=
-        fun _ _ ⟨h, _⟩ => h ▸ rfl
+      have hE : ∀ i T, (T = T0 i ∧ kf i = true) → foK (S.elemKind i) = true →
+          KTyF ar S.paramKind TF (S.elemKind i) (erase T) :=
+        fun i T ⟨h, hf⟩ hk => h ▸ hK.tys i hf ▸ hK.elems i hf hk
+      have hE' : ∀ i T, (T = T0 i ∧ kf i = true) → erase T = TF i :=
+        fun _ _ ⟨h, hf⟩ => h ▸ (hK.tys _ hf).symm
       have hkt := KTy.fo hE hE' ((hK.keys _ _ _).1 hkk) (KTyF.foK h1)
       refine .map (fun c => ?_) (fun x y hx => ?_) (fun x y hx => ?_) (ihd h2 he.2 h2m)
       · have := KTyF.count (ss := ss) (cs := cs) hkt h1 (unfold_count ss + 1) c
@@ -266,7 +268,7 @@ theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
 /-- The keys of maps of each first-order kind are no more than the count of each type of the kind,
 where the program counts it as finite. -/
 theorem KeysTyped.bound (hO : O.Sound) {fs is fe ft} (hS : ValueCount.SortsInhabited ss cs) :
-    ∀ kk, Fo S kk → ∀ t, KTyF ar S.paramKind (fun i => erase (T0 i)) kk t → erase t = t →
+    ∀ kk, Fo S kk → ∀ t, KTyF ar S.paramKind TF kk t → erase t = t →
       keysInf (.Program fs cs ss is fe ft) t = true ∨
         KeyBound O (.Program fs cs ss is fe ft) (Dom (Rel O P N R E T0 S kk)) t := by
   intro kk _ t ht he
