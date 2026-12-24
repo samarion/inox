@@ -319,7 +319,16 @@ theorem sim_value_eq (hO : EvalOk O P) (n : Int) : ∀ s T, SimEq O P S (VT O P 
               split
               · exact key (by omega) hb
               · exact .ok rfl
-            · exact .ok rfl
+            · follow sim_keys_cover hO' (HV _) k (fun x v h => (hm (by omega) x v h).1)
+                (fun x v h => (hm (by omega) x v h).1) ha hb with c c' N hc hr hg
+              subst hc
+              split
+              · follow key (by omega) ha with w w' N hw hr hg
+                subst hw
+                split
+                · exact key (by omega) hb
+                · exact .ok rfl
+              · exact .ok rfl
       all_goals cases hf
     case ADTV c t xs =>
       obtain ⟨xs', rfl, ha, hae⟩ := ha

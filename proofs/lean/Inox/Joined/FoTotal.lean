@@ -197,7 +197,7 @@ theorem ve_ok_step (hO : O.SoundRest) {s : Nat}
   | .BVType _ _, a, b, _, _, ha, hb | .FPType _ _, a, b, _, _, ha, hb
   | .RoundingModeType, a, b, _, _, ha, hb | .TypeParameter _, a, b, _, _, ha, hb => by
     cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb
-    all_goals exact ⟨_, by rw [hO.value_eq]⟩
+    exact ⟨_, by rw [hO.value_eq]⟩
   | .BagType _, _, _, _, hT, _, _ | .FunctionType _ _, _, _, _, hT, _, _
   | .PropType, _, _, _, hT, _, _ | .PiType _ _, _, _, _, hT, _, _
   | .SigmaType _ _, _, _, _, hT, _, _ => by simp [foTy] at hT
