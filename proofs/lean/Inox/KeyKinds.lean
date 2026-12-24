@@ -547,4 +547,73 @@ theorem keysTyBP_sound {ar : Id → Option Nat} {pk : Kind} {ek : Nat → Kind} 
 termination_by sizeOf ps + sizeOf t
 end
 
+/-! ## The check of the erased types of first-order kinds -/
+
+mutual
+/-- Whether `t` is of `KTyF` at `k`, where the elements are those that `T` gives types. -/
+def ktyFB (ar : Id → Option Nat) (pk : Kind) (T : Nat → Option Ty) : Kind → Ty → Bool
+  | .elem i, t => match T i with
+    | some u => tyBeq u t
+    | none => false
+  | .int, .IntegerType => true
+  | .bool, .BooleanType => true
+  | .prim c, t => tyBeq (classTy c) t
+  | .tuple ks, .TupleType ts => ktysFB ar pk T ks ts
+  | .set k, .SetType t => ktyFB ar pk T k t
+  | .map k v, .MapType t u => ktyFB ar pk T k t && ktyFB ar pk T v u
+  | .adt s, .ADTType s' ts => s == s' && ar s == some ts.length &&
+      ktysFB ar pk T (List.replicate ts.length pk) ts
+  | .app s ks, .ADTType s' ts => s == s' && ar s == some ts.length && foKs ks &&
+      ktysFB ar pk T (ks.take ts.length) ts
+  | .bag _, .BagType _ => true
+  | .other a, .TypeParameter b => a == b
+  | _, _ => false
+termination_by _ t => sizeOf t
+def ktysFB (ar : Id → Option Nat) (pk : Kind) (T : Nat → Option Ty) : List Kind → List Ty → Bool
+  | [], [] => true
+  | k :: ks, t :: ts => ktyFB ar pk T k t && ktysFB ar pk T ks ts
+  | _, _ => false
+termination_by _ ts => sizeOf ts
+end
+
+section
+variable {ar : Id → Option Nat} {pk : Kind} {T : Nat → Option Ty} {TF : Nat → Ty}
+  (hT : ∀ i u, T i = some u → TF i = u)
+include hT
+
+set_option linter.unusedSectionVars false in
+mutual
+theorem ktyFB_sound {k : Kind} {t : Ty} (h : ktyFB ar pk T k t = true) : KTyF ar pk TF k t := by
+  rw [ktyFB.eq_def] at h
+  split at h
+  · split at h
+    · rename_i hu; cases tyBeq_eq _ _ h; rw [← hT _ _ hu]; exact .elem _
+    · cases h
+  · exact .int
+  · exact .bool
+  · cases tyBeq_eq _ _ h; exact .prim
+  · exact .tuple (ktysFB_sound h)
+  · exact .set (ktyFB_sound h)
+  · simp only [Bool.and_eq_true] at h; exact .map (ktyFB_sound h.1) (ktyFB_sound h.2)
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, ha⟩, h⟩ := h
+    exact .adt ha (ktysFB_sound h)
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨rfl, ha⟩, hf⟩, h⟩ := h
+    exact .app ha hf (ktysFB_sound h)
+  · exact .bag
+  · simp only [beq_iff_eq] at h; cases h; exact .tparam _
+  · cases h
+termination_by sizeOf t
+theorem ktysFB_sound {ks : List Kind} {ts : List Ty} (h : ktysFB ar pk T ks ts = true) :
+    KTysF ar pk TF ks ts := by
+  match ks, ts, h with
+  | [], [], _ => exact .nil
+  | _ :: _, _ :: _, h =>
+    simp only [ktysFB, Bool.and_eq_true] at h; exact .cons (ktyFB_sound h.1) (ktysFB_sound h.2)
+  | [], _ :: _, h | _ :: _, [], h => simp [ktysFB] at h
+termination_by sizeOf ts
+end
+end
+
 end Inox.Encoded
