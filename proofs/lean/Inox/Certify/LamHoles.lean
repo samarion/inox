@@ -330,9 +330,11 @@ structure Hole where
   T : Ty
 
 /-- The template `e0` of the body of a lambda with the holes `hs`, whose terms are of the copies `cp` of
-variables that the lambda captures: a pair is a copy with the name of the variable. -/
+variables that the lambda captures: a pair is a copy with the name of the variable. `body` is `e0` with the
+variables that have the values of the terms in the holes. -/
 structure Template where
   e0 : Expr
+  body : Expr
   hs : List Hole
   cp : List (Id × Id)
 
@@ -343,9 +345,6 @@ namespace Template
 
 /-- The holes with their terms and with the variables that have their values. -/
 def cut (t : Template) : List (Id × Expr × Expr) := t.hs.map fun h => (h.h, h.t, .Variable h.c)
-
-/-- The body of the lambda that captures the values of the terms. -/
-def body (t : Template) : Expr := cutE (cut2 t.cut) t.e0
 
 /-- The copies, with the variables of `s` that they are of. -/
 def cps (t : Template) (s : LamSrc) : List (Id × LiftCap) :=
@@ -389,7 +388,7 @@ def ok (t : Template) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U 
   (match lamPairsOf (.Lambda s.ps c) (.Lambda s.ps (cutE (cut1 t.cut) t.e0)) with
     | some xs => t.pairsOk s xs
     | none => false) &&
-  (t.lift s).typedB R L Ts U
+  (t.lift s).typedB R L Ts U && exprEq 1000 t.body (cutE (cut2 t.cut) t.e0)
 
 end Template
 
@@ -408,20 +407,39 @@ theorem rr_refl (r : Result Value) : Inox.Equivalent.RR Inox.Equivalent.EV r r :
 
 variable [inst : Inox.Bridge.FunTyping]
 
-/-- **The lambda that captures the values of the terms of a template has the code of the lambda whose body
-the template is of.** -/
-theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResTold O R.program) {L : Link}
+/-- What the checks of a template `t` of the lambda `s` say of the values `ws` of the variables that `s`
+captures and of those of the lambda that captures the values of the terms, `w'`: the terms have the values
+that `w'` gives their variables where the copies have the values of `v`, those of `ws`, and `w'` gives the
+other variables the values of `ws`. -/
+structure Template.Vals (t : Template) (s : LamSrc) (D : List Data) (v ws w' : LiftCap → Value) : Prop where
+  term : ∀ h ∈ t.hs, HasV D (w' ⟨h.c, h.c, h.T, cpTerm (t.cps s) h.t⟩) h.T ∧
+    ∀ (W : Oracle), W.SoundRest → ∀ P n V, (∀ x, occurs_free x h.t = true →
+      lookup_var V x = lookup_var (cpEnv (t.cps s) v) x) →
+      eval W P true n (.Env [] V) h.t = .Ok (w' ⟨h.c, h.c, h.T, cpTerm (t.cps s) h.t⟩)
+  copy : ∀ q ∈ t.cps s, ws q.2 = v q.2
+  other : ∀ p ∈ s.caps, t.hole p.src = none → occurs_free p.src (.Lambda s.ps t.body) = true → w' p = ws p
+  capT : ∀ h ∈ t.hs, (⟨h.c, h.c, h.T, cpTerm (t.cps s) h.t⟩ : LiftCap) ∈ (t.lift s).caps
+  capO : ∀ p ∈ s.caps, t.hole p.src = none → occurs_free p.src (.Lambda s.ps t.body) = true →
+    p ∈ (t.lift s).caps
+
+/-- The lambda that captures the values of the terms of a template has the code of the lambda whose body
+the template is of, where the closures of the two are of one class. -/
+theorem LamSrc.Coded.liftBy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {L : Link}
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
-    (hT : L.appTy R s.h = some (.FunctionType Ts U))
-    (hU : resOkB R Ts U = true)
-    {c : Expr} (hc : c ∈ sameBodies R (s.facts R L Ts) s.ps s.b) {t : Template}
-    (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
-  simp only [Template.ok, Bool.and_eq_true] at ht
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨ok1, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hxs⟩, htc⟩ := ht
+    (hT : L.appTy R s.h = some (.FunctionType Ts U)) {t : Template}
+    (ok2 : (t.lift s).okB = true) (hcp : cpOk (t.cps s) = true)
+    (hts : (t.hs.all fun h => termOk (t.cps s) h.t h.T) = true)
+    (hsk : ((t.cps s).all fun p => selfK (s.kd p.2.src)) = true) (htc : (t.lift s).typedB R L Ts U = true)
+    (hkey : ∀ v ws w' : LiftCap → Value, (∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (ws p)) →
+      t.Vals s D v ws w' → (∀ q ∈ t.cps s, HasV D (v q.2) q.2.ty) →
+      SelfT O R.program (.FunctionType (erase_all Ts) (erase U)) (s.closure ws) →
+      TCV O R.program (.FunctionType (erase_all Ts) (erase U)) ((t.lift s).closure w') →
+      CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s.closure ws) ((t.lift s).closure w')) :
+    (t.lift s).Coded R L O D bs M u := by
   obtain ⟨w, v, j, hv, he, hB⟩ := h
-  rw [List.all_eq_true] at hts hsk hpar hho hfv
+  rw [List.all_eq_true] at hts hsk
   have hcpm : ∀ q ∈ t.cps s, q.2 ∈ s.caps := fun q hq => by
     obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp hq
     obtain ⟨p', hp', rfl⟩ := Option.map_eq_some_iff.mp hp
@@ -534,85 +552,106 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     rcases h2 with h2 | ⟨-, h2, h3⟩
     · exact h2
     · exact scalar_inj hk hD h2 (hv _ (hcpm q hq)).2.1 h3
-  -- the environments of the two lambdas, and that of the first side of the template
-  have hh2 : ∀ x, (∀ h, t.hole x = some h → h ∈ t.hs ∧ h.c = x) := fun x h hx =>
-    ⟨List.mem_of_find?_eq_some hx, by simpa using List.find?_some hx⟩
   have hdT : erase (L.dTy R s.h) = .FunctionType (erase_all Ts) (erase U) := by
     simp only [Link.dTy, hT, Option.getD_some, erase]
-  have hE1 := LamSrc.lookup_captured ok1 ws
-  have hE2 := LamSrc.lookup_captured ok2 w'
   have hself : TCV O R.program (erase (L.dTy R s.h)) ((t.lift s).closure w') :=
     (t.lift s).tcv_of_typed hO hTW ok2 hT htc fun p hp => (hw' p hp).1
   rw [← hj]
+  have hcs := hkey v ws w' (fun p hp => (hws p hp).1.1) ⟨fun h hh => by
+      rw [hwh h hh]; exact ⟨hut h hh, hue h hh⟩, hwc, fun p hp h1 h2 => by
+      simp only [ws, ite_eq_left (show K p from ⟨h1, h2⟩)], hhm, hkeep⟩
+    (fun q hq => (hv _ (hcpm q hq)).2.1) (hdT ▸ hs1) (hdT ▸ hself)
+  change SelfT O R.program (erase (L.dTy R s.h)) _ ∧ chainCodeT O R.program (erase (L.dTy R s.h)) _ = _
+  rw [hdT]
+  exact ⟨(csame_self hcs).2, (chainCodeT_eq hcs).symm⟩
+
+
+/-- **The lambda that captures the values of the terms of a template has the code of the lambda whose body
+the template is of.** -/
+theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResTold O R.program) {L : Link}
+    {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
+    {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
+    (hT : L.appTy R s.h = some (.FunctionType Ts U))
+    (hU : resOkB R Ts U = true)
+    {c : Expr} (hc : c ∈ sameBodies R (s.facts R L Ts) s.ps s.b) {t : Template}
+    (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
+  simp only [Template.ok, Bool.and_eq_true] at ht
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨ok1, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hxs⟩, htc⟩, hbd⟩ := ht
+  have hbd := exprEq_eq _ _ _ hbd
+  refine h.liftBy hO hTW hD hty hw hT ok2 hcp hts hsk htc fun v ws w' hws hvals hvT hs1 hself => ?_
+  rw [List.all_eq_true] at hts hpar hho hfv
+  have hcpm : ∀ q ∈ t.cps s, q.2 ∈ s.caps := fun q hq => by
+    obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp hq
+    obtain ⟨p', hp', rfl⟩ := Option.map_eq_some_iff.mp hp
+    exact List.mem_of_find?_eq_some hp'
+  have hE1 := LamSrc.lookup_captured ok1 ws
+  have hE2 := LamSrc.lookup_captured ok2 w'
   split at hxs
   swap
   · cases hxs
   next xs hxs' =>
   rw [Template.pairsOk, List.all_eq_true] at hxs
-  have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s.closure ws)
-      ((t.lift s).closure w') := by
-    refine csame_of_evals hO hTW (resOkB_spec hO hEC hTW hR hU) hc (lamPairsOf_eq hxs')
-      (V1 := cpEnv (t.cps s) v ++ env_vars (capture (.Env [] (s.vars ws)) (.Lambda s.ps s.b)))
-      (hdT ▸ hs1) (hdT ▸ hself)
-      (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hws p hp).1.1) hys hbx)
-      (fun x y hm => ?_) (fun W hW ys bx hbx n => ?_)
-    · have h := hxs _ hm
-      dsimp only at h
-      rw [cpEnv_lookup]
-      split at h
-      · next p hp =>
-        have hm := lookup_memP hp
-        have := hE1 p (hcpm _ hm)
-        simp only [capture, env_vars] at this ⊢
-        rw [← beq_iff_eq.mp h, this, hwc _ hm]
-        exact rr_refl _
-      · next hp =>
-        rw [beq_iff_eq.mp h]
-        exact rr_refl _
-    · have hrest := (runs_world hO hTW hW).rest
-      refine cut_eval hnb (fun z hz hn => ?_) (fun x hx => by simpa using hho x hx) (fun q hq => ?_)
-      · by_cases hzp : z ∈ param_ids s.ps
-        · rw [append_env_list, append_env_list]
-          refine Inox.Local.lookup_append_of bx fun hne => ?_
-          rw [← Inox.Closures.bind_all_keys_eq hbx] at hzp
-          obtain ⟨b, hb, he⟩ := List.mem_map.mp hzp
-          exact absurd he (hne b hb)
-        · rw [lookup_bind_not _ hbx hzp, lookup_bind_not _ hbx hzp, cpEnv_lookup]
-          have h := hfv z (fvE_sound _ (by
-            simp only [occurs_free, hz]
-            simp [mt Inox.Canon.mem_id_iff.mp hzp]))
-          simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none,
-            List.any_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨⟨h1, h2⟩, p, hp, rfl⟩, h3⟩ := h.resolve_left hn
-          rw [h2]
-          have e1 := hE1 p hp
-          have e2 := hE2 p (hkeep p hp h1 h3)
-          simp only [Template.lift, capture, env_vars] at e1 e2 ⊢
-          rw [e1, e2]
-          simp only [ws, ite_eq_left (show K p from ⟨h1, h3⟩)]
-      · obtain ⟨h, hh, rfl⟩ := List.mem_map.mp hq
-        have hkey : ∀ x, occurs_free x h.t = true ∨ x = h.c → x ∉ param_ids s.ps := fun x hx hp => by
-          have := hpar x hp
-          simp only [Bool.not_eq_true', decide_eq_false_iff_not] at this
-          refine this (mem_cutKeys_fv hq ?_)
-          rcases hx with hx | rfl
-          · exact .inl (fvE_sound _ hx)
-          · exact .inr (by simp [fvE])
-        dsimp only
-        rw [hue h hh W hrest _ _ _ fun x hx => ?_, eval, env_vars, lookup_bind_not _ hbx (hkey _ (.inr rfl))]
-        · have e2 := hE2 _ (hhm h hh)
-          simp only [Template.lift, capture, env_vars] at e2 ⊢
-          rw [e2, hwh h hh]
-        · rw [lookup_bind_not _ hbx (hkey _ (.inl hx)), cpEnv_lookup]
-          have := hts h hh
-          simp only [termOk, Bool.and_eq_true, List.all_eq_true] at this
-          obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp (this.2 x (fvE_sound _ hx))
-          have e := cpEnv_lookup (v := v) (V := []) (x := x) (t.cps s)
-          rw [List.append_nil] at e
-          rw [e, hp]
-  change SelfT O R.program (erase (L.dTy R s.h)) _ ∧ chainCodeT O R.program (erase (L.dTy R s.h)) _ = _
-  rw [hdT]
-  exact ⟨(csame_self hcs).2, (chainCodeT_eq hcs).symm⟩
+  refine csame_of_evals hO hTW (resOkB_spec hO hEC hTW hR hU) hc (lamPairsOf_eq hxs')
+    (V1 := cpEnv (t.cps s) v ++ env_vars (capture (.Env [] (s.vars ws)) (.Lambda s.ps s.b)))
+    hs1 hself
+    (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => hws p hp) hys hbx)
+    (fun x y hm => ?_) (fun W hW ys bx hbx n => ?_)
+  · have h := hxs _ hm
+    dsimp only at h
+    rw [cpEnv_lookup]
+    split at h
+    · next p hp =>
+      have hm := lookup_memP hp
+      have := hE1 p (hcpm _ hm)
+      simp only [capture, env_vars] at this ⊢
+      rw [← beq_iff_eq.mp h, this, hvals.copy _ hm]
+      exact rr_refl _
+    · next hp =>
+      rw [beq_iff_eq.mp h]
+      exact rr_refl _
+  · have hrest := (runs_world hO hTW hW).rest
+    refine Eq.trans (b := eval W R.program true n _ (cutE (cut2 t.cut) t.e0)) (cut_eval hnb (fun z hz hn => ?_)
+      (fun x hx => by simpa using hho x hx) (fun q hq => ?_)) (congrArg (eval W R.program true n _) hbd.symm)
+    · by_cases hzp : z ∈ param_ids s.ps
+      · rw [append_env_list, append_env_list]
+        refine Inox.Local.lookup_append_of bx fun hne => ?_
+        rw [← Inox.Closures.bind_all_keys_eq hbx] at hzp
+        obtain ⟨b, hb, he⟩ := List.mem_map.mp hzp
+        exact absurd he (hne b hb)
+      · rw [lookup_bind_not _ hbx hzp, lookup_bind_not _ hbx hzp, cpEnv_lookup]
+        have h := hfv z (fvE_sound _ (by
+          simp only [occurs_free, hz]
+          simp [mt Inox.Canon.mem_id_iff.mp hzp]))
+        simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none,
+          List.any_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨⟨h1, h2⟩, p, hp, rfl⟩, h3⟩ := h.resolve_left hn
+        rw [h2]
+        have e1 := hE1 p hp
+        have e2 := hE2 p (hvals.capO p hp h1 h3)
+        simp only [Template.lift, capture, env_vars] at e1 e2 ⊢
+        rw [e1, e2]
+        rw [hvals.other p hp h1 h3]
+    · obtain ⟨h, hh, rfl⟩ := List.mem_map.mp hq
+      have hkey : ∀ x, occurs_free x h.t = true ∨ x = h.c → x ∉ param_ids s.ps := fun x hx hp => by
+        have := hpar x hp
+        simp only [Bool.not_eq_true', decide_eq_false_iff_not] at this
+        refine this (mem_cutKeys_fv hq ?_)
+        rcases hx with hx | rfl
+        · exact .inl (fvE_sound _ hx)
+        · exact .inr (by simp [fvE])
+      dsimp only
+      rw [(hvals.term h hh).2 W hrest _ _ _ fun x hx => ?_, eval, env_vars, lookup_bind_not _ hbx (hkey _ (.inr rfl))]
+      · have e2 := hE2 _ (hvals.capT h hh)
+        simp only [Template.lift, capture, env_vars] at e2 ⊢
+        exact e2.symm
+      · rw [lookup_bind_not _ hbx (hkey _ (.inl hx)), cpEnv_lookup]
+        have := hts h hh
+        simp only [termOk, Bool.and_eq_true, List.all_eq_true] at this
+        obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp (this.2 x (fvE_sound _ hx))
+        have e := cpEnv_lookup (v := v) (V := []) (x := x) (t.cps s)
+        rw [List.append_nil] at e
+        rw [e, hp]
 
 end
 
@@ -753,7 +792,7 @@ def templateOf (s : LamSrc) (c : Expr) : Template :=
   let cp := (s.caps.filter fun p => selfK (s.kd p.src) && (scalarK p.ty).isSome &&
     !decide (p.src ∈ param_ids s.ps)).map fun p => ("copy!" ++ p.src, p.src)
   let σ := cp.map fun p => (p.2, Expr.Variable p.1)
-  let cps := Template.cps ⟨c, [], cp⟩ s
+  let cps := Template.cps ⟨c, c, [], cp⟩ s
   let f (e : Expr) : StateM (List Hole) (Option Expr) := do
     if !(fvE e).all fun x => (σ.lookup x).isSome then return none
     let t := cutE σ e
@@ -765,7 +804,8 @@ def templateOf (s : LamSrc) (c : Expr) : Template :=
       return some (.Variable ("hole!" ++ i))
     | none => return none
   let (e0, hs) := (absE f c).run []
-  ⟨e0, hs.reverse, cp⟩
+  let hs := hs.reverse
+  ⟨e0, cutE (hs.map fun h => (h.h, .Variable h.c)) e0, hs, cp⟩
 
 /-- What a term of the captured variables is: a variable, a literal, or a term that computes. -/
 inductive HoleKind where

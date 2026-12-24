@@ -242,7 +242,11 @@ simplification. A lambda whose body has a term of the variables that it captures
 as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
 (`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
 equal where they capture other variables, or where one has a literal in the place of a variable of the
-other: `x => x + 3`, and `x => x + n` where `n` is 3. Logos reads some operations with their units, `(* a b)` as
+other: `x => x + 3`, and `x => x + n` where `n` is 3. The terms may also be in lambdas of the body, at any depth
+(`nestOk_same`, [`Certify/LamNest.lean`](../Inox/Certify/LamNest.lean)): evaluation then gives closures that
+capture other values, which are of one class as their results are (`csame_of_at`,
+[`Joined/SameAt.lean`](../Inox/Joined/SameAt.lean)). The lambdas that are compared are those of the query and
+those that a clause names by a call of the function that lifts them (`lamNamesOf`). Logos reads some operations with their units, `(* a b)` as
 `(* a (* b 1))`, which the comparison takes into account (`unitT`,
 [`Rules/Units.lean`](../Inox/Rules/Units.lean)).
 
