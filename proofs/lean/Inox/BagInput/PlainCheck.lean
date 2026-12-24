@@ -81,17 +81,17 @@ def inPlainB (C : Coverage) (R0 : InputRead) (G : List Inst) : Bool :=
       !Inox.Joined.sortEq (pSs P) e.1) &&
     C.elems.all fun p => tyOkS (pSs P) (inOkS C) [] [] (inAds C) (erase p.2) && bagTy (pSs P) (erase p.2)
 
-section
-variable {C : Coverage} {R0 : InputRead} {G : List Inst}
-  (hprim : ∀ t, PrimTy t → HasTyOk (pSs R0.program) t = true)
-  (h : inPlainB C R0 G = true)
-include hprim h
-
-theorem tyOkS_pure {ok : Ty → Prop} {R : Id → Expr → Prop} {T : Ty}
+/-- **Pure types are of `tyOkS`**, in a program whose primitive types are of `HasTyOk` and whose
+sorts of the coverage are of `okS`, of the arity of the coverage, without an equality of their own
+and not of `bagS`. -/
+theorem tyOkS_pureTy {C : Coverage} {ss : List ADTSort} {okS bagS eqS : List Id}
+    {Ad : List (Id × List Ty)} (hprim : ∀ t, PrimTy t → HasTyOk ss t = true)
+    (hsorts : ∀ e ∈ C.sig.sorts, okS.contains e.1 = true ∧
+      sortArityEq ss e.1 (e.2.1.map .TypeParameter) = true ∧ Inox.Joined.sortEq ss e.1 = false ∧
+        bagS.contains e.1 = false)
+    {ok : Ty → Prop} {R : Id → Expr → Prop} {T : Ty}
     (hp : PureTy (sigOf C).sorts ok R [] T) (he : erase T = T) :
-    tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) T = true := by
-  simp only [inPlainB, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨-, -⟩, -⟩, hsorts⟩, -⟩ := h
+    tyOkS ss okS bagS eqS Ad T = true := by
   induction hp with
   | int => rfl
   | bool => rfl
@@ -109,19 +109,33 @@ theorem tyOkS_pure {ok : Ty → Prop} {R : Id → Expr → Prop} {T : Ty}
   | @adt s args tps ctors hs hl _ _ ih =>
     simp only [erase, Ty.ADTType.injEq, true_and] at he
     have hm := mem_of_lookup_some (show C.sig.sorts.lookup s = some (tps, ctors) from hs)
-    have := hsorts _ hm
-    simp only [Bool.not_eq_true'] at this
+    obtain ⟨hok, har, hse, hbg⟩ := hsorts _ hm
     simp only [tyOkS, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
-    refine .inr ⟨⟨⟨⟨?_, ?_⟩, .inl this.2⟩, tysOkS_of_forall fun t ht => ih t ht (erase_all_self_mem he t ht)⟩,
-      .inl rfl⟩
-    · exact List.contains_iff_mem.2 (List.mem_map.2 ⟨_, hm, rfl⟩)
-    · rw [sortArityEq_len (ts := args) (us := tps.map .TypeParameter) (by simpa using hl)]
-      exact this.1
+    refine .inr ⟨⟨⟨⟨hok, ?_⟩, .inl hse⟩,
+      tysOkS_of_forall fun t ht => ih t ht (erase_all_self_mem he t ht)⟩, .inl hbg⟩
+    rw [sortArityEq_len (ts := args) (us := tps.map .TypeParameter) (by simpa using hl)]
+    exact har
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | sigma => exact absurd he (erase_ne_sigmaT _ _ _)
   | map _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     simp only [tyOkS, Bool.and_eq_true]; exact ⟨ih1 he.1, ih2 he.2⟩
+
+section
+variable {C : Coverage} {R0 : InputRead} {G : List Inst}
+  (hprim : ∀ t, PrimTy t → HasTyOk (pSs R0.program) t = true)
+  (h : inPlainB C R0 G = true)
+include hprim h
+
+theorem tyOkS_pure {ok : Ty → Prop} {R : Id → Expr → Prop} {T : Ty}
+    (hp : PureTy (sigOf C).sorts ok R [] T) (he : erase T = T) :
+    tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) T = true := by
+  simp only [inPlainB, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨⟨⟨-, -⟩, -⟩, hsorts⟩, -⟩ := h
+  refine tyOkS_pureTy hprim (fun e he => ?_) hp he
+  have := hsorts e he
+  simp only [Bool.not_eq_true'] at this
+  exact ⟨List.contains_iff_mem.2 (List.mem_map.2 ⟨_, he, rfl⟩), this.1, this.2, rfl⟩
 
 theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.elems) t k)
     (he : erase t = t) : tyOkS (pSs R0.program) (inOkS C) [] [] (inAds C) t = true := by
