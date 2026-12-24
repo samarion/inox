@@ -109,7 +109,7 @@ theorem encLamsCheck_sound {P0 P : Program} {Gi Ge : List Inst} (hGi : InstsHold
     | some U =>
       obtain ⟨_, g1, h1⟩ := lamBodyTy_sound hGe hl
       obtain ⟨_, g2, h2⟩ := hb
-      have := tcE_unique g1 g2 h1 h2
+      have := tcE_unique_gt g1 g2 h1 h2
       rw [erase_enc, hu] at this
       rw [this]; exact r2
   rw [hps, r1, hbt] at h

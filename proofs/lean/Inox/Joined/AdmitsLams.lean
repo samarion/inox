@@ -41,12 +41,21 @@ where functions are called at some instances whose bodies type check. -/
 def BodyTyped (P : Program) (ctx : List Param) (ps : List Param) (b : Expr) (U : Ty) : Prop :=
   ∃ GT, GTOk P GT ∧ tcE (pCs P) (pSs P) GT [] (lamCtx ps (ctxL ctx)) b = some (erase U)
 
+/-- The type check gives an expression one type, whatever instances that `semantics.md` accepts it reads. -/
+theorem tcE_unique_gt {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT)
+    (h' : GTOk P GT') {σ Γ : List (Id × Ty)} {e : Expr} {T T' : Ty}
+    (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hT' : tcE (pCs P) (pSs P) GT' σ Γ e = some T') :
+    T = T' := by
+  have h1 := tcE_mono (instAgree_append GT GT') e Γ T hT
+  rw [tcE_mono (instAgree_shadow_gt h h') e Γ T' hT'] at h1
+  exact (Option.some.inj h1).symm
+
 /-- A body has one type. -/
 theorem BodyTyped.unique {P : Program} {ctx ps : List Param} {b : Expr} {U V : Ty}
     (h : BodyTyped P ctx ps b U) (h' : BodyTyped P ctx ps b V) : erase U = erase V :=
   let ⟨_, g, h⟩ := h
   let ⟨_, g', h'⟩ := h'
-  tcE_unique g g' h h'
+  tcE_unique_gt g g' h h'
 
 /-- The oracle admits in `P` the closures of the lambdas `lams`, entries `(ps, b, ctx)` of a
 lambda `Lambda ps b` with the types of the variables of its scope (`Inox.Lams.Entry`), that the
