@@ -22,7 +22,7 @@ import all Inox.FEval
 # The predicates of the query that hold or fail
 
 A predicate of the query whose body is a universal quantifier over integers and Booleans, whose body
-has a Boolean value wherever the variables have values of their types (`predTotB`, `totalB`), holds or
+has a Boolean value wherever the variables have values of their types (`predTotB`, `qTotB`), holds or
 fails at any arguments of the types of its parameters (`ptruth_total`): each instance of the quantifier
 is true or false, with any fuel, so the quantifier holds where they are all true and fails where one is
 false. This gives `PredTotal` of the predicates of the equations that the graph doesn't answer
@@ -39,18 +39,51 @@ def primK : Ty → Option LK
   | .BooleanType => some .bool
   | _ => none
 
-/-- The variables of `ps` of the types of `primK`, at their kinds. -/
-def primCtx (ps : List (Id × Ty)) : Id → Option (Expr × LK) := fun x =>
-  match ps.lookup x with
-  | some T => (primK T).map fun k => (.Variable x, k)
-  | none => none
+/-- Whether `T` is the type of the integers. -/
+def qIntTy : Ty → Bool
+  | .IntegerType => true
+  | _ => false
+
+/-- Whether `T` is the type of the Booleans. -/
+def qBoolTy : Ty → Bool
+  | .BooleanType => true
+  | _ => false
+
+/-- Whether `e` has a value of the type `T`, with any fuel, wherever the variables of `Γ` have values
+of their types, in at most `n` steps of the check: it is made of variables, literals, operations on
+integers and Booleans, comparisons of integers or of Booleans, conditionals, and selections of the
+fields of the datatypes of `D` of one constructor. -/
+def qTotB (D : List Data) : Nat → List (Id × Ty) → Expr → Ty → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, e, T =>
+    match e with
+    | .Variable x => match Γ.lookup x with
+      | some U => tyBeq U T
+      | none => false
+    | .IntegerLiteral _ => qIntTy T
+    | .BooleanLiteral _ => qBoolTy T
+    | .Plus a b | .Minus a b | .Times a b =>
+      qIntTy T && qTotB D n Γ a .IntegerType && qTotB D n Γ b .IntegerType
+    | .UMinus a => qIntTy T && qTotB D n Γ a .IntegerType
+    | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+      qBoolTy T && qTotB D n Γ a .IntegerType && qTotB D n Γ b .IntegerType
+    | .Not a => qBoolTy T && qTotB D n Γ a .BooleanType
+    | .And es | .Or es => qBoolTy T && es.all (qTotB D n Γ · .BooleanType)
+    | .Implies a b => qBoolTy T && qTotB D n Γ a .BooleanType && qTotB D n Γ b .BooleanType
+    | .Equals a b => qBoolTy T && (qTotB D n Γ a .IntegerType && qTotB D n Γ b .IntegerType ||
+        qTotB D n Γ a .BooleanType && qTotB D n Γ b .BooleanType)
+    | .IfExpr c a b => qTotB D n Γ c .BooleanType && qTotB D n Γ a T && qTotB D n Γ b T
+    | .ADTSelector a x => match findSel D x with
+      | some (d, _, _, U) => tyBeq U T && d.ctors.length == 1 && qTotB D n Γ a (.ADTType d.name [])
+      | none => false
+    | _ => false
 
 /-- Whether `body` is a universal quantifier over integers and Booleans whose body has a Boolean value
 wherever the variables, those of the quantifier and the parameters `ps` of a predicate, have values of
-their types (`totalB`). -/
-def predTotB (ps : List (Id × Ty)) : Expr → Bool
+their types (`qTotB`). -/
+def predTotB (D : List Data) (ps : List (Id × Ty)) : Expr → Bool
   | .Forall qs b => (paramPairs qs).all (fun p => (primK p.2).isSome) &&
-      totalB 1000 (primCtx (paramPairs qs ++ ps)) b .bool
+      qTotB D 1000 (paramPairs qs ++ ps) b .BooleanType
   | _ => false
 
 theorem paramPairs_map_eq : ∀ qs : List Param,
@@ -66,29 +99,10 @@ theorem primK_qprim {T : Ty} {k : LK} (hk : primK T = some k) : QPrimTy T := by
   · exact .inl rfl
   · exact .inr (.inl rfl)
 
-theorem primK_has [FunTyping] {T : Ty} {k : LK} (hk : primK T = some k) {v : Value} (h : HasV D v T)
-    {K : Id → List Ty → Option (Id × List LK)} {Cd : Vals} : Has K Cd k v := by
-  cases T <;> simp only [primK, reduceCtorEq, Option.some.injEq] at hk <;> subst hk <;>
-    cases v <;> simp only [HasV] at h <;> first | exact .int _ | exact .bool _
-
 theorem hasV_of_prim [FunTyping] (hO : O.Sound) {T : Ty} {k : LK} (hk : primK T = some k) {v : Value}
     {env : Env} (h : O.has_type P env v T = true) : HasV D v T := by
   cases T <;> simp only [primK, reduceCtorEq] at hk <;>
     (rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases v <;> simp_all [HasV])
-
-/-- Where the variables of `ps` have values of their types, those of `primCtx` have values of their
-kinds. -/
-theorem envHas_prim [FunTyping] {ps : List (Id × Ty)} {env : Env} (hE : EnvTy D ps env) (hB : EnvBd ps env)
-    {K : Id → List Ty → Option (Id × List LK)} {Cd : Vals} : EnvHas K Cd (primCtx ps) env := by
-  intro x y k h
-  simp only [primCtx] at h
-  split at h
-  · next T hT =>
-    obtain ⟨k', hk', e⟩ := Option.map_eq_some_iff.mp h
-    cases e
-    obtain ⟨v, hv⟩ := hB x T hT
-    exact ⟨v, hv, primK_has hk' (hE x T hT v hv)⟩
-  · cases h
 
 /-- The typing of values of parameters of the types of `primK` is well-founded, and holds exactly of
 the values of these types. -/
@@ -118,10 +132,186 @@ theorem pht_prim [FunTyping] (hO : O.Sound) : ∀ {qs : List (Id × Ty)}, (∀ p
 
 variable {G : Graph}
 
+theorem qIntTy_eq {T : Ty} (h : qIntTy T = true) : T = .IntegerType := by
+  cases T <;> simp_all [qIntTy]
+
+theorem qBoolTy_eq {T : Ty} (h : qBoolTy T = true) : T = .BooleanType := by
+  cases T <;> simp_all [qBoolTy]
+
+theorem hasV_int_inv [FunTyping] {v : Value} (h : HasV D v .IntegerType) : ∃ k, v = .IntV k := by
+  cases v <;> simp_all [HasV]
+
+theorem hasV_bool_inv [FunTyping] {v : Value} (h : HasV D v .BooleanType) : ∃ b, v = .BoolV b := by
+  cases v <;> simp_all [HasV]
+
+/-- **An expression of `qTotB` has a value of its type**, with any fuel, where the variables have
+values of their types. -/
+theorem qTot_ok [FunTyping] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {A : Asm}
+    (fuel : Int) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hB : EnvBd Γ env) :
+    ∀ (n : Nat) {e : Expr} {T : Ty}, qTotB D n Γ e T = true →
+      ∃ v, fevalA A G O P fuel env e = .Ok v ∧ HasV D v T
+  | 0, _, _, h => by simp [qTotB] at h
+  | n + 1, e, T, h => by
+    have ih : ∀ {e : Expr} {T : Ty}, qTotB D n Γ e T = true →
+        ∃ v, fevalA A G O P fuel env e = .Ok v ∧ HasV D v T :=
+      fun h => qTot_ok hO hD hPD fuel hE hB n h
+    have hint : ∀ {a : Expr}, qTotB D n Γ a .IntegerType = true →
+        ∃ k, fevalA A G O P fuel env a = .Ok (.IntV k) := fun h => by
+      obtain ⟨v, hv, hT⟩ := ih h
+      obtain ⟨k, rfl⟩ := hasV_int_inv hT
+      exact ⟨k, hv⟩
+    have hbool : ∀ {a : Expr}, qTotB D n Γ a .BooleanType = true →
+        ∃ b, fevalA A G O P fuel env a = .Ok (.BoolV b) := fun h => by
+      obtain ⟨v, hv, hT⟩ := ih h
+      obtain ⟨b, rfl⟩ := hasV_bool_inv hT
+      exact ⟨b, hv⟩
+    cases e <;> simp only [qTotB, Bool.and_eq_true, Bool.or_eq_true] at h <;>
+      try exact absurd h Bool.false_ne_true
+    case Variable x =>
+      split at h
+      · next U hU =>
+        obtain rfl := tyBeq_eq _ _ h
+        obtain ⟨v, hv⟩ := hB x U hU
+        exact ⟨v, by rw [fevalA]; exact hv, hE x U hU v hv⟩
+      · cases h
+    case IntegerLiteral k =>
+      obtain rfl := qIntTy_eq h
+      exact ⟨_, by rw [fevalA], by simp [HasV]⟩
+    case BooleanLiteral b =>
+      obtain rfl := qBoolTy_eq h
+      exact ⟨_, by rw [fevalA], by simp [HasV]⟩
+    case Plus a b =>
+      obtain rfl := qIntTy_eq h.1.1
+      obtain ⟨_, ha⟩ := hint h.1.2; obtain ⟨_, hb⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, hb, arith_plus]; rfl, by simp [HasV]⟩
+    case Minus a b =>
+      obtain rfl := qIntTy_eq h.1.1
+      obtain ⟨_, ha⟩ := hint h.1.2; obtain ⟨_, hb⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, hb, arith_minus]; rfl, by simp [HasV]⟩
+    case Times a b =>
+      obtain rfl := qIntTy_eq h.1.1
+      obtain ⟨_, ha⟩ := hint h.1.2; obtain ⟨_, hb⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, hb, arith_times]; rfl, by simp [HasV]⟩
+    case UMinus a =>
+      obtain rfl := qIntTy_eq h.1
+      obtain ⟨_, ha⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, arith_neg]; rfl, by simp [HasV]⟩
+    case LessThan a b =>
+      obtain rfl := qBoolTy_eq h.1.1
+      obtain ⟨_, ha⟩ := hint h.1.2; obtain ⟨_, hb⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, hb, arith_lt]; rfl, by simp [HasV]⟩
+    case GreaterThan a b =>
+      obtain rfl := qBoolTy_eq h.1.1
+      obtain ⟨_, ha⟩ := hint h.1.2; obtain ⟨_, hb⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, hb, arith_lt]; rfl, by simp [HasV]⟩
+    case LessEquals a b =>
+      obtain rfl := qBoolTy_eq h.1.1
+      obtain ⟨_, ha⟩ := hint h.1.2; obtain ⟨_, hb⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, hb, arith_le, arith_lt]; rfl, by simp [HasV]⟩
+    case GreaterEquals a b =>
+      obtain rfl := qBoolTy_eq h.1.1
+      obtain ⟨_, ha⟩ := hint h.1.2; obtain ⟨_, hb⟩ := hint h.2
+      exact ⟨_, by rw [fevalA]; simp only [ha, hb, arith_le, arith_lt]; rfl, by simp [HasV]⟩
+    case Not a =>
+      obtain rfl := qBoolTy_eq h.1
+      obtain ⟨_, ha⟩ := hbool h.2
+      exact ⟨_, by rw [fevalA, feval_boolA]; simp only [ha]; rfl, by simp [HasV]⟩
+    case And es =>
+      obtain rfl := qBoolTy_eq h.1
+      have hes := List.all_eq_true.mp h.2
+      suffices hl : ∀ l : List Expr, (∀ a ∈ l, a ∈ es) →
+          ∃ b, feval_andA A G O P fuel env l = .Ok (.BoolV b) by
+        obtain ⟨b, hb⟩ := hl es fun _ h => h
+        exact ⟨_, by rw [fevalA]; exact hb, by simp [HasV]⟩
+      intro l
+      induction l with
+      | nil => intro _; exact ⟨true, by rw [feval_andA]⟩
+      | cons a l ihl =>
+        intro hl
+        obtain ⟨c, ha⟩ := hbool (hes a (hl a List.mem_cons_self))
+        obtain ⟨b, hb⟩ := ihl fun x hx => hl x (List.mem_cons_of_mem _ hx)
+        rw [feval_andA, feval_boolA]
+        cases c <;> simp [ha, hb]
+    case Or es =>
+      obtain rfl := qBoolTy_eq h.1
+      have hes := List.all_eq_true.mp h.2
+      suffices hl : ∀ l : List Expr, (∀ a ∈ l, a ∈ es) →
+          ∃ b, feval_orA A G O P fuel env l = .Ok (.BoolV b) by
+        obtain ⟨b, hb⟩ := hl es fun _ h => h
+        exact ⟨_, by rw [fevalA]; exact hb, by simp [HasV]⟩
+      intro l
+      induction l with
+      | nil => intro _; exact ⟨false, by rw [feval_orA]⟩
+      | cons a l ihl =>
+        intro hl
+        obtain ⟨c, ha⟩ := hbool (hes a (hl a List.mem_cons_self))
+        obtain ⟨b, hb⟩ := ihl fun x hx => hl x (List.mem_cons_of_mem _ hx)
+        rw [feval_orA, feval_boolA]
+        cases c <;> simp [ha, hb]
+    case Implies a b =>
+      obtain rfl := qBoolTy_eq h.1.1
+      obtain ⟨ca, ha⟩ := hbool h.1.2; obtain ⟨cb, hb⟩ := hbool h.2
+      cases ca
+      · exact ⟨.BoolV true, by rw [fevalA, feval_boolA]; simp [ha], by simp [HasV]⟩
+      · exact ⟨.BoolV cb, by rw [fevalA, feval_boolA, feval_boolA]; simp [ha, hb], by simp [HasV]⟩
+    case Equals a b =>
+      obtain rfl := qBoolTy_eq h.1
+      have hab : ∃ va vb, fevalA A G O P fuel env a = .Ok va ∧ fevalA A G O P fuel env b = .Ok vb ∧
+          ∃ r, O.value_eq P fuel va vb = .Ok r := by
+        rcases h.2 with ⟨h1, h2⟩ | ⟨h1, h2⟩
+        · obtain ⟨_, ha⟩ := hint h1; obtain ⟨_, hb⟩ := hint h2
+          exact ⟨_, _, ha, hb, by rw [hO.value_eq]; exact ⟨_, rfl⟩⟩
+        · obtain ⟨_, ha⟩ := hbool h1; obtain ⟨_, hb⟩ := hbool h2
+          exact ⟨_, _, ha, hb, by rw [hO.value_eq]; exact ⟨_, rfl⟩⟩
+      obtain ⟨va, vb, ha, hb, r, hr⟩ := hab
+      exact ⟨.BoolV r, by rw [fevalA]; simp only [ha, hb, hr], by simp [HasV]⟩
+    case IfExpr c a b =>
+      obtain ⟨cc, hc⟩ := hbool h.1.1
+      obtain ⟨va, ha, hva⟩ := ih h.1.2; obtain ⟨vb, hb, hvb⟩ := ih h.2
+      cases cc
+      · exact ⟨vb, by rw [fevalA, feval_boolA]; simp only [hc]; simpa using hb, hvb⟩
+      · exact ⟨va, by rw [fevalA, feval_boolA]; simp only [hc]; simpa using ha, hva⟩
+    case ADTSelector a x =>
+      split at h
+      · next d i j U hx =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨hU, h1⟩, ha⟩ := h
+        obtain rfl := tyBeq_eq _ _ hU
+        obtain ⟨w, hw, hwT⟩ := ih ha
+        obtain ⟨c', vs, d', i', fs', rfl, hc', hname, hvs⟩ := hasV_data hwT
+        obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+        obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
+        obtain rfl : d' = d := data_eq_of_name hD.nodup hd' hd hname
+        have hi0 : i' = 0 := by
+          have := (List.getElem?_eq_some_iff.mp hi').1; omega
+        have hi1 : i = 0 := by
+          have := (List.getElem?_eq_some_iff.mp hi).1; omega
+        subst hi0 hi1
+        obtain ⟨rfl, rfl⟩ : c = c' ∧ fs = fs' := by
+          rw [hi] at hi'; simpa using hi'
+        have hlen : vs.length = fs.length := by simpa using hvs.length_eq
+        obtain ⟨v, hsel⟩ := Inox.Bridge.select_field_ok hlen hj
+        have hev : fevalA A G O P fuel env (.ADTSelector a x) = .Ok v := by
+          rw [fevalA_select, hw]
+          simp only [Graph.select_reads]
+          cases P with
+          | Program fns cs ss is eq ft =>
+          obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 _ _ _ _ hc'
+          simp only [selectField, hlc]
+          rw [select_field_params hps]
+          exact hsel
+        obtain ⟨j', T', hj', hvj⟩ := select_field_spec fs vs hsel
+        have hfs := findSel_of hD hd hi hj'
+        rw [hx] at hfs
+        cases hfs
+        exact ⟨v, hev, Inox.Bridge.forall₂_getElem? hvs hvj (by simp [hj'])⟩
+      · cases h
+
 /-- **A quantifier of `predTotB` holds or fails**, with any fuel, where the parameters of the predicate
 have values of their types. -/
-theorem ftruth_predTot [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {ps : List (Id × Ty)} {body : Expr}
-    (hb : predTotB ps body = true) {env : Env} (hE : EnvTy D ps env) (hB : EnvBd ps env) (n : Int) :
+theorem ftruth_predTot [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (hD : DataOk D)
+    (hPD : ProgData D P) {ps : List (Id × Ty)} {body : Expr}
+    (hb : predTotB D ps body = true) {env : Env} (hE : EnvTy D ps env) (hB : EnvBd ps env) (n : Int) :
     ∃ c, ftruth G O P n env body = .Ok c := by
   cases body <;> simp only [predTotB, Bool.false_eq_true] at hb
   rename_i qs b
@@ -129,7 +319,6 @@ theorem ftruth_predTot [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {ps : List 
     ⟨paramPairs qs, (paramPairs_map_eq qs).symm⟩
   rw [paramPairs_map, Bool.and_eq_true, List.all_eq_true] at hb
   obtain ⟨hq, hb⟩ := hb
-  have hK := totalB_sound hb
   cases env with
   | Env tys vars =>
   -- each instance at values of the types of the parameters is true or false
@@ -141,10 +330,8 @@ theorem ftruth_predTot [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {ps : List 
       (by simp [forall₂_length hvs])
     have hE' := envTy_bounds hE hvs hbs
     have hB' := envBd_bounds hB hvs hbs
-    obtain ⟨v, hv, hk⟩ := total_ok (A := asmC G O P) (G := G) (P := P) hO
-      (envHas_prim (K := fun _ _ => none) (Cd := ⟨fun _ _ => False, fun _ => True⟩) hE' hB') hK m
-    cases hk with
-    | bool c =>
+    obtain ⟨v, hv, hk⟩ := qTot_ok (A := asmC G O P) (G := G) hO hD hPD m hE' hB' 1000 hb
+    obtain ⟨c, rfl⟩ := hasV_bool_inv hk
     have hpf : Inox.FMono.propForm b = false := by
       cases hp : Inox.FMono.propForm b
       · rfl
@@ -174,8 +361,9 @@ theorem ftruth_predTot [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {ps : List 
 
 /-- **A predicate whose body is of `predTotB` holds or fails** at arguments of the types of its
 parameters, where the graph doesn't answer it. -/
-theorem ptruth_total [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {g : Id} {ps : List (Id × Ty)} {body : Expr}
-    (hG : G g = none) (hF : FunIn g [] (ps.map Prod.fst) body P) (hb : predTotB ps body = true)
+theorem ptruth_total [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (hD : DataOk D)
+    (hPD : ProgData D P) {g : Id} {ps : List (Id × Ty)} {body : Expr}
+    (hG : G g = none) (hF : FunIn g [] (ps.map Prod.fst) body P) (hb : predTotB D ps body = true)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (ps.map Prod.snd)) :
     ∃ n c, ptruth G O P n g [] vs = .Ok c := by
   have hus : List.Forall₂ (fun u p => HasV D u p.2) vs ps := List.forall₂_map_right_iff.mp hvs
@@ -189,7 +377,7 @@ theorem ptruth_total [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {g : Id} {ps 
   have hB : EnvBd ps (.Env [] bs) := by
     have h := envBd_bounds (Γ := []) (tys := []) (vars := []) (fun x T h => by simp at h) hus hbs
     rwa [List.append_nil, append_env_nil] at h
-  obtain ⟨c, hc⟩ := ftruth_predTot (G := G) (P := P) hO hT hb hE hB 0
+  obtain ⟨c, hc⟩ := ftruth_predTot (G := G) (P := P) hO hT hD hPD hb hE hB 0
   refine ⟨1, c, ?_⟩
   unfold ptruth
   rw [fcall_fun hG hF (by decide) _ _ hbs, Inox.FMono.feval_propForm hp]
@@ -199,13 +387,14 @@ theorem ptruth_total [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {g : Id} {ps 
 
 /-- The predicates of `S` that `tot` marks hold or fail at arguments of their types, where the graph
 doesn't answer them and their bodies are of `predTotB`. -/
-theorem predTotal_of [FunTyping] (hO : O.Sound) (hT : O.TypingDet) {S : List Sig} {tot : Id → Bool}
+theorem predTotal_of [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (hD : DataOk D)
+    (hPD : ProgData D P) {S : List Sig} {tot : Id → Bool}
     (h : ∀ s ∈ S, s.prop = true → tot s.name = true → G s.name = none ∧
-      ∃ body, FunIn s.name [] (s.params.map Prod.fst) body P ∧ predTotB s.params body = true) :
+      ∃ body, FunIn s.name [] (s.params.map Prod.fst) body P ∧ predTotB D s.params body = true) :
     Inox.Rules.PredTotal G O P D S tot := by
   intro s hs hp ht vs hvs
   obtain ⟨hG, body, hF, hb⟩ := h s hs hp ht
-  exact ptruth_total hO hT hG hF hb hvs
+  exact ptruth_total hO hT hD hPD hG hF hb hvs
 
 end
 
@@ -213,18 +402,19 @@ end
 results, whose bodies are of `predTotB`. -/
 def predTot (r : TermSteps) (ans : List Id) (g : Id) : Bool :=
   !ans.contains g && r.equations.any fun e =>
-    (sigOf e).name == g && e.refs.isEmpty && predTotB (sigOf e).params (bodyOf e)
+    (sigOf e).name == g && e.refs.isEmpty && predTotB (dataOf r) (sigOf e).params (bodyOf e)
 
 /-- **The predicates of `predTot` of the query hold or fail** at arguments of their types, where the
 graph answers no function of an equation but those of `ans`. -/
 theorem predTotal_link [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
-    (hO : O.Sound) (hT : O.TypingDet) (hsrc : sourceCheck r = true) {G : Graph} {ans : List Id}
+    (hO : O.Sound) (hT : O.TypingDet) (hsrc : sourceCheck r = true) {G : Graph} [G.Reads]
+    {ans : List Id}
     (hG : ∀ e ∈ r.equations, ans.contains (sigOf e).name = false → G (sigOf e).name = none) :
     Inox.Rules.PredTotal G O (linkProgram R r L) (dataOf r) (sigsR r) (predTot r ans) := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1)
-    hsrc.1.1.1.2
-  refine predTotal_of hO hT fun s hs _ ht => ?_
+  have hD := dataOk_of_check hsrc.1.1.1.1
+  have hS := sigOk_of_check hD (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2
+  refine predTotal_of hO hT hD (progData_programWithR _ _ _ _ _) fun s hs _ ht => ?_
   simp only [predTot, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, beq_iff_eq,
     List.isEmpty_iff] at ht
   obtain ⟨hna, e, he, ⟨⟨hn, hr⟩, hb⟩⟩ := ht
