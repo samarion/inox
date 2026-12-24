@@ -675,12 +675,10 @@ variables of types. -/
 theorem awit_el {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {cg : Wits} {v : Value}
     {T : Ty} {k : LK} (hk : cg.ek T = some k) (h : AWitV O Q cg.ek v T) :
     ∃ vars, O.has_type Q (.Env [] vars) v T = true := by
-  rcases h with h | ⟨s, tps, E, rfl, hcl | ⟨-, hE⟩, ht, -⟩ | ⟨-, vars, ht⟩ | ⟨k, hk⟩ | ⟨-, vars, ht⟩
+  rcases h with h | ⟨s, tps, E, rfl, -, ht, hE⟩ | ⟨-, vars, ht⟩ | ⟨k, hk⟩ | ⟨-, vars, ht⟩
   · exact ⟨[], witV_has_type hO hTW h⟩
-  · rw [(cg.ek_wit _ (by simp [witKindT, ewitKind, hcl])).1] at hk
-    cases hk
   · obtain ⟨tys, vars⟩ := E
-    cases hE
+    cases hE (.inr (by simp [hk]))
     exact ⟨vars, ht⟩
   · exact ⟨_, ht⟩
   · exact ⟨[], collV_has_type hO hTW hk⟩
@@ -802,7 +800,7 @@ theorem awit_vh {cd : Ty → Value → Int} {CT : DCodes} {O : Oracle} (hO : O.S
     | other h => exact absurd rfl (h ps b e)
   rcases hc with (hc | ⟨hft, -⟩) | hc
   · obtain ⟨rfl, hT⟩ := witTyEq_eq hc
-    have hw' : WitV v T' := awit_witV (fun U h => ((L.wits R).ek_wit U h).1) hw hT
+    have hw' : WitV v T' := awit_witV (fun U h hA => ((L.wits R).ek_wit U h hA).1) hw hT
     have hw0 := (witV_kept hT).mp hw'
     have hp := witV0_prim hw0
     have hl : w = v := by

@@ -750,6 +750,13 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨hp, rfl⟩ := known?_spec hk
           exact .known hp (ih _ _ _ _ h)
         · cases h
+      rw [Bool.or_eq_true] at h
+      rcases h with h | h
+      swap
+      · split at h
+        · simp only [Bool.and_eq_true] at h
+          exact .sbvOf (ih _ _ _ _ h.2)
+        · cases h
       rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
       rcases h with (((h | h) | h) | h) | h
       rotate_left
@@ -798,8 +805,24 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
               exact .weaken (.ofSbv (.var hx)) hs
             · cases h
         · cases h
-      · rw [Bool.or_eq_true, Bool.or_eq_true] at h
-        rcases h with (h | h) | h
+      · rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
+        rcases h with ((h | h) | h) | h
+        rotate_right
+        · rw [Bool.and_eq_true] at h
+          obtain ⟨-, h⟩ := h
+          split at h
+          · split at h
+            · next b' hs =>
+              simp only [Bool.and_eq_true, List.any_eq_true] at h
+              obtain ⟨⟨-, y', -, s, hs1, hy⟩, hb⟩ := h
+              obtain ⟨-, hc⟩ := List.mem_filter.mp hs1
+              split at hc
+              · simp only [List.any_eq_true, Bool.and_eq_true] at hc
+                obtain ⟨_, -, g, -, hfg, hst⟩ := hc
+                exact .letSib hs (ih _ _ _ _ hy) hfg hst (ih _ _ _ _ hb)
+              · cases hc
+            · cases h
+          · cases h
         rotate_right
         · rw [Bool.and_eq_true] at h
           obtain ⟨-, h⟩ := h
@@ -1072,9 +1095,17 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             obtain ⟨⟨h1, h2⟩, h3⟩ := ha
             exact .weaken (.andGuard (ih _ _ _ _ h1) (ih _ _ _ _ h2) (ih _ _ _ _ h3)) hs
           · cases ha
-      · rw [Bool.or_eq_true] at h
-        rcases h with h | hg
-        swap
+      · rw [Bool.or_eq_true, Bool.or_eq_true] at h
+        rcases h with (h | hl) | hg
+        rotate_left
+        · split at hl
+          · simp only [Bool.and_eq_true, List.any_eq_true] at hl
+            obtain ⟨⟨he, s, -, hf, hy⟩, hb⟩ := hl
+            obtain rfl := exprEq_eq _ _ _ he
+            split at hb
+            · exact .orGuardLet (ih _ _ _ _ hy) hf ‹_› (ih _ _ _ _ hb)
+            · cases hb
+          · cases hl
         · split at hg
           · next ys _ =>
             simp only [Bool.and_eq_true] at hg

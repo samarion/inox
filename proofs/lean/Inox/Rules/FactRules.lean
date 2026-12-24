@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
+public import Inox.SubtermsOnce
 public import Inox.Rules.Typed
 public import Inox.Rules.CycleBlock
 public import Inox.Rules.Complete
@@ -70,7 +72,15 @@ open Inox.Semantics
 section Helpers
 
 /-- The subterms of `t` that are not under a binder (deduplicated). -/
-def subtermsSmt (t : SmtTerm) : List SmtTerm := (subterms t).eraseDups
+def subtermsSmt (t : SmtTerm) : List SmtTerm := (subterms t).uniqT
+
+/-- The different subterms of the terms `ts`. -/
+@[reducible] def subtermsAll (ts : List SmtTerm) : List SmtTerm := (ts.flatMap subtermsSmt).eraseDups
+
+@[csimp] theorem subtermsAll_eq : @subtermsAll = @Inox.Fresh.subtermsOf := by
+  funext ts
+  rw [← Inox.Fresh.distinctSubterms_eq]
+  exact Inox.Fresh.eraseDups_flatMap_subterms ts
 
 /-- Whether an `SmtTerm` is an application spine headed by a `UConst`. -/
 def isConstSpine (t : SmtTerm) : Bool :=
@@ -80,11 +90,25 @@ def isConstSpine (t : SmtTerm) : Bool :=
 
 /-- All `UConst`-headed application spines occurring in `ts`. -/
 def callsInTerms (ts : List SmtTerm) : List SmtTerm :=
-  ((ts.flatMap subtermsSmt).filter isConstSpine).eraseDups
+  ((ts.flatMap subtermsSmt).filter isConstSpine).uniqT
 
 /-- All subterms occurring in the literal list `K`. -/
 def termsInK (K : List (SmtTerm × Bool)) : List SmtTerm :=
-  (K.flatMap fun q => subtermsSmt q.1).eraseDups
+  (K.flatMap fun q => subtermsSmt q.1).uniqT
+
+/-- `callsInTerms`, which goes through each subterm once. -/
+def callsInTermsOnce (ts : List SmtTerm) : List SmtTerm := (subtermsAll ts).filter isConstSpine
+
+@[csimp] theorem callsInTerms_eq_once : @callsInTerms = @callsInTermsOnce := by
+  funext ts
+  exact Inox.Fresh.eraseDups_filter _ _
+
+/-- `termsInK`, which goes through each subterm once. -/
+def termsInKOnce (K : List (SmtTerm × Bool)) : List SmtTerm := subtermsAll (K.map Prod.fst)
+
+@[csimp] theorem termsInK_eq_once : @termsInK = @termsInKOnce := by
+  funext K
+  simp only [termsInK, termsInKOnce, subtermsAll, List.flatMap_map]
 
 /-- Guard-closure matching `Paths.under` starting from an arbitrary literal list `K`. -/
 def closeUnder (p : Paths) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
@@ -2658,7 +2682,7 @@ end
 /-- Non-quantified `Bool` query assumptions accepted by `assumesW` under `K`. -/
 def assumeQueryFactsUnder (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (qs : List Expr) (K : List (SmtTerm × Bool)) : List SmtTerm :=
-  let cands := (SmtTerm.Boolean false :: qs.flatMap (candAssumsW D S Γ id)).eraseDups
+  let cands := (SmtTerm.Boolean false :: qs.flatMap (candAssumsW D S Γ id)).uniqT
   cands.filter fun ψ =>
     decide (__smtx_typeof ψ = .Bool) && !isQuant ψ &&
     qs.any fun q => assumesW D S Γ (fun t => t) K ψ q
@@ -2671,7 +2695,7 @@ def assumeBodyFactsUnder (D : List Data) (S : List Sig) (p : Paths)
       p.eqs.flatMap fun e =>
         candAssumsW D S (sigOf e).params
           (substSmt (Inox.bindParams e.params (smtArgs q.2))) (bodyOf e)
-    else []).eraseDups
+    else []).uniqT
   cands.filter fun ψ =>
     decide (__smtx_typeof ψ = .Bool) && noBinder ψ &&
     J.any fun q =>
@@ -2680,7 +2704,7 @@ def assumeBodyFactsUnder (D : List Data) (S : List Sig) (p : Paths)
 /-- Negated failure-call terms `(not c)` for calls rejected by `p.failsAt` under `K`. -/
 def failsAtTermsIn (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) (pool : List SmtTerm) : List SmtTerm :=
-  ((p.defs.map Prod.fst ++ pool).eraseDups.filter fun c =>
+  ((p.defs.map Prod.fst ++ pool).uniqT.filter fun c =>
     decide (__smtx_typeof c = .Bool) && p.failsAt D S J K c).map SmtTerm.not
 
 /-- Collects all `noBinder` semantic context clauses derivable along `p := pathsI r` under `K`,
@@ -2694,20 +2718,20 @@ def pathContextClauses (r : TermSteps) (Rf : List Refinement)
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let pool := ((seeds ++ [SmtTerm.Boolean false] ++ termsInK K ++ p.defs.map Prod.fst ++
-    p.defs.map Prod.snd ++ J.map Prod.snd ++ baseCtx r).flatMap subtermsSmt).eraseDups
+  let pool := subtermsAll (seeds ++ [SmtTerm.Boolean false] ++ termsInK K ++ p.defs.map Prod.fst ++
+    p.defs.map Prod.snd ++ J.map Prod.snd ++ baseCtx r)
   let rootClauses := (baseCtx r).filter noBinder
   let defClauses := (p.defs.map fun d => SmtTerm.eq d.1 d.2).filter noBinder
   let subClauses := ((substituted r).map (fun q => SmtTerm.eq (__eo_to_smt q.1) q.2) ++
     (foldedE r).map (fun q => SmtTerm.eq (__eo_to_smt q.1) q.2.1)).filter noBinder
-  let eqClauses := (((p.defs.map Prod.snd ++ callsInTerms pool).eraseDups).filter fun c =>
+  let eqClauses := (((p.defs.map Prod.snd ++ callsInTerms pool).uniqT).filter fun c =>
     reachedByEq p.eqs p.base p.alls J K c).filterMap (eqInstOfCall? p.eqs)
   let qAssums := assumeQueryFactsUnder D S Γ (queryEv r) K
   let bAssums := assumeBodyFactsUnder D S p J K
   let failClauses := failsAtTermsIn p D S J K pool
   let adtClauses := adtFactsUnder D S Γ Rf p.eqs typed invs K pool
   ((rootClauses ++ defClauses ++ subClauses ++ eqClauses ++ qAssums ++ bAssums ++
-    failClauses ++ adtClauses).filter noBinder).eraseDups
+    failClauses ++ adtClauses).filter noBinder).uniqT
 
 /-- Syntactic literal clash in `K`. -/
 def clashKB (K : List (SmtTerm × Bool)) : Bool :=

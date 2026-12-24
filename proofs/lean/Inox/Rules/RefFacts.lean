@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.FactRules
 public import Inox.Rules.RefCall
 public import Inox.Rules.ForallImp
@@ -101,7 +102,15 @@ def cxCallClauses (r : TermSteps) (checks : List (SmtTerm × SmtTerm)) : List Sm
 /-- The subterms of the terms `ts` that mention no variable: the terms a quantifier may be
 instantiated at. -/
 def groundsSmt (ts : List SmtTerm) : List SmtTerm :=
-  ((ts.flatMap subtermsSmt).filter fun u => noVarB u && plainHead u).eraseDups
+  ((ts.flatMap subtermsSmt).filter fun u => noVarB u && plainHead u).uniqT
+
+/-- `groundsSmt`, which goes through each subterm once. -/
+def groundsSmtOnce (ts : List SmtTerm) : List SmtTerm :=
+  (subtermsAll ts).filter fun u => noVarB u && plainHead u
+
+@[csimp] theorem groundsSmt_eq_once : @groundsSmt = @groundsSmtOnce := by
+  funext ts
+  exact Inox.Fresh.eraseDups_filter _ _
 
 /-- The quantifier `Q` that the check `u` of the call `c` makes it, `(= c Q)`, or that it makes
 hold where it does, `(=> c Q)`. -/
@@ -139,6 +148,27 @@ def withDefs (r : TermSteps) : Nat → List SmtTerm → List SmtTerm
     let more := r.fresh.flatMap fun st =>
       if subs.contains (__eo_to_smt st.const) then st.clauses.map __eo_to_smt else []
     if more.all ts.contains then ts else withDefs r n (ts ++ more.filter (!ts.contains ·))
+
+/-- `withDefs`, with the subterms in a table. -/
+def withDefsOnce (r : TermSteps) : Nat → List SmtTerm → List SmtTerm
+  | 0, ts => ts
+  | n + 1, ts =>
+    let subs := Inox.Fresh.subtermTab ts
+    let more := r.fresh.flatMap fun st =>
+      if subs[__eo_to_smt st.const]?.isSome then st.clauses.map __eo_to_smt else []
+    if more.all ts.contains then ts else withDefsOnce r n (ts ++ more.filter (!ts.contains ·))
+
+@[csimp] theorem withDefs_eq_once : @withDefs = @withDefsOnce := by
+  funext r n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    funext ts
+    have h : ∀ c, (Inox.Fresh.subtermTab ts)[c]?.isSome = (ts.flatMap subtermsSmt).contains c := by
+      intro c
+      rw [Inox.Fresh.subtermTab_get, Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
+      simp [subtermsSmt, List.mem_flatMap]
+    simp only [withDefs, withDefsOnce, h, ih]
 
 /-- The calls whose checks may tell of `t`: those of `t` and of the definitions of its symbols. -/
 def refCands (r : TermSteps) (t : SmtTerm) : List SmtTerm := callsInTerms (withDefs r 4 [t])

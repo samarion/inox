@@ -141,8 +141,8 @@ theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
 theorem freeElem_inBs : (L.withInBs bs).freeElem R r = L.freeElem R r := rfl
 
 theorem lowerConsWBy_inBs
-    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
-    lowerConsWBy rfm R (L.withInBs bs) = lowerConsWBy rfm R L := by
+    (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rft rfm R (L.withInBs bs) = lowerConsWBy rft rfm R L := by
   funext M gs cs q'
   unfold lowerConsWBy
   simp only [sig_inBs, ctx_inBs]
@@ -260,11 +260,6 @@ theorem witCOk_inBs : witCOk R r (L.withInBs bs) = witCOk R r L := by
   funext w
   unfold witCOk
   simp only [injTy_inBs, ansTy_inBs, sig_inBs, ctx_inBs, codeLow_inBs]
-  rfl
-
-theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
-  unfold witsAt
-  simp only [witFOk_inBs, witCOk_inBs]
   rfl
 
 mutual

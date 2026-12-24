@@ -919,6 +919,34 @@ def inlineArm (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr → E
           | none => false))
   | none => false
 
+/-- Whether every constructor of the instance `s` that has the field `g` also has the field `f`
+(`LSig.shapes`): where a value of `s` has no field `f`, it has no field `g` either. -/
+def LSig.sibB (S : LSig) (s f g : Id) : Bool :=
+  match S.shapes s with
+  | some cs => cs.all fun (_, fns) => !fns.contains g || fns.contains f
+  | none => false
+
+/-- Whether the constructors `C` of the instance `s` have the field `f` (`LSig.shapes`). -/
+def LSig.ctorFieldB (S : LSig) (s C f : Id) : Bool :=
+  match S.shapes s with
+  | some cs => cs.all fun (c, fns) => c != C || fns.contains f
+  | none => false
+
+/-- The subexpressions of `e`, `n` deep. -/
+def subExprs : Nat → Expr → List Expr
+  | 0, e => [e]
+  | n + 1, e => e :: match kids e with
+    | some (_, es) => es.flatMap (subExprs n)
+    | none => match e with
+      | .FunctionInvocation _ _ es | .ADT _ _ es => es.flatMap (subExprs n)
+      | .ADTSelector a _ | .IsConstructor a _ => subExprs n a
+      | .Let _ a b => subExprs n a ++ subExprs n b
+      | _ => []
+
+/-- The expressions whose fields `e` selects, `n` deep. -/
+def selTargets (n : Nat) (e : Expr) : List Expr :=
+  (subExprs n e).filterMap fun | .ADTSelector a _ => some a | _ => none
+
 mutual
 /-- The arguments of the application `e`, or of the call of a function. -/
 def argsOf : Expr → List Expr
@@ -1023,9 +1051,23 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | some b' => lowersCheck S n Γ b' e' k
         | none => false)) ||
       S.isPartial && !(a matches .Lambda _ _) && !isLetsLam b &&
-        match Inox.Simplified.substL x a 1000 b with
+        (match Inox.Simplified.substL x a 1000 b with
         | some b' => dropB S.noInvB 1000 Γ a b' && lowersCheck S n Γ b' e' k
-        | none => false
+        | none => false) ||
+      -- a field of an expression, whose body reads another field of it first, which the values
+      -- without the first don't have either
+      S.isPartial && (match a with
+        | .ADTSelector y f => match Inox.Simplified.substL x a 1000 b with
+          | some b' =>
+            let ss := (S.instsOf Γ y f).filter fun s => match S.shapes s with
+              | some cs => cs.any fun (_, fns) => fns.any fun g =>
+                S.sibB s f g && strictB S.noInvB 1000 Γ (.ADTSelector y g) b'
+              | none => false
+            !ss.isEmpty &&
+              ((selTargets 30 e').any fun y' => ss.any fun s => lowersCheck S n Γ y y' (.data s)) &&
+              lowersCheck S n Γ b' e' k
+          | none => false
+        | _ => false)
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
     | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .real k
@@ -1139,6 +1181,15 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           lowersCheck S n Γ (.And (.And (es.take ys.length) :: es.drop ys.length)) (.And es') k
       | _ => false)
     | .Or es, .Or es' => Sub .prim k && lowersAll S n Γ es es' ||
+      -- a let of a field of an expression under the test that it is of a constructor with it
+      (match es, es' with
+      | [.Not (.IsConstructor y C), .Let x (.ADTSelector y0 f) b], .Not (.IsConstructor y' _) :: _ =>
+        exprEq 1000 y y0 && (S.instsOf Γ y f).any (fun s => S.ctorFieldB s C f &&
+          lowersCheck S n Γ y y' (.data s)) &&
+        (match Inox.Simplified.substL x (.ADTSelector y f) 1000 b with
+        | some b' => lowersCheck S n Γ (.Or [.Not (.IsConstructor y C), b']) (.Or es') k
+        | none => false)
+      | _, _ => false) ||
       -- the first operands grouped into a disjunction of their own, as Inox encodes those
       -- before an operand that needs a path of its own
       (match es' with
@@ -1479,6 +1530,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (match e with
         | .Assume _ a | .PropAssume _ a => !S.isPartial && lowersCheck S n Γ a e' k
         | _ => false)) ||
+      -- a signed bit-vector whose lowering is its unsigned bits, such as an element of a set
+      (match k with
+        | .sbv w => (signedWidth S Γ e e').isNone &&
+          lowersCheck S n Γ e (.BVUnsignedToSigned e') (.bv true w)
+        | _ => false) ||
       -- or without the branches that the conditions around them leave out
       match known? S Γ e with
       | some e2 => lowersCheck S n Γ e2 e' k
@@ -1612,6 +1668,16 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hb : LowersAt S Θ Γ b' e' k)
       (ht : S.isPartial = true → TotalK Γ a .any ∨ ∃ n, dropB S.noInvB n Γ a b' = true) :
       LowersAt S Θ Γ (.Let x a b) e' k
+  /-- A let of a field `f` of an expression, which the lowering inlines, under partial functions,
+  in a body that always reads another field `g` of the expression first, where the values of its
+  instance without `f` have no `g` either (`LSig.sibB`): where the field gets stuck, so does the
+  body. -/
+  | letSib {Γ : Id → Option (Expr × LK)} {x f g s : Id} {y y' b b' e' : Expr} {k : LK} {m n : Nat}
+      (hs : Inox.Simplified.substL x (.ADTSelector y f) m b = some b')
+      (hy : LowersAt S Θ Γ y y' (.data s)) (hfg : S.sibB s f g = true)
+      (hst : strictB S.noInvB n Γ (.ADTSelector y g) b' = true)
+      (hb : LowersAt S Θ Γ b' e' k) :
+      LowersAt S Θ Γ (.Let x (.ADTSelector y f) b) e' k
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       LowersAt S Θ Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
@@ -1928,6 +1994,14 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   Inox encodes the operands before one that needs a path of its own (`feval_or_group`). -/
   | orGroup {Γ : Id → Option (Expr × LK)} {es : List Expr} {e' : Expr} {k : LK} (j : Nat)
       (h : LowersAt S Θ Γ (.Or (.Or (es.take j) :: es.drop j)) e' k) : LowersAt S Θ Γ (.Or es) e' k
+  /-- A disjunction of the test that an expression is not of a constructor `C` and of a let of a
+  field `f` of the expression, which the values of its instance of `C` have (`LSig.ctorFieldB`),
+  as the disjunction with the let inlined: the let is read only where the field is there. -/
+  | orGuardLet {Γ : Id → Option (Expr × LK)} {x C f s : Id} {y y' b b' e' : Expr} {k : LK} {m : Nat}
+      (hy : LowersAt S Θ Γ y y' (.data s)) (hf : S.ctorFieldB s C f = true)
+      (hs : Inox.Simplified.substL x (.ADTSelector y f) m b = some b')
+      (h : LowersAt S Θ Γ (.Or [.Not (.IsConstructor y C), b']) e' k) :
+      LowersAt S Θ Γ (.Or [.Not (.IsConstructor y C), .Let x (.ADTSelector y f) b]) e' k
   /-- A conjunction whose first `j` operands the query groups (`feval_and_group`). -/
   | andGroup {Γ : Id → Option (Expr × LK)} {es : List Expr} {e' : Expr} {k : LK} (j : Nat)
       (h : LowersAt S Θ Γ (.And (.And (es.take j) :: es.drop j)) e' k) :
