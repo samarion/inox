@@ -128,11 +128,11 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} [KeepsAdmitted O P] {N : Ty → P
     simp only [storedOk, hd, Bool.and_true, decide_eq_true_eq]
     rw [← hb, erase_erase]
   | bag => exact fun hT => by have := hN.noBag hT; simp [notBag] at this
-  | map _ _ _ hk hw hd i1 i2 i3 =>
+  | @map u w kt vt xs d _ _ _ hk hw hd i1 i2 i3 =>
     intro hT
     obtain ⟨n1, n2⟩ := hN.map hT
     have hm := tcvm_of_mem fun a b h => ⟨i1 a b h n1, i2 a b h n2⟩
-    have : Asked (Ask.admitted O P (.MapType _ _) (.MapV _ _ _ _)) :=
+    have : Asked (Ask.admitted O P (.MapType u w) (.MapV kt vt xs d)) :=
       ⟨0, distinct_of_prims hO (hN.mapKey hT) P 0 (tcve_keys hm) hd⟩
     refine .map hm (i3 n2) ?_
     simp only [storedOk, hd, Bool.and_true, decide_eq_true_eq]

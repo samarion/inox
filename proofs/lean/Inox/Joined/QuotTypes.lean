@@ -571,7 +571,7 @@ omit [FunTyping] [ByResults] in
 /-- The closure of a type-checked lambda of parameters of `tcvTy` types and a result of a `typedTy`
 type, where functions are partial, has results of the type of the result on values of the erased
 types of its parameters, whether or not Inox gives the closure its type. -/
-theorem fnTyped_of_tcv {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
     (hP : Inox.Typing.PartialFns P) {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W)
     (hI : Inox.Quotient.InvDet O P W) {ts : List Ty} {u : Ty} (hts : Inox.Quotient.detBs W ts = true)
     (hf : ∀ t ∈ ts, ∀ v, HasE O P t v → Stored O P t v)
@@ -589,7 +589,7 @@ theorem fnTyped_of_tcv {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Typing
     rwa [hE1] at this
   have hrt : TCV O P u r := apply_tcv hO hw hx (Inox.Truth.fapply_sound_guarded hO hTW hr)
   have ht : O.has_type P (.Env [] []) r u = true :=
-    hTW.detC _ _ (typed_of_tcv hO hTW u (.inl hP) hu hE2 [] hrt)
+    hTW.detC _ _ (typed_of_tcv hO hTW u (.inl ⟨hP, hu⟩) hE2 [] hrt)
   have h := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
   rwa [show env_types (.Env [] []) = [] from rfl, Inox.QEquiv.resolveT_nil, hE2] at h
 
@@ -799,10 +799,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         refine ⟨erase T, by rw [erase_erase, he], ?_, fnTyped_of_tcv hO hTW hPF hD hDi
           (detBs_of fun t h => (h8'.1.1 t h).1) (fun t h _ hv => stored_flat hO hv (h8'.1.1 t h).2)
           hts hE1.1 hu hE1.2 htcv⟩
-        have hadm := admissible_of_tcv (P := R.program) hO.toSoundRest (T := erase T)
-          (by rw [erase_erase, he]; exact htcv)
-        simp only [admitted, hadm, hTW.admits _ _ (Inox.Typing.admitNeed_of_partial hPF _),
-          Bool.or_true, Bool.true_and]
+        exact admitted_of_tcv (T := erase T) (by rw [erase_erase, he]) htcv
     have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)
           (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (lamClo ps b tys vs) ∧

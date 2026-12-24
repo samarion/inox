@@ -303,9 +303,9 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   · cases csame_plain h4 (.inr (hp u tu0))
     exact h2.2.2
   · -- results of a first-order type of one class have one normal form, as the equal ones have
-    have vr := tcv_valTy (tcv_of_hasE hO.toSoundRest hN tr hfo.2)
+    have vr := tcv_valTy (tcv_of_hasE hO hN tr hfo.2)
     have vu1 := tcv_valTy (csame_val h4).1.1
-    have vu := tcv_valTy (tcv_of_hasE hO.toSoundRest hN tu0 hfo.2)
+    have vu := tcv_valTy (tcv_of_hasE hO hN tu0 hfo.2)
     obtain ⟨m4, h5⟩ := h2.2.2
     have h5 : O.value_eq Ps m4 r u0 = .Ok true := h5 m4 (Int.le_refl _)
     rw [value_eq_canonD hO.toSoundRest hfo.1 vr vu1] at h5

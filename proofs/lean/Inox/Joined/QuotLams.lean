@@ -370,7 +370,7 @@ theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
 /-- **The graph answers a function of the query that a lambda is lifted to with values of its type**,
 the code of the closure of the lambda in the environment of its arguments decoded, so alike on
 arguments that are the same values of Logos. -/
-theorem lf_graphTy (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) (hQ : L.quots.isNone = false) (hjf : L.jf = []) {C : Codes} {Cd : Vals}
     {Gs G : Graph} (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w) (hD : DataOk (dataOf r)) {c : Id} {ps : List Param}

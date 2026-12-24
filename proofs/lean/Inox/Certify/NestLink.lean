@@ -259,9 +259,9 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     rw [a3] at hus
     cases hus with | cons h _ => exact h
   obtain ⟨x, a1, a2⟩ := (up_own (Wk := fun k => (wrapsIn k).all (tauWrap L) = true)
-    (fun _ h => tauWraps_tuple h) (fun _ _ h => tauWraps_set h) (P := Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L)
+    (fun _ => trivial) (fun _ h => tauWraps_tuple h) (fun _ _ h => tauWraps_set h) (P := Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L)
       (dataOf r) (quotClasses R r L Q es)) (T := L.instTargs R) (σ := L.srt)
-    (fun _ => trivial) (fun k v' hk hg hwk h => by
+    (fun k v' hk hg hwk h => by
       obtain ⟨v, -, b1, b2⟩ := flat_up hO hTW hty H hW hk hg hwk h
       exact ⟨v, b1, b2⟩)
     (fun vs h => by cases h with | tuple h => exact h) (fun B xs h => by cases h with | set h => exact h) hUp

@@ -115,6 +115,7 @@ theorem upPairs_nil : UpPairs O Ps P S C Cd CT id [] :=
 theorem sort_unique (hO : O.Sound) (hTP : O.TypingWF P) {v : Value} {s s' : Id} {E E' : Env}
     (h : O.has_type P E v (.ADTType s []) = true) (h' : O.has_type P E' v (.ADTType s' []) = true) :
     (∃ c t xs, v = .ADTV c t xs) ∧ s = s' := by
+  have hA := hTP.toAnswered
   rw [(hTP.so hO).has_type _ _ _ _ (by twf)] at h h'
   cases v <;> simp only [Bool.false_eq_true] at h h'
   cases P with

@@ -39,7 +39,7 @@ omit [FunTyping] in
 /-- **The query finds the codes of two function values of a kind of `fnXq` equal exactly where the input finds
 these values extensionally equal.** -/
 theorem fnXq_ext (off : ¬ByResults.on) {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) {L : Link} {Pq : Program} {C : Codes}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link} {Pq : Program} {C : Codes}
     (hC : C.flat = codesT O R.program (linkCd O R.program)) {Cd : Vals}
     (hCd : ∀ g w, Cd g w → CodeTy O R L g w) :
     QuotExt O R.program Pq (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) (fnXq R L) := by
@@ -51,20 +51,20 @@ theorem fnXq_ext (off : ¬ByResults.on) {O : Oracle} (hO : O.Sound) (hEC : O.Ext
   have hE : IsExt R.program := by simp [IsExt, InputRead.program, hx]
   have key : ∀ {u u'}, Has (L.sig R).kinds Cd (.code g) u →
       VK (L.sig R).cmap C (.code g) u u' (linkCT O (linkCd O R.program) R L) →
-      RelK O R.program (kindTy R L) (.code g) u u' := by
+      RelK O R.program (kindTy R L) (L.qVal R) (.code g) u u' := by
     intro u u' hu hvk
     obtain ⟨ps, b, env, j, B, rfl, rfl, hj, hB⟩ := vk_code_clo hvk
     have hu : Cd g (.ClosureV ps b env) := by cases hu with | code h => exact h
     obtain ⟨T, hT, hF, -⟩ := hCd _ _ hu
     have hT' : kindTy R L (.code g) = T := by simp only [kindTy, hT, Option.getD_some]
-    refine relK_of_vk hO hTW hext hq (fun on => (off on).elim) harr ⟨by rw [hT']; exact hF.2, fun on => (off on).elim⟩ ?_
+    refine relK_of_vk hO hTW (extIn_of_extTy hext) (fun on => (off on).elim) harr ⟨by rw [hT']; exact hF.2, fun on => (off on).elim⟩ ?_
     rw [← hC]
     exact vk_code_of hj hB
   have h1 := key hv hv'
   have h2 := key hw hw'
   obtain ⟨-, i, rfl⟩ := relK_code_closure h1
   obtain ⟨-, j, rfl⟩ := relK_code_closure h2
-  have h := relK_code_eq hO hTW hEC hE h1 h2
+  have h := relK_code_eq hO hTW hEC hE (extT_of_extTy hO hTW (fun on => (off on).elim) hext) h1 h2 (qVal_none hq)
   have he : O.value_eq Pq m (.IntV i) (.IntV j) = .Ok (decide (i = j)) := by rw [hO.value_eq]; simp
   rw [he]
   congr 1

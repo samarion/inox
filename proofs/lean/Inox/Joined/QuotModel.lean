@@ -83,8 +83,8 @@ theorem tcv_clash {O : Oracle} {P : Program} {ts : List Ty} {u : Ty} {ps : List 
     (h : TCV O P (.FunctionType ts u) (.ClosureV ps b e)) : lamsClash ts ps = false := by
   cases h with
   | base hb => simp [baseV] at hb
-  | clo GT hGT σ Γ hb hbd hval hag =>
-    clear hb hbd hval hag hGT
+  | clo GT hGT σ Γ hb hbd hval hag hdecl =>
+    clear hb hbd hval hag hdecl hGT
     induction ps with
     | nil => rfl
     | cons p ps ih =>
