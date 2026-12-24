@@ -6,6 +6,7 @@ public import Inox.BagInput.ExactLams
 public import Inox.BagInput.VarFns
 public import Inox.Joined.KeepsOf
 public import Inox.Joined.ProgLamsCheck
+public import Inox.Joined.TyClosedCheck
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -118,6 +119,40 @@ theorem varKeeps_of_plain {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t => HasTyOk (pSs Re.program) t = true) :=
   have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl
   ⟨keeps_of_admitted (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne) hF, hP⟩
+
+end
+
+/-! ## Types closed under the unfolding of the semantics
+
+The same, with `plain` any predicate closed under the unfolding of the semantics (`TyClosed`),
+such as `tyOkB`, which allows datatypes with an equality of their own, as the bags of the encoder. -/
+
+section
+variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}
+variable (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects) (hne : R0.program ≠ Re.program)
+include hO hTA hR hne
+
+/-- `keeps_varOracle_in` for a predicate closed under the unfolding of the semantics. -/
+theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop} (hTW : O.TypingWF R0.program)
+    (hLL : LamsListed O R0.program S) (hG : GenericWith R0.program S)
+    (hcl : closedTC R0.program = true) (hQ : TyClosed R0.program Q) :
+    Keeps (varOracle O C R0 Re Ls) R0.program Q :=
+  have hV := varOracle_sound (C := C) (Ls := Ls) hO hTA hR hne
+  have hTW' := varOracle_typingWF_in (C := C) (Ls := Ls) hO hTA hR hne hTW
+  have := keepsAdmitted_lamsListed hV hTW'
+    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl
+  keeps_of_admitted_cl hV hTW'.toAnswered hQ
+
+/-- `keepsAdmitted_varOracle` gives `Keeps` for a predicate closed under the unfolding of the
+semantics. -/
+theorem keeps_varOracle_cl {S : USig} {Q : Ty → Prop} (hx : exactFns C = [])
+    (hTW : O.TypingWF Re.program)
+    (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
+    (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S)
+    (hcl : closedTC Re.program = true) (hQ : TyClosed Re.program Q) :
+    Keeps (varOracle O C R0 Re Ls) Re.program Q :=
+  have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl
+  keeps_of_admitted_cl (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne) hQ
 
 end
 

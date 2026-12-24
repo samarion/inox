@@ -24,6 +24,26 @@ open Inox.Semantics
 
 variable {O : Oracle} {P : Program}
 
+/-- Applying a function that the semantics admits to arguments that it admits comes to a value
+that it admits, whatever the answers. -/
+theorem admitted_apply [KeepsAdmitted O P] (hO : O.Sound) :
+    ∀ ts u f vs, admissible O P (O.lambdas P) (.FunctionType ts u) f = true →
+      admissible O P (O.lambdas P) (.TupleType ts) (.TupleV vs) = true → ∀ qa n r,
+        apply_with O qa P true n f vs = .Ok r → admissible O P (O.lambdas P) u r = true := by
+  have hD : DistinctEv O P := KeepsAdmitted.distinct
+  have hAd : AskChecked (.admitted O P) O P := KeepsAdmitted.checked
+  have hE : AskEv (.admitted O P) := KeepsAdmitted.ev
+  have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔ TCV O P (erase T) v :=
+    fun {_ _} => admissible_iff_tcad hD hO.toSoundRest hAd hE
+  intro ts u f vs hf hv qa n r hr
+  have hf' := hI.1 hf
+  have hv' := hI.1 hv
+  simp only [erase] at hf' hv'
+  obtain ⟨xs, he, hx⟩ := tcv_tuple hv'
+  cases he
+  have := collsOk_admitted (P := P) hO (Oracle.soundRest_withAnswers hO.toSoundRest qa)
+  exact hI.2 (apply_with_tcv hO qa hf' hx hr)
+
 /-- Evaluation keeps the values that the semantics admits, of the types that `has_type` checks as
 `TCV` does. -/
 theorem keeps_of_admitted [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Answered)
@@ -33,15 +53,7 @@ theorem keeps_of_admitted [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Answered)
   have hE : AskEv (.admitted O P) := KeepsAdmitted.ev
   have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔ TCV O P (erase T) v :=
     fun {_ _} => admissible_iff_tcad hD hO.toSoundRest hAd hE
-  refine ⟨fun t _ hp vars v h => hI.2 (tcv_of_has_type_nil hO hTW hF hp h), ?_⟩
-  intro ts u f vs hf hv qa n r hr
-  have hf' := hI.1 hf
-  have hv' := hI.1 hv
-  simp only [erase] at hf' hv'
-  obtain ⟨xs, he, hx⟩ := tcv_tuple hv'
-  cases he
-  have := collsOk_admitted (P := P) hO (Oracle.soundRest_withAnswers hO.toSoundRest qa)
-  exact hI.2 (apply_with_tcv hO qa hf' hx hr)
+  exact ⟨fun t _ hp vars v h => hI.2 (tcv_of_has_type_nil hO hTW hF hp h), admitted_apply hO⟩
 
 /-- `KeepsAdmitted` of a sound oracle that admits every closure and lists the lambdas of the
 program, for a program whose bodies type check generically and whose type check is closed. -/
