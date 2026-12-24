@@ -384,14 +384,16 @@ def ctorKeysOk (S : CSig) (cs : List Constructor) (ss : List ADTSort) (g : Nat �
       | _ => false
   | _ => true
 
-/-- Whether the constructors of the signature `S` of the sorts of `A` have fields of the kinds of those of
-the program (`KeysTyped.ctors` and `KeysTyped.pctors`): those of `ctors` where the type parameters of their
-sorts are of the kind `S.paramKind`, and those of `pctors` where they are of the kinds of their positions.
-The sorts with fields of functions, which have no `KTyF`, are left out with `A`, such as `foOf S`. -/
+/-- Whether the constructors of the signature `S` whose fields have no functions, given the sorts `A` that
+have none, have fields of the kinds of those of the program (`KeysTyped.ctors` and `KeysTyped.pctors`):
+those of `ctors` where the type parameters of their sorts are of the kind `S.paramKind`, and those of
+`pctors` where they are of the kinds of their positions. The constructors with fields of functions, which
+have no `KTyF`, are left out, and so are those with fields of sorts outside of `A`, such as `foOf S`. -/
 def ctorKeysCheck (S : CSig) (cs : List Constructor) (ss : List ADTSort) (A : Id → Bool) : Bool :=
   noParam S.paramKind &&
-    S.ctors.all (fun (c, s, fs) => !A s || ctorKeysOk S cs ss (fun _ => S.paramKind) c s fs) &&
-    S.pctors.all (fun (c, s, fs) => !A s || ctorKeysOk S cs ss .param c s fs)
+    S.ctors.all (fun (c, s, fs) => !foKinds A (fs.map Prod.snd) ||
+      ctorKeysOk S cs ss (fun _ => S.paramKind) c s fs) &&
+    S.pctors.all (fun (c, s, fs) => !foKinds A (fs.map Prod.snd) || ctorKeysOk S cs ss .param c s fs)
 
 /-- What `ctorKeysOk` gives, at type arguments `ts` whose types the kinds `g j` substituted by `θ`
 are of. -/
@@ -428,9 +430,10 @@ variable {S : CSig} {cs : List Constructor} {ss : List ADTSort} {A : Id → Bool
   {TF : Nat → Ty} (hTF : ∀ i, erase (TF i) = TF i)
 include hc hTF
 
-/-- The constructors of `S.ctors` of the sorts of `A` have fields of the kinds of those of the program
-(`KeysTyped.ctors`). -/
-theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) → A s = true →
+/-- The constructors of `S.ctors` without functions in their fields, given the sorts `A` that have none,
+have fields of the kinds of those of the program (`KeysTyped.ctors`). -/
+theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) →
+    foKinds A (fs.map Prod.snd) = true →
     ∀ (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length →
     KTysF S.arity S.sig.paramKind TF (List.replicate ts.length S.sig.paramKind) ts →
@@ -449,9 +452,10 @@ theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) → A s =
   simp only [List.map_map, Function.comp_def] at this
   exact this
 
-/-- The constructors of `S.pctors` of the sorts of `A` have fields of the kinds of those of the program
-(`KeysTyped.pctors`). -/
-theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) → A s = true →
+/-- The constructors of `S.pctors` without functions in their fields, given the sorts `A` that have none,
+have fields of the kinds of those of the program (`KeysTyped.pctors`). -/
+theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) →
+    foKinds A (fs.map Prod.snd) = true →
     ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length → foKs ks = true →
     KTysF S.arity S.sig.paramKind TF (ks.take ts.length) ts →
