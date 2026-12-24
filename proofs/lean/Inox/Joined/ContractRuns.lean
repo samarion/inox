@@ -216,6 +216,7 @@ theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) [KeepsAdmitted O
   · exact LK.eqB_eq _ _ h2 ▸ hw
   · exact relK_sound hA _ h2 hh hw
 
+omit [ByResults] in
 /-- The contracts of the functions of the input hold where the closures of their bodies are of the
 types of the functions, whose parameters are distinct (the statement of `InputRead.ContractsHold` before it was weakened to what
 its uses need). -/
