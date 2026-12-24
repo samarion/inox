@@ -79,7 +79,7 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
   obtain ⟨m, hm⟩ := lowers_stuck (S := S.vals) (CT := CT)
     (A := noAsm) hO (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := hC.invFn, noEq := hC.noEq,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
       noInv := fun _ c tps c' hc hi =>
@@ -88,7 +88,7 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
       ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
-      good := hSrc.good, own := hSrc.own, abs := hSrc.abs, read := hSrc.read }
+      good := hSrc.good, pre := hSrc.pre, own := hSrc.own, abs := hSrc.abs, read := hSrc.read }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩

@@ -230,6 +230,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code
     {vars : List (Id × Ty)} {qs : List Expr} (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : KindTys Ps S.kinds E D σ)
     (hE : ∀ s, E s = true → S.clSorts s = true)
+    (hEi : ∀ c f tps s ks, S.invFn c = some f → S.kinds c tps = some (s, ks) → E s = false)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env)
     (hS : SortsCmp C Ps) (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
     (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs)
@@ -244,7 +245,9 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds E⟩ CT :=
   source_of_assumption hO hC hE hQ (repKinds_typed hT hO hQ hK (fun _ => .rfl) hS hcmp hA.laws)
-    hcl (constructsOk_typed hQ hK (fun _ => .rfl) hcon) hA hsig
+    hcl (constructsOk_typed hQ hK (fun _ => .rfl) hcon)
+    (fun hf hk _ _ _ _ _ _ he hk' hE' => by
+      cases he; rw [hk] at hk'; cases hk'; rw [hEi _ _ _ _ _ hf hk] at hE'; cases hE') hA hsig
 
 end
 

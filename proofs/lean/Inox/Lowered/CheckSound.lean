@@ -523,17 +523,25 @@ theorem adtInvLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
     rcases h with h | h
     · split at h
       · next s0 ks hk =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at h
         obtain ⟨⟨⟨hs, ha⟩, hlk⟩, hJ⟩ := h
         obtain ⟨hcl, hk⟩ := kindsAt_spec hk
-        obtain ⟨p, fields, B, I, hiv, hI, hJ⟩ := invLetChk_spec hJ
-        exact .weaken (.adtInvLet hc hiv hn hlen hlk hf hI (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
-          (.inr ⟨s0, rfl, hk, hcl⟩)) hs
+        rcases hJ with hJ | hJ
+        · obtain ⟨p, fields, B, I, hiv, hI, hJ⟩ := invLetChk_spec hJ
+          exact .weaken (.adtInvLet hc hiv hn hlen hlk hf hI (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
+            (.inr ⟨s0, rfl, hk, hcl⟩)) hs
+        · obtain ⟨g, hg, hJ⟩ := invCallChk_spec hJ
+          exact .weaken (.adtInvCall hc hg hn hlen hlk hf (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
+            (.inr ⟨s0, rfl, hk, hcl⟩)) hs
       · cases h
     · obtain ⟨⟨⟨hs, ha⟩, hlk⟩, hJ⟩ := h
-      obtain ⟨p, fields, B, I, hiv, hI, hJ⟩ := invLetChk_spec hJ
-      exact .weaken (.adtInvLet hc hiv hn hlen (by simpa using hlk) hf hI (hchk _ _ _ _ hJ)
-        (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
+      rcases hJ with hJ | hJ
+      · obtain ⟨p, fields, B, I, hiv, hI, hJ⟩ := invLetChk_spec hJ
+        exact .weaken (.adtInvLet hc hiv hn hlen (by simpa using hlk) hf hI (hchk _ _ _ _ hJ)
+          (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
+      · obtain ⟨g, hg, hJ⟩ := invCallChk_spec hJ
+        exact .weaken (.adtInvCall hc hg hn hlen (by simpa using hlk) hf (hchk _ _ _ _ hJ)
+          (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
   · cases h
 
 theorem unintRefLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {n : Nat}
