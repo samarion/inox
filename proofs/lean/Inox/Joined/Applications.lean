@@ -159,7 +159,7 @@ theorem codesIn_all : ∀ k : LK, Inox.Lowered.Own.codesIn (fun _ => true) (fun 
   | .mmap _ _ k w => by simp only [Inox.Lowered.Own.codesIn, codesIn_all k, codesIn_all w, Bool.and_self]
   | .tuple ks | .tupd _ ks => by simp only [Inox.Lowered.Own.codesIn, codesIns_all ks]
   | .code _ | .fn _ _ | .data _ | .any | .prim | .int | .bool | .real | .str | .char | .unit | .rm
-  | .bv _ _ | .sbv _ | .fp _ _ | .wrap _ => by simp only [Inox.Lowered.Own.codesIn]
+  | .bv _ _ | .sbv _ | .fp _ _ | .wrap _ | .truth => by simp only [Inox.Lowered.Own.codesIn]
 where
   /-- `codesIn_all` of each kind. -/
   codesIns_all : ∀ ks : List LK,
@@ -5447,6 +5447,7 @@ theorem has_cd_mono
   | wrap i => exact .wrap i
   | tupd _ ih => exact .tupd ih
   | bool b => exact .bool b
+  | truth p env => exact .truth p env
   | mset _ hA hn ih => exact .mset (fun x hx => ih x hx) hA hn
   | mmap _ _ _ hA hB hn ih1 ih2 ih3 =>
     exact .mmap (fun a b hab => ih1 a b hab) (fun a b hab => ih2 a b hab) ih3 hA hB hn
