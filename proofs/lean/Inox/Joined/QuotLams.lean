@@ -157,11 +157,9 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
         · rw [hgN] at hg'; cases hg'
       obtain ⟨rfl, -⟩ := laTy_argN hgN hT
       refine ⟨_, hT, ?_⟩
-      have hk := lamKind_plain (L := L) (R := R) (c := c) hgN
-      rw [hk] at hH hV
-      rw [vk_plain_eq hpl hV]
-      rw [dec_plain (O := O) (cd := linkCd O R.program) hgN hpl (hk ▸ hH)]
-      obtain ⟨hb, hpr, -, -⟩ := has_plain hpl hH
+      rw [dec_plain (O := O) (cd := linkCd O R.program) hgN hpl hH hV]
+      rw [lamKind_plain hgN] at hH
+      obtain ⟨hb, hpr, -, -⟩ := has_plain hpl (has_tdK.mp hH)
       have hc : CVal O R.program (erase (L.ltTy c p.1)) w := by
         rw [capPlain_erase hpl]
         exact val_fo (foTy_plain hpl) (hb _ _)

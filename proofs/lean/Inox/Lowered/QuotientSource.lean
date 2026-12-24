@@ -68,9 +68,9 @@ noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK
   | [.ADTV d _ [x']] => if K c tps = some d then someOf (AbsTo K Cd C CT N c tps s k x') else .Stuck
   | _ => .Stuck
 
-/-- The scalar kinds whose equality is kept. -/
+/-- The kinds without components whose lowering is tight: scalars whose equality is kept, and codes. -/
 def scalarK : LK → Bool
-  | .int | .bool | .real | .str | .bv _ _ | .char | .sbv _ | .wrap _ => true
+  | .int | .bool | .real | .str | .bv _ _ | .char | .sbv _ | .wrap _ | .code _ => true
   | _ => false
 
 mutual

@@ -35,13 +35,44 @@ namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
 
+/-- Where a function reads a quotient: in the argument at the position `pos`, or in the field of it that the
+constructors and the positions of `path` lead to. -/
+structure ReadPos where
+  pos : Nat
+  path : List (Id × Nat) := []
+
 /-- A function `f` of the query that the graph answers, with its body, where the variables `zs` stand for
-the representations of the arguments at the positions `reads`, each of a quotient. -/
+the representations of the values at `reads`, each of a quotient. -/
 structure BuiltSig where
   f : Id
   zs : List (Id × Ty)
-  reads : List (Nat × ClassSig)
+  reads : List (ReadPos × ClassSig)
   body : Expr
+
+/-- The value `w` is the field of `v` that the constructors and the positions `p` lead to. -/
+def AtPath : List (Id × Nat) → Value → Value → Prop
+  | [], v, w => v = w
+  | (c, j) :: p, v, w => ∃ vs u, v = .ADTV c [] vs ∧ vs[j]? = some u ∧ AtPath p u w
+
+/-- The type of the field at `p` of a value of the type `T`. -/
+def pathTy (D : List Data) : List (Id × Nat) → Ty → Option Ty
+  | [], T => some T
+  | (c, j) :: p, T => match findCtor D c with
+    | some (d, _, fs) => if tyBeq T (.ADTType d.name []) then
+        match fs[j]? with
+        | some f => pathTy D p f.2
+        | none => none
+      else none
+    | none => none
+
+/-- The field at `p` of the term `t`, with the tests of the constructors that it is under. -/
+def pathTerm (D : List Data) : List (Id × Nat) → SmtTerm → List SmtTerm × SmtTerm
+  | [], t => ([], t)
+  | (c, j) :: p, t => match findCtor D c with
+    | some (d, i, _) =>
+      let q := pathTerm D p (selR (.Apply (.DtSel (nm d.name) d.decl i j) t))
+      (testerR (nm d.name) d.decl i t :: q.1, q.2)
+    | none => ([], t)
 
 /-- Where the function of `b` has a value, its body has it too, with any representations of the classes
 of the arguments for the variables of its reads. -/
@@ -49,7 +80,7 @@ def BuiltOk [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : L
     (b : BuiltSig) : Prop :=
   ∀ s ∈ S, s.name = b.f → ∀ vs n v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] [] vs = .Ok v →
-    ∀ ms, List.Forall₂ (fun (rd : Nat × ClassSig) m => ∃ a, vs[rd.1]? = some a ∧
+    ∀ ms, List.Forall₂ (fun (rd : ReadPos × ClassSig) m => ∃ a0 a, vs[rd.1.pos]? = some a0 ∧ AtPath rd.1.path a0 a ∧
       HasV D a (.ADTType rd.2.d []) ∧ HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
       ClassOf G O P D rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms →
     ∀ bs, bind_all ((b.zs ++ s.params).map Prod.fst) (ms ++ vs) = .Ok bs →
@@ -70,6 +101,13 @@ def choices {α : Type} : List (List α) → List (List α)
 /-- The conclusion `c` under the hypotheses `hs`. -/
 def impsOf (hs : List SmtTerm) (c : SmtTerm) : SmtTerm := hs.foldr .imp c
 
+/-- The hypotheses that what the function of `b` reads of the arguments `args` are the classes `its`. -/
+def readHyps (D : List Data) (reads : List (ReadPos × ClassSig)) (args : List SmtTerm)
+    (its : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  (reads.zip its).flatMap fun (rd, it) => match args[rd.1.pos]? with
+    | some a => let q := pathTerm D rd.1.path a; q.1 ++ [.eq q.2 it.1]
+    | none => []
+
 /-- The equation of the call `c` under the guard `g`, for the function of `b` with the signature `s`,
 where the arguments that its body reads are the classes `its`. -/
 def builtClause (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) (g c : SmtTerm)
@@ -77,7 +115,7 @@ def builtClause (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) (g c : S
   let args := smtArgs c
   let ps := b.zs ++ s.params
   let us := its.map Prod.snd ++ args
-  let hs := g :: (b.reads.zip its).filterMap fun (rd, it) => (args[rd.1]?).map fun a => .eq a it.1
+  let hs := g :: readHyps D b.reads args its
   let e := SmtTerm.eq c (substSmt (bindParams (ptys D ps) us) (tr D S ps b.body))
   if paramsB (ptys D ps) us && (e :: hs).all fun t => decide (__smtx_typeof t = .Bool) then
     some (impsOf hs e)
@@ -91,7 +129,7 @@ def builtShape (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) : Bool :=
     b.reads.length == b.zs.length &&
     (b.reads.zip b.zs).all fun (rd, z) => match classShape D S rd.2 with
       | some k => tyBeq k.T z.2 &&
-        (s.params[rd.1]?).any fun p => tyBeq p.2 (.ADTType rd.2.d [])
+        (s.params[rd.1.pos]?).any fun p => (pathTy D rd.1.path p.2).any (tyBeq · (.ADTType rd.2.d []))
       | none => false
 
 /-- The equations of the calls of `J` of the functions `Bs`, with the classes of the terms `ts` and of
@@ -216,6 +254,79 @@ theorem itemsOf_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {q : C
   · next k hk =>
     exact (List.mem_append.mp h).elim (classItems_ok hty hk hq hw hC it) (varItems_ok hk hq hvars hV it)
 
+/-- A selection of a constructor of a datatype, applied to as many fields as it has. -/
+theorem eval_sel {d : Data} {i j : Nat} {Fs : List SmtType} {us : List Value} {w : Value}
+    (hF : ctorFields (__smtx_dt_resolve (__smtx_dd_lookup (nm d.name) d.decl) d.decl) i = some Fs)
+    (hl : us.length = Fs.length) (hw : us[j]? = some w) {M : SmtModel} {a : SmtTerm}
+    (ha : __smtx_model_eval M a = applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D))) :
+    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
+  simp only [__smtx_model_eval, ha, __smtx_model_eval_dt_sel, head_applyVs, __smtx_apply_head_value,
+    native_veq, native_ite, decide_true, ↓reduceIte]
+  rw [dt_num_sels d.decl, hF]
+  simp only [Option.map_some, Option.getD_some, ← hl]
+  have := arg_nth_applyVs (.DtCons (nm d.name) d.decl i) (us.map (trV D)) j (trV D w) (by simp [hw])
+  simpa using this
+
+/-- A field of a construction, and the test of its constructor. -/
+theorem eval_field (hD : DataOk D) {c : Id} {us : List Value} {d : Data} {i j : Nat}
+    {fs : List (Id × Ty)} {w : Value} (hc : findCtor D c = some (d, i, fs)) (hl : us.length = fs.length)
+    (hw : us[j]? = some w) {M : SmtModel} {a : SmtTerm}
+    (ha : __smtx_model_eval M a = trV D (.ADTV c [] us)) :
+    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl i j) a) = trV D w := by
+  obtain ⟨hd, hi⟩ := findCtor_spec hc
+  refine eval_sel (us := us) (Fs := _) (by rw [ctorFields_data hD hd, hi]; rfl) (by simpa using hl) hw ?_
+  rw [ha]; simp only [trV, hc, trVs_eq]
+
+/-- The value of the field at a path of a term whose tests hold. -/
+theorem pathTerm_ok (hD : DataOk D) (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) :
+    ∀ {p : List (Id × Nat)} {T U : Ty} {t : SmtTerm} {v : Value}, pathTy D p T = some U → HasV D v T →
+      __smtx_model_eval M t = trV D v →
+      (∀ g ∈ (pathTerm D p t).1, __smtx_model_eval M g = .Boolean true) →
+      ∃ w, AtPath p v w ∧ HasV D w U ∧ __smtx_model_eval M (pathTerm D p t).2 = trV D w
+  | [], _, _, _, v, h, hv, ht, _ => by cases h; exact ⟨v, rfl, hv, ht⟩
+  | (c, j) :: p, T, U, t, v, h, hv, ht, hg => by
+    unfold pathTy at h
+    split at h
+    swap
+    · cases h
+    next d i fs hc =>
+    split at h
+    swap
+    · cases h
+    next hT =>
+    split at h
+    swap
+    · cases h
+    next f hf =>
+    cases tyBeq_eq _ _ hT
+    simp only [pathTerm, hc] at hg ⊢
+    have h1 := hg _ (.head _)
+    rw [eval_testerR hty hw] at h1
+    cases v with
+    | ADTV c' tps vs =>
+      obtain ⟨c1, vs1, d1, i1, fs1, e, hc1, hn1, hvs⟩ := hasV_data hv
+      cases e
+      obtain ⟨hdm, hi⟩ := findCtor_spec hc
+      obtain ⟨hdm1, hi1⟩ := findCtor_spec hc1
+      obtain rfl : d1 = d := data_eq_of_name hD.nodup hdm1 hdm (hn1.trans (by simp))
+      have hij : i1 = i := by
+        simp only [__smtx_model_eval, ht, trV, hc1, trVs_eq, __smtx_model_eval_dt_tester, head_applyVs,
+          __smtx_apply_head_value, native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at h1
+        cases h1; rfl
+      subst hij
+      cases hi.symm.trans hi1
+      have hl := hvs.length_eq
+      obtain ⟨w, hj, hw1⟩ : ∃ w, vs[j]? = some w ∧ HasV D w f.2 := by
+        have hj := (List.getElem?_eq_some_iff.mp hf).1
+        have hj' : j < vs.length := by rw [hl]; simpa using hj
+        refine ⟨_, List.getElem?_eq_getElem hj', ?_⟩
+        have := (List.forall₂_iff_get.mp hvs).2 j hj' (by simpa using hj)
+        simpa [(List.getElem?_eq_some_iff.mp hf).2] using this
+      have hs := (eval_selR hty hw _).trans (eval_field hD hc (by simpa using hl) hj ht)
+      obtain ⟨u, a1, a2, a3⟩ := pathTerm_ok hD hty hw h hw1 hs fun g hg' => hg g (.tail _ hg')
+      exact ⟨u, ⟨vs, w, rfl, hj, a1⟩, a2, a3⟩
+    | _ => simp [HasV] at hv
+
 /-- Where a call of `J` has a value, and the arguments that the body of its function reads are the classes
 `its`, the body has the value of the call. -/
 theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s)
@@ -224,7 +335,7 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
     (hc : smtHead c = ClassShape.head D s) (hgv : Called G O P D S M c) {its : List (SmtTerm × SmtTerm)}
     (hits : List.Forall₂ (fun rd it => ItemOk G O P D rd.2 M it) b.reads its)
     (hpar : paramsB (ptys D (b.zs ++ s.params)) (its.map Prod.snd ++ smtArgs c) = true)
-    (hh : ∀ h ∈ (b.reads.zip its).filterMap fun (rd, it) => ((smtArgs c)[rd.1]?).map fun a => .eq a it.1,
+    (hh : ∀ h ∈ readHyps D b.reads (smtArgs c) its,
       __smtx_model_eval M h = .Boolean true) :
     ∃ N bs m w k, Through D S (b.zs ++ s.params)
         (substSmt (bindParams (ptys D (b.zs ++ s.params)) (its.map Prod.snd ++ smtArgs c))) M N ∧
@@ -248,7 +359,7 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
   -- the arguments that the body reads are the classes of the items
   have hread : ∃ ms, its.map (fun it => __smtx_model_eval M it.2) = ms.map (trV D) ∧
       List.Forall₂ (HasV D) ms (b.zs.map Prod.snd) ∧
-      List.Forall₂ (fun (rd : Nat × ClassSig) m => ∃ a, vs[rd.1]? = some a ∧
+      List.Forall₂ (fun (rd : ReadPos × ClassSig) m => ∃ a0 a, vs[rd.1.pos]? = some a0 ∧ AtPath rd.1.path a0 a ∧
         HasV D a (.ADTType rd.2.d []) ∧ HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
         ClassOf G O P D rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms := by
     clear hs hinf hnb hfr hpar
@@ -264,10 +375,8 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
       | nil => simp at hlen
       | cons z zs =>
       obtain ⟨ms, h1, h2, h3⟩ := ih (fun h hm => hh h (by
-          simp only [List.zip_cons_cons, List.filterMap_cons]
-          split
-          · exact hm
-          · exact List.mem_cons_of_mem _ hm)) zs (by simpa using hlen)
+          simp only [readHyps, List.zip_cons_cons, List.flatMap_cons]
+          exact List.mem_append_right _ hm)) zs (by simpa using hlen)
         (fun p hp => hrds p (.tail _ hp))
       have hz := hrds (rd, z) (.head _)
       simp only at hz
@@ -278,7 +387,8 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
       simp only [Bool.and_eq_true, Option.any_eq_true] at hz
       obtain ⟨hT, p, hp, hpT⟩ := hz
       have hT := tyBeq_eq _ _ hT
-      have hpT := tyBeq_eq _ _ hpT
+      obtain ⟨U, hU, hpT⟩ := hpT
+      cases tyBeq_eq _ _ hpT
       obtain ⟨fx, hf, -⟩ := classShape_spec hk
       obtain ⟨x, w, hx, ⟨n1, w1, hc1, hw1, hcl⟩, -, -, he1, he2⟩ := hit
       -- the argument that is read
@@ -286,21 +396,25 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
       have hl := hvs.length_eq
       rw [List.length_map] at hl
       have hul : us.length = vs.length := by simpa using congrArg List.length hus
-      have hi' : rd.1 < vs.length := hl ▸ hi
-      have hiu : rd.1 < us.length := hul ▸ hi'
-      have hvT : HasV D vs[rd.1] (.ADTType rd.2.d []) := by
-        have := (List.forall₂_iff_get.mp hvs).2 rd.1 hi' (by simpa using hi)
-        simpa [hp, hpT] using this
-      have hev : __smtx_model_eval M us[rd.1] = trV D vs[rd.1] := by
-        have := congrArg (·[rd.1]?) hus
+      have hi' : rd.1.pos < vs.length := hl ▸ hi
+      have hiu : rd.1.pos < us.length := hul ▸ hi'
+      have hvT : HasV D vs[rd.1.pos] p.2 := by
+        have := (List.forall₂_iff_get.mp hvs).2 rd.1.pos hi' (by simpa using hi)
+        simpa [hp] using this
+      have hev : __smtx_model_eval M us[rd.1.pos] = trV D vs[rd.1.pos] := by
+        have := congrArg (·[rd.1.pos]?) hus
         simpa [List.getElem?_eq_getElem hiu, List.getElem?_eq_getElem hi'] using this
-      have heq := hh (.eq us[rd.1] it.1) (by
-        simp only [List.zip_cons_cons, List.filterMap_cons, List.getElem?_eq_getElem hiu, Option.map_some]
-        exact .head _)
-      simp only [__smtx_model_eval, hev, he1, eval_eq_trV', SmtValue.Boolean.injEq,
+      have hmem : ∀ h ∈ (pathTerm D rd.1.path us[rd.1.pos]).1 ++ [.eq (pathTerm D rd.1.path us[rd.1.pos]).2 it.1],
+          __smtx_model_eval M h = .Boolean true := fun h hm => hh h (by
+        simp only [readHyps, List.zip_cons_cons, List.flatMap_cons, List.getElem?_eq_getElem hiu]
+        exact List.mem_append_left _ hm)
+      obtain ⟨a, ha1, ha2, ha3⟩ := pathTerm_ok (dataOk_of_check hD) hty hw hU hvT hev fun g hg =>
+        hmem g (List.mem_append_left _ hg)
+      have heq := hmem _ (List.mem_append_right _ (.head _))
+      simp only [__smtx_model_eval, ha3, he1, eval_eq_trV', SmtValue.Boolean.injEq,
         decide_eq_true_eq] at heq
       exact ⟨x :: ms, by simp [he2, h1], .cons (hT ▸ hasV_field hf hx) h2,
-        .cons ⟨_, List.getElem?_eq_getElem hi', hvT, hx, n1, w1, hc1, hw1, hcl.trans heq.symm⟩ h3⟩
+        .cons ⟨_, a, List.getElem?_eq_getElem hi', ha1, ha2, hx, n1, w1, hc1, hw1, hcl.trans heq.symm⟩ h3⟩
   obtain ⟨ms, hms, hmT, hrd⟩ := hread
   have hall : List.Forall₂ (HasV D) (ms ++ vs) ((b.zs ++ s'.params).map Prod.snd) := by
     rw [List.map_append]

@@ -56,6 +56,20 @@ On the interpretations and the values:
 
 The checker checks none of these.
 
+The class dispatchers whose results hold function values (`resCodeOk`) need the results of the
+applications of the function values whose applications the solver answers to hold closures of lambdas
+that the query may name by codes only. `InputRead.Answers` asks of these function values that the
+closures they hold at any depth are coded (`DeepBy`), and `deepBy_apply`
+([`CodedClosed.lean`](../Inox/Joined/CodedClosed.lean)) proves the rest from evaluation's invariant
+([`LamsBy.lean`](../Inox/Joined/LamsBy.lean)). For this, unless the input has variables of functions,
+the checker refuses such an input where a lambda is not one that the query may name by a code
+(`InputRead.codedClosedB`), in the body of a function of the input (reached or not), of a coded lambda,
+or of a divisor of one (`InputRead.codedDivs`). That includes a lambda that is applied where it is
+written, and one more than 1000 deep. It also refuses such an input with uninterpreted functions, whose
+interpretations may make closures of any lambda; `InputRead.unintsFoB` and `interp_deepBy` are there to
+allow those whose results are of first-order types, once evaluation's invariant takes the types of
+interpretations into account.
+
 The other forms of the theorem differ in these hypotheses:
 
 | Theorem | Hypotheses on Logos and the oracle | What differs |
