@@ -384,7 +384,7 @@ theorem lamsAt_body {P : Program} (hO : O.Sound) [KeepsAdmitted O P]
   exact lamsAt_apply (tys := []) hGT hb hB.trim (ctxV_trim hV _) tyAgree_nil
     (((KeepsAdmitted.lamsOk_sub hO hGT hp).root (Γ0 := []) (vs0 := vs) (.inr tysOk_nil)).at .lam hb
       tyAgree_nil hB.trim (ctxV_trim hV _)
-      (rooted_self.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)).2
+      (rooted_self.at fun x hx => Inox.Canon.lookup_sort_trim hx vs))
 
 /-- The body of the lambda of the parameters `ps` and the body `b` always has a value (`valuedIn`) where the
 parameters are of the types `Ts`, the function variables of `F` have values at every argument, and so do the

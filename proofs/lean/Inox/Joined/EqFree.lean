@@ -33,7 +33,7 @@ mutual
 /-- Whether the value holds no closure, no proposition, and no data of a sort with an equality of its own. -/
 def eqFree (P : Program) : Value → Bool
   | .TupleV xs | .SetV _ xs => eqFrees P xs
-  | .BagV _ xs => eqFreeB P xs
+  | .BagV _ xs => eqFreeBag P xs
   | .MapV _ _ xs d => eqFreeM P xs && eqFree P d
   | .ADTV c _ xs => (sort_equality P c).isNone && eqFrees P xs
   | .ClosureV _ _ _ | .PropV _ _ => false
@@ -43,9 +43,9 @@ def eqFrees (P : Program) : List Value → Bool
   | [] => true
   | x :: xs => eqFree P x && eqFrees P xs
 /-- `eqFree` of the elements of a bag. -/
-def eqFreeB (P : Program) : List BagEntry → Bool
+def eqFreeBag (P : Program) : List BagEntry → Bool
   | [] => true
-  | .BagEntry x _ :: xs => eqFree P x && eqFreeB P xs
+  | .BagEntry x _ :: xs => eqFree P x && eqFreeBag P xs
 /-- `eqFree` of the keys and values of a map. -/
 def eqFreeM (P : Program) : List MapEntry → Bool
   | [] => true
@@ -56,20 +56,20 @@ theorem eqFrees_iff {P : Program} : ∀ {xs : List Value}, eqFrees P xs = true �
   | [] => by simp [eqFrees]
   | x :: xs => by simp [eqFrees, eqFrees_iff (xs := xs)]
 
-theorem eqFreeB_iff {P : Program} : ∀ {xs : List BagEntry},
-    eqFreeB P xs = true ↔ ∀ x k, .BagEntry x k ∈ xs → eqFree P x = true
-  | [] => by simp [eqFreeB]
+theorem eqFreeBag_iff {P : Program} : ∀ {xs : List BagEntry},
+    eqFreeBag P xs = true ↔ ∀ x k, .BagEntry x k ∈ xs → eqFree P x = true
+  | [] => by simp [eqFreeBag]
   | .BagEntry x k :: xs => by
-    simp only [eqFreeB, Bool.and_eq_true, eqFreeB_iff (xs := xs), List.mem_cons, BagEntry.BagEntry.injEq]
+    simp only [eqFreeBag, Bool.and_eq_true, eqFreeBag_iff (xs := xs), List.mem_cons, BagEntry.BagEntry.injEq]
     exact ⟨fun h y m hm => hm.elim (fun e => e.1 ▸ h.1) (h.2 y m),
       fun h => ⟨h x k (.inl ⟨rfl, rfl⟩), fun y m hm => h y m (.inr hm)⟩⟩
 
 theorem eqFreeB_elems {P : Program} : ∀ {xs : List BagEntry}, (∀ x ∈ bag_elems xs, eqFree P x = true) →
-    eqFreeB P xs = true
+    eqFreeBag P xs = true
   | [], _ => rfl
   | .BagEntry x k :: xs, h => by
     simp only [bag_elems, List.mem_cons] at h
-    simp only [eqFreeB, h x (.inl rfl), eqFreeB_elems (xs := xs) fun y hy => h y (.inr hy), Bool.and_self]
+    simp only [eqFreeBag, h x (.inl rfl), eqFreeB_elems (xs := xs) fun y hy => h y (.inr hy), Bool.and_self]
 
 theorem eqFreeM_iff {P : Program} : ∀ {xs : List MapEntry},
     eqFreeM P xs = true ↔ ∀ k v, .MapEntry k v ∈ xs → eqFree P k = true ∧ eqFree P v = true
@@ -212,7 +212,7 @@ theorem value_eq_eqFree (hO : O.SoundRest) {n : Int} {a b : Value}
       have hy := fun x hx => And.intro (hb x hx) (show sizeOf x < s by have := List.sizeOf_lt_of_mem hx; omega)
       simp only [subset_alike hO ih hy hx, subset_alike hO ih hx hy]
     case BagV _ xs _ ys =>
-      simp only [eqFree, eqFreeB_iff, Value.BagV.sizeOf_spec] at ha hb hsa hsb
+      simp only [eqFree, eqFreeBag_iff, Value.BagV.sizeOf_spec] at ha hb hsa hsb
       have hx := fun x k hx => And.intro (ha x k hx) (show sizeOf x < s by
         have := List.sizeOf_lt_of_mem hx; simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega)
       have hy := fun x k hx => And.intro (hb x k hx) (show sizeOf x < s by
@@ -369,7 +369,7 @@ theorem same_upto_eqFree (hO : O.SoundRest) {qa qa' : Question → Bool} {n : In
       simp only [same_subset_alike ih hy hx, same_subset_alike ih hx hy]
     case BagV _ xs =>
       cases b <;> try rfl
-      simp only [eqFree, eqFreeB_iff, Value.BagV.sizeOf_spec] at ha hb hsa hsb
+      simp only [eqFree, eqFreeBag_iff, Value.BagV.sizeOf_spec] at ha hb hsa hsb
       have hx := fun x k hx => And.intro (ha x k hx) (show sizeOf x < s by
         have := List.sizeOf_lt_of_mem hx; simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega)
       have hy := fun x k hx => And.intro (hb x k hx) (show sizeOf x < s by
