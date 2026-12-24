@@ -2,7 +2,6 @@
 module
 
 public import Inox.Joined.ShTy
-public import Inox.Joined.KnownTy
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -288,6 +287,17 @@ theorem params_fc {PW : Program} (hTW : O.TypingWF PW) {σ : Id → Option Ty}
     rw [params_fc hTW hE h.2]
     have := Inox.TypeSubst.has_type_dsubst_closed (P := PW) hTW.toAnswered hE w [] v F (fc_pair tenv h.1)
     exact and_congr_left fun _ => by rw [show O.has_type PW (.Env tenv w) v F = _ from this]; rfl
+
+theorem tcvla_iff_forall₂ {A : Ask} : ∀ {Ts : List Ty} {xs : List Value},
+    TCVLA A P Ts xs ↔ List.Forall₂ (fun v T => TCVA A P T v) xs Ts
+  | [], [] => ⟨fun _ => .nil, fun _ => .nil⟩
+  | [], _ :: _ | _ :: _, [] => ⟨fun h => (by cases h), fun h => (by cases h)⟩
+  | T :: Ts, x :: xs => by
+    rw [List.forall₂_cons, ← tcvla_iff_forall₂]
+    exact ⟨fun h => by cases h with | cons h t => exact ⟨h, t⟩, fun h => .cons h.1 h.2⟩
+
+theorem tcvl_iff_forall₂ {Ts : List Ty} {xs : List Value} :
+    TCVL O P Ts xs ↔ List.Forall₂ (fun v T => TCV O P T v) xs Ts := tcvla_iff_forall₂
 
 /-- The semantics gives a type of `fcTy` exactly the values of type-checked closures. -/
 theorem has_type_fc (hO : O.Sound) (hTW : O.TypingWF P) :

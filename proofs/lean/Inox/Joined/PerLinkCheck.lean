@@ -33,8 +33,7 @@ open Inox.Semantics Inox.Bridge
 theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   told T hT E v := by
-    rcases toldTy_cases hT with hT | hT | ⟨-, hT⟩
-    · exact (has_type_sh_tcv hO hTW hT E v).trans ⟨val_fo (sh_fo hT), And.left⟩
+    rcases toldTy_cases hT with hT | ⟨-, hT⟩
     · exact (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT), And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩

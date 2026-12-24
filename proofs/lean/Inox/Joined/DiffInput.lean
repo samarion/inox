@@ -168,7 +168,7 @@ theorem forall₂_imp_mem {α β : Type} {r s : α → β → Prop} : ∀ {a : L
       (forall₂_imp_mem t fun x y hy => H x y (List.mem_cons_of_mem _ hy))
 
 theorem sigPlain_told [ByResults] {P : Program} {T : Ty} (hT : ToldR P T) : sigPlain T = T := by
-  cases T <;> first | rfl | simp [ToldR, toldTy, knR, knTy, shTy, fcTy, shPrim] at hT
+  cases T <;> first | rfl | simp [ToldR, toldTy, knR, knTy, fcTy, shPrim] at hT
 
 /-- A type without refinements that isn't one of functions is that of the signature. -/
 theorem sigPlain_erased {T : Ty} (hT : erase T = T) (hf : isFnTy T = false) : sigPlain T = T := by

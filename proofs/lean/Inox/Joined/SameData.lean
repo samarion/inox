@@ -49,7 +49,7 @@ mutual
 theorem builtB_dsubst {B : Ty → Prop} (hK : ∀ T, Kn P T → erasedB T = true → B T)
     {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ BuiltB P B U) :
     ∀ (F : Ty),
-    knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
+    knF (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
       BuiltB P B (Inox.TypeSubst.dsubst σ F)
   | .TypeParameter x, h => by
     simp only [knF, decide_eq_true_eq] at h
@@ -73,7 +73,7 @@ theorem builtB_dsubst {B : Ty → Prop} (hK : ∀ T, Kn P T → erasedB T = true
 theorem builtBs_dsubst {B : Ty → Prop} (hK : ∀ T, Kn P T → erasedB T = true → B T)
     {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ BuiltB P B U) :
     ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
+    knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
       ∀ T ∈ Inox.TypeSubst.dsubsts σ Ts, BuiltB P B T
   | [], _ => by simp [Inox.TypeSubst.dsubsts]
   | T :: Ts, h => by

@@ -184,10 +184,7 @@ theorem named_total_with (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [Kee
     have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
         (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
       simp [InputRead.program, htot]
-    have hh := (have_types_told hO hTW (fun T h => by
-      have := List.all_eq_true.mp hsh T h
-      simp only [shB] at this
-      simp [Told, toldTy, this]) bs xs).2 hx
+    have hh := (have_types_sh hO hTW (List.all_eq_true.mp hsh) bs xs).2 hx
     rw [hP] at ht hh hTW ⊢
     obtain ⟨a, n, ha⟩ := has_of_total_with hO hTW ht hh hTW.consistentC
     exact ⟨a, n, by rwa [← Inox.QEquiv.apply_with_eq, apply_with_answer'] at ha⟩

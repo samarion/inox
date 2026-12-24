@@ -341,26 +341,33 @@ def anyDef (y : Id) (T : Ty) : DiffDef :=
   let f := Expr.Lambda [.Param (y ++ "'") T] (.BooleanLiteral true)
   ⟨f, f, [y], [T], .BooleanType⟩
 
-/-- The definition of a variable of the query, matched with none of the input `R`, that the expression
-`q` of the query only says to be typed, `(assume (typing y) true)`: the solver compares the bodies of
-two lambdas at such values of the types of their parameters. It is a value of the first type of `Ts`
-for which the assumption holds (`typedAsm`). -/
-def anyDefOf [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) (R : InputRead) (L : Link)
-    (q : Expr) : Option DiffDef :=
-  match q with
-  | .Assume a (.BooleanLiteral true) =>
-    ((fvE a).filter fun y => (L.pre y).isNone && (Γs.lookup y).isSome).findSome? fun y =>
-      (Ts.map (anyDef y)).find? fun d => diffStepCheckP R d &&
-        typedAsm (R.addVarsL [d]) (L.addWits [d]) Γs a
-  | _ => none
+/-- The assumptions of an expression that only assumes: `a₁, …, aₙ` of
+`(assume a₁ (… (assume aₙ true)))`. -/
+def asmsOnly : Expr → List Expr
+  | .Assume a b => match b with
+    | .BooleanLiteral true => [a]
+    | b => match asmsOnly b with
+      | [] => []
+      | as => a :: as
+  | _ => []
 
-/-- `anyDefOf` of the expressions of the query, each in the input extended by those before it. -/
+/-- The definition of a variable of the query, matched with none of the input `R`, that the assumption
+`a` of the query says to be typed, where an expression only assumes it, `(assume (typing y) true)`: the
+solver compares the bodies of two lambdas at such values of the types of their parameters. It is a
+value of the first type of `Ts` for which the assumption holds (`typedAsm`). -/
+def anyDefOf [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) (R : InputRead) (L : Link)
+    (a : Expr) : Option DiffDef :=
+  ((fvE a).filter fun y => (L.pre y).isNone && (Γs.lookup y).isSome).findSome? fun y =>
+    (Ts.map (anyDef y)).find? fun d => diffStepCheckP R d &&
+      typedAsm (R.addVarsL [d]) (L.addWits [d]) Γs a
+
+/-- `anyDefOf` of the assumptions `as` of the query, each in the input extended by those before it. -/
 def anyDefs [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
     InputRead → Link → List Expr → List DiffDef
   | _, _, [] => []
-  | R, L, q :: qs => match anyDefOf Γs Ts R L q with
-    | some d => d :: anyDefs Γs Ts (R.addVars d.ws d.Ts) (L.addWits [d]) qs
-    | none => anyDefs Γs Ts R L qs
+  | R, L, a :: as => match anyDefOf Γs Ts R L a with
+    | some d => d :: anyDefs Γs Ts (R.addVars d.ws d.Ts) (L.addWits [d]) as
+    | none => anyDefs Γs Ts R L as
 
 /-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, and that
 the script applies codes of function values to whose failures it says (`Link.nf`), at parameters that
@@ -460,14 +467,12 @@ theorem diffPasses_ok [ByResults] (r : Inox.TermSteps) (L : Link) : ∀ (n : Nat
     · exact diffsCheckP_append _ _ _ (diffPass_ok r L ps R ws cs) (diffPasses_ok r L n _ _ _ _)
 
 theorem anyDefOf_ok [ByResults] {Γs : List (Id × Ty)} {Ts : List Ty} {R : InputRead} {L : Link}
-    {q : Expr} {d : DiffDef} (h : anyDefOf Γs Ts R L q = some d) : diffStepCheckP R d = true := by
+    {a : Expr} {d : DiffDef} (h : anyDefOf Γs Ts R L a = some d) : diffStepCheckP R d = true := by
   unfold anyDefOf at h
-  split at h
-  · obtain ⟨y, -, hy⟩ := List.exists_of_findSome?_eq_some h
-    have h' := List.find?_some hy
-    rw [Bool.and_eq_true] at h'
-    exact h'.1
-  · cases h
+  obtain ⟨y, -, hy⟩ := List.exists_of_findSome?_eq_some h
+  have h' := List.find?_some hy
+  rw [Bool.and_eq_true] at h'
+  exact h'.1
 
 theorem anyDefs_ok [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
     ∀ (qs : List Expr) (R : InputRead) (L : Link), diffsCheckP R (anyDefs Γs Ts R L qs) = true
