@@ -886,20 +886,6 @@ theorem vk_foV (hE : ElCtors E K.kinds) {k : LK} (hk : elK E k = true) {a a' : V
     (h : VK K C k a a' CT) : FoV a' :=
   cl_foV hE.cl (elK_clK (fun _ h => h) hk) h
 
-/-- The equality of the semantics compares values of a kind of elements as it compares what they are
-lowered to. -/
-theorem eq_low (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : ElCtors E K.kinds) {Ps : Program} (hs : NoOwnEq E K.kinds Ps)
-    (hne : ∀ c, sort_equality P c = none) {Cd : Vals} {k : LK} (hk : elK E k = true)
-    {a a' b b' : Value} (ha : VH K.kinds Cd K C k a a' CT) (hb : VH K.kinds Cd K C k b b' CT)
-    (n : Int) : O.value_eq Ps n a b = .Ok (decide (canonD a = canonD b)) ∧
-      O.value_eq P n a' b' = .Ok (decide (canonD a = canonD b)) := by
-  refine ⟨(eqC2_has hO hE hs hk ha.1 hb.1).1 n, ?_⟩
-  rw [(eqC2_low hO hK hE hne hk ha.2 hb.2).1 n]
-  congr 1
-  exact decide_eq_decide.mpr (vk_canonD hK hE.fo (elK_foK hk) ha.2 hb.2
-    (has_foV hE.fo ha.1 (elK_foK hk)) (has_foV hE.fo hb.1 (elK_foK hk))).symm
-
 end Own
 
 end Low

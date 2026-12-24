@@ -2,6 +2,8 @@
 module
 
 public import Inox.Closures
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,8 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -636,7 +636,7 @@ theorem ceval_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
           obtain ⟨tys', vars', rfl, hr0⟩ := hr0
           split at hv
           · next vs hvs =>
-            rw [fapplyA] at hv
+            rw [fapplyA_closure] at hv
             split at hv
             · cases hv
             · split at hv

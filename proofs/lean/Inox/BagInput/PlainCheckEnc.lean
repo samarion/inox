@@ -357,10 +357,10 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (elemCode C i)) = true then erase (elemCode C i)
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.and_false, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -429,10 +429,10 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (elemCode C i)) = true then erase (elemCode C i)
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.and_false, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -511,9 +511,10 @@ theorem encOk_posTy {ok : Ty → Prop} {F : Kind → Prop} {X Gf : Ty → Kind �
     (hp : PosTy (sigOf C) C.names (TeOf Te) ok F X Y Gf D t k) (he : erase t = t) :
     encOk C Re (encTy C.names (O.resolve tys t)) = true := by
   induction hp with
-  | base hf _ => exact encOk_fnsTy hO hprim h hT hY hf he
+  | base hf _ _ => exact encOk_fnsTy hO hprim h hT hY hf he
   | sort hs => exact encOk_sort hO h (hD _ _ _ hs)
   | fn => exact encOk_fn hO
+  | drop => exact encOk_fn hO
   | tupleCons _ _ ih1 ih2 =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
     have := ih2 (by simp only [erase]; rw [he.2])
@@ -521,11 +522,11 @@ theorem encOk_posTy {ok : Ty → Prop} {F : Kind → Prop} {X Gf : Ty → Kind �
     rw [resolve_all_consT hO]
     simp only [encTy, encTys, encOk, tyOkS, tysOkS, Bool.and_eq_true] at this ih1 ⊢
     exact ⟨ih1 he.1, this⟩
-  | set _ _ ih =>
+  | set _ _ _ ih =>
     simp only [erase, Ty.SetType.injEq] at he
     rw [resolve_setT hO]
     simp only [encTy, encOk, tyOkS] at ih ⊢; exact ih he
-  | map _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     rw [resolve_mapT hO]
     simp only [encTy, encOk, tyOkS, Bool.and_eq_true] at ih1 ih2 ⊢; exact ⟨ih1 he.1, ih2 he.2⟩
@@ -549,7 +550,7 @@ theorem tyClosed_enc {C : Coverage} {Re : InputRead} {G : List Inst} (hG : Insts
   exact fun h => hwb ts ha h.1 h.2
 
 /-- **`VarKeeps` for the oracle of the encoded input, where `encPlainB` checks the types of the
-coverage**, `O` admits every closure and lists the lambdas of the encoded program, its primitive
+coverage**, `O` admits the closures that check and lists the lambdas of the encoded program, its primitive
 types are of `HasTyOk`, and the equality of the datatype of the bags of the encoder evaluates at
 the types of `encOk`. -/
 theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}

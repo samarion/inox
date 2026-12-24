@@ -2,10 +2,11 @@
 module
 
 public import Inox.Joined.Read
-public import Inox.Joined.LamsPure
 public import Inox.Joined.LamTR
 public import Inox.Joined.KnownTy
 public import Inox.Joined.TypedTy
+public import Inox.Joined.LamsPure
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,7 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 

@@ -604,12 +604,6 @@ no functions, given the sorts `A` that have none. -/
 def Sig.ParamFo (S : Sig) (A : Id → Bool) : Prop :=
   foKind A S.paramKind = true ∧ ∀ s d, S.sorts s = some d → A s = true
 
-theorem pureKind_baseTy (κ : Kind) : ∀ t : Ty, pureKind κ (Inox.Typing.baseTy t) = pureKind κ t
-  | .RefinementType _ t _ => by simp only [Inox.Typing.baseTy, pureKind]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
-  | .RoundingModeType | .ADTType _ _ | .MapType _ _ | .SetType _ | .TypeParameter _ | .BagType _
-  | .FunctionType _ _ | .PropType | .PiType _ _ | .TupleType _ | .SigmaType _ _ => by simp only [Inox.Typing.baseTy]
-
 /-- The kinds of pure types have no functions, where those of their sorts and type parameters have none. -/
 theorem pureKind_fo {S : Sig} {A : Id → Bool} (h : S.ParamFo A) {R : Id → Expr → Prop} {B : List Id} {t : Ty}
     (ht : Inox.Typing.PureTy S.sorts S.ok R B t) : foKind A (pureKind S.paramKind t) = true := by

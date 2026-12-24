@@ -204,6 +204,8 @@ theorem ok_apply_of
     (f : Value) (vs : List Value) : OkTo s (fapplyA A G O P n f vs) (fapplyA B G O P n f vs) := by
   unfold fapplyA
   split
+  · exact OkTo.refl _
+  split
   · by_cases h0 : n ≤ 0
     · rw [dite_eq_left_of_eq_true (eq_true h0)]; exact OkTo.oof
     · rw [dite_eq_right_of_eq_false (eq_false h0), dite_eq_right_of_eq_false (eq_false h0)]

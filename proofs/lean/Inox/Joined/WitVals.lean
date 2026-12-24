@@ -3,6 +3,8 @@ module
 
 public import Inox.Truth
 public import Inox.Joined.PropKinds
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,8 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -57,16 +57,17 @@ def appsE : Expr → List (Id × List Bool)
     | none => []
   | _ => []
 
-/-- The pairs of variables of function values that differ where `e` holds: those of the
+/-- The pairs of expressions of function values that differ where `e` holds: those of the
 conjuncts `¬(f = g)`. -/
-def neqT : Expr → List (Id × Id)
+def neqT : Expr → List (Expr × Expr)
   | .PropAnd es => es.attach.flatMap fun ⟨e, _⟩ => neqT e
-  | .PropNot (.ExtEquals (.Variable f) (.Variable g)) => [(f, g)]
+  | .PropNot (.ExtEquals f g) => [(f, g)]
   | _ => []
 
 /-- The input says that the function values of `f` and `g` differ. -/
-def neqIn (R : InputRead) (f g : Id) : Bool :=
-  R.query.any fun q => (neqT q).any fun p => p == (f, g) || p == (g, f)
+def neqIn (R : InputRead) (f g : Expr) : Bool :=
+  R.query.any fun q => (neqT q).any fun p =>
+    exprBeq p.1 f && exprBeq p.2 g || exprBeq p.1 g && exprBeq p.2 f
 
 section Input
 
@@ -267,7 +268,7 @@ theorem query_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : In
 the expression holds. -/
 theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
     ftruthA A G O P n env e = .Ok true → ∀ p ∈ neqT e, ∃ f g,
-      lookup_var (env_vars env) p.1 = .Ok f ∧ lookup_var (env_vars env) p.2 = .Ok g ∧
+      fevalA A G O P n env p.1 = .Ok f ∧ fevalA A G O P n env p.2 = .Ok g ∧
       O.ext_equal P f g = false := by
   induction e using neqT.induct with
   | case1 es ih =>
@@ -286,7 +287,6 @@ theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
       simp only [Result.Ok.injEq, Bool.not_eq_true'] at h
       subst h
       rw [ftruthA] at hb
-      simp only [fevalA] at hb
       split at hb
       · next x hx =>
         split at hb

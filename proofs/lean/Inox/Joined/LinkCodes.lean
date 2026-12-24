@@ -4,6 +4,7 @@ module
 public import Inox.Joined.DefCodes
 public import Inox.Joined.FnTyErase
 public import Inox.Joined.Down
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -39,33 +39,53 @@ variable {cd : Ty → Value → Int}
 open Classical in
 /-- The codes of the link: a dispatcher `h` takes the codes of function values made at a type
 with the erasure of its type (`dTy`), and, where the query quantifies over function values of this
-type (`Link.qf`), the integers that stand for the default one (`DfltAt`). -/
-noncomputable def linkCT (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) :
+type (`Link.jf`), the integers that stand for the default one (`DfltAt`). -/
+noncomputable def linkCT [ByResults] (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) :
     DCodes where
   ct h j v := decide ((∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j) ∨
-    L.qfTy (erase (L.dTy R h)) = true ∧ DfltAt O R.program cd (L.dTy R h) v j)
+    L.jfTy (erase (L.dTy R h)) = true ∧ DfltAt O R.program cd (L.dTy R h) v j)
   wk := L.wkeys R
+  df T := L.jfTy T = true
 
-theorem linkCT_ct {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
+theorem linkCT_ct [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
     (hT : erase T = erase (L.dTy R h)) (v : Value) : (linkCT O cd R L).ct h (cd T v) v = true := by
   simp only [linkCT, decide_eq_true_eq]
   exact .inl ⟨T, hT, rfl⟩
 
+open Classical in
+/-- The codes of the function values themselves, without the integers that stand for the default one
+where the query quantifies over function values: the values of the variables of the query have these. -/
+noncomputable def ownCT (cd : Ty → Value → Int) (R : InputRead) (L : Link) : DCodes where
+  ct h j v := decide (∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j)
+  wk := L.wkeys R
+
+/-- The dispatchers of the link take, with `CT`, the codes of the function values at their types. -/
+def Link.Takes (L : Link) (R : InputRead) (cd : Ty → Value → Int) (CT : DCodes) : Prop :=
+  ∀ (h : Id) (T : Ty) (v : Value), erase T = erase (L.dTy R h) → CT.ct h (cd T v) v = true
+
+theorem linkCT_takes [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} :
+    L.Takes R cd (linkCT O cd R L) := fun _ _ v hT => linkCT_ct hT v
+
+theorem ownCT_takes {cd : Ty → Value → Int} {R : InputRead} {L : Link} :
+    L.Takes R cd (ownCT cd R L) := fun _ T _ hT => by
+  simp only [ownCT, decide_eq_true_eq]
+  exact ⟨T, hT, rfl⟩
+
 /-- A code that a dispatcher takes for a function value stands for it at its type. -/
-theorem linkCT_ct_inv {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
+theorem linkCT_ct_inv [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {v : Value} (hj : (linkCT O cd R L).ct h j v = true) :
     CodeOf O R.program cd (L.dTy R h) v j := by
   simp only [linkCT, decide_eq_true_eq] at hj
   exact hj.imp id And.right
 
 /-- The integer `j` stands for the function value `v` at the type `T` in the link: it is its code, or,
-where the query quantifies over the function values of `T` (`Link.qf`), one that stands for the
+where the query quantifies over the function values of `T` (`Link.jf`), one that stands for the
 default one. -/
-def Link.StandsFor (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (T : Ty)
+def Link.StandsFor [ByResults] (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (T : Ty)
     (v : Value) (j : Int) : Prop :=
-  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ L.qfTy (erase T) = true ∧ DfltAt O R.program cd T v j
+  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ L.jfTy (erase T) = true ∧ DfltAt O R.program cd T v j
 
-theorem standsFor_erase {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {T T' : Ty}
+theorem standsFor_erase [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {T T' : Ty}
     (h : erase T = erase T') {v : Value} {j : Int} (hv : L.StandsFor O cd R T v j) :
     L.StandsFor O cd R T' v j := by
   simpa only [Link.StandsFor, DfltAt, h] using hv
@@ -76,17 +96,17 @@ a function value at `T`, where a dispatcher applies the codes of the function va
 those of `C` where there is none. An integer may be the code of a function value of `T` at another
 type, such as that of one with no value at any argument, that the dispatcher of `T` doesn't apply as
 this function value. -/
-noncomputable def Link.fnCodes (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead)
+noncomputable def Link.fnCodes [ByResults] (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead)
     (C : Codes) (T : Ty) : Codes :=
   if (fnTyGraph (L.cg R) T).isSome then
     { C with code := fun j => some fun v => L.StandsFor O cd R T v j } else C
 
-theorem fnCodes_none {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
+theorem fnCodes_none [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
     {T : Ty} (h : (fnTyGraph (L.cg R) T).isNone = true) : L.fnCodes O cd R C T = C := by
   unfold Link.fnCodes
   rw [ite_eq_right (by simpa using h)]
 
-theorem fnCodes_le {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} (T : Ty) :
+theorem fnCodes_le [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} (T : Ty) :
     CodesLe (L.fnCodes O cd R (codesT O R.program cd) T) (codesT O R.program cd) := by
   unfold Link.fnCodes
   split
@@ -96,7 +116,7 @@ theorem fnCodes_le {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L :
   · exact codesLe_refl _
 
 /-- The codes of the function values of a type are those of its erasure. -/
-theorem fnCodes_erase {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
+theorem fnCodes_erase [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
     (T : Ty) : L.fnCodes O cd R C (erase T) = L.fnCodes O cd R C T := by
   have hg : fnTyGraph (L.cg R) (erase T) = fnTyGraph (L.cg R) T := by
     simp only [fnTyGraph, erase_erase]
@@ -106,7 +126,7 @@ theorem fnCodes_erase {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {
   unfold Link.fnCodes
   rw [hg, hS]
 
-theorem fnCodes_code {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
+theorem fnCodes_code [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
     {T T' : Ty} (h : erase T' = erase T) (v : Value) :
     ∃ B, L.fnCodes O cd R (codesT O R.program cd) T (cd T' v) = some B ∧ B v := by
   unfold Link.fnCodes
@@ -156,7 +176,7 @@ theorem isFnTy_of_graph {R : InputRead} {L : Link} {T : Ty} {g : Id}
 
 /-- The typing symbols of the link read the codes of the values of a type `T` at the kinds that
 `Link.fnKindOk` accepts for it, which the dispatchers of function values of `T` apply. -/
-theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {R : InputRead}
+theorem codesAtTy_link [ByResults] {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {R : InputRead}
     [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {L : Link} {K : CMap} :
     CodesAtTy O R.program K (codesT O R.program cd) (linkCT O cd R L)
@@ -210,21 +230,21 @@ theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {
 /-- What the typing symbol `t` of the query means in the intended model (`Link.mng`): it also says
 which function value the codes inside the value that it finds stand for, where the dispatchers of
 the link apply them. -/
-noncomputable def Link.mngC (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) (t : Id) :
+noncomputable def Link.mngC [ByResults] (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) (t : Id) :
     Mng := { L.mng R t with ct := linkCT O cd R L }
 
 /-- A code that a dispatcher takes for a function value is its code, where the query quantifies over
 no function values of the type. -/
-theorem linkCT_ct_cd {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
+theorem linkCT_ct_cd [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {v : Value} (hj : (linkCT O cd R L).ct h j v = true)
-    (hq : L.qfTy (erase (L.dTy R h)) = false) :
+    (hq : L.jfTy (erase (L.dTy R h)) = false) :
     ∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j := by
   simp only [linkCT, decide_eq_true_eq, hq, Bool.false_eq_true, false_and, or_false] at hj
   exact hj
 
 /-- A function value of the codes of the link at a dispatcher has a code that stands for it at the
 type of the dispatcher. -/
-theorem standsFor_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
+theorem standsFor_codesAt [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {B : Value → Prop} {v : Value}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
     L.StandsFor O cd R (L.dTy R h) v j := by
@@ -233,7 +253,7 @@ theorem standsFor_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRea
   exact h
 
 /-- `standsFor_codesAt`, for a code that may be of no function value. -/
-theorem codeOf_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
+theorem codeOf_codesAt [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {B : Value → Prop} {v : Value}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
     CodeOf O R.program cd (L.dTy R h) v j :=
@@ -292,7 +312,7 @@ theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R
 
 /-- A function value at a kind of a dispatcher `h` is lowered to a code that stands for it at the type
 of `h`. -/
-theorem vk_standsFor {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
+theorem vk_standsFor [ByResults] {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
     {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
     {e : Env} {u' : Value}
     (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
@@ -307,7 +327,7 @@ theorem vk_standsFor {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : In
     | mk hj hb => exact ⟨j, standsFor_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
 
 /-- `vk_standsFor`, for a code that may be of no function value. -/
-theorem vk_codeOf {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
+theorem vk_codeOf [ByResults] {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
     {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
     {e : Env} {u' : Value}
     (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :

@@ -40,12 +40,12 @@ theorem lookupCtor_mem : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
 
 /-- Whether the custom equality of the sort `s`, at `ts`, evaluates on the fields of the types
 `Fs` (`EqEv`), with an instance of the instances `G`. -/
-def eqEvB (P : Program) (G : List Inst) (s : Id) (ts Fs : List Ty) : Bool :=
+def eqEvG (P : Program) (G : List Inst) (s : Id) (ts Fs : List Ty) : Bool :=
   eqTys (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase_all Fs) && eqOk (pSs P) (instL G) s ts Fs
 
-theorem eqEv_of_eqEvB {P : Program} {G : List Inst} (hG : InstsHold P G) {s : Id} {ts Fs : List Ty}
-    (h : eqEvB P G s ts Fs = true) : EqEv P s ts Fs := by
-  simp only [eqEvB, Bool.and_eq_true] at h
+theorem eqEv_of_eqEvG {P : Program} {G : List Inst} (hG : InstsHold P G) {s : Id} {ts Fs : List Ty}
+    (h : eqEvG P G s ts Fs = true) : EqEv P s ts Fs := by
+  simp only [eqEvG, Bool.and_eq_true] at h
   obtain ⟨gt, hok, hA⟩ := hG
   exact ⟨h.1, instL gt, gtOk_of_instances_ok hok, eqOk_mono hA h.2⟩
 
@@ -55,7 +55,7 @@ def adtsEqB (P : Program) (G : List Inst) (Ad : List (Id × List Ty)) : Bool :=
   Ad.all fun a => !sortEq (pSs P) a.1 || (pCs P).all fun
     | .Constructor _ s' fs => s' != a.1 || match lookup_sort (pSs P) a.1 with
       | .Ok (.Sort _ tparams _ _) =>
-        eqEvB P G a.1 a.2 ((param_types fs).map (esubst fun x => (tparams.zip a.2).lookup x))
+        eqEvG P G a.1 a.2 ((param_types fs).map (esubst fun x => (tparams.zip a.2).lookup x))
       | _ => true
 
 theorem eqEv_of_check {P : Program} {G : List Inst} (hG : InstsHold P G)
@@ -74,7 +74,7 @@ theorem eqEv_of_check {P : Program} {G : List Inst} (hG : InstsHold P G)
       simp only [Bool.and_eq_true, beq_iff_eq] at hst
       have := h1 _ (lookupCtor_mem hl)
       simp only [hst.1, bne_self_eq_false, hs, false_or, Bool.false_eq_true] at this
-      exact eqEv_of_eqEvB hG this
+      exact eqEv_of_eqEvG hG this
     · cases hc
   · cases hc
 

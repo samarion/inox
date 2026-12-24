@@ -127,7 +127,7 @@ theorem canon_of_distinct {O : Oracle} (hO : O.Sound) {Q : Program} {K : Value �
 theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag N (erase t) = true) :
     ∃ t', TyEnc N t t' := by
   rcases h with h | h
-  · exact ⟨t, h.symm, .inl rfl, fun _ => rfl⟩
+  · exact ⟨t, h.symm, .inl rfl⟩
   · obtain ⟨t', -, ht'⟩ := tyEnc_right t h; exact ⟨t', ht'⟩
 
 /-! ## What the checks of values give -/

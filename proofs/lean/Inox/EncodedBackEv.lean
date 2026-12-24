@@ -3,6 +3,7 @@ module
 
 public import Inox.EncodedBack
 import all Inox.Semantics
+import all Inox.FEval
 
 @[expose] public section
 
@@ -1206,7 +1207,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
         cases fwd_rel hB hSo hF hA hle hf hu hT hΓ efv hfv' with
         | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [fapplyA] at hv'
+          rw [fapplyA_closure] at hv'
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv'
             cases hv'
@@ -1237,7 +1238,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
                 ⟨max (max mf mt) (max m0 0 + 1), by omega, by omega, by omega, by omega⟩
               refine ⟨M, v, ?_⟩
               simp only [fevalA, evm hO efv h1, eval_tuple_inv (evm hO et h2)]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false h4)]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false h4)]
               simp only [hbs]
               exact evm hO ev h3
             · cases hv'
@@ -1259,8 +1260,11 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨-, hNP⟩ := hF.2.1 _ _ _ _ hf
+    case inr => exact (uninterp_none_ok hNP hrP hv').elim
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP hrP hv'
     obtain ⟨mt, t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')

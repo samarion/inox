@@ -2,8 +2,8 @@
 module
 
 public import Inox.Quotient.ConstructedTypes
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

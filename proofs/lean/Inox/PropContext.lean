@@ -2,6 +2,8 @@
 module
 
 public import Inox.Closures
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,8 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -639,7 +639,7 @@ termination_by _ _ p => p.length
 decreasing_by all_goals (subst_vars; exact Nat.lt_succ_self _)
 
 /-- A step in its context keeps whether the proposition holds or fails. -/
-theorem stepC_refines (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
+theorem stepC_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (Fs : List Fact) (s0 : Step) (e e1 : Expr)
@@ -647,8 +647,8 @@ theorem stepC_refines (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs 
   simp only [stepC] at h
   generalize renameStep e s0 = s at h
   refine refinesT_of_C (rewriteC_refines hO (fun Fs Cs t t' ht => ?_)
-    (fun Fs p t t' ht => stepV_refines hO hTW hP hfe s Fs p t t' ht)
-    (fun B p t t' ht => stepQ_sound hO hTW hP hfe s [] B p t t' ht) Fs [] s.pos e e1 h)
+    (fun Fs p t t' ht => stepV_refines hO hR hTW hP hfe s Fs p t t' ht)
+    (fun B p t t' ht => stepQ_sound hO hR hTW hP hfe s [] B p t t' ht) Fs [] s.pos e e1 h)
   split at ht
   · next hc =>
     cases ht

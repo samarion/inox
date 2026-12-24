@@ -1975,6 +1975,193 @@ theorem valEq_plain {V : Ty} (hV : PlainTy.Plain (.Program fs cs ss is eqs ft) V
     · rw [same_plain hO hfo hn ha' hb', same_plain hO hfo hn hb' ha']
       exact decide_eq_decide.mpr eq_comm
     · rw [same_upto_with.eq_def, same_upto_with.eq_def]; simp [show n ≤ 0 by omega]
+/-- The equality of the semantics is stuck at a value of a plain type that isn't primitive, nor a type
+parameter, and a primitive value or a value of a type parameter. -/
+theorem value_eq_plain_key {P : Program} {f : Int} {S : List Id} {bd : Id → Bool}
+    {K s : Ty} {a b : Value} (hp : PlainTy.plainTy ss S bd K = true) (hK : keyTy K = false)
+    (ha : valTy cs ss K a = true) (hs : keyTy s = true) (hb : keyOk s b = true) :
+    O.value_eq P f a b = .Stuck := by
+  have hsh := (shape_kind (keyOk_kind hs hb)).2
+  rw [hO.value_eq]
+  cases K <;> simp only [keyTy, PlainTy.plainTy, PlainTy.primTy, Bool.false_eq_true,
+    Bool.true_eq_false] at hK hp <;> cases a <;> simp [valTy, baseV] at ha <;>
+    cases b <;> simp_all [shape]
+
+/-- The bound variable of the predicate over keys of a plain type that isn't primitive, nor a type
+parameter, of a primitive type or a type parameter, where quantifiers skip stuck instances: the
+equality of the semantics is stuck at its values and the keys. -/
+theorem binderOk_plain {K s : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K)
+    (hk : keyTy K = false) (hs : keyTy s = true) (h : partialFns (.Program fs cs ss is eqs ft) = true) :
+    BinderOk O (.Program fs cs ss is eqs ft) s (keyOk s) (fun v => valTy cs ss K v = true) :=
+  ⟨tyDet_key hs, .inr ⟨h, fun _ _ _ ha hb => value_eq_plain_key hO hK hk ha hs hb⟩⟩
+
+omit hO in
+theorem fieldAt_tcv {tparams : List Id} {Ts : List Ty} {fields : List Param}
+    (hF : ∀ p ∈ fields, erase (paramTy p) = paramTy p ∧
+      PlainTy.plainTy ss (PlainTy.plainSorts cs ss) (fun _ => true)
+        (Inox.Encoded.fieldAt tparams Ts (paramTy p)) = true) (p : Param) (hp : p ∈ fields) :
+    erase (esubst (fun x => (tparams.zip Ts).lookup x) (paramTy p)) =
+      Inox.Encoded.fieldAt tparams Ts (paramTy p) := by
+  unfold esubst
+  rw [(hF p hp).1]
+  exact PlainTy.erase_plain (hF p hp).2
+
+/-- **The values of type-checked closures of a type of `plainTy` are of the type**, as Inox types
+them without type bindings: the type tells the shapes of the values, and `TCV` keeps the elements
+of sets and bags and the keys of maps distinct, and the multiplicities of bags positive, as the
+typing asks. -/
+theorem plainOk_of_tcv {T : Ty} (hT : PlainTy.Plain (.Program fs cs ss is eqs ft) T) {v : Value}
+    (h : TCV O (.Program fs cs ss is eqs ft) T v) :
+    plainOk O (.Program fs cs ss is eqs ft) T v = true := by
+  unfold plainOk
+  have go : ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n →
+      PlainTy.Plain (.Program fs cs ss is eqs ft) T → TCV O (.Program fs cs ss is eqs ft) T v →
+      O.has_type (.Program fs cs ss is eqs ft) (.Env [] []) v T = true := by
+    intro n
+    induction n with
+    | zero => exact fun _ _ h => absurd h (Nat.not_lt_zero _)
+    | succ n ih =>
+      intro v T hv hT h
+      have wf : ∀ {A : Ty}, PlainTy.Plain (.Program fs cs ss is eqs ft) A → ∀ {m : Nat}
+          (x : Value), sizeOf x < m → O.WF (.has_type (.Program fs cs ss is eqs ft) (.Env [] []) x A) :=
+        fun hA m x hx => (PlainTy.fixed_plain hO hA m).nil_wf hO [] hx
+      have r0 := Inox.Bridge.resolve_empty hO
+      have prim : PlainTy.primTy T = true →
+          O.has_type (.Program fs cs ss is eqs ft) (.Env [] []) v T = true := by
+        intro hp
+        rw [hO.has_type _ _ _ _ (wf hT v (Nat.lt_succ_self _))]
+        have hb : baseV T v = true := by
+          cases T <;> simp only [PlainTy.primTy, Bool.false_eq_true] at hp <;> cases h <;> assumption
+        have e := PlainTy.prim_has_type_base hp v
+        cases T <;> simp only [PlainTy.primTy, Bool.false_eq_true] at hp <;> exact e.trans hb
+      cases T
+      case TypeParameter a =>
+        rw [hO.has_type _ _ _ _ (wf hT v (Nat.lt_succ_self _))]
+        cases h with
+        | base h => cases v <;> simp_all [baseV, env_types, lookup_type]
+      case TupleType Ts =>
+        cases h with
+        | base h => simp [baseV] at h
+        | @tuple Ts xs h =>
+        have tup : ∀ (Ts : List Ty) (xs : List Value), sizeOf (Value.TupleV xs) < n + 1 →
+            PlainTy.Plain (.Program fs cs ss is eqs ft) (.TupleType Ts) →
+            TCVL O (.Program fs cs ss is eqs ft) Ts xs →
+            O.has_type (.Program fs cs ss is eqs ft) (.Env [] []) (.TupleV xs) (.TupleType Ts) =
+              true := by
+          intro Ts
+          induction Ts with
+          | nil =>
+            intro xs _ _ h
+            cases h
+            exact (Inox.Encoded.nil_typed hO _ _ _).2.2 rfl
+          | cons A As ihs =>
+            intro xs hv hT h
+            cases h with
+            | @cons _ _ u us h1 h2 =>
+            simp only [PlainTy.Plain, PlainTy.plainTy, PlainTy.plainTys, Bool.and_eq_true] at hT
+            have hA : PlainTy.Plain (.Program fs cs ss is eqs ft) A := hT.1
+            have hAs : PlainTy.Plain (.Program fs cs ss is eqs ft) (.TupleType As) := by
+              simpa only [PlainTy.Plain, PlainTy.plainTy] using hT.2
+            have hs := Inox.Encoded.tuple_size (v := u) (vs := us)
+            rw [Inox.Encoded.tuple_iff hO (wf hA) (wf hAs)]
+            exact ⟨u, us, rfl, ih u A (by omega) hA h1, ihs us (by omega) hAs h2⟩
+        exact tup Ts xs hv hT h
+      case SetType A =>
+        have hA : PlainTy.Plain (.Program fs cs ss is eqs ft) A := by
+          simpa only [PlainTy.Plain, PlainTy.plainTy] using hT
+        cases h with
+        | base h => simp [baseV] at h
+        | @set A t xs h hok hAk =>
+        simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+        rw [Inox.SetOps.set_iff hO (wf hA)]
+        refine ⟨t, xs, rfl, by simp only [env_types, r0]; exact hok.1, fun x hm => ?_, hAk.out⟩
+        have := Inox.SetOps.set_size t hm
+        exact ih x A (by omega) hA (tcve_iff.mp h x hm)
+      case BagType A =>
+        have hA : PlainTy.Plain (.Program fs cs ss is eqs ft) A := by
+          simpa only [PlainTy.Plain, PlainTy.plainTy] using hT
+        cases h with
+        | base h => simp [baseV] at h
+        | @bag A t xs h ht hAk =>
+        obtain ⟨-, hpos, hd⟩ := hAk.out
+        rw [Inox.Bags.bag_iff hO (wf hA)]
+        refine ⟨t, xs, rfl, by simp only [env_types, r0]; exact ht, fun x k hm => ⟨hpos x k hm, ?_⟩,
+          hd⟩
+        have := Inox.Bags.bag_size t hm
+        exact ih x A (by omega) hA (tcvba_iff.mp h x k hm)
+      case MapType K V =>
+        simp only [PlainTy.Plain, PlainTy.plainTy, Bool.and_eq_true] at hT
+        have hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K := hT.1
+        have hV : PlainTy.Plain (.Program fs cs ss is eqs ft) V := hT.2
+        cases h with
+        | base h => simp [baseV] at h
+        | @map K V k t xs d h hd hok hAk =>
+        obtain ⟨hok, ht⟩ := hok
+        simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+        rw [Inox.SetOps.map_iff hO (wf hK) (wf hV)]
+        have hds := Inox.SetOps.default_size d xs k t
+        refine ⟨k, t, xs, d, rfl, by simp only [env_types, r0]; exact hok.1,
+          by simp only [env_types, r0]; exact ht, ih d V (by omega) hV hd, fun a b hm => ?_, hAk.out⟩
+        have hs := Inox.SetOps.map_size (d := d) k t hm
+        have hab := tcvm_iff.mp h a b hm
+        exact ⟨ih a K (by omega) hK hab.1, ih b V (by omega) hV hab.2⟩
+      case ADTType s Ts =>
+        have w := wf hT v (Nat.lt_succ_self _)
+        cases h with
+        | base h => simp [baseV] at h
+        | @adt s Ts c t xs Fs hF hfs _ hta =>
+        subst t
+        rw [hO.has_type _ _ _ _ w]
+        have r0s := Inox.Bridge.resolve_all_empty hO Ts
+        have hTs : erase_all Ts = Ts := by
+          simp only [PlainTy.Plain, PlainTy.plainTy, Bool.and_eq_true] at hT
+          exact PlainTy.erase_plains hT.2
+        simp only [pCs, pSs, ctorTys] at hF
+        split at hF
+        · next c0 s2 fields s0 tparams inv eqf hc hs =>
+          split at hF
+          · next hcond =>
+            simp only [Option.some.injEq] at hF
+            subst hF
+            simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+            obtain ⟨rfl, -⟩ := hcond
+            obtain ⟨rfl, hl, hF⟩ := PlainTy.plain_fields (cs := cs) (ss := ss) hT hc hs
+            have size : ∀ v ∈ xs, sizeOf v < n := fun v hv' => by
+              have := List.sizeOf_lt_of_mem hv'
+              simp at hv
+              omega
+            obtain ⟨β, dβ, hb⟩ := PlainTy.plain_params hO hl (fun p hp => (hF p hp).1)
+              (fun p hp => PlainTy.fixed_plain hO (P := .Program fs cs ss is eqs ft)
+                (T := Inox.Encoded.fieldAt tparams Ts (paramTy p)) (hF p hp).2 n) size r0s
+            have eβ : O.params_have_types (.Program fs cs ss is eqs ft)
+              (.Env (bind_types tparams Ts []) []) xs fields = β := hO.det dβ
+            have key : ∀ (ps : List Param) (ys : List Value), (∀ p ∈ ps, p ∈ fields) →
+                (∀ y ∈ ys, sizeOf y < n) →
+                TCVL O (.Program fs cs ss is eqs ft) (erase_all
+                  ((param_types ps).map (esubst fun x => (tparams.zip Ts).lookup x))) ys →
+                List.Forall₂ (fun v p => O.has_type (.Program fs cs ss is eqs ft) (.Env [] []) v
+                  (Inox.Encoded.fieldAt tparams Ts (paramTy p)) = true) ys ps := by
+              intro ps
+              induction ps with
+              | nil => intro ys _ _ h; cases h; exact .nil
+              | cons p ps ihp =>
+                intro ys hps hys h
+                obtain ⟨x, F⟩ := p
+                simp only [param_types, List.map_cons, erase_all_cons] at h
+                cases h with
+                | @cons _ _ y ys h1 h2 =>
+                have e := fieldAt_tcv hF _ (hps _ (.head _))
+                simp only [paramTy] at e
+                rw [e] at h1
+                exact .cons (ih y _ (hys _ (.head _)) (hF _ (hps _ (.head _))).2 h1)
+                  (ihp ys (fun q hq => hps q (.tail _ hq)) (fun z hz => hys z (.tail _ hz)) h2)
+            simp only [env_types, r0s, hc, hs, decide_true, Bool.true_and, hTs, eβ,
+              hb.2 (key fields xs (fun _ h => h) size hfs)]
+          · cases hF
+        · cases hF
+      all_goals first
+        | exact prim (by simpa only [PlainTy.Plain, PlainTy.plainTy] using hT)
+  exact go (sizeOf v + 1) v T (Nat.lt_succ_self _) hT h
 end Plain
 
 theorem keyOk_of_tcv {O : Oracle} {P : Program} {t : Ty} {v : Value} (ht : keyTy t = true)
@@ -1985,44 +2172,45 @@ theorem keyOk_of_tcv {O : Oracle} {P : Program} {t : Ty} {v : Value} (ht : keyTy
       simp_all [keyTy, baseV, keyOk, prim_has_type, value_in_range, fp_bits_ok]
   | _ => simp [keyTy] at ht
 
-theorem nodup_of_prims {xs : List Value} (h : prims_distinct xs = true)
-    (hp : ∀ x ∈ xs, eq_prim x = true) : xs.Nodup :=
-  ((prims_distinct_iff xs).mp h).imp_of_mem fun ha _ h => h (hp _ ha)
-
-theorem distinct_eq_iff {xs : List Value} : DistinctE (· = ·) xs ↔ xs.Nodup := Iff.rfl
-
-/-- A set that closures check at a type of elements that equality compares as values is one of the
-type. -/
-theorem setOk_of_tcv {O : Oracle} {P : Program} {K : Ty} {v : Value} (hK : keyTy K = true)
-    (hk : ∀ v, kindOk K v = true → eq_prim v = true) (h : TCV O P (.SetType K) v) :
-    setOkE K (keyOk K) (· = ·) v = true := by
+/-- A set that closures check at the type of the keys is one of the type, where Inox types the
+keys that closures check: `TCV` asks the elements to be distinct as the semantics compares them. -/
+theorem setOkE_of_tcv (hO : O.Sound) {P : Program} {cs : List Constructor} {ss : List ADTSort}
+    {K : Ty} {okK : Value → Bool} {D : Value → Prop} {E : Value → Value → Prop}
+    (hK : KeyEq O P cs ss K okK D E) (hk : ∀ x, TCV O P K x → okK x = true) {v : Value}
+    (h : TCV O P (.SetType K) v) : setOkE K okK E v = true := by
   cases h with
   | base h => simp [baseV] at h
-  | @set _ t xs h hok =>
-    have he := fun x hx => keyOk_of_tcv hK (tcve_iff.mp h x hx)
-    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq, erase_key hK] at hok
+  | @set _ t xs h hok hA =>
+    have he := fun x hx => hk x (tcve_iff.mp h x hx)
+    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq, hK.erase] at hok
+    have hA' : ∃ n, distinct_values O P n xs = .Ok true := hA.out
+    obtain ⟨n, hd⟩ := hA'
+    rw [distinctE_eq hO hK fun x hx => hK.dom_ok _ (he x hx)] at hd
     simp only [setOkE, hok.1, decide_true, Bool.true_and, Bool.and_eq_true, List.all_eq_true,
       decide_eq_true_eq]
-    exact ⟨he, nodup_of_prims hok.2 fun x hx => hk x (keyOk_kind hK (he x hx))⟩
+    exact ⟨he, by simpa using hd⟩
 
-/-- `setOk_of_tcv` for maps. -/
-theorem mapOk_of_tcv {O : Oracle} {P : Program} {K V : Ty} {v : Value} (hK : keyTy K = true)
-    (hV : keyTy V = true) (hk : ∀ v, kindOk K v = true → eq_prim v = true)
-    (h : TCV O P (.MapType K V) v) : mapOkE K V (keyOk K) (keyOk V) (· = ·) v = true := by
+/-- `setOkE_of_tcv` for maps, where Inox also types the values that closures check. -/
+theorem mapOkE_of_tcv (hO : O.Sound) {P : Program} {cs : List Constructor} {ss : List ADTSort}
+    {K V : Ty} {okK okV : Value → Bool} {D : Value → Prop} {E : Value → Value → Prop}
+    (hK : KeyEq O P cs ss K okK D E) (hV : ValEq O P V okV) (hk : ∀ x, TCV O P K x → okK x = true)
+    (hv : ∀ x, TCV O P V x → okV x = true) {v : Value} (h : TCV O P (.MapType K V) v) :
+    mapOkE K V okK okV E v = true := by
   cases h with
   | base h => simp [baseV] at h
-  | @map _ _ k t xs d h hd hok =>
-    have he : ∀ e ∈ xs, keyOk K (ekey e) = true ∧ keyOk V (eval' e) = true := fun ⟨a, b⟩ hm =>
-      (tcvm_iff.mp h a b hm).imp (keyOk_of_tcv hK) (keyOk_of_tcv hV)
-    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq, erase_key hK, erase_key hV] at hok
-    simp only [mapOkE, hok.1.1, hok.2, keyOk_of_tcv hV hd, decide_true, Bool.true_and,
-      Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq]
-    refine ⟨he, ?_⟩
-    rw [← map_keys_eq]
-    refine nodup_of_prims hok.1.2 fun x hx => ?_
-    rw [map_keys_eq] at hx
-    obtain ⟨e, hm, rfl⟩ := List.mem_map.mp hx
-    exact hk _ (keyOk_kind hK (he e hm).1)
+  | @map _ _ k t xs d h hd hok hA =>
+    have he : ∀ e ∈ xs, okK (ekey e) = true ∧ okV (eval' e) = true := fun ⟨a, b⟩ hm =>
+      (tcvm_iff.mp h a b hm).imp (hk _) (hv _)
+    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq, hK.erase, hV.erase] at hok
+    have hA' : ∃ n, distinct_values O P n (map_keys xs) = .Ok true := hA.out
+    obtain ⟨n, hdi⟩ := hA'
+    have hks : ∀ x ∈ xs.map ekey, D x := fun x hx => by
+      obtain ⟨e, hm, rfl⟩ := List.mem_map.mp hx
+      exact hK.dom_ok _ (he e hm).1
+    rw [map_keys_eq, distinctE_eq hO hK hks] at hdi
+    simp only [mapOkE, hok.1.1, hok.2, hv d hd, decide_true, Bool.true_and, Bool.and_eq_true,
+      List.all_eq_true, decide_eq_true_eq]
+    exact ⟨he, by simpa using hdi⟩
 
 /-! ## The check of the type of the function of merges -/
 
@@ -2037,10 +2225,11 @@ def mergeValTy (wide : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) 
   mergeKeyTy wide cs ss V
 
 /-- The type of the bound variable of the predicate that the check takes: the type of the keys, or,
-for keys of a primitive type or a type parameter, one of the same shape, or another such type where
-`skips`, quantifiers skip stuck instances. -/
+for keys of a primitive type or a type parameter, one of the same shape, or, where `skips`,
+quantifiers skip stuck instances, a primitive type or a type parameter, whose values are stuck against
+the keys. -/
 def mergeBinderTy (skips : Bool) (s K : Ty) : Bool :=
-  keyTy s && keyTy K && (subKey s K || skips) || tyBeq s K
+  keyTy s && (subKey s K || skips) || tyBeq s K
 
 /-- The bound variable of the predicate of the type of the keys. -/
 theorem binderOk_self {P : Program} {cs : List Constructor} {ss : List ADTSort} {K : Ty}
@@ -2048,30 +2237,49 @@ theorem binderOk_self {P : Program} {cs : List Constructor} {ss : List ADTSort} 
     (hK : KeyEq O P cs ss K okK D E) : BinderOk O P K okK D :=
   ⟨hK.toTyDet, .inl hK.dom_ok⟩
 
+/-- Keys and values of the types that the check takes are as the merges ask, and Inox types those
+that closures check. -/
+theorem mergeTcv_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {wide : Ty → Bool}
+    {K V s : Ty} (hK : mergeKeyTy wide cs ss K = true) (hV : mergeValTy wide cs ss V = true)
+    (hs : mergeBinderTy (partialFns (.Program fs cs ss is eqs ft)) s K = true) :
+    ∃ (okK : Value → Bool) (D : Value → Prop) (E : Value → Value → Prop) (okV okS : Value → Bool),
+      KeyEq O (.Program fs cs ss is eqs ft) cs ss K okK D E ∧ ValEq O (.Program fs cs ss is eqs ft) V okV ∧
+      BinderOk O (.Program fs cs ss is eqs ft) s okS D ∧
+      (∀ x, TCV O (.Program fs cs ss is eqs ft) K x → okK x = true) ∧
+      (∀ x, TCV O (.Program fs cs ss is eqs ft) V x → okV x = true) := by
+  have hV' : ∃ okV, ValEq O (.Program fs cs ss is eqs ft) V okV ∧
+      ∀ x, TCV O (.Program fs cs ss is eqs ft) V x → okV x = true := by
+    simp only [mergeValTy, mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at hV
+    rcases hV with hV | ⟨⟨-, hp⟩, hfo⟩
+    · exact ⟨_, valEq_key hO hV, fun _ h => keyOk_of_tcv hV h⟩
+    · exact ⟨_, valEq_plain hO hp hfo, fun _ h => plainOk_of_tcv hO hp h⟩
+  obtain ⟨okV, hV', htV⟩ := hV'
+  simp only [mergeBinderTy, Bool.or_eq_true, Bool.and_eq_true] at hs
+  cases hk : keyTy K
+  · simp only [mergeKeyTy, hk, Bool.false_or, Bool.and_eq_true] at hK
+    obtain ⟨⟨-, hp⟩, hfo⟩ := hK
+    rcases hs with ⟨hs1, hsk | hsk⟩ | hs
+    · cases hk.symm.trans (subKey_keyTy hsk).2
+    · exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo, hV', binderOk_plain hO hp hk hs1 hsk,
+        fun _ h => plainOk_of_tcv hO hp h, htV⟩
+    cases tyBeq_eq _ _ hs
+    exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo, hV', binderOk_self (keyEq_plain hO hp hfo),
+      fun _ h => plainOk_of_tcv hO hp h, htV⟩
+  · have hKe := keyEq_key hO (P := .Program fs cs ss is eqs ft) (cs := cs) (ss := ss) hk
+    rcases hs with ⟨hs1, hs2⟩ | hs
+    · exact ⟨_, _, _, _, _, hKe, hV', binderOk_key hO hs1 hs2, fun _ h => keyOk_of_tcv hk h, htV⟩
+    · cases tyBeq_eq _ _ hs
+      exact ⟨_, _, _, _, _, hKe, hV', binderOk_self hKe, fun _ h => keyOk_of_tcv hk h, htV⟩
+
 /-- Keys and values of the types that the check takes are as the merges ask. -/
 theorem mergeOk_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {wide : Ty → Bool}
     {K V s : Ty} (hK : mergeKeyTy wide cs ss K = true) (hV : mergeValTy wide cs ss V = true)
     (hs : mergeBinderTy (partialFns (.Program fs cs ss is eqs ft)) s K = true) :
     MergeOk O (.Program fs cs ss is eqs ft) cs ss K V s := by
-  have hV' : ∃ okV, ValEq O (.Program fs cs ss is eqs ft) V okV := by
-    simp only [mergeValTy, mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at hV
-    rcases hV with hV | ⟨⟨-, hp⟩, hfo⟩
-    · exact ⟨_, valEq_key hO hV⟩
-    · exact ⟨_, valEq_plain hO hp hfo⟩
-  obtain ⟨okV, hV'⟩ := hV'
-  simp only [mergeBinderTy, Bool.or_eq_true, Bool.and_eq_true] at hs
-  cases hk : keyTy K
-  · simp only [mergeKeyTy, hk, Bool.false_or, Bool.and_eq_true] at hK
-    obtain ⟨⟨-, hp⟩, hfo⟩ := hK
-    rcases hs with ⟨⟨-, h⟩, -⟩ | hs
-    · cases hk.symm.trans h
-    cases tyBeq_eq _ _ hs
-    exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo, hV', binderOk_self (keyEq_plain hO hp hfo)⟩
-  · rcases hs with ⟨⟨hs1, -⟩, hs2⟩ | hs
-    · exact ⟨_, _, _, _, _, keyEq_key hO (cs := cs) (ss := ss) hk, hV', binderOk_key hO hs1 hs2⟩
-    · cases tyBeq_eq _ _ hs
-      exact ⟨_, _, _, _, _, keyEq_key hO (cs := cs) (ss := ss) hk, hV', binderOk_self (keyEq_key hO (cs := cs) (ss := ss) hk)⟩
+  obtain ⟨okK, D, E, okV, okS, h1, h2, h3, -⟩ := mergeTcv_of hO hK hV hs
+  exact ⟨okK, D, E, okV, okS, h1, h2, h3⟩
 
 /-- The type of the function of merges, of keys and values of the types that the check takes, whose
 bound variable is of a type that it takes, where `skips`, quantifiers skip stuck instances, and whose
@@ -2120,19 +2328,12 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} {wide : Ty → Bool}
     hO.det (det_has_type_merge hO hK' hV' hs' (hadm _ _ hK hV) hma hmb hab hxy hxm hxa hxb hym hya
       hyb hma0 hmb0 hab0)⟩
 
-/-- The keys of a type of the function of merges are of a type whose values Inox keeps distinct in
-the sets and maps that it checks closures with (`eq_prim`), and its values are of a type of
-`keyTy`: then closures check the arguments as Inox types them. -/
-def mergeTcvOk : Ty → Bool
-  | .PiType (.Param _ (.SetType K) :: .Param _ (.MapType _ V) :: _) _ => keyTy V && match K with
-    | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ | .TypeParameter _ => true
-    | _ => false
-  | _ => false
-
 /-- The results of the merge are of the type of the result of the function, at all the arguments that
-are of the types of its parameters as closures check them, where these are of `mergeTcvOk`. -/
+are of the types of its parameters as closures check them: Inox types the keys and the values that
+closures check (`mergeTcv_of`), and the sets and maps that closures check are of distinct keys
+(`setOkE_of_tcv`, `mapOkE_of_tcv`). -/
 theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Ty → Bool}
-    (hT : mergeTyOk wide (partialFns R.program) R.ctors R.sorts T = true) (hk : mergeTcvOk T = true) {m a b : Id}
+    (hT : mergeTyOk wide (partialFns R.program) R.ctors R.sorts T = true) {m a b : Id}
     (hn : [m, a, b].Nodup) :
     ResultsRefined O R T (interpClosure T [m, a, b] (mergeBody m a b)) := by
   obtain ⟨K, V, s, x, y, m0, a0, b0, rfl, hK, hV, hs, hn0⟩ := mergeTyOk_spec hT
@@ -2140,24 +2341,10 @@ theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Ty �
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
-  obtain ⟨_, _, _, _, _, hKe, hVe, -⟩ := mergeOk_of hO hK hV hs
+  obtain ⟨_, _, _, _, _, hKe, hVe, hs', htK, htV⟩ := mergeTcv_of hO hK hV hs
   simp only [interpClosure_merge hKe.erase hVe.erase]
-  have hK0 : keyTy K = true := by
-    simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk
-    cases K <;> simp_all [keyTy]
-  obtain ⟨okS, hs'⟩ : ∃ okS, BinderOk O R.program s okS (fun v => kindOk K v = true) := by
-    simp only [mergeBinderTy, Bool.and_eq_true, Bool.or_eq_true] at hs
-    rcases hs with ⟨⟨hs1, -⟩, hs2⟩ | hs
-    · exact ⟨_, binderOk_key hO hs1 hs2⟩
-    · cases tyBeq_eq _ _ hs
-      exact ⟨_, binderOk_self (keyEq_key hO (cs := R.ctors) (ss := R.sorts) hK0)⟩
-  have hV' : keyTy V = true := by simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk; exact hk.1
-  have hk' : ∀ v, kindOk K v = true → eq_prim v = true := by
-    intro v hv
-    simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk
-    cases K <;> simp at hk <;> cases v <;> simp_all [kindOk, eq_prim]
-  exact refined_merge hO (keyEq_key hO hK0) (valEq_key hO hV') hs'
-    (fun v h => setOk_of_tcv hK0 hk' h) (fun v h => mapOk_of_tcv hK0 hV' hk' h)
+  exact refined_merge hO hKe hVe hs' (fun _ h => setOkE_of_tcv hO hKe htK h)
+    (fun _ h => mapOkE_of_tcv hO hKe hVe htK htV h)
     hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0
 
 /-! ## Inputs whose uninterpreted functions are those of merges -/
@@ -2185,8 +2372,7 @@ def mergesTypedCheck (wide : Ty → Bool) (R : InputRead) (is : List Interpretat
   is.all fun i => mergeInterpOk i && match i with
     | .Interpretation f tps _ _ _ _ => R.unintTys.all fun (g, tparams, T) =>
       g != f || tparams.length != tps.length ||
-        let T' := tyAt (tparams.zip tps) T
-        mergeTyOk wide (!R.total) R.ctors R.sorts T' && (!R.total || mergeTcvOk T')
+        mergeTyOk wide (!R.total) R.ctors R.sorts (tyAt (tparams.zip tps) T)
 
 /-- The interpretations `is` are merges that are typed (`mergesTypedCheck`), and the uninterpreted
 functions of `R` have type parameters: then `is` is typed as `InputRead.InterpsTyped` asks, where the
@@ -2217,12 +2403,11 @@ theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpret
   obtain ⟨hm, hT⟩ := h _ hb
   obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec hm
   have hT := hT _ hf
-  simp only [bne_self_eq_false, hl, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at hT
+  simp only [bne_self_eq_false, hl, Bool.false_or] at hT
   have hT1 : mergeTyOk wide (partialFns R.program) R.ctors R.sorts (tyAt (tparams.zip tps) T) = true := by
-    rw [partialFns_program]; exact hT.1
+    rw [partialFns_program]; exact hT
   obtain ⟨h1, h2⟩ := mergeInterp_typed hO hadm hT1 hn
-  refine ⟨h1, h2, fun ht => mergeInterp_refined hO hT1 (hT.2.resolve_left ?_) hn⟩
-  simpa using ht
+  exact ⟨h1, h2, fun _ => mergeInterp_refined hO hT1 hn⟩
 
 theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Ty → Bool}
     (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →

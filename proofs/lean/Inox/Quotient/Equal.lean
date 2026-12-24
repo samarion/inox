@@ -437,7 +437,8 @@ theorem MapR.merge {ks ks' : List Value} {xs ys vs ws : List MapEntry} {d d' c c
   · exact hv.get u hu
 
 /-- Maps of comparable values are alike when they give each class of keys alike values. -/
-theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} :
+theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} (ht : infKey t = true)
+    (ht' : infKey t' = true) :
     Alike O P F Rep (.map K W) (.MapV t u xs d) (.MapV t' u' ys d') ↔
       MapR O P F Rep K (Alike O P F Rep W) xs d ys d' := by
   have hK := cmp_shape (F := F) hO hL K
@@ -458,7 +459,7 @@ theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} :
       · exact m a k h
     have ky : ∀ x v, MapEntry.MapEntry x v ∈ xs ++ ys → HasS O P F Rep K x := fun x v h =>
       (List.mem_append.1 h).elim (fun h => (hx x v h).1.1) fun h => (hy x v h).1.1
-    have h1 := veq_map hO.toSoundRest (eqB O P) (kt := t) (vt := u) (kt' := t') (vt' := u')
+    have h1 := veq_map hO.toSoundRest (eqB O P) ht (kt := t) (vt := u) (kt' := t') (vt' := u')
       (xs := xs) (ys := ys) (d := d) (d' := d')
       (fun x v hx' y w hy' => hK.ev x y (ky x v hx') (ky y w hy'))
       fun a b ha hb => hW.ev a b (val a ha) (val b hb)
@@ -467,8 +468,8 @@ theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} :
     exact ⟨fun h => veq_unique h1 h, fun h => by rwa [h] at h1⟩
   constructor
   · rintro ⟨⟨hx, px⟩, ⟨hy, py⟩, h⟩
-    cases hx with | map kx vx dx =>
-    cases hy with | map ky vy dy =>
+    cases hx with | map kx vx dx _ =>
+    cases hy with | map ky vy dy _ =>
     cases px with
     | base hk => cases hk
     | map qx wx ex =>
@@ -491,18 +492,19 @@ theorem alike_map {t u t' u' : Ty} {xs ys : List MapEntry} {d d' : Value} :
       fun x v m => let ⟨h1, _, h2⟩ := h.right x v m; ⟨h1, h2.2.1⟩
     have dx := h.dflt.1
     have dy := h.dflt.2.1
-    exact ⟨⟨.map (fun x v m => (mx x v m).1.1) (fun x v m => (mx x v m).2.1) dx.1,
+    exact ⟨⟨.map (fun x v m => (mx x v m).1.1) (fun x v m => (mx x v m).2.1) dx.1 ht,
         .map (fun x v m => (mx x v m).1.2) (fun x v m => (mx x v m).2.2) dx.2⟩,
-      ⟨.map (fun x v m => (my x v m).1.1) (fun x v m => (my x v m).2.1) dy.1,
+      ⟨.map (fun x v m => (my x v m).1.1) (fun x v m => (my x v m).2.1) dy.1 ht',
         .map (fun x v m => (my x v m).1.2) (fun x v m => (my x v m).2.2) dy.2⟩,
       (key mx my dx dy).2 ⟨eqB_of_veq h.dflt.2.2, fun k hk => eqB_of_veq (h.get k hk).2.2⟩⟩
 
 omit hO hL in
 theorem alike_map_inv {a b : Value} (h : Alike O P F Rep (.map K W) a b) :
-    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' := by
+    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧ infKey t = true ∧
+      infKey t' = true := by
   obtain ⟨⟨ha, -⟩, ⟨hb, -⟩, -⟩ := h
   cases ha with
-  | map _ _ _ => cases hb with | map _ _ _ => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩
+  | map _ _ _ i1 => cases hb with | map _ _ _ i2 => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, i1, i2⟩
 
 end
 

@@ -1,11 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-
 module
+
+@[expose] public section
 
 -- Generated from semantics.md by inox.semantics.Codegen. Do not edit: change semantics.md
 -- and regenerate (see proofs/README.md).
-
-@[expose] public section
 
 set_option autoImplicit false
 set_option linter.unusedVariables false
@@ -3422,6 +3421,245 @@ def sort_equality (P : Program) (c : Id) : Option Id :=
     | _ =>
       Option.none))
 
+def pow_upto (acc : Int) (b : Int) (e : Int) (c : Int) : Int :=
+  (if _h : c ≤ acc then
+    c
+  else
+    (if _h : e ≤ (0 : Int) then
+      acc
+    else
+      (if _h : b ≤ (1 : Int) then
+        (acc * b)
+      else
+        (pow_upto (acc * b) b (e - (1 : Int)) c))))
+termination_by e.toNat
+decreasing_by omega
+
+def ctx_type (ctx : List Param) (x : Id) : Option Ty :=
+  (match ctx with
+  | List.nil =>
+    Option.none
+  | (List.cons (Param.Param y t) rest) =>
+    (if _h : x = y then
+      (Option.some t)
+    else
+      (ctx_type rest x)))
+
+mutual
+def subst_type (s : List Param) (t : Ty) : Ty :=
+  match t with
+  | Ty.IntegerType =>
+    Ty.IntegerType
+  | Ty.BooleanType =>
+    Ty.BooleanType
+  | Ty.UnitType =>
+    Ty.UnitType
+  | Ty.CharType =>
+    Ty.CharType
+  | Ty.RealType =>
+    Ty.RealType
+  | Ty.StringType =>
+    Ty.StringType
+  | (Ty.BVType sg w) =>
+    (Ty.BVType sg w)
+  | (Ty.FPType ex m) =>
+    (Ty.FPType ex m)
+  | Ty.RoundingModeType =>
+    Ty.RoundingModeType
+  | (Ty.TypeParameter x) =>
+    (match (ctx_type s x) with
+    | (Option.some u) =>
+      u
+    | Option.none =>
+      (Ty.TypeParameter x))
+  | (Ty.TupleType ts) =>
+    (Ty.TupleType (subst_types s ts))
+  | (Ty.SetType u) =>
+    (Ty.SetType (subst_type s u))
+  | (Ty.BagType u) =>
+    (Ty.BagType (subst_type s u))
+  | (Ty.MapType u w) =>
+    (Ty.MapType (subst_type s u) (subst_type s w))
+  | (Ty.FunctionType ts u) =>
+    (Ty.FunctionType (subst_types s ts) (subst_type s u))
+  | (Ty.ADTType srt ts) =>
+    (Ty.ADTType srt (subst_types s ts))
+  | (Ty.RefinementType _ u _) =>
+    (subst_type s u)
+  | Ty.PropType =>
+    Ty.PropType
+  | (Ty.PiType ps u) =>
+    (Ty.FunctionType (subst_params s ps) (subst_type s u))
+  | (Ty.SigmaType ps u) =>
+    (Ty.TupleType (append_types (subst_params s ps) (List.cons (subst_type s u) List.nil)))
+
+def subst_types (s : List Param) (ts : List Ty) : List Ty :=
+  (match ts with
+  | List.nil =>
+    List.nil
+  | (List.cons t rest) =>
+    (List.cons (subst_type s t) (subst_types s rest)))
+
+def subst_params (s : List Param) (ps : List Param) : List Ty :=
+  (match ps with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param _ t) rest) =>
+    (List.cons (subst_type s t) (subst_params s rest)))
+end
+
+def param_types (ps : List Param) : List Ty :=
+  (match ps with
+  | List.nil =>
+    List.nil
+  | (List.cons (Param.Param _ t) rest) =>
+    (List.cons t (param_types rest)))
+
+def zip_params (xs : List Id) (ts : List Ty) : List Param :=
+  (match xs with
+  | List.nil =>
+    List.nil
+  | (List.cons x rest) =>
+    (match ts with
+    | List.nil =>
+      List.nil
+    | (List.cons t more) =>
+      (List.cons (Param.Param x t) (zip_params rest more))))
+
+mutual
+def count_upto (ss : List ADTSort) (cs : List Constructor) (k : Int) (c : Int) (t : Ty) : Option Int :=
+  (match t with
+  | Ty.BooleanType =>
+    (Option.some (min (2 : Int) c))
+  | Ty.UnitType =>
+    (Option.some (min (1 : Int) c))
+  | Ty.CharType =>
+    (Option.some (min (65536 : Int) c))
+  | Ty.RoundingModeType =>
+    (Option.some (min (5 : Int) c))
+  | (Ty.BVType _ w) =>
+    (Option.some (pow_upto (1 : Int) (2 : Int) w c))
+  | (Ty.FPType e s) =>
+    (Option.some (min ((pow_upto ((pow_upto (1 : Int) (2 : Int) e c) - (1 : Int)) (2 : Int) s c) + (3 : Int)) c))
+  | (Ty.TupleType ts) =>
+    (count_product ss cs k c ts)
+  | (Ty.SetType u) =>
+    (match (count_upto ss cs k c u) with
+    | (Option.some n) =>
+      (Option.some (pow_upto (1 : Int) (2 : Int) n c))
+    | Option.none =>
+      Option.none)
+  | (Ty.MapType u w) =>
+    (match (count_upto ss cs k c u) with
+    | (Option.some n) =>
+      (match (count_upto ss cs k c w) with
+      | (Option.some m) =>
+        (Option.some (pow_upto (1 : Int) m n c))
+      | Option.none =>
+        Option.none)
+    | Option.none =>
+      Option.none)
+  | (Ty.ADTType s tps) =>
+    (match (lookup_sort ss s) with
+    | (Result.Ok (ADTSort.Sort _ tparams _ Option.none)) =>
+      (count_ctors ss cs k c s (zip_params tparams tps) cs)
+    | _ =>
+      Option.none)
+  | _ =>
+    Option.none)
+termination_by (k.toNat, 2, sizeOf t)
+
+def count_product (ss : List ADTSort) (cs : List Constructor) (k : Int) (c : Int) (ts : List Ty) : Option Int :=
+  (match ts with
+  | List.nil =>
+    (Option.some (min (1 : Int) c))
+  | (List.cons t rest) =>
+    (match (count_upto ss cs k c t) with
+    | (Option.some n) =>
+      (match (count_product ss cs k c rest) with
+      | (Option.some m) =>
+        (Option.some (min (n * m) c))
+      | Option.none =>
+        Option.none)
+    | Option.none =>
+      Option.none))
+termination_by (k.toNat, 2, sizeOf ts)
+
+def count_ctors (ss : List ADTSort) (cs : List Constructor) (k : Int) (c : Int) (s : Id) (targs : List Param) (xs : List Constructor) : Option Int :=
+  (if _h : k ≤ (0 : Int) then
+    Option.none
+  else
+    (match xs with
+    | List.nil =>
+      (Option.some (0 : Int))
+    | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
+      (match (count_ctors ss cs k c s targs rest) with
+      | (Option.some m) =>
+        (if _h : s2 = s then
+          (match (count_product ss cs (k - (1 : Int)) c (erase_all (subst_types targs (param_types fs)))) with
+          | (Option.some n) =>
+            (Option.some (min (n + m) c))
+          | Option.none =>
+            Option.none)
+        else
+          (Option.some m))
+      | Option.none =>
+        Option.none)))
+termination_by (k.toNat, 1, sizeOf xs)
+decreasing_by all_goals (simp_wf; first | (apply Prod.Lex.left; omega) | (apply Prod.Lex.right; apply Prod.Lex.right; simp; omega))
+end
+
+def append_entries (xs : List MapEntry) (ys : List MapEntry) : List MapEntry :=
+  (match xs with
+  | List.nil =>
+    ys
+  | (List.cons e rest) =>
+    (List.cons e (append_entries rest ys)))
+
+def distinct_keys (O : Oracle) (P : Program) (fuel : Int) (acc : List Value) (es : List MapEntry) : Result Int :=
+  (match es with
+  | List.nil =>
+    (Result.Ok (0 : Int))
+  | (List.cons (MapEntry.MapEntry k _) rest) =>
+    (match (O.set_contains P fuel acc k) with
+    | Result.Ok in_ =>
+      (if _h : in_ = true then
+        (distinct_keys O P fuel acc rest)
+      else
+        (match (distinct_keys O P fuel (List.cons k acc) rest) with
+        | Result.Ok m =>
+          (Result.Ok (m + (1 : Int)))
+        | Result.Stuck => Result.Stuck
+        | Result.OutOfFuel => Result.OutOfFuel))
+    | Result.Stuck => Result.Stuck
+    | Result.OutOfFuel => Result.OutOfFuel))
+
+def unfold_count (ss : List ADTSort) : Int :=
+  (match ss with
+  | List.nil =>
+    (0 : Int)
+  | (List.cons (ADTSort.Sort _ _ Option.none Option.none) rest) =>
+    ((1 : Int) + (unfold_count rest))
+  | (List.cons _ rest) =>
+    (unfold_count rest))
+
+def keys_cover (O : Oracle) (P : Program) (fuel : Int) (t : Ty) (xs : List MapEntry) (ys : List MapEntry) : Result Bool :=
+  (match P with
+  | (Program.Program _ cs ss _ _ _) =>
+    (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (1 : Int) (erase t)) with
+    | Option.none =>
+      (Result.Ok false)
+    | (Option.some _) =>
+      (match (distinct_keys O P fuel List.nil (append_entries xs ys)) with
+      | Result.Ok n =>
+        (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (n + (1 : Int)) (erase t)) with
+        | (Option.some c) =>
+          (Result.Ok (decide (c ≤ n)))
+        | Option.none =>
+          (Result.Ok false))
+      | Result.Stuck => Result.Stuck
+      | Result.OutOfFuel => Result.OutOfFuel)))
+
 def valid_chars (cs : List Int) : Bool :=
   (match cs with
   | List.nil =>
@@ -3488,13 +3726,6 @@ def prim_has_type (v : Value) (t : Ty) : Bool :=
   | _ =>
     false)
 
-def param_types (ps : List Param) : List Ty :=
-  (match ps with
-  | List.nil =>
-    List.nil
-  | (List.cons (Param.Param _ t) rest) =>
-    (List.cons t (param_types rest)))
-
 def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
   (match v with
   | (Value.BoolV b) =>
@@ -3549,10 +3780,10 @@ def same_upto (O : Oracle) (P : Program) (n : Int) (a : Value) (b : Value) : Boo
         ((same_counts O P n List.nil xs ys) && (same_counts O P n List.nil ys xs))
       | _ =>
         false)
-    | (Value.MapV _ _ xs d) =>
+    | (Value.MapV kt _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
-        ((same_upto O P n d e) && ((same_entries_of O P n List.nil xs ys e) && (same_entries_of O P n List.nil ys xs d)))
+        (((same_upto O P n d e) || (decide (∃ (fuel : Int), (decide ((keys_cover O P fuel kt xs ys) = (Result.Ok true))) = true))) && ((same_entries_of O P n List.nil xs ys e) && (same_entries_of O P n List.nil ys xs d)))
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
@@ -3809,96 +4040,12 @@ def erase_type (a : Option Ty) : Option Ty :=
   | Option.none =>
     Option.none)
 
-def ctx_type (ctx : List Param) (x : Id) : Option Ty :=
-  (match ctx with
-  | List.nil =>
-    Option.none
-  | (List.cons (Param.Param y t) rest) =>
-    (if _h : x = y then
-      (Option.some t)
-    else
-      (ctx_type rest x)))
-
-def zip_params (xs : List Id) (ts : List Ty) : List Param :=
-  (match xs with
-  | List.nil =>
-    List.nil
-  | (List.cons x rest) =>
-    (match ts with
-    | List.nil =>
-      List.nil
-    | (List.cons t more) =>
-      (List.cons (Param.Param x t) (zip_params rest more))))
-
 def append_params (ps : List Param) (qs : List Param) : List Param :=
   (match ps with
   | List.nil =>
     qs
   | (List.cons p rest) =>
     (List.cons p (append_params rest qs)))
-
-mutual
-def subst_type (s : List Param) (t : Ty) : Ty :=
-  match t with
-  | Ty.IntegerType =>
-    Ty.IntegerType
-  | Ty.BooleanType =>
-    Ty.BooleanType
-  | Ty.UnitType =>
-    Ty.UnitType
-  | Ty.CharType =>
-    Ty.CharType
-  | Ty.RealType =>
-    Ty.RealType
-  | Ty.StringType =>
-    Ty.StringType
-  | (Ty.BVType sg w) =>
-    (Ty.BVType sg w)
-  | (Ty.FPType ex m) =>
-    (Ty.FPType ex m)
-  | Ty.RoundingModeType =>
-    Ty.RoundingModeType
-  | (Ty.TypeParameter x) =>
-    (match (ctx_type s x) with
-    | (Option.some u) =>
-      u
-    | Option.none =>
-      (Ty.TypeParameter x))
-  | (Ty.TupleType ts) =>
-    (Ty.TupleType (subst_types s ts))
-  | (Ty.SetType u) =>
-    (Ty.SetType (subst_type s u))
-  | (Ty.BagType u) =>
-    (Ty.BagType (subst_type s u))
-  | (Ty.MapType u w) =>
-    (Ty.MapType (subst_type s u) (subst_type s w))
-  | (Ty.FunctionType ts u) =>
-    (Ty.FunctionType (subst_types s ts) (subst_type s u))
-  | (Ty.ADTType srt ts) =>
-    (Ty.ADTType srt (subst_types s ts))
-  | (Ty.RefinementType _ u _) =>
-    (subst_type s u)
-  | Ty.PropType =>
-    Ty.PropType
-  | (Ty.PiType ps u) =>
-    (Ty.FunctionType (subst_params s ps) (subst_type s u))
-  | (Ty.SigmaType ps u) =>
-    (Ty.TupleType (append_types (subst_params s ps) (List.cons (subst_type s u) List.nil)))
-
-def subst_types (s : List Param) (ts : List Ty) : List Ty :=
-  (match ts with
-  | List.nil =>
-    List.nil
-  | (List.cons t rest) =>
-    (List.cons (subst_type s t) (subst_types s rest)))
-
-def subst_params (s : List Param) (ps : List Param) : List Ty :=
-  (match ps with
-  | List.nil =>
-    List.nil
-  | (List.cons (Param.Param _ t) rest) =>
-    (List.cons (subst_type s t) (subst_params s rest)))
-end
 
 def ctor_sort (cs : List Constructor) (c : Id) : Option Id :=
   (match (lookup_ctor cs c) with
@@ -8304,10 +8451,10 @@ def same_upto_with (O : Oracle) (qa : Question → Bool) (P : Program) (n : Int)
         ((same_counts_with O qa P n List.nil xs ys) && (same_counts_with O qa P n List.nil ys xs))
       | _ =>
         false)
-    | (Value.MapV _ _ xs d) =>
+    | (Value.MapV kt _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
-        ((same_upto_with O qa P n d e) && ((same_entries_of_with O qa P n List.nil xs ys e) && (same_entries_of_with O qa P n List.nil ys xs d)))
+        (((same_upto_with O qa P n d e) || (decide (∃ (fuel : Int), (decide ((keys_cover O P fuel kt xs ys) = (Result.Ok true))) = true))) && ((same_entries_of_with O qa P n List.nil xs ys e) && (same_entries_of_with O qa P n List.nil ys xs d)))
       | _ =>
         false)
     | (Value.ADTV c _ xs) =>
@@ -8916,10 +9063,18 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         ((ext_subset_with O qa P xs ys) && (ext_subset_with O qa P ys xs))
       | _ =>
         false)
-    | (Value.ADTV c _ xs) =>
+    | (Value.ADTV c tps xs) =>
       (match (sort_equality P c) with
-      | (Option.some _) =>
-        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
+      | (Option.some f) =>
+        ((decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)) || (match xs with
+        | (List.cons x List.nil) =>
+          (match b with
+          | (Value.ADTV _ _ (List.cons y List.nil)) =>
+            (decide (∃ (fuel : Int) (t : Expr) (cenv : Env), ((decide ((call O P false fuel f tps List.nil (List.cons x (List.cons y List.nil))) = (Result.Ok (Value.PropV t cenv)))) && (qa (Question.prop_holds P cenv t))) = true))
+          | _ =>
+            false)
+        | _ =>
+          false))
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>
@@ -9072,7 +9227,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
         Result.Stuck)
-    | (Value.MapV _ _ xs d) =>
+    | (Value.MapV kt _ xs d) =>
       (match b with
       | (Value.MapV _ _ ys e) =>
         (match (O.value_eq P fuel d e) with
@@ -9087,7 +9242,21 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
             | Result.Stuck => Result.Stuck
             | Result.OutOfFuel => Result.OutOfFuel)
           else
-            (Result.Ok false))
+            (match (keys_cover O P fuel kt xs ys) with
+            | Result.Ok all =>
+              (if _h : all = true then
+                (match (O.same_entries P fuel xs xs d ys e) with
+                | Result.Ok l =>
+                  (if _h : l = true then
+                    (O.same_entries P fuel ys xs d ys e)
+                  else
+                    (Result.Ok false))
+                | Result.Stuck => Result.Stuck
+                | Result.OutOfFuel => Result.OutOfFuel)
+              else
+                (Result.Ok false))
+            | Result.Stuck => Result.Stuck
+            | Result.OutOfFuel => Result.OutOfFuel))
         | Result.Stuck => Result.Stuck
         | Result.OutOfFuel => Result.OutOfFuel)
       | _ =>
@@ -9609,10 +9778,18 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
         ((ext_subset O P xs ys) && (ext_subset O P ys xs))
       | _ =>
         false)
-    | (Value.ADTV c _ xs) =>
+    | (Value.ADTV c tps xs) =>
       (match (sort_equality P c) with
-      | (Option.some _) =>
-        (decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true))
+      | (Option.some f) =>
+        ((decide (∃ (fuel : Int), (decide ((O.value_eq P fuel a b) = (Result.Ok true))) = true)) || (match xs with
+        | (List.cons x List.nil) =>
+          (match b with
+          | (Value.ADTV _ _ (List.cons y List.nil)) =>
+            (decide (∃ (fuel : Int) (t : Expr) (cenv : Env), ((decide ((call O P false fuel f tps List.nil (List.cons x (List.cons y List.nil))) = (Result.Ok (Value.PropV t cenv)))) && (O.prop_holds P cenv t)) = true))
+          | _ =>
+            false)
+        | _ =>
+          false))
       | Option.none =>
         (match b with
         | (Value.ADTV d _ ys) =>

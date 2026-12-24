@@ -1,7 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Reached.Check
+public import Inox.Rules.Norm
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -200,6 +200,9 @@ def doneDefs (done : List Step) : List (SmtTerm × SmtTerm) :=
     | .define c rhs => some (__eo_to_smt c, __eo_to_smt rhs)
     | _ => none
 
+theorem doneDefs_append (xs ys : List Step) : doneDefs (xs ++ ys) = doneDefs xs ++ doneDefs ys :=
+  List.filterMap_append
+
 /-- The targets of the `Enables` steps of `done` that are not of `cyc`, with their blockers. -/
 def doneEnab (cyc : List SmtTerm) (done : List Step) : List (SmtTerm × List SmtTerm) :=
   done.filterMap fun st => match st with
@@ -227,23 +230,135 @@ def candsOf (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) (done : Lis
   let ts := doneTargets cyc done
   cands.filter fun q => ts.contains q.1
 
+/-- What the check of the conditions of assumptions reads of the certificate: its datatypes and
+signatures, the free variables of the query, and the expressions of the query that evaluate, of
+Boolean type. -/
+structure CondSrc where
+  D : List Data
+  S : List Sig
+  Γ : List (Semantics.Id × Semantics.Ty)
+  qs : List Semantics.Expr
+
+/-- `CondSrc` of the certificate `r`. -/
+def condSrcOf (r : TermSteps) : CondSrc :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  ⟨D, S, Γ, (queryEv r).filter fun q => dataCheck D && boolTyB D S Γ q⟩
+
+/-- Evaluating the call `c'` goes through an assumption whose condition calls `c`, under the
+literals `K`: the body read from the equation of the function of `c'` has it, with the arguments of
+`c'` for its parameters. The translation of the body leaves its assumptions out, so that
+`reachesBody` doesn't see these calls. -/
+def bodyCondCalls (s : CondSrc) (eqs : List Equation) (K : List (SmtTerm × Bool))
+    (c c' : SmtTerm) : Bool :=
+  eqs.any fun e => decide (smtHead (lhsOf e) = smtHead c') &&
+    (assumesCall s.D s.S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K c
+      (bodyOf e) && paramsB e.params (smtArgs c'))
+
+/-- Evaluation goes through the call `c` in the condition of an assumption, under the literals `K`:
+one of the query, or one of the body of a call of `J` whose guard `K` makes true. -/
+def condReached (s : CondSrc) (eqs : List Equation) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  s.qs.any (assumesCall s.D s.S s.Γ (fun t => t) K c) ||
+    J.any fun j => decide (known K j.1 = some true) && bodyCondCalls s eqs K c j.2
+
+/-- The first disjunction that `K` makes true, neither side of which it makes true. -/
+def openOr (K : List (SmtTerm × Bool)) : Option (SmtTerm × SmtTerm) :=
+  K.findSome? fun
+    | (.or x y, true) =>
+      if known K x = some true ∨ known K y = some true then none else some (x, y)
+    | _ => none
+
+/-- The cases of the disjunctions that the literals `K` make true, `n` of them deep: `K` with the
+literals that one of the sides makes known, where `nm` puts the definitions of `p` in place. -/
+def orCases (p : Paths) (nm : SmtTerm → SmtTerm) : Nat → List (SmtTerm × Bool) → List (List (SmtTerm × Bool))
+  | 0, K => [K]
+  | n + 1, K => match openOr K with
+    | none => [K]
+    | some (x, y) => [x, y].flatMap fun t =>
+      let K' := p.under t
+      orCases p nm n (K ++ (K' ++ K'.map fun k => (nm k.1, k.2)))
+
+/-- The call `c` with its arguments reduced under the literals `K` once `nm` puts definitions in place. -/
+def redCall (nm : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) : SmtTerm :=
+  spine (smtHead c) ((smtArgs c).map fun t => red K (nm t))
+
+/-- In each case of the disjunctions of `K` (`orCases`), evaluation goes through the call `c`, with
+the arguments that it has there: such as a call that several branches of the program share, whose
+arguments the query defines by which of the branches is taken. -/
+def reachedInCases (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  (orCases p nm 4 K).all fun K =>
+    let c := redCall nm K c
+    let J := J.map fun j => (j.1, redCall nm K j.2)
+    (J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
+      (reachedBy p.eqs p.base p.alls J K c || condReached s p.eqs J K c)
+
 /-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
 the check of the facts reads once. -/
-def enablesSemBQ (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
+def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
     Bool :=
-  cands.all fun q => !decide (q.1 = __eo_to_smt c) ||
-    bs.all fun b => reachedBy p.eqs p.base p.alls J (p.under (__eo_to_smt b)) q.2
+  let cs := (cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2)
+  let J' := J ++ J.map fun j => (j.1, p.normCall j.2)
+  cs.isEmpty || bs.all fun b =>
+    let K := p.withNorm (p.under (__eo_to_smt b))
+    cs.all fun c =>
+      (J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
+        ((reachedBy p.eqs p.base p.alls J' K c ||
+            reachedBy p.eqs p.base p.alls J' K (p.normCall c)) ||
+          (condReached s p.eqs J' K c || condReached s p.eqs J' K (p.normCall c))) ||
+        reachedInCases s p p.norm J K c
 
-/-- `enablesSemB`, from the paths `p0` of the certificate, which the check reads once. -/
-def enablesSemBP (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
+/-- `enablesSemBQ`, where `nm` puts the definitions of `p` in place, and `J'` are the calls `J`, also
+with them in place. -/
+def enablesSemWith (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
+    (J J' cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) : Bool :=
+  let cs := (cands.filter fun q => decide (q.1 = __eo_to_smt c)).map fun q =>
+    (q.2, spine (smtHead q.2) ((smtArgs q.2).map nm))
+  cs.isEmpty || bs.all fun b =>
+    let K := p.under (__eo_to_smt b)
+    let K := K ++ (K.map fun k => (nm k.1, k.2)).filter fun k => !K.contains k
+    cs.all fun c =>
+      (J.any fun j => decide (j.2 = c.1) && decide (known K j.1 = some true)) ||
+        ((reachedBy p.eqs p.base p.alls J' K c.1 ||
+            reachedBy p.eqs p.base p.alls J' K c.2) ||
+          (condReached s p.eqs J' K c.1 || condReached s p.eqs J' K c.2)) ||
+        reachedInCases s p nm J K c.1
+
+theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
+    (bs : List Term) :
+    enablesSemWith s p p.norm J (J ++ J.map fun j => (j.1, p.normCall j.2)) cands c bs =
+      enablesSemBQ s p J cands c bs := by
+  simp only [enablesSemWith, enablesSemBQ, List.isEmpty_map, List.all_map]
+  rfl
+
+/-- `enablesSemBQ`, reading the definitions once. -/
+def enablesSemBQOnce (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
+    (bs : List Term) : Bool :=
+  let σ := p.binds
+  let nm := fun t => flatT (normT σ 8 t)
+  enablesSemWith s p nm J (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map nm)))
+    cands c bs
+
+@[csimp] theorem enablesSemBQ_eq_once : @enablesSemBQ = @enablesSemBQOnce := by
+  funext s p J cands c bs
+  exact (enablesSemWith_eq s p J cands c bs).symm
+
+/-- `enablesSemB`, from the paths `p0` of the certificate, which the check reads once, and what the check of the conditions of assumptions reads of it. -/
+def enablesSemBP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
     (done : List Step) (c : Term) (bs : List Term) : Bool :=
-  enablesSemBQ (pathsSemP p0 cyc done) (candsOf cands cyc done) cands c bs
+  enablesSemBQ s (pathsSemP p0 cyc done) (candsOf cands cyc done) cands c bs
 
 /-- Under each blocker of `bs`, evaluation goes through each call that `c` guards, with the
-definitions and the targets of `done`, and the calls that the targets of `cyc` among them guard. -/
+definitions and the targets of `done`, and the calls that the targets of `cyc` among them guard, or
+the blocker makes one of these targets known that guards the call. The calls are compared with the
+definitions of constants in place too (`Paths.normCall`), and in each case of the disjunctions that the
+blocker makes true (`reachedInCases`). This may be `c` itself, as for the failure
+of the postcondition of the call: it is defined to hold only where `c` does. -/
 def enablesSemB (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
     (done : List Step) (c : Term) (bs : List Term) : Bool :=
-  enablesSemBP (pathsOf r) cands cyc done c bs
+  enablesSemBP (condSrcOf r) (pathsOf r) cands cyc done c bs
 
 /-- Whether the constants of `ts` are among those of `assums`. -/
 def termsBefore (ts assums : List Term) : Bool :=
@@ -259,21 +374,21 @@ def targetsOf (sts : List Step) : List Term :=
 /-- The check of each `Enables` step of `sts`, given the steps `done` and the clauses `assums`
 before it: it has blockers; a target of `cyc` has its calls' constants among those of `assums`
 and `enablesSemB`, and any other has its blockers' constants among them. -/
-def enablesSemAllP (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
+def enablesSemAllP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
     List Step → List Term → List Step → Bool
   | _, _, [] => true
   | done, assums, st :: sts =>
     (match st with
       | .enables c bs => !bs.isEmpty && (if isCyc cyc c then
-          callsBefore cands c assums && enablesSemBP p0 cands cyc done c bs
+          callsBefore cands c assums && enablesSemBP s p0 cands cyc done c bs
         else termsBefore bs assums)
       | _ => true) &&
-    enablesSemAllP p0 cands cyc (done ++ [st]) (assums ++ st.clauses) sts
+    enablesSemAllP s p0 cands cyc (done ++ [st]) (assums ++ st.clauses) sts
 
 /-- `enablesSemAllP` from the paths of `r`, which it reads once. -/
 def enablesSemAll (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
     List Step → List Term → List Step → Bool :=
-  enablesSemAllP (pathsOf r) cands cyc
+  enablesSemAllP (condSrcOf r) (pathsOf r) cands cyc
 
 /-- The check of the `Enables` steps of `r`, with the calls that the activation literals guard
 (`callCands`): the targets are distinct, and `enablesSemAll`. -/
@@ -282,29 +397,19 @@ def enablesCheck (r : TermSteps) : Bool :=
 
 /-- `cyclicFactP`, from the paths `p` and the calls `J` of all the steps, which the check of the
 facts reads once. -/
-def cyclicFactQ (r : TermSteps) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
+def cyclicFactQ (r : TermSteps) (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
     (cyc : List SmtTerm) (t : Term) : Bool :=
   match t with
   | .Apply (.Apply (.UOp .imp) b) c =>
     decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) && isCyc cyc c && r.fresh.any (fun st => match st with
       | .enables c' _ => decide (c' = c)
-      | _ => false) && enablesSemBQ p J cands c [b]
+      | _ => false) && enablesSemBQ s p J cands c [b]
   | _ => false
 
 /-- `cyclicFactB`, from the paths `p0`, the calls `cands` and the targets `cyc` of `r`, which the
 check reads once for all the facts. -/
-def cyclicFactP (r : TermSteps) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
+def cyclicFactP (r : TermSteps) (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm))
     (cyc : List SmtTerm) (t : Term) : Bool :=
-  cyclicFactQ r (pathsSemP p0 cyc r.fresh) (candsOf cands cyc r.fresh) cands cyc t
-
-/-- A Boolean fact `(=> b c)` of a target of `cycTargets` under whose blocker evaluation goes through each
-call that the target guards, with all the steps. -/
-def cyclicFactB (r : TermSteps) (t : Term) : Bool :=
-  cyclicFactP r (pathsOf r) (callCands r) (cycTargets r) t
-
-/-- The facts that `covered` covers, and the cyclic `Enables` facts when `enablesCheck` accepts
-`r` (`cyclicFactB`). -/
-def coveredMix (r : TermSteps) (covered : Term → Bool) (t : Term) : Bool :=
-  covered t || (enablesCheck r && cyclicFactB r t)
+  cyclicFactQ r s (pathsSemP p0 cyc r.fresh) (candsOf cands cyc r.fresh) cands cyc t
 
 end Inox.Rules

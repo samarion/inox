@@ -1,8 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.GTMono
 public import Inox.Joined.Stored
+public import Inox.Joined.GTMono
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -171,6 +171,11 @@ def _root_.Inox.Semantics.Oracle.NoOpaque (O : Oracle) (P : Program) : Prop :=
 theorem noOpaque_of_admits {O : Oracle} {P : Program} (h : ∀ t v, O.admits P t v = true) :
     O.NoOpaque P := fun _ _ _ ⟨_, h2⟩ => by rw [h] at h2; cases h2
 
+/-- An oracle that admits every closure or those that come to no `PropAssume` has none opaque: it admits
+closures whatever their type. -/
+theorem noOpaque_of_typingWF {O : Oracle} {P : Program} (h : O.TypingWF P) : O.NoOpaque P :=
+  fun _ _ _ ⟨h1, h2⟩ => by rw [(h.admits_iff _ _).2 ((h.admits_iff _ _).1 h1)] at h2; cases h2
+
 /-- What `Ask.admitted` asks of a closure of a type-checked body, of an oracle without opaque
 closures. -/
 theorem CloAsk.admitted {O : Oracle} {P : Program} (hN : O.NoOpaque P) {Ts : List Ty} {U : Ty}
@@ -307,9 +312,13 @@ instance {O : Oracle} {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs : List
 that the semantics admits, those that a closure captures are admitted where it is. -/
 class AdmitsCaptured (A : Ask) (O : Oracle) (P : Program) : Prop where
   tcv : O.SoundRest → ∀ {T : Ty} {v : Value}, admitted O P T v = true → TCVA A P (erase T) v
-  /-- `A` asks nothing of data values -/
-  data : ∀ (s : Id) (tps : List Ty) (c : Id) (t : List Ty) (xs : List Value),
-    A (.ADTType s tps) (.ADTV c t xs)
+  /-- what `A` asks of values but closures, `semantics.md` asks -/
+  ask : ∀ {T : Ty} {v : Value}, (∀ Ts U, T ≠ .FunctionType Ts U) → Ask.admitted O P T v → A T v
+
+/-- `A` asks nothing of data values. -/
+theorem AdmitsCaptured.data {A : Ask} {O : Oracle} {P : Program} (h : AdmitsCaptured A O P)
+    (s : Id) (tps : List Ty) (c : Id) (t : List Ty) (xs : List Value) :
+    A (.ADTType s tps) (.ADTV c t xs) := h.ask (by simp) trivial
 
 /-- What is asked beyond the types can be forgotten. -/
 theorem TCVA.weak {O : Oracle} {T : Ty} {v : Value} (h : TCVA A P T v) : TCW O P T v :=

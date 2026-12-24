@@ -121,6 +121,9 @@ theorem admissible_of_listed (hO : O.SoundRest) (hR : DistinctEv O P)
 
 theorem listing_lambdas (P : Program) : Oracle.listing.lambdas P = lamEntries P := rfl
 
+/-- `Oracle.listing` admits every closure. -/
+theorem listing_checked (P : Program) : Oracle.listing.AdmitsChecked P := fun _ _ _ => rfl
+
 /-- A closure of a lambda of `progLams P`, at a context whose types are those of the listed one with
 the type parameters replaced as `σ` says, in an environment of admitted values of these types, with
 type bindings of declared types that agree with `σ`, is admitted by `Oracle.listing`. -/
@@ -138,7 +141,7 @@ theorem admitted_listing (hG : GenericBodies P)
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
       (.ClosureV ps b (.Env tys vs)) = true :=
   have hO := Oracle.listing_sound.toSoundRest
-  admitted_of_typingWF (Oracle.listing_typingWF P) _ _ _ _
+  admitted_of_checked (listing_checked P) _ _ _ _
     (admissible_of_listed hO (distinctEv_of_respects Oracle.listing_respects) hGT hb hag hbd hval
       (by rw [listing_lambdas]; exact mem_lamEntries.2 ⟨Δ0, rfl, hl⟩)
       (progLams_declared (genSig_spec hG) hl) (declared_env_subst hO hd) (ctx_subst_free hO hag hC ps b))
@@ -398,7 +401,7 @@ theorem pure_lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty 
   have hD := declFree_lamIn (tysDeclared (genSig_spec hG)).1 (instResults_of (genSig_spec hG) hGT)
     (fun _ _ h => by simp [ibVarTy] at h) hm hp hΓ
   obtain ⟨hpb, hps⟩ := pure_lamIn hm hp
-  refine ⟨hD, admitted_of_typingWF (Oracle.listing_typingWF P) _ _ _ _ ?_⟩
+  refine ⟨hD, admitted_of_checked (listing_checked P) _ _ _ _ ?_⟩
   exact admissible_of_clo (distinctEv_of_respects Oracle.listing_respects)
     Oracle.listing_sound.toSoundRest hGT hb tyAgree_nil hpb (reads_declared_of_declared hps) hbd
     hD hval
@@ -454,7 +457,7 @@ theorem ctx_type_zip_subst_nil (x : Id) : ∀ ctx : List Param,
 types exactly the free variables of the lambda at declared types, whose captured values are
 values of type-checked closures of their types in `ctx`, and whose body type checks in `ctx`, is
 admitted by an oracle that admits every closure that checks. -/
-theorem admitted_of_listed_ctx {O : Oracle} (hO : O.SoundRest) (hTW : O.TypingWF P)
+theorem admitted_of_listed_ctx {O : Oracle} (hO : O.SoundRest) (hCh : O.AdmitsChecked P)
     (hR : DistinctEv O P) {ps : List Param} {b : Expr} {ctx : List Param}
     (hmem : mem_lambda ps b ctx (O.lambdas P) = true) (hcd : declared_params (pSs P) ctx = true)
     (hfree : ∀ x, occurs_free x (.Lambda ps b) = false → ctx_type ctx x = none) {vs : List Binding}
@@ -483,7 +486,7 @@ theorem admitted_of_listed_ctx {O : Oracle} (hO : O.SoundRest) (hTW : O.TypingWF
       cases hx : occurs_free x (.Lambda ps b)
       · simp [hfree x hx]
       · simp)
-  refine admitted_of_typingWF hTW _ _ _ _ ?_
+  refine admitted_of_checked hCh _ _ _ _ ?_
   rw [Inox.QEquiv.admissible_erase (u := .FunctionType
     (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) (erase (erase U)))]
   · exact h

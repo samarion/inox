@@ -9,6 +9,7 @@ public import Inox.Joined.Read
 public import Inox.Joined.TypedTy
 public import Inox.Joined.Up
 public import Inox.CheckEquiv
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -17,10 +18,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Values of a type are type-checked values
@@ -36,14 +35,14 @@ there), bit-vectors of a positive width and floating-point numbers of a valid fo
 doesn't check them, while `value_in_range` does), and data types of as many type arguments as
 their sorts take type parameters (`has_type` binds them pairwise, while `ctorTys` checks the
 arity). The types bound in `tys` (`HasTyEnv`) and the types of the fields of the constructors
-(`HasTyFields`) are so restricted too. Types inside function types aren't: the closures there are
+(`HasTyFields`) are so restricted too. A data type whose sort has an equality of its own is a value of
+`TCV` with the typing of this equality at its type arguments, which the semantics doesn't check: the
+resolved type is asked to have it, at the data types that it reaches (`EqCov`). Types inside function types aren't: the closures there are
 values of their types as the semantics admits them, whatever their types.
 
-The proof is by induction on the size of the value, then on the size of the type and of the
-environment of types, as a type parameter bound in `tys` is resolved in the environment of its
-binding. The variables in scope are so values of `TCV` at their erased declared types (`declTy`):
-those of the input under `InputSolution` (`declV_input`), and the parameters of quantifiers
-(`declV_params`).
+The proof is that of `tcv_of_parts`, at the types that the parts of values keep. The variables
+in scope are so values of `TCV` at their erased declared types (`declTy`): those of the input under
+`InputSolution` (`declV_input`), and the parameters of quantifiers (`declV_params`).
 -/
 
 namespace Inox.Joined
@@ -52,15 +51,6 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 
 /-! ## Restricted types -/
 
-theorem hasTysOk_mem {ss : List ADTSort} : ∀ {ts : List Ty}, HasTysOk ss ts = true →
-    ∀ t ∈ ts, HasTyOk ss t = true
-  | [], _, _, ht => by cases ht
-  | t :: ts, h, u, hu => by
-    simp only [HasTysOk, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hu with rfl | hu
-    · exact h.1
-    · exact hasTysOk_mem h.2 u hu
-
 /-- The types bound in an environment of types, and in the environments of their bindings, are
 of `HasTyOk`. -/
 inductive HasTyEnv (ss : List ADTSort) : List TypeBinding → Prop where
@@ -68,10 +58,6 @@ inductive HasTyEnv (ss : List ADTSort) : List TypeBinding → Prop where
   | cons {x : Id} {u : Ty} {uenv rest : List TypeBinding} (hu : HasTyOk ss u = true)
       (he : HasTyEnv ss uenv) (hr : HasTyEnv ss rest) :
       HasTyEnv ss (.TypeBinding x u uenv :: rest)
-
-/-- The types of the fields of the constructors of the program are of `HasTyOk`. -/
-def HasTyFields (P : Program) : Prop :=
-  ∀ c c0 s fs, lookup_ctor (pCs P) c = .Ok (.Constructor c0 s fs) → HasPsOk (pSs P) fs = true
 
 theorem hasTyEnv_lookup {ss : List ADTSort} :
     ∀ {tenv : List TypeBinding} {x y : Id} {u : Ty} {uenv : List TypeBinding}, HasTyEnv ss tenv →
@@ -82,16 +68,6 @@ theorem hasTyEnv_lookup {ss : List ADTSort} :
     split at hl
     · cases hl; exact ⟨hu, he⟩
     · exact hasTyEnv_lookup hr hl
-
-theorem hasTyEnv_bind {ss : List ADTSort} {tys : List TypeBinding} (h : HasTyEnv ss tys) :
-    ∀ (tparams : List Id) (args : List Ty), HasTysOk ss args = true →
-      HasTyEnv ss (bind_types tparams args tys)
-  | [], _, _ => by simp only [bind_types]; exact .nil
-  | _ :: _, [], _ => by simp only [bind_types]; exact .nil
-  | _ :: tparams, a :: args, ha => by
-    simp only [HasTysOk, Bool.and_eq_true] at ha
-    simp only [bind_types]
-    exact .cons ha.1 h (hasTyEnv_bind h tparams args ha.2)
 
 theorem resolveA_length (tys : List TypeBinding) : ∀ ts : List Ty,
     (Intended.resolveA tys ts).length = ts.length
@@ -129,331 +105,139 @@ theorem tyAgree_bind_resolve (tys : List TypeBinding) :
       rw [e2, ih, esubst_tp, esubst_tp, Intended.resolveA]
       simp [erase_all, List.lookup_cons, hb]
 
-/-! ## Primitive values and distinct elements -/
-
-/-- A primitive value of a restricted primitive type is a value of `baseV` there. -/
-theorem baseV_of_hasTy {ss : List ADTSort} {v : Value} {T : Ty} (hT : HasTyOk ss T = true)
-    (h : prim_has_type v T = true) : baseV T v = true := by
-  cases T <;> cases v <;>
-    simp only [prim_has_type, baseV, value_in_range, HasTyOk, Bool.false_eq_true] at h hT ⊢
-  all_goals first
-    | exact h
-    | (simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h hT ⊢
-       obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
-       exact ⟨⟨rfl, rfl⟩, hT, h1, h2⟩)
-    | (simp only [fp_bits_ok, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h hT ⊢
-       obtain ⟨⟨rfl, rfl⟩, ⟨h1, h2⟩, h3⟩ := h
-       exact ⟨⟨rfl, rfl⟩, ⟨hT, h1, h2⟩, h3.symm⟩)
-
-theorem mem_value_false {v : Value} : ∀ {xs : List Value}, v ∉ xs → mem_value v xs = false
-  | [], _ => rfl
-  | y :: xs, h => by
-    simp only [List.mem_cons, not_or] at h
-    simp [mem_value, h.1, mem_value_false h.2]
-
-/-- The equality of the semantics finds a value of `eq_prim` in a list, of any values, where it is
-one of them. -/
-theorem not_mem_of_set_contains' {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {v : Value} (hv : eq_prim v = true) :
-    ∀ {xs : List Value}, O.set_contains P fuel xs v = .Ok false → v ∉ xs
-  | [], _ => by simp
-  | x :: xs, h => by
-    rw [hO.set_contains] at h
-    dsimp only at h
-    have hvv : O.value_eq P fuel v v = .Ok true := by
-      rw [hO.value_eq]; cases v <;> simp_all [eq_prim]
-    intro hm
-    rcases List.mem_cons.mp hm with he | hm
-    · rw [← he, hvv] at h; simp at h
-    · cases hq : O.value_eq P fuel x v with
-      | Ok same =>
-        rw [hq] at h
-        cases same
-        · exact not_mem_of_set_contains' hO hv (by simpa using h) hm
-        · simp at h
-      | Stuck => rw [hq] at h; cases h
-      | OutOfFuel => rw [hq] at h; cases h
-
-/-- Values that the semantics finds distinct are distinct where equality compares them as
-values. -/
-theorem prims_distinct_of_distinct_values {O : Oracle} (hO : O.Sound) {P : Program}
-    {fuel : Int} : ∀ {xs : List Value}, distinct_values O P fuel xs = .Ok true →
-      prims_distinct xs = true
-  | [], _ => rfl
-  | x :: xs, h => by
-    unfold distinct_values at h
-    simp only [prims_distinct, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true']
-    split at h
-    · next hc =>
-      refine ⟨Or.inl ?_, prims_distinct_of_distinct_values hO h⟩
-      cases x <;> simp_all [contains_function, eq_prim]
-    · split at h
-      · next b hb =>
-        split at h
-        · cases h
-        · have hb' : b = false := by simpa using ‹¬b = true›
-          subst hb'
-          refine ⟨?_, prims_distinct_of_distinct_values hO h⟩
-          cases hp : eq_prim x
-          · exact Or.inl rfl
-          · have hx : contains_function x = false := by cases x <;> simp_all [contains_function, eq_prim]
-            exact Or.inr (mem_value_false fun hm =>
-              not_mem_of_set_contains' hO hp hb (mem_without_functions.mpr ⟨hm, hx⟩))
-      · cases h
-      · cases h
-
 /-! ## Values of a type -/
 
 section
 variable {O : Oracle} {P : Program}
 
-theorem tcvl_of_forall₂ {A : Ask} {tys : List TypeBinding} {env : Env} :
-    ∀ {vs : List Value} {ts : List Ty},
-      List.Forall₂ (fun v t => O.has_type P env v t = true) vs ts → HasTysOk (pSs P) ts = true →
-      (∀ a ∈ vs, ∀ t, HasTyOk (pSs P) t = true → O.has_type P env a t = true →
-        TCVA A P (erase (Intended.resolveT tys t)) a) →
-      TCVLA A P (erase_all (Intended.resolveA tys ts)) vs
-  | _, _, .nil, _, _ => by rw [Intended.resolveA]; exact .nil
-  | _, _, .cons h hs, hok, ih => by
-    simp only [HasTysOk, Bool.and_eq_true] at hok
-    rw [Intended.resolveA]
-    exact .cons (ih _ List.mem_cons_self _ hok.1 h)
-      (tcvl_of_forall₂ hs hok.2 fun a ha => ih a (List.mem_cons_of_mem _ ha))
-
-theorem env_types_bind (env : Env) (x : Id) (v : Value) :
-    env_types (env_bind env x v) = env_types env := by
-  cases env; rfl
-
-theorem tcvl_of_sigmaTyped {A : Ask} {tys : List TypeBinding} {B0 : Ty} :
-    ∀ {env : Env} {vs : List Value} {ps : List Param}, env_types env = tys →
-      Lowered.SigmaTyped O P env vs ps B0 → HasPsOk (pSs P) ps = true →
-      HasTyOk (pSs P) B0 = true →
-      (∀ a ∈ vs, ∀ env' t, env_types env' = tys → HasTyOk (pSs P) t = true →
-        O.has_type P env' a t = true → TCVA A P (erase (Intended.resolveT tys t)) a) →
-      TCVLA A P (append_types (erase_params (Intended.resolveP tys ps))
-        [erase (Intended.resolveT tys B0)]) vs
-  | env, [v], [], he, h, _, hto, ih => by
-    rw [Intended.resolveP]
-    exact .cons (ih v List.mem_cons_self env B0 he hto h) .nil
-  | env, v :: vs, .Param x t :: ps, he, h, hps, hto, ih => by
-    simp only [Lowered.SigmaTyped] at h
-    simp only [HasPsOk, Bool.and_eq_true] at hps
-    rw [Intended.resolveP]
-    exact .cons (ih v List.mem_cons_self env t he hps.1 h.1)
-      (tcvl_of_sigmaTyped (by rw [env_types_bind, he]) h.2 hps.2 hto
-        fun a ha => ih a (List.mem_cons_of_mem _ ha))
-  | _, [], [], _, h, _, _, _ | _, _ :: _ :: _, [], _, h, _, _, _
-  | _, [], .Param _ _ :: _, _, h, _, _, _ => by simp [Lowered.SigmaTyped] at h
-
-theorem tcvl_of_paramsTyped {A : Ask} {tenv : List TypeBinding} {σ : List (Id × Ty)} (hag : TyAgree σ tenv) :
-    ∀ {env : Env} {vs : List Value} {ps : List Param}, env_types env = tenv →
-      Lowered.ParamsTyped O P env vs ps → HasPsOk (pSs P) ps = true →
-      (∀ a ∈ vs, ∀ env' t, env_types env' = tenv → HasTyOk (pSs P) t = true →
-        O.has_type P env' a t = true → TCVA A P (erase (Intended.resolveT tenv t)) a) →
-      TCVLA A P (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) vs
-  | _, [], [], _, _, _, _ => by simp [param_types]; exact .nil
-  | env, v :: vs, .Param x t :: ps, he, h, hps, ih => by
-    simp only [Lowered.ParamsTyped] at h
-    simp only [HasPsOk, Bool.and_eq_true] at hps
-    simp only [param_types, List.map_cons, erase_all]
-    have := ih v List.mem_cons_self env t he hps.1 h.1
-    rw [tyAgree_erase hag t] at this
-    exact .cons this (tcvl_of_paramsTyped hag (by rw [env_types_bind, he]) h.2 hps.2
-      fun a ha => ih a (List.mem_cons_of_mem _ ha))
-  | _, [], _ :: _, _, h, _, _ | _, _ :: _, [], _, h, _, _ => by simp [Lowered.ParamsTyped] at h
-
-variable {A : Ask} [AdmitsCaptured A O P] [AsksData A O P] (hO : O.Sound) (hTW : O.Answered)
-include hO hTW
-
-/-- A value that the semantics types at a restricted type, in an environment of restricted types,
-is a value of `TCV` at the erasure of the type resolved in the environment. -/
-theorem tcva_of_has_type_sz (hF : HasTyFields P) :
-    ∀ n (v : Value), sizeOf v < n → ∀ m (env : Env) (T : Ty),
-      sizeOf (env_types env) + sizeOf T < m → HasTyEnv (pSs P) (env_types env) →
-      HasTyOk (pSs P) T = true → O.has_type P env v T = true →
-      TCVA A P (erase (Intended.resolveT (env_types env) T)) v := by
-  have hR := Intended.soundRest_resolve_eq hO.toSoundRest
-  have hRA := Intended.soundRest_resolve_all_eq hO.toSoundRest
-  intro n
-  induction n with
-  | zero => intro v hv; omega
-  | succ n ihn =>
-  intro v hv m
-  have IH : ∀ a, sizeOf a < sizeOf v → ∀ env T, HasTyEnv (pSs P) (env_types env) →
-      HasTyOk (pSs P) T = true → O.has_type P env a T = true →
-      TCVA A P (erase (Intended.resolveT (env_types env) T)) a :=
-    fun a ha env T hE hT h => ihn a (by omega) _ env T (Nat.lt_succ_self _) hE hT h
-  induction m with
-  | zero => intro env T h; omega
-  | succ m ihm =>
-  intro env T hm hE hT h
-  cases T with
-  | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType =>
-    rw [has_type_prim hO hTW (by simp)] at h
-    unfold Intended.resolveT
-    exact .base (baseV_of_hasTy hT h)
-  | BVType _ _ | FPType _ _ =>
-    rw [has_type_prim hO hTW (by simp)] at h
-    unfold Intended.resolveT
-    exact .base (baseV_of_hasTy hT h)
-  | PropType => simp [HasTyOk] at hT
-  | TypeParameter x =>
-    cases hl : lookup_type (env_types env) x with
-    | none =>
-      obtain ⟨i, rfl⟩ := (has_type_tparam_free hO hTW hl).mp h
-      rw [resolveT_tp_none hl]
-      exact .base (by simp [baseV])
+mutual
+/-- The type resolved in an environment of restricted types is restricted. -/
+theorem hasTy_resolve {ss : List ADTSort} {tys : List TypeBinding} (hE : HasTyEnv ss tys) :
+    ∀ {T : Ty}, HasTyOk ss T = true → HasTyOk ss (Intended.resolveT tys T) = true
+  | .TypeParameter x, _ => by
+    cases hl : lookup_type tys x with
+    | none => rw [resolveT_tp_none hl]; rfl
     | some b =>
       obtain ⟨y, u, uenv⟩ := b
-      rw [has_type_tparam_bound hO hTW hl] at h
+      have := Intended.lookup_type_size hl
       rw [resolveT_tp_some hl]
-      obtain ⟨hu, hue⟩ := hasTyEnv_lookup hE hl
-      have hs := lookup_type_size2 hl
-      exact ihm (.Env uenv []) u (by show sizeOf uenv + sizeOf u < m; simp at hm; omega) hue hu h
-  | TupleType ts =>
-    obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp h
-    simp only [HasTyOk] at hT
-    rw [Intended.resolveT]
-    simp only [erase]
-    exact .tuple (tcvl_of_forall₂ hvs hT fun a ha t ht h => IH a
-      (by have := List.sizeOf_lt_of_mem ha; simp; omega) env t hE ht h)
-  | SetType u =>
-    obtain ⟨b, xs, rfl, hb, hxs, fuel, hd⟩ := (has_type_set hO hTW).mp h
-    simp only [HasTyOk] at hT
-    rw [hR] at hb
-    rw [Intended.resolveT]
-    simp only [erase]
-    exact .set (hA := ⟨AsksData.out _ _ (by simp) (⟨fuel, hd⟩ : Ask.admitted O P (.SetType _) (.SetV _ _))⟩) (tcve_iff.mpr fun x hx => IH x
-      (by have := List.sizeOf_lt_of_mem hx; simp; omega) env u hE hT (hxs x hx))
-      (storedOk_iff.mpr ⟨by rw [erase_erase]; exact hb, prims_distinct_of_distinct_values hO hd⟩)
-  | BagType u =>
-    obtain ⟨b, xs, rfl, hb, hxs, fuel, hd⟩ := (has_type_bag hO hTW).mp h
-    simp only [HasTyOk, Bool.and_eq_true] at hT
-    rw [hR] at hb
-    rw [Intended.resolveT]
-    simp only [erase]
-    refine .bag (hA := ⟨AsksData.out _ _ (by simp)
-      (⟨?_, fun x k hx => (hxs x k hx).1, fuel, hd⟩ : Ask.admitted O P (.BagType _) (.BagV _ _))⟩) (tcvba_iff.mpr fun x k hx => IH x
-      (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env u hE hT.1 (hxs x k hx).2)
-      (by rw [erase_erase]; exact hb)
-    rw [erase_erase]; exact eqTy_of_bagTy _ _ hT.2
-  | MapType u w =>
-    obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, fuel, hdv⟩ := (has_type_map hO hTW).mp h
-    simp only [HasTyOk, Bool.and_eq_true] at hT
-    rw [hR] at hk hvt
-    rw [Intended.resolveT]
-    simp only [erase]
-    refine .map (hA := ⟨AsksData.out _ _ (by simp) (⟨fuel, hdv⟩ : Ask.admitted O P (.MapType _ _) (.MapV _ _ _ _))⟩) (tcvm_iff.mpr fun a c hx => ⟨IH a
-      (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env u hE hT.1 (hxs a c hx).1,
-      IH c (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env w hE hT.2
-        (hxs a c hx).2⟩)
-      (IH d (by simp) env w hE hT.2 hd)
-      ⟨storedOk_iff.mpr ⟨by rw [erase_erase]; exact hk, prims_distinct_of_distinct_values hO hdv⟩,
-        by rw [erase_erase]; exact hvt⟩
-  | RefinementType y u p =>
-    have h' := ((has_type_ref hO hTW).mp h).1
-    simp only [HasTyOk] at hT
-    rw [Intended.resolveT]
-    simp only [erase]
-    exact ihm env u (by simp at hm; omega) hE hT h'
-  | FunctionType As B =>
-    obtain ⟨ps, body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_fn hO hTW).mp h
-    have htcv := AdmitsCaptured.tcv (A := A) hO.toSoundRest hadm
-    rw [hR] at htcv
-    exact htcv
-  | «PiType» ps B =>
-    obtain ⟨ps', body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_pi hO hTW).mp h
-    have htcv := AdmitsCaptured.tcv (A := A) hO.toSoundRest hadm
-    rw [hR] at htcv
-    exact htcv
-  | «SigmaType» ps B0 =>
-    obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp h
-    simp only [HasTyOk, Bool.and_eq_true] at hT
-    rw [Intended.resolveT]
-    simp only [erase]
-    exact .tuple (tcvl_of_sigmaTyped rfl hvs hT.1 hT.2 fun a ha env' t he ht h => by
-      have := IH a (by have := List.sizeOf_lt_of_mem ha; simp; omega) env' t (he ▸ hE) ht h
-      rwa [he] at this)
-  | «ADTType» s args =>
-    cases P with
-    | Program fs cs ss is fe ft =>
-    obtain ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs, htps, hp, -⟩ :=
-      (Inox.Lowered.has_type_adt hO hTW).mp h
-    simp only [HasTyOk, Bool.and_eq_true] at hT
-    obtain ⟨⟨har, hse⟩, hargs⟩ := hT
-    replace hse : sortEq (pSs (.Program fs cs ss is fe ft)) s = false := by simpa using hse
-    simp only [pSs, sortArityEq, hs, beq_iff_eq] at har
-    rw [hRA] at htps
-    subst htps
-    rw [Intended.resolveT]
-    simp only [erase]
-    have hct : ctorTys cs ss s (erase_all (Intended.resolveA (env_types env) args)) c =
-        some ((param_types fields).map (esubst fun x =>
-          (tparams.zip (erase_all (Intended.resolveA (env_types env) args))).lookup x)) := by
-      simp [ctorTys, hc, hs, erase_all_len, resolveA_length, har]
-    refine .adt (P := .Program fs cs ss is fe ft) (hA := ⟨by apply AdmitsCaptured.data (A := A) (O := O) (P := .Program fs cs ss is fe ft)⟩) hct ?_ ?_ rfl
-    rotate_left
-    · intro h; rw [hse] at h; cases h
-    have hfs := hF c c0 s fields hc
-    have hE' : HasTyEnv ss (bind_types tparams args (env_types env)) :=
-      hasTyEnv_bind hE tparams args hargs
-    exact tcvl_of_paramsTyped (tyAgree_bind_resolve (env_types env) tparams args) rfl hp hfs
-      fun a ha env' t he ht h => by
-        have := IH a (by have := List.sizeOf_lt_of_mem ha; simp; omega) env' t
-          (by rw [he]; exact hE') ht h
-        rwa [he] at this
+      obtain ⟨hu, he⟩ := hasTyEnv_lookup hE hl
+      exact hasTy_resolve he hu
+  | .TupleType Ts, h => by
+    simp only [HasTyOk] at h; simp only [Intended.resolveT, HasTyOk]; exact hasTys_resolve hE h
+  | .SetType T, h => by
+    simp only [HasTyOk] at h; simp only [Intended.resolveT, HasTyOk]; exact hasTy_resolve hE h
+  | .BagType T, h => by
+    simp only [HasTyOk, Bool.and_eq_true] at h
+    simp only [Intended.resolveT, HasTyOk, Bool.and_eq_true]
+    exact ⟨hasTy_resolve hE h.1, bagTy_resolve tys h.2⟩
+  | .MapType K V, h => by
+    simp only [HasTyOk, Bool.and_eq_true] at h
+    simp only [Intended.resolveT, HasTyOk, Bool.and_eq_true]
+    exact ⟨hasTy_resolve hE h.1, hasTy_resolve hE h.2⟩
+  | .ADTType s tps, h => by
+    simp only [HasTyOk, Bool.and_eq_true] at h
+    simp only [Intended.resolveT, HasTyOk, Bool.and_eq_true]
+    exact ⟨by simpa only [sortArityEq, resolveA_length] using h.1, hasTys_resolve hE h.2⟩
+  | .RefinementType _ T _, h => by
+    simp only [HasTyOk] at h; simp only [Intended.resolveT, HasTyOk]; exact hasTy_resolve hE h
+  | .SigmaType ps U, h => by
+    simp only [HasTyOk, Bool.and_eq_true] at h
+    simp only [Intended.resolveT, HasTyOk, Bool.and_eq_true]
+    exact ⟨hasPs_resolve hE h.1, hasTy_resolve hE h.2⟩
+  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [Intended.resolveT, HasTyOk]
+  | .BVType _ _, h | .FPType _ _, h => by simpa only [Intended.resolveT] using h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .RoundingModeType, _ => by simp only [Intended.resolveT, HasTyOk]
+  | .PropType, h => by simp [HasTyOk] at h
+termination_by T => (sizeOf tys, sizeOf T)
+theorem hasTys_resolve {ss : List ADTSort} {tys : List TypeBinding} (hE : HasTyEnv ss tys) :
+    ∀ {Ts : List Ty}, HasTysOk ss Ts = true → HasTysOk ss (Intended.resolveA tys Ts) = true
+  | [], _ => by simp only [Intended.resolveA, HasTysOk]
+  | T :: Ts, h => by
+    simp only [HasTysOk, Bool.and_eq_true] at h
+    simp only [Intended.resolveA, HasTysOk, Bool.and_eq_true]
+    exact ⟨hasTy_resolve hE h.1, hasTys_resolve hE h.2⟩
+termination_by Ts => (sizeOf tys, sizeOf Ts)
+theorem hasPs_resolve {ss : List ADTSort} {tys : List TypeBinding} (hE : HasTyEnv ss tys) :
+    ∀ {ps : List Param}, HasPsOk ss ps = true → HasPsOk ss (Intended.resolveP tys ps) = true
+  | [], _ => by simp only [Intended.resolveP, HasPsOk]
+  | .Param _ T :: ps, h => by
+    simp only [HasPsOk, Bool.and_eq_true] at h
+    simp only [Intended.resolveP, HasPsOk, Bool.and_eq_true]
+    exact ⟨hasTy_resolve hE h.1, hasPs_resolve hE h.2⟩
+termination_by ps => (sizeOf tys, sizeOf ps)
+end
+
+variable {A : Ask} [AdmitsCaptured A O P] (hO : O.Sound) (hTW : O.Answered)
+include hO hTW
+
+/-- A value that the semantics types at a type of `ok`, which the parts of values keep, is a value
+whose closures the asks admit (`TCVA`), of the erasure of the type resolved in the environment. -/
+theorem tcva_of_true {ok : Ty → Prop} (hok : PartTypes P ok) {tys : List TypeBinding}
+    {vars : List Binding} {v : Value} {T : Ty} (hT : ok (erase (Intended.resolveT tys T)))
+    (h : O.has_type P (.Env tys vars) v T = true) :
+    TCVA A P (erase (Intended.resolveT tys T)) v := by
+  have hd := hTW.true_detC (.has_type P (.Env tys vars) v T) (by simp [Question.IsExt]) h
+  have ho : openAns O (.has_type P (.Env tys vars) v T) = true := by
+    simp only [openAns, decide_eq_true_eq]
+    intro hf
+    cases hTW.detC_functional hd hf
+  obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+  exact tcv_of_parts hO hTW hok v tys T vars hT (open_type hTW ho)
 
 /-- A value that the semantics types at a restricted type, in an environment of restricted types,
-is a value of `TCV` at the erasure of the type resolved in the environment. -/
+is a value of `TCVA` at the erasure of the type resolved in the environment, where the data types of
+this type have the typing of their equalities. -/
 theorem tcva_of_has_type (hF : HasTyFields P) {tys : List TypeBinding} {vars : List Binding}
     {v : Value} {T : Ty} (hE : HasTyEnv (pSs P) tys) (hT : HasTyOk (pSs P) T = true)
+    (hQ : EqCov P (erase (Intended.resolveT tys T)))
     (h : O.has_type P (.Env tys vars) v T = true) :
     TCVA A P (erase (Intended.resolveT tys T)) v :=
-  tcva_of_has_type_sz hO hTW hF _ v (Nat.lt_succ_self _) _ (.Env tys vars) T (Nat.lt_succ_self _)
-    hE hT h
+  tcva_of_true hO hTW (hasTy_parts hF)
+    ⟨by simpa only [hasTyOk_erase] using hasTy_resolve hE hT, hQ⟩ h
 
 /-- A value that the semantics types at a restricted type, without type parameters bound, is a
-value of `TCV` at the erased type. -/
+value of `TCVA` at the erased type, where the data types of this type have the typing of their
+equalities. -/
 theorem tcva_of_has_type_nil (hF : HasTyFields P) {vars : List Binding} {v : Value} {T : Ty}
-    (hT : HasTyOk (pSs P) T = true) (h : O.has_type P (.Env [] vars) v T = true) :
+    (hT : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase T))
+    (h : O.has_type P (.Env [] vars) v T = true) :
     TCVA A P (erase T) v := by
-  have := tcva_of_has_type (A := A) hO hTW hF .nil hT h
+  have := tcva_of_has_type (A := A) hO hTW hF .nil hT (by rwa [Inox.QEquiv.resolveT_nil]) h
   rwa [Inox.QEquiv.resolveT_nil] at this
 
-/-- `tcva_of_has_type_sz`, for `TCV`. -/
-theorem tcv_of_has_type_sz [KeepsAdmitted O P] (hF : HasTyFields P) :
-    ∀ n (v : Value), sizeOf v < n → ∀ m (env : Env) (T : Ty),
-      sizeOf (env_types env) + sizeOf T < m → HasTyEnv (pSs P) (env_types env) →
-      HasTyOk (pSs P) T = true → O.has_type P env v T = true →
-      TCV O P (erase (Intended.resolveT (env_types env) T)) v :=
-  tcva_of_has_type_sz (A := .admitted O P) hO hTW hF
+/-- `tcva_of_true`, for `TCV`. -/
+theorem tcv_of_true [KeepsAdmitted O P] {ok : Ty → Prop} (hok : PartTypes P ok)
+    {tys : List TypeBinding} {vars : List Binding} {v : Value} {T : Ty}
+    (hT : ok (erase (Intended.resolveT tys T))) (h : O.has_type P (.Env tys vars) v T = true) :
+    TCV O P (erase (Intended.resolveT tys T)) v :=
+  tcva_of_true (A := .admitted O P) hO hTW hok hT h
 
 /-- `tcva_of_has_type`, for `TCV`. -/
 theorem tcv_of_has_type [KeepsAdmitted O P] (hF : HasTyFields P) {tys : List TypeBinding}
     {vars : List Binding} {v : Value} {T : Ty} (hE : HasTyEnv (pSs P) tys)
-    (hT : HasTyOk (pSs P) T = true) (h : O.has_type P (.Env tys vars) v T = true) :
+    (hT : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase (Intended.resolveT tys T)))
+    (h : O.has_type P (.Env tys vars) v T = true) :
     TCV O P (erase (Intended.resolveT tys T)) v :=
-  tcva_of_has_type (A := .admitted O P) hO hTW hF hE hT h
+  tcva_of_has_type (A := .admitted O P) hO hTW hF hE hT hQ h
 
 /-- `tcva_of_has_type_nil`, for `TCV`. -/
 theorem tcv_of_has_type_nil [KeepsAdmitted O P] (hF : HasTyFields P) {vars : List Binding} {v : Value}
-    {T : Ty} (hT : HasTyOk (pSs P) T = true) (h : O.has_type P (.Env [] vars) v T = true) :
-    TCV O P (erase T) v :=
-  tcva_of_has_type_nil (A := .admitted O P) hO hTW hF hT h
+    {T : Ty} (hT : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase T))
+    (h : O.has_type P (.Env [] vars) v T = true) : TCV O P (erase T) v :=
+  tcva_of_has_type_nil (A := .admitted O P) hO hTW hF hT hQ h
 
 end
 
 /-! ## The declared types of the variables in scope -/
 
-theorem hasTyFieldsB_ok {P : Program} (h : hasTyFieldsB P = true) : HasTyFields P := by
-  intro c c0 s fs hl
-  exact List.all_eq_true.mp h _ (Inox.Simplified.lookup_ctor_mem hl).1
-
 /-- The declared types of the variables in scope where `ts` declares its variables under `Δ`, those
-that `HasTyOk` restricts: a variable of `ts` of another type has none, and hides that of `Δ`. -/
+that `HasTyOk` restricts, and whose data types have the typing of their equalities (`eqCovB`): a
+variable of `ts` of another type has none, and hides that of `Δ`. -/
 def declTy (P : Program) (ts : List (Id × Ty)) (Δ : Id → Option Ty) (x : Id) : Option Ty :=
   match ts.lookup x with
-  | some T => if hasTyFieldsB P && HasTyOk (pSs P) T then some T else none
+  | some T => if hasTyFieldsB P && HasTyOk (pSs P) T && eqCovB P (erase T) then some T else none
   | none => Δ x
 
 /-- The declared variables have values, of `TCV` at their erased declared types. -/
@@ -464,7 +248,7 @@ theorem declV_none {O : Oracle} {P : Program} {vars : List Binding} :
     DeclV O P (fun _ => none) vars := fun _ _ h => by cases h
 
 /-- Under `InputSolution`, the variables of the input are values of `TCV` at their declared types. -/
-theorem declV_input {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem declV_input {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.Answered)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     DeclV O R.program (declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) fun _ => none)
@@ -485,7 +269,7 @@ theorem declV_input {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
           exact h.1.imp fun _ _ hv => by rcases hv with hv | hv; exacts [hv.2.1, hv.1])
         x T hl
       refine ⟨w, hw, ?_⟩
-      exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1) hok.2 hQ
+      exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1.1) hok.1.2 (eqCovB_ok hok.2) hQ
     · cases hx
   · cases hx
 
@@ -526,7 +310,7 @@ theorem declV_params {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.An
         · next hok =>
           cases hx
           simp only [Bool.and_eq_true] at hok
-          exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1) hok.2 hp.1
+          exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1.1) hok.1.2 (eqCovB_ok hok.2) hp.1
         · cases hx
       · simp only [hxy, dite_false]
         refine declV_params hO hTW hΔ (E := env_bind (.Env [] evs) y v) (by simp [env_bind, env_types])

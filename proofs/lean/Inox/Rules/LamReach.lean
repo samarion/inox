@@ -2,9 +2,11 @@
 module
 
 public import Inox.Rules.FactRules
-public import Inox.Rules.Flat
+public import Inox.Rules.Norm
+public import Inox.Rules.NormSound
 public import Inox.Rules.LamExtract
 public import Inox.Rules.LamMeaning
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,7 +16,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -44,10 +45,6 @@ open Inox.Semantics
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
-/-- The sort of `t` is known, and isn't that of regular expressions. -/
-def valueSortB (t : SmtTerm) : Bool :=
-  !decide (__smtx_typeof t = SmtType.None) && !decide (__smtx_typeof t = SmtType.RegLan)
-
 /-- The dispatcher of the lambda of `q`. -/
 def LamCode.head (q : LamCode) (D : List Data) : SmtTerm :=
   .UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty
@@ -60,30 +57,6 @@ def LamCode.bodyT (q : LamCode) (D : List Data) (S : List Sig) : SmtTerm :=
   tr D S (q.lamPars ++ q.ctx) (bodyOf q.eq)
 
 /-! ## The check -/
-
-/-- The constants that aren't Booleans, with their definitions. -/
-def _root_.Inox.Bridge.Paths.binds (p : Paths) : List (native_String × SmtType × SmtTerm) :=
-  p.defs.filterMap fun d => match d.1 with
-    | .UConst s T => if decide (Unreserved s) && !decide (T = SmtType.Bool) && plainHead d.2 &&
-        valueSortB d.2 then some (s, T, d.2) else none
-    | _ => none
-
-/-- The term `t` with the definitions `σ` in place, up to `n` times over. -/
-def normT (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → SmtTerm
-  | 0, t => t
-  | n + 1, t =>
-    if noBinder t then
-      let t' := substSmt σ t
-      if t' = t then t else normT σ n t'
-    else t
-
-/-- The term `t` with the definitions of `p` in place, and its sums, products, conjunctions and
-disjunctions grouped to the right. -/
-def _root_.Inox.Bridge.Paths.norm (p : Paths) (t : SmtTerm) : SmtTerm := flatT (normT p.binds 8 t)
-
-/-- The call `c` with the definitions of `p` in place in its arguments. -/
-def _root_.Inox.Bridge.Paths.normCall (p : Paths) (c : SmtTerm) : SmtTerm :=
-  spine (smtHead c) ((smtArgs c).map p.norm)
 
 /-- The term `t`, or the branch that `K` chooses of the conditional that it is or that `p` defines it
 as, `n` times over: the argument of a call that Inox makes of those of several branches is such a
@@ -128,20 +101,30 @@ def fieldAlts (K : List (SmtTerm × Bool)) : SmtTerm → List SmtTerm
 def altEqs (K : List (SmtTerm × Bool)) (hs : List SmtTerm) : List (SmtTerm × Bool) :=
   hs.flatMap fun h => (sameAs K h ++ fieldAlts K h).map fun w => (.eq h w, true)
 
-/-- The literals `K`, with the definitions of constants, the equations at the calls of `hs` that
+/-- The literals `K`, with the constants whose definitions hold under these, such as the one that names
+that an instance and what it is in are active, up to `n` times over. -/
+def _root_.Inox.Bridge.Paths.withDefined (p : Paths) : Nat → List (SmtTerm × Bool) → List (SmtTerm × Bool)
+  | 0, K => K
+  | n + 1, K =>
+    let new := p.defs.filter fun d => (known K d.1).isNone && conjunctsTrueIn K (.Boolean true) d.2
+    if new.isEmpty then K else p.withDefined n (K ++ new.map fun d => (d.1, true))
+
+/-- The literals `K`, with the definitions of constants, also in these, the equations at the calls of `hs` that
 evaluation goes through, and the equalities of the terms of `hs` that follow from these. -/
 def _root_.Inox.Bridge.Paths.knowEq (p : Paths) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm)
     (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
-  let K' := K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
+  let K := p.withDefined 8 K
+  let K' := p.withNorm K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
     (hs.filter valueSortB).map (fun h => (.eq h (p.norm h), true)) ++
     ((hs.filter fun h => calledIn J K h || reachedBy p.eqs p.base p.alls J K h).filterMap (eqInstOfCall? p.eqs)).map (·, true)
-  K' ++ altEqs K' hs
+  (K' ++ altEqs K' hs).eraseDups
 
 /-- The lambdas of `qs` that the calls of `J` apply under `K`, with the arguments. -/
 def lamAppsIn (D : List Data) (qs : List LamCode) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) : List (LamCode × List SmtTerm) :=
-  (J.filter fun j => decide (known K j.1 = some true)).flatMap fun j => match smtArgs j.2 with
-    | u :: us => (qs.filter fun q => decide (j.2 = q.call D (u :: us)) && valueSortB q.code &&
+  (((J.map Prod.snd).eraseDups).filter (calledIn J K)).flatMap fun c =>
+    match smtArgs c with
+    | u :: us => (qs.filter fun q => decide (c = q.call D (u :: us)) && valueSortB q.code &&
         termEqIn K u q.code && conjunctsTrueIn K (.Boolean true) q.guard &&
         paramsB q.eq.params (q.code :: us)).map (·, us)
     | [] => []
@@ -162,7 +145,7 @@ def _root_.Inox.Bridge.Paths.lamIn (p : Paths) (D : List Data) (S : List Sig) (q
   | 0, K => K
   | n + 1, K =>
     let E := (p.lamEqs D S qs J K).filter fun e => !K.contains e
-    if E.isEmpty then K else p.lamIn D S qs J hs n ((K ++ E) ++ altEqs (K ++ E) hs)
+    if E.isEmpty then K else p.lamIn D S qs J hs n (((K ++ E) ++ altEqs (K ++ E) hs).eraseDups)
 
 /-- What `knowEq` makes known, with what the lambdas of `qs` give at the calls of `J` (`lamIn`). -/
 def _root_.Inox.Bridge.Paths.knowLam (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
@@ -241,17 +224,9 @@ variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
   {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
 
-theorem ne_regLan_of_valueSortB (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t : SmtTerm}
-    (h : valueSortB t = true) (r : SmtRegLan) : __smtx_model_eval M t ≠ .RegLan r := by
-  simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
-  intro he
-  have ht := (hty.1 M t hw h.1).1
-  rw [he] at ht
-  exact h.2 (by simpa [__smtx_typeof_value] using ht.symm)
-
 /-- A call that the body of a lambda reaches, at an application of the lambda that gives a value,
 gives a value. -/
-theorem lamCode_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_reaches [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hq : q.Runs G O P D S M)
@@ -286,98 +261,6 @@ theorem lamCode_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp [ptys], ptys, List.mem_map] at hm
   obtain ⟨z, hz, hze⟩ := hm
   exact hh.fresh z hz s2 hs2 (nm_inj ((congrArg Prod.fst hze).trans hbe.1))
-
-/-- A call stays one with arguments of the same values. -/
-theorem Called.congr_args {M : SmtModel} {a : native_String} {A : SmtType} {us us' : List SmtTerm}
-    (h : Called G O P D S M (spine (.UConst a A) us))
-    (he : us.map (__smtx_model_eval M) = us'.map (__smtx_model_eval M)) :
-    Called G O P D S M (spine (.UConst a A) us') := by
-  obtain ⟨s, hs, us0, vs, hc, hus, hvs, hres⟩ := h
-  have hh := congrArg smtHead hc
-  have ha := congrArg smtArgs hc
-  rw [smtHead_uconst_spine, smtHead_uconst_spine] at hh
-  rw [smtArgs_uconst_spine, smtArgs_uconst_spine] at ha
-  subst ha
-  exact ⟨s, hs, us', vs, by rw [hh], he ▸ hus, hvs, hres⟩
-
-/-- A call stays one with a function value of the same value. -/
-theorem Called.congr_head {M : SmtModel} {a : native_String} {A : SmtType} {u u' : SmtTerm}
-    {us : List SmtTerm} (h : Called G O P D S M (spine (.UConst a A) (u :: us)))
-    (he : __smtx_model_eval M u = __smtx_model_eval M u') :
-    Called G O P D S M (spine (.UConst a A) (u' :: us)) :=
-  Called.congr_args h (by simp only [List.map_cons, he])
-
-/-- The definitions of `p` have the values of their constants. -/
-theorem binds_sound {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
-    (hty : LogosTyping) : ∀ e ∈ p.binds, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
-      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
-  intro e he
-  obtain ⟨d, hd, he⟩ := List.mem_filterMap.mp he
-  split at he
-  · next s T hs =>
-    split at he
-    · next hc =>
-      cases he
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-      have h := hctx.defs d hd
-      rw [hs] at h
-      exact ⟨⟨hc.1.1.1, hc.1.2⟩, eval_eq_true_eq h (ne_regLan_of_valueSortB hty hctx.wf hc.2)⟩
-    · cases he
-  · cases he
-
-theorem eval_normT {M : SmtModel} {σ : List (native_String × SmtType × SmtTerm)}
-    (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
-      M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
-    ∀ (n : Nat) (t : SmtTerm), __smtx_model_eval M (normT σ n t) = __smtx_model_eval M t
-  | 0, _ => rfl
-  | n + 1, t => by
-    unfold normT
-    split
-    · next hnb =>
-      dsimp only
-      split
-      · rfl
-      · rw [eval_normT hσ n, eval_subst (fun e he => (hσ e he).1) M _ hnb]
-        rw [setConsts_self]
-        intro e he
-        obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
-        exact (hσ e' he').2
-    · rfl
-
-theorem eval_norm {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
-    (t : SmtTerm) : __smtx_model_eval M (p.norm t) = __smtx_model_eval M t :=
-  (eval_flatT M _).trans (eval_normT (binds_sound hctx hty) 8 t)
-
-/-- A call stays one with arguments of the same values, and only then is one. -/
-theorem called_map {M : SmtModel} {f : SmtTerm → SmtTerm}
-    (hf : ∀ t, __smtx_model_eval M (f t) = __smtx_model_eval M t) {c : SmtTerm} :
-    Called G O P D S M (spine (smtHead c) ((smtArgs c).map f)) ↔ Called G O P D S M c := by
-  have he : (smtArgs c).map (__smtx_model_eval M) =
-      ((smtArgs c).map f).map (__smtx_model_eval M) := by
-    rw [List.map_map]
-    exact List.map_congr_left fun t _ => (hf t).symm
-  constructor
-  · intro h
-    obtain ⟨s, -, us, -, hc, -⟩ := id h
-    have hh : smtHead c = .UConst (nm s.name) (s.toDef D).ty := by
-      have := congrArg smtHead hc
-      rw [smtHead_spine, smtHead_uconst_spine] at this
-      rw [← this, smtHead_smtHead]
-    rw [hh] at h
-    have := Called.congr_args h he.symm
-    rwa [← hh, spine_smtHead_smtArgs] at this
-  · intro h
-    obtain ⟨s, -, us, -, hc, -⟩ := id h
-    have hh : smtHead c = .UConst (nm s.name) (s.toDef D).ty := by rw [hc, smtHead_uconst_spine]
-    rw [← spine_smtHead_smtArgs c, hh] at h
-    rw [hh]
-    exact Called.congr_args h he
-
-/-- The definitions in the arguments of a call don't change whether it gives a value. -/
-theorem called_normCall {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
-    (hty : LogosTyping) {c : SmtTerm} :
-    Called G O P D S M (p.normCall c) ↔ Called G O P D S M c :=
-  called_map (eval_norm hctx hty)
 
 /-- The branch that `K` chooses has the value of the term. -/
 theorem eval_pick {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M) (hty : LogosTyping)
@@ -503,15 +386,33 @@ theorem kSound_altEqs {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List 
   simp only [__smtx_model_eval, he]
   exact eval_eq_refl _
 
-theorem kSound_knowEq {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List SmtTerm) :
+theorem kSound_withDefined : ∀ {n : Nat} {K : List (SmtTerm × Bool)}, KSound M K →
+    KSound M (p.withDefined n K)
+  | 0, _, hK => hK
+  | n + 1, K, hK => by
+    unfold Paths.withDefined
+    extract_lets new
+    split
+    · exact hK
+    · refine kSound_withDefined (kSound_append hK fun e he => ?_)
+      obtain ⟨d, hd, rfl⟩ := List.mem_map.mp he
+      obtain ⟨hd, hc⟩ := List.mem_filter.mp hd
+      have hv := eval_of_conjunctsTrueIn C.hty hctx.wf hK (prem := .Boolean true)
+        (by simp [__smtx_model_eval]) (Bool.and_eq_true_iff.mp hc).2
+      exact (eval_eq_true_eq (hctx.defs d hd) (by simp [hv])).trans hv
+
+theorem kSound_knowEq [G.Reads] {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List SmtTerm) :
     KSound M (p.knowEq J hs K) := by
   have hTW := C.hTW
   unfold Paths.knowEq
-  have hK' : KSound M (K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
+  dsimp only
+  replace hK := kSound_withDefined C hctx hJ (n := 8) hK
+  generalize p.withDefined 8 K = K at hK ⊢
+  have hK' : KSound M (p.withNorm K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
       (hs.filter valueSortB).map (fun h => (.eq h (p.norm h), true)) ++
       ((hs.filter fun h => calledIn J K h || reachedBy p.eqs p.base p.alls J K h).filterMap
         (eqInstOfCall? p.eqs)).map (·, true)) := by
-    refine kSound_append (kSound_append (kSound_append hK fun d hd => ?_) fun d hd => ?_)
+    refine kSound_append (kSound_append (kSound_append (kSound_withNorm hctx C.hty hK) fun d hd => ?_) fun d hd => ?_)
       fun d hd => ?_
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
       exact hctx.defs e he
@@ -523,7 +424,7 @@ theorem kSound_knowEq {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List 
       exact eqInstOfCall?_sound C.hO C.hty C.hS C.hP hctx.eqs hctx.wf hctx.calls
         ((Bool.or_eq_true_iff.mp (List.mem_filter.mp hc).2).elim (called_of_calledIn hJ hK)
           (called_of_reachedBy C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ hK)) hinst
-  exact kSound_append hK' (kSound_altEqs C hctx hK' hs)
+  exact fun e he => kSound_append hK' (kSound_altEqs C hctx hK' hs) e (List.mem_eraseDups.mp he)
 
 /-- A lambda that a call of `J` applies under what is known has its guard, and is called at its
 code. -/
@@ -531,9 +432,10 @@ theorem lamAppsIn_spec {qs : List LamCode} {K : List (SmtTerm × Bool)} (hK : KS
     {q : LamCode} {us : List SmtTerm} (h : (q, us) ∈ lamAppsIn D qs J K) :
     q ∈ qs ∧ __smtx_model_eval M q.guard = SmtValue.Boolean true ∧
       paramsB q.eq.params (q.code :: us) = true ∧ Called G O P D S M (q.call D (q.code :: us)) := by
-  obtain ⟨j, hj, ha⟩ := List.mem_flatMap.mp h
-  obtain ⟨hj, hk⟩ := List.mem_filter.mp hj
-  have hcj := hJ j hj (hK _ (known_mem (of_decide_eq_true hk)))
+  obtain ⟨c, hc, ha⟩ := List.mem_flatMap.mp h
+  obtain ⟨j, hj, hjc⟩ := List.any_eq_true.mp (List.mem_filter.mp hc).2
+  obtain ⟨rfl, hk⟩ : j.2 = c ∧ known K j.1 = some true := by simpa using hjc
+  have hcj := hJ j hj (hK _ (known_mem hk))
   split at ha
   · next u us' _ =>
     obtain ⟨q', hq', hqe⟩ := List.mem_map.mp ha
@@ -547,7 +449,7 @@ theorem lamAppsIn_spec {qs : List LamCode} {K : List (SmtTerm × Bool)} (hK : KS
         (eval_eq_of_termEqIn_left hK hu (ne_regLan_of_valueSortB C.hty hctx.wf hv))⟩
   · cases ha
 
-theorem kSound_lamEqs (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_lamEqs [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) : KSound M (p.lamEqs D S qs J K) := by
   intro d hd
@@ -569,7 +471,7 @@ theorem kSound_lamEqs (hD : dataCheck D = true) {qs : List LamCode}
   · simp only [__smtx_model_eval, he, eval_norm hctx C.hty, hb]
     exact eval_eq_refl _
 
-theorem kSound_lamIn (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_lamIn [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm) :
     ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K → KSound M (p.lamIn D S qs J hs n K)
   | 0, _, hK => hK
@@ -581,14 +483,15 @@ theorem kSound_lamIn (hD : dataCheck D = true) {qs : List LamCode}
     · have h : KSound M (K ++ (p.lamEqs D S qs J K).filter fun e => !K.contains e) :=
         kSound_append hK fun d hd =>
           kSound_lamEqs C hctx hJ hD hqs hK d (List.mem_filter.mp hd).1
-      exact kSound_lamIn hD hqs hs n (kSound_append h (kSound_altEqs C hctx h hs))
+      exact kSound_lamIn hD hqs hs n fun e he =>
+        kSound_append h (kSound_altEqs C hctx h hs) e (List.mem_eraseDups.mp he)
 
-theorem kSound_knowLam (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_knowLam [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (hs : List SmtTerm) : KSound M (p.knowLam D S qs J hs K) :=
   kSound_lamIn C hctx hJ hD hqs hs _ (kSound_knowEq C hctx hJ hK hs)
 
-theorem called_of_reachedLam (hD : dataCheck D = true) {qs : List LamCode}
+theorem called_of_reachedLam [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) {c : SmtTerm} (h : p.reachedLam D S qs J K c = true) :
     Called G O P D S M c := by
@@ -628,7 +531,7 @@ theorem kSound_casesOf {g : SmtTerm} (hg : __smtx_model_eval M g = SmtValue.Bool
     obtain ⟨d, hd, hdv⟩ := eval_of_disjuncts (hK _ hk)
     exact ⟨_, List.mem_map_of_mem hd, kSound_append hK (kSound_under_prem C.hty hctx hdv)⟩
 
-theorem inv_lamStep (hD : dataCheck D = true) {qs : List LamCode}
+theorem inv_lamStep [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm) (g : SmtTerm)
     (cs : List SmtTerm) : Inv G O P D S M (lamStep p D S qs hs J g cs) := by
   unfold lamStep
@@ -657,7 +560,7 @@ theorem inv_lamStep (hD : dataCheck D = true) {qs : List LamCode}
   · exact (called_map (eval_pick hctx C.hty hKE 8)).mp (called_of_reachedLam C hctx hJ hD hqs hKE h)
 
 omit hJ in
-theorem inv_lamIter (hD : dataCheck D = true) {qs : List LamCode}
+theorem inv_lamIter [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm)
     (gs : List (SmtTerm × List SmtTerm)) : ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)},
       Inv G O P D S M J → Inv G O P D S M (lamIter p D S qs hs gs n J)
@@ -679,20 +582,18 @@ theorem inv_lamIter (hD : dataCheck D = true) {qs : List LamCode}
 /-- **The calls of the bodies of lambdas.** The guards of `lamCalls` imply that their calls give
 values, in the models where the applications of the codes of `qs` run the bodies of their
 lambdas. -/
-theorem inv_lamCalls {qs : List LamCode} (hqs : ∀ q ∈ qs, q.Runs G O P D S M) :
+theorem inv_lamCalls [G.Reads] {qs : List LamCode} (hqs : ∀ q ∈ qs, q.Runs G O P D S M) :
     Inv G O P D S M (lamCalls r p D S qs J) := by
   unfold lamCalls
   split
   · exact hJ
   · next h =>
     simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at h
-    refine inv_lamIter C hctx h.2 (fun q hq => ?_) _ _ _ (inv_append hJ fun q hq hd => ?_)
+    refine inv_lamIter C hctx h.2 (fun q hq => ?_) _ _ _ (inv_normCalls hctx C.hty hJ)
     · obtain ⟨hq, hc⟩ := List.mem_filter.mp hq
       obtain ⟨q, hq', rfl⟩ := List.mem_map.mp hq
       obtain ⟨hq, hc'⟩ := List.mem_filter.mp hq'
       exact ⟨hc, LamCode.Runs.norm hctx C.hty C.hS h.2 hc' (hqs q hq)⟩
-    · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hq
-      exact (called_normCall hctx C.hty).mpr (hJ j hj hd)
 
 end Calls
 

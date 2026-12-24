@@ -112,7 +112,7 @@ theorem apply_bind_stuck {A : Asm} {O : Oracle} {Q : Program} {fuel : Int} {ps :
     {body : Expr} {tys : List TypeBinding} {vars : List Binding} {vs : List Value}
     (hf : ¬ fuel ≤ 0) (hb : bind_all (param_ids ps) vs = .Stuck) :
     fapplyA A noGraph O Q fuel (.ClosureV ps body (.Env tys vars)) vs = .Stuck := by
-  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf)]
+  rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false hf)]
   simp only [hb]
 
 theorem const_apply_stuck {A : Asm} {O : Oracle} {Q : Program} {b : Expr} {w : Value} {k : Kind}
@@ -120,7 +120,7 @@ theorem const_apply_stuck {A : Asm} {O : Oracle} {Q : Program} {b : Expr} {w : V
     {vs : List Value} {fuel : Int}
     (hv : fapplyA A noGraph O Q fuel (.ClosureV ps b (.Env tys vars)) vs = .Stuck) :
     ¬ fuel ≤ 0 ∧ bind_all (param_ids ps) vs = .Stuck := by
-  rw [fapplyA] at hv
+  rw [fapplyA_closure] at hv
   by_cases hf0 : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv; cases hv
   · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv
@@ -1445,14 +1445,20 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    rw [hcl1 rfl] at hEnc
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hE.1 hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
     have Ba := Back.list (back_of hB h0 hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
     · simp only [fevalA, e2]
     · simp only [fevalA, e1, reduceCtorEq] at hv'
     · simp only [fevalA, e2]
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, hNP⟩ := hF.2.1 _ _ _ _ hf
+    case inr =>
+      by_cases hf0 : 0 < fuel
+      · rw [uninterp_none hNS hrS e2 hf0]
+      · rw [uninterp_oof e1 hf0] at hv'; cases hv'
+    rw [hcl1 rfl] at hEnc
     by_cases hf0 : 0 < fuel
     · rcases bind_all_ok_or_stuck params vs' with ⟨bs', hbs'⟩ | hbs'
       · obtain ⟨bs, hbs, hl⟩ := rel_bind_back hR hbs'
@@ -1513,7 +1519,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     cases hRf with
     | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks0 k0 tys tys' vars vars' cvs cvs' hp hTc hb
         hr hv1 hv2 =>
-      rw [fapplyA] at hv' ⊢
+      rw [fapplyA_closure] at hv' ⊢
       by_cases hf0 : fuel ≤ 0
       · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv'; cases hv'
       · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv' ⊢

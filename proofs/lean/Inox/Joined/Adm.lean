@@ -135,7 +135,7 @@ theorem resAdm_of_admitsChecked (hA : AdmitsChecked O P) : ResAdm O P :=
   fun _ _ _ _ _ _ _ _ _ _ _ h => adm_of_tcv hA h
 
 /-- An oracle that admits every closure has `ResAdm`. -/
-theorem _root_.Inox.Semantics.Oracle.TypingWF.resAdm (hTW : O.TypingWF P) : ResAdm O P :=
-  resAdm_of_admitsChecked hTW.admitsChecked
+theorem _root_.Inox.Semantics.Oracle.AdmitsAll.resAdm (hA : O.AdmitsAll P) : ResAdm O P :=
+  resAdm_of_admitsChecked hA.admitsChecked
 
 end Inox.Joined

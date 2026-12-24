@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.Read
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -75,6 +75,7 @@ def mapsPlain (τs : List (Id × Id)) (M : List (Ty × Id)) (ns ms : List Id) : 
   | .RefinementType _ T _ => mapsPlain τs M ns ms T
   | .SetType A => mapsPlain τs M ns ms A
   | .TupleType Ts => mapsPlains τs M ns ms Ts
+  | .SigmaType ps U => mapsPlainP τs M ns ms ps && mapsPlain τs M ns ms U
   | .MapType A B => foInB ns (lowTy τs M A) && foInB ns (lowTy τs M B)
   | .ADTType s Us => !richIn M s Us || foInB ns (lowTy τs M (.ADTType s Us)) ||
       mapFreeIn ms (lowTy τs M (.ADTType s Us))
@@ -83,6 +84,10 @@ def mapsPlain (τs : List (Id × Id)) (M : List (Ty × Id)) (ns ms : List Id) : 
 def mapsPlains (τs : List (Id × Id)) (M : List (Ty × Id)) (ns ms : List Id) : List Ty → Bool
   | [] => true
   | T :: Ts => mapsPlain τs M ns ms T && mapsPlains τs M ns ms Ts
+/-- `mapsPlain` of the type of each parameter. -/
+def mapsPlainP (τs : List (Id × Id)) (M : List (Ty × Id)) (ns ms : List Id) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => mapsPlain τs M ns ms T && mapsPlainP τs M ns ms ps
 end
 
 end Inox.Joined

@@ -87,7 +87,8 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
   · unfold admitted
     simp only [hadmis, Bool.true_and, Bool.or_eq_true]
     right
-    rw [encOracle_admits_eq, encAdmits, ite_eq_right (fun h => hGt h.2), ite_eq_right ?_]
+    rw [encOracle_admits_eq, encAdmits, ite_eq_right (fun h => hGt h.2), ite_eq_right ?_,
+      tagAdmits_eq (by simp [erase])]
     · exact hP _ _
     · rintro ⟨-, ts, u, k, hm, hh⟩
       simp only [erase] at hh hGt

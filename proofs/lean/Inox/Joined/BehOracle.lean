@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.BehHowe
 public import Inox.Joined.SoundBnd
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
@@ -27,6 +28,39 @@ def VE (O : Oracle) (P : Program) (n : Int) (a b : Value) : Prop :=
   ∀ a' b', HV O P a a' → HV O P b b' → ER2 Eq (O.value_eq P n a b) (fun m => O.value_eq P m a' b')
 
 theorem er2_rfl {α : Type} (r : Result α) : ER2 Eq r (fun _ => r) := er2_const (RR.refl (fun _ => rfl) r)
+
+theorem hm_append : ∀ {xs xs' ys ys' : List MapEntry}, HM O P xs xs' → HM O P ys ys' →
+    HM O P (append_entries xs ys) (append_entries xs' ys')
+  | _, _, _, _, .nil, hy => by simpa [append_entries] using hy
+  | _, _, _, _, .cons hk hv hxs, hy => by
+    simp only [append_entries]; exact .cons hk hv (hm_append hxs hy)
+
+theorem distinct_keys_bnd (O : Oracle) (P : Program) (n : Int) (acc : List Value) (k w : Value)
+    (rest : List MapEntry) :
+    distinct_keys O P n acc (.MapEntry k w :: rest) =
+      bnd (O.set_contains P n acc k) fun c =>
+        if _h : c = true then distinct_keys O P n acc rest
+        else bnd (distinct_keys O P n (k :: acc) rest) fun m => .Ok (m + 1) := by
+  rw [distinct_keys]
+  rcases O.set_contains P n acc k with _ | _ | _ <;> simp only [bnd]
+  split
+  · rfl
+  · rcases distinct_keys O P n (k :: acc) rest with _ | _ | _ <;> rfl
+
+theorem keys_cover_bnd (O : Oracle) (fs cs ss is eq ft) (n : Int) (t : Ty) (xs ys : List MapEntry) :
+    keys_cover O (.Program fs cs ss is eq ft) n t xs ys =
+      match count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
+      | none => .Ok false
+      | some _ => bnd (distinct_keys O (.Program fs cs ss is eq ft) n [] (append_entries xs ys))
+          fun k => match count_upto ss cs (unfold_count ss + 1) (k + 1) (erase t) with
+            | some c => .Ok (decide (c ≤ k))
+            | none => .Ok false := by
+  rw [keys_cover]
+  rcases count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | _
+  · rfl
+  · dsimp only
+    rcases distinct_keys O (.Program fs cs ss is eq ft) n [] (append_entries xs ys) with _ | _ | _ <;>
+      rfl
 
 section
 variable (hS : O.SoundRest) {n : Int} {Q : Value → Prop} (H : ∀ x y, Q x → Q y → VE O P n x y)
@@ -149,6 +183,40 @@ theorem er2_same_entries {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
     refine er2_eq_bnd (er2_same_entries hx hd hy he qx qd qy qe tk (fun a j ha => qk a j (by simp [ha])))
       fun t => er2_rfl _
 
+theorem er2_distinct_keys : ∀ {es es' : List MapEntry} {acc acc' : List Value},
+    HM O P es es' → HL O P acc acc' → (∀ x ∈ acc, Q x) → (∀ x v, MapEntry.MapEntry x v ∈ es → Q x) →
+    ER2 Eq (distinct_keys O P n acc es) (fun m => distinct_keys O P m acc' es')
+  | [], [], _, _, .nil, _, _, _ => by simp only [distinct_keys]; exact er2_rfl _
+  | .MapEntry k w :: rest, _ :: _, acc, acc', .cons hk _ tk, ha, qa, qk => by
+    simp only [distinct_keys_bnd]
+    have qk0 := qk k w (by simp)
+    refine er2_eq_bnd (er2_set_contains hS H hk qk0 ha qa) fun c => ?_
+    by_cases hc : c = true
+    · simp only [hc, dite_true]
+      exact er2_distinct_keys tk ha qa fun x v h => qk x v (by simp [h])
+    · simp only [hc]
+      refine er2_eq_bnd (er2_distinct_keys tk (.cons hk ha) ?_ fun x v h => qk x v (by simp [h]))
+        fun _ => er2_rfl _
+      intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact qk0
+      · exact qa x hx
+
+theorem er2_keys_cover {t : Ty} {xs xs' ys ys' : List MapEntry} (hx : HM O P xs xs')
+    (hy : HM O P ys ys') (qx : ∀ x v, MapEntry.MapEntry x v ∈ xs → Q x)
+    (qy : ∀ x v, MapEntry.MapEntry x v ∈ ys → Q x) :
+    ER2 Eq (keys_cover O P n t xs ys) (fun m => keys_cover O P m t xs' ys') := by
+  cases P with
+  | Program fs cs ss is eq ft =>
+  simp only [keys_cover_bnd]
+  rcases count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | _
+  · exact er2_rfl _
+  · refine er2_eq_bnd (er2_distinct_keys hS H (hm_append hx hy) .nil (by simp) fun x v h => ?_)
+      fun _ => er2_rfl _
+    rcases mem_append_entries.mp h with h | h
+    · exact qx x v h
+    · exact qy x v h
+
 end
 
 
@@ -173,7 +241,7 @@ theorem value_eq_scalar_strict {a : Value} (ha : scalar a = true) (b : Value)
 variable {n : Int} (hpred : 0 < n → HvEval O P false (n - 1))
 include hpred
 
-theorem ve_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k → VE O P n x y)
+theorem ve_all_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k → VE O P n x y)
     (a b : Value) (ha : sizeOf a ≤ k) (hb : sizeOf b ≤ k) : VE O P n a b := by
   intro a' b' haa hbb
   by_cases hsa : scalar a = true
@@ -247,7 +315,21 @@ theorem ve_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k �
         exact er2_same_entries hS (Q := fun x => sizeOf x < k) IH hx hd hy he qx
           (by omega) qy (by omega) hy (fun x v h => (qy x v h).1)
       · simp only [hl]; exact er2_rfl _
-    · simp only [hs]; exact er2_rfl _
+    · have hs' : s = false := by simpa using hs
+      subst hs'
+      simp only [Bool.false_eq_true, ↓reduceDIte]
+      refine er2_eq_bnd (er2_keys_cover hS (Q := fun x => sizeOf x < k) IH hx hy
+        (fun x v h => (qx x v h).1) (fun x v h => (qy x v h).1)) fun all => ?_
+      by_cases hall : all = true
+      · simp only [hall, dite_true]
+        refine er2_eq_bnd (er2_same_entries hS (Q := fun x => sizeOf x < k) IH hx hd hy he qx
+          (by omega) qy (by omega) hx (fun x v h => (qx x v h).1)) fun l => ?_
+        by_cases hl : l = true
+        · simp only [hl, dite_true]
+          exact er2_same_entries hS (Q := fun x => sizeOf x < k) IH hx hd hy he qx
+            (by omega) qy (by omega) hy (fun x v h => (qy x v h).1)
+        · simp only [hl]; exact er2_rfl _
+      · simp only [hall]; exact er2_rfl _
   | ADTV c tps xs =>
     cases b <;> simp [vkind] at hk
     rename_i c2 tps2 ys
@@ -304,49 +386,12 @@ theorem ve_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k �
 
 theorem ve_all : ∀ k : Nat, ∀ x y : Value, sizeOf x < k → sizeOf y < k → VE O P n x y
   | 0 => fun _ _ h => absurd h (by omega)
-  | k + 1 => fun x y hx hy => ve_step hS hpred k (ve_all k) x y (by omega) (by omega)
+  | k + 1 => fun x y hx hy => ve_all_step hS hpred k (ve_all k) x y (by omega) (by omega)
 
 /-- A sound oracle's equality is eventually the same on related values. -/
 theorem ve (a b : Value) : VE O P n a b :=
   ve_all hS hpred (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
 
-/-- A sound oracle answers alike at fuel `n` on related values, given that unguarded evaluation one
-step lower keeps Howe's closure. -/
-theorem hrespN_of_sound (hB : HRespB O P) : HRespN O P n where
-  toHRespB := hB
-  value_eq a a' b b' ha hb := ve hS hpred a b a' b' ha hb
-  set_contains _xs _ys _v _w hl hv :=
-    er2_set_contains hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hv trivial hl
-      (fun _ _ => trivial)
-  subset _xs _xs' _ys _ys' hx hy :=
-    er2_subset hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hy (fun _ _ => trivial) hx
-      (fun _ _ => trivial)
-  bag_get _xs _ys _v _w hl hv :=
-    er2_bag_get hS (Q := fun _ => True) (fun x y _ _ => ve hS hpred x y) hv trivial hl
-      (fun _ _ _ => trivial)
-  map_get _xs _ys _k _k' _d _d' hm hk hd :=
-    er2_mono (fun _ _ h => h.1) (er2_map_get hS (Q := fun _ => True)
-      (fun x y _ _ => ve hS hpred x y) hk trivial hd hm (fun _ _ _ => trivial))
-
 end
-
-/-- A sound oracle answers alike on related values at every fuel, where its assumptions do. -/
-theorem hresp_of_sound (hS : O.SoundRest) (hB : HRespB O P) : HResp O P :=
-  fun _ hpred => hrespN_of_sound hS hpred hB
-
-
-/-- Bisimilarity is a congruence for evaluation under a sound oracle whose assumptions have the same
-truth in related environments. -/
-theorem bisim_eval_of_sound (hO : O.Sound) (hB : HRespB O P) (gd : Bool) (n : Int)
-    (tys : List TypeBinding) {vs ws : List Binding} (h : BindRel (Bisim O P) vs ws) (e : Expr) :
-    ER2 (Bisim O P) (eval O P gd n (.Env tys vs) e) (fun m => eval O P gd m (.Env tys ws) e) :=
-  bisim_eval hO (hresp_of_sound hO.toSoundRest hB) gd n tys h e
-
-/-- Bisimilarity is a congruence for application under a sound oracle whose assumptions have the
-same truth in related environments. -/
-theorem bisim_apply_of_sound (hO : O.Sound) (hB : HRespB O P) (gd : Bool) (n : Int) {f g : Value}
-    {xs ys : List Value} (hf : Bisim O P f g) (hl : LRel (Bisim O P) xs ys) :
-    ER2 (Bisim O P) (apply O P gd n f xs) (fun m => apply O P gd m g ys) :=
-  bisim_apply hO (hresp_of_sound hO.toSoundRest hB) gd n hf hl
 
 end Inox.Joined

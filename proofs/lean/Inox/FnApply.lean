@@ -118,20 +118,6 @@ theorem apply_alike_ad {plain : Ty → Prop} (hR : O.Respects) (hK : Keeps O P p
   · obtain ⟨m, r, e1, hr⟩ := h.back _ _ hv.1 qa hqa n r' e
     exact ⟨m, r, e1, hr, hK.apply _ _ _ _ hc (by have := hv.2; rwa [encTy] at this) _ hqa _ _ e⟩
 
-/-- Equivalent values have the same types. -/
-theorem sq_ev {v w : Value} (h : equiv_value v w = true) (Q : Program) (env : Env) (t : Ty) :
-    QEquiv.SQ (.has_type Q env v t) (.has_type Q env w t) := by
-  obtain ⟨tys, vars⟩ := env
-  obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self tys)
-    Inox.Equivalent.Diag.nil t
-  exact .inr (.step (.has_type h ⟨tys, tys, vars, vars, [], rfl, rfl, ps, hps,
-    Inox.Equivalent.Rel.same hd fun x =>
-      Inox.Equivalent.lookup_refl vars x fun v _ => Inox.Equivalent.eqv_refl v⟩))
-
-theorem has_type_ev (hT : O.Answered) {v w : Value} (h : equiv_value v w = true) (Q : Program)
-    (env : Env) (t : Ty) : O.has_type Q env v t = O.has_type Q env w t :=
-  hT.respecting _ _ (sq_ev h Q env t)
-
 /-- The type `t` of a parameter of a quantifier that may range over functions, and the kind of its
 values: a type of `ArgTy`, a sort of `D` at type arguments, functions of such types and with such results,
 which may take and give functions themselves, or tuples of these. The types of functions in it are of `G`, and

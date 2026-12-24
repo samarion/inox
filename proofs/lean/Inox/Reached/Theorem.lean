@@ -4,6 +4,7 @@ module
 public import Inox.Reached.Steps
 public import Inox.Rules.Enables
 public import Inox.PropQuery
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,7 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -41,8 +41,9 @@ and the refinements `R`. -/
 theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D) (hF : FoData D)
     {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation} (he : e ∈ eqs)
-    (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} (hG : G (sigOf e).name = none) :
-    EqBody G (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) e := by
+    (h : eqCheck D (sigsOf eqs ++ U) e = true) {G : Graph} {O : Oracle}
+    (hG : AnswerOk G O (programWithR D R eqs extra fe) D e) :
+    EqBody G O (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) e := by
   refine ⟨List.mem_append_left _ (List.mem_map_of_mem he), ?_⟩
   have hpf := sigOf_prop_of_check h
   simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at h
@@ -50,7 +51,8 @@ theorem eqBody_of_checkR (R : List Refinement) {D : List Data} (hD : DataOk D) (
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
   have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
-  refine ⟨⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_,
+  refine ⟨hG.bodyOk fun hG =>
+    ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_,
     hp, ht, hpf⟩
   rw [kind_spec hk]
   exact infer_sound hD hF _ _ _ k (hi.trans hk)
@@ -83,10 +85,11 @@ theorem flatTy_ne_fun {A : Ty} (hA : flatTy A = true) :
   simp [flatTy] at hA
 
 /-- The base clauses are true in a model that agrees with a solution, in the reading `QH`. -/
-theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
+theorem base_true_of_solutionQR {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {r : TermSteps} {Rf : List Refinement} (hsrc : sourceCheck r = true)
     (hplain : plainCheck r = true) {extra : List FunDef}
-    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hG : ∀ e ∈ r.equations,
+      AnswerOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) e)
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       (freeSigs r))
     {vs : List Value} {bs : List Binding}
@@ -107,7 +110,7 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
   have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
   have hS := sigOk_of_check hD hF hS'
-  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU (freeSigs_prop r)
+  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' (fun e he => (hG e he).ty) hU (freeSigs_prop r)
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx

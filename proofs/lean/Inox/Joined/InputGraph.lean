@@ -4,6 +4,7 @@ module
 public import Inox.Joined.ChosenCodes
 public import Inox.Joined.HeldGraph
 public import Inox.Joined.PiTypings
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,10 +13,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The graph and the codes that the input is read with
@@ -36,10 +35,10 @@ open Inox.Quotient (HasQuotients QuotientAssumption TypedRep CmpArgs SortsCmp cm
 
 /-- What the proof of the link needs of the graph `Gs` that the input is read with, and of the codes
 `C` of its values. -/
-structure InputOn (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
-    (CT : DCodes) (cd : Ty → Value → Int) (B : List Id) : Prop where
+structure InputOn [ByResults] (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) (cd : Ty → Value → Int) : Prop where
   invs : InvsOn Gs O Ps
-  refs : RefsOn Gs O Ps B !S.hasQuots
+  refs : RefsOn Gs O Ps (truthOk S) !S.hasQuots
   truth : TruthOn Gs O Ps (truthOk S)
   src : Source Gs G O Ps P S C Cd CT
   plain : S.hasQuots = false → Gs = noGraph ∧ C = codesT O Ps cd
@@ -52,51 +51,96 @@ variable {G : Graph} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {s
 local notation "Ps" => Program.Program fns cs ss is eqm ft
 
 /-- A program without quotients is read as it is. -/
-theorem inputOn_none {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF Ps)
-    (hh : heldOk fns ss = true) (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
-    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd (heldSet fns) where
-  invs := invsOn_noGraph (invsHeld_of_heldOk hh)
-  refs := refsOn_noGraph hO hT (refsHeld_of_heldOk hh)
-  truth := truthOn_noGraph hO hT
+theorem inputOn_none [ByResults] {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF Ps)
+    (hD : Decides O Ps) (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
+    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd where
+  invs := invsOn_noGraph (invsHeld hO hD)
+  refs := refsOn_noGraph hO hT (refsHeld hO hD)
+  truth := truthOn_noGraph
   src := hsrc
   plain _ := ⟨rfl, rfl⟩
 
+theorem lookup_sort_named {s : Id} {d : ADTSort} : ∀ {ss : List ADTSort},
+    lookup_sort ss s = .Ok d → d ∈ ss ∧ ∃ xs inv eq, d = .Sort s xs inv eq
+  | [], h => by simp [lookup_sort] at h
+  | .Sort _ _ _ _ :: ss, h => by
+    simp only [lookup_sort] at h
+    split at h
+    · next e => cases h; subst e; exact ⟨.head _, _, _, _, rfl⟩
+    · exact ⟨.tail _ (lookup_sort_named h).1, (lookup_sort_named h).2⟩
+
+/-- A field that `nonRep` accepts is no representation of a quotient. -/
+theorem not_isRep_of_nonRep {s : Id} (h : nonRep cs ss s = true) : ¬ Inox.Quotient.IsRep Ps s := by
+  rintro ⟨c, k, srt, T, h1, h2⟩
+  obtain ⟨hm, -⟩ := Inox.Simplified.lookup_ctor_mem h2
+  simp only [sort_equality, h2] at h1
+  cases hs : lookup_sort ss srt with
+  | Ok d =>
+    rw [hs] at h1
+    obtain ⟨hd, xs, inv, eq, rfl⟩ := lookup_sort_named hs
+    simp only [nonRep, Bool.not_eq_true', List.any_eq_false] at h
+    have := h _ hm
+    simp only [beq_self_eq_true, Bool.true_and, List.any_eq_true, Bool.and_eq_true, beq_iff_eq,
+      not_exists, not_and] at this
+    exact absurd h1 (by simpa using this _ hd rfl)
+  | _ => rw [hs] at h1; cases h1
+
 /-- The graph of the chosen members answers none of the functions of `B`, where none of them reads a
-representation or is of `A`. -/
-theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
-    (h : ∀ f, (heldSet fns).contains f = true → readFn Ps f = none ∧ A f = none) :
-    HeldOn (srcGraph E O Ps A) fns := fun f hf => by
-  obtain ⟨h1, h2⟩ := h f hf
-  simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, Inox.Quotient.resultGraph, h1,
-    h2]
+representation or is of `A`, and no selection of a field that is no representation. -/
+theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)} {F : Value → Prop}
+    (h : ∀ f, (heldSet fns cs ss).contains f = true → readFn Ps f = none ∧ A f = none) :
+    HeldOn (srcGraph E O Ps A F) fns cs ss := by
+  refine ⟨fun f hf => ?_, fun s hs => ?_⟩
+  · obtain ⟨h1, h2⟩ := h f hf
+    simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, Inox.Quotient.resultGraph, h1,
+      h2]
+  · simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, not_isRep_of_nonRep hs]
 
 /-- A program with quotients is read with the graph of the chosen members of their classes, under
 the assumption that Stainless proves of it. -/
-theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
+theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Option (List Ty)} {F I : Value → Prop}
     {vars : List (Id × Ty)} {qs : List Expr} {σ : Id → Id} {CT : DCodes}
-    {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty} (hO : O.Sound) (hT : O.TypingWF Ps)
-    (hh : heldOk fns ss = true) (hB : S.held = heldSet fns) (hq : S.hasQuots = true)
-    (hr : ∀ f, (heldSet fns).contains f = true → readFn Ps f = none ∧ A f = none)
-    (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds B D σ)
+    {code : Id → Value → Prop} {B Bt : Id → Bool} {D : Id → List Ty}
+    {N : LK → Value → Prop} {H : LK → Prop} (hO : O.Sound) (hT : O.TypingWF Ps)
+    (hh : heldOk fns cs ss = true) (hB : S.held = heldSet fns cs ss) (hBs : S.heldSel = nonRep cs ss)
+    (hq : S.hasQuots = true)
+    (hr : ∀ f, (heldSet fns cs ss).contains f = true → readFn Ps f = none ∧ A f = none)
+    (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQt : QuotKinds Ps S.kinds Bt D σ)
+    (hKt : KindTys Ps S.kinds Bt D σ) (hQ : QuotKinds Ps S.kinds B D σ)
     (hK : KindTys Ps S.kinds B D σ)
-    (hBE : ∀ s, B s = true → S.clSorts s = true)
+    {Eb : Id → Bool} {Pr : Id → Prop}
+    (hBE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
+      S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
+    (hP : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
+      S.kinds c tps = some (s, ks) → (S.clSorts s = true ∨ Eb s = true) → ¬ Pr f)
+    (hsep : S.invSep = true)
+    (hBb : BaseOk S.kinds Eb D) (hKb : KindTys Ps S.kinds Eb D σ)
+    (hcmpb : ∀ s, Eb s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
+    (hrb : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
+      S.kinds c tps = some (s, [k]) → B s = true → repKind Eb k = true)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env) (hS : SortsCmp E Ps)
     (hcmp : ∀ s, B s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
-    (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs)
-    (hcon : ConstructsTyped (srcGraph E O Ps A) O Ps S.kinds B)
-    (hsig : QuotSig (srcGraph E O Ps A) G Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B, fun _ => True⟩ CT B (leastRep E O Ps)) :
-    InputOn (srcGraph E O Ps A) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B, fun _ => True⟩ CT cd (heldSet fns) where
+    (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I Pr)
+    (hcon : ConstructsTyped (srcGraph E O Ps A F) O Ps S.kinds Bt)
+    (hsig : QuotSig (srcGraph E O Ps A F) G Ps P S (linkCodes E O Ps cd)
+      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT B (leastRep E O Ps) N)
+    (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ (linkCodes E O Ps cd) CT B N H)
+    (hG : ∀ s, B s = true → H (.data s))
+    (hcall : InvSound (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
+      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT) :
+    InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
+      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT cd where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {
-    value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr) h hw⟩
+    value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr)
+      (by simpa [truthOk, hq, hB, hBs] using h) hw⟩
     app := fun h => by rw [hq] at h; cases h }
-  truth := fun h he => truth_held hO hT hh (heldOn_srcGraph hr)
-    (by simpa [truthOk, hq, hB] using h) he
+  truth := fun h he => value_held hh (heldOn_srcGraph hr)
+    (by simpa [truthOk, hq, hB, hBs] using h) he
   src := by
-    rw [linkCodes_of_eq hE] at hsig ⊢
-    exact source_of_typed hO hT hC hQ hK hBE hcl hS hcmp hA hcon hsig
+    rw [linkCodes_of_eq hE] at hsig hN hcall ⊢
+    exact source_of_typed hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hsep hcl hS hcmp hA hcon hsig hN hG
+      hcall
   plain h := by rw [hq] at h; cases h
 
 end

@@ -81,9 +81,10 @@ theorem length_erase_all : ∀ ts : List Ty, (erase_all ts).length = ts.length
 /-- The parameters of a signature are those of one with more elements and functions. -/
 theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot fe) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
-    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe) N Te D Γ t t' k := by
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te D Γ t t' k := by
   induction h with
   | base he h => exact .base he (h.move hX)
   | refine _ hp ih => exact .refine ih hp

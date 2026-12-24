@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.TypedEval
 public import Inox.Joined.HasColls
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,10 +12,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The typed relation with a leaf relation relates values of type-checked closures
@@ -210,12 +209,6 @@ theorem tcv_of_valTy (s : Nat) (T : Ty) (v : Value) (hs : sizeOf v < s) (hT : Fo
 theorem tcv_of_noFn (T : Ty) (v : Value) (hT : CmpTy (pCs P) (pSs P) T)
     (h : valTy (pCs P) (pSs P) T v = true) (hc : contains_function v = false) : TCW O P T v :=
   tcva_of_noFn T v hT h hc
-
-theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TRL Ws P Ts xs ys → TCWL O P Ts xs
-  | _, _, _, _, .nil => .nil
-  | _, _, _, hT, .cons h t => .cons (tcva_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
-      (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
 
 theorem tcv_closure {A : Ask} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
     (h : TCVA A P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by

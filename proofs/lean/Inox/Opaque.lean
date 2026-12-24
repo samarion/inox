@@ -301,6 +301,8 @@ partial def absTerm (loc : List (String × Sexp)) (t : Sexp) : M Sexp := do
         | none => (a.drop 2).toString
       return .atom (fpBits (bits sg) (bits e) (bits m))
     | _, _, _ => return t
+  -- a sort, which a step of the proof may be given as an argument
+  | .expr [.atom "_", .atom "FloatingPoint", .atom _, .atom _] => absSort t
   -- a special value
   | .expr [.atom "_", .atom n, .atom e, .atom s] =>
     match fpSpecials.lookup n, e.toNat?, s.toNat? with

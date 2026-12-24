@@ -1,10 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Founded
 public import Inox.Joined.TypedEval
+public import Inox.Founded
 public import Inox.QEquiv
 public import Inox.ReadsDeclared
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,7 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -48,8 +48,8 @@ theorem admissible_of_tcv {T : Ty} {Ts : List Ty} {U : Ty} {f : Value}
   | clo => rename_i h; exact CloAsk.admissible h.out
 
 /-- An oracle that admits every closure admits the admissible ones. -/
-theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsChecked (hTW : O.TypingWF P) : AdmitsChecked O P :=
-  fun _ _ _ _ h => by unfold admitted; simp [h, hTW.admits]
+theorem _root_.Inox.Semantics.Oracle.AdmitsAll.admitsChecked (hA : O.AdmitsAll P) : AdmitsChecked O P :=
+  fun _ _ _ _ h => by unfold admitted; simp [h, hA _ _]
 
 /-- A closure that is a value of type-checked closures is one that the semantics admits. -/
 theorem admitted_of_tcv (hN : O.NoOpaque P) {T : Ty} {Ts : List Ty} {U : Ty} {f : Value}
@@ -86,7 +86,7 @@ theorem admitted_iff_tcv (hO : O.SoundRest) (hN : O.NoOpaque P) (hAd : AskChecke
 checks. -/
 theorem admitsCaptured (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
     (hE : AskEv (.admitted O P)) : AdmitsCaptured (.admitted O P) O P :=
-  ⟨fun _ _ _ h => tcad_of_admissible hO hAd hE (admissible_of_admitted h), fun _ _ _ _ _ => trivial⟩
+  ⟨fun _ _ _ h => tcad_of_admissible hO hAd hE (admissible_of_admitted h), fun _ h => h⟩
 
 /-- What an admitted closure captures is admissible. -/
 theorem admitsCaptured_admissible (hD : DistinctEv O P) : AdmitsCaptured (.admissible O P) O P :=

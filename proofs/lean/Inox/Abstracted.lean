@@ -3,8 +3,8 @@ module
 
 public import Inox.Halts
 public import Inox.Lowered.StuckValues
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

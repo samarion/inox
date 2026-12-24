@@ -2,10 +2,10 @@
 module
 
 public import Inox.Lowered.CloKinds
+public import Inox.Lowered.EqHalts
 import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The lowering keeps the comparisons of values
@@ -65,7 +65,9 @@ end Lists
 /-- What the lowering of the operations that compare values needs, where `E` are the datatypes whose
 equality it keeps, and `F` those whose values may hold function values: the operations on the sets
 of the kinds of `clK` (`el`) and on the maps whose keys are of kinds of `elK` (`get`, `put`,
-`merge`) are kept, and the input compares values of the kinds of `elK` (`ns`). What `Cd` asks of
+`merge`) are kept, the input compares values of the kinds of `elK` (`ns`) and those without
+function values inside of the kinds of `clK` (`nsFree`), and the lowered program
+compares constructions by their arguments (`noEq`). What `Cd` asks of
 the elements of sets and the keys of maps is nothing, or that the input finds them distinct
 (`coll`). -/
 structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
@@ -99,23 +101,29 @@ structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (
           VK K C (.mmap A B kk w) (.MapV A1 B1 zs d2) (.MapV A2 B2 zs' d2') CT
   ns : ∀ {k : LK} {a b : Value} {fuel : Int}, elK E k = true → Has T Cd k a → Has T Cd k b →
     O.value_eq Ps fuel a b ≠ .Stuck
+  nsFree : ∀ {k : LK} {a b : Value} {fuel : Int}, clK E F k = true → contains_function a = false →
+    contains_function b = false → Has T Cd k a → Has T Cd k b → O.value_eq Ps fuel a b ≠ .Stuck
+  noEq : ∀ c, sort_equality P c = none
   coll : Cd.CollOk O Ps
 
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {K : CMap} {C : Codes} {CT : DCodes} {E F : Id → Bool}
 
 /-- The comparisons of the values of a program without equalities of its own are kept, where the
-lowering reads values as they are. -/
+lowering reads values as they are, and the values of the kinds of functions are closures (`hcl`). -/
 theorem keepsEq_plain (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
-    (hne : ∀ c, sort_equality P c = none) (hr : C.Plain) (hc : Cd.CollOk O Ps) :
+    (hne : ∀ c, sort_equality P c = none) (hr : C.Plain)
+    (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) (hc : Cd.CollOk O Ps) :
     KeepsEq O Ps P K.kinds Cd K C CT E F := by
   have hsE : NoOwnEq E K.kinds Ps := fun c s tps ks h h' => hs c s tps ks h (hF.2.1 s h')
+  have hH : EqHalts O Ps K.kinds Cd E F := eqHalts_of hO hE hF (ownHalts_of_noOwn hs) hcl
   have hv : ∀ k v v', VH K.kinds Cd K C k v v' CT ↔ Own.VH K.kinds Cd K C k v v' CT :=
     fun k v v' => and_congr Iff.rfl (vk_own hr)
   refine ⟨fun hk => ?_, fun hk hm rm ha h => ?_, fun hk hm rm ha hv' h => ?_,
-    fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb h => ?_, hc⟩
+    fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
+    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne, hc⟩
   · simp only [hv]
     exact Own.cl_elRel hO hK hE hF hs hne hk
   · rw [vk_own hr] at rm
@@ -131,6 +139,5 @@ theorem keepsEq_plain (hO : O.Sound)
     simp only [hv] at hks
     obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hc hk hks hx rx hy ry h1 h2
     exact ⟨h1, r', z', h2, h3, (vk_own hr).mpr h4⟩
-  · rw [(eqC2_has hO hE hsE hk ha hb).1] at h; cases h
 
 end Inox.Lowered

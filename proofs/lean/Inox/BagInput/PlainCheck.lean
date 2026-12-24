@@ -158,7 +158,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
   obtain ⟨-, hel⟩ := h'
   induction ha with
   | elem hT =>
-    have := (hel _ hT).1
+    have := (hel _ hT).1.1
     rwa [he] at this
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp =>
@@ -213,7 +213,7 @@ theorem tyClosed_in (hG : InstsHold R0.program G) :
 end
 
 /-- **`InKeeps` for the oracle of the encoded input, where `inPlainB` checks the types of the
-coverage**, `O` admits every closure and lists the lambdas of the input, and the primitive types
+coverage**, `O` admits the closures that check and lists the lambdas of the input, and the primitive types
 of pure types are of `HasTyOk`. -/
 theorem inKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}
     {G : List Inst} {S : USig} (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects)
