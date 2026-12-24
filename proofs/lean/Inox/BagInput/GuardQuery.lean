@@ -3,6 +3,7 @@ module
 
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.GuardedLinked
+public import Inox.BagInput.GuardedTransfer
 public import Inox.Joined.TyClassCheck
 public import Inox.Joined.TcvOfTyped
 public import Inox.Joined.GtOf
@@ -94,5 +95,133 @@ theorem guardTransfer_of_unused {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   refine ⟨O, hO, hR, hE, hTA, hAA, hLL, ?_⟩
   rw [guardInterps_of_unused hu]
   exact ⟨hid, hIP, hfit, hit, fun _ h => h⟩
+
+/-! ## The instances of the queries -/
+
+/-- An instance of a defined function that `tcGtOne` accepts given the instances `GT` is one that `GTOk` asks for. -/
+theorem tcGtOne_instOk {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {q : Callee × List Ty × List Ty × Ty} (h : tcGtOne (progFuns P) (pCs P) (pSs P) GT q = true) : InstOk P GT q := by
+  obtain ⟨k, tps, Ts, U⟩ := q
+  cases k with
+  | UninterpretedFun => simp [tcGtOne] at h
+  | DefinedFun g =>
+  unfold tcGtOne at h
+  dsimp only at h
+  split at h
+  rotate_left
+  · cases h
+  rename_i nm tparams ids pts r body hl
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨⟨⟨hlen, hts⟩, hu⟩, hd⟩, hlt⟩, hty⟩ := h
+  refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu, hd, hlt⟩, ?_⟩
+  split at hty
+  · rename_i U' hU
+    rw [ebeq_sound hty] at hU
+    exact hU
+  · cases hty
+
+/-- What `tcGtKeepU` keeps: instances of `GT` that `tcGtOne` accepts given those kept and `D`, followed by `D`. -/
+theorem tcGtKeepU_spec (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
+    (D : List (Callee × List Ty × List Ty × Ty)) : ∀ (n : Nat) (GT : List (Callee × List Ty × List Ty × Ty)),
+    ∃ GT', (∀ q ∈ GT', q ∈ GT) ∧ GT'.all (tcGtOne fs cs ss (GT' ++ D)) = true ∧
+      tcGtKeepU fs cs ss D n GT = GT' ++ D
+  | 0, _ => ⟨[], fun _ h => by cases h, rfl, rfl⟩
+  | n + 1, GT => by
+    unfold tcGtKeepU
+    split
+    · next h => exact ⟨GT, fun _ h => h, h, rfl⟩
+    · obtain ⟨GT', hs, ha, e⟩ := tcGtKeepU_spec fs cs ss D n (GT.filter (tcGtOne fs cs ss (GT ++ D)))
+      exact ⟨GT', fun q hq => (List.mem_filter.1 (hs q hq)).1, ha, e⟩
+
+/-- The instances that `tcInstIter` adds are of defined functions. -/
+theorem tcInstIter_defined (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) :
+    ∀ (k : Nat) (GT : List (Callee × List Ty × List Ty × Ty)) (todo : List (Id × List Ty)),
+      ∀ q ∈ tcInstIter fs cs ss k GT todo, q ∈ GT ∨ ∃ g, q.1 = .DefinedFun g
+  | 0, _, _, q, hq => .inl hq
+  | k + 1, GT, todo, q, hq => by
+    unfold tcInstIter at hq
+    dsimp only at hq
+    split at hq
+    · exact .inl hq
+    · rcases tcInstIter_defined fs cs ss k _ _ q hq with h | h
+      · rcases List.mem_append.1 h with h | h
+        · exact .inl h
+        · obtain ⟨⟨q', b, σ⟩, hm, rfl⟩ := List.mem_map.1 h
+          obtain ⟨⟨g, tps⟩, -, hg⟩ := List.mem_filterMap.1 hm
+          unfold tcInstOf at hg
+          split at hg
+          · cases hg; exact .inr ⟨g, rfl⟩
+          · cases hg
+      · exact .inr h
+
+/-- An instance of `unintInsts us` is of the first declaration of its function in `us`, at its types without
+refinements. -/
+theorem mem_unintInsts {us : List (Id × List Id × Ty)} {q : Callee × List Ty × List Ty × Ty}
+    (hq : q ∈ unintInsts us) : ∃ f T, q = (.UninterpretedFun f, [], erase_all (paramTysOf T), erase (resTyOf T)) ∧
+      (f, [], T) ∈ us ∧ ∀ q' ∈ unintInsts us, q'.1 = .UninterpretedFun f → q' = q := by
+  have key : ∀ q ∈ unintInsts us, ∃ f T, q = (.UninterpretedFun f, [], erase_all (paramTysOf T), erase (resTyOf T)) ∧
+      us.find? (·.1 == f) = some (f, [], T) := by
+    intro q hq
+    obtain ⟨⟨f, xs, T0⟩, -, hf⟩ := List.mem_filterMap.1 hq
+    dsimp only at hf
+    split at hf
+    · next g Ts U he =>
+      cases hf
+      have hg := List.find?_some he
+      simp only [beq_iff_eq] at hg
+      subst hg
+      exact ⟨g, .FunctionType Ts U, rfl, he⟩
+    · next g ps U he =>
+      cases hf
+      have hg := List.find?_some he
+      simp only [beq_iff_eq] at hg
+      subst hg
+      exact ⟨g, .PiType ps U, rfl, he⟩
+    · cases hf
+  obtain ⟨f, T, rfl, hf⟩ := key q hq
+  refine ⟨f, T, rfl, List.mem_of_find?_eq_some hf, fun q' hq' he => ?_⟩
+  obtain ⟨f', T', rfl, hf'⟩ := key q' hq'
+  simp only [Callee.UninterpretedFun.injEq] at he
+  subst he
+  rw [hf] at hf'
+  cases hf'
+  rfl
+
+/-- **The instances of the queries are well typed in the typing program** of the interpretations `is`, which are of
+the declared types and typed, where the input declares each function once. -/
+theorem gtOk_gtOfU {O : Oracle} (hO : O.SoundRest) {R : InputRead} (hid : InterpsDeclared R)
+    (hit : InputRead.InterpsTyped O R) (hU : ∀ f T, (f, [], T) ∈ R.unintTys → unintTyOf R f = some T) (b : Expr) :
+    GTOk (standInProgram R) (gtOfU R.unintTys R.funs R.ctors R.sorts b) := by
+  unfold gtOfU
+  dsimp only
+  obtain ⟨GT', hs, ha, e⟩ := tcGtKeepU_spec R.funs R.ctors R.sorts (unintInsts R.unintTys)
+    ((tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] b)).length + 1)
+    (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] b))
+  rw [e]
+  have hdef : ∀ q ∈ GT', ∃ g, q.1 = .DefinedFun g := fun q hq => by
+    rcases tcInstIter_defined _ _ _ _ _ _ q (hs q hq) with h | h
+    · cases h
+    · exact h
+  intro q hq
+  rcases List.mem_append.1 hq with hq | hq
+  · exact tcGtOne_instOk (P := standInProgram R) (List.all_eq_true.1 ha q hq)
+  · obtain ⟨f, T, rfl, hT, huniq⟩ := mem_unintInsts hq
+    refine instOk_unint_standIn hO hid hit hU hT (erase_all_erase_all _) (erase_erase _) ?_ rfl rfl
+    unfold findInterp findK
+    rw [List.find?_append]
+    have hn : GT'.find? (fun q => q.1 == .UninterpretedFun f && ebeqs (erase_all q.2.1) []) = none := by
+      refine List.find?_eq_none.2 fun q hq' => ?_
+      obtain ⟨g, hg⟩ := hdef q hq'
+      simp [hg]
+    rw [hn, Option.none_or]
+    have hs' : ((unintInsts R.unintTys).find?
+        (fun q => q.1 == .UninterpretedFun f && ebeqs (erase_all q.2.1) [])).isSome := by
+      rw [List.find?_isSome]
+      exact ⟨_, hq, by simp [erase_all, ebeqs]⟩
+    obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.1 hs'
+    have hp := List.find?_some hq'
+    simp only [Bool.and_eq_true, beq_iff_eq] at hp
+    rw [hq', huniq q' (List.mem_of_find?_eq_some hq') hp.1]
+    rfl
 
 end Inox.BagInput
