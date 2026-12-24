@@ -477,11 +477,14 @@ of the encoded set are distinct only because equality gives the same answer on r
 included (`distinct_rel` in [`CollPos.lean`](../Inox/CollPos.lean)).
 
 **Datatypes that functions take.** A function may take values of a datatype that holds functions, such as
-`Box[T](f : T → T)`. `SortsArg` ([`FnSortsArg.lean`](../Inox/FnSortsArg.lean)) is what the proofs take of such a
+`Box[T](f : T → T)`. `SortsArg` ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean)) is what the proofs take of such a
 datatype: its values and their encodings correspond in both directions, are the same where these are, with the same
 answers, and its typing is determined. `argSorts_of` ([`BagInput/ArgSorts.lean`](../Inox/BagInput/ArgSorts.lean))
-shows it of the datatypes that `argInsts` finds, one layer after the other, as the functions in their fields may take
-values of others. Invariants and predicates on the fields are allowed.
+shows it of the datatypes that `argLayers` finds, one layer after the other, as the functions in their fields may take
+values of others. Invariants and predicates on the fields are allowed, and so are refinements in the types of the
+functions that they hold, as in `Box(f : {x : Int | 0 < x} → {y : Int | 0 < y})`. Such a function may be of no type
+without the refinements, but its values at arguments of the wider types are of the wider type, so it is the same as
+another exactly where their encodings are (`insts_same` in [`SortSame.lean`](../Inox/SortSame.lean)).
 
 **Refined types.** The types of variables, of what quantifiers range over, and of the parameters and results of
 functions may have refinements at any depth, dependent types of functions and of tuples included (`RefTy` in

@@ -171,19 +171,20 @@ theorem have_types_det {ts : List Ty} (hdet : TypeDet O Ps (.TupleType ts)) {qa 
   rw [wfc_answer hT hqa w]
   exact Bool.eq_iff_iff.2 (tupleV_iff hO hT).symm
 
-/-- Functions. -/
-theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
+/-- Functions, whose values are the same with any answers at the depth below. -/
+theorem fn_sameAnsOk {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
     (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
-    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {d : Int} (hd : 0 < d)
-    (hres : SameAnsAt O Ps P N R E T0 S (d - 1) u k) :
-    SameAnsAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := by
+    {d : Int} (hd : 0 < d) (hres : SameAnsAt O Ps P N R E T0 S (d - 1) u k) {g g' h h' : Value}
+    (hg : Rel O P N R E T0 S (.fn ks k) g g') (hh : Rel O P N R E T0 S (.fn ks k) h h')
+    (okg : FnOk O Ps S ts u g) (okh : FnOk O Ps S ts u h) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
+    same_upto_with O qa Ps d g h = same_upto_with O O.answer Ps d g h := by
   have hO := hB.sound
   have hT := hB.typing
-  intro g g' h h' hg hh tg th qa hqa
   obtain ⟨ps, body, tys, vars, _, _, _, _, rfl, rfl, -, -⟩ := rel_fn_inv hO hg
   obtain ⟨qs, c, uys, wars, _, _, _, _, rfl, rfl, -, -⟩ := rel_fn_inv hO hh
-  obtain ⟨pg, fg, -, mg⟩ := typed_closure hO hT tg
-  obtain ⟨-, fh, -, mh⟩ := typed_closure hO hT th
+  obtain ⟨pg, fg, mg⟩ := okg
+  obtain ⟨-, fh, mh⟩ := okh
+  simp only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] at pg
   rw [hets] at pg
   -- the values of both functions
   have same : ∀ {qa1 qa2 : Question → Bool}, O.ConsistentC qa1 → O.ConsistentC qa2 → ∀ {vs},
@@ -192,9 +193,10 @@ theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets :
       SameApp O qa2 Ps (.ClosureV ps body (.Env tys vars)) (.ClosureV qs c (.Env uys wars)) vs (d - 1) := by
     intro qa1 qa2 h1 h2 vs tv hs
     have val := fun {f f'} (hf : Rel O P N R E T0 S (.fn ks k) f f')
-      (ht' : O.function_terminates Ps (.Env [] []) f ts = true) {q1 q2 : Question → Bool}
+      (ht' : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions ∧
+        O.function_terminates Ps (.Env [] []) f ts = true) {q1 q2 : Question → Bool}
       (c1 : O.ConsistentC q1) (c2 : O.ConsistentC q2) {n x} (e : apply_with O q1 Ps true n f vs = .Ok x) =>
-      value_answers hB hSo hF ht hR h0 hFt hargs hf tv (hA.imp id fun h => ⟨h, ht'⟩) c1 c2 e
+      value_answers hB hSo hF ht hR h0 hFt hargs hf tv ht' c1 c2 e
     have res := fun {f} (ff : O.function_has_type Ps (.Env [] []) f ts u = true) {n x}
       (e : apply_with O qa1 Ps true n f vs = .Ok x) =>
       (Inox.Joined.fht_with hO hT ff h1 e).2 ((tupleV_iff hO hT).1 tv)
@@ -226,6 +228,15 @@ theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets :
   · intro H vs hv
     rw [have_types_det hB hdet hqa] at hv
     exact same hT.consistentC hqa hv (H vs (by rw [have_types_det hB hdet hT.consistentC]; exact hv))
+
+/-- `fn_sameAnsOk` for the functions of a type of functions. -/
+theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
+    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {d : Int} (hd : 0 < d)
+    (hres : SameAnsAt O Ps P N R E T0 S (d - 1) u k) :
+    SameAnsAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := fun _ _ _ _ hg hh tg th _ hqa =>
+  fn_sameAnsOk hB hSo hF ht hR h0 hFt hets hargs hdet hd hres hg hh (fnOk_of_typed hB.sound hB.typing hA tg)
+    (fnOk_of_typed hB.sound hB.typing hA th) hqa
 
 /-- Functions, at all depths. -/
 theorem fn_sameAns {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)

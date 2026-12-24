@@ -106,7 +106,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps (is := is) (js := R0.interps)]
     rfl
   have ha : argSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program = argSortsCheck C R0.program Re.program := by
-    unfold argSortsCheck argInsts refInsts InstRead.of; rfl
+    unfold argSortsCheck argInsts argLayers refInsts InstRead.of; rfl
   have hr : detInsts C ({ R0 with interps := is } : InputRead).program Re.program =
       detInsts C R0.program Re.program := by unfold detInsts refInsts InstRead.of; rfl
   have he : ∀ F J, encInsts C F J ({ R0 with interps := is } : InputRead).program Re.program =
@@ -215,7 +215,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     simp only [lamsSubstCheck, InputRead.program, lamCmpCheck_interps_enc (is := js) (js := Re.interps)]
     rfl
   have ha : argSortsCheck C R0.program ({ Re with interps := js } : InputRead).program = argSortsCheck C R0.program Re.program := by
-    unfold argSortsCheck argInsts refInsts InstRead.of; rfl
+    unfold argSortsCheck argInsts argLayers refInsts InstRead.of; rfl
   have hr : detInsts C R0.program ({ Re with interps := js } : InputRead).program =
       detInsts C R0.program Re.program := by unfold detInsts refInsts InstRead.of; rfl
   have he : ∀ F J, encInsts C F J R0.program ({ Re with interps := js } : InputRead).program =
