@@ -64,6 +64,13 @@ theorem eqFreeB_iff {P : Program} : ∀ {xs : List BagEntry},
     exact ⟨fun h y m hm => hm.elim (fun e => e.1 ▸ h.1) (h.2 y m),
       fun h => ⟨h x k (.inl ⟨rfl, rfl⟩), fun y m hm => h y m (.inr hm)⟩⟩
 
+theorem eqFreeB_elems {P : Program} : ∀ {xs : List BagEntry}, (∀ x ∈ bag_elems xs, eqFree P x = true) →
+    eqFreeB P xs = true
+  | [], _ => rfl
+  | .BagEntry x k :: xs, h => by
+    simp only [bag_elems, List.mem_cons] at h
+    simp only [eqFreeB, h x (.inl rfl), eqFreeB_elems (xs := xs) fun y hy => h y (.inr hy), Bool.and_self]
+
 theorem eqFreeM_iff {P : Program} : ∀ {xs : List MapEntry},
     eqFreeM P xs = true ↔ ∀ k v, .MapEntry k v ∈ xs → eqFree P k = true ∧ eqFree P v = true
   | [] => by simp [eqFreeM]

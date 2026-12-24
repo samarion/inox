@@ -326,7 +326,7 @@ theorem readsAlike_has_type : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty),
           dsimp only
           by_cases hss : s = s2
           · subst hss
-            obtain ⟨Fs', hF', he, -⟩ := fields_bound hc hs hT
+            obtain ⟨Fs', hF', he, -⟩ := (tcvTy_parts (.Program fs cs ss is eq ft)).fields hc hs hT
             have hFs : Fs = Fs' := by
               have := hF.symm.trans hF'
               cases this; rfl
@@ -939,10 +939,11 @@ theorem sameRW_alike_cg (hO : O.SoundRest) {T : Ty} (hT : cgTy ss (foSorts cs ss
       cases hy with
       | base h => simp [baseV] at h
       | @bag _ t' ys hys _ _ =>
-        refine Bool.eq_iff_iff.mp (same_upto_eqFree hO ?_ ?_) <;> simp only [eqFree, eqFreeB_iff] <;>
-          intro z m hz <;> refine eqFree_of_fo (P := .Program fs cs ss is eq ft) hT (tcv_valTy ?_)
-        · exact tcvba_elems hxs z (mem_bag_elems.mpr ⟨m, hz⟩)
-        · exact tcvba_elems hys z (mem_bag_elems.mpr ⟨m, hz⟩)
+        have hE := fun z (hz : TCVA A (.Program fs cs ss is eq ft) E z) =>
+          eqFree_of_fo (P := .Program fs cs ss is eq ft) hT (tcv_valTy hz)
+        exact Bool.eq_iff_iff.mp (same_upto_eqFree hO
+          (eqFreeB_elems fun z hz => hE z (tcvba_elems hxs z hz))
+          (eqFreeB_elems fun z hz => hE z (tcvba_elems hys z hz)))
   | _ => exact sameRW_alike hO (by simp only [cgTy] at hT; exact hT) (tcv_valTy hx) (tcv_valTy hy) n
 
 theorem forall2_alike (hO : O.SoundRest) (n : Int) : ∀ {Ts : List Ty} {vs ws : List Value},
