@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Lowered.Fold
 public import Inox.Lowered.Kinds
 public import Inox.Lowered.Shape
 public import Inox.Lowered.Known
@@ -1014,6 +1015,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || bvIntArm (lowersCheck S n) Γ e e' k ||
+      ctorArm S (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1991,6 +1993,20 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       LowersAt S Θ Γ (.Not (.And (a :: es))) (.Or (a' :: es')) .prim
   | implies {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : LowersAt S Θ Γ a a' .any)
       (hb : LowersAt S Θ Γ b b' .any) : LowersAt S Θ Γ (.Implies a b) (.Implies a' b') .prim
+  /-- An implication whose premise is true (`LSig.trueB`): its conclusion. -/
+  | impTrue {Γ : Id → Option (Expr × LK)} {a b e' : Expr} {n : Nat} (ha : S.trueB Γ n a = true)
+      (hb : LowersAt S Θ Γ b e' .bool) : LowersAt S Θ Γ (.Implies a b) e' .bool
+  /-- A conditional with a Boolean literal as a branch, as a conjunction or a disjunction (`iteFold`), of
+  which the operands may be spread. -/
+  | iteJunct {Γ : Id → Option (Expr × LK)} {e c a c' a' : Expr} {j : Bool} {ka : LK}
+      {es fs : List Expr} (hf : iteFold e = some (j, c, a))
+      (hk : ka = .bool ∨ boolHead a = true ∧ ka = .any) (hs : Spread j c' es) (hs' : Spread j a' fs)
+      (hc : LowersAt S Θ Γ c c' .any) (ha : LowersAt S Θ Γ a a' ka) :
+      LowersAt S Θ Γ e (junct j (es ++ fs)) .prim
+  /-- The selection of a field of a construction: the argument of the construction (`LSig.selAt`). -/
+  | selCtor {Γ : Id → Option (Expr × LK)} {c : Id} {tps : List Ty} {as : List Expr} {f : Id}
+      {a e' : Expr} {k : LK} (hs : S.selAt Γ c tps as f = some a) (ha : LowersAt S Θ Γ a e' k) :
+      LowersAt S Θ Γ (.ADTSelector (.ADT c tps as) f) e' k
   | andNil {Γ : Id → Option (Expr × LK)} : LowersAt S Θ Γ (.And []) (.And []) .prim
   | andCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
       (ha : LowersAt S Θ Γ a a' .any) (hr : LowersAt S Θ Γ (.And es) (.And es') .prim) :

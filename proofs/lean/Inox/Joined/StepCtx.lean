@@ -452,16 +452,17 @@ def propCheck (fns : List FunDef) (Γ : List (Id × Ty)) (Fs : List Fact) (t t' 
 
 /-- The result of the step `s` of the term `t`, for variables of the types `Γ` and under the facts
 `Gs` of the path, if the term type checks and the step keeps its value. With `keep`, the result also
-gets stuck where the term does: the rule has the same results (`revCheck`), the term never gets stuck,
-or the result keeps what may get stuck in it (`keepsStuck`). A call may be unfolded (`unfoldCheck`),
+gets stuck where the term does: the rule has the same results (`revCheck`), the term never gets stuck, as
+its form or the lets of the path say (`valuedBy`), or the result keeps what may get stuck in it (`keepsStuck`). A call may be unfolded (`unfoldCheck`),
 and a rule with the same results or an unfolding may go back. A step of any rule is one where the
 results of the conditions in the two terms make them the same (`casesCheck`). -/
 def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact)
     (t : Expr) : Option Expr :=
   let Fs := ctxFacts Γ ++ Gs.filter isPath
+  let free := fun a => freeOfStuck cs ss GT fns Γ a || Inox.Steps.Valued.valuedBy Fs (Γ.map Prod.fst) 1000 a
   if (tcE cs ss GT [] Γ t).isSome && (oneWay cs ss s.rule Fs t s.result &&
-      (!keep || revCheck cs ss s.rule Fs t s.result || freeOfStuck cs ss GT fns Γ t ||
-        keepsStuck cs (noInvCtor cs ss) (freeOfStuck cs ss GT fns Γ) t s.result) ||
+      (!keep || revCheck cs ss s.rule Fs t s.result || free t ||
+        keepsStuck cs (noInvCtor cs ss) free t s.result) ||
       oneWay cs ss s.rule Fs s.result t && revCheck cs ss s.rule Fs s.result t ||
       s.rule == "unfold" && (unfoldCheck fns t s.result || unfoldCheck fns s.result t) ||
       casesCheck cs ss GT fns keep Γ Fs t s.result) then some s.result
@@ -932,15 +933,23 @@ theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GT
   · have hm := (hE.eval (Int.le_max_left m k) _ _).stuck hm
     rw [← feval_mix] at hm ⊢
     subst hk
-    simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true] at h2
-    rcases h2 with (h2 | h2) | h2
+    have never : ∀ a, (freeOfStuck (pCs P) (pSs P) GT (progFuns P) Γ a ||
+        Inox.Steps.Valued.valuedBy (ctxFacts Γ ++ Gs.filter isPath) (Γ.map Prod.fst) 1000 a) = true →
+        feval noGraph O P (max m k) (.Env [] vs) a ≠ .Stuck := fun a ha => by
+      rcases Bool.or_eq_true _ _ ▸ ha with ha | ha
+      · exact freeOfStuck_ok hO hGT ha hσ hB hV (max m k)
+      · obtain ⟨v, hv⟩ := Inox.Steps.Valued.valuedBy_eval (hFs _ (Int.le_max_right m k))
+          (fun x hx => (hB x).1 (ibVarTy_of_mem hx)) 1000 a ha
+        intro hs
+        rw [hs] at hv; cases hv
+    rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h2
+    rcases h2 with ((h2 | h2) | h2) | h2
+    · cases h2
     · rw [← hm]
       obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
       exact (revCheck_equiv rfl hr h2 _ _ (hFs _ (Int.le_max_right _ _))).symm
-    · exact absurd hm (freeOfStuck_ok hO hGT h2 hσ hB hV _)
-    · have never := fun a (ha : freeOfStuck (pCs P) (pSs P) GT (progFuns P) Γ a = true) =>
-        freeOfStuck_ok hO hGT ha hσ hB hV (max m k)
-      obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+    · exact absurd hm (never _ h2)
+    · obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
       exact keepsStuck_sound hO rfl (fun c hc tps => construct_noinv' hO rfl hc) never h2 hm
 
 /-- The values of `e` are Booleans that `e'` has too, and, given `S`, `e'` gets stuck where `e`

@@ -4948,6 +4948,15 @@ def widenSteps : Sexp → List Sexp → List Sexp
   | s, st :: steps => st :: widenSteps s steps
   | _, [] => []
 
+/-- What the source expressions of the simplifications are read with. The sorts that `cIn` reads as type
+parameters of the input are read as those here too, also those that no symbol of the sources declares. -/
+def simpCtx (certificate : Sexp) (us : List String) (cIn : Ctx) : Ctx :=
+  let st := unintTable certificate us (sectionOf certificate "source-symbols")
+  let usorts := cIn.table.rows.filter fun (a, k, _) => k == "usort" && st.kind a == ""
+  ⟨{ st with rows := (st.rows.map fun (a, k, d) =>
+      if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d)) ++ usorts },
+    [], some .IntegerType, fun _ => none⟩
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -4958,14 +4967,10 @@ a function of its own, it is also the constraint, read with the symbols of the i
 and the subterms of its steps where the encoding differs from the constraint are those of the
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check.
 
-The bodies of the functions, with the steps of their simplifications, are among them. The sorts
-that `cIn` reads as type parameters of the input are read as those here too. -/
+The bodies of the functions, with the steps of their simplifications, are among them. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let t := unintTable certificate us (sectionOf certificate "source-symbols")
-  let t : Table := { t with rows := t.rows.map fun (a, k, d) =>
-    if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d) }
-  let c : Ctx := ⟨t, [], some .IntegerType, fun _ => none⟩
+  let c := simpCtx certificate us cIn
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
