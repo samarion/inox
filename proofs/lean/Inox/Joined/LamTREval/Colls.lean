@@ -36,41 +36,41 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
     (hp : evalPart e = 6) (hs : sizeOf e < s + 1) : StepAt Ws O P l n GT σ Q I e := by
   intro Γ T tys vs1 vs2 hok hE hG1 hG2 hag htys hB hQ hI v hv
   have IH : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
-      partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
+      (partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a && mergeKeysOk (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ a) = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
     fun a U ha hoka => ih a ha.1 Γ U tys vs1 vs2 hoka hE hG1 hG2 hag htys
       ⟨fun L h => ⟨fun x hx => (hB.out L h).1 x (ha.2.1 x hx),
         fun x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩⟩ ha.2.2 hI
   have IHL : ∀ es : List Expr, (sizeOf es < s ∧ (∀ x, occurs_free_exprs x es = true →
-      occurs_free x e = true) ∧ partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
+      occurs_free x e = true) ∧ (partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es && mergeKeysOkL (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ es) = true) → ∀ a ∈ es, ∀ U, tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRq Ws P l (erase U)) (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
     fun es hes a ha U hU => IH a U ⟨by have := List.sizeOf_lt_of_mem ha; omega,
-      fun x hx => hes.2.1 x (occurs_free_exprs_of_mem hx ha), partsOkL_mem hes.2.2 ha⟩ hU
+      fun x hx => hes.2.1 x (occurs_free_exprs_of_mem hx ha), partsMergeL_mem hes.2.2 ha⟩ hU
   -- the values of the operands, with what the leaf relation asks of them
   have IHG : ∀ a U, (sizeOf a < s ∧ (∀ x, occurs_free x a = true → occurs_free x e = true) ∧
-      partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
+      (partsOk Q (tcE (pCs P) (pSs P) GT σ) Γ a && mergeKeysOk (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ a) = true) → tcE (pCs P) (pSs P) GT σ Γ a = some U →
       ER (TRasked Ws P l (erase U))
         (eval O P true n (.Env tys vs1) a) (fun m => eval O P true m (.Env tys vs2) a) :=
     fun a U ha hoka => er_with (IH a U ha hoka)
-      (fun _ hv => hS.asks hoka ha.2.2 hI (.inl rfl) hG1
+      (fun _ hv => hS.asks hoka (Bool.and_eq_true_iff.mp ha.2.2).1 hI (.inl rfl) hG1
         ⟨fun L h x hx => (hB.out L h).1 x (ha.2.1 x hx)⟩ hag htys hv)
-      (fun _ _ hv => hS.asks hoka ha.2.2 hI (.inr rfl) hG2
+      (fun _ _ hv => hS.asks hoka (Bool.and_eq_true_iff.mp ha.2.2).1 hI (.inr rfl) hG2
         ⟨fun L h x hx => (hB.out L h).2 x (ha.2.1 x hx)⟩ hag htys hv)
   have IHLG : ∀ (es : List Expr) (Ts : List Ty), (sizeOf es < s ∧ (∀ x,
       occurs_free_exprs x es = true → occurs_free x e = true) ∧
-      partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es = true) →
+      (partsOkL Q (tcE (pCs P) (pSs P) GT σ) Γ es && mergeKeysOkL (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ es) = true) →
       tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
       ER (TRLasked Ws P l (erase_all Ts))
         (eval_list O P true n (.Env tys vs1) es) (fun m => eval_list O P true m (.Env tys vs2) es) :=
     fun es Ts hes hT => er_with (er_tlist hT (IHL es hes))
       (fun _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inl rfl) hG1 ⟨fun L h x hx =>
+        hS.asks hU (partsOkL_mem (Bool.and_eq_true_iff.mp hes.2.2).1 ha) hI (.inl rfl) hG1 ⟨fun L h x hx =>
           (hB.out L h).1 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
       (fun _ _ hv => forall₂_eval_list hT (fun a ha U hU _ hw =>
-        hS.asks hU (partsOkL_mem hes.2.2 ha) hI (.inr rfl) hG2 ⟨fun L h x hx =>
+        hS.asks hU (partsOkL_mem (Bool.and_eq_true_iff.mp hes.2.2).1 ha) hI (.inr rfl) hG2 ⟨fun L h x hx =>
           (hB.out L h).2 x (hes.2.1 x (occurs_free_exprs_of_mem hx ha))⟩ hag htys hw) hv)
   cases e <;> (first | (cases hp; done) | skip) <;> (simp at hs) <;> simp only [tcE] at hok <;>
-    simp only [partsOk, Bool.and_eq_true] at hQ
+    simp only [partsOk, mergeKeysOk, Bool.and_eq_true] at hQ
   case SetAdd a b =>
     split at hok
     · rename_i T0 U ha hb
@@ -363,10 +363,10 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
         rcases ha with rfl | rfl
         · exact IH _ U ⟨by omega, fun x hx => by
             simp [occurs_free, occurs_free_entries_of_mem (.inl hx) hm],
-            (partsOkE_mem (by simp [hQ]) hm).1⟩ hU
+            (partsMergeE_mem (by simp [hQ]) hm).1⟩ hU
         · exact IH _ U ⟨by omega, fun x hx => by
             simp [occurs_free, occurs_free_entries_of_mem (.inr hx) hm],
-            (partsOkE_mem (by simp [hQ]) hm).2⟩ hU
+            (partsMergeE_mem (by simp [hQ]) hm).2⟩ hU
       rw [eval] at hv
       split at hv
       · rename_i zs hzs
@@ -463,10 +463,10 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
           rcases ha with rfl | rfl
           · exact IH _ U ⟨by omega, fun x hx => by
               simp [occurs_free, occurs_free_entries_of_mem (.inl hx) hm],
-            (partsOkE_mem (by simp [hQ]) hm).1⟩ hU
+            (partsMergeE_mem (by simp [hQ]) hm).1⟩ hU
           · exact IH _ U ⟨by omega, fun x hx => by
               simp [occurs_free, occurs_free_entries_of_mem (.inr hx) hm],
-            (partsOkE_mem (by simp [hQ]) hm).2⟩ hU
+            (partsMergeE_mem (by simp [hQ]) hm).2⟩ hU
         rw [eval] at hv
         split at hv
         · rename_i zs hzs
@@ -565,6 +565,9 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
         cases hok
         simp only [Bool.and_eq_true] at hKV
         obtain ⟨⟨⟨hK0, hK2⟩, hV2⟩, hK⟩ := hKV
+        -- the check of the keys of merges
+        have hKu : foKeys (pCs P) (pSs P) K2 = true := by
+          obtain ⟨⟨⟨hm, -⟩, -⟩, -⟩ := hQ.2; rw [hc] at hm; exact hm
         have h1 := ebeq_sound hK0; subst h1
         have h2 := ebeq_sound hK2; subst h2
         have h3 := ebeq_sound hV2; subst h3
@@ -596,7 +599,8 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
                 split at hv
                 · rename_i kt2 vt2 ys d2
                   obtain ⟨_, _, _, _, xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
-                    merge_cls hO (n := n) (foTy_erase hK) hfo huu hmm1 hmm2
+                    merge_cls hO (n := n) ⟨foTy_erase hK, keyCTy_erase hKu⟩ hfo huu
+                      hmm1 hmm2
                   rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
                   exact closeV 0 _ (fun m _ h3 h2 h1 => by
                     dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
@@ -612,61 +616,61 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case PropOr es =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case PropImplies a b =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case PropNot a =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case PropEquals a b =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case PropIf a b c =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case Forall ps b =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case ExtEquals a b =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case ExtElementOfSet a b =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case ExtSubsetOf a b =>
     split at hok
     · rename_i he
       cases hok; rw [eval] at hv; cases hv
-      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ L h, hB.out L h⟩⟩ he tys)
+      exact closeV 0 _ (fun m _ => by dsimp only; rw [eval]) (tr_prop_capture hE ⟨fun L h => ⟨hS.prop hQ.1 L h, hB.out L h⟩⟩ he tys)
     · cases hok
   case PropAssume p b =>
     split at hok
