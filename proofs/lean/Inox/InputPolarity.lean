@@ -18,8 +18,9 @@ implies their extensional equality. Here the comparisons of a proposition are an
 family `S` that are read in their place, as `l'`, where `S l l'` says that whenever both hold or
 fail, `l` holding makes `l'` hold (`LeafUp`). Where the leaves of `S` occur only in positive
 positions (`PosR`: under conjunctions, disjunctions, the right of implications, the branches of
-conditionals, the bodies of quantifiers, bindings and assumptions, and never under negations, the
-left of implications, the conditions of conditionals, equivalences, nor in a value that is
+conditionals, the bodies of quantifiers, bindings and assumptions, and under a negation or on the
+left of an implication where they are negative there, as in `¬ (l → c)`, under connectives only (`ConnR`);
+never in the conditions of conditionals, equivalences, nor in a value that is
 stored, passed or compared), a proposition that holds with the leaves `l` holds with the leaves
 `l'`, wherever the latter has a truth (`posR_truth`). So where the proposition with the leaves `l'`
 fails, it doesn't hold with the leaves `l` (`posR_fails`): if the extensional reading of a set of
@@ -41,6 +42,22 @@ open Inox.Semantics
 section
 variable (S : Expr → Expr → Prop)
 
+/-- `e'` is `e` with leaves of `S` replaced, each in a positive position under connectives: under a
+negation and on the left of an implication `e` is replaced the other way around, so that its leaves are in negative
+positions there. -/
+inductive ConnR : Expr → Expr → Prop where
+  | refl (e : Expr) : ConnR e e
+  | leaf {l l' : Expr} (h : S l l') : ConnR l l'
+  | and_ {es es' : List Expr} (hs : es.length = es'.length) (ht : ∀ p ∈ es.zip es', ConnR p.1 p.2) :
+      ConnR (.PropAnd es) (.PropAnd es')
+  | or_ {es es' : List Expr} (hs : es.length = es'.length) (ht : ∀ p ∈ es.zip es', ConnR p.1 p.2) :
+      ConnR (.PropOr es) (.PropOr es')
+  | implies {a a' b b' : Expr} (h1 : ConnR a' a) (h2 : ConnR b b') :
+      ConnR (.PropImplies a b) (.PropImplies a' b')
+  | not_ {a a' : Expr} (h : ConnR a' a) : ConnR (.PropNot a) (.PropNot a')
+  | if_ (c : Expr) {a a' b b' : Expr} (h1 : ConnR a a') (h2 : ConnR b b') :
+      ConnR (.PropIf c a b) (.PropIf c a' b')
+
 /-- `e'` is `e` with leaves of `S` replaced, each in a positive position. -/
 inductive PosR : Expr → Expr → Prop where
   | refl (e : Expr) : PosR e e
@@ -49,7 +66,9 @@ inductive PosR : Expr → Expr → Prop where
       PosR (.PropAnd es) (.PropAnd es')
   | or_ {es es' : List Expr} (hs : es.length = es'.length) (ht : ∀ p ∈ es.zip es', PosR p.1 p.2) :
       PosR (.PropOr es) (.PropOr es')
-  | implies (a : Expr) {b b' : Expr} (h : PosR b b') : PosR (.PropImplies a b) (.PropImplies a b')
+  | not_ {a a' : Expr} (ha : ConnR S a' a) : PosR (.PropNot a) (.PropNot a')
+  | implies {a a' b b' : Expr} (ha : ConnR S a' a) (h : PosR b b') :
+      PosR (.PropImplies a b) (.PropImplies a' b')
   | if_ (c : Expr) {a a' b b' : Expr} (h1 : PosR a a') (h2 : PosR b b') :
       PosR (.PropIf c a b) (.PropIf c a' b')
   | forall_ (ps : List Param) {b b' : Expr} (h : PosR b b') : PosR (.Forall ps b) (.Forall ps b')
@@ -140,12 +159,18 @@ theorem vup (hS : LeafUp S O P) {e e' : Expr} (h : PosR S e e') (n : Int) :
     refine ⟨fun v v' h1 h2 => ?_, fun h1 => by cases h1⟩
     cases h1; cases h2
     exact .inr ⟨_, _, env, .or_ hs ht, rfl, rfl, rfl⟩
-  | implies a h =>
+  | not_ ha =>
     intro env
     rw [fevalA, fevalA]
     refine ⟨fun v v' h1 h2 => ?_, fun h1 => by cases h1⟩
     cases h1; cases h2
-    exact .inr ⟨_, _, env, .implies a h, rfl, rfl, rfl⟩
+    exact .inr ⟨_, _, env, .not_ ha, rfl, rfl, rfl⟩
+  | implies ha h =>
+    intro env
+    rw [fevalA, fevalA]
+    refine ⟨fun v v' h1 h2 => ?_, fun h1 => by cases h1⟩
+    cases h1; cases h2
+    exact .inr ⟨_, _, env, .implies ha h, rfl, rfl, rfl⟩
   | if_ c h1 h2 =>
     intro env
     rw [fevalA, fevalA]
@@ -294,6 +319,55 @@ theorem truth_any {n : Int} {env : Env} :
       · exact absurd (ih (e, e') List.mem_cons_self _ _ r1 r2 rfl) Bool.false_ne_true
     · simp only [↓reduceDIte] at h2; cases h2; rfl
 
+/-- Under connectives, a proposition that holds with the leaves `l` holds with the leaves `l'`,
+wherever the latter has a truth, with the same assignment of truth to quantifiers. -/
+theorem connR_truth (hS : LeafUp S O P) {n : Int} {env : Env} {e e' : Expr} (h : ConnR S e e') :
+    ∀ b b', ftruthA A noGraph O P n env e = .Ok b → ftruthA A noGraph O P n env e' = .Ok b' →
+      b = true → b' = true := by
+  induction h with
+  | refl e => intro b b' h1 h2 hb; rw [h1] at h2; cases h2; exact hb
+  | leaf hl => exact fun b b' h1 h2 => hS.truth A A (Asm.Le.refl _) _ _ hl n env b b' h1 h2
+  | and_ hs _ ih =>
+    intro b b' h1 h2
+    rw [ftruthA] at h1 h2
+    exact truth_all hs ih b b' h1 h2
+  | or_ hs _ ih =>
+    intro b b' h1 h2
+    rw [ftruthA] at h1 h2
+    exact truth_any hs ih b b' h1 h2
+  | @not_ a a' ha ih =>
+    intro b b' h1 h2 hb
+    rw [ftruthA] at h1 h2
+    rcases ra : ftruthA A noGraph O P n env a with x | _ | _ <;> simp only [ra] at h1 <;>
+      try cases h1
+    rcases ra' : ftruthA A noGraph O P n env a' with y | _ | _ <;> simp only [ra'] at h2 <;>
+      try cases h2
+    cases y
+    · rfl
+    · have hx := ih _ _ ra' ra rfl
+      subst hx
+      exact absurd hb Bool.false_ne_true
+  | @implies a a' b₁ b₂ _ _ ih1 ih2 =>
+    intro b b' h1 h2 hb
+    rw [ftruthA] at h1 h2
+    rcases ra : ftruthA A noGraph O P n env a with x | _ | _ <;> simp only [ra] at h1 <;>
+      try cases h1
+    rcases ra' : ftruthA A noGraph O P n env a' with y | _ | _ <;> simp only [ra'] at h2 <;>
+      try cases h2
+    cases y
+    · simp only [Bool.false_eq_true, ↓reduceDIte] at h2; cases h2; rfl
+    · have hx := ih1 _ _ ra' ra rfl
+      subst hx
+      simp only [↓reduceDIte] at h1 h2; exact ih2 _ _ h1 h2 hb
+  | if_ c _ _ ih1 ih2 =>
+    intro b b' h1 h2 hb
+    rw [ftruthA] at h1 h2
+    rcases ra : ftruthA A noGraph O P n env c with x | _ | _ <;> simp only [ra] at h1 h2 <;>
+      try cases h1
+    cases x
+    · simp only [Bool.false_eq_true, ↓reduceDIte] at h1 h2; exact ih2 _ _ h1 h2 hb
+    · simp only [↓reduceDIte] at h1 h2; exact ih1 _ _ h1 h2 hb
+
 /-- **A proposition that holds with the leaves `l` holds with the leaves `l'`,** wherever the
 latter has a truth at the same fuel, with assignments of truth to quantifiers under which the
 quantifiers do so. -/
@@ -323,15 +397,30 @@ theorem posR_truth_at (hO : O.Sound) (hA : A.Le A') (hL : Inox.FLocal.ALocal A)
     intro env b b' h1 h2
     rw [ftruthA] at h1 h2
     exact truth_any hs (fun p hp => ih p hp env) b b' h1 h2
-  | implies a _ ih =>
+  | @not_ a a' ha =>
     intro env b b' h1 h2 hb
     rw [ftruthA] at h1 h2
     rcases ra : ftruthA A noGraph O P n env a with x | _ | _ <;> simp only [ra] at h1 <;>
       try cases h1
-    rw [Inox.FMono.ftruth_le hO hA ra] at h2
-    cases x
+    rcases ra' : ftruthA A' noGraph O P n env a' with y | _ | _ <;> simp only [ra'] at h2 <;>
+      try cases h2
+    cases y
+    · rfl
+    · have hx := connR_truth hS ha _ _ ra' (Inox.FMono.ftruth_le hO hA ra) rfl
+      subst hx
+      exact absurd hb Bool.false_ne_true
+  | @implies a a' _ _ ha _ ih =>
+    intro env b b' h1 h2 hb
+    rw [ftruthA] at h1 h2
+    rcases ra : ftruthA A noGraph O P n env a with x | _ | _ <;> simp only [ra] at h1 <;>
+      try cases h1
+    rcases ra' : ftruthA A' noGraph O P n env a' with y | _ | _ <;> simp only [ra'] at h2 <;>
+      try cases h2
+    cases y
     · simp only [Bool.false_eq_true, ↓reduceDIte] at h2; cases h2; rfl
-    · simp only [↓reduceDIte] at h1 h2; exact ih env _ _ h1 h2 hb
+    · have hx := connR_truth hS ha _ _ ra' (Inox.FMono.ftruth_le hO hA ra) rfl
+      subst hx
+      simp only [↓reduceDIte] at h1 h2; exact ih env _ _ h1 h2 hb
   | if_ c _ _ ih1 ih2 =>
     intro env b b' h1 h2 hb
     rw [ftruthA] at h1 h2
@@ -454,11 +543,27 @@ def isCmp : Expr → Bool
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
 
+/-- `e` with each comparison `l` under connectives that is in a position of the polarity `pos` read
+as `σ l`. -/
+def strengthenC (σ : Expr → Expr) (pos : Bool) : Expr → Expr
+  | .PropAnd es => .PropAnd (es.attach.map fun x => strengthenC σ pos x.1)
+  | .PropOr es => .PropOr (es.attach.map fun x => strengthenC σ pos x.1)
+  | .PropNot a => .PropNot (strengthenC σ (!pos) a)
+  | .PropImplies a b => .PropImplies (strengthenC σ (!pos) a) (strengthenC σ pos b)
+  | .PropIf c a b => .PropIf c (strengthenC σ pos a) (strengthenC σ pos b)
+  | e => if pos && isCmp e then σ e else e
+termination_by e => sizeOf e
+decreasing_by
+  all_goals first
+    | (have := List.sizeOf_lt_of_mem x.2; simp_wf; omega)
+    | decreasing_tactic
+
 /-- `e` with each comparison `l` in a positive position read as `σ l`. -/
 def strengthen (σ : Expr → Expr) : Expr → Expr
   | .PropAnd es => .PropAnd (es.attach.map fun x => strengthen σ x.1)
   | .PropOr es => .PropOr (es.attach.map fun x => strengthen σ x.1)
-  | .PropImplies a b => .PropImplies a (strengthen σ b)
+  | .PropNot a => .PropNot (strengthenC σ false a)
+  | .PropImplies a b => .PropImplies (strengthenC σ false a) (strengthen σ b)
   | .PropIf c a b => .PropIf c (strengthen σ a) (strengthen σ b)
   | .Forall ps b => .Forall ps (strengthen σ b)
   | .Let x v b => .Let x v (strengthen σ b)
@@ -487,6 +592,39 @@ theorem posR_zip {S : Expr → Expr → Prop} {f : Expr → Expr} :
     · exact h x List.mem_cons_self
     · exact hz p hp
 
+theorem connR_zip {S : Expr → Expr → Prop} {f g : Expr → Expr} :
+    ∀ (es : List Expr), (∀ x ∈ es, ConnR S (f x) (g x)) →
+      ∀ p ∈ (es.map f).zip (es.map g), ConnR S p.1 p.2
+  | [], _ => fun _ h => by simp at h
+  | x :: es, h => fun p hp => by
+    simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact h x List.mem_cons_self
+    · exact connR_zip es (fun y hy => h y (List.mem_cons_of_mem _ hy)) p hp
+
+/-- The comparisons under connectives read by `σ` are in positions of the polarity `pos`. -/
+theorem connR_strengthenC (σ : Expr → Expr) (pos : Bool) (e : Expr) :
+    if pos then ConnR (ByS σ) (strengthenC σ pos e) e
+    else ConnR (ByS σ) e (strengthenC σ pos e) := by
+  fun_induction strengthenC σ pos e with
+  | case1 pos es ih =>
+    rw [List.attach_map_val (f := strengthenC σ pos)]
+    cases pos
+    · exact .and_ (by simp) (by simpa using connR_zip (f := id) es fun x hx => ih ⟨x, hx⟩)
+    · exact .and_ (by simp) (by simpa using connR_zip (g := id) es fun x hx => ih ⟨x, hx⟩)
+  | case2 pos es ih =>
+    rw [List.attach_map_val (f := strengthenC σ pos)]
+    cases pos
+    · exact .or_ (by simp) (by simpa using connR_zip (f := id) es fun x hx => ih ⟨x, hx⟩)
+    · exact .or_ (by simp) (by simpa using connR_zip (g := id) es fun x hx => ih ⟨x, hx⟩)
+  | case3 pos a ih => cases pos <;> exact .not_ ih
+  | case4 pos a b ih1 ih2 => cases pos <;> exact .implies ih1 ih2
+  | case5 pos c a b ih1 ih2 => cases pos <;> exact .if_ c ih1 ih2
+  | case6 pos e _ _ _ _ _ h =>
+    simp only [Bool.and_eq_true] at h
+    rw [if_pos h.1]; exact .leaf ⟨h.2, rfl⟩
+  | case7 pos e => split <;> exact .refl e
+
 /-- The comparisons read by `σ` are in positive positions. -/
 theorem posR_strengthen (σ : Expr → Expr) (e : Expr) : PosR (ByS σ) (strengthen σ e) e := by
   fun_induction strengthen σ e with
@@ -498,15 +636,16 @@ theorem posR_strengthen (σ : Expr → Expr) (e : Expr) : PosR (ByS σ) (strengt
     rw [List.attach_map_val (f := strengthen σ)]
     obtain ⟨hl, hz⟩ := posR_zip es fun x hx => ih ⟨x, hx⟩
     exact .or_ hl hz
-  | case3 a b ih => exact .implies a ih
-  | case4 c a b ih1 ih2 => exact .if_ c ih1 ih2
-  | case5 ps b ih => exact .forall_ ps ih
-  | case6 x v b ih => exact .let_ x v ih
-  | case7 c a b ih1 ih2 => exact .ite c ih1 ih2
-  | case8 c b ih => exact .assume c ih
-  | case9 q b ih => exact .propAssume q ih
-  | case10 e _ _ _ _ _ _ _ _ _ h => exact .leaf ⟨h, rfl⟩
-  | case11 e _ _ _ _ _ _ _ _ _ _ => exact .refl e
+  | case3 a => exact .not_ (connR_strengthenC σ false a)
+  | case4 a b ih => exact .implies (connR_strengthenC σ false a) ih
+  | case5 c a b ih1 ih2 => exact .if_ c ih1 ih2
+  | case6 ps b ih => exact .forall_ ps ih
+  | case7 x v b ih => exact .let_ x v ih
+  | case8 c a b ih1 ih2 => exact .ite c ih1 ih2
+  | case9 c b ih => exact .assume c ih
+  | case10 q b ih => exact .propAssume q ih
+  | case11 e _ _ _ _ _ _ _ _ _ _ h => exact .leaf ⟨h, rfl⟩
+  | case12 e _ _ _ _ _ _ _ _ _ _ _ => exact .refl e
 
 
 /-- **Corollary for readings of the comparisons.** Where `e` fails, `e` with each comparison `l`
@@ -519,8 +658,8 @@ theorem strengthen_fails (hO : O.Sound) {σ : Expr → Expr} (hσ : LeafUp (ByS 
 /-! ## Comparisons only in positive positions
 
 `positiveOnly n e` checks, with the fuel `n`, that every comparison of `e` (`isCmp`) is in a
-position that `strengthen` reaches: none is under a negation, on the left of an implication, in a
-condition, an equivalence, the value of a binding, an argument, the body of a lambda, an operand of
+position that `strengthen` reaches: none is under one negation, or on the left of an implication
+that is itself in a positive position, in a condition, an equivalence, the value of a binding, an argument, the body of a lambda, an operand of
 a comparison, or a type, such as the refinement of a parameter of a quantifier. So, where it holds,
 `strengthen σ e` reads every comparison of `e` by `σ`: it has no comparison but those of the
 readings `σ l` (`positiveOnly_strengthen`). -/
@@ -560,13 +699,25 @@ def cmpFree : Nat → Expr → Bool
   | n + 1, e => !isCmp e && (Inox.PropRead.subs e).all (cmpFree n) && (tysOf e).all (cmpFreeT n)
 end
 
+/-- Every comparison of `e` is under connectives, in a position of the polarity `pos`, and has no
+comparison in its operands. -/
+def polarOnly : Nat → Bool → Expr → Bool
+  | 0, _, _ => false
+  | n + 1, pos, e => match e with
+    | .PropAnd es | .PropOr es => es.all (polarOnly n pos)
+    | .PropNot a => polarOnly n (!pos) a
+    | .PropImplies a b => polarOnly n (!pos) a && polarOnly n pos b
+    | .PropIf c a b => cmpFree n c && polarOnly n pos a && polarOnly n pos b
+    | e => if pos && isCmp e then (Inox.PropRead.subs e).all (cmpFree n) else cmpFree (n + 1) e
+
 /-- Every comparison of `e` is in a positive position, which `strengthen` reaches, and has no
 comparison in its operands. -/
 def positiveOnly : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, e => match e with
     | .PropAnd es | .PropOr es => es.all (positiveOnly n)
-    | .PropImplies a b => cmpFree n a && positiveOnly n b
+    | .PropNot a => polarOnly n false a
+    | .PropImplies a b => polarOnly n false a && positiveOnly n b
     | .PropIf c a b | .IfExpr c a b => cmpFree n c && positiveOnly n a && positiveOnly n b
     | .Forall ps b => (ps.all fun | .Param _ T => cmpFreeT n T) && positiveOnly n b
     | .Let _ v b | .Assume v b | .PropAssume v b => cmpFree n v && positiveOnly n b
@@ -586,7 +737,7 @@ theorem cmpFree_mono : ∀ n m, n ≤ m →
 
 /-- The expressions on which `strengthen` and `positiveOnly` go down. -/
 def strengthens : Expr → Bool
-  | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropIf _ _ _ | .Forall _ _ | .Let _ _ _
+  | .PropAnd _ | .PropOr _ | .PropNot _ | .PropImplies _ _ | .PropIf _ _ _ | .Forall _ _ | .Let _ _ _
   | .IfExpr _ _ _ | .Assume _ _ | .PropAssume _ _ => true
   | _ => false
 
@@ -598,6 +749,43 @@ theorem positiveOnly_leaf (n : Nat) {e : Expr} (h : strengthens e = false) :
     positiveOnly (n + 1) e =
       if isCmp e then (Inox.PropRead.subs e).all (cmpFree n) else cmpFree (n + 1) e := by
   cases e <;> simp_all [strengthens, positiveOnly]
+
+/-- The expressions on which `strengthenC` and `polarOnly` go down. -/
+def connective : Expr → Bool
+  | .PropAnd _ | .PropOr _ | .PropNot _ | .PropImplies _ _ | .PropIf _ _ _ => true
+  | _ => false
+
+/-- Where every comparison of `e` is under connectives in a position of the polarity `pos`,
+`strengthenC σ pos e` has no comparison where the readings `σ l` of the comparisons have none. -/
+theorem polarOnly_strengthenC (σ : Expr → Expr) {k : Nat}
+    (hσ : ∀ l, isCmp l = true → cmpFree k (σ l) = true) :
+    ∀ n pos e, polarOnly n pos e = true → cmpFree (n + k) (strengthenC σ pos e) = true
+  | 0, _, _, h => by simp [polarOnly] at h
+  | n + 1, pos, e, h => by
+    have ih := polarOnly_strengthenC σ hσ n
+    have mono := fun e (h : cmpFree n e = true) => (cmpFree_mono n (n + k) (by omega)).1 e h
+    rcases hs : connective e
+    · have h' : (if pos && isCmp e then (Inox.PropRead.subs e).all (cmpFree n)
+          else cmpFree (n + 1) e) = true := by
+        cases e <;> simp_all [connective, polarOnly]
+      have e' : strengthenC σ pos e = if pos && isCmp e then σ e else e := by
+        cases e <;> simp_all [connective, strengthenC]
+      rw [e']
+      split
+      · next hc =>
+        exact (cmpFree_mono k _ (by omega)).1 _ (hσ e (Bool.and_eq_true _ _ ▸ hc).2)
+      · next hc =>
+        rw [if_neg hc] at h'
+        exact (cmpFree_mono (n + 1) _ (by omega)).1 _ h'
+    · cases e <;> simp only [connective, Bool.false_eq_true] at hs <;>
+        simp only [polarOnly, Bool.and_eq_true, List.all_eq_true] at h <;>
+        rw [strengthenC] <;> rw [show n + 1 + k = (n + k) + 1 by omega] <;>
+        simp [cmpFree, isCmp, tysOf, Inox.PropRead.subs] <;>
+        first
+          | exact fun x hx => ih _ x (h x hx)
+          | exact ih _ _ h
+          | exact ⟨mono _ h.1.1, ih _ _ h.1.2, ih _ _ h.2⟩
+          | exact ⟨ih _ _ h.1, ih _ _ h.2⟩
 
 /-- **Every comparison is read by `σ`.** Where every comparison of `e` is in a positive position,
 `strengthen σ e` has no comparison where the readings `σ l` of the comparisons have none. -/
@@ -623,9 +811,11 @@ theorem positiveOnly_strengthen (σ : Expr → Expr) {k : Nat}
         simp [cmpFree, isCmp, tysOf, Inox.PropRead.subs] <;>
         first
           | exact fun x hx => ih x (h x hx)
+          | exact polarOnly_strengthenC σ hσ n _ _ h
           | exact ⟨mono _ h.1.1, ih _ h.1.2, ih _ h.2⟩
           | exact ⟨ih _ h.2, fun x hx => by cases x; exact monoT _ (h.1 _ hx)⟩
           | exact ⟨mono _ h.1, ih _ h.2⟩
+          | exact ⟨polarOnly_strengthenC σ hσ n _ _ h.1, ih _ h.2⟩
 
 /-! ## An instance: comparisons by relations that imply them
 
