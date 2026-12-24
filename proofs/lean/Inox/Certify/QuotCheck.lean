@@ -44,7 +44,8 @@ instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or
 may have variables of functions. -/
 def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
-  sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
+  sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
+    firstOrderCheck R r L (quotXq R.program es.contains L.srt) &&
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
 
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
@@ -272,7 +273,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) {O : Orac
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hft hqt
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo (fun _ h => h) hft hqt
     rfl hA (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
@@ -428,7 +429,9 @@ theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L
 theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
-  rw [linkQuants_interps, quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
+  have hxq : quotXq ({ R with interps := is } : InputRead).program es.contains L.srt =
+      quotXq R.program es.contains L.srt := rfl
+  rw [hxq, linkQuants_interps, quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps, funTysOk_interps]
 
 theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by

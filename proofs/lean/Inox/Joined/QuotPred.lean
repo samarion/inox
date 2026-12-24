@@ -414,7 +414,7 @@ theorem predLow_of_funCheck {Gs G : Graph} {S : LSig} {R : InputRead} {P : List 
 /-- The link that `firstOrderCheck` accepts lowers the bodies of the functions that it lowers
 (`funCheck`). -/
 theorem funCheck_of_firstOrder [ByResults] {R : InputRead} {r : TermSteps} {L : Link}
-    (hchk : firstOrderCheck R r L = true) {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK}
+    {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK}
     (hf : (L.sig R).funs f o = some (g, ks, k)) :
     funCheck (L.sig R) R (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f o g ks k =
       true := by

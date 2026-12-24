@@ -651,7 +651,7 @@ theorem LinkLowers.constOk {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSi
 
 omit [FunTyping] in
 /-- The functions that constant maps are lowered to are those that `constCheck` accepts. -/
-theorem firstOrder_consts [ByResults] (hchk : firstOrderCheck R r L = true) : ∀ c ∈ L.cs, constCheck R r L c = true := by
+theorem firstOrder_consts [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) : ∀ c ∈ L.cs, constCheck R r L c = true := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
   unfold linkCheckOn at hlink
@@ -663,7 +663,7 @@ theorem firstOrder_consts [ByResults] (hchk : firstOrderCheck R r L = true) : �
 
 omit [FunTyping] in
 /-- The functions that merges of maps are lowered to are those that `mergeCheck` accepts. -/
-theorem firstOrder_merges [ByResults] (hchk : firstOrderCheck R r L = true) : ∀ m ∈ L.mg, mergeCheck R r L m = true := by
+theorem firstOrder_merges [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) : ∀ m ∈ L.mg, mergeCheck R r L m = true := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
   unfold linkCheckOn at hlink
@@ -674,7 +674,7 @@ theorem firstOrder_merges [ByResults] (hchk : firstOrderCheck R r L = true) : �
   exact hmgc
 
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
-theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hchk : firstOrderCheck R r L = true) {Gs G : Graph}
+theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) {Gs G : Graph}
     (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
@@ -847,11 +847,14 @@ theorem xqOk_fn {xq : LK → Bool} {k : LK} (h : xqOk xq k = true) : fnKind k = 
   simp only [xqOk, Bool.and_eq_true, Bool.not_eq_true'] at h; exact h.1.2
 
 /-- The values of the kinds of `xq` are lowered to values that the query finds equal exactly where the
-input finds them extensionally equal, whatever the fuel. -/
+input finds them extensionally equal, whatever the fuel, where the oracle determines that equality or
+it is well-founded. -/
 def QuotExt (O : Oracle) (Ps Pq : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
     (xq : LK → Bool) : Prop :=
   ∀ k v w v' w' m, xq k = true → Has S.kinds Cd k v → Has S.kinds Cd k w → VK S.cmap C k v v' CT →
-    VK S.cmap C k w w' CT → O.value_eq Pq m v' w' = .Ok (O.ext_equal Ps v w)
+    VK S.cmap C k w w' CT →
+    (O.Det (.ext_equal Ps v w) (O.ext_equal Ps v w) ∨ O.WFC (.ext_equal Ps v w)) →
+    O.value_eq Pq m v' w' = .Ok (O.ext_equal Ps v w)
 
 omit [FunTyping] in
 /-- Where no kind is of `xq`, nothing is needed. -/
@@ -1553,14 +1556,14 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
           exact hHold m e e' hc hm)
         (fun _ k v w v' w' a b a' b' m _ _ hv hw h ha hb => by
           have := feval_equals_ok ha hb
-          rw [hXK k v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2, h] at this
+          rw [hXK k v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2 h.2, h.1] at this
           exact ⟨.bool this, fun _ _ => this⟩)
         (fun _ k k' v w v' w' a b a' b' m _ _ hc hv hw h ha hb => by
           obtain rfl : k = k' := by
             have hkf := xqOk_fn hv.1
             cases k <;> first | (simp [fnKind] at hkf; done) | exact LK.eqB_eq _ _ hc
           have := feval_equals_ok ha hb
-          rw [hXK _ v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2, h] at this
+          rw [hXK _ v w v' w' m (xqOk_xq hv.1) hv.2.1 hw.2.1 hv.2.2 hw.2.2 h.2, h.1] at this
           exact nf_of_false this)
         (fun _ _ h => by cases h)
         (fun γ E hI e e' hc hh => by

@@ -656,6 +656,32 @@ def NF (m : Int) (p' : Expr) : Prop :=
   QF G O Pq D Sq m Γq env' p' ∧ (hasFnEq D Sq Γq p' = false → evalShape false p' = true →
     feval G O Pq m env' p' = .Ok (.BoolV false))
 
+/-- The oracle answers the extensional equality of `v` and `w` with `b`, which it determines or that
+is well-founded: what `ftruth` gives of an extensional equality that it decides. -/
+def ExtAns (O : Oracle) (P : Program) (v w : Value) (b : Bool) : Prop :=
+  O.ext_equal P v w = b ∧
+    (O.Det (.ext_equal P v w) (O.ext_equal P v w) ∨ O.WFC (.ext_equal P v w))
+
+/-- An extensional equality that `ftruth` decides: its operands evaluate, and it holds as the
+oracle's answer of their values, which it determines or that is well-founded. -/
+theorem ftruth_extEqualsA {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {a b : Expr} {r : Bool}
+    (h : ftruthA A Gs O P f env (.ExtEquals a b) = .Ok r) :
+    ∃ x y, fevalA A Gs O P f env a = .Ok x ∧ fevalA A Gs O P f env b = .Ok y ∧
+      ExtAns O P x y r := by
+  rw [ftruthA] at h
+  split at h
+  · next x hx =>
+    split at h
+    · next y hy =>
+      split at h
+      · next hd => cases h; exact ⟨x, y, hx, hy, rfl, hd⟩
+      · cases h
+    · cases h
+    · cases h
+  · cases h
+  · cases h
+
 /-- An extensional equality that `ftruth` decides: its operands evaluate, and it holds as the
 oracle's answer of their values. -/
 theorem ftruth_extEquals {A : Asm} {O : Oracle} {P : Program} {f : Int} {env : Env}
@@ -1129,12 +1155,12 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   -- function values of one kind that are extensionally equal are lowered to an equality that
   -- holds
   (hEqP : ∀ γ k v w v' w' a b a' b' m, FkP γ a a' k = true → FkP γ b b' k = true → Rel k v v' →
-    Rel k w w' → O.ext_equal P v w = true → feval G O Pq m env' a' = .Ok v' →
+    Rel k w w' → ExtAns O P v w true → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → PH O G Pq D Sq Γq env' m (.Equals a' b'))
   -- function values that are not are lowered to one that doesn't
   (hEqN : ∀ γ k k' v w v' w' a b a' b' m, FkN γ a a' k = true → FkN γ b b' k' = true →
     extCompat k k' = true →
-    Rel k v v' → Rel k' w w' → O.ext_equal P v w = false → feval G O Pq m env' a' = .Ok v' →
+    Rel k v v' → Rel k' w w' → ExtAns O P v w false → feval G O Pq m env' a' = .Ok v' →
     feval G O Pq m env' b' = .Ok w' → NF O G Pq D Sq Γq env' m (.Equals a' b'))
   -- the expressions of `Bl` evaluate to Booleans
   (hBl : ∀ env, ∀ e, Bl e = true → ∀ v, fevalA A Gs O P f env e = .Ok v → ∃ c, v = .BoolV c)
@@ -1364,7 +1390,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · next k k' hk hk' =>
           simp only [Bool.and_eq_true] at hq
           obtain ⟨⟨hf, hf'⟩, _⟩ := hq
-          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
+          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEqualsA hh
           obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inl hf) x hx
           obtain ⟨y', hy', N2, h2⟩ := hL b b' k (.inl hf') y hy
           exact ⟨max N1 N2, fun m hm => hEqP k x y x' y' a b a' b' m hf hf' hx' hy' hxy
@@ -1586,7 +1612,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · next k k' hk hk' =>
           simp only [Bool.and_eq_true] at hq
           obtain ⟨⟨hf, hf'⟩, hc⟩ := hq
-          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
+          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEqualsA hh
           obtain ⟨x', hx', N1, h1⟩ := hL a a' k (.inr hf) x hx
           obtain ⟨y', hy', N2, h2⟩ := hL b b' k' (.inr hf') y hy
           exact ⟨max N1 N2, fun m hm => hEqN k k' x y x' y' a b a' b' m hf hf' hc hx' hy' hxy
