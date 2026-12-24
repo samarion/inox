@@ -815,6 +815,26 @@ fuel, is one that `ceval` represents (`ceval_sound`), so a term that it
 evaluates to `false` never holds, whatever its variables, its assumptions and
 the steps of the simplification.
 
+### Function values that are equal, or differ ([`ExtEval.lean`](../Inox/Joined/ExtEval.lean))
+
+Where functions are compared by their values, comparisons of function values, and of data and sets
+that hold them, may decide a constraint against the input (`InputRead.extFalse`,
+[`Joined/ExtInput.lean`](../Inox/Joined/ExtInput.lean)), for functions of any types:
+
+- Two functions differ (`differ`) where one has a value at an argument that the other doesn't have
+  there, or both have values that differ. The arguments that are tried are a few values of the types
+  of the parameters (`samples`): integers around the literals of the two bodies, Booleans, constant
+  functions, and constructions of these. The results may be functions or data in turn.
+- Two functions are equal (`alike`) where their results are, whatever their arguments are, or where
+  they are the same up to the names of their parameters, once the scalars that they capture are their
+  values, and have results of a first-order type.
+- Constructions of a sort with an equality of its own, a quotient, are equal or differ as that
+  equality evaluates at their fields (`quotEq`).
+
+`extDec` decides a constraint by these under any connectives, and `extDec_sound` states that the
+constraint has no other truth. A difference that shows only at an argument that isn't tried, or an
+equality that takes reasoning about the bodies, isn't found.
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the

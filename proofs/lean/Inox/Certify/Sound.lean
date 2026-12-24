@@ -3,9 +3,6 @@ module
 
 public import Inox.Certify.Check
 public import Inox.Joined.Semantic
-public import Inox.LamExt
-public import Inox.LamSetMemSound
-public import Inox.LamCloSound
 public import Inox.Intended
 public import Inox.IntendedClass
 public import Inox.Joined.NoAsmOracle
@@ -592,20 +589,6 @@ theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
 
 end
 
-/-- The arm of the outcomes of the functions of the input doesn't read its interpretations. -/
-theorem cloOf_interps (R : InputRead) (is : List Interpretation) :
-    Inox.LamInput.cloOf { R with interps := is } = Inox.LamInput.cloOf R := rfl
-
-theorem cloSet_interps (R : InputRead) (is : List Interpretation) (s : Expr) :
-    Inox.LamInput.cloSet { R with interps := is } s = Inox.LamInput.cloSet R s := by
-  induction s using Inox.LamInput.cloSet.induct (R := R) <;>
-    simp_all [Inox.LamInput.cloSet, cloOf_interps]
-
-theorem lamCloCheck_interps (R : InputRead) (is : List Interpretation) :
-    Inox.LamInput.lamCloCheck { R with interps := is } = Inox.LamInput.lamCloCheck R := by
-  unfold Inox.LamInput.lamCloCheck Inox.LamInput.cloCmp
-  simp only [cloOf_interps, cloSet_interps]
-
 /-- The arms of the input alone. -/
 theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hTW : ∀ P, O.TypingWF P)
@@ -617,16 +600,13 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp :
   unfold inputWhy at h
   rw [hR0] at h
   simp only at h
+  have hT := hTW (InputRead.program { R0 with interps := is })
+  have : InterpsOk O { R0 with interps := is } := ⟨hit, hfit⟩
   rcases isSome_orElse h with h | h
-  · have hT := hTW (InputRead.program { R0 with interps := is })
-    have : InterpsOk O { R0 with interps := is } := ⟨hit, hfit⟩
-    exact no_input_solution_of_false hO hRsp hT
+  · exact no_input_solution_of_false hO hRsp hT
       (R := { R0 with interps := is }) (stepGt_sub hO hT) hT.admitsConsts (arm_isSome h)
-  rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
-  rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamSetMem hO hEC (R := { R0 with interps := is }) (arm_isSome h)
-  · exact Inox.LamInput.no_input_solution_lamClo hO hEC (R := { R0 with interps := is }) (by rw [lamCloCheck_interps]; exact arm_isSome h)
+  · exact no_input_solution_of_ext hO hEC hRsp hT
+      (R := { R0 with interps := is }) (stepGt_sub hO hT) hT.admitsConsts (arm_isSome h)
 
 /-- The arm of a reading of an input with quotients, under what the solver assumes of these. -/
 theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
