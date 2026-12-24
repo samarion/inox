@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.BagInput.PolyFns
+public import Inox.BagInput.UnintCalls
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -159,10 +159,10 @@ theorem fnsFit_poly (hf : R0.funs.all (funFitsP C) = true) : FnsFit C R0 := fun 
 
 /-- **`Fit` with functions with type parameters.** -/
 theorem fit_of_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true)
-    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDecl C R0) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDeclGen C R0) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckP, Bool.and_eq_true] at hf
-  exact fit_of_with hel hf.1 (fnsFit_poly hf.2).inv (callFit_of (fnsFit_poly hf.2) hgt) (ucallFit_of hU (instDecl_of_all hgt))
+  exact fit_of_with hel hf.1 (fnsFit_poly hf.2).inv (callFit_of (fnsFit_poly hf.2) hgt) (ucallFit_of hel hU (instDecl_of_all hgt))
 
 /-- `Fit` at every well typed list of instances of the input, without type bindings: what the
 consumers of `fit_of_poly` take. -/
@@ -171,7 +171,7 @@ def FitAll (C : Coverage) (R0 : InputRead) : Prop :=
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt []
 
 /-- **`FitAll` with functions with type parameters.** -/
-theorem fitAll_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true) (hU : UnintDecl C R0) :
+theorem fitAll_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true) (hU : UnintDeclGen C R0) :
     FitAll C R0 :=
   fun _ hgt => fit_of_poly hel hf hgt hU
 

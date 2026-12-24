@@ -94,12 +94,6 @@ theorem mem_zip_subst {tparams : List Id} (hnd : tparams.Nodup) : ∀ {us : List
         simp only [subst_type, zip_params, ctx_type, hax, dite_false] at e ⊢
         exact e
 
-/-- The elements of the bags of types of `okTy` are of these types. -/
-theorem elemTys_bagOf (hel : elemsOk C.plain = true) : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
-    ElemTys (teOf C) (tps.map (bagOf C)) tps
-  | [], _ => .nil
-  | t :: _, h => .cons (teOf_eq hel (h t (.head _))) (elemTys_bagOf hel fun t' ht' => h t' (.tail _ ht'))
-
 /-- **The calls of the instances of the input** are in `sigOf C`, for the functions of `funFitsQ`, at
 the calls that the encoder takes. -/
 theorem callFit_inst (hel : elemsOk C.plain = true)
@@ -179,15 +173,15 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
   rw [h1, h2]
 
 /-- **`Fit` with functions with type parameters whose bags mention them.** -/
-theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDecl C R0)
+theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckQ, Bool.and_eq_true] at hf
   exact fit_of_with hel hf.1.1 (invFit_of hf.2) (callFit_inst hel hf.1.2 hgt)
-    (ucallFit_of hU (instDecl_of_all hgt))
+    (ucallFit_of hel hU (instDecl_of_all hgt))
 
 /-- **`FitAll` with functions with type parameters whose bags mention them.** -/
-theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDecl C R0) :
+theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0) :
     FitAll C R0 :=
   fun _ hgt => fit_of_polyQ hel hf hU hgt
 

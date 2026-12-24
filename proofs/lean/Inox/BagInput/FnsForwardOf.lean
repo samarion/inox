@@ -73,6 +73,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
       ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>
         declared_noBag hW u h)
       (fun g ts => callOk_of_vals hvc (.inl (List.ne_nil_of_mem hm)) g ts)
+      (fun g ts => ucallOk_of_vals hvc g ts)
       fun ts u ps b tys vars _ hcv => ?_))
     _ w (Nat.lt_succ_self _) _ _ (Nat.lt_succ_self _) hd hck
   refine hL gt hgt ps b tys ?_
@@ -103,7 +104,7 @@ theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok 
     FnsForward O C R0 Re Ls :=
   fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen) (fitBase_of_Q hfit) hvc hpl har hdc hUD hIF hD hKd hKt hb hpf hef hL
 end
 
 end Inox.BagInput
