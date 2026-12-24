@@ -141,39 +141,19 @@ theorem cutBy_apply {P : Program} {ps : List Param} {H : List (Id × Expr)} {b t
         cases this
     | _ => rfl
 
-/-- **Closures with the results of equivalent closures are of one class**, where the results are of a
-first-order type. -/
-theorem csame_of_apply (hO : O.Sound) {P P' : Program} (hTW : O.TypingWF P')
-    {Ts : List Ty} {U : Ty} (hU : FoTy P U) {f1 f2 g1 g2 : Value}
+/-- **Closures with the results of equivalent closures are of one class** (`ResOk`). -/
+theorem csame_of_apply (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {Ts : List Ty} {U : Ty} (hU : ResOk O P Ts U) {f1 f2 g1 g2 : Value}
     (h1 : SelfT O P (.FunctionType Ts U) f1) (h2 : SelfT O P (.FunctionType Ts U) f2)
     (e1 : ∀ {W : Oracle}, World O P W → ∀ n xs, TCVL O P Ts xs → apply W P true n f1 xs = apply W P true n g1 xs)
     (e2 : ∀ {W : Oracle}, World O P W → ∀ n xs, TCVL O P Ts xs → apply W P true n f2 xs = apply W P true n g2 xs)
     (hev : Inox.Equivalent.EV g1 g2) : CSame O P (.FunctionType Ts U) f1 f2 := by
-  have key : ∀ {W : Oracle}, World O P W → ∀ {f g : Value}, Inox.Equivalent.EV f g →
-      ∀ {n : Int} {xs : List Value} {r : Value}, apply W P true n f xs = .Ok r →
-        ∃ r', apply W P true n g xs = .Ok r' ∧ Inox.Equivalent.EV r r' := by
-    intro W w f g hfg n xs r hr
-    have := (runs_world hO hTW w).ev (n := n) hfg (Inox.Equivalent.values_refl' xs)
-    rw [hr] at this
-    cases hg : apply W P true n g xs with
-    | Ok r' => rw [hg] at this; exact ⟨r', rfl, this⟩
-    | _ => rw [hg] at this; exact this.elim
-  have fo : ∀ {W : Oracle}, World O P W → ∀ {f : Value},
-      SelfT O P (.FunctionType Ts U) f → ∀ {n : Int} {xs : List Value} {r : Value},
-      TCVL O P Ts xs → apply W P true n f xs = .Ok r → FoVal r := by
-    intro W w f hf n xs r hx hr
-    have hrun := runs_world hO hTW w
-    exact foVal_of_tcv (tcv_apply (fun _ => tcv_eval hrun.rest hrun.mono _) (hf W w).1 (tcvl_oracle hx) hr) hU
-  refine csame_of_same hO hTW hU h1 h2 (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
-  · have hr' := hr
-    rw [e1 w n xs hx] at hr'
-    obtain ⟨r', h, he⟩ := key w hev hr'
-    rw [← e2 w n xs hx] at h
-    exact ⟨n, r', h, canonD_ev (fo w h1 hx hr) he⟩
-  · have hr' := hr
-    rw [e2 w n xs hx] at hr'
-    obtain ⟨r', h, he⟩ := key w (Inox.Equivalent.eqv_symm hev) hr'
-    rw [← e1 w n xs hx] at h
-    exact ⟨n, r', h, canonD_ev (fo w h2 hx hr) he⟩
+  refine csame_of_ev_results hO hTW hU h1 h2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
+  · rw [e1 w n xs hx] at hr
+    rw [e2 w n xs hx]
+    exact apply_equiv hO hTW w hev hr
+  · rw [e2 w n xs hx] at hr
+    rw [e1 w n xs hx]
+    exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
 
 end Inox.Joined

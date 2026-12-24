@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.FreeCalls
 public import Inox.Joined.Structural
 public import Inox.Rules.StepCalls
@@ -189,7 +190,7 @@ def bodyCands (src : SmtTerm → List SmtTerm) (keep : SmtTerm → Bool) :
     Nat → List SmtTerm → List SmtTerm
   | 0, C => C
   | n + 1, C => bodyCands src keep n
-    (C ++ C.flatMap fun c => (src c).filter keep).eraseDups
+    (C ++ C.flatMap fun c => (src c).filter keep).uniqT
 
 /-- The terms of `ks` of the sorts of the parameters `ps`, or some constants of `cs` where `ks` has
 none, as for a parameter that the quantifier doesn't use. -/
@@ -198,7 +199,7 @@ def instTuples (ks : List SmtTerm) (cs : Unit → List SmtTerm) (D : List Data) 
   | p :: ps =>
     let of (l : List SmtTerm) := l.filter fun u => paramsB (ptys D [p]) [u]
     let us := of ks
-    let us := if us.isEmpty then (of (cs ())).eraseDups.take 4 else us
+    let us := if us.isEmpty then (of (cs ())).uniqT.take 4 else us
     (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
 
 /-- The calls that `keep` accepts of the instances of the quantifiers that the query assumes
@@ -212,9 +213,9 @@ def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : Lis
   let as := C.flatMap smtArgs
   let ks := (as ++ r.fresh.flatMap fun
     | .define c t => if as.contains (__eo_to_smt c) then smtArgs (__eo_to_smt t) else []
-    | _ => []).eraseDups
+    | _ => []).uniqT
   ((queryEv r).flatMap condAlls).flatMap fun a =>
-    let ts := ((a.body :: asmConds 1000 a.body).flatMap fun e => appTerms (tr D S (a.ps ++ Γ) e)).eraseDups
+    let ts := ((a.body :: asmConds 1000 a.body).flatMap fun e => appTerms (tr D S (a.ps ++ Γ) e)).uniqT
     (instTuples ks (fun _ => []) D a.ps).flatMap fun us =>
       (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
 
@@ -228,8 +229,8 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let fs := freeFns R r L
   let keep := fun c => appCallIn R L D S c || (defEqIn es D c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
-  let C := ((clauseCalls r keep).map Prod.snd).eraseDups
-  bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).eraseDups
+  let C := ((clauseCalls r keep).map Prod.snd).uniqT
+  bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).uniqT
 
 /-- `totalCands`, which reads the equations of the query once for all calls. -/
 def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
@@ -241,8 +242,8 @@ def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let fs := freeFns R r L
   let keep := fun c => appCallIn R L D S c || (defEqT T c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
-  let C := ((clauseCalls r keep).map Prod.snd).eraseDups
-  bodyCands (fun c => srcCallsT T' c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).eraseDups
+  let C := ((clauseCalls r keep).map Prod.snd).uniqT
+  bodyCands (fun c => srcCallsT T' c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).uniqT
 
 @[csimp] theorem totalCands_eq_once : @totalCands = @totalCandsOnce := by
   funext R r L
@@ -349,14 +350,14 @@ def defClauses (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   let qs := (Inox.Rules.pathsI r).eqs
   let D := dataOf r
   let es := funEqs r
-  J.eraseDups.filterMap fun (g, c) => (defBodyIn es D c).bind fun b =>
+  J.uniqP.filterMap fun (g, c) => (defBodyIn es D c).bind fun b =>
     if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
 
 /-- `defClauses`, which reads the datatypes and the equations of the query once for all calls. -/
 def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   let qs := (Inox.Rules.pathsI r).eqs
   let T := defTab (funEqs r) (dataOf r)
-  J.eraseDups.filterMap fun (g, c) =>
+  J.uniqP.filterMap fun (g, c) =>
     ((defEqT T c).bind fun e => match __eo_to_smt e.term with
       | .eq _ rhs => some (substSmt (bindParams e.params (smtArgs c)) rhs)
       | _ => none).bind fun b =>

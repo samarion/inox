@@ -5109,6 +5109,19 @@ def appliedInsts (certificate : Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => []
     | _, _ => []
 
+/-- `e` is what Inox lowers an error to: an assumption that never holds, of some value of the sort that
+the type of the error is lowered to. -/
+def isFail : Expr → Bool
+  | .Assume (.BooleanLiteral false) _ => true
+  | _ => false
+
+/-- The conditional whose branches are `a` and `b`, where a branch that only fails (`isFail`) is an
+error, which has the type of the other branch: the value that it assumes may have none of the types of
+the input that are lowered to its sort. -/
+def iteFails (c a b : Expr) : Expr :=
+  if isFail a && !isFail b then .IfExpr c .Error b
+  else if isFail b && !isFail a then .IfExpr c a .Error else .IfExpr c a b
+
 /-- The expression of the input that the expression `e` of the query may be the lowering of: its
 variables are those that the link matches with those of `e`, and the functions that it calls are
 those that the link lowers to the functions that `e` calls, at the type arguments of the instance,
@@ -5145,7 +5158,7 @@ def unlink (sg : Bool) (pre : Id → Option Id) (ctx : Id → Option (Expr × LK
     | .Not a => .Not (re a)
     | .And es => .And (es.map re)
     | .Or es => .Or (es.map re)
-    | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
+    | .IfExpr c a b => iteFails (re c) (re a) (re b)
     | .BVLiteral s w x => .BVLiteral (s || sg) w x
     | .StringConcat a b => .StringConcat (re a) (re b)
     | .StringLength a => .StringLength (re a)
@@ -5190,15 +5203,15 @@ def Link.fieldOf (L : Link) (f : Id) : Option Id :=
   (L.σ.find? (·.2 == f)).map (·.1.2)
 
 /-- The lambda that the constant `c` of the query names, where its applications are those of the body of
-an equation of the certificate (`lamEqs`): the solver builds functions of its own to tell the lambdas
-of the input apart, which are none of its lambdas. Its body is what the body of the equation may be
-the lowering of (`unlink`), with those of the constants that it names, `n` deep, and `apps` gives the
-types of the function values that functions of the query apply. -/
-def solverLam (R : InputRead) (r : TermSteps) (L : Link) (apps : List (Id × Ty)) :
+an equation of `eqs`, those of the certificate (`lamEqs`): the solver builds functions of its own to
+tell the lambdas of the input apart, which are none of its lambdas. Its body is what the body of the
+equation may be the lowering of (`unlink`), with those of the constants that it names, `n` deep, and
+`apps` gives the types of the function values that functions of the query apply. -/
+def solverLam (R : InputRead) (eqs : List Equation) (L : Link) (apps : List (Id × Ty)) :
     Nat → Id → Option (List Param × Expr)
   | 0, _ => none
   | n + 1, c => do
-    let e ← (lamEqs r).find? fun e => (sigOf e).params.head?.any (·.1 == c)
+    let e ← eqs.find? fun e => (sigOf e).params.head?.any (·.1 == c)
     let (_, C) ← (sigOf e).params.head?
     let xs := (sigOf e).params.tail.map Prod.fst
     match (match C with
@@ -5207,7 +5220,7 @@ def solverLam (R : InputRead) (r : TermSteps) (L : Link) (apps : List (Id × Ty)
     | some (.FunctionType Ts _) =>
       if Ts.length != xs.length then none else
       let b := unlink false L.pre (L.ctx R) L.callOf (L.ctorOf R) L.fieldOf
-        (fun y => (solverLam R r L apps n y).map fun (ps, b) => .Lambda ps b)
+        (fun y => (solverLam R eqs L apps n y).map fun (ps, b) => .Lambda ps b)
         (apps.lookup · |>.isSome) 1000 (Inox.Bridge.bodyOf e)
       some ((xs.zip Ts).map fun (x, T) => .Param x T, b)
     | _ => none
@@ -5291,8 +5304,9 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let F : Names := { F with lams := innerLams (lamEqs r) named 100 F.lams }
   let made := if r.lambdas.isEmpty then [] else
     let apps := readApps certificate checked R
+    let eqs := lamEqs r
     Γt.filterMap fun (y, _) => if (L.pre y).isSome || F.lams.any (·.1 == y) then none else
-      (solverLam R r L apps 100 y).bind fun (ps, b) => if (L.lamTy R r ps b).isSome then some (y, ps, b) else none
+      (solverLam R eqs L apps 100 y).bind fun (ps, b) => if (L.lamTy R r ps b).isSome then some (y, ps, b) else none
   let F : Names := { F with lams := innerLams (lamEqs r) named 100 (F.lams ++ made) }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared

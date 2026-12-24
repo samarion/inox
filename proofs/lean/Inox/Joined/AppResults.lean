@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.CallArgs
 public import Inox.Joined.ContractRuns
 public import Inox.Joined.DecidedTypes
@@ -1791,7 +1792,7 @@ def typedAll [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (S
   let Y := knownRefs R r L V (ws.flatMap (fnRefs R) ++ es.flatMap (collRefs (linkBuild R r L V))) rs A
   let us := codeRefs R r L A
   let cs := (us ++ bareRefs R us) ++ Y ++
-    contractResults R r L V Y rs (J.map Prod.snd ++ typedArgs r).eraseDups ++
+    contractResults R r L V Y rs (J.map Prod.snd ++ typedArgs r).uniqT ++
     contractRuns R r L V Y rs J
   let n := typedDepth sc (rs ++ cs.map Prod.snd) + A.length + E.length
   let front := rs.map (fun t => ([], t)) ++ (cs ++ givenAll R r L V Y rs A sc n) ++
@@ -2329,7 +2330,7 @@ theorem typedAll_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.So
             contractResults R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
               (ws.flatMap (fnRefs R) ++
               es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ (openRefs R r L ++ ls))) (appTermsOf (dataOf r) (sigsR r) J ++ B))
-              (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ (openRefs R r L ++ ls))) (J.map Prod.snd ++ typedArgs r).eraseDups ++
+              (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ (openRefs R r L ++ ls))) (J.map Prod.snd ++ typedArgs r).uniqT ++
             contractRuns R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
               (ws.flatMap (fnRefs R) ++
               es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (aliasRefs (typedScan R r L).defs (typedRefs R r L ++ (openRefs R r L ++ ls))) (appTermsOf (dataOf r) (sigsR r) J ++ B))

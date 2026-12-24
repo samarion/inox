@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.LamRule
 public import Inox.Joined.BodyVal
 import all Inox.Semantics
@@ -55,7 +56,7 @@ def lamValues (p : Paths) (D : List Data) (S : List Sig) (qf : List LamCode)
         let G := lamConds D S J Rs q us
         if G.contains (.Boolean true) then none else some (guardOf G, q.call D (q.code :: us))
       else none
-    | [] => []).eraseDups
+    | [] => []).uniqP
 
 section Sound
 variable [FunTyping]
