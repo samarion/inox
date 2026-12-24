@@ -33,8 +33,8 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined In
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-theorem paramTyOk_key {S : CSig} {t : Ty} (ht : keyTy t = true) : paramTyOk S t = true := by
-  cases t <;> simp_all [keyTy, paramTyOk]
+theorem paramTyOk_key {S : CSig} {t : Ty} (ht : MergeTyped.keyTy t = true) : paramTyOk S t = true := by
+  cases t <;> simp_all [MergeTyped.keyTy, paramTyOk]
 
 /-- The types of keys and values of merges, other than primitive types and type parameters, that the
 check of functions of the input takes: plain first-order types of the input (`PlainTy.plainTy`,
