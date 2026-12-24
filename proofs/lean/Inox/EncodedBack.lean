@@ -401,6 +401,221 @@ theorem rel_value_eq_back (hB : EqBase O Ps P N R E T0 S eq b1 b2) (h0 : ∀ s, 
   fun a' a b' b _ ha hb he => rel_value_eq_back_size hB h0 (max (sizeOf a) (sizeOf b) + 1)
     a' a b' b _ ⟨ha, by omega⟩ ⟨hb, by omega⟩ he
 
+/-- Where the input compares two values that relate with a result from some fuel on, the encoded
+program has their equality only where the input has the same from some fuel on. -/
+theorem back_of_total (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind} {fuel : Int}
+    {a a' b b' : Value} {r : Bool} (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b')
+    (ht : ∃ r0, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r0)
+    (he : O.value_eq P fuel a' b' = .Ok r) :
+    Up False fuel fun f => O.value_eq Ps f a b = .Ok r := by
+  obtain ⟨r0, N0, hN0⟩ := ht
+  obtain ⟨m, _, e⟩ := hB.value_eq (fuel := N0) a a' b b' _ ha hb (hN0 N0 (Int.le_refl _))
+  have e1 := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel m) a' b').ok he
+  rw [e (max fuel m) (Int.le_max_right fuel m)] at e1
+  cases e1
+  exact ⟨N0, fun h => h.elim, hN0⟩
+
+/-- Where the encoded values relate to those of the input, their equality in the encoded program
+is theirs in the input from some fuel on. -/
+theorem rel_value_eq_ev_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {fuel : Int} :
+    ∀ (n : Nat) {k : Kind},
+      EqUp O P Ps False fuel fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
+  have same : ∀ {a b : Value} {r : Bool}, O.value_eq Ps fuel a b = .Ok r →
+      Up False fuel fun f => O.value_eq Ps f a b = .Ok r := fun h =>
+    ⟨fuel, fun h => h.elim, fun f hf => (Inox.Bridge.value_eq_mono_all hB.sound hf _ _).ok h⟩
+  intro n
+  induction n with
+  | zero => exact fun _ _ _ _ _ h => absurd h.2 (Nat.not_lt_zero _)
+  | succ n ih =>
+  intro k a' a b' b r ⟨h, ha⟩ ⟨hb, hbn⟩ he
+  have h0 := h
+  cases h with
+  | closure | const =>
+    rw [hB.sound.value_eq] at he
+    cases he
+  | prop =>
+    rw [hB.sound.value_eq] at he
+    cases he
+  | prim c v hv =>
+    cases hb with
+    | prim _ _ hw =>
+      refine same ?_
+      rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := P)]
+      cases a' <;> cases c <;> simp_all [Inox.Prim.PrimC.has]
+  | @set k t t' xs xs' hl hx _ =>
+    obtain ⟨u, u', ys, ys', rfl, rfl, hy, _⟩ := rel_set_inv hb
+    simp only [Value.SetV.sizeOf_spec] at ha hbn
+    have small : ∀ {zs zs' : List Value}, sizeOf zs < n →
+        Each (Rel O P N R E T0 S k) zs zs' →
+        Each (fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n) zs' zs := fun hz h =>
+      let ⟨h1, h2⟩ := each_iff.1 h
+      Each.symm (R := fun v v' => Rel O P N R E T0 S k v v' ∧ sizeOf v < n)
+        (each_iff.2 ⟨h1, fun x x' hm => ⟨h2 x x' hm, by
+          have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩)
+    exact set_eq_up hB.sound ih
+      (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ he
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+    obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
+    simp only [Value.MapV.sizeOf_spec] at ha hbn
+    have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
+      each_iff.2 ⟨hl, fun
+        | .MapEntry _ _, .MapEntry _ _, hm => ⟨hks _ _ _ _ hm, hws _ _ _ _ hm⟩⟩
+    have small : ∀ {zs zs' : List MapEntry}, sizeOf zs < n →
+        Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) zs zs' →
+        Each (EntryRel (fun v' v => Rel O P N R E T0 S kk v v' ∧ sizeOf v < n)
+          (fun v' v => Rel O P N R E T0 S kv v v' ∧ sizeOf v < n)) zs' zs := fun hz h =>
+      let ⟨h1, h2⟩ := each_iff.1 h
+      Each.imp (fun _ _ h => h.symm) (Each.symm (R := EntryRel
+        (fun v v' => Rel O P N R E T0 S kk v v' ∧ sizeOf v < n)
+        (fun v v' => Rel O P N R E T0 S kv v v' ∧ sizeOf v < n)) (each_iff.2 ⟨h1, fun
+          | .MapEntry k w, .MapEntry k' w', hm => by
+            have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1
+            simp only [MapEntry.MapEntry.sizeOf_spec] at this
+            exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩))
+    exact map_eq_up hB.sound ih ih ⟨hd, by omega⟩ ⟨he', by omega⟩
+      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ he
+  | elem i v v' hv =>
+    cases hb with
+    | elem _ _ _ hw =>
+      cases hfo : S.foElem i
+      · rcases passed_cases (hB.passed i hfo _ _ hv) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+        · rw [hB.sound.value_eq] at he; cases he
+        · rcases passed_cases (hB.passed i hfo _ _ hw) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+          · rw [hB.sound.value_eq] at he; simp at he
+          · refine same ?_
+            rw [← he]
+            simp only [hB.sound.value_eq]
+      exact back_of_total hB h0 (.elem i _ _ hw)
+        ⟨_, ((hB.keyS i hfo).eq _ _ ⟨_, hv⟩ ⟨_, hw⟩).ev⟩ he
+  | other a n =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq]
+  | int n =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq]
+  | bool n =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq]
+  | bag i t xs c args hxs henc hc ht hto hfo =>
+    have hb0 := hb
+    cases hb with
+    | bag _ u ys c2 args2 hys henc2 hc2 =>
+      exact back_of_total hB h0 hb0
+        ⟨_, (bag_value_ends hB.sound (hB.keyS i hfo) hxs hys t u).ev⟩ he
+  | tupleNil =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq, hB.sound.values_eq]
+  | @tupleCons k ks v v' vs vs' h hr =>
+    simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at ha
+    cases hb with
+    | @tupleCons _ _ w w' ws ws' h2 hr2 =>
+      simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at hbn
+      rw [hB.sound.value_eq] at he
+      simp only [] at he
+      rw [hB.sound.values_eq] at he
+      simp only [] at he
+      split at he
+      · next sm h1 =>
+        have u1 := ih _ _ _ _ _ ⟨h, by omega⟩ ⟨h2, by omega⟩ h1
+        split at he
+        · next hs =>
+          have u2 := ih (k := .tuple ks) _ _ _ _ r
+            ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+            ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+            (by rw [hB.sound.value_eq]; exact he)
+          refine (u1.and u2).mono fun f ⟨e1, e2⟩ => ?_
+          rw [hB.sound.value_eq]
+          simp only []
+          rw [hB.sound.values_eq]
+          simp only [e1]
+          rw [hB.sound.value_eq] at e2
+          rw [dite_eq_left_of_eq_true (eq_true hs)]
+          exact e2
+        · next hs =>
+          refine u1.mono fun f e1 => ?_
+          rw [hB.sound.value_eq]
+          simp only []
+          rw [hB.sound.values_eq]
+          simp only [e1]
+          rw [dite_eq_right_of_eq_false (eq_false hs)]
+          exact he
+      · cases he
+      · cases he
+  | @adt c s fs tps tps' vs vs' h hr htps =>
+    by_cases hq : S.eqs s ≠ none
+    · exact back_of_total hB h0 hb (hB.quot.total s hq _ _ _ _ h0 hb) he
+    simp only [ne_eq, Decidable.not_not] at hq
+    simp only [Value.ADTV.sizeOf_spec] at ha
+    have := size_pos tps
+    cases hb with
+    | @adt d _ fs2 tps2 _ ws ws' h2 hr2 =>
+      simp only [Value.ADTV.sizeOf_spec] at hbn
+      have := size_pos tps2
+      rw [hB.sound.value_eq] at he
+      simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans hq] at he
+      by_cases hcd : c = d
+      · subst hcd
+        have hfs := h.symm.trans h2
+        simp only [Option.some.injEq, Prod.mk.injEq] at hfs
+        obtain ⟨_, rfl⟩ := hfs
+        simp only [dite_true] at he
+        refine (ih (k := .tuple (fs.map Prod.snd)) _ _ _ _ r
+          ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          (by rw [hB.sound.value_eq]; exact he)).mono fun f e => ?_
+        rw [hB.sound.value_eq] at e
+        rw [hB.sound.value_eq]
+        simp only [(sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans hq, dite_true]
+        exact e
+      · simp only [hcd, dite_false] at he
+        refine same ?_
+        rw [hB.sound.value_eq]
+        simp only [(sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans hq, hcd, dite_false]
+        exact he
+  | @app c s fs ks tps tps' vs vs' h hr _ _ =>
+    simp only [Value.ADTV.sizeOf_spec] at ha
+    have := size_pos tps
+    cases hb with
+    | @app d _ fs2 _ tps2 _ ws ws' h2 hr2 =>
+      simp only [Value.ADTV.sizeOf_spec] at hbn
+      have := size_pos tps2
+      rw [hB.sound.value_eq] at he
+      simp only [sort_equality_ctor (hB.pctor _ _ _ h)] at he
+      by_cases hcd : c = d
+      · subst hcd
+        have hfs := h.symm.trans h2
+        simp only [Option.some.injEq, Prod.mk.injEq] at hfs
+        obtain ⟨_, rfl⟩ := hfs
+        simp only [dite_true] at he
+        refine (ih (k := .tuple ((substFields ks fs).map Prod.snd)) _ _ _ _ r
+          ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          (by rw [hB.sound.value_eq]; exact he)).mono fun f e => ?_
+        rw [hB.sound.value_eq] at e
+        rw [hB.sound.value_eq]
+        simp only [sort_equality_ctor (hB.pctorS _ _ _ h), dite_true]
+        exact e
+      · simp only [hcd, dite_false] at he
+        refine same ?_
+        rw [hB.sound.value_eq]
+        simp only [sort_equality_ctor (hB.pctorS _ _ _ h), hcd, dite_false]
+        exact he
+
+/-- `rel_value_eq_ev_size`, for values of any size. -/
+theorem rel_value_eq_ev (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind} {fuel : Int} :
+    EqUp O P Ps False fuel fun v' v => Rel O P N R E T0 S k v v' :=
+  fun a' a b' b _ ha hb he => rel_value_eq_ev_size hB (max (sizeOf a) (sizeOf b) + 1)
+    a' a b' b _ ⟨ha, by omega⟩ ⟨hb, by omega⟩ he
+
+
 theorem rel_closure_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (k : Kind) :
     SameClosure fun v' v => Rel O P N R E T0 S k v v' :=
   fun v' v h => (rel_closure hB.toBaseCore k v v' h).symm
