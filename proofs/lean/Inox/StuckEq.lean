@@ -520,8 +520,8 @@ theorem value_eq_settled {Q : Program} (hO : O.Sound) {fuel m : Int} (hm : fuel 
 
 /-- Where the encoded program compares values that relate to those of the input without running
 out of fuel, the input compares them the same way, at the same fuel: equal, distinct, or stuck. -/
-theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
-    {fuel : Int} : ∀ (n : Nat) {k : Kind},
+theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
+    (h0 : ∀ s, S.eqs s = none) {fuel : Int} : ∀ (n : Nat) {k : Kind},
       EqBack O P Ps fuel fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
   intro n
   induction n with
@@ -579,7 +579,7 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
         simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
       obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
       rw [value_eq_settled hB.sound (Int.le_max_left fuel m) hn,
-        hm _ (Int.le_max_right fuel m), hB.keyT i hfo _ _ _ ⟨_, hv⟩ ⟨_, hw⟩]
+        hm _ (Int.le_max_right fuel m), hB.keyT h0 i hfo _ _ _ ⟨_, hv⟩ ⟨_, hw⟩]
   | other a n =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
@@ -597,7 +597,7 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
       rw [value_eq_settled hB.sound (Int.le_max_left fuel m) hn, hB.sound.value_eq P]
       simp only [sort_equality_bag hB.wrap,
         Inox.FMono.fcall_sound (hm _ (Int.le_max_right fuel m))]
-      exact bag_value_eq hB.sound (hB.keyS i hfo) (hB.keyT i hfo) hxs hys _ _
+      exact bag_value_eq hB.sound (hB.keyS i hfo) (hB.keyT h0 i hfo) hxs hys _ _
   | tupleNil =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P, hB.sound.values_eq Ps,
@@ -640,8 +640,8 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
       have := size_pos tps2
       rw [hB.sound.value_eq P] at hn ⊢
       rw [hB.sound.value_eq Ps]
-      simp only [sort_equality_ctor (hB.ctor _ _ _ h), sort_equality_ctor (hB.ctorS _ _ _ h)]
-        at hn ⊢
+      simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans (h0 s),
+        (sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans (h0 s)] at hn ⊢
       by_cases hcd : c = d
       · subst hcd
         have hfs := h.symm.trans h2
@@ -681,9 +681,9 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
       · simp only [hcd, dite_false]
 
 /-- `rel_value_eq_agree_size`, for values of any size. -/
-theorem rel_value_eq_agree (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind} {fuel : Int} :
-    EqBack O P Ps fuel fun v' v => Rel O P N R E T0 S k v v' :=
-  fun a' a b' b ha hb hn => rel_value_eq_agree_size hB (max (sizeOf a) (sizeOf b) + 1)
+theorem rel_value_eq_agree (hB : EqBase O Ps P N R E T0 S eq b1 b2) (h0 : ∀ s, S.eqs s = none)
+    {k : Kind} {fuel : Int} : EqBack O P Ps fuel fun v' v => Rel O P N R E T0 S k v v' :=
+  fun a' a b' b ha hb hn => rel_value_eq_agree_size hB h0 (max (sizeOf a) (sizeOf b) + 1)
     a' a b' b ⟨ha, by omega⟩ ⟨hb, by omega⟩ hn
 
 end Inox.Encoded

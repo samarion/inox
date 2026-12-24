@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.ClosedTyping
 import Inox.EncodedBack
+import Inox.ValueEq
 import Inox.WithAsm
 import Inox.MonoWith
 
@@ -460,9 +461,10 @@ def ExtLeaf (O : Oracle) (Q : Program) (a : Value) : Prop :=
 
 /-- Values that both programs compare as `Equals` does are equal in the input where their encodings
 are. -/
-theorem leaf_sameExt (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
+theorem leaf_sameExt (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind}
     {a a' b b' : Value} (la : ExtLeaf O Ps a) (la' : ExtLeaf O P a')
-    (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b') :
+    (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b')
+    (ht : (∃ r, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r) ∨ ∀ s, S.eqs s = none) :
     SameExt O Ps P a a' b b' := by
   intro qa qa' _ _
   rw [la, la', decide_eq_decide]
@@ -472,8 +474,19 @@ theorem leaf_sameExt (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
     obtain ⟨m, _, e⟩ := hB.value_eq a a' b b' _ ha hb h
     exact ⟨m, e m (Int.le_refl m)⟩
   · rintro ⟨n, h⟩
-    obtain ⟨m, _, e⟩ := rel_value_eq_back hB a' a b' b _ ha hb h
-    exact ⟨m, e m (Int.le_refl m)⟩
+    rcases ht with ⟨r, N0, hN0⟩ | h0
+    · obtain ⟨m, _, e⟩ := hB.value_eq a a' b b' _ ha hb (hN0 N0 (Int.le_refl _))
+      have e1 := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left n m) a' b').ok h
+      rw [e (max n m) (Int.le_max_right n m)] at e1
+      cases e1
+      exact ⟨N0, hN0 N0 (Int.le_refl _)⟩
+    · obtain ⟨m, _, e⟩ := rel_value_eq_back hB h0 a' a b' b _ ha hb h
+      exact ⟨m, e m (Int.le_refl m)⟩
+
+/-- A program compares the values of a sort with an equality as `Equals` does. -/
+theorem extLeaf_eq_adt {O : Oracle} {Q : Program} {c f : Id} (hc : sort_equality Q c = some f)
+    (tps : List Ty) (vs : List Value) : ExtLeaf O Q (.ADTV c tps vs) := fun _ _ => by
+  simp only [Oracle.rhsWith, hc]
 
 theorem all_sameExt (hO : O.Sound) {qa qa' : Question → Bool} (hqa : O.Consistent qa)
     (hqa' : O.Consistent qa') : ∀ {ks : List Kind} {vs vs' ws ws' : List Value},
@@ -518,11 +531,13 @@ theorem subset_sameExt (hO : O.Sound) {qa qa' : Question → Bool} (hqa : O.Cons
 /-- Values of kinds with their parts in a set of kinds `K` are equal in the input where their
 encodings are, where the elements, the values of the other type parameters and the functions in them
 are. -/
-theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
+theorem parts_sameExt (hB : EqBase O Ps P N R E T0 S eq b1 b2)
     (ext : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
     {K : Kind → Prop} {F : List Kind → Kind → Prop} (hK : ∀ k, K k → ExtParts S K F k)
     (hF : ∀ ks k, F ks k → ∀ f f' g g', Rel O P N R E T0 S (.fn ks k) f f' →
-      Rel O P N R E T0 S (.fn ks k) g g' → SameExt O Ps P f f' g g') :
+      Rel O P N R E T0 S (.fn ks k) g g' → SameExt O Ps P f f' g g')
+    (tot : ∀ k, K k → ∀ a a' b b', Rel O P N R E T0 S k a a' → Rel O P N R E T0 S k b b' →
+      (∃ r, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r) ∨ ∀ s, S.eqs s = none) :
     ∀ (n : Nat) {k : Kind}, K k → ∀ {a a' b b' : Value}, sizeOf a + sizeOf b < n →
       Rel O P N R E T0 S k a a' → Rel O P N R E T0 S k b b' → SameExt O Ps P a a' b b' := by
   have hO := hB.sound
@@ -557,21 +572,21 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
   | elem i _ _ h => cases hb with | elem _ _ _ h' => exact ext i hp _ _ _ _ h h'
   | closure | const => exact hF _ _ hp _ _ _ _ ha0 hb
   | prop => exact hp.elim
-  | int n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.int n) hb
-  | bool c => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.bool c) hb
-  | other c n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.other c n) hb
+  | int n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.int n) hb (tot _ hk _ _ _ _ ha0 hb)
+  | bool c => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.bool c) hb (tot _ hk _ _ _ _ ha0 hb)
+  | other c n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.other c n) hb (tot _ hk _ _ _ _ ha0 hb)
   | prim c v h =>
     have l : ∀ Q, ExtLeaf O Q a := fun Q => by
       cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
         exact fun _ _ => rfl
-    exact leaf_sameExt hB (l _) (l _) (.prim c a h) hb
+    exact leaf_sameExt hB (l _) (l _) (.prim c a h) hb (tot _ hk _ _ _ _ ha0 hb)
   | bag i t xs c args hxs henc hc ht hto hfo =>
     refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht hto hfo)
-      hb
+      hb (tot _ hk _ _ _ _ ha0 hb)
     simp only [Oracle.rhsWith, sort_equality_bag hB.wrap]
   | map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 =>
     exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl)
-      (.map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5) hb
+      (.map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5) hb (tot _ hk _ _ _ _ ha0 hb)
   | tupleNil => cases hb; exact fun _ _ _ _ => rfl
   | tupleCons h1 h2 =>
     cases hb with
@@ -603,11 +618,19 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
         simp at hn
         omega)]
   | @adt c s fs tps tps' vs vs' h hr htps =>
+    have hcS := sort_equality_ctorQ (hB.ctorS _ _ _ h)
+    have hcP := sort_equality_ctorQ (hB.ctor _ _ _ h)
+    cases hq : S.eqs s with
+    | some f =>
+      rw [hq] at hcS hcP
+      exact leaf_sameExt hB (extLeaf_eq_adt hcS _ _) (extLeaf_eq_adt hcP _ _) ha0 hb
+        (.inl (hB.quot.total s (by simp [hq]) _ _ _ _ ha0 hb))
+    | none =>
+    rw [hq] at hcS hcP
     cases hb with
     | @adt d _ fs' ups ups' ws ws' h' hr' hups =>
     exact adt (C := fun c => (S.ctors c).map fun p => p.2.map Prod.snd) hn (by simp [h])
-      (by simp [h']) (sort_equality_ctor (hB.ctorS _ _ _ h)) (sort_equality_ctor (hB.ctor _ _ _ h))
-      (hp c fs h) hr hr'
+      (by simp [h']) hcS hcP (hp c fs h) hr hr'
   | @app c s fs ks tps tps' vs vs' h hr htps hnb =>
     cases hb with
     | @app d _ fs' _ ups ups' ws ws' h' hr' hups hnb' =>
@@ -651,12 +674,14 @@ theorem fo_parts {A : Id → Bool} (hA : S.fo A) (k : Kind)
   | _ => trivial
 
 /-- Values of kinds without functions are equal in the input where their encodings are. -/
-theorem fo_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
+theorem fo_sameExt (hB : EqBase O Ps P N R E T0 S eq b1 b2)
     (ext : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
     {A : Id → Bool} (hA : S.fo A) {k : Kind}
     (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) {a a' b b' : Value} (ha : Rel O P N R E T0 S k a a')
     (hb : Rel O P N R E T0 S k b b') : SameExt O Ps P a a' b b' :=
-  parts_sameExt hB ext (fo_parts hA) (fun _ _ h => h.elim) _ ⟨hk, hF⟩ (Nat.lt_succ_self _) ha hb
+  parts_sameExt hB ext (fo_parts hA) (fun _ _ h => h.elim)
+    (fun _ hk _ _ _ _ ha hb => .inl ⟨_, ((rel_keyEq hB.sound hB.keyS hB.quot hB.ctorS hB.pctorS hA hk.1
+      hk.2).eq _ _ ⟨_, ha⟩ ⟨_, hb⟩).ev⟩) _ ⟨hk, hF⟩ (Nat.lt_succ_self _) ha hb
 
 /-- Values that relate, of the kinds that the input may compare extensionally, are equal in the
 input where their encodings are. -/
@@ -667,7 +692,8 @@ theorem ext_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | mk hK ht ha _ h ih =>
     intro a a' b b' h1 h2
     exact parts_sameExt hB.eqs hB.ext hK (fun ks k hF' _ _ _ _ =>
-      fn_sameExt hB hSo hF (ht ks k hF') (ha ks k hF') (ih ks k hF')) _ h (Nat.lt_succ_self _) h1 h2
+      fn_sameExt hB hSo hF (ht ks k hF') (ha ks k hF') (ih ks k hF'))
+      (fun _ _ _ _ _ _ _ _ => .inr hB.noEqs) _ h (Nat.lt_succ_self _) h1 h2
 end
 
 end Inox.Encoded

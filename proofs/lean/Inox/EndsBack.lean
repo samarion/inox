@@ -52,7 +52,8 @@ def invRes : Result Value → Value → Result Value
   | .OutOfFuel, _ => .OutOfFuel
 
 theorem construct_eq {A : Asm} {O : Oracle} {Q : Program} {I : Id → Option Id} {c s : Id}
-    {fs : List (Id × Kind)} (h : CtorIn I c s fs Q) (fuel : Int) (env : Env) (tps : List Ty)
+    {fs : List (Id × Kind)} {Fq : Id → Option Id} (h : CtorIn I c s fs Q Fq)
+    (fuel : Int) (env : Env) (tps : List Ty)
     (vs : List Value) :
     fconstructA A noGraph O Q fuel env c tps vs =
       match I s with
@@ -471,7 +472,8 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
     (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {n : Nat}
     (hlt : ∀ m < n, SB O Ps P N R E T0 S A A' m) {Te : Nat → Ty → Prop} {u : Bool} {c s : Id}
-    {fs : List (Id × Kind)} (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P)
+    {fs : List (Id × Kind)} {Fq Fq' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps Fq)
+    (hc' : CtorIn S.invs c s fs P Fq')
     {tps : List Ty} {k : Kind} (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k)
     (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}

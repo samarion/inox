@@ -416,6 +416,28 @@ section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
+/-- The values of a sort with an equality that relate are compared by an equivalence. -/
+theorem QuotEqs.keyEq (hO : O.Sound) {D : Kind → Value → Value → Prop} (hq : QuotEqs O Ps P S D)
+    {s : Id} (hs : S.eqs s ≠ none) : KeyEq O Ps (Dom (D (.adt s))) (veq O Ps) := by
+  have mono : ∀ a b n m, n ≤ m → Inox.Bridge.Le (O.value_eq Ps n a b) (O.value_eq Ps m a b) :=
+    fun a b _ _ h => Inox.Bridge.value_eq_mono_all hO h a b
+  have ends : ∀ a b, Dom (D (.adt s)) a → Dom (D (.adt s)) b →
+      Ends (fun fuel => O.value_eq Ps fuel a b) (veq O Ps a b) := fun a b ⟨a', ha⟩ ⟨b', hb⟩ =>
+    let ⟨_, hr⟩ := hq.total s hs a a' b b' ha hb
+    let e := Ends.of_mono (mono a b) hr
+    e.result (veq_of_ends e).symm
+  have ev : ∀ a b, Dom (D (.adt s)) a → Dom (D (.adt s)) b → veq O Ps a b = true →
+      Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) true := fun a b ha hb h =>
+    (h ▸ ends a b ha hb).ev
+  exact {
+    eq := ends
+    refl := fun a ⟨a', ha⟩ => veq_of_ends (Ends.of_mono (mono a a) (hq.refl s hs a a' ha))
+    symm := fun a b ⟨a', ha⟩ ⟨b', hb⟩ h => veq_of_ends (Ends.of_mono (mono b a)
+      (hq.symm s hs a a' b b' ha hb (ev a b ⟨_, ha⟩ ⟨_, hb⟩ h)))
+    trans := fun a b c ⟨a', ha⟩ ⟨b', hb⟩ ⟨c', hc⟩ h h' => veq_of_ends (Ends.of_mono (mono a c)
+      (hq.trans s hs a a' b b' c c' ha hb hc (ev a b ⟨_, ha⟩ ⟨_, hb⟩ h)
+        (ev b c ⟨_, hb⟩ ⟨_, hc⟩ h'))) }
+
 theorem Each.left {R : α → α → Prop} {xs xs' : List α} (h : Each R xs xs') :
     ∀ x ∈ xs, ∃ x' ∈ xs', R x x' := by
   induction h with
@@ -437,7 +459,8 @@ theorem prim_value_eq (hO : O.Sound) {c : Inox.Prim.PrimC} {a b : Value} (ha : c
 open Classical in
 /-- `rel_keyEq`, for values of a size below `n`. -/
 theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S))
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
     ∀ (n : Nat) (k : Kind), foKind A k = true → elemsFo S.foElem k = true →
       KeyEq O Ps (fun v => (∃ v', Rel O P N R E T0 S k v v') ∧ sizeOf v < n) (veq O Ps) := by
@@ -666,16 +689,19 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O
         obtain ⟨u, us, rfl, hu, hus⟩ := inv c hc
         exact ⟨hE.trans _ _ _ hv hw hu h.1 h'.1, hE'.trans _ _ _ hvs hws hus h.2 h'.2⟩
   | adt s =>
+    by_cases hs : S.eqs s ≠ none
+    · exact (hq.keyEq hO hs).sub fun v h => h.1
+    simp only [ne_eq, Decidable.not_not] at hs
     refine ctors (n := n) (C := fun c => match S.ctors c with
       | some (s', fs) => if s' = s then some (fs.map Prod.snd) else none
       | none => none) (fun c ks h => ?_) fun v ⟨⟨_, h⟩, hn⟩ => ?_
     · split at h
       · next s' fs hc =>
         split at h
-        · next hs =>
-          subst hs
+        · next hs' =>
+          subst hs'
           cases h
-          exact ⟨sort_equality_ctor (cS _ _ _ hc), ih _ (by
+          exact ⟨(sort_equality_ctorQ (cS _ _ _ hc)).trans hs, ih _ (by
             simpa only [foKind] using (hA.1 _ _ _ hc (by simpa only [foKind] using hk)).1) (by
             simpa only [elemsFo] using (hA.1 _ _ _ hc (by simpa only [foKind] using hk)).2)⟩
         · cases h
@@ -714,12 +740,13 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O
 open Classical in
 /-- `rel_keyEq_size`, with any fuel, where the elements are compared with any fuel. -/
 theorem rel_keyAll_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (hT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i))
+    (hT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)) (h0 : ∀ s, S.eqs s = none)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
     ∀ (n : Nat) (k : Kind), foKind A k = true → elemsFo S.foElem k = true →
       KeyAll O Ps (fun v => (∃ v', Rel O P N R E T0 S k v v') ∧ sizeOf v < n) (veq O Ps) := by
-  have keq := rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR cS pS hA
+  have keq := rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR (.ofNone h0)
+    (fun c s fs h => (cS c s fs h).ofNoEq (h0 s)) pS hA
   -- values of constructors, whose fields are of a kind given by the constructor
   have ctors : ∀ {n : Nat} {C : Id → Option (List Kind)} {J : Value → Prop},
       (∀ c ks, C c = some ks → sort_equality Ps c = none ∧ KeyAll O Ps (fun v =>
@@ -878,11 +905,12 @@ theorem rel_keyAll_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq 
 /-- The equality of the program of the input is an equivalence on the values of a kind without
 functions that relate, given that of the elements and of the values of type parameters. -/
 theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (hq : QuotEqs O Ps P S (Rel O P N R E T0 S))
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A)
     {k : Kind} (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) :
     KeyEq O Ps (Dom (Rel O P N R E T0 S k)) (veq O Ps) := by
-  have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR cS pS hA n k hk hF
+  have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR hq cS pS hA n k hk hF
   exact {
     eq := fun a b ha hb => (h (max (sizeOf a) (sizeOf b) + 1)).eq a b ⟨ha, by omega⟩
       ⟨hb, by omega⟩
@@ -894,12 +922,12 @@ theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (
 
 /-- `rel_keyEq`, with any fuel, where the elements are compared with any fuel. -/
 theorem rel_keyAll (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i))
-    (hT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i))
+    (hT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)) (h0 : ∀ s, S.eqs s = none)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A)
     {k : Kind} (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) :
     KeyAll O Ps (Dom (Rel O P N R E T0 S k)) (veq O Ps) := fun fuel a b ha hb =>
-  rel_keyAll_size (P := P) (N := N) (T0 := T0) hO hR hT cS pS hA (max (sizeOf a) (sizeOf b) + 1) k hk hF
+  rel_keyAll_size (P := P) (N := N) (T0 := T0) hO hR hT h0 cS pS hA (max (sizeOf a) (sizeOf b) + 1) k hk hF
     fuel a b ⟨ha, by omega⟩ ⟨hb, by omega⟩
 
 end

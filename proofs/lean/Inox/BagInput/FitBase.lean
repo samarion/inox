@@ -394,7 +394,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (fun c s fs h => hbc _ (lookup_mem h))
     (fun c s fs h => hbp _ (lookup_mem h)) (rangesCheck_sound (S := C.sig.noPreds) hF)
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
+    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC (fun _ => rfl)
     cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C

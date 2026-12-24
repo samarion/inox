@@ -28,7 +28,7 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {eq b1 b2 : Id} {fuel : Int}
 
-theorem EqBase.value_eq_f (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
+theorem EqBase.value_eq_f (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind}
     {Q : Value → Value → Prop} (hQ : ∀ v v', Q v v' → Rel O P N R E T0 S k v v') :
     EqUp O Ps P False fuel Q :=
   fun a a' b b' r ha hb he => (hB.value_eq (T0 := T0) a a' b b' r (hQ _ _ ha) (hQ _ _ hb) he).weaken
@@ -36,7 +36,7 @@ theorem EqBase.value_eq_f (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
 
 /-- Where the equality of values that relate is stuck in the input, it is stuck in the encoded
 program, with enough fuel. -/
-theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
+theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) :
     ∀ (n : Nat) {k : Kind}, StUp O Ps P False fuel
       fun v v' => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
   have same : ∀ {a' b' : Value}, (∀ f, O.value_eq P f a' b' = .Stuck) →
@@ -151,7 +151,18 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
         rw [hB.sound.values_eq (P := P)]
         simp only [e]
       · cases he
-  | @adt c s fs tps tps' vs vs' h hr _ =>
+  | @adt c s fs tps tps' vs vs' h hr htps =>
+    by_cases hq : S.eqs s ≠ none
+    · -- the comparison of values of a sort with an equality has a result from some fuel on
+      obtain ⟨r, N0, hN0⟩ := hB.quot.total s hq _ _ _ _ (.adt h hr htps) hb
+      have m : Inox.Bridge.Le (O.value_eq Ps fuel (.ADTV c tps vs) b)
+          (O.value_eq Ps (max fuel N0) (.ADTV c tps vs) b) :=
+        Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel N0) _ _
+      rcases m with e | e
+      · rw [he] at e; cases e
+      · have e2 : O.value_eq Ps (max fuel N0) (.ADTV c tps vs) b = .Ok r := hN0 _ (Int.le_max_right fuel N0)
+        rw [he, e2] at e; cases e
+    simp only [ne_eq, Decidable.not_not] at hq
     simp only [Value.ADTV.sizeOf_spec] at ha
     have := size_pos tps
     cases hb with
@@ -159,7 +170,7 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
       simp only [Value.ADTV.sizeOf_spec] at hbn
       have := size_pos tps2
       rw [hB.sound.value_eq] at he
-      simp only [sort_equality_ctor (hB.ctorS _ _ _ h)] at he
+      simp only [(sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans hq] at he
       by_cases hcd : c = d
       · subst hcd
         have hfs := h.symm.trans h2
@@ -174,7 +185,7 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
         show O.value_eq P f _ _ = _
         rw [hB.sound.value_eq] at e
         rw [hB.sound.value_eq (P := P)]
-        simp only [sort_equality_ctor (hB.ctor _ _ _ h), dite_true]
+        simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans hq, dite_true]
         exact e
       · simp only [hcd, dite_false] at he
         cases he
@@ -207,7 +218,7 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
         cases he
 
 /-- `rel_value_eq_stuck_size`, for values of any size. -/
-theorem rel_value_eq_stuck (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind} :
+theorem rel_value_eq_stuck (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind} :
     StUp O Ps P False fuel (Rel O P N R E T0 S k) :=
   fun a a' b b' ha hb he => rel_value_eq_stuck_size hB (max (sizeOf a) (sizeOf b) + 1)
     a a' b b' ⟨ha, by omega⟩ ⟨hb, by omega⟩ he

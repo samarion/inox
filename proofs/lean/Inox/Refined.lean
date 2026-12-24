@@ -194,6 +194,7 @@ theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
         exact propext (exists_congr fun v' => (rel_under_iff (S := S) hA hk).symm)
       rw [e]
       exact h
+    quot := .ofNone hB.noEqs
     refined := hr }
 
 /-- The predicate `p` on `x`, a value of the kind `k` without functions, and what the encoder makes of
@@ -272,6 +273,7 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
         exact propext (exists_congr fun v' => (iff hk).symm)
       rw [e]
       exact h
+    quot := .ofNone hB.noEqs
     typed := fun _ h => by cases h
     inhab := fun _ h => by cases h
     quantFo := fun _ h => by cases h
