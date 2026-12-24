@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.BodyVal
 public import Inox.Joined.MemberLaws
 public import Inox.Rules.RefFacts
@@ -37,7 +38,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
-open Inox.Rules (FnDef DefOk guardOf guardOf_sound defCondsOf called_of_defCondsOf at_params)
+open Inox.Rules (FnDef DefOk guardOf guardOf_sound defCondsOf called_of_defCondsOf at_params RespOk)
 
 /-- The conditions under which the value of the term may not be a part of that of `x`: a field of a
 datatype value or a component of a tuple that it holds, at any depth. -/
@@ -124,7 +125,7 @@ def neverB (C : List SmtTerm) (g : SmtTerm) : Bool :=
 
 /-- The function `e`, one of those of `es`, has a value at all arguments, by
 recursion on that of index `k`, where the functions `T` do. -/
-def structAt (D : List Data) (S : List Sig) (es : List FnDef) (T : List Id) (e : FnDef)
+def structAt (D : List Data) (S : List Sig) (es : List FnDef) (Rs T : List Id) (e : FnDef)
     (k : Nat) : Bool :=
   let s := e.sig
   let xs := paramConsts D s
@@ -132,19 +133,19 @@ def structAt (D : List Data) (S : List Sig) (es : List FnDef) (T : List Id) (e :
     (appTerms (tr D S (resultFirst s y) p)).map
       (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params e.body :: xs)))).eraseDups
   let J := recIter D S T s k C 3
-  let G := defCondsOf D S J e xs
+  let G := defCondsOf D S J Rs e xs
   !e.answered && paramsB (ptys D s.params) xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
     let F := J.flatMap (callFacts D S es true)
-    G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).eraseDups)))
+    G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).uniqT)))
 
 /-- The functions among those of `es` that `structAt` accepts, after `T`, `n` times
 over. -/
-def structFns (D : List Data) (S : List Sig) (es : List FnDef) : Nat → List Id → List Id
+def structFns (D : List Data) (S : List Sig) (es : List FnDef) (Rs : List Id) : Nat → List Id → List Id
   | 0, T => T
   | n + 1, T =>
     let N := es.filter fun e => !T.contains e.sig.name &&
-      (List.range (e.sig.params.length + 1)).any (structAt D S es T e)
-    if N.isEmpty then T else structFns D S es n (T ++ N.map fun e => e.sig.name)
+      (List.range (e.sig.params.length + 1)).any (structAt D S es Rs T e)
+    if N.isEmpty then T else structFns D S es Rs n (T ++ N.map fun e => e.sig.name)
 
 /-- The calls among `C` of the functions `T`, each with a guard where its arguments have values, as
 `V` tells. -/
@@ -547,9 +548,10 @@ theorem memClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {F 
 /-- A function that `structAt` accepts is total. -/
 theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e) {T : List Id}
+    {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e)
+    {Rs : List Id} (hR : RespOk G O P D S Rs) {T : List Id}
     (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {e : FnDef} (he : DefOk G O P D S e)
-    {k : Nat} (h : structAt D S es T e k = true) : TotalSig G O P D e.sig := by
+    {k : Nat} (h : structAt D S es Rs T e k = true) : TotalSig G O P D e.sig := by
   have hes : e.sig ∈ S := he.1
   simp only [structAt, Bool.and_eq_true, Bool.not_eq_true'] at h
   obtain ⟨⟨⟨hna, hpar⟩, -⟩, hnev⟩ := h
@@ -594,7 +596,7 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
         (appTerms (tr D S (resultFirst e.sig y) p)).map (substSmt (bindParams
           (ptys D (resultFirst e.sig y))
             (tr D S e.sig.params e.body :: paramConsts D e.sig)))).eraseDups 3
-    rcases called_of_defCondsOf hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' he hna hpar hvs hxs with
+    rcases called_of_defCondsOf hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' hR he hna hpar hvs hxs with
       ⟨g, hg, h⟩ | ⟨s', hs', us, vs', hc, hus, hvs', hr⟩
     · refine absurd h ?_
       rcases Bool.or_eq_true _ _ ▸ hnev with hnev | hnev
@@ -616,14 +618,15 @@ theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoDat
 /-- The functions of `structFns` are total. -/
 theorem structFns_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e) : ∀ (n : Nat) {T : List Id},
-      (∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) → ∀ s ∈ S, s.name ∈ structFns D S es n T → TotalSig G O P D s
+    {es : List FnDef} (hE : ∀ e ∈ es, DefOk G O P D S e)
+    {Rs : List Id} (hR : RespOk G O P D S Rs) : ∀ (n : Nat) {T : List Id},
+      (∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) → ∀ s ∈ S, s.name ∈ structFns D S es Rs n T → TotalSig G O P D s
   | 0, _, hT => hT
   | n + 1, T, hT => by
     simp only [structFns]
     split
     · exact hT
-    refine structFns_ok hO hty hF hS hP hw hC hE n fun s hs hn => ?_
+    refine structFns_ok hO hty hF hS hP hw hC hE hR n fun s hs hn => ?_
     rcases List.mem_append.mp hn with hn | hn
     · exact hT s hs hn
     obtain ⟨e, he, hne⟩ := List.mem_map.mp hn
@@ -631,7 +634,7 @@ theorem structFns_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D
     simp only [Bool.and_eq_true] at hc
     obtain ⟨k, -, hk⟩ := List.any_eq_true.mp hc.2
     obtain rfl := sig_eq_of_name hS.nodup (hE e he).1 hs hne
-    exact tot_of_structAt hO hty hF hS hP hw hC hE hT (hE e he) hk
+    exact tot_of_structAt hO hty hF hS hP hw hC hE hR hT (hE e he) hk
 
 /-- The calls of `structCalls` have values where their guards hold. -/
 theorem inv_structCalls {T : List Id} (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {M : SmtModel}

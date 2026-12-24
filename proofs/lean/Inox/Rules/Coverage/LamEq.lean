@@ -53,7 +53,8 @@ theorem clausesIT_of_premises {r : TermSteps} {Rf : List Inox.Bridge.Refinement}
     (hb : __smtx_typeof (__eo_to_smt b) = .Bool) (hφ : __smtx_typeof (__eo_to_smt φ) = .Bool) :
     Inox.Rules.clausesIT r Rf typed X (mkImp b φ) = true := by
   have hu := unitFact_imp (mem_clausesOfIT_X hX) (UKnown.foldr_and hgs) hb hφ
-  simp only [Inox.Rules.clausesIT, eo_to_smt_mkImp, hu, Bool.true_or, Bool.or_true]
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hu, Bool.true_or, Bool.or_true]
 
 /-- `clausesIT` covers `(=> b φ)` given the clause `φ` of `X`. -/
 theorem clausesIT_of_conclusion {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
@@ -62,6 +63,7 @@ theorem clausesIT_of_conclusion {r : TermSteps} {Rf : List Inox.Bridge.Refinemen
     Inox.Rules.clausesIT r Rf typed X (mkImp b φ) = true := by
   have hu := unitFact_of_derives (C := Inox.Rules.clausesOfIT r Rf typed X) hb hφ
     (.clause (mem_clausesOfIT_X hX)) (.base (by simp))
-  simp only [Inox.Rules.clausesIT, eo_to_smt_mkImp, hu, Bool.true_or, Bool.or_true]
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hu, Bool.true_or, Bool.or_true]
 
 end Inox.Rules.Coverage

@@ -67,10 +67,12 @@ end
 end
 
 mutual
-/-- The values of the type hold a function value each. -/
+/-- The values of the type hold a function value each: a map holds its default value. The semantics
+doesn't compare such values as elements of a set. -/
 def fnEl : Ty → Bool
   | .FunctionType _ _ => true
   | .TupleType Ts => fnEls Ts
+  | .MapType _ V => fnEl V
   | _ => false
 /-- `fnEl` of one of the types. -/
 def fnEls : List Ty → Bool

@@ -82,9 +82,9 @@ def argsInv (D : List Data) : List SmtTerm → List Ty → Bool
 
 /-- The calls among the terms `C` of the functions `no` of `S`, which the graph doesn't answer, each with a
 guard where the calls of the body in `P` have values, given that those of `J` have some where their guards
-hold, and that those that `V` finds in the body do. -/
-def progCalls (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool)
-    (V : List SmtTerm → List (SmtTerm × SmtTerm)) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
+hold, that the functions `Rs` have values at all values of the same SMT values (`RespOk`), and that those that `V` finds in the body do. -/
+def progCalls (D : List Data) (S : List Sig) (P : Program) (Rs : List Id)
+    (no : Id → Bool) (V : List SmtTerm → List (SmtTerm × SmtTerm)) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
   if dataCheck D then C.filterMap fun c => match progDef D S P no c with
     | some (s, b) =>
@@ -92,7 +92,7 @@ def progCalls (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool)
       if decide (spine (smtHead c) us = c) && paramsB (ptys D s.params) us &&
           argsInv D us (s.params.map Prod.snd) && (infer D S s.params b).isSome then
         let w := substSmt (bindParams (ptys D s.params) us)
-        let G := valC D S (J ++ V (distinctTerms (quotSubterms (atBody D S s b us)))) s.params w b
+        let G := valC D S (J ++ V (distinctTerms (quotSubterms (atBody D S s b us)))) Rs s.params w b
         if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
@@ -106,13 +106,13 @@ def progCands (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool) : 
       | none => []).eraseDups
 
 /-- The calls of `progCalls` among `C`, `n` times over. -/
-def progIter (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool)
-    (V : List SmtTerm → List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
+def progIter (D : List Data) (S : List Sig) (P : Program) (Rs : List Id)
+    (no : Id → Bool) (V : List SmtTerm → List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, _ => []
   | n + 1, J =>
-    let B := (progCalls D S P no V J C).filter fun q => !J.contains q
-    if B.isEmpty then [] else B ++ progIter D S P no V C n (J ++ B)
+    let B := (progCalls D S P Rs no V J C).filter fun q => !J.contains q
+    if B.isEmpty then [] else B ++ progIter D S P Rs no V C n (J ++ B)
 
 section Sound
 variable [FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -136,17 +136,18 @@ theorem argsInv_ok (hty : LogosTyping) (hD : DataOk D) {M : SmtModel} (hw : mode
 parameters, unless one of the conditions of its body holds. -/
 theorem called_of_body (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
+    {Rs : List Id} (hR : RespOk G O P D S Rs)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {s : Sig} (hs : s ∈ S) (hp : s.prop = false)
     {b : Expr} (hb : HasBody G P s b) {T : Ty} (hbT : HasTy D S s.params b T) {us : List SmtTerm}
     (hpar : paramsB (ptys D s.params) us = true) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd))
     (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
-    Hit M (valC D S J s.params (substSmt (bindParams (ptys D s.params) us)) b) ∨
+    Hit M (valC D S J Rs s.params (substSmt (bindParams (ptys D s.params) us)) b) ∨
       Called G O P D S M (spine (.UConst (nm s.name) (s.toDef D).ty) us) := by
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := s.params.map Prod.fst) (vs := vs)
     (by simpa using hvs.length_eq.symm)
   obtain ⟨N, hA⟩ := at_params (G := G) (O := O) (P := P) hty hS hw hC (hS.fresh _ hs) hpar hvs hus hbs
-  rcases valC_ok hO hty hS hP hw hJ hbT hA with h | ⟨n, v, hv⟩
+  rcases valC_ok hO hty hS hP hw hJ hR hbT hA with h | ⟨n, v, hv⟩
   · exact .inl h
   refine .inr ⟨s, hs, us, vs, rfl, hus, hvs, max n 0 + 1, v, .inl ⟨hp, ?_⟩⟩
   rw [fcall_body hb (by omega), hbs]
@@ -154,10 +155,11 @@ theorem called_of_body (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
 
 /-- The calls of `progCalls` have values where their guards hold. -/
 theorem inv_progCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M) {no : Id → Bool}
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
+    {Rs : List Id} (hR : RespOk G O P D S Rs) {no : Id → Bool}
     (hno : ∀ g, no g = true → G g = none) {V : List SmtTerm → List (SmtTerm × SmtTerm)}
     (hV : ∀ C, Inv G O P D S M (V C)) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (C : List SmtTerm) : Inv G O P D S M (progCalls D S P no V J C) := by
+    (C : List SmtTerm) : Inv G O P D S M (progCalls D S P Rs no V J C) := by
   rintro ⟨g, c⟩ hq hg
   unfold progCalls at hq
   split at hq
@@ -193,26 +195,27 @@ theorem inv_progCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   obtain ⟨vs, hus, hvs⟩ := argsInv_ok hty hS.data hw hat (hS.params _ hsS)
   have hJ' := inv_append hJ (hV (distinctTerms (quotSubterms (atBody D S s b (smtArgs c)))))
   obtain ⟨k, hi⟩ := Option.isSome_iff_exists.mp hi
-  rcases called_of_body hO hty hS hP hw hC hJ' hsS hp (progBody_spec hb (hno _ hn))
+  rcases called_of_body hO hty hS hP hw hC hR hJ' hsS hp (progBody_spec hb (hno _ hn))
     (infer_sound hS.data (foData_of_check hD) S _ _ _ hi) hpar hvs hus with ⟨x, hx, h⟩ | h
   · exact absurd h (guardOf_sound hg x hx)
   · rwa [← hh, hsp] at h
 
 theorem inv_progIter (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M) {no : Id → Bool}
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
+    {Rs : List Id} (hR : RespOk G O P D S Rs) {no : Id → Bool}
     (hno : ∀ g, no g = true → G g = none) {V : List SmtTerm → List (SmtTerm × SmtTerm)}
     (hV : ∀ C, Inv G O P D S M (V C)) (C : List SmtTerm) :
     ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)}, Inv G O P D S M J →
-      Inv G O P D S M (progIter D S P no V C n J)
+      Inv G O P D S M (progIter D S P Rs no V C n J)
   | 0, _, _ => fun _ h => by cases h
   | n + 1, J, hJ => by
     unfold progIter
     simp only
     split
     · exact fun _ h => by cases h
-    · have hB : Inv G O P D S M ((progCalls D S P no V J C).filter fun q => !J.contains q) :=
-        fun q hq => inv_progCalls hO hty hS hP hw hC hno hV hJ C q (List.mem_of_mem_filter hq)
-      exact inv_append hB (inv_progIter hO hty hS hP hw hC hno hV C n (inv_append hJ hB))
+    · have hB : Inv G O P D S M ((progCalls D S P Rs no V J C).filter fun q => !J.contains q) :=
+        fun q hq => inv_progCalls hO hty hS hP hw hC hR hno hV hJ C q (List.mem_of_mem_filter hq)
+      exact inv_append hB (inv_progIter hO hty hS hP hw hC hR hno hV C n (inv_append hJ hB))
 
 end Sound
 

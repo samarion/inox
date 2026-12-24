@@ -266,19 +266,99 @@ def withFlips (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
 
 /-- `t` under the literals `K`, whose table is `m`, with the definitions `σ` in place, up to `n`
 times over. -/
-def redDefs (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitMap)
+def redDefs (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO)
     (K : List (SmtTerm × Bool)) : Nat → SmtTerm → SmtTerm
   | 0, t => t
-  | n + 1, t => if noBinder t then redDefs σ m K n (redM m K (substSmt σ t)) else t
+  | n + 1, t => if noBinder t then redDefs σ m K n (redO m K (substSmt σ t)) else t
 
-/-- The values that `V` gives the nodes of `T` can't all hold: one of the atoms has the other value
-once the constants have in their place what the equalities make them, and the conditionals the branch
-that their conditions choose. -/
-def leafClash (T : Refute.Nodes) (V : Refute.Vals) : Bool :=
+/-- What `t` is after up to `n` steps in the table `R`, which gives terms others that have their
+values. -/
+def rootIn (R : @Std.HashMap SmtTerm SmtTerm smtBEq _) : Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, t => match R[t]? with
+    | some u => rootIn R n u
+    | none => t
+
+/-- Whether `t` is a literal. -/
+def isValue : SmtTerm → Bool
+  | .Numeral _ | .Boolean _ | .Rational _ | .String _ | .Binary _ _ => true
+  | _ => false
+
+/-- The terms of a table that gives each term but one of those that equalities make the same another
+of them. -/
+abbrev RootTab := @Std.HashMap SmtTerm SmtTerm smtBEq _
+
+/-- What the literal `p` adds to the table `R`, if it is an equality that is true and whose sides are
+of a sort that has values and is not that of regular languages: the root of one side, and that of the
+other. A literal is what the others lead to, and two literals are not joined: their equality is the
+one that `eqClash` refutes. -/
+def rootStep (R : RootTab) : SmtTerm × Bool → Option (SmtTerm × SmtTerm)
+  | (.eq x y, true) =>
+    let a := rootIn R 64 x
+    let b := rootIn R 64 y
+    if smtBEq.beq a b || decide (__smtx_typeof x = .None) || decide (__smtx_typeof x = .RegLan) then none
+    else match isValue a, isValue b with
+      | true, true => none
+      | true, false => some (b, a)
+      | false, _ => some (a, b)
+  | _ => none
+
+/-- The table `q.1` with the equalities of the literals `K`, and `q.2` with the terms that these give
+another. -/
+def addRoots (K : List (SmtTerm × Bool)) (q : RootTab × List SmtTerm) : RootTab × List SmtTerm :=
+  K.foldl (fun q p => match rootStep q.1 p with
+    | some (a, b) => (q.1.insert a b, a :: q.2)
+    | none => q) q
+
+/-- The equalities of the table `R` make the equality `p` have the other value, by symmetry and
+transitivity. -/
+def eqClash (R : RootTab) : SmtTerm × Bool → Bool
+  | (.eq x y, b) => decide (red [] (.eq (rootIn R 64 x) (rootIn R 64 y)) = .Boolean !b)
+  | _ => false
+
+/-- Literals, by terms. -/
+abbrev LitsOf := @Std.HashMap SmtTerm (List (SmtTerm × Bool)) smtBEq _
+
+/-- The equalities among `K`, by what their sides are in the table `R`. -/
+def eqsByRoot (R : RootTab) (K : List (SmtTerm × Bool)) : LitsOf :=
+  K.foldl (fun I p => match p.1 with
+    | .eq x y =>
+      let a := rootIn R 64 x
+      let b := rootIn R 64 y
+      let I := I.insert a (p :: (I[a]?).getD [])
+      I.insert b (p :: (I[b]?).getD [])
+    | _ => I) ∅
+
+/-- What `leafClash` reads of the values `V` before the splits, which those after them extend: the
+literals of the nodes, their table, the definitions and the equalities that they give, and whether
+the latter contradict one another. -/
+structure LeafBase where
+  V : Refute.Vals
+  K : List (SmtTerm × Bool)
+  m : LitMap
+  σ : List (SmtEval.native_String × SmtType × SmtTerm)
+  R : RootTab
+  eqs : LitsOf
+  clash : Bool
+
+/-- `LeafBase` of the values `V` of the nodes of `T`. -/
+def leafBase (T : Refute.Nodes) (V : Refute.Vals) : LeafBase :=
   let K := withFlips (Refute.litsFrom T #[] V)
-  let σ := eqBinds K
-  let m := litMap K
-  !σ.isEmpty && (Refute.atomLits T V).any fun p => decide (redDefs σ m K 4 p.1 = .Boolean !p.2)
+  let R := (addRoots K (∅, [])).1
+  { V, K, m := litMap K, σ := eqBinds K, R, eqs := eqsByRoot R K, clash := K.any (eqClash R) }
+
+/-- The values that `V` gives the nodes of `T` can't all hold, where `B` is of values that hold with
+them: the equalities contradict one another (`eqClash`), or one of the atoms has the other value once
+the constants have in their place what the equalities make them, and the conditionals the branch
+that their conditions choose. Only the literals that `B` doesn't have are read again, and the
+equalities of the terms that these make the same as others. -/
+def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) : Bool :=
+  let K := withFlips (Refute.litsFrom T B.V V)
+  let q := addRoots K (B.R, [])
+  B.clash || K.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
+    (let σ := eqBinds K ++ B.σ
+     !σ.isEmpty && (let m := (LitO.over B.m).ins K
+      (Refute.atomLits T V).any fun p => decide (redDefs σ m (K ++ B.K) 4 p.1 = .Boolean !p.2)))
 
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
 defining equations `eqs`: assuming it false gives a node of the table both values, under each
@@ -286,7 +366,7 @@ value of the atoms that a search splits on, or it gives the nodes values from wh
 accepts `φ`, or that can't hold under any value of the conditions of conditionals (`leafClash`). `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
 def refutedBy (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
     (mb : LitMap) (φ : SmtTerm) : Bool :=
-  rc.entails (leafD eqs rc Kb mb φ) leafClash φ
+  rc.entails (leafD eqs rc Kb mb φ) leafBase leafClash φ
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values: no model of the clauses without binders and of `K`
@@ -478,31 +558,153 @@ theorem eqBinds_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
   · cases h
 
 theorem eval_redDefs (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {m : LitO} (hm : m.Of K)
     {σ : List (SmtEval.native_String × SmtType × SmtTerm)}
     (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
     ∀ (n : Nat) (t : SmtTerm),
-      __smtx_model_eval M (redDefs σ (litMap K) K n t) = __smtx_model_eval M t
+      __smtx_model_eval M (redDefs σ m K n t) = __smtx_model_eval M t
   | 0, _ => rfl
   | n + 1, t => by
     unfold redDefs
     split
     · next hnb =>
-      rw [eval_redDefs hty hwf hK hσ n, redM_eq, eval_red hty hwf hK,
+      rw [eval_redDefs hty hwf hK hm hσ n, redO_eq hm, eval_red hty hwf hK,
         eval_subst (fun e he => (hσ e he).1) M _ hnb, setConsts_self]
       intro e he
       obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
       exact (hσ e' he').2
     · rfl
 
-/-- No model has the values that `leafClash` accepts. -/
+/-- A table that gives terms others that have their values in `M`. -/
+def RootsSound (M : SmtModel) (R : RootTab) : Prop :=
+  ∀ t u, R[t]? = some u → __smtx_model_eval M t = __smtx_model_eval M u
+
+theorem rootIn_eval {M : SmtModel} {R : @Std.HashMap SmtTerm SmtTerm smtBEq _}
+    (hR : RootsSound M R) : ∀ (n : Nat) (t : SmtTerm),
+      __smtx_model_eval M (rootIn R n t) = __smtx_model_eval M t
+  | 0, _ => rfl
+  | n + 1, t => by
+    unfold rootIn
+    split
+    · next u h => rw [rootIn_eval hR n u, hR t u h]
+    · rfl
+
+theorem RootsSound.insert {M : SmtModel} {R : @Std.HashMap SmtTerm SmtTerm smtBEq _}
+    (hR : RootsSound M R) {a b : SmtTerm} (h : __smtx_model_eval M a = __smtx_model_eval M b) :
+    RootsSound M (R.insert a b) := by
+  intro t u ht
+  rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _
+    (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+    (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)] at ht
+  split at ht
+  · next hc =>
+    cases ht
+    rw [← (smtBEq_iff _ _).mp hc, h]
+  · exact hR t u ht
+
+theorem rootStep_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {R : RootTab}
+    (hR : RootsSound M R) {p : SmtTerm × Bool} (hp : __smtx_model_eval M p.1 = SmtValue.Boolean p.2)
+    {a b : SmtTerm} (h : rootStep R p = some (a, b)) :
+    __smtx_model_eval M a = __smtx_model_eval M b := by
+  unfold rootStep at h
+  split at h
+  · next x y =>
+    dsimp only at h
+    split at h
+    · cases h
+    · next hc =>
+      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
+      have he : __smtx_model_eval M (rootIn R 64 x) = __smtx_model_eval M (rootIn R 64 y) := by
+        rw [rootIn_eval hR, rootIn_eval hR]
+        exact eval_of_eq_true hty hwf hp hc.1.2 hc.2
+      split at h <;> cases h
+      · exact he.symm
+      · exact he
+  · cases h
+
+theorem addRoots_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) :
+    ∀ (K : List (SmtTerm × Bool)) (q : RootTab × List SmtTerm), KSound M K → RootsSound M q.1 →
+      RootsSound M (addRoots K q).1
+  | [], _, _, h => h
+  | p :: K, q, hK, h => by
+    unfold addRoots
+    rw [List.foldl_cons]
+    refine addRoots_sound hty hwf K _ (fun q hq => hK q (List.mem_cons_of_mem _ hq)) ?_
+    split
+    · next hs => exact h.insert (rootStep_sound hty hwf h (hK p (List.mem_cons_self ..)) hs)
+    · exact h
+
+theorem eqClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {R : RootTab}
+    (hR : RootsSound M R) {p : SmtTerm × Bool} (hp : __smtx_model_eval M p.1 = SmtValue.Boolean p.2)
+    (he : eqClash R p = true) : False := by
+  unfold eqClash at he
+  split at he
+  · next x y b =>
+    have h1 := eval_red hty hwf (K := []) (fun _ h => nomatch h) (.eq (rootIn R 64 x) (rootIn R 64 y))
+    rw [of_decide_eq_true he] at h1
+    simp only [__smtx_model_eval, rootIn_eval hR] at h1 hp
+    rw [hp] at h1
+    simp at h1
+  · cases he
+
+/-- The literals of a table have their values in `M`. -/
+def LitsSound (M : SmtModel) (I : LitsOf) : Prop := ∀ t : SmtTerm, KSound M ((I[t]?).getD [])
+
+theorem LitsSound.insert {M : SmtModel} {I : LitsOf} (hI : LitsSound M I) {p : SmtTerm × Bool}
+    (hp : __smtx_model_eval M p.1 = SmtValue.Boolean p.2) (a : SmtTerm) :
+    LitsSound M (I.insert a (p :: (I[a]?).getD [])) := by
+  intro t
+  rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _
+    (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+    (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
+  split
+  · intro q hq
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact hp
+    · exact hI a q hq
+  · exact hI t
+
+theorem eqsByRoot_sound {M : SmtModel} (R : RootTab) {K : List (SmtTerm × Bool)} (hK : KSound M K) :
+    LitsSound M (eqsByRoot R K) := by
+  suffices key : ∀ (L : List (SmtTerm × Bool)) (I : LitsOf), KSound M L → LitsSound M I →
+      LitsSound M (L.foldl (fun I p => match p.1 with
+        | .eq x y =>
+          let a := rootIn R 64 x
+          let b := rootIn R 64 y
+          let I := I.insert a (p :: (I[a]?).getD [])
+          I.insert b (p :: (I[b]?).getD [])
+        | _ => I) I) from
+    key K _ hK (fun t q hq => by simp at hq)
+  intro L
+  induction L with
+  | nil => exact fun _ _ hI => hI
+  | cons p L ih =>
+    intro I hL hI
+    rw [List.foldl_cons]
+    refine ih _ (fun q hq => hL q (List.mem_cons_of_mem _ hq)) ?_
+    have hp := hL p (List.mem_cons_self ..)
+    split
+    · exact (hI.insert hp _).insert hp _
+    · exact hI
+
+/-- No model has the values that `leafClash` accepts, of which those of the base hold too. -/
 theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
-    {V : Refute.Vals} (hV : Refute.SoundV M T V) (h : leafClash T V = true) : False := by
-  simp only [leafClash, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
-  obtain ⟨-, p, hp, he⟩ := h
-  have hK := withFlips_sound (Refute.litsFrom_sound hV #[])
-  have h1 := eval_redDefs hty hwf hK (eqBinds_sound hty hwf hK) 4 p.1
+    {V0 V : Refute.Vals} (hV0 : Refute.SoundV M T V0) (hV : Refute.SoundV M T V)
+    (h : leafClash T (leafBase T V0) V = true) : False := by
+  have hK0 := withFlips_sound (Refute.litsFrom_sound hV0 #[])
+  have hK := withFlips_sound (Refute.litsFrom_sound hV V0)
+  have hR0 := addRoots_sound hty hwf _ (∅, []) hK0 (fun t u h => by simp at h)
+  have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hK hR0
+  simp only [leafClash, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+  rcases h with ((h | ⟨p, hp, h⟩) | ⟨t, -, p, hp, h⟩) | ⟨-, p, hp, he⟩
+  · obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
+    exact eqClash_false hty hwf hR0 (hK0 p hp) h
+  · exact eqClash_false hty hwf hR (hK p hp) h
+  · exact eqClash_false hty hwf hR (eqsByRoot_sound _ hK0 t p hp) h
+  have hσ := List.forall_mem_append.mpr ⟨eqBinds_sound hty hwf hK, eqBinds_sound hty hwf hK0⟩
+  have h1 := eval_redDefs hty hwf (kSound_append hK hK0) (LitO.ins_of (LitO.over_of _) _) hσ 4 p.1
+  simp only [leafBase] at he
   rw [he, Refute.atomLits_sound hV p hp] at h1
   simp [__smtx_model_eval] at h1
 
@@ -520,7 +722,7 @@ theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel
   · exact Refute.RCache.entails_sound hty hwf hrc (fun hok T V hV hl =>
       verifyD_sound hty hM hwf φ rfl (Refute.litsFrom_sound hV _)
         (Refute.litsFrom_sound (hrc hok).2.1.1 _) (by rwa [leafD_eq] at hl))
-      (fun _ _ => leafClash_false hty hwf) h
+      (fun _ _ _ => leafClash_false hty hwf) h
   · exact (clash_false hty hM hwf (Refute.atomLits_sound (hrc h.1).2.1.1) h.2).elim
 
 end Inox

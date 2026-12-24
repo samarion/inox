@@ -33,37 +33,11 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.QEquiv
 open Inox.Quotient (allCtors_ok HasE HasQuotients QuotientAssumption SortsCmp cmpT cmpA ctors sorts ctorSort
   fieldTys fieldTysB allCtors ctorId simpleT simpleA detB detBs inList fieldShapes Stored
-  AnsweredFn CongruentAt Within)
+  AnsweredFn CongruentAt Within cmpRound sortNames)
 
 /-! ## The sorts whose values are compared -/
 
-/-- The fields of the constructor `c` hold no function, by the sorts of `E`, in `n` rounds of
-removing the sorts whose fields may hold some. With `b`, those of representations of quotients
-count too. -/
-def cmpRound (P : Program) (E : Id → Bool) (b : Bool) : Nat → List Id → List Id
-  | 0, S => S
-  | n + 1, S =>
-    let S' := S.filter fun s => allCtors P s fun c => (!b && (sort_equality P c).isSome) ||
-      match lookup_ctor (ctors P) c with
-      | .Ok (.Constructor _ _ fs) =>
-        cmpA (fun b' s => if b' then (if b then S.contains s else E s) else S.contains s) b
-          (param_types fs)
-      | _ => true
-    if S'.length == S.length then S else cmpRound P E b n S'
-
-/-- The names of the sorts of a program. -/
-def sortNames (P : Program) : List Id := (sorts P).map fun | .Sort s _ _ _ => s
-
-/-- The sorts of a program whose values hold no function, in representations of quotients either
-(`true`), or but for these (`false`). -/
-def cmpDecls (P : Program) : Inox.Quotient.Decls :=
-  let S := sortNames P
-  let S1 := cmpRound P (fun _ => false) true (S.length + 1) S
-  { cmp := cmpRound P S1.contains false (S.length + 1) S, cmpS := S1, sigs := [], claws := []
-    cons := [], ints := [], reps := [], data := [], ans := [] }
-
-/-- The sorts of a program whose values are compared (`SortsCmp`), as `cmpDecls` computes them. -/
-def cmpSorts (P : Program) : Bool → Id → Bool := (cmpDecls P).E
+export Inox.Quotient (cmpDecls cmpSorts)
 
 /-- The check that `cmpSorts` are comparable. -/
 def cmpSortsB (P : Program) : Bool :=
@@ -587,7 +561,11 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   have hD := detFields_flat t1 O
   have hDi := (invDet_flat hO.toSoundRest hTW hD (Bool.and_eq_true_iff.mp t1).2 : Inox.Quotient.InvDet O _ _)
   refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hxq hft hinst hHQ (sortsCmp_cmpSorts t2)
-    (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
+    (fun s hs => t3 s (List.contains_iff_mem.mp hs))
+    (fun x hx T hT => by
+      obtain ⟨T', hT', hc, -⟩ := R.selfs_spec hx
+      rw [hT] at hT'; cases hT'
+      exact hc) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hdec
     (fun v h => h.2.2.1) (fun ps b e hψ hc hv => by

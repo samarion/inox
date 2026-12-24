@@ -42,29 +42,6 @@ set_option linter.unusedSectionVars false
 section
 variable [FunTyping] {O : Oracle} {P : Program}
 
-mutual
-theorem contains_fnEl : ∀ {T : Ty} {v : Value}, fnEl T = true → TCV O P T v → contains_function v = true
-  | .FunctionType _ _, _, _, h => by obtain ⟨_, _, _, rfl⟩ := tcv_closure h; rfl
-  | .TupleType Ts, _, hT, h => by
-    obtain ⟨xs, rfl, hs⟩ := tcv_tuple h
-    simp only [contains_function]
-    exact contains_fnEls (Ts := Ts) (by simpa only [fnEl] using hT) hs
-theorem contains_fnEls : ∀ {Ts : List Ty} {vs : List Value}, fnEls Ts = true → TCVL O P Ts vs →
-    any_contains_function vs = true
-  | T :: Ts, _, hT, .cons h hs => by
-    simp only [fnEls, Bool.or_eq_true] at hT
-    simp only [any_contains_function, Bool.or_eq_true]
-    exact hT.imp (contains_fnEl · h) (contains_fnEls · hs)
-end
-
-/-- Values that hold function values are distinct for the semantics, which doesn't compare them. -/
-theorem distinct_fnEls {n : Int} : ∀ {xs : List Value}, (∀ x ∈ xs, contains_function x = true) →
-    distinct_values O P n xs = .Ok true
-  | [], _ => by simp only [distinct_values]
-  | x :: xs, h => by
-    simp only [distinct_values, h x (.head _), dite_true]
-    exact distinct_fnEls fun y hy => h y (.tail _ hy)
-
 /-- The elements of a set, as the semantics keeps them, are distinct for it, where they are primitive
 or hold a function value each. -/
 theorem distinct_stored (hO : O.Sound) {T t : Ty} {xs : List Value} (hT : (keyTy T || fnEl T) = true)

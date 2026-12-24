@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Applications.Dispatchers
 public import Inox.Joined.Applications.Refined
+public import Inox.Joined.Applications.SameResults
 public import Inox.Truth
 public import Inox.ExprEqRefl
 public import Inox.Joined.DfltPer
@@ -108,14 +109,26 @@ variable {fe : FunctionEquality} {cd : Ty → Value → Int} {D : List Data}
 variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
 /-- The graph `G` answers the typing symbols of the types that mention variables (`Link.tysD`) by the
-typing of these where the variables of the input have the values `E`, and others, such as those of the
-query that witness parameters of quantifiers, some values `W`. -/
+typing of these where the variables of the input have the values `E`, which gives each one, and others,
+such as those of the query that witness parameters of quantifiers, some values `W`. -/
 def DepGraph (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G : Graph)
     (E : List Binding) : Prop :=
-  ∃ W, ∀ g g0 k T δ, L.tys.find? (·.1 == g) = none → L.tysD.find? (·.1 == g) = some (g0, k, T, δ) →
+  (∀ p ∈ R.vars, ∃ v, lookup_var E p.1 = .Ok v) ∧ ∃ W, ∀ g g0 k T δ, L.tys.find? (·.1 == g) = none → L.tysD.find? (·.1 == g) = some (g0, k, T, δ) →
     G g = some (typingGS (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program)) T)
       (.Env [] (depEnv O R (E ++ W) δ)) k T)
+
+/-- A solution of an input gives each of its variables a value. -/
+theorem inputVars_bound {O : Oracle} {R : InputRead} {vs : List Value} {bs : List Binding}
+    (hsol : InputSolution O R vs) (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+    ∀ p ∈ R.vars, ∃ v, lookup_var bs p.1 = .Ok v := by
+  intro p hp
+  cases h : R.vars.lookup p.1 with
+  | none => exact absurd (List.lookup_eq_none_iff.mp h p hp) (by simp)
+  | some T =>
+    obtain ⟨v, hv, -⟩ := Inox.TypedTerms.inputVars_typed hsol hbs (p.1, R.tyOf p.1 T)
+      (List.mem_filterMap.mpr ⟨p, hp, show Option.map _ (R.vars.lookup p.1) = _ by rw [h]; rfl⟩)
+    exact ⟨v, hv⟩
 
 open Eo SmtEval Smtm in
 /-- The typed terms of the query of `r`, which the link `L` gives it from the input `R`: its
@@ -290,6 +303,9 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   interps : R.InterpsTyped O
   /-- the calls of the functions of constant maps are these -/
   consts : ∀ g K V, L.mapConsts R g = some (K, V) → G g = some (Inox.Lowered.constG K V)
+  /-- the functions that the tables of the link name have values at arguments with the same normal forms
+  as some at which they have one -/
+  same : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f
   /-- the arguments of the applications of function values are of the types that these give their
   parameters, without their refinements -/
   args : ∀ g ks k v vs, (L.sig R).apps g = some (ks, k) → CodeTy O R L g v →

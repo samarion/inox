@@ -398,15 +398,13 @@ theorem readBack_not_plus (N : Names) (c : Ctx) (e : Expr) (he : ∀ a b, e ≠ 
     exact foldl_ne (· ≠ Expr.Plus x y) _ (fun _ p => by cases p; simp) _ _ (by simp)
   all_goals
     simp only [readBack, Inox.Input.mkAssume, Inox.Input.mkIte, Inox.Input.mkEquals,
-      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot]
+      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot, flatBag]
   all_goals (repeat' split)
   all_goals first
     | exact timesNest_not_plus (timesSpine_ne_nil _) (timesSpine_ne_nil _) _ _
     | exact timesNest_not_plus (timesSpine_ne_nil _) (List.cons_ne_nil _ _) _ _
     | exact timesNest_not_plus (List.cons_ne_nil _ _) (timesSpine_ne_nil _) _ _
     | exact timesNest_not_plus (List.cons_ne_nil _ _) (List.cons_ne_nil _ _) _ _
-    | exact unionsFrom_of (readOps c) (· ≠ Expr.Plus x y) (fun _ _ => by simp [readOps])
-        (fun _ _ _ => by simp only [readOps, Inox.Input.mkIte]; split <;> simp) _ _ (by simp)
     | simp
 
 theorem plusSpine_of_not {e : Expr} (h : ∀ a b, e ≠ .Plus a b) : plusSpine e = [e] := by
@@ -606,15 +604,13 @@ theorem readBack_not_times (N : Names) (c : Ctx) (e : Expr) (he : ∀ a b, e ≠
     exact foldl_ne (· ≠ Expr.Times x y) _ (fun _ p => by cases p; simp) _ _ (by simp)
   all_goals
     simp only [readBack, Inox.Input.mkAssume, Inox.Input.mkIte, Inox.Input.mkEquals,
-      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot]
+      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot, flatBag]
   all_goals (repeat' split)
   all_goals first
     | exact plusNest_not_times (plusSpine_ne_nil _) (plusSpine_ne_nil _) _ _
     | exact plusNest_not_times (plusSpine_ne_nil _) (List.cons_ne_nil _ _) _ _
     | exact plusNest_not_times (List.cons_ne_nil _ _) (plusSpine_ne_nil _) _ _
     | exact plusNest_not_times (List.cons_ne_nil _ _) (List.cons_ne_nil _ _) _ _
-    | exact unionsFrom_of (readOps c) (· ≠ Expr.Times x y) (fun _ _ => by simp [readOps])
-        (fun _ _ _ => by simp only [readOps, Inox.Input.mkIte]; split <;> simp) _ _ (by simp)
     | simp
 
 theorem timesSpine_of_not {e : Expr} (h : ∀ a b, e ≠ .Times a b) : timesSpine e = [e] := by
