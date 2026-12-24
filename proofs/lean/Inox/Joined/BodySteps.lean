@@ -241,6 +241,16 @@ theorem sameBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {params :
   rw [he fuel]
   exact ⟨fun v hv => ⟨v, hv, .inl rfl⟩, fun _ => ⟨id, fun h0 hv => ⟨fuel, h0, hv⟩⟩⟩
 
+/-- Where `b1` stands for the body of a function, so does its `norm`. -/
+theorem normBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {params : List Id}
+    {ks : List LK} {k : LK} {b b1 : Expr} (h : BodyTo Gs O P S params ks k b b1) :
+    BodyTo Gs O P S params ks k b (SameBody.norm 1000 params b1) := by
+  intro A hA hl hK Cd tys vs bs hv hb fuel
+  have he := fun fuel => SameBody.norm_eval (As := A) (G := Gs) (O := O) (P := P) 1000 params b1
+    fuel _ (bind_bound (tys := tys) hb)
+  rw [he fuel]
+  exact h A hA hl hK Cd tys vs bs hv hb fuel
+
 /-! ## Guards of the lambdas whose bodies Inox simplified
 
 Inox simplifies the body of a lambda with the conditions of its place, such as `d` in

@@ -2799,7 +2799,8 @@ end
 
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
 are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
-a type parameter that is a datatype at the instance and of datatypes of type parameters. -/
+a type parameter that is a datatype at the instance and of datatypes of type parameters, and next to
+quotients, all of them. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
   let (ks, k) := L.instKinds R f ks k
   match lookup_fun R.funs (L.fn f) with
@@ -2811,7 +2812,7 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
       | .ADTType _ Ts => Ts.any (· matches .TypeParameter _)
       | _ => false
     let atTy : LK → Ty → LK := fun k T =>
-      if knownK k || !(fnInside T || atData T) then k else
+      if knownK k || !(fnInside T || atData T || L.quots.isSome) then k else
       let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
       if knownK k' then k' else k
     ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)

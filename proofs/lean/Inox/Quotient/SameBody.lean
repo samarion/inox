@@ -42,11 +42,12 @@ def norm : Nat → List Id → Expr → Expr
   | 0, _, e => e
   | n + 1, Γ, e =>
     match e with
-    | .Let x (.Variable y) b =>
-      match Γ.contains y, subst x (.Variable y) 1000 b with
-      | true, some b' => norm n Γ b'
-      | _, _ => .Let x (.Variable y) (norm n (x :: Γ) b)
-    | .Let x v b => .Let x (norm n Γ v) (norm n (x :: Γ) b)
+    | .Let x v b =>
+      match norm n Γ v with
+      | .Variable y => match Γ.contains y, subst x (.Variable y) 1000 b with
+        | true, some b' => norm n Γ b'
+        | _, _ => .Let x (.Variable y) (norm n (x :: Γ) b)
+      | v' => .Let x v' (norm n (x :: Γ) b)
     | .Assume p b => .Assume (norm n Γ p) (norm n Γ b)
     | .Not a => .Not (norm n Γ a)
     | .Equals a b => .Equals (norm n Γ a) (norm n Γ b)
@@ -210,26 +211,29 @@ theorem norm_eval : ∀ (n : Nat) (Γ : List Id) (e : Expr) (fuel : Int) (env : 
     have ihb := fun e => bool_congr (ih Γ e fuel env hΓ)
     unfold norm
     split
-    · next x y b =>
+    · next x v b =>
+      have hv := ih Γ v fuel env hΓ
       split
-      · next b' hy hb =>
-        obtain ⟨w, hw⟩ := hΓ y (by simpa using hy)
-        have hv : fevalA As G O P fuel env (.Variable y) = .Ok w := by
-          cases env; simpa [fevalA, env_vars] using hw
-        rw [ih _ _ _ _ hΓ]
-        conv_rhs => rw [fevalA, hv]
-        exact (subst_eval hv 1000 b b' hb).symm
-      · rw [fevalA]; conv_rhs => rw [fevalA]
+      · next y hn =>
+        rw [hn] at hv
         split
-        · next v _ => exact ih _ _ _ _ (hΓ.bind x v)
+        · next b' hy hb =>
+          obtain ⟨w, hw⟩ := hΓ y (by simpa using hy)
+          have hv' : fevalA As G O P fuel env (.Variable y) = .Ok w := by
+            cases env; simpa [fevalA, env_vars] using hw
+          rw [ih _ _ _ _ hΓ]
+          conv_rhs => rw [fevalA, ← hv, hv']
+          exact (subst_eval hv' 1000 b b' hb).symm
+        · rw [fevalA, hv]; conv_rhs => rw [fevalA]
+          split
+          · next w _ => exact ih _ _ _ _ (hΓ.bind x w)
+          · rfl
+          · rfl
+      · rw [fevalA, hv]; conv_rhs => rw [fevalA]
+        split
+        · next w _ => exact ih _ _ _ _ (hΓ.bind x w)
         · rfl
         · rfl
-    · next x v b _ =>
-      rw [fevalA, ih _ v _ _ hΓ]; conv_rhs => rw [fevalA]
-      split
-      · next v _ => exact ih _ _ _ _ (hΓ.bind x v)
-      · rfl
-      · rfl
     · simp only [fevalA, ihb, ih _ _ _ _ hΓ]
     · simp only [fevalA, ihb]
     · simp only [fevalA, ih _ _ _ _ hΓ]
