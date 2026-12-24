@@ -2226,8 +2226,8 @@ def mergeValTy (wide : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) 
 
 /-- The type of the bound variable of the predicate that the check takes: the type of the keys, or,
 for keys of a primitive type or a type parameter, one of the same shape, or, where `skips`,
-quantifiers skip stuck instances, a primitive type or a type parameter, such as the type parameter of
-the declaration of the function of merges, which the type at type arguments leaves in the predicate. -/
+quantifiers skip stuck instances, a primitive type or a type parameter, whose values are stuck against
+the keys. -/
 def mergeBinderTy (skips : Bool) (s K : Ty) : Bool :=
   keyTy s && (subKey s K || skips) || tyBeq s K
 
