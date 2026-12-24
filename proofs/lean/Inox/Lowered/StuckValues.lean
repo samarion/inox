@@ -27,7 +27,8 @@ def LSig.vals (S : LSig) : LSig :=
   { S with
     funs := fun _ _ => none, rfuns := fun _ _ => none, apps := fun _ => none,
     unints := fun _ => none, unintsT := fun _ _ => none, inl := fun _ => none,
-    gfuns := fun _ => none, urefs := [], total := false, isPartial := true }
+    gfuns := fun _ => none, lemmas := fun _ => none, urefs := [], total := false,
+    isPartial := true }
 
 /-- The constructors of `Ps` are of sorts without invariants, apart from those of `S.invs`. -/
 def CtorsNoInv (Ps : Program) (S : LSig) : Prop :=
@@ -87,7 +88,8 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
       shapes := hC.shapes }
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
-      ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
+      ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h,
+      lem := fun _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
       good := hSrc.good, own := hSrc.own, abs := hSrc.abs, read := hSrc.read }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)

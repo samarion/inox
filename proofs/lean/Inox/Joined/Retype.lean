@@ -238,6 +238,9 @@ theorem vkn_retype : ∀ n : Nat, Retypes D (Own.VKn K C CT n)
         obtain ⟨j, ps, h1, rfl, h2⟩ := h
         exact ⟨j, ps, h1, by unfold retype mkClo; split <;> first | rfl | (rename_i h; cases h), h2⟩
       case code => cases h with | mk hj hb => rw [retype_prim rfl]; exact .mk hj hb
+      case truth =>
+        obtain ⟨hv, rfl⟩ := h
+        exact ⟨hv, retype_prim rfl⟩
       case char => obtain ⟨c, rfl, rfl, hb⟩ := h; rw [retype_prim rfl]; exact ⟨c, rfl, rfl, hb⟩
       case sbv => obtain ⟨c, rfl, rfl, hb⟩ := h; rw [retype_prim rfl]; exact ⟨c, rfl, rfl, hb⟩
       case fp => obtain ⟨c, rfl, rfl, hb⟩ := h; rw [retype_prim rfl]; exact ⟨c, rfl, rfl, hb⟩

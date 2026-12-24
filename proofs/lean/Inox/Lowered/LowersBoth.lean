@@ -767,6 +767,7 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
       ∀ tps tps' tenv tenv',
         (∀ n v, fcall Gs O Ps n f tps tenv vs = .Ok v → Has S.kinds Cd .truth v ∧
+          (∀ t penv, v = .PropV t penv → ∀ m, ftruth Gs O Ps m penv t ≠ .Ok false) ∧
           ∀ m, 0 < m → fcall G O P m g tps' tenv' vs' = .Ok (.BoolV true)) ∧
         (∀ n, fcall Gs O Ps n f tps tenv vs = .Stuck →
           ∀ m, 0 < m → fcall G O P m g tps' tenv' vs' = .Stuck)
@@ -3749,7 +3750,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
       obtain ⟨hHas, t', rt, Ne1, Ue1, e1⟩ :=
         iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
-      obtain ⟨hk, hq⟩ := (hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env')).1
+      obtain ⟨hk, -, hq⟩ := (hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env')).1
         fuel v hcall
       have hpos : 0 < fuel := by
         by_contra h0; rw [fcallA, dite_eq_left (by omega)] at hcall; cases hcall
@@ -3783,7 +3784,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
           simp only [fevalA, hvs]
         obtain ⟨hHas, t', rt, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn _ hvsA
         obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
-        have hq := ((hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env')).1 m w hw).2
+        have hq := ((hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env')).1 m w hw).2.2
         obtain ⟨hk, v', r2, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn v hv
         refine ⟨hk, v', r2, max 1 (max Bf (max Ne1 Ne2)),
           fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩

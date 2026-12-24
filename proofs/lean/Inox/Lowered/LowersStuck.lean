@@ -1224,6 +1224,82 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       refine ⟨max m 1, fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f' (by omega)))]
     · cases hs
+  case lemmaCall f g ks tps tps' es es' hf ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨-, hlem⟩ := hSrc.lem f g ks hf
+    have hsC := (Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) _ env).stuck hs
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC Gs O Ps) (fun a _ =>
+        Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
+      have hcall : fcall Gs O Ps fuel f tps (env_types env) vs = .Stuck := by
+        simp only [fevalA, hvsC] at hsC; exact hsC
+      obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
+        (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      have hq := (hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env')).2 fuel hcall
+      refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
+      simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
+      exact hq f' (by omega)
+    · next hsl =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      refine ⟨max m 1, fun f' hf' => ?_⟩
+      simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f' (by omega)))]
+    · cases hs
+  case lemmaAssume f g ks tps tps' es es' a a' k hpa hf hfr ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
+    obtain ⟨-, hlem⟩ := hSrc.lem f g ks hf
+    simp only [fevalA] at hs
+    have hval : ∀ r, A.as env (.FunctionInvocation f tps es) = some r → ∃ m w vs,
+        fevalA (asmC Gs O Ps) Gs O Ps m env (.Tuple es) = .Ok (.TupleV vs) ∧
+        fcall Gs O Ps m f tps (env_types env) vs = .Ok w ∧
+        Inox.FMono.leafT (.Ok w) (fun t penv => if m ≤ 0 then .OutOfFuel else
+          if Inox.FMono.propForm t then ftruth Gs O Ps (m - 1) penv t else .Stuck) = .Ok r := by
+      intro r hc
+      obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).1 (hAle.2 _ _ _ hc)
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl] at hm
+      cases hw : fevalA (asmC Gs O Ps) Gs O Ps m env (.FunctionInvocation f tps es) with
+      | Stuck => rw [hw] at hm; cases hm
+      | OutOfFuel => rw [hw] at hm; cases hm
+      | Ok w =>
+      rw [hw] at hm
+      simp only [fevalA] at hw
+      split at hw
+      · next vs hvs => exact ⟨m, w, vs, by simp only [fevalA, hvs], hw, hm⟩
+      · cases hw
+      · cases hw
+    split at hs
+    · next hc =>
+      obtain ⟨m, w, vs, hvs, hw, -⟩ := hval true hc
+      have hvsA : fevalA A Gs O Ps fuel env (.Tuple es) = .Ok (.TupleV vs) := by
+        rw [Inox.FMono.fevalA_tuple_fuelFree (A' := asmC Gs O Ps) hO fuel m hfr]; exact hvs
+      obtain ⟨hHas, t', rt, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hvsA
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      have hq := ((hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env')).1 m w hw).2.2
+      obtain ⟨m', hm'⟩ := st_of (ihb Bf env env' hΓ hTy fuel hfn hs)
+      exact ⟨max (max 1 (max fuel Ne1)) m', fun f' hf' => by
+        simp only [fevalA, feval_boolA, eval_tuple_inv (e1 f' (by omega)), hq f' (by omega),
+          dite_true]
+        exact hm' f' (by omega)⟩
+    · next hc =>
+      obtain ⟨m, w, vs, hvs, hw, hr⟩ := hval false hc
+      have hvsA : fevalA A Gs O Ps fuel env (.Tuple es) = .Ok (.TupleV vs) := by
+        rw [Inox.FMono.fevalA_tuple_fuelFree (A' := asmC Gs O Ps) hO fuel m hfr]; exact hvs
+      obtain ⟨hHas, t', rt, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn _ hvsA
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      obtain ⟨hk, hnf, -⟩ :=
+        (hlem vs vs' hHas hvrs tps tps' (env_types env) (env_types env')).1 m w hw
+      cases hk with
+      | truth t penv =>
+        simp only [Inox.FMono.leafT] at hr
+        split at hr
+        · cases hr
+        · split at hr
+          · exact absurd hr (hnf t penv rfl (m - 1))
+          · cases hr
+    · cases hs
   case dropAssume p a a' k hnp ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs; simp [LSig.at, hSP] at hnp
   case dropPropAssume p a a' k hnp ha iha =>
