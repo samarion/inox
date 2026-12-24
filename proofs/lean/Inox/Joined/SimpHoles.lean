@@ -148,7 +148,7 @@ theorem csame_of_apply (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O
     (e1 : ∀ {W : Oracle}, World O P W → ∀ n xs, TCVL O P Ts xs → apply W P true n f1 xs = apply W P true n g1 xs)
     (e2 : ∀ {W : Oracle}, World O P W → ∀ n xs, TCVL O P Ts xs → apply W P true n f2 xs = apply W P true n g2 xs)
     (hev : Inox.Equivalent.EV g1 g2) : CSame O P (.FunctionType Ts U) f1 f2 := by
-  refine csame_of_ev_results hO hTW hU h1 h2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
+  refine csame_of_ev_results hO hTW hU h1 h2.1 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
   · rw [e1 w n xs hx] at hr
     refine ⟨n, ?_⟩
     rw [e2 w n xs hx]

@@ -66,7 +66,7 @@ theorem csame_of_evals (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program
     {b c m1 m2 : Expr} (hc : c ∈ sameBodies R F ps b) {xs : List IdPair}
     (hp : pair_expr [] [] [] (.Lambda ps c) (.Lambda ps m1) = some xs) {vs V1 V2 : List Binding}
     (f1 : SelfT O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)))
-    (f2 : SelfT O R.program (.FunctionType Ts U) (.ClosureV ps m2 (.Env [] V2)))
+    (f2 : TCV O R.program (.FunctionType Ts U) (.ClosureV ps m2 (.Env [] V2)))
     (hE : ∀ xs, TCVL O R.program Ts xs → ∀ bx, bind_all (param_ids ps) xs = .Ok bx →
       ∀ (As : Asm) (m : Int), ∀ f ∈ F, f.Holds (A := As) O R.program m (.Env [] (append_env bx vs)))
     (hv : ∀ x y, IdPair.IdPair x y ∈ xs →
@@ -378,7 +378,7 @@ def pairsOk (t : Template) (s : LamSrc) (xs : List IdPair) : Bool :=
 /-- The template `t` is of the body `c` of the lambda `s`, whose arguments are of the types `Ts` and whose
 results are of the type `U`. -/
 def ok (t : Template) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U : Ty) (c : Expr) : Bool :=
-  !ByResults.on && s.okB && (t.lift s).okB && cpOk (t.cps s) && (t.hs.all fun h => termOk (t.cps s) h.t h.T) &&
+  s.okB && (t.lift s).okB && cpOk (t.cps s) && (t.hs.all fun h => termOk (t.cps s) h.t h.T) &&
   ((t.cps s).all fun p => selfK (s.kd p.2.src)) &&
   noBind (fun x => decide (x ∈ cutKeys t.cut)) t.e0 &&
   ((param_ids s.ps).all fun x => !decide (x ∈ cutKeys t.cut)) &&
@@ -418,8 +418,8 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     (hU : resOkB R Ts U = true)
     {c : Expr} (hc : c ∈ sameBodies R (s.facts R L Ts) s.ps s.b) {t : Template}
     (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
-  simp only [Template.ok, Bool.and_eq_true, Bool.not_eq_true'] at ht
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨off, ok1⟩, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hxs⟩, htc⟩ := ht
+  simp only [Template.ok, Bool.and_eq_true] at ht
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨ok1, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hxs⟩, htc⟩ := ht
   obtain ⟨w, v, j, hv, he, hB⟩ := h
   rw [List.all_eq_true] at hts hsk hpar hho hfv
   have hcpm : ∀ q ∈ t.cps s, q.2 ∈ s.caps := fun q hq => by
@@ -541,9 +541,8 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     simp only [Link.dTy, hT, Option.getD_some, erase]
   have hE1 := LamSrc.lookup_captured ok1 ws
   have hE2 := LamSrc.lookup_captured ok2 w'
-  have hself : SelfT O R.program (erase (L.dTy R s.h)) ((t.lift s).closure w') :=
-    (t.lift s).selfT_of_typed hO off ok2 hT htc fun p hp => (hw' p hp).1
-  refine ⟨hself, ?_⟩
+  have hself : TCV O R.program (erase (L.dTy R s.h)) ((t.lift s).closure w') :=
+    (t.lift s).tcv_of_typed hO ok2 hT htc fun p hp => (hw' p hp).1
   rw [← hj]
   split at hxs
   swap
@@ -611,9 +610,9 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
           have e := cpEnv_lookup (v := v) (V := []) (x := x) (t.cps s)
           rw [List.append_nil] at e
           rw [e, hp]
-  change chainCodeT O R.program (erase (L.dTy R s.h)) _ = _
+  change SelfT O R.program (erase (L.dTy R s.h)) _ ∧ chainCodeT O R.program (erase (L.dTy R s.h)) _ = _
   rw [hdT]
-  exact (chainCodeT_eq hcs).symm
+  exact ⟨(csame_self hcs).2, (chainCodeT_eq hcs).symm⟩
 
 end
 

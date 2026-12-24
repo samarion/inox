@@ -56,7 +56,7 @@ theorem letsFn_csame (hO : O.Sound) (hD : Decides O P) [KeepsAdmitted O P] (hTW 
     {Ts : List Ty} {U : Ty} (hU : ResOk O P Ts U) {ds : List (Id × Expr)} {ps : List Param} {b : Expr}
     {vs : List Binding} (hds : letsIn ps ds = true)
     (h1 : SelfT O P (.FunctionType Ts U) (letsFn O P ds ps b vs))
-    (h2 : SelfT O P (.FunctionType Ts U) (.ClosureV ps (Inox.Lowered.letsE ds b)
+    (h2 : TCV O P (.FunctionType Ts U) (.ClosureV ps (Inox.Lowered.letsE ds b)
       (capture (.Env [] vs) (.Lambda ps (Inox.Lowered.letsE ds b))))) :
     CSame O P (.FunctionType Ts U) (letsFn O P ds ps b vs) (.ClosureV ps (Inox.Lowered.letsE ds b)
       (capture (.Env [] vs) (.Lambda ps (Inox.Lowered.letsE ds b)))) := by

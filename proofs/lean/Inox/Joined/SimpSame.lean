@@ -4,6 +4,7 @@ module
 public import Inox.Joined.AnswerAsm
 public import Inox.Joined.ExtFo
 public import Inox.Joined.LamSteps
+public import Inox.Joined.PerSteps
 public import Inox.Joined.SameResults
 public import Inox.Joined.TypedOfTy
 import all Inox.Semantics
@@ -205,15 +206,16 @@ theorem resOkB_spec (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
   simp only [resOkB, Bool.or_eq_true, Bool.and_eq_true] at h
   refine h.imp id fun h => ⟨hEC, by simp [IsExt, InputRead.program, h.1], extT_of_extTy hO hTW hR h.2⟩
 
-/-- **Function values with equivalent results are of one class** (`ResOk`). -/
+/-- **An admitted function value whose results are equivalent to those of one of a class is of it** (`ResOk`). -/
 theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hU : ResOk O P Ts U) {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f)
-    (hg : SelfT O P (.FunctionType Ts U) g)
+    (hg : TCV O P (.FunctionType Ts U) g)
     (h1 : ∀ {W : Oracle}, World O P W → ∀ {n : Int} {xs : List Value} {r : Value}, TCVL O P Ts xs →
       apply W P true n f xs = .Ok r → ∃ m r', apply W P true m g xs = .Ok r' ∧ Inox.Equivalent.EV r r')
     (h2 : ∀ {W : Oracle}, World O P W → ∀ {n : Int} {xs : List Value} {r : Value}, TCVL O P Ts xs →
       apply W P true n g xs = .Ok r → ∃ m r', apply W P true m f xs = .Ok r' ∧ Inox.Equivalent.EV r r') :
     CSame O P (.FunctionType Ts U) f g := by
+  have hg := selfT_of_ev_results hO hTW hf hg (h1 world_self) (h2 world_self)
   rcases hU with hU | ⟨hEC, hE, hT⟩
   · have fo : ∀ {W : Oracle}, World O P W → ∀ {f : Value},
         SelfT O P (.FunctionType Ts U) f → ∀ {n : Int} {xs : List Value} {r : Value},
@@ -277,7 +279,7 @@ theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.progra
     (hev : Inox.Equivalent.EV (.ClosureV ps1 c1 (.Env [] vs1)) (.ClosureV ps2 c2 (.Env [] vs2))) :
     CSame O R.program (.FunctionType Ts U) (.ClosureV ps1 b1 (.Env [] vs1))
       (.ClosureV ps2 b2 (.Env [] vs2)) := by
-  refine csame_of_ev_results hO hTW hU f1 f2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
+  refine csame_of_ev_results hO hTW hU f1 f2.1 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
   · rw [apply_sameBodies hO h1 (hE1 xs hx) w] at hr
     refine ⟨n, ?_⟩
     rw [apply_sameBodies hO h2 (hE2 xs hx) w]

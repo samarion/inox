@@ -66,7 +66,7 @@ def letSrc? (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (n
         ⟨false, ps, letsE ((L.sig R).lamDefs sg.name) b, h, (L.sig R).lamKind sg.name, caps, fun _ => false⟩
       match L.appTy R h with
       | some (.FunctionType Ts U) =>
-        if !ByResults.on && s.okB && resOkB R Ts U && s.typedB R L Ts U then some s else none
+        if s.okB && resOkB R Ts U && s.typedB R L Ts U then some s else none
       | _ => none
     | _ => none
   | none, .var _ => none
@@ -75,19 +75,18 @@ section
 variable [inst : Inox.Bridge.FunTyping]
 
 /-- A closure of a lambda that type checks is a value of its type. -/
-theorem LamSrc.selfT_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
-    {L : Link} (off : ByResults.on = false) (ok : s.okB = true) {Ts : List Ty} {U : Ty}
+theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    {L : Link} (ok : s.okB = true) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U)) (ht : s.typedB R L Ts U = true) {w v : LiftCap → Value}
     (hw : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p)) :
-    SelfT O R.program (erase (L.dTy R s.h)) (s.closure w) := by
+    TCV O R.program (erase (L.dTy R s.h)) (s.closure w) := by
   simp only [LamSrc.typedB, Bool.and_eq_true] at ht
   obtain ⟨⟨⟨hfb, hTs⟩, hpu⟩, htc⟩ := ht
   rw [List.all_eq_true] at hfb
   have hE := LamSrc.lookup_captured ok w
   have hdT : erase (L.dTy R s.h) = .FunctionType (erase_all Ts) (erase U) := by
     simp only [Link.dTy, hT, Option.getD_some, erase]
-  refine selfT_of_tcv ?_ fun on => by rw [off] at on; cases on
   split at htc
   swap
   · cases htc
@@ -158,23 +157,23 @@ theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O
   swap
   · cases hs
   next hc =>
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨off, ok⟩, hU⟩, htc⟩ := hc
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨ok, hU⟩, htc⟩ := hc
   cases hs
   obtain ⟨w, v, j, hv, hj, hB⟩ := liftedLam_val hO hL hty hS hP hbs hEnv hw hcalls hV h hlk hg
   refine ⟨w, v, j, fun p hp => ⟨(hv p hp).1, (hv p hp).2.1, (hv p hp).2.2, fun h => by cases h⟩, hj,
     fun w' v' hw' => ?_⟩
   obtain ⟨B, hBj, hb, hcd⟩ := hB w' v' hw'
   obtain ⟨h1, hcj⟩ := code_of_codesAt hBj hb hcd hq
-  have h2 := LamSrc.selfT_of_typed _ hO off ok hT htc fun p hp => (hw' p hp).1
-  refine ⟨h2, ?_⟩
+  have h2 := LamSrc.tcv_of_typed _ hO ok hT htc fun p hp => (hw' p hp).1
   have hdT : erase (L.dTy R hd) = .FunctionType (erase_all Ts) (erase U) := by
     simp only [Link.dTy, hT, Option.getD_some, erase]
   dsimp only at h1 h2 hcj ⊢
   rw [hdT] at h1 h2 hcj ⊢
   rw [← hcj]
-  exact (chainCodeT_eq (letsFn_csame hO (decides hO hRsp hTW _) hTW (resOkB_spec hO hEC hTW hR hU)
-    (hL.lifts _ ps b _ hlk).1 h1 h2)).symm
+  have hcs := (letsFn_csame hO (decides hO hRsp hTW _) hTW (resOkB_spec hO hEC hTW hR hU)
+    (hL.lifts _ ps b _ hlk).1 h1 h2)
+  exact ⟨(csame_self hcs).2, (chainCodeT_eq hcs).symm⟩
 
 end
 
