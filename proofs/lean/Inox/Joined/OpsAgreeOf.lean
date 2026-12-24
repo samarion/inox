@@ -618,6 +618,31 @@ theorem opsAgreeAt_false (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
     OpsAgreeAt A P (fun _ => False) O₁ P₁ O₂ P₂ n :=
   opsAgreeAt_of_evAgree h₁ h₂ hr hra hu₁ hu₂ hPu hpred (fun _ _ h => h.elim) (fun _ _ h => h.elim)
 
+/-- **The steps of the agreement where no assumption is asked**: the questions agree by
+`opsAgreeAt_false`, so only the interpretations are left to agree. -/
+theorem agreeSteps_of (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
+    (hr : O₁.resolve = O₂.resolve) (hra : O₁.resolve_all = O₂.resolve_all)
+    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hI : ∀ n, EvAgreeBelow A P Pu (fun _ => False) O₁ P₁ O₂ P₂ n → InterpsAgreeAt A P O₁ P₁ O₂ P₂ n)
+    (hIU : ∀ n, EvAgreeBelow A P Pu (fun _ => False) O₁ P₁ O₂ P₂ n →
+      InterpsAgreeAt A Pu O₁.unguarded P₁ O₂.unguarded P₂ n) :
+    AgreeSteps A P Pu (fun _ => False) O₁ P₁ O₂ P₂ where
+  ops _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₂ hPu hpred
+  opsU _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₂ (fun _ _ h => h) hpred
+  interps := hI
+  interpsU := hIU
+
+/-- `agreeSteps_of` between two sets of answers of one oracle. -/
+theorem agreeSteps_withAnswers {O : Oracle} (hO : O.SoundRest) (qa qa' : Question → Bool)
+    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hI : ∀ n, EvAgreeBelow A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n →
+      InterpsAgreeAt A P (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n)
+    (hIU : ∀ n, EvAgreeBelow A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n →
+      InterpsAgreeAt A Pu (O.withAnswers qa).unguarded P₁ (O.withAnswers qa').unguarded P₂ n) :
+    AgreeSteps A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ :=
+  agreeSteps_of (Oracle.soundRest_withAnswers hO qa) (Oracle.soundRest_withAnswers hO qa') rfl rfl
+    hu₁ hu₂ hPu hI hIU
+
 end
 
 end Inox.Joined
