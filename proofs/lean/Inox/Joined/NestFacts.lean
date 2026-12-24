@@ -162,7 +162,7 @@ theorem ClassHyps.up_class {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} 
     (h : Inox.Certify.ClassOf G O P D q (.ADTV q.c [] [x']) (.ADTV q.c [] [x'])) :
     ∃ v, Has K.kinds Cd (.data s) v ∧ VK K C (.data s) v (.ADTV q.c [] [x']) CT := by
   have hs := H.kinds.quot hf hc
-  have hk : repKind E k = true := by simpa using (H.kinds.eqOk _ _ _ _ hc hs).1
+  have hk := H.repb _ _ _ _ _ hf hc hs
   obtain ⟨n, w', hn, hwT, hw⟩ := h
   have h0 : ¬ n ≤ 0 := fun h0 => by rw [fcall_zero h0] at hn; cases hn
   rw [fcall_graph hG h0] at hn
