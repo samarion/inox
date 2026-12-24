@@ -339,6 +339,8 @@ def low (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
       | none => false)) ||
     (match e, e' with
       | .PropNot a, .PropNot a' => low K n γ (!b) a a'
+      -- a negation that fails, as the Boolean negation of the assumption of what holds
+      | .PropNot a, .Not (.PropAssume p' c') => !b && trueLitP c' && low K n γ true a p'
       | .PropAnd ps, .PropAnd ps' =>
         lows K n γ true ps ps' && (b || lows K n γ false ps ps')
       | .PropOr ps, .PropOr ps' =>
@@ -600,6 +602,22 @@ theorem lowA_sound (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
         obtain ⟨N, hN⟩ := ih γ env env' hI (!b) a a' f hc hf (ftruthA_not_inv hr)
         exact ⟨N, fun m hm => by
           beta_reduce; rw [ftruthA, show ftruth G O Pq m env' a' = _ from hN m hm]; simp⟩
+      · -- a negation that fails, as the Boolean negation of the assumption of what holds
+        rename_i a p' c'
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+        obtain ⟨⟨rfl, htl⟩, hc⟩ := hc
+        obtain rfl : c' = .BooleanLiteral true := by
+          cases c' with
+          | BooleanLiteral t => cases t <;> simp_all [trueLitP]
+          | _ => simp [trueLitP] at htl
+        obtain ⟨N, hN⟩ := ih γ env env' hI true a p' f hc hf (by simpa using ftruthA_not_inv hr)
+        refine ⟨N, fun m hm => ?_⟩
+        beta_reduce
+        have hpa : feval G O Pq m env' (.PropAssume p' (.BooleanLiteral true)) = .Ok (.BoolV true) := by
+          rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, hN m hm⟩]
+          rw [fevalA]
+        rw [ftruthA_leaf _ _ _ _ _ _ (by simp [propForm])]
+        simp [fevalA, feval_boolA, hpa, leafT]
       · -- a conjunction
         rename_i ps ps'
         simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
