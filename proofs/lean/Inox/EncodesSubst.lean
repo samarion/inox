@@ -292,7 +292,8 @@ theorem ParamsOk.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {b 
 theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (σ.bag i) T)
     (hbag : ∀ i T k, U i T → BagKind S i k → BagKind S (σ.bag i) (σ.kind k))
     (hq : ∀ i T, U i T → S.quant i = true → S.quant (σ.bag i) = true) (hpk : σ.kind S.paramKind = S.paramKind)
-    (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) {t : Ty} {k : Kind} (h : ArgTy S N U t k) :
+    (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) (hky : ∀ k t, S.keyTy U k t → S.keyTy U' (σ.kind k) t)
+    {t : Ty} {k : Kind} (h : ArgTy S N U t k) :
     ArgTy S N U' t (σ.kind k) := by
   induction h with
   | elem h hq' hk => exact .elem (hte _ _ h) (hq _ _ h hq') (hbag _ _ _ h hk)
@@ -301,7 +302,7 @@ theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (�
   | inst h hc he hPc hw => exact .inst (by simpa using h.ksub hpk) hc he hPc hw
   | bag _ hk hT ih => rw [KSub.kind_bag]; exact .bag ih (hbag _ _ _ hT hk) (hte _ _ hT)
   | set _ hk hn ih => rw [KSub.kind_set]; exact .set ih (hfo _ hk) hn
-  | map _ _ hk hn hm ih iv => rw [KSub.kind_map]; exact .map ih iv (hfo _ hk) hn hm
+  | map _ _ hk hn hm hkk ih iv => rw [KSub.kind_map]; exact .map ih iv (hfo _ hk) hn hm (hky _ _ hkk)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => simp only [KSub.kind_tuple, List.map_cons] at ir ⊢; exact .tupleCons ih ir
 
@@ -311,14 +312,16 @@ theorem ArgTyAt.subst (hte : ∀ i T, Te i T → Te' (σ.bag i) T)
     (hbag : ∀ i k, BagKind S i k → BagKind S (σ.bag i) (σ.kind k))
     (hq : ∀ i, S.quant i = true → S.quant (σ.bag i) = true) (hpk : σ.kind S.paramKind = S.paramKind)
     (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) (htt : ∀ T0, S.elemTys T0 → S.elemTys fun i => T0 (σ.bag i))
+    (hkt : ∀ (O : Oracle) T0, KeyAt O N S T0 → KeyAt O N S fun i => T0 (σ.bag i))
+    (hky : ∀ (T0 : Nat → Ty) k t, S.keyTy (fun i T => T = T0 (σ.bag i)) k t → S.keyTy (fun i T => T = T0 i) (σ.kind k) t)
     {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
     ArgTyAt S N Te' t (σ.kind k) := by
-  intro O hO T0 he hE tys tys' hT
-  exact (h O hO (fun i => T0 (σ.bag i)) (fun i => he _) (htt _ hE) tys tys'
+  intro O hO T0 he hE hK tys tys' hT
+  exact (h O hO (fun i => T0 (σ.bag i)) (fun i => he _) (htt _ hE) (hkt _ _ hK) tys tys'
     ⟨fun i T hT' => hT.1 _ _ (hte i T hT'), fun i T hT' => hT.2.1 _ _ (hte i T hT'), hT.2.2.1,
       fun _ _ _ h => nomatch h⟩).subst
     (U' := fun i T => T = T0 i) (fun _ _ h => h) (fun i _ k _ h => hbag i k h) (fun i _ _ h => hq i h)
-    hpk hfo
+    hpk hfo (hky T0)
 
 theorem Inhab.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {t : Ty} (h : Inhab S Te t) :
     Inhab S Te' t := by

@@ -195,7 +195,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
             ih fs _ (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw]))
               hps.2 _ h2⟩
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
-  | @map kt0 t hk0 hkf ht hf ihk ih =>
+  | @map kt0 t hk0 hkf ht hf _ ihk ih =>
     intro hC hty
     cases v
     case MapV kt vt xs d =>

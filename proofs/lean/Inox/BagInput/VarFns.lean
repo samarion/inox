@@ -208,7 +208,7 @@ theorem atTy_pos {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {
     rw [e] at hx1
     simp only [erase, Ty.SetType.injEq] at hx1
     rw [atTy]; exact getD_eq hO hT hx (by rw [e, ih hx1])
-  | @map t u _ _ _ _ _ _ _ _ ih ihv =>
+  | @map t u _ _ _ _ _ _ _ _ _ ih ihv =>
     have e : O.resolve tys (.MapType t u) = .MapType (O.resolve tys t) (O.resolve tys u) := by rw [hO.resolve]
     have hx1 := hx
     rw [e] at hx1
