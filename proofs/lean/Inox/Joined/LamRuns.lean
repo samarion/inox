@@ -5,6 +5,7 @@ public import Inox.Joined.LamSim
 public import Inox.Joined.LamDet
 public import Inox.Lowered.RightNorm
 public import Inox.Joined.LamSteps
+public import Inox.Subst
 public import Inox.Bridge.Complete
 public import Inox.Rules.LamMeaning
 public import Inox.Joined.LinkModel
@@ -442,10 +443,36 @@ theorem has_primRes {P : Program} {O : Oracle} {T : Id → List Ty → Option (I
   · exact ⟨.real hb, ⟨_, _, rfl, hb⟩, h.2⟩
   · exact ⟨.str (bound_of_valid_chars hb), ⟨_, rfl, bound_of_valid_chars hb⟩, h.2⟩
 
+/-- The body `e` of the equation of a lambda of the parameters `xs`, and, where it binds none of the
+names of `cs`, with these read as calls (`Inox.Subst.substC`): the lambdas in the body of a lambda are
+constants of the query. -/
+def lamBodies (cs : List (Id × List Id)) (xs : List (Id × Ty)) (e : Expr) : List Expr :=
+  e :: if Inox.Subst.subOk cs e && (xs.map Prod.fst).all (!Inox.Subst.bound cs ·) then
+    [Inox.Subst.substC cs e] else []
+
+/-- The bodies of `lamBodies` have the same values, where the graph answers the calls of the names with
+the values of their variables. -/
+theorem lamBodies_eval {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {cs : List (Id × List Id)}
+    {xs : List (Id × Ty)} {e e' : Expr} (h : e' ∈ lamBodies cs xs e) {vars bs : List Binding}
+    (hcs : Inox.Subst.ConstsOk G cs vars) {ws : List Value}
+    (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs) {n : Int} (hn : 0 < n) (tys : List TypeBinding) :
+    feval G O P n (.Env tys (append_env bs vars)) e = feval G O P n (.Env tys (append_env bs vars))
+        e' := by
+  unfold lamBodies at h
+  rcases List.mem_cons.mp h with rfl | h
+  · rfl
+  split at h
+  · next hc =>
+    rw [Bool.and_eq_true] at hc
+    rw [List.mem_singleton.mp h]
+    exact Inox.Subst.feval_substC_eq hO hn hc.1 (Inox.Subst.constsOk_append hcs hc.2 hbs)
+  · cases h
+
 /-- What a computed check says of a lambda of the query: the body `b` of the lambda of the
 parameters `ps`, whose applications `h` calls, is lowered to the body of the equation of `q`, whose
-parameters after the code are `xs`. -/
-structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : Id)
+parameters after the code are `xs`, where the constants `cs` may be read as calls (`lamBodies`). -/
+structure LamLow (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : List Data) (q :
+    LamCode) (h : Id)
     (ps : List Param) (b : Expr) (Γ : Id → Option (Expr × LK)) (xs : List (Id × Ty))
     (Ts : List Ty) (U : Ty) (ks : List LK) (k : LK) : Prop where
   params : (sigOf q.eq).params.tail = xs
@@ -455,10 +482,10 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   plain : (foDatas D).all (foData D (foDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
-  low : ∃ k0, (Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
-      (Inox.Bridge.bodyOf q.eq) k0 ∨
-    Lowers (L.sig R) (sbvView (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks)) b
-      (Inox.Bridge.bodyOf q.eq) k0) ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
+  low : ∃ e' ∈ lamBodies cs xs (Inox.Bridge.bodyOf q.eq), ∃ k0,
+    (Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b e' k0 ∨
+      Lowers (L.sig R) (sbvView (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks)) b e' k0) ∧ (k0
+          = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.jfTy (erase (L.dTy R h')))
     (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
     k (erase U) (sigOf q.eq).ret = true
@@ -511,7 +538,8 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
-    (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {vs : List Binding} {w : Value} {i : Int}
+    {cs : List (Id × List Id)} (hl : LamLow R L cs D q h ps b Γ xs0 Ts U ks k)
+    {vs : List Binding} {w : Value} {i : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
     (hB : B w) (hcd : CodeTy O R L h w)
     {e0 : Expr} (hwr : AppsTo O R.program (ArgsIn (CtxH O R.program
@@ -519,7 +547,7 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
       (stepResTy (erase U)) w (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
-      (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
+      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) (hcs : Inox.Subst.ConstsOk G cs vars)
     (hEt : EnvTy D q.ctx (.Env tys vars))
     (hbody : HasTy D S (xs0 ++ q.ctx) (Inox.Bridge.bodyOf q.eq) (sigOf q.eq).ret)
     {ws : List Value} (hws : List.Forall₂ (fun u p => HasV D u p.2) ws xs0) {a : Value}
@@ -571,7 +599,7 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
   · cases hrb
   · cases hrb
   next bs1 hbs1 =>
-  obtain ⟨k0, hlow, hk0⟩ := hl.low
+  obtain ⟨e', he', k0, hlow, hk0⟩ := hl.low
   have hE' := envOk_lamBody hE hl.ctx hl.nodup hH hvk' hbs1 hbs2
   obtain ⟨hHr, r1, hr1, N, hN⟩ := hlow.elim (fun h => hsim.low h hE' rfl _ _ hrb)
     (fun h => hsim.low h (envOk_sbvView hE') rfl _ _ hrb)
@@ -580,7 +608,10 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
     rcases hk0 with rfl | ⟨rfl, hU⟩
     · exact ⟨hHr, hr1⟩
     · exact has_primRes hU hrr hr1
-  refine ⟨ws', bs2, N, r1, ⟨hwsT, hwsV, hbs2⟩, hN N le_rfl, ?_⟩
+  replace hN : ∀ m, max N 1 ≤ m → feval G O P m (.Env tys (append_env bs2 vars))
+      (Inox.Bridge.bodyOf q.eq) = .Ok r1 := fun m hm =>
+    (lamBodies_eval hO he' hcs hbs2 (by omega) tys).trans (hN m (by omega))
+  refine ⟨ws', bs2, max N 1, r1, ⟨hwsT, hwsV, hbs2⟩, hN _ le_rfl, ?_⟩
   -- the answer of the graph is another value that the value of the application is lowered to
   obtain ⟨-, r2, hr2, gg', hgg', hans'⟩ := hsim.app h ks k hl.kinds _
     ⟨_, hT, hw, hwE⟩ i B hj hB as ws' hH hvk' m r hr
@@ -590,8 +621,8 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
     (show canonDs (.IntV i :: ws') = canonDs (.IntV i :: ws) by simp only [canonDs, hse'])),
     ← hgf, hans] at hans'
   cases hans'
-  have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP N) hbody _ r1
-    (envTy_bounds hEt hwsT hbs2) (hN N le_rfl)).1
+  have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP _) hbody _ r1
+    (envTy_bounds hEt hwsT hbs2) (hN _ le_rfl)).1
   exact vk_det codesT_plain hO hsim hS.data hP.data (fun _ _ _ _ h => (kinds_targs h).1)
     (fun _ _ _ _ => detSorts_spec)
     (fun h' hk' v j j' h1 h2 => by
@@ -611,7 +642,7 @@ theorem runsIn_of_code [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
-    (hl : LamLow R L D q h ps b Γ xs Ts U ks k)
+    {cs : List (Id × List Id)} (hl : LamLow R L cs D q h ps b Γ xs Ts U ks k)
     (hpar : (sigOf q.eq).params = (c, .IntegerType) :: xs) (hname : (sigOf q.eq).name = h)
     {vs : List Binding} {w : Value} {j : Int} {B : Value → Prop}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
@@ -621,7 +652,8 @@ theorem runsIn_of_code [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
       (stepResTy (erase U)) w (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
-      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
+      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) (hcs : Inox.Subst.ConstsOk G cs vars) {M :
+          SmtModel}
     (hEt : EnvTy D q.ctx (.Env tys vars))
     (hcode : __smtx_model_eval M q.code = .Numeral j) : q.RunsIn G O P D S M tys vars := by
   intro c0 C0 xs0 s hh f ws n a hf hfc hws hres
@@ -652,7 +684,8 @@ theorem runsIn_of_code [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
       have : G.Unfolds := by rw [hG]; infer_instance
       rw [fapplyA_other (by intros; simp)] at hres
       cases hres
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hcs hEt hh.body hws hgg
+      hans haT
 
 end Runs
 
@@ -676,7 +709,7 @@ theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : 
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b0 b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
-    (hl : LamLow R L D q h ps b Γ xs Ts U ks k) {As : List Ty} {B' : Ty}
+    {cs : List (Id × List Id)} (hl : LamLow R L cs D q h ps b Γ xs Ts U ks k) {As : List Ty} {B' : Ty}
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs) (hAs : xs.map Prod.snd = As)
     (happ : ∀ s ∈ S, s.name = (sigOf q.eq).name → s.app = true)
     {vs : List Binding} {j : Int} {B : Value → Prop}
@@ -687,7 +720,8 @@ theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : 
       (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
-      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
+      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) (hcs : Inox.Subst.ConstsOk G cs vars) {M :
+          SmtModel}
     (hEt : EnvTy D q.ctx (.Env tys vars)) {ps0 : List Param}
     (hcode : __smtx_model_eval M q.code = trV D (mkClo h ps0 j)) :
     q.RunsIn G O P D S M tys vars := by
@@ -720,7 +754,8 @@ theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : 
       rw [Inox.Lowered.fapply_mkClo hgg hnd i (hlen.trans (by
         rw [← hAs, List.length_map, hws.length_eq])) (Inox.Lowered.fapply_mkClo_fuel hres)] at hres
       exact hres
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hbb hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hbb hE hcs hEt hh.body hws hgg
+      hans haT
 
 end Closures
 

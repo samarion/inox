@@ -122,6 +122,46 @@ theorem ontoKf_spec {s : Id} {Us : List Ty} (h : L.ontoKf R r s Us = true) :
   rw [he]
   exact ⟨hk, ontoIn_spec h⟩
 
+/-- What the checks of `Link.rightIn` say of a datatype. -/
+theorem rightIn_spec {l : List (Id × List Ty)} {dk : Id → List Ty → Bool} {cg : Ty → Option Id}
+    {fn : Ty → Bool} {s : Id} {Us : List Ty} (h : L.rightIn R l dk cg fn s Us = true) :
+    inInsts l s Us = true ∧
+      ∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+        rightTys (ontoTy L.τs dk fn (foA (L.sig R).eqSorts L.τ (inInsts l) L.nmE cg))
+          (foA (L.sig R).eqSorts L.τ (inInsts l) L.nmE cg) (L.rightIn R l dk cg fn)
+          (fieldsAt R.ctors R.sorts s Us c) = true := by
+  unfold Link.rightIn at h
+  obtain ⟨hd, h1⟩ := instFix_spec h
+  exact ⟨hd, fun c fs hc => ctorFieldsAll_spec h1 hc⟩
+
+/-- What the checks of `Link.rightKd` say of a datatype. -/
+theorem rightKd_spec {s : Id} {Us : List Ty} (h : L.rightKd R r s Us = true) :
+    L.kdOk R = true ∧ L.kdom s Us = true ∧
+      ∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+        rightTys (ontoTy L.τs (L.ontoKd R r) (fun _ => false)
+            (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none))
+          (foA (L.sig R).eqSorts L.τ L.kdom L.nmE fun _ => none) (L.rightKd R r)
+          (fieldsAt R.ctors R.sorts s Us c) = true := by
+  obtain ⟨hk, h⟩ := Bool.and_eq_true_iff.mp h
+  have he : L.rightKd R r = L.rightIn R L.kd (L.ontoKd R r) (fun _ => none) (fun _ => false) := by
+    funext s tps; unfold Link.rightKd; rw [hk]; rfl
+  rw [he]
+  exact ⟨hk, rightIn_spec h⟩
+
+/-- What the checks of `Link.rightKf` say of a datatype. -/
+theorem rightKf_spec {s : Id} {Us : List Ty} (h : L.rightKf R r s Us = true) :
+    L.kfOk R = true ∧ L.kfdom s Us = true ∧
+      ∀ c fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+        rightTys (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R)
+            (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)))
+          (foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)) (L.rightKf R r)
+          (fieldsAt R.ctors R.sorts s Us c) = true := by
+  obtain ⟨hk, h⟩ := Bool.and_eq_true_iff.mp h
+  have he : L.rightKf R r = L.rightIn R L.kf (L.ontoKf R r) (L.cgFn R) (L.ontoFn R) := by
+    funext s tps; unfold Link.rightKf; rw [hk]; rfl
+  rw [he]
+  exact ⟨hk, rightIn_spec h⟩
+
 /-- The instances `ds` are named as the link names them, and those of `ds.rich` are of `Link.ds`. -/
 structure LinkInsts (L : Link) (R : InputRead) (ds : Insts) : Prop where
   name : ds.name = L.nm
@@ -208,6 +248,37 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     rw [hn0]
     exact ⟨up w, fun _ => has_foV (ElCtors.fo (link_elKinds L R)) h1
       (by simpa only [foK] using hel), h1, h2⟩
+
+/-- `DataRight` of the instances of a link, for the datatypes of `rightKd` (`kind_right`). -/
+theorem LinkInsts.dataRight {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {PW : Program}
+    (hTW : O.TypingWF PW) {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    {fe : FunctionEquality} {G : Graph} {Cd : Vals} {up : Value → Value} (hDk : DataOk (dataOf r))
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
+    (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
+    (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)
+    (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (n : Nat) :
+    DataRight O (programWithR (dataOf r) Rf eqs extra fe) (dataOf r) (L.sig R).cmap C CT ds.dom ds.nm
+      (L.rightKd R r) L.μ n := by
+  have hwrap : ∀ a c s, L.τ.lookup a = some c → L.τs.lookup a = some s → ∀ E w,
+      O.has_type (programWithR (dataOf r) Rf eqs extra fe) E w (.ADTType s []) = true →
+        ∃ i tps, w = .ADTV c tps [.IntV i] := fun a c s h1 h2 E w hw => by
+    obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
+    exact ⟨i, [], rfl⟩
+  have hnm : ∀ s Us, ds.nm s Us = L.nmE s Us := fun s Us => by simp only [Insts.nm, h.name, Link.nmE]
+  refine ⟨fun s Us _ hd => ?_⟩
+  rw [hnm]
+  have hk := (rightKd_spec hd).1
+  have hE := ElCtors.fo (link_elKinds L R)
+  have hEl := link_elKinds L R
+  have hfn : FnOnto (L.sig R).cmap C Cd CT (fun _ => none) (fun _ => false) := fun _ _ _ h => by cases h
+  exact (kind_right (E := (L.sig R).eqSorts) (Q := (L.sig R).eqSorts) hO hTW hrp (kindsA_link hk)
+    (dataTyA_link hrm) hDk
+    (kind_onto (E := (L.sig R).eqSorts) hO hTW hrp hdat (kindsA_link hk) (dataTyA_link hrm)
+      hfn hK hE foA_spec
+      (fun s Us _ h => ⟨(ontoKd_spec h).2.2.2, (ontoKd_spec h).2.2.1⟩) hwrap)
+    hfn hK hE foA_spec (fun s Us hd _ => (kdOk_spec hk hd).choose_spec.choose_spec.choose_spec.2.2.2.2.1) hEl.1
+    (fun c s tps ks hks hs => keysFos_of_el (hEl.2 _ _ _ _ hks hs))
+    (fun s Us _ h => (rightKd_spec h).2.2) n).data s Us (rightKd_spec hd).2.1 hd
 
 /-- The values that Inox gives a datatype of `kd` are of it for `OfTy`. -/
 theorem kdom_ofTy (hO : O.Sound) (hTW : O.TypingWF R.program) (hk : L.kdOk R = true) {s : Id}

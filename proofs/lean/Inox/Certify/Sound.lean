@@ -591,6 +591,52 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
   exact inputSolutionWhy_sound sound hty hO hEC hRsp hTW (fun on => by cases on) h
     ((readInput_shareTuples certificate _ _ _).trans hR)
 
+/-- Values of the variables of the input, of their types as in `InputSolution`, that make each
+constraint hold with its comparisons in positive positions read by `σ` (`Inox.Polarity.strengthen`),
+where the constraint as it is read has a truth. -/
+def StrengthenedSolution (O : Oracle) (R : InputRead) (σ : Expr → Expr) (vs : List Value) : Prop :=
+  List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) v ∧
+      O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
+      (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
+    (R.vars.map fun p => R.tyOf p.1 p.2) ∧
+    ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
+      ∀ q ∈ R.query, (∃ n, ftruth noGraph O R.program n (Env.Env [] bs) (Inox.Polarity.strengthen σ q) = .Ok true) ∧
+        ∃ m b, ftruth noGraph O R.program m (Env.Env [] bs) q = .Ok b
+
+/-- A strengthened solution is a solution: each constraint that holds with its comparisons in
+positive positions read by `σ`, whose truth implies theirs, holds where it has a truth
+(`Inox.Polarity.posR_truth`). -/
+theorem inputSolution_of_strengthened {O : Oracle} (hO : O.Sound) {R : InputRead} {σ : Expr → Expr}
+    (hσ : Inox.Polarity.LeafUp (Inox.Polarity.ByS σ) O R.program) {vs : List Value}
+    (h : StrengthenedSolution O R σ vs) : InputSolution O R vs := by
+  obtain ⟨h1, bs, hbs, hq⟩ := h
+  refine ⟨h1, bs, hbs, fun q hmem => ?_⟩
+  obtain ⟨⟨n, hn⟩, m, b, hm⟩ := hq q hmem
+  have hb := Inox.Polarity.posR_truth hO hσ (Inox.Polarity.posR_strengthen σ q) hn hm
+  exact ⟨m, hb ▸ hm⟩
+
+/-- **`certify_sound` under intensional equality.** Where the solver compares functions as they
+are written (`function-equality intensional`), by a relation that implies their extensional
+equality, the input reads its comparisons extensionally only where its constraints have them in
+positive positions and the bodies of its functions have none (`Inox.Polarity.positiveOnly`), so
+that `strengthen σ` reads each of them by `σ` (`Inox.Polarity.positiveOnly_strengthen`). Under the
+hypotheses of `certify_sound`, for every reading `σ` of the comparisons whose truth implies theirs
+(`Inox.Polarity.LeafUp`), no values of the variables make the constraints, with their comparisons
+read by `σ`, hold, where the constraints as they are read have a truth. -/
+theorem certify_sound_strengthened {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
+    {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
+    (hR : readInput certificate = .ok R) :
+    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+      InputRead.QuotientsAssumed O { R with interps := is } →
+      ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
+        InputRead.CallsChecked O { R with interps := is } vs →
+        ∀ σ, Inox.Polarity.LeafUp (Inox.Polarity.ByS σ) O { R with interps := is }.program →
+          ¬ StrengthenedSolution O { R with interps := is } σ vs :=
+  fun is hi hA vs hC hc _ hσ hs =>
+    certify_sound sound hty hO hEC hRsp hTW h hR is hi hA vs hC hc
+      (inputSolution_of_strengthened hO hσ hs)
+
 /-- `certify_sound` for `certifyTotal`, where the questions about the types of the closures that the
 programs of the input, whose functions are total, may use are determined (`TypesDetR`), as they are where the program is
 admissible: no oracle determines them for every program (a lambda whose termination depends on the

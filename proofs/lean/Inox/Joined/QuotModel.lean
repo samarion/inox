@@ -243,6 +243,9 @@ after their simplifications (`InputRead.final`). -/
 theorem final_of_solution (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hft : R.funTysOk = true)
     (hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
       (isFunArrow p.2 = true ∧ R.loose p.2 = false)) {vs : List Value}
+    (hself : ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
+      O.has_type R.program (.Env [] (R.bindsOf vs)) v (R.tyOf x T) = true →
+        ∀ n s, O.value_eq R.program n v v = .Ok s → s = true)
     (hsol : InputSolution O R vs) : ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.final, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true := by
   obtain ⟨hvsT, bs, hbs, hq⟩ := hsol
@@ -264,6 +267,7 @@ theorem final_of_solution (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R
       cases hpf
       obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
       exact ⟨v, hv1, (hv2.resolve_right fun h => absurd h.1 (by assumption)).2.2.1⟩
+  rcases List.mem_append.mp hf with hf | hf
   · obtain ⟨p, _, hpf⟩ := List.mem_filterMap.mp hf
     obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
     split at hpf
@@ -275,6 +279,38 @@ theorem final_of_solution (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R
       exact ⟨v, hv1, primValue_of_typed hpT (typed_of_not_fun (O := O) (.inl ⟨hv2.2.2.1, hv2.2.2.2.2⟩)
         (by simp [hpT]))⟩
     · cases hpf
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hf
+    obtain ⟨T, hT, -⟩ := R.selfs_spec hx
+    obtain ⟨v, hv, h⟩ := bind_lookup_typed (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs
+      (by rw [List.map_map]; exact hbs) (by rw [List.map_map]; exact hvsT) x (R.tyOf x T)
+      (by rw [lookup_map_snd, hT]; rfl)
+    exact ⟨v, hv, hself x hx T v hT (h.elim (·.2.1) (·.1))⟩
+
+omit [FunTyping] in
+/-- The values of the variables of `InputRead.selfs` are equal to themselves, by the laws of the quotients
+of the input. -/
+theorem selfs_refl (hO : O.Sound) (hTW : O.TypingWF R.program) {E : Bool → Id → Bool}
+    (hS : SortsCmp E R.program)
+    (hsf : ∀ x ∈ R.selfs, ∀ T, R.vars.lookup x = some T → cmpT E false (erase (R.tyOf x T)) = true)
+    {F I : Value → Prop} {A : Id → Option (List Ty)} {vars : List (Id × Ty)} {qs : List Expr}
+    (hA : QuotientAssumption (LinkRep E O R.program) O R.program (fieldShapes R.program) A vars qs F I
+      (fun f => R.props.contains f = true)) {bs : List Binding} :
+    ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
+      O.has_type R.program (.Env [] bs) v (R.tyOf x T) = true →
+        ∀ n s, O.value_eq R.program n v v = .Ok s → s = true := by
+  intro x hx T v hT hv n s hs
+  obtain ⟨-, -, -, hP⟩ := R.selfs_spec hx
+  have hc := hsf x hx T hT
+  have hv' := Inox.Quotient.hasE_of_type hTW hO _ v (Nat.lt_succ_self _) _ (.Env [] bs) _ (Nat.lt_succ_self _) hv
+  simp only [env_types, Inox.QEquiv.resolveT_nil] at hv'
+  obtain ⟨m, hm⟩ := Inox.Quotient.veq_refl hO hA.laws.bool (Inox.Quotient.hasS_of_hasE hS hO hA.laws.bool
+    (fun f tps y hy => by
+      obtain ⟨-, c, -, -, -, hc, -⟩ := id hy
+      exact hA.boolRep hc (by rw [hP c f hc]; decide) hy) hv' hc)
+  have h1 : O.value_eq R.program (max m n) v v = .Ok true := hm (max m n) (Int.le_max_left _ _)
+  have h2 := (Inox.Bridge.value_eq_mono_all hO (Int.le_max_right m n) v v).ok hs
+  rw [h1] at h2
+  cases h2; rfl
 
 variable [ByResults]
 
@@ -491,6 +527,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hHQ : HasQuotients R.program)
     {E : Bool → Id → Bool} {F I : Value → Prop} (hS : SortsCmp E R.program)
     (hcmp : ∀ s, es.contains s = true → cmpT E false (.ADTType (L.srt s) (L.instTargs R s)) = true)
+    (hsf : ∀ x ∈ R.selfs, ∀ T, R.vars.lookup x = some T → cmpT E false (erase (R.tyOf x T)) = true)
     {GT : Ty → Prop} (hGT : ClosedUnder R.ctors R.sorts GT)
     (hvG : ∀ p ∈ R.vars, isFunArrow p.2 = false → GT (erase p.2))
     (hRO : RepsOfTy R.ctors R.sorts GT
@@ -574,7 +611,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       exact ⟨List.mem_append_left _ (List.mem_map_of_mem hx), fun q hq => hφ q hq, he⟩
     · obtain ⟨_, _, -, -, -, -, -, -, -, -, hφ, he, -⟩ := waCheck_spec (hwac _ hx)
       exact ⟨List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩), hφ, he⟩
-  obtain ⟨bs, hbs, hsol⟩ := final_of_solution hO hRsp hTW hft hvT hSol
+  obtain ⟨bs, hbs, hsol⟩ := final_of_solution hO hRsp hTW hft hvT (selfs_refl hO hTW hS hsf hA) hSol
   have hvsT := hSol.1
   have hbe := bindsOf_eq hbs
   have hsrc0 := hsrc
@@ -767,7 +804,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
         exact this, rfl⟩)
-      hHQ hC hQt hKt hQ hK hBE hPr hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow
+      hHQ hC hQt hKt hQ hK hBE hPr (fun c f _ _ _ hf => by simp [Link.sig, hQL] at hf) hBb hKb hcmpb hrbk hcl hS hcmp hA hcon hsig hLow
       fun _ _ => ⟨trivial, fun _ h => by simp [wrapsIn] at h⟩
   have hCrep : C.rep = chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program) := by
     simp only [C, linkCodes_of_eq hHQ]; rfl

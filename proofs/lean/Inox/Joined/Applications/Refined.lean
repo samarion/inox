@@ -885,7 +885,7 @@ theorem keysIn_linkG {cd : Ty → Value → Int} {R : InputRead} {L : Link}
       · cases h
       · cases h
       · cases h
-      · rw [((L.wits R).ek_wit _ rfl).1] at h; cases h
+      · rw [((L.wits R).ek_wit _ rfl (by simp)).1] at h; cases h
     · have hT' : (L.wkeys R).lookup k.1 = some T := hT
       rw [hgw k hm] at hT'; cases hT'
 

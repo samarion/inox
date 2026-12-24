@@ -23,8 +23,8 @@ import all Inox.Semantics
 
 Where a call has a value, so do those that the evaluation of the body of its function goes through
 (`called_of_defReaches`). The script unfolds some of these; the calls at a construction of a datatype
-value, such as a list given by its elements, are followed here to the end (`builtRuns`): their
-arguments are smaller and smaller. Each comes with a guard, that of the call that it comes from with
+value, such as a list given by its elements, are followed here to the end (`builtRuns`), as long as
+their arguments get smaller (`shrinks`). Each comes with a guard, that of the call that it comes from with
 the conditions of the path to it, and also with the fields of the construction in place of their
 selections (`selAll`).
 -/
@@ -72,15 +72,33 @@ def runsOf (D : List Data) (S : List Sig) (ds : List FnDef) (keep : SmtTerm → 
         if keep c && defReaches D S e (lits g true) c q.2 then [(g, c), (g, selArgs c)] else []
     else []
 
-/-- The calls that those of `J` at constructions of datatype values go through, at most `n` deep. -/
+/-- `t` is a construction of a datatype value. -/
+def isBuilt (t : SmtTerm) : Bool :=
+  match smtHead t with | .DtCons _ _ _ => true | _ => false
+
+/-- `a` is one of the arguments of the applications that `t` consists of, such as a field of a
+construction, or one of a field of it. -/
+def isPartOf (a : SmtTerm) : SmtTerm → Bool
+  | .Apply f x => decide (a = x) || isPartOf a x || isPartOf a f
+  | _ => false
+
+/-- The call `c'`, which the call `c` goes through, has a construction that is a part of an argument
+of `c`, or an argument of `c` where it calls another function. Other calls, such as those of a
+function that calls itself at a construction around its argument, could be followed forever. -/
+def shrinks (c c' : SmtTerm) : Bool :=
+  let as := (smtArgs c).map selAll
+  let other := !decide (smtHead c = smtHead c')
+  (smtArgs c').any fun a => isBuilt a && as.any fun b => isPartOf a b || (other && decide (a = b))
+
+/-- The calls that those of `J` at constructions of datatype values go through, and those that these
+go through in turn while the constructions get smaller (`shrinks`), at most `n` deep. -/
 def builtRuns (D : List Data) (S : List Sig) (ds : List FnDef) (keep : SmtTerm → Bool) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, _ => []
   | n + 1, J =>
-    let N := ((J.filter fun q => (smtArgs q.2).any fun a =>
-      match smtHead a with | .DtCons _ _ _ => true | _ => false).flatMap
-        (runsOf D S ds keep)).eraseDups
-    if N.isEmpty then [] else N ++ builtRuns D S ds keep n N
+    let N := (J.filter fun q => (smtArgs q.2).any isBuilt).map fun q => (q.2, runsOf D S ds keep q)
+    let next := (N.flatMap fun (c, ps) => ps.filter fun p => shrinks c p.2).eraseDups
+    (N.flatMap (·.2)).eraseDups ++ if next.isEmpty then [] else builtRuns D S ds keep n next
 
 section Sound
 variable [FunTyping]
@@ -182,16 +200,20 @@ theorem inv_builtRuns [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
         Inv G O P D S M (builtRuns D S ds keep n J)
   | 0, _, _ => fun _ h => absurd h List.not_mem_nil
   | n + 1, J, hJ => by
-    have hN : Inv G O P D S M (((J.filter fun q => (smtArgs q.2).any fun a =>
-        match smtHead a with | .DtCons _ _ _ => true | _ => false).flatMap
-          (runsOf D S ds keep)).eraseDups) := by
-      intro p hp hg
-      obtain ⟨q, hq, hp⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hp)
-      exact inv_runsOf hO hty hS hP hE hw hC keep (hJ q (List.mem_filter.mp hq).1) p hp hg
+    have hr : ∀ x ∈ (J.filter fun q => (smtArgs q.2).any isBuilt).map
+        (fun q => (q.2, runsOf D S ds keep q)), Inv G O P D S M x.2 := by
+      intro x hx
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
+      exact inv_runsOf hO hty hS hP hE hw hC keep (hJ q (List.mem_filter.mp hq).1)
     simp only [builtRuns]
-    split
-    · exact fun _ h => absurd h List.not_mem_nil
-    · exact inv_append hN (inv_builtRuns hO hty hS hP hE hw hC keep n hN)
+    refine inv_append (fun p hp => ?_) ?_
+    · obtain ⟨x, hx, hp⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hp)
+      exact hr x hx p hp
+    · split
+      · exact fun _ h => absurd h List.not_mem_nil
+      · refine inv_builtRuns hO hty hS hP hE hw hC keep n fun p hp => ?_
+        obtain ⟨x, hx, hp⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hp)
+        exact hr x hx p (List.mem_filter.mp hp).1
 
 end Sound
 

@@ -381,7 +381,7 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
     { ctor := fun c θ c' hc => ?_, ctorInj := fun c θ d θ' c' hc hd => ?_,
       ctor1 := fun c c' hc θ => ?_, fieldInj := fun i f g f' hf hg => ?_,
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
-      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_,
+      kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
       noEq := sortEq_programWithR _ _ _ _, elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,
       partialP := fun _ => by simp [linkProgram, programWithR, partialFns],
@@ -477,6 +477,17 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
         · cases hv
       · cases hv
     · cases hv
+  · simp only [Link.sig] at hf
+    split at hf
+    · cases hf
+    split at hf
+    · next c0 s fs0 h1 =>
+      split at hf
+      · next s0 tps inv eq h2 =>
+        cases hf
+        exact ⟨_, _, _, _, _, _, c0, s, fs0, s0, tps, eq, rfl, h1, h2⟩
+      · cases hf
+    · cases hf
   · simp only [Link.sig, Link.ctorAt] at hc
     split at hc
     swap

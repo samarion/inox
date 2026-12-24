@@ -60,6 +60,16 @@ theorem keyed_head {k key : Sexp} {args xs : List Sexp} {h : String} (hh : Flat 
   · simp only [Sexp.expr.injEq, List.cons.injEq, Sexp.atom.injEq] at e
     rcases hh with rfl | rfl | rfl | rfl <;> simp at e
 
+/-- The unions of a bag aren't printed with an operation that the printer flattens. -/
+theorem unionsFrom_print_ne {h : String} (hh : Flat h) (st : Sexp)
+    (xs : List (List Bool × Sexp × Sexp)) (ys : List Sexp) :
+    unionsFrom printOps (.expr [.atom "as", .atom "bag.empty", st]) xs ≠ .expr (.atom h :: ys) := by
+  refine unionsFrom_of printOps (fun s => ∀ zs, s ≠ .expr (.atom h :: zs)) ?_ ?_ _ xs ?_ ys
+  all_goals
+    intros
+    simp only [printOps, ne_eq, Sexp.expr.injEq, List.cons.injEq, Sexp.atom.injEq]
+    rcases hh with rfl | rfl | rfl | rfl <;> simp
+
 -- `done` keeps `simp` from rewriting `hh` where it doesn't close the goal
 set_option linter.unusedTactic false in
 /-- A print that applies an operation that the printer flattens is that of a sum or a product of
@@ -117,6 +127,7 @@ theorem printed_head (N : Names) (c : Ctx) (a : Expr) (h : String) (xs : List Se
     obtain ⟨_, _, hp⟩ := hp
     first
       | exact (keyed_head hh hp).elim
+      | exact (unionsFrom_print_ne hh _ _ _ hp).elim
       | (simp only [Sexp.expr.injEq, List.cons.injEq, Sexp.atom.injEq] at hp
          exact absurd hp.1 (hne _ (by simp [Flat]))))
 
@@ -387,7 +398,7 @@ theorem readBack_not_plus (N : Names) (c : Ctx) (e : Expr) (he : ∀ a b, e ≠ 
     exact foldl_ne (· ≠ Expr.Plus x y) _ (fun _ p => by cases p; simp) _ _ (by simp)
   all_goals
     simp only [readBack, Inox.Input.mkAssume, Inox.Input.mkIte, Inox.Input.mkEquals,
-      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot]
+      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot, flatBag]
   all_goals (repeat' split)
   all_goals first
     | exact timesNest_not_plus (timesSpine_ne_nil _) (timesSpine_ne_nil _) _ _
@@ -593,7 +604,7 @@ theorem readBack_not_times (N : Names) (c : Ctx) (e : Expr) (he : ∀ a b, e ≠
     exact foldl_ne (· ≠ Expr.Times x y) _ (fun _ p => by cases p; simp) _ _ (by simp)
   all_goals
     simp only [readBack, Inox.Input.mkAssume, Inox.Input.mkIte, Inox.Input.mkEquals,
-      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot]
+      Inox.Input.mkAnd, Inox.Input.mkOr, Inox.Input.mkImplies, Inox.Input.mkNot, flatBag]
   all_goals (repeat' split)
   all_goals first
     | exact plusNest_not_times (plusSpine_ne_nil _) (plusSpine_ne_nil _) _ _

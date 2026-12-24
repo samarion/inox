@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.SetLaws
 public import Inox.Entailed
 public import Inox.RuleSteps
 import all Cpc.Logos
@@ -20,22 +21,24 @@ import all Logos.Sexp
 A step of the proof of the rule `trust` concludes what cvc5 has no rule for. Logos takes it as an
 assumption, and the theorems as a hypothesis (`TermSteps.TrustedHold`). `trustOk` decides this
 hypothesis where what each of these steps concludes holds in every model by the entailment that the
-rules use (`entailedBy`), from no clauses. A step with premises trusts that they imply its
+rules use (`entailedBy`), from the laws of the sets that it mentions (`setLaws`). A step with premises trusts that they imply its
 conclusion (`trustPremises`).
 -/
 
 namespace Inox.Certify
 
-open Inox.Extend
+open Inox.Extend Inox.Fresh
 
 /-- Whether what each of the trusted steps concludes holds in every model. -/
 def trustOk (r : TermSteps) : Bool :=
-  r.trusted.all fun t => Inox.entailedBy [] [] [] (__eo_to_smt t)
+  r.trusted.all fun t => 
+    let φ := __eo_to_smt t
+    Inox.entailedBy [] (setLaws (subterms φ)) [] φ
 
 /-- What the trusted steps that `trustOk` accepts conclude holds in every model. -/
 theorem trustOk_sound (hty : LogosTyping) {r : TermSteps} (h : trustOk r = true) :
     r.TrustedHold := fun t ht _ hwf =>
   Inox.entailedBy_sound hty (eqs := []) (fun _ he => by cases he) hwf
-    (fun _ hc => by cases hc) (fun _ hp => by cases hp) (List.all_eq_true.mp h t ht)
+    (setLaws_hold hty hwf _) (fun _ hp => by cases hp) (List.all_eq_true.mp h t ht)
 
 end Inox.Certify

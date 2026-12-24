@@ -133,8 +133,26 @@ theorem read_BagAdd (c : Ctx) (m : Nat) (sa sb : Sexp) :
 theorem read_MultiplicityInBag (c : Ctx) (m : Nat) (sa sb : Sexp) :
     readExpr c (m + 1) (.expr [.atom "bag.multiplicity", sa, sb]) = (do pure (.MultiplicityInBag (← readExpr c m sa) (← readExpr c m sb))) := rfl
 
-theorem read_BagUnion (c : Ctx) (m : Nat) (sa sb : Sexp) :
-    readExpr c (m + 1) (.expr [.atom "bag.union", sa, sb]) = (do pure (.BagUnion (← readExpr c m sa) (← readExpr c m sb))) := rfl
+theorem read_BagUnion (c : Ctx) (m : Nat) (sa sb : Sexp)
+    (h : bagChain (.expr [.atom "bag.union", sa, sb]) = none) :
+    readExpr c (m + 1) (.expr [.atom "bag.union", sa, sb]) = (do pure (.BagUnion (← readExpr c m sa) (← readExpr c m sb))) := by
+  have e : readExpr c (m + 1) (.expr [.atom "bag.union", sa, sb]) =
+      match readBag c (readExpr c m) (.expr [.atom "bag.union", sa, sb]) with
+      | some r => r
+      | none => (do pure (.BagUnion (← readExpr c m sa) (← readExpr c m sb))) := rfl
+  rw [e, readBag, h]; rfl
+
+/-- The unions of a bag of several pairs read back as the bag of the pairs. -/
+theorem read_bagChain (c : Ctx) (m : Nat) (sa sb : Sexp) {t : Sexp} {ps : List (Sexp × Sexp)}
+    (h : bagChain (.expr [.atom "bag.union", sa, sb]) = some (t, ps)) :
+    readExpr c (m + 1) (.expr [.atom "bag.union", sa, sb]) = (do
+      let qs ← ps.mapM fun (k, v) => do pure (ExprPair.ExprPair (← readExpr c m k) (← readExpr c m v))
+      pure (.FiniteBag qs (← tyRead c t))) := by
+  have e : readExpr c (m + 1) (.expr [.atom "bag.union", sa, sb]) =
+      match readBag c (readExpr c m) (.expr [.atom "bag.union", sa, sb]) with
+      | some r => r
+      | none => (do pure (.BagUnion (← readExpr c m sa) (← readExpr c m sb))) := rfl
+  rw [e, readBag, h]; rfl
 
 theorem read_BagIntersection (c : Ctx) (m : Nat) (sa sb : Sexp) :
     readExpr c (m + 1) (.expr [.atom "bag.intersection", sa, sb]) = (do pure (.BagIntersection (← readExpr c m sa) (← readExpr c m sb))) := rfl
@@ -760,6 +778,26 @@ theorem readSym_keyed0 (c : Ctx) (rd : Sexp → Except String Expr) (k : String)
     readSym c rd (.expr [.atom "as", .atom k, .expr (t :: ts)]) = some (readKeyed0 c k t ts) := by
   simp [readSym, h]
 
+theorem readSym_unkeyed0 (c : Ctx) (rd : Sexp → Except String Expr) (k : String) (r : Sexp)
+    (h : isSym k = true) (hu : c.table.unkeyed.contains k = true)
+    (hr : ∀ t ts, r ≠ .expr (t :: ts)) :
+    readSym c rd (.expr [.atom "as", .atom k, r]) = some (readKeyed0 c k (.atom "") []) := by
+  have hu : k ∈ c.table.unkeyed := by simpa using hu
+  match r, hr with
+  | .atom _, _ => simp [readSym, h, hu]
+  | .expr [], _ => simp [readSym, h, hu]
+  | .expr (t :: ts), hr => exact absurd rfl (hr t ts)
+
+theorem readSym_unkeyed (c : Ctx) (rd : Sexp → Except String Expr) (k : String) (r : Sexp)
+    (args : List Sexp) (h : isSym k = true) (hu : c.table.unkeyed.contains k = true)
+    (hr : ∀ ts, r ≠ .expr ts) :
+    readSym c rd (.expr (.expr [.atom "as", .atom k, r] :: args)) =
+      some (readKeyed c rd k [] args) := by
+  have hu : k ∈ c.table.unkeyed := by simpa using hu
+  match r, hr with
+  | .atom _, _ => simp [readSym, h, hu]
+  | .expr ts, hr => exact absurd rfl (hr ts)
+
 theorem tyRead_of {c : Ctx} {s : Sexp} {t : Ty} (h : tyOf c s = some t) : tyRead c s = .ok t := by
   simp only [tyRead, h]
 
@@ -785,9 +823,27 @@ theorem printExprs_nil {N : Names} {es : List Expr} (h : printExprs N es = some 
 theorem bang_of_sym {k : String} (h : isSym k = true) : '!' ∈ k.toList := by
   simp [isSym] at h; exact h.1
 
-theorem read_ite (c : Ctx) (m : Nat) (i a b : Sexp) :
+theorem read_ite (c : Ctx) (m : Nat) (i a b : Sexp)
+    (h : bagChain (.expr [.atom "ite", i, a, b]) = none) :
     readExpr c (m + 1) (.expr [.atom "ite", i, a, b]) =
-      readIte (readExpr c m) (.expr [.atom "ite", i, a, b]) i a b := rfl
+      readIte (readExpr c m) (.expr [.atom "ite", i, a, b]) i a b := by
+  have e : readExpr c (m + 1) (.expr [.atom "ite", i, a, b]) =
+      match readBag c (readExpr c m) (.expr [.atom "ite", i, a, b]) with
+      | some r => r
+      | none => readIte (readExpr c m) (.expr [.atom "ite", i, a, b]) i a b := rfl
+  rw [e, readBag, h]; rfl
+
+/-- The unions of a bag of several pairs, under a condition, read back as the bag of the pairs. -/
+theorem read_iteChain (c : Ctx) (m : Nat) (i a b : Sexp) {t : Sexp} {ps : List (Sexp × Sexp)}
+    (h : bagChain (.expr [.atom "ite", i, a, b]) = some (t, ps)) :
+    readExpr c (m + 1) (.expr [.atom "ite", i, a, b]) = (do
+      let qs ← ps.mapM fun (k, v) => do pure (ExprPair.ExprPair (← readExpr c m k) (← readExpr c m v))
+      pure (.FiniteBag qs (← tyRead c t))) := by
+  have e : readExpr c (m + 1) (.expr [.atom "ite", i, a, b]) =
+      match readBag c (readExpr c m) (.expr [.atom "ite", i, a, b]) with
+      | some r => r
+      | none => readIte (readExpr c m) (.expr [.atom "ite", i, a, b]) i a b := rfl
+  rw [e, readBag, h]; rfl
 
 theorem readIte_plain (rd : Sexp → Except String Expr) (e i a b : Sexp)
     (h1 : ∀ x, i = .expr [.atom "fp.isNaN", x] → fpToBVOf x e = none)
@@ -922,6 +978,14 @@ theorem ty_sizeOf_pos (t : Ty) : 1 ≤ sizeOf t := by
 theorem printExprs_ne {N : Names} {e : Expr} {es : List Expr} {ss : List Sexp}
     (h : printExprs N (e :: es) = some ss) : ss ≠ [] := by
   rintro rfl; exact absurd (printExprs_nil h) (by simp)
+
+/-- What holds of a bag, of every union and of every conditional holds of the unions of the
+bag. -/
+theorem unionsFrom_of {α : Type} (o : UnionOps α) (P : α → Prop) (hu : ∀ a b, P (o.union a b))
+    (hi : ∀ i a b, P (o.ite i a b)) : ∀ (bag : α) (xs : List (List Bool × α × α)), P bag →
+      P (unionsFrom o bag xs)
+  | _, [], h => h
+  | _, (_, _, _) :: xs, _ => unionsFrom_of o P hu hi _ xs (by split <;> first | exact hu _ _ | exact hi _ _ _)
 
 theorem fuel_succ {n k : Nat} (h : k < n) : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
 

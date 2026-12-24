@@ -1339,6 +1339,59 @@ def AsBack (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       TyOk O Θ env → Al.as env' p' = some true → (asmC noGraph O Ps).as env p = some true
 
+/-- Where the field `f` of `y` runs out of fuel, so does `y`, and so does any field of it. -/
+theorem feval_select_oof {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {y : Expr} {f g : Id} (h : fevalA A G O P fuel env (.ADTSelector y f) = .OutOfFuel) :
+    fevalA A G O P fuel env (.ADTSelector y g) = .OutOfFuel := by
+  cases hv : fevalA A G O P fuel env y with
+  | Ok v => rw [feval_select hv] at h; exact absurd h (selectOf_ne_oof _ _ _)
+  | Stuck => simp only [fevalA, hv] at h; cases h
+  | OutOfFuel => simp only [fevalA, hv]
+
+/-- A disjunction of two operands that runs out of fuel, as does the one with another second
+operand, which runs out of fuel where the first does and the first operand is false. -/
+theorem feval_or2_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b b' : Expr}
+    (hb : feval_boolA A G O P fuel env a = .Ok false → fevalA A G O P fuel env b = .OutOfFuel →
+      fevalA A G O P fuel env b' = .OutOfFuel)
+    (h : fevalA A G O P fuel env (.Or [a, b]) = .OutOfFuel) :
+    fevalA A G O P fuel env (.Or [a, b']) = .OutOfFuel := by
+  simp only [fevalA, feval_orA] at h ⊢
+  cases hc : feval_boolA A G O P fuel env a with
+  | Ok c =>
+    cases c with
+    | true => simp [hc] at h
+    | false =>
+      simp only [hc, Bool.false_eq_true, dite_false] at h ⊢
+      have hb0 : fevalA A G O P fuel env b = .OutOfFuel := by
+        simp only [feval_boolA] at h
+        cases e : fevalA A G O P fuel env b with
+        | Ok v => cases v <;> simp_all; split at h <;> cases h
+        | Stuck => simp_all
+        | OutOfFuel => rfl
+      simp only [feval_boolA, hb hc hb0]
+  | Stuck => simp [hc] at h
+  | OutOfFuel => rfl
+
+/-- The disjunction of the test that `y` is not of `C` and of a let of the field `f` of `y` runs
+out of fuel only where the one with the let inlined does. -/
+theorem feval_orGuardLet_oof {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program}
+    (hA : Inox.FLocal.ALocal A) {fuel : Int} {env : Env} {y b b' : Expr} {x C f : Id} {m : Nat}
+    (hs : Inox.Simplified.substL x (.ADTSelector y f) m b = some b')
+    (h : fevalA A G O P fuel env (.Or [.Not (.IsConstructor y C), .Let x (.ADTSelector y f) b]) =
+      .OutOfFuel) :
+    fevalA A G O P fuel env (.Or [.Not (.IsConstructor y C), b']) = .OutOfFuel := by
+  refine feval_or2_oof (fun h1 hb0 => ?_) h
+  obtain ⟨tps, vs, hv⟩ := feval_notIsC_false h1
+  have hsel : fevalA A G O P fuel env (.ADTSelector y f) ≠ .OutOfFuel := by
+    rw [feval_select hv]; exact selectOf_ne_oof _ _ _
+  generalize Expr.ADTSelector y f = a at hs hsel hb0
+  simp only [fevalA] at hb0
+  split at hb0
+  · next w hw => rw [Inox.Simplified.substL_evalA hA hw _ _ _ hs] at hb0; exact hb0
+  · cases hb0
+  · next hw => exact absurd hw hsel
+
 set_option maxHeartbeats 400000 in
 mutual
 
@@ -1497,6 +1550,29 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
   intro Θ Γ e e' k h
   change LowersAt (S.at []) Θ Γ e e' k at h
   induction h
+  case letSib x f g s y y' b b' e' k m n0 hs hy hfg hst hb ihy ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N, hN⟩ := ihb Bf env env' hΓ hTy fuel hfn v' hv
+    refine ⟨N, ?_⟩
+    cases ha : fevalA (asmC noGraph O Ps) noGraph O Ps N env (.ADTSelector y f) with
+    | Ok va =>
+      generalize Expr.ADTSelector y f = a at hs ha ⊢
+      simp only [fevalA, ha]
+      rw [Inox.Simplified.substL_evalA Inox.FLocal.asmC_local ha _ _ _ hs]
+      exact hN
+    | Stuck =>
+      generalize Expr.ADTSelector y f = a at hs ha ⊢
+      simp [fevalA, ha]
+    | OutOfFuel =>
+      -- the body has a value, as what it is lowered to does, so the field `g` has one, and so `y`
+      rcases strict_oof hO hΓ.has (H.hC.noInv_nof hSP) (feval_select_oof (g := g) ha) n0 b' hst
+        with h1 | h1
+      · obtain ⟨M, hM⟩ := H.stuckAt hb Bf env env' hΓ hTy N h1
+        have h2 := hM (max M fuel) (by omega)
+        rw [(Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO
+          (show fuel ≤ max M fuel by omega) _ env').ok (toC hO hAl hv)] at h2
+        cases h2
+      · exact absurd h1 hN
   case letSubst x a b b' e' k m hs hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨N, hN⟩ := ihb Bf env env' hΓ hTy fuel hfn v' hv
@@ -2430,6 +2506,10 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       · exact ⟨N0, by simp [fevalA, feval_orA, hN0 N0 (Int.le_refl _)]⟩
     · cases hv
     · cases hv
+  case orGuardLet x C f s y y' b b' e' k m hy hf hs h ihy ih =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N, hN⟩ := ih Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨N, fun h' => hN (feval_orGuardLet_oof Inox.FLocal.asmC_local hs h')⟩
   case orGroup es e' k j h ih =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨N, hN⟩ := ih Bf env env' hΓ hTy fuel hfn v' hv
@@ -4488,6 +4568,58 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
           [.Binding p (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)])
         (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ (hvx _) rfl (fun _ _ _ => rfl) n0 B I
         hI, hR1]
+      cases r1 <;> noOOF
+  case adtInvCall Θ Γ c c' f q J ks k0 tps tps' es es' xs hc hf0 hx hl hlk hfr hi ha hk0
+      ihi iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ :=
+      H.hC.invFn c f hf0
+    obtain ⟨_, fs, fs', _, hP, _⟩ := H.hC.ctor c _ c' (ctorAt_val hO H.hC hTy hc)
+    obtain ⟨vs', hvs'⟩ := lets_list_okA hLoc hfr hl hv
+    cases env' with
+    | Env tys' l' =>
+    have hv2 : fevalA Al G O P fuel (.Env tys' (letEnv xs vs' l'))
+        (.Assume J (.ADT c' tps' (xs.map .Variable))) = .Ok v' := by
+      rw [← lets_okA hLoc hfr hl hvs']
+      have hp0 := peel_lets (b := .Assume J (.ADT c' tps' (xs.map .Variable))) (by simp only [peel])
+        xs es'
+      simpa only [peelK, hp0] using hv
+    obtain ⟨hJ, -⟩ := assume_inv hv2
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env _ hΓ hTy fuel hfn (.TupleV vs') (by simp only [peelK, peel, fevalA, hvs']))
+    cases r0 with
+    | OutOfFuel => exact absurd rfl hr0
+    | Stuck =>
+      refine ⟨N0, ?_⟩
+      simp only [fevalA, tuple_stuck.mp (hN0 N0 (Int.le_refl _))]; simp
+    | Ok tv =>
+      have hT0 := hN0 N0 (Int.le_refl _)
+      obtain ⟨hks, t', rt, Ne2, -, e2⟩ := (both _ ha).1 Bf env _ hΓ hTy N0 (Int.self_le_toNat _) _ hT0
+      obtain ⟨vs, rfl⟩ : ∃ vs, tv = .TupleV vs := by cases hks <;> exact ⟨_, rfl⟩
+      obtain ⟨vs'', rfl, hvks⟩ := vk_tuple_inv rt
+      have hu := ok_unique_monoA hO hAl (show fevalA Al G O P fuel (.Env tys' l') (.Tuple es') = .Ok (.TupleV vs')
+        by simp only [fevalA, hvs']) e2
+      injection hu with hu
+      subst hu
+      have hln := vks_length hvks
+      obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO H.hC H.hSrc hTy hc hf0 hk0
+        hks hvks
+      have hE := envOk_one (G := G) (O := O) (P := P) (B := Bf) (q := q)
+        (tys := env_types env) hk hvk (fun n _ => eval_ctor_vars (l' := l') hP hx (by omega) n)
+      have hTx : TyOk O Θ (.Env (env_types env)
+          [.Binding q (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)]) :=
+        tyOk_types hTy rfl
+      obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+        (ihi Bf _ _ hE hTx fuel hfn _ (peel_ok _ hJ.choose_spec).choose_spec)
+      refine ⟨max (max N0 N1) 0 + 1, ?_⟩
+      have hl1 : feval_listA (asmC noGraph O Ps) noGraph O Ps (max (max N0 N1) 0 + 1) env es = .Ok vs :=
+        eval_tuple_inv (hN0 _ (by omega))
+      have hR1 := hN1 (max (max N0 N1) 0 + 1) (by omega)
+      subst hPs
+      simp only [fevalA, hl1]
+      rw [fconstructA]
+      simp only [hcs, hss]
+      rw [← eval_call_var (q := q), hR1]
       cases r1 <;> noOOF
   case unintRefLet f c g r r' xs ys ks k0 tps θ tps' tpc es es' pred p' m
       hu htt hte hg hr hpq ha hy hl hfr hp hug iha =>

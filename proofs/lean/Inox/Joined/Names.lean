@@ -1392,7 +1392,7 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   let us := (varUnints input definitions).map (·.1)
-  let t := unintTable us symbols
+  let t := unintTable certificate us symbols
   let pairsOf (name : String) : List (String × String) := rows.flatMap fun
     | .expr (.atom n :: ps) =>
       if n == name then ps.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none
@@ -3446,6 +3446,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | .Ok (.Sort _ _ (some inv) _) => match lookup_fun R.funs inv with
         | .Ok (.FunDef g _ [p] _ _ B) => if g = inv then some (p, fs, B) else none
         | _ => none
+      | _ => none
+    | _ => none
+  invFn c := if !L.quots.isNone then none else match lookup_ctor R.ctors c with
+    | .Ok (.Constructor _ s _) => match lookup_sort R.sorts s with
+      | .Ok (.Sort _ _ (some inv) _) => some inv
       | _ => none
     | _ => none
   apps g := if L.na.contains g then none else

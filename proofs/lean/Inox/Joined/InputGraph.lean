@@ -113,6 +113,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
       S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
     (hP : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, ks) → (S.clSorts s = true ∨ Eb s = true) → ¬ Pr f)
+    (hEi : ∀ c f tps s ks, S.invFn c = some f → S.kinds c tps = some (s, ks) → Bt s = false)
     (hBb : BaseOk S.kinds Eb D) (hKb : KindTys Ps S.kinds Eb D σ)
     (hcmpb : ∀ s, Eb s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
     (hrb : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
@@ -136,7 +137,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (by simpa [truthOk, hq, hB, hBs] using h) he
   src := by
     rw [linkCodes_of_eq hE] at hsig hN ⊢
-    exact source_of_typed hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hcl hS hcmp hA hcon hsig hN hG
+    exact source_of_typed hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hEi hcl hS hcmp hA hcon hsig hN hG
   plain h := by rw [hq] at h; cases h
 
 end
