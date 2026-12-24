@@ -453,7 +453,7 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk
       TakesCode (linkCT O (linkCd O R.program) R L) C Cd g j (lamClo ps b [] vs) := by
   obtain ⟨-, hld, -⟩ := lamsClosed_lam h hg
   obtain ⟨hb, hrel, hpr⟩ := lc_caps hO h hg hC hCd hws
-  obtain ⟨_, _, -, -, -, hco, hwf⟩ := lamRen_code hO hTW h hg (.inl rfl) (tys := []) (.inl rfl) hb hrel
+  obtain ⟨_, _, -, -, -, hco, hwf⟩ := lamRen_code hO hTW (absurd · off) h hg (.inl rfl) (tys := []) (.inl rfl) hb hrel
   have hat : LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c ws
       (lamClo ps b [] vs) := by
     refine ⟨_, .code g, .Env [] vs, 1, .inr ⟨rfl, ps, b, lams_lc h hg, rfl⟩, hws, ?_⟩

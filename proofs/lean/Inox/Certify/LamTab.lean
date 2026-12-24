@@ -77,7 +77,7 @@ def lamTabOnce (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
     (l.places.map fun ts => { l with place := ts.filter fun t =>
       !(liftCond R L1 D S { l with place := [t] }
         (((L.sig R).lams l.sig.name).elim [] (·.1))).isEmpty }).filter (liftOk2W R L1 L2 D S Γ)
-  ⟨cs ++ ls.map (·.code D), cs.filter fun q =>
+  ⟨cs ++ ls.map (·.code D Γ), cs.filter fun q =>
       lamFailOkB true R r L1 q.guard q.eq && lamFailOkB true R r L2 q.guard q.eq,
     fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩
 
