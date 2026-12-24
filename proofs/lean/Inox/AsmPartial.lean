@@ -505,8 +505,8 @@ theorem inst_true (hFw : EndsFwd O Ps P N R E T0 S)
     ∃ n, eval_with O qa' P true n (.Env tys' cv') e' ≠ .OutOfFuel := by
   have hP1 := stepProps hrhs hE hM true true hqa'
   refine ⟨fun n r' hr' => ?_, ?_⟩
-  · obtain ⟨r, er, hRr⟩ := eval1_up hB hSo hF hasms hP1 rfl he hEv g1 g2 hr'
-    have := hv n r er
+  · obtain ⟨r, m, er, hRr⟩ := eval1_up hB hSo hF hasms hP1 rfl he hEv g1 g2 hr'
+    have := hv m r er
     simpa [valT] using sim_pos (val_sim hasms hP1 hRr hk true) (by simpa [valT] using this)
   · obtain ⟨n, hn⟩ := ht
     rw [Inox.Local.eval_with_local g1, ← Inox.FMono.feval_with] at hn

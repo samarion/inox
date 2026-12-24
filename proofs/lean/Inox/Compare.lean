@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.ClosedTyping
 import Inox.EncodedBack
+import Inox.EncodedBackEv
+import Inox.ValueEq
 import Inox.WithAsm
 import Inox.MonoWith
 
@@ -235,14 +237,15 @@ theorem rel_apply (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     obtain ⟨bs', hbs', -⟩ := rel_bind hR hbs
     exact ⟨_, 1, hw, fun m' hm => const_eval hb (by omega) (hp ▸ hbs')⟩
 
-/-- A function has a value where one that relates to it has. -/
+/-- A function has a value, at some fuel, where one that relates to it has, and both values
+relate. -/
 theorem rel_apply_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hA : AsmFwd true A A2 O Ps P N R E T0 S) (hle : A'.Le A2)
     (hA' : AsmBack true A A' O P N R E T0 S) (ht : S.totalFns = true) {ks : List Kind}
     {k : Kind} {f f' : Value} {vs vs' : List Value} (hf : Rel O P N R E T0 S (.fn ks k) f f')
     (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) {n : Int} {v' : Value}
     (hv' : fapplyA A' noGraph O P n f' vs' = .Ok v') :
-    ∃ v, fapplyA A noGraph O Ps n f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, fapplyA A noGraph O Ps m f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   have hf0' := hf
   cases hf with
   | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
@@ -260,15 +263,16 @@ theorem rel_apply_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
       obtain ⟨bs'', hbs'', hl, hn⟩ := rel_bind_app vars vars' hR hbs
       rw [hp, hbs'] at hbs''
       cases hbs''
-      obtain ⟨v, ev⟩ := (encodes_back hB hSo hF hA hle hA' (n - 1).toNat hb
+      obtain ⟨m0, v, ev⟩ := (encodes_back_ev hB hSo hF hA hle hA' (n - 1).toNat hb
           ⟨.inr (hcb ht), fun _ => hcb ht⟩).1
         (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
         (by simpa [env_types] using hTc) (rel_body_vars hr hv1 hv2 hl hn) (n - 1)
         (Int.self_le_toNat _) v' hv'
-      have e : fapplyA A noGraph O Ps n (.ClosureV ps body (.Env tys vars)) vs = .Ok v := by
-        rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf0)]
+      have e : fapplyA A noGraph O Ps (max m0 0 + 1) (.ClosureV ps body (.Env tys vars)) vs =
+          .Ok v := by
+        rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
         simp only [hbs]
-        exact ev
+        exact evm hB.sound ev (by omega)
       obtain ⟨v2, m, hRv, e2⟩ := rel_apply hB hSo hF hA ht hf0' hR e
       have h1 := e2 (max m n) (by omega)
       have h2 := Inox.FMono.fapply_mono_allA (G := noGraph) (P := P) hB.sound hle
@@ -276,14 +280,14 @@ theorem rel_apply_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
       rw [h1, hv0] at h2
       have h2 := h2.resolve_left nofun
       cases h2
-      exact ⟨v, e, hRv⟩
+      exact ⟨v, _, e, hRv⟩
     · cases hv'
     · cases hv'
   | const hb hw hp _ _ =>
     obtain ⟨hf0, bs', hbs', rfl⟩ := const_apply hb hv'
     obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids _) (vs := vs)
       (by rw [hp, bind_all_len hbs', rel_tuple_len hR])
-    exact ⟨_, const_eval hb hf0 hbs, hw⟩
+    exact ⟨_, n, const_eval hb hf0 hbs, hw⟩
 
 /-- Guarded application with the answers `qa` is `fapplyA` with the assignment of `qa`. -/
 theorem fapply_with (qa : Question → Bool) (Q : Program) (n : Int) (f : Value) (vs : List Value) :
@@ -314,15 +318,16 @@ theorem apply_fwd {n : Int} {v : Value} (h : apply_with O qa Ps true n f vs = .O
     hB hSo hF ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun, nofun⟩ ht.1 hf hv h
   exact ⟨v', m, hR, fun l hl => by rw [← fapply_with]; exact e l hl⟩
 
-/-- A function of the input has a value where its encoding does. -/
+/-- A function of the input has a value, at some fuel, where its encoding does, and both values
+relate, whatever answers the evaluations read. -/
 theorem apply_back {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' = .Ok v') :
-    ∃ v, apply_with O qa Ps true n f vs = .Ok v := by
+    ∃ v m, apply_with O qa Ps true m f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   rw [← fapply_with] at h
-  obtain ⟨v, e, _⟩ := rel_apply_back (A := Inox.FMono.asmW qa Ps) (A' := Inox.FMono.asmW qa' P)
+  obtain ⟨v, m, e, hR⟩ := rel_apply_back (A := Inox.FMono.asmW qa Ps) (A' := Inox.FMono.asmW qa' P)
     (A2 := Inox.FMono.asmW qa' P) hB hSo hF
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun, nofun⟩ (.refl _)
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [ht.2]⟩ ht.1 hf hv h
-  exact ⟨v, by rw [← fapply_with]; exact e⟩
+  exact ⟨v, m, by rw [← fapply_with]; exact e, hR⟩
 
 end
 
@@ -360,10 +365,10 @@ theorem fn_sameExt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     constructor
     · rintro (h | ⟨n, x, y, ⟨h1, h2⟩, h⟩)
       · refine .inl fun n x => ⟨fun h' => ?_, fun h' => ?_⟩
-        · obtain ⟨v, e⟩ := apply_back hB hSo hF ht hf hv qa qa' h'
-          exact (h n v).1 e
-        · obtain ⟨v, e⟩ := apply_back hB hSo hF ht hg hv qa qa' h'
-          exact (h n v).2 e
+        · obtain ⟨v, m, e, _⟩ := apply_back hB hSo hF ht hf hv qa qa' h'
+          exact (h m v).1 e
+        · obtain ⟨v, m, e, _⟩ := apply_back hB hSo hF ht hg hv qa qa' h'
+          exact (h m v).2 e
       · obtain ⟨x', m1, r1, e1⟩ := apply_fwd hB hSo hF ht hf hv qa qa' h1
         obtain ⟨y', m2, r2, e2⟩ := apply_fwd hB hSo hF ht hg hv qa qa' h2
         exact .inr ⟨max m1 m2, x', y', ⟨e1 _ (Int.le_max_left ..), e2 _ (Int.le_max_right ..)⟩,
@@ -374,19 +379,12 @@ theorem fn_sameExt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           exact (h m x').1 (e m (Int.le_refl m))
         · obtain ⟨x', m, _, e⟩ := apply_fwd hB hSo hF ht hg hv qa qa' h'
           exact (h m x').2 (e m (Int.le_refl m))
-      · have rel : ∀ {f f' : Value} {x' : Value}, Rel O P N R E T0 S (.fn ks k) f f' →
-            apply_with O qa' P true n f' vs' = .Ok x' →
-            ∃ x, apply_with O qa Ps true n f vs = .Ok x ∧ Rel O P N R E T0 S k x x' := by
-          intro f f' x' hf h1
-          obtain ⟨x, e⟩ := apply_back hB hSo hF ht hf hv qa qa' h1
-          obtain ⟨x2, m, r, e2⟩ := apply_fwd hB hSo hF ht hf hv qa qa' e
-          have h3 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m) _ vs').ok h1
-          rw [e2 _ (Int.le_max_right ..)] at h3
-          cases h3
-          exact ⟨x, e, r⟩
-        obtain ⟨x, e1, r1⟩ := rel hf h1
-        obtain ⟨y, e2, r2⟩ := rel hg h2
-        exact .inr ⟨n, x, y, ⟨e1, e2⟩, ((hk r1 r2).agree hO hqa hqa').trans h⟩
+      · obtain ⟨x, m1, e1, r1⟩ := apply_back hB hSo hF ht hf hv qa qa' h1
+        obtain ⟨y, m2, e2, r2⟩ := apply_back hB hSo hF ht hg hv qa qa' h2
+        exact .inr ⟨max m1 m2, x, y,
+          ⟨(Inox.BridgeWith.apply_mono_all hO (Int.le_max_left m1 m2) _ vs).ok e1,
+            (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right m1 m2) _ vs).ok e2⟩,
+          ((hk r1 r2).agree hO hqa hqa').trans h⟩
   have fe := hB.funEq ⟨ks, ha⟩
   obtain ⟨Q, hQ⟩ : ∃ Q : List Value → Prop, ∀ vs, SameAt O qa Ps f g vs ↔ Q vs :=
     ⟨_, fun _ => Iff.rfl⟩
@@ -460,7 +458,7 @@ def ExtLeaf (O : Oracle) (Q : Program) (a : Value) : Prop :=
 
 /-- Values that both programs compare as `Equals` does are equal in the input where their encodings
 are. -/
-theorem leaf_sameExt (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
+theorem leaf_sameExt (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind}
     {a a' b b' : Value} (la : ExtLeaf O Ps a) (la' : ExtLeaf O P a')
     (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b') :
     SameExt O Ps P a a' b b' := by
@@ -472,8 +470,13 @@ theorem leaf_sameExt (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
     obtain ⟨m, _, e⟩ := hB.value_eq a a' b b' _ ha hb h
     exact ⟨m, e m (Int.le_refl m)⟩
   · rintro ⟨n, h⟩
-    obtain ⟨m, _, e⟩ := rel_value_eq_back hB a' a b' b _ ha hb h
+    obtain ⟨m, _, e⟩ := rel_value_eq_ev hB a' a b' b _ ha hb h
     exact ⟨m, e m (Int.le_refl m)⟩
+
+/-- A program compares the values of a sort with an equality as `Equals` does. -/
+theorem extLeaf_eq_adt {O : Oracle} {Q : Program} {c f : Id} (hc : sort_equality Q c = some f)
+    (tps : List Ty) (vs : List Value) : ExtLeaf O Q (.ADTV c tps vs) := fun _ _ => by
+  simp only [Oracle.rhsWith, hc]
 
 theorem all_sameExt (hO : O.Sound) {qa qa' : Question → Bool} (hqa : O.Consistent qa)
     (hqa' : O.Consistent qa') : ∀ {ks : List Kind} {vs vs' ws ws' : List Value},
@@ -518,7 +521,7 @@ theorem subset_sameExt (hO : O.Sound) {qa qa' : Question → Bool} (hqa : O.Cons
 /-- Values of kinds with their parts in a set of kinds `K` are equal in the input where their
 encodings are, where the elements, the values of the other type parameters and the functions in them
 are. -/
-theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
+theorem parts_sameExt (hB : EqBase O Ps P N R E T0 S eq b1 b2)
     (ext : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
     {K : Kind → Prop} {F : List Kind → Kind → Prop} (hK : ∀ k, K k → ExtParts S K F k)
     (hF : ∀ ks k, F ks k → ∀ f f' g g', Rel O P N R E T0 S (.fn ks k) f f' →
@@ -603,11 +606,18 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
         simp at hn
         omega)]
   | @adt c s fs tps tps' vs vs' h hr htps =>
+    have hcS := sort_equality_ctorQ (hB.ctorS _ _ _ h)
+    have hcP := sort_equality_ctorQ (hB.ctor _ _ _ h)
+    cases hq : S.eqs s with
+    | some f =>
+      rw [hq] at hcS hcP
+      exact leaf_sameExt hB (extLeaf_eq_adt hcS _ _) (extLeaf_eq_adt hcP _ _) ha0 hb
+    | none =>
+    rw [hq] at hcS hcP
     cases hb with
     | @adt d _ fs' ups ups' ws ws' h' hr' hups =>
     exact adt (C := fun c => (S.ctors c).map fun p => p.2.map Prod.snd) hn (by simp [h])
-      (by simp [h']) (sort_equality_ctor (hB.ctorS _ _ _ h)) (sort_equality_ctor (hB.ctor _ _ _ h))
-      (hp c fs h) hr hr'
+      (by simp [h']) hcS hcP (hp c fs h) hr hr'
   | @app c s fs ks tps tps' vs vs' h hr htps hnb =>
     cases hb with
     | @app d _ fs' _ ups ups' ws ws' h' hr' hups hnb' =>
@@ -651,7 +661,7 @@ theorem fo_parts {A : Id → Bool} (hA : S.fo A) (k : Kind)
   | _ => trivial
 
 /-- Values of kinds without functions are equal in the input where their encodings are. -/
-theorem fo_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
+theorem fo_sameExt (hB : EqBase O Ps P N R E T0 S eq b1 b2)
     (ext : ∀ i, S.foElem i = true → ∀ a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
     {A : Id → Bool} (hA : S.fo A) {k : Kind}
     (hk : foKind A k = true) (hF : elemsFo S.foElem k = true) {a a' b b' : Value} (ha : Rel O P N R E T0 S k a a')
@@ -667,7 +677,8 @@ theorem ext_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | mk hK ht ha _ h ih =>
     intro a a' b b' h1 h2
     exact parts_sameExt hB.eqs hB.ext hK (fun ks k hF' _ _ _ _ =>
-      fn_sameExt hB hSo hF (ht ks k hF') (ha ks k hF') (ih ks k hF')) _ h (Nat.lt_succ_self _) h1 h2
+      fn_sameExt hB hSo hF (ht ks k hF') (ha ks k hF') (ih ks k hF')) _ h
+      (Nat.lt_succ_self _) h1 h2
 end
 
 end Inox.Encoded

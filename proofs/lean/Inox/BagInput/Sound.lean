@@ -431,7 +431,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
   exact base_exists (κ := elemKindAt C.sig) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
+    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC (fun _ => rfl)
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => mergeIn_of hm hi _ f g h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))

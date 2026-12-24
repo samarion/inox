@@ -138,7 +138,8 @@ theorem apply_backE (hA : S.asms = false ∨ ∃ m x, apply_with O O.answer Ps t
   rcases hA with hA | hA
   · obtain ⟨x', e, -⟩ := (Inox.QEquiv.apply_rr' hR hqa'.1 (P := P) (gd := true)
       (Inox.Equivalent.eqv_symm hfe) (Inox.Equivalent.values_symm' hve) n).ok h
-    exact ⟨n, apply_back hB hSo hF ⟨ht, hA⟩ hf hv O.answer qa' e⟩
+    obtain ⟨x, m, ex, -⟩ := apply_back hB hSo hF ⟨ht, hA⟩ hf hv O.answer qa' e
+    exact ⟨m, x, ex⟩
   · exact hA
 
 end Apply

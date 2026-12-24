@@ -78,7 +78,7 @@ theorem enc_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       have hxk := canon_key hx hmem
       obtain ⟨x', hxx⟩ := hxk
       have hEr : KeyEq O Ps (Dom R) E := {
-        eq := fun f a b ha hb => hE.eq f a b (hd a ha) (hd b hb)
+        eq := fun a b ha hb => hE.eq a b (hd a ha) (hd b hb)
         refl := fun a ha => hE.refl a (hd a ha)
         symm := fun a b ha hb => hE.symm a b (hd a ha) (hd b hb)
         trans := fun a b c ha hb hc => hE.trans a b c (hd a ha) (hd b hb) (hd c hc) }
@@ -332,26 +332,30 @@ def elems (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig)
 
 variable {κ : Nat → Kind}
 
-/-- The equality of the elements of a stage is decided in both programs, and the stages increase. -/
+/-- The equality of the elements of a stage is decided in both programs, and the stages increase,
+where the sorts with an equality compare the values of each stage with an equivalence, alike in both
+programs (`hq`). -/
 theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWrap N eq P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2)
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (hq : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     {A : Id → Bool} (hA : S.fo A)
     (hκ : ∀ i, S.foElem i = true → foKind A (κ i) = true ∧ elemsFo S.foElem (κ i) = true)
     (hp : ∀ i, S.foElem i = false → passedKind (κ i) = true)
     (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i)) : ∀ n,
-      EqBase O Ps P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) S eq b1 b2 ∧
+      EqBase O Ps P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S eq b1 b2 ∧
       ∀ i v v', stage O Ps P N T0 S κ n i v v' → stage O Ps P N T0 S κ (n + 1) i v v' := by
   intro n
   induction n with
   | zero =>
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
-      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
-      keyS := fun i _ => ?_, key := fun i _ => ⟨fun _ _ _ _ h => h.elim⟩
+      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, quot := hq 0
+      keyS := fun i _ => ?_, keyT := fun _ _ _ _ a _ h => absurd h (fun ⟨_, h⟩ => h)
+      key := fun i _ => ⟨fun _ _ _ _ h => h.elim⟩
       flat := fun _ _ _ _ _ _ _ h => h.elim, passed := fun _ _ _ _ h => h.elim }, fun _ _ _ h => h.elim⟩
     have no : ∀ v, ¬ Dom (stage O Ps P N T0 S κ 0 i) v := fun _ ⟨_, h⟩ => h
     exact ⟨fun _ a _ h => absurd h (no a), fun a h => absurd h (no a), fun a _ h => absurd h (no a),
@@ -359,22 +363,26 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
   | succ n ih =>
     obtain ⟨hB, up⟩ := ih
     have keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) :=
-      fun i hi => rel_keyEq hO hB.keyS cS pS hA (hκ i hi).1 (hκ i hi).2
-    have at0 : ∀ (fuel : Int) i, S.foElem i = true → ∀ a a' b b', stage O Ps P N T0 S κ (n + 1) i a a' →
-        stage O Ps P N T0 S κ (n + 1) i b b' →
-        Up (Nb S (κ i)) fuel fun f => O.value_eq P f a' b' = .Ok (veq O Ps a b) :=
-      fun fuel i hi a a' b b' ha hb => hB.value_eq a a' b b' _ ha hb
-        ((keyS i hi).eq fuel a b ⟨_, ha⟩ ⟨_, hb⟩)
+      fun i hi => rel_keyEq hO hB.keyS (hq n) cS pS hA (hκ i hi).1 (hκ i hi).2
+    have keyT : (∀ s, S.eqs s = none) → ∀ i, S.foElem i = true →
+        KeyAll O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) :=
+      fun h0 i hi => rel_keyAll hO hB.keyS (hB.keyT h0) h0 (fun c s fs h => (cS c s fs h).noEq (h0 s))
+        pS hA (hκ i hi).1 (hκ i hi).2
+    have at0 : ∀ (fuel : Int) i, S.foElem i = true → ∀ a a' b b' r,
+        stage O Ps P N T0 S κ (n + 1) i a a' → stage O Ps P N T0 S κ (n + 1) i b b' →
+        O.value_eq Ps fuel a b = .Ok r → Up (Nb S (κ i)) fuel fun f => O.value_eq P f a' b' = .Ok r :=
+      fun fuel i hi a a' b b' r ha hb he => hB.value_eq a a' b b' r ha hb he
     have key : ∀ i, S.foElem i = true → KeyRel O P (stage O Ps P N T0 S κ (n + 1) i) (veq O Ps) :=
       fun i hi => ⟨fun a a' b b' ha hb => by
-        obtain ⟨m, _, h⟩ := at0 0 i hi a a' b b' ha hb
+        obtain ⟨N0, hN0⟩ := ((keyS i hi).eq a b ⟨_, ha⟩ ⟨_, hb⟩).ev
+        obtain ⟨m, _, h⟩ := at0 N0 i hi a a' b b' _ ha hb (hN0 N0 (Int.le_refl _))
         exact ⟨m.toNat, fun f hf => h f (by omega)⟩⟩
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
-      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
-      keyS := keyS, key := key
-      flat := fun i hfo hi a a' b b' ha hb fuel => by
-        obtain ⟨m, h1, h⟩ := at0 fuel i hfo a a' b b' ha hb
+      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, quot := hq (n + 1)
+      keyS := keyS, keyT := keyT, key := key
+      flat := fun i hfo hi a a' b b' ha hb fuel r he => by
+        obtain ⟨m, h1, h⟩ := at0 fuel i hfo a a' b b' r ha hb he
         exact h fuel (h1 (hf i hfo hi))
       passed := fun i hi v v' h => rel_passed (hp i hi) h }, fun i v v' h => ?_⟩
     exact rel_lift hO hN hP up keyS key h

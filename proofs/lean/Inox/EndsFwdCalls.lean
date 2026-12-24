@@ -147,7 +147,8 @@ theorem apply_eq {A : Asm} {G : Graph} {Q : Program} {ps : List Param} {body : E
 /-- Where the program constructs no value, the invariant of the sort is stuck, or neither holds nor
 is a proposition. -/
 theorem construct_stuck_inv {A : Asm} {Q : Program} {I : Id → Option Id} {c s : Id}
-    {fs : List (Id × Kind)} (h : CtorIn I c s fs Q) {fuel : Int} {env : Env} {tps : List Ty}
+    {fs : List (Id × Kind)} {Fq : Id → Option Id} (h : CtorIn I c s fs Q Fq)
+    {fuel : Int} {env : Env} {tps : List Ty}
     {vs : List Value} (hst : fconstructA A noGraph O Q fuel env c tps vs = .Stuck) :
     ∃ g, I s = some g ∧
       (fcallA A noGraph O Q fuel g tps (env_types env)
@@ -179,7 +180,8 @@ theorem construct_stuck_inv {A : Asm} {Q : Program} {I : Id → Option Id} {c s 
 /-- The program constructs no value where the invariant of the sort is stuck, or neither holds nor
 is a proposition. -/
 theorem construct_of_call {A : Asm} {Q : Program} {I : Id → Option Id} {c s g : Id}
-    {fs : List (Id × Kind)} (h : CtorIn I c s fs Q) (hI : I s = some g) {fuel : Int} {env : Env}
+    {fs : List (Id × Kind)} {Fq : Id → Option Id} (h : CtorIn I c s fs Q Fq)
+    (hI : I s = some g) {fuel : Int} {env : Env}
     {tps : List Ty} {vs : List Value}
     (hc : fcallA A noGraph O Q fuel g tps (env_types env)
           [.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs] = .Stuck ∨
@@ -287,7 +289,8 @@ theorem call_ok {g : Id} {tparams params : List Id} {body body' : Expr}
 /-- Where the input constructs no value of a datatype, because its invariant is stuck or fails,
 the encoded program constructs none on the values that relate. -/
 theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
-    (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P) {tps : List Ty} {k : Kind}
+    {Fq Fq' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps Fq) (hc' : CtorIn S.invs c s fs P Fq')
+    {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k) (hnb : noBags N tps = true)
     {env env' : Env} (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)

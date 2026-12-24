@@ -612,7 +612,7 @@ the types of elements that quantifiers may range over is then determined. -/
 theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P)
+    (hC : Inox.CallPred.Same S.calls Ps P) (h0 : ∀ s, S.eqs s = none)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
@@ -647,7 +647,11 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
         ∀ n, Fixed O P (encTy N T) n := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
-  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP hA hfo hpk hf
+  replace cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs :=
+    fun c s fs h => (cS c s fs h).ofNoEq (h0 s)
+  replace cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs :=
+    fun c s fs h => (cP c s fs h).ofNoEq (h0 s)
+  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP (fun _ => .ofNone h0) hA hfo hpk hf
   have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 S κ n i v v' →
       stage O Ps P N T0 S κ m i v v' := by
     intro n m i v v' h
@@ -673,8 +677,8 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       ⟨max n m, up _ _ _ _ _ (Nat.le_max_left ..) h, up _ _ _ _ _ (Nat.le_max_right ..) h'⟩
   have sst := stage_same hO (fun n => (ok n).1) cS pS hA hfo
   have keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (elems O Ps P N T0 S κ i)) (veq O Ps) := fun i hi => {
-      eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
-        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).eq fuel a b ⟨_, h1⟩ ⟨_, h2⟩
+      eq := fun a b ⟨_, ha⟩ ⟨_, hb⟩ =>
+        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).eq a b ⟨_, h1⟩ ⟨_, h2⟩
       refl := fun a ⟨_, n, h⟩ => ((ok n).1.keyS i hi).refl a ⟨_, h⟩
       symm := fun a b ⟨_, ha⟩ ⟨_, hb⟩ =>
         let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).symm a b ⟨_, h1⟩ ⟨_, h2⟩
@@ -697,7 +701,10 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       let ⟨n, h1, h2⟩ := two ha hb; (sst n i hi _ _ _ _ h1 h2).1 d hd
     sortsS := sS, sortsP := sP
     keyS := keyS, key := key
-    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS cS pS hA' hk hF⟩
+    keyT := fun h0 i hi fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
+      let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.keyT h0 i hi fuel a b ⟨_, h1⟩ ⟨_, h2⟩
+    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS (.ofNone h0) cS pS hA' hk hF⟩
+    quot := .ofNone h0, noEqs := h0
     flat := fun i hfo' hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hfo' hi a a' b b' h1 h2
     noClosure := fun i hi v v' ⟨n, h⟩ => noClosure n i hi v v' h
@@ -752,7 +759,7 @@ the programs. The elements `i` are of the kind `κ i`, without functions. -/
 theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P)
+    (hC : Inox.CallPred.Same S.calls Ps P) (h0 : ∀ s, S.eqs s = none)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
@@ -783,7 +790,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       (S.elemKind i = .elem i → inhKind (κ i) = true))
     (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p') :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC h0 cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
 
 end
 

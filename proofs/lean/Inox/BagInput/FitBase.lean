@@ -272,7 +272,7 @@ theorem BaseCore.restrict {O : Oracle} {Ps P : Program} {N : Names} {R : Nat →
     (h : BaseCore O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot S.foElem rf) inv bi eq b1 b2) :
     BaseCore O Ps P N R E T0 S inv bi eq b1 b2 :=
   { h with
-    quantFo := hqf, paramFo := hpf
+    quantFo := hqf, paramFo := hpf, quot := .ofNone h.noEqs
     kindR := fun i hi v v' hr => by
       rcases hE i with he | ⟨he, hk⟩
       · rw [he] at hr; cases hr; assumption
@@ -668,7 +668,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
   have hpf0 : elemsFo C.sig.noPreds.sig.foElem C.sig.noPreds.sig.paramKind = true :=
     (foElemsOk_sound (foElemsOk_of hel)).2.2
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
+    hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC (fun _ => rfl)
     cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C

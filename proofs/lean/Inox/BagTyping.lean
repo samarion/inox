@@ -920,7 +920,8 @@ theorem mult_zero_of_contains (hO : O.Sound) (hE : KeyEq O P K E) {fuel : Int} {
   | .BagEntry y n :: rest, hk, h => by
     have hy := hk y n List.mem_cons_self
     rw [hO.set_contains] at h
-    simp only [bag_elems, hE.eq _ y x hy hx] at h
+    rcases (hE.eq y x hy hx).le fuel with e | e <;> simp only [bag_elems, e] at h
+    · cases h
     by_cases hyx : E y x = true
     · simp [hyx] at h
     · simp only [hyx, Bool.false_eq_true, ↓reduceDIte] at h

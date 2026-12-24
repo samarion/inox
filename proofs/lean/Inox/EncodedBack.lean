@@ -76,13 +76,13 @@ theorem fwd_rel (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
-    {fuel : Int} {v v' : Value} (hv : fevalA A noGraph O Ps fuel env e = .Ok v)
-    (hv' : fevalA A' noGraph O P fuel env' e' = .Ok v') :
+    {fuel fuel' : Int} {v v' : Value} (hv : fevalA A noGraph O Ps fuel env e = .Ok v)
+    (hv' : fevalA A' noGraph O P fuel' env' e' = .Ok v') :
     Rel O P N R E T0 S k v v' := by
   obtain ⟨w', m, _, hR, ew⟩ := (encodes_both hB hSo hF hA.1 hA.2.2.2 hA.2.2.1 hA.2.1 fuel.toNat h hu.2).1 env env' hT hΓ fuel
     (Int.self_le_toNat fuel) v hv
-  have h1 := ew (max fuel m) (Int.le_max_right fuel m)
-  have h2 := (Inox.FMono.feval_mono_allA hB.sound hle (Int.le_max_left fuel m) e'
+  have h1 := ew (max fuel' m) (Int.le_max_right fuel' m)
+  have h2 := (Inox.FMono.feval_mono_allA hB.sound hle (Int.le_max_left fuel' m) e'
     env').ok hv'
   rw [h1] at h2
   cases h2
@@ -99,13 +99,13 @@ theorem fwd_truth (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
-    {fuel : Int} {r r' : Bool} (hr : ftruthA A noGraph O Ps fuel env e = .Ok r)
-    (hr' : ftruthA A' noGraph O P fuel env' e' = .Ok r') : r = r' := by
+    {fuel fuel' : Int} {r r' : Bool} (hr : ftruthA A noGraph O Ps fuel env e = .Ok r)
+    (hr' : ftruthA A' noGraph O P fuel' env' e' = .Ok r') : r = r' := by
   have both := encodes_both hB hSo hF hA.1 hA.2.2.2 hA.2.2.1 hA.2.1 fuel.toNat h hu.2
   obtain ⟨m, _, em⟩ := operand_truth hk (both.1 env env' hT hΓ)
     (fun hp => both.2 hw hp env env' hT hΓ) fuel (Int.self_le_toNat fuel) r hr
-  have h1 := em (max fuel m) (Int.le_max_right fuel m)
-  have h2 := (Inox.FMono.ftruth_mono_allA hB.sound hle (Int.le_max_left fuel m) e'
+  have h1 := em (max fuel' m) (Int.le_max_right fuel' m)
+  have h2 := (Inox.FMono.ftruth_mono_allA hB.sound hle (Int.le_max_left fuel' m) e'
     env').ok hr'
   rw [h1] at h2
   cases h2
@@ -206,8 +206,8 @@ theorem select_back : ∀ {ps ps' : List Param} {vs vs' : List Value},
 
 /-- Where the encoded values relate to those of the input, their equality in the encoded program
 is theirs in the input. -/
-theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
-    {fuel : Int} : ∀ (n : Nat) {k : Kind},
+theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
+    (h0 : ∀ s, S.eqs s = none) {fuel : Int} : ∀ (n : Nat) {k : Kind},
       EqUp O P Ps True fuel fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
   have same : ∀ {a b : Value} {r : Bool}, O.value_eq Ps fuel a b = .Ok r →
       Up True fuel fun f => O.value_eq Ps f a b = .Ok r := fun h =>
@@ -277,7 +277,7 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
       obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
       have e := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel m) _ _).ok he
       rw [hm _ (Int.le_max_right fuel m)] at e
-      exact same (by rw [(hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩, e])
+      exact same (by rw [hB.keyT h0 i hfo _ _ _ ⟨_, hv⟩ ⟨_, hw⟩, e])
   | other a n =>
     cases hb
     refine same ?_
@@ -302,7 +302,7 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
       rw [hB.sound.value_eq] at e
       simp only [sort_equality_bag hB.wrap,
         Inox.FMono.fcall_sound (hm _ (Int.le_max_right fuel m))] at e
-      exact same (by rw [bag_value_eq hB.sound (hB.keyS i hfo) hxs hys, ← e])
+      exact same (by rw [bag_value_eq hB.sound (hB.keyS i hfo) (hB.keyT h0 i hfo) hxs hys, ← e])
   | tupleNil =>
     cases hb
     refine same ?_
@@ -339,7 +339,10 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
           exact he
       · cases he
       · cases he
-  | @adt c s fs tps tps' vs vs' h hr _ =>
+  | @adt c s fs tps tps' vs vs' h hr htps =>
+    by_cases hq : S.eqs s ≠ none
+    · exact absurd (h0 s) hq
+    simp only [ne_eq, Decidable.not_not] at hq
     simp only [Value.ADTV.sizeOf_spec] at ha
     have := size_pos tps
     cases hb with
@@ -347,10 +350,10 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
       simp only [Value.ADTV.sizeOf_spec] at hbn
       have := size_pos tps2
       rw [hB.sound.value_eq] at he
-      simp only [sort_equality_ctor (hB.ctor _ _ _ h)] at he
+      simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans hq] at he
       refine same ?_
       rw [hB.sound.value_eq]
-      simp only [sort_equality_ctor (hB.ctorS _ _ _ h)]
+      simp only [(sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans hq]
       by_cases hcd : c = d
       · subst hcd
         have hfs := h.symm.trans h2
@@ -393,10 +396,225 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
         exact he
 
 /-- `rel_value_eq_back_size`, for values of any size. -/
-theorem rel_value_eq_back (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
-    {fuel : Int} : EqUp O P Ps True fuel fun v' v => Rel O P N R E T0 S k v v' :=
-  fun a' a b' b _ ha hb he => rel_value_eq_back_size hB (max (sizeOf a) (sizeOf b) + 1)
+theorem rel_value_eq_back (hB : EqBase O Ps P N R E T0 S eq b1 b2) (h0 : ∀ s, S.eqs s = none)
+    {k : Kind} {fuel : Int} : EqUp O P Ps True fuel fun v' v => Rel O P N R E T0 S k v v' :=
+  fun a' a b' b _ ha hb he => rel_value_eq_back_size hB h0 (max (sizeOf a) (sizeOf b) + 1)
     a' a b' b _ ⟨ha, by omega⟩ ⟨hb, by omega⟩ he
+
+/-- Where the input compares two values that relate with a result from some fuel on, the encoded
+program has their equality only where the input has the same from some fuel on. -/
+theorem back_of_total (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind} {fuel : Int}
+    {a a' b b' : Value} {r : Bool} (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b')
+    (ht : ∃ r0, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r0)
+    (he : O.value_eq P fuel a' b' = .Ok r) :
+    Up False fuel fun f => O.value_eq Ps f a b = .Ok r := by
+  obtain ⟨r0, N0, hN0⟩ := ht
+  obtain ⟨m, _, e⟩ := hB.value_eq (fuel := N0) a a' b b' _ ha hb (hN0 N0 (Int.le_refl _))
+  have e1 := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel m) a' b').ok he
+  rw [e (max fuel m) (Int.le_max_right fuel m)] at e1
+  cases e1
+  exact ⟨N0, fun h => h.elim, hN0⟩
+
+/-- Where the encoded values relate to those of the input, their equality in the encoded program
+is theirs in the input from some fuel on. -/
+theorem rel_value_eq_ev_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {fuel : Int} :
+    ∀ (n : Nat) {k : Kind},
+      EqUp O P Ps False fuel fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
+  have same : ∀ {a b : Value} {r : Bool}, O.value_eq Ps fuel a b = .Ok r →
+      Up False fuel fun f => O.value_eq Ps f a b = .Ok r := fun h =>
+    ⟨fuel, fun h => h.elim, fun f hf => (Inox.Bridge.value_eq_mono_all hB.sound hf _ _).ok h⟩
+  intro n
+  induction n with
+  | zero => exact fun _ _ _ _ _ h => absurd h.2 (Nat.not_lt_zero _)
+  | succ n ih =>
+  intro k a' a b' b r ⟨h, ha⟩ ⟨hb, hbn⟩ he
+  have h0 := h
+  cases h with
+  | closure | const =>
+    rw [hB.sound.value_eq] at he
+    cases he
+  | prop =>
+    rw [hB.sound.value_eq] at he
+    cases he
+  | prim c v hv =>
+    cases hb with
+    | prim _ _ hw =>
+      refine same ?_
+      rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := P)]
+      cases a' <;> cases c <;> simp_all [Inox.Prim.PrimC.has]
+  | @set k t t' xs xs' hl hx _ =>
+    obtain ⟨u, u', ys, ys', rfl, rfl, hy, _⟩ := rel_set_inv hb
+    simp only [Value.SetV.sizeOf_spec] at ha hbn
+    have small : ∀ {zs zs' : List Value}, sizeOf zs < n →
+        Each (Rel O P N R E T0 S k) zs zs' →
+        Each (fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n) zs' zs := fun hz h =>
+      let ⟨h1, h2⟩ := each_iff.1 h
+      Each.symm (R := fun v v' => Rel O P N R E T0 S k v v' ∧ sizeOf v < n)
+        (each_iff.2 ⟨h1, fun x x' hm => ⟨h2 x x' hm, by
+          have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩)
+    exact set_eq_up hB.sound ih
+      (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ he
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+    obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
+    simp only [Value.MapV.sizeOf_spec] at ha hbn
+    have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
+      each_iff.2 ⟨hl, fun
+        | .MapEntry _ _, .MapEntry _ _, hm => ⟨hks _ _ _ _ hm, hws _ _ _ _ hm⟩⟩
+    have small : ∀ {zs zs' : List MapEntry}, sizeOf zs < n →
+        Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) zs zs' →
+        Each (EntryRel (fun v' v => Rel O P N R E T0 S kk v v' ∧ sizeOf v < n)
+          (fun v' v => Rel O P N R E T0 S kv v v' ∧ sizeOf v < n)) zs' zs := fun hz h =>
+      let ⟨h1, h2⟩ := each_iff.1 h
+      Each.imp (fun _ _ h => h.symm) (Each.symm (R := EntryRel
+        (fun v v' => Rel O P N R E T0 S kk v v' ∧ sizeOf v < n)
+        (fun v v' => Rel O P N R E T0 S kv v v' ∧ sizeOf v < n)) (each_iff.2 ⟨h1, fun
+          | .MapEntry k w, .MapEntry k' w', hm => by
+            have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1
+            simp only [MapEntry.MapEntry.sizeOf_spec] at this
+            exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩))
+    exact map_eq_up hB.sound ih ih ⟨hd, by omega⟩ ⟨he', by omega⟩
+      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ he
+  | elem i v v' hv =>
+    cases hb with
+    | elem _ _ _ hw =>
+      cases hfo : S.foElem i
+      · rcases passed_cases (hB.passed i hfo _ _ hv) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+        · rw [hB.sound.value_eq] at he; cases he
+        · rcases passed_cases (hB.passed i hfo _ _ hw) with ⟨_, _, _, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
+          · rw [hB.sound.value_eq] at he; simp at he
+          · refine same ?_
+            rw [← he]
+            simp only [hB.sound.value_eq]
+      exact back_of_total hB h0 (.elem i _ _ hw)
+        ⟨_, ((hB.keyS i hfo).eq _ _ ⟨_, hv⟩ ⟨_, hw⟩).ev⟩ he
+  | other a n =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq]
+  | int n =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq]
+  | bool n =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq]
+  | bag i t xs c args hxs henc hc ht hto hfo =>
+    have hb0 := hb
+    cases hb with
+    | bag _ u ys c2 args2 hys henc2 hc2 =>
+      exact back_of_total hB h0 hb0
+        ⟨_, (bag_value_ends hB.sound (hB.keyS i hfo) hxs hys t u).ev⟩ he
+  | tupleNil =>
+    cases hb
+    refine same ?_
+    rw [← he]
+    simp only [hB.sound.value_eq, hB.sound.values_eq]
+  | @tupleCons k ks v v' vs vs' h hr =>
+    simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at ha
+    cases hb with
+    | @tupleCons _ _ w w' ws ws' h2 hr2 =>
+      simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at hbn
+      rw [hB.sound.value_eq] at he
+      simp only [] at he
+      rw [hB.sound.values_eq] at he
+      simp only [] at he
+      split at he
+      · next sm h1 =>
+        have u1 := ih _ _ _ _ _ ⟨h, by omega⟩ ⟨h2, by omega⟩ h1
+        split at he
+        · next hs =>
+          have u2 := ih (k := .tuple ks) _ _ _ _ r
+            ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+            ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+            (by rw [hB.sound.value_eq]; exact he)
+          refine (u1.and u2).mono fun f ⟨e1, e2⟩ => ?_
+          rw [hB.sound.value_eq]
+          simp only []
+          rw [hB.sound.values_eq]
+          simp only [e1]
+          rw [hB.sound.value_eq] at e2
+          rw [dite_eq_left_of_eq_true (eq_true hs)]
+          exact e2
+        · next hs =>
+          refine u1.mono fun f e1 => ?_
+          rw [hB.sound.value_eq]
+          simp only []
+          rw [hB.sound.values_eq]
+          simp only [e1]
+          rw [dite_eq_right_of_eq_false (eq_false hs)]
+          exact he
+      · cases he
+      · cases he
+  | @adt c s fs tps tps' vs vs' h hr htps =>
+    by_cases hq : S.eqs s ≠ none
+    · exact back_of_total hB h0 hb (hB.quot.total s hq _ _ _ _ h0 hb) he
+    simp only [ne_eq, Decidable.not_not] at hq
+    simp only [Value.ADTV.sizeOf_spec] at ha
+    have := size_pos tps
+    cases hb with
+    | @adt d _ fs2 tps2 _ ws ws' h2 hr2 =>
+      simp only [Value.ADTV.sizeOf_spec] at hbn
+      have := size_pos tps2
+      rw [hB.sound.value_eq] at he
+      simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans hq] at he
+      by_cases hcd : c = d
+      · subst hcd
+        have hfs := h.symm.trans h2
+        simp only [Option.some.injEq, Prod.mk.injEq] at hfs
+        obtain ⟨_, rfl⟩ := hfs
+        simp only [dite_true] at he
+        refine (ih (k := .tuple (fs.map Prod.snd)) _ _ _ _ r
+          ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          (by rw [hB.sound.value_eq]; exact he)).mono fun f e => ?_
+        rw [hB.sound.value_eq] at e
+        rw [hB.sound.value_eq]
+        simp only [(sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans hq, dite_true]
+        exact e
+      · simp only [hcd, dite_false] at he
+        refine same ?_
+        rw [hB.sound.value_eq]
+        simp only [(sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans hq, hcd, dite_false]
+        exact he
+  | @app c s fs ks tps tps' vs vs' h hr _ _ =>
+    simp only [Value.ADTV.sizeOf_spec] at ha
+    have := size_pos tps
+    cases hb with
+    | @app d _ fs2 _ tps2 _ ws ws' h2 hr2 =>
+      simp only [Value.ADTV.sizeOf_spec] at hbn
+      have := size_pos tps2
+      rw [hB.sound.value_eq] at he
+      simp only [sort_equality_ctor (hB.pctor _ _ _ h)] at he
+      by_cases hcd : c = d
+      · subst hcd
+        have hfs := h.symm.trans h2
+        simp only [Option.some.injEq, Prod.mk.injEq] at hfs
+        obtain ⟨_, rfl⟩ := hfs
+        simp only [dite_true] at he
+        refine (ih (k := .tuple ((substFields ks fs).map Prod.snd)) _ _ _ _ r
+          ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          (by rw [hB.sound.value_eq]; exact he)).mono fun f e => ?_
+        rw [hB.sound.value_eq] at e
+        rw [hB.sound.value_eq]
+        simp only [sort_equality_ctor (hB.pctorS _ _ _ h), dite_true]
+        exact e
+      · simp only [hcd, dite_false] at he
+        refine same ?_
+        rw [hB.sound.value_eq]
+        simp only [sort_equality_ctor (hB.pctorS _ _ _ h), hcd, dite_false]
+        exact he
+
+/-- `rel_value_eq_ev_size`, for values of any size. -/
+theorem rel_value_eq_ev (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind} {fuel : Int} :
+    EqUp O P Ps False fuel fun v' v => Rel O P N R E T0 S k v v' :=
+  fun a' a b' b _ ha hb he => rel_value_eq_ev_size hB (max (sizeOf a) (sizeOf b) + 1)
+    a' a b' b _ ⟨ha, by omega⟩ ⟨hb, by omega⟩ he
+
 
 theorem rel_closure_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (k : Kind) :
     SameClosure fun v' v => Rel O P N R E T0 S k v v' :=
@@ -534,7 +752,7 @@ theorem rel_ofKind {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') : O
   cases h <;> simp [OfKind]
 
 /-- A term of `Total` has a value, whatever the fuel. -/
-theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Q)
+theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Q S.eqs)
     {A : Asm} {fuel : Int} {Γ : Id → Option Kind} {e : Expr} {k : Kind} (h : Total S Γ e k) :
     ∀ {env : Env}, (∀ x k, Γ x = some k → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ OfKind k v) →
       ∃ v, fevalA A noGraph O Q fuel env e = .Ok v ∧ OfKind k v := by
@@ -610,7 +828,8 @@ theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) 
         ∀ fuel : Int, fuel ≤ m → ∀ v', fevalA A' noGraph O P fuel env' e' = .Ok v' →
           ∃ v, fevalA A noGraph O Ps fuel env e = .Ok v)
     {Te : Nat → Ty → Prop} {cl u : Bool} (hu : Conv S w u cl) {c s : Id} {fs : List (Id × Kind)}
-    (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P) {tps : List Ty} {k : Kind}
+    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.invs c s fs P F')
+    {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
@@ -654,6 +873,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') →
         ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A' noGraph O P fuel env' e' = .Ok r →
           ∃ r', ftruthA A noGraph O Ps fuel env e = .Ok r') := by
+  have h0 := hB.noEqs
   have hO := hB.sound
   intro n
   induction n using Nat.strongRecOn with
@@ -1039,7 +1259,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have hk : Dom (R i) ve := ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
     exact ⟨_, by
       simp only [fevalA, feval_bag_entriesA, feval_intA, ee,
-        bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
+        bag_set_nil (E := E i)]
       rfl⟩
   | singleZero i hi hbase hA0 n hn hek he ihe =>
     have hfo := hek.2
@@ -1078,7 +1298,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           | int mv =>
           exact ⟨_, by
             simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
-              bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
+              bag_set_nil (E := E i)]
             rfl⟩
         · cases hbv
         · cases hbv
@@ -1123,7 +1343,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
             by_cases hpos : 0 < mv
             · exact ⟨_, by
                 simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
-                  bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
+                  bag_set_nil (E := E i)]
                 rfl⟩
             · exact ⟨_, by
                 simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em, bag_set, bag_remove,
@@ -1170,7 +1390,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
             cases eb
             exact ⟨_, by
               simp only [fevalA, bag_entries_append, hacc, feval_bag_entriesA, ee, feval_intA, em,
-                bag_set_eq (hB.keyS i hfo) hxs hk]
+                bag_set_eq (hB.keyS i hfo) (hB.keyT h0 i hfo) hxs hk]
               rfl⟩
           · cases eb
           · cases eb
@@ -1196,8 +1416,8 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ t xs c args hxs henc hc =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk,
-        bag_set_eq (hB.keyS i hfo) hxs hk, bag_with]
+      simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) (hB.keyT h0 i hfo) hxs hk,
+        bag_set_eq (hB.keyS i hfo) (hB.keyT h0 i hfo) hxs hk, bag_with]
       rfl⟩
   | union i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1215,7 +1435,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_add_all_eq hO (hB.keyS i hfo) hxs hys, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_add_all_eq hO (hB.keyS i hfo) (hB.keyT h0 i hfo) hxs hys, bag_with]
       rfl⟩
   | difference i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1233,7 +1453,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) .DifferenceOp hys (acc := []) trivial hxs, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) (hB.keyT h0 i hfo) .DifferenceOp hys (acc := []) trivial hxs, bag_with]
       rfl⟩
   | intersection i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1251,7 +1471,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) .IntersectionOp hys (acc := []) trivial hxs, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) (hB.keyT h0 i hfo) .IntersectionOp hys (acc := []) trivial hxs, bag_with]
       rfl⟩
   | mult i hi hek he hb ob ihe ihb =>
     have hfo := hek.2
@@ -1271,7 +1491,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
       | bag _ t xs c args hxs henc hc =>
       exact ⟨_, by
-        simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk]
+        simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) (hB.keyT h0 i hfo) hxs hk]
         rfl⟩
     · cases hv'
     · cases hv'
@@ -1359,7 +1579,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
                 · next rest' hrest' =>
                   split at hv'
                   · next zs' hzs' =>
-                    have he := rel_value_eq_back (T0 := T0) (fuel := fuel - 1 - 1) (k := kk) hB.eqs
+                    have he := rel_value_eq_back (T0 := T0) (fuel := fuel - 1 - 1) (k := kk) hB.eqs h0
                     obtain ⟨rest, hr, m4, hm4, e4⟩ := map_without_up
                       (R' := fun v' v => Rel O P N R E T0 S kv v v') hO he hks.symm
                       (hys.symm.imp fun _ _ h => h.symm) hrest'
@@ -1419,7 +1639,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
               · next rest' hrest' =>
                 split at hv'
                 · next zs' hzs' =>
-                  have he := rel_value_eq_back (T0 := T0) (fuel := fuel) (k := kk) hB.eqs
+                  have he := rel_value_eq_back (T0 := T0) (fuel := fuel) (k := kk) hB.eqs h0
                   obtain ⟨rest, hr, m4, hm4, e4⟩ := map_without_up
                     (R' := fun v' v => Rel O P N R E T0 S kv v v') hO he hks.symm
                     (hys.symm.imp fun _ _ h => h.symm) hrest'
@@ -1497,7 +1717,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         have hRb := fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb'
         split at hv'
         · next same hsame =>
-          have e := (rel_value_eq_back hB.eqs _ _ _ _ _ hRa hRb hsame).at
+          have e := (rel_value_eq_back hB.eqs h0 _ _ _ _ _ hRa hRb hsame).at
           exact ⟨_, by simp only [fevalA, ea, eb, e]; rfl⟩
         · cases hv'
         · cases hv'
@@ -1864,7 +2084,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         obtain ⟨ws, hw1, rfl⟩ := list_of_tuple ew
         have hR2 := fwd_rel hB hSo hF hA hle hvs hu hT hΓ ew (tuple_of_list h2)
         obtain ⟨dv, ed⟩ := (ihd hu).1 env env' hT hΓ fuel hfn _ hd'
-        obtain ⟨ys, hy, e4⟩ := Inox.SetOps.putAll_up (rel_value_eq_back (fuel := fuel) hB.eqs)
+        obtain ⟨ys, hy, e4⟩ := Inox.SetOps.putAll_up (rel_value_eq_back (fuel := fuel) hB.eqs h0)
           (R' := fun v' v => Rel O P N R E T0 S _ v v') (rel_rep hR1).symm (rel_rep hR2).symm
           .nil h3
         exact ⟨_, by simp only [fevalA, map_entries_join hk1 hw1 (Up.at e4), ed]; rfl⟩
@@ -1887,7 +2107,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, hs1, hxs, hd, hkt, hvt⟩ := rel_map_inv (fwd_rel hB hSo hF hA hle hm hu hT hΓ em hm')
         cases hs1
         simp only [] at hv'
-        obtain ⟨w, hw, e3⟩ := map_get_up hO (rel_value_eq_back hB.eqs)
+        obtain ⟨w, hw, e3⟩ := map_get_up hO (rel_value_eq_back hB.eqs h0)
           (R' := fun v' v => Rel O P N R E T0 S _ v v') hR2 hd
           (hxs.symm.imp fun _ _ h => h.symm) hv'
         exact ⟨w, by simp only [fevalA, em, ek]; exact e3.at⟩
@@ -1917,7 +2137,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           simp only [] at hv' ⊢
           split at hv'
           · next ys hys =>
-            obtain ⟨ys', hy, e4⟩ := map_put_up (rel_value_eq_back (fuel := fuel) hB.eqs)
+            obtain ⟨ys', hy, e4⟩ := map_put_up (rel_value_eq_back (fuel := fuel) hB.eqs h0)
               (R' := fun v' v => Rel O P N R E T0 S _ v v') hR2 hR3
               (hxs.symm.imp fun _ _ h => h.symm) hys
             exact ⟨_, by simp only [Up.at e4]; rfl⟩
@@ -1946,7 +2166,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         obtain ⟨tv, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
         obtain ⟨vs, hvs, rfl⟩ := list_of_tuple et
         have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
-        obtain ⟨zs, hz, e3⟩ := insert_all_up hO (rel_value_eq_back hB.eqs) (rel_closure_back hB _)
+        obtain ⟨zs, hz, e3⟩ := insert_all_up hO (rel_value_eq_back hB.eqs h0) (rel_closure_back hB _)
           (rel_rep hR).symm .nil hxs'
         exact ⟨_, by simp only [fevalA, hvs, Up.at e3]; rfl⟩
       · cases hv'
@@ -1972,7 +2192,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         simp only [set_elems, set_with] at hv' ⊢
         split at hv'
         · next zs hzs =>
-          obtain ⟨zs', hz, e3⟩ := insert_up hO (rel_value_eq_back hB.eqs) (rel_closure_back hB _) hR2 hxs.symm hzs
+          obtain ⟨zs', hz, e3⟩ := insert_up hO (rel_value_eq_back hB.eqs h0) (rel_closure_back hB _) hR2 hxs.symm hzs
           exact ⟨_, by simp only [Up.at e3]; rfl⟩
         · cases hv'
         · cases hv'
@@ -1999,7 +2219,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         simp only [set_elems] at hv' ⊢
         split at hv'
         · next zs hzs =>
-          have e3 := contains_up hO (rel_value_eq_back hB.eqs) hR2 hxs.symm hzs
+          have e3 := contains_up hO (rel_value_eq_back hB.eqs h0) hR2 hxs.symm hzs
           exact ⟨_, by simp only [Up.at e3]; rfl⟩
         · cases hv'
         · cases hv'
@@ -2028,7 +2248,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         simp only [set_elems] at hv' ⊢
         split at hv'
         · next zs hzs =>
-          have e3 := subset_up hO (rel_value_eq_back hB.eqs) hys.symm hxs.symm hzs
+          have e3 := subset_up hO (rel_value_eq_back hB.eqs h0) hys.symm hxs.symm hzs
           exact ⟨_, by simp only [Up.at e3]; rfl⟩
         · cases hv'
         · cases hv'
@@ -2057,7 +2277,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         simp only [set_elems, set_with] at hv' ⊢
         split at hv'
         · next zs hzs =>
-          obtain ⟨zs', hz, e3⟩ := insert_all_up hO (rel_value_eq_back hB.eqs) (rel_closure_back hB _) hys.symm hxs.symm hzs
+          obtain ⟨zs', hz, e3⟩ := insert_all_up hO (rel_value_eq_back hB.eqs h0) (rel_closure_back hB _) hys.symm hxs.symm hzs
           exact ⟨_, by simp only [Up.at e3]; rfl⟩
         · cases hv'
         · cases hv'
@@ -2086,7 +2306,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         simp only [set_elems, set_with] at hv' ⊢
         split at hv'
         · next zs hzs =>
-          obtain ⟨zs', hz, e3⟩ := filter_up hO (rel_value_eq_back hB.eqs) hys.symm true hxs.symm hzs
+          obtain ⟨zs', hz, e3⟩ := filter_up hO (rel_value_eq_back hB.eqs h0) hys.symm true hxs.symm hzs
           exact ⟨_, by simp only [Up.at e3]; rfl⟩
         · cases hv'
         · cases hv'
@@ -2115,7 +2335,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         simp only [set_elems, set_with] at hv' ⊢
         split at hv'
         · next zs hzs =>
-          obtain ⟨zs', hz, e3⟩ := filter_up hO (rel_value_eq_back hB.eqs) hys.symm false hxs.symm hzs
+          obtain ⟨zs', hz, e3⟩ := filter_up hO (rel_value_eq_back hB.eqs h0) hys.symm false hxs.symm hzs
           exact ⟨_, by simp only [Up.at e3]; rfl⟩
         · cases hv'
         · cases hv'

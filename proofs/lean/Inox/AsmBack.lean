@@ -278,10 +278,10 @@ theorem instB_false (hFw : EndsFwd O Ps P N R E T0 S)
   rw [Inox.Local.eval_with_local g1, ← Inox.FMono.feval_with] at hn0
   refine ⟨fun n r' hr' => ?_, ?_⟩
   · rw [Inox.Local.eval_with_local g2] at hr'
-    obtain ⟨r, er, hRr⟩ := eval_back hB hSo hF hasms
+    obtain ⟨r, m, er, hRr⟩ := eval_back hB hSo hF hasms
       (fun hp hkp env env' hEv h => holdsB_dB hrhs hE hM hqa hp hkp env env' hEv h) he hEv hr'
     rw [← Inox.FMono.feval_with] at er
-    have e0 := ends_ok hB.sound (asmW_le_holds qa Ps) hn0 (m := n) (fun n' hn' => by
+    have e0 := ends_ok hB.sound (asmW_le_holds qa Ps) hn0 (m := m) (fun n' hn' => by
       rcases Inox.FMono.feval_mono_allA (G := noGraph) hB.sound (Asm.Le.refl _) hn' e _ with h | h
       · rw [er] at h; cases h
       · rw [h, er])

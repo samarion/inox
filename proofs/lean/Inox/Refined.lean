@@ -45,18 +45,18 @@ theorem eval_fwd (qa qa' : Question → Bool) {n : Int} {v : Value}
     nofun nofun (by simp [hs]) n.toNat h fun _ => rfl).1 env env' hT hΓ n (Int.self_le_toNat _) v e
   exact ⟨v', m, hR, by rw [← Inox.FMono.feval_with]; exact e' m (Int.le_refl _)⟩
 
-/-- Its converse, where the term has a value where its encoding does. -/
+/-- Its converse, where the term has a value, at some fuel, where its encoding does. -/
 theorem eval_back (qa qa' : Question → Bool) {n : Int} {v' : Value}
     (e : eval_with O qa' P true n env' p' = .Ok v') :
-    ∃ v, eval_with O qa Ps true n env p = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, eval_with O qa Ps true m env p = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   rw [← Inox.FMono.feval_with] at e
   have hA : AsmFwd true (Inox.FMono.asmW qa Ps) (Inox.FMono.asmW qa' P) O Ps P N R E T0 S :=
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [hs], nofun, nofun⟩
-  obtain ⟨v, e'⟩ := (encodes_back (w := true) (A := Inox.FMono.asmW qa Ps)
+  obtain ⟨m, v, e'⟩ := (encodes_back_ev (w := true) (A := Inox.FMono.asmW qa Ps)
     (A' := Inox.FMono.asmW qa' P) (A2 := Inox.FMono.asmW qa' P) hB hSo hF hA (.refl _)
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [hs]⟩ n.toNat h ⟨.inr rfl, fun _ => rfl⟩).1
     env env' hT hΓ n (Int.self_le_toNat _) v' e
-  exact ⟨v, by rw [← Inox.FMono.feval_with]; exact e',
+  exact ⟨v, m, by rw [← Inox.FMono.feval_with]; exact e',
     fwd_rel hB hSo hF hA (.refl _) h ⟨.inr rfl, fun _ => rfl⟩ hT hΓ e' e⟩
 
 end
@@ -81,15 +81,15 @@ theorem pred_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       cases hR
       exact ⟨m, e'⟩
     · rintro ⟨n, e⟩
-      obtain ⟨v, e', hR⟩ := eval_back hB hSo hF hs h hT hΓ qa qa' e
+      obtain ⟨v, m, e', hR⟩ := eval_back hB hSo hF hs h hT hΓ qa qa' e
       cases hR
-      exact ⟨n, e'⟩
+      exact ⟨m, e'⟩
   have vS : ∀ qa n v, eval_with O qa Ps true n env p = .Ok v → ∃ b, v = .BoolV b := fun qa n v e => by
     obtain ⟨_, _, hR, _⟩ := eval_fwd hB hSo hF hs h hT hΓ qa qa e
     cases hR
     exact ⟨_, rfl⟩
   have vP : ∀ qa n v, eval_with O qa P true n env' p' = .Ok v → ∃ b, v = .BoolV b := fun qa n v e => by
-    obtain ⟨_, _, hR⟩ := eval_back hB hSo hF hs h hT hΓ qa qa e
+    obtain ⟨_, _, _, hR⟩ := eval_back hB hSo hF hs h hT hΓ qa qa e
     cases hR
     exact ⟨_, rfl⟩
   have rhs : ∀ (Q : Program) (env : Env) (p : Expr) (qa : Question → Bool),
@@ -194,6 +194,7 @@ theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
         exact propext (exists_congr fun v' => (rel_under_iff (S := S) hA hk).symm)
       rw [e]
       exact h
+    quot := .ofNone hB.noEqs
     refined := hr }
 
 /-- The predicate `p` on `x`, a value of the kind `k` without functions, and what the encoder makes of
@@ -272,6 +273,7 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
         exact propext (exists_congr fun v' => (iff hk).symm)
       rw [e]
       exact h
+    quot := .ofNone hB.noEqs
     typed := fun _ h => by cases h
     inhab := fun _ h => by cases h
     quantFo := fun _ h => by cases h

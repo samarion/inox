@@ -203,6 +203,9 @@ structure Sig where
   with what the encoder makes of them, whose typing need not be determined in the input, such as those
   of functions. The truth of a quantifier over them gives that of its encoding, but not the converse. -/
   oneWay : (Nat → Ty → Prop) → Kind → Ty → Ty → Prop := fun _ _ _ _ => False
+  /-- The equalities of the sorts of `ctors`, such as those of quotients: the function that compares
+  their values in both programs. -/
+  eqs : Id → Option Id := fun _ => none
 
 mutual
 /-- Whether a kind has neither functions nor propositions in it, given the sorts `A` that have none
@@ -1421,10 +1424,46 @@ def paramNames : List Param → List Id
   | .Param x _ :: rest => x :: paramNames rest
 
 /-- The program has the constructor `c` of the sort `s`, a sort with the invariant that `I` gives and
-without an equality, with the fields `fs`. -/
-def CtorIn (I : Id → Option Id) (c s : Id) (fs : List (Id × Kind)) : Program → Prop
+the equality that `Q` gives (none by default), with the fields `fs`. -/
+def CtorIn (I : Id → Option Id) (c s : Id) (fs : List (Id × Kind)) (P : Program)
+    (Q : Id → Option Id := fun _ => none) : Prop :=
+  match P with
   | .Program _ cs ss _ _ _ => ∃ params tps, lookup_ctor cs c = .Ok (.Constructor c s params) ∧
-      paramNames params = fs.map Prod.fst ∧ lookup_sort ss s = .Ok (.Sort s tps (I s) none)
+      paramNames params = fs.map Prod.fst ∧ lookup_sort ss s = .Ok (.Sort s tps (I s) (Q s))
+
+/-- The sorts with an equality (`S.eqs`), such as quotients, compare their values that relate by `D`
+with an equivalence, alike in both programs: from some fuel on, the input gives a Boolean on any two
+of them, `true` on one and itself, symmetrically and transitively, and the encoded program gives the
+same Boolean on what they relate to, and conversely. -/
+structure QuotEqs (O : Oracle) (Ps P : Program) (S : Sig) (D : Kind → Value → Value → Prop) :
+    Prop where
+  total : ∀ s, S.eqs s ≠ none → ∀ a a' b b', D (.adt s) a a' → D (.adt s) b b' →
+    ∃ r, Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r
+  refl : ∀ s, S.eqs s ≠ none → ∀ a a', D (.adt s) a a' →
+    Inox.Quotient.Ev (fun n => O.value_eq Ps n a a) true
+  symm : ∀ s, S.eqs s ≠ none → ∀ a a' b b', D (.adt s) a a' → D (.adt s) b b' →
+    Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) true →
+      Inox.Quotient.Ev (fun n => O.value_eq Ps n b a) true
+  trans : ∀ s, S.eqs s ≠ none → ∀ a a' b b' c c', D (.adt s) a a' → D (.adt s) b b' →
+    D (.adt s) c c' → Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) true →
+      Inox.Quotient.Ev (fun n => O.value_eq Ps n b c) true →
+        Inox.Quotient.Ev (fun n => O.value_eq Ps n a c) true
+  same : ∀ s, S.eqs s ≠ none → ∀ a a' b b', D (.adt s) a a' → D (.adt s) b b' → ∀ r,
+    Inox.Quotient.Ev (fun n => O.value_eq Ps n a b) r ↔
+      Inox.Quotient.Ev (fun n => O.value_eq P n a' b') r
+  /-- On sorts without bags in them (`B`), with the same fuel. -/
+  fuel : ∀ s, S.eqs s ≠ none → ∀ B, S.nb B → B s = true → ∀ a a' b b' n r, D (.adt s) a a' →
+    D (.adt s) b b' → O.value_eq Ps n a b = .Ok r → O.value_eq P n a' b' = .Ok r
+
+/-- No sort has an equality. -/
+theorem QuotEqs.ofNone {O : Oracle} {Ps P : Program} {S : Sig} {D : Kind → Value → Value → Prop}
+    (h : ∀ s, S.eqs s = none) : QuotEqs O Ps P S D where
+  total s hs := absurd (h s) hs
+  refl s hs := absurd (h s) hs
+  symm s hs := absurd (h s) hs
+  trans s hs := absurd (h s) hs
+  same s hs := absurd (h s) hs
+  fuel s hs := absurd (h s) hs
 
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
@@ -1482,12 +1521,15 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   equals : HasEquals N eq b1 b2 P
   h12 : b1 ≠ b2
   keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i)
+  /-- Where no sort has an equality, the input compares the elements with any fuel, which the
+  converse of the encoding with the same fuel needs (`Inox/EncodedBack.lean`). -/
+  keyT : (∀ s, S.eqs s = none) → ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)
   key : ∀ i, S.foElem i = true → KeyRel O P (R i) (E i)
   /-- The equality of the elements `S.flatElem` needs no more fuel in the encoded program. -/
-  flat : ∀ i, S.foElem i = true → S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' → ∀ fuel,
-    O.value_eq P fuel a' b' = .Ok (E i a b)
-  ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps
-  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P
+  flat : ∀ i, S.foElem i = true → S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' →
+    ∀ fuel r, O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
+  ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs
+  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   merge : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
@@ -1510,6 +1552,11 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   keyK : ∀ k, Fo S k → ∃ E', KeyEq O Ps (Dom (Rel O P N R E T0 S k)) E'
   sortsS : SortsIn S.sorts S.invs Ps
   sortsP : SortsIn S.sorts S.invs P
+  /-- The sorts with an equality compare their values with an equivalence, alike in both programs. -/
+  quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
+  /-- No sort has an equality: the converse of the encoding, with the same fuel, needs it until it
+  covers them (`Inox/EncodedBack.lean`). -/
+  noEqs : ∀ s, S.eqs s = none
   /-- The types of the elements have no type parameters that an environment binds. -/
   closed : ∀ i, O.resolve [] (T0 i) = T0 i
   /-- The extensional equality of the elements is the same in both programs. -/
@@ -1586,7 +1633,7 @@ theorem Base.refined0 {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Val
 
 /-- What the theorems assume in `Base` for the equality of values that relate. -/
 structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (S : Sig) (eq b1 b2 : Id) : Prop where
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (eq b1 b2 : Id) : Prop where
   sound : O.Sound
   names : N.Distinct
   bags : HasBags N P
@@ -1594,19 +1641,23 @@ structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
   equals : HasEquals N eq b1 b2 P
   h12 : b1 ≠ b2
   keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i)
+  /-- Where no sort has an equality, the input compares the elements with any fuel, which the
+  converse of the encoding with the same fuel needs (`Inox/EncodedBack.lean`). -/
+  keyT : (∀ s, S.eqs s = none) → ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)
   key : ∀ i, S.foElem i = true → KeyRel O P (R i) (E i)
-  flat : ∀ i, S.foElem i = true → S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' → ∀ fuel,
-    O.value_eq P fuel a' b' = .Ok (E i a b)
+  flat : ∀ i, S.foElem i = true → S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' →
+    ∀ fuel r, O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
   passed : ∀ i, S.foElem i = false → ∀ v v', R i v v' → Passed v v'
-  ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps
-  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P
+  ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs
+  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
+  quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
 
 theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
     {inv bi eq b1 b2 : Id} (h : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) :
-    EqBase O Ps P N R E S eq b1 b2 where
+    EqBase O Ps P N R E T0 S eq b1 b2 where
   sound := h.sound
   names := h.names
   bags := h.bags
@@ -1614,6 +1665,7 @@ theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Valu
   equals := h.equals
   h12 := h.h12
   keyS := h.keyS
+  keyT := h.keyT
   key := h.key
   flat := h.flat
   passed := h.passed
@@ -1621,6 +1673,7 @@ theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Valu
   ctor := h.ctor
   pctorS := h.pctorS
   pctor := h.pctor
+  quot := h.quot
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
     O.WF (.has_type P (.Env [] []) v T0) := hs.wf [] [] T0 v hs.nil
@@ -1654,12 +1707,32 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
 theorem ve_up {O : Oracle} (hO : O.Sound) {Q : Program} {n m : Int} (h : n ≤ m) :
     ∀ a b, Inox.Bridge.VeLe O Q n m a b := fun a b => Inox.Bridge.value_eq_mono_all hO h a b
 
-theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
-    {I : Id → Option Id} (h : CtorIn I c s fs Q) : sort_equality Q c = none := by
+theorem sort_equality_ctorQ {c s : Id} {fs : List (Id × Kind)} {Q : Program}
+    {I F : Id → Option Id} (h : CtorIn I c s fs Q F) : sort_equality Q c = F s := by
   cases Q with
   | Program fns cs ss is eqs _ =>
   obtain ⟨params, tps, hc, _, hs⟩ := h
   simp [sort_equality, hc, hs]
+
+theorem sort_equality_ctor {c s : Id} {fs : List (Id × Kind)} {Q : Program}
+    {I : Id → Option Id} (h : CtorIn I c s fs Q) : sort_equality Q c = none :=
+  sort_equality_ctorQ h
+
+/-- A constructor of a sort without an equality. -/
+theorem CtorIn.noEq {c s : Id} {fs : List (Id × Kind)} {Q : Program} {I F : Id → Option Id}
+    (h : CtorIn I c s fs Q F) (hs : F s = none) : CtorIn I c s fs Q := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  obtain ⟨params, tps, hc, hp, h⟩ := h
+  exact ⟨params, tps, hc, hp, hs ▸ h⟩
+
+/-- A constructor of a sort without an equality, in a signature that may give it one. -/
+theorem CtorIn.ofNoEq {c s : Id} {fs : List (Id × Kind)} {Q : Program} {I F : Id → Option Id}
+    (h : CtorIn I c s fs Q) (hs : F s = none) : CtorIn I c s fs Q F := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  obtain ⟨params, tps, hc, hp, h⟩ := h
+  exact ⟨params, tps, hc, hp, hs ▸ h⟩
 
 /-- Sets whose elements relate are related. -/
 theorem rel_set {k : Kind} {t t' : Ty} {xs xs' : List Value}
@@ -1792,11 +1865,26 @@ theorem rel_prop {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind
 theorem size_pos (ts : List Ty) : 0 < sizeOf ts := by
   cases ts <;> simp only [List.nil.sizeOf_spec, List.cons.sizeOf_spec] <;> omega
 
+/-- Values of a sort with an equality that relate are equal in the encoded program when they are in
+the input: from some fuel on, and with that of the input on sorts without bags. -/
+theorem QuotEqs.up (hO : O.Sound) (hq : QuotEqs O Ps P S (Rel O P N R E T0 S)) {s : Id}
+    (hs : S.eqs s ≠ none) {B : Id → Bool} (hN : S.nb B) {a a' b b' : Value} {r : Bool}
+    (ha : Rel O P N R E T0 S (.adt s) a a') (hb : Rel O P N R E T0 S (.adt s) b b')
+    (he : O.value_eq Ps fuel a b = .Ok r) :
+    Up (nbKind S.flatElem B (.adt s) = true) fuel fun f => O.value_eq P f a' b' = .Ok r := by
+  by_cases hBs : B s = true
+  · have e := hq.fuel s hs B hN hBs _ _ _ _ _ _ ha hb he
+    exact ⟨fuel, fun _ => Int.le_refl _, fun f hf =>
+      (Inox.Bridge.value_eq_mono_all hO hf _ _).ok e⟩
+  · obtain ⟨m, hm⟩ := (hq.same s hs _ _ _ _ ha hb r).1
+      (Inox.Quotient.ev_of_mono (fun _ _ h => Inox.Bridge.value_eq_mono_all hO h _ _) he)
+    exact ⟨m, fun h => absurd h hBs, hm⟩
+
 /-- Values that relate are equal in the encoded program when they are in the input, where the
 comparison of functions, which `Equals` doesn't compare, has no value: with enough fuel, and with
 that of the input for values of kinds without bags, which the encoded program compares by calling
 their equality. -/
-theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool}
+theorem rel_value_eq_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) {B : Id → Bool}
     (hN : S.nb B) : ∀ (n : Nat) {k : Kind}, EqUp O Ps P (nbKind S.flatElem B k = true) fuel
         fun v v' => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
   have same : ∀ {b : Prop} {a' b' : Value} {r : Bool}, O.value_eq P fuel a' b' = .Ok r →
@@ -1865,10 +1953,10 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
           · refine same ?_
             rw [← he]
             simp only [hB.sound.value_eq]
-      rw [(hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩] at he
       by_cases hf : S.flatElem i = true
-      · exact same (by rw [hB.flat i hfo hf _ _ _ _ hv hw, he])
-      · obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
+      · exact same (hB.flat i hfo hf _ _ _ _ hv hw _ _ he)
+      · replace he := (congrArg Result.Ok (((hB.keyS i hfo).eq _ _ ⟨_, hv⟩ ⟨_, hw⟩).ok he)).symm
+        obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
         exact ⟨m, fun hk => absurd (by simpa [nbKind] using hk) hf, fun f h => (hm f h).trans he⟩
   | other a n =>
     cases hb
@@ -1888,8 +1976,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
   | bag i t xs c args hxs henc hc _ _ hfo =>
     cases hb with
     | bag _ u ys c2 args2 hys henc2 hc2 =>
-      rw [bag_value_eq hB.sound (hB.keyS i hfo) hxs hys] at he
-      cases he
+      obtain rfl := (bag_value_ends hB.sound (hB.keyS i hfo) hxs hys _ _).ok he
       obtain ⟨_, m, hm⟩ := enc_equal (A := asmC noGraph O P) hB.sound hB.names hB.bags hB.equals hB.h12 (hB.keyS i hfo)
         (hB.key i hfo) (tps := [encTy N (T0 i)]) hxs hys henc henc2
       refine ⟨m, fun hk => by simp [nbKind] at hk, fun f hf => ?_⟩
@@ -1944,7 +2031,10 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
             rw [dite_eq_right_of_eq_false (eq_false hs)]
       · cases he
       · cases he
-  | @adt c s fs tps tps' vs vs' h hr _ =>
+  | @adt c s fs tps tps' vs vs' h hr htps =>
+    by_cases hq : S.eqs s ≠ none
+    · exact hB.quot.up hB.sound hq hN (.adt h hr htps) hb he
+    simp only [ne_eq, Decidable.not_not] at hq
     simp only [Value.ADTV.sizeOf_spec] at ha
     have := size_pos tps
     cases hb with
@@ -1952,7 +2042,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
       simp only [Value.ADTV.sizeOf_spec] at hbn
       have := size_pos tps2
       rw [hB.sound.value_eq] at he
-      simp only [sort_equality_ctor (hB.ctorS _ _ _ h)] at he
+      simp only [(sort_equality_ctorQ (hB.ctorS _ _ _ h)).trans hq] at he
       by_cases hcd : c = d
       · subst hcd
         have hfs := h.symm.trans h2
@@ -1968,13 +2058,13 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
         show O.value_eq P f _ _ = _
         rw [hB.sound.value_eq] at e
         rw [hB.sound.value_eq (P := P)]
-        simp only [sort_equality_ctor (hB.ctor _ _ _ h), dite_true]
+        simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans hq, dite_true]
         exact e
       · simp only [hcd, dite_false] at he
         cases he
         refine same ?_
         rw [hB.sound.value_eq (P := P)]
-        simp only [sort_equality_ctor (hB.ctor _ _ _ h), hcd, dite_false]
+        simp only [(sort_equality_ctorQ (hB.ctor _ _ _ h)).trans hq, hcd, dite_false]
   | @app c s fs ks tps tps' vs vs' h hr _ _ =>
     simp only [Value.ADTV.sizeOf_spec] at ha
     have := size_pos tps
@@ -2009,7 +2099,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
         simp only [sort_equality_ctor (hB.pctor _ _ _ h), hcd, dite_false]
 
 /-- `rel_value_eq_size`, for values of any size. -/
-theorem EqBase.value_eq (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind} :
+theorem EqBase.value_eq (hB : EqBase O Ps P N R E T0 S eq b1 b2) {k : Kind} :
     EqUp O Ps P (Nb S k) fuel (Rel O P N R E T0 S k) := by
   intro a a' b b' r ha hb he
   have go := fun (B : Id → Bool) (hN : S.nb B) => rel_value_eq_size hB hN
@@ -2432,8 +2522,8 @@ theorem eval_tuple_inv {Q : Program} {fuel : Int} {env : Env} {es : List Expr}
   · cases h
 
 /-- The program constructs a value where the invariant of its sort holds, or is a proposition. -/
-theorem construct_iff {Q : Program} {I : Id → Option Id} {c s : Id} {fs : List (Id × Kind)}
-    (h : CtorIn I c s fs Q) {fuel : Int} {env : Env} {tps : List Ty} {vs : List Value} {v : Value} :
+theorem construct_iff {Q : Program} {I F : Id → Option Id} {c s : Id} {fs : List (Id × Kind)}
+    (h : CtorIn I c s fs Q F) {fuel : Int} {env : Env} {tps : List Ty} {vs : List Value} {v : Value} :
     fconstructA A noGraph O Q fuel env c tps vs = .Ok v ↔
       v = .ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs ∧ ∀ g, I s = some g →
         ∃ r, fcallA A noGraph O Q fuel g tps (env_types env)
@@ -2458,8 +2548,8 @@ theorem construct_iff {Q : Program} {I : Id → Option Id} {c s : Id} {fs : List
     | Stuck => simp
     | OutOfFuel => simp
 
-theorem construct_ctor {Q : Program} {I : Id → Option Id} {c s : Id} {fs : List (Id × Kind)}
-    (h : CtorIn I c s fs Q) (hi : I s = none) (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
+theorem construct_ctor {Q : Program} {I F : Id → Option Id} {c s : Id} {fs : List (Id × Kind)}
+    (h : CtorIn I c s fs Q F) (hi : I s = none) (fuel : Int) (env : Env) (tps : List Ty) (vs : List Value) :
     fconstructA A noGraph O Q fuel env c tps vs = .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs) :=
   (construct_iff h).2 ⟨rfl, fun g hg => by rw [hi] at hg; cases hg⟩
 
@@ -2494,7 +2584,8 @@ theorem fieldKind_subst (ks : List Kind) (sel : Id) :
       simp only [substFields] at this
       simp [substFields, fieldKind, h, this]
 
-theorem sel_eval {Q : Program} {I : Id → Option Id} {c s : Id} {fs : List (Id × Kind)} (h : CtorIn I c s fs Q)
+theorem sel_eval {Q : Program} {I F : Id → Option Id} {c s : Id} {fs : List (Id × Kind)}
+    (h : CtorIn I c s fs Q F)
     {fuel : Int} {env : Env} {e : Expr} {tps : List Ty} {vs : List Value}
     (he : fevalA A noGraph O Q fuel env e = .Ok (.ADTV c tps vs)) (sel : Id) :
     paramNames (fieldsOf Q c) = fs.map Prod.fst ∧
@@ -3108,18 +3199,19 @@ theorem rel_entries {i : Nat} (hE : KeyEq O Ps (Dom (R i)) (E i)) (hR : KeyRel O
   rw [he] at henc hto
   exact .bag i t xs c args hxs henc hc ht hto hfo
 
-/-- The entries of a canonical bag are distinct. -/
+/-- The entries of a canonical bag are distinct, with enough fuel. -/
 theorem canon_distinct (hO : O.Sound) {Q : Program} {K : Value → Prop} {E : Value → Value → Bool}
     (hE : KeyEq O Q K E)
-    (hnc : ∀ v, K v → contains_function v = false) (fuel : Int) :
-    ∀ {xs : List BagEntry}, Canon E K xs → distinct_values O Q fuel (bag_elems xs) = .Ok true
-  | [], _ => by simp [bag_elems, distinct_values]
+    (hnc : ∀ v, K v → contains_function v = false) :
+    ∀ {xs : List BagEntry}, Canon E K xs →
+      ∃ N : Int, ∀ fuel, N ≤ fuel → distinct_values O Q fuel (bag_elems xs) = .Ok true
+  | [], _ => ⟨0, fun _ _ => by simp [bag_elems, distinct_values]⟩
   | .BagEntry x n :: rest, ⟨hx, _, h0, hrest⟩ => by
     have key : ∀ {ys : List BagEntry}, Canon E K ys → mult E ys x = 0 →
-        O.set_contains Q fuel (bag_elems ys) x = .Ok false := by
+        ∃ N : Int, ∀ fuel, N ≤ fuel → O.set_contains Q fuel (bag_elems ys) x = .Ok false := by
       intro ys
       induction ys with
-      | nil => intro _ _; rw [hO.set_contains]; simp [bag_elems]
+      | nil => intro _ _; exact ⟨0, fun _ _ => by rw [hO.set_contains]; simp [bag_elems]⟩
       | cons e ys ih =>
         cases e with
         | BagEntry y m =>
@@ -3129,17 +3221,23 @@ theorem canon_distinct (hO : O.Sound) {Q : Program} {K : Value → Prop} {E : Va
           cases h' : E y x with
           | false => rfl
           | true => rw [h'] at h; simp at h; omega
-        rw [hO.set_contains]
-        simp only [bag_elems, hE.eq fuel y x hy hx, hyx]
         rw [hyx] at h
-        exact ih hys (by simpa using h)
+        obtain ⟨N1, h1⟩ := ih hys (by simpa using h)
+        obtain ⟨N2, h2⟩ := (hE.eq y x hy hx).ev
+        refine ⟨max N1 N2, fun fuel hf => ?_⟩
+        rw [hO.set_contains]
+        simp only [bag_elems, h2 fuel (by omega), hyx]
+        exact h1 fuel (by omega)
+    obtain ⟨N1, h1⟩ := key hrest h0
+    obtain ⟨N2, h2⟩ := canon_distinct hO hE hnc hrest
+    refine ⟨max N1 N2, fun fuel hf => ?_⟩
     simp only [bag_elems]
     rw [distinct_values]
     rw [Inox.without_functions_eq fun y hy =>
       let ⟨m, hm⟩ := Inox.mem_bag_elems hy
       hnc y (canon_key hrest hm)]
-    simp only [hnc x hx, Bool.false_eq_true, ↓reduceDIte, key hrest h0]
-    exact canon_distinct hO hE hnc fuel hrest
+    simp only [hnc x hx, Bool.false_eq_true, ↓reduceDIte, h1 fuel (by omega)]
+    exact h2 fuel (by omega)
 
 /-- The elements of a tree are smaller than it. -/
 theorem tree_size {K : Value → Prop} {t : Value} (h : Tree N K t) :
@@ -3259,8 +3357,9 @@ theorem bag_below (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A
         · cases e; exact hc.2.1
         · exact ih hc.2.2.2 x m h
     exact ⟨.BagV (T0 i) xs, bag_det hO (by simp only [env_types, eS', e0])
-      (fun x m h => ⟨pos hxs x m h, hk x m h⟩) ⟨1, canon_distinct hO (hB.keyS i hfo)
-        (fun v ⟨v', h⟩ => (hB.noClosure i hfo v v' h).1) 1 hxs⟩, .bag i (T0 i) xs c args hxs henc hc rfl hto hfo⟩
+      (fun x m h => ⟨pos hxs x m h, hk x m h⟩) (by
+        obtain ⟨N, hN⟩ := canon_distinct hO (hB.keyS i hfo) (fun v ⟨v', h⟩ => (hB.noClosure i hfo v v' h).1) hxs
+        exact ⟨N, hN N (Int.le_refl _)⟩), .bag i (T0 i) xs c args hxs henc hc rfl hto hfo⟩
 
 /-- `bag_below` for values of any size. -/
 theorem bag_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A A' : Ty} {k : Kind}
@@ -4400,7 +4499,8 @@ theorem inv_body (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P
 theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P N T0 S)
     {n : Nat} (hlt : ∀ m < n, EvalsAlike w A A' O Ps P N R E T0 S m)
     {Te : Nat → Ty → Prop} {cl u : Bool} (hw : w = true ∨ S.asms = true → cl = true) {c s : Id} {fs : List (Id × Kind)}
-    (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P) {tps : List Ty} {k : Kind}
+    {F F' : Id → Option Id} (hc : CtorIn S.invs c s fs Ps F) (hc' : CtorIn S.invs c s fs P F')
+    {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N S.quant Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
@@ -5015,7 +5115,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
         have hr := rel_bagKind hB.toBaseCore hek hR2
         have hk : Dom (R i) ve := ⟨_, hr⟩
-        simp only [feval_intA, fevalA, bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk,
+        simp only [feval_intA, fevalA, bag_set_nil (E := E i),
           Bags.set, Bags.remove, ite_eq_left hn, Result.Ok.injEq] at hxs
         subst hxs
         refine ⟨.ADTV N.wrap [encTy N (T0 i)]
@@ -5095,7 +5195,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
           obtain ⟨vm'', n4, bd4, hR4, e4⟩ :=
             ihm2 env env' hT hΓ fuel hfn _ (Inox.Prim.intA_ok hn)
           cases hR4
-          simp only [bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk, Bags.set, Bags.remove,
+          simp only [bag_set_nil (E := E i), Bags.set, Bags.remove,
             Result.Ok.injEq] at hxs
           subst hxs
           by_cases hpos : 0 < n
@@ -5172,7 +5272,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
           obtain ⟨vm'', n4, bd4, hR4, e4⟩ :=
             ihm2 env _ hTx hΓx fuel hfn _ (Inox.Prim.intA_ok hn)
           cases hR4
-          simp only [bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk, Bags.set, Bags.remove,
+          simp only [bag_set_nil (E := E i), Bags.set, Bags.remove,
             Result.Ok.injEq] at hxs
           subst hxs
           by_cases hpos : 0 < n
@@ -5246,7 +5346,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
               (Inox.Prim.intA_ok hn)
             cases hR3
             obtain ⟨d, hd⟩ := henc.2 _ _ hr
-            simp only [bag_set_eq (hB.keyS i hfo) hcan hk] at hxs
+            ends_at (bag_set_ends (hB.keyS i hfo) hcan hk n) fuel at hxs
             cases hxs
             refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 0,
                 .ADTV N.node [encTy N (T0 i)] [.IntV 1, .ADTV c [encTy N (T0 i)] args,
@@ -5324,8 +5424,10 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs henc hc _ hto =>
         have hr := rel_bagKind hB.toBaseCore hek hR2
         have hk : Dom (R i) ve := ⟨_, hr⟩
-        simp only [bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk, bag_set_eq (hB.keyS i hfo) hxs hk,
-          bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_get_ends hO (hB.keyS i hfo) hxs hk) fuel at hv
+        ends_at (bag_set_ends (hB.keyS i hfo) hxs hk (mult (E i) xs ve + 1)) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)]
             [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV c [encTy N (T0 i)] args, .ADTV N.elem [encTy N (T0 i)] [ve', .IntV 1]]],
@@ -5360,7 +5462,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs hea hc _ hto hfo =>
         cases hR2 with
         | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
-        simp only [bag_entries, bag_add_all_eq hO (hB.keyS i hfo) hxs hys, bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_add_all_ends hO (hB.keyS i hfo) hxs hys) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag i _ _ N.node _ (canon_addAll (hB.keyS i hfo) hxs hys)
@@ -5393,8 +5497,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs hea hc _ hto hfo =>
         cases hR2 with
         | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
-        simp only [bag_entries,
-          bag_merge_eq hO (hB.keyS i hfo) .DifferenceOp hys (acc := []) trivial hxs, bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_merge_ends hO (hB.keyS i hfo) .DifferenceOp hys (acc := []) trivial hxs) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 1, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
@@ -5429,8 +5534,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs hea hc _ hto hfo =>
         cases hR2 with
         | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
-        simp only [bag_entries,
-          bag_merge_eq hO (hB.keyS i hfo) .IntersectionOp hys (acc := []) trivial hxs, bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_merge_ends hO (hB.keyS i hfo) .IntersectionOp hys (acc := []) trivial hxs) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 2, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
@@ -5466,7 +5572,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         have hr := rel_bagKind hB.toBaseCore hek hR2
         have hk : Dom (R i) ve := ⟨_, hr⟩
         obtain ⟨d, hd⟩ := henc.2 _ _ hr
-        simp only [bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_get_ends hO (hB.keyS i hfo) hxs hk) fuel at hv
         cases hv
         refine ⟨_, max (max n1 n2) (d + 1), fun hu => by bnd hu, .int _, fun f hf => ?_⟩
         simp only [fevalA, feval_listA, operand_eval hB.wrap ob (e1 f (by omega)), e2 f (by omega)]
