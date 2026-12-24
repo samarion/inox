@@ -4,7 +4,7 @@ module
 public import Inox.FEval
 public import Inox.InputPrint
 public import Inox.InputSums
-public import Inox.Steps.Assoc
+public import Inox.Steps.ArithValues
 import all Inox.InputPrint
 import all Inox.Input
 public import Inox.Equivalent
@@ -2291,11 +2291,6 @@ theorem notTruth_readBack (N : Names) (c : Inox.Input.Ctx) (e : Expr) (h : EvalO
     · rfl
   case FiniteSet es t => simp only [readBack]; exact foldl_setAdd_truth _ _ rfl
   case FiniteMap ps d k v => simp only [readBack]; exact foldl_mapUpdated_truth _ _ rfl
-  case FiniteBag ps t =>
-    rcases hq : readBackPairs N c ps with _ | ⟨p, _ | ⟨p2, qs⟩⟩
-    · simp only [readBack, hq]; rfl
-    · simp only [readBack, hq]; rfl
-    · simp only [readBack, hq]; rfl
 
 mutual
 /-- Wherever a proposition holds or fails, its read-back form does the same. -/
