@@ -120,8 +120,8 @@ theorem trV_getE_found {d : Value} {xs : List MapEntry} (k : Value) : ∀ l : Li
       · exact trV_getE_found k l ⟨e', he, hk'⟩
 
 /-- A map of typed entries is of a type of maps. -/
-theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {U W A B : Ty}
-    {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O P K C key)
+theorem mapIs_entries (hD : DataOk D) {tenv : List TypeBinding} {bs : List Binding} {a b : LK}
+    {U W A B : Ty} {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O P K C key)
     (hU : key tenv U a = true) (hT : FragTy D (.MapType A B)) {d : Value} (hdB : HasV D d B)
     (hd : ElemTyped D O P K C CT full (.Env tenv bs) b W B (trV D d)) :
     ∀ (l : List MapEntry), (∀ e ∈ l, ElemTyped D O P K C CT full (.Env tenv bs) a U A (trV D (entKey e)) ∧
@@ -129,7 +129,7 @@ theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {
     ∀ (M : SmtModel) (z : SmtTerm), __smtx_model_eval M z = trV D (.MapV A B l d) →
       MapIs D O P K C CT full M (.Env tenv bs) a b z U W A B
   | [], _, M, z, hz => by
-    refine mapIs_const hT (fun v hv hs => ?_) hd
+    refine mapIs_const hD hT (fun v hv hs => ?_) hd
     rw [hz]
     simp only [trV, trEs, hs]
   | .MapEntry x y :: l, h, M, z, hz => by
@@ -144,14 +144,26 @@ theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {
     have e3 : __smtx_model_eval M1 (.UConst c .Real) = trV D y := by
       simp only [M1]
       rw [eval_uconst_setConst _ _ (by simp), eval_setConst_self]
-    have hm := mapIs_entries hrp hkey hU hT hdB hd l (fun e he => h e (List.mem_cons_of_mem _ he)) M1 _ e1
-    have hs := mapIs_store hrp (k := .UConst c .Int) (v := .UConst c .Real) hkey hU hm
+    have hm := mapIs_entries hD hrp hkey hU hT hdB hd l (fun e he => h e (List.mem_cons_of_mem _ he))
+      M1 _ e1
+    have hs := mapIs_store hrp hD (k := .UConst c .Int) (v := .UConst c .Real) hkey hU hm
       (e2.symm ▸ hx) (e3.symm ▸ hy)
     have e4 : __smtx_model_eval M1 (.store (.UConst c .Bool) (.UConst c .Int)
         (.UConst c .Real)) = __smtx_model_eval M z := by
       rw [__smtx_model_eval.eq_def]
       simp only
-      rw [e1, e2, e3, hz, trV, store_eq, trV, trEs]
+      have hA := erase_frag hT.1
+      obtain ⟨⟨u, hu, hux⟩, -⟩ := hx
+      obtain ⟨⟨u', hu', huy⟩, -⟩ := hy
+      simp only [entKey, entVal] at hux huy
+      have hc := mapV_canonical_of hD hT.2.2.1 (es := trEs D l) ⟨d, hdB, rfl⟩ fun p hp => by
+        rw [trEs_eq] at hp
+        obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
+        exact (h e (List.mem_cons_of_mem _ he)).2.1
+      rw [← hA] at hc
+      rw [e1, e2, e3, hz, trV, store_mapV default hc (fun hf => by
+          rw [hA] at hf ⊢; rw [← hux]; exact mem_keysOf hf (agrees_trV hD default u A hu).1)
+        (fun _ => by rw [← huy]; exact (agrees_trV hD default u' B hu').2), trV, trEs]
     unfold MapIs at hs ⊢
     rwa [e4] at hs
 
@@ -175,7 +187,7 @@ theorem mapIs_selects (hrp : C.Plain) (hD : DataOk D) {tenv : List TypeBinding} 
       Bridge.lookupE_of_not_mem _ _ _ fun p hp he => hn (List.mem_map.mpr ⟨p, hp, he⟩)
     rw [trV_getE] at h1
     exact h2 ▸ h1
-  refine mapIs_entries hrp hkey hU hT hd hdt
+  refine mapIs_entries hD hrp hkey hU hT hd hdt
     (xs.map fun e => .MapEntry (entKey e) (getE D d (entKey e) xs)) (fun e he => ?_) M z ?_
   · obtain ⟨e, he', rfl⟩ := List.mem_map.mp he
     exact ⟨hka _ (hes e he').1, h _ (hes e he').1⟩
@@ -396,12 +408,12 @@ theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : 
   have hbk : w.b = b0 := by simp [KeyWit.b, hmk]
   rcases h hat with h | ⟨hc, hak, hno⟩
   · right
-    obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := h
+    obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf, hcn⟩ := h
     rw [ha, hbk] at hr hf
     obtain ⟨v, u, h1, h2, h3, h4⟩ := mapIs_typed (z := w.z) (K := K) (C := C) (CT := CT) (full := true)
       hO hTW hrp hmk hkey hU ⟨xs, d, ys, e, he, hx, hd, hn,
         lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) hr, fun h => ⟨(hf h).1,
-          lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩⟩
+          lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩, hcn⟩
     exact ⟨[], trivial, v, u, h1, (h2 rfl).1, ⟨h3, h4⟩, (h2 rfl).2⟩
   rcases List.mem_cons.mp hG with rfl | hG
   · exact .inl ⟨_, List.mem_append_right _ (List.mem_singleton_self _), hc⟩
