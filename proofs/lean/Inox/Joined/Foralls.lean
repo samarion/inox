@@ -5754,6 +5754,29 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
     let ps := (L.fpk.lookup f).getD [] ++ (capKs.lookup f).getD [] ++ deepKinds f
     if ps.isEmpty then none else some (f, ps) }
+  -- the parameters of tuples that Logos passes as values of a datatype of one constructor, as it
+  -- encodes tuples, are of the kinds of the constructions of their components by it
+  let tupdKs (h g : Id) : List (Nat × LK) := match ((sigsR r).find? (·.name == g)), R.sigs.lookup (L.fn h) with
+    | some sg, some (ks, k) =>
+      ((L.fpKinds h (L.kindsAt R h ks k).1).zip sg.params).zipIdx.filterMap fun ((k, (_, T)), i) =>
+        match k, T with
+        | .tuple ks, .ADTType s [] => ((findData (dataOf r) s).bind fun d => match d.ctors with
+          | [(c, _)] => some (i, LK.tupd c ks)
+          | _ => none)
+        | _, _ => none
+    | _, _ => []
+  let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
+    let ps := ((L.φ.lookup f).map (tupdKs f ·)).getD [] ++ (L.fpk.lookup f).getD []
+    if ps.isEmpty then none else some (f, ps) }
+  -- the lifted lambdas take these parameters as the functions do
+  let tdOfParam (x : Id) : Option Id := L.φ.findSome? fun (f, _) => match lookup_fun R.funs (L.fn f) with
+    | .Ok (.FunDef _ _ ps _ _ _) => (ps.idxOf? x).bind fun i =>
+      ((L.fpk.lookup f).bind (·.lookup i)).bind fun
+        | .tupd c _ => some c
+        | _ => none
+    | _ => none
+  let L : Link := { L with ltd := (L.lt.filterMap fun ((c, x), T) =>
+    if (T matches .TupleType _) && L.lf.any (·.1 == c) then (tdOfParam x).map (x, ·) else none).eraseDups }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
   let lr := (F.lams ++ F.lfs.filterMap fun (y, ds, ps, b, _) =>

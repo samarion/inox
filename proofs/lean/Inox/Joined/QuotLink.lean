@@ -670,11 +670,13 @@ which the query passes as the variables of the query that stand for them (`Link.
 values only where these are variables of function values of the input (`Link.ψ`). -/
 def Link.capsPlain (L : Link) (R : InputRead) (r : TermSteps) (c : Id) : Bool :=
   ((L.la.lookup c).getD []).all fun q => L.capQ R c q.1 &&
-    ((L.capG R c q.1).isNone && capScalar (L.ltTy c q.1) || (L.ψ.lookup q.1).isSome) &&
+    ((L.capG R c q.1).isNone && capScalar (L.ltTy c q.1) && (L.ltd.lookup q.1).isNone ||
+      (L.ψ.lookup q.1).isSome) &&
     L.pre q.2 == some q.1 && (coreVars r).any (·.1 == q.2)
 
 theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : L.capsPlain R r c = true) :
-    ∀ q ∈ (L.la.lookup c).getD [], (L.capG R c q.1 = none ∧ capScalar (L.ltTy c q.1) = true ∨
+    ∀ q ∈ (L.la.lookup c).getD [], (L.capG R c q.1 = none ∧ capScalar (L.ltTy c q.1) = true ∧
+        L.ltd.lookup q.1 = none ∨
       ∃ g, L.ψ.lookup q.1 = some g ∧ L.capG R c q.1 = some g ∧ L.fnT.lookup g = none) ∧
       L.pre q.2 = some q.1 ∧ q.2 ∈ (coreVars r).map Prod.fst := by
   intro q hq
@@ -683,7 +685,8 @@ theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : 
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, y, hy, he⟩ := h
   refine ⟨?_, h3, List.mem_map.mpr ⟨y, hy, he⟩⟩
   rcases capQ_spec h1 with h1 | ⟨g, hg, hn⟩
-  · simp only [h1.1, Option.isNone_none, Bool.true_and, Bool.or_eq_true] at h2
+  · simp only [h1.1, Option.isNone_none, Bool.true_and, Bool.or_eq_true, Bool.and_eq_true,
+      Option.isNone_iff_eq_none] at h2
     rcases h2 with h2 | h2
     · exact .inl ⟨h1.1, h2⟩
     · obtain ⟨g', hg'⟩ := Option.isSome_iff_exists.mp h2
@@ -707,7 +710,7 @@ theorem capsQ_spec {L : Link} {R : InputRead} {c : Id} (h : L.capsQ R c = true) 
 /-- The kind that the signature gives a variable of a `capPlain` type that a lambda captures is one of
 values that are lowered to themselves. -/
 theorem lamKind_plain {L : Link} {R : InputRead} {c x : Id} (hg : L.capG R c x = none) :
-    (L.sig R).lamKind c x = argK L.τ (L.ds R) (L.cg R) (L.ltTy c x) := by
+    (L.sig R).lamKind c x = tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)) := by
   simp only [Link.sig, hg]
 
 /-- The code that the link gives a function value at a dispatcher is its code at the type of the
@@ -730,21 +733,29 @@ theorem vk_code_link [ByResults] {O : Oracle} {R : InputRead} {L : Link} {K : CM
 /-- The values of the variables of `capPlain` types that the lambda `c` captures are decoded from what
 the query passes for them (`capLow`). -/
 theorem dec_plain [ByResults] {O : Oracle} {cd : Ty → Value → Int} {L : Link} {R : InputRead} {c x : Id}
-    (hg : L.capG R c x = none) (hp : capPlain (L.ltTy c x) = true) {Cd : Vals} {w : Value}
-    (hw : Has (L.sig R).kinds Cd ((L.sig R).lamKind c x) w) :
-    L.dec O cd R c x (capLow w) = w := by
-  rw [lamKind_plain hg] at hw
+    (hg : L.capG R c x = none) (hp : capPlain (L.ltTy c x) = true) {Cd : Vals} {K : CMap} {C : Codes}
+    {CT : DCodes} {w v : Value} (hw : Has (L.sig R).kinds Cd ((L.sig R).lamKind c x) w)
+    (hv : VK K C ((L.sig R).lamKind c x) w v CT) :
+    L.dec O cd R c x v = w := by
+  rw [lamKind_plain hg] at hw hv
   simp only [Link.dec, hg]
   unfold decodeK
-  have hw' := (has_plain hp hw).2.2.2 (CodeTy O R L)
-  have hex : ∃ u v', Has (L.sig R).cmap.kinds (CodeTy O R L) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)) u ∧
-      VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)) u v'
-        (linkCT O cd R L) ∧ canonD v' = canonD (capLow w) := ⟨w, _, hw', vk_plain hp hw', rfl⟩
+  have hw0 := has_tdK.mp hw
+  have hw' := (has_plain hp hw0).2.2.2 (CodeTy O R L)
+  have hex : ∃ u v', Has (L.sig R).cmap.kinds (CodeTy O R L)
+      (tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x))) u ∧
+      VK (L.sig R).cmap (codesT O R.program cd) (tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)))
+        u v' (linkCT O cd R L) ∧ canonD v' = canonD v :=
+    ⟨w, v, has_tdK.mpr hw', vk_tdK_mono (fun v h => by rw [vk_plain_eq hp h]; exact vk_plain hp hw0) hv, rfl⟩
   rw [dite_eq_left hex]
   obtain ⟨v', hH, hV, hc⟩ := hex.choose_spec
-  refine capLow_inj hp hH hw ?_
-  rw [← (has_plain hp hH).2.2.1, ← vk_plain_eq hp hV, hc]
-  exact (has_plain hp hw).2.2.1
+  have hc' := canon_untdK hv hV hc
+  have hH0 := has_tdK.mp hH
+  have h1 := vk_plain_eq hp (vk_tdK hV)
+  have h2 := vk_plain_eq hp (vk_tdK hv)
+  refine capLow_inj hp hH0 hw0 ?_
+  rw [← (has_plain hp hH0).2.2.1, ← h1, hc', h2]
+  exact (has_plain hp hw0).2.2.1
 
 /-- The lambdas that the link names by codes are variables of the query (`Link.lc`), or functions of
 the query that the certificate lifts them to (`Link.lf`), without lets around them. Those of `Link.lc`
@@ -2019,7 +2030,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           c p.1 w (laVal cd R r L bsR [] p) := by
       intro p hp
       obtain ⟨hk, hpp, hpc⟩ := capsPlain_spec hcp p hp
-      rcases hk with ⟨hg, hpl⟩ | ⟨g', hψ, hg, hfn⟩
+      rcases hk with ⟨hg, hpl, htd⟩ | ⟨g', hψ, hg, hfn⟩
       · have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
         have hT : R.vars.lookup p.1 = some (L.ltTy c p.1) := by
           rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
@@ -2047,7 +2058,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           revert h1
           rcases capScalar_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isArrow]
         have hkk : (L.sig R).lamKind c p.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1) := by
-          simp only [Link.sig, hg]
+          simp only [Link.sig, hg, htd, tdK_none]
         have hHv : Has (L.sig R).kinds Cd (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v := has_of_scalar hpl hof
         have hval : (if isFunArrow (L.ltTy c p.1) = true then L.fnVal p.1 (cd (L.xCodeTy R p.1) v)
             else tdWrap (List.lookup p.2 L.td) (L.ltTy c p.1) (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ

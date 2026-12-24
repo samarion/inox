@@ -491,6 +491,10 @@ structure Link where
   integers nor function variables of `ψ`, for each lambda: the lambda of the body of a function with
   type parameters has one name for each instance, at which its variables have other types -/
   lt : List ((Id × Id) × Ty) := []
+  /-- the variables of tuples that the lambdas of `lf` capture that Logos passes as values of a datatype
+  of one constructor, as it encodes tuples, with that constructor: parameters of the functions of the
+  kinds of `LK.tupd` -/
+  ltd : List (Id × Id) := []
   /-- the functions of `fnT` that apply the function values of parameters of function values
   and the closures of the lambdas of `lm`, one for each type without refinements, with the types
   of these function values: arguments of these types are lowered to the closures that apply their
@@ -706,6 +710,14 @@ def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
 /-- A quantifier of the query quantifies over the function values of the erased type `T`, where some
 integers are the code of none (`Link.jf`). -/
 def Link.jfTy (L : Link) (T : Ty) : Bool := L.jf.any (tyEq 100 · T)
+
+/-- The kind `k` of a tuple as Logos passes it where it encodes it as a value of a datatype of one
+constructor `c`. -/
+def tdK : Option Id → LK → LK
+  | some c, .tuple ks => .tupd c ks
+  | _, k => k
+
+@[simp] theorem tdK_none (k : LK) : tdK none k = k := by cases k <;> rfl
 
 /-- The kinds of the parameters of the function `f` of the input, `ks`, where `fpk` gives those of
 its parameters of function values. -/
@@ -3527,7 +3539,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g => match L.fnT.lookup g with
       | some n => .fn g n
       | none => .code g
-    | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)
+    | none => tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x))
   -- next to quotients, the graph of the input answers the applications of the function values, and of the
   -- closures of the lambdas that the query may name by codes
   betas e := L.quots.isNone || L.ψ.isEmpty && !R.codes e

@@ -369,9 +369,10 @@ end CapKinds
 `c` of the link captures, the lowering of a value of its type by `q.2`: `q.1` is a function value (a
 variable of the input, or one that `capG` reads as one, as a witness of a quantifier), a
 variable of the input that is lowered to `q.2` at the kind of its values, or of a type whose equality
-the lowering keeps, or a witness of tuples of such values. -/
+the lowering keeps, or a witness of tuples of such values. The query passes none that Logos passes as a
+value of a datatype of tuples (`Link.ltd`). -/
 def Link.capOk (L : Link) (R : InputRead) (c : Id) (q : Id × Id) : Bool :=
-  match L.ψ.lookup q.1 with
+  (L.ltd.lookup q.1).isNone && match L.ψ.lookup q.1 with
   | some _ => true
   | none => (L.capG R c q.1).isSome ||
     (eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c q.1)) &&
@@ -944,11 +945,13 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
           exact absurd hqe (hng q' hq')
         · rw [hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩),
             queryVal_laVal_pre (AW' := AW ++ AWg) hψq hpq]
+      have htd : L.ltd.lookup q.1 = none := by
+        simp only [Link.capOk, Bool.and_eq_true, Option.isNone_iff_eq_none] at hco; exact hco.1
       have hk : (L.sig R).lamKind c q.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c q.1) := by
-        simp only [Link.sig, hcg]
+        simp only [Link.sig, hcg, htd, tdK_none]
       simp only [LamArgV, hk]
-      simp only [Link.capOk, hψq, hcg, Option.isSome_none, Bool.false_or, Bool.or_eq_true,
-        Bool.and_eq_true] at hco
+      simp only [Link.capOk, htd, Option.isNone_none, Bool.true_and, hψq, hcg, Option.isSome_none,
+        Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at hco
       rcases hco with ⟨hek, hcd⟩ | hco
       · obtain ⟨w, h2, h3⟩ := laVal_has (Cd := CodeTy O R L) hO codesT_plain (fun _ _ _ _ _ _ => trivial)
           (fun _ _ _ _ _ _ _ => trivial) (fun _ _ h => codeTy_clo h) hTW hbsT hAWv hAWd hAWw
