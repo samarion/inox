@@ -107,24 +107,28 @@ partial def sexpLams : Sexp → List Sexp
 
 /-- The lambdas in the bodies of the lambdas of the constraints that the certificate has no templates of,
 each with the symbol that names it: nothing applies such a lambda, which another passes on, and it is
-where the body of a template has the symbol. -/
+where the body of a template has the symbol. A lambda that captures a parameter of a lambda around it is
+none of these: each value of the parameter gives another function value. -/
 def innerTemplateLams (certificate : Sexp) : List (String × Sexp) :=
   let lams := templateLams certificate
   if lams.isEmpty then [] else
   let sources := ((Inox.Input.sectionOf certificate "input").flatMap fun
     | .expr (.atom "constraint" :: es) => es.flatMap sexpLams
     | _ => []).eraseDups
+  let vars (ps : List Sexp) : List (String × Sexp) := ps.filterMap fun
+    | .expr [.atom x, S] => some (x, S)
+    | _ => none
+  let captures (s : Sexp) : Bool := sources.any fun l => match l with
+    | .expr [_, .expr ps, b] => (vars ps).any (fun p => Inox.Input.sexpMentions p.1 s) && (sexpLams b).contains s
+    | _ => false
   let inner := lams.flatMap fun
     | (_, .expr [_, .expr ps, b]) => sources.flatMap fun
       | .expr [_, .expr ps', b'] =>
-        let vars (ps : List Sexp) : List (String × Sexp) := ps.filterMap fun
-          | .expr [.atom x, S] => some (x, S)
-          | _ => none
         if (vars ps).map (·.2) != (vars ps').map (·.2) then [] else
           (pairedLams (((vars ps).map (·.1)).zip ((vars ps').map (·.1))) b b').getD []
       | _ => []
     | _ => []
-  inner.foldl (fun acc p => if (lams ++ acc).any (·.1 == p.1) then acc else acc ++ [p]) []
+  inner.foldl (fun acc p => if (lams ++ acc).any (·.1 == p.1) || captures p.2 then acc else acc ++ [p]) []
 
 /-- The points where the templates of the certificate compare the applications of two functions `f` and `g`,
 in equalities `f xs = g xs`, by the symbols of the functions. -/

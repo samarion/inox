@@ -173,7 +173,7 @@ theorem letsTyped_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp :
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ (by simpa [occurs_free, occurs_free_params, param_ids, mem_id] using hx))
       exact ⟨hbd x, fun _ => hs⟩)
-    (capFuns_vals hO hTW h) (capHeads_ok hTW h) (capTyped_ok hTW h) _ _ hv htcv (admitNeed_eval hO hN hv) E)
+    (knownV_funs (capFuns_vals hO hTW h)) (capHeads_ok hTW h) (capTyped_ok hTW h) _ _ hv htcv (admitNeed_eval hO hN hv) E)
 
 /-- The lambda that the function `f` of the query lifts, of the parameters `ps` and the body `b`, whose
 closures the dispatcher `h` applies, has values of its type, with the lets around it (`letsTyped`), if there
