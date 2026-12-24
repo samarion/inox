@@ -581,9 +581,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
         (fun _ _ h => by simp [env_subst, ctxL, ibVarTy] at h) hin2 hpu hΓ
       have hw := admissible_of_clo hD hO hGT' htc (tyAgree_env_subst hO []) hpc
         (reads_declared_of_declared hpd) hbw2 hDF hvw2
-      refine ⟨.inr fun x T hT hx => ?_, .inl (hfin hev2 hpe hw)⟩
-      obtain ⟨y, T', hT', he, hy⟩ := hdc x T hT hx
-      rw [he]; exact hDF y T' hT' hy
+      exact .inl (hfin hev2 hpe hw)
     · cases hu
   · -- a closure of a listed lambda
     obtain ⟨cx0, hc⟩ := of_decide_eq_true h
@@ -601,9 +599,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
       have hw := admissible_of_listed hO hD hGT' htc hag' hbw2 hvw2
         (by rw [listing_lambdas]; exact mem_lamEntries.2 ⟨Δ1, rfl, hl1⟩) (progLams_declared (genSig_spec hG) hl1)
         hs (ctx_subst_free hO hag' hC1 qs2 c2)
-      refine ⟨.inr fun x T hT hx => ?_, .inl (hfin hev2 hpe hw)⟩
-      obtain ⟨y, T', hT', he, hy⟩ := hdc x T hT hx
-      rw [he]; exact ctxDecl_listed hO (genSig_spec hG) hl1 hC1 hag' hs y T' hT' hy
+      exact .inl (hfin hev2 hpe hw)
     · cases hu
 
 /-- Evaluation keeps the closures that `Oracle.listing` admits, for a program whose bodies type
@@ -612,9 +608,9 @@ theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) (hIP
     EvalAdmits (.admissible Oracle.listing P) P where
   apply hGT hb hbd hval hag hA := apply_listing hG hcl hGT hb hbd hval hag (CloAsk.admissible hA)
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨hd, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2
+    let ⟨_, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
-    ⟨.inr hd, .inl (admissible_of_admitted ha)⟩
+    .inl (admissible_of_admitted ha)
   interp hGT _ hq _ hf _ _ _ _ _ _ hl :=
     interp_lamsOk_pure Oracle.listing_sound.toSoundRest
       (distinctEv_of_respects Oracle.listing_respects) (genSig_spec hG)

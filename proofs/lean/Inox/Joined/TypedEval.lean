@@ -622,11 +622,10 @@ theorem LamsOk.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : L
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
     (hag : TyAgree σ tys) (hT : TysInv A P σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) :
-    ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)) := by
   rcases hT with hall | hT
-  · exact ⟨.inl hall, .inl (hall _ _)⟩
+  · exact .inl (hall _ _)
   · exact h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- `LamsAt` at a lambda. -/
@@ -637,8 +636,7 @@ theorem LamsAt.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ Δ
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
     (hag : TyAgree σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) (hR : RootAt Γ0 vs0 Δ vs (.Lambda ps b)) :
-    ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)) :=
   h Δ ps b hm U hU hag vs hB hV hR
 
@@ -759,7 +757,7 @@ theorem tcva_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.Function
     TCVA A P U r := by
   cases hf with
   | base h => simp [baseV] at h
-  | clo GT hGT σ Γ hb hbd hval hag hdecl =>
+  | clo GT hGT σ Γ hb hbd hval hag =>
     rename_i ps b tys vs _ hA
     have hA' := hA.out
     rw [apply] at hr
@@ -1135,8 +1133,8 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs �
       simp only [capture, erase, erase_all_erase_all]
       have h := hL.at .lam hU hag hB.trim (ctxV_trim hE (.Lambda ps b))
         (hR.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)
-      exact .clo (hA := ⟨h.2⟩) GT hGT σ Γ hU
-        hB.trim (ctxV_trim hE (.Lambda ps b)) hag h.1
+      exact .clo (hA := ⟨h⟩) GT hGT σ Γ hU
+        hB.trim (ctxV_trim hE (.Lambda ps b)) hag
 
     case Application f args =>
       split at hok
@@ -1648,13 +1646,13 @@ theorem askLeaf_keeps [EvalAdmits A P] [DataFree A] {Ws : Oracle → Prop} (hO :
         (leafEnv_ask.1 hG) hB hag _ hv
   body := fun hGT hb hG1 hG2 hB1 hB2 hag _ hL1 hR1 hL2 hR2 => lamsAt_parts.1
     ⟨EvalAdmits.apply hGT hb hB1 (leafEnv_ask.1 hG1) hag
-      (hL1.at .lam hb hag hB1 (leafEnv_ask.1 hG1) hR1).2,
+      (hL1.at .lam hb hag hB1 (leafEnv_ask.1 hG1) hR1),
      EvalAdmits.apply hGT hb hB2 (leafEnv_ask.1 hG2) hag
-      (hL2.at .lam hb hag hB2 (leafEnv_ask.1 hG2) hR2).2⟩
+      (hL2.at .lam hb hag hB2 (leafEnv_ask.1 hG2) hR2)⟩
   clo := fun {GT σ Γ _ _ _ _ _ _ _} hGT hb hG hB hag _ hL hR =>
     have h := hL.at .lam hb hag hB (leafEnv_ask.1 hG) hR
-    have : Asked _ := ⟨h.2⟩
-    .clo GT hGT σ Γ hb hB (leafEnv_ask.1 hG) hag h.1
+    have : Asked _ := ⟨h⟩
+    .clo GT hGT σ Γ hb hB (leafEnv_ask.1 hG) hag
   call := fun {_} hGT q hq {_} hg {_ _ _ _ _ _} hf tps0 tenv htd rt hrt => by
     obtain ⟨_, _, _, _, _, _, hl, -, ⟨-, -, hd, hlt⟩, -⟩ := hGT.fn hq hg
     cases hf.symm.trans hl
@@ -1725,7 +1723,7 @@ theorem eval_with_tcva [EvalAdmits A P] (hO : O.Sound) (qa : Question → Bool)
 /-- Nothing is asked of the closures that evaluation makes. -/
 theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
     LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ _ =>
-  ⟨.inl fun _ _ => trivial, .inl trivial⟩
+  .inl trivial
 
 instance : EvalAdmits (.none O) P where
   apply _ _ _ _ _ _ := lamsOk_none.root (.inl fun _ _ => trivial)

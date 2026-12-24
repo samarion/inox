@@ -650,7 +650,6 @@ theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {
               (instL gt) hGT (ctxL (env_subst O tys)) (ctxL c) hU hbd (fun y T a hy ha =>
                 IHv a (by have := lookup_var_size ha; simp; omega) _ (erase_erase T)
                   (captured_vals hk y T a rfl hy ha)) (tyAgree_env_subst hO tys)
-              (.inr (ctxDecl_of_declared hd))
             subst hUu
             rwa [erase_erase, hpt', hte, hue] at hc
           · cases hu

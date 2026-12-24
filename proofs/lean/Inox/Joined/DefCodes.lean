@@ -224,7 +224,7 @@ theorem clo_tcv [KeepsAdmitted O P] (hO : O.Sound) {ps : List Param} {b : Expr} 
   have hA := KeepsAdmitted.pure (O := O) (P := P) _ _ _ _ hp had
   have := TCVA.clo (A := .admitted O P) (P := P) (ps := ps) (b := b) (tys := []) (vs := [])
     (hA := ⟨.inl hA⟩) [] gtOk_nil [] [] (hb _) (fun x _ => by simp [ibVarTy, lookup_var])
-    (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil (.inr (ctxDecl_of_mem (by simp)))
+    (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
   simpa only [esubsts_nil, erase, erase_erase] using this
 
 /-- The default function value of a type is of the erased type. -/

@@ -94,20 +94,18 @@ theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h => by
 theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk (.admitted O P) P GT σ Γ e) : LamsOk (.checked O P) P GT σ Γ e :=
   fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    let ⟨hd, hA⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+    let hA := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)
-    ⟨.inr (hd.resolve_left admitted_not_all),
-      hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)⟩
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
 
 /-- `lamsOk_checked`, at a root. -/
 theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.checked O P) P GT σ Γ0 tys vs0 Γ e :=
   fun Δ ps b hm U hb hag vs hbd hv hR =>
-    let ⟨hd, hA⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+    let hA := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)) hR
-    ⟨.inr (hd.resolve_left admitted_not_all),
-      hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)⟩
+    hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_checked (EvalAdmits.apply hGT hb hbd

@@ -53,18 +53,16 @@ theorem lamsOk_admitted_of (hA : AdmitsChecked O P) {GT : List (Callee × List T
     {σ Γ : List (Id × Ty)} {e : Expr} (h : LamsOk (.admissible O P) P GT σ Γ e) :
     LamsOk (.admitted O P) P GT σ Γ e :=
   fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    let ⟨hd, hB⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
-      tcva_admissible_of_admitted (hv x T a hx ha)
-    ⟨.inr (hd.resolve_left admissible_not_all), .inl (hA _ _ _ _ (CloAsk.admissible hB))⟩
+    .inl (hA _ _ _ _ (CloAsk.admissible (h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+      tcva_admissible_of_admitted (hv x T a hx ha))))
 
 /-- `lamsOk_admitted_of`, at a root. -/
 theorem lamsAt_admitted_of (hA : AdmitsChecked O P) {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsAt (.admissible O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e :=
   fun Δ ps b hm U hb hag vs hbd hv hR =>
-    let ⟨hd, hB⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
-      tcva_admissible_of_admitted (hv x T a hx ha)) hR
-    ⟨.inr (hd.resolve_left admissible_not_all), .inl (hA _ _ _ _ (CloAsk.admissible hB))⟩
+    .inl (hA _ _ _ _ (CloAsk.admissible (h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+      tcva_admissible_of_admitted (hv x T a hx ha)) hR)))
 
 /-- Evaluation makes admitted closures where it makes admissible ones, if the oracle admits each
 closure that type checks. -/

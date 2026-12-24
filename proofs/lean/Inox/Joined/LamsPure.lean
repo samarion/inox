@@ -61,7 +61,6 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     Bool.not_eq_true'] at hl
   obtain ⟨⟨⟨hp, hrd⟩, hcl⟩, hd⟩ := hl
   obtain ⟨hn1, hn2⟩ := lamClosedIn_noTy hcl
-  refine ⟨.inr (ctxDecl_of_mem fun p hp hx => (hd p hp).resolve_left (by simp [hx])), ?_⟩
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
       erase_all (param_types ps) := fun σ => by
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]

@@ -121,8 +121,8 @@ theorem clo_self {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     SelfT O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs)) :=
   have h0 := hL _ _ _ .lam _ hb _ _ htag hTys hbd h
-  have : Asked _ := ⟨h0.2⟩
-  .clo GT hGT σ Γ hb hbd h htag h0.1
+  have : Asked _ := ⟨h0⟩
+  .clo GT hGT σ Γ hb hbd h htag
 
 /-- Closures of environments whose variables of `Γ` have values of type-checked closures, related
 both ways with one leaf relation, are of one step of a class at their type. -/
@@ -154,8 +154,8 @@ theorem clo_cstep {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
       .clo (hsd := ⟨fun L h => ⟨hl.1.syn L h, ⟨b1, b2⟩,
         ⟨fun x T a hx ha => hl.1.asks (s1 x T a hx ha), fun x T a hx ha => hl.1.asks (s2 x T a hx ha)⟩,
         ⟨hl.1.asks c1, hl.1.asks c2⟩,
-        hl.1.body hGT hb b1 b2 s1 s2 htag (hL _ _ _ .lam _ hb _ _ htag hTys b1 s1).2
-          (hL _ _ _ .lam _ hb _ _ htag hTys b2 s2).2,
+        hl.1.body hGT hb b1 b2 s1 s2 htag (hL _ _ _ .lam _ hb _ _ htag hTys b1 s1)
+          (hL _ _ _ .lam _ hb _ _ htag hTys b2 s2),
         hl.1.tysOk hTys⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   refine ⟨clo_self GT hGT σ Γ tys hb htag hTys hL hbd1 h1, clo_self GT hGT σ Γ tys hb htag hTys hL hbd2 h2, .inl ?_⟩
   · obtain ⟨l, hl, h⟩ := h

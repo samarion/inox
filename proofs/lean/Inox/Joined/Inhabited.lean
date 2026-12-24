@@ -248,7 +248,6 @@ theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P) (hC : O.AdmitsConsts P)
   have ha' := hC _ _ _ ha
   have ha := (Inox.Semantics.admitted_erase he).trans ha'
   have := TCVA.clo (hA := ⟨.inl ha⟩) [] gtOk_nil [] [(constVar, U)] hb hbd hval tyAgree_nil
-    (.inr (ctxDecl_of_mem fun p hp _ => by simp at hp; subst hp; exact hU))
   rw [hps, erase_erase] at this
   exact ⟨this, ha'⟩
 

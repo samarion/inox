@@ -209,7 +209,6 @@ inductive TCVA (A : Ask) (P : Program) : Ty → Value → Prop where
       (hbd : CtxBound Γ vs (.Lambda ps b))
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
       (hag : TyAgree σ tys)
-      (hdecl : (∀ T v, A T v) ∨ CtxDecl (pSs P) Γ (.Lambda ps b))
       [hA : Asked (CloAsk A
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)))] :
@@ -275,10 +274,9 @@ theorem tcva_mono (hA : ∀ T v, A T v → A' T v) :
   | _, _, .bag (hA := h1) h ht => .bag (hA := ⟨hA _ _ h1.out⟩) (tcvba_mono hA h) ht
   | _, _, .map (hA := h1) h hd hok => .map (hA := ⟨hA _ _ h1.out⟩) (tcvma_mono hA h) (tcva_mono hA hd) hok
   | _, _, .refine h => .refine (tcva_mono hA h)
-  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag hdecl =>
+  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag =>
     .clo (hA := ⟨(‹Asked (CloAsk A _ _ _)›).out.imp (hA _ _) (hA _ _)⟩) GT hGT σ Γ hb' hbd
       (fun x T a hx ha => tcva_mono hA (hval x T a hx ha)) hag
-      (hdecl.imp_left fun h T v => hA T v (h T v))
 theorem tcvla_mono (hA : ∀ T v, A T v → A' T v) :
     ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → TCVLA A' P Ts xs
   | _, _, .nil => .nil
@@ -378,7 +376,6 @@ def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
     ∀ tys vs, TyAgree σ tys → TysOk P σ tys → CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
-      ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
       CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs))
 
@@ -392,7 +389,6 @@ def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
     TyAgree σ tys → ∀ vs, CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
       RootAt Γ0 vs0 Δ vs (.Lambda ps b) →
-      ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
       CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs))
 
@@ -400,7 +396,7 @@ theorem LamsOk.root {A : Ask} {P : Program} {GT : List (Callee × List Ty × Lis
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
     (h : LamsOk A P GT σ Γ e) (hT : (∀ T v, A T v) ∨ TysOk P σ tys) :
     LamsAt A P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => ⟨.inl hall, .inl (hall _ _)⟩)
+  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => .inl (hall _ _))
     fun hT => h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- The typed relation lets closures be related by their bodies and environments, and its leaf
@@ -455,9 +451,9 @@ theorem tcv_tr [hl : Takes A P l] : ∀ {T : Ty} {v : Value}, TCVA A P T v → T
   | _, _, .bag (hA := _) h ht => .bag (hsd := ⟨fun _ _ => ht⟩) (tcvb_tr h)
   | _, _, .map (hA := _) h hd hok => .map (tcvm_tr h) (tcv_tr hd) ⟨hok.1, hok.1, hok.2⟩
   | _, _, .refine h => .refine (tcv_tr h)
-  | _, _, .clo (hA := _) GT hGT σ Γ (U := U) hb hbd hval hag hdecl => by
+  | _, _, .clo (hA := _) GT hGT σ Γ (U := U) hb hbd hval hag => by
     rename_i ps b tys vs hA
-    have hc : TCVA A P _ (.ClosureV ps b (.Env tys vs)) := .clo GT hGT σ Γ hb hbd hval hag hdecl
+    have hc : TCVA A P _ (.ClosureV ps b (.Env tys vs)) := .clo GT hGT σ Γ hb hbd hval hag
     obtain ⟨σ', hs, hag', htys⟩ := hl.tys (U := U) hag hA.out
     have hA' := hA.out
     have he := hs.all (param_types ps)

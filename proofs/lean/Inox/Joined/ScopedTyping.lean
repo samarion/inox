@@ -242,7 +242,7 @@ theorem tcv_lam {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P G
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all (param_types ps)) ++ Γ) b =
       some U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
-    (tys : List TypeBinding) (hdecl : (∀ T v, A T v) ∨ CtxDecl (pSs P) Γ (.Lambda ps b))
+    (tys : List TypeBinding)
     [hA : Asked (CloAsk A (erase_all (param_types ps)) (erase U) (.ClosureV ps b (.Env tys vs)))] :
     TCVA A P (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)) := by
   obtain ⟨h1, h2⟩ := lamClosedIn_noTy hcl
@@ -251,7 +251,6 @@ theorem tcv_lam {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P G
     rw [esubsts_noTy _ (dsubsts_param_types h1), erase_all_map_erase]
   rw [← hps] at hb hA ⊢
   exact .clo GT hGT (tysOf tys) Γ ((tcE_noTyParams _ h2 _).trans hb) hbd hval (tyAgree_tysOf tys)
-    hdecl
 
 /-- The closures of a lambda that names no type parameter over the same values are equivalent,
 whatever types their environments bind. -/
