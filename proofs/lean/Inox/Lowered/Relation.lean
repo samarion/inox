@@ -1231,11 +1231,26 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       -- a function whose body is itself such a call
       inlineArm S (lowersCheck S n)
         (lowersCheck (S.at (S.inlEnv S.tenv f tps)) n) Γ k f es (.FunctionInvocation g tps' es')
-    | .Application f es, .FunctionInvocation g _ (f' :: es') =>
+    | .Application f es, .FunctionInvocation g tpg (f' :: es') =>
       match S.apps g with
       | some (ks, k0) =>
         lowersCheck S n Γ f f' (.code g) && Sub k0 k && lowersArgs S n Γ es es' ks
-      | none => false
+      -- a call of another function, such as the one that lifts a lambda that `f` returns
+      | none => match f with
+        | .Lambda ps b =>
+          (S.betas (.Lambda ps b) &&
+            (!S.isPartial || (ps.length == es.length && (!S.strict || es.all (totalB 1000 Γ · .any))))) &&
+          lowersCheck S n (betaCtx Γ (param_ids ps) es (.Lambda ps b)) b
+            (.FunctionInvocation g tpg (f' :: es')) k
+        | .FunctionInvocation f0 tps [] =>
+          match S.inl f0 with
+          | some ([], .Lambda ps b) =>
+            S.betas (.Lambda ps b) &&
+              (!S.isPartial || (ps.length == es.length && (!S.strict || es.all (totalB 1000 Γ · .any)))) &&
+              lowersCheck (S.at (S.inlEnv S.tenv f0 tps)) n (inlineCtx Γ (param_ids ps) es) b
+                (.FunctionInvocation g tpg (f' :: es')) k
+          | _ => false
+        | _ => false
     | .Application (.Variable x) es, .Application f' es' =>
       match Γ x with
       | some (_, .fn h m) =>

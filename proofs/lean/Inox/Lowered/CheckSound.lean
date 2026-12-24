@@ -1219,7 +1219,16 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           simp only [Bool.and_eq_true] at h
           obtain ⟨⟨hf, hs⟩, ha⟩ := h
           exact .weaken (.app (ih _ _ _ _ hf) hg (ihs _ _ _ _ ha)) hs
-        · cases h
+        · split at h
+          · rw [Bool.and_eq_true] at h
+            exact .beta (Bool.and_eq_true_iff.1 h.1).1 (ih _ _ _ _ h.2) (chk_beta (Bool.and_eq_true_iff.1 h.1).2).1
+              (chk_beta (Bool.and_eq_true_iff.1 h.1).2).2
+          · split at h
+            · next ps b hf =>
+              rw [Bool.and_eq_true, Bool.and_eq_true] at h
+              exact .betaInl hf h.1.1 (ihS _ _ _ _ _ h.2) (chk_beta h.1.2).1 (chk_beta h.1.2).2
+            · cases h
+          · cases h
       · split at h
         · split at h
           · next ks k0 hg =>

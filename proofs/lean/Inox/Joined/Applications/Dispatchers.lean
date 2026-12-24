@@ -571,6 +571,94 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
     | (cases hT; simpa only [erase, perTy, FoTy] using hp)
     | (split at hT <;> first | (cases hT; done) | (cases hT; simpa only [erase, perTy, FoTy] using hp))
 
+/-- A value of a kind and a type of `xOk`, which the relation of the classes speaks of, is of one class with
+itself. -/
+theorem perS_of_xOk {O : Oracle} {R : InputRead} {L : Link} (on : ByResults.on) :
+    ∀ (n : Nat) (k : LK) (U : Ty) (v : Value), sizeOf v < n → xOk R L k U = true →
+      perTy R.program U = true → TCV O R.program U v → Has (L.sig R).kinds (CodeTy O R L) k v →
+      PerS O R.program U v v := by
+  intro n
+  induction n with
+  | zero => intros; omega
+  | succ n ih =>
+    have hl : ∀ (ks : List LK) (Us : List Ty) (vs : List Value), (∀ v ∈ vs, sizeOf v < n) →
+        xks R.ctors R.sorts (L.sig R).eqSorts (xFn R L) (xDt R L (xSorts R L)) ks Us = true →
+        (∀ U ∈ Us, perTy R.program U = true) → TCVL O R.program Us vs →
+        Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → PerL (fnSpec O R.program) Us vs vs := by
+      intro ks
+      induction ks with
+      | nil =>
+        intro Us vs _ hx _ _ h
+        cases h
+        cases Us with
+        | nil => simp only [PerL]
+        | cons U Us => simp [xks] at hx
+      | cons k ks ihs =>
+        intro Us vs hs hx hp ht h
+        cases Us with
+        | nil => simp [xks] at hx
+        | cons U Us =>
+        cases h with
+        | tupleCons h h' =>
+        cases ht with
+        | cons t t' =>
+        simp only [xks, Bool.and_eq_true] at hx
+        simp only [PerL]
+        exact ⟨ih _ _ _ (hs _ (.head _)) hx.1 (hp _ (.head _)) t h,
+          ihs _ _ (fun v hv => hs v (.tail _ hv)) hx.2 (fun U hU => hp U (.tail _ hU)) t' h'⟩
+    intro k U v hs hx hp ht h
+    have hfo : ∀ {b : Bool}, (b && foTy R.sorts (foSorts R.ctors R.sorts) U) = true → PerS O R.program U v v :=
+      fun h => perT_self_fo (P := R.program) (Bool.and_eq_true_iff.1 h).2 ht
+    unfold xOk xk at hx
+    split at hx
+    · cases h with
+      | code hcd =>
+      obtain ⟨T, hT, -, -, hs⟩ := hcd
+      simp only [xFn, Bool.and_eq_true] at hx
+      obtain rfl := Inox.Lowered.tyEq_eq _ _ _ hx.2
+      simpa only [kindTy, hT, Option.getD_some] using hs on
+    · next ks Ts =>
+      obtain ⟨vs, rfl, tv⟩ := tcv_tuple ht
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      simp only [perTy] at hp
+      exact perT_tuple.2 ⟨_, _, rfl, rfl, hl ks Ts vs (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hx
+        (perTys_iff.1 hp) tv h⟩
+    · next i s tps =>
+      rcases Bool.or_eq_true_iff.1 hx with hx | hx
+      swap
+      · exact hfo hx
+      obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt ht
+      cases h with
+      | data hc hh _ =>
+      have hsc := xDt_ok hx
+      simp only [xSort, List.all_eq_true] at hsc
+      obtain ⟨c0, fs, hlk⟩ : ∃ c0 fs, lookup_ctor (pCs R.program) c = .Ok (.Constructor c0 s fs) := by
+        unfold ctorTys at hF
+        split at hF
+        · next _ s1 fs _ _ _ _ h1 _ =>
+          split at hF
+          · next h => simp only [Bool.and_eq_true, beq_iff_eq] at h; exact ⟨_, _, h.1 ▸ h1⟩
+          · cases hF
+        · cases hF
+      obtain ⟨hm, s1, fs1, he⟩ := Inox.Simplified.lookup_ctor_mem hlk
+      cases he
+      have hsc := hsc _ hm
+      simp only [bne_self_eq_false, Bool.false_or, hc, hF, Bool.and_eq_true] at hsc
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      exact perT_adt_intro hp hF ht (hl _ _ xs (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hsc.2
+        (perTy_field hp hF) tx hh)
+    · next A e T =>
+      rcases Bool.or_eq_true_iff.1 hx with hx | hx
+      swap
+      · exact hfo hx
+      obtain ⟨t, xs, rfl, tx, -⟩ := tcv_set ht
+      cases h with
+      | mset hv =>
+      simp only [Value.SetV.sizeOf_spec] at hs
+      exact perS_set hp ht fun x hx' => ih e T x (by have := List.sizeOf_lt_of_mem hx'; omega) hx (perTy_set hp)
+        (tx x hx') (hv x hx')
+    · exact hfo hx
+
 /-- The variables of `opCtx` have values. -/
 theorem opCtx_lookup {O : Oracle} {R : InputRead} {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -676,14 +764,19 @@ theorem opCtx_same {O : Oracle} {R : InputRead} {L : Link}
   rcases h1 with h1 | ⟨h1, h2⟩
   · exact val_fo (P := R.program) (T := erase T) h1 ht
   · refine ⟨ht, fun on => ?_⟩
-    obtain ⟨V, hV⟩ := Option.isSome_iff_exists.mp h1
-    obtain ⟨⟨z, k⟩, hΓ, hU⟩ := Option.bind_eq_some_iff.mp hV
+    obtain ⟨⟨z, k⟩, hΓ, h1⟩ : ∃ p, Γ x = some p ∧ _ := by simpa only [Option.any_eq_true] using h1
     obtain ⟨u, hu, hH, -⟩ := hE _ _ _ hΓ
     simp only [env_vars] at hu
     rw [ha] at hu
     cases hu
+    have h2 : perTy R.program (erase T) = true := (perTy_defs _).trans h2
+    rcases Bool.or_eq_true_iff.1 h1 with h1 | h1
+    swap
+    · exact perS_of_xOk on _ k _ a (Nat.lt_succ_self _) h1 h2 ht hH
+    obtain ⟨V, hU⟩ := Option.isSome_iff_exists.mp h1
+    have hV : ((Γ x).bind fun p => kindVTy R L p.2) = some V := Option.bind_eq_some_iff.mpr ⟨_, hΓ, hU⟩
     obtain rfl : T = V := opCtx_kind hx hV
-    exact (val_of_has (plainSorts_ok L R) hH on).1 _ hU ((perTy_defs _).trans h2)
+    exact (val_of_has (plainSorts_ok L R) hH on).1 _ hU h2
 
 omit [FunTyping] in
 /-- The values of an expression of `leafShape` are those of the expressions of `ok`. -/
