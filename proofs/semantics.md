@@ -2202,17 +2202,27 @@ is finite when it has no equality of its own and isn't recursive.
           (let! ((m (distinct-keys P fuel (Cons k acc) rest)))
             (Ok (+ m 1))))))))
 
+;; the number of sorts of `ss` with neither an invariant nor an equality: those that count-upto
+;; unfolds, but for the sorts with an invariant, which a program that encodes another one may add
+(define (unfold-count (ss (List Sort))) Int
+  (match ss
+    ((Nil) 0)
+    ((Cons (Sort _ _ (None) (None)) rest) (+ 1 (unfold-count rest)))
+    ((Cons _ rest) (unfold-count rest))))
+
 ;; the keys of the maps of the entries `xs` and `ys` are all the values of the type `t`: it is
 ;; finite, and has no more values than they have different keys. Where it is infinite, no key is
-;; compared.
+;; compared. The sorts are unfolded one more time than there are sorts without an invariant nor an
+;; equality, so that a program which adds sorts with one counts the types of another alike; a type
+;; whose sorts nest deeper (such as an option of an option of a sort) counts as infinite.
 (define (keys-cover (P Program) (fuel Int) (t Type) (xs (List MapEntry)) (ys (List MapEntry))) (Result Bool)
   (match P
     ((Program _ cs ss _ _ _)
-      (match (count-upto ss cs (+ (sort-count ss) 1) 1 (erase t))
+      (match (count-upto ss cs (+ (unfold-count ss) 1) 1 (erase t))
         ((None) (Ok false))
         ((Some _)
           (let! ((n (distinct-keys P fuel (Nil) (append-entries xs ys))))
-            (match (count-upto ss cs (+ (sort-count ss) 1) (+ n 1) (erase t))
+            (match (count-upto ss cs (+ (unfold-count ss) 1) (+ n 1) (erase t))
               ((Some c) (Ok (<= c n)))
               ((None) (Ok false)))))))))
 
