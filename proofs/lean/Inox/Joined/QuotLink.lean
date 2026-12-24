@@ -6,6 +6,7 @@ public import Inox.Joined.LamFirstOrder
 public import Inox.Joined.RepLow
 public import Inox.Joined.LinkModel
 public import Inox.Joined.SetUnfold
+public import Inox.Joined.TypedCalls
 public import Inox.Joined.ElemRep
 public import Inox.Joined.OwnSorts
 import all Cpc.Logos
@@ -163,9 +164,11 @@ def matchedVar (R : InputRead) (L : Link) (y : Id) : Bool :=
     | some (.Variable y', _) => y' == y
     | _ => false
 
-/-- The constraint `q'` of the query without the typings that it assumes. -/
+/-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
+applications in it. -/
 def dropTyp (r : TermSteps) (L : Link) (q' : Expr) : Expr :=
-  dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (setPartsR r) q'
+  dropCalls (dataOf r) (queryVars r) (typingSyms r L) 100
+    (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (setPartsR r) q')
 
 /-- The variables of the query that the link matches with variables of the input, where the query unfolds
 the typings of these, or of their parts, that are sets. -/
@@ -2226,7 +2229,9 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             hsc hcs).trans h
         · exact h
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
-        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP hB2
+        (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP (B := max B 1) fun m hm =>
+          dropCalls_ok hDo hPD hHV hbs' (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v)
+            (le_trans (le_max_right _ _) hm) 100 _ _ (hB2 m hm)
       exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
     · -- a proposition of the input, lowered as `quotPlow` says
       obtain ⟨n, hn⟩ := hsol q hqm
@@ -2304,7 +2309,9 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         1000 (L.ctx R) (.Env [] bs) ⟨rfl, rfl⟩).1 q (dropTyp r L q') hp hn
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP
-        (B := max N 1) fun m hm => (hN m (le_trans (le_max_left _ _) hm)).2 hfe hes
+        (B := max N 1) fun m hm => dropCalls_ok hDo hPD hHV hbs'
+          (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) (le_trans (le_max_right _ _) hm) 100 _ _
+          ((hN m (le_trans (le_max_left _ _) hm)).2 hfe hes)
       exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
 end
 
