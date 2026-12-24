@@ -2,7 +2,7 @@
 module
 
 public import Inox.CountsEnc
-public import Inox.CountBound
+public import Inox.CountBridge
 import all Inox.Semantics
 
 @[expose] public section
@@ -163,7 +163,25 @@ theorem countsCheck_bounded {N : Names} {ss : List ADTSort} {cs : List Construct
     {t t' : Ty} (ht : erase t' = encTy N (erase t)) (c : Int) :
     boundedCount ss cs c (erase t) = boundedCount ss' cs' c (erase t') := by
   have hw : noCount ss' cs' N.wbag = true := by
-    simp only [countsCheck, Bool.and_eq_true] at h; exact h.1.2
+    simp only [countsCheck, Bool.and_eq_true] at h; exact h.1
   rw [ht, boundedCount_enc (countsCheck_sortOk h) hw]
+
+/-- Where `countsCheck` holds, the input and the encoded program count the values of each type and
+of its encoding alike, as `keys_cover` counts them. -/
+theorem countsCheck_count {N : Names} {ss : List ADTSort} {cs : List Constructor}
+    {ss' : List ADTSort} {cs' : List Constructor} (h : countsCheck N ss cs ss' cs' = true)
+    {t t' : Ty} (ht : erase t' = encTy N (erase t)) (c : Int) :
+    bounded_count ss cs c (erase t) = bounded_count ss' cs' c (erase t') := by
+  rw [bounded_count_eq, bounded_count_eq, countsCheck_bounded h ht]
+
+/-- Where `countsCheckP` holds of the input `Ps` and the encoded program `P`, `keys_cover` counts
+the keys of a type in `Ps` as it counts those of a type that encodes it in `P`. -/
+theorem countsCheck_keys {N : Names} {Ps P : Program} (h : countsCheckP N Ps P = true)
+    {t t' : Ty} (ht : erase t' = encTy N (erase t)) :
+    match Ps, P with
+    | .Program _ cs ss _ _ _, .Program _ cs' ss' _ _ _ =>
+      ∀ c, bounded_count ss cs c (erase t) = bounded_count ss' cs' c (erase t') := by
+  cases Ps; cases P
+  exact fun c => countsCheck_count h ht c
 
 end Inox.Encoded

@@ -4,6 +4,7 @@ module
 public import Inox.Quotient.MapCount
 public import Inox.KeysInf
 public import Inox.KeyCount
+public import Inox.CountBridge
 import all Inox.Semantics
 
 @[expose] public section
@@ -161,7 +162,7 @@ bound it is asked for. -/
 def CountIs (P : Program) (kt : Ty) : Option Int → Prop
   | none => keysInf P kt = true
   | some n => ∀ c, 0 < c → ∀ {fs cs ss is fe ft}, P = .Program fs cs ss is fe ft →
-      count_upto ss cs (unfold_count ss + 1) c (erase kt) = some (Semantics.min n c)
+      bounded_count ss cs c (erase kt) = some (Semantics.min n c)
 
 theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
     (h : KeysOk k kt) : CountIs P kt (keyN k) := by
@@ -173,7 +174,10 @@ theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
     have hu : erase kt = u := by
       simp only [hf] at h; revert h; cases u <;> cases erase kt <;> simp
     intro c hc _ _ _ _ _ _ _
-    rw [hu]; exact KeyCount.count_upto_finKey (finShape_finKey hf) hc
+    have hfk := finShape_finKey hf
+    rw [hu]
+    refine bounded_count_all ?_ (fun _ => KeyCount.count_upto_finKey hfk hc)
+    cases u <;> simp only [KeyCount.finKey, Bool.false_eq_true] at hfk <;> simp [keyDepth]
 
 section
 variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
@@ -350,11 +354,11 @@ theorem ev_keys_cover (e : Value → Value → Bool) {t : Ty} {xs ys : List MapE
     ∃ r, Ev (fun n => keys_cover O P n t xs ys) r := by
   cases P with
   | Program fs cs ss is fe ft =>
-  rcases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | c
+  rcases hc : bounded_count ss cs 1 (erase t) with _ | c
   · exact ⟨false, ev_const fun n => by simp only [keys_cover, hc]⟩
   · have hd := ev_distinct_keys hO e (P := .Program fs cs ss is fe ft) (acc := [])
       (es := append_entries xs ys) (keys_veq h)
-    rcases hc2 : count_upto ss cs (unfold_count ss + 1)
+    rcases hc2 : bounded_count ss cs
         (((reps e [] (map_keys (append_entries xs ys))).length : Int) + 1) (erase t) with _ | c2
     · exact ⟨false, Ev.step1 hd fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
     · exact ⟨decide (c2 ≤ ((reps e [] (map_keys (append_entries xs ys))).length : Int)),

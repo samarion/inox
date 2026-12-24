@@ -173,32 +173,47 @@ theorem cmpTy_set {T : Ty} (h : CmpTy cs ss T) : CmpTy cs ss (.SetType T) :=
   cmpTy_of_step (by simpa only [CmpStep] using h)
 
 theorem cmpTy_map {K V : Ty} (hK : foTy ss (foSorts cs ss) K = true)
-    (hKc : foKeys cs ss (.MapType K .UnitType) = true) (h : CmpTy cs ss V) :
+    (hKc : KeyTy cs ss (.MapType K .UnitType)) (h : CmpTy cs ss V) :
     CmpTy cs ss (.MapType K V) :=
   cmpTy_of_step (by simpa only [CmpStep] using ⟨hK, hKc, h⟩)
 
 /-- First-order types whose maps have keys of types that the program counts as infinite have
 comparable values. -/
-theorem cmpTy_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : foKeys cs ss T = true) :
+theorem cmpTy_of_foK {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : KeyTy cs ss T) :
     CmpTy cs ss T := by
-  refine ⟨fun U => foTy ss (foSorts cs ss) U = true ∧ foKeys cs ss U = true, ⟨h, hK⟩,
+  refine ⟨fun U => foTy ss (foSorts cs ss) U = true ∧ KeyTy cs ss U, ⟨h, hK⟩,
     fun U ⟨hU, hKU⟩ => ?_⟩
   cases U <;> simp only [CmpStep]
   case TupleType Ts =>
-    simp only [foKeys, keyCTy] at hKU
-    exact fun T hT => ⟨mem_foTys (by simpa only [foTy] using hU) T hT, keyCTys_all.mp hKU T hT⟩
-  case SetType U => simp only [foKeys, keyCTy] at hKU; exact ⟨by simpa only [foTy] using hU, hKU⟩
+    exact fun T hT => ⟨mem_foTys (by simpa only [foTy] using hU) T hT, hKU.tuple T hT⟩
+  case SetType U => exact ⟨by simpa only [foTy] using hU, hKU.set⟩
   case MapType K W =>
     simp only [foTy, Bool.and_eq_true] at hU
-    simp only [foKeys, keyCTy, Bool.and_eq_true] at hKU
-    exact ⟨hU.1, by simp only [foKeys, keyCTy, Bool.and_eq_true]; exact ⟨hKU.1, trivial⟩, hU.2, hKU.2⟩
+    exact ⟨hU.1, .map hKU.countless hKU.mapK .unit, hU.2, hKU.mapV⟩
   case ADTType s tps =>
-    refine ⟨?_, fun c Fs hF F hm => ⟨mem_foTys (ctorTys_foTys hF hU) F hm,
-      keyCTys_all.mp (ctorTys_keyC hF hKU) F hm⟩⟩
+    refine ⟨?_, fun c Fs hF F hm => ⟨mem_foTys (ctorTys_foTys hF hU) F hm, hKU.ctorTys hF F hm⟩⟩
     simp only [foTy, Bool.and_eq_true, Bool.not_eq_true'] at hU; exact hU.1.1
-  case RefinementType x U p =>
-    simp only [foKeys, keyCTy] at hKU; exact ⟨by simpa only [foTy] using hU, hKU⟩
+  case RefinementType x U p => exact ⟨by simpa only [foTy] using hU, hKU.refine⟩
   all_goals simp [foTy] at hU
+
+/-- First-order types that pass the check `foKeys` have comparable values. -/
+theorem cmpTy_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true) (hK : foKeys cs ss T = true) :
+    CmpTy cs ss T := cmpTy_of_foK h (keyTy_of_foKeys hK)
+
+/-- The maps of the types of `CmpTy` have keys of types that the program counts as infinite: the
+fields of datatypes at their type arguments, whatever the type arguments that no field holds and
+whatever `foKeys` says of the sort for other type arguments. -/
+theorem keyTy_of_cmpTy {T : Ty} (h : CmpTy cs ss T) : KeyTy cs ss T := by
+  refine KeyTy.coind (fun U => CmpTy cs ss U ∨ KeyTy cs ss U) (fun U hU => ?_) (.inl h)
+  rcases hU with hU | hU
+  · have hs := hU.step
+    cases U <;> simp only [CmpStep] at hs <;> simp only [KeyStep]
+    case TupleType Ts => exact fun T hm => .inl (hs T hm)
+    case SetType T => exact .inl hs
+    case MapType K W => exact ⟨hs.2.1.countless, .inr hs.2.1.mapK, .inl hs.2.2⟩
+    case ADTType s tps => exact fun c Fs hF F hm => .inl (hs.2 c Fs hF F hm)
+    case RefinementType x T p => exact .inl hs
+  · exact keyStep_mono (fun _ => .inr) hU.step
 
 end Ty
 
