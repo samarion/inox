@@ -459,6 +459,18 @@ theorem QuotBase.body {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     rw [hc] at a2; cases a2
     exact a1
 
+omit [FunTyping] [ByResults] in
+/-- The source graph answers only the calls of the functions that read a field of their one
+parameter (`readFn`). -/
+theorem srcGraph_call_none (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (F : Value → Prop) :
+    ∀ f, selFn R.funs f = false → (linkSrc E O R F).call f = none := by
+  intro f hf
+  simp only [linkSrc, srcGraph, classGraph, readGraph, resultGraph, Option.map_none,
+    Option.or_none, Option.map_eq_none_iff, readFn, InputRead.program]
+  split
+  · next heq => simp [selFn, heq] at hf
+  · rfl
+
 /-- **The solver's assumption of the quotients of a program turns a solution of an input into one of
 the query**: `hA` is that assumption, for the constraints of the input, and `hcon` that what the
 input constructs has the types of its sorts. The types `GT`, which those of the variables are of,
@@ -1008,6 +1020,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       exact mergesBy_c hm hmc
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
+      (srcGraph_call_none E O R F)
       (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc (by rw [hQL]; rfl) hCc hfl hGl)
       (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk) hGmB)
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧
