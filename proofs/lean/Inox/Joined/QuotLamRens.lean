@@ -77,7 +77,7 @@ theorem capture_nil (ps : List Param) (b : Expr) : capture (.Env [] []) (.Lambda
   simp only [capture, trim_vars, sort_bindings]
 
 /-- **The lambdas that a link of `lamsClosed` names by one constant have one code** over values of one
-class of the variables that they capture: a lambda of the constant `c` of `Link.lc`, or one of its other
+class of the variables that they capture: a lambda of the constant `c` of `Link.lc` or `Link.lf`, or one of its other
 names of `Link.lr`, is a lambda of the input that the query may name by codes, which type checks in the
 context of the captured variables, and its closures in an environment `vs1` of these, where no type is
 bound or it names no type parameter, are function values of the type of the dispatcher of the constant,
@@ -85,7 +85,7 @@ of the code of the closure of the lambda of the constant in an environment `vs2`
 with those of `vs1`. -/
 theorem lamRen_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) {c : Id} {ps0 ps : List Param} {b0 b : Expr} {g : Id}
-    (hg : L.lc.lookup c = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
+    (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
     {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams (.Lambda ps b)) {vs1 vs2 : List Binding}
     (hb : ∀ p ∈ L.laCtx R c ((L.la.lookup c).getD []), ∃ a, lookup_var vs1 p.1 = .Ok a)
     (hrel : EnvSame O R.program (L.laCtx R c ((L.la.lookup c).getD [])) vs1 vs2) :
@@ -97,10 +97,10 @@ theorem lamRen_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pr
         linkCd O R.program (.FunctionType Ts U) (lamClo ps0 b0 [] vs2) ∧
       R.codes (.Lambda ps b) = true ∧
       LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
-  obtain ⟨hlc, hlr, hlm, hlf⟩ := lamsClosed_spec h
-  have hm := Inox.Lowered.mem_of_lookup hg
-  obtain ⟨hc, -, -, hcodes0, -⟩ := hlc _ hm
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, Ts, U, hT, -, -, hwf0⟩ := lcCheck_spec hc
+  obtain ⟨-, -, hlr, hlm⟩ := lamsClosed_spec h
+  obtain ⟨⟨-, -, -, Ts, U, hT, hwf0, -⟩, hld, -, hcodes0, -⟩ := lamsClosed_lam h hg
+  rw [hld] at hwf0
+  simp only [Option.getD_none, Inox.Lowered.letsE, List.foldr_nil] at hwf0
   have hR : ByResults.on → ResultsOk O R.program := fun on => absurd on off
   have clo : ∀ ps b tys vs, eval O R.program true 0 (.Env tys vs) (.Lambda ps b) =
       .Ok (lamClo ps b tys vs) := fun _ _ _ _ => by simp only [eval]
@@ -112,7 +112,7 @@ theorem lamRen_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pr
     exact ⟨Ts, U, hT, hf, hcd, hcodes0, hwf0⟩
   · obtain ⟨hrc, hcodes, -⟩ := hlr _ hmr
     have hl : (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)) = some (ps0, b0, g) := by
-      simp [hlm, hlf, hg]
+      simp only [hlm, List.lookup_nil]; exact hg
     obtain ⟨-, ha, Ts1, U1, hT1, hwf⟩ := lrCheck_spec hrc hl
     obtain ⟨rfl, rfl⟩ : Ts = Ts1 ∧ U = U1 := by
       have := hT.symm.trans hT1

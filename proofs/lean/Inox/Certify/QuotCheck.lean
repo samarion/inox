@@ -412,7 +412,7 @@ theorem quotLinkCheck_interps :
 
 theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
   unfold lamsClosed
-  simp only [lcCheck_interps, lrCheck_interps]
+  simp only [lcCheck_interps, lfCheck_interps, lrCheck_interps]
   rfl
 
 theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
