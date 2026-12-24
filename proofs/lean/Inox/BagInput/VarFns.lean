@@ -548,11 +548,11 @@ def argsCheck (C : Coverage) (Te : Types) (args : List (Id × Kind) → Ty → T
 
 /-- Whether quantifiers may range over the functions of a type of the parameters `As`, without refinements, and the
 result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
-type of functions that quantifiers may range over, and the arguments are as `argsCheck` says. -/
+type of functions that quantifiers may range over, which may take values of the sorts `argSorts`, and the arguments
+are as `argsCheck` says. -/
 def fnDetCheck (C : Coverage) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (Γ : List (Id × Kind)) (As : List Ty)
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
-  foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)
-      (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks
+  argFnTyCheck C (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
 refine a type that has no functions. -/

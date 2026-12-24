@@ -1328,12 +1328,22 @@ def Read.mergeAt (R : Read) : List (List Ty) :=
 def assumesIn (e : Expr) : Bool :=
   !(allE (fun | .Assume _ _ | .PropAssume _ _ => [()] | _ => []) e).isEmpty
 
-/-- The sorts of `withFns` at type arguments among the parts of the types `ts`, once each. -/
+/-- Whether the type `t` holds functions: in types of functions or in sorts of `withFns`. -/
+def holdsFnsIn (withFns : List Id) (t : Ty) : Bool := mentionsFns t || (partsTy (erase t)).any fun
+  | .ADTType s _ => withFns.contains s
+  | _ => false
+
+/-- The sorts of `withFns` at type arguments among the parts of the types `ts`, and the other sorts at type
+arguments that hold functions among the parts of these types without refinements, once each. -/
 def fnSortsIn (withFns : List Id) (ts : List Ty) : List (Id × List Ty) :=
-  (ts.flatMap partsTy).foldl (fun l t => match t with
-    | .ADTType s args =>
-      if withFns.contains s && !l.any (fun q => q.1 == s && tysEq q.2 args) then l ++ [(s, args)] else l
+  let add (l : List (Id × List Ty)) (s : Id) (args : List Ty) : List (Id × List Ty) :=
+    if !l.any (fun q => q.1 == s && tysEq q.2 args) then l ++ [(s, args)] else l
+  let l := (ts.flatMap partsTy).foldl (fun l t => match t with
+    | .ADTType s args => if withFns.contains s then add l s args else l
     | _ => l) []
+  (ts.flatMap fun t => partsTy (erase t)).foldl (fun l t => match t with
+    | .ADTType s args => if !withFns.contains s && args.any (holdsFnsIn withFns) then add l s args else l
+    | _ => l) l
 
 /-- The types of the fields of the constructors of the sort `s` at the type arguments `args`, in the
 input, as `sorts` defines them. -/
@@ -1541,9 +1551,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let own := (elems.zipIdx.filter fun e => ownTy e.1).map (·.2)
   -- the sorts at type arguments whose fields hold functions, in these types and in the fields of these
   -- sorts, and the types of functions in their fields
-  let holdsFns (t : Ty) : Bool := mentionsFns t || (partsTy (erase t)).any fun
-    | .ADTType s _ => withFns.contains s
-    | _ => false
+  let holdsFns := holdsFnsIn withFns
   let fnSorts := (sortsClosure R.sortsEnc withFns (R.datas.length + 1)
       (fnSortsIn withFns (R.vars.map (·.2) ++ quants.map (·.2.1)))).filterMap fun (s, args) =>
     (E.of closed (.ADTType s args)).map (s, args, ·)

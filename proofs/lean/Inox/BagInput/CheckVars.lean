@@ -141,7 +141,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
       simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
       exact hxl.1
   have hW := oneWay_of hO hTA hR hTW hok h hi' hc hU hne htot hfw hsc (sigOfCheck_sound hc).1 how hel
-    (plainCheck_sort hpl) hf hEx hk hkS
+    (plainCheck_sort hpl) hf hEx hY hk hkS
   intro vs hs
   have hs' : Solves O R0 vs := by
     obtain ⟨hty, hq⟩ := hs

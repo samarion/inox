@@ -485,13 +485,13 @@ theorem dataFieldsCheck_sound {N : Names} {data : Ty → Kind → Bool} {D : Ty 
     simp [dataFieldsCheck] at h
 
 /-- Whether the sorts `F` at type arguments, whose fields may hold functions, are as `DataSorts` takes
-them: at closed type arguments without refinements and bags, of kinds of these sorts, without
+them: at type arguments without type parameters, refinements and bags, of kinds of these sorts, without
 invariants, defined by `P` as the encodings of those of `Ps` (`sortDefCheck`), with fields of types that
 `base` accepts, and of these sorts (`dataFieldsCheck`). -/
 def dataSortsCheck (N : Names) (S : CSig) (base : Ty → Kind → Bool) (F : List (Id × List Ty × Kind))
     (Ps P : Program) : Bool :=
   F.all fun (s, args, k) => tysEq (erase_all args) args && noBags N args && kindOfSort s k &&
-    (S.invs.lookup s).isNone && closedTys args &&
+    (S.invs.lookup s).isNone && Inox.Lowered.closedTys args &&
     match sortDefCheck Ps P none s with
     | some (tps, ctors) => args.length == tps.length && ctors.all fun (c, ps, ps') =>
         match ctorKinds S c s args k with
@@ -508,7 +508,8 @@ theorem dataSortsCheck_sound {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} 
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨he, hn⟩, hk⟩, hi⟩, hc⟩, h⟩ := h
   have hi : S.sig.invs s = none := Option.isNone_iff_eq_none.1 hi
-  refine ⟨tysEq_eq he, hi, fun tys => resolve_closed hO tys (.ADTType s args) hc, ?_⟩
+  refine ⟨tysEq_eq he, hi, fun tys => Inox.Lowered.resolve_closed hO tys (t := .ADTType s args)
+    (by simp only [Inox.Lowered.closedTy]; exact hc), ?_⟩
   cases hd : sortDefCheck Ps P none s with
   | none => rw [hd] at h; cases h
   | some d =>
