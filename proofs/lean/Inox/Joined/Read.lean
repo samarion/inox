@@ -5627,8 +5627,8 @@ def readInputKinds (certificate : Sexp) :
   let definitions := (definitions.map (unintApps us 1000)).flatMap Inox.Input.splitDatatypes
   -- the bags of one element, which Inox prints without the sort of the element, with the sort that the
   -- encoding gives (`Inox.Input.annotate`), as the coverage of the bags reads them
-  let tinA := (Table.of symbols).oneInstance certificate
-  let toutA := (Table.of (sectionOf certificate "source-symbols")).oneInstance certificate
+  let tinA := (Table.of symbols).oneInstance (inputPart certificate)
+  let toutA := (Table.of (sectionOf certificate "source-symbols")).oneInstance (inputPart certificate)
   let annotate := Inox.Input.annotate (Inox.Input.namesOf toutA (Inox.Input.encoderSymbols certificate)) tinA toutA
   let constraints := input.filterMap fun
     | .expr [.atom "constraint", i, .expr [.atom "encoded", e]] => some (unintApps us 1000 (annotate i e))
