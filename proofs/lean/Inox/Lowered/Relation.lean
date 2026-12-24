@@ -1029,6 +1029,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || bvIntArm (lowersCheck S n) Γ e e' k ||
       lemmaArm S (lowersCheck S n) Γ e e' k ||
+      (match e with
+        | .Not (.Not a) => Sub .prim k && boolHead a && lowersCheck S n Γ a e' .any
+        | _ => false) ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1969,6 +1972,9 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   | notLe {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : LowersAt S Θ Γ a a' (opK S))
       (hb : LowersAt S Θ Γ b b' (opK S)) :
       LowersAt S Θ Γ (.Not (.LessEquals a b)) (.GreaterThan a' b') .prim
+  /-- A double negation of an expression whose values are Booleans, as that expression. -/
+  | notNot {Γ : Id → Option (Expr × LK)} {a a' : Expr} (hh : boolHead a = true)
+      (ha : LowersAt S Θ Γ a a' .any) : LowersAt S Θ Γ (.Not (.Not a)) a' .prim
   /-- A negation, as what is implied by true. -/
   | notTrue {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : LowersAt S Θ Γ (.Not a) a' .any) :
       LowersAt S Θ Γ (.Not a) (.Implies (.BooleanLiteral true) a') .prim
