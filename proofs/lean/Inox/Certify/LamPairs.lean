@@ -623,7 +623,7 @@ theorem queryLam_at {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
 /-- The value of the call that names a lambda of the body of a function is the code of its closures
 (`LamSrc.At`), where the definitions of the constants of what it captures hold. -/
 theorem liftedLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs0 =

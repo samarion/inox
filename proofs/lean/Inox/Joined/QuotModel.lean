@@ -784,7 +784,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       hIn.src.keeps
       (fun g ks k hg => hdkb hg)
       (fun g ks k hg => (hdk hg).2.2.2.2.2)
-      (fun g ks k hg => ⟨(hdk hg).2.2.1.1, (hdk hg).2.2.1.2.1⟩) hPl hN hNk classCd_link.1
+      (fun g ks k hg => ⟨(hdk hg).2.2.1.1, (hdk hg).2.2.1.2.1⟩) hPl hN hNk (classCd_link hO.toSoundRest).1
       fun g ks k hg j w hj => by
         have h5 := (hdk hg).2.2.2.2.1
         obtain ⟨h1, h2, h3⟩ := hj.1
@@ -833,7 +833,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
           · -- a free function that a function that merges maps calls
             right
             obtain ⟨m, hm, hc⟩ := List.any_eq_true.mp hmg
-            obtain ⟨-, ⟨-, -, -, -, -, -, -, -, -, -, -, hmk, -, sh, hsh, hshn, hshp, hshr⟩,
+            obtain ⟨-, ⟨-, -, -, -, -, -, hmk, -, sh, hsh, hshn, hshp, hshr⟩,
               ⟨sc, hsc, hscn, hscp, hscr⟩, -, -, -, -, hmc, -, -⟩ := mergeCheck_spec (hmgc _ hm)
             have hnd := hSig.nodup
             rw [sigsR, List.map_append] at hnd
@@ -909,9 +909,10 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       exact h.elim (fun h => h.2.1) fun h => h.1
   -- the graph answers the constants of the lambdas with the codes of their closures
   have hCc : C.code = (codesT O R.program cd).code := by rw [← hflat]; rfl
-  have hqf : L.qf = [] := by
-    simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO
-    exact hFO.1.1.1.2
+  have hjf : L.jf = [] := by
+    have h := hFO
+    simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
+    exact h.2.2
   have hGl : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
       G c = some (lamBy CT (L.sig R) C Cd Gs O R.program c k) := by
     intro c ps b k hl
@@ -927,7 +928,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     exact ((hno0 c (q16 _ hm).1).trans (appsBy_none hap)).trans (lamsBy_lam hl)
   have hGcB : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
       gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))) :=
-    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc hl), lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hqf hCc hl⟩
+    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc hl), lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hl⟩
   -- the graph answers the functions that constant maps are lowered to with these maps
   have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
     intro g h

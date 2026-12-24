@@ -3849,7 +3849,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
   have hsrc2 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc2
   have hΓv := varsFresh_of_check (foData_of_source hsrc) hsrc2.1.2
-  refine base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) hGe hFree hvs1 hbs1 hsol1
+  refine base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) (fun e he => .inl (hGe e he)) hFree hvs1 hbs1 hsol1
     (Inox.Fresh.wf_setConst hwf (v := .Numeral i) rfl rfl)
     ⟨fun m => (hA.1 m).of_same fun s' hs' ws => ?_, fun x T hx w hw => ?_⟩ t ht
   · rw [applyAll_setConst, eval_uconst_setConst M _ (fun ⟨h1, _⟩ =>

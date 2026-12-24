@@ -165,7 +165,7 @@ end
 section
 variable {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
   {Rep : Id → List Ty → Value → Prop} {ch : Value → Value} {A : Id → Option (List Ty)} {G : Graph}
-  {F I : Value → Prop} {E : Value → Value → Prop} [S.Applies (classGraph O Ps ch A F)] [G.Unfolds] {Bs : List Built}
+  {F I : Value → Prop} {E : Value → Value → Prop} [S.Applies (classGraph O Ps ch A F)] [G.Unfolds] {Bs : List Inox.Quotient.Built}
 
 /-- **The solver may read any member of the classes of the arguments of a function that `BuiltWith`
 has**: where a call has a value, the lowering of its body has the lowering of this value, with the
@@ -173,7 +173,7 @@ lowerings of any members for the variables of the reads. -/
 theorem built_lowered [G.Reads] [S.Selects (classGraph O Ps ch A F)] (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (classGraph O Ps ch A F) G O Ps P S C Cd CT)
     (hsrc : Source (classGraph O Ps ch A F) G O Ps P S C Cd CT)
     (hAp : AppsOk (classGraph O Ps ch A F) G O Ps S C Cd CT)
-    (hB : BuiltWith E O Ps Rep ch A Bs F I) {B : Built} (hm : B ∈ Bs) {rs : NamedReads}
+    (hB : BuiltWith E O Ps Rep ch A Bs F I) {B : Inox.Quotient.Built} (hm : B ∈ Bs) {rs : NamedReads}
     (hrs : rs.map (·.1) = B.reads) {tparams params : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hlk : lookup_fun (funs Ps) B.fn = .Ok (.FunDef B.fn tparams params pts r body))
     (hb : readNamed Ps rs B.body = some body) (hap : ∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1)
