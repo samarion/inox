@@ -8,6 +8,7 @@ public import Inox.Steps.Table
 public import Inox.SameValues
 public import Inox.Alpha
 public import Inox.Joined.FreeVars
+public import Inox.Joined.GenUnfold
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -37,8 +38,9 @@ other. Comparisons, negations, selectors, applications, memberships and insertio
 (`rewriteX_refines`), and at a Boolean it is a refinement (`ext_bool`). The steps that hold
 up to closures are calls with literal arguments to the values of their bodies (`callCheck`), the
 renamings of lambdas and of the closures in sets (`vfCheck`), applications of lambdas to
-literals (`betaCheck`), renamings of lets of literals (`letLitCheck`) and memberships of
-closures (`memberCheck`); `ruleV0` also decides testers by the facts (`Exact.tester`). `stepsApplyX` applies the steps of a simplification with those of
+literals (`betaCheck`), renamings of lets of literals (`letLitCheck`), memberships of
+closures (`memberCheck`) and, where functions aren't compared by their values, unfoldings of calls
+of functions with type parameters at plain type arguments (`Joined.genUnfoldCheck`); `ruleV0` also decides testers by the facts (`Exact.tester`). `stepsApplyX` applies the steps of a simplification with those of
 `Inox.Simplified` and these.
 
 At the positions of propositions, through their connectives and quantifiers, a step only needs to
@@ -6327,7 +6329,8 @@ def ruleV0 (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe :
         Inox.Steps.Exact.tester cs Fs t s.result)) ||
       (s.rule == "expand" && gExpand G t s.result) ||
       (!sp && !fe && (s.rule == "evaluate" && callSimCheck fns t s.result ||
-        s.rule == "logic" && letSimCheck t s.result)) then
+        s.rule == "logic" && letSimCheck t s.result ||
+        s.rule == "unfold" && Inox.Joined.genUnfoldCheck fns t s.result)) then
     if !sp || noStuck fns cs (noInvCtor cs ss) (B ++ G.map Prod.fst) 100 t ||
         keepsStuck cs (noInvCtor cs ss)
           (noStuck fns cs (noInvCtor cs ss) (B ++ G.map Prod.fst) 100) t s.result ||
@@ -6788,9 +6791,13 @@ theorem ruleV0_sound {fns : List FunDef}
           subst hsp hfe0
           have hNo := hfe rfl
           have hC := Inox.SameValues.codeOk_noExt hO hR hTW (noExt_of_funEq hNo)
-          rcases hc with ⟨_, hc⟩ | ⟨_, hc⟩
+          rcases hc with (⟨_, hc⟩ | ⟨_, hc⟩) | ⟨_, hc⟩
           · exact refinesG_of (callSimCheck_refinesX hO hC hNo hP hc)
           · exact refinesG_of (letSimCheck_refinesX hO hC hNo hc)
+          · intro fuel env v _ _ hv
+            obtain ⟨w, hw, hev⟩ :=
+              Inox.Joined.genUnfold_ev hO hR hTW hP hc fuel env hv
+            exact ⟨w, hw, .ev hC hNo (.step hev)⟩
       · subst hsp
         simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at hs
         rcases hs with (hs | hs) | ⟨hr, hq⟩

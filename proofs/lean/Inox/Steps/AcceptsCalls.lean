@@ -4,6 +4,7 @@ module
 public import Inox.Steps.Accepts
 public import Inox.Closures
 public import Inox.Joined.UnfoldStep
+public import Inox.Joined.GenUnfold
 import all Inox.Semantics
 
 @[expose] public section
@@ -45,11 +46,15 @@ The checks of these steps are of three places:
 - A2 and A6: the lambdas of the path are expanded through the facts of `rootCheck`
   (`Accepts.expand_accepts`), or through `gExpand`, whose lambdas are closed and of one parameter
   of a primitive type (`Closures.closedLam`).
-- F1: only calls without type arguments, by `Joined.unfoldCheck` (`unfold_call`), where no
-  parameter is free in the arguments after its own. A call of a generic function has the body at
-  the instance of its type parameters, which needs that the evaluation of a body where its type
-  parameters are bound is that of its instance (`TypeSubst.esubst`); `InstSubst` has it only
-  for closures (`ev_inst_clo`). `Closures.ruleV0` takes no `unfold` but of calls to literals.
+- F1: calls without type arguments, by `Joined.unfoldCheck` (`unfold_call`), where no
+  parameter is free in the arguments after its own; calls of functions with type parameters at
+  plain type arguments (`Joined.closedTyArg`: no type parameters, refinements or dependent types),
+  whose body names no other type parameters, by `Joined.genUnfoldCheck` (`unfold_generic`):
+  the body at the instance of the type parameters has a value equivalent to that of the call
+  (`Joined.genUnfold_ev`). That route is `Closures.ruleV0`'s, so only outside of bodies of
+  quantifiers that are not propositions and where functions aren't compared (`fe = false`).
+  Type arguments that name type parameters of the query aren't taken: the environment may bind
+  them to refinements, which don't match themselves pairing no variables.
 - F2: a constant without type parameters unfolds by `Joined.unfoldCheck` (`unfold_const`), or
   by `callCheck` where its body is ground (`unfold_const_ground`).
 - F3: the values that are literals of integers, Booleans, strings, bit-vectors, characters and
@@ -58,7 +63,8 @@ The checks of these steps are of three places:
   lambdas of one primitive parameter through `vfCheck`. Values of other kinds (maps, bags, sets of
   several elements, lambdas of several parameters), and terms with calls, lets or selections,
   which `geval` doesn't evaluate, aren't accepted but by `callCheck` for calls of literals.
-- F4: `rename` of lambdas of one parameter of the integers or the Booleans (`rename_lambda`).
+- F4: `rename` of lambdas of one parameter of the integers or the Booleans (`rename_lambda`);
+  renamings of any bound variables, at any position, by `Joined.stepAlpha` in `StepCtx.stepXC`.
 -/
 
 namespace Inox.Steps.AcceptsCalls
@@ -82,7 +88,8 @@ def rootCheckV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (
         Inox.Steps.Exact.tester cs Fs t t')) ||
       (rule == "expand" && gExpand G t t') ||
       (!false && !fe && (rule == "evaluate" && callSimCheck fns t t' ||
-        rule == "logic" && letSimCheck t t'))
+        rule == "logic" && letSimCheck t t' ||
+        rule == "unfold" && Inox.Joined.genUnfoldCheck fns t t'))
 
 /-- `Closures.ruleV0` takes the steps that `rootCheckV` accepts, outside of bodies of quantifiers
 that are not propositions. -/
@@ -332,6 +339,30 @@ theorem unfold_call {fns : List FunDef} {f f' : Id} {ids : List Id} {Ts : List T
   simp only [Inox.Joined.unfoldCheck, hf, ha, Bool.true_and, Bool.and_eq_true, List.all_eq_true,
     List.contains_iff_mem]
   exact ⟨fun x hx => by simpa using hb x hx, exprEq_self _⟩
+
+/-- F1: a call of a function with type parameters, at plain type arguments, is its body at the
+instance of its type parameters under the lets of its parameters, where the body names no other
+type parameters, the instance has no other free variables and no parameter is free in the
+arguments after its own. -/
+theorem unfold_generic (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact)
+    (G : List (Id × Expr)) {fns : List FunDef} {f f' : Id} {tparams ids : List Id} {Ts : List Ty}
+    {U : Ty} {body : Expr} {tps : List Ty} {args : List Expr}
+    (hf : lookup_fun fns f = .Ok (.FunDef f' tparams ids Ts U body))
+    (hp : Inox.Joined.closedTyArgs tps = true) (ha : Inox.Joined.argsApart ids args = true)
+    (ho : Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS (tparams.zip tps))) body =
+      body)
+    (hb : ∀ x ∈ Inox.Joined.fvE
+      (Inox.TypeSubst.esubst (Inox.TypeSubst.instS (tparams.zip tps)) body), x ∈ ids) :
+    rootCheckV cs ss fns false "unfold" Fs G (.FunctionInvocation f tps args)
+      (Inox.Joined.letArgs ids args
+        (Inox.TypeSubst.esubst (Inox.TypeSubst.instS (tparams.zip tps)) body)) = true := by
+  have hg : Inox.Joined.genUnfoldCheck fns (.FunctionInvocation f tps args)
+      (Inox.Joined.letArgs ids args
+        (Inox.TypeSubst.esubst (Inox.TypeSubst.instS (tparams.zip tps)) body)) = true := by
+    simp only [Inox.Joined.genUnfoldCheck, hf, hp, ha, ho, Bool.true_and, Bool.and_eq_true,
+      List.all_eq_true, List.contains_iff_mem]
+    exact ⟨⟨exprEq_self _, fun x hx => by simpa using hb x hx⟩, exprEq_self _⟩
+  simp [rootCheckV, hg]
 
 /-- F2: a constant without type parameters, whose body is closed, is its body. -/
 theorem unfold_const {fns : List FunDef} {f f' : Id} {Ts : List Ty} {U : Ty} {body : Expr}
