@@ -64,7 +64,7 @@ def calledE : Nat → Expr → List Id
       | none => []
 
 /-- The bodies of the functions `fs` of `funs`. -/
-def bodiesOf (funs : List FunDef) (fs : List Id) : List Expr := fs.filterMap fun f =>
+def calledBodies (funs : List FunDef) (fs : List Id) : List Expr := fs.filterMap fun f =>
   match lookup_fun funs f with
   | .Ok (.FunDef _ _ _ _ _ b) => some b
   | _ => none
@@ -74,14 +74,14 @@ at most `n` rounds. -/
 def reachE (funs : List FunDef) : Nat → List Id → List Id → List Id
   | 0, fs, _ => fs
   | n + 1, fs, new =>
-    let new := ((bodiesOf funs new).flatMap (calledE 1000)).eraseDups.filter (!fs.contains ·)
+    let new := ((calledBodies funs new).flatMap (calledE 1000)).eraseDups.filter (!fs.contains ·)
     if new.isEmpty then fs else reachE funs n (fs ++ new) new
 
 /-- The lambdas of the constraints of the input, and of the bodies of the functions that these call, through
 others or not, that are not applied where they are written. -/
 def InputRead.codedLams (R : InputRead) : List (List Param × Expr) :=
   let fs := (R.final.flatMap (calledE 1000)).eraseDups
-  (R.final ++ bodiesOf R.funs (reachE R.funs R.funs.length fs fs)).flatMap (codedLamsE 1000)
+  (R.final ++ calledBodies R.funs (reachE R.funs R.funs.length fs fs)).flatMap (codedLamsE 1000)
 
 /-- The expression is a lambda of `InputRead.codedLams`. -/
 def InputRead.codes (R : InputRead) : Expr → Bool
