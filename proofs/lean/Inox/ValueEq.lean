@@ -26,6 +26,23 @@ theorem Ends.result {α : Type} {f : Int → Result α} {r r' : α} (h : Ends f 
     Ends f r' := e ▸ h
 
 open Classical in
+/-- Whether a computation that has its result from some fuel on has `true`. -/
+theorem Ends.exists_true {f : Int → Result Bool} {r : Bool} (h : Ends f r) :
+    decide (∃ n, f n = .Ok true) = r := by
+  cases r
+  · simp only [decide_eq_false_iff_not, not_exists]
+    exact fun n e => by simpa using h.ok e
+  · obtain ⟨N, hN⟩ := h.ev
+    simpa using ⟨N, hN N (Int.le_refl _)⟩
+
+/-- `veq` is the result that the comparison has from some fuel on. -/
+theorem veq_of_ends {a b : Value} {r : Bool} (h : Ends (fun fuel => O.value_eq P fuel a b) r) :
+    veq O P a b = r := h.exists_true
+
+theorem KeyEq.veq_eq (hE : KeyEq O P K E) {a b : Value} (ha : K a) (hb : K b) : veq O P a b = E a b :=
+  veq_of_ends (hE.eq a b ha hb)
+
+open Classical in
 /-- An equality of the program that decides an equivalence. -/
 theorem KeyEq.of (r : Value → Value → Prop)
     (h : ∀ a b, K a → K b → Ends (fun fuel => O.value_eq P fuel a b) (decide (r a b)))
@@ -71,6 +88,17 @@ include hO hE
 
 /-! ## Sets -/
 
+/-- Two sets are equal when each has the elements of the other. -/
+theorem set_value_ends_all {xs ys : List Value} (hx : ∀ x ∈ xs, K x) (hy : ∀ y ∈ ys, K y) (t u : Ty) :
+    Ends (fun fuel => O.value_eq P fuel (.SetV t xs) (.SetV u ys))
+      ((xs.all fun x => ys.any (E · x)) && (ys.all fun y => xs.any (E · y))) := by
+  refine (Ends.bind (subset_ends hO hE hy hx) (g := fun a fuel =>
+    if _h : a = true then O.subset P fuel ys xs else .Ok false) ?_).congr fun fuel => by
+      rw [hO.value_eq]; cases h : O.subset P fuel xs ys <;> simp [h]
+  cases c : (xs.all fun x => ys.any (E · x))
+  · exact .const fun _ => by simp
+  · exact (subset_ends hO hE hx hy).result (by simp)
+
 open Classical in
 /-- Two sets are equal when they have the same elements. -/
 theorem set_value_ends {xs ys : List Value} (hx : ∀ x ∈ xs, K x) (hy : ∀ y ∈ ys, K y) (t u : Ty) :
@@ -92,13 +120,8 @@ theorem set_value_ends {xs ys : List Value} (hx : ∀ x ∈ xs, K x) (hy : ∀ y
     constructor
     · exact fun h => ⟨fun w hw e => h w hw ▸ e, fun w hw e => (h w hw).symm ▸ e⟩
     · exact fun h w hw => Bool.eq_iff_iff.2 ⟨h.1 w hw, h.2 w hw⟩
-  refine (Ends.bind (subset_ends hO hE hy hx) (g := fun a fuel =>
-    if _h : a = true then O.subset P fuel ys xs else .Ok false) ?_).congr fun fuel => by
-      rw [hO.value_eq]; cases h : O.subset P fuel xs ys <;> simp [h]
-  simp only [key]
-  cases c : (xs.all fun x => ys.any (E · x))
-  · exact .const fun _ => by simp
-  · exact (subset_ends hO hE hx hy).result (by simp only [true_and, Bool.decide_eq_true])
+  refine (set_value_ends_all hO hE hx hy t u).result ?_
+  rw [Bool.eq_iff_iff, decide_eq_true_iff, key, Bool.and_eq_true]
 
 omit hO in
 theorem any_congr {xs : List Value} (hx : ∀ x ∈ xs, K x) {v w : Value} (hv : K v) (hw : K w)
@@ -201,6 +224,40 @@ theorem same_entries_ends {d u : Value} (hd : K' d) (hu : K' u) {xs ys : List Ma
       simp only [h1 m (by omega), h2 m (by omega), h3 m (by omega), h4 m (by omega), List.all_cons,
         ekey]
 
+include hO hE hE' in
+/-- Two maps are equal when their defaults are equal and they give each key of each equal values. -/
+theorem map_value_ends_all {xs ys : List MapEntry} {d u : Value} (hd : K' d) (hu : K' u)
+    (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) (t t' s s' : Ty) :
+    Ends (fun fuel => O.value_eq P fuel (.MapV t t' xs d) (.MapV s s' ys u))
+      (E' d u && ((xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) &&
+        (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)))) := by
+  have e1 := hE'.eq d u hd hu
+  have e2 := same_entries_ends hO hE hE' hd hu hx hy hx
+  have e3 := same_entries_ends hO hE hE' hd hu hx hy hy
+  generalize (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = A at e2
+  generalize (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = B at e3
+  refine ⟨fun fuel => ?_, ?_⟩
+  · rw [hO.value_eq]
+    rcases e1.le fuel with e | e <;> simp only [e]
+    · exact .inl trivial
+    by_cases c1 : E' d u = true
+    · simp only [c1, dite_true]
+      rcases e2.le fuel with e | e <;> simp only [e]
+      · exact .inl trivial
+      by_cases c2 : A = true
+      · simpa [c2] using e3.le fuel
+      · simp [c2]
+    · simp [c1]
+  · obtain ⟨N1, h1⟩ := e1.ev
+    obtain ⟨N2, h2⟩ := e2.ev
+    obtain ⟨N3, h3⟩ := e3.ev
+    refine ⟨max N1 (max N2 N3), fun m hm => ?_⟩
+    simp only []
+    rw [hO.value_eq]
+    simp only [h1 m (by omega), h2 m (by omega), h3 m (by omega)]
+    by_cases c1 : E' d u = true <;> by_cases c2 : A = true <;> simp [c1, c2]
+
+open Classical in
 open Classical in
 include hO hE hE' in
 /-- Two maps are equal when their defaults are equal and they give each key equal values. -/
@@ -230,36 +287,9 @@ theorem map_value_ends {xs ys : List MapEntry} {d u : Value} (hd : K' d) (hu : K
         · rw [mget_default fun x v hm => by simpa using fun e => c ⟨x, v, hm, e⟩,
             mget_default fun x v hm => by simpa using fun e => c' ⟨x, v, hm, e⟩]
           exact h1
-  have e1 := hE'.eq d u hd hu
-  have e2 := same_entries_ends hO hE hE' hd hu hx hy hx
-  have e3 := same_entries_ends hO hE hE' hd hu hx hy hy
-  generalize hA : (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = A at e2
-  generalize hB : (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = B at e3
-  rw [hA, hB] at key
-  have r : decide (E' d u = true ∧ ∀ k, K k → E' (mget E xs k d) (mget E ys k u) = true) =
-      (E' d u && (A && B)) := by
-    rw [Bool.eq_iff_iff, decide_eq_true_iff, key]; simp
-  rw [r]
-  refine ⟨fun fuel => ?_, ?_⟩
-  · rw [hO.value_eq]
-    rcases e1.le fuel with e | e <;> simp only [e]
-    · exact .inl trivial
-    by_cases c1 : E' d u = true
-    · simp only [c1, dite_true]
-      rcases e2.le fuel with e | e <;> simp only [e]
-      · exact .inl trivial
-      by_cases c2 : A = true
-      · simpa [c2] using e3.le fuel
-      · simp [c2]
-    · simp [c1]
-  · obtain ⟨N1, h1⟩ := e1.ev
-    obtain ⟨N2, h2⟩ := e2.ev
-    obtain ⟨N3, h3⟩ := e3.ev
-    refine ⟨max N1 (max N2 N3), fun m hm => ?_⟩
-    simp only []
-    rw [hO.value_eq]
-    simp only [h1 m (by omega), h2 m (by omega), h3 m (by omega)]
-    by_cases c1 : E' d u = true <;> by_cases c2 : A = true <;> simp [c1, c2]
+  refine (map_value_ends_all hO hE hE' hd hu hx hy t t' s s').result ?_
+  rw [Bool.eq_iff_iff, decide_eq_true_iff, key]
+  simp only [Bool.and_eq_true]
 end
 
 section

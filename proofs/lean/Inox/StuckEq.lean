@@ -579,7 +579,7 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
         simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
       obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
       rw [value_eq_settled hB.sound (Int.le_max_left fuel m) hn,
-        hm _ (Int.le_max_right fuel m), (hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩]
+        hm _ (Int.le_max_right fuel m), hB.keyT i hfo _ _ _ ⟨_, hv⟩ ⟨_, hw⟩]
   | other a n =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
@@ -597,7 +597,7 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
       rw [value_eq_settled hB.sound (Int.le_max_left fuel m) hn, hB.sound.value_eq P]
       simp only [sort_equality_bag hB.wrap,
         Inox.FMono.fcall_sound (hm _ (Int.le_max_right fuel m))]
-      exact bag_value_eq hB.sound (hB.keyS i hfo) hxs hys _ _
+      exact bag_value_eq hB.sound (hB.keyS i hfo) (hB.keyT i hfo) hxs hys _ _
   | tupleNil =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P, hB.sound.values_eq Ps,

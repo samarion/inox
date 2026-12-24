@@ -238,11 +238,8 @@ theorem bag_same (hO : O.Sound) (hd : 0 < d) {xs ys : List BagEntry} (hxs : Cano
     (hys : Canon E K ys) (t u : Ty) :
     same_upto_with O qa Q d (.BagV t xs) (.BagV u ys) =
       decide (∃ fuel : Int, O.value_eq Q fuel (.BagV t xs) (.BagV u ys) = .Ok true) := by
-  rw [same_upto_bag hd, counts_sub hE hs hys hxs (by simp), counts_sub hE hs hxs hys (by simp)]
-  refine (exists_ok_const fun fuel => ?_).symm
-  rw [hO.value_eq]
-  simp only [sub_bag_eq hO hE hys hxs, sub_bag_eq hO hE hxs hys]
-  cases sub E xs ys <;> simp
+  rw [same_upto_bag hd, counts_sub hE hs hys hxs (by simp), counts_sub hE hs hxs hys (by simp),
+    (bag_value_ends hO hE hxs hys t u).exists_true, ← bag_eq_sub hE hxs hys]
 
 end Bags
 
@@ -258,10 +255,7 @@ theorem keyEq_comm (hE : KeyEq O Q K E) {a b : Value} (ha : K a) (hb : K b) : E 
   · exact absurd (hE.symm _ _ ha hb h1) (by simp [h2])
 
 theorem veq_of_keyEq (hE : KeyEq O Q K E) {a b : Value} (ha : K a) (hb : K b) :
-    veq O Q a b = E a b := by
-  unfold veq
-  rw [hE.eq 0 a b ha hb]
-  cases E a b <;> simp
+    veq O Q a b = E a b := hE.veq_eq ha hb
 
 theorem mget_skip {k d : Value} : ∀ {pre : List MapEntry} (rest : List MapEntry),
     (∀ e ∈ pre, E (ekey e) k = false) → mget E (pre ++ rest) k d = mget E rest k d
@@ -354,29 +348,24 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
   {qa : Question → Bool}
 
 theorem values_eq_of_tuple (hO : O.Sound) {K : Value → Prop} (h : KeyEq O Ps K (veq O Ps))
-    {xs ys : List Value} (hx : K (.TupleV xs)) (hy : K (.TupleV ys)) (fuel : Int) :
-    O.values_eq Ps fuel xs ys = .Ok (veq O Ps (.TupleV xs) (.TupleV ys)) := by
-  have e := h.eq fuel _ _ hx hy
-  rwa [hO.value_eq] at e
+    {xs ys : List Value} (hx : K (.TupleV xs)) (hy : K (.TupleV ys)) :
+    Ends (fun fuel => O.values_eq Ps fuel xs ys) (veq O Ps (.TupleV xs) (.TupleV ys)) :=
+  (h.eq _ _ hx hy).congr fun fuel => by rw [hO.value_eq (a := .TupleV xs)]
 
 theorem veq_tuple_cons (hO : O.Sound) {K1 K2 : Value → Prop} (h1 : KeyEq O Ps K1 (veq O Ps))
     (h2 : KeyEq O Ps K2 (veq O Ps)) {x y : Value} {xs ys : List Value} (hx : K1 x) (hy : K1 y)
     (hxs : K2 (.TupleV xs)) (hys : K2 (.TupleV ys)) :
     veq O Ps (.TupleV (x :: xs)) (.TupleV (y :: ys)) =
       (veq O Ps x y && veq O Ps (.TupleV xs) (.TupleV ys)) := by
-  have e1 := h1.eq 0 x y hx hy
-  have e2 := values_eq_of_tuple hO h2 hxs hys 0
-  generalize veq O Ps x y = b1 at e1
-  generalize veq O Ps (.TupleV xs) (.TupleV ys) = b2 at e2
-  have e : O.value_eq Ps 0 (.TupleV (x :: xs)) (.TupleV (y :: ys)) = .Ok (b1 && b2) := by
-    rw [hO.value_eq]
-    simp only []
-    rw [hO.values_eq]
-    simp only [e1, e2]
-    cases b1 <;> cases b2 <;> simp
-  unfold veq
-  rw [e]
-  cases b1 <;> cases b2 <;> simp
+  have e2 := values_eq_of_tuple hO h2 hxs hys
+  refine veq_of_ends ((Ends.bind (h1.eq x y hx hy) (g := fun c fuel =>
+    if _h : c = true then O.values_eq Ps fuel xs ys else .Ok false) ?_).congr fun fuel => by
+      rw [hO.value_eq]; simp only []; rw [hO.values_eq Ps fuel (x :: xs)]
+      cases h : O.value_eq Ps fuel x y <;> simp [h])
+  by_cases c : veq O Ps x y = true
+  · exact (e2.congr fun fuel => by simp [c]).result (by simp [c])
+  · rw [Bool.not_eq_true] at c
+    exact .const fun _ => by simp [c]
 
 open Classical in
 /-- Equal constructors with fields that are equal where their tuples are. -/
@@ -387,26 +376,15 @@ theorem veq_adt (hO : O.Sound) {K : Value → Prop} (h : KeyEq O Ps K (veq O Ps)
       (decide (c = c') && veq O Ps (.TupleV xs) (.TupleV ys)) := by
   by_cases e : c = c'
   · subst e
-    have e2 := values_eq_of_tuple hO h (hxy rfl).1 (hxy rfl).2 0
-    have e3 : O.value_eq Ps 0 (.ADTV c tps xs) (.ADTV c tps' ys) =
-        .Ok (veq O Ps (.TupleV xs) (.TupleV ys)) := by
-      rw [hO.value_eq]
-      simp [hc, e2]
     simp only [decide_true, Bool.true_and]
-    show decide (O.value_eq Ps 0 _ _ = .Ok true) = veq O Ps _ _
-    simp only [e3]
-    simp
-  · have e3 : O.value_eq Ps 0 (.ADTV c tps xs) (.ADTV c' tps' ys) = .Ok false := by
-      rw [hO.value_eq]
-      simp [hc, e]
-    unfold veq
-    rw [e3]
-    simp [e]
+    exact veq_of_ends ((values_eq_of_tuple hO h (hxy rfl).1 (hxy rfl).2).congr fun fuel => by
+      rw [hO.value_eq]; simp [hc])
+  · exact veq_of_ends (.const fun fuel => by rw [hO.value_eq]; simp [hc, e])
 
 open Classical in
 theorem leaf_veq {K : Value → Prop} (h : KeyEq O Ps K (veq O Ps)) {a b : Value} (ha : K a)
     (hb : K b) : decide (∃ fuel : Int, O.value_eq Ps fuel a b = .Ok true) = veq O Ps a b :=
-  exists_ok_const fun fuel => h.eq fuel a b ha hb
+  (h.eq a b ha hb).exists_true
 
 theorem leafV_prim {c : Inox.Prim.PrimC} {v : Value} (h : c.has v = true) : LeafV v := by
   cases c <;> cases v <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;> trivial
@@ -546,13 +524,7 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
       have sy : ∀ y ∈ ys, Dom (Rel O P N R E T0 S k0) y ∧ sizeOf y < n := fun y hy =>
         ⟨dy y hy, by have := List.sizeOf_lt_of_mem hy; simp at hnb; omega⟩
       rw [same_upto_set hd, sub xs ys sx sy, sub ys xs sy sx]
-      have e3 : O.value_eq Ps 0 (.SetV t xs) (.SetV u ys) = .Ok ((xs.all fun x => ys.any (veq O Ps · x)) &&
-          (ys.all fun x => xs.any (veq O Ps · x))) := by
-        rw [hO.value_eq]
-        simp only [subset_eq hO hk0 dx dy, subset_eq hO hk0 dy dx]
-        cases (xs.all fun x => ys.any (veq O Ps · x)) <;> simp
-      show _ = decide (O.value_eq Ps 0 _ _ = .Ok true)
-      simp only [e3, Result.Ok.injEq, Bool.decide_eq_true]
+      exact (veq_of_ends (set_value_ends_all hO hk0 dx dy t u)).symm
   | @map kk kv kt kt' vt vt' xs xs' d0 d0' hl hks hws hd0 hkt hvt =>
     cases hb with
     | map ut ut' wt wt' ys ys' e0 e0' hl' hks' hws' he0 hut hwt =>
@@ -601,18 +573,7 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
           (ys.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0) (mget (veq O Ps) ys (ekey e) e0)) := by
         exact congrArg (List.all ys) (funext fun _ => keyEq_comm kVs (mget_of ve sy) (mget_of vd sx))
       rw [sw]
-      have e3 : O.value_eq Ps 0 (.MapV kt vt xs d0) (.MapV ut wt ys e0) = .Ok (veq O Ps d0 e0 &&
-          ((xs.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0) (mget (veq O Ps) ys (ekey e) e0)) &&
-            (ys.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0)
-              (mget (veq O Ps) ys (ekey e) e0)))) := by
-        rw [hO.value_eq]
-        simp only [kVs.eq 0 d0 e0 vd ve, same_entries_eq hO kKs kVs vd ve sx sy sx,
-          same_entries_eq hO kKs kVs vd ve sx sy sy]
-        cases veq O Ps d0 e0 <;>
-          cases (xs.all fun e => veq O Ps (mget (veq O Ps) xs (ekey e) d0) (mget (veq O Ps) ys (ekey e) e0)) <;>
-          simp
-      show _ = decide (O.value_eq Ps 0 _ _ = .Ok true)
-      simp only [e3, Result.Ok.injEq, Bool.decide_eq_true]
+      exact (veq_of_ends (map_value_ends_all hO kKs kVs vd ve sx sy kt vt ut wt)).symm
   | closure | const | prop => simp [FK, foKind] at hk
 
 end Fo

@@ -78,7 +78,7 @@ theorem enc_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       have hxk := canon_key hx hmem
       obtain ⟨x', hxx⟩ := hxk
       have hEr : KeyEq O Ps (Dom R) E := {
-        eq := fun f a b ha hb => hE.eq f a b (hd a ha) (hd b hb)
+        eq := fun a b ha hb => hE.eq a b (hd a ha) (hd b hb)
         refl := fun a ha => hE.refl a (hd a ha)
         symm := fun a b ha hb => hE.symm a b (hd a ha) (hd b hb)
         trans := fun a b c ha hb hc => hE.trans a b c (hd a ha) (hd b hb) (hd c hc) }
@@ -351,7 +351,8 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
-      keyS := fun i _ => ?_, key := fun i _ => ⟨fun _ _ _ _ h => h.elim⟩
+      keyS := fun i _ => ?_, keyT := fun _ _ _ a _ h => absurd h (fun ⟨_, h⟩ => h)
+      key := fun i _ => ⟨fun _ _ _ _ h => h.elim⟩
       flat := fun _ _ _ _ _ _ _ h => h.elim, passed := fun _ _ _ _ h => h.elim }, fun _ _ _ h => h.elim⟩
     have no : ∀ v, ¬ Dom (stage O Ps P N T0 S κ 0 i) v := fun _ ⟨_, h⟩ => h
     exact ⟨fun _ a _ h => absurd h (no a), fun a h => absurd h (no a), fun a _ h => absurd h (no a),
@@ -360,11 +361,13 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     obtain ⟨hB, up⟩ := ih
     have keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) :=
       fun i hi => rel_keyEq hO hB.keyS cS pS hA (hκ i hi).1 (hκ i hi).2
+    have keyT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) :=
+      fun i hi => rel_keyAll hO hB.keyS hB.keyT cS pS hA (hκ i hi).1 (hκ i hi).2
     have at0 : ∀ (fuel : Int) i, S.foElem i = true → ∀ a a' b b', stage O Ps P N T0 S κ (n + 1) i a a' →
         stage O Ps P N T0 S κ (n + 1) i b b' →
         Up (Nb S (κ i)) fuel fun f => O.value_eq P f a' b' = .Ok (veq O Ps a b) :=
       fun fuel i hi a a' b b' ha hb => hB.value_eq a a' b b' _ ha hb
-        ((keyS i hi).eq fuel a b ⟨_, ha⟩ ⟨_, hb⟩)
+        (keyT i hi fuel a b ⟨_, ha⟩ ⟨_, hb⟩)
     have key : ∀ i, S.foElem i = true → KeyRel O P (stage O Ps P N T0 S κ (n + 1) i) (veq O Ps) :=
       fun i hi => ⟨fun a a' b b' ha hb => by
         obtain ⟨m, _, h⟩ := at0 0 i hi a a' b b' ha hb
@@ -372,7 +375,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
-      keyS := keyS, key := key
+      keyS := keyS, keyT := keyT, key := key
       flat := fun i hfo hi a a' b b' ha hb fuel => by
         obtain ⟨m, h1, h⟩ := at0 fuel i hfo a a' b b' ha hb
         exact h fuel (h1 (hf i hfo hi))

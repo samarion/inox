@@ -673,8 +673,8 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       ⟨max n m, up _ _ _ _ _ (Nat.le_max_left ..) h, up _ _ _ _ _ (Nat.le_max_right ..) h'⟩
   have sst := stage_same hO (fun n => (ok n).1) cS pS hA hfo
   have keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (elems O Ps P N T0 S κ i)) (veq O Ps) := fun i hi => {
-      eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
-        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).eq fuel a b ⟨_, h1⟩ ⟨_, h2⟩
+      eq := fun a b ⟨_, ha⟩ ⟨_, hb⟩ =>
+        let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).eq a b ⟨_, h1⟩ ⟨_, h2⟩
       refl := fun a ⟨_, n, h⟩ => ((ok n).1.keyS i hi).refl a ⟨_, h⟩
       symm := fun a b ⟨_, ha⟩ ⟨_, hb⟩ =>
         let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i hi).symm a b ⟨_, h1⟩ ⟨_, h2⟩
@@ -697,6 +697,8 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
       let ⟨n, h1, h2⟩ := two ha hb; (sst n i hi _ _ _ _ h1 h2).1 d hd
     sortsS := sS, sortsP := sP
     keyS := keyS, key := key
+    keyT := fun i hi fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
+      let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.keyT i hi fuel a b ⟨_, h1⟩ ⟨_, h2⟩
     keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS cS pS hA' hk hF⟩
     flat := fun i hfo' hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hfo' hi a a' b b' h1 h2

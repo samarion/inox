@@ -559,7 +559,7 @@ theorem elems_same {κ : Nat → Kind}
   intro qa
   have key : ∀ n i, S.foElem i = true → KeyEq O Ps (Dom (stage O Ps P N T0 S κ n i)) (veq O Ps) :=
     fun n i hi => {
-    eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ => (hB.keyS i hi).eq fuel a b ⟨_, n, ha⟩ ⟨_, n, hb⟩
+    eq := fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (hB.keyS i hi).eq a b ⟨_, n, ha⟩ ⟨_, n, hb⟩
     refl := fun a ⟨_, h⟩ => (hB.keyS i hi).refl a ⟨_, n, h⟩
     symm := fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (hB.keyS i hi).symm a b ⟨_, n, ha⟩ ⟨_, n, hb⟩
     trans := fun a b c ⟨_, ha⟩ ⟨_, hb⟩ ⟨_, hc⟩ => (hB.keyS i hi).trans a b c ⟨_, n, ha⟩ ⟨_, n, hb⟩ ⟨_, n, hc⟩ }

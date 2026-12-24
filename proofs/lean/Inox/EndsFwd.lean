@@ -95,8 +95,7 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
           · rw [hB.sound.value_eq] at he
             exact same fun f => by rw [hB.sound.value_eq]
           · exact same fun f => by rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
-      rw [(hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩] at he
-      cases he
+      ends_at ((hB.keyS i hfo).eq _ _ ⟨_, hv⟩ ⟨_, hw⟩) fuel at he
   | other a n =>
     cases hb
     exact same fun f => by rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
@@ -111,8 +110,7 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
   | bag i t xs c args hxs henc hc _ _ hfo =>
     cases hb with
     | bag _ u ys c2 args2 hys henc2 hc2 =>
-      rw [bag_value_eq hB.sound (hB.keyS i hfo) hxs hys] at he
-      cases he
+      ends_at (bag_value_ends hB.sound (hB.keyS i hfo) hxs hys t u) fuel at he
   | tupleNil =>
     cases hb
     simp only [hB.sound.value_eq, hB.sound.values_eq] at he
