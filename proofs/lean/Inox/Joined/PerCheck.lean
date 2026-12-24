@@ -309,7 +309,7 @@ theorem rich_per [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P) (hGT
     cases hb.symm.trans hb'
     exact h
   trim Γ vs e hE := tenv_trim hE e
-  eval σ Γ e T tys vs m v Γ0 vs0 hA hT hL hRt hag hV hB hE hv := by
+  eval σ Γ e T tys vs m v Γ0 vs0 hA hT hL hRt hag _ hV hB hE hv := by
     simp only [keepsIn, hT, Bool.and_eq_true] at hA
     obtain ⟨m', w, h, hw⟩ := hQ m σ Γ e T tys vs vs hT hE ⟨hV, hV⟩
       ⟨⟨Γ0, tys, vs0, vs0⟩, ⟨rfl, hRt, hRt⟩, by rw [leafParts_per]; exact lamsAt_parts.1 ⟨hL, hL⟩⟩ hag

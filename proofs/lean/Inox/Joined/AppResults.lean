@@ -1502,7 +1502,7 @@ theorem def_call [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingW
 
 /-- Where the contract of a function holds and the arguments are of the types of the parameters, its
 call has a value in the input, of the type of the result, under total functions. -/
-theorem contract_call (hO : O.Sound) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hC : R.InterpsTyped O)
+theorem contract_call (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hC : R.InterpsTyped O)
     (htot : R.total = true) {d : Contract} (hd : d ∈ R.contracts) {θ : List Ty}
     (hok : contractOk R d θ = true) {vs : List Value}
     (hvs : ParamsTyped O R.program (.Env (bind_types d.tparams θ []) []) vs d.ps) :
@@ -1536,7 +1536,7 @@ theorem contract_call (hO : O.Sound) [KeepsAdmitted O R.program] [InterpsOk O R]
     intro x T hx
     obtain ⟨v, hv, ht⟩ := paramsT_ok hO hTW hF hE envT_nil hvs x T hx
     exact ⟨v, by rw [← hv, ← lookup_bindArgs (E := []) hnd hbs, append_env_nil], ht⟩
-  obtain ⟨m, hm⟩ := eval_postBody hO hTW hev (postTy_ok hO hTW hC hF hE hEs d.U hpo hres') hres'
+  obtain ⟨m, hm⟩ := eval_postBody hO hTW hev (postTy_ok hO hRsp hTW hC hF hE hEs d.U hpo hres') hres'
   refine ⟨max m 0 + 1, a, bs, hbs, ?_, hres⟩
   have hl : eval_list O R.program true (max m 0 + 1) (.Env [] bs) ((param_ids d.ps).map .Variable) =
       .Ok vs := eval_list_vars (bind_lookups hnd hbs)
@@ -1627,7 +1627,7 @@ theorem contractResults_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO
     (bs := []) (ctx := []) trivial hws0 hus0 hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh, hvks, hctx'⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   refine .inr ?_
-  obtain ⟨n, a, bs0, hbs0, hev, hres⟩ := contract_call hO hTW hL.interps htot hd hok hvs
+  obtain ⟨n, a, bs0, hbs0, hev, hres⟩ := contract_call hO hRsp hTW hL.interps htot hd hok hvs
   simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
   obtain ⟨⟨⟨⟨⟨-, hnd⟩, -⟩, -⟩, hat⟩, -⟩ := hok
   have hidl := bind_all_length hbs0
