@@ -230,6 +230,14 @@ theorem bounded_count_eq (ss : List ADTSort) (cs : List Constructor) (c : Int) (
   rw [key_depth_eq hn, keyDepth_congr he]
   cases keyDepth ss cs (sortDepths ss cs) t <;> rfl
 
+/-- A type with a count has it at some depth. -/
+theorem count_of_bounded {ss : List ADTSort} {cs : List Constructor} {c : Int} {t : Ty} {m : Int}
+    (h : bounded_count ss cs c t = some m) : ∃ k, count_upto ss cs k c t = some m := by
+  rw [bounded_count_eq] at h; unfold boundedCount at h
+  cases e : keyDepth ss cs (sortDepths ss cs) t with
+  | none => rw [e] at h; cases h
+  | some d => rw [e] at h; exact ⟨d, h⟩
+
 /-- A type that `count_upto` doesn't count at any depth has no count. -/
 theorem bounded_count_none {ss : List ADTSort} {cs : List Constructor} {c : Int} {t : Ty}
     (h : ∀ k, count_upto ss cs k c t = none) : bounded_count ss cs c t = none := by

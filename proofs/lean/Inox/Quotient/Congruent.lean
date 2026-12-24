@@ -213,7 +213,7 @@ theorem closure_congruent {O : Oracle} (hO : O.Sound) {Rep : Id → List Ty → 
     have h := (FMono.fapply_mono_all hO (Int.le_max_left n 3) _ _).ok hv
     rw [app a (by omega)] at h
     cases h
-    exact ⟨3, _, app b (by omega), (alike_base hO).2 ⟨rfl, rfl⟩⟩
+    exact ⟨3, _, app b (by omega), (alike_base hO).2 ⟨rfl, rfl, rfl⟩⟩
 
 end Undisciplined
 

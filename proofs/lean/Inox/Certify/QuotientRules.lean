@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.BuiltClauses
+public import Inox.Certify.AllCalls
 public import Inox.Certify.TestedCases
 public import Inox.Certify.ClosedGuards
 public import Inox.Certify.Rules
@@ -173,7 +174,8 @@ def withLams (r : TermSteps) (qs : List Inox.Rules.LamCode)
     step (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) qs J)
 
 /-- The calls that have values where their guards hold, given that those of `V` do: those of the steps
-of `r`, those of the bodies of the lambdas `qs`, and those of the functions whose bodies have values with them, each under the least guards, and under none
+of `r`, those of the instances of the quantifiers of the query (`allVals`),
+those of the bodies of the lambdas `qs`, and those of the functions whose bodies have values with them, each under the least guards, and under none
 where its guard holds (`closeGuards`). -/
 def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) (qs : List Inox.Rules.LamCode) :
     List (SmtTerm × SmtTerm) :=
@@ -186,7 +188,7 @@ def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) (qs : List Inox.
   let step := fun J => stepIter p (underIn p T) S 8 true J J
   let close := fun J => leastGuards (closeGuards p.norm J)
   close (callsIter r (queryResp r) (bodyCands (srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
-    (close (withLams r qs step (step (queryVals r ++ V (queryVals r))))))
+    (close (withLams r qs step (step (queryVals r ++ (allVals r ++ V (queryVals r)))))))
 
 /-- The clauses `X`, and the equations of the calls of `J`, each under the least guards, with the
 equalities that they give two results of a call, and what the clauses say of the equalities of the
@@ -455,7 +457,8 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (stepIter (Inox.Rules.pathsI r)
           (Inox.Rules.pathsI r).under (Inox.Rules.clauseCalls r fun _ => true) 8 true J J) := fun h =>
       inv_stepIter hO hTQ hty hS_sig hP hEnv hctx _ _ h fun _ h => h
-    have h0 := hstep (inv_append hq (hX hbs hS_sig hP M hM hsat hctx (hRs M hM hsat) _ hq).2)
+    have h0 := hstep (inv_append hq (inv_append (inv_allVals hO hTQ hty hS_sig hP hEnv hctx)
+      (hX hbs hS_sig hP M hM hsat hctx (hRs M hM hsat) _ hq).2))
     rw [underIn_eq] at h
     unfold withLams at h
     split at h

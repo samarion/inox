@@ -69,8 +69,9 @@ theorem FoKeys.key {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P (.MapType
 theorem FoKeys.prim {T : Ty} (h : match T with
     | .TupleType _ | .SetType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _
     | .SigmaType _ _ => False
-    | _ => True) : FoKeys P T :=
-  .of_step (by cases T <;> simp_all [KeyStep])
+    | _ => True) : FoKeys P T := by
+  refine KeyTy.of_step ?_
+  cases T <;> first | exact trivial | exact h.elim
 
 end Parts
 

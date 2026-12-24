@@ -210,6 +210,54 @@ theorem sim_same_entries (HT : SimEq O P S T n s) {xs xs' ys ys' : List MapEntry
     subst hf
     exact .ok rfl
 
+theorem sim_distinct_keys : ∀ {es es' : List MapEntry} {acc acc' : List Value},
+    (∀ x v, MapEntry.MapEntry x v ∈ es → sizeOf x < s) → (∀ x ∈ acc, sizeOf x < s) →
+    RM R T es es' → RL R acc acc' →
+    Sim S Eq (distinct_keys O P n acc es) (fun m => distinct_keys O P m acc' es')
+  | _, _, _, _, _, _, .nil, _ => by simp only [distinct_keys]; exact .const (fun _ => rfl) _
+  | .MapEntry k w :: _, .MapEntry k' _ :: _, acc, acc', hse, hsa, .cons hk _ te, ha => by
+    have ih := sim_distinct_keys (fun z j hz => hse z j (.tail _ hz)) hsa te ha
+    have ih' := sim_distinct_keys (fun z j hz => hse z j (.tail _ hz))
+      (List.forall_mem_cons.mpr ⟨hse k w (.head _), hsa⟩) te (.cons hk ha)
+    rw [distinct_keys]
+    refine Sim.late 0 (fun m _ => by rw [distinct_keys]) ?_
+    follow sim_set_contains hO HV (hse k w (.head _)) hk hsa ha with a b N hab hr hg
+    subst hab
+    split
+    · exact ih
+    · follow ih' with c c' N' hc hr' hg'
+      subst hc
+      exact .ok rfl
+
+/-- Whether the keys of two maps cover their type follows from related keys. -/
+theorem sim_keys_cover (t : Ty) {xs xs' ys ys' : List MapEntry}
+    (hsx : ∀ x v, MapEntry.MapEntry x v ∈ xs → sizeOf x < s)
+    (hsy : ∀ x v, MapEntry.MapEntry x v ∈ ys → sizeOf x < s) (hx : RM R T xs xs') (hy : RM R T ys ys') :
+    Sim S Eq (keys_cover O P n t xs ys) (fun m => keys_cover O P m t xs' ys') := by
+  have happ : RM R T (append_entries xs ys) (append_entries xs' ys') := by
+    clear hsx
+    induction hx with
+    | nil => exact hy
+    | cons h h' _ ih => exact .cons h h' ih
+  have hsz : ∀ {xs : List MapEntry}, (∀ x v, MapEntry.MapEntry x v ∈ xs → sizeOf x < s) →
+      ∀ x v, MapEntry.MapEntry x v ∈ append_entries xs ys → sizeOf x < s := by
+    intro xs hsx
+    induction xs with
+    | nil => exact hsy
+    | cons e _ ih =>
+      intro x v h
+      rcases List.mem_cons.mp h with h | h
+      · exact hsx x v (h ▸ .head _)
+      · exact ih (fun z j hz => hsx z j (.tail _ hz)) x v h
+  cases P with
+  | Program fs cs ss is fe ft =>
+  simp only [keys_cover]
+  split
+  · exact .ok rfl
+  · follow sim_distinct_keys hO HV (hsz hsx) (acc := []) (fun _ h => by cases h) happ .nil with a b N hab hr hg
+    subst hab
+    exact .const (fun _ => rfl) _
+
 end
 
 section

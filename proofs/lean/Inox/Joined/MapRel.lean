@@ -33,7 +33,7 @@ variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} {K V : Ty}
 /-- Maps that have each class of first-order keys at most once, and map the classes to related
 values, are related. -/
 theorem tr_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-    (hKc : FoKeysB P (.MapType K .UnitType)) (hV : CmpP P V)
+    (hKc : FoKeys P (.MapType K .UnitType)) (hV : CmpP P V)
     {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
     (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
     (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
@@ -41,7 +41,7 @@ theorem tr_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
     (h : ∀ κ, TRq Ws P l V (lookupK κ xs d) (lookupK κ ys d')) (hd : TRq Ws P l V d d')
     (hok : MapsOk K V k t k' t' xs ys) :
     TRq Ws P l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') := by
-  refine .mapS hK (FoKeysB.keys hKc).mapK (.inl (FoKeysB.keys hKc).countless) (fun κ => ?_) hd hok
+  refine .mapS hK (FoKeys.mapK (V := .UnitType) hKc) (.inl (FoKeys.countless hKc)) (fun κ => ?_) hd hok
   have h := h κ
   have ux := ux κ
   have uy := uy κ
@@ -59,7 +59,7 @@ theorem tr_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
   | [.MapEntry a v], [.MapEntry b w], _, _ =>
     have ha := mx _ (.head _)
     have hb := my _ (.head _)
-    exact .same (.cons (.perm hK ((FoKeysB.keys hKc).mapK) ha.1 hb.1 (eqKey_eq_iff.mp (ha.2.trans hb.2.symm))) h .nil)
+    exact .same (.cons (.perm hK (FoKeys.mapK hKc) ha.1 hb.1 (eqKey_eq_iff.mp (ha.2.trans hb.2.symm))) h .nil)
   | _ :: _ :: _, _, h, _ => simp at h
   | _, _ :: _ :: _, _, h => simp at h
 

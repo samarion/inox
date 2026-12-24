@@ -36,7 +36,7 @@ variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
 /-- The value has the shape, where the representations of quotients are of `Rep`: like `HasS`, but bags
 and maps have shapes of `HasS` on the representations whose equivalences give Booleans. -/
 inductive HasX : Shape → Value → Prop where
-  | base {k : Kind} {v : Value} : baseKind v = some k → HasX (.base k) v
+  | base {k : Kind} {v : Value} : baseKind v = some k → inRange v = true → HasX (.base k) v
   | tuple {ss : List Shape} {xs : List Value} : xs.length = ss.length →
       (∀ p ∈ xs.zip ss, HasX p.2 p.1) → HasX (.tuple ss) (.TupleV xs)
   | set {s : Shape} {b : Ty} {xs : List Value} : (∀ x ∈ xs, HasX s x) → HasX (.set s) (.SetV b xs)
@@ -121,7 +121,7 @@ include hO hL
 /-- `XEq` is reflexive on the values of a shape. -/
 theorem xeq_refl {T : Shape} {a : Value} (ha : HasX O P F Rep T a) : XEq O P a a := by
   induction ha with
-  | base h => exact .base h
+  | base h _ => exact .base h
   | tuple _ _ ih =>
     rename_i ss xs hl _
     exact .tuple rfl fun p hp => by
@@ -341,7 +341,7 @@ end Laws
 theorem hasX_of_hasS {T : Shape} {a : Value} (h : HasS O P F (BoolRep O P Rep) T a) :
     HasX O P F Rep T a := by
   induction h with
-  | base h => exact .base h
+  | base h hr_ => exact .base h hr_
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag h1 h2 => exact .bag (.bag h1 h2)
@@ -383,9 +383,9 @@ open Classical in
 theorem xeq_iff_veq {T : Shape} {a b : Value} (ha : HasS O P F (BoolRep O P Rep) T a)
     (hb : HasS O P F (BoolRep O P Rep) T b) : XEq O P a b ↔ Veq O P a b true := by
   induction ha generalizing b with
-  | @base k a hk =>
+  | @base k a hk hr =>
     cases hb with
-    | base hk' =>
+    | base hk' hr' =>
       rename_i b
       have E : Veq O P a b (decide (a = b)) := ev_const fun m => ve_base hO.toSoundRest hk hk' m
       constructor
@@ -591,13 +591,13 @@ theorem xeq_iff_ext_equal : ∀ (n : Nat) {T : Shape} {a b : Value}, sizeOf a + 
   intro T a b hn ha hb
   rw [ext_rhs hO hW]
   cases ha with
-  | base hk =>
+  | base hk hr =>
     cases hb with
-    | base hk' =>
+    | base hk' hr' =>
       have e : O.rhsWith O.answer (.ext_equal P a b) =
           decide (∃ fuel, decide (O.value_eq P fuel a b = .Ok true) = true) := by
         cases a <;> simp [baseKind] at hk <;> rfl
-      rw [e, xeq_iff_veq (F := F) hO hL (.base hk) (.base hk'), veq_iff hO]
+      rw [e, xeq_iff_veq (F := F) hO hL (.base hk hr) (.base hk' hr'), veq_iff hO]
       simp
   | bag h0 =>
     cases h0 with

@@ -1689,7 +1689,7 @@ list of values of `K` that are pairwise not equal in `Ps` is longer than `n`. -/
 def KeyBound (O : Oracle) (Ps : Program) (K : Value → Prop) (t : Ty) : Prop :=
   match Ps with
   | .Program _ cs ss _ _ _ => ∃ n : Int,
-      (∀ c, 0 < c → count_upto ss cs (unfold_count ss + 1) c (erase t) = some (Semantics.min n c)) ∧
+      (∀ c, 0 < c → bounded_count ss cs c (erase t) = some (Semantics.min n c)) ∧
       ∀ L : List Value, (∀ x ∈ L, K x) →
         L.Pairwise (fun a b => ¬ ∃ fuel, O.value_eq Ps fuel a b = .Ok true) → (L.length : Int) ≤ n
 

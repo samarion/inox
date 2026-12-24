@@ -5822,6 +5822,29 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
     let ps := (L.fpk.lookup f).getD [] ++ (capKs.lookup f).getD [] ++ deepKinds f
     if ps.isEmpty then none else some (f, ps) }
+  -- the parameters of tuples that Logos passes as values of a datatype of one constructor, as it
+  -- encodes tuples, are of the kinds of the constructions of their components by it
+  let tupdKs (h g : Id) : List (Nat × LK) := match ((sigsR r).find? (·.name == g)), R.sigs.lookup (L.fn h) with
+    | some sg, some (ks, k) =>
+      ((L.fpKinds h (L.kindsAt R h ks k).1).zip sg.params).zipIdx.filterMap fun ((k, (_, T)), i) =>
+        match k, T with
+        | .tuple ks, .ADTType s [] => ((findData (dataOf r) s).bind fun d => match d.ctors with
+          | [(c, _)] => some (i, LK.tupd c ks)
+          | _ => none)
+        | _, _ => none
+    | _, _ => []
+  let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
+    let ps := ((L.φ.lookup f).map (tupdKs f ·)).getD [] ++ (L.fpk.lookup f).getD []
+    if ps.isEmpty then none else some (f, ps) }
+  -- the lifted lambdas take these parameters as the functions do
+  let tdOfParam (x : Id) : Option Id := L.φ.findSome? fun (f, _) => match lookup_fun R.funs (L.fn f) with
+    | .Ok (.FunDef _ _ ps _ _ _) => (ps.idxOf? x).bind fun i =>
+      ((L.fpk.lookup f).bind (·.lookup i)).bind fun
+        | .tupd c _ => some c
+        | _ => none
+    | _ => none
+  let L : Link := { L with ltd := (L.lt.filterMap fun ((c, x), T) =>
+    if (T matches .TupleType _) && L.lf.any (·.1 == c) then (tdOfParam x).map (x, ·) else none).eraseDups }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
   -- (those that functions lift at the types of the instance of the function that has them)
@@ -8248,16 +8271,18 @@ def Link.total (L : Link) (g : Id) : Bool :=
 
 /-- The calls of the function `s` of the query that no equation defines can't get stuck, as `s` is
 marked: the graph always answers it (`Link.total`), or it is a function that the link lowers from
-the input, with the body `b`, which can't get stuck, and whose result has no checks. -/
-def safeFree (r : TermSteps) (L : Link) (s : Sig) (b : Expr) : Bool :=
-  L.total s.name || !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty &&
+the input, with the body `b`, which can't get stuck, and whose result has no checks, or it is one of
+`nf`, which the arm shows to never get stuck. -/
+def safeFree (r : TermSteps) (L : Link) (s : Sig) (b : Expr) (nf : Id → Bool := fun _ => false) : Bool :=
+  nf s.name || L.total s.name || !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty &&
     (kind (dataOf r) s.ret).isSome &&
     infer (dataOf r) (sigsR r) s.params (splitRefs b).2 == kind (dataOf r) s.ret &&
     safeB (dataOf r) (sigsR r) s.params (splitRefs b).2
 
 /-- `linkCheckWith` where only the variables `Γq` of the query need to come from the input or to be ones
-that the model gives values. -/
-def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+that the model gives values. The functions of `nf` may be marked to never get stuck, whatever their bodies. -/
+def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link)
+    (nf : Id → Bool := fun _ => false) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -8266,7 +8291,7 @@ def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r
   let W := L.wkeys R
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   dataLinkCheck R L (linkProgram R r L) M &&
-  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (!s.safe || safeFree r L s b) &&
+  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (!s.safe || safeFree r L s b nf) &&
     if s.fail then failSigOk r L s else
     if s.app then appSigOk r L s else
     (S.apps s.name).isSome ||

@@ -193,7 +193,12 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
     (hk : repKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (kShape σ D k) v := by
   induction h with
   | data hc h hd => exact hS.shape hk (.data hc h hd)
-  | int | bool | real | str | bv | char | sbv | wrap => exact .base rfl
+  | int | bool | real | str | wrap => exact .base rfl rfl
+  | bv h | sbv h =>
+    exact .base rfl (by
+      simp only [Quotient.inRange, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨h.2.1, by rw [Inox.Prim.Valid.pow2_toNat _ _ rfl (by omega)]; exact h.2.2⟩)
+  | char h => exact .base rfl (by simp [Quotient.inRange, h.1, h.2])
   | tupleNil => exact .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     simp only [repKind, repKinds, Bool.and_eq_true] at hk

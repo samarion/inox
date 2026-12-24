@@ -1712,8 +1712,8 @@ structure InputRead where
   encodes the same -/
   contractArgs : List Ty → Bool := fun _ => true
   /-- whether, under partial functions, the lowering has to get stuck where the input does
-  (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
-  contracts of the functions say of the calls of the query need it -/
+  (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, what the
+  contracts of the functions say of the calls of the query, and quotients need it -/
   keepStuck : Bool := true
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
@@ -5316,6 +5316,22 @@ def sexpsOf (names : List (String × String)) (text : String) : List Sexp :=
     items.map (sexpReplace (names.map fun (a, b) => (.atom a, .atom b)) 100)
   | _ => []
 
+/-- The sort `s` is a datatype of the encoder's bags: a datatype of one type parameter whose one
+constructor has one field, of a datatype of that type parameter. The equalities of the sources may be
+those of quotients too. -/
+def bagSortIn (sdefs : List Sexp) (s : String) : Bool :=
+  sdefs.any fun
+    | .expr [.atom "declare-datatypes", .expr [.expr [.atom s', _]],
+        .expr [.expr [.atom "par", .expr [.atom t],
+          .expr [.expr [.atom _, .expr [.atom _, .expr [.atom _, .atom t']]]]]]] => s' == s && t' == t
+    | _ => false
+
+/-- The sort with an equality that is a datatype of the encoder's bags (`bagSortIn`). -/
+def bagEqSort (sdefs : List Sexp) : Option String :=
+  sdefs.findSome? fun
+    | .expr [.atom "datatype-equality", .atom s, _] => if bagSortIn sdefs s then some s else none
+    | _ => none
+
 /-- The definitions of the encoder of bags that the definitions `sdefs` of the sources leave out,
 since the script doesn't use them, with their symbols: the function of the invariant of the
 datatype of the trees, and the datatype of the bags with its equality. They are of the first
@@ -5346,10 +5362,7 @@ def missingBagDefinitions (sdefs : List Sexp) : List Sexp × List Sexp :=
           (or (not ((as (_ is Elem) (Tree T)) b!inv)) (>= ((as value (Tree T)) b!inv) 0)))))
         (datatype-invariant Tree inv!bag)",
         sexpsOf [] "(inv!bag function \"inv!bag\" \"T\")")
-    let bag := if sdefs.any fun
-        | .expr (.atom "datatype-equality" :: _) => true
-        | _ => false
-      then ([], [])
+    let bag := if (bagEqSort sdefs).isSome then ([], [])
       else (sexpsOf names "
         (declare-datatypes ((Bag!bag 1)) ((par (T) ((Of!bag (tree!bag (Tree T)))))))
         (define-fun-rec (par (T) (sameOn!bag
@@ -5470,10 +5483,8 @@ def encodedInput (certificate : Sexp) : Sexp :=
       | some t0 => missing.map (rename t0)
       | none => missing)
     let ssyms := ssyms ++ symbols
-    -- the datatype of the bags is the one with an equality
-    let b := (sdefs.findSome? fun
-      | .expr [.atom "datatype-equality", .atom s, _] => some s
-      | _ => none).getD "Bag"
+    -- the datatype of the bags is the one with an equality of the encoder's bags
+    let b := (bagEqSort sdefs).getD "Bag"
     .expr (sections.map fun
       | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.map fun
         | .expr (.atom "definitions" :: _) => .expr (.atom "definitions" :: sdefs)
@@ -5614,7 +5625,13 @@ def readInputKinds (certificate : Sexp) :
     | _ => false).length
   let definitions0 := definitions
   let definitions := (definitions.map (unintApps us 1000)).flatMap Inox.Input.splitDatatypes
+  -- the bags of one element, which Inox prints without the sort of the element, with the sort that the
+  -- encoding gives (`Inox.Input.annotate`), as the coverage of the bags reads them
+  let tinA := (Table.of symbols).oneInstance certificate
+  let toutA := (Table.of (sectionOf certificate "source-symbols")).oneInstance certificate
+  let annotate := Inox.Input.annotate (Inox.Input.namesOf toutA (Inox.Input.encoderSymbols certificate)) tinA toutA
   let constraints := input.filterMap fun
+    | .expr [.atom "constraint", i, .expr [.atom "encoded", e]] => some (unintApps us 1000 (annotate i e))
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
     | _ => none
   -- the encodings of the constraints, with the constraints
@@ -6033,7 +6050,10 @@ def readInputKinds (certificate : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
-  pure ({ R with propAsm := R.hasE true false, keepStuck := R.hasE false true || !R.contracts.isEmpty }, sigsAt, readSimps certificate us c encs)
+  pure ({ R with
+    propAsm := R.hasE true false
+    keepStuck := R.hasE false true || !R.contracts.isEmpty ||
+      R.sorts.any fun | .Sort _ _ _ e => e.isSome }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they
