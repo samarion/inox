@@ -85,7 +85,7 @@ theorem constSelects_hold [FunTyping] {G : Graph} {O : Oracle} {P : Program} {R 
   obtain ⟨htb, rfl⟩ := hc
   refine orAll_true hty hw htb ((hvals _ _ _ hN).imp_right fun ⟨x, hvt, hvs⟩ => ?_)
   obtain ⟨⟨K0, V0⟩, hKV⟩ := Option.isSome_iff_exists.mp hsc
-  obtain ⟨K, V, hfc⟩ := constOk_graph (hcs _ _ _ hKV) x [] []
+  obtain ⟨K, V, -, hfc⟩ := constOk_graph (hcs _ _ _ hKV) (A0 := none) (fun _ h => by cases h) x [] []
   have happ := hcalls.1 s hsm hsp [] [x] _ (hB ▸ .cons hvt .nil) (hfc 2 (by decide))
   have hz : __smtx_model_eval M (.Apply (.UConst (nm s.name) (s.toDef (dataOf r)).ty) a) =
       trV (dataOf r) (.MapV K V [] x) := by

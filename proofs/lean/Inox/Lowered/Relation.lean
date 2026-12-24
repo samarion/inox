@@ -1507,7 +1507,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match collKind S Γ k (.FiniteMap [] d K V) with
       | some (.mmap A B kk w) => S.consts g && Sub (.mmap A B kk w) k &&
-        storedAtB S.tenv A K && storedAtB S.tenv B V && lowersCheck S n Γ d d' w
+        storedAtB S.tenv A K && storedAtB S.tenv B V && (S.constKey g).any (S.keyTyB A) &&
+          lowersCheck S n Γ d d' w
       | _ => false
     | .FiniteMap (p :: ps) d K V, .MapUpdated m' x' y' =>
       match (p :: ps).reverse with
@@ -2575,7 +2576,8 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   argument (`ConstOk`), which Logos reads where it doesn't read constant arrays. -/
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {A B : Option Ty} {kk w : LK}
       {g : Id} {tps : List Ty} (hg : S.consts g = true) (hK : storedAtB Θ A K = true)
-      (hV : storedAtB Θ B V = true) (hd : LowersAt S Θ Γ d d' w) :
+      (hV : storedAtB Θ B V = true) (hk : (S.constKey g).any (S.keyTyB A) = true)
+      (hd : LowersAt S Θ Γ d d' w) :
       LowersAt S Θ Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.mmap A B kk w)
   /-- A non-empty finite map, updating a finite map prefix with each key-value pair
   left-to-right (matching `eval_map_entries`). -/
@@ -2849,6 +2851,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) := by intros; simp_all
   /-- the sorts of `P` have no equalities of their own, as those of Logos don't -/
   noEq : ∀ c, sort_equality P c = none
+  /-- the lowered program counts the datatypes that wrap the integers of type parameters as
+  infinite, as the keys of the maps that it lowers maps over type parameters to -/
+  wrapInf : ∀ s', S.wrapSort s' = true → keysInf P (.ADTType s' []) = true
   /-- the fields of the datatypes of `eqSorts` are of kinds whose equality the lowering keeps -/
   elFields : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
     elKs S.eqSorts ks = true := by intros; simp_all

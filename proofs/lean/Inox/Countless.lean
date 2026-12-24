@@ -124,4 +124,48 @@ theorem keysInf_of_erase {P : Program} {t T : Ty} (h : erase t = T) (hc : countl
     keysInf P t = true := by
   cases P; simp [keysInf, h, count_upto_countless_of _ _ _ _ T hc]
 
+theorem unfold_count_nonneg : ∀ ss : List ADTSort, 0 ≤ unfold_count ss
+  | [] => by simp [unfold_count]
+  | .Sort _ _ none none :: ss => by have := unfold_count_nonneg ss; simp only [unfold_count]; omega
+  | .Sort _ _ (some _) _ :: ss => by simp only [unfold_count]; exact unfold_count_nonneg ss
+  | .Sort _ _ none (some _) :: ss => by simp only [unfold_count]; exact unfold_count_nonneg ss
+
+/-- The constructors of a datatype are not counted where one of them has a field of a `countless`
+type. -/
+theorem count_ctors_countless (ss : List ADTSort) (cs : List Constructor) {k : Int} (c : Int)
+    (s : Id) (targs : List Param) {c0 : Id} {fs : List Param} (hk : 0 < k)
+    (hf : countlessAny (erase_all (subst_types targs (param_types fs))) = true) :
+    ∀ xs : List Constructor, .Constructor c0 s fs ∈ xs → count_ctors ss cs k c s targs xs = none
+  | [], h => by cases h
+  | .Constructor c1 s1 fs1 :: xs, h => by
+    rw [count_ctors]
+    simp only [show ¬k ≤ 0 by omega, ↓reduceDIte]
+    rcases List.mem_cons.mp h with h | h
+    · obtain ⟨rfl, rfl, rfl⟩ : c0 = c1 ∧ s = s1 ∧ fs = fs1 := by simp_all
+      split
+      · simp only [↓reduceDIte, count_product_countless_of _ _ _ _ _ hf]
+      · rfl
+    · rw [count_ctors_countless ss cs c s targs hk hf xs h]
+
+/-- A datatype with a constructor of a field of a `countless` type at all type arguments, such as
+one that wraps the integers, is counted as infinite. -/
+theorem keysInf_ctor {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} {c s : Id}
+    {fs : List Param} {tps : List Ty} (hc : .Constructor c s fs ∈ cs)
+    (hf : ∀ targs, countlessAny (erase_all (subst_types targs (param_types fs))) = true) :
+    keysInf (.Program fns cs ss is fe ft) (.ADTType s tps) = true := by
+  simp only [keysInf, Option.isNone_iff_eq_none, erase]
+  rw [count_upto]
+  split
+  · exact count_ctors_countless ss cs 1 s _ (by have := unfold_count_nonneg ss; omega) (hf _) cs hc
+  · rfl
+
+/-- A datatype with a constructor that wraps the integers is counted as infinite. -/
+theorem keysInf_wrap {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} {c s f : Id}
+    {tps : List Ty} (hc : .Constructor c s [.Param f .IntegerType] ∈ cs) :
+    keysInf (.Program fns cs ss is fe ft) (.ADTType s tps) = true :=
+  keysInf_ctor hc fun _ => by simp [param_types, subst_types, subst_type, erase_all, erase,
+    countlessAny, countless]
+
 end Inox.Semantics

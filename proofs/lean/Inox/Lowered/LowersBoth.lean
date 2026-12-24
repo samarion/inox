@@ -32,7 +32,7 @@ theorem vk_mmap_none {K : CMap} {A B : Option Ty} {k w : LK} {v v' : Value}
     (h : VK K C (.mmap A B k w) v v' CT) : VK K C (.mmap none none k w) v v' CT := by
   obtain ⟨u, r, h⟩ := vk_rep.mp h
   refine vk_rep.mpr ⟨u, r, ?_⟩
-  cases u <;> cases v' <;> exact h
+  cases u <;> cases v' <;> first | exact h | exact ⟨K.keyTag_none _, h.2⟩
 
 /-- A proposition is only of the kind of any value where it has a lowering. -/
 theorem vk_prop_any {T : Id → List Ty → Option (Id × List LK)} {K : CMap} {k : LK}
@@ -856,7 +856,8 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
   ans _ _ _ _ _ _ _ h := by cases h
-  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcl hcoll
+  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq
+    (LSig.keysInfIn_cmap hC.wrapInf) hr hcl hcoll
   good _ _ _ _ _ := hcd _
   pre _ _ _ _ := hcd _
   call h := absurd h (by rw [hsep]; simp)
@@ -3166,7 +3167,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · cases hv
     · cases hv
     · cases hv
-  | @constMap Θ _ d d' K V A0 B0 kk w g tps hg hK hV _ ihd =>
+  | @constMap Θ _ d d' K V A0 B0 kk w g tps hg hK hV hkt _ ihd =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihd := ihd.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -3175,10 +3176,17 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · next dv hd =>
       cases hv
       obtain ⟨hkd, dv', rd, Ne1, Ue1, e1⟩ := ihd Bf env env' hΓ hTy fuel hfn dv hd
-      obtain ⟨A', B', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
+      obtain ⟨A', B', hA', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
+      have ht : S.cmap.KeyTag A0 A' := by
+        have hkt : (S.constKey g).any (S.keyTyB A0) = true := hkt
+        cases hck : S.constKey g with
+        | none => simp [hck] at hkt
+        | some K' =>
+          rw [hck, Option.any_some] at hkt
+          rw [hA' K' hck]; exact LSig.keyTag_of_keyTyB hkt
       refine ⟨.mmap (fun a b h => by simp at h) (fun a b h => by simp at h) hkd
           (storedAt_resolve hO hTy hK) (storedAt_resolve hO hTy hV) rfl hSrc.keeps.coll.nil,
-        .MapV A' B' [] dv', vk_nil_map rd, max (max Bf Ne1) 2,
+        .MapV A' B' [] dv', vk_nil_map ht rd, max (max Bf Ne1) 2,
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, feval_listA, e1 f (by omega)]
       exact hc f (by omega)

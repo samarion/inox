@@ -1039,7 +1039,7 @@ argument. -/
 theorem constOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C : Codes}
     {P : Program} (hc : ∀ c ∈ L.cs, constCheck R r L c = true) {g : Id}
     (h : L.cs.any (·.1 == g) = true) :
-    Inox.Lowered.ConstOk (appGraph cd O R L C D) O P g := by
+    Inox.Lowered.ConstOk (appGraph cd O R L C D) O P g ((L.cs.find? (·.1 == g)).map (·.2.1)) := by
   obtain ⟨c0, hc0⟩ : ∃ c0, L.cs.find? (·.1 == g) = some c0 := by
     rcases h' : L.cs.find? (·.1 == g) with _ | c0
     · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
@@ -1049,7 +1049,8 @@ theorem constOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C 
   obtain ⟨-, -, hT, hυc, hmc, -, -⟩ := constCheck_spec (g := c0.1) (K := c0.2.1)
     (V := c0.2.2) (hc _ (List.mem_of_find?_eq_some hc0))
   rw [he0] at hT hυc hmc
-  exact Inox.Lowered.constOk_graph (const_graph hc0 hT hυc hmc)
+  exact Inox.Lowered.constOk_graph (const_graph hc0 hT hυc hmc) fun K' h' => by
+    rw [hc0] at h'; exact Option.some.inj h'
 
 /-- What `tysCheck` checks of a typing symbol `g`: the free functions of the query named `g`
 are of one parameter to the Booleans, no other table of the graph answers `g`, and `g` is no

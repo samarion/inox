@@ -39,6 +39,7 @@ theorem ctors_invB (hC : Ctors Ps P S) : Ctors Ps P S.invB where
   inv := hC.inv
   invFn _ _ h := by simp [LSig.invB] at h
   noEq := hC.noEq
+  wrapInf := hC.wrapInf
   elFields _ _ _ _ _ h := by simp [LSig.invB] at h
   eqCl _ h := by simp [LSig.invB] at h
   clFields _ _ _ _ _ h := by simp [LSig.invB] at h
@@ -91,7 +92,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
     rw [this] at h'; cases h'
   keeps := keepsEq_reps (K := S.cmap) hO hC.ctorInj ⟨hC.kindsFn, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩
     ⟨hC.kindsFn, fun _ h => by simp [LSig.invB] at h, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩ hC.noEq
-    (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs) hcoll
+    (LSig.keysInfIn_cmap hC.wrapInf) (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs) hcoll
   good {A fuel env c tps vs w s ks} hab _ hw _ _ := by
     intro c2 tps2 vs2 s2 ks2 he hqc _
     cases fconstruct_ok hw

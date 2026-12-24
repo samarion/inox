@@ -505,10 +505,10 @@ namespace Own
 /-- Values of a kind of `clK` and what they are lowered to. -/
 theorem cl_elRel (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
-    (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : clK E F k = true) :
+    (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK} (hk : clK E F k = true) :
     ElRel O Ps P fun x x' => VH K.kinds Cd K C k x x' CT where
   eq hx hy h := cl_eq hO hK hE hF hs hk hx hy h
-  low hx hy := (eqC2_cl hO hK hF hne hk hx.2 hy.2).1
+  low hx hy := (eqC2_cl hO hK hF hne hP hk hx.2 hy.2).1
   right hx hy h := cl_right hK hE hF hk hx hy h
   clo hx := foV_noClo (cl_foV hF hk hx.2)
 

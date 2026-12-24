@@ -213,7 +213,7 @@ theorem wraps_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {D : Lis
     | some s0 =>
       simp only [hτ, hτs, Option.some.injEq, Prod.mk.injEq] at hw
       obtain ⟨rfl, rfl⟩ := hw
-      have hwc := List.all_eq_true.mp hwl (a, _) (Inox.Lowered.mem_of_lookup hτ)
+      have hwc := List.all_eq_true.mp hwl.ctors (a, _) (Inox.Lowered.mem_of_lookup hτ)
       simp only [hτs] at hwc
       exact wrap_wf hO hPD hwc E v
 

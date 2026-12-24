@@ -139,7 +139,7 @@ def lamLowB (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : List Dat
     (vs : List Id) (ps : List Param) (b : Expr) (as : List (Id × Id)) (xs : List (Id × Ty)) : Bool :=
   match L.appTy R h, (L.sig R).apps h with
   | some (.FunctionType _ U), some (ks, k) =>
-    argKindsB (foDatas D) ks (xs.map Prod.snd) &&
+    argKindsB (foDatas D) ks (xs.map Prod.snd) && keysOkBs (keysCDatas D) ks (xs.map Prod.snd) &&
     (foDatas D).all (foData D (foDatas D)) && decide (xs.map Prod.fst).Nodup &&
     as.all (fun p => decide (p.2 ∉ xs.map Prod.fst)) &&
     (lamBodies cs xs (Inox.Bridge.bodyOf e)).any (fun e' => (opBodies L e'
@@ -534,10 +534,11 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRe
   · cases hb
   next Ts U ks k hT hA =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-  obtain ⟨⟨⟨⟨⟨h1, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩ := hb
+  obtain ⟨⟨⟨⟨⟨⟨h1, hk⟩, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩ := hb
   obtain ⟨e', he', h4⟩ := List.any_eq_true.mp h4
   obtain ⟨b', hb', h4⟩ := List.any_eq_true.mp h4
-  refine ⟨Ts, U, ks, k, b', ?_, by rw [hpar]; rfl, hT, hA, h1, List.all_eq_true.mpr hp, h2, ?_, ?_, h5⟩
+  refine ⟨Ts, U, ks, k, b', ?_, by rw [hpar]; rfl, hT, hA, h1, hk, List.all_eq_true.mpr hp, h2, ?_, ?_,
+    h5⟩
   · obtain ⟨b1, hb1, h1, -⟩ := runTo_of_opBodies (P := R.program) hO hb'
     refine runTo_trans ?_ (runTo_weaken h1)
     rcases List.mem_cons.mp hb1 with rfl | hb1

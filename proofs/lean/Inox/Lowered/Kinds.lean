@@ -1206,6 +1206,9 @@ structure LSig where
   lamInst : Expr → Bool := fun _ => true
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
+  /-- the datatypes of the lowered program that wrap the integers of type parameters, which the
+  lowered program counts as infinite (`LSig.keysInfIn_cmap`), as the keys of maps -/
+  wrapSort : Id → Bool := fun _ => false
   /-- the types of the type parameters in scope: those of the instance of the function whose
   body is lowered -/
   tenv : List (Id × Ty) := []
@@ -1267,6 +1270,9 @@ structure LSig where
   /-- the functions of the lowered program that constant maps are lowered to calls of, which
   evaluate to the constant map of their argument (`ConstOk`) -/
   consts : Id → Bool := fun _ => false
+  /-- the type of the keys of the constant maps that the functions of `consts` evaluate to, where
+  it is known -/
+  constKey : Id → Option Ty := fun _ => none
   /-- the functions of the lowered program that operations on floating-point numbers are lowered
   to calls of, which evaluate to the operation on the floating-point numbers of the bits of
   their arguments (`FpOk`) -/
@@ -1986,6 +1992,15 @@ theorem CMap.keyTag_none (K : CMap) (A' : Ty) : K.KeyTag none A' := fun _ h => b
 theorem CMap.keyTag_countless (K : CMap) (A : Option Ty) {A' : Ty} (h : countless (erase A') = true) :
     K.KeyTag A A' := fun T _ => K.countless_keyTy T A' h
 
+/-- A lowered map whose keys are of the type of the keys of the input map is of its kind of keys
+wherever the input map is: its keys are `countless` where the stored ones are. -/
+theorem CMap.keyTag_stored (K : CMap) {A : Option Ty} {A' : Ty} (h : StoredAt A A') :
+    K.KeyTag A A' := fun T hT => by
+  have := h T hT; subst this
+  cases hc : countless (erase A')
+  · exact K.fin_keyTy _ _ hc
+  · exact K.countless_keyTy _ _ hc
+
 /-- The kind of keys of a known stored type is in that of the same or of an unknown one. -/
 theorem CMap.keyTag_sub {K : CMap} {A A' : Option Ty} {X : Ty}
     (hs : optTyEq A A' = true ∨ A' = none) (h : K.KeyTag A X) : K.KeyTag A' X := by
@@ -2013,10 +2028,10 @@ theorem CMap.keyTag_keysInf {K : CMap} {P : Program} {A : Option Ty} {A' : Ty} (
   exact hP T A' (h T hT) hc
 
 /-- The lowered keys of maps of the lowering `S`: of a `countless` type where the stored keys are of a
-`countless` type, or of a datatype that wraps the integers of a type parameter (`LSig.wraps`). -/
+`countless` type, or of a datatype that wraps the integers of a type parameter (`LSig.wrapSort`). -/
 def LSig.KeyTy (S : LSig) (T A' : Ty) : Prop :=
   countless T = true →
-    countless (erase A') = true ∨ ∃ a c s', S.wraps a = some (c, s') ∧ erase A' = .ADTType s' []
+    countless (erase A') = true ∨ ∃ s', erase A' = .ADTType s' [] ∧ S.wrapSort s' = true
 
 /-- The constructors of `S`. -/
 abbrev LSig.cmap (S : LSig) : CMap :=
@@ -2027,11 +2042,36 @@ abbrev LSig.cmap (S : LSig) : CMap :=
 /-- The lowered program counts the lowered keys of the lowering `S` as infinite where it counts the
 datatypes that wrap the integers of type parameters as infinite. -/
 theorem LSig.keysInfIn_cmap {S : LSig} {P : Program}
-    (h : ∀ a c s', S.wraps a = some (c, s') → keysInf P (.ADTType s' []) = true) :
+    (h : ∀ s', S.wrapSort s' = true → keysInf P (.ADTType s' []) = true) :
     S.cmap.KeysInfIn P := fun _ _ hk hc => by
-  rcases hk hc with h' | ⟨a, c, s', hw, he⟩
+  rcases hk hc with h' | ⟨s', he, hw⟩
   · exact keysInf_of_erase rfl h'
-  · rw [keysInf_erase (t' := .ADTType s' []) (by rw [he]; rfl)]; exact h a c s' hw
+  · rw [keysInf_erase (t' := .ADTType s' []) (by rw [he]; rfl)]; exact h s' hw
+
+/-- The check of `LSig.KeyTy` at a stored type `A` of keys, where it is known: the stored keys are
+of no `countless` type, or the lowered ones are of a `countless` type or of a datatype of
+`wrapSort`. -/
+def LSig.keyTyB (S : LSig) (A : Option Ty) (A' : Ty) : Bool :=
+  A.all (fun T => !countless T) || countless (erase A') ||
+    (match erase A' with
+     | .ADTType s' [] => S.wrapSort s'
+     | _ => false)
+
+theorem LSig.keyTag_of_keyTyB {S : LSig} {A : Option Ty} {A' : Ty} (h : S.keyTyB A A' = true) :
+    S.cmap.KeyTag A A' := fun T hT hc => by
+  subst hT
+  simp only [LSig.keyTyB, Option.all_some, Bool.or_eq_true, Bool.not_eq_eq_eq_not,
+    Bool.not_true] at h
+  rcases h with (h | h) | h
+  · rw [hc] at h; cases h
+  · exact .inl h
+  · right
+    revert h
+    cases he : erase A' with
+    | ADTType s' tps => cases tps with
+      | nil => exact fun h => ⟨s', rfl, h⟩
+      | cons _ _ => simp
+    | _ => simp
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of

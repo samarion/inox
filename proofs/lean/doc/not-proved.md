@@ -294,3 +294,25 @@ and maps with a part of such a type, which `count_upto` doesn't count. So these 
 maps over infinite datatypes such as lists, whose keys `keysInf` counts as infinite. Lifting this
 needs `keysInf` of the program in place of `countless`, which needs the constructors where `foTy`
 is checked.
+
+### The maps of the Lowered layer
+
+The Lowered layer relates a map of the input to a lowered map (`VK` at `.mmap`) only where the lowered
+map has the key type that the lowering gives the stored key type (`CMap.KeyTag`, `LSig.KeyTy`,
+`Inox/Lowered/Kinds.lean`): a `countless` type where the stored type is `countless`, or a datatype
+that wraps the integers of a type parameter (`LSig.wrapSort`). Comparisons of lowered maps then
+need the lowered program to count these keys as infinite (`CMap.KeysInfIn`), which `Ctors.wrapInf`
+gives from a check: each datatype that wraps the integers of a type parameter has its wrapping
+constructor in the lowered program (`wrapKeysCheck`, part of `wrapLinkCheck`, `Inox/Joined/Up.lean`;
+`keysInf_wrap`, `Inox/Countless.lean`). Refused, by checks and not assumptions:
+
+- a constant map lowered to a call of a function whose maps have keys of a type that is neither
+  `countless` nor a wrapping datatype, where the stored key type is `countless` (`LSig.constKey`,
+  `LSig.keyTyB`, in `lowersCheck` and `lower` at `FiniteMap []`);
+- relating maps of two kinds of different known stored key types (`relK`,
+  `Inox/TypedTerms/PredKinds.lean`);
+- the arguments of the lambdas of the query (`lamLowB`, `Inox/Certify/Lambdas.lean`; `keysOkBs`,
+  `Inox/Joined/ArgKeys.lean`) whose type holds a map of a finite key type at a map kind of a
+  `countless` stored key type, or anywhere inside a datatype, a constructor or a value of any kind,
+  fields of datatypes included (`keysCT`, `keysCDatas`): the normal form of an argument (`nrm`) keeps
+  no types of keys, and these kinds don't tell which they are.
