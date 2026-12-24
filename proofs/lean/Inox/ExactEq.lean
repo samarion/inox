@@ -282,8 +282,10 @@ theorem hasE_of_typed : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat
     dsimp only at h
     split at h
     · simp only [Bool.and_eq_true] at h
+      rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
       rw [resolveT]
-      exact .set fun x hx => sub x (size_set hx) env u (exE_all hT hO h.2.1 x hx)
+      obtain ⟨hb, ha, k, hk⟩ := h
+      exact .set hb XX fun x hx => sub x (size_set hx) env u (exE_all hT hO ha x hx)
     · cases h
   | BagType u =>
     dsimp only at h
