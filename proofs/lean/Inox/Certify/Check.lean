@@ -105,7 +105,7 @@ def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_St
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
 function values with, and with the symbols of the variables of the input (`loweredVars`), of the
 codes of its uninterpreted functions (`loweredCodes`) and of the lambdas that only the bodies of its lambdas
-mention (`Inox.Joined.innerTemplateLams`). -/
+mention (`Inox.Joined.innerTemplateLams`), and with the functions of the constant maps. -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -116,13 +116,15 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
     ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
     codes := loweredCodes certificate checked,
-    inner := (Inox.Joined.innerTemplateLams certificate).map (·.1) }
+    inner := (Inox.Joined.innerTemplateLams certificate).map (·.1),
+    consts := constFunNames checked }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
-symbols of the variables of the input, of the codes of its uninterpreted functions and of the lambdas in
-the bodies of its lambdas, and which functions say where the applications of codes fail (`failPairs`). -/
+symbols of the variables of the input, of the codes of its uninterpreted functions, of the constant maps and
+of the lambdas in the bodies of its lambdas, and which functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
-  { named := fns.named, codeFails := failPairs fns, codes := fns.codes, inner := fns.inner }
+  { named := fns.named, codeFails := failPairs fns, codes := fns.codes, inner := fns.inner,
+    consts := fns.consts }
 
 /-- The hints of the readings of the script: the plain ones (`codeHints`), and, where the
 certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where

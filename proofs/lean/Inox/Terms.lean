@@ -1224,6 +1224,9 @@ structure FnHints where
   the certificate doesn't have the bodies of, as nothing applies them: variables of the query too
   (`madeClauses`) -/
   inner : List String := []
+  /-- the functions of the script that give the constant maps, as Logos reads them (`constFunNames`):
+  functions of the query also where only the steps have such maps -/
+  consts : List String := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
