@@ -133,7 +133,7 @@ theorem types_bind (env : Env) (x : Id) (v : Value) :
     env_types (env_bind env x v) = env_types env := by cases env; rfl
 
 /-- The value of an expression is of its type, and is that of its term. -/
-theorem EnvAt.val (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem EnvAt.val [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {N : SmtModel} {Γ : List (Id × Ty)} {env : Env} (hw : model_wf N)
     (hC : ∀ m, CallsOk G O P D S m N) (hA : EnvAt D Γ N env) {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) {n : Int} {v : Value} (hv : feval G O P n env e = .Ok v) :
@@ -143,7 +143,7 @@ theorem EnvAt.val (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
 
 /-- Where an expression of a type of numbers, Booleans, bit vectors or strings has a value in both
 environments, it is the same one. -/
-theorem EnvAt.scal (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem EnvAt.scal [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {N : SmtModel} {Γ : List (Id × Ty)} {env env' : Env} (hw : model_wf N)
     (hC : ∀ m, CallsOk G O P D S m N) (h1 : EnvAt D Γ N env) (h2 : EnvAt D Γ N env') {e : Expr}
     {T : Ty} (h : HasTy D S Γ e T) (hT : scalTy T = true) {n : Int} {v : Value}
@@ -171,7 +171,7 @@ theorem evals_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} : ∀ 
     exact h
 
 /-- Expressions that have values in one environment have some in the other. -/
-theorem resp_vals (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem resp_vals [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {N : SmtModel} {Γ : List (Id × Ty)} {env env' : Env} (hw : model_wf N)
     (hC : ∀ m, CallsOk G O P D S m N) (h1 : EnvAt D Γ N env) (h2 : EnvAt D Γ N env') {n : Int} :
     ∀ {es : List Expr} {Ts : List Ty}, es.length = Ts.length →
@@ -204,7 +204,7 @@ theorem resp_vals (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Prog
     simp only
     rw [evals_mono hO (le_max_right m1 m2) hws']
 
-theorem resp_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem resp_and [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {N : SmtModel} {Γ : List (Id × Ty)} {env env' : Env} (hw : model_wf N)
     (hC : ∀ m, CallsOk G O P D S m N) (h1 : EnvAt D Γ N env) (h2 : EnvAt D Γ N env') {n : Int} :
     ∀ {es : List Expr}, (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
@@ -229,7 +229,7 @@ theorem resp_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgT
       simp only [feval_boolA, ev_mono hO (le_max_left m1 m2) hb', dite_true]
       exact andA_eval.andA_mono hO (le_max_right m1 m2) hu
 
-theorem resp_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem resp_or [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {N : SmtModel} {Γ : List (Id × Ty)} {env env' : Env} (hw : model_wf N)
     (hC : ∀ m, CallsOk G O P D S m N) (h1 : EnvAt D Γ N env) (h2 : EnvAt D Γ N env') {n : Int} :
     ∀ {es : List Expr}, (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
@@ -343,7 +343,7 @@ macro "resp_set " ha:ident hb:ident iha:ident ihb:ident hO:ident hty:ident hS:id
 set_option maxHeartbeats 1600000 in
 /-- An expression that `respB` accepts has a value in one environment where it has one in another whose
 values are the same SMT values. -/
-theorem resp_feval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem resp_feval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {n : Int} {Rs : List Id} (hR : ∀ s ∈ S, s.name ∈ Rs → RespAt G O P D n s)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     respB D S Rs e Γ = true → ∀ {N : SmtModel} {env env' : Env}, model_wf N →

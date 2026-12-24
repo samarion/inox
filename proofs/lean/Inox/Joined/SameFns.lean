@@ -32,28 +32,38 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Model Inox.Semantic
 open Inox.Joined (plainData plainDatas plainQField)
 
 /-- A function of the query with the body that it has in the program of the link: its signature, the
-checks of the refinements of its result (`wrapRefs`), and the body under them. -/
+checks of the refinements of its result (`wrapRefs`), and the body under them, and whether the graph
+may answer its calls (`Equation.answered`), with values that the body has. -/
 structure FnDef where
   sig : Sig
   refs : List (Id × Expr)
   body : Expr
+  answered : Bool := false
 
 /-- The function that the equation `e` defines. -/
-def eqDef (e : Equation) : FnDef := ⟨sigOf e, refsOf e, bodyOf e⟩
+def eqDef (e : Equation) : FnDef := ⟨sigOf e, refsOf e, bodyOf e, e.answered⟩
 
-/-- The program `P` gives the function `e` its body, which is of the type of its result. -/
-def DefOk (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
-  e.sig ∈ S ∧ HasBodyW G P e.sig e.refs e.body ∧ HasTy D S e.sig.params e.body e.sig.ret ∧
+/-- The program `P` gives the function `e` its body, which is of the type of its result, or the graph
+answers its calls with values that the body has (`BodyOk`). -/
+def DefOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
+  e.sig ∈ S ∧ BodyOk G O P D e.answered e.sig e.refs e.body ∧ HasTy D S e.sig.params e.body e.sig.ret ∧
     e.sig.prop = false
 
-theorem defOk_eqDef {G : Graph} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
-    (h : EqBody G P D S e) : DefOk G P D S (eqDef e) :=
+theorem defOk_eqDef {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
+    (h : EqBody G O P D S e) : DefOk G O P D S (eqDef e) :=
   ⟨h.1, h.2.1, h.2.2.1, h.prop⟩
 
-/-- Whether the body of the function `e` and the checks of the refinements of its result have values at
-all values of the same SMT values, where the functions `Rs` do. -/
+/-- The calls of a function that the graph may not answer are unfolded. -/
+theorem DefOk.hasBodyW {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig} {e : FnDef}
+    (h : DefOk G O P D S e) (ha : e.answered = false) : HasBodyW G P e.sig e.refs e.body := by
+  have hb := h.2.1
+  rw [ha] at hb
+  exact hb.hasBodyW
+
+/-- Whether the calls of the function `e` are unfolded, and its body and the checks of the refinements of
+its result have values at all values of the same SMT values, where the functions `Rs` do. -/
 def respDef (D : List Data) (S : List Sig) (Rs : List Id) (e : FnDef) : Bool :=
-  respB D S Rs e.body e.sig.params && e.refs.all fun (y, p) =>
+  !e.answered && respB D S Rs e.body e.sig.params && e.refs.all fun (y, p) =>
     !propForm p && S.all (fun s => y != s.name) &&
       decide (infer D S (resultFirst e.sig y) p = some .bool) &&
       respB D S Rs p (resultFirst e.sig y)
@@ -127,10 +137,10 @@ theorem envAt_params (hS : SigOk D S) {M : SmtModel} (hw : model_wf M)
   exact ⟨_, hw', fun n => hc' n (hC n), key h1 hb rfl, key h2 hb' he.symm⟩
 
 /-- Functions that `respKeep` accepts with each other have values at all values of the same SMT values. -/
-theorem respOk_of_keep (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+theorem respOk_of_keep [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {Rs0 : List Id} (h0 : RespOk G O P D S Rs0) {ds : List FnDef}
-    (hds : ∀ e ∈ ds, DefOk G P D S e) {Rs : List Id}
+    (hds : ∀ e ∈ ds, DefOk G O P D S e) {Rs : List Id}
     (hK : ∀ f ∈ Rs, respKeep D S Rs0 ds Rs f = true) : RespOk G O P D S Rs := by
   have key : ∀ (k : Nat) (n : Int), n.toNat = k → ∀ s ∈ S, s.name ∈ Rs → RespAt G O P D n s := by
     intro k
@@ -142,7 +152,10 @@ theorem respOk_of_keep (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : 
     obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
     rw [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨hname, hd⟩ := h
-    obtain ⟨hes, hbody, hbty, hprop⟩ := hds e he
+    simp only [respDef, Bool.and_eq_true, Bool.not_eq_true'] at hd
+    obtain ⟨⟨hna, hd1⟩, hd2⟩ := hd
+    have hbody := (hds e he).hasBodyW hna
+    obtain ⟨hes, -, hbty, hprop⟩ := hds e he
     obtain rfl := sig_eq_of_name hS.nodup hs hes hname.symm
     rcases sres_cases hP hs hr with ⟨-, -, hcall⟩ | ⟨ha, f, xs, rfl, hap⟩
     swap
@@ -163,17 +176,16 @@ theorem respOk_of_keep (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : 
     simp only at hcall
     obtain ⟨N, hwN, hCN, e1, e2⟩ := envAt_params (G := G) (O := O) (P := P) hS hw hC (hS.fresh _ hes)
       a b c hbs hbs'
-    simp only [respDef, Bool.and_eq_true] at hd
     have hb := feval_wrapRefs_ok _ hcall
     have hR := ih (n - 1).toNat (by omega) (n - 1) rfl
-    obtain ⟨m, v', hv'⟩ := resp_feval hO hty hS hP hR hbty hd.1 hwN hCN e1 e2 hb
+    obtain ⟨m, v', hv'⟩ := resp_feval hO hty hS hP hR hbty hd1 hwN hCN e1 e2 hb
     obtain ⟨t1, t2⟩ := e1.val hO hty hS hP hwN hCN hbty hb
     obtain ⟨u1, u2⟩ := e2.val hO hty hS hP hwN hCN hbty hv'
     have hrefs : ∀ q ∈ e.refs, propForm q.2 = false ∧
         ∃ m, feval G O P m (env_bind (.Env (bind_types [] [] []) bs') q.1 v') q.2 =
           .Ok (.BoolV true) := by
       rintro ⟨y, p⟩ hq
-      have hq' := List.all_eq_true.mp hd.2 _ hq
+      have hq' := List.all_eq_true.mp hd2 _ hq
       simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.all_eq_true,
         bne_iff_ne] at hq'
       obtain ⟨⟨⟨hpf, hy⟩, hinf⟩, hrp⟩ := hq'
@@ -199,10 +211,10 @@ theorem respOk_of_keep (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : 
 
 /-- The functions of `respFns` have values at all values of the same SMT values, where those of `Rs0`
 do. -/
-theorem respFns_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+theorem respFns_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {Rs0 : List Id} (h0 : RespOk G O P D S Rs0) {ds : List FnDef}
-    (hds : ∀ e ∈ ds, DefOk G P D S e) : RespOk G O P D S (respFns D S Rs0 ds) := by
+    (hds : ∀ e ∈ ds, DefOk G O P D S e) : RespOk G O P D S (respFns D S Rs0 ds) := by
   have hi : ∀ (n : Nat) (Rs : List Id), RespOk G O P D S (respIter D S Rs0 ds n Rs) := by
     intro n
     induction n with

@@ -550,9 +550,9 @@ theorem defClauses_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping)
 
 omit [FunTyping] in
 /-- The functions of `callDefs` have their bodies in the program of the link. -/
-theorem defOk_callDefs {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataOf r) (sigsR r))
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) (hB : FreeOk G P (freeFns R r L)) :
-    ∀ e ∈ callDefs r (freeFns R r L), DefOk G P (dataOf r) (sigsR r) e := by
+theorem defOk_callDefs {O : Oracle} {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataOf r) (sigsR r))
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) (hB : FreeOk G P (freeFns R r L)) :
+    ∀ e ∈ callDefs r (freeFns R r L), DefOk G O P (dataOf r) (sigsR r) e := by
   intro e he
   rcases List.mem_append.mp he with he | he
   · obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
@@ -569,7 +569,7 @@ theorem defOk_callDefs {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataO
   next hb =>
   cases he
   have hs := (List.of_mem_zip (List.mem_filter.mp hm).1).1
-  refine ⟨List.mem_append_right _ hs, ?_, tyBeq_eq _ _ hb ▸ infer_sound hS.data hF _ _ _ _ hk,
+  refine ⟨List.mem_append_right _ hs, .inl ?_, tyBeq_eq _ _ hb ▸ infer_sound hS.data hF _ _ _ _ hk,
     freeSigs_prop r s hs⟩
   have h := hB _ hm
   simp only [HasBody, HasBodyW, wrapRefs] at h ⊢
@@ -622,9 +622,9 @@ theorem graphNames_ok (hD : DataOk (dataOf r)) (hS : SigOk (dataOf r) (sigsR r))
 
 /-- The functions of `callResp` have values at all values of the same SMT values, where they have one at
 some. -/
-theorem callResp_ok (hO : O.Sound) (hty : LogosTyping) (hD : DataOk (dataOf r)) (hF : FoData (dataOf r))
+theorem callResp_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : DataOk (dataOf r)) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) (hFr : FreeOk G P (freeFns R r L))
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) (hFr : FreeOk G P (freeFns R r L))
     (hG : SymsAns G L)
     (hGs : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) :

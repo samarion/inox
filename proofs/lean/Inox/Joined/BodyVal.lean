@@ -874,17 +874,17 @@ theorem called_of_defCondsOf [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : 
   rw [fcall_bodyW hbody (by omega), hbs]
   exact ev_mono hO (by omega) hm
 
-/-- `called_of_defCondsOf` for the function of an equation. -/
-theorem called_of_defConds (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+/-- `called_of_defCondsOf` for the function of an equation that isn't marked `answered`. -/
+theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    {Rs : List Id} (hR : RespOk G O P D S Rs) {e : Equation} (he : EqBody G P D S e)
-    {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
+    {Rs : List Id} (hR : RespOk G O P D S Rs) {e : Equation} (he : EqBody G O P D S e)
+    (ha : e.answered = false) {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd))
     (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
     Hit M (defConds D S J Rs e us) ∨ Called G O P D S M
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) us) :=
-  called_of_defCondsOf hO hty hF hS hP hw hC hJ hR (defOk_eqDef he) (he.2.2.2.1 ▸ hpar) hvs hus
+  called_of_defCondsOf hO hty hF hS hP hw hC hJ hR (defOk_eqDef he) ha (he.2.2.2.1 ▸ hpar) hvs hus
 
 end Sound
 
