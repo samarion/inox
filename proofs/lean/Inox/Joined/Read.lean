@@ -4993,7 +4993,9 @@ def closedRefs : Nat → Ty → Bool
     | .SetType A | .BagType A => closedRefs n A
     | .MapType K V => closedRefs n K && closedRefs n V
     | .ADTType _ Ts => Ts.all (closedRefs n)
-    | .PiType _ _ | .SigmaType _ _ => false
+    -- a dependent tuple whose refinements mention their own variables only is a tuple of them
+    | .SigmaType ps U => ps.all (fun q => match q with | .Param _ A => closedRefs n A) && closedRefs n U
+    | .PiType _ _ => false
     | _ => true
 
 /-- The predicate of a refinement mentions the variables `xs` only: as `ownOnly`, with selections, and
@@ -5534,6 +5536,9 @@ def readInputKinds (certificate : Sexp) :
       -- the unit type, whose value is lowered to the empty tuple
       | .atom "UnitTuple" => some .UnitType
       | .atom _ => uninterpTy t s
+      -- a tuple with components of sorts that no definition declares
+      | .expr (.atom "Tuple" :: _) => Inox.Input.readSortTy c
+          ((sortAtoms 100 s).filter fun a => a.contains '!' && t.kind a == "") 100 s
       | _ => none
     let U ← orThrow (sortTy ret) why
     let T ← match named with
