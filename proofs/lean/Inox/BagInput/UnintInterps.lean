@@ -138,7 +138,7 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
   simp only [encTBs] at hr
   rw [encLamBody_of_none (hK := by simp [K_of, K0]), hbody] at hr
   refine ⟨hr, ?_⟩
-  · have := (admHooks_of hO hTW hok h hi hc hb hpf hef hdc hUD hIF (Ls := Ls) gt hgt).closure ts u qs b [] [] []
+  · have := (admHooksD_of hO hTW hok h hi hc hb hpf hef hdc hUD hIF (Ls := Ls) gt hgt).closure ts u qs b [] [] []
       _ _ [] [] hck (by simp [ctx_bound]) (by simp [captured_typed]) (by
         simp only [env_subst]
         rw [show append_params _ [] = _ from hbody]

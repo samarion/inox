@@ -84,7 +84,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     simp only [coverCheck, typedVars_interps, h, h']
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g { R0 with interps := is } Re Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
-    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
+    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, lamDropCheck, t]
   have hp : ∀ g Gi Ge Le Cp, lamsPolyCheck C g { R0 with interps := is } Re Gi Ge Le Cp =
       lamsPolyCheck C g R0 Re Gi Ge Le Cp := fun _ _ _ _ _ => by
     simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t]
@@ -170,7 +170,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     simp only [coverCheck, typedVars_interps, h, h', hb', unintsOk]
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g R0 { Re with interps := js } Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
-    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t]
+    simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, lamDropCheck, t]
   have hp : ∀ g Gi Ge Le Cp, lamsPolyCheck C g R0 { Re with interps := js } Gi Ge Le Cp =
       lamsPolyCheck C g R0 Re Gi Ge Le Cp := fun _ _ _ _ _ => by
     simp only [lamsPolyCheck, lamPolyCheck, lamCheckC, lamTypedCheck, t]

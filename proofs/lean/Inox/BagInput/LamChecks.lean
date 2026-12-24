@@ -68,16 +68,29 @@ def lamTypedCheck (N : Bags.Names) (Pi : Program) (Gi : List Inst) (Pe : Program
 /-- What `lamsCheck` and `lamTypedCheck` give of the encoded entry of a closure of an entry of the
 input with the type bindings `tys`: those of `QLe`, the encoded parameters, the variables that the encoded lambda
 reads among those of the entry, and the type of the encoded body, where the type bindings are declared. -/
-def QLt (O : Oracle) (N : Bags.Names) (Pi Pe : Program) (Le : List LambdaEntry) (ps : List Param) (b : Expr)
+def QLt (O : Oracle) (N : Bags.Names) (S : Sig) (Pi Pe : Program) (Le : List LambdaEntry) (ps : List Param) (b : Expr)
     (ctx : List Param) (tys : List TypeBinding) (ps' : List Param) (b' : Expr)
     (tys' : List TypeBinding) : Prop :=
   QLe N Le ps b ctx tys ps' b' tys' ∧ ps' = encParams N ps ∧
     (∀ x, occurs_free x (.Lambda ps' b') = true → x ∈ param_ids ctx) ∧
-    ∀ gt0 U, declared_params (program_sorts Pi) (env_subst O tys) = true → instances_ok Pi gt0 gt0 = true →
+    (∀ gt0 U, declared_params (program_sorts Pi) (env_subst O tys) = true → instances_ok Pi gt0 gt0 = true →
       type_of Pi gt0 (env_subst O tys) (lamBodyCtx (env_subst O tys) ps ctx) b = some U →
       ∃ ge, instances_ok Pe ge ge = true ∧
         type_of Pe ge (env_subst O tys') (lamBodyCtx (env_subst O tys') ps' (encParams N ctx)) b' =
-          some (encTy N U)
+          some (encTy N U)) ∧
+    ∀ gt0 U, instances_ok Pi gt0 gt0 = true →
+      type_of Pi gt0 (env_subst O tys) (lamBodyCtx (env_subst O tys) ps ctx) b = some U →
+      dropBodyOk N S U b' = true
+
+/-- Whether the encoded bodies of the entries of a certificate call the function that drops keys where
+the types of the closures of the entries are of `dropsAt`, at the types of the bodies of the entries
+under the instances `Gi`. -/
+def lamDropCheck (N : Bags.Names) (S : Sig) (Pi : Program) (Gi : List Inst) (C : List (LambdaEntry × LamCert)) :
+    Bool :=
+  C.all fun p => match p.1 with
+    | .LambdaEntry ps b ctx => match type_of Pi Gi p.2.sub (lamBodyCtx p.2.sub ps ctx) b with
+      | some U => dropBodyOk N S U p.2.body'
+      | none => true
 
 theorem lamEnc_mono {O : Oracle} {N : Bags.Names} {S : Sig} {T0 : Nat → Ty} {K : EncCfg} {P : Program}
     {gt : List Inst} {L : List LambdaEntry}
@@ -96,12 +109,12 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
     {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Inst}
     {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)} {Pe : Program} {Gi Ge : List Inst}
     (h : lamsCheck N S Te g K P gt Le C = true) (hGi : InstsHold P Gi) (hGe : InstsHold Pe Ge)
-    (ht : lamTypedCheck N P Gi Pe Ge C = true)
+    (ht : lamTypedCheck N P Gi Pe Ge C = true) (hdc : lamDropCheck N S0 P Gi C = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hTy : TysAt O N S0.quant (TeOf Te) T0 tys (encTBs N tys))
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ C ∧ c.sub = env_subst O tys) :
-    LamEnc O N S0 T0 K P gt L (QLt O N P Pe Le) ps b tys := by
+    LamEnc O N S0 T0 K P gt L (QLt O N S0 P Pe Le) ps b tys := by
   intro ctx ts u hm _ hpts hty
   obtain ⟨c, hcm, hcs⟩ := hin ctx hm
   simp only [lamTypedCheck, Bool.and_eq_true, List.all_eq_true] at ht
@@ -121,7 +134,7 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
   rw [hk] at henc
   refine ⟨TeOf Te, c.cl, c.u, fun x => c.ctx.lookup x, c.ps', c.body', encTBs N tys,
     (encodesCheck_sound henc).grow hS, hTy, lamArgs_of hO hS he hTy hpts hcmp, fun x kx hx _ => ?_, ⟨⟨rfl, hle⟩, hps',
-      fun x hx => Inox.Canon.mem_id_iff.1 (hfv x (Joined.fvE_sound _ hx)), ?_⟩⟩
+      fun x hx => Inox.Canon.mem_id_iff.1 (hfv x (Joined.fvE_sound _ hx)), ?_, ?_⟩⟩
   · have hm' := List.all_eq_true.1 hctx _ (lookup_mem_of_eq hx)
     rw [entryCtx_eq, ← hcs]
     split at hm'
@@ -137,6 +150,17 @@ theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig}
       refine ⟨ge, hge, type_of_mono hA ?_⟩
       rw [env_subst_encTBs hO, ← hcs]
       exact optTyIs_eq htc
+    · cases htc
+  · intro gt0 U hok0 hU
+    rw [← hcs] at hU
+    have hd := List.all_eq_true.1 hdc _ hcm
+    simp only at hd
+    split at htc
+    · rename_i Uc hUc
+      rw [hUc] at hd
+      have e := type_of_unique (.of_ok hok0) hGi hU hUc
+      subst e
+      exact hd
     · cases htc
 
 /-- The variable of a parameter of a list is among its identifiers. -/
@@ -168,9 +192,9 @@ theorem qLt_qLD (hO : O.Sound)
     (hDe : ∀ t, declared_type ss t = true → declared_type ss' (encTy N t) = true) {Le : List LambdaEntry}
     {ps : List Param} {b : Expr} {ctx : List Param} {tys : List TypeBinding} {ps' : List Param}
     {b' : Expr} {tys' : List TypeBinding}
-    (h : QLt O N (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) Le ps b ctx tys ps' b' tys') :
+    {S : Sig} (h : QLt O N S (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) Le ps b ctx tys ps' b' tys') :
     QLD O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) Le ss N ps b ctx tys ps' b' tys' := by
-  obtain ⟨⟨rfl, hmem⟩, rfl, hfv, htyp⟩ := h
+  obtain ⟨⟨rfl, hmem⟩, rfl, hfv, htyp, -⟩ := h
   intro ts u vars vars' hpts ⟨gt0, hok0, hty0⟩ hcb hLd hds hQv hd
   obtain ⟨ge, hge, htb⟩ := htyp gt0 (erase u) hds hok0 hty0
   -- the captured values
@@ -250,6 +274,13 @@ theorem qLt_qLD (hO : O.Sound)
     rw [this, erase_enc, erase_erase]
     simp
 
+/-- `QLt` gives `QLS`: where the closure is of a type of `dropsAt`, the encoded body calls the function
+that drops keys. -/
+theorem qLt_qLS {S : Sig} {Pi Pe : Program} {Le : List LambdaEntry} {ps : List Param} {b : Expr}
+    {ctx : List Param} {tys : List TypeBinding} {ps' : List Param} {b' : Expr} {tys' : List TypeBinding}
+    (h : QLt O N S Pi Pe Le ps b ctx tys ps' b' tys') : QLS O Pi N S ps b ctx tys ps' b' tys' :=
+  fun gt0 _ U hok0 hU hd => dropBodyOk_sound (h.2.2.2.2 gt0 U hok0 hU) hd
+
 end
 
 /-! ## For a coverage -/
@@ -270,11 +301,12 @@ theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
     (hlc : lamsCheck C.names C.sig C.elems g (K_of C) R0.program gt Le Cc = true)
     (hGi : InstsHold R0.program Gi) (hGe : InstsHold Re.program Ge)
     (hlt : lamTypedCheck C.names R0.program Gi Re.program Ge Cc = true)
+    (hdc : lamDropCheck C.names C.sig.sig R0.program Gi Cc = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : TysRel C.names tys (encTBs C.names tys))
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt Ls
-      (QLD O R0.program Re.program Le R0.sorts C.names) ps b tys := by
+      (QLDS O R0.program Re.program Le R0.sorts C.names (sigOf C)) ps b tys := by
   have hF := progFit_of hb hpf hef
   have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)
   have hT : TysAt O C.names (sigOf C).quant (TeOf C.elems) (elemsAt C) tys (encTBs C.names tys) :=
@@ -282,8 +314,9 @@ theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  exact lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)
-    (lamsCheckT_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hGi hGe hlt hT hin)
+  exact lamEnc_mono (fun ctx _ _ _ _ hq => ⟨qLt_qLD hO hF.declEnc hq, qLt_qLS hq⟩)
+    (lamsCheckT_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hGi hGe hlt
+      hdc hT hin)
 
 end
 
