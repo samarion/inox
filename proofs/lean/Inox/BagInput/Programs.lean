@@ -3,6 +3,7 @@ module
 
 public import Inox.Input
 public import Inox.BagInput.Typed
+public import Inox.ExactEq
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -611,16 +612,19 @@ def mergeOnlyCheck (S : CSig) (R : InputRead) : Bool :=
 
 /-- The functions that drop the keys of multiplicity 0 are two, other than the uninterpreted functions of the
 signature and of merges, which the checker interprets too, and they are at types without type parameters and
-refinements. -/
-def dropCheck (S : CSig) : Bool :=
+refinements, at which the equality of the encoded program of `R` holds only between equal values (`exactTy`), so
+that the tidy encodings of their bags are typed where they relate to typed bags (`dropTyped_exact`). -/
+def dropCheck (S : CSig) (R : InputRead) : Bool :=
   match S.drop with
   | none => true
   | some (w, d) => w != d && (match S.merge with | some (_, g) => g != w && g != d | none => true) &&
-    S.unint.all (fun u => u.1 != w && u.1 != d) && S.dropTys.all (fun T => closedTy T && tyEq (erase T) T)
+    S.unint.all (fun u => u.1 != w && u.1 != d) && S.dropTys.all (fun T => closedTy T && tyEq (erase T) T) &&
+    S.dropTys.all (fun T => Inox.Encoded.exactTy (.Program [] R.ctors R.sorts [] .NoFunctionEquality .TotalFunctions)
+      (R.sorts.length + 1) T)
 
 /-- What the checker takes of the functions that the encoder adds to the encoded program: the encoder's function of
 merges (`mergeOnlyCheck`) and the functions that drop the keys of multiplicity 0 (`dropCheck`). -/
-def mergeCheck (S : CSig) (R : InputRead) : Bool := mergeOnlyCheck S R && dropCheck S
+def mergeCheck (S : CSig) (R : InputRead) : Bool := mergeOnlyCheck S R && dropCheck S R
 
 /-- The interpretations of the uninterpreted function of merges as the merge, at the type arguments of
 the merges of maps (`CSig.mergeAt`), with the parameters of the encoder's function of merges. -/
@@ -740,6 +744,22 @@ theorem dropInterpsOf_tps {N : Inox.Bags.Names} {S : CSig} {g : Id} {us : List T
       exact ⟨T, e.2.1⟩
   · cases h
 
+/-- Where `dropCheck` holds and the signature drops keys of multiplicity 0, the types of elements where it does are
+exact in the program of `R`. -/
+theorem exact_of_drop {S : CSig} {R : InputRead} (hc : dropCheck S R = true) (hd : S.sig.drop.isSome = true)
+    {T : Ty} (hT : S.sig.dropTys T = true) : Inox.Encoded.exactTy R.program (R.sorts.length + 1) T = true := by
+  unfold InputRead.program
+  refine Inox.Encoded.exactTy_of_same (fs := []) (is := []) (e := .NoFunctionEquality) (f := .TotalFunctions) _ _ ?_
+  change (S.drop.map Prod.snd).isSome = true at hd
+  obtain ⟨⟨w, d'⟩, hS⟩ := Option.isSome_iff_exists.1 (by simpa using hd)
+  unfold dropCheck at hc
+  rw [hS] at hc
+  simp only [Bool.and_eq_true, List.all_eq_true] at hc
+  change S.dropTys.any (tyEq T) = true at hT
+  obtain ⟨T', hm, he⟩ := List.any_eq_true.1 hT
+  cases tyEq_eq he
+  exact hc.2 _ hm
+
 /-- Where `mergeCheck` holds, a program that has the interpretations that the checker adds interprets the
 functions that drop the keys of multiplicity 0 as `dropInterps` does, at the types of `CSig.dropTys`, which have
 no type parameters and no refinements: as `Base.drop` asks. -/
@@ -748,13 +768,13 @@ theorem drop_of_added {N : Inox.Bags.Names} {S : CSig} {R : InputRead} (hc : mer
     ∀ d, S.sig.drop = some d → ∃ walk, ∀ T, S.sig.dropTys T = true →
       Inox.Bags.HasDrop N walk d T R.program ∧ closedTy T = true ∧ erase T = T := by
   intro d hd
-  have hc : dropCheck S = true := (Bool.and_eq_true _ _ ▸ hc).2
+  have hc : dropCheck S R = true := (Bool.and_eq_true _ _ ▸ hc).2
   change S.drop.map Prod.snd = some d at hd
   obtain ⟨⟨w, d'⟩, hS, rfl⟩ := Option.map_eq_some_iff.1 hd
   unfold dropCheck at hc
   rw [hS] at hc
   simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true] at hc
-  obtain ⟨⟨⟨hwd, hg⟩, -⟩, hT⟩ := hc
+  obtain ⟨⟨⟨⟨hwd, hg⟩, -⟩, hT⟩, -⟩ := hc
   refine ⟨w, fun T hT' => ?_⟩
   change S.dropTys.any (tyEq T) = true at hT'
   obtain ⟨T', hm, he⟩ := List.any_eq_true.1 hT'

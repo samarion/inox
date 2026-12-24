@@ -58,6 +58,9 @@ structure EncCfg where
   inner : Id → List Ty → List Kind := fun _ _ => []
   /-- The calls that the encoder takes, by function and type arguments as written. -/
   callOk : Id → List Ty → Bool := fun _ _ => true
+  /-- The calls of uninterpreted functions that the encoder takes, by function and type arguments as
+  written. -/
+  ucallOk : Id → List Ty → Bool := fun _ _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -249,10 +252,12 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
 end
 
 /-- The expressions that `enc_encodes` doesn't cover: the propositions, lambdas over parameters that
-the encoder doesn't take, and calls that it doesn't take (`EncCfg.callOk`). -/
+the encoder doesn't take, and calls of functions and of uninterpreted functions that it doesn't take
+(`EncCfg.callOk`, `EncCfg.ucallOk`). -/
 def gapE (K : EncCfg) : Expr → Bool
   | .Lambda ps _ => !(param_types ps).all K.paramOk
   | .FunctionInvocation g tps _ => !K.callOk g tps
+  | .UninterpretedCall f tps _ => !K.ucallOk f tps
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
@@ -1163,10 +1168,10 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
     (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)
-  /-- The calls of uninterpreted functions, as `call`. -/
-  ucall : ∀ f tps nm itps ts u, find_interp gt f (erase_all (subst_types sub tps)) =
+  /-- The calls of uninterpreted functions that the encoder takes, as `call`. -/
+  ucall : ∀ f tps nm itps ts u, K.ucallOk f tps = true → find_interp gt f (erase_all (subst_types sub tps)) =
       some (.Interp nm itps ts u) →
-    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total f is = true
+    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is (erase_all tps) ∧ S.total f is = true
   bagOp : ∀ t, K.elemOk t = true → Te (K.bag (erase t)) (K.elemTy t)
   bagLit : ∀ base, K.elemOk (erase (subst_type sub base)) = true →
     Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base
@@ -1174,6 +1179,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   cmp : ∀ ps, (param_types ps).all K.paramOk = true →
     S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
     ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
+  lam : ∀ ps, (param_types ps).all K.paramOk = true →
+    S.lamTys Te (param_types ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/

@@ -53,6 +53,43 @@ def exactTys (P : Program) : Nat → List Ty → Bool
 termination_by n ts => (n, sizeOf ts)
 end
 
+mutual
+/-- `exactTy` only reads the constructors and the sorts of the program. -/
+theorem exactTy_of_same {fs fs' : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is is' : List Interpretation} {e e' : FunctionEquality} {f f' : FunctionTypes} :
+    ∀ (n : Nat) (T : Ty), exactTy (.Program fs cs ss is e f) n T = true →
+      exactTy (.Program fs' cs ss is' e' f') n T = true
+  | _, .IntegerType, _ | _, .BooleanType, _ | _, .UnitType, _ | _, .CharType, _ | _, .RealType, _
+  | _, .StringType, _ | _, .BVType _ _, _ | _, .FPType _ _, _ | _, .RoundingModeType, _ => by simp [exactTy]
+  | _, .TypeParameter _, h | _, .SetType _, h | _, .BagType _, h | _, .MapType _ _, h
+  | _, .FunctionType _ _, h | _, .PropType, h | _, .PiType _ _, h | _, .SigmaType _ _, h
+  | 0, .ADTType _ _, h => by simp [exactTy] at h
+  | n, .RefinementType _ u _, h => by rw [exactTy] at h ⊢; exact exactTy_of_same n u h
+  | n, .TupleType ts, h => by rw [exactTy] at h ⊢; exact exactTys_of_same n ts h
+  | n + 1, .ADTType s tps, h => by
+    rw [exactTy] at h ⊢
+    simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
+    refine ⟨h.1, fun k hk => ?_⟩
+    have hk' := h.2 k hk
+    match k with
+    | .Constructor c _ _ =>
+      simp only at hk' ⊢
+      revert hk'
+      split
+      · intro hk'; exact exactTys_of_same n _ hk'
+      · intro _; trivial
+termination_by n T => (n, sizeOf T)
+theorem exactTys_of_same {fs fs' : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is is' : List Interpretation} {e e' : FunctionEquality} {f f' : FunctionTypes} :
+    ∀ (n : Nat) (ts : List Ty), exactTys (.Program fs cs ss is e f) n ts = true →
+      exactTys (.Program fs' cs ss is' e' f') n ts = true
+  | _, [], _ => by simp [exactTys]
+  | n, t :: ts, h => by
+    rw [exactTys, Bool.and_eq_true] at h ⊢
+    exact ⟨exactTy_of_same n t h.1, exactTys_of_same n ts h.2⟩
+termination_by n ts => (n, sizeOf ts)
+end
+
 /-! ## The erased types of typed values, for an oracle that answers as determined
 
 As `Inox.Quotient.hasE_of_type`, which takes `Oracle.TypingWF`, of which these only use `Oracle.Answered`. -/

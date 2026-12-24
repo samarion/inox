@@ -237,8 +237,16 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
       instsFitCheck C R0 Re (LC.insts C R0) G0 := by
     have hm : mergeSigsCheck C { Re with interps := js } = mergeSigsCheck C Re := by
       unfold mergeSigsCheck
+      have hd : ∀ R : InputRead, (dropFunInsts C R).all isInstance = true := fun R => by
+        unfold dropFunInsts; split
+        · rfl
+        · simp [List.all_filter]
+      have e1 : ∀ gt, instances_ok ({ Re with interps := js } : InputRead).program gt (dropFunInsts C Re) =
+          instances_ok Re.program gt (dropFunInsts C Re) := fun _ => by
+        simp only [InputRead.program]; exact instances_ok_interps _ (hd Re)
+      unfold mergeSigsAll
       simp only [t]
-      rfl
+      exact congrArg (_ && ·) (e1 _)
     unfold instsFitCheck
     simp only [hm, i, u4]
     simp only [InputRead.program, ownInsts_interps, genCopyCheck_interps_enc (is := js) (js := Re.interps)]

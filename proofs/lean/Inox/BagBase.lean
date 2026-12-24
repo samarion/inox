@@ -636,6 +636,7 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     (hpf : elemsFo S.foElem S.paramKind = true)
     (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i))
     (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
+    (het : S.elemTys T0)
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
     {oks : Id → Bool} (hoS : PlainSorts O Ps oks) (hoP : PlainSorts O P oks)
@@ -704,7 +705,7 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12
     ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
     erased := erased, noBag := noBag
-    closed := closed, funEq := hfe
+    closed := closed, funEq := hfe, elemTys := het
     ext := fun i hi a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i hi a a' b b' h1 h2
     same := fun i hi a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; (sst n i hi a a' b b' h1 h2).2
     sameS := fun i hi a b ⟨_, ha⟩ ⟨_, hb⟩ d hd =>
@@ -787,6 +788,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hpf : elemsFo S.foElem S.paramKind = true)
     (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i))
     (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
+    (het : S.elemTys T0)
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
     {oks : Id → Bool} (hoS : PlainSorts O Ps oks) (hoP : PlainSorts O P oks)
@@ -806,7 +808,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hd : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true → HasDrop N walk d T P ∧
       closedTy T = true ∧ erase T = T) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr hd).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd).1
 
 end
 

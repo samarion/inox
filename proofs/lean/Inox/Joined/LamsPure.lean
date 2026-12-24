@@ -52,7 +52,7 @@ theorem mem_of_ibVarTy {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)}, ibVarTy �
 
 /-- The semantics admits the closures that the evaluation of an expression of `lamsPure` makes. -/
 theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : DistinctEv O P)
-    (hAd : AskChecked (.admitted O P) O P) (hE : AskEv (.admitted O P))
+    (hAd : AdmitsPure O P) (hE : AskEv (.admitted O P))
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e := by
   intro Δ ps b hm U hb tys vs _ _ hbd hval
@@ -67,15 +67,14 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]
   rw [hps σ, tcE_noTyParams σ hn2, ← hps []] at hb
   rw [hps σ, ← hps []]
-  refine hE _ _ _ (ev_lam_tys hcl tys [] vs) (hAd _ _ (by simp only [erase, erase_erase,
-    erase_all_erase_all]) ?_)
+  refine hE _ _ _ (ev_lam_tys hcl tys [] vs) (hAd _ _ _ _ hp ?_)
   exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd
     (fun x T hT hx => (hd _ (mem_of_ibVarTy hT)).resolve_left (by simp [hx])) hval
 
-/-- `lamsOk_of_pure`, where the oracle admits each closure that type checks. -/
+/-- `lamsOk_of_pure`, where evaluation keeps the values that the semantics admits. -/
 theorem KeepsAdmitted.lamsOk {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e :=
-  lamsOk_of_pure hO.toSoundRest KeepsAdmitted.distinct KeepsAdmitted.checked KeepsAdmitted.ev hGT h
+  lamsOk_of_pure hO.toSoundRest KeepsAdmitted.distinct KeepsAdmitted.pure KeepsAdmitted.ev hGT h
 
 end Inox.Joined

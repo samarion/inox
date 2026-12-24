@@ -350,6 +350,17 @@ def polyOf (C : Coverage) (f : Id) : Option (List Id) :=
 def tparamElems (C : Coverage) (xs : List Id) : Option (List Nat) :=
   xs.mapM fun a => indexTP C (.TypeParameter a)
 
+/-- The type parameters of the uninterpreted function `f` with type parameters: those of the first
+entry of the coverage of `f` whose elements are all of type parameters, at the calls in the bodies of
+functions with type parameters. -/
+def unintTParams (C : Coverage) (f : Id) : Option (List Id) :=
+  C.sig.unint.findSome? fun e =>
+    if e.1 == f && e.2.1.all (· < top C) then
+      match e.2.1.mapM fun j => match elemTy C.elems j with | .TypeParameter a => some a | _ => none with
+      | some xs => if xs.isEmpty then none else some xs
+      | none => none
+    else none
+
 /-- Whether the types of the elements of the body of a function with type parameters don't mention
 them: its body then resolves the same types at any type arguments. -/
 def polyPlain (C : Coverage) (f : Id) : Bool :=
@@ -404,6 +415,20 @@ their bodies whose types mention their type parameters are then those that no qu
 noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
   (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && tps.all (okTy C) || polyPassed C g
 
+/-- The calls of uninterpreted functions that the encoder takes: those of functions without type parameters
+in the coverage, and of the others at type arguments without the datatype of the encoder. The signature has
+entries of these at elements of erased types without bags (`polyUnint`), and the encoder takes a call at the
+elements of the erased type arguments (`Encodes.uninterp`), so refined type arguments and types of functions
+are taken too. -/
+noncomputable def ucallOkOf (C : Coverage) (f : Id) (tps : List Ty) : Bool :=
+  (unintTParams C f).isNone || tps.all (noBag C.names)
+
+/-- The encoder takes the calls of uninterpreted functions at type arguments without the datatype of the
+encoder, such as those of declared types. -/
+theorem ucallOkOf_of_noBag {f : Id} {tps : List Ty} (h : ∀ t ∈ tps, noBag C.names t = true) :
+    ucallOkOf C f tps = true := by
+  simp [ucallOkOf, List.all_eq_true.2 h]
+
 /-- **Values of functions next to functions with type parameters whose bags mention them**: where the
 coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
 are of `polyPlain`. A closure may call a function at refined type arguments, which `callOkOf` doesn't
@@ -426,6 +451,7 @@ noncomputable def K_of (C : Coverage) : EncCfg :=
     elemOk := elemOkOf C
     paramOk := paramTyOk C.sig
     callOk := callOkOf C
+    ucallOk := ucallOkOf C
     drop := C.sig.sig.drop
     dropTys := C.sig.sig.dropTys }
 
@@ -715,19 +741,106 @@ def polyQElem (C : Coverage) (xs : List Id) (p : Nat × Ty) : Bool :=
       (argsAt p.2 (elemTy C.elems j)).all fun au => !xs.contains au.1 || qArg C au.2
   else !C.sig.sig.foElem p.1 || C.sig.sig.quant p.1 == qArg C (elemTy C.elems p.1)
 
+/-! ## The arguments of compared functions -/
+
+mutual
+/-- The type whose values are of the kind `k`, erased, if there is only one. -/
+def tyOfKind (C : Coverage) : Kind → Option Ty
+  | .int => some .IntegerType
+  | .bool => some .BooleanType
+  | .prim .unit => some .UnitType
+  | .prim .char => some .CharType
+  | .prim .real => some .RealType
+  | .prim .string => some .StringType
+  | .prim .rm => some .RoundingModeType
+  | .prim (.bv s w) => some (.BVType s w)
+  | .prim (.fp e s) => some (.FPType e s)
+  | .other a => some (.TypeParameter a)
+  | .elem i => match elemTy C.elems i with
+    | .TypeParameter a => some (.TypeParameter a)
+    | _ => none
+  | .bag i => if i < top C then some (.BagType (elemTy C.elems i)) else none
+  | .set k => (tyOfKind C k).map .SetType
+  | .map k v => match tyOfKind C k, tyOfKind C v with
+    | some t, some u => some (.MapType t u)
+    | _, _ => none
+  | .tuple ks => (tysOfKind C ks).map .TupleType
+  | .fn ks k => match tysOfKind C ks, tyOfKind C k with
+    | some ts, some u => some (.FunctionType ts u)
+    | _, _ => none
+  | .adt s => match sortArity C.sig s with
+    | some 0 => some (.ADTType s [])
+    | _ => none
+  | .app s ks => (tysOfKind C ks).map fun us => .ADTType s (us.take (us.length - innerCount C s))
+  | _ => none
+def tysOfKind (C : Coverage) : List Kind → Option (List Ty)
+  | [] => some []
+  | k :: ks => match tyOfKind C k, tysOfKind C ks with
+    | some t, some ts => some (t :: ts)
+    | _, _ => none
+end
+
+/-- Whether the only type of the kind `k` is of `ArgTy`, such as that of a sort whose fields hold bags,
+where it is a type of elements that quantifiers may range over. -/
+def oneArgOk (C : Coverage) (k : Kind) : Bool := match tyOfKind C k with
+  | some u => noBag C.names u && argTyCheck C.names C.sig C.elems u k
+  | none => false
+
+mutual
+/-- Whether each type of this kind (`kindOf`) is of `ArgTy`: the check of the kinds of the arguments
+of the functions that the input compares, since the lambdas of a value may have any parameters of
+these kinds. -/
+def argKindOk (C : Coverage) : Kind → Bool
+  | .prim (.bv _ w) => decide (0 < w)
+  | .prim (.fp e s) => fp_format e s
+  | .int | .bool | .prim _ => true
+  | .elem i => decide (i < top C) && C.sig.sig.quant i
+  | .other a => match indexOf C (.TypeParameter a) with
+    | some i => decide (i < top C) && C.sig.sig.quant i && kindEq (C.sig.sig.elemKind i) (.other a)
+    | none => true
+  | .bag i => decide (i < top C) && noBag C.names (elemTy C.elems i) &&
+      argTyCheck C.names C.sig C.elems (.BagType (elemTy C.elems i)) (.bag i)
+  | .set k => argKindOk C k && foCheck C.sig k
+  | .map k v => argKindOk C k && argKindOk C v && foCheck C.sig k
+  | .tuple ks => argKindsOk C ks
+  | .adt s => (noBag C.names (.ADTType s []) &&
+      match C.sig.sorts.lookup s with | some ([], _) => true | _ => false) || oneArgOk C (.adt s)
+  | .app s ks => oneArgOk C (.app s ks)
+  | _ => false
+def argKindsOk (C : Coverage) : List Kind → Bool
+  | [] => true
+  | k :: ks => argKindOk C k && argKindsOk C ks
+end
+
+/-- What the kinds of the parameters of the lambdas in a function with the type parameters `xs` are to their
+types `ts`: they don't mention `xs`, and where the input compares functions of these kinds, they are the
+kinds of the types, which are closed and of `ArgTy`. The closures of every instance of the function then have
+the kinds and the types of the parameters of the lambda. -/
+def lamTyOk (C : Coverage) (xs : List Id) (ts : List Ty) (ks : List Kind) : Bool :=
+  fixedKs C xs ks && (!C.sig.sig.cmpArgs ks || (closedTys ts &&
+    (match pkindsIn C [] [] ts with
+      | some l => kindsEq l ks
+      | none => false) && paramTysOk C.sig ts && argKindsOk C ks))
+
+/-- The signature of the coverage, where lambdas are checked with `lamTyOk` at the elements `Te`. -/
+def lamSig (C : Coverage) (xs : List Id) (Te : Types) : CSig := { C.sig with lam := some (Te, lamTyOk C xs) }
+
 /-- A function of the coverage with type parameters has no entries, or an entry at the elements of its
 type parameters as `polyOk` asks, and its other entries are what `instSub` makes of this one, or, for a
 function of `polyPassed`, entries at first-order elements whose kinds no instance changes (`fixedAll`):
 its instances send the elements that are only passed around to those of `passOf`, not to these. Its body has
-no quantifiers, and no lambdas where the signature compares functions (`cmpArgs`): the kinds of a lambda
-over its type parameters can become, at an instance, kinds of functions that the input compares. -/
+no quantifiers, and where the signature compares functions (`cmpArgs`), its lambdas are of `lamTyOk`: the
+kinds of a lambda over its type parameters can become, at an instance, kinds of functions that the input
+compares. -/
 def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Bool :=
   d.2.1.isEmpty || (C.sig.funs.all fun e => e.1 != d.1) ||
   match tparamElems C d.2.1, C.defs.lookup d.1 with
-  | some js, some (xs, _, body, _) => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
+  | some js, some (xs, ps, body, body') => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
     | some (ks, k), some c =>
       xs == d.2.1 && (!anyE isQ (fun _ => false) body &&
-        (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body)) &&
+        (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body ||
+          encodesCheck C.names (lamSig C xs c.types) c.types (kindOf C.kinds C.sig c)
+            (C.sig.total.contains (d.1, js)) (ps.zip ks) body body' k (C.sig.flat.contains (d.1, js)))) &&
       c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
         okTyC C p.2 && bagsIn C xs p.2) &&
       c.types.all (polyQElem C xs) && genK C xs k && genKs C xs ks &&
@@ -740,6 +853,22 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
     | _, _ => false
   | _, _ => false
 
+/-- The entry `e` of the uninterpreted function `f` with the type parameters `xs` is what `instSub`
+makes of its entry at the elements of `xs`, as total, and that entry has kinds in terms of `xs` and
+isn't flat. The coverage has no function `f`. -/
+def unintGenOk (C : Coverage) (f : Id) (xs : List Id) (e : Id × List Nat × List Kind × Kind) : Bool :=
+  match tparamElems C xs with
+  | some js => match entryAt C.sig.unint f js with
+    | some (ks, k) => genK C xs k && genKs C xs ks && !C.sig.flat.contains (f, js) &&
+        C.sig.funs.all (·.1 != f) &&
+        e.2.1.length == xs.length && e.2.1.all (· < top C) &&
+        (match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
+          | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
+          | none => false) &&
+        C.sig.total.contains (f, e.2.1) == C.sig.total.contains (f, js)
+    | none => false
+  | none => false
+
 /-- Whether the signature of the coverage takes the functions with type parameters at other types. -/
 def polyOk (C : Coverage) : Bool :=
   elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone) &&
@@ -747,9 +876,10 @@ def polyOk (C : Coverage) : Bool :=
     C.sig.total.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.funs.all (fun e => (polyOf C e.1).isSome ||
       (e.2.1.isEmpty && fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C))) &&
-    C.sig.unint.all (fun e => (polyOf C e.1).isNone &&
-      e.2.1.all (fun i => decide (i < top C) && (gens C).all fun xs => !mentionsIn xs (elemTy C.elems i)) &&
-      fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)) &&
+    C.sig.unint.all (fun e => (polyOf C e.1).isNone && match unintTParams C e.1 with
+      | none => e.2.1.all (fun i => decide (i < top C) && (gens C).all fun xs => !mentionsIn xs (elemTy C.elems i)) &&
+          fixedAll C e.2.2.2 && e.2.2.1.all (fixedAll C)
+      | some xs => unintGenOk C e.1 xs e) &&
     C.sig.ctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     C.sig.pctors.all (fun e => e.2.2.all fun p => fixedAll C p.2) &&
     fixedAll C C.sig.paramKind && C.defs.all (polyFnOk C) && elemsOk C.plain
@@ -785,6 +915,31 @@ noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (Lis
   then polyEntry C f (is.map (elemsAt C))
   else none
 
+/-- The entry of an uninterpreted function with type parameters of the coverage at the types `us`. -/
+noncomputable def unintEntry (C : Coverage) (f : Id) (us : List Ty) : Option (List Kind × Kind) :=
+  match unintTParams C f with
+  | some xs => match tparamElems C xs with
+    | some js => if us.length = xs.length then
+        (C.sig.sig.unint f js).map fun e => (e.1.map (instSub C xs us).kind, (instSub C xs us).kind e.2)
+      else none
+    | none => none
+  | none => none
+
+/-- Whether the entry of an uninterpreted function with type parameters at the elements of these is total. -/
+def unintTotal (C : Coverage) (f : Id) : Bool :=
+  match unintTParams C f with
+  | some xs => match tparamElems C xs with
+    | some js => C.sig.sig.total f js
+    | none => false
+  | none => false
+
+/-- The entry of an uninterpreted function with type parameters at the elements `is`: what `instSub`
+makes of its entry at the elements of its type parameters, at the types of `is`. -/
+noncomputable def polyUnint (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
+  if polyOk C && (is.map (elemsAt C)).all (noBag C.names) && (C.sig.sig.unint f is).isNone && (C.sig.sig.funs f is).isNone
+  then unintEntry C f (is.map (elemsAt C))
+  else none
+
 /-- The entry of a function with type parameters at type arguments: the entry at their erasure, at any
 type arguments if the types of the elements of its body don't mention its type parameters
 (`polyPlain`), and at erased ones of `okTy` without type parameters otherwise. -/
@@ -796,8 +951,8 @@ noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List 
 
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
 types, where quantifiers may range over those of other type parameters, functions without type
-parameters called at any type arguments, and functions with type parameters at the instances of
-`polyFuns` and `polyAt`. -/
+parameters called at any type arguments, functions with type parameters at the instances of
+`polyFuns` and `polyAt`, and uninterpreted functions with type parameters at those of `polyUnint`. -/
 noncomputable def sigOf (C : Coverage) : Sig :=
   let S := C.sig.sig
   { S with
@@ -808,7 +963,11 @@ noncomputable def sigOf (C : Coverage) : Sig :=
     funsAt := fun f tps => ((S.funs f []).or (S.funsAt f tps)).or (polyAt C f tps)
     totalAt := fun f tps => S.total f [] || S.totalAt f tps || ((polyAt C f tps).isSome && polyTotal C f)
     funs := fun f is => (S.funs f is).or (polyFuns C f is)
-    total := fun f is => S.total f is || ((polyFuns C f is).isSome && polyTotal C f) }
+    total := fun f is => S.total f is || ((polyFuns C f is).isSome && polyTotal C f) ||
+      ((polyUnint C f is).isSome && unintTotal C f)
+    unint := fun f is => (S.unint f is).or (polyUnint C f is)
+    lamTys := fun _ _ _ => True
+    elemTys := fun T0 => T0 = elemsAt C }
 
 /-- The types of the elements of `sigOf`. -/
 noncomputable def teOf (C : Coverage) (i : Nat) (T : Ty) : Prop :=
@@ -1514,77 +1673,6 @@ theorem refines_erase_sigma {u : Ty} : ∀ (ps : List Param), Refines (erase u) 
       (.TupleType (append_types (param_types ps) [u]))
   | [], hu => .tupleCons hu .refl
   | .Param _ t :: ps, hu => .tupleCons (refines_erase_self t) (refines_erase_sigma ps hu)
-end
-
-/-! ## The arguments of compared functions -/
-
-mutual
-/-- The type whose values are of the kind `k`, erased, if there is only one. -/
-def tyOfKind (C : Coverage) : Kind → Option Ty
-  | .int => some .IntegerType
-  | .bool => some .BooleanType
-  | .prim .unit => some .UnitType
-  | .prim .char => some .CharType
-  | .prim .real => some .RealType
-  | .prim .string => some .StringType
-  | .prim .rm => some .RoundingModeType
-  | .prim (.bv s w) => some (.BVType s w)
-  | .prim (.fp e s) => some (.FPType e s)
-  | .other a => some (.TypeParameter a)
-  | .elem i => match elemTy C.elems i with
-    | .TypeParameter a => some (.TypeParameter a)
-    | _ => none
-  | .bag i => if i < top C then some (.BagType (elemTy C.elems i)) else none
-  | .set k => (tyOfKind C k).map .SetType
-  | .map k v => match tyOfKind C k, tyOfKind C v with
-    | some t, some u => some (.MapType t u)
-    | _, _ => none
-  | .tuple ks => (tysOfKind C ks).map .TupleType
-  | .fn ks k => match tysOfKind C ks, tyOfKind C k with
-    | some ts, some u => some (.FunctionType ts u)
-    | _, _ => none
-  | .adt s => match sortArity C.sig s with
-    | some 0 => some (.ADTType s [])
-    | _ => none
-  | .app s ks => (tysOfKind C ks).map fun us => .ADTType s (us.take (us.length - innerCount C s))
-  | _ => none
-def tysOfKind (C : Coverage) : List Kind → Option (List Ty)
-  | [] => some []
-  | k :: ks => match tyOfKind C k, tysOfKind C ks with
-    | some t, some ts => some (t :: ts)
-    | _, _ => none
-end
-
-/-- Whether the only type of the kind `k` is of `ArgTy`, such as that of a sort whose fields hold bags,
-where it is a type of elements that quantifiers may range over. -/
-def oneArgOk (C : Coverage) (k : Kind) : Bool := match tyOfKind C k with
-  | some u => noBag C.names u && argTyCheck C.names C.sig C.elems u k
-  | none => false
-
-mutual
-/-- Whether each type of this kind (`kindOf`) is of `ArgTy`: the check of the kinds of the arguments
-of the functions that the input compares, since the lambdas of a value may have any parameters of
-these kinds. -/
-def argKindOk (C : Coverage) : Kind → Bool
-  | .prim (.bv _ w) => decide (0 < w)
-  | .prim (.fp e s) => fp_format e s
-  | .int | .bool | .prim _ => true
-  | .elem i => decide (i < top C) && C.sig.sig.quant i
-  | .other a => match indexOf C (.TypeParameter a) with
-    | some i => decide (i < top C) && C.sig.sig.quant i && kindEq (C.sig.sig.elemKind i) (.other a)
-    | none => true
-  | .bag i => decide (i < top C) && noBag C.names (elemTy C.elems i) &&
-      argTyCheck C.names C.sig C.elems (.BagType (elemTy C.elems i)) (.bag i)
-  | .set k => argKindOk C k && foCheck C.sig k
-  | .map k v => argKindOk C k && argKindOk C v && foCheck C.sig k
-  | .tuple ks => argKindsOk C ks
-  | .adt s => (noBag C.names (.ADTType s []) &&
-      match C.sig.sorts.lookup s with | some ([], _) => true | _ => false) || oneArgOk C (.adt s)
-  | .app s ks => oneArgOk C (.app s ks)
-  | _ => false
-def argKindsOk (C : Coverage) : List Kind → Bool
-  | [] => true
-  | k :: ks => argKindOk C k && argKindsOk C ks
 end
 
 /-! ## The check -/
@@ -2559,7 +2647,7 @@ theorem argTyAt_of_kinds (hel : elemsOk C.plain = true)
     obtain ⟨ks, hm, he⟩ := List.any_eq_true.1 h
     rw [kindsEq_eq he]
     exact hcmp ks hm
-  intro O hO T0 he tys tys' hT
+  intro O hO T0 he _ tys tys' hT
   have := argTy_resolved hO he hT (argTys_of_kind hel ts hp hks).1
   rwa [← refines_erase hO tys (refines_erase_all ts)] at this
 
@@ -2580,10 +2668,10 @@ def CallFit (C : Coverage) (gt : List Inst) : Prop :=
 /-- The calls of uninterpreted functions of `Fit` at the instances `gt` in `sigOf C`, with no type
 parameters in scope. -/
 def UCallFit (C : Coverage) (gt : List Inst) : Prop :=
-  ∀ f tps nm itps ts u, find_interp gt f (erase_all (subst_types [] tps)) =
+  ∀ f tps nm itps ts u, ucallOkOf C f tps = true → find_interp gt f (erase_all (subst_types [] tps)) =
       some (.Interp nm itps ts u) →
-    ∃ is, (sigOf C).unint f is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps ∧
-      (sigOf C).total f is = true
+    ∃ is, (sigOf C).unint f is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧
+      ElemTys (teOf C) is (erase_all tps) ∧ (sigOf C).total f is = true
 
 /-- The type of the uninterpreted function `f` of the input, where it has no type parameters. -/
 def unintTyOf (R0 : InputRead) (f : Id) : Option Ty :=
@@ -2599,18 +2687,26 @@ def UnintDecl (C : Coverage) (R0 : InputRead) : Prop :=
       declared_type R0.sorts (.FunctionType ts' u') = true ∧
       C.sig.sig.unint f [] = some (kindsOf (K_of C) ts', kindOf (K_of C) u') ∧ C.sig.sig.total f [] = true
 
-theorem ucallFit_of (hU : UnintDecl C R0) {gt : List Inst}
-    (hgt : ∀ i ∈ gt, InstDecl R0.program i) : UCallFit C gt := by
-  intro f tps nm itps ts u hfi
-  obtain ⟨hm, us, ts', u', he, hus⟩ := find_interp_mem hfi
-  cases he
-  obtain ⟨rfl, _, ts1, u1, -, -, rfl, rfl, -, h1, h2⟩ := hU _ _ _ _ (hgt _ hm)
-  obtain rfl : tps = [] := by
-    cases tps with
-    | nil => rfl
-    | cons _ _ => simp [erase_all, subst_types] at hus
-  rw [kindsOf_erase, kindOf_erase] at h1
-  exact ⟨[], h1, .nil, by simp [sigOf, h2]⟩
+/-- **The instances of the uninterpreted functions of the input are of the types that it declares**, for
+functions with type parameters too: a function without type parameters is as in `UnintDecl`. A function with
+the type parameters `xs` of the coverage (`unintTParams`) is of the types `Ts` and `U` of its parameters and of
+its result at the type arguments of the instance, whose bags are of elements of the coverage where they mention
+`xs`, and is in the coverage at the elements of `xs` at the kinds of `Ts` and `U`, where it is total. The
+interpretations of an input give this where they are of the declared types (`unintDecl_ofP`). -/
+def UnintDeclGen (C : Coverage) (R0 : InputRead) : Prop :=
+  ∀ f us ts u, InstDecl R0.program (.Interp f us ts u) →
+    (us = [] ∧ ∃ T ts' u',
+      unintTyOf R0 f = some T ∧ erase T = .FunctionType ts' u' ∧ erase_all ts = ts' ∧ erase u = u' ∧
+        declared_type R0.sorts (.FunctionType ts' u') = true ∧
+        C.sig.sig.unint f [] = some (kindsOf (K_of C) ts', kindOf (K_of C) u') ∧ C.sig.sig.total f [] = true) ∨
+    ∃ xs Ts U js, unintTParams C f = some xs ∧ us.length = xs.length ∧ polyOk C = true ∧
+      erase_all ts = erase_all (subst_types (zip_params xs us) Ts) ∧
+      erase u = erase (subst_type (zip_params xs us) U) ∧
+      bagsInL C xs Ts = true ∧ bagsIn C xs U = true ∧ declared_type R0.sorts U = true ∧
+      tparamElems C xs = some js ∧ C.sig.sig.unint f js = some (kindsOf (K_of C) Ts, kindOf (K_of C) U) ∧
+      C.sig.sig.total f js = true
+
+theorem UnintDecl.gen (h : UnintDecl C R0) : UnintDeclGen C R0 := fun f us ts u hd => .inl (h f us ts u hd)
 
 /-- The definitions of the input `R0`, but its functions, are those of the signature of the coverage, with the
 kinds that `K_of C` gives their types, and so are the types of functions that quantifiers range over. -/
@@ -2711,6 +2807,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       mergeTys := fun h => by simp [K_of, K0] at h
       drop := fun _ h => h
       dropTys := fun _ h => h
+      lam := fun _ _ => trivial
       dropTy := fun t _ _ h => teOf_eq hel (dropTy_of hel hdr h) }
   · -- constructors
     intro c s tps fts hcs hfs

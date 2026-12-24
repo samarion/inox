@@ -100,12 +100,12 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
   rw [hi, allInterps] at hm
   rcases List.mem_append.1 hm with hm | hm
   · have hd : declared_types (pSs Re.program) us = true := by
-      have := List.all_eq_true.1 hmc _ hm
+      have := List.all_eq_true.1 (mergeSigs_all hmc) _ hm
       simp only [Bool.and_eq_true] at this
       exact this.1.1.2
     have h := pure_addedInterps hm hd (P := Re.program)
     exact ⟨h.1, fun hl => absurd hl h.2⟩
-  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
+  · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 (mem_encInterps_plain h hm)
     obtain ⟨rfl, rfl, T, k, us0, pts0, r0, b, hT, hl, rfl, rfl, rfl⟩ := encInterp_spec he
     obtain ⟨-, -, -, ts0, u0, -, hts, -, hts', -, hd, -⟩ := unintDeclCheck_spec h (unintTyOf_mem hT)
     obtain ⟨ps', pts', r', b', gt, hl', -, hEn⟩ := hE _ is ks k0 hu _ hT
@@ -209,11 +209,11 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
   have hat : unintsAtCheck C R0 = true := by
     have h := hm
     simp only [unintInterpsCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.2
+    exact h.1.1.1.1.2.1
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_Q hfit⟩
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen, fitBase_of_Q hfit⟩
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP fun hne =>
     callOk_of_vals hvl (.inr hne)
   have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
@@ -264,11 +264,11 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hat : unintsAtCheck C R0 = true := by
     have h := hm
     simp only [unintInterpsCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.2
+    exact h.1.1.1.1.2.1
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_Q hfit⟩
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen, fitBase_of_Q hfit⟩
   have hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true := fun hne =>
     callOk_of_vals hvl (.inr hne)
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP hco

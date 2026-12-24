@@ -264,7 +264,8 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     noBags_unerase _ (noBags_unerase _ (by rw [hpts]; exact noBags_erase _ ts hts))
   have hq : ∀ t, declared_type R0.sorts t = true → noBag C.names t = true :=
     fun t ht => declared_noBag hW t ht
-  have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq (fun t ht => paramTyOk_declared har t ht) (fun g ts _ => hco g ts) hp
+  have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq (fun t ht => paramTyOk_declared har t ht) (fun g ts _ => hco g ts)
+    (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
   refine ⟨?_, ?_, ?_⟩
   · simp only [gapFree, Bool.not_eq_true'] at hg
     simp [gapFree, anyE, gapE, hg]

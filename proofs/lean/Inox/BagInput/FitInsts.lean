@@ -95,12 +95,6 @@ theorem mem_zip_subst {tparams : List Id} (hnd : tparams.Nodup) : ∀ {us : List
         simp only [subst_type, zip_params, ctx_type, hax, dite_false] at e ⊢
         exact e
 
-/-- The elements of the bags of types of `okTy` are of these types. -/
-theorem elemTys_bagOf (hel : elemsOk C.plain = true) : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
-    ElemTys (teOf C) (tps.map (bagOf C)) tps
-  | [], _ => .nil
-  | t :: _, h => .cons (teOf_eq hel (h t (.head _))) (elemTys_bagOf hel fun t' ht' => h t' (.tail _ ht'))
-
 /-- The elements that are only passed around of types are of these types, and no quantifier ranges over
 them. -/
 theorem elemTys_passOf (hel : elemsOk C.plain = true) (hfit : elemsFit C = true) : ∀ {tps : List Ty},
@@ -165,7 +159,7 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     intro is
     cases h' : C.sig.sig.unint g is with
     | none => rfl
-    | some x => obtain ⟨ks'', k''⟩ := x; rw [(polyOk_unint hpo h').1] at hpf; cases hpf
+    | some x => obtain ⟨ks'', k''⟩ := x; rw [polyOk_unint hpo h'] at hpf; cases hpf
   have htot : C.sig.sig.total g js = true := by rw [← polyTotal_eq hP hpf]; exact hpt
   simp only [callOkOf, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, hpf, Option.isNone_some,
     Bool.false_eq_true, false_or, hpp] at hc
@@ -238,16 +232,16 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     rw [sigOf_funs_gen_of hP hpf hpo hlis hoa (hu _) hq hnb, ← h1 _ hm', ← h2 _ hm']
 
 /-- **`Fit` with functions with type parameters whose bags mention them.** -/
-theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDecl C R0)
+theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckQ, Bool.and_eq_true] at hf
   exact fit_of_with hel hf.1.1 (invFit_of hf.2.1)
     (callFit_inst hel hf.1.2 (fun a ha => by simp only [ha] at hf; exact absurd hf.2.2 (by decide)) hgt)
-    (ucallFit_of hU (instDecl_of_all hgt))
+    (ucallFit_of hel hU (instDecl_of_all hgt))
 
 /-- **`FitAll` with functions with type parameters whose bags mention them.** -/
-theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDecl C R0) :
+theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0) :
     FitAll C R0 :=
   fun _ hgt => fit_of_polyQ hel hf hU hgt
 

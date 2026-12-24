@@ -1494,6 +1494,30 @@ def sortsClosure (sorts : List (Id × List Id × List (Id × List Param × List 
       fun p => !l.any fun q => q.1 == p.1 && tysEq q.2 p.2
     if new.isEmpty then l else sortsClosure sorts withFns n (l ++ new)
 
+/-- Whether values of the type `T` may be refined: it has refined types, or datatypes with invariants or with
+fields of such types, looking `n` datatypes deep. -/
+def refinedIn (R : Read) : Nat → Ty → Bool
+  | 0, _ => true
+  | n + 1, T => (partsTy T).any fun
+    | .RefinementType _ _ _ | .PiType _ _ | .SigmaType _ _ => true
+    | .ADTType s _ => (R.invs.lookup s).isSome ||
+      R.sorts.any fun (s', _, cs) => s' == s && cs.any fun (_, ps) => ps.any fun | .Param _ T => refinedIn R n T
+    | _ => false
+
+/-- The encoded types of the refined elements of the bags that the functions of the variables and of the
+quantifiers give: the encoder drops the keys of multiplicity 0 of these bags, which the models of the solver
+may give elements that aren't values of the refined types. -/
+def dropTysOf (R : Read) : List Ty :=
+  let tys := R.vars.map (·.2) ++ R.varTys.map (·.2.1) ++ R.quants.map (·.1) ++ R.funs.flatMap (·.quants.map (·.1))
+  addTys [] ((tys.flatMap fun T => (partsTy T).filterMap fun
+    | .FunctionType _ (.BagType B) =>
+      if refinedIn R (R.sorts.length + 1) B then some (erase (encTy R.names B)) else none
+    | _ => none).filter closedTy)
+
+/-- A name that isn't among `taken`. -/
+def freshId (taken : List Id) (base : Id) : Id :=
+  ((List.range (taken.length + 1)).map fun i => s!"{base}{i}").find? (!taken.contains ·) |>.getD base
+
 /-- The coverage of an input, where the type parameters of the sorts of quantifiers are of the kind of
 the type `top`. Where `cmp`, the input may compare functions, whose bodies then have values where
 their encodings do. Quantifiers don't range over the sorts `skip` where their fields hold bags. It also
@@ -1652,6 +1676,12 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let asms := conv && (R.constraints.any (fun | .ok p => assumesIn p.1 | .error _ => false) ||
     R.funs.any (assumesIn ·.body))
   let S := { S with unint := unints, totalFns := cmp, cmpArgs := cmpArgs, asms := asms, skips := skips }
+  -- the functions that drop the keys of multiplicity 0 from the bags of refined elements that functions give,
+  -- with names apart from those of the uninterpreted functions and of merges
+  let dropTys := dropTysOf R
+  let taken := unints.map (·.1) ++ (match R.merge with | some (f, g) => [f, g] | none => []) ++ R.funs.map (·.name)
+  let S := if dropTys.isEmpty then S else
+    { S with drop := some (freshId taken "$walk", freshId taken "$drop"), dropTys := dropTys }
   -- the functions that have values in the input where their encodings do, which the predicates of
   -- refined types on values that hold bags may call, removing the others until none is removed, and
   -- these predicates
@@ -2009,7 +2039,7 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
 theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig :=
   have hp := Coverage.funs_parts hC h.defs
-  ⟨hp.1, h.2.1, hp.2.1, hp.2.2⟩
+  ⟨hp.1, fun f is ks k hf => .inl (h.2.1 f is ks k hf), hp.2.1, hp.2.2⟩
 
 /-- Where the constraints of the input that are covered all evaluate to `true` in the program
 `Ps` of the input, so do their encoded terms in the encoded program `P`: `P` defines the

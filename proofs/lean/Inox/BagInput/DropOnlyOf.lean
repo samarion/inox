@@ -28,7 +28,7 @@ namespace Inox.BagInput
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = allInterps C R0 Re)
-    (hc : dropCheck C.plain.sig = true) :
+    (hc : dropCheck C.plain.sig Re = true) :
     ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d Re.program := by
   intro d hd
   change C.sig.drop.map Prod.snd = some d at hd
@@ -39,7 +39,7 @@ theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = al
   unfold dropCheck at hc
   rw [hp] at hc
   simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true] at hc
-  obtain ⟨⟨⟨hne, hg⟩, hu⟩, -⟩ := hc
+  obtain ⟨⟨⟨⟨hne, hg⟩, hu⟩, -⟩, -⟩ := hc
   unfold InputRead.program
   rw [hi, allInterps, addedInterps, dropInterpsOf, hp, List.append_assoc]
   refine dropOnly_mid hne (fun g us ps pts rt body hm => ?_) (fun g us ps pts rt body hm => ?_)
@@ -47,13 +47,17 @@ theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = al
     rw [hf] at hg
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hg
     exact hg
-  · obtain ⟨⟨u, ut⟩, hmu, hu'⟩ := List.mem_filterMap.1 hm
-    obtain ⟨rfl, -⟩ := encInterp_spec hu'
-    exact hu _ hmu
+  · rcases List.mem_append.1 hm with hm | hm
+    · obtain ⟨⟨u, ut⟩, hmu, hu'⟩ := List.mem_filterMap.1 hm
+      obtain ⟨rfl, -⟩ := encInterp_spec hu'
+      exact hu _ hmu
+    · obtain ⟨f, tps, ps, pts, r, b, he, -, e, hme, rfl⟩ := mem_genInterps hm
+      cases he
+      exact hu _ hme
 
 /-- `coverCheck` checks `dropCheck`. -/
 theorem dropCheck_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :
-    dropCheck C.plain.sig = true := by
+    dropCheck C.plain.sig Re = true := by
   have h1 : programsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
   simp only [programsCheck, mergeCheck, Bool.and_eq_true] at h1
