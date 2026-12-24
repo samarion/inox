@@ -99,7 +99,7 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
       if Q.absAt c θ == some g && es.contains s && k1.eqB k && k2.eqB k &&
           (R.props.contains f && kr.eqB .any && predOkB R r Q L f gf ||
             !R.props.contains f && (kr.eqB .bool || kr.eqB .prim)) &&
-          qArg (foDatas D) (.ADTType d []) && closedTys θ && tysEqB (erase_all θ) θ &&
+          qArg (foDatas D) (.ADTType d []) && boundTys (L.sig R).tenv θ && tysEqB (erase_all θ) θ &&
           (heldSet R.funs R.ctors R.sorts).contains f && (repKind W.contains k || (queryVars r).all fun (y, T) =>
             !tysEqB [T] [.ADTType d []] || (coreVars r).any fun p => p.1 == y && tysEqB [p.2] [T]) &&
           D.all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) &&
@@ -208,7 +208,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
       sort_equality R.program c = some f ∧ (q.prop = false → kr = .bool ∨ kr = .prim) ∧
       (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr) ∧
       q.d = quotData (dataOf r) L s ∧ Q.absAt c θ = some q.g ∧ es.contains s = true ∧
-      qArg (foDatas (dataOf r)) (.ADTType q.d []) = true ∧ closedTys θ = true ∧
+      qArg (foDatas (dataOf r)) (.ADTType q.d []) = true ∧ boundTys (L.sig R).tenv θ = true ∧
       erase_all θ = θ ∧ (heldSet R.funs R.ctors R.sorts).contains f = true ∧ ((q.full = true → repKind W.contains k = true) ∧
         (q.full = false → ∀ y, (y, Ty.ADTType q.d []) ∈ queryVars r → (y, Ty.ADTType q.d []) ∈ coreVars r)) ∧
       (∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) ∧
