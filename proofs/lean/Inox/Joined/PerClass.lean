@@ -140,7 +140,7 @@ theorem perL_right {Ts : List Ty} {xs ys : List Value} (h : PerL S Ts xs ys) : P
 /-! ## First-order values -/
 
 /-- First-order values of one normal form are related, at tuples too. -/
-theorem perT_of_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → TCV O P T a → TCV O P T b →
+theorem perT_of_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeysB P T → TCV O P T a → TCV O P T b →
     canonD a = canonD b → PerT S T a b
   | .FunctionType Ts U, _, _, h, _, _, _, _ => by simp [FoTy, foTy] at h
   | .TupleType Ts, a, b, h, hk, ha, hb, hc => by
@@ -163,7 +163,7 @@ theorem perT_of_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → TCV
         have hU := hm U (.head _)
         have := List.sizeOf_lt_of_mem hU
         simp only [PerL]
-        exact ⟨perT_of_fo U _ _ (h U hU) (FoKeys.tuple hk U hU) a1 a2 h3.1,
+        exact ⟨perT_of_fo U _ _ (h U hU) (FoKeysB.tuple hk U hU) a1 a2 h3.1,
           ih (fun T hT => hm T (.tail _ hT)) _ _ t1 t2 h3.2⟩
     exact key Ts (fun _ h => h) xs ys tx ty hc
   | .IntegerType, _, _, h, hk, h1, h2, h3 | .BooleanType, _, _, h, hk, h1, h2, h3
@@ -182,7 +182,7 @@ theorem perT_of_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → TCV
 termination_by T => sizeOf T
 
 /-- Values related at a first-order type have one normal form. -/
-theorem perT_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → PerT S T a b →
+theorem perT_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeysB P T → PerT S T a b →
     valTy (pCs P) (pSs P) T a = true ∧ valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b
   | .FunctionType Ts U, _, _, h, _, _ => by simp [FoTy, foTy] at h
   | .TupleType Ts, a, b, h, hk, hp => by
@@ -200,7 +200,7 @@ theorem perT_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → PerT S
         cases xs <;> cases ys <;> simp only [PerL] at h1
         have hU := hm U (.head _)
         have := List.sizeOf_lt_of_mem hU
-        obtain ⟨a1, a2, a3⟩ := perT_fo U _ _ (h U hU) (FoKeys.tuple hk U hU) h1.1
+        obtain ⟨a1, a2, a3⟩ := perT_fo U _ _ (h U hU) (FoKeysB.tuple hk U hU) h1.1
         obtain ⟨b1, b2, b3⟩ := ih (fun T hT => hm T (.tail _ hT)) _ _ h1.2
         simp only [valTys, canonDs, a1, a2, a3, b1, b2, b3, Bool.and_self, and_self]
     exact key Ts (fun _ h => h) xs ys hl
@@ -217,7 +217,7 @@ theorem perT_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → PerT S
     ⟨tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩
 termination_by T => sizeOf T
 
-theorem perL_fo {Ts : List Ty} (hT : ∀ T ∈ Ts, FoTy P T) (hk : ∀ T ∈ Ts, FoKeys P T) :
+theorem perL_fo {Ts : List Ty} (hT : ∀ T ∈ Ts, FoTy P T) (hk : ∀ T ∈ Ts, FoKeysB P T) :
     ∀ {xs ys : List Value}, PerL S Ts xs ys →
     canonDs xs = canonDs ys := by
   induction Ts with
@@ -229,7 +229,7 @@ theorem perL_fo {Ts : List Ty} (hT : ∀ T ∈ Ts, FoTy P T) (hk : ∀ T ∈ Ts,
       ih (fun U hU => hT U (.tail _ hU)) (fun U hU => hk U (.tail _ hU)) h.2]
 
 /-- First-order values of a type are related to themselves. -/
-theorem perT_self_fo {T : Ty} {a : Value} (hT : FoTy P T) (hk : FoKeys P T) (h : TCV O P T a) :
+theorem perT_self_fo {T : Ty} {a : Value} (hT : FoTy P T) (hk : FoKeysB P T) (h : TCV O P T a) :
     PerT S T a a :=
   perT_of_fo T a a hT hk h h rfl
 

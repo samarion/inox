@@ -62,17 +62,43 @@ theorem FoKeys.keysInf {K V k : Ty} {ks : List Value} (h : FoKeys P (.MapType K 
 
 /-- The keys of a map of `FoKeys` are those of a map of `FoKeys` to values without maps, as the
 relations of keys of maps whose values need not have normal forms ask (`TRi.mapS`, `clsK`). -/
-theorem FoKeys.key {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P (.MapType K .UnitType) := by
-  simp only [FoKeys, foKeys, keyCTy, Bool.and_eq_true] at h ⊢
-  exact ⟨h.1, trivial⟩
+theorem FoKeys.key {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P (.MapType K .UnitType) :=
+  KeyTy.map h.countless h.mapK KeyTy.unit
 
 /-- A type that holds no map and no datatype is of `FoKeys`. -/
 theorem FoKeys.prim {T : Ty} (h : match T with
     | .TupleType _ | .SetType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _
     | .SigmaType _ _ => False
-    | _ => True) : FoKeys P T := by
-  cases T <;> simp_all [FoKeys, foKeys, keyCTy]
+    | _ => True) : FoKeys P T :=
+  .of_step (by cases T <;> simp_all [KeyStep])
 
 end Parts
+
+/-! The check itself, `foKeys`, at the parts of a type: for the checks that are computed, such as
+the first-order leaves of `perTy` (`perFo`). -/
+section PartsB
+variable {P : Program}
+
+/-- `foKeys` of a type of the program `P`. -/
+abbrev FoKeysB (P : Program) (T : Ty) : Prop := foKeys (pCs P) (pSs P) T = true
+
+theorem FoKeysB.keys {T : Ty} (h : FoKeysB P T) : FoKeys P T := FoKeys.of_foKeys h
+
+theorem FoKeysB.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (h : FoKeysB P (.ADTType s tps)) : ∀ F ∈ erase_all Fs, FoKeysB P F :=
+  keyCTys_all.mp (ctorTys_keyC hF h)
+
+theorem FoKeysB.tuple {Ts : List Ty} (h : FoKeysB P (.TupleType Ts)) : ∀ T ∈ Ts, FoKeysB P T :=
+  keyCTys_all.mp (by simpa only [FoKeysB, foKeys, keyCTy] using h)
+
+theorem FoKeysB.mapK {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P K := by
+  simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h; exact h.1.2
+
+theorem FoKeysB.key {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P (.MapType K .UnitType) := by
+  simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, trivial⟩
+
+end PartsB
 
 end Inox.Joined

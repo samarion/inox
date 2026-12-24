@@ -48,7 +48,7 @@ theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType 
     cases e1; cases e2; exact h
 
 theorem perL_self_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    (∀ T ∈ Ts, FoKeys P T) → TCVL O P Ts xs → PerL S Ts xs xs
+    (∀ T ∈ Ts, FoKeysB P T) → TCVL O P Ts xs → PerL S Ts xs xs
   | _, _, _, _, .nil => by simp only [PerL]
   | _, _, hT, hk, .cons h t => by
     simp only [PerL]
@@ -71,7 +71,7 @@ theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List 
     exact perL_left hl
   · obtain rfl := world_on on hW
     exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf)))
-      (FoKeys.ctorTys hF (perFo_keys hf)) ht
+      (FoKeysB.ctorTys hF (perFo_keysB hf)) ht
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
@@ -108,7 +108,7 @@ theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefT
         (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on W hW)).2.1
       obtain rfl := world_on on hW
       exact perT_self_fo (foTy_unrefTy (perFo_fo hp))
-        (by rw [FoKeys, unref_foKeys]; exact perFo_keys hp) (tcv_to_unref h.1)
+        (by rw [FoKeysB, unref_foKeys]; exact perFo_keysB hp) (tcv_to_unref h.1)
     · have : unrefTy T = T := by
         cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr
       rw [this]; exact h.2 on W hW⟩

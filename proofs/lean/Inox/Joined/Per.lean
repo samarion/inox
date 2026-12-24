@@ -62,18 +62,20 @@ by their normal forms. -/
 def perFo (P : Program) (T : Ty) : Bool :=
   foTy (pSs P) (foSorts (pCs P) (pSs P)) T && foKeys (pCs P) (pSs P) T
 
-theorem perFo_iff {T : Ty} : perFo P T = true ↔ FoTy P T ∧ FoKeys P T := by
+theorem perFo_iff {T : Ty} : perFo P T = true ↔ FoTy P T ∧ FoKeysB P T := by
   simp [perFo]
 
 theorem perFo_fo {T : Ty} (h : perFo P T = true) : FoTy P T := (perFo_iff.1 h).1
 
-theorem perFo_keys {T : Ty} (h : perFo P T = true) : foKeys (pCs P) (pSs P) T = true := by
+theorem perFo_keysB {T : Ty} (h : perFo P T = true) : FoKeysB P T := by
   simp only [perFo, Bool.and_eq_true] at h; exact h.2
 
+theorem perFo_keys {T : Ty} (h : perFo P T = true) : FoKeys P T := (perFo_keysB h).keys
+
 /-- The keys of a map of a type of `perTy` by its parts. -/
-theorem perFo_key {K : Ty} (hK : FoTy P K) (hKc : FoKeys P (.MapType K .UnitType)) :
+theorem perFo_key {K : Ty} (hK : FoTy P K) (hKc : FoKeysB P (.MapType K .UnitType)) :
     perFo P K = true :=
-  perFo_iff.2 ⟨hK, FoKeys.mapK hKc⟩
+  perFo_iff.2 ⟨hK, FoKeysB.mapK hKc⟩
 
 mutual
 /-- The types at which functions are related by their results: first-order ones, tuples, functions,
@@ -1203,7 +1205,7 @@ theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
       · rintro ⟨-, -, hK, k, t, xs, d, k', t', ys, d', e1, e2, hd, hok, hc⟩
         cases e1; cases e2
         obtain ⟨hs, hsd⟩ := sz hn
-        exact .mapS hK (FoKeys.mapK (V := .UnitType) hV.2.2.2) (.inl (FoKeys.countless hV.2.2.2))
+        exact .mapS hK (FoKeysB.keys hV.2.2.2).mapK (.inl (FoKeysB.keys hV.2.2.2).countless)
           (fun κ => (trc_relC (perFo_key hK hV.2.2.2) ih (szc κ hs) hsd (vc κ vx) (vc κ vy) ⟨tda, tdb⟩).2 (hc κ)) ((ih _ _ hsd ⟨tda, tdb⟩).2 hd) hok
     · rw [perT_fo_iff hf (fun _ h => by cases h)]
       exact ⟨fun t => ⟨hC, tr_fo t (perFo_fo hf)⟩,

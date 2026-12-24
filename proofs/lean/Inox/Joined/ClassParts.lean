@@ -106,10 +106,10 @@ theorem perT_adt_intro {W : Oracle} {B : Ask} {s c : Id} {tps Fs : List Ty} {xs 
       cases ha with
       | base h => simp [baseV] at h
       | adt hF' _ heq _ => cases hF.symm.trans hF'; exact heq
-    exact perT_of_fo _ _ _ (perFo_fo hf) (perFo_keys hf) (.adt hF (perL_tcvl h) heq rfl)
+    exact perT_of_fo _ _ _ (perFo_fo hf) (perFo_keysB hf) (.adt hF (perL_tcvl h) heq rfl)
       (.adt hF (perL_tcvl_right h) heq rfl)
       (by simp only [canonD, perL_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf)))
-        (FoKeys.ctorTys hF (perFo_keys hf)) h])
+        (FoKeysB.ctorTys hF (perFo_keysB hf)) h])
 
 /-- Values of a constructor of a sort without an equality of its own, whose fields are of one
 class position by position at their types, are of one class. Where the classes go by results, the
@@ -202,7 +202,7 @@ theorem selfsW_adtE {Ws : Oracle → Prop} {s c : Id} {tps Fs : List Ty} {xs : L
     simp only [Value.ADTV.injEq, true_and] at e
     obtain ⟨rfl, rfl⟩ := e
     cases hF.symm.trans hF'
-    exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf))) (FoKeys.ctorTys hF (perFo_keys hf)) hx
+    exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf))) (FoKeysB.ctorTys hF (perFo_keysB hf)) hx
 
 /-- Data values of one class are of one constructor, whose fields are of one class position by
 position. -/
