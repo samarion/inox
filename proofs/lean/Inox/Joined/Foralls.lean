@@ -5258,10 +5258,12 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- their parameters' types that the query has as integers, or, where the input has none, as
   -- where the lambda is only passed to a function, through a function that the certificate
   -- states applies function values of their parameters' types
-  -- the functions that apply the function values of parameters as those of `ps` by their codes
+  -- the functions that apply the function values of parameters as those of `ps` by their codes,
+  -- those that apply the results of function variables (`ψr`) too, which the lambdas that are such
+  -- results are compared through
   let appsOf (ps : List Param) : List (Id × Ty) :=
     ((L.ψ.filterMap fun (x, g) => if (fnT.lookup g).isSome then none else (L.xTy R x).map (g, ·)) ++
-      wa).filter fun (_, U) =>
+      wa ++ L.ψr.filterMap fun (x, g) => ((L.xTy R x).bind resTyOf).map (g, ·)).filter fun (_, U) =>
         tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))
   -- where the certificate has the body of the lambda, it has the function that applies it
   let eqApp (y : Id) (ps : List Param) : Option Id := r.lambdas.findSome? fun e =>
@@ -5279,7 +5281,9 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       | some (_, g) => acc ++ [(y, ps, b, g)]
       | none => match wa.find? (fun (_, U) => ofTy U) with
         | some (g, _) => acc ++ [(y, ps, b, g)]
-        | none => acc) []
+        | none => match L.ψr.find? (fun (x, _) => ((L.xTy R x).bind resTyOf).any ofTy) with
+          | some (_, g) => acc ++ [(y, ps, b, g)]
+          | none => acc) []
   -- the lambdas named by integers that no such function variable compares are compared through
   -- graphs of their own, one for each type without refinements, which only they apply
   -- the lambdas without captures of the bodies of functions without type parameters are
