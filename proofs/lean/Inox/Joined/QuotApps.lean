@@ -102,17 +102,17 @@ def FnTyped (O : Oracle) (P : Program) (ts : List Ty) (u : Ty) (w : Value) : Pro
     ∀ n r, fapply noGraph O P n w vs = .Ok r → HasE O P u r
 
 /-- A function value of a function type has results of its type on values of the erased types of the
-arguments, where these are types of data. -/
+arguments, where these are types of data whose collections carry their types (`Stored`). -/
 theorem fnTyped_of_type {O : Oracle} {P P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P)
     (hT : O.TypingWF P0) {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W)
     (hI : Inox.Quotient.InvDet O P W) {ts : List Ty} {u : Ty} (hts : Inox.Quotient.detBs W ts = true)
-    (hf : ts.all Inox.Quotient.flatB = true) (hu : Inox.Quotient.simpleT u = true) {w : Value}
+    (hf : ∀ t ∈ ts, ∀ v, HasE O P t v → Inox.Quotient.Stored O P t v) (hu : Inox.Quotient.simpleT u = true) {w : Value}
     (hw : O.has_type P (.Env [] []) w (.FunctionType ts u) = true) : FnTyped O P ts u w := by
   intro vs hl hvs n r hr
   have ha : O.have_types P (.Env [] []) vs ts = true := hT.detC _ _
     (Inox.Quotient.det_types hT hl fun p m => Inox.Quotient.hasE_closed hT hO hW hI (hvs p m)
       (Inox.Quotient.detBs_mem hts _ (List.of_mem_zip (a := p.1) m).2)
-      (.flat (List.all_eq_true.mp hf _ (List.of_mem_zip (a := p.1) m).2)))
+      (hf _ (List.of_mem_zip (a := p.1) m).2 _ (hvs p m)))
   have ht : O.has_type P (.Env [] []) r u = true := by
     have h := Inox.Truth.fapply_sound_guarded hO hTW hr
     rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at hw

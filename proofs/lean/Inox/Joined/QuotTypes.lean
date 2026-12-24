@@ -225,7 +225,10 @@ theorem flatTys_inst : FlatTys P (InstTy P W) where
     obtain ⟨h1, h2⟩ := h
     simp only [flatTyB, Bool.and_eq_true] at h2
     exact ⟨by simpa only [detB] using h1, flatTyB_elem h2.1 h2.2⟩
-  map h := by simp [InstTy, flatTyB] at h
+  map {t u} h := by
+    obtain ⟨h1, h2⟩ := h
+    simp only [flatTyB, detB, Bool.and_eq_true] at h1 h2
+    exact ⟨⟨h1.1, flatTyB_elem h2.1.1 h2.1.2⟩, ⟨h1.2, flatTyB_elem h2.2.1 h2.2.2⟩⟩
   adt {s c tps Fs} h hc F hF := by
     have h1 := h.1
     simp only [detB, Bool.and_eq_true] at h1
@@ -251,7 +254,7 @@ theorem flatTys_inst : FlatTys P (InstTy P W) where
     cases hc.symm.trans h3
     exact flat_fields hW h1.2 hs hf F hF
   ok h := flatTyB_ok h.2
-  noBagMap {T} h := by
+  noBag {T} h := by
     have := h.2
     cases T <;> first | rfl | simp [flatTyB] at this
 
@@ -272,7 +275,19 @@ theorem stored_flat {O : Oracle} (hO : O.Sound) {T : Ty} {v : Value} (h : HasE O
     refine .set hb ⟨0, ?_⟩ fun x _ => .flat (flatB_collPrim hp)
     rw [distinct_values_pk hO fun x hx => ofV_collPrim hp (h x hx)]
     simpa using nodup_collPrim hp h hd
-  | bag | map => intro hT; simp [flatTyB] at hT
+  | bag => intro hT; simp [flatTyB] at hT
+  | @map u w kt vt xs d h1 _ _ hk hw hd _ _ _ =>
+    intro hT
+    simp only [flatTyB, Bool.and_eq_true] at hT
+    obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hT.1.1
+    obtain ⟨q, hq⟩ := Option.isSome_iff_exists.mp hT.2.1
+    have hks : ∀ x ∈ map_keys xs, HasE O P u x := fun x hx => by
+      obtain ⟨b, hb⟩ := mem_map_keys_iff hx
+      exact h1 x b hb
+    refine .map hk hw ⟨0, ?_⟩ (fun _ _ _ => .flat (flatB_collPrim hp))
+      (fun _ _ _ => .flat (flatB_collPrim hq)) (.flat (flatB_collPrim hq))
+    rw [distinct_values_pk hO fun x hx => ofV_collPrim hp (hks x hx)]
+    simpa using nodup_collPrim hp hks hd
   | _ => intro _; exact .flat rfl
 
 /-- The values of the types of the instances of `W` have them whatever is assumed. -/
@@ -384,8 +399,7 @@ def InputRead.hasFns (R : InputRead) : Bool := R.hasFnVars || !R.codedLams.isEmp
 def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
   let W0 := plainInsts R.program (W.length + 1) W
   W0.all (plainInst R.program W0) && (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).all fun g => match erase (L.dTy R g) with
-    | .FunctionType ts u => ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t &&
-        Inox.Quotient.flatB t) && Inox.Quotient.simpleT u && plainTyB W0 u
+    | .FunctionType ts u => ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t) && Inox.Quotient.simpleT u && plainTyB W0 u
     | _ => false
 
 /-- The check of the types of an input with quotients, for a link that keeps the equality of the
@@ -596,7 +610,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have h5 := tysEqB_eq h.2.1.2
     simp only [List.cons.injEq, and_true] at h5
     simp only [h5, Bool.and_eq_true, List.all_eq_true] at h8
-    exact (h8.1.1 _ (List.mem_map_of_mem hi)).1
+    exact h8.1.1 _ (List.mem_map_of_mem hi)
   · intro g ks k hg v hv
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx
@@ -635,7 +649,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         (Nat.lt_succ_self _) ht
       rw [show env_types (.Env [] []) = [] from rfl, resolveT_nil, ← he, erase_erase, he] at hE
       refine ⟨?_, fnTyped_of_type hO hTW hTW hD hDi
-        (detBs_of fun t h => (h8.1.1 t h).1.1) (List.all_eq_true.mpr fun t h => (h8.1.1 t h).2) h8.1.2 ht⟩
+        (detBs_of fun t h => (h8.1.1 t h).1) (fun t h _ hv => stored_flat hO hv (h8.1.1 t h).2) h8.1.2 ht⟩
       cases hE with
       | prim h => simp at h
       | clo h1 h2 => exact (hc _ _ _ h1 h2).2.2
@@ -670,7 +684,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         (Nat.lt_succ_self _) ht
       rw [show env_types (.Env [] []) = [] from rfl, resolveT_nil, ← he, erase_erase, he] at hE
       refine ⟨?_, fnTyped_of_type hO hTW hTW hD hDi
-        (detBs_of fun t h => (h8.1.1 t h).1.1) (List.all_eq_true.mpr fun t h => (h8.1.1 t h).2) h8.1.2 ht⟩
+        (detBs_of fun t h => (h8.1.1 t h).1) (fun t h _ hv => stored_flat hO hv (h8.1.1 t h).2) h8.1.2 ht⟩
       cases hE with
       | prim h => simp at h
       | clo h1 h2 => exact (hc _ _ _ h1 h2).2.2
