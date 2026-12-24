@@ -26,7 +26,7 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing
 
 /-- The type of the values of a primitive class. -/
-def primTy : Inox.Prim.PrimC → Ty
+def classTy : Inox.Prim.PrimC → Ty
   | .unit => .UnitType
   | .char => .CharType
   | .real => .RealType
@@ -35,8 +35,8 @@ def primTy : Inox.Prim.PrimC → Ty
   | .fp e s => .FPType e s
   | .rm => .RoundingModeType
 
-theorem erase_primTy : ∀ c : Inox.Prim.PrimC, erase (primTy c) = primTy c := by
-  intro c; cases c <;> simp [primTy, erase]
+theorem erase_primTy : ∀ c : Inox.Prim.PrimC, erase (classTy c) = classTy c := by
+  intro c; cases c <;> simp [classTy, erase]
 
 /-- The primitive classes whose values are those of their types: all but the floating-point numbers of
 formats that `fp_format` refuses. -/
@@ -62,7 +62,7 @@ inductive KTy (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (E : Nat 
       KTy ar pk ek E k (.RefinementType x t p)
   | int : KTy ar pk ek E .int .IntegerType
   | bool : KTy ar pk ek E .bool .BooleanType
-  | prim {c : Inox.Prim.PrimC} (hc : primOk c = true) : KTy ar pk ek E (.prim c) (primTy c)
+  | prim {c : Inox.Prim.PrimC} (hc : primOk c = true) : KTy ar pk ek E (.prim c) (classTy c)
   | tuple {ks : List Kind} {ts : List Ty} (h : KTys ar pk ek E ks ts) :
       KTy ar pk ek E (.tuple ks) (.TupleType ts)
   | set {k : Kind} {t : Ty} (h : KTy ar pk ek E k t) : KTy ar pk ek E (.set k) (.SetType t)
@@ -90,7 +90,7 @@ inductive KTyF (ar : Id → Option Nat) (pk : Kind) (T : Nat → Ty) : Kind → 
   | elem (i : Nat) : KTyF ar pk T (.elem i) (T i)
   | int : KTyF ar pk T .int .IntegerType
   | bool : KTyF ar pk T .bool .BooleanType
-  | prim {c : Inox.Prim.PrimC} (hc : primOk c = true) : KTyF ar pk T (.prim c) (primTy c)
+  | prim {c : Inox.Prim.PrimC} (hc : primOk c = true) : KTyF ar pk T (.prim c) (classTy c)
   | tuple {ks : List Kind} {ts : List Ty} (h : KTysF ar pk T ks ts) : KTyF ar pk T (.tuple ks) (.TupleType ts)
   | set {k : Kind} {t : Ty} (h : KTyF ar pk T k t) : KTyF ar pk T (.set k) (.SetType t)
   | map {k v : Kind} {t u : Ty} (hk : KTyF ar pk T k t) (hv : KTyF ar pk T v u) :
@@ -370,7 +370,7 @@ def keyTyB (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (fe : Nat �
   | k, .RefinementType _ t _ => keyTyB ar pk ek fe Te k t
   | .int, .IntegerType => true
   | .bool, .BooleanType => true
-  | .prim c, t => primOk c && tyBeq (primTy c) t
+  | .prim c, t => primOk c && tyBeq (classTy c) t
   | .tuple ks, .TupleType ts => keyTysB ar pk ek fe Te ks ts
   | .set k, .SetType t => keyTyB ar pk ek fe Te k t
   | .map k v, .MapType t u => keyTyB ar pk ek fe Te k t && keyTyB ar pk ek fe Te v u

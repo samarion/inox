@@ -1011,13 +1011,266 @@ theorem good_map (hO : O.Sound) {k : Int} (hk : k ≤ unfold_count ss + 1) {u w 
 
 /-! ## Datatypes -/
 
+theorem lookup_ctor_name' {c c' s : Id} {ps : List Param} :
+    ∀ {xs : List Constructor}, lookup_ctor xs c = .Ok (.Constructor c' s ps) →
+      c' = c ∧ Constructor.Constructor c' s ps ∈ xs
+  | [], h => by simp [lookup_ctor] at h
+  | .Constructor d s2 ps2 :: rest, h => by
+    by_cases e : c = d
+    · subst e
+      simp only [lookup_ctor, ↓reduceDIte, Result.Ok.injEq, Constructor.Constructor.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact ⟨rfl, List.mem_cons_self⟩
+    · simp only [lookup_ctor, e, ↓reduceDIte] at h
+      obtain ⟨h1, h2⟩ := lookup_ctor_name' h
+      exact ⟨h1, List.mem_cons_of_mem _ h2⟩
+
+/-- The constructor of a value of a datatype. -/
+def adtCtor : Value → Option Id
+  | .ADTV c _ _ => some c
+  | _ => none
+
+/-- The fields of a value of a datatype. -/
+def adtArgs : Value → List Value
+  | .ADTV _ _ vs => vs
+  | _ => []
+
+/-- The values of the constructors of the sort `s` that `lookup_ctor` finds in `xs`, as in `cs`,
+with fields of their types at the arguments `targs`. -/
+def AdtIn (ss : List ADTSort) (cs : List Constructor) (s : Id) (targs : List Param)
+    (xs : List Constructor) (v : Value) : Prop :=
+  ∃ c vt vs ps, v = .ADTV c vt vs ∧ lookup_ctor xs c = .Ok (.Constructor c s ps) ∧
+    lookup_ctor cs c = .Ok (.Constructor c s ps) ∧
+    TypedL ss cs (erase_all (subst_types targs (param_types ps))) vs
+
+theorem value_eq_adt (hO : O.Sound) {c d : Id} {vt wt : List Ty} {vs ws : List Value}
+    (he : sort_equality PP c = none) (fuel : Int) :
+    O.value_eq PP fuel (.ADTV c vt vs) (.ADTV d wt ws) =
+      if c = d then O.value_eq PP fuel (.TupleV vs) (.TupleV ws) else .Ok false := by
+  rw [hO.value_eq, hO.value_eq (a := .TupleV vs)]
+  simp only [he, dite_eq_ite]
+
+open Classical in
+/-- Two values of constructors of a sort without equality are equal when their constructors are
+the same and their fields are equal. -/
+theorem veq_adt' (hO : O.Sound) {c d : Id} {vt wt : List Ty} {vs ws : List Value}
+    (he : sort_equality PP c = none) :
+    veq O PP (.ADTV c vt vs) (.ADTV d wt ws) =
+      (decide (c = d) && veq O PP (.TupleV vs) (.TupleV ws)) := by
+  by_cases e : c = d
+  · subst e
+    simp [veq, value_eq_adt hO he]
+  · simp [veq, value_eq_adt hO he, e]
+
+theorem sort_equality_of {c s n : Id} {ps : List Param} {tparams : List Id} {inv : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c s ps))
+    (hs : lookup_sort ss s = .Ok (.Sort n tparams inv none)) : sort_equality PP c = none := by
+  simp [sort_equality, hc, hs]
+
+theorem count_ctors_not_le {k c : Int} {s : Id} {targs : List Param} {xs : List Constructor} {m : Int}
+    (h : count_ctors ss cs k c s targs xs = some m) : ¬ k ≤ 0 := fun hk => by
+  rw [count_ctors.eq_def] at h; simp [hk] at h
+
+/-- Where the constructors are counted, so are the fields of each of the sort. -/
+theorem count_ctors_fields {k c : Int} {s : Id} {targs : List Param} :
+    ∀ {xs : List Constructor} {m : Int}, count_ctors ss cs k c s targs xs = some m →
+      ∀ {d : Id} {ps : List Param}, Constructor.Constructor d s ps ∈ xs →
+        ∃ m', count_product ss cs (k - 1) c (erase_all (subst_types targs (param_types ps))) = some m'
+  | [], _, _, _, _, hm => by simp at hm
+  | .Constructor d2 s2 ps2 :: rest, m, h, d, ps, hm => by
+    have hk := count_ctors_not_le h
+    rw [count_ctors.eq_def] at h
+    simp only [hk, ↓reduceDIte] at h
+    cases hr : count_ctors ss cs k c s targs rest with
+    | none => simp [hr] at h
+    | some m1 =>
+      simp only [hr] at h
+      rcases List.mem_cons.1 hm with e | hm
+      · simp only [Constructor.Constructor.injEq] at e
+        obtain ⟨rfl, rfl, rfl⟩ := e
+        simp only [↓reduceDIte] at h
+        cases hp : count_product ss cs (k - 1) c (erase_all (subst_types targs (param_types ps))) with
+        | none => simp [hp] at h
+        | some n => exact ⟨n, rfl⟩
+      · exact count_ctors_fields hr hm
+
+open Classical in
+/-- The values of the constructors of `xs` of a sort without equality are no more than their count,
+by induction over the constructors: a value of the first one has the code of its fields after `0`,
+another one its code among the others after `1`. -/
+theorem adt_coded (hO : O.Sound) {k c0 : Int} {s n0 : Id} {tparams : List Id} {inv : Option Id}
+    {targs : List Param} (hs : lookup_sort ss s = .Ok (.Sort n0 tparams inv none))
+    (IH : ∀ ts c m, count_product ss cs (k - 1) c ts = some m → Good O PP ss cs (k - 1) (.TupleType ts)) :
+    ∀ {xs : List Constructor} {m : Int}, count_ctors ss cs k c0 s targs xs = some m →
+      ∃ n, 0 ≤ n ∧ ((∃ d ps, Constructor.Constructor d s ps ∈ xs) → 1 ≤ n) ∧
+        (∀ c, 0 < c → count_ctors ss cs k c s targs xs = some (Semantics.min n c)) ∧
+        Coded (AdtIn ss cs s targs xs) (veq O PP) n
+  | [], m, h => by
+    have hk := count_ctors_not_le h
+    refine ⟨0, Int.le_refl 0, fun ⟨_, _, h⟩ => by simp at h, fun c hc => ?_, [], fun _ => .leaf 0,
+      by simp, ?_, ?_⟩
+    · rw [count_ctors.eq_def]; simp only [hk, ↓reduceDIte]
+      unfold Semantics.min; split <;> rfl
+    · rintro v ⟨_, _, _, _, _, hl, _⟩; simp [lookup_ctor] at hl
+    · rintro a b ⟨_, _, _, _, _, hl, _⟩; simp [lookup_ctor] at hl
+  | .Constructor d s2 ps :: rest, m, h => by
+    have hk := count_ctors_not_le h
+    rw [count_ctors.eq_def] at h
+    simp only [hk, ↓reduceDIte] at h
+    cases hr : count_ctors ss cs k c0 s targs rest with
+    | none => simp [hr] at h
+    | some m1 =>
+    simp only [hr] at h
+    obtain ⟨n', p', inh', c', R', g', l', mem', iff'⟩ := adt_coded hO hs IH hr
+    -- A value of a constructor of the list is of the first one or of the others.
+    have split : ∀ v, AdtIn ss cs s targs (.Constructor d s2 ps :: rest) v →
+        (∃ vt vs, v = .ADTV d vt vs ∧ s2 = s ∧ lookup_ctor cs d = .Ok (.Constructor d s ps) ∧
+          TypedL ss cs (erase_all (subst_types targs (param_types ps))) vs) ∨
+        (adtCtor v ≠ some d ∧ AdtIn ss cs s targs rest v) := by
+      rintro v ⟨c, vt, vs, ps', rfl, hl, hlc, ht⟩
+      by_cases e : c = d
+      · subst e
+        simp only [lookup_ctor, ↓reduceDIte, Result.Ok.injEq, Constructor.Constructor.injEq] at hl
+        obtain ⟨-, rfl, rfl⟩ := hl
+        exact .inl ⟨vt, vs, rfl, rfl, hlc, ht⟩
+      · simp only [lookup_ctor, e, ↓reduceDIte] at hl
+        exact .inr ⟨by simp [adtCtor, e], c, vt, vs, ps', rfl, hl, hlc, ht⟩
+    by_cases e : s2 = s
+    · subst e
+      simp only [↓reduceDIte] at h
+      cases hp : count_product ss cs (k - 1) c0 (erase_all (subst_types targs (param_types ps))) with
+      | none => simp [hp] at h
+      | some m2 =>
+      obtain ⟨n1, p1, c1, -, R1, g1, l1, mem1, iff1⟩ := IH _ _ _ hp
+      let g : Value → Code := fun v =>
+        if adtCtor v = some d then .node [.leaf 0, g1 (.TupleV (adtArgs v))] else .node [.leaf 1, g' v]
+      refine ⟨n1 + n', by omega, fun _ => by omega, fun c hc => ?_,
+        R1.map (fun a => .node [.leaf 0, a]) ++ R'.map (fun a => .node [.leaf 1, a]), g, ?_, ?_, ?_⟩
+      · rw [count_ctors.eq_def]
+        simp only [hk, ↓reduceDIte, c' c hc]
+        rw [← count_tuple, c1 c hc]
+        simp only []
+        rw [min_add_min (a := n1) (b := n') (by omega) (by omega) hc]
+      · simp only [List.length_append, List.length_map]
+        omega
+      · intro v hv
+        rcases split v hv with ⟨vt, vs, rfl, -, -, ht⟩ | ⟨hn, hv⟩
+        · simp only [g, adtCtor, adtArgs, ↓reduceIte]
+          exact List.mem_append_left _ (List.mem_map.2 ⟨_, mem1 _ (.tuple ht), rfl⟩)
+        · simp only [g, hn, ↓reduceIte]
+          exact List.mem_append_right _ (List.mem_map.2 ⟨_, mem' _ hv, rfl⟩)
+      · intro a b ha hb
+        rcases split a ha with ⟨vt, vs, rfl, -, hla, ht⟩ | ⟨hna, ha'⟩ <;>
+          rcases split b hb with ⟨wt, ws, rfl, -, -, hu⟩ | ⟨hnb, hb'⟩
+        · simp only [g, adtCtor, adtArgs, ↓reduceIte, Code.node.injEq, List.cons.injEq, and_true,
+            true_and, veq_adt' hO (sort_equality_of hla hs), decide_true, Bool.true_and]
+          exact iff1 _ _ (.tuple ht) (.tuple hu)
+        · obtain ⟨c, _, _, _, rfl, -, -, -⟩ := hb'
+          have hcd : ¬ c = d := by simpa [adtCtor] using hnb
+          simp [g, adtCtor, adtArgs, hcd, Ne.symm hcd, veq_adt' hO (sort_equality_of hla hs)]
+        · obtain ⟨c, _, _, _, rfl, -, hlc, -⟩ := ha'
+          have hcd : ¬ c = d := by simpa [adtCtor] using hna
+          simp [g, adtCtor, adtArgs, hcd, veq_adt' hO (sort_equality_of hlc hs)]
+        · simp only [g, hna, hnb, ↓reduceIte, Code.node.injEq, List.cons.injEq, true_and, and_true]
+          exact iff' a b ha' hb'
+    · simp only [e, ↓reduceDIte, Option.some.injEq] at h
+      have sub : ∀ v, AdtIn ss cs s targs (.Constructor d s2 ps :: rest) v → AdtIn ss cs s targs rest v :=
+        fun v hv => (split v hv).elim (fun ⟨_, _, _, e', _⟩ => absurd e' e) (·.2)
+      refine ⟨n', p', fun ⟨d', ps', hm⟩ => ?_, fun c hc => ?_, R', g', l', fun v hv => mem' v (sub v hv),
+        fun a b ha hb => iff' a b (sub a ha) (sub b hb)⟩
+      · rcases List.mem_cons.1 hm with e' | hm
+        · simp only [Constructor.Constructor.injEq] at e'
+          exact absurd e'.2.1.symm e
+        · exact inh' ⟨d', ps', hm⟩
+      · rw [count_ctors.eq_def]
+        simp only [hk, ↓reduceDIte, c' c hc, e]
+
 /-- The datatypes whose sorts have no equality, given the counts of the types of the fields of
 their constructors at the depth below. -/
 theorem good_adt (hO : O.Sound) (hS : SortsInhabited ss cs) {k c0 m : Int} {s : Id} {tps : List Ty}
     (h : count_upto ss cs k c0 (.ADTType s tps) = some m)
     (IH : ∀ ts c m, count_product ss cs (k - 1) c ts = some m → Good O PP ss cs (k - 1) (.TupleType ts)) :
     Good O PP ss cs k (.ADTType s tps) := by
-  sorry
+  obtain ⟨n0, tparams, inv, hs⟩ : ∃ n0 tparams inv,
+      lookup_sort ss s = .Ok (.Sort n0 tparams inv none) := by
+    rw [count_upto] at h
+    split at h
+    · exact ⟨_, _, _, by assumption⟩
+    · simp at h
+  have hcu : ∀ c, count_upto ss cs k c (.ADTType s tps) =
+      count_ctors ss cs k c s (zip_params tparams tps) cs := fun c => by
+    rw [count_upto]; simp only [hs]
+  rw [hcu] at h
+  obtain ⟨n, -, inh, cnt, R, g, l, mem, iff⟩ := adt_coded hO hs IH h
+  have typed_iff : ∀ v, Typed ss cs (.ADTType s tps) v ↔ AdtIn ss cs s (zip_params tparams tps) cs v := by
+    intro v
+    constructor
+    · intro hv
+      cases hv with
+      | prim hp _ => simp [primTy] at hp
+      | adt hl hsort ht =>
+        obtain ⟨rfl, -⟩ := lookup_ctor_name' hl
+        rw [hs] at hsort
+        simp only [Result.Ok.injEq, ADTSort.Sort.injEq] at hsort
+        obtain ⟨-, rfl, -⟩ := hsort
+        exact ⟨_, _, _, _, rfl, hl, hl, ht⟩
+    · rintro ⟨c, vt, vs, ps, rfl, hl, -, ht⟩
+      exact .adt hl hs ht
+  -- The fields of a value of the sort have an equality.
+  have fields : ∀ a, Typed ss cs (.ADTType s tps) a → ∃ c vt vs ps, a = .ADTV c vt vs ∧
+      lookup_ctor cs c = .Ok (.Constructor c s ps) ∧
+      Typed ss cs (.TupleType (erase_all (subst_types (zip_params tparams tps) (param_types ps)))) (.TupleV vs) ∧
+      KeyEq O PP (Typed ss cs (.TupleType (erase_all (subst_types (zip_params tparams tps) (param_types ps)))))
+        (veq O PP) := by
+    intro a ha
+    obtain ⟨c, vt, vs, ps, rfl, hl, -, ht⟩ := (typed_iff a).1 ha
+    obtain ⟨m', hm'⟩ := count_ctors_fields h (lookup_ctor_name' hl).2
+    obtain ⟨-, -, -, hE, -⟩ := IH _ _ _ hm'
+    exact ⟨c, vt, vs, ps, rfl, hl, .tuple ht, hE⟩
+  let r : Value → Value → Prop := fun a b =>
+    adtCtor a = adtCtor b ∧ veq O PP (.TupleV (adtArgs a)) (.TupleV (adtArgs b)) = true
+  have hK : KeyEq O PP (Typed ss cs (.ADTType s tps)) (veq O PP) := by
+    refine .of r ?_ ?_ ?_ ?_
+    · intro a b ha hb
+      obtain ⟨c, vt, vs, ps, rfl, hl, ht, hE⟩ := fields a ha
+      obtain ⟨d, wt, ws, ps', rfl, hl', hu, -⟩ := fields b hb
+      by_cases e : c = d
+      · subst e
+        rw [hl] at hl'
+        simp only [Result.Ok.injEq, Constructor.Constructor.injEq, true_and] at hl'
+        subst hl'
+        refine ((hE.eq _ _ ht hu).congr fun fuel => ?_).result (by simp [r, adtCtor, adtArgs])
+        rw [value_eq_adt hO (sort_equality_of hl hs)]; simp
+      · exact .const fun fuel => by
+          rw [value_eq_adt hO (sort_equality_of hl hs)]; simp [r, adtCtor, e]
+    · intro a ha
+      obtain ⟨c, vt, vs, ps, rfl, hl, ht, hE⟩ := fields a ha
+      exact ⟨rfl, hE.refl _ ht⟩
+    · intro a b ha hb hab
+      obtain ⟨c, vt, vs, ps, rfl, hl, ht, hE⟩ := fields a ha
+      obtain ⟨d, wt, ws, ps', rfl, hl', hu, -⟩ := fields b hb
+      obtain ⟨e, h2⟩ := hab
+      simp only [adtCtor, adtArgs, Option.some.injEq] at e h2
+      subst e
+      rw [hl] at hl'
+      simp only [Result.Ok.injEq, Constructor.Constructor.injEq, true_and] at hl'
+      subst hl'
+      exact ⟨rfl, hE.symm _ _ ht hu h2⟩
+    · intro a b c ha hb hc hab hbc
+      obtain ⟨c1, vt, vs, ps, rfl, hl, ht, hE⟩ := fields a ha
+      obtain ⟨c2, wt, ws, ps', rfl, hl', hu, -⟩ := fields b hb
+      obtain ⟨c3, ut, us, ps'', rfl, hl'', hw, -⟩ := fields c hc
+      obtain ⟨e, h2⟩ := hab
+      obtain ⟨e', h3⟩ := hbc
+      simp only [adtCtor, adtArgs, Option.some.injEq] at e e' h2 h3
+      subst e e'
+      rw [hl] at hl' hl''
+      simp only [Result.Ok.injEq, Constructor.Constructor.injEq, true_and] at hl' hl''
+      subst hl' hl''
+      exact ⟨rfl, hE.trans _ _ _ ht hu hw h2 h3⟩
+  obtain ⟨d, ps, hd⟩ := hS s n0 tparams inv none hs
+  exact ⟨n, inh ⟨d, ps, hd⟩, fun c hc => by rw [hcu]; exact cnt c hc, hK, R, g, l,
+    fun v hv => mem v ((typed_iff v).1 hv), fun a b ha hb => iff a b ((typed_iff a).1 ha) ((typed_iff b).1 hb)⟩
 
 
 /-! ## Every type with a count -/
