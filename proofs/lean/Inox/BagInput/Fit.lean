@@ -314,11 +314,12 @@ noncomputable def elemsAt (C : Coverage) (i : Nat) : Ty :=
   else if noBag C.names (erase (elemCode C i)) then erase (elemCode C i) else .IntegerType
 
 /-- How many type parameters the signature gives the sort `s`: none to those whose constructors have no
-kinds in terms of these, such as the sorts whose fields hold bags. -/
+kinds in terms of these, such as the sorts whose fields hold bags, and for the sorts with type parameters
+that `sorts` doesn't list, those of `arities`. -/
 def sortArity (S : CSig) (s : Id) : Option Nat :=
   match S.sorts.lookup s with
   | some (tps, _) => some tps.length
-  | none => if S.ctors.any (·.2.1 == s) && !S.pctors.any (·.2.1 == s) then some 0 else none
+  | none => if S.ctors.any (·.2.1 == s) && !S.pctors.any (·.2.1 == s) then some 0 else S.arities.lookup s
 
 mutual
 /-- Whether the sorts of a type have as many type arguments as the signature gives them type

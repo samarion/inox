@@ -1621,6 +1621,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     | none => []
   let S : CSig :=
     { ctors := ctors, pctors := pctors, funs := [], unint := [], flat := [], sorts := []
+      arities := R.inner.map fun (s, tps, _) => (s, tps.length)
       elems := E.elems.map (·, true, false), paramKind := paramKind
       merge := R.merge, mergeAt := R.mergeAt, invs := R.invs }
   -- the elements without bags, and those that quantifiers may range over
