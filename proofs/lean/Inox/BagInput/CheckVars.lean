@@ -315,7 +315,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO (hTW _) hok h hi' hc hfc
     hfd hfit (baggedOk_of_Q hfit hbg) hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
     (fun _ _ _ => rfl) hb hpf hef
-    fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL hgt
+    fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL har
+      (fitBase_cmp hfa.2) hgt
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>
     varOracle_typingWF hO hTA hR hne hx (hTW Q)
   have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
