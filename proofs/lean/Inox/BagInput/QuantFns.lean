@@ -458,8 +458,9 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true)
       (fun A A' i => quantBagCheck C J A A' i = true) (fun s tps => fieldSort C.sig C.names (argFnTyCheck C true J.args) s = some tps)
       (fun a d s args args' k => (quantInstCheck C J a s args args' k || hasFnInst J.fns D a d (s, args, args', k)) = true)
-      a d Γ T T' k → ∀ m, (d = true → m = none) → (d = false → m = m0) → CovEnc O1 C R0 Re m a Γ T T' k :=
+      (fun k t => keyC C k t = true) a d Γ T T' k → ∀ m, (d = true → m = none) → (d = false → m = m0) → CovEnc O1 C R0 Re m a Γ T T' k :=
     fun a d Γ T T' k h => refTy_encAt hB hR1 hk' hSo hFn ht0 (ftOf_same hs) hs hap
+    (fun _ _ h => keyC_sound h)
     (fun a t k ht => by
       obtain ⟨b, hb, ht⟩ := posA a t k ht
       have := (posAt b t k ht).2
@@ -483,7 +484,8 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       by simp only [quantPosCheck, h.2, Bool.true_or]⟩) h
   rw [refDetOf] at hrt
   have hrt := refTyOf_sound _ (Nat.lt_succ_self _) hrt
-  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 (eqs_of_notBoth (hna fun _ _ h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩)) hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc
+  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 (eqs_of_notBoth (hna fun _ _ h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩)) hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd
+    (fun _ _ h => keyC_sound h) henc
     (fun a t k ht => by
       obtain ⟨b, hb, ht⟩ := posA a t k ht
       have := (posAt b t k ht).2

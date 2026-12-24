@@ -51,6 +51,9 @@ structure CSig where
   /-- The constructors of the sorts with type parameters, whose fields refer to them by their
   position. -/
   pctors : List (Id × Id × List (Id × Kind)) := []
+  /-- The number of type parameters of the sorts with type parameters, for those that `sorts` doesn't
+  list (`CSig.arity`). -/
+  arities : List (Id × Nat) := []
   merge : Option (Id × Id) := none
   /-- The type arguments of the merges of maps, which have no type parameters: where the encoded
   program interprets the uninterpreted function of merges as the merge. -/
@@ -124,11 +127,12 @@ theorem entryOf_mem {β : Type} {l : List (Id × List Ty × β)} {f : Id} {tps :
   exact List.mem_of_find?_eq_some he
 
 /-- How many type parameters the signature gives the sort `s`: none to those whose constructors have no
-kinds in terms of these, such as the sorts whose fields hold bags. -/
+kinds in terms of these, such as the sorts whose fields hold bags, and for the sorts with type parameters
+that `sorts` doesn't list, those of `arities`. -/
 def CSig.arity (S : CSig) (s : Id) : Option Nat :=
   match S.sorts.lookup s with
   | some (tps, _) => some tps.length
-  | none => if S.ctors.any (·.2.1 == s) && !S.pctors.any (·.2.1 == s) then some 0 else none
+  | none => if S.ctors.any (·.2.1 == s) && !S.pctors.any (·.2.1 == s) then some 0 else S.arities.lookup s
 
 def CSig.sig (S : CSig) : Sig where
   ctors c := S.ctors.lookup c
