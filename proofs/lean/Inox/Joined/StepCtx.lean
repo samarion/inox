@@ -12,6 +12,8 @@ public import Inox.Joined.SplitProp
 public import Inox.Joined.TcvOfTyped
 public import Inox.Joined.UnfoldProp
 public import Inox.Joined.UnfoldStep
+public import Inox.Joined.TupleEta
+public import Inox.Joined.AdtEta
 public import Inox.LamBodies
 public import Inox.Steps.TesterTy
 import all Inox.FEval
@@ -418,10 +420,32 @@ def propCheck (fns : List FunDef) (Γ : List (Id × Ty)) (Fs : List Fact) (t t' 
   propCases (fun a => if inCtx Γ a then possRes cs ss GT fns Γ a else [.val true, .val false, .stuck, .oof])
     (fun e => inCtx Γ e && isBoolE cs ss GT Γ e) (Fs.filterMap Fact.expr?) t t'
 
+/-- `tuple`: the tuple of the components of `t'`, whose type is a tuple type of as many components
+(`tupleOfSels`), whatever `t'` is. -/
+def tupleEtaT (Γ : List (Id × Ty)) (t t' : Expr) : Bool :=
+  match tcE cs ss GT [] Γ t' with
+  | some (.TupleType Ts) => tupleOfSels Ts.length t t'
+  | _ => false
+
+/-- Every constructor of the sort `s` is `c`. -/
+def soleCtor (s c : Id) : Bool :=
+  cs.all fun | .Constructor d s' _ => s' != s || d == c
+
+/-- `eta`: the construction `t` of the fields of `t'`, of a sort without invariant, of the type of
+`t'`, for any type arguments and any `t'` (`adtOfSels`). With `keep`, every value of the sort is of
+the constructor. -/
+def adtEtaT (keep : Bool) (Γ : List (Id × Ty)) (t t' : Expr) : Bool :=
+  match t, tcE cs ss GT [] Γ t, tcE cs ss GT [] Γ t' with
+  | .ADT c _ _, some (.ADTType s A), some U =>
+    tyBeq (.ADTType s A) U && noInvCtor cs ss c && adtOfSels cs t t' && (!keep || soleCtor cs s c)
+  | _, _, _ => false
+
 /-- The result of the step `s` of the term `t`, for variables of the types `Γ` and under the facts
 `Gs` of the path, if the term type checks and the step keeps its value. With `keep`, the result also
 gets stuck where the term does: the rule has the same results (`revCheck`), the term never gets stuck,
-or the result keeps what may get stuck in it (`keepsStuck`). A call may be unfolded (`unfoldCheck`),
+or the result keeps what may get stuck in it (`keepsStuck`). A call may be unfolded (`unfoldCheck`), a tuple of
+the components of a term of a tuple type is the term (`tupleEtaT`), and so is a construction of its
+fields (`adtEtaT`),
 and a rule with the same results or an unfolding may go back. A step of any rule is one where the
 results of the conditions in the two terms make them the same (`casesCheck`). -/
 def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact)
@@ -432,7 +456,9 @@ def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty))
         keepsStuck cs (noInvCtor cs ss) (freeOfStuck cs ss GT fns Γ) t s.result) ||
       oneWay cs ss s.rule Fs s.result t && revCheck cs ss s.rule Fs s.result t ||
       s.rule == "unfold" && (unfoldCheck fns t s.result || unfoldCheck fns s.result t) ||
-      casesCheck cs ss GT fns keep Γ Fs t s.result) then some s.result
+      casesCheck cs ss GT fns keep Γ Fs t s.result ||
+      s.rule == "tuple" && tupleEtaT cs ss GT Γ t s.result ||
+      s.rule == "eta" && adtEtaT cs ss GT keep Γ t s.result) then some s.result
   else none
 
 end
@@ -724,6 +750,60 @@ theorem casesCheck_keeps {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTO
       | Stuck => rfl
       | OutOfFuel => rw [hr] at this; cases this
 
+omit hO in
+theorem valTys_length {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {Ts : List Ty} {xs : List Value}, valTys cs ss Ts xs = true → xs.length = Ts.length
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [valTys] at h
+  | _ :: _, [], h => by simp [valTys] at h
+  | _ :: _, _ :: _, h => by
+    simp only [valTys, Bool.and_eq_true] at h
+    simp [valTys_length h.2]
+
+omit hO in
+theorem adtEtaT_spec {cs : List Constructor} {ss : List ADTSort} {keep : Bool} {Γ : List (Id × Ty)}
+    {t t' : Expr} (h : adtEtaT cs ss GT keep Γ t t' = true) :
+    ∃ c tps es s A, t = .ADT c tps es ∧ tcE cs ss GT [] Γ t = some (.ADTType s A) ∧
+      tcE cs ss GT [] Γ t' = some (.ADTType s A) ∧ noInvCtor cs ss c = true ∧
+      adtOfSels cs t t' = true ∧ (keep = true → soleCtor cs s c = true) := by
+  unfold adtEtaT at h
+  split at h
+  · rename_i hTt hTe
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨hU, hi⟩, ha⟩, hk⟩ := h
+    have := Inox.tyBeq_eq _ _ hU
+    subst this
+    exact ⟨_, _, _, _, _, rfl, hTe, hTt, hi, ha, fun hk' => by simpa [hk'] using hk⟩
+  · cases h
+
+omit hO in
+theorem adt_valTy {cs : List Constructor} {ss : List ADTSort} {s : Id} {A : List Ty} {w : Value}
+    (h : valTy cs ss (erase (.ADTType s A)) w = true) :
+    ∃ c' xs c0 fs, w = .ADTV c' (erase_all A) xs ∧
+      lookup_ctor cs c' = .Ok (.Constructor c0 s fs) ∧ xs.length = fs.length := by
+  simp only [erase] at h
+  cases w with
+  | ADTV c' T xs =>
+    rw [valTy] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    split at h
+    · next Fs hF =>
+      unfold ctorTys at hF
+      split at hF
+      · next c0 s' fs _ tparams _ _ hc hs =>
+        split at hF
+        · next hst =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at hst
+          obtain ⟨rfl, -⟩ := hst
+          cases hF
+          refine ⟨c', xs, c0, fs, rfl, hc, ?_⟩
+          rw [valTys_length h, erase_all_len, List.length_map, Inox.QEquiv.param_types_length]
+        · cases hF
+      · cases hF
+    · cases h
+  | _ => simp [valTy, baseV] at h
+
 include hO in
 theorem stepRoot_part {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (s : Step)
     (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact) (e e' : Expr)
@@ -731,12 +811,78 @@ theorem stepRoot_part {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P
     PartStep (O.withAnswers (mixAns O P)) P (keep = true) GT [] Γ Gs e e' := by
   simp only [stepRoot, Option.ite_none_right_eq_some, Option.some.injEq] at h
   obtain ⟨h, rfl⟩ := h
-  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true,
-    Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true (unfoldCheck _ _ _)] at h
+  rw [Bool.and_eq_true] at h
   obtain ⟨h3, h⟩ := h
+  rw [Bool.or_eq_true, Bool.or_eq_true] at h
   refine ⟨Option.isSome_iff_exists.1 h3, fun tys vs hσ h0 hB hV hF => ?_⟩
   obtain rfl := h0 rfl
   have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
+  have typed : ∀ {a T}, tcE (pCs P) (pSs P) GT [] Γ a = some T → ∀ m w,
+      eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) a = .Ok w →
+      valTy (pCs P) (pSs P) (erase T) w = true :=
+    fun hT m w hw => tcv_valTy (tcv_eval hE.rest hE.call m _ hGT [] Γ _ _ _ _ hT hV
+      (fun x _ => hB x) hσ w hw)
+  rcases h with (h | h) | h
+  rotate_left
+  swap
+  · -- the construction of the fields of a term of its type
+    rw [Bool.and_eq_true] at h
+    have h := h.2
+    obtain ⟨c, tps, es, s0, A, rfl, hTt, hTe, hi, ha, hk⟩ := adtEtaT_spec h
+    obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+    simp only [pCs, pSs] at hTt hTe hi ha hk typed
+    have shape := fun {a} (hT : tcE cs ss GT [] Γ a = some (.ADTType s0 A)) m w hw =>
+      adt_valTy (cs := cs) (ss := ss) (typed hT m w hw)
+    have hlen : ∀ m c0 s1 fs0 T xs, lookup_ctor cs c = .Ok (.Constructor c0 s1 fs0) →
+        eval (O.withAnswers (mixAns O _)) (.Program fs cs ss is eqs ft) true m (.Env [] vs) s.result =
+          .Ok (.ADTV c T xs) → xs.length = fs0.length := fun m c0 s1 fs0 T xs hc hw => by
+      obtain ⟨c', xs', c1, fs1, hw', hc', hl⟩ := shape hTe m _ hw
+      cases hw'
+      rw [hc] at hc'
+      cases hc'
+      exact hl
+    refine ⟨fun m v hv => ⟨m, ?_⟩, fun hkp m hm => ⟨m, ?_⟩⟩
+    · obtain ⟨T, xs, hw, rfl⟩ := adtOfSels_ok rfl ha hi (hlen m) hv
+      obtain ⟨_, _, _, _, hv', -, -⟩ := shape hTt m _ hv
+      obtain ⟨_, _, _, _, hw', -, -⟩ := shape hTe m _ hw
+      simp only [Value.ADTV.injEq] at hv' hw'
+      rw [hw, hw'.2.1, ← hv'.2.1]
+    · have hk := hk hkp
+      refine adtOfSels_stuck rfl ha hi (fun w hw => ?_) hm
+      obtain ⟨c', xs, c1, fs1, rfl, hc', hl⟩ := shape hTe m w hw
+      obtain ⟨hmem, _, _, hkc⟩ := Inox.Simplified.lookup_ctor_mem hc'
+      cases hkc
+      have hcc : c' = c := by
+        simp only [soleCtor, List.all_eq_true] at hk
+        have := hk _ hmem
+        simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq, not_true_eq_false,
+          false_or] at this
+        exact this
+      subst hcc
+      exact ⟨_, _, _, _, _, hc', rfl, hl⟩
+  · -- the tuple of the components of a term of a tuple type
+    rw [Bool.and_eq_true] at h
+    have h := h.2
+    unfold tupleEtaT at h
+    split at h
+    · next Ts hT =>
+      have hq : ∀ m, eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) e =
+          eval (O.withAnswers (mixAns O P)) P true m (.Env [] vs) s.result := fun m =>
+        tupleOfSels_eval h fun v hv => by
+          have := tcv_valTy (tcv_eval hE.rest hE.call m _ hGT [] Γ _ _ _ _ hT hV
+            (fun x _ => hB x) hσ v hv)
+          simp only [erase] at this
+          cases v with
+          | TupleV W =>
+            refine ⟨W, rfl, ?_⟩
+            rw [valTy] at this
+            rw [← erase_all_len Ts]
+            exact valTys_length this
+          | _ => simp [valTy, baseV] at this
+      exact ⟨fun m v hv => ⟨m, (hq m) ▸ hv⟩, fun _ m hm => ⟨m, (hq m) ▸ hm⟩⟩
+    · cases h
+  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true,
+    Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true (unfoldCheck _ _ _)] at h
   have hV' : CtxV O P Γ vs := fun x T a hx ha => tcv_oracle (hV x T a hx ha)
   -- the facts hold with enough fuel, and so does the step
   obtain ⟨k, hk⟩ := pathH_facts hE hF
