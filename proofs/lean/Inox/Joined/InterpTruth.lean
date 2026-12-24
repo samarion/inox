@@ -193,7 +193,7 @@ variable {A : Ask} {O : Oracle} {P P₁ P₂ : Program} {pok : List (Id × Ty) �
   {GT : List (Callee × List Ty × List Ty × Ty)} {A₁ A₂ : Inox.Semantics.Asm}
 
 /-- A leaf of a typed query has eventually in `P₂` the truth that it has in `P₁`. -/
-theorem truth_leaf [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok) (hO : O.Sound)
+theorem interp_truth_leaf [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok) (hO : O.Sound)
     (hQ : AsmsIn A P (fun _ => False)) (hGT : GTOk P GT)
     (hc₁ : ∀ env p, A₁.as (capture env p) p = A₁.as env p)
     (hc₂ : ∀ env p, A₂.as (capture env p) p = A₂.as env p) {e : Expr}
@@ -267,7 +267,7 @@ theorem truth_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
   | succ s ih =>
     intro e hs Γ vs hq hl hE hB
     cases hpf : Inox.FMono.propForm e
-    · exact truth_leaf D hO hQ hGT hc₁ hc₂ hpf n hq hl hE hB
+    · exact interp_truth_leaf D hO hQ hGT hc₁ hc₂ hpf n hq hl hE hB
     have IH : ∀ a, sizeOf a < s → tcQ (pCs P) (pSs P) GT pok Γ a = true →
         QLeaves (AsmsOk (fun _ => False)) a → (∀ x, occurs_free x a = true → occurs_free x e = true) →
         TrAt O A₁ P₁ A₂ P₂ n (.Env [] vs) a := fun a ha hqa hla hf =>
