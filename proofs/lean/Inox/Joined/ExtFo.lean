@@ -87,7 +87,10 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
   by_cases on : ByResults.on
   · refine hR on T ?_ E v
     have ht := toldTy_tight (part := partFns P) (by simpa only [ToldR, on] using hT)
-    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h, ht]
+    rcases toldTy_cases hT with h | ⟨-, h⟩
+    · simp [toldTy, h, ht]
+    · rw [on] at h
+      simp [toldTy, h, ht]
   · refine (has_type_told hO hTW (by simpa [Told, ToldR, toldTy, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 

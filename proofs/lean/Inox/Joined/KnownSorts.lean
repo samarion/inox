@@ -32,38 +32,40 @@ open Inox.Semantics Inox.Bridge
 
 mutual
 /-- Types of `knTy`, datatypes of `knSorts` at such types, maps of keys of `keyTy` to values of such
-types that hold functions, and tuples and functions of these. -/
-def knR (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => knRs cs ss Ts && knR cs ss U
-  | .TupleType Ts => knRs cs ss Ts
+types that hold functions, tuples and functions of these, and, with `st`, sets of such types. -/
+def knR (st : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => knRs st cs ss Ts && knR st cs ss U
+  | .TupleType Ts => knRs st cs ss Ts
   | .ADTType s tps => knTy ss (fcSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
-      (decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps && knRs cs ss tps)
+      (decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps && knRs st cs ss tps)
   | .MapType K V => knTy ss (fcSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
-      (keyTy K && !foTy ss (foSorts cs ss) V && cmpK cs ss V && knR cs ss V)
+      (keyTy K && !foTy ss (foSorts cs ss) V && cmpK cs ss V && knR st cs ss V)
+  | .SetType T => knTy ss (fcSorts cs ss) (tcvSorts cs ss) (.SetType T) ||
+      (st && !foTy ss (foSorts cs ss) T && knR st cs ss T)
   | T => knTy ss (fcSorts cs ss) (tcvSorts cs ss) T
 /-- `knR` of each type. -/
-def knRs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+def knRs (st : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
-  | T :: Ts => knR cs ss T && knRs cs ss Ts
+  | T :: Ts => knR st cs ss T && knRs st cs ss Ts
 end
 
-theorem knRs_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
-    knRs cs ss Ts = true ↔ ∀ T ∈ Ts, knR cs ss T = true
+theorem knRs_iff {st : Bool} {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    knRs st cs ss Ts = true ↔ ∀ T ∈ Ts, knR st cs ss T = true
   | [] => by simp [knRs]
   | T :: Ts => by simp [knRs, knRs_iff (Ts := Ts)]
 
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them
 where functions are partial: of `typedTy` or of `knR`, whose functions may also be of datatypes and maps
 that hold functions. -/
-def typedPart (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool := typedTy cs ss T || knR cs ss T
+def typedPart (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool := typedTy cs ss T || knR false cs ss T
 
-/-- The types of `knR` in the program. -/
-abbrev KnR (P : Program) (T : Ty) : Prop := knR (pCs P) (pSs P) T = true
+/-- The types of `knR` in the program, with sets where `st`. -/
+abbrev KnR (st : Bool) (P : Program) (T : Ty) : Prop := knR st (pCs P) (pSs P) T = true
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {st : Bool}
 
 /-- The types of `knTy` are of `knR`. -/
-theorem knR_of_kn : ∀ (T : Ty), Kn P T → KnR P T
+theorem knR_of_kn : ∀ (T : Ty), Kn P T → KnR st P T
   | .FunctionType Ts U, h => by
     simp only [Kn, knTy, Bool.and_eq_true, knTys_iff] at h
     simp only [KnR, knR, Bool.and_eq_true, knRs_iff]
@@ -72,15 +74,19 @@ theorem knR_of_kn : ∀ (T : Ty), Kn P T → KnR P T
     simp only [Kn, knTy, knTys_iff] at h
     simp only [KnR, knR, knRs_iff]
     exact fun T hT => have := List.sizeOf_lt_of_mem hT; knR_of_kn T (h T hT)
-  | .ADTType _ _, h | .MapType _ _, h => by simp only [KnR, knR, h, Bool.true_or]
+  | .ADTType _ _, h | .MapType _ _, h | .SetType _, h => by simp only [KnR, knR, h, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .TypeParameter _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => h
 termination_by T => sizeOf T
 
+/-- Without `st`, the types of sets of `knR` are those of `knTy`. -/
+theorem kn_of_knR_set {T : Ty} (h : KnR false P (.SetType T)) : Kn P (.SetType T) := by
+  simpa only [KnR, knR, Bool.false_and, Bool.or_false] using h
+
 /-- The types of `knR` have no refinements. -/
-theorem knR_erase : ∀ (T : Ty), KnR P T → erase T = T
+theorem knR_erase : ∀ (T : Ty), KnR st P T → erase T = T
   | .FunctionType Ts U, h => by
     simp only [KnR, knR, Bool.and_eq_true, knRs_iff] at h
     simp only [erase, Ty.FunctionType.injEq]
@@ -101,9 +107,14 @@ theorem knR_erase : ∀ (T : Ty), KnR P T → erase T = T
     · exact knTy_erase _ h
     · have hK : erase K = K := by cases K <;> simp_all [keyTy, erase]
       simp only [erase, hK, knR_erase V h]
+  | .SetType T, h => by
+    simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨-, h⟩
+    · exact knTy_erase _ h
+    · simp only [erase, knR_erase T h]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .TypeParameter _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => knTy_erase _ h
 termination_by T => sizeOf T
 

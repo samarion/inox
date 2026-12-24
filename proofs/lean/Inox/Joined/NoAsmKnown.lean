@@ -35,7 +35,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.AnswerMono Inox.TypeSubst
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {st : Bool}
 
 /-! ## Types without type parameters, in any type environment -/
 
@@ -719,13 +719,58 @@ theorem sameOk_map {K V : Ty} (hK : keyTy K = true) (hV : SameOk O P V) :
 
 end Maps
 
+/-! ## Sets of values that hold functions -/
+
+/-- The typing at a type of sets is determined where that of the elements is. -/
+theorem knOk_set (hO : O.Sound) {T : Ty} (hT : KnOk O P T) : KnOk O P (.SetType T) := by
+  intro E v
+  cases v
+  case SetV t xs =>
+    obtain ⟨w, i⟩ := all_ok (O := O) (P := P)
+      (Q := fun T x => TCV O P T x ∧ noAsmV (Sf P) x = true) (.Env [] E) T xs fun x _ => hT E x
+    refine ⟨Oracle.WF.intro fun qa hqa => by
+      simp only [Oracle.rhsWith]
+      rw [w.agree hqa Oracle.consistent_detAnswer], fun h => ?_⟩
+    have := rhs_of_det h
+    simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at this
+    obtain ⟨ht, hx, m, hn⟩ := this
+    have hx := i (det_of_wf w hx)
+    rw [env_types, resolve_empty hO] at ht
+    have : Asked (Ask.admitted O P (.SetType T) (.SetV t xs)) := ⟨_, hn⟩
+    refine ⟨.set (tcve_iff.2 fun x h => (hx x h).1) ?_, ?_⟩
+    · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨ht, prims_distinct_of_values hO.toSoundRest hn⟩
+    · simp only [noAsmV]
+      exact noAsmVs_iff.2 fun x h => (hx x h).2
+  all_goals exact ok_false fun _ => rfl
+
+/-- Sets are the same alike with any answers that agree with determination where their elements are. -/
+theorem sameOk_set {T : Ty} (hT : SameOk O P T) : SameOk O P (.SetType T) := by
+  intro qa qa' hqa hqa' n a b ha hb na nb h
+  by_cases hn : 0 < n
+  · cases ha with
+    | base h0 => simp [baseV] at h0
+    | set hl _ =>
+      cases hb with
+      | base h0 => simp [baseV] at h0
+      | set hl' _ =>
+        rw [tcve_iff] at hl hl'
+        simp only [noAsmV, noAsmVs_iff] at na nb
+        rw [same_set hn] at h ⊢
+        refine ⟨fun x hx => ?_, fun y hy => ?_⟩
+        · obtain ⟨y, hy, h⟩ := h.1 x hx
+          exact ⟨y, hy, hT qa qa' hqa hqa' n _ _ (hl x hx) (hl' y hy) (na x hx) (nb y hy) h⟩
+        · obtain ⟨x, hx, h⟩ := h.2 y hy
+          exact ⟨x, hx, hT qa qa' hqa hqa' n _ _ (hl' y hy) (hl x hx) (nb y hy) (na x hx) h⟩
+  · exact same_zero (by omega) _ _
+
 /-! ## The types of `knR` -/
 
 /-- The typing of values at a type of `knR` is determined, and values of type-checked closures
 without assumptions of the type are the same alike with any answers that agree with
 determination. -/
 theorem knR_ok [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) :
-    ∀ T, KnR P T → KnOk O P T ∧ SameOk O P T
+    ∀ T, KnR st P T → KnOk O P T ∧ SameOk O P T
   | .FunctionType Ts U, hk => by
     have hk' := hk
     simp only [KnR, knR, Bool.and_eq_true, knRs_iff] at hk'
@@ -761,9 +806,15 @@ theorem knR_ok [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v 
     · exact knOk_sameOk hO hA _ hk
     · have hVo := knR_ok hO hA V hV
       exact ⟨knOk_map hO hK hVo.1, sameOk_map hO hK hVo.2⟩
+  | .SetType T, hk => by
+    simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
+    rcases hk with hk | ⟨-, hT⟩
+    · exact knOk_sameOk hO hA _ hk
+    · have hTo := knR_ok hO hA T hT
+      exact ⟨knOk_set hO hTo.1, sameOk_set hTo.2⟩
   | .IntegerType, hk | .BooleanType, hk | .UnitType, hk | .CharType, hk | .RealType, hk
   | .StringType, hk | .BVType _ _, hk | .FPType _ _, hk | .RoundingModeType, hk
-  | .TypeParameter _, hk | .SetType _, hk | .BagType _, hk
+  | .TypeParameter _, hk | .BagType _, hk
   | .PropType, hk | .PiType _ _, hk | .SigmaType _ _, hk | .RefinementType _ _ _, hk =>
     knOk_sameOk hO hA _ hk
 termination_by T => sizeOf T
@@ -773,7 +824,7 @@ questions of the types of the closures that it admits at the types of functions 
 program. -/
 theorem typesDetR_noAsm [KeepsAdmitted O P] (hO : O.Sound)
     (hA : ∀ t v, O.admits P t v = noAsmV (safeAll P) v) : TypesDetR O P where
-  fn {Ts U f E} hk hf := by
+  fn {st Ts U f E} hk hf := by
     have hk' := hk
     simp only [KnR, knR, Bool.and_eq_true, knRs_iff] at hk'
     have hTs := fun T (hT : T ∈ Ts) => knR_ok hO hA T (hk'.1 T hT)

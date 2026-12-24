@@ -56,7 +56,7 @@ the sorts `ss`: of `fcTy`, and, where functions are partial or the classes go by
 these is of `lo` (`tightTy`). -/
 def toldTy (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   (fcTy ss (fcSorts cs ss) (fun _ => true) T ||
-    (part || on) && knR cs ss T) && (!on || tightTy lo cs ss T)
+    (part || on) && knR on cs ss T) && (!on || tightTy lo cs ss T)
 
 theorem toldTy_tight {lo : List Ty} {part : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : toldTy lo part true cs ss T = true) : tightTy lo cs ss T = true := by
@@ -64,13 +64,13 @@ theorem toldTy_tight {lo : List Ty} {part : Bool} {cs : List Constructor} {ss : 
 
 theorem toldTy_cases {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : toldTy lo part on cs ss T = true) : fcTy ss (fcSorts cs ss) (fun _ => true) T = true ∨
-      (part = true ∨ on = true) ∧ knR cs ss T = true := by
+      (part = true ∨ on = true) ∧ knR on cs ss T = true := by
   have h := (Bool.and_eq_true_iff.1 h).1
   simpa only [Bool.or_eq_true, Bool.and_eq_true] using h
 
 /-- The types of `toldTy` are first-order, or of `knR`. -/
 theorem toldTy_fo {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (h : toldTy lo part on cs ss T = true) : foTy ss (foSorts cs ss) T = true ∨ knR cs ss T = true := by
+    (h : toldTy lo part on cs ss T = true) : foTy ss (foSorts cs ss) T = true ∨ knR on cs ss T = true := by
   rcases toldTy_cases h with h | h
   · exact .inl (fc_fo h)
   · exact .inr h.2
