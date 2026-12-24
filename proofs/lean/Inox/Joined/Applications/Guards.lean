@@ -1500,7 +1500,7 @@ theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
     exact ⟨_, rfl, by simp [HasV], vk_any_of_vr (.code hB hb), vk_any_of_vr (.code hB hb)⟩
 
 /-- The values that Inox gives a type that `Link.elKind` gives a kind are of it for `OfTy`. -/
-theorem elKind_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
+theorem elKind_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link}
     {T : Ty} {k : LK} (hk : L.elKind R T = some k) {vars : List Binding} {v : Value}
     (ht : O.has_type R.program (.Env [] vars) v T = true) : OfTy R.ctors R.sorts T v := by
   rcases Option.or_eq_some_iff.mp hk with hk | ⟨-, hk⟩
@@ -1509,7 +1509,7 @@ theorem elKind_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   · exact ofTy_of_tcv (tcv_of_clTy hO hTW (gk_spec hk).1 ht)
 
 /-- The values of the types that `Link.lowEl` accepts have lowerings of the kind and the type. -/
-theorem lowEl_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem lowEl_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} {r : TermSteps} {L : Link} {P : Program} (hF : FoData (dataOf r))
     (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)

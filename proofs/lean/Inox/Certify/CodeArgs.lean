@@ -48,7 +48,7 @@ def erasedRef (R : InputRead) (t : TRef) : Option TRef :=
   if t.tenv.isEmpty && upErase R.total (upTyped R) t.T then some { t with T := erase t.T } else none
 
 /-- A term is also one of the erasure of its type, where `erasedRef` gives it. -/
-theorem erasedRef_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem erasedRef_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {D : List Data} {K : CMap} {C : Lowered.Codes} {CT : DCodes} {M : SmtModel} {t t' : TRef}
     (ht : RefHold D O R.program K C CT M t) (h : erasedRef R t = some t') :
     RefHold D O R.program K C CT M t' := by

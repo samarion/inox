@@ -1079,22 +1079,22 @@ theorem givenAll_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] [KeepsAdmi
 
 /-- The values of the type `T`, one of `clTy` without function values or where functions are partial, are
 of its erasure too: they are the values of type-checked closures, and those of the erasure all are
-(`typedTy`, `typedPart`). -/
+(`totalTy`, `typedPart`). -/
 def upTyped (R : InputRead) (T : Ty) : Bool :=
   R.clTy T && (!R.total && typedPart R.ctors R.sorts (erase T) ||
-    noFun (erase T) && typedTy R.ctors R.sorts (erase T))
+    totalTy R.ctors R.sorts (erase T))
 
 omit [FunTyping] in
-theorem upTyped_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty}
+theorem upTyped_sound (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {T : Ty}
     (h : upTyped R T = true) {E : List Binding} (E' : List Binding) {v : Value}
     (hv : O.has_type R.program (.Env [] E) v T = true) :
     O.has_type R.program (.Env [] E') v (erase T) = true := by
   simp only [upTyped, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
   have ht := tcv_of_clTy hO hTW h.1 hv
-  rcases h.2 with ⟨hp, hT⟩ | ⟨hn, hT⟩
+  rcases h.2 with ⟨hp, hT⟩ | hT
   · exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hp]) hT
       (erase_erase T) E' ht
-  · exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inr hn) hT (erase_erase T) E' ht)
+  · exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inr hT) (erase_erase T) E' ht)
 
 mutual
 /-- The values of the type are of its erasure too, where `tot` says that functions are total and `up` that
@@ -1118,7 +1118,7 @@ end
 
 omit [FunTyping] in
 mutual
-theorem upErase_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) :
+theorem upErase_sound (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) :
     ∀ {T : Ty}, upErase R.total (upTyped R) T = true → ∀ {E : List Binding} (E' : List Binding) {v : Value},
       O.has_type R.program (.Env [] E) v T = true →
       O.has_type R.program (.Env [] E') v (erase T) = true
@@ -1183,7 +1183,7 @@ theorem upErase_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program
       · exact (has_type_sameClosed hTW h E E' v).symm.trans hv
       · exact upTyped_sound hO hTW h E' hv
     all_goals simp
-theorem upErases_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) :
+theorem upErases_sound (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) :
     ∀ {Ts : List Ty}, upErases R.total (upTyped R) Ts = true → ∀ {E : List Binding} (E' : List Binding)
       {vs : List Value}, List.Forall₂ (fun v t => O.has_type R.program (.Env [] E) v t = true) vs Ts →
       List.Forall₂ (fun v t => O.has_type R.program (.Env [] E') v t = true) vs (erase_all Ts)
@@ -1253,7 +1253,7 @@ def argTerms (D : List Data) (xs : List ArgConst) : List SmtTerm :=
 
 /-- The values that the constants of the arguments hold are those that the function value is applied
 to. -/
-theorem argsFit_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {D : List Data}
+theorem argsFit_sound (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {D : List Data}
     {K : CMap} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
     {Cd : Vals} {kt : KindTo} (hkt : KindToOk O R.program K C CT N Cd kt) {M : SmtModel} :
     ∀ {ps : List Param} {ks : List LK} {As : List Ty} {xs : List ArgConst} {ctx : List CVar}
