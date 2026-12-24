@@ -495,32 +495,17 @@ theorem callNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.F
   exact eval_callNoFail hO hty hS hP callOk_false (hEB e he) heu hwf hM.1.1 hc
     (Inox.Rules.inv_callsI hO hTW hty hS hP hEnv rfl rfl hEB hM hC q hq)
 
-/-- The terms of the failures of the calls of a body that apply codes of function values, by the functions
-`nf` of these (`Inox.Joined.Link.nf`), with `false` for the other calls. -/
-def codeFailT (r : TermSteps) (nf : List (Id × Id)) (f : Id) (us : List SmtTerm) : SmtTerm :=
-  (codeCall (dataOf r) (failPairsOf (sigsR r) nf) (fun _ _ => none) f us).getD (.Boolean false)
-
 /-- The clauses of `callNoFailClauses` for the functions whose bodies apply codes of function values: these
-applications don't fail either where the call gives a value (`codeFailT`). -/
+applications don't fail either where the call gives a value (`appFail`). -/
 def codeNoFailClauses (r : TermSteps) (nf : List (Id × Id)) : List SmtTerm :=
-  if (failPairsOf (sigsR r) nf).isEmpty then [] else
+  let ps := failPairsOf (sigsR r) nf
+  if ps.isEmpty then [] else
   (Inox.Rules.callsI r).flatMap fun q =>
     if __smtx_typeof q.1 = .Bool then
       (funEqs r).filterMap fun e =>
-        let c := callNoFail (codeFailT r nf) (dataOf r) (sigsR r) q e
+        let c := callNoFail (appFail (dataOf r) ps) (dataOf r) (sigsR r) q e
         if c = callNoFail (fun _ _ => .Boolean false) (dataOf r) (sigsR r) q e then none else c
     else []
-
-theorem codeFailT_ok {G : Graph} {O : Oracle} [Inox.Bridge.FunTyping] {P : Program} {r : TermSteps}
-    (hS : SigOk (dataOf r) (sigsR r)) {nf : List (Id × Id)} (hnf : ∀ p ∈ nf, NoAnswer G p.1 p.2) :
-    CallOk G O P (dataOf r) (sigsR r) (codeFailT r nf) := by
-  intro s hs M hw hC ts vs tenv hvs hts hv
-  unfold codeFailT
-  rcases h : codeCall (dataOf r) (failPairsOf (sigsR r) nf) (fun _ _ => none) s.name ts with _ | t
-  · rfl
-  obtain ⟨b, hb, hbi⟩ := codeCall_spec hS (failPairsOf_ok hnf)
-    (call := fun _ _ => none) (fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht) s hs hw hC vs ts hvs hts tenv h
-  rw [Option.getD_some, hb, hbi.mpr hv]
 
 /-- The clauses of `codeNoFailClauses` hold in the intended models. -/
 theorem codeNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.FunTyping] (hO : O.Sound)
@@ -533,6 +518,7 @@ theorem codeNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.F
     ∀ u ∈ codeNoFailClauses r nf, __smtx_model_eval M u = .Boolean true := by
   intro u hu
   unfold codeNoFailClauses at hu
+  simp only at hu
   split at hu
   · cases hu
   obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
@@ -541,10 +527,9 @@ theorem codeNoFailClauses_hold {G : Graph} [G.Reads] {O : Oracle} [Inox.Bridge.F
   · cases hu
   rename_i hc
   obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
-  simp only at heu
   split at heu
   · cases heu
-  exact eval_callNoFail hO hty hS hP (codeFailT_ok hS hnf) (hEB e he) heu hwf hM.1.1 hc
+  exact eval_callNoFail hO hty hS hP (appFail_ok hS (failPairsOf_ok hnf)) (hEB e he) heu hwf hM.1.1 hc
     (Inox.Rules.inv_callsI hO hTW hty hS hP hEnv rfl rfl hEB hM hC q hq)
 
 theorem holds_callNoFailCheck : TagSound callNoFailCheck := by

@@ -49,10 +49,12 @@ def failApps : SmtTerm → List SmtTerm → List SmtTerm
   | t@(.Apply _ _), acc => t :: acc
   | _, acc => acc
 
-/-- The applications that the clause `t` says don't fail, where it says that an expression has a value. -/
-def notFailApps : SmtTerm → List SmtTerm
-  | .not φ | .imp _ (.not φ) => failApps φ []
-  | _ => []
+/-- The applications that the clause `t` says don't fail, where one of its literals is that an expression has a
+value. -/
+def notFailApps (t : SmtTerm) : List SmtTerm :=
+  (clauseLits t []).flatMap fun
+    | .not φ@(.or _ _) | .not φ@(.ite _ _ _) => failApps φ []
+    | _ => []
 
 /-- The places of clauses by terms. -/
 abbrev PlaceMap := Std.HashMap SmtTerm (List Nat)
