@@ -3022,7 +3022,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · -- the unfolded typing of a variable
         obtain ⟨v0, hv0, hty⟩ := hTy x T hxT
         have hty1 : O.has_type R.program (Env.Env [] []) v0 (R.tyOf x T) = true := hty hcl
-        refine unfTypingOk_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH hEnv (fun hl B bs env' hE fuel v hv => ?_) (tv := fun _ => false) (fun _ h => by cases h)
+        refine unfTypingOk_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH hEnv (fun hl B bs env' hE fuel v hv => ?_) codesT_plain hC.noEq (tv := fun _ => false) (fun _ h => by cases h)
           (by rw [show L.parts = L0.parts by rcases hLL with rfl | rfl <;> rfl]
               exact fun d hd => ⟨(hWI bs hbs).2.1 d hd, ⟨hC.ctorInj, hC.noEq, codesT_plain, oneCode_link hCC⟩,
                 _, oneCode_own hCC, hEnvO⟩)
@@ -3158,7 +3158,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
             hLamC hInl hRef hMerge hBase hPS (L.sig_tyOk0 R hO) fuel.toNat hl _ _ _ hE rfl
             fuel (Int.self_le_toNat fuel) _ hv
-          exact ⟨h1, v', h2, B', h3⟩)
+          exact ⟨h1, v', h2, B', h3⟩) codesT_plain hC.noEq
         (hWA bsX hEnvX fun e he p hp => by
           obtain ⟨v', h1, h2, h3⟩ := hW e he p hp
           exact ⟨v', hX _ _ h1, h2, h3⟩) (fun y hy => hX _ _ (hTV y hy))
@@ -3990,7 +3990,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             obtain ⟨hcl, ht⟩ := hxg
             obtain ⟨v0, hv0, hty⟩ := hTy x T hxT
             refine typingP_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH hEo
-              (fun hl B bs env' hE fuel v hv => ?_) (fun es T a hl v bsE hu hty => ?_) 40 _ _ none p'
+              (fun hl B bs env' hE fuel v hv => ?_) codesT_plain hC.noEq
+              (fun es T a hl v bsE hu hty => ?_) 40 _ _ none p'
               ht v0 [] (fun A m => by simp only [fevalA, env_vars, hv0]) (hty hcl)
               (fun _ _ h => by cases h)
             · obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF

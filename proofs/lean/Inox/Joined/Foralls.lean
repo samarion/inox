@@ -33,6 +33,7 @@ public import Inox.Joined.TypedTy
 public import Inox.Lowered.PartsLow
 public import Inox.Joined.NoStuck
 public import Inox.Joined.PropQueryLink
+public import Inox.BagInput.Typed
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -6872,11 +6873,76 @@ def plainOk (R : InputRead) : Id → Bool :=
     (R.sorts.filterMap fun | .Sort s _ inv _ => if inv.isNone then some s else none)
   if Inox.Local.plainSortsCheck R.sorted S then (S.contains ·) else fun _ => false
 
+mutual
+/-- The types whose values, as `OfTy` gives them, are made of primitive values, tuples and
+constructions of the sorts of `S` alone, where the type parameters of `bd` are of such types: they
+hold no function values, sets, bags, maps nor propositions, so that a value of the query that one of
+them is lowered to is equal to itself. -/
+def structTy (S : List Id) (bd : Id → Bool) : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .UnitType
+  | .RoundingModeType | .FPType _ _ | .BVType _ _ => true
+  | .TypeParameter a => bd a
+  | .RefinementType _ T _ => structTy S bd T
+  | .TupleType Ts => structTys S bd Ts
+  | .ADTType s Ts => S.contains s && structTys S bd Ts
+  | _ => false
+/-- `structTy` of each type. -/
+def structTys (S : List Id) (bd : Id → Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => structTy S bd T && structTys S bd Ts
+end
+
+/-- The fields of the constructors of the sort `s` are of `structTy` given `S` and the type
+parameters of the sort. -/
+def structSort (cs : List Constructor) (ss : List ADTSort) (S : List Id) (s : Id) : Bool :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ tparams _ _) => cs.all fun
+    | .Constructor _ s' fs => s' != s || structTys S (tparams.contains ·) (param_types fs)
+  | _ => false
+
+/-- Removes, `n` times, the sorts of `S` that `structSort` doesn't hold of given `S`. -/
+def structSortsN (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S => structSortsN cs ss n (S.filter (structSort cs ss S))
+
+/-- The sorts whose fields are of `structTy` given them, or none. -/
+def structSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  let S := structSortsN cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+  if S.all (structSort cs ss S) then S else []
+
+theorem structSorts_spec (cs : List Constructor) (ss : List ADTSort) :
+    ∀ s ∈ structSorts cs ss, structSort cs ss (structSorts cs ss) s = true := by
+  intro s hs
+  unfold structSorts at hs ⊢
+  dsimp only at hs ⊢
+  split
+  · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
+  · next h => simp [h] at hs
+
+/-- The assumption `c` of the query is the equality of the lowering of `es` with itself, where `es`
+is of a datatype `T` whose sort has an equality of its own, as the typing of a free value of such a
+sort says that it is its own class: `T` is of `structTy`, and the types of the fields of the
+constructors of the input are those that Inox types as `OfTy` does (`Inox.BagInput.ctorsTyOk`). -/
+def ownEqTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es : Expr) (T : Ty)
+    (c : Expr) : Bool :=
+  match c, T with
+  | .Equals a b, .ADTType s _ =>
+    (match lookup_sort R.sorts s with
+      | .Ok (.Sort _ _ _ (some _)) => true
+      | _ => false) &&
+    Inox.BagInput.ctorsTyOk R.ctors R.sorts && Inox.BagInput.closedOk R.sorts true T &&
+    structTy (structSorts R.ctors R.sorts) (fun _ => false) T &&
+    (match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es with
+      | some (e'', _) => Inox.Lowered.exprEq 1000 e'' a && Inox.Lowered.exprEq 1000 e'' b
+      | none => false)
+  | _, _ => false
+
 /-- The assumption `c` of the query is one of the typing of the lowering of `es`, an expression of
 the input of the type `T`: the call of the typing symbol of `T`, a closed type, or, where `T` is
 `{z: B | p}` with `p` a pure predicate on `z` (`pureExprCheck`), `p` at `es`, lowered, or the
 predicate of one of the refinements of `T` (`refTypingOk`), or, where `T` is a datatype with an
-invariant, the call of the invariant at `es`, lowered. -/
+invariant, the call of the invariant at `es`, lowered, or, where its sort has an equality of its own,
+the equality of the lowering with itself (`ownEqTypingOk`). -/
 def leafTypingOk (R : InputRead) (L : Link) (tv : Id → Bool) (Γ : Id → Option (Expr × LK))
     (es : Expr) (T : Ty) (c : Expr) : Bool :=
   ((match c with
@@ -6905,7 +6971,8 @@ def leafTypingOk (R : InputRead) (L : Link) (tv : Id → Bool) (Γ : Id → Opti
   -- stands for (`trueVar`)
   (match c, T with
   | .Variable y, .TypeParameter _ => tv y
-  | _, _ => false)
+  | _, _ => false) ||
+  ownEqTypingOk R L Γ es T c
 
 /-- A value of the constructor `cI` at the type arguments `θ` that is lowered at the kind `k` is
 lowered to the constructor of this instance: `k` is the kind of the instance, or the datatype has
