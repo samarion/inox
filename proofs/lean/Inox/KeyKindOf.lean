@@ -10,11 +10,12 @@ import all Inox.Semantics
 /-!
 # The written types of map keys are of the kinds that the encoder gives them
 
-`keyOkK K ar pk tp t` checks a written type of keys: base types, the type parameters of `tp`, tuples, sets,
-maps and bags of these, types of functions and propositions, and datatypes with as many type arguments as
-`ar` gives their sorts, which are themselves such types for the sorts whose kinds hold them (`K.gen`), and
-else closed types of the kind `pk`. Under any substitution of the type parameters that gives those of `tp`
-kinds of `KTy`, the type is then of `KTy` at the kind that the encoder gives it (`kty_kindOf`).
+`keyOkK K ar pk tp t` checks a written type of keys: base types, floating-point numbers of the formats
+of `fp_format`, the type parameters of `tp`, tuples, sets, maps and bags of these, types of functions and
+propositions, and datatypes with as many type arguments as `ar` gives their sorts, which are themselves
+such types for the sorts whose kinds hold them (`K.gen`), and else closed types of the kind `pk`. Under
+any substitution of the type parameters that gives those of `tp` kinds of `KTy`, the type is then of `KTy`
+at the kind that the encoder gives it (`kty_kindOf`).
 -/
 
 namespace Inox.Encoded
@@ -68,17 +69,21 @@ mutual
 /-- The written types of keys whose kinds are of `KTy` at their types (`kty_kindOf`). -/
 def keyOkK (K : EncCfg) (ar : Id → Option Nat) (pk : Kind) (tp : Id → Bool) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .BagType _ | .FunctionType _ _ | .PiType _ _ | .PropType => true
+  | .RoundingModeType | .BagType _ | .FunctionType _ _ | .PiType _ _ | .PropType | .FPType _ _ => true
   | .TypeParameter a => tp a
   | .TupleType ts => keyOkKs K ar pk tp ts
   | .SetType t | .RefinementType _ t _ => keyOkK K ar pk tp t
   | .MapType k v => keyOkK K ar pk tp k && keyOkK K ar pk tp v
   | .ADTType s ts => ar s == some ts.length &&
       (if K.gen s then keyOkKs K ar pk tp ts else ts.isEmpty || (foK pk && keyArgsK K ar pk tp ts))
-  | .SigmaType _ _ => false
+  | .SigmaType ps t => keyOkKP K ar pk tp ps && keyOkK K ar pk tp t
 def keyOkKs (K : EncCfg) (ar : Id → Option Nat) (pk : Kind) (tp : Id → Bool) : List Ty → Bool
   | [] => true
   | t :: ts => keyOkK K ar pk tp t && keyOkKs K ar pk tp ts
+/-- `keyOkKs` at the types of parameters. -/
+def keyOkKP (K : EncCfg) (ar : Id → Option Nat) (pk : Kind) (tp : Id → Bool) : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => keyOkK K ar pk tp t && keyOkKP K ar pk tp ps
 /-- The type arguments of a sort whose kind doesn't hold them: closed types of the kind `pk`. -/
 def keyArgsK (K : EncCfg) (ar : Id → Option Nat) (pk : Kind) (tp : Id → Bool) : List Ty → Bool
   | [] => true
@@ -125,7 +130,9 @@ theorem kty_kindOf : ∀ {t : Ty}, keyOkK K ar pk tp t = true →
   | .FunctionType _ _, _ => .fn (by simp [subst_type, erase, kindOf, foKind])
   | .PiType _ _, _ => .fn (by simp [subst_type, erase, kindOf, foKind])
   | .PropType, _ => .fn (by simp [subst_type, erase, kindOf, foKind])
-  | .SigmaType _ _, h => by simp [keyOkK] at h
+  | .SigmaType ps t, h => by
+    simp only [keyOkK, Bool.and_eq_true] at h
+    simp only [subst_type, erase, kindOf]; exact .sigma (kty_kindsOfP h.1 h.2)
   | .RefinementType _ t _, h => by
     simp only [keyOkK] at h
     simp only [subst_type]; exact .refine (kty_kindOf h)
@@ -155,6 +162,7 @@ theorem kty_kindOf : ∀ {t : Ty}, keyOkK K ar pk tp t = true →
       rcases h with rfl | ⟨_, h⟩
       · exact .nil
       · exact kty_args h
+termination_by t _ => sizeOf t
 theorem kty_kindsOf : ∀ {ts : List Ty}, keyOkKs K ar pk tp ts = true →
     KTys ar pk ek E (kindsOf K (erase_all (subst_types sub ts))) ts
   | [], _ => by simp only [subst_types, erase_all, kindsOf]; exact .nil
@@ -162,6 +170,7 @@ theorem kty_kindsOf : ∀ {ts : List Ty}, keyOkKs K ar pk tp ts = true →
     simp only [keyOkKs, Bool.and_eq_true] at h
     simp only [subst_types, erase_all, kindsOf]
     exact .cons (kty_kindOf h.1) (kty_kindsOf h.2)
+termination_by ts _ => sizeOf ts
 theorem kty_args : ∀ {ts : List Ty}, keyArgsK K ar pk tp ts = true →
     KTys ar pk ek E (List.replicate ts.length pk) ts
   | [], _ => .nil
@@ -171,6 +180,18 @@ theorem kty_args : ∀ {ts : List Ty}, keyArgsK K ar pk tp ts = true →
     have := kty_kindOf ht
     rw [erase_subst_closedK sub hc, kindEq_eq hk] at this
     exact .cons this (kty_args hs)
+termination_by ts _ => sizeOf ts
+theorem kty_kindsOfP : ∀ {ps : List Param} {t : Ty}, keyOkKP K ar pk tp ps = true → keyOkK K ar pk tp t = true →
+    KTys ar pk ek E (kindsOf K (erase_all (append_types (subst_params sub ps) [subst_type sub t])))
+      (param_types ps ++ [t])
+  | [], _, _, ht => by
+    simp only [subst_params, append_types, erase_all, kindsOf, param_types, List.nil_append]
+    exact .cons (kty_kindOf ht) .nil
+  | .Param _ u :: ps, _, h, ht => by
+    simp only [keyOkKP, Bool.and_eq_true] at h
+    simp only [subst_params, append_types, erase_all, kindsOf, param_types, List.cons_append]
+    exact .cons (kty_kindOf h.1) (kty_kindsOfP h.2 ht)
+termination_by ps t _ _ => sizeOf ps + sizeOf t
 end
 end
 

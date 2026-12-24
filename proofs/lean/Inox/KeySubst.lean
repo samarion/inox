@@ -99,6 +99,7 @@ theorem KTy.subst : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek
   | _, _, .int => .int
   | _, _, .bool => .bool
   | _, _, .prim => by rw [KSub.kind_prim]; exact .prim
+  | _, _, .sigma h => by rw [KSub.kind_tuple, ← KSub.kinds_eq]; exact .sigma (KTys.subst h)
   | _, _, .tuple h => by rw [KSub.kind_tuple, ← KSub.kinds_eq]; exact .tuple (KTys.subst h)
   | _, _, .set h => by rw [KSub.kind_set]; exact .set (KTy.subst h)
   | _, _, .map h h' => by rw [KSub.kind_map]; exact .map (KTy.subst h) (KTy.subst h')
