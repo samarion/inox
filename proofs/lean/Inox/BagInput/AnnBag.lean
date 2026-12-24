@@ -84,45 +84,26 @@ theorem fnTys_eq_types {sets : Bool} : ∀ {ts : List Ty}, eq_types ss es sets t
     · exact fnTy_eq_type h.1
     · exact fnTys_eq_types h.2 u hu
 
-/-- The elements of the bags in the values of a sort are of types of functions only where its type
-arguments are or its fields hold bags of functions. -/
-theorem innerElems_fo (hin : ∀ e ∈ C.kinds.inner, ∀ b ∈ e.2.2, fnTy (elemOfBag b) = false) {s : Id} {ts : List Ty}
-    (hts : ∀ t ∈ ts, fnTy t = false) : ((innerElems C s ts).all fun u => !fnTy (erase u)) = true := by
-  unfold innerElems
-  split
-  · rename_i tps bs hl
-    have hm := lookup_mem hl
-    split
-    · simp only [List.all_map, List.all_eq_true, Function.comp, Bool.not_eq_true', fnTy_erase_eq]
-      intro b hb
-      exact fnTy_subst (fun x u h => hts u (ctx_type_zip_mem_of h)) _ (hin _ hm b hb)
-    · simp only [List.all_map, List.all_eq_true]
-      intro _ _; rfl
-  · rfl
-
 mutual
-/-- The types of elements of bags have no bags of functions. -/
+/-- The types of elements of bags have bags whose elements are of `fkTy`. -/
 theorem bagsFo_eq_type (hgen : EqSorts C ss es) : ∀ t : Ty, eq_type ss es true t = true → bagsFo C t = true
   | .TupleType ts, h => by simp only [eq_type] at h; simp only [bagsFo]; exact bagsFos_eq_types hgen ts h
   | .SetType u, h => by
     simp only [eq_type, Bool.true_and] at h; simp only [bagsFo]; exact bagsFo_eq_type hgen u h
   | .BagType u, h => by
     simp only [eq_type] at h
-    simp only [bagsFo, fnTy_erase_eq, fnTy_eq_type h, Bool.not_false, Bool.true_and]
-    exact bagsFo_eq_type hgen u h
+    simp only [bagsFo, Bool.and_eq_true]
+    exact ⟨by rw [fkTy_erase, fkTy_eq]; exact foKind_eq_type hgen u h, bagsFo_eq_type hgen u h⟩
   | .MapType k w, h => by
     simp only [eq_type, Bool.true_and, Bool.and_eq_true] at h
     simp only [bagsFo, Bool.and_eq_true]
     exact ⟨bagsFo_eq_type hgen k h.1, bagsFo_eq_type hgen w h.2⟩
   | .ADTType s tps, h => by
     simp only [eq_type, Bool.true_and, Bool.or_eq_true, Bool.and_eq_true] at h
-    simp only [bagsFo, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true]
+    simp only [bagsFo, Bool.or_eq_true, Bool.not_eq_true']
     rcases h with h | ⟨-, h⟩
     · exact .inl (hgen.1 s h)
-    · refine .inr ⟨bagsFos_eq_types hgen tps h, innerElems_fo hgen.2.2 fun t ht => ?_⟩
-      rw [erase_all_eq_map_erase] at ht
-      obtain ⟨t', ht', rfl⟩ := List.mem_map.1 ht
-      rw [fnTy_erase_eq]; exact fnTys_eq_types h t' ht'
+    · exact .inr (bagsFks_eq_types hgen tps h)
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .TypeParameter _, _ => rfl
@@ -134,7 +115,20 @@ theorem bagsFos_eq_types (hgen : EqSorts C ss es) : ∀ ts : List Ty, eq_types s
     simp only [eq_types, Bool.and_eq_true] at h
     simp only [bagsFos, Bool.and_eq_true]
     exact ⟨bagsFo_eq_type hgen t h.1, bagsFos_eq_types hgen ts h.2⟩
+theorem bagsFks_eq_types (hgen : EqSorts C ss es) : ∀ ts : List Ty, eq_types ss es true ts = true → bagsFks C ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [eq_types, Bool.and_eq_true] at h
+    simp only [bagsFks, Bool.and_eq_true, fkTy_eq]
+    exact ⟨⟨foKind_eq_type hgen t h.1, bagsFo_eq_type hgen t h.1⟩, bagsFks_eq_types hgen ts h.2⟩
 end
+
+/-- The erased types of the elements of bags are of `okTy`. -/
+theorem okTy_eq_type (hgen : EqSorts C ss es) {u : Ty} (hn : noBag C.names u = true)
+    (hb : eq_type ss es true u = true) : okTy C (erase u) = true := by
+  simp only [okTy, Bool.and_eq_true, Bool.or_eq_true]
+  exact ⟨⟨⟨noBag_erase _ u hn, by rw [kindOf_erase]; exact foKind_eq_type hgen _ hb⟩,
+    bagsFo_erase _ (bagsFo_eq_type hgen _ hb)⟩, .inl hgen.2.2⟩
 
 /-- The hook of bags: the encoder takes the bags that check at a type without its datatype, and
 the type of their elements is that of the elements of the index that `K_of C` gives them. -/
@@ -149,8 +143,8 @@ theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef
   obtain ⟨⟨⟨he, hb⟩, -⟩, -⟩ := hc
   simp only [bag_elem_type] at hb
   have hok : okTy C (erase u) = true := by
-    simp only [okTy, Bool.and_eq_true]
-    exact ⟨⟨noBag_erase _ u hn, foKind_eq_type hgen _ hb⟩, bagsFo_eq_type hgen _ hb⟩
+    have := okTy_eq_type hgen (noBag_erase _ u hn) hb
+    rwa [erase_erase] at this
   refine ⟨hok, ?_⟩
   have h := (elemsAt_bagOf hel (erase u) (erase_erase u) hok).1
   show erase t = erase (elemsAt C (bagOf C (erase u)))
