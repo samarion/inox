@@ -446,9 +446,10 @@ theorem predLow_of_funCheck (O : Oracle) {Gs G : Graph} {S : LSig} {R : InputRea
     obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := h
     simp only [predFormsB, hb, hb', Bool.and_eq_true] at hp
     replace hl : funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' .any (paramsFresh ps' ks) = true := by
-      rcases hl with hl | ⟨-, ⟨hs, hf⟩, hl⟩
+      rcases hl with hl | ⟨-, ⟨hs, hf⟩, hl | ⟨hn, -⟩⟩
       · exact hl
       · rwa [sameBody_prop hs hp.1 (hf.resolve_left (by simp [hp.1])) O R.program] at hl
+      · simp [hp.1] at hn
     exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, hp.1, hp.2,
       funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
   · cases h
