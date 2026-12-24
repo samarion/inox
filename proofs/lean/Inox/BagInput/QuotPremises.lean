@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Check
-import Inox.QuotPremises
+module
+
+public import Inox.BagInput.Check
+public import Inox.QuotPremises
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What the input gives of the sorts with an equality of a coverage

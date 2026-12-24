@@ -780,6 +780,18 @@ theorem foOf_noPreds (S : CSig) : foOf S.noPreds = foOf S := by
 /-- `sigOf C` without the predicates of refined types. -/
 noncomputable def bareOf (C : Coverage) : Sig := { sigOf C with refine := C.sig.noPreds.sig.refine }
 
+/-- What has no functions in the signature of the coverage has none in `bareOf`, whose elements past
+the coverage are first-order but for those of `fnElem`. -/
+theorem bareOf_fo {C : Coverage} {k : Kind} (h : Fo C.sig.sig k) : Fo (bareOf C) k := by
+  obtain ⟨A, ⟨h1, h2⟩, hk, he⟩ := h
+  have hm : ∀ i, C.sig.sig.foElem i = true → (bareOf C).foElem i = true := fun i hi => by
+    show (sigOf C).foElem i = true
+    rw [sigOf_foElem_lt (foElem_lt hi)]; exact hi
+  exact ⟨A, ⟨fun c s fs hc hs => ⟨(h1 c s fs hc hs).1, elemsFos_mono hm _ (h1 c s fs hc hs).2⟩,
+    fun c s fs hc hs => ⟨(h2 c s fs hc hs).1, elemsFos_mono hm _ (h2 c s fs hc hs).2⟩⟩, hk,
+    elemsFo_mono hm _ he⟩
+
+
 /-- The typing in the encoded program at the encodings of the types of elements that quantifiers may
 range over is determined. -/
 def ElemsFixed (O : Oracle) (C : Coverage) (Re : InputRead) : Prop :=
@@ -874,7 +886,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
   have hpf0 : elemsFo C.sig.noPreds.sig.foElem C.sig.noPreds.sig.paramKind = true :=
     (foElemsOk_sound (foElemsOk_of hel)).2.2
   exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
-    hO hTW hN hP hS hW hoT hoW hEq h12 hSo hC hqF hQ.stages cS cP pS pP hm sS sP
+    hO hTW hN hP hS hW hoT hoW hEq h12 hSo hC (fun s h => bareOf_fo (hqF s h)) hQ.stages cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C
       · rw [elt hi, κOf_lt hi]; exact elemKind_or (S := C.sig.noPreds) (elemOk_all hel i)
@@ -910,12 +922,12 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (plainSorts_none _) (plainSorts_none _) hsF (rangesCheck_moves (S := C.sig.noPreds) hF hO)
     (fun hB s args k hr =>
       invAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0
-        (hI (BaseCore.restrictBelow hA (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE hqf0 hpf0 (fun _ h => absurd rfl h) hB) s args k hr))
+        (hI (BaseCore.restrictBelow hA (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE hqf0 hpf0 hqF hB) s args k hr))
     (fun hB s args _ tps _ hl => predsAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA)
       (fun k x p p' h => by
         obtain ⟨L', rs, hm', hr'⟩ := refsFor_mem h
         exact ⟨(hbf (_, _, _, L', rs) hm' (k, x, p, p') hr').2, (hbf (_, _, _, L', rs) hm' (k, x, p, p') hr').1⟩) hfe hc0 hpc0
-      (hR (BaseCore.restrictBelow hA (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE hqf0 hpf0 (fun _ h => absurd rfl h) hB) s args tps hl))
+      (hR (BaseCore.restrictBelow hA (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE hqf0 hpf0 hqF hB) s args tps hl))
     (fun i hi => by
       by_cases hlt : i < top C
       swap
@@ -982,7 +994,7 @@ theorem sigOf_elemKind_fo {C : Coverage} (hel : elemsOk C.plain = true) {i : Nat
 theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
     (hel : elemsOk C.plain = true) (hA : C.sig.sig.fo (foOf C.sig)) (hbl : belowCheck C = true)
-    (hFs : C.FunsDefs O Ps P (elemsAt C))
+    (hFs : C.FunsDefs O Ps P (elemsAt C)) (hqF : ∀ s, C.sig.sig.eqs s ≠ none → Fo C.sig.sig (.adt s))
     (hB : Base O Ps P C.names R E (elemsAt C) (bareOf C) inv bi eq b1 b2) :
     Base O Ps P C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2 := by
   simp only [belowCheck, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hbl
@@ -1018,7 +1030,7 @@ theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
     cases h
   have h0 : BaseCore O Ps P C.names (relBelow (top C) R) E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
     BaseCore.restrictBelow (S := C.sig.noPreds.sig) (A := foOf C.sig) hA (fun i h => foElem_lt (C := C) h) hfe
-      hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (fun _ h => absurd rfl h) hB.toBaseCore
+      hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 hqF hB.toBaseCore
   have h1 : Base O Ps P C.names (relBelow (top C) R) E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
     { h0 with
       typed := fun i h => by rw [relBelow_lt (hql i h)]; exact hB.typed i (hq i h)
@@ -1097,7 +1109,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     (fun hB s args k hr => C.invs hok hB hFs hTe hr)
     (fun hB s args tps hl => C.fields hok hB hFs hTe (s := s) hl)
   refine ⟨?_, hfx⟩
-  have hb := base_refined hok hel hA hbl hFs hB
+  have hb := base_refined hok hel hA hbl hFs (fun s h => absurd (h0 s) h) hB
   have hp := hok.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
   refine Base.congrFo (sigOf_fo hA)

@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagStages
+module
+
+public import Inox.BagStages
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What the input gives of the sorts with an equality, for the stages of the elements of bags
