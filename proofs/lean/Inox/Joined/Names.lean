@@ -809,12 +809,6 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
 
-/-- The parameters of the quantifiers of the input that are datatypes at refined type arguments. -/
-def richQTys (R : InputRead) : List (Id × Ty) :=
-  (R.final.flatMap (qParams 1000)).filter fun (_, T) => match T with
-    | .ADTType _ tps => !tysEqB tps (erase_all tps)
-    | _ => false
-
 /-- The types of datatypes of the parameters and the results of the type `T` of function values,
 at any depth, with the datatypes of Logos of the type `T'` that the query gives them. -/
 def fnPairs : Nat → Ty → Ty → List (Ty × Id)
@@ -855,6 +849,14 @@ def typeDatas : Nat → Ty → List Ty
     | .FunctionType Ts U => (U :: Ts).flatMap (typeDatas n)
     | .PiType ps U | .SigmaType ps U => (U :: param_types ps).flatMap (typeDatas n)
     | _ => []
+
+/-- The parameters of the quantifiers of the input that are datatypes at refined type arguments, or sets,
+maps or tuples that hold datatypes at type arguments, whose names of constructors alone don't give their
+kinds. -/
+def richQTys (R : InputRead) : List (Id × Ty) :=
+  (R.final.flatMap (qParams 1000)).filter fun (_, T) => match baseTy T with
+    | .ADTType _ tps => !tysEqB tps (erase_all tps)
+    | T => (typeDatas 100 T).any (· matches .ADTType _ (_ :: _)) && !isFnTy T
 
 /-- The types of datatypes inside of sets and maps in the arguments and the results of the functions of the
 type `T`, `n` deep, where `f` says whether `T` is one of these and `c` whether it is inside of one of these
@@ -991,11 +993,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let μ0 := μ0 ++ (ps.filterMap fun (x, T) =>
     qSortPair (fun T => μ0.any fun p => sameInst p.1 T) qs x T)
   -- and, where `N.rich` says so, those of these parameters that are datatypes at refined type arguments,
+  -- and those that sets, maps and tuples among these parameters hold,
   -- whose values are lowered
   -- along the types of their fields (`kds`), as the typing symbols that guard the quantifiers of the
   -- query are those of these types
-  let μq : List (Ty × Id) := if N.rich then (richQTys R).filterMap fun (x, T) =>
-    qSortPair (fun _ => false) qs x T else []
+  let μq : List (Ty × Id) := if N.rich then (richQTys R).flatMap fun (x, T) =>
+    match (qs.lookup x).or ((N.vars.lookup x).bind (Γt.lookup ·)) with
+    | some T' => (dataPairs 100 T T').filter fun (U, _) => match U with
+      | .ADTType _ tps@(_ :: _) => argTys tps
+      | _ => false
+    | none => []
+    else []
   -- and those that the types of these parameters, and of those that the variables of the query
   -- witness, have inside
   let inQuants := ps.flatMap fun (x, T) =>

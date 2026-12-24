@@ -7830,9 +7830,11 @@ def Link.withResultApps (L : Link) (R : InputRead) : Link :=
 
 /-- The link where the datatypes of the typing symbols that differ from those of `Link.kf` only in the names
 of the variables of the refinements of their type arguments are lowered as these are, along the types
-of their fields: the symbols that guard the parameters of quantifiers have names of their own there. -/
+of their fields: the symbols that guard the parameters of quantifiers have names of their own there. So
+are the datatypes that the sets, maps and tuples of these types hold. -/
 def Link.withAlphaTys (L : Link) (R : InputRead) : Link :=
-  let new := (L.tys.filterMap fun (_, _, T) => match T with
+  let datas (T : Ty) : List Ty := if isFnTy T then [] else typeDatas 100 T
+  let new := ((L.tys.flatMap fun (_, _, T) => datas T).filterMap fun T => match T with
     | .ADTType s tps => if L.kf.any fun q => tyEq 100 (.ADTType q.1 q.2) T then none else
         (L.kf.find? fun q => tyAlpha T (.ADTType q.1 q.2)).bind fun q =>
           (L.μ.find? fun p => tyEq 100 p.1 (richTy (.ADTType q.1 q.2))).map fun p =>
@@ -7846,7 +7848,7 @@ def Link.withAlphaTys (L : Link) (R : InputRead) : Link :=
     kf := L.kf ++ new.map fun (s, tps, _) => (s, tps)
     kd := L.kd ++ new.filterMap fun (s, tps, _, d) => if d then some (s, tps) else none }
   { L' with tys := L.tys.map fun (g, k, T) =>
-      if new.any fun e => tyEq 100 (.ADTType e.1 e.2.1) T then
+      if (datas T).any fun U => new.any fun e => tyEq 100 (.ADTType e.1 e.2.1) U then
         (g, ((ekOf L'.τ (L'.ds R) T).or ((L'.gk R T).or (L'.fk R T))).getD k, T)
       else (g, k, T) }
 
