@@ -941,7 +941,6 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hchk0 := hchk
   simp only [firstOrderCheck, Bool.and_eq_true, List.all_eq_true] at hchk0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl0, -⟩, hFO⟩, -⟩, hvT0⟩, -⟩, -⟩, -, hsafe, -⟩, -, hlc⟩ := hchk0
-  have hsafe : r.safe = [] := List.isEmpty_iff.mp hsafe
   -- the constants of the lambdas are no other functions of the query
   have hlcS : ∀ p ∈ L.lc ++ L.lf, (∀ q ∈ L.φ, q.2 ≠ p.1) ∧ (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧
       (∀ c ∈ L.cs, c.1 ≠ p.1) ∧ (∀ m ∈ L.mg, m.h ≠ p.1 ∧ m.c ≠ p.1) ∧ L.appTy R p.1 = none :=
@@ -1571,6 +1570,21 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         have hk' : (L.sig R).kinds c θ = some (i, [k]) := hk
         exact .inr (graphTy_abs hHyps hq0 hk' (by simp only [G, quotGraph, hf, hk']; rfl) hret hps hpl)
       · cases h10
+  -- the class functions, which are the only ones that are marked so, never get stuck
+  have hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s := by
+    intro s hs h
+    have h := hsafe _ (freeSigs_safe hs h)
+    simp only [Link.absFn, hQL] at h
+    have h10 := q10 s hs
+    unfold absSigOk at h10
+    obtain ⟨e, hf⟩ := Option.isSome_iff_exists.mp (List.find?_isSome.mpr (List.any_eq_true.mp h))
+    obtain ⟨c, θ, g⟩ := e
+    simp only [hf] at h10
+    split at h10
+    · next i k x A hk hps =>
+      have hk' : (L.sig R).kinds c θ = some (i, [k]) := hk
+      exact ⟨_, by simp only [G, quotGraph, hf, hk']; rfl, fun vs _ => absBy_ns vs⟩
+    · cases h10
   have hHas : ∀ k v T E, O.has_type R.program E v T = true → contains_function v = false →
       Has (L.sig R).kinds { CodeTy O R L with coll := fun _ => True } k v → Has (L.sig R).kinds Cd k v := by
     intro k v T E' ht hc h
@@ -1920,16 +1934,16 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun d' hd he p hp => (h13 d' hd).resolve_left (fun h => h he) p hp) hv hvk hT
     exact ⟨w', a2, a3, fun m hm tys => by rw [fcall_graph (hGq _ _ _ _ _ h6 h1) (by omega)]; exact a1⟩
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
-  have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hAp hGa hGm hGc => firstOrder_model off hful hO hTW hTQ hsrc0 hchk
+  have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hGq hL hIn hGt hGf hGlf hNS hAp hGa hGm hGc => firstOrder_model off hful hO hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ _ => trivial)
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
-    hvG hL hIn hGt hGf hGlf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs hHas
+    hvG hL hIn hGt hGf hGlf hNS (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) (hOv hGq) hvsT hbs hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol (hUp hBase) hIL
     (fun k v w v' w' m hk => (hxq k hk).elim (hBase.hyps.quotExt hTW.toAnswered k v w v' w' m)
       (fnXq_ext (Cd := Cd) off hO hEC hTW hflat (fun _ _ h => h.1) k v w v' w' m))
   obtain ⟨-, hU0, -⟩ := model (G1 := G) (fun c g s θ k h hk => by
       have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
-      simp only [G, quotGraph, Quots.absAt_find h, hk']) hL0 hIn hGt hGf hGlf hAp (fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp)
+      simp only [G, quotGraph, Quots.absAt_find h, hk']) hL0 hIn hGt hGf hGlf hNS hAp (fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp)
     (fun m hm => ⟨by rw [(hGmB m hm).2.1]; simp, by rw [(hGmB m hm).2.2]; simp⟩) hGcB
   simp only [sourceCheck, Bool.and_eq_true] at hsrc0
   have hDf := foData_of_check hsrc.1.1.1.1
@@ -1949,6 +1963,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     (fun q hq => by
       rw [ansGraph_none (q16 _ (List.mem_append_right _ hq)).2]
       exact hGlf q hq)
+    (fun s hs h => by
+      obtain ⟨gg, h1, h2⟩ := hNS s hs h
+      exact ⟨gg, ansGraph_some hnone h1, h2⟩)
     hBase.apps
     (fun g p h => by
       obtain ⟨gg, h⟩ := hGa g p h

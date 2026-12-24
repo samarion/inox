@@ -112,7 +112,7 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
     {vs : List Value} {bs bs' : List Binding} {g : Id → Value}
     {CT : DCodes} (hCl : ∀ xs, Dist O R.program xs → Cl xs) (hCT : L.Takes R cd CT)
     {Pq P0 : Program} {G : Graph} (hC : Ctors R.program Pq (L.sig R))
-    {Γq : List (Id × Ty)} (hlink : linkCheckOn Γq qOk R r L = true) (hLp0 : linkProgram R r L0 = linkProgram R r L)
+    {Γq : List (Id × Ty)} {nf : Id → Bool} (hlink : linkCheckOn Γq qOk R r L nf = true) (hLp0 : linkProgram R r L0 = linkProgram R r L)
     (hFb0 : freeBodies R r L0 = freeBodies R r L)
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hff : List.Forall₂ (fun v T => FieldFns O R T v ∨
@@ -470,8 +470,8 @@ theorem noInput_env {Cl : List Value → Prop} {O : Oracle} {R : InputRead} {r :
 input. -/
 theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link}
     {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    (hsrc : sourceCheck r = true) {Γq : List (Id × Ty)}
-    (hlink : linkCheckOn Γq qOk R r L = true)
+    (hsrc : sourceCheck r = true) {Γq : List (Id × Ty)} {nf : Id → Bool}
+    (hlink : linkCheckOn Γq qOk R r L nf = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L0)) (hLap : L0.appTy R = L.appTy R)
     (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (hLτs : L0.τs = L.τs) (hLed : L0.ds R = L.ds R)
     (hLfg : L0.fg = L.fg) (hLna : L0.na = L.na)
@@ -791,8 +791,8 @@ theorem elems_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 theorem noInput_typed {Cl : List Value → Prop} {Hv : Ty → Value → Prop} {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link} [PerLink O R L]
     {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} {I IA : Id → Option Id} (hCl : ∀ xs, Dist O R.program xs → Cl xs) (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0))
-    (htyped : typedCheckW I IA R r L0 = true) {Γq : List (Id × Ty)}
-    (hlink : linkCheckOn Γq qOk R r L = true)
+    (htyped : typedCheckW I IA R r L0 = true) {Γq : List (Id × Ty)} {nf : Id → Bool}
+    (hlink : linkCheckOn Γq qOk R r L nf = true)
     (hLc : (L0.sig R).ctors = (L.sig R).ctors) (hLrefs : L0.refinements R = L.refinements R)
     (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (_hLτs : L0.τs = L.τs) (_hLed : L0.ds R = L.ds R)
     (_hLfg : L0.fg = L.fg) (hLkd : L0.kd = L.kd) (hLkf : L0.kf = L.kf)
