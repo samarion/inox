@@ -589,11 +589,6 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
   default value`), so cvc5 answers `unknown` on these inputs, with merges or without. The samples of
   `bag-elements/map-merges` on the branch `scratch-bag-element-samples` show it, next to bags and in
   total programs;
-- in total programs, merges whose keys aren't primitive values or type parameters: the type of the
-  function of merges at its type arguments (`tyAt`) leaves the bound variable of its predicate at the
-  type parameter of the declaration, which `mergeBinderTy` takes only where quantifiers skip stuck
-  instances, that is in partial programs, and the semantics compares the keys with values of that
-  type parameter, which is stuck in total programs;
 - in the check of the functions of the input (`interpsTypedCheck` with `mergeWide`), the types of keys
   and values of merges other than primitive types and type parameters are also their own encodings,
   mention no bag, and their sorts have the arities of the signature, so that the merge relates to itself

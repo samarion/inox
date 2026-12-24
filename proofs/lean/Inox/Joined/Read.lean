@@ -2858,16 +2858,62 @@ def paramTys : Ty → List Ty
   | .PiType ps _ => param_types ps
   | _ => []
 
-/-- The type `T` of function values where the type parameters of `σ` are their types. -/
-def tyAt (σ : List (Id × Ty)) : Ty → Ty
-  | .FunctionType Ts U =>
-    .FunctionType (Inox.Simplified.substTys σ Ts) (Inox.Simplified.substTy σ U)
-  | .PiType ps U => .PiType (Inox.Simplified.substParams σ ps) (Inox.Simplified.substTy σ U)
-  | T => Inox.Simplified.substTy σ T
+/-- The type `T` of function values where the type parameters of `σ` are their types, also in its
+refinements and dependent types and in the expressions these contain (`dsubst`), so that a predicate
+of the type quantifies over the values of the types of `σ`. -/
+def tyAt (σ : List (Id × Ty)) (T : Ty) : Ty := Inox.TypeSubst.dsubst (fun a => σ.lookup a) T
 
-theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
-  cases T <;> simp [tyAt, Inox.Simplified.substTy_nil, Inox.Simplified.substTys_nil,
-    Inox.Simplified.substParams_nil]
+theorem tyAt_nil (T : Ty) : tyAt [] T = T := Inox.TypeSubst.dsubst_noS T
+
+mutual
+/-- Without its refinements, a type where the type parameters are replaced everywhere is the type
+where they are replaced outside of the expressions of its refinements. -/
+theorem erase_dsubst (σ : List (Id × Ty)) : ∀ T : Ty,
+    erase (Inox.TypeSubst.dsubst (fun a => σ.lookup a) T) = erase (Inox.Simplified.substTy σ T)
+  | .TypeParameter a => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy]
+    cases σ.lookup a <;> rfl
+  | .TupleType Ts => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_all_dsubsts σ Ts]
+  | .SetType u => by simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ u]
+  | .BagType u => by simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ u]
+  | .MapType u w => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ u, erase_dsubst σ w]
+  | .FunctionType Ts u => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_all_dsubsts σ Ts,
+      erase_dsubst σ u]
+  | .ADTType s Ts => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_all_dsubsts σ Ts]
+  | .RefinementType x b p => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_dsubst σ b]
+  | .PiType ps u => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_params_psubst σ ps,
+      erase_dsubst σ u]
+  | .SigmaType ps u => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy, erase, erase_params_psubst σ ps,
+      erase_dsubst σ u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .PropType => by
+    simp only [Inox.TypeSubst.dsubst, Inox.Simplified.substTy]
+theorem erase_all_dsubsts (σ : List (Id × Ty)) : ∀ Ts : List Ty,
+    erase_all (Inox.TypeSubst.dsubsts (fun a => σ.lookup a) Ts) =
+      erase_all (Inox.Simplified.substTys σ Ts)
+  | [] => by simp only [Inox.TypeSubst.dsubsts, Inox.Simplified.substTys]
+  | T :: Ts => by
+    simp only [Inox.TypeSubst.dsubsts, Inox.Simplified.substTys, erase_all, erase_dsubst σ T,
+      erase_all_dsubsts σ Ts]
+theorem erase_params_psubst (σ : List (Id × Ty)) : ∀ ps : List Param,
+    erase_params (Inox.TypeSubst.psubst (fun a => σ.lookup a) ps) =
+      erase_params (Inox.Simplified.substPs σ ps)
+  | [] => by simp only [Inox.TypeSubst.psubst, Inox.Simplified.substPs]
+  | .Param x T :: ps => by
+    simp only [Inox.TypeSubst.psubst, Inox.Simplified.substPs, erase_params, erase_dsubst σ T,
+      erase_params_psubst σ ps]
+end
+
+/-- Without its refinements, the type at type arguments is that of `Simplified.substTy`. -/
+theorem erase_tyAt (σ : List (Id × Ty)) (T : Ty) :
+    erase (tyAt σ T) = erase (Inox.Simplified.substTy σ T) := erase_dsubst σ T
 
 /-- The result `r` of a function value of the type `T` at the arguments `xs` is of the type of its
 result, refinements included, where the parameters of a dependent type are bound to the arguments. -/
@@ -5796,6 +5842,10 @@ def readInputKinds (certificate : Sexp) :
           (Inox.Input.readSortTy c tps 100 s).map (Param.Param x)).map (Ty.PiType · U)
       | none => (ps.mapM (Inox.Input.readSortTy c tps 100)).map (Ty.FunctionType · U)
     pure (t.id f, tps, T)
+  -- the printer of the sources of total programs also declares a function with type parameters at
+  -- the types of its instances, which are not functions of their own
+  let unintTys := unintTys.filter fun (f, tps, _) =>
+    !tps.isEmpty || !unintTys.any fun (g, tps', _) => g == f && !tps'.isEmpty
   -- where the solver compares functions by their values, an equality of values of a type that
   -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
   let extEq := !(sectionOf certificate "simplifications").contains
