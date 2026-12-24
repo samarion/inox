@@ -8,6 +8,7 @@ public import Inox.Joined.Read
 public import Inox.Joined.LamBeta
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
+public import Inox.Joined.EqCov
 public import Inox.Joined.ClassTypes
 public import Inox.Joined.KnownTy
 public import Inox.Joined.TypedTy
@@ -1593,6 +1594,9 @@ def Link.ins (L : Link) (R : InputRead) : Insts where
   sort := L.srt
   targs := L.instTargs R
   richId := L.rich
+  eqTyped i := eqCovB (.Program R.funs R.ctors R.sorts [] R.funEq
+    (if R.total then .TotalFunctions else .PartialFunctions))
+    (.ADTType (L.srt i) (L.instTargs R i))
 
 /-- The type parameters of the sort of the instance `i` with its type arguments (`instTargs`). -/
 def Link.instSub (L : Link) (R : InputRead) (i : Id) : List (Id × Ty) :=
