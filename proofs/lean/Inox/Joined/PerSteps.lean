@@ -30,8 +30,11 @@ open Inox.Semantics Inox.Bridge
 
 variable {O : Oracle} {P : Program} {S : FnSpec O P}
 
-/-- `Steps` whose relation is of admitted values, functions of what `S` asks if one side is. -/
+/-- `Steps` whose relation is of admitted values, functions of what `S` asks if one side is, and relates
+the elements of sets. -/
 structure StepsTo (S : FnSpec O P) (R : Ty → Value → Value → Prop) : Prop extends Steps S R where
+  sets : ∀ {T t xs t' ys}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false →
+    R (.SetType T) (.SetV t xs) (.SetV t' ys) → SetR (R T) xs ys
   tcv : ∀ {T a b}, R T a b → TCV O P T b
   adm : ∀ {Ts U f g}, R (.FunctionType Ts U) f g → S.adm (.FunctionType Ts U) f →
     S.adm (.FunctionType Ts U) g
@@ -111,6 +114,19 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
       exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
         (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
           (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
+  case SetType T =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+    · obtain ⟨-, -, t1, xs, t2, ys, rfl, rfl, hs⟩ := (perT_set hf).1 h
+      obtain ⟨t3, zs, rfl, -⟩ := tcv_set tb
+      obtain ⟨t4, ws, rfl, -⟩ := tcv_set tc
+      refine .inr ⟨rfl, t3, zs, t4, ws, rfl, rfl, setR_comp (R1 := R T)
+        (R2 := fun x z => ∃ y, PerT S T x y ∧ R T y z) (fun _ x _ h ⟨y, h', h''⟩ => ⟨x, y, h', hR.symm h, h''⟩)
+        (hR.sets hf (hR.symm h1)) (setR_comp (fun _ y _ h h' => ⟨y, h, h'⟩) hs (hR.sets hf h2))⟩
+    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+      exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
+        (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
+          (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   case MapType K V =>
     simp only [PerF]
     cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
@@ -132,7 +148,7 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
           (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   all_goals
     have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 h).2
+      (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 h).2
     simp only [PerF]
     exact ⟨h.1, tcv_valTy tb, tcv_valTy tc, (hR.fo h.1 h.2.1 (tcv_valTy tb) h1).symm.trans
       (h.2.2.2.trans (hR.fo h.1 h.2.2.1 (tcv_valTy tc) h2))⟩
@@ -148,12 +164,45 @@ theorem forall2_evA {A : Ask} : ∀ {Ts : List Ty} {xs ys : List Value}, TCVLA A
     obtain ⟨h, t⟩ := Bool.and_eq_true_iff.mp h
     exact .cons ⟨h1, h2, h⟩ (forall2_evA t1 t2 t)
 
+/-- The elements of equivalent sets of admitted values are related by their equivalence. -/
+theorem setR_evA {A : Ask} {T : Ty} : ∀ {xs ys : List Value}, (∀ x ∈ xs, TCVA A P T x) →
+    (∀ y ∈ ys, TCVA A P T y) → Inox.Equivalent.EVs xs ys →
+    SetR (fun a b => TCVA A P T a ∧ TCVA A P T b ∧ Inox.Equivalent.EV a b) xs ys
+  | [], [], _, _, _ => ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩
+  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by
+    replace h : equiv_values _ _ = true := h
+    simp at h
+  | x :: xs, y :: ys, h1, h2, h => by
+    replace h : equiv_values _ _ = true := h
+    unfold equiv_values at h
+    obtain ⟨h, t⟩ := Bool.and_eq_true_iff.mp h
+    have hr := setR_evA (fun x h => h1 x (.tail _ h)) (fun y h => h2 y (.tail _ h)) t
+    have h0 := And.intro (h1 x (.head _)) (And.intro (h2 y (.head _)) h)
+    refine ⟨fun a ha => ?_, fun b hb => ?_⟩
+    · rcases List.mem_cons.mp ha with rfl | ha
+      · exact ⟨y, .head _, h0⟩
+      · obtain ⟨b, hb, h⟩ := hr.1 a ha
+        exact ⟨b, .tail _ hb, h⟩
+    · rcases List.mem_cons.mp hb with rfl | hb
+      · exact ⟨x, .head _, h0⟩
+      · obtain ⟨a, ha, h⟩ := hr.2 b hb
+        exact ⟨a, .tail _ ha, h⟩
+
 /-- Equivalence of admitted values is a step. -/
 theorem stepsTo_ev [KeepsAdmitted O P] (hO : Runs O P) (lo : Ty → Bool) :
     StepsTo (fnSpecL lo O P) fun T a b => TCV O P T a ∧ TCV O P T b ∧ Inox.Equivalent.EV a b := by
+  have hsets : ∀ {T t xs t' ys}, (TCV O P (.SetType T) (.SetV t xs) ∧ TCV O P (.SetType T) (.SetV t' ys) ∧
+      Inox.Equivalent.EV (.SetV t xs) (.SetV t' ys)) →
+      SetR (fun a b => TCV O P T a ∧ TCV O P T b ∧ Inox.Equivalent.EV a b) xs ys := fun ⟨h1, h2, h⟩ => by
+    obtain ⟨_, _, e1, hx⟩ := tcv_set h1
+    obtain ⟨_, _, e2, hy⟩ := tcv_set h2
+    cases e1; cases e2
+    obtain ⟨_, _, e, -, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    cases e
+    exact setR_evA hx.1 hy.1 h
   refine ⟨⟨fun h => ⟨h.2.1, h.1, Inox.Equivalent.eqv_symm h.2.2⟩, fun h => ?_, fun hf h hF => ?_,
-      fun _ hK h => ?_, fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT) h.2.2, fun h hx hr => ?_⟩,
-    fun h => h.2.1, fun h hf => ⟨hf.1, hf.2.1, tcva_fn_ask h.2.1, h.2.1⟩⟩
+      fun _ hK h => ?_, fun _ h => setR_imp (fun _ _ h => .inl h) (hsets h), fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT) h.2.2, fun h hx hr => ?_⟩,
+    fun _ h => hsets h, fun h => h.2.1, fun h hf => ⟨hf.1, hf.2.1, tcva_fn_ask h.2.1, h.2.1⟩⟩
   · obtain ⟨h1, h2, h⟩ := h
     cases h1 with
     | base h => simp [baseV] at h

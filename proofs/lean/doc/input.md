@@ -1334,6 +1334,11 @@ differ.
   at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
   They differ where the solver found the lambdas to differ, which is what the
   facts about the solver's lambda need.
+- A lambda that another passes on, such as `λx. x` in `λg. g(λx. x)`, and that
+  nothing applies has no body in the certificate, but the body of the other
+  mentions its name. The query names it in such a clause too, and the
+  constraint has the lambda that the body of the input has in its place
+  (`innerTemplateLams`).
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
@@ -2205,7 +2210,9 @@ operation may be an argument of another application, as `(g 1)` is in `(f (g 1))
 
 Predicates of strings, bit-vectors, reals and rounding modes, and those that call uninterpreted
 functions, themselves or through definitions, have a Boolean value where their expressions have values of
-their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A term is
+their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A
+predicate may also apply the function values of the variables, and those that calls and applications
+return, as in `f(x)(y)`, since Inox types them (`typeH`), and pass them and lambdas to functions. A term is
 then of a refinement by such a predicate unless the negation of the predicate is true of the term
 (`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
 that say so (`typsX`, `typsX_hold`,
@@ -2246,7 +2253,10 @@ of the query that name such lambdas have their types too (`valLamRefs`,
 [`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). Where the classes go by results, the function
 values of the query are of these classes, so those of a type that the semantics gives exactly to such
 values (`ResTold`) have it whatever the bodies of the lambdas are, and so do the function values that
-lambdas capture (`codeTyped_ok`). The function values that other function values return have their type there where the ones
+lambdas capture (`codeTyped_ok`). The bodies of lambdas may return the function
+values of calls and of captured function values, apply them, and pass them and lambdas to functions
+(`typedHead`, `lamHead`,
+[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.

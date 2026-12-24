@@ -36,6 +36,7 @@ first-order ones only. -/
 def tightTy (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => !looseUp lo (.FunctionType Ts U) && (tightTys lo cs ss Ts && tightTy lo cs ss U)
   | .TupleType Ts => tightTys lo cs ss Ts
+  | .SetType T => tightTy lo cs ss T
   | .MapType _ V => tightTy lo cs ss V
   | .ADTType s tps => lo.isEmpty || foTy ss (foSorts cs ss) (.ADTType s tps)
   | _ => true
@@ -63,10 +64,11 @@ theorem tightTy_empty (h : lo.isEmpty = true) : ∀ T : Ty, tightTy lo cs ss T =
     simp only [tightTy, looseUp_empty h, tightTys_empty h Ts, tightTy_empty h U, Bool.not_false,
       Bool.and_self]
   | .TupleType Ts => by simp only [tightTy, tightTys_empty h Ts]
+  | .SetType T => by simp only [tightTy, tightTy_empty h T]
   | .MapType _ V => by simp only [tightTy, tightTy_empty h V]
   | .ADTType _ _ => by simp only [tightTy, h, Bool.true_or]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _
   | .PropType | .PiType _ _ | .SigmaType _ _ | .RefinementType _ _ _ => by simp only [tightTy]
 theorem tightTys_empty (h : lo.isEmpty = true) : ∀ Ts : List Ty,
     tightTys lo cs ss Ts = true

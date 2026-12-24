@@ -199,6 +199,7 @@ theorem param_types_substParams (σ : List (Id × Ty)) :
   | .Param f T :: fs => by
     simp [param_types, substParams, substTys, param_types_substParams σ fs]
 
+omit [ByResults] in
 theorem param_types_unnamed : ∀ Ts : List Ty, param_types (Ts.map (Param.Param "")) = Ts
   | [] => by simp [param_types]
   | T :: Ts => by simp [param_types, param_types_unnamed Ts]

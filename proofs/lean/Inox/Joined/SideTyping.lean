@@ -209,6 +209,14 @@ theorem inTys_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   rw [hP] at ht hh hTW ⊢
   exact has_of_total hO hTW ht hh
 
+/-- The semantics gives types of `Sh` exactly the values of type-checked closures, position by
+position. -/
+theorem have_types_sh (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty}
+    (hT : ∀ T ∈ Ts, Sh P T) (E : List Binding) (xs : List Value) :
+    O.have_types P (.Env [] E) xs Ts = true ↔ TCVL O P Ts xs := by
+  rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
+  exact forall₂_congr_mem fun v _ T hm => has_type_sh_tcv hO hTW (hT T hm) E v
+
 /-- The function values of `sideFuns` have values at every argument, where functions are total. -/
 theorem sideFuns_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (htot : R.total = true) {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
@@ -227,7 +235,7 @@ theorem sideFuns_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   cases hy
   replace hsh : ∀ T ∈ As, Sh R.program T := List.all_eq_true.mp hsh
   exact inTys_total hO hTW htot h hbs hT hw
-    ((have_types_told hO hTW (fun T h => by simp [Told, toldTy, hsh T h]) bs xs).2 (tcvl_sh hO hsh hx))
+    ((have_types_sh hO hTW hsh bs xs).2 (tcvl_sh hO hsh hx))
 
 /-- What `sideKnown` says holds in every solution of the input where the condition does. -/
 theorem sideKnown_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -333,12 +341,12 @@ def sideUnints (R : InputRead) : List (Callee × List Ty × List Ty) :=
 
 /-- The functions of `sideUnints` have values at every such argument, where the function values of these
 types do. -/
-theorem sideUnints_ok {R : InputRead} (hit : R.InterpsTyped O) {O' : Oracle} (hO' : O'.SoundRest)
+theorem sideUnints_ok {R : InputRead} {Rv : Ty → Value → Prop} (hit : R.InterpsTyped O) {O' : Oracle} (hO' : O'.SoundRest)
     (hv : ∀ {v : Value} {Ts : List Ty} {U : Ty} {xs : List Value}, R.total = true →
       O.has_type R.program (.Env [] []) v (.FunctionType Ts U) = true →
       (∀ T ∈ Ts, shB R.program T = true) → TCVL O' R.program Ts xs → ∃ a, Has O' R.program v xs a) :
-    CallsV O' R.program (sideUnints R) := by
-  intro q hq xs hxs
+    CallsV O' R.program Rv (sideUnints R) := by
+  intro q hq xs hxs _
   unfold sideUnints at hq
   split at hq
   swap
@@ -405,10 +413,7 @@ theorem typed_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
     simp [InputRead.program, htot]
-  have hh := (have_types_told hO hTW (fun T h => by
-    have := hTs T h
-    simp only [shB] at this
-    simp [Told, toldTy, this]) E xs).2 hxs
+  have hh := (have_types_sh hO hTW hTs E xs).2 hxs
   rw [hP] at h hh hTW ⊢
   exact has_of_total hO hTW h hh
 

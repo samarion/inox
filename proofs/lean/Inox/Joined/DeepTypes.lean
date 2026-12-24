@@ -266,7 +266,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have hdt : O.has_type P (.Env [] E) d' B = true := typed_of_low hB ht.2 hQ.mapV hud hvd h1.1 (hR _ _ h2.1)
       (fun h => hn (.map (.inl rfl) (.inl rfl) h)) (canonD_map_cls.mp hc).1
     obtain ⟨n, hdist⟩ := hdist
-    have hpw := distinct_fo hO hFA (fun x hx => by
+    have hpw := distinct_fo hO.toSoundRest hFA (fun x hx => by
       rw [map_keys_eq] at hx
       obtain ⟨⟨k, w⟩, hm, rfl⟩ := List.mem_map.mp hx
       exact tcv_valTy (keyV hm)) hdist

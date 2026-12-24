@@ -49,17 +49,17 @@ theorem perTy_of_kn : ∀ (T : Ty), Kn P T → perTy P T = true
     simp only [Kn, knTy] at h
     simp only [perTy]
     exact perTys_of_kn Ts h
-  | .ADTType _ _, h | .MapType _ _, h => by
+  | .ADTType _ _, h | .MapType _ _, h | .SetType _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    simp only [perTy, sh_fo h.1, Bool.true_or]
+    simp only [perTy, fc_fo h.1, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .TypeParameter _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
     simp only [perTy]
-    exact sh_fo h.1
-theorem perTys_of_kn : ∀ (Ts : List Ty), knTys (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) Ts = true →
+    exact fc_fo h.1
+theorem perTys_of_kn : ∀ (Ts : List Ty), knTys (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) Ts = true →
     perTys P Ts = true
   | [], _ => rfl
   | T :: Ts, h => by
@@ -359,19 +359,17 @@ theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) : PerOk O P (
   · exact same_zero (by omega) _ _
 
 include hTW in
-theorem perOk_sh {T : Ty} (h : Sh P T)
+theorem perOk_fc {T : Ty} (h : Fc P T)
     (hT : ∀ a b, PerT (fnSpecT O P) T a b ↔ TcvB O P T a b ∧ canonD a = canonD b) : PerOk O P T := by
-  replace hT : ∀ a b, PerT (fnSpecT O P) T a b ↔ valTy (pCs P) (pSs P) T a = true ∧
-      valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b := fun a b => (hT a b).trans
-    ⟨fun h => ⟨tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩, fun ⟨ha, hb, hc⟩ =>
-      ⟨⟨tcv_of_sh hO _ T a (Nat.lt_succ_self _) h ha, tcv_of_sh hO _ T b (Nat.lt_succ_self _) h hb⟩, hc⟩⟩
-  have hv := fun E v => has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) h
-  refine ⟨fun E v => by simp [hv, hT], fun a b ha hb => ?_⟩
+  have hv := fun E v => has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) h
+  refine ⟨fun E v => by rw [hv, hT]; exact ⟨fun h => ⟨⟨h, h⟩, rfl⟩, fun h => h.1.1⟩, fun a b ha hb => ?_⟩
   rw [hv] at ha hb
-  simp only [hT, ha, hb, true_and]
-  refine ⟨fun hs => (same_fo hO.toSoundRest Int.one_pos (sh_fo h) ha hb).1 (hs 1), fun hc n => ?_⟩
+  have va := tcv_valTy ha
+  have vb := tcv_valTy hb
+  rw [hT]
+  refine ⟨fun hs => ⟨⟨ha, hb⟩, (same_fo hO.toSoundRest Int.one_pos (fc_fo h) va vb).1 (hs 1)⟩, fun hc n => ?_⟩
   by_cases hn : 0 < n
-  · exact (same_fo hO.toSoundRest hn (sh_fo h) ha hb).2 hc
+  · exact (same_fo hO.toSoundRest hn (fc_fo h) va vb).2 hc.2
   · exact same_zero (by omega) _ _
 
 include hTW hD hA in
@@ -389,7 +387,7 @@ theorem perOk [KeepsAdmitted O P] : ∀ (T : Ty), Kn P T → PerOk O P T
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact perOk_sh hO hTW h.1 fun a b => perT_fo_iff (sh_fo h.1) (fun _ h => by cases h)
+    exact perOk_fc hO hTW h.1 fun a b => perT_fo_iff (fc_fo h.1) (fun _ h => by cases h)
 termination_by T => sizeOf T
 
 include hTW hD hA in

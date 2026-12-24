@@ -166,8 +166,9 @@ theorem perTy_defs {fs' : List FunDef} :
   | .TupleType Ts => by simp only [perTy, perTys_defs (fs' := fs') Ts]
   | .ADTType _ tps => by simp only [perTy, pCs, pSs, perTys_defs (fs' := fs') tps]; rfl
   | .MapType _ V => by simp only [perTy, pCs, pSs, perTy_defs (fs' := fs') V]
+  | .SetType T => by simp only [perTy, pCs, pSs, perTy_defs (fs' := fs') T]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _
   | .PropType | .PiType _ _ | .SigmaType _ _ | .RefinementType _ _ _ => by
     simp only [perTy, pCs, pSs]
 theorem perTys_defs {fs' : List FunDef} :
@@ -363,7 +364,7 @@ theorem rich_per [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P) (hGT
   call σ tys f θ As xs h h0 hx := by
     simp only [keptRich, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
     exact hN.call f θ As h.2 tys (h.1.imp_left h0) xs (hx.imp fun _ _ h => h.1)
-  eval σ Γ e T tys vs m v Γ0 vs0 hA hT hL hRt h0 hag hV hB hE hv := by
+  eval σ Γ e T tys vs m v Γ0 vs0 hA hT hL hRt h0 hag _ hV hB hE hv := by
     simp only [keptRich, keepsIn, hT, Bool.and_eq_true] at hA
     obtain ⟨m', w, h, hw⟩ := hQ m σ Γ e T tys vs vs hT hE ⟨hV, hV⟩
       ⟨⟨Γ0, tys, vs0, vs0⟩, ⟨rfl, hRt, hRt⟩, by rw [leafParts_per]; exact lamsAt_parts.1 ⟨hL, hL⟩⟩ h0 hag
@@ -371,7 +372,7 @@ theorem rich_per [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P) (hGT
     have hp : perTy P (erase T) = true := by rw [tcE_erased' hT]; exact hA.2.1
     rw [← tcE_erased' hT]
     have tc := fun m => tcva_eval_sub hO hM m hGT.gt hT hL hRt hV hB hag
-    refine ⟨perT_left ((trq_iff_per _ hp ⟨tc m v hv, tc m' w (hw m' (Int.le_refl _))⟩).1 h), ?_⟩
+    refine ⟨perT_left ((trq_iff_per hO _ hp ⟨tc m v hv, tc m' w (hw m' (Int.le_refl _))⟩).1 h), ?_⟩
     simpa only [Bool.not_eq_true'] using hA.2.2
   app Ts U w xs hw hx := by
     have hl := hw.2
@@ -661,9 +662,34 @@ theorem per_ev_ends [KeepsAdmitted O P] (hO : Runs O P) (T : Ty) {a a' b b' : Va
     · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
       exact .inl ⟨hf, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha hf) e).trans
         h.2).trans (canonD_ev (foVal_of_tcv ha' hf) e').symm⟩
+  case SetType T =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+    · obtain ⟨-, -, tb, bs, tb', bs', rfl, rfl, hl⟩ := (perT_set hf).1 h
+      obtain ⟨ta, as, rfl, hxa, -⟩ := tcv_set ha
+      obtain ⟨ta', as', rfl, hxa', -⟩ := tcv_set ha'
+      obtain ⟨_, _, e1, -, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 e
+      cases e1
+      obtain ⟨_, _, e1, -, he'⟩ := (Inox.Equivalent.eqv_iff _ _).1 e'
+      cases e1
+      refine .inr ⟨rfl, ta, as, ta', as', rfl, rfl, ?_⟩
+      have s1 := evs_setR he
+      have s2 := evs_setR he'
+      refine ⟨fun a hm => ?_, fun a' hm => ?_⟩
+      · obtain ⟨b, hb, e⟩ := s1.1 a hm
+        obtain ⟨b', hb', h⟩ := hl.1 b hb
+        obtain ⟨a', hm', e'⟩ := s2.2 b' hb'
+        exact ⟨a', hm', b, b', h, e, e', hxa a hm, hxa' a' hm'⟩
+      · obtain ⟨b', hb', e'⟩ := s2.1 a' hm
+        obtain ⟨b, hb, h⟩ := hl.2 b' hb'
+        obtain ⟨a, hm', e⟩ := s1.2 b hb
+        exact ⟨a, hm', b, b', h, e, e', hxa a hm', hxa' a' hm⟩
+    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+      exact .inl ⟨hf, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha hf) e).trans
+        h.2).trans (canonD_ev (foVal_of_tcv ha' hf) e').symm⟩
   all_goals
     have h := (perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 h
+      (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 h
     simp only [PerF]
     exact ⟨h.2.1, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha h.2.1) e).trans h.2.2.2.2).trans
       (canonD_ev (foVal_of_tcv ha' h.2.1) e').symm⟩
@@ -715,7 +741,7 @@ theorem evalSame_of_check [KeepsAdmitted O P] (on : ByResults.on) (hO : O.Sound)
       Γ e U [] vs1 vs2 hT (tenv_of_vals (hP.mono fun T a b h => trp_of_per h))
       ⟨ctxV_left hP, ctxV_left (envRel_symm hP)⟩ (admitsAt_of_lams hL (.inr tysOk_nil)) (fun _ => rfl) tyAgree_nil
       ⟨hB' b1, hB' b2⟩ h v hv
-    exact ⟨N, v1, hN N (Int.le_refl _), (trq_iff_per _ hU
+    exact ⟨N, v1, hN N (Int.le_refl _), (trq_iff_per hO.toSoundRest _ hU
       ⟨tc (ctxV_left hP) (hB' b1) hv, tc (ctxV_left (envRel_symm hP)) (hB' b2) (hN N (Int.le_refl _))⟩).1 hr⟩
   intro GT1 σ tys e1 vs1 vs2 hGT1 hag hT1 hc b0 b1 b2 hE
   have hP : EnvRel (PerS O P) Γ vs1 vs2 := hE.mono fun T a b h => (csame_iff_per on hO hTW).1 h

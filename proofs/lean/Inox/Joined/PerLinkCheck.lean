@@ -35,9 +35,8 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   told T hT E v := by
     have ht := toldTy_tight hT
-    have hT : Sh P T ∨ KnR P T := (toldTy_cases hT).imp_right And.right
-    rcases hT with hT | hT
-    · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or, Bool.not_false, Bool.and_self]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
+    rcases toldTy_cases hT with hT | ⟨-, hT⟩
+    · exact (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT), And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => (perS_tight ht).2 h⟩, fun h => (perS_tight ht).1 (h.2 on)⟩
   loose _ _ hT hp hE hv := perS_selfFn hO hTW hT hp hE hv

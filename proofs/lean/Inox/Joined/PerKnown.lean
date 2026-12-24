@@ -188,7 +188,7 @@ theorem knParams_closed {PW : Program} (hTW : O.TypingWF PW) {σ : Id → Option
 theorem knS_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} (hs : s ∈ knSorts cs ss)
     {c c0 : Id} {fs : List Param} (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs)) :
     ∃ s0 tparams, lookup_sort ss s = .Ok (.Sort s0 tparams none none) ∧
-      ∀ F ∈ param_types fs, knF ss (shSorts cs ss) (tcvSorts cs ss) (knSorts cs ss) tparams F = true := by
+      ∀ F ∈ param_types fs, knF ss (fcSorts cs ss) (tcvSorts cs ss) (knSorts cs ss) tparams F = true := by
   have h := knSorts_ok hs
   simp only [knSortOk, Bool.and_eq_true] at h
   obtain ⟨-, h⟩ := h
@@ -432,7 +432,7 @@ theorem knLookup_zip_some : ∀ {ids : List Id} {Us : List Ty} {x : Id}, ids.len
 mutual
 theorem built_dsubst (hK : ∀ T, Kn P T → PerOk O P T) {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ Built O P U) : ∀ (F : Ty),
-    knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
+    knF (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
       Built O P (Inox.TypeSubst.dsubst σ F)
   | .TypeParameter x, h => by
     simp only [knF, decide_eq_true_eq] at h
@@ -455,7 +455,7 @@ theorem built_dsubst (hK : ∀ T, Kn P T → PerOk O P T) {σ : Id → Option Ty
     exact .ok (hK _ h.2) h.1.2 (perTy_of_kn _ h.2)
 theorem builts_dsubst (hK : ∀ T, Kn P T → PerOk O P T) {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ Built O P U) : ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
+    knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
       ∀ T ∈ Inox.TypeSubst.dsubsts σ Ts, Built O P T
   | [], _ => by simp [Inox.TypeSubst.dsubsts]
   | T :: Ts, h => by
@@ -668,32 +668,6 @@ theorem knCls_of_prims {xs : List MapEntry} (hp : ∀ e ∈ xs, eq_prim (entryKe
       generalize entryKey e = k'
       cases k <;> cases k' <;> simp [eq_prim, canonD]
     · exact ih
-
-/-- The classes of keys of two maps that have each at most once are related where what the maps give
-them is. -/
-theorem relC_of_lookup {R : Ty → Value → Value → Prop} {K V : Ty} (hC : CmpP P V)
-    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {κ : Int} {xs ys : List MapEntry}
-    {d d' : Value} (ux : (clsE κ xs).length ≤ 1) (uy : (clsE κ ys).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (h : R V (lookupK κ xs d) (lookupK κ ys d')) : RelC P R K V d d' (clsE κ xs) (clsE κ ys) := by
-  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  unfold lookupK at h
-  generalize clsE κ xs = l1 at h ux mx ⊢
-  generalize clsE κ ys = l2 at h uy my ⊢
-  match l1, l2, ux, uy with
-  | [], [], _, _ => exact .inl trivial
-  | [.MapEntry a v], [], _, _ => exact .inr (.inl ⟨hC, a, v, rfl, rfl, (mx _ (.head _)).1, h⟩)
-  | [], [.MapEntry b w], _, _ => exact .inr (.inr ⟨hC, b, w, rfl, rfl, (my _ (.head _)).1, h⟩)
-  | [.MapEntry a v], [.MapEntry b w], _, _ =>
-    have ha := mx _ (.head _)
-    have hb := my _ (.head _)
-    exact .inl ⟨⟨hK, ha.1, hb.1, eqKey_eq_iff.mp (ha.2.trans hb.2.symm)⟩, h, trivial⟩
-  | _ :: _ :: _, _, h, _ => simp at h
-  | _, _ :: _ :: _, _, h => simp at h
 
 section
 variable (hO : O.Sound) (hTW : O.TypingWF P)

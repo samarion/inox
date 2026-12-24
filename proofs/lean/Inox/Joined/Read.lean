@@ -108,7 +108,9 @@ arguments (`targs`); `has` holds of the datatypes without type parameters whose 
 of sets and maps, and `rich` of the datatypes, at type arguments, whose fields are of any types, such
 as sets and maps: their values are of the kinds of the types of their fields; `richId` holds of the
 names of these. `low` gives the types of results of function values that are lowered along the type
-(`lowA`), such as sets and maps with function values inside, with the kinds of their values. -/
+(`lowA`), such as sets and maps with function values inside, with the kinds of their values.
+`eqTyped` holds of the names of instances whose sorts have an equality of their own that has the
+types of the fields (`EqCov`). -/
 structure Insts where
   has : Id → Bool := fun _ => false
   rich : Id → List Ty → Bool := fun _ _ => false
@@ -117,6 +119,7 @@ structure Insts where
   sort : Id → Id := id
   targs : Id → List Ty := fun _ => []
   low : Ty → Option LK := fun _ => none
+  eqTyped : Id → Bool := fun _ => false
 
 /-- `low`, which holds of no type of function values. -/
 def Insts.lowOf (ds : Insts) : Ty → Option LK
@@ -1436,11 +1439,11 @@ theorem plainField_isFnTy {S : List Id} {A : Insts} :
 
 /-- The sort of the instance `s` of the input has as many type parameters as its type arguments, which
 have no refinements, and the fields of its constructors, at these type arguments, are of the
-types `plainField S A`. -/
+types `plainField S A`. If the sort has an equality of its own, `A.eqTyped` holds of the instance. -/
 def plainSort (cs : List Constructor) (ss : List ADTSort) (S : List Id) (A : Insts)
     (s : Id) : Bool :=
   match lookup_sort ss (A.sort s) with
-  | .Ok (.Sort s' tparams _ none) => s' == A.sort s && A.name (A.sort s) (A.targs s) == s &&
+  | .Ok (.Sort s' tparams _ eq) => (eq.isNone || A.eqTyped s) && s' == A.sort s && A.name (A.sort s) (A.targs s) == s &&
     tparams.length == (A.targs s).length &&
     tysEqB (erase_all (A.targs s)) (A.targs s) && !A.richId s &&
     cs.all fun
@@ -1474,22 +1477,28 @@ theorem plainSort_spec {cs : List Constructor} {ss : List ADTSort} {S : List Id}
           | .Param _ T => plainField S A T) = true) ∧ A.name (A.sort s) (A.targs s) = s := by
   unfold plainSort at h
   split at h
-  · next s' tparams inv hls =>
+  · next s' tparams inv eq hls =>
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨rfl, hnm⟩, hl⟩, he⟩, -⟩, hcs⟩ := h
-    refine ⟨tparams, inv, none, hls, hl, tysEqB_eq he, fun c s0 fs hm hs => ?_, hnm⟩
+    obtain ⟨⟨⟨⟨⟨⟨-, rfl⟩, hnm⟩, hl⟩, he⟩, -⟩, hcs⟩ := h
+    refine ⟨tparams, inv, eq, hls, hl, tysEqB_eq he, fun c s0 fs hm hs => ?_, hnm⟩
     have := hcs _ hm
     subst hs
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
     exact this.1
   · cases h
 
-/-- The sorts that `plainSort` holds of have no equality of their own. -/
-theorem plainSort_noEq {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Insts} {s : Id}
-    (h : plainSort cs ss S A s = true) : sortEq ss (A.sort s) = false := by
+/-- `A.eqTyped` holds of the sorts that `plainSort` holds of and that have an equality of their
+own. -/
+theorem plainSort_eqTyped {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Insts}
+    {s : Id} (h : plainSort cs ss S A s = true) (he : sortEq ss (A.sort s) = true) :
+    A.eqTyped s = true := by
   unfold plainSort at h
   split at h
-  · next hls => simp [sortEq, hls]
+  · next eq hls =>
+    simp only [Bool.and_eq_true] at h
+    cases eq with
+    | none => simp [sortEq, hls] at he
+    | some e => simpa using h.1.1.1.1.1.1
   · cases h
 
 /-- The sorts that `plainSort` holds of are none whose values are lowered along the types of their
@@ -1513,9 +1522,6 @@ theorem plainSort_erase {cs : List Constructor} {ss : List ADTSort} {S : List Id
       erase (esubst (fun x => (tparams.zip (A.targs s)).lookup x) T) := by
   unfold plainSort at h
   rw [hls] at h
-  cases eq with
-  | some => cases h
-  | none =>
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   have := h.2 _ hm
   simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
@@ -1705,6 +1711,10 @@ structure InputRead where
   of them, but for an encoded input, whose contracts are those of the input at the types that it
   encodes the same -/
   contractArgs : List Ty → Bool := fun _ => true
+  /-- whether, under partial functions, the lowering has to get stuck where the input does
+  (`LSig.isPartial`): what a quantifier says, whose instances that get stuck don't count, and what the
+  contracts of the functions say of the calls of the query need it -/
+  keepStuck : Bool := true
 
 /-- Whether the function values of a type of the erasure of `T` may have no values at some arguments
 of the erasures of the types of their parameters: functions are total, and one of the types of the
@@ -1716,14 +1726,17 @@ def InputRead.loose (R : InputRead) (T : Ty) : Bool :=
 theorem loose_erase {R : InputRead} {T U : Ty} (h : erase T = erase U) : R.loose T = R.loose U := by
   simp only [InputRead.loose, h]
 
-/-- Whether an expression of the input assumes a proposition: one of the bodies of its functions, of
-its query, of the steps of its simplifications, or of the types of its functions and variables. -/
-def InputRead.hasPropAsm (R : InputRead) : Bool :=
-  R.funs.any (fun | .FunDef _ _ _ ts r b => hasPATys ts || hasPATy r || hasPA b) ||
-    R.query.any hasPA || R.simps.any (fun (e, ss) => hasPA e || ss.any (hasPA ·.result)) ||
-    R.vars.any (hasPATy ·.2) || R.funTys.any (hasPATy ·.2) || R.unintTys.any (hasPATy ·.2.2) ||
-    R.contracts.any (fun c => hasPAParams c.ps || hasPATy c.U || hasPA c.body) ||
-    R.ctors.any fun | .Constructor _ _ ps => hasPAParams ps
+/-- Whether an expression of the input assumes a proposition (`asm`) or has a quantifier (`qt`): one of the
+bodies of its functions, of its query, of the steps of its simplifications, or of the types of its
+functions and variables. -/
+def InputRead.hasE (R : InputRead) (asm qt : Bool) : Bool :=
+  let e := Inox.Lowered.hasE asm qt
+  let ty := hasETy asm qt
+  R.funs.any (fun | .FunDef _ _ _ ts r b => hasETys asm qt ts || ty r || e b) ||
+    R.query.any e || R.simps.any (fun (a, ss) => e a || ss.any (e ·.result)) ||
+    R.vars.any (ty ·.2) || R.funTys.any (ty ·.2) || R.unintTys.any (ty ·.2.2) ||
+    R.contracts.any (fun c => hasEParams asm qt c.ps || ty c.U || e c.body) ||
+    R.ctors.any fun | .Constructor _ _ ps => hasEParams asm qt ps
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -4183,7 +4196,7 @@ def InputRead.inlineLets (R : InputRead) (q : Expr) : Expr :=
 steps inside of the arguments of calls know these. -/
 def InputRead.ctx (R : InputRead) : List (Id × Ty) :=
   R.vars.filterMap fun p => (R.vars.lookup p.1).bind fun T =>
-    if ctxTy R.ctors R.sorts (R.tyOf p.1 T) then some (p.1, R.tyOf p.1 T) else none
+    if ctxTy R.funs R.ctors R.sorts (R.tyOf p.1 T) then some (p.1, R.tyOf p.1 T) else none
 
 /-- The instances of the functions that `e` calls (`gtOfU`), those of uninterpreted functions included, at
 the types that the input declares. The steps of simplifications read the types of calls in them. -/
@@ -4918,6 +4931,15 @@ def widenSteps : Sexp → List Sexp → List Sexp
   | s, st :: steps => st :: widenSteps s steps
   | _, [] => []
 
+/-- What the source expressions of the simplifications are read with. The sorts that `cIn` reads as type
+parameters of the input are read as those here too, also those that no symbol of the sources declares. -/
+def simpCtx (certificate : Sexp) (us : List String) (cIn : Ctx) : Ctx :=
+  let st := unintTable certificate us (sectionOf certificate "source-symbols")
+  let usorts := cIn.table.rows.filter fun (a, k, _) => k == "usort" && st.kind a == ""
+  ⟨{ st with rows := (st.rows.map fun (a, k, d) =>
+      if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d)) ++ usorts },
+    [], some .IntegerType, fun _ => none⟩
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -4928,14 +4950,10 @@ a function of its own, it is also the constraint, read with the symbols of the i
 and the subterms of its steps where the encoding differs from the constraint are those of the
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check.
 
-The bodies of the functions, with the steps of their simplifications, are among them. The sorts
-that `cIn` reads as type parameters of the input are read as those here too. -/
+The bodies of the functions, with the steps of their simplifications, are among them. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let t := unintTable certificate us (sectionOf certificate "source-symbols")
-  let t : Table := { t with rows := t.rows.map fun (a, k, d) =>
-    if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d) }
-  let c : Ctx := ⟨t, [], some .IntegerType, fun _ => none⟩
+  let c := simpCtx certificate us cIn
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
@@ -5962,7 +5980,7 @@ def readInputKinds (certificate : Sexp) :
         -- the input are read
         fun _ => uninterpTy t s
       total }
-  pure ({ R with propAsm := R.hasPropAsm }, sigsAt, readSimps certificate us c encs)
+  pure ({ R with propAsm := R.hasE true false, keepStuck := R.hasE false true || !R.contracts.isEmpty }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they

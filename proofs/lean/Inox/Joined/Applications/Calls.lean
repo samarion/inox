@@ -625,7 +625,24 @@ theorem argN_val
     | mmap hk hw hd _ _ _ =>
     exact perS_map hp ht ((argN_val hS hcl hb (fun _ => hV) hd).2 on) fun a b hm =>
       (argN_val hS hcl hb (fun _ => hV) (hw a b hm)).2 on
-  | .SetType E, ha, hp, x, h
+  | .SetType E, ha, hp, x, h => by
+    have ho := argN_of_has hS hcl ha h
+    refine ⟨ho.2, fun on => ?_⟩
+    have hp := hp on
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at ha
+    rcases ha with ha | ⟨⟨he, ha⟩, -⟩
+    · exact argP_per hS ha h hp
+    simp only [erase] at hp ⊢
+    have ht := ho.2
+    simp only [erase] at ht
+    cases hf : foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (.SetType (erase E))
+    swap
+    · exact perT_self_fo hf ht
+    simp only [argK, he, Option.getD_none] at h
+    cases h with
+    | mset hx _ _ _ =>
+    exact perS_set hp ht fun y hy =>
+      (argN_val hS hcl ha (fun _ => (perTy_rk_set hp hf).1) (hx y hy)).2 on
   | .IntegerType, ha, hp, x, h | .BooleanType, ha, hp, x, h | .UnitType, ha, hp, x, h
   | .CharType, ha, hp, x, h | .RealType, ha, hp, x, h | .StringType, ha, hp, x, h
   | .FPType _ _, ha, hp, x, h | .RoundingModeType, ha, hp, x, h | .BVType _ _, ha, hp, x, h

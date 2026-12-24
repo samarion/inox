@@ -366,7 +366,7 @@ def opB (Q : Program) (S : LSig) (Γ : Id → Option (Expr × LK))
     match Inox.Halts.absE Q M 1000 e with
     | none => false
     | some e1 => Inox.Halts.haltB Q 1000 e1 && ctorsNoInvB Q S &&
-        [LK.any, .prim, .int, .real, .bool].any
+        (slotKinds S Γ e).any
           (lowersCheck S.vals 1000 (Inox.Halts.slotCtx 0 M) e1 e')
 
 theorem findSlots_mem {ok : Expr → Option (Expr × LK)} : ∀ {n : Nat} {a : Expr}

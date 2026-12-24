@@ -69,7 +69,6 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     {f g : Id} {ks : List LK} {tps : List Ty} {o : Option (List Ty)}
     (hL : PredLowers Gs G Ps P S f g o ks)
     (ho : ∀ θ, o = some θ → θ = tps) (hcl : boundTys S.tenv tps = true)
@@ -102,7 +101,7 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
     hS.refsOk
     ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨hpt hp, hAp.stuck,
+    (fun _ _ => ⟨hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
@@ -134,7 +133,6 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
@@ -165,7 +163,7 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
   obtain ⟨n, ⟨b, hb⟩ | ⟨t, env, hc⟩⟩ := htot
   · obtain ⟨_, _, h⟩ := hprop hb; cases h
   obtain ⟨m, b, hr, hans⟩ := hdec n t env hc
-  obtain ⟨N, hN⟩ := predCall_truth hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hL ho hcl
+  obtain ⟨N, hN⟩ := predCall_truth hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hL ho hcl
     (.tupleCons hx (.tupleCons hy .tupleNil)) (vs' := [x', y']) (by simp only [VKs]; exact ⟨hvx, hvy, trivial⟩)
     (held hc) hr
   refine ⟨N, b, hN N (Int.le_refl _), ⟨fun hb => .inr ⟨n, t, env, hc, hans.trans hb⟩, ?_⟩⟩
@@ -374,7 +372,6 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
@@ -390,7 +387,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
       ∃ t env, call O Ps false n f tps [] [x, y] = .Ok (.PropV t env))
     (hdec : PredDecided O Ps f tps x y) :
     ∃ n β, ptruth G O P n g [] [x', y'] = .Ok β ∧ (β = true ↔ Inox.Quotient.EqvH O Ps f tps x y) := by
-  refine eqvP_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hheld hL ho hh hcl hx hy hvx hvy
+  refine eqvP_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hheld hL ho hh hcl hx hy hvx hvy
     htot ?_
   cases Ps with
   | Program fs cs ss is eqs ft =>

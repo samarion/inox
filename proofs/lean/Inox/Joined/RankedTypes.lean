@@ -177,7 +177,7 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
         exact .adt (by simpa using heq) fun c Fs hc T hT => h T (mem_holdTys_adt hc hT)
     · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
       exact .map h.1.1 (h.2.imp_right (cmpTy_of_ranked hL)) hfo (fun k t xs d hA hx κ =>
-        let ⟨_, hd⟩ := hA; cls_of_distinct hO h.1.1 hx hd κ) h.1.2
+        let ⟨_, hd⟩ := hA; cls_of_distinct hO.toSoundRest h.1.1 hx hd κ) h.1.2
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact .set h.1.1 (cmpTy_of_ranked hL h.2) hfo h.1.2
     · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.any_eq_true] at h

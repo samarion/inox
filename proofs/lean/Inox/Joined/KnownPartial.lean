@@ -58,7 +58,7 @@ mutual
 parameters are replaced by types of the set without refinements. -/
 theorem kc_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ R U)
     (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (F : Ty),
-    knF (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
+    knF (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X F = true →
       R (Inox.TypeSubst.dsubst σ F)
   | .TypeParameter x, h => by
     simp only [knF, decide_eq_true_eq] at h
@@ -85,7 +85,7 @@ theorem kc_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ 
 /-- `kc_dsubst` of each type. -/
 theorem kcs_dsubst (hR : KClosed P R) {σ : Id → Option Ty} {X : List Id} (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ R U)
     (hσe : ∀ x U, σ x = some U → erasedB U = true) : ∀ (Ts : List Ty),
-    knFs (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
+    knFs (pSs P) (fcSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) (knSorts (pCs P) (pSs P)) X Ts = true →
       ∀ T ∈ Inox.TypeSubst.dsubsts σ Ts, R T
   | [], _ => by simp [Inox.TypeSubst.dsubsts]
   | T :: Ts, h => by
@@ -420,7 +420,7 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
     · exact sameTy_of_kn hO hTW hqa _ (fun V _ hV v => has_type_kn hO hTW hP V hV [] v) h
     · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
       exact .of_step (.map hKfo (.inr (cmpTy_of_cmpK hc)) (by simp [FoTy, foTy, hnf])
-        (fun _ _ _ _ hA hx κ => cls_of_distinct hO hKfo hx hA.choose_spec κ)
+        (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hKfo hx hA.choose_spec κ)
         (sameTyR hqa V (fun W hW => hk W (by omega)) hv))
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h

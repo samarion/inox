@@ -15,7 +15,7 @@ public import Inox.LamSetMem
 public import Inox.LamClo
 public import Inox.BagInput.Check
 public import Inox.Certify.OwnVars
-public import Inox.Certify.Rules
+public import Inox.Certify.Reads
 public import Inox.Certify.Cover
 public import Inox.Rules.Arrange
 public import Inox.Joined.ExtraCalls
@@ -105,8 +105,9 @@ def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_St
     (a.1 ++ "$fails".toList.map Char.toNat, a.1)
 
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
-function values with, and with the symbols of the variables of the input (`loweredVars`) and of the
-codes of its uninterpreted functions (`loweredCodes`). -/
+function values with, and with the symbols of the variables of the input (`loweredVars`), of the
+codes of its uninterpreted functions (`loweredCodes`) and of the lambdas that only the bodies of its lambdas
+mention (`Inox.Joined.innerTemplateLams`), and with the functions of the constant maps. -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -116,13 +117,16 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
   { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
     ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
-    codes := loweredCodes certificate checked }
+    codes := loweredCodes certificate checked,
+    inner := (Inox.Joined.innerTemplateLams certificate).map (·.1),
+    consts := constFunNames checked }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
-symbols of the variables of the input and of the codes of its uninterpreted functions, and which
-functions say where the applications of codes fail (`failPairs`). -/
+symbols of the variables of the input, of the codes of its uninterpreted functions, of the constant maps and
+of the lambdas in the bodies of its lambdas, and which functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
-  { named := fns.named, codeFails := failPairs fns, codes := fns.codes }
+  { named := fns.named, codeFails := failPairs fns, codes := fns.codes, inner := fns.inner,
+    consts := fns.consts }
 
 /-- The hints of the readings of the script: the plain ones (`codeHints`), and, where the
 certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where
@@ -174,6 +178,18 @@ def linkedCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   sourceCheck r && predsCheckP (linkQuants R r L) r && linkCheck R r L && typedCheck R r L && fnTCheck R r L &&
     perLinkOk R L
 
+/-- The marks of the functions of `r` that pass the checks that their calls never get stuck
+(`safeCheck`, `safeFree`), given that the calls of those marked don't: the equations with theirs, and
+the names of the others that have one. -/
+def keptMarks (R : InputRead) (r : TermSteps) (L : Link) : List Equation × List Id :=
+  let D := dataOf r
+  let S := sigsR r
+  (r.equations.map fun e => { e with safe := e.safe && safeCheck D S e },
+    (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
+      s.safe && safeFree r L s b).map (·.1.name))
+
+read_once keptMarks
+
 /-- `r` with the marks that its functions never get stuck of those that don't, given that the calls
 of those marked don't (`safeCheck`, `safeFree`): those that don't pass lose their marks until none
 does, in at most `n` rounds. The checks of `sourceCheck` and of the link read the marks, so that
@@ -181,11 +197,7 @@ nothing is to be shown of them here. -/
 def markRound (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
   | 0, r => { r with equations := r.equations.map fun e => { e with safe := false }, safe := [] }
   | n + 1, r =>
-    let D := dataOf r
-    let S := sigsR r
-    let equations := r.equations.map fun e => { e with safe := e.safe && safeCheck D S e }
-    let safe := (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
-      s.safe && safeFree r L s b).map (·.1.name)
+    let (equations, safe) := keptMarks R r L
     if equations.map (·.safe) == r.equations.map (·.safe) && safe.length == r.safe.length then r
     else markRound R L n { r with equations, safe }
 
@@ -473,6 +485,8 @@ def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
         bagsWhy certificate checked r R0 <|> varsWhy certificate checked r R0
   | .error _ => none
 
+read_once termsWhy
+
 /-- `termsWhy` of the reading of the script with the hints `tups` and `h`, and, where its
 counterexamples have typings that their unrolling closes, of the reading that closes them. -/
 def foldsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
@@ -513,12 +527,13 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
   | .error _ => none
 
 /-- The hints of the reading of a certificate with quotients: the plain ones, and the class functions of
-the quotients, which are functions of the query even where only its steps call them. -/
+the quotients, which are functions of the query even where only its steps call them, without the lambdas
+that only the bodies of its lambdas mention, as the input isn't extended by them. -/
 def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := codeHints (namedHints certificate checked)
   let gs := (quotientSyms certificate).ctors.map (·.2)
   let names := logosNames checked gs
-  { fns with codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
+  { fns with inner := [], codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
       (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
 /-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients
@@ -531,6 +546,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   if !genericB R then none else
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
+  (withFactEqvs certificate checked r).findSome? fun r =>
   withCalls R r ((Link.choose certificate checked R r).withQueryInsts R) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
@@ -560,15 +576,14 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
-and of the input. -/
+and of the input. The arms of the input alone come first: they need no proof to be read. -/
 def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option String :=
-  match accept certificate with
-  | .ok checked =>
-    -- the arm of quotients first: the others can't apply where the query has some
-    quotientWhy certificate checked <|>
-      (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      inputWhy certificate
-  | .error _ => inputWhy certificate
+  inputWhy certificate <|> match accept certificate with
+    | .ok checked =>
+      -- the arm of quotients first: the others can't apply where the query has some
+      quotientWhy certificate checked <|>
+        (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
+    | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the
 certificate. -/

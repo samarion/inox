@@ -35,7 +35,8 @@ theorems are about `openJunctionB`, and don't change.
 Each question reads the context and the steps (`memTrueCtx`, `ctxStepTrue`, `openAndStepTrue`,
 …), which hold every clause of the certificate, though only those about the term of the question
 count: the search reads them from tables by term (`Ix`), and `any_index` shows that it reads all
-those that count. `openJunctionWithBC` keeps the table of answers from one term to the next, so
+those that count. Questions whose contexts have the same clauses have the same answer, however the
+clauses are ordered or repeated, and the table holds one of them (`normPre`). `openJunctionWithBC` keeps the table of answers from one term to the next, so
 that the checks of the facts of a certificate share the answers to their common questions.
 -/
 
@@ -564,148 +565,190 @@ def openStepFM (pre : List SmtTerm) (u : SmtTerm) :
 
 end Steps
 
-/-! ### The order of the clauses of the context doesn't matter
+/-! ### Contexts with the same clauses
 
-A search through definitions with guards adds the conjuncts of the guards to the context, the same ones
-again and again and in every order. The answers depend on which clauses the context has only, so the table
-is asked with each clause once, in the order of their hashes (`canon`). -/
+The recognizers ask only which clauses the context has, not in which order or how many times. The
+clauses that a question has in front of the context are those of the implications and guards on the way
+to it, so that where definitions refer to each other they repeat, and the same question comes up with
+ever longer lists of them. The table therefore holds each question with the clauses that the context
+doesn't have already, each once and in a fixed order (`normPre`). -/
 
-section Same
-variable {c1 c2 : List SmtTerm}
+/-- `f` gives the same answer in contexts with the same clauses. -/
+def CtxCongr (f : List SmtTerm → SmtTerm → Bool) : Prop :=
+  ∀ ctx ctx' u, (∀ h, h ∈ ctx ↔ h ∈ ctx') → f ctx u = f ctx' u
 
-theorem any_same {α : Type} {l1 l2 : List α} (h : ∀ x, x ∈ l1 ↔ x ∈ l2) (p : α → Bool) :
-    l1.any p = l2.any p := by
+theorem any_congr_mem {α : Type} {l l' : List α} (h : ∀ x, x ∈ l ↔ x ∈ l') (f : α → Bool) :
+    l.any f = l'.any f := by
   apply Bool.eq_iff_iff.mpr
   simp only [List.any_eq_true, h]
 
-theorem same_append (h : ∀ x, x ∈ c1 ↔ x ∈ c2) (l : List SmtTerm) : ∀ x, x ∈ l ++ c1 ↔ x ∈ l ++ c2 := by
-  intro x
-  simp only [List.mem_append, h]
+theorem ctxCongr_memTrue : CtxCongr memTrueCtx := fun ctx ctx' u h => by
+  simp only [memTrueCtx, any_congr_mem h]
 
-/-- `f` answers the same in contexts of the same clauses. -/
-def SameAt (f : List SmtTerm → SmtTerm → Bool) : Prop :=
-  ∀ c1 c2 : List SmtTerm, (∀ x, x ∈ c1 ↔ x ∈ c2) → ∀ u, f c1 u = f c2 u
+theorem ctxCongr_memFalse : CtxCongr memFalseCtx := fun ctx ctx' u h => by
+  simp only [memFalseCtx, any_congr_mem h]
 
-theorem memTrue_same (h : ∀ x, x ∈ c1 ↔ x ∈ c2) (u : SmtTerm) : memTrueCtx c1 u = memTrueCtx c2 u := by
-  simp only [memTrueCtx, any_same h]
+theorem ctxCongr_false : CtxCongr (fun _ _ => false) := fun _ _ _ _ => rfl
 
-theorem memFalse_same (h : ∀ x, x ∈ c1 ↔ x ∈ c2) (u : SmtTerm) : memFalseCtx c1 u = memFalseCtx c2 u := by
-  simp only [memFalseCtx, any_same h]
+theorem mem_append_congr {ctx ctx' : List SmtTerm} (h : ∀ x, x ∈ ctx ↔ x ∈ ctx')
+    (pre : List SmtTerm) : ∀ x, x ∈ pre ++ ctx ↔ x ∈ pre ++ ctx' := fun x => by
+  simp only [List.mem_append, h x]
 
-theorem sameAt_core {sT sF : List SmtTerm → SmtTerm → Bool} (hT : SameAt sT) (hF : SameAt sF)
-    (u : SmtTerm) (c1 c2 : List SmtTerm) (h : ∀ x, x ∈ c1 ↔ x ∈ c2) :
-      evalTrueCore sT sF c1 u = evalTrueCore sT sF c2 u ∧
-        evalFalseCore sT sF c1 u = evalFalseCore sT sF c2 u := by
+theorem ctxCongr_evalCore {sT sF : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr sT)
+    (hF : CtxCongr sF) (u : SmtTerm) (ctx ctx' : List SmtTerm) (h : ∀ h, h ∈ ctx ↔ h ∈ ctx') :
+    evalTrueCore sT sF ctx u = evalTrueCore sT sF ctx' u ∧
+      evalFalseCore sT sF ctx u = evalFalseCore sT sF ctx' u := by
   cases u
   case not v =>
-    have ih := sameAt_core hT hF v c1 c2 h
-    simp only [evalTrueCore, evalFalseCore, memTrue_same h, memFalse_same h, hT c1 c2 h, hF c1 c2 h, ih,
-      and_self]
-  case and a b =>
-    have iha := sameAt_core hT hF a c1 c2 h
-    have ihb := sameAt_core hT hF b c1 c2 h
-    simp only [evalTrueCore, evalFalseCore, memTrue_same h, memFalse_same h, hT c1 c2 h, hF c1 c2 h, iha, ihb,
-      and_self]
-  case or a b =>
-    have iha := sameAt_core hT hF a c1 c2 h
-    have ihb := sameAt_core hT hF b c1 c2 h
-    simp only [evalTrueCore, evalFalseCore, memTrue_same h, memFalse_same h, hT c1 c2 h, hF c1 c2 h, iha, ihb,
-      and_self]
-  case eq a b =>
-    have iha := sameAt_core hT hF a c1 c2 h
-    have ihb := sameAt_core hT hF b c1 c2 h
-    simp only [evalTrueCore, evalFalseCore, memTrue_same h, memFalse_same h, hT c1 c2 h, hF c1 c2 h, iha, ihb,
-      and_self]
+    have iv := ctxCongr_evalCore hT hF v _ _ h
+    simp only [evalTrueCore, evalFalseCore, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h, iv, and_self]
+  case and a b | or a b | eq a b =>
+    have ia := ctxCongr_evalCore hT hF a _ _ h
+    have ib := ctxCongr_evalCore hT hF b _ _ h
+    simp only [evalTrueCore, evalFalseCore, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h, ia, ib, and_self]
   case imp a b =>
-    have iha := sameAt_core hT hF a c1 c2 h
-    have ihb := sameAt_core hT hF b c1 c2 h
-    have ihc := sameAt_core hT hF b _ _ (same_append h (flattenTrue a))
-    simp only [evalTrueCore, evalFalseCore, memTrue_same h, memFalse_same h, hT c1 c2 h, hF c1 c2 h, iha, ihb,
-      ihc, and_self]
+    have ia := ctxCongr_evalCore hT hF a _ _ h
+    have ib := ctxCongr_evalCore hT hF b _ _ h
+    have ib' := ctxCongr_evalCore hT hF b _ _ (mem_append_congr h (flattenTrue a))
+    simp only [evalTrueCore, evalFalseCore, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h, ia, ib, ib', and_self]
   all_goals
     rw [evalTrueCore_other _ _ _ rfl, evalTrueCore_other _ _ _ rfl, evalFalseCore_other _ _ _ rfl,
-      evalFalseCore_other _ _ _ rfl, memTrue_same h, memFalse_same h, hT c1 c2 h, hF c1 c2 h]
+      evalFalseCore_other _ _ _ rfl, ctxCongr_memTrue _ _ _ h, ctxCongr_memFalse _ _ _ h,
+      hT _ _ _ h, hF _ _ _ h]
     exact ⟨rfl, rfl⟩
 
-theorem sameAt_andStep {r : TermSteps} {recT : List SmtTerm → SmtTerm → Bool} (hT : SameAt recT) :
-    SameAt (openAndStepTrue r recT) := by
-  intro c1 c2 h u
-  have hP : andP recT c1 u = andP recT c2 u := by
-    funext st
-    cases st <;> simp only [andP, hT c1 c2 h, hT _ _ (same_append h _)]
-  have hC : ctxPT recT c1 u = ctxPT recT c2 u := by
-    funext x
-    simp only [ctxPT, hT c1 c2 h]
-  rw [openAndStepTrue_eq_P, openAndStepTrue_eq_P, ctxStepTrue_eq_P, ctxStepTrue_eq_P, hP, hC, any_same h]
+theorem ctxCongr_evalTrue {sT sF : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr sT)
+    (hF : CtxCongr sF) : CtxCongr (evalTrueCore sT sF) :=
+  fun ctx ctx' u h => (ctxCongr_evalCore hT hF u ctx ctx' h).1
 
-theorem sameAt_allStep {r : TermSteps} {recT : List SmtTerm → SmtTerm → Bool} (hT : SameAt recT) :
-    SameAt (openAllStepTrue r recT) := by
-  intro c1 c2 h u
-  have hP : enabP recT c1 u = enabP recT c2 u := by
-    funext st
-    cases st <;> simp only [enabP, hT c1 c2 h]
-  rw [openAllStepTrue_eq_P, openAllStepTrue_eq_P, sameAt_andStep hT c1 c2 h, hP]
+theorem ctxCongr_evalFalse {sT sF : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr sT)
+    (hF : CtxCongr sF) : CtxCongr (evalFalseCore sT sF) :=
+  fun ctx ctx' u h => (ctxCongr_evalCore hT hF u ctx ctx' h).2
 
-theorem sameAt_stepFalse {r : TermSteps} {recT recF : List SmtTerm → SmtTerm → Bool} (hT : SameAt recT)
-    (hF : SameAt recF) : SameAt (openStepFalse r recT recF) := by
-  intro c1 c2 h u
-  have hP : falseP recT recF c1 u = falseP recT recF c2 u := by
-    funext st
-    cases st <;> simp only [falseP, hT c1 c2 h, hF c1 c2 h]
-  have hC : ctxPF recF c1 u = ctxPF recF c2 u := by
-    funext x
-    simp only [ctxPF, hF c1 c2 h]
-  rw [openStepFalse_eq_P, openStepFalse_eq_P, ctxStepFalse_eq_P, ctxStepFalse_eq_P, hP, hC, any_same h]
+theorem ctxCongr_ctxStepTrue {recT : List SmtTerm → SmtTerm → Bool} (hT : CtxCongr recT) :
+    CtxCongr (ctxStepTrue recT) := fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  simp only [ctxStepTrue, hr, any_congr_mem h]
 
-theorem sameAt_openAnd (r : TermSteps) : ∀ k, SameAt (openAndTrueIn r k)
-  | 0 => fun c1 c2 h u => by
-    simp only [openAndTrueIn, (sameAt_core (sT := fun _ _ => false) (sF := fun _ _ => false)
-      (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) u c1 c2 h).1]
-  | k + 1 => fun c1 c2 h u => by
-    simp only [openAndTrueIn, (sameAt_core (sF := fun _ _ => false) (sameAt_andStep (sameAt_openAnd r k))
-      (fun _ _ _ _ => rfl) u c1 c2 h).1]
+theorem ctxCongr_ctxStepFalse {recF : List SmtTerm → SmtTerm → Bool} (hF : CtxCongr recF) :
+    CtxCongr (ctxStepFalse recF) := fun ctx ctx' u h => by
+  have hr : recF ctx = recF ctx' := funext fun v => hF _ _ v h
+  simp only [ctxStepFalse, hr, any_congr_mem h]
 
-theorem sameAt_openOr (r : TermSteps) : ∀ k, SameAt (openOrTrueIn r k) ∧ SameAt (openOrFalseIn r k)
+theorem ctxCongr_openAndStepTrue (r : TermSteps) {recT : List SmtTerm → SmtTerm → Bool}
+    (hT : CtxCongr recT) : CtxCongr (openAndStepTrue r recT) := fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  have hg : ∀ g, recT (flattenTrue g ++ ctx) = recT (flattenTrue g ++ ctx') := fun g =>
+    funext fun v => hT _ _ v (mem_append_congr h _)
+  simp only [openAndStepTrue, hr, hg, ctxCongr_ctxStepTrue hT _ _ u h]
+
+theorem ctxCongr_openAllStepTrue (r : TermSteps) {recT : List SmtTerm → SmtTerm → Bool}
+    (hT : CtxCongr recT) : CtxCongr (openAllStepTrue r recT) := fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  simp only [openAllStepTrue, hr, ctxCongr_openAndStepTrue r hT _ _ u h]
+
+theorem ctxCongr_openStepFalse (r : TermSteps) {recT recF : List SmtTerm → SmtTerm → Bool}
+    (hT : CtxCongr recT) (hF : CtxCongr recF) : CtxCongr (openStepFalse r recT recF) :=
+  fun ctx ctx' u h => by
+  have hr : recT ctx = recT ctx' := funext fun v => hT _ _ v h
+  have hr' : recF ctx = recF ctx' := funext fun v => hF _ _ v h
+  simp only [openStepFalse, hr, hr', ctxCongr_ctxStepFalse hF _ _ u h]
+
+theorem ctxCongr_openAndTrueIn (r : TermSteps) : ∀ k, CtxCongr (openAndTrueIn r k)
+  | 0 => fun ctx ctx' u h => by
+    simp only [openAndTrueIn]
+    exact ctxCongr_evalTrue ctxCongr_false ctxCongr_false ctx ctx' u h
+  | k + 1 => fun ctx ctx' u h => by
+    simp only [openAndTrueIn]
+    exact ctxCongr_evalTrue (ctxCongr_openAndStepTrue r (ctxCongr_openAndTrueIn r k))
+      ctxCongr_false ctx ctx' u h
+
+theorem ctxCongr_openOrIn (r : TermSteps) :
+    ∀ k, CtxCongr (openOrTrueIn r k) ∧ CtxCongr (openOrFalseIn r k)
   | 0 => by
-    refine ⟨fun c1 c2 h u => ?_, fun c1 c2 h u => ?_⟩ <;>
-      simp only [openOrTrueIn, openOrFalseIn, sameAt_core (sT := fun _ _ => false) (sF := fun _ _ => false)
-        (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) u c1 c2 h]
+    constructor <;> intro ctx ctx' u h
+    · simp only [openOrTrueIn]
+      exact ctxCongr_evalTrue ctxCongr_false ctxCongr_false ctx ctx' u h
+    · simp only [openOrFalseIn]
+      exact ctxCongr_evalFalse ctxCongr_false ctxCongr_false ctx ctx' u h
   | k + 1 => by
-    have ih := sameAt_openOr r k
-    have hc := sameAt_core (sameAt_allStep (r := r) ih.1) (sameAt_stepFalse (r := r) ih.1 ih.2)
-    refine ⟨fun c1 c2 h u => ?_, fun c1 c2 h u => ?_⟩ <;>
-      simp only [openOrTrueIn, openOrFalseIn, hc u c1 c2 h]
+    have ih := ctxCongr_openOrIn r k
+    have hT := ctxCongr_openAllStepTrue r ih.1
+    have hF := ctxCongr_openStepFalse r ih.1 ih.2
+    constructor <;> intro ctx ctx' u h
+    · simp only [openOrTrueIn]
+      exact ctxCongr_evalTrue hT hF ctx ctx' u h
+    · simp only [openOrFalseIn]
+      exact ctxCongr_evalFalse hT hF ctx ctx' u h
 
-/-- The clauses of `pre` that the context of the table `S` doesn't have, each once, in the order of their
-hashes. -/
-def canon (S : Std.HashSet SmtTerm) (pre : List SmtTerm) : List SmtTerm :=
-  (pre.filter (!S.contains ·)).eraseDups.mergeSort fun a b => Inox.smtHash a ≤ Inox.smtHash b
+/-- `p` with `h` before the first clause whose hash is not smaller. -/
+def insertPre (h : SmtTerm) : List SmtTerm → List SmtTerm
+  | [] => [h]
+  | y :: p => if Inox.smtHash h ≤ Inox.smtHash y then h :: y :: p else y :: insertPre h p
 
-theorem spec_canon {r : TermSteps} {ctx0 : List SmtTerm} {S : Std.HashSet SmtTerm}
-    (hS : S = Std.HashSet.ofList ctx0) (mode : Mode) (k : Nat) (pre : List SmtTerm) (u : SmtTerm) :
-    spec r ctx0 ⟨mode, k, canon S pre, u⟩ = spec r ctx0 ⟨mode, k, pre, u⟩ := by
-  have h : ∀ x, x ∈ canon S pre ++ ctx0 ↔ x ∈ pre ++ ctx0 := by
-    intro x
-    subst hS
-    simp only [canon, List.mem_append, List.mem_mergeSort, List.mem_eraseDups, List.mem_filter,
-      Std.HashSet.contains_ofList, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem]
-    by_cases hx : x ∈ ctx0 <;> simp [hx]
+theorem mem_insertPre (h x : SmtTerm) : ∀ p, x ∈ insertPre h p ↔ x = h ∨ x ∈ p
+  | [] => by simp [insertPre]
+  | y :: p => by
+    simp only [insertPre]
+    split
+    · simp only [List.mem_cons]
+    · simp only [List.mem_cons, mem_insertPre h x p]
+      exact or_left_comm
+
+/-- The clauses of `pre` that aren't in `S`, each once, in the order of their hashes. -/
+def normPre (S : Std.HashSet SmtTerm) : List SmtTerm → List SmtTerm
+  | [] => []
+  | h :: pre =>
+    let p := normPre S pre
+    if S.contains h || p.contains h then p else insertPre h p
+
+theorem mem_normPre {ctx0 : List SmtTerm} {S : Std.HashSet SmtTerm}
+    (hS : S = Std.HashSet.ofList ctx0) (x : SmtTerm) :
+    ∀ pre, x ∈ normPre S pre ++ ctx0 ↔ x ∈ pre ++ ctx0
+  | [] => by simp [normPre]
+  | h :: pre => by
+    have ih := mem_normPre hS x pre
+    simp only [List.mem_append] at ih
+    simp only [normPre]
+    split
+    · next hc =>
+      have hh : h ∈ normPre S pre ++ ctx0 := by
+        subst hS
+        simp only [Bool.or_eq_true, Std.HashSet.contains_ofList, List.contains_iff_mem] at hc
+        exact List.mem_append.mpr hc.symm
+      simp only [List.mem_append, List.mem_cons]
+      rw [ih]
+      constructor
+      · rintro (h' | h')
+        · exact Or.inl (Or.inr h')
+        · exact Or.inr h'
+      · rintro ((rfl | h') | h')
+        · exact ih.mp (List.mem_append.mp hh)
+        · exact Or.inl h'
+        · exact Or.inr h'
+    · simp only [List.mem_append, List.mem_cons, mem_insertPre, or_assoc]
+      rw [ih]
+
+/-- The answer to a question doesn't change with `normPre`. -/
+theorem spec_normPre (I : Ix r ctx0) (mode : Mode) (k : Nat) (pre : List SmtTerm) (u : SmtTerm) :
+    spec r ctx0 ⟨mode, k, normPre I.ctx pre, u⟩ = spec r ctx0 ⟨mode, k, pre, u⟩ := by
+  have h := fun x => mem_normPre I.ctx_eq x pre
   cases mode
-  · exact sameAt_openAnd r k _ _ h u
-  · exact (sameAt_openOr r k).1 _ _ h u
-  · exact (sameAt_openOr r k).2 _ _ h u
+  · exact ctxCongr_openAndTrueIn r k _ _ u h
+  · exact (ctxCongr_openOrIn r k).1 _ _ u h
+  · exact (ctxCongr_openOrIn r k).2 _ _ u h
 
-end Same
-
-/-- The answer to the question `⟨mode, k, pre, u⟩`, from the table where it has it, by the clauses of
-`pre` in the order of `canon`. -/
+/-- The answer to the question `⟨mode, k, pre, u⟩`, from the table where it has it, which holds it with
+the clauses `normPre` of `pre`. -/
 def memo (r : TermSteps) (ctx0 : List SmtTerm) (I : Ix r ctx0) :
     (mode : Mode) → (k : Nat) → (pre : List SmtTerm) → (u : SmtTerm) →
       M r ctx0 (spec r ctx0 ⟨mode, k, pre, u⟩)
   | _, 0, _, _ => pureM _
-  | mode, k + 1, pre0, u =>
-    let pre := canon I.ctx pre0
-    castM (spec_canon I.ctx_eq mode (k + 1) pre0 u) fun c =>
+  | mode, k + 1, pre0, u => castM (spec_normPre I mode (k + 1) pre0 u) fun c =>
+    let pre := normPre I.ctx pre0
     match h : c.map[(⟨mode, k + 1, pre, u⟩ : Key)]? with
     | some b => (⟨b, (c.valid _ b h).symm⟩, c)
     | none =>
