@@ -3,6 +3,7 @@ module
 
 public import Inox.Countless
 public import Inox.BoundTyping
+public import Inox.QEquiv
 import all Inox.Semantics
 
 @[expose] public section
@@ -58,11 +59,16 @@ def keyCTy (L : List (Id × Bool)) (tp : Bool) : Ty → Bool
   | .ADTType s tps => keyCTys L tp tps &&
       (L.contains (s, false) || L.contains (s, true) && tps.all (keyCnt tp))
   | .RefinementType _ T _ => keyCTy L tp T
+  | .SigmaType ps T => keyCTyPs L tp ps && keyCTy L tp T
   | _ => true
 /-- `keyCTy` of each type. -/
 def keyCTys (L : List (Id × Bool)) (tp : Bool) : List Ty → Bool
   | [] => true
   | T :: Ts => keyCTy L tp T && keyCTys L tp Ts
+/-- `keyCTy` of the type of each parameter. -/
+def keyCTyPs (L : List (Id × Bool)) (tp : Bool) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => keyCTy L tp T && keyCTyPs L tp ps
 end
 
 /-- The fields of every constructor of the sort `s` are of `keyCTy` types, where type parameters
@@ -151,14 +157,21 @@ theorem keyCTy_mono : ∀ {tp : Bool} {T : Ty}, keyCTy L tp T = true → keyCTy 
     simp only [keyCTy, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h ⊢
     exact ⟨keyCTys_mono h.1, h.2.imp id fun h => ⟨h.1, fun T hT => keyCnt_mono (h.2 T hT)⟩⟩
   | _, .RefinementType _ T _, h => by simp only [keyCTy] at h ⊢; exact keyCTy_mono h
+  | _, .SigmaType ps T, h => by
+    simp only [keyCTy, Bool.and_eq_true] at h ⊢; exact ⟨keyCTyPs_mono h.1, keyCTy_mono h.2⟩
   | _, .IntegerType, _ | _, .BooleanType, _ | _, .UnitType, _ | _, .CharType, _ | _, .RealType, _
   | _, .StringType, _ | _, .BVType _ _, _ | _, .FPType _ _, _ | _, .RoundingModeType, _
   | _, .TypeParameter _, _ | _, .BagType _, _ | _, .FunctionType _ _, _ | _, .PropType, _
-  | _, .PiType _ _, _ | _, .SigmaType _ _, _ => rfl
+  | _, .PiType _ _, _ => rfl
 theorem keyCTys_mono : ∀ {tp : Bool} {Ts : List Ty}, keyCTys L tp Ts = true → keyCTys L true Ts = true
   | _, [], _ => rfl
   | _, T :: Ts, h => by
     simp only [keyCTys, Bool.and_eq_true] at h ⊢; exact ⟨keyCTy_mono h.1, keyCTys_mono h.2⟩
+theorem keyCTyPs_mono : ∀ {tp : Bool} {ps : List Param}, keyCTyPs L tp ps = true →
+    keyCTyPs L true ps = true
+  | _, [], _ => rfl
+  | _, .Param _ T :: ps, h => by
+    simp only [keyCTyPs, Bool.and_eq_true] at h ⊢; exact ⟨keyCTy_mono h.1, keyCTyPs_mono h.2⟩
 end
 
 mutual
@@ -229,7 +242,8 @@ theorem keyCTy_tsubst {tp : Bool} {σ : Id → Option Ty}
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .BagType _, _ | .FunctionType _ _, _ | .PropType, _
-  | .PiType _ _, _ | .SigmaType _ _, _ => by simp only [Inox.Local.tsubst]; rfl
+  | .PiType _ _, _ => by simp only [Inox.Local.tsubst]; rfl
+  | .SigmaType _ _, h => by simp only [Inox.Local.tsubst]; exact keyCTy_mono h
 theorem keyCTys_tsubsts {tp : Bool} {σ : Id → Option Ty}
     (hσ : ∀ x u, σ x = some u → keyCTy L true u = true ∧ (tp = true → countless u = true)) :
     ∀ Ts, keyCTys L tp Ts = true → keyCTys L true (Inox.Local.tsubsts σ Ts) = true
@@ -246,6 +260,69 @@ theorem keyCTys_all : ∀ {tp : Bool} {Ts : List Ty},
   | _, [] => by simp [keyCTys]
   | _, T :: Ts => by simp [keyCTys, keyCTys_all (Ts := Ts)]
 
+
+theorem keyCTys_append : ∀ {tp : Bool} (Ts Us : List Ty),
+    keyCTys L tp (append_types Ts Us) = (keyCTys L tp Ts && keyCTys L tp Us)
+  | _, [], _ => by simp [append_types, keyCTys]
+  | _, T :: Ts, Us => by simp [append_types, keyCTys, keyCTys_append Ts Us, Bool.and_assoc]
+
+mutual
+/-- The erasure of a `keyCTy` type is `keyCTy`. -/
+theorem keyCTy_erase {tp : Bool} : ∀ {T : Ty}, keyCTy L tp T = true → keyCTy L tp (erase T) = true
+  | .TupleType Ts, h => by simp only [keyCTy, erase] at h ⊢; exact keyCTys_erase h
+  | .SetType T, h => by simp only [keyCTy, erase] at h ⊢; exact keyCTy_erase h
+  | .MapType K W, h => by
+    simp only [keyCTy, erase, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨keyCnt_erase h.1.1, keyCTy_erase h.1.2⟩, keyCTy_erase h.2⟩
+  | .ADTType s tps, h => by
+    simp only [keyCTy, erase, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h ⊢
+    refine ⟨keyCTys_erase h.1, h.2.imp id fun h' => ⟨h'.1, fun T hT => ?_⟩⟩
+    obtain ⟨U, hU, rfl⟩ := Inox.QEquiv.mem_erase_all hT
+    exact keyCnt_erase (h'.2 U hU)
+  | .RefinementType _ T _, h => by simp only [keyCTy] at h; simp only [erase]; exact keyCTy_erase h
+  | .SigmaType ps T, h => by
+    simp only [keyCTy, Bool.and_eq_true] at h
+    simp only [erase, keyCTy, keyCTys_append, keyCTys, keyCTyPs_erase h.1, keyCTy_erase h.2,
+      Bool.and_self]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ => by simp only [erase]; rfl
+  | .BagType _, _ | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [erase, keyCTy]
+theorem keyCTys_erase {tp : Bool} : ∀ {Ts : List Ty}, keyCTys L tp Ts = true →
+    keyCTys L tp (erase_all Ts) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [keyCTys, Bool.and_eq_true] at h
+    simp only [erase_all, keyCTys, Bool.and_eq_true]
+    exact ⟨keyCTy_erase h.1, keyCTys_erase h.2⟩
+theorem keyCTyPs_erase {tp : Bool} : ∀ {ps : List Param}, keyCTyPs L tp ps = true →
+    keyCTys L tp (erase_params ps) = true
+  | [], _ => rfl
+  | .Param _ T :: ps, h => by
+    simp only [keyCTyPs, Bool.and_eq_true] at h
+    simp only [erase_params, keyCTys, Bool.and_eq_true]
+    exact ⟨keyCTy_erase h.1, keyCTyPs_erase h.2⟩
+/-- The erasure of a `keyCnt` type is `keyCnt`. -/
+theorem keyCnt_erase {tp : Bool} : ∀ {T : Ty}, keyCnt tp T = true → keyCnt tp (erase T) = true
+  | .TupleType Ts, h => by simp only [keyCnt, erase] at h ⊢; exact keyCnts_erase h
+  | .SetType T, h => by simp only [keyCnt, erase] at h ⊢; exact keyCnt_erase h
+  | .MapType K W, h => by
+    simp only [keyCnt, erase, Bool.or_eq_true] at h ⊢
+    exact h.imp keyCnt_erase keyCnt_erase
+  | .RefinementType _ T _, h => by simp only [keyCnt] at h; simp only [erase]; exact keyCnt_erase h
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => by simp only [erase, keyCnt]
+  | .TypeParameter _, h => by simp only [keyCnt] at h; simp only [erase, keyCnt, h]
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .ADTType _ _, h | .BagType _, h | .FunctionType _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [keyCnt] at h
+theorem keyCnts_erase {tp : Bool} : ∀ {Ts : List Ty}, keyCnts tp Ts = true →
+    keyCnts tp (erase_all Ts) = true
+  | [], h => h
+  | T :: Ts, h => by
+    simp only [keyCnts, Bool.or_eq_true] at h
+    simp only [erase_all, keyCnts, Bool.or_eq_true]
+    exact h.imp keyCnt_erase keyCnts_erase
+end
 
 end KeyC
 
