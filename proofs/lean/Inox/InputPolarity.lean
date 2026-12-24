@@ -1,0 +1,538 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.FLocal
+import all Inox.FEval
+import all Inox.Semantics
+import all Inox.FLocal
+import all Inox.FMono
+
+@[expose] public section
+
+/-!
+# Comparisons read more weakly in positive positions
+
+A solver that compares functions intensionally reads an equality of functions by a relation that
+implies their extensional equality. Here the comparisons of a proposition are any leaves `l` of a
+family `S` that are read in their place, as `l'`, where `S l l'` says that whenever both hold or
+fail, `l` holding makes `l'` hold (`LeafUp`). Where the leaves of `S` occur only in positive
+positions (`PosR`: under conjunctions, disjunctions, the right of implications, the branches of
+conditionals, the bodies of quantifiers, bindings and assumptions, and never under negations, the
+left of implications, the conditions of conditionals, equivalences, nor in a value that is
+stored, passed or compared), a proposition that holds with the leaves `l` holds with the leaves
+`l'`, wherever the latter has a truth (`posR_truth`). So where the proposition with the leaves `l'`
+fails, it doesn't hold with the leaves `l` (`posR_fails`): if the extensional reading of a set of
+constraints has no solution, nor does any reading by a relation that implies it. `strengthen σ e`
+reads each comparison `l` (an extensional equality, membership or inclusion, `isCmp`) in a positive
+position of `e` as `σ l` (`posR_strengthen`), so where `σ l` holding makes `l` hold, `e` failing
+rules out `strengthen σ e` holding (`strengthen_fails`); `l ∧ q l` is such a reading
+(`andWith_up`).
+
+The proof is by induction on the fuel (the truth of a proposition that a value holds is read with
+one unit of fuel less) and, for quantifiers, on the depth of the truth of quantifiers (`asmD`):
+the instances of a quantifier at a depth hold, so the instances of its counterpart do. Values in
+positive positions are related only through the propositions that they hold (`VUp`).
+-/
+
+namespace Inox.Polarity
+open Inox.Semantics
+
+section
+variable (S : Expr → Expr → Prop)
+
+/-- `e'` is `e` with leaves of `S` replaced, each in a positive position. -/
+inductive PosR : Expr → Expr → Prop where
+  | refl (e : Expr) : PosR e e
+  | leaf {l l' : Expr} (h : S l l') : PosR l l'
+  | and_ {es es' : List Expr} (hs : es.length = es'.length) (ht : ∀ p ∈ es.zip es', PosR p.1 p.2) :
+      PosR (.PropAnd es) (.PropAnd es')
+  | or_ {es es' : List Expr} (hs : es.length = es'.length) (ht : ∀ p ∈ es.zip es', PosR p.1 p.2) :
+      PosR (.PropOr es) (.PropOr es')
+  | implies (a : Expr) {b b' : Expr} (h : PosR b b') : PosR (.PropImplies a b) (.PropImplies a b')
+  | if_ (c : Expr) {a a' b b' : Expr} (h1 : PosR a a') (h2 : PosR b b') :
+      PosR (.PropIf c a b) (.PropIf c a' b')
+  | forall_ (ps : List Param) {b b' : Expr} (h : PosR b b') : PosR (.Forall ps b) (.Forall ps b')
+  | let_ (x : Id) (v : Expr) {b b' : Expr} (h : PosR b b') : PosR (.Let x v b) (.Let x v b')
+  | ite (c : Expr) {a a' b b' : Expr} (h1 : PosR a a') (h2 : PosR b b') :
+      PosR (.IfExpr c a b) (.IfExpr c a' b')
+  | assume (c : Expr) {b b' : Expr} (h : PosR b b') : PosR (.Assume c b) (.Assume c b')
+  | propAssume (q : Expr) {b b' : Expr} (h : PosR b b') : PosR (.PropAssume q b) (.PropAssume q b')
+
+/-- The leaves of `S` are propositions, and wherever both have a truth, `l` holding makes `l'`
+hold, with any assignment of truth to quantifiers and one that says more. -/
+structure LeafUp (O : Oracle) (P : Program) : Prop where
+  form : ∀ l l', S l l' → Inox.FMono.propForm l = true ∧ Inox.FMono.propForm l' = true
+  truth : ∀ (A A' : Asm), A.Le A' → ∀ l l', S l l' → ∀ n env b b',
+    ftruthA A noGraph O P n env l = .Ok b → ftruthA A' noGraph O P n env l' = .Ok b' →
+      b = true → b' = true
+
+/-- Values related through the propositions that they hold. -/
+def VUp (v v' : Value) : Prop :=
+  v' = v ∨ ∃ t t' env0, PosR S t t' ∧ Inox.FMono.propForm t = true ∧
+    v = .PropV t (capture env0 t) ∧ v' = .PropV t' (capture env0 t')
+
+/-- Assignments of truth to quantifiers under which a quantifier holding makes its counterpart
+hold, wherever both have a truth. -/
+def AsmUp (A A' : Asm) : Prop :=
+  ∀ ps b b', PosR S b b' → ∀ env r r', A env ps b = some r → A' env ps b' = some r' →
+    r = true → r' = true
+end
+
+variable {S : Expr → Expr → Prop} {O : Oracle} {P : Program}
+
+theorem posR_propForm (hS : LeafUp S O P) {e e' : Expr} (h : PosR S e e') :
+    Inox.FMono.propForm e' = Inox.FMono.propForm e := by
+  cases h with
+  | refl => rfl
+  | leaf h => rw [(hS.form _ _ h).1, (hS.form _ _ h).2]
+  | _ => rfl
+
+/-! ## Values -/
+
+section
+variable {A A' : Asm} (hO : O.Sound) (hA : A.Le A')
+include hO hA
+
+theorem boolA_ok {n : Int} {env : Env} {c : Expr} {b : Bool}
+    (h : feval_boolA A noGraph O P n env c = .Ok b) : feval_boolA A' noGraph O P n env c = .Ok b := by
+  rw [feval_boolA] at h ⊢
+  rcases hv : fevalA A noGraph O P n env c with v | _ | _ <;> simp only [hv] at h <;> try cases h
+  rw [Inox.FMono.fevalA_le hO hA hv]
+  exact h
+
+theorem boolA_stuck {n : Int} {env : Env} {c : Expr}
+    (h : feval_boolA A noGraph O P n env c = .Stuck) :
+    feval_boolA A' noGraph O P n env c = .Stuck := by
+  rw [feval_boolA] at h ⊢
+  rcases hv : fevalA A noGraph O P n env c with v | _ | _ <;> simp only [hv] at h <;> try cases h
+  · rw [Inox.FMono.fevalA_le hO hA hv]; exact h
+  · rw [(Inox.FMono.feval_mono_allA hO hA (Int.le_refl n) c env).stuck hv]
+
+/-- Where both have values, the value of `e'` is related to that of `e`; where `e` is stuck, so is
+`e'`. -/
+theorem vup (hS : LeafUp S O P) {e e' : Expr} (h : PosR S e e') (n : Int) :
+    ∀ env, (∀ v v', fevalA A noGraph O P n env e = .Ok v → fevalA A' noGraph O P n env e' = .Ok v' →
+      VUp S v v') ∧
+    (fevalA A noGraph O P n env e = .Stuck → fevalA A' noGraph O P n env e' = .Stuck) := by
+  induction h with
+  | refl e =>
+    intro env
+    refine ⟨fun v v' h1 h2 => ?_, fun h1 => ?_⟩
+    · rw [Inox.FMono.fevalA_le hO hA h1] at h2; cases h2; exact .inl rfl
+    · exact (Inox.FMono.feval_mono_allA hO hA (Int.le_refl n) e env).stuck h1
+  | leaf hl =>
+    intro env
+    obtain ⟨p1, p2⟩ := hS.form _ _ hl
+    rw [Inox.FMono.feval_propForm p1, Inox.FMono.feval_propForm p2]
+    refine ⟨fun v v' h1 h2 => ?_, fun h1 => by cases h1⟩
+    cases h1; cases h2
+    exact .inr ⟨_, _, env, .leaf hl, p1, rfl, rfl⟩
+  | and_ hs ht =>
+    intro env
+    rw [fevalA, fevalA]
+    refine ⟨fun v v' h1 h2 => ?_, fun h1 => by cases h1⟩
+    cases h1; cases h2
+    exact .inr ⟨_, _, env, .and_ hs ht, rfl, rfl, rfl⟩
+  | or_ hs ht =>
+    intro env
+    rw [fevalA, fevalA]
+    refine ⟨fun v v' h1 h2 => ?_, fun h1 => by cases h1⟩
+    cases h1; cases h2
+    exact .inr ⟨_, _, env, .or_ hs ht, rfl, rfl, rfl⟩
+  | implies a h =>
+    intro env
+    rw [fevalA, fevalA]
+    refine ⟨fun v v' h1 h2 => ?_, fun h1 => by cases h1⟩
+    cases h1; cases h2
+    exact .inr ⟨_, _, env, .implies a h, rfl, rfl, rfl⟩
+  | if_ c h1 h2 =>
+    intro env
+    rw [fevalA, fevalA]
+    refine ⟨fun v v' e1 e2 => ?_, fun e1 => by cases e1⟩
+    cases e1; cases e2
+    exact .inr ⟨_, _, env, .if_ c h1 h2, rfl, rfl, rfl⟩
+  | forall_ ps h =>
+    intro env
+    rw [fevalA, fevalA]
+    refine ⟨fun v v' e1 e2 => ?_, fun e1 => by cases e1⟩
+    cases e1; cases e2
+    exact .inr ⟨_, _, env, .forall_ ps h, rfl, rfl, rfl⟩
+  | let_ x v _ ih =>
+    intro env
+    rw [fevalA, fevalA]
+    rcases hv : fevalA A noGraph O P n env v with w | _ | _
+    · rw [Inox.FMono.fevalA_le hO hA hv]
+      exact ih _
+    · rw [(Inox.FMono.feval_mono_allA hO hA (Int.le_refl n) v env).stuck hv]
+      exact ⟨fun _ _ h => (by cases h), fun _ => rfl⟩
+    · exact ⟨fun _ _ h => (by cases h), fun h => by cases h⟩
+  | ite c _ _ ih1 ih2 =>
+    intro env
+    rw [fevalA, fevalA]
+    rcases hv : feval_boolA A noGraph O P n env c with x | _ | _
+    · rw [boolA_ok hO hA hv]
+      cases x
+      · exact ih2 env
+      · exact ih1 env
+    · rw [boolA_stuck hO hA hv]
+      exact ⟨fun _ _ h => (by cases h), fun _ => rfl⟩
+    · exact ⟨fun _ _ h => (by cases h), fun h => by cases h⟩
+  | assume c _ ih =>
+    intro env
+    rw [fevalA, fevalA]
+    rcases hv : feval_boolA A noGraph O P n env c with x | _ | _
+    · rw [boolA_ok hO hA hv]
+      cases x
+      · exact ⟨fun _ _ h => (by cases h), fun _ => rfl⟩
+      · exact ih env
+    · rw [boolA_stuck hO hA hv]
+      exact ⟨fun _ _ h => (by cases h), fun _ => rfl⟩
+    · exact ⟨fun _ _ h => (by cases h), fun h => by cases h⟩
+  | propAssume q _ ih =>
+    intro env
+    rw [fevalA, fevalA]
+    rcases hv : A.as env q with _ | x
+    · exact ⟨fun _ _ h => (by cases h), fun h => by cases h⟩
+    · rw [hA.2 _ _ _ hv]
+      cases x
+      · exact ⟨fun _ _ h => (by cases h), fun _ => rfl⟩
+      · exact ih env
+
+end
+
+/-! ## Truth -/
+
+theorem leafT_ok {r : Result Value} {k : Expr → Env → Result Bool} {b : Bool}
+    (h : Inox.FMono.leafT r k = .Ok b) :
+    r = .Ok (.BoolV b) ∨ ∃ t penv, r = .Ok (.PropV t penv) ∧ k t penv = .Ok b := by
+  unfold Inox.FMono.leafT at h
+  split at h <;> first | (cases h; exact .inl rfl) | exact .inr ⟨_, _, rfl, h⟩ | cases h
+
+section
+variable {A A' : Asm}
+
+/-- An expression that isn't read as a proposition holds as its value does: where the values are
+related and the propositions that they hold are related at one unit of fuel less. -/
+theorem leaf_up (hO : O.Sound) (hA : A.Le A') (hL : Inox.FLocal.ALocal A)
+    (hL' : Inox.FLocal.ALocal A') (hS : LeafUp S O P) {n : Int} {env : Env} {e e' : Expr}
+    (he : Inox.FMono.propForm e = false) (he' : Inox.FMono.propForm e' = false)
+    (hv : ∀ v v', fevalA A noGraph O P n env e = .Ok v → fevalA A' noGraph O P n env e' = .Ok v' →
+      VUp S v v')
+    (ih : 0 < n → ∀ t t', PosR S t t' → ∀ env0 b b',
+      ftruthA A noGraph O P (n - 1) env0 t = .Ok b → ftruthA A' noGraph O P (n - 1) env0 t' = .Ok b' →
+        b = true → b' = true)
+    {b b' : Bool} (h1 : ftruthA A noGraph O P n env e = .Ok b)
+    (h2 : ftruthA A' noGraph O P n env e' = .Ok b') (hb : b = true) : b' = true := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he] at h1
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he'] at h2
+  rcases leafT_ok h1 with r1 | ⟨t1, p1, r1, k1⟩ <;>
+    rcases leafT_ok h2 with r2 | ⟨t2, p2, r2, k2⟩ <;>
+    rcases hv _ _ r1 r2 with hu | ⟨t, t', env0, hp, ht, hu1, hu2⟩ <;>
+    (try cases hu) <;> (try cases hu1) <;> (try cases hu2)
+  · exact hb
+  · split at k1
+    · cases k1
+    · split at k1
+      · next hpt =>
+        simp only [show ¬ n ≤ 0 by omega, ↓reduceIte, hpt] at k2
+        rw [Inox.FMono.ftruth_le hO hA k1] at k2
+        cases k2; exact hb
+      · cases k1
+  · split at k1
+    · cases k1
+    · next hn0 =>
+      rw [Inox.FLocal.ftruth_capture hL] at k1
+      simp only [hn0, posR_propForm hS hp, ht, ↓reduceIte] at k2
+      rw [Inox.FLocal.ftruth_capture hL'] at k2
+      exact ih (by omega) _ _ hp env0 b b' k1 k2 hb
+
+theorem truth_all {n : Int} {env : Env} :
+    ∀ {es es' : List Expr}, es.length = es'.length →
+    (∀ p ∈ es.zip es', ∀ b b', ftruthA A noGraph O P n env p.1 = .Ok b →
+      ftruthA A' noGraph O P n env p.2 = .Ok b' → b = true → b' = true) →
+      ∀ b b', ftruth_allA A noGraph O P n env es = .Ok b →
+        ftruth_allA A' noGraph O P n env es' = .Ok b' → b = true → b' = true
+  | [], [], _, _, _, _, _, h2, _ => by rw [ftruth_allA] at h2; cases h2; rfl
+  | [], _ :: _, h, _, _, _, _, _, _ => by simp at h
+  | _ :: _, [], h, _, _, _, _, _, _ => by simp at h
+  | e :: es, e' :: es', hl, ih, b, b', h1, h2, hb => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    rw [ftruth_allA] at h1 h2
+    rcases r1 : ftruthA A noGraph O P n env e with x | _ | _ <;> simp only [r1] at h1 <;>
+      try cases h1
+    rcases r2 : ftruthA A' noGraph O P n env e' with y | _ | _ <;> simp only [r2] at h2 <;>
+      try cases h2
+    cases x
+    · simp only [Bool.false_eq_true, ↓reduceDIte] at h1; cases h1; cases hb
+    · have hy := ih (e, e') List.mem_cons_self _ _ r1 r2 rfl
+      subst hy
+      simp only [↓reduceDIte] at h1 h2
+      exact truth_all hl (fun p hp => ih p (List.mem_cons_of_mem _ hp)) _ _ h1 h2 hb
+
+theorem truth_any {n : Int} {env : Env} :
+    ∀ {es es' : List Expr}, es.length = es'.length →
+    (∀ p ∈ es.zip es', ∀ b b', ftruthA A noGraph O P n env p.1 = .Ok b →
+      ftruthA A' noGraph O P n env p.2 = .Ok b' → b = true → b' = true) →
+      ∀ b b', ftruth_anyA A noGraph O P n env es = .Ok b →
+        ftruth_anyA A' noGraph O P n env es' = .Ok b' → b = true → b' = true
+  | [], [], _, _, _, _, h1, _, hb => by rw [ftruth_anyA] at h1; cases h1; cases hb
+  | [], _ :: _, h, _, _, _, _, _, _ => by simp at h
+  | _ :: _, [], h, _, _, _, _, _, _ => by simp at h
+  | e :: es, e' :: es', hl, ih, b, b', h1, h2, hb => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    rw [ftruth_anyA] at h1 h2
+    rcases r1 : ftruthA A noGraph O P n env e with x | _ | _ <;> simp only [r1] at h1 <;>
+      try cases h1
+    rcases r2 : ftruthA A' noGraph O P n env e' with y | _ | _ <;> simp only [r2] at h2 <;>
+      try cases h2
+    cases y
+    · simp only [Bool.false_eq_true, ↓reduceDIte] at h2
+      cases x
+      · simp only [Bool.false_eq_true, ↓reduceDIte] at h1
+        exact truth_any hl (fun p hp => ih p (List.mem_cons_of_mem _ hp)) _ _ h1 h2 hb
+      · exact absurd (ih (e, e') List.mem_cons_self _ _ r1 r2 rfl) Bool.false_ne_true
+    · simp only [↓reduceDIte] at h2; cases h2; rfl
+
+/-- **A proposition that holds with the leaves `l` holds with the leaves `l'`,** wherever the
+latter has a truth at the same fuel, with assignments of truth to quantifiers under which the
+quantifiers do so. -/
+theorem posR_truth_at (hO : O.Sound) (hA : A.Le A') (hL : Inox.FLocal.ALocal A)
+    (hL' : Inox.FLocal.ALocal A') (hS : LeafUp S O P) (hQ : AsmUp S A A') :
+    ∀ (k : Nat) (n : Int), n.toNat = k → ∀ e e', PosR S e e' →
+    ∀ env b b', ftruthA A noGraph O P n env e = .Ok b →
+      ftruthA A' noGraph O P n env e' = .Ok b' → b = true → b' = true := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | _ k ihk =>
+  intro n hn e e' h
+  have ihn : 0 < n → ∀ t t', PosR S t t' → ∀ env0 b b',
+      ftruthA A noGraph O P (n - 1) env0 t = .Ok b →
+        ftruthA A' noGraph O P (n - 1) env0 t' = .Ok b' → b = true → b' = true :=
+    fun hn0 => ihk _ (by omega) (n - 1) rfl
+  induction h with
+  | refl e =>
+    intro env b b' h1 h2 hb
+    rw [Inox.FMono.ftruth_le hO hA h1] at h2; cases h2; exact hb
+  | leaf hl => exact fun env b b' h1 h2 => hS.truth A A' hA _ _ hl n env b b' h1 h2
+  | and_ hs _ ih =>
+    intro env b b' h1 h2
+    rw [ftruthA] at h1 h2
+    exact truth_all hs (fun p hp => ih p hp env) b b' h1 h2
+  | or_ hs _ ih =>
+    intro env b b' h1 h2
+    rw [ftruthA] at h1 h2
+    exact truth_any hs (fun p hp => ih p hp env) b b' h1 h2
+  | implies a _ ih =>
+    intro env b b' h1 h2 hb
+    rw [ftruthA] at h1 h2
+    rcases ra : ftruthA A noGraph O P n env a with x | _ | _ <;> simp only [ra] at h1 <;>
+      try cases h1
+    rw [Inox.FMono.ftruth_le hO hA ra] at h2
+    cases x
+    · simp only [Bool.false_eq_true, ↓reduceDIte] at h2; cases h2; rfl
+    · simp only [↓reduceDIte] at h1 h2; exact ih env _ _ h1 h2 hb
+  | if_ c _ _ ih1 ih2 =>
+    intro env b b' h1 h2 hb
+    rw [ftruthA] at h1 h2
+    rcases ra : ftruthA A noGraph O P n env c with x | _ | _ <;> simp only [ra] at h1 <;>
+      try cases h1
+    rw [Inox.FMono.ftruth_le hO hA ra] at h2
+    cases x
+    · simp only [Bool.false_eq_true, ↓reduceDIte] at h1 h2; exact ih2 env _ _ h1 h2 hb
+    · simp only [↓reduceDIte] at h1 h2; exact ih1 env _ _ h1 h2 hb
+  | forall_ ps h =>
+    intro env b b' h1 h2 hb
+    rw [ftruthA] at h1 h2
+    split at h1
+    · next x e1 =>
+      split at h2
+      · next y e2 => cases h1; cases h2; exact hQ ps _ _ h env _ _ e1 e2 hb
+      · cases h2
+    · cases h1
+  | let_ x v h =>
+    intro env b b' h1 h2 hb
+    exact leaf_up hO hA hL hL' hS rfl rfl (vup hO hA hS (.let_ x v h) n env).1 ihn h1 h2 hb
+  | ite c h1 h2 =>
+    intro env b b' e1 e2 hb
+    exact leaf_up hO hA hL hL' hS rfl rfl (vup hO hA hS (.ite c h1 h2) n env).1 ihn e1 e2 hb
+  | assume c h =>
+    intro env b b' h1 h2 hb
+    exact leaf_up hO hA hL hL' hS rfl rfl (vup hO hA hS (.assume c h) n env).1 ihn h1 h2 hb
+  | propAssume q h =>
+    intro env b b' h1 h2 hb
+    exact leaf_up hO hA hL hL' hS rfl rfl (vup hO hA hS (.propAssume q h) n env).1 ihn h1 h2 hb
+
+/-- The instances of quantifiers related by `PosR` are related as their bodies are. -/
+theorem inst_up (hO : O.Sound) (hA : A.Le A') (hL : Inox.FLocal.ALocal A)
+    (hL' : Inox.FLocal.ALocal A') (hS : LeafUp S O P) (hQ : AsmUp S A A') {n : Int} {env : Env}
+    {ps : List Param} {vs : List Value} {b b' : Expr} (h : PosR S b b') {x y : Bool}
+    (h1 : ftinstanceA A noGraph O P n env ps vs b = .Ok x)
+    (h2 : ftinstanceA A' noGraph O P n env ps vs b' = .Ok y) (hx : x = true) : y = true := by
+  cases env with
+  | Env tys vars =>
+    unfold ftinstanceA at h1 h2
+    dsimp only at h1 h2
+    rcases hbs : bind_all (param_ids ps) vs with bs | _ | _ <;> simp only [hbs] at h1 h2 <;>
+      try cases h1
+    exact posR_truth_at hO hA hL hL' hS hQ _ n rfl b b' h _ x y h1 h2 hx
+
+theorem inst_stuck (hO : O.Sound) (hA : A.Le A') (hS : LeafUp S O P) {n : Int} {env : Env}
+    {ps : List Param} {vs : List Value} {b b' : Expr} (h : PosR S b b')
+    (h1 : finstanceA A noGraph O P n env ps vs b = .Stuck) :
+    finstanceA A' noGraph O P n env ps vs b' = .Stuck := by
+  cases env with
+  | Env tys vars =>
+    unfold finstanceA at h1 ⊢
+    dsimp only at h1 ⊢
+    rcases hbs : bind_all (param_ids ps) vs with bs | _ | _ <;> simp only [hbs] at h1 ⊢
+    · exact (vup hO hA hS h n _).2 h1
+    · cases h1
+
+end
+
+/-! ## Quantifiers -/
+
+/-- A quantifier that holds at a depth makes its counterpart hold, wherever the latter has a
+truth: else an instance of the counterpart fails, so the instance of the quantifier, which isn't
+stuck since the instance of the counterpart isn't, holds, against `posR_truth_at` at the depth
+below. -/
+theorem asmUp_asmD (hO : O.Sound) (hS : LeafUp S O P) :
+    ∀ d, AsmUp S (asmD noGraph O P d) (asmC noGraph O P) := by
+  intro d
+  induction d with
+  | zero => intro ps b b' _ env r r' h1; simp [asmD] at h1
+  | node g ih =>
+    intro ps b b' hp env r r' h1 h2 hr
+    subst hr
+    cases r'
+    · exfalso
+      obtain ⟨vs, -, hty, m2, hm2⟩ := (Inox.FLocal.asmC_false_iff hO).1 h2
+      rcases Inox.FMono.asmD_node_inv h1 with ⟨hf, -⟩ | ⟨-, ht⟩
+      · cases hf
+      · have hle := Inox.FMono.asmD_le_asmC (G := noGraph) (P := P) hO (g (capture env (.Forall ps b)) ps b vs)
+        obtain ⟨m1, hm1⟩ := ht vs (fun _ => hty) (fun _ _ ⟨m, hm⟩ => by
+          rw [Inox.FLocal.finstance_capture (Inox.FLocal.asmD_local _)] at hm
+          exact Inox.FMono.ftinstance_not_stuck hO hm2 ⟨m, inst_stuck hO hle hS hp hm⟩)
+        rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm1
+        have a1 := (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _) (Int.le_max_left m1 m2)
+          env ps vs b).ok hm1
+        have a2 := (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _) (Int.le_max_right m1 m2)
+          env ps vs b').ok hm2
+        exact Bool.false_ne_true (inst_up hO hle (Inox.FLocal.asmD_local _) Inox.FLocal.asmC_local
+          hS (ih _ _ _ _) hp a1 a2 rfl)
+    · rfl
+
+/-! ## The polarity theorem -/
+
+/-- **Polarity.** Where the leaves of `S` occur only in positive positions of `e'` in place of
+those of `e`, and each leaf `l` holding makes its counterpart `l'` hold, `e` holding makes `e'`
+hold, wherever `e'` holds or fails, with any fuel. -/
+theorem posR_truth (hO : O.Sound) (hS : LeafUp S O P) {e e' : Expr} (h : PosR S e e')
+    {env : Env} {n m : Int} {b' : Bool}
+    (h1 : ftruthA (asmC noGraph O P) noGraph O P n env e = .Ok true)
+    (h2 : ftruthA (asmC noGraph O P) noGraph O P m env e' = .Ok b') : b' = true := by
+  have a1 := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (Int.le_max_left n m) e env).ok h1
+  have a2 := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (Int.le_max_right n m) e' env).ok h2
+  exact posR_truth_at hO (Asm.Le.refl _) Inox.FLocal.asmC_local Inox.FLocal.asmC_local hS
+    (asmUp_asmD hO hS _) _ _ rfl e e' h env true b' a1 a2 rfl
+
+/-- **Corollary.** Where `e'` fails, `e` doesn't hold, with any fuel: if the reading with the
+leaves `l'` (the extensional one) has no solution, nor has the reading with the leaves `l`. -/
+theorem posR_fails (hO : O.Sound) (hS : LeafUp S O P) {e e' : Expr} (h : PosR S e e')
+    {env : Env} {m : Int} (h2 : ftruthA (asmC noGraph O P) noGraph O P m env e' = .Ok false) :
+    ¬ ∃ n, ftruthA (asmC noGraph O P) noGraph O P n env e = .Ok true :=
+  fun ⟨_, h1⟩ => Bool.false_ne_true (posR_truth hO hS h h1 h2)
+
+/-! ## Strengthening the comparisons in positive positions
+
+`strengthen σ e` reads each comparison `l` of `e` in a positive position as `σ l`; where `σ l`
+holding makes `l` hold, `e` with its comparisons so read holding makes `e` hold. -/
+
+/-- The comparisons: extensional equalities, memberships and inclusions. -/
+def isCmp : Expr → Bool
+  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | _ => false
+
+/-- `e` with each comparison `l` in a positive position read as `σ l`. -/
+def strengthen (σ : Expr → Expr) : Expr → Expr
+  | .PropAnd es => .PropAnd (es.attach.map fun x => strengthen σ x.1)
+  | .PropOr es => .PropOr (es.attach.map fun x => strengthen σ x.1)
+  | .PropImplies a b => .PropImplies a (strengthen σ b)
+  | .PropIf c a b => .PropIf c (strengthen σ a) (strengthen σ b)
+  | .Forall ps b => .Forall ps (strengthen σ b)
+  | .Let x v b => .Let x v (strengthen σ b)
+  | .IfExpr c a b => .IfExpr c (strengthen σ a) (strengthen σ b)
+  | .Assume c b => .Assume c (strengthen σ b)
+  | .PropAssume q b => .PropAssume q (strengthen σ b)
+  | e => if isCmp e then σ e else e
+termination_by e => sizeOf e
+decreasing_by
+  all_goals first
+    | (have := List.sizeOf_lt_of_mem x.2; simp_wf; omega)
+    | decreasing_tactic
+
+/-- A comparison and its reading by `σ`. -/
+def ByS (σ : Expr → Expr) (l l' : Expr) : Prop := isCmp l' = true ∧ l = σ l'
+
+theorem posR_zip {S : Expr → Expr → Prop} {f : Expr → Expr} :
+    ∀ (es : List Expr), (∀ x ∈ es, PosR S (f x) x) →
+      (es.map f).length = es.length ∧ ∀ p ∈ (es.map f).zip es, PosR S p.1 p.2
+  | [], _ => ⟨rfl, fun _ h => by simp at h⟩
+  | x :: es, h => by
+    obtain ⟨hl, hz⟩ := posR_zip es fun y hy => h y (List.mem_cons_of_mem _ hy)
+    refine ⟨by simp, fun p hp => ?_⟩
+    simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · exact h x List.mem_cons_self
+    · exact hz p hp
+
+/-- The comparisons read by `σ` are in positive positions. -/
+theorem posR_strengthen (σ : Expr → Expr) (e : Expr) : PosR (ByS σ) (strengthen σ e) e := by
+  fun_induction strengthen σ e with
+  | case1 es ih =>
+    rw [List.attach_map_val (f := strengthen σ)]
+    obtain ⟨hl, hz⟩ := posR_zip es fun x hx => ih ⟨x, hx⟩
+    exact .and_ hl hz
+  | case2 es ih =>
+    rw [List.attach_map_val (f := strengthen σ)]
+    obtain ⟨hl, hz⟩ := posR_zip es fun x hx => ih ⟨x, hx⟩
+    exact .or_ hl hz
+  | case3 a b ih => exact .implies a ih
+  | case4 c a b ih1 ih2 => exact .if_ c ih1 ih2
+  | case5 ps b ih => exact .forall_ ps ih
+  | case6 x v b ih => exact .let_ x v ih
+  | case7 c a b ih1 ih2 => exact .ite c ih1 ih2
+  | case8 c b ih => exact .assume c ih
+  | case9 q b ih => exact .propAssume q ih
+  | case10 e _ _ _ _ _ _ _ _ _ h => exact .leaf ⟨h, rfl⟩
+  | case11 e _ _ _ _ _ _ _ _ _ _ => exact .refl e
+
+
+/-- **Corollary for readings of the comparisons.** Where `e` fails, `e` with each comparison `l`
+in a positive position read as `σ l`, which holding makes `l` hold, doesn't hold. -/
+theorem strengthen_fails (hO : O.Sound) {σ : Expr → Expr} (hσ : LeafUp (ByS σ) O P) {e : Expr}
+    {env : Env} {m : Int} (h2 : ftruthA (asmC noGraph O P) noGraph O P m env e = .Ok false) :
+    ¬ ∃ n, ftruthA (asmC noGraph O P) noGraph O P n env (strengthen σ e) = .Ok true :=
+  posR_fails hO hσ (posR_strengthen σ e) h2
+
+/-! ## An instance: comparisons by relations that imply them
+
+A comparison `l` read as `l ∧ q l`, by a relation that is the comparison and more, holding makes
+the comparison hold. -/
+
+theorem isCmp_propForm {l : Expr} (h : isCmp l = true) : Inox.FMono.propForm l = true := by
+  cases l <;> simp_all [isCmp, Inox.FMono.propForm]
+
+theorem andWith_up (hO : O.Sound) (q : Expr → Expr) :
+    LeafUp (ByS fun l => .PropAnd [l, q l]) O P where
+  form := by rintro _ l ⟨hl, rfl⟩; exact ⟨rfl, isCmp_propForm hl⟩
+  truth := by
+    rintro A A' hA _ l ⟨-, rfl⟩ n env x y h1 h2 rfl
+    rw [ftruthA, ftruth_allA] at h1
+    rcases r1 : ftruthA A noGraph O P n env l with z | _ | _ <;>
+      simp only [r1] at h1 <;> try cases h1
+    cases z
+    · simp only [Bool.false_eq_true, ↓reduceDIte] at h1; cases h1
+    · rw [Inox.FMono.ftruth_le hO hA r1] at h2; cases h2; rfl
+
+end Inox.Polarity

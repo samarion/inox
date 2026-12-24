@@ -24,7 +24,7 @@ by induction on the fuel.
 -/
 
 namespace Inox.InputNorm
-open Inox.Semantics Inox.InputEval
+open Inox.Semantics Inox.InputEval Inox.InputPrint
 
 section
 variable (f : Expr → Expr) (Good : Expr → Prop) (As As' : Asm) (O : Oracle) (P : Program)
@@ -342,6 +342,380 @@ theorem ttr_sim (hP : GoodP Good P) (hG : ∀ b, Good b → Tr f Good As As' O P
       obtain ⟨hp', ht⟩ := hGT t gt hp
       exact ⟨hp', ttr_sim_at hP hG (fun _ => ih _ (by omega) _ rfl) ht⟩
   exact ttr_sim_at hP hG (fun _ => hB _ _ rfl) h
+
+end
+
+/-! ## The truth of the read-back form of a proposition -/
+
+/-- The translation of a proposition into its read-back form, whose good bodies are those that
+meet the conditions. -/
+abbrev TTR (N : Names) (c : Inox.Input.Ctx) (As As' : Asm) (O : Oracle) (P : Program) :
+    Expr → Expr → Prop :=
+  TTr (readBack N c) (EvalOk3 As As' O P N c) As As' O P
+
+section
+variable {f : Expr → Expr} {Good : Expr → Prop} {As As' : Asm} {O : Oracle} {P : Program}
+
+theorem ttcong_PropAnd {es es' : List Expr} (h : Trs (TTr f Good As As' O P) es es') :
+    TTr f Good As As' O P (.PropAnd es) (.PropAnd es') :=
+  TTr.and_ (trs_length h) (trs_zip h)
+
+theorem ttcong_PropOr {es es' : List Expr} (h : Trs (TTr f Good As As' O P) es es') :
+    TTr f Good As As' O P (.PropOr es) (.PropOr es') :=
+  TTr.or_ (trs_length h) (trs_zip h)
+
+end
+
+section
+variable {As As' : Asm} {O : Oracle} {P : Program}
+open Inox.InputPrint
+
+/-- The conditions of the truth of an expression that isn't a proposition of its own are those of
+its value. -/
+theorem truthOk3_eval {N : Names} {c : Inox.Input.Ctx} {e : Expr} (h : TruthOk3 As As' O P N c e)
+    (he : truthForm e = false) : EvalOk3 As As' O P N c e := by
+  cases e <;> simp only [truthForm, Bool.true_eq_false] at he <;> exact h
+
+theorem notTruth3_readBack (N : Names) (c : Inox.Input.Ctx) (e : Expr) (h : EvalOk3 As As' O P N c e)
+    (he : truthForm e = false) : truthForm (readBack N c e) = false := by
+  cases e <;> simp only [truthForm, Bool.true_eq_false] at he
+  all_goals try first
+    | (simp only [EvalOk3] at h; simp only [readBack, h.1]; rfl)
+    | (simp only [readBack]; rfl)
+    | (simp only [readBack]; split <;> rfl)
+  case Plus a b =>
+    simp only [readBack]
+    split
+    · exact plusNest_truth (spine_ne plusSpine_ne_nil _ _) (spine_ne plusSpine_ne_nil _ _)
+    · rfl
+  case Times a b =>
+    simp only [readBack]
+    split
+    · exact timesNest_truth (spine_ne timesSpine_ne_nil _ _) (spine_ne timesSpine_ne_nil _ _)
+    · rfl
+  case FiniteSet es t => simp only [readBack]; exact foldl_setAdd_truth _ _ rfl
+  case FiniteMap ps d k v => simp only [readBack]; exact foldl_mapUpdated_truth _ _ rfl
+
+mutual
+/-- A proposition that meets the conditions is translated, as a proposition, into its read-back
+form. -/
+theorem ttr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
+    (hM : MapGetIn O) :
+    ∀ (e : Expr), TruthOk3 As As' O P N c e → TTR N c As As' O P e (readBack N c e)
+  | .Forall ps b, h => by
+    simp only [TruthOk3] at h
+    simp only [readBack]
+    exact TTr.forall_ (fun env r _ e => h env r e)
+  | .PropAnd es, h => by
+    simp only [TruthOk3] at h
+    simp only [readBack, h.1]
+    exact ttcong_PropAnd (ttrs_readBacks N c hN hM es h.2)
+  | .PropOr es, h => by
+    simp only [TruthOk3] at h
+    simp only [readBack, h.1]
+    exact ttcong_PropOr (ttrs_readBacks N c hN hM es h.2)
+  | .PropImplies a b, h => by
+    simp only [TruthOk3] at h
+    simp only [readBack, h.1]
+    exact TTr.implies (ttr_readBack N c hN hM a h.2.1) (ttr_readBack N c hN hM b h.2.2)
+  | .PropNot a, h => by
+    simp only [TruthOk3] at h
+    simp only [readBack, h.1]
+    exact TTr.not_ (ttr_readBack N c hN hM a h.2)
+  | .PropEquals a b, h => by
+    simp only [TruthOk3] at h
+    simp only [readBack, h.1]
+    exact TTr.equals (ttr_readBack N c hN hM a h.2.1) (ttr_readBack N c hN hM b h.2.2)
+  | .PropIf i a b, h => by
+    simp only [TruthOk3] at h
+    simp only [readBack, h.1]
+    exact TTr.if_ (ttr_readBack N c hN hM i h.2.1) (ttr_readBack N c hN hM a h.2.2.1)
+      (ttr_readBack N c hN hM b h.2.2.2)
+  | .ExtEquals a b, h => by
+    simp only [TruthOk3] at h
+    obtain ⟨hm, ha, hb, hag⟩ := h
+    simp only [readBack, hm]
+    exact TTr.extEquals hN (tr_readBack N c hN hM a ha) (tr_readBack N c hN hM b hb) hag
+  | .ExtElementOfSet e t, h => by
+    simp only [TruthOk3] at h
+    obtain ⟨he, ht, hag⟩ := h
+    simp only [readBack]
+    exact TTr.extMember hN (tr_readBack N c hN hM e he) (tr_readBack N c hN hM t ht) hag
+  | .ExtSubsetOf a b, h => by
+    simp only [TruthOk3] at h
+    obtain ⟨ha, hb, hag⟩ := h
+    simp only [readBack]
+    exact TTr.extSubset hN (tr_readBack N c hN hM a ha) (tr_readBack N c hN hM b hb) hag
+  | .Assume _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Variable _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Let _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Application _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Lambda _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .UninterpretedCall _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Error , h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FunctionInvocation _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .IfExpr _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .CharLiteral _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVLiteral _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .IntegerLiteral _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FractionLiteral _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPLiteral _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BooleanLiteral _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .StringLiteral _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .UnitLiteral , h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .RoundNearestTiesToEven , h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .RoundNearestTiesToAway , h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .RoundTowardPositive , h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .RoundTowardNegative , h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .RoundTowardZero , h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .ADT _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .IsConstructor _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .ADTSelector _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Equals _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .And _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Or _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Implies _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Not _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .StringConcat _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .SubString _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .StringLength _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Plus _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Minus _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .UMinus _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Times _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Division _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Remainder _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Modulo _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .LessThan _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .GreaterThan _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .LessEquals _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .GreaterEquals _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVNot _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVAnd _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVOr _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVXor _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVShiftLeft _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVAShiftRight _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVLShiftRight _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVNarrowingCast _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVWideningCast _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVUnsignedToSigned _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVSignedToUnsigned _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BVToInt _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .IntToBV _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPEquals _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPAdd _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPSub _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPUMinus _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPFMA _ _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPMul _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPDiv _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPAbs _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPMax _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPMin _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPRound _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Sqrt _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPCast _ _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPFromBinary _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPToBV _ _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPToReal _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPLessThan _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPGreaterThan _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPLessEquals _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPGreaterEquals _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPIsZero _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPIsInfinite _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPIsNaN _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPIsNegative _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPIsPositive _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPIsNormal _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FPIsSubnormal _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .Tuple _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .TupleSelect _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FiniteSet _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .SetAdd _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .ElementOfSet _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .SubsetOf _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .SetIntersection _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .SetUnion _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .SetDifference _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FiniteBag _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BagAdd _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .MultiplicityInBag _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BagIntersection _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BagUnion _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .BagDifference _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .FiniteMap _ _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .MapApply _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .MapUpdated _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .MapMerge _ _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+  | .PropAssume _ _, h => TTr.leaf rfl (notTruth3_readBack N c _ (truthOk3_eval h rfl) rfl)
+      (tr_readBack N c hN hM _ (truthOk3_eval h rfl))
+
+theorem ttrs_readBacks (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
+    (hM : MapGetIn O) :
+    ∀ (es : List Expr), TruthOks3 As As' O P N c es → Trs (TTR N c As As' O P) es (readBacks N c es)
+  | [], _ => by simp only [readBacks]; exact .nil
+  | e :: es, h => by
+    simp only [TruthOks3] at h
+    simp only [readBacks]
+    exact .cons (ttr_readBack N c hN hM e h.1) (ttrs_readBacks N c hN hM es h.2)
+end
+
+
+/-- A proposition that a value holds and that meets the conditions reads back as a proposition,
+into which it is translated. -/
+theorem good_prop (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
+    (hM : MapGetIn O) (t : Expr) (h : EvalOk3 As As' O P N c t)
+    (hp : Inox.FMono.propForm t = true) :
+    Inox.FMono.propForm (readBack N c t) = true ∧ TTR N c As As' O P t (readBack N c t) := by
+  cases t <;> simp only [Inox.FMono.propForm, Bool.false_eq_true] at hp
+  case Forall ps b =>
+    simp only [EvalOk3] at h
+    exact ⟨by simp only [readBack, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+  case PropAnd es =>
+    simp only [EvalOk3] at h
+    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+  case PropOr es =>
+    simp only [EvalOk3] at h
+    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+  case PropImplies a b =>
+    simp only [EvalOk3] at h
+    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+  case PropNot a =>
+    simp only [EvalOk3] at h
+    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+  case PropEquals a b =>
+    simp only [EvalOk3] at h
+    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+  case PropIf i a b =>
+    simp only [EvalOk3] at h
+    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
+      ttr_readBack N c hN hM _ (by simp only [TruthOk3]; exact h.2)⟩
+  all_goals simp only [EvalOk3] at h
+
+/-- **A proposition reads back with its truth.** Where a proposition meets the conditions, the
+bodies of the program meet them, and the oracle answers about read-back values in the read-back
+program as about the values (`NormResp`), wherever the proposition holds or fails in an
+environment whose values hold expressions that meet the conditions, its read-back form does the
+same in the read-back environment and program, with the same fuel. -/
+theorem readBack_truth_sim (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
+    (hM : MapGetIn O) (hP : GoodP (EvalOk3 As As' O P N c) P) {e : Expr}
+    (h : TruthOk3 As As' O P N c e) {fuel : Int} {env : Env} {b : Bool}
+    (he : WFEnv (EvalOk3 As As' O P N c) env) (hb : ftruthA As noGraph O P fuel env e = .Ok b) :
+    ftruthA As' noGraph O (normP (readBack N c) P) fuel (normEnv (readBack N c) env)
+      (readBack N c e) = .Ok b :=
+  ttr_sim hP (fun b hb => tr_readBack N c hN hM b hb) (good_prop N c hN hM)
+    (ttr_readBack N c hN hM e h) fuel env b he hb
 
 end
 
