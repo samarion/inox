@@ -1394,7 +1394,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T := by
       intro p hp
       obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
-      obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl p hp
+      obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl
+        (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inl rfl) he h1 h2) p hp
       exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw.toFalse⟩
     have hAWnone : ∀ y, (L.wkeys R).lookup y = none → AW.lookup y = none := by
       intro y hy
@@ -1419,7 +1420,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have hAWgty : ∀ p ∈ AWg, ∃ T, (p.1, T) ∈ L.gkeys R ∧ AWitV O R.program (L.wits R).ek p.2 T := by
       intro p hp
       obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
-      obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wits R) L.ωg _ e rfl p hp
+      obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wits R) L.ωg _ e rfl
+        (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inr rfl) he h1 h2) p hp
       exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw.toFalse⟩
     have hAWgnone : ∀ y, (L.gkeys R).lookup y = none → AWg.lookup y = none := by
       intro y hy
@@ -1920,7 +1922,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           (witInst (L.sig R) (exDK (L.witDK R) e)) := by
       intro e he p hp
       have hpA : p ∈ AW := List.mem_flatMap.mpr ⟨e, he, hp⟩
-      obtain ⟨T, hT, hwv0⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl p hp
+      obtain ⟨T, hT, hwv0⟩ := witsC_ty hO hTW (L.wits R) L.ω _ e rfl
+        (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inl rfl) he h1 h2) p hp
       have hT : (p.1, T) ∈ L.wkeys R := List.mem_flatMap.mpr ⟨e, he, hT⟩
       have hwv := hwv0.toFalse
       have hk := hwk _ hT
@@ -1939,19 +1942,23 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       rcases witTyOk_cases hc with ⟨hek, hc⟩ | ⟨k0, hek, -⟩
       rotate_right
       · obtain ⟨vars, ht⟩ := awit_el hO hTW hek hwv
-        refine ⟨_, by simpa only [env_vars] using hl, fun T' k hT' hk => ?_, fun hn => ?_⟩
+        refine ⟨_, by simpa only [env_vars] using hl, fun T' k hT' hk => ?_,
+          .inr fun s tps i hT' hd hcl => ?_, fun hn => ?_⟩
         · rw [hwkT] at hT'; cases hT'
           rw [hek] at hk; cases hk
           exact witEl_vk (cd := cd) hdm hC hek (witEl_ofTy hO hTW hek ht)
+        · rw [hwkT] at hT'; cases hT'
+          rw [witInst_ek hd hcl] at hek; cases hek
         · rw [hn T hwkT] at hek; cases hek
       rw [witLow_none hek] at hl
       have hvr0 := (awit_vh (K := (L.sig R).cmap) (cd := cd) (CT := linkCT O cd R L) (C := codesT O R.program cd) hO hTW hdm hRCw
         (codesT_code (O := O) (P := R.program) cd) (ownReps_plain codesT_plain) hwv hek hc
         (lowerT_low R.ctors R.sorts cd (L.sig R).ctors T p.2)).1
       refine ⟨_, by simpa only [env_vars] using hl, fun T' k hT' hk => (by
-          rw [hwkT] at hT'; cases hT'; rw [hek] at hk; cases hk), fun _ => ⟨hvr0.elim vk_any_of_vr And.left,
-        .inr ⟨fun T' g' hT' hg => ?_, fun s tps i hT' hd hcl => ?_, fun U k hcv =>
-          collV_lowT hcv⟩⟩⟩
+          rw [hwkT] at hT'; cases hT'; rw [hek] at hk; cases hk),
+        .inr fun s tps i hT' hd hcl => ?_, fun _ => ⟨hvr0.elim vk_any_of_vr And.left,
+        .inr ⟨fun T' g' hT' hg => ?_, fun U k hcv => collV_lowT hcv⟩⟩⟩
+      rotate_left
       · have hTe : (L.wkeys R).lookup p.1 = some T' := hT'
         rw [lookup_nodup hnd' hT] at hTe
         cases hTe
@@ -1986,7 +1993,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         · cases hd
         next hne =>
         obtain ⟨tys, vars⟩ := E
-        obtain rfl : tys = [] := hE fun f tps es he => by
+        obtain rfl : tys = [] := hE <| .inl fun f tps es he => by
           cases tps with
           | nil => rfl
           | cons T Ts => exact absurd he (hne f T Ts es)
@@ -2009,8 +2016,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         have hmq := Inox.Lowered.mem_of_lookup hA
         ⟨_, hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩), forall₂_mapP_mem g hvs' _ hmq⟩
       have hin := Inox.TypedTerms.inputVars_typed hSolIn hbs
-      refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_, ?_, ⟨L.witBs O R bs, fun g g0 k T δ h0 hf => by
-          rw [← hinBs]; exact typingD_graph htysA h0 hf⟩⟩, fun w hw => ?_⟩
+      refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_, ?_, inputVars_bound hSolIn hbs,
+          L.witBs O R bs, fun g g0 k T δ h0 hf => by rw [← hinBs]; exact typingD_graph htysA h0 hf⟩, fun w hw => ?_⟩
       · have h := (hWI bs hbs).2.2
         rcases hLL with rfl | rfl <;> exact h
       · obtain ⟨-, bs0, hbs0, hq⟩ := hSolIn
@@ -2119,7 +2126,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       simp only at hTT
       rw [hT] at hTT
       cases hTT
-      obtain ⟨-, hw0⟩ := (witV_kept rfl).mp (awit_witV (fun U h => ((L.wits R).ek_wit U h).1) hwv rfl)
+      obtain ⟨-, hw0⟩ := (witV_kept rfl).mp (awit_witV (fun U h hA => ((L.wits R).ek_wit U h hA).1) hwv rfl)
       cases v <;> first | exact ⟨_, rfl⟩ | simp at hw0
     have hwpre : ∀ y T, (L.wkeys R).lookup y = some T → L.pre y = none := fun y T h => by
       have hk := hwk _ (Inox.Lowered.mem_of_lookup h)
@@ -2692,13 +2699,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         refine (hTe _ (List.mem_flatMap.mpr ⟨.Forall ps body, hex1, ?_⟩)).symm
         simp only [witKeysC, witKeys, List.mem_append]
         exact .inl hk
-      obtain ⟨U, hU, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ _ rfl _ hpw
+      obtain ⟨U, hU, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ _ rfl
+        (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inl rfl) hex1 h1 h2) _ hpw
       obtain rfl := hTe U (List.mem_flatMap.mpr ⟨.Forall ps body, hex1, hU⟩)
       have hvT : O.has_type R.program (.Env [] []) v U = true := by
         rcases hw with h | ⟨s, tps, E, -, -, ht, hE⟩ | ⟨-, vars, ht⟩ | ⟨_, hk⟩ | ⟨-, vars, ht⟩
         · exact witV_has_type hO hTW h
         · obtain ⟨tys, vars⟩ := E
-          obtain rfl : tys = [] := hE (fun _ _ _ h => by cases h)
+          obtain rfl : tys = [] := hE (.inl fun _ _ _ h => by cases h)
           exact has_type_closed hO hTW hcl ht
         · exact has_type_closed hO hTW hcl ht
         · exact collV_has_type hO hTW hk
@@ -3248,7 +3256,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               · cases hs
               · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
               · revert hcv; cases p.2 <;> simp [CollV]
-              · rw [((L.wits R).ek_wit _ rfl).1] at h; cases h
+              · rw [((L.wits R).ek_wit _ rfl (by simp)).1] at h; cases h
             refine witL_of_eq ?_ ?_ fun T hT => ?_
             · simp only [env_vars]; rw [hlgo _ hk, hv]
             · rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | hwv | ⟨_, hcv⟩ | ⟨h, -⟩
@@ -3258,7 +3266,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               · cases hs
               · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
               · revert hcv; cases p.2 <;> simp [CollV]
-              · rw [((L.wits R).ek_wit _ rfl).1] at h; cases h
+              · rw [((L.wits R).ek_wit _ rfl (by simp)).1] at h; cases h
             · have hT' : (L.wkeys R).lookup p.1 = some T := hT
               rw [hwn] at hT'; cases hT'
         have hga : true = true → ∀ y T, (L.gkeys R).lookup y = some T →
@@ -3778,6 +3786,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       have hSg : (L0.accepted R r).sig R = L.sig R := hLA
       exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hFails, hCodesT, hGfsT, hit,
         fun g K V h => mapConsts_graph (by rcases hLL with rfl | rfl <;> exact h),
+        fun g h => appGraph_same (by rcases hLL with rfl | rfl <;> exact h),
         by
           have h := appArgs_link (R := R) hO.toSoundRest hψ hψr hgtc hwac
           rcases hLL with rfl | rfl <;> exact h,

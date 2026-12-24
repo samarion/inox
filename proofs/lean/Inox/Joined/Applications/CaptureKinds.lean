@@ -750,7 +750,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
     | some v =>
       obtain ⟨hw, hr, -⟩ := hAWv _ _ _ hA hwq hm
       have hek : (L.wits R).ek (.TupleType Ts) = none :=
-        ((L.wits R).ek_wit _ (by simp [witKindT, witKinds_kept hTs])).1
+        ((L.wits R).ek_wit _ (by simp [witKindT, witKinds_kept hTs]) (by simp)).1
       replace hr := (hr hek).1
       obtain ⟨vs, rfl, hvs⟩ : ∃ vs, v = .TupleV vs ∧ List.Forall₂ WitV.WitV0 vs Ts := by
         rcases hw with hw | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩ | ⟨_, h⟩ | ⟨h, -⟩
