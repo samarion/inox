@@ -109,7 +109,7 @@ theorem instsApart_of_all (h : instsApart R L ((quotTab R L).map (·.2.2.1)) = t
 omit [FunTyping] in
 /-- A value of the input of a kind of `es` isn't lowered to a bag. -/
 theorem lowInst_bag {B : Ty} {xs : List BagEntry} (h : LowInst O R L es F (.BagV B xs)) : False := by
-  obtain ⟨k, u, hk, -, hv⟩ := h
+  obtain ⟨k, u, hk, -, hv, -⟩ := h
   cases k with
   | data s =>
     obtain ⟨c1, tps, vs, c', tps', tps0, ks, vs', e, e', -⟩ := vk_data_inv hv
@@ -118,7 +118,7 @@ theorem lowInst_bag {B : Ty} {xs : List BagEntry} (h : LowInst O R L es F (.BagV
     unfold VK at hv
     obtain ⟨h1, rfl⟩ := hv
     simp at h1
-  | char | sbv => simp [VK] at hv
+  | char | sbv | wrap => simp [VK] at hv
   | tuple => cases u <;> simp [VK] at hv
   | mset => cases u <;> simp [VK] at hv
   | mmap => cases u <;> simp [VK] at hv

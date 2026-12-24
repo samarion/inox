@@ -147,6 +147,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
     (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) {k : LK} {v' : Value}
     (hk : repKind W.contains k = true) (hg : setTags L.srt (L.instTargs R) k = true)
+    (hτ : (wrapsIn k).all (tauWrap L) = true)
     (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
     ∃ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v ∧
       Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k v ∧
@@ -196,7 +197,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
       (H.hyps.data _ _ _ _ _ h (typedInsts_sub hs) hc).2⟩) H.hyps.kindsFn H.hyps.inj
     H.hyps.kinds.sort hUp (fun s hs => (hW s (hW' hs)).1) (fun c θ s ks h hs => (hq c θ s ks h hs).2.1)
     (fun c θ s ks vs h hs => H.hyps.ok.own (hq c θ s ks h hs).1 θ vs) (fun _ h => h) hct
-    (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg h
+    (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg (H.wraps.ok hτ) h
   exact ⟨v, a1, a2, vk_rep.mpr ⟨v, a4, a3⟩⟩
 
 omit [FunTyping] [ByResults] in
@@ -366,7 +367,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   · obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hf
     exact h13 d hm (hd.trans h5.symm) p hp
   · obtain ⟨x, a1, a2, a3⟩ := flat_up hO hTW hty H hW (h12.1 hfull)
-      (by simpa using H.tys.tags h1 h7) hx
+      (by simpa using H.tys.tags h1 h7) (H.wraps.tab _ _ _ _ h1 h7 k (.head _)) hx
     refine ⟨x, a2, ?_, a3⟩
     rintro c1 tps1 vs1 s1 ks1 e hc1 -
     cases e
@@ -422,7 +423,7 @@ theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
   have hB := H.hyps.kinds.eqOk
   obtain ⟨c2, hc2⟩ := H.hyps.ctors _ _ _ _ hc1 h7
   have hcc : c1 = c := by
-    obtain ⟨-, d, i, fs, g1, g2, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
+    obtain ⟨-, ⟨d, i, fs, g1, g2, -⟩, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
     obtain ⟨hm, p, hp, e⟩ := findCtor_mem g1
     have := h13 d hm (g2.trans h5.symm) p hp
     refine H.lowers.ctors.ctorInj c1 θ1 c θ q.c ?_ h2
@@ -498,7 +499,10 @@ theorem lowInst_own (H : QuotBase (cmpSorts R.program) O R r L Q es F) {q : Inox
   obtain ⟨c, θ, s, k1, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
   obtain ⟨c', us, d, i, fs, rfl, hc', hd, -⟩ := hasV_data hwT
   obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hc'
-  obtain ⟨s', u, hs', hu, hvk⟩ := lowOf_data hl
+  rcases lowOf_data hl with ⟨s', u, hs', hu, hvk⟩ | ⟨hτ, -⟩
+  swap
+  · -- the constructor of the quotient is no wrapper of a type parameter
+    exact absurd hτ (by rw [h13 d hm hd p hp, H.wraps.apart c θ s [k1] q.c h1 h7 h2]; simp)
   -- the instance is that of the quotient, as its constructor is lowered to that of the quotient
   obtain rfl : s' = s := by
     obtain ⟨c1, tps, vs, c2, tps', tps0, ks, us', rfl, e, k1, k2, -⟩ := vk_data_inv hvk
@@ -543,9 +547,9 @@ theorem ownClass_part (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : 
   have hkp := h _ hx0
   simp only [hc, hp.root, bne_self_eq_false, Bool.false_or] at hkp
   have hl : LowInst O R L es F (.SetV B xs) := by
-    by_cases hkr : repKind es.contains k = true
-    · exact (lowOf_part H ⟨k, v, hkr, hh, hk⟩ hp.typed hp.part).1
-    cases k <;> try exact absurd hkp hkr
+    by_cases hkr : repKind es.contains k = true ∧ (wrapsIn k).all (tauWrap L) = true
+    · exact (lowOf_part H ⟨k, v, hkr.1, hh, hk, hkr.2⟩ hp.typed hp.part).1
+    cases k <;> try (simp only [partKind, Bool.and_eq_true] at hkp; exact absurd hkp hkr)
     next ct ks =>
     simp only [partKind, Bool.and_eq_true] at hkp
     obtain hself | h := lowOf_tupdPart H hkp.1 hh hk hp.typed hp.part
