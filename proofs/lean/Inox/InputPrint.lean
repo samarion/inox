@@ -861,11 +861,8 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
     ∀ sa sb, printExpr N a = some sa → printExpr N b = some sb →
       bagChain (.expr [.atom "bag.union", sa, sb]) = none
   -- the type of the elements of a bag that isn't of one element, which Inox prints under the
-  -- sort of its empty bag, reads back, and literal keys that differ print differently, which
-  -- holds of the literals of one type
-  | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t) ∧
-    ∀ a ∈ ps.map pairKey, ∀ b ∈ ps.map pairKey, isBagLit a = true → isBagLit b = true →
-      exprBeq a b = false → printExpr N a ≠ printExpr N b
+  -- sort of its empty bag, reads back
+  | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t)
   | .FiniteMap ps d k v => PairsOk N c ps ∧ ExprOk N c d ∧ TyArgOk N c k ∧ TyArgOk N c v
   | .MapUpdated m k v | .MapMerge m k v => ExprOk N c m ∧ ExprOk N c k ∧ ExprOk N c v
 

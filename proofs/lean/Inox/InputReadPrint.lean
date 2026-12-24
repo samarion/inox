@@ -348,6 +348,86 @@ theorem read_pairsM (c : Ctx) (K m : Nat) (hK : K ≤ m) : ∀ (rs : List ExprPa
       simp only [pairPair] at h1 h2
       simp only [h1, h2]; rfl
 
+/-- A literal of a bag reads back from its print. -/
+theorem read_lit (N : Names) (c : Ctx) (e : Expr) (s : Sexp) (n : Nat) (he : isBagLit e = true)
+    (hok : ExprOk N c e) (hp : printExpr N e = some s) (hn : sizeOf e < n) :
+    readExpr c n s = .ok (readBack N c e) := by
+  cases e <;> simp only [isBagLit, Bool.false_eq_true] at he
+  case UnitLiteral =>
+      obtain ⟨m, rfl⟩ := fuel_succ hn
+      simp [printExpr] at hp; subst hp
+      rw [read_atom]; simp [String.all_bool_eq, readBack]
+  case IntegerLiteral i =>
+      simp [printExpr] at hp; subst hp
+      have := int_sizeOf_pos i
+      simp only [Expr.IntegerLiteral.sizeOf_spec] at hn
+      obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
+      rw [read_intLit]
+      simp only [readBack]
+  case BVLiteral sg w v =>
+      simp [printExpr] at hp; subst hp
+      simp only [ExprOk] at hok
+      obtain ⟨hw, h0, h1⟩ := hok
+      have hw' : ((w.toNat : Nat) : Int) = w := by omega
+      simp only [Expr.BVLiteral.sizeOf_spec] at hn
+      have := int_sizeOf_pos w
+      obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
+      cases sg
+      · simp only [bvLit, Bool.false_eq_true, ite_false, bitsLit]
+        rw [read_unsigned, read_binOf c m w.toNat v h0 h1, hw']
+        rfl
+      · simp only [bvLit, ite_true, bitsLit]
+        rw [read_binOf c (m + 1) w.toNat v h0 h1, hw']
+        rfl
+  case BooleanLiteral b =>
+      obtain ⟨m, rfl⟩ := fuel_succ hn
+      simp [printExpr] at hp; subst hp
+      cases b <;> (rw [read_atom]; simp [String.all_bool_eq, readBack])
+  case CharLiteral k =>
+      obtain ⟨m, rfl⟩ := fuel_succ hn
+      simp [printExpr] at hp; subst hp
+      simp only [ExprOk] at hok
+      rw [read_char c m k.toNat (by omega)]
+      show Except.ok (Expr.CharLiteral _) = _
+      simp only [readBack]
+      congr 2; omega
+  case StringLiteral cs =>
+      obtain ⟨m, rfl⟩ := fuel_succ hn
+      simp only [printExpr, Option.some.injEq] at hp; subst hp
+      simp only [ExprOk] at hok
+      have hl : (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])).toList =
+          '"' :: (cs.flatMap strChar ++ ['"']) := by simp
+      have hd : (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])).all Char.isDigit = false := by
+        rw [String.all_bool_eq, hl]; simp
+      have hne : ∀ t : String, '"' ∉ t.toList →
+          String.ofList ('"' :: cs.flatMap strChar ++ ['"']) ≠ t := by
+        intro t ht e; rw [← e, hl] at ht; simp at ht
+      rw [strLit, read_atom]
+      simp only [hd, Bool.and_false, Bool.false_eq_true, ite_false]
+      rw [ite_eq_right (by simpa using hne "true" (by simp)), ite_eq_right (by simpa using hne "false" (by simp)),
+        ite_eq_right (by simpa using hne "tuple.unit" (by simp)), strChars_strLit cs hok]
+      rfl
+
+/-- Different literals of a bag read back as different expressions. -/
+theorem readBack_lit_inj (N : Names) (c : Ctx) (a b : Expr) (ha : isBagLit a = true)
+    (hb : isBagLit b = true) (h : readBack N c a = readBack N c b) : a = b := by
+  cases a <;> simp only [isBagLit, Bool.false_eq_true] at ha <;>
+    cases b <;> simp only [isBagLit, Bool.false_eq_true] at hb <;>
+    simp only [readBack] at h <;> (repeat' split at h) <;> simp_all
+
+/-- Different literal keys of a bag print differently. -/
+theorem print_lit_ne (N : Names) (c : Ctx) (a b : Expr) (ha : isBagLit a = true)
+    (hb : isBagLit b = true) (hoka : ExprOk N c a) (hokb : ExprOk N c b) (hab : exprBeq a b = false) :
+    printExpr N a ≠ printExpr N b := by
+  intro e
+  rcases hs : printExpr N a with _ | s
+  · cases a <;> simp [isBagLit, printExpr] at ha hs
+  · have r1 := read_lit N c a s (sizeOf a + sizeOf b + 1) ha hoka hs (by omega)
+    have r2 := read_lit N c b s (sizeOf a + sizeOf b + 1) hb hokb (e ▸ hs) (by omega)
+    rw [r1] at r2
+    have := readBack_lit_inj N c a b ha hb (by injection r2)
+    subst this; rw [exprBeq_refl] at hab; cases hab
+
 mutual
 theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), ExprOk N c e →
     printExpr N e = some s → sizeOf e < n → readExpr c n s = .ok (readBack N c e)
@@ -1104,14 +1184,10 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     obtain ⟨m, rfl⟩ := fuel_succ hn
     simp [printExpr] at hp; subst hp
     rw [read_var c m x hok]; rfl
-  | .BooleanLiteral b, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    cases b <;> (rw [read_atom]; simp [String.all_bool_eq, readBack])
-  | .UnitLiteral, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    rw [read_atom]; simp [String.all_bool_eq, readBack]
+  | .BooleanLiteral b, s, n, hok, hp, hn =>
+    read_lit N c _ s n rfl hok hp hn
+  | .UnitLiteral, s, n, hok, hp, hn =>
+    read_lit N c _ s n rfl hok hp hn
   | .RoundNearestTiesToEven, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
     simp [printExpr] at hp; subst hp
@@ -1132,42 +1208,18 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     obtain ⟨m, rfl⟩ := fuel_succ hn
     simp [printExpr] at hp; subst hp
     rw [read_atom]; simp [String.all_bool_eq, readBack, strChars, roundingMode]
-  | .IntegerLiteral i, s, n, hok, hp, hn => by
-    simp [printExpr] at hp; subst hp
-    have := int_sizeOf_pos i
-    simp only [Expr.IntegerLiteral.sizeOf_spec] at hn
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
-    rw [read_intLit]
-    simp only [readBack]
+  | .IntegerLiteral i, s, n, hok, hp, hn =>
+    read_lit N c _ s n rfl hok hp hn
   | .FractionLiteral p q, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
     simp [printExpr] at hp; subst hp
     simp only [ExprOk] at hok
     rw [read_op_slash, readDivision, fracOf_intLit p q hok]
     rfl
-  | .BVLiteral sg w v, s, n, hok, hp, hn => by
-    simp [printExpr] at hp; subst hp
-    simp only [ExprOk] at hok
-    obtain ⟨hw, h0, h1⟩ := hok
-    have hw' : ((w.toNat : Nat) : Int) = w := by omega
-    simp only [Expr.BVLiteral.sizeOf_spec] at hn
-    have := int_sizeOf_pos w
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by omega⟩
-    cases sg
-    · simp only [bvLit, Bool.false_eq_true, ite_false, bitsLit]
-      rw [read_unsigned, read_binOf c m w.toNat v h0 h1, hw']
-      rfl
-    · simp only [bvLit, ite_true, bitsLit]
-      rw [read_binOf c (m + 1) w.toNat v h0 h1, hw']
-      rfl
-  | .CharLiteral k, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp [printExpr] at hp; subst hp
-    simp only [ExprOk] at hok
-    rw [read_char c m k.toNat (by omega)]
-    show Except.ok (Expr.CharLiteral _) = _
-    simp only [readBack]
-    congr 2; omega
+  | .BVLiteral sg w v, s, n, hok, hp, hn =>
+    read_lit N c _ s n rfl hok hp hn
+  | .CharLiteral k, s, n, hok, hp, hn =>
+    read_lit N c _ s n rfl hok hp hn
   | .FPLiteral e sg v, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
     simp only [printExpr, Option.some.injEq] at hp; subst hp
@@ -1188,22 +1240,8 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     show Except.ok (Expr.FPLiteral _ _ _) = _
     simp only [readBack]
     congr 2 <;> omega
-  | .StringLiteral cs, s, n, hok, hp, hn => by
-    obtain ⟨m, rfl⟩ := fuel_succ hn
-    simp only [printExpr, Option.some.injEq] at hp; subst hp
-    simp only [ExprOk] at hok
-    have hl : (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])).toList =
-        '"' :: (cs.flatMap strChar ++ ['"']) := by simp
-    have hd : (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])).all Char.isDigit = false := by
-      rw [String.all_bool_eq, hl]; simp
-    have hne : ∀ t : String, '"' ∉ t.toList →
-        String.ofList ('"' :: cs.flatMap strChar ++ ['"']) ≠ t := by
-      intro t ht e; rw [← e, hl] at ht; simp at ht
-    rw [strLit, read_atom]
-    simp only [hd, Bool.and_false, Bool.false_eq_true, ite_false]
-    rw [ite_eq_right (by simpa using hne "true" (by simp)), ite_eq_right (by simpa using hne "false" (by simp)),
-      ite_eq_right (by simpa using hne "tuple.unit" (by simp)), strChars_strLit cs hok]
-    rfl
+  | .StringLiteral cs, s, n, hok, hp, hn =>
+    read_lit N c _ s n rfl hok hp hn
   | .Lambda ps b, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
     rcases hss : printSorteds N ps with _ | ss <;> rcases hsb : printExpr N b with _ | sb <;>
@@ -1503,15 +1541,15 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     obtain ⟨m, rfl⟩ := fuel_succ hn
     rcases hpp : printPairs N ps with _ | qs <;> simp [printExpr, hpp] at hp
     simp only [ExprOk] at hok
-    obtain ⟨hps, hemp, hne⟩ := hok
+    obtain ⟨hps, hemp⟩ := hok
     simp only [Expr.FiniteBag.sizeOf_spec] at hn
-    match ps, qs, hpp, hps, hemp, hne, hn, hp with
-    | [], qs, hpp, _, hemp, _, _, hp =>
+    match ps, qs, hpp, hps, hemp, hn, hp with
+    | [], qs, hpp, _, hemp, _, hp =>
       simp [printPairs] at hpp; subst hpp
       obtain ⟨st, hst, hty⟩ := hemp (by simp)
       simp [hst] at hp; subst hp
       rw [read_bagempty, tyRead_of hty]; rfl
-    | [.ExprPair a b], qs, hpp, hps, _, _, hn, hp =>
+    | [.ExprPair a b], qs, hpp, hps, _, hn, hp =>
       rcases ha : printExpr N a with _ | sa <;> rcases hb : printExpr N b with _ | sb <;>
         simp [printPairs, ha, hb] at hpp
       subst hpp
@@ -1521,7 +1559,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       rw [read_singleton, read_print N c a sa m hps.1 ha (by omega),
         read_print N c b sb m hps.2.1 hb (by omega)]
       rfl
-    | p1 :: p2 :: ps', qs, hpp, hps, hemp, hne, hn, hp =>
+    | p1 :: p2 :: ps', qs, hpp, hps, hemp, hn, hp =>
       obtain ⟨st, hst, hty⟩ := hemp (by simp)
       have hl := printPairs_length hpp
       obtain ⟨q1, q2, qs', rfl⟩ : ∃ q1 q2 qs', qs = q1 :: q2 :: qs' := by
@@ -1533,7 +1571,9 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
         (fun p hp => by have := hsz.2 p hp; omega)
       have hks := printPairs_keys N hpp
       have hok := bagStepsOk_print N _ _ hks
-        (fun a ha hla s hs => bagLitS_print N c a hla (pairsOk_keys N c hps a ha) s hs) hne
+        (fun a ha hla s hs => bagLitS_print N c a hla (pairsOk_keys N c hps a ha) s hs)
+        (fun a ha b hb hla hlb hab => print_lit_ne N c a b hla hlb (pairsOk_keys N c hps a ha)
+          (pairsOk_keys N c hps b hb) hab)
       have hlen : (bagMasks ((p1 :: p2 :: ps').map pairKey)).length = (q1 :: q2 :: qs').length := by
         rw [bagMasks_length]; simp [hl]
       have hsteps := bagSteps_unionsFrom ((bagMasks ((p1 :: p2 :: ps').map pairKey)).zip
