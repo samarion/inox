@@ -211,7 +211,7 @@ def resultsRefCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : I
   !C.sig.asms && (erase_all (paramTysOf T')).all (argTyOk Re.ctors Re.sorts) &&
     match k with
     | .fn ks k' =>
-      argFnTyCheck C (argSorts C) (.TupleType (erase_all (paramTysOf T))) (.tuple ks) &&
+      argFnTyCheck C false (argSorts C) (.TupleType (erase_all (paramTysOf T))) (.tuple ks) &&
         match resScope T T' ks with
         | some Γ => interpTyCheck C F R0 Re Γ (resTyOf T) (resTyOf T') k'
         | none => false
@@ -469,7 +469,7 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [erase, hasE]
   have hft' := hft
   simp only [argFnTyCheck, Bool.and_eq_true] at hft'
-  have hal := (argFn_alike hO hTW hR hok h hi hc hU hne htot hsc hbl how hel hEx hk hY hD hTe hcov hft'.1 hft'.2 heT).1
+  have hal := (argFn_alike hO hTW hR hok h hi hc hU hne htot hsc hbl how hel hEx hk hY hTe hcov hft'.1 hft'.2 heT).2.1
   -- the types of the arguments that the input admits
   have hadS : plainS (.TupleType (erase_all (paramTysOf T))) := by
     obtain ⟨h1, -⟩ := argFnTyCheck_sound (ok := fun i => OwnedC (varOracle O C R0 Re Ls) Re.program C.names
@@ -581,7 +581,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         cases hb
         have hown := own_of_check hbl hB hfx how
         refine ⟨plain, ⟨hk.keeps, fun t k ha hb he => by
-          have := hk.plain C.elems [] [] hcov t k (.base (.base ha hb) trivial) he
+          have := hk.plainA C.elems [] [] hcov t k (.base ha fun _ => hb) he
           rwa [r0] at this, hown, elems_of_check hO1 hT1 hok h hi' hc hbl hel⟩, fun T T' k hr => ?_⟩
         simp only [resultBaseCheck, Bool.or_eq_true, Bool.and_eq_true] at hr
         rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩

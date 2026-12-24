@@ -487,8 +487,8 @@ theorem encOk_fn {ts : List Ty} {u : Ty} :
   rw [resolve_fnT hO]; rfl
 
 theorem encOk_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (s, args, k) ∈ argSorts C) {t : Ty} {k : Kind}
-    (hf : FnsTy (sigOf C) C.names (TeOf Te) ok Gf D t k) (he : erase t = t) :
+    (hD : ∀ s args k, D s args k → (s, args, k) ∈ argSorts C) {b : Bool} {t : Ty} {k : Kind}
+    (hf : FnsTyAt (sigOf C) C.names (TeOf Te) ok Gf D b t k) (he : erase t = t) :
     encOk C Re (encTy C.names (O.resolve tys t)) = true := by
   induction hf with
   | base ha _ => exact encOk_argTy hO hprim h hT ha he
@@ -567,6 +567,7 @@ theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : 
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re) :=
   have hK := keeps_varOracle_cl (C := C) hO hTA hR hne hS hLs hGw hcl hIP (tyClosed_enc hG h hwb)
   ⟨⟨fun t he hp => hK.typed t he ⟨hp he, he⟩, hK.apply⟩,
+    fun _ _ _ hT _ _ hp he _ => encOk_fnsTy (varOracle_sound hO hTA hR hne) hprim h hT (fun _ _ _ hm => hm) hp he,
     fun _ _ _ hT _ _ hp he _ => encOk_posTy (varOracle_sound hO hTA hR hne) hprim h hT
       (fun _ _ _ hm => hm) (fun _ _ _ hm => hm) hp he⟩
 

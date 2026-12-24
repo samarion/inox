@@ -277,7 +277,7 @@ def argInsts (C : Coverage) (Ps P : Program) : List (Bool × SortInst) :=
     !e.1 && tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 &&
       ((argSorts C).any fun r => r.1 == e.2.1 && tysEq r.2.1 e.2.2.1 && kindEq r.2.2 e.2.2.2.2) &&
       detInstCheck C L { J with fns := [], args := Y } D e &&
-      sortInvCheck C refs (argFnTyCheck C Y) Ps P (D.map argInst) (argInst e))
+      sortInvCheck C refs (argFnTyCheck C true Y) Ps P (D.map argInst) (argInst e))
     20 [] ((argSorts C).map fun (s, args, k) => (false, s, args, encTys C.names args, k))
 
 /-- Whether the sorts that functions may take are of `argInsts`. -/

@@ -101,7 +101,7 @@ include hB hSo hF ht hR h0 hFt
 that agree with determination, at arguments that have encodings, where it terminates or bodies have no
 assumptions. -/
 theorem value_answers {ts : List Ty} {ks : List Kind} {k : Kind}
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {f f' : Value}
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {f f' : Value}
     (hf : Rel O P N R E T0 S (.fn ks k) f f') {vs : List Value}
     (tv : O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions ∧
@@ -121,7 +121,7 @@ theorem value_answers {ts : List Ty} {ks : List Kind} {k : Kind}
   rcases hA with hA | ⟨hft, hterm⟩
   · obtain ⟨w, v', hvw, hr⟩ := (hargs [] []).fwd _ tv
     obtain ⟨ws, rfl, hvs⟩ := (Inox.Equivalent.eqv_iff _ _).1 hvw
-    obtain ⟨ws', vs', rfl, hr', -⟩ := relE_of_tuple hr.1
+    obtain ⟨ws', vs', rfl, hr', -⟩ := relE_of_tuple hr.1.1
     obtain ⟨x1, e1, -⟩ := (Inox.QEquiv.apply_rr' hR h1.1 (P := Ps) (gd := true)
       (Inox.Equivalent.eqv_refl f) hvs n).ok e
     obtain ⟨x', m, -, e2⟩ := apply_fwd_asm hB hSo hF ht hf hr' (qa := qa1) (qa' := O.answer)
@@ -143,7 +143,7 @@ theorem value_answers {ts : List Ty} {ks : List Kind} {k : Kind}
 /-- The values of functions of the input at arguments that have encodings are equivalent to ones that have
 encodings. -/
 theorem value_results {ts : List Ty} {ks : List Kind} {k : Kind}
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {vs : List Value}
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {vs : List Value}
     (tv : O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true) {f f' : Value}
     (hf : Rel O P N R E T0 S (.fn ks k) f f') {qa : Question → Bool} (h1 : O.ConsistentC qa) {n : Int} {x : Value}
     (e : apply_with O qa Ps true n f vs = .Ok x) :
@@ -152,7 +152,7 @@ theorem value_results {ts : List Ty} {ks : List Kind} {k : Kind}
   have hT := hB.typing
   obtain ⟨w, v', hvw, hr⟩ := (hargs [] []).fwd _ tv
   obtain ⟨ws, rfl, hvs⟩ := (Inox.Equivalent.eqv_iff _ _).1 hvw
-  obtain ⟨ws', vs', rfl, hr', -⟩ := relE_of_tuple hr.1
+  obtain ⟨ws', vs', rfl, hr', -⟩ := relE_of_tuple hr.1.1
   obtain ⟨y, e1, hy⟩ := (Inox.QEquiv.apply_rr' hR hT.hopeful_consistentC.1 (P := Ps) (gd := true)
     (Inox.Equivalent.eqv_refl f) hvs n).ok (h1.apply_hopeful e)
   obtain ⟨m, x', -, hx⟩ := (applyBack_base hB h0 hSo hF hR hFt ht hf).hope _ _ hr' _ _ e1
@@ -173,7 +173,7 @@ theorem have_types_det {ts : List Ty} (hdet : TypeDet O Ps (.TupleType ts)) {qa 
 
 /-- Functions. -/
 theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {d : Int} (hd : 0 < d)
     (hres : SameAnsAt O Ps P N R E T0 S (d - 1) u k) :
     SameAnsAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := by
@@ -229,7 +229,7 @@ theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets :
 
 /-- Functions, at all depths. -/
 theorem fn_sameAns {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions)
     (hres : SameAns O Ps P N R E T0 S u k) :
     SameAns O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := fun d => by
@@ -243,7 +243,7 @@ open Classical in
 and its values are typed, for arguments and results that are the same in the input where their
 encodings are. -/
 theorem congr_back {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
     (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hsq : SameAns O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hres : SameTy O Ps P N R E T0 S u k) (hrq : SameAns O Ps P N R E T0 S u k)
@@ -286,7 +286,7 @@ theorem congr_back {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : e
       have tw : O.has_type Ps (.Env [] []) (.TupleV xs) (.TupleType ts) = true := by
         rw [← has_type_ev hT hvw]; exact tv
       have tv' := al.pair _ _ hr tw
-      obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1
+      obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1.1
       refine ⟨xs, ws', hvs, hr', ?_⟩
       rw [has_type_ev hT (Inox.Equivalent.ev_tuple hve)]; exact tv'
     obtain ⟨xs, vs', hvx, rv, tv'⟩ := enc h1
@@ -390,7 +390,7 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
       admitted O Ps t (.ClosureV ps b e) = true)
     (hs : FnTyping.SameFns Ps P) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     (he : erase (.FunctionType ts u) = .FunctionType ts u) (hpl : plain (.TupleType ts))
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
     (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hsq : SameAns O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hres : SameTy O Ps P N R E T0 S u k) (hrq : SameAns O Ps P N R E T0 S u k)
@@ -427,8 +427,8 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
     have tw : O.has_type Ps (.Env [] []) (.TupleV xs) (.TupleType ts) = true := by
       rw [← has_type_ev hT hvw]; exact tv
     have tv' := al.pair _ _ hr tw
-    obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1
-    exact ⟨vs', (tupleV_iff hO hT).1 tv', ⟨xs, hvs, hr.1⟩, hK.typed _ hetu hpl _ _ tv⟩
+    obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1.1
+    exact ⟨vs', (tupleV_iff hO hT).1 tv', ⟨xs, hvs, hr.1.1⟩, hK.typed _ hetu hpl _ _ tv⟩
   have res : FnTyping.PairBack O Ps P RR (.Env [] []) (.Env [] []) u (encTy N u) := by
     rintro r r' ⟨⟨y, hy, hr⟩, ha⟩ hv
     rw [has_type_ev hT hy]

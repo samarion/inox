@@ -44,9 +44,9 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
     (hG : exactFnsCheck C = true) {Y D : List (Id × List Ty × Kind)}
-    (hYs : ∀ e ∈ Y, e ∈ argSorts C) (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re Y) (hDs : ∀ e ∈ D, e ∈ C.fnSorts)
+    (hYs : ∀ e ∈ Y, e ∈ argSorts C) (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re Y)
     {refs : List SortRefs}
-    (hD : ∀ e ∈ D, sortInvCheck C refs (argFnTyCheck C Y) R0.program Re.program D e = true)
+    (hD : ∀ e ∈ D, sortInvCheck C refs (argFnTyCheck C true Y) R0.program Re.program D e = true)
     {s : Id} {args : List Ty} {k : Kind} (hd : (s, args, k) ∈ D) :
     (∀ tys, (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args) ∧
       SameTy (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
@@ -124,12 +124,10 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     fun ts u ks k _ hg _ he => by
       rw [hX] at hg
       exact hAY _ _ _ _ hg.2.1 he hg.2.2.2
-  have hp : ∀ t k, PosTy (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i, TeOf C.elems i A →
+  have hp : ∀ t k, FnsTyAt (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i, TeOf C.elems i A →
       OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i)
-      (fun _ => True) X (fun s args k => (s, args, k) ∈ Y) (fun _ _ => False) (fun s args k => (s, args, k) ∈ D) t k →
-      erase t = t → plain (encTy C.names t) := fun t k hpt ht => by
-    have := hk.plain C.elems [] [] hcov t k (hpt.monoAll (fun _ h => h) (fun h => h) hX1 (fun _ _ _ => hYs _)
-      (fun h => h.elim) (hDs _)) ht
+      X (fun s args k => (s, args, k) ∈ Y) false t k → erase t = t → plain (encTy C.names t) := fun t k hft ht => by
+    have := hk.plainA C.elems [] [] hcov t k (hft.mono (fun _ h => h) hX1 fun _ _ _ => hYs _) ht
     rwa [r0] at this
   have hdt : (sigOf C).asms = false ∨ ∀ ts u ks k, FnsTy (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i,
       TeOf C.elems i A → OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
@@ -173,14 +171,15 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       fun _ _ _ h => h, hb.2⟩
   obtain ⟨hea, hres, -⟩ := hDS s args k hd
   refine ⟨hres, posTy_same hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
-    (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩) fun h => h.elim) (coverCheck_fo_sigOf h).1
+    (hna (G := fun t k => X t k ∨ False) fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩) fun h => h.elim)
+    (coverCheck_fo_sigOf h).1
     (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm
     (hDS.mono_erased fun t k hb _ => .base hb.1 hb.2) (.sort hd) (by simp only [erase, hea]),
     sorts_sameAns hB.toBaseCore (fun _ => rfl) hDS (fun t k hb ht => ?_) s args k hd⟩
   have := (fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
     (hna fun _ _ h => by exact ⟨_, exactFns_sub _ (hX1 _ _ h)⟩) (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
     (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3
-    (fun t k h ht => by rw [r0]; exact hp t k (.base h trivial) ht)
+    (fun t k h ht => by rw [r0]; exact hp t k h ht)
     (fun ts u ks k h1 h2 h3 h4 => by rw [r0]; exact hadm ts u ks k h1 h2 h3 h4) same hdt hfw hDd hb.1 ht hb.2).2
   rwa [r0] at this
 
@@ -223,12 +222,7 @@ theorem argSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       cases kindEq_eq h4
       exact h1
     have same := fun {s args k} => @sortsSame_of O L C R0 Re hO hTW hR hTWF hok h hi hc hU hne htot hsc _ hbl how hel hpl _
-      hf _ _ hk hkS hG _ _ hYs hY (fun e he => by
-        have := hDs e he
-        unfold argSorts at this
-        split at this
-        · cases this
-        · exact this) _ (fun e he => by
+      hf _ _ hk hkS hG _ _ hYs hY _ (fun e he => by
         obtain ⟨e, hm, rfl⟩ := List.mem_map.1 he
         exact (hD e hm).2) s args k
     rintro ⟨a, s, args, args', k⟩ he

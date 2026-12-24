@@ -203,6 +203,11 @@ theorem checked_move {S S' : Sig} {T0 T0' : Nat → Ty} {κ κ' : Nat → Kind} 
     have hi : i < n := by simpa only [kindBelow, decide_eq_true_eq] using hk
     rw [← hT i hi] at ih ⊢
     exact .bag (hκ i hi ▸ ih (hb i hi)) (hD i hi hd)
+  | set _ ih => exact fun hk => .set (ih (by simpa only [kindBelow] using hk))
+  | map _ _ ih ihv =>
+    intro hk
+    simp only [kindBelow, Bool.and_eq_true] at hk
+    exact .map (ih hk.1) (ihv hk.2)
   | sort h => exact fun _ => .sort h
   | tupleNil => exact fun _ => .tupleNil
   | tupleCons _ _ ih ihr =>

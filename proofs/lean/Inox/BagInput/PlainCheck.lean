@@ -184,15 +184,15 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
     simp only [tyOkS, tysOkS, Bool.and_eq_true] at this ⊢
     exact ⟨ih1 he.1, this⟩
 
-/-- **The types of `FnsTy` at the coverage are of `tyOkS`**, where its datatypes are of
+/-- **The types of `FnsTyAt` at the coverage are of `tyOkS`**, where its datatypes are of
 `argSorts`. -/
 theorem tyOkS_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (s, args, k) ∈ argSorts C) {t : Ty} {k : Kind}
-    (hf : FnsTy (sigOf C) C.names (TeOf C.elems) ok Gf D t k) (he : erase t = t) :
+    (hD : ∀ s args k, D s args k → (s, args, k) ∈ argSorts C) {b : Bool}
+    {t : Ty} {k : Kind} (hf : FnsTyAt (sigOf C) C.names (TeOf C.elems) ok Gf D b t k) (he : erase t = t) :
     tyOkS (pSs R0.program) (progEqS R0.program) (inOkS C) [] [] (fun _ => true) (inAds C R0.program) t = true := by
   induction hf with
   | base ha _ => exact tyOkS_argTy hprim h ha he
-  | @sort s args k hs =>
+  | @sort _ s args k hs =>
     simp only [tyOkS, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
     exact .inl ⟨(s, args), mem_adsFor (List.mem_map.2 ⟨_, hD _ _ _ hs, rfl⟩), rfl, tysBeq_refl _⟩
   | fn => rfl

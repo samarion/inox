@@ -39,15 +39,15 @@ def Below (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G
 
 /-- The types of functions in a type of `FnsTy` are no larger, are of `FnsTy` themselves, have no refinements
 where the type has none, and are of kinds whose arguments have no functions but in types of functions. -/
-theorem FnsTy.within {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
+theorem FnsTyAt.within {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
     {D : Id → List Ty → Kind → Prop} {A : Id → Bool}
-    {t : Ty} {k : Kind} (h : FnsTy S N Te ok G D t k) (ht : erase t = t) (hk : argFo A k = true) {n : Nat}
+    {b : Bool} {t : Ty} {k : Kind} (h : FnsTyAt S N Te ok G D b t k) (ht : erase t = t) (hk : argFo A k = true) {n : Nat}
     (hn : sizeOf t < n) :
-    FnsTy S N Te ok (Below S N Te ok G D A n) D t k := by
+    FnsTyAt S N Te ok (Below S N Te ok G D A n) D b t k := by
   induction h with
   | base h ho => exact .base h ho
   | sort h => exact .sort h
-  | @fn ts u ks k hg hc hts hu iht ihu =>
+  | @fn b ts u ks k hg hc hts hu iht ihu =>
     have ht0 := ht
     have hk0 := hk
     simp only [erase, Ty.FunctionType.injEq] at ht
@@ -57,7 +57,7 @@ theorem FnsTy.within {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty �
       (iht (by simp only [erase, ht.1]) (by simp only [argFo]; exact hk.1)
         (by simp only [Ty.TupleType.sizeOf_spec]; have := ty_pos u; omega))
       (ihu ht.2 hk.2 (by omega))
-  | @tupleCons t ts k ks _ _ ih ihr =>
+  | @tupleCons b t ts k ks _ _ ih ihr =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
     simp only [argFo, argFos, Bool.and_eq_true] at hk
     simp only [Ty.TupleType.sizeOf_spec, List.cons.sizeOf_spec] at hn
@@ -95,9 +95,9 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       admissible O Ps (O.lambdas Ps) (.ADTType s args) r = true →
       O.has_type P (.Env [] []) r' (encTy N (.ADTType s args)) = true →
       O.has_type Ps (.Env [] []) r (.ADTType s args) = true)
-    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k → erase t = t →
+    (hp : ∀ t k, FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D false t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hpS : ∀ t k, FnsTy S N Te (OwnedBoth O Ps P N R T0 Te) G D t k → erase t = t → plainS (O.resolve tys t))
+    (hpS : ∀ t k, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 Te) G D false t k → erase t = t → plainS (O.resolve tys t))
     (hel : ElemsSame O Ps S R E) (hW : ∀ d, S.sorts N.wbag ≠ some d)
     (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
       admitted O Ps t (.ClosureV ps b e) = true)
@@ -130,11 +130,12 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     -- the types of functions in the parameters and the results are smaller
     have hts1 := hts.within hte hka (n := n) (by simp only [Ty.TupleType.sizeOf_spec]; have := ty_pos u; omega)
     have hu1 := hu.within ht.2 hkf.2 (n := n) (by omega)
-    have low : ∀ {G : Ty → Kind → Prop} {t k}, FnsTy S N Te (OwnedBoth O Ps P N R T0 Te) G D t k →
-        FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k :=
+    have low : ∀ {G : Ty → Kind → Prop} {b t k}, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 Te) G D b t k →
+        FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D b t k :=
       fun h => h.mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h) fun _ _ _ h => h
-    have down : ∀ {ok : Ty → Prop} {t k}, FnsTy S N Te ok (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D t k →
-        FnsTy S N Te ok G D t k := fun h => h.mono (fun _ h => h) (fun _ _ h => h.1) fun _ _ _ h => h
+    have down : ∀ {ok : Ty → Prop} {b t k},
+        FnsTyAt S N Te ok (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D b t k →
+        FnsTyAt S N Te ok G D b t k := fun h => h.mono (fun _ h => h) (fun _ _ h => h.1) fun _ _ _ h => h
     have dt1 := hdt.imp id fun h ts u ks k (hf : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i)
       (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D
       (.FunctionType ts u) (.fn ks k)) he => h ts u ks k (hf.fn_inv hq).1.1 he
@@ -151,8 +152,8 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D
       (.FunctionType ts u) (.fn ks k)) he => hfw ts u ks k (hf.fn_inv hq).1.1 he
     have hA1 : AsmsFns S Ps (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) := hA.mono fun _ _ h => h.1
-    have al := fnTy_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD (low hts1) hp1 adm1 hte hka
-    have alu := fnTy_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD (low hu1) hp1 adm1 ht.2 hkf.2
+    have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD (low hts1) hp1 adm1 hte hka
+    have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD (low hu1) hp1 adm1 ht.2 hkf.2
     have hub := fnTy_back hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD hp1 adm1 hel dt1 fw1 hKS hDd hDb
       (fun t k h => hpS t k (down h)) hAd hW heb hu1 ht.2 hkf.2
     have r1 : O.resolve tys (.FunctionType ts u) = .FunctionType (O.resolve_all tys ts) (O.resolve tys u) := by
@@ -186,10 +187,10 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       cases hasm : S.asms with
       | true => exact .inl ⟨f, h2 hasm, h3⟩
       | false =>
-        have al := al.2
+        have al := al.2.2
         rw [r2] at al
         rw [r1] at ee ⊢
-        exact .inr (fn_enc_det hB hSo hF htot hR hFt hasm ee al.1 alu.2.1 al.2 alu.2.2 h3)
+        exact .inr (fn_enc_det hB hSo hF htot hR hFt hasm ee al.1 (alu.2.1 rfl) al.2 alu.2.2.2 h3)
     · have h0 := h
       rw [r1] at h0
       simp only [encTy] at h0

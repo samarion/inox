@@ -147,7 +147,7 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
     {S : Sig} {ok : Ty → Prop}
     {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     (hD : ∀ s args k, D s args k → O.resolve tys (.ADTType s args) = .ADTType s args)
-    {t : Ty} {k : Kind} (h : FnsTy S N (TeOf Te) ok G D t k)
+    {b : Bool} {t : Ty} {k : Kind} (h : FnsTyAt S N (TeOf Te) ok G D b t k)
     (hx : erase (O.resolve tys t) = O.resolve tys t) :
     O.resolve tys t = atTy T0 Te t := by
   have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
@@ -155,7 +155,7 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
   induction h with
   | base h _ => exact atTy_arg hO hr hT h hx
   | sort h => rw [atTy] <;> first | exact getD_eq hO hT hx (hD _ _ _ h) | (intros; simp_all)
-  | @fn ts u _ _ _ _ _ _ ih ihu =>
+  | @fn _ ts u _ _ _ _ _ _ ih ihu =>
     have hx' := hx
     rw [hO.resolve] at hx'
     simp only [erase, Ty.FunctionType.injEq] at hx'
@@ -166,7 +166,7 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
     rw [← ih h1, ← ihu hx'.2]
     rw [e, hO.resolve]
     rfl
-  | @tupleCons t ts _ _ _ _ ih ihr =>
+  | @tupleCons _ t ts _ _ _ _ ih ihr =>
     have hx' := hx
     rw [e, hO.resolve_all] at hx'
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at hx'
@@ -176,13 +176,13 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
 
 end
 
-/-- `FnsTy` at a signature with more elements. -/
-theorem _root_.Inox.Encoded.FnsTy.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
+/-- `FnsTyAt` at a signature with more elements. -/
+theorem _root_.Inox.Encoded.FnsTyAt.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
     (hX : S.Extends ek fa ta qt fu fl tot fe) {N : Names} {Te : Nat → Ty → Prop}
-    {ok : Ty → Prop} {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} {t : Ty} {k : Kind}
-    (h : FnsTy S N Te ok G D t k) : FnsTy (S.withElems ek fa ta qt fu fl tot fe) N Te ok G D t k := by
+    {ok : Ty → Prop} {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} {b : Bool} {t : Ty}
+    {k : Kind} (h : FnsTyAt S N Te ok G D b t k) : FnsTyAt (S.withElems ek fa ta qt fu fl tot fe) N Te ok G D b t k := by
   induction h with
   | base h ho => exact .base (h.move hX) ho
   | sort h => exact .sort h
@@ -191,17 +191,17 @@ theorem _root_.Inox.Encoded.FnsTy.move {S : Sig} {ek : Nat → Kind} {fa : Id �
 
 theorem fnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own : List Nat}
     {G : List (Ty × Kind)} {F : List (Id × List Ty × Kind)} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) :
-    ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → fnTyCheck N S T0 Te own G F t k = true →
-      FnsTy S.sig N (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i)
-        (fun t k => (atTy T0 Te t, k) ∈ G) (fun s args k => (s, args, k) ∈ F) t k
-  | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, t, k, hn, hc => by
+    ∀ (n : Nat) {b : Bool} {t : Ty} {k : Kind}, sizeOf t < n → fnTyCheck N S T0 Te own G F b t k = true →
+      FnsTyAt S.sig N (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i)
+        (fun t k => (atTy T0 Te t, k) ∈ G) (fun s args k => (s, args, k) ∈ F) b t k
+  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, b, t, k, hn, hc => by
     rw [fnTyCheck.eq_def] at hc
     simp only [Bool.or_eq_true] at hc
     rcases hc with hc | hc
     · simp only [Bool.and_eq_true] at hc
       exact .base (argTyCheck_sound _ (Nat.lt_succ_self _) hc.1)
-        (bagsOfCheck_sound h _ (Nat.lt_succ_self _) hc.2)
+        (fun hb => bagsOfCheck_sound h _ (Nat.lt_succ_self _) (by simpa only [hb, Bool.not_true, Bool.false_or] using hc.2))
     · split at hc
       · simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
         obtain ⟨⟨s', args', k'⟩, hm, ⟨rfl, ha⟩, hk⟩ := hc

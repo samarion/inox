@@ -244,7 +244,7 @@ structure FnEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value →
     (qS qP : List Binding → List Value → Question) (u : Ty) (ks : List Kind) (k : Kind) : Prop
     extends ArgsEnc O Ps P N R E T0 S Γ As As' qS qP ks where
   shape : erase T = .FunctionType As (erase u)
-  args0 : EncAlike O Ps P N R E T0 S (.TupleType As) (.tuple ks)
+  args0 : ArgAlike O Ps P N R E T0 S (.TupleType As) (.tuple ks)
   sameA : SameTy O Ps P N R E T0 S (.TupleType As) (.tuple ks)
   res0 : EncPos O Ps P N R E T0 S (erase u) k
   sameR : SameTy O Ps P N R E T0 S (erase u) k
@@ -272,8 +272,8 @@ theorem FnEnc.backAlike (hO : O.Sound) (hT : O.Answered) {Γ : List (Id × Kind)
   rw [encTy] at h
   refine ⟨fun vs' => hT.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (h.wf (.TupleV vs')), fun vs' hv => ?_⟩
   obtain ⟨v, hv, hr⟩ := h.back _ ((tupleV_iff hO hT).2 hv)
-  obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
-  exact ⟨vs, (tupleV_iff hO hT).1 hv, hr⟩
+  obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.1.choose_spec.1 rfl
+  exact ⟨vs, (tupleV_iff hO hT).1 hv, hr.1⟩
 
 /-- The values whose size is below `m`, if any. -/
 def SizeBelow (m : Option Nat) (v : Value) : Prop := ∀ n, m = some n → sizeOf v < n
@@ -554,7 +554,7 @@ theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S) (htot : S.totalFns = true) (hA : S.asms = false)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     {f f' : Value} (hf : RelA O P N R E T0 S (.FunctionType ts u) (.fn ks k) f f')
-    (hal : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {vs' : List Value}
+    (hal : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {vs' : List Value}
     (tv : O.have_types P (.Env [] []) vs' (encTys N ts) = true) {n : Int} {r' : Value}
     (e : apply O P true n f' vs' = .Ok r') :
     ∃ vs m r, O.have_types Ps (.Env [] []) vs ts = true ∧ RelE O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') ∧
@@ -562,9 +562,9 @@ theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   have hO := hB.sound
   have hT := hB.typing
   obtain ⟨v, hv, hr⟩ := (hal [] []).back _ (by rw [encTy]; exact (tupleV_iff hO hT).2 tv)
-  obtain ⟨vs, _, rfl, -⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
+  obtain ⟨vs, _, rfl, -⟩ := rel_tuple_inv hr.1.1.choose_spec.1 rfl
   obtain ⟨g', hg, hge⟩ := hf.1
-  obtain ⟨ws', hw, hwe⟩ := relE_tuple hr.1
+  obtain ⟨ws', hw, hwe⟩ := relE_tuple hr.1.1
   rw [← apply_with_answer'] at e
   obtain ⟨m, r, e1⟩ := apply_backE hB hSo hF htot hR hg hge hw hwe hT.consistentC (.inl hA) e
   obtain ⟨m', x', x2, hx, hxe, e2⟩ := apply_fwdE hB hSo hF htot hR (fun h _ => by simp [hA] at h) hFt hg hge hw hwe hT.consistentC e1
@@ -572,7 +572,7 @@ theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   have e4 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right m' n) _ _).ok e
   rw [e3] at e4
   cases e4
-  refine ⟨vs, m, r, (tupleV_iff hO hT).1 hv, hr.1, by rw [← apply_with_answer']; exact e1, ⟨x', hx, hxe⟩, ?_⟩
-  exact hK.apply _ _ _ _ (by have := hf.2; rwa [encTy] at this) (by have := hr.2; rwa [encTy] at this) _ hT.consistentC _ _ e
+  refine ⟨vs, m, r, (tupleV_iff hO hT).1 hv, hr.1.1, by rw [← apply_with_answer']; exact e1, ⟨x', hx, hxe⟩, ?_⟩
+  exact hK.apply _ _ _ _ (by have := hf.2; rwa [encTy] at this) (by have := hr.1.2; rwa [encTy] at this) _ hT.consistentC _ _ e
 
 end Inox.Encoded
