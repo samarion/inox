@@ -63,17 +63,28 @@ theorem isSome_findSome? {α β : Type} {f : α → Option β} :
 
 /-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
 with the same assumptions. -/
+theorem withDispatchers_isSome {R : InputRead} {r : TermSteps} {L : Link}
+    {f : TermSteps → Link → Option String} (h : (withDispatchers R r L f).isSome = true) :
+    ∃ r', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧ (f r' L).isSome = true := by
+  rcases isSome_orElse h with h | h
+  · exact ⟨r, ⟨rfl, rfl⟩, h⟩
+  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨r', hp, hs⟩ := Option.bind_eq_some_iff.mp hs
+    exact ⟨r', Link.withDispatchers_same hp, by rw [hs]; rfl⟩
+
 theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
     {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
     ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
       (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.outer = L.outer) ∧ (f r' L').isSome = true := by
   rcases isSome_orElse h with h | h
-  · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
+  · obtain ⟨r', h1, h⟩ := withDispatchers_isSome h
+    exact ⟨r', L, h1, ⟨rfl, rfl, rfl⟩, h⟩
   · obtain ⟨_, _, h⟩ := isSome_findSome? h
     obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
     obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
     obtain ⟨h1, h2⟩ := Link.withCalls_same hp
-    exact ⟨r', L', h1, h2, by rw [hs]; rfl⟩
+    obtain ⟨r'', h3, h⟩ := withDispatchers_isSome (f := f) (by rw [hs]; rfl)
+    exact ⟨r'', L', ⟨h3.1.trans h1.1, h3.2.trans h1.2⟩, h2, h⟩
 
 theorem arm_isSome {b : Bool} {why : String} (h : (arm b why).isSome = true) : b = true := by
   cases b <;> simp_all [arm]

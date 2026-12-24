@@ -131,6 +131,18 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : K
       cases v' <;> simp only [HasV] at h
       obtain ⟨rfl, rfl, h⟩ := h
       exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type, pow2_eq (Int.le_of_lt h.1)] using h.2), .bv h, ⟨⟨_, rfl, h⟩, rfl⟩, .leaf rfl⟩
+    case char =>
+      cases v' <;> simp only [HasV] at h
+      obtain ⟨rfl, rfl, h0, h1, h2⟩ := h
+      have h3 : (2 : Int) ^ (16 : Int).toNat = 65536 := by decide
+      have h4 := h2
+      rw [h3] at h4
+      refine ⟨.CharV _, .prim ?_, .char ⟨h1, h4⟩, ⟨_, rfl, rfl, h0, h1, h2⟩, .leaf rfl⟩
+      simp [Inox.Lowered.kindTy, prim_has_type, h1, h4]
+    case sbv w =>
+      cases v' <;> simp only [HasV] at h
+      obtain ⟨rfl, rfl, h⟩ := h
+      exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type, pow2_eq (Int.le_of_lt h.1)] using h.2), .sbv h, ⟨_, rfl, rfl, h⟩, .leaf rfl⟩
     case tuple ks =>
       cases v' <;> simp only [HasV] at h
       next vs' =>

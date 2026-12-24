@@ -65,7 +65,7 @@ noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK
 
 /-- The scalar kinds whose equality is kept. -/
 def scalarK : LK → Bool
-  | .int | .bool | .real | .str | .bv _ _ => true
+  | .int | .bool | .real | .str | .bv _ _ | .char | .sbv _ => true
   | _ => false
 
 mutual
@@ -120,14 +120,16 @@ mutual
 theorem repKind_clK (hE : ∀ s, E s = true → E'' s = true) : ∀ {k : LK}, keysIn E' k = true →
     repKind E k = true → clK E' E'' k = true
   | .tuple ks, hm, h => repKinds_clKs hE (ks := ks) hm h
-  | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .bv _ _, _, _ => rfl
+  | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .bv _ _, _, _ | .char, _, _
+  | .sbv _, _, _ => rfl
   | .data _, _, h => hE _ h
   | .mset _ e, hm, h => repKind_clK hE (k := e) hm h
   | .mmap _ _ k w, hm, h => by
     simp only [keysIn, repKind, clK, Bool.and_eq_true] at hm h ⊢
     exact ⟨hm.1, repKind_clK hE hm.2 h.2⟩
-  | .prim, _, h | .any, _, h | .code _, _, h | .wrap _, _, h | .char, _, h
-  | .unit, _, h | .sbv _, _, h | .fn _ _, _, h | .fp _ _, _, h | .rm, _, h | .tupd _ _, _, h => by simp [repKind] at h
+  | .prim, _, h | .any, _, h | .code _, _, h | .wrap _, _, h | .unit, _, h | .fn _ _, _, h
+  | .fp _ _, _, h | .rm, _, h | .tupd _ _, _, h => by
+    simp [repKind] at h
 theorem repKinds_clKs (hE : ∀ s, E s = true → E'' s = true) : ∀ {ks : List LK},
     keysIns E' ks = true → repKinds E ks = true → clKs E' E'' ks = true
   | [], _, _ => rfl
@@ -213,13 +215,14 @@ theorem lowering_maps {Rk Rw Pk Pw : Value → Value → Prop} (hk : KeepsD Rk) 
 mutual
 theorem repKind_foK : ∀ {k : LK}, repKind E k = true → foK E k = true
   | .tuple ks, h => repKinds_foKs (ks := ks) h
-  | .int, _ | .bool, _ | .real, _ | .str, _ | .bv _ _, _ => rfl
+  | .int, _ | .bool, _ | .real, _ | .str, _ | .bv _ _, _ | .char, _ | .sbv _, _ => rfl
   | .data _, h => h
   | .mset _ e, h => repKind_foK (k := e) h
   | .mmap _ _ k w, h => by
     simp only [repKind, foK, Bool.and_eq_true] at h ⊢; exact ⟨repKind_foK h.1, repKind_foK h.2⟩
-  | .prim, h | .any, h | .code _, h | .wrap _, h | .char, h
-  | .unit, h | .sbv _, h | .fn _ _, h | .fp _ _, h | .rm, h | .tupd _ _, h => by simp [repKind] at h
+  | .prim, h | .any, h | .code _, h | .wrap _, h | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h
+  | .tupd _ _, h => by
+    simp [repKind] at h
 theorem repKinds_foKs : ∀ {ks : List LK}, repKinds E ks = true → foKs E ks = true
   | [], _ => rfl
   | k :: ks, h => by
@@ -243,6 +246,10 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
   | int | bool => exact fun _ => ⟨_, .scalar rfl ⟨⟨_, rfl⟩, rfl⟩⟩
   | str h | bv h => exact fun _ => ⟨_, .scalar rfl ⟨⟨_, rfl, h⟩, rfl⟩⟩
   | real h => exact fun _ => ⟨_, .scalar rfl ⟨⟨_, _, rfl, h⟩, rfl⟩⟩
+  | char h => exact fun _ => ⟨_, .scalar rfl ⟨_, rfl, rfl, by decide, h.1, by
+      have : (2 : Int) ^ (16 : Int).toNat = 65536 := by decide
+      omega⟩⟩
+  | sbv h => exact fun _ => ⟨_, .scalar rfl ⟨_, rfl, rfl, h⟩⟩
   | tupleNil => exact fun _ => ⟨.TupleV [], .tuple .nil⟩
   | tupleCons _ _ ih ihr =>
     intro hk

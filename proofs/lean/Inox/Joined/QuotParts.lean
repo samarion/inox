@@ -64,6 +64,7 @@ theorem lowOf_data {c : Id} {us : List Value} (h : LowInst O R L es F (.ADTV c [
     unfold VK at hv
     obtain ⟨h1, rfl⟩ := hv
     simp at h1
+  | char | sbv => simp [VK] at hv
   | tuple => cases u <;> simp [VK] at hv
   | mset => cases u <;> simp [VK] at hv
   | mmap => cases u <;> simp [VK] at hv
@@ -126,6 +127,7 @@ theorem lowOf_comp {us : List Value} (h : LowInst O R L es F (.TupleV us)) {j : 
       unfold VK at hv
       obtain ⟨h1, rfl⟩ := hv
       simp at h1
+    | char | sbv => simp [VK] at hv
     | mset => cases u <;> simp [VK] at hv
     | mmap => cases u <;> simp [VK] at hv
     | _ => simp [repKind] at hk
@@ -255,6 +257,7 @@ theorem lowOf_elem {B : Ty} {xs : List Value} (h : LowInst O R L es F (.SetV B x
     unfold VK at hv
     obtain ⟨h1, rfl⟩ := hv
     simp at h1
+  | char | sbv => simp [VK] at hv
   | tuple => cases u <;> simp [VK] at hv
   | mmap => cases u <;> simp [VK] at hv
   | _ => simp [repKind] at hk
@@ -276,12 +279,13 @@ theorem LowTight.low {w : Value} (h : LowTight O R L es F w) : LowInst O R L es 
 
 omit [FunTyping] [ByResults] in
 theorem tOwn_scalar {K : CMap} {C : Codes} {CT : DCodes} {k : LK} {v v' : Value} (hs : scalarK k = true)
-    (h : Own.VK K C k v v' CT) : v' = v ∧ isLeaf v = true := by
+    (h : Own.VK K C k v v' CT) : isLeaf v' = true ∧ isLeaf v = true := by
   cases k <;> simp only [scalarK, Bool.false_eq_true] at hs <;> simp only [Own.VK] at h
   all_goals first
     | (obtain ⟨⟨_, rfl⟩, rfl⟩ := h; exact ⟨rfl, rfl⟩)
     | (obtain ⟨⟨_, rfl, -⟩, rfl⟩ := h; exact ⟨rfl, rfl⟩)
     | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := h; exact ⟨rfl, rfl⟩)
+    | (obtain ⟨_, rfl, rfl, -⟩ := h; exact ⟨rfl, rfl⟩)
 
 omit [FunTyping] [ByResults] in
 /-- A part of a tuple of tight lowerings of representatives of values is the tight lowering of the
@@ -303,7 +307,7 @@ theorem lowT_comp {us : List Value} (h : LowTight O R L es F (.TupleV us)) :
     ∀ w ∈ us, LowTight O R L es F w := by
   obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
   cases ht with
-  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | scalar hs hv => exact absurd (tOwn_scalar hs hv).1 (by simp [isLeaf])
   | @tuple ks ys _ hts =>
     cases hr with
     | leaf hl => cases hl
@@ -318,7 +322,7 @@ theorem lowT_elem {B : Ty} {xs : List Value} (h : LowTight O R L es F (.SetV B x
     ∀ x ∈ xs, LowTight O R L es F x := by
   obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
   cases ht with
-  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | scalar hs hv => exact absurd (tOwn_scalar hs hv).1 (by simp [isLeaf])
   | @set A e _ _ ys _ _ f hf ht =>
     cases hr with
     | leaf hl => cases hl
@@ -336,7 +340,7 @@ theorem lowT_map {A B : Ty} {xs : List MapEntry} {d : Value} (h : LowTight O R L
       LowTight O R L es F d := by
   obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
   cases ht with
-  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | scalar hs hv => exact absurd (tOwn_scalar hs hv).1 (by simp [isLeaf])
   | @map _ _ k w _ _ _ _ ys _ e _ _ fa fb hm hfa hfb hd =>
     simp only [repKind, Bool.and_eq_true] at hk
     cases hr with
@@ -354,7 +358,7 @@ theorem lowT_field (H : QuotBase (cmpSorts R.program) O R r L Q es F) {c : Id} {
     (h : LowTight O R L es F (.ADTV c [] us)) : ∀ w ∈ us, LowTight O R L es F w := by
   obtain ⟨k, u, hk, hu, w0, hr, ht⟩ := h
   cases ht with
-  | scalar hs hv => cases (tOwn_scalar hs hv).2.symm.trans (by cases (tOwn_scalar hs hv).1; rfl)
+  | scalar hs hv => exact absurd (tOwn_scalar hs hv).1 (by simp [isLeaf])
   | @data s c1 _ tps ks ys _ hc' k2 hts =>
     replace hk : es.contains s = true := hk
     cases hr with

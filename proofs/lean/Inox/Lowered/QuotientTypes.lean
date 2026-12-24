@@ -34,6 +34,8 @@ def kindTy (σ : Id → Id) (D : Id → List Ty) : LK → Ty
   | .real => .RealType
   | .str => .StringType
   | .bv s w => .BVType s w
+  | .char => .CharType
+  | .sbv w => .BVType true w
   | .data s => .ADTType (σ s) (D s)
   | .tuple ks => .TupleType (kindTys σ D ks)
   | .mset _ e => .SetType (kindTy σ D e)
@@ -125,6 +127,11 @@ theorem hasE_of_has (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     refine .prim ?_
     simp only [kindTy, prim_has_type, pow2_pow_eq (Int.le_of_lt h.1)]
     simp [h.2.1, h.2.2]
+  | char h => exact .prim (by simp [kindTy, prim_has_type, h.1, h.2])
+  | sbv h =>
+    refine .prim ?_
+    simp only [kindTy, prim_has_type, pow2_pow_eq (Int.le_of_lt h.1)]
+    simp [h.2.1, h.2.2]
   | tupleNil => exact .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     simp only [repKind, repKinds, Bool.and_eq_true] at hk
@@ -207,7 +214,13 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
       have := of_decide_eq_true hk
       exact .bv ⟨this, h1, by rwa [pow2_pow_eq (Int.le_of_lt this)] at h2⟩
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      exact .char h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact .real h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
+      have := of_decide_eq_true hk
+      exact .sbv ⟨this, h1, by rwa [pow2_pow_eq (Int.le_of_lt this)] at h2⟩
     · exact .str (valid_chars_mem h)
   | @adt s0 c tps ts vs hs hf hl _ ht ih =>
     intro k hA hk _
@@ -343,7 +356,7 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} (hO : O.Sound)
     repKind E k = true →
       HasS O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps) (shapeT (kindTy σ D k)) v := by
   induction h with
-  | int | bool | real | str | bv => exact fun _ => .base rfl
+  | int | bool | real | str | bv | char | sbv => exact fun _ => .base rfl
   | tupleNil => exact fun _ => .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     intro hk
