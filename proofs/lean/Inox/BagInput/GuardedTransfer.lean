@@ -6,6 +6,9 @@ public import Inox.BagInput.GuardedLinked
 public import Inox.Joined.InterpApply
 public import Inox.Joined.ClosureSwap
 public import Inox.Joined.GuardedApps
+public import Inox.Joined.TypedEvalIn
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.TcvEquiv
 import all Inox.Semantics
 
 @[expose] public section
@@ -770,6 +773,59 @@ theorem gtOk_standIns {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
       rw [tysSame, hts, ← hts']
       exact (ebeqs_iff_l (erase_all_erase_all _)).2 rfl
     simp only [hs, ite_true, hu, ← hu']
+
+/-- The program of the stand-ins of the interpretations of `R`: the typing program of the evaluation in `R.program`. -/
+def standInProgram (R : InputRead) : Program :=
+  .Program R.funs R.ctors R.sorts (R.interps.map standIn)
+    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+    (if R.total then .TotalFunctions else .PartialFunctions)
+
+theorem ctxL_zip_params : ∀ (xs : List Id) (ts : List Ty), ctxL (zip_params xs ts) = xs.zip ts
+  | [], _ => by simp [zip_params, ctxL]
+  | _ :: _, [] => by simp [zip_params, ctxL]
+  | x :: xs, t :: ts => by
+    have := ctxL_zip_params xs ts
+    simp only [ctxL] at this ⊢
+    simp [zip_params, this]
+
+/-- **The bodies of the interpretations type check in the program of the stand-ins**, at the instances of a table that
+it accepts: the body of the interpretation that the lookup finds has, in the context of its parameters at the erased
+types of the instance, the erased type of its result, under a table that the program of the stand-ins accepts. This
+is what `interpsTypedAt_of_bodies` asks, from the typings of the interpretations (`closed_checks`), for an `A` that
+holds of every value. -/
+theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask} (hA : ∀ T v, A T v)
+    (hid : InterpsDeclared R) (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram R) GT) {f : Id} {tps Ts : List Ty}
+    {U : Ty} (hf : findInterp GT f tps = some (Ts, U)) {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty}
+    {body : Expr} (hl : lookup_interpretation (pIs R.program) f tps = .Ok (.Interpretation f' us ps pts r body)) :
+    ∃ GT', GTOk (standInProgram R) GT' ∧ ps.length = Ts.length ∧
+      tcE (pCs (standInProgram R)) (pSs (standInProgram R)) GT' [] (ps.zip (erase_all Ts)) body = some (erase U) ∧
+      LamsOk A (standInProgram R) GT' [] (ps.zip (erase_all Ts)) body := by
+  -- the signature of the instance
+  obtain ⟨f0, us0, ps0, pts0, r0, b0, hl0, hlen0, hts0, hu0⟩ := findInterp_sig hGT hf
+  have hl' : lookup_interpretation (R.interps.map standIn) f tps = .Ok (standIn _) :=
+    lookup_interpretation_map_of interpKey_standIn hl
+  have hl0' : lookup_interpretation (R.interps.map standIn) f tps = .Ok (.Interpretation f0 us0 ps0 pts0 r0 b0) := hl0
+  rw [hl'] at hl0'
+  simp only [standIn, Result.Ok.injEq, Interpretation.Interpretation.injEq] at hl0'
+  obtain ⟨-, -, rfl, rfl, rfl, -⟩ := hl0'
+  rw [freshNames_length] at hlen0
+  obtain ⟨rfl, rfl, hi⟩ := lookup_interpretation_spec hl
+  -- the declared type of the interpretation
+  obtain ⟨tparams, T, hT, htl, hpts, hr⟩ := hid _ _ _ _ _ _ hi
+  obtain ⟨hF, -, -⟩ := hit.2.2 _ tparams T hT _ ps pts r body hi htl
+  have hA' : isArrow (tyAt (tparams.zip us) T) = true := by
+    have h2 := hF.2
+    revert h2
+    cases tyAt (tparams.zip us) T <;> simp [isArrow]
+  obtain ⟨gt, hgt, -, -, hty⟩ := Inox.QEquiv.closed_checks (P := R.program) hO hL (arrow_erase hA')
+    (by rw [← interpClosure_eq]; exact hF.1)
+  rw [param_ids_interpParams] at hty
+  have hGT' : GTOk (standInProgram R) (instL gt) := gtOk_standIns (gtOk_of_instances_ok hgt)
+  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨.inl hA, hA _ _⟩⟩
+  rw [type_of_eq _ _ _ _ _ _ _ (sizeOf body + 1) body (by omega)] at hty
+  rw [ctxL_zip_params, ← hpts, ← hts0, hu0, hr] at *
+  simpa [ctxL, standInProgram, pCs, pSs, InputRead.program] using hty
 
 /-! ### The transfer to the guarded interpretations -/
 
