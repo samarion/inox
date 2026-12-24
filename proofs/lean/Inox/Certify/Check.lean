@@ -12,7 +12,7 @@ public import Inox.LamExt
 public import Inox.LamSetMem
 public import Inox.LamClo
 public import Inox.BagInput.Check
-public import Inox.Certify.Rules
+public import Inox.Certify.Reads
 public import Inox.Certify.Cover
 public import Inox.Rules.Arrange
 import all Inox.Semantics
@@ -155,6 +155,18 @@ def linkedCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   sourceCheck r && predsCheck (linkQuants R r L) r && linkCheck R r L && typedCheck R r L && fnTCheck R r L &&
     perLinkOk R L
 
+/-- The marks of the functions of `r` that pass the checks that their calls never get stuck
+(`safeCheck`, `safeFree`), given that the calls of those marked don't: the equations with theirs, and
+the names of the others that have one. -/
+def keptMarks (R : InputRead) (r : TermSteps) (L : Link) : List Equation × List Id :=
+  let D := dataOf r
+  let S := sigsR r
+  (r.equations.map fun e => { e with safe := e.safe && safeCheck D S e },
+    (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
+      s.safe && safeFree r L s b).map (·.1.name))
+
+read_once keptMarks
+
 /-- `r` with the marks that its functions never get stuck of those that don't, given that the calls
 of those marked don't (`safeCheck`, `safeFree`): those that don't pass lose their marks until none
 does, in at most `n` rounds. The checks of `sourceCheck` and of the link read the marks, so that
@@ -162,11 +174,7 @@ nothing is to be shown of them here. -/
 def markRound (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
   | 0, r => { r with equations := r.equations.map fun e => { e with safe := false }, safe := [] }
   | n + 1, r =>
-    let D := dataOf r
-    let S := sigsR r
-    let equations := r.equations.map fun e => { e with safe := e.safe && safeCheck D S e }
-    let safe := (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
-      s.safe && safeFree r L s b).map (·.1.name)
+    let (equations, safe) := keptMarks R r L
     if equations.map (·.safe) == r.equations.map (·.safe) && safe.length == r.safe.length then r
     else markRound R L n { r with equations, safe }
 
@@ -378,6 +386,8 @@ def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
     readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
+
+read_once termsWhy
 
 /-- `termsWhy` of the reading of the script with the hints `tups` and `h`, and, where its
 counterexamples have typings that their unrolling closes, of the reading that closes them. -/
