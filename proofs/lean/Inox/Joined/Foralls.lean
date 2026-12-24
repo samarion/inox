@@ -3195,7 +3195,7 @@ of a negated quantifier that is a conjunct of a constraint of the input, which t
 witness. -/
 def adtWitOk (R : InputRead) (L : Link) (y : Id) : Bool :=
   R.final.any fun q => (conjNegs 1000 q).any fun
-    | .Forall ps _ => (keysOf (L.wits R) L.ω ps).any (·.1 == y)
+    | .Forall ps _ => (keysOf (L.wits R) L.ω ps ++ moreKeys (L.wits R) L.ω ps).any (·.1 == y)
     | _ => false
 
 /-- Whether the variable `y` of the query is negated in `Qt`. -/

@@ -183,7 +183,7 @@ def noFnFields (cs : List Constructor) : Bool :=
 /-- No value of a parameter of a quantifier that fails is one of a variable of the query. -/
 def noAdtWits (R : InputRead) (L : Link) : Bool :=
   R.final.all fun q => (conjNegs 1000 q).all fun
-    | .Forall ps _ => (keysOf (L.wits R) L.ω ps).isEmpty
+    | .Forall ps _ => (keysOf (L.wits R) L.ω ps ++ moreKeys (L.wits R) L.ω ps).isEmpty
     | _ => true
 
 mutual

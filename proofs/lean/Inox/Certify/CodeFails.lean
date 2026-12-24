@@ -248,10 +248,10 @@ def lamAtB (D : List Data) (S : List Sig) (s : Sig) (q : LamCode) (u : SmtTerm) 
 /-- What the applications of the codes of the lambdas `run` and `fail` are, at the arguments that the
 terms `ts` have the functions `ps` of (`withCodes`): those of `run` have the value of the body unless they fail,
 and those of `fail` fail exactly where the body does, unless one of the conditions holds that `args`
-gives for the arguments of a function, of these types. -/
+gives for the terms that a function is applied to: a code, and arguments of these types. -/
 def lamClauses (D : List Data) (S : List Sig) (V : ValSig) (ps : List (Sig × Sig))
     (call : Id → List SmtTerm → Option SmtTerm)
-    (args : Id → List Ty → List SmtTerm → List (List SmtTerm))
+    (args : Sig × Sig → List Ty → SmtTerm → List SmtTerm → List (List SmtTerm))
     (run fail : List LamCode) (ts : List SmtTerm) : List SmtTerm :=
   ps.flatMap fun p => (withCodes ((run ++ fail).map (·.code)) (failArgsIn D ts p.1)).flatMap fun us =>
     match us, valArgs V.vals (p.2.params.map Prod.snd) us with
@@ -263,7 +263,7 @@ def lamClauses (D : List Data) (S : List Sig) (V : ValSig) (ps : List (Sig × Si
         match failT D S call (failApp D S (q.lamPars ++ q.ctx))
             (q.lamPars ++ q.ctx) (bodyOf q.eq) with
         | some ft => if noBinder ft then
-            (args p.2.name (q.lamPars.map Prod.snd) us).flatMap fun B =>
+            (args p (q.lamPars.map Prod.snd) u us).flatMap fun B =>
               condClause (notLam q u ++ (A ++ B))
                 (.eq (callT D p.1 (u :: us)) (substSmt (q.subst D us) ft))
           else []
@@ -529,11 +529,12 @@ theorem lamClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataChe
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
     {run fail : List LamCode} (hrun : ∀ q ∈ run, q.Runs G O P D S M)
     {Q : Id → List Value → Prop} (hfail : ∀ q ∈ fail, q.FailsIn Q G O P D S M)
-    {args : Id → List Ty → List SmtTerm → List (List SmtTerm)}
-    (hQ : ∀ h As us ws B, B ∈ args h As us → List.Forall₂ (HasV D) ws As →
-      us.map (__smtx_model_eval M) = ws.map (trV D) →
+    {args : Sig × Sig → List Ty → SmtTerm → List SmtTerm → List (List SmtTerm)}
+    (hQ : ∀ p ∈ ps, ∀ As u us f ws B, B ∈ args p As u us →
+      List.Forall₂ (HasV D) (f :: ws) (p.2.params.map Prod.snd) → List.Forall₂ (HasV D) ws As →
+      (u :: us).map (__smtx_model_eval M) = (f :: ws).map (trV D) →
       (∃ g ∈ B, __smtx_model_eval M g = .Boolean true) ∨ ∃ ws', List.Forall₂ (HasV D) ws' As ∧
-        us.map (__smtx_model_eval M) = ws'.map (trV D) ∧ Q h ws') {ts : List SmtTerm} :
+        us.map (__smtx_model_eval M) = ws'.map (trV D) ∧ Q p.2.name ws') {ts : List SmtTerm} :
     ∀ c ∈ lamClauses D S V ps call args run fail ts, __smtx_model_eval M c = .Boolean true := by
   intro d hd
   obtain ⟨p, hp, hd⟩ := List.mem_flatMap.mp hd
@@ -585,10 +586,12 @@ theorem lamClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataChe
     · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
     rcases hargs with ⟨g, hg, h⟩ | ⟨vs, hvs, hus⟩
     · exact .inl ⟨g, List.mem_append_right _ (List.mem_append_left _ hg), h⟩
+    have hvs0 := hvs
     rw [hh.tys] at hvs
     obtain ⟨f, ws0, hf, hws0, rfl⟩ := List.forall₂_cons_right_iff.mp hvs
+    have hus0 := hus
     simp only [List.map_cons, List.cons.injEq] at hus
-    rcases hQ _ _ _ _ _ hAB hws0 hus.2 with ⟨g, hg, h⟩ | ⟨ws, hws, hus', hQw⟩
+    rcases hQ _ hp _ _ _ _ _ _ hAB hvs0 hws0 hus0 with ⟨g, hg, h⟩ | ⟨ws, hws, hus', hQw⟩
     · exact .inl ⟨g, List.mem_append_right _ (List.mem_append_right _ hg), h⟩
     replace hus := And.intro hus.1 hus'
     have hvs : List.Forall₂ (HasV D) (f :: ws) (p.2.params.map Prod.snd) := by
@@ -1062,7 +1065,7 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall R r L) (fun _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r) ++
+        (codeFailCall R r L) (fun _ _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r) ++
       (flipClauses (run.map (·.code)) (scriptTerms r) ++
         argClauses (run.map (·.code)) (scriptTerms r))
 
@@ -1148,7 +1151,7 @@ theorem codeFailClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : 
     rcases List.mem_append.mp hc with hc | hc
     · exact calledClauses_ok hty hS hw hC hps hJ c hc
     · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hvals hps hcall hrun hfail
-        (fun _ _ _ ws _ _ hws hus => .inr ⟨ws, hws, hus, .inl rfl⟩) c hc
+        (fun _ _ _ _ _ _ ws _ _ _ hws hus => .inr ⟨ws, hws, (List.cons.inj hus).2, .inl rfl⟩) c hc
 
 end
 

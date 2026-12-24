@@ -977,35 +977,36 @@ theorem fuel_all {Q : Int → Expr → Prop} :
     · exact hN m (le_trans (le_max_left _ _) hm)
     · exact hN' e' he' m (le_trans (le_max_right _ _) hm)
 
-theorem more_nil (ω : List (Id × Id)) (ps : List Param) : more ω ps [] = [] := by
-  unfold more
-  split <;> simp_all
-
-theorem more_sub (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
-    List.Sublist ((more ω ps vs).map Prod.fst) ((moreKeys ω ps).map Prod.fst) := by
+theorem more_nil (cg : Wits) (ω : List (Id × Id)) (ps : List Param) : more cg ω ps [] = [] := by
   unfold more
   split
-  · next x T v =>
+  · simp [named]
+  · rfl
+
+theorem more_sub (cg : Wits) (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
+    List.Sublist ((more cg ω ps vs).map Prod.fst) ((moreKeys cg ω ps).map Prod.fst) := by
+  unfold more
+  split
+  · next x T =>
     simp only [moreKeys]
-    cases moreKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
+    induction (lookAll x ω).tail with
+    | nil => simp
+    | cons y t ih =>
+      simp only [List.flatMap_cons, List.map_append]
+      exact (named_sub cg _ _ _).append ih
   · simp
 
-theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (ω : List (Id × Id))
-    {ps : List Param} {vs : List Value} {E : Env} (h : O.params_have_types Q E vs ps = true) :
-    ∀ p ∈ more ω ps vs, ∃ T, (p.1, T) ∈ moreKeys ω ps ∧ WitV p.2 T := by
+theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {ty0 : Prop} {ps : List Param} {vs : List Value} {E : Env}
+    (hE : cg = {} ∨ env_types E = []) (h0 : ty0 → env_types E = [])
+    (h : O.params_have_types Q E vs ps = true) :
+    ∀ p ∈ more cg ω ps vs, ∃ T, (p.1, T) ∈ moreKeys cg ω ps ∧ AWitV O Q cg.ek p.2 T ty0 := by
   intro p hp
   unfold more at hp
   split at hp
-  · next x T v =>
-    obtain ⟨v', hv', ht⟩ := one_param hO hTW h
-    cases hv'
-    cases hk : moreKind (baseTy T) with
-    | none => simp [hk] at hp
-    | some kd =>
-      simp only [hk, List.mem_map] at hp
-      obtain ⟨y, hy, rfl⟩ := hp
-      exact ⟨witTy (baseTy T), by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩,
-        moreKind_witV hO hTW hk ht⟩
+  · obtain ⟨y, hy, hp⟩ := List.mem_flatMap.mp hp
+    obtain ⟨T, hT, hw⟩ := named_ty hO hTW cg _ hE h0 h p hp
+    exact ⟨T, List.mem_flatMap.mpr ⟨y, hy, hT⟩, hw⟩
   · cases hp
 
 theorem wits_sub (O : Oracle) (P : Program) (cg : Wits) (ω : List (Id × Id)) (env : Env) (e : Expr) :
@@ -1013,7 +1014,7 @@ theorem wits_sub (O : Oracle) (P : Program) (cg : Wits) (ω : List (Id × Id)) (
   fun_induction wits Gs O P cg ω env e
   next env ps body ih =>
     simp only [witKeys, List.map_append]
-    exact (named_sub cg ω ps _).append ((more_sub ω ps _).append ih)
+    exact (named_sub cg ω ps _).append ((more_sub cg ω ps _).append ih)
   next env e ih => simpa only [witKeys] using ih
   next env _ r ih => simpa only [witKeys] using ih
   next env ps ih =>
@@ -1063,8 +1064,10 @@ theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (
       · rw [h, named_nil] at hp
         cases hp
     · rcases witness_cases O P env ps body with h | h
-      · obtain ⟨T, hT, hw⟩ := more_ty hO hTW ω h p hp
-        exact ⟨T, .inr (.inl hT), .inl hw⟩
+      · obtain ⟨T, hT, hw⟩ := more_ty hO hTW cg ω
+          (hE.imp id fun hE => by cases env; simpa [capture, env_types] using hE)
+          (fun ht => by have := h0 ht; cases env; simpa [capture, env_types] using this) h p hp
+        exact ⟨T, .inr (.inl hT), hw⟩
       · rw [h, more_nil] at hp
         cases hp
     · obtain ⟨T, hT, hw⟩ := ih (fun ht => by rw [extEnv_types]; exact h0 ht) (by rwa [extEnv_types]) p hp
@@ -1204,37 +1207,34 @@ theorem named_app {cg : Wits} {ω ωg : List (Id × Id)} {p : Id × Value} : ∀
   | _ :: _, [], h => by simp [named] at h
 
 theorem more_app {cg : Wits} {ω ωg : List (Id × Id)} {p : Id × Value} (ps : List Param) (vs : List Value)
-    (h : p ∈ more (ω ++ ωg) ps vs) :
-    p ∈ more ω ps vs ∨ p ∈ named cg ωg ps vs ∨ p ∈ more ωg ps vs := by
+    (h : p ∈ more cg (ω ++ ωg) ps vs) :
+    p ∈ more cg ω ps vs ∨ p ∈ named cg ωg ps vs ∨ p ∈ more cg ωg ps vs := by
   unfold more at h
   split at h
-  · next x T v =>
-    cases hk : moreKind (baseTy T) with
-    | none => rw [hk] at h; simp at h
-    | some k =>
-      rw [hk] at h
-      simp only [lookAll_app, List.mem_map] at h
-      obtain ⟨y, hy, rfl⟩ := h
-      have hkT := moreKind_of hk
-      cases hA : lookAll x ω with
-      | nil =>
-        rw [hA, List.nil_append] at hy
-        exact .inr (.inr (by simp only [more, hk, List.mem_map]; exact ⟨y, hy, rfl⟩))
-      | cons a A =>
-        rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
-        rcases hy with hy | hy
-        · exact .inl (by simp only [more, hk, hA, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩)
-        · cases hB : lookAll x ωg with
-          | nil => rw [hB] at hy; cases hy
-          | cons b B =>
-            rw [hB] at hy
-            rcases List.mem_cons.mp hy with rfl | hy
-            · refine .inr (.inl ?_)
-              have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
-              simp [named, witVar, hl, witKindW_eq (moreKind_adt hk), hkT]
-            · exact .inr (.inr (by
-                simp only [more, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
-  · simp at h
+  · next x T =>
+    obtain ⟨y, hy, h⟩ := List.mem_flatMap.mp h
+    rw [lookAll_app] at hy
+    cases hA : lookAll x ω with
+    | nil =>
+      rw [hA, List.nil_append] at hy
+      exact .inr (.inr (List.mem_flatMap.mpr ⟨y, hy, h⟩))
+    | cons a A =>
+      rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
+      rcases hy with hy | hy
+      · exact .inl (List.mem_flatMap.mpr ⟨y, by rw [hA]; exact hy, h⟩)
+      · cases hB : lookAll x ωg with
+        | nil => rw [hB] at hy; cases hy
+        | cons b B =>
+          rw [hB] at hy
+          rcases List.mem_cons.mp hy with rfl | hy
+          · refine .inr (.inl ?_)
+            have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
+            have hw : witVar cg ωg x T = witVar cg [(x, y)] x T := by simp [witVar, hl, List.lookup]
+            cases vs with
+            | nil => simp [named] at h
+            | cons v vs => simpa only [named, hw] using h
+          · exact .inr (.inr (List.mem_flatMap.mpr ⟨y, by rw [hB]; exact hy, h⟩))
+  · cases h
 
 theorem wits_app (O : Oracle) (P : Program) (cg : Wits) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
     ∀ p ∈ wits Gs O P cg (ω ++ ωg) env e, p ∈ wits Gs O P cg ω env e ∨ p ∈ wits Gs O P cg ωg env e := by
@@ -1284,38 +1284,32 @@ theorem witsC_app (O : Oracle) (P : Program) (cg : Wits) (ω ωg : List (Id × I
 
 /-- `more_app` of the keys. -/
 theorem moreKeys_app {cg : Wits} {ω ωg : List (Id × Id)} {k : Id × Ty} (ps : List Param)
-    (h : k ∈ moreKeys (ω ++ ωg) ps) :
-    k ∈ moreKeys ω ps ∨ k ∈ keysOf cg ωg ps ∨ k ∈ moreKeys ωg ps := by
+    (h : k ∈ moreKeys cg (ω ++ ωg) ps) :
+    k ∈ moreKeys cg ω ps ∨ k ∈ keysOf cg ωg ps ∨ k ∈ moreKeys cg ωg ps := by
   unfold moreKeys at h
   split at h
   · next x T =>
-    cases hk : moreKind (baseTy T) with
-    | none => rw [hk] at h; simp at h
-    | some kd =>
-      rw [hk] at h
-      simp only [lookAll_app, List.mem_map] at h
-      obtain ⟨y, hy, rfl⟩ := h
-      have hkT := moreKind_of hk
-      cases hA : lookAll x ω with
-      | nil =>
-        rw [hA, List.nil_append] at hy
-        exact .inr (.inr (by simp only [moreKeys, hk, List.mem_map]; exact ⟨y, hy, rfl⟩))
-      | cons a A =>
-        rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
-        rcases hy with hy | hy
-        · exact .inl (by
-            simp only [moreKeys, hk, hA, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩)
-        · cases hB : lookAll x ωg with
-          | nil => rw [hB] at hy; cases hy
-          | cons b B =>
-            rw [hB] at hy
-            rcases List.mem_cons.mp hy with rfl | hy
-            · refine .inr (.inl ?_)
-              have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
-              simp [keysOf, witVar, hl, witKindW_eq (moreKind_adt hk), hkT, witKeyTy]
-            · exact .inr (.inr (by
-                simp only [moreKeys, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
-  · simp at h
+    obtain ⟨y, hy, h⟩ := List.mem_flatMap.mp h
+    rw [lookAll_app] at hy
+    cases hA : lookAll x ω with
+    | nil =>
+      rw [hA, List.nil_append] at hy
+      exact .inr (.inr (List.mem_flatMap.mpr ⟨y, hy, h⟩))
+    | cons a A =>
+      rw [hA, List.cons_append, List.tail_cons, List.mem_append] at hy
+      rcases hy with hy | hy
+      · exact .inl (List.mem_flatMap.mpr ⟨y, by rw [hA]; exact hy, h⟩)
+      · cases hB : lookAll x ωg with
+        | nil => rw [hB] at hy; cases hy
+        | cons b B =>
+          rw [hB] at hy
+          rcases List.mem_cons.mp hy with rfl | hy
+          · refine .inr (.inl ?_)
+            have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
+            have hw : witVar cg ωg x T = witVar cg [(x, y)] x T := by simp [witVar, hl, List.lookup]
+            simpa only [keysOf, hw] using h
+          · exact .inr (.inr (List.mem_flatMap.mpr ⟨y, by rw [hB]; exact hy, h⟩))
+  · cases h
 
 theorem keysOf_app {cg : Wits} {ω ωg : List (Id × Id)} {k : Id × Ty} : ∀ (ps : List Param),
     k ∈ keysOf cg (ω ++ ωg) ps → k ∈ keysOf cg ω ps ∨ k ∈ keysOf cg ωg ps
@@ -1452,6 +1446,48 @@ theorem named_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF 
         exact ⟨T, E, by simp [keysOf, hw], hp.1⟩
     · obtain ⟨T', E', hk, ht⟩ := named_typed hO hTW cg ω (E := .Binding x u :: E) hp.2 h
       exact ⟨T', E', by simp only [keysOf, List.mem_append]; exact .inr hk, ht⟩
+
+/-- `named_of_keys` of the variables of `more`. -/
+theorem more_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {y : Id} {ps : List Param} {vs : List Value} {E : Env}
+    (hp : O.params_have_types Q E vs ps = true) (h : y ∈ (moreKeys cg ω ps).map Prod.fst) :
+    ∃ v, (y, v) ∈ more cg ω ps vs := by
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp h
+  unfold moreKeys at hk
+  split at hk
+  · obtain ⟨z, hz, hk⟩ := List.mem_flatMap.mp hk
+    obtain ⟨v, hv⟩ := named_of_keys hO hTW cg _ hp (List.mem_map.mpr ⟨k, hk, rfl⟩)
+    exact ⟨v, List.mem_flatMap.mpr ⟨z, hz, hv⟩⟩
+  · cases hk
+
+/-- `named_typed` of the variables of `more`. -/
+theorem more_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {y : Id} {v : Value} {ps : List Param} {vs : List Value} {E : List Binding}
+    (hp : O.params_have_types Q (.Env [] E) vs ps = true) (h : (y, v) ∈ more cg ω ps vs) :
+    ∃ T E', (y, witKeyTy (baseTy T)) ∈ moreKeys cg ω ps ∧ O.has_type Q (.Env [] E') v T = true := by
+  unfold more at h
+  split at h
+  · obtain ⟨z, hz, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨T, E', hk, ht⟩ := named_typed hO hTW cg _ hp h
+    exact ⟨T, E', List.mem_flatMap.mpr ⟨z, hz, hk⟩, ht⟩
+  · cases h
+
+/-- The variables of the query that witness the parameters `ps` are of the values of these. -/
+theorem witness_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : Wits)
+    (ω : List (Id × Id)) {y : Id} {ps : List Param} {vs : List Value} {E : List Binding}
+    (hp : O.params_have_types Q (.Env [] E) vs ps = true)
+    (h : y ∈ (keysOf cg ω ps ++ moreKeys cg ω ps).map Prod.fst) :
+    ∃ v, (y, v) ∈ named cg ω ps vs ++ more cg ω ps vs ∧
+      ∃ T E', (y, witKeyTy (baseTy T)) ∈ keysOf cg ω ps ++ moreKeys cg ω ps ∧
+        O.has_type Q (.Env [] E') v T = true := by
+  rw [List.map_append, List.mem_append] at h
+  rcases h with h | h
+  · obtain ⟨v, hv⟩ := named_of_keys hO hTW cg ω hp h
+    obtain ⟨T, E', hk, ht⟩ := named_typed hO hTW cg ω hp hv
+    exact ⟨v, List.mem_append_left _ hv, T, E', List.mem_append_left _ hk, ht⟩
+  · obtain ⟨v, hv⟩ := more_of_keys hO hTW cg ω hp h
+    obtain ⟨T, E', hk, ht⟩ := more_typed hO hTW cg ω hp hv
+    exact ⟨v, List.mem_append_right _ hv, T, E', List.mem_append_right _ hk, ht⟩
 
 theorem lookup_nodup {β : Type} {l : List (Id × β)} {p : Id × β}
     (hn : (l.map Prod.fst).Nodup) (h : p ∈ l) : l.lookup p.1 = some p.2 := by

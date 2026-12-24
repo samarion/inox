@@ -1000,24 +1000,25 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
         (linkCT O (linkCd O R.program) R L) M w)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hsat : Satisfies M r.base)
+    (hsat : Satisfies M r.base) {Kp : SmtModel → Prop}
+    (hKp : ∀ s T, (∀ s' ∈ sigsR r, ¬(nm s'.name = s ∧ (s'.toDef (dataOf r)).ty = T)) → Keeps Kp s T) (hKM : Kp M)
     (hQ : Silent (silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M) :
     ∃ M', Agrees G O P (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M' ∧
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M' ∧ Kp M' ∧
       WitsOk O R r L (takeWits R r L (witNames r) ws) M' ∧ Satisfies M' r.base ∧
       Silent (silents (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M' := by
   obtain ⟨h1, h2⟩ := takeWits_spec (R := R) (r := r) (L := L) (names := witNames r)
     (ws := ws)
-  obtain ⟨M', ⟨h3, h4, h7⟩, h5, h6⟩ := choose_witnesses hO hTW hD hT.low
+  obtain ⟨M', ⟨h3, h4, h7, h8⟩, h5, h6⟩ := choose_witnesses hO hTW hD hT.low
     (Good := fun M => Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M ∧
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) ∧
       Silent (silents (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M ∧ Kp M)
     (fun w hw => (h1 w hw).2.1) h2
-    (fun w hw p hp M v ⟨hA, hb, hq⟩ => by
+    (fun w hw p hp M v ⟨hA, hb, hq, hkm⟩ => by
       obtain ⟨-, hok, ha⟩ := h1 w hw
       simp only [witApart, Bool.and_eq_true] at ha
       have hp' := List.all_eq_true.mp ha.1 p hp
@@ -1029,7 +1030,7 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
         exact (hok.1.2 p hp).1
       have hno : ¬ (witNames r).contains p.1 = true := by rw [hp'.1.1]; decide
       rw [mem_witNames, not_or] at hno
-      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, fun q hq' => ?_⟩
+      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, fun q hq' => ?_, hKp _ _ hp'.1.2 M v hkm⟩
       swap
       · rw [eval_uconst_setConst M v fun ⟨h1, _⟩ => hno.2 ⟨q, hq', h1⟩]
         exact hq q hq'
@@ -1040,8 +1041,8 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
           have := namesCover_base r.base a haB _ _ hm
           exact absurd this hno.1)]
       exact hb a haB)
-    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ⟩
-  exact ⟨M', h3, h6, ⟨h5, h4⟩, h7⟩
+    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ, hKM⟩
+  exact ⟨M', h3, h8, h6, ⟨h5, h4⟩, h7⟩
 
 theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamRefsD { R with interps := is } r L = lamRefsD R r L := by

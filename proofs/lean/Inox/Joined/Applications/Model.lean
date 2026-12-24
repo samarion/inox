@@ -514,6 +514,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (CodeTy O R L0) (L0.sig R) (linkCT O cd R L0) := by
     have h := appsTruth_link (cd := cd) hO hTW hCC hdm hψ hψr hgtc hwac hC.ctorInj (dataFo_link L R)
     rcases hLL with rfl | rfl <;> exact h
+  have hAnsT : AnswersTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0
+      (codesT O R.program cd) (linkCT O cd R L0) := by
+    have h := answersTruth_link (cd := cd) hO hTW hψ hψr hgtc hwac
+    rcases hLL with rfl | rfl <;> exact h
   have hGfsT : GfsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 := by
     have h := gfsTruth_link (cd := cd) (C := codesT O R.program cd) (D := dataOf r) hO (r := r)
       (L := L) hgfnd
@@ -1377,11 +1381,11 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨hp, -⟩ := witness_spec hO (forall_false hO hF)
       simp only [List.any_eq_true, beq_iff_eq] at hqy
       obtain ⟨⟨y', T⟩, hm, rfl⟩ := hqy
-      obtain ⟨v, hv⟩ := named_of_keys hO hTW (L.wits R) L.ω hp (List.mem_map.mpr ⟨_, hm, rfl⟩)
+      obtain ⟨v, hv, -⟩ := witness_of_keys hO hTW (L.wits R) L.ω hp (List.mem_map.mpr ⟨_, hm, rfl⟩)
       refine ⟨v, List.mem_flatMap.mpr ⟨.Forall ps body, ?_, ?_⟩⟩
       · exact mem_exs hq (conjNegs_topEx he)
-      · simp only [witsC, wits, List.mem_append]
-        exact .inl hv
+      · simp only [witsC, wits, ← List.append_assoc]
+        exact List.mem_append_left _ hv
     have hAWsub : List.Sublist (AW.map Prod.fst) ((L.wkeys R).map Prod.fst) :=
       flatMap_sub fun e _ => witsC_sub O (L.wits R) L.ω _ e
     have hnd' := of_decide_eq_true hnd
@@ -2684,21 +2688,21 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨⟨y', Tk⟩, hm, hy'⟩ := hqy
       simp only at hy'
       subst hy'
-      obtain ⟨v, hv⟩ := named_of_keys hO hTW (L.wits R) L.ω hp1 (List.mem_map.mpr ⟨_, hm, rfl⟩)
-      obtain ⟨T0, E0, hk, -⟩ := named_typed hO hTW (L.wits R) L.ω hp1 hv
+      obtain ⟨v, hv, T0, E0, hk, -⟩ :=
+        witness_of_keys hO hTW (L.wits R) L.ω hp1 (List.mem_map.mpr ⟨_, hm, rfl⟩)
       have hex1 : Expr.Forall ps body ∈ Link.exs R :=
         mem_exs hq1 (conjNegs_topEx he1)
       have hpw : (y', v) ∈ witsC noGraph O R.program (L.wits R) L.ω (Env.Env [] bs) (.Forall ps body) := by
-        simp only [witsC, wits, List.mem_append]
-        exact .inl hv
+        simp only [witsC, wits, ← List.append_assoc]
+        exact List.mem_append_left _ hv
       have hTe : ∀ U, (y', U) ∈ L.wkeys R → U = T := fun U hU => by
         have h1 := lookup_nodup hnd' hU
         rw [lookup_nodup hnd' hyw] at h1
         exact (Option.some.inj h1).symm
       have hTb : T = witKeyTy (baseTy T0) := by
         refine (hTe _ (List.mem_flatMap.mpr ⟨.Forall ps body, hex1, ?_⟩)).symm
-        simp only [witKeysC, witKeys, List.mem_append]
-        exact .inl hk
+        simp only [witKeysC, witKeys, ← List.append_assoc]
+        exact List.mem_append_left _ hk
       obtain ⟨U, hU, hw⟩ := witsC_ty hO hTW (L.wits R) L.ω _ _ rfl
         (fun _ _ _ h1 h2 _ _ _ => wits_ek_poly (.inl rfl) hex1 h1 h2) _ hpw
       obtain rfl := hTe U (List.mem_flatMap.mpr ⟨.Forall ps body, hex1, hU⟩)
@@ -3791,7 +3795,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         by
           have h := appArgs_link (R := R) hO.toSoundRest hψ hψr hgtc hwac
           rcases hLL with rfl | rfl <;> exact h,
-        by rcases hLL with rfl | rfl <;> exact hFreeE⟩, fun bs hb => by
+        by rcases hLL with rfl | rfl <;> exact hFreeE, hq0, hAnsT⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by
         rcases hLL with rfl | rfl <;> exact fun _ => rfl

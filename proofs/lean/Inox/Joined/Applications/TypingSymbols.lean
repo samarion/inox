@@ -317,6 +317,9 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k u w (linkCT O (linkCd O R.program) R L)
   /-- the input has no quotients -/
   noQuots : L.quots = none
+  /-- the applications of function values that the query has as calls have values only at codes of
+  function values and at arguments of the kinds of their parameters -/
+  answers : AnswersTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/

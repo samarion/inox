@@ -19,6 +19,7 @@ public import Inox.Lowered.KindLike
 public import Inox.ExprEqRefl
 public import Inox.Lowered.Quots
 public import Inox.Joined.CodedLams
+public import Inox.Joined.SplitConjuncts
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -92,20 +93,6 @@ def Names.at (N : Names) (Θ : List (Id × Ty)) : Names :=
     finsts := N.finsts.map fun (f, tps, g) => (f, tysAt Θ tps, g)
     uinsts := N.uinsts.map fun (f, tps, c, g) => (f, tysAt Θ tps, c, g)
     cinsts := N.cinsts.map fun (c, tps, c') => (c, tysAt Θ tps, c') }
-
-/-- Whether the evaluation of `e` may get stuck, as far as its operations tell. It only chooses which
-premises `conjs` keeps. -/
-def mayFailE : Nat → Expr → Bool
-  | 0, _ => true
-  | n + 1, e => match e with
-    | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _ | .StringLiteral _
-    | .UnitLiteral | .Lambda _ _ | .Forall _ _ => false
-    | .Division _ _ | .Remainder _ _ | .Modulo _ _ | .Assume _ _ => true
-    | .IsConstructor a _ => mayFailE n a
-    | .ADT _ _ es => es.any (mayFailE n)
-    | e => match Inox.Lowered.kids e with
-      | some (_, es) => es.any (mayFailE n)
-      | none => true
 
 /-- The conjuncts `bs` with those of `pre ++ bs` before them. -/
 def withBefore : List Expr → List Expr → List (List Expr × Expr)
@@ -318,6 +305,9 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Forall _ b, .Implies τ b' =>
       let N := pairsI I n b (if impDepth 1000 b ≤ impDepth 1000 b' then b' else skipVars b (.Implies τ b'))
       if N.isEmpty && N.lams.isEmpty then pairsI I n b b' else N
+    -- a conjunction that the generator splits, with variables of its own for each conjunct
+    | .Forall _ (.And es), .And es' =>
+      all (guardFails [] es) ((es.zip es').map fun (a, a') => skipVars a a')
     | .Forall _ b, e' => pairsI I n b (skipVars b e')
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
@@ -1303,7 +1293,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let sortAs (T T' : Ty) : Bool := match T, T' with
     | .ADTType _ _, .ADTType s' [] => μp.any fun p => p.2 == s' && sameInst p.1 T
     | .FunctionType _ _, .IntegerType => true
-    | T, T' => tyEq 100 (erase T) T'
+    | T, T' => tyEq 100 (erase T) T' || tyEq 100 (lowTy τs μ2 T) T'
   let applies (Ts : List Ty) (U : Ty) (g : Id) : Bool := free.any fun s =>
     s.name == g && match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts.length == Ts'.length &&

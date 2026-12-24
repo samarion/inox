@@ -2763,11 +2763,26 @@ def unreachedSyms (fresh : List Step) (facts : List Term) : List Term := Id.run 
     todo := next
   return seen
 
+/-- The Boolean symbols `c` of the guarded definitions `(=> g (= c rhs))` of `fresh` that a fact
+`(=> b (=> (not g) (not c)))` of `facts` says are false where the guard is: the value of a
+conjunction whose first operand is false, such as that of `(and g rhs)` as the solver unfolds it. -/
+def falseElses (fresh : List Step) (facts : List Term) : List Term :=
+  let elses := facts.filterMap fun t => match t with
+    | .Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) g)) (.Apply (.UOp .not) c@(.UConst _ _))
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .imp) (.Apply (.UOp .not) g))
+        (.Apply (.UOp .not) c@(.UConst _ _))) => some (c, g)
+    | _ => none
+  if elses.isEmpty then [] else fresh.filterMap fun st => match st with
+    | .defineGuarded c g _ =>
+      if elses.contains (c, g) && decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool) then some c
+      else none
+    | _ => none
+
 /-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of
-`unreachedSyms` is the definition `(= c (and g rhs))`, which makes `c` false where the guard is,
-and the clauses of these guarded definitions, which are then facts. -/
-def strictDefs (fresh : List Step) (facts : List Term) : List Step × List Term :=
-  let syms := unreachedSyms fresh facts
+`unreachedSyms` or of `elses` is the definition `(= c (and g rhs))`, which makes `c` false where
+the guard is, and the clauses of these guarded definitions, which are then facts. -/
+def strictDefs (fresh : List Step) (facts elses : List Term) : List Step × List Term :=
+  let syms := unreachedSyms fresh facts ++ elses
   (fresh.map fun st => match st with
     | .defineGuarded c g rhs => if syms.contains c then .define c (Extend.mkAnd g rhs) else st
     | st => st,
@@ -2896,10 +2911,11 @@ def termStepsOfW (checked : Checked) (terms : List Term)
   match ruleSteps counts ruleTerms made (truthLits.filterMap constNumber) own with
   | .error e => .error e
   | .ok (fresh0, facts, derived, cyclic) =>
-    -- the failures that the facts say are false are false where their guards are
+    -- the failures that the facts say are false are false where their guards are, and so are the
+    -- symbols that the facts say are
     let unreachable := ((facts.zip (factKinds checked counts ruleTerms fresh0)).filter
       (·.2.1 == "Unreachable")).map (·.1)
-    let (fresh, strict) := strictDefs fresh0 unreachable
+    let (fresh, strict) := strictDefs fresh0 unreachable (falseElses fresh0 facts)
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
     -- of a quantifier of one variable, and none for one of several; the source expressions have

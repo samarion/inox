@@ -55,7 +55,12 @@ witnesses and representatives of lambdas. The intended model
 - a target of `semTargets` holds exactly where each call of an instance that it starts gives a
   value, and any other target holds where one of its blockers does (`StartMeans`);
 - every other symbol is what its step makes it (`Step.Only`): a defined symbol is its definition,
-  and a `Hypothesis` literal is false.
+  and a `Hypothesis` literal is false. A Boolean symbol that is defined under a guard is true where the
+  guard is false, unless a fact says that it is false there, as for the value of a conjunction whose
+  first operand is false (`falseElses`, `strictDefs`);
+- a call without a value has a value of the type of its result, where there is one
+  (`withDefaults`, [`Inox/Defaults.lean`](../Inox/Defaults.lean)): the solver says of the results
+  of calls that they are of their types whether or not the calls have values.
 
 `Intended` is the set of these models. Every model of the base clauses where the calls and the
 variables agree with a solution extends to one of them.
@@ -86,7 +91,9 @@ The kinds of the facts that the certificates have, and what covers them, are lis
 - `intendedX`: what is known of the calls of uninterpreted functions and of the types of terms
   (`typedAppsX`, `typsXD`), the equations of calls that have values (`callEqs`), the failures of
   the applications of codes (`codeFailClauses`), selections from constructors and constant maps
-  (`selClauses`, `constSelects`) and the witnesses (`witClausesV`).
+  (`selClauses`, `constSelects`), the witnesses (`witClausesV`), and the types of the results of the
+  applications of function values that have none (`dfltClauses`,
+  [`Inox/Certify/FailDefaults.lean`](../Inox/Certify/FailDefaults.lean)).
 - `silentX`: the Boolean functions that the solver declares but that neither the query nor the
   program has, such as the ones that say where an application fails, are read as false
   ([`Inox/Rules/Silent.lean`](../Inox/Rules/Silent.lean)).

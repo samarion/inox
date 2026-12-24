@@ -378,7 +378,7 @@ of a kind whose lowerings are of the kind `k`. -/
 def knownAlts (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A : Ty) :
     List (List SmtTerm) :=
   (c.known.filterMap fun (G, r) =>
-    if r.z = z ∧ (r.tenv.isEmpty && tyBeq r.A A && kindLe r.k k && sameClosed tenv T r.T) = true then
+    if r.z = z ∧ (tyBeq r.A A && kindLe r.k k && sameIn tenv r.tenv T r.T) = true then
       some G else none).take 2
 
 /-- The condition that a typing symbol of the sets of `U` does not hold of the set `z` of values of the
@@ -1420,12 +1420,11 @@ theorem knownAlts_ok {P : Program} (hknown : GHold c.data O P c.names C CT M c.k
   next hc =>
   cases h
   obtain ⟨hz, hc⟩ := hc
-  simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-  obtain ⟨⟨⟨hte, hA⟩, hk⟩, hT⟩ := hc
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨hA, hk⟩, hT⟩ := hc
   refine (hknown _ _ hr).imp_right fun ⟨E, _, v, w, he, hw, ⟨ht, hv⟩, hv'⟩ => ?_
-  rw [hte] at ht
   exact ⟨v, w, hz ▸ he, fun _ => ⟨tyBeq_eq _ _ hA ▸ hw, vk_sub hk hv'⟩,
-    (has_type_sameClosed hTW hT bs E v).trans ht, vk_sub hk hv⟩
+    (has_type_sameIn hTW hT bs E v).trans ht, vk_sub hk hv⟩
 
 /-- The set `z` of values of the type `A` is one of elements of the type `U`, unless one of the conditions holds. -/
 def SetOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
