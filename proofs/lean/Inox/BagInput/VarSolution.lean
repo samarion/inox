@@ -183,11 +183,11 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
             admissible O1 Re.program (O1.lambdas Re.program) (encTy C.names (.FunctionType As (erase u))) f' = true →
               O1.has_type R0.program (.Env [] []) f (.FunctionType As (erase u)) = true ∨
                 admitted O1 Re.program (encTy C.names (.FunctionType As (erase u))) f' = true) →
-      (∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true → admitted O1 R0.program T f = true) →
+      IsFn T →
       (tidyFree u = true → tidyFree T = true) →
       FnEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C)
         (sigOf C) Γ T As As' qS qP u ks k := by
-    intro Γ T t t' As As' u ks k qS qP hf ee eA eA' tS tP hty hadT htd
+    intro Γ T t t' As As' u ks k qS qP hf ee eA eA' tS tP hty hfn htd
     simp only [fnEncCheck, argsCheck, Bool.and_eq_true, List.any_eq_true] at hf
     obtain ⟨⟨⟨⟨⟨⟨⟨g, gk⟩, hg, hg1, hg2⟩, h1⟩, h3⟩, h4⟩, h5⟩, htf⟩ := hf
     cases tyEq_eq hg1
@@ -221,14 +221,14 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
     refine { args with
       shape := ee, args0 := hal.2.1, sameA := hal.2.2, res0 := p1, sameR := p2
       adm := fun vars f f' hf1 hr hc => ?_, fwd := fun f hf => ?_ }
-    · have ha1 := hadT vars f hf1
+    · have ha1 := typed_admitted_fn hO1 hT1 hfn hf1
       rw [admitted_erase (u := erase T) (erase_erase _).symm] at ha1
       rw [ee] at hc ha1 ⊢
       by_cases has : (sigOf C).asms = true
       · obtain ⟨ps, b, e, rfl⟩ := relE_closure hO1 hr
         exact (hty has (hAA.elim (·.1) fun h => absurd (has.symm.trans h.1) (by simp)) vars f _ hf1
-          ⟨ps, b, e, rfl⟩ hc).elim (fun h => ad.adm f _ ha1 (fun _ => h) hr hc) id
-      · exact ad.adm f f' ha1 (fun h => absurd h has) hr hc
+          ⟨ps, b, e, rfl⟩ hc).elim (fun h => ad.adm f _ ha1 ⟨fun _ => h, vars, T, hfn, ee, hf1⟩ hr hc) id
+      · exact ad.adm f f' ha1 ⟨fun h => absurd h has, vars, T, hfn, ee, hf1⟩ hr hc
     · rw [ee] at hf ⊢
       simp only [Bool.or_eq_true] at htf
       rcases htf with htf | hd
@@ -246,13 +246,13 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
         rw [he]
         rw [has_type_vars hO1 hT1 (by simp only [erase, he, erase_erase]) _ vars []] at this
         exact .inl this)
-      (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf) fun h => by simpa only [tidyFree] using h)
+      trivial fun h => by simpa only [tidyFree] using h)
     (fun Γ ps ps' u ks k hp => by
       simp only [piEncCheck, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at hp
       obtain ⟨⟨h1, h2⟩, h3⟩ := hp
       refine ⟨h1, hfnE Γ _ _ (argTuple ps') _ _ u ks k _ _ h2 (by simp only [erase]) (erase_argTuple ps)
         (erase_argTuple ps') (teleQ_argTuple hO1 hT1 ps) (teleQ_argTuple hO1 hT1 ps')
-        (fun has he vars f f' hf hcl hc => ?_) (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf)
+        (fun has he vars f f' hf hcl hc => ?_) trivial
         fun h => by simpa only [tidyFree] using h⟩
       rcases h3 with (h3 | h3) | h3
       · exact absurd ((show C.sig.asms = true from has).symm.trans h3) (by simp)

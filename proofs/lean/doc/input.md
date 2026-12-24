@@ -541,7 +541,7 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
 **Limits.** Next to bags, these inputs are refused:
 
 - variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
-- maps and sets of functions whose types mention bags, and bags of functions;
+- bags of functions;
 - types of functions with refinements that mention type parameters, in the functions of the input that have some;
 - sorts with an equality of their own that have type parameters or function fields;
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order

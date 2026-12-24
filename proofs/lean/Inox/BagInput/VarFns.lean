@@ -643,8 +643,6 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
     (E := fun _ => veq O R0.program) (T0 := elemsAt C) (S := sigOf C)
   have had1 : ∀ t v, admitted (varOracle O C R0 Re Ls) R0.program t v = admitted O R0.program t v :=
     encOracle_admitted_Ps hO hTW hR hne
-  have hty1 : ∀ env v t, (varOracle O C R0 Re Ls).has_type R0.program env v t = O.has_type R0.program env v t :=
-    encOracle_has_type
   have ha := admissible_oracle hO.toSoundRest hO1.toSoundRest
   have hl : (varOracle O C R0 Re Ls).lambdas Re.program = Ls := encOracle_lambdas
   simp only [typesBelow, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hTe
@@ -657,10 +655,9 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
   refine ⟨fun f f' ha1 hf1 hr hc => ?_, fun f hf1 => ?_⟩
   · rw [hO1.resolve] at er ee ha1 hf1 hc ⊢
     rw [← er] at hg
-    rw [hty1] at hf1
     rw [had1] at ha1
     rw [← hrel, ← hveq] at hr
-    exact varOracle_adm hO hTW hR hTWF hok hne hg ee ha1 hf1 hr hc
+    exact varOracle_adm hO hTW hR hTWF hok hne hg ee ha1 (encOracle_fits.1 hf1) hr hc
   · rw [er] at hf1 ee ⊢
     rw [had1] at hf1
     obtain ⟨w, f', q, h1, h2, -⟩ := hf _ _ hg ee f (.inr hf1)

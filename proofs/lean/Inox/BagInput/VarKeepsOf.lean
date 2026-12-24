@@ -59,7 +59,7 @@ theorem varOracle_typingWF_in (hTW : O.TypingWF R0.program) :
   admits t v := by
     show encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
       (elemsAt C) (sigOf C) (exactFns C) R0.program t v = true
-    rw [encAdmits, ite_eq_right (fun h => hne h.1)]
+    rw [encAdmits, ite_eq_right (fun h => hne h.1), ite_eq_right (fun h => hne h.1)]
     exact hTW.admits t v
 
 /-- **Evaluation keeps closures admissible in the input** for the oracle of the encoded input,
