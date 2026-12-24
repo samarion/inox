@@ -637,7 +637,7 @@ theorem assumption_of (hT : O.TypingWF P0) (ha : ∀ t v, O.admits prog t v = fa
   · intro t ht
     simp only [vars, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl <;>
-      simp [resolveT, resolveA, erase, erase_all, okT, cmpT, cmpA, E, infKey]
+      simp [resolveT, resolveA, erase, erase_all, okT, cmpT, cmpA, E, keyT, infKey]
 
 end
 

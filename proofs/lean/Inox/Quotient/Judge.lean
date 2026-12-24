@@ -227,7 +227,7 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   | bagDiff {Γ a b S} : J tys Γ a (.sh (.bag S)) → J tys Γ b (.sh (.bag S)) →
       J tys Γ (.BagDifference a b) (.sh (.bag S))
   | mapLit {Γ es d t u K V} : (∀ k v, ExprPair.ExprPair k v ∈ es → J tys Γ k (.sh K)) →
-      (∀ k v, ExprPair.ExprPair k v ∈ es → J tys Γ v V) → J tys Γ d V → infKey t = true →
+      (∀ k v, ExprPair.ExprPair k v ∈ es → J tys Γ v V) → J tys Γ d V → (tag O tys [t]).all (keyOkS K) = true →
       J tys Γ (.FiniteMap es d t u) (.map K V)
   | mapGet {Γ a b K V} : J tys Γ a (.map K V) → J tys Γ b (.sh K) → J tys Γ (.MapApply a b) V
   | mapPut {Γ a b c K V} : J tys Γ a (.map K V) → J tys Γ b (.sh K) → J tys Γ c V →
@@ -278,9 +278,10 @@ inductive R : ST → Value → Value → Prop where
       (∀ k v, MapEntry.MapEntry k v ∈ xs → Good O P D.F Rep K k) →
       (∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep K k) →
       (∀ k v, MapEntry.MapEntry k v ∈ xs → R V v (l v)) →
-      (∀ k v, MapEntry.MapEntry k v ∈ ys → R V (r v) v) → R V d d' →
+      (∀ k v, MapEntry.MapEntry k v ∈ ys → R V (r v) v) →
+      (¬ Cov (eqB O P) (keyN K) xs ys → R V d d') → R V d (l d) → R V (r d') d' →
       (∀ k, HasS O P D.F Rep K k → R V (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys)) →
-      infKey t = true → infKey t' = true → R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
+      KeysOk K t → KeysOk K t' → R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
   | clo {ps b tys tys' vs vs' Ts U} (Γ : List (Id × ST)) (τ : Nat → ST) :
       Ts.length = ps.length → J D O P tys ((param_ids ps).zip Ts ++ Γ) b U → Te tys tys' →
       vs.map Canon.key = vs'.map Canon.key →

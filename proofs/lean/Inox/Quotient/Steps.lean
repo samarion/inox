@@ -789,13 +789,30 @@ theorem val_bagUnion {a b : Expr} {S : Shape} (ha : Vl a (.sh (.bag S)))
     rw [fevalA, e1]; dsimp only; rw [e2]; dsimp only [bag_entries]; rw [e3]; rfl,
     r_bag (t' := t') hO hL (r.add hO hL r2)⟩
 
+omit hO hL in
+/-- The tag of one type is its resolution, erased. -/
+theorem tag_single (hR : O.SoundRest) {tys : List TypeBinding} {t : Ty} :
+    tag O tys [t] = [erase (O.resolve tys t)] := by
+  unfold tag
+  rw [Intended.soundRest_resolve_all_eq hR, Intended.soundRest_resolve_eq hR, Intended.resolveA,
+    Intended.resolveA]
+  rfl
+
+omit hL in
+/-- The key type of a map literal is of `keyOkS` once resolved, where its tag is. -/
+theorem keysOk_of_tag {tys : List TypeBinding} {t : Ty} {K : Shape}
+    (h : (tag O tys [t]).all (keyOkS K) = true) : KeysOk K (O.resolve tys t) := by
+  rw [tag_single hO.toSoundRest] at h
+  simp only [List.all_cons, List.all_nil, Bool.and_true] at h
+  exact (keyOkS_congr (erase_erase _)).symm.trans h
+
 theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : ST}
     (hk : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl k (.sh K))
-    (hv : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) (hd : Vl d V) (ht : infKey t = true) :
+    (hv : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) (hd : Vl d V)
+    (ht : (tag O (env_types env) [t]).all (keyOkS K) = true)
+    (ht' : (tag O (env_types env') [t]).all (keyOkS K) = true) :
     Vl (.FiniteMap es d t u) (.map K V) := by
   have hC := cmp_shape (F := D.F) hO hL K
-  have hr : ∀ tenv, infKey (O.resolve tenv t) = true := fun tenv => by
-    rw [Intended.soundRest_resolve_eq hO.toSoundRest]; exact infKey_resolveT ht
   have key : ∀ {d d' : Value}, Rl V d d' → ∀ {es : List ExprPair},
       (∀ k v, ExprPair.ExprPair k v ∈ es → Vl k (.sh K)) →
       (∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) → ∀ {acc acc' zs : List MapEntry},
@@ -841,7 +858,7 @@ theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : S
   next x hx =>
   obtain ⟨x', e1, r1⟩ := hd x hx
   obtain ⟨zs', e, r⟩ := key r1 hk hv (.nil r1) hz
-  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (hr _) (hr _)).2 r⟩
+  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (keysOk_of_tag hO ht) (keysOk_of_tag hO ht')).2 r⟩
 
 theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb : Vl b (.sh K)) :
     Vl (.MapApply a b) V := by
@@ -917,9 +934,9 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
   have h3 := ev_map_without hO.toSoundRest hC r0.has.1 r2.keys_left
   have h4 := ev_map_without hO.toSoundRest hC r0.has.2 r2.keys_right
   cases h3.det (fun m hm => le_map_without hO (ve_le hO hm)) hz
-  have h5 := ev_map_take hO.toSoundRest hC r.keys_left ⟨_, r.dflt⟩ (acc := withoutB (eqB O P) ks xs2)
+  have h5 := ev_map_take hO.toSoundRest hC r.keys_left r.dl (acc := withoutB (eqB O P) ks xs2)
     (fun x v m => r2.keys_left x v (withoutB_sub _ m)) r0.has.1
-  have h6 := ev_map_take hO.toSoundRest hC r.keys_right ⟨_, r.dflt⟩
+  have h6 := ev_map_take hO.toSoundRest hC r.keys_right r.dr
     (acc := withoutB (eqB O P) ks' ys2) (fun x v m => r2.keys_right x v (withoutB_sub _ m)) r0.has.2
   cases h5.det (fun m hm => le_map_take hO (ve_le hO hm)) hz2
   obtain ⟨N, hN⟩ := h0.and h1

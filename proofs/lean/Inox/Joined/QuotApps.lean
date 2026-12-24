@@ -168,7 +168,8 @@ theorem cmpT_kindTy (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s)
   | mmap A B k w =>
     simp only [repKind, Bool.and_eq_true] at hk
     simp only [Inox.Lowered.kindTy, cmpT, Bool.and_eq_true]
-    exact ⟨⟨cmpT_kindTy hcmp k hk.1.1, cmpT_kindTy hcmp w hk.1.2⟩, infKey_kindTy hk.2.2⟩
+    exact ⟨⟨cmpT_kindTy hcmp k hk.1.1, cmpT_kindTy hcmp w hk.1.2⟩,
+      Quotient.keyT_of_infKey (infKey_kindTy hk.2.2)⟩
   | data s => exact hcmp _ hk
   | tuple ks => exact cmpA_kindTys hcmp ks hk
   | _ => simp [Inox.Lowered.kindTy, cmpT]

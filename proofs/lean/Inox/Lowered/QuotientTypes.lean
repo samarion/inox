@@ -52,6 +52,13 @@ theorem infKey_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} (h : keyKin
     infKey (kindTy σ D k) = true := by
   cases k <;> simp_all [keyKindInf, kindTy, infKey, erase]
 
+/-- Keys of a type of `infKey` are of the shape of the type of a kind of `keyKindInf`, for the
+comparison of maps. -/
+theorem keysOk_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (hk : keyKindInf k = true)
+    (h : infKey t = true) : Quotient.KeysOk (shapeT (kindTy σ D k)) t := by
+  cases k <;> simp [keyKindInf] at hk <;>
+    simp [Quotient.KeysOk, Quotient.keyOkS, kindTy, shapeT, Quotient.finShape, h]
+
 theorem kindTys_map {σ : Id → Id} {D : Id → List Ty} : ∀ ks : List LK,
     kindTys σ D ks = ks.map (kindTy σ D)
   | [] => rfl
@@ -404,7 +411,7 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
     intro hk
     simp only [repKind, Bool.and_eq_true] at hk
     exact .map (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2) (ihd hk.1.2)
-      (infKey_storedAt hA hk.2.1)
+      (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1))
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk
