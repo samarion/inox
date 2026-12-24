@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.InterpAnswers
 public import Inox.Joined.TypedEval
+public import Inox.Joined.SameUptoWith
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -41,7 +42,7 @@ fields of the constructors of the sorts are at types of the class. -/
 structure InterpsHyps (O : Oracle) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     (is is' : List Interpretation) (eq : FunctionEquality) (ft : FunctionTypes) (A : Ask) :
     Prop where
-  sound : O.SoundRest
+  sound : O.Sound
   admitted : ∀ t v, admitted O (.Program fs cs ss is eq ft) t v = admitted O (.Program fs cs ss is' eq ft) t v
   types_false : ∀ tenv vars vs Ts, tcvTys ss (tcvSorts cs ss) (erase_all (Intended.resolveA tenv Ts)) = true →
     ¬TCVLA A (.Program fs cs ss is eq ft) (erase_all (Intended.resolveA tenv Ts)) vs →
@@ -160,12 +161,14 @@ theorem readsAlike_has_type : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty),
         hag.asks (r := .holds (.Program fs cs ss is eq ft) (env_bind env x v) p) ⟨rfl, hp v hv⟩]
       rfl
     | FunctionType ts t =>
-      obtain ⟨hF, hc⟩ : FnC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A env ts t ∧
+      obtain ⟨hF, hc, hcs⟩ : FnC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A env ts t ∧
           CongTy (.Program fs cs ss is eq ft) (erase_all (Intended.resolveA (env_types env) ts))
-            (erase (Intended.resolveT (env_types env) t)) := by
+            (erase (Intended.resolveT (env_types env) t)) ∧
+          TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env [] [])
+            (erase_all (Intended.resolveA (env_types env) ts)) := by
         cases ht with
         | prim h => simp [primTy] at h
-        | fn hF hc => exact ⟨hF, hc⟩
+        | fn hF hc hcs => exact ⟨hF, hc, hcs⟩
       obtain ⟨hts, hE⟩ : TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A env ts ∧
           tcvTys ss (tcvSorts cs ss) (erase_all (Intended.resolveA (env_types env) ts)) = true := by
         cases hF with | mk hts _ hE _ _ => exact ⟨hts, hE⟩
@@ -181,9 +184,10 @@ theorem readsAlike_has_type : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty),
         by_cases hD : erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
             erase_all (O.resolve_all (env_types env) ts)
         · have hD' := hD
-          rw [Intended.soundRest_resolve_all_eq hH.sound] at hD'
+          rw [Intended.soundRest_resolve_all_eq hH.sound.toSoundRest] at hD'
           rw [hag.asks (r := .congruent (.Program fs cs ss is eq ft) (.ClosureV ps b cenv))
-            ⟨rfl, ps, b, cenv, _, rfl, by rw [hD']; exact hc, by rw [hD']; exact hv'⟩]
+            ⟨rfl, ps, b, cenv, _, rfl, by rw [hD']; exact hc, by rw [hD']; exact hcs, by rw [hD']; exact hE,
+              by rw [hD']; exact hv'⟩]
           rfl
         · simp only [hD, decide_false, Bool.false_and]
       · cases v <;> simp only [Oracle.rhsWith]; exact absurd ⟨_, _, _, rfl⟩ hcl
@@ -364,7 +368,7 @@ theorem readsAlike_function_has_type {env : Env} {f : Value} {ts : List Ty} {t :
   simp only [env_types, env_vars] at hts ht hE hts0 ht0 hf
   rw [erase_resolve_fn] at hf
   simp only [Oracle.rhsWith, env_types, env_vars]
-  rw [Intended.soundRest_resolve_all_eq hH.sound, Intended.soundRest_resolve_eq hH.sound]
+  rw [Intended.soundRest_resolve_all_eq hH.sound.toSoundRest, Intended.soundRest_resolve_eq hH.sound.toSoundRest]
   refine decide_eq_decide.mpr (forall_congr' fun vs => ?_)
   -- the answers that the definition reads at a result `r` of the arguments `vs`
   have hK : ∀ r, TCVLA A (.Program fs cs ss is eq ft) (erase_all (Intended.resolveA tys ts)) vs →
@@ -609,6 +613,191 @@ theorem readsAlike_prop {env : Env} {t : Expr}
           rw [fails_ask hag (hb vs bs hvs hbs)]
       · obtain ⟨h1, h2⟩ := hpf vs hvs
         simp only [h1, h2, Bool.false_and]
+
+/-! ## Congruence -/
+
+theorem bool_shape {a b a' b' : Bool} {p p' q q' r r' : Prop} {_ : Decidable p} {_ : Decidable p'}
+    {_ : Decidable q} {_ : Decidable q'} {_ : Decidable r} {_ : Decidable r'}
+    (ha : a = a') (hb : b = b') (hp : p ↔ p') (hq : q ↔ q') (hr : r ↔ r') :
+    (!(a && b && decide p) || (decide q || decide r)) =
+      (!(a' && b' && decide p') || (decide q' || decide r')) := by
+  subst ha hb
+  rw [decide_eq_decide.mpr hp, decide_eq_decide.mpr hq, decide_eq_decide.mpr hr]
+
+open Classical in
+/-- Two evaluations reach no common result alike, where they have the same results. -/
+theorem none_ok_iff {g1 g2 g1' g2' : Int → Result Value}
+    (h1 : ∀ x, (∃ n, g1 n = .Ok x) ↔ ∃ n, g1' n = .Ok x)
+    (h2 : ∀ x, (∃ n, g2 n = .Ok x) ↔ ∃ n, g2' n = .Ok x) :
+    (∀ (n : Int) (x : Value), (!(decide (g1 n = .Ok x)) && !(decide (g2 n = .Ok x))) = true) ↔
+      ∀ (n : Int) (x : Value), (!(decide (g1' n = .Ok x)) && !(decide (g2' n = .Ok x))) = true := by
+  have key : ∀ g1 g2 : Int → Result Value,
+      (∀ (n : Int) (x : Value), (!(decide (g1 n = .Ok x)) && !(decide (g2 n = .Ok x))) = true) ↔
+        ∀ x, (¬∃ n, g1 n = .Ok x) ∧ ¬∃ n, g2 n = .Ok x := by
+    intro g1 g2
+    simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
+    exact ⟨fun h x => ⟨fun ⟨n, hn⟩ => (h n x).1 hn, fun ⟨n, hn⟩ => (h n x).2 hn⟩,
+      fun h n x => ⟨fun hn => (h x).1 ⟨n, hn⟩, fun hn => (h x).2 ⟨n, hn⟩⟩⟩
+  rw [key, key]
+  simp only [h1, h2]
+
+open Classical in
+/-- Two evaluations reach related results at a common fuel alike, where they have the same results
+and more fuel keeps them. -/
+theorem some_ok_iff {g1 g2 g1' g2' : Int → Result Value} {K K' : Value → Value → Prop}
+    (m1 : ∀ n m x, n ≤ m → g1 n = .Ok x → g1 m = .Ok x) (m2 : ∀ n m x, n ≤ m → g2 n = .Ok x → g2 m = .Ok x)
+    (m1' : ∀ n m x, n ≤ m → g1' n = .Ok x → g1' m = .Ok x)
+    (m2' : ∀ n m x, n ≤ m → g2' n = .Ok x → g2' m = .Ok x)
+    (h1 : ∀ x, (∃ n, g1 n = .Ok x) ↔ ∃ n, g1' n = .Ok x)
+    (h2 : ∀ x, (∃ n, g2 n = .Ok x) ↔ ∃ n, g2' n = .Ok x)
+    (hK : ∀ x y, (∃ n, g1 n = .Ok x) → (∃ n, g2 n = .Ok y) → (K x y ↔ K' x y)) :
+    (∃ (n : Int) (x y : Value), ((decide (g1 n = .Ok x) && decide (g2 n = .Ok y)) && decide (K x y)) = true) ↔
+      ∃ (n : Int) (x y : Value), ((decide (g1' n = .Ok x) && decide (g2' n = .Ok y)) && decide (K' x y)) = true := by
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  constructor
+  · rintro ⟨n, x, y, ⟨e1, e2⟩, k⟩
+    obtain ⟨a, ha⟩ := (h1 x).1 ⟨n, e1⟩
+    obtain ⟨b, hb⟩ := (h2 y).1 ⟨n, e2⟩
+    exact ⟨max a b, x, y, ⟨m1' a _ x (le_max_left _ _) ha, m2' b _ y (le_max_right _ _) hb⟩,
+      (hK x y ⟨n, e1⟩ ⟨n, e2⟩).1 k⟩
+  · rintro ⟨n, x, y, ⟨e1, e2⟩, k⟩
+    obtain ⟨a, ha⟩ := (h1 x).2 ⟨n, e1⟩
+    obtain ⟨b, hb⟩ := (h2 y).2 ⟨n, e2⟩
+    exact ⟨max a b, x, y, ⟨m1 a _ x (le_max_left _ _) ha, m2 b _ y (le_max_right _ _) hb⟩,
+      (hK x y ⟨a, ha⟩ ⟨b, hb⟩).2 k⟩
+
+/-- First-order values are the same in both programs alike, with any answers. -/
+theorem sameRW_alike (hO : O.SoundRest) {T : Ty} (hT : FoTy (.Program fs cs ss is eq ft) T) {x y : Value}
+    (hx : valTy cs ss T x = true) (hy : valTy cs ss T y = true) (n : Int) :
+    sameRW O qa (.Program fs cs ss is eq ft) n x y ↔ sameRW O qa' (.Program fs cs ss is' eq ft) n x y := by
+  by_cases hn : 0 < n
+  · rw [same_foW hO hn hT hx hy, same_foW (P := .Program fs cs ss is' eq ft) hO hn hT hx hy]
+  · exact iff_of_true (same_zeroW (by omega) _ _) (same_zeroW (by omega) _ _)
+
+theorem forall2_alike (hO : O.SoundRest) (n : Int) : ∀ {Ts : List Ty} {vs ws : List Value},
+    foTys ss (foSorts cs ss) Ts = true → TCVLA A (.Program fs cs ss is eq ft) Ts vs →
+    TCVLA A (.Program fs cs ss is eq ft) Ts ws →
+    (List.Forall₂ (sameRW O qa (.Program fs cs ss is eq ft) n) vs ws ↔
+      List.Forall₂ (sameRW O qa' (.Program fs cs ss is' eq ft) n) vs ws)
+  | [], _, _, _, .nil, .nil => iff_of_true .nil .nil
+  | _ :: _, _, _, hT, .cons hx hxs, .cons hy hys => by
+    simp only [foTys, Bool.and_eq_true] at hT
+    rw [List.forall₂_cons, List.forall₂_cons,
+      sameRW_alike hO hT.1 (tcv_valTy hx) (tcv_valTy hy) n, forall2_alike hO n hT.2 hxs hys]
+
+include hH hag in
+/-- The definition of the congruence of a closure of the class reads agreeing answers alike. -/
+theorem readsAlike_congruent {f : Value}
+    (h : Asks O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A
+      (.congruent (.Program fs cs ss is eq ft) f)) :
+    O.rhsWith qa (.congruent (.Program fs cs ss is eq ft) f) =
+      O.rhsWith qa' (.congruent (.Program fs cs ss is' eq ft) f) := by
+  obtain ⟨-, ps, b, cenv, U, rfl, ⟨hE, hU⟩, hTs, hEt, hf⟩ := h
+  have hO := hH.sound
+  simp only [Oracle.rhsWith]
+  rw [Intended.soundRest_resolve_all_eq hO.toSoundRest]
+  refine decide_eq_decide.mpr (forall_congr' fun vs => forall_congr' fun ws => ?_)
+  have hasT : ∀ zs, TCVLA A (.Program fs cs ss is eq ft)
+      (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) zs →
+      qa (.have_types (.Program fs cs ss is eq ft) (.Env [] []) zs
+        (erase_all (Intended.resolveA (env_types cenv) (param_types ps)))) =
+      qa' (.have_types (.Program fs cs ss is' eq ft) (.Env [] []) zs
+        (erase_all (Intended.resolveA (env_types cenv) (param_types ps)))) := fun zs hz =>
+    hag.asks (r := .have_types (.Program fs cs ss is eq ft) (.Env [] []) zs _)
+      ⟨rfl, hTs, by simpa only [env_types, QEquiv.resolveA_nil, erase_all_erase_all] using hz⟩
+  have hasF : ∀ zs, ¬TCVLA A (.Program fs cs ss is eq ft)
+      (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) zs →
+      qa (.have_types (.Program fs cs ss is eq ft) (.Env [] []) zs
+        (erase_all (Intended.resolveA (env_types cenv) (param_types ps)))) = false ∧
+      qa' (.have_types (.Program fs cs ss is' eq ft) (.Env [] []) zs
+        (erase_all (Intended.resolveA (env_types cenv) (param_types ps)))) = false := fun zs hz => by
+    have := hag.false (hH.types_false [] [] zs (erase_all (Intended.resolveA (env_types cenv) (param_types ps)))
+      (by simpa only [pSs, pCs, QEquiv.resolveA_nil, erase_all_erase_all] using hEt)
+      (by simpa only [QEquiv.resolveA_nil, erase_all_erase_all] using hz))
+    simp only [Question.setProgram] at this
+    exact this
+  by_cases hv : TCVLA A (.Program fs cs ss is eq ft)
+      (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) vs
+  · by_cases hw : TCVLA A (.Program fs cs ss is eq ft)
+        (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) ws
+    · have ap := fun zs (hz : TCVLA A (.Program fs cs ss is eq ft)
+          (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) zs) x =>
+        hH.apply qa qa' _ _ (.ClosureV ps b cenv) zs x hf hz
+      have mono := fun (qa : Question → Bool) (Q : Program) zs n m x (hnm : n ≤ m)
+          (hx : apply_with O qa Q true n (.ClosureV ps b cenv) zs = .Ok x) =>
+        (Inox.BridgeWith.apply_mono_all (qa := qa) (P := Q) (g := true) hO hnm (.ClosureV ps b cenv) zs).ok hx
+      refine Iff.of_eq (congrArg (· = true) (bool_shape (hasT vs hv) (hasT ws hw)
+        (forall_congr' fun n => ?_) (none_ok_iff (ap vs hv) (ap ws hw))
+        (some_ok_iff (mono _ _ vs) (mono _ _ ws) (mono _ _ vs) (mono _ _ ws) (ap vs hv) (ap ws hw)
+          fun x y ⟨n, hx⟩ ⟨m, hy⟩ => forall_congr' fun d => ?_)))
+      · rw [all_same_iffW, all_same_iffW]
+        exact forall2_alike hO.toSoundRest n hE hv hw
+      · exact sameRW_alike hO.toSoundRest hU
+          (tcv_valTy (hH.apply_typed qa _ _ _ vs n x hf hv hx))
+          (tcv_valTy (hH.apply_typed qa _ _ _ ws m y hf hw hy)) d
+    · obtain ⟨h1, h2⟩ := hasF ws hw
+      simp only [h1, h2, Bool.and_false, Bool.false_and, Bool.not_false, Bool.true_or]
+  · obtain ⟨h1, h2⟩ := hasF vs hv
+    simp only [h1, h2, Bool.false_and, Bool.not_false, Bool.true_or]
+
+/-! ## The class -/
+
+include hH in
+/-- **The definitions of the questions of the class read agreeing answers alike.** -/
+theorem asks_readsAlike :
+    ReadsAlike O QEquiv.SQ (Question.setProgram (.Program fs cs ss is' eq ft))
+      (SClosure QEquiv.SQ (Asks O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A))
+      (Asks O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A) := by
+  intro q hq qa qa' _ _ hag
+  cases q with
+  | has_type Q env v t =>
+    obtain ⟨rfl, ht, hv⟩ := hq
+    exact readsAlike_has_type hH hag _ env v t (Nat.lt_succ_self _) ht hv
+  | have_types Q env vs ts =>
+    obtain ⟨rfl, h1, h2⟩ := hq
+    exact readsAlike_have_types hag h1 h2
+  | params_have_types Q env vs ps =>
+    obtain ⟨rfl, h1, h2⟩ := hq
+    exact readsAlike_params_have_types hag h1 h2
+  | holds Q env e =>
+    obtain ⟨rfl, h⟩ := hq
+    exact readsAlike_holds hag h
+  | fails Q env e =>
+    obtain ⟨rfl, h⟩ := hq
+    exact readsAlike_fails hag h
+  | prop_holds Q env t =>
+    obtain ⟨rfl, h⟩ := hq
+    exact (readsAlike_prop hH hag h).1
+  | prop_fails Q env t =>
+    obtain ⟨rfl, h⟩ := hq
+    exact (readsAlike_prop hH hag h).2
+  | invariant_holds Q f args tenv v =>
+    obtain ⟨rfl, h⟩ := hq
+    exact readsAlike_invariant_holds h
+  | function_has_type Q env f ts t =>
+    obtain ⟨rfl, h1, h2⟩ := hq
+    exact readsAlike_function_has_type hH hag h1 h2
+  | function_terminates Q env f ts =>
+    obtain ⟨rfl, h1, h2, U, h3⟩ := hq
+    exact readsAlike_function_terminates hH hag h1 h2 h3
+  | congruent Q f =>
+    have h0 := hq.1
+    subst h0
+    exact readsAlike_congruent hH hag hq
+  | pi_has_type | pi_terminates | sigma_has_type | all_have_type | bag_has_type | map_has_type
+  | assumption_holds | assumption_fails | ext_equal => exact (hq : False).elim
+
+include hH in
+/-- **Determined answers agree across interpretations.** Of two programs with the same functions,
+constructors, sorts, equality and totality, which differ only in the interpretations of their
+uninterpreted functions, a question of the class (`Asks`, up to the equivalence of questions) that
+is determined in the first is determined, with the same answer, of the second. -/
+theorem Oracle.DetC.interps (hTW : O.Answered) {q : Question} {β : Bool} (h : O.DetC QEquiv.SQ q β)
+    (hq : SClosure QEquiv.SQ (Asks O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A) q) :
+    O.DetC QEquiv.SQ (Question.setProgram (.Program fs cs ss is' eq ft) q) β :=
+  Oracle.DetC.transfer QEquiv.sq_equivalence hTW.rhs_sq (fun _ _ => sq_setProgram _)
+    (fun _ _ h hr => SClosure.closed QEquiv.sq_equivalence h hr)
+    ((asks_readsAlike hH).closure hTW.rhs_sq (fun _ _ => sq_setProgram _)) h hq
 
 end
 

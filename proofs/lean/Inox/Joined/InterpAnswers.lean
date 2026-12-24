@@ -118,7 +118,8 @@ inductive TyC : Env → Ty → Prop where
       TyC env (.RefinementType x u p)
   | fn {env : Env} {ts : List Ty} {t : Ty} (h : FnC env ts t)
       (hc : CongTy P (erase_all (Intended.resolveA (env_types env) ts))
-        (erase (Intended.resolveT (env_types env) t))) :
+        (erase (Intended.resolveT (env_types env) t)))
+      (hcs : TyCs (.Env [] []) (erase_all (Intended.resolveA (env_types env) ts))) :
       TyC env (.FunctionType ts t)
   | adt {env : Env} {s : Id} {args : List Ty}
       (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P))
@@ -171,6 +172,9 @@ def Asks : Question → Prop
       ∃ U, TCVA A P (.FunctionType (erase_all (Intended.resolveA (env_types env) ts)) U) f
   | .congruent Q f => Q = P ∧ ∃ ps b cenv U, f = .ClosureV ps b cenv ∧
       CongTy P (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) U ∧
+      TyCs O P P' A (.Env [] []) (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) ∧
+      tcvTys (pSs P) (tcvSorts (pCs P) (pSs P))
+        (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) = true ∧
       TCVA A P (.FunctionType (erase_all (Intended.resolveA (env_types cenv) (param_types ps))) U) f
   | _ => False
 
