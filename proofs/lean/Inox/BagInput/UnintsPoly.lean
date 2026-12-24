@@ -155,10 +155,17 @@ its entries: where the input interprets it at the types of the elements, the enc
 interprets it at their encodings as `genInterps` does, and the encoded body encodes the body, at the
 kinds that `instSub` makes of those of its entry at the elements of its type parameters; where the
 input doesn't interpret it, neither does the encoded program. -/
-theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
+theorem unints_sigOf_gen' (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
     (hEG : InterpsEncodableG C R0) {P : Program}
-    (hPG : ∀ f tps, genKeep C R0 f tps = true → lookup_interpretation (progInterps P) f (encTys C.names tps) =
-      lookup_interpretation (genInterps C R0) f (encTys C.names tps))
+    (hPG : ∀ f tps, genKeep C R0 f tps = true →
+      (lookup_interpretation (genInterps C R0) f (encTys C.names tps) = .Stuck →
+        lookup_interpretation (progInterps P) f (encTys C.names tps) = .Stuck) ∧
+      ∀ g us ps pts r b', lookup_interpretation (genInterps C R0) f (encTys C.names tps) =
+          .Ok (.Interpretation g us ps pts r b') →
+        ∃ b'', lookup_interpretation (progInterps P) f (encTys C.names tps) =
+            .Ok (.Interpretation g us ps pts r b'') ∧
+          ∀ Γ b k, Encodes C.names (sigOf C) (teOf C) true Γ b b' k false →
+            Encodes C.names (sigOf C) (teOf C) true Γ b b'' k false)
     {f : Id} {xs : List Id} {is : List Nat} {ks : List Kind} {k : Kind} (hx : unintTParams C f = some xs)
     (hu : (sigOf C).unint f is = some (ks, k)) : UnintAt C R0.program P (elemsAt C) f is ks k := by
   have hpo : polyOk C = true := by
@@ -231,7 +238,6 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
       · rcases polyOk_flat hpo hfl with h' | h'
         · rw [hG.noFun is] at h'; cases h'
         · rw [hc'] at h'; cases h'
-  have hPG' := hPG f us hk
   have hmap : (is.map fun i => encTy C.names (elemsAt C i)) = encTys C.names us := by
     rw [encTys_map, hus, List.map_map]; rfl
   rcases lookup_interpretation_cases R0.interps f us with ⟨i, hl⟩ | hl
@@ -240,6 +246,7 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
     obtain ⟨j, hj, hlj⟩ := (lookup_genInterps hk R0.interps).1 _ _ _ _ _ _ hl
     simp only [encGen, hT, Option.some.injEq] at hj
     subst hj
+    obtain ⟨b'', hlP, htr⟩ := (hPG f us hk).2 _ _ _ _ _ _ hlj
     obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hEn
     have hF := hFA _ hgt
     have he := enc_encodes_ctx hF hty hg hbo
@@ -255,15 +262,14 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
       funext x
       rw [interpCtx, ctxKinds_zip, hkp]
     rw [hΓ] at he
-    refine .inl ⟨teOf C, ps, b, encLamBody C.names (K_of C) R0.program
-      (interpInsts C R0 (tyAt (xs.zip us) T) ps b) [] (interpCtx (tyAt (xs.zip us) T) ps) b, ⟨pts, r, hl⟩, ?_, ?_, ?_⟩
+    refine .inl ⟨teOf C, ps, b, b'', ⟨pts, r, hl⟩, ?_, ?_, ?_⟩
     · cases P with
       | Program _ _ _ pis _ _ =>
         show ∃ pts r, lookup_interpretation pis f _ = _
         rw [hmap]
-        exact ⟨_, _, hPG'.trans hlj⟩
+        exact ⟨_, _, hlP⟩
     · rw [hflat]
-      exact he.mono_cl fun _ => rfl
+      exact (htr _ _ _ he).mono_cl fun _ => rfl
     · intro O hO
       exact ⟨fun i T' h => by rw [Inox.Bridge.resolve_empty hO T']; exact h.1,
         fun i T' h hq => by rw [Inox.Bridge.resolve_empty hO T']; exact h.2 hq⟩
@@ -272,7 +278,18 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
     | Program _ _ _ pis _ _ =>
       show lookup_interpretation pis f _ = .Stuck
       rw [hmap]
-      exact hPG'.trans ((lookup_genInterps hk R0.interps).2 hl)
+      exact (hPG f us hk).1 ((lookup_genInterps hk R0.interps).2 hl)
+
+
+/-- `unints_sigOf_gen'` where `P` interprets the functions as `genInterps` does. -/
+theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
+    (hEG : InterpsEncodableG C R0) {P : Program}
+    (hPG : ∀ f tps, genKeep C R0 f tps = true → lookup_interpretation (progInterps P) f (encTys C.names tps) =
+      lookup_interpretation (genInterps C R0) f (encTys C.names tps))
+    {f : Id} {xs : List Id} {is : List Nat} {ks : List Kind} {k : Kind} (hx : unintTParams C f = some xs)
+    (hu : (sigOf C).unint f is = some (ks, k)) : UnintAt C R0.program P (elemsAt C) f is ks k :=
+  unints_sigOf_gen' hFA hc hEG (fun f tps hk => ⟨fun h => (hPG f tps hk).trans h,
+    fun _ _ _ _ _ b' h => ⟨b', (hPG f tps hk).trans h, fun _ _ _ he => he⟩⟩) hx hu
 
 end
 
