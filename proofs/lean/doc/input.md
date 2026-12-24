@@ -653,8 +653,10 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
   call them at elements that mention their own type parameters (`polyOk_unint`);
 - in total programs, uninterpreted functions whose results have refinements that read parameters of types with
   refinements or bags, where `guardCheck` fails: the refinement has quantifiers or lambdas, `encodesCheck` doesn't
-  accept its encoding, the type of the result is a bag, functions are called at type arguments (`CSig.funsAt`), or
-  the encoded input declares the function more than once;
+  accept its encoding, the type of the result is a bag, functions are called at type arguments (`CSig.funsAt`),
+  the encoded input declares the function more than once, or a parameter or the base of the result holds
+  functions (`guardNoFn`): the guard would then apply closures, whose results under the answers of the oracle
+  that evaluation asks may differ from those under its own;
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes
   through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
   assumes it has a value on one tree only, so it isn't congruent in the encoded program, while it is in the
