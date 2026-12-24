@@ -5688,10 +5688,12 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let same (ps : List Param) (b : Expr) (ps' : List Param) (b' : Expr) : Bool :=
     Inox.Lowered.paramsEq 1000 ps' ps && exprEq 1000 b' b
   -- the lifted lambdas are compared as those that the query names by integers, by the function of
-  -- their type where there is one
+  -- their type where there is one: others may apply function values of other results
   let lfL := lamsL.filterMap fun (c, ps, b, xs) =>
     if L.lf.any (·.1 == c) then none else
-    (((appsOf ps).find? fun (_, U) => lamWfB R xs (.Lambda ps b) U).or (appsOf ps).head?).map
+    let T := ({ L with ω, ωg, fnT, gt } : Link).lamTy R r ps b (some xs)
+    (((appsOf ps).find? fun (_, U) => lamWfB R xs (.Lambda ps b) U).or
+      ((appsOf ps).find? fun (_, U) => T.all fun T => tyEq 100 (erase T) (erase U))).map
       fun (g, _) => (c, ps, b, g)
   let lamsB : List (Id × List Param × Expr × List (Id × Ty)) :=
     lamsL ++ (if bodyL then bodyLams L R else []).filter fun (_, ps, b, _) =>

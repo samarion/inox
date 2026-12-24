@@ -241,7 +241,8 @@ functions by their results (`resOkB`), the bodies are compared as the input has 
 simplification. A lambda whose body has a term of the variables that it captures alone, such
 as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
 (`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
-equal where they capture other variables. Logos reads some operations with their units, `(* a b)` as
+equal where they capture other variables, or where one has a literal in the place of a variable of the
+other: `x => x + 3`, and `x => x + n` where `n` is 3. Logos reads some operations with their units, `(* a b)` as
 `(* a (* b 1))`, which the comparison takes into account (`unitT`,
 [`Rules/Units.lean`](../Inox/Rules/Units.lean)).
 

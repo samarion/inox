@@ -767,31 +767,39 @@ def templateOf (s : LamSrc) (c : Expr) : Template :=
   let (e0, hs) := (absE f c).run []
   ⟨e0, hs.reverse, cp⟩
 
-/-- Whether the holes of `t` have terms other than variables and literals. -/
-def Template.computes (t : Template) : Bool :=
-  t.hs.any fun h => match h.t with
-    | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _ | .StringLiteral _
-    | .BVLiteral _ _ _ => false
-    | _ => true
+/-- What a term of the captured variables is: a variable, a literal, or a term that computes. -/
+inductive HoleKind where
+  | var | lit | term
+  deriving DecidableEq
 
-/-- The lambdas that capture the values of the terms of the bodies of `s`, with whether these compute. -/
-def LamSrc.lifts (R : InputRead) (L : Link) (s : LamSrc) : List (Bool × LamSrc) :=
+/-- What the terms of the holes of `t` are. -/
+def Template.kinds (t : Template) : List HoleKind :=
+  t.hs.map fun h => match h.t with
+    | .Variable _ => .var
+    | .IntegerLiteral _ | .BooleanLiteral _ | .FractionLiteral _ _ | .StringLiteral _
+    | .BVLiteral _ _ _ => .lit
+    | _ => .term
+
+/-- The lambdas that capture the values of the terms of the bodies of `s`, with what these are. -/
+def LamSrc.lifts (R : InputRead) (L : Link) (s : LamSrc) : List (List HoleKind × LamSrc) :=
   match L.appTy R s.h with
   | some (.FunctionType Ts U) =>
     if resOkB R Ts U then
       (s.bodies R L Ts).filterMap fun c =>
         let t := templateOf s c
-        if t.ok R L s Ts U c then some (t.computes, t.lift s) else none
+        if t.ok R L s Ts U c then some (t.kinds, t.lift s) else none
     else []
   | _ => []
 
 /-- `srcPairs` of the lambdas that capture the values of the terms of the bodies of `s1` and `s2`, without
-the pairs of one term. -/
+the pairs of one term, where one of these terms computes or one of the lambdas has a literal where the
+other has a variable, as `fun x => x + 3` and `fun x => x + n` where `n` is 3: `srcPairs` compares the
+others. -/
 def liftPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
     List (List (SmtTerm × SmtTerm)) :=
   let l2 := s2.lifts R L
-  (s1.lifts R L).flatMap fun (b1, t1) => l2.flatMap fun (b2, t2) =>
-    if b1 || b2 then
+  (s1.lifts R L).flatMap fun (k1, t1) => l2.flatMap fun (k2, t2) =>
+    if k1 != k2 || k1.contains .term then
       (srcPairs R L D (fun s _ => [s.b]) t1 t2).map fun ts => (ts.filter fun t => t.1 != t.2).eraseDups
     else []
 
@@ -799,7 +807,7 @@ theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
-    (h : s.Coded R L O D bs M u) {q : Bool × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
+    (h : s.Coded R L O D bs M u) {q : List HoleKind × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
   unfold LamSrc.lifts at hq
   split at hq
   swap
@@ -828,8 +836,8 @@ theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     (ht : ∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) →
       __smtx_model_eval M t.1 = __smtx_model_eval M t.2) :
     __smtx_model_eval M u1 = __smtx_model_eval M u2 := by
-  obtain ⟨⟨b1, t1⟩, hm1, hts⟩ := List.mem_flatMap.mp hts
-  obtain ⟨⟨b2, t2⟩, hm2, hts⟩ := List.mem_flatMap.mp hts
+  obtain ⟨⟨k1, t1⟩, hm1, hts⟩ := List.mem_flatMap.mp hts
+  obtain ⟨⟨k2, t2⟩, hm2, hts⟩ := List.mem_flatMap.mp hts
   dsimp only at hts
   split at hts
   swap

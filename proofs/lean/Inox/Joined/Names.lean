@@ -286,6 +286,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       ({ fields := [(f, f')] } : Names).app (pairsI I n a a')
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
+    -- a quantifier under the premise that its parameters are of their types, where the query has one
+    | .Forall _ b, .Forall _ (.Implies τ b') =>
+      let N := pairsI I n b (if impDepth 1000 b ≤ impDepth 1000 b' then b' else .Implies τ b')
+      if N.isEmpty && N.lams.isEmpty then pairsI I n b (.Implies τ b') else N
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
     | e, .Assume p (.BooleanLiteral true) | e, .PropAssume p (.BooleanLiteral true) => pairsI I n e p
     -- under the premise that its parameters are of their types, or that these types have values, where
