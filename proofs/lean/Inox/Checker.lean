@@ -1200,7 +1200,9 @@ def check (certificate : Sexp) : Check Checked := do
               | .ok l =>
                 let l := tables.strip l
                 if tables.hasMarker l then acc else acc ++ [(v, l)]
-              | _ => acc
+              -- one that mentions what the clauses don't have, such as an uninterpreted function
+              -- that no template applies, stays as the source has it: only its captures matter
+              | .error _ => if tables.hasMarker l then acc else acc ++ [(v, l)]
           -- those of the body of a quantifier, at the values of its variables
           | .expression t ms => (quantifiedLambdas quantified params t ms).filterMap fun
             | (v, .expr [h, l, .expr xs]) => match tables.lower (Std.HashSet.ofList (xs.filterMap fun
@@ -1209,7 +1211,7 @@ def check (certificate : Sexp) : Check Checked := do
               | .ok l =>
                 let l := tables.strip l
                 if tables.hasMarker l then none else some (v, .expr [h, l, .expr xs])
-              | _ => none
+              | .error _ => if tables.hasMarker l then none else some (v, .expr [h, l, .expr xs])
             | _ => none
           | _ => []
         match tables.lowerSource source with
