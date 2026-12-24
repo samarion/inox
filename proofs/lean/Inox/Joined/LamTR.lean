@@ -11,6 +11,7 @@ public import Inox.QEquiv
 public import Inox.Joined.ValueParts
 public import Inox.Countless
 public import Inox.Joined.KeyCheck
+public import Inox.Joined.MergeKeys
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -875,6 +876,15 @@ theorem tyAgree_bind {σ : List (Id × Ty)} {tenv : List TypeBinding} (h : TyAgr
 def pIs : Program → List Interpretation
   | .Program _ _ _ is _ _ => is
 
+/-- The types of the parameters of a lambda, at the types `σ` of the type parameters. -/
+abbrev lamCtx (σ : List (Id × Ty)) (ps : List Param) : List (Id × Ty) :=
+  (param_ids ps).zip (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+
+/-- `mergeKeysOk` at the types of `tcE`, with the types of the parameters of lambdas of `lamCtx`. -/
+abbrev MKOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ Γ : List (Id × Ty))
+    (e : Expr) : Prop :=
+  mergeKeysOk (pCs P) (pSs P) (tcE (pCs P) (pSs P) GT σ) (lamCtx σ) Γ e = true
+
 /-- An instance `(f, tps, Ts, U)` of `GT` of a function of the program is at its declared types
 at the type arguments, up to erasure, and its body type checks at its result type, in the context
 of the types of its parameters, with its type parameters bound to the type arguments. One of an
@@ -929,13 +939,50 @@ theorem GTOk.unint {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 
+/-- The body of an instance of `GT` of a function or of an interpretation passes `mergeKeysOk` at
+the types that `InstOk` type checks it at. -/
+def InstKeys (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) :
+    Callee × List Ty × List Ty × Ty → Prop
+  | (.DefinedFun g, tps, Ts, _) => ∀ {nm tparams ids pts r body},
+    lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+    MKOk P GT (tparams.zip tps) (ids.zip Ts) body
+  | (.UninterpretedFun f, tps, Ts, _) => ∀ {f' us ps pts r body},
+    lookup_interpretation (pIs P) f (erase_all tps) = .Ok (.Interpretation f' us ps pts r body) →
+    MKOk P GT [] (ps.zip Ts) body
+
+/-- The bodies of the instances of `GT` pass `mergeKeysOk` (`InstKeys`). -/
+def GTKeys (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ q ∈ GT, InstKeys P GT q
+
+theorem gtKeys_nil {P : Program} : GTKeys P [] := fun q hq => by cases hq
+
+/-- What `GTKeys` says of an instance of a function of the program. -/
+theorem GTKeys.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGK : GTKeys P GT)
+    {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g)
+    {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
+    (hf : lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body)) :
+    MKOk P GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body := by
+  obtain ⟨k, tps, Ts, U⟩ := q
+  dsimp only at hg; subst hg
+  exact hGK _ hq hf
+
+/-- What `GTKeys` says of an instance of an uninterpreted function. -/
+theorem GTKeys.unint {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (hGK : GTKeys P GT)
+    {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id} (hf : q.1 = .UninterpretedFun f)
+    {f' us ps pts r body}
+    (hi : lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body)) :
+    MKOk P GT [] (ps.zip q.2.2.1) body := by
+  obtain ⟨k, tps, Ts, U⟩ := q
+  dsimp only at hf; subst hf
+  exact hGK _ hq hi
+
 /-- What a data value of the sort `s` at `tps`, of a constructor whose fields are of the types `Fs`,
 has of the custom equality of its sort: its fields are of types with an equality, and the equality
 has an instance, in instances whose bodies type check, from two lists of fields of these types to
 Booleans. Evaluation calls it on the fields of the values it compares. -/
 def EqEv (P : Program) (s : Id) (tps Fs : List Ty) : Prop :=
   eqTys (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase_all Fs) = true ∧
-    ∃ GT, GTOk P GT ∧ eqOk (pSs P) GT s tps Fs = true
+    ∃ GT, GTOk P GT ∧ GTKeys P GT ∧ eqOk (pSs P) GT s tps Fs = true
 
 /-- What the type `T` says for `T` to be a type of `CmpTy`, whose components are of `S`. -/
 def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
@@ -961,6 +1008,12 @@ def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
 theorem foKeys_map_keys {cs : List Constructor} {ss : List ADTSort} {K V : Ty}
     (h : foKeys cs ss (.MapType K V) = true) : foKeys cs ss (.MapType K .UnitType) = true := by
   simp only [foKeys, keyCTy, Bool.and_eq_true] at h ⊢; exact ⟨h.1, trivial⟩
+
+/-- The check of the keys of maps of the type of keys `K`: `K` is `countless`, and its own maps
+pass the check. -/
+theorem foKeys_map_iff {cs : List Constructor} {ss : List ADTSort} {K : Ty} :
+    foKeys cs ss (.MapType K .UnitType) = true ↔ countless K = true ∧ foKeys cs ss K = true := by
+  simp only [foKeys, keyCTy, Bool.and_eq_true, keyCnt_true, and_true]
 
 /-- Values without closures that the equality finds the same. -/
 def CE (x y : Value) : Prop :=
@@ -1410,11 +1463,14 @@ inductive TRi (P : Program) :
       (h : canonD a = canonD b) : TRi P Ws l T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given their
   defaults: maps that list the entries of different classes in another order, or leave out entries
-  of the value of the default. The keys are of a type that the program counts as infinite
-  (`foKeys`), where leaving out an entry doesn't change which maps cover their type of keys -/
+  of the value of the default. The keys are compared by their normal forms (`foKeys`). Entries may
+  be left out only at types of keys that the program counts as infinite (`countless`): the
+  semantics compares the maps of a finite type of keys that cover it key by key, whatever their
+  defaults, so elsewhere the maps have the same classes of keys -/
   | mapS {Ws : Oracle → Prop} {l : Leaf} {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (hKc : foKeys (pCs P) (pSs P) (.MapType K .UnitType) = true)
+      (hKc : foKeys (pCs P) (pSs P) K = true)
+      (hcov : countless K = true ∨ ∀ κ, clsE κ xs = [] ↔ clsE κ ys = [])
       (h : ∀ κ, TRCi P Ws l K V d d' (clsE κ xs) (clsE κ ys)) (hd : TRi P Ws l V d d')
       (hok : MapsOk K V k t k' t' xs ys) :
       TRi P Ws l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')
@@ -1431,6 +1487,7 @@ inductive TRi (P : Program) :
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
+      (hmk : MKOk P GT σ (lamCtx σ ps ++ Γ) b) (hGK : GTKeys P GT)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x ≠ .Stuck)
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
@@ -1666,13 +1723,15 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
   | _, _, _, _, _, .map h hd hok, hl => .map (trmq_symm h hl) (trq_symm_of hd hl) hok.symm
   | _, _, _, _, _, .refine h, hl => .refine (trq_symm_of h hl)
   | _, _, _, _, _, .perm hT hKc ha hb h, _ => .perm hT hKc hb ha h.symm
-  | _, _, _, _, _, .mapS hK hKc h hd hok, hl => .mapS hK hKc (fun κ => trcq_symm (h κ) hl) (trq_symm_of hd hl) hok.symm
+  | _, _, _, _, _, .mapS hK hKc hcov h hd hok, hl =>
+    .mapS hK hKc (hcov.imp id fun hm κ => (hm κ).symm) (fun κ => trcq_symm (h κ) hl)
+      (trq_symm_of hd hl) hok.symm
   | _, _, _, _, _, .setS hT hx hy h hm hok, hl => .setS hT hy hx (treq_symm h hl) hm.symm hok.symm
-  | Ws, _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl => by
+  | Ws, _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hmk hGK hdom hval hstk hag, hl => by
     have hv := fun x T a a' h1 h2 h3 => trq_symm_of (hval x T a a' h1 h2 h3) hl
     have h := env_symm (R := fun T a b => TRq Ws P _ (erase T) b a) hdom hv hstk
     have := (‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).mono fun h => h.symm
-    exact .clo GT hGT σ Γ hb h.1 h.2.1 h.2.2 hag
+    exact .clo GT hGT σ Γ hb hmk hGK h.1 h.2.1 h.2.2 hag
 
 theorem trlq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf}
     {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
@@ -1727,10 +1786,11 @@ theorem trq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l 
   | _, _, _, _, .map h hd hok => .map (trmq_mono hs h) (trq_mono hs hd) hok
   | _, _, _, _, .refine h => .refine (trq_mono hs h)
   | _, _, _, _, .perm hT hKc ha hb h => .perm hT hKc ha hb h
-  | _, _, _, _, .mapS hK hKc h hd hok => .mapS hK hKc (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
+  | _, _, _, _, .mapS hK hKc hcov h hd hok =>
+    .mapS hK hKc hcov (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
   | _, _, _, _, .setS hT hx hy h hm hok => .setS hT hx hy (treq_mono hs h) hm hok
-  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag =>
-    .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk hag
+  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hmk hGK hdom hval hstk hag =>
+    .clo GT hGT σ Γ hb hmk hGK hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk hag
 
 theorem trlq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l : Leaf} {Ts : List Ty}
     {xs ys : List Value}, TRLq Ws P l Ts xs ys → TRLq Vs P l Ts xs ys
@@ -1773,7 +1833,8 @@ def TEnvq (Ws : Oracle → Prop) (P : Program) (l : Leaf) (Γ : List (Id × Ty))
 
 /-- Type-checked bodies in environments of `TEnv` have related values with the fuel `n`. -/
 def TvHq (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n : Int) : Prop :=
-  ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvq Ws P l Γ vs1 vs2 →
+  ∀ GT, GTOk P GT → GTKeys P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T →
+    MKOk P GT σ Γ e → TEnvq Ws P l Γ vs1 vs2 →
     TyAgree σ tys → leafTys l σ tys →
     Side l ((CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) ∧ (leafEnv l Γ vs1 ∧ leafEnv l Γ vs2) ∧
       ∃ r : Root, (r.tys = tys ∧ Rooted r.ctx r.vs1 Γ vs1 ∧ Rooted r.ctx r.vs2 Γ vs2) ∧
@@ -1785,15 +1846,15 @@ abbrev TEnv (Ws : Oracle → Prop) (P : Program) := TEnvq Ws P none
 
 /-- `TvHq` without a leaf relation. -/
 def TvH (Ws : Oracle → Prop) (O : Oracle) (P : Program) (n : Int) : Prop :=
-  ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T →
-    TEnv Ws P Γ vs1 vs2 → TyAgree σ tys →
+  ∀ GT, GTOk P GT → GTKeys P GT → ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T →
+    MKOk P GT σ Γ e → TEnv Ws P Γ vs1 vs2 → TyAgree σ tys →
     ER (TR Ws P (erase T)) (eval O P true n (.Env tys vs1) e)
       (fun m => eval O P true m (.Env tys vs2) e)
 
 theorem tvh_iff {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} : TvH Ws O P n ↔ TvHq Ws O P none n :=
-  ⟨fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag _ _ => h GT hGT σ Γ e T tys vs1 vs2 hok hE hag,
-    fun h GT hGT σ Γ e T tys vs1 vs2 hok hE hag =>
-      h GT hGT σ Γ e T tys vs1 vs2 hok hE hag leafTys_none inferInstance⟩
+  ⟨fun h GT hGT hGK σ Γ e T tys vs1 vs2 hok hmk hE hag _ _ => h GT hGT hGK σ Γ e T tys vs1 vs2 hok hmk hE hag,
+    fun h GT hGT hGK σ Γ e T tys vs1 vs2 hok hmk hE hag =>
+      h GT hGT hGK σ Γ e T tys vs1 vs2 hok hmk hE hag leafTys_none inferInstance⟩
 
 /-- Evaluation gives the values that the leaf relation asks for, and comes to the lambdas that it
 lets be evaluated: from the bodies of these, and from those of the functions of the program. -/
@@ -2022,10 +2083,10 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     have := tr_trk_aux h hl d; rw [trk_def] at this; exact .refine this
   | _, _, _, _, .map h hd hok, hl, d => by
     rw [trk_def]; exact .map (trm_trk_aux h hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
-  | _, _, _, _, .mapS hK _ h hd hok, hl, d => by
+  | _, _, _, _, .mapS hK _ _ h hd hok, hl, d => by
     rw [trk_def]
     exact .mapS hK (fun κ => trc_trk_aux (h κ) hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
-  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl, d => by
+  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hmk hGK hdom hval hstk hag, hl, d => by
     rw [trk_def]
     exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
       have := tr_trk_aux (hval x T a a' h1 h2 h3) hl d; rwa [trk_def] at this) hstk hag
@@ -2456,7 +2517,7 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → v
   | _, _, _, _, .sem _ ha _ => by obtain ⟨_, _, _, rfl⟩ := ha; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
   | _, _, _, _, .perm _ _ ha _ _ => ha
-  | _, _, _, _, .mapS _ _ h hd hok => by
+  | _, _, _, _, .mapS _ _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap (h κ), tr_valTy hd⟩, hok.1.1⟩, hok.2.1⟩
 
@@ -2509,7 +2570,7 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
   | _, _, _, _, .perm _ _ _ hb _ => hb
-  | _, _, _, _, .mapS _ _ h hd hok => by
+  | _, _, _, _, .mapS _ _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap_r (h κ), tr_valTy_r hd⟩, hok.1.2⟩, hok.2.2⟩
 
@@ -2624,7 +2685,7 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
     subst hl'
     cases hT
     exact ⟨_, _, hrel Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr, hev Ws O n xs ys r (fun _ h => h) hW (trl_relL hxy) hr⟩
-  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy, hgx, hgy =>
+  | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hmk hGK hdom hval hstk hag, hl', _, _, hT, xs, ys, hxy, hgx, hgy =>
     fun r hr => by
     subst hl'
     cases hT
@@ -2636,7 +2697,7 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
       · rename_i bs hbs
         obtain ⟨bs', hbs', hE⟩ := tenv_bind (Ts := erase_all _) ⟨hdom, hval, hstk⟩
           (by rwa [erase_all_erase_all]) hbs
-        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE hag
+        obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT hGK σ _ _ _ _ _ _ hb hmk hE hag
           (fun L h => ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h).2.2.2.2.2 L h)
           ⟨fun L h => by
             obtain ⟨hs, hg, -, hp, -⟩ := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h).2
@@ -2661,7 +2722,7 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
   | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _, _, _ | _, _, _, _, .set _ _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _, _, _ | _, _, _, _, .map _ _ _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .refine _, _, _, _, hT, _, _, _, _, _
-  | _, _, _, _, .mapS _ _ _ _ _, _, _, _, hT, _, _, _, _, _ => by cases hT
+  | _, _, _, _, .mapS _ _ _ _ _ _, _, _, _, hT, _, _, _, _, _ => by cases hT
 
 /-- Related function values applied to related arguments. -/
 theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
@@ -2827,7 +2888,8 @@ theorem tr_interp_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
 
 omit hW in
 /-- A call of an instance of `GT` on related arguments. -/
-theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    (hGK : GTKeys P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
@@ -2843,7 +2905,7 @@ theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty ×
     fun q hq h L hL _ _ _ _ _ _ hf =>
       (hl L hL).2.1.tys_call hGT q hq h.1 hf tps0 tenv (by rw [h.2]; exact htd.out L hL)
   exact tr_call_body hGT tps0 tenv (fun hn q hq hqg hqt' _ _ _ _ _ _ hf w1 w2 hok hE hag hB hG =>
-    hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag (fun L h => hqt q hq ⟨hqg, hqt'⟩ L h hf)
+    hpred hn GT hGT hGK _ _ _ _ _ _ _ hok (hGK.fn hq hqg hf) hE hag (fun L h => hqt q hq ⟨hqg, hqt'⟩ L h hf)
       ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
         subst h; exact (hl L rfl).2.1.call hGT q hq hqg hf tps0 tenv
           (by rw [hqt']; exact htd.out L rfl) _ rfl⟩⟩) hg hxy hx hy hag
@@ -2852,6 +2914,7 @@ theorem tr_call (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty ×
 omit hW in
 /-- A call of an instance of `GT` of an uninterpreted function on related arguments. -/
 theorem tr_interp (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    (hGK : GTKeys P GT)
     {f : Id} {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInterp GT f tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
@@ -2861,7 +2924,7 @@ theorem tr_interp (hl : LeafOk Ws P l) {GT : List (Callee × List Ty × List Ty 
     ER (TRq Ws P l (erase U)) (callInterp O P true n f tps0 tenv xs)
       (fun m => callInterp O P true m f tps0 tenv ys) :=
   tr_interp_body hGT (fun hn q hq hqf _ _ _ _ _ _ hf w1 w2 hok hE hB hG =>
-    hpred hn GT hGT _ _ _ _ _ _ _ hok hE tyAgree_nil (fun L h => (hl L h).2.1.tys_interp)
+    hpred hn GT hGT hGK _ _ _ _ _ _ _ hok (hGK.unint hq hqf hf) hE tyAgree_nil (fun L h => (hl L h).2.1.tys_interp)
       ⟨fun L h => ⟨hB.out L h, hG, ⟨[], _, w1, w2⟩, ⟨rfl, rooted_self, rooted_self⟩, by
       subst h; exact (hl L rfl).2.1.interp hGT q hq hqf hf _ rfl⟩⟩) hg tps0 tenv hxy hx hy htps
 end
