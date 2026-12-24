@@ -1482,6 +1482,9 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   equals : HasEquals N eq b1 b2 P
   h12 : b1 ≠ b2
   keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i)
+  /-- The input compares the elements with any fuel, which the converse of the encoding with the
+  same fuel needs (`Inox/EncodedBack.lean`). -/
+  keyT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)
   key : ∀ i, S.foElem i = true → KeyRel O P (R i) (E i)
   /-- The equality of the elements `S.flatElem` needs no more fuel in the encoded program. -/
   flat : ∀ i, S.foElem i = true → S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' → ∀ fuel,
@@ -1594,6 +1597,9 @@ structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
   equals : HasEquals N eq b1 b2 P
   h12 : b1 ≠ b2
   keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (R i)) (E i)
+  /-- The input compares the elements with any fuel, which the converse of the encoding with the
+  same fuel needs (`Inox/EncodedBack.lean`). -/
+  keyT : ∀ i, S.foElem i = true → KeyAll O Ps (Dom (R i)) (E i)
   key : ∀ i, S.foElem i = true → KeyRel O P (R i) (E i)
   flat : ∀ i, S.foElem i = true → S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' → ∀ fuel,
     O.value_eq P fuel a' b' = .Ok (E i a b)
@@ -1614,6 +1620,7 @@ theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Valu
   equals := h.equals
   h12 := h.h12
   keyS := h.keyS
+  keyT := h.keyT
   key := h.key
   flat := h.flat
   passed := h.passed

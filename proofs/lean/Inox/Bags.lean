@@ -509,6 +509,21 @@ theorem KeyEq.ofEv {O : Oracle} {P : Program} {K : Value → Prop} {E : Value �
   ⟨fun a b ha hb => .of_mono (fun _ _ h => Inox.Bridge.value_eq_mono_all hO h a b) (eq a b ha hb), refl, symm,
     trans⟩
 
+/-- The equality of the program decides `E` on the elements `K` with any fuel: it never runs out of
+fuel there, as the equality of values of sorts without an equality of their own doesn't. -/
+def KeyAll (O : Oracle) (P : Program) (K : Value → Prop) (E : Value → Value → Bool) : Prop :=
+  ∀ fuel a b, K a → K b → O.value_eq P fuel a b = .Ok (E a b)
+
+/-- An equality that has a result with any fuel has that of `KeyEq`. -/
+theorem KeyAll.of {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool}
+    (hE : KeyEq O P K E) (h : ∀ fuel a b, K a → K b → ∃ r, O.value_eq P fuel a b = .Ok r) :
+    KeyAll O P K E := fun fuel a b ha hb =>
+  let ⟨_, e⟩ := h fuel a b ha hb; e.trans (congrArg _ ((hE.eq a b ha hb).ok e))
+
+theorem KeyAll.sub {O : Oracle} {P : Program} {K K' : Value → Prop} {E : Value → Value → Bool}
+    (hT : KeyAll O P K E) (h : ∀ v, K' v → K v) : KeyAll O P K' E :=
+  fun fuel a b ha hb => hT fuel a b (h a ha) (h b hb)
+
 /-- `R` relates the elements of bags in a program to what the encoder makes of them in the program
 `P`, whose equality decides that of the elements, `E`, with enough fuel: elements that hold bags are
 compared by calling the equality of the encoder. -/
@@ -761,6 +776,50 @@ theorem bag_merge_ends (hO : O.Sound) (hE : KeyEq O P K E) (op : BagOp) {ys : Li
       (bag_set_ends hE hacc hx _) (bag_merge_ends hO hE op hys (canon_set hE hacc hx _) hrest)).congr
         fun fuel => by cases h : bag_set O P fuel acc x (bag_combine op n (mult E ys x)) <;> simp [h]
 
+/-- Where the elements are compared with any fuel, so are the operations. -/
+theorem bag_get_eq (hO : O.Sound) (hE : KeyEq O P K E) (hT : KeyAll O P K E) : ∀ {xs : List BagEntry},
+    Canon E K xs → ∀ {v : Value}, K v → O.bag_get P fuel xs v = .Ok (mult E xs v)
+  | [], _, _, _ => by rw [hO.bag_get]; rfl
+  | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩, v, hv => by
+    rw [hO.bag_get]
+    simp only [hT _ x v hx hv, mult]
+    split
+    · rfl
+    · exact bag_get_eq hO hE hT hrest hv
+
+theorem bag_remove_eq (hE : KeyEq O P K E) (hT : KeyAll O P K E) : ∀ {xs : List BagEntry},
+    Canon E K xs → ∀ {v : Value}, K v → bag_remove O P fuel xs v = .Ok (remove E xs v)
+  | [], _, _, _ => by rw [bag_remove]; rfl
+  | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩, v, hv => by
+    rw [bag_remove]
+    simp only [hT _ x v hx hv, remove]
+    split
+    · exact bag_remove_eq hE hT hrest hv
+    · rw [bag_remove_eq hE hT hrest hv]
+
+theorem bag_set_eq (hE : KeyEq O P K E) (hT : KeyAll O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {v : Value}
+    (hv : K v) (n : Int) : bag_set O P fuel xs v n = .Ok (set E xs v n) := by
+  rw [bag_set, bag_remove_eq hE hT hxs hv]
+  simp only [set]
+  split <;> rfl
+
+theorem bag_add_all_eq (hO : O.Sound) (hE : KeyEq O P K E) (hT : KeyAll O P K E) : ∀ {xs acc : List BagEntry},
+    Canon E K acc → Canon E K xs → bag_add_all O P fuel acc xs = .Ok (addAll E acc xs)
+  | [], _, _, _ => by rw [bag_add_all]; rfl
+  | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ => by
+    rw [bag_add_all]
+    simp only [bag_get_eq hO hE hT hacc hx, bag_set_eq hE hT hacc hx, addAll]
+    exact bag_add_all_eq hO hE hT (canon_set hE hacc hx _) hrest
+
+theorem bag_merge_eq (hO : O.Sound) (hE : KeyEq O P K E) (hT : KeyAll O P K E) (op : BagOp) {ys : List BagEntry}
+    (hys : Canon E K ys) : ∀ {xs acc : List BagEntry}, Canon E K acc → Canon E K xs →
+      bag_merge O P fuel op acc xs ys = .Ok (merge E op acc xs ys)
+  | [], _, _, _ => by rw [bag_merge]; rfl
+  | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ => by
+    rw [bag_merge]
+    simp only [bag_get_eq hO hE hT hys hx, bag_set_eq hE hT hacc hx, merge]
+    exact bag_merge_eq hO hE hT op hys (canon_set hE hacc hx _) hrest
+
 /-! ### The equality of bags -/
 
 /-- Each entry of `xs` has its multiplicity in `ys`. -/
@@ -779,6 +838,17 @@ theorem sub_bag_ends (hO : O.Sound) (hE : KeyEq O P K E) {ys : List BagEntry}
     by_cases h : n = mult E ys x
     · simpa [h, sub] using sub_bag_ends hO hE hys hrest
     · exact .const fun _ => by simp [h, sub]
+
+theorem sub_bag_eq (hO : O.Sound) (hE : KeyEq O P K E) (hT : KeyAll O P K E) {ys : List BagEntry}
+    (hys : Canon E K ys) : ∀ {xs : List BagEntry}, Canon E K xs →
+    O.sub_bag P fuel xs ys = .Ok (sub E xs ys)
+  | [], _ => by rw [hO.sub_bag]; rfl
+  | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩ => by
+    rw [hO.sub_bag]
+    simp only [bag_get_eq hO hE hT hys hx, sub]
+    by_cases h : n = mult E ys x
+    · simp [h, sub_bag_eq hO hE hT hys hrest]
+    · simp [h]
 
 theorem sub_iff {ys : List BagEntry} : ∀ {xs : List BagEntry},
     sub E xs ys = true ↔ ∀ x n, BagEntry.BagEntry x n ∈ xs → n = mult E ys x
@@ -841,6 +911,42 @@ theorem bag_eq_sub (hE : KeyEq O P K E) {xs ys : List BagEntry} (hxs : Canon E K
     obtain ⟨x, n, hmem, hx, hn⟩ := mult_entry hne
     rw [← hn, sub_iff.1 hsub x n hmem]
     exact mult_congr hE hys (canon_key hxs hmem) hw hx
+  by_cases h : ∀ w, K w → mult E xs w = mult E ys w
+  · have h1 : sub E xs ys = true :=
+      sub_iff.2 fun x n hmem => by
+        rw [← h x (canon_key hxs hmem), mult_mem hE hxs hmem]
+    have h2 : sub E ys xs = true :=
+      sub_iff.2 fun x n hmem => by
+        rw [h x (canon_key hys hmem), mult_mem hE hys hmem]
+    simp [h1, h2, decide_eq_true h]
+  · rw [decide_eq_false h]
+    by_cases h1 : sub E xs ys = true
+    · by_cases h2 : sub E ys xs = true
+      · exfalso
+        apply h
+        intro w hw
+        by_cases c1 : mult E xs w = 0
+        · by_cases c2 : mult E ys w = 0
+          · omega
+          · exact (half hys hxs h2 w hw c2).symm
+        · exact half hxs hys h1 w hw c1
+      · simp [h1, h2]
+    · simp [h1]
+
+open Classical in
+/-- `bag_value_ends`, where the elements are compared with any fuel. -/
+theorem bag_value_eq (hO : O.Sound) (hE : KeyEq O P K E) (hT : KeyAll O P K E) {xs ys : List BagEntry}
+    (hxs : Canon E K xs) (hys : Canon E K ys) (t u : Ty) :
+    O.value_eq P fuel (.BagV t xs) (.BagV u ys) =
+      .Ok (decide (∀ w, K w → mult E xs w = mult E ys w)) := by
+  have half : ∀ {xs ys : List BagEntry}, Canon E K xs → Canon E K ys →
+      sub E xs ys = true → ∀ w, K w → mult E xs w ≠ 0 → mult E xs w = mult E ys w := by
+    intro xs ys hxs hys hsub w hw hne
+    obtain ⟨x, n, hmem, hx, hn⟩ := mult_entry hne
+    rw [← hn, sub_iff.1 hsub x n hmem]
+    exact mult_congr hE hys (canon_key hxs hmem) hw hx
+  rw [hO.value_eq]
+  simp only [sub_bag_eq hO hE hT hys hxs, sub_bag_eq hO hE hT hxs hys]
   by_cases h : ∀ w, K w → mult E xs w = mult E ys w
   · have h1 : sub E xs ys = true :=
       sub_iff.2 fun x n hmem => by

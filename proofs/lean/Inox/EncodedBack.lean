@@ -277,7 +277,7 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
       obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
       have e := (Inox.Bridge.value_eq_mono_all hB.sound (Int.le_max_left fuel m) _ _).ok he
       rw [hm _ (Int.le_max_right fuel m)] at e
-      exact same (by rw [(hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩, e])
+      exact same (by rw [hB.keyT i hfo _ _ _ ⟨_, hv⟩ ⟨_, hw⟩, e])
   | other a n =>
     cases hb
     refine same ?_
@@ -302,7 +302,7 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E S eq b1 b2)
       rw [hB.sound.value_eq] at e
       simp only [sort_equality_bag hB.wrap,
         Inox.FMono.fcall_sound (hm _ (Int.le_max_right fuel m))] at e
-      exact same (by rw [bag_value_eq hB.sound (hB.keyS i hfo) hxs hys, ← e])
+      exact same (by rw [bag_value_eq hB.sound (hB.keyS i hfo) (hB.keyT i hfo) hxs hys, ← e])
   | tupleNil =>
     cases hb
     refine same ?_
@@ -1039,7 +1039,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have hk : Dom (R i) ve := ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
     exact ⟨_, by
       simp only [fevalA, feval_bag_entriesA, feval_intA, ee,
-        bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
+        bag_set_nil (E := E i)]
       rfl⟩
   | singleZero i hi hbase hA0 n hn hek he ihe =>
     have hfo := hek.2
@@ -1078,7 +1078,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
           | int mv =>
           exact ⟨_, by
             simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
-              bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
+              bag_set_nil (E := E i)]
             rfl⟩
         · cases hbv
         · cases hbv
@@ -1123,7 +1123,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
             by_cases hpos : 0 < mv
             · exact ⟨_, by
                 simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
-                  bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk]
+                  bag_set_nil (E := E i)]
                 rfl⟩
             · exact ⟨_, by
                 simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em, bag_set, bag_remove,
@@ -1170,7 +1170,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
             cases eb
             exact ⟨_, by
               simp only [fevalA, bag_entries_append, hacc, feval_bag_entriesA, ee, feval_intA, em,
-                bag_set_eq (hB.keyS i hfo) hxs hk]
+                bag_set_eq (hB.keyS i hfo) (hB.keyT i hfo) hxs hk]
               rfl⟩
           · cases eb
           · cases eb
@@ -1196,8 +1196,8 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ t xs c args hxs henc hc =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk,
-        bag_set_eq (hB.keyS i hfo) hxs hk, bag_with]
+      simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) (hB.keyT i hfo) hxs hk,
+        bag_set_eq (hB.keyS i hfo) (hB.keyT i hfo) hxs hk, bag_with]
       rfl⟩
   | union i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1215,7 +1215,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_add_all_eq hO (hB.keyS i hfo) hxs hys, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_add_all_eq hO (hB.keyS i hfo) (hB.keyT i hfo) hxs hys, bag_with]
       rfl⟩
   | difference i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1233,7 +1233,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) .DifferenceOp hys (acc := []) trivial hxs, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) (hB.keyT i hfo) .DifferenceOp hys (acc := []) trivial hxs, bag_with]
       rfl⟩
   | intersection i hi ha oa hb ob iha ihb =>
     intro hu
@@ -1251,7 +1251,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ u ys c2 args2 hys heb hc2 =>
     exact ⟨_, by
-      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) .IntersectionOp hys (acc := []) trivial hxs, bag_with]
+      simp only [fevalA, bag_of_eval ea, bag_of_eval eb, bag_entries, bag_merge_eq hO (hB.keyS i hfo) (hB.keyT i hfo) .IntersectionOp hys (acc := []) trivial hxs, bag_with]
       rfl⟩
   | mult i hi hek he hb ob ihe ihb =>
     have hfo := hek.2
@@ -1271,7 +1271,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
       | bag _ t xs c args hxs henc hc =>
       exact ⟨_, by
-        simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk]
+        simp only [fevalA, bag_of_eval eb, ee, bag_entries, bag_get_eq hO (hB.keyS i hfo) (hB.keyT i hfo) hxs hk]
         rfl⟩
     · cases hv'
     · cases hv'
