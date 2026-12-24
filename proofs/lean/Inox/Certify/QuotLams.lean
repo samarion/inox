@@ -144,7 +144,7 @@ def quotLiftOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (l : Li
 creates them. -/
 def quotLiftCodes (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) : List LamCode :=
   (((liftLams r (sigsR r) L).map fun l => { l with place := [] }).filter (quotLiftOk R r L es)).map
-    (·.code (dataOf r))
+    (·.code (dataOf r) [])
 
 /-- What the rules know of the lambdas of an input with quotients: the applications that run bodies. -/
 def quotLamTab (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) : LamTab :=
@@ -572,7 +572,7 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     (hEnv : EnvTy (dataOf r) (queryVars r) (.Env [] bs')) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) m M)
     (hV : VarsOk (dataOf r) (queryVars r) (.Env [] bs') M) {l : LiftLam} (he : quotLiftOk R r L es l = true) :
-    (l.code (dataOf r)).Runs (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) M := by
+    (l.code (dataOf r) []).Runs (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) M := by
   unfold quotLiftOk at he
   split at he
   swap
@@ -605,10 +605,10 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     obtain ⟨p, hp, he⟩ := List.mem_map.mp (Inox.Lowered.mem_of_lookup hz)
     cases he
     exact ⟨p, hp, rfl, rfl⟩
-  have hEt : EnvTy (dataOf r) (l.code (dataOf r)).ctx
+  have hEt : EnvTy (dataOf r) (l.code (dataOf r) []).ctx
       (.Env [] (Inox.Classes.zipBind (l.caps.map LiftCap.id) (l.caps.map f))) := by
     intro z T hz v hv
-    obtain ⟨p, hp, rfl, rfl⟩ := hlkc z T hz
+    obtain ⟨p, hp, rfl, rfl⟩ := hlkc z T (by simpa [LiftLam.code] using hz)
     simp only [env_vars] at hv
     rw [hbQ p hp] at hv
     cases hv
@@ -624,9 +624,9 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     exact ⟨wf p, hbI p hp, hbQ p hp, hwf p hp, hwfk p hp⟩
   refine ⟨[], _, ⟨hEt, fun z T hz => ?_⟩, quotCode_runs H.toQuotBase hO hTW hty hsrc hS hP hbody hlc hEt hEv
     hcap hj hcode⟩
-  obtain ⟨p, hp, rfl, rfl⟩ := hlkc z T hz
+  obtain ⟨p, hp, rfl, rfl⟩ := hlkc z T (by simpa [LiftLam.code] using hz)
   refine ⟨f p, hbQ p hp, ?_⟩
-  have h1 : (l.code (dataOf r)).caps.lookup p.id = some (p.ty, p.tm) :=
+  have h1 : (l.code (dataOf r) []).caps.lookup p.id = some (p.ty, p.tm) :=
     Inox.Joined.lookup_nodup (p := (p.id, p.ty, p.tm))
       (by simpa only [LiftLam.code, List.map_map, Function.comp_def] using hni)
       (List.mem_map_of_mem (f := fun p : LiftCap => (p.id, p.ty, p.tm)) hp)
