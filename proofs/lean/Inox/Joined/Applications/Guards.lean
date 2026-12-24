@@ -969,11 +969,67 @@ theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermStep
     hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_tcv hc) h
     (sortTyped_wf hO hD hLrefs hc.1.2)
 
+/-- The type of the guard (`guardTy`) is the type of the parameter, up to the names that they
+bind. -/
+theorem guardTy_alpha (tys : List (Id × LK × Ty)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
+    guardTy tys γ x T = T ∨ (isFnTy (guardTy tys γ x T) = false ∧ isFnTy T = false ∧
+      tyAlphaV (guardTy tys γ x T) T = true) := by
+  unfold guardTy
+  split
+  · next g hf =>
+    have h := List.find?_some hf
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨t, ht, ha⟩ := (Option.any_eq_true _ _).mp h.2
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
+    exact .inr (by rw [ht]; exact ⟨ha.1.1, ha.1.2, ha.2⟩)
+  · exact .inl rfl
+
+/-- Typings at types that are the same up to the names that they bind are equivalent questions. -/
+theorem sq_has_type_tyAlphaV {P : Program} {vars : List Binding} {v : Value} {T1 T : Ty}
+    (h : tyAlphaV T1 T = true) :
+    QEquiv.SQ (.has_type P (.Env [] vars) v T1) (.has_type P (.Env [] vars) v T) := by
+  unfold tyAlphaV at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · cases Inox.Lowered.tyEq_eq _ _ _ h
+    exact Inox.Local.sq_has_type_agree fun _ _ => rfl
+  · split at h
+    case h_2 => cases h
+    case h_1 qs hpq =>
+    have hpt := (Inox.Alpha.pair_ok (tys := []) 100).2 _ _ _ _ hpq
+    have hdg : ∀ x y, IdPair.IdPair x y ∈ qs → x = y ∧ occurs_free_type x T = true :=
+      fun x y hm => by
+        have := List.all_eq_true.mp h _ hm
+        simp only [Bool.and_eq_true, beq_iff_eq] at this
+        exact this
+    exact .inr (.step (.has_type (Equivalent.eqv_refl _) ⟨[], [], vars, vars, [], rfl, rfl, qs, hpt,
+      Inox.Local.rel_agree (fun x y hm => (hdg x y hm).1)
+        (pe := fun z => occurs_free_type z T = true) (fun x y hm => (hdg x y hm).2)
+        fun _ _ => rfl⟩))
+
+/-- `GuardUp` of a type is `GuardUp` of the types that are the same up to the names they bind. -/
+theorem guardUp_alpha {G : Graph} {O : Oracle} {Ps P : Program}
+    (hTW : O.TypingWF Ps) {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {g : Option Id}
+    {T1 T T' : Ty} {k : LK} (ha : T1 = T ∨ (isFnTy T1 = false ∧ isFnTy T = false ∧ tyAlphaV T1 T = true))
+    (h : GuardUp G O Ps P S C Cd CT g T1 T' k) : GuardUp G O Ps P S C Cd CT g T T' k := by
+  rcases ha with rfl | ⟨hf1, -, ha⟩
+  · exact h
+  intro E' w
+  refine ⟨(h E' w).1, fun hw => ?_⟩
+  obtain ⟨bb, hbb, hu⟩ := (h E' w).2 hw
+  refine ⟨bb, hbb, fun hb E hE => ?_⟩
+  obtain ⟨u, hn, hk, hv, ht⟩ := hu hb E hE
+  obtain ⟨tys, vars⟩ := E
+  cases hE
+  have hsq := sq_has_type_tyAlphaV (P := Ps) (vars := vars) (v := u) ha
+  refine ⟨u, fun hf => hn (hf.inv hTW.rhs_sq (Inox.QEquiv.sq_equivalence.symm hsq)), hk, hv,
+    fun _ => ?_⟩
+  exact (hTW.respecting _ _ hsq).symm.trans (ht hf1)
+
 /-- The parameters of the quantifiers that `lowerForallG` lowers are of `GuardUp`: where the graph
 answers a typing symbol by `typingGS`, a value `w` of the sort of the parameter at which it is
 `true` has the SMT value of a lowering of a value of the type of the parameter, and is that
 lowering, as the values of the sort are given by their SMT values (`trV_inj_plain`). -/
-theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link} [PerLink O R L]
+theorem guardUp_linkAt {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link} [PerLink O R L]
     {cd : Ty → Value → Int} {Cd : Vals} {CT : DCodes}
     (hO : O.Sound) (hTW : O.TypingWF R.program) (hCs : ClassCodes O R.program cd)
     (hTQ : O.TypingWF (linkProgram R r L0))
@@ -994,11 +1050,11 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hWW : ∀ a c s', (L.sig R).wraps a = some (c, s') → ∀ E v,
       O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])))
     (hCd : Cd = CodeTy O R L) (hCT : CT = linkCT O cd R L) {γ : List (Id × Id)} :
-    ∀ x T p k g, guardedParam (L.sig R) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) γ x T = some (p, k, g) →
+    ∀ x T p k g, guardedParamAt (L.sig R) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) γ x T = some (p, k, g) →
       ∃ T', p = .Param x T' ∧
         GuardUp G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) Cd CT g T T' k := by
   intro x T p k g h
-  simp only [guardedParam] at h
+  simp only [guardedParamAt] at h
   split at h
   case h_1 y g0 T' k0 hγ he =>
     -- a parameter of a type of elements
@@ -1137,6 +1193,36 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   simp only [Bool.and_eq_true] at hg
   cases Inox.Lowered.tyEq_eq _ _ _ hg.2
   exact tysCheck_tup (hTc _ (List.mem_of_find?_eq_some hf)) hg.1.2 hs
+
+/-- `guardUp_linkAt` at the type of the guard (`guardTy`). -/
+theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link} [PerLink O R L]
+    {cd : Ty → Value → Int} {Cd : Vals} {CT : DCodes}
+    (hO : O.Sound) (hTW : O.TypingWF R.program) (hCs : ClassCodes O R.program cd)
+    (hTQ : O.TypingWF (linkProgram R r L0))
+    (hD : DataOk (dataOf r))
+    (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
+    (hC : Ctors R.program (linkProgram R r L0) (L.sig R))
+    (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
+    (hrmF : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
+    (hLrefs : L0.refinements R = L.refinements R)
+    (hTys : ∀ g g0 k T, L.tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGB (L.mngC O cd R g) (dataOf r) O R.program (L.sig R).cmap
+        (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T))
+    (hTc : ∀ t ∈ L.tys, tysCheck R r L t = true)
+    {up : Value → Value}
+    (hU : UpOk G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) Cd up (lowM R r L) CT)
+    (hWF : ∀ s Ts s', (s, Ts, s') ∈ lowM R r L → ∀ E v,
+      O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])))
+    (hWW : ∀ a c s', (L.sig R).wraps a = some (c, s') → ∀ E v,
+      O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])))
+    (hCd : Cd = CodeTy O R L) (hCT : CT = linkCT O cd R L) {γ : List (Id × Id)} :
+    ∀ x T p k g, guardedParam (L.sig R) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) γ x T = some (p, k, g) →
+      ∃ T', p = .Param x T' ∧
+        GuardUp G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) Cd CT g T T' k  := by
+  intro x T p k g h
+  obtain ⟨T', hp, hU⟩ := guardUp_linkAt hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hTys hTc hU hWF hWW
+    hCd hCT (γ := γ) x _ p k g h
+  exact ⟨T', hp, guardUp_alpha hTW (guardTy_alpha _ _ _ _) hU⟩
 
 /-- `guardUp_link` of the parameters of `guardedParamD`: those of a type of function values that
 mentions the variables of the input, guarded by a typing symbol of `Link.tysD`, which the graph `G`

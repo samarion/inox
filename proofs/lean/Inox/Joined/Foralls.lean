@@ -5991,12 +5991,19 @@ def elemGuard (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × 
   | some (_, k, T'), some (_, k') => k.eqB k' && Inox.Lowered.tyEq 100 T' T
   | _, _ => false
 
+/-- The types are the same up to the names of the variables they bind, and pair each free variable
+with itself, one that `U` mentions. -/
+def tyAlphaV (T U : Ty) : Bool :=
+  Inox.Lowered.tyEq 100 T U || match Inox.Alpha.pairT 100 [] T U with
+    | some ps => ps.all fun | .IdPair x y => x == y && occurs_free_type x U
+    | none => false
+
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
 has it, with its kind and the typing symbol that guards it: at the sort that `T` is lowered to
 (`ge`, for the types of elements, or `guardedTup`, for dependent tuples, or `guardedFn`, for function
 values), guarded, where `γ` has a typing symbol of `T` for `x`, or without a guard, as `dataParam` has
 it, or at the sort that `fe` gives, where all its values are what values of `T` are lowered to. -/
-def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+def guardedParamAt (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
     Option (Param × LK × Option Id) :=
   match γ.find? fun e => e.1 == x && elemGuard tys T ge e.2, ge T with
@@ -6010,6 +6017,21 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
   | none => ((dataParam S.wraps S.qfn M S.instOf x T).or
       ((fe T).map fun (T', k) => (.Param x T', k))).map fun (p, k) => (p, k, none)
 
+/-- The type `T` of a parameter under the name `x`, or the type of the typing symbol that `γ`
+guards `x` with, where it is `T` up to the names of the variables they bind (`tyAlphaV`): the query
+may name the variable of a refinement otherwise than the input. -/
+def guardTy (tys : List (Id × LK × Ty)) (γ : List (Id × Id)) (x : Id) (T : Ty) : Ty :=
+  match γ.find? fun e => e.1 == x && (tys.find? (·.1 == e.2)).any
+      fun t => !isFnTy t.2.2 && !isFnTy T && tyAlphaV t.2.2 T with
+  | some (_, g) => ((tys.find? (·.1 == g)).map (·.2.2)).getD T
+  | none => T
+
+/-- `guardedParamAt` the type of the guard (`guardTy`). -/
+def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
+    Option (Param × LK × Option Id) :=
+  guardedParamAt S M tys ge fe γ x (guardTy tys γ x T)
+
 /-- `guardedParam` of each parameter. -/
 def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) :
@@ -6020,13 +6042,6 @@ def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id ×
     | some (p, k, g), some (ps', ks, gs) => some (p :: ps', k :: ks, g :: gs)
     | _, _ => none
   | _, _ => none
-
-/-- The types are the same up to the names of the variables they bind, and pair each free variable
-with itself, one that `U` mentions. -/
-def tyAlphaV (T U : Ty) : Bool :=
-  Inox.Lowered.tyEq 100 T U || match Inox.Alpha.pairT 100 [] T U with
-    | some ps => ps.all fun | .IdPair x y => x == y && occurs_free_type x U
-    | none => false
 
 /-- The typing symbol `g` is one of `tysD`, of the types that mention variables (`Link.tysD`), and of
 none of `tys`: one of the type `T` of function values, which mentions the variables `vs` only and no
