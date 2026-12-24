@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.Fine
+public import Inox.Certify.AllCalls
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -43,10 +44,10 @@ def NestOk [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : Li
   ∀ x, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) → Own G O P D qs x → Fine qs q.bad x →
     ∃ w, ClassOf G O P D q (.ADTV q.c [] [x]) w ∧ HasV D w (.ADTType q.d []) ∧ ClassOf G O P D q w w
 
-/-- The fields of the classes that the class function of `q` gives are their own classes. -/
+/-- The classes that the class function of `q` gives, and their fields, are their own classes. -/
 def PartsOwn [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : List Data) (qs : List ClassSig)
     (q : ClassSig) : Prop :=
-  ∀ n v w, fcall G O P n q.g [] [] [v] = .Ok w → HasV D w (.ADTType q.d []) →
+  ∀ n v w, fcall G O P n q.g [] [] [v] = .Ok w → HasV D w (.ADTType q.d []) → ClassOf G O P D q w w ∧
     ∀ q' ∈ qs, ∀ w', PartOf D w (.ADTType q.d []) w' (.ADTType q'.d []) → ClassOf G O P D q' w' w'
 
 section Check
@@ -103,13 +104,38 @@ def nestItems (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (k : ClassShape
       else []
     | _ => []
 
-/-- The classes of `nestItems` for the quotients `ns`, and the symbols that `defs` gives them and the variables
+/-- The classes of the terms `ts` that the calls `J` give values, by the normal forms `norm`, under their
+guards: a class function that gives a value was given a construction that has a class, whatever the steps
+show of its representation. -/
+def calledItems (norm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm)) (q : ClassSig) (k : ClassShape)
+    (ts : List SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
+  let N := (J.filter fun p => decide (smtHead p.2 = ClassShape.head D k.sg) && decide (__smtx_typeof p.1 = .Bool)).map
+    fun p => (p.1, norm p.2)
+  if N.isEmpty || k.sg.app || !tyBeq k.sg.ret (.ADTType q.d []) then [] else ts.flatMap fun t =>
+    match t with
+    | .Apply h a =>
+      if decide (h = ClassShape.head D k.sg) then match N.find? fun p => decide (p.2 = norm t) with
+        | some p => [(t, k.rep D a), (t, k.sel a), (t, k.sel t)].map (guardTests p.1, ·)
+        | none => []
+      else []
+    | _ => []
+
+/-- The classes of `nestItems`, and those of `calledItems` of the other terms. -/
+def allItems (norm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm))
+    (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (q : ClassSig) (k : ClassShape) (ts : List SmtTerm) :
+    List (List SmtTerm × SmtTerm × SmtTerm) :=
+  let I := nestItems D S Γ F V qs ns cs k ts
+  I ++ calledItems D norm J q k (ts.filter fun t => !I.any fun i => decide (i.2.1 = t))
+
+variable (norm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm))
+
+/-- The classes of `allItems` for the quotients `ns`, and the symbols that `defs` gives them and the variables
 `ps`, with their types. -/
 def nestRoots (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id) (defs : List (SmtTerm × SmtTerm))
     (ts : List SmtTerm) : List (SmtTerm × Ty) :=
   (defs.filterMap fun p => (varTy D Γ ps p.2).map (p.1, ·)) ++ ns.flatMap fun q => match classShape D S q with
     | none => []
-    | some k => ((nestItems D S Γ F V qs ns cs k ts).filterMap fun i => if i.1.isEmpty then some i.2 else none).flatMap fun i =>
+    | some k => ((allItems D S Γ F V qs ns norm J cs q k ts).filterMap fun i => if i.1.isEmpty then some i.2 else none).flatMap fun i =>
       (i.1 :: defs.filterMap fun p => if p.2 = i.1 then some p.1 else none).map (·, .ADTType q.d [])
 
 /-- The clauses of the classes of the quotients `ns` among the terms `ts`, and of their fields that are of the
@@ -118,12 +144,12 @@ of the classes, and the parts of the variables `ps` are their own classes. -/
 def nestClausesWith (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (ps : List Id) (defs : List (SmtTerm × SmtTerm))
     (ts : List SmtTerm) : List SmtTerm :=
   if decide (qs.map (·.c)).Nodup && freeClosed D qs F && fineData D V F && ns.all (fun q => q.bad.all V.contains) then
-    let rs := nestRoots D S Γ F V qs ns cs ps defs ts
+    let rs := nestRoots D S Γ F V qs ns norm J cs ps defs ts
     let B := fun t => (rs.find? fun p => decide (p.1 = t)).map Prod.snd
     qs.flatMap fun q => match classShape D S q with
       | none => []
       | some k =>
-        let cs := if ns.contains q then nestItems D S Γ F V qs ns cs k ts else []
+        let cs := if ns.contains q then allItems D S Γ F V qs ns norm J cs q k ts else []
         let es := fieldItems D q k B ts ++ cs
         itemClauses D k es (es ++ testedItems D q k Γ ps ts) ++
           cs.map (fun a => impsOf a.1 (.eq (k.cls D a.2.1) a.2.1))
@@ -148,12 +174,14 @@ def nestCallsWith (cs : List (SmtTerm × List (SmtTerm × SmtTerm))) (C : List S
 
 end Check
 
-/-- The clauses of the quotients `ns` of the steps of `r`, for classes of own representations and their fields. -/
-def nestX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig) : List SmtTerm :=
+/-- The clauses of the quotients `ns` of the steps of `r`, for classes of own representations and their fields,
+and those of the calls that have values. -/
+def nestX (r : TermSteps) (ps : List Id) (qs ns : List ClassSig)
+    (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   if ns.isEmpty then [] else
     let V := (ns.flatMap (·.bad)).eraseDups
     nestClausesWith (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (freeFineData (dataOf r) qs V) V qs ns (defCases r) ps (stepDefs r) (stepSubterms r)
+      (freeFineData (dataOf r) qs V) V qs ns (normCall (Inox.Rules.pathsI r)) (leastGuards J) (defCases r) ps (stepDefs r) (stepSubterms r)
 
 /-- The calls of the class functions and of the equivalences of the quotients `ns` at own representations, in
 the steps of `r` and in the bodies of the functions that these call. -/
@@ -362,6 +390,81 @@ theorem nestItems_ok {cs : List (SmtTerm × List (SmtTerm × SmtTerm))} (hcs : �
   · obtain ⟨y, rfl⟩ := (hok q (hns q hq).1).shape w hwT
     exact ⟨y, _, hwT, hww, hwT, hww, h1, eval_sel1 (dataOk_of_check hD) hc h1⟩
 
+omit hty hcoh hF hFV hVs hns hvars hV in
+/-- The classes of `calledItems` are ones, where the calls of `J` have values. -/
+theorem calledItems_ok (hty : LogosTyping) (hS : SigOk D S) (hCT : ∀ n, CallTy G O P D S n)
+    {norm : SmtTerm → SmtTerm} (hnorm : ∀ c, Called G O P D S M (norm c) ↔ Called G O P D S M c)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {q : ClassSig} (hq : q ∈ qs) (hPO : PartsOwn G O P D qs q)
+    {k : ClassShape} (hk : classShape D S q = some k) {ts : List SmtTerm} :
+    ∀ it ∈ calledItems D norm J q k ts, TestedOk G O P D q M it := by
+  obtain ⟨fx, hc, -, hg, hgn, hgp, hgs, -, -, -, hD, hvd, hvT⟩ := classShape_spec hk
+  intro it hit
+  unfold calledItems at hit
+  dsimp only at hit
+  split at hit
+  · cases hit
+  next hret =>
+  simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at hret
+  obtain ⟨⟨-, happ⟩, hret⟩ := hret
+  have hret := tyBeq_eq _ _ hret
+  obtain ⟨t, -, ht⟩ := List.mem_flatMap.mp hit
+  split at ht
+  swap
+  · cases ht
+  next h a =>
+  split at ht
+  swap
+  · cases ht
+  next hh =>
+  obtain rfl := of_decide_eq_true hh
+  split at ht
+  swap
+  · cases ht
+  next p hp =>
+  have hn := List.find?_some hp
+  obtain ⟨p, hpJ, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some hp)
+  obtain ⟨hpJ, hb⟩ := List.mem_filter.mp hpJ
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hb hn
+  obtain ⟨it, hin, rfl⟩ := List.mem_map.mp ht
+  refine ⟨fun g hg => ?_, fun htest => ?_⟩
+  · simp only [guardTests] at hg
+    split at hg
+    · cases hg
+    · obtain rfl := List.mem_singleton.mp hg
+      exact eval_bool hty hw hb.2
+  have hcall : Called G O P D S M (.Apply (ClassShape.head D k.sg) a) :=
+    (hnorm _).mp (hn ▸ (hnorm _).mpr (hJ p hpJ (by
+      by_cases h1 : p.1 = .Boolean true
+      · rw [h1]; simp only [__smtx_model_eval]
+      · exact htest _ (by simp [guardTests, h1]))))
+  obtain ⟨s, hs, us, vs, he, hus, hvs, n, w, hr⟩ := hcall
+  have hhd := congrArg smtHead he
+  have hargs := congrArg smtArgs he
+  simp only [smtHead_spine, smtHead, ClassShape.head] at hhd
+  obtain rfl : s = k.sg := sig_eq_of_name hS.nodup hs hg (nm_inj (uconst_inj hhd.symm))
+  simp only [smtArgs_spine, smtArgs, ClassShape.head, List.nil_append] at hargs
+  subst hargs
+  rw [hgs] at hvs
+  obtain ⟨v, rfl⟩ : ∃ v, vs = [v] := by
+    cases hvs with | cons _ h => cases h; exact ⟨_, rfl⟩
+  have hv : HasV D v (.ADTType q.d []) := (List.forall₂_cons.mp hvs).1
+  have hea : __smtx_model_eval M a = trV D v := by simpa using hus
+  rcases hr with ⟨-, hf⟩ | ⟨h, -⟩
+  swap
+  · exact absurd h happ
+  have hwT : HasV D w (.ADTType q.d []) := hret ▸ (hCT n).1 _ hg hgp [] _ _ (by rw [hgs]; exact hvs) hf
+  rw [hgn] at hf
+  have hww := (hPO n v w hf hwT).1
+  obtain ⟨x, rfl⟩ := (hok q hq).shape v hv
+  have hcl : ClassOf G O P D q (.ADTV q.c [] [x]) w := ⟨n, w, hf, hwT, rfl⟩
+  have h1 := eval_cls hg hgn hgp hgs hC hv hcl hea
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hin
+  rcases hin with rfl | rfl | rfl
+  · exact ⟨x, w, hv, hcl, hwT, hww, h1, eval_rep hty hD hc hvT hw hea⟩
+  · exact ⟨x, w, hv, hcl, hwT, hww, h1, eval_sel1 (dataOk_of_check hD) hc hea⟩
+  · obtain ⟨y, rfl⟩ := (hok q hq).shape w hwT
+    exact ⟨y, _, hwT, hww, hwT, hww, h1, eval_sel1 (dataOk_of_check hD) hc h1⟩
+
 end Sound
 
 section Sound
@@ -376,13 +479,15 @@ variable (hty : LogosTyping)
 include hty hok hns hvars hw hC hV
 
 /-- **The clauses of the classes of own representations hold.** -/
-theorem nestClausesWith_hold (hPO : ∀ q ∈ ns, PartsOwn G O P D qs q) (hPC : ∀ m, PCallsOk G O P D S m M)
+theorem nestClausesWith_hold (hS : SigOk D S) (hCT : ∀ n, CallTy G O P D S n)
+    {norm : SmtTerm → SmtTerm} (hnorm : ∀ c, Called G O P D S M (norm c) ↔ Called G O P D S M c)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) (hPO : ∀ q ∈ ns, PartsOwn G O P D qs q) (hPC : ∀ m, PCallsOk G O P D S m M)
     (hΓ : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
     {ps : List Id} (hparts : ∀ q ∈ qs, ∀ y ∈ ps, ∀ T v w, Γ.lookup y = some T → lookup_var (env_vars env) y = .Ok v →
       PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w)
     {defs : List (SmtTerm × SmtTerm)} (hdefs : ∀ p ∈ defs, __smtx_model_eval M (.eq p.1 p.2) = .Boolean true)
     {cs : List (SmtTerm × List (SmtTerm × SmtTerm))} (hcase : ∀ p ∈ cs, CaseOk M p)
-    {ts : List SmtTerm} : ∀ c ∈ nestClausesWith D S Γ F V qs ns cs ps defs ts, __smtx_model_eval M c = .Boolean true := by
+    {ts : List SmtTerm} : ∀ c ∈ nestClausesWith D S Γ F V qs ns norm J cs ps defs ts, __smtx_model_eval M c = .Boolean true := by
   intro c hc
   unfold nestClausesWith at hc
   split at hc
@@ -393,10 +498,12 @@ theorem nestClausesWith_hold (hPO : ∀ q ∈ ns, PartsOwn G O P D qs q) (hPC : 
     List.contains_iff_mem] at hF
   obtain ⟨⟨hF, hFV⟩, hVs⟩ := hF
   have hcs := fun {q : ClassSig} (hq : q ∈ ns) {k : ClassShape} (hk : classShape D S q = some k) =>
-    nestItems_ok hty (fun _ hq _ hq' e => List.inj_on_of_nodup_map hF.1 hq' hq e) hF.2 hFV hVs hok hns hvars hw hC hV
-      hcase hq hk (ts := ts)
+    fun it (hit : it ∈ allItems D S Γ F V qs ns norm J cs q k ts) => (List.mem_append.mp hit).elim
+      (nestItems_ok hty (fun _ hq _ hq' e => List.inj_on_of_nodup_map hF.1 hq' hq e) hF.2 hFV hVs hok hns hvars hw hC hV
+        hcase hq hk it)
+      (calledItems_ok hok hw hC hty hS hCT hnorm hJ (hns q hq).1 (hPO q hq) hk it)
   -- the classes, and their symbols, have values whose fields are their own classes
-  have hB : ∀ t T, (((nestRoots D S Γ F V qs ns cs ps defs ts).find? fun p => decide (p.1 = t)).map Prod.snd) = some T →
+  have hB : ∀ t T, (((nestRoots D S Γ F V qs ns norm J cs ps defs ts).find? fun p => decide (p.1 = t)).map Prod.snd) = some T →
       ∃ v, HasV D v T ∧ (∀ q ∈ qs, ∀ w, PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w) ∧
         __smtx_model_eval M t = trV D v := by
     intro t T h
@@ -426,7 +533,7 @@ theorem nestClausesWith_hold (hPO : ∀ q ∈ ns, PartsOwn G O P D qs q) (hPC : 
     obtain rfl : gs = [] := by simpa using hgs
     cases h0
     obtain ⟨x, w, -, ⟨n, w', hn, hwT, htr⟩, -, -, he, -⟩ := (hcs hq hk _ hi').2 (fun _ h => by cases h)
-    refine ⟨w', hwT, hPO q hq n _ w' hn hwT, ?_⟩
+    refine ⟨w', hwT, (hPO q hq n _ w' hn hwT).2, ?_⟩
     rw [htr]
     rcases List.mem_cons.mp ht with rfl | ht
     · exact he
@@ -441,13 +548,13 @@ theorem nestClausesWith_hold (hPO : ∀ q ∈ ns, PartsOwn G O P D qs q) (hPC : 
   · cases hc
   next k hk =>
   obtain ⟨fx, hct, -, -, -, -, -, -, -, -, hD, -, -⟩ := classShape_spec hk
-  have hcs' : ∀ i ∈ (if ns.contains q then nestItems D S Γ F V qs ns cs k ts else []), TestedOk G O P D q M i := by
+  have hcs' : ∀ i ∈ (if ns.contains q then allItems D S Γ F V qs ns norm J cs q k ts else []), TestedOk G O P D q M i := by
     intro i hi
     split at hi
     · next h => exact hcs (List.contains_iff_mem.mp h) hk i hi
     · cases hi
-  have hes : ∀ p ∈ fieldItems D q k (fun t => ((nestRoots D S Γ F V qs ns cs ps defs ts).find? fun p => decide (p.1 = t)).map Prod.snd) ts ++
-      (if ns.contains q then nestItems D S Γ F V qs ns cs k ts else []), TestedOk G O P D q M p :=
+  have hes : ∀ p ∈ fieldItems D q k (fun t => ((nestRoots D S Γ F V qs ns norm J cs ps defs ts).find? fun p => decide (p.1 = t)).map Prod.snd) ts ++
+      (if ns.contains q then allItems D S Γ F V qs ns norm J cs q k ts else []), TestedOk G O P D q M p :=
     fun p hp => (List.mem_append.mp hp).elim
     (fieldItems_ok (ts := ts) (dataOk_of_check hD) hct (hok q hq) hB (fun v T w h hw => h q hq w hw) p)
     (hcs' p)
