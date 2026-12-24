@@ -576,6 +576,18 @@ def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CM
     | none => []
   | _, _ => []
 
+/-- The SMT term `t` is of the sort of the keys of type `A`, where these are finite: a select at a
+key of another sort is not a lookup of the map's entries, for a table of every key of its sort. -/
+def keyTyped (D : List Data) (A : Ty) (t : SmtTerm) : Bool :=
+  !finKey (trT D A) || decide (__smtx_typeof t = trT D A)
+
+theorem keyTyped_eval {M : SmtModel} (hty : LogosTyping) (hwf : model_wf M) {D : List Data} {A : Ty} {t : SmtTerm}
+    (h : keyTyped D A t = true) :
+    finKey (trT D A) = true → __smtx_typeof_value (__smtx_model_eval M t) = trT D A := by
+  intro hf
+  simp only [keyTyped, hf, Bool.not_true, Bool.false_or, decide_eq_true_eq] at h
+  rw [(hty.1 M t hwf (by rw [h]; intro h0; rw [h0] at hf; simp [finKey] at hf)).1, h]
+
 /-- The terms that hold values of the parts of the type of `r`, each with the conditions under
 which it may not. -/
 def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
@@ -593,14 +605,16 @@ def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : C
   | .MapType U W => match r.A, r.k with
     | .MapType A B, .mmap _ _ kk w =>
       (sc.selects.filterMap fun (m, t) =>
-        if m = r.z then some ([], { r with z := .select m t, k := w, T := W, A := B })
+        if m = r.z ∧ keyTyped D A t = true then
+          some ([], { r with z := .select m t, k := w, T := W, A := B })
         else none) ++
       sc.dflts.flatMap fun (m, d) =>
-        if m = r.z then ([], { r with z := d, k := w, T := W, A := B }) ::
+        -- the default of a table of every key of a finite sort is that of the sort of its values
+        if m = r.z ∧ finKey (trT D A) = false then ([], { r with z := d, k := w, T := W, A := B }) ::
           -- a key that finds another value than the default is one of an entry of the input,
           -- where a value has one lowering
           if foK sc.fo w then sc.selects.filterMap fun (m, t) =>
-            if m = r.z then
+            if m = r.z ∧ keyTyped D A t = true then
               some ([.eq (.select m t) d], { r with z := t, k := kk, T := U, A })
             else none
           else []
@@ -956,18 +970,30 @@ theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
 /-- The value of a map at a key is its default or that which one of its keys finds. -/
 theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es : List MapEntry}
     {d : Value} (hm : __smtx_model_eval M m = trV D (.MapV A' B' es d))
-    (hv : HasV D (.MapV A' B' es d) (.MapType A B)) :
+    (hv : HasV D (.MapV A' B' es d) (.MapType A B))
+    (ht : finKey (trT D A) = true → __smtx_typeof_value (__smtx_model_eval M t) = trT D A) :
     ∃ w, __smtx_model_eval M (.select m t) = trV D w ∧ HasV D w B ∧
       (w = d ∨ ∃ a ∈ entryKeys es, w = mget es d a ∧ HasV D a A ∧
         trV D a = __smtx_model_eval M t) := by
   have hE := (Inox.Joined.hasV_eqTys hv).1
-  obtain ⟨_, _, _, _, he, -, -, hA, hB, -, hd, hes⟩ := hasV_map hv
+  obtain ⟨_, _, _, _, he, hAe, -, hA, hB, hkA, hd, hes⟩ := hasV_map hv
   cases he
   have hsel : __smtx_model_eval M (.select m t) =
       lookupE (trV D d) (__smtx_model_eval M t) (trEs D es) := by
     rw [__smtx_model_eval.eq_def]
     simp only
-    rw [hm, trV]
+    rcases hkA with hkA | hkF
+    swap
+    · rw [hm]
+      simp only [trV, hAe]
+      have hdo := agrees_trV hD M.usortDom d B hd
+      have hxc := entries_canonical hD M.usortDom hes
+      rw [mapV_fin hkF.1, hdo.1]
+      exact select_tableOf M.usortDom (default_table_canonical M.usortDom hkF.1 hkF.2)
+        (fun x _ => lookupE_ok (P := fun v => __smtx_value_canonical M.usortDom v = true) hdo.2
+          fun p hp => (hxc p hp).2)
+        (mem_keysOf hkF.1 (ht hkF.1))
+    rw [hm, trV, hAe, mapV_inf hkA.finKey]
     have hc := (agrees_trV hD M.usortDom _ _ hv).2
     rw [trV] at hc
     simp only [__smtx_value_canonical] at hc
@@ -976,7 +1002,7 @@ theorem eval_select (hD : DataOk D) {t m : SmtTerm} {A B : Ty} {A' B' : Ty} {es 
         (show HasV D (.MapV A' B' [] d) (.MapType A B) by
           simp only [HasV] at hv ⊢
           exact ⟨hv.1, hv.2.1, hv.2.2.1, hv.2.2.2.1, hv.2.2.2.2.1, hv.2.2.2.2.2.1, trivial⟩)
-      simpa only [trV, trEs, mapOf, __smtx_value_canonical] using hd1.2
+      simpa only [trV, trEs, hAe, mapV_inf hkA.finKey, mapOf, __smtx_value_canonical] using hd1.2
     · intro e he
       rw [trEs_eq] at he
       obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
@@ -1182,16 +1208,17 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
     next U W =>
     split at hm
     · next A' B _ _ kk w' =>
-      obtain ⟨A1, B1, es, d, rfl, -, -, -, -, -, hdB, hesB⟩ := hasV_map hA
+      obtain ⟨A1, B1, es, d, rfl, hA1, -, -, -, -, hdB, hesB⟩ := hasV_map hA
       obtain ⟨⟨u, hu, hp⟩, hes⟩ := map_typed hO hTW hT hV
       rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨⟨m, t⟩, -, hmt⟩ := List.mem_filterMap.mp hm
         split at hmt
         · next hmz =>
           cases hmt
+          obtain ⟨hmz, hkt⟩ := hmz
           simp only at hmz
           subst hmz
-          obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA
+          obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA (keyTyped_eval hty hwf hkt)
           rcases hor with rfl | ⟨e, hee, rfl, -, -⟩
           · exact .inr ⟨bs, hc, u, _, ⟨hw', hwB, hu⟩, hQ (hp _ _ _) hq⟩
           · obtain ⟨u, hu, hp⟩ := (hes e hee).1
@@ -1200,10 +1227,11 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
       · obtain ⟨⟨m, d'⟩, hmd, hm⟩ := List.mem_flatMap.mp hm
         split at hm
         · next hmz =>
+          obtain ⟨hmz, hnf⟩ := hmz
           simp only at hmz
           subst hmz
           have hz := he
-          rw [trV] at hz
+          rw [trV, hA1, mapV_inf hnf] at hz
           have hd' := hdf _ hmd _ hz
           rw [mapOf_default] at hd'
           simp only at hd'
@@ -1219,9 +1247,10 @@ theorem partSteps_soundAt {Q : Env → Ty → Value → Prop}
             split at hmt
             · next hmz =>
               cases hmt
+              obtain ⟨hmz, hkt⟩ := hmz
               simp only at hmz
               subst hmz
-              obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA
+              obtain ⟨w', hw', hwB, hor⟩ := eval_select (t := t) hD he hA (keyTyped_eval hty hwf hkt)
               by_cases hwd : trV D w' = trV D d
               · refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
                 show __smtx_model_eval_eq _ _ = _
