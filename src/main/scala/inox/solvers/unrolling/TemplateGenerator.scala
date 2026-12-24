@@ -381,8 +381,10 @@ trait TemplateGenerator { self: Templates =>
         val (baseTpe, preds) = typeOps.refinements(resTpe, app)
         Some(Assume(freeTyping(f.tpe, f), Assume(andJoin(freeTyping(baseTpe, app) +: preds), app)))
       // a construction needs the sort's invariant (see the case of [[ADT]] in [[mkExprClauses]]),
-      // which holds of the values of its arguments: they are evaluated once, before it
-      case adt @ ADT(id, tps, args) if guard(adt).isDefined =>
+      // which holds of the values of its arguments: they are evaluated once, before it. The source
+      // has it also where the arguments decide it, as in `Rational(1, 2)`: the solver needs no
+      // clause for it there, but a reader of the source doesn't know that it holds
+      case adt @ ADT(id, tps, args) if modes.partialFunctions && adt.getConstructor.sort.definition.hasInvariant =>
         val xs = args.map(a => sourceVariable(a.getType))
         val named = ADT(id, tps, xs).copiedFrom(adt)
         constructionInvariant(named, args.forall(isAlwaysPure)).map(inv => sourceLets(xs, args, Assume(inv, named)))
