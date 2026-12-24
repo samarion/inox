@@ -142,19 +142,20 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
       exact hxl.1
   have hW := oneWay_of hO hTA hR hTW hok h hi' hc hU hne htot hfw hsc (sigOfCheck_sound hc).1 how hel
     (plainCheck_sort hpl) hf hEx hk hkS
+  have hY : SortsArg (varOracle O C R0 Re LC.entries) C R0 Re (argSorts C) := sortsArg_nil
   intro vs hs
   have hs' : Solves O R0 vs := by
     obtain ⟨hty, hq⟩ := hs
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
   obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR hTW hok h hi' hc hU hne htot
-    hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx (plainCheck_sort hpl) hk hkS hW hs'
+    hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx (plainCheck_sort hpl) hk hkS hY hW hs'
   exact hno _ h1 (encOracle_answered hO hTA hR hne) hW1
     (fun hx => varOracle_admitsLams hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
       (plainCheck_sort hpl) hf hEx hk hkS hGi hGe hx hxl hin) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
-      (sigOfCheck_sound hc).1 how hel hf hEx hk
+      (sigOfCheck_sound hc).1 how hel hf hEx hk hY
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk hW) hm hit hP hco) vs' hs1
+        how hel hf hEx hk hY hW) hm hit hP hco) vs' hs1
 
 end
 

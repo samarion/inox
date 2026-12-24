@@ -532,18 +532,19 @@ def atTy (T0 : Nat → Ty) (Te : Types) : Ty → Ty
 termination_by t => sizeOf t
 
 /-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
-functions, of the types and the kinds `G` (`FnsTy`). -/
+functions, of the types and the kinds `G`, and the sorts `F` at type arguments, of the kinds of `F` (`FnsTy`). -/
 def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) : Ty → Kind → Bool
+    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool
   | t, k =>
     (argTyCheck N S Te t k && bagsOfCheck Te own t) ||
     match t, k with
+    | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
     | .FunctionType ts u, .fn ks k =>
       (G.any fun p => tyEq p.1 (atTy T0 Te (.FunctionType ts u)) && kindEq p.2 (.fn ks k)) &&
         (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType ts) (.tuple ks)) &&
-        fnTyCheck N S T0 Te own G (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own G u k
+        fnTyCheck N S T0 Te own G F (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own G F u k
     | .TupleType (t :: ts), .tuple (k :: ks) =>
-      fnTyCheck N S T0 Te own G t k && fnTyCheck N S T0 Te own G (.TupleType ts) (.tuple ks)
+      fnTyCheck N S T0 Te own G F t k && fnTyCheck N S T0 Te own G F (.TupleType ts) (.tuple ks)
     | _, _ => false
 termination_by t => sizeOf t
 
@@ -564,7 +565,7 @@ functions in the fields of the sorts `F` at type arguments, of the kinds of `F`,
 types, besides those of `fnTyCheck`. -/
 def fnDataCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
     (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool :=
-  dataCheck (fnTyCheck N S T0 Te own G) F
+  dataCheck (fnTyCheck N S T0 Te own G []) F
 
 /-- Whether the kind of the results `u` of functions is that of a literal, where `u` is the type of
 one. -/

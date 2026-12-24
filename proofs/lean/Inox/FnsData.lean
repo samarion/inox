@@ -497,11 +497,11 @@ def DataSortsInv (O : Oracle) (Ps P : Program) (S : Sig) (N : Names)
     (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
     ∃ tps, SortEnc Ps P N S (pred s args tps) (fun T k => DataTy B D T k ∧ erase T = T) s args k tps
 
-/-- The types of `FnsTy`, in the environment `Te` of the elements, of kinds whose parts outside of
+/-- The types of `FnsTy` without sorts at type arguments, in the environment `Te` of the elements, of kinds whose parts outside of
 functions have none, given the sorts `A` without functions. -/
 def FoFnsTy (S : Sig) (N : Names) (A : Id → Bool) (Te : Nat → Ty → Prop) (ok : Ty → Prop)
     (G : Ty → Kind → Prop) (t : Ty) (k : Kind) : Prop :=
-  FnsTy S N Te ok G t k ∧ argFo A k = true
+  FnsTy S N Te ok G NoSorts t k ∧ argFo A k = true
 
 /-- The types that hold functions as `FnsTy` says, or in the sorts `D`. -/
 abbrev FnsData (S : Sig) (N : Names) (A : Id → Bool) (Te : Nat → Ty → Prop) (ok : Ty → Prop)
@@ -592,9 +592,9 @@ include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs he ha
 where those of the sorts of `D` do below the size. -/
 theorem data_below {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
+    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G NoSorts t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G
+    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G NoSorts
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
@@ -608,7 +608,7 @@ theorem data_below {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT 
   have hO := hB.sound
   induction h with
   | base h =>
-    exact (fnTy_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha h.1 hp hadm ht h.2).2.1.below
+    exact (fnTy_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha (fun _ _ _ h => h.elim) h.1 hp hadm ht h.2).2.1.below
       hB.typing n
   | sort hd =>
     rw [hcl _ _ _ hd]
@@ -627,9 +627,9 @@ theorem data_below {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT 
 /-- The values of the sorts of `FnSorts` below each size and those of their encodings correspond. -/
 theorem sorts_below {Te : Nat → Ty → Prop} (hT : TysAt O N S.quant Te T0 [] [])
     {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
+    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G NoSorts t k → erase t = t →
       plain (encTy N (O.resolve [] t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G
+    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G NoSorts
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
@@ -651,9 +651,9 @@ elements without type bindings, and the encoded program admits the encodings of 
 types of functions in them. -/
 theorem fnsData_below {Te0 : Nat → Ty → Prop} (hT0 : TysAt O N S.quant Te0 T0 [] [])
     {G0 : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hp0 : ∀ t k, FnsTy S N Te0 (fun A => ∀ i, Te0 i A → OwnedC O P N R T0 i) G0 t k → erase t = t →
+    (hp0 : ∀ t k, FnsTy S N Te0 (fun A => ∀ i, Te0 i A → OwnedC O P N R T0 i) G0 NoSorts t k → erase t = t →
       plain (encTy N (O.resolve [] t)))
-    (hadm0 : ∀ ts u ks k, FnsTy S N Te0 (fun A => ∀ i, Te0 i A → OwnedC O P N R T0 i) G0
+    (hadm0 : ∀ ts u ks k, FnsTy S N Te0 (fun A => ∀ i, Te0 i A → OwnedC O P N R T0 i) G0 NoSorts
         (.FunctionType ts u) (.fn ks k) → G0 (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te0 (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
@@ -661,9 +661,9 @@ theorem fnsData_below {Te0 : Nat → Ty → Prop} (hT0 : TysAt O N S.quant Te0 T
     (hD : FnSorts O Ps P S N A Te0 (fun A => ∀ i, Te0 i A → OwnedC O P N R T0 i) G0 D)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     {G : Ty → Kind → Prop}
-    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
+    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G NoSorts t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G
+    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G NoSorts
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →

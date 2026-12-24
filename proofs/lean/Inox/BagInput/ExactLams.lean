@@ -101,8 +101,8 @@ at the types of functions that the encoded program admits only the encodings of.
 structure InKeeps (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty → Prop) : Prop where
   keeps : Keeps O R0.program plain
   plain : ∀ t k, FnsTy (sigOf C) C.names (TeOf C.elems) (OwnedBoth O R0.program Re.program C.names (relAt O C R0 Re)
-    (elemsAt C) (TeOf C.elems)) (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) t k →
-      erase t = t → plain t
+    (elemsAt C) (TeOf C.elems)) (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C)
+    (fun s args k => (s, args, k) ∈ argSorts C) t k → erase t = t → plain t
 
 /-- **The functions of the encoded program are the encodings of those of the input**, at the types of functions where
 `varOracle` admits only encodings, where the checks hold: by `fnTy_admits`. -/
@@ -148,9 +148,9 @@ theorem exactAdmits_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have r0 := Inox.Bridge.resolve_empty hO1
   -- the types of functions are their own types in the coverage
   have at0 : ∀ {ok : Ty → Prop} {X : Ty → Kind → Prop} {t : Ty} {k : Kind},
-      FnsTy (sigOf C) C.names (TeOf C.elems) ok X t k → erase t = t → t = atTy (elemTy C.elems) C.elems t :=
+      FnsTy (sigOf C) C.names (TeOf C.elems) ok X NoSorts t k → erase t = t → t = atTy (elemTy C.elems) C.elems t :=
     fun hft he => by
-      have := atTy_eq hO1 hre hT0 hft (by rw [r0]; exact he)
+      have := atTy_eq hO1 hre hT0 (fun _ _ _ h => h.elim) hft (by rw [r0]; exact he)
       rwa [r0] at this
   have ex : exactFns C = C.fnKinds := (exactFns_or C).resolve_left hx
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
@@ -190,7 +190,7 @@ theorem exactAdmits_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have fnsTy : ∀ {t k}, foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) t k = true →
       FnsTy (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls) R0.program Re.program C.names
         (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (TeOf C.elems))
-        (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) t k ∧ argFo (foOf C.sig) k = true :=
+        (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts t k ∧ argFo (foOf C.sig) k = true :=
     fun hc => (foFnTyCheck_sound ownd _ _ hc).move (sigOf_extends hfa)
   have hdt : (sigOf C).asms = false ∨ ∀ ts u ks k, ((.FunctionType ts u, .fn ks k) ∈ exactFns C ∧
       atTy (elemTy C.elems) C.elems (.FunctionType ts u) = .FunctionType ts u) →
@@ -203,9 +203,10 @@ theorem exactAdmits_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       exact (argTyCheck_sound _ (Nat.lt_succ_self _) this.2.2).grow hS
     · exact .inl (show C.sig.asms = false by simpa using ha)
   have up : ∀ {ok : Ty → Prop} {t k}, FnsTy (sigOf C) C.names (TeOf C.elems) ok
-      (fun t k => (t, k) ∈ exactFns C ∧ atTy (elemTy C.elems) C.elems t = t) t k →
-      FnsTy (sigOf C) C.names (TeOf C.elems) ok (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) t k :=
-    fun h => h.mono (fun _ h => h) fun _ _ h => by rw [h.2]; exact h.1
+      (fun t k => (t, k) ∈ exactFns C ∧ atTy (elemTy C.elems) C.elems t = t) NoSorts t k →
+      FnsTy (sigOf C) C.names (TeOf C.elems) ok (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C)
+        (fun s args k => (s, args, k) ∈ argSorts C) t k :=
+    fun h => h.mono (fun _ h => h) (fun _ _ h => by rw [h.2]; exact h.1) fun _ _ _ h => h.elim
   obtain ⟨hm, he, Te, tys, tys', ts, u, ks, k, hTy, e2, e, hcm⟩ := id hfa0
   rw [hO1.resolve] at e
   dsimp only at e
@@ -225,13 +226,14 @@ theorem exactAdmits_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   obtain ⟨-, hg, -⟩ := hg
   obtain ⟨hft, hkf⟩ := fnsTy hg
   have hft := (hft.within he hkf (Nat.lt_succ_self _)).mono (fun _ h => h) (G' := fun t k => (t, k) ∈ exactFns C ∧
-    atTy (elemTy C.elems) C.elems t = t) fun t k hb => by
+    atTy (elemTy C.elems) C.elems t = t) (fun t k hb => by
       have := at0 hb.2.2.1 hb.2.2.2.1
       have h1 : (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C := hb.1
       rw [← this] at h1
-      exact ⟨h1, this.symm⟩
+      exact ⟨h1, this.symm⟩) fun _ _ _ h => h
   have := fnTy_admits hB hR1 hk.keeps hkS.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
-    (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hcov elems back hap
+    (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hcov elems back hap (D := NoSorts) (fun _ _ _ h => h.elim)
+    (fun _ _ _ h => h.elim) (fun _ _ _ h => h.elim)
     (fun t k hft => hk.plain C.elems [] [] hcov t k (.base (up hft) trivial))
     (fun t k hft het => by rw [r0]; exact hkS.plain t k (up hft) het) same hW hAd hdt
     (fun ts u ks k hg he f hv => by
@@ -294,12 +296,12 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have r0 := Inox.Bridge.resolve_empty hO1
   -- the types of functions are their own types in the coverage
   have at0 : ∀ {ok : Ty → Prop} {X : Ty → Kind → Prop} {t : Ty} {k : Kind},
-      FnsTy (sigOf C) C.names (TeOf C.elems) ok X t k → erase t = t → t = atTy (elemTy C.elems) C.elems t :=
+      FnsTy (sigOf C) C.names (TeOf C.elems) ok X NoSorts t k → erase t = t → t = atTy (elemTy C.elems) C.elems t :=
     fun hft he => by
-      have := atTy_eq hO1 hre hT0 hft (by rw [r0]; exact he)
+      have := atTy_eq hO1 hre hT0 (fun _ _ _ h => h.elim) hft (by rw [r0]; exact he)
       rwa [r0] at this
-  have hex := fun {ok X ts u ks k} =>
-    @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hcov ok X ts u ks k
+  have hex := fun {ok X Y} hY {ts u ks k} =>
+    @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hcov ok X Y hY ts u ks k
   have ex : exactFns C = C.fnKinds := (exactFns_or C).resolve_left hx
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   have hS := sigOf_grows hfa
@@ -337,22 +339,23 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [hv, (hTWF R0.program).admits, Bool.or_true, Bool.and_self]
   have hp : ∀ t k, FnsTy (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i, TeOf C.elems i A →
       OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i)
-      (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) t k → erase t = t →
+      (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts t k → erase t = t →
       plain (encTy C.names ((varOracle O C R0 Re Ls).resolve [] t)) :=
-    fun t k hft => hk.plain C.elems [] [] hcov t k (.base hft trivial)
+    fun t k hft => hk.plain C.elems [] [] hcov t k (.base (hft.mono (fun _ h => h) (fun _ _ h => h)
+      fun _ _ _ h => h.elim) trivial)
   have hadm : ∀ ts u ks k, FnsTy (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i, TeOf C.elems i A →
       OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i)
-      (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) (.FunctionType ts u) (.fn ks k) →
+      (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts (.FunctionType ts u) (.fn ks k) →
       (atTy (elemTy C.elems) C.elems (.FunctionType ts u), .fn ks k) ∈ exactFns C →
       ((sigOf C).cmpArgs ks = true → ArgTy (sigOf C) C.names (TeOf C.elems) (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
       Admits (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)
         ((varOracle O C R0 Re Ls).resolve [] (.FunctionType ts u)) (.fn ks k) :=
-    fun ts u ks k hft hg hcmp he => hex hft hg hcmp he
+    fun ts u ks k hft hg hcmp he => hex (fun _ _ _ h => h.elim) hft hg hcmp he
   have hdt : (sigOf C).asms = false ∨ ∀ ts u ks k, FnsTy (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i,
       TeOf C.elems i A → OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-        (elemsAt C) i) (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) (.FunctionType ts u)
+        (elemsAt C) i) (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts (.FunctionType ts u)
       (.fn ks k) → erase (.FunctionType ts u) = .FunctionType ts u →
       ArgTy (sigOf C) C.names (TeOf C.elems) (.TupleType ts) (.tuple ks) := by
     by_cases ha : C.sig.asms = true
@@ -365,7 +368,7 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     · exact .inl (show C.sig.asms = false by simpa using ha)
   have hfw : ∀ ts u ks k, FnsTy (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i,
       TeOf C.elems i A → OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-        (elemsAt C) i) (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) (.FunctionType ts u)
+        (elemsAt C) i) (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts (.FunctionType ts u)
       (.fn ks k) → erase (.FunctionType ts u) = .FunctionType ts u → ∀ f,
       admitted (varOracle O C R0 Re Ls) R0.program ((varOracle O C R0 Re Ls).resolve [] (.FunctionType ts u)) f = true →
       ∃ w f', equiv_value f w = true ∧ Rel (varOracle O C R0 Re Ls) Re.program C.names
@@ -381,7 +384,7 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have fnsTy : ∀ {t k}, foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) t k = true →
       FnsTy (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls) R0.program Re.program C.names
         (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (TeOf C.elems))
-        (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) t k ∧ argFo (foOf C.sig) k = true :=
+        (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts t k ∧ argFo (foOf C.sig) k = true :=
     fun hc => (foFnTyCheck_sound ownd _ _ hc).move (sigOf_extends hfa)
   have hE : (fun _ => veq O R0.program : Nat → Value → Value → Bool) =
       fun _ => veq (varOracle O C R0 Re Ls) R0.program := by rw [hveq]
@@ -428,23 +431,29 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨hft, hkf⟩ := fnsTy hg
     have low : ∀ {t k}, FnsTy (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls) R0.program Re.program
         C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (TeOf C.elems))
-        (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) t k →
+        (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts t k →
         FnsTy (sigOf C) C.names (TeOf C.elems) (fun A => ∀ i, TeOf C.elems i A →
           OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i)
-          (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) t k :=
-      fun h => h.mono (fun _ h i hi => (h i hi).1) fun _ _ h => h
+          (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) NoSorts t k :=
+      fun h => h.mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h) fun _ _ _ h => h
     have he2 := he
     simp only [erase, Ty.FunctionType.injEq] at he2
     have hkf2 := hkf
     simp only [argFo, Bool.and_eq_true] at hkf2
     obtain ⟨-, -, hts, hu⟩ := hft.fn_inv (coverCheck_fo_sigOf h).2
     have := fnTy_fn_back hB hR1 hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
-      hpk hFn.2.2.2 hs hcov elems hap hp hadm same hdt hfw hk.keeps hkS.keeps hAd
-      (hdt.imp id fun h => h _ _ _ _ (low hft) he)
-      (by rw [r0]; exact hkS.plain _ _ hts (by simp only [erase, he2.1])) (low hts) (low hu) he hkf
+      hpk hFn.2.2.2 hs hcov elems hap (fun _ _ _ h => h.elim) hp hadm same hdt hfw hk.keeps hkS.keeps hAd
+      (fun _ _ _ h => h.elim) (hdt.imp id fun h => h _ _ _ _ (low hft) he)
+      (by
+        rw [r0]
+        exact hkS.plain _ _ (hts.mono (fun _ h => h) (fun _ _ h => h) (fun _ _ _ h => h.elim))
+          (by simp only [erase, he2.1])) (low hts) (low hu) he hkf
       (fnTy_back hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
-        hpk hFn.2.2.2 hs hcov elems hap hp hadm same hdt hfw hkS.keeps
-        (fun t k hft het => by rw [r0]; exact hkS.plain t k hft het) hAd hW back hu he2.2 hkf2.2) hr
+        hpk hFn.2.2.2 hs hcov elems hap (fun _ _ _ h => h.elim) hp hadm same hdt hfw hkS.keeps
+        (fun _ _ _ h => h.elim) (fun _ _ _ h => h.elim)
+        (fun t k hft het => by
+          rw [r0]; exact hkS.plain t k (hft.mono (fun _ h => h) (fun _ _ h => h) (fun _ _ _ h => h.elim)) het)
+        hAd hW back hu he2.2 hkf2.2) hr
       (by rw [r0]; exact admissible_of_admitted hadf)
       (by rw [r0, Inox.Bridge.resolve_all_empty hO1]; exact h1) (by rw [Inox.Bridge.resolve_all_empty hO1]; exact h2)
       cg
