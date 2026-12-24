@@ -618,4 +618,316 @@ theorem TreeOf.ctor {T0 : Ty} {t : Value} (h : TreeOf N T0 t) :
 
 end
 
+/-! ## The results of `drop` are sums
+
+Whatever its argument, a call of `drop` that has a value gives the wrapped tree of a sum of elements of positive
+multiplicities (`drop_sums`): `walk` gives its accumulator, or adds to it an element of a positive multiplicity under a
+node of the operation 0, and `drop` walks from a leaf. This holds in any program whose interpretations of `walk` and
+`drop` are only those of `dropInterps` (`DropOnly`). -/
+
+/-- The program's interpretations of `walk` and `drop`, at any type arguments, are those of `dropInterps`. -/
+def DropOnly (N : Names) (walk drop : Id) : Program → Prop
+  | .Program _ _ _ is _ _ => ∀ tps i,
+    (lookup_interpretation is walk tps = .Ok i → ∃ T, tps = [T] ∧ i = walkInterp N walk T) ∧
+    (lookup_interpretation is drop tps = .Ok i → ∃ T, tps = [T] ∧ i = dropInterp N walk drop T)
+
+/-- The interpretation that `lookup_interpretation` finds is one of the list, of the name and type arguments that it
+looks up. -/
+theorem lookup_interpretation_ok {f : Id} {tps : List Ty} {g : Id} {us : List Ty} {ps : List Id} {pts : List Ty}
+    {rt : Ty} {body : Expr} : ∀ {is : List Interpretation},
+    lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts rt body) →
+      f = g ∧ tps = us ∧ Interpretation.Interpretation g us ps pts rt body ∈ is
+  | [], h => by simp [lookup_interpretation] at h
+  | .Interpretation g' us' ps' pts' rt' body' :: rest, h => by
+    rw [lookup_interpretation] at h
+    by_cases c : f = g' ∧ tps = us'
+    · rw [dite_eq_left_of_eq_true (eq_true c)] at h
+      cases h
+      exact ⟨c.1, c.2, List.mem_cons_self⟩
+    · rw [dite_eq_right_of_eq_false (eq_false c)] at h
+      obtain ⟨e1, e2, e3⟩ := lookup_interpretation_ok h
+      exact ⟨e1, e2, List.mem_cons_of_mem _ e3⟩
+
+/-- A program whose interpretations are `dropInterps` followed by interpretations of neither `walk` nor `drop`
+interprets them only as `dropInterps` does. -/
+theorem dropOnly_of {N : Names} {walk drop : Id} (hwd : walk ≠ drop) {Ts : List Ty}
+    {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eqs : FunctionEquality} {fts : FunctionTypes}
+    (his : ∀ g us ps pts rt body, Interpretation.Interpretation g us ps pts rt body ∈ is → g ≠ walk ∧ g ≠ drop) :
+    DropOnly N walk drop (.Program fs cs ss (dropInterps N walk drop Ts ++ is) eqs fts) := by
+  have key : ∀ f tps i, (f = walk ∨ f = drop) →
+      lookup_interpretation (dropInterps N walk drop Ts ++ is) f tps = .Ok i →
+      ∃ T, tps = [T] ∧ (i = walkInterp N walk T ∨ i = dropInterp N walk drop T) ∧
+        (i = walkInterp N walk T → f = walk) ∧ (i = dropInterp N walk drop T → f = drop) := by
+    intro f tps i hf h
+    cases i with
+    | Interpretation g us ps pts rt body =>
+    obtain ⟨rfl, rfl, hm⟩ := lookup_interpretation_ok h
+    rcases List.mem_append.1 hm with hm | hm
+    · simp only [dropInterps, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at hm
+      obtain ⟨T, -, e⟩ := hm
+      refine ⟨T, ?_, e, fun e' => ?_, fun e' => ?_⟩ <;>
+        rcases e with e | e <;> simp_all [walkInterp, dropInterp]
+    · have := his _ _ _ _ _ _ hm
+      rcases hf with rfl | rfl
+      · exact absurd rfl this.1
+      · exact absurd rfl this.2
+  intro tps i
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · obtain ⟨T, rfl, e, _, e2⟩ := key _ _ _ (.inl rfl) h
+    rcases e with e | e
+    · exact ⟨T, rfl, e⟩
+    · exact absurd (e2 e) hwd
+  · obtain ⟨T, rfl, e, e1, _⟩ := key _ _ _ (.inr rfl) h
+    rcases e with e | e
+    · exact absurd (e1 e).symm hwd
+    · exact ⟨T, rfl, e⟩
+
+section Sums
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {N : Names} {walk drop : Id} {fuel : Int} {env : Env}
+  {r : Value}
+
+theorem ev_var {x : Id} (h : fevalA A G O P fuel env (.Variable x) = .Ok r) : lookup_var (env_vars env) x = .Ok r := by
+  simpa [fevalA] using h
+
+theorem ev_if {c t e : Expr} (h : fevalA A G O P fuel env (.IfExpr c t e) = .Ok r) :
+    ∃ b, feval_boolA A G O P fuel env c = .Ok b ∧ fevalA A G O P fuel env (if b then t else e) = .Ok r := by
+  simp only [fevalA] at h
+  split at h
+  · rename_i b hb
+    refine ⟨b, hb, ?_⟩
+    cases b <;> simpa using h
+  · cases h
+  · cases h
+
+theorem ev_let {x : Id} {v body : Expr} (h : fevalA A G O P fuel env (.Let x v body) = .Ok r) :
+    ∃ w, fevalA A G O P fuel env v = .Ok w ∧ fevalA A G O P fuel (env_bind env x w) body = .Ok r := by
+  simp only [fevalA] at h
+  split at h
+  · rename_i w hw; exact ⟨w, hw, h⟩
+  · cases h
+  · cases h
+
+theorem construct_ok {c : Id} {tps : List Ty} {vs : List Value}
+    (h : fconstructA A G O P fuel env c tps vs = .Ok r) : ∃ tps', r = .ADTV c tps' vs := by
+  rw [fconstructA] at h
+  repeat' split at h
+  all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
+
+theorem ev_adt {c : Id} {tps : List Ty} {args : List Expr} (h : fevalA A G O P fuel env (.ADT c tps args) = .Ok r) :
+    ∃ vs, feval_listA A G O P fuel env args = .Ok vs ∧ ∃ tps', r = .ADTV c tps' vs := by
+  simp only [fevalA] at h
+  split at h
+  · rename_i vs hvs; exact ⟨vs, hvs, construct_ok h⟩
+  · cases h
+  · cases h
+
+theorem ev_nil {vs : List Value} (h : feval_listA A G O P fuel env [] = .Ok vs) : vs = [] := by
+  simp [feval_listA] at h; exact h
+
+theorem ev_cons {e : Expr} {es : List Expr} {vs : List Value} (h : feval_listA A G O P fuel env (e :: es) = .Ok vs) :
+    ∃ v vs', vs = v :: vs' ∧ fevalA A G O P fuel env e = .Ok v ∧ feval_listA A G O P fuel env es = .Ok vs' := by
+  simp only [feval_listA] at h
+  split at h
+  · rename_i v hv
+    split at h
+    · rename_i vs' hvs'; cases h; exact ⟨v, vs', rfl, hv, hvs'⟩
+    · cases h
+    · cases h
+  · cases h
+  · cases h
+
+theorem ev_and2 {e1 e2 : Expr} (h : feval_boolA A G O P fuel env (.And [e1, e2]) = .Ok true) :
+    feval_boolA A G O P fuel env e1 = .Ok true ∧ feval_boolA A G O P fuel env e2 = .Ok true := by
+  simp only [feval_boolA, fevalA, feval_andA] at h ⊢
+  cases h1 : fevalA A G O P fuel env e1 with
+  | Ok v =>
+    cases v with
+    | BoolV b1 =>
+      cases b1
+      · simp_all
+      · cases h2 : fevalA A G O P fuel env e2 with
+        | Ok w =>
+          cases w with
+          | BoolV b2 => cases b2 <;> simp_all
+          | _ => simp_all
+        | _ => simp_all
+    | _ => simp_all
+  | _ => simp_all
+
+theorem ev_lt0 {e : Expr} (h : feval_boolA A G O P fuel env (.LessThan (.IntegerLiteral 0) e) = .Ok true) :
+    ∃ y, fevalA A G O P fuel env e = .Ok (.IntV y) ∧ 0 < y := by
+  simp only [feval_boolA, fevalA] at h
+  revert h
+  cases h1 : fevalA A G O P fuel env e with
+  | Ok v => cases v <;> simp [arith_lt]
+  | Stuck => simp
+  | OutOfFuel => simp
+
+theorem ev_ucall {f : Id} {tps : List Ty} {args : List Expr} {fs : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {fts : FunctionTypes}
+    (h : fevalA A G O (.Program fs cs ss is eqs fts) fuel env (.UninterpretedCall f tps args) = .Ok r) :
+    ∃ vs i, feval_listA A G O (.Program fs cs ss is eqs fts) fuel env args = .Ok vs ∧ 0 < fuel ∧
+      lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps)) = .Ok i ∧
+      ∃ g us ps pts rt body bs, i = .Interpretation g us ps pts rt body ∧ bind_all ps vs = .Ok bs ∧
+        fevalA A G O (.Program fs cs ss is eqs fts) (fuel - 1) (.Env [] bs) body = .Ok r := by
+  simp only [fevalA] at h
+  split at h
+  · rename_i vs hvs
+    split at h
+    · cases h
+    · rename_i hf
+      split at h
+      · rename_i i hi
+        cases i with
+        | Interpretation g us ps pts rt body =>
+        simp only at h
+        split at h
+        · rename_i bs hbs
+          exact ⟨vs, _, hvs, by omega, hi, g, us, ps, pts, rt, body, bs, rfl, hbs, h⟩
+        · cases h
+        · cases h
+      · cases h
+      · cases h
+  · cases h
+  · cases h
+
+theorem bind3 {a b c : Id} {vs : List Value} {bs : List Binding} (h : bind_all [a, b, c] vs = .Ok bs) :
+    ∃ v1 v2 v3, vs = [v1, v2, v3] ∧ bs = [.Binding a v1, .Binding b v2, .Binding c v3] := by
+  match vs, h with
+  | [v1, v2, v3], h => simp [bind_all] at h; exact ⟨v1, v2, v3, rfl, h.symm⟩
+  | [], h | [_], h | [_, _], h | _ :: _ :: _ :: _ :: _, h => simp [bind_all] at h
+
+theorem bind1 {a : Id} {vs : List Value} {bs : List Binding} (h : bind_all [a] vs = .Ok bs) :
+    ∃ v, vs = [v] ∧ bs = [.Binding a v] := by
+  match vs, h with
+  | [v], h => simp [bind_all] at h; exact ⟨v, rfl, h.symm⟩
+  | [], h | _ :: _ :: _, h => simp [bind_all] at h
+
+/-- The results of the walks of `fuel - 1` whose accumulators are sums are sums. -/
+def WalkSums (A : Asm) (O : Oracle) (P : Program) (N : Names) (walk : Id) (fuel : Int) : Prop :=
+  ∀ (T : Ty) (env : Env) (acc r : Value), lookup_var (env_vars env) N.v1 = .Ok acc → Inox.Encoded.SumTree N acc →
+    fevalA A noGraph O P fuel env (walkBody N walk T) = .Ok r → Inox.Encoded.SumTree N r
+
+/-- A call of `walk` whose third argument is a sum gives a sum, when the walks of one less fuel do. -/
+theorem walk_call_sums (hN : N.Distinct) (hD : DropOnly N walk drop P) (ih : 0 < fuel → WalkSums A O P N walk (fuel - 1))
+    {tps : List Ty} {args : List Expr} (h : fevalA A noGraph O P fuel env (.UninterpretedCall walk tps args) = .Ok r)
+    (ha : ∀ vs, feval_listA A noGraph O P fuel env args = .Ok vs → ∀ a1 a2 a3, vs = [a1, a2, a3] →
+      Inox.Encoded.SumTree N a3) : Inox.Encoded.SumTree N r := by
+  cases P with
+  | Program fs cs ss is eqs fts =>
+  obtain ⟨vs, i, hvs, hf, hl, g, us, ps, pts, rt, body, bs, rfl, hb, hbody⟩ := ev_ucall h
+  obtain ⟨T, -, e⟩ := (hD _ _).1 hl
+  simp only [walkInterp, Interpretation.Interpretation.injEq] at e
+  obtain ⟨-, -, rfl, -, -, rfl⟩ := e
+  obtain ⟨a1, a2, a3, rfl, rfl⟩ := bind3 hb
+  exact ih hf T _ a3 r (by simp [lookup_var, env_vars, hN.b_v1.symm, hN.x_v1.symm]) (ha _ hvs a1 a2 a3 rfl) hbody
+
+/-- One step of the walk: its result is a sum when its accumulator is. -/
+theorem walk_step_sums (hN : N.Distinct) (hD : DropOnly N walk drop P)
+    (ih : 0 < fuel → WalkSums A O P N walk (fuel - 1)) : WalkSums A O P N walk fuel := by
+  intro T env acc r hv hacc h
+  obtain ⟨tys, vars⟩ := env
+  simp only [env_vars] at hv
+  simp only [walkBody] at h
+  obtain ⟨b1, -, h⟩ := ev_if h
+  cases b1
+  · obtain ⟨b2, -, h⟩ := ev_if h
+    cases b2
+    · have e := ev_var h; simp only [env_vars] at e; rw [e] at hv; cases hv; exact hacc
+    · obtain ⟨m, -, h⟩ := ev_let h
+      obtain ⟨b3, hc, h⟩ := ev_if h
+      cases b3
+      · have := ev_var h
+        simp only [env_bind, env_vars, lookup_var, hN.v1_v2, dite_false] at this
+        rw [this] at hv; cases hv; exact hacc
+      · obtain ⟨hlt, -⟩ := ev_and2 hc
+        obtain ⟨y, hy, hpos⟩ := ev_lt0 hlt
+        have hm : m = .IntV y := by
+          have := ev_var hy
+          simp only [env_bind, env_vars, lookup_var, dite_true] at this
+          cases this; rfl
+        subst hm
+        simp only [ite_true] at h
+        obtain ⟨vs, hvs, tps', rfl⟩ := ev_adt h
+        obtain ⟨z, vs, rfl, hz, hvs⟩ := ev_cons hvs
+        obtain ⟨w, vs, rfl, hw, hvs⟩ := ev_cons hvs
+        obtain ⟨a, vs, rfl, ha, hvs⟩ := ev_cons hvs
+        cases ev_nil hvs
+        simp only [fevalA] at hz
+        cases hz
+        obtain ⟨ws, hws, tps'', rfl⟩ := ev_adt hw
+        obtain ⟨k, ws, rfl, -, hws⟩ := ev_cons hws
+        obtain ⟨n, ws, rfl, hn, hws⟩ := ev_cons hws
+        cases ev_nil hws
+        have := ev_var hn
+        simp only [env_bind, env_vars, lookup_var, dite_true] at this
+        cases this
+        have := ev_var ha
+        simp only [env_bind, env_vars, lookup_var, hN.v1_v2, dite_false] at this
+        rw [this] at hv; cases hv
+        exact .node _ (.elem _ k y hpos) hacc
+  · simp only [ite_true] at h
+    refine walk_call_sums hN hD ih h fun vs hvs a1 a2 a3 e => ?_
+    subst e
+    obtain ⟨_, _, e1, -, hvs⟩ := ev_cons hvs
+    cases e1
+    obtain ⟨_, _, e2, -, hvs⟩ := ev_cons hvs
+    cases e2
+    obtain ⟨_, _, e3, hin, hvs⟩ := ev_cons hvs
+    cases e3
+    refine walk_call_sums hN hD ih hin fun vs hvs b1 b2 b3 e => ?_
+    subst e
+    obtain ⟨_, _, e1, -, hvs⟩ := ev_cons hvs
+    cases e1
+    obtain ⟨_, _, e2, -, hvs⟩ := ev_cons hvs
+    cases e2
+    obtain ⟨_, _, e3, hb3, -⟩ := ev_cons hvs
+    cases e3
+    have e := ev_var hb3; simp only [env_vars] at e; rw [e] at hv; cases hv; exact hacc
+
+/-- The walks whose accumulators are sums give sums, with any fuel. -/
+theorem walk_sums (hN : N.Distinct) (hD : DropOnly N walk drop P) : ∀ fuel, WalkSums A O P N walk fuel := by
+  have : ∀ n : Nat, ∀ fuel : Int, fuel ≤ n → WalkSums A O P N walk fuel := by
+    intro n
+    induction n with
+    | zero => exact fun fuel hf => walk_step_sums hN hD fun h => absurd h (by omega)
+    | succ n ih => exact fun fuel hf => walk_step_sums hN hD fun _ => ih _ (by omega)
+  exact fun fuel => this fuel.toNat fuel (by omega)
+
+/-- The body of `drop`, in any environment, gives the wrapped tree of a sum where it has a value. -/
+theorem dropBody_sums (hN : N.Distinct) (hD : DropOnly N walk drop P) {T : Ty}
+    (h : fevalA A noGraph O P fuel env (dropBody N walk T) = .Ok r) :
+    ∃ tps' t', r = .ADTV N.wrap tps' [t'] ∧ Inox.Encoded.SumTree N t' := by
+  simp only [dropBody] at h
+  obtain ⟨vs, hvs, tps', rfl⟩ := ev_adt h
+  obtain ⟨t', vs, rfl, ht, hvs⟩ := ev_cons hvs
+  cases ev_nil hvs
+  refine ⟨tps', t', rfl, walk_call_sums hN hD (fun _ => walk_sums hN hD _) ht fun vs hvs a1 a2 a3 e => ?_⟩
+  subst e
+  obtain ⟨_, _, e1, -, hvs⟩ := ev_cons hvs
+  cases e1
+  obtain ⟨_, _, e2, -, hvs⟩ := ev_cons hvs
+  cases e2
+  obtain ⟨_, _, e3, hl, -⟩ := ev_cons hvs
+  cases e3
+  obtain ⟨ws, hws, _, rfl⟩ := ev_adt hl
+  cases ev_nil hws
+  exact .leaf _
+
+/-- A call of `drop` that has a value, on any arguments, gives the wrapped tree of a sum. -/
+theorem drop_sums (hN : N.Distinct) (hD : DropOnly N walk drop P) {tps : List Ty} {args : List Expr}
+    (h : fevalA A noGraph O P fuel env (.UninterpretedCall drop tps args) = .Ok r) :
+    ∃ tps' t', r = .ADTV N.wrap tps' [t'] ∧ Inox.Encoded.SumTree N t' := by
+  have hD' := hD
+  cases P with
+  | Program fs cs ss is eqs fts =>
+  obtain ⟨vs, i, -, -, hl, g, us, ps, pts, rt, body, bs, rfl, -, hbody⟩ := ev_ucall h
+  obtain ⟨T, -, e⟩ := (hD' _ _).2 hl
+  simp only [dropInterp, Interpretation.Interpretation.injEq] at e
+  obtain ⟨-, -, -, -, -, rfl⟩ := e
+  exact dropBody_sums hN hD hbody
+
+end Sums
+
 end Inox.Bags
