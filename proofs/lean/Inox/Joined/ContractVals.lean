@@ -22,7 +22,8 @@ Under total functions, the contracts of the input say that its functions have va
 the types of their parameters (`InputRead.ContractsHold`), recursive ones too: `contractVals` gives
 them with these types, for the expressions that call them (`valuedIn`, `contractVals_ok`), and
 `contractTys` with the types of their results, function values too, which the contracts say that the
-values are of (`typedAs`, `contractTys_ok`). So does
+values are of (`typedAs`, `contractTys_ok`), and the uninterpreted functions with those that their types
+say (`unintResults`). So does
 the typing of a function value for its applications (`funs_of_typed`).
 -/
 
@@ -67,15 +68,30 @@ def contractVals (R : InputRead) (insts : Id → List (List Ty)) : List (Callee 
     else none
   else []) ++ unintVals R
 
+/-- The uninterpreted functions of the input without type parameters whose results, where they have any, are
+of a type without refinements that mentions no variables, with the types of their parameters and this
+type. -/
+def unintResults (R : InputRead) : List (Callee × List Ty × List Ty × Ty) :=
+  R.unintTys.filterMap fun
+    | (f, [], T) => match fnParts T with
+      | some (ps, U, _) =>
+        let Ts := (param_types ps).map (atTy [])
+        if ((param_types ps).all fun T => sameClosed [] T (atTy [] T)) && dataTys R Ts &&
+            sameClosed [] U (atTy [] U) then
+          some (.UninterpretedFun f, [], Ts, atTy [] U)
+        else none
+      | none => none
+    | _ => none
+
 /-- The functions of `contractVals` whose results are of types without refinements that mention no
-variables, with these types. -/
-def contractTys (R : InputRead) (insts : Id → List (List Ty)) : List (Id × List Ty × List Ty × Ty) :=
-  if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
+variables, with these types, and the uninterpreted functions with such results (`unintResults`). -/
+def contractTys (R : InputRead) (insts : Id → List (List Ty)) : List (Callee × List Ty × List Ty × Ty) :=
+  (if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
     let tenv := bind_types d.tparams θ []
     if contractAtOk R d θ && sameClosed tenv d.U (atTy tenv d.U) then
-      some (d.f, θ, (param_types d.ps).map (atTy tenv), atTy tenv d.U)
+      some (.DefinedFun d.f, θ, (param_types d.ps).map (atTy tenv), atTy tenv d.U)
     else none
-  else []
+  else []) ++ unintResults R
 
 section
 variable {O : Oracle} {R : InputRead}
@@ -177,12 +193,65 @@ theorem contractVals_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] 
   obtain ⟨n, a, h, -⟩ := contractAt_call hO hTW hC htot hd hc hxs
   exact ⟨n, a, h⟩
 
+theorem callsT_append {P : Program} {W W' : List (Callee × List Ty × List Ty × Ty)}
+    (h : CallsT O P W) (h' : CallsT O P W') : CallsT O P (W ++ W') := fun q hq =>
+  (List.mem_append.mp hq).elim (h q) (h' q)
+
+/-- The calls of the functions of `unintResults` have values of its types only. -/
+theorem unintResults_ok [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.InterpsTyped O) :
+    CallsT O R.program (unintResults R) := by
+  intro q hq xs hxs n r hr E
+  obtain ⟨⟨f, tps, T⟩, hmem, hq⟩ := List.mem_filterMap.mp hq
+  split at hq
+  swap
+  · cases hq
+  next f' T' he =>
+  cases he
+  split at hq
+  swap
+  · cases hq
+  next ps U dep hparts =>
+  dsimp only at hq
+  split at hq
+  swap
+  · cases hq
+  next hc =>
+  cases hq
+  simp only [dataTys, Bool.and_eq_true, List.all_eq_true] at hc
+  obtain ⟨⟨hs, he, ha⟩, hU⟩ := hc
+  have hpt : ParamsTyped O R.program (.Env [] []) xs ps :=
+    paramsTyped_at hO hTW hs (fun T hT => ⟨erased_mem (ebeqs_sound he) (List.mem_map_of_mem hT),
+      ha _ (List.mem_map_of_mem hT)⟩) hxs
+  obtain ⟨b, ps', ha, ht⟩ : ∃ b ps', apply O R.program true n (interpClosure T ps' b) xs = .Ok r ∧
+      O.has_type R.program (.Env [] []) (interpClosure T ps' b) T = true := by
+    simp only [calleeCall, callInterp, InputRead.program, hO.resolve_all, erase_all] at hr
+    split at hr
+    · cases hr
+    next hn =>
+    split at hr
+    · next hl =>
+      obtain ⟨hi, _, _, _, _, he⟩ := lookup_interpretation_mem hl
+      cases he
+      have ht := (hC.2.2 _ _ _ hmem [] _ _ _ _ hi rfl).2.1
+      simp only [List.zip_nil_left, tyAt_nil] at ht
+      refine ⟨_, _, ?_, ht⟩
+      split at hr
+      · next bs hbs =>
+        simp only [interpClosure]
+        rw [apply]
+        simp only [hn, dite_false, param_ids_interpParams, hbs, append_env_nil]
+        exact hr
+      all_goals cases hr
+    all_goals cases hr
+  have ht := has_type_result hO hTW hparts ht hpt ha
+  rw [has_type_sameClosed hTW hU _ E] at ht
+  exact hTW.true_detC _ (by simp [Question.IsExt]) ht
+
 /-- The calls of the functions of `contractTys` have values of its types only. -/
 theorem contractTys_ok [FunTyping] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hC : R.InterpsTyped O) (insts : Id → List (List Ty)) :
     CallsT O R.program (contractTys R insts) := by
-  intro q hq xs hxs n r hr E
-  unfold contractTys at hq
+  refine callsT_append (fun q hq xs hxs n r hr E => ?_) (unintResults_ok hO hTW hC)
   split at hq
   swap
   · cases hq
