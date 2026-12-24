@@ -658,7 +658,7 @@ theorem varOracle_resAdm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have a1 := (hal hts (by simp only [erase, he2.1]) (by simp only [argFo]; exact hkf.1)).2.2.1
     have a2 := (hal hu he2.2 hkf.2).2.1 rfl
     rw [r0] at a1 a2
-    refine .inr (.inl fun vs hvs qa hqa n r hr => ?_)
+    refine .inr (.inl fun qa hqa vs hvs n r hr => ?_)
     have enc := (admitsEnc_of hO hTW hR hok h hi hc hne hf hx (t := .FunctionType ts u) (k := .fn ks k)
       ⟨exactFns_sub _ hm, he, C.elems, [], [], _, _, _, _, hcov, rfl, (r0 _).symm, hcmp⟩).enc
     have hv' : admitted (varOracle O C R0 Re Ls) Re.program (encTy C.names (.FunctionType ts u))
@@ -667,6 +667,10 @@ theorem varOracle_resAdm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨g, -, hfit, hrel⟩ := enc _ hv'
     simp only [erase, encTy, Ty.FunctionType.injEq] at hT
     rw [hT.1] at hvs
+    -- the types of the arguments are of the coverage, so the typing of these is determined
+    have hwf := (a1 [] []).wf (.TupleV vs)
+    rw [encTy] at hwf
+    rw [Inox.Encoded.wfc_answer hT1 hqa (hT1.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) hwf)] at hvs
     rw [hT.2]
     have tv : (varOracle O C R0 Re Ls).has_type Re.program (.Env [] []) (.TupleV vs)
         (encTy C.names (.TupleType ts)) = true := by
