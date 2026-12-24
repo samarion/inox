@@ -44,14 +44,17 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
 and that the relation of the classes speaks of, as the types of the variables that lambdas capture,
 functions are total, also outside of the refinements of their parameters, or the types are ones where they
-aren't and evaluation alone makes each function value the same as itself (`selfFn`), and
+aren't and evaluation alone makes each function value the same as itself (`selfFn`), or, for
+the variables of the input, ones where Inox types the function values inside of their values
+(`innerTy_per`), and
 no quantifier is over the type of an instance of an uninterpreted one, which may have no
 interpretation. -/
 def perLinkCheck [ByResults] (R : InputRead) (L : Link) : Bool :=
   R.total && ebeqs ByResults.looses R.loosePats && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
   (R.vars.all fun p => (L.fk R p.2).isNone || toldTy R.loosePats true true R.ctors R.sorts (erase p.2) &&
     (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2)) ||
-      selfFn R.loosePats R.ctors R.sorts (erase p.2) && perTy (defsProg R.funs R.ctors R.sorts) (erase p.2)) &&
+      (selfFn R.loosePats R.ctors R.sorts (erase p.2) || L.kfIn R && R.innerOk (R.tyOf p.1 p.2)) &&
+        perTy (defsProg R.funs R.ctors R.sorts) (erase p.2)) &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>
     (toldTy R.loosePats true true R.ctors R.sorts (erase T) || selfFn R.loosePats R.ctors R.sorts (erase T)) &&
       perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&

@@ -730,10 +730,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       rw [hv] at hv'; cases hv'
       have hsy : ByResults.on → PerS O R.program (erase T) v v := fun on => by
         have hlo := PerLink.looses (O := O) (R := R) (L := L) on
-        rcases PerLink.var (O := O) (R := R) (L := L) on x T hx (by rw [hk]; rfl) with ⟨h1, h2⟩ | ⟨h1, h2⟩
-        swap
+        rcases PerLink.var (O := O) (R := R) (L := L) on x T hx (by rw [hk]; rfl) with ⟨h1, h2⟩ | ⟨h1 | ⟨h1, h3⟩, h2⟩
+        rotate_left
         · exact (PerLink.res (L := L) on).loose _ _ (hlo ▸ h1) h2 (erase_erase T) (he ▸ tcv_of_clTy hO hTW
             (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht)
+        · exact innerTy_per hO hTW on (fk_spec hk).2.2.2 h1 h3 h2 he (he ▸ tcv_of_clTy hO hTW
+            (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht) ht
         have ht' : O.has_type R.program (.Env [] bs) v (erase T) = true := by
           rcases h2 with h2 | ⟨h2, h3⟩
           · rwa [h2] at ht

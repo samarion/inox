@@ -3839,11 +3839,13 @@ def Link.innerTy (L : Link) (R : InputRead) (T' T : Ty) : Bool :=
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
 have function values inside, type-checked closures (`InputRead.clTy`) of the functions that the link
 types (`Link.innerTy`), and those of dependent tuples. Where the classes go by results (`Link.qt`), the
-types are ones whose values are of the classes: without function values inside, or of `toldTy`. -/
+types are ones whose values are of the classes: without function values inside, of `toldTy`, or whose function
+values inside Inox types (`Link.kfIn`, `InputRead.innerOk`). -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
       foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
-      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T ||
+      L.kfIn R && R.innerOk T && perTy (defsProg R.funs R.ctors R.sorts) (erase T))
   then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the

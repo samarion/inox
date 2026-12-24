@@ -213,7 +213,8 @@ class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
   var : ByResults.on → ∀ x T, R.vars.lookup x = some T → (L.fk R T).isSome = true →
     toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∧
         (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true) ∨
-      selfFn R.loosePats R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
+      (selfFn R.loosePats R.ctors R.sorts (erase T) = true ∨ L.kfIn R = true ∧ R.innerOk (R.tyOf x T) = true) ∧
+        perTy R.program (erase T) = true
   tot : ByResults.on → R.total = true
   quant : L.qt = true → ByResults.on
   mono : ByResults.on → ∀ f θ, L.θs.lookup f = some θ →
