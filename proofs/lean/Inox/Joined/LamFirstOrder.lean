@@ -45,6 +45,7 @@ structure ApplyLams (S : LSig) : Prop where
   qfn : ∀ T, S.qfn T = none
   typs : ∀ t, S.typs t = false
   invSorts : S.invSorts = []
+  noLoose : S.loose = false
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
@@ -177,7 +178,6 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (hIn : InputOn Gs G O Ps P S C Cd CT cd)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
@@ -205,7 +205,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨hpt hp, hAp.stuck,
+    (fun _ _ => ⟨hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)

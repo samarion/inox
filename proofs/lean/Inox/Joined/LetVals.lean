@@ -99,9 +99,9 @@ theorem let_val [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
       (erase_all ((param_types []).map (esubst fun x => List.lookup x []))) ++ Γ) e = some U := by
     simpa [param_ids, param_types] using hT
   have h0 := hL _ _ _ .lam _ hb [] vs1 tyAgree_nil tysOk_nil hbd hval
-  have : Asked (Ask.admitted O P (.FunctionType (erase_all ((param_types []).map
-      (esubst fun x => σ.lookup x))) (erase U)) (.ClosureV [] e1 (.Env tys vs1))) :=
-    ⟨KeepsAdmitted.ev _ _ _ hev h0.2⟩
+  have : Asked (CloAsk (Ask.admitted O P) (erase_all ((param_types []).map
+      (esubst fun x => σ.lookup x))) (erase U) (.ClosureV [] e1 (.Env tys vs1))) :=
+    ⟨h0.2.imp (KeepsAdmitted.ev _ _ _ hev) (KeepsAdmitted.ev _ _ _ hev)⟩
   have hc : TCV O P (.FunctionType [] (erase U)) (.ClosureV [] e1 (.Env tys vs1)) :=
     .clo GT hGT σ Γ (ps := []) (by simpa [param_ids, param_types] using hT1) hbd1 hval hag
       (h0.1.imp id fun hd x T hx hf => hd x T hx (hfv x hf))

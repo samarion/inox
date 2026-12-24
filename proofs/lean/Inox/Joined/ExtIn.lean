@@ -36,7 +36,7 @@ include hO hTW
 types without refinements of `HasTyOk`, such as types of functions, where functions are total too. Where
 the classes go by results, only the former, whose values are the same as themselves as functions. -/
 def inTy [ByResults] (P : Program) (T : Ty) : Bool :=
-  toldTy (partFns P) ByResults.on (pCs P) (pSs P) T ||
+  toldTy ByResults.looses (partFns P) ByResults.on (pCs P) (pSs P) T ||
     !ByResults.on && (hasTyFieldsB P && HasTyOk (pSs P) T && eqCovB P T && tyBeq (erase T) T)
 
 mutual

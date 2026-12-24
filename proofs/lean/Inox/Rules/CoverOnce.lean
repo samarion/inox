@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Rules.ExhaustOnce
 public import Inox.Rules.Typed
 import all Inox.Semantics
 import all Cpc.Logos
@@ -110,18 +111,72 @@ def CoverIT.coversFirst (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
             (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh e) t ||
               plainSubstC r.fresh e t))))))
 
+/-- Whether `φ` follows from the clauses and the literals of the cache `c` (`Refute.RCache.entails`)
+without the splits on the conditions of conditionals and on the atoms nearest to `φ`, of which each reads the
+values of the whole table again. -/
+def quickEntails (c : Refute.RCache) (lf : Refute.Nodes → Refute.Vals → Bool) (φ : SmtTerm) : Bool :=
+  let r := c.B.add φ
+  let n := c.B.nodes.size
+  let X := r.1.nodes.extract n r.1.nodes.size
+  let T := c.B.nodes ++ X
+  let P : Refute.Adj := ⟨Refute.addParents T n c.P.P, r.1.excl⟩
+  let f := r.2
+  let fuel := Refute.fuelOf T
+  c.ok && Refute.okFrom T n && smtBEq.beq (Refute.termAt T f) φ && decide (c.s.V.size = n) &&
+    (let s := Refute.propagate T P fuel (Refute.extState c.s n X.size)
+    let s1 := Refute.propagate T P fuel (s.assign f false)
+    Refute.boolAt T f &&
+      ((match (Refute.search T P fuel (Refute.nearFirst T P f) s1 (Refute.budgetOf T)).1 with
+        | some t => Refute.refutes T P fuel s f t
+        | none => false) || lf T s1.V))
+
+theorem entails_of_quick {c : Refute.RCache} {lf : Refute.Nodes → Refute.Vals → Bool} {φ : SmtTerm} {β : Type}
+    (lb : Refute.Nodes → Refute.Vals → β) (lc : Refute.Nodes → β → Refute.Vals → Bool)
+    (h : quickEntails c lf φ = true) : c.entails lf lb lc φ = true := by
+  simp only [quickEntails, Bool.and_eq_true] at h
+  obtain ⟨h1, hb, h2⟩ := h
+  simp only [Refute.RCache.entails, Refute.entailsAt, Bool.and_eq_true, Bool.or_eq_true]
+  rw [Bool.or_eq_true] at h2
+  exact ⟨h1, hb, h2.elim (fun h => .inl (.inl (.inl (.inl h)))) fun h => .inl (.inl (.inr h))⟩
+
+/-- `CoverIT.coversFirst` with the entailment from the clauses without its splits (`quickEntails`). -/
+def CoverIT.coversQuick (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+  (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
+    (c.reached t ||
+      (c.enables t || (c.query t ||
+        (let e := c.clauses.get
+        let φ := __eo_to_smt t
+        quickEntails e.nodes.get (leafD e.eqs e.nodes.get e.baseK.get e.baseM.get φ) φ))))
+
+theorem CoverIT.coversQuick_or (c : CoverIT) (r : TermSteps) (t : Term) :
+    (c.coversQuick r t || c.coversFirst r t) = c.coversFirst r t := by
+  have key : c.coversQuick r t = true → c.coversFirst r t = true := by
+    intro h
+    simp only [coversQuick, coversFirst, Bool.or_eq_true] at h ⊢
+    rcases h with h | h | h | h | h
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+    · exact .inr (.inr (.inr (.inl h)))
+    · refine .inr (.inr (.inr (.inr (.inl ?_))))
+      simp only [EntailCache.entailedBy, refutedBy, Bool.or_eq_true]
+      exact .inl (entails_of_quick _ _ h)
+  cases h : c.coversQuick r t
+  · rfl
+  · rw [key h]; rfl
+
 /-- What `CoverIT.covers` asks next: the chains of clauses and the unit propagation, which read all
 the clauses again for each fact, also of the parts of a fact (`Coverage.splitB`). -/
-def CoverIT.coversQuick (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+def CoverIT.coversChainQ (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   Coverage.splitB (c.clausesQ r) 2 t
 
 /-- What `CoverIT.covers` asks last: what it asks before, with congruence. -/
 def CoverIT.coversChain (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   Coverage.splitB (c.clausesB r) 2 t
 
-theorem CoverIT.coversQuick_or (c : CoverIT) (r : TermSteps) (t : Term) :
-    (c.coversQuick r t || c.coversChain r t) = c.coversChain r t := by
-  cases h : c.coversQuick r t with
+theorem CoverIT.coversChainQ_or (c : CoverIT) (r : TermSteps) (t : Term) :
+    (c.coversChainQ r t || c.coversChain r t) = c.coversChain r t := by
+  cases h : c.coversChainQ r t with
   | false => rfl
   | true => exact (Coverage.splitB_mono (fun _ => clausesB_of_quick) _ _ h).symm
 
@@ -150,9 +205,10 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   let subR := (substituted r).filter fun q => r0 q.2
   let reached := fun t => r0 (__eo_to_smt t) || subR.any (fun q => decide (q.1 = t))
   let ep := pathsOf r
+  let cs := condSrcOf r
   let sc := startCands r
   let tg := semTargets r
-  let enables := fun t => cyclicFactP r ep sc tg t
+  let enables := fun t => cyclicFactP r cs ep sc tg t
   let qs := queryEv r
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||

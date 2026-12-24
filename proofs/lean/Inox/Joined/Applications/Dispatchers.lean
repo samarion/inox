@@ -937,7 +937,7 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
       hel hx (hxs x hxm).1 (hys y hym).1 (hxs x hxm).2 (hys y hym).2 rx ry⟩
 
 /-- The value of an expression of `opTyped` is of the type, and its closures are type checked. -/
-theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
     (hTW : O.TypingWF R.program)
     {L : Link} {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
@@ -952,8 +952,11 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   · cases h
   next T hT =>
   obtain ⟨h, hp⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨gt, hgt, hA, hgo⟩ := lamGtU_ext (instsOf_ok hO hTW) _
+  replace hp := lamsPure_mono (P := R.program) hA hT hp
+  replace hT := tcE_mono hA _ _ _ hT
   have he : T = erase U := (ebeq_iff_r (erase_erase _)).mp h
-  have hGT := gtOk_of_instances_ok (lamGt_ok R a)
+  have hGT := gtOk_of_instances_ok hgt
   have h0 := Inox.Truth.feval_sound_guarded hO hTW hv
   have hv' := h0
   rw [← Inox.Semantics.eval_with_answer] at hv'
@@ -967,6 +970,7 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   have hB : CtxBound (opCtx R L Γ Δ a) vars (.Lambda [] a) := fun x hx =>
     opCtx_bound hE hΔ hfv x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
   have hE' := opCtx_same hE hΔ hs
+  cases hgo on
   simp only [opSame, Bool.and_eq_true] at hs
   replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
   obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hGT hT (KeepsAdmitted.lamsOk hO hGT hp) hs.2).nil hGT hT
@@ -978,7 +982,7 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
 codes of function values at the type of their kind, and at the other kinds the values that they are
 lowered to (`XRel`). The closures of the query that `fnVarOk` names have the parameters `fnParams`
 (`hCan`), and the ordinary lowering is sound (`hLow`). -/
-theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program)
     {L : Link} {all neg : Bool} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {G : Graph} {Pq : Program} {B : Int} {Γ : Id → Option (Expr × LK)}

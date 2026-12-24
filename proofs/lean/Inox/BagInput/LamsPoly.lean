@@ -130,17 +130,90 @@ theorem kindsOf_lam (hel : elemsOk C.plain = true) (σ : List Param) {xs : List 
 
 /-! ## The signature keeps the kinds -/
 
-/-- Whether the signature of the coverage keeps its kinds where kinds stand for the type parameters
-`xs`, and the elements without type parameters: the kinds of its functions, uninterpreted functions,
-constructors, type parameters of sorts and elements don't mention `xs`, and the elements without type parameters don't mention `xs`. -/
+/-- Whether the kinds of the entry of `l` for `f` at the elements `is` don't mention `xs`. -/
+def fixedAt (C : Coverage) (xs : List Id) (l : List (Id × List Nat × List Kind × Kind)) (f : Id) (is : List Nat) :
+    Bool := match entryAt l f is with
+  | some (ks, k) => fixedKs C xs ks && fixedK C xs k
+  | none => false
+
+/-- The signature of the coverage in which the lambdas with the type parameters `xs` are encoded: that of its
+functions and uninterpreted functions whose kinds don't mention `xs`, and where it compares functions, the
+kinds of the parameters of lambdas don't mention `xs`, so that the kinds of the closures that are compared are
+those of the lambdas. -/
+def polySig (C : Coverage) (xs : List Id) : CSig :=
+  { C.sig with
+    funs := C.sig.funs.filter fun e => fixedAt C xs C.sig.funs e.1 e.2.1
+    unint := C.sig.unint.filter fun e => fixedAt C xs C.sig.unint e.1 e.2.1
+    funsAt := C.sig.funsAt.filter fun e => fixedKs C xs e.2.2.1 && fixedK C xs e.2.2.2
+    lam := if C.sig.cmpArgs.isEmpty then none else some (closedElems C, fun _ ks => fixedKs C xs ks) }
+
+theorem entryAt_filter {β : Type} (P : Id → List Nat → Bool) (f : Id) (is : List Nat) :
+    ∀ {l : List (Id × List Nat × β)} {x : β}, entryAt (l.filter fun e => P e.1 e.2.1) f is = some x →
+      entryAt l f is = some x ∧ P f is = true := by
+  intro l
+  induction l with
+  | nil => intro x h; simp [entryAt] at h
+  | cons e l ih =>
+    intro x h
+    by_cases he : (e.1 == f && e.2.1 == is) = true
+    · have he' := he
+      simp only [Bool.and_eq_true, beq_iff_eq] at he'
+      by_cases hp : P e.1 e.2.1 = true
+      · rw [List.filter_cons_of_pos (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h
+        simp only [entryAt, List.find?_cons_of_pos (p := fun e : Id × List Nat × β => e.1 == f && e.2.1 == is) he] at h ⊢
+        exact ⟨h, he'.1 ▸ he'.2 ▸ hp⟩
+      · rw [List.filter_cons_of_neg (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h
+        have := (ih h).2
+        exact absurd (he'.1 ▸ he'.2 ▸ this) hp
+    · have : entryAt (e :: l) f is = entryAt l f is := by
+        simp only [entryAt, List.find?_cons_of_neg (p := fun e : Id × List Nat × β => e.1 == f && e.2.1 == is) he]
+      rw [this]
+      by_cases hp : P e.1 e.2.1 = true
+      · rw [List.filter_cons_of_pos (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h
+        simp only [entryAt, List.find?_cons_of_neg (p := fun e : Id × List Nat × β => e.1 == f && e.2.1 == is) he] at h
+        exact ih h
+      · rw [List.filter_cons_of_neg (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h; exact ih h
+
+/-- The entries that `polySig` keeps are of the coverage, at kinds that don't mention `xs`. -/
+theorem fixedAt_entry {xs : List Id} {l : List (Id × List Nat × List Kind × Kind)} {f : Id} {is : List Nat}
+    {ks : List Kind} {k : Kind}
+    (h : entryAt (l.filter fun e => fixedAt C xs l e.1 e.2.1) f is = some (ks, k)) :
+    entryAt l f is = some (ks, k) ∧ fixedKs C xs ks = true ∧ fixedK C xs k = true := by
+  obtain ⟨h1, h2⟩ := entryAt_filter (fixedAt C xs l) f is h
+  simp only [fixedAt, h1, Bool.and_eq_true] at h2
+  exact ⟨h1, h2⟩
+
+/-- `sigOf C` keeps the encodings of `polySig`. -/
+theorem polySig_grows (hfa : AtsOk C) (xs : List Id) : (polySig C xs).sig.Grows (sigOf C) :=
+  ⟨_, _, _, _, _, _, _, _, _, _, _, rfl,
+    { bag := (sigOf_extends hfa).bag, quant := (sigOf_extends hfa).quant, quantQ := (sigOf_extends hfa).quantQ
+      funsAt := fun f tps x h => by
+        have hm := (List.mem_filter.1 (entryOf_mem (show entryOf (polySig C xs).funsAt f tps = some x from h))).1
+        obtain ⟨h0, hp, -⟩ := hfa f tps x.1 x.2 hm
+        show ((C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps)).or (polyAt C f tps) = _
+        rw [h0, Option.none_or]
+        cases hna : C.sig.sig.funsAt f tps with
+        | none => exact hp
+        | some y => rw [Option.some_or, ← (hfa f tps y.1 y.2 (entryOf_mem hna)).2.1]; exact hp
+      totalAt := fun f tps h => by
+        have h : (polySig C xs).sig.totalAt f tps = true := h
+        exact (sigOf_extends hfa).totalAt f tps h
+      funs := fun f is x h => (sigOf_extends hfa).funs f is x (fixedAt_entry (C := C) (xs := xs) h).1
+      flat := (sigOf_extends hfa).flat, total := (sigOf_extends hfa).total, fo := (sigOf_extends hfa).fo
+      unint := fun f is x h => (sigOf_extends hfa).unint f is x (fixedAt_entry (C := C) (xs := xs) h).1
+      lam := fun _ _ _ _ => trivial, tys := fun _ _ => trivial }⟩
+
+/-- Whether `polySig` keeps its kinds where kinds stand for the type parameters `xs`, and the elements without
+type parameters: the kinds of its constructors and type parameters of sorts don't mention `xs`, and neither do
+the elements without type parameters and their kinds. -/
 def sigFixed (C : Coverage) (xs : List Id) : Bool :=
-  (C.sig.funs.all fun e => fixedKs C xs e.2.2.1 && fixedK C xs e.2.2.2) &&
-    (C.sig.unint.all fun e => fixedKs C xs e.2.2.1 && fixedK C xs e.2.2.2) &&
-    (C.sig.ctors.all fun e => e.2.2.all fun p => fixedK C xs p.2) &&
+  (C.sig.ctors.all fun e => e.2.2.all fun p => fixedK C xs p.2) &&
     (C.sig.pctors.all fun e => e.2.2.all fun p => fixedK C xs p.2) &&
     fixedK C xs C.sig.paramKind &&
-    (C.sig.elems.all fun e => fixedK C xs e.1) &&
-    (closedElems C).all fun p => fixedK C xs (.elem p.1)
+    (closedElems C).all fun p => fixedK C xs (.elem p.1) &&
+      match C.sig.elems[p.1]? with
+        | some e => fixedK C xs e.1
+        | none => true
 
 theorem instBag_fixed {xs : List Id} (us : List Ty) {i : Nat} (h : fixedK C xs (.elem i) = true) :
     instBag C xs us i = i := by
@@ -160,12 +233,12 @@ theorem lookup_mem_of_eq' {α β : Type} [BEq α] [LawfulBEq α] {x : α} {y : �
 
 /-- **The substitution of a lambda fits the signature of the coverage** at the elements without type
 parameters, where the signature keeps the kinds. -/
-theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C xs = true) (us : List Ty) :
-    (instSub C xs us).Fits C.names C.sig.sig (TeOf (closedElems C)) (TeOf (closedElems C)) := by
+theorem lamSub_fits (hfa : AtsOk C) {xs : List Id} (hfx : sigFixed C xs = true) (us : List Ty) :
+    (instSub C xs us).Fits C.names (polySig C xs).sig (TeOf (closedElems C)) (TeOf (closedElems C)) := by
   simp only [sigFixed, Bool.and_eq_true, List.all_eq_true] at hfx
-  obtain ⟨⟨⟨⟨⟨⟨hfu, hun⟩, hct⟩, hpc⟩, hpk⟩, hel⟩, hcl⟩ := hfx
+  obtain ⟨⟨⟨hct, hpc⟩, hpk⟩, hcl⟩ := hfx
   have hb : ∀ i T, TeOf (closedElems C) i T → instBag C xs us i = i := fun i T h =>
-    instBag_fixed us (hcl (i, T) h)
+    instBag_fixed us (hcl (i, T) h).1
   have his : ∀ {is tps}, ElemTys (TeOf (closedElems C)) is tps → is.map (instBag C xs us) = is := by
     intro is tps hE
     conv => rhs; rw [← List.map_id is]
@@ -179,7 +252,7 @@ theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C x
     rw [hb i T h]; exact h
   case bag =>
     intro i T k h hk
-    show BagKind C.sig.sig (instBag C xs us i) _
+    show BagKind (polySig C xs).sig (instBag C xs us i) _
     rw [hb i T h]
     rcases hk with ⟨rfl | rfl, hf⟩
     · refine ⟨.inl ?_, hf⟩
@@ -188,12 +261,15 @@ theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C x
       show (instSub C xs us).kind (match C.sig.elems[i]? with | some e => e.1 | none => .elem i) =
         (match C.sig.elems[i]? with | some e => e.1 | none => .elem i)
       cases he : C.sig.elems[i]? with
-      | some e => exact fixedK_kind xs us _ (hel e (List.mem_of_getElem? he))
+      | some e =>
+        have hk := (hcl (i, T) h).2
+        simp only [he] at hk
+        exact fixedK_kind xs us _ hk
       | none => simp only [KSub.kind_elem, instSub, hb i T h]
   case funs =>
     intro f is tps ks k hE h
     rw [show (instSub C xs us).bag = instBag C xs us from rfl, his hE]
-    have hm := hfu _ (entryAt_mem h)
+    have hm := (fixedAt_entry (C := C) (xs := xs) h).2
     obtain ⟨e1, e2⟩ := hks ks k hm.1 hm.2
     rw [e1, e2]; exact h
   case total =>
@@ -202,18 +278,32 @@ theorem lamSub_fits (hfa : C.sig.funsAt = []) {xs : List Id} (hfx : sigFixed C x
   case unint =>
     intro f is tps ks k hE h
     rw [show (instSub C xs us).bag = instBag C xs us from rfl, his hE]
-    have hm := hun _ (entryAt_mem h)
+    have hm := (fixedAt_entry (C := C) (xs := xs) h).2
     obtain ⟨e1, e2⟩ := hks ks k hm.1 hm.2
     rw [e1, e2]; exact h
   case funsAt =>
     intro f tps ks k h
-    simp [CSig.sig, hfa, entryOf] at h
+    have hm := (List.mem_filter.1 (entryOf_mem (show entryOf (polySig C xs).funsAt f tps = some (ks, k) from h))).2
+    simp only [Bool.and_eq_true] at hm
+    obtain ⟨e1, e2⟩ := hks ks k hm.1 hm.2
+    rw [e1, e2]; exact h
   case ctors =>
     intro c s fs h p hp
     exact fixedK_kind xs us _ (hct _ (lookup_mem_of_eq' h) p hp)
   case pctors =>
     intro c s fs h p hp
     exact fixedK_kind xs us _ (hpc _ (lookup_mem_of_eq' h) p hp)
+
+/-- The lambdas of `polySig` keep under the substitution of a closure. -/
+theorem lamSub_fitsCmp (xs : List Id) (us : List Ty) :
+    (instSub C xs us).FitsCmp C.names (polySig C xs).sig (TeOf (closedElems C)) (TeOf (closedElems C)) := by
+  intro ks ts hl hA
+  by_cases h0 : C.sig.cmpArgs.isEmpty = true
+  · refine ⟨fun L p h => by simp [polySig, h0] at h, fun hc => ?_⟩
+    simp [CSig.sig, polySig, List.isEmpty_iff.1 h0] at hc
+  · have hf : fixedKs C xs ks = true := hl (closedElems C) (fun _ ks => fixedKs C xs ks) (by simp [polySig, h0]) rfl
+    have e : ks.map (instSub C xs us).kind = ks := by rw [← KSub.kinds_eq]; exact fixedKs_kind xs us ks hf
+    rw [e]; exact ⟨hl, hA⟩
 
 end
 
@@ -261,23 +351,26 @@ section
 variable {C : Coverage}
 
 /-- The check of an entry `(ps, b, ctx)` of the lambdas with the type parameters `xs` against an
-entry `c` of a certificate at the substitution `[]`: `lamCheckC` and `lamTypedCheck` of the entry,
-the signature keeps its kinds (`sigFixed`), the types of the parameters, of the context and of the
+entry `c` of a certificate at the substitution `[]`: `lamCheckC` of the entry in `polySig` and
+`lamTypedCheck`, the signature keeps its kinds (`sigFixed`), the types of the parameters, of the context and of the
 body have type parameters among `xs` and bags whose elements are of the coverage where they mention
 `xs` (`bagsIn`), and the lambda has no quantifiers. Where the signature compares functions (`cmpArgs`),
-the types of the parameters don't mention `xs` and the body has no lambdas, so that the kinds of the
-closures that are compared are those of the entry. -/
+the types of the parameters don't mention `xs`, so that the closures that are compared are of the types of
+the entry. -/
 def lamPolyCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re : InputRead)
     (Gi Ge : List Inst) (Le : List LambdaEntry) (ps : List Param) (b : Expr) (ctx : List Param)
     (xs : List Id) (c : LamCert) : Bool :=
-  c.sub.isEmpty && lamCheckC C C.sig (closedElems C) g R0.program Gi Le ps b ctx c &&
+  c.sub.isEmpty && lamCheckC C (polySig C xs) (closedElems C) g R0.program Gi Le ps b ctx c &&
     lamTypedCheck C.names R0.program Gi Re.program Ge [(.LambdaEntry ps b ctx, c)] &&
     sigFixed C xs && tpsInP xs ps && tpsInP xs ctx && bagsInP C xs ps && bagsInP C xs ctx &&
     (match type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b with
       | some U => tpsIn xs U && bagsIn C xs U
       | none => false) &&
     !anyE isQ (fun _ => false) (.Lambda ps b) &&
-    (C.sig.cmpArgs.isEmpty || (!anyE isLam (fun _ => false) b && !mentionsInP xs ps))
+    (C.sig.cmpArgs.isEmpty || !mentionsInP xs ps) &&
+    (isDropCall C.sig.sig c.body' || match type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b with
+      | some U0 => noDropPoly C.names C.sig.sig U0
+      | none => false)
 
 /-- `lamPolyCheck` of each entry of a certificate of lambdas with type parameters. -/
 def lamsPolyCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re : InputRead)
@@ -305,7 +398,7 @@ variable {O : Oracle} {R0 Re : InputRead}
 
 /-- **The closures of a lambda with type parameters have encodings, from an entry of a certificate at
 the substitution `[]`.** -/
-theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.funsAt = [])
+theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : AtsOk C)
     {g : List (Id × Kind) → Expr → Kind} {Gi Ge : List Inst} {Le : List LambdaEntry}
     {ps : List Param} {b : Expr} {ctx : List Param} {xs : List Id} {c : LamCert}
     (hlc : lamPolyCheck C g R0 Re Gi Ge Le ps b ctx xs c = true)
@@ -313,19 +406,19 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.fu
     (hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys)) {gt : List Inst}
     (hgt : instances_ok R0.program gt gt = true) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt [.LambdaEntry ps b ctx]
-      (QLt O C.names R0.program Re.program Le) ps b tys := by
+      (QLt O C.names (sigOf C) R0.program Re.program Le) ps b tys := by
   intro ctx' ts u hm _ hpts hty
   cases mem_lambda_single_eq hm
   simp only [lamPolyCheck, Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hlc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, hlc⟩, htc⟩, hfx⟩, hps⟩, hcx⟩, hbp⟩, hbc⟩, hU⟩, hq⟩, hcm⟩ := hlc
-  simp only [Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, Bool.not_eq_true'] at hcm
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, hlc⟩, htc⟩, hfx⟩, hps⟩, hcx⟩, hbp⟩, hbc⟩, hU⟩, hq⟩, hcm⟩, hdp⟩ := hlc
+  simp only [Bool.or_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hcm
   have hbp := bagsInP_sound hel xs ps hbp
   have hbc := bagsInP_sound hel xs ctx hbc
   -- the type of the body at `[]`
   cases hU0 : type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b with
   | none => rw [hU0] at hU; cases hU
   | some U0 =>
-  rw [hU0] at hU
+  rw [hU0] at hU hdp
   simp only [Bool.and_eq_true] at hU
   obtain ⟨htU, hbU⟩ := hU
   have hbU := bagsIn_sound hel xs U0 hbU
@@ -357,28 +450,20 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.fu
     intro hm
     rw [← subst_lamArgs_all σ xs _ (by rw [tpsInL_types]; exact hps)]
     exact subst_unmentionedL xs _ _ (by rw [mentionsInL_types]; exact hm)
-  have he : Encodes C.names C.sig.sig (TeOf (closedElems C)) c.cl (fun x => (c.ctx.lookup x).map ks.kind)
+  have he : Encodes C.names (polySig C xs).sig (TeOf (closedElems C)) c.cl (fun x => (c.ctx.lookup x).map ks.kind)
       (.Lambda ps b) (.Lambda c.ps' c.body')
       (ks.kind (Encoded.kindOf (K_of C) (.FunctionType (erase_all (subst_types [] (param_types ps))) U0)))
-      (c.u && false) := by
-    rcases hcm with h0 | ⟨hl, hmp⟩
-    · exact Encodes.subst (lamSub_fits hfa hfx (lamArgs σ xs)) false (fun h => by cases h) (fun _ => rfl)
-        (encodesCheck_sound henc) ⟨.inr (by simpa using hq), .inl fun ks t hc _ => by simp [CSig.sig, h0] at hc⟩
-        (fun _ => rfl)
-    · have e1 : (kindsOf (K_of C) (erase_all (subst_types [] (param_types ps)))).map ks.kind =
-          kindsOf (K_of C) (erase_all (subst_types [] (param_types ps))) := by
-        rw [subst_nils, kindsOf_erase, kindsOf_erase, ← kindsOf_lam hel σ (bagsAtL_types xs ps hbp)
-          (by rw [tpsInL_types]; exact hps), hpu hmp, kindsOf_erase]
-      exact Encodes.subst_lambda (lamSub_fits hfa hfx (lamArgs σ xs)) false (fun h => by cases h) (fun _ => rfl)
-        (encodesCheck_sound henc) (.inr (by simp [anyE, isQ] at hq; simp [hq])) hl
-        (fun hc hA => by rw [e1] at hc ⊢; exact hA hc) (fun _ => rfl)
+      (c.u && false) :=
+    Encodes.subst (lamSub_fits hfa hfx (lamArgs σ xs)) false (fun h => by cases h) (fun _ => rfl)
+      (encodesCheck_sound henc) ⟨.inr (by simpa using hq), .inl (lamSub_fitsCmp xs _)⟩ (fun _ => rfl)
   rw [hk] at he
   refine ⟨TeOf (closedElems C), c.cl, c.u && false, fun x => (c.ctx.lookup x).map ks.kind, c.ps', c.body',
-    encTBs C.names tys, he.grow (sigOf_grows hfa), hT, fun h => ?_, fun x kx hx _ => ?_,
-    ⟨⟨rfl, hle⟩, hps', fun x hx => Inox.Canon.mem_id_iff.1 (List.all_eq_true.1 hfv x (Joined.fvE_sound _ hx)), ?_⟩⟩
-  · rcases hcm with h0 | ⟨-, hmp⟩
+    encTBs C.names tys, he.grow (polySig_grows hfa xs), hT, fun h => ?_, fun x kx hx _ => ?_,
+    ⟨⟨rfl, hle⟩, hps', fun x hx => Inox.Canon.mem_id_iff.1 (List.all_eq_true.1 hfv x (Joined.fvE_sound _ hx)), ?_,
+      ?_⟩⟩
+  · rcases hcm with h0 | hmp
     · simp [sigOf, CSig.sig, h0] at h
-    · refine lamArgs_of hO (sigOf_grows hfa) (elemsAt_erase hel) hT (sub := []) ?_ hcmpc h
+    · refine lamArgs_of hO (polySig_grows hfa xs) (elemsAt_erase hel) hT (sub := []) ?_ hcmpc h
       rw [subst_nils, ← hpts, hpu hmp]
   · -- the kinds of the captured variables
     obtain ⟨k1, hk1, rfl⟩ := Option.map_eq_some_iff.1 hx
@@ -397,6 +482,15 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.fu
     intro gt0 U hds hok0 hU
     obtain ⟨ge, hge, hte⟩ := (hLS U0 (by simpa only [lamBodyCtx] using hU0) σ).2 hds gt0 U hok0 hU
     exact ⟨ge, hge, by rw [env_subst_encTBs hO]; exact hte⟩
+  · -- the encoded body drops keys where the type of the closures asks
+    intro gt0 U hok0 hU
+    simp only [dropBodyOk, Bool.or_eq_true] at hdp ⊢
+    rcases hdp with h0 | h0
+    · exact .inl h0
+    · right
+      rw [(hLS U0 (by simpa only [lamBodyCtx] using hU0) σ).1 gt0 U hok0 hU]
+      show (!dropsAt C.names C.sig.sig _) = true
+      rw [noDropPoly_subst h0]; rfl
 
 end
 
@@ -409,7 +503,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 lambdas without type parameters (`lamsEncCheck`), and `Cp` for those with type parameters
 (`lamsPolyCheck`), with what `LamSubst` asks of the types of their bodies under substitutions. -/
 theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -423,14 +517,14 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
       LamSubst C.names R0.program Re.program Gi ps b ctx c)
     (hL : O.LamsIn R0.program (Cc.map Prod.fst ++ Cp.map Prod.fst)) {gt : List Inst}
     (hgt : instances_ok R0.program gt gt = true) :
-    LamsEnc O C R0 gt (QLD O R0.program Re.program Le R0.sorts C.names) := by
+    LamsEnc O C R0 gt (QLDS O R0.program Re.program Le R0.sorts C.names (sigOf C)) := by
   intro ps b tys hd
   have hel : elemsOk C.plain = true := by
     have h' := h
     simp only [coverCheck, Bool.and_eq_true] at h'
     exact h'.1.1.1.1.1.1.1.2
   simp only [lamsEncCheck, Bool.and_eq_true] at hlc
-  obtain ⟨⟨hlc, hlt⟩, hcl⟩ := hlc
+  obtain ⟨⟨⟨hlc, hlt⟩, hcl⟩, hdc⟩ := hlc
   have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)
   have hF := progFit_of hb hpf hef
   have hT0 : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) [] [] :=
@@ -439,7 +533,7 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
   have hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq) ?_
+  refine lamEnc_mono (fun ctx _ _ _ _ hq => ⟨qLt_qLD hO hF.declEnc hq, qLt_qLS hq⟩) ?_
   intro ctx ts u hm hd' hpts hty
   rcases List.mem_append.1 (hL ps b ctx hm) with hm1 | hm2
   · obtain ⟨⟨e, c⟩, hmc, he⟩ := List.mem_map.1 hm1
@@ -447,7 +541,8 @@ theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : co
     exact lamsCheckT_sound (L := [.LambdaEntry ps b ctx]) hO (sigOf_grows hfa)
       (coverCheck_sigOf hO hTW hok h hi hc).2.erased
       (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hGi hlt (env_subst O tys) hgt) hGi hGe
-      (lamTypedCheck_withSub hcl hlt (env_subst O tys)) hT
+      (lamTypedCheck_withSub hcl hlt (env_subst O tys))
+      (lamDropCheck_withSub (S := sigOf C) hcl hdc (env_subst O tys)) hT
       (fun ctx' hm' => by
         cases mem_lambda_single_eq hm'
         exact ⟨_, List.mem_map.2 ⟨_, hmc, rfl⟩, rfl⟩)

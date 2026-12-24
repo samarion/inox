@@ -177,13 +177,13 @@ theorem eqHalts_step (hO : O.Sound) (hF : ClCtors E F T) (hs : OwnHalts O P T Cd
           · exact (ent x a hx).2
           · exact ⟨by omega, cb.2, h3'⟩
           · exact (ent x a hx).2
-        exact ⟨_, Inox.Quotient.veq_map hR (eqB O P)
+        exact Inox.Quotient.veq_map_total hR (eqB O P)
           (fun x v hx y v' hy => veq_eqB
             (ih (ent x v hx).1.1 (ent y v' hy).1.1 (elK_clK hF.2.1 hk.1) (ent x v hx).1.2.1
               (ent y v' hy).1.2.1 (ent x v hx).1.2.2 (ent y v' hy).1.2.2))
           fun a b ha hb => veq_eqB
             (ih (val a ha).1 (val b hb).1 hk.2 (val a ha).2.1 (val b hb).2.1 (val a ha).2.2
-              (val b hb).2.2)⟩
+              (val b hb).2.2)
     | code h =>
       obtain ⟨_, _, _, rfl⟩ := hcl h
       simp [contains_function] at ca

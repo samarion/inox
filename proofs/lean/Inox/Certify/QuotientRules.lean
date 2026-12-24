@@ -163,11 +163,11 @@ def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : 
 theorem coveredITExtFirst_or_or [ByResults] (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (b : Bool) :
-    (c.coversFirst r t || ((c.coversQuick r t ||
-        (coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te || b)) ||
+    (c.coversQuick r t || ((coveredITExtFirst c k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te ||
+        (c.coversChainQ r t || b)) ||
         coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t)) =
       (coveredITExtWith c k ids r Rf typed T Jl t te || b) := by
-  rw [← coveredITExtFirst_or, ← coversFirst_or_rest, ← coveredITExtLast_quick]
+  rw [← coveredITExtFirst_or, ← coversQuick_or_first, ← coveredITExtLast_quick]
   ac_rfl
 
 /-- `queryRulesCheck`, reading the certificate once rather than once for each fact, and asking what
@@ -188,8 +188,8 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     let ids := eqIdsOf r
     let te := queryTe R r L J
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
-    coverAllLast r true (X ++ silentX r) (c.coversFirst r)
-      (fun t => c.coversQuick r t || (coveredITExtRest rc Ts ids r Rf typed T Jl t te ||
+    coverAllLast r true (X ++ silentX r) (c.coversQuick r)
+      (fun t => coveredITExtFirst c rc Ts ids r Rf typed T Jl t te || (c.coversChainQ r t ||
         Inox.Rules.predUnfoldB r tot t))
       (coveredITExtLast c rc Ts r)
 
@@ -328,7 +328,8 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
         r.query).map Prod.fst) vs' = .Ok bs →
       SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
-      ∀ M, VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+      ∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
         T.Means G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (htotP : Inox.Rules.PredTotal G O (linkProgram R r L) (dataOf r) (sigsR r) tot) :
     ¬ SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -440,7 +441,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
               (fun c hc => hsat.2 c (hsub c (List.mem_append_left _ hc))) ht
         rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls
           (fun _ x A _ hx => htot x A hx) (fun _ => hAdt) hqs htot hin hC
-          (T := T) (fun M hM _ => hLams hbs hS_sig hP hEnv M hM.1.2.1)
+          (T := T) (fun M hM hw => hLams hbs hS_sig hP hEnv M hw hM.1)
           (K := K) (fun M hM _ => hX M hM) (te := queryTe R r L (callVals r V)) (fun h => h)
           (fun _ _ h => by cases h) (Inox.Rules.failCall_spec hC) hBt ht with hcov | hhold
         · exact .inl hcov

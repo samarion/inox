@@ -443,16 +443,17 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
         value_checks O P' gt' L' (encTy N (erase t)) v' = true)
     (hcv : ∀ x v', lookup_var vars' x = .Ok v' → occurs_free x (.Lambda ps b) = true →
       ∃ t, ctx_type c x = some t)
-    (hty : type_of P' gt' [] (encParams N (bodyCtx [] c ps)) (enc N K Pi gti [] (bodyCtx [] c ps) b) =
+    (hty : type_of P' gt' [] (encParams N (bodyCtx [] c ps)) (encLamBody N K Pi gti [] (bodyCtx [] c ps) b) =
       some (encTy N (erase u))) :
     value_checks O P' gt' L' (encTy N (erase (.FunctionType ts u)))
-      (.ClosureV (encParams N ps) (enc N K Pi gti [] (bodyCtx [] c ps) b) (.Env [] vars')) = true := by
+      (.ClosureV (encParams N ps) (encLamBody N K Pi gti [] (bodyCtx [] c ps) b) (.Env [] vars')) = true := by
   let f := fun x => occurs_free x (.Lambda ps b)
   have hl : (param_ids ps).length = (encTys N (erase_all (param_types ps))).length := by
     rw [encTys_len, eraseAll_length, ids_types_length]
   have hbc := bodyCtx_declared hps hdc
   refine closure_check (c' := keepCtx f (encParams N c)) hpts
-    (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure)
+    (pure_encLamBody hD hKd hTy hbc hpure
+      (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure))
     (reads_declared_of_declared (encParams_decl hD _ hps)) ?_ ?_
     (declared_keep f _ (encParams_decl hD _ hdc)) ?_ ?_
   · refine ctx_bound_of fun x t' hm => ?_
@@ -478,7 +479,7 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
       cases hv''
       rw [erase_enc]; exact hc
     · cases ht'
-  · rw [type_of_keep hO hl (fun x hx => fv_enc hK _ _ x hx)]
+  · rw [type_of_keep hO hl (fun x hx => fv_enc hK _ _ x (by rwa [fv_encLamBody N K Pi gti [] hK] at hx))]
     have he : encParams N (bodyCtx [] c ps) = append_params (zip_params (param_ids ps)
         (encTys N (erase_all (param_types ps)))) (encParams N c) := by
       simp only [bodyCtx, encParams_append, encParams_zip, erase_substs_nil]

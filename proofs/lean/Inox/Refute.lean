@@ -1499,6 +1499,10 @@ def nearFirst (T : Nodes) (P : Adj) (f : Nat) : List Nat := Id.run do
 /-- The splits that the search may make for a fact. -/
 def budgetOf (T : Nodes) : Nat := T.size + 1024
 
+/-- The splits, at most `n`, that the search may make where each of the values that they give is read
+with the terms of the nodes, which takes longer the larger the table is. -/
+def leafBudgetOf (T : Nodes) (n : Nat) : Nat := min n (20000 / (T.size + 1))
+
 /-- `s`, for a table with `k` more nodes from the position `n` on, whose rules are to be read. -/
 def extState (s : PState) (n k : Nat) : PState :=
   ⟨s.V ++ Array.replicate k none, List.range' n k, s.bad⟩
@@ -1701,8 +1705,8 @@ def entailsAt {β : Type} (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf : Va
      (match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
       | none => false) || lf s1.V ||
-     (splitL T P fuel (fun V => lc b.get V) (conditions T) s1 32).1 ||
-     (splitL T P fuel (fun V => lc b.get V) (nearFirst T P f) s1 64).1)
+     (splitL T P fuel (fun V => lc b.get V) (conditions T) s1 (leafBudgetOf T 32)).1 ||
+     (splitL T P fuel (fun V => lc b.get V) (nearFirst T P f) s1 (leafBudgetOf T 64)).1)
 
 theorem entailsAt_mono {β : Type} {T : Nodes} {P : Adj} {s0 : PState} {f : Nat} {lf : Vals → Bool}
     {lb : Vals → β} {lc lc' : β → Vals → Bool} (hlc : ∀ b V, lc b V = true → lc' b V = true)

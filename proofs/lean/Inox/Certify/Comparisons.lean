@@ -511,6 +511,7 @@ theorem refuted_sound {M : SmtModel} {ts : List (Bool × SmtTerm)} {ls : List Nu
 def comparisonsIn : SmtTerm → List SmtTerm
   | .or a b | .and a b | .imp a b | .eq a b => comparisonsIn a ++ comparisonsIn b
   | .not a => comparisonsIn a
+  | .ite c a b => comparisonsIn c ++ comparisonsIn a ++ comparisonsIn b
   | t => if (comparison t).isSome then [t] else []
 
 /-- The terms of `l` that aren't in `ts`, after `ts`. -/
@@ -541,6 +542,7 @@ result of a call, `(= uc (f x))`. -/
 def eqsIn : SmtTerm → List SmtTerm
   | .or a b | .and a b | .imp a b => eqsIn a ++ eqsIn b
   | .not a => eqsIn a
+  | .ite c a b => eqsIn c ++ eqsIn a ++ eqsIn b
   | t@(.eq a b) => if (linear a).isSome && (linear b).isSome then [t] else eqsIn a ++ eqsIn b
   | _ => []
 
@@ -595,16 +597,19 @@ theorem eqsIn_spec (u : SmtTerm) : ∀ {t : SmtTerm}, t ∈ eqsIn u →
     intro t ht
     exact (List.mem_append.mp ht).elim iha ihb
   | case4 a iha => intro t ht; exact iha ht
-  | case5 a b hs =>
+  | case5 c a b ihc iha ihb =>
+    intro t ht
+    exact (List.mem_append.mp ht).elim (fun ht => (List.mem_append.mp ht).elim ihc iha) ihb
+  | case6 a b hs =>
     intro t ht
     obtain rfl := List.mem_singleton.mp ht
     simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hs
     obtain ⟨⟨p, hp⟩, q, hq⟩ := hs
     exact ⟨a, b, p, q, rfl, hp, hq⟩
-  | case6 a b _ iha ihb =>
+  | case7 a b _ iha ihb =>
     intro t ht
     exact (List.mem_append.mp ht).elim iha ihb
-  | case7 => intro t ht; simp at ht
+  | case8 => intro t ht; simp at ht
 
 /-- The clauses of `cmpEqClauses` hold in every model. -/
 theorem cmpEqClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C : List SmtTerm) :
