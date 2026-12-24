@@ -6,6 +6,7 @@ public import Inox.Certify.ReadForm
 public import Inox.Joined.PartsInput
 public import Inox.Joined.NamedLams
 public import Inox.Joined.MadeLams
+public import Inox.Quotient.BagScalars
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -34,19 +35,43 @@ namespace Inox.Certify
 open Inox Inox.Joined Inox.Semantics
 open Inox.Quotient (HasQuotients QuotientAssumption fieldShapes)
 
-/-- What the solver assumes of the quotients of the program `P`, if it has some, where the reader reads
-the equivalences `props` as propositions: of some variables and constraints. -/
+/-- Laws of the quotients of the program `P`, if it has some and they are comparable (`SortsCmp`): its
+equivalences, none of which the reader reads as a proposition, are equivalences on representations `Rep`
+that the typed values of the quotients have. -/
 def QuotLawsOf (O : Oracle) (P : Program) (props : List Id) : Prop :=
-  HasQuotients P → ∃ (A : Id → Option (List Ty)) (vars : List (Id × Ty)) (qs : List Expr)
-    (F I : Value → Prop),
-    QuotientAssumption (LinkRep (cmpSorts P) O P) O P (fieldShapes P) A vars qs F I
-      (fun f => props.contains f = true)
+  HasQuotients P → O.Sound → O.TypingWF P → Inox.Quotient.SortsCmp (cmpSorts P) P →
+    (∀ c f, sort_equality P c = some f → props.contains f = false) →
+    ∃ Rep : Id → List Ty → Value → Prop, Inox.Quotient.Laws O P Rep ∧
+      ∀ f tps x, LinkRep (cmpSorts P) O P f tps x → Rep f tps x
 
 /-- What the solver assumes of the quotients of an input gives the laws of its program. -/
 theorem quotLawsOf_assumed {O : Oracle} {R : InputRead} (h : R.QuotientsAssumed O) :
-    QuotLawsOf O R.program R.props := fun hq => by
+    QuotLawsOf O R.program R.props := fun hq _ _ _ hP => by
   unfold InputRead.QuotientsAssumed at h
-  exact ⟨_, _, _, _, _, (h hq).quots⟩
+  have hA := (h hq).quots
+  refine ⟨_, hA.laws.bool, fun f tps x hx => ?_⟩
+  obtain ⟨-, c, -, -, -, hc, -⟩ := id hx
+  exact hA.boolRep hc (by rw [hP c f hc]; decide) hx
+
+/-- The values of the variables of `selfs` are equal to themselves, by laws of the quotients of the input
+on representations that its typed values have. -/
+theorem selfs_refl_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {E : Bool → Id → Bool} (hS : Inox.Quotient.SortsCmp E R.program)
+    (hsf : ∀ x ∈ R.selfs, ∀ T, R.vars.lookup x = some T → Inox.Quotient.cmpT E false (erase (R.tyOf x T)) = true)
+    {Rep : Id → List Ty → Value → Prop} (hL : Inox.Quotient.Laws O R.program Rep)
+    (hR : ∀ f tps x, LinkRep E O R.program f tps x → Rep f tps x) {bs : List Binding} :
+    ∀ x ∈ R.selfs, ∀ T v, R.vars.lookup x = some T →
+      O.has_type R.program (.Env [] bs) v (R.tyOf x T) = true →
+        ∀ n s, O.value_eq R.program n v v = .Ok s → s = true := by
+  intro x hx T v hT hv n s hs
+  have hc := hsf x hx T hT
+  have hv' := Inox.Quotient.hasE_of_type hTW hO _ v (Nat.lt_succ_self _) _ (.Env [] bs) _ (Nat.lt_succ_self _) hv
+  simp only [env_types, Inox.QEquiv.resolveT_nil] at hv'
+  obtain ⟨m, hm⟩ := Inox.Quotient.veq_refl hO hL (Inox.Quotient.hasS_of_hasE hS hO hL hR hv' hc)
+  have h1 : O.value_eq R.program (max m n) v v = .Ok true := hm (max m n) (Int.le_max_left _ _)
+  have h2 := (Inox.Bridge.value_eq_mono_all hO (Int.le_max_right m n) v v).ok hs
+  rw [h1] at h2
+  cases h2; rfl
 
 /-- The values of the variables of `selfs` are equal to themselves, where the arm checks `selfsOk`, by the
 laws of the quotients of the program of the input. -/
@@ -69,12 +94,14 @@ theorem selfsRefl_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     obtain ⟨k, -, hk⟩ := List.any_eq_true.mp hQ
     obtain ⟨f, hf⟩ := Option.isSome_iff_exists.mp hk
     exact ⟨_, f, hf⟩
-  obtain ⟨A, vars, qs, F, I, hA⟩ := hq hH
-  exact selfs_refl hO hTW hS (fun x hx T hT => by
+  intro x hx
+  obtain ⟨-, -, -, hP⟩ := R.selfs_spec hx
+  obtain ⟨Rep, hL, hR⟩ := hq hH hO hTW hS hP
+  exact selfs_refl_of hO hTW hS (fun x hx T hT => by
     obtain ⟨T', hT', hc, -⟩ := R.selfs_spec hx
     rw [hT] at hT'
     cases hT'
-    exact hc) hA
+    exact hc) hL hR x hx
 
 theorem selfs_nil {R : InputRead} (h : selfsNone R = true) : R.selfs = [] := by
   unfold selfsNone at h
@@ -112,6 +139,25 @@ theorem SelfsLaws.refl {O : Oracle} (hO : O.Sound) {R : InputRead} {is : List In
     have : ({ R with interps := is } : InputRead).selfs = [] := selfs_nil (R := { R with interps := is }) h
     rw [this] at hx
     cases hx
+
+/-- The check of the quotients of an input with the encoder's bags, of the names `N` and the functions
+`inv`, `eq` of parameters `bi`, `b1` and `b2`: it has no variables of `selfs`, or the encoder's bags and
+quotients of scalar records only (`Inox.Quotient.quotLawsB`). -/
+def selfsB (N : Inox.Bags.Names) (inv bi eq b1 b2 : Id) (R : InputRead) : Bool :=
+  selfsNone R || Inox.Quotient.quotLawsB N inv bi eq b1 b2 R.sorted
+
+/-- The input that passes `selfsB` has what the arm of the rules takes of its quotients, at any
+interpretations. -/
+theorem selfsB_sound {O : Oracle} {N : Inox.Bags.Names} {inv bi eq b1 b2 : Id} {R : InputRead}
+    (h : selfsB N inv bi eq b1 b2 R = true) (is : List Interpretation) : SelfsLaws O R is := by
+  unfold selfsB at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact .inr h
+  · left
+    intro _ hO hT hS _
+    have h' : Inox.Quotient.quotLawsB N inv bi eq b1 b2 ({ R with interps := is } : InputRead).program = true :=
+      Inox.Quotient.quotLawsB_congr.trans h
+    exact Inox.Quotient.quotLawsB_sound h' hO hT hS
 
 theorem addVarsL_props : ∀ (ds : List DiffDef) (R : InputRead), (R.addVarsL ds).props = R.props
   | [], _ => rfl
