@@ -106,6 +106,7 @@ def known (S : List Lit) (x : SmtTerm) (w : Bool) : Bool :=
     | .not y, w => known S y (!w)
     | .and a b, true => known S a true && known S b true
     | .or a b, false => known S a false && known S b false
+    | .eq (.Numeral m) (.Numeral n), w => decide (m = n) == w
     | _, _ => false
 
 /-- The literals that `φ` having the value `v` gives where those of `S` hold. -/
@@ -192,6 +193,15 @@ theorem known_sound {M : SmtModel} {S : List Lit} (hS : LitsHold M S) {x : SmtTe
       have ha := known_sound hS h.1
       have hb := known_sound hS h.2
       simp only [__smtx_model_eval, ha, hb]; rfl
+    · next m n =>
+      by_cases hmn : m = n
+      · subst hmn
+        cases w
+        · simp at h
+        · simp [__smtx_model_eval, __smtx_model_eval_eq, native_veq]
+      · cases w
+        · simp [__smtx_model_eval, __smtx_model_eval_eq, native_veq, hmn]
+        · simp [hmn] at h
     · cases h
 
 theorem ugive_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {S : List Lit}
@@ -407,9 +417,16 @@ theorem propagate_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C
 
 /-! ## Facts -/
 
-/-- Some term is both true and false among the literals `S`. -/
+/-- Some literal of `S` is known to have the other value. -/
 def clash (S : List Lit) : Bool :=
-  S.any fun l => l.2 && S.contains (l.1, false)
+  S.any fun l => known S l.1 (!l.2)
+
+theorem clash_of_mem {S : List Lit} {x : SmtTerm} (h1 : (x, true) ∈ S) (h2 : (x, false) ∈ S) :
+    clash S = true := by
+  simp only [clash, List.any_eq_true]
+  refine ⟨(x, true), h1, ?_⟩
+  unfold known
+  simp [h2]
 
 /-- The fact `(=> b φ)` holds in the models of `C`: where `b` is true and `φ` false, the
 propagation makes a term both true and false. -/
@@ -422,14 +439,12 @@ theorem clash_sound {M : SmtModel} {S : List Lit} (hS : LitsHold M S) : clash S 
   cases h : clash S with
   | false => rfl
   | true =>
-    simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem] at h
-    obtain ⟨⟨t, v⟩, hl, hv, hf⟩ := h
-    simp only at hv hf
-    subst hv
+    simp only [clash, List.any_eq_true] at h
+    obtain ⟨⟨t, v⟩, hl, hk⟩ := h
     have h1 := hS _ hl
-    have h2 := hS _ hf
+    have h2 := known_sound hS hk
     simp only at h1 h2
-    rw [h1] at h2; cases h2
+    rw [h1] at h2; cases v <;> cases h2
 
 theorem unitFact_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C : List SmtTerm}
     (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true) {t : SmtTerm}
@@ -706,7 +721,6 @@ theorem unitFact_enables {C : List SmtTerm} {b c : SmtTerm} (h : SmtTerm.imp b c
     have hk : known R b true = true := by unfold known; simp [hbt]
     simp [ugive, hk, mem_ugive_self]
   simp only [unitFact, hb, hc, decide_true, Bool.true_and]
-  simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
-  exact ⟨(c, true), hct, rfl, hcf⟩
+  exact clash_of_mem hct hcf
 
 end Inox.Rules.Coverage

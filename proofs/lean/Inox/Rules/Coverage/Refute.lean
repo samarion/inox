@@ -188,8 +188,7 @@ theorem clash_of_derives {C : List SmtTerm} {S : List Lit} {t : SmtTerm}
   obtain ⟨hcl, hsub⟩ := propagate_closed C ((t, true) :: S)
   have h1 : (t, true) ∈ propagate C ((t, true) :: S) := hsub (List.mem_cons_self)
   have h2 := (h.mono (List.subset_cons_self _ _)).mem hcl hsub
-  simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
-  exact ⟨(t, true), h1, rfl, h2⟩
+  exact clash_of_mem h1 h2
 
 theorem refuteWith_complete {C : List SmtTerm} {S : List Lit} {k : SmtTerm → Bool} {t : SmtTerm}
     (h : Refuted C S t) : refuteWith C S k t = true := by
