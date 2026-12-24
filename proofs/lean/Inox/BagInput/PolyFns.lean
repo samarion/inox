@@ -66,7 +66,7 @@ end
 the encoder doesn't take. -/
 theorem elemsAt_bagOf_or (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u = u) :
     elemsAt C (bagOf C u) = u ∨ elemsAt C (bagOf C u) = .IntegerType := by
-  cases hok : okTy C u
+  cases hok : noBag C.names u
   · cases hi : indexOf C u with
     | some i =>
       have hel' : ∀ p ∈ C.elems, p.1 < top C ∧ elemTy C.elems p.1 = p.2 := by
@@ -82,14 +82,10 @@ theorem elemsAt_bagOf_or (hel : elemsOk C.plain = true) (u : Ty) (hu : erase u =
       left
       simp only [bagOf, hi, Option.getD_some, elemsAt, hlt, ↓reduceIte, he]
     | none =>
-      cases hf : fnElem C u
-      · right
-        simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
-          Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, hf, Bool.or_false, ↓reduceIte, Bool.false_eq_true]
-      · left
-        simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
-          Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, hf, Bool.or_true, ↓reduceIte]
-  · exact .inl (elemsAt_bagOf hel u hu hok).1
+      right
+      simp only [bagOf, hi, Option.getD_none, elemsAt, show ¬ top C + tyCode u < top C by omega,
+        Nat.add_sub_cancel_left, tyOfCode_tyCode, hu, hok, ↓reduceIte, Bool.false_eq_true]
+  · exact .inl (elemsAt_bagOf_nb hel u hu hok).1
 
 /-- The elements of bags of types that don't mention `xs` don't mention them. -/
 theorem elemsAt_bagOf_unmentioned (hel : elemsOk C.plain = true) {xs : List Id} {u : Ty}
@@ -469,15 +465,6 @@ end
 
 /-! ## Types of `okTy` at instances -/
 
-theorem ctx_type_zip_mem_of {a : Id} {u : Ty} : ∀ {xs : List Id} {us : List Ty},
-    ctx_type (zip_params xs us) a = some u → u ∈ us
-  | [], _, h => by simp [zip_params, ctx_type] at h
-  | _ :: _, [], h => by simp [zip_params, ctx_type] at h
-  | x :: xs, v :: us, h => by
-    simp only [zip_params, ctx_type] at h
-    split at h
-    · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ctx_type_zip_mem_of h)
 
 mutual
 /-- A substitution of kinds keeps first-order kinds if it gives first-order kinds to type parameters. -/
@@ -511,25 +498,30 @@ end
 theorem okTy_subst (hel : elemsOk C.plain = true) {xs : List Id} {us : List Ty} {T : Ty}
     (hB : BagsAt C xs T) (hT : okTy C T = true) (hu : ∀ u ∈ us, okTy C u = true) :
     okTy C (erase (subst_type (zip_params xs us) T)) = true := by
-  have hbf := bagsFo_erase _ (bagsFo_subst (C := C) (xs := xs) (us := us) (fun x u h => by
-    have := hu u (ctx_type_zip_mem_of h)
-    refine ⟨fnTy_okTy this, ?_⟩
-    simp only [okTy, Bool.and_eq_true] at this
-    exact this.2) T (by simp only [okTy, Bool.and_eq_true] at hT; exact hT.2))
-  simp only [okTy, Bool.and_eq_true] at hT ⊢
-  refine ⟨⟨noBag_erase _ _ (noBag_subst (fun x u h => ?_) T hT.1.1), ?_⟩, hbf⟩
-  · have := hu u (ctx_type_zip_mem_of h)
-    simp only [okTy, Bool.and_eq_true] at this
-    exact this.1.1
+  have hu' : ∀ u ∈ us, ((noBag C.names u = true ∧ foKind (foOf C.sig) (Encoded.kindOf (K0 C) u) = true) ∧
+      bagsFo C u = true) ∧ (innerFo C = true ∨ noGen C u = true) := fun u h => by
+    have := hu u h
+    simp only [okTy, Bool.and_eq_true, Bool.or_eq_true] at this
+    exact this
+  have hbf := bagsFo_erase _ (bagsFo_subst (C := C) (σ := zip_params xs us) (fun x u h => by
+    have := hu' u (ctx_type_zip_mem_of h)
+    exact ⟨by rw [fkTy_eq]; exact this.1.1.2, this.1.2⟩) T
+    (by simp only [okTy, Bool.and_eq_true] at hT; exact hT.1.2))
+  simp only [okTy, Bool.and_eq_true, Bool.or_eq_true] at hT ⊢
+  refine ⟨⟨⟨noBag_erase _ _ (noBag_subst (fun x u h => (hu' u (ctx_type_zip_mem_of h)).1.1.1) T hT.1.1.1), ?_⟩, hbf⟩, ?_⟩
   · rw [kindOf_erase, ← kindOf_K, kindOf_subst hel xs us T hB]
-    refine foKind_ksub (fun _ => rfl) (fun a => ?_) _ (by rw [kindOf_K]; exact hT.1.2)
+    refine foKind_ksub (fun _ => rfl) (fun a => ?_) _ (by rw [kindOf_K]; exact hT.1.1.2)
     simp only [instSub]
     cases h : ctx_type (zip_params xs us) a with
     | none => rfl
     | some u =>
-      have := hu u (ctx_type_zip_mem_of h)
-      simp only [okTy, Bool.and_eq_true] at this
-      simp only [kindOf_K]; exact this.1.2
+      have := hu' u (ctx_type_zip_mem_of h)
+      simp only [kindOf_K]; exact this.1.1.2
+  · by_cases hin : innerFo C = true
+    · exact .inl hin
+    · refine .inr ?_
+      rw [noGen_erase]
+      exact noGen_subst (fun x u h => (hu' u (ctx_type_zip_mem_of h)).2.resolve_left hin) T (hT.2.resolve_left hin)
 
 /-! ## What the check of functions with type parameters gives -/
 
@@ -1591,11 +1583,11 @@ theorem bagsAtP_unmentioned (xs : List Id) : ∀ ps : List Param, mentionsInP xs
     exact ⟨bagsAt_unmentioned xs t h.1, bagsAtP_unmentioned xs ps h.2⟩
 end
 
-theorem sigOf_elemKind_fit (hfit : elemsFit C = true) (l : Nat) :
+theorem sigOf_elemKind_fit (hfit : elemsFit C = true) (l : Nat) (hf : l < top C ∨ (sigOf C).foElem l = true) :
     (sigOf C).elemKind l = Encoded.kindOf (K_of C) (elemsAt C l) := by
   by_cases hl : l < top C
   · rw [sigOf_elemKind_lt hl, elemKind_fit hfit hl]
-  · simp only [sigOf, hl, ↓reduceIte]
+  · simp only [sigOf, hl, ↓reduceIte, foElem_ge_fn hl (hf.resolve_left hl), Bool.false_eq_true]
 
 theorem kinds_fixed {xs : List Id} (hx : xs ∈ gens C) (us : List Ty) {ks : List Kind}
     (h : ∀ k' ∈ ks, fixedAll C k' = true) : ks.map (instSub C xs us).kind = ks := by
@@ -1705,13 +1697,14 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     have hfi : (sigOf C).foElem (instBag C xs us i) = true := by
       unfold instBag
       split
-      · exact foElem_bagOf (by rw [erase_erase]; exact fnTy_okTy (hsub i T h))
+      · exact foElem_okTy (by rw [erase_erase]; exact hsub i T h)
       · exact hk.2
-    rcases hk with ⟨rfl | hk, -⟩
+    rcases hk with ⟨rfl | hk, hki⟩
     · exact ⟨.inl rfl, hfi⟩
     · refine ⟨.inr ?_, hfi⟩
       show (instSub C xs us).kind k' = (sigOf C).elemKind (instBag C xs us i)
-      rw [hk, sigOf_elemKind_fit hfit, sigOf_elemKind_fit hfit, hinst i T h, Encoded.kindOf_erase,
+      rw [hk, sigOf_elemKind_fit hfit _ (.inr (by exact hki)),
+        sigOf_elemKind_fit hfit _ (.inr hfi), hinst i T h, Encoded.kindOf_erase,
         kindOf_subst hel xs us _ (hty i T h).2.1]
   case funs =>
     intro g is tps ks' k' hE hg

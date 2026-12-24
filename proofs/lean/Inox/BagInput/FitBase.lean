@@ -594,7 +594,8 @@ variable {C : Coverage}
 /-- The kinds of the elements of `sigOf C`: those of the coverage, as `base_of` reads them, then the
 kinds of the types of the others. -/
 noncomputable def κOf (C : Coverage) (i : Nat) : Kind :=
-  if i < top C then elemKindAt C.sig i else kindOf (K_of C) (elemsAt C i)
+  if i < top C then elemKindAt C.sig i
+  else if fnElem C (elemsAt C i) then .other "" else kindOf (K_of C) (elemsAt C i)
 
 /-- What the coverage gives of the elements past its own: the kinds of their types mention only its
 elements, and the kinds of the sorts that quantifiers range over and of the predicates of their
@@ -620,25 +621,33 @@ erased, without the datatypes of the encoder, and without functions where they a
 theorem elemsAt_ge {i : Nat} (h : ¬ i < top C) :
     erase (elemsAt C i) = elemsAt C i ∧ noBag C.names (elemsAt C i) = true ∧
       ((sigOf C).foElem i = true → foKind (foOf C.sig) (kindOf (K_of C) (elemsAt C i)) = true) := by
-  have hf : (sigOf C).foElem i = !fnElem C (elemsAt C i) := by simp only [sigOf, h, ↓reduceIte]
-  rw [hf]
-  simp only [elemsAt, h, ↓reduceIte]
-  split
-  · rename_i hok
-    rw [Bool.or_eq_true] at hok
-    rcases hok with hok | hok
-    · simp only [okTy, Bool.and_eq_true] at hok
-      exact ⟨erase_erase _, hok.1.1, fun _ => by rw [kindOf_K]; exact hok.1.2⟩
-    · simp only [fnElem, Bool.and_eq_true] at hok
-      refine ⟨erase_erase _, hok.1, fun hn => ?_⟩
-      simp only [fnElem, hok.1, hok.2, Bool.and_self, Bool.not_true, Bool.false_eq_true] at hn
-  · exact ⟨rfl, rfl, fun _ => rfl⟩
+  refine ⟨?_, noBag_elemsAt_ge h, fun hf => ?_⟩
+  · simp only [elemsAt, h, ↓reduceIte]
+    split
+    · exact erase_erase _
+    · rfl
+  · have := okTy_elemsAt h hf
+    simp only [okTy, Bool.and_eq_true] at this
+    rw [kindOf_K]; exact this.1.1.2
+
+/-- The kinds past the coverage of the first-order elements are those of their types. -/
+theorem κOf_ge_fo {i : Nat} (h : ¬ i < top C) (hf : (sigOf C).foElem i = true) :
+    κOf C i = kindOf (K_of C) (elemsAt C i) := by
+  have := foElem_ge_fn h hf
+  simp only [κOf, h, ↓reduceIte, this, Bool.false_eq_true]
+
+/-- The elements past the coverage that are only passed around are of the kind `.other ""`. -/
+theorem κOf_ge_passed {i : Nat} (h : ¬ i < top C) (hf : (sigOf C).foElem i = false) : κOf C i = .other "" := by
+  simp only [κOf, h, ↓reduceIte, fnElem_ge h hf]
 
 theorem sigOf_elemKind_lt {i : Nat} (h : i < top C) : (sigOf C).elemKind i = C.sig.sig.elemKind i := by
   simp only [sigOf, h, ↓reduceIte]
 
 theorem sigOf_elemKind_ge {i : Nat} (h : ¬ i < top C) : (sigOf C).elemKind i = κOf C i := by
   simp only [sigOf, κOf, h, ↓reduceIte]
+
+theorem fnElem_tparam (a : Id) : fnElem C (.TypeParameter a) = false := by
+  simp [fnElem, okTy, noGen, noBag, foKind, bagsFo, Encoded.kindOf, K0]
 
 theorem sig_elemKind_ge {i : Nat} (h : ¬ i < top C) : C.sig.sig.elemKind i = .elem i := by
   simp only [CSig.sig, elems_none h]
@@ -656,12 +665,11 @@ theorem sigOf_quant_lt {i : Nat} (h : i < top C) : (sigOf C).quant i = C.sig.sig
 theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = true) :
     ∃ a, elemsAt C i = .TypeParameter a ∧ κOf C i = .other a := by
   simp only [sigOf, quantOf, h, ↓reduceIte] at hq
-  have hκ : κOf C i = kindOf (K_of C) (elemsAt C i) := by simp only [κOf, h, ↓reduceIte]
   cases he : elemsAt C i with
   | TypeParameter a =>
     refine ⟨a, rfl, ?_⟩
     simp only [he, isTParam, Option.isNone_iff_eq_none] at hq
-    rw [hκ, he]
+    simp only [κOf, h, ↓reduceIte, he, fnElem_tparam, Bool.false_eq_true]
     simp only [Encoded.kindOf, K_of, K0]
   | _ => simp [he, isTParam] at hq
 
@@ -681,8 +689,10 @@ theorem elemsFo_κOf (i : Nat) (hi : (sigOf C).foElem i = true) : elemsFo (sigOf
   · rw [κOf_lt hlt]
     rw [sigOf_foElem_lt hlt] at hi
     exact elemsFo_mono (fun _ => foElem_sigOf) _ ((foElemsOk_sound (foElemsOk_of hel)).2.1 i hi)
-  · simp only [κOf, hlt, ↓reduceIte]
-    exact elemsFo_kindOf _ (bagsFo_elemsAt hlt hi)
+  · rw [κOf_ge_fo hlt hi]
+    have := okTy_elemsAt hlt hi
+    simp only [okTy, Bool.and_eq_true, Bool.or_eq_true] at this
+    exact elemsFo_kindOf _ this.1.2 this.2
 
 /-- The elements that `sigOf C` only passes around are of kinds of `passedKind`. -/
 theorem passed_κOf (i : Nat) (hi : (sigOf C).foElem i = false) : passedKind (κOf C i) = true := by
@@ -690,10 +700,7 @@ theorem passed_κOf (i : Nat) (hi : (sigOf C).foElem i = false) : passedKind (κ
   · rw [κOf_lt hlt]
     rw [sigOf_foElem_lt hlt] at hi
     exact ((foElemsOk_sound (foElemsOk_of hel)).1 i hi).1
-  · have hn := fnElem_ge hlt hi
-    simp only [fnElem, Bool.and_eq_true] at hn
-    obtain ⟨ks, k, hk⟩ := kindOf_fnTy (K := K_of C) hn.2
-    simp only [κOf, hlt, ↓reduceIte, hk, passedKind]
+  · rw [κOf_ge_passed hlt hi]; rfl
 
 /-- The elements that quantifiers range over in `sigOf C` are first-order, and so are those of
 their kinds. -/
@@ -705,7 +712,7 @@ theorem quantFo_sigOf (i : Nat) (hq : (sigOf C).quant i = true) :
     rw [sigOf_foElem_lt hlt, sigOf_elemKind_lt hlt]
     exact ⟨h1, elemsFo_mono (fun _ => foElem_sigOf) _ h2⟩
   · obtain ⟨a, he, _⟩ := sigOf_quant_ge hlt hq
-    have hf : (sigOf C).foElem i = true := foElem_ge hlt (by rw [he]; rfl)
+    have hf : (sigOf C).foElem i = true := foElem_ge hlt (by rw [he]; exact fnElem_tparam a)
     rw [sigOf_elemKind_ge hlt]
     refine ⟨hf, ?_⟩
     exact elemsFo_κOf hel i hf
@@ -848,7 +855,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
     (fun i hf => ⟨by
       by_cases hi : i < top C
       · rw [κOf_lt hi]; exact okf i
-      · simp only [κOf, hi, ↓reduceIte]; exact eag hi hf, elemsFo_κOf hel i hf⟩)
+      · rw [κOf_ge_fo hi hf]; exact eag hi hf, elemsFo_κOf hel i hf⟩)
     (passed_κOf hel) (quantFo_sigOf hel) (paramFo_sigOf hel)
     (fun i _ h => by
       by_cases hi : i < top C
@@ -926,7 +933,7 @@ theorem κOf_fo {C : Coverage} (hel : elemsOk C.plain = true) {i : Nat} (hf : i 
     simp only [elemOk, Bool.and_eq_true] at ok
     rw [κOf_lt hi, ← foOf_noPreds]
     exact ok.1.1.2
-  · simp only [κOf, hi, ↓reduceIte]
+  · rw [κOf_ge_fo hi (hf.resolve_left hi)]
     exact (elemsAt_ge hi).2.2 (hf.resolve_left hi)
 
 /-- The kind of an element of `sigOf C` is the element or has no functions. -/

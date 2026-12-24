@@ -367,7 +367,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       rcases hAA with ⟨h3, h4⟩ | ⟨h0, h3 | ⟨h3, h4⟩⟩
       · have e : t = .TupleType As := h3.symm.trans eA
         exact ⟨argsEnc_plain hO1 hT1 tS tP eA eA' h3 h4 (by rw [e]; exact a1)
-            (hna (G := fun t k => (t, k) ∈ exactFns C) (fun _ _ h => ⟨_, exactFns_sub _ h⟩) ⟨_, _, _, hg⟩) Γ,
+            (hna (G := fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C) (fun _ _ h => ⟨_, exactFns_sub _ h⟩) ⟨_, _, _, hg⟩) Γ,
           argsDet_plain hO1 hT1 tS tP eA hkS.keeps h3 h4 (by rw [e]; exact a1) (by rw [e]; exact det)
             (by rw [e]; exact hplS) Γ⟩
       · exact ⟨argsEnc_refArg hT1 tS tP eA eA' hB hSo hFn.2.2.2 hcov hI h3 a1 h0 Γ,
