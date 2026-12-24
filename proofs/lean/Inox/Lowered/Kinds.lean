@@ -973,7 +973,7 @@ inductive Has (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) :
 /-- The kinds that `VK` takes as `VR`: other than tuples and uninterpreted sorts. -/
 def LK.plain : LK → Bool
   | .tuple _ | .wrap _ | .mset _ _ | .mmap _ _ _ _ | .char | .unit | .sbv _
-  | .fn _ _ | .fp _ _ | .rm | .tupd _ _ => false
+  | .fn _ _ | .fp _ _ | .rm | .tupd _ _ | .truth => false
   | _ => true
 
 /-- The kinds of primitive values, that `VK` takes as `VR`, whose values are lowered to

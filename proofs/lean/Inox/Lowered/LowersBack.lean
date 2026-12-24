@@ -121,6 +121,13 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
   gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ gg, G g = some gg ∧
       ∀ q, gg vs = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
+  /-- The calls of the lemmas of the query give values only where those of the input give
+  propositions that hold. -/
+  lem : ∀ f g ks, S.lemmas f = some (g, ks) → ∀ tps tps' tenv tenv' vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+      ∀ m q, fcall G O P m g tps' tenv' vs' = .Ok q → ∃ n t penv,
+        fcall noGraph O Ps n f tps tenv vs = .Ok (.PropV t penv) ∧
+          Inox.FMono.propForm t = true ∧ ∃ m', ftruth noGraph O Ps m' penv t = .Ok true
   /-- The quantifiers of the assumptions of the input have a truth (see `QD`). -/
   assumeQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
@@ -190,6 +197,13 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   gf : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ tps tenv vs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ gg, G g = some gg ∧
       ∀ q, gg vs = .Ok q → ∃ n, fcall noGraph O Ps n f tps tenv vs ≠ .OutOfFuel
+  /-- The calls of the lemmas of the query give values only where those of the input give
+  propositions that hold. -/
+  lem : ∀ f g ks, S.lemmas f = some (g, ks) → ∀ tps tps' tenv tenv' vs vs',
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+      ∀ m q, fcall G O P m g tps' tenv' vs' = .Ok q → ∃ n t penv,
+        fcall noGraph O Ps n f tps tenv vs = .Ok (.PropV t penv) ∧
+          Inox.FMono.propForm t = true ∧ ∃ m', ftruth noGraph O Ps m' penv t = .Ok true
   /-- The quantifiers of the assumptions of the input have a truth (see `QD`). -/
   assumeQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
@@ -261,6 +275,7 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
   unintT := hX.unintT
   gf := hX.gf
   assumeQ := hX.assumeQ
+  lem := hX.lem
 
 /-! The operations on values that need no fuel never run out of it. -/
 
@@ -1581,6 +1596,75 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
         (env_types env) ws with h1 | h1
       · exact absurd h1 hn
       · rw [h1]; exact hn
+    · cases hv
+    · cases hv
+  case lemmaCall f g ks tps tps' es es' hf ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next ws hws =>
+      have hT : fevalA Al G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+        simp only [fevalA, hws]
+      obtain ⟨N0, hst | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_backA H hAl ha hΓ hTy
+        (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+      · exact ⟨N0, by simp [fevalA, hst N0 (Int.le_refl _)]⟩
+      have hvC := (Inox.FMono.fcall_mono_allA hO hAl (Int.le_refl fuel) g tps'
+        (env_types env') ws).ok hv
+      obtain ⟨n, t, penv, hn, -⟩ :=
+        H.lem f g ks hf tps tps' (env_types env) (env_types env') vs ws hHas hvrs fuel v' hvC
+      refine ⟨max N0 n, ?_⟩
+      simp only [fevalA, hvs (max N0 n) (by omega),
+        (Inox.FMono.fcall_mono_all (G := noGraph) (P := Ps) hO (show n ≤ max N0 n by omega) f tps
+          (env_types env) vs).ok hn]
+      simp
+    · cases hv
+    · cases hv
+  case lemmaAssume f g ks tps tps' es es' a a' k hpa hf hfr ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next c hc =>
+      cases c with
+      | false => simp at hv
+      | true =>
+      simp only [dite_true] at hv
+      obtain ⟨w, hw⟩ := ok_of_bool hc
+      simp only [fevalA] at hw
+      split at hw
+      · next ws hws =>
+        have hT : fevalA Al G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+          simp only [fevalA, hws]
+        obtain ⟨N0, hst | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_backA H hAl ha hΓ hTy
+          (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+        · exfalso
+          obtain ⟨m1, hm1⟩ := H.stuckAt ha Bf env env' hΓ hTy N0
+            (by simp only [fevalA, hst N0 (Int.le_refl _)])
+          have h1 := hm1 (max m1 fuel) (by omega)
+          have h2 := (Inox.FMono.feval_mono_allA hO hAl (show fuel ≤ max m1 fuel by omega) _
+            env').ok hT
+          rw [show peelK (.tuple ks) (Expr.Tuple es') = .Tuple es' from rfl] at h1
+          rw [h1] at h2; cases h2
+        have hvC := (Inox.FMono.fcall_mono_allA hO hAl (Int.le_refl fuel) g tps'
+          (env_types env') ws).ok hw
+        obtain ⟨n, t, penv, hn, hpf, m', hm'⟩ :=
+          H.lem f g ks hf tps tps' (env_types env) (env_types env') vs ws hHas hvrs fuel w hvC
+        have htr : ftruth noGraph O Ps (max (max N0 n) (max (m' + 1) 1)) env
+            (.FunctionInvocation f tps es) = .Ok true := by
+          rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl]
+          simp only [fevalA, hvs (max (max N0 n) (max (m' + 1) 1)) (by omega),
+            (Inox.FMono.fcall_mono_all (G := noGraph) (P := Ps) hO
+              (show n ≤ max (max N0 n) (max (m' + 1) 1) by omega) f tps (env_types env) vs).ok hn,
+            Inox.FMono.leafT, show ¬ max (max N0 n) (max (m' + 1) 1) ≤ 0 by omega, hpf, ↓reduceIte]
+          exact (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _)
+            (show m' ≤ max (max N0 n) (max (m' + 1) 1) - 1 by omega) t penv).ok hm'
+        have has := (Inox.FMono.asmC_as_iff hO).2 ⟨_, htr⟩
+        obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+          (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hv).choose_spec)
+        refine ⟨N1, ?_⟩
+        simp only [fevalA, has, hN1 N1 (Int.le_refl _)]
+        exact hr1
+      · cases hw
+      · cases hw
     · cases hv
     · cases hv
   case dropAssume p a a' k hnp ha iha =>
