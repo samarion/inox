@@ -1,0 +1,141 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+public import Inox.Joined.QuotInvs
+public import Inox.Joined.Foralls
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
+
+/-!
+# The choice of the functions of the quotients of a link
+
+`Link.withQuots` finds the functions of the query that the quotients of the input are lowered to: the
+class function of a quotient is the free function of the query from the datatype of the quotient to
+itself that is no function of the input, and a function that reads representations is lowered to the read of the field of the
+datatype. The functions that no equation of the query defines and that read the representations of their
+arguments are answered by their results in the input (`Quots.ans`). The invariants that the typings of the
+query may state of the parts of its variables are those of `invPartsCheck` (`invsOf`). The checks of the link (`quotLinkCheck`) say whether the choice is right, so no proof relies
+on it.
+-/
+
+namespace Inox.Joined
+open Inox.Semantics Inox.Bridge Inox.Lowered
+open Inox.Quotient (readB ctorSort)
+
+/-- The instances of `s` whose constructors have fields of kinds whose equality is kept, by at most `n`
+rounds of leaving out those that haven't. -/
+def keptInsts (tab : List (Id × List Ty × Id × List LK)) : Nat → List Id → List Id
+  | 0, _ => []
+  | n + 1, es =>
+    let es' := es.filter fun s => tab.all fun (_, _, s', ks) => s' != s || ks.all (repKind es.contains)
+    if es'.length == es.length then es else keptInsts tab n es'
+
+/-- The instances `θs` of functions with type parameters with those that the bodies of these call, each
+function at the first type arguments that are found, by at most `n` rounds. -/
+def calledInsts (R : InputRead) : Nat → List (Id × List Ty) → List (Id × List Ty)
+  | 0, θs => θs
+  | n + 1, θs =>
+    let calls := θs.flatMap fun (f, θ) => match lookup_fun R.funs f with
+      | .Ok (.FunDef _ tps _ _ _ b) => callInsts (tps.zip θ) 10000 b
+      | _ => []
+    match calls.find? fun (f, θ) => !θ.isEmpty && θ.all atomTy && (θs.lookup f).isNone with
+    | some i => calledInsts R n (θs ++ [i])
+    | none => θs
+
+/-- The entries of `Quots.invs` for the link `L` with the quotients `Q`: the functions that the invariants of the
+sorts of its instances are lowered to, of each variable of the query that is matched with one of the input. -/
+def invsOf (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : List (Id × Id × Id) :=
+  let gs := ((quotTab R L).filterMap fun (c, θ, s, _) => match ctorSort R.program c with
+    | some s0 => match lookup_sort R.sorts s0 with
+      | .Ok (.Sort _ _ (some i) _) =>
+        ((L.sig R).funs i (funTargs R L i θ)).map fun (g, _) => (g, quotData (dataOf r) L s)
+      | _ => none
+    | none => none).eraseDups
+  let ys := (R.vars.filterMap fun (x, _) => match L.ctx R x with
+    | some (.Variable y, _) => some y
+    | _ => none).eraseDups
+  (gs.flatMap fun (g, d) => ys.map fun y => (g, y, d)).filter fun i => invPartsCheck R r L { Q with invs := [i] } es
+
+/-- The fields that `e` selects, `n` deep. -/
+def selFieldsIn : Nat → Expr → List Id
+  | 0, _ => []
+  | n + 1, e =>
+    let go (es : List Expr) : List Id := es.flatMap (selFieldsIn n)
+    match e with
+    | .ADTSelector a f => f :: go [a]
+    | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es | .ADT _ _ es => go es
+    | .Let _ v b => go [v, b]
+    | .Lambda _ b | .Forall _ b => go [b]
+    | .Application g es => go (g :: es)
+    | .IsConstructor a _ | .TupleSelect a _ => go [a]
+    | e => match kids e with
+      | some (_, es) => go es
+      | none => []
+
+/-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
+each quotient that the link lowers has one class function in the query. -/
+def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × List Id) :=
+  let P := R.program
+  let D := dataOf r
+  let tab := quotTab R L
+  let quot := tab.filter fun (c, _) => (sort_equality P c).isSome
+  -- the clauses of a quotient call its equivalence, which no expression of the input may call
+  let eqvs := quot.filterMap fun (c, θ, _) => match sort_equality P c with
+    | some f => if θ.isEmpty || (L.θs.lookup f).isSome then none else some (f, θ)
+    | none => none
+  let L := { L with θs := if eqvs.isEmpty then L.θs else calledInsts R (R.funs.length + 1) (L.θs ++ eqvs) }
+  let abs := quot.map fun (c, θ, _) =>
+    match (L.ctorAt R c θ).bind (findCtor D) with
+    | some (d, _, _) => match ((freeSigs r).filter fun s =>
+        !(L.φ.any (·.2 == s.name)) && tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []]) with
+      | [s] => some (c, θ, s.name)
+      | _ => none
+    | none => none
+  if abs.any (·.isNone) then none else
+  let sels := R.ctors.filterMap fun
+    | .Constructor c _ [.Param f _] => if (sort_equality P c).isSome then some (c, f) else none
+    | _ => none
+  let readFns := R.funs.filterMap fun | .FunDef f _ _ _ _ _ => (readB P f).map (f, ·)
+  let reads := readFns.flatMap fun (f, sel) => quot.filterMap fun (c, θ, s, ks) =>
+    if sels.lookup c != some sel then none else
+    match (L.ctorAt R c θ).bind (findCtor D), ks with
+    | some (_, _, [(f', _)]), [k] => some (f, s, f', k)
+    | _, _ => none
+  -- the selections of the representations of quotients, which read them as the read functions do
+  let selReads := sels.flatMap fun (c0, sel) => quot.filterMap fun (c, θ, s, ks) =>
+    if c != c0 then none else
+    match (L.ctorAt R c θ).bind (findCtor D), ks with
+    | some (_, _, [(f', _)]), [k] => some (sel, s, f', k)
+    | _, _ => none
+  let es := keptInsts tab (tab.length + 1) (tab.map (·.2.2.1)).eraseDups
+  let fields := sels.map (·.2)
+  let abs := abs.filterMap id
+  -- the functions that read representations of their arguments
+  let ans := (L.φ.filter fun (h, g) => !abs.any (·.2.2 == g) && 
+    (r.equations.all fun e => (sigOf e).name != g || !(sigOf e).prop && e.refs.isEmpty) &&
+    match lookup_fun R.funs (L.fn h) with
+    | .Ok (.FunDef _ _ xs _ _ b) => !xs.isEmpty && (readB P (L.fn h)).isNone &&
+      ((callInsts [] 10000 b).any (fun c => readFns.any (·.1 == c.1)) ||
+        (selFieldsIn 10000 b).any fields.contains)
+    | _ => false).map (·.2)
+  let Q : Quots := { abs, reads, selReads, sels := fields, readFns := readFns.map (·.1), ans }
+  -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables
+  let L : Link := { L with quots := some Q, tys := [], tysD := [], nf := [], qt := false }
+  -- the datatypes whose values are lowered along the types of their fields, also those of variables
+  -- (`richVarTy`): only the link with the quotients keeps the equality of these
+  let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
+    (L.kd.length + 1) L.kd
+  let L : Link := { L with kd := [], kf }
+  some ({ L with quots := some { Q with invs := invsOf R r L Q es } }, es)
+
+end Inox.Joined

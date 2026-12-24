@@ -767,12 +767,12 @@ theorem args_valsV (hty : LogosTyping) {D : List Data} {M : SmtModel} (hw : mode
 
 /-- The application of the closure of a lambda with fuel is the evaluation of its body where its
 parameters are the arguments. -/
-theorem fapply_closure {xs : List (Id × Ty)} {body : Expr} {tys : List TypeBinding}
+theorem fapply_closure [G.Unfolds] {xs : List (Id × Ty)} {body : Expr} {tys : List TypeBinding}
     {vars bs : List Binding} {ws : List Value} (hbs : bind_all (xs.map Prod.fst) ws = .Ok bs)
     {n : Int} (hn : ¬n ≤ 0) :
     fapply G O P n (.ClosureV (lamParams xs) body (.Env tys vars)) ws =
       feval G O P (n - 1) (.Env tys (append_env bs vars)) body := by
-  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hn), param_ids_lamParams, hbs]
+  rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false hn), param_ids_lamParams, hbs]
 
 /-- What the failure terms `app xs` of the applications of codes in the body of the lambda of `e`,
 of the parameters `xs`, are in its context `Γe` and its environment `enve`, with the parameters bound
@@ -791,7 +791,7 @@ def LamApps (G : Graph) (O : Oracle) (P : Program) (D : List Data)
 
 /-- A clause of `closFailClause` holds: the function of failures says whether the application of
 the closure of the lambda has no value, which is whether its body has none. -/
-theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closFailClause_sound [G.Reads] [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
@@ -883,7 +883,7 @@ theorem closFailClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       exact this
     · intro h n a hna
       by_cases hn : n ≤ 0
-      · rw [fapplyA, dite_eq_left hn] at hna
+      · rw [fapplyA_closure, dite_eq_left hn] at hna
         cases hna
       · rw [fapply_closure hbs hn] at hna
         exact h ⟨_, _, hna⟩
@@ -910,7 +910,7 @@ theorem trivF_eval {M : SmtModel} : ∀ {t : SmtTerm}, trivF t = true →
 
 /-- A clause of `closValClause` holds: where the body of the lambda has a value at the arguments,
 it is the value of the application of its closure, which the dispatcher has in the model. -/
-theorem closValClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem closValClause_sound [G.Reads] [G.Unfolds] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) (hw : model_wf M)
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call)
@@ -1161,12 +1161,12 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
 
 /-- A call whose guard makes the condition of the equation of its function true at its argument
 (`Paths.condAt`) gives a value, with one unit of fuel. -/
-theorem condAt_val {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping)
+theorem condAt_val [G.Reads] {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
     {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env p M) {d u : SmtTerm}
     (hd : __smtx_model_eval M d = SmtValue.Boolean true) {e : Equation}
-    (heb : EqBody G P (dataOf r) (sigsR r) e)
+    (heb : EqBody G O P (dataOf r) (sigsR r) e)
     (hg : p.condAt (dataOf r) (sigsR r) d u e = true) :
     ∃ x A v w, (sigOf e).params = [(x, A)] ∧ HasV (dataOf r) v A ∧
       __smtx_model_eval M u = trV (dataOf r) v ∧
@@ -1193,7 +1193,7 @@ theorem condAt_val {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping
   simp only [Bool.and_eq_true] at hcnd
   obtain ⟨⟨⟨hqc, hbt⟩, hret⟩, hre⟩ := hcnd
   obtain ⟨hes, hbd, hbty, hpe, -, hprop⟩ := heb
-  replace hbd := hasBody_of_refs hbd (refsOf_eq_nil (by simpa using hre))
+  replace hbd := hasBody_of_unfolds hbd hre
   -- the argument is the term of a value of the type of the parameter
   have hfA : FragTy (dataOf r) A0 := hS.params _ hes (x0, A0) (by rw [hps]; exact .head _)
   have hT := hty.1 M u hM.wf hne
@@ -1253,9 +1253,9 @@ theorem condAt_val {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping
   exact ⟨x0, A0, v, w, hps, hv, hvu, hcall⟩
 
 /-- The calls of `condCalls` give values where their guards hold. -/
-theorem inv_condCalls {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping)
+theorem inv_condCalls [G.Reads] {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env p M)
     (cands : List (SmtTerm × SmtTerm)) :
     Inv G O P (dataOf r) (sigsR r) M (condCalls r p cands) := by
@@ -1292,7 +1292,7 @@ theorem inv_condCalls {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyp
     rename_i x A x2 A2 g y hps hps2 hbody
     simp only [Bool.and_eq_true, beq_iff_eq] at hth
     obtain ⟨⟨⟨rfl, rfl⟩, hA⟩, hre⟩ := hth
-    replace hbd := hasBody_of_refs hbd (refsOf_eq_nil (by simpa using hre))
+    replace hbd := hasBody_of_unfolds hbd hre
     have hA' : A = A2 := by
       revert hA; cases A <;> cases A2 <;> simp
     rw [hps'] at hps2
@@ -1313,7 +1313,7 @@ theorem inv_condCalls {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyp
 where the call of `s` at the same argument does. -/
 theorem called_fwd {r : TermSteps} (hO : O.Sound)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
-    {M : SmtModel} {e : Equation} (heb : EqBody G P (dataOf r) (sigsR r) e) {g : Id}
+    {M : SmtModel} {e : Equation} (heb : EqBody G O P (dataOf r) (sigsR r) e) {g : Id}
     (hfw : fwdOf e = some g) {s0 : Sig} (hf0 : findSig (sigsR r) g = some s0)
     (hna : s0.app = false) {u : SmtTerm} {T0 : SmtType}
     (hC : Called G O P (dataOf r) (sigsR r) M (.Apply (.UConst (nm s0.name) T0) u)) :
@@ -1331,8 +1331,8 @@ theorem called_fwd {r : TermSteps} (hO : O.Sound)
   rename_i hyx
   simp only [Option.some.injEq] at hfw
   subst hfw
-  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hyx
-  replace hbd := hasBody_of_refs hbd (refsOf_eq_nil hyx.2)
+  simp only [Bool.and_eq_true, beq_iff_eq] at hyx
+  replace hbd := hasBody_of_unfolds hbd hyx.2
   have hyx : y = x := hyx.1
   subst hyx
   rw [hbody] at hbty
@@ -1387,9 +1387,9 @@ theorem called_fwd {r : TermSteps} (hO : O.Sound)
 set_option linter.internalConstructors false in
 /-- The calls that `Paths.fwdCalled` accepts give values where their guards hold, given that
 those of `J` do. -/
-theorem called_fwdCalled {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem called_fwdCalled [G.Reads] {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
     (hM : Ctx G O P (dataOf r) (sigsR r) Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J) {d : SmtTerm}
@@ -1437,9 +1437,9 @@ theorem called_fwdCalled {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Progra
 
 /-- The calls that `Paths.fwdGuards` accepts give values where their guards hold, given that
 those of `J` do. -/
-theorem inv_fwd {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_fwd [G.Reads] {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
     (hM : Ctx G O P (dataOf r) (sigsR r) Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J)
@@ -1449,9 +1449,9 @@ theorem inv_fwd {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW :
   intro q hq hd
   exact called_fwdCalled hO hTW hty hP hS hE hEnv hM hJ hd 4 q.2 (List.mem_filter.mp hq).2
 
-theorem inv_fwdIter {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_fwdIter [G.Reads] {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hEnv : EnvTy (dataOf r) Γ env)
     (hM : Ctx G O P (dataOf r) (sigsR r) Γ env p M)
     (cands : List (SmtTerm × SmtTerm)) :
@@ -1462,10 +1462,10 @@ theorem inv_fwdIter {r : TermSteps} {p : Paths} (hO : O.Sound) {PW : Program} (h
       (inv_append hJ (inv_fwd hO hTW hty hP hS hE hEnv hM hJ cands))
 
 /-- The guards of `guardedCallsOn` imply that their calls give values, where those of `J` do. -/
-theorem inv_guardedCallsOn (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_guardedCallsOn [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {r : TermSteps} {p : Paths} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hEq : ∀ e ∈ funEqs r, EqBody G P D S e) {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
+    (hEq : ∀ e ∈ funEqs r, EqBody G O P D S e) {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) :
     Inv G O P D S M (guardedCallsOn r p J) := by
   unfold guardedCallsOn

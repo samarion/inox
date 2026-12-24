@@ -356,7 +356,7 @@ theorem propFacts_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD 
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree, where
 the facts that it is read under hold and its quantifiers, whose parameters `ok` accepts, agree. -/
-theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem pev_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ m, CallTy G O P D S m) {ok : List Param → Bool}
     (hq : ∀ (Γ ps : List (Id × Ty)) (q : Expr) (env : Env), ok (ps.map fun p => .Param p.1 p.2) = true →
       ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
@@ -523,7 +523,7 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree, in a
 program whose fields are not refined. -/
-theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem pev [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
     {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
@@ -575,7 +575,7 @@ theorem ptruth_body (hO : O.Sound) {s : Sig} {body : Expr} (hb : HasBody G P s b
 
 /-- A call of a predicate that holds or fails makes the term of its body true or false in the
 models where the calls of the functions agree and the parameters are set to the arguments. -/
-theorem pcall_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem pcall_eval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) {s : Sig} (hs : s ∈ S) (hpr : s.prop = true)
     {body : Expr} (hb : HasBody G P s body) {vs : List Value} {n : Int} {b : Bool}
@@ -637,7 +637,7 @@ theorem SRes.prop_false (hP : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) {n : In
   · exact hP.prop_of_app hs ha
 
 /-- The calls of the functions agree with the model of the functions and of the predicates. -/
-theorem callsOk_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem callsOk_starP [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M0 N : SmtModel} (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
     (hu : N.usortDom = M0.usortDom) (n : Int) :
     CallsOk G O P D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) :=
@@ -650,7 +650,7 @@ theorem callsOk_starP (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 open Classical in
 /-- The calls of the predicates agree with the model of the functions and of the predicates. -/
-theorem pcallsOk_star (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem pcallsOk_star [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hPB : PredBodies G P D S) {M0 N : SmtModel}
     (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N) (hu : N.usortDom = M0.usortDom)
     (n : Int) : PCallsOk G O P D S n (Model.star (defs D S) (interpP G O P D S) M0 cd N) := by

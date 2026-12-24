@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Certify.LamPairs
+public import Inox.Certify.LamHoles
 import all Inox.FEval
 import all Inox.Rules.LamCheck
 import all Inox.Semantics
@@ -67,7 +67,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hF : Defines G (linkProgram R r L0) (qryFun R r L0))
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -79,6 +79,8 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     (lamTab R r L0).Means G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   unfold lamTab
   have hD : Decides O R.program := decides hO hR hTW _
+  have hF0 : Defines G (linkProgram R r L0) (qryFun R r L) := by
+    obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hF
   -- the lambdas of the table are ones of the link of the graph
   have hok : ∀ q ∈ lamCodesOf R r L0, ∃ u e, lamOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e = true ∧
@@ -111,7 +113,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     obtain ⟨u, e, he, hqe⟩ := hok q hq
     obtain ⟨rfl, rfl⟩ := lamCode_eq hqe
     simp only [Bool.and_eq_true] at hf
-    refine lamCode_failsAs hO hR hD hTW hL hinst hty hS hP hEB hbs hEnv hw hcalls hV he ?_ hqe
+    refine lamCode_failsAs hO hR hD hTW hL hinst hty hS hP hF0 hbs hEnv hw hcalls hV he ?_ hqe
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.1
     · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.2
@@ -168,6 +170,12 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
   swap
   · cases hts
   next s1 s2 hs1 hs2 =>
+  split at hts
+  swap
+  · cases hts
+  next hq =>
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hq
+  obtain ⟨⟨ok1, q1⟩, ok2, q2⟩ := hq
   have hat : ∀ n ∈ lamNames R r L0, __smtx_model_eval M n.guard = .Boolean true →
       srcOk2 R r L0 n.ref = true →
       ∀ s, lamSrc? R L (dataOf r)
@@ -177,7 +185,10 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     rcases lamNames_mem hn with ⟨c, C, hc, rfl⟩ | ⟨sg, caps, defs, rfl⟩
     · exact queryLam_at hL hS.data hbs hEnv hV hc (hok2 _ h) hs hok'
     · exact liftedLam_at hO hL hty hS hP hbs hEnv hw hcalls hV (hok2 _ h) hs (guard_defs hg).1
-  obtain ⟨ok1, ok2⟩ := srcPairs_ok hts
-  exact srcPairs_eq hO hTW hS.data (hat n1 hn1 hg1 h1 s1 hs1 ok1) (hat n2 hn2 hg2 h2 s2 hs2 ok2) hts ht
+  have c1 := (hat n1 hn1 hg1 h1 s1 hs1 ok1).coded q1
+  have c2 := (hat n2 hn2 hg2 h2 s2 hs2 ok2).coded q2
+  rcases List.mem_append.mp hts with hts | hts
+  · exact srcPairs_eq hO hTW hS.data c1 c2 (fun _ _ _ h => h) hts ht
+  · exact liftPairs_eq hO hTW hS.data hty hw c1 c2 hts ht
 
 end Inox.Certify

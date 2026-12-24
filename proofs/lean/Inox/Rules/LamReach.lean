@@ -272,7 +272,7 @@ theorem ne_regLan_of_valueSortB (hty : LogosTyping) {M : SmtModel} (hw : model_w
 
 /-- A call that the body of a lambda reaches, at an application of the lambda that gives a value,
 gives a value. -/
-theorem lamCode_reaches (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_reaches [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hq : q.Runs G O P D S M)
@@ -555,7 +555,7 @@ theorem kSound_withDefined : ∀ {n : Nat} {K : List (SmtTerm × Bool)}, KSound 
         (by simp [__smtx_model_eval]) (Bool.and_eq_true_iff.mp hc).2
       exact (eval_eq_true_eq (hctx.defs d hd) (by simp [hv])).trans hv
 
-theorem kSound_knowEq {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List SmtTerm) :
+theorem kSound_knowEq [G.Reads] {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List SmtTerm) :
     KSound M (p.knowEq J hs K) := by
   obtain ⟨PW, hTW⟩ := C.hTW
   unfold Paths.knowEq
@@ -603,7 +603,7 @@ theorem lamAppsIn_spec {qs : List LamCode} {K : List (SmtTerm × Bool)} (hK : KS
         (eval_eq_of_termEqIn_left hK hu (ne_regLan_of_valueSortB C.hty hctx.wf hv))⟩
   · cases ha
 
-theorem kSound_lamEqs (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_lamEqs [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) : KSound M (p.lamEqs D S qs J K) := by
   intro d hd
@@ -625,7 +625,7 @@ theorem kSound_lamEqs (hD : dataCheck D = true) {qs : List LamCode}
   · simp only [__smtx_model_eval, he, eval_norm hctx C.hty, hb]
     exact eval_eq_refl _
 
-theorem kSound_lamIn (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_lamIn [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm) :
     ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K → KSound M (p.lamIn D S qs J hs n K)
   | 0, _, hK => hK
@@ -640,12 +640,12 @@ theorem kSound_lamIn (hD : dataCheck D = true) {qs : List LamCode}
       exact kSound_lamIn hD hqs hs n fun e he =>
         kSound_append h (kSound_altEqs C hctx h hs) e (List.mem_eraseDups.mp he)
 
-theorem kSound_knowLam (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_knowLam [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (hs : List SmtTerm) : KSound M (p.knowLam D S qs J hs K) :=
   kSound_lamIn C hctx hJ hD hqs hs _ (kSound_knowEq C hctx hJ hK hs)
 
-theorem called_of_reachedLam (hD : dataCheck D = true) {qs : List LamCode}
+theorem called_of_reachedLam [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) {c : SmtTerm} (h : p.reachedLam D S qs J K c = true) :
     Called G O P D S M c := by
@@ -685,7 +685,7 @@ theorem kSound_casesOf {g : SmtTerm} (hg : __smtx_model_eval M g = SmtValue.Bool
     obtain ⟨d, hd, hdv⟩ := eval_of_disjuncts (hK _ hk)
     exact ⟨_, List.mem_map_of_mem hd, kSound_append hK (kSound_under_prem C.hty hctx hdv)⟩
 
-theorem inv_lamStep (hD : dataCheck D = true) {qs : List LamCode}
+theorem inv_lamStep [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm) (g : SmtTerm)
     (cs : List SmtTerm) : Inv G O P D S M (lamStep p D S qs hs J g cs) := by
   unfold lamStep
@@ -714,7 +714,7 @@ theorem inv_lamStep (hD : dataCheck D = true) {qs : List LamCode}
   · exact (called_map (eval_pick hctx C.hty hKE 8)).mp (called_of_reachedLam C hctx hJ hD hqs hKE h)
 
 omit hJ in
-theorem inv_lamIter (hD : dataCheck D = true) {qs : List LamCode}
+theorem inv_lamIter [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm)
     (gs : List (SmtTerm × List SmtTerm)) : ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)},
       Inv G O P D S M J → Inv G O P D S M (lamIter p D S qs hs gs n J)
@@ -736,7 +736,7 @@ theorem inv_lamIter (hD : dataCheck D = true) {qs : List LamCode}
 /-- **The calls of the bodies of lambdas.** The guards of `lamCalls` imply that their calls give
 values, in the models where the applications of the codes of `qs` run the bodies of their
 lambdas. -/
-theorem inv_lamCalls {qs : List LamCode} (hqs : ∀ q ∈ qs, q.Runs G O P D S M) :
+theorem inv_lamCalls [G.Reads] {qs : List LamCode} (hqs : ∀ q ∈ qs, q.Runs G O P D S M) :
     Inv G O P D S M (lamCalls r p D S qs J) := by
   unfold lamCalls
   split

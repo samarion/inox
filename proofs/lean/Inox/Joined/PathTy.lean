@@ -168,19 +168,19 @@ open Classical in
 /-- The value of the expression `e` of the input where the variables of the input have the values
 `bs`, at any fuel, where it has one (the unit value otherwise). -/
 noncomputable def inVal (O : Oracle) (R : InputRead) (bs : List Binding) (e : Expr) : Value :=
-  if h : ∃ v, ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v then
+  if h : ∃ v, ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v then
     Classical.choose h
   else .UnitV
 
 /-- The value of `e` is `inVal` where it has one. -/
 theorem inVal_eq {O : Oracle} {R : InputRead} {bs : List Binding} {e : Expr} {v : Value}
-    (h : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v) :
+    (h : ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v) :
     inVal O R bs e = v := by
-  have hx : ∃ v, ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v := ⟨v, h⟩
+  have hx : ∃ v, ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v := ⟨v, h⟩
   unfold inVal
   rw [dite_eq_left hx]
-  have h1 := Classical.choose_spec hx ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
-  rw [h] at h1
+  have h1 := Classical.choose_spec hx ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph inferInstance 0
+  rw [h _ _ inferInstance] at h1
   exact (Result.Ok.inj h1).symm
 
 /-- The values of the variables that the type of a path mentions (`depTy`): the variables of the
@@ -321,7 +321,7 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true) :
     ∀ n p T δ, depTy R n p = some (T, δ) →
-      ∃ v, (∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
+      ∃ v, (∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
         O.has_type R.program (.Env [] (depEnv O R bs δ)) v T = true
   | 0, _, _, _, h => by simp [depTy] at h
   | n + 1, e, T, δ, h => by
@@ -332,7 +332,7 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       obtain ⟨v, hv, hvT⟩ := hV x T0 hx
-      exact ⟨v, fun A G fuel => by simpa [fevalA, env_vars] using hv, by simpa [depEnv] using hvT⟩
+      exact ⟨v, fun A G hG fuel => by simpa [fevalA, env_vars] using hv, by simpa [depEnv] using hvT⟩
     | TupleSelect a i =>
       obtain ⟨hi, Ta, δa, ts, ha, hts, hT, rfl⟩ := depTy_tuple h
       obtain ⟨va, hva, hvaT⟩ := depTy_eval hO hTW hV n a _ _ ha
@@ -342,18 +342,18 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       · subst hts
         obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp hvaT
         obtain ⟨w, hw, hwT⟩ := nth_typed vs _ hvs i T hi hT
-        exact ⟨w, fun A G fuel => by simp [fevalA, hva A G fuel, hw],
+        exact ⟨w, fun A G hG fuel => by simp [fevalA, hva A G hG fuel, hw],
           by simpa [compDeps] using hwT⟩
       · subst hts
         obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp hvaT
         have hn : ∀ (m : Nat) v, vs[m]? = some v →
-            ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) (.TupleSelect a (1 + m)) = .Ok v :=
-          fun m v hm A G fuel => by simp [fevalA, hva A G fuel, nth_succ_of_getElem? vs m v hm]
+            ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) (.TupleSelect a (1 + m)) = .Ok v :=
+          fun m v hm A G hG fuel => by simp [fevalA, hva A G hG fuel, nth_succ_of_getElem? vs m v hm]
         obtain ⟨w, hw, hwT⟩ := sigma_comp (a := a) (f := inVal O R bs) (k := 1) hvs
           (fun m v hm => inVal_eq (hn m v hm)) hT
         have he : i = 1 + ((i - 1).toNat : Int) := by omega
-        refine ⟨w, fun A G fuel => ?_, ?_⟩
-        · rw [he]; exact hn _ w hw A G fuel
+        refine ⟨w, fun A G hG fuel => ?_, ?_⟩
+        · rw [he]; exact hn _ w hw A G hG fuel
         · simpa only [depEnv, compDeps, List.map_append, List.append_assoc] using hwT
     | ADTSelector a sel =>
       obtain ⟨rfl, hc, Ta, δa, s, tps, ha, hs, hcs, hT⟩ := depTy_field h
@@ -374,8 +374,8 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
           fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE1]; rfl) hf hwU
         simp only [env_types] at hE2
         subst hE2
-        refine ⟨w, fun A G fuel => ?_, has_type_open hTW hc (has_type_closed hO hTW hc hwT)⟩
-        simp only [fevalA, hva A G fuel]
+        refine ⟨w, fun A G hG fuel => ?_, has_type_open hTW hc (has_type_closed hO hTW hc hwT)⟩
+        simp only [fevalA, hva A G hG fuel, Graph.Reads.sel]
         simp only [InputRead.program, hlc, hw]
     | _ => simp [depTy] at h
 
@@ -386,7 +386,7 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true)
     (n : Nat) (p : Expr) (T : Ty) (h : pathTy R n p = some T) : closedIn 100 [] T = true ∧
-      ∃ v, (∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
+      ∃ v, (∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
         O.has_type R.program (.Env [] []) v T = true := by
   obtain ⟨hc, δ, hd⟩ := pathTy_some h
   obtain ⟨v, hv, hvT⟩ := depTy_eval hO hTW hV n p T δ hd
@@ -408,8 +408,8 @@ theorem pathOn_eval {O : Oracle} {P : Program} {xs : List Id} {A : Asm} {G : Gra
 theorem inVal_congr {O : Oracle} {R : InputRead} {bs bs' : List Binding} {e : Expr}
     (h : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e =
       fevalA A G O R.program fuel (.Env [] bs) e) : inVal O R bs' e = inVal O R bs e := by
-  have hP : (fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e = .Ok v) =
-      fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v :=
+  have hP : (fun v : Value => ∀ (A : Asm) (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs') e = .Ok v) =
+      fun v : Value => ∀ (A : Asm) (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v :=
     funext fun v => by simp only [h]
   classical
   exact congrArg (fun P : Value → Prop =>
@@ -501,7 +501,7 @@ theorem depSubst_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     refine Inox.Simplified.subst_eval (env := .Env [] (depEnv O R bs δ)) (vw := inVal O R bs p)
       ?_ _ _ _ h1
     rw [pathOn_eval (depsOn_lookup (by simpa only [depsOn] using hδ)) p hp, inVal_eq hv]
-    exact hv _ _ _
+    exact hv _ _ inferInstance _
 
 /-- The refinements of the types of the paths of the input (`pathTypings`) hold, with enough fuel,
 where the variables of the input have values of their types. -/
@@ -529,7 +529,7 @@ theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
         (boolExpr_eval hO (hall r hr) (Inox.Truth.feval_sound_guarded hO hTW hf0)) hw
       refine ⟨f0, fun m hm => ?_⟩
       rw [← depSubst_eval hO hTW hV δ e1 e hδ hs', ← Inox.Simplified.subst_eval
-        ((pathOn_eval (depsOn_lookup hδ) p hp).trans (hv _ _ m)) _ _ _ hs]
+        ((pathOn_eval (depsOn_lookup hδ) p hp).trans (hv _ noGraph inferInstance m)) _ _ _ hs]
       exact (Inox.FMono.feval_mono_all hO hm _ _).ok hf0
     · simp at he
   · simp at he

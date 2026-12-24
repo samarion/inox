@@ -40,7 +40,8 @@ from the input alone that it has no solution (`inputWhy`). The others accept the
 - `coverAll`: each fact is covered by a rule (`coveredITExt`), or follows from the clauses of the
   steps, the facts before it and the clauses that are known to hold in the intended models.
 
-A certificate that trusts a step is not accepted, so every fact is checked.
+A certificate that trusts a step is accepted only if what the step trusts holds in every model
+(`trustOk`), so every fact is checked.
 
 ## The intended model
 

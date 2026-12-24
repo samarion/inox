@@ -184,7 +184,7 @@ the codes and arguments of the types `As` by values of the type of the dispatche
 same answer at arguments of these types with the same SMT values: the application of a closure
 `mkClo h ps j` is the answer of `h` at the code `j` and the arguments, and closures of the
 same SMT value call the same function on the same code. -/
-theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle} {P : Program}
+theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} [G.Unfolds] {O : Oracle} {P : Program}
     {D : List Data} (hO : O.Sound)
     (hNF : match P with | .Program _ _ _ _ eq _ => eq = .NoFunctionEquality)
     {s : Sig} {As : List Ty} {B : Ty} (happ : s.app = true)
@@ -240,7 +240,7 @@ theorem appSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle}
 (`FailSig`), in the typing `mkTyping Hs`: the applications of closures `mkClo` fail where their
 graph does, and closures with the same codes, applied to arguments of the same SMT values, have
 the same graph, which answers these arguments alike. -/
-theorem failSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} {O : Oracle} {P : Program}
+theorem failSig_mk {Hs : List Ty → Ty → Id → Prop} {G : Graph} [G.Unfolds] {O : Oracle} {P : Program}
     {D : List Data} {s : Sig} {As : List Ty} {B : Ty} (hret : s.ret = .BooleanType)
     (hGs : G s.name = none)
     (hno : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs s.name ≠ .Ok fd)
