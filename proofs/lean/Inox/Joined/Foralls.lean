@@ -3624,7 +3624,8 @@ theorem paramsCtx_fresh (ps ps' : List Id) (ks : List LK) :
 
 /-- The function `f` of the input is lowered to the function `g` of `P`: its body is, or what the
 steps of its simplification make of it (`bodySimp`), also with the guards of its lambdas
-(`bodySimpG`), where the input has no quotients. -/
+(`bodySimpG`), where the input has no quotients. Next to quotients, it is what the steps make of it
+where these only rearrange it (`SameBody.sameBody`). -/
 def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (List Ty))
     (g : Id) (ks : List LK) (k : LK) : Bool :=
   match lookup_fun R.funs f, lookup_fun P g with
@@ -3640,7 +3641,12 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
         !S.hasQuots && funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
           (inlBody R.funs (fun h => (S.funs h none).isSome || (S.gfuns h).isSome) ps
             (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b))
-          b' k (paramsFresh ps' ks))
+          b' k (paramsFresh ps' ks) ||
+        -- next to quotients, the simplified body where it only rearranges the body
+        S.hasQuots && (
+          let b1 := bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
+          SameBody.sameBody ps b b1 &&
+            funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b1 b' k (paramsFresh ps' ks)))
   | _, _ => false
 
 theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : InputRead} {P : List FunDef}
@@ -3658,7 +3664,7 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : 
   · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
     simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
       Bool.or_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, (hl | ⟨hq, hl | hl⟩) | ⟨hq, hl⟩⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, ((hl | ⟨hq, hl | hl⟩) | ⟨hq, hl⟩) | ⟨-, hs, hl⟩⟩ := h
     · exact ⟨tp, ps, ps', b, b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, .refl,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
@@ -3672,6 +3678,8 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : 
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
         inlBody_to hO ⟨_, _, _, _, _, rfl⟩ _ (bodySimp_to hO S R.simps ps ks k b),
+        funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+    · exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, sameBody_to hs,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
   · cases h
 

@@ -4,6 +4,7 @@ module
 public import Inox.Steps.Exact
 public import Inox.Steps.Table
 public import Inox.Lowered.Relation
+public import Inox.Quotient.SameBody
 public import Inox.PrimsDistinct
 import all Inox.FEval
 import all Inox.Semantics
@@ -214,6 +215,31 @@ theorem bodySteps_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
       fun hp fuel env hF => (h1.2 hp fuel env hF).trans (h2.2 hp fuel env hF)⟩
 
 end
+
+/-- The parameters have values where their arguments are bound. -/
+theorem bind_bound : ∀ {params : List Id} {vs : List Value} {bs : List Binding}
+    {tys : List TypeBinding}, bind_all params vs = .Ok bs → SameBody.Bound params (.Env tys bs)
+  | [], _, _, _, _ => fun x hx => by cases hx
+  | p :: ps, [], _, _, h => by simp [bind_all] at h
+  | p :: ps, v :: vs, bs, tys, h => by
+    rw [bind_all] at h
+    split at h
+    · next bs1 h1 =>
+      cases h
+      exact (bind_bound (tys := tys) h1).bind p v
+    · cases h
+    · cases h
+
+/-- A body of the same `norm` stands for the body of a function, whatever the graph answers: also
+next to quotients, whose representations are chosen values. -/
+theorem sameBody_to {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {params : List Id}
+    {ks : List LK} {k : LK} {b b1 : Expr} (h : SameBody.sameBody params b b1 = true) :
+    BodyTo Gs O P S params ks k b b1 := by
+  intro A _ _ _ Cd tys vs bs _ hb fuel
+  have he := fun fuel => SameBody.sameBody_eval (As := A) (G := Gs) (O := O) (P := P) h
+    (fuel := fuel) (bind_bound (tys := tys) hb)
+  rw [he fuel]
+  exact ⟨fun v hv => ⟨v, hv, .inl rfl⟩, fun _ => ⟨id, fun h0 hv => ⟨fuel, h0, hv⟩⟩⟩
 
 /-! ## Guards of the lambdas whose bodies Inox simplified
 
