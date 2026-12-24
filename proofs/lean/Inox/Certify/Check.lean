@@ -103,8 +103,9 @@ def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_St
     (a.1 ++ "$fails".toList.map Char.toNat, a.1)
 
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
-function values with, and with the symbols of the variables of the input (`loweredVars`) and of the
-codes of its uninterpreted functions (`loweredCodes`). -/
+function values with, and with the symbols of the variables of the input (`loweredVars`), of the
+codes of its uninterpreted functions (`loweredCodes`) and of the lambdas that only the bodies of its lambdas
+mention (`Inox.Joined.innerTemplateLams`). -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -114,13 +115,14 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
   { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
     ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
-    codes := loweredCodes certificate checked }
+    codes := loweredCodes certificate checked,
+    inner := (Inox.Joined.innerTemplateLams certificate).map (·.1) }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
-symbols of the variables of the input and of the codes of its uninterpreted functions, and which
-functions say where the applications of codes fail (`failPairs`). -/
+symbols of the variables of the input, of the codes of its uninterpreted functions and of the lambdas in
+the bodies of its lambdas, and which functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
-  { named := fns.named, codeFails := failPairs fns, codes := fns.codes }
+  { named := fns.named, codeFails := failPairs fns, codes := fns.codes, inner := fns.inner }
 
 /-- The hints of the readings of the script: the plain ones (`codeHints`), and, where the
 certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where
@@ -490,12 +492,13 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
   | .error _ => none
 
 /-- The hints of the reading of a certificate with quotients: the plain ones, and the class functions of
-the quotients, which are functions of the query even where only its steps call them. -/
+the quotients, which are functions of the query even where only its steps call them, without the lambdas
+that only the bodies of its lambdas mention, as the input isn't extended by them. -/
 def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := codeHints (namedHints certificate checked)
   let gs := (quotientSyms certificate).ctors.map (·.2)
   let names := logosNames checked gs
-  { fns with codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
+  { fns with inner := [], codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
       (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
 /-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients

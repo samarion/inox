@@ -1285,6 +1285,11 @@ differ.
   at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
   They differ where the solver found the lambdas to differ, which is what the
   facts about the solver's lambda need.
+- A lambda that another passes on, such as `λx. x` in `λg. g(λx. x)`, and that
+  nothing applies has no body in the certificate, but the body of the other
+  mentions its name. The query names it in such a clause too, and the
+  constraint has the lambda that the body of the input has in its place
+  (`innerTemplateLams`).
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
