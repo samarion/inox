@@ -1971,6 +1971,9 @@ structure CMap where
   /-- the lowered program counts the lowered keys of a `countless` type of keys as infinite -/
   keyTy_countless : ∀ T A', keyTy T A' → countless T = true → countless A' = true := by
     intro _ _ h; exact h
+  /-- a lowered type of keys that is itself `countless` is one of every stored type of keys -/
+  countless_keyTy : ∀ T A', countless A' = true → keyTy T A' := by
+    intro _ _ h _; exact h
 
 instance : CoeFun CMap fun _ => Id → List Ty → Option Id := ⟨CMap.name⟩
 
@@ -1979,6 +1982,9 @@ instance : CoeFun CMap fun _ => Id → List Ty → Option Id := ⟨CMap.name⟩
 def CMap.KeyTag (K : CMap) (A : Option Ty) (A' : Ty) : Prop := ∀ T, A = some T → K.keyTy T A'
 
 theorem CMap.keyTag_none (K : CMap) (A' : Ty) : K.KeyTag none A' := fun _ h => by cases h
+
+theorem CMap.keyTag_countless (K : CMap) (A : Option Ty) {A' : Ty} (h : countless A' = true) :
+    K.KeyTag A A' := fun T _ => K.countless_keyTy T A' h
 
 /-- The kind of keys of a known stored type is in that of the same or of an unknown one. -/
 theorem CMap.keyTag_sub {K : CMap} {A A' : Option Ty} {X : Ty}
