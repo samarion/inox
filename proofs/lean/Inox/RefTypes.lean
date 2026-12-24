@@ -380,7 +380,7 @@ theorem fn_refEnc {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : 
         simpa only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO] using (tupleV_iff hO hT).1 tv)
       rw [has_type_vars hO hT (erase_erase u) Ps [] vars]
       simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO] using this
-    have cg := congr_fwd_of hB hSo hF htot hR hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
+    have cg := congr_fwd_of hB hSo hF htot hR (eqs_of_notBoth (h.asm.imp id And.left)) hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
       (h.asm.imp id fun ⟨hft, he⟩ vs tv => terminates_at hO hT hft hterm (by
         rw [has_type_vars hO hT (by simp only [erase, he]) Ps vars [], ← he]; exact tv))
     refine hT.detC _ _ (FnTyping.fn_typed hO hT hs hF' (apply_alike_ad hR hK ha hr) ?_ cg ?_ hf)
@@ -451,7 +451,7 @@ theorem pi_refEnc {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks
         simpa only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO] using (tupleV_iff hO hT).1 tv)
       rw [has_type_vars hO hT (erase_erase u) Ps [] vars]
       simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO] using this
-    have cg := congr_fwd_of hB hSo hF htot hR hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
+    have cg := congr_fwd_of hB hSo hF htot hR (eqs_of_notBoth (h.asm.imp id And.left)) hFt hets h.args0 h.sameA h.sameR hr.1 hps hcg res
       (h.asm.imp id fun ⟨hft, himp⟩ vs tv => pi_terminates_at hO hT hft hterm (himp vars vs tv))
     refine hT.detC _ _ (FnTyping.pi_fn_typed hO hT hs hF' (apply_alike_ad hR hK ha hr) ?_ cg ?_ hf)
     · obtain ⟨g', hg, hE⟩ := hr.1

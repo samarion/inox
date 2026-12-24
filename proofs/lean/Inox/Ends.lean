@@ -109,7 +109,7 @@ theorem ok_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
 
 /-- Where an encoding with the converse has a value, the expression of the input has one that
 relates at the same fuel, or gets stuck. -/
-theorem ok_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+theorem ok_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.eqs s = none) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
     (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {Te : Nat → Ty → Prop}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u)
@@ -136,7 +136,7 @@ theorem ok_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         subst hc
         have hrel : RelHoldsBack O P N R E T0 S A' env p := ⟨Te, Γ, p', kp, u, env', hp, hkp, ⟨hT, hΓ⟩, hr2⟩
         exact ⟨true, by simp [backAsm, hrel]⟩⟩
-  obtain ⟨v, ev⟩ := (encodes_back hB hSo hF hFw hle hBk fuel.toNat h ⟨.inr rfl, fun _ => rfl⟩).1
+  obtain ⟨v, ev⟩ := (encodes_back hB h0 hSo hF hFw hle hBk fuel.toNat h ⟨.inr rfl, fun _ => rfl⟩).1
     env env' hE.1 hE.2 fuel (Int.self_le_toNat fuel) v' hv1
   have hR := fwd_rel hB hSo hF hFw hle h ⟨.inr rfl, fun _ => rfl⟩ hE.1 hE.2 ev hv1
   have hstop : ∀ env p, (backAsm O P N R E T0 S A').as env p = some true →

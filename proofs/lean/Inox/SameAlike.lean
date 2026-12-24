@@ -108,8 +108,9 @@ theorem tuple_sameTy (hO : O.Sound) (hT : O.Answered) {t : Ty} {ts : List Ty} {k
 
 section Apply
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-  (ht : S.totalFns = true) (hR : O.Respects) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-  {ks : List Kind} {k : Kind}
+  (ht : S.totalFns = true) (hR : O.Respects)
+  (h0 : S.asms = true → Inox.AsmConverse.ftOf Ps = .PartialFunctions → ∀ s, S.eqs s = none)
+  (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps) {ks : List Kind} {k : Kind}
   {f g' f' : Value} {vs ws' vs' : List Value} (hf : Rel O P N R E T0 S (.fn ks k) f g')
   (hfe : equiv_value g' f' = true)
   (hv : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV ws'))
@@ -117,7 +118,7 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O
   (hqa' : O.ConsistentC qa')
 include hB hSo hF ht hR hf hfe hv hve hqa'
 
-include hFt in
+include h0 hFt in
 /-- `apply_fwd_asm`, for a function and arguments equivalent to those that relate: the answers of the
 oracle say of assumptions that they hold only where they are determined to, so answers consistent
 with determination say so of their encodings. -/
@@ -126,7 +127,7 @@ theorem apply_fwdE {n : Int} {x : Value} (h : apply_with O O.answer Ps true n f 
       ∀ l, m ≤ l → apply_with O qa' P true l f' vs' = .Ok x2 := by
   obtain ⟨x', m, r, e⟩ := apply_fwd_asm hB hSo hF ht hf hv (qa := O.answer) (qa' := qa')
     (fun ha _ _ _ _ _ _ hp hkp _ _ hE h => hqa'.2 _ _ (Inox.AsmConverse.asm_encoded
-      (detEnc_base hB hSo hF hR hFt ha) hp hkp hE (hB.typing.true_detC _ (fun h => h) h))) h
+      (detEnc_base hB h0 hSo hF hR hFt ha) hp hkp hE (hB.typing.true_detC _ (fun h => h) h))) h
   obtain ⟨x2, e2, h2⟩ := (Inox.QEquiv.apply_rr' hR hqa'.1 (P := P) (gd := true) hfe hve m).ok e
   exact ⟨m, x', x2, r, h2, fun l hl => (Inox.BridgeWith.apply_mono_all hB.sound hl _ _).ok e2⟩
 
@@ -299,7 +300,7 @@ theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     intro vs ws' vs' tv hv hve
     have fwd := fun {f f'} (hf : Rel O P N R E T0 S (.fn ks k) f f') {n x}
       (e : apply_with O O.answer Ps true n f vs = .Ok x) =>
-      apply_fwdE hB hSo hF ht hR hFt hf (Inox.Equivalent.eqv_refl _) hv hve hqa e
+      apply_fwdE hB hSo hF ht hR (eqs_of_notBoth hA) hFt hf (Inox.Equivalent.eqv_refl _) hv hve hqa e
     have back := fun {f f'} (hf : Rel O P N R E T0 S (.fn ks k) f f')
       (hA' : S.asms = false ∨ ∃ m x, apply_with O O.answer Ps true m f vs = .Ok x) {n x2}
       (e : apply_with O qa P true n f' vs' = .Ok x2) =>
@@ -414,6 +415,7 @@ relate in both directions, and its values and arguments are the same where those
 bodies may have assumptions, the function has a value at each argument of its type. -/
 theorem congr_fwd_of (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
+    (h0 : S.asms = true → Inox.AsmConverse.ftOf Ps = .PartialFunctions → ∀ s, S.eqs s = none)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
     (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
@@ -485,9 +487,9 @@ theorem congr_fwd_of (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true',
       decide_eq_false_iff_not] at c
     have fwdV := fun {n x} (e : apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) vs =
-      .Ok x) => apply_fwdE hB hSo hF ht hR hFt hg (Inox.Equivalent.eqv_refl _) hv hve hqa e
+      .Ok x) => apply_fwdE hB hSo hF ht hR h0 hFt hg (Inox.Equivalent.eqv_refl _) hv hve hqa e
     have fwdW := fun {n x} (e : apply_with O O.answer Ps true n (.ClosureV ps body (.Env tys vars)) ws =
-      .Ok x) => apply_fwdE hB hSo hF ht hR hFt hg (Inox.Equivalent.eqv_refl _) hw hwe hqa e
+      .Ok x) => apply_fwdE hB hSo hF ht hR h0 hFt hg (Inox.Equivalent.eqv_refl _) hw hwe hqa e
     simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq]
     rcases c with hn | ⟨n, x, y, ⟨e1, e2⟩, hs⟩
     · refine .inl fun n x2 => ⟨fun e => ?_, fun e => ?_⟩
@@ -524,7 +526,7 @@ theorem congr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   obtain ⟨g', hg, -⟩ := hf0
   obtain ⟨ps, body, tys, vars, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hg
   obtain ⟨pg, fg, cg, mg⟩ := typed_closure hO hT tf
-  exact congr_fwd_of hB hSo hF ht hR hFt hets hargs hsa hres hf
+  exact congr_fwd_of hB hSo hF ht hR (eqs_of_notBoth hA) hFt hets hargs hsa hres hf
     (by simpa only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] using pg) cg
     (fun _ _ _ tv e => (Inox.Joined.fht_with hO hT fg hT.consistentC e).2 ((tupleV_iff hO hT).1 tv))
     (hA.imp id fun hft _ tv => terminates_at hO hT hft mg tv)
