@@ -187,7 +187,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> rfl
   have hlift : ∀ q ∈ liftCodesOf R r L0, ∃ l, liftOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) l = true ∧
-      l.code (dataOf r) = q := by
+      l.code (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) = q := by
     intro q hq
     obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hq
     exact ⟨l, liftsOf_ok hL hl, rfl⟩

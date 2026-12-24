@@ -201,19 +201,19 @@ def interpTy (R : InputRead) (f : Id) (θ : List Ty) : Ty :=
 
 /-- What the classes by results need of the link: the semantics gives its types to the values of the
 classes (`ResultsOk`), these are the values of the types of the functions that apply function values, or
-the types are ones of first-order parameters and results whose function values needn't terminate (`looseFo`),
+the types are ones whose function values needn't terminate and are the same as themselves as functions (`selfFn`),
 and the relation of the classes speaks of the types of the variables that lambdas capture. -/
 class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
   res : ByResults.on → ResultsOk O R.program
   app : ByResults.on → ∀ g T, L.appTy R g = some T →
     (toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∨
-      looseFo R.loosePats R.ctors R.sorts (erase T) = true) ∧ perTy R.program (erase T) = true
+      selfFn R.loosePats R.ctors R.sorts (erase T) = true) ∧ perTy R.program (erase T) = true
   looses : ByResults.on → ByResults.looses = R.loosePats
   cap : ByResults.on → ∀ c x T, L.laTy R c x = some T → perTy R.program (erase T) = true
   var : ByResults.on → ∀ x T, R.vars.lookup x = some T → (L.fk R T).isSome = true →
     toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∧
         (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true) ∨
-      looseFo R.loosePats R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
+      selfFn R.loosePats R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
   tot : ByResults.on → R.total = true
   quant : L.qt = true → ByResults.on
   mono : ByResults.on → ∀ f θ, L.θs.lookup f = some θ →
@@ -708,8 +708,8 @@ theorem loose_of_told {R : InputRead} {T : Ty} (h : toldTy R.loosePats true true
   have h := toldTy_tight h
   unfold isArrow at ha
   split at ha
-  · simp only [InputRead.loose, erase, (tightTy_fn h).1, Bool.and_false]
-  · simp only [InputRead.loose, erase, (tightTy_fn h).1, Bool.and_false]
+  · simp only [InputRead.loose, erase, looseIn_up (tightTy_fn h).1, Bool.and_false]
+  · simp only [InputRead.loose, erase, looseIn_up (tightTy_fn h).1, Bool.and_false]
   · cases ha
 
 /-- `CodeTy` of a function value that Inox types in every environment, or of a type whose function values

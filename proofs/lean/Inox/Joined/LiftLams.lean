@@ -119,12 +119,14 @@ def placeConds (r : TermSteps) (c : Term) : List (List Term) :=
 /-- The lambdas of the certificate that a step defines as the call of a function of the signatures
 `S`, with the constants `capConst` in the place of what they capture: in the body of the lambda that
 the function lifts, and otherwise in the place of the terms of the captures in the equation of the
-lambda, which may have them also where the body doesn't read the captures. -/
+lambda, which may have them also where the body doesn't read the captures. The bodies read the
+variables of the query as variables (`lamEqs`): one may name another lambda. -/
 def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
   let ds := r.fresh.filterMap fun
     | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
     | _ => none
   let tups := ((dataOf r).filter (·.tuple)).map fun d => nm d.name
+  let vars := (varsOf r.tuples (fnVars r.tuples r.fns) S r.query).map Prod.fst
   r.lambdas.flatMap fun e => Option.getD (dflt := []) do
     let c ← e.args.head?
     let rhs ← r.fresh.findSome? fun
@@ -142,7 +144,7 @@ def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
       eq := { e with
         term := replaceAll (ts.zip ks) e.term
         source := e.source.map (replaceAll (ts.zip ks))
-        locals := ids }
+        locals := ids ++ vars }
       defs := (us.flatMap fun u => defsIn tups ds 1000 (__eo_to_smt u)).dedup
       places := ((placeConds r c).map fun ts =>
         ts.map fun t => __eo_to_smt (replaceAll (us.zip ks) t)).filter (!·.isEmpty) }

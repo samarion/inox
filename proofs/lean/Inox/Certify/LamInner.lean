@@ -515,8 +515,8 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
     · obtain ⟨h, hm, hp⟩ := List.mem_map.mp hp
       cases hp
       exact .inl ⟨_, _, hVh _ _ h hm, hVh _ _ h hm, ha h hm⟩
-  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hwf hwf hbd hsame
-  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hwf hwf
+  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf hbd hsame
+  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf
     (envRel_bound hsame hbd) (vs2 := V a2 E1) (fun x T hx => (hsame x T hx).imp
       (fun ⟨a, a', _, h2, h3⟩ => ⟨a', a', h2, h2, .trans (.symm h3) h3⟩) fun h => ⟨h.2, h.2⟩)
   rw [letsFn_nil hO, letsFn_nil hO] at hcode

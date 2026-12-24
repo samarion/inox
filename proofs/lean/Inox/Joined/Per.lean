@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.LamsMono
 public import Inox.Joined.LeafTcv
 public import Inox.Joined.PerSorts
 public import Inox.Joined.SameTcv
@@ -1730,6 +1731,21 @@ theorem partsOk_and {Q Q' : Parts} {tc : List (Id × Ty) → Expr → Option Ty}
 
 /-! ## Evaluation keeps the relation -/
 
+/-- The instances `GT` of functions of the program are consistent with it (`FnsOk`), and all of `GT` are among
+the instances `GT'`, which are consistent with it: `GT'` may have others for the interpretations of the
+uninterpreted functions of `GT`. -/
+structure InstsIn (P : Program) (GT GT' : List (Callee × List Ty × List Ty × Ty)) : Prop where
+  fns : FnsOk P GT
+  ok : GTOk P GT'
+  sub : ∀ q ∈ GT, q ∈ GT'
+  agree : InstAgree GT GT'
+
+theorem InstsIn.gt {GT GT' : List (Callee × List Ty × List Ty × Ty)} (h : InstsIn P GT GT') : GTSub P GT :=
+  ⟨GT', h.ok, h.agree⟩
+
+theorem GTOk.inOk {GT : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT) : InstsIn P GT GT :=
+  ⟨h.fns, h, fun _ h => h, instAgree_refl GT⟩
+
 /-- The parts of the evaluations of each level, at each instance `σ` of the type parameters. The
 functions that a level calls have bodies of the level. The lambdas of a level take and give values of
 types of `perTy` and have bodies of the level below, which the level `0` hasn't; their closures are
@@ -1743,8 +1759,12 @@ structure Levels {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee 
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
     partsOk (Q k (tparams.zip q.2.1)) (tcE (pCs P) (pSs P) GT (tparams.zip q.2.1))
       (ids.zip q.2.2.1) body = true
-  /-- no function that is called is uninterpreted -/
-  interp : ∀ k σ g, (Q k σ).call g = true → ∀ q ∈ GT, q.1 ≠ .UninterpretedFun g
+  /-- the interpretations of the uninterpreted functions that are called keep the relation -/
+  interp : ∀ k σ f, (Q k σ).call f = true → ∀ {tps Ts : List Ty} {U : Ty},
+    findInterp GT f tps = some (Ts, U) → perTys P (erase_all Ts) = true ∧
+      ∀ (n : Int) (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}, PerL S (erase_all Ts) xs ys →
+        erase_all (O.resolve_all tenv tps0) = tps →
+        ER (PerT S (erase U)) (callInterp O P true n f tps0 tenv xs) (fun m => callInterp O P true m f tps0 tenv ys)
   lam0 : ∀ σ Γ ps b, (Q 0 σ).lam Γ ps b = false
   lam : ∀ k σ Γ ps b U, (Q (k + 1) σ).lam Γ ps b = true →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U →
@@ -1795,7 +1815,8 @@ def PerEval {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee × Li
 
 /-- The closures of a lambda in related environments, applied to related arguments, have related
 results, given that the evaluation of its body keeps the relation. -/
-theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P) {GT GT' : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : InstsIn P GT GT')
     {Q : List (Id × Ty) → Parts} (hB : ∀ n, PerEval S GT Q n) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
     (hU : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U)
     (hU' : perTy P (erase U) = true)
@@ -1825,8 +1846,8 @@ theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P)
         (append_env bs' vs2) b :=
       ⟨⟨Γ, tys, vs1, vs2⟩, ⟨rfl, .bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs, .bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs'⟩, by
         rw [leafParts_per]
-        exact lamsAt_parts.1 ⟨EvalAdmits.apply hGT hU b1 hV.1 hag (tcva_fn_ask a1),
-          EvalAdmits.apply hGT hU b2 hV.2 hag (tcva_fn_ask a2)⟩⟩
+        exact lamsAt_parts.1 ⟨(EvalAdmits.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b1 hV.1 hag (tcva_fn_ask a1)).down hGT.agree,
+          (EvalAdmits.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b2 hV.2 hag (tcva_fn_ask a2)).down hGT.agree⟩⟩
     obtain ⟨N, r', hrr, hN⟩ := hB _ σ _ _ _ _ _ _ hU hE'
       ⟨ctxV_bind hV.1 (by rw [eT]; exact hx) hbs, ctxV_bind hV.2 (by rw [eT]; exact hy) hbs'⟩ hAt hag
       ⟨.bind hlen hbs fun x hx hxb => b1 x (by simp [occurs_free, hx, hxb]),
@@ -1841,7 +1862,7 @@ theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P)
 
 section
 variable (hO : O.SoundRest) (hM : CallMono O P) (hA : ApplyMono O P)
-  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+  {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hGT : InstsIn P GT GT')
   {Q : Nat → List (Id × Ty) → Parts} (hQ : Levels S GT Q)
 
 include hO hA in
@@ -1902,22 +1923,35 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
     intro n ih σ Γ e T tys vs1 vs2 hok hE hV hL hag hB hq
     obtain ⟨rt, hrt, hL⟩ := hL
     have keeps := perLeaf_keeps (S := S) hO hM
+    -- the closures that are admitted are the same with the instances `GT'`
+    have down : ∀ {σ Γ : List (Id × Ty)} {e : Expr} {rt : Root},
+        partsOk (leafParts (some (perLeaf S)) GT' σ rt) (tcE (pCs P) (pSs P) GT' σ) Γ e = true →
+          partsOk (leafParts (some (perLeaf S)) GT σ rt) (tcE (pCs P) (pSs P) GT σ) Γ e = true := fun h => by
+      rw [leafParts_per] at h ⊢
+      have h := lamsAt_parts.2 h
+      exact lamsAt_parts.1 ⟨h.1.down hGT.agree, h.2.down hGT.agree⟩
+    have up : ∀ {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty} {rt : Root}, tcE (pCs P) (pSs P) GT σ Γ e = some T →
+        partsOk (leafParts (some (perLeaf S)) GT σ rt) (tcE (pCs P) (pSs P) GT σ) Γ e = true →
+          partsOk (leafParts (some (perLeaf S)) GT' σ rt) (tcE (pCs P) (pSs P) GT' σ) Γ e = true := fun hT h => by
+      rw [leafParts_per] at h ⊢
+      have h := lamsAt_parts.2 h
+      exact lamsAt_parts.1 ⟨h.1.up hGT.agree hT, h.2.up hGT.agree hT⟩
     exact tr_step_s (Q := (Q k σ).and (leafParts (some (perLeaf S)) GT σ rt))
       (I := fun tys' Γ' ws1 ws2 => rt.tys = tys' ∧ Rooted rt.ctx rt.vs1 Γ' ws1 ∧ Rooted rt.ctx rt.vs2 Γ' ws2)
       hO hM
       { app := fun hf hx tx ty => per_app hO hA hf hx (perLeaf_asksL.1 tx) (perLeaf_asksL.1 ty)
-        call := fun hg hf tps0 tenv _ _ hxy hx hy hag' hs => tr_call_body hGT tps0 tenv
+        call := fun hg hf tps0 tenv _ _ hxy hx hy hag' hs => tr_call_body hGT.fns tps0 tenv
           (fun hn q hm he h2 _ _ _ _ _ _ hl _ _ hok hE hag hB hG =>
             ih hn _ _ _ _ _ _ _ hok hE ⟨perLeaf_env.1 hG.1, perLeaf_env.1 hG.2⟩
               ⟨⟨[], _, _, _⟩, ⟨rfl, rooted_self, rooted_self⟩,
-                keeps.call hGT q hm he hl tps0 tenv ((hs.out _ rfl).trans h2.symm) _ rfl⟩
+                down (keeps.call hGT.ok q (hGT.sub q hm) he hl tps0 tenv ((hs.out _ rfl).trans h2.symm) _ rfl)⟩
               hag (hB.out _ rfl) (hQ.call k σ _ (Bool.and_eq_true_iff.1 hg).1 q hm he hl)) hf hxy hx hy hag'
-        interp := fun hg hf => by
-          unfold findInterp findK at hf
-          obtain ⟨q, hq, -⟩ := Option.map_eq_some_iff.mp hf
-          have hqp := List.find?_some hq
-          simp only [Bool.and_eq_true, beq_iff_eq] at hqp
-          exact absurd hqp.1 (hQ.interp k σ _ (Bool.and_eq_true_iff.1 hg).1 q (List.mem_of_find?_eq_some hq))
+        interp := fun hg hf tps0 tenv _ _ hxy hx hy htps => by
+          obtain ⟨h1, h⟩ := hQ.interp k σ _ (Bool.and_eq_true_iff.1 hg).1 hf
+          have hxy := (trlq_iff_per h1 (perLeaf_asksL.1 hx) (perLeaf_asksL.1 hy)).1 hxy
+          exact fun r hr =>
+            let ⟨N, s, hrs, hs⟩ := h n tps0 tenv hxy htps r hr
+            ⟨N, s, trp_of_per hrs, hs⟩
         ctor := fun h h' => Bool.and_eq_true_iff.2 ⟨hQ.ctor k σ _ _ (Bool.and_eq_true_iff.1 h).1 h', rfl⟩
         lam := fun h ⟨_, _, ⟨ht, r1, r2⟩, hw⟩ hU hE h1 h2 hag _ hB => by
           obtain ⟨hq, hl⟩ := Bool.and_eq_true_iff.1 h
@@ -1931,16 +1965,17 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
           have a2 := l2.at .lam hU hag b2 h2 (r2.at fun x hx => (hw x hx).2)
           have : Asked _ := ⟨a1.2⟩
           have : Asked _ := ⟨a2.2⟩
-          exact hLam hq hU hE ⟨h1, h2⟩ hag b1 b2 (.clo GT hGT σ _ hU b1 h1 hag a1.1)
-            (.clo GT hGT σ _ hU b2 h2 hag a2.1)
+          exact hLam hq hU hE ⟨h1, h2⟩ hag b1 b2 (.clo GT' hGT.ok σ _ (tcE_mono hGT.agree _ _ _ hU) b1 h1 hag a1.1)
+            (.clo GT' hGT.ok σ _ (tcE_mono hGT.agree _ _ _ hU) b2 h2 hag a2.1)
         prop := fun h => by simp only [Parts.and, hQ.prop, Bool.false_and, Bool.false_eq_true] at h
         keeps := fun _ h => by cases h; exact keeps
-        asks := fun hok hq' hI hor hG hB' hag htys hv => perLeaf_asks.2 <| keeps.eval rfl hGT hok
+        asks := fun hok hq' hI hor hG hB' hag htys hv => perLeaf_asks.2 <| keeps.eval rfl hGT.ok
+          (tcE_mono hGT.agree _ _ _ hok) (up hok
           (partsOk_of_lams (fun _ => rfl) (fun _ => rfl) rfl rfl _ _ (Nat.lt_succ_self _) _
-            fun _ _ _ hm => (Bool.and_eq_true_iff.1 (partsOk_lam hm hq')).2) hI.1
+            fun _ _ _ hm => (Bool.and_eq_true_iff.1 (partsOk_lam hm hq')).2)) hI.1
           (hor.imp (fun h => h ▸ hI.2.1) fun h => h ▸ hI.2.2) hG (hB'.out _ rfl) hag (htys _ rfl) hv
         icons := fun y U a a' h => ⟨h.1, h.2.1.cons y U a, h.2.2.cons y U a'⟩ }
-      (eqResp_all hO hM n) hGT _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE (perLeaf_env.2 hV.1)
+      (eqResp_all hO hM n) ⟨GT', hGT.ok, hGT.agree⟩ _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE (perLeaf_env.2 hV.1)
       (perLeaf_env.2 hV.2) hag (fun _ h => by cases h; trivial) ⟨fun _ _ => hB⟩
       (partsOk_and _ e (Nat.lt_succ_self _) Γ hq hL) hrt
   have key : ∀ (N : Nat) (n : Int), n.toNat ≤ N → PerEval S GT (Q k) n := by

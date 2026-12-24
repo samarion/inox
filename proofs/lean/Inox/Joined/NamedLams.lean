@@ -241,7 +241,7 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
     · cases hs'
     next T hT =>
     simp only [Bool.and_eq_true] at hs'
-    rw [instL_lamGtU fun on => by cases on] at hT hs'
+    rw [instL_lamGtU] at hT hs'
     have hT' := Inox.Lowered.tyEq_eq _ _ _ hs'.1
     rcases Bool.or_eq_true _ _ ▸ hd with hd | hd
     rotate_left

@@ -3223,7 +3223,8 @@ def negated (Qt : List Expr) (y : Id) : Bool :=
 the variables of the query make true whatever the values of those of the input: `true`, or a
 Boolean variable of the query that is matched with no variable of the input, or its negation,
 when the variable isn't also negated, in which case it is false, or a variable of the query equal
-to itself, but for sets of function values. -/
+to itself, but for sets of function values, or a disjunction whose first member is `true`, such as the
+one that names a lambda that the solver makes (`madeClauses`), whatever the type of the lambda. -/
 def litOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Expr) :
     Expr → Bool
   | .BooleanLiteral true => true
@@ -3234,6 +3235,7 @@ def litOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Ex
   | .Equals (.Variable y) (.Variable y') => y == y' && match Γt.lookup y with
     | some (.SetType (.FunctionType _ _)) | none => false
     | some _ => true
+  | .Or (.BooleanLiteral true :: _) => true
   | _ => false
 
 /-- The variables of the query of the integers that are matched with no variable of the input,
@@ -4956,7 +4958,7 @@ def bindersIn (R : InputRead) : Nat → List (Id × Ty) → Expr → List (Id ×
     match e with
     | .Lambda ps b | .Forall ps b => params ps ++ bindersIn R n (params ps ++ Γ) b
     | .Let x a b =>
-      let xT := match tcE R.ctors R.sorts (instL (@lamGtU ⟨false, [], []⟩ R a)) [] Γ a with
+      let xT := match tcE R.ctors R.sorts (instL (lamGtU R a)) [] Γ a with
         | some T => [(x, erase T)]
         | none => []
       bindersIn R n Γ a ++ xT ++ bindersIn R n (xT ++ Γ) b

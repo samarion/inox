@@ -38,7 +38,8 @@ section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
   {Q : Parts} {I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop}
-  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n) (hGT : GTOk P GT)
+  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n)
+  (hGT : ∃ GT', GTOk P GT' ∧ InstAgree GT GT')
 include hO hM hS hC hGT
 
 /-- Evaluation of an expression of the parts `Q` with the fuel `n` keeps the typed relation. -/
@@ -113,7 +114,7 @@ theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW
         icons := fun y U a a' hI => ⟨fun L h =>
           have ⟨hrt, h1, h2⟩ := hI.out L h
           ⟨hrt, h1.cons y U a, h2.cons y U a'⟩⟩ }
-      (eqResp_of hO hU) hGT _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hG.1 hG.2 hag htys
+      (eqResp_of hO hU) ⟨GT, hGT, instAgree_refl GT⟩ _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hG.1 hG.2 hag htys
       ⟨fun L h => (hB.out L h).1⟩ hQ hr
 
 /-- By induction on the fuel, for all oracles at once: the custom equalities evaluate unguarded,

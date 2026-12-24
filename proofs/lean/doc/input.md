@@ -1155,9 +1155,13 @@ is at the type without them. So whether functions are total is said for each typ
 - `ByResults.looses` lists the types without refinements of the function values that needn't terminate, which
   are those of the input (`InputRead.loosePats`). Two such values are the same where neither has a result, or
   both have related ones.
+- A type of functions that is made of one of these is one too (`looseUp`): a function value that terminates at
+  the total functions of a type needn't at the others.
 - The semantics tells the values of the types that are made of none of these (`tightTy`, `perS_tight`).
-- At one of these types with first-order parameters and results, every function value is related to itself, as
-  evaluation gives one result at most (`perS_looseFo`).
+- At the types of `selfFn`, every function value of these is related to itself (`perS_selfFn`): evaluation
+  takes function values with the same results to such values (`sameResLeaf_ok`), and there these are the
+  related ones (`perS_sameRes`). Parameters and results may be functions and tuples of these; what a parameter
+  takes in its turn must be first-order, or a function that needn't terminate.
 
 ### The oracle of the semantics ([`Intended.lean`](../Inox/Intended.lean))
 
@@ -1925,8 +1929,9 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   function values that the quantifiers of the semantics range over
   ([`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean), `instsOf_ok`). Lambdas that call
   uninterpreted functions with type arguments are left out, as a model needn't have an
-  interpretation at each type argument, and so are all of them where the classes of function values
-  go by results (`ByResults`).
+  interpretation at each type argument. Where the classes of function values go by results
+  (`ByResults`), the interpretation of an uninterpreted function is itself a function value of its type,
+  which is the same as itself as a function (`unintSame_ok`), so its calls keep the classes and have values.
   The same holds of the predicates in the contracts of function types (`tyGtU`,
   [`ContractMono.lean`](../Inox/Joined/ContractMono.lean)).
 - **Calls in lambdas under total functions.** Inox types a closure where its applications have values and

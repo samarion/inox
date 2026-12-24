@@ -240,18 +240,18 @@ theirs: `U` holds no function values, or the function values that it holds are o
 have values, of `D`, of calls of `V`, or, with `q`, of expressions of `A` (`Rich`). -/
 def typedAs (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List Ty × List Ty × Ty))
     (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Callee × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
+    (GT : List (Callee × List Ty × List Ty × Ty)) (A : RichOn) :
     Nat → Bool → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → List (Id × Ty) → Expr → Ty → Bool
   | 0, _, _, _, _, _, _, _ => false
   | n + 1, q, σ, F, Γ, D, e, U =>
     totalTy cs ss U ||
-    (q && lamsPure cs ss GT σ Γ e && A σ Γ e && fnHead e U && (tcE cs ss GT σ Γ e).any (ebeq · U)) ||
+    (q && lamsPure cs ss GT σ Γ e && A.expr σ Γ e && fnHead e U && (tcE cs ss GT σ Γ e).any (ebeq · U)) ||
     match e with
     | .Variable x => match D.lookup x with
       | some T => ebeq T U
       | none => false
     | .Let y v b => lamsPure cs ss GT σ Γ v && match tcE cs ss GT σ Γ v with
-      | some T => typedAs W V fs cs ss GT A n (q && richArgs cs ss (A σ) Γ [T] [v]) σ (F.filter (·.1 != y)) ((y, T) :: Γ)
+      | some T => typedAs W V fs cs ss GT A n (q && richArgs cs ss (A.expr σ) Γ [T] [v]) σ (F.filter (·.1 != y)) ((y, T) :: Γ)
           (D.filter (·.1 != y)) b U
       | none => false
     | .IfExpr _ t f => typedAs W V fs cs ss GT A n q σ F Γ D t U && typedAs W V fs cs ss GT A n q σ F Γ D f U
@@ -310,7 +310,7 @@ theorem tcvl_of_evals {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O
 
 /-- First-order values are rich. -/
 theorem rich_fo {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
+    {A : RichOn} {R : Ty → Value → Prop}
     {E : List (Id × Ty) → List Binding → Prop} {N : Prop} (hA : Rich O P GT A R E N) {Ts : List Ty} {vs : List Value}
     (h : TCVL O P Ts vs) (hTs : ∀ T ∈ Ts, foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) :
     List.Forall₂ R Ts vs := by
@@ -324,7 +324,7 @@ section
 variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
   {W : List (Callee × List Ty × List Ty)} {R : Ty → Value → Prop} (hW : CallsV O P R W)
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
-  {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool}
+  {A : RichOn}
   {E : List (Id × Ty) → List Binding → Prop} {N : Prop} (hA : Rich O P GT A R E N)
 include hO hRsp hTW hW hGT hA
 
