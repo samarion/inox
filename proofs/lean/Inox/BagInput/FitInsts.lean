@@ -156,7 +156,7 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
   have hu : C.sig.sig.unint g (tps.map (bagOf C)) = none := by
     cases h' : C.sig.sig.unint g (tps.map (bagOf C)) with
     | none => rfl
-    | some x => obtain ⟨ks'', k''⟩ := x; rw [(polyOk_unint hpo h').1] at hpf; cases hpf
+    | some x => obtain ⟨ks'', k''⟩ := x; rw [polyOk_unint hpo h'] at hpf; cases hpf
   have hlis : (tps.map (bagOf C)).length = tparams.length := by
     rw [List.length_map, ← htps, ← hkey, length_erase_all, hlen']
   have hsub : instSub C tparams ((tps.map (bagOf C)).map (elemsAt C)) = instSub C tparams itps := by

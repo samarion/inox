@@ -1524,6 +1524,11 @@ def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program
   | .Program _ _ _ is _ _ =>
     ∃ pts r, lookup_interpretation is f tps = .Ok (.Interpretation f tps params pts r body)
 
+/-- The program has no interpretation of the uninterpreted function `f` at the type arguments `tps`:
+its calls there are stuck. -/
+def NoInterp (f : Id) (tps : List Ty) : Program → Prop
+  | .Program _ _ _ is _ _ => lookup_interpretation is f tps = .Stuck
+
 /-- The program has the function `f` of the encoder of merges of maps, whose body calls the
 uninterpreted function `g`, which it interprets as the merge at the type arguments `M`. -/
 def MergeIn (f g : Id) (M : List Ty → Prop) (Q : Program) : Prop :=
@@ -2391,7 +2396,8 @@ theorem ResElems.of_eq {Q : Nat → Bool} {T0 : Nat → Ty} (he : ∀ i, erase (
   | i :: is, _, rfl => .cons ⟨he i, fun _ => rfl⟩ (ResElems.of_eq he rfl)
 
 /-- The functions of the encoded program are what the encoder makes of those of the input, and
-so are the interpretations of its uninterpreted functions. -/
+so are the interpretations of its uninterpreted functions, where the input has some: an entry of an
+uninterpreted function at type arguments that neither program interprets is stuck in both. -/
 def Funs (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig) : Prop :=
   (∀ f is ks k, S.funs f is = some (ks, k) →
     ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
@@ -2401,10 +2407,11 @@ def Funs (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig) :
         (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
           ∀ i T, Tf i T → S.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
   (∀ f is ks k, S.unint f is = some (ks, k) →
-    ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
+    (∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
       InterpIn f (is.map fun i => encTy N (T0 i)) params body' P ∧
       Encodes N S Tu (S.total f is) (fun x => (params.zip ks).lookup x) body body' k (S.flat f is) ∧
-      ∀ i T, Tu i T → O.resolve [] T = T0 i) ∧
+      ∀ i T, Tu i T → O.resolve [] T = T0 i) ∨
+    NoInterp f (is.map T0) Ps ∧ NoInterp f (is.map fun i => encTy N (T0 i)) P) ∧
   (∀ f tps ks k, S.funsAt f tps = some (ks, k) →
     ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
       FunIn f tparams params body' P ∧
@@ -2722,6 +2729,38 @@ theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hr, h, hbs]
+
+/-- A call of an uninterpreted function where the program has no interpretation is stuck, once its
+arguments evaluate. -/
+theorem uninterp_none {Q : Program} {f : Id} {tps tps0 : List Ty} (h : NoInterp f tps0 Q) {fuel : Int}
+    {env : Env} (hr : erase_all (O.resolve_all (env_types env) tps) = tps0) {es : List Expr}
+    {vs : List Value} (hvs : feval_listA A noGraph O Q fuel env es = .Ok vs) (hf : 0 < fuel) :
+    fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Stuck := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  have h : lookup_interpretation is f tps0 = .Stuck := h
+  rw [fevalA, hvs]
+  simp only []
+  rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+  simp only [hr, h]
+
+/-- A call of an uninterpreted function where the program has no interpretation has no value. -/
+theorem uninterp_none_ok {Q : Program} {f : Id} {tps tps0 : List Ty} (h : NoInterp f tps0 Q)
+    {fuel : Int} {env : Env} (hr : erase_all (O.resolve_all (env_types env) tps) = tps0)
+    {es : List Expr} {v : Value} (hc : fevalA A noGraph O Q fuel env (.UninterpretedCall f tps es) = .Ok v) :
+    False := by
+  cases Q with
+  | Program fns cs ss is eqs _ =>
+  have h : lookup_interpretation is f tps0 = .Stuck := h
+  rw [fevalA] at hc
+  split at hc
+  · by_cases hf : fuel ≤ 0
+    · rw [dite_eq_left_of_eq_true (eq_true hf)] at hc
+      cases hc
+    · rw [dite_eq_right_of_eq_false (eq_false hf)] at hc
+      simp only [hr, h, reduceCtorEq] at hc
+  · cases hc
+  · cases hc
 
 /-- The type parameters `[A, B]` of the encoder's function of merges, bound to two type arguments,
 resolve to these. -/
@@ -6239,8 +6278,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := (iha hw).1
     intro env env' hT hΓ fuel hfn v hv
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, -⟩ := hF.2.1 _ _ _ _ hf
+    case inr => exact (uninterp_none_ok hNS hrS hv).elim
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS hrS hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])

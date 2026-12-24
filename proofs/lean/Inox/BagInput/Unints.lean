@@ -137,6 +137,17 @@ theorem ctxKinds_zip (K : EncCfg) : ∀ (ps : List Id) (ts : List Ty) (x : Id),
       simp only [this]
       exact ih
 
+/-- The entries of `sigOf C` of an uninterpreted function without type parameters are those of the coverage. -/
+theorem sigOf_unint_plain {C : Coverage} {f : Id} (hu : unintTParams C f = none) (is : List Nat) :
+    (sigOf C).unint f is = C.sig.sig.unint f is := by
+  rw [sigOf_unint, polyUnint_none hu, Option.or_none]
+
+/-- A coverage whose uninterpreted functions are at no elements has none with type parameters. -/
+theorem unintTParams_nil {C : Coverage} (h : ∀ e ∈ C.sig.unint, e.2.1 = []) (f : Id) : unintTParams C f = none := by
+  unfold unintTParams
+  refine List.findSome?_eq_none_iff.2 fun e he => ?_
+  simp [h e he]
+
 section
 variable {O : Oracle} {C : Coverage} {R0 : InputRead}
 
@@ -150,6 +161,11 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
       encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
+  have hnil : ∀ e ∈ C.sig.unint, e.2.1 = [] := fun e he => by
+    have := List.all_eq_true.1 hc e he
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at this
+    exact this.1.1
+  rw [sigOf_unint_plain (unintTParams_nil hnil f)] at hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
   have hck := List.all_eq_true.1 hc _ hm
   simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hck
@@ -172,7 +188,7 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
         funext x
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
-      refine ⟨teOf C, ps, b,
+      refine .inl ⟨teOf C, ps, b,
         encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
         hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T))) _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by

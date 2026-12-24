@@ -1445,14 +1445,18 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    rw [hcl1 rfl] at hEnc
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hE.1 hts
     have Ba := Back.list (back_of hB h0 hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
     · simp only [fevalA, e2]
     · simp only [fevalA, e1, reduceCtorEq] at hv'
     · simp only [fevalA, e2]
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, hNP⟩ := hF.2.1 _ _ _ _ hf
+    case inr =>
+      by_cases hf0 : 0 < fuel
+      · rw [uninterp_none hNS hrS e2 hf0]
+      · rw [uninterp_oof e1 hf0] at hv'; cases hv'
+    rw [hcl1 rfl] at hEnc
     by_cases hf0 : 0 < fuel
     · rcases bind_all_ok_or_stuck params vs' with ⟨bs', hbs'⟩ | hbs'
       · obtain ⟨bs, hbs, hl⟩ := rel_bind_back hR hbs'

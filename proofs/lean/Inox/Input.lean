@@ -1873,7 +1873,7 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
 theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig :=
   have hp := Coverage.funs_parts hC h.defs
-  ⟨hp.1, h.2.1, hp.2.1, hp.2.2⟩
+  ⟨hp.1, fun f is ks k hf => .inl (h.2.1 f is ks k hf), hp.2.1, hp.2.2⟩
 
 /-- Where the constraints of the input that are covered all evaluate to `true` in the program
 `Ps` of the input, so do their encoded terms in the encoded program `P`: `P` defines the

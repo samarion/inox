@@ -121,18 +121,22 @@ theorem funsDefs_elemsAt {O : Oracle} {Ps P : Program} (hsb : scopesBelow C = tr
 
 /-- What `Funs` assumes of the uninterpreted functions at `sigOf C`, for any sound oracle: both
 programs interpret them, the interpretation of the encoded program `P` encodes that of `Ps`, and
-the types of elements of the encoding resolve to those of `T0`. -/
+the types of elements of the encoding resolve to those of `T0`; or neither program interprets them
+there. -/
 def UnintsAt (C : Coverage) (Ps P : Program) (T0 : Nat → Ty) : Prop :=
   ∀ f is ks k, (sigOf C).unint f is = some (ks, k) →
-    ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
+    (∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
       InterpIn f (is.map fun i => encTy C.names (T0 i)) params body' P ∧
       Encodes C.names (sigOf C) Tu ((sigOf C).total f is) (fun x => (params.zip ks).lookup x)
         body body' k ((sigOf C).flat f is) ∧
-      ∀ (O : Oracle), O.Sound → ∀ i T, Tu i T → O.resolve [] T = T0 i
+      ∀ (O : Oracle), O.Sound → ∀ i T, Tu i T → O.resolve [] T = T0 i) ∨
+    NoInterp f (is.map T0) Ps ∧ NoInterp f (is.map fun i => encTy C.names (T0 i)) P
 
 /-- `UnintsAt` where the coverage has no uninterpreted functions. -/
 theorem unintsAt_nil (hu : C.sig.unint = []) {Ps P : Program} {T0 : Nat → Ty} : UnintsAt C Ps P T0 :=
-  fun f is _ _ h => by simp [sigOf, CSig.sig, hu, entryAt] at h
+  fun f is _ _ h => by
+    have : unintTParams C f = none := by simp [unintTParams, hu]
+    simp [sigOf, CSig.sig, hu, entryAt, polyUnint_none this] at h
 
 /-- The functions of `sigOf C`, from the functions of the coverage (`Coverage.FunsDefs`) and its
 uninterpreted functions at `sigOf C` (`UnintsAt`), where it has no functions at type arguments. -/
@@ -150,7 +154,8 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
       cases h
       have ht : (sigOf C).total f is = C.sig.sig.total f is := by
         have : polyFuns C f is = none := by simp [polyFuns, hc]
-        rw [sigOf_total, this, Option.isSome_none, Bool.false_and, Bool.or_false]
+        have hpu : polyUnint C f is = none := by simp [polyUnint, hc]
+        rw [sigOf_total, this, hpu, Option.isSome_none, Bool.false_and, Bool.or_false, Bool.false_and, Bool.or_false]
       have hD := hok.2.1
       simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
       have hall := List.all_eq_true.1 hD.1.1 _ (entryAt_mem hc)
@@ -170,8 +175,9 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
     | none =>
       rw [hc, Option.none_or] at h
       exact polyFuns_funs hO hok hfa hFs h
-  · obtain ⟨Tu, params, body, body', i1, i2, he, hr⟩ := hU f is ks k h
-    exact ⟨Tu, params, body, body', i1, i2, he, hr O hO⟩
+  · rcases hU f is ks k h with ⟨Tu, params, body, body', i1, i2, he, hr⟩ | hn
+    · exact .inl ⟨Tu, params, body, body', i1, i2, he, hr O hO⟩
+    · exact .inr hn
   · have hna : C.sig.sig.funsAt f tps = none := by simp [CSig.sig, hfa, entryOf]
     change ((C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps)).or (polyAt C f tps) = some (ks, k) at h
     rw [hna, Option.or_none] at h
