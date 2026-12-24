@@ -3255,16 +3255,17 @@ object Semantics {
 
     def keys_cover(v_P: Program, fuel: BigInt, t: Type, xs: List[MapEntry], ys: List[MapEntry]): Result[Boolean] =
       ((v_P) match {
-        case Program(_, cs, ss, _, _, _) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), BigInt(1), erase(t))) match {
+        case Program(_, cs, ss, _, _, _) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), BigInt("2147483648"), erase(t))) match {
             case None() => Ok(false)
-            case Some(_) => new_keys(v_P, fuel, map_keys(xs), ys) match {
-                case Ok(m) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), ((entry_count(xs) + m) + BigInt(1)), erase(t))) match {
-                  case Some(c) => Ok((c <= (entry_count(xs) + m)))
-                  case None() => Ok(false)
-                })
-                case Stuck() => Stuck()
-                case OutOfFuel() => OutOfFuel()
-              }
+            case Some(c) => (if ((c <= BigInt(2147483647))) {
+                new_keys(v_P, fuel, map_keys(xs), ys) match {
+                  case Ok(m) => Ok((c <= (entry_count(xs) + m)))
+                  case Stuck() => Stuck()
+                  case OutOfFuel() => OutOfFuel()
+                }
+              } else {
+                Ok(false)
+              })
           })
       })
 

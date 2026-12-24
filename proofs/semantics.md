@@ -2200,18 +2200,19 @@ is finite when it has no equality of its own and isn't recursive.
         (if in (Ok m) (Ok (+ m 1)))))))
 
 ;; the keys of the maps of the entries `xs` and `ys` are all the values of the type `t`: it is
-;; finite, and has no more values than they have different keys. Where it is infinite, no key is
+;; finite, and has no more values than they have different keys. A type with more values than the
+;; largest 32-bit integer counts as infinite, as in the evaluator. Where it is infinite, no key is
 ;; compared.
 (define (keys-cover (P Program) (fuel Int) (t Type) (xs (List MapEntry)) (ys (List MapEntry))) (Result Bool)
   (match P
     ((Program _ cs ss _ _ _)
-      (match (count-upto ss cs (+ (sort-count ss) 1) 1 (erase t))
+      (match (count-upto ss cs (+ (sort-count ss) 1) 2147483648 (erase t))
         ((None) (Ok false))
-        ((Some _)
-          (let! ((m (new-keys P fuel (map-keys xs) ys)))
-            (match (count-upto ss cs (+ (sort-count ss) 1) (+ (+ (entry-count xs) m) 1) (erase t))
-              ((Some c) (Ok (<= c (+ (entry-count xs) m))))
-              ((None) (Ok false)))))))))
+        ((Some c)
+          (if (<= c 2147483647)
+            (let! ((m (new-keys P fuel (map-keys xs) ys)))
+              (Ok (<= c (+ (entry-count xs) m))))
+            (Ok false)))))))
 
 (define (map-without (P Program) (fuel Int) (xs (List MapEntry)) (ks (List Value))) (Result (List MapEntry))
   (match xs

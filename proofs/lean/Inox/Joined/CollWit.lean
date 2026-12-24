@@ -233,8 +233,8 @@ theorem collKey_prim {E : Ty} {p : PK} (h : collKey E = some p) : collPrim E = s
 theorem collKey_inf {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) : KeyInf D E := by
   unfold collKey at h
   split at h
-  · exact fun _ => by simp [trT, Smtm.__smtx_is_finite_type, Smtm.__smtx_type_bounded]
-  · exact fun _ => by simp [trT, Smtm.__smtx_is_finite_type, Smtm.__smtx_type_bounded]
+  · simp [KeyInf, trT, infSort]
+  · simp [KeyInf, trT, infSort]
   · cases h
 
 theorem entKeys_hasV {D : List Data} {E F : Ty} {es : List MapEntry}
