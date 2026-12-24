@@ -10,12 +10,12 @@ import all Inox.Semantics
 /-!
 # The fields of the constructors of a signature are of the kinds of the fields of the program
 
-`KeysTyped` asks of the constructors of a signature (`ctors`, `pctors`) that their fields have the
+`KindsTyped` asks of the constructors of a signature (`ctors`, `pctors`) that their fields have the
 kinds of the fields of the constructors of the program, at the types of the kinds of the type arguments
 (`KTyF`). `ctorKeysCheck` checks this on the written types of the fields, where each type parameter of
 the sort stands for the kind of its type arguments: `S.paramKind` for the sorts of `ctors`, and the kind
 `.param j` of its position `j` for those of `pctors`. A substitution of type arguments of these kinds
-then gives the types of the fields that `KeysTyped` names (`fieldTyB_sound`).
+then gives the types of the fields that `KindsTyped` names (`fieldTyB_sound`).
 -/
 
 namespace Inox.Encoded
@@ -66,7 +66,7 @@ end
 
 /-- `θ` substitutes kinds for the kinds of type parameters: it commutes with the kinds of values, keeps
 the kinds without functions and the kind `pk` of type parameters. -/
-structure KSub (θ : Kind → Kind) (pk : Kind) : Prop where
+structure KindSub (θ : Kind → Kind) (pk : Kind) : Prop where
   int : θ .int = .int
   bool : θ .bool = .bool
   prim : ∀ c, θ (.prim c) = .prim c
@@ -80,7 +80,7 @@ structure KSub (θ : Kind → Kind) (pk : Kind) : Prop where
   fo : ∀ ks, foKs ks = true → foKs (ks.map θ) = true
   pk : θ pk = pk
 
-theorem KSub.id (pk : Kind) : KSub (fun k => k) pk where
+theorem KindSub.id (pk : Kind) : KindSub (fun k => k) pk where
   int := rfl
   bool := rfl
   prim _ := rfl
@@ -164,8 +164,8 @@ theorem substKinds_noParams (ks : List Kind) : ∀ ls, noParams ls = true → su
     rw [substKind_noParam ks l h.1, substKinds_noParams ks ls h.2]
 end
 
-theorem KSub.subst {ks : List Kind} (hks : foKs ks = true) {pk : Kind} (hpk : noParam pk = true) :
-    KSub (substKind ks) pk where
+theorem KindSub.subst {ks : List Kind} (hks : foKs ks = true) {pk : Kind} (hpk : noParam pk = true) :
+    KindSub (substKind ks) pk where
   int := rfl
   bool := rfl
   prim _ := rfl
@@ -243,7 +243,7 @@ private theorem erase_all_append_types : ∀ (a b : List Ty),
 
 section
 variable {ar : Id → Option Nat} {pk : Kind} {T : Nat → Ty} {tp : Id → Option Kind}
-  {θ : Kind → Kind} (hθ : KSub θ pk) {σ : List Param}
+  {θ : Kind → Kind} (hθ : KindSub θ pk) {σ : List Param}
   (hσ : ∀ a, match tp a with
     | some k' => ∃ u, ctx_type σ a = some u ∧ KTyF ar pk T (θ k') (erase u)
     | none => ctx_type σ a = none)
@@ -385,7 +385,7 @@ def ctorKeysOk (S : CSig) (cs : List Constructor) (ss : List ADTSort) (g : Nat �
   | _ => true
 
 /-- Whether the constructors of the signature `S` whose fields have no functions, given the sorts `A` that
-have none, have fields of the kinds of those of the program (`KeysTyped.ctors` and `KeysTyped.pctors`):
+have none, have fields of the kinds of those of the program (`KindsTyped.ctors` and `KindsTyped.pctors`):
 those of `ctors` where the type parameters of their sorts are of the kind `S.paramKind`, and those of
 `pctors` where they are of the kinds of their positions. The constructors with fields of functions, which
 have no `KTyF`, are left out, and so are those with fields of sorts outside of `A`, such as `foOf S`. -/
@@ -399,7 +399,7 @@ def ctorKeysCheck (S : CSig) (cs : List Constructor) (ss : List ADTSort) (A : Id
 are of. -/
 theorem ctorKeysOk_sound {S : CSig} {cs : List Constructor} {ss : List ADTSort} {g : Nat → Kind}
     {c s : Id} {fs : List (Id × Kind)} (hc : ctorKeysOk S cs ss g c s fs = true)
-    {T : Nat → Ty} {θ : Kind → Kind} (hθ : KSub θ S.paramKind) {ts : List Ty} {n : Id}
+    {T : Nat → Ty} {θ : Kind → Kind} (hθ : KindSub θ S.paramKind) {ts : List Ty} {n : Id}
     {tparams : List Id} {inv : Option Id}
     (hs : lookup_sort ss s = .Ok (.Sort n tparams inv none)) (ha : S.arity s = some ts.length)
     (hts : ∀ j (hj : j < ts.length), KTyF S.arity S.paramKind T (θ (g j)) (erase ts[j])) :
@@ -431,7 +431,7 @@ variable {S : CSig} {cs : List Constructor} {ss : List ADTSort} {A : Id → Bool
 include hc hTF
 
 /-- The constructors of `S.ctors` without functions in their fields, given the sorts `A` that have none,
-have fields of the kinds of those of the program (`KeysTyped.ctors`). -/
+have fields of the kinds of those of the program (`KindsTyped.ctors`). -/
 theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) →
     foKinds A (fs.map Prod.snd) = true →
     ∀ (ts : List Ty) n tparams inv,
@@ -444,7 +444,7 @@ theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) →
   simp only [ctorKeysCheck, Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.1.2 _ (mem_of_lookup (show S.ctors.lookup c = some (s, fs) from hl))
   simp only [hA, Bool.not_true, Bool.false_or] at h
-  have := ctorKeysOk_sound h (KSub.id S.paramKind) hs ha (T := TF) (fun j hj => by
+  have := ctorKeysOk_sound h (KindSub.id S.paramKind) hs ha (T := TF) (fun j hj => by
     obtain ⟨k, hk, h⟩ := hts.getElem j hj
     simp only [List.getElem?_replicate, hj, ↓reduceIte, Option.some.injEq] at hk
     subst hk
@@ -453,7 +453,7 @@ theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) →
   exact this
 
 /-- The constructors of `S.pctors` without functions in their fields, given the sorts `A` that have none,
-have fields of the kinds of those of the program (`KeysTyped.pctors`). -/
+have fields of the kinds of those of the program (`KindsTyped.pctors`). -/
 theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) →
     foKinds A (fs.map Prod.snd) = true →
     ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
@@ -466,7 +466,7 @@ theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) →
   simp only [ctorKeysCheck, Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.2 _ (mem_of_lookup (show S.pctors.lookup c = some (s, fs) from hl))
   simp only [hA, Bool.not_true, Bool.false_or] at h
-  have := ctorKeysOk_sound h (KSub.subst hks hc.1.1) hs ha (T := TF) (fun j hj => by
+  have := ctorKeysOk_sound h (KindSub.subst hks hc.1.1) hs ha (T := TF) (fun j hj => by
     obtain ⟨k, hk, h⟩ := hts.getElem j hj
     simp only [List.getElem?_take, hj, ↓reduceIte] at hk
     simp only [substKind, hk, Option.getD_some]
@@ -573,7 +573,7 @@ variable {S : CSig} {cs : List Constructor} {ss : List ADTSort} (hc : ctorKeysCh
   (hpct : S'.pctors = S.sig.pctors)
 include hc hTF hct hpct
 
-/-- `KeysTyped.ctors`, from the check at the sorts `foMax S`, for the constructors whose fields have no
+/-- `KindsTyped.ctors`, from the check at the sorts `foMax S`, for the constructors whose fields have no
 functions in a signature `S'` with the constructors of `S`. -/
 theorem ctorKeysCheck_ctors_fo : ∀ c s fs, S.sig.ctors c = some (s, fs) →
     (∃ A, S'.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
@@ -586,7 +586,7 @@ theorem ctorKeysCheck_ctors_fo : ∀ c s fs, S.sig.ctors c = some (s, fs) →
   fun c s fs hl ⟨_, hA, hf⟩ => ctorKeysCheck_ctors hc hTF c s fs hl
     (foKinds_mono (fun _ => foMax_sup (hA.ctorsFo.congr hct hpct)) hf)
 
-/-- `KeysTyped.pctors`, from the check at the sorts `foMax S`, for the constructors whose fields have no
+/-- `KindsTyped.pctors`, from the check at the sorts `foMax S`, for the constructors whose fields have no
 functions in a signature `S'` with the constructors of `S`. -/
 theorem ctorKeysCheck_pctors_fo : ∀ c s fs, S.sig.pctors c = some (s, fs) →
     (∃ A, S'.fo A ∧ foKinds A (fs.map Prod.snd) = true) →

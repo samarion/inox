@@ -6,6 +6,7 @@ public import Inox.BagInput.Typed
 public import Inox.ExactEq
 public import Inox.CountsEnc
 public import Inox.QuotsCheck
+public import Inox.BagInput.KeysCheck
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -79,12 +80,6 @@ theorem pctors_of {S : CSig} {R : InputRead} (h : ctorsIn S R = true) :
   intro c s fs hc
   simp only [ctorsIn, Bool.and_eq_true] at h
   exact ctorIn_sound (List.all_eq_true.1 h.2 _ (mem_of_lookup hc))
-
-/-- The sorts without functions in them: those of no constructor of the signature, and those that
-`foSorts` keeps. Only these may be in the elements of bags, whose equality is undefined on
-functions; the other sorts may have fields of function types. -/
-def foOf (S : CSig) (s : Id) : Bool :=
-  !S.allCtors.any (fun e => e.2.1 == s) || (foSorts S).contains s
 
 /-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`),
 and the sorts with an equality (`CSig.eqs`) are of `foOf` (`quotFo_of`). -/
@@ -758,7 +753,7 @@ decided formulas (`Inox.Encoded.quotsCheck`). -/
 def programsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
   quotsCheck C.sig R0.funs Re.funs && mergeCheck C.sig Re && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && ctorsIn C.sig Re &&
     sortsIn C.sig R0 && (sortsIn C.sig Re && Inox.Encoded.countsCheckP C.names R0.program Re.program) &&
-    (funsCheck C T0 R0 Re && dropKeysCheck C T0 Re)
+    (funsCheck C T0 R0 Re && (dropKeysCheck C T0 Re && keysCheck C R0))
 
 /-- The interpretations of merges are of the uninterpreted function of merges only. -/
 theorem mergeInterps_names {S : CSig} {R : InputRead} {g0 : Id} {us : List Ty} {ps : List Id} {pts : List Ty}
