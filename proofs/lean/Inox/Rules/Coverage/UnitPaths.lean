@@ -95,8 +95,7 @@ theorem unitFact_of_derives {C : List SmtTerm} {b φ x : SmtTerm}
     unitFact C (.imp b φ) = true := by
   obtain ⟨hcl, hsub⟩ := propagate_closed C [(b, true), (φ, false)]
   simp only [unitFact, hb, hφ, decide_true, Bool.true_and]
-  simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
-  exact ⟨(x, true), ht.mem hcl hsub, rfl, hf.mem hcl hsub⟩
+  exact clash_of_mem (ht.mem hcl hsub) (hf.mem hcl hsub)
 
 /-- The disjunct `a` of the failure `ψ`: along disjunctions, conjunctions whose other side holds
 where `b` does, and conditionals whose condition is known there. -/
@@ -172,7 +171,6 @@ theorem unitFact_imp {C : List SmtTerm} {b k φ : SmtTerm} (h : SmtTerm.imp k φ
     hcl (.imp k φ, true) (List.mem_append_left _ (List.mem_map_of_mem h)) _
       (by simp [ugive, hkn, mem_ugive_self])
   simp only [unitFact, hb, hφ, decide_true, Bool.true_and]
-  simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
-  exact ⟨(φ, true), ht, rfl, hsub (by simp)⟩
+  exact clash_of_mem ht (hsub (by simp))
 
 end Inox.Rules.Coverage
