@@ -1499,6 +1499,10 @@ def nearFirst (T : Nodes) (P : Adj) (f : Nat) : List Nat := Id.run do
 /-- The splits that the search may make for a fact. -/
 def budgetOf (T : Nodes) : Nat := T.size + 1024
 
+/-- The splits, at most `n`, that the search may make where each of the values that they give is read
+with the terms of the nodes, which takes longer the larger the table is. -/
+def leafBudgetOf (T : Nodes) (n : Nat) : Nat := min n (20000 / (T.size + 1))
+
 /-- `s`, for a table with `k` more nodes from the position `n` on, whose rules are to be read. -/
 def extState (s : PState) (n k : Nat) : PState :=
   ⟨s.V ++ Array.replicate k none, List.range' n k, s.bad⟩
@@ -1621,7 +1625,7 @@ def conditions (T : Nodes) : List Nat :=
 /-- `lf` accepts the values of `s`, or those that propagation gives under each value of the conditions of
 conditionals, or of the atoms nearest to `f` (`splitL`). -/
 def atSplits (T : Nodes) (P : Adj) (fuel f : Nat) (s : PState) (lf : Vals → Bool) : Bool :=
-  lf s.V || (splitL T P fuel lf (conditions T) s 32 2 1).1 || (splitL T P fuel lf (nearFirst T P f) s 64 2 1).1
+  lf s.V || (splitL T P fuel lf (conditions T) s (leafBudgetOf T 32) 2 1).1 || (splitL T P fuel lf (nearFirst T P f) s (leafBudgetOf T 64) 2 1).1
 
 theorem atSplits_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
     (hT : Wf T) (P : Adj) (fuel f : Nat) {s : PState} (hs : SoundS M T s) {lf : Vals → Bool} {p : Prop}

@@ -59,9 +59,8 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     {f g : Id} {ks : List LK} {k : LK} {tps : List Ty} {o : Option (List Ty)}
-    (hf : S.funs f o = some (g, ks, k)) (ho : ∀ θ, o = some θ → θ = tps) (hcl : closedTys tps = true) {Γ : Id → Option (Expr × LK)} {bs bs' : List Binding} {es es' : List Expr}
+    (hf : S.funs f o = some (g, ks, k)) (ho : ∀ θ, o = some θ → θ = tps) (hcl : boundTys S.tenv tps = true) {Γ : Id → Option (Expr × LK)} {bs bs' : List Binding} {es es' : List Expr}
     (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
     (hE : EnvOk G O P S.cmap C S.kinds Cd 0 Γ (.Env [] bs) (.Env [] bs') CT) {vs vs' : List Value} {n : Int}
     (hvs : feval_list Gs O Ps n (.Env [] bs) es = .Ok vs)
@@ -86,7 +85,7 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
     ⟨hM, hK,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨hpt hp, hAp.stuck,
+    (fun _ _ => ⟨hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
@@ -106,9 +105,8 @@ theorem call_lowered1 [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF 
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     {f g : Id} {k1 k : LK} {tps : List Ty} {o : Option (List Ty)}
-    (hf : S.funs f o = some (g, [k1], k)) (ho : ∀ θ, o = some θ → θ = tps) (hcl : closedTys tps = true)
+    (hf : S.funs f o = some (g, [k1], k)) (ho : ∀ θ, o = some θ → θ = tps) (hcl : boundTys S.tenv tps = true)
     {x x' v : Value} (hx : Has S.kinds Cd k1 x) (hvx : VK S.cmap C k1 x x' CT) {n : Int}
     (h : fcall Gs O Ps n f tps [] [x] = .Ok v) :
     ∃ v' M, VK S.cmap C k v v' CT ∧ ∀ m, M ≤ m → fcall G O P m g [] [] [x'] = .Ok v' := by
@@ -121,7 +119,7 @@ theorem call_lowered1 [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF 
       subst e; cases hz
       exact ⟨x, rfl, hx, x', hvx, fun _ _ => by rw [fevalA]; rfl⟩
     · cases hz
-  exact call_lowered_args hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hf ho hcl
+  exact call_lowered_args hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hf ho hcl
     (es := [.Variable "x"]) (es' := [.Variable "x"]) (.tupleCons (.var rfl) .tupleNil) hE (vs' := [x'])
     (by simp [fevalA, feval_listA, lookup_var, env_vars])
     (fun _ => by simp [fevalA, feval_listA, lookup_var, env_vars]) h
@@ -136,9 +134,8 @@ theorem call_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     {f g : Id} {k1 k2 k : LK} {tps : List Ty} {o : Option (List Ty)}
-    (hf : S.funs f o = some (g, [k1, k2], k)) (ho : ∀ θ, o = some θ → θ = tps) (hcl : closedTys tps = true)
+    (hf : S.funs f o = some (g, [k1, k2], k)) (ho : ∀ θ, o = some θ → θ = tps) (hcl : boundTys S.tenv tps = true)
     {x y x' y' v : Value} (hx : Has S.kinds Cd k1 x) (hy : Has S.kinds Cd k2 y)
     (hvx : VK S.cmap C k1 x x' CT) (hvy : VK S.cmap C k2 y y' CT) {n : Int}
     (h : fcall Gs O Ps n f tps [] [x, y] = .Ok v) :
@@ -158,7 +155,7 @@ theorem call_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
         subst e; cases hz
         exact ⟨y, rfl, hy, y', hvy, fun _ _ => by rw [fevalA]; rfl⟩
       · cases hz
-  obtain ⟨v', M, h1, h2⟩ := call_lowered_args hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hf ho hcl
+  obtain ⟨v', M, h1, h2⟩ := call_lowered_args hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hf ho hcl
     (es := [.Variable "x", .Variable "y"]) (es' := [.Variable "x", .Variable "y"])
     (.tupleCons (.var rfl) (.tupleCons (.var rfl) .tupleNil)) hE (vs' := [x', y'])
     (by simp [fevalA, feval_listA, lookup_var, env_vars])
@@ -175,14 +172,13 @@ theorem eqv_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps
     (hsrc : Source Gs G O Ps P S C Cd CT)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k kr : LK} {tps : List Ty} {o : Option (List Ty)}
     (hf : S.funs f o = some (g, [k, k], kr)) (hkr : kr = .bool ∨ kr = .prim)
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
-    (hcl : closedTys tps = true)
+    (hcl : boundTys S.tenv tps = true)
     {x y x' y' : Value} {b : Bool} {n : Int} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
     (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
     (h : call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) :
@@ -192,7 +188,7 @@ theorem eqv_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps
     | Program fs cs ss is eqs ft =>
       obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
       exact call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) h
-  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hf ho hcl hx hy hvx hvy h0
+  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hf ho hcl hx hy hvx hvy h0
   rcases hkr with rfl | rfl
   · obtain ⟨-, rfl⟩ := h1
     exact ⟨m, h2⟩

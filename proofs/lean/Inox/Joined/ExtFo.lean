@@ -55,9 +55,9 @@ theorem told_erase {T : Ty} (h : Told P T) : erase T = T := toldTy_erase h
 omit [KeepsAdmitted O P] in
 /-- The types of `extTyOf` are those of `ext_iff_csame`, if the semantics gives those of `toldTy`
 exactly the values that the classes speak of. -/
-theorem extT_of_told [ByResults] {part on : Bool} (h : ∀ T, toldTy part on (pCs P) (pSs P) T = true →
+theorem extT_of_told [ByResults] {lo : List Ty} {part on : Bool} (h : ∀ T, toldTy lo part on (pCs P) (pSs P) T = true →
     ∀ v, O.has_type P (.Env [] []) v T = true ↔ CVal O P T v) :
-    ∀ {T : Ty}, extTyOf part on (pCs P) (pSs P) T = true → ExtT O P T
+    ∀ {T : Ty}, extTyOf lo part on (pCs P) (pSs P) T = true → ExtT O P T
   | .FunctionType Ts U, hT => by
     simp only [extTyOf, Bool.and_eq_true, List.all_eq_true] at hT
     refine .fn (fun xs => ?_) (extT_of_told h hT.2)
@@ -78,7 +78,7 @@ theorem extT_of_told [ByResults] {part on : Bool} (h : ∀ T, toldTy part on (pC
 /-- Where the classes go by results, the semantics gives the types of `toldTy` exactly the values that
 are the same as themselves as functions, in every environment. -/
 def ResTold [ByResults] (O : Oracle) (P : Program) : Prop :=
-  ∀ T, toldTy true true (pCs P) (pSs P) T = true → ∀ E v,
+  ∀ T, toldTy ByResults.looses true true (pCs P) (pSs P) T = true → ∀ E v,
     O.has_type P (.Env [] E) v T = true ↔ CVal O P T v
 
 /-- The semantics gives the types of `ToldR` exactly the values that the classes speak of. -/
@@ -86,8 +86,9 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
     (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := by
   by_cases on : ByResults.on
   · refine hR on T ?_ E v
-    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h]
-  · refine (has_type_told hO hTW (by simpa only [Told, ToldR, on] using hT) E v).trans
+    have ht := toldTy_tight (part := partFns P) (by simpa only [ToldR, on] using hT)
+    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h, ht]
+  · refine (has_type_told hO hTW (by simpa [Told, ToldR, toldTy, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 
 /-- The types of `extTy` are those of `ext_iff_csame`. -/

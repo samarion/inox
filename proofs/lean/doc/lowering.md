@@ -388,7 +388,8 @@ equal codes, so a certificate says something only of the function values that ar
 give results of one class at arguments of one class (`InputRead.Congruent`). `certify_sound` concludes that
 an input has no solution with such function values (`InputRead.CongruentValues`), which are all of them for an
 input without quotients or without variables of functions. The arguments and results of the dispatchers are
-scalars or of the datatypes whose equality is kept.
+scalars, of the datatypes whose equality is kept, or sets and maps of scalars (`dispatchTys`,
+`Joined/QuotTypes.lean`).
 
 A function of the input that reads the representations of its arguments may be unfolded by the solver at a
 value of a quotient that the input constructs, with the representation that it constructs it from. The graph
@@ -451,21 +452,37 @@ to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatyp
 one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
 (`ClassSig.full`).
 
+A quantifier over a sort without quotients in its values is lowered to one over its datatype, as each
+value of that datatype is one that a value of the sort is lowered to (`quotPairs_up`,
+`Joined/QuotClasses.lean`). This fails for a quotient: its datatype also has constructions of its class
+that are no value of the class function, and the query's quantifier says something of these too.
+
 The checks take quotients with type parameters, quotients inside datatypes and representations,
 representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
 quotients, and of datatypes with such fields: the constructions of these have no types to check
 (`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
-different. They take the lambdas that capture no variables and that the query names by codes (`lamsClosed`,
-`Joined/QuotLink.lean`), whose applications the solver assumes to be congruent (`InputRead.QuotientsOk.lams`,
-which `lams_of_checked` derives from the laws of the quotients in `Joined/QuotLamsOk.lean`), and reject other
-lambdas next to quotients. The certificates of these are refused too:
+different. They take the lambdas that the query names by codes, by constants or by functions of the variables that
+they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors or function values
+(`lamsClosed`, `Joined/QuotLink.lean`), also where Inox doesn't give their closures the type of the lambda since it
+can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
+(`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
+`Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. They take the comparison of function
+values by the extensional equality at the types that the query compares by their results (`fnXq`,
+`Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The simplified body of a
+function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
+from a construction of a quotient. The certificates of these are refused too:
 
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
 - those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
   values of one, whose representations have an invariant,
+- those that apply function values to datatypes that hold values of a type parameter of the input,
 - those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
   maps of them,
+- those that assume a quantifier over a quotient, or over values that hold one,
+- those with functions without a definition that the bodies of other functions call, as the solver would have
+  to assume that these give results of one class at arguments of one class,
+- those that compare function values by the extensional equality at other types,
 - those with bags of quotients: the input has to be the one with the bags encoded, which is related to
   the input only for the elements that Inox compares by their parts,
 - those that simplify the comparison of a value of a quotient with itself, which is true by the assumption

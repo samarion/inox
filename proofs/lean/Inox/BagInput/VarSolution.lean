@@ -67,7 +67,7 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
   generalize varOracle O C R0 Re Ls = O1 at *
-  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   exact posTy_base (X := fun t k => (atTy (elemTy C.elems) Te t, k) ∈ exactFns C) (G := fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
     (Y := fun s args k => (s, args, k) ∈ argSorts C)
@@ -141,7 +141,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
     hk hkS hG hY (fuel := refFuel) (a := a) (Γ := Γ) (t := t) (t' := t') (k := k)
   generalize varOracle O C R0 Re Ls = O1 at *
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
-  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the sorts at type arguments with refinements
   have hI := refInsts_sound hO1 hok h hc hbl hF hB Te

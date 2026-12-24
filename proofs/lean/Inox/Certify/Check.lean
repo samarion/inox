@@ -14,6 +14,7 @@ public import Inox.LamExt
 public import Inox.LamSetMem
 public import Inox.LamClo
 public import Inox.BagInput.Check
+public import Inox.Certify.OwnVars
 public import Inox.Certify.Reads
 public import Inox.Certify.Cover
 public import Inox.Rules.Arrange
@@ -25,6 +26,7 @@ public import Inox.Joined.GenericCheck
 public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
 public import Inox.BagInput.Linked
+public import Inox.BagInput.InterpCalls
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -370,21 +372,16 @@ holds in the intended model of the steps, for one of the choices of the meanings
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). The function values of the first `n` variables of `R` are of `InputRead.CallsTyped`. The guards are typing symbols of the link also for the steps in their order, which
-add functions to the query. -/
-def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
-    Option String :=
-  -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
-  if !genericB R then none else
-  -- the input extended by the lambdas that the solver makes, which the query names
-  let R := R.addMade (madeLams certificate checked r)
-  let L0 := Link.choose certificate checked R r
+add functions to the query. `tys` gives the types of the solver's variables. -/
+def linkedAt [ByResults] (n : Nat) (r : TermSteps) (R : InputRead) (L0 : Link)
+    (tys : InputRead → List (Id × Ty)) : Option String :=
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n }
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
-  let ws := witDiffs R r L0 (solverVarTys certificate checked R)
+  let ws := witDiffs R r L0 (tys R)
   let R := R.addVarsL ws
   withCalls R r (L0.addWits ws) fun r L =>
     -- the link of the steps with their functions that never get stuck marked, first, to give up early
@@ -392,6 +389,22 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
     arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
       r'.guards.all (L.guardSyms R r').contains)
       "the input has no solution"
+
+/-- `linkedAt` of the link that the certificate gives (`Link.choose`), or else with constants of the query for
+the variables of the input that only lambdas mention (`ownConsts`), if it has some: of the input extended by
+the lambdas that the solver makes. -/
+def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
+  if !genericB R then none else
+  -- the input extended by the lambdas that the solver makes, which the query names
+  let R := R.addMade (madeLams certificate checked r)
+  let L0 := Link.choose certificate checked R r
+  linkedAt n r R L0 (solverVarTys certificate checked) <|> match ownConsts R r L0 with
+    | [] => none
+    | own =>
+      let r := withOwn r own
+      linkedAt n r R (Link.choose certificate checked R r (ownNames own)) (solverVarTys certificate checked)
 
 /-- The arm of the input `R` where variables name the lambdas of its constraints that capture
 variables which the query leaves out (`chooseNamed`), if it has some: the certificate says nothing
@@ -408,14 +421,23 @@ def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : 
     Option String :=
   (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|> Rs.findSome? (namedWhy certificate checked r)
 
-/-- `InputRead.CallsTyped` says nothing of the uninterpreted functions of the input: it has none, or its
-functions are partial. The encoding of the bags of an input with total functions, whose merges are
-uninterpreted, isn't told that these have results of their types at all arguments. -/
-def untold (R : InputRead) : Bool := !R.total || R.unintTys.isEmpty
+/-- Under total functions, the uninterpreted functions of the encoded input `Re` have results of first-order
+types (`foResTy`) at the type arguments of their interpretations: none for those without type parameters,
+which the encoder interprets (`Inox.BagInput.encInterps`), and those of the merges of maps
+(`Inox.BagInput.mergeInterps`). Then the interpretations of `Re`, where they are typed, meet
+`InputRead.CallsTyped` (`callsTyped_of_foResults`). Where results hold functions, nothing tells that these
+have results of their types at all arguments. -/
+def foResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
+  !Re.total || Re.unintTys.all fun (f, tparams, T) =>
+    (!tparams.isEmpty || foResTy Re.ctors Re.sorts T) &&
+    (Inox.BagInput.mergeInterps C.plain.sig Re).all fun
+      | .Interpretation g tps _ _ _ _ => g != f || tparams.length != tps.length ||
+        foResTy Re.ctors Re.sorts (tyAt (tparams.zip tps) T)
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
-uninterpreted functions (`Inox.BagInput.encodedInterps`). `Re` assumes the contracts of its functions
+uninterpreted functions (`Inox.BagInput.encodedInterps`): merges of maps, whose results hold no
+functions and are of their types at all arguments (`InputRead.CallsTyped`). `Re` assumes the contracts of its functions
 that encode those of `R0` (`Inox.BagInput.keepContract`), which hold where those of `R0` do. -/
 def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
@@ -426,7 +448,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
-        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && untold Re then
+        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) then
       (linkedWhy 0 encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
@@ -435,7 +457,8 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 /-- The arms of the input with bags whose variables or uninterpreted functions may be of any types that hold
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
-the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`). -/
+the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
+whose results are of first-order types under total functions (`foResultsCheck`). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
@@ -443,8 +466,8 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   | .ok Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && untold Re then
-        (@linkedWhy ⟨false, []⟩ 0 encoded checked r Re).map fun _ =>
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re then
+        (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r Re).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none
     | none => none
@@ -522,8 +545,9 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
   -- function values compare by their own classes, not by their results
-  let _ : ByResults := ⟨false, []⟩
-  withCalls R r (Link.choose certificate checked R r) fun r L => match L.withQuots R r with
+  let _ : ByResults := ⟨false, [], []⟩
+  (withFactEqvs certificate checked r).findSome? fun r =>
+  withCalls R r ((Link.choose certificate checked R r).withQueryInsts R) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
         let qs := quotClasses R r' L Q es
@@ -552,15 +576,14 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
 
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
-and of the input. -/
+and of the input. The arms of the input alone come first: they need no proof to be read. -/
 def inputSolutionWhy [_inst : ByResults] (certificate : Logos.Sexp) : Option String :=
-  match accept certificate with
-  | .ok checked =>
-    -- the arm of quotients first: the others can't apply where the query has some
-    quotientWhy certificate checked <|>
-      (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      inputWhy certificate
-  | .error _ => inputWhy certificate
+  inputWhy certificate <|> match accept certificate with
+    | .ok checked =>
+      -- the arm of quotients first: the others can't apply where the query has some
+      quotientWhy certificate checked <|>
+        (hintsOf certificate checked).findSome? fun (tups, h) => hintedWhy certificate checked tups h
+    | .error _ => none
 
 /-- The types of function values whose codes are all the integers (`fullTys`), of the input of the
 certificate. -/
@@ -569,13 +592,21 @@ def fullsOf (on : Bool) (certificate : Logos.Sexp) : List Ty :=
   | .ok R => fullTys on R
   | .error _ => []
 
+/-- Where functions are total, the types of functions of the input of the certificate whose function values
+needn't terminate (`InputRead.loosePats`): the classes that go by results need them. -/
+def loosesOf (on : Bool) (certificate : Logos.Sexp) : List Ty :=
+  if !on then [] else match readInput certificate with
+  | .ok R => R.loosePats
+  | .error _ => []
+
 /-- `inputSolutionWhy` with the classes that go by results or not, as `on` says, where all the integers
 are codes of the function values of the types of `fullsOf`, or of none: the link may be of an input
 with other datatypes than that of the certificate. -/
 def solutionWhyWith (on : Bool) (certificate : Logos.Sexp) : Option String :=
   let Ts := fullsOf on certificate
-  inputSolutionWhy (_inst := ⟨on, Ts⟩) certificate <|>
-    if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, []⟩) certificate
+  let Ls := loosesOf on certificate
+  inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate <|>
+    if Ts.isEmpty then none else inputSolutionWhy (_inst := ⟨on, [], Ls⟩) certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says
 so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). The types of

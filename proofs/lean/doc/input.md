@@ -683,8 +683,12 @@ interpretations of that function as the merge at the type arguments of the merge
 (`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
 and bodies). These interpretations are typed at the types of the uninterpreted function
 (`mergesTypedCheck`, `mergesTyped_of_check` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean))
-where the keys and values are of the types that merges take (see the limits above). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
-interpretations are typed (`InterpsTyped`). The encoded input assumes the contracts of its functions
+where the keys and values are of the types that merges take (see the limits above). Under total
+functions, their results hold no functions and are of the type of the result at all arguments as
+closures check them, as `InputRead.CallsTyped` asks (`callsTyped_merges` in
+[`BagInput/InterpCalls.lean`](../Inox/BagInput/InterpCalls.lean)); `varsWhy` asks the same of all
+the interpretations of the encoded input, where their results are of first-order types
+(`foResultsCheck`, `callsTyped_of_foResults`). The encoded input assumes the contracts of its functions
 that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean),
 [`BagInput/ContractsKeeps.lean`](../Inox/BagInput/ContractsKeeps.lean)):
 `keepContract` keeps a contract of a function without type parameters of the coverage, total and
@@ -1034,8 +1038,12 @@ literals, variables or selections of these, which are the same with any fuel
 (`plainTerm` in [`ParamFacts.lean`](../Inox/ParamFacts.lean)).
 
 A step that changes a function value inside of a term that doesn't type check
-(`tcE`) is left out: a term with a call of an uninterpreted function, or with a
-lambda whose body is a proposition.
+(`tcE`) is left out: a term with a call of an uninterpreted function with type
+arguments, or with a lambda whose body is a proposition. A call of an
+uninterpreted function without type parameters has the type that the input
+declares (`stepGt`), as in a model whose interpretations are of the types of
+their functions (`stepGt_sub` in
+[`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean)).
 
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
 
@@ -1085,6 +1093,26 @@ Replacing the bodies in the program itself would not do in general: whether a
 value is of a refinement type is what the quantifiers of its predicate say, and
 a step in the body of one may change whether they are decided.
 
+### Lets whose values may fail or not terminate
+
+The query has the values of the lets of a definition in place, or leaves them
+out where nothing reads them. In a program of partial functions, such a value may
+get stuck or not terminate, as that of a call does, and the definition then does
+too. Three rules keep the results:
+
+- a let whose value always has a result (`TotalK`) is put in place or left out;
+- a let whose value the body evaluates before anything else that may get stuck or
+  not terminate is put in place (`flatLets` in
+  [`Joined/FlatLets.lean`](../Inox/Joined/FlatLets.lean)): the results are the
+  same with the same fuel (`flatLets_eval`), also next to quotients. The function
+  that reads the multiplicities of an encoded bag has such lets;
+- otherwise the link is one with `Link.looseLets`, tried where the others don't
+  link: any let is put in place or left out, and so are the arguments of the calls
+  that the query has the bodies of. The query then may have a value where the input
+  has none, which keeps the solutions of the input. It lowers no quantifier, as a
+  quantifier skips the instances that get stuck: the instance of the query could
+  be false where that of the input is skipped.
+
 ## Function values
 
 In the bridge a function value is an integer, its code. This section says
@@ -1113,6 +1141,27 @@ gives results of one class (`apply_same`).
 The integers of the function values are a parameter of the bridge (`FunCodes`):
 any coding that gives the equivalent values one integer. By default the code of
 a function value (`funCode`) is the integer of its class.
+
+### Classes by results ([`Joined/PerClass.lean`](../Inox/Joined/PerClass.lean))
+
+An input with total functions (`--assume-checked`) that compares functions that take functions needs
+coarser classes: `certifyTotal` puts function values that have related results at related arguments in one
+class (`PerT`). At the types without refinements that the relation speaks of, the function values of the
+semantics are those related to themselves (`ResTold`).
+
+A function value of a type with refined parameters needn't terminate outside of the refinements, and its code
+is at the type without them. So whether functions are total is said for each type (`FnSpec.tot`):
+
+- `ByResults.looses` lists the types without refinements of the function values that needn't terminate, which
+  are those of the input (`InputRead.loosePats`). Two such values are the same where neither has a result, or
+  both have related ones.
+- A type of functions that is made of one of these is one too (`looseUp`): a function value that terminates at
+  the total functions of a type needn't at the others.
+- The semantics tells the values of the types that are made of none of these (`tightTy`, `perS_tight`).
+- At the types of `selfFn`, every function value of these is related to itself (`perS_selfFn`): evaluation
+  takes function values with the same results to such values (`sameResLeaf_ok`), and there these are the
+  related ones (`perS_sameRes`). Parameters and results may be functions and tuples of these; what a parameter
+  takes in its turn must be first-order, or a function that needn't terminate.
 
 ### The oracle of the semantics ([`Intended.lean`](../Inox/Intended.lean))
 
@@ -1873,6 +1922,32 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   arguments (`Lowers.unintT`, `LSig.unintsT`), whose interpretations are of
   their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
+- **Calls in lambdas.** The type check of the body of a lambda gives a call of an uninterpreted
+  function without type parameters the type that the input declares (`lamGtU`). In a model whose
+  interpretations are of the types of their functions, the bodies of the interpretations type check
+  too, with instances of the functions that they call, so the closure of the lambda is one of the
+  function values that the quantifiers of the semantics range over
+  ([`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean), `instsOf_ok`). Lambdas that call
+  uninterpreted functions with type arguments are left out, as a model needn't have an
+  interpretation at each type argument. Where the classes of function values go by results
+  (`ByResults`), the interpretation of an uninterpreted function is itself a function value of its type,
+  which is the same as itself as a function (`keptFns_ok`), so its calls keep the classes and have values.
+  The same holds of the predicates in the contracts of function types (`tyGtU`,
+  [`ContractMono.lean`](../Inox/Joined/ContractMono.lean)).
+- **Calls in lambdas under total functions.** Inox types a closure where its applications have values and
+  come to no `PropAssume`. The interpretations are of the types of their functions, so their applications
+  have values at arguments of the types of the parameters (`sideUnints`, `unintVals`), and come to no
+  `PropAssume` either (`unint_safe`, [`SafeUnints.lean`](../Inox/Joined/SafeUnints.lean)). A lambda that
+  calls them is then typed as one that calls functions of the input is.
+  Where the classes go by results, a function of the input, recursive or not, has a value by its contract at
+  arguments that are the same as themselves as functions, function values included, where its parameters are of
+  types that the semantics gives exactly to such values (`keepsCalls_ok`,
+  [`KeptCalls.lean`](../Inox/Joined/KeptCalls.lean)). Functions with refined parameters aren't covered so:
+  their contracts say nothing of the arguments outside of the refinements.
+- **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
+  maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
+  symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
+  without type parameters.
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
   parameters are of primitive types (`basicTy`), may also be lowered under the
@@ -2082,9 +2157,9 @@ any parameters and result. So the intended models know what `f` is of the applic
 An application of the code of a lambda has a value where the body does, whether the lambda is one of the
 input or a function creates it and returns it. The checker finds the applications of these that have
 values (`lamValues`, [`Rules/LamValues.lean`](../Inox/Rules/LamValues.lean)). For the function `h` that
-applies codes, it needs only that direction (`LamCode.Answers`), which holds of the lambdas in the
-bodies of functions too (`failsIn_answers`,
-[`Certify/CodeValues.lean`](../Inox/Certify/CodeValues.lean)).
+applies codes, it needs only that direction (`LamCode.ValuesOn`), which holds of the lambdas in the
+bodies of functions too (`valuesOn_of_failsIn`,
+[`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
 
 Where Inox compares two functions that differ, it also asks whether they agree at the witness, with a
 Boolean constant that no other clause mentions: `d` in `d = (h x w = h y w)`. The reader makes it a
@@ -2135,7 +2210,9 @@ operation may be an argument of another application, as `(g 1)` is in `(f (g 1))
 
 Predicates of strings, bit-vectors, reals and rounding modes, and those that call uninterpreted
 functions, themselves or through definitions, have a Boolean value where their expressions have values of
-their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A term is
+their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A
+predicate may also apply the function values of the variables, and those that calls and applications
+return, as in `f(x)(y)`, since Inox types them (`typeH`), and pass them and lambdas to functions. A term is
 then of a refinement by such a predicate unless the negation of the predicate is true of the term
 (`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
 that say so (`typsX`, `typsX_hold`,
@@ -2173,7 +2250,10 @@ function types, and so are bags. Where functions are total, a closure has a type
 terminate. Those of a lambda of integers and Booleans do where the checker finds a value for its body at
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,
-[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The function values that other function values return have their type there where the ones
+[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
+values of calls and of captured function values, apply them, and pass them and lambdas to functions
+(`typedHead`, `lamHead`,
+[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.

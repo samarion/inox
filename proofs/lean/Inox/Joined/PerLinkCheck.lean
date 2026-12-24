@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Applications
 public import Inox.Joined.InfTypes
+public import Inox.Joined.PerSelf
 public import Inox.Joined.PerKnown
 import all Inox.Semantics
 import all Cpc.Logos
@@ -33,26 +34,30 @@ open Inox.Semantics Inox.Bridge
 theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   told T hT E v := by
+    have ht := toldTy_tight hT
     rcases toldTy_cases hT with hT | ⟨-, hT⟩
     · exact (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT), And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
-        ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩
+        ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => (perS_tight ht).2 h⟩, fun h => (perS_tight ht).1 (h.2 on)⟩
+  loose _ _ hT hp hE hv := perS_selfFn hO hTW hT hp hE hv
 
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
 and that the relation of the classes speaks of, as the types of the variables that lambdas capture,
-functions are total, also outside of the refinements of their parameters (`InputRead.loose`), and
+functions are total, also outside of the refinements of their parameters, or the types are ones where they
+aren't and evaluation alone makes each function value the same as itself (`selfFn`), and
 no quantifier is over the type of an instance of an uninterpreted one, which may have no
 interpretation. -/
-def perLinkCheck (R : InputRead) (L : Link) : Bool :=
-  R.total && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
-  (R.vars.all fun p => (L.fk R p.2).isNone || toldTy true true R.ctors R.sorts (erase p.2) &&
-    (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2))) &&
+def perLinkCheck [ByResults] (R : InputRead) (L : Link) : Bool :=
+  R.total && ebeqs ByResults.looses R.loosePats && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
+  (R.vars.all fun p => (L.fk R p.2).isNone || toldTy R.loosePats true true R.ctors R.sorts (erase p.2) &&
+    (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2)) ||
+      selfFn R.loosePats R.ctors R.sorts (erase p.2) && perTy (defsProg R.funs R.ctors R.sorts) (erase p.2)) &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>
-    toldTy true true R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T) &&
-      !R.loose T) &&
+    (toldTy R.loosePats true true R.ctors R.sorts (erase T) || selfFn R.loosePats R.ctors R.sorts (erase T)) &&
+      perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
   (L.lt.all fun p => perTy (defsProg R.funs R.ctors R.sorts) (erase p.2))
 
-theorem perLinkCheck_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+theorem perLinkCheck_interps [ByResults] (R : InputRead) (is : List Interpretation) (L : Link) :
     perLinkCheck { R with interps := is } L = perLinkCheck R L := rfl
 
 /-- Whether the checker knows of the type `T` of functions that its values are of infinitely many
@@ -68,7 +73,7 @@ def fullTy [ByResults] (R : InputRead) (T : Ty) : Bool :=
 /-- The types of function values over which the input quantifies, all of whose integers are codes:
 `on` says whether the classes go by results. -/
 def fullTys (on : Bool) (R : InputRead) : List Ty :=
-  let _ : ByResults := ⟨on, []⟩
+  let _ : ByResults := ⟨on, [], []⟩
   (quantFnTys R).filter (fullTy R)
 
 /-- The types all of whose integers are codes are ones of infinitely many classes (`fullTy`), over which
@@ -96,28 +101,27 @@ theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
   have hf : fullsOk R L = true := (Bool.and_eq_true_iff.mp hL).2
   simp only [fullsOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hf
   have app : ByResults.on → ∀ g T, L.appTy R g = some T →
-      toldTy true true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true := by
+      (toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∨
+        selfFn R.loosePats R.ctors R.sorts (erase T) = true) ∧ perTy R.program (erase T) = true := by
     intro on g T hT
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
     have := h.1.2 g (appTy_resGs hT)
-    simp only [hT, Option.all_some, Bool.and_eq_true] at this
-    exact ⟨this.1.1, (perTy_defs _).trans this.1.2⟩
-  refine ⟨hR, app, fun on g T hT => by
+    simp only [hT, Option.all_some, Bool.and_eq_true, Bool.or_eq_true] at this
+    exact ⟨this.1, (perTy_defs _).trans this.2⟩
+  refine ⟨hR, app, fun on => by
     have h := h on
-    simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
-    have := h.1.2 g (appTy_resGs hT)
-    simp only [hT, Option.all_some, Bool.and_eq_true] at this
-    simpa using this.2, fun on c x T hT => ?_, fun on x T hx hk => by
+    simp only [perLinkCheck, Bool.and_eq_true] at h
+    exact ebeqs_sound h.1.1.1.1.1.2, fun on c x T hT => ?_, fun on x T hx hk => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
     have h := h.1.1.2 _ (Inox.Lowered.mem_of_lookup hx)
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
     simp only [hk, Option.isNone_some, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at h
-    exact ⟨h.1, h.2.imp_left (Inox.Lowered.tyEq_eq _ _ _)⟩, fun on => by
+    exact h.imp (fun h => ⟨h.1, h.2.imp_left (Inox.Lowered.tyEq_eq _ _ _)⟩) fun h => ⟨h.1, (perTy_defs _).trans h.2⟩, fun on => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1, fun hq => by
+    exact h.1.1.1.1.1.1, fun hq => by
     refine Classical.byContradiction fun on => ?_
     simp [perLinkOk, on, hq] at hL, fun on f θ hf => by
     have h := h on

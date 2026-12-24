@@ -205,9 +205,10 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   let subR := (substituted r).filter fun q => r0 q.2
   let reached := fun t => r0 (__eo_to_smt t) || subR.any (fun q => decide (q.1 = t))
   let ep := pathsOf r
+  let cs := condSrcOf r
   let sc := startCands r
   let tg := semTargets r
-  let enables := fun t => cyclicFactP r ep sc tg t
+  let enables := fun t => cyclicFactP r cs ep sc tg t
   let qs := queryEv r
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||

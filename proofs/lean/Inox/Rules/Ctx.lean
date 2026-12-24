@@ -168,7 +168,8 @@ theorem no_agreeing_model_of_rules {G : Graph} [G.Reads] {O : Oracle} {P : Progr
     (fun t ht => .inr fun assums hsub => R.sound C t ht assums hsub)
     [] r.facts (by simp) (by simpa using hfacts)
   exact no_agreeing_model_of_intended C.sound C.hO C.hTW C.hty C.hS C.hP C.hEnv hAccept hassums
-    C.hcheck C.htrust C.hapart C.hin C.hbase C.hE C.halls R.keeps
+    C.hcheck C.htrust C.hapart C.hin C.hbase C.hE C.halls
+    ⟨C.hDr, C.hSr, C.hΓr, C.hqs, C.hEB⟩ R.keeps
     (factsHold_of_except_sub (covered := fun _ => false) (ctx := extend r.base r.fresh)
       (fun _ ht => by cases ht) (fun _ h => h) (by simpa using this))
 

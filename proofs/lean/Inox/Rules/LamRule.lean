@@ -271,8 +271,10 @@ def lamUnreachB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S :
       (candAssumsW D S (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) (bodyOf q.eq)).any fun ψ =>
         decide (red K ψ = .Boolean false) && lamAssumesAtB p J D S prem ψ q
     | [] => false) ||
-  (assumeBodyFactsUnder D S p Js K).any fun ψ =>
-    decide (red K ψ = .Boolean false) && p.assumed D S J (.imp prem ψ)
+  Js.any fun j => p.eqs.any fun e => decide (smtHead (lhsOf e) = smtHead j.2) &&
+    (candAssumsW D S (sigOf e).params (substSmt (Inox.bindParams e.params (smtArgs j.2)))
+        (bodyOf e)).any fun ψ =>
+      decide (red K ψ = .Boolean false) && p.assumed D S J (.imp prem ψ)
 
 /-- The failures of the applications of the lambdas `qs`. -/
 def lamFailB (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
@@ -900,7 +902,7 @@ def lamUnreachRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm))
       simp [__smtx_model_eval] at this
     simp only [lamUnreachB, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
       decide_eq_true_eq] at hat
-    rcases hat with ⟨j, -, hat⟩ | ⟨ψ, -, hr, ha⟩
+    rcases hat with ⟨j, -, hat⟩ | ⟨j, -, e, -, -, ψ, -, hr, ha⟩
     · split at hat
       · simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hat
         obtain ⟨q, hq, -, ψ, -, hr, ha⟩ := hat

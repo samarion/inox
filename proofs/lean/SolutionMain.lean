@@ -169,7 +169,9 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
         Inox.Joined.fnTCheck R r L),
       ("the relation of results doesn't speak of the types of its function values", fun _ =>
         Inox.Joined.perLinkOk R L)] with
-    | some why => some { stage := 3, why, at? := some (certificate, checked, R, r) }
+    | some why =>
+      -- of the readings that aren't linked, the report is on the one that types the most variables of the query
+      some { stage := 3, left := varsLeft R r L, why, at? := some (certificate, checked, R, r) }
     | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
 
 /-- What fails of the arm of the input `R` where variables name some of its lambdas (`namedWhy`). -/
@@ -250,14 +252,14 @@ def main (args : List String) : IO UInt32 := do
         -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
-        let acc := acceptTable certificate
-        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        let acc := Thunk.mk fun _ => acceptTable certificate
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate, loosesOf byResults certificate⟩
         match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
         | none =>
-          let d := diagnose certificate acc remaining
+          let d := diagnose certificate acc.get remaining
           IO.println s!"not shown {file} {n}: {d.why}"
           if links then
             if let some (c, checked, R, r) := d.at? then
