@@ -424,7 +424,7 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
     intro hk
     simp only [repKind, Bool.and_eq_true] at hk
     exact .map (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2) (ihd hk.1.2)
-      (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1))
+      (Quotient.keyCnt_of_keysOk (keysOk_kindTy hk.2.2 (infKey_storedAt hA hk.2.1)))
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk
@@ -524,7 +524,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     {codes : Int → Option (Value → Prop)} {C : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop}
     {N : LK → Value → Prop} (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
-    (hQt : QuotKinds Ps S.kinds Et D σ) (hKt : KindTys Ps S.kinds Et D σ)
+    (hcnt : Inox.Quotient.CountsAs Ps P) (hQt : QuotKinds Ps S.kinds Et D σ) (hKt : KindTys Ps S.kinds Et D σ)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : KindTys Ps S.kinds E D σ)
     (hE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
@@ -555,7 +555,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     Source (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT :=
-  source_of_assumption hO hC hE (fun hc hk hs => hP hc hk (.inl hs)) hQ
+  source_of_assumption hO hC hcnt hE (fun hc hk hs => hP hc hk (.inl hs)) hQ
     (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) (fun _ => trivial) hS hcmp hBb hKb hcmpb hrb
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon)

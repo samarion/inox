@@ -65,7 +65,7 @@ variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shap
   {Rep : Id → List Ty → Value → Prop} {K : Id → Option Id} {ch : Value → Value}
   {RS : Id → List Ty → Option Shape} {J : Value → Value → Prop}
   (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
-  (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hL : Laws O Ps Rep)
+  (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P) (hL : Laws O Ps Rep)
   (hch : Choice O Ps F Rep ch)
   (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasS O Ps F Rep T x)
   (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
@@ -74,13 +74,13 @@ variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shap
   (hJ2 : ∀ c f tps x y x' y' n, sort_equality Ps c = some f → RS f tps = none → Rep f tps x →
     Rep f tps y → J x x' → J y y' →
     call O Ps false n f tps [] [x, y] = .Ok (.BoolV false) → Veq O P x' y' false)
-include hO hne hK hL hch hRS hcongr hJ1 hJ2
+include hO hne hK hcnt hL hch hRS hcongr hJ1 hJ2
 
 /-- The values that have one lowered construction are in one class. -/
 theorem built_eq {s : Id} {tps : List Ty} {a b t : Value} (ha : HasS O Ps F Rep (.adt s tps) a)
     (hb : HasS O Ps F Rep (.adt s tps) b) (la : BuiltQ Ps K ch RS J a t)
     (lb : BuiltQ Ps K ch RS J b t) : Veq O Ps a b true := by
-  have hQ := keepsEq_lowQ' hO hne hK hL hch hRS hcongr hJ1 hJ2
+  have hQ := keepsEq_lowQ' hO hne hK hcnt hL hch hRS hcongr hJ1 hJ2
   obtain ⟨c, f, ts, x, c', ts', x', rfl, q1, k1, rfl, l1⟩ := la
   obtain ⟨d, g, us, y, d', us', y', rfl, q2, k2, e, l2⟩ := lb
   cases e
@@ -99,9 +99,9 @@ theorem built_eq {s : Id} {tps : List Ty} {a b t : Value} (ha : HasS O Ps F Rep 
   · rw [h1] at h2; cases h2
     have sx := hRS _ _ _ _ h1 r1
     have sy := hRS _ _ _ _ h1 r2
-    obtain ⟨r, a1, a2⟩ := lows_veq hO.toSoundRest hne hK hQ sx sx l1 l1
+    obtain ⟨r, a1, a2⟩ := lows_veq hO.toSoundRest hne hK hcnt hQ sx sx l1 l1
     cases veq_unique a1 (veq_refl hO hL sx)
-    obtain ⟨r, b1, b2⟩ := lows_veq hO.toSoundRest hne hK hQ sx sy l1 l2
+    obtain ⟨r, b1, b2⟩ := lows_veq hO.toSoundRest hne hK hcnt hQ sx sy l1 l2
     cases veq_unique a2 b2
     exact hcongr _ _ _ _ _ q1 r1 r2 b1
   · rw [h1] at h2; cases h2
@@ -119,8 +119,8 @@ theorem absC_built {s : Id} {tps : List Ty} {a t w : Value}
   obtain ⟨b, hb, lb, lv⟩ := Classical.epsilon_spec (p := fun w =>
     ∃ a, HasS O Ps F Rep (.adt s tps) a ∧ BuiltQ Ps K ch RS J a t ∧ LowQ Ps K ch RS J a w)
     ⟨w, a, ha, la, lw⟩
-  obtain ⟨r, h1, h2⟩ := keepsEq_lowQ' hO hne hK hL hch hRS hcongr hJ1 hJ2 _ _ _ _ _ _ hb ha lv lw
-  cases veq_unique h1 (built_eq hO hne hK hL hch hRS hcongr hJ1 hJ2 hb ha lb la)
+  obtain ⟨r, h1, h2⟩ := keepsEq_lowQ' hO hne hK hcnt hL hch hRS hcongr hJ1 hJ2 _ _ _ _ _ _ hb ha lv lw
+  cases veq_unique h1 (built_eq hO hne hK hcnt hL hch hRS hcongr hJ1 hJ2 hb ha lb la)
   exact h2
 
 /-- The lowering of a class is its own class, which is how the solver reads a free value. -/
@@ -128,7 +128,7 @@ theorem absC_low {s : Id} {tps : List Ty} {a w : Value} (ha : HasS O Ps F Rep (.
     (lw : LowQ Ps K ch RS J a w) : Veq O P (absC O Ps F Rep K ch RS J s tps w) w true := by
   obtain ⟨hm, he⟩ := hch.mem _ _ _ ha
   have e : ch (ch a) = ch a := (hch.eq _ _ _ _ ha hm he).symm
-  refine absC_built hO hne hK hL hch hRS hcongr hJ1 hJ2 hm (lowQ_built.1 lw) ?_
+  refine absC_built hO hne hK hcnt hL hch hRS hcongr hJ1 hJ2 hm (lowQ_built.1 lw) ?_
   rw [lowQ_built, e]; exact lowQ_built.1 lw
 
 end

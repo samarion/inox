@@ -4,6 +4,7 @@ module
 public import Inox.CountBridge
 public import Inox.ExprEq
 public import Inox.KeysInf
+public import Inox.KeyCount
 import all Inox.Semantics
 
 @[expose] public section
@@ -505,5 +506,30 @@ theorem sameCounts_keysInf {Ps P : Program} (h : sameCountsP Ps P = true) (t : T
   cases Ps; cases P
   simp only [keysInf]
   rw [sameCounts_count h]
+
+mutual
+/-- A type of `KeyCount.finKey` has no sorts. -/
+theorem inS_of_finKey (S : Id → Bool) : ∀ (t : Ty), KeyCount.finKey t = true → inS S t = true
+  | .TupleType ts, h => by
+    simp only [KeyCount.finKey, inS] at h ⊢; exact inSs_of_finKeys S ts h
+  | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RoundingModeType, _ | .BVType _ _, _ => by
+    simp only [inS]
+  | .IntegerType, h | .RealType, h | .StringType, h | .FPType _ _, h | .TypeParameter _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [KeyCount.finKey] at h
+theorem inSs_of_finKeys (S : Id → Bool) : ∀ (ts : List Ty), KeyCount.finKeys ts = true →
+    inSs S ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [KeyCount.finKeys, Bool.and_eq_true] at h
+    simp only [inSs, inS_of_finKey S t h.1, inSs_of_finKeys S ts h.2, Bool.and_self]
+end
+
+/-- A key type of `infKey` has no sorts. -/
+theorem inS_of_infKey (S : Id → Bool) {t : Ty} (h : infKey t = true) : inS S (erase t) = true := by
+  unfold infKey at h
+  revert h
+  cases erase t <;> simp [inS]
 
 end Inox.CountsSame

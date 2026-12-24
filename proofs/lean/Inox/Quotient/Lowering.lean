@@ -194,7 +194,7 @@ inductive Lows (Ps : Program) (K : Id → Option Id) (Q : Value → Value → Pr
       Lows Ps K Q (.BagV b (bagL ps)) (.BagV b' (bagR ps))
   | map {a b a' b' : Ty} {ps : List ((Value × Value) × (Value × Value))} {d d' : Value} :
       (∀ p ∈ ps, Lows Ps K Q p.1.1 p.1.2) → (∀ p ∈ ps, Lows Ps K Q p.2.1 p.2.2) →
-      Lows Ps K Q d d' → (∀ S, KeysOk S a → KeysOk S a') →
+      Lows Ps K Q d d' → erase a = erase a' →
       Lows Ps K Q (.MapV a b (mapL ps) d) (.MapV a' b' (mapR ps) d')
   | adt {c c' : Id} {tps tps' : List Ty} {ps : List (Value × Value)} : sort_equality Ps c = none →
       K c = some c' → (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
@@ -282,13 +282,13 @@ theorem zip_shape {R : Shape → Value → Prop} {ps qs : List (Value × Value)}
 quotients that they hold does. The induction is on the size of the lowered values, as the member of
 a class that a value of a quotient is lowered as may be larger than the value. -/
 theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P) :
     ∀ (N : Nat) (_ : KeepsEqBelow O Ps P F Rep Q N) (T : Shape) (a a' b b' : Value), sizeOf a' < N → sizeOf b' < N →
       HasS O Ps F Rep T a → HasS O Ps F Rep T b → Lows Ps K Q a a' → Lows Ps K Q b b' →
       Agree O Ps P a a' b b'
   | 0, _, _, _, _, _, _, h, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, hQ, T, a, a', b, b', sa, sb, ha, hb, la, lb => by
-    have ih := lows_veq_below hO hne hK N (hQ.le (Nat.le_succ N))
+    have ih := lows_veq_below hO hne hK hcnt N (hQ.le (Nat.le_succ N))
     cases ha with
     | base hk =>
       cases hb with | base hk' =>
@@ -456,7 +456,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
         · exact ⟨_, .inr (.inl rfl), rfl⟩
         · rw [← List.map_append] at hk; obtain ⟨p, hp, e⟩ := List.mem_map.1 hk; cases e
           exact ⟨_, .inr (.inr ⟨p, hp, rfl⟩), rfl⟩
-      refine ⟨_, veq_map hO (eqB O Ps) (countIs_of_keysOk (P := Ps) i1) ?_ ?_, ?_⟩
+      refine ⟨_, veq_map hO (eqB O Ps) i1.2 ?_ ?_, ?_⟩
       · intro x _ hx y _ hy
         rw [← List.map_append] at hx hy
         obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
@@ -485,7 +485,7 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
             sameEntriesB_map hv fun k h => hk k (List.mem_append_right _ h),
             hv (d, d') (f, f') (.inl rfl) (.inl rfl), hc]
         rw [e]
-        refine veq_map hO (eqB O P) (countIs_of_keysOk (P := P) (j1 A i1)) ?_ ?_
+        refine veq_map hO (eqB O P) ((countIs_congr j1).1 (hcnt _ _ i1.1 i1.2)) ?_ ?_
         · intro x _ hx y _ hy
           rw [← List.map_append] at hx hy
           obtain ⟨p, hp, e⟩ := List.mem_map.1 hx; cases e
@@ -537,20 +537,22 @@ theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none
 /-- The lowering of the values of a shape keeps their comparison, where that of the values of
 quotients does. -/
 theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hQ : KeepsEq O Ps P F Rep Q)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P)
+    (hQ : KeepsEq O Ps P F Rep Q)
     {T : Shape} {a a' b b' : Value} (ha : HasS O Ps F Rep T a) (hb : HasS O Ps F Rep T b)
     (la : Lows Ps K Q a a') (lb : Lows Ps K Q b b') : Agree O Ps P a a' b b' :=
-  lows_veq_below hO hne hK (sizeOf a' + sizeOf b' + 1) (hQ.below _) T a a' b b' (by omega) (by omega)
+  lows_veq_below hO hne hK hcnt (sizeOf a' + sizeOf b' + 1) (hQ.below _) T a a' b b' (by omega) (by omega)
     ha hb la lb
 
 /-- What a comparison of the source gives at some fuel, that of the lowered values gives with
 enough fuel. -/
 theorem lows_value_eq (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hQ : KeepsEq O Ps P F Rep Q)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P)
+    (hQ : KeepsEq O Ps P F Rep Q)
     {T : Shape} {a a' b b' : Value} (ha : HasS O Ps F Rep T a) (hb : HasS O Ps F Rep T b)
     (la : Lows Ps K Q a a') (lb : Lows Ps K Q b b') {n : Int} {r : Bool}
     (h : O.value_eq Ps n a b = .Ok r) : ∀ m, O.value_eq P m a' b' = .Ok r := by
-  obtain ⟨r', h1, h2⟩ := lows_veq hO.toSoundRest hne hK hQ ha hb la lb
+  obtain ⟨r', h1, h2⟩ := lows_veq hO.toSoundRest hne hK hcnt hQ ha hb la lb
   cases veq_unique ((veq_iff hO).2 ⟨n, h⟩) h1
   obtain ⟨k, hk⟩ := h2.at
   intro m
