@@ -109,10 +109,12 @@ theorem diffGuard_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Res
   · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW h
     exact ⟨ys, hys⟩
 
-/-- The definition `d` is of `diffTyCheck`, of function values that the input says differ, or of those of a type of `extTy` whose parameters are of types that have values. -/
+/-- The definition `d` is of `diffTyCheck`, of function values that the input says differ, or
+of those of a type of `extTy`, or of one expression, whose parameters are of types that have values. -/
 def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   diffGuardCheck R d && diffTyCheck R d && (diffNeq R d ||
-    extTy R.program (.FunctionType d.Ts d.U) && d.Ts.all (hasValue R.ctors R.sorts))
+    (extTy R.program (.FunctionType d.Ts d.U) || exprBeq d.f d.g) &&
+      d.Ts.all (hasValue R.ctors R.sorts))
 
 /-- What `diffTyCheck` gives of a definition in every solution of `R` where its condition holds: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
@@ -526,10 +528,11 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Resp
       refine ⟨k, b, hk, hb, fun hb1 => ?_⟩
       subst hb1
       obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs ⟨k, hk⟩
-      refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun ⟨hto, hi⟩ => ?_, h6⟩
-      refine ⟨hto, ?_⟩
-      obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW (List.all_eq_true.mpr hi)
-      exact ⟨ys, vals_of_inTy hO hTW (fun on => (hR on).told) hTs hys⟩
+      refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun ⟨hto, hi⟩ => ⟨hto.imp_right fun h => ?_, ?_⟩, h6⟩
+      · rw [← exprBeq_eq _ _ h, h1] at h2
+        cases h2; rfl
+      · obtain ⟨ys, hys, -⟩ := hasValues_typed hO hTW (List.all_eq_true.mpr hi)
+        exact ⟨ys, hys⟩
 
 theorem addVars_ids {R : InputRead} {ws : List Id} {Ts : List Ty} (h : ws.length = Ts.length) :
     (R.addVars ws Ts).vars.map Prod.fst = R.vars.map Prod.fst ++ ws := by

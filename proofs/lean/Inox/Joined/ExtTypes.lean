@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.ByResults
+public import Inox.Joined.FcTy
 public import Inox.Joined.KnownSorts
 import all Inox.Semantics
 import all Cpc.Logos
@@ -23,10 +24,9 @@ semantics gives the types of their parameters. The link lowers it to the equalit
 their classes, which only compare results at arguments that are values of type-checked closures. At
 the types of `extTy` these are the same arguments, and the results are extensionally equal exactly
 when they are of one class (`Inox/Joined/ExtFo.lean`): first-order types, tuples, and types of
-functions, curried ones included, whose parameters are of the types of `shTy`: the primitive types,
-type parameters, tuples, sets of elements and maps of keys that the semantics compares as values,
-and datatypes without invariants, custom equalities nor refined fields, whose fields are of such
-types. Where functions are partial, or the classes go by results, the parameters may also be functions
+functions, curried ones included, whose parameters are of the types of `shTy` and `fcTy`: the
+primitive types, type parameters, tuples, sets and maps of such types, and datatypes without
+invariants, custom equalities nor refined fields, whose fields are of such types. Where functions are partial, or the classes go by results, the parameters may also be functions
 between such types, of any order, tuples of these, and datatypes and maps that hold such functions
 (`knR`).
 -/
@@ -50,22 +50,32 @@ theorem partFns_program (R : InputRead) : partFns R.program = !R.total := by
 
 /-- Types that the semantics gives exactly the values of type-checked closures, given whether
 functions are partial (`part`), whether the classes go by results (`on`), the constructors `cs` and
-the sorts `ss`: of `shTy`, and, where functions are partial or the classes go by results, of
-`knR`. -/
+the sorts `ss`: of `shTy` or `fcTy`, and, where functions are partial or the classes go by results,
+of `knR`. -/
 def toldTy (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  shTy ss (shSorts cs ss) true (fun _ => true) T ||
+  shTy ss (shSorts cs ss) true (fun _ => true) T || fcTy ss (fcSorts cs ss) (fun _ => true) T ||
     (part || on) && knR cs ss T
 
 theorem toldTy_cases {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : toldTy part on cs ss T = true) : shTy ss (shSorts cs ss) true (fun _ => true) T = true ∨
+      fcTy ss (fcSorts cs ss) (fun _ => true) T = true ∨
       (part = true ∨ on = true) ∧ knR cs ss T = true := by
-  simpa only [toldTy, Bool.or_eq_true, Bool.and_eq_true] using h
+  simpa only [toldTy, Bool.or_eq_true, Bool.and_eq_true, or_assoc] using h
+
+/-- The types of `toldTy` are first-order, or of `knR`. -/
+theorem toldTy_fo {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : toldTy part on cs ss T = true) : foTy ss (foSorts cs ss) T = true ∨ knR cs ss T = true := by
+  rcases toldTy_cases h with h | h | h
+  · exact .inl (sh_fo h)
+  · exact .inl (fc_fo h)
+  · exact .inr h.2
 
 /-- The types of `toldTy` have no refinements. -/
 theorem toldTy_erase {part on : Bool} {P : Program} {T : Ty}
     (h : toldTy part on (pCs P) (pSs P) T = true) : erase T = T := by
-  rcases toldTy_cases h with h | ⟨-, h⟩
+  rcases toldTy_cases h with h | h | ⟨-, h⟩
   · exact sh_erase h
+  · exact fc_erase h
   · exact knR_erase T h
 
 mutual

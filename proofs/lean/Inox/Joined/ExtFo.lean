@@ -37,8 +37,9 @@ include hO hTW
 environment. -/
 theorem has_type_told {T : Ty} (hT : Told P T) (E : List Binding) (v : Value) :
     O.has_type P (.Env [] E) v T = true ↔ TCV O P T v := by
-  rcases toldTy_cases hT with h | ⟨hP, h⟩
+  rcases toldTy_cases hT with h | h | ⟨hP, h⟩
   · exact has_type_sh_tcv hO hTW h E v
+  · exact has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) h
   · exact has_type_knR hO hTW (partFns_iff.1 (hP.resolve_right (by simp))) T h E v
 
 theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List Binding)
@@ -51,11 +52,6 @@ theorem argsTold_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) : ArgsTold (.
 
 omit hO hTW in
 theorem told_erase {T : Ty} (h : Told P T) : erase T = T := toldTy_erase h
-
-omit hO hTW in
-/-- Where functions are total, the types of `toldTy` are those of `shTy`. -/
-theorem told_sh {T : Ty} (h : Told P T) (hP : partFns P = false) : Sh P T := by
-  simpa [Told, toldTy, hP] using h
 
 omit [KeepsAdmitted O P] in
 /-- The types of `extTyOf` are those of `ext_iff_csame`, if the semantics gives those of `toldTy`
@@ -91,7 +87,7 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
     (E : List Binding) (v : Value) : O.has_type P (.Env [] E) v T = true ↔ CVal O P T v := by
   by_cases on : ByResults.on
   · refine hR on T ?_ E v
-    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h]
+    rcases toldTy_cases hT with h | h | ⟨-, h⟩ <;> simp [toldTy, h]
   · refine (has_type_told hO hTW (by simpa only [Told, ToldR, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 
