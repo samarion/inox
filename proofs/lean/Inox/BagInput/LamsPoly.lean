@@ -158,20 +158,20 @@ theorem entryAt_filter {β : Type} (P : Id → List Nat → Bool) (f : Id) (is :
     · have he' := he
       simp only [Bool.and_eq_true, beq_iff_eq] at he'
       by_cases hp : P e.1 e.2.1 = true
-      · rw [List.filter_cons_of_pos hp] at h
+      · rw [List.filter_cons_of_pos (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h
         simp only [entryAt, List.find?_cons_of_pos (p := fun e : Id × List Nat × β => e.1 == f && e.2.1 == is) he] at h ⊢
         exact ⟨h, he'.1 ▸ he'.2 ▸ hp⟩
-      · rw [List.filter_cons_of_neg hp] at h
+      · rw [List.filter_cons_of_neg (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h
         have := (ih h).2
         exact absurd (he'.1 ▸ he'.2 ▸ this) hp
     · have : entryAt (e :: l) f is = entryAt l f is := by
         simp only [entryAt, List.find?_cons_of_neg (p := fun e : Id × List Nat × β => e.1 == f && e.2.1 == is) he]
       rw [this]
       by_cases hp : P e.1 e.2.1 = true
-      · rw [List.filter_cons_of_pos hp] at h
+      · rw [List.filter_cons_of_pos (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h
         simp only [entryAt, List.find?_cons_of_neg (p := fun e : Id × List Nat × β => e.1 == f && e.2.1 == is) he] at h
         exact ih h
-      · rw [List.filter_cons_of_neg hp] at h; exact ih h
+      · rw [List.filter_cons_of_neg (p := fun e : Id × List Nat × β => P e.1 e.2.1) hp] at h; exact ih h
 
 /-- The entries that `polySig` keeps are of the coverage, at kinds that don't mention `xs`. -/
 theorem fixedAt_entry {xs : List Id} {l : List (Id × List Nat × List Kind × Kind)} {f : Id} {is : List Nat}
@@ -394,7 +394,7 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.fu
   cases mem_lambda_single_eq hm
   simp only [lamPolyCheck, Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hlc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, hlc⟩, htc⟩, hfx⟩, hps⟩, hcx⟩, hbp⟩, hbc⟩, hU⟩, hq⟩, hcm⟩, hdp⟩ := hlc
-  simp only [Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, Bool.not_eq_true'] at hcm
+  simp only [Bool.or_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hcm
   have hbp := bagsInP_sound hel xs ps hbp
   have hbc := bagsInP_sound hel xs ctx hbc
   -- the type of the body at `[]`
