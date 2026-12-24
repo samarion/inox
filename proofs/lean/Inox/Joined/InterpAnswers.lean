@@ -134,6 +134,11 @@ inductive TyC : Env → Ty → Prop where
   | bag {env : Env} {u : Ty} (hu : TyC env u)
       (hT : tcbTy (pCs P) (pSs P) (erase (Intended.resolveT (env_types env) (.BagType u))) = true) :
       TyC env (.BagType u)
+  | pi {env : Env} {ps : List Param} {t : Ty} (h : PiC env ps t)
+      (hc : CongTy P (erase_params (Intended.resolveP (env_types env) ps))
+        (erase (Intended.resolveT (env_types env) t)))
+      (hcs : TyCs (.Env [] []) (erase_params (Intended.resolveP (env_types env) ps))) :
+      TyC env (.PiType ps t)
   | adt {env : Env} {s : Id} {args : List Ty}
       (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P))
         (erase (Intended.resolveT (env_types env) (.ADTType s args))) = true)
@@ -160,6 +165,18 @@ inductive FnC : Env → List Ty → Ty → Prop where
       (hts0 : TyCs (.Env [] (env_vars env)) (erase_all (Intended.resolveA (env_types env) ts)))
       (ht0 : TyC (.Env [] (env_vars env)) (erase (Intended.resolveT (env_types env) t))) :
       FnC env ts t
+/-- What the class asks of the dependent function types from the parameters `ps` to `t` in `env`:
+parameters of types of `tcbTy`, typings of the parameters in the class, of the results in the
+environments that bind the arguments, and at the erased types. -/
+inductive PiC : Env → List Param → Ty → Prop where
+  | mk {env : Env} {ps : List Param} {t : Ty} (hps : ParamsC env ps)
+      (ht : ∀ vs bs, TCVLA A P (erase_params (Intended.resolveP (env_types env) ps)) vs →
+        bind_all (param_ids ps) vs = .Ok bs →
+        TyC (.Env (env_types env) (append_env bs (env_vars env))) t)
+      (hE : tcbTys (pCs P) (pSs P) (erase_params (Intended.resolveP (env_types env) ps)) = true)
+      (hts0 : TyCs (.Env [] (env_vars env)) (erase_params (Intended.resolveP (env_types env) ps)))
+      (ht0 : TyC (.Env [] (env_vars env)) (erase (Intended.resolveT (env_types env) t))) :
+      PiC env ps t
 end
 
 /-- **The class of questions.** The questions about `P` that `P` and `P'` answer alike: typings of
@@ -182,6 +199,11 @@ def Asks : Question → Prop
   | .invariant_holds Q f args tenv v => Q = P ∧ InvOk O P P' f args tenv v
   | .function_has_type Q env f ts t => Q = P ∧ FnC O P P' A env ts t ∧
       TCVA A P (erase (Intended.resolveT (env_types env) (.FunctionType ts t))) f
+  | .pi_has_type Q env f ps t => Q = P ∧ PiC O P P' A env ps t ∧
+      TCVA A P (erase (Intended.resolveT (env_types env) (.PiType ps t))) f
+  | .pi_terminates Q env f ps => Q = P ∧ ParamsC O P P' A env ps ∧
+      tcbTys (pCs P) (pSs P) (erase_params (Intended.resolveP (env_types env) ps)) = true ∧
+      ∃ U, TCVA A P (.FunctionType (erase_params (Intended.resolveP (env_types env) ps)) U) f
   | .function_terminates Q env f ts => Q = P ∧ TyCs O P P' A env ts ∧
       tcbTys (pCs P) (pSs P) (erase_all (Intended.resolveA (env_types env) ts)) = true ∧
       ∃ U, TCVA A P (.FunctionType (erase_all (Intended.resolveA (env_types env) ts)) U) f
