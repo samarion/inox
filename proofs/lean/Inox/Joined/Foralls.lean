@@ -8557,7 +8557,7 @@ def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
   let Ts := L.ψ.filterMap fun (f, _) =>
     ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy T
   { L with tys := L.tys.map fun (g, k, T) =>
-      (g, k, if k matches .any then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
+      (g, k, if k matches .any | .code _ then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
 
 /-- The link of `Link.chooseWith`, with names of their own for the lambdas of
 the bodies of functions where the link with them links, and otherwise without them; and with types

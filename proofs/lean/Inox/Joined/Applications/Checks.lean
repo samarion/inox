@@ -1396,34 +1396,36 @@ theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       generalize hV : (if (!R.total || totalFnTy T) = true then erase T else T) = V at he
       split at he
       · next t0 U hf =>
-        split at he
-        · next hU =>
-          cases he
-          have hG := tysGraph_appGraph (cd := cd) (D := D) (O := O) (C := codesT O R.program cd) htys
-            _ _ _ _ hf
-          refine ⟨_, hG, ?_⟩
-          have hUe := Inox.Lowered.tyEq_eq _ _ _ hU
-          subst hUe
-          obtain ⟨hmi, ps', _, _, b', rfl⟩ := lookup_interpretation_mem hl
-          have hit2 := (interps_at hit hfd hmi).2.1
-          rw [interpTy_at hfd, interpAt_at hfd hl]
-          simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
-          have hVT : erase U = erase T ∧
-              O.has_type R.program (.Env [] []) (interpClosure T ps' b') U = true := by
-            subst hV
-            split
-            · next htot =>
-              exact ⟨erase_erase T, has_type_erase_isFn hO hTW hfn
-                (fun ht => by simpa [ht] using htot) hit2 []⟩
-            · exact ⟨rfl, hit2⟩
-          have hfU : isFnTy U = true := by
-            rw [← isFnTy_erase_eq, hVT.1, isFnTy_erase_eq]; exact hfn
-          refine holds_self (holdsC_fn hfU
-            (.inl (typingAt_of ⟨interpClosure T ps' b', hVT.2, ?_⟩)))
-          obtain ⟨B, hB, hb⟩ := fnCodes_code (O := O) (cd := cd) (L := L) (T' := T)
-            hVT.1.symm (interpClosure T ps' b')
-          exact vk_any_of_vr (.code hB hb)
-        · cases he
+        obtain ⟨hc, he⟩ := Option.ite_none_right_eq_some.mp he
+        obtain ⟨hk, hU⟩ := Bool.and_eq_true_iff.1 hc
+        cases he
+        have hG := tysGraph_appGraph (cd := cd) (D := D) (O := O) (C := codesT O R.program cd) htys
+          _ _ _ _ hf
+        refine ⟨_, hG, ?_⟩
+        have hUe := Inox.Lowered.tyEq_eq _ _ _ hU
+        subst hUe
+        obtain ⟨hmi, ps', _, _, b', rfl⟩ := lookup_interpretation_mem hl
+        have hit2 := (interps_at hit hfd hmi).2.1
+        rw [interpTy_at hfd, interpAt_at hfd hl]
+        simp only [typingGB, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
+        have hVT : erase U = erase T ∧
+            O.has_type R.program (.Env [] []) (interpClosure T ps' b') U = true := by
+          subst hV
+          split
+          · next htot =>
+            exact ⟨erase_erase T, has_type_erase_isFn hO hTW hfn
+              (fun ht => by simpa [ht] using htot) hit2 []⟩
+          · exact ⟨rfl, hit2⟩
+        have hfU : isFnTy U = true := by
+          rw [← isFnTy_erase_eq, hVT.1, isFnTy_erase_eq]; exact hfn
+        refine holds_self (holdsC_fn hfU
+          (.inl (typingAt_of ⟨interpClosure T ps' b', hVT.2, ?_⟩)))
+        obtain ⟨B, hB, hb⟩ := fnCodes_code (O := O) (cd := cd) (L := L) (T' := T)
+          hVT.1.symm (interpClosure T ps' b')
+        split at hk
+        · exact vk_any_of_vr (.code hB hb)
+        · exact vk_code_of (by simpa only [codesAt_all] using hB) hb
+        · cases hk
       · cases he
     · cases ht
   · cases ht
