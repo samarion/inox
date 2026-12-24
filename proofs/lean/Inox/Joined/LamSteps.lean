@@ -194,10 +194,11 @@ def calleesIn : Nat → Expr → List Id
       | none => []
 
 /-- The lambdas that are operations, which the body `q` of the query applies: those that `L` has of
-the functions that `q` calls. -/
+the functions that `q` calls, and of the variables of the query that `q` calls (`lamBodies`). -/
 def opLams (L : Link) (q : Expr) : List (Expr → Option Expr) :=
-  if L.lf.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c =>
-    (L.lf.lookup c).bind fun (ps, a, _) => if (opArgs a).isSome then some (asApplied ps a) else none
+  if L.lf.isEmpty && L.lc.isEmpty && L.lm.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c =>
+    ((L.lf.lookup c).or ((L.lc.lookup c).or (L.lm.lookup c))).bind fun (ps, a, _) =>
+      if (opArgs a).isSome then some (asApplied ps a) else none
 
 /-- The bodies `bs`, and those with the operations that the body `q` of the query applies as lambdas
 as such applications (`applyOps`). -/
