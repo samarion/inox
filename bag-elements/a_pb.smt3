@@ -1,0 +1,8 @@
+(set-option :assume-checked true)
+(declare-datatype Pb ((mkPb (pv (! Int :var z :restrict (< 0 z))))))
+(declare-datatype Ib ((mkIb (iv Int))))
+(datatype-invariant b Ib (< 0 (iv b)))
+(declare-const x Int)
+(declare-const V (Bag Pb))(declare-const F (-> (Bag Pb) Int))(assert (and (= x 0) (< (@ F V) (@ F V))))
+(check-sat)
+(get-proof)
