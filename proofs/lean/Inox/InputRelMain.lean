@@ -62,12 +62,12 @@ def RB (b b' : Expr) : Prop :=
 /-- A quantifier and itself, or one whose body meets the conditions of its truth and its
 read-back form. -/
 def QB (_ : List Param) (b b' : Expr) : Prop :=
-  b' = b ∨ (BagTysOk c b ∧ TruthOk4 (AB N c O P) O P (PB N c P) N c b ∧ b' = readBack N c b)
+  b' = b ∨ (BagTysOk N c b ∧ TruthOk4 (AB N c O P) O P (PB N c P) N c b ∧ b' = readBack N c b)
 
 /-- An assumed proposition and itself, or one that meets the conditions of its truth and its
 read-back form. -/
 def QaB (p p' : Expr) : Prop :=
-  p' = p ∨ (TruthOk4 (AB N c O P) O P (PB N c P) N c p ∧ BagTysOk c p ∧ p' = readBack N c p)
+  p' = p ∨ (TruthOk4 (AB N c O P) O P (PB N c P) N c p ∧ BagTysOk N c p ∧ p' = readBack N c p)
 end
 
 variable {N : Names} {c : Inox.Input.Ctx} {O : Oracle} {P : Program}
@@ -99,10 +99,10 @@ theorem hsim_rb (A : Asm) (hA : AsmR (RB N c O P) A (AB N c O P) (QB N c O P) (Q
     fun p env env' he h => hA.2 p p (.inl rfl) env env' true he h
   have hF : ∀ ps b, FaR (RB N c O P) A (AB N c O P) ps b b :=
     fun ps b env env' r he h => hA.1 ps b b (.inl rfl) env env' r he h
-  have hQa : ∀ p, TruthOk4 (AB N c O P) O P (PB N c P) N c p → BagTysOk c p →
+  have hQa : ∀ p, TruthOk4 (AB N c O P) O P (PB N c P) N c p → BagTysOk N c p →
       AsHoldsR (RB N c O P) A (AB N c O P) p (readBack N c p) :=
     fun p h1 h2 env env' he h => hA.2 p _ (.inr ⟨h1, h2, rfl⟩) env env' true he h
-  have hQ : ∀ ps b, BagTysOk c b → TruthOk4 (AB N c O P) O P (PB N c P) N c b →
+  have hQ : ∀ ps b, BagTysOk N c b → TruthOk4 (AB N c O P) O P (PB N c P) N c b →
       FaR (RB N c O P) A (AB N c O P) ps b (readBack N c b) :=
     fun ps b h1 h2 env env' r he h => hA.1 ps b _ (.inr ⟨h1, h2, rfl⟩) env env' r he h
   have hRB : ∀ b, EvalOk4 (AB N c O P) O P (PB N c P) N c b → RB N c O P b (readBack N c b) :=
@@ -156,7 +156,7 @@ theorem readBack_truth_rel (hO : O.Sound) (hT : TypesR (RB N c O P) O P (PB N c 
       ∀ ps b b', QB N c O P ps b b' → ∀ fuel e e', REnv (RB N c O P) e e' →
         fevalA A noGraph O P fuel e b = .Stuck →
           ∃ m, fevalA (AB N c O P) noGraph O (PB N c P) m e' b' = .Stuck)
-    {e : Expr} (h : TruthOk4 (AB N c O P) O P (PB N c P) N c e) (he : BagTysOk c e)
+    {e : Expr} (h : TruthOk4 (AB N c O P) O P (PB N c P) N c e) (he : BagTysOk N c e)
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
@@ -167,7 +167,7 @@ include hN hX hP in
 /-- `readBack_truth_rel` where the functions are total, so that no instance is skipped. -/
 theorem readBack_truth_total (hO : O.Sound) (hT : TypesR (RB N c O P) O P (PB N c P))
     (hpf : partialFns P = false)
-    {e : Expr} (h : TruthOk4 (AB N c O P) O P (PB N c P) N c e) (he : BagTysOk c e)
+    {e : Expr} (h : TruthOk4 (AB N c O P) O P (PB N c P) N c e) (he : BagTysOk N c e)
     {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P) env env')
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=

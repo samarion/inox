@@ -584,6 +584,79 @@ def readOps (c : Ctx) : UnionOps Expr where
 def pairPair : ExprPair → Expr × Expr
   | .ExprPair k v => (k, v)
 
+/-- The last pair that the read-back form `e` of the unions of a bag adds: that of the singleton
+of a union, or the last of a bag that the reader read them as. -/
+def lastPair : Expr → Option ExprPair
+  | .BagUnion _ (.FiniteBag [p] _) => some p
+  | .FiniteBag ps _ => ps.getLast?
+  | _ => none
+
+/-- The type of the elements and the pairs of the bag of the read-back form `e` of the unions of
+a bag: a bag, the union of unions with a singleton, or a conditional whose branch where no later
+key equals the key adds a pair to the other. -/
+def rbPairs : Expr → Option (Ty × List ExprPair)
+  | .FiniteBag ps t => some (t, ps)
+  | .BagUnion a (.FiniteBag [p] _) => (rbPairs a).map fun (t, ps) => (t, ps ++ [p])
+  | .IfExpr _ a b | .PropIf _ a b => do
+    let (t, ps) ← rbPairs a
+    let p ← lastPair b
+    pure (t, ps ++ [p])
+  | _ => none
+
+/-- The bag of the pairs of the read-back form `r` of `e`, where the reader reads the print of `e`
+as the unions of a bag of several pairs (`Input.bagChain`), and `r` otherwise. -/
+def flatBag (N : Names) (e r : Expr) : Expr :=
+  match (printExpr N e).bind bagChain, rbPairs r with
+  | some _, some (t, ps) => .FiniteBag ps t
+  | _, _ => r
+
+/-- `e` doesn't print as the unions of a bag of several pairs, which the reader reads as the bag
+of the pairs (`Input.bagChain`). -/
+def NoChain (N : Names) (e : Expr) : Prop :=
+  ∀ s, printExpr N e = some s → bagChain s = none
+
+theorem flatBag_of_noChain {N : Names} {e : Expr} (r : Expr) (h : NoChain N e) :
+    flatBag N e r = r := by
+  unfold flatBag
+  rcases hp : printExpr N e with _ | s
+  · rfl
+  · simp [h s hp]
+
+theorem rbPairs_mkIte (i a b : Expr) (props vars : List Id) :
+    rbPairs (Inox.Input.mkIte i a b props vars) =
+      (do let (t, ps) ← rbPairs a; let p ← lastPair b; pure (t, ps ++ [p])) := by
+  unfold Inox.Input.mkIte; split <;> rfl
+
+theorem flatBag_none {N : Names} {e : Expr} {s : Sexp} (r : Expr) (hp : printExpr N e = some s)
+    (h : bagChain s = none) : flatBag N e r = r := by
+  simp [flatBag, hp, h]
+
+theorem flatBag_some {N : Names} {e r : Expr} {s : Sexp} {x : Sexp × List (Sexp × Sexp)} {T : Ty}
+    {ps : List ExprPair} (hp : printExpr N e = some s) (h : bagChain s = some x)
+    (hr : rbPairs r = some (T, ps)) : flatBag N e r = .FiniteBag ps T := by
+  simp [flatBag, hp, h, hr]
+
+theorem rbPairs_flatBag {N : Names} {e r : Expr} {T : Ty} {ps : List ExprPair}
+    (h : rbPairs r = some (T, ps)) : rbPairs (flatBag N e r) = some (T, ps) := by
+  unfold flatBag
+  split
+  · rename_i heq
+    rw [h] at heq
+    cases heq
+    rfl
+  · exact h
+
+theorem lastPair_flatBag {N : Names} {e r : Expr} {T : Ty} {ps : List ExprPair} {p : ExprPair}
+    (h : rbPairs r = some (T, ps ++ [p])) (hl : lastPair r = some p) :
+    lastPair (flatBag N e r) = some p := by
+  unfold flatBag
+  split
+  · rename_i heq
+    rw [h] at heq
+    cases heq
+    simp [lastPair]
+  · exact hl
+
 mutual
 /-- What `readExpr` reads the print of an expression as (see above). -/
 def readBack (N : Names) (c : Ctx) : Expr → Expr
@@ -596,7 +669,11 @@ def readBack (N : Names) (c : Ctx) : Expr → Expr
   | .UninterpretedCall u tps args => .UninterpretedCall u tps (readBacks N c args)
   | .Error => .Error
   | .FunctionInvocation f tps args => .FunctionInvocation f tps (readBacks N c args)
-  | .IfExpr i a b | .PropIf i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b)
+  -- read as the bag of its pairs where it prints as the unions of a bag of several pairs
+  | .IfExpr i a b => flatBag N (.IfExpr i a b)
+      (Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b))
+  | .PropIf i a b => flatBag N (.PropIf i a b)
+      (Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b))
   | .CharLiteral k => .CharLiteral k
   | .BVLiteral s w v => if s then .BVLiteral true w v else .BVSignedToUnsigned (.BVLiteral true w v)
   | .IntegerLiteral i => if 0 ≤ i then .IntegerLiteral i else .UMinus (.IntegerLiteral (-i))
@@ -707,7 +784,8 @@ def readBack (N : Names) (c : Ctx) : Expr → Expr
   | .BagAdd b e => .BagAdd (readBack N c b) (readBack N c e)
   | .MultiplicityInBag e b => .MultiplicityInBag (readBack N c e) (readBack N c b)
   | .BagIntersection a b => .BagIntersection (readBack N c a) (readBack N c b)
-  | .BagUnion a b => .BagUnion (readBack N c a) (readBack N c b)
+  -- read as the bag of its pairs where it prints as the unions of a bag of several pairs
+  | .BagUnion a b => flatBag N (.BagUnion a b) (.BagUnion (readBack N c a) (readBack N c b))
   | .BagDifference a b => .BagDifference (readBack N c a) (readBack N c b)
   | .FiniteMap ps d k v =>
     (readBackPairs N c ps).foldl (fun m (p : ExprPair) => match p with
@@ -782,14 +860,13 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .Error => True
   | .FunctionInvocation f tps args =>
     SymOk c "function" (N.fn f) f ∧ ExprsOk N c args ∧ ∀ t ∈ tps, TyArgOk N c t
-  -- a conditional that isn't the conversion of a floating-point number to a bit-vector, the
-  -- integer of a signed bit-vector or the unions of a bag of several pairs, as Inox prints them
+  -- a conditional that isn't the conversion of a floating-point number to a bit-vector or the
+  -- integer of a signed bit-vector, as Inox prints them
   | .IfExpr i a b | .PropIf i a b => ExprOk N c i ∧ ExprOk N c a ∧ ExprOk N c b ∧
     ∀ si sa sb, printExpr N i = some si → printExpr N a = some sa → printExpr N b = some sb →
       (∀ x, si = .expr [.atom "fp.isNaN", x] →
         fpToBVOf x (.expr [.atom "ite", si, sa, sb]) = none) ∧
-      (∀ x z, si = .expr [.atom "bvslt", x, .atom z] → signedToIntOf x z sa sb = false) ∧
-      bagChain (.expr [.atom "ite", si, sa, sb]) = none
+      (∀ x z, si = .expr [.atom "bvslt", x, .atom z] → signedToIntOf x z sa sb = false)
   | .CharLiteral k => 0 ≤ k ∧ k < 65536
   | .BVLiteral _ w v => 0 < w ∧ 0 ≤ v ∧ v < 2 ^ w.toNat
   | .IntegerLiteral _ => True
@@ -856,10 +933,7 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b
   | .MultiplicityInBag a b | .BagIntersection a b | .BagDifference a b
   | .MapApply a b => ExprOk N c a ∧ ExprOk N c b
-  -- a union that isn't the unions of a bag of several pairs, as Inox prints them
-  | .BagUnion a b => ExprOk N c a ∧ ExprOk N c b ∧
-    ∀ sa sb, printExpr N a = some sa → printExpr N b = some sb →
-      bagChain (.expr [.atom "bag.union", sa, sb]) = none
+  | .BagUnion a b => ExprOk N c a ∧ ExprOk N c b
   -- the type of the elements of a bag that isn't of one element, which Inox prints under the
   -- sort of its empty bag, reads back
   | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t)

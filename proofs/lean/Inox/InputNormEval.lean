@@ -687,16 +687,17 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .Let _ value body => EvalOk3 N c value ∧ EvalOk3 N c body
   | .Application f as => EvalOk3 N c f ∧ EvalOks3 N c as
   -- the body of a lambda, which its value holds, has bags of one pair of the context's type
-  | .Lambda _ b => EvalOk3 N c b ∧ BagTysOk c b
+  | .Lambda _ b => EvalOk3 N c b ∧ BagTysOk N c b
   -- a quantifier in value position, which a value holds: its body has bags of one pair of the
   -- context's type, and its truth is the same on the read-back side
-  | .Forall ps b => BagTysOk c b ∧ AsFaAll (readBack N c) As As' ps b (readBack N c b)
+  | .Forall ps b => BagTysOk N c b ∧ AsFaAll (readBack N c) As As' ps b (readBack N c b)
   | .UninterpretedCall _ _ as => EvalOks3 N c as
   | .Error => True
   | .FunctionInvocation _ _ as => EvalOks3 N c as
   -- the reader reads the condition as a Boolean, not as a proposition
-  | .IfExpr i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
-      .IfExpr (readBack N c i) (readBack N c a) (readBack N c b) ∧
+  | .IfExpr i a b => NoChain N (.IfExpr i a b) ∧
+      Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+        .IfExpr (readBack N c i) (readBack N c a) (readBack N c b) ∧
       EvalOk3 N c i ∧ EvalOk3 N c a ∧ EvalOk3 N c b
   | .CharLiteral _ => True
   | .BVLiteral _ _ _ => True
@@ -796,7 +797,7 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .BagAdd bag elem => EvalOk3 N c bag ∧ EvalOk3 N c elem
   | .MultiplicityInBag elem bag => EvalOk3 N c elem ∧ EvalOk3 N c bag
   | .BagIntersection lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
-  | .BagUnion lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BagUnion lhs rhs => NoChain N (.BagUnion lhs rhs) ∧ EvalOk3 N c lhs ∧ EvalOk3 N c rhs
   | .BagDifference lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
   | .FiniteMap ps d _ _ => EvalOkPairs3 N c ps ∧ EvalOk3 N c d
   | .MapApply map key => EvalOk3 N c map ∧ EvalOk3 N c key
@@ -804,24 +805,24 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .MapMerge mask map1 map2 => EvalOk3 N c mask ∧ EvalOk3 N c map1 ∧ EvalOk3 N c map2
   -- a proposition in value position: read back as a proposition, with the conditions of its
   -- truth, since a value holds it
-  | .PropAnd es => BagTysOk c (.PropAnd es) ∧ Inox.Input.mkAnd (readBacks N c es) = .PropAnd (readBacks N c es) ∧ TruthOks3 N c es
+  | .PropAnd es => BagTysOk N c (.PropAnd es) ∧ Inox.Input.mkAnd (readBacks N c es) = .PropAnd (readBacks N c es) ∧ TruthOks3 N c es
   -- a proposition in value position: read back as a proposition, with the conditions of its
   -- truth, since a value holds it
-  | .PropOr es => BagTysOk c (.PropOr es) ∧ Inox.Input.mkOr (readBacks N c es) = .PropOr (readBacks N c es) ∧ TruthOks3 N c es
+  | .PropOr es => BagTysOk N c (.PropOr es) ∧ Inox.Input.mkOr (readBacks N c es) = .PropOr (readBacks N c es) ∧ TruthOks3 N c es
   -- a proposition in value position: read back as a proposition, with the conditions of its
   -- truth, since a value holds it
-  | .PropImplies a b => BagTysOk c (.PropImplies a b) ∧ Inox.Input.mkImplies (readBack N c a) (readBack N c b) =
+  | .PropImplies a b => BagTysOk N c (.PropImplies a b) ∧ Inox.Input.mkImplies (readBack N c a) (readBack N c b) =
       .PropImplies (readBack N c a) (readBack N c b) ∧ TruthOk3 N c a ∧ TruthOk3 N c b
   -- a proposition in value position: read back as a proposition, with the conditions of its
   -- truth, since a value holds it
-  | .PropNot a => BagTysOk c (.PropNot a) ∧ Inox.Input.mkNot (readBack N c a) = .PropNot (readBack N c a) ∧ TruthOk3 N c a
+  | .PropNot a => BagTysOk N c (.PropNot a) ∧ Inox.Input.mkNot (readBack N c a) = .PropNot (readBack N c a) ∧ TruthOk3 N c a
   -- a proposition in value position: read back as a proposition, with the conditions of its
   -- truth, since a value holds it
-  | .PropEquals a b => BagTysOk c (.PropEquals a b) ∧ Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
+  | .PropEquals a b => BagTysOk N c (.PropEquals a b) ∧ Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
       .PropEquals (readBack N c a) (readBack N c b) ∧ TruthOk3 N c a ∧ TruthOk3 N c b
   -- a proposition in value position: read back as a proposition, with the conditions of its
   -- truth, since a value holds it
-  | .PropIf i a b => BagTysOk c (.PropIf i a b) ∧ Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+  | .PropIf i a b => BagTysOk N c (.PropIf i a b) ∧ Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
       .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
       TruthOk3 N c i ∧ TruthOk3 N c a ∧ TruthOk3 N c b
   -- the reader reads the condition as a proposition, which is the one that it is
@@ -845,15 +846,16 @@ def TruthOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .Let _ value body => EvalOk3 N c value ∧ EvalOk3 N c body
   | .Application f as => EvalOk3 N c f ∧ EvalOks3 N c as
   -- the body of a lambda, which its value holds, has bags of one pair of the context's type
-  | .Lambda _ b => EvalOk3 N c b ∧ BagTysOk c b
+  | .Lambda _ b => EvalOk3 N c b ∧ BagTysOk N c b
   -- the truth of a quantifier, which the assumptions give, is the same on the read-back side
   | .Forall ps b => AsFaAll (readBack N c) As As' ps b (readBack N c b)
   | .UninterpretedCall _ _ as => EvalOks3 N c as
   | .Error => True
   | .FunctionInvocation _ _ as => EvalOks3 N c as
   -- the reader reads the condition as a Boolean, not as a proposition
-  | .IfExpr i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
-      .IfExpr (readBack N c i) (readBack N c a) (readBack N c b) ∧
+  | .IfExpr i a b => NoChain N (.IfExpr i a b) ∧
+      Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+        .IfExpr (readBack N c i) (readBack N c a) (readBack N c b) ∧
       EvalOk3 N c i ∧ EvalOk3 N c a ∧ EvalOk3 N c b
   | .CharLiteral _ => True
   | .BVLiteral _ _ _ => True
@@ -953,7 +955,7 @@ def TruthOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .BagAdd bag elem => EvalOk3 N c bag ∧ EvalOk3 N c elem
   | .MultiplicityInBag elem bag => EvalOk3 N c elem ∧ EvalOk3 N c bag
   | .BagIntersection lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
-  | .BagUnion lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BagUnion lhs rhs => NoChain N (.BagUnion lhs rhs) ∧ EvalOk3 N c lhs ∧ EvalOk3 N c rhs
   | .BagDifference lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
   | .FiniteMap ps d _ _ => EvalOkPairs3 N c ps ∧ EvalOk3 N c d
   | .MapApply map key => EvalOk3 N c map ∧ EvalOk3 N c key
@@ -967,8 +969,9 @@ def TruthOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .PropNot a => Inox.Input.mkNot (readBack N c a) = .PropNot (readBack N c a) ∧ TruthOk3 N c a
   | .PropEquals a b => Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
       .PropEquals (readBack N c a) (readBack N c b) ∧ TruthOk3 N c a ∧ TruthOk3 N c b
-  | .PropIf i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
-      .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
+  | .PropIf i a b => NoChain N (.PropIf i a b) ∧
+      Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+        .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
       TruthOk3 N c i ∧ TruthOk3 N c a ∧ TruthOk3 N c b
   -- the reader reads the condition as a proposition, which is the one that it is
   | .PropAssume p b => Inox.Input.mkAssume (readBack N c p) (readBack N c b) =
@@ -1043,9 +1046,12 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
     exact tcong_FunctionInvocation (trs_readBacks N c hN hM as h)
   | .IfExpr i a b, h => by
     simp only [EvalOk3] at h
-    simp only [readBack, h.1]
-    exact tcong_IfExpr (tr_readBack N c hN hM i h.2.1) (tr_readBack N c hN hM a h.2.2.1)
-      (tr_readBack N c hN hM b h.2.2.2)
+    have e : readBack N c (.IfExpr i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e, h.2.1]
+    exact tcong_IfExpr (tr_readBack N c hN hM i h.2.2.1) (tr_readBack N c hN hM a h.2.2.2.1)
+      (tr_readBack N c hN hM b h.2.2.2.2)
   | .CharLiteral _, _ => by simp only [readBack]; tr_lit
   | .BVLiteral s w x, _ => by
     cases s
@@ -1413,8 +1419,10 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
     exact tcong_BagIntersection hN (tr_readBack N c hN hM lhs h.1) (tr_readBack N c hN hM rhs h.2)
   | .BagUnion lhs rhs, h => by
     simp only [EvalOk3] at h
-    simp only [readBack]
-    exact tcong_BagUnion hN (tr_readBack N c hN hM lhs h.1) (tr_readBack N c hN hM rhs h.2)
+    have e : readBack N c (.BagUnion lhs rhs) = .BagUnion (readBack N c lhs) (readBack N c rhs) :=
+      flatBag_of_noChain _ h.1
+    rw [e]
+    exact tcong_BagUnion hN (tr_readBack N c hN hM lhs h.2.1) (tr_readBack N c hN hM rhs h.2.2)
   | .BagDifference lhs rhs, h => by
     simp only [EvalOk3] at h
     simp only [readBack]
@@ -1464,7 +1472,10 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
   | .PropIf i a b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, h.2.1, PropForm]) h0
+    have e : readBack N c (.PropIf i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ (by simp only [BagTysOk] at h; exact h.1.1)
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [e, h.2.1, PropForm]) h0
       (fun x => fv_readBack N c x _ h.1)
   | .PropAssume p b, h => by
     simp only [EvalOk3] at h

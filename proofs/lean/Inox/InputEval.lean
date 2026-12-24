@@ -4,6 +4,7 @@ module
 public import Inox.FEval
 public import Inox.InputPrint
 public import Inox.InputSums
+public import Inox.InputBagValue
 public import Inox.Steps.ArithValues
 public import Inox.Quotient.ExtEqual
 import all Inox.InputPrint
@@ -21,7 +22,9 @@ Wherever the proof evaluator (`fevalA`) gives an expression a value, it gives it
 form differs from the expression where the reader reads the print of the expression as another
 expression, of the same value: sums and products nested to the right, the literals of sets and maps
 as insertions into the empty one, negative integers and unsigned bit-vectors as conversions, and
-remainders and moduli of the operation of SMT-LIB that they share.
+remainders and moduli of the operation of SMT-LIB that they share, and the unions of a bag of
+several pairs, where the reader reads their print as the bag, as that bag, which has their value
+where their keys are compared as the bag compares them (`ChainEval`, `ref_chain`).
 
 This module gives the congruences of `Ref` through each operation, whose evaluation goes through the
 results of its operands.
@@ -1406,6 +1409,35 @@ section
 variable (As : Asm) (O : Oracle) (P : Program)
 open Inox.InputPrint
 
+/-- `e` is the unions of a bag of several pairs as the reader reads them (`chainFrom`), whose print
+the reader reads as the bag of the pairs (`Input.bagChain`), where the unions have the value of that
+bag (`InputBagValue.chain_value`): the keys and the values of the pairs have the values of their
+read-back forms, and wherever the unions have a value, the keys of the steps, and those that their
+conditions compare them with, evaluate to elements on which the equality of the program is an
+equivalence `E` (`Bags.KeyEq`), and aren't propositions as the reader tells them, the values
+evaluate to integers (`StepEval`), and the condition of each step finds a key equal to its own
+exactly when one of the later keys is (`ChainOk`). -/
+def ChainEval (N : Names) (c : Inox.Input.Ctx) (e : Expr) : Prop :=
+  ∃ (T : Ty) (steps : List (List Expr × Expr × Expr)),
+    e = InputBagValue.chainFrom (readOps c) (.FiniteBag [] T) steps ∧
+    (∃ s x, printExpr N e = some s ∧ Inox.Input.bagChain s = some x) ∧
+    RefPairs As O P (steps.map fun s => .ExprPair s.2.1 s.2.2)
+      (steps.map (InputBagValue.rbPair N c)) ∧
+    O.Sound ∧ ∃ (K : Value → Prop) (E : Value → Value → Bool), Bags.KeyEq O P K E ∧
+      ∀ fuel env v, fevalA As noGraph O P fuel env e = .Ok v →
+        ∃ vals, InputBagValue.Rel2 (InputBagValue.StepEval As noGraph O P fuel env K) steps vals ∧
+          InputBagValue.ChainOk E vals
+
+/-- **The unions of a bag have the value of the bag that they read back as** (`ChainEval`). -/
+theorem ref_chain {N : Names} {c : Inox.Input.Ctx} {e : Expr} (h : ChainEval As O P N c e) :
+    Ref As O P e (readBack N c e) := by
+  obtain ⟨T, steps, rfl, ⟨s, x, hp, hch⟩, hr, hO, K, E, hE, hv⟩ := h
+  rw [InputBagValue.readBack_chain N c hp hch]
+  intro fuel env v he
+  obtain ⟨vals, hs, hok⟩ := hv fuel env v he
+  rw [InputBagValue.chain_value hO hE T hs hok] at he
+  exact cong_FiniteBag hr fuel env v he
+
 mutual
 /-- The conditions under which the read-back form of an expression refines it. -/
 def EvalOk (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
@@ -1422,10 +1454,12 @@ def EvalOk (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .UninterpretedCall _ _ as => EvalOks N c as
   | .Error => True
   | .FunctionInvocation _ _ as => EvalOks N c as
-  -- the reader reads the condition as a Boolean, not as a proposition
-  | .IfExpr i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
-      .IfExpr (readBack N c i) (readBack N c a) (readBack N c b) ∧
-      EvalOk N c i ∧ EvalOk N c a ∧ EvalOk N c b
+  -- the unions of a bag that read back as the bag (`ChainEval`), or a conditional that the reader
+  -- reads as such, with its condition as a Boolean, not as a proposition
+  | .IfExpr i a b => ChainEval As O P N c (.IfExpr i a b) ∨ (NoChain N (.IfExpr i a b) ∧
+      Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+        .IfExpr (readBack N c i) (readBack N c a) (readBack N c b) ∧
+      EvalOk N c i ∧ EvalOk N c a ∧ EvalOk N c b)
   | .CharLiteral _ => True
   | .BVLiteral _ _ _ => True
   | .IntegerLiteral _ => True
@@ -1524,7 +1558,10 @@ def EvalOk (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .BagAdd bag elem => EvalOk N c bag ∧ EvalOk N c elem
   | .MultiplicityInBag elem bag => EvalOk N c elem ∧ EvalOk N c bag
   | .BagIntersection lhs rhs => EvalOk N c lhs ∧ EvalOk N c rhs
-  | .BagUnion lhs rhs => EvalOk N c lhs ∧ EvalOk N c rhs
+  -- the unions of a bag that read back as the bag (`ChainEval`), or a union that the reader reads
+  -- as such
+  | .BagUnion lhs rhs => ChainEval As O P N c (.BagUnion lhs rhs) ∨
+      (NoChain N (.BagUnion lhs rhs) ∧ EvalOk N c lhs ∧ EvalOk N c rhs)
   | .BagDifference lhs rhs => EvalOk N c lhs ∧ EvalOk N c rhs
   | .FiniteMap ps d _ _ => EvalOkPairs N c ps ∧ EvalOk N c d
   | .MapApply map key => EvalOk N c map ∧ EvalOk N c key
@@ -1607,9 +1644,14 @@ theorem ref_readBack (N : Names) (c : Inox.Input.Ctx) :
     exact cong_FunctionInvocation (refs_readBacks N c as h)
   | .IfExpr i a b, h => by
     simp only [EvalOk] at h
-    simp only [readBack, h.1]
-    exact cong_IfExpr (ref_readBack N c i h.2.1) (ref_readBack N c a h.2.2.1)
-      (ref_readBack N c b h.2.2.2)
+    rcases h with h | h
+    · exact ref_chain As O P h
+    · have e : readBack N c (.IfExpr i a b) =
+          Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+        flatBag_of_noChain _ h.1
+      rw [e, h.2.1]
+      exact cong_IfExpr (ref_readBack N c i h.2.2.1) (ref_readBack N c a h.2.2.2.1)
+        (ref_readBack N c b h.2.2.2.2)
   | .CharLiteral _, _ => by simp only [readBack]; exact ref_refl
   | .BVLiteral s w x, _ => by
     cases s
@@ -1977,8 +2019,12 @@ theorem ref_readBack (N : Names) (c : Inox.Input.Ctx) :
     exact cong_BagIntersection (ref_readBack N c lhs h.1) (ref_readBack N c rhs h.2)
   | .BagUnion lhs rhs, h => by
     simp only [EvalOk] at h
-    simp only [readBack]
-    exact cong_BagUnion (ref_readBack N c lhs h.1) (ref_readBack N c rhs h.2)
+    rcases h with h | h
+    · exact ref_chain As O P h
+    · have e : readBack N c (.BagUnion lhs rhs) = .BagUnion (readBack N c lhs) (readBack N c rhs) :=
+        flatBag_of_noChain _ h.1
+      rw [e]
+      exact cong_BagUnion (ref_readBack N c lhs h.2.1) (ref_readBack N c rhs h.2.2)
   | .BagDifference lhs rhs, h => by
     simp only [EvalOk] at h
     simp only [readBack]
@@ -2285,8 +2331,9 @@ def TruthOk (N : Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .PropNot a => Inox.Input.mkNot (readBack N c a) = .PropNot (readBack N c a) ∧ TruthOk N c a
   | .PropEquals a b => Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
       .PropEquals (readBack N c a) (readBack N c b) ∧ TruthOk N c a ∧ TruthOk N c b
-  | .PropIf i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
-      .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
+  | .PropIf i a b => NoChain N (.PropIf i a b) ∧
+      Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+        .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
       TruthOk N c i ∧ TruthOk N c a ∧ TruthOk N c b
   -- the reader reads an extensional equality as a Boolean one, which is the same where
   -- `value_eq` agrees with it (`ExtAgree`)
@@ -2344,6 +2391,27 @@ theorem notTruth_readBack (N : Names) (c : Inox.Input.Ctx) (e : Expr) (h : EvalO
     | (simp only [EvalOk] at h; simp only [readBack, h.1]; rfl)
     | (simp only [readBack]; rfl)
     | (simp only [readBack]; split <;> rfl)
+  case IfExpr i a b =>
+    simp only [EvalOk] at h
+    rcases h with ⟨T, steps, he, ⟨s, x, hp, hch⟩, -⟩ | h
+    · rw [he] at hp ⊢
+      rw [InputBagValue.readBack_chain N c hp hch]
+      rfl
+    · have e : readBack N c (.IfExpr i a b) =
+          Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+        flatBag_of_noChain _ h.1
+      rw [e, h.2.1]
+      rfl
+  case BagUnion a b =>
+    simp only [EvalOk] at h
+    rcases h with ⟨T, steps, he, ⟨s, x, hp, hch⟩, -⟩ | h
+    · rw [he] at hp ⊢
+      rw [InputBagValue.readBack_chain N c hp hch]
+      rfl
+    · have e : readBack N c (.BagUnion a b) = .BagUnion (readBack N c a) (readBack N c b) :=
+        flatBag_of_noChain _ h.1
+      rw [e]
+      rfl
   case Plus a b =>
     simp only [readBack]
     split
@@ -2387,9 +2455,12 @@ theorem tref_readBack (N : Names) (c : Inox.Input.Ctx) :
     exact tcong_PropEquals (tref_readBack N c a h.2.1) (tref_readBack N c b h.2.2)
   | .PropIf i a b, h => by
     simp only [TruthOk] at h
-    simp only [readBack, h.1]
-    exact tcong_PropIf (tref_readBack N c i h.2.1) (tref_readBack N c a h.2.2.1)
-      (tref_readBack N c b h.2.2.2)
+    have e : readBack N c (.PropIf i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e, h.2.1]
+    exact tcong_PropIf (tref_readBack N c i h.2.2.1) (tref_readBack N c a h.2.2.2.1)
+      (tref_readBack N c b h.2.2.2.2)
   | .ExtEquals a b, h => by
     simp only [TruthOk] at h
     obtain ⟨hm, ha, hb, hag⟩ := h
