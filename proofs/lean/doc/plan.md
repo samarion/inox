@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 23:05 (Zurich).
+Last update: December 25, 2026, 00:40 (Zurich).
 
 ## The goal
 
@@ -58,12 +58,12 @@ The proof has one statement and one pipeline.
 | `1f0d6f607` | Passes, 6,013 modules, no `sorry` | 399 of 444 (27 refused, 18 in files that take over 200 seconds) | not measured |
 | `3faa6377c` | Passes, 6,023 modules, no `sorry` | 399 of 444 | not measured |
 | `823e319e7` | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) | 4 of 42 |
-| `19dcbe01a` (`proof-lines-merged`) | Passes, 6,060 modules, no `sorry` | 403 of 444 (28 refused, 13 in files that take over 200 seconds) | 4 of 42 |
-| `82d6d3eea` | Not run; one file changed and checked | not measured | 37 of 42 |
+| `19dcbe01a` | Passes, 6,060 modules, no `sorry` | 403 of 444 (28 refused, 13 in files that take over 200 seconds) | 4 of 42 |
+| `a40b2f226` (`proof-lines-merged`) | Passes, no `sorry` | 403 of 444 (27 refused, 14 in files that take over 200 seconds) | 37 of 42 |
 
 The quotient certificates are a second set, measured since December 24. An earlier checker accepted 21 of them.
 `823e319e7` lost 17 of these: under partial functions the reading didn't ask that the lowering
-gets stuck where an input with quotients does, which the link of quotients needs. `82d6d3eea` repairs it.
+gets stuck where an input with quotients does, which the link of quotients needs. `82d6d3eea` repaired it.
 
 `certify_sound_closed`, the theorem without assumptions on Logos, passes at `82a8bcbb8` and `1f0d6f607`. Its
 check takes over three hours on GitHub, almost all of it for the proofs of Logos themselves. It is run again before a pull
@@ -71,9 +71,8 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Build the batch that was just merged, and repair what fails: quantifiers over any type in the bodies of
-   functions, more of the lambda rules, datatypes that hold functions as arguments of witnesses, lambdas that the
-   solver makes up, and faster checks.
+1. Merge and build the next batch: quantifiers over sets, maps and lists of them in the bodies of functions
+   (`collections-in-function-values`), and division of literals in comparisons of functions (`literal-division`).
 2. Measure both sets of certificates at that build. `proof-lines-merged` moves only if neither loses any.
 3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
 4. Close the inputs with quotients that the pull request needs (see below), and prepare it.
@@ -104,6 +103,10 @@ equal arguments.
 
 ## Changes
 
+- **December 25, 00:40.** The full build of `a40b2f226` passes, and `proof-lines-merged` moves to it. No certificate is lost in either
+  set. New: quantifiers over any type in the bodies of functions, datatypes that hold functions as arguments of
+  witnesses, lambdas that the solver makes up, and one check that compares functions of any type in place of
+  1,600 lines for lambdas of one integer.
 - **December 24, 23:05.** The next batch is merged and its full build is running. The list of quotient inputs that are still
   refused is added.
 - **December 24, 23:06.** The full build of `19dcbe01a` passes: one more certificate is proved, none of the regression
