@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 25, 2026, 00:40 (Zurich).
+Last update: December 25, 2026, 00:55 (Zurich).
 
 ## The goal
 
@@ -79,6 +79,22 @@ request, and when the version of Logos or the statement of the theorem changes, 
 5. Finish the converse: the steps of the simplification, then the rules.
 6. Take up the certificates that are still refused, and the clean-up.
 
+### Regression certificates that are still refused
+
+The regression certificates so far were of an Inox from before quotients, which encoded bags differently. A set of
+December 23 replaces them: `a40b2f226` proves 406 of its 433 certificates. The others:
+
+| Certificates | Why | Where |
+|---|---|---|
+| `expressions/bags`, `domain-bag-with-refined-elements`, `reads-of-nested-collections`, `split-preserves-content`, `MergeSort2` (11) | The current encoding of bags isn't linked | `proof-lines-encoder` |
+| `BinarySearchTreeQuant2` (2) | Calls of predicates in assumptions, invariants with quantifiers | In progress |
+| `Tutorial` (1) | Steps of the simplification under assumptions and quantifiers | In progress |
+| `extensional-lambdas-on-functions-and-abstract-values`, `sort-preserves-content-2`, `Formulas-1` | The check takes over 200 seconds | The search is being made faster |
+| `Instantiation`, `Weird`, `PARSING/regression001` | To be looked at | Nobody yet |
+| `ground-subexpressions-are-normalized-like-variables` | A comparison of functions that the solver simplified to false | To be looked at |
+| `none-no-intensional-counterexamples`, `none-nullary-lambda-that-calls-a-captured-function` | Witnesses under partial functions | To be looked at |
+| `intensional-nullary-lambda`, `hof-captures` 3 and 4, `quantifiers-with-failing-instances` 3, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
+
 ### Inputs with quotients that are still refused
 
 Needed for the quotients pull request:
@@ -103,6 +119,8 @@ equal arguments.
 
 ## Changes
 
+- **December 25, 00:55.** The regression certificates are now those of a newer Inox, and the refused ones are listed with their
+  reasons. The quotient work moves onto the common branch, apart from quotients in bags.
 - **December 25, 00:40.** The full build of `a40b2f226` passes, and `proof-lines-merged` moves to it. No certificate is lost in either
   set. New: quantifiers over any type in the bodies of functions, datatypes that hold functions as arguments of
   witnesses, lambdas that the solver makes up, and one check that compares functions of any type in place of
