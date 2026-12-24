@@ -901,6 +901,44 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
             if __smtx_typeof c = .Bool then some c else none
         else []
 
+/-- The equations of the functions whose bodies assume universal quantifiers. -/
+def quantEqs (r : TermSteps) : List Equation :=
+  (funEqs r).filter fun e => !(qasmsC (dataOf r) (sigsR r) (sigOf e).params [] (bodyOf e)).isEmpty
+
+/-- The instances at the terms `ks` of the universal quantifiers that the bodies of the functions of the
+calls `callsI` assume (`qasmsC`), with the terms of the arguments of the call for the parameters: each
+under the guard of the call and the conditions of the quantifier, under those of `te.alts`, one of which
+holds where the program doesn't give the type to the term, and where the body of the quantifier can get
+stuck, unless it fails there (`failsOf`). -/
+def bodyInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let es := quantEqs r
+  if es.isEmpty || !dataCheck D then [] else
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let cs := ratConsts r
+  ((Inox.Rules.callsI r).filter fun q => decide (__smtx_typeof q.1 = .Bool)).flatMap fun q =>
+    (es.filter fun e => smtHead (lhsOf e) == smtHead q.2 && paramsB e.params (smtArgs q.2) &&
+      (smtArgs q.2).all noVarB).flatMap fun e =>
+    ((qasmsC D S (sigOf e).params (bindParams e.params (smtArgs q.2)) (bodyOf e)).filter fun a =>
+      formulaCheck D S a.2.ctx (.Forall a.2.ps a.2.q)).flatMap fun (G, a) =>
+    let ps := paramPairs a.ps
+    let b := tr D S (ps ++ a.ctx) a.q
+    let fs := if safeB D S (ps ++ a.ctx) a.q then [[]] else
+      ((failsOf D S te.call (ps ++ a.ctx) a.q).filter fun f =>
+        noBinder f && (ptys D ps).all fun k => Inox.Fresh.avoidK k f).toList.map ([·])
+    fs.flatMap fun f => (instTuples ks (instConsts r) D ps).flatMap fun us =>
+      if (paramsB (ptys D ps) us && (ps.zip us).all (fun q => valueB cs Γ D q.1.2 q.2) &&
+          us.all fun u => noBinder u && decide (substSmt a.σ u = u)) = true then
+        let at' (t : SmtTerm) := substSmt (bindParams (ptys D ps) us) t
+        if noBinder (at' b) && f.all (noBinder <| at' ·) then
+          (altsOf te ps us).filterMap fun A =>
+            let c := Inox.TypedTerms.orAll ((.not q.1 :: (G ++ A ++ f.map fun t =>
+              substSmt a.σ (at' t))).filter (!Inox.TypedTerms.refuted ·)) (substSmt a.σ (at' b))
+            if __smtx_typeof c = .Bool then some c else none
+        else []
+      else []
+
 /-- The applications in the clauses `C` of a function to the two sides of an equation of `ks` are equal
 where the equation holds: what `C` has of the one says it of the other. -/
 def congClauses (ks C : List SmtTerm) : List SmtTerm :=
@@ -1170,6 +1208,112 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : 
     halls.1 hasm hp hvs hv hcl hft hsub (List.all_eq_true.mp hav)).symm.imp_left fun h =>
       ⟨_, List.mem_append_right _ (List.mem_singleton_self _), h⟩
 
+/-- The instances of `bodyInstClauses` hold where the calls have values. -/
+theorem bodyInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
+    (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
+    (hTQ : O.TypingWF (linkProgram R r L)) (hS_sig : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
+    {te : TagEnv} {M : SmtModel} (hw : model_wf M)
+    (hc : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (Inox.Rules.callsI r))
+    (hrc : ∀ c ∈ ratConsts r, RatV (__smtx_model_eval M c))
+    (hvo : ValsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) M)
+    (hte : te.Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M)
+    (hcl : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) te.call) (ks : List SmtTerm) :
+    ∀ u ∈ bodyInstClauses r te ks, __smtx_model_eval M u = SmtValue.Boolean true := by
+  intro u hu
+  unfold bodyInstClauses at hu
+  dsimp only at hu
+  split at hu
+  · cases hu
+  next hD =>
+  have hF : FoData (dataOf r) := foData_of_check (by
+    cases h : dataCheck (dataOf r)
+    · simp [h] at hD
+    · rfl)
+  obtain ⟨q, hq, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨hq, hqt⟩ := List.mem_filter.mp hq
+  obtain ⟨e, he, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨he, hem⟩ := List.mem_filter.mp he
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hem
+  obtain ⟨⟨hhead, hparams⟩, hnv⟩ := hem
+  obtain ⟨⟨Gs, a⟩, ha, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨ha, hfc⟩ := List.mem_filter.mp ha
+  obtain ⟨f, hf, hu⟩ := List.mem_flatMap.mp hu
+  obtain ⟨us, -, hu⟩ := List.mem_flatMap.mp hu
+  split at hu
+  swap
+  · cases hu
+  next hp =>
+  split at hu
+  swap
+  · cases hu
+  next hnb =>
+  simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hp hnb
+  obtain ⟨⟨hp, hRT⟩, hus⟩ := hp
+  obtain ⟨hnb, hnf⟩ := hnb
+  obtain ⟨A, hA, hu⟩ := List.mem_filterMap.mp hu
+  dsimp only at hu
+  split at hu
+  swap
+  · cases hu
+  next hbt =>
+  cases hu
+  refine Inox.TypedTerms.orAll_true hty hw hbt (Or.imp_left Inox.TypedTerms.holds_not_refuted ?_)
+  by_cases hg : __smtx_model_eval M q.1 = SmtValue.Boolean true
+  swap
+  · obtain ⟨bg, hbg⟩ := eval_bool hty hw (of_decide_eq_true hqt)
+    refine .inl ⟨_, List.mem_cons_self, ?_⟩
+    cases bg with
+    | true => exact absurd hbg hg
+    | false =>
+      rw [__smtx_model_eval, hbg]
+      rfl
+  rcases qasmsC_of_called hO hty hS_sig hP (hEB e (List.mem_filter.mp he).1) hw hc (hJ q hq hg) hnv hhead
+    hparams _ ha with ⟨g, hg, hgt⟩ | ⟨bs, hC, hasm⟩
+  · exact .inl ⟨g, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ hg)), hgt⟩
+  obtain ⟨ctx, σ, aps, b⟩ := a
+  obtain ⟨ps, rfl, hB, hn, hb⟩ : ∃ ps, aps = ps.map (fun p => Param.Param p.1 p.2) ∧
+      (∀ p ∈ ps, QBinder (dataOf r) (sigsR r) p.1 p.2) ∧
+      (ps.map Prod.fst).Nodup ∧ HasTy (dataOf r) (sigsR r) (ps ++ ctx) b .BooleanType := by
+    have := formula_sound hS_sig.data hF (sigsR r) _ _ hfc
+    generalize hf : Expr.Forall aps b = f at this
+    cases this with
+    | leaf h => subst hf; cases h
+    | @forall_ x T b hB hb =>
+      cases hf
+      exact ⟨[(x, T)], rfl, by simpa using hB, by simp, hb⟩
+    | @foralls ps b _ hB hn hb =>
+      cases hf
+      exact ⟨ps, rfl, hB, hn, hb⟩
+  simp only [paramPairs_map] at hf hp hRT hnb hnf hA ⊢
+  rcases altsOf_hold hO hS_sig.data hP.data hte hrc hvo hB hRT
+    (params_of_paramsB hty hw hp).2 A hA with ⟨g, hg, hgt⟩ | ⟨vs, hvs, hv⟩
+  · exact .inl ⟨g, List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _ hg)), hgt⟩
+  have hs := fun (t : SmtTerm) h => eval_subst (fun e h => (hC.subst e h).1) M t h
+  replace hv : vs.map (trV (dataOf r)) = us.map (__smtx_model_eval (setConsts M (bindingValues M σ))) := by
+    rw [hv]
+    refine List.map_congr_left fun u hu => ?_
+    rw [← hs u (hus u hu).1, (hus u hu).2]
+  rw [hs _ hnb]
+  split at hf
+  · next hsb =>
+    exact .inr (eval_allsInst hO hTQ hty hS_sig hP hC.ty hC.wf hC.calls hC.vars hB hn hb hsb hC.bound hasm
+      hp hvs hv)
+  obtain ⟨ft, hft, rfl⟩ := List.mem_map.mp hf
+  obtain ⟨hft, hav⟩ := Option.filter_eq_some_iff.mp (Option.mem_toList.mp hft)
+  obtain ⟨hnt, hav⟩ := (Bool.and_eq_true _ _).mp hav
+  unfold failsOf at hft
+  split at hft
+  · cases hft
+  refine (eval_allsInst_or_failsP hO hTQ hty hS_sig hF hP hC.ty hC.wf hC.calls hC.vars hB hn hb
+    hC.bound hasm hp hvs hv hcl (Option.filter_eq_some_iff.mp hft).1 (by rw [hnt]; rfl)
+    (List.all_eq_true.mp hav)).symm.imp_left fun h => ?_
+  refine ⟨_, List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton_self _)), ?_⟩
+  rw [hs _ (hnf ft (List.mem_singleton_self _))]
+  exact h
+
 /-- The equations `E` of the calls in the clauses `C`, and of those in the bodies of these calls, `n`
 times over. -/
 def eqsOf (E : List SmtTerm) : Nat → List SmtTerm → List SmtTerm
@@ -1219,7 +1363,8 @@ theorem lamClausesOf_hold (hty : LogosTyping) [Inox.Bridge.FunTyping] {G : Graph
   · cases hc
   · exact (List.mem_append.mp hc).elim (hte.lams I c) (congClauses_hold hty hw _ _ c)
 
-/-- An instance of a quantifier that the query assumes, at any terms of the sorts of its parameters
+/-- An instance of a quantifier that the query assumes, or that the body of the function of a call does
+(`bodyInstClauses`), at any terms of the sorts of its parameters
 (`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms conclude that they are of the type that
 the quantifier ranges over, or the conditions `te.alts` do, up to the equations of its terms
 (`congClauses`) and those of the calls of the instances and of
@@ -1227,10 +1372,11 @@ the query (`eqsOf`), or with the equalities of the lambdas that the instances cr
 query (`lamClausesOf`), and given that the query has values (`noFailClauses`) and that each value of a
 datatype is of one of its constructors (`exhaustClauses`). -/
 def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
-  (!(Inox.Rules.pathsI r).alls.isEmpty || (queryEv r).any fun q => !(condAlls q).isEmpty) &&
+  (!(Inox.Rules.pathsI r).alls.isEmpty || ((queryEv r).any fun q => !(condAlls q).isEmpty) ||
+    !(quantEqs r).isEmpty) &&
   let ks0 := instTerms r (__eo_to_smt t)
   let ks := ks0 ++ otherTerms r ks0
-  let I := altInstClauses r te ks ++ failInstClauses r te ks
+  let I := altInstClauses r te ks ++ failInstClauses r te ks ++ bodyInstClauses r te ks
   let C := allInstClauses r ks ++ te.typs ks ++ I ++ noFailClauses r te ++
     eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·))
   -- also with the fields in place of their selections from constructions, as in the invariant of one
@@ -1276,7 +1422,12 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
   · exact noFailClauses_hold hO hty hS_sig hP hEnv htot hqs hcl hsat.1 hM.1.1 hM.1.2.1 u hu
   rcases List.mem_append.mp hu with hu | hu
   swap
-  · exact (List.mem_append.mp hu).elim
+  · rcases List.mem_append.mp hu with hu | hu
+    swap
+    · exact bodyInstClauses_hold hO hty hTQ hS_sig hP hEB hC.wf hC.calls
+        (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hC)
+        (ratConsts_ok hty hEnv htot hM hC) (valsOk_of hEnv htot hC.vars) hte hcl _ u hu
+    exact (List.mem_append.mp hu).elim
       (altInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
         (ratConsts_ok hty hEnv htot hM hC) (valsOk_of hEnv htot hC.vars) hte _ u)
       (failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC
