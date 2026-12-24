@@ -580,14 +580,15 @@ def refParamsCheck (C : Coverage) (Γ : List (Id × Kind)) (t t' : Ty) (k : Kind
 /-- Whether the functions of a type of the parameters `As`, without refinements, and the result `u`, whose arguments
 are the tuples of `t`, and of `t'` in the encoding, are those of a type of functions of the coverage once refinements
 are erased, their arguments are as `argsCheck` says, or functions as `refParamsCheck` does, and every encoding is
-tidy at `u` (`FnEnc`). -/
+tidy at `u` (`FnEnc`): `u` has no bags of refined elements (`tidyFree`), or it is a bag and the encoder drops the keys
+of multiplicity 0 of the results of the functions (`dropsAt`). -/
 def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (Γ : List (Id × Kind)) (As : List Ty)
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType As (erase u))) &&
       kindEq p.2 (.fn ks k)) &&
     fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (.TupleType As) (.tuple ks) &&
     argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k && argsCheck C Te (refParamsCheck C) Γ t t' ks &&
-    tidyFree u
+    (tidyFree u || dropsAt C.names C.sig.sig (.FunctionType As (erase u)))
 
 /-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are as `fnEncCheck` says,
 where the encoder keeps the names of the parameters. Where bodies may assume propositions and the encoded program
@@ -694,6 +695,67 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
     obtain ⟨w, f', q, h1, h2, -⟩ := hf _ _ hg ee f (.inr hf1)
     rw [hro, hrel, hveq] at h1
     exact ⟨w, f', q, h1, by rw [← ha, hl]; exact h2⟩
+
+/-- `FnsForward` under `varOracle`: the functions that the input admits at a type of functions of the coverage have
+encodings that the encoded program admits, which give their bags positive multiplicities where the encoder drops keys
+(`dropsAt`). -/
+theorem fnsFwdVar_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hne : R0.program ≠ Re.program)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {t : Ty} {k : Kind} (hg : (t, k) ∈ C.fnKinds)
+    (he : erase t = t) {f : Value} (hv : admitted (varOracle O C R0 Re Ls) R0.program t f = true) :
+    ∃ w f', equiv_value f w = true ∧
+      Rel (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+        (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) k w f' ∧
+      admissible (varOracle O C R0 Re Ls) Re.program ((varOracle O C R0 Re Ls).lambdas Re.program)
+        (encTy C.names t) f' = true ∧
+      (dropsAt C.names (sigOf C) t = true → Sums (varOracle O C R0 Re Ls) Re.program C.names t f') := by
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hs1 : SameRest O (varOracle O C R0 Re Ls) := encOracle_same hO
+  have hrel : relAt O C R0 Re = relAt (varOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
+  have hveq : veq O R0.program = veq (varOracle O C R0 Re Ls) R0.program := veq_oracle hs1
+  have hro := rel_oracle hs1 (P := Re.program) (N := C.names) (R := relAt O C R0 Re)
+    (E := fun _ => veq O R0.program) (T0 := elemsAt C) (S := sigOf C)
+  have had1 : ∀ t v, admitted (varOracle O C R0 Re Ls) R0.program t v = admitted O R0.program t v :=
+    encOracle_admitted_Ps hO hTW hR hne
+  have hae := admissible_oracle hO.toSoundRest hO1.toSoundRest
+  rw [had1] at hv
+  obtain ⟨w, f', q, h1, h2, h3⟩ := hf _ _ hg he f (.inr hv)
+  rw [hro, hrel, hveq] at h1
+  exact ⟨w, f', q, h1, by
+    rw [← hae, show (varOracle O C R0 Re Ls).lambdas Re.program = Ls from encOracle_lambdas]; exact h2,
+    fun hd => h3 hd _ hO1⟩
+
+/-- `admitsFwd_of`'s encodings, with `Sums` where the encoder drops keys (`fnsFwdVar_of`). -/
+theorem admitsFwdS_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {Te : Types}
+    {tys tys' : List TypeBinding} (hTe : typesBelow C Te = true)
+    (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys') {S : Sig} {ok : Ty → Prop}
+    {K : Kind → Prop} {X : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} (hD : ∀ s args k, D s args k →
+      (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args)
+    {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    (hpt : PosTy S C.names (TeOf Te) ok K X (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) D
+      (.FunctionType ts u) (.fn ks k))
+    (hg : (atTy (elemTy C.elems) Te (.FunctionType ts u), .fn ks k) ∈ C.fnKinds)
+    (ee : erase ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) =
+      (varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) :
+    ∀ f, admitted (varOracle O C R0 Re Ls) R0.program ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) f = true →
+      ∃ w f', equiv_value f w = true ∧
+        Rel (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+          (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) (.fn ks k) w f' ∧
+        admissible (varOracle O C R0 Re Ls) Re.program ((varOracle O C R0 Re Ls).lambdas Re.program)
+          (encTy C.names ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u))) f' = true ∧
+        (dropsAt C.names (sigOf C) ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) = true →
+          Sums (varOracle O C R0 Re Ls) Re.program C.names
+            ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) f') := by
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  simp only [typesBelow, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hTe
+  have hT0 : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemTy C.elems) tys tys' :=
+    ⟨fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.1 i T h,
+      fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.1 i T h, hT.2.2.1,
+      fun i T h hq => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.2.2 i T h hq⟩
+  have er : (varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u) = atTy (elemTy C.elems) Te (.FunctionType ts u) :=
+    atTy_pos hO1 (fun p hp => (hTe p hp).1) hT0 hD hpt ee
+  intro f hf1
+  rw [er] at hf1 ee ⊢
+  exact fnsFwdVar_of hO hTW hR hne hf hg ee hf1
 
 /-- The functions of the encoded program are the encodings of those of the input, at the types of functions of the
 coverage where `varOracle` admits only encodings. -/
