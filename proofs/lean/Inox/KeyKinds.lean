@@ -38,12 +38,6 @@ def classTy : Inox.Prim.PrimC → Ty
 theorem erase_primTy : ∀ c : Inox.Prim.PrimC, erase (classTy c) = classTy c := by
   intro c; cases c <;> simp [classTy, erase]
 
-/-- The primitive classes whose values are those of their types: all but the floating-point numbers of
-formats that `fp_format` refuses. -/
-def primOk : Inox.Prim.PrimC → Bool
-  | .fp e s => fp_format e s
-  | _ => true
-
 /-- Whether a kind has no functions nor propositions in it. -/
 abbrev foK (k : Kind) : Bool := foKind (fun _ => true) k
 
@@ -62,7 +56,7 @@ inductive KTy (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (E : Nat 
       KTy ar pk ek E k (.RefinementType x t p)
   | int : KTy ar pk ek E .int .IntegerType
   | bool : KTy ar pk ek E .bool .BooleanType
-  | prim {c : Inox.Prim.PrimC} (hc : primOk c = true) : KTy ar pk ek E (.prim c) (classTy c)
+  | prim {c : Inox.Prim.PrimC} : KTy ar pk ek E (.prim c) (classTy c)
   | tuple {ks : List Kind} {ts : List Ty} (h : KTys ar pk ek E ks ts) :
       KTy ar pk ek E (.tuple ks) (.TupleType ts)
   | set {k : Kind} {t : Ty} (h : KTy ar pk ek E k t) : KTy ar pk ek E (.set k) (.SetType t)
@@ -90,7 +84,7 @@ inductive KTyF (ar : Id → Option Nat) (pk : Kind) (T : Nat → Ty) : Kind → 
   | elem (i : Nat) : KTyF ar pk T (.elem i) (T i)
   | int : KTyF ar pk T .int .IntegerType
   | bool : KTyF ar pk T .bool .BooleanType
-  | prim {c : Inox.Prim.PrimC} (hc : primOk c = true) : KTyF ar pk T (.prim c) (classTy c)
+  | prim {c : Inox.Prim.PrimC} : KTyF ar pk T (.prim c) (classTy c)
   | tuple {ks : List Kind} {ts : List Ty} (h : KTysF ar pk T ks ts) : KTyF ar pk T (.tuple ks) (.TupleType ts)
   | set {k : Kind} {t : Ty} (h : KTyF ar pk T k t) : KTyF ar pk T (.set k) (.SetType t)
   | map {k v : Kind} {t u : Ty} (hk : KTyF ar pk T k t) (hv : KTyF ar pk T v u) :
@@ -163,7 +157,7 @@ theorem KTy.fo : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → foK k = true �
   | _, _, .refine h, hk => by simp only [erase]; exact KTy.fo h hk
   | _, _, .int, _ => .int
   | _, _, .bool, _ => .bool
-  | _, _, .prim hc, _ => by rw [erase_primTy]; exact .prim hc
+  | _, _, .prim, _ => by rw [erase_primTy]; exact .prim
   | _, _, .tuple h, hk => by simp only [erase]; exact .tuple (KTys.fo h hk)
   | _, _, .set h, hk => by simp only [erase]; exact .set (KTy.fo h hk)
   | _, _, .map h h', hk => by
@@ -224,7 +218,7 @@ theorem KTyF.count : ∀ {k : Kind} {t u : Ty}, KTyF ar pk T k t → KTyF ar pk 
   | _, _, _, .elem _, .elem _, _, _ => rfl
   | _, _, _, .int, .int, _, _ => rfl
   | _, _, _, .bool, .bool, _, _ => rfl
-  | _, _, _, .prim _, .prim _, _, _ => rfl
+  | _, _, _, .prim, .prim, _, _ => rfl
   | _, _, _, .tuple h, .tuple h', j, c => by
     simp only [erase]; rw [count_upto, count_upto]; exact countP_pw (KTysF.count h h') j c
   | _, _, _, .set h, .set h', j, c => by
@@ -271,7 +265,7 @@ theorem KTy.resolve : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t →
   | _, _, .refine h => by rw [hO.resolve]; simp only [erase]; exact KTy.resolve h
   | _, _, .int => by rw [hO.resolve]; exact .int
   | _, _, .bool => by rw [hO.resolve]; exact .bool
-  | _, _, .prim hc => by rename_i c; cases c <;> (rw [hO.resolve]; exact .prim hc)
+  | _, _, .prim => by rename_i c; cases c <;> (rw [hO.resolve]; exact .prim)
   | _, _, .tuple h => by rw [hO.resolve]; simp only [erase]; exact .tuple (KTys.resolve h)
   | _, _, .set h => by rw [hO.resolve]; simp only [erase]; exact .set (KTy.resolve h)
   | _, _, .map h h' => by
@@ -315,7 +309,7 @@ theorem KTy.mono : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek 
   | _, _, .refine h => .refine (KTy.mono h)
   | _, _, .int => .int
   | _, _, .bool => .bool
-  | _, _, .prim hc => .prim hc
+  | _, _, .prim => .prim
   | _, _, .tuple h => .tuple (KTys.mono h)
   | _, _, .set h => .set (KTy.mono h)
   | _, _, .map h h' => .map (KTy.mono h) (KTy.mono h')
@@ -343,7 +337,7 @@ theorem KTy.congr : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek
   | _, _, .refine h => .refine (KTy.congr h)
   | _, _, .int => .int
   | _, _, .bool => .bool
-  | _, _, .prim hc => .prim hc
+  | _, _, .prim => .prim
   | _, _, .tuple h => .tuple (KTys.congr h)
   | _, _, .set h => .set (KTy.congr h)
   | _, _, .map h h' => .map (KTy.congr h) (KTy.congr h')
@@ -380,7 +374,7 @@ theorem KeysK.pure (T0 : Nat → Ty) : KeyPure S T0 := by
   induction hk with
   | int => exact .int
   | bool => exact .bool
-  | prim h => cases h <;> first | exact .prim rfl | (exact .prim (by assumption))
+  | prim h => cases h <;> exact .prim
   | refine _ ih => simp only [pureKind, erase]; exact ih
 
 /-- The maps of each first-order kind compare with an equivalence, where the types of the elements of
@@ -426,7 +420,7 @@ def keyTyB (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (fe : Nat �
   | k, .RefinementType _ t _ => keyTyB ar pk ek fe Te k t
   | .int, .IntegerType => true
   | .bool, .BooleanType => true
-  | .prim c, t => primOk c && tyBeq (classTy c) t
+  | .prim c, t => tyBeq (classTy c) t
   | .tuple ks, .TupleType ts => keyTysB ar pk ek fe Te ks ts
   | .set k, .SetType t => keyTyB ar pk ek fe Te k t
   | .map k v, .MapType t u => keyTyB ar pk ek fe Te k t && keyTyB ar pk ek fe Te v u
@@ -463,7 +457,7 @@ theorem keyTyB_sound {ar : Id → Option Nat} {pk : Kind} {ek : Nat → Kind} {f
     · exact .refine (keyTyB_sound h)
     · exact .int
     · exact .bool
-    · simp only [Bool.and_eq_true] at h; cases tyBeq_eq _ _ h.2; exact .prim h.1
+    · cases tyBeq_eq _ _ h; exact .prim
     · exact .tuple (keysTyB_sound h)
     · exact .set (keyTyB_sound h)
     · simp only [Bool.and_eq_true] at h; exact .map (keyTyB_sound h.1) (keyTyB_sound h.2)

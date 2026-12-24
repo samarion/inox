@@ -10,12 +10,11 @@ import all Inox.Semantics
 /-!
 # The written types of map keys are of the kinds that the encoder gives them
 
-`keyOkK K ar pk tp t` checks a written type of keys: base types, floating-point numbers of the formats
-of `fp_format`, the type parameters of `tp`, tuples, sets, maps and bags of these, types of functions and
-propositions, and datatypes with as many type arguments as `ar` gives their sorts, which are themselves
-such types for the sorts whose kinds hold them (`K.gen`), and else closed types of the kind `pk`. Under
-any substitution of the type parameters that gives those of `tp` kinds of `KTy`, the type is then of `KTy`
-at the kind that the encoder gives it (`kty_kindOf`).
+`keyOkK K ar pk tp t` checks a written type of keys: base types, the type parameters of `tp`, tuples, sets,
+maps and bags of these, types of functions and propositions, and datatypes with as many type arguments as
+`ar` gives their sorts, which are themselves such types for the sorts whose kinds hold them (`K.gen`), and
+else closed types of the kind `pk`. Under any substitution of the type parameters that gives those of `tp`
+kinds of `KTy`, the type is then of `KTy` at the kind that the encoder gives it (`kty_kindOf`).
 -/
 
 namespace Inox.Encoded
@@ -69,8 +68,7 @@ mutual
 /-- The written types of keys whose kinds are of `KTy` at their types (`kty_kindOf`). -/
 def keyOkK (K : EncCfg) (ar : Id → Option Nat) (pk : Kind) (tp : Id → Bool) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .RoundingModeType | .BagType _ | .FunctionType _ _ | .PiType _ _ | .PropType => true
-  | .FPType e s => fp_format e s
+  | .FPType _ _ | .RoundingModeType | .BagType _ | .FunctionType _ _ | .PiType _ _ | .PropType => true
   | .TypeParameter a => tp a
   | .TupleType ts => keyOkKs K ar pk tp ts
   | .SetType t | .RefinementType _ t _ => keyOkK K ar pk tp t
@@ -115,15 +113,13 @@ theorem kty_kindOf : ∀ {t : Ty}, keyOkK K ar pk tp t = true →
     KTy ar pk ek E (kindOf K (erase (subst_type sub t))) t
   | .IntegerType, _ => by simp only [subst_type, erase, kindOf]; exact .int
   | .BooleanType, _ => by simp only [subst_type, erase, kindOf]; exact .bool
-  | .UnitType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .unit) rfl
-  | .CharType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .char) rfl
-  | .RealType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .real) rfl
-  | .StringType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .string) rfl
-  | .BVType sg w, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .bv sg w) rfl
-  | .RoundingModeType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .rm) rfl
-  | .FPType e s, h => by
-    simp only [keyOkK] at h
-    simp only [subst_type, erase, kindOf]; exact .prim (c := .fp e s) h
+  | .UnitType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .unit)
+  | .CharType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .char)
+  | .RealType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .real)
+  | .StringType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .string)
+  | .BVType sg w, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .bv sg w)
+  | .RoundingModeType, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .rm)
+  | .FPType e s, _ => by simp only [subst_type, erase, kindOf]; exact .prim (c := .fp e s)
   | .TypeParameter a, h => htp a h
   | .BagType _, _ => by simp only [subst_type, erase, kindOf]; exact .bag
   | .FunctionType _ _, _ => .fn (by simp [subst_type, erase, kindOf, foKind])
