@@ -3604,8 +3604,35 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (iteTrue e)) (k + 1) q'
           (hN' _ (le_trans (le_max_right N N') hm)) (hN _ (le_trans (le_max_left N N') hm))⟩
       · -- without the typings that are assumed anywhere in it
-        simp only [droppedOk, Bool.and_eq_true, Bool.not_eq_true'] at hasm
-        obtain ⟨⟨-, hfe⟩, hok⟩ := hasm
+        have hdrop : ∃ q0, (∃ N0 : Int, ∀ m, N0 ≤ m → feval (appGraph cd O R L (codesT O R.program cd)
+              (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q0 =
+            feval (appGraph cd O R L (codesT O R.program cd)
+              (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') q') ∧
+            Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
+              (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+              (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+                100 q0) = false ∧
+            (trueLit (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+              100 q0) || lowerOkW R r L (lowM R r L) (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+              100 q0) || (R.finals.any fun q => holdsCheck (L.sig R) (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L)
+              (keptPairs R L (linkProgram R r L0) L.sortPairs) (L.ctx R)
+              R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+              100 q0))) || plowOk R r L (dropG (heldConds R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
+              100 q0)) = true := by
+          simp only [droppedOk, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hasm
+          rcases hasm with ⟨-, hfe, hok⟩ | ⟨-, hfe, hok⟩
+          · exact ⟨q', ⟨0, fun _ _ => rfl⟩, hfe, by simpa only [Bool.or_eq_true] using hok⟩
+          · obtain ⟨N, hN⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codesT O R.program cd)
+                (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) _
+              fun e he => (hAsm e (Bool.and_eq_true_iff.mp (List.mem_filter.mp he).2).1).imp
+                fun _ h m hm => fevalA_of_boolA (h m hm)
+            refine ⟨_, ⟨0, fun m _ => dropQ_eval hO (N := N) (fun g hg => ?_) 100 q' m⟩, hfe,
+              by simpa only [Bool.or_eq_true] using hok⟩
+            have hs := (Bool.and_eq_true_iff.mp (List.mem_filter.mp hg).2).2
+            split at hs
+            · exact callHolds_of_eval fun m hm => hN m hm _ hg
+            · cases hs
+        obtain ⟨q0, ⟨N0, hq0⟩, hfe, hok⟩ := hdrop
         obtain ⟨N, hN⟩ := hOk _ hok
         obtain ⟨N', hN'⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codesT O R.program cd)
             (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) _
@@ -3613,9 +3640,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             (fun he => (hAsm (iteTrue e) (List.mem_filter.mp he).2).imp fun _ h m hm =>
               fevalA_of_boolA (iteTrue_true (h m hm)))
             fun he => ⟨0, fun m _ => hFree e (List.mem_filter.mp he).2 m⟩
-        exact hPHq q' ⟨max N N', fun m hm => phe_of_eval ((dropG_eval
-          (hN' _ (le_trans (le_max_right N N') hm)) 100 q').symm.trans
-          ((hN _ (le_trans (le_max_left N N') hm)).2 hfe))⟩
+        exact hPHq q' ⟨max N0 (max N N'), fun m hm => phe_of_eval
+          ((hq0 m (le_trans (le_max_left _ _) hm)).symm.trans ((dropG_eval
+          (hN' _ (le_trans (le_trans (le_max_right N N') (le_max_right _ _)) hm)) 100 q0).symm.trans
+          ((hN _ (le_trans (le_trans (le_max_left N N') (le_max_right _ _)) hm)).2 hfe)))⟩
     · obtain ⟨N, hN⟩ := hLowF q' hlowC
       exact ⟨N, .inl (hN N (le_refl _))⟩
     pick_goal 3

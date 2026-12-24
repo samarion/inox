@@ -347,7 +347,7 @@ theorem strippedOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
 theorem droppedOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk { R with interps := is } r L Γs ok = droppedOk R r L Γs ok := by
-  funext q; simp only [droppedOk, heldConds, typedAsm_interps]
+  funext q; simp only [droppedOk, heldConds, heldQuants, typedAsm_interps]
   rfl
 
 theorem lowerOk_interps (R : InputRead) (is : List Interpretation) (L : Link)

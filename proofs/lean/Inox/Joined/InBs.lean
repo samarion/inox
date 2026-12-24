@@ -134,7 +134,7 @@ theorem freeTrue_inBs (Γs : List (Id × Ty)) :
 
 theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
-  funext q; simp only [droppedOk, heldConds, typedAsm_inBs, freeTrue_inBs]
+  funext q; simp only [droppedOk, heldConds, heldQuants, typedAsm_inBs, freeTrue_inBs]
 
 theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
 

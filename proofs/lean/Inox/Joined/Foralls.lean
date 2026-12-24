@@ -7373,13 +7373,22 @@ def heldConds (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty))
   ((asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)) ++
     (impConds 100 q').filter (freeTrue R r L Γs)
 
+/-- The conditions of the assumptions in the bodies of the quantifiers that the expression `q'` of the
+query assumes that are typings of variables which `typedAsm` says hold. -/
+def heldQuants (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) : List Expr :=
+  (quantConds 100 q').filter fun e => typedAsm R L Γs e &&
+    (e matches .FunctionInvocation _ [] [.Variable _])
+
 /-- The expression `q'` of the query, which has no equality of function values, is accepted by `ok`
 without its assumptions of typings of the variables, nor its premises that hold (`heldConds`), wherever
-they are. -/
+they are outside of its binders, or also in the quantifiers that it assumes (`heldQuants`). -/
 def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool)
     (q' : Expr) : Bool :=
   let gs := heldConds R r L Γs q'
-  !gs.isEmpty && !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q') && ok (dropG gs 100 q')
+  let hs := heldQuants R L Γs q'
+  let dropped (q : Expr) : Bool :=
+    !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q) && ok (dropG gs 100 q)
+  !gs.isEmpty && dropped q' || !hs.isEmpty && dropped (dropQ hs 100 q')
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
@@ -7853,12 +7862,14 @@ def Link.withAlphaTys (L : Link) (R : InputRead) : Link :=
       else (g, k, T) }
 
 /-- The link where the typing symbols of the types of the uninterpreted functions without their
-refinements are those of the types with them, where the functions needn't terminate outside of the refinements
-of their parameters (`totalFnTy`): Inox names the typing of such a function without the refinements, also
-where functions are total, and the interpretation is of the type with them only (`Link.utypOf`). -/
+refinements are those of the types with them, where the functions needn't terminate outside of the
+refinements of their parameters (`totalFnTy`), also where these functions are read as variables: Inox
+names the typing of such a function without the refinements, also where functions are total, and the
+interpretation is of the type with them only (`Link.utypOf`). -/
 def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
   if !R.total then L else
-  let Ts := L.ψ.filterMap fun (f, _) => (L.unintTyOf R f).filter fun T => isFnTy T && !totalFnTy T
+  let Ts := L.ψ.filterMap fun (f, _) =>
+    ((L.unintTyOf R f).or ((R.vars.lookup f).map (R.tyOf f))).filter fun T => isFnTy T && !totalFnTy T
   { L with tys := L.tys.map fun (g, k, T) =>
       (g, k, if k matches .any then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
 
