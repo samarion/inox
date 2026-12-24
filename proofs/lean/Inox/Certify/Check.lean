@@ -192,11 +192,23 @@ that the link lowers from the input. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   markRound R L ((markAll r).equations.length + (markAll r).safe.length + 1) (markAll r)
 
+/-- The rounds of `markRound` on the equations alone: those marked whose bodies may get stuck
+(`safeCheck`) lose their marks until none does, in at most `n` rounds, and the free functions keep
+theirs. -/
+def markEqs : Nat → TermSteps → TermSteps
+  | 0, r => { r with equations := r.equations.map fun e => { e with safe := false } }
+  | n + 1, r =>
+    let equations := r.equations.map fun e => { e with safe := e.safe && safeCheck (dataOf r) (sigsR r) e }
+    if equations.map (·.safe) == r.equations.map (·.safe) then r
+    else markEqs n { r with equations }
+
 /-- Whether the steps `r` may be of the fragment, once the functions that never get stuck are
-marked (`markSafe`): with all of them marked (`markAll`). It only sets aside, before the input is
+marked (`markSafe`): with all of the free functions marked, as the link may keep them, and the
+equations whose bodies then can't get stuck (`markEqs`). It only sets aside, before the input is
 read, the steps that no marks bring into the fragment: the proofs use nothing of it but that the
 steps trust nothing, and `linkedCheck` decides the fragment again with the marks that hold. -/
-def sourceGate (r : TermSteps) : Bool := sourceCheck (markAll r)
+@[irreducible] def sourceGate (r : TermSteps) : Bool :=
+  sourceCheck (markEqs (r.equations.length + 1) (markAll r))
 
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
@@ -229,8 +241,8 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   let ws := witDiffs R r L0
   let R := R.addVarsL ws
   let L := L0.addWits ws
-  -- the link of the steps as they are read, first, to give up early
-  if !(R.funTysOk && linkedCheck R r L) then none else
+  -- the link of the steps with the functions that never get stuck marked, first, to give up early
+  if !(R.funTysOk && linkedCheck R (markSafe R r L) L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
     "the input has no solution"
 
