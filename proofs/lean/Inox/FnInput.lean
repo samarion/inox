@@ -120,7 +120,7 @@ theorem atTy_arg (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : T
         exact ⟨_, h, hr _ h⟩
     obtain ⟨u, hu⟩ := this
     rw [elemAt_eq hO hT hu hx, atTy_of_elemAt hu]
-  | pure _ hc _ =>
+  | pure _ hc _ | inst _ hc _ _ _ =>
     rw [resolve_closed hO _ _ hc]
     exact (atTy_of_elemAt (by simp [elemAt, hc])).symm
   | refine _ _ =>

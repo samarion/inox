@@ -69,6 +69,9 @@ theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | pure h hc he =>
     rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
     exact pure_alike hB hSo hC h
+  | inst h hc he hPc hw =>
+    rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
+    exact inst_alike hB hSo hPc hw hC h
   | @bag i t k _ hk hi ih =>
     have e := hB.erased i
     rw [hO.resolve, encTy, hO.resolve tys']

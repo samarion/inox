@@ -108,6 +108,7 @@ theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {t : Ty} {
   | elem h hq hk => exact .elem h (hX.quantQ _ hq) (hX.bag _ _ hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => exact .pure h hc he
+  | inst h hc he hPc hw => exact .inst h hc he hPc hw
   | bag _ hk hT ih => exact .bag ih (hX.bag _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hk.move hX) hn
   | map _ _ hk hn hm ih iv => exact .map ih iv (hk.move hX) hn hm

@@ -2380,6 +2380,7 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
     exact .elem (hTe _ _ h) (by simp only [sigOf, quantOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => exact .pure h hc he
+  | inst h hc he hPc hw => exact .inst h hc he hPc hw
   | bag _ hk h ih => exact .bag ih (hB _ _ _ h hk) (hTe _ _ h)
   | set _ hk hn ih => exact .set ih (fo_sigOf hk) hn
   | map _ _ hk hn hm ih iv => exact .map ih iv (fo_sigOf hk) hn hm

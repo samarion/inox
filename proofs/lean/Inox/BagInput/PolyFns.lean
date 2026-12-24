@@ -2318,11 +2318,16 @@ theorem argTy_sig {S S' : Sig} {N : Names} {Te : Nat → Ty → Prop} (hb : ∀ 
     (hq : ∀ i, S.quant i = true → S'.quant i = true) (hp : S'.paramKind = S.paramKind)
     (hf : ∀ k, Fo S k → Fo S' k) (hs : ∀ t, Inox.Typing.PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t →
       Inox.Typing.PureTy S'.sorts S'.ok (Inox.CallPred.Pred S'.calls) [] t)
+    (hi : ∀ {t k}, S.inst [] t k → S.PCtorsOk → (∀ d, S.sorts N.wbag ≠ some d) →
+      S'.inst [] t k ∧ S'.PCtorsOk ∧ ∀ d, S'.sorts N.wbag ≠ some d)
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k) : ArgTy S' N Te t k := by
   induction h with
   | elem h hq' hk => exact .elem h (hq _ hq') (hb _ _ hk)
   | refine _ ih => exact .refine ih
   | pure h hc he => rw [← hp]; exact .pure (hs _ h) hc he
+  | inst h hc he hPc hw =>
+    obtain ⟨h', hPc', hw'⟩ := hi h hPc hw
+    exact .inst h' hc he hPc' hw'
   | bag _ hk hT ih => exact .bag ih (hb _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hf _ hk) hn
   | map _ _ hk hn hm ih iv => exact .map ih iv (hf _ hk) hn hm
@@ -2356,7 +2361,8 @@ theorem lamTyOk_fits (hel : elemsOk C.plain = true) (xs : List Id) (us : List Ty
   rw [resolve_closed hO tys (.TupleType ts) (by simpa [closedTy] using hcl)]
   rw [Inox.Bridge.resolve_empty hO, ek] at ha
   simp only [erase, erase_all_erase_all] at ha ⊢
-  exact argTy_sig (S := sigOf C) (S' := { sigOfN C with lamTys := lt }) (fun _ _ h => h) (fun _ h => h) rfl (fun _ h => h) (fun _ h => h) ha
+  exact argTy_sig (S := sigOf C) (S' := { sigOfN C with lamTys := lt }) (fun _ _ h => h) (fun _ h => h) rfl (fun _ h => h) (fun _ h => h)
+    (fun h hPc hw => ⟨h, hPc, hw⟩) ha
 
 /-! ## The functions of the instances -/
 

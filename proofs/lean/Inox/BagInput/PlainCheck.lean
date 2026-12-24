@@ -164,6 +164,10 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
   | pure hp =>
     rw [he] at hp
     exact tyOkS_pure hprim h hp he
+  | inst hp =>
+    have hp' := inst_pure hp
+    rw [he, List.map_nil] at hp'
+    exact tyOkS_pure hprim h hp' he
   | bag _ hk hT ih =>
     simp only [erase, Ty.BagType.injEq] at he
     simp only [tyOkS, Bool.and_eq_true]

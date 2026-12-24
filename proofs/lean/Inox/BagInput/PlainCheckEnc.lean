@@ -367,6 +367,11 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
     rw [resolve_closed hO tys _ hc, he, hen]
     rw [he] at hp
     exact cmpOkE_pureTy (fun e hm => by simp only [Bool.and_eq_true]; exact hsorts e hm) hp he
+  | inst hp hc hen =>
+    rw [resolve_closed hO tys _ hc, he, hen]
+    have hp' := inst_pure hp
+    rw [he, List.map_nil] at hp'
+    exact cmpOkE_pureTy (fun e hm => by simp only [Bool.and_eq_true]; exact hsorts e hm) hp' he
   | bag _ _ _ ih =>
     simp only [erase, Ty.BagType.injEq] at he
     rw [resolve_bagT hO]
@@ -439,6 +444,15 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
     rw [resolve_closed hO tys _ hc, hen]
     rw [he] at hp
     refine tyOkS_pureTy hprim (fun e hm => ?_) hp he
+    have := hsorts e hm
+    simp only [Bool.not_eq_true'] at this
+    exact ⟨List.contains_iff_mem.2 (List.mem_append_left _ (List.mem_map.2 ⟨_, hm, rfl⟩)),
+      this.1, this.2, rfl⟩
+  | inst hp hc hen =>
+    rw [resolve_closed hO tys _ hc, hen]
+    have hp' := inst_pure hp
+    rw [he, List.map_nil] at hp'
+    refine tyOkS_pureTy hprim (fun e hm => ?_) hp' he
     have := hsorts e hm
     simp only [Bool.not_eq_true'] at this
     exact ⟨List.contains_iff_mem.2 (List.mem_append_left _ (List.mem_map.2 ⟨_, hm, rfl⟩)),
