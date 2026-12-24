@@ -393,7 +393,7 @@ theorem contractRuns_ok [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects)
   have hlp : (param_ids d.ps).length = vs.length := paramsTyped_length hvs
   obtain ⟨bs0, hbs0⟩ := bind_all_ok' (ids := param_ids d.ps) (vs := vs) hlp
   have hlen := Inox.Lowered.vks_length hvks1
-  obtain ⟨n, a, hev, -, hvk⟩ := def_call_back hO hRsp hTW hL htot (assumesQD_of htot hpa) (assumesQDL_of htot hpa) hf
+  obtain ⟨n, a, hev, -, hvk⟩ := def_call_back hO hRsp hTW hL htot hpa (assumesQD_of htot hpa) (assumesQDL_of htot hpa) hf
     (θ := o.getD []) (fun θ' h => by
       subst h
       exact tysAt_of hat) hnd (hlp.trans hlen.2.symm) hbs0 (hlp.trans hlen.1) hvh hvks1 hq
