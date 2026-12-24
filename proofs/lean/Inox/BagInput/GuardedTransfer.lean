@@ -927,6 +927,14 @@ theorem interpsTypedAt_standIn {O : Oracle} (hO : O.Sound) {R : InputRead} {A : 
       bodies_standIn hO.toSoundRest (A := A) hAf hid hit hL hGT hf hl)
     n.toNat n le_rfl
 
+/-- In a program without interpretations, the tables have no instance of an interpretation, so the calls of
+interpretations are typed vacuously. -/
+theorem interpsTypedAt_nil {A : Ask} {O : Oracle} {P Pe : Program} (h : pIs P = []) (n : Int) :
+    InterpsTypedAt A P O Pe n := by
+  intro GT hGT f tps Ts U hf
+  obtain ⟨_, _, _, _, _, _, hl, -⟩ := findInterp_sig hGT hf
+  rw [h] at hl; simp [lookup_interpretation] at hl
+
 /-- `interpsTypedAt_standIn` at the values whose collections the semantics admits (`Ask.colls`), where the program and
 that of the stand-ins compare values alike. -/
 theorem interpsTypedAt_colls {O : Oracle} (hO : O.Sound) {R : InputRead}
