@@ -79,10 +79,10 @@ def templateLams (certificate : Sexp) : List (String × Sexp) :=
 
 /-- The lambdas of the source expression `s` where the expression `t` of a template has symbols, each with the
 symbol, if the two are the same otherwise, up to the names `ρ` of the variables of `t` in `s`. -/
-partial def lamsAt (ρ : List (String × String)) (t s : Sexp) : Option (List (String × Sexp)) :=
+partial def pairedLams (ρ : List (String × String)) (t s : Sexp) : Option (List (String × Sexp)) :=
   let all (ρ : List (String × String)) (ts ss : List Sexp) : Option (List (String × Sexp)) :=
     if ts.length != ss.length then none else
-      ((ts.zip ss).mapM fun (t, s) => lamsAt ρ t s).map List.flatten
+      ((ts.zip ss).mapM fun (t, s) => pairedLams ρ t s).map List.flatten
   match t, s with
   | .atom a, .expr (.atom "lambda" :: _) => some [(a, s)]
   | .atom a, .atom b => if (ρ.lookup a).getD a == b then some [] else none
@@ -93,9 +93,9 @@ partial def lamsAt (ρ : List (String × String)) (t s : Sexp) : Option (List (S
       let rest : Sexp → List Sexp := fun | .expr (_ :: es) => es | e => [e]
       do
         let ls ← all ρ (bs.flatMap rest) (bs'.flatMap rest)
-        let ls' ← lamsAt ((bs.filterMap name).zip (bs'.filterMap name) ++ ρ) b b'
+        let ls' ← pairedLams ((bs.filterMap name).zip (bs'.filterMap name) ++ ρ) b b'
         some (ls ++ ls')
-    else do some ((← all ρ bs bs') ++ (← lamsAt ρ b b'))
+    else do some ((← all ρ bs bs') ++ (← pairedLams ρ b b'))
   | .expr ts, .expr ss => all ρ ts ss
   | _, _ => none
 
@@ -121,7 +121,7 @@ def innerTemplateLams (certificate : Sexp) : List (String × Sexp) :=
           | .expr [.atom x, S] => some (x, S)
           | _ => none
         if (vars ps).map (·.2) != (vars ps').map (·.2) then [] else
-          (lamsAt (((vars ps).map (·.1)).zip ((vars ps').map (·.1))) b b').getD []
+          (pairedLams (((vars ps).map (·.1)).zip ((vars ps').map (·.1))) b b').getD []
       | _ => []
     | _ => []
   inner.foldl (fun acc p => if (lams ++ acc).any (·.1 == p.1) then acc else acc ++ [p]) []

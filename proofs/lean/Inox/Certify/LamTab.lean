@@ -107,12 +107,19 @@ def lamPairsS (R : InputRead) (L : Link) (D : List Data) (o1 o2 : Option LamSrc)
     else []
   | _, _ => []
 
-/-- `namePairsWith` of lambdas, each with whether the link accepts it. -/
+/-- What the rules read of a lambda that the query names: whether the link accepts it (`srcOk2`), and the
+lambda without the lets around it (`lamSrc?`) and with them (`letSrc?`). -/
+structure ReadName where
+  ok : Bool
+  src : Option LamSrc
+  lets : Option LamSrc
+
+/-- `namePairsWith` of lambdas that are read once. -/
 def namePairsS (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc)
-    (a1 a2 : Bool × Option LamSrc) : List (List (SmtTerm × SmtTerm)) :=
-  let ps := if a1.1 && a2.1 then lamPairsS R L D a1.2 a2.2 else []
-  if ps.isEmpty && a1.1 && a2.1 then
-    match a1.2, a2.2 with
+    (a1 a2 : ReadName) : List (List (SmtTerm × SmtTerm)) :=
+  let ps := if a1.ok && a2.ok then lamPairsS R L D a1.lets a2.lets else []
+  if ps.isEmpty && a1.ok && a2.ok then
+    match a1.src, a2.src with
     | some s1, some s2 => innerPairs R L D Ns s1 s2
     | _, _ => []
   else ps
@@ -126,8 +133,9 @@ def lamEqXOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let L1 := { L with ur := [] }
   let L2 := L.withRefs R r
-  let ns : List (LamName LamRef × Bool × Option LamSrc) := ns.map fun n => (n, srcOkB R L1 D S Γ n.ref && srcOkB R L2 D S Γ n.ref, lamSrc? R L D Γ n.ref)
-  let Ns := ns.filterMap fun n => if n.2.1 then (n.2.2.filter (·.okB)).map (⟨n.1, ·⟩) else none
+  let ns : List (LamName LamRef × ReadName) := ns.map fun n =>
+    (n, ⟨srcOkB R L1 D S Γ n.ref && srcOkB R L2 D S Γ n.ref, lamSrc? R L D Γ n.ref, letSrc? R L D Γ n.ref⟩)
+  let Ns := ns.filterMap fun n => if n.2.ok then (n.2.src.filter (·.okB)).map (⟨n.1, ·⟩) else none
   (ns.flatMap fun n1 => ns.flatMap fun n2 => if n1.1.code = n2.1.code then [] else
     ((namePairsS R L D Ns n1.2 n2.2).map (Inox.Rules.lamEqClause n1.1 n2.1)).filter
       fun c => decide (__smtx_typeof c = .Bool)).eraseDups
