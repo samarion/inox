@@ -277,6 +277,25 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
 end
 
 /-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, with or without type
+parameters, where `P` interprets those without type parameters as bodies that the encoding of the body
+of the input encodes as (`unints_sigOf_plain'`, `unints_sigOf_gen`). -/
+theorem unints_sigOf' (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true) (hE : InterpsEncodable C R0)
+    (hEG : InterpsEncodableG C R0) {P : Program}
+    (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → ∃ b'', InterpIn f [] ps b'' P ∧
+        ∀ b ks k, inBody R0 f = b → (∀ T, unintTyOf R0 f = some T →
+            pkinds C [] (erase_all (paramTysOf T)) = some ks ∧ pkind C [] (erase (resTyOf T)) = some k) →
+          Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b' k false →
+          Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b'' k false)
+    (hPG : ∀ f tps, genKeep C R0 f tps = true → lookup_interpretation (progInterps P) f (encTys C.names tps) =
+      lookup_interpretation (genInterps C R0) f (encTys C.names tps)) :
+    UnintsAt C R0.program P (elemsAt C) := by
+  intro f is ks k hu
+  cases hx : unintTParams C f with
+  | none => exact unints_sigOf_plain' hFA hc hE hP hx hu
+  | some xs => exact unints_sigOf_gen hFA hc hEG hPG hx hu
+
+/-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, with or without type
 parameters (`unints_sigOf_plain`, `unints_sigOf_gen`). -/
 theorem unints_sigOf (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true) (hE : InterpsEncodable C R0)
     (hEG : InterpsEncodableG C R0) {P : Program}

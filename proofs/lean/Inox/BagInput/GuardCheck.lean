@@ -1,0 +1,296 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+-- SPDX-License-Identifier: Apache-2.0
+public import Inox.BagInput.Unints
+public import Inox.BagInput.LamChecks
+public import Inox.Joined.GtOf
+public import Inox.Joined.FreeVars
+public import Inox.Joined.InstComplete
+public import Inox.Joined.GuardedBodies
+public import Inox.EncodesCheck
+public import Inox.EncodesSubst
+import all Inox.Semantics
+
+@[expose] public section
+
+/-!
+# Interpretations that check the refinements of their results
+
+Under total functions, the typing of an interpretation asks for results in the refinement of the type
+of the result also at arguments that break the refinements of the types of the parameters
+(`ResultsRefined`). An interpretation whose body checks the refinement of its result, and fails where it
+doesn't hold (`guardWrap`), has these. The encoded input declares another refinement of the result: the
+encoded interpretation checks that one (`setGuard`), where the encoder makes it of the one of the input
+(`guardCheck`).
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
+
+/-- The body after `n` bindings of variables, whose guard is `p`. -/
+def setGuardIn (p : Expr) : Nat → Expr → Expr
+  | 0, .Let y v (.IfExpr _ t f) => .Let y v (.IfExpr p t f)
+  | n + 1, .Let x v r => .Let x v (setGuardIn p n r)
+  | _, e => e
+
+/-- The body that checks the refinement `p` of its result where the body `e` checks another one, after
+the bindings of the `n` variables of the refinement. -/
+def setGuard (p : Expr) (n : Nat) : Expr → Expr
+  | .Let y0 a r => .Let y0 a (setGuardIn p n r)
+  | e => e
+
+theorem pure_setGuardIn {ss : List ADTSort} {p : Expr} (hp : pure_expr ss p = true) :
+    ∀ (n : Nat) (e : Expr), pure_expr ss e = true → pure_expr ss (setGuardIn p n e) = true := by
+  intro n
+  induction n with
+  | zero =>
+    intro e he
+    unfold setGuardIn
+    split <;> simp_all [pure_expr]
+  | succ n ih =>
+    intro e he
+    unfold setGuardIn
+    split <;> simp_all [pure_expr]
+
+theorem pure_setGuard {ss : List ADTSort} {p : Expr} (hp : pure_expr ss p = true) (n : Nat) {e : Expr}
+    (he : pure_expr ss e = true) : pure_expr ss (setGuard p n e) = true := by
+  unfold setGuard
+  split
+  · simp only [pure_expr, Bool.and_eq_true] at he ⊢
+    exact ⟨he.1, pure_setGuardIn hp n _ he.2⟩
+  · exact he
+
+theorem setGuardIn_letVars (p : Expr) {e : Expr} : ∀ {xs zs : List Id}, xs.length = zs.length →
+    setGuardIn p xs.length (letVars xs zs e) = letVars xs zs (setGuardIn p 0 e)
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+    simp only [letVars, List.length_cons, setGuardIn]
+    rw [setGuardIn_letVars p h]
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+theorem setGuard_guardWrap (p' : Expr) {ps qs xs : List Id} {y y0 : Id} {b p : Expr}
+    (hxs : xs.length = qs.length) :
+    setGuard p' xs.length (guardWrap ps qs xs y y0 b p) = guardWrap ps qs xs y y0 b p' := by
+  simp only [guardWrap, setGuard]
+  rw [← List.length_reverse (as := xs), setGuardIn_letVars p' (by simp [hxs])]
+  rfl
+
+/-- The instances of the functions that `p` calls and of those that their bodies call. -/
+def guardInsts (R : InputRead) (p : Expr) : List Inst :=
+  (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] p)).map fun
+    | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
+    | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+
+/-- Whether `p` is a pure predicate of the program of `R` on the variable `y` of the type `U` and the
+variables `xs` of the types `ts`, with instances of defined functions only. -/
+def guardTyped (R : InputRead) (y : Id) (U : Ty) (xs : List Id) (ts : List Ty) (p : Expr) : Bool :=
+  pure_expr R.sorts p && (guardInsts R p).all isInstance &&
+    instances_ok R.program (guardInsts R p) (guardInsts R p) &&
+    optTyIs (type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p) .BooleanType
+
+/-- Whether the uninterpreted function `f`, of the type `T` in the input and `T'` in the encoded input
+`Re`, has interpretations that check the refinements of their results: under total functions, both
+types refine the results by predicates on the same variable `y`, on which and the parameters `xs`
+alone they depend, the encoder makes the refinement `p'` of `T'` of the one `p` of `T`, without
+quantifiers or lambdas, the bases of the results have no refinements or invariants, aren't bags, and
+both predicates type check as pure predicates with instances of defined functions. -/
+def guardCheck (C : Coverage) (R0 Re : InputRead) (f : Id) : Bool :=
+  Re.total && C.sig.funsAt.isEmpty && (Re.unintTys.filter (·.1 == f)).length == 1 &&
+    match unintTyOf R0 f, unintTyOf Re f with
+  | some T, some T' => match resTyOf T, resTyOf T', pkind C [] (erase T) with
+    | .RefinementType y B p, .RefinementType y' B' p', some (.fn ks k) =>
+      isArrow T && isArrow T' && y == y' && refParams T' == refParams T &&
+        (refParams T).length == (paramTysOf T).length &&
+        argTyOk R0.ctors R0.sorts B && argTyOk Re.ctors Re.sorts B' &&
+        (match erase B with | .BagType _ => false | _ => true) &&
+        (fvE p).all (fun z => z == y || (refParams T).contains z) &&
+        (fvE p').all (fun z => z == y || (refParams T).contains z) &&
+        !anyE isQ (fun _ => false) p && !anyE isLam (fun _ => false) p &&
+        encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
+          ((y, k) :: (refParams T).zip ks) p p' .bool false &&
+        (encTys C.names (erase_all (paramTysOf T))).all (declared_type Re.sorts) &&
+        guardTyped R0 y (erase (resTyOf T)) (refParams T) (erase_all (paramTysOf T)) p &&
+        guardTyped Re y (encTy C.names (erase (resTyOf T))) (refParams T)
+          (erase_all (encTys C.names (erase_all (paramTysOf T)))) p'
+    | _, _, _ => false
+  | _, _ => false
+
+/-- The body `c`, of the parameters `qs`, checks the refinement `p` of its result `y`, on the variables `xs`
+that bind the parameters, after evaluating its body `b` on the parameters `ps` bound to them, to `y0`
+(`guardWrap`). -/
+def GuardShape (qs xs : List Id) (y : Id) (c : Expr) (ps : List Id) (y0 : Id) (b p : Expr) : Prop :=
+  c = guardWrap ps qs xs y y0 b p ∧ qs.Nodup ∧ ps.length = qs.length ∧ xs.length = qs.length ∧
+    (∀ x ∈ ps, x ∉ qs) ∧ (∀ x ∈ xs, x ∉ qs) ∧ y0 ∉ qs ∧ y0 ∉ xs
+
+/-- The refinement of the result of the type of the function `f` of the input `R`. -/
+def resGuard (R : InputRead) (f : Id) : Expr :=
+  match unintTyOf R f with
+  | some T => match resTyOf T with
+    | .RefinementType _ _ p => p
+    | _ => .BooleanLiteral true
+  | none => .BooleanLiteral true
+
+theorem resGuard_eq {R : InputRead} {f : Id} {T : Ty} (hT : unintTyOf R f = some T) {y : Id} {B : Ty} {p : Expr}
+    (hr : resTyOf T = .RefinementType y B p) : resGuard R f = p := by
+  simp only [resGuard, hT, hr]
+
+open Classical in
+/-- The body of the encoded interpretation of `f`, of the parameters `qs`, where the input interprets it
+by the body `c` and the encoder makes `b'` of it: where `guardCheck` holds and `c` checks a refinement of
+its result (`GuardShape`), `b'` with the refinement of the result of the type of `f` in the encoded input
+as its guard. -/
+noncomputable def guardedBody (C : Coverage) (R0 Re : InputRead) (f : Id) (qs : List Id) (c b' : Expr) : Expr :=
+  match unintTyOf Re f with
+  | some T' => match resTyOf T' with
+    | .RefinementType y _ p' =>
+      if guardCheck C R0 Re f ∧ ∃ ps y0 b, GuardShape qs (refParams T') y c ps y0 b (resGuard R0 f) then
+        setGuard p' (refParams T').length b'
+      else b'
+    | _ => b'
+  | none => b'
+
+/-- The body of an encoded interpretation is the encoding of the body of the input, or the encoding of a
+guarded body with the refinement of the encoded input as its guard. -/
+theorem guardedBody_cases (C : Coverage) (R0 Re : InputRead) (f : Id) (qs : List Id) (c b' : Expr) :
+    guardedBody C R0 Re f qs c b' = b' ∨ ∃ T' y B' p' ps y0 b, guardCheck C R0 Re f = true ∧
+      unintTyOf Re f = some T' ∧ resTyOf T' = .RefinementType y B' p' ∧
+      GuardShape qs (refParams T') y c ps y0 b (resGuard R0 f) ∧
+      guardedBody C R0 Re f qs c b' = setGuard p' (refParams T').length b' := by
+  unfold guardedBody
+  split
+  · next T' hT' =>
+    split
+    · next y B' p' hr =>
+      split
+      · next h =>
+        obtain ⟨hc, ps, y0, b, hs⟩ := h
+        exact .inr ⟨T', y, B', p', ps, y0, b, hc, hT', hr, hs, rfl⟩
+      · exact .inl rfl
+    · exact .inl rfl
+  · exact .inl rfl
+
+theorem guardedBody_of_not {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = false)
+    (qs : List Id) (c b' : Expr) : guardedBody C R0 Re f qs c b' = b' := by
+  unfold guardedBody
+  split
+  · split
+    · simp [h]
+    · rfl
+  · rfl
+
+theorem guardedBody_of_shape {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = true)
+    {T' : Ty} (hT' : unintTyOf Re f = some T') {y : Id} {B' : Ty} {p' : Expr}
+    (hr : resTyOf T' = .RefinementType y B' p') {qs : List Id} {c : Expr} {ps : List Id} {y0 : Id} {b : Expr}
+    (hs : GuardShape qs (refParams T') y c ps y0 b (resGuard R0 f)) (b' : Expr) :
+    guardedBody C R0 Re f qs c b' = setGuard p' (refParams T').length b' := by
+  unfold guardedBody
+  rw [hT']
+  simp only [hr]
+  split
+  · rfl
+  · next hn => exact absurd ⟨h, ps, y0, b, hs⟩ hn
+
+/-- The interpretations of the input whose functions `guardCheck` accepts check the refinements of their
+results (`GuardShape`). -/
+def GuardsOk (C : Coverage) (R0 Re : InputRead) : Prop :=
+  ∀ f, guardCheck C R0 Re f = true → ∀ T' y B' p', unintTyOf Re f = some T' →
+    resTyOf T' = .RefinementType y B' p' → ∀ qs pts r c,
+      lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] qs pts r c) →
+      ∃ ps y0 b, GuardShape qs (refParams T') y c ps y0 b (resGuard R0 f)
+
+theorem pkind_fn {C : Coverage} {ts : List Ty} {t : Ty} {ks : List Kind} {k : Kind}
+    (h : pkind C [] (.FunctionType ts t) = some (.fn ks k)) :
+    pkinds C [] ts = some ks ∧ pkind C [] t = some k := by
+  simp only [pkind, pkinds, pkindIn] at h ⊢
+  split at h
+  · next a b ha hb => cases h; exact ⟨ha, hb⟩
+  · cases h
+
+/-- Where the guard check holds, the function has the declared type of `unintTyOf`. -/
+theorem unintTyOf_of_one {R : InputRead} {f : Id} {T : Ty} (h1 : (R.unintTys.filter (·.1 == f)).length = 1)
+    (hm : (f, [], T) ∈ R.unintTys) : unintTyOf R f = some T := by
+  unfold unintTyOf
+  have hf : (f, [], T) ∈ R.unintTys.filter (·.1 == f) := List.mem_filter.2 ⟨hm, by simp⟩
+  obtain ⟨a, ha⟩ := List.length_eq_one_iff.1 h1
+  rw [ha, List.mem_singleton] at hf
+  subst hf
+  have hfind : R.unintTys.find? (fun u => u.1 == f && u.2.1.isEmpty) = some (f, [], T) := by
+    rw [List.find?_eq_some_iff_append]
+    obtain ⟨l1, l2, e⟩ := List.append_of_mem hm
+    refine ⟨by simp, l1, l2, e, fun x hx => ?_⟩
+    have hx' : x ∈ R.unintTys.filter (·.1 == f) → False := fun hx' => by
+      rw [ha, List.mem_singleton] at hx'
+      subst hx'
+      have hc : (R.unintTys.filter (·.1 == f)).length ≥ 2 := by
+        rw [e, List.filter_append, List.length_append, List.filter_cons]
+        have : 0 < (l1.filter (·.1 == f)).length := List.length_pos_of_mem (List.mem_filter.2 ⟨hx, by simp⟩)
+        simp; omega
+      omega
+    by_cases e1 : x.1 = f
+    · exact absurd (List.mem_filter.2 ⟨e ▸ List.mem_append_left _ hx, by simp [e1]⟩) hx'
+    · simp [e1]
+  rw [hfind]; rfl
+
+theorem guardTyped_spec {R : InputRead} {y : Id} {U : Ty} {xs : List Id} {ts : List Ty} {p : Expr}
+    (h : guardTyped R y U xs ts p = true) :
+    pure_expr R.sorts p = true ∧ (guardInsts R p).all isInstance = true ∧
+      instances_ok R.program (guardInsts R p) (guardInsts R p) = true ∧
+      type_of R.program (guardInsts R p) [] (.Param y (erase U) :: zip_params xs ts) p = some .BooleanType := by
+  simp only [guardTyped, Bool.and_eq_true] at h
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2, optTyIs_eq h.2⟩
+
+/-- What `guardCheck` says of an uninterpreted function. -/
+theorem guardCheck_spec {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = true) :
+    Re.total = true ∧ C.sig.funsAt = [] ∧ (Re.unintTys.filter (·.1 == f)).length = 1 ∧ ∃ T T' y B B' p p' ks k, unintTyOf R0 f = some T ∧ unintTyOf Re f = some T' ∧
+      resTyOf T = .RefinementType y B p ∧ resTyOf T' = .RefinementType y B' p' ∧
+      pkind C [] (erase T) = some (.fn ks k) ∧ isArrow T = true ∧ isArrow T' = true ∧
+      refParams T' = refParams T ∧ (refParams T).length = (paramTysOf T).length ∧
+      argTyOk R0.ctors R0.sorts B = true ∧ argTyOk Re.ctors Re.sorts B' = true ∧
+      (∀ t, erase B ≠ .BagType t) ∧
+      (∀ z ∈ fvE p, z = y ∨ z ∈ refParams T) ∧ (∀ z ∈ fvE p', z = y ∨ z ∈ refParams T) ∧
+      anyE isQ (fun _ => false) p = false ∧ anyE isLam (fun _ => false) p = false ∧
+      encodesCheck C.names C.sig C.elems (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) true
+        ((y, k) :: (refParams T).zip ks) p p' .bool false = true ∧
+      (∀ t ∈ encTys C.names (erase_all (paramTysOf T)), declared_type Re.sorts t = true) ∧
+      guardTyped R0 y (erase (resTyOf T)) (refParams T) (erase_all (paramTysOf T)) p = true ∧
+      guardTyped Re y (encTy C.names (erase (resTyOf T))) (refParams T)
+        (erase_all (encTys C.names (erase_all (paramTysOf T)))) p' = true := by
+  unfold guardCheck at h
+  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at h
+  obtain ⟨⟨⟨ht, hfa⟩, h1⟩, h⟩ := h
+  refine ⟨ht, hfa, h1, ?_⟩
+  split at h
+  on_goal 2 => cases h
+  next T T' hT hT' =>
+  split at h
+  on_goal 2 => cases h
+  next y B p y' B' p' ks k hr hr' hk =>
+  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true,
+    List.contains_iff_mem, and_assoc] at h
+  obtain ⟨hA, hA', rfl, hxs, hl, hB, hB', hnb, hf, hf', hq, hla, he, hd, h0, h1⟩ := h
+  refine ⟨T, T', y, B, B', p, p', ks, k, hT, hT', hr, hr', hk, hA, hA', hxs, hl, hB, hB', fun t e => ?_,
+    fun z hz => ?_, fun z hz => ?_, hq, hla, he, hd, h0, h1⟩
+  · rw [e] at hnb; cases hnb
+  · rcases hf z hz with e | e
+    · exact .inl e
+    · exact .inr e
+  · rcases hf' z hz with e | e
+    · exact .inl e
+    · exact .inr e
+
+/-- A guarded body is pure where the encoded body and the refinement of the encoded input are. -/
+theorem pure_guardedBody {C : Coverage} {R0 Re : InputRead} {f : Id} {qs : List Id} {c b' : Expr}
+    (hb : pure_expr Re.sorts b' = true) : pure_expr Re.sorts (guardedBody C R0 Re f qs c b') = true := by
+  rcases guardedBody_cases C R0 Re f qs c b' with e | ⟨T', y, B', p', ps, y0, b, hg, hT', hr', -, e⟩
+  · rw [e]; exact hb
+  · rw [e]
+    obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', -, -, -, hT1', -, hr1', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+      hgt⟩ := guardCheck_spec hg
+    rw [hT'] at hT1'; cases hT1'
+    rw [hr'] at hr1'; cases hr1'
+    exact pure_setGuard (guardTyped_spec hgt).1 _ hb
+
+end Inox.BagInput

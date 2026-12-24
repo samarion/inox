@@ -50,6 +50,50 @@ theorem instances_ok_interps : ∀ insts : List Inst, insts.all isInstance = tru
     rfl
   | .Interp .. :: _, h => by simp [isInstance] at h
 
+/-- `guardTyped` doesn't read the interpretations of the input. -/
+theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (U : Ty) (xs : List Id)
+    (ts : List Ty) (p : Expr) : guardTyped { R with interps := is } y U xs ts p = guardTyped R y U xs ts p := by
+  unfold guardTyped
+  have hg : guardInsts { R with interps := is } p = guardInsts R p := rfl
+  rw [hg]
+  cases h : (guardInsts R p).all isInstance with
+  | false => simp
+  | true =>
+    simp only [InputRead.program]
+    rw [instances_ok_interps (is := is) (js := R.interps) _ h, type_of_interps (is := is) (js := R.interps)]
+
+/-- `guardCheck` doesn't read the interpretations of the inputs. -/
+theorem guardCheck_interps_l (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) (f : Id) :
+    guardCheck C { R0 with interps := is } Re f = guardCheck C R0 Re f := by
+  unfold guardCheck
+  simp only [guardTyped_interps]
+  rfl
+
+theorem guardCheck_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) (f : Id) :
+    guardCheck C R0 { Re with interps := js } f = guardCheck C R0 Re f := by
+  unfold guardCheck
+  simp only [guardTyped_interps]
+  rfl
+
+/-- `GuardsOk` doesn't read the interpretations of the encoded input. -/
+theorem guardsOk_interps_r {C : Coverage} {R0 Re : InputRead} (js : List Interpretation) (h : GuardsOk C R0 Re) :
+    GuardsOk C R0 { Re with interps := js } := fun f hg =>
+  h f (by rwa [guardCheck_interps_r] at hg)
+
+theorem guardedBody_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) (f : Id) (qs : List Id)
+    (c b' : Expr) : guardedBody C R0 { Re with interps := js } f qs c b' = guardedBody C R0 Re f qs c b' := by
+  have e := guardCheck_interps_r C R0 Re js f
+  unfold guardedBody
+  rw [e]
+  rfl
+
+/-- The interpretations of the encoded input don't depend on its own interpretations. -/
+theorem allInterps_interps_r (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) :
+    allInterps C R0 { Re with interps := js } = allInterps C R0 Re := by
+  unfold allInterps guardedInterps guardedInterp
+  simp only [guardedBody_interps_r]
+  rfl
+
 /-- `relInstsOk` doesn't read the interpretations of the program. -/
 theorem relInstsOk_interps (U : InterpSigs) (G : List Inst) :
     relInstsOk (.Program fs cs ss is eqv ft) U G = relInstsOk (.Program fs cs ss js eqv ft) U G := by
@@ -175,6 +219,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
     rw [hr, he]
   have huc : ∀ F, unintCallOk C F { R0 with interps := is } Re = unintCallOk C F R0 Re := fun F => by
     unfold unintCallOk resultsRefCheck
+    simp only [guardCheck_interps_l]
     rw [hty]
     rfl
   have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re := fun F => by
@@ -289,6 +334,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) 
     rw [hr, he]
   have huc : ∀ F, unintCallOk C F R0 { Re with interps := js } = unintCallOk C F R0 Re := fun F => by
     unfold unintCallOk resultsRefCheck
+    simp only [guardCheck_interps_r]
     rw [hty]
   have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
     fun F => by
@@ -458,7 +504,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0))
-    (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain plainS : Ty → Prop}
+    (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
+    {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
       (withInterps C { R0 with interps := is } Re) plain)
@@ -481,7 +528,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA
   simp only [withMerges, withInterps] at this
-  refine no_solution_of_checkVars hO hR hE hTA hTW hok rfl h hid ?_ hit hk hkS
+  refine no_solution_of_checkVars hO hR hE hTA hTW hok (allInterps_interps_r _ _ _ _).symm h hid ?_ hit
+    (guardsOk_interps_r _ hGd) hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h4 h8 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4 h8
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)

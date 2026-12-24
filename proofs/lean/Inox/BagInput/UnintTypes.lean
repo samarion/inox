@@ -6,6 +6,8 @@ public import Inox.BagInput.AdmHooksOf
 public import Inox.BagInput.ClosureHook
 public import Inox.BagInput.LamChecks
 public import Inox.BagInput.Unints
+public import Inox.BagInput.GuardCheck
+public import Inox.GuardedEncoder
 public import Inox.Joined.Read
 public import Inox.Joined.GtOf
 public import Inox.BagInput.GenericCopies
@@ -107,9 +109,50 @@ theorem lookup_encInterps {C : Coverage} {R0 : InputRead} {f : Id} {i : Interpre
         rw [lookup_interpretation, dite_eq_right fun e => hu e.1.symm]
         exact ih
 
+/-- The interpretation of the uninterpreted function `f` in the encoded input `Re`: the encoding of its
+interpretation in the input, which checks the refinement of the result that `Re` declares where it checks
+the one of the input (`guardedBody`). -/
+noncomputable def guardedInterp (C : Coverage) (R0 Re : InputRead) (f : Id) : Option Interpretation :=
+  (encInterp C R0 f).map fun
+    | .Interpretation g tps ps pts r b => .Interpretation g tps ps pts r (guardedBody C R0 Re f ps (inBody R0 f) b)
+
+theorem guardedInterp_spec {C : Coverage} {R0 Re : InputRead} {f : Id} {i : Interpretation}
+    (h : guardedInterp C R0 Re f = some i) : ∃ g tps ps pts r b, encInterp C R0 f =
+      some (.Interpretation g tps ps pts r b) ∧
+        i = .Interpretation g tps ps pts r (guardedBody C R0 Re f ps (inBody R0 f) b) := by
+  unfold guardedInterp at h
+  obtain ⟨⟨g, tps, ps, pts, r, b⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+  exact ⟨g, tps, ps, pts, r, b, h1, rfl⟩
+
+/-- The interpretations of the uninterpreted functions of the coverage in the encoded input: those
+without type parameters, guarded (`guardedInterp`), and those with type parameters (`genInterps`). -/
+noncomputable def guardedInterps (C : Coverage) (R0 Re : InputRead) : List Interpretation :=
+  (C.sig.unint.filterMap fun u => guardedInterp C R0 Re u.1) ++ genInterps C R0
+
+theorem lookup_guardedInterps {C : Coverage} {R0 Re : InputRead} {f : Id} {i : Interpretation}
+    (h : guardedInterp C R0 Re f = some i) : ∀ {us : List (Id × List Nat × List Kind × Kind)},
+      (∃ u ∈ us, u.1 = f) →
+        lookup_interpretation (us.filterMap fun u => guardedInterp C R0 Re u.1) f [] = .Ok i
+  | [], ⟨_, hm, _⟩ => by cases hm
+  | u :: us, ⟨w, hm, hw⟩ => by
+    by_cases hu : u.1 = f
+    · obtain ⟨g, tps, ps, _, _, b, he, rfl⟩ := guardedInterp_spec h
+      obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
+      simp only [List.filterMap_cons, hu, h]
+      rw [lookup_interpretation, dite_eq_left ⟨rfl, rfl⟩]
+    · have ih := lookup_guardedInterps h (us := us) ⟨w, (List.mem_cons.1 hm).resolve_left (fun e => hu (e ▸ hw)), hw⟩
+      simp only [List.filterMap_cons]
+      split
+      · exact ih
+      · next j hj =>
+        obtain ⟨g, tps, ps, _, _, b, he, rfl⟩ := guardedInterp_spec hj
+        obtain ⟨rfl, rfl, -⟩ := encInterp_spec he
+        rw [lookup_interpretation, dite_eq_right fun e => hu e.1.symm]
+        exact ih
+
 /-- The interpretations of the encoded input. -/
 noncomputable def allInterps (C : Coverage) (R0 Re : InputRead) : List Interpretation :=
-  addedInterps C.names C.plain.sig Re ++ encInterps C R0
+  addedInterps C.names C.plain.sig Re ++ guardedInterps C R0 Re
 
 theorem allInterps_merges (hi : Re.interps = allInterps C R0 Re) :
     Interprets Re.interps (addedInterps C.names C.plain.sig Re) := fun _ _ _ h => by
@@ -161,6 +204,12 @@ theorem genInterps_nil_of {C : Coverage} {R0 : InputRead} (h : unintDeclCheck C 
 theorem mem_encInterps_plain {C : Coverage} {R0 : InputRead} (h : unintDeclCheck C R0 = true) {i : Interpretation}
     (hm : i ∈ encInterps C R0) : i ∈ C.sig.unint.filterMap fun u => encInterp C R0 u.1 := by
   rw [encInterps, genInterps_nil_of h, List.append_nil] at hm
+  exact hm
+
+theorem mem_guardedInterps_plain {C : Coverage} {R0 Re : InputRead} (h : unintDeclCheck C R0 = true)
+    {i : Interpretation} (hm : i ∈ guardedInterps C R0 Re) :
+    i ∈ C.sig.unint.filterMap fun u => guardedInterp C R0 Re u.1 := by
+  rw [guardedInterps, genInterps_nil_of h, List.append_nil] at hm
   exact hm
 
 /-! ## The declarations of uninterpreted functions with type parameters -/
@@ -639,7 +688,7 @@ theorem addedInsts_ok (hi : Re.interps = allInterps C R0 Re) (hmc : mergeSigsChe
 
 /-- **The uninterpreted functions of the encoded input have typed interpretations**, or those whose bodies
 are encodings of ones that type check. -/
-theorem encInterp_of (hi : Re.interps = allInterps C R0 Re)
+theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterps C R0 Re)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
@@ -662,31 +711,65 @@ theorem encInterp_of (hi : Re.interps = allInterps C R0 Re)
           (interpInsts C R0 T0 ps b) [] (zip_params ps (erase_all (paramTysOf T0))) b)) := by
       simp only [encInterp, hl, hT]; rfl
     simp only [interpCtx] at hty hen
-    refine ⟨rfl, f, [], ps, encTys C.names (erase_all (paramTysOf T0)), encTy C.names (erase (resTyOf T0)), _, ?_,
-      ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
-      .inr ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, rfl, encParams_zip _ _ _, ?_, ?_⟩⟩
-    · show lookup_interpretation Re.interps f [] = _
+    have hds : declared_types R0.sorts (erase_all (paramTysOf T0)) = true := by
+      simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
+    have hpe : pure_expr (program_sorts Re.program) (enc C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
+        (zip_params ps (erase_all (paramTysOf T0))) b) = true :=
+      pure_enc (sub := []) hF.declEnc (fun t ht => declared_erase _ _ ht)
+        (fun x u h => by simp [ctx_type] at h)
+        (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
+          (fun x u h => by simp [ctx_type] at h) hc he hT) _ _
+        (ctxDeclared_zip hds) hp
+    have hin : inBody R0 f = b := by simp only [inBody, hl]
+    have hlk : ∀ b'', guardedBody C R0 Re f ps b (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
+        (zip_params ps (erase_all (paramTysOf T0))) b) = b'' →
+        lookup_interpretation (progInterps Re.program) f (erase_all []) = .Ok (.Interpretation f [] ps
+          (encTys C.names (erase_all (paramTysOf T0))) (encTy C.names (erase (resTyOf T0))) b'') := by
+      intro b'' hb''
+      show lookup_interpretation Re.interps f [] = _
       rw [hi, allInterps, lookup_interpretation_append]
-      · exact lookup_interpretation_append_left (lookup_encInterps hen ⟨_, hu, rfl⟩)
+      · exact lookup_interpretation_append_left
+          (lookup_guardedInterps (by simp only [guardedInterp, hen, Option.map_some, hin, hb'']) ⟨_, hu, rfl⟩)
       · rintro g' us' ps' pts' r' b' hm rfl
         rcases List.mem_append.1 hm with hm | hm
         · have := hmc' _ (List.mem_append_left _ hm)
           simp at this
         · obtain ⟨T, e⟩ := dropInterpsOf_tps hm
           cases e
-    · rw [erase_enc, hu']
-    · have hds : declared_types R0.sorts (erase_all (paramTysOf T0)) = true := by
-        simp only [declared_type, Bool.and_eq_true] at hd; exact hd.1
-      exact pure_enc (sub := []) hF.declEnc (fun t ht => declared_erase _ _ ht)
-        (fun x u h => by simp [ctx_type] at h)
-        (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
-          (fun x u h => by simp [ctx_type] at h) hc he hT) _ _
-        (ctxDeclared_zip hds) hp
+    have hu1 : encTy C.names (erase (resTyOf T0)) = erase (encTy C.names (erase (resTyOf T0))) := by
+      rw [erase_enc, hu']
+    rcases guardedBody_cases C R0 Re f ps b (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
+        (zip_params ps (erase_all (paramTysOf T0))) b) with hg' | ⟨T', y, B', p', ps0, y0, b0, hc, hT', hr', hs, hg'⟩
+    · exact ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
+        .inr (.inl ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, rfl, encParams_zip _ _ _,
+          hu1, hpe⟩)⟩
+    · obtain ⟨-, -, -, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, -, hf', -, -,
+        -, -, -, hgt'⟩ := guardCheck_spec hc
+      rw [hT] at hT1; cases hT1
+      rw [hT'] at hT1'; cases hT1'
+      rw [hr'] at hr1'; cases hr1'
+      obtain ⟨-, -, hge2, hty2⟩ := guardTyped_spec hgt'
+      obtain ⟨hsh, hq, hl0, hlx, hd0, hdx, hy0, hy0x⟩ := hs
+      have hlen : ps.length = (erase_all (paramTysOf T0)).length := ids_fit_exactly_length (ids_fit_erase hids)
+      obtain ⟨b0', p0', he'⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
+        hl0 hlx (ctx_types_zip hq hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T0)) (by rw [← hsh]; exact hty) (by
+          rw [hr1]; simp only [erase]; exact hnb)
+      rw [← hsh] at he'
+      replace hg' := hg'.trans (by rw [he', setGuard_guardWrap _ hlx])
+      refine ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
+        .inr (.inr ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, encParams_zip _ _ _, hu1, hpe,
+          ps0, refParams T', y, y0, b0', p0', p', guardInsts Re p', he', rfl, hq, hl0, hlx, hd0, hdx, hy0, hy0x,
+          fun z hz => ?_, hge2, fun c hc' => ?_⟩)⟩
+      · rcases hf' z (fvE_sound _ hz) with e | e
+        · exact .inl e
+        · exact .inr (hxs ▸ e)
+      · rw [Inox.QEquiv.type_of_ctx_congr (P := Re.program) (gt := guardInsts Re p') hO [] p' c _ hc', hxs]
+        exact hty2
   · obtain ⟨hds, g', us', ps, pts', r', b, hl, hids, hts, hu, ht⟩ := addedSig_facts hi hmc hm
     exact ⟨hds, g', us', ps, pts', r', b, hl, hids, hts, hu, .inl ⟨_, addedInsts_ok hi hmc, ht⟩⟩
 
 /-- **The instances of the encoded input that `instsFitCheck` accepts fit the input.** -/
-theorem instsFit_of (hi : Re.interps = allInterps C R0 Re)
+theorem instsFit_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterps C R0 Re)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
@@ -701,7 +784,7 @@ theorem instsFit_of (hi : Re.interps = allInterps C R0 Re)
   refine ⟨fun t ht => by show erase (erase t) = t; rw [erase_erase, ht], refines_erase_self,
     fun x e hx => hx ▸ freshOf_not_free e, rfl, _, copiesFit_of hF hG
       fun g nm tparams ids pts r body hl => ?_, fun f us ts u hd => ?_, fun t d hd hdt he => ?_,
-    fun f us ts u hm => encInterp_of hi hb hpf hef hdc hUD hE h hmc hm⟩
+    fun f us ts u hm => encInterp_of hO hi hb hpf hef hdc hUD hE h hmc hm⟩
   · obtain ⟨hm, a, b, c, d, e, he⟩ := lookup_fun_some hl
     simp only [FunDef.FunDef.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
@@ -738,7 +821,7 @@ theorem instsFit_of (hi : Re.interps = allInterps C R0 Re)
       simp [dropInterp, erase_all, erase, encTy, erase_enc, he]
 
 /-- **The uninterpreted functions of the encoded input have typed interpretations.** -/
-theorem interped_out (hi : Re.interps = allInterps C R0 Re)
+theorem interped_out {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInterps C R0 Re)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
@@ -746,7 +829,7 @@ theorem interped_out (hi : Re.interps = allInterps C R0 Re)
     (h : unintDeclCheck C R0 = true) (hmc : mergeSigsCheck C Re = true)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program) :
     Interped Re.program (encSigs C R0 Re) :=
-  interped_enc (progFit_of hb hpf hef) hIF fun _ _ _ _ hm => encInterp_of hi hb hpf hef hdc hUD hE h hmc hm
+  interped_enc (progFit_of hb hpf hef) hIF fun _ _ _ _ hm => encInterp_of hO hi hb hpf hef hdc hUD hE h hmc hm
 
 end
 

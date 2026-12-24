@@ -49,7 +49,10 @@ theorem dropOnly_of_all {C : Coverage} {R0 Re : InputRead} (hi : Re.interps = al
     exact hg
   · rcases List.mem_append.1 hm with hm | hm
     · obtain ⟨⟨u, ut⟩, hmu, hu'⟩ := List.mem_filterMap.1 hm
-      obtain ⟨rfl, -⟩ := encInterp_spec hu'
+      obtain ⟨_, _, _, _, _, _, hen, hei⟩ := guardedInterp_spec hu'
+      simp only [Interpretation.Interpretation.injEq] at hei
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
+      obtain ⟨rfl, -⟩ := encInterp_spec hen
       exact hu _ hmu
     · obtain ⟨f, tps, ps, pts, r, b, he, -, e, hme, rfl⟩ := mem_genInterps hm
       cases he
