@@ -210,9 +210,9 @@ theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hT
     (hU : ResOk O P Ts U) {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f)
     (hg : SelfT O P (.FunctionType Ts U) g)
     (h1 : ∀ {W : Oracle}, World O P W → ∀ {n : Int} {xs : List Value} {r : Value}, TCVL O P Ts xs →
-      apply W P true n f xs = .Ok r → ∃ r', apply W P true n g xs = .Ok r' ∧ Inox.Equivalent.EV r r')
+      apply W P true n f xs = .Ok r → ∃ m r', apply W P true m g xs = .Ok r' ∧ Inox.Equivalent.EV r r')
     (h2 : ∀ {W : Oracle}, World O P W → ∀ {n : Int} {xs : List Value} {r : Value}, TCVL O P Ts xs →
-      apply W P true n g xs = .Ok r → ∃ r', apply W P true n f xs = .Ok r' ∧ Inox.Equivalent.EV r r') :
+      apply W P true n g xs = .Ok r → ∃ m r', apply W P true m f xs = .Ok r' ∧ Inox.Equivalent.EV r r') :
     CSame O P (.FunctionType Ts U) f g := by
   rcases hU with hU | ⟨hEC, hE, hT⟩
   · have fo : ∀ {W : Oracle}, World O P W → ∀ {f : Value},
@@ -223,10 +223,10 @@ theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hT
       have := KeepsAdmitted.world (O := O) w
       exact foVal_of_tcv (tcva_apply (fun _ => tcva_eval_at hrun.rest hrun.mono _) hf.1 hx hr) hU
     refine csame_of_same hO hTW hU hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
-    · obtain ⟨r', h, he⟩ := h1 w hx hr
-      exact ⟨n, r', h, canonD_ev (fo w hf hx hr) he⟩
-    · obtain ⟨r', h, he⟩ := h2 w hx hr
-      exact ⟨n, r', h, canonD_ev (fo w hg hx hr) he⟩
+    · obtain ⟨m, r', h, he⟩ := h1 w hx hr
+      exact ⟨m, r', h, canonD_ev (fo w hf hx hr) he⟩
+    · obtain ⟨m, r', h, he⟩ := h2 w hx hr
+      exact ⟨m, r', h, canonD_ev (fo w hg hx hr) he⟩
   · have vf := hf.val
     have vg := hg.val
     refine (ext_iff_csame hO hTW hEC hE hT vf vg).1 ?_
@@ -242,12 +242,12 @@ theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hT
       intro xs hx
       by_cases hx' : ∃ a, Has O P f xs a
       · obtain ⟨a, n, ha⟩ := hx'
-        obtain ⟨c, hc, he⟩ := h1 world_self hx.1 ha
-        exact .inr ⟨a, c, ⟨n, ha⟩, ⟨n, hc⟩, ext_of_csame hO hTW hEC hE hU.extIn
-          (.step ⟨(has_val hO hTW vf hx ⟨n, ha⟩).selfT, (has_val hO hTW vg hx ⟨n, hc⟩).selfT, .inr he⟩)⟩
+        obtain ⟨m, c, hc, he⟩ := h1 world_self hx.1 ha
+        exact .inr ⟨a, c, ⟨n, ha⟩, ⟨m, hc⟩, ext_of_csame hO hTW hEC hE hU.extIn
+          (.step ⟨(has_val hO hTW vf hx ⟨n, ha⟩).selfT, (has_val hO hTW vg hx ⟨m, hc⟩).selfT, .inr he⟩)⟩
       · refine .inl ⟨fun a ha => hx' ⟨a, ha⟩, fun a ⟨n, ha⟩ => ?_⟩
-        obtain ⟨c, hc, -⟩ := h2 world_self hx.1 ha
-        exact hx' ⟨c, n, hc⟩
+        obtain ⟨m, c, hc, -⟩ := h2 world_self hx.1 ha
+        exact hx' ⟨c, m, hc⟩
 
 /-- Equivalent functions have equivalent results. -/
 theorem apply_equiv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {W : Oracle} (w : World O P W)
@@ -279,9 +279,11 @@ theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.progra
       (.ClosureV ps2 b2 (.Env [] vs2)) := by
   refine csame_of_ev_results hO hTW hU f1 f2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
   · rw [apply_sameBodies hO h1 (hE1 xs hx) w] at hr
+    refine ⟨n, ?_⟩
     rw [apply_sameBodies hO h2 (hE2 xs hx) w]
     exact apply_equiv hO hTW w hev hr
   · rw [apply_sameBodies hO h2 (hE2 xs hx) w] at hr
+    refine ⟨n, ?_⟩
     rw [apply_sameBodies hO h1 (hE1 xs hx) w]
     exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
 

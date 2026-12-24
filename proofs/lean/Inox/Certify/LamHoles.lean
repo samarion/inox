@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Certify.LamPairs
+public import Inox.Certify.LamLets
 public import Inox.Joined.LamCut
 public import Inox.Joined.ClassClo
 public import Inox.Joined.OneType
@@ -88,9 +88,11 @@ theorem csame_of_evals (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program
       | _ => rfl
   refine csame_of_ev_results hO hTW hU f1 f2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
   · rw [apply_sameBodies hO hc (hE xs hx) w] at hr
+    refine ⟨n, ?_⟩
     rw [← app w n xs]
     exact apply_equiv hO hTW w hev hr
   · rw [← app w n xs] at hr
+    refine ⟨n, ?_⟩
     rw [apply_sameBodies hO hc (hE xs hx) w]
     exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
 
@@ -366,10 +368,6 @@ def lift (t : Template) (s : LamSrc) : LamSrc where
     s.caps.filter fun p => (t.hole p.src).isNone && occurs_free p.src (.Lambda s.ps t.body)
   qry x := (t.hole x).isNone && s.qry x
 
-/-- The types of the variables that the lambda of `t` captures. -/
-def ctx (t : Template) (R : InputRead) (L : Link) (s : LamSrc) : List (Id × Ty) :=
-  (t.lift s).caps.filterMap fun p => (kindVTy R L ((t.lift s).kd p.src)).map (p.src, ·)
-
 /-- The variables `xs` that the match of a body of `s` with the first side of the template pairs are the same,
 or one is a copy of the other. -/
 def pairsOk (t : Template) (s : LamSrc) (xs : List IdPair) : Bool :=
@@ -388,18 +386,10 @@ def ok (t : Template) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U 
   ((fvE (.Lambda s.ps t.e0)).all fun z => decide (z ∈ cutHs t.cut) ||
     (t.hole z).isNone && ((t.cps s).lookup z).isNone && (s.caps.any fun p => p.src == z) &&
       occurs_free z (.Lambda s.ps t.body)) &&
-  ((fvE (.Lambda s.ps t.body)).all fun z => (ibVarTy (t.ctx R L s) z).isSome &&
-    (t.lift s).caps.any fun p => p.src == z) &&
   (match lamPairsOf (.Lambda s.ps c) (.Lambda s.ps (cutE (cut1 t.cut) t.e0)) with
     | some xs => t.pairsOk s xs
     | none => false) &&
-  tysBeq (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) (erase_all Ts) &&
-  lamsPure (pCs R.program) (pSs R.program) (instL (lamGt R t.body)) [] (t.ctx R L s) (.Lambda s.ps t.body) &&
-  match tcE (pCs R.program) (pSs R.program) (instL (lamGt R t.body)) [] ((param_ids s.ps).zip
-      (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ t.ctx R L s)
-      t.body with
-    | some U' => tyBeq (erase U') (erase U)
-    | none => false
+  (t.lift s).typedB R L Ts U
 
 end Template
 
@@ -429,9 +419,9 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     {c : Expr} (hc : c ∈ sameBodies R (s.facts R L Ts) s.ps s.b) {t : Template}
     (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
   simp only [Template.ok, Bool.and_eq_true, Bool.not_eq_true'] at ht
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨off, ok1⟩, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hfb⟩, hxs⟩, hTs⟩, hpu⟩, htc⟩ := ht
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨off, ok1⟩, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hxs⟩, htc⟩ := ht
   obtain ⟨w, v, j, hv, he, hB⟩ := h
-  rw [List.all_eq_true] at hts hsk hpar hho hfv hfb
+  rw [List.all_eq_true] at hts hsk hpar hho hfv
   have hcpm : ∀ q ∈ t.cps s, q.2 ∈ s.caps := fun q hq => by
     obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp hq
     obtain ⟨p', hp', rfl⟩ := Option.map_eq_some_iff.mp hp
@@ -551,33 +541,8 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     simp only [Link.dTy, hT, Option.getD_some, erase]
   have hE1 := LamSrc.lookup_captured ok1 ws
   have hE2 := LamSrc.lookup_captured ok2 w'
-  have hself : SelfT O R.program (erase (L.dTy R s.h)) ((t.lift s).closure w') := by
-    refine selfT_of_tcv ?_ fun on => by rw [off] at on; cases on
-    split at htc
-    swap
-    · cases htc
-    next U' hU' =>
-    have hGT := gtOk_of_instances_ok (lamGt_ok R t.body)
-    have hB : CtxBound (t.ctx R L s) (env_vars (capture (.Env [] ((t.lift s).vars w')) (.Lambda s.ps t.body)))
-        (.Lambda s.ps t.body) := fun x hx => by
-      have h := hfb x (fvE_sound _ hx)
-      simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
-      obtain ⟨h1, p, hp, rfl⟩ := h
-      exact ⟨fun _ => ⟨_, hE2 p hp⟩, fun _ => h1⟩
-    have hV : CtxVA (.admitted O R.program) R.program (t.ctx R L s)
-        (env_vars (capture (.Env [] ((t.lift s).vars w')) (.Lambda s.ps t.body))) := fun x T a hx ha => by
-      obtain ⟨p, hp, he'⟩ := List.mem_filterMap.mp (ibVarTy_pair hx)
-      obtain ⟨T', hT', he'⟩ := Option.map_eq_some_iff.mp he'
-      cases he'
-      have ha' := hE2 p hp
-      simp only [Template.lift] at ha' ha
-      rw [ha'] at ha
-      cases ha
-      exact (tcv_of_has (plainSorts_ok L R) (hw' p hp).1.1).1 _ hT'
-    obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk hO hGT hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
-    have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (t.ctx R L s) hU' hB hV tyAgree_nil hd
-    rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this
-    exact this
+  have hself : SelfT O R.program (erase (L.dTy R s.h)) ((t.lift s).closure w') :=
+    (t.lift s).selfT_of_typed hO off ok2 hT htc fun p hp => (hw' p hp).1
   refine ⟨hself, ?_⟩
   rw [← hj]
   split at hxs
@@ -882,7 +847,7 @@ theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
 /-- `srcPairs` and `liftPairs` of the lambdas that `n1` and `n2` name. -/
 def lamPairs (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (n1 n2 : LamRef) :
     List (List (SmtTerm × SmtTerm)) :=
-  match lamSrc? R L D Γ n1, lamSrc? R L D Γ n2 with
+  match letSrc? R L D Γ n1, letSrc? R L D Γ n2 with
   | some s1, some s2 =>
     if s1.okB && !L.jfTy (erase (L.dTy R s1.h)) && (s2.okB && !L.jfTy (erase (L.dTy R s2.h))) then
       srcPairs R L D (LamSrc.bodies R L) s1 s2 ++ liftPairs R L D s1 s2
@@ -919,7 +884,7 @@ theorem lifts_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem lamPairs_interps (R : InputRead) (is : List Interpretation) (L : Link) (D : List Data)
     (Γ : List (Id × Ty)) :
     lamPairs { R with interps := is } L D Γ = lamPairs R L D Γ := by
-  have h1 : lamSrc? { R with interps := is } L D Γ = lamSrc? R L D Γ := by
+  have h1 : letSrc? { R with interps := is } L D Γ = letSrc? R L D Γ := by
     funext n
     cases n <;> rfl
   funext n1 n2
@@ -932,9 +897,9 @@ theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
     (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
-  have hs : lamSrc? R L' D = lamSrc? R L D := by
+  have hs : letSrc? R L' D = letSrc? R L D := by
     funext Γ n
-    cases n <;> simp only [lamSrc?, hk, hl, hd, h8, h9]
+    cases n <;> simp only [letSrc?, lamSrc?, LamSrc.typedB, LamSrc.ctx, hk, hl, hd, h4, h5, h8, h9]
   have hf : ∀ s : LamSrc, s.facts R L' = s.facts R L := fun s => by
     funext Ts
     simp only [LamSrc.facts, LamSrc.tys, h4, kindClass_congr h1 h2 h3]
@@ -942,8 +907,8 @@ theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     funext s Ts
     simp only [LamSrc.bodies, hf]
   have hl : LamSrc.lifts R L' = LamSrc.lifts R L := by
-    have hc : ∀ t s, Template.ctx t R L' s = Template.ctx t R L s := fun t s => by
-      simp only [Template.ctx, h4]
+    have hc : ∀ s Ts U, LamSrc.typedB s R L' Ts U = LamSrc.typedB s R L Ts U := fun s Ts U => by
+      simp only [LamSrc.typedB, LamSrc.ctx, h4]
     have ho : ∀ t s Ts U c, Template.ok t R L' s Ts U c = Template.ok t R L s Ts U c := fun t s Ts U c => by
       simp only [Template.ok, hc]
     funext s

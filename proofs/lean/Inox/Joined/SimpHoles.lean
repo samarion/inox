@@ -150,9 +150,11 @@ theorem csame_of_apply (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O
     (hev : Inox.Equivalent.EV g1 g2) : CSame O P (.FunctionType Ts U) f1 f2 := by
   refine csame_of_ev_results hO hTW hU h1 h2 (fun {_} w {n xs r} hx hr => ?_) fun {_} w {n xs r} hx hr => ?_
   · rw [e1 w n xs hx] at hr
+    refine ⟨n, ?_⟩
     rw [e2 w n xs hx]
     exact apply_equiv hO hTW w hev hr
   · rw [e2 w n xs hx] at hr
+    refine ⟨n, ?_⟩
     rw [e1 w n xs hx]
     exact apply_equiv hO hTW w (Inox.Equivalent.eqv_symm hev) hr
 

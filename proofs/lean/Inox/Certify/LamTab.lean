@@ -130,7 +130,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
 /-- **The lambdas that the query names are equal where the terms that they capture are**, in the models
 that agree with the graph of the link. -/
 theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
-    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -191,8 +191,19 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     next hq =>
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hq
     obtain ⟨⟨ok1, q1⟩, ok2, q2⟩ := hq
-    have c1 := (hat n1 hn1 hg1 h1 s1 hs1 ok1).coded q1
-    have c2 := (hat n2 hn2 hg2 h2 s2 hs2 ok2).coded q2
+    have hcall : ∀ n ∈ lamNames R r L0, __smtx_model_eval M n.guard = .Boolean true →
+        ∀ sg caps defs, n.ref = .call sg caps defs →
+        n.code = spine (.UConst (nm sg.name) (sg.toDef (dataOf r)).ty) (caps.map LiftCap.tm) ∧
+        ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true := by
+      intro n hn hg sg caps defs he
+      rcases lamNames_mem hn with ⟨c, C, hc, rfl⟩ | ⟨sg, caps, defs, rfl⟩
+      · cases he
+      · cases he
+        exact ⟨rfl, (guard_defs hg).1⟩
+    have c1 := letSrc_coded hO hEC hRsp hTW (fun on => (hR on).told) hL hty hS hP hbs hEnv hw hcalls hV
+      (hok2 _ h1) hs1 q1 (fun hs => hat n1 hn1 hg1 h1 s1 hs ok1) (hcall n1 hn1 hg1)
+    have c2 := letSrc_coded hO hEC hRsp hTW (fun on => (hR on).told) hL hty hS hP hbs hEnv hw hcalls hV
+      (hok2 _ h2) hs2 q2 (fun hs => hat n2 hn2 hg2 h2 s2 hs ok2) (hcall n2 hn2 hg2)
     rcases List.mem_append.mp hts with hts | hts
     · exact srcPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data c1 c2 (fun _ _ _ h => h) hts ht
     · exact liftPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data hty hw c1 c2 hts ht
