@@ -6,6 +6,7 @@ public import Inox.Joined.DeepTypes
 public import Inox.Joined.DeepGuard
 public import Inox.Joined.Retype
 public import Inox.Joined.NamedLams
+public import Inox.Joined.MadeLams
 public import Inox.Joined.PartsInput
 public import Inox.Joined.FnFields
 public import Inox.Joined.HasTypeTcv
