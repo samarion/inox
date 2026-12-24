@@ -2,6 +2,7 @@
 module
 
 public import Inox.Encoded
+public import Inox.KeyTy
 public import Inox.ExprEq
 public import Inox.ClosedTyping
 import all Inox.Semantics

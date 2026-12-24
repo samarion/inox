@@ -2,6 +2,7 @@
 module
 
 public import Inox.ValueEq
+public import Inox.KeyTy
 public import Inox.KeyCount
 public import Inox.Countless
 import all Inox.Semantics

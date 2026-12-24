@@ -2,12 +2,14 @@
 module
 
 public import Inox.EncodesSubst
+public import Inox.KeyTy
 
 @[expose] public section
 
 /-! # Substitutions of elements keep the types of keys that the checks accept (`keyTyOk`) -/
 
 namespace Inox.Encoded
+open Inox.Semantics Inox.Typing
 
 /-- Substitutions of elements keep the types of keys. -/
 theorem keyTyOk_subst (σ : KSub) : ∀ {k : Kind} {t : Ty}, keyTyOk k t = true →
