@@ -2947,6 +2947,10 @@ check is of types without refinements: the types it gives have none (it erases
 those of variables, fields, parameters and results), and it never evaluates a
 predicate. It covers the forms whose
 values the proofs relate by their types; on any other form it gives no type.
+A lambda type checks only where the variables that it captures are of
+declared types (`free-ctx`, `declared-type`): a function may return a
+proposition, which a `Let` may bind, and a closure that captured it would
+have a context that no type of the program gives.
 The check takes the functions of a program as
 *instances*: a function at type arguments, with the types of its parameters and
 of its result. A call type checks at an instance whose parameter types are
@@ -3291,6 +3295,18 @@ through one variable is admissible where the other is.
   (match ps
     ((Nil) true)
     ((Cons (Param _ t) rest) (and (declared-type ss t) (declared-params ss rest)))))
+
+;; the variables of `rest` that occur free in `e`, at the erasures of their types in `ctx`, of
+;; which `rest` is a suffix: those that a lambda `e` captures in the context `ctx`
+(define (free-ctx (e Expr) (ctx (List Param)) (rest (List Param))) (List Param)
+  (match rest
+    ((Nil) (Nil))
+    ((Cons (Param x _) more)
+      (if (occurs-free x e)
+        (match (ctx-type ctx x)
+          ((Some t) (Cons (Param x (erase t)) (free-ctx e ctx more)))
+          ((None) (free-ctx e ctx more)))
+        (free-ctx e ctx more)))))
 
 ;; the types with an equality: those whose values `value-eq` compares, given the sorts `es` whose
 ;; fields are of such types: scalars, type parameters, which the substitution of the check leaves
@@ -3765,10 +3781,13 @@ through one variable is admissible where the other is.
             ((Some (ADTType _ _)) (Some (BooleanType)))
             (_ (None))))
         ((Lambda ps b)
-          (let ((ts (subst-types sub (param-types ps))))
-            (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
-              ((Some u) (Some (FunctionType (erase-all ts) u)))
-              ((None) (None)))))
+          ;; a lambda captures variables of declared types only, not propositions
+          (if (declared-params ss (free-ctx (Lambda ps b) ctx ctx))
+            (let ((ts (subst-types sub (param-types ps))))
+              (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
+                ((Some u) (Some (FunctionType (erase-all ts) u)))
+                ((None) (None))))
+            (None)))
         ((Application f args)
           (match (type-of P gt sub ctx f)
             ((Some (FunctionType ts u))

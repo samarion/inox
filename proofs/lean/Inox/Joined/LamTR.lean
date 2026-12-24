@@ -493,6 +493,17 @@ def eqVars (cs : List Constructor) (ss : List ADTSort) (Γ : List (Id × Ty)) (e
 def ctxVars (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   (fvE e).all fun z => (ibVarTy Γ z).isSome
 
+/-- The variables of `rest` that occur free in `e`, at the erasures of their types in `Γ`, of which
+`rest` is a suffix: those that the lambda `e` captures (`free_ctx` of the semantics). -/
+def freeTc (e : Expr) (Γ : List (Id × Ty)) : List (Id × Ty) → List Param
+  | [] => []
+  | (x, _) :: rest =>
+    if occurs_free x e then
+      match ibVarTy Γ x with
+      | some t => .Param x (erase t) :: freeTc e Γ rest
+      | none => freeTc e Γ rest
+    else freeTc e Γ rest
+
 mutual
 /-- The type of `e` in the context `Γ`, with the type parameters of `σ` replaced by their types,
 where the functions are called at the instances of `GT`: for the forms whose values the typed
@@ -603,8 +614,10 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List T
     | some (.ADTType _ _) => some .BooleanType
     | _ => none
   | .Lambda ps b =>
-    let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
-    (tcE cs ss GT σ ((param_ids ps).zip (erase_all Ts) ++ Γ) b).map (.FunctionType (erase_all Ts))
+    if declared_params ss (freeTc (.Lambda ps b) Γ Γ) then
+      let Ts := (param_types ps).map (esubst fun x => σ.lookup x)
+      (tcE cs ss GT σ ((param_ids ps).zip (erase_all Ts) ++ Γ) b).map (.FunctionType (erase_all Ts))
+    else none
   | .Application f args => match tcE cs ss GT σ Γ f, tcL cs ss GT σ Γ args with
     | some (.FunctionType Ts U), some As => if tysSame As Ts then some U else none
     | _, _ => none
@@ -708,6 +721,45 @@ def tcL (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List T
     | some T, some Ts => some (T :: Ts)
     | _, _ => none
 end
+
+/-- Each variable of `rest` that occurs free in `e` and that `Γ` types is in `freeTc e Γ rest`, at
+the erasure of its type. -/
+theorem mem_freeTc {e : Expr} {Γ : List (Id × Ty)} {x : Id} {T : Ty} (hx : ibVarTy Γ x = some T)
+    (hf : occurs_free x e = true) :
+    ∀ {rest : List (Id × Ty)}, (∃ p ∈ rest, p.1 = x) → Param.Param x (erase T) ∈ freeTc e Γ rest
+  | [], ⟨_, hp, _⟩ => by cases hp
+  | (y, U) :: rest, ⟨p, hp, hpx⟩ => by
+    simp only [freeTc]
+    rcases List.mem_cons.1 hp with rfl | hp
+    · subst hpx
+      simp only [hf, ↓reduceIte, hx, List.mem_cons, true_or]
+    · have ih := mem_freeTc hx hf (rest := rest) ⟨p, hp, hpx⟩
+      split
+      · split <;> simp [ih]
+      · exact ih
+
+theorem declared_params_mem {ss : List ADTSort} :
+    ∀ {ps : List Param}, declared_params ss ps = true → ∀ {x : Id} {T : Ty},
+      Param.Param x T ∈ ps → declared_type ss T = true
+  | [], _, _, _, hm => by cases hm
+  | .Param y U :: ps, h, x, T, hm => by
+    simp only [declared_params, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hm with he | hm
+    · cases he; exact h.1
+    · exact declared_params_mem h.2 hm
+
+/-- A lambda that type checks captures variables of declared types only (up to erasure): those of
+its context that occur free in it. -/
+theorem tcE_lam_captures {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
+    {b : Expr} {U : Ty} (h : tcE cs ss GT σ Γ (.Lambda ps b) = some U) :
+    ∀ x T, ibVarTy Γ x = some T → occurs_free x (.Lambda ps b) = true →
+      declared_type ss (erase T) = true := by
+  intro x T hx hf
+  rw [tcE] at h
+  split at h
+  · next hd => exact declared_params_mem hd (mem_freeTc hx hf (ibVarTy_mem hx))
+  · cases h
 
 /-- The type parameters of the typing substitution `σ` stand, without refinements, for what the
 type environment `tys` of the evaluation resolves them to; those that `σ` leaves are left by

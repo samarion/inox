@@ -75,6 +75,14 @@ theorem ctx_type_eq : ∀ (ctx : List Param) (x : Id), ctx_type ctx x = ibVarTy 
     simp only [ctx_type, ctxL_cons, ibVarTy, ctx_type_eq rest x]
     split <;> simp_all
 
+/-- The variables that a lambda captures, as `tcE` reads them. -/
+theorem free_ctx_eq (e : Expr) (ctx : List Param) :
+    ∀ rest, free_ctx e ctx rest = freeTc e (ctxL ctx) (ctxL rest)
+  | [] => rfl
+  | .Param y t :: rest => by
+    simp only [free_ctx, ctxL_cons, freeTc, ctx_type_eq, free_ctx_eq e ctx rest]
+    rfl
+
 theorem ctx_type_lookup : ∀ (ctx : List Param) (x : Id), ctx_type ctx x = (ctxL ctx).lookup x
   | [], _ => rfl
   | .Param y t :: rest, x => by
@@ -904,6 +912,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
     case succ.FiniteBag es base =>
       rw [IHP _ (by omega) _ _ (erase_erase _) rfl]
       simp only [Bool.and_eq_true]
+    all_goals (try simp only [free_ctx_eq] at *)
     all_goals (repeat' split) <;> (simp_all)
     all_goals clear IHP
     all_goals add_erased

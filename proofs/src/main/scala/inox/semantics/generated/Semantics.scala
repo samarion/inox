@@ -4024,6 +4024,19 @@ object Semantics {
         case Cons(Param(_, t), rest) => (declared_type(ss, t) && declared_params(ss, rest))
       })
 
+    def free_ctx(e: Expr, ctx: List[Param], rest: List[Param]): List[Param] =
+      ((rest) match {
+        case Nil() => Nil()
+        case Cons(Param(x, _), more) => (if (occurs_free(x, e)) {
+            ((ctx_type(ctx, x)) match {
+              case Some(t) => Cons(Param(x, erase(t)), free_ctx(e, ctx, more))
+              case None() => free_ctx(e, ctx, more)
+            })
+          } else {
+            free_ctx(e, ctx, more)
+          })
+      })
+
     def eq_type(ss: List[Sort], es: List[Id], sets: Boolean, t: Type): Boolean =
       ((t) match {
         case IntegerType() => true
@@ -4615,13 +4628,15 @@ object Semantics {
                 case Some(ADTType(_, _)) => Some(BooleanType())
                 case _ => None()
               })
-            case Lambda(ps, b) => {
+            case Lambda(ps, b) => (if (declared_params(ss, free_ctx(Lambda(ps, b), ctx, ctx))) {
                 val ts = subst_types(sub, param_types(ps))
                 ((type_of(v_P, gt, sub, append_params(zip_params(param_ids(ps), erase_all(ts)), ctx), b)) match {
                   case Some(u) => Some(FunctionType(erase_all(ts), u))
                   case None() => None()
                 })
-              }
+              } else {
+                None()
+              })
             case Application(f, args) => ((type_of(v_P, gt, sub, ctx, f)) match {
                 case Some(FunctionType(ts, u)) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
                     case Some(ats) => (if ((ats == ts)) {
