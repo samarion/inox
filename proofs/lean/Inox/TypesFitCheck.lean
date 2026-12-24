@@ -642,9 +642,13 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
       ∃ nm itps ts u, find_instance gt' f (encTys N (erase_all (subst_types [] [k, v]))) =
         some (.Instance nm itps ts u) ∧
         erase_all ts = [.SetType (encTy N k), .MapType (encTy N k) (encTy N v),
-          .MapType (encTy N k) (encTy N v)] ∧ erase u = .MapType (encTy N k) (encTy N v)) :
+          .MapType (encTy N k) (encTy N v)] ∧ erase u = .MapType (encTy N k) (encTy N v))
+    (hKd : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → erase t = t →
+      ∃ nm itps ts u, find_interp gt' d [encTy N (erase (subst_type [] (K.elemTy t)))] =
+        some (.Interp nm itps ts u) ∧ erase_all ts = [encTy N (.BagType t)] ∧ erase u = encTy N (.BagType t)) :
     TypesFit N K cs ss cs' ss' gt gt' [] U where
   merge := hKm
+  drop := hKd
   ucall := hucall
   ctor := by
     intro c s h
@@ -1120,6 +1124,7 @@ structure InstsFit (N : Names) (K : EncCfg) (P P' : Program) : Prop where
   refines : ∀ base, Refines (K.elemTy base) base
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   merge : K.merge = none
+  drop : K.drop = none
   insts : ∃ (U : InterpSigs), CopiesFit N P P' U ∧
     (∀ f us ts u, InstDecl P (.Interp f us ts u) →
       (f, encTys N (erase_all us), encTys N (erase_all ts), encTy N (erase u)) ∈ U) ∧
@@ -1168,6 +1173,7 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
+    (hKd : K.drop = none)
     {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true)
     (hpure : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e) = true)
@@ -1184,6 +1190,7 @@ theorem enc_typed_covers {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs'
       B ∈ (tysE (enc N K (.Program fs cs ss is' eqv ft) gt [] ctx e)).map fun A => erase (subst_type [] A))
     hF hgt hgt' hc.1 hc.2 (fun _ h => h.1) (fun _ h hc => (hb _ h.2 hc).1) (fun _ h hc => (hb _ h.2 hc).2.1)
     (fun _ h hc => (hb _ h.2 hc).2.2) hKe hKr hKf (fun f h => by simp [hKm] at h)
+    (fun _ _ h => by simp [hKd] at h)
   exact enc_typed (sub := []) hTF hF.bags hF.bagSort hF.wrap hT hg
     (fun A hA => ⟨hd A hA, List.mem_map_of_mem hA⟩)
 
@@ -1239,7 +1246,7 @@ theorem interps_need {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
       · cases he
         refine hone gt' ?_
         rw [← hctx, ← hT]
-        exact enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.merge hty hg hp hc1
+        exact enc_typed_covers hF (instDecl_of_all hgi1) hdt hK.elemTy hK.refines hK.fresh hK.merge hK.drop hty hg hp hc1
           fun A hA => hbg A (List.mem_append_left _ hA)
       · exact hall gt' hdt hsub hc2 (fun A hA => hbg A (List.mem_append_right _ hA)) f' us' ts' u' hm
 
@@ -1413,7 +1420,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
   have hL := elems_of_pure (ss' := ss') hpure
   obtain ⟨gt', hok, hcall, hbag, -⟩ := value_insts hF hK hgt (fun B h => (hL B h).1) (fun B h => (hL B h).2)
   exact ⟨gt', hok, Inox.Joined.funsOk_of_ok hok, enc_typed_covers hF (instDecl_of_all hgt) (instDecl_of_all hok)
-    hK.elemTy hK.refines hK.fresh hK.merge hT hg hpure hcall hbag⟩
+    hK.elemTy hK.refines hK.fresh hK.merge hK.drop hT hg hpure hcall hbag⟩
 
 /-- **The uninterpreted functions of the encoded program have typed interpretations** (`Interped`). -/
 theorem interped_enc {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)

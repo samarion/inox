@@ -347,7 +347,7 @@ theorem elems_res (hO : O.Sound) {C : Coverage} (h : elemsOk C = true) :
 
 /-- What `Coverage.encoded` assumes of the programs, where the check holds. -/
 theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
-    (hTW : O.Answered) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
+    (hTW : O.Answered) (hSo : C.sig.sig.Ok) (hD : C.sig.drop = none) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpr : programsCheck C (elemTy C.elems) R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.sig Re))
     (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program) (hel : elemsOk C = true)
@@ -398,7 +398,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       rw [Bool.and_eq_true] at h
       exact ⟨hnames ▸ elemOfCheck_sound _ h.1, fun he => by simpa [he] using h.2⟩)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
-    (fun _ h => nomatch h)
+    (fun _ h => by simp [CSig.sig, hD] at h)
 
 /-- How the elements of bags of a coverage relate to those of the encoded input (`base_exists`). -/
 def relOf (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Nat → Value → Value → Prop :=
@@ -449,7 +449,7 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
     exact hsig.2
   have hFs : C.FunsDefs O R0.program Re.program (elemTy C.elems) := funsDefs_of (C := C.plain) hO hf
   have hT := elems_res (C := C.plain) hO hel
-  have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hsig hi
+  have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) (sigOk_drop (S := C.sig) hok.1) hnames hb hsig hi
     (Coverage.funs_parts hok hFs).2.2 hel hF hcmp rfl
     (fun hB s args k hr => C.invs hok hB hFs (fun i T h => hT i T h) hr)
     fun hB s args tps hl => C.fields hok hB hFs (fun i T h => hT i T h) hl

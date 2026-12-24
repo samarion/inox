@@ -357,7 +357,7 @@ theorem instsFit_of (hi : Re.interps = allInterps C R0 Re)
   obtain ⟨ga, hwi⟩ := hwi
   have hF := progFit_of hb hpf hef
   refine ⟨fun t ht => by show erase (erase t) = t; rw [erase_erase, ht], refines_erase_self,
-    fun x e hx => hx ▸ freshOf_not_free e, rfl, _, copiesFit_of hF hG
+    fun x e hx => hx ▸ freshOf_not_free e, rfl, rfl, _, copiesFit_of hF hG
       fun g nm tparams ids pts r body hl => ?_, fun f us ts u hd => ?_,
     fun f us ts u hm => encInterp_of hi hb hpf hef hdc hUD hE h hmc hm⟩
   · obtain ⟨hm, a, b, c, d, e, he⟩ := lookup_fun_some hl

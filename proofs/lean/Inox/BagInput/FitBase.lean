@@ -331,7 +331,7 @@ have no functions in them (`hA`) and the bags whose equality needs no more fuel 
 functions that predicates call (`hC`), and the invariants (`hI`) and predicates (`hR`) of the sorts
 that quantifiers range over. -/
 theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
-    (hTW : O.Answered) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
+    (hTW : O.Answered) (hSo : C.sig.sig.Ok) (hD : C.sig.drop = none) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true) (hel : elemsOk C.plain = true)
     (hF : rangesCheck L.N C.sig.noPreds C.refs (elemTy C.elems) C.ranges R0.program Re.program = true)
     (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true)
@@ -448,7 +448,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       have h := h.2
       rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
-    (fun _ h => nomatch h)
+    (fun _ h => by simp [bareOf, sigOf, CSig.sig, CSig.noPreds, hD] at h)
 
 /-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
 functions. -/
@@ -574,7 +574,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     have h := (ok i).1.2
     rw [show C.plain.sig.sig.flatElem i = true from hi, Bool.not_true, Bool.false_or] at h
     exact ⟨nbOf C.sig.noPreds, nb_of (S := C.sig.noPreds) hnb, h⟩
-  obtain ⟨hB, hfx⟩ := base_bareOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hbl
+  obtain ⟨hB, hfx⟩ := base_bareOf hO hTW (sigOk_sound (S := C.sig) hok.1) (sigOk_drop (S := C.sig) hok.1) hnames hb hel hF hcmp hbl
     (Coverage.funs_parts hok hFs).2.2
     (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
     (pctors_of (S := C.sig.noPreds) hc0) (pctors_of (S := C.sig.noPreds) hce)

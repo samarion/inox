@@ -1446,14 +1446,28 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.1)
       have hlen := param_tys_length sub ps
       simp only [kindOf]
-      have hlam : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps)
-          (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
-            (erase_all (subst_types sub (param_types ps)))) ctx) b) := by simp only [enc]
+      have hlam := enc_lambda N K (.Program fs cs ss is' eqv ft) gt sub ctx ps b
       rw [hlam] at hA ⊢
+      have hgb : anyE (gapE K) (nbq N) b = false := by
+        simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.2
+      have wrap : ∀ {Γ : Id → Option Kind},
+          Encodes N S Te true Γ b (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b) (kindOf K u) false →
+          Encodes N S Te true Γ b (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b)
+            (kindOf K u) false := by
+        intro Γ eb
+        rcases encLamBody_cases N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, h⟩
+        · rw [h]; exact eb
+        · rw [h]
+          have ht' : u = .BagType t := by
+            have := hb; rw [ht] at this; exact (Option.some.inj this).symm
+          subst ht'
+          simp only [kindOf] at eb ⊢
+          refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_) (propForm_of_gapE (gapE_of_anyE hgb)) eb
+          rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
+          simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt)]
       refine .lambda (ub := false) (cb := true) (by simp [hF.flatFns]) (fun _ => rfl)
         (capKinds K ctx (fun x => occurs_free x (.Lambda ps b) && occurs_free x (.Lambda (encParams N ps)
-          (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
-            (erase_all (subst_types sub (param_types ps)))) ctx) b))) ctx)
+          (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b))) ctx)
         ?_ ?_ ?_ (param_ids_encParams N ps).symm ?_ rfl hnb (hF.cmp ps hpk)
       · intro p hp
         obtain ⟨hc, t, ht, hk⟩ := mem_capKinds hp
@@ -1461,9 +1475,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         rw [hk]; exact hA _ t hc.2 ht
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).1
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).2
-      · refine IH b (by simp at hs; omega) _ _ _ hb
-          (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.2)
-          (by simpa only [bagsOk] using hbo) ?_
+      · refine wrap (IH b (by simp at hs; omega) _ _ _ hb hgb (by simpa only [bagsOk] using hbo) ?_)
         intro x t hx ht
         dsimp only
         rw [ctx_type_zip x _ _ ctx hlen] at ht
@@ -1471,11 +1483,10 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         split
         · rename_i hm; simp only [hm, ↓reduceIte] at ht; rw [ht]; rfl
         · rename_i hm; simp only [hm, ↓reduceIte] at ht
-          have hx' : occurs_free x (.Lambda (encParams N ps) (enc N K (.Program fs cs ss is' eqv ft) gt sub
-              (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b))
-              = true := by
-            simp only [occurs_free, param_ids_encParams, Bool.or_eq_true, Bool.and_eq_true,
-              Bool.not_eq_true']
+          have hx' : occurs_free x (.Lambda (encParams N ps) (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub
+              (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b)) = true := by
+            simp only [occurs_free, param_ids_encParams, fv_encLamBody N K _ gt sub hF.closed, Bool.or_eq_true,
+              Bool.and_eq_true, Bool.not_eq_true']
             exact .inr ⟨Bool.eq_false_iff.2 (fun h => hm (mem_id_iff.1 h)), hx⟩
           have hx0 := fv_enc hF.closed _ ctx x (by rw [hlam]; exact hx')
           exact lookup_capKinds (by simp [hx0, hx']) ht (ctx_mem_of_type ht)

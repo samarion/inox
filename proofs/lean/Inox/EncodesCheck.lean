@@ -47,6 +47,10 @@ structure CSig where
   /-- The type arguments of the merges of maps, which have no type parameters: where the encoded
   program interprets the uninterpreted function of merges as the merge. -/
   mergeAt : List (List Ty) := []
+  /-- The uninterpreted function that drops the keys of multiplicity 0 from the encodings of bags, and the
+  encoded types of the elements at which it does. -/
+  drop : Option Id := none
+  dropTys : List Ty := []
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and their bodies, the same on both sides of the encoders. -/
   calls : List (Id × List Id × Expr) := []
@@ -115,6 +119,8 @@ def CSig.sig (S : CSig) : Sig where
   pctors c := S.pctors.lookup c
   merge := S.merge
   mergeTys _ tps := S.mergeAt.any (tysEq tps)
+  drop := S.drop
+  dropTys T := S.dropTys.any (tyEq T)
   calls f := S.calls.lookup f
   invs s := S.invs.lookup s
   totalFns := S.totalFns
@@ -435,7 +441,13 @@ def sortOk (S : CSig) : Id × List Id × List (Id × List Param) → Bool
       | none => false
 
 def sigOk (S : CSig) : Bool :=
-  S.sorts.all (sortOk S) && S.invs.all (fun (s, f) => (S.sorts.lookup s).isNone || (S.calls.lookup f).isSome)
+  S.sorts.all (sortOk S) && S.invs.all (fun (s, f) => (S.sorts.lookup s).isNone || (S.calls.lookup f).isSome) &&
+    S.drop.isNone
+
+/-- The check doesn't take yet signatures with a function that drops keys: what the encoded program
+interprets it as isn't checked. -/
+theorem sigOk_drop {S : CSig} (h : sigOk S = true) : S.drop = none := by
+  simp only [sigOk, Bool.and_eq_true, Option.isNone_iff_eq_none] at h; exact h.2
 
 theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
   have get : ∀ s tps ctors, S.sig.sorts s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors →
@@ -445,14 +457,14 @@ theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
             fieldsEq fs (ps.map fun p => (paramId p, pureKind S.paramKind (paramTy p)))
         | none => false) = true := by
     intro s tps ctors hs c ps hc
-    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1) _
+    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1.1) _
       (mem_of_lookup (by simpa [CSig.sig] using hs))
     exact List.all_eq_true.1 h1 _ hc
   refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_,
     fun s d f hd hf => ?_⟩
   rotate_left 2
   · simp only [sigOk, Bool.and_eq_true, List.all_eq_true] at h
-    have := h.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
+    have := h.1.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
     rw [show S.sorts.lookup s = some d by simpa [CSig.sig] using hd] at this
     simp only [Option.isNone_some, Bool.false_or, Option.isSome_iff_exists] at this
     obtain ⟨⟨ps, body⟩, hb⟩ := this
@@ -1408,6 +1420,16 @@ theorem litAt_sound {N : Names} {Te : Types} {i : Nat} {base A : Ty}
   obtain ⟨⟨j, T⟩, hm, ⟨rfl, h1⟩, h2⟩ := h
   exact ⟨T, hm, refinesCheck_sound h1, refinesCheck_sound h2⟩
 
+/-- The type argument `A` of a call that drops keys of the bags of elements `i` resolves to the
+encoding of their type. -/
+theorem dropTys_sound {N : Names} {Te : Types} {i : Nat} {A : Ty} (h : encAt N Te i A = true) :
+    ∀ (O : Oracle), O.Sound → ∀ T0 tys tys', TysAt O N (fun _ => false) (TeOf Te) T0 tys tys' →
+      erase_all (O.resolve_all tys' [A]) = [encTy N (T0 i)] := by
+  intro O hO T0 tys tys' hT
+  obtain ⟨T, hTe, rfl⟩ := encAt_sound h
+  rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
+  simp [erase_all, hT.2.1 _ _ hTe]
+
 /-- The width of the bit vectors of a kind. -/
 def bvWidth : Kind → Int
   | .prim (.bv _ w) => w
@@ -1586,8 +1608,14 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     decide (param_ids ps' = param_ids (encParams N ps)) &&
       tysEq (param_types ps') (param_types (encParams N ps)) && noBagPs N ps &&
       (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType (param_types ps)) (.tuple ks)) &&
-      encodesCheck N S Te g (S.totalFns || cl)
-        ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k u
+      (encodesCheck N S Te g (S.totalFns || cl)
+        ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k u ||
+        match body', k, u with
+        | .UninterpretedCall d [T] [b0], .bag i, false =>
+          S.drop == some d && S.dropTys.any (tyEq T) && encAt N Te i T && !Inox.FMono.propForm body &&
+            encodesCheck N S Te g (S.totalFns || cl)
+              ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body b0 (.bag i) false
+        | _, _, _ => false)
   | cl, Γ, .Application callee es, .Application callee' es', k, u =>
     (match g Γ callee with
       | .fn ks k2 =>
@@ -1984,14 +2012,25 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
         cases kindEq_eq h.1.1
         exact .callAt ha (ih2 _ h.2) hnb fun hc => by simpa [hc] using h.1.2
       · cases h
-  · next ih =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  · next ih ihd =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
     have hps := params_eq_of h.1.1.1.1 (tysEq_eq h.1.1.1.2)
-    exact .lambda (fun hu => hu.elim (fun h => by simp [CSig.sig] at h) id)
-      (fun hc => by simpa [CSig.sig] using hc) _
-      (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
-      (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams]) (ih h.2) hps h.1.1.2
-      fun hc => (argTyCheck_sound _ (Nat.lt_succ_self _) (by simpa [hc] using h.1.2)).at
+    rcases h.2 with h2 | h2
+    · exact .lambda (fun hu => hu.elim (fun h => by simp [CSig.sig] at h) id)
+        (fun hc => by simpa [CSig.sig] using hc) _
+        (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
+        (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams]) (ih h2) hps h.1.1.2
+        fun hc => (argTyCheck_sound _ (Nat.lt_succ_self _) (by simpa [hc] using h.1.2)).at
+    · split at h2
+      · simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h2
+        obtain ⟨⟨⟨⟨hd, hdt⟩, hT⟩, hp⟩, h2⟩ := h2
+        exact .lambda (ub := false) (fun hu => hu.elim (fun h => by simp [CSig.sig] at h) (fun h => by simp at h))
+          (fun hc => by simpa [CSig.sig] using hc) _
+          (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
+          (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams])
+          (.drop hd hdt (dropTys_sound hT) hp (ihd _ _ h2)) hps h.1.1.2
+          fun hc => (argTyCheck_sound _ (Nat.lt_succ_self _) (by simpa [hc] using h.1.2)).at
+      · cases h2
   · next ihf iha =>
     simp only [Bool.and_eq_true] at h
     cases kindEq_eq h.1.1.2
