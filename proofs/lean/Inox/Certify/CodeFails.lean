@@ -966,7 +966,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     refine runTo_trans h1 ?_
     rcases List.mem_cons.mp hb1 with rfl | hb1
     · exact runTo_refl
-    · exact runTo_of_simpBodiesRev hO hb1
+    · exact runTo_of_simpBodiesRev hO hL.steps hb1
   intro c0 C0 xs' s hh hsp
   have hpe := hh.params.symm.trans hpar
   simp only [List.cons.injEq, Prod.mk.injEq] at hpe
@@ -1084,7 +1084,7 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
     · next C' hC' => rw [hC', tyBeq_eq _ _ hc]
     · cases hc
   obtain ⟨Ts, U, ks, k, b', hbb, hl⟩ :=
-    lamLow_of_B hO hRsp hTW (q := lamCodeOf (dataOf r)
+    lamLow_of_B hO hRsp hTW hL.steps (q := lamCodeOf (dataOf r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e c C) hpar hlow
   obtain ⟨ws0, ws, B, hcv, hj, hB, hcd, hcap⟩ := lamVar_of_info hL hbs hi hf
   have hcode := hV c C hc _ hcv

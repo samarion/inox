@@ -260,6 +260,26 @@ def guardedEq0 (eqs : List Equation) (J : List (SmtTerm × SmtTerm)) (g lhs rhs 
     eqs.any fun e => eqInstB e (.eq lhs rhs) (smtArgs lhs) &&
       decide (smtHead (lhsOf e) = smtHead lhs)
 
+/-- `guardedEq0`, which compares the calls before their guards, and pointers before terms, and types the
+guard last: guards are large, and most are the same objects. -/
+def guardedEq0Fast (eqs : List Equation) (J : List (SmtTerm × SmtTerm)) (g lhs rhs : SmtTerm) : Bool :=
+  J.any (fun q => smtBEq.beq q.2 lhs && smtBEq.beq q.1 g) &&
+    eqs.any (fun e => decide (smtHead (lhsOf e) = smtHead lhs) &&
+      eqInstB e (.eq lhs rhs) (smtArgs lhs)) &&
+    decide (__smtx_typeof g = .Bool)
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem guardedEq0_eq_fast : @guardedEq0 = @guardedEq0Fast := by
+  funext eqs J g lhs rhs
+  rw [Bool.eq_iff_iff]
+  simp only [guardedEq0, guardedEq0Fast, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq,
+    smtBEq_iff, List.contains_iff_mem, Prod.exists]
+  constructor
+  · rintro ⟨⟨ht, hm⟩, e, he, h1, h2⟩
+    exact ⟨⟨⟨g, lhs, hm, rfl, rfl⟩, e, he, h2, h1⟩, ht⟩
+  · rintro ⟨⟨⟨_, _, hm, rfl, rfl⟩, e, he, h2, h1⟩, ht⟩
+    exact ⟨⟨ht, hm⟩, e, he, h1, h2⟩
+
 /-- `φ` is `(=> g (= lhs rhs))`, an instance of a defining equation of `eqs` guarded by a Boolean
 that guards its call in `J`, or `(=> g (=> h (= lhs rhs)))`, the same instance that also only
 holds unless the call fails, as Inox states it where bodies may fail. -/

@@ -683,8 +683,12 @@ interpretations of that function as the merge at the type arguments of the merge
 (`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
 and bodies). These interpretations are typed at the types of the uninterpreted function
 (`mergesTypedCheck`, `mergesTyped_of_check` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean))
-where the keys and values are of the types that merges take (see the limits above). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
-interpretations are typed (`InterpsTyped`). The encoded input assumes the contracts of its functions
+where the keys and values are of the types that merges take (see the limits above). Under total
+functions, their results hold no functions and are of the type of the result at all arguments as
+closures check them, as `InputRead.CallsTyped` asks (`callsTyped_merges` in
+[`BagInput/InterpCalls.lean`](../Inox/BagInput/InterpCalls.lean)); `varsWhy` asks the same of all
+the interpretations of the encoded input, where their results are of first-order types
+(`foResultsCheck`, `callsTyped_of_foResults`). The encoded input assumes the contracts of its functions
 that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean),
 [`BagInput/ContractsKeeps.lean`](../Inox/BagInput/ContractsKeeps.lean)):
 `keepContract` keeps a contract of a function without type parameters of the coverage, total and
@@ -1034,8 +1038,12 @@ literals, variables or selections of these, which are the same with any fuel
 (`plainTerm` in [`ParamFacts.lean`](../Inox/ParamFacts.lean)).
 
 A step that changes a function value inside of a term that doesn't type check
-(`tcE`) is left out: a term with a call of an uninterpreted function, or with a
-lambda whose body is a proposition.
+(`tcE`) is left out: a term with a call of an uninterpreted function with type
+arguments, or with a lambda whose body is a proposition. A call of an
+uninterpreted function without type parameters has the type that the input
+declares (`stepGt`), as in a model whose interpretations are of the types of
+their functions (`stepGt_sub` in
+[`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean)).
 
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
 
@@ -1307,6 +1315,21 @@ differ.
   where the two differ, and are any values of their types elsewhere. So the
   input doesn't have to say that the two differ: it may say so in a disjunction
   or under an assumption.
+- A value that the solver only names, which the query says nothing of but its
+  type, is such a variable of the input too (`freeArgs`): the argument where a
+  constant function and itself differ if they do, so any value of the type.
+- The solver may tell two functions that take functions apart by a lambda of its
+  own. The query names it in a clause `true ∨ l = l` (`madeClauses`), and the
+  input gets a constraint with the lambda, `true ∨ λ = λ`, that every solution
+  satisfies (`inputSolution_addMade` of
+  [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). The certificate has the
+  lambda in the template of its body (`templateLams`), and the link reads its
+  name from the two clauses. The body of a lambda can't compare functions, but
+  the solver's may, `λx. ite (x = λ₁) …`: the lambda of the constraint compares
+  the applications of `x` and of `λ₁` instead, at the values without variables
+  at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
+  They differ where the solver found the lambdas to differ, which is what the
+  facts about the solver's lambda need.
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
@@ -1725,7 +1748,9 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   (`InputRead.addParts`), of elements of any type, function values included. The
   equations of the query that define them are checked by lowering those of the
   input (`partEqs`, `partLow`) and hold by `set_parts_query` and
-  `map_parts_query`.
+  `map_parts_query`. Where only the facts split a set, and the witness that two
+  functions differ is about an element that they take out, the query assumes the
+  split of `true` (`assumeSplit`), so that it names the element and the rest.
 - **Tuples named by a datatype.** Logos reads a tuple as the construction of a
   datatype, whose constructor `Link.td` gives. The components of a tuple with
   function values are lowered along their types there too (`Link.ctxF`,
@@ -1888,6 +1913,26 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   arguments (`Lowers.unintT`, `LSig.unintsT`), whose interpretations are of
   their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
+- **Calls in lambdas.** The type check of the body of a lambda gives a call of an uninterpreted
+  function without type parameters the type that the input declares (`lamGtU`). In a model whose
+  interpretations are of the types of their functions, the bodies of the interpretations type check
+  too, with instances of the functions that they call, so the closure of the lambda is one of the
+  function values that the quantifiers of the semantics range over
+  ([`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean), `instsOf_ok`). Lambdas that call
+  uninterpreted functions with type arguments are left out, as a model needn't have an
+  interpretation at each type argument, and so are all of them where the classes of function values
+  go by results (`ByResults`).
+  The same holds of the predicates in the contracts of function types (`tyGtU`,
+  [`ContractMono.lean`](../Inox/Joined/ContractMono.lean)).
+- **Calls in lambdas under total functions.** Inox types a closure where its applications have values and
+  come to no `PropAssume`. The interpretations are of the types of their functions, so their applications
+  have values at arguments of the types of the parameters (`sideUnints`, `unintVals`), and come to no
+  `PropAssume` either (`unint_safe`, [`SafeUnints.lean`](../Inox/Joined/SafeUnints.lean)). A lambda that
+  calls them is then typed as one that calls functions of the input is.
+- **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
+  maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
+  symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
+  without type parameters.
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
   parameters are of primitive types (`basicTy`), may also be lowered under the
@@ -2093,6 +2138,17 @@ any parameters and result. So the intended models know what `f` is of the applic
 - an application of the code of a lambda has the value of the body where it doesn't fail, and fails
   exactly where the body of the lambda does (`lamClauses_ok`), on the condition of `reflB`
   ([rules](rules.md#the-rules-about-lambdas-inoxruleslamrulelean-inoxcertifylambdaslean)).
+
+An application of the code of a lambda has a value where the body does, whether the lambda is one of the
+input or a function creates it and returns it. The checker finds the applications of these that have
+values (`lamValues`, [`Rules/LamValues.lean`](../Inox/Rules/LamValues.lean)). For the function `h` that
+applies codes, it needs only that direction (`LamCode.ValuesOn`), which holds of the lambdas in the
+bodies of functions too (`valuesOn_of_failsIn`,
+[`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)).
+
+Where Inox compares two functions that differ, it also asks whether they agree at the witness, with a
+Boolean constant that no other clause mentions: `d` in `d = (h x w = h y w)`. The reader makes it a
+definition of `d` (`probeConst`, [`Terms.lean`](../Inox/Terms.lean)), as `d` can have any value.
 
 Where the functions are partial, a quantifier skips the instances that get stuck. So an instance of
 a quantifier of the query, at any terms that hold values of the types of its variables, holds or its

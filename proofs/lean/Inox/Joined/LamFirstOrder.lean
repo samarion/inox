@@ -26,7 +26,7 @@ answers the constants of the lambdas with the lowerings of their closures (`LamO
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
-open Inox.Encoded (FunIn)
+open Inox.Encoded (FunIn IsPrim)
 
 /-- The signature `S` lowers no function values but those that dispatchers apply (`LSig.apps`) and
 the closures of the lambdas that it names by constants (`LSig.lams`), and no merges of maps or
@@ -54,17 +54,114 @@ variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd
 theorem ApplyLams.tyOk0 (hS : ApplyLams S) (hO : O.Sound) : TyOk0 O S := fun _ he => by
   rw [hS.tenv]; exact tyOk_abs hO _ he
 
-theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : closedTys tps = true) :
+mutual
+/-- A closed type has its type parameters, none, bound in any `Θ`. -/
+theorem boundTy_of_closedTy (Θ : List (Id × Ty)) : ∀ {t : Ty}, closedTy t = true → boundTy Θ t = true
+  | .TypeParameter _, h => by simp [closedTy] at h
+  | .TupleType ts, h => by
+    simp only [closedTy] at h; simp only [boundTy]; exact boundTys_of_closedTys Θ h
+  | .SetType u, h | .BagType u, h => by
+    simp only [closedTy] at h; simp only [boundTy]; exact boundTy_of_closedTy Θ h
+  | .MapType u w, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    simp only [boundTy, boundTy_of_closedTy Θ h.1, boundTy_of_closedTy Θ h.2, Bool.and_self]
+  | .FunctionType ts u, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    simp only [boundTy, boundTys_of_closedTys Θ h.1, boundTy_of_closedTy Θ h.2, Bool.and_self]
+  | .ADTType _ ts, h => by
+    simp only [closedTy] at h; simp only [boundTy]; exact boundTys_of_closedTys Θ h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simpa only [boundTy] using h
+/-- `boundTy_of_closedTy` of each type. -/
+theorem boundTys_of_closedTys (Θ : List (Id × Ty)) : ∀ {ts : List Ty}, closedTys ts = true → boundTys Θ ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [closedTys, Bool.and_eq_true] at h
+    simp only [boundTys, boundTy_of_closedTy Θ h.1, boundTys_of_closedTys Θ h.2, Bool.and_self]
+end
+
+/-- Type arguments whose type parameters are those of the input are themselves at its types. -/
+theorem ApplyLams.tysAt (hS : ApplyLams S) {tps : List Ty} (hcl : boundTys S.tenv tps = true) :
     TysAt S.tenv tps tps := by
   have hm : tps.map (Inox.Lowered.tyAt S.tenv) = tps := by
     rw [hS.tenv]
     exact List.map_id'' (fun t => tyAt_free (freeTs_ids S.abs) t) _
-  exact ⟨hm, boundTys_of_closed_map (by rw [hm]; exact hcl)⟩
+  exact ⟨hm, hcl⟩
 
 /-- A signature of `ApplyLams` refines no results of uninterpreted functions. -/
 theorem ApplyLams.refsOk (hS : ApplyLams S) : RefsOk Gs G O Ps C Cd S CT :=
   ⟨fun f _ _ _ _ h => by simp [LSig.uref, hS.urefs] at h,
     fun f _ _ _ h => by rw [hS.unintsT] at h; cases h⟩
+
+/-- The values of the input that `up` gives of values of the query, for quantifiers over the sorts of `M`
+(`UpOk`): a value of the query of a datatype that `M` matches with a sort of the input is lowered from
+one of that sort, and those that are not constructions are themselves. -/
+structure UpPairs (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+    (up : Value → Value) (M : List (Id × List Ty × Id)) : Prop where
+  prim : ∀ v, IsPrim v = true → up v = v
+  tuple : ∀ vs, up (.TupleV vs) = .TupleV vs
+  data : ∀ v' s Ts s' E E', (s, Ts, s') ∈ M → env_types E = [] →
+    O.has_type P E' v' (.ADTType s' []) = true →
+    O.has_type Ps E (up v') (.ADTType s Ts) = true ∧
+      Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType s Ts)) (up v') ∧
+      VK S.cmap C (fieldKindOfTy S.instOf (.ADTType s Ts)) (up v') v' CT
+
+/-- Without quantifiers over data, each value stands for itself. -/
+theorem upPairs_nil : UpPairs O Ps P S C Cd CT id [] :=
+  ⟨fun _ _ => rfl, fun _ => rfl, fun _ _ _ _ _ _ h => by cases h⟩
+
+/-- A construction is of one sort of the program without type arguments. -/
+theorem sort_unique (hO : O.Sound) (hTP : O.TypingWF P) {v : Value} {s s' : Id} {E E' : Env}
+    (h : O.has_type P E v (.ADTType s []) = true) (h' : O.has_type P E' v (.ADTType s' []) = true) :
+    (∃ c t xs, v = .ADTV c t xs) ∧ s = s' := by
+  have hA := hTP.toAnswered
+  rw [(hTP.so hO).has_type _ _ _ _ (by twf)] at h h'
+  cases v <;> simp only [Bool.false_eq_true] at h h'
+  cases P with
+  | Program fs cs ss is fe ft =>
+  dsimp only at h h'
+  split at h
+  · next hc =>
+    rw [hc] at h'
+    dsimp only at h'
+    split at h
+    · next hs =>
+      split at h'
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h h'
+        exact ⟨⟨_, _, _, rfl⟩, h.1.1.trans h'.1.1.symm⟩
+      · cases h'
+    · cases h
+  · cases h
+
+open Classical in
+/-- Values of the input for each value of the query of the datatypes that `M` matches, each with one sort,
+give a function that `UpPairs` holds of. -/
+theorem upPairs_of (hO : O.Sound) (hTP : O.TypingWF P) {M : List (Id × List Ty × Id)}
+    (hM : ∀ m ∈ M, ∀ m' ∈ M, m.2.2 = m'.2.2 → m = m')
+    (h : ∀ m ∈ M, ∀ v' E', O.has_type P E' v' (.ADTType m.2.2 []) = true → ∃ v,
+      (∀ E, env_types E = [] → O.has_type Ps E v (.ADTType m.1 m.2.1) = true) ∧
+        Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v ∧
+        VK S.cmap C (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v v' CT) :
+    ∃ up, UpPairs O Ps P S C Cd CT up M := by
+  have key : ∀ v', ∃ v, ((¬ ∃ c t xs, v' = .ADTV c t xs) → v = v') ∧ ∀ m ∈ M, ∀ E',
+      O.has_type P E' v' (.ADTType m.2.2 []) = true →
+      (∀ E, env_types E = [] → O.has_type Ps E v (.ADTType m.1 m.2.1) = true) ∧
+        Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v ∧
+        VK S.cmap C (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v v' CT := by
+    intro v'
+    by_cases hv : ∃ m ∈ M, ∃ E', O.has_type P E' v' (.ADTType m.2.2 []) = true
+    · obtain ⟨m, hm, E', ht⟩ := hv
+      obtain ⟨v, hv⟩ := h m hm v' E' ht
+      refine ⟨v, fun hn => absurd (sort_unique hO hTP ht ht).1 hn, fun m' hm' E1 ht' => ?_⟩
+      cases hM m hm m' hm' (sort_unique hO hTP ht ht').2
+      exact hv
+    · exact ⟨v', fun _ => rfl, fun m hm E' ht => absurd ⟨m, hm, E', ht⟩ hv⟩
+  choose up h1 h2 using key
+  exact ⟨up, fun v hv => h1 v (by rintro ⟨c, t, xs, rfl⟩; cases hv),
+    fun vs => h1 _ (by rintro ⟨c, t, xs, h⟩; cases h),
+    fun v' s Ts s' E E' hm hE ht => (h2 v' _ hm E' ht).imp_left fun h => h E hE⟩
 
 /-- The constraint `q'` of the query that `holdsCheck` accepts for the constraint `q` of the input,
 without the typings, the witnesses and the guards of quantifiers over data, holds where `q` does, if
@@ -89,10 +186,12 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
     (hW : ∀ v' a c s' E', S.wraps a = some (c, s') → O.has_type P E' v' (.ADTType s' []) = true →
       ∃ i, v' = .ADTV c [] [.IntV i])
-    (hBI : InvsBool O Ps) (hcl : Cd.DistColl O Ps) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
+    (hBI : InvsBool O Ps) (hcl : Cd.DistColl O Ps) {up : Value → Value} {M : List (Id × List Ty × Id)}
+    (hU : UpPairs O Ps P S C Cd CT up M) {qd : Id → Bool}
+    (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
-    (h : holdsCheck S (fun _ => false) noNx Pc (fun _ => false) (fun _ _ _ _ => false) [] Γ [] {} [] [] n q q' = true)
+    (h : holdsCheck S (fun _ => false) noNx Pc qd (fun _ _ _ _ => false) M Γ [] {} [] [] n q q' = true)
     (hq : ftruth Gs O Ps fuel env q = .Ok true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true) :=
   holds_sound hO hTW hTP hF hC hG hIn.src
@@ -115,18 +214,18 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     ⟨fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h), hAp.sem,
       fun f _ h => (by rw [hS.nf] at h; cases h), fun u _ _ _ _ h => (by rw [hS.unints] at h; cases h)⟩
     (fun t _ _ _ h => by rw [hS.tysI] at h; cases h)
-    (up := id)
-    { prim := fun _ _ => rfl
-      data := fun _ _ _ _ _ _ h => by cases h
+    (up := up)
+    { prim := hU.prim
+      data := hU.data
       wrap := hW
-      tuple := fun _ => rfl
+      tuple := hU.tuple
       total := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       guarded := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       inv := fun _ _ _ _ _ _ _ h => by rw [hS.invSorts] at h; cases h
       shapes := hC.shapes
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
     hty noStuckAt_none (witsOk_nil hcl)
-    hE (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
+    hE (fun _ h => by cases h) (fun _ h => by cases h) hQW
     (fun _ _ _ _ h => by cases h) (fun _ h => by cases h) n q q' (max fuel 0) (le_max_right _ _)
     (fun _ h => by cases h) h
     ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left fuel 0) q _).ok hq)

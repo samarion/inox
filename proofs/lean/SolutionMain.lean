@@ -144,11 +144,12 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
 def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
+  let R := R.addMade (Inox.Joined.madeLams certificate checked r)
   let L0 := Inox.Joined.Link.choose certificate checked R r
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
   let L0 := { L0.addParts ps with outer := n }
-  let ws := Inox.Joined.witDiffs R r L0
+  let ws := Inox.Joined.witDiffs R r L0 (Inox.Joined.solverVarTys certificate checked R)
   let R := R.addVarsL ws
   let L := L0.addWits ws
   let r0 := r

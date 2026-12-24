@@ -40,31 +40,33 @@ open Inox.Semantics Inox.Encoded Inox.Input Inox.Joined
 /-! ## Constructors and sorts -/
 
 /-- The program of `R` has the constructor `c` of the sort `s`, with fields named as `fs`, of a sort
-with the invariant that `I` gives and without an equality (`Inox.Encoded.CtorIn`). -/
-def ctorIn (I : Id → Option Id) (R : InputRead) (c s : Id) (fs : List (Id × Kind)) : Bool :=
+with the invariant that `I` gives and the equality that `F` gives (`Inox.Encoded.CtorIn`). -/
+def ctorIn (I F : Id → Option Id) (R : InputRead) (c s : Id) (fs : List (Id × Kind)) : Bool :=
   match lookup_ctor R.ctors c, lookup_sort R.sorts s with
-  | .Ok (.Constructor c' s' params), .Ok (.Sort s'' _ inv none) =>
-    decide (inv = I s) && decide (c' = c) && decide (s' = s) && decide (s'' = s) &&
+  | .Ok (.Constructor c' s' params), .Ok (.Sort s'' _ inv q) =>
+    decide (inv = I s) && decide (q = F s) && decide (c' = c) && decide (s' = s) && decide (s'' = s) &&
       decide (paramNames params = fs.map Prod.fst)
   | _, _ => false
 
-theorem ctorIn_sound {I : Id → Option Id} {R : InputRead} {c s : Id} {fs : List (Id × Kind)}
-    (h : ctorIn I R c s fs = true) : CtorIn I c s fs R.program := by
+theorem ctorIn_sound {I F : Id → Option Id} {R : InputRead} {c s : Id} {fs : List (Id × Kind)}
+    (h : ctorIn I F R c s fs = true) : CtorIn I c s fs R.program F := by
   unfold ctorIn at h
   split at h
-  · next c' s' params s'' tps inv hc hs =>
+  · next c' s' params s'' tps inv q hc hs =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hp⟩ := h
+    obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hp⟩ := h
     exact ⟨params, tps, hc, hp, hs⟩
   · cases h
 
-/-- Each constructor of the signature, with or without type parameters, is one of the program of
-`R` (`ctorIn`). -/
+/-- Each constructor of the signature is one of the program of `R` (`ctorIn`): those without type
+parameters of a sort with the equality of the signature (`CSig.eqs`), which the encoded program keeps
+with the sort, and those with type parameters of a sort without an equality. -/
 def ctorsIn (S : CSig) (R : InputRead) : Bool :=
-  S.ctors.all (fun (c, s, fs) => ctorIn S.sig.invs R c s fs) && S.pctors.all fun (c, s, fs) => ctorIn S.sig.invs R c s fs
+  S.ctors.all (fun (c, s, fs) => ctorIn S.sig.invs S.sig.eqs R c s fs) &&
+    S.pctors.all fun (c, s, fs) => ctorIn S.sig.invs (fun _ => none) R c s fs
 
 theorem ctors_of {S : CSig} {R : InputRead} (h : ctorsIn S R = true) :
-    ∀ c s fs, S.sig.ctors c = some (s, fs) → CtorIn S.sig.invs c s fs R.program := by
+    ∀ c s fs, S.sig.ctors c = some (s, fs) → CtorIn S.sig.invs c s fs R.program S.sig.eqs := by
   intro c s fs hc
   simp only [ctorsIn, Bool.and_eq_true] at h
   exact ctorIn_sound (List.all_eq_true.1 h.1 _ (mem_of_lookup hc))
@@ -81,12 +83,15 @@ functions; the other sorts may have fields of function types. -/
 def foOf (S : CSig) (s : Id) : Bool :=
   !S.allCtors.any (fun e => e.2.1 == s) || (foSorts S).contains s
 
-/-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`). -/
+/-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`),
+and the sorts with an equality (`CSig.eqs`) are of `foOf` (`quotFo_of`). -/
 def foCtors (S : CSig) : Bool :=
-  S.allCtors.all fun (_, s, fs) => !foOf S s ||
-    foKinds (foOf S) (fs.map Prod.snd) && elemsFos S.sig.foElem (fs.map Prod.snd)
+  (S.allCtors.all fun (_, s, fs) => !foOf S s ||
+    foKinds (foOf S) (fs.map Prod.snd) && elemsFos S.sig.foElem (fs.map Prod.snd)) &&
+  S.eqs.all fun (s, _) => foOf S s
 
 theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (foOf S) := by
+  replace h := ((Bool.and_eq_true _ _).mp h).1
   have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → foOf S s = true →
       foKinds (foOf S) (fs.map Prod.snd) = true ∧ elemsFos S.sig.foElem (fs.map Prod.snd) = true := by
     intro c s fs hmem hs
@@ -101,6 +106,14 @@ theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (foOf S) := by
 (`Inox.Encoded.Sig.ParamFo`). -/
 def paramFo (S : CSig) : Bool :=
   foKind (foOf S) S.sig.paramKind && S.sorts.all fun e => foOf S e.1
+/-- The sorts with an equality have no functions in them (`base_exists`). -/
+theorem quotFo_of {S : CSig} (h : foCtors S = true) : ∀ s, S.sig.eqs s ≠ none → Fo S.sig (.adt s) := by
+  intro s hs
+  cases hf : S.eqs.lookup s with
+  | none => exact absurd hf hs
+  | some f =>
+    have h2 := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp h).2 _ (mem_of_lookup hf)
+    exact ⟨foOf S, fo_of h, h2, by simp [elemsFo]⟩
 
 /-- The sorts without bags in them: those of no constructor of the signature, and those that
 `nbSorts` keeps. -/

@@ -40,16 +40,32 @@ def keptInsts (tab : List (Id × List Ty × Id × List LK)) : Nat → List Id �
     let es' := es.filter fun s => tab.all fun (_, _, s', ks) => s' != s || ks.all (repKind es.contains)
     if es'.length == es.length then es else keptInsts tab n es'
 
+/-- The type has no type parameters but those of the input that no function has, `n` deep. -/
+def ofInputTy (R : InputRead) : Nat → Ty → Bool
+  | 0, _ => false
+  | n + 1, T => match T with
+    | .TypeParameter a => !R.funs.any fun | .FunDef _ tps _ _ _ _ => tps.contains a
+    | .ADTType _ Ts => Ts.all (ofInputTy R n)
+    | T => closedTy T
+
+/-- The body of the function `f` calls another function of the instances `θs`, which the lowering finds
+at type arguments only. -/
+def callsInst (R : InputRead) (θs : List (Id × List Ty)) (f : Id) : Bool := match lookup_fun R.funs f with
+  | .Ok (.FunDef _ _ _ _ _ b) => (callInsts [] 10000 b).any fun (g, _) => g != f && (θs.lookup g).isSome
+  | _ => false
+
 /-- The instances `θs` of functions with type parameters with those that the bodies of these and of the
 functions `fs` without type parameters call, each function at the first type arguments that are
-found, by at most `n` rounds. -/
+found, by at most `n` rounds: at integers and Booleans, and also at the types of the input for the
+functions that call such an instance. -/
 def calledInsts (R : InputRead) (fs : List Id) : Nat → List (Id × List Ty) → List (Id × List Ty)
   | 0, θs => θs
   | n + 1, θs =>
     let calls := (fs.map (·, []) ++ θs).flatMap fun (f, θ) => match lookup_fun R.funs f with
       | .Ok (.FunDef _ tps _ _ _ b) => callInsts (tps.zip θ) 10000 b
       | _ => []
-    match calls.find? fun (f, θ) => !θ.isEmpty && θ.all atomTy && (θs.lookup f).isNone with
+    match calls.find? fun (f, θ) => !θ.isEmpty &&
+        (θ.all atomTy || θ.all (ofInputTy R 100) && callsInst R θs f) && (θs.lookup f).isNone with
     | some i => calledInsts R fs n (θs ++ [i])
     | none => θs
 
@@ -83,6 +99,26 @@ def selFieldsIn : Nat → Expr → List Id
       | some (_, es) => go es
       | none => []
 
+/-- The link `L` with the instances of its functions with type parameters (`calledInsts`). -/
+def Link.withFunInsts (R : InputRead) (L : Link) : Link :=
+  -- the clauses of a quotient call its equivalence, which no expression of the input may call, and
+  -- the query has the functions that it calls
+  let eqvs := (quotTab R L).filterMap fun (c, θ, _) => match sort_equality R.program c with
+    | some f => if θ.isEmpty || (L.θs.lookup f).isSome then none else some (f, θ)
+    | none => none
+  let fs := L.φ.filterMap fun (f, _) => if (L.θs.lookup f).isSome then none else
+    match lookup_fun R.funs (L.fn f) with
+    | .Ok (.FunDef _ [] _ _ _ _) => some (L.fn f)
+    | _ => none
+  { L with θs := calledInsts R fs (R.funs.length + 1) (L.θs ++ eqvs) }
+
+/-- `Link.withFunInsts`, without the instances of the functions that the query doesn't have, which
+`Link.withCalls` may add under names of their own. -/
+def Link.withQueryInsts (R : InputRead) (L : Link) : Link :=
+  let L := L.withFunInsts R
+  { L with θs := L.θs.filter fun p => L.φ.any (·.1 == p.1) || (L.fi.lookup p.1).isSome ||
+      !R.funs.any fun | .FunDef f _ _ _ _ _ => f == p.1 }
+
 /-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
 each quotient that the link lowers has one class function in the query. -/
 def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × List Id) :=
@@ -90,16 +126,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let D := dataOf r
   let tab := quotTab R L
   let quot := tab.filter fun (c, _) => (sort_equality P c).isSome
-  -- the clauses of a quotient call its equivalence, which no expression of the input may call, and
-  -- the query has the functions that it calls
-  let eqvs := quot.filterMap fun (c, θ, _) => match sort_equality P c with
-    | some f => if θ.isEmpty || (L.θs.lookup f).isSome then none else some (f, θ)
-    | none => none
-  let fs := L.φ.filterMap fun (f, _) => if (L.θs.lookup f).isSome then none else
-    match lookup_fun R.funs (L.fn f) with
-    | .Ok (.FunDef _ [] _ _ _ _) => some (L.fn f)
-    | _ => none
-  let L := { L with θs := calledInsts R fs (R.funs.length + 1) (L.θs ++ eqvs) }
+  let L := L.withFunInsts R
   let abs := quot.map fun (c, θ, _) =>
     match (L.ctorAt R c θ).bind (findCtor D) with
     | some (d, _, _) => match ((freeSigs r).filter fun s =>
@@ -135,8 +162,11 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
         (selFieldsIn 10000 b).any fields.contains)
     | _ => false).map (·.2)
   let Q : Quots := { abs, reads, selReads, sels := fields, readFns := readFns.map (·.1), ans }
-  -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables
-  let L : Link := { L with quots := some Q, tys := [], tysD := [], nf := [], qt := false, looseLets := false }
+  -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables;
+  -- the invariants of the sorts don't guard quantifiers here (`Link.firstOrder`), and those that the query
+  -- assumes of the parts of its variables are those of `invsOf`
+  let L : Link := { L with
+    quots := some Q, tys := [], tysD := [], nf := [], qt := false, invSorts := [], looseLets := false }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables
   -- (`richVarTy`): only the link with the quotients keeps the equality of these
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)

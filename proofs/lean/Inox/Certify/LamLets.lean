@@ -48,8 +48,8 @@ def LamSrc.ctx (s : LamSrc) (R : InputRead) (L : Link) : List (Id × Ty) :=
 def LamSrc.typedB (s : LamSrc) (R : InputRead) (L : Link) (Ts : List Ty) (U : Ty) : Bool :=
   ((fvE (.Lambda s.ps s.b)).all fun z => (ibVarTy (s.ctx R L) z).isSome && s.caps.any fun p => p.src == z) &&
   tysBeq (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) (erase_all Ts) &&
-  lamsPure (pCs R.program) (pSs R.program) (instL (lamGt R s.b)) [] (s.ctx R L) (.Lambda s.ps s.b) &&
-  match tcE (pCs R.program) (pSs R.program) (instL (lamGt R s.b)) [] ((param_ids s.ps).zip
+  lamsPure (pCs R.program) (pSs R.program) (instL (lamGtU R s.b)) [] (s.ctx R L) (.Lambda s.ps s.b) &&
+  match tcE (pCs R.program) (pSs R.program) (instL (lamGtU R s.b)) [] ((param_ids s.ps).zip
       (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ s.ctx R L)
       s.b with
     | some U' => tyBeq (erase U') (erase U)
@@ -76,7 +76,7 @@ variable [inst : Inox.Bridge.FunTyping]
 
 /-- A closure of a lambda that type checks is a value of its type. -/
 theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
-    {L : Link} (ok : s.okB = true) {Ts : List Ty} {U : Ty}
+    [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link} (ok : s.okB = true) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s.h = some (.FunctionType Ts U)) (ht : s.typedB R L Ts U = true) {w v : LiftCap → Value}
     (hw : ∀ p ∈ s.caps, CapVal (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) s.kd p.src (w p) (v p)) :
@@ -91,7 +91,8 @@ theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputR
   swap
   · cases htc
   next U' hU' =>
-  have hGT := gtOk_of_instances_ok (lamGt_ok R s.b)
+  obtain ⟨gt, hgt, hAg, -⟩ := lamGtU_ext (instsOf_ok hO hTW) s.b
+  have hGT := gtOk_of_instances_ok hgt
   have hB : CtxBound (s.ctx R L) (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b)))
       (.Lambda s.ps s.b) := fun x hx => by
     have h := hfb x (fvE_sound _ hx)
@@ -106,15 +107,16 @@ theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputR
     rw [hE p hp] at ha
     cases ha
     exact (tcv_of_has (plainSorts_ok L R) (hw p hp).1).1 _ hT'
-  obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk hO hGT hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
-  have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (s.ctx R L) hU' hB hV tyAgree_nil hd
+  obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk_sub hO ⟨_, hGT, hAg⟩ hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
+  have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (s.ctx R L) (tcE_mono hAg _ _ _ hU') hB hV
+    tyAgree_nil hd
   rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this
   exact this
 
 /-- **The call that names a lambda that the body of a function creates has the code of the closures of
 the lambda whose body has the lets around it** (`letSrc?`). -/
 theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -165,7 +167,7 @@ theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O
     fun w' v' hw' => ?_⟩
   obtain ⟨B, hBj, hb, hcd⟩ := hB w' v' hw'
   obtain ⟨h1, hcj⟩ := code_of_codesAt hBj hb hcd hq
-  have h2 := LamSrc.tcv_of_typed _ hO ok hT htc fun p hp => (hw' p hp).1
+  have h2 := LamSrc.tcv_of_typed _ hO hTW ok hT htc fun p hp => (hw' p hp).1
   have hdT : erase (L.dTy R hd) = .FunctionType (erase_all Ts) (erase U) := by
     simp only [Link.dTy, hT, Option.getD_some, erase]
   dsimp only at h1 h2 hcj ⊢

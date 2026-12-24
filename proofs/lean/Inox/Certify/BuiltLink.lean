@@ -176,9 +176,9 @@ def builtAt (g : Id) : Option BuiltSig :=
             xs.length == ks.length && s.params.length == ks.length && decide (zs ++ ps).Nodup && decide xs.Nodup &&
             (ks.all (repKind (typedInsts R L es).contains) && ks.all (setTags L.srt (L.instTargs R))) &&
             (repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) &&
-            tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && closedTys Ts && simpleA Ts &&
+            tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && pts.all (Inox.Lowered.boundTy Θ) && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
-            closedTy (Inox.Lowered.tyAt Θ ret) && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&
+            Inox.Lowered.boundTy Θ ret && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&
             (readNamed P rs named).any (Inox.Lowered.exprEq 1000 · body) && readsApart rs &&
             decide (rds.map (·.x)).Nodup &&
             (callIds named).all (fun g' => (readB P g').isNone && !isRepB P g') &&
@@ -271,7 +271,7 @@ theorem class_value (H : QuotBase (cmpSorts R.program) O R r L Q es F)
   have hB := H.hyps.kinds.eqOk
   obtain ⟨c2, hc2⟩ := H.hyps.ctors _ _ _ _ hc1 h7
   have hcc : c1 = c := by
-    obtain ⟨-, d, i, fs, g1, g2, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
+    obtain ⟨-, ⟨d, i, fs, g1, g2, -⟩, -⟩ := H.hyps.data _ _ _ _ _ hc1 h7 hc2
     obtain ⟨hm, p, hp, e⟩ := findCtor_mem g1
     have := h13 d hm (g2.trans h5.symm) p hp
     refine H.lowers.ctors.ctorInj c1 θ1 c θ q.c ?_ h2
@@ -305,7 +305,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
   obtain ⟨rfl, rfl⟩ : s1 = s ∧ k1 = k := by rw [hk] at h1; cases h1; exact ⟨rfl, rfl⟩
   have h1' : (L.sig R).cmap.kinds c θ = some (s1, [k1]) := h1
   have hm' : HasV (dataOf r) m' (kindLowTy (quotData (dataOf r) L) k1) := by
-    obtain ⟨-, d, i, fs, g1, g2, g3⟩ := H.hyps.data _ _ _ _ _ h1' h7 h2
+    obtain ⟨-, ⟨d, i, fs, g1, g2, g3⟩, -⟩ := H.hyps.data _ _ _ _ _ h1' h7 h2
     simp only [HasV] at hm
     obtain ⟨-, d1, i1, fs1, a1, a2, a3⟩ := hm
     rw [g1] at a1; cases a1
@@ -547,9 +547,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   have hres : pts.map (O.resolve (bind_types tparams tps1 tenv)) =
       ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)) := by
     rw [← hTs]
-    refine List.map_congr_left fun t ht => resolve_tyAt hO (hTy bs) ?_
-    rw [← hTs] at c13
-    exact boundTy_of_closed Θ (closedTys_all.mp c13 _ (List.mem_map_of_mem ht))
+    exact List.map_congr_left fun t ht => resolve_tyAt hO (hTy bs) (List.all_eq_true.mp c13 t ht)
   have hvE := hasE_of_hass H.typedKinds H.typedTys (fun _ h => h) c10 c10' hv
   have hargs : TypedArgs O R.program (L.fn h0) tps1 tenv vs :=
     typedArgs_of_has hW1.1.1.1.1.1.1.1.1 hO hTW hlk' hres
@@ -566,7 +564,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     exact c20
   have hB := hA.builts B ⟨List.contains_iff_mem.mp c2, hrf, tparams, xs, pts, ret, body,
     rds.map fun rd => ((rd.z, rd.x, rd.g), rd.tps), hlk', hl1, by
-      have e : O.resolve (bind_types tparams tps1 tenv) ret = _ := resolve_tyAt hO (hTy bs) (boundTy_of_closed Θ c17)
+      have e : O.resolve (bind_types tparams tps1 tenv) ret = _ := resolve_tyAt hO (hTy bs) c17
       show cmpT _ _ (O.resolve (bind_types tparams tps1 tenv) ret) = true
       rw [e]; exact c18,
     by simp [B], hnamed, c20, by simpa [Function.comp_def] using c21, fun g' hg' => by
