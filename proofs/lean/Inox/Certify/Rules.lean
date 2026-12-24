@@ -1115,7 +1115,10 @@ theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
   let J := (valuesOf R r L).1
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX (typsC R r L),
+  let c := typsC R r L
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L,
+    typs := fun ks => typsX c ks ++ symTypings R r L
+      (c.known.filter fun g => decide (g.2.z ∈ ks)),
     alts := linkAlts R r L (linkVals R r L J), vals := J, call := codeFailCall R r L }
 
 /-- The bodies of the functions without equations whose calls the graph doesn't answer have the
@@ -2117,15 +2120,19 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
       (teOf R r L).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M :=
-    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1
-        (hVls M hM hsat.1 _ (hVal M hM hsat))
+    fun M hM hsat =>
+    have hgs :=
         (typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
           (hVls M hM hsat.1)
           (hVal M hM hsat)
           (codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ (hVal M hM hsat)))
           (hLr M hsat.1 hM.1).refs (ws := []) (fun _ h => absurd h List.not_mem_nil)
           (es := []) (fun _ h => absurd h List.not_mem_nil)
-          (E := []) (fun _ h => absurd h List.not_mem_nil)) ks,
+          (E := []) (fun _ h => absurd h List.not_mem_nil))
+    ⟨fun ks c hc => (List.mem_append.mp hc).elim (typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1
+        (hVls M hM hsat.1 _ (hVal M hM hsat))
+        hgs ks c) (symTypings_hold hO hTW hty hTysG hM.1 hsat.1
+          (fun G t h => hgs G t (List.mem_of_mem_filter h)) c),
       fun _ _ _ hFT hwT hwn hz =>
         linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1
           (hVls M hM hsat.1 _ (hVal M hM hsat)) hFT hwT hwn hz,

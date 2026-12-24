@@ -66,10 +66,10 @@ theorem disciplined_iff {T : Ty} {ts : List Ty} {u : Ty} {v : Value}
 
 /-- An oracle that only admits closures that obey the discipline has it, but for those of literals,
 which obey it. -/
-theorem discipline_of_disciplined (hr : ∀ tys, Te tys tys)
+theorem discipline_of_disciplined (hO : O.Sound) (hr : ∀ tys, Te tys tys)
     (h : HasQuotients P → ∀ T v, O.admits P T v = true → Disciplined E D O P Rep Te T v) :
     ReadDiscipline E D O P Rep Te :=
-  discipline_of_admits hr fun hQ T v ts u hT _ ha => by
+  discipline_of_admits hO hr fun hQ T v ts u hT _ ha => by
     refine (disciplined_iff ?_).1 (h hQ _ v ha)
     rw [← hT, erase_erase]
 

@@ -268,7 +268,7 @@ no closures in the program but those of literals. -/
 theorem assumption_of (ha : ∀ t v, O.admits prog t v = false) :
     QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars constraints :=
   assumption_of_classes hO hT checks (ReadDiscipline.classes
-    (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h))
+    (discipline_of_admits hO .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h))
 
 /-- Equivalent values are representations alike. -/
 theorem resp (hR : O.Respects) : RespRep prog (RepP hO hT) :=
@@ -315,7 +315,7 @@ theorem exact : ∃ (O : Oracle) (hO : O.Sound) (P0 : Program) (hT : O.TypingWF 
     (laws h₀.sound h₀.typingWF)
   rw [rep_same h₀.sound h₀.typingWF ha.sound ha.typingWF (admitting_same _ a)] at h
   exact ⟨_, ha.sound, _, ha.typingWF, ha.respects, h, fun vars qs hc =>
-    assumption_of_classes ha.sound ha.typingWF hc (classDiscipline_of_admits
+    assumption_of_classes ha.sound ha.typingWF hc (classDiscipline_of_admits ha.sound
       (coded_of ha.sound ha.respects ha.typingWF
         (Rules.extRespects_of_noExt ha.sound ha.respects rfl) (resp ha.sound ha.typingWF ha.respects))
       .refl fun _ T v hv => (h T v).1 hv)⟩

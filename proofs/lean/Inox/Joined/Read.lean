@@ -4457,9 +4457,10 @@ def InputRead.propValue (R : InputRead) (v : Expr) : Bool :=
       R.funs.any fun | .FunDef g _ _ _ _ b => g == f && Inox.PropRead.isPropE b
     | _ => false
 
-/-- The constraint `q` with the propositions that its lets name in the places of the names. -/
+/-- The constraint `q` with the propositions that its lets name in the places of the names, and the
+lambdas of the lets whose names are only compared. -/
 def InputRead.inlineLets (R : InputRead) (q : Expr) : Expr :=
-  Inox.PropLets.inlineProps R.propValue 1000 q
+  Inox.PropLets.inlineProps (fun v => R.propValue v || v matches .Lambda _ _) 1000 q
 
 /-- The variables of the input whose values are of type-checked closures, with their types: the
 steps inside of the arguments of calls know these. -/

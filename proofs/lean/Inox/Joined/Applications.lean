@@ -8950,6 +8950,23 @@ theorem mapConsts_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D :
     rw [const_graph hf hc.1.1 hc.1.2 hc.2, he]
   · cases h
 
+/-- Where the graph `G` has a value of an application of a function value, the arguments are lowerings
+of arguments of the types of the parameters (`ArgT`), up to the order of sets and maps. -/
+def ArgsTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) : Prop :=
+  ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) → ∃ gg, G g = some gg ∧
+    ∀ j ys q, gg (.IntV j :: ys) = .Ok q → ∃ xs xs'', canonDs xs'' = canonDs ys ∧
+      VKs (L.sig R).cmap C (Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R))) xs xs'' CT ∧
+      List.Forall₂ (ArgT O R (L.argTyped R)) xs Ts
+
+/-- The graph of the link answers applications to such arguments only. -/
+theorem argsTruth_link {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
+    ArgsTruth (appGraph cd O R L C D) O R L C (linkCT O cd R L) := by
+  intro g Ts U hT
+  refine ⟨_, by simp only [appGraph, hT]; rfl, fun j ys q hq => ?_⟩
+  obtain ⟨u, hu⟩ := wrapF_ok hq
+  obtain ⟨-, -, xs, -, ⟨xs'', hc, hvk⟩, hxs, -⟩ := appFun_okA hu
+  exact ⟨xs, xs'', hc, hvk, hxs⟩
+
 /-- What the link `L` gives of the query of the input `R` in the graph `G`. -/
 structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G : Graph) :
     Prop where
@@ -8973,6 +8990,9 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   interps : R.InterpsTyped O
   /-- the calls of the functions of constant maps are these -/
   consts : ∀ g K V, L.mapConsts R g = some (K, V) → G g = some (Inox.Lowered.constG K V)
+  /-- the applications of function values that have values are to lowerings of arguments of the types
+  of the parameters -/
+  args : ArgsTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
@@ -13862,6 +13882,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have h := gfsTruth_link (cd := cd) (C := codesT O R.program cd) (D := dataOf r) hO (r := r)
       (L := L) hgfnd
     rcases hLL with rfl | rfl <;> exact h
+  have hArgsT : ArgsTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
+      (linkCT O cd R L0) := by
+    have h := argsTruth_link (cd := cd) (O := O) (R := R) (L := L) (C := codesT O R.program cd) (D := dataOf r)
+    rcases hLL with rfl | rfl <;> exact h
   have hCodesT : CodesTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L0 (codesT O R.program cd)
       (linkCT O cd R L0) := by
     have h := codesTruth_link (cd := cd) hO hTW hCC hit hυ hψ hgtc hwac
@@ -16971,7 +16995,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hCd : CodeTy O R L0 = CodeTy O R L := by rcases hLL with rfl | rfl <;> rfl
       have hSg : (L0.accepted R r).sig R = L.sig R := hLA
       exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hFails, hCodesT, hGfsT, hit,
-        fun g K V h => mapConsts_graph (by rcases hLL with rfl | rfl <;> exact h)⟩, fun bs hb => by
+        fun g K V h => mapConsts_graph (by rcases hLL with rfl | rfl <;> exact h),
+        hArgsT⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by
         rcases hLL with rfl | rfl <;> exact fun _ => rfl

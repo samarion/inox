@@ -597,7 +597,7 @@ theorem assumption_of (hT : O.TypingWF P0) (ha : ∀ t v, O.admits prog t v = fa
     QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) A vars constraints := by
   refine quotientAssumption_of (D := D O) (E := E) (Te := SameTys O) (W := fun _ _ => False)
     hO hT (laws hO hT) (fun _ _ _ h => h) (fun c f tps x y => equal hO hT)
-    (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
+    (discipline_of_admits hO .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
     (fun h => absurd ⟨"abs", "eqv", abs_eq⟩ h) (fun _ => checked hO hT) sortsCmp
     (fun _ _ _ _ _ h => h.elim) rfl (fun _ _ _ _ _ h => h.elim) (fun _ _ h => h) ?_
     (fun _ h => h.elim) ?_ ?_ (checks hO)

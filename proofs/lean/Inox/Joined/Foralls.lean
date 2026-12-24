@@ -4280,6 +4280,42 @@ def quantTys : Nat → Expr → List Ty
     | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b => quantTys n a ++ quantTys n b
     | _ => []
 
+/-- The value of `e` may be that of the variable `x`: it is `x`, or a conditional with such a branch. -/
+def mayBeVar (x : Id) : Expr → Bool
+  | .Variable y => y == x
+  | .IfExpr _ a b => mayBeVar x a || mayBeVar x b
+  | _ => false
+
+/-- An equality of the variable `x` may make `e` hold, or not hold (`!pos`), within `n` levels. -/
+def holdsByEq (x : Id) : Nat → Bool → Expr → Bool
+  | 0, _, _ => false
+  | n + 1, pos, e => match e with
+    | .Equals a b | .ExtEquals a b => pos && (mayBeVar x a || mayBeVar x b)
+    | .PropNot a | .Not a => holdsByEq x n (!pos) a
+    | .PropAnd es | .PropOr es | .And es | .Or es => es.any (holdsByEq x n pos)
+    | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b =>
+      holdsByEq x n (!pos) a || holdsByEq x n pos b
+    | .PropIf c a b | .IfExpr c a b =>
+      holdsByEq x n true c || holdsByEq x n false c || holdsByEq x n pos a || holdsByEq x n pos b
+    | .PropEquals a b => holdsByEq x n true a || holdsByEq x n false a || holdsByEq x n true b ||
+      holdsByEq x n false b
+    | .Let _ _ b | .Forall _ b => holdsByEq x n pos b
+    | _ => false
+
+/-- The types of the parameters of the quantifiers of `e`, which holds (`pos`) or doesn't, within `n`
+levels, that the query leaves without a guard: those that have to hold where an equality of the
+parameter makes their body hold are guarded by the type (`Lowering.Tables.typingGuard`). -/
+def openTys : Nat → Bool → Expr → List Ty
+  | 0, _, _ => []
+  | n + 1, pos, e => match e with
+    | .Forall ps b => (ps.filterMap fun
+        | .Param x T => if pos && holdsByEq x 100 true b then none else some T) ++ openTys n pos b
+    | .PropAnd es | .PropOr es | .And es | .Or es => es.flatMap (openTys n pos)
+    | .PropNot a | .Not a => openTys n (!pos) a
+    | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b =>
+      openTys n (!pos) a ++ openTys n pos b
+    | _ => []
+
 /-- The types of functions inside the maps and the datatypes of the type, `n` deep, whose codes in the
 values of its sort a typing symbol may say nothing of (`rightTy`). -/
 def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
@@ -4297,11 +4333,11 @@ def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
     | _ => []
 
 /-- The types of functions without refinements over which the quantifiers of the constraints
-quantify, or inside the types over which they do (`partFnTys`), each once, that have a default function
+quantify without a guard (`openTys`), or inside the types over which they do (`partFnTys`), each once, that have a default function
 value (`Link.qf`): those of functions that are partial. -/
 def quantFnTys (R : InputRead) : List Ty :=
   if R.total then [] else
-  ((R.final.flatMap (quantTys 20)).flatMap fun T => T :: partFnTys R 5 false T).foldl (fun acc T =>
+  ((R.final.flatMap (openTys 20 true)).flatMap fun T => T :: partFnTys R 5 false T).foldl (fun acc T =>
     if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && typedTy R.ctors R.sorts (erase T) &&
       (dfltV (dfltTys R.ctors R.sorts) (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
 
@@ -4816,7 +4852,10 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
-  let ψr := L.ψr.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
+  -- the results of a function value that are applied as the function values of a variable are, as
+  -- in `p = v(2)`, are of the function of that variable (`resCodes`)
+  let ψr := L.ψr.filter fun (x, g) => (R.vars.any (·.1 == x) || !ω.any (·.1 == x)) &&
+    !ψ.any (·.2 == g)
   let L := { L with ψ, ψr }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared

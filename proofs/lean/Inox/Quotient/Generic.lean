@@ -543,7 +543,7 @@ theorem assumption_of {P0 : Program} (hT : O.TypingWF P0)
     QuotientAssumption (Rep O) O prog (fieldShapes prog) decls.A vars constraints :=
   assumption_of_check checks hO hT (laws hO)
     (fun _ _ _ h => typed_rep hO hT (by rwa [decls_E] at h)) (fun c f tps x y => equal hO)
-    (declared hO) (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
+    (declared hO) (discipline_of_admits hO .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
 
 end
 

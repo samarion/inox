@@ -1100,7 +1100,17 @@ that a `let` binds to a proposition is one too in the body of the `let`, as in t
 embedding of Inox in the semantics. A constraint then holds where its truth (`ftruth`) is true, as any other. The
 steps of its simplification are read the same way, the variables that their
 quantifiers and lambdas bind of the types of their parameters, so that they
-rewrite the constraint as it is read.
+rewrite the constraint as it is read. A step inside an operand of an extensional
+equality, membership or inclusion, as from `p = v(1 + 1)` to `p = v(2)`, keeps the
+value of the operand (`stepOperand`, `stepOperand_refines`,
+[`StepCtx.lean`](../Inox/Joined/StepCtx.lean)). So
+does one from an operand of an extensional equality to a lambda that it compares alike
+(`operandLam`, [`OperandLam.lean`](../Inox/Joined/OperandLam.lean)): the evaluation of a
+call with literal arguments whose function returns a lambda, as from `p = k(1)` to
+`p = (y => y + 1)`, and the renaming of the parameters of a lambda. The two closures have the
+same results at the same arguments whatever the oracle answers, so their extensional
+equalities are determined alike (`ext_equal_same`). Such steps deeper inside an operand, as
+in the argument of a call, aren't read.
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare
@@ -1791,7 +1801,9 @@ matches with the variable (`rappCheck`). Where the calls of the function of
 Logos of the applications of the variable have values, they are applications of
 the variable, whose results are function values whose applications, where they
 have values, have values of the type of their results (`FunInner`), as Inox
-types them.
+types them. Where the function of Logos of the applications of the results is also
+that of a variable, as for `p = v(2)`, it is matched with the variable, and the
+results of `v` are codes that it applies (`Link.wr`, `resCodes`).
 
 In the reading with the hints for function values, a typed function variable is
 lowered to the closure that applies its code through the graph of its type
@@ -2320,11 +2332,18 @@ conclusion is.
   conjunction another way than the input does, such as `(a or b) or c` for `not (a and b and c)`:
   the operands are compared in their order, whatever their nesting, and those of the input under a
   negation or in an implication are negated as these say (`propParts`, `queryParts`).
-- **Equalities of a parameter that is a function.** A quantifier over function values whose body
-  holds by such an equality, as `p = h or q = h or u h = 0` may, has to be guarded by the typing
-  symbol of the type. Without the guard it also speaks of the integers that stand for no function
-  value, which `p` and `q` differ from, so it can be false where the one of the input is true. The
-  reading of certificates adds no guard where functions are partial, so it doesn't link these.
+- **Equalities of a parameter that is a function.** A quantifier over function values whose body may
+  hold by such an equality, as that of `p = h or q = h or u h = 0`, is guarded by the typing symbol
+  of the type (`Lowering.Tables.typingGuard`, `holdsByEq`). Without the guard it also speaks of the
+  integers that stand for no function value, which `p` and `q` differ from, so it can be false where
+  the one of the input is true. The other quantifiers over function values have no guard where
+  functions are partial: these integers are read as a default function value there, and an instance
+  doesn't need a proof that its term stands for one. The types of their parameters are those of
+  `openTys`.
+- **Types of arguments.** Where the application of a function value has a value, its arguments that
+  are function values are of the types of the parameters (`ArgsTruth`), so that their typing symbols
+  hold unless the application fails (`argRefs`). The check of instances reads these
+  (`symTypings`), for the guards of the quantifiers above at the arguments of the query.
 - **Witnesses that nothing applies.** A variable of the query that witnesses a parameter
   of function values is the code of its witness, or of the default function value of the
   type where the quantifier has no counterexample (`dfltCode`), so that its equalities
@@ -2344,7 +2363,9 @@ conclusion is.
   ask for. The link takes a constraint with the proposition in the place of the
   variable where the variable only stands for operands of connectives, which keeps
   whether the constraint holds or fails (`InputRead.inlineLets`,
-  `inlineProps_sound`, [`PropLets.lean`](../Inox/PropLets.lean)). The other `let`s
+  `inlineProps_sound`, [`PropLets.lean`](../Inox/PropLets.lean)). So does a lambda that a
+  `let` names where the name is only an operand of extensional equalities,
+  memberships and inclusions, as in `let q = (y => y + 1) in p = q`. The other `let`s
   are lowered where they hold, as conjuncts, or as equal to a conjunct
   (`letsCheck`, `lets_sound`).
 - **Free skolems.** The link holds whatever integers it gives such skolems, so

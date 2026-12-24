@@ -173,7 +173,7 @@ theorem value_eq_scalar_strict {a : Value} (ha : scalar a = true) (b : Value)
 variable {n : Int} (hpred : 0 < n → HvEval O P false (n - 1))
 include hpred
 
-theorem ve_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k → VE O P n x y)
+theorem ve_step_beh (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k → VE O P n x y)
     (a b : Value) (ha : sizeOf a ≤ k) (hb : sizeOf b ≤ k) : VE O P n a b := by
   intro a' b' haa hbb
   by_cases hsa : scalar a = true
@@ -304,7 +304,7 @@ theorem ve_step (k : Nat) (IH : ∀ x y : Value, sizeOf x < k → sizeOf y < k �
 
 theorem ve_all : ∀ k : Nat, ∀ x y : Value, sizeOf x < k → sizeOf y < k → VE O P n x y
   | 0 => fun _ _ h => absurd h (by omega)
-  | k + 1 => fun x y hx hy => ve_step hS hpred k (ve_all k) x y (by omega) (by omega)
+  | k + 1 => fun x y hx hy => ve_step_beh hS hpred k (ve_all k) x y (by omega) (by omega)
 
 /-- A sound oracle's equality is eventually the same on related values. -/
 theorem ve (a b : Value) : VE O P n a b :=

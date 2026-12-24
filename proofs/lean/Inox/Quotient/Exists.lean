@@ -110,7 +110,8 @@ function values that obey the discipline. -/
 theorem exists_disciplined (hr : ∀ O tys, Te O tys tys) : ∃ O : Oracle, O.Sound ∧
     (∃ P', O.TypingWF P') ∧ O.Respects ∧ ReadDiscipline E (D O) O P (Rep O) (Te O) :=
   ⟨disciplinedOracle E D P Rep Te, disciplinedOracle_sound E D P Rep Te,
-    ⟨_, disciplinedOracle_typingWF E D P Rep Te⟩, disciplinedOracle_respects E D P Rep Te, discipline_of_disciplined (hr _)
+    ⟨_, disciplinedOracle_typingWF E D P Rep Te⟩, disciplinedOracle_respects E D P Rep Te,
+    discipline_of_disciplined (disciplinedOracle_sound E D P Rep Te) (hr _)
       fun _ _ _ h => disciplinedOracle_admits E D P Rep Te h⟩
 
 /-- Where the discipline doesn't hang on the closures that the oracle admits, and treats equivalent

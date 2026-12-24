@@ -327,7 +327,7 @@ theorem assumption_of (ha : ∀ t v, O.admits prog t v = false) :
   assumption_of_check checks hO hT (laws hO hT)
     (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h)
     (fun _ _ _ _ _ hc hx hy h => equal_of_parts (apart hO hT) (covered hO hT) hc hx hy h)
-    (declared hO hT) (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
+    (declared hO hT) (discipline_of_admits hO .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
 
 end
 

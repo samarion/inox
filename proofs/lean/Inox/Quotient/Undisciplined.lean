@@ -207,19 +207,41 @@ theorem closure_int {qa : Question → Bool} {z n : Int} {vs : List Value} {r : 
     split at h <;> try cases h
     split at h <;> (rw [eval_with] at h; cases h; simp)
 
-theorem closure_admissible (z : Int) :
-    admissible O prog (.FunctionType [Q] .IntegerType) (closure z) = true := by
-  have e : ∀ tys t, O.resolve tys t = resolveT tys t := fun _ _ => by
-    rw [Intended.soundRest_resolve_eq hO.toSoundRest]
+omit hO in
+theorem closure_admissible {L : List LambdaEntry} (z : Int) :
+    admissible O prog L (.FunctionType [Q] .IntegerType) (closure z) = true := by
   simp only [admissible, decide_eq_true_eq]
-  refine ⟨[.Instance "read" [] [Q] .IntegerType], ?_⟩
-  simp [comparing, comparable_type, instances_ok, prog, lookup_fun, zip_params, ids_fit_exactly, erase_all, erase, subst_types,
-    subst_type, is_type, type_of, closure, body, value_checks, value_type, env_subst, param_types,
-    captured_ctx, captured_check, param_ids, append_params, ctx_type, erase_type, selector_type,
-    find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type, occurs_free, occurs_free_params, occurs_free_types,
-    occurs_free_exprs, occurs_free_type, lookup_ctor, mem_id, member,
-    values_check, field_types, ctor_sort, same_arity, base_value,
-    value_in_range]
+  refine ⟨closure z, [.Instance "read" [] [Q] .IntegerType,
+    .Instance "eqv" [] [.IntegerType, .IntegerType] .BooleanType], ?_⟩
+  rw [Inox.Equivalent.eqv_refl, Bool.true_and]
+  have h1 : instances_ok prog [.Instance "read" [] [Q] .IntegerType,
+      .Instance "eqv" [] [.IntegerType, .IntegerType] .BooleanType]
+      [.Instance "read" [] [Q] .IntegerType,
+        .Instance "eqv" [] [.IntegerType, .IntegerType] .BooleanType] = true := by
+    simp [instances_ok, prog, lookup_fun, type_of, zip_params, ids_fit_exactly, erase_all, erase,
+      subst_types, subst_type, is_type, ctx_type, erase_type, selector_type, selector_types,
+      lookup_sort, field_type, declared_types, same_arity, all_same_type]
+  rw [h1, Bool.true_and]
+  rw [closure, show erase (.FunctionType [Q] .IntegerType) = .FunctionType [Q] .IntegerType from rfl,
+    value_checks]
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+  refine ⟨?_, .inl ?_⟩
+  · simp [erase, erase_all, env_subst, subst_types, subst_type, param_types]
+  refine ⟨⟨⟨?_, ?_⟩, rfl⟩, [.Param "q" Q], ?_⟩
+  · simp [body, pure_expr, pure_exprs, declared_types]
+  · simp [reads_declared, body, occurs_free, occurs_free_exprs, occurs_free_types]
+  refine ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+  · simp [ctx_bound, lookup_var]
+  · simp [ctx_covers, ctx_type, is_some_type]
+  · simp [declared_params, declared_type, declared_types, program_sorts, prog, lookup_sort,
+      same_arity]
+  · simp [captured_typed, mem_id, ctx_type, erase, erase_all, member, value_checks, values_check, prog,
+      field_types, lookup_ctor, lookup_sort, same_arity, equality_ok, find_instance,
+      sort_has_equality, eq_types, eq_type, zip_params, param_types, base_value, value_in_range,
+      append_types, subst_types, subst_type]
+  · simp [erase_type, comparable_type, comparing, prog, body, type_of, type_of_list, find_instance,
+      zip_params, append_params, param_ids, param_types, ctx_type, is_type, erase_all, erase,
+      subst_types, subst_type, env_subst]
 
 omit hO in
 /-- The closure is the constant function of 1: it gives equal results on all arguments, whatever
@@ -296,7 +318,7 @@ theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : In
     simp [hO.resolve, hO.resolve_all]
   refine det_true fun qa hq => ?_
   have a : admitted O prog (.FunctionType [Q] .IntegerType) (closure z) = true := by
-    have := closure_admissible hO z
+    have := closure_admissible (O := O) (L := O.lambdas prog) z
     rw [closure] at this
     simp only [closure, admitted, this, hA, Bool.or_true, Bool.and_self]
   have e1 := hq _ (h1 env)

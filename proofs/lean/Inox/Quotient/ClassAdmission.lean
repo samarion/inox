@@ -37,14 +37,14 @@ variable {E : Bool → Id → Bool} {D : Rules} {O : Oracle} {P : Program}
 
 /-- An oracle that only admits closures of the classes of those that obey the discipline has it, but
 for those of literals, which obey it. -/
-theorem classDiscipline_of_admits {W : Prop} (hW : W) (hr : ∀ tys, Te tys tys)
+theorem classDiscipline_of_admits (hO : O.Sound) {W : Prop} (hW : W) (hr : ∀ tys, Te tys tys)
     (h : HasQuotients P → ∀ T v, O.admits P T v = true → ClassDisciplined E D O P Rep Te T v) :
     ClassDiscipline E W D O P Rep Te := by
   intro hQ T v ts u hT hv
   cases v <;> simp only [admitted, Bool.and_false, Bool.false_eq_true, Bool.and_eq_true,
     Bool.or_eq_true] at hv
   rcases hv.2 with hb | hb
-  · exact .of (discipline_inert hr hT hv.1 hb)
+  · exact .of (discipline_inert hO hr hT hv.1 hb)
   · obtain ⟨w, hs, hd⟩ := h hQ _ _ hb
     exact ⟨w, hs, .inr hW, (disciplined_iff (by rw [← hT, erase_erase])).1 (hT ▸ hd)⟩
 

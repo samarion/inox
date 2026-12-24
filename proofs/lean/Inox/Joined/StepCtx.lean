@@ -5,6 +5,7 @@ public import Inox.Closures
 public import Inox.Joined.AlwaysValued
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.GtOf
+public import Inox.Joined.OperandLam
 public import Inox.Joined.SimStep
 public import Inox.LamBodies
 import all Cpc.Logos
@@ -400,14 +401,32 @@ def unstuck (fns : List FunDef) (Γ : List (Id × Ty)) (B : List Id) (e : Expr) 
   noStuck fns cs (noInvCtor cs ss) B 1000 e ||
     inCtx Γ e && valued fns cs ss (gtOf fns cs ss e) 200 [] {} Γ e
 
-/-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term under the
+/-- The extensional equality, membership or inclusion `e` after the step `s` at the position `p`, inside
+of one of its operands, where the facts `Fs` hold: a step that keeps the value of the operand, or one
+from an operand of an extensional equality to a lambda that it compares alike (`operandLam`). -/
+def stepOperand (fns : List FunDef) (s : Step) (Fs : List Fact) (p : List Nat) (e : Expr) : Option Expr :=
+  let r := Inox.Simplified.rewriteAt (fun Fs t => if oneWay cs ss s.rule Fs t s.result then some s.result else none)
+    (fun Fs t t' => revCheck cs ss s.rule Fs t t')
+  let l (Fs : List Fact) (p : List Nat) (a : Expr) : Option Expr :=
+    (r Fs p a).or (if p.isEmpty && operandLam fns a s.result then some s.result else none)
+  match p, e with
+  | 1 :: p, .ExtEquals a b => (l Fs p a).map (.ExtEquals · b)
+  | 2 :: p, .ExtEquals a b => (l Fs p b).map (.ExtEquals a ·)
+  | 1 :: p, .ExtElementOfSet a b => (r Fs p a).map (.ExtElementOfSet · b)
+  | 2 :: p, .ExtElementOfSet a b => (r Fs p b).map (.ExtElementOfSet a ·)
+  | 1 :: p, .ExtSubsetOf a b => (r Fs p a).map (.ExtSubsetOf · b)
+  | 2 :: p, .ExtSubsetOf a b => (r Fs p b).map (.ExtSubsetOf a ·)
+  | _, _ => none
+
+/-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term, or of the operands
+of an extensional equality (`stepOperand`), under the
 connectives, the quantifiers and the lets of `e`. Where the instances of quantifiers that get stuck
 don't count, the step in the body of a quantifier keeps those that do, unless there are none. -/
 def stepC (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr)
     (s0 : Step) : Option Expr :=
   let s := renameStep e s0
   rewriteH (bodyFacts cs ss) (parCtx (ctxTy cs ss)) (stepLetCtx cs ss fns) (fun _ _ => none)
-    (fun Γ Fs p e => stepArg cs ss fns s false Γ Fs p e)
+    (fun Γ Fs p e => (stepArg cs ss fns s false Γ Fs p e).or (stepOperand cs ss fns s Fs p e))
     (fun Γ Fs B p e => stepArg cs ss fns s (!(tot || unstuck cs ss fns Γ B e)) Γ Fs p e) Γ Fs s.pos e
 
 end
@@ -425,6 +444,98 @@ theorem oneWay_ok {rule : String} {Fs : List Fact} {t t' : Expr}
   · exact letLitCheck_refines hO h
   · exact testerCheck_refines h
   · cases P; exact memberCheck_refines hO rfl h
+
+include hO hTW in
+/-- A step inside of an operand of an extensional equality keeps whether it holds or fails. -/
+theorem stepOperand_refines {Γ : List (Id × Ty)} {s : Step} {Fs : List Fact} {p : List Nat} {e e' : Expr}
+    (h : stepOperand (pCs P) (pSs P) (progFuns P) s Fs p e = some e') : RefinesH O P (CtxH O P Γ) Fs e e' := by
+  have hr : ∀ {p : List Nat} {a a' : Expr}, Inox.Simplified.rewriteAt
+      (fun Fs t => if oneWay (pCs P) (pSs P) s.rule Fs t s.result then some s.result else none)
+      (fun Fs t t' => revCheck (pCs P) (pSs P) s.rule Fs t t') Fs p a = some a' →
+      Inox.Simplified.Refines (A := asmC noGraph O P) O P Fs a a' := fun {p a a'} h => by
+    refine Inox.Simplified.rewriteAt_refines hO Inox.FLocal.asmC_local ?_ ?_ Fs p a a' h
+    · intro Fs t t' ht
+      split at ht
+      · next hc => cases ht; exact oneWay_ok hO hc
+      · cases ht
+    · intro Fs t t' ht hq
+      split at ht
+      · next hc =>
+        cases ht
+        have hc := oneWay_ok hO hc
+        obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+        exact revCheck_equiv rfl hc hq
+      · cases ht
+  have key : ∀ {a a' : Expr} {fuel : Int} {env : Env}, (∀ f ∈ Fs, f.Holds O P fuel env) →
+      Inox.Simplified.Refines (A := asmC noGraph O P) O P Fs a a' →
+      fevalA (asmC noGraph O P) noGraph O P fuel env a ≠ .Stuck →
+      fevalA (asmC noGraph O P) noGraph O P fuel env a ≠ .OutOfFuel →
+      fevalA (asmC noGraph O P) noGraph O P fuel env a' =
+        fevalA (asmC noGraph O P) noGraph O P fuel env a := fun {a a' fuel env} hF h h1 h2 => by
+    cases hv : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+    | Ok v => exact h fuel env v hF hv
+    | Stuck => exact absurd hv h1
+    | OutOfFuel => exact absurd hv h2
+  -- an operand of an extensional equality has a value that it compares alike
+  have hl : ∀ {p : List Nat} {a a' : Expr}, ((Inox.Simplified.rewriteAt
+      (fun Fs t => if oneWay (pCs P) (pSs P) s.rule Fs t s.result then some s.result else none)
+      (fun Fs t t' => revCheck (pCs P) (pSs P) s.rule Fs t t') Fs p a).or
+        (if p.isEmpty && operandLam (progFuns P) a s.result then some s.result else none)) = some a' →
+      ∀ {fuel : Int} {env : Env}, CtxH O P Γ env → (∀ f ∈ Fs, f.Holds O P fuel env) →
+      ∀ {v : Value}, fevalA (asmC noGraph O P) noGraph O P fuel env a = .Ok v →
+        ∃ v', fevalA (asmC noGraph O P) noGraph O P fuel env a' = .Ok v' ∧
+          Inox.Steps.RenameLam.AppSame O P v v' := fun {p a a'} h {fuel env} hH hF {v} hv => by
+    rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+    · exact ⟨v, hr h fuel env v hF hv, .inl rfl⟩
+    · simp only [Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true] at h
+      obtain ⟨⟨-, hop⟩, rfl⟩ := h
+      obtain ⟨vars, rfl, -⟩ := hH
+      obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+      exact operandLam_same hO hop hv
+  -- so the equalities hold or fail alike
+  have he : ∀ {a b a' b' : Expr} {fuel : Int} {env : Env} {r : Bool},
+      (∀ {v}, fevalA (asmC noGraph O P) noGraph O P fuel env a = .Ok v →
+        ∃ v', fevalA (asmC noGraph O P) noGraph O P fuel env a' = .Ok v' ∧
+          Inox.Steps.RenameLam.AppSame O P v v') →
+      (∀ {v}, fevalA (asmC noGraph O P) noGraph O P fuel env b = .Ok v →
+        ∃ v', fevalA (asmC noGraph O P) noGraph O P fuel env b' = .Ok v' ∧
+          Inox.Steps.RenameLam.AppSame O P v v') →
+      ftruthA (asmC noGraph O P) noGraph O P fuel env (.ExtEquals a b) = .Ok r →
+      ftruthA (asmC noGraph O P) noGraph O P fuel env (.ExtEquals a' b') = .Ok r :=
+    fun {a b a' b' fuel env r} ha hb ht => by
+    rw [← ht]
+    symm
+    refine Inox.Steps.RenameLam.ftruth_extEq_same hO hTW ?_ ?_
+    all_goals rw [ftruthA] at ht
+    · cases hv : fevalA (asmC noGraph O P) noGraph O P fuel env a with
+      | Ok v => exact let ⟨v', h1, h2⟩ := ha hv; .inr ⟨v, v', rfl, h1, h2⟩
+      | Stuck => rw [hv] at ht; cases ht
+      | OutOfFuel => rw [hv] at ht; cases ht
+    · cases hw : fevalA (asmC noGraph O P) noGraph O P fuel env b with
+      | Ok w => exact let ⟨w', h1, h2⟩ := hb hw; .inr ⟨w, w', rfl, h1, h2⟩
+      | Stuck => rw [hw] at ht; split at ht <;> cases ht
+      | OutOfFuel => rw [hw] at ht; split at ht <;> cases ht
+  unfold stepOperand at h
+  dsimp only at h
+  split at h <;> try (cases h)
+  · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact fun fuel env r hF hH ht => ⟨fuel, he (hl ha hH hF) (fun hv => ⟨_, hv, .inl rfl⟩) ht⟩
+  · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact fun fuel env r hF hH ht => ⟨fuel, he (fun hv => ⟨_, hv, .inl rfl⟩) (hl ha hH hF) ht⟩
+  all_goals
+    obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+    have ha := hr ha
+    intro fuel env r hF _ ht
+    refine ⟨fuel, ?_⟩
+    rw [ftruthA] at ht ⊢
+    rw [key hF ha ?_ ?_]
+    · exact ht
+    all_goals
+      intro hn
+      rw [hn] at ht
+      first
+        | (cases ht)
+        | (split at ht <;> cases ht)
 
 theorem ibVarTy_of_mem {Γ : List (Id × Ty)} {x : Id} (h : x ∈ Γ.map Prod.fst) :
     (ibVarTy Γ x).isSome = true := by
@@ -627,7 +738,9 @@ theorem stepC_refines {tot : Bool} (ht : tot = true → partialFns P = false)
     RefinesH O P (CtxH O P Γ) Fs e e' := by
   refine rewriteH_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW) (parCtx_hold hO hTW)
     (stepLetCtx_hold hO) (fun _ _ _ h => by cases h)
-    (fun Γ Fs p t t' h => refinesH_of_follows (S := fun _ => _) fun _ env hH => stepArg_follows hO h hH)
+    (fun Γ Fs p t t' h => (Option.or_eq_some_iff.mp h).elim
+      (fun h => refinesH_of_follows (S := fun _ => _) fun _ env hH => stepArg_follows hO h hH)
+      fun h => stepOperand_refines hO hTW h.2)
     (fun Γ Fs B p t t' h => ?_) Γ Fs _ e e' h
   -- the instances that get stuck are kept, or there are none
   have hf : ∀ fuel env, CtxH O P Γ env → (∀ f ∈ Fs, f.Holds O P fuel env) →
