@@ -355,6 +355,8 @@ theorem BaseCore.restrictBelow {O : Oracle} {Ps P : Program} {N : Names} {R : Na
     wrap := h.wrap, onlyTrees := h.onlyTrees, onlyWrap := h.onlyWrap, equals := h.equals, h12 := h.h12
     keyS := fun i hi => by rw [hl i hi]; exact h.keyS i (hf i hi)
     key := fun i hi => by rw [hl i hi]; exact h.key i (hf i hi)
+    keyT := fun hn i hi => by rw [hl i hi]; exact h.keyT hn i (hf i hi)
+    quot := .ofNone h.noEqs, noEqs := h.noEqs
     flat := fun i hi hfl a a' b b' ha hb => by
       rw [hl i hi] at ha hb; exact h.flat i (hf i hi) hfl a a' b b' ha hb
     ctorS := h.ctorS, ctor := h.ctor, pctorS := h.pctorS, merge := h.merge, pctor := h.pctor
