@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 20:20 (Zurich).
+Last update: December 24, 2026, 21:05 (Zurich).
 
 ## The goal
 
@@ -41,8 +41,8 @@ The proof has one statement and one pipeline.
 | Merge of the lines of work | One tree with quotients, joined semantics, bags and polymorphic functions | Done, and kept up to date in batches |
 | Joined semantics | One semantics of admissible function values | On this branch |
 | Typed values, quantifiers | Quantifiers in connectives and over refined types | On this branch |
-| Collections in function values | Sets and maps of any type inside lambdas | On this branch, waiting for the full build |
-| Lambdas under partial functions | Function values that may not terminate | First part on this branch; the rest is ready on `partial-lets` |
+| Collections in function values | Sets and maps of any type inside lambdas | On this branch |
+| Lambdas under partial functions | Function values that may not terminate | On this branch; the last part waits for the full build |
 | Quotients | Quotient sorts in the link and the lowering | On this branch; functions and datatypes next to quotients continue |
 | Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | Partly on this branch; the rest is on `proof-lines-encoder` and `quotient-bags-certify` |
 | Maps with finitely many keys | A corrected comparison of maps in the semantics | On `proof-lines-encoder`, which still has an open case |
@@ -56,18 +56,18 @@ The proof has one statement and one pipeline.
 | Commit | Full build | Regression certificates proved |
 |---|---|---|
 | `1f0d6f607` | Passes, 6,013 modules, no `sorry` | 399 of 444 (27 refused, 18 in files that take over 200 seconds) |
-| `3faa6377c` (`proof-lines-merged`) | Passes, 6,023 modules, no `sorry` | 399 of 444 |
-| `fcef9fa6d` | Running | Not measured yet |
+| `3faa6377c` | Passes, 6,023 modules, no `sorry` | 399 of 444 |
+| `823e319e7` (`proof-lines-merged`) | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) |
 
 `certify_sound_closed`, the theorem without assumptions on Logos, is only built by the workflow on GitHub.
 It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished.
 
 ## Next steps
 
-1. Finish the full build of `fcef9fa6d`, measure the certificates, and move `proof-lines-merged` to it.
-2. Merge the next batch: `merged-function-values` (sets and maps of any elements as arguments of witnesses)
-   and `partial-lets` (function values that need not terminate at types of any order, lambdas that call
-   uninterpreted functions).
+1. Repair the batch that was just merged, and build and measure it: sets and maps of any elements as arguments of
+   witnesses, function values that need not terminate at types of any order, lambdas that call uninterpreted or
+   recursive functions, and faster proofs of the lowering.
+2. Accept quantifiers over any type in the bodies of functions (in progress in its own branch).
 3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
 4. Settle what is left for the quotients pull request, and prepare it.
 5. Finish the converse: the steps of the simplification, then the rules.
@@ -75,5 +75,8 @@ It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished
 
 ## Changes
 
+- **December 24, 21:05.** The full build of `823e319e7` passes: `proof-lines-merged` moves to it. Three more
+  certificates are proved, none is lost, and measuring all of them takes less than half the time. The next batch is merged and under
+  repair.
 - **December 24, 20:20.** Page added. Since `3faa6377c`, the branch has gained lambdas as arguments, lambdas under
   partial functions, comparisons of functions by their results, and collections in function values.

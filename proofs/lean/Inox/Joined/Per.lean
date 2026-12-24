@@ -1963,7 +1963,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
               (fun h => bind_types_none h (h2.trans (hs.out _ rfl).symm)) hag (hB.out _ rfl) (hQ.call k σ _ (Bool.and_eq_true_iff.1 hg).1 q hm he hl)) hf hxy hx hy hag'
         interp := fun hg hf tps0 tenv _ _ hxy hx hy htps => by
           obtain ⟨h1, h⟩ := hQ.interp k σ _ (Bool.and_eq_true_iff.1 hg).1 hf
-          have hxy := (trlq_iff_per h1 (perLeaf_asksL.1 hx) (perLeaf_asksL.1 hy)).1 hxy
+          have hxy := (trlq_iff_per hO h1 (perLeaf_asksL.1 hx) (perLeaf_asksL.1 hy)).1 hxy
           exact fun r hr =>
             let ⟨N, s, hrs, hs⟩ := h n tps0 tenv hxy htps r hr
             ⟨N, s, trp_of_per hrs, hs⟩
