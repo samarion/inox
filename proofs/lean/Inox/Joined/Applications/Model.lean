@@ -1340,6 +1340,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             cases hfk : L.fk R T with
             | some _ => exact typed_of_fk (B := True) (hv2.imp_right fun h => ⟨h, trivial⟩) hfk
             | none => exact typed_of_not_fun' hv2 (hpd p.1 T hT (by simpa using hft) hsk hfk)
+      rcases List.mem_append.mp hf with hf | hf
       · obtain ⟨p, _, hpf⟩ := List.mem_filterMap.mp hf
         obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
         split at hpf
@@ -1348,6 +1349,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
           exact ⟨v, hv1, primValue_of_typed hpT (typed_of_not_fun hv2 (by simp [hpT]))⟩
         · cases hpf
+      · have ht := htyped
+        simp only [typedCheck, Bool.and_eq_true, List.isEmpty_iff] at ht
+        rw [ht.2] at hf
+        simp at hf
     -- the constraints of the input after their steps hold too, which the query may assume
     have hFin : ∀ e ∈ R.final, ∃ m,
         ftruth noGraph O R.program m (.Env [] bs) e = .Ok true := by
@@ -1361,7 +1366,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (invLowFn R r L0) L.μ := by
       have ht := htyped
       simp only [typedCheck, typedCheckW, Bool.and_eq_true, List.all_eq_true] at ht
-      obtain ⟨⟨hrc, -⟩, -⟩ := ht
+      obtain ⟨⟨⟨hrc, -⟩, -⟩, -⟩ := ht
       rw [hLc, hLrefs, hLμ] at hrc
       exact refCtors_of (K := (L.sig R).cmap) hrc
     -- the variables of the query that witness parameters of sorts have witnesses
@@ -1665,7 +1670,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         (invLowFnA R r L0) L.kdom := by
       have ht := htyped
       simp only [typedCheck, typedCheckW, Bool.and_eq_true] at ht
-      have h := ht.1.2.1
+      have h := ht.1.1.2.1
       rw [hLc, hLrefs, hLkd] at h
       exact refCtorsA_of (dom := L.kdom) h fun _ _ h => kdom_mem h
     -- and those with function values in their fields
