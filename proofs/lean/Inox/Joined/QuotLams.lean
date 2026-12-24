@@ -430,7 +430,7 @@ graph `lamsBy` answers the constant `c` of a lambda of `Link.lc` or `Link.lf` wi
 variables that the lambda captures, which the values of the environment `vs` are lowered to, `v` is a code
 that the dispatcher `g` of the lambda takes for its closure in `vs`. The captured values are primitive or
 function values of `Cd`. -/
-theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
