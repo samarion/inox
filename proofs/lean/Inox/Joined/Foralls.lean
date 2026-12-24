@@ -6906,16 +6906,6 @@ theorem guardedParamsD_nil (S : LSig) (M : List (Id × List Ty × Id)) (tys : Li
   | .Param _ T :: ps, x :: xs => by
     simp only [guardedParamsD, guardedParams, guardedParamD_nil, guardedParamsD_nil S M tys vs bad ge fe γ ps xs]
 
-/-- The calls of the typing symbols `gs` at the parameters `xs` that they guard. -/
-def guardsE : List Id → List (Option Id) → List Expr
-  | x :: xs, some g :: gs => .FunctionInvocation g [] [.Variable x] :: guardsE xs gs
-  | _ :: xs, none :: gs => guardsE xs gs
-  | _, _ => []
-
-/-- The body `b` of a quantifier under the guards `gs`, or alone, where there are none. -/
-def underGuards (gs : List Expr) (b : Expr) : Expr :=
-  if gs.isEmpty then b else .Implies (andOfE gs) b
-
 /-- A quantifier of the input lowered to one of the query whose body is guarded by the calls of
 the typing symbols of the types of its parameters, `(forall (x y …) (=> (and (tx x) (ty y)) b'))`,
 as Inox states a quantifier over refinements, or over datatypes with refined fields or
@@ -7230,10 +7220,42 @@ def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (T
   if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && (L.qk R T).isSome &&
     (!isFnTy T || L.ontoFn R T) then L.freeElem R r T else none
 
-/-- Whether the pair `p` of `Link.qe` is that of `Link.qtyElem`. -/
-def Link.qtyOk (R : InputRead) (r : TermSteps) (L : Link) (p : Ty × Ty × LK) : Bool :=
-  match L.qtyElem R r p.1 with
-  | some (T', k) => Inox.Lowered.tyEq 100 T' p.2.1 && k.eqB p.2.2
+/-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
+values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
+lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
+of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`). -/
+def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
+  match ekOf L.τ (L.witDs R) T with
+  | some k =>
+    let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
+    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T
+    then some (lowTy L.τs L.μ T, k) else none
+  | none => match L.gk R T with
+    | some k =>
+      let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
+      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T
+      then some (lowTy L.τs L.μ T, k) else none
+    | none => none
+
+/-- `Link.qtyElem` for a type `T` without refinements whose values the typing symbol `g` guards in the
+query (`guardedParam`): the symbol is one of `T` up to the names of the variables that it binds, at the
+kind of the values of `T`. -/
+def Link.qtyGuard (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) (g : Id) : Option (Ty × LK) :=
+  if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome && !isFnTy T &&
+      Inox.Lowered.tyEq 100 (erase T) T && L.sortTyped R r T then
+    match guardedParam (L.sig R) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) [(g, g)] g T,
+        L.tys.find? (·.1 == g), L.qk R T with
+    | some (.Param _ T', k, some g'), some (_, k1, T1), some k2 =>
+      if g' == g && Inox.Lowered.tyEq 100 T' (lowTy L.τs L.μ T) && k1.eqB k && k2.eqB k && tyAlpha T1 T
+      then some (T', k) else none
+    | _, _, _ => none
+  else none
+
+/-- Whether the entry `p` of `Link.qe` is that of `Link.qtyElem`, or of `Link.qtyGuard` where it has a
+typing symbol. -/
+def Link.qtyOk (R : InputRead) (r : TermSteps) (L : Link) (p : Ty × Ty × LK × Option Id) : Bool :=
+  match (match p.2.2.2 with | none => L.qtyElem R r p.1 | some g => L.qtyGuard R r p.1 g) with
+  | some (T', k) => Inox.Lowered.tyEq 100 T' p.2.1 && k.eqB p.2.2.1
   | none => false
 
 /-- The types of the parameters of the quantifiers in the bodies of the functions of the input, at the
@@ -7270,24 +7292,27 @@ def Link.withQuantTys (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
     (kf.length + 1) kf
   let L := { L with kf }
-  { L with qe := Ts.filterMap fun T => (L.qtyElem R r T).map fun p => (T, p) }
+  { L with qe := Ts.filterMap fun T => (L.qtyElem R r T).map fun p => (T, p.1, p.2, none) }
 
-/-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
-values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
-lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
-of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`). -/
-def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
-  match ekOf L.τ (L.witDs R) T with
-  | some k =>
-    let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
-    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T
-    then some (lowTy L.τs L.μ T, k) else none
-  | none => match L.gk R T with
-    | some k =>
-      let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
-      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T
-      then some (lowTy L.τs L.μ T, k) else none
-    | none => none
+/-- The functions that the bodies of the quantifiers in the equations of the query start by assuming of a
+parameter. -/
+def quantGuards (r : TermSteps) : List Id :=
+  (r.equations.flatMap fun e => (bodyForalls 100 (bodyOf e)).flatMap fun
+    | (_, .Implies c _) | (_, .PropImplies c _) => (match c with | .And es => es | c => [c]).filterMap fun
+      | Expr.FunctionInvocation g [] [.Variable _] => some g
+      | _ => none
+    | _ => []).eraseDups
+
+/-- The link with the types of the quantifiers in the bodies of functions whose values a typing symbol of
+the query guards (`quantGuards`), also where all the values of the type are lowerings of values of the
+input (`Link.withQuantTys`). -/
+def Link.withQuantGuards (L : Link) (R : InputRead) (r : TermSteps) : Link :=
+  let gs := quantGuards r
+  if gs.isEmpty then L else
+  let qe := (L.bodyQuants R).filterMap fun T => if Inox.Lowered.keptTy T then none else
+    L.tys.findSome? fun (g, _, _) =>
+      if gs.contains g then (L.qtyGuard R r T g).map fun p => (T, p.1, p.2, some g) else none
+  { L with qe := qe ++ L.qe.filter fun p => !qe.any fun q => Inox.Lowered.tyEq 100 q.1 p.1 }
 
 /-- `lowerConsWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),
 or by the typing symbols of the types of their parameters that the query guards them by
@@ -9202,7 +9227,8 @@ def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
 the bodies of functions where the link with them links, and otherwise without them; and with types
 for the typing symbols whose names give none (`Link.withPathTys`), with the variables for the
 truth of quantifiers (`Link.withTruths`), and with types of the query for the typing symbols of the
-types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The typing symbols of
+types of sets, maps and tuples that hold function values (`Link.withDeepTys`), and with the typing symbols
+that guard the quantifiers in the bodies of functions (`Link.withQuantGuards`). The typing symbols of
 uninterpreted functions have the types with refinements (`Link.withUnintTys`) where the link links with
 them. The fields that no
 function applies, and the results of curried function values that it applies only where calls return
@@ -9211,15 +9237,15 @@ it. The types of typing symbols may name the variables of refinements in their o
 (`Link.withAlphaTys`). -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (rich : Bool) (own : List (Id × Id) := []) : Link :=
-  let L := (((((Link.chooseWith certificate checked R r true rich own).withQuantTys R r).withPathTys checked R
-    r).withAlphaTys R).withTruths R r).withDeepTys R r
+  let L := ((((((Link.chooseWith certificate checked R r true rich own).withQuantTys R r).withPathTys checked R
+    r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
   let U := L.withUnintTys R
   let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
   let F := (L.withFieldApps R).withResultApps R
   if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-    (((((Link.chooseWith certificate checked R r false rich own).withQuantTys R r).withPathTys checked R
-      r).withAlphaTys R).withTruths R r).withDeepTys R r
+    ((((((Link.chooseWith certificate checked R r false rich own).withQuantTys R r).withPathTys checked R
+      r).withAlphaTys R).withTruths R r).withDeepTys R r).withQuantGuards R r
   else L
 
 /-- The link that the checks are of (`Link.chooseAs`): where it doesn't link and quantifiers range over

@@ -642,7 +642,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       else match lookup_fun R.funs f, lookup_fun P g with
         | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
           some (match blame (S.scope o tp) (paramsCtx ps ps' ks) 1000 b b' with
-            | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope o tp) (paramsCtx ps ps' ks) a' a}"
+            | some (a, a') => s!"the body of {f}, of {ks.map lkStr} to {lkStr k}, stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope o tp) (paramsCtx ps ps' ks) a' a}"
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
         | _, _ => some s!"{f} or {g} has no body"
     | none => none
@@ -655,7 +655,8 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       ("its values have no kind", (L.fnK R T).isSome), ("its values are not known to be typed", (L.qk R T).isSome),
       ("some integers are the code of no function", !Inox.Joined.isFnTy T || L.ontoFn R T),
       ("Inox doesn't type its values", L.typesTcv R T), ("Logos doesn't type its values", L.sortTyped R r T),
-      ("the query has other values", Inox.Joined.ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky T)]
+      ("the query has other values", Inox.Joined.ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky T),
+      ("no typing symbol of the query is one of its values", L.tys.any fun t => Inox.Joined.tyAlpha t.2.2 T)]
     some s!"a quantifier in a body over {ppT 6 T} is not lowered: {(no.filter (!·.2)).map (·.1)}"
   let others := [("the refinements of the fields of Logos are those of the input",
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
@@ -741,7 +742,10 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
               Inox.Joined.lamWfB R (L.laCtx R c as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
         | none => [("appTy h", false)])
     s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(parts.filter (!·.2)).map (·.1)}"
+  let guards := if funStops.isEmpty then [] else L.qe.filterMap fun (T, _, _, g) => g.map fun g =>
+    s!"the quantifiers in bodies over {ppT 6 T} are guarded by {g}, of the typing symbols {
+      (L.tys.filter fun t => Inox.Joined.tyAlpha t.2.2 T).map (·.1)}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
-    unread ++ stepStops ++ bodyStops ++ quantNotes ++ unmatched ++ fdiag ++ lamDiag ++ liftDiag
+    unread ++ stepStops ++ bodyStops ++ guards ++ quantNotes ++ unmatched ++ fdiag ++ lamDiag ++ liftDiag
 
 end Census
