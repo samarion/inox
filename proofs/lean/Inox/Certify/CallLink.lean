@@ -54,6 +54,13 @@ def ownAnswersB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) 
         tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [.ADTType q.d []])
     else qFree (dataOf r) qs s.ret || noAnswerB R L s.name || dispOwnB R r L qs s.name)
 
+/-- The graph of the link answers the functions that constant maps are lowered to with these
+(`linkGraph_const`): no other of its tables answers them. -/
+def constAnswersB (R : InputRead) (L : Link) : Bool :=
+  L.cs.all fun c => (match L.quots with
+    | some Q => !Q.ans.contains c.1 && !Q.abs.any (·.2.2 == c.1)
+    | none => false) && ((L.sig R).apps c.1).isNone && ((L.sig R).lams c.1).isNone
+
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
@@ -91,6 +98,26 @@ theorem linkGraph_none (hQ : L.quots = some Q) {g : Id} (h : noAnswerB R L g = t
   · have := List.any_eq_false.mp h6 m hm
     simp only [Bool.or_eq_true, beq_iff_eq, not_or] at this
     exact this
+
+/-- Where `constAnswersB` holds, the graph of the link answers a function of `Link.mapConsts` with
+constant maps. -/
+theorem linkGraph_const (hQ : L.quots = some Q) (h : constAnswersB R L = true) {g : Id} {K V : Ty}
+    (hc : L.mapConsts R g = some (K, V)) :
+    linkGraph (cmpSorts R.program) O R r L Q es F g = some (constG K V) := by
+  unfold Link.mapConsts at hc
+  split at hc
+  swap
+  · cases hc
+  obtain ⟨c, hf, he⟩ := Option.map_eq_some_iff.mp hc
+  have hg : c.1 = g := by simpa using List.find?_some hf
+  have h := List.all_eq_true.mp h c (List.mem_of_find?_eq_some hf)
+  rw [hQ, hg] at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨h2, h3⟩, h4⟩ := h
+  refine (ansGraph_none h2.1).trans ((quotGraph_none fun e he h => ?_).trans
+    ((appsBy_none h3).trans ((lamsBy_none h4).trans ((constsBy_find hf).trans ?_))))
+  · exact absurd (List.any_eq_false.mp h2.2 e he) (by simp [h])
+  · rw [he]
 
 omit [FunTyping] [ByResults] in
 /-- The instances of `es` that are lowered to the same constructor are of the same quotient, where all
