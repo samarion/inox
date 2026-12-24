@@ -463,7 +463,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       (queryTe R r L (callVals r V)).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M := by
     intro M hM hsat
     exact ⟨fun _ _ h => (by cases h), fun _ _ _ _ _ _ _ _ h => (by cases h), hJ M hM hsat, hRs M hM hsat,
-      fun _ h => (by cases h)⟩
+      fun _ h => (by cases h), fun _ _ h => (by cases h)⟩
   let K : SmtModel → Prop := Inox.Rules.Silent (Inox.Rules.silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r)
   have hfacts : FactsHoldExcept (fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r)

@@ -2253,7 +2253,10 @@ of the query that name such lambdas have their types too (`valLamRefs`,
 [`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
 values of calls and of captured function values, apply them, and pass them and lambdas to functions
 (`typedHead`, `lamHead`,
-[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
+[`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). Where the classes go by results, the function
+values of the query are of these classes, so those of a type that the semantics gives exactly to such
+values (`ResTold`) have it whatever the bodies of the lambdas are, and so do the function values that
+lambdas capture (`codeTyped_ok`). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
