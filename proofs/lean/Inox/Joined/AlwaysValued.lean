@@ -766,20 +766,20 @@ theorem tcv_eval_sub (hO : O.SoundRest) (hM : CallMono O P) (n : Int)
   obtain ⟨GT', h, hA⟩ := hGT
   exact tcv_eval hO hM n GT' h σ Γ e T tys vs (tcE_mono hA _ _ _ hT) hV hB hag v hv
 
-/-- `EvalAdmits.apply`, with instances of `GTSub`. -/
+/-- `EvalLams.apply`, with instances of `GTSub`. -/
 theorem lamsAt_apply [EvalAdmits A P] {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
     {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
     (hB : CtxBound Γ vs (.Lambda ps b)) (hV : CtxVA A P Γ vs) (hag : TyAgree σ tys)
-    (ha : A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+    (ha : CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs))) :
     LamsAt A P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
   obtain ⟨GT', h, hA⟩ := hGT
-  exact (EvalAdmits.apply h (tcE_mono hA _ _ _ hb) hB hV hag ha).down hA
+  exact (EvalLams.apply h (tcE_mono hA _ _ _ hb) hB hV hag ha).down hA
 
-/-- `EvalAdmits.call`, with instances of `GTSub`, of a function without type parameters. -/
+/-- `EvalLams.call`, with instances of `GTSub`, of a function without type parameters. -/
 theorem lamsOk_call [EvalAdmits A P] {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
     {g nm : Id} {ids : List Id} {Ts pts : List Ty} {U r : Ty} {b : Expr}
     (hf : findK GT (.DefinedFun g) [] = some (Ts, U))
@@ -788,7 +788,7 @@ theorem lamsOk_call [EvalAdmits A P] {GT : List (Callee × List Ty × List Ty ×
   obtain ⟨GT', h, hA, he⟩ := hGT.erased
   obtain ⟨Ts', U', hf', hT, -⟩ := hA _ _ _ _ hf
   obtain ⟨q, hq, h1, -, h2⟩ := findK_some hf'
-  have := EvalAdmits.call (A := A) h q hq _ h1 _ _ _ _ _ _ hg
+  have := EvalLams.call (A := A) h q hq _ h1 _ _ _ _ _ _ hg
   have hq2 : q.2.2.1 = erase_all Ts := by rw [← he q hq, h2]; exact hT
   rw [hq2] at this
   refine LamsOk.of_erased hA ?_
@@ -3193,7 +3193,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           subst he
           exact lamsAt_apply (tys := tys) hGT hb hB'.trim (ctxV_trim hV _) hag
             (hL.at (.kid (by simp [valKids]) .lam) hb hag hB'.trim (ctxV_trim hV _)
-              (hRt.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)).2
+              (hRt.at fun x hx => Inox.Canon.lookup_sort_trim hx vs))
         obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT hA n _ hwt hag _ _ b
           (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h hLb
           (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hbs)

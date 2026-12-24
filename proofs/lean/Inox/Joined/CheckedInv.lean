@@ -135,9 +135,9 @@ theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 
     hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
-  apply hGT hb hbd hv hag hA := lamsAt_checked (EvalAdmits.apply hGT hb hbd
+  apply hGT hb hbd hv hag hA := lamsAt_checked (EvalLams.apply hGT hb hbd
     (fun x T a hx ha => checked_admitted (hv x T a hx ha)) hag (hA.imp And.left And.left))
-  call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_checked (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
+  call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_checked (EvalLams.call hGT q hq g hg _ _ _ _ _ _ hf)
   interp hGT q hq f hf _ _ _ _ _ _ hl :=
     lamsOk_checked (EvalAdmits.interp hGT q hq f hf _ _ _ _ _ _ hl)
 
@@ -503,7 +503,7 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : I
   refine typed_of_ranked (A := .checked O P) (ok := fun n T => ok n T ∧ erase T = T) hO hT
     (fun qa hq => collsOk_checked hO hF hB hq)
     ⟨fun n => ⟨fun hk T hm => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk hF T hm => ?_⟩,
-      fun hk => ?_⟩ descends_true (fun Ts U f h _ => admitted_of_tcv_checked hAC (checked_admitted h))
+      fun hk => ?_⟩ descends_true (fun _ Ts U f _ h _ => admitted_of_tcv_checked hAC (checked_admitted h))
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun n T v hk h _ ha hN => ?_)
     (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h trivial hE
   · have := hk.2

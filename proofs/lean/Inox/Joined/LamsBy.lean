@@ -271,9 +271,9 @@ structure LamsClosedBy (C : List Param → Expr → Prop) (P : Program) : Prop w
 /-- **Evaluation makes closures of lambdas of `C`**, where these are closed (`LamsClosedBy`). -/
 theorem evalAdmits_lamsBy [EvalAdmits (.admitted O P) P] (hC : LamsClosedBy C P) :
     EvalAdmits (.lamsBy C O P) P where
-  apply hGT hb hbd hv hag hA := lamsAt_lamsBy (EvalAdmits.apply hGT hb hbd
+  apply hGT hb hbd hv hag hA := lamsAt_lamsBy (EvalLams.apply hGT hb hbd
     (fun x T a hx ha => lamsBy_admitted (hv x T a hx ha)) hag hA.1) fun _ _ _ hm => hC.body (hA.2 _ _ _ rfl) hm
-  call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_lamsBy (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
+  call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_lamsBy (EvalLams.call hGT q hq g hg _ _ _ _ _ _ hf)
     fun _ _ _ hm => hC.fn hf hm
   interp hGT q hq f hf _ _ _ _ _ _ hl :=
     lamsOk_lamsBy (EvalAdmits.interp hGT q hq f hf _ _ _ _ _ _ hl) fun _ _ _ hm => hC.interp hl hm

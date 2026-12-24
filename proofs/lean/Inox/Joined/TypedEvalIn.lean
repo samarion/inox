@@ -164,7 +164,7 @@ theorem tcvIn_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.Functio
     · cases hr
     · split at hr
       · rename_i bs hbs
-        exact hpred (by omega) GT hGT σ _ _ _ _ _ _ _ hb (EvalAdmits.apply hGT hb hbd hval hag hA')
+        exact hpred (by omega) GT hGT σ _ _ _ _ _ _ _ hb (EvalLams.apply hGT hb hbd hval hag hA')
           (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ (by simp [erase_all_len, Inox.Typing.param_ids_length',
               Inox.QEquiv.param_types_length]) hbs)
           (ctxV_bind (Ts := erase_all _) hval (by rwa [erase_all_erase_all]) hbs)
@@ -201,7 +201,7 @@ theorem tcvIn_call (hAl : AlikeBut P Pe) {GT : List (Callee × List Ty × List T
         split at hr
         · rename_i bs hbs
           obtain ⟨_, _, _, _, _, _, hl, hlen, ⟨-, -, hd, hlt⟩, hok⟩ := hGT.fn hmem hq1
-          have hL := EvalAdmits.call (A := A) hGT q hmem _ hq1 _ _ _ _ _ _ hl
+          have hL := EvalLams.call (A := A) hGT q hmem _ hq1 _ _ _ _ _ _ hl
           cases hfd.symm.trans hl
           rw [hqe] at hok hlen hL
           have hE := ctxV_bind (ctxV_nil (vs := [])) hx hbs
