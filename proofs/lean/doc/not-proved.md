@@ -88,9 +88,17 @@ asked is not proved.
 `Lean checker on the regression suite` workflow does.
 
 - **Trusted steps.** A proof with a trusted step is refused unless what the step trusts, that its
-  premises imply its conclusion, holds in every model by the entailment that the rules use
-  (`trustOk` of [`Trust.lean`](../Inox/Certify/Trust.lean)). This refuses the proofs about
+  premises imply its conclusion, holds in every model by the entailment that the rules use and the
+  laws of the sets that it mentions, of elements of any sort (`trustOk` of
+  [`Trust.lean`](../Inox/Certify/Trust.lean), `setLaws` of
+  [`SetLaws.lean`](../Inox/Certify/SetLaws.lean)). This refuses the proofs about
   floating-point numbers that cvc5 doesn't check ([README](../README.md)).
+- **Lambdas that assume propositions about function values.** `type-of` of
+  [`semantics.md`](../../semantics.md) gives a type to a lambda that assumes a proposition, or that
+  calls a function whose body does, only where the variables that the proposition reads are of types
+  whose related values are the same (`eq-type`), which types with functions are not. So a lambda whose
+  body calls a function that assumes `forall x. pre(f)(x)` of its parameter `f`, as Stainless writes
+  the contracts of functions that take functions, has no type, and an input that needs one is refused.
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
   has to hold in the intended models. Every fact has to be covered by a rule or follow from those
