@@ -669,32 +669,6 @@ theorem knCls_of_prims {xs : List MapEntry} (hp : ∀ e ∈ xs, eq_prim (entryKe
       cases k <;> cases k' <;> simp [eq_prim, canonD]
     · exact ih
 
-/-- The classes of keys of two maps that have each at most once are related where what the maps give
-them is. -/
-theorem relC_of_lookup {R : Ty → Value → Value → Prop} {K V : Ty} (hC : CmpP P V)
-    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {κ : Int} {xs ys : List MapEntry}
-    {d d' : Value} (ux : (clsE κ xs).length ≤ 1) (uy : (clsE κ ys).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (h : R V (lookupK κ xs d) (lookupK κ ys d')) : RelC P R K V d d' (clsE κ xs) (clsE κ ys) := by
-  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  unfold lookupK at h
-  generalize clsE κ xs = l1 at h ux mx ⊢
-  generalize clsE κ ys = l2 at h uy my ⊢
-  match l1, l2, ux, uy with
-  | [], [], _, _ => exact .inl trivial
-  | [.MapEntry a v], [], _, _ => exact .inr (.inl ⟨hC, a, v, rfl, rfl, (mx _ (.head _)).1, h⟩)
-  | [], [.MapEntry b w], _, _ => exact .inr (.inr ⟨hC, b, w, rfl, rfl, (my _ (.head _)).1, h⟩)
-  | [.MapEntry a v], [.MapEntry b w], _, _ =>
-    have ha := mx _ (.head _)
-    have hb := my _ (.head _)
-    exact .inl ⟨⟨hK, ha.1, hb.1, eqKey_eq_iff.mp (ha.2.trans hb.2.symm)⟩, h, trivial⟩
-  | _ :: _ :: _, _, h, _ => simp at h
-  | _, _ :: _ :: _, _, h => simp at h
-
 section
 variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW

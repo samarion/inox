@@ -38,10 +38,16 @@ theorem perTy_of_fo : ∀ (T : Ty), foTy (pSs P) (foSorts (pCs P) (pSs P)) T = t
     simp only [perTy]
     exact perTys_iff.2 fun T hT => perTy_of_fo T (h T hT)
   | .FunctionType _ _, h => by simp [foTy] at h
-  | .MapType _ _, h | .ADTType _ _, h => by simp only [perTy, h, Bool.true_or]
+  | .MapType _ _, h | .ADTType _ _, h | .SetType _, h => by simp only [perTy, h, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by simpa only [perTy] using h
+
+/-- The elements of sets of a type of `perTy` are of one. -/
+theorem perTy_set {T : Ty} (h : perTy P (.SetType T) = true) : perTy P T = true := by
+  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+  · exact (perTy_rk_set h hf).1
+  · exact perTy_of_fo T (by simpa only [foTy] using hf)
 
 theorem dfltCtx_ok : ∀ L : List Id, DfltCtxOk (dfltCtx L) L
   | [], _, h, _, _ => by cases h
@@ -351,12 +357,17 @@ theorem dfltE_per [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {S : L
       have hr := hvs.2.1 _ _ _ _ hB hv hv'
       rw [hB'] at hr
       exact ⟨0, v, v', by simp [eval, env_vars, hv], by simp [eval, env_vars, hv'],
-        (trq_iff_per _ hp ⟨tv hV b1 (m := 0) (by simp [eval, env_vars, hv]),
+        (trq_iff_per hO.toSoundRest _ hp ⟨tv hV b1 (m := 0) (by simp [eval, env_vars, hv]),
           tv hV' b2 (m := 0) (by simp [eval, env_vars, hv'])⟩).1 hr⟩
     case SetType T =>
       subst h
-      exact fo (m := 0) (by simpa only [perTy] using hp) (by simp [eval, eval_list]; rfl)
-        (by simp [eval, eval_list]; rfl) (by simp [env_types])
+      have e1 : eval O P true 0 (.Env [] vs) (.FiniteSet [] T) = .Ok (.SetV (O.resolve [] T) []) := by
+        simp [eval, eval_list]; rfl
+      have e2 : eval O P true 0 (.Env [] vs') (.FiniteSet [] T) = .Ok (.SetV (O.resolve [] T) []) := by
+        simp [eval, eval_list]; rfl
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+      · exact ⟨0, _, _, e1, e2, perT_set_intro hf ⟨tv hV b1 e1, tv hV' b2 e2⟩ hp ⟨by simp, by simp⟩⟩
+      · exact fo (m := 0) hf e1 e2 rfl
     case BagType T =>
       subst h
       exact fo (m := 0) (by simpa only [perTy] using hp) (by simp [eval, eval_bag_entries]; rfl)

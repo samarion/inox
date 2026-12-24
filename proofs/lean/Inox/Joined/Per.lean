@@ -57,8 +57,8 @@ def Results {O : Oracle} {P : Program} (S : FnSpec O P) (R : Value → Value →
   ∀ m s, apply O P true m g ys = .Ok s → ∃ n r, apply O P true n f xs = .Ok r ∧ R r s
 
 mutual
-/-- The types at which functions are related by their results: first-order ones, tuples, functions,
-and datatypes of the sorts of `perSorts` at such type arguments. -/
+/-- The types at which functions are related by their results: first-order ones, tuples, sets,
+functions, and datatypes of the sorts of `perSorts` at such type arguments. -/
 def perTy (P : Program) : Ty → Bool
   | .FunctionType Ts U => perTys P Ts && perTy P U
   | .TupleType Ts => perTys P Ts
@@ -66,6 +66,7 @@ def perTy (P : Program) : Ty → Bool
       (decide (s ∈ perSorts (pCs P) (pSs P)) && erasedBs tps && perTys P tps)
   | .MapType K V => foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V) ||
       (foTy (pSs P) (foSorts (pCs P) (pSs P)) K && perTy P V)
+  | .SetType T => foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) || perTy P T
   | T => foTy (pSs P) (foSorts (pCs P) (pSs P)) T
 /-- `perTy` of each type. -/
 def perTys (P : Program) : List Ty → Bool
@@ -83,8 +84,9 @@ theorem perTy_eq : ∀ (T : Ty), perTy P T = perTyIn (pCs P) (pSs P) (perSorts (
   | .TupleType Ts => by simp only [perTy, perTyIn, perTys_eq Ts]
   | .ADTType s tps => by simp only [perTy, perTyIn, perTys_eq tps]
   | .MapType K V => by simp only [perTy, perTyIn, perTy_eq V]
+  | .SetType T => by simp only [perTy, perTyIn, perTy_eq T]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _
   | .PropType | .PiType _ _ | .SigmaType _ _ | .RefinementType _ _ _ => by simp only [perTy, perTyIn]
 theorem perTys_eq : ∀ (Ts : List Ty),
     perTys P Ts = perTysIn (pCs P) (pSs P) (perSorts (pCs P) (pSs P)) Ts
@@ -118,8 +120,31 @@ def RelC (P : Program) (R : Ty → Value → Value → Prop) (K V : Ty) (d d' : 
   (CmpTy (pCs P) (pSs P) V ∧ ∃ k v, xs = [] ∧ ys = [.MapEntry k v] ∧
     valTy (pCs P) (pSs P) K k = true ∧ R V d v)
 
+/-- The elements of two sets, each related at `R` to one of the other. -/
+def SetR (R : Value → Value → Prop) (xs ys : List Value) : Prop :=
+  (∀ x ∈ xs, ∃ y ∈ ys, R x y) ∧ ∀ y ∈ ys, ∃ x ∈ xs, R x y
+
+theorem setR_imp {R R' : Value → Value → Prop} (h : ∀ a b, R a b → R' a b) {xs ys : List Value}
+    (hs : SetR R xs ys) : SetR R' xs ys :=
+  ⟨fun x hx => let ⟨y, hy, hr⟩ := hs.1 x hx; ⟨y, hy, h _ _ hr⟩,
+    fun y hy => let ⟨x, hx, hr⟩ := hs.2 y hy; ⟨x, hx, h _ _ hr⟩⟩
+
+theorem setR_symm {R R' : Value → Value → Prop} (h : ∀ a b, R a b → R' b a) {xs ys : List Value}
+    (hs : SetR R xs ys) : SetR R' ys xs :=
+  ⟨fun y hy => let ⟨x, hx, hr⟩ := hs.2 y hy; ⟨x, hx, h _ _ hr⟩,
+    fun x hx => let ⟨y, hy, hr⟩ := hs.1 x hx; ⟨y, hy, h _ _ hr⟩⟩
+
+theorem setR_comp {R1 R2 R3 : Value → Value → Prop} (h : ∀ a b c, R1 a b → R2 b c → R3 a c)
+    {xs ys zs : List Value} (h1 : SetR R1 xs ys) (h2 : SetR R2 ys zs) : SetR R3 xs zs :=
+  ⟨fun x hx => let ⟨y, hy, r1⟩ := h1.1 x hx; let ⟨z, hz, r2⟩ := h2.1 y hy; ⟨z, hz, h _ _ _ r1 r2⟩,
+    fun z hz => let ⟨y, hy, r2⟩ := h2.2 z hz; let ⟨x, hx, r1⟩ := h1.2 y hy; ⟨x, hx, h _ _ _ r1 r2⟩⟩
+
+/-- Sets whose elements are of a relation with themselves are of it with themselves. -/
+theorem setR_self {R : Value → Value → Prop} {xs : List Value} (h : ∀ x ∈ xs, R x x) : SetR R xs xs :=
+  ⟨fun x hx => ⟨x, hx, h x hx⟩, fun x hx => ⟨x, hx, h x hx⟩⟩
+
 /-- One step of the relation: functions related by their results at `R`, given arguments related
-at `A`; tuples and data values position by position at `R`; first-order values by their normal
+at `A`; tuples and data values position by position at `R`, and sets element by element; first-order values by their normal
 forms. -/
 def PerF {O : Oracle} {P : Program} (S : FnSpec O P) (A R : Ty → Value → Value → Prop) :
     Ty → Value → Value → Prop
@@ -135,6 +160,9 @@ def PerF {O : Oracle} {P : Program} (S : FnSpec O P) (A R : Ty → Value → Val
         foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true ∧
         ∃ k t xs d k' t' ys d', a = .MapV k t xs d ∧ b = .MapV k' t' ys d' ∧ R V d d' ∧
           MapsOk K V k t k' t' xs ys ∧ ∀ κ, RelC P R K V d d' (clsE κ xs) (clsE κ ys))
+  | .SetType T, a, b => FoRel P (.SetType T) a b ∨
+      (foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false ∧
+        ∃ t xs t' ys, a = .SetV t xs ∧ b = .SetV t' ys ∧ SetR (R T) xs ys)
   | T, a, b => FoRel P T a b
 
 /-- Two values of `T` that the semantics admits. -/
@@ -431,6 +459,11 @@ theorem perF_mono {A R R' : Ty → Value → Value → Prop} (hR : ∀ T a b, R 
     refine h.imp id fun h => ⟨h.1, h.2.1, ?_⟩
     obtain ⟨k, t, xs, d, k', t', ys, d', ha, hb, hd, hok, hc⟩ := h.2.2
     exact ⟨k, t, xs, d, k', t', ys, d', ha, hb, hR _ _ _ hd, hok, fun κ => relC_imp (hR V) (hc κ)⟩
+  case SetType T =>
+    simp only [PerF] at h ⊢
+    refine h.imp id fun h => ⟨h.1, ?_⟩
+    obtain ⟨t, xs, t', ys, ha, hb, h⟩ := h.2
+    exact ⟨t, xs, t', ys, ha, hb, setR_imp (hR T) h⟩
   all_goals simpa only [PerF] using h
 
 theorem lev_coind {k : Nat} (R : Ty → Value → Value → Prop)
@@ -483,6 +516,11 @@ theorem lev_symm : ∀ (k : Nat) {T : Ty} {a b : Value}, Lev S k T a b → Lev S
       obtain ⟨k, t, xs, d, k', t', ys, d', ha, hb, hd, hok, hc⟩ := h.2.2
       exact ⟨k', t', ys, d', k, t, xs, d, hb, ha, hd, mapsOk_symm hok,
         fun κ => relC_symm (fun _ _ h => h) (hc κ)⟩
+    case SetType T =>
+      simp only [PerF] at h ⊢
+      refine h.imp FoRel.symm fun h => ⟨h.1, ?_⟩
+      obtain ⟨t, xs, t', ys, ha, hb, h⟩ := h.2
+      exact ⟨t', ys, t, xs, hb, ha, setR_symm (fun _ _ h => h) h⟩
     all_goals simp only [PerF] at h ⊢; exact h.symm
 
 theorem lev_trans : ∀ (k : Nat) {T : Ty} {a b c : Value}, Lev S k T a b → Lev S k T b c →
@@ -534,6 +572,17 @@ theorem lev_trans : ∀ (k : Nat) {T : Ty} {a b c : Value}, Lev S k T a b → Le
           mapsOk_trans hok hok', fun κ => relC_comp (R3 := fun T a c => ∃ b, Lev S (k + 1) T a b ∧
             Lev S (k + 1) T b c) (fun _ _ _ h1 h2 => ⟨_, h1, h2⟩) hd hd'
             (fun _ h => mem_clsE_key h) (fun _ h => mem_clsE_key h) hK (r1 κ) (r2 κ)⟩
+    case SetType T =>
+      simp only [PerF] at u1 u2 ⊢
+      rcases u1 with u1 | ⟨hf, t, xs, t1, ys, ha, hb, r1⟩ <;>
+        rcases u2 with u2 | ⟨hf', t2, ys', t', zs, hb', hc, r2⟩
+      · exact .inl (u1.trans u2)
+      · rw [u1.1] at hf'; cases hf'
+      · rw [u2.1] at hf; cases hf
+      · rw [hb] at hb'
+        simp only [Value.SetV.injEq] at hb'
+        obtain ⟨rfl, rfl⟩ := hb'
+        exact .inr ⟨hf, t, xs, t', zs, ha, hc, setR_comp (fun _ b _ h1 h2 => ⟨b, h1, h2⟩) r1 r2⟩
     all_goals simp only [PerF] at u1 u2 ⊢; exact u1.trans u2
 
 theorem perTy_rk_fn {Ts : List Ty} {U : Ty} (h : perTy P (.FunctionType Ts U) = true) :
@@ -571,6 +620,12 @@ theorem perTy_rk_map {K V : Ty} (h : perTy P (.MapType K V) = true)
       perRk P V ≤ perRk P (.MapType K V) := by
   simp only [perTy, hf, Bool.false_or, Bool.and_eq_true] at h
   exact ⟨h.1, h.2, by simp [perRk, rkT]⟩
+
+theorem perTy_rk_set {T : Ty} (h : perTy P (.SetType T) = true)
+    (hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false) :
+    perTy P T = true ∧ perRk P T ≤ perRk P (.SetType T) := by
+  simp only [perTy, hf, Bool.false_or] at h
+  exact ⟨h, by simp [perRk, rkT]⟩
 
 /-- The relation at a type of `perTy` is the same at every level above its rank. -/
 theorem lev_imp : ∀ (n k k' : Nat), k + k' ≤ n → ∀ {T : Ty} {a b : Value}, perTy P T = true →
@@ -612,6 +667,13 @@ theorem lev_imp : ∀ (n k k' : Nat), k + k' ≤ n → ∀ {T : Ty} {a b : Value
       have := hV.2.2
       exact ⟨k1, t1, xs, d, k2, t2, ys, d', ha, hb, ⟨hV.2.1, by omega, by omega, hd⟩, hok,
         fun κ => relC_imp (fun a b h => ⟨hV.2.1, by omega, by omega, h⟩) (hc κ)⟩
+    case SetType T =>
+      simp only [PerF] at u ⊢
+      refine u.imp id fun u => ⟨u.1, ?_⟩
+      obtain ⟨t, xs, t', ys, ha, hb, u'⟩ := u.2
+      have hE := perTy_rk_set hT u.1
+      have := hE.2
+      exact ⟨t, xs, t', ys, ha, hb, setR_imp (fun a b h => ⟨hE.1, by omega, by omega, h⟩) u'⟩
     all_goals simpa only [PerF] using u
 termination_by n => n
 
@@ -758,6 +820,27 @@ theorem perT_map {K V : Ty} {a b : Value}
     exact .inr ⟨hf, hK, k1, t1, xs, d, k2, t2, ys, d', rfl, rfl, perT_lev hd (by omega), hok,
       fun κ => relC_imp (fun a b h => perT_lev h (by omega)) (hc κ)⟩
 
+/-- Admitted sets of a type of sets that isn't first-order related element by element. -/
+theorem perT_set {T : Ty} {a b : Value}
+    (hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false) :
+    PerT S (.SetType T) a b ↔ TcvB O P (.SetType T) a b ∧ perTy P T = true ∧ ∃ t xs t' ys,
+      a = .SetV t xs ∧ b = .SetV t' ys ∧ SetR (PerT S T) xs ys := by
+  constructor
+  · intro h
+    have u := (lev_unfold.1 h.2).2
+    simp only [PerF] at u
+    rcases u with u | ⟨-, t, xs, t', ys, ha, hb, u⟩
+    · rw [u.1] at hf; cases hf
+    have hE := perTy_rk_set h.1 hf
+    have := hE.2
+    exact ⟨perT_tcvB h, hE.1, t, xs, t', ys, ha, hb, setR_imp (fun a b h => perT_of_lev hE.1 (by omega) h) u⟩
+  · rintro ⟨hC, hT, t, xs, t', ys, rfl, rfl, h⟩
+    have hT' : perTy P (.SetType T) = true := by simp only [perTy, hT, Bool.or_true]
+    have := (perTy_rk_set hT' hf).2
+    refine ⟨hT', lev_unfold.2 ⟨hC, ?_⟩⟩
+    simp only [PerF]
+    exact .inr ⟨hf, t, xs, t', ys, rfl, rfl, setR_imp (fun a b h => perT_lev h (by omega)) h⟩
+
 /-- Admitted values of a first-order type that isn't a tuple related by their normal forms. -/
 theorem perT_fo_iff {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
     (hn : ∀ Ts, T ≠ .TupleType Ts) :
@@ -780,6 +863,11 @@ theorem perT_fo_iff {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (
       rcases u with u | u
       · exact ⟨perT_tcvB h, u.2.2.2⟩
       · rw [hT] at u; cases u.1
+    case SetType T =>
+      simp only [PerF] at u
+      rcases u with u | u
+      · exact ⟨perT_tcvB h, u.2.2.2⟩
+      · rw [hT] at u; cases u.1
     all_goals simp only [PerF] at u; exact ⟨perT_tcvB h, u.2.2.2⟩
   · intro h
     refine ⟨hp, lev_unfold.2 ⟨h.1, ?_⟩⟩
@@ -788,13 +876,14 @@ theorem perT_fo_iff {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (
     case TupleType Ts => exact absurd rfl (hn Ts)
     case ADTType s tps => simp only [PerF]; exact .inl ⟨hT, tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩
     case MapType K V => simp only [PerF]; exact .inl ⟨hT, tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩
+    case SetType T => simp only [PerF]; exact .inl ⟨hT, tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩
     all_goals simp only [PerF]; exact ⟨hT, tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩
 
-/-- At the types that are neither functions, tuples, datatypes nor maps, `PerT` relates
+/-- At the types that are neither functions, tuples, datatypes, sets nor maps, `PerT` relates
 admitted first-order values of one normal form. -/
 theorem perT_base {T : Ty} {a b : Value} (hn : ∀ Ts U, T ≠ .FunctionType Ts U)
     (ht : ∀ Ts, T ≠ .TupleType Ts) (hd : ∀ s tps, T ≠ .ADTType s tps)
-    (hm : ∀ K V, T ≠ .MapType K V) :
+    (hm : ∀ K V, T ≠ .MapType K V) (hs : ∀ U, T ≠ .SetType U) :
     PerT S T a b ↔ TcvB O P T a b ∧ FoRel P T a b := by
   constructor
   · intro h
@@ -804,6 +893,7 @@ theorem perT_base {T : Ty} {a b : Value} (hn : ∀ Ts U, T ≠ .FunctionType Ts 
     case TupleType Ts => exact absurd rfl (ht Ts)
     case ADTType s tps => exact absurd rfl (hd s tps)
     case MapType K V => exact absurd rfl (hm K V)
+    case SetType U => exact absurd rfl (hs U)
     all_goals exact ⟨perT_tcvB h, by simpa only [PerF] using u⟩
   · intro h
     have hp : perTy P T = true := by
@@ -812,6 +902,7 @@ theorem perT_base {T : Ty} {a b : Value} (hn : ∀ Ts U, T ≠ .FunctionType Ts 
       case TupleType Ts => exact absurd rfl (ht Ts)
       case ADTType s tps => exact absurd rfl (hd s tps)
       case MapType K V => exact absurd rfl (hm K V)
+      case SetType U => exact absurd rfl (hs U)
       all_goals simpa only [perTy] using h.2.1
     refine ⟨hp, lev_unfold.2 ⟨h.1, ?_⟩⟩
     cases T
@@ -819,6 +910,7 @@ theorem perT_base {T : Ty} {a b : Value} (hn : ∀ Ts U, T ≠ .FunctionType Ts 
     case TupleType Ts => exact absurd rfl (ht Ts)
     case ADTType s tps => exact absurd rfl (hd s tps)
     case MapType K V => exact absurd rfl (hm K V)
+    case SetType U => exact absurd rfl (hs U)
     all_goals simpa only [PerF] using h.2
 
 theorem perT_symm (T : Ty) (a b : Value) (h : PerT S T a b) : PerT S T b a :=
@@ -870,6 +962,12 @@ theorem perT_coind (C : Ty → Value → Value → Prop) (hV : ∀ T a b, C T a 
     have := (perTy_rk_map hT u.1).2.2
     exact ⟨k1, t1, xs, d, k2, t2, ys, d', ha, hb, ⟨hd, by omega⟩, hok,
       fun κ => relC_imp (fun _ _ h => ⟨h, by omega⟩) (hc κ)⟩
+  case SetType T =>
+    simp only [PerF] at u ⊢
+    refine u.imp id fun u => ⟨u.1, ?_⟩
+    obtain ⟨t, xs, t', ys, ha, hb, u'⟩ := u.2
+    have := (perTy_rk_set hT u.1).2
+    exact ⟨t, xs, t', ys, ha, hb, setR_imp (fun _ _ h => ⟨h, by omega⟩) u'⟩
   all_goals simpa only [PerF] using u
 
 /-- `PerT` is kept by its step. -/
@@ -897,8 +995,166 @@ theorem perT_unfold {T : Ty} {a b : Value} (h : PerT S T a b) : PerF S (PerT S) 
       exact .inr ⟨rfl, hK, k1, t1, xs, d, k2, t2, ys, d', ha, hb, hd, hok, hc⟩
     · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
       exact .inl ⟨hf, tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩
+  case SetType T =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+    · obtain ⟨-, -, t, xs, t', ys, ha, hb, h⟩ := (perT_set hf).1 h
+      exact .inr ⟨rfl, t, xs, t', ys, ha, hb, h⟩
+    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+      exact .inl ⟨hf, tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩
   all_goals simp only [PerF]; exact ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-    (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 h).2
+    (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 h).2
+
+/-! ## Values without functions -/
+
+/-- The semantics compares the values without functions of the types of `perTy`. -/
+theorem cmpTy_of_perTy {T : Ty} (h : perTy P T = true) : CmpP P T := by
+  have fo : ∀ {U : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true →
+      CmpStep (pCs P) (pSs P) (fun U => perTy P U = true ∨ CmpP P U) U := fun hU =>
+    cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo hU).step
+  refine ⟨fun U => perTy P U = true ∨ CmpP P U, .inl h, fun U hU => ?_⟩
+  rcases hU with hU | hU
+  · cases U
+    case FunctionType => simp only [CmpStep]
+    case TupleType Ts =>
+      simp only [CmpStep]
+      exact fun T hT => .inl (perTy_rk_tuple hU T hT).1
+    case ADTType s tps =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+      · simp only [CmpStep]
+        exact ⟨perTy_adt_noEq hU hf, fun c Fs hF F hm => .inl (perTy_rk_adt hU hf hF F hm).1⟩
+      · exact fo hf
+    case MapType K V =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+      · simp only [CmpStep]
+        exact ⟨(perTy_rk_map hU hf).1, .inl (perTy_rk_map hU hf).2.1⟩
+      · exact fo hf
+    case SetType T =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+      · simp only [CmpStep]
+        exact .inl (perTy_rk_set hU hf).1
+      · exact fo hf
+    all_goals exact fo (by simpa only [perTy] using hU)
+  · exact cmpStep_mono (fun _ h => .inr h) hU.step
+
+/-- The classes of keys of two maps that have each at most once are related where what the maps give
+them is. -/
+theorem relC_of_lookup {R : Ty → Value → Value → Prop} {K V : Ty} (hC : CmpP P V)
+    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {κ : Int} {xs ys : List MapEntry}
+    {d d' : Value} (ux : (clsE κ xs).length ≤ 1) (uy : (clsE κ ys).length ≤ 1)
+    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (h : R V (lookupK κ xs d) (lookupK κ ys d')) : RelC P R K V d d' (clsE κ xs) (clsE κ ys) := by
+  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
+    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
+  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
+    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
+  unfold lookupK at h
+  generalize clsE κ xs = l1 at h ux mx ⊢
+  generalize clsE κ ys = l2 at h uy my ⊢
+  match l1, l2, ux, uy with
+  | [], [], _, _ => exact .inl trivial
+  | [.MapEntry a v], [], _, _ => exact .inr (.inl ⟨hC, a, v, rfl, rfl, (mx _ (.head _)).1, h⟩)
+  | [], [.MapEntry b w], _, _ => exact .inr (.inr ⟨hC, b, w, rfl, rfl, (my _ (.head _)).1, h⟩)
+  | [.MapEntry a v], [.MapEntry b w], _, _ =>
+    have ha := mx _ (.head _)
+    have hb := my _ (.head _)
+    exact .inl ⟨⟨hK, ha.1, hb.1, eqKey_eq_iff.mp (ha.2.trans hb.2.symm)⟩, h, trivial⟩
+  | _ :: _ :: _, _, h, _ => simp at h
+  | _, _ :: _ :: _, _, h => simp at h
+
+/-- Admitted values without functions that the equality finds the same are related. -/
+theorem perT_of_ce (hO : O.SoundRest) {T : Ty} {a b : Value} (hT : perTy P T = true)
+    (hC : TcvB O P T a b) (h : CE a b) : PerT S T a b := by
+  refine perT_coind (fun T a b => perTy P T = true ∧ TcvB O P T a b ∧ CE a b)
+    (fun _ _ _ h => h.2.1) (fun T a b h => ⟨h.1, ?_⟩) ⟨hT, hC, h⟩
+  obtain ⟨hT, ⟨ha, hb⟩, h⟩ := h
+  have fo : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → FoRel P T a b := fun hf =>
+    ⟨hf, tcv_valTy ha, tcv_valTy hb, h.1⟩
+  have hl : ∀ (Ts : List Ty) (xs ys : List Value), (∀ T ∈ Ts, perTy P T = true) → TCVL O P Ts xs →
+      TCVL O P Ts ys → any_contains_function xs = false → any_contains_function ys = false →
+      canonDs xs = canonDs ys →
+      RelL (fun T a b => perTy P T = true ∧ TcvB O P T a b ∧ CE a b) Ts xs ys := by
+    intro Ts xs ys hT hx hy cx cy hc
+    induction Ts generalizing xs ys with
+    | nil => cases hx; cases hy; trivial
+    | cons T Ts IH =>
+      cases hx with | cons ha ta =>
+      cases hy with | cons hb tb =>
+      simp only [any_contains_function, Bool.or_eq_false_iff] at cx cy
+      simp only [canonDs, List.cons.injEq] at hc
+      exact ⟨⟨hT _ (.head _), ⟨ha, hb⟩, hc.1, cx.1, cy.1⟩,
+        IH _ _ (fun T h => hT T (.tail _ h)) ta tb cx.2 cy.2 hc.2⟩
+  obtain ⟨h, ca, cb⟩ := h
+  cases T
+  case FunctionType Ts U =>
+    obtain ⟨ps, bd, e, rfl⟩ := tcv_closure ha
+    simp [contains_function] at ca
+  case TupleType Ts =>
+    obtain ⟨xs, rfl, hx⟩ := tcv_tuple ha
+    obtain ⟨ys, rfl, hy⟩ := tcv_tuple hb
+    simp only [contains_function] at ca cb
+    simp only [canonD, Value.TupleV.injEq] at h
+    simp only [PerF]
+    exact ⟨xs, ys, rfl, rfl, hl _ _ _ (fun T hm => (perTy_rk_tuple hT T hm).1) hx hy ca cb h⟩
+  case ADTType s tps =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+    · obtain ⟨c, xs, Fs, rfl, hF, hx⟩ := tcv_adt ha
+      obtain ⟨d, ys, Gs, rfl, hG, hy⟩ := tcv_adt hb
+      simp only [contains_function] at ca cb
+      simp only [canonD, Value.ADTV.injEq] at h
+      obtain ⟨rfl, -, h⟩ := h
+      rw [hF] at hG; cases hG
+      exact .inr ⟨rfl, c, xs, ys, Fs, rfl, rfl, hF,
+        hl _ _ _ (fun F hm => (perTy_rk_adt hT hf hF F hm).1) hx hy ca cb h⟩
+    · exact .inl (fo hf)
+  case MapType K V =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+    · obtain ⟨hK, hV, -⟩ := perTy_rk_map hT hf
+      obtain ⟨k, t, xs, d, rfl, hx, hd, hk, ht⟩ := tcv_map ha
+      obtain ⟨k', t', ys, e, rfl, hy, he, hk', ht'⟩ := tcv_map hb
+      have ax : ∃ n, distinct_values O P n (map_keys xs) = .Ok true := by
+        cases ha with
+        | base h => simp [baseV] at h
+        | map _ _ _ => exact Asked.out (p := Ask.admitted O P (.MapType K V) (.MapV k t xs d))
+      have ay : ∃ n, distinct_values O P n (map_keys ys) = .Ok true := by
+        cases hb with
+        | base h => simp [baseV] at h
+        | map _ _ _ => exact Asked.out (p := Ask.admitted O P (.MapType K V) (.MapV k' t' ys e))
+      simp only [contains_function, Bool.or_eq_false_iff] at ca cb
+      obtain ⟨h1, h2⟩ := canonD_map_iff.mp h
+      have kx := keys_valTy hx
+      have ky := keys_valTy hy
+      exact .inr ⟨rfl, hK, k, t, xs, d, k', t', ys, e, rfl, rfl, ⟨hV, ⟨hd, he⟩, h1, ca.2, cb.2⟩,
+        ⟨⟨hk, hk'⟩, ht, ht'⟩, fun κ => relC_of_lookup (cmpTy_of_perTy hV) hK
+          (cls_of_distinct hO hK kx ax.choose_spec κ) (cls_of_distinct hO hK ky ay.choose_spec κ) kx ky
+          ⟨hV, ⟨tcva_lookupK _ hx hd, tcva_lookupK _ hy he⟩, h2 κ, lookupK_no_closure ca.1 ca.2,
+            lookupK_no_closure cb.1 cb.2⟩⟩
+    · exact .inl (fo hf)
+  case SetType T =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+    · obtain ⟨t, xs, rfl, hx, -⟩ := tcv_set ha
+      obtain ⟨t', ys, rfl, hy, -⟩ := tcv_set hb
+      simp only [contains_function] at ca cb
+      have hc : ∀ {l : List Value}, any_contains_function l = false → ∀ x ∈ l,
+          contains_function x = false := fun h x hx => by
+        cases hx' : contains_function x with
+        | false => rfl
+        | true => rw [any_contains_function_iff.mpr ⟨x, hx, hx'⟩] at h; cases h
+      have hE := (perTy_rk_set hT hf).1
+      obtain ⟨h1, h2⟩ := canonD_set_eq.mp h
+      refine .inr ⟨rfl, t, xs, t', ys, rfl, rfl, fun x hx' => ?_, fun y hy' => ?_⟩
+      · obtain ⟨y, hy', h⟩ := h1 x hx'
+        exact ⟨y, hy', hE, ⟨hx x hx', hy y hy'⟩, h.symm, hc ca x hx', hc cb y hy'⟩
+      · obtain ⟨x, hx', h⟩ := h2 y hy'
+        exact ⟨x, hx', hE, ⟨hx x hx', hy y hy'⟩, h, hc ca x hx', hc cb y hy'⟩
+    · exact .inl (fo hf)
+  all_goals
+    simp only [PerF]
+    exact fo (by simpa only [perTy] using hT)
 
 /-! ## The typed relation with a leaf relation alone -/
 
@@ -1052,6 +1308,13 @@ theorem perT_map_intro {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Valu
     PerT S (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') :=
   (perT_map hf).2 ⟨hC, hp, (perTy_rk_map hp hf).1, k, t, xs, d, k', t', ys, d', rfl, rfl, hd, hok, hc⟩
 
+/-- Admitted sets, at a type of sets that isn't first-order, whose elements are related. -/
+theorem perT_set_intro {T t t' : Ty} {xs ys : List Value}
+    (hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false)
+    (hC : TcvB O P (.SetType T) (.SetV t xs) (.SetV t' ys)) (hp : perTy P (.SetType T) = true)
+    (h : SetR (PerT S T) xs ys) : PerT S (.SetType T) (.SetV t xs) (.SetV t' ys) :=
+  (perT_set hf).2 ⟨hC, (perTy_rk_set hp hf).1, t, xs, t', ys, rfl, rfl, h⟩
+
 /-- Entries of the same keys, of values related position by position. -/
 theorem relM_zipWith {K V : Ty} {ks : List Value} (hk : ∀ k ∈ ks, FoRel P K k k) :
     ∀ {as bs : List Value}, PerL S (ks.map fun _ => V) as bs →
@@ -1079,7 +1342,7 @@ theorem trc_relC {n : Nat} {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P
     · exact .left hV hk ((ih _ _ (hs _ (.head _)) ⟨vx _ (.head _), vd.2⟩).2 h)
     · exact .right hV hk ((ih _ _ hd ⟨vd.1, vy _ (.head _)⟩).2 h)
 
-theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → perTy P T = true →
+theorem trq_iff_per_aux (hO : O.SoundRest) : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → perTy P T = true →
     TcvB O P T a b → (TRp S T a b ↔ PerT S T a b)
   | 0, _, _, _, hn, _, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, .FunctionType Ts U, f, g, _, hT, _ => by
@@ -1104,12 +1367,12 @@ theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
       obtain ⟨_, _, e1, e2, hl⟩ := tr_tuple_cases h
       cases e1; cases e2
       simp only [Value.TupleV.sizeOf_spec] at hn
-      exact ⟨xs, ys, rfl, rfl, (trlp_iff_of (fun T hm x hx b => trq_iff_per_aux n T x b
+      exact ⟨xs, ys, rfl, rfl, (trlp_iff_of (fun T hm x hx b => trq_iff_per_aux hO n T x b
         (by have := List.sizeOf_lt_of_mem hx; omega) (hT T hm)) _ tx ty).1 hl⟩
     · rintro ⟨_, _, e1, e2, h⟩
       cases e1; cases e2
       simp only [Value.TupleV.sizeOf_spec] at hn
-      exact .tuple ((trlp_iff_of (fun T hm x hx b => trq_iff_per_aux n T x b
+      exact .tuple ((trlp_iff_of (fun T hm x hx b => trq_iff_per_aux hO n T x b
         (by have := List.sizeOf_lt_of_mem hx; omega) (hT T hm)) _ tx ty).2 h)
   | n + 1, .ADTType s tps, a, b, hn, hT, hC => by
     cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
@@ -1127,7 +1390,7 @@ theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
           cases hF2.symm.trans hF
           simp only [Value.ADTV.sizeOf_spec] at hn
           exact ⟨hT, _, _, _, _, rfl, rfl, hF, (trlp_iff_of (fun F hm x hx b =>
-            trq_iff_per_aux n F x b (by have := List.sizeOf_lt_of_mem hx; omega)
+            trq_iff_per_aux hO n F x b (by have := List.sizeOf_lt_of_mem hx; omega)
               (perTy_rk_adt hT hf hF F hm).1) _ tx ty).1 h⟩
       · rintro ⟨-, c, xs, ys, Fs, e1, e2, hF, h⟩
         cases e1; cases e2
@@ -1135,7 +1398,7 @@ theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
         cases hF2.symm.trans hF
         simp only [Value.ADTV.sizeOf_spec] at hn
         refine .adt hF ((trlp_iff_of (fun F hm x hx b =>
-            trq_iff_per_aux n F x b (by have := List.sizeOf_lt_of_mem hx; omega)
+            trq_iff_per_aux hO n F x b (by have := List.sizeOf_lt_of_mem hx; omega)
               (perTy_rk_adt hT hf hF F hm).1) _ tx ty).2 h) (fun hs => ?_) rfl
         rw [perTy_adt_noEq hT hf] at hs; cases hs
     · rw [perT_fo_iff hf (fun _ h => by cases h)]
@@ -1151,7 +1414,7 @@ theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
         fun κ h e he => h e (List.mem_filter.1 he).1
       rw [perT_map hf]
       have ih : ∀ x y, sizeOf x < n → TcvB O P V x y → (TRp S V x y ↔ PerT S V x y) :=
-        fun x y h => trq_iff_per_aux n V x y h hV.2.1
+        fun x y h => trq_iff_per_aux hO n V x y h hV.2.1
       have sz : ∀ {k t : Ty} {xs : List MapEntry} {d : Value}, sizeOf (Value.MapV k t xs d) < n + 1 →
           (∀ e ∈ xs, sizeOf (entryVal e) < n) ∧ sizeOf d < n := by
         intro k t xs d h
@@ -1184,12 +1447,37 @@ theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
         exact .mapS hK (fun κ => (trc_relC hK ih (szc κ hs) hsd (vc κ vx) (vc κ vy) ⟨tda, tdb⟩).2 (hc κ)) ((ih _ _ hsd ⟨tda, tdb⟩).2 hd) hok
     · rw [perT_fo_iff hf (fun _ h => by cases h)]
       exact ⟨fun t => ⟨hC, tr_fo t hf⟩, fun t => .perm hf (tcv_valTy hC.1) (tcv_valTy hC.2) t.2⟩
+  | n + 1, .SetType T, a, b, hn, hT, hC => by
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+    · have hE := (perTy_rk_set hT hf).1
+      obtain ⟨ta, as, rfl, tx, oka⟩ := tcv_set hC.1
+      obtain ⟨tb, bs, rfl, ty, okb⟩ := tcv_set hC.2
+      rw [perT_set hf]
+      simp only [Value.SetV.sizeOf_spec] at hn
+      have ih : ∀ x ∈ as, ∀ y ∈ bs, (TRp S T x y ↔ PerT S T x y) := fun x hx y hy =>
+        trq_iff_per_aux hO n T x y (by have := List.sizeOf_lt_of_mem hx; omega) hE ⟨tx x hx, ty y hy⟩
+      constructor
+      · intro h
+        obtain ⟨_, _, _, _, e1, e2, hr, -⟩ := tr_setRel h
+        cases e1; cases e2
+        have key : ∀ x ∈ as, ∀ y ∈ bs, ERel (· = O) P (some (perLeaf S)) T x y → PerT S T x y :=
+          fun x hx y hy h => h.2.2.elim (ih x hx y hy).1 (perT_of_ce hO hE ⟨tx x hx, ty y hy⟩)
+        exact ⟨hC, hE, _, _, _, _, rfl, rfl,
+          fun x hx => let ⟨y, hy, h⟩ := hr.1 x hx; ⟨y, hy, key x hx y hy h⟩,
+          fun y hy => let ⟨x, hx, h⟩ := hr.2 y hy; ⟨x, hx, key x hx y hy h⟩⟩
+      · rintro ⟨-, -, _, _, _, _, e1, e2, hr⟩
+        cases e1; cases e2
+        exact setRel_tr (cmpTy_of_perTy hE)
+          ⟨fun x hx => let ⟨y, hy, h⟩ := hr.1 x hx; ⟨y, hy, erel_of_tr ((ih x hx y hy).2 h)⟩,
+            fun y hy => let ⟨x, hx, h⟩ := hr.2 y hy; ⟨x, hx, erel_of_tr ((ih x hx y hy).2 h)⟩⟩ ⟨oka, okb⟩
+    · rw [perT_fo_iff hf (fun _ h => by cases h)]
+      exact ⟨fun t => ⟨hC, tr_fo t hf⟩, fun t => .perm hf (tcv_valTy hC.1) (tcv_valTy hC.2) t.2⟩
   | n + 1, .IntegerType, _, _, _, h, hC | n + 1, .BooleanType, _, _, _, h, hC
   | n + 1, .UnitType, _, _, _, h, hC | n + 1, .CharType, _, _, _, h, hC
   | n + 1, .RealType, _, _, _, h, hC | n + 1, .StringType, _, _, _, h, hC
   | n + 1, .BVType _ _, _, _, _, h, hC | n + 1, .FPType _ _, _, _, _, h, hC
   | n + 1, .RoundingModeType, _, _, _, h, hC | n + 1, .TypeParameter _, _, _, _, h, hC
-  | n + 1, .SetType _, _, _, _, h, hC | n + 1, .BagType _, _, _, _, h, hC
+  | n + 1, .BagType _, _, _, _, h, hC
   | n + 1, .PropType, _, _, _, h, hC
   | n + 1, .PiType _ _, _, _, _, h, hC | n + 1, .SigmaType _ _, _, _, _, h, hC
   | n + 1, .RefinementType _ _ _, _, _, _, h, hC => by
@@ -1198,20 +1486,99 @@ theorem trq_iff_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
     exact ⟨fun t => ⟨hC, tr_fo t h⟩, fun t => .perm h (tcv_valTy hC.1) (tcv_valTy hC.2) t.2⟩
 
 /-- At the types of `perTy`, the typed relation of admitted values is `PerT`. -/
-theorem trq_iff_per (T : Ty) (hT : perTy P T = true) {a b : Value} (hC : TcvB O P T a b) :
+theorem trq_iff_per (hO : O.SoundRest) (T : Ty) (hT : perTy P T = true) {a b : Value} (hC : TcvB O P T a b) :
     TRp S T a b ↔ PerT S T a b :=
-  trq_iff_per_aux _ T a b (Nat.lt_succ_self _) hT hC
+  trq_iff_per_aux hO _ T a b (Nat.lt_succ_self _) hT hC
+
+theorem trlp_of_per_mem : ∀ {Ts : List Ty} {xs ys : List Value},
+    (∀ T, ∀ x ∈ xs, ∀ y, PerT S T x y → TRp S T x y) → PerL S Ts xs ys → TRLp S Ts xs ys
+  | [], [], [], _, _ => .nil
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h => by
+    simp [PerL] at h
+  | T :: Ts, x :: xs, y :: ys, ih, h => by
+    simp only [PerL] at h
+    exact .cons (ih T x (.head _) y h.1) (trlp_of_per_mem (fun T x hx => ih T x (.tail _ hx)) h.2)
+
+theorem trmp_of_relM {K V : Ty} : ∀ {xs ys : List MapEntry},
+    (∀ e ∈ xs, ∀ y, PerT S V (entryVal e) y → TRp S V (entryVal e) y) →
+      RelM P (PerT S) K V xs ys → TRMq (· = O) P (some (perLeaf S)) K V xs ys
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h | .MapEntry _ _ :: _, [], _, h => h.elim
+  | .MapEntry _ _ :: _, .MapEntry _ _ :: _, ih, ⟨h1, h2, h3⟩ =>
+    .cons (.perm h1.1 h1.2.1 h1.2.2.1 h1.2.2.2) (ih _ (.head _) _ h2)
+      (trmp_of_relM (fun e he => ih e (.tail _ he)) h3)
+
+theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → PerT S T a b → TRp S T a b
+  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, T, a, b, hn, h => by
+    have hT := h.1
+    have hC := perT_tcvB h
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) T
+    swap
+    · by_cases ht : ∃ Ts, T = .TupleType Ts
+      · obtain ⟨Ts, rfl⟩ := ht
+        obtain ⟨xs, ys, rfl, rfl, r⟩ := perT_tuple.1 h
+        simp only [Value.TupleV.sizeOf_spec] at hn
+        exact .tuple (trlp_of_per_mem (fun T x hx y => trp_of_per_aux n T x y
+          (by have := List.sizeOf_lt_of_mem hx; omega)) r)
+      · have h := (perT_fo_iff hf (fun Ts e => ht ⟨Ts, e⟩)).1 h
+        exact .perm hf (tcv_valTy h.1.1) (tcv_valTy h.1.2) h.2
+    cases T
+    case FunctionType Ts U =>
+      have h' := perT_fn h
+      exact .sem (hs := id) ⟨hT, h⟩ (tcv_closure (S.tcv h'.1)) (tcv_closure (S.tcv h'.2.1))
+    case TupleType Ts =>
+      obtain ⟨xs, ys, rfl, rfl, r⟩ := perT_tuple.1 h
+      simp only [Value.TupleV.sizeOf_spec] at hn
+      exact .tuple (trlp_of_per_mem (fun T x hx y => trp_of_per_aux n T x y
+        (by have := List.sizeOf_lt_of_mem hx; omega)) r)
+    case ADTType s tps =>
+      obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, h⟩ := (perT_adt hf).1 h
+      simp only [Value.ADTV.sizeOf_spec] at hn
+      refine .adt hF (trlp_of_per_mem (fun T x hx y => trp_of_per_aux n T x y
+        (by have := List.sizeOf_lt_of_mem hx; omega)) h) (fun hs => ?_) rfl
+      rw [perTy_adt_noEq hT hf] at hs; cases hs
+    case MapType K V =>
+      obtain ⟨-, -, hK, k, t, xs, d, k', t', ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
+      simp only [Value.MapV.sizeOf_spec] at hn
+      have hx : ∀ e ∈ xs, ∀ y, PerT S V (entryVal e) y → TRp S V (entryVal e) y :=
+        fun ⟨k, v⟩ he y => trp_of_per_aux n V v y (by
+          have := List.sizeOf_lt_of_mem he
+          simp only [MapEntry.MapEntry.sizeOf_spec] at this
+          omega)
+      have hdd := fun y => trp_of_per_aux n V d y (by omega)
+      refine .mapS hK (fun κ => ?_) (hdd _ hd) hok
+      have hx : ∀ e ∈ clsE κ xs, ∀ y, PerT S V (entryVal e) y → TRp S V (entryVal e) y :=
+        fun e he => hx e (List.mem_filter.1 he).1
+      rcases hc κ with h | ⟨hV, k, v, h1, h2, hk, h⟩ | ⟨hV, k, v, h1, h2, hk, h⟩
+      · exact .same (trmp_of_relM hx h)
+      · rw [h1] at hx ⊢; rw [h2]
+        exact .left hV hk (hx _ (.head _) _ h)
+      · rw [h1, h2]
+        exact .right hV hk (hdd _ h)
+    case SetType T =>
+      obtain ⟨-, hE, t, xs, t', ys, rfl, rfl, r⟩ := (perT_set hf).1 h
+      obtain ⟨_, _, e1, -, ok1⟩ := tcv_set hC.1
+      obtain ⟨_, _, e2, -, ok2⟩ := tcv_set hC.2
+      cases e1; cases e2
+      simp only [Value.SetV.sizeOf_spec] at hn
+      have ih : ∀ x ∈ xs, ∀ y, PerT S T x y → TRp S T x y := fun x hx y =>
+        trp_of_per_aux n T x y (by have := List.sizeOf_lt_of_mem hx; omega)
+      exact setRel_tr (cmpTy_of_perTy hE)
+        ⟨fun x hx => let ⟨y, hy, h⟩ := r.1 x hx; ⟨y, hy, erel_of_tr (ih x hx y h)⟩,
+          fun y hy => let ⟨x, hx, h⟩ := r.2 y hy; ⟨x, hx, erel_of_tr (ih x hx y h)⟩⟩ ⟨ok1, ok2⟩
+    all_goals simp only [perTy, hf, Bool.false_eq_true] at hT
 
 /-- Values that `PerT` relates are related by the typed relation. -/
 theorem trp_of_per {T : Ty} {a b : Value} (h : PerT S T a b) : TRp S T a b :=
-  (trq_iff_per T h.1 (perT_tcvB h)).2 h
+  trp_of_per_aux _ T a b (Nat.lt_succ_self _) h
 
-theorem trlq_iff_per {Ts : List Ty} (hT : perTys P Ts = true) {xs ys : List Value} (hx : TCVL O P Ts xs)
+theorem trlq_iff_per (hO : O.SoundRest) {Ts : List Ty} (hT : perTys P Ts = true) {xs ys : List Value} (hx : TCVL O P Ts xs)
     (hy : TCVL O P Ts ys) : TRLp S Ts xs ys ↔ PerL S Ts xs ys :=
-  trlp_iff_of (fun T hm _ _ _ h => trq_iff_per T (perTys_iff.1 hT T hm) h) ys hx hy
+  trlp_iff_of (fun T hm _ _ _ h => trq_iff_per hO T (perTys_iff.1 hT T hm) h) ys hx hy
 
 theorem trlp_of_per {Ts : List Ty} {xs ys : List Value} (h : PerL S Ts xs ys) : TRLp S Ts xs ys :=
-  (trlq_iff_per (perL_perTys h) (perL_tcvl h) (perL_tcvl_right h)).2 h
+  trlp_of_per_mem (fun _ _ _ _ => trp_of_per) h
 
 theorem mem2_symm {as bs xs ys : List Value} (h : Mem2 as bs xs ys) : Mem2 bs as ys xs := by
   have sw : ∀ {as bs : List Value} {x y : Value}, (x, y) ∈ as.zip bs → (y, x) ∈ bs.zip as := by
@@ -1466,7 +1833,7 @@ theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P)
     have hs : apply O P true (max (N + 1) 1) (.ClosureV ps b (.Env tys vs2)) ys = .Ok r' := by
       rw [apply, dite_eq_right (by omega), hbs']
       exact hN _ (by omega)
-    exact ⟨_, r', hs, (trq_iff_per _ hU'
+    exact ⟨_, r', hs, (trq_iff_per hO _ hU'
       ⟨tr, tcva_apply (fun _ => tcva_eval_at hO hM _) a2 hy hs⟩).1 hrr⟩
   · cases hr
   · cases hr
@@ -1476,7 +1843,7 @@ variable (hO : O.SoundRest) (hM : CallMono O P) (hA : ApplyMono O P)
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
   {Q : Nat → List (Id × Ty) → Parts} (hQ : Levels S GT Q)
 
-include hA in
+include hO hA in
 /-- Applications keep the relation. -/
 theorem per_app {n : Int} {Ts : List Ty} {U : Ty} {f g : Value} {xs ys : List Value}
     (hf : TRp S (.FunctionType Ts U) f g) (hx : TRLp S Ts xs ys) (tx : TCVL O P Ts xs)
@@ -1492,7 +1859,7 @@ theorem per_app {n : Int} {Ts : List Ty} {U : Ty} {f g : Value} {xs ys : List Va
     obtain ⟨hT, h⟩ := h
     simp only [perTy, Bool.and_eq_true] at hT
     have h := perT_fn h
-    obtain ⟨m, s, hs, hrs⟩ := (h.2.2 xs ys ((trlq_iff_per hT.1 tx ty).1 hx)).2.1 n r hr
+    obtain ⟨m, s, hs, hrs⟩ := (h.2.2 xs ys ((trlq_iff_per hO hT.1 tx ty).1 hx)).2.1 n r hr
     exact ⟨m, s, trp_of_per hrs, fun m' hm => hA m m' hm _ _ _ hs⟩
 
 variable [KeepsAdmitted O P]
@@ -1537,7 +1904,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
     exact tr_step_s (Q := (Q k σ).and (leafParts (some (perLeaf S)) GT σ rt))
       (I := fun tys' Γ' ws1 ws2 => rt.tys = tys' ∧ Rooted rt.ctx rt.vs1 Γ' ws1 ∧ Rooted rt.ctx rt.vs2 Γ' ws2)
       hO hM
-      { app := fun hf hx tx ty => per_app hA hf hx (perLeaf_asksL.1 tx) (perLeaf_asksL.1 ty)
+      { app := fun hf hx tx ty => per_app hO hA hf hx (perLeaf_asksL.1 tx) (perLeaf_asksL.1 ty)
         call := fun hg hf tps0 tenv _ _ hxy hx hy hag' hs => tr_call_body hGT tps0 tenv
           (fun hn q hm he h2 _ _ _ _ _ _ hl _ _ hok hE hag hB hG =>
             ih hn _ _ _ _ _ _ _ hok hE ⟨perLeaf_env.1 hG.1, perLeaf_env.1 hG.2⟩
