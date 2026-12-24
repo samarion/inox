@@ -1,0 +1,6 @@
+(set-option :assume-checked true)
+(declare-const x Int)(declare-const c (Bag Int))
+(declare-const S (Array Int (-> (Bag Int) Int)))
+(assert (and (= x (bag.multiplicity 1 c)) (< (@ (select S 1) c) (@ (select S 1) c))))
+(check-sat)
+(get-proof)

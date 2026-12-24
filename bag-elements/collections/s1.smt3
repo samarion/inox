@@ -1,0 +1,6 @@
+(set-option :assume-checked true)
+(declare-const x Int)(declare-const c (Bag Int))
+(declare-const S (Set (-> (Bag Int) Int)))(declare-const F (-> (Bag Int) Int))
+(assert (and (= x (bag.multiplicity 1 c)) (member F S) (not (member F S))))
+(check-sat)
+(get-proof)

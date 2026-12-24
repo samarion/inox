@@ -1,0 +1,6 @@
+(set-option :assume-checked true)
+(declare-const x Int)(declare-const c (Bag Int))
+(declare-const S (Bag (-> Int Int)))(declare-const F (-> Int Int))
+(assert (and (= x (bag.multiplicity 1 c)) (< (bag.multiplicity F S) 0)))
+(check-sat)
+(get-proof)
