@@ -60,7 +60,8 @@ bags of refined elements, or of elements that `ow` doesn't take, the trees give 
 multiplicity, also in the results of functions. -/
 inductive Tidy (O : Oracle) (P : Program) (N : Names) (ow : Ty → Bool) : Ty → Value → Prop
   | free {T : Ty} {v : Value} (h : tidyFree ow T = true) : Tidy O P N ow T v
-  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) : Tidy O P N ow (.BagType A) (.ADTV N.wrap tps [t])
+  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) (hk : ∀ k ∈ Inox.Bags.tkeys N t, Tidy O P N ow A k) :
+      Tidy O P N ow (.BagType A) (.ADTV N.wrap tps [t])
   | refine {x : Id} {t : Ty} {p : Expr} {v : Value} (h : Tidy O P N ow t v) :
       Tidy O P N ow (.RefinementType x t p) v
   | fn {ts : List Ty} {u : Ty} {f : Value}

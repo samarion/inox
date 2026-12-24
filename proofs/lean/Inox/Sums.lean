@@ -60,7 +60,8 @@ theorem keptAt_of_dropsAt {N : Names} {S : Sig} {ts : List Ty} {A : Ty}
 positions that `Tidy` looks at, give each of their keys a positive multiplicity. -/
 inductive Sums (O : Oracle) (P : Program) (N : Names) : Ty → Value → Prop
   | free {T : Ty} {v : Value} (h : bagFree T = true) : Sums O P N T v
-  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) : Sums O P N (.BagType A) (.ADTV N.wrap tps [t])
+  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) (hk : ∀ k ∈ tkeys N t, Sums O P N A k) :
+      Sums O P N (.BagType A) (.ADTV N.wrap tps [t])
   | fn {ts : List Ty} {u : Ty} {f : Value}
       (h : ∀ qa, O.ConsistentC qa → ∀ vs n r, apply_with O qa P true n f vs = .Ok r → Sums O P N u r) :
       Sums O P N (.FunctionType ts u) f
@@ -223,10 +224,12 @@ theorem tidy_of_core {v : Value} {t : Ty}
 theorem Sums.tidy {t : Ty} {v : Value} (h : Sums O P N t v) : ∀ T, erase T = t → Tidy O P N ow T v := by
   induction h with
   | free hf => exact fun T e => .free (tidyFree_of_bagFree T (e ▸ hf))
-  | @bag A tps t hs =>
+  | @bag A tps t hs _ ih =>
     refine tidy_of_core fun T e hn => ?_
     cases T with
-    | BagType _ => exact .bag hs
+    | BagType A' =>
+      simp only [erase, Ty.BagType.injEq] at e
+      exact .bag hs fun k hk => ih k hk A' e
     | RefinementType x u p => exact absurd rfl (hn x u p)
     | _ => simp [erase] at e
   | @fn ts u f _ ih =>
@@ -271,7 +274,7 @@ theorem Sums.tidy {t : Ty} {v : Value} (h : Sums O P N t v) : ∀ T, erase T = t
 theorem _root_.Inox.Encoded.Tidy.erase {T : Ty} {v : Value} (h : Tidy O P N ow T v) : Tidy O P N ow (erase T) v := by
   induction h with
   | free h => exact .free (tidyFree_erase _ h)
-  | bag h => exact .bag h
+  | bag h _ ih => exact .bag h ih
   | refine _ ih => simpa only [Inox.Semantics.erase] using ih
   | fn _ ih => exact .fn ih
   | pi _ ih => exact .fn ih
