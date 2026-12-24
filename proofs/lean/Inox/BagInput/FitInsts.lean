@@ -239,10 +239,13 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     have hat : argTysAt C g ((tps.map (bagOf C)).map (elemsAt C)) = true := by
       unfold argTysAt
       rw [hm', ← hkey]
-      simp only [Bool.or_eq_true, List.all_eq_true]
-      refine .inr fun t ht => ?_
-      obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht
-      exact paramTyOk_erase _ (paramTysOk_mem (paramTysOk_declared har itps hdecl) v hv)
+      simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true]
+      refine ⟨.inr fun t ht => ?_, .inr fun t ht => ?_⟩
+      · obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht
+        exact paramTyOk_erase _ (paramTysOk_mem (paramTysOk_declared har itps hdecl) v hv)
+      · obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht
+        exact keyOkC_of (paramKind_bags hel)
+          (keyOkK_erase (keyOk_declared har v (declared_types_mem _ hdecl v hv)))
     refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel hel', sigOf_total_gen_of hP hpf hpo hlis hoa (hu _) hq hat htot⟩
     rw [sigOf_funs_gen_of hP hpf hpo hlis hoa (hu _) hq hat (fun h => hpas h.1), ← h1 _ hm', ← h2 _ hm']
   · -- a function of `polyPassed`, at any type arguments
@@ -279,10 +282,13 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     have hat : argTysAt C g (((erase_all tps).map (passOf C)).map (elemsAt C)) = true := by
       unfold argTysAt
       rw [hm', ← hkey]
-      simp only [Bool.or_eq_true, List.all_eq_true]
-      refine .inr fun t ht => ?_
-      obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht
-      exact paramTyOk_erase _ (paramTysOk_mem (paramTysOk_declared har itps hdecl) v hv)
+      simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true]
+      refine ⟨.inr fun t ht => ?_, .inr fun t ht => ?_⟩
+      · obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht
+        exact paramTyOk_erase _ (paramTysOk_mem (paramTysOk_declared har itps hdecl) v hv)
+      · obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht
+        exact keyOkC_of (paramKind_bags hel)
+          (keyOkK_erase (keyOk_declared har v (declared_types_mem _ hdecl v hv)))
     refine ⟨(erase_all tps).map (passOf C), ?_, elemTys_passOf hel hfit hnb,
       sigOf_total_gen_of hP hpf hpo hlis hoa (hu _) hq hat htot⟩
     have hnb : ¬ (polyPassed C g = true ∧ ∀ i ∈ (erase_all tps).map (passOf C), C.sig.sig.foElem i = true) := by

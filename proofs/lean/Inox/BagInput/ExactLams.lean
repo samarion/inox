@@ -77,7 +77,7 @@ theorem elemsBack_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
   simp only [pairElem, hq, Bool.not_true, Bool.false_or, Bool.or_eq_true] at he
   rcases he with he | he
   · exact ownedBack_of_checkedAt hbl hfx hB.toBaseCore he gt v v' hr hv'
-  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl hF hB.toBaseCore
+  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl (sigOfCheck_keysCov hc) hF hB.toBaseCore
   refine elems_pairBack hB (sigOk_sound hok.1) (Coverage.funs_parts hok hF).2.2 hW
     (fun i h => ownedBack_of_checkedAt hbl hfx hB.toBaseCore h) (pairSorts_of hbl n)
     (fun s args k hs => (hI s args k (keepAll_sub _ hs)).back) (fun s args _ tps _ hl => (hR s args tps hl).back)
@@ -458,7 +458,8 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     fun hc => (argFnTyCheck_sound ownd both hc).imp (·.move (sigOf_extends hfa)) id
   have hE : (fun _ => veq O R0.program : Nat → Value → Value → Bool) =
       fun _ => veq (varOracle O C R0 Re Ls) R0.program := by rw [hveq]
-  refine encOracle_admitsLams hO hTW hR hne hGi hGe hS hcl hB.erased (fun _ _ _ => Iff.rfl) (fun ts u ks k hm => ?_) hcov0
+  refine encOracle_admitsLams hO hTW hR hne hGi hGe hS hcl hB.erased
+    (fun O' hO' => KeysK.at keysK_sigOf hO' C.names (elemsAt C)) (fun ts u ks k hm => ?_) hcov0
     (fun T k hbT he v' hv => ?_) hin (fun ts u ks k hm f f' hr hadf h1 h2 cg => ?_)
     (fun t v => hTWF Re.program t v) hfr
   · have := hG _ hm
