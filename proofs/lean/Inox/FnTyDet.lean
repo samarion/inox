@@ -586,7 +586,7 @@ theorem elems_same {κ : Nat → Kind}
     | zero => exact fun _ _ _ _ _ ⟨_, h⟩ => h.elim
     | succ n ih =>
       intro i hi a b ha hb d hd
-      exact fo_same_size hB.sound (key n) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
+      exact fo_same_size hB.sound (key n) (.ofNone hB.noEqs) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
         (by omega) (by omega) ha hb d hd
   intro i hi a b ⟨a', n, ha⟩ ⟨b', m, hb⟩ d hd
   obtain ⟨h1, h2⟩ := same n m i a b ⟨_, ha⟩ ⟨_, hb⟩

@@ -780,7 +780,7 @@ theorem entries_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]; exact Back.stuck
     simp only [e1, e2]
     have a : Inox.SetOps.Agree _ (map_put O P fuel acc' x' y') (map_put O Ps fuel acc x y) :=
-      Inox.SetOps.map_put_agree (rel_value_eq_agree hB.eqs)
+      Inox.SetOps.map_put_agree (rel_value_eq_agree hB.eqs hB.noEqs)
       (R' := fun v' v => Rel O P N R E T0 S kv v v') hRk hRv h
     cases e : map_put O P fuel acc' x' y' with
     | Ok z' =>
@@ -1551,7 +1551,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [e1, e2] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [(rel_value_eq_agree hB.eqs) _ _ _ _ hRa hRb (by rw [heq]; simp), heq]
+    · next heq => rw [(rel_value_eq_agree hB.eqs hB.noEqs) _ _ _ _ hRa hRb (by rw [heq]; simp), heq]
     · cases hv'
   | setAdd hn ha he iha ihe =>
     intro hcl
@@ -1575,7 +1575,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.insert_back hB.sound (rel_value_eq_agree hB.eqs) (rel_closure_back hB _) hRe hxs.symm heq]
+    · next heq => rw [Inox.SetOps.insert_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) (rel_closure_back hB _) hRe hxs.symm heq]
     · cases hv'
   | member hn he ha ihe iha =>
     intro hcl
@@ -1599,7 +1599,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.contains_back hB.sound (rel_value_eq_agree hB.eqs) hRe hxs.symm (by rw [heq]; simp), heq]
+    · next heq => rw [Inox.SetOps.contains_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) hRe hxs.symm (by rw [heq]; simp), heq]
     · cases hv'
   | subset hn ha hb iha ihb =>
     intro hcl
@@ -1624,7 +1624,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.subset_back hB.sound (rel_value_eq_agree hB.eqs) hys.symm hxs.symm (by rw [heq]; simp), heq]
+    · next heq => rw [Inox.SetOps.subset_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) hys.symm hxs.symm (by rw [heq]; simp), heq]
     · cases hv'
   | setUnion hn ha hb iha ihb =>
     intro hcl
@@ -1649,7 +1649,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.insert_all_back hB.sound (rel_value_eq_agree hB.eqs) (rel_closure_back hB _) hys.symm hxs.symm heq]
+    · next heq => rw [Inox.SetOps.insert_all_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) (rel_closure_back hB _) hys.symm hxs.symm heq]
     · cases hv'
   | setInter hn ha hb iha ihb =>
     intro hcl
@@ -1674,7 +1674,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.filter_back hB.sound (rel_value_eq_agree hB.eqs) hys.symm true hxs.symm heq]
+    · next heq => rw [Inox.SetOps.filter_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) hys.symm true hxs.symm heq]
     · cases hv'
   | setDiff hn ha hb iha ihb =>
     intro hcl
@@ -1699,7 +1699,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.filter_back hB.sound (rel_value_eq_agree hB.eqs) hys.symm false hxs.symm heq]
+    · next heq => rw [Inox.SetOps.filter_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) hys.symm false hxs.symm heq]
     · cases hv'
   | @setLit cl Γ u k es es' t hn ht ha iha =>
     intro hcl
@@ -1715,7 +1715,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [e1, e2] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.insert_all_back hB.sound (rel_value_eq_agree hB.eqs) (rel_closure_back hB _) (rel_rep hR).symm .nil heq]
+    · next heq => rw [Inox.SetOps.insert_all_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) (rel_closure_back hB _) (rel_rep hR).symm .nil heq]
     · cases hv'
   | mapEmpty hkt hvt hd ihd =>
     intro hcl
@@ -1750,7 +1750,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [e1, e2] at hv' ⊢
     obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hxs, hd, _, _⟩ := rel_map_inv hRm
     simp only [] at hv' ⊢
-    exact Inox.SetOps.map_get_back hB.sound (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 S _ v v') hRk hd
+    exact Inox.SetOps.map_get_back hB.sound (rel_value_eq_agree hB.eqs hB.noEqs) (R' := fun v' v => Rel O P N R E T0 S _ v v') hRk hd
       (hxs.symm.imp fun _ _ h => h.symm) hv'
   | mapUpdated hn hm hk hw ihm ihk ihw =>
     intro hcl
@@ -1780,7 +1780,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.map_put_back (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 S _ v v') hRk hRw
+    · next heq => rw [Inox.SetOps.map_put_back (rel_value_eq_agree hB.eqs hB.noEqs) (R' := fun v' v => Rel O P N R E T0 S _ v v') hRk hRw
       (hxs.symm.imp fun _ _ h => h.symm) heq]
     · cases hv'
   | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd ihks ihvs ihd =>
@@ -2097,7 +2097,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
       dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems] at hv'
     simp only [set_elems]
-    have he := rel_value_eq_agree (T0 := T0) (fuel := fuel - 1 - 1) (k := kk) hB.eqs
+    have he := rel_value_eq_agree (T0 := T0) (fuel := fuel - 1 - 1) (k := kk) hB.eqs hB.noEqs
     have aw := Inox.SetOps.map_without_agree hB.sound he
       (R' := fun v' v => Rel O P N R E T0 S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
     cases hw' : map_without O P (fuel - 1 - 1) ys' ks' with
@@ -2159,7 +2159,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ := rel_map_inv hRb
     simp only [e1, e2] at hv' ⊢
     simp only [set_elems] at hv' ⊢
-    have he := rel_value_eq_agree (T0 := T0) (fuel := fuel) (k := kk) hB.eqs
+    have he := rel_value_eq_agree (T0 := T0) (fuel := fuel) (k := kk) hB.eqs hB.noEqs
     have aw := Inox.SetOps.map_without_agree hB.sound he
       (R' := fun v' v => Rel O P N R E T0 S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
     cases hw' : map_without O P fuel ys' ks' with
