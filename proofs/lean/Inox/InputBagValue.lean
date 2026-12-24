@@ -437,4 +437,96 @@ theorem unions_value (hO : O.Sound) (hE : KeyEq O P K E) (T : Ty)
 
 end Eval
 
+/-! ## What the unions read back as
+
+Where the reader reads the print of unions of the steps as the bag of their pairs, the read-back
+form of the unions (`readBack`) is that bag, of the read-back forms of the keys and the values
+(`readBack_chain`): each step reads back as a union or a conditional that adds the read-back pair
+(`chainStep_readBack`), and the bag of the pairs is found in what it reads back as (`rbPairs`). -/
+
+section ReadBack
+variable (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx)
+
+theorem readBack_single (k v : Expr) :
+    readBack N c (.FiniteBag [.ExprPair k v] (bagElemTy c)) =
+      .FiniteBag [.ExprPair (readBack N c k) (readBack N c v)] (bagElemTy c) := by
+  simp only [readBack, readBackPairs]
+
+theorem readBack_mkIte (i a b : Expr) :
+    readBack N c (Inox.Input.mkIte i a b) = flatBag N (Inox.Input.mkIte i a b)
+      (Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b)) := by
+  have h1 : ∀ e, (e = .IfExpr i a b ∨ e = .PropIf i a b) → readBack N c e =
+      flatBag N e (Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b)) := by
+    rintro e (rfl | rfl) <;> rfl
+  apply h1
+  unfold Inox.Input.mkIte
+  split
+  · exact Or.inr rfl
+  · exact Or.inl rfl
+
+/-- A step of the unions reads back as a union or a conditional whose bag of pairs is that of the
+bag that it adds to, with the read-back pair of the step. -/
+theorem chainStep_readBack {bag k v : Expr} {cs : List Expr} {T : Ty} {qs : List ExprPair}
+    (h : rbPairs (readBack N c bag) = some (T, qs)) :
+    ∃ r, readBack N c (chainStep (readOps c) bag k v cs) =
+        flatBag N (chainStep (readOps c) bag k v cs) r ∧
+      rbPairs r = some (T, qs ++ [.ExprPair (readBack N c k) (readBack N c v)]) := by
+  have hadd : readBack N c (.BagUnion bag (.FiniteBag [.ExprPair k v] (bagElemTy c))) =
+      flatBag N (.BagUnion bag (.FiniteBag [.ExprPair k v] (bagElemTy c)))
+        (.BagUnion (readBack N c bag)
+          (.FiniteBag [.ExprPair (readBack N c k) (readBack N c v)] (bagElemTy c))) := by
+    show flatBag _ _ (.BagUnion _ _) = _
+    rw [readBack_single]
+  have hr : rbPairs (.BagUnion (readBack N c bag)
+      (.FiniteBag [.ExprPair (readBack N c k) (readBack N c v)] (bagElemTy c))) =
+      some (T, qs ++ [.ExprPair (readBack N c k) (readBack N c v)]) := by
+    simp [rbPairs, h]
+  have hla := lastPair_flatBag (N := N)
+    (e := .BagUnion bag (.FiniteBag [.ExprPair k v] (bagElemTy c))) hr rfl
+  rw [← hadd] at hla
+  unfold chainStep
+  split
+  · exact ⟨_, hadd, hr⟩
+  · exact ⟨_, readBack_mkIte N c _ _ _, by rw [rbPairs_mkIte]; simp [h, readOps, hla]⟩
+  · exact ⟨_, readBack_mkIte N c _ _ _, by rw [rbPairs_mkIte]; simp [h, readOps, hla]⟩
+
+theorem chainFrom_append {α : Type} (o : UnionOps α) : ∀ (bag : α) (xs ys : List (List α × α × α)),
+    chainFrom o bag (xs ++ ys) = chainFrom o (chainFrom o bag xs) ys
+  | _, [], _ => rfl
+  | _, (_, _, _) :: xs, ys => chainFrom_append o _ xs ys
+
+/-- The pair of a step, read back. -/
+def rbPair (s : List Expr × Expr × Expr) : ExprPair :=
+  .ExprPair (readBack N c s.2.1) (readBack N c s.2.2)
+
+theorem rbPairs_chain : ∀ (steps : List (List Expr × Expr × Expr)) (bag : Expr) (T : Ty)
+    (qs : List ExprPair), rbPairs (readBack N c bag) = some (T, qs) →
+    rbPairs (readBack N c (chainFrom (readOps c) bag steps)) =
+      some (T, qs ++ steps.map (rbPair N c))
+  | [], _, _, _, h => by simpa [chainFrom] using h
+  | (cs, k, v) :: steps, bag, T, qs, h => by
+    obtain ⟨r, hr, hp⟩ := chainStep_readBack N c (k := k) (v := v) (cs := cs) h
+    have := rbPairs_chain steps _ T _ (by rw [hr]; exact rbPairs_flatBag hp)
+    simpa [chainFrom, rbPair] using this
+
+/-- **The unions read back as the bag of their pairs**, where the reader reads their print as the
+bag (`bagChain`). -/
+theorem readBack_chain {T : Ty} {steps : List (List Expr × Expr × Expr)} {s : Logos.Sexp}
+    {x : Logos.Sexp × List (Logos.Sexp × Logos.Sexp)}
+    (hp : printExpr N (chainFrom (readOps c) (.FiniteBag [] T) steps) = some s)
+    (hch : Inox.Input.bagChain s = some x) :
+    readBack N c (chainFrom (readOps c) (.FiniteBag [] T) steps) =
+      .FiniteBag (steps.map (rbPair N c)) T := by
+  have h0 : rbPairs (readBack N c (.FiniteBag [] T)) = some (T, []) := rfl
+  rcases List.eq_nil_or_concat steps with rfl | ⟨init, ⟨cs, k, v⟩, rfl⟩
+  · rfl
+  · rw [List.concat_eq_append, chainFrom_append] at hp ⊢
+    obtain ⟨r, hr, hpr⟩ := chainStep_readBack N c (k := k) (v := v) (cs := cs)
+      (rbPairs_chain N c init _ T [] h0)
+    simp only [chainFrom] at hp ⊢
+    rw [hr, flatBag_some hp hch hpr]
+    simp [rbPair]
+
+end ReadBack
+
 end Inox.InputBagValue
