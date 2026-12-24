@@ -39,7 +39,7 @@ def bodyCalls (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) (U : List 
   let args := smtArgs c
   let ps := b.zs ++ s.params
   let us := its.map Prod.snd ++ args
-  if (readHyps D b.reads args its).all (heldBy U) && paramsB (ptys D ps) us then
+  if (readHyps D S s.params b.reads args its).all (heldBy U) && paramsB (ptys D ps) us then
     let w := substSmt (bindParams (ptys D ps) us)
     let t := tr D S ps b.body
     (appTerms (w t)).filter (reachesW w [] · true t)
@@ -99,7 +99,7 @@ theorem bodyCalls_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigO
   · cases ht
   next hchk =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hchk
-  obtain ⟨N, bs, m, w, k, hT, hwN, hcN, hvN, hE, hev, hk, -⟩ := built_run hS hs hsh hb hty hw hC hc hJ hits
+  obtain ⟨N, bs, m, w, k, hT, hwN, hcN, hvN, hE, hev, hk, -⟩ := built_run hO hP hS hs hsh hb hty hw hC hc hJ hits
     hchk.2 fun h hm => heldBy_true hU (hchk.1 h hm)
   obtain ⟨s2, hs2, us0, vs0, rfl, hus0, hvs0, hcall0⟩ :=
     called_of_reachesW hO hty hS hP (call_ty' hO hty hS hP m) hk _ w hE hev N hwN (hcN m) hvN M _ hw hT []
