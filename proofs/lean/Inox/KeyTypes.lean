@@ -123,6 +123,10 @@ theorem base_resolve {u : Ty} (hu : isBaseTy u u = true) :
 theorem keyTyOk_at {k : Kind} {t : Ty} (h : keyTyOk k t = true) :
     keyTyOk k (erase (O.resolve tys t)) = true := by
   unfold keyTyOk at h ⊢
+  simp only [Bool.and_eq_true] at h ⊢
+  refine ⟨h.1, ?_⟩
+  replace h := h.2
+  unfold keyTyIn at h ⊢
   split at h
   · rename_i u hu
     rw [erase_erase, base_resolve hO tys (isBaseTy_self hu) (isBaseTy_eq h)]
@@ -139,7 +143,7 @@ theorem keyTyOk_pure (κ : Kind) : ∀ {k : Ty}, FlatTy k → flatKey k = true �
     keyTyOk (pureKind κ k) (erase k) = true
   | _, .int, _ | _, .bool, _ => rfl
   | _, .prim h, hk => by
-    cases h <;> simp_all [flatKey, erase, pureKind, keyTyOk, keyTyOf, isBaseTy]
+    cases h <;> simp_all [flatKey, erase, pureKind, keyTyOk, keyTyIn, fixedKind, keyTyOf, isBaseTy]
   | _, .refine h, hk => by
     simp only [pureKind, erase]
     exact keyTyOk_pure κ h (by simpa only [flatKey, erase] using hk)
@@ -189,10 +193,14 @@ theorem keyTyOf_countless {k : Kind} {u : Ty} (hk : keyTyOf k = some u)
 /-- The key types of each kind that `keyTyOk` accepts are counted alike, and as infinite or as no
 fewer values than the kind has, pairwise not equal. -/
 theorem keyTyOk_maps (hO : O.Sound) (hS : KeysOk S) : KeyMaps O Ps P N R E T0 S := by
-  intro k t u ht hu
+  intro k _ t u ht hu
   replace ht := (hS _ _ _).1 ht
   replace hu := (hS _ _ _).1 hu
   unfold keyTyOk at ht hu
+  simp only [Bool.and_eq_true] at ht hu
+  replace ht := ht.2
+  replace hu := hu.2
+  unfold keyTyIn at ht hu
   cases hk : keyTyOf k with
   | none =>
     rw [hk] at ht hu

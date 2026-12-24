@@ -180,13 +180,23 @@ def keyInfTys : List Ty → Bool
   | t :: ts => keyInfTy t || keyInfTys ts
 end
 
-/-- The types of the keys of maps of the kind `k` that the checks accept: the type that the kind decides
-(`keyTyOf`), if it decides one, or else a type that every program counts as infinite (`keyInfTy`). The maps
-of each kind then compare with an equivalence (`keyTyOk_maps`, in `Inox.KeyTypes`). -/
-def keyTyOk (k : Kind) (t : Ty) : Bool :=
+/-- The kinds that substitutions of elements keep (`KSub.kind`), up to their elements: all but
+those of elements and of other type parameters. -/
+def fixedKind : Kind → Bool
+  | .elem _ | .other _ => false
+  | _ => true
+
+/-- The type that the kind `k` decides (`keyTyOf`), if it decides one, or else a type that every
+program counts as infinite (`keyInfTy`). -/
+def keyTyIn (k : Kind) (t : Ty) : Bool :=
   match keyTyOf k with
   | some u => isBaseTy u (erase t)
   | none => keyInfTy t
+
+/-- The types of the keys of maps of the kind `k` that the checks accept: those of `keyTyIn`, at the
+kinds that substitutions keep (`fixedKind`), so that substitutions keep them. The maps of each kind
+then compare with an equivalence (`keyTyOk_maps`, in `Inox.KeyTypes`). -/
+def keyTyOk (k : Kind) (t : Ty) : Bool := fixedKind k && keyTyIn k t
 
 /-- The signature of a program: the sort of each constructor with the names and the kinds of
 its fields, the kinds of the parameters and of the result of each function where its type parameters

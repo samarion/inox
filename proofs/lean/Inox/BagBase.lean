@@ -54,7 +54,8 @@ inductive ElemOf (S : Sig) (N : Names) (oks : Id → Bool) (F : Id → List Ty �
   | set {A : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ A k) (hk : Fo S k) :
       ElemOf S N oks F T0 κ (.SetType A) (.set k)
   | map {A B : Ty} {kk kv : Kind} (hA : ElemOf S N oks F T0 κ A kk) (hB : ElemOf S N oks F T0 κ B kv)
-      (hk : Fo S kk) : ElemOf S N oks F T0 κ (.MapType A B) (.map kk kv)
+      (hk : Fo S kk) (hkk : S.keyTy (fun i T => T = T0 i) kk A) :
+      ElemOf S N oks F T0 κ (.MapType A B) (.map kk kv)
   | tupleNil : ElemOf S N oks F T0 κ (.TupleType []) (.tuple [])
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (h : ElemOf S N oks F T0 κ t k)
       (hr : ElemOf S N oks F T0 κ (.TupleType ts) (.tuple ks)) :
@@ -336,7 +337,7 @@ theorem elemOf_plain {oks : Id → Bool} {pred : Id → List Ty → List Id → 
         (hF s args k h).2.1⟩
   | elem _ _ _ ih => exact ih
   | bag _ _ ih | set _ _ ih => simpa only [plainTy] using ih
-  | map _ _ _ ih1 ih2 => simp only [plainTy, ih1, ih2, Bool.and_self]
+  | map _ _ _ _ ih1 ih2 => simp only [plainTy, ih1, ih2, Bool.and_self]
   | tupleNil => simp only [plainTy, plainTys]
   | tupleCons _ _ ih ihr =>
     simp only [plainTy] at ihr
@@ -535,12 +536,12 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
     simp only [erase, Ty.SetType.injEq] at he
     simp only [noBag] at hn
     simpa only [encTy] using (set_below hB (ih he hn) hk (enc he hn)).mono (Nat.le_succ _)
-  | map _ _ hk ihk ihv =>
+  | map _ _ hk hkk ihk ihv =>
     intro he hn
     simp only [erase, Ty.MapType.injEq] at he
     simp only [noBag, Bool.and_eq_true] at hn
     simpa only [encTy] using (map_below hB (ihk he.1 hn.1) (ihv he.2 hn.2) hk (enc he.1 hn.1)
-      (enc he.2 hn.2)).mono (Nat.le_succ _)
+      (enc he.2 hn.2) (by rw [res, he.1]; exact hkk)).mono (Nat.le_succ _)
   | tupleNil =>
     intro _ _
     simpa only [encTy, encTys] using (nil_alike hO).below hO _

@@ -117,7 +117,7 @@ theorem ArgTy.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {t : Ty} {
 
 theorem ArgTyAt.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
     ArgTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te t k :=
-  fun O hO T0 he hE tys tys' hT => (h O hO T0 he (hX.tys T0 hE) tys tys' hT).move hX
+  fun O hO T0 he hE hK tys tys' hT => (h O hO T0 he (hX.tys T0 hE) hK tys tys' hT).move hX
 
 theorem ParamsOk.move (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {b : Bool} {Γ : Id → Option Kind}
     {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :
