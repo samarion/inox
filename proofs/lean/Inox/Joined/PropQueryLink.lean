@@ -124,6 +124,7 @@ def lemmaPairOk (K : PolLow QCtx) (Ps Pqs : List FunDef) (p : Id × Id × List L
       K.low 1001 (false, paramsCtx ps ps' p.2.2) false b q'
   | _, _ => false
 
+set_option linter.unusedTactic false in
 theorem lemmaPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id × List LK}
     (h : lemmaPairOk K Ps Pqs p = true) :
     ∃ tparams ps pts rt b ps' pts' rt' q',

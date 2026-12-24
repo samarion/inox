@@ -693,6 +693,7 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | data _ => cases vk_data.mp h
   | code _ => cases h
+  | truth => obtain ⟨⟨_, _, h⟩, -⟩ := h; cases h
   | int | prim | bool | bv _ _ | real | str => simp [VK, Inox.Encoded.IsPrim] at h
   | any =>
     cases vk_any.mp h with
