@@ -4542,19 +4542,50 @@ def unintApps (us : List String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (unintApps us n))
   | _, s => s
 
-/-- The sort of the term `s`, `n` deep, where it can be told without typing it: that of a
-variable of `vars`, of an error, or of the branches of a conditional. -/
+/-- The sort `s`, `n` deep, without the names and the refinements of its parts: that of the type
+that it erases to. -/
+def eraseSort : Nat → Sexp → Sexp
+  | 0, s => s
+  | n + 1, .expr [.atom "!", base, .atom ":var", .atom _, .atom ":restrict", _]
+  | n + 1, .expr [.atom "!", base, .atom ":var", .atom _] => eraseSort n base
+  | n + 1, .expr items => .expr (items.map (eraseSort n))
+  | _, s => s
+
+/-- `vars`, inside of a binder of the variables `bs` with their sorts. -/
+def bindSorts (bs : List Sexp) (vars : List (String × Sexp)) : List (String × Sexp) :=
+  (bs.filterMap fun
+    | .expr [.atom x, s] => some (x, s)
+    | _ => none) ++ vars
+
+/-- `vars`, inside of a `let` of the bindings `bs`, where `sortOf` gives the sorts of their values:
+a variable that is bound to a value of no known sort has none. -/
+def bindLetSorts (sortOf : Sexp → Option Sexp) (bs : List Sexp) (vars : List (String × Sexp)) :
+    List (String × Sexp) :=
+  (bs.filterMap fun
+    | .expr [.atom x, v] => (sortOf v).map ((x, ·))
+    | _ => none) ++
+  vars.filter fun (y, _) => !bs.any fun
+    | .expr [.atom x, _] => x == y
+    | _ => false
+
+/-- The sort of the term `s`, `n` deep, up to its erasure (`eraseSort`), where it can be told
+without typing it: `vars` gives those of the variables, and of the results of the functions. -/
 def sortOfTerm (vars : List (String × Sexp)) : Nat → Sexp → Option Sexp
   | 0, _ => none
   | _ + 1, .atom x => vars.lookup x
   | _ + 1, .expr [.atom "error", s, _] => some s
   | n + 1, .expr [.atom "ite", _, a, _] => sortOfTerm vars n a
-  -- a call of a function at its type parameters, whose sort `vars` gives for its name
-  | _ + 1, .expr (.expr [.atom "as", .atom f, .atom R] :: _) =>
-    (vars.lookup f).bind fun s => match s with
-      | .atom a | .expr [.atom "!", .atom a, .atom ":var", _, .atom ":restrict", _] =>
-        if a == R then some s else none
-      | _ => none
+  | n + 1, .expr [.atom "assume", _, a] => sortOfTerm vars n a
+  | n + 1, .expr [.atom "let", .expr bs, a] =>
+    sortOfTerm (bindLetSorts (sortOfTerm vars n) bs vars) n a
+  -- a component of a tuple, whose sort the selection names
+  | n + 1, .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom i], T], _] =>
+    match eraseSort n T with
+    | .expr (.atom "Tuple" :: cs) => i.toNat?.bind (cs[·]?)
+    | _ => none
+  -- a call of a function at its type parameters, at the sort of its result, which it names
+  | _ + 1, .expr (.expr [.atom "as", .atom f, R] :: _) => (vars.lookup f).map fun _ => R
+  | _ + 1, .expr (.atom f :: _ :: _) => vars.lookup f
   | _ + 1, _ => none
 
 /-- `s`, `n` deep, where the subterms of the left sides of `ps` are their right sides. -/
@@ -4592,10 +4623,16 @@ def parUsesOk (f : String) (tps : List Sexp) (ps : List Sexp) (vars : List (Stri
       else S.all (parUsesOk f tps ps vars n)
   | n + 1, .expr (.expr [.atom "as", .atom g, R] :: args) =>
     let atParams := args.length == ps.length && (args.zip ps).all fun (a, s) =>
-      (sortOfTerm vars 100 a).any (canonSort 100 · == canonSort 100 s)
+      (sortOfTerm vars 100 a).any fun t =>
+        canonSort 100 (eraseSort 100 t) == canonSort 100 (eraseSort 100 s)
     if g == f && atParams then args.all (parUsesOk f tps ps vars n)
     else parUsesOk f tps ps vars n (.expr [.atom "as", .atom g, R]) &&
       args.all (parUsesOk f tps ps vars n)
+  | n + 1, .expr [.atom "let", .expr bs, b] =>
+    bs.all (parUsesOk f tps ps vars n) &&
+      parUsesOk f tps ps (bindLetSorts (sortOfTerm vars 100) bs vars) n b
+  | n + 1, .expr [.atom "forall", .expr bs, b] | n + 1, .expr [.atom "exists", .expr bs, b]
+  | n + 1, .expr [.atom "lambda", .expr bs, b] => parUsesOk f tps ps (bindSorts bs vars) n b
   | n + 1, .expr items => items.all (parUsesOk f tps ps vars n)
 
 /-- `s`, `n` deep, where the calls `((as f R) args)` in the predicates of refinements of an
@@ -4951,9 +4988,11 @@ def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sex
       | .expr [.atom x, .atom "variable", _, _, sort] => some (x, sort)
       | _ => none
     | _ => []
-  -- and the sorts of the results of the functions with type parameters
+  -- and the sorts of the results of the functions
   let rets := definitions.filterMap fun
-    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom f, _, ret]]] => some (f, ret)
+    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom f, _, ret]]]
+    | .expr [.atom "declare-fun", .atom f, _, ret]
+    | .expr (.atom "define-fun" :: .atom f :: .expr _ :: ret :: _) => some (f, ret)
     | _ => none
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
