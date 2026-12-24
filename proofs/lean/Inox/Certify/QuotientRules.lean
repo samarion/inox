@@ -159,7 +159,20 @@ def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : 
       coveredITExt r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V) X) T t
         (queryTe R r L (callVals r V)) || Inox.Rules.predUnfoldB r tot t)
 
-/-- `queryRulesCheck`, reading the certificate once rather than once for each fact. -/
+/-- `coveredITExtWith` and `b`, in the order that the check asks them. -/
+theorem coveredITExtFirst_or_or [ByResults] (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
+    (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (b : Bool) :
+    (c.coversFirst r t || ((c.coversQuick r t ||
+        (coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te || b)) ||
+        coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t)) =
+      (coveredITExtWith c k ids r Rf typed T Jl t te || b) := by
+  rw [← coveredITExtFirst_or, ← coversFirst_or_rest, ← coveredITExtLast_quick]
+  ac_rfl
+
+/-- `queryRulesCheck`, reading the certificate once rather than once for each fact, and asking what
+follows with congruence last (`coverAllLast`). The facts that `coveredITX` covers are among those that
+`coveredITExt` does, so that one pass over the facts is enough. -/
 def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
@@ -171,17 +184,21 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     let X := callsX r J X
     let c := Inox.Rules.coverITX r Rf typed X
     let rc := Inox.Rules.ruleCtx r X
+    let Ts := Inox.Rules.stepTab rc.B rc.F
     let ids := eqIdsOf r
     let te := queryTe R r L J
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
-    coverAll r true (X ++ silentX r) (c.covers r) ||
-      coverAll r true (X ++ silentX r) fun t =>
-        coveredITExtWith c rc ids r Rf typed T Jl t te || Inox.Rules.predUnfoldB r tot t
+    coverAllLast r true (X ++ silentX r) (c.coversFirst r)
+      (fun t => c.coversQuick r t || (coveredITExtRest rc Ts ids r Rf typed T Jl t te ||
+        Inox.Rules.predUnfoldB r tot t))
+      (coveredITExtLast c rc Ts r)
 
 @[csimp] theorem queryRulesCheck_eq_once : @queryRulesCheck = @queryRulesCheckOnce := by
   funext _ R r L X V T tot
-  simp only [queryRulesCheck, queryRulesCheckOnce, coveredITExtWith_eq,
-    funext (Inox.Rules.coverITX_covers r _ _ _)]
+  simp only [queryRulesCheck, queryRulesCheckOnce, coverAllLast_eq, coveredITExtFirst_or_or,
+    coveredITExtWith_eq]
+  rw [coverAll_or fun t h => ?_]
+  simp only [coveredITExt, h, Bool.true_or]
 
 /-- The calls of `callsIter` have values where their guards hold, where those of `J` do. -/
 theorem inv_callsIter {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
@@ -311,7 +328,8 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
         r.query).map Prod.fst) vs' = .Ok bs →
       SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
-      ∀ M, VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+      ∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
         T.Means G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (htotP : Inox.Rules.PredTotal G O (linkProgram R r L) (dataOf r) (sigsR r) tot) :
     ¬ SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -423,7 +441,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
               (fun c hc => hsat.2 c (hsub c (List.mem_append_left _ hc))) ht
         rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls
           (fun _ x A _ hx => htot x A hx) (fun _ => hAdt) hqs htot hin hC
-          (T := T) (fun M hM _ => hLams hbs hS_sig hP hEnv M hM.1.2.1)
+          (T := T) (fun M hM hw => hLams hbs hS_sig hP hEnv M hw hM.1)
           (K := K) (fun M hM _ => hX M hM) (te := queryTe R r L (callVals r V)) (fun h => h)
           (fun _ _ h => by cases h) (Inox.Rules.failCall_spec hC) hBt ht with hcov | hhold
         · exact .inl hcov

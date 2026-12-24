@@ -57,6 +57,24 @@ def entailedFrom (c : Thunk Refute.RCache) (t : Term) : Bool :=
         c.get.extend (lits (__eo_to_smt g) true))).entailedBy (__eo_to_smt φ)
     | _ => false)
 
+/-- `entailedFrom` without congruence (`EntailCache.quick`), which costs less. -/
+def entailedQuick (c : Thunk Refute.RCache) (t : Term) : Bool :=
+  decide (__smtx_typeof (__eo_to_smt t) = SmtType.Bool) &&
+    ((Inox.entailCacheR [] c).quick.entailedBy (__eo_to_smt t) ||
+    match t with
+    | .Apply (.Apply (.UOp .imp) g) φ =>
+      (Inox.entailCacheR [] (Thunk.mk fun _ =>
+        c.get.extend (lits (__eo_to_smt g) true))).quick.entailedBy (__eo_to_smt φ)
+    | _ => false)
+
+theorem entailedFrom_of_quick {c : Thunk Refute.RCache} {t : Term} (h : entailedQuick c t = true) :
+    entailedFrom c t = true := by
+  simp only [entailedQuick, entailedFrom, Bool.and_eq_true, Bool.or_eq_true] at h ⊢
+  refine ⟨h.1, h.2.imp EntailCache.of_quick fun h => ?_⟩
+  split at h
+  · exact EntailCache.of_quick h
+  · cases h
+
 /-- What `entailedFrom` decides holds where the clauses of the cache do. -/
 theorem entailedFrom_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {c : Thunk Refute.RCache} (hc : c.get.Sound M) {t : Term} (h : entailedFrom c t = true) :
@@ -189,29 +207,56 @@ def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
 def coverAll (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov : Term → Bool) : Bool :=
   coverFrom r cx cov (Thunk.mk fun _ => clauseCache r X) r.facts
 
-/-- `coverFrom` where `last` is only asked of the facts that `cov` doesn't cover and that don't follow
-from the clauses and the facts before them. -/
-def coverFromLast (r : TermSteps) (cx : Bool) (cov last : Term → Bool) :
+/-- `coverFrom` where `mid` is only asked of the facts that `cov` doesn't cover and that don't follow
+from the clauses and the facts before them without congruence, and `last` of those that `mid` doesn't
+cover and that don't follow with congruence either. -/
+def coverFromLast (r : TermSteps) (cx : Bool) (cov mid last : Term → Bool) :
     Thunk Refute.RCache → List Term → Bool
   | _, [] => true
   | c, t :: ts =>
-    (cov t || follows r cx c t || last t) &&
-      coverFromLast r cx cov last (Thunk.mk fun _ => addFact c.get t) ts
+    (cov t || entailedQuick c t || mid t || follows r cx c t || last t) &&
+      coverFromLast r cx cov mid last (Thunk.mk fun _ => addFact c.get t) ts
 
-/-- `coverAll` where `last` is asked last (`coverFromLast`). -/
-def coverAllLast (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov last : Term → Bool) : Bool :=
-  coverFromLast r cx cov last (Thunk.mk fun _ => clauseCache r X) r.facts
+/-- `coverAll` where `mid` and `last` are asked last (`coverFromLast`). -/
+def coverAllLast (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov mid last : Term → Bool) :
+    Bool :=
+  coverFromLast r cx cov mid last (Thunk.mk fun _ => clauseCache r X) r.facts
 
-theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (cov last : Term → Bool) :
+theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (cov mid last : Term → Bool) :
     ∀ (ts : List Term) (c : Thunk Refute.RCache),
-      coverFromLast r cx cov last c ts = coverFrom r cx (fun t => cov t || last t) c ts
+      coverFromLast r cx cov mid last c ts =
+        coverFrom r cx (fun t => cov t || (mid t || last t)) c ts
   | [], _ => rfl
   | t :: ts, c => by
-    simp only [coverFromLast, coverFrom, coverFromLast_eq r cx cov last ts, Bool.or_right_comm]
+    have h : entailedQuick c t = true → follows r cx c t = true := fun h => by
+      simp only [follows, entailedFrom_of_quick h, Bool.true_or]
+    simp only [coverFromLast, coverFrom, coverFromLast_eq r cx cov mid last ts]
+    congr 1
+    rw [Bool.eq_iff_iff]
+    simp only [Bool.or_eq_true]
+    grind
 
-theorem coverAllLast_eq (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov last : Term → Bool) :
-    coverAllLast r cx X cov last = coverAll r cx X (fun t => cov t || last t) :=
+theorem coverAllLast_eq (r : TermSteps) (cx : Bool) (X : List SmtTerm)
+    (cov mid last : Term → Bool) :
+    coverAllLast r cx X cov mid last = coverAll r cx X (fun t => cov t || (mid t || last t)) :=
   coverFromLast_eq ..
+
+theorem coverFrom_mono {r : TermSteps} {cx : Bool} {cov cov' : Term → Bool}
+    (h : ∀ t, cov t = true → cov' t = true) :
+    ∀ (ts : List Term) (c : Thunk Refute.RCache),
+      coverFrom r cx cov c ts = true → coverFrom r cx cov' c ts = true
+  | [], _, _ => rfl
+  | t :: ts, c, hc => by
+    simp only [coverFrom, Bool.and_eq_true, Bool.or_eq_true] at hc ⊢
+    exact ⟨hc.1.imp_left (h t), coverFrom_mono h ts _ hc.2⟩
+
+/-- Where `cov'` covers what `cov` does, it is enough to ask `cov'`. -/
+theorem coverAll_or {r : TermSteps} {cx : Bool} {X : List SmtTerm} {cov cov' : Term → Bool}
+    (h : ∀ t, cov t = true → cov' t = true) :
+    (coverAll r cx X cov || coverAll r cx X cov') = coverAll r cx X cov' := by
+  cases hc : coverAll r cx X cov with
+  | false => rfl
+  | true => exact (coverFrom_mono h _ _ hc).symm
 
 theorem coverFrom_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps} {cx : Bool}
     {cov : Term → Bool}

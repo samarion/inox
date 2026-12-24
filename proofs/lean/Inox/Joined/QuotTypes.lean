@@ -490,10 +490,11 @@ theorem InputRead.hasFns_of_answers {O : Oracle} {R : InputRead} {v : Value} (h 
   · simp [InputRead.hasFns, h]
   · simp only [InputRead.hasFns, Bool.or_eq_true]
     right
-    simp only [InputRead.codes, List.any_eq_true] at h
-    obtain ⟨q, hq, -⟩ := h
     cases hc : R.codedLams with
-    | nil => rw [hc] at hq; cases hq
+    | nil =>
+      simp only [InputRead.codes, hc, List.any_nil, Bool.false_or, InputRead.codesDiv, InputRead.codedDivs,
+        List.flatMap_nil, Bool.and_false] at h
+      split at h <;> cases h
     | cons => rfl
 
 /-- The function values of the values `v` of the input are congruent, where it has variables of
@@ -523,10 +524,10 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
       ∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` primitive
-values or congruent function values whose applications have results of their types. -/
+values, tuples of these, or congruent function values whose applications have results of their types. -/
 def InputRead.LamEnv (O : Oracle) (R : InputRead) (ps : List Param) (b : Expr) (vs : List Binding) : Prop :=
   ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-    Inox.Encoded.IsPrim w = true ∨ ∃ ts u,
+    primTup w = true ∨ ∃ ts u,
       CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u w ∧ FnTyped O R.program ts u w
 
 /-- What the solver assumes of the quotients of the input `R`. -/
@@ -546,7 +547,7 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
     PredDecided O R.program f tps x y
   /-- The closures of the lambdas of the input that the query may name by codes are congruent, in
-  environments where the variables that they capture have primitive values or congruent function
+  environments where the variables that they capture have primitive values, tuples of these, or congruent function
   values whose applications have results of their types. Those that take functions have equal results on
   the same congruent functions. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs, R.LamEnv O ps b vs →
@@ -594,14 +595,15 @@ theorem mem_erase_fixed : ∀ {ts : List Ty}, erase_all ts = ts → ∀ {t : Ty}
     · exact mem_erase_fixed h.2 hm
 
 omit [FunTyping] [ByResults] in
-/-- The closure of a type-checked lambda of parameters of `tcvTy` types and a result of a `typedTy`
-type, where functions are partial, has results of the type of the result on values of the erased
+/-- The closure of a type-checked lambda of parameters of `tcvTy` types, or of types whose data types have
+the typing of their equalities, and a result of a `typedTy` type, where functions are partial, has results of the type of the result on values of the erased
 types of its parameters, whether or not Inox gives the closure its type. -/
 theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
     (hP : Inox.Typing.PartialFns P) {ts : List Ty} {u : Ty}
     (hts : ∀ t ∈ ts, dataT t = true → ∀ v, ArgTyped O P t v →
       O.has_type P (.Env [] []) v t = true)
-    (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) ts = true) (hE1 : erase_all ts = ts)
+    (hT : ∀ t ∈ ts, tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) t = true ∨
+      HasTyFields P ∧ HasTyOk (pSs P) t = true ∧ EqCov P t) (hE1 : erase_all ts = ts)
     (hu : typedTy (pCs P) (pSs P) u = true) (hE2 : erase u = u) {w : Value}
     (hw : TCV O P (.FunctionType ts u) w) : FnTyped O P ts u w := by
   intro vs hl hvs n r hr
@@ -611,9 +613,13 @@ theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.So
     | false => exact (hvs p m).2 hd
     | true =>
       have hE : erase p.2 = p.2 := mem_erase_fixed hE1 ht
-      have := tcv_of_open hO hTW (T := p.2) (by rw [hE]; exact tcvTys_all.mp hT _ ht)
-        (openAns_true hTW (by simp [Question.IsExt]) (hts _ ht hd _ (hvs p m)))
-      rwa [hE] at this
+      rcases hT _ ht with h | ⟨hF, hk, hq⟩
+      · have := tcv_of_open hO hTW (T := p.2) (by rw [hE]; exact h)
+          (openAns_true hTW (by simp [Question.IsExt]) (hts _ ht hd _ (hvs p m)))
+        rwa [hE] at this
+      · have := tcv_of_true hO hTW.toAnswered (hasTy_parts hF) (tys := []) (vars := []) (T := p.2)
+          (by rw [Inox.QEquiv.resolveT_nil, hE]; exact ⟨hk, hq⟩) (hts _ ht hd _ (hvs p m))
+        rwa [Inox.QEquiv.resolveT_nil, hE] at this
   have hrt : TCV O P u r := apply_tcv hO hw hx (Inox.Truth.fapply_sound_guarded hO hTW hr)
   have ht : O.has_type P (.Env [] []) r u = true :=
     hTW.detC _ _ (typed_of_tcv hO hTW u (.inl ⟨hP, hu⟩) hE2 [] hrt)
@@ -722,9 +728,12 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     | true =>
       -- a lambda of parameters of `tcvTy` and of a result of `typedTy`, where functions are partial
       simp only [Link.lcTyped, Bool.and_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
-      obtain ⟨hPt, hts, hu⟩ := hlcT
-      exact fnTyped_of_tcv hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hPt]) hdat hts hE1.1 hu
-        hE1.2 htcv
+      obtain ⟨hPt, hu, hts⟩ := hlcT
+      refine fnTyped_of_tcv hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hPt]) hdat
+        (fun t ht => ?_) hE1.1 hu hE1.2 htcv
+      have h := List.all_eq_true.mp hts t ht
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+      exact h.imp id fun h => ⟨hasTyFieldsB_ok h.1, h.2.1, eqCovB_ok h.2.2⟩
     | false =>
       have ht := hty.1 (hclT.resolve_right (by rw [hlcT]; exact Bool.false_ne_true)) []
       rw [he] at ht
@@ -856,7 +865,6 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     exact ⟨hcd, ⟨.inr ⟨ps, b, _, rfl, hcodes⟩, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, (key ts u he).1⟩⟩, key⟩
   · -- the bodies of these lambdas read the chosen members
     intro c ps b g hl vs hprim ts u he hfn us hus hgd n v hv
-    replace hl : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by rw [hl]; rfl
     obtain ⟨-, -, -, hcodes, -⟩ := lamsClosed_lam hlc hl
     obtain ⟨T, h1, h2, -⟩ := adm c ps b g hl ps b hcodes [] vs hfn.1 ts u he
     exact hReads ps b hcodes [] vs (fun y w hy hw => (hprim y w hy hw).imp id
