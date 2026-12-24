@@ -872,6 +872,18 @@ def richQTys (R : InputRead) : List (Id × Ty) :=
     | .ADTType _ tps => !tysEqB tps (erase_all tps)
     | T => (typeDatas 100 T).any (· matches .ADTType _ (_ :: _)) && !isFnTy T
 
+/-- A datatype at type arguments with refinements. -/
+def refinedArgs : Ty → Bool
+  | .ADTType _ tps => !tysEqB tps (erase_all tps)
+  | _ => false
+
+/-- Whether the types of the variables and of the functions of the input, or those of `richQTys`, have
+datatypes at type arguments whose values may have to be read with the kinds of their fields. -/
+def hasRich (R : InputRead) : Bool :=
+  !(richQTys R).isEmpty ||
+  (R.vars.map Prod.snd ++ R.funs.flatMap fun | .FunDef _ _ _ Ts U _ => U :: Ts).any fun T =>
+    (typeDatas 100 T).any refinedArgs
+
 /-- The types of datatypes inside of sets and maps in the arguments and the results of the functions of the
 type `T`, `n` deep, where `f` says whether `T` is one of these and `c` whether it is inside of one of these
 collections. -/
@@ -1007,17 +1019,34 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let μ0 := μ0 ++ (ps.filterMap fun (x, T) =>
     qSortPair (fun T => μ0.any fun p => sameInst p.1 T) qs x T)
   -- and, where `N.rich` says so, those of these parameters that are datatypes at refined type arguments,
-  -- and those that sets, maps and tuples among these parameters hold,
+  -- and those that sets, maps and tuples among these parameters hold, and those of the variables and
+  -- functions above,
   -- whose values are lowered
   -- along the types of their fields (`kds`), as the typing symbols that guard the quantifiers of the
   -- query are those of these types
-  let μq : List (Ty × Id) := if N.rich then (richQTys R).flatMap fun (x, T) =>
+  let μq : List (Ty × Id) := if N.rich then ((richQTys R).flatMap fun (x, T) =>
     match (qs.lookup x).or ((N.vars.lookup x).bind (Γt.lookup ·)) with
     | some T' => (dataPairs 100 T T').filter fun (U, _) => match U with
       | .ADTType _ tps@(_ :: _) => argTys tps
       | _ => false
-    | none => []
-    else []
+    | none => []) ++ (μ0 ++ (Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
+        | some x => ((R.vars.lookup x).map (dataPairs 100 · T')).getD []
+        | none => []) ++ N.funs.eraseDups.flatMap fun (f, g) =>
+          match lookup_fun R.funs f, sigs.find? (·.name == g) with
+          | .Ok (.FunDef _ [] _ Ts U _), some s =>
+            ((U :: Ts).zip (s.ret :: s.params.map Prod.snd)).flatMap fun (T, T') => dataPairs 100 T T'
+          | _, _ => []).filter (refinedArgs ·.1) else []
+  -- and those of the parameters and the results of the function types of these variables and functions,
+  -- which the function values that the query applies take and return, where one of the same instance has
+  -- a datatype of the query
+  let μq := if N.rich then μq ++ ((R.vars.map Prod.snd ++ N.funs.eraseDups.flatMap fun (f, _) =>
+      match lookup_fun R.funs f with
+      | .Ok (.FunDef _ [] _ Ts U _) => U :: Ts
+      | _ => []).flatMap (typeDatas 100)).filterMap fun T =>
+        if refinedArgs T && !(μq.any fun p => tyEq 100 p.1 T) then
+          ((μq ++ μ0).find? fun p => sameInst p.1 T).map fun p => (T, p.2)
+        else none
+    else μq
   -- and those that the types of these parameters, and of those that the variables of the query
   -- witness, have inside
   let inQuants := ps.flatMap fun (x, T) =>
@@ -2804,8 +2833,9 @@ end
 
 /-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
 are of the kinds of their types, at the instance, with the codes of these (`argK`), and so are those of
-a type parameter that is a datatype at the instance and of datatypes of type parameters, and next to
-quotients, all of them. -/
+a type parameter that is a datatype at the instance, of datatypes of type parameters, and of types that
+hold datatypes whose values are lowered along the types of their fields, and next to quotients, all of
+them. -/
 def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
   let (ks, k) := L.instKinds R f ks k
   match lookup_fun R.funs (L.fn f) with
@@ -2816,8 +2846,12 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
       | .TypeParameter a => (σ a).any (· matches .ADTType _ _)
       | .ADTType _ Ts => Ts.any (· matches .TypeParameter _)
       | _ => false
+    -- (and those that hold datatypes whose values are lowered along the types of their fields)
+    let holdsRich (T : Ty) : Bool := (typeDatas 100 (esubst σ T)).any fun
+      | .ADTType s Us => L.rich (L.nmE s Us)
+      | _ => false
     let atTy : LK → Ty → LK := fun k T =>
-      if knownK k || !(fnInside T || atData T || L.quots.isSome) then k else
+      if knownK k || !(fnInside T || atData T || holdsRich T || L.quots.isSome) then k else
       let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
       if knownK k' then k' else k
     ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
