@@ -6,6 +6,7 @@ public import Inox.FMono
 public import Inox.Lowered.Mk
 public import Inox.ExprEq
 public import Inox.NormalForm
+public import Inox.InstSubst
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -118,7 +119,7 @@ where
     · cases h
     · cases h
 
-theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+theorem fapply_closure [G.Unfolds] {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
     (h : fapplyA Am G O Q fuel w vs = .Ok v) :
     0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
   cases w with
@@ -126,11 +127,11 @@ theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : L
     cases e with
     | Env tys vars =>
     refine ⟨?_, ps, b, _, rfl⟩
-    rw [fapplyA] at h
+    rw [fapplyA_closure] at h
     split at h
     · cases h
     · omega
-  | _ => simp [fapplyA] at h
+  | _ => simp [fapplyA, Graph.Unfolds.app] at h
 
 theorem zip_lookup_eval {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     ∀ (ps : List Id) (es : List Expr) {vs : List Value} {bs : List Binding},
@@ -1122,6 +1123,8 @@ structure LSig where
   /-- the parameter of the invariant of each constructor of a sort with an invariant, its fields
   and the body of the invariant -/
   invs : Id → Option (Id × List Param × Expr) := fun _ => none
+  /-- the function of the invariant of each constructor of a sort with an invariant -/
+  invFn : Id → Option Id := fun _ => none
   /-- the sorts, at type arguments without refinements, whose values the link relates to values of
   their datatypes as such, where they witness parameters of quantifiers -/
   dsorts : Id → List Ty → Bool := fun _ _ => false
@@ -1144,6 +1147,9 @@ structure LSig where
   /-- the functions of the input that read the representative of the class of a value of an instance
   of a quotient, with the field that reads it in the lowered program and its kind -/
   reads : Id → Id → Option (Id × LK) := fun _ _ => none
+  /-- the fields of quotients whose selections of a value of an instance of a quotient read its
+  representative, with the field that reads it in the lowered program and its kind -/
+  selReads : Id → Id → Option (Id × LK) := fun _ _ => none
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
@@ -1156,6 +1162,12 @@ structure LSig where
   /-- the type parameters of each function of the input that the lowering inlines at an
   instance -/
   inlT : Id → Option (List Id) := fun _ => none
+  /-- the lambdas of the input whose applications the lowering may replace by their bodies: none that
+  the graph of the input answers (`LSig.Applies`) -/
+  betas : Expr → Bool := fun _ => true
+  /-- the lambdas of the input that a constant may name by what they are where the type parameters in
+  scope have their types (`LSig.NamesLam`) -/
+  lamInst : Expr → Bool := fun _ => true
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
   /-- the types of the type parameters in scope: those of the instance of the function whose
@@ -1166,17 +1178,17 @@ structure LSig where
   interpretation at them, and the function that applications of function values of that code
   call -/
   unintsT : Id → List Ty → Option (Id × Id) := fun _ _ => none
-  /-- the uninterpreted functions of the input without type arguments whose calls the lowering
+  /-- the uninterpreted functions of the input, at type arguments, whose calls the lowering
   guards by the typing of the code of their interpretation: the typing symbol of the query of that
   code, which holds of it (`hUn`) -/
-  utyp : Id → Option Id := fun _ => none
-  /-- the uninterpreted functions of the input without type arguments whose refined results the
+  utyp : Id → List Ty → Option Id := fun _ _ => none
+  /-- the uninterpreted functions of the input, at type arguments, whose refined results the
   lowering also guards by their typing: the typing symbol of the query of the type that they
   refine, which holds of what their results are lowered to (`hRef`) -/
-  rtyp : Id → Option Id := fun _ => none
+  rtyp : Id → List Ty → Option Id := fun _ _ => none
   /-- the typing symbols of the query that hold of the results of each uninterpreted function of the
-  input without type arguments, by which the lowering guards its calls (`hUn`) -/
-  restyp : Id → Id → Bool := fun _ _ => false
+  input, at type arguments, by which the lowering guards its calls (`hUn`) -/
+  restyp : Id → List Ty → Id → Bool := fun _ _ _ => false
   /-- the kinds whose values each typing symbol of the query holds of, whatever expression gives
   them: those of its type, where Inox types every value of the kind (`ValTypOk`) -/
   valKinds : Id → List LK := fun _ => []
@@ -1194,15 +1206,15 @@ structure LSig where
   /-- the typing symbols of the program of Logos of integers, with the types of the input whose
   typing at integers the graph answers them by (`hTI`) -/
   tysI : Id → Option Ty := fun _ => none
-  /-- the uninterpreted functions of the input without type arguments whose results are refined,
-  with the parameters and the result of the refinement and the refinement, which the lowering
-  assumes of their calls -/
-  urefs : List (Id × List Id × Id × Expr) := []
+  /-- the uninterpreted functions of the input, at type arguments, whose results are refined,
+  with the parameters and the result of the refinement and the refinement at these type
+  arguments, which the lowering assumes of their calls -/
+  urefs : List ((Id × List Ty) × List Id × Id × Expr) := []
   /-- the uninterpreted functions of `urefs` that have parameters with refinements, whose results
   are only refined where the arguments are of the types of the parameters (`RefsOk`): for each
   parameter, the typing symbol of the query that says so of its lowered argument, if its type has
   a refinement -/
-  uguard : Id → Option (List (Option Id)) := fun _ => none
+  uguard : Id → List Ty → Option (List (Option Id)) := fun _ _ => none
   /-- the function of the lowered program that has no value at the arguments that a function of it
   holds of, such as the function that says where the applications of codes fail -/
   nf : Id → Option Id := fun _ => none
@@ -1245,6 +1257,9 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- the fields that held expressions may select: none of the representations of quotients
+  (`Inox.Joined.nonRep`) -/
+  heldSel : Id → Bool := fun _ => true
   /-- whether the input has quotients, whose representations a graph reads, so that a predicate has
   the same value on the graph as in the semantics only where it is held -/
   hasQuots : Bool := false
@@ -1295,6 +1310,12 @@ where the input does (`lowers_stuck`) -/
   /-- The function that applies the codes of the function values of a type, for the parameters that a
   typing symbol guards. -/
   gfn : Ty → Option Id := fun _ => none
+  /-- the function that applies the codes of the function values of a type without refinements, which
+  the elements of sets and the keys and values of maps of the type are lowered to (`kindOfTy`) -/
+  cfn : Ty → Option Id := fun _ => none
+  /-- type parameters of the input itself, the types of its variables: no environment binds them,
+  but in the bodies of the functions that have type parameters of the same name -/
+  abs : List Id := []
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1367,25 +1388,98 @@ def eqKindT (E : Id → Bool) : LK → Bool
 theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT E k = true := by
   cases k <;> simp_all [eqKindT, eqKind]
 
+/-- The type parameters `as` as types of their own. -/
+def absTys (as : List Id) : List (Id × Ty) := as.map fun a => (a, .TypeParameter a)
+
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
+
+/-- The application of a closure evaluates its body, where the graph doesn't answer it. -/
+theorem fapplyA_unfold {A : Asm} {G : Graph} {O : Oracle}
+    {P : Program} {n : Int} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vars : List Binding} {vs : List Value} (h : G.app (.ClosureV ps b (.Env tys vars)) = none) :
+    fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs =
+      if _h : n ≤ 0 then .OutOfFuel else
+        match bind_all (param_ids ps) vs with
+        | .Ok bs => fevalA A G O P (n - 1) (.Env tys (append_env bs vars)) b
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel := by
+  unfold fapplyA
+  split
+  · next h' => rw [h] at h'; cases h'
+  · rfl
+
+/-- The graph `Gs` of the input answers the applications of closures only, and of none of the lambdas
+whose applications the lowering may replace by their bodies. -/
+class LSig.Applies (S : LSig) (Gs : Graph) : Prop where
+  clo : ∀ v, Gs.app v ≠ none → ∃ ps b e, v = .ClosureV ps b e
+  beta : ∀ ps b e, S.betas (.Lambda ps b) = true → Gs.app (.ClosureV ps b e) = none
+
+instance {S : LSig} {Gs : Graph} [h : Gs.Unfolds] : S.Applies Gs :=
+  ⟨fun v hv => absurd (h.app v) hv, fun _ _ _ _ => h.app _⟩
+
+/-- An application that has a value has fuel, and is of a closure. -/
+theorem fapply_applies (S : LSig) {Gs : Graph} [hS : S.Applies Gs] {O : Oracle} {Am : Asm}
+    {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+    (h : fapplyA Am Gs O Q fuel w vs = .Ok v) :
+    0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
+  cases ha : Gs.app w with
+  | some g =>
+    refine ⟨?_, hS.clo w (by simp [ha])⟩
+    unfold fapplyA at h
+    simp only [ha] at h
+    split at h
+    · cases h
+    · omega
+  | none =>
+    unfold fapplyA at h
+    simp only [ha] at h
+    split at h
+    · split at h
+      · cases h
+      · exact ⟨by omega, _, _, _, rfl⟩
+    · cases h
 
 theorem LSig.at_at (S : LSig) (Θ Θ' : List (Id × Ty)) : (S.at Θ).at Θ' = S.at Θ' := rfl
 
 /-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
-the instance `o` of the function that the lowering lowers, if it is one, and no other. -/
+the instance `o` of the function that the lowering lowers, if it is one, and those of the input
+(`LSig.abs`) are types of their own. -/
 def LSig.scope (S : LSig) (o : Option (List Ty)) (tparams : List Id) : LSig :=
   S.at (match o with
-    | some θ => tparams.zip θ
-    | none => [])
+    | some θ => tparams.zip θ ++ absTys S.abs
+    | none => absTys (S.abs.filter fun a => !tparams.contains a))
+
+/-- The type parameters in scope of `S` are only those of the input: a function has none of its
+own. -/
+def LSig.baseTy (S : LSig) : Bool :=
+  S.tenv.length == S.abs.length &&
+    S.tenv.all fun p => match p.2 with | .TypeParameter a => a == p.1 | _ => false
 
 /-- `S` where the refinements of results of calls are lowered: with the functions of `rfuns`,
 no refinements of results of calls assumed, and no type parameters in scope. -/
 def LSig.base (S : LSig) : LSig :=
   { S with
-    funs := S.rfuns, urefs := [], tenv := [], merges := fun _ _ => false, consts := fun _ => false,
+    funs := S.rfuns, urefs := [], tenv := [], abs := [], merges := fun _ _ => false, consts := fun _ => false,
     fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
     fpOf := fun _ => none }
+
+instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.clo, h.beta⟩
+
+/-- The graph `Gs` of the input answers the selections of the fields of quotients only, which the
+lowering lowers as reads. -/
+class LSig.Selects (S : LSig) (Gs : Graph) : Prop where
+  none : ∀ f, S.quotf f = false → Gs.sel f = none
+  /-- the selections that the graph answers don't run out of fuel -/
+  fuel : ∀ f g v, Gs.sel f = some g → g v ≠ .OutOfFuel
+
+instance {S : LSig} {Gs : Graph} [h : Gs.Reads] : S.Selects Gs :=
+  ⟨fun f _ => h.sel f, fun f _ _ hg => by rw [h.sel] at hg; cases hg⟩
+
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.base.Selects Gs := ⟨h.none, h.fuel⟩
+
+instance {S : LSig} {Θ : List (Id × Ty)} {Gs : Graph} [h : S.Selects Gs] : (S.at Θ).Selects Gs :=
+  ⟨h.none, h.fuel⟩
 
 /-- The calls of the typing symbols `ts` of the parameters at the lowered arguments `es`. -/
 def guardCalls (ts : List (Option Id)) (es : List Expr) : List Expr :=
@@ -1406,6 +1500,12 @@ def guardedRef (g : Option (List (Option Id))) (es : List Expr) (p : Expr) : Exp
   match g with
   | none => p
   | some ts => .Implies (andE (guardCalls ts es)) p
+
+/-- `guardedRef` of an assumption `p` that is a proposition. -/
+def guardedProp (g : Option (List (Option Id))) (es : List Expr) (p : Expr) : Expr :=
+  match g with
+  | none => p
+  | some ts => .PropImplies (andE (guardCalls ts es)) p
 
 /-- The arguments `es` that the calls of the typing symbols `ts` pass over before the last of
 them, with their lowerings `es'`. -/
@@ -1443,6 +1543,64 @@ theorem tysAt_eq_map (Θ : List (Id × Ty)) : ∀ ts : List Ty, tysAt Θ ts = ts
   | t :: ts => by simp only [tysAt, List.map_cons, tysAt_eq_map Θ ts]
 
 mutual
+/-- The type parameters of `T` where `tyAt Θ` replaces them have types in `Θ`, and the types that
+`tyAt` leaves as they are are closed: `T` resolves to `tyAt Θ T` where the type parameters have the
+types `Θ` (`resolve_tyAt`), also where these types have type parameters, such as the type
+parameters of the input that no type environment binds. -/
+def boundTy (Θ : List (Id × Ty)) : Ty → Bool
+  | .TypeParameter a => (Θ.lookup a).isSome
+  | .TupleType ts => boundTys Θ ts
+  | .SetType u | .BagType u => boundTy Θ u
+  | .MapType u w => boundTy Θ u && boundTy Θ w
+  | .FunctionType ts u => boundTys Θ ts && boundTy Θ u
+  | .ADTType _ ts => boundTys Θ ts
+  | T => closedTy T
+/-- `boundTy` of each type. -/
+def boundTys (Θ : List (Id × Ty)) : List Ty → Bool
+  | [] => true
+  | t :: ts => boundTy Θ t && boundTys Θ ts
+end
+
+mutual
+/-- A type that is closed at the instance `Θ` has its type parameters in `Θ`. -/
+theorem boundTy_of_closed (Θ : List (Id × Ty)) : ∀ {t : Ty}, closedTy (tyAt Θ t) = true →
+    boundTy Θ t = true
+  | .TypeParameter a, h => by
+    simp only [tyAt] at h
+    cases hl : Θ.lookup a with
+    | none => simp [hl, closedTy] at h
+    | some _ => simp [boundTy, hl]
+  | .TupleType ts, h => by
+    simp only [tyAt, closedTy] at h; simp only [boundTy]; exact boundTys_of_closed Θ h
+  | .SetType u, h | .BagType u, h => by
+    simp only [tyAt, closedTy] at h; simp only [boundTy]; exact boundTy_of_closed Θ h
+  | .MapType u w, h => by
+    simp only [tyAt, closedTy, Bool.and_eq_true] at h
+    simp only [boundTy, boundTy_of_closed Θ h.1, boundTy_of_closed Θ h.2, Bool.and_self]
+  | .FunctionType ts u, h => by
+    simp only [tyAt, closedTy, Bool.and_eq_true] at h
+    simp only [boundTy, boundTys_of_closed Θ h.1, boundTy_of_closed Θ h.2, Bool.and_self]
+  | .ADTType _ ts, h => by
+    simp only [tyAt, closedTy] at h; simp only [boundTy]; exact boundTys_of_closed Θ h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp only [tyAt] at h; simpa only [boundTy] using h
+theorem boundTys_of_closed (Θ : List (Id × Ty)) : ∀ {ts : List Ty},
+    closedTys (tysAt Θ ts) = true → boundTys Θ ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [tysAt, closedTys, Bool.and_eq_true] at h
+    simp only [boundTys, boundTy_of_closed Θ h.1, boundTys_of_closed Θ h.2, Bool.and_self]
+end
+
+/-- Type arguments that are closed at the instance `Θ` have their type parameters in `Θ`. -/
+theorem boundTys_of_closed_map {Θ : List (Id × Ty)} {tps : List Ty}
+    (h : closedTys (tps.map (tyAt Θ)) = true) : boundTys Θ tps = true := by
+  rw [← tysAt_eq_map] at h
+  exact boundTys_of_closed Θ h
+
+mutual
 @[simp] theorem tyAt_nil : ∀ T : Ty, tyAt [] T = T
   | .TypeParameter _ => rfl
   | .TupleType ts => by simp only [tyAt, tysAt_nil ts]
@@ -1459,16 +1617,59 @@ theorem tysAt_nil : ∀ ts : List Ty, tysAt [] ts = ts
   | t :: ts => by simp only [tysAt, tyAt_nil t, tysAt_nil ts]
 end
 
-/-- The type arguments `tps` are the types `θ`, closed, where the type parameters have the types
-`Θ`. -/
+/-- The type arguments `tps` are the types `θ` where the type parameters, all of those that they
+mention, have the types `Θ`. -/
 def TysAt (Θ : List (Id × Ty)) (tps θ : List Ty) : Prop :=
-  tps.map (tyAt Θ) = θ ∧ closedTys θ = true
+  tps.map (tyAt Θ) = θ ∧ boundTys Θ tps = true
 
 /-- The type parameters have the types `Θ` in the type environment of `env`. -/
 def TyOk (O : Oracle) (Θ : List (Id × Ty)) (env : Env) : Prop :=
   ∀ a u, Θ.lookup a = some u → O.resolve (env_types env) (.TypeParameter a) = u
 
 theorem tyOk_nil (O : Oracle) (env : Env) : TyOk O [] env := fun _ _ h => by simp at h
+
+/-- The types `Θ` of type parameters are these type parameters: those of the input, which no type
+environment of its constraints binds. -/
+def FreeTs (Θ : List (Id × Ty)) : Prop := ∀ a u, Θ.lookup a = some u → u = .TypeParameter a
+
+theorem freeTs_nil : FreeTs [] := fun _ _ h => by simp at h
+
+/-- Type parameters mapped to themselves. -/
+theorem freeTs_ids : ∀ (l : List Id), FreeTs (l.map fun a => (a, Ty.TypeParameter a))
+  | [], _, _, h => by simp at h
+  | x :: l, a, u, h => by
+    by_cases hx : a = x
+    · subst hx; simp at h; exact h.symm
+    · have hb : (a == x) = false := by simpa using hx
+      simp only [List.map_cons, List.lookup, hb] at h
+      exact freeTs_ids l a u h
+
+mutual
+/-- At types of type parameters that are these type parameters, a type is itself. -/
+theorem tyAt_free {Θ : List (Id × Ty)} (hΘ : FreeTs Θ) : ∀ T : Ty, tyAt Θ T = T
+  | .TypeParameter a => by
+    simp only [tyAt]
+    cases hl : Θ.lookup a with
+    | none => rfl
+    | some u => simp only [Option.getD_some]; exact hΘ a u hl
+  | .TupleType ts => by simp only [tyAt, tysAt_free hΘ ts]
+  | .SetType u => by simp only [tyAt, tyAt_free hΘ u]
+  | .BagType u => by simp only [tyAt, tyAt_free hΘ u]
+  | .MapType u w => by simp only [tyAt, tyAt_free hΘ u, tyAt_free hΘ w]
+  | .FunctionType ts u => by simp only [tyAt, tysAt_free hΘ ts, tyAt_free hΘ u]
+  | .ADTType _ ts => by simp only [tyAt, tysAt_free hΘ ts]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .RefinementType _ _ _
+  | .PiType _ _ | .SigmaType _ _ => rfl
+theorem tysAt_free {Θ : List (Id × Ty)} (hΘ : FreeTs Θ) : ∀ ts : List Ty, tysAt Θ ts = ts
+  | [] => rfl
+  | t :: ts => by simp only [tysAt, tyAt_free hΘ t, tysAt_free hΘ ts]
+end
+
+/-- Type parameters that are their own types, in an environment without types. -/
+theorem tyOk_free {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} (hΘ : FreeTs Θ) {env : Env}
+    (he : env_types env = []) : TyOk O Θ env := fun a u hu => by
+  rw [hΘ a u hu, he, hO.resolve]; simp [lookup_type]
 
 theorem tyOk_types {O : Oracle} {Θ : List (Id × Ty)} {env env' : Env} (h : TyOk O Θ env)
     (he : env_types env' = env_types env) : TyOk O Θ env' := fun a u hu => by
@@ -1478,52 +1679,136 @@ mutual
 /-- A type at the instance `Θ` of the type parameters, to which it resolves where it is closed
 there. -/
 theorem resolve_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) : ∀ {t : Ty}, closedTy (tyAt Θ t) = true →
+    (hT : TyOk O Θ env) : ∀ {t : Ty}, boundTy Θ t = true →
       O.resolve (env_types env) t = tyAt Θ t
   | .TypeParameter a, h => by
-    simp only [tyAt] at h ⊢
+    simp only [tyAt, boundTy] at h ⊢
     cases hl : Θ.lookup a with
-    | none => simp [hl, closedTy] at h
+    | none => simp [hl] at h
     | some u => simp only [Option.getD_some]; exact hT a u hl
   | .TupleType ts, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, boundTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h]
   | .SetType u, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, boundTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h]
   | .BagType u, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, boundTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h]
   | .MapType u w, h => by
-    simp only [tyAt, closedTy, Bool.and_eq_true] at h ⊢
+    simp only [tyAt, boundTy, Bool.and_eq_true] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h.1, resolve_tyAt hO hT h.2]
   | .FunctionType ts u, h => by
-    simp only [tyAt, closedTy, Bool.and_eq_true] at h ⊢
+    simp only [tyAt, boundTy, Bool.and_eq_true] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h.1, resolve_tyAt hO hT h.2]
   | .ADTType s ts, h => by
-    simp only [tyAt, closedTy] at h ⊢
+    simp only [tyAt, boundTy] at h ⊢
     rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h
   | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp only [tyAt] at h ⊢; exact resolve_closed hO _ h
+    simp only [tyAt, boundTy] at h ⊢; exact resolve_closed hO _ h
 theorem resolve_tysAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) : ∀ {ts : List Ty}, closedTys (tysAt Θ ts) = true →
+    (hT : TyOk O Θ env) : ∀ {ts : List Ty}, boundTys Θ ts = true →
       O.resolve_all (env_types env) ts = tysAt Θ ts
   | [], _ => by rw [hO.resolve_all]; rfl
   | t :: ts, h => by
-    simp only [tysAt, closedTys, Bool.and_eq_true] at h ⊢
+    simp only [tysAt, boundTys, Bool.and_eq_true] at h ⊢
     rw [hO.resolve_all]
     show O.resolve _ t :: O.resolve_all _ ts = _
     rw [resolve_tyAt hO hT h.1, resolve_tysAt hO hT h.2]
 end
 
-/-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where they
-are closed there. -/
+theorem lookup_tenv_mem {α : Type} {l : List (Id × α)} {a : Id} {u : α} (h : l.lookup a = some u) :
+    (a, u) ∈ l := by
+  induction l with
+  | nil => simp at h
+  | cons p l ih =>
+    obtain ⟨y, w⟩ := p
+    rw [List.lookup_cons] at h
+    split at h
+    · next hy => cases h; rw [beq_iff_eq.mp hy]; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih h)
+
+theorem lookup_absTys {as : List Id} {a : Id} {u : Ty} (h : (absTys as).lookup a = some u) :
+    u = .TypeParameter a ∧ a ∈ as := by
+  have hm := lookup_tenv_mem h
+  simp only [absTys, List.mem_map, Prod.mk.injEq] at hm
+  obtain ⟨_, hm, rfl, rfl⟩ := hm
+  exact ⟨rfl, hm⟩
+
+/-- The type parameters in scope of `S`, those of the input at most, have their types in the
+environments that bind no types. -/
+def TyOk0 (O : Oracle) (S : LSig) : Prop := ∀ env, env_types env = [] → TyOk O S.tenv env
+
+theorem baseTy_lookup {S : LSig} (h : S.baseTy = true) {a : Id} {u : Ty}
+    (hu : S.tenv.lookup a = some u) : u = .TypeParameter a := by
+  have := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 _ (lookup_tenv_mem hu)
+  split at this
+  · next b hb =>
+    obtain rfl : b = a := beq_iff_eq.mp this
+    exact hb
+  · cases this
+
+/-- Only those are in scope in the body of a function that has no type parameters of its own. -/
+theorem baseTy_scope {S : LSig} {tparams : List Id} {θ : List Ty}
+    (h : (S.scope (some θ) tparams).baseTy = true) : tparams.zip θ = [] := by
+  have h1 := beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).1
+  simp only [LSig.scope, LSig.at, absTys, List.length_append, List.length_map] at h1
+  exact List.length_eq_zero_iff.mp (by omega)
+
+theorem tyOk0_nil {O : Oracle} {S : LSig} (h : S.tenv = []) : TyOk0 O S := fun env _ => by
+  rw [h]; exact tyOk_nil O env
+
+theorem lookup_bind_types {tparams : List Id} {a : Id} (ha : a ∉ tparams) (tenv : List TypeBinding) :
+    ∀ tps : List Ty, lookup_type (bind_types tparams tps tenv) a = none := by
+  induction tparams with
+  | nil => intro tps; simp [bind_types, lookup_type]
+  | cons b as ih =>
+    intro tps
+    simp only [List.mem_cons, not_or] at ha
+    cases tps with
+    | nil => simp [bind_types, lookup_type]
+    | cons t ts => simp only [bind_types, lookup_type, dite_eq_right ha.1, ih ha.2]
+
+theorem lookup_bind_zip (a : Id) (tenv : List TypeBinding) : ∀ {tparams : List Id} {tps θ : List Ty},
+    tps.length = θ.length → (tparams.zip θ).lookup a = none →
+      lookup_type (bind_types tparams tps tenv) a = none
+  | [], _, _, _, _ => by simp [bind_types, lookup_type]
+  | _ :: _, [], _, _, _ => by simp [bind_types, lookup_type]
+  | _ :: _, _ :: _, [], hl, _ => by simp at hl
+  | b :: _, _ :: tps, _ :: θ, hl, h => by
+    simp only [List.zip_cons_cons, List.lookup_cons] at h
+    split at h
+    · cases h
+    · next hb =>
+      have hb : a ≠ b := by simpa using hb
+      simp only [bind_types, lookup_type, dite_eq_right hb]
+      exact lookup_bind_zip a tenv (by simpa using hl) h
+
+/-- A type parameter that an environment doesn't bind is a type of its own there. -/
+theorem resolve_unbound {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {a : Id}
+    (h : lookup_type tenv a = none) : O.resolve tenv (.TypeParameter a) = .TypeParameter a := by
+  rw [hO.resolve]; simp [h]
+
+/-- The type parameters of the input are types of their own where no type is bound. -/
+theorem tyOk0_base {O : Oracle} (hO : O.Sound) {S : LSig} (h : S.baseTy = true) : TyOk0 O S :=
+  fun env he a u hu => by
+    obtain rfl := baseTy_lookup h hu
+    exact resolve_unbound hO (by rw [he]; simp [lookup_type])
+
+/-- The type parameters of the input are types of their own where no type is bound. -/
+theorem tyOk_abs {O : Oracle} (hO : O.Sound) (as : List Id) {env : Env} (he : env_types env = []) :
+    TyOk O (absTys as) env := fun a u h => by
+  obtain ⟨rfl, -⟩ := lookup_absTys h
+  exact resolve_unbound hO (by rw [he]; simp [lookup_type])
+
+/-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where their
+type parameters have types in `Θ`. -/
 theorem resolve_all_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) {tps : List Ty} (h : closedTys (tps.map (tyAt Θ)) = true) :
+    (hT : TyOk O Θ env) {tps : List Ty} (h : boundTys Θ tps = true) :
     O.resolve_all (env_types env) tps = tps.map (tyAt Θ) := by
-  rw [← tysAt_eq_map] at h ⊢
+  rw [← tysAt_eq_map]
   exact resolve_tysAt hO hT h
 
 /-- Type arguments of their types resolve to them. -/
@@ -2925,6 +3210,21 @@ def pick : List Param → List Expr → Id → Option Expr
   | .Param f _ :: fs, a :: as, sel => if f = sel then some a else pick fs as sel
   | _, _, _ => none
 
+/-- The fields `fields` select no field of a quotient, which the input's graph may answer. -/
+def LSig.plainFields (S : LSig) (fields : List Param) : Bool :=
+  fields.all fun | .Param f _ => !S.quotf f
+
+theorem LSig.plainFields_pick {S : LSig} : ∀ {fields : List Param} {args : List Expr} {f : Id}
+    {a : Expr}, S.plainFields fields = true → pick fields args f = some a → S.quotf f = false
+  | .Param g _ :: fs, b :: bs, f, a, h, hp => by
+    simp only [LSig.plainFields, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [pick] at hp
+    split at hp
+    · next he => subst he; exact h.1
+    · exact LSig.plainFields_pick (fields := fs) (args := bs) (by simpa [LSig.plainFields] using h.2) hp
+  | [], _, _, _, _, hp => by simp [pick] at hp
+  | .Param _ _ :: _, [], _, _, _, hp => by simp [pick] at hp
+
 /-- A comparison, whose value is a Boolean wherever it has one. -/
 def cmpShaped : Expr → Bool
   | .GreaterEquals _ _ | .GreaterThan _ _ | .LessEquals _ _ | .LessThan _ _ => true
@@ -2987,15 +3287,15 @@ def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
 def trueCtx (Γ : Id → Option (Expr × LK)) (x : Id) : Id → Option (Expr × LK) :=
   fun z => if z = x then some (.BooleanLiteral true, .bool) else Γ z
 
-/-- `Γ` in the body of a universal quantifier of the parameter `x`, of the kind `k`: `x` itself,
-and the variables that `Γ` lowers to variables other than `x`. -/
+/-- `Γ` in the body of a universal quantifier of the parameter `x`, of the kind `k`, lowered to the
+parameter `x'`: `x` itself, and the variables that `Γ` lowers to expressions in which `x'` isn't
+free. -/
 def forallCtx (Γ : Id → Option (Expr × LK)) (x x' : Id) (k : LK) :
     Id → Option (Expr × LK) :=
   fun z => if z = x then some (.Variable x', k) else
     match Γ z with
-    | some (.Variable y, k') => if y = x' then none else some (.Variable y, k')
-    | some (.IntegerLiteral i, k') => some (.IntegerLiteral i, k')
-    | _ => none
+    | some (a, k') => if occurs_free x' a then none else some (a, k')
+    | none => none
 
 /-- `Γ` in the body of a universal quantifier of the parameters `xs`, of the kinds `ks`, lowered
 to the parameters `xs'`: `forallCtx` of each, the first outermost. -/
@@ -3225,31 +3525,93 @@ theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = tru
   simp only [paramsEq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
   exact params_eq_of_all tyBeq_eq ps ps' h.1 h.2
 
-/-- The lambda of the parameters `ps` and the body `b` is one whose closures the constant `c`
-names, of the kind `k`: that of `LSig.lams`, or one of `LSig.lamRens`. -/
-def LSig.NamesLam (S : LSig) (c : Id) (ps : List Param) (b : Expr) (k : LK) : Prop :=
-  ∃ ps0 b0, S.lams c = some (ps0, b0, k) ∧ ((ps, b) = (ps0, b0) ∨ (ps, b) ∈ S.lamRens c)
+/-- The constant `c` names the closures, of the kind `k`, of the expression `e`, a lambda or lets
+around one: the lambda of `LSig.lams`, or one of `LSig.lamRens`, with the lets of `LSig.lamDefs`
+around it, which names no type parameter, or an expression of `LSig.lamInst` that is this one where the
+type parameters in scope are replaced by their types, as in the body of a function of these type
+parameters. -/
+def LSig.NamesLam (S : LSig) (c : Id) (e : Expr) (k : LK) : Prop :=
+  ∃ ps0 b0, S.lams c = some (ps0, b0, k) ∧ ∃ q, (q = (ps0, b0) ∨ q ∈ S.lamRens c) ∧
+    (Inox.TypeSubst.esubst Inox.TypeSubst.unitS e = e ∧ e = letsE (S.lamDefs c) (.Lambda q.1 q.2) ∨
+      S.lamInst e = true ∧ (∀ a u, S.tenv.lookup a = some u → erase u = u) ∧
+      Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS S.tenv)) e = e ∧
+      Inox.TypeSubst.esubst (Inox.TypeSubst.instS S.tenv) e = letsE (S.lamDefs c) (.Lambda q.1 q.2))
 
-/-- The kind of the closures of a lambda that the constant `c` names (`LSig.NamesLam`). -/
-def LSig.lamOf (S : LSig) (c : Id) (ps : List Param) (b : Expr) : Option LK :=
+/-- The kind of the closures of an expression that the constant `c` names (`LSig.NamesLam`). -/
+def LSig.lamOf (S : LSig) (c : Id) (e : Expr) : Option LK :=
   (S.lams c).bind fun (ps0, b0, k) =>
-    if ((ps0, b0) :: S.lamRens c).any fun q => paramsEq 1000 ps q.1 && exprEq 1000 b q.2 then
-      some k
-    else none
+    let named (e : Expr) : Bool :=
+      ((ps0, b0) :: S.lamRens c).any fun q => exprEq 1000 e (letsE (S.lamDefs c) (.Lambda q.1 q.2))
+    if named e && exprEq 1000 (Inox.TypeSubst.esubst Inox.TypeSubst.unitS e) e || (!S.tenv.isEmpty && S.lamInst e && (S.tenv.all fun p => tyEq 1000 (erase p.2) p.2) &&
+        named (Inox.TypeSubst.esubst (Inox.TypeSubst.instS S.tenv) e) &&
+        exprEq 1000 (Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS S.tenv)) e) e)
+    then some k else none
 
-theorem LSig.lamOf_spec {S : LSig} {c : Id} {ps : List Param} {b : Expr} {k : LK}
-    (h : S.lamOf c ps b = some k) : S.NamesLam c ps b k := by
+theorem LSig.lamOf_spec {S : LSig} {c : Id} {e : Expr} {k : LK}
+    (h : S.lamOf c e = some k) : S.NamesLam c e k := by
   obtain ⟨⟨ps0, b0, k0⟩, hl, h⟩ := Option.bind_eq_some_iff.mp h
   dsimp only at h
+  have named : ∀ {e : Expr}, (((ps0, b0) :: S.lamRens c).any fun q =>
+      exprEq 1000 e (letsE (S.lamDefs c) (.Lambda q.1 q.2))) = true →
+      ∃ q, (q = (ps0, b0) ∨ q ∈ S.lamRens c) ∧ e = letsE (S.lamDefs c) (.Lambda q.1 q.2) := by
+    intro e ha
+    obtain ⟨q, hm, he⟩ := List.any_eq_true.mp ha
+    exact ⟨q, by simpa using hm, exprEq_eq _ _ _ he⟩
   split at h
   · next ha =>
     cases h
-    obtain ⟨⟨ps', b'⟩, hm, he⟩ := List.any_eq_true.mp ha
-    simp only [Bool.and_eq_true] at he
-    cases paramsEq_eq he.1
-    cases exprEq_eq _ _ _ he.2
-    exact ⟨ps0, b0, hl, by simpa using hm⟩
+    rw [Bool.or_eq_true] at ha
+    rcases ha with ha | ha
+    · rw [Bool.and_eq_true] at ha
+      obtain ⟨q, hq, he⟩ := named ha.1
+      exact ⟨ps0, b0, hl, q, hq, .inl ⟨exprEq_eq _ _ _ ha.2, he⟩⟩
+    · simp only [Bool.and_eq_true, List.all_eq_true] at ha
+      obtain ⟨⟨⟨⟨-, hi⟩, ht⟩, hn⟩, hx⟩ := ha
+      obtain ⟨q, hq, he⟩ := named hn
+      exact ⟨ps0, b0, hl, q, hq, .inr ⟨hi, fun a u hu => tyEq_eq _ _ _ (ht _ (lookup_tenv_mem hu)),
+        exprEq_eq _ _ _ hx, he⟩⟩
   · cases h
+
+/-- The lets around a lambda, and the lambda. -/
+def peelLets : Expr → List (Id × Expr) × Expr
+  | .Let x a b => ((x, a) :: (peelLets b).1, (peelLets b).2)
+  | e => ([], e)
+
+theorem peelLets_eq (e : Expr) : letsE (peelLets e).1 (peelLets e).2 = e := by
+  fun_induction peelLets e with
+  | case1 x a b ih =>
+    simp only [letsE] at ih
+    simp only [letsE, List.foldr_cons, ih]
+  | case2 => rfl
+
+theorem isLetsLam_letsE (ps : List Param) (b : Expr) : ∀ ds : List (Id × Expr),
+    isLetsLam (letsE ds (.Lambda ps b)) = true
+  | [] => rfl
+  | _ :: ds => isLetsLam_letsE ps b ds
+
+theorem peelLets_lam (e : Expr) (h : isLetsLam e = true) :
+    ∃ ps b, (peelLets e).2 = .Lambda ps b := by
+  fun_induction peelLets e with
+  | case1 x a b ih => exact ih h
+  | case2 e hn =>
+    cases e <;> first | exact ⟨_, _, rfl⟩ | cases h | exact absurd rfl (hn _ _ _)
+
+theorem isLetsLam_esubst (σ : Id → Option Ty) (e : Expr) :
+    isLetsLam (Inox.TypeSubst.esubst σ e) = isLetsLam e := by
+  fun_induction peelLets e with
+  | case1 x a b ih => simpa only [Inox.TypeSubst.esubst, isLetsLam] using ih
+  | case2 e hn =>
+    cases e <;> first | exact absurd rfl (hn _ _ _) | simp only [Inox.TypeSubst.esubst, isLetsLam]
+
+/-- What a constant names is lets around a lambda. -/
+theorem LSig.NamesLam.lets {S : LSig} {c : Id} {e : Expr} {k : LK} (h : S.NamesLam c e k) :
+    ∃ ps b, e = letsE (peelLets e).1 (.Lambda ps b) := by
+  have he : isLetsLam e = true := by
+    obtain ⟨_, _, _, q, _, ⟨_, h⟩ | ⟨_, _, _, h⟩⟩ := h
+    · rw [h]; exact isLetsLam_letsE _ _ _
+    · rw [← isLetsLam_esubst (Inox.TypeSubst.instS S.tenv), h]; exact isLetsLam_letsE _ _ _
+  obtain ⟨ps, b, hb⟩ := peelLets_lam e he
+  exact ⟨ps, b, by rw [← hb]; exact (peelLets_eq e).symm⟩
 
 /-- The types `Ts` and `Ts'` are the same, position by position. -/
 def tysEqB (Ts Ts' : List Ty) : Bool := tysBeq Ts Ts'
@@ -3259,7 +3621,7 @@ theorem tysEqB_eq {Ts Ts' : List Ty} (h : tysEqB Ts Ts' = true) : Ts = Ts' :=
 
 /-- `TysAt`, as a check. -/
 def tysAtB (Θ : List (Id × Ty)) (tps θ : List Ty) : Bool :=
-  tysEqB (tps.map (tyAt Θ)) θ && closedTys θ
+  tysEqB (tps.map (tyAt Θ)) θ && boundTys Θ tps
 
 theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ = true) :
     TysAt Θ tps θ := by
@@ -3270,14 +3632,14 @@ theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ
 arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. The
 constructions of quotients are lowered to calls of functions (`LSig.absf`) instead. -/
 def LSig.CtorAt (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Prop :=
-  S.quots c = false ∧ (S.ctors1 c = some c' ∨ (closedTys (tps.map (tyAt S.tenv)) = true ∧
+  S.quots c = false ∧ (S.ctors1 c = some c' ∨ (boundTys S.tenv tps = true ∧
     S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c'))
 
 /-- The constructor of `LSig.CtorAt`. -/
 def LSig.ctorAt (S : LSig) (c : Id) (tps : List Ty) : Option Id :=
   if S.quots c then none else match S.ctors1 c with
   | some c' => some c'
-  | none => if closedTys (tps.map (tyAt S.tenv)) then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
+  | none => if boundTys S.tenv tps then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
     else none
 
 theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt c tps = some c') :
@@ -3295,7 +3657,7 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
 
 /-- `LSig.CtorAt`, as a check. -/
 def LSig.ctorAtB (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Bool :=
-  !S.quots c && (S.ctors1 c == some c' || (closedTys (tps.map (tyAt S.tenv)) &&
+  !S.quots c && (S.ctors1 c == some c' || (boundTys S.tenv tps &&
     S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c'))
 
 theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps c' = true) :
@@ -3303,37 +3665,39 @@ theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps
   simpa [LSig.ctorAtB, LSig.CtorAt] using h
 
 /-- The function of `LSig.absf` that the constructions of a quotient with the type arguments `tps` are
-lowered to calls of, where these are closed. -/
+lowered to calls of, where `S.tenv` gives their type parameters types (`boundTys`). -/
 def LSig.absAt (S : LSig) (c : Id) (tps : List Ty) : Option (Id × Id × LK) :=
-  if closedTys (tps.map (tyAt S.tenv)) then S.absf c (erase_all (tps.map (tyAt S.tenv))) else none
+  if boundTys S.tenv tps then S.absf c (erase_all (tps.map (tyAt S.tenv))) else none
 
 theorem absAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × Id × LK}
-    (h : S.absAt c tps = some r) : closedTys (tps.map (tyAt S.tenv)) = true ∧
+    (h : S.absAt c tps = some r) : boundTys S.tenv tps = true ∧
       S.absf c (erase_all (tps.map (tyAt S.tenv))) = some r := by
   unfold LSig.absAt at h
   split at h
   · next hc => exact ⟨hc, h⟩
   · cases h
 
-/-- The instance of the constructions of `c` with the type arguments `tps`, where these are closed,
-and the kinds of its fields. -/
+/-- The instance of the constructions of `c` with the type arguments `tps`, where `S.tenv` gives
+their type parameters types (`boundTys`), and the kinds of its fields. -/
 def LSig.kindsAt (S : LSig) (c : Id) (tps : List Ty) : Option (Id × List LK) :=
-  if closedTys (tps.map (tyAt S.tenv)) then S.kinds c (erase_all (tps.map (tyAt S.tenv))) else none
+  if boundTys S.tenv tps then S.kinds c (erase_all (tps.map (tyAt S.tenv))) else none
 
 theorem kindsAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × List LK}
-    (h : S.kindsAt c tps = some r) : closedTys (tps.map (tyAt S.tenv)) = true ∧
+    (h : S.kindsAt c tps = some r) : boundTys S.tenv tps = true ∧
       S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some r := by
   unfold LSig.kindsAt at h
   split at h
   · next hc => exact ⟨hc, h⟩
   · cases h
 
-/-- The types of the type parameters of the function `f` that the lowering inlines, in its body,
+/-- The types of the type parameters in the body of the function `f` that the lowering inlines,
 where it is called with the type arguments `tps` and the type parameters in scope have the types
-`Θ`: none, where these don't tell the type arguments. -/
+`Θ`: of its own, unless `Θ` doesn't tell the type arguments, and those of the input
+(`LSig.scope`). -/
 def LSig.inlEnv (S : LSig) (Θ : List (Id × Ty)) (f : Id) (tps : List Ty) : List (Id × Ty) :=
   match S.inlT f with
-  | some tparams => if tysAtB Θ tps (tps.map (tyAt Θ)) then tparams.zip (tps.map (tyAt Θ)) else []
+  | some tparams =>
+    (S.scope (if tysAtB Θ tps (tps.map (tyAt Θ)) then some (tps.map (tyAt Θ)) else none) tparams).tenv
   | none => []
 
 /-- The function that the calls of `f` with the type arguments `tps` are lowered to calls of, with
@@ -3373,6 +3737,51 @@ theorem unintAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
     simp only [Bool.and_eq_true] at hc
     exact ⟨_, h, tysAt_of hc.1, tysEqB_eq hc.2⟩
   · cases h
+
+/-- The calls of the uninterpreted function `f` at the type arguments `θ` are lowered to applications
+of the function value `c`, by calls of `g`. -/
+def LSig.UnintAt (S : LSig) (f : Id) (θ : List Ty) (c g : Id) : Prop :=
+  (θ = [] ∧ S.unints f = some (c, g)) ∨ S.unintsT f θ = some (c, g)
+
+/-- What the calls of the uninterpreted function `f` with the type arguments `tps` are lowered to
+applications of (`UnintAt`), with the types of the type arguments at the instance. -/
+def LSig.unintOf (S : LSig) (f : Id) (tps : List Ty) : Option (List Ty × Id × Id) :=
+  match (if tps.isEmpty then S.unints f else none) with
+  | some r => some ([], r)
+  | none => (S.unintAt f tps).map fun r => (tps.map (tyAt S.tenv), r)
+
+theorem unintOf_spec {S : LSig} {f : Id} {tps θ : List Ty} {c g : Id}
+    (h : S.unintOf f tps = some (θ, c, g)) :
+    S.UnintAt f θ c g ∧ TysAt S.tenv tps θ ∧ erase_all θ = θ := by
+  unfold LSig.unintOf at h
+  split at h
+  · next r hr =>
+    cases h
+    split at hr
+    · next he =>
+      rw [List.isEmpty_iff] at he
+      subst he
+      exact ⟨.inl ⟨rfl, hr⟩, ⟨rfl, rfl⟩, rfl⟩
+    · cases hr
+  · obtain ⟨r, hr, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    obtain ⟨θ', hu, ht, hte⟩ := unintAt_spec hr
+    obtain rfl := ht.1
+    exact ⟨.inr hu, ht, hte⟩
+
+/-- The refinement of the results of the uninterpreted function `f` at the type arguments `θ`:
+its parameters and its result, and the refinement. -/
+def LSig.uref (S : LSig) (f : Id) (θ : List Ty) : Option (List Id × Id × Expr) :=
+  (S.urefs.find? fun q => q.1.1 == f && tysEqB q.1.2 θ).map (·.2)
+
+theorem uref_mem {S : LSig} {f : Id} {θ : List Ty} {x : List Id × Id × Expr}
+    (h : S.uref f θ = some x) : ((f, θ), x) ∈ S.urefs := by
+  obtain ⟨⟨⟨f', θ'⟩, y⟩, hq, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hp
+  obtain ⟨rfl, hθ⟩ := hp
+  obtain rfl := tysEqB_eq hθ
+  exact List.mem_of_find?_eq_some hq
 
 /-- The operations whose operands are matched position by position, by a tag. -/
 def kids : Expr → Option (Nat × List Expr)
@@ -3439,6 +3848,12 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
       if y = x then none
       else findVar x n b e' <|> (findVar y n b e').bind fun a' => findVar x n a a'
     | .FunctionInvocation _ _ es, .FunctionInvocation _ _ es' => all es es'
+    | .Application f es, .FunctionInvocation _ _ es' | .Application f es, .UninterpretedCall _ _ es' =>
+      all (f :: es) es'
+    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' =>
+      if es'.length = es.length + 1 then all es es'.tail else all es es'
+    | .UninterpretedCall _ _ es, .UninterpretedCall _ _ es' => all es es'
+    | .Application f es, .Application f' es' => all (f :: es) (f' :: es')
     | .ADT _ _ es, .ADT _ _ es' => all es es'
     | .IsConstructor a _, .IsConstructor a' _ => findVar x n a a'
     | .ADTSelector a _, .ADTSelector a' _ => findVar x n a a'
@@ -3543,7 +3958,7 @@ def kindOfTy (S : LSig) : Ty → Option LK
   | .IntegerType => some .int
   | .BooleanType => some .bool
   | .RealType => some .real
-  | .BVType s w => some (.bv s w)
+  | .BVType s w => some (if s then .sbv w else .bv false w)
   | .StringType => some .str
   | .CharType => some .char
   | .UnitType => some .unit
@@ -3556,11 +3971,18 @@ def kindOfTy (S : LSig) : Ty → Option LK
   | .MapType A B => (kindOfTy S A).bind fun k => (kindOfTy S B).map
       (.mmap (closedErase A) (closedErase B) k)
   | .RefinementType _ U _ => kindOfTy S U
+  | .FunctionType Ts U => (S.cfn (erase (.FunctionType Ts U))).map .code
+  | .PiType ps U => (S.cfn (erase (.PiType ps U))).map .code
+  | .SigmaType ps U => (kindOfTy S U).bind fun k => (kindsOfPs S ps).map fun ks => .tuple (ks ++ [k])
   | _ => none
 /-- `kindOfTy` of each type. -/
 def kindsOfTys (S : LSig) : List Ty → Option (List LK)
   | [] => some []
   | t :: ts => (kindOfTy S t).bind fun k => (kindsOfTys S ts).map (k :: ·)
+/-- `kindOfTy` of the type of each parameter. -/
+def kindsOfPs (S : LSig) : List Param → Option (List LK)
+  | [] => some []
+  | .Param _ T :: ps => (kindOfTy S T).bind fun k => (kindsOfPs S ps).map (k :: ·)
 end
 
 /-- The kind that values of the type `T` are lowered at, where the type parameters have their
@@ -3581,13 +4003,19 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .FPLiteral e s _ => some (.fp e s)
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some .rm
-  | .FunctionInvocation f tps _ => (S.funAt f tps).map (·.2.2)
+  | .FunctionInvocation f tps es => match S.funAt f tps, es with
+    | some (_, _, k), _ => some k
+    -- a call of a function that reads the representation of a quotient
+    | none, [a] => match kindOf S Γ a with
+      | some (.data i) => (S.reads f i).map (·.2)
+      | _ => none
+    | none, _ => none
   | .Application f _ => match kindOf S Γ f with
     | some (.code g) | some (.fn g _) => (S.apps g).map (·.2)
     | _ => none
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with
-    | some (.data i) => S.fieldKinds i f
+    | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f
     | _ => (S.insts f).head?.bind (S.fieldKinds · f)
   | .Tuple _ => none
   | .TupleSelect a i => match kindOf S Γ a with
@@ -3708,7 +4136,7 @@ def eqLK (E F : Id → Bool) : LK → Bool
   | .data s => F s
   | .mset _ e => clK E F e
   | .mmap _ _ k w => elK E k && clK E F w
-  | .tuple ks => eqLKs E F ks
+  | .tuple ks | .tupd _ ks => eqLKs E F ks
   | _ => false
 /-- `eqLK` of each kind. -/
 def eqLKs (E F : Id → Bool) : List LK → Bool
@@ -3733,7 +4161,7 @@ mutual
 /-- The kinds of `eqLK` whose values the semantics always compares: those without function values. -/
 def eqLKt (E : Id → Bool) : LK → Bool
   | .prim => true
-  | .tuple ks => eqLKts E ks
+  | .tuple ks | .tupd _ ks => eqLKts E ks
   | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .mset _ e => elK E e
@@ -3963,33 +4391,62 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
     case Lambda => exact .weaken (.lambda _ _) h
     case Forall => exact .weaken (.forallQ _ _) h
 
+/-- Whether `e` never runs out of fuel, in at most `n` steps of the check: a variable, a literal, a
+field or a test of the constructor of such an expression, or a construction of such expressions
+by a constructor of `ni`, whose construction never runs out of fuel (`LSig.noInvB`). -/
+def nofB (ni : Id → List Ty → Bool) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => match e with
+    | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ => true
+    | .ADTSelector b _ | .IsConstructor b _ => nofB ni n b
+    | .ADT c tps es => ni c tps && es.all (nofB ni n ·)
+    | _ => false
+
+/-- The constructors that `nofB` reads: those that `S` lowers, which have no invariant in
+`S.invs`, and so none in the input under partial functions (`LowersHyps.noInv`). -/
+def LSig.noInvB (S : LSig) (c : Id) (tps : List Ty) : Bool :=
+  (S.invs c).isNone && (S.ctors c tps).isSome
+
 mutual
 
 /-- Whether `e` gets stuck wherever `a` does, where the variables of `Γ` have values of their kinds:
-it evaluates `a` after operands that can't get stuck only (`totalB`), whatever they evaluate to. -/
-def strictB : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+it evaluates `a` after operands that can't get stuck (`totalB`) or can't run out of fuel (`nofB`,
+of the constructors `ni`) only, whatever they evaluate to. -/
+def strictB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, Γ, a, e => exprEq 1000 a e ||
     match e with
     | .Not b | .UMinus b | .ADTSelector b _ | .IsConstructor b _ | .TupleSelect b _
-    | .Implies b _ | .Let _ b _ => strictB n Γ a b
+    | .Implies b _ | .Let _ b _ => strictB ni n Γ a b
     | .Plus b c | .Minus b c | .Times b c | .Division b c | .Remainder b c | .Modulo b c
-    | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c =>
-      strictB n Γ a b || (totalB 1000 Γ b .any && strictB n Γ a c)
-    | .Assume p b => strictB n Γ a p || (totalB 1000 Γ p .bool && strictB n Γ a b)
+    | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c
+    | .SetAdd b c | .ElementOfSet b c | .SubsetOf b c | .SetUnion b c | .SetIntersection b c
+    | .SetDifference b c | .MapApply b c =>
+      strictB ni n Γ a b || ((totalB 1000 Γ b .any || nofB ni 1000 b) && strictB ni n Γ a c)
+    | .Assume p b => strictB ni n Γ a p || (totalB 1000 Γ p .bool && strictB ni n Γ a b)
     | .IfExpr c b d =>
-      strictB n Γ a c || (totalB 1000 Γ c .bool && strictB n Γ a b && strictB n Γ a d)
-    | .And (b :: _) | .Or (b :: _) => strictB n Γ a b
-    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es => strictL n Γ a es
+      strictB ni n Γ a c || (totalB 1000 Γ c .bool && strictB ni n Γ a b && strictB ni n Γ a d)
+    | .And (b :: _) | .Or (b :: _) => strictB ni n Γ a b
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es | .FiniteSet es _ => strictL ni n Γ a es
+    | .Application f es => strictL ni n Γ a (f :: es)
     | _ => false
 
 /-- `strictB` of operands that are evaluated in turn. -/
-def strictL : Nat → (Id → Option (Expr × LK)) → Expr → List Expr → Bool
+def strictL (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → List Expr → Bool
   | 0, _, _, _ => false
   | _, _, _, [] => false
-  | n + 1, Γ, a, e :: es => strictB n Γ a e || (totalB 1000 Γ e .any && strictL n Γ a es)
+  | n + 1, Γ, a, e :: es =>
+    strictB ni n Γ a e || ((totalB 1000 Γ e .any || nofB ni 1000 e) && strictL ni n Γ a es)
 
 end
+
+/-- `strictB`, also of an expression that isn't an operand of `e`, a construction by constructors of `ni`:
+it can't get stuck (`totalB`) but in the arguments that `e` always evaluates. -/
+def dropB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, a, e => strictB ni 1000 Γ a e || match a with
+    | .ADT c tps es => ni c tps && es.all fun x => totalB 1000 Γ x .any || dropB ni n Γ x e
+    | _ => false
 
 /-- The values of the lets of `ds` can't get stuck (`TotalK`) where the variables of `Γ` have values
 of their kinds and those of the lets before each have any values. -/
@@ -4024,19 +4481,20 @@ after them: under partial functions it has a value with any fuel, a total operan
 a constructor without fields or invariant, so that an entry that gets stuck in the input doesn't
 leave the lowered map to diverge on the default instead. -/
 def DefTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Prop :=
-  TotalK Γ d .any ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctorAt c tps).isSome ∧ S.invs c = none
+  (∃ k, TotalK Γ d k) ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctorAt c tps).isSome ∧ S.invs c = none
 
 /-- Whether the default of a finite map has a value with any fuel (`DefTotal`). -/
 def defTotalB (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Bool :=
   totalB 1000 Γ d .any || match d with
     | .ADT c tps [] => (S.ctorAt c tps).isSome && (S.invs c).isNone
+    | .Variable x => (Γ x).isSome
     | _ => false
 
 theorem defTotalB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
     (h : defTotalB S Γ d = true) : DefTotal S Γ d := by
   unfold defTotalB at h
   rcases Bool.or_eq_true _ _ ▸ h with h | h
-  · exact .inl (totalB_sound h)
+  · exact .inl ⟨_, totalB_sound h⟩
   · cases d with
     | ADT c tps args =>
       cases args with
@@ -4044,6 +4502,9 @@ theorem defTotalB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
         simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
         exact .inr ⟨c, tps, rfl, h.1, h.2⟩
       | cons _ _ => simp at h
+    | Variable x =>
+      obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp h
+      exact .inl ⟨p.2, .var hp⟩
     | _ => simp at h
 
 theorem chk_def {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}

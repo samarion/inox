@@ -1554,6 +1554,80 @@ theorem all_ext_eq {P : Program} : ∀ (xs xs' ys ys' : List Value), EVs xs xs' 
   | _, _, [], _ :: _, _, hy => by change equiv_values _ _ = true at hy; simp at hy
   | _, _, _ :: _, [], _, hy => by change equiv_values _ _ = true at hy; simp at hy
 
+/-- The call of a function on equivalent arguments is a proposition that the answers say holds on
+both or on neither. -/
+theorem prop_call_iff {P : Program} {f : Id} {tps : List Ty} {xs xs' : List Value}
+    (hx : EVs xs xs') :
+    (∃ fuel t cenv, call O P false fuel f tps [] xs = .Ok (.PropV t cenv) ∧
+        qa (.prop_holds P cenv t) = true) ↔
+      (∃ fuel t cenv, call O P false fuel f tps [] xs' = .Ok (.PropV t cenv) ∧
+        qa (.prop_holds P cenv t) = true) := by
+  have hc := fun n => (eqr_iff _ _).1 (call_respects (P := P) (gd := false) hR n f tps [] hx)
+  constructor
+  · rintro ⟨n, t, c, h1, h2⟩
+    obtain ⟨w, hw, he⟩ := (hc n).ok h1
+    obtain ⟨u, c', rfl⟩ := ev_prop_right he
+    exact ⟨n, u, c', hw, (qe_eq hqa (.prop_holds he)).symm.trans h2⟩
+  · rintro ⟨n, u, c', h1, h2⟩
+    have hr := hc n
+    rw [h1] at hr
+    cases hl : call O P false n f tps [] xs with
+    | Ok v =>
+      rw [hl] at hr
+      obtain ⟨t, c, rfl⟩ := ev_prop_left hr
+      exact ⟨n, t, c, hl, (qe_eq hqa (.prop_holds hr)).trans h2⟩
+    | Stuck => rw [hl] at hr; simp [RR] at hr
+    | OutOfFuel => rw [hl] at hr; simp [RR] at hr
+
+omit hR hqa in
+open Classical in
+/-- The truth of the call of the equivalence `f` on the representations of `a` and `b`, which
+`ext_equal` reads of values of a quotient where the call is a proposition. -/
+noncomputable def eqvHolds (O : Oracle) (qa : Question → Bool) (P : Program) (f : Id) (tps : List Ty)
+    (xs : List Value) (b : Value) : Bool :=
+  match xs with
+  | [x] => match b with
+    | .ADTV _ _ [y] => decide (∃ fuel t cenv,
+        (decide (call O P false fuel f tps [] [x, y] = .Ok (.PropV t cenv)) &&
+          qa (.prop_holds P cenv t)) = true)
+    | _ => false
+  | _ => false
+
+omit hR hqa in
+/-- `eqvHolds` is the same of equivalent values, where the truth of the calls of the equivalence
+is the same on equivalent arguments. -/
+theorem eqvHolds_eq_of {P : Program} {f : Id} {tps : List Ty}
+    (hc : ∀ {xs xs' : List Value}, EVs xs xs' →
+      ((∃ fuel t cenv, call O P false fuel f tps [] xs = .Ok (.PropV t cenv) ∧
+        qa (.prop_holds P cenv t) = true) ↔
+      (∃ fuel t cenv, call O P false fuel f tps [] xs' = .Ok (.PropV t cenv) ∧
+        qa (.prop_holds P cenv t) = true)))
+    {xs xs' : List Value} {b b' : Value}
+    (hx : EVs xs xs') (hb : EV b b') : eqvHolds O qa P f tps xs b = eqvHolds O qa P f tps xs' b' := by
+  rcases xs with _ | ⟨x, _ | ⟨x2, r⟩⟩ <;> rcases xs' with _ | ⟨x', _ | ⟨x2', r'⟩⟩ <;>
+    (try (change equiv_values _ _ = true at hx; simp [values_cons] at hx; done)) <;>
+    (try (simp only [eqvHolds]; done))
+  change equiv_values _ _ = true at hx
+  simp only [values_cons, Bool.and_eq_true] at hx
+  apply eqv_elim (motive := fun b b' =>
+    eqvHolds O qa P f tps [x] b = eqvHolds O qa P f tps [x'] b') b b' hb <;> intros <;>
+    (try (simp only [eqvHolds]; done))
+  · rename_i v hsc
+    cases v <;> (simp [scalar] at hsc) <;> rfl
+  · rename_i d tps' ys ys' hys
+    rcases ys with _ | ⟨y, _ | ⟨y2, r⟩⟩ <;> rcases ys' with _ | ⟨y', _ | ⟨y2', r'⟩⟩ <;>
+      (try (change equiv_values _ _ = true at hys; simp [values_cons] at hys; done)) <;>
+      (try (simp only [eqvHolds]; done))
+    change equiv_values _ _ = true at hys
+    simp only [values_cons, Bool.and_eq_true] at hys
+    simp only [eqvHolds, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
+    exact hc (xs := [x, y]) (xs' := [x', y'])
+      (by change equiv_values _ _ = true; simp only [values_cons, values_nil, hx.1, hys.1, Bool.and_self])
+
+theorem eqvHolds_eq {P : Program} {f : Id} {tps : List Ty} {xs xs' : List Value} {b b' : Value}
+    (hx : EVs xs xs') (hb : EV b b') : eqvHolds O qa P f tps xs b = eqvHolds O qa P f tps xs' b' :=
+  eqvHolds_eq_of (fun h => prop_call_iff hR hqa h) hx hb
+
 theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha : EV a a')
     (hb : EV b b') :
     O.rhsWith qa (.ext_equal P a b) = O.rhsWith qa (.ext_equal P a' b') := by
@@ -1581,7 +1655,11 @@ theorem rhs_ext_equal (hO : O.SoundRest) {P : Program} {a a' b b' : Value} (ha :
   case prop => simp only [decide_eq_decide, decide_eq_true_eq, hve]
   case adt c tps vs ws hvs =>
     split
-    · simp only [decide_eq_decide, decide_eq_true_eq, hve]
+    · next f _ =>
+      change (_ || eqvHolds O qa P f tps vs b) = (_ || eqvHolds O qa P f tps ws b')
+      rw [eqvHolds_eq hR hqa hvs hb]
+      congr 1
+      simp only [decide_eq_decide, decide_eq_true_eq, hve]
     · apply eqv_elim _ _ hb <;> intros <;> (try rfl)
       case scalar v hsc => cases v <;> (simp [scalar] at hsc) <;> rfl
       case adt d tps' ys ys' hys => simp only; rw [all_ext_eq hqa vs ws ys ys' hvs hys]
@@ -1775,6 +1853,7 @@ theorem rhs_sq (hO : O.SoundRest) (hR : O.Respects) (q q' : Question) (qa : Ques
 functions of the semantics as it defines them and answers alike on equivalent values. -/
 theorem _root_.Inox.Semantics.Oracle.Det.agree_sq (hO : O.SoundRest) (hR : O.Respects)
     {q q' : Question} {β γ : Bool} (h : O.Det q β) (hq : SQ q q') (h' : O.Det q' γ) : β = γ :=
-  Oracle.Det.agree_equiv sq_equivalence (rhs_sq hO hR) h hq h'
+  Oracle.DetC.classFun sq_equivalence (rhs_sq hO hR) (h.detC sq_equivalence (rhs_sq hO hR)) hq
+    (h'.detC sq_equivalence (rhs_sq hO hR))
 
 end Inox.QEquiv

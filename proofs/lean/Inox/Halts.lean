@@ -343,14 +343,6 @@ def pairKids : List ExprPair → List Expr
   | [] => []
   | .ExprPair k c :: rest => k :: c :: pairKids rest
 
-theorem pairKids_mem : ∀ {es : List ExprPair} {k c : Expr}, ExprPair.ExprPair k c ∈ es →
-    k ∈ pairKids es ∧ c ∈ pairKids es
-  | .ExprPair k' c' :: rest, k, c, h => by
-    rcases List.mem_cons.mp h with h | h
-    · cases h; simp [pairKids]
-    · have := pairKids_mem h
-      exact ⟨by simp [pairKids, this.1], by simp [pairKids, this.2]⟩
-
 /-- The operands of an operation that evaluates all of them, and calls no function other than an
 invariant of a sort or the equality of one: none where `e` is no such operation. -/
 def operands : Expr → Option (List Expr)
@@ -625,12 +617,12 @@ macro "dn_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 2000000 in
 /-- An expression whose subexpressions don't run out of fuel doesn't, where no sort has an equality
 of its own and the constructors that it applies are of sorts without invariant. -/
-theorem halts_step (hO : O.Sound) {e : Expr} {es : List Expr}
+theorem halts_step [G.Reads] (hO : O.Sound) {e : Expr} {es : List Expr}
     (hve : compares e = true → ∀ a b, VeDn O P n a b)
     (hs : subs e = some es) (hinv : ∀ c tps args, e = .ADT c tps args → NoInv P c)
     (H : ∀ a ∈ es, Dn (fevalA A G O P n env a)) : Dn (fevalA A G O P n env e) := by
   cases e <;> simp only [subs, operands, reduceCtorEq, Option.some.injEq] at hs <;> subst hs <;>
-    rw [fevalA] <;> (try replace hve := hve rfl) <;> dn_auto
+    rw [fevalA] <;> (try simp only [Graph.Reads.sel]) <;> (try replace hve := hve rfl) <;> dn_auto
 
 theorem bool_ok {a : Expr} {b : Bool} (h : feval_boolA A G O P n env a = .Ok b) :
     ∃ w, fevalA A G O P n env a = .Ok w := by
@@ -835,7 +827,7 @@ section Check
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
 /-- `halts_step`, by `opHaltB`. -/
-theorem opHaltB_sound (hO : O.Sound) {e : Expr} {es : List Expr} (h : opHaltB P e = true)
+theorem opHaltB_sound [G.Reads] (hO : O.Sound) {e : Expr} {es : List Expr} (h : opHaltB P e = true)
     (hs : subs e = some es) {n : Int} {env : Env} (H : ∀ a ∈ es, Dn (fevalA A G O P n env a)) :
     Dn (fevalA A G O P n env e) := by
   simp only [opHaltB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
@@ -847,7 +839,7 @@ theorem opHaltB_sound (hO : O.Sound) {e : Expr} {es : List Expr} (h : opHaltB P 
   · subst he; exact noInvB_sound h.2
 
 /-- An expression that `haltB` accepts never runs out of fuel. -/
-theorem haltB_sound (hO : O.Sound) : ∀ {m : Nat} {e : Expr}, haltB P m e = true →
+theorem haltB_sound [G.Reads] (hO : O.Sound) : ∀ {m : Nat} {e : Expr}, haltB P m e = true →
     ∀ (n : Int) (env : Env), Dn (fevalA A G O P n env e)
   | 0, _, h, _, _ => by simp [haltB] at h
   | m + 1, e, h, n, env => by

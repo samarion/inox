@@ -488,6 +488,9 @@ theorem inst {f : Id} {θ : List Ty} {g : Id} {tparams params : List Id} {ptypes
 include hT in
 /-- The program satisfies what is asked of its functions and constructors. -/
 theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O) A where
+  fnAns _ h := h.elim
+  fnRes _ h := h.elim
+  fnClass _ _ _ _ := id
   ok := {
     total := False.elim
     rept := False.elim
@@ -497,7 +500,8 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     interp := False.elim
     bnd := False.elim
     ext := False.elim
-    exp := False.elim }
+    exp := False.elim
+    expSel := False.elim }
   refl := .refl
   eucl := .eucl
   lawRel := by

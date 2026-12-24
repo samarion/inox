@@ -234,8 +234,8 @@ theorem part_values (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     intro T hT hf
     obtain ⟨T1, h1, rfl⟩ := Option.map_eq_some_iff.mp hT
     rcases partTy_eval hO hTW (solution_vars hsol hbs) _ _ _ h1 with ⟨v, hv, ht, ho⟩ | hn
-    · exact .inl ⟨v, fun A n => hv A _ n, Fits.strip hO hTW ⟨ht, ho (isFnTy_stripRefs hf)⟩⟩
-    · exact .inr fun v hv => hn ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph 0 v (hv _ _)
+    · exact .inl ⟨v, fun A n => hv A _ inferInstance n, Fits.strip hO hTW ⟨ht, ho (isFnTy_stripRefs hf)⟩⟩
+    · exact .inr fun v hv => hn ⟨fun _ _ _ => none, fun _ _ => none⟩ noGraph inferInstance 0 v (hv _ _)
   have huniq : ∀ {v w}, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
       (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok w) → w = v := fun hv hw => by
     have h1 := hv ⟨fun _ _ _ => none, fun _ _ => none⟩ 0
@@ -293,12 +293,6 @@ theorem part_values (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
 
 /-! ## The extension -/
 
-theorem addPart_program (R : InputRead) (d : PartDef) : (R.addPart d).program = R.program := rfl
-
-theorem addPart_ids (R : InputRead) (d : PartDef) :
-    (R.addPart d).vars.map Prod.fst = R.vars.map Prod.fst ++ d.vars.map Prod.fst :=
-  addVars_ids (by simp)
-
 /-- A path has the values of its type in bindings that extend those of the input. -/
 theorem partVal_append {R : InputRead} {vs : List Value} {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {p : Expr} {T : Ty}
@@ -312,11 +306,11 @@ theorem partVal_append {R : InputRead} {vs : List Value} {bs : List Binding}
   have h1 := hv (asmC noGraph O R.program) 0
   rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 p (Nat.lt_succ_self _) 0 [] _ _ hag] at h1
   rcases h with ⟨v0, hv0, -⟩ | hn
-  · have h2 := hv0 (asmC noGraph O R.program) noGraph 0
+  · have h2 := hv0 (asmC noGraph O R.program) noGraph inferInstance 0
     rw [h1] at h2
     cases h2
-    exact fun A n => hv0 A _ n
-  · exact absurd h1 (hn _ _ _ _)
+    exact fun A n => hv0 A _ inferInstance n
+  · exact absurd h1 (hn _ _ inferInstance _ _)
 
 /-- A solution of `R` extends to one of `R` extended by the parts of a definition of `partCheck`,
 where the variables of the definition have the parts, whatever other variables are bound. -/
@@ -404,9 +398,6 @@ theorem inputSolution_addParts (hO : O.Sound) : ∀ (ds : List PartDef) {R : Inp
       simpa only [List.append_assoc] using this
 
 /-! ## The theorem through the parts and the witnesses -/
-
-theorem addPart_interps (is : List Interpretation) (R : InputRead) (d : PartDef) :
-    ({ R with interps := is }).addPart d = { R.addPart d with interps := is } := rfl
 
 theorem addParts_interps (is : List Interpretation) : ∀ (ds : List PartDef) (R : InputRead),
     ({ R with interps := is }).addParts ds = { R.addParts ds with interps := is }

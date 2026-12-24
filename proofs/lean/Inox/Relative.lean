@@ -55,15 +55,6 @@ def GoodOn (ok : Equation → List SmtValue → Prop) (eqs : List Equation) (M :
     (ok e vs → __smtx_model_eval (setConsts M (bindValues e.params vs)) (__eo_to_smt e.term) =
       SmtValue.Boolean true)
 
-theorem goodOn_of_good {ok : Equation → List SmtValue → Prop} {eqs : List Equation}
-    {M : SmtModel} (h : Good eqs M) : GoodOn ok eqs M :=
-  fun e he vs hvs => ⟨⟨true, h e he vs hvs⟩, fun _ => h e he vs hvs⟩
-
-/-- `Good` is `GoodOn` the predicate that accepts every argument. -/
-theorem good_iff_goodOn {eqs : List Equation} {M : SmtModel} :
-    Good eqs M ↔ GoodOn (fun _ _ => True) eqs M :=
-  ⟨goodOn_of_good, fun h e he vs hvs => (h e he vs hvs).2 trivial⟩
-
 /-- Reinterpreting a constant that `keepsB` accepts keeps the models of `GoodOn`. -/
 theorem keepsOn_of_keepsB {ok : Equation → List SmtValue → Prop} {eqs : List Equation}
     {s : native_String} {T : SmtType} (h : keepsB eqs s T = true) : Keeps (GoodOn ok eqs) s T := by

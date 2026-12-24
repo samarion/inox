@@ -53,11 +53,6 @@ def AppRefl (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (C
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
     ∃ gg, G g = some gg ∧ ∀ r, gg (w' :: vs') = .Ok r → ∃ n v, fapply Gs O Ps n w vs = .Ok v
 
-/-- The calls of the uninterpreted function `f` at the type arguments `θ` are lowered to applications
-of the function value `c`, by calls of `g`. -/
-def LSig.UnintAt (S : LSig) (f : Id) (θ : List Ty) (c g : Id) : Prop :=
-  (θ = [] ∧ S.unints f = some (c, g)) ∨ S.unintsT f θ = some (c, g)
-
 /-- The graph `G` answers the applications that calls of uninterpreted functions are lowered to only
 where these calls have values. -/
 def UnintRefl (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
@@ -141,11 +136,11 @@ theorem eqLK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true
   | .mset _ e, h => clK_mono hF (k := e) h
   | .mmap _ _ k w, h => by
     simp only [eqLK, Bool.and_eq_true] at h ⊢; exact ⟨h.1, clK_mono hF h.2⟩
-  | .tuple ks, h => eqLKs_mono hF (ks := ks) h
+  | .tuple ks, h | .tupd _ ks, h => eqLKs_mono hF (ks := ks) h
   | .data _, h => hF _ h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ | .prim, _ => rfl
-  | .any, h | .fn _ _, h | .tupd _ _, h => by simp [eqLK] at h
+  | .any, h | .fn _ _, h => by simp [eqLK] at h
 theorem eqLKs_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :
     ∀ {ks : List LK}, eqLKs E F ks = true → eqLKs E F' ks = true
   | [], _ => rfl

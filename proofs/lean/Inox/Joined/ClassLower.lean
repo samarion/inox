@@ -43,10 +43,6 @@ def Plains : List Value → Prop
   | v :: vs => Plain v ∧ Plains vs
 end
 
-theorem plains_iff : ∀ {xs : List Value}, Plains xs ↔ ∀ x ∈ xs, Plain x
-  | [] => by simp [Plains]
-  | _ :: _ => by simp only [Plains, List.mem_cons, forall_eq_or_imp]; rw [plains_iff]
-
 /-- Erasing gives no refinement type. -/
 theorem erase_ne_refine (x : Id) (U : Ty) (p : Expr) : ∀ T : Ty, erase T ≠ .RefinementType x U p
   | .RefinementType _ T _ => by rw [erase_refinement]; exact erase_ne_refine x U p T
@@ -522,8 +518,8 @@ def ClassCd (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b
 
 /-- The codes by classes are `ClassCd`. -/
-theorem classCd_chain : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
-  ⟨classCodes_chain, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
+theorem classCd_chain (hO : O.SoundRest) : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
+  ⟨classCodes_chain hO, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
 
 /-- `lowerIn_csame` for `ClassCd`. -/
 theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → List Ty → Option Id}
@@ -531,17 +527,5 @@ theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : 
     lowerIn (pCs P) (pSs P) cd K τ U a = lowerIn (pCs P) (pSs P) cd K τ U b := by
   obtain ⟨-, c, rfl, hF⟩ := hC
   exact lowerIn_csame hF h hN
-
-/-- With `ClassCd`, values of one class at an erased function type have one code there. -/
-theorem cd_cstep {cd : Ty → Value → Int} (hC : ClassCd O P cd) {Ts : List Ty} {U : Ty}
-    {a b : Value} (h : CSame O P (erase (.FunctionType Ts U)) a b) :
-    cd (.FunctionType Ts U) a = cd (.FunctionType Ts U) b := by
-  obtain ⟨-, c, rfl, hF⟩ := hC
-  have hE : erase (erase (.FunctionType Ts U)) = erase (.FunctionType Ts U) := erase_erase _
-  simp only [erase] at hE h ⊢
-  induction h with
-  | step h => exact hF _ _ _ _ hE h
-  | symm _ ih => exact ih.symm
-  | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 end Inox.Joined

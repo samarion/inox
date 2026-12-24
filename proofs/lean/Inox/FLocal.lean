@@ -288,14 +288,14 @@ theorem agree_instance {ps : List Param} {b : Expr} {vs : List Value} {bs : List
   agree_binder (fun z hz hm => by simp [occurs_free, hz, hm]) hbs vars tys
 
 /-- A lambda applied in what it captures of an environment is applied in the environment. -/
-theorem fapply_capture (hA : ALocal A) (n : Int) (tys : List TypeBinding) (vars : List Binding)
+theorem fapply_capture [hG : G.Unfolds] (hA : ALocal A) (n : Int) (tys : List TypeBinding) (vars : List Binding)
     (ps : List Param) (b : Expr) (vs : List Value) :
     fapplyA A G O P n (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) vs =
       fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs := by
   have hc : capture (.Env tys vars) (.Lambda ps b) =
       .Env tys (env_vars (capture (.Env tys vars) (.Lambda ps b))) := by simp [capture, env_vars]
   rw [hc]
-  simp only [fapplyA]
+  simp only [fapplyA, hG.app]
   split
   · rfl
   · cases hbs : bind_all (param_ids ps) vs with
@@ -387,15 +387,6 @@ theorem asmC_true (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
       ∃ m, finstance G O P m env ps vs b = .Ok (.BoolV true)) :
     asmC G O P env ps b = some true :=
   (asmC_true_iff hO).2 fun vs hvs _ => (h vs (hvs (hw vs))).imp fun _ => ftinstance_of_bool
-
-/-- A quantifier fails where an instance at values of the types of its parameters evaluates to
-`false`. -/
-theorem asmC_false (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr}
-    (hw : ∀ vs, O.WFC (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps))
-    (h : ∃ vs, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps = true ∧
-      ∃ m, finstance G O P m env ps vs b = .Ok (.BoolV false)) :
-    asmC G O P env ps b = some false :=
-  (asmC_false_iff hO).2 (let ⟨vs, hvs, m, hm⟩ := h; ⟨vs, hw vs, hvs, m, ftinstance_of_bool hm⟩)
 
 /-- What the truth of a quantifier says of its instances. -/
 theorem asmC_inv (hO : O.Sound) {env : Env} {ps : List Param} {b : Expr} {r : Bool}

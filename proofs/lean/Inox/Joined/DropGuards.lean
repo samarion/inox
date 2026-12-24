@@ -74,16 +74,24 @@ def onlyBool : Expr → Bool
   | .Not _ | .And _ | .Or _ | .Implies _ _ | .Equals _ _ => true
   | _ => false
 
+/-- The condition `a` without its conjuncts that `gs` has, where others are left. -/
+def dropConj (gs : List Expr) : Expr → Expr
+  | .And es => match es.filter fun c => !gs.any (exprEq 1000 c) with
+    | [] => .And es
+    | [x] => x
+    | x :: y :: l => .And (x :: y :: l)
+  | a => a
+
 /-- `e` without the assumptions that `gs` has the conditions of, nor the premises of implications that
-`gs` has, `n` deep. -/
+`gs` has, or without the conjuncts of these that it has, `n` deep. -/
 def dropG (gs : List Expr) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, .Assume a b =>
     if (condParts a).all fun c => gs.any (exprEq 1000 c) then dropG gs n b
-    else .Assume (dropG gs n a) (dropG gs n b)
+    else .Assume (dropG gs n (dropConj gs a)) (dropG gs n b)
   | n + 1, .Implies a b =>
     if onlyBool b && (condParts a).all fun c => gs.any (exprEq 1000 c) then dropG gs n b
-    else .Implies (dropG gs n a) (dropG gs n b)
+    else .Implies (dropG gs n (dropConj gs a)) (dropG gs n b)
   | n + 1, e => mapParts (dropG gs n) e
 
 /-- The conjuncts of the conditions of the assumptions of `e`, `n` deep. -/
@@ -143,6 +151,46 @@ theorem condParts_true {a : Expr}
   · simp [feval_boolA, fevalA, hand _ h]
   · simp [feval_boolA, h a (.head _)]
 
+/-- A conjunction without some of its conjuncts that are true has the same value. -/
+theorem and_filter {p : Expr → Bool} : ∀ {es : List Expr},
+    (∀ c ∈ es, p c = false → fevalA A G O P n env c = .Ok (.BoolV true)) →
+      feval_andA A G O P n env (es.filter p) = feval_andA A G O P n env es
+  | [], _ => rfl
+  | e :: es, h => by
+    have ih := and_filter (es := es) fun c hc => h c (.tail _ hc)
+    cases hp : p e with
+    | false =>
+      rw [List.filter_cons_of_neg (by simp [hp]), ih]
+      simp only [feval_andA, feval_boolA, h e (.head _) hp, dite_true]
+    | true => rw [List.filter_cons_of_pos hp]; simp only [feval_andA, ih]
+
+/-- A condition without some of its conjuncts that are true is as true. -/
+theorem dropConj_bool {gs : List Expr} (hg : ∀ g ∈ gs, fevalA A G O P n env g = .Ok (.BoolV true))
+    (a : Expr) : feval_boolA A G O P n env (dropConj gs a) = feval_boolA A G O P n env a := by
+  unfold dropConj
+  split
+  · next es =>
+    have h := and_filter (A := A) (G := G) (O := O) (P := P) (n := n) (env := env)
+      (p := fun c => !gs.any (exprEq 1000 c)) (es := es) fun c _ hc => by
+        obtain ⟨g, hgm, he⟩ := List.any_eq_true.mp (by simpa using hc)
+        rw [exprEq_eq _ _ _ he]
+        exact hg g hgm
+    split
+    · rfl
+    · next x hx =>
+      rw [hx] at h
+      simp only [feval_boolA, fevalA, ← h, feval_andA]
+      cases fevalA A G O P n env x with
+      | Ok v => cases v with
+        | BoolV b => cases b <;> rfl
+        | _ => rfl
+      | Stuck => rfl
+      | OutOfFuel => rfl
+    · next x y l hx =>
+      rw [hx] at h
+      simp only [feval_boolA, fevalA, h]
+  · rfl
+
 /-- The values of an expression of `onlyBool` are Booleans. -/
 theorem onlyBool_ok {e : Expr} (h : onlyBool e = true) {v : Value}
     (hv : fevalA A G O P n env e = .Ok v) : ∃ c, v = .BoolV c := by
@@ -188,7 +236,9 @@ theorem dropG_eval {gs : List Expr} (hg : ∀ g ∈ gs, fevalA A G O P n env g =
             exact hg g hgm
         rw [ih]
         simp [fevalA, this]
-      · exact mapParts_eval ih (.Assume a b)
+      · rw [show Expr.Assume (dropG gs k (dropConj gs a)) (dropG gs k b) =
+          mapParts (dropG gs k) (.Assume (dropConj gs a) b) from rfl, mapParts_eval ih]
+        simp only [fevalA, dropConj_bool hg]
     · next k' a b hk =>
       cases hk
       split
@@ -202,7 +252,9 @@ theorem dropG_eval {gs : List Expr} (hg : ∀ g ∈ gs, fevalA A G O P n env g =
             exact hg g hgm
         rw [ih]
         exact (implies_eval this hc.1).symm
-      · exact mapParts_eval ih (.Implies a b)
+      · rw [show Expr.Implies (dropG gs k (dropConj gs a)) (dropG gs k b) =
+          mapParts (dropG gs k) (.Implies (dropConj gs a) b) from rfl, mapParts_eval ih]
+        simp only [fevalA, dropConj_bool hg]
     · next k' _ hk =>
       cases (Nat.succ.inj ‹k + 1 = _›)
       exact mapParts_eval ih _

@@ -26,17 +26,6 @@ def letEnv : List Id → List Value → List Binding → List Binding
   | x :: xs, v :: vs, l => letEnv xs vs (.Binding x v :: l)
   | _, _, l => l
 
-theorem feval_bind_off {z : Id} {e : Expr} (h : occurs_free z e = false) (tys : List TypeBinding)
-    (l : List Binding) (w : Value) (n : Int) :
-    feval G O P n (.Env tys (.Binding z w :: l)) e = feval G O P n (.Env tys l) e := by
-  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 e (Nat.lt_succ_self _) n tys _ _ ?_
-  refine Inox.Local.Agree.of_trim ?_
-  rw [Inox.Local.trim_eq, Inox.Local.trim_eq]
-  simp only [Inox.Local.tr, h, Bool.false_eq_true, false_and, ite_false]
-  refine Inox.Local.tr_seen l fun y hy => ?_
-  have hne : y ≠ z := by intro e; subst e; rw [h] at hy; cases hy
-  simp [hne, mem_id]
-
 theorem feval_list_bind_off {z : Id} (tys : List TypeBinding) (l : List Binding) (w : Value)
     (n : Int) : ∀ {es : List Expr}, occurs_free_exprs z es = false →
       feval_listA (asmC G O P) G O P n (.Env tys (.Binding z w :: l)) es =

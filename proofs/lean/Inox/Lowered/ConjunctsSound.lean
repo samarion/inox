@@ -46,7 +46,7 @@ def TruthSound (Gs : Graph) (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Or
     TysAt S.tenv tps tps → Inox.FMono.propForm body = true → Inox.FMono.propForm body' = true →
     (∀ fuel E, ftruth Gs O Ps fuel E body = .Ok true →
       ∃ m, ftruth Gs O Ps m E body' = .Ok true) →
-    Lowers (S.at (tparams.zip tps)) (inlineCtx Γ ps es) body' p' .any →
+    Lowers (S.scope (some tps) tparams) (inlineCtx Γ ps es) body' p' .any →
     ∀ fuel, ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true)
 
@@ -158,7 +158,7 @@ def CallRefSound (Gs : Graph) (rc : LSig → (Id → Option (Expr × LK)) → Ex
     (P : Program) (env' : Env) : Prop :=
   ∀ f tps es ps qs b tparams xs q, S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams →
     TysAt S.tenv tps tps →
-    rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) (.FunctionInvocation f tps es) qs b xs = some q →
+    rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) (.FunctionInvocation f tps es) qs b xs = some q →
     ∀ fuel, ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' q = .Ok true
 
@@ -242,7 +242,7 @@ def FalseSound (Gs : Graph) (S : LSig) (Γ : Id → Option (Expr × LK))
   (∀ f tps es ps qs b b' tparams ks, .FunctionInvocation f tps es ∈ X →
     S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams → TysAt S.tenv tps tps →
     PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks →
-    Lowers (S.at (tparams.zip tps)) (wx (instParams (tparams.zip tps) qs) (inlineCtx Γ ps es)) b b'
+    Lowers (S.scope (some tps) tparams) (wx (instParams (tparams.zip tps) qs) (inlineCtx Γ ps es)) b b'
       .prim →
     ∀ fuel, ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok false →
       ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' b' = .Ok (.BoolV false))
@@ -908,67 +908,10 @@ theorem lowerPropExList_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr 
 termination_by es => sizeOf es
 end
 
-/-- `lowerPropEx` evaluates to `true`, with enough fuel, when the constraint holds and satisfies
-`PropIn X`. -/
-theorem lowerPropEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound Gs S Γ O Ps env G P env') (hCS : TruthSound Gs S Γ O Ps env G P env')
-    (hDS : DataTruthSound Gs S M Γ O Ps env G P env') (hRS : RefTruthSound Gs rf Γ O Ps env G P env')
-    (hRC : CallRefSound Gs rc S Γ O Ps env G P env')
-    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth Gs O Ps fuel env e = .Ok true →
-      feval Gs O Ps fuel env e = .Ok (.BoolV true))
-    (hFS : FalseSound Gs S Γ wx O Ps env G P env' X)
-    {c c' : Expr} (hX : PropIn X c)
-    (h : lowerPropEx S lc M rf rc bn bl wx n Γ c = some c') {fuel : Int}
-    (hc : ftruth Gs O Ps fuel env c = .Ok true) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' c' = .Ok (.BoolV true) :=
-  lowerHoldsEx_true hO hL hCS hDS hRS hRC hbl hFS c hX h hc
-
-/-- `lowerCEx` evaluates to `true`, with enough fuel, where the first constraint holds (with
-`PropIn X`) and the typings and remaining constraints are true. -/
-theorem lowerCEx_eval (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound Gs S Γ O Ps env G P env') (hCS : TruthSound Gs S Γ O Ps env G P env')
-    (hDS : DataTruthSound Gs S M Γ O Ps env G P env') (hRS : RefTruthSound Gs rf Γ O Ps env G P env')
-    (hRC : CallRefSound Gs rc S Γ O Ps env G P env')
-    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth Gs O Ps fuel env e = .Ok true →
-      feval Gs O Ps fuel env e = .Ok (.BoolV true))
-    (hFS : FalseSound Gs S Γ wx O Ps env G P env' X)
-    {guards cs : List Expr} {c' : Expr}
-    (hX : ∀ c ∈ cs.head?, PropIn X c)
-    (h : lowerCEx S lc M rf rc bn bl wx n Γ guards cs = some c')
-    (hc : ∀ c ∈ cs.head?, ∃ fuel, ftruth Gs O Ps fuel env c = .Ok true)
-    (hcs : ∀ p ∈ guards ++ cs.tail, ∃ fuel, feval Gs O Ps fuel env p = .Ok (.BoolV true)) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' c' = .Ok (.BoolV true) := by
-  match cs, h, hc, hcs with
-  | [], h, _, _ => simp [lowerCEx] at h
-  | c :: cs, h, hc, hcs =>
-    simp only [lowerCEx, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq] at h
-    obtain ⟨c'', hc'', as, has, rfl⟩ := h
-    obtain ⟨fuel, hf⟩ := hc c (by simp)
-    obtain ⟨m1, h1⟩ := lowerPropEx_true hO hL hCS hDS hRS hRC hbl hFS (hX c (by simp)) hc'' hf
-    obtain ⟨m2, h2⟩ := lowerAsms_true hL has hcs
-    exact ⟨max m1 m2, fun f hf => foldr_assume (h2 f (Int.max_le.mp hf).2) (h1 f (Int.max_le.mp hf).1)⟩
-
-/-- `lowerCEx` is true under `ftruth`, with enough fuel, where the first constraint holds and the
-typings and remaining constraints are true. -/
-theorem lowerCEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
-    (hL : LowSound Gs S Γ O Ps env G P env') (hCS : TruthSound Gs S Γ O Ps env G P env')
-    (hDS : DataTruthSound Gs S M Γ O Ps env G P env') (hRS : RefTruthSound Gs rf Γ O Ps env G P env')
-    (hRC : CallRefSound Gs rc S Γ O Ps env G P env')
-    (hbl : ∀ e, bl e = true → ∀ fuel, ftruth Gs O Ps fuel env e = .Ok true →
-      feval Gs O Ps fuel env e = .Ok (.BoolV true))
-    (hFS : FalseSound Gs S Γ wx O Ps env G P env' X)
-    {guards cs : List Expr} {c' : Expr}
-    (hX : ∀ c ∈ cs.head?, PropIn X c)
-    (h : lowerCEx S lc M rf rc bn bl wx n Γ guards cs = some c')
-    (hc : ∀ c ∈ cs.head?, ∃ fuel, ftruth Gs O Ps fuel env c = .Ok true)
-    (hcs : ∀ p ∈ guards ++ cs.tail, ∃ fuel, feval Gs O Ps fuel env p = .Ok (.BoolV true)) :
-    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' c' = .Ok true :=
-  (lowerCEx_eval hO hL hCS hDS hRS hRC hbl hFS hX h hc hcs).imp fun _ h f hf => Inox.FMono.ftruth_of_bool (h f hf)
-
 /-- `lowers_eval` gives `LowSound`: a Boolean is a primitive value, which the lowering keeps. -/
-theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowSound_of_eval [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C DCodes.all f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd DCodes.all)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
@@ -978,9 +921,9 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -1013,8 +956,9 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
 
 
 /-- `lowers_truth` and `inline_truth` give `TruthSound`. -/
-theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem truthSound_of_truth [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -1024,9 +968,9 @@ theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -1057,8 +1001,9 @@ theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O
     (by simpa [propK, hp] using h) hΓ hTy hr
 
 /-- `TruthSound` at the instance `Θ` of the type parameters, as in the body of a function at a call. -/
-theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem truthSound_at [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -1068,9 +1013,9 @@ theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.Typin
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))

@@ -1591,25 +1591,6 @@ theorem rel_lookups {vars vars' : List Binding} :
         simp only [List.lookup, hb] at hx
         exact rel_lookups hr hv.2 hv'.2 x k hx
 
-/-- The environment of a closure gives its free variables the values that the whole one does. -/
-theorem lookup_trim_vars {x : Id} {e : Expr} (h : occurs_free x e = true) :
-    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
-      lookup_var (trim_vars e seen vars) x = lookup_var vars x
-  | _, _, [] => by simp [trim_vars, lookup_var]
-  | seen, hs, .Binding y v :: vars => by
-    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
-      fun hxy => lookup_trim_vars h (y :: seen) (by simp [mem_id, hxy, hs]) vars
-    simp only [trim_vars]
-    split
-    · simp only [lookup_var]; split
-      · rfl
-      · next hxy => exact ih hxy
-    · next hy =>
-      simp only [lookup_var]
-      split
-      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
-      · next hxy => exact ih hxy
-
 theorem rel_capture {vars vars' : List Binding} : ∀ (Γ0 : List (Id × Kind)),
     (∀ p ∈ Γ0, ∃ v v', lookup_var vars p.1 = .Ok v ∧ lookup_var vars' p.1 = .Ok v' ∧
       Rel O P N K E T0 Ko S p.2 v v') →
@@ -2764,10 +2745,6 @@ theorem pht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ps :
     (h : O.params_have_types Q env vs ps = true) : vs.length = ps.length :=
   Inox.Typing.params_have_types_length hO vs ps h
 
-theorem ht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ts : List Ty)
-    (h : O.have_types Q env vs ts = true) : vs.length = ts.length :=
-  Inox.Typing.have_types_length hO vs ts h
-
 /-- A value of a simple type. -/
 def valOf : Ty → Value
   | .BooleanType => .BoolV true
@@ -2786,10 +2763,6 @@ theorem valOf_typed (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : ElemTy O Q T0)
     first
       | (simp [SimpleTy] at h; done)
       | ((rw [hO.has_type] <;> try wf_leaf); simp [valOf, env_types, lookup_type])
-
-theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
-  | [] => by simp [param_types]
-  | t :: ts => by simp [param_types, param_types_map ts]
 
 /-- A type that the type arguments make simple has no refinements to erase. -/
 theorem erase_of_simple (hO : O.Sound) {T0 : Ty} (hs : SimpleTy T0) :
@@ -2821,12 +2794,6 @@ theorem inhab_det (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
   | int => exact ⟨.IntV 0, Oracle.Det.leaf fun _ _ => rfl⟩
   | bool => exact ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
   | @elem a h => subst h; exact ⟨valOf T0, hel⟩
-
-/-- Types of `Inhab` have values in any program. -/
-theorem inhab_typed (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) {t : Ty} (h : Inhab Te t) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
-    ∃ v, O.has_type Q (.Env tys vars) v t = true :=
-  let ⟨v, hv⟩ := inhab_det hO Q hs hn h tys vars hT; ⟨v, hO.det hv⟩
 
 theorem params_inhab_det (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
     (hn : ∀ s, T0 ≠ .ADTType s []) (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
@@ -4206,7 +4173,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         cases hRf with
         | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [fapplyA] at hv
+          rw [fapplyA_closure] at hv
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
             cases hv
@@ -4233,7 +4200,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
                 fun hu => by have := bd1 hu; have := bd2 hu; have := bdm rfl; omega, hRv,
                 fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, hbs']
               exact e3 (f' - 1) (by omega)
             · cases hv
@@ -6200,7 +6167,7 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
         cases hRf with
         | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [fapplyA] at hv
+          rw [fapplyA_closure] at hv
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
             cases hv
@@ -6225,13 +6192,13 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
                 (fuel - 1) (by omega) hv
               refine ⟨max (max n1 n2) (max (m2 + 1) 1), fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, hbs']
               exact s3 (f' - 1) (by omega)
             · next hbs =>
               refine ⟨max (max n1 n2) 1, fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, bind_stuck_len (rel_tuple_len hR) hbs]
             · cases hv
       · next hs =>

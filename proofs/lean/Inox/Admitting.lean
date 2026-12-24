@@ -291,12 +291,14 @@ theorem Oracle.rhsWith_congr_at (h : AgreeAt P qa qa') {q : Question} (hq : q.pr
   have h7 := fun env a b c => h (.map_has_type P env a b c) rfl
   have h8 := fun env p => h (.fails P env p) rfl
   have h9 := fun a b => h (.ext_equal P a b) rfl
+  have h10 := fun env t => h (.prop_holds P env t) rfl
   cases q <;> (replace hq := hq.symm; subst hq)
   case has_type env v t => exact rhs_has_type_congr h _ env v t (Nat.lt_succ_self _)
   case ext_equal a b =>
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     cases a <;> cases b <;> cases fe <;>
-      simp only [Oracle.rhsWith, hp, h3, h9, all_ext_equal_congr ha, ext_subset_congr ha]
+      simp only [Oracle.rhsWith, hp, h3, h9, all_ext_equal_congr ha, ext_subset_congr ha] <;>
+      (split <;> (try split) <;> (try split) <;> simp only [h10])
   all_goals
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     simp only [Oracle.rhsWith, he, hc, hp, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9,
@@ -581,24 +583,6 @@ theorem admitting_respects : (admitting a).Respects := by
       hr (.assumption_fails P env p) (.assumption_fails P env2 q)
         (.inr (.step (.assumption_fails hpq)))⟩
   · left; simpa using hpq
-
-/-- The oracle answers the questions about a program in which it admits every closure as the
-oracle that the theorems about certificates are stated with. -/
-theorem admitting_answer_intended {P : Program} (hP : ∀ t v, a P t v = true) {q : Question}
-    (hq : q.program = P) : (admitting a).answer q = Oracle.intended.extVariant.answer q :=
-  (detC_withAdmits_typingDet ha).extVariant_congr (Oracle.intended_typingWF P).toTypingDet
-    (Oracle.soundRest_withAnswers (Oracle.withAdmits_soundRest Oracle.base_soundRest) _)
-    Oracle.intended_sound.toSoundRest
-    (funext fun t => funext fun v => (hP t v).trans (Oracle.intended_admits P t v).symm)
-    hq
-
-/-- The oracle answers the questions about a program as any other that admits the same closures
-there and has the same properties, but possibly the extensional equalities that aren't
-determined. -/
-theorem admitting_answer {O : Oracle} (hO : O.Sound) (hT : O.TypingDet) {P : Program}
-    (hP : a P = O.admits P) {q : Question} (hq : q.program = P) (hx : q.IsExt → O.WFC q) :
-    (admitting a).answer q = O.answer q :=
-  (hT.answer_congr (admitting_typingDet ha) hO.toSoundRest admitting_soundRest hP.symm hq hx).symm
 
 end
 

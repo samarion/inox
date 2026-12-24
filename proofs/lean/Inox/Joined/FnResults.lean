@@ -128,7 +128,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     have hb : Rep R.ctors R.sorts A b := rep_self (ofTy_of_tcv hb)
     have fo : ∀ {y}, Rep R.ctors R.sorts A y → FoV y := fun {y} hy =>
       lowA_foV (E := (L.sig R).eqSorts) (fun s tps hd he c fs hc => by
-        obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
+        obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
         obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
         exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩) _ y A (Nat.lt_succ_self _) hy h1 hf
     exact (vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
@@ -139,10 +139,10 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
     simp only [kA] at h1
     split at h1 <;> cases h1
     next hd =>
-    obtain ⟨tparams, inv, hs, hl, _, _, hE, -, hf⟩ := kfOk_spec hk hd
+    obtain ⟨tparams, inv, eq, hs, hl, _, _, hE, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨fs, hc, hFs⟩ : ∃ fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
         Fs = (param_types fs).map (esubst fun x => (tparams.zip (erase_all tps)).lookup x) := by
-      have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv none) := hs
+      have hs' : lookup_sort (pSs R.program) s = .Ok (.Sort s tparams inv eq) := hs
       unfold ctorTys at hF
       rw [hs'] at hF
       split at hF

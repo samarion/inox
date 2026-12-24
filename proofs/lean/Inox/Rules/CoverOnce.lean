@@ -52,11 +52,30 @@ structure CoverIT where
   query : Term → Bool
   /-- what the entailment computes from the clauses of `clausesOfIT` -/
   clauses : Thunk EntailCache
+  /-- the clauses of `clausesOfIT`, along which `Coverage.hornFact` follows chains -/
+  chains : Thunk (List SmtTerm)
   /-- the definitions of the constants of the paths -/
   defs : List (SmtTerm × SmtTerm)
 
+/-- `clausesBaseIT`, given what it reads from the certificate. -/
+def CoverIT.clausesB (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+  c.clauses.get.entailedBy (__eo_to_smt t) ||
+    (guardedSubstC r.fresh c.clauses.get t ||
+      (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh c.clauses.get) t ||
+        (plainSubstC r.fresh c.clauses.get t ||
+          (Coverage.hornFact c.chains.get (__eo_to_smt t) ||
+            (Coverage.hornSubst r.fresh c.chains.get t ||
+              (Coverage.unitFact c.chains.get (__eo_to_smt t) ||
+                Coverage.splitFact c.chains.get (__eo_to_smt t)))))))
+
 /-- `coveredITX`, given what it reads from the certificate. -/
 def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+  (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
+    (c.reached t ||
+      (c.enables t || (c.query t || Coverage.splitB (c.clausesB r) 2 t)))
+
+/-- What `CoverIT.covers` asks first: all but the chains of clauses and the unit propagation. -/
+def CoverIT.coversFirst (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
     (c.reached t ||
       (c.enables t || (c.query t ||
@@ -64,6 +83,20 @@ def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
           (guardedSubstC r.fresh c.clauses.get t ||
             (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh c.clauses.get) t ||
               plainSubstC r.fresh c.clauses.get t))))))
+
+/-- What `CoverIT.covers` asks last: the chains of clauses and the unit propagation, which read all
+the clauses again for each fact, also of the parts of a fact (`Coverage.splitB`). -/
+def CoverIT.coversChain (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+  Coverage.splitB (c.clausesB r) 2 t
+
+theorem CoverIT.covers_eq (c : CoverIT) (r : TermSteps) (t : Term) :
+    c.covers r t = (c.coversFirst r t || c.coversChain r t) := by
+  rw [Bool.eq_iff_iff]
+  simp only [covers, coversFirst, coversChain, Bool.or_eq_true]
+  have h (hb : c.clausesB r t = true) : Coverage.splitB (c.clausesB r) 2 t = true := by
+    simp [Coverage.splitB, hb]
+  simp only [clausesB, Bool.or_eq_true] at h
+  grind
 
 /-- What `coveredITX r Rf typed X` reads from the certificate. -/
 def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
@@ -85,21 +118,21 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   let qs := queryEv r
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
-    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   let subQ := (substitutedE r ++ foldedE r).filter fun q =>
     decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2
   let query := fun t => iq t ||
     subQ.any (fun q => decide (q.1 = t)) || p.assumedQuery D S Γ qs Rf.isEmpty (__eo_to_smt t)
   let cov := fun t => src.contains t || reached t || enables t || query t
+  let chains : Thunk (List SmtTerm) := Thunk.mk fun _ =>
+    (extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
+      exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
+      substClauses r cov ++
+      asmClauses p D S Γ qs Rf.isEmpty ++ X
   { src, reached, enables, query
-    clauses := Thunk.mk fun _ =>
-      entailCache []
-        ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
-          exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
-          substClauses r cov ++
-          asmClauses p D S Γ qs Rf.isEmpty ++ X)
-          r.baseLits
+    clauses := Thunk.mk fun _ => entailCache [] chains.get r.baseLits
+    chains
     defs := p.defs }
 
 theorem thunk_get_mk {α : Type} (f : Unit → α) : (Thunk.mk f).get = f () := rfl
@@ -108,11 +141,20 @@ theorem baseCovIT_fun (r : TermSteps) (Rf : List Refinement) (typed : Bool) :
     baseCovIT r Rf typed = fun t => (Sources.sourceFacts r).contains t ||
       reachedIT r Rf t || enablesI r t || queryIT r Rf typed t := rfl
 
+theorem coverITX_clausesB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (X : List SmtTerm) :
+    (coverITX r Rf typed X).clausesB r = clausesBaseIT r Rf typed X := by
+  funext t
+  simp only [CoverIT.clausesB, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
+    entailCache_entailedBy, reachedIT, reachedIT0, enablesI, queryIT, clausesBaseIT,
+    clausesOfIT, baseCovIT_fun, Bool.or_assoc]
+
 theorem coverITX_covers (r : TermSteps) (Rf : List Refinement)
     (typed : Bool) (X : List SmtTerm) (t : Term) :
     (coverITX r Rf typed X).covers r t = coveredITX r Rf typed X t := by
-  simp only [CoverIT.covers, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
-    entailCache_entailedBy, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
-    clausesOfIT, baseCovIT_fun, Bool.or_assoc]
+  simp only [CoverIT.covers]
+  rw [coverITX_clausesB]
+  simp only [coverITX, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
+    Bool.or_assoc]
 
 end Inox.Rules

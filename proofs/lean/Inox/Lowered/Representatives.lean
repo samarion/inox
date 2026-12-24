@@ -57,11 +57,6 @@ theorem pw_of_repVs : ∀ {vs ws : List Value}, RepVs rep vs ws → (∀ v ∈ v
   | _, _, .cons h hs, hd =>
     ⟨⟨hd _ (.head _), h⟩, pw_of_repVs hs fun v hv => hd v (.tail _ hv)⟩
 
-theorem repVs_of_pw : ∀ {vs ws : List Value}, Pw (fun v w => D v ∧ RepV rep v w) vs ws →
-    RepVs rep vs ws
-  | [], [], _ => .nil
-  | _ :: _, _ :: _, ⟨h, hs⟩ => .cons h.2 (repVs_of_pw hs)
-
 theorem pwe_of_repVE : ∀ {xs ys : List MapEntry}, RepVE rep xs ys →
     (∀ a b, MapEntry.MapEntry a b ∈ xs → Dk a ∧ Dw b) →
       PwE (fun v w => Dk v ∧ RepV rep v w) (fun v w => Dw v ∧ RepV rep v w) xs ys
@@ -413,7 +408,7 @@ theorem keepsEq_reps (hO : O.Sound)
       EqTo O Ps P n fun v w => Has K.kinds Cd k v ∧ RepV C.rep v w := eqTo_rep hO hE hF hne hR
   have hH := eqHalts_of hO hE hF hown hR.clo
   refine ⟨fun {k} hk => ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
-    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb)⟩
+    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne⟩
   · rintro n x x' y y' r ⟨hx, rx⟩ ⟨hy, ry⟩ h
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
     obtain ⟨v, rv, hv⟩ := vk_rep.mp ry

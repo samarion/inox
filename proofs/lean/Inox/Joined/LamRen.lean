@@ -125,14 +125,16 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
            cases h
            first
              | (simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, eval_set_with,
-                  ih _ _ ha, ih _ _ hb]; done)
+                  eval_bag_with, ih _ _ ha, ih _ _ hb]; done)
              | (simp only [eval_with, ih _ _ ha, (esubst_list ih _ _ hb).1])
          · cases h)
       | (split at h
          · next c' a' b' hc ha hb =>
            cases h
-           simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, ih _ _ hc,
-             ih _ _ ha, ih _ _ hb]
+           first
+             | (simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, ih _ _ hc,
+                 ih _ _ ha, ih _ _ hb]; done)
+             | simp only [eval_with, eval_set_with, ih _ _ hc, ih _ _ ha, ih _ _ hb]
          · cases h)
 
 /-- Where the variables of each pair have the same value in `env`, an expression has the value

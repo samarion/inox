@@ -252,6 +252,15 @@ section ExtraRecognizers
 def nonRegTerm (t : SmtTerm) : Bool :=
   !decide (__smtx_typeof t = SmtType.None) && !decide (__smtx_typeof t = SmtType.RegLan)
 
+/-- Whether `a` is a side of an equality of `K` that holds, or of one of the clauses `r.base`. -/
+def inEqOf (r : TermSteps) (K : List (SmtTerm × Bool)) (a : SmtTerm) : Bool :=
+  (K.any fun p => match p with
+    | (.eq x y, true) => decide (x = a) || decide (y = a)
+    | _ => false) ||
+  r.base.any fun t => match __eo_to_smt t with
+    | .eq x y => decide (x = a) || decide (y = a)
+    | _ => false
+
 mutual
 /-- Propagates Boolean truth under `(r, K, prem)` across Boolean connectives, `r.base`,
 and step definitions/roots/guards (`Only` of `defineGuarded`), with fuel `n`. -/
@@ -324,7 +333,10 @@ def dispatchedFalseIn (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTe
 definitions (`define`, `defineGuarded`, `defineGuardedR`), with fuel `n`. The search rewrites `a`
 and `b` by the definitions, and never back to the terms it rewrote them from (`sa`, `sb`): without
 this, it goes back and forth along a definition until it runs out of fuel, and the searches that
-fail take time exponential in the fuel. The guard of a guarded definition is only checked where the
+fail take time exponential in the fuel. It rewrites `a` first, and then `b` alone, for the same reason: the
+order of the rewrites of one and of the other doesn't matter. `b` needs to be rewritten only where an
+equality of `K` or `r.base` tells something of `a`: what definitions alone show equal, the rewrites of `a`
+reach. The guard of a guarded definition is only checked where the
 definition rewrites `a` or `b`. -/
 def sameTermVia (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
     (sa sb : List SmtTerm) : Nat → SmtTerm → SmtTerm → Bool
@@ -341,30 +353,30 @@ def sameTermVia (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuarded c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | .defineGuardedR c g rhs =>
           let c' := __eo_to_smt c
           let rhs' := __eo_to_smt rhs
           nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           dispatchedTrueIn r K prem n (__eo_to_smt g) &&
-          ((decide (c' = a) && !sa.contains rhs' && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
-           (decide (rhs' = a) && !sa.contains c' && sameTermVia r K prem (a :: sa) sb n c' b) ||
-           (decide (c' = b) && !sb.contains rhs' && sameTermVia r K prem sa (b :: sb) n a rhs') ||
-           (decide (rhs' = b) && !sb.contains c' && sameTermVia r K prem sa (b :: sb) n a c'))
+          ((decide (c' = a) && (sb.isEmpty && !sa.contains rhs') && sameTermVia r K prem (a :: sa) sb n rhs' b) ||
+           (decide (rhs' = a) && (sb.isEmpty && !sa.contains c') && sameTermVia r K prem (a :: sa) sb n c' b) ||
+           (decide (c' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains rhs') && sameTermVia r K prem sa (b :: sb) n a rhs') ||
+           (decide (rhs' = b) && ((!sb.isEmpty || inEqOf r K a) && !sb.contains c') && sameTermVia r K prem sa (b :: sb) n a c'))
         | _ => false)
 end
 
@@ -506,12 +518,6 @@ set_option linter.unusedVariables false
 
 variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-private theorem eval_ne_regLan' (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
-    {t : SmtTerm} (h : nonRegTerm t = true) :
-    ∀ r, __smtx_model_eval M t ≠ .RegLan r := by
-  simp only [nonRegTerm, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
-  exact eval_ne_regLan hty hwf h.1 h.2
 
 private theorem eval_ne_regLan'' (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {t : SmtTerm}
@@ -918,7 +924,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (h : dispatchedB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -962,7 +968,7 @@ theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (h : sameLambdaB r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -1120,7 +1126,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {K : SmtModel → Prop} {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
@@ -1188,7 +1194,7 @@ theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {K : SmtModel → Prop} {X : List SmtTerm}
     (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
@@ -1214,29 +1220,6 @@ set_option linter.style.haveILetI false
 
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-
-theorem lamClausesI_sound_classes (hO : O.Sound) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
-    (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (hLc : (letI := FunCodes.classes;
-      ∀ q ∈ lamEnvs Γ env (lamsOf r), LamEnvOk D S Γ env (lamsOf r) q.2.1 q.2.2 q.1)) :
-    (letI := FunCodes.classes;
-     ∀ M, Intended G O P D S Γ env r M → LamCodes D Γ env (lamsOf r) M →
-       Satisfies M (extend r.base r.fresh) →
-       ∀ c ∈ lamClausesI r, __smtx_model_eval M c = SmtValue.Boolean true) := by
-  letI := FunCodes.classes
-  intro M hM hk hsat c hc
-  have hL : ∀ q ∈ lamEnvs Γ env (lamsOf r), LamClos D S Γ env M q.2.1 q.2.2 q.1 :=
-    fun q hq => lamClos_of hq (hLc q hq) hM.1.2.1 hk
-  simp only [lamClausesI, List.mem_append] at hc
-  subst hDr hSr hΓr
-  rcases hc with (hc | hc) | hc
-  · exact closValClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
-  · exact closFailClauses_sound hO hty hS hP hEnv hM.1 hsat.1 hEB hL hLc hk c hc
-  · exact ordClauses_sound hP hEnv hM.1 hL c hc
 
 end TopRulesClasses
 

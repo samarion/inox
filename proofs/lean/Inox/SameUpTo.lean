@@ -79,11 +79,11 @@ def pairsE : Nat → Expr → Expr → Option (List (Expr × Expr))
     | _, _ => some [(e, f)]
 
 section
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {fuel : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
   {tys : List TypeBinding} {v1 v2 : List Binding}
 
 /-- The pairs `L` have the same results in the two environments. -/
-def Agree (G : Id → Option (List Value → Result Value)) (O : Oracle) (P : Program) (fuel : Int)
+def Agree (G : Graph) (O : Oracle) (P : Program) (fuel : Int)
     (E1 E2 : Env) (L : List (Expr × Expr)) : Prop :=
   ∀ p ∈ L, feval G O P fuel E1 p.1 = feval G O P fuel E2 p.2
 
@@ -194,34 +194,5 @@ theorem lookup_append_bind : ∀ (ids : List Id) (ws : List Value) (bs vars : Li
       exact lookup_append_bind ids ws bs' vars hb x hx.2
     · cases h
     · cases h
-
-/-- The parameters of two lambdas, bound to the same arguments, have the same values position by
-position, where the names of each are distinct. -/
-theorem lookup_zip_bind : ∀ (ids1 ids2 : List Id) (ws : List Value) (bs1 bs2 vars1 vars2 : List Binding),
-    ids1.Nodup → ids2.Nodup → bind_all ids1 ws = .Ok bs1 → bind_all ids2 ws = .Ok bs2 →
-    ∀ x y, (x, y) ∈ ids1.zip ids2 →
-      lookup_var (append_env bs1 vars1) x = lookup_var (append_env bs2 vars2) y
-  | [], _, _, _, _, _, _, _, _, _, _, _, _, hm => by simp at hm
-  | _ :: _, [], _, _, _, _, _, _, _, _, _, _, _, hm => by simp at hm
-  | _ :: _, _ :: _, [], _, _, _, _, _, _, h1, _, _, _, _ => by simp [bind_all] at h1
-  | a :: ids1, b :: ids2, w :: ws, bs1, bs2, vars1, vars2, hn1, hn2, h1, h2, x, y, hm => by
-    simp only [bind_all] at h1 h2
-    split at h1
-    · next bs1' hb1 =>
-      split at h2
-      · next bs2' hb2 =>
-        cases h1; cases h2
-        simp only [List.nodup_cons] at hn1 hn2
-        simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq] at hm
-        rcases hm with ⟨rfl, rfl⟩ | hm
-        · simp [append_env, lookup_var]
-        · have hx : x ≠ a := fun e => hn1.1 (e ▸ (List.of_mem_zip hm).1)
-          have hy : y ≠ b := fun e => hn2.1 (e ▸ (List.of_mem_zip hm).2)
-          simp only [append_env, lookup_var, dite_eq_right hx, dite_eq_right hy]
-          exact lookup_zip_bind ids1 ids2 ws bs1' bs2' vars1 vars2 hn1.2 hn2.2 hb1 hb2 x y hm
-      · cases h2
-      · cases h2
-    · cases h1
-    · cases h1
 
 end Inox.SameUpTo

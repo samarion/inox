@@ -668,10 +668,7 @@ theorem knOk_map {K V : Ty} (hK : keyTy K = true) (hV : KnOk O P V) :
     rw [env_types, resolve_empty hO] at hk ht
     refine ⟨.map (tcvm_iff.2 fun a b h => ⟨(hx a b h).1.1, (hx a b h).2.1⟩) hdd.1 ⟨?_, ht⟩, ?_⟩
     · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-      refine ⟨hk, keyTy_distinct hO hK (fun x hm => ?_) hn⟩
-      rw [map_keys_eq] at hm
-      obtain ⟨⟨a, b⟩, he, rfl⟩ := List.mem_map.mp hm
-      exact (hx a b he).1.1
+      exact ⟨hk, prims_distinct_of_values hO.toSoundRest hn⟩
     · simp only [noAsmV, Bool.and_eq_true]
       exact ⟨noAsmMap_iff.2 fun a b h => ⟨(hx a b h).1.2, (hx a b h).2.2⟩, hdd.2⟩
   all_goals exact ok_false fun _ => rfl

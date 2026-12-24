@@ -1,11 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
 public import Inox.Justified
 public import Inox.Incremental
 public import Inox.Rules.CxVacuous
 public import Inox.Rules.Typed
+public import Inox.Joined.LinkModel
+public import Inox.Certify.Comparisons
 public import Inox.TypedTerms.Closed
 import all Inox.Semantics
 import all Cpc.Logos
@@ -91,15 +92,41 @@ def coverFrom (r : TermSteps) (cx : Bool) (cov : Term → Bool) :
     (cov t || follows r cx c t) && coverFrom r cx cov (Thunk.mk fun _ => addFact c.get t) ts
 
 /-- The cache of the clauses of the steps of `r` and of the clauses `X`, as they are and with the
-literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders. -/
+literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders, and of what
+linear arithmetic says of the comparisons of these and of the facts (`linearClauses`). -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
-  Refute.refuteCache (((extend r.base r.fresh).map __eo_to_smt ++
-    (X ++ Inox.TypedTerms.closedClauses X)).filter noBinder) []
+  let C := (extend r.base r.fresh).map __eo_to_smt ++
+    (X ++ Inox.TypedTerms.closedClauses X)
+  Refute.refuteCache ((C ++ linearClauses (C ++ r.facts.map __eo_to_smt)).filter noBinder) []
 
 /-- Whether `cov` covers each fact of `r`, or it follows from the clauses of the steps, the clauses
 `X` and the facts before it (`follows`). -/
 def coverAll (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov : Term → Bool) : Bool :=
   coverFrom r cx cov (Thunk.mk fun _ => clauseCache r X) r.facts
+
+/-- `coverFrom` where `last` is only asked of the facts that `cov` doesn't cover and that don't follow
+from the clauses and the facts before them. -/
+def coverFromLast (r : TermSteps) (cx : Bool) (cov last : Term → Bool) :
+    Thunk Refute.RCache → List Term → Bool
+  | _, [] => true
+  | c, t :: ts =>
+    (cov t || follows r cx c t || last t) &&
+      coverFromLast r cx cov last (Thunk.mk fun _ => addFact c.get t) ts
+
+/-- `coverAll` where `last` is asked last (`coverFromLast`). -/
+def coverAllLast (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov last : Term → Bool) : Bool :=
+  coverFromLast r cx cov last (Thunk.mk fun _ => clauseCache r X) r.facts
+
+theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (cov last : Term → Bool) :
+    ∀ (ts : List Term) (c : Thunk Refute.RCache),
+      coverFromLast r cx cov last c ts = coverFrom r cx (fun t => cov t || last t) c ts
+  | [], _ => rfl
+  | t :: ts, c => by
+    simp only [coverFromLast, coverFrom, coverFromLast_eq r cx cov last ts, Bool.or_right_comm]
+
+theorem coverAllLast_eq (r : TermSteps) (cx : Bool) (X : List SmtTerm) (cov last : Term → Bool) :
+    coverAllLast r cx X cov last = coverAll r cx X (fun t => cov t || last t) :=
+  coverFromLast_eq ..
 
 theorem coverFrom_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps} {cx : Bool}
     {cov : Term → Bool}
@@ -139,6 +166,9 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
     rw [List.append_nil] at hsat
     refine Refute.refuteCache_sound hty hsat.1 (fun c hc => ?_) (fun _ hp => absurd hp List.not_mem_nil)
     rcases List.mem_append.mp (List.mem_of_mem_filter hc) with hc | hc
+    swap
+    · exact linearClauses_hold hty hsat.1 _ c hc
+    rcases List.mem_append.mp hc with hc | hc
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
       exact hsat.2 a ha
     · rcases List.mem_append.mp hc with hc | hc

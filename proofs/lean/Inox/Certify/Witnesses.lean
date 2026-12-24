@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Certify.CodeFails
 public import Inox.Certify.LamRefs
 public import Inox.Rules.Silent
@@ -81,10 +82,12 @@ bodies are, at the types of the closures, with the types of parameters at which 
 have values (`lamDetB`). -/
 def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
   let W := contractVals R (callTys L0)
-  (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).filterMap fun (c, _) =>
-    match (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c with
+  let D := dataOf r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  Γ.filterMap fun (c, _) =>
+    match Γ.lookup c with
     | some C => if lamRefB R { L0 with ur := [] } c && lamRefB R (L0.withRefs R r) c then
-        (lamRef R L0 (dataOf r) c C).map (·, lamDetB R L0 W c) else none
+        (lamRef R L0 D c C).map (·, lamDetB R L0 W c) else none
     | none => none
 
 /-- The body of the lambda that the function `f` of the query lifts, of the parameters `ps` and the body
@@ -118,6 +121,28 @@ def liftRefB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
           some (s.name, h) else none
       | _ => none
     else none
+
+/-- Whether the term `u` is the call of a function that lifts a lambda of the body of a function of the
+input, at arguments that have values of the input, where it has a value. -/
+def liftCallB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (u : SmtTerm) : Bool :=
+  S.any fun s => ((L.sig R).lams s.name).isSome && !s.prop &&
+    decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&
+    decide (((L.sig R).lamArgs s.name).length = s.params.length) &&
+    decide ((smtArgs u).length = s.params.length) &&
+    decide (((L.sig R).lamArgs s.name).map Prod.fst).Nodup &&
+    ((smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params)).all fun a =>
+      capTermB R L D S Γ [] 1000 ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
+
+/-- The calls of the script that lift lambdas, which have values under no guard (`liftCallB`). -/
+def liftCalls (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × SmtTerm) :=
+  if L0.lf.isEmpty then [] else
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  ((scriptTerms r).filter fun u =>
+    liftCallB R { L0 with ur := [] } D S Γ u && liftCallB R (L0.withRefs R r) D S Γ u).map
+      (.Boolean true, ·)
 
 /-- The applications of the lambda that the function `f` of the query lifts have values, at
 arguments of the erasures of the types of the parameters of `T`, as for `lamDetB`. -/
@@ -364,11 +389,52 @@ theorem liftRefB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
   simp only [liftRefB, sig_inBs, capTermB_inBs, liftValuedB_inBs]
   rfl
 
+theorem liftCallB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
+    liftCallB R (L.withInBs bs) = liftCallB R L := by
+  funext D S Γ u
+  simp only [liftCallB, sig_inBs, capTermB_inBs]
+  rfl
+
+/-- The calls of `liftCalls` have values. -/
+theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
+    {R : InputRead} {r : TermSteps}
+    {L0 L : Link} {G : Graph} [G.Reads] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
+      .Ok bs)
+    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs)) {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs) M) :
+    Inox.Bridge.Inv G O (linkProgram R r L0) (dataOf r) (sigsR r) M (liftCalls R r L0) := by
+  intro q hq _
+  unfold liftCalls at hq
+  split at hq
+  · cases hq
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hq
+  have hB : liftCallB R L (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u = true := by
+    have h := (List.mem_filter.mp hu).2
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨_, rfl | rfl⟩ := hL.link
+    · rw [liftCallB_inBs]; exact h.1
+    · rw [liftCallB_inBs]; exact h.2
+  obtain ⟨s, hs, hc⟩ := List.any_eq_true.mp hB
+  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.all_eq_true,
+    Option.isSome_iff_exists] at hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨ps, b, k⟩, hlk⟩, hsp⟩, hu⟩, hla⟩, hlu⟩, hnd⟩, hargs⟩ := hc
+  obtain ⟨_, _, -, -, -, -, -, h⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
+    hlu hnd fun a ha => capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV
+      (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
+  exact h
+
 /-- The calls that lift lambdas hold function values of the types of `liftLamRefs`, whose applications
 have values where it says so. -/
 theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {r : TermSteps}
-    {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
@@ -424,7 +490,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
   · cases hB
   next hcl =>
   cases hB
-  obtain ⟨ws, v', hcap, hvT, hve, hh, hvk⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
+  obtain ⟨ws, v', hcap, hvT, hve, hh, hvk, -⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
     hlu hnd fun a ha => capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV
       (fun _ h => absurd h List.not_mem_nil) (hargs a ha)
   rw [tyBeq_eq _ _ hr] at hvT
@@ -473,7 +539,7 @@ values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
 theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
-    (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value}
+    (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -656,7 +722,7 @@ theorem witTys_ctx {R : InputRead} {L : Link} {ts : List TRef} : ∀ p ∈ witTy
 def reachTerms (f : SmtTerm → List SmtTerm) : Nat → List SmtTerm → List SmtTerm
   | 0, zs => zs
   | n + 1, zs =>
-    let ws := ((zs.flatMap f).filter fun w => !zs.contains w).eraseDups
+    let ws := ((zs.flatMap f).filter fun w => !zs.contains w).uniqT
     if ws.isEmpty then zs else reachTerms f n (zs ++ ws)
 
 /-- The terms that the equations `es` say equal to `z`, through the fields of the constructor
@@ -734,7 +800,7 @@ equal to these: the arguments of these, and the terms that it says equal to thes
 an argument is a name of a lambda. -/
 def selClauses (r : TermSteps) : List SmtTerm :=
   let es := scriptEqs r
-  let qs := (saidEqs r).eraseDups
+  let qs := (saidEqs r).uniqP
   ((scriptTerms r).flatMap fun
     | .Apply (.DtSel s d i j) x => ((x, selR x) :: es).flatMap fun (a, b) =>
         let b := if a = x then b else a
@@ -858,7 +924,7 @@ alone: `takeWits` prefers the last ones, so that arguments for one of two lambda
 list are not taken for the other one, where the script only tests whether a component is that lambda. -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
     (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
-  witCandsBy (scriptEqs r) R r L names ts ++ (witCandsBy (saidEqs r).eraseDups R r L names ts ++
+  witCandsBy (scriptEqs r) R r L names ts ++ (witCandsBy (saidEqs r).uniqP R r L names ts ++
     witCandsBy [] R r L names ts)
 
 theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
@@ -1003,6 +1069,11 @@ theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     simp only [liftDetB, h3]
     rfl
   simp only [lamRefsD, clLamRefs, liftLamRefs, h1, h4, h5, h2, contractVals_interps, contractTys_interps, withRefs_interps, valLamRefs_interps]
+  rfl
+
+theorem liftCalls_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    liftCalls { R with interps := is } r L = liftCalls R r L := by
+  simp only [liftCalls, liftCallB, withRefs_interps, sig_interps, capTermB_interps]
   rfl
 
 theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

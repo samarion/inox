@@ -556,45 +556,53 @@ theorem per_ev_ends (hO : Runs O P) (hR : AdmitsSame O P GT) (T : Ty) {a a' b b'
 
 /-! ## The check -/
 
-/-- An expression of `sameB` that names no type parameter has values of one class in environments of
-one class. -/
+/-- An expression of `sameB` has values of one class in environments of one class. -/
 theorem evalSame_of_check [ByResults] (on : ByResults.on) (hO : O.Sound) (hTW : O.TypingWF P)
-    (hA : AdmitsSame O P GT) (hGT : GTOk P GT) {Γ : List (Id × Ty)} {X : List Id} {e : Expr} {U : Ty}
-    (hcl : lamClosedIn X [] e = true) (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
-    (h : sameB P GT Γ e = true) : EvalSame O P Γ e U := by
+    (hA : AdmitsSame O P GT) (hGT : GTOk P GT) {Γ : List (Id × Ty)} {e : Expr} {U : Ty}
+    (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U) (h : sameB P GT Γ e = true) : EvalSame O P Γ e U := by
   simp only [sameB, hT, Bool.and_eq_true] at h
   obtain ⟨h, hU⟩ := h
   have hRuns := runs_of_sound (P := P) hO hTW
-  have hB' : ∀ {vs}, CtxBound Γ vs (.Lambda [] e) → CtxBound Γ vs e := fun h x hx =>
+  have hB' : ∀ {vs e}, CtxBound Γ vs (.Lambda [] e) → CtxBound Γ vs e := fun h x hx =>
     h x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
-  have hev : ∀ (tys tys' : List TypeBinding) (vs : List Binding) (n : Int) (v : Value),
+  have hev : ∀ {tys tys' : List TypeBinding} {vs : List Binding} {e e' : Expr} {n : Int} {v : Value},
+      Inox.Equivalent.EV (.ClosureV [] e (.Env tys vs)) (.ClosureV [] e' (.Env tys' vs)) →
       eval O P true n (.Env tys vs) e = .Ok v →
-      ∃ m v', eval O P true m (.Env tys' vs) e = .Ok v' ∧ Inox.Equivalent.EV v v' := by
-    intro tys tys' vs n v hv
+      ∃ m v', eval O P true m (.Env tys' vs) e' = .Ok v' ∧ Inox.Equivalent.EV v v' := by
+    intro tys tys' vs e e' n v hc hv
     have h1 : apply O P true (max n 0 + 1) (.ClosureV [] e (.Env tys vs)) [] = .Ok v := by
       rw [apply.eq_def]
       simp only [param_ids, bind_all, append_env]
       rw [dite_eq_right_of_eq_false (eq_false (by omega))]
       exact eval_up (evalOk_of_sound hO) (by omega) hv
-    obtain ⟨v', h2, he⟩ := (hRuns.ev (ev_lam_tys hcl tys tys' vs)
-      (Inox.Equivalent.values_refl' [])).ok h1
+    obtain ⟨v', h2, he⟩ := (hRuns.ev hc (Inox.Equivalent.values_refl' [])).ok h1
     rw [apply.eq_def] at h2
     simp only [param_ids, bind_all, append_env] at h2
     split at h2
     · cases h2
     · exact ⟨_, v', h2, he⟩
-  intro tys tys' vs1 vs2 b1 b2 hE n v hv
+  -- the values of the expression itself, which binds no types
+  have hS : ∀ {vs1 vs2 : List Binding}, CtxBound Γ vs1 (.Lambda [] e) → CtxBound Γ vs2 (.Lambda [] e) →
+      EnvRel (PerS O P) Γ vs1 vs2 → ∀ {n v}, eval O P true n (.Env [] vs1) e = .Ok v →
+      ∃ m v', eval O P true m (.Env [] vs2) e = .Ok v' ∧ PerS O P (erase U) v v' := by
+    intro vs1 vs2 b1 b2 hP n v hv
+    obtain ⟨N, v1, hr, hN⟩ := per_levels hO hGT hRuns.mono hA sameLevels sameLevels (Nat.le_refl _) n []
+      Γ e U [] vs1 vs2 hT (tenv_of_vals (hP.mono fun T a b h => trq_of_perS h)) tyAgree_nil
+      ⟨hB' b1, hB' b2⟩ h v hv
+    exact ⟨N, v1, hN N (Int.le_refl _), (trq_iff_per _ hU _ _).1 hr⟩
+  intro GT1 σ tys e1 vs1 vs2 hGT1 hag hT1 hc b0 b1 b2 hE
   have hP : EnvRel (PerS O P) Γ vs1 vs2 := hE.mono fun T a b h => (csame_iff_per on hO hTW).1 h
   have hTE : TEnvp (fnSpec O P) Γ vs1 vs2 := tenv_of_vals (hP.mono fun T a b h => trq_of_perS h)
-  obtain ⟨n0, v0, h0, e0⟩ := hev tys [] vs1 n v hv
-  obtain ⟨N, v1, hr, hN⟩ := per_levels hO hGT hRuns.mono hA sameLevels sameLevels (Nat.le_refl _) n0 [] Γ e U [] vs1 vs2 hT hTE tyAgree_nil ⟨hB' b1, hB' b2⟩ h v0 h0
-  obtain ⟨m, v', hv', e1⟩ := hev [] tys' vs2 N v1 (hN N (Int.le_refl _))
-  have hty : ∀ {tys vs vs' n v}, TEnvp (fnSpec O P) Γ vs vs' → CtxBound Γ vs (.Lambda [] e) →
-      eval O P true n (.Env tys vs) e = .Ok v → TCV O P (erase U) v := fun {tys} _ _ _ _ hE hb hv =>
-    eval_with_tcv hO O.answer hGT ((tcE_noTyParams _ (lamClosedIn_noTy hcl).2 _).trans hT)
-      (ctxV_of_tenvp hE) (hB' hb) (tyAgree_tysOf tys) (by rw [eval_with_answer]; exact hv)
-  exact ⟨m, v', hv', (csame_iff_per on hO hTW).2 (per_ev_ends hRuns hA _
-    ((trq_iff_per _ hU _ _).1 hr) e0 (Inox.Equivalent.eqv_symm e1) (hty hTE b1 hv)
-    (hty (tenvp_symm hTE) b2 hv'))⟩
+  refine ⟨fun n v hv => ?_, fun n v hv => ?_⟩
+  · obtain ⟨n0, v0, h0, e0⟩ := hev hc hv
+    obtain ⟨m, v', hv', hr⟩ := hS b1 b2 hP h0
+    refine ⟨m, v', hv', (csame_iff_per on hO hTW).2 (per_ev_ends hRuns hA _ hr e0
+      (Inox.Equivalent.eqv_refl _) ?_ (perT_tcv _ _ _ (perT_symm _ _ _ hr)))⟩
+    exact eval_with_tcv hO O.answer hGT1 hT1 (ctxV_of_tenvp hTE) (hB' b0) hag
+      (by rw [eval_with_answer]; exact hv)
+  · obtain ⟨n0, v0, h0, -⟩ := hS b2 b1 (fun x T hx => (hP x T hx).imp
+      (fun ⟨a, a', h1, h2, h3⟩ => ⟨a', a, h2, h1, perT_symm _ _ _ h3⟩) And.symm) hv
+    obtain ⟨m, v', hv', -⟩ := hev (Inox.Equivalent.eqv_symm hc) h0
+    exact ⟨m, v', hv'⟩
 
 end Inox.Joined

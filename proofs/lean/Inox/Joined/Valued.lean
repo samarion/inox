@@ -22,9 +22,10 @@ A term of the query that a rule about function values reads may be the call of a
 input. The query says what such a call gives only where it gives a value. `classOf` checks that an
 expression has one wherever its variables do: it is made of variables, literals, lambdas, tuples
 and their components, lets, conditionals, arithmetic, comparisons, operations on strings, sets and
-maps, and calls of functions whose bodies are such expressions, up to a depth. An operation needs
-operands of its types, and those on sets and maps compare values, which gets stuck on functions, so
-the check follows the types of the values (`ValClass`).
+maps, constructors of datatypes without invariants with their tests and fields, and calls of
+functions whose bodies are such expressions, up to a depth. An operation needs operands of its
+types, and those on sets and maps compare values, which gets stuck on functions, so the check
+follows the types of the values (`ValClass`).
 -/
 
 namespace Inox.Joined
@@ -33,7 +34,8 @@ open Inox.Semantics Inox.FMono Inox.Lowered
 
 /-- What the check knows of a value: it is an integer, a Boolean, a real, a string, a character, a
 bit-vector, the value of the unit type or of an uninterpreted sort, a tuple of components of
-classes, a set of elements of a class, a map of keys and values of classes, or any value. -/
+classes, a set of elements of a class, a map of keys and values of classes, a value of a datatype, one
+of the constructor `c` with fields of classes, or any value. -/
 inductive ValClass where
   | int | bool | any
   | real | str | char | unit | gen
@@ -41,6 +43,8 @@ inductive ValClass where
   | tuple (cs : List ValClass)
   | set (c : ValClass)
   | map (c d : ValClass)
+  | adt
+  | data (c : Id) (cs : List ValClass)
   deriving Inhabited
 
 namespace ValClass
@@ -49,9 +53,10 @@ mutual
 /-- Whether two classes are the same. -/
 def eqB : ValClass → ValClass → Bool
   | .int, .int | .bool, .bool | .any, .any | .real, .real | .str, .str | .char, .char
-  | .unit, .unit | .gen, .gen => true
+  | .unit, .unit | .gen, .gen | .adt, .adt => true
   | .bv s w, .bv s' w' => s == s' && w == w'
   | .tuple cs, .tuple ds => eqBs cs ds
+  | .data c cs, .data d ds => c == d && eqBs cs ds
   | .set c, .set d => eqB c d
   | .map c d, .map c' d' => eqB c c' && eqB d d'
   | _, _ => false
@@ -65,8 +70,9 @@ end
 mutual
 theorem eqB_iff : ∀ {c d : ValClass}, eqB c d = true ↔ c = d
   | .int, d | .bool, d | .any, d | .real, d | .str, d | .char, d | .unit, d | .gen, d
-  | .bv _ _, d => by cases d <;> simp [eqB]
+  | .adt, d | .bv _ _, d => by cases d <;> simp [eqB]
   | .tuple cs, d => by cases d <;> simp [eqB, eqBs_iff]
+  | .data c cs, d => by cases d <;> simp [eqB, eqBs_iff]
   | .set c, d => by cases d <;> simp [eqB, eqB_iff]
   | .map c c', d => by cases d <;> simp [eqB, eqB_iff]
 theorem eqBs_iff : ∀ {cs ds : List ValClass}, eqBs cs ds = true ↔ cs = ds
@@ -89,6 +95,8 @@ def Is : ValClass → Value → Prop
   | .gen, v => ∃ a i, v = .GenericV a i
   | .bv s w, v => ∃ x, v = .BVV s w x
   | .tuple cs, v => ∃ vs, v = .TupleV vs ∧ AreAll cs vs
+  | .adt, v => ∃ c tps vs, v = .ADTV c tps vs
+  | .data c cs, v => ∃ tps vs, v = .ADTV c tps vs ∧ AreAll cs vs
   | .set c, v => ∃ A xs, v = .SetV A xs ∧ ∀ x ∈ xs, Is c x
   | .map c d, v => ∃ A B xs e, v = .MapV A B xs e ∧
       (∀ a b, MapEntry.MapEntry a b ∈ xs → Is c a ∧ Is d b) ∧ Is d e
@@ -110,6 +118,7 @@ def ofKind : LK → ValClass
   | .char => .char
   | .unit => .unit
   | .wrap _ => .gen
+  | .data _ => .adt
   | .bv s w => .bv s w
   | .sbv w => .bv true w
   | .mset _ e => .set (ofKind e)
@@ -136,7 +145,8 @@ theorem is_ofKind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
   | .real, _, .real h => ⟨_, _, rfl, by omega⟩
   | .unit, _, .unit => rfl
   | .wrap _, _, .wrap _ => ⟨_, _, rfl⟩
-  | .prim, _, _ | .any, _, _ | .data _, _, _ | .code _, _, _ | .fn _ _, _, _ | .fp _ _, _, _
+  | .data _, _, .data _ _ _ => ⟨_, _, _, rfl⟩
+  | .prim, _, _ | .any, _, _ | .code _, _, _ | .fn _ _, _, _ | .fp _ _, _, _
   | .rm, _, _ => trivial
 theorem are_ofKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → AreAll (ofKinds ks) vs
@@ -160,6 +170,23 @@ theorem nth_is : ∀ {cs : List ValClass} {vs : List Value} {i : Int} {c : ValCl
     · next hi => cases hn; exact ⟨v, by simp [hi], h.1⟩
     · next hi => simpa [hi] using nth_is h.2 hn
 
+/-- The class of the field `f` of a value of a constructor whose fields `fs` are of the classes. -/
+def field : List Id → List ValClass → Id → Option ValClass
+  | g :: gs, c :: cs, f => if g = f then some c else field gs cs f
+  | _, _, _ => none
+
+theorem field_is : ∀ {ps : List Param} {cs : List ValClass} {vs : List Value} {f : Id} {c : ValClass},
+    AreAll cs vs → field (param_ids ps) cs f = some c → ∃ v, select_field ps vs f = .Ok v ∧ c.Is v
+  | [], _, _, _, _, _, h => by simp [param_ids, field] at h
+  | .Param _ _ :: _, [], _, _, _, _, h => by simp [param_ids, field] at h
+  | .Param _ _ :: _, _ :: _, [], _, _, h, _ => h.elim
+  | .Param g _ :: ps, c :: cs, v :: vs, f, d, h, hn => by
+    simp only [param_ids, field] at hn
+    unfold select_field
+    split at hn
+    · next hi => cases hn; exact ⟨v, by simp [hi], h.1⟩
+    · next hi => simpa [hi] using field_is h.2 hn
+
 theorem areAll_of {α : Type} {g : α → ValClass} : ∀ {as : List α} {vs : List Value},
     List.Forall₂ (fun a v => (g a).Is v) as vs → AreAll (as.map g) vs
   | [], [], .nil => trivial
@@ -175,7 +202,7 @@ def num : ValClass → Bool
 mutual
 /-- The classes of values that the semantics compares, whatever they are. -/
 def eqOk : ValClass → Bool
-  | .any | .map _ _ => false
+  | .any | .map _ _ | .adt | .data _ _ => false
   | .tuple cs => eqOks cs
   | .set c => eqOk c
   | _ => true
@@ -431,9 +458,10 @@ def mapClass (m k : Option ValClass) : Option (ValClass × ValClass) :=
   | _, _ => none
 
 /-- The class of the value that the expression `e` has wherever the variables of `Γ` have values of
-their classes, where `F` gives the parameters and the bodies of functions, in at most `n` steps of
-the check, if the check finds that it has one. -/
-def classOf (F : Id → Option (List Id × Expr)) : Nat → List (Id × ValClass) → Expr →
+their classes, where `F` gives the parameters and the bodies of functions and `K` the fields of
+constructors of datatypes without invariants, in at most `n` steps of the check, if the check finds
+that it has one. -/
+def classOf (F : Id → Option (List Id × Expr)) (K : Id → Option (List Id)) : Nat → List (Id × ValClass) → Expr →
     Option ValClass
   | 0, _, _ => none
   | n + 1, Γ, e => match e with
@@ -446,52 +474,62 @@ def classOf (F : Id → Option (List Id × Expr)) : Nat → List (Id × ValClass
     | .UnitLiteral => some .unit
     | .BVLiteral s w _ => some (.bv s w)
     | .FractionLiteral _ d => if d = 0 then none else some .real
-    | .Let x a b => (classOf F n Γ a).bind fun c => classOf F n ((x, c) :: Γ) b
+    | .Let x a b => (classOf F K n Γ a).bind fun c => classOf F K n ((x, c) :: Γ) b
     | .Plus a b | .Minus a b | .Times a b =>
-      sameClass ValClass.num id (classOf F n Γ a) (classOf F n Γ b)
-    | .UMinus a => (classOf F n Γ a).filter ValClass.num
+      sameClass ValClass.num id (classOf F K n Γ a) (classOf F K n Γ b)
+    | .UMinus a => (classOf F K n Γ a).filter ValClass.num
     | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
-      sameClass (fun c => c.num || decide (c = .char)) (fun _ => .bool) (classOf F n Γ a)
-        (classOf F n Γ b)
-    | .Equals a b => sameClass ValClass.eqOk (fun _ => .bool) (classOf F n Γ a) (classOf F n Γ b)
-    | .Not a => if classOf F n Γ a = some .bool then some .bool else none
+      sameClass (fun c => c.num || decide (c = .char)) (fun _ => .bool) (classOf F K n Γ a)
+        (classOf F K n Γ b)
+    | .Equals a b => sameClass ValClass.eqOk (fun _ => .bool) (classOf F K n Γ a) (classOf F K n Γ b)
+    | .Not a => if classOf F K n Γ a = some .bool then some .bool else none
     | .And es | .Or es =>
-      if es.all (fun e => decide (classOf F n Γ e = some .bool)) then some .bool else none
+      if es.all (fun e => decide (classOf F K n Γ e = some .bool)) then some .bool else none
     | .IfExpr c a b =>
-      if classOf F n Γ c = some .bool then
-        (classOf F n Γ a).bind fun k => (classOf F n Γ b).map fun k' => if k = k' then k else .any
+      if classOf F K n Γ c = some .bool then
+        (classOf F K n Γ a).bind fun k => (classOf F K n Γ b).map fun k' => if k = k' then k else .any
       else none
     | .StringConcat a b =>
-      if classOf F n Γ a = some .str ∧ classOf F n Γ b = some .str then some .str else none
-    | .StringLength a => if classOf F n Γ a = some .str then some .int else none
+      if classOf F K n Γ a = some .str ∧ classOf F K n Γ b = some .str then some .str else none
+    | .StringLength a => if classOf F K n Γ a = some .str then some .int else none
     | .SubString a b c =>
-      if classOf F n Γ a = some .str ∧ classOf F n Γ b = some .int ∧ classOf F n Γ c = some .int then
+      if classOf F K n Γ a = some .str ∧ classOf F K n Γ b = some .int ∧ classOf F K n Γ c = some .int then
         some .str else none
     | .Tuple es =>
-      if es.all (fun e => (classOf F n Γ e).isSome) then
-        some (.tuple (es.map fun e => (classOf F n Γ e).getD .any))
+      if es.all (fun e => (classOf F K n Γ e).isSome) then
+        some (.tuple (es.map fun e => (classOf F K n Γ e).getD .any))
       else none
-    | .TupleSelect a i => match classOf F n Γ a with
+    | .TupleSelect a i => match classOf F K n Γ a with
       | some (.tuple cs) => ValClass.nth cs i
       | _ => none
     | .FiniteSet es T =>
       if (ValClass.ofTy T).eqOk = true ∧
-          es.all (fun e => decide (classOf F n Γ e = some (ValClass.ofTy T))) = true then
+          es.all (fun e => decide (classOf F K n Γ e = some (ValClass.ofTy T))) = true then
         some (.set (ValClass.ofTy T)) else none
-    | .SetAdd s e => setClass .set (classOf F n Γ e) (classOf F n Γ s)
-    | .ElementOfSet e s => setClass (fun _ => .bool) (classOf F n Γ e) (classOf F n Γ s)
+    | .SetAdd s e => setClass .set (classOf F K n Γ e) (classOf F K n Γ s)
+    | .ElementOfSet e s => setClass (fun _ => .bool) (classOf F K n Γ e) (classOf F K n Γ s)
     | .SubsetOf a b => sameClass (fun | .set c => c.eqOk | _ => false) (fun _ => .bool)
-        (classOf F n Γ a) (classOf F n Γ b)
+        (classOf F K n Γ a) (classOf F K n Γ b)
     | .SetUnion a b | .SetIntersection a b | .SetDifference a b =>
-      sameClass (fun | .set c => c.eqOk | _ => false) id (classOf F n Γ a) (classOf F n Γ b)
-    | .FiniteMap [] d A _ => (classOf F n Γ d).map (.map (ValClass.ofTy A))
-    | .MapApply m k => (mapClass (classOf F n Γ m) (classOf F n Γ k)).map Prod.snd
-    | .MapUpdated m k v => (mapClass (classOf F n Γ m) (classOf F n Γ k)).bind fun p =>
-        if classOf F n Γ v = some p.2 then some (.map p.1 p.2) else none
+      sameClass (fun | .set c => c.eqOk | _ => false) id (classOf F K n Γ a) (classOf F K n Γ b)
+    | .FiniteMap [] d A _ => (classOf F K n Γ d).map (.map (ValClass.ofTy A))
+    | .MapApply m k => (mapClass (classOf F K n Γ m) (classOf F K n Γ k)).map Prod.snd
+    | .MapUpdated m k v => (mapClass (classOf F K n Γ m) (classOf F K n Γ k)).bind fun p =>
+        if classOf F K n Γ v = some p.2 then some (.map p.1 p.2) else none
+    | .ADT c _ es =>
+      if (K c).isSome ∧ es.all (fun e => (classOf F K n Γ e).isSome) then
+        some (.data c (es.map fun e => (classOf F K n Γ e).getD .any))
+      else none
+    | .IsConstructor a _ => match classOf F K n Γ a with
+      | some .adt | some (.data _ _) => some .bool
+      | _ => none
+    | .ADTSelector a f => match classOf F K n Γ a with
+      | some (.data c cs) => (K c).bind fun fs => ValClass.field fs cs f
+      | _ => none
     | .FunctionInvocation f _ es => match F f with
       | some (ps, b) =>
-        if es.all (fun e => (classOf F n Γ e).isSome) ∧ ps.length = es.length then
-          classOf F n (ps.zip (es.map fun e => (classOf F n Γ e).getD .any)) b
+        if es.all (fun e => (classOf F K n Γ e).isSome) ∧ ps.length = es.length then
+          classOf F K n (ps.zip (es.map fun e => (classOf F K n Γ e).getD .any)) b
         else none
       | none => none
     | _ => none
@@ -615,17 +653,47 @@ theorem setOk_spec {c : ValClass}
     (h : (match c with | .set d => d.eqOk | _ => false) = true) : ∃ d, c = .set d ∧ d.eqOk = true := by
   cases c <;> first | cases h | exact ⟨_, rfl, h⟩
 
+/-- The functions that `F` gives, with their parameters and bodies, are those of `P`, of any type
+parameters, which the graph `G` doesn't answer. -/
+def DefinesAny (G : Graph) (P : Program) (F : Id → Option (List Id × Expr)) : Prop :=
+  ∀ f ps b, F f = some (ps, b) → G f = none ∧ match P with
+    | .Program fs _ _ _ _ _ => ∃ f0 tparams Ts U, lookup_fun fs f = .Ok (.FunDef f0 tparams ps Ts U b)
+
+/-- The constructors that `K` gives, with their fields, are those of `P`, of datatypes without
+invariants. -/
+def HasCtors (P : Program) (K : Id → Option (List Id)) : Prop :=
+  ∀ c fs, K c = some fs → match P with
+    | .Program _ cs ss _ _ _ => ∃ c0 s ps s0 Ts eq, lookup_ctor cs c = .Ok (.Constructor c0 s ps) ∧
+        lookup_sort ss s = .Ok (.Sort s0 Ts none eq) ∧ fs = param_ids ps
+
+/-- A call has a value of the class that its body has values of, whatever the types of the type parameters. -/
+theorem call_of_class (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F)
+    {f : Id} {ps : List Id} {b : Expr} (hf : F f = some (ps, b)) {vs : List Value}
+    {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {c : ValClass}
+    (hv : ∀ tys, HasClass G O P (.Env tys bs) b c) (n : Int) (tps : List Ty)
+    (tenv : List TypeBinding) : ∃ m v, n ≤ m ∧ fcall G O P m f tps tenv vs = .Ok v ∧ c.Is v := by
+  obtain ⟨hG, hl⟩ := hF f ps b hf
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  obtain ⟨f0, tparams, Ts, U, hl⟩ := hl
+  obtain ⟨k, v, hv, hc⟩ := hv (bind_types tparams tps tenv)
+  refine ⟨max (max k n) 0 + 1, v, by omega, ?_, hc⟩
+  rw [fcallA, dite_eq_right (by omega)]
+  simp only [hG, hl, hbs]
+  exact (feval_mono_all hO (by omega) b _).ok hv
+
 /-- An expression that `classOf` accepts has a value of its class wherever its variables have ones
 of theirs. -/
-theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : Defines G P F) :
-    ∀ {n : Nat} {Γ : List (Id × ValClass)} {e : Expr} {c : ValClass}, classOf F n Γ e = some c →
+theorem classOf_val [G.Reads] (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F)
+    {K : Id → Option (List Id)} (hK : HasCtors P K) :
+    ∀ {n : Nat} {Γ : List (Id × ValClass)} {e : Expr} {c : ValClass}, classOf F K n Γ e = some c →
       ∀ {env : Env}, ClassEnv Γ env → HasClass G O P env e c
   | 0, _, _, _, h, _, _ => by simp [classOf] at h
   | n + 1, Γ, e, c, h, env, hE => by
-    have ih : ∀ {Γ : List (Id × ValClass)} {e : Expr} {c : ValClass}, classOf F n Γ e = some c →
-      ∀ {env : Env}, ClassEnv Γ env → HasClass G O P env e c := fun h _ hE => classOf_val hO hF h hE
+    have ih : ∀ {Γ : List (Id × ValClass)} {e : Expr} {c : ValClass}, classOf F K n Γ e = some c →
+      ∀ {env : Env}, ClassEnv Γ env → HasClass G O P env e c := fun h _ hE => classOf_val hO hF hK h hE
     have both : ∀ {a b : Expr} {ok : ValClass → Bool} {r : ValClass → ValClass} {c : ValClass},
-        sameClass ok r (classOf F n Γ a) (classOf F n Γ b) = some c →
+        sameClass ok r (classOf F K n Γ a) (classOf F K n Γ b) = some c →
         ∃ d m va vb, ok d = true ∧ c = r d ∧ feval G O P m env a = .Ok va ∧ d.Is va ∧
           feval G O P m env b = .Ok vb ∧ d.Is vb := by
       intro a b ok r c h
@@ -771,7 +839,7 @@ theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : D
       · cases h
       next hc =>
       cases h
-      obtain ⟨m, vs, hvs, hcs⟩ := hasClass_list hO (g := fun e => (classOf F n Γ e).getD .any)
+      obtain ⟨m, vs, hvs, hcs⟩ := hasClass_list hO (g := fun e => (classOf F K n Γ e).getD .any)
         fun e he => ih (eq_some_getD (List.all_eq_true.mp hc e he)) hE
       exact ⟨m, _, by rw [fevalA, hvs], vs, rfl, ValClass.areAll_of hcs⟩
     · next a i =>
@@ -861,6 +929,43 @@ theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : D
       obtain ⟨ys, hys, hy⟩ := ValClass.put_is hO hc (P := P) (n := max m0 m) h4 h6 hx
       exact ⟨max m0 m, .MapV A B ys e, by rw [fevalA, h1, h3, h5]; simp only [hys], A, B, ys, e, rfl,
         hy, he⟩
+    · next c' tps es =>
+      split at h
+      swap
+      · cases h
+      next hc =>
+      cases h
+      obtain ⟨m, vs, hvs, hcs⟩ := hasClass_list hO (g := fun e => (classOf F K n Γ e).getD .any)
+        fun e he => ih (eq_some_getD (List.all_eq_true.mp hc.2 e he)) hE
+      obtain ⟨fs, hf⟩ := Option.isSome_iff_exists.mp hc.1
+      cases P with
+      | Program =>
+      obtain ⟨_, _, _, _, _, _, h1, h2, -⟩ := hK _ _ hf
+      exact ⟨m, _, by rw [fevalA, hvs]; simp only [fconstructA, h1, h2]; rfl, _, vs, rfl,
+        ValClass.areAll_of hcs⟩
+    · next a d =>
+      split at h
+      · next hc =>
+        cases h
+        obtain ⟨m, _, hv, c', tps, vs, rfl⟩ := ih hc hE
+        exact ⟨m, _, by rw [fevalA, hv], _, rfl⟩
+      · next hc =>
+        cases h
+        obtain ⟨m, _, hv, tps, vs, rfl, -⟩ := ih hc hE
+        exact ⟨m, _, by rw [fevalA, hv], _, rfl⟩
+      · cases h
+    · next a f =>
+      split at h
+      swap
+      · cases h
+      next c' cs hc =>
+      obtain ⟨fs, hf, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨m, _, hv, tps, vs, rfl, hcs⟩ := ih hc hE
+      cases P with
+      | Program =>
+      obtain ⟨_, _, _, _, _, _, h1, -, rfl⟩ := hK _ _ hf
+      obtain ⟨v, hs, hcv⟩ := ValClass.field_is hcs h
+      exact ⟨m, v, by rw [fevalA, hv]; simp only [Graph.Reads.sel, h1]; exact hs, hcv⟩
     · next f tps es =>
       split at h
       swap
@@ -870,11 +975,11 @@ theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : D
       swap
       · cases h
       next hc =>
-      obtain ⟨m, vs, hvs, hcs⟩ := hasClass_list hO (g := fun e => (classOf F n Γ e).getD .any)
+      obtain ⟨m, vs, hvs, hcs⟩ := hasClass_list hO (g := fun e => (classOf F K n Γ e).getD .any)
         fun e he => ih (eq_some_getD (List.all_eq_true.mp hc.1 e he)) hE
       obtain ⟨bs, hbs, hE'⟩ := classEnv_bind hcs hc.2
-      obtain ⟨k0, v0, hv0, hcv⟩ := ih h hE'
-      obtain ⟨k, hk, hv⟩ := call_of_val hO hF hf hbs hv0 m tps (env_types env)
+      obtain ⟨k, v0, hk, hv, hcv⟩ := call_of_class hO hF hf hbs
+        (fun tys => ih h (env := .Env tys bs) hE') m tps (env_types env)
       exact ⟨k, v0, by rw [fevalA, feval_list_le hO hk hvs]; exact hv, hcv⟩
     · cases h
 

@@ -1,12 +1,16 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.SameTrV
 public import Inox.Lowered.RepK
 public import Inox.Lowered.TypingOf
 public import Inox.Joined.PartOf
 public import Inox.Reached.Sound
 public import Inox.Intended
+public import Inox.SubtermsOnce
+public import Std.Data.HashMap.Lemmas
+import all Init.ShareCommon
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -165,7 +169,7 @@ structure Scan where
 /-- What the steps read of the clauses `Cs` and of the terms `ts`, where the terms `dflts` are the
 defaults of maps, and the datatypes of `fo` are of fields of first-order kinds. -/
 def scanOf (Cs ts : List SmtTerm) (dflts : List (SmtTerm × SmtTerm)) (fo : Id → Bool) : Scan :=
-  let ss := (ts.flatMap subterms).eraseDups
+  let ss := distinctSubterms ts
   { defs := constDefs Cs
     chosen := ss.filterMap fun | .map_diff S (.set_empty T) => some (S, T) | _ => none
     members := ss.filterMap fun | .set_member a S => some (a, S) | _ => none
@@ -1409,6 +1413,86 @@ def fresh (seen : List (List SmtTerm × TRef)) :
   | g :: gs =>
     if seen.any fun g' => g'.2.same g.2 && g'.1.all g.1.contains then fresh seen gs
     else g :: fresh (g :: seen) gs
+
+/-- Equality of terms, true of a term and itself in memory. -/
+def termEqPtr (a b : SmtTerm) : Bool := withPtrEq a b (fun _ => decide (a = b)) (by simp)
+
+theorem termEqPtr_eq (a b : SmtTerm) : termEqPtr a b = decide (a = b) := rfl
+
+/-- `ctxBeq`, by `termEqPtr`. -/
+def ctxEqPtr : List CVar → List CVar → Bool
+  | [], [] => true
+  | c :: a, c' :: b => decide (c.x = c'.x) && LK.eqB c.k c'.k && tyBeq c.T c'.T && tyBeq c.A c'.A &&
+      termEqPtr c.t c'.t && ctxEqPtr a b
+  | _, _ => false
+
+theorem ctxEqPtr_eq : ∀ a b : List CVar, ctxEqPtr a b = ctxBeq a b
+  | [], [] | [], _ :: _ | _ :: _, [] => rfl
+  | c :: a, c' :: b => by rw [ctxEqPtr, ctxBeq, ctxEqPtr_eq a b, termEqPtr_eq, CVar.same]
+
+/-- `TRef.same`, by `termEqPtr`. -/
+def TRef.samePtr (r r' : TRef) : Bool :=
+  termEqPtr r.z r'.z && LK.eqB r.k r'.k && tyBeq r.T r'.T && tyBeq r.A r'.A &&
+    ctxEqPtr r.ctx r'.ctx && tenvBeq r.tenv r'.tenv
+
+theorem TRef.samePtr_eq (r r' : TRef) : r.samePtr r' = r.same r' := by
+  rw [TRef.samePtr, TRef.same, ctxEqPtr_eq, termEqPtr_eq]
+
+/-- A key of a typed term: the same ones have the same key. -/
+def TRef.key (r : TRef) : UInt64 :=
+  r.ctx.foldl (fun h c => mixHash h (mixHash (hash c.x) (smtHashD 6 c.t))) (smtHashD 6 r.z)
+
+/-- The typed terms with each key. -/
+abbrev KeyMap := Std.HashMap UInt64 (List (List SmtTerm × TRef))
+
+/-- `m` with `g` at its key. -/
+def KeyMap.add (m : KeyMap) (g : List SmtTerm × TRef) : KeyMap :=
+  m.insert g.2.key (g :: m.getD g.2.key [])
+
+/-- `fresh`, with the terms seen at their keys, so that a term is compared only with those of its
+key. -/
+def freshM (m : KeyMap) : List (List SmtTerm × TRef) → List (List SmtTerm × TRef)
+  | [] => []
+  | g :: gs =>
+    if (m.getD g.2.key []).any fun g' => g'.2.samePtr g.2 && g'.1.all g.1.contains then freshM m gs
+    else g :: freshM (m.add g) gs
+
+theorem KeyMap.add_get {m : KeyMap} {seen : List (List SmtTerm × TRef)}
+    (h : ∀ k, m.getD k [] = seen.filter (·.2.key == k)) (g : List SmtTerm × TRef) (k : UInt64) :
+    (m.add g).getD k [] = (g :: seen).filter (·.2.key == k) := by
+  simp only [KeyMap.add, Std.HashMap.getD_insert, List.filter_cons]
+  split
+  · next hk => rw [← eq_of_beq hk, h]
+  · exact h k
+
+theorem freshM_eq : ∀ (gs : List (List SmtTerm × TRef)) {m : KeyMap}
+    {seen : List (List SmtTerm × TRef)}, (∀ k, m.getD k [] = seen.filter (·.2.key == k)) →
+    freshM m gs = fresh seen gs
+  | [], _, _, _ => rfl
+  | g :: gs, m, seen, h => by
+    have ha : ((m.getD g.2.key []).any fun g' => g'.2.samePtr g.2 && g'.1.all g.1.contains) =
+        seen.any fun g' => g'.2.same g.2 && g'.1.all g.1.contains := by
+      rw [h, List.any_filter]
+      refine congrArg (List.any seen) (funext fun g' => ?_)
+      rw [TRef.samePtr_eq]
+      cases hs : g'.2.same g.2
+      · simp
+      · simp [TRef.same_eq hs]
+    simp only [freshM, fresh, ha, freshM_eq gs h, freshM_eq gs (KeyMap.add_get h g)]
+
+/-- `fresh`, with the terms seen at their keys. The equal parts of the terms are made the same in memory
+first, where comparing them takes no time. -/
+def freshOnce (seen gs : List (List SmtTerm × TRef)) : List (List SmtTerm × TRef) :=
+  let p := ShareCommon.shareCommon' (seen, gs)
+  freshM (p.1.foldr (fun g m => KeyMap.add m g) ∅) p.2
+
+@[csimp] theorem fresh_eq_once : @fresh = @freshOnce := by
+  funext seen gs
+  unfold freshOnce ShareCommon.shareCommon'
+  refine (freshM_eq gs ?_).symm
+  induction seen with
+  | nil => intro k; simp
+  | cons g seen ih => exact KeyMap.add_get ih g
 
 theorem fresh_sub : ∀ {new seen : List (List SmtTerm × TRef)}, ∀ g ∈ fresh seen new, g ∈ new
   | [], _, g, h => by simp [fresh] at h

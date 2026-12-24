@@ -892,7 +892,7 @@ theorem lookup_append_notMem {x : Id} : ∀ {ids : List Id} {vs : List Value} {b
 
 /-- The instances of the body of a quantifier that can't get stuck where the facts `Φ` hold
 (`safeP`) don't, in an environment where they do. -/
-theorem nsAt_of_facts (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem nsAt_of_facts [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ m, CallTy G O P D S m) {Γ ps : List (Id × Ty)} {b : Expr} {T : Ty}
     (hb : HasTy D S (ps ++ Γ) b T) {Φ : List (Expr × Bool)}
     (hs : safeP D S (factsUnder (ps.map Prod.fst) Φ) (ps ++ Γ) b = true)
@@ -1065,10 +1065,19 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | not _ ih => simp only [tr, ih]
   | implies _ _ iha ihb => simp only [tr, iha, ihb]
 
-/-- The conditions of the assumptions of `q` that hold where `q` is true: those of the
-assumptions around it, and of those of its conjuncts. -/
+/-- What holds where `q` is true: its conjuncts, its assumptions, and what holds of the branch of a
+conditional whose other branch is `true`, unless its condition does, as the element and the rest that the
+unfolded typing of a set splits it into where it isn't empty. -/
+def heldIn : Expr → List Expr
+  | .Assume p b => p :: heldIn b
+  | .IfExpr g (.BooleanLiteral true) a => (heldIn a).map fun q => .Or [g, q]
+  | .And es => es.attach.flatMap fun ⟨e, _⟩ => e :: heldIn e
+  | _ => []
+
+/-- The conditions of the assumptions of `q` that hold where `q` is true, with what holds where they
+do (`heldIn`): those of the assumptions around it, and of those of its conjuncts. -/
 def condsE : Expr → List Expr
-  | .Assume p b => p :: condsE b
+  | .Assume p b => p :: heldIn p ++ condsE b
   | .PropAssume (.Forall ps q) b => .Forall ps q :: condsE b
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => condsE e
   | _ => []
@@ -1112,6 +1121,51 @@ theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
     | exact hp
     | (cases h)
 
+/-- Where `q` is true, what `heldIn` says holds. -/
+theorem heldIn_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
+    feval G O P n env q = .Ok (.BoolV true) →
+      ∀ p ∈ heldIn q, feval G O P n env p = .Ok (.BoolV true)
+  | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, q, hk, h, p, hp => by
+    unfold heldIn at hp
+    split at hp
+    · next a b =>
+      simp only [Expr.Assume.sizeOf_spec] at hk
+      rw [fevalA] at h
+      ok_split h
+      rename_i c hc
+      split at h
+      · next hct =>
+        subst hct
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact eval_bool_ok hc
+        · exact heldIn_eval_lt k b (by omega) h p hp
+      · cases h
+    · next g a =>
+      simp only [Expr.IfExpr.sizeOf_spec] at hk
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+      rw [fevalA] at h
+      ok_split h
+      rename_i c hc
+      rw [fevalA, feval_orA, hc]
+      cases c
+      · have h' := heldIn_eval_lt k a (by omega) (by simpa using h) q hq
+        simp [feval_orA, feval_boolA, h']
+      · simp
+    · next es =>
+      simp only [Expr.And.sizeOf_spec] at hk
+      rw [fevalA] at h
+      obtain ⟨⟨e, he⟩, -, hp⟩ := List.mem_flatMap.mp hp
+      have := List.sizeOf_lt_of_mem he
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact and_true_mem h _ he
+      · exact heldIn_eval_lt k e (by omega) (and_true_mem h e he) p hp
+    · cases hp
+
+theorem heldIn_eval {env : Env} {q : Expr} (h : feval G O P n env q = .Ok (.BoolV true)) :
+    ∀ p ∈ heldIn q, PHolds G O P n env p :=
+  fun p hp => pHolds_of_eval (heldIn_eval_lt _ q (Nat.lt_succ_self _) h p hp)
+
 theorem cond_eval_lt (hO : O.Sound) {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →
       ∀ p ∈ condsE q, PHolds G O P n env p
@@ -1127,8 +1181,9 @@ theorem cond_eval_lt (hO : O.Sound) {env : Env} : ∀ (k : Nat) (q : Expr), size
       split at h
       · next hct =>
         subst hct
-        rcases hp with rfl | hp
+        rcases hp with rfl | hp | hp
         · exact pHolds_of_eval (eval_bool_ok hc)
+        · exact heldIn_eval (eval_bool_ok hc) p hp
         · exact cond_eval_lt hO k b (by omega) h p hp
       · cases h
     case And es =>
@@ -1319,7 +1374,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {n : Int} {QF : List Expr}
 
 /-- The agreement of an assumption of the query: where it holds, its term is true, in the
 models where the calls agree with every fuel. -/
-theorem ev_formula (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem ev_formula [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
     (hR : qNoReal (tr D S Γ p) = true)
@@ -1392,7 +1447,7 @@ theorem qAssumed_of (h : Assumed G O P D S n Γ e) : QAssumed G O P D S QF n Γ 
 
 /-- The term of an expression of the query is that of a value of its expression of the fragment,
 where it has one. -/
-theorem q_agrees (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem q_agrees [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e')
     {env : Env} (hE : EnvTy D Γ env) {b : Bool} (hb : feval_bool G O P n env e = .Ok b)
     {M : SmtModel}
@@ -1408,7 +1463,7 @@ variable {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {M : SmtModel}
   {K : List (SmtTerm × Bool)} (hK : KSound M K) {φ : SmtTerm}
 include hE hw hc hV hK
 
-theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem q_assumed_and [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S QF n Γ q.1) →
@@ -1430,7 +1485,7 @@ theorem q_assumed_and (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD :
       exact q_assumed_and hO hty hS hPD hct es es' v (by simpa using hl)
         (fun q hq' => hq q (by simp [hq'])) (fun q hq' => ih q (by simp [hq'])) h hr
 
-theorem q_assumed_or (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem q_assumed_or [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : CallTy G O P D S n) :
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S QF n Γ q.1) →
@@ -1458,7 +1513,7 @@ end Lists
 has a value, in the models where the calls and the variables agree: those of its expressions of
 the fragment (`holds_of_assumesW`), and its assumptions, which are true there, by the agreement of
 their quantifiers. -/
-theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e e' : Expr}
     (h : QTy D S Γ e e') (hQF : ∀ p ∈ qForalls e, p ∈ QF) : QAssumed G O P D S QF n Γ e := by
   induction h with
@@ -1556,24 +1611,6 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       ok_split he
       rename_i y hy
       exact ihb hB env _ hE (eval_bool_ok hy) M hw hc hV K hK φ hr
-
-/-- The assumptions that the evaluation of an expression of the query goes through hold, where it
-has a value, in the models where the calls and the variables agree, in a program without
-refinements (`ProgPlain`), where its quantifiers agree. -/
-theorem q_holds_of_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hPD : ProgData D P) (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m)
-    {Γ : List (Id × Ty)}
-    {e e' : Expr} (h : QTy D S Γ e e') (env : Env) (v : Value) (hE : EnvTy D Γ env)
-    (hBd : EnvBd Γ env) (he : feval G O P n env e = .Ok v) (M : SmtModel) (hw : model_wf M)
-    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) (K : List (SmtTerm × Bool))
-    (hK : KSound M K) (φ : SmtTerm) (hr : assumesW D S Γ (fun t => t) K φ e = true)
-    (hRφ : qNoReal φ = true)
-    (hsf : ∀ p ∈ qForalls e, tr D S Γ p = φ → FSafe D S Γ p) :
-    __smtx_model_eval M φ = SmtValue.Boolean true := by
-  rcases q_assumes (QF := qForalls e) hO hty hS hPD (hct n) h (fun _ h => h) env v hE he M hw (hc n) hV
-      K hK φ hr with h | ⟨p, hp, rfl, hp', _, hs⟩
-  · exact h
-  · exact ev_formula hO hty hS hPD hpl hct hp hRφ hE hBd hp' (hs.elim id (hsf p · rfl)) hw hc hV
 
 end Assumed
 

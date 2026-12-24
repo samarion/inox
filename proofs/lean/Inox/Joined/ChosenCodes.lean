@@ -34,12 +34,17 @@ variable (E : Bool → Id → Bool) (O : Oracle) (P : Program)
 /-- The representations of the quotients of `P` that Stainless proves the laws for. -/
 abbrev LinkRep : Id → List Ty → Value → Prop := TypedRep (CmpArgs E) O P
 
-/-- The least member of the class of a value of a quotient of `P`. -/
-noncomputable def leastRep : Value → Value := least O P (fieldShapes P) (LinkRep E O P)
+/-- The least member of the class of a value of a quotient of `P`, under `XEq`, where the equivalences
+may be predicates. -/
+noncomputable def leastRep : Value → Value := leastX O P (fieldShapes P) (LinkRep E O P)
 
 /-- The graph that the program `P` is read with: it reads the least members of the classes and
-answers the functions `A` with their results. -/
-noncomputable def srcGraph (A : Id → Option (List Ty)) : Graph := classGraph O P (leastRep E O P) A
+answers the functions `A` and the function values `F` with their results. -/
+noncomputable def srcGraph (A : Id → Option (List Ty)) (F : Value → Prop := fun _ => False) : Graph :=
+  classGraph O P (leastRep E O P) A F
+
+instance {A : Id → Option (List Ty)} : (srcGraph E O P A).Unfolds :=
+  inferInstanceAs (classGraph O P (leastRep E O P) A).Unfolds
 
 /-- A program without quotients is read with no graph. -/
 theorem srcGraph_of_noEq (h : ¬ HasQuotients P) : srcGraph E O P (fun _ => none) = noGraph :=

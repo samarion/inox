@@ -67,10 +67,12 @@ end
 end
 
 mutual
-/-- The values of the type hold a function value each. -/
+/-- The values of the type hold a function value each: a map holds its default value. The semantics
+doesn't compare such values as elements of a set. -/
 def fnEl : Ty → Bool
   | .FunctionType _ _ => true
   | .TupleType Ts => fnEls Ts
+  | .MapType _ V => fnEl V
   | _ => false
 /-- `fnEl` of one of the types. -/
 def fnEls : List Ty → Bool
@@ -80,14 +82,14 @@ end
 
 mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them
-where functions are partial: of `typedTy`, and tuples, sets and maps of such types, where the elements
+where functions are partial: of `typedPart`, and tuples, sets and maps of such types, where the elements
 of a set and the keys of a map are primitive or hold a function value each, which makes them distinct
 for the semantics. -/
 def deepTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .TupleType Ts => deepTys cs ss Ts
   | .SetType T => deepTy cs ss T && (keyTy T || fnEl T)
   | .MapType K V => deepTy cs ss K && keyTy K && deepTy cs ss V
-  | T => typedTy cs ss T
+  | T => typedPart cs ss T
 /-- `deepTy` of each type. -/
 def deepTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true

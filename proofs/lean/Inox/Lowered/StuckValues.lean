@@ -65,10 +65,14 @@ theorem ctorsNoInvB_sound {Ps : Program} {S : LSig} (h : ctorsNoInvB Ps S = true
 /-- The assignment that says nothing. -/
 def noAsm : Asm := ⟨fun _ _ _ => none, fun _ _ => none⟩
 
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.vals.Selects Gs := ⟨h.none, h.fuel⟩
+
+instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.vals.Applies Gs := ⟨h.clo, h.beta⟩
+
 /-- An operation on values that `S.vals` lowers gets stuck only where what it is lowered to does:
 `lowers_stuck` without calls and applications, for which it doesn't matter whether the functions of
 the input are partial. -/
-theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : CtorsNoInv Ps S)
+theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects Gs] [S.Applies Gs] (hO : O.Sound) (hC : Ctors Ps P S) (hN : CtorsNoInv Ps S)
     (hSrc : Source Gs G O Ps P S C Cd CT) (hLamC : ValuesOk CT S C Cd Gs G O Ps) (hMerge : MapsOk G O P S)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers (S.vals.at Θ) Γ e e' k) {B : Int} {env env' : Env}
@@ -79,7 +83,7 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
   obtain ⟨m, hm⟩ := lowers_stuck (S := S.vals) (CT := CT)
     (A := noAsm) hO (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := hC.invFn, noEq := hC.noEq,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
       noInv := fun _ c tps c' hc hi =>
@@ -88,15 +92,18 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
       ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
-      good := hSrc.good, own := hSrc.own, abs := hSrc.abs, read := hSrc.read }
+      good := hSrc.good, pre := hSrc.pre, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩
-    (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
+    (fun _ _ _ h => by simp [LSig.vals] at h)
+    ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.vals] at h,
+      fun _ _ _ _ h => by simp [LSig.vals] at h⟩
     hMerge (fun h => absurd rfl h) ⟨fun _ _ _ _ h => by simp [noAsm] at h,
       fun _ _ _ h => by simp [noAsm] at h⟩
     ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
-    (fun _ _ _ _ _ _ _ h => by simp [noAsm] at h) rfl (fun _ _ _ h => by simp [LSig.vals] at h)
+    (fun _ _ _ _ _ _ _ h => by simp [noAsm] at h)
+    (fun _ _ _ _ _ h => by simp [LSig.vals] at h) rfl (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩

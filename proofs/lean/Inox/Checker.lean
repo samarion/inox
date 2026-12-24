@@ -246,6 +246,28 @@ def trustedStep : Sexp → Option (Sexp × List Sexp × Sexp)
     | _, _, _ => none
   | _ => none
 
+/-- The names of the assumptions and the steps of a CPC proof whose conclusions it writes, with
+these. -/
+def conclusions (cpc : List Sexp) : List (Sexp × Sexp) := cpc.filterMap fun
+  | .expr (.atom "assume" :: name :: formula :: _) => some (name, formula)
+  | .expr (.atom "assume-push" :: name :: formula :: _) => some (name, formula)
+  | .expr (.atom "step" :: _ :: .atom ":rule" :: _) => none
+  | .expr (.atom "step" :: name :: formula :: _) => some (name, formula)
+  | _ => none
+
+/-- The trusted step `name` of the premises `ps` and the conclusion `formula`, as what it trusts,
+that the premises, of the conclusions `known`, imply the conclusion, and the steps that conclude
+`formula` from it: none where a premise has no conclusion that the proof writes. -/
+def trustPremises (known : List (Sexp × Sexp)) (name : String) (ps : List Sexp) (formula : Sexp) :
+    Option (Sexp × Sexp × List Sexp) :=
+  (ps.mapM fun p => (known.lookup p).map (p, ·)).map fun qs =>
+    let concls := qs.foldr (fun q acc => (Sexp.expr [.atom "=>", q.2, acc.headD formula]) :: acc) [formula]
+    let trusted := concls.headD formula
+    let label (k : Nat) : Sexp := .atom (if k == qs.length then name else s!"{name}.trusted.{k}")
+    (.atom s!"{name}.trusted.0", trusted, qs.zipIdx.map fun (q, k) =>
+      .expr [.atom "step", label (k + 1), (concls.drop (k + 1)).headD formula, .atom ":rule",
+        .atom "modus_ponens", .atom ":premises", .expr [q.1, label k]])
+
 /-- The text of the proof of a certificate, for a CPC checker. -/
 def Checked.proof (c : Checked) : String := "\n".intercalate (c.cpc.map text) ++ "\n"
 
@@ -398,9 +420,14 @@ members of the classes that the calls are (see `Ref.CallRepresentation` in Inox)
 functions are the identity on the classes of the session. -/
 structure Facts where
   blockers : Std.HashMap String Sexp := {}
+  /-- The blockers that the `Enables` rules of a blocker say hold where it does. -/
+  enabled : Std.HashMap String (List Sexp) := {}
+  /-- The blockers that enable a blocker, which only holds where one of them does. -/
+  enablers : Std.HashMap String (List Sexp) := {}
   /-- Each equation holds where all its guards do, such as the equation of the result of a call
-  that may fail, which holds where its path does and the call doesn't fail. -/
-  equations : List (List Sexp × Sexp × Sexp) := []
+  that may fail, which holds where its path does and the call doesn't fail. Its sides are followed
+  by what they are `normalized`. -/
+  equations : List (List Sexp × (Sexp × Sexp) × Sexp × Sexp) := []
   representations : Std.HashMap String String := {}
   classFunctions : Std.HashSet String := {}
 
@@ -421,18 +448,28 @@ partial def normalized (f : Facts) : Sexp → Sexp
   | .expr items => .expr (items.map f.normalized)
   | a => a
 
-/-- `b` entails `x`: `x` is `b`, or a literal of what `b` is the conjunction of, or the
-conjunction of literals that `b` entails. -/
-partial def entails (f : Facts) (b x : Sexp) (depth : Nat := 0) : Bool :=
-  depth < 64 && (b == x ||
-    (match b with
-      | .atom a => match f.blockers.get? a with
-        | some (.expr (.atom "and" :: bs)) => bs.any (f.entails · x (depth + 1))
-        | _ => false
-      | _ => false) ||
+/-- What holds where the literals `bs` do, with `seen`: the literals of the conjunctions that they
+are, the blockers that they enable, and the only blockers that enable them. -/
+partial def implied (f : Facts) (seen : Std.HashSet String) : List Sexp → Std.HashSet String
+  | [] => seen
+  | b :: bs =>
+    let t := text b
+    if seen.contains t then f.implied seen bs else
+      let literals := match f.blockers.get? t with
+        | some (.expr (.atom "and" :: ls)) => ls
+        | _ => []
+      let enablers := match f.enablers.get? t with
+        | some [e] => [e]
+        | _ => []
+      f.implied (seen.insert t) (literals ++ (f.enabled.get? t).getD [] ++ enablers ++ bs)
+
+/-- `x` holds where all of `holding` do: it is one of them, or the conjunction of literals that hold
+there. -/
+partial def holdsIn (f : Facts) (holding : Std.HashSet String) (x : Sexp) (depth : Nat := 0) : Bool :=
+  depth < 64 && (holding.contains (text x) ||
     (match x with
       | .atom a => match f.blockers.get? a with
-        | some (.expr (.atom "and" :: xs)) => xs.all (f.entails b · (depth + 1))
+        | some (.expr (.atom "and" :: xs)) => xs.all (f.holdsIn holding · (depth + 1))
         | _ => false
       | _ => false))
 
@@ -446,15 +483,19 @@ partial def negated (f : Facts) (b : Sexp) (depth : Nat := 0) : List Sexp :=
   | _ => []
 
 def disjoint (f : Facts) (b1 b2 : Sexp) : Bool :=
-  (f.negated b1).any (f.entails b2 ·) || (f.negated b2).any (f.entails b1 ·)
+  let shown (b b' : Sexp) := match f.negated b with
+    | [] => false
+    | ls => let holding := f.implied {} [b']; ls.any (f.holdsIn holding ·)
+  shown b1 b2 || shown b2 b1
 
 /-- The facts show that `witness` is `value` where `blocker` holds, without the facts that
 mention `symbol`, which the instance defines. -/
 def shows (f : Facts) (witness value : Sexp) (blocker : Option Sexp) (symbol : String) : Bool := Id.run do
   let target := text (f.normalized value)
-  let usable := f.equations.filterMap fun (gs, l, r) =>
-    if gs.all (fun g => blocker.any (f.entails · g)) && !Lowering.Tables.mentionsAtom symbol l &&
-      !Lowering.Tables.mentionsAtom symbol r then some (f.normalized l, f.normalized r) else none
+  let holding := f.implied {} blocker.toList
+  let usable := f.equations.filterMap fun (gs, (l, r), sides) =>
+    if gs.all (f.holdsIn holding ·) && !Lowering.Tables.mentionsAtom symbol l &&
+      !Lowering.Tables.mentionsAtom symbol r then some sides else none
   let start := f.normalized witness
   let mut seen : Std.HashSet String := Std.HashSet.emptyWithCapacity.insert (text start)
   let mut frontier := [start]
@@ -478,9 +519,17 @@ define a symbol. -/
 def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array Lowering.Entry)
     (ruleLines : List Sexp) : Check Facts := do
   let mut blockers : Std.HashMap String Sexp := {}
+  let mut enabled : Std.HashMap String (List Sexp) := {}
+  let mut enablers : Std.HashMap String (List Sexp) := {}
   let mut equations : Array (List Sexp × Sexp × Sexp) := #[]
   for line in ruleLines do
     match line with
+    | .expr (.atom "Enables" :: _ :: is) =>
+      for i in is do
+        if let .expr [.atom "=>", b, target] := clauses[← index i clauses.size "the script"]! then
+          enabled := enabled.insert (text b) (target :: (enabled.get? (text b)).getD [])
+          let bs := (enablers.get? (text target)).getD []
+          if !bs.contains b then enablers := enablers.insert (text target) (b :: bs)
     | .expr (.atom kind :: .expr (.atom "args" :: _) :: rest) =>
       let (template, indices) := match rest with
         | .expr (.atom "instance" :: t :: _) :: is => (some t, is)
@@ -506,10 +555,12 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
     if e.kind == "call-representation" then
       (functions.find? fun g => g.descriptions == e.descriptions && g.sort == e.sort).map (e.name, ·.name)
     else none
-  pure { blockers, equations := equations.toList,
-         representations := Std.HashMap.ofList representations,
-         classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
-           if e.kind == "quotient-class" then some e.name else none) }
+  let facts : Facts :=
+    { blockers, enabled, enablers, representations := Std.HashMap.ofList representations,
+      classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
+        if e.kind == "quotient-class" then some e.name else none) }
+  pure { facts with equations := equations.toList.map fun (gs, l, r) =>
+    (gs, (l, r), facts.normalized l, facts.normalized r) }
 
 /-- `m` is the typing of a value, `((as typing!0 T) mode x)`, or the inhabitedness of a type,
 `(as inhabited!0 T)`: an application of a marker of Inox's typings. -/
@@ -592,6 +643,49 @@ def namedLambdas : Nat → Sexp → Sexp → List (String × Sexp)
       | .expr [.atom "as", .atom "@", _], _ :: vs => all vs es
       | _, _ => []
   | _, _, _ => []
+
+/-- The quantifiers of `e`, to the depth `n`: the variables that each binds, and its body. -/
+def forallsOf : Nat → Sexp → List (List String × Sexp)
+  | 0, _ => []
+  | n + 1, .expr es =>
+    (match es with
+      | [.atom "forall", .expr bs, b] =>
+        [(bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none, b)]
+      | _ => []) ++ es.flatMap (forallsOf n)
+  | _, _ => []
+
+/-- The symbols of the term `v` of a template that stand for lambdas of `e`, with these lambdas, to
+the depth `n`, where `v` is `e` but for them, for assumptions, and for symbols that stand for what
+`ms` gives. -/
+def lambdasFor (ms : List (Sexp × Sexp)) : Nat → Sexp → Sexp → Option (List (String × Sexp))
+  | 0, _, _ => none
+  | n + 1, .expr [.atom "assume", _, v], e | n + 1, v, .expr [.atom "assume", _, e] =>
+    lambdasFor ms n v e
+  | _ + 1, .atom v, l@(.expr (.atom "lambda" :: _)) => some [(v, l)]
+  | n + 1, .atom v, e => if e == .atom v then some [] else (ms.lookup (.atom v)).bind (lambdasFor ms n · e)
+  | n + 1, .expr vs, .expr es =>
+    if vs.length != es.length then none
+    else ((vs.zip es).mapM fun (v, e) => lambdasFor ms n v e).map List.flatten
+  | _, _, _ => none
+
+/-- The symbols of the template of the source `t`, with the meanings `ms` and the parameters
+`params`, that stand for the lambdas of the body of one of the quantifiers `qs`, which `t` is
+at the last parameters, with the lambdas and these parameters by the variables of the quantifier
+(`lambdaIn`). -/
+def quantifiedLambdas (qs : List (List String × Sexp)) (params : List Sexp) (t : Sexp)
+    (ms : List (Sexp × Sexp)) : List (String × Sexp) :=
+  (qs.findSome? fun (xs, b) =>
+    let as := params.drop (params.length - xs.length)
+    let b := substitute (Std.HashMap.ofList (xs.zip as)) [] b
+    if as.length != xs.length then none else
+    match (lambdasFor ms 1000 t b).or (match t with
+      | .expr [.atom "=>", _, t] => lambdasFor ms 1000 t b
+      | _ => none) with
+    | some (v :: vs) => some ((v :: vs).map fun (v, l) => (v, l, xs.zip as))
+    | _ => none).getD [] |>.map fun (v, l, xs) =>
+      (v, .expr [.atom lambdaIn, substitute (Std.HashMap.ofList (xs.filterMap fun
+        | (x, .atom a) => some (a, .atom x)
+        | _ => none)) [] l, .expr (xs.map fun (x, a) => .expr [.atom x, a])])
 
 /-- The meaning of the lambda that an application of a lambda gives, `(inox.nested call body)`: the
 body of that lambda, as the source of its template has it, at the arguments of the call, where the
@@ -706,11 +800,17 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         (m == .atom "true" || (typingSymbol m).isSome) && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
       -- the lambdas that the body of the source creates, which the template names
+      let inTemplate (l : Sexp) : Sexp := .expr [.atom lambdaIn, testers l,
+        .expr ((pairs.take params.length).map fun (x, a) => .expr [x, testers a])]
       let named := ((lambdas[ti]?.getD []).filter fun (v, _) =>
           v != nestedIn && !ms.any (·.1 == v)).map fun (v, l) =>
-        (testers (substitute values terms (.atom v)),
-          Sexp.expr [.atom lambdaIn, testers l, .expr ((pairs.take params.length).map fun (x, a) =>
-            .expr [x, testers a])])
+        (testers (substitute values terms (.atom v)), match l with
+          | .expr [.atom h, l, .expr xs] => if h == lambdaIn then
+              .expr [.atom lambdaIn, testers l, .expr (xs.map fun
+                | .expr [x, a] => .expr [x, testers (substitute values terms a)]
+                | x => x)]
+            else inTemplate (.expr [.atom h, l, .expr xs])
+          | l => inTemplate l)
       -- those that the body of a lambda creates, which the template doesn't name
       let nested := match (givens[ti]?.getD ([], none)).2, (lambdas[ti]?.getD []).lookup nestedIn with
         | some call, some b => (locals.filter fun v => (symbols b).contains v && !ms.any (·.1 == v)).map fun v =>
@@ -757,7 +857,7 @@ numbers, made declared symbols in everything that Logos reads (`Inox/Opaque.lean
 declarations of these symbols in its proof, and the steps of `arrays-select-const` trusted ones,
 whose conclusions it assumes after its other assumptions. -/
 def Checked.abstracted (c : Checked) : Checked :=
-  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed) then c else
+  if !(c.cpc.any Opaque.needed || c.script.any Opaque.needed || c.templateScript.any Opaque.needed) then c else
   let run : Opaque.M Checked := do
     let cpc ← c.cpc.mapM Opaque.absCommand
     let script ← c.script.mapM Opaque.absCommand
@@ -908,6 +1008,7 @@ def check (certificate : Sexp) : Check Checked := do
     let templateClauses := assertsOf templateScript
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
+      lowering
     -- the datatype types with refined type arguments of a datatype that has several of them, whose
     -- typings are read as the calls of their typing functions (`typingFnName`): the fields of
     -- the datatype of the session can't have the refinements of all of them
@@ -993,6 +1094,12 @@ def check (certificate : Sexp) : Check Checked := do
             if tables.hasMarker l then none else some (testers l)
           | .error _ => none
       | _ => []
+    -- the quantifiers of the source expressions, whose instances have templates of their own
+    let quantified := templateLines.flatMap fun
+      | .expr (_ :: _ :: s :: _) => match Lowering.Source.ofSexp s with
+        | some (.expression t ms) => (t :: ms.map (·.2)).flatMap (forallsOf 1000)
+        | _ => []
+      | _ => []
     let mut templates : Array Template := #[]
     let mut templateTags : Array (List ClauseTag) := #[]
     let mut lowered : Array Lowering.Source := #[]
@@ -1041,6 +1148,16 @@ def check (certificate : Sexp) : Check Checked := do
                 let l := tables.strip l
                 if tables.hasMarker l then acc else acc ++ [(v, l)]
               | _ => acc
+          -- those of the body of a quantifier, at the values of its variables
+          | .expression t ms => (quantifiedLambdas quantified params t ms).filterMap fun
+            | (v, .expr [h, l, .expr xs]) => match tables.lower (Std.HashSet.ofList (xs.filterMap fun
+              | .expr (.atom x :: _) => some x
+              | _ => none)) l with
+              | .ok l =>
+                let l := tables.strip l
+                if tables.hasMarker l then none else some (v, .expr [h, l, .expr xs])
+              | _ => none
+            | _ => none
           | _ => []
         match tables.lowerSource source with
         | .ok source =>
@@ -1211,7 +1328,9 @@ def check (certificate : Sexp) : Check Checked := do
     -- a trusted step concludes what it trusts: Logos reads it as an assumption, which the
     -- theorems then take as a hypothesis that holds in every model (`TermSteps.TrustedHold`)
     -- (Logos reads the assumptions before the first step, and the declarations and definitions
-    -- before them)
+    -- before them). Of one with premises, that they imply its conclusion is trusted
+    -- (`trustPremises`)
+    let known := if cpc.any (fun s => (trustedStep s).any (!·.2.1.isEmpty)) then conclusions cpc else []
     let mut trusted : Array Sexp := #[]
     let mut assumes : Array Sexp := #[]
     let mut steps : Array Sexp := #[]
@@ -1221,7 +1340,16 @@ def check (certificate : Sexp) : Check Checked := do
       | some (name, [], formula), _ =>
         trusted := trusted.push formula
         assumes := assumes.push (.expr [.atom "assume", name, formula])
-      | some (_, _ :: _, _), _ => fail s!"the trusted step {text step} has premises"
+      | some (name, ps@(_ :: _), formula), _ =>
+        match name with
+        | .atom n =>
+          match trustPremises known n ps formula with
+          | some (label, implied, derived) =>
+            trusted := trusted.push implied
+            assumes := assumes.push (.expr [.atom "assume", label, implied])
+            steps := steps ++ derived.toArray
+          | none => fail s!"the trusted step {text step} has a premise whose conclusion the proof doesn't write"
+        | _ => fail s!"the trusted step {text step} has no name"
       | none, .expr (.atom "step" :: _) | none, .expr (.atom "assume-push" :: _)
       | none, .expr (.atom "step-pop" :: _) => steps := steps.push step
       | none, .expr (.atom "assume" :: _) => assumes := assumes.push step
@@ -1266,9 +1394,18 @@ def check (certificate : Sexp) : Check Checked := do
       "UnitTuple", "BitVec", "FloatingPoint", "RoundingMode", "_", "->"]
     let sortOk (S : Sexp) : Bool := (atomsS S).all fun a =>
       sorts.contains a || builtin.contains a || a.all Char.isDigit
-    let called : List String := ((sources.toList ++ state.expressions.toList ++
-      defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])).flatMap atomsS).filter
-        (·.startsWith "typing.") |>.eraseDups
+    let terms : List Sexp := sources.toList ++ state.expressions.toList ++
+      defined.toList.flatMap (·.flatMap fun (v, m) => [v, m])
+    let called : List String := (terms.flatMap atomsS).filter (·.startsWith "typing.") |>.eraseDups
+    -- the constants of the values of errors (`errorName`), each of its sort
+    let errors : List String := ((terms ++ lambdaSources.toList ++
+      resultChecks.toList.flatMap (·.2.2.map (·.2))).flatMap atomsS).filter
+        (·.startsWith "inox.error.") |>.eraseDups
+    let errorDecls ← errors.mapM fun name => do
+      let some txt := Lowering.errorSort name | fail s!"{name} is not the name of the value of an error"
+      let .ok S := Sexp.Parser.sexp.run txt | fail s!"{name} is not the name of the value of an error"
+      if !sortOk S then fail s!"the sort {text S} of the value of an error is not declared"
+      pure (app "declare-fun" [.atom name, .expr [], S])
     let mut typingDecls : Array Sexp := #[]
     let mut undeclared : List String := []
     for name in called do
@@ -1295,7 +1432,7 @@ def check (certificate : Sexp) : Check Checked := do
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script ++ typingParams.toList ++ typingDecls.toList ++ absent,
+      script := script ++ typingParams.toList ++ typingDecls.toList ++ errorDecls ++ absent,
       applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,

@@ -69,7 +69,7 @@ def decTyB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
   | .RefinementType x B p => decTyB cs ss part kd Γ B && decide (kd (bindK Γ x B) p = some .bool)
   | .TupleType Ts => decTysB cs ss part kd Γ Ts
   | T => (part || noFun T) && tyBeq (erase T) T && tyBeq (erase (Intended.resolveT [] T)) T &&
-      tcvTy ss (tcvSorts cs ss) T && typedTy cs ss T
+      tcvTy ss (tcvSorts cs ss) T && (typedTy cs ss T || part && typedPart cs ss T)
 /-- `decTyB` of each type. -/
 def decTysB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
     (kd : List (Id × SK) → Expr → Option SK) (Γ : List (Id × SK)) : List Ty → Bool
@@ -162,8 +162,11 @@ theorem typed_of_open : ∀ {T : Ty} {Γ : List (Id × SK)}, decTyB cs ss part k
     have hr := tyBeq_eq _ _ hr
     have := tcv_of_typed hO hTW _ [] _ _ (hr.symm ▸ ht) (open_type hTW ho)
     rw [hr] at this
-    exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _
-      ((Bool.or_eq_true_iff.mp hp).imp_left hpart) hty he _ this)
+    rcases Bool.or_eq_true _ _ ▸ hty with hty | hty
+    · exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _
+        ((Bool.or_eq_true_iff.mp hp).imp_left hpart) hty he _ this)
+    · simp only [Bool.and_eq_true] at hty
+      exact typed_of_typedPart hO hTW (hpart hty.1) hty.2 he _ this
 /-- `typed_of_open` of each value. -/
 theorem typeds_of_open : ∀ {Ts : List Ty} {Γ : List (Id × SK)}, decTysB cs ss part kd Γ Ts = true →
     ∀ {E : List Binding}, EnvK Γ (.Env [] E) → ∀ {vs : List Value},
@@ -381,7 +384,7 @@ theorem appsDet_closure (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
   have hn := (Inox.FMono.feval_mono_all (n := n) (m := max n 0) (G := noGraph) (P := P) hO
     (Int.le_max_left _ _) b _).ok hn
   refine ⟨max n 0 + 1, v, ?_⟩
-  rw [fapplyA]
+  rw [fapplyA_closure]
   simp only [show ¬ (max n 0 + 1 ≤ 0) by omega, dite_false, hbs]
   rwa [show max n 0 + 1 - 1 = max n 0 by omega]
 

@@ -549,13 +549,6 @@ def stepsApplyXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef)
   | [], e => some e
   | s0 :: steps, e => (stepXL cs ss fns fe Fs e s0).bind (stepsApplyXL cs ss fns fe Fs steps)
 
-/-- `e` after the steps of `ss` that hold (`stepXL`), each where those before it that hold have
-been taken. -/
-def stepsPartialXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool)
-    (Fs : List Fact) : List Step → Expr → Expr
-  | [], e => e
-  | s0 :: steps, e => stepsPartialXL cs ss fns fe Fs steps ((stepXL cs ss fns fe Fs e s0).getD e)
-
 section
 variable {O : Oracle} {P : Program}
 
@@ -589,7 +582,7 @@ theorem stepE_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   cases (by simpa [Inox.ClosedEval.Rep] using this : w = v)
   exact Inox.ClosedEval.litE_eval hl fuel _
 
-theorem stepXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepXL_refines (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
@@ -602,37 +595,9 @@ theorem stepXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {
   · exact Inox.Steps.OpLams.stepO_refines hO hP hfe h
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-    · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
+    · exact stepX_refines hO hR hTW hP hfe Fs s0 e e1 h
     · exact refinesT_of_truth (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
-  · exact Inox.PropContext.stepC_refines hO hTW hP hfe Fs s0 e e1 h
-
-theorem stepsApplyXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
-    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
-    (hfe' : fe = true → funEq P = true) (Fs : List Fact) :
-    ∀ (steps : List Step) (e e' : Expr), stepsApplyXL cs ss fns fe Fs steps e = some e' →
-      RefinesT O P Fs e e'
-  | [], e, e', h => by
-    simp [stepsApplyXL] at h; subst h; exact refinesT_refl
-  | s0 :: steps, e, e', h => by
-    simp only [stepsApplyXL] at h
-    obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-    exact refinesT_trans hO (stepXL_refines hO hTW hP hfe hfe' Fs s0 e e1 h1)
-      (stepsApplyXL_refines hO hTW hP hfe hfe' Fs steps e1 e' h2)
-
-theorem stepsPartialXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
-    {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
-    (hfe' : fe = true → funEq P = true) (Fs : List Fact) :
-    ∀ (steps : List Step) (e : Expr),
-      RefinesT O P Fs e (stepsPartialXL cs ss fns fe Fs steps e)
-  | [], e => refinesT_refl
-  | s0 :: steps, e => by
-    simp only [stepsPartialXL]
-    refine refinesT_trans hO ?_ (stepsPartialXL_refines hO hTW hP hfe hfe' Fs steps _)
-    cases h : stepXL cs ss fns fe Fs e s0 with
-    | none => exact refinesT_refl
-    | some e1 => exact stepXL_refines hO hTW hP hfe hfe' Fs s0 e e1 h
+  · exact Inox.PropContext.stepC_refines hO hR hTW hP hfe Fs s0 e e1 h
 
 end
 

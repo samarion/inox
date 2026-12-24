@@ -405,6 +405,17 @@ def contractData (decls : List (String × List String × List (String × List (S
     let as := atomsS U
     as.contains "->" && as.contains ":restrict"
 
+/-- Whether the values of the type `T` of a datatype of `decls` have rounding modes or floating-point
+numbers in them, those of a field, `n` deep, included, but not those that function values take or
+return. They are lowered to their codes and bits, and not every code is of a rounding mode, nor all
+bits of a floating-point number, as there is one NaN. -/
+def codedData (decls : List (String × List String × List (String × List (String × Sexp))))
+    (n : Nat) (T : Sexp) : Bool :=
+  (reachedTypes decls n T).any fun U =>
+    let as := atomsS U
+    !as.contains "->" && ["RoundingMode", "FloatingPoint", "Float16", "Float32", "Float64",
+      "Float128"].any as.contains
+
 /-- The types of the variables of the quantifiers in `e`. -/
 partial def binderTypes : Sexp → List Sexp
   | .expr es => (match es with
@@ -537,13 +548,21 @@ def junction (op : String) (unit zero : Sexp) (es : List Sexp) : Sexp :=
     | [one] => one
     | _ => app op es
 
-/-- `e` with its conjunctions and disjunctions built as the solver builds them (`junction`), from
+/-- `e` with its conjunctions and disjunctions built as the solver builds them (`junction`), and its
+sums and products without the parentheses of sums in sums and products in products, from
 the inside out: an instance of a template, whose parameters may have the values `true` or `false`,
-is the template's clauses with the values, which the solver prints with its constructors. They
-only drop operands that are units, or keep a zero alone, so the clause means what it did. -/
+or sums, is the template's clauses with the values, which the solver prints with its constructors. They
+only drop operands that are units, or keep a zero alone, or associate, so the clause means what it did. -/
 partial def simplified : Sexp → Sexp
   | .expr (.atom "and" :: es) => junction "and" tt ff (es.map simplified)
   | .expr (.atom "or" :: es) => junction "or" ff tt (es.map simplified)
+  | .expr (.atom op :: es) =>
+    let es := es.map simplified
+    if ["+", "*", "bvadd", "bvmul"].contains op then
+      .expr (.atom op :: es.flatMap fun
+        | .expr (.atom op' :: es') => if op' == op then es' else [.expr (.atom op' :: es')]
+        | e => [e])
+    else .expr (.atom op :: es)
   | .expr items => .expr (items.map simplified)
   | atom => atom
 

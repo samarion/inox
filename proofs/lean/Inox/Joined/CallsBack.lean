@@ -102,7 +102,8 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
   own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (link_clKinds (L.accepted R r) R)
-    (ownHalts_of_noOwn (link_noOwnEq (L.accepted R r) R)) codeTy_clo
+    (ownHalts_of_noOwn (link_noOwnEq (L.accepted R r) R
+      (by rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hL.noQuots))) codeTy_clo
   app g ks k hg w hw j B hj hB vs vs' hHas hvks := by
     obtain ⟨ha, -, -, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [ha] at hg
@@ -139,7 +140,7 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
     simp only [Link.sig] at hu
     split at hu
     · next h0 hn =>
-      obtain ⟨rfl, hθ⟩ := fkey_spec hn
+      obtain ⟨rfl, hθ⟩ := ukey_spec hn
       split at hu
       · next c0 g0 hc0 hg0 =>
         simp only [Option.some.injEq, Prod.mk.injEq] at hu
@@ -151,7 +152,7 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
         obtain ⟨gg, hgg, hq⟩ := hH vs vs' hHas hvks
         refine ⟨gg, hgg, fun q hq' => ?_⟩
         obtain ⟨n, hn⟩ := hq q hq'
-        rw [hθ, Option.getD_some] at hn
+        rw [show (L.θs.lookup h0).getD [] = θ from hθ] at hn
         exact ⟨n, hn⟩
       · cases hu
     · cases hu
@@ -180,7 +181,7 @@ theorem assumesQD_of [ByResults] (htot : R.total = false) (hp : R.propAsm = fals
 /-- Where the call of the query of the function `g` that a function `f` of the input is lowered to
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
-theorem def_call_back [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) (htot : R.total = false) (hAsQ : AssumesQD G O R r L)
     {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}

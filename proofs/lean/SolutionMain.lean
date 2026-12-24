@@ -103,14 +103,14 @@ def Report.best : List Report → Option Report
 def firstFailing (checks : List (String × (Unit → Bool))) : Option String :=
   (checks.find? fun (_, b) => !b ()).map (·.1)
 
-/-- The facts of `r` that `cov` doesn't cover and that don't follow from the clauses `X` and the facts
+/-- The facts of `r` that `cov` and `last` don't cover and that don't follow from the clauses `X` and the facts
 before them (`follows`), with their kinds, the tags of their clauses and these clauses. The facts
 after them may follow from them, so that these are the ones to cover. -/
-def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
+def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov last : Eo.Term → Bool) :
     List (String × Logos.Sexp) :=
   let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
   let (_, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, left) (t, (k, clause), tag) =>
-      let ok := cov t || follows r true (Thunk.mk fun _ => c) t
+      let ok := cov t || follows r true (Thunk.mk fun _ => c) t || last t
       let kind := match tag with
         | some (x, role) => s!"{k} ({x} {role})"
         | none => k
@@ -228,7 +228,6 @@ def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
   let byResults := args.contains "--total"
-  let _ : Inox.Joined.ByResults := ⟨byResults⟩
   let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
   if files.isEmpty then
     IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
@@ -247,7 +246,8 @@ def main (args : List String) : IO UInt32 := do
         -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
         let acc := acceptTable certificate
-        match inputSolutionWhyW certificate acc with
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"

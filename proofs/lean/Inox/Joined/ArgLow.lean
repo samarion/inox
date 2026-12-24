@@ -172,23 +172,6 @@ theorem args_of_has {L : Link} {R : InputRead} {Cd : Vals} {S : List Id}
   cases hws
   exact ofTys_params "" hofs
 
-/-- A closure of a type is of a type of function values. -/
-theorem ofTy_closure_fn {cs : List Constructor} {ss : List ADTSort} {T : Ty} {ps : List Param}
-    {b : Expr} {e : Env} (h : OfTy cs ss T (.ClosureV ps b e)) : isFnTy T = true := by
-  cases h with
-  | refine h => simpa [isFnTy] using ofTy_closure_fn h
-  | fn => rfl
-  | pi => rfl
-
-/-- A primitive value of a type is not of a type of function values. -/
-theorem ofTy_prim_nfn {cs : List Constructor} {ss : List ADTSort} :
-    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → IsPrim v = true → isFnTy T = false
-  | _, _, .refine h, hp => by simpa [isFnTy] using ofTy_prim_nfn h hp
-  | _, _, .fn, hp | _, _, .pi, hp | _, _, .sigma _, hp => by simp [IsPrim] at hp
-  | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _
-  | _, _, .tparam _ _, _ | _, _, .adt _ _ _ _ _, _ | _, _, .char _, _ | _, _, .unit, _
-  | _, _, .str _, _ | _, _, .fp _ _ _, _ | _, _, .rm _, _ => rfl
-
 /-- A value without function values in it: a primitive value, or a construction of such
 values. -/
 inductive CloFree : Value → Prop where
@@ -366,16 +349,6 @@ theorem has_tuple_inv {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals
     {ks : List LK} {v : Value} (h : Has T Cd (.tuple ks) v) : ∃ vs, v = .TupleV vs := by
   cases h <;> exact ⟨_, rfl⟩
 
-/-- `erase` gives no refinement. -/
-theorem erase_ne_ref : ∀ (T : Ty) {x : Id} {U : Ty} {p : Expr}, erase T ≠ .RefinementType x U p
-  | .RefinementType _ T _, _, _, _ => by simpa only [erase] using erase_ne_ref T
-  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _ | .CharType, _, _, _
-  | .RealType, _, _, _ | .StringType, _, _, _ | .BVType _ _, _, _, _ | .FPType _ _, _, _, _
-  | .RoundingModeType, _, _, _ | .TypeParameter _, _, _, _ | .TupleType _, _, _, _
-  | .SetType _, _, _, _ | .BagType _, _, _, _ | .MapType _ _, _, _, _ | .FunctionType _ _, _, _, _
-  | .ADTType _ _, _, _, _ | .PropType, _, _, _ | .PiType _ _, _, _, _
-  | .SigmaType _ _, _, _, _ => by simp [erase]
-
 /-- The instances `ds` whose values are elements of sets and maps are named as those of `A`, and
 those without type arguments by their sorts. -/
 structure DsIn (ds A : Insts) : Prop where
@@ -427,32 +400,6 @@ theorem primEl_ek : ∀ {E : Ty}, primElTy E = true →
   | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [primElTy] at h
-
-/-- A value of the kind of a type of `primElTy` is of the type. -/
-theorem primEl_ofTy {cs : List Constructor} {ss : List ADTSort}
-    {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals} : ∀ {E : Ty} {p : PK},
-    primElTy E = true → p.ty = erase E → ∀ {v : Value}, Has Tk Cd p.lk v → OfTy cs ss E v
-  | .RefinementType _ T _, p, h, hp, v, hv => by
-    simp only [primElTy] at h
-    rw [erase_refinement] at hp
-    exact .refine (primEl_ofTy h hp hv)
-  | .IntegerType, p, _, hp, v, hv | .BooleanType, p, _, hp, v, hv | .RealType, p, _, hp, v, hv
-  | .StringType, p, _, hp, v, hv | .BVType _ _, p, _, hp, v, hv => by
-    simp only [erase] at hp
-    cases p <;> simp only [PK.ty, reduceCtorEq] at hp
-    simp only [PK.lk] at hv
-    cases hv
-    first
-      | exact .int _
-      | exact .bool _
-      | (next hr => exact .real (rat_of_canon hr.1 hr.2))
-      | (next hs => exact .str hs)
-      | (next hb => cases hp; exact .bv hb)
-  | .UnitType, _, h, _, _, _ | .CharType, _, h, _, _, _ | .FPType _ _, _, h, _, _, _
-  | .RoundingModeType, _, h, _, _, _ | .TypeParameter _, _, h, _, _, _ | .TupleType _, _, h, _, _, _
-  | .SetType _, _, h, _, _, _ | .BagType _, _, h, _, _, _ | .MapType _ _, _, h, _, _, _
-  | .FunctionType _ _, _, h, _, _, _ | .ADTType _ _, _, h, _, _, _ | .PropType, _, h, _, _, _
-  | .PiType _ _, _, h, _, _, _ | .SigmaType _ _, _, h, _, _, _ => by simp [primElTy] at h
 
 /-- Values of a type of `primElTy` are primitive values of it. -/
 theorem primEl_val {cs : List Constructor} {ss : List ADTSort} : ∀ {E : Ty}, primElTy E = true →
@@ -545,6 +492,13 @@ theorem valK_of_ek (hd : ∀ s, ds s = true → ds.name s [] = s) {A : Ty} {e : 
       simp only [ekOf] at h
       simp only [valK]
       exact ih A e (by simp only [Ty.RefinementType.sizeOf_spec] at hn; omega) h
+    | SigmaType ps U =>
+      rw [ekOf_sigma] at h
+      obtain ⟨es, h', rfl⟩ := Option.map_eq_some_iff.mp h
+      rw [valK_sigma, hs (param_types ps ++ [U]) es (fun B hB => by
+        have := List.sizeOf_lt_of_mem hB
+        have := sizeOf_sigma U ps
+        omega) h']
     | SetType A => simp only [valK, h, Option.getD_some]
     | MapType A B => simp only [valK, h, Option.getD_some]
     | TypeParameter a =>

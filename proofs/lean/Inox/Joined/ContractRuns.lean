@@ -48,6 +48,12 @@ def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T
   hasK (linkPred R r L).atomH (linkPred R r L).depth tenv T k &&
     (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)
 
+/-- `linkKindTo`, without what `linkPred` reads of the query. -/
+def linkKindToOnce (R : InputRead) (_ : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
+  hasK (linkAtomH R L) 32 tenv T k && (LK.eqB k0 k || relK (linkAtomR R L) 33 k0 k)
+
+@[csimp] theorem linkKindTo_eq_once : @linkKindTo = @linkKindToOnce := rfl
+
 /-- The type arguments that the calls of the function `f` of the input are lowered at: whatever they
 are (`none`), and those of its instances. -/
 def Link.callInsts (L : Link) (f : Id) : List (Option (List Ty)) :=
@@ -252,7 +258,7 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
 /-- The typings of `contractRuns` hold: the calls of the functions of the input that have a value
 where their guards hold, at arguments of the types of the parameters, hold the lowering of a value
 of their declared type. -/
-theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem contractRuns_ok [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
