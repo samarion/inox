@@ -84,7 +84,9 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs)
     (hcon : ConstructsTyped (srcGraph E O Ps A) O Ps S.kinds B)
     (hsig : QuotSig (srcGraph E O Ps A) G Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps)) :
+      ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps))
+    (hlem : ∀ f, S.lemmas f = none) (hhold : ∀ p, S.holdsP p = true → ∀ env, ∃ m,
+      ftruth (srcGraph E O Ps A) O Ps m env p = .Ok true) :
     InputOn (srcGraph E O Ps A) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds B⟩ CT cd where
   invs := invsOn_of_heldOk hO (decides hO hR hT _) hh (heldOn_srcGraph hr)
@@ -96,7 +98,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (by simpa [truthOk, hq, hB] using h) he
   src := by
     rw [linkCodes_of_eq hE] at hsig ⊢
-    exact source_of_typed hO hT hC hQ hK hBE hcl hS hcmp hA hcon hsig
+    exact source_of_typed hO hT hC hQ hK hBE hcl hS hcmp hA hcon hsig hlem hhold
   plain h := by rw [hq] at h; cases h
 
 end

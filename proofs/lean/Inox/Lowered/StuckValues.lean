@@ -89,7 +89,8 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
       ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h,
-      lem := fun _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
+      lem := fun _ _ _ h => by simp [LSig.vals] at h,
+      holds := fun p h => hSrc.holds p (by simpa [LSig.vals] using h), keeps := hSrc.keeps,
       good := hSrc.good, own := hSrc.own, abs := hSrc.abs, read := hSrc.read }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)

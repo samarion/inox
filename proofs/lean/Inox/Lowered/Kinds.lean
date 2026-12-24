@@ -1201,6 +1201,10 @@ structure LSig where
   give `true`, and the kinds of their parameters: an assumption of a call of a lemma is lowered
   to the assumption of the call of the query (`Source.lem`) -/
   lemmas : Id → Option (Id × List LK) := fun _ => none
+  /-- propositions of the input that hold in every environment: an assumption of one is lowered
+  to its body, even under partial functions where assumptions of propositions are lowered
+  (`Source.holds`) -/
+  holdsP : Expr → Bool := fun _ => false
   /-- the typing symbols of the program of Logos of integers, with the types of the input whose
   typing at integers the graph answers them by (`hTI`) -/
   tysI : Id → Option Ty := fun _ => none

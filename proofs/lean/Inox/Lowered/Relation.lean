@@ -1367,9 +1367,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false
         | _ => false) ||
       -- the body of an assumption that the query leaves out, where functions are total: Inox
-      -- lifts the assumptions of the body of a quantifier that don't read its parameters out of it
+      -- lifts the assumptions of the body of a quantifier that don't read its parameters out of it;
+      -- or of a proposition that holds in every environment (`holdsP`)
       (match e with
-        | .Assume _ a | .PropAssume _ a => !S.isPartial && lowersCheck S n Γ a e' k
+        | .Assume _ a => !S.isPartial && lowersCheck S n Γ a e' k
+        | .PropAssume p a => (!S.isPartial || S.propAsm && S.holdsP p) && lowersCheck S n Γ a e' k
         | _ => false)) ||
       -- or without the branches that the conditions around them leave out
       match known? S Γ e with
@@ -1813,7 +1815,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   /-- An assumption of a proposition that the lowering leaves out, such as the check of a
   quantified refinement of a function's result. -/
   | dropPropAssume {Γ : Id → Option (Expr × LK)} {p a a' : Expr} {k : LK}
-      (hnp : S.isPartial = false) (ha : LowersAt S Θ Γ a a' k) :
+      (hnp : S.isPartial = false ∨ S.propAsm = true ∧ S.holdsP p = true) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) a' k
   /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
   one or has a primitive value. -/

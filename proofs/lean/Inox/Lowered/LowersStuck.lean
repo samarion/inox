@@ -1256,7 +1256,16 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
   case dropAssume p a a' k hnp ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs; simp [LSig.at, hSP] at hnp
   case dropPropAssume p a a' k hnp ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn hs; simp [LSig.at, hSP] at hnp
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rcases hnp with hnp | hnp
+    · simp [LSig.at, hSP] at hnp
+    obtain ⟨m, hm⟩ := hSrc.holds p (by simpa [LSig.at] using hnp.2) env
+    have hT := (Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩
+    simp only [fevalA] at hs
+    split at hs
+    · exact iha Bf env env' hΓ hTy fuel hfn hs
+    · next hc => rw [hAle.2 _ _ _ hc] at hT; cases hT
+    · cases hs
   case letLet x x' a a' b b' ka k hfr ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]

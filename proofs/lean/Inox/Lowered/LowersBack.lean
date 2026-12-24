@@ -128,6 +128,8 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
       ∀ m q, fcall G O P m g tps' tenv' vs' = .Ok q → ∃ n t penv,
         fcall noGraph O Ps n f tps tenv vs = .Ok (.PropV t penv) ∧
           Inox.FMono.propForm t = true ∧ ∃ m', ftruth noGraph O Ps m' penv t = .Ok true
+  /-- The propositions of `holdsP` hold in every environment. -/
+  holds : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth noGraph O Ps m env p = .Ok true
   /-- The quantifiers of the assumptions of the input have a truth (see `QD`). -/
   assumeQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
@@ -204,6 +206,8 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
       ∀ m q, fcall G O P m g tps' tenv' vs' = .Ok q → ∃ n t penv,
         fcall noGraph O Ps n f tps tenv vs = .Ok (.PropV t penv) ∧
           Inox.FMono.propForm t = true ∧ ∃ m', ftruth noGraph O Ps m' penv t = .Ok true
+  /-- The propositions of `holdsP` hold in every environment. -/
+  holds : ∀ p, S.holdsP p = true → ∀ env, ∃ m, ftruth noGraph O Ps m env p = .Ok true
   /-- The quantifiers of the assumptions of the input have a truth (see `QD`). -/
   assumeQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
     Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
@@ -276,6 +280,7 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
   gf := hX.gf
   assumeQ := hX.assumeQ
   lem := hX.lem
+  holds := hX.holds
 
 /-! The operations on values that need no fuel never run out of it. -/
 
@@ -1656,7 +1661,13 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
   case dropAssume p a a' k hnp ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv; simp [LSig.at, hSP] at hnp
   case dropPropAssume p a a' k hnp ha iha =>
-    intro Bf env env' hΓ hTy fuel hfn v' hv; simp [LSig.at, hSP] at hnp
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    rcases hnp with hnp | hnp
+    · simp [LSig.at, hSP] at hnp
+    obtain ⟨m, hm⟩ := H.holds p (by simpa [LSig.at] using hnp.2) env
+    have hT := (Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩
+    obtain ⟨N, hN⟩ := iha Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨N, by simp only [fevalA, hT]; exact hN⟩
   case letLet x x' a a' b b' ka k hfr ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
