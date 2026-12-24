@@ -1644,6 +1644,10 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
       | none => false)
   | _, _, .Error, .Error, _, _ => true
   | cl, Γ, .Forall ps body, .Forall ps' body', .prop, u =>
+    -- With the converse (`cl`), the parameters may not range over the types of functions of `S.fns`: the
+    -- converse of determination reads the input's typing of the parameters, and that of a closure whose body
+    -- has an undetermined assumption is undetermined, also with total functions. `truthCheck` lets them
+    -- where the quantifier's truth is only read (see `doc/input.md`).
     (match paramsCheck N S Te (u || cl) ps ps' with
       | some ks =>
         encodesCheck N S Te g (cl || S.skips) ((param_ids ps).zip ks ++ Γ) body body'
