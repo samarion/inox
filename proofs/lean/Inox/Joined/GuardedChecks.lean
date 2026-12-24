@@ -22,7 +22,8 @@ import all Inox.Semantics
 # The closures of bodies that check the refinements of their results type check
 
 Where the closure of a body type checks, so does that of `guardWrap` of the body and a predicate on
-the result and the parameters, with the instances of both together (`value_checks_guardWrap`): the
+the result and the parameters, with the instances of both together (`value_checks_guardWrap`), and so
+does the closure that checks another refinement (`value_checks_guardSwap`): the
 guard binds variables to the parameters and has the type of the body (`type_of_guardWrap`).
 -/
 
@@ -220,5 +221,109 @@ theorem value_checks_guardWrap {O : Oracle} (hO : O.SoundRest) {P : Program} {g 
         (erase_all (subst_types [] (param_types cps)))) []) _)) = true
     rw [hpts, append_params_eq, List.append_nil, hqs, hgw]
     simp [ctx_bound, ctx_covers, declared_params, captured_typed, is_type]
-end Inox.Joined
+/-- The refinement that a body checks is a predicate where the body has a type. -/
+theorem type_of_guardBody_inv {P : Program} {gt : List Inst} {sub ctx : List Param} {y y0 : Id} {p : Expr}
+    {U T : Ty} (hU : ctx_type ctx y0 = some U)
+    (h : type_of P gt sub ctx (guardBody y (.Variable y0) p) = some T) :
+    is_type .BooleanType (type_of P gt sub (.Param y (erase U) :: ctx) p) = true := by
+  have hv : ∀ c x, type_of P gt sub c (.Variable x) = erase_type (ctx_type c x) := fun c x => by rw [type_of]
+  rw [guardBody, type_of, hv, hU] at h
+  simp only [erase_type] at h
+  rw [type_of] at h
+  by_cases hp : is_type .BooleanType (type_of P gt sub (.Param y (erase U) :: ctx) p) = true
+  · exact hp
+  · simp only [hp] at h
+    cases h
 
+/-- The body of a guard and its refinement have types where the guard has one, which is of the type
+of the body. -/
+theorem type_of_guardWrap_inv {P : Program} {gt : List Inst} {sub ctx : List Param} {ps qs xs : List Id}
+    {ts : List Ty} {y y0 : Id} {b p : Expr} {T : Ty}
+    (hps : ps.length = qs.length) (hxs : xs.length = qs.length) (hk : qs.map (ctx_type ctx) = ts.map some)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (h : type_of P gt sub ctx (guardWrap ps qs xs y y0 b p) = some T) :
+    ∃ U, type_of P gt sub (letCtx ps.reverse ts.reverse ctx) b = some U ∧
+      is_type .BooleanType (type_of P gt sub
+        (.Param y (erase U) :: letCtx xs.reverse ts.reverse (.Param y0 U :: ctx)) p) = true ∧
+      T = erase (erase U) := by
+  obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+  have hkr : qs.reverse.map (ctx_type ctx) = ts.reverse.map some := by
+    rw [List.map_reverse, hk, List.map_reverse]
+  have hk0 : ∀ U, qs.reverse.map (ctx_type (.Param y0 U :: ctx)) = ts.reverse.map some := fun U => by
+    rw [← hkr]
+    exact List.map_congr_left fun z hz => ctx_type_cons_ne fun e => hy0 (e ▸ List.mem_reverse.1 hz)
+  have h0 := h
+  rw [guardWrap, type_of, type_of_letVars (by simp [hps]) hkr
+    (fun x hx hm => hpq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm))] at h
+  cases hb : type_of (.Program fs cs ss is eqs ft) gt sub (letCtx ps.reverse ts.reverse ctx) b with
+  | none => rw [hb] at h; cases h
+  | some U =>
+    rw [hb] at h
+    simp only at h
+    rw [type_of_letVars (by simp [hxs]) (hk0 U)
+      (fun x hx hm => hxq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm))] at h
+    have hp := type_of_guardBody_inv (U := U) (by
+      rw [ctx_type_letCtx_not (fun h => hy0x (List.mem_reverse.1 h))]; simp [ctx_type]) h
+    refine ⟨U, rfl, hp, ?_⟩
+    rw [type_of_guardWrap hps hxs hk hpq hxq hy0 hy0x hb hp] at h0
+    cases h0; rfl
+
+/-- **The closure of a body that checks another refinement of its result type checks** where the closure
+that checks the first one does, and the other one is a predicate on the result and the parameters `xs`,
+with instances that the program accepts. -/
+theorem value_checks_guardSwap {O : Oracle} (hO : O.SoundRest) {P : Program} {g g0 : List Inst}
+    {L : List LambdaEntry} {ts : List Ty} {U : Ty} {cps : List Param} {ps qs xs : List Id} {y y0 : Id}
+    {b p1 p : Expr}
+    (hc : value_checks O P g L (.FunctionType ts U)
+      (.ClosureV cps (guardWrap ps qs xs y y0 b p1) (.Env [] [])) = true)
+    (hg : instances_ok P g g = true) (hf : FunsOk P g) (hg0 : instances_ok P g0 g0 = true)
+    (hqs : param_ids cps = qs) (hq : qs.Nodup) (hpl : ps.length = qs.length) (hxl : xs.length = qs.length)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (hp : is_type .BooleanType (type_of P g0 [] (.Param y (erase U) ::
+      zip_params xs (erase_all (subst_types [] (param_types cps)))) p) = true)
+    (hfv : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs)
+    (hpb : pure_expr (program_sorts P) b = true) (hpp : pure_expr (program_sorts P) p = true)
+    (hd : ∀ t ∈ param_types cps, declared_type (program_sorts P) t = true) :
+    value_checks O P (g ++ g0) L (.FunctionType ts U)
+      (.ClosureV cps (guardWrap ps qs xs y y0 b p) (.Env [] [])) = true := by
+  obtain ⟨hts0, hty⟩ := vc_closure_typed hc
+  have A1 : InstAgree (instL g) (instL (g ++ g0)) := by rw [instL_append]; exact instAgree_append _ _
+  have A2 : InstAgree (instL g0) (instL (g ++ g0)) := instAgree_shadow hg hg0 hf
+  have hl : qs.length = (erase_all (subst_types [] (param_types cps))).length := by
+    rw [← hqs, length_param_ids_types, erase_all_map, List.length_map, Inox.QEquiv.subst_types_length]
+  rw [hqs] at hty
+  generalize hpts : erase_all (subst_types [] (param_types cps)) = pts at hl hty hts0 hp
+  have hpe : erase_all pts = pts := by rw [← hpts, erase_all_erase_all]
+  have hk := ctx_types_zip hq hl
+  obtain ⟨U0, hb, -, hU⟩ := type_of_guardWrap_inv hpl hxl hk hpq hxq hy0 hy0x (is_type_some hty)
+  have hb' := type_of_mono A1 hb
+  have hpr : is_type .BooleanType (type_of P (g ++ g0) []
+      (.Param y (erase U0) :: letCtx xs.reverse pts.reverse (.Param y0 U0 :: zip_params qs pts)) p) = true := by
+    rw [letCtx_reverse (hxl.trans hl), hpe, ← erase_erase U0, ← hU]
+    cases ht : type_of P g0 [] (.Param y (erase U) :: zip_params xs pts) p with
+    | none => rw [ht] at hp; cases hp
+    | some T =>
+      rw [ht] at hp
+      rw [type_of_mono A2 (Eq.trans (Inox.QEquiv.type_of_ctx_congr (P := P) (gt := g0) hO [] p _ _
+        fun x hx => ?_) ht)]
+      · exact hp
+      · by_cases e : x = y
+        · simp [ctx_type, e]
+        · rw [ctx_type_cons_ne e, ctx_type_cons_ne e, ctx_type_append]
+          obtain ⟨t, ht'⟩ := ctx_type_zip_mem ((hfv x hx).resolve_left e) (hxl.trans hl)
+          rw [ht']; rfl
+  have hgw := type_of_guardWrap hpl hxl hk hpq hxq hy0 hy0x hb' hpr
+  rw [← hU] at hgw
+  rw [value_checks]
+  simp only [Bool.and_eq_true, Bool.or_eq_true]
+  refine ⟨tdec ?_, .inl ⟨⟨⟨?_, reads_declared_of hd⟩, rfl⟩, tdec ⟨[], ?_⟩⟩⟩
+  · show erase_all (subst_types [] _) = _
+    rw [hpts]; exact hts0
+  · rw [pure_guardWrap, hpb, hpp]; rfl
+  · show (ctx_bound [] [] && ctx_covers [] [] _ && declared_params _ [] && captured_typed O P (g ++ g0) L [] [] [] &&
+      is_type (erase U) (type_of P (g ++ g0) [] (append_params (zip_params (param_ids cps)
+        (erase_all (subst_types [] (param_types cps)))) []) _)) = true
+    rw [hpts, append_params_eq, List.append_nil, hqs, hgw]
+    simp [ctx_bound, ctx_covers, declared_params, captured_typed, is_type]
+
+end Inox.Joined
