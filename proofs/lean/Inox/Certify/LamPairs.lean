@@ -205,17 +205,17 @@ def LamSrc.bodies (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) : List 
   sameBodies R (s.facts R L Ts) s.ps s.b
 
 /-- The lists of pairs of terms whose equalities make the lambdas `s1` and `s2` equal, one for each two
-of the bodies `B s1` and `B s2` that match. -/
+of the bodies `B s1` and `B s2` that match; where the results are not of a first-order type, of the
+bodies of the lambdas themselves, whose closures are then equivalent. -/
 def srcPairs (R : InputRead) (L : Link) (D : List Data) (B : LamSrc → List Ty → List Expr) (s1 s2 : LamSrc) :
     List (List (SmtTerm × SmtTerm)) :=
   match L.appTy R s1.h with
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
-        !L.jfTy (erase (L.dTy R s1.h)) &&
-        foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
-        s1.okB && s2.okB then
-      let c2s := B s2 Ts
-      (B s1 Ts).flatMap fun c1 => c2s.filterMap fun c2 =>
+        !L.jfTy (erase (L.dTy R s1.h)) && s1.okB && s2.okB then
+      let fo := foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U)
+      let c2s := if fo then B s2 Ts else [s2.b]
+      (if fo then B s1 Ts else [s1.b]).flatMap fun c1 => c2s.filterMap fun c2 =>
         match pairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
         | some xs => if pairsFn xs && xs.all fun p => (capPair D s1 s2 p).isSome then
             some (xs.filterMap (capPair D s1 s2)) else none
@@ -422,7 +422,7 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   · cases hts
   next hc =>
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨⟨⟨hclo, hh⟩, hlen⟩, hqf⟩, hU⟩, ok1⟩, ok2⟩ := hc
+  obtain ⟨⟨⟨⟨⟨hclo, hh⟩, hlen⟩, hqf⟩, ok1⟩, ok2⟩ := hc
   obtain ⟨c1, hc1, hts⟩ := List.mem_flatMap.mp hts
   obtain ⟨c2, hc2, hts⟩ := List.mem_filterMap.mp hts
   split at hts
@@ -499,15 +499,22 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     simp only [Link.dTy, hT, Option.getD_some, erase]
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s1.closure w1)
       (s2.closure w') := by
-    refine csame_of_bodies hO hTW hU (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
-      (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
-      (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
-      (clo_ev_pairs (pairsOf_eq hxs) fun x y hm => ?_)
+    have hev := clo_ev_pairs (vs := env_vars (capture (.Env [] (s1.vars w1)) (.Lambda s1.ps s1.b)))
+      (vs' := env_vars (capture (.Env [] (s2.vars w')) (.Lambda s2.ps s2.b))) (pairsOf_eq hxs) fun x y hm => ?_
+    · cases hU : foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) with
+      | true =>
+        rw [hU, ite_eq_left rfl] at hc1 hc2
+        exact csame_of_bodies hO hTW hU (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
+          (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
+          (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx) hev
+      | false =>
+        simp only [hU, Bool.false_eq_true, ite_false, List.mem_singleton] at hc1 hc2
+        subst hc1 hc2
+        exact .step ⟨hdT ▸ hs1, hdT ▸ hh ▸ hs2, .inr hev⟩
     obtain ⟨p1, m1, p2, m2, rfl, rfl, -⟩ := pair x y hm
     obtain ⟨p1', m1', hs, he⟩ := hwx p2 m2 _ hm
     have l1 := LamSrc.lookup_captured ok1 w1 p1' m1'
     have l2 := LamSrc.lookup_captured ok2 w' p2 m2
-    simp only [capture, env_vars] at l1 l2
     rw [← hs, l1, l2, he]
     exact Inox.Equivalent.eqv_refl _
   have hj : j1 = j2 := by
