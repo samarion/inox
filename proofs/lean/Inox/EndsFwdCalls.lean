@@ -643,7 +643,7 @@ theorem app {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind} {k : 
   · cases hst
 
 theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind}
-    {es es' : List Expr} (hf : S.unint f is = some (ks, k)) (hts : ElemTys Te is tps)
+    {es es' : List Expr} (hf : S.unint f is = some (ks, k)) (hts : ElemTys Te is (erase_all tps))
     (hcl : S.total f is = true)
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
     (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
@@ -651,6 +651,8 @@ theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List 
       (.UninterpretedCall f (encTys N tps) es') := by
   intro env env' hE fuel hfn hst
   obtain ⟨_, hrS, hrP⟩ := poly_tys C.base.toBaseCore hE.1 hts
+  rw [erase_resolve_erase_all C.base.sound] at hrS
+  rw [← erase_all_enc, erase_resolve_erase_all C.base.sound] at hrP
   have sa := C.args ha iha hE hfn
   obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, hNP⟩ := C.funs.2.1 _ _ _ _ hf
   case inr =>

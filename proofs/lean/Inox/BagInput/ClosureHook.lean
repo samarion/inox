@@ -233,7 +233,7 @@ variable {C : Coverage} {R0 : InputRead} {O : Oracle} {fs : List FunDef} {is' : 
   {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
 
 /-- What `closure_rel` asks of the pure closures that check at a type without the datatype of the
-encoder, where the bags of their bodies pass `bagsOk` by their typing, and the encoder takes every call. -/
+encoder, where the bags of their bodies pass `bagsOk` by their typing. -/
 theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : O.Sound)
     (hgt : instances_ok R0.program gt gt = true) (har : sortArityCheck C R0 = true)
     (hgen : EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true))
@@ -241,7 +241,6 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
     (hgtB : InstResults (noBag C.names) gt) (hco : ∀ g ts, (K_of C).callOk g ts = true)
-    (hcu : ∀ g ts, (K_of C).ucallOk g ts = true)
     {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars : List Binding} (hD : declared_type R0.sorts (.FunctionType ts u) = true)
     (hc : value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
@@ -266,7 +265,7 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
   have hq : ∀ t, declared_type R0.sorts t = true → noBag C.names t = true :=
     fun t ht => declared_noBag hW t ht
   have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq (fun t ht => paramTyOk_declared har t ht) (fun g ts _ => hco g ts)
-    (fun g ts _ => hcu g ts) hp
+    (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
   refine ⟨?_, ?_, ?_⟩
   · simp only [gapFree, Bool.not_eq_true'] at hg
     simp [gapFree, anyE, gapE, hg]
@@ -372,7 +371,6 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
     (hgtB : InstResults (noBag C.names) gt) (hco : ∀ g ts, (K_of C).callOk g ts = true)
-    (hcu : ∀ g ts, (K_of C).ucallOk g ts = true)
     (hlam : ∀ ts u ps b tys vars, declared_type R0.sorts (.FunctionType ts u) = true →
       value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
@@ -387,7 +385,7 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
               LamCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c →
           ctx_type c x = some t → declared_type R0.sorts (erase t) = true := by
   intro ts u ps b tys vars hD hc
-  refine ⟨pureEnc_of_fit hel hFA hO hgt har hgen hW hcs hgtB hco hcu hD hc, hlam ts u ps b tys vars hD hc, ?_⟩
+  refine ⟨pureEnc_of_fit hel hFA hO hgt har hgen hW hcs hgtB hco hD hc, hlam ts u ps b tys vars hD hc, ?_⟩
   intro c x t hcc ht
   rcases hcc with ⟨-, -, hd, -⟩ | ⟨⟨ctx, hm, hdc, rfl⟩, hd, -⟩
   · simp only [program_sorts] at hd

@@ -1171,7 +1171,7 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   /-- The calls of uninterpreted functions that the encoder takes, as `call`. -/
   ucall : ∀ f tps nm itps ts u, K.ucallOk f tps = true → find_interp gt f (erase_all (subst_types sub tps)) =
       some (.Interp nm itps ts u) →
-    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total f is = true
+    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is (erase_all tps) ∧ S.total f is = true
   bagOp : ∀ t, K.elemOk t = true → Te (K.bag (erase t)) (K.elemTy t)
   bagLit : ∀ base, K.elemOk (erase (subst_type sub base)) = true →
     Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base

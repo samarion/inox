@@ -24,8 +24,9 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Typing Logos
 theorem _root_.Inox.Encoded.TruthEnc.move {S : Encoded.Sig} {N : Names} {Te : Nat → Ty → Prop} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot fe) {Γ : Id → Option Kind} {e e' : Expr} (h : TruthEnc N S Te Γ e e') :
-    TruthEnc N (S.withElems ek fa ta qt fu fl tot fe) Te Γ e e' := by
+    {un : Id → List Nat → Option (List Kind × Kind)}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un) {Γ : Id → Option Kind} {e e' : Expr} (h : TruthEnc N S Te Γ e e') :
+    TruthEnc N (S.withElems ek fa ta qt fu fl tot fe un) Te Γ e e' := by
   induction h with
   | enc h hcl hk => exact .enc (h.move hX) hcl hk
   | forall_ hk _ hs ih =>

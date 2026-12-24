@@ -1638,7 +1638,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
           encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | _ => false)
   | cl, Γ, .UninterpretedCall f tps es, .UninterpretedCall f' tps' es', k, u =>
-    f == f' && tysEq tps' (encTys N tps) && noBags N tps && (match S.entry S.unint Te f tps cl u with
+    f == f' && tysEq tps' (encTys N tps) && noBags N tps && (match S.entry S.unint Te f (erase_all tps) cl u with
       | some (ks, k2) =>
         kindEq k2 k && encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
