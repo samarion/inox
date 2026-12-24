@@ -173,11 +173,11 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       fun _ _ _ h => h, hb.2⟩
   obtain ⟨hea, hres, -⟩ := hDS s args k hd
   refine ⟨hres, posTy_same hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
-    (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hcov elems hap hD3 hp hadm
+    (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm
     (hDS.mono_erased fun t k hb _ => .base hb.1 hb.2) (.sort hd) (by simp only [erase, hea]),
     sorts_sameAns hB.toBaseCore hDS (fun t k hb ht => ?_) s args k hd⟩
   have := (fnTy_det hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
-    hpk hFn.2.2.2 hs hcov elems hap hD3
+    (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3
     (fun t k h ht => by rw [r0]; exact hp t k (.base h trivial) ht)
     (fun ts u ks k h1 h2 h3 h4 => by rw [r0]; exact hadm ts u ks k h1 h2 h3 h4) same hdt hfw hDd hb.1 ht hb.2).2
   rwa [r0] at this

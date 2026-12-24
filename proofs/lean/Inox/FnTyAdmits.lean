@@ -76,7 +76,7 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Keeps O Ps plainS) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
     (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
-    (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true) (hpk : foKind A S.paramKind = true)
+    (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true) (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →

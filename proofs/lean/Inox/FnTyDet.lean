@@ -342,7 +342,7 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
   (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
   (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
-  (hpk : foKind A S.paramKind = true)
+  (hpk : S.ParamFo A)
   (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
   {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
   (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
@@ -383,7 +383,7 @@ theorem fnTy_det
   have hO := hB.sound
   have hTP := hB.typing
   induction h with
-  | base h ho => exact ⟨fun _ => argTy_det hB hSo hC hT h ht, fo_sameAns hB.toBaseCore hel hfo ⟨argTy_fo hq hpk h hkf, argTy_elemsFo hB.quantFo hB.paramFo h⟩⟩
+  | base h ho => exact ⟨fun _ => argTy_det hB hSo hC hT h ht, fo_sameAns hB.toBaseCore hel hfo ⟨argTy_fo hq hpk h, argTy_elemsFo hB.quantFo hB.paramFo h⟩⟩
   | sort h =>
     rw [(hD _ _ _ h).1]
     exact hDd _ _ _ h

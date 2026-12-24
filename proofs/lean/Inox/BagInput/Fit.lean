@@ -1524,7 +1524,7 @@ theorem argTy_sigOf (hel : elemsOk C.plain = true) {N : Names} {t : Ty} {k : Kin
   have hB : ∀ i T k, TeOf C.elems i T → BagKind C.sig.sig i k → BagKind (sigOf C) i k :=
     fun i T k h hk => ⟨hk.1.imp id fun hk => by
       simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte, hk],
-      by simp only [sigOf, (elems_plain hel _ h).1, ↓reduceIte]; exact hk.2⟩
+      by simp only [sigOf]; exact hk.2⟩
   induction h with
   | elem h hq hk =>
     exact .elem (hTe _ _ h) (by simp only [sigOf, quantOf, (elems_plain hel _ h).1, ↓reduceIte, hq]) (hB _ _ _ h hk)

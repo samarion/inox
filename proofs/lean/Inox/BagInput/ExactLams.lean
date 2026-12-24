@@ -262,7 +262,7 @@ theorem admitsSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       rw [← this] at h1
       exact ⟨h1, this.symm⟩) fun _ _ _ h => h
   have := fnTy_admits hB hR1 hk.keeps hkS.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
-    (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hcov elems back hap hD hDd hDb
+    (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems back hap hD hDd hDb
     (fun t k hft => hk.plain C.elems [] [] hcov t k (.base (up hft) trivial))
     (fun t k hft het => by rw [r0]; exact hkS.plain t k (up hft) het) same hW hAd hdt
     (fun ts u ks k hg he => hfw0 ts u ks k hg.1 he)
@@ -469,7 +469,7 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     rw [hE, hrel]
     obtain ⟨hft, hkf⟩ := fnsTy hbT
     have := (fnTy_alike hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1
-      (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hcov elems hap
+      (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap
       (fun s args k h => ⟨(hY s args k h).1, (hY s args k h).2.1, (hY s args k h).2.2.1⟩)
       (hft.mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h) fun _ _ _ h => h) hp hadm he hkf).2.1
     rw [r0] at this
@@ -502,13 +502,13 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have hDd := fun s args k h => (⟨(hY s args k h).2.2.2.1, (hY s args k h).2.2.2.2.1⟩ : _ ∧ _)
     have hDb := fun s args k h => (hY s args k h).2.2.2.2.2
     have := fnTy_fn_back hB hR1 hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
-      hpk hFn.2.2.2 hs hcov elems hap hD3 hp hadm same hdt hfw hk.keeps hkS.keeps hAd
+      (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm same hdt hfw hk.keeps hkS.keeps hAd
       hDd (hdt.imp id fun h => h _ _ _ _ (low hft) he)
       (by
         rw [r0]
         exact hkS.plain _ _ hts (by simp only [erase, he2.1])) (low hts) (low hu) he hkf
       (fnTy_back hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2
-        hpk hFn.2.2.2 hs hcov elems hap hD3 hp hadm same hdt hfw hkS.keeps hDd hDb
+        (paramFo_of hpk) hFn.2.2.2 hs hcov elems hap hD3 hp hadm same hdt hfw hkS.keeps hDd hDb
         (fun t k hft het => by rw [r0]; exact hkS.plain t k hft het)
         hAd hW back hu he2.2 hkf2.2) hr
       (by rw [r0]; exact admissible_of_admitted hadf)

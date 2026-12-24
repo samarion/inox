@@ -97,6 +97,11 @@ theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (foOf S) := by
   exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),
     fun c s fs hc => key c s fs (List.mem_append_right _ (mem_of_lookup hc))⟩
 
+/-- The kind of the type parameters of sorts and the sorts at type arguments have no functions
+(`Inox.Encoded.Sig.ParamFo`). -/
+def paramFo (S : CSig) : Bool :=
+  foKind (foOf S) S.sig.paramKind && S.sorts.all fun e => foOf S e.1
+
 /-- The sorts without bags in them: those of no constructor of the signature, and those that
 `nbSorts` keeps. -/
 def nbOf (S : CSig) (s : Id) : Bool :=
