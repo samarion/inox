@@ -523,10 +523,10 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
       ∀ g ∈ callIds B.body, Inox.Quotient.readFn R.program g = none ∧ ¬ Inox.Quotient.IsRep R.program g
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures have in `vs` primitive
-values or congruent function values whose applications have results of their types. -/
+values, tuples of these, or congruent function values whose applications have results of their types. -/
 def InputRead.LamEnv (O : Oracle) (R : InputRead) (ps : List Param) (b : Expr) (vs : List Binding) : Prop :=
   ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-    Inox.Encoded.IsPrim w = true ∨ ∃ ts u,
+    primTup w = true ∨ ∃ ts u,
       CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u w ∧ FnTyped O R.program ts u w
 
 /-- What the solver assumes of the quotients of the input `R`. -/
@@ -546,7 +546,7 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
     PredDecided O R.program f tps x y
   /-- The closures of the lambdas of the input that the query may name by codes are congruent, in
-  environments where the variables that they capture have primitive values or congruent function
+  environments where the variables that they capture have primitive values, tuples of these, or congruent function
   values whose applications have results of their types. Those that take functions have equal results on
   the same congruent functions. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs, R.LamEnv O ps b vs →

@@ -578,11 +578,11 @@ def BodyReads (Gs : Graph) (O : Oracle) (P : Program) (ps : List Param) (b : Exp
     ∃ m w, feval Gs O P m (.Env tys (append_env bs vs)) b = .Ok w ∧ Inox.Quotient.Veq O P v w true
 
 /-- The captured values of the lambda of the parameters `ps` and the body `b` in the environment `vs` are
-primitive or function values that dispatchers of the link take codes for. -/
+primitive, tuples of such values, or function values that dispatchers of the link take codes for. -/
 def CapturesOk (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link) (F : Value → Prop)
     (ps : List Param) (b : Expr) (vs : List Binding) : Prop :=
   ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-    Inox.Encoded.IsPrim w = true ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w
+    primTup w = true ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w
 
 /-- What the query of a link with the functions `Q` of the quotients of its input has of the quotients:
 the lowering of the quotients (`ClassHyps`) and of the functions of the input. -/
@@ -775,7 +775,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     (hfl : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) →
       ∀ ps b, R.codes (.Lambda ps b) = true →
       ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-        Inox.Encoded.IsPrim w = true ∨
+        primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w) →
       CodeTy O R L g (lamClo ps b tys vs) → FnVal E O R L F g (lamClo ps b tys vs))
     (hlb : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ vs, CapturesOk E O R L F ps b vs → ∀ ts u,
