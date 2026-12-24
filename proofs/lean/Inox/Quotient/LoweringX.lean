@@ -134,13 +134,13 @@ open Classical in
 /-- The lowering of the values of a shape keeps `XEq`, where that of the values of quotients that they
 hold does. -/
 theorem lows_xeq_below (hO : O.Sound) (hL : GLaws O Ps Rep) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P) :
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ (N : Nat) (_ : KeepsEqXBelow O Ps P F Rep Q N) (T : Shape) (a a' b b' : Value), sizeOf a' < N →
       sizeOf b' < N → HasX O Ps F Rep T a → HasX O Ps F Rep T b → Lows Ps K Q a a' → Lows Ps K Q b b' →
       AgreeX O Ps P a a' b b'
   | 0, _, _, _, _, _, _, h, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, hQ, T, a, a', b, b', sa, sb, ha, hb, la, lb => by
-    have ih := lows_xeq_below hO hL hne hK hcnt N (hQ.le (Nat.le_succ N))
+    have ih := lows_xeq_below hO hL hne hK N (hQ.le (Nat.le_succ N))
     cases ha with
     | base hk =>
       cases hb with | base hk' =>
@@ -154,11 +154,11 @@ theorem lows_xeq_below (hO : O.Sound) (hL : GLaws O Ps Rep) (hne : ∀ c, sort_e
     | bag h0 =>
       cases hb with | bag h0' =>
       exact agreeX_of_agree hO hL h0 h0'
-        (lows_veq_below hO.toSoundRest hne hK hcnt (N + 1) (hQ.bool hO hL) _ _ _ _ _ sa sb h0 h0' la lb)
+        (lows_veq_below hO.toSoundRest hne hK (N + 1) (hQ.bool hO hL) _ _ _ _ _ sa sb h0 h0' la lb)
     | map h0 =>
       cases hb with | map h0' =>
       exact agreeX_of_agree hO hL h0 h0'
-        (lows_veq_below hO.toSoundRest hne hK hcnt (N + 1) (hQ.bool hO hL) _ _ _ _ _ sa sb h0 h0' la lb)
+        (lows_veq_below hO.toSoundRest hne hK (N + 1) (hQ.bool hO hL) _ _ _ _ _ sa sb h0 h0' la lb)
     | tuple hx hxs =>
       cases hb with | tuple hy hys =>
       cases la with
@@ -285,11 +285,10 @@ theorem lows_xeq_below (hO : O.Sound) (hL : GLaws O Ps Rep) (hne : ∀ c, sort_e
 
 /-- The lowering of the values of a shape keeps `XEq`, where that of the values of quotients does. -/
 theorem lows_xeq (hO : O.Sound) (hL : GLaws O Ps Rep) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P)
-    (hQ : KeepsEqX O Ps P F Rep Q)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hQ : KeepsEqX O Ps P F Rep Q)
     {T : Shape} {a a' b b' : Value} (ha : HasX O Ps F Rep T a) (hb : HasX O Ps F Rep T b)
     (la : Lows Ps K Q a a') (lb : Lows Ps K Q b b') : AgreeX O Ps P a a' b b' :=
-  lows_xeq_below hO hL hne hK hcnt (sizeOf a' + sizeOf b' + 1) (hQ.below _) T a a' b b' (by omega) (by omega)
+  lows_xeq_below hO hL hne hK (sizeOf a' + sizeOf b' + 1) (hQ.below _) T a a' b b' (by omega) (by omega)
     ha hb la lb
 
 end

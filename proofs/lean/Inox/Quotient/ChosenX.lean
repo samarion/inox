@@ -46,8 +46,8 @@ open Classical in
 the values. The representations without a shape are lowered as `J` relates them: a representation to
 equal lowered values, and representations of which the equivalence doesn't hold to different ones. -/
 theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P)
-    (hL : GLaws O Ps Rep) (hch : ChoiceX O Ps F Rep ch)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hL : GLaws O Ps Rep)
+    (hch : ChoiceX O Ps F Rep ch)
     (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasX O Ps F Rep T x)
     (hcongr : ∀ c f tps T x y, sort_equality Ps c = some f → RS f tps = some T → Rep f tps x →
       Rep f tps y → XEq O Ps x y → EqvH O Ps f tps x y)
@@ -115,7 +115,7 @@ theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
           rw [h1] at h2; cases h2
           have sx := hRS _ _ _ _ h1 r1
           have sy := hRS _ _ _ _ h1 r2
-          obtain ⟨r2', a1, a2⟩ := lows_xeq_below hO hL hne hK hcnt N ih T x x' y y' zx zy sx sy l1 l2
+          obtain ⟨r2', a1, a2⟩ := lows_xeq_below hO hL hne hK N ih T x x' y y' zx zy sx sy l1 l2
           refine ⟨fun e => ?_, fun hn => ?_⟩
           · subst e
             cases a2.1 (xeq_refl hO hL sx)

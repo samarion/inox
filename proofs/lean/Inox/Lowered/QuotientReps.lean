@@ -536,18 +536,17 @@ theorem cmp_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : GLaws O Ps Rep)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x →
       Rep f tps y → Veq O Ps x y true → EqvH O Ps f tps x y)
-    (hne : ∀ c, sort_equality P c = none) (hcnt : Inox.Quotient.CountsAs Ps P) {k : LK}
-    {a b x y : Value} (hk : repKind E k = true)
+    (hne : ∀ c, sort_equality P c = none) {k : LK} {a b x y : Value} (hk : repKind E k = true)
     (ha : Has T Cd k a) (hb : Has T Cd k b) (hx : RepV (chosenRep O Ps F Rep) a x)
     (hy : RepV (chosenRep O Ps F Rep) b y) (hX : HasX O Ps F Rep (kShape σ D k) a)
     (hY : HasX O Ps F Rep (kShape σ D k) b) : AgreeX O Ps P a x b y := by
   have hkeep := Inox.Quotient.keepsEqX_lowQ (K := some) (P := P) (J := fun _ _ => False)
-    (RS := repShape O Ps F Rep) hO hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hcnt hL
+    (RS := repShape O Ps F Rep) hO hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hL
     (choiceX_least hO hL) (fun f tps S x h hx => Inox.Quotient.hasX_of_hasS (repShape_spec h hx))
     (fun c f tps S x y hc h hx hy e => hcongr c f tps x y hc hx hy
       ((Inox.Quotient.xeq_iff_veq hO hL (repShape_spec h hx) (repShape_spec h hy)).1 e))
     (fun _ _ _ _ _ _ _ h => h.elim) (fun _ _ _ _ _ _ _ _ _ _ _ _ h => h.elim)
-  exact Inox.Quotient.lows_xeq hO hL hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hcnt hkeep
+  exact Inox.Quotient.lows_xeq hO hL hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hkeep
     hX hY (lows_of_repV hO hQ hS hL hx hk ha) (lows_of_repV hO hQ hS hL hy hk hb)
 
 /-- The least members of the classes are representatives as the lowering needs them, where the
@@ -557,7 +556,7 @@ theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : GLaws O Ps Rep)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x →
       Rep f tps y → Veq O Ps x y true → EqvH O Ps f tps x y)
-    (hne : ∀ c, sort_equality P c = none) (hcnt : Inox.Quotient.CountsAs Ps P)
+    (hne : ∀ c, sort_equality P c = none)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) :
     RepsOk O Ps P T Cd (chosenRep O Ps F Rep) where
   own h tps vs := chosenRep_own h tps vs
@@ -580,7 +579,7 @@ theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
         cases hb with | data hc _ _ => exact ⟨_, hc⟩
       exact (Inox.Quotient.sort_equality_same (hQ.sort hc2) (hQ.sort hc1)).trans he
     have hY := hasX_of_hasS_quot (hS.shape hs hb) hd
-    obtain ⟨r', h1, h2⟩ := cmp_chosen (P := P) (k := .data s) hO hQ hS hL hcongr hne hcnt hs ha hb hx hy hX hY
+    obtain ⟨r', h1, h2⟩ := cmp_chosen (P := P) (k := .data s) hO hQ hS hL hcongr hne hs ha hb hx hy hX hY
     obtain ⟨x0, rfl⟩ : ∃ x0, vs = [x0] := by
       cases ha with
       | data hc hv _ => exact List.length_eq_one_iff.mp ((has_tuple_length hv).trans (hQ.one he hc))

@@ -216,27 +216,17 @@ theorem countIs_congr {P : Program} {t t' : Ty} (h : erase t = erase t') {N : Op
   | none => simp only [CountIs, keysInf_erase (P := P) h]
   | some n => simp only [CountIs, h]
 
-/-- The sorts of a program. -/
-def sortsOf (P : Program) (s : Id) : Bool :=
-  match P with
-  | .Program _ _ ss _ _ _ => decide (s ∈ sort_ids ss)
-
-/-- The keys of a map of type `kt` and shape `k`: of sorts of the program, which counts them as
-the shape says. -/
+/-- The keys of a map of type `kt` and shape `k`: of a type without sorts, which the program counts
+as the shape says. -/
 def KeyCnt (P : Program) (k : Shape) (kt : Ty) : Prop :=
-  CountsSame.inS (sortsOf P) (erase kt) = true ∧ CountIs P kt (keyN k)
+  CountsSame.inS (fun _ => false) (erase kt) = true ∧ CountIs P kt (keyN k)
 
-/-- The program `P` counts every type of sorts of `Ps` as `Ps` does. -/
-def CountsAs (Ps P : Program) : Prop :=
-  ∀ t N, CountsSame.inS (sortsOf Ps) (erase t) = true → CountIs Ps t N → CountIs P t N
-
-/-- `P` counts the types of the sorts of `Ps` as `Ps` does, where the sorts of `Ps` are alike in
-both and closed under the types of their fields. -/
-theorem countsAs_of_same {Ps P : Program}
-    (H : CountsSame.SameOn (sortsOf Ps) (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
-      (CountsSame.progSorts P) (CountsSame.progCtors P))
-    (C : CountsSame.Closed (sortsOf Ps) (CountsSame.progCtors Ps)) : CountsAs Ps P := by
-  intro t N ht h
+/-- Every program counts a type without sorts alike. -/
+theorem countIs_free {Ps P : Program} {t : Ty} {N : Option Int}
+    (ht : CountsSame.inS (fun _ => false) (erase t) = true) (h : CountIs Ps t N) : CountIs P t N := by
+  have H : CountsSame.SameOn (fun _ => false) (CountsSame.progSorts Ps) (CountsSame.progCtors Ps)
+      (CountsSame.progSorts P) (CountsSame.progCtors P) := fun _ hs => by cases hs
+  have C : CountsSame.Closed (fun _ => false) (CountsSame.progCtors Ps) := fun _ hs => by cases hs
   cases N with
   | none =>
     simp only [CountIs] at h ⊢
@@ -251,25 +241,6 @@ theorem countsAs_of_same {Ps P : Program}
     simp only [CountsSame.progSorts, CountsSame.progCtors] at H C
     rw [CountsSame.bounded_count_same H C c ht]
     exact h c hc rfl
-
-/-- The check that the sorts of `Ps` are alike in `P` and closed under the types of their fields. -/
-def sortsSameB : Program → Program → Bool
-  | .Program _ cs ss _ _ _, .Program _ cs' ss' _ _ _ =>
-    (sort_ids ss).all fun s => CountsSame.sameSort ss cs ss' cs' s &&
-      (sortCtors cs s).all fun x =>
-        CountsSame.inSs (fun s => decide (s ∈ sort_ids ss)) (ctorTypes x)
-
-theorem countsAs_of_check {Ps P : Program} (h : sortsSameB Ps P = true) : CountsAs Ps P := by
-  cases Ps with
-  | Program fs cs ss is fe ft =>
-  cases P with
-  | Program fs' cs' ss' is' fe' ft' =>
-  simp only [sortsSameB, List.all_eq_true, Bool.and_eq_true] at h
-  refine countsAs_of_same (fun s hs => ?_) fun s hs x hx => ?_
-  · simp only [sortsOf, decide_eq_true_eq] at hs
-    exact (h s hs).1
-  · simp only [sortsOf, decide_eq_true_eq] at hs ⊢
-    exact (h s hs).2 x hx
 
 theorem keyCnt_congr {P : Program} {k : Shape} {t t' : Ty} (h : erase t = erase t') :
     KeyCnt P k t ↔ KeyCnt P k t' := by

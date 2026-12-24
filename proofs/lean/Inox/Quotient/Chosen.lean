@@ -78,8 +78,8 @@ theorem veq_wrap (hO : O.SoundRest) {c : Id} (hc : sort_equality P c = none) {tp
 /-- The equality of the lowered program compares lowered values of the quotients as the program
 compares the values. -/
 theorem keepsEq_lowQ' (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hcnt : CountsAs Ps P)
-    (hL : Laws O Ps Rep) (hch : Choice O Ps F Rep ch)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hL : Laws O Ps Rep)
+    (hch : Choice O Ps F Rep ch)
     (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasS O Ps F Rep T x)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
       Veq O Ps x y true → ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))
@@ -148,7 +148,7 @@ theorem keepsEq_lowQ' (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
           have sx := hRS _ _ _ _ h1 r1
           have sy := hRS _ _ _ _ h1 r2
           obtain ⟨r2', a1, a2⟩ :=
-            lows_veq_below hO.toSoundRest hne hK hcnt N ih T x x' y y' zx zy sx sy l1 l2
+            lows_veq_below hO.toSoundRest hne hK N ih T x x' y y' zx zy sx sy l1 l2
           refine ⟨fun e => ?_, fun n hn => ?_⟩
           · subst e
             cases veq_unique a1 (veq_refl hO hL sx)

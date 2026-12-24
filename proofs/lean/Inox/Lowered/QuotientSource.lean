@@ -674,7 +674,7 @@ the quotients are of kinds whose values the lowered program compares (`hE`), as 
 `clSorts`, whose equivalences give Booleans (`hB`), and the values of the kinds of functions are
 closures (`hcl`). -/
 theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value → Prop)}
-    (hO : O.Sound) (hC : Ctors Ps P S) (hcnt : Inox.Quotient.CountsAs Ps P)
+    (hO : O.Sound) (hC : Ctors Ps P S)
     (hE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
     (hB : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
@@ -694,7 +694,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
     (hcoll : ∀ xs, Cd.coll xs) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
-  have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcnt hcl
+  have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
     S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq hR
     (hK.ownHalts hQ hL hB) hcoll
@@ -716,7 +716,7 @@ function values `Ans`, where the quotients of `clSorts` are not classified as pr
 theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Value → Prop)}
     {A : Id → Option (List Ty)} {vars : List (Id × Ty)} {qs : List Expr} {Ans I : Value → Prop}
     {Pr : Id → Prop}
-    (hO : O.Sound) (hC : Ctors Ps P S) (hcnt : Inox.Quotient.CountsAs Ps P)
+    (hO : O.Sound) (hC : Ctors Ps P S)
     (hE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
     (hP : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
@@ -735,7 +735,7 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs) :
     Source (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
-  source_chosen hO hC hcnt hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
+  source_chosen hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
     hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll
 
 end
