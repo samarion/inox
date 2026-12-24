@@ -269,4 +269,39 @@ theorem encodes_letVars_inv {cl u : Bool} {e e' : Expr} {k : Kind} :
     | primOp hp => cases hp
   | [], _ :: _, _, _, hl, _, _, _ | _ :: _, [], _, _, hl, _, _, _ => by simp at hl
 
+/-- **The encoding of a guarded body by a guarded body** encodes the body and the guard. -/
+theorem encodes_guardWrap_inv {cl u : Bool} {Γ : Id → Option Kind} {ps qs xs : List Id} {ks : List Kind}
+    {y y0 : Id} {b b' p p' : Expr} {kr : Kind}
+    (hps : ps.length = qs.length) (hxs : xs.length = qs.length) (hk : qs.map Γ = ks.map some)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (h : Encodes N S Te cl Γ (guardWrap ps qs xs y y0 b p) (guardWrap ps qs xs y y0 b' p') kr u) :
+    Encodes N S Te cl (ovr ps.reverse ks.reverse Γ) b b' kr u ∧
+      Encodes N S Te cl (bindKind (ovr xs.reverse ks.reverse (bindKind Γ y0 kr)) y kr) p p' .bool u := by
+  have hkr : qs.reverse.map Γ = ks.reverse.map some := by rw [List.map_reverse, hk, List.map_reverse]
+  have hk0 : ∀ kx, qs.reverse.map (bindKind Γ y0 kx) = ks.reverse.map some := fun kx => by
+    rw [← hkr]
+    refine List.map_congr_left fun z hz => ?_
+    have : z ≠ y0 := fun e => hy0 (e ▸ List.mem_reverse.1 hz)
+    simp [bindKind, this]
+  obtain ⟨kx, hb, hr⟩ := encodes_let_inv h
+  have hb := encodes_letVars_inv (by simp [hps]) hkr
+    (fun x hx hm => hpq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm)) hb
+  have hr := encodes_letVars_inv (by simp [hxs]) (hk0 kx)
+    (fun x hx hm => hxq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm)) hr
+  obtain ⟨ky, hv, hi⟩ := encodes_let_inv hr
+  have hy0k : ovr xs.reverse ks.reverse (bindKind Γ y0 kx) y0 = some kx := by
+    rw [ovr_not_mem (fun h => hy0x (List.mem_reverse.1 h))]; simp [bindKind]
+  cases hv with
+  | var _ _ hz =>
+    rw [hy0k] at hz; cases hz
+    cases hi with
+    | ite hc ht _ =>
+      cases ht with
+      | var _ _ hz' =>
+        simp [bindKind] at hz'; subst hz'
+        exact ⟨hb, hc⟩
+      | primOp hp => cases hp
+    | primOp hp => cases hp
+  | primOp hp => cases hp
+
 end Inox.Encoded
