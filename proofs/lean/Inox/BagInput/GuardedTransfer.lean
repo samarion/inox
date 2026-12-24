@@ -9,6 +9,7 @@ public import Inox.Joined.GuardedApps
 public import Inox.Joined.TypedEvalIn
 public import Inox.Joined.TypeOfBridge
 public import Inox.Joined.TcvEquiv
+public import Inox.Joined.InterpHypsOf
 import all Inox.Semantics
 
 @[expose] public section
@@ -859,6 +860,25 @@ theorem standInProgram_guardInterps (C : Coverage) (R0 Re : InputRead) (is : Lis
   exact List.map_congr_left fun i _ => standIn_guardInterp C R0 Re i
 
 /-! ### The transfer to the guarded interpretations -/
+
+/-- **The queries of a solution stay true at the guarded interpretations** where the hypotheses of the agreement of
+truth hold (`ftruth_true_of_hyps`): the queries pass the checks of `ftruth_interps_iff` in the context `Γ`, which the
+bindings of every solution fit. This is `guardTransfer_parts`'s `hq`. -/
+theorem hq_of_hyps {A : Ask} {O : Oracle} {R0 : InputRead} {is is' : List Interpretation} {P0 Pu : Program}
+    {GT : List (Callee × List Ty × List Ty × Ty)} [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A]
+    (H : InterpHyps A O P0 Pu ({ R0 with interps := is } : InputRead).program
+      ({ R0 with interps := is' } : InputRead).program GT) (hTW : O.Answered)
+    {pok : List (Id × Ty) → List Param → Bool}
+    (hpa : ParamsAgree A O P0 ({ R0 with interps := is } : InputRead).program
+      ({ R0 with interps := is' } : InputRead).program pok) {Γ : List (Id × Ty)}
+    (hqc : ∀ q ∈ R0.query, tcQ (pCs P0) (pSs P0) GT pok Γ q = true ∧ qNoAsm q = true)
+    (hE : ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
+      CtxVA A P0 Γ bs ∧ ∀ q ∈ R0.query, CtxBound Γ bs q) :
+    ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
+      ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
+        ∃ n, ftruth noGraph O ({ R0 with interps := is' } : InputRead).program n (.Env [] bs) q = .Ok true :=
+  fun vs hs bs hbs q hq h =>
+    ftruth_true_of_hyps H hTW hpa (hqc q hq).1 (hqc q hq).2 (hE vs hs bs hbs).1 ((hE vs hs bs hbs).2 q hq) h
 
 /-- **The guarded interpretations keep what the checker asks of the interpretations**, with the same oracle: they
 are of the declared types, pure, fit the signatures and are typed, and the solutions of the input with the
