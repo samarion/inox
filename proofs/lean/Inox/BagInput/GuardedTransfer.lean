@@ -141,9 +141,9 @@ theorem guardInterp_cases (f : Id) (tps : List Ty) (qs : List Id) (pts : List Ty
       ∃ T' y B q, unintTyOf Re f = some T' ∧ resTyOf T' = .RefinementType y B q ∧ tps = [] ∧
         guardCheck C R0 Re f = true ∧ qs.length = (refParams T').length ∧
         guardInterp C R0 Re (.Interpretation f tps qs pts r c) =
-          .Interpretation f tps (freshNames (qs ++ refParams T' ++ [y]) qs.length) pts r
-            (guardWrap qs (freshNames (qs ++ refParams T' ++ [y]) qs.length) (refParams T') y
-              (freshAfter (qs ++ refParams T' ++ [y]) qs.length) c (resGuard R0 f)) := by
+          .Interpretation f tps (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) pts r
+            (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
+              (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f)) := by
   simp only [guardInterp]
   split
   · next T' hT' =>
@@ -165,9 +165,9 @@ theorem mem_guardInterps {is : List Interpretation} {f : Id} {tps : List Ty} {qs
       guardInterp C R0 Re (.Interpretation f tps qs pts r c) = .Interpretation f tps qs' pts r c' ∧
       ((qs' = qs ∧ c' = c) ∨ ∃ T' y B q, unintTyOf Re f = some T' ∧ resTyOf T' = .RefinementType y B q ∧ tps = [] ∧
         guardCheck C R0 Re f = true ∧ qs.length = (refParams T').length ∧
-        qs' = freshNames (qs ++ refParams T' ++ [y]) qs.length ∧
-        c' = guardWrap qs (freshNames (qs ++ refParams T' ++ [y]) qs.length) (refParams T') y
-          (freshAfter (qs ++ refParams T' ++ [y]) qs.length) c (resGuard R0 f)) := by
+        qs' = freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length ∧
+        c' = guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
+          (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f)) := by
   obtain ⟨i, hi, he⟩ := List.mem_map.1 h
   obtain ⟨g, us, qs, pts0, r0, c⟩ := i
   rcases guardInterp_cases (C := C) (R0 := R0) (Re := Re) g us qs pts0 r0 c with hg | ⟨T', y, B, q, hT', hr, hu, hk, hl, hg⟩
@@ -231,12 +231,12 @@ theorem resultsRefined_guardInterp {O : Oracle} (hO : O.Sound) (hTW : O.Answered
     (hk : guardCheck C R0 Re f = true) (hT' : unintTyOf Re f = some T') {B0 : Ty} {q0 : Expr}
     (hr : resTyOf T' = .RefinementType y B0 q0) (hl : qs.length = (refParams T').length) {T : Ty}
     (hT : unintTyOf R0 f = some T)
-    (hv : FunTyped O R T (interpClosure T (freshNames (qs ++ refParams T' ++ [y]) qs.length)
-      (guardWrap qs (freshNames (qs ++ refParams T' ++ [y]) qs.length) (refParams T') y
-        (freshAfter (qs ++ refParams T' ++ [y]) qs.length) c (resGuard R0 f)))) :
-    ResultsRefined O R T (interpClosure T (freshNames (qs ++ refParams T' ++ [y]) qs.length)
-      (guardWrap qs (freshNames (qs ++ refParams T' ++ [y]) qs.length) (refParams T') y
-        (freshAfter (qs ++ refParams T' ++ [y]) qs.length) c (resGuard R0 f))) := by
+    (hv : FunTyped O R T (interpClosure T (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length)
+      (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
+        (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f)))) :
+    ResultsRefined O R T (interpClosure T (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length)
+      (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
+        (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))) := by
   obtain ⟨-, -, -, T1, T2, y1, B1, B2, p1, p2, -, -, hT1, hT2, hr1, hr2, -, hA, -, hxs, -, hB, -, -, hf, -, -, -, -, -, -, -⟩ :=
     guardCheck_spec hk
   have e1 : T1 = T := Option.some.inj (hT1.symm.trans hT)
@@ -253,10 +253,10 @@ theorem resultsRefined_guardInterp {O : Oracle} (hO : O.Sound) (hTW : O.Answered
   have hB' : argTyOk R.ctors R.sorts B1 = true := by rw [hcs, hss]; exact hB
   exact resultsRefined_guardWrap hO hTW hA hres (param_ids_interpParams _ _) (freshNames_nodup _ _)
     (freshNames_length _ _).symm (by rw [freshNames_length]; exact hl.symm)
-    (fun x hx hm => freshNames_not_mem hm (List.mem_append_left _ (List.mem_append_left _ hx)))
-    (fun x hx hm => freshNames_not_mem hm (List.mem_append_left _ (List.mem_append_right _ hx)))
+    (fun x hx hm => freshNames_not_mem hm (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))))
+    (fun x hx hm => freshNames_not_mem hm (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx))))
     (freshAfter_not_mem_names _ _)
-    (fun hm => freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_right _ hm)))
+    (fun hm => freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hm))))
     (fun z hz => hf z (fvE_sound _ hz)) hB' hv
 
 /-! ### The typings of the guarded interpretations -/
@@ -400,13 +400,13 @@ theorem interpsTyped_guardInterps {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
       Interpretation.Interpretation f [] qs pts r c ∈ is → guardCheck C R0 Re f = true → unintTyOf Re f = some T'' →
       resTyOf T'' = .RefinementType y B q → qs.length = (refParams T'').length →
         AppAgree O (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (argTysE T) (interpClosure T qs c)
-          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y]) qs.length)
-            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y]) qs.length) (refParams T'') y
-              (freshAfter (qs ++ refParams T'' ++ [y]) qs.length) c (resGuard R0 f))) ∧
+          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length)
+            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) (refParams T'') y
+              (freshAfter (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))) ∧
         admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.resolve [] T)
-          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y]) qs.length)
-            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y]) qs.length) (refParams T'') y
-              (freshAfter (qs ++ refParams T'' ++ [y]) qs.length) c (resGuard R0 f))) = true) :
+          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length)
+            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) (refParams T'') y
+              (freshAfter (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))) = true) :
     InputRead.InterpsTyped O { R0 with interps := guardInterps C R0 Re is } := by
   have : AdmitsCaptured (.admitted O ({ R0 with interps := is } : InputRead).program) O (.Program R0.funs R0.ctors R0.sorts is
       (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
@@ -514,20 +514,18 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
     (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
     (htot : Re.total = true → R0.total = true)
-    (hscope : ∀ (P : Program) gt sub ctx e t, type_of P gt sub ctx e = some t →
-      ∀ z, occurs_free z e = true → z ∈ param_ids ctx)
     (hd : ∀ f T, (f, [], T) ∈ R0.unintTys → declared_type R0.sorts (erase T) = true) :
     ∀ f T qs pts r c T'' y B q, (f, [], T) ∈ R0.unintTys →
       Interpretation.Interpretation f [] qs pts r c ∈ is → guardCheck C R0 Re f = true → unintTyOf Re f = some T'' →
       resTyOf T'' = .RefinementType y B q → qs.length = (refParams T'').length →
         AppAgree O (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (argTysE T) (interpClosure T qs c)
-          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y]) qs.length)
-            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y]) qs.length) (refParams T'') y
-              (freshAfter (qs ++ refParams T'' ++ [y]) qs.length) c (resGuard R0 f))) ∧
+          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length)
+            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) (refParams T'') y
+              (freshAfter (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))) ∧
         admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.resolve [] T)
-          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y]) qs.length)
-            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y]) qs.length) (refParams T'') y
-              (freshAfter (qs ++ refParams T'' ++ [y]) qs.length) c (resGuard R0 f))) = true := by
+          (interpClosure T (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length)
+            (guardWrap qs (freshNames (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) (refParams T'') y
+              (freshAfter (qs ++ refParams T'' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))) = true := by
   intro f T qs pts r c T'' y B q hf hi hk hT'' hr hlq
   have : AdmitsCaptured (.admitted O ({ R0 with interps := is } : InputRead).program) O (.Program R0.funs R0.ctors R0.sorts is
       (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
@@ -559,23 +557,21 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   rw [QEquiv.resolveT_nil] at hself
   have hrt : resultTy T = .RefinementType y B1 p := by rw [← resTyOf_eq]; exact hr1
   -- the shape of the guarded closure
-  have hm1 : ∀ x ∈ qs, x ∉ freshNames (qs ++ refParams T ++ [y]) qs.length := fun x hx hx' =>
-    freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_left _ hx))
-  have hm2 : ∀ x ∈ refParams T, x ∉ freshNames (qs ++ refParams T ++ [y]) qs.length := fun x hx hx' =>
-    freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_right _ hx))
-  have hy0 := freshAfter_not_mem_names (qs ++ refParams T ++ [y]) qs.length
-  have hy0x : freshAfter (qs ++ refParams T ++ [y]) qs.length ∉ refParams T := fun h =>
-    freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_right _ h))
-  have hlen := (freshNames_length (qs ++ refParams T ++ [y]) qs.length).symm
+  have hm1 : ∀ x ∈ qs, x ∉ freshNames (qs ++ refParams T ++ [y] ++ fvE c) qs.length := fun x hx hx' =>
+    freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx)))
+  have hm2 : ∀ x ∈ refParams T, x ∉ freshNames (qs ++ refParams T ++ [y] ++ fvE c) qs.length := fun x hx hx' =>
+    freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
+  have hy0 := freshAfter_not_mem_names (qs ++ refParams T ++ [y] ++ fvE c) qs.length
+  have hy0x : freshAfter (qs ++ refParams T ++ [y] ++ fvE c) qs.length ∉ refParams T := fun h =>
+    freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h)))
+  have hlen := (freshNames_length (qs ++ refParams T ++ [y] ++ fvE c) qs.length).symm
   have hfp' : ∀ z, occurs_free z p = true → z = y ∨ z ∈ refParams T := fun z hz => hfp z (fvE_sound _ hz)
-  -- the body of the interpretation depends on its parameters alone
-  have hfc : ∀ z, occurs_free z c = true → z ∈ qs := by
-    obtain ⟨g1, -, -, -, hty0⟩ := Inox.QEquiv.closed_checks (P := ({ R0 with interps := is } : InputRead).program) hO.toSoundRest hL (arrow_erase hA)
-      (by rw [← interpClosure_eq]; exact hF.1)
-    intro z hz
-    have := hscope _ _ _ _ _ _ hty0 z hz
-    rw [param_ids_interpParams] at this
-    exact mem_param_ids_zip_params this
+  -- no new name is free in the body of the interpretation
+  have hfc : ∀ x ∈ freshNames (qs ++ refParams T ++ [y] ++ fvE c) qs.length, occurs_free x c = false := by
+    intro x hx
+    cases h : occurs_free x c
+    · rfl
+    · exact absurd (List.mem_append_right _ (fvE_sound _ h)) (freshNames_not_mem hx)
   -- the declared types of the parameters and of the result
   have hd' : ∀ t ∈ erase (resTyOf T) :: erase_all (paramTysOf T), declared_type R0.sorts t = true := by
     have h := hd f T hf
@@ -621,7 +617,7 @@ interpretations are solutions with the guarded ones. This is all of `GuardTransf
 oracle. It asks, of the programs with the interpretations and with the guarded ones, the hypotheses of the moves of
 typings across interpretations (`hH`, `hGT'`, `hA'`), the contracts in the guarded program, the class of the types of
 the functions and of the variables, what `guarded_of_check` asks for the guarded closures (the oracle admits the
-admissible closures of the program, whose lambdas are pure, the type checker reads no variables beyond its context, the
+admissible closures of the program, whose lambdas are pure, the
 types of the uninterpreted functions are declared, the input is total where the encoded input is), and the truth of
 the queries across the interpretations. -/
 theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Coverage} {R0 Re : InputRead}
@@ -648,8 +644,6 @@ theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : 
     (hTWF : AdmitsChecked O ({ R0 with interps := is } : InputRead).program)
     (hL : O.LamsPure { R0 with interps := is })
     (htot : Re.total = true → R0.total = true)
-    (hscope : ∀ (P : Program) gt sub ctx e t, type_of P gt sub ctx e = some t →
-      ∀ z, occurs_free z e = true → z ∈ param_ids ctx)
     (hd : ∀ f T, (f, [], T) ∈ R0.unintTys → declared_type R0.sorts (erase T) = true)
     (hty : ∀ vs, ∀ T ∈ R0.vars.map (fun p => ({ R0 with interps := is } : InputRead).tyOf p.1 p.2),
       TyC O ({ R0 with interps := is } : InputRead).program
@@ -669,7 +663,7 @@ theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : 
   have : AdmitsCaptured (.admitted O ({ R0 with interps := is } : InputRead).program) O ({ R0 with interps := is } : InputRead).program := KeepsAdmitted.toAdmitsCaptured
   have : AdmitsCaptured (.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program := KeepsAdmitted.toAdmitsCaptured
   exact ⟨interpsDeclared_guardInterps hid, interpsPure_guardInterps hIP, sigsFit_guardInterps hfit,
-    interpsTyped_guardInterps hO hTW hH hGT' hA' hit hC' hU hcl (guarded_of_check hO hTW hH hTWF hL hit hU htot hscope hd),
+    interpsTyped_guardInterps hO hTW hH hGT' hA' hit hC' hU hcl (guarded_of_check hO hTW hH hTWF hL hit hU htot hd),
     fun vs h => inputSolution_interps (R := { R0 with interps := is }) (A' := .admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program) hH hTW hGT' hA' (hty vs)
       (hq vs h) h⟩
 

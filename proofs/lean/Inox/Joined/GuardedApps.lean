@@ -80,22 +80,28 @@ theorem apply_with_closed_iff {O : Oracle} {qa : Question → Bool} {P : Program
       rw [append_env_eq', List.append_nil]
       exact h
 
-theorem agree_bindsOf_append {e : Expr} {qs : List Id} {vs : List Value} (l : List Binding)
-    (hfv : ∀ z, occurs_free z e = true → z ∈ qs) (hl : qs.length = vs.length) :
-    Inox.Local.Agree e (bindsOf qs vs ++ l) (bindsOf qs vs) := by
+theorem agree_bindsOf_append {e : Expr} {qs qs' : List Id} {vs ws : List Value}
+    (hfv : ∀ x ∈ qs', occurs_free x e = false) (hl : qs.length = vs.length) :
+    Inox.Local.Agree e (bindsOf qs vs ++ bindsOf qs' ws) (bindsOf qs vs) := by
   intro z hz
-  have := lookup_bindsOf_mem (z := z) l [] hl (hfv z hz)
-  rwa [List.append_nil] at this
+  by_cases hq : z ∈ qs
+  · have := lookup_bindsOf_mem (z := z) (bindsOf qs' ws) [] hl hq
+    rwa [List.append_nil] at this
+  · have hz' : z ∉ qs' := fun h => by rw [hfv z h] at hz; cases hz
+    have h1 := lookup_bindsOf_not (vs := vs) (vars := bindsOf qs' ws) hq
+    have h2 := lookup_bindsOf_not (vs := vs) (vars := []) hq
+    have h3 := lookup_bindsOf_not (vs := ws) (vars := []) hz'
+    rw [List.append_nil] at h2 h3
+    rw [h1, h2, h3]
 
 /-- **The application of the closure of a guarded body** has a result exactly where the body that it
 guards has one, with the parameters `ps` bound to the arguments, of which the guard evaluates to
-`true`, with the parameters `xs` bound to the arguments. Where the free variables of the body are
-among `ps` and those of the guard among `y` and `xs`, the other bindings don't count. -/
+`true`, with the parameters `xs` bound to the arguments. Where no name of `qs` is free in the body and the free variables of the guard among `y` and `xs`, the other bindings don't count. -/
 theorem apply_with_guardWrap_iff {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int}
     {cps' : List Param} {ps qs xs : List Id} {y y0 : Id} {c p : Expr} {vs : List Value} {r : Value}
     (hcq : param_ids cps' = qs) (hq : qs.Nodup) (hps : ps.length = qs.length)
     (hxs : xs.length = qs.length) (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs)
-    (hy0x : y0 ∉ xs) (hfc : ∀ z, occurs_free z c = true → z ∈ ps)
+    (hy0x : y0 ∉ xs) (hfc : ∀ x ∈ qs, occurs_free x c = false)
     (hfp : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs) :
     apply_with O qa P true n (.ClosureV cps' (guardWrap ps qs xs y y0 c p) (.Env [] [])) vs = .Ok r ↔
       0 < n ∧ qs.length = vs.length ∧
@@ -111,7 +117,7 @@ theorem apply_with_guardWrap_iff {O : Oracle} {qa : Question → Bool} {P : Prog
     rw [← Inox.QEquiv.eval_with_eq, List.append_assoc, List.append_nil] at h1
     rw [← Inox.QEquiv.eval_with_eq, List.append_nil] at h2
     refine ⟨hn, hl, ?_, ?_⟩
-    · rw [← Inox.Local.eval_with_local (agree_bindsOf_append _ hfc (hps.trans hl))]; exact h1
+    · rw [← Inox.Local.eval_with_local (agree_bindsOf_append hfc (hps.trans hl))]; exact h1
     · have hag := agree_bindsOf (p := p) (y := y) (r := r) (.Binding y0 r :: bindsOf qs vs) [] hfp (hxs.trans hl)
       rw [List.append_nil] at hag
       rw [← Inox.Local.eval_with_local hag]; exact h2
@@ -121,7 +127,7 @@ theorem apply_with_guardWrap_iff {O : Oracle} {qa : Question → Bool} {P : Prog
       (y := y) (b := c) (p := p) (r := r) (vars := []) hq hl hps hxs hpq hxq hy0 hy0x).2 ⟨?_, ?_⟩
     · rw [List.append_nil, ← Inox.QEquiv.eval_with_eq] at h'; exact h'
     · rw [← Inox.QEquiv.eval_with_eq, List.append_assoc, List.append_nil,
-        Inox.Local.eval_with_local (agree_bindsOf_append _ hfc (hps.trans hl))]
+        Inox.Local.eval_with_local (agree_bindsOf_append hfc (hps.trans hl))]
       exact h1
     · rw [← Inox.QEquiv.eval_with_eq, List.append_nil]
       have := Inox.Local.eval_with_local (O := O) (qa := qa) (P := P)
@@ -208,7 +214,7 @@ theorem appAgree_guardWrap (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = 
     (hcq : param_ids cps = qs) (hcq' : param_ids cps' = qs') (hq : qs'.Nodup)
     (hps : qs.length = qs'.length) (hxs : (refParams T).length = qs'.length)
     (hpq : ∀ x ∈ qs, x ∉ qs') (hxq : ∀ x ∈ refParams T, x ∉ qs') (hy0 : y0 ∉ qs')
-    (hy0x : y0 ∉ refParams T) (hfc : ∀ z, occurs_free z c = true → z ∈ qs)
+    (hy0x : y0 ∉ refParams T) (hfc : ∀ x ∈ qs', occurs_free x c = false)
     (hfp : ∀ z, occurs_free z p = true → z = y ∨ z ∈ refParams T) :
     AppAgree O A P P' (erase_all (paramTys T)) (.ClosureV cps c (.Env [] []))
       (.ClosureV cps' (guardWrap qs qs' (refParams T) y y0 c p) (.Env [] [])) := by
@@ -286,7 +292,7 @@ theorem value_checks_closed {g : List Inst} {L : List LambdaEntry} {ts : List Ty
 /-- **The closure of a guarded body is admitted** where the closure of the body is admissible, at a
 type of functions, the guard is a pure predicate on the result and the parameters `xs` that type
 checks with instances that the program accepts, and the oracle admits the closures of the program.
-The free variables of the body are among its parameters `ps`, and those of the guard among `y` and
+No name of `qs` is free in the body, and the free variables of the guard among `y` and
 `xs`. -/
 theorem admitted_guardWrap (hO : O.SoundRest) (hTW : AdmitsChecked O P)
     (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → pure_expr (program_sorts P) b = true)
@@ -299,7 +305,7 @@ theorem admitted_guardWrap (hO : O.SoundRest) (hTW : AdmitsChecked O P)
     (hpp : pure_expr (program_sorts P) p = true)
     (hps : param_ids cps0 = ps) (hqs : param_ids cps = qs) (hq : qs.Nodup) (hpl : ps.length = qs.length)
     (hxl : xs.length = qs.length) (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs)
-    (hy0x : y0 ∉ xs) (hfc : ∀ z, occurs_free z c = true → z ∈ ps)
+    (hy0x : y0 ∉ xs) (hfc : ∀ x ∈ qs, occurs_free x c = false)
     (hfv : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs) :
     admitted O P t (.ClosureV cps (guardWrap ps qs xs y y0 c p) (.Env [] [])) = true := by
   obtain ⟨g, hg, hts0, hpc, hty⟩ := Inox.QEquiv.closed_checks hO hL ht ha
@@ -314,10 +320,7 @@ theorem admitted_guardWrap (hO : O.SoundRest) (hTW : AdmitsChecked O P)
   have hts' : erase_all (subst_types [] (param_types cps)) = ts := by
     rw [BagInput.subst_nils, erase_all_erase_all, hts, hts0]
   have hvc := value_checks_guardWrap hO hc hg hf hg0 hps hqs hts hq hpl hxl hpq hxq hy0 hy0x
-    (fun x hx => by
-      cases h : occurs_free x c
-      · rfl
-      · exact absurd hx (hpq x (hfc x h)))
+    hfc
     (by rw [hts', hp]; simp [is_type]) hfv hpc hpp (by rw [hts]; exact hd)
   refine hTW _ _ _ _ ?_
   unfold admissible
@@ -396,7 +399,7 @@ theorem appAgree_guardWrap_interp (hTW : O.Answered) {R : InputRead}
     (hgq : param_ids gps = y :: refParams T) (hq : qs'.Nodup)
     (hps : qs.length = qs'.length) (hxs : (refParams T).length = qs'.length)
     (hpq : ∀ x ∈ qs, x ∉ qs') (hxq : ∀ x ∈ refParams T, x ∉ qs') (hy0 : y0 ∉ qs')
-    (hy0x : y0 ∉ refParams T) (hfc : ∀ z, occurs_free z c = true → z ∈ qs)
+    (hy0x : y0 ∉ refParams T) (hfc : ∀ x ∈ qs', occurs_free x c = false)
     (hfp : ∀ z, occurs_free z p = true → z = y ∨ z ∈ refParams T) :
     AppAgree O A (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) (erase_all (paramTys T))
       (interpClosure T qs c) (interpClosure T qs' (guardWrap qs qs' (refParams T) y y0 c p)) := by
@@ -423,7 +426,7 @@ theorem admitted_guardWrap_interp (hTW : AdmitsChecked O (.Program fs cs ss is e
     (hp : type_of (.Program fs cs ss is eq ft) g0 [] (.Param y (erase U) :: zip_params xs ts) p = some .BooleanType)
     (hpp : pure_expr ss p = true) (hq : qs'.Nodup) (hpl : qs.length = qs'.length)
     (hxl : xs.length = qs'.length) (hpq : ∀ x ∈ qs, x ∉ qs') (hxq : ∀ x ∈ xs, x ∉ qs') (hy0 : y0 ∉ qs')
-    (hy0x : y0 ∉ xs) (hfc : ∀ z, occurs_free z c = true → z ∈ qs)
+    (hy0x : y0 ∉ xs) (hfc : ∀ x ∈ qs', occurs_free x c = false)
     (hfv : ∀ z, occurs_free z p = true → z = y ∨ z ∈ xs) :
     admitted O (.Program fs cs ss is' eq ft) t (interpClosure T qs' (guardWrap qs qs' xs y y0 c p)) = true := by
   rw [← hH.admitted, interpClosure_eq]

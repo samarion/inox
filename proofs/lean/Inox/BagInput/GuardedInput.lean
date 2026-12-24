@@ -85,7 +85,7 @@ theorem freshAfter_not_mem_names (avoid : List Id) (n : Nat) : freshAfter avoid 
 /-! ## Guarded interpretations -/
 
 /-- The interpretation `i`, where `guardCheck` holds of its function and it has as many parameters as the type of the
-function in the encoded input `Re`, with parameters of fresh names, its body on the parameters of `i`, and then the
+function in the encoded input `Re`, with parameters of fresh names, also apart from the free variables of its body, its body on the parameters of `i`, and then the
 refinement of the result of the type of the function in the input `R0` (`resGuard`). -/
 noncomputable def guardInterp (C : Coverage) (R0 Re : InputRead) : Interpretation → Interpretation
   | .Interpretation f tps qs pts r c =>
@@ -93,9 +93,9 @@ noncomputable def guardInterp (C : Coverage) (R0 Re : InputRead) : Interpretatio
     | some T' => match resTyOf T' with
       | .RefinementType y _ _ =>
         if tps.isEmpty && guardCheck C R0 Re f && qs.length == (refParams T').length then
-          .Interpretation f tps (freshNames (qs ++ refParams T' ++ [y]) qs.length) pts r
-            (guardWrap qs (freshNames (qs ++ refParams T' ++ [y]) qs.length) (refParams T') y
-              (freshAfter (qs ++ refParams T' ++ [y]) qs.length) c (resGuard R0 f))
+          .Interpretation f tps (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) pts r
+            (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
+              (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f))
         else .Interpretation f tps qs pts r c
       | _ => .Interpretation f tps qs pts r c
     | none => .Interpretation f tps qs pts r c
@@ -145,9 +145,9 @@ theorem guardInterp_of {C : Coverage} {R0 Re : InputRead} {f : Id} {qs : List Id
     (hr : resTyOf T' = .RefinementType y B' p') (hg : guardCheck C R0 Re f = true)
     (hl : qs.length = (refParams T').length) :
     guardInterp C R0 Re (.Interpretation f [] qs pts r c) =
-      .Interpretation f [] (freshNames (qs ++ refParams T' ++ [y]) qs.length) pts r
-        (guardWrap qs (freshNames (qs ++ refParams T' ++ [y]) qs.length) (refParams T') y
-          (freshAfter (qs ++ refParams T' ++ [y]) qs.length) c (resGuard R0 f)) := by
+      .Interpretation f [] (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) pts r
+        (guardWrap qs (freshNames (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) (refParams T') y
+          (freshAfter (qs ++ refParams T' ++ [y] ++ fvE c) qs.length) c (resGuard R0 f)) := by
   have hc : (([] : List Ty).isEmpty && guardCheck C R0 Re f && qs.length == (refParams T').length) = true := by
     simp [hg, hl]
   simp only [guardInterp, hT', hr, hc, ↓reduceIte]
@@ -172,11 +172,12 @@ theorem guardInterps_ok {C : Coverage} {R0 Re : InputRead} {is : List Interpreta
   obtain ⟨-, -, rfl, -, -, rfl⟩ := e
   have hres : resGuard { R0 with interps := guardInterps C R0 Re is } f0 = resGuard R0 f0 := rfl
   rw [hres]
-  refine ⟨qs0, freshAfter (qs0 ++ refParams T' ++ [y]) qs0.length, c0, rfl, freshNames_nodup _ _,
+  refine ⟨qs0, freshAfter (qs0 ++ refParams T' ++ [y] ++ fvE c0) qs0.length, c0, rfl, freshNames_nodup _ _,
     (freshNames_length _ _).symm, by rw [freshNames_length, hl0], fun x hx hx' => ?_, fun x hx hx' => ?_, ?_, ?_⟩
-  · exact freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_left _ hx))
-  · exact freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_right _ hx))
+  · exact freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx)))
+  · exact freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
   · exact freshAfter_not_mem_names _ _
-  · exact fun hx => freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_right _ hx))
+  · exact fun hx => freshAfter_not_mem _ _
+      (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
 
 end Inox.BagInput
