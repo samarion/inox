@@ -260,6 +260,46 @@ def anyDefs [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
     | some d => d :: anyDefs Γs Ts (R.addVars d.ws d.Ts) (L.addWits [d]) qs
     | none => anyDefs Γs Ts R L qs
 
+/-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, and that
+the script applies codes of function values to whose failures it says (`Link.nf`), at parameters that
+are function values, with the types of these: the solver names such an argument also where it neither
+compares function values there nor types it, as those of the bodies of two lambdas. -/
+def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id × Ty)) :
+    List (Id × Ty) :=
+  if L.nf.isEmpty then [] else
+  let ys := Γ.filter fun (y, _) => !(R.vars.map Prod.fst).contains y && (L.pre y).isNone &&
+    (L.sideOf y).isNone
+  if ys.isEmpty then [] else r.fresh.flatMap fun
+    | .define _ rhs =>
+      let t := __eo_to_smt rhs
+      match smtHead t with
+      | .UConst s _ => match (L.nf.find? fun p => nm p.1 == s).bind fun p => L.appTy R p.2 with
+        | some (.FunctionType Ts _) => ((smtArgs t).tail.zip Ts).filterMap fun
+          | (.UConst s' _, T) => if isFnTy (erase T) then
+              (ys.find? fun y => nm y.1 == s').map fun y => (y.1, erase T) else none
+          | _ => none
+        | _ => []
+      | _ => []
+    | _ => []
+
+/-- The definitions `anyDef` of the variables `ps`, with their types, that are steps, each in the
+input extended by those before it. -/
+def anyPass [ByResults] : InputRead → List (Id × Ty) → List DiffDef
+  | _, [] => []
+  | R, p :: ps =>
+    let d := anyDef p.1 p.2
+    if diffStepCheckP R d then d :: anyPass (R.addVars d.ws d.Ts) ps else anyPass R ps
+
+theorem anyPass_ok [ByResults] : ∀ (ps : List (Id × Ty)) (R : InputRead),
+    diffsCheckP R (anyPass R ps) = true
+  | [], _ => rfl
+  | p :: ps, R => by
+    unfold anyPass
+    dsimp only
+    split
+    · next h => simp only [diffsCheckP, h, anyPass_ok ps, Bool.and_self]
+    · exact anyPass_ok ps R
+
 /-- The type of the function value that the variable `y` of the query is: that of the expression of the
 input that is lowered to it (`Link.sideOf`), or of an argument of the definitions `ds`. -/
 def witSideTy [ByResults] (R : InputRead) (L : Link) (ds : List DiffDef) (y : Id) : Option Ty :=
@@ -297,7 +337,7 @@ def allPasses [ByResults] (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ps
 link `L`: of each witness whose function values are those of expressions of the input
 (`Link.sideOf`) or arguments of other witnesses, of a type of function values, after those of the
 values that the query only types (`anyDefs`), with those of the values that the witnesses compare them
-with (`allPasses`). -/
+with (`allPasses`), and before those of any values of the types of their parameters (`codeArgWits`). -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -309,7 +349,8 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List 
   let vs := anyDefs Γ (((Ts ++ L.tys.map (·.2.2)).map erase).foldl (init := []) fun acc T =>
     if acc.any (tyEq 100 T) then acc else acc ++ [T]) R L
     (queryOf r.tuples (appIds r) r.query)
-  allPasses R L Γ ps (2 * ps.length + 1) vs
+  let ds := allPasses R L Γ ps (2 * ps.length + 1) vs
+  ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ)
 
 theorem diffPass_ok [ByResults] (L : Link) : ∀ (ps : List (Id × Id × List Id)) (R : InputRead)
     (known : List Id), diffsCheckP R (diffPass L R known ps).1 = true
@@ -392,7 +433,8 @@ theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) 
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩
-  · next h => exact ⟨allPasses_ok _ _ _ _ _ _ (anyDefs_ok _ _ _ _ _),
+  · next h => exact ⟨diffsCheckP_append _ _ _ (allPasses_ok _ _ _ _ _ _ (anyDefs_ok _ _ _ _ _))
+        (anyPass_ok _ _),
       .inr (by simpa using h)⟩
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :

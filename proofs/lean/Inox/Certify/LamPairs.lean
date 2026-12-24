@@ -119,7 +119,8 @@ def srcOk2 (R : InputRead) (r : TermSteps) (L0 : Link) (n : LamRef) : Bool :=
     srcOkB R (L0.withRefs R r) (dataOf r) (sigsR r) Γ n
 
 /-- The names of the lambdas of the input in the query: the variables that the link matches with lambdas,
-and the calls that steps of the certificate define constants as. -/
+the calls that steps of the certificate define constants as, and the functions of no parameters that
+lift closed lambdas, which the bodies of other lambdas call. -/
 def lamNames (R : InputRead) (r : TermSteps) (L : Link) : List (LamName LamRef) :=
   let D := dataOf r
   let S := sigsR r
@@ -130,6 +131,8 @@ def lamNames (R : InputRead) (r : TermSteps) (L : Link) : List (LamName LamRef) 
   let tups := (D.filter (·.tuple)).map fun d => nm d.name
   (((L.lc ++ L.lm).map Prod.fst).eraseDups.filterMap fun c => (Γ.lookup c).map fun C =>
     ⟨.Boolean true, .UConst (nm c) (trT D C), .var c⟩) ++
+  ((S.filter fun s => s.params.isEmpty && ((L.sig R).lams s.name).isSome).map fun s =>
+    ⟨.Boolean true, .UConst (nm s.name) (s.toDef D).ty, .call s [] []⟩) ++
   ds.filterMap fun d => match smtHead d.2 with
     | .UConst f _ => (S.find? fun s => decide (nm s.name = f)).bind fun s =>
       if ((L.sig R).lams s.name).isSome then
@@ -148,9 +151,12 @@ theorem lamNames_mem {R : InputRead} {r : TermSteps} {L : Link} {n : LamName Lam
     ∃ s caps defs, n = ⟨defs.foldr (fun d g => .and (.eq d.1 d.2) g) (.Boolean true),
       spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (caps.map LiftCap.tm), .call s caps defs⟩ := by
   rcases List.mem_append.mp h with h | h
-  · obtain ⟨c, -, h⟩ := List.mem_filterMap.mp h
-    obtain ⟨C, hC, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact .inl ⟨c, C, hC, rfl⟩
+  · rcases List.mem_append.mp h with h | h
+    · obtain ⟨c, -, h⟩ := List.mem_filterMap.mp h
+      obtain ⟨C, hC, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact .inl ⟨c, C, hC, rfl⟩
+    · obtain ⟨s, -, rfl⟩ := List.mem_map.mp h
+      exact .inr ⟨s, [], [], rfl⟩
   · obtain ⟨d, -, h⟩ := List.mem_filterMap.mp h
     split at h
     swap
@@ -592,7 +598,7 @@ theorem queryLam_at {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
 /-- The value of the call that names a lambda of the body of a function is the code of its closures
 (`LamSrc.At`), where the definitions of the constants of what it captures hold. -/
 theorem liftedLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs0 =

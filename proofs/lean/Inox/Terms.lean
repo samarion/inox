@@ -1978,13 +1978,16 @@ own lambdas are calls of the functions that lift them. -/
 def liftEquations (lams : List (Sexp × List (String × Sexp))) (defs : List (Sexp × Sexp)) :
     Sexp → List Sexp
   | .expr (d :: v :: args) => Option.getD (dflt := []) do
-    let .expr (.atom g :: _) ← defs.lookup v | none
+    let g ← match defs.lookup v with
+      | some (.expr (.atom g :: _)) | some (.atom g) => some g
+      | _ => none
     let ((l, caps), _) ← lams.zipIdx.find? fun (_, i) => s!"inox.lam.{i}" == g
     let .expr [_, .expr bs, b] := l | none
     let own := bs.filterMap fun | .expr [.atom x, s] => some (x, s) | _ => none
     let (b, _) ← (liftLambdas (caps.filter (fun p => !own.any (·.1 == p.1)) ++ own) [] b).run lams
     let b := substitute (Std.HashMap.ofList ((own.map (·.1)).zip args)) [] b
-    some [.expr [.atom "=", .expr (.atom g :: caps.map (.atom ·.1)), v],
+    let lam := if caps.isEmpty then .atom g else .expr (.atom g :: caps.map (.atom ·.1))
+    some [.expr [.atom "=", lam, v],
       .expr [.atom "=", .expr (d :: v :: args), b]]
   | _ => []
 

@@ -2864,7 +2864,7 @@ of the lambdas (`TermSteps.lambdas`). That of a lambda which only the body of an
 is in no other equation of `r`. A constant of the query that defines another is no function: the
 lambda that it names may capture constants of the input, which a function takes as arguments. -/
 def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
-  r.lambdas.filterMap fun e => do
+  (r.lambdas.filterMap fun e => do
     let c ← e.args.head?
     r.fresh.findSome? fun
       | .define k rhs => if k == c then match __eo_to_smt rhs with
@@ -2872,7 +2872,11 @@ def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
             if r.query.any fun q => (consts (__eo_to_smt q)).any (·.1 == s) then none else some (s, T)
           | u => callHead u
         else none
-      | _ => none
+      | _ => none) ++
+  -- the functions of no parameters that lift closed lambdas
+  r.lifts.filterMap fun e => match __eo_to_smt e.term with
+    | .eq (.UConst s T) _ => some (s, T)
+    | _ => none
 
 /-- The arguments of the call `t`, in order. -/
 def callArgs : SmtTerm → List SmtTerm

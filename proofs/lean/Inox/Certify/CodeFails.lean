@@ -215,12 +215,13 @@ def codeCall (D : List Data) (ps : List (Sig × Sig)) (call : Id → List SmtTer
   | none => call g ts
 
 /-- The functions of the query that have a value everywhere: those of the failures of the
-applications of codes, the typing symbols, which take one argument, and the constants of the codes of
-the uninterpreted functions of the input. -/
+applications of codes, the typing symbols, which take one argument, the constants of the codes of
+the uninterpreted functions of the input, and the functions of no parameters that lift lambdas. -/
 def totalFns (S : List Sig) (L : Link) : List Id :=
   (L.nf.map Prod.fst ++ (L.tys.map (·.1)).filter fun g =>
     S.all fun s => s.name != g || s.params.length == 1) ++
-  ((L.υ.filter fun p => (L.ψ.lookup p.1).isSome).map Prod.snd).filter fun c =>
+  ((L.υ.filter fun p => (L.ψ.lookup p.1).isSome).map Prod.snd ++
+    (L.lf.map Prod.fst).filter fun c => ((L.la.lookup c).getD []).isEmpty).filter fun c =>
     S.all fun s => s.name != c || s.params.isEmpty
 
 /-- The term of whether the call of the function `g` at the terms `ts` has no value: it always has one
@@ -363,9 +364,31 @@ theorem totalCall_spec {fs : List Id} (hfs : ∀ g ∈ fs, Answers G S g)
   exact ⟨false, rfl, fun _ => ⟨1, v, by rw [Inox.Bridge.fcall_graph hgg (by decide)]; exact hv⟩,
     fun _ => rfl⟩
 
+/-- The functions of no parameters that lift lambdas have values in the graph. -/
+def LiftsAnswer (G : Graph) (L : Link) : Prop :=
+  ∀ c ∈ L.lf.map Prod.fst, (L.la.lookup c).getD [] = [] → ∃ gc v, G c = some gc ∧ gc [] = .Ok v
+
+/-- The graph of the link model gives values to the functions of no parameters that lift lambdas. -/
+theorem liftsAnswer_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {vs : List Value}
+    (hL : LamsLinked O R r L0 L G vs) : LiftsAnswer G L0 := by
+  intro c hc ha
+  obtain ⟨q, hq⟩ : ∃ q, L0.lf.lookup c = some q := by
+    obtain ⟨⟨c', q⟩, hm, rfl⟩ := List.mem_map.mp hc
+    refine Option.isSome_iff_exists.mp ?_
+    rw [List.lookup_eq_findSome?, List.findSome?_isSome_iff]
+    exact ⟨_, hm, by simp⟩
+  have hls := hL.lifts
+  obtain ⟨⟨ps, b, k⟩, hlk⟩ : ∃ q, (L.sig R).lams c = some q := by
+    obtain ⟨Bs, rfl | rfl⟩ := hL.link <;> simp only [Link.sig, Link.withInBs, Link.withRefs, hq] <;>
+      cases L0.lm.lookup c <;> cases L0.lc.lookup c <;> simp
+  obtain ⟨-, v, -, gc, hgc, hv⟩ := (hls c ps b k hlk).2 [] [] (by
+    rw [show (L.sig R).lamArgs c = [] by obtain ⟨Bs, rfl | rfl⟩ := hL.link <;> exact ha]; exact .nil)
+  exact ⟨gc, v, hgc, hv⟩
+
 /-- The functions of `totalFns` have a value everywhere in the graph of the link. -/
 theorem totalFns_answer {L : Link} (hnf : ∀ p ∈ L.nf, NoAnswer G p.1 p.2)
     (hυ : ∀ f c g, (f, c) ∈ L.υ → L.ψ.lookup f = some g → ∃ gc v, G c = some gc ∧ gc [] = .Ok v)
+    (hlf : LiftsAnswer G L)
     {Ps : Program}
     {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng} (hG : Inox.Rules.TysGraph opn G D O Ps K C L.tys) :
     ∀ g ∈ totalFns S L, Answers G S g := by
@@ -373,10 +396,14 @@ theorem totalFns_answer {L : Link} (hnf : ∀ p ∈ L.nf, NoAnswer G p.1 p.2)
   rcases List.mem_append.mp hg with hg | hg
   swap
   · obtain ⟨hg, hl⟩ := List.mem_filter.mp hg
-    obtain ⟨⟨f, c⟩, hp, rfl⟩ := List.mem_map.mp hg
-    obtain ⟨hp, hf⟩ := List.mem_filter.mp hp
-    obtain ⟨g, hf⟩ := Option.isSome_iff_exists.mp hf
-    obtain ⟨gc, v, hgc, hv⟩ := hυ f c g hp hf
+    obtain ⟨gc, v, hgc, hv⟩ : ∃ gc v, G g = some gc ∧ gc [] = .Ok v := by
+      rcases List.mem_append.mp hg with hg | hg
+      · obtain ⟨⟨f, c⟩, hp, rfl⟩ := List.mem_map.mp hg
+        obtain ⟨hp, hf⟩ := List.mem_filter.mp hp
+        obtain ⟨g, hf⟩ := Option.isSome_iff_exists.mp hf
+        exact hυ f c g hp hf
+      · obtain ⟨hc, ha⟩ := List.mem_filter.mp hg
+        exact hlf g hc (List.isEmpty_iff.mp ha)
     have h0 : s.params = [] := by
       have := List.all_eq_true.mp hl s hs
       simpa [hsg] using this
@@ -1065,7 +1092,7 @@ theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : s
     (hTW : O.TypingWF (linkProgram R r L)) {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
     (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
-    (hAns : ∀ g, L.answers g = false → G g = none) :
+    (hAns : ∀ g, L.answers g = false → G g = none) (hlf : LiftsAnswer G L) :
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L) :=
   failKWP_spec hO hty hTW hS (foData_of_source hsrc) hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
@@ -1073,7 +1100,8 @@ theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : s
         (fun f c g hf hg => by
           obtain ⟨⟨⟨f', tps, T⟩, hx⟩, h⟩ := hL.codes f c g hf hg
           obtain ⟨gc, j, hgc, hj, -⟩ := h f' tps T hx
-          exact ⟨gc, _, hgc, hj⟩) hG)
+          exact ⟨gc, _, hgc, hj⟩)
+        hlf hG)
         fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht))
     (B := failBodies r ++ freeFailBodies R r L) (fun p hp => by
       rcases List.mem_append.mp hp with hp | hp

@@ -7858,21 +7858,6 @@ def witCOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
         codeLow R r L h p.1 w.2.2.1.1 && codeLow R r L h p.2.1 w.2.2.2.1.1
   | _, _ => false
 
-/-- The check takes the witnesses of the reached calls that two function values differ, at the link
-`L` (`witFOk`, `witCOk`). -/
-def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  ((witFsC r (dataOf r) (sigsR r) Γt).all fun w => if w.2.1.app then witFOk R r L w else
-    L.nf.contains (w.1.name, w.2.1.name) && witCOk R r L w) &&
-  (witTsOf r (dataOf r) (sigsR r) Γt).all fun w => R.total &&
-    if w.2.1.app then witFOk R r L w else witCOk R r L w
-
-/-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
-the check takes each, at the link and at the link with
-the refinements of results, which `linkCheck` may hold of instead. -/
-def witFlag (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  witsAt R r { L with ur := [] } && witsAt R r (L.withRefs R r)
-
 theorem withRefs_refinements {R : InputRead} {r : TermSteps} (L : Link) :
     (L.withRefs R r).refinements R = L.refinements R := rfl
 
