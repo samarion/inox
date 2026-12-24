@@ -406,7 +406,7 @@ theorem vkF_keepsN (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h1.elim
     cases y <;> cases b <;> try exact h2.elim
-    exact map_keepsN (hR k hk.1.1) (hR w hk.2) (hl w) fx fy h1 h2
+    exact map_keepsN (hR k hk.1.1) (hR w hk.2) (hl w) fx fy h1.2 h2.2
 
 theorem vkn_keepsN (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FvCtors Q K.kinds) : ∀ (n : Nat) (k : LK), fvK Q k = true → KeepsN (VKn K C CT n k)
@@ -489,6 +489,7 @@ theorem vkF_noClo_nf (hE : NfCtors Q K.kinds) {R : LK → Value → Value → Pr
     exact any_no_closure_iff.mpr fun x hx => let ⟨_, _, r⟩ := h.2 x hx; hR _ hk r
   case mmap A B k w =>
     cases a <;> cases a' <;> try exact h.elim
+    replace h := h.2
     simp only [contains_function, Bool.or_eq_false_iff]
     refine ⟨any_no_closure_map_iff.mpr fun a b hm => ⟨?_, ?_⟩, hR _ hk.2 h.1⟩
     · obtain ⟨_, -, r, -⟩ := h.2.2.1 a (mem_entryKeys hm); exact hR _ hk.1.1 r
@@ -613,7 +614,10 @@ theorem vkF_eqC2_fv (hO : O.Sound)
     rename_i ys e _ _ ys' e'
     have fa' := noClo_map fa
     have fb' := noClo_map fb
-    refine eqC2_map hO (fun a b ha hb => ?_) (fun a b ha hb => ?_)
+    obtain ⟨t1, h1⟩ := h1
+    obtain ⟨t2, h2⟩ := h2
+    refine eqC2_map hO (CMap.keyTag_keysInf t1 hk.1.2 P) (CMap.keyTag_keysInf t2 hk.1.2 P)
+      (fun a b ha hb => ?_) (fun a b ha hb => ?_)
     · have key : ∀ {a}, (a ∈ entryKeys xs' ∨ a ∈ entryKeys ys') →
           (∃ x, R k x a) ∧ contains_function a = false := by
         rintro a (ha | ha)
@@ -621,7 +625,7 @@ theorem vkF_eqC2_fv (hO : O.Sound)
         · obtain ⟨x, -, r, -⟩ := h2.2.2.1 _ ha; exact ⟨⟨x, r⟩, noClo_keys fb a ha⟩
       obtain ⟨⟨_, r⟩, f⟩ := key ha
       obtain ⟨⟨_, r'⟩, f'⟩ := key hb
-      exact hR _ hk.1 r r' f f'
+      exact hR _ hk.1.1 r r' f f'
     · have va : (∃ x, R w x a) ∧ contains_function a = false := by
         rcases ha with rfl | ⟨k, hm⟩
         · exact ⟨⟨_, h1.1⟩, fa'.1⟩
