@@ -1989,33 +1989,41 @@ def liftEquations (lams : List (Sexp × List (String × Sexp))) (defs : List (Se
   | _ => []
 
 /-- Whether `e` is `b` with symbols in the place of its lambdas, to the depth `n`, up to the lets
-around `b` and with the names `σ` of its variables. -/
-def fitsLambdas (σ : String → Option Sexp) : Nat → Sexp → Sexp → Bool
-  | 0, _, _ => false
-  | _ + 1, .expr (.atom "lambda" :: _), .atom _ => true
-  | _ + 1, a@(.atom x), e => (σ x).getD a == e
-  | n + 1, .expr as, e =>
+around `b` and with the names `σ` of its variables. The bodies of the applications of these symbols
+that `apps` has are those of the lambdas. -/
+def fitsLambdas (apps : List (Sexp × Sexp)) : Nat → (String → Option Sexp) → Sexp → Sexp → Bool
+  | 0, _, _, _ => false
+  | n + 1, σ, .expr (.atom "lambda" :: rest), .atom v => match rest with
+    | [.expr bs, b] => apps.all fun (c, e) => match c with
+      | .expr (_ :: .atom w :: args) => w != v || (args.length == bs.length &&
+          fitsLambdas apps n (fun x => (((binderNames bs).zip args).lookup x).or (σ x)) b e)
+      | _ => true
+    | _ => true
+  | _ + 1, σ, a@(.atom x), e => (σ x).getD a == e
+  | n + 1, σ, .expr as, e =>
     (match e with
-      | .expr es => as.length == es.length && (as.zip es).all fun (a, e) => fitsLambdas σ n a e
+      | .expr es => as.length == es.length && (as.zip es).all fun (a, e) => fitsLambdas apps n σ a e
       | _ => false) ||
     match as with
-    | [.atom "let", _, a] => fitsLambdas σ n a e
+    | [.atom "let", _, a] => fitsLambdas apps n σ a e
     | _ => false
 
 /-- The lambda of a constraint whose application `call` is, with the body `e`, as the call of the
-function that lifts it, where its body has lambdas: of those of `lams`, one whose body `e` is, and
-otherwise one whose body has lambdas in the places of symbols of `e`. Only the lambdas of its body
-use this (`nestedDefs`). -/
-def queryCall (lams : List (Sexp × List (String × Sexp))) : Sexp → Sexp → Option Sexp
+function that lifts it, where its body has lambdas: of those of `lams`, one whose body `e` is, with
+the applications `apps` of the lambdas of the body if one has these, and otherwise one whose body has
+lambdas in the places of symbols of `e`. Only the lambdas of its body use this (`nestedDefs`). -/
+def queryCall (lams : List (Sexp × List (String × Sexp))) (apps : List (Sexp × Sexp)) : Sexp → Sexp
+    → Option Sexp
   | .expr (_ :: _ :: args), e =>
     let σ (bs : List Sexp) (x : String) : Option Sexp := ((binderNames bs).zip args).lookup x
     let cands := lams.zipIdx.filter fun ((l, _), _) => match l with
       | .expr [_, .expr bs, b] =>
         bs.length == args.length && !(nestedCalls lams (fun x => some ((σ bs x).getD (.atom x))) 1000 b e).isEmpty
       | _ => false
-    ((cands.find? fun ((l, _), _) => match l with
-      | .expr [_, .expr bs, b] => fitsLambdas (σ bs) 1000 b e
-      | _ => false).or cands.head?).map fun ((_, caps), i) =>
+    let fits (apps : List (Sexp × Sexp)) := cands.find? fun ((l, _), _) => match l with
+      | .expr [_, .expr bs, b] => fitsLambdas apps 1000 (σ bs) b e
+      | _ => false
+    (((fits apps).or (fits [])).or cands.head?).map fun ((_, caps), i) =>
         let f := Sexp.atom s!"inox.lam.{i}"
         if caps.isEmpty then f else .expr (f :: caps.map (.atom ·.1))
   | _, _ => none
@@ -2091,6 +2099,101 @@ def lambdasApplied (apps : List (Sexp × Sexp)) (sorts : String → Option Sexp)
   | n + 1, .expr es => .expr (es.map (lambdasApplied apps sorts n))
   | _, a => a
 
+/-- The literal, an integer or a Boolean, that `e` is where `σ` gives the values of its symbols, `n`
+deep, if it is one: that of the operations on integers and Booleans. -/
+def literalOf (σ : String → Option Sexp) : Nat → Sexp → Option Sexp
+  | 0, _ => none
+  | n + 1, e =>
+    let int (e : Sexp) : Option Int := (literalOf σ n e).bind fun
+      | .atom k => k.toInt?
+      | .expr [.atom "-", .atom k] => k.toInt?.map (- ·)
+      | _ => none
+    let bool (e : Sexp) : Option Bool := (literalOf σ n e).bind fun
+      | .atom "true" => some true
+      | .atom "false" => some false
+      | _ => none
+    let ofInt (k : Int) : Sexp := if k < 0 then .expr [.atom "-", .atom (toString (-k))] else .atom
+        (toString k)
+    let ofBool (b : Bool) : Sexp := .atom (if b then "true" else "false")
+    match e with
+    | .atom x => (σ x).or (if x == "true" || x == "false" || x.toNat?.isSome then some e else none)
+    | .expr [.atom "-", a] => (int a).map fun k => ofInt (-k)
+    | .expr [.atom "+", a, b] => do pure (ofInt ((← int a) + (← int b)))
+    | .expr [.atom "-", a, b] => do pure (ofInt ((← int a) - (← int b)))
+    | .expr [.atom "*", a, b] => do pure (ofInt ((← int a) * (← int b)))
+    | .expr [.atom "<", a, b] => do pure (ofBool ((← int a) < (← int b)))
+    | .expr [.atom "<=", a, b] => do pure (ofBool ((← int a) ≤ (← int b)))
+    | .expr [.atom ">", a, b] => do pure (ofBool ((← int a) > (← int b)))
+    | .expr [.atom ">=", a, b] => do pure (ofBool ((← int a) ≥ (← int b)))
+    | .expr [.atom "=", a, b] => do pure (ofBool ((← literalOf σ n a) == (← literalOf σ n b)))
+    | .expr [.atom "not", a] => do pure (ofBool !(← bool a))
+    | .expr [.atom "ite", c, a, b] => do if ← bool c then literalOf σ n a else literalOf σ n b
+    | _ => none
+
+/-- The integers and the Booleans that `e` mentions. -/
+def literalsIn : Sexp → List Sexp
+  | e@(.atom x) => if x == "true" || x == "false" || x.toNat?.isSome then [e] else []
+  | .expr es => es.attach.flatMap fun ⟨e, _⟩ => literalsIn e
+
+/-- The equation `(= (d v x …) e)` of the applications of a lambda whose body compares its parameters
+with lambdas of `applied`, `(= x c)`, with the comparison of the results of `x` in the place of
+that of `x`: at literals where the results of `c` are a literal, and those of the others another one.
+The solver builds such functions of function values, which no function of the input is: as they compare
+function values. `sorts` are the sorts of the symbols. There is no result where the body compares none.
+Nothing relies on this: the function that applies `v` may be any that the facts hold of. -/
+def separated (applied : List (Sexp × Sexp)) (sorts : String → Option Sexp) (c e : Sexp) : Option
+    Sexp :=
+  -- the applications of the lambda `l`, of literals
+  let body (l : Sexp) : Option (Sexp × List Sexp × Sexp) := applied.findSome? fun (c, e) => match c with
+    | .expr (d :: v :: xs) => if v == l then some (d, xs, e) else none
+    | _ => none
+  let ls := (applied.filterMap fun (c, _) => match c with
+    | .expr (_ :: v :: _) => some v
+    | _ => none).eraseDups
+  let points (xs : List Sexp) (es : List Sexp) : List (List Sexp) :=
+    xs.foldr (init := [[]]) fun x acc =>
+      let ks : List Sexp := match (match x with | .atom x => sorts x | _ => none) with
+        | some (.atom "Int") => (es.flatMap literalsIn |>.filter (fun k => !(k == .atom "true" || k
+            == .atom "false")))
+            ++ ["0", "1", "2"].map Sexp.atom
+        | some (.atom "Bool") => [.atom "true", .atom "false"]
+        | _ => []
+      (ks.eraseDups.flatMap fun k => acc.map (k :: ·)).take 1000
+  let at_ (l : Sexp) (ks : List Sexp) : Option Sexp := (body l).bind fun (_, xs, e) =>
+    let σ : List (String × Sexp) := (xs.zip ks).filterMap fun | (.atom x, k) => some (x, k) | _ => none
+    literalOf (σ.lookup ·) 1000 e
+  let differs (x l : Sexp) : Option Sexp := do
+    let (d, xs, e) ← body l
+    let others := ls.filter fun l' => !(l' == l) && (body l').any fun (d', _, e') => d' == d &&
+        !(e' == e)
+    let ks := others.filterMap fun l' => (points xs (e :: ((body l').map (·.2.2)).toList)).find?
+        fun ks =>
+      match at_ l ks, at_ l' ks with
+      | some a, some b => !(a == b)
+      | _, _ => false
+    let eqs := ks.eraseDups.filterMap fun ks => (at_ l ks).map fun a =>
+      Sexp.expr [.atom "=", .expr (d :: x :: ks), a]
+    match eqs with
+    | [] => none
+    | [q] => some q
+    | qs => some (.expr (.atom "and" :: qs))
+  match c with
+  | .expr (_ :: _ :: params) =>
+    let rec go : Nat → Sexp → Sexp
+      | 0, e => e
+      | n + 1, e =>
+        let sub := match e with
+          | .expr es => .expr (es.map (go n))
+          | a => a
+        match e with
+        | .expr [.atom "=", a, b] =>
+          if params.contains a then (differs a b).getD sub
+          else if params.contains b then (differs b a).getD sub else sub
+        | _ => sub
+    let e' := go 1000 e
+    if e' == e then none else some (.expr [.atom "=", c, e'])
+  | _ => none
+
 /-- `liftDefined` with the lambdas `qls` of the constraints, if Logos reads the equations then. -/
 def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let applied : List (Sexp × Sexp) := checked.lambdaSources.filterMap fun
@@ -2136,7 +2239,8 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
     match c with
     | .expr (_ :: v :: _) =>
-      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
+      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams applied c
+          e).map (v, ·)
     | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)
@@ -2175,6 +2279,12 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
     let e : Sexp := substitute (Std.HashMap.ofList σ) [] b
     pure (Sexp.expr [.atom "=", .expr (d :: v :: args.map (Sexp.atom ·.1)), e], args)
   let checked : Checked := { checked with lambdaSources := checked.lambdaSources ++ unapplied.map Prod.fst }
+  -- the equations of the lambdas with the lambdas of their bodies as these calls, and those whose
+  -- bodies have lambdas that are constants of the query with these constants too
+  let lifted : Sexp → Sexp := fun
+    | .expr [.atom "=", c, e] =>
+      .expr [.atom "=", c, substitute (Std.HashMap.ofList (nestedDefs lams known c e)) [] e]
+    | s => s
   some { checked with
     lambdaDecls := decls
     expressions := exprs
@@ -2184,10 +2294,12 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
     liftSources := checked.lambdaSources.flatMap fun
       | .expr [.atom "=", c, _] => liftEquations lams known' c
       | _ => []
-    lambdaSources := checked.lambdaSources.map fun
-      | .expr [.atom "=", c, e] =>
-        .expr [.atom "=", c, substitute (Std.HashMap.ofList (nestedDefs lams known c e)) [] e]
-      | s => s
+    lambdaSources := (checked.lambdaSources.filterMap fun
+      | .expr [.atom "=", c, e] => (separated applied sorts c e)
+      | _ => none) ++ checked.lambdaSources.map lifted ++ checked.lambdaSources.filter fun
+      | s@(.expr [.atom "=", c, e]) => !(lifted s == s) && (nestedDefs lams known c e).all fun (a, _) =>
+        !nested.any (·.1 == .atom a) && !calls.any (·.1 == .atom a)
+      | _ => false
     defined := match defined with
       | d :: ds => (added ++ d) :: ds
       | [] => [] }
@@ -2549,7 +2661,7 @@ def lambdaCopies (base : List Term) (lams : List Equation) : List Term :=
   let named (c : Term) : Bool := match asConst (__eo_to_smt c) with
     | some (s, _) => names.contains s
     | none => true
-  lams.filterMap fun e => match e.args with
+  (lams.filterMap fun e => match e.args with
     | c :: _ =>
       if named c then none
       else lams.findSome? fun e' => match e'.args with
@@ -2558,7 +2670,7 @@ def lambdaCopies (base : List Term) (lams : List Equation) : List Term :=
             some (.Apply (.Apply (.UOp .eq) c) l)
           else none
         | [] => none
-    | [] => none
+    | [] => none).eraseDups
 
 /-- The definitions of the variables `c` of lambdas that neither the base clauses nor the equations
 mention, and of what they capture: a fact `(=> (and b (= x y) …) (= c l))` compares `c` with the variable
@@ -2914,6 +3026,15 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           | some (n, _) => !keptNames.contains n && mentionsNone fresh w
           | none => false
       | _ => []).eraseDups
+    -- the function values that the witnesses compare, which are no lambdas: any at which the solver
+    -- compares the bodies of lambdas
+    let witArgs : List Term := (witArgs ++ witSrcs.flatMap fun e => match e with
+      | .Apply (.Apply (.UOp .eq) _) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) A) B)) =>
+        ((appArgs A).take 1 ++ (appArgs B).take 1).filter fun w => match asConst (__eo_to_smt w) with
+          | some (n, _) => !keptNames.contains n && mentionsNone fresh w &&
+            !lambdas0.any (·.args.head? == some w)
+          | none => false
+      | _ => []).eraseDups
     -- an argument that is a function value of a type that no function of the script applies, which
     -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and
     -- which the query assumes of `true` (`assumeTyping`)
@@ -3074,7 +3195,15 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           | .error _ => true) else []
     let tried :=
       let fresh' := unconstrained eqs base fresh defs facts defd given ++ fresh
-      addDefinitions eqs base fresh' (defs ++ copies ++ unreachedDefs fresh' defs unreached)
+      -- a copy of a lambda of the query is this lambda, also where an instance gives it another
+      -- definition
+      let own := defs.filter fun
+        | d@(.Apply (.Apply (.UOp .eq) c) _) => copies.contains d || !copies.any fun
+          | .Apply (.Apply (.UOp .eq) c') _ => c' == c
+          | _ => false
+        | _ => true
+      addDefinitions eqs base fresh' (own ++ copies.filter (!own.contains ·) ++
+        unreachedDefs fresh' defs unreached)
     let placed (c : Term) : Bool := defd c && tried.any fun st => match st with
       | .define c' _ => c' == c
       | .defineGuarded c' _ _ => c' == c

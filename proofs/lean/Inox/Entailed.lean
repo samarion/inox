@@ -271,14 +271,53 @@ def redDefs (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitMa
   | 0, t => t
   | n + 1, t => if noBinder t then redDefs σ m K n (redM m K (substSmt σ t)) else t
 
-/-- The values that `V` gives the nodes of `T` can't all hold: one of the atoms has the other value
-once the constants have in their place what the equalities make them, and the conditionals the branch
+/-- What `t` is after up to `n` steps in the table `R`, which gives terms others that have their
+values. -/
+def rootIn (R : @Std.HashMap SmtTerm SmtTerm smtBEq _) : Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, t => match R[t]? with
+    | some u => rootIn R n u
+    | none => t
+
+/-- Whether `t` is a literal. -/
+def isValue : SmtTerm → Bool
+  | .Numeral _ | .Boolean _ | .Rational _ | .String _ | .Binary _ _ => true
+  | _ => false
+
+/-- The equalities of `K` that are true and whose sides are of a sort that has values and is not that
+of regular languages, as a table that gives each term but one of those that they make the same another
+of them. A literal is what the others lead to, and two literals are not joined: their equality is the
+one that `chainClash` refutes. -/
+def eqRoots (K : List (SmtTerm × Bool)) : @Std.HashMap SmtTerm SmtTerm smtBEq _ :=
+  K.foldl (fun R p => match p with
+    | (.eq x y, true) =>
+      let a := rootIn R 64 x
+      let b := rootIn R 64 y
+      if smtBEq.beq a b || decide (__smtx_typeof x = .None) || decide (__smtx_typeof x = .RegLan) then R
+      else match isValue a, isValue b with
+        | true, true => R
+        | true, false => R.insert b a
+        | false, _ => R.insert a b
+    | _ => R) ∅
+
+/-- The equalities of `K` that are true make one of its equalities have the other value, by symmetry
+and transitivity. -/
+def chainClash (K : List (SmtTerm × Bool)) : Bool :=
+  let R := eqRoots K
+  !R.isEmpty && K.any fun
+    | (.eq x y, b) => decide (red [] (.eq (rootIn R 64 x) (rootIn R 64 y)) = .Boolean !b)
+    | _ => false
+
+/-- The values that `V` gives the nodes of `T` can't all hold: the equalities contradict one
+another (`chainClash`), or one of the atoms has the other value once the constants have in their
+place what the equalities make them, and the conditionals the branch
 that their conditions choose. -/
 def leafClash (T : Refute.Nodes) (V : Refute.Vals) : Bool :=
   let K := withFlips (Refute.litsFrom T #[] V)
   let σ := eqBinds K
   let m := litMap K
-  !σ.isEmpty && (Refute.atomLits T V).any fun p => decide (redDefs σ m K 4 p.1 = .Boolean !p.2)
+  chainClash K ||
+    !σ.isEmpty && (Refute.atomLits T V).any fun p => decide (redDefs σ m K 4 p.1 = .Boolean !p.2)
 
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
 defining equations `eqs`: assuming it false gives a node of the table both values, under each
@@ -496,12 +535,95 @@ theorem eval_redDefs (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
       exact (hσ e' he').2
     · rfl
 
+/-- A table that gives terms others that have their values in `M`. -/
+def RootsSound (M : SmtModel) (R : @Std.HashMap SmtTerm SmtTerm smtBEq _) : Prop :=
+  ∀ t u, R[t]? = some u → __smtx_model_eval M t = __smtx_model_eval M u
+
+theorem rootIn_eval {M : SmtModel} {R : @Std.HashMap SmtTerm SmtTerm smtBEq _}
+    (hR : RootsSound M R) : ∀ (n : Nat) (t : SmtTerm),
+      __smtx_model_eval M (rootIn R n t) = __smtx_model_eval M t
+  | 0, _ => rfl
+  | n + 1, t => by
+    unfold rootIn
+    split
+    · next u h => rw [rootIn_eval hR n u, hR t u h]
+    · rfl
+
+theorem RootsSound.insert {M : SmtModel} {R : @Std.HashMap SmtTerm SmtTerm smtBEq _}
+    (hR : RootsSound M R) {a b : SmtTerm} (h : __smtx_model_eval M a = __smtx_model_eval M b) :
+    RootsSound M (R.insert a b) := by
+  intro t u ht
+  rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _
+    (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+    (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)] at ht
+  split at ht
+  · next hc =>
+    cases ht
+    rw [← (smtBEq_iff _ _).mp hc, h]
+  · exact hR t u ht
+
+theorem eqRoots_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) : RootsSound M (eqRoots K) := by
+  suffices key : ∀ (L : List (SmtTerm × Bool)) (R : @Std.HashMap SmtTerm SmtTerm smtBEq _),
+      KSound M L → RootsSound M R → RootsSound M (L.foldl (fun R p => match p with
+        | (.eq x y, true) =>
+          let a := rootIn R 64 x
+          let b := rootIn R 64 y
+          if smtBEq.beq a b || decide (__smtx_typeof x = .None) || decide (__smtx_typeof x = .RegLan)
+          then R
+          else match isValue a, isValue b with
+            | true, true => R
+            | true, false => R.insert b a
+            | false, _ => R.insert a b
+        | _ => R) R) from
+    key K _ hK (fun t u h => by simp at h)
+  intro L
+  induction L with
+  | nil => exact fun _ _ hR => hR
+  | cons p L ih =>
+    intro R hL hR
+    rw [List.foldl_cons]
+    refine ih _ (fun q hq => hL q (List.mem_cons_of_mem _ hq)) ?_
+    have hp := hL p (List.mem_cons_self ..)
+    split
+    · next x y =>
+      dsimp only
+      split
+      · exact hR
+      · next hc =>
+        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
+        have h : __smtx_model_eval M (rootIn R 64 x) = __smtx_model_eval M (rootIn R 64 y) := by
+          rw [rootIn_eval hR, rootIn_eval hR]
+          exact eval_of_eq_true hty hwf hp hc.1.2 hc.2
+        split
+        · exact hR
+        · exact hR.insert h.symm
+        · exact hR.insert h
+    · exact hR
+
+theorem chainClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) (h : chainClash K = true) : False := by
+  simp only [chainClash, Bool.and_eq_true, List.any_eq_true] at h
+  obtain ⟨-, p, hp, he⟩ := h
+  have hR := eqRoots_sound hty hwf hK
+  split at he
+  · next x y b =>
+    have h1 := eval_red hty hwf (K := []) (fun _ h => nomatch h)
+      (.eq (rootIn (eqRoots K) 64 x) (rootIn (eqRoots K) 64 y))
+    have h2 := hK _ hp
+    rw [of_decide_eq_true he] at h1
+    simp only [__smtx_model_eval, rootIn_eval hR] at h1 h2
+    rw [h2] at h1
+    simp at h1
+  · cases he
+
 /-- No model has the values that `leafClash` accepts. -/
 theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
     {V : Refute.Vals} (hV : Refute.SoundV M T V) (h : leafClash T V = true) : False := by
-  simp only [leafClash, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
-  obtain ⟨-, p, hp, he⟩ := h
   have hK := withFlips_sound (Refute.litsFrom_sound hV #[])
+  simp only [leafClash, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+  rcases h with h | ⟨-, p, hp, he⟩
+  · exact chainClash_false hty hwf hK h
   have h1 := eval_redDefs hty hwf hK (eqBinds_sound hty hwf hK) 4 p.1
   rw [he, Refute.atomLits_sound hV p hp] at h1
   simp [__smtx_model_eval] at h1

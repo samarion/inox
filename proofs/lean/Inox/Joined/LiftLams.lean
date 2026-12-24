@@ -205,6 +205,26 @@ def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × L
         (b :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
     | none => acc
 
+/-- The lambdas `lams` that variables of the query name, followed by those of their bodies that read
+no parameter of the lambda around them, `n` deep, with the variables that name them (`named`) in the
+equations `eqs` of the applications of the lambda around them (`lamEqs`). A lambda that `lams` has
+with other names is
+kept with these too. -/
+def innerLams (eqs : List Equation) (named : Id → Bool) :
+    Nat → List (Id × List Param × Expr) → List (Id × List Param × Expr)
+  | 0, lams => lams
+  | n + 1, lams =>
+    let more := lams.foldl (init := []) fun acc (y, ps, b) =>
+      if !Inox.Lowered.hasLam 1000 b then acc else
+      eqs.foldl (init := acc) fun acc e =>
+        if !(sigOf e).params.head?.any (·.1 == y) then acc else
+        (pairs 1000 b (Inox.Bridge.bodyOf e)).lams.foldl (init := acc) fun acc (y', ps', b') =>
+          if !named y' || (param_ids ps).any (occurs_free · (.Lambda ps' b')) ||
+              (lams ++ acc).any (fun (y0, ps0, b0) => y0 == y' && Inox.Lowered.paramsEq 1000 ps0 ps' &&
+                Inox.Lowered.exprEq 1000 b0 b') then acc
+          else acc ++ [(y', ps', b')]
+    if more.isEmpty then lams else innerLams eqs named n (lams ++ more)
+
 /-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
 `n` deep: the calls of the equations of the lambdas that the certificate defines (`liftLams`), whose
 bodies are those of the input or what the steps of the simplification make of these (`simpBodies`). -/

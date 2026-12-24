@@ -4923,8 +4923,8 @@ fields hold its codes. -/
 
 /-- The graphs that apply the function values of the fields of the sorts of the input, at the type
 arguments of the instances that are matched, of types without refinements that a graph may apply
-(`Link.graphTy`), that `ψ` doesn't apply: those of `cg` and `wg` of the type of the field
-(`fnTyGraph`). -/
+(`Link.graphTy`), or whose graph no function of the query is, that `ψ` doesn't apply: those of `cg` and
+`wg` of the type of the field (`fnTyGraph`). -/
 @[irreducible] def fieldCodeGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
   (L.instIds R).foldl (fun acc i => R.ctors.foldl (fun acc c => match c with
     | .Constructor _ s fs => if s != L.srt i then acc else fs.foldl (fun ψf p => match p with
@@ -4941,9 +4941,12 @@ arguments of the instances that are matched, of types without refinements that a
           let fnRes := (B matches .FunctionType _ _) &&
             As.all (fun A => L.argC R A || fnArg L.fg A || fnArg (L.cg R) A) &&
             (fnTyGraph L.fg B).isNone && (fnTyGraph codes B).isSome
-          if !same T || !(L.graphTy R r T || fnRes) || (fnTyGraph L.fg T).isSome then ψf else
+          if !same T || (fnTyGraph L.fg T).isSome then ψf else
           match fnTyGraph codes T with
           | some g =>
+            -- no function of the query applies those of types that it has no values of, such as
+            -- function values of parameters of a datatype that it doesn't declare
+            if !(L.graphTy R r T || fnRes) && (sigsR r).any (·.name == g) then ψf else
             -- the link lowers no result of a function that the query doesn't call (`Link.na`)
             if !(L.appTy R g).any same || !fnRes &&
               !resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo B B &&
@@ -5225,12 +5228,15 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let ψr := L.ψr.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let L := { L with ψ, ψr }
+  -- the lambdas of the bodies of lambdas that the query names (`innerLams`), and
   -- the functions that the solver builds itself, which the query names as lambdas (`solverLam`)
+  let named (y : Id) : Bool := Γt.any (·.1 == y) && (L.pre y).isNone
+  let F : Names := { F with lams := innerLams (lamEqs r) named 100 F.lams }
   let made := if r.lambdas.isEmpty then [] else
     let apps := readApps certificate checked R
     Γt.filterMap fun (y, _) => if (L.pre y).isSome || F.lams.any (·.1 == y) then none else
       (solverLam R r L apps 100 y).bind fun (ps, b) => if (L.lamTy R r ps b).isSome then some (y, ps, b) else none
-  let F : Names := { F with lams := F.lams ++ made }
+  let F : Names := { F with lams := innerLams (lamEqs r) named 100 (F.lams ++ made) }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query
