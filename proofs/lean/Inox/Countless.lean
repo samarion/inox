@@ -78,7 +78,7 @@ end
 
 /-- The program counts a `countless` type of keys as infinite. -/
 theorem keysInf_countless {P : Program} {T : Ty} (h : countless T = true) : keysInf P T = true := by
-  cases P; simp [keysInf, count_upto_countless _ _ _ _ T h]
+  cases P; simp only [keysInf, bounded_count]; split <;> simp [count_upto_countless _ _ _ _ T h]
 
 mutual
 /-- `count_upto_countless` of a type that is not erased. -/
@@ -122,6 +122,6 @@ end
 /-- The program counts a type of keys as infinite where its erasure is `countless`. -/
 theorem keysInf_of_erase {P : Program} {t T : Ty} (h : erase t = T) (hc : countless T = true) :
     keysInf P t = true := by
-  cases P; simp [keysInf, h, count_upto_countless_of _ _ _ _ T hc]
+  cases P; simp only [keysInf, bounded_count, h]; split <;> simp [count_upto_countless_of _ _ _ _ T hc]
 
 end Inox.Semantics
