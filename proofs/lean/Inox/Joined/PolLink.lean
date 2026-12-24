@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.PredLink
+public import Inox.Simplified
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -195,6 +196,8 @@ def qIf : Expr → Option (Expr × Expr × Expr)
   | .PropIf c a d => some (c, a, d)
   | .PropImplies c a => some (c, a, .BooleanLiteral true)
   | .PropOr [.PropNot c, a] => some (c, a, .BooleanLiteral true)
+  | .PropOr [.Not c, a] => if Inox.Simplified.boolShaped 1000 c then some (c, a, .BooleanLiteral true)
+      else some (.Not c, .BooleanLiteral true, a)
   | .PropAnd [c, a] => some (c, a, .BooleanLiteral false)
   | .PropOr [c, a] => some (c, .BooleanLiteral true, a)
   | _ => none
@@ -210,6 +213,25 @@ theorem evAt_lit_inv {env : Env} {l b : Bool}
   rw [ftruth_lit] at this
   cases this; rfl
 
+/-- The negation of an expression of Boolean shape holds where the expression fails, and fails
+where it holds. -/
+theorem ftruth_not_of {A : Asm} {m : Int} {env : Env} {c : Expr} {t : Bool}
+    (hs : Inox.Simplified.boolShaped 1000 c = true) (h : ftruthA A G O P m env c = .Ok t) :
+    ftruthA A G O P m env (.Not c) = .Ok (!t) := by
+  have hf : Inox.FMono.propForm c = false := by
+    cases c <;> first | rfl | (exfalso; simp [Inox.Simplified.boolShaped] at hs)
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf] at h
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (e := .Not c) rfl]
+  cases hv : fevalA A G O P m env c with
+  | Ok v =>
+    obtain ⟨x, rfl⟩ := Inox.Simplified.boolShaped_bool m env 1000 c hs hv
+    rw [hv] at h
+    simp only [Inox.FMono.leafT] at h
+    cases h
+    simp [fevalA, feval_boolA, hv, Inox.FMono.leafT]
+  | Stuck => rw [hv] at h; cases h
+  | OutOfFuel => rw [hv] at h; cases h
+
 /-- A form of the query read as a conditional holds or fails as the branch that its condition
 chooses does. -/
 theorem qIf_sound {e' c' a' d' : Expr} {env : Env} (h : qIf e' = some (c', a', d')) {t b : Bool}
@@ -220,7 +242,7 @@ theorem qIf_sound {e' c' a' d' : Expr} {env : Env} (h : qIf e' = some (c', a', d
   have key : ∀ m, N ≤ m → ftruth G O P m env c' = .Ok t ∧
       ftruth G O P m env (if t then a' else d') = .Ok b := hN
   unfold qIf at h
-  split at h <;> cases h
+  split at h <;> (try split at h) <;> cases h
   · -- PropIf
     exact ⟨N, fun m hm => by
       beta_reduce; rw [ftruthA, (key m hm).1]; cases t <;> simpa using (key m hm).2⟩
@@ -241,6 +263,26 @@ theorem qIf_sound {e' c' a' d' : Expr} {env : Env} (h : qIf e' = some (c', a', d
         simp only [↓reduceIte] at h2
         simp only [Bool.not_true]
         rw [ftruth_anyA, h2, ftruth_anyA]; cases b <;> rfl⟩
+  · -- PropOr [Not c', a'], where c' is of Boolean shape
+    rename_i hs
+    exact ⟨N, fun m hm => by
+      beta_reduce; rw [ftruthA, ftruth_anyA, ftruth_not_of hs (key m hm).1]
+      cases t
+      · have := (key m hm).2; simp only [Bool.false_eq_true, ↓reduceIte, ftruth_lit] at this
+        cases this; rfl
+      · have h2 := (key m hm).2
+        simp only [↓reduceIte] at h2
+        simp only [Bool.not_true]
+        rw [ftruth_anyA, h2, ftruth_anyA]; cases b <;> rfl⟩
+  · -- PropOr [Not c', a'], otherwise
+    exact ⟨N, fun m hm => by
+      beta_reduce; rw [ftruthA, ftruth_anyA, (key m hm).1]
+      cases t
+      · have h2 := (key m hm).2
+        simp only [Bool.false_eq_true, ↓reduceIte] at h2
+        rw [ftruth_anyA, h2, ftruth_anyA]; cases b <;> rfl
+      · have := (key m hm).2; simp only [↓reduceIte, ftruth_lit] at this
+        cases this; rfl⟩
   · -- PropAnd [c', a']
     exact ⟨N, fun m hm => by
       beta_reduce; rw [ftruthA, ftruth_allA, (key m hm).1]

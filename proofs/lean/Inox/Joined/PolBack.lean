@@ -222,6 +222,24 @@ end Helpers
 section QIf
 variable {G : Graph} {O : Oracle} {P : Program}
 
+/-- The operand of a Boolean negation that holds or fails fails or holds. -/
+theorem ftruthA_boolNot_inv {A : Asm} {m : Int} {env : Env} {a : Expr} {b : Bool}
+    (h : ftruthA A G O P m env (.Not a) = .Ok b) : ftruthA A G O P m env a = .Ok (!b) := by
+  have hv := Inox.FMono.ftruth_bool h fun v hv => by
+    rw [fevalA] at hv
+    split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  rw [fevalA] at hv
+  split at hv
+  · next c hc =>
+    cases hv; rw [Bool.not_not]
+    unfold feval_boolA at hc
+    split at hc
+    · next v hv' => cases v <;> cases hc; exact Inox.FMono.ftruth_of_bool hv'
+    · cases hc
+    · cases hc
+  · cases hv
+  · cases hv
+
 /-- A form of the query read as a conditional that holds or fails, with an assignment and some
 fuel: its condition holds or fails, and the branch that it chooses holds or fails as it does. -/
 theorem qIf_inv {A : Asm} {e' c' a' d' : Expr} (h : qIf e' = some (c', a', d')) {m : Int}
@@ -229,7 +247,7 @@ theorem qIf_inv {A : Asm} {e' c' a' d' : Expr} (h : qIf e' = some (c', a', d')) 
     ∃ t, ftruthA A G O P m env c' = .Ok t ∧
       ftruthA A G O P m env (if t then a' else d') = .Ok b := by
   unfold qIf at h
-  split at h <;> cases h
+  split at h <;> (try split at h) <;> cases h
   · exact ftruthA_if_inv hq
   · obtain ⟨t, ht, hT, hF⟩ := ftruthA_implies_inv hq
     refine ⟨t, ht, ?_⟩
@@ -247,6 +265,28 @@ theorem qIf_inv {A : Asm} {e' c' a' d' : Expr} (h : qIf e' = some (c', a', d')) 
       · rw [hT' rfl]; simpa using hu
     · refine ⟨false, hc, ?_⟩
       rw [hT rfl]; exact ftruthA_lit
+  · -- PropOr [Not c', a'], where c' is of Boolean shape
+    rw [ftruthA] at hq
+    obtain ⟨s, hs, hF, hT⟩ := ftruthA_any_inv hq
+    have hc := ftruthA_boolNot_inv hs
+    cases s
+    · refine ⟨true, hc, ?_⟩
+      obtain ⟨u, hu, hF', hT'⟩ := ftruthA_any_inv (hF rfl)
+      cases u
+      · have := hF' rfl; rw [ftruth_anyA] at this; cases this; simpa using hu
+      · rw [hT' rfl]; simpa using hu
+    · refine ⟨false, hc, ?_⟩
+      rw [hT rfl]; exact ftruthA_lit
+  · -- PropOr [Not c', a'], otherwise
+    rw [ftruthA] at hq
+    obtain ⟨s, hs, hF, hT⟩ := ftruthA_any_inv hq
+    refine ⟨s, hs, ?_⟩
+    cases s
+    · obtain ⟨u, hu, hF', hT'⟩ := ftruthA_any_inv (hF rfl)
+      cases u
+      · have := hF' rfl; rw [ftruth_anyA] at this; cases this; simpa using hu
+      · rw [hT' rfl]; simpa using hu
+    · rw [hT rfl]; exact ftruthA_lit
   · rw [ftruthA] at hq
     obtain ⟨s, hs, hT, hF⟩ := ftruthA_all_inv hq
     refine ⟨s, hs, ?_⟩
