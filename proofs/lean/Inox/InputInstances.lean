@@ -76,6 +76,29 @@ def argSorts : String := "(inox-certificate 1 (input
 #guard (tableOf argSorts).unkeyed == []
 #guard (readWith argSorts "((as u!1 Int) 1)").toOption.isNone
 
+/-- The function `u!1 : A → Bool` called on arguments of the same sort, `A!2`, a variable and a
+`let` of it under an assumption: the sorts of the arguments give the same instance. -/
+def oneArgSort : String := "(inox-certificate 1 (input
+  (symbols (u!1 uninterpreted \"u!1\") (x!3 variable \"x$3\" \"A$2\" A!2) (c!4 variable \"c$4\" \"Boolean\" Bool))
+  (definitions (declare-fun (par (A!2) (u!1 (A!2) Bool))))
+  (constraint (= ((as u!1 Bool) x!3) ((as u!1 Bool) (assume c!4 (let ((y!5 x!3)) y!5)))))))"
+
+#guard sortless oneArgSort "u!1"
+#guard (tableOf oneArgSort).unkeyed == ["u!1"]
+#guard match readWith oneArgSort "((as u!1 Bool) x!3)" with
+  | .ok (.UninterpretedCall "u!1" [] [_]) => true
+  | _ => false
+
+/-- The same function called on an argument whose sort isn't known, the variable `z!6` that the
+symbols don't give: its call is refused. -/
+def unknownArgSort : String := "(inox-certificate 1 (input
+  (symbols (u!1 uninterpreted \"u!1\") (x!3 variable \"x$3\" \"A$2\" A!2))
+  (definitions (declare-fun (par (A!2) (u!1 (A!2) Bool))))
+  (constraint (= ((as u!1 Bool) x!3) ((as u!1 Bool) z!6)))))"
+
+#guard sortless unknownArgSort "u!1"
+#guard (tableOf unknownArgSort).unkeyed == []
+
 /-- The function `u!1 : () → T`, called at one instance only, `T!2`, a sort of the input that no
 `par` but that of its declaration binds: its calls read as those of the function. -/
 def oneSort : String := "(inox-certificate 1 (input
