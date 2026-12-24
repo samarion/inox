@@ -166,14 +166,72 @@ theorem predPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id 
     · exact hT
   · cases h
 
-/-- The arguments of a call lowered (`lower`), each where `lowersCheck` accepts its lowering: the
-expressions of the query and their kinds. -/
+/-- An expression lowered (`lower`), where `lowersCheck` accepts its lowering: the expression of
+the query and its kind. -/
+def lowChk (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Option (Expr × LK))
+    (e : Expr) : Option (Expr × LK) :=
+  match lower S lc 1000 Γ e with
+  | some (e', k) => if lowersCheck S 1000 Γ e e' k then some (e', k) else none
+  | none => none
+
+/-- An argument of a call lowered (`lowChk`): one under an assumption as the expression that it
+assumes the condition of, whose value it has where it has one, or else as it is. -/
+def lowArg (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Option (Expr × LK)) :
+    Expr → Option (Expr × LK)
+  | .Assume p x => (lowChk S lc Γ x).or (lowChk S lc Γ (.Assume p x))
+  | a => lowChk S lc Γ a
+
+/-- The arguments of a call lowered (`lowArg`): the expressions of the query and their kinds. -/
 def lowArgs (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Option (Expr × LK)) :
     List Expr → Option (List (Expr × LK))
   | [] => some []
-  | a :: as => match lower S lc 1000 Γ a, lowArgs S lc Γ as with
-    | some (a', k), some ls => if lowersCheck S 1000 Γ a a' k then some ((a', k) :: ls) else none
+  | a :: as => match lowArg S lc Γ a, lowArgs S lc Γ as with
+    | some p, some ls => some (p :: ls)
     | _, _ => none
+
+theorem lowChk_ok {S : LSig} {lc : List Param → Expr → Option Id} {Γ : Id → Option (Expr × LK)}
+    {e e' : Expr} {k : LK} (h : lowChk S lc Γ e = some (e', k)) :
+    lowersCheck S 1000 Γ e e' k = true := by
+  unfold lowChk at h
+  split at h
+  · split at h
+    · cases h; assumption
+    · cases h
+  · cases h
+
+/-- An assumption that has a value has that of the expression that it assumes the condition of. -/
+theorem fevalA_assume_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+    {p x : Expr} {v : Value} (h : fevalA A G O P f env (.Assume p x) = .Ok v) :
+    fevalA A G O P f env x = .Ok v := by
+  rw [fevalA] at h
+  split at h
+  · split at h
+    · exact h
+    · cases h
+  · cases h
+  · cases h
+
+/-- An argument that `lowArg` lowers has the value of an expression that `lowersCheck` lowers to
+its lowering. -/
+theorem lowArg_ok {S : LSig} {lc : List Param → Expr → Option Id} {Γ : Id → Option (Expr × LK)}
+    {a a' : Expr} {k : LK} (h : lowArg S lc Γ a = some (a', k)) :
+    ∃ e, lowersCheck S 1000 Γ e a' k = true ∧ ∀ (A : Asm) (G : Graph) (O : Oracle) (P : Program)
+      (f : Int) (env : Env) (v : Value), fevalA A G O P f env a = .Ok v →
+        fevalA A G O P f env e = .Ok v := by
+  cases a
+  case Assume p x =>
+    simp only [lowArg] at h
+    cases hx : lowChk S lc Γ x with
+    | some r =>
+      rw [hx] at h
+      change some r = some (a', k) at h
+      cases h
+      exact ⟨x, lowChk_ok hx, fun _ _ _ _ _ _ _ hv => fevalA_assume_ok hv⟩
+    | none =>
+      rw [hx] at h
+      change lowChk S lc Γ (.Assume p x) = some (a', k) at h
+      exact ⟨_, lowChk_ok h, fun _ _ _ _ _ _ _ hv => hv⟩
+  all_goals (simp only [lowArg] at h; exact ⟨_, lowChk_ok h, fun _ _ _ _ _ _ _ hv => hv⟩)
 
 /-- The calls of the functions `ufs` of the input that the query unfolds into their bodies: the
 body of the function, in the context that lowers each of its parameters as the argument of the call
@@ -312,11 +370,11 @@ theorem lowArgs_envOk
   | a :: as, ls, h, ps, vs, bs, tys, hvs, hbs => by
     simp only [lowArgs] at h
     split at h
-    · next a' k ls' ha hls =>
-      split at h
-      · next hck =>
+    · next ak ls' ha hls =>
+        obtain ⟨a', k⟩ := ak
         simp only [Option.some.injEq] at h
         subst h
+        obtain ⟨e0, hck, hev⟩ := lowArg_ok ha
         rw [feval_listA] at hvs
         split at hvs
         · next v hv =>
@@ -332,7 +390,8 @@ theorem lowArgs_envOk
               · next bs' hbs' =>
                 simp only [Result.Ok.injEq] at hbs
                 subst hbs
-                obtain ⟨hHas, v', hvk, B1, hB1⟩ := hVal E' B Γ env a a' k fuel v hE hck hv
+                obtain ⟨hHas, v', hvk, B1, hB1⟩ := hVal E' B Γ env e0 a' k fuel v hE hck
+                  (hev _ _ _ _ _ _ _ hv)
                 obtain ⟨B2, hB2⟩ := lowArgs_envOk hVal hE as ls' hls ps' vs' bs' tys hvs' hbs'
                 refine ⟨max B1 B2, fun x y k2 hx => ?_⟩
                 by_cases hxp : x = p
@@ -355,7 +414,6 @@ theorem lowArgs_envOk
           · cases hvs
         · cases hvs
         · cases hvs
-      · cases h
     · cases h
 
 /-- The calls that `unfoldQ` unfolds are of functions of the input, answered by none of the graphs,

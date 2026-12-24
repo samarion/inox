@@ -52,12 +52,10 @@ theorem lowArgs_length {S : LSig} {lc : List Param → Expr → Option Id}
   | a :: as, ls, h => by
     simp only [lowArgs] at h
     split at h
-    · next a' k ls' _ hls =>
-      split at h
-      · simp only [Option.some.injEq] at h
-        subst h
-        simp [lowArgs_length hls]
-      · cases h
+    · next a' ls' _ hls =>
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [lowArgs_length hls]
     · cases h
 
 /-- The calls that `Link.lemU` unfolds are at variables in scope, at as many arguments as the
