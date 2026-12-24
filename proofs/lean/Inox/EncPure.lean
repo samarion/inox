@@ -85,6 +85,17 @@ theorem mergeTys_decl {ctx : List Param} (hc : CtxDeclared ss ctx) {m : Expr}
       Bool.and_self]
   · simp [declared_types]
 
+include hD hKd hTy in
+/-- The encoding of the body of a lambda is pure where that of the expression is. -/
+theorem pure_encLamBody {ctx : List Param} (hc : CtxDeclared ss ctx) {b : Expr} (hb : pure_expr ss b = true)
+    (he : pure_expr ss' (enc N K P gt sub ctx b) = true) :
+    pure_expr ss' (encLamBody N K P gt sub ctx b) = true := by
+  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, ht, -, -, h⟩ <;> rw [h]
+  · exact he
+  · have := hTy _ _ _ hc hb ht
+    simp only [declared_type] at this
+    simp [pure_expr, pure_exprs, declared_types, hD _ (hKd _ this), he]
+
 set_option hygiene false in
 macro "pu_tac" : tactic => `(tactic| (
   intro h
@@ -116,9 +127,12 @@ theorem pure_enc : ∀ (e : Expr) (ctx : List Param), CtxDeclared ss ctx →
   | .Lambda ps b, ctx => by
     intro hc h
     simp only [pure_expr, Bool.and_eq_true] at h
-    simp only [enc, pure_expr, Bool.and_eq_true]
-    exact ⟨encParams_decl hD ps h.1, pure_enc b _ (ctxDeclared_append (ctxDeclared_zip (declared_erase_all ss _
-      (declared_subst_types hsub _ (declared_param_types ss h.1)))) hc) h.2⟩
+    rw [enc_lambda]
+    simp only [pure_expr, Bool.and_eq_true]
+    have hc' : CtxDeclared ss (append_params (zip_params (param_ids ps)
+        (erase_all (subst_types sub (param_types ps)))) ctx) := ctxDeclared_append (ctxDeclared_zip (declared_erase_all ss _
+      (declared_subst_types hsub _ (declared_param_types ss h.1)))) hc
+    exact ⟨encParams_decl hD ps h.1, pure_encLamBody hD hKd hTy hc' h.2 (pure_enc b _ hc' h.2)⟩
   | .FiniteBag [] base, ctx => by
     intro _ h
     simp only [pure_expr, pure_entries, Bool.true_and] at h

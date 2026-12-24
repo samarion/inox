@@ -441,7 +441,8 @@ theorem qHooksD
         hO hKv hF.declEnc hKd
         hTy
         hpts hp hps hdc hcb (fun x v t h1 h2 h3 => ?_) hcv
-        (type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)
+        (by rw [encLamBody_of_none N K _ _ _ hIF.drop]
+            exact type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)
       obtain ⟨v', hv', hcv'⟩ := hallc x (mem_ids_of_ctx_type h3) v t h1 h2 h3
       exact ⟨v', hv', value_checks_mono (instAgree_shadow hokb hokc hfob) _ _ (Nat.lt_succ_self _) _ hcv'⟩
     · exact hql ts u vars vars' hpts0 ⟨gt, hgt, is_type_inv hty⟩ hcb hdc hds hQv hd

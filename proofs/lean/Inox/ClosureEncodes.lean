@@ -85,11 +85,12 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
         Rel O P N R E T0 S (kindOf K t) v v') :
     Rel O P N R E T0 S (kindOf K T) (.ClosureV ps b (.Env tys vars))
       (.ClosureV (encParams N ps)
-        (enc N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b)
+        (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b)
         (.Env tys' vars')) := by
   have he := enc_encodes_ctx hF hT hg hbo
   have hlam : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps)
-      (enc N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b) := by simp only [enc]
+      (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b) := enc_lambda ..
+
   rw [hlam] at he
   simp only [type_of] at hT
   cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b with

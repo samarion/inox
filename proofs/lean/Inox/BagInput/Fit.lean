@@ -1832,7 +1832,10 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       closed := fun x t => fv_erase x t
       fresh := fun x e h => h ▸ freshOf_not_free e
       merge := fun f h => by simp [K_of, K0] at h
-      mergeTys := fun h => by simp [K_of, K0] at h }
+      mergeTys := fun h => by simp [K_of, K0] at h
+      drop := fun _ h => by simp [K_of, K0] at h
+      dropTys := fun _ h => by simp [K_of, K0] at h
+      dropTy := fun _ _ h => by simp [K_of, K0] at h }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs
