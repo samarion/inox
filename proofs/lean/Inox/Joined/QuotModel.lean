@@ -84,8 +84,8 @@ theorem tcv_clash {O : Oracle} {P : Program} {ts : List Ty} {u : Ty} {ps : List 
     (h : TCV O P (.FunctionType ts u) (.ClosureV ps b e)) : lamsClash ts ps = false := by
   cases h with
   | base hb => simp [baseV] at hb
-  | clo GT hGT σ Γ hb hbd hval hag hdecl =>
-    clear hb hbd hval hag hdecl hGT
+  | clo GT hGT σ Γ hb hbd hval hag =>
+    clear hb hbd hval hag hGT
     induction ps with
     | nil => rfl
     | cons p ps ih =>
@@ -98,7 +98,8 @@ functions that the link reads (`Link.ψ`), and the parameters of the lambdas tha
 clash with those of its type. Its graph then answers nothing. -/
 def Link.deadDisp (L : Link) (R : InputRead) (g : Id) : Bool :=
   L.ψ.isEmpty && match erase (L.dTy R g) with
-    | .FunctionType ts _ => R.codedLams.all fun q => lamsClash ts q.1
+    | .FunctionType ts _ => (R.codedLams.all fun q => lamsClash ts q.1) &&
+        (R.codedDivs.isEmpty || lamsClash ts [.Param "" .IntegerType])
     | _ => false
 
 /-- No function value of the input that the solver answers is of the type of a `Link.deadDisp`
@@ -120,11 +121,24 @@ theorem deadDisp_spec [ByResults] {O : Oracle} {R : InputRead} {L : Link} {F : V
   split at hd
   · next ts u he =>
     rw [he] at htcv
-    simp only [InputRead.codes, List.any_eq_true, Bool.and_eq_true] at hcd
-    obtain ⟨q, hq, hp, -⟩ := hcd
-    have := List.all_eq_true.mp hd q hq
-    rw [Inox.Lowered.paramsEq_eq hp, tcv_clash htcv] at this
-    cases this
+    obtain ⟨hd, hd'⟩ := Bool.and_eq_true_iff.mp hd
+    rcases Bool.or_eq_true_iff.mp hcd with hcd | hcd
+    · simp only [List.any_eq_true, Bool.and_eq_true] at hcd
+      obtain ⟨q, hq, hp, -⟩ := hcd
+      have := List.all_eq_true.mp hd q hq
+      rw [Inox.Lowered.paramsEq_eq hp, tcv_clash htcv] at this
+      cases this
+    · unfold InputRead.codesDiv at hcd
+      split at hcd
+      · obtain ⟨-, hcd⟩ := Bool.and_eq_true_iff.mp hcd
+        rcases Bool.or_eq_true_iff.mp hd' with h | h
+        · rw [List.isEmpty_iff.mp h] at hcd
+          cases hcd
+        · have hc := tcv_clash htcv
+          cases ts with
+          | nil => cases hc
+          | cons t ts => cases ts <;> simp_all [lamsClash]
+      · cases hcd
   · cases hd
 
 /-- A dispatcher of a variable of functions of the input, or one of a closure of a lambda that the query may
@@ -227,10 +241,10 @@ def mergesApart (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) : Bool :=
   L.mg.all fun m => mergeFree R r L Q m.h && mergeFree R r L Q m.c && !Q.ans.contains m.g
 
 /-- The graph may answer the calls of the function of the equation `e`: it is marked so, its results are
-scalars or of a kind whose equality is kept, in a type that SMT compares, and it is neither a predicate nor marked safe and checks no
-refinements of its results. -/
+scalars or of a kind whose equality is kept, in a type that SMT compares, and it is no predicate and checks no refinements of its
+results. -/
 def ansEqOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Equation) : Bool :=
-  e.answered && !(sigOf e).prop && !(sigOf e).safe && e.refs.isEmpty &&
+  e.answered && !(sigOf e).prop && e.refs.isEmpty &&
   eqTyCheck (dataOf r) (sigOf e).ret &&
   L.φ.all fun (h, g) => g != (sigOf e).name || match (L.sig R).funs (L.fn h) (L.θs.lookup h) with
     | some (_, _, k) => repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k ||
@@ -1579,12 +1593,33 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     have hl' : (L.lc.lookup c <|> L.lf.lookup c) = some (ps', b', h') := by rw [hlc0]; exact hl
     rw [hGl c ps' b' _ (lams_lc hlc hl')]
     simp
+  -- the invariants of the sorts without quotients hold of the lowerings of their values
+  have hIL : InvLowR C.rep (linkCd O R.program) O R.program (linkProgram R r L) (L.sig R).ctors (ownInvFn R r L) ∧
+      InvLow (linkCd O R.program) O R.program (linkProgram R r L) (L.sig R).ctors (ownInvFn R r L) := by
+    have h := hchk
+    simp only [firstOrderCheck, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, ⟨htyped, -⟩⟩, -⟩, -⟩ := h
+    have hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true := by
+      unfold linkCheckOn at hl
+      simp only [Bool.and_eq_true] at hl
+      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
+        -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hl
+      exact hdm
+    simp only [typedCheckW, Bool.and_eq_true] at htyped
+    have hh := hheld
+    refine ownInv_low hO hTW hsrc0 (fun s s0 tps f eq hs fuel targs tenv vs r hr => ⟨fuel, ?_⟩) hL0 hIn.src hAp
+      hnoE hdm (refCtors_of (K := (L.sig R).cmap) htyped.1.1) hflat (fun c tps vs h => ?_) hHas
+    · refine call_heldOn hh hBase.held ?_ hr
+      simp only [heldOk, Bool.and_eq_true, List.all_eq_true] at hh
+      exact hh.2 _ (List.mem_filterMap.mpr ⟨_, Inox.Simplified.lookup_sort_mem hs, rfl⟩)
+    · rw [hCrep]
+      exact chosenRep_own h tps vs
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hGlf hAp hGa hGm hGc => firstOrder_model off hful hO hTW hTQ hsrc0 hchk
     hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat (fun _ _ => trivial)
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
     hvG hL hIn hGt hGf hGlf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) hvsT hbs hHas
-    (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol (hUp hBase)
+    (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol (hUp hBase) hIL
     (fun k v w v' w' m hk => (hxq k hk).elim (hBase.hyps.quotExt hTW.toAnswered k v w v' w' m)
       (fnXq_ext (Cd := Cd) off hO hEC hTW hflat (fun _ _ h => h.1) k v w v' w' m))
   obtain ⟨-, hU0, -⟩ := model hL0 hIn hGt hGf hGlf hAp (fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp)
@@ -1631,8 +1666,9 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         refine ⟨.inr ?_, fun h => by cases h⟩
         have h0 := (hans _ h).2 e he rfl
         simp only [ansEqOk, Bool.and_eq_true, Bool.not_eq_true'] at h0
-        obtain ⟨⟨⟨⟨⟨a1, a2⟩, a3⟩, -⟩, -⟩, -⟩ := h0
-        exact ⟨a1, a2, a3, graphTy_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0
+        obtain ⟨⟨⟨⟨a1, a2⟩, -⟩, -⟩, -⟩ := h0
+        exact ⟨a1, a2, answersNS_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0
+          (List.mem_append_left _ (List.mem_map_of_mem he)) h, graphTy_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0
           (List.mem_append_left _ (List.mem_map_of_mem he)) h a2⟩
       | false =>
         have h : linkGraph E O R r L Q es F (sigOf e).name = none := (ansGraph_none h).trans (hnoE e he)

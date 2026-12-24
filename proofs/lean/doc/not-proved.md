@@ -119,6 +119,15 @@ asked is not proved.
   `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
   functions does with the keys of its arguments, nothing tells that this function has results of its
   types at all arguments.
+- **Calls of generic functions at refined types of elements, where bodies use closures.** The encoding
+  of bags may read a call of a function with type parameters at the erasures of its type arguments
+  (`Sig.erased`, the second case of `Encodes.callPoly`), where these erasures are types of elements and
+  the arguments themselves are not. This holds where the calls give equivalent values at both
+  (`Base.erasedFns`, `ErasedFn`), and their results relate alike at kinds without functions (`NoFn`,
+  `rel_ev`). The proof of the first (`erasedOf_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
+  covers only bodies, and the bodies of what they call, that neither apply nor build closures and that
+  call uninterpreted functions only without arguments (`erFree false`). Other bodies need a finer
+  relation of values, which also relates closures over equivalent captured values.
 - **Functions that take function values that needn't terminate.** Where functions are total and the classes go
   by results (`certifyTotal`), the link takes function values with refined parameters only at first-order
   parameters and results (`looseFo`). It refuses an input that also has functions that take functions of the
@@ -209,14 +218,31 @@ and the Lowered layer through `Inox/Lowered/CanonK.lean`) still compare maps by 
 entries, and refuse every map whose key type is finite (`keysInf` false), by a check of their input,
 not by an assumption.
 
-The encoding of bags compares maps over finite keys as the semantics does, and refuses none of
-them: maps whose keys and values relate compare alike in the input and in the encoded program
+The encoding of bags compares maps over finite keys as the semantics does: maps whose keys and values relate compare alike in the input and in the encoded program
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
 `Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
 every type (`CountsKept`, a field of `BaseCore` and `EqBase`): bags and the encoder's datatype of
 bags both count as infinite. The check of the programs (`programsCheck`) asks it of the sorts and
 constructors of the input and the encoded program (`countsCheckP`, `Inox/CountsEnc.lean`), which
 gives `CountsKept` (`countsCheck_keys`).
+
+The maps of a kind of the encoding compare with an equivalence (`rel_keyEq`, `Inox/ValueEq.lean`)
+where all the types of their keys at the kind count alike, and either count as infinite or have no more
+values, pairwise unequal, of the kind than the count (`KeyMaps`, `Inox/Encoded.lean`). The types of keys
+that a signature accepts at each kind (`Sig.keyTy`) are a premise of the map cases of the encodings, and
+the checks accept these (`keyTyOk`, `Inox/KeyTypes.lean`): at the kinds of integers, Booleans and primitive
+types but floating-point numbers, the type of the kind, and at the kinds of tuples, sets, maps, datatypes
+and bags, a type that every program counts as infinite: integers, reals, strings, and refinements,
+tuples, sets and maps with these. The encoding of bags thus refuses, by a check and not an assumption:
+
+- maps whose keys are floating-point numbers, also in the types without bags (`PureTy.map` asks
+  `flatKey` of the key type, `Inox/Typing.lean`), as their equality is not that of their values (NaN);
+- maps whose keys are datatypes, type parameters or elements of bags, unless the type of the keys holds
+  an integer, a real or a string in a tuple, a set or a map; a datatype of keys whose sorts are all
+  counted as infinite (lists) or finite (enumerations) could be accepted with a check of its count in
+  the program, as `countsCheckP` does for `CountsKept`.
+
+No certificate of the test suites has such keys (their maps have integer keys).
 
 The quotients compare maps as the semantics does, but only over some finite key types, see below.
 

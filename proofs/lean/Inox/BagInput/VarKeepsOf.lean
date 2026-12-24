@@ -118,7 +118,9 @@ theorem keepsAdmitted_varOracle {S : USig} (hx : exactFns C = []) (hAL : O.Admit
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne)
     (encOracle_answered hO hTA hR hne)
     (hAL.checked (varOracle_sound hO hTA hR hne).toSoundRest (lamsListed_varOracle hS hLs)
-      fun t v h => by rw [varOracle_admits hx]; exact h)
+      fun t v h => by rw [varOracle_admits hx]; exact h).joined.orOpaque
+    (hAL.checked (varOracle_sound hO hTA hR hne).toSoundRest (lamsListed_varOracle hS hLs)
+      fun t v h => by rw [varOracle_admits hx]; exact h).joined.ev
     (noOpaque_varOracle hx hOp).ev
     (lamsListed_varOracle hS hLs) hG hcl hIP
 

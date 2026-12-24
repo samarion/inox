@@ -55,12 +55,34 @@ encoder doesn't drop the keys of multiplicity 0 from the bags that functions giv
 tidy where they are the results of functions that drop these keys (`Inox.Bags.dropsAt`). -/
 def keptAt (N : Names) (S : Sig) (A : Ty) : Bool := !S.dropTys (encTy N A)
 
+/-- The values of the encoded program at the encoded type `X` whose trees, along the encoder's bags whose elements are
+the encoder's bags, give each of their keys a positive multiplicity: the keys of the trees of `walk` at the types whose
+inner keys it drops too. -/
+def WSum (N : Names) : Ty → Value → Prop
+  | .ADTType s [Y], v => s = N.wbag → ∃ tps t, v = .ADTV N.wrap tps [t] ∧ SumTree N t ∧
+      ∀ k ∈ Inox.Bags.tkeys N t, WSum N Y k
+  | .RefinementType _ X _, v => WSum N X v
+  | _, _ => True
+
+theorem wsum_erase (N : Names) : ∀ (X : Ty) (v : Value), WSum N (erase X) v ↔ WSum N X v
+  | .ADTType s [Y], v => by
+    simp only [erase, erase_all, WSum]
+    refine imp_congr_right fun _ => exists_congr fun _ => exists_congr fun _ => and_congr_right fun _ =>
+      and_congr_right fun _ => forall_congr' fun k => imp_congr_right fun _ => wsum_erase N Y k
+  | .ADTType s [], v | .ADTType s (_ :: _ :: _), v => by simp [erase, erase_all, WSum]
+  | .RefinementType x X p, v => by simp only [erase, WSum]; exact wsum_erase N X v
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .PropType, _
+  | .TupleType _, _ | .SetType _, _ | .BagType _, _ | .MapType _ _, _ | .FunctionType _ _, _
+  | .PiType _ _, _ | .SigmaType _ _, _ => by simp [erase, WSum]
+
 /-- The tidy values of the encoded program `P` at the type `T` of the input: at the positions of `T` that have
 bags of refined elements, or of elements that `ow` doesn't take, the trees give each of their keys a positive
 multiplicity, also in the results of functions. -/
 inductive Tidy (O : Oracle) (P : Program) (N : Names) (ow : Ty → Bool) : Ty → Value → Prop
   | free {T : Ty} {v : Value} (h : tidyFree ow T = true) : Tidy O P N ow T v
-  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) : Tidy O P N ow (.BagType A) (.ADTV N.wrap tps [t])
+  | bag {A : Ty} {tps : List Ty} {t : Value} (h : SumTree N t) (hk : ∀ k ∈ Inox.Bags.tkeys N t, WSum N (encTy N A) k) :
+      Tidy O P N ow (.BagType A) (.ADTV N.wrap tps [t])
   | refine {x : Id} {t : Ty} {p : Expr} {v : Value} (h : Tidy O P N ow t v) :
       Tidy O P N ow (.RefinementType x t p) v
   | fn {ts : List Ty} {u : Ty} {f : Value}
@@ -174,9 +196,10 @@ namespace Inox.Bags
 open Inox.Semantics Inox.Encoded
 
 /-- The types of functions without refinements whose encodings drop the keys of multiplicity 0 from the bags they
-give: those whose results are bags of elements at whose encoded type the signature has a function that does. -/
+give: those whose results are bags of elements at whose encoded type the signature has a function that does, where
+the type of the elements doesn't mention the datatype of the encoder. -/
 def dropsAt (N : Names) (S : Sig) : Ty → Bool
-  | .FunctionType _ (.BagType A) => S.drop.isSome && S.dropTys (encTy N A)
+  | .FunctionType _ (.BagType A) => S.drop.isSome && S.dropTys (encTy N A) && noBag N A
   | _ => false
 
 end Inox.Bags

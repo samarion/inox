@@ -242,7 +242,7 @@ theorem tcva_unrefined : ∀ {T : Ty} {v : Value}, TCVA A P T v →
   | _, _, .set (hA := _) h hok => ⟨_, rfl, .set h hok, fun _ _ _ => nofun⟩
   | _, _, .bag (hA := _) h ht => ⟨_, rfl, .bag h ht, fun _ _ _ => nofun⟩
   | _, _, .map (hA := _) h hd hok => ⟨_, rfl, .map h hd hok, fun _ _ _ => nofun⟩
-  | _, _, .clo (hA := _) GT hGT σ Γ h1 h2 h3 h4 h5 => ⟨_, rfl, .clo GT hGT σ Γ h1 h2 h3 h4 h5, fun _ _ _ => nofun⟩
+  | _, _, .clo (hA := _) GT hGT σ Γ h1 h2 h3 h4 => ⟨_, rfl, .clo GT hGT σ Γ h1 h2 h3 h4, fun _ _ _ => nofun⟩
 
 /-- The erased types of a context, as the semantics writes contexts. -/
 def eCtx (Γ : List (Id × Ty)) : List Param := Γ.map fun p => .Param p.1 (erase p.2)
@@ -429,14 +429,14 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCW O P T v �
     | map _ _ hok' => simp only [erase, ← (storedOk_iff.mp hok.1).1, ← hok.2, hk, ht,
         (storedOk_iff.mp hok'.1).1, hok'.2]
   | _, _, .refine h, _, _, hw, hev => by simp only [erase]; exact tcv_type_ev hO h hw hev
-  | _, _, .clo GT hGT σ Γ hb hbd hval hag _, T', w, hw, hev => by
+  | _, _, .clo GT hGT σ Γ hb hbd hval hag, T', w, hw, hev => by
     obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     obtain ⟨_, _, _, _, pairs, rfl, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     rw [he]
     cases hw with
     | base h' => cases T' <;> simp [baseV] at h'
     | refine => exact absurd rfl (hn _ _ _)
-    | clo GT' hGT' σ' Γ' hb' hbd' hval' hag' _ =>
+    | clo GT' hGT' σ' Γ' hb' hbd' hval' hag' =>
       have hcr := crel_of (pair_lambda hp) hc hbd hbd' fun x T a y T' b hT ha hT' hb hab => by
         have := tcv_type_ev hO (hval x T a hT ha) (hval' y T' b hT' hb) hab
         rw [erase_erase, erase_erase] at this
@@ -642,7 +642,7 @@ theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TC
     exact .map (hA := ⟨hE _ _ _ hev hadm⟩) (tcvma_ev hO hE h hv) (tcva_ev hO hE hd (eqv_symm he))
       ⟨storedOk_iff.mpr ⟨hk.symm.trans hs.1, prims_distinct_ev (map_keys_ev hv) hs.2⟩, ht.symm.trans hok.2⟩
   | _, _, .refine h, _, hev => .refine (tcva_ev hO hE h hev)
-  | _, _, .clo (hA := _) (U := U) GT hGT σ Γ hb hbd hval hag hdecl, v, hev => by
+  | _, _, .clo (hA := _) (U := U) GT hGT σ Γ hb hbd hval hag, v, hev => by
     have hadm := (‹Asked (CloAsk A _ _ _)›).out
     obtain ⟨ps, b, tys, vs, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
     obtain ⟨_, _, _, _, pairs, he, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
@@ -661,12 +661,7 @@ theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TC
       exact t1
     rw [← e1, ← e2, subst_types_map] at hadm ⊢
     refine .clo (hA := ⟨hadm.imp (hE _ _ _ hev) (hE _ _ _ hev)⟩) GT hGT (ctxL (env_subst O tys)) (ctxL (eCtx (pairCtx Γ pairs))) hb' ?_ ?_
-      (tyAgree_env_subst hO tys) (hdecl.imp_right fun hd x T hT _ => by
-        rw [eCtx_eq, ibVarTy_map_erase] at hT
-        obtain ⟨T1, hT1, rfl⟩ := Option.map_eq_some_iff.mp hT
-        obtain ⟨y, T', hm, hy, rfl⟩ := pairCtx_mem hT1
-        rw [erase_erase, erase_erase]
-        exact hd y T' hy (Inox.Equivalent.fr_expr (pair_lambda hp) hm).2)
+      (tyAgree_env_subst hO tys)
     · intro x hx
       rw [eCtx_eq, ibVarTy_map_erase, Option.isSome_map]; exact h1 x hx
     · intro x T a hT ha

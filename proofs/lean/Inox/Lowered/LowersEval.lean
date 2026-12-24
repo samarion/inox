@@ -70,7 +70,7 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
   intro d
   induction d with
   | zero =>
-    exact ⟨fun _ _ _ _ _ _ _ _ r hr => by simp [asmD] at hr,
+    exact ⟨fun _ _ _ _ _ _ _ _ _ r hr => by simp [asmD] at hr,
       fun _ _ _ _ _ _ r hr => by simp [asmD] at hr⟩
   | node g ih =>
     refine ⟨?fa, ?as⟩

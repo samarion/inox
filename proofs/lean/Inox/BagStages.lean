@@ -140,8 +140,8 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | prim c v h => exact .prim c v h
   | other a n => exact .other a n
   | app h _ htps hnb ih => exact .app h ih htps hnb
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
-    exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
+    exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt hkk
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht
   | prop p p' he hcl hT hd _ ih => exact .prop p p' he hcl hT hd ih
 
@@ -211,7 +211,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1)
     exact ⟨n, .app h h' htps hnb⟩
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hkk ihk ihw ihd =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
     obtain ⟨n, h1⟩ := exists_stage (l := xs.zip xs') (p := fun n p => match p with
@@ -227,7 +227,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     obtain ⟨m, h2⟩ := ihd hk.2
     exact ⟨max n m, .map kt kt' vt vt' xs xs' d d' hl
       (fun k w k' w' hm => up (Nat.le_max_left ..) (h1 _ hm).1)
-      (fun k w k' w' hm => up (Nat.le_max_left ..) (h1 _ hm).2) (up (Nat.le_max_right ..) h2) hkt hvt⟩
+      (fun k w k' w' hm => up (Nat.le_max_left ..) (h1 _ hm).2) (up (Nat.le_max_right ..) h2) hkt hvt hkk⟩
   | set t t' xs xs' hl _ ht ih =>
     intro hk
     simp only [foKind] at hk
@@ -315,7 +315,7 @@ theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
     simp only [contains_function]
     exact ⟨Inox.any_no_closure_iff.2 fun x hx => let ⟨y, hy⟩ := h1 x hx; (ih x y hy hk hF).1,
       Inox.any_no_closure_iff.2 fun y hy => let ⟨x, hx⟩ := h2 y hy; (ih x y hx hk hF).2⟩
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ _ ihk ihw ihd =>
     intro hk hF
     simp only [foKind, Bool.and_eq_true] at hk
     simp only [elemsFo, Bool.and_eq_true] at hF
@@ -390,6 +390,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (hq : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
+    (hKM : ∀ n, KeyMaps O Ps P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S) (hKP : KeyPure S T0)
     {A : Id → Bool} (hA : S.fo A)
     (hκ : ∀ i, S.foElem i = true → foKind A (κ i) = true ∧ elemsFo S.foElem (κ i) = true)
     (hp : ∀ i, S.foElem i = false → passedKind (κ i) = true)
@@ -401,7 +402,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
   | zero =>
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, counts := hCK
-      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, quot := hq 0
+      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, quot := hq 0, keyMaps := hKM 0, keyPure := hKP
       keyS := fun i _ => ?_, keyT := fun _ _ _ _ a _ h => absurd h (fun ⟨_, h⟩ => h)
       key := fun i _ => ⟨fun _ _ _ _ h => h.elim⟩
       flat := fun _ _ _ _ _ _ _ h => h.elim, passed := fun _ _ _ _ h => h.elim }, fun _ _ _ h => h.elim⟩
@@ -411,10 +412,10 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
   | succ n ih =>
     obtain ⟨hB, up⟩ := ih
     have keyS : ∀ i, S.foElem i = true → KeyEq O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) :=
-      fun i hi => rel_keyEq hO hB.keyS (hq n) cS pS hA (hκ i hi).1 (hκ i hi).2
+      fun i hi => rel_keyEq hO hB.keyS (hq n) (hKM n) cS pS hA (hκ i hi).1 (hκ i hi).2
     have keyT : (∀ s, S.eqs s = none) → ∀ i, S.foElem i = true →
         KeyAll O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) :=
-      fun h0 i hi => rel_keyAll hO hB.keyS (hB.keyT h0) h0 (fun c s fs h => (cS c s fs h).noEq (h0 s))
+      fun h0 i hi => rel_keyAll hO hB.keyS (hB.keyT h0) h0 (hKM n) (fun c s fs h => (cS c s fs h).noEq (h0 s))
         pS hA (hκ i hi).1 (hκ i hi).2
     have at0 : ∀ (fuel : Int) i, S.foElem i = true → ∀ a a' b b' r,
         stage O Ps P N T0 S κ (n + 1) i a a' → stage O Ps P N T0 S κ (n + 1) i b b' →
@@ -428,6 +429,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, counts := hCK
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, quot := hq (n + 1)
+      keyMaps := hKM (n + 1), keyPure := hKP
       keyS := keyS, keyT := keyT, key := key
       flat := fun i hfo hi a a' b b' ha hb fuel r he => by
         obtain ⟨m, h1, h⟩ := at0 fuel i hfo a a' b b' r ha hb he

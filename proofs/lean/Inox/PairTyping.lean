@@ -195,7 +195,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
             ih fs _ (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw]))
               hps.2 _ h2⟩
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
-  | @map kt0 t hk0 hkf ht hf ihk ih =>
+  | @map kt0 t hk0 hkf ht hf _ ihk ih =>
     intro hC hty
     cases v
     case MapV kt vt xs d =>
@@ -420,12 +420,43 @@ theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.so
     (hr : Rel O P N R E T0 S (pureKind S.paramKind T) v v') : equiv_value v' v = true :=
   pureRel_eq hO hSo rel_pureRel (fun h hC => encTy_resolve_pure hO N h hC) hQ hR sz v hs n vars hT hC hv v' hr
 
-/-- Values of types of `InstKind` relate only to themselves. -/
-theorem rel_inst_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {Q : Program}
+/-- The relations `V` that relate values of sorts at kinds `.app` as `Rel` does: by the fields of the
+constructors of `S.pctors`, at the same type arguments where these are of `A`. -/
+def AppRel (S : Sig) (A : Ty → Prop) (V : Kind → Value → Value → Prop) : Prop :=
+  ∀ {s : Id} {ks : List Kind} {c : Id} {tps : List Ty} {vs : List Value} {w : Value},
+    V (.app s ks) (.ADTV c tps vs) w → A (.TupleType tps) →
+      ∃ fs ws, S.pctors c = some (s, fs) ∧ w = .ADTV c tps ws ∧
+        V (.tuple ((substFields ks fs).map Prod.snd)) (.TupleV vs) (.TupleV ws)
+
+theorem rel_appRel : AppRel S (fun t => encTy N t = t) (fun k v w => Rel O P N R E T0 S k v w) := by
+  intro s ks c tps vs w h ht
+  simp only [encTy, Ty.TupleType.injEq] at ht
+  cases h with
+  | app h hr htps _ => exact ⟨_, _, h, by rw [htps, ht], hr⟩
+
+theorem relBack_appRel : AppRel S (fun t => encTy N t = t ∧ noBag N t = true)
+    (fun k v w => Rel O P N R E T0 S k w v) := by
+  intro s ks c tps vs w h ht
+  simp only [encTy, Ty.TupleType.injEq, noBag] at ht
+  cases h with
+  | app h hr htps hnb =>
+    obtain rfl := encTys_inj hnb ht.2 (htps.symm.trans ht.1.symm)
+    exact ⟨_, _, h, rfl, hr⟩
+
+open Inox.Equivalent in
+/-- Values of types of `InstKind` relate only to themselves, up to refinements in the types of sets
+and maps, by the relations of `PureRel` and `AppRel`. -/
+theorem instRel_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {A : Ty → Prop}
+    {V : Kind → Value → Value → Prop} (hV : PureRel S A V) (hV' : AppRel S A V)
+    (hA : ∀ {n B T tenv}, PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B T →
+      Cond S.sorts S.ok (Inox.CallPred.Pred S.calls) n B tenv tenv → A (erase (O.resolve tenv T)))
+    (hA' : ∀ {n B T tenv}, PureTy S.sorts (fun _ => True) (Inox.CallPred.Pred S.calls) B T →
+      Cond S.sorts (fun _ => True) (Inox.CallPred.Pred S.calls) n B tenv tenv → A (erase (O.resolve tenv T)))
+    {Q : Program}
     (hQ : SortsIn S.sorts S.invs Q) (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {G : List (Id × Kind)} {T : Ty} {k : Kind}
       {tenv : List TypeBinding} (vars : List Binding), S.inst G T k → CondI S n G tenv →
-        O.has_type Q (.Env tenv vars) v T = true → ∀ v', Rel O P N R E T0 S k v v' → v' = v := by
+        O.has_type Q (.Env tenv vars) v T = true → ∀ v', V k v v' → equiv_value v' v = true := by
   have hW := sortsWF_true hSo.1
   intro sz
   induction sz using Nat.strongRecOn with
@@ -438,7 +469,7 @@ theorem rel_inst_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {Q : Program}
       O.WF (.has_type Q (.Env tenv vars) v T) :=
     fun vars v h => pure_wf hO hQ hW hR vars (inst_pure h) (hC.cond n) v
   cases hT with
-  | pure h => exact rel_pure_eq hO hSo hQ hR (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hty v' hr
+  | pure h => exact pureRel_eq hO hSo hV hA hQ hR (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hty v' hr
   | tparam h =>
     rw [hO.has_type _ _ _ _ (wf vars v (.tparam h))] at hty
     cases n with
@@ -448,34 +479,62 @@ theorem rel_inst_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {Q : Program}
       simp only [env_types] at hty
       rw [h1] at hty
       exact ihn m (Nat.lt_succ_self m) [] h2 hC' hty v' hr
-  | tupleNil => cases hr; rfl
-  | tupleCons h hr' =>
-    cases hr with
-    | @tupleCons _ _ w w' ws ws' h1 h2 =>
-      rw [(tuple_typed hO (wf vars w h) (wf vars _ hr')).2] at hty
-      simp only [Bool.and_eq_true] at hty
-      have s1 : sizeOf w < sz := by simp at hv; omega
-      have s2 : sizeOf (Value.TupleV ws) < sz := by simp at hv ⊢; omega
-      rw [ihs _ s1 w (Nat.le_refl _) n vars h hC hty.1 w' h1]
-      have := ihs _ s2 _ (Nat.le_refl _) n vars hr' hC hty.2 _ h2
-      simp only [Value.TupleV.injEq] at this
-      rw [this]
+  | tupleNil =>
+    rw [hO.has_type _ _ _ _ (wf vars v .tupleNil)] at hty
+    cases v
+    case TupleV vs =>
+      cases vs with
+      | nil =>
+        obtain ⟨ws, rfl⟩ := hV.tuple hr
+        rw [hV.nil hr]; exact eqv_refl _
+      | cons _ _ =>
+        simp at hty
+        (rw [hO.have_types] at hty <;> try (first | ewf)); simp at hty
+    all_goals simp at hty
+  | @tupleCons t ts k ks h hr' =>
+    cases v
+    case TupleV vs =>
+      cases vs with
+      | nil =>
+        rw [hO.has_type _ _ _ _ (wf vars _ (.tupleCons h hr'))] at hty
+        simp at hty
+        (rw [hO.have_types] at hty <;> try (first | ewf)); simp at hty
+      | cons w ws =>
+        obtain ⟨ws0, rfl⟩ := hV.tuple hr
+        obtain ⟨w', ws', rfl, h1, h2⟩ := hV.cons hr
+        rw [(tuple_typed hO (wf vars w h) (wf vars _ hr')).2] at hty
+        simp only [Bool.and_eq_true] at hty
+        have s1 : sizeOf w < sz := by simp at hv; omega
+        have s2 : sizeOf (Value.TupleV ws) < sz := by simp at hv ⊢; omega
+        have e1 := ihs _ s1 w (Nat.le_refl _) n vars h hC hty.1 w' h1
+        have e2 := ihs _ s2 _ (Nat.le_refl _) n vars hr' hC hty.2 _ h2
+        exact ev_tuple (by
+          rw [EVs, values_cons, Bool.and_eq_true]
+          refine ⟨e1, ?_⟩
+          rw [Inox.Equivalent.eqv_iff] at e2
+          obtain ⟨_, he, e2⟩ := e2
+          cases he
+          exact e2)
+    all_goals (rw [hO.has_type _ _ _ _ (wf vars _ (.tupleCons h hr'))] at hty; simp at hty)
   | @app s args ks tps ctors hs hl ha hp =>
-    cases hr with
-    | @app c _ fs' _ vtps _ vs vs' hc' hr' htps hnb =>
+    cases v
+    case ADTV c vtps vs =>
       obtain ⟨fs, hlc, hvt, hps, -⟩ :=
         (has_type_adt hO hQ hs tenv vars c vtps vs args (wf vars _ (.app hs hl ha hp))).1 hty
       have hCc := hC.cond n
       have hpa := (inst_pure ha).tuple_inv
-      have hvt' : encTys N vtps = vtps := by rw [hvt]; exact encTys_resolve_pure hO N hCc hpa
+      have hvA : A (.TupleType vtps) := by
+        have := hA' (.tuple hpa) hCc
+        rw [hO.resolve] at this
+        simpa only [erase, hvt] using this
+      obtain ⟨fs', vs', hc', rfl, hr'⟩ := hV' hr hvA
       obtain ⟨pfs, hpc, hpf⟩ := hPc s tps ctors hs hp c fs (mem_of_lookup' hlc)
       have e : fs' = pfs := by
         rw [hpc] at hc'
         simp only [Option.some.injEq, Prod.mk.injEq] at hc'
         exact hc'.2.symm
       subst e
-      rw [htps, hvt']
-      congr 1
+      refine ev_adt ?_
       rw [substFields_snd] at hr'
       have hC2 : CondI S (n + 1) ((paramKindsAt 0 tps).map fun p => (p.1, substKind ks p.2))
           (bind_types tps args tenv) := fun a k hk => by
@@ -490,15 +549,19 @@ theorem rel_inst_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {Q : Program}
         have := List.sizeOf_lt_of_mem hw
         simp only [Value.ADTV.sizeOf_spec] at hv
         omega
-      clear hlc hv ihn hty hpc hp
+      clear hlc hv ihn hty hpc hp hr hvA
       generalize ([] : List Binding) = vars0 at hps
       generalize fs'.map Prod.snd = fks at hpf hr'
       revert hsz hpf hps hfs hr'
       induction vs generalizing fs fks vars0 vs' with
       | nil =>
-        intro _ _ _ _ hr'
-        cases fks <;> simp only [substKinds] at hr' <;> cases hr'
-        rfl
+        intro _ _ hps hpf hr'
+        cases fs with
+        | nil =>
+          cases fks with
+          | nil => rw [hV.nil hr']; exact values_refl' _
+          | cons _ _ => simp [PFields] at hpf
+        | cons _ _ => (rw [hO.params_have_types] at hps <;> try wf_leaf); simp at hps
       | cons w rest ih =>
         intro hfs hsz hps hpf hr'
         cases fs with
@@ -513,11 +576,22 @@ theorem rel_inst_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {Q : Program}
           rw [hO.params_have_types _ _ _ _ (params_pure_wf hO hQ hW hR hCb _ _ _ hfs)] at hps
           simp only [Bool.and_eq_true, env_bind] at hps
           simp only [substKinds] at hr'
-          cases hr' with
-          | @tupleCons _ _ _ w' _ ws' h1 h2 =>
-          rw [ihs _ (hsz w (by simp)) w (Nat.le_refl _) (n + 1) vars0 (hpf.1.subst ks) hC2 hps.1 w' h1,
-            ih fs _ fks (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw])) hps.2
-              hpf.2 h2]
+          obtain ⟨w', ws', rfl, h1, h2⟩ := hV.cons hr'
+          rw [EVs, values_cons, Bool.and_eq_true]
+          exact ⟨ihs _ (hsz w (by simp)) w (Nat.le_refl _) (n + 1) vars0 (hpf.1.subst ks) hC2 hps.1 w' h1,
+            ih fs _ _ fks (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw])) hps.2
+              hpf.2 h2⟩
+    all_goals (rw [hO.has_type _ _ _ _ (wf vars _ (.app hs hl ha hp))] at hty; simp at hty)
+
+/-- Values of types of `InstKind` relate only to themselves, up to refinements in the types of sets
+and maps. -/
+theorem rel_inst_eq (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) {Q : Program}
+    (hQ : SortsIn S.sorts S.invs Q) (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q) :
+    ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {G : List (Id × Kind)} {T : Ty} {k : Kind}
+      {tenv : List TypeBinding} (vars : List Binding), S.inst G T k → CondI S n G tenv →
+        O.has_type Q (.Env tenv vars) v T = true → ∀ v', Rel O P N R E T0 S k v v' → equiv_value v' v = true :=
+  instRel_eq hO hSo hPc rel_pureRel rel_appRel (fun h hC => encTy_resolve_pure hO N h hC)
+    (fun h hC => encTy_resolve_pure hO N h hC) hQ hR
 
 /-- The values of `P` that relate to a value of the type `t` of `Ps`, at the kind `k`, are of the
 type `t'` of `P`. -/
@@ -566,7 +640,7 @@ theorem inst_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hP
   have hO := hB.sound
   intro vars vars' v v' hr hv
   have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
-  rw [rel_inst_eq hO hSo hPc hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h rfl hv v' hr]
+  rw [has_type_ev hB.typing (rel_inst_eq hO hSo hPc hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h rfl hv v' hr)]
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
   rw [← has_type_same hO hB.sortsS hB.sortsP (sortsWF_true hSo.1) pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
@@ -774,7 +848,7 @@ theorem paramKind_plain {Te : Nat → Ty → Prop} {t t' : Ty} {k : Kind}
     intro e
     simp only [erase, Ty.SetType.injEq] at e
     simp only [encTy, ih e]
-  | map _ _ _ _ _ _ _ _ _ ih ih' =>
+  | map _ _ _ _ _ _ _ _ _ _ ih ih' =>
     intro e
     simp only [erase, Ty.MapType.injEq] at e
     simp only [encTy, ih e.1, ih' e.2]
@@ -801,7 +875,7 @@ theorem paramKind_erase (hO : O.Sound) {Te : Nat → Ty → Prop} (tys : List Ty
   | set _ _ _ _ _ ih =>
     rw [encTy, hO.resolve, hO.resolve tys (.SetType (encTy N _))]
     simp only [erase, ih]
-  | map _ _ _ _ _ _ _ _ _ ih ih' =>
+  | map _ _ _ _ _ _ _ _ _ _ ih ih' =>
     rw [encTy, hO.resolve, hO.resolve tys (.MapType (encTy N _) (encTy N _))]
     simp only [erase, ih, ih']
   | tupleNil => rw [encTy, encTys]
@@ -843,7 +917,7 @@ theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [BagsOf] at ho
     exact set_pair hB.toBaseCore (param_alike hB hSo hC hT h) (ih hp ho) hk
       (refines_enc hO hT.2.2.1 hA hA' hn).1
-  | map h h' hf hA hA' hn hV hV' hm ihk ihv =>
+  | map h h' hf hA hA' hn hV hV' hm _ ihk ihv =>
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
     exact map_pair hB.toBaseCore (param_alike hB hSo hC hT h) (param_alike hB hSo hC hT h')
@@ -893,6 +967,9 @@ theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | pure h hc he =>
     rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
     exact pure_pair hB hSo hC h
+  | inst h hc he hPc _ =>
+    rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
+    exact inst_pair hB hSo hPc hC h
   | @bag i t k _ hk hi ih =>
     have e := hB.erased i
     rw [hO.resolve, encTy, hO.resolve tys']
@@ -905,7 +982,7 @@ theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [BagsOf] at ho
     simp only [erase]
     exact set_pair hB.toBaseCore hA (ih ho) hk (enc hn)
-  | map h h' hk hn hm ihk ihv =>
+  | map h h' hk hn hm _ ihk ihv =>
     have hA := arg_alike hB hSo hC hT h
     have hV := arg_alike hB hSo hC hT h'
     rw [hO.resolve, encTy, hO.resolve tys']
@@ -1228,6 +1305,9 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | pure h hc he =>
     rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
     exact (pure_pair hB hSo hC h).checked
+  | inst h hc he hPc _ =>
+    rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
+    exact (inst_pair hB hSo hPc hC h).checked
   | @bag i t k _ hk hi ih =>
     have e := hB.erased i
     rw [hO.resolve, encTy, hO.resolve tys']
@@ -1240,7 +1320,7 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [PartsOf] at ho
     simp only [erase]
     exact set_pairC hB.toBaseCore hA (ih ho.2) hk (enc hn)
-  | map h h' hk hn hm ihk ihv =>
+  | map h h' hk hn hm _ ihk ihv =>
     have hA := arg_alike hB hSo hC hT h
     have hV := arg_alike hB hSo hC hT h'
     rw [hO.resolve, encTy, hO.resolve tys']

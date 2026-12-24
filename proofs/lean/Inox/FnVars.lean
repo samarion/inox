@@ -360,14 +360,15 @@ theorem set_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {plain : T
 theorem map_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {plain : Ty → Prop}
     (hK : Keeps O P plain) {t u : Ty} {kk kv : Kind} (he : erase t = t) (he' : erase u = u)
     (hn : noBag N t = true) (hn' : noBag N u = true) (htf : tidyFree (keptAt N S) t = true)
-    (htf' : tidyFree (keptAt N S) u = true) (hp : plain (encTy N (.MapType t u)))
+    (htf' : tidyFree (keptAt N S) u = true) (hkk : S.keyTy (fun i T => T = T0 i) kk t)
+    (hp : plain (encTy N (.MapType t u)))
     (h : EncPos O Ps P N R E T0 S t kk) (h' : EncPos O Ps P N R E T0 S u kv) :
     EncPos O Ps P N R E T0 S (.MapType t u) (.map kk kv) := by
   have hO := hB.sound
   have hT := hB.typing
   refine .of_below hO hT hK (by simp only [erase, he, he']) hp (by simp only [tidyFree, htf, htf', Bool.and_self])
     (fun v v' hr hv => ?_) fun n v hs hv =>
-    map_fwdBelow hB he he' hn hn' (h.below hT n) (h'.below hT n) v (Nat.lt_succ_of_lt hs) hv
+    map_fwdBelow hB he he' hn hn' hkk (h.below hT n) (h'.below hT n) v (Nat.lt_succ_of_lt hs) hv
   obtain ⟨⟨w, r, hE⟩, c⟩ := hr
   rw [← Inox.QEquiv.admissible_ev P _ _ hE, encTy] at c
   rw [← has_type_ev hT hE]
@@ -389,12 +390,12 @@ theorem set_sameTy (hO : O.Sound) (hT : O.Answered) {t : Ty} {k : Kind} (h : Sam
       rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
 
 /-- Maps are the same where their keys and values are. -/
-theorem map_sameTy (hO : O.Sound) (hT : O.Answered) {t u : Ty} {kk kv : Kind}
+theorem map_sameTy (hB : EqBase O Ps P N R E T0 S eq b1 b2) (hT : O.Answered) {t u : Ty} {kk kv : Kind}
     (h : SameTy O Ps P N R E T0 S t kk) (h' : SameTy O Ps P N R E T0 S u kv) :
     SameTy O Ps P N R E T0 S (.MapType t u) (.map kk kv) :=
   .of_at fun d => by
     by_cases hd : 0 < d
-    · exact SameBelow.all fun n a a' b b' hs hs' => map_sameBelow hO hT hd ((h.at d).below n) ((h'.at d).below n)
+    · exact SameBelow.all fun n a a' b b' hs hs' => map_sameBelow hB hT hd ((h.at d).below n) ((h'.at d).below n)
         a a' b b' (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
     · intro a a' b b' _ _ _ _ qa _
       rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
@@ -434,7 +435,7 @@ inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Pr
       (ht : tidyFree (keptAt N S) t = true) : PosTy S N Te ok F X Y G D (.SetType t) (.set k)
   | map {t u : Ty} {kk kv : Kind} (hk : PosTy S N Te ok F X Y G D t kk) (hv : PosTy S N Te ok F X Y G D u kv)
       (hn : noBag N t = true) (hn' : noBag N u = true) (ht : tidyFree (keptAt N S) t = true)
-      (ht' : tidyFree (keptAt N S) u = true) :
+      (ht' : tidyFree (keptAt N S) u = true) (hkk : S.keyTy Te kk t) :
       PosTy S N Te ok F X Y G D (.MapType t u) (.map kk kv)
 
 theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind → Prop} {X G G' : Ty → Kind → Prop}
@@ -449,7 +450,7 @@ theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind �
   | drop hg hts hk hu hku hi ha hb hd => exact .drop (hG hg) hts (hF hk) hu (hF hku) hi ha hb hd
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | set _ hn ht ih => exact .set ih hn ht
-  | map _ _ hn hn' ht ht' ih ihv => exact .map ih ihv hn hn' ht ht'
+  | map _ _ hn hn' ht ht' hkk ih ihv => exact .map ih ihv hn hn' ht ht' hkk
 
 mutual
 /-- Whether no function in the type `t`, but in sorts and in the parameters of functions, drops the keys of
@@ -584,7 +585,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     have ht1 := base hts (by simp only [erase, ht.1]) hkf
     have hu1 := base hu (by simpa only [erase] using ht.2) hku
     simp only [Inox.Bags.dropsAt, Bool.and_eq_true] at hd
-    have hdr := hdrop A i hi hd.1 hd.2 k' hae hbk (by simpa only [erase, Ty.BagType.injEq] using ht.2)
+    have hdr := hdrop A i hi hd.1.1 hd.1.2 k' hae hbk (by simpa only [erase, Ty.BagType.injEq] using ht.2)
     have er : O.resolve tys (.BagType A) = .BagType (O.resolve tys A) := by rw [hO.resolve]
     have ef : O.resolve tys (.FunctionType ts (.BagType A)) =
         .FunctionType (O.resolve_all tys ts) (.BagType (O.resolve tys A)) := by
@@ -623,15 +624,16 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     rw [hO.resolve] at pl ⊢
     have nb := noBag_resolve hO N tys _ (hT.2.2.1.2 _ hO) hn
     exact ⟨by simp only [erase, h1], set_enc_pos hB.toBaseCore hK h1 nb (hkt _ htf) pl h2, set_sameTy hO hTP h3⟩
-  | map hk hv hn hn' htf htf' ih ihv =>
-    have pl := hp _ _ ((PosTy.map hk hv hn hn' htf htf').mono (fun _ => trivial) id id) ht
+  | map hk hv hn hn' htf htf' hkk ih ihv =>
+    have pl := hp _ _ ((PosTy.map hk hv hn hn' htf htf' hkk).mono (fun _ => trivial) id id) ht
     simp only [erase, Ty.MapType.injEq] at ht
     obtain ⟨h1, h2, h3⟩ := ih ht.1
     obtain ⟨g1, g2, g3⟩ := ihv ht.2
     rw [hO.resolve] at pl ⊢
     have nb := fun {t} => noBag_resolve hO N tys t (hT.2.2.1.2 _ hO)
     exact ⟨by simp only [erase, h1, g1],
-      map_enc_pos hB.toBaseCore hK h1 g1 (nb hn) (nb hn') (hkt _ htf) (hkt _ htf') pl h2 g2, map_sameTy hO hTP h3 g3⟩
+      map_enc_pos hB.toBaseCore hK h1 g1 (nb hn) (nb hn') (hkt _ htf) (hkt _ htf')
+        (by have := hB.keyAt _ _ _ _ hkk _ _ hT; rwa [h1] at this) pl h2 g2, map_sameTy hB.toBaseCore.eqs hTP h3 g3⟩
 
 /-- The values of a type whose values have encodings below each size have encodings of the encoded type,
 in any environments with the type bindings of `TysAt`, as `TypedFwd` asks of the values of variables. -/

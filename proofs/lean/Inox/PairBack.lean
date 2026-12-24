@@ -471,6 +471,24 @@ theorem pure_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (Nat.le_refl _) 0 vars vars' h (by simp [Cond])]
   exact hv
 
+/-- A value of the input that relates to a typed value of a type of `InstKind` is that value. -/
+theorem inst_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hW : ∀ d, S.sorts N.wbag ≠ some d) (hPc : S.PCtorsOk)
+    {t : Ty} {k : Kind} (h : S.inst [] t k) (vars vars' : List Binding) {v v' : Value}
+    (hr : Rel O P N R E T0 S k v v') (hv : O.has_type P (.Env [] vars') v' t = true) :
+    O.has_type Ps (.Env [] vars) v t = true := by
+  have hO := hB.sound
+  have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  rw [has_type_ev hB.typing (instRel_eq hO hSo hPc relBack_pureRel relBack_appRel
+    (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩)
+    (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩) hB.sortsP pP
+    (sizeOf v') v' (Nat.le_refl _) 0 vars' h rfl hv v hr)]
+  rw [has_type_same hO hB.sortsS hB.sortsP (sortsWF_true hSo.1) pS pP
+    (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v') v'
+    (Nat.le_refl _) 0 vars vars' (inst_pure h) (by simp [Cond])]
+  exact hv
+
 /-! ## Types with bags -/
 
 variable {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}

@@ -124,7 +124,7 @@ theorem fnFit_poly {g : Id}
         have hE : erase_all tps = erase_all itps := hkey.symm
         have hl' : (erase_all tps).length = tparams.length := by rw [hE, length_erase_all]; exact hlen
         have hpa : polyAt C g tps = some (ks.map (instSub C tparams itps).kind, (instSub C tparams itps).kind k) := by
-          simp only [polyAt, hpo, hpl, Bool.true_or, Bool.and_self, ↓reduceIte, hE,
+          simp only [polyAt, argTysAt, hpo, hpl, Bool.true_or, Bool.or_true, Bool.and_self, ↓reduceIte, hE,
             polyEntry_eq hP hpf, length_erase_all, hlen, instSub_erase]
         have h0 : C.sig.sig.funs g [] = none := by
           cases h0 : C.sig.sig.funs g [] with

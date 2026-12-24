@@ -71,21 +71,45 @@ def CoverIT.clausesB (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
                 (Coverage.splitFact c.chains.get (__eo_to_smt t) ||
                   Coverage.reachedSubst r.fresh (fun φ => c.clauses.get.entailedBy φ) 8 t)))))))
 
+/-- What `CoverIT.clausesB` accepts without congruence (`EntailCache.quick`), but for the parts of
+negated disjunctions (`Coverage.reachedSubst`). -/
+def CoverIT.clausesQ (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+  let e := c.clauses.get.quick
+  e.entailedBy (__eo_to_smt t) || guardedSubstC r.fresh e t ||
+    typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh e) t || plainSubstC r.fresh e t ||
+    Coverage.hornFact c.chains.get (__eo_to_smt t) || Coverage.hornSubst r.fresh c.chains.get t ||
+    Coverage.unitFact c.chains.get (__eo_to_smt t) || Coverage.splitFact c.chains.get (__eo_to_smt t)
+
+theorem CoverIT.clausesB_of_quick {c : CoverIT} {r : TermSteps} {t : Term}
+    (h : c.clausesQ r t = true) : c.clausesB r t = true := by
+  simp only [clausesQ, clausesB, Bool.or_eq_true] at h ⊢
+  rcases h with ((((((h | h) | h) | h) | h) | h) | h) | h
+  · exact .inl (EntailCache.of_quick h)
+  · exact .inr (.inl (guardedSubstC_quick h))
+  · exact .inr (.inr (.inl (typedFn_mono (fun _ => guardedSubstC_quick) h)))
+  · exact .inr (.inr (.inr (.inl (plainSubstC_quick h))))
+  · exact .inr (.inr (.inr (.inr (.inl h))))
+  · exact .inr (.inr (.inr (.inr (.inr (.inl h)))))
+  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))
+  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))
+
 /-- `coveredITX`, given what it reads from the certificate. -/
 def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
     (c.reached t ||
       (c.enables t || (c.query t || Coverage.splitB (c.clausesB r) 2 t)))
 
-/-- What `CoverIT.covers` asks first: all but the chains of clauses and the unit propagation. -/
+/-- What `CoverIT.covers` asks first: all but the chains of clauses and the unit propagation, without
+congruence. -/
 def CoverIT.coversFirst (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
     (c.reached t ||
       (c.enables t || (c.query t ||
-        (c.clauses.get.entailedBy (__eo_to_smt t) ||
-          (guardedSubstC r.fresh c.clauses.get t ||
-            (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh c.clauses.get) t ||
-              plainSubstC r.fresh c.clauses.get t))))))
+        let e := c.clauses.get.quick
+        (e.entailedBy (__eo_to_smt t) ||
+          (guardedSubstC r.fresh e t ||
+            (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh e) t ||
+              plainSubstC r.fresh e t))))))
 
 /-- Whether `φ` follows from the clauses and the literals of the cache `c` (`Refute.RCache.entails`)
 without the splits on the conditions of conditionals and on the atoms nearest to `φ`, of which each reads the
@@ -141,10 +165,20 @@ theorem CoverIT.coversQuick_or (c : CoverIT) (r : TermSteps) (t : Term) :
   · rfl
   · rw [key h]; rfl
 
-/-- What `CoverIT.covers` asks last: the chains of clauses and the unit propagation, which read all
+/-- What `CoverIT.covers` asks next: the chains of clauses and the unit propagation, which read all
 the clauses again for each fact, also of the parts of a fact (`Coverage.splitB`). -/
+def CoverIT.coversChainQ (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+  Coverage.splitB (c.clausesQ r) 2 t
+
+/-- What `CoverIT.covers` asks last: what it asks before, with congruence. -/
 def CoverIT.coversChain (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   Coverage.splitB (c.clausesB r) 2 t
+
+theorem CoverIT.coversChainQ_or (c : CoverIT) (r : TermSteps) (t : Term) :
+    (c.coversChainQ r t || c.coversChain r t) = c.coversChain r t := by
+  cases h : c.coversChainQ r t with
+  | false => rfl
+  | true => exact (Coverage.splitB_mono (fun _ => clausesB_of_quick) _ _ h).symm
 
 theorem CoverIT.covers_eq (c : CoverIT) (r : TermSteps) (t : Term) :
     c.covers r t = (c.coversFirst r t || c.coversChain r t) := by
@@ -152,7 +186,9 @@ theorem CoverIT.covers_eq (c : CoverIT) (r : TermSteps) (t : Term) :
   simp only [covers, coversFirst, coversChain, Bool.or_eq_true]
   have h (hb : c.clausesB r t = true) : Coverage.splitB (c.clausesB r) 2 t = true := by
     simp [Coverage.splitB, hb]
-  simp only [clausesB, Bool.or_eq_true] at h
+  have hq : ∀ (h : c.clausesQ r t = true), Coverage.splitB (c.clausesB r) 2 t = true :=
+    fun hb => h (clausesB_of_quick hb)
+  simp only [clausesQ, Bool.or_eq_true] at hq
   grind
 
 /-- What `coveredITX r Rf typed X` reads from the certificate. -/

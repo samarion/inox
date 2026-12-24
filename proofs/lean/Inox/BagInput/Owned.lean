@@ -241,7 +241,7 @@ theorem sortsChecked_of (hbl : belowCheck C = true) (hfx : ElemsFixed O C Re) (n
     exact ⟨checked_move (S := C.sig.noPreds.sig) (S' := sigOf C) rfl (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
         (fun _ _ hd => hd) h2 hk,
       hfx T k (elemOf_move (S := C.sig.noPreds.sig) (fun i => elemsAt_lt) (fun i => κOf_lt) hbe
-        (fun _ h => foElem_sigOf (C := C) h) h1 hk) h3 h4⟩
+        (fun _ h => foElem_sigOf (C := C) h) (fun _ _ h => h) h1 hk) h3 h4⟩
   · rcases hck with ⟨_, rfl, fs, hfs, rfl⟩ | ⟨fs, κs, rfl, hfs, rfl⟩
     · exact hbc _ (lookup_mem hfs)
     · have hk := (hbr _ (checkedSorts_sub _ hG)).1
@@ -320,7 +320,7 @@ theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCh
       · rw [h]; exact hbe i hlt
   have hfe : ∀ i, i < top C → (sigOf C).foElem i = C.sig.noPreds.sig.foElem i := fun i h => sigOf_foElem_lt h
   have hB := BaseCore.restrictBelow (S := C.sig.noPreds.sig) (fe := (sigOf C).foElem) (un := (sigOf C).unint) (lt := (sigOf C).lamTys) (et := (sigOf C).elemTys) (rf := (sigOf C).refine) hA
-    (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (fun _ h => absurd rfl h) trivial hB
+    (fun i h => foElem_lt (C := C) h) hfe hc0 hpc0 hEk hE (quant_fo_plain hel) (foElemsOk_sound (foElemsOk_of hel)).2.2 (quotFo_of (S := C.sig.noPreds) hsig.1.1.1.1.1.1.2) trivial hB
   refine ⟨fun s args k hr => invAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (hbr _ hr).2 (hbr _ hr).1 hfe hc0 hpc0 ?_,
     fun s args tps hl => predsAlike_below (S := C.sig.noPreds.sig) (sigOf_fo hA) (fun k x p p' h => ?_) hfe hc0 hpc0 ?_⟩
   · exact C.invs hok hB hFs hTe hr

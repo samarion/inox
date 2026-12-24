@@ -318,7 +318,7 @@ theorem cmpOkE_pureTy {C : Coverage} {P : Program}
     exact har
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | sigma => exact absurd he (erase_ne_sigmaT _ _ _)
-  | map _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     simp only [cmpS, Bool.and_eq_true]; exact ⟨ih1 he.1, ih2 he.2⟩
 
@@ -367,6 +367,11 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
     rw [resolve_closed hO tys _ hc, he, hen]
     rw [he] at hp
     exact cmpOkE_pureTy (fun e hm => by simp only [Bool.and_eq_true]; exact hsorts e hm) hp he
+  | inst hp hc hen =>
+    rw [resolve_closed hO tys _ hc, he, hen]
+    have hp' := inst_pure hp
+    rw [he, List.map_nil] at hp'
+    exact cmpOkE_pureTy (fun e hm => by simp only [Bool.and_eq_true]; exact hsorts e hm) hp' he
   | bag _ _ _ ih =>
     simp only [erase, Ty.BagType.injEq] at he
     rw [resolve_bagT hO]
@@ -376,7 +381,7 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
     simp only [erase, Ty.SetType.injEq] at he
     rw [resolve_setT hO]
     simp only [erase, encTy, cmpOkE, cmpS] at ih ⊢; exact ih he
-  | map _ _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     rw [resolve_mapT hO]
     simp only [erase, encTy, cmpOkE, cmpS, Bool.and_eq_true] at ih1 ih2 ⊢; exact ⟨ih1 he.1, ih2 he.2⟩
@@ -443,6 +448,15 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
     simp only [Bool.not_eq_true'] at this
     exact ⟨List.contains_iff_mem.2 (List.mem_append_left _ (List.mem_map.2 ⟨_, hm, rfl⟩)),
       this.1, this.2, rfl⟩
+  | inst hp hc hen =>
+    rw [resolve_closed hO tys _ hc, hen]
+    have hp' := inst_pure hp
+    rw [he, List.map_nil] at hp'
+    refine tyOkS_pureTy hprim (fun e hm => ?_) hp' he
+    have := hsorts e hm
+    simp only [Bool.not_eq_true'] at this
+    exact ⟨List.contains_iff_mem.2 (List.mem_append_left _ (List.mem_map.2 ⟨_, hm, rfl⟩)),
+      this.1, this.2, rfl⟩
   | bag ha hk hTe ih =>
     simp only [erase, Ty.BagType.injEq] at he
     rw [resolve_bagT hO]
@@ -458,7 +472,7 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
     simp only [erase, Ty.SetType.injEq] at he
     rw [resolve_setT hO]
     simp only [encTy, encOk, tyOkS] at ih ⊢; exact ih he
-  | map _ _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     rw [resolve_mapT hO]
     simp only [encTy, encOk, tyOkS, Bool.and_eq_true] at ih1 ih2 ⊢; exact ⟨ih1 he.1, ih2 he.2⟩
@@ -526,7 +540,7 @@ theorem encOk_posTy {ok : Ty → Prop} {F : Kind → Prop} {X Gf : Ty → Kind �
     simp only [erase, Ty.SetType.injEq] at he
     rw [resolve_setT hO]
     simp only [encTy, encOk, tyOkS] at ih ⊢; exact ih he
-  | map _ _ _ _ _ _ ih1 ih2 =>
+  | map _ _ _ _ _ _ _ ih1 ih2 =>
     simp only [erase, Ty.MapType.injEq] at he
     rw [resolve_mapT hO]
     simp only [encTy, encOk, tyOkS, Bool.and_eq_true] at ih1 ih2 ⊢; exact ⟨ih1 he.1, ih2 he.2⟩

@@ -407,14 +407,24 @@ theorem erase_substParams_zip (xs : List Id) (us : List Ty) : ∀ ps : List Para
     simp only [Inox.Simplified.substParams, subst_params, erase_params, erase_all, erase_substTy_zip xs us T,
       erase_substParams_zip xs us ps]
 
+theorem erase_paramTys_psubst' (σ : List (Id × Ty)) : ∀ ps : List Param,
+    erase_all (param_types (Inox.TypeSubst.psubst (fun a => σ.lookup a) ps)) =
+      erase_all (param_types (Simplified.substParams σ ps))
+  | [] => rfl
+  | .Param _ t :: ps => by
+    simp only [Inox.TypeSubst.psubst, Simplified.substParams, param_types, erase_all, erase_dsubst σ t,
+      erase_paramTys_psubst' σ ps]
+
 /-- The types of the parameters of a type of functions at erased type arguments, erased, are those that
 `subst_types` gives. -/
 theorem paramTysOf_tyAt {T : Ty} (hT : isArrow T = true) (xs : List Id) (us : List Ty) :
     erase_all (paramTysOf (tyAt (xs.zip (erase_all us)) T)) =
       erase_all (subst_types (zip_params xs us) (erase_all (paramTysOf T))) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT
-  · simp only [tyAt, paramTysOf, Inox.QEquiv.subst_erase_all, erase_substTys_zip]
-  · simp only [tyAt, paramTysOf, ← Inox.Encoded.erase_params_types, erase_substParams_zip]
+  · simp only [tyAt, Inox.TypeSubst.dsubst, paramTysOf, erase_all_dsubsts, Inox.QEquiv.subst_erase_all,
+      erase_substTys_zip]
+  · simp only [tyAt, Inox.TypeSubst.dsubst, paramTysOf, erase_paramTys_psubst']
+    simp only [← Inox.Encoded.erase_params_types, erase_substParams_zip]
     rw [Inox.Encoded.erase_params_types, Inox.QEquiv.subst_erase_all, Inox.Encoded.subst_params_types]
 
 /-- The type of the result of a type of functions at erased type arguments, erased, is the one that
@@ -422,7 +432,7 @@ theorem paramTysOf_tyAt {T : Ty} (hT : isArrow T = true) (xs : List Id) (us : Li
 theorem resTyOf_tyAt {T : Ty} (hT : isArrow T = true) (xs : List Id) (us : List Ty) :
     erase (resTyOf (tyAt (xs.zip (erase_all us)) T)) = erase (subst_type (zip_params xs us) (erase (resTyOf T))) := by
   cases T <;> simp only [isArrow, Bool.false_eq_true] at hT <;>
-    simp only [tyAt, resTyOf, Inox.QEquiv.subst_erase, erase_substTy_zip]
+    simp only [tyAt, Inox.TypeSubst.dsubst, resTyOf, erase_dsubst, Inox.QEquiv.subst_erase, erase_substTy_zip]
 
 /-- **The interpretations of the input are of the types of the coverage**, for uninterpreted functions
 with type parameters too. -/

@@ -116,6 +116,31 @@ theorem admHooksD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCh
     (declCheck_ctors hdc)
     (instances_declared hUD (declCheck_funs hdc) hgt)
 
+/-- `coverCheck` checks `dropKeysCheck`. -/
+theorem dropKeysCheck_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :
+    dropKeysCheck C.plain (elemTy C.elems) Re = true := by
+  have h1 : programsCheck C.plain (elemTy C.elems) R0 Re = true := by
+    simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
+  simp only [programsCheck, Bool.and_eq_true] at h1
+  exact h1.2.2
+
+/-- Where the coverage is checked, the types at which keys are dropped are closed and erased. -/
+theorem dropRes_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) :
+    ∀ d, (sigOf C).drop = some d → ∀ T, (sigOf C).dropTys T = true → closedTy T = true ∧ erase T = T := by
+  have h1 : programsCheck C.plain (elemTy C.elems) R0 Re = true := by
+    simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
+  simp only [programsCheck, Bool.and_eq_true] at h1
+  intro d hd T hT
+  obtain ⟨w, hw⟩ := drop_of_added (N := C.names) (S := C.plain.sig) h1.1.1.1.1.1.1.1 hi d hd
+  exact (hw T hT).2
+
+/-- Where the coverage is checked, the types at which keys are dropped are closed under the elements of bags. -/
+theorem dropCl_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :
+    ∀ d, (sigOf C).drop = some d → ∀ Y, (sigOf C).dropTys (.ADTType C.names.wbag [Y]) = true →
+      (sigOf C).dropTys Y = true := fun d hd _ hY =>
+  dropTys_inner (C := C.plain) (dropKeysCheck_of_cover h) (by rw [show C.plain.sig.sig.drop = some d from hd]; rfl) hY
+
 /-- The hooks of `value_rel` for `EncChk`: those of `admHooksD_of` and `qHooksS`, where the encoded
 program interprets the function that drops keys as `DropOnly` asks and the encoder calls it where the
 signature drops keys. -/
@@ -126,14 +151,14 @@ theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
-    (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d Re.program)
+    (hD : ∀ d, (sigOf C).drop = some d → ∃ w, DropOnly C.names w d (sigOf C).dropTys Re.program)
     (hKd : (K_of C).drop = (sigOf C).drop)
     (hKt : ∀ d, (sigOf C).drop = some d → ∀ T, (K_of C).dropTys T = (sigOf C).dropTys T)
     {Ls : List LambdaEntry} :
     ∀ gt, instances_ok R0.program gt gt = true →
       AdmHooks O C R0 Re Ls (QLDS O R0.program Re.program Ls R0.sorts C.names (sigOf C)) gt := fun gt hgt =>
   QHooks.and ((admHooksD_of hO hTW hok h hi hc hb hpf hef hdc hUD hIF gt hgt).ofQL fun _ _ _ _ _ _ _ h => h.1)
-    ((qHooksS (bagsCheck_sound hb).1 hD hKd hKt (fun _ => rfl) hgt).ofQL fun _ _ _ _ _ _ _ h => h.2)
+    ((qHooksS (bagsCheck_sound hb).1 hD (dropRes_of_cover h hi) (dropCl_of_cover h) hKd hKt (fun _ => rfl) hgt).ofQL fun _ _ _ _ _ _ _ h => h.2)
 
 end
 

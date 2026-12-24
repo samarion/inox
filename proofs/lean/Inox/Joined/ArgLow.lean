@@ -999,7 +999,7 @@ theorem hasColls_of_tcv {O : Oracle} {P : Program} : ∀ {T : Ty} {v : Value},
   | _, _, .map (hA := hA) h hd _ => .map hA.out (fun a b hm => (hasColls_of_tcvm h a b hm).1)
       (fun a b hm => (hasColls_of_tcvm h a b hm).2) (hasColls_of_tcv hd)
   | _, _, .refine h => hasColls_of_tcv h
-  | _, _, .clo (hA := _) _ _ _ _ _ _ _ _ _ => .other (by simp) (by simp) (by simp) (by simp)
+  | _, _, .clo (hA := _) _ _ _ _ _ _ _ _ => .other (by simp) (by simp) (by simp) (by simp)
 /-- `hasColls_of_tcv` position by position. -/
 theorem hasColls_of_tcvl {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
     TCVLA (.admitted O P) P Ts xs → ∀ x ∈ xs, HasColls (Dist O P) x

@@ -431,8 +431,8 @@ theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P)
   have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT)
     (fun _ _ h => by simp [ibVarTy] at h) hm hpb hΓ
   obtain ⟨hpc, hpd⟩ := pure_lamIn hm hpb
-  exact ⟨.inr hDF, .inl (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
-    (reads_declared_of_declared hpd) hbd hDF hval)⟩
+  exact .inl (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
+    (reads_declared_of_declared hpd) hbd hDF hval)
 
 end Pure
 

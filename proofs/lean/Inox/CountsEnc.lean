@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.CountStable
+public import Inox.CountSorts
 public import Inox.EncTypes
 public import Inox.ExprEq
 import all Inox.Semantics
@@ -87,35 +87,6 @@ theorem fields_enc (N : Names) (σ : List Param) (pts : List Ty) :
 
 /-! ## The check on the sorts of the two programs -/
 
-/-- The sort of a constructor. -/
-def ctorSort : Constructor → Id
-  | .Constructor _ s _ => s
-
-/-- The types of the fields of a constructor. -/
-def ctorTypes : Constructor → List Ty
-  | .Constructor _ _ fs => param_types fs
-
-/-- The constructors of `cs` of the sort `s`. -/
-def ctorsOf (cs : List Constructor) (s : Id) : List Constructor :=
-  cs.filter fun x => decide (ctorSort x = s)
-
-/-- The type parameters of the sort `s` of `ss`, where `count_upto` unfolds it: it has no
-equality. -/
-def countView (ss : List ADTSort) (s : Id) : Option (List Id) :=
-  match lookup_sort ss s with
-  | .Ok (.Sort _ tps _ none) => some tps
-  | _ => none
-
-/-- A type of fields that has no count, whatever the type arguments. -/
-def countlessField : Ty → Bool
-  | .IntegerType | .RealType | .StringType | .FunctionType _ _ => true
-  | _ => false
-
-/-- `count_upto` counts no value of the sort `s`: it doesn't unfold it, or one of its
-constructors has a field without a count. -/
-def noCount (ss : List ADTSort) (cs : List Constructor) (s : Id) : Bool :=
-  (countView ss s).isNone || (ctorsOf cs s).any fun x => (ctorTypes x).any countlessField
-
 /-- The types of the lists of lists of types are equal. -/
 def tyssBeq : List (List Ty) → List (List Ty) → Bool
   | [], [] => true
@@ -149,7 +120,7 @@ def sortOk (N : Names) (ss : List ADTSort) (cs : List Constructor) (ss' : List A
     (cs' : List Constructor) (s : Id) : Bool :=
   (noCount ss cs s && noCount ss' cs' s) ||
     (decide (countView ss' s = countView ss s) &&
-      tyssBeq ((ctorsOf cs' s).map ctorTypes) ((ctorsOf cs s).map fun x => encTys N (ctorTypes x)))
+      tyssBeq ((sortCtors cs' s).map ctorTypes) ((sortCtors cs s).map fun x => encTys N (ctorTypes x)))
 
 /-- The input of sorts `ss` and constructors `cs` and the encoded program of sorts `ss'` and
 constructors `cs'` count the values of each type and of its encoding alike: they unfold their
@@ -161,18 +132,6 @@ def countsCheck (N : Names) (ss : List ADTSort) (cs : List Constructor) (ss' : L
     (sort_ids ss ++ sort_ids ss').all (sortOk N ss cs ss' cs')
 
 /-! ## Counts of sorts -/
-
-theorem lookup_sort_stuck {s : Id} : ∀ {ss : List ADTSort}, s ∉ sort_ids ss →
-    lookup_sort ss s = .Stuck
-  | [], _ => by simp [lookup_sort]
-  | .Sort t tps inv eq :: ss, h => by
-    simp only [sort_ids, List.mem_cons, not_or] at h
-    rw [lookup_sort]
-    simp only [h.1, ↓reduceDIte]
-    exact lookup_sort_stuck h.2
-
-theorem countView_none {ss : List ADTSort} {s : Id} (h : s ∉ sort_ids ss) : countView ss s = none := by
-  simp [countView, lookup_sort_stuck h]
 
 /-- A sort that neither program unfolds is of `sortOk`. -/
 theorem sortOk_of_not_mem {N : Names} {ss : List ADTSort} {cs : List Constructor}
@@ -190,94 +149,6 @@ theorem countsCheck_sortOk {N : Names} {ss : List ADTSort} {cs : List Constructo
   by_cases hs' : s ∈ sort_ids ss'
   · exact h.2 s (List.mem_append_right _ hs')
   exact sortOk_of_not_mem hs hs'
-
-/-- `count_ctors` only counts the constructors of the sort. -/
-theorem count_ctors_filter {ss : List ADTSort} {cs : List Constructor} {k c : Int} {s : Id}
-    {targs : List Param} : ∀ xs : List Constructor,
-    count_ctors ss cs k c s targs xs = count_ctors ss cs k c s targs (ctorsOf xs s)
-  | [] => rfl
-  | .Constructor i s2 fs :: xs => by
-    have ih := count_ctors_filter (ss := ss) (cs := cs) (k := k) (c := c) (s := s) (targs := targs) xs
-    by_cases hs : s2 = s
-    · have hf : ctorsOf (.Constructor i s2 fs :: xs) s = .Constructor i s2 fs :: ctorsOf xs s := by
-        simp [ctorsOf, ctorSort, hs]
-      rw [hf, count_ctors.eq_def, count_ctors.eq_def (xs := .Constructor i s2 fs :: ctorsOf xs s)]
-      simp only [ih]
-    · have hf : ctorsOf (.Constructor i s2 fs :: xs) s = ctorsOf xs s := by
-        simp [ctorsOf, ctorSort, hs]
-      rw [hf, count_ctors.eq_def]
-      by_cases hk : k ≤ 0
-      · simp only [hk, ↓reduceDIte]
-        rw [count_ctors.eq_def]; simp [hk]
-      · simp only [hk, ↓reduceDIte, hs]
-        rw [ih]
-        cases count_ctors ss cs k c s targs (ctorsOf xs s) <;> rfl
-
-theorem countless_none {ss : List ADTSort} {cs : List Constructor} {k c : Int} {σ : List Param} :
-    ∀ {t : Ty}, countlessField t = true → count_upto ss cs k c (erase (subst_type σ t)) = none
-  | .IntegerType, _ | .RealType, _ | .StringType, _ | .FunctionType _ _, _ => by
-    simp [subst_type, erase, count_upto]
-
-theorem count_product_none' {ss : List ADTSort} {cs : List Constructor} {k c : Int} :
-    ∀ {ts : List Ty}, (∃ t ∈ ts, count_upto ss cs k c t = none) →
-    count_product ss cs k c ts = none
-  | [], ⟨_, h, _⟩ => by cases h
-  | t :: ts, ⟨u, hu, h⟩ => by
-    rw [count_product]
-    rcases List.mem_cons.mp hu with rfl | hu
-    · rw [h]
-    · cases count_upto ss cs k c t with
-      | none => rfl
-      | some _ => simp only [count_product_none' ⟨u, hu, h⟩]
-
-theorem mem_erase_subst {σ : List Param} {t : Ty} : ∀ {ts : List Ty}, t ∈ ts →
-    erase (subst_type σ t) ∈ erase_all (subst_types σ ts)
-  | [], h => by cases h
-  | u :: us, h => by
-    simp only [subst_types, erase_all, List.mem_cons]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact .inl rfl
-    · exact .inr (mem_erase_subst h)
-
-/-- `count_ctors` counts no value where one of the constructors of the sort has a field without a
-count. -/
-theorem count_ctors_countless {ss : List ADTSort} {cs : List Constructor} {k c : Int} {s : Id}
-    {targs : List Param} : ∀ {xs : List Constructor},
-    (∃ x ∈ xs, ctorSort x = s ∧ (ctorTypes x).any countlessField = true) →
-    count_ctors ss cs k c s targs xs = none
-  | [], ⟨_, h, _⟩ => by cases h
-  | .Constructor i s2 fs :: xs, ⟨x, hx, hs, hf⟩ => by
-    rw [count_ctors.eq_def]
-    by_cases hk : k ≤ 0
-    · simp [hk]
-    simp only [hk, ↓reduceDIte]
-    rcases List.mem_cons.mp hx with rfl | hx
-    · simp only [ctorSort] at hs
-      cases count_ctors ss cs k c s targs xs with
-      | none => rfl
-      | some m =>
-        simp only [hs, ↓reduceDIte]
-        simp only [ctorTypes, List.any_eq_true] at hf
-        obtain ⟨t, ht, htc⟩ := hf
-        rw [count_product_none' ⟨_, mem_erase_subst ht, countless_none htc⟩]
-    · rw [count_ctors_countless ⟨x, hx, hs, hf⟩]
-
-/-- A sort of `noCount` has no count. -/
-theorem count_noCount {ss : List ADTSort} {cs : List Constructor} {k c : Int} {s : Id}
-    {tps : List Ty} (h : noCount ss cs s = true) : count_upto ss cs k c (.ADTType s tps) = none := by
-  simp only [noCount, Bool.or_eq_true, Option.isNone_iff_eq_none] at h
-  rw [count_upto]
-  split
-  · next tparams inv hl =>
-    rcases h with h | h
-    · simp [countView, hl] at h
-    · rw [count_ctors_filter]
-      apply count_ctors_countless
-      simp only [List.any_eq_true] at h
-      obtain ⟨x, hx, hf⟩ := h
-      exact ⟨x, hx, by simp only [ctorsOf, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2,
-        List.any_eq_true.2 hf⟩
-  · rfl
 
 /-! ## The simulation -/
 
@@ -323,8 +194,8 @@ theorem count_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true) (hw : noCount ss'
             simp only
             rw [count_ctors_filter, count_ctors_filter (ss := ss), zip_params_enc]
             refine count_ctors_enc H hw k c s _ _ _ (tyssBeq_eq hc) ?_ ?_
-            · intro x hx; simp only [ctorsOf, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
-            · intro x hx; simp only [ctorsOf, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
+            · intro x hx; simp only [sortCtors, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
+            · intro x hx; simp only [sortCtors, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
           · cases hv'
       | Stuck =>
         have hv' : countView ss' s = none := by rw [hv]; simp [countView, hl]
@@ -355,7 +226,7 @@ termination_by ts => (k.toNat, 2, sizeOf ts)
 theorem count_ctors_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
     (hw : noCount ss' cs' N.wbag = true) (k c : Int) (s : Id) (σ : List Param) :
     ∀ (xs' xs : List Constructor), xs'.map ctorTypes = xs.map (fun x => encTys N (ctorTypes x)) →
-      (∀ x ∈ xs', ctorSort x = s) → (∀ x ∈ xs, ctorSort x = s) →
+      (∀ x ∈ xs', ctorSortId x = s) → (∀ x ∈ xs, ctorSortId x = s) →
       count_ctors ss' cs' k c s (encParams N σ) xs' = count_ctors ss cs k c s σ xs
   | [], [], _, _, _ => by
     rw [count_ctors.eq_def, count_ctors.eq_def]
