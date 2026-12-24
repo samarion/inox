@@ -955,18 +955,31 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
         .expr [.atom f, .expr params, ret]]] =>
       read (tps.filterMap fun | .atom a => some a | _ => none) f params ret
     | _ => none
-  -- a function read on both sides, where its body after the encoders is `body'`
+  let encoded := (sectionOf certificate "source-definitions").flatMap splitDatatypes
+  let funsOut : List Fun := funsOf cout encoded
+  -- a function read on both sides, where its body after the encoders is `body'`; a body whose result has refinements
+  -- binds the result to the variable of each, innermost first, and assumes its predicate, as `Inox.Joined.readInput` does
   let readFun (f : Fun) (body' : Sexp) : Option ReadFun := do
     let body' := unintArgs us body'
     let body := ann (unintArgs us f.body) body'
+    let refs := (Inox.Joined.peelRefs 100 f.ret).2.map fun (y, p) => (y, unintArgs us p)
+    let refs' := (((funsOut.find? (·.name == f.name)).map (Inox.Joined.peelRefs 100 ·.ret |>.2)).getD []).map
+      fun (y, p) => (y, unintArgs us p)
+    let refs := if refs'.length == refs.length then
+      (refs.zip refs').map fun ((y, p), (_, p')) => (y, ann p p') else refs
+    let post (c : Ctx) (refs : List (String × Sexp)) (e : Expr) : Option Expr :=
+      refs.foldlM (init := e) fun b (y, p) => do
+        some (.Let y b (.Assume (← (readExpr c 1000 p).toOption) (.Variable y)))
     let sorts ← f.sorts.mapM (erasedTy f.ctx)
     let ret ← erasedTy f.ctx f.ret
-    let e ← (readExpr f.ctx 1000 body).toOption
+    let e ← post f.ctx refs (← (readExpr f.ctx 1000 body).toOption)
     let cout := { cout with table := { cout.table with sorts := f.ctx.table.sorts }, params := f.ctx.params }
-    let e' ← (readExpr cout 1000 body').toOption
-    let (elems, calls) := usesIn f.ctx I withBags body (elemsOf I (ret :: sorts), [])
-    pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls, lamsIn f.ctx body,
-      quantsIn f.ctx cout body body'⟩
+    let e' ← post cout refs' (← (readExpr cout 1000 body').toOption)
+    let (elems, calls) := (body :: refs.map (·.2)).foldl (fun acc b => usesIn f.ctx I withBags b acc)
+      (elemsOf I (ret :: sorts), [])
+    pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls,
+      (body :: refs.map (·.2)).flatMap (lamsIn f.ctx),
+      quantsIn f.ctx cout body body' ++ (refs.zip refs').flatMap fun (p, p') => quantsIn f.ctx cout p.2 p'.2⟩
   -- the invariants of the datatypes, whose functions are named after the sort where `names` is given, as
   -- `Inox.Joined.readInput` names them, or else are those that the certificate names, by the sort, or that
   -- the encoded program defines with the same body, or named after the sort
@@ -975,9 +988,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
       | .expr [.atom sort, .atom g] => some (sort, g)
       | _ => none
     | _ => []
-  let encoded := (sectionOf certificate "source-definitions").flatMap splitDatatypes
   let invsOut : List (String × Fun) := invsOf cout encoded
-  let funsOut : List Fun := funsOf cout encoded
   let invs : List (Id × Fun × Option Fun) := (invsOf cin definitions).map fun ((sort, f) : String × Fun) =>
     let out : Option Fun := (invsOut.find? fun (a, _) => tout.id a == tin.id sort).map (·.2)
     let g := if names.isSome then tin.id sort ++ "$inv" else match invNames.lookup sort with

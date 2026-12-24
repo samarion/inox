@@ -412,6 +412,44 @@ theorem FnFits.result (hO : O.Sound) (hT : O.Answered) {Q : Program} {ts : List 
       simpa only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO, he.1] using hv)
     simpa only [env_types, env_vars, Inox.Bridge.resolve_empty hO, he.2] using this
 
+/-- A function that is as `FnFits` says is of the type without refinements where functions are partial, if the typing of
+the arguments is determined. -/
+theorem FnFits.typed_of_partial (hO : O.Sound) (hT : O.Answered) {Q : Program} {ts : List Ty} {u : Ty} {f : Value}
+    (he : erase (.FunctionType ts u) = .FunctionType ts u) (h : FnFits O Q S (.FunctionType ts u) f)
+    (hdet : TypeDet O Q (.TupleType ts)) (hft : Inox.AsmConverse.ftOf Q = .PartialFunctions) :
+    O.has_type Q (.Env [] []) f (.FunctionType ts u) = true := by
+  obtain ⟨hts, hu⟩ : erase_all ts = ts ∧ erase u = u := by simpa only [erase, Ty.FunctionType.injEq] using he
+  have t1 : O.function_has_type Q (.Env [] []) f ts u = true := by
+    have := fht_of_results (vars := []) hO hT (f := f) (u := u) hts hdet fun qa hqa vs n r hv e => by
+      rw [hu]; exact h.result hO hT hqa e hv
+    rwa [hu] at this
+  have t2 : O.function_terminates Q (.Env [] []) f ts = true :=
+    terminates_of_results hT hdet fun h => by rw [hft] at h; cases h
+  obtain ⟨vars, T, hfn, heT, hf⟩ := h.results
+  have parts : FnTyping.ParamsAre O (.Env [] []) ts f ∧ O.congruent Q f = true := by
+    cases T <;> try exact hfn.elim
+    · simp only [erase, Ty.FunctionType.injEq] at heT
+      have p := fn_parts hO hT hf
+      rw [heT.1] at p
+      exact ⟨p.1, p.2.2.2.1⟩
+    · simp only [erase, Ty.FunctionType.injEq] at heT
+      have p := FnTyping.pi_parts hO hT hf
+      rw [heT.1] at p
+      exact ⟨p.1, p.2.2.2.1⟩
+  have ad := typed_admitted_fn hO hT hfn hf
+  rw [admitted_erase (u := .FunctionType ts u) (by rw [heT, he])] at ad
+  cases f with
+  | ClosureV ps0 b e =>
+    refine hT.detC (.has_type Q (.Env [] []) (.ClosureV ps0 b e) (.FunctionType ts u)) true (hT.step fun qa hqa => ?_)
+    simp only [Oracle.rhsWith, hqa.2 _ _ (hT.det hO (q := .function_has_type ..) t1),
+      hqa.2 _ _ (hT.det hO (q := .function_terminates ..) t2),
+      hqa.2 _ _ (hT.det hO (q := .congruent ..) parts.2), env_types, Inox.Bridge.resolve_empty hO,
+      Inox.Bridge.resolve_all_empty hO, hts, Bool.and_true, Bool.and_eq_true]
+    refine ⟨?_, trivial, ad⟩
+    classical refine decide_eq_true ?_
+    simpa only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO, hts] using parts.1
+  | _ => exact parts.1.elim
+
 /-- The arguments `vs` are equivalent to ones that `vs'` encode, and check at the types `As`. -/
 def ArgsTo (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (As : List Ty) (ks : List Kind)

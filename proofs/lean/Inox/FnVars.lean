@@ -53,10 +53,10 @@ def IsFn : Ty → Prop
   | .FunctionType _ _ | .PiType _ _ => True
   | _ => False
 
-/-- What the functions that encodings encode are, at the type `t` without refinements: of it, where bodies may assume
-propositions, and otherwise maybe only of a type of functions that refines it. -/
+/-- What the functions that encodings encode are, at the type `t` without refinements: of a type of functions that
+refines it, and of it where bodies may assume propositions or functions are total. -/
 structure FnFits (O : Oracle) (Ps : Program) (S : Sig) (t : Ty) (f : Value) : Prop where
-  typed : S.asms = true → O.has_type Ps (.Env [] []) f t = true
+  typed : S.asms = true ∨ S.skips = false → O.has_type Ps (.Env [] []) f t = true
   results : ∃ vars T, IsFn T ∧ erase T = t ∧ O.has_type Ps (.Env [] vars) f T = true
 
 /-- The functions of a type are as `FnFits` says. -/
