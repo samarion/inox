@@ -1485,9 +1485,9 @@ theorem admitsAt_of_lams {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ
     AdmitsAt S GT σ Γ tys vs1 vs2 e :=
   ⟨⟨[], tys, vs1, vs2⟩, ⟨rfl, rooted_self, rooted_self⟩, by rw [leafParts_per]; exact lamsOk_parts h _ hT⟩
 
-/-- What is asked of a function value of `TCVA A`. -/
-theorem tcva_fn_ask {A : Ask} {Ts : List Ty} {U : Ty} {v : Value} (h : TCVA A P (.FunctionType Ts U) v) :
-    A (.FunctionType Ts U) v := by
+/-- What is asked of a function value of `TCVA A`: at its type, or at the type of opaque closures. -/
+theorem tcva_fn_cloAsk {A : Ask} {Ts : List Ty} {U : Ty} {v : Value} (h : TCVA A P (.FunctionType Ts U) v) :
+    CloAsk A Ts U v := by
   cases h with
   | base h => simp [baseV] at h
   | clo => exact Asked.out
@@ -1534,8 +1534,8 @@ theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P)
         (append_env bs' vs2) b :=
       ⟨⟨Γ, tys, vs1, vs2⟩, ⟨rfl, .bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs, .bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs'⟩, by
         rw [leafParts_per]
-        exact lamsAt_parts.1 ⟨EvalAdmits.apply hGT hU b1 hV.1 hag (tcva_fn_ask a1),
-          EvalAdmits.apply hGT hU b2 hV.2 hag (tcva_fn_ask a2)⟩⟩
+        exact lamsAt_parts.1 ⟨EvalAdmits.apply hGT hU b1 hV.1 hag (tcva_fn_cloAsk a1),
+          EvalAdmits.apply hGT hU b2 hV.2 hag (tcva_fn_cloAsk a2)⟩⟩
     obtain ⟨N, r', hrr, hN⟩ := hB _ σ _ _ _ _ _ _ hU hE'
       ⟨ctxV_bind hV.1 (by rw [eT]; exact hx) hbs, ctxV_bind hV.2 (by rw [eT]; exact hy) hbs'⟩ hAt hag
       ⟨.bind hlen hbs fun x hx hxb => b1 x (by simp [occurs_free, hx, hxb]),
@@ -1638,10 +1638,10 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
           subst ht
           have a1 := l1.at .lam hU hag b1 h1 (r1.at fun x hx => (hw x hx).1)
           have a2 := l2.at .lam hU hag b2 h2 (r2.at fun x hx => (hw x hx).2)
-          have : Asked _ := ⟨a1.2⟩
-          have : Asked _ := ⟨a2.2⟩
-          exact hLam hq hU hE ⟨h1, h2⟩ hag b1 b2 (.clo GT hGT σ _ hU b1 h1 hag a1.1)
-            (.clo GT hGT σ _ hU b2 h2 hag a2.1)
+          have : Asked _ := ⟨a1⟩
+          have : Asked _ := ⟨a2⟩
+          exact hLam hq hU hE ⟨h1, h2⟩ hag b1 b2 (.clo GT hGT σ _ hU b1 h1 hag)
+            (.clo GT hGT σ _ hU b2 h2 hag)
         prop := fun h => by simp only [Parts.and, hQ.prop, Bool.false_and, Bool.false_eq_true] at h
         keeps := fun _ h => by cases h; exact keeps
         asks := fun hok hq' hI hor hG hB' hag htys hv => perLeaf_asks.2 <| keeps.eval rfl hGT hok
