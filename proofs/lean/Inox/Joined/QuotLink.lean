@@ -338,33 +338,55 @@ def Link.lcTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
     | .FunctionType ts u => tcvTys R.sorts (tcvSorts R.ctors R.sorts) ts && typedTy R.ctors R.sorts u
     | _ => false
 
-/-- The types of the variables that a lambda of the link may capture next to quotients: scalars that no
-quotient and no function value is part of, which their lowerings are, but for signed bit-vectors, which
-are lowered to their unsigned bits (`capLow`). -/
-def capPlain : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
-  | _ => false
-
-theorem capPlain_cases {T : Ty} (h : capPlain T = true) :
-    T = .IntegerType ∨ T = .BooleanType ∨ T = .RealType ∨ T = .StringType ∨ ∃ s w, T = .BVType s w := by
-  cases T <;> simp_all [capPlain]
-
-theorem capPlain_erase {T : Ty} (h : capPlain T = true) : erase T = T := by
-  rcases capPlain_cases h with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> rfl
-
+mutual
 /-- What the query passes for a value of a `capPlain` type: the value, but signed bit-vectors as their
 unsigned bits. -/
 def capLow : Value → Value
   | .BVV true w x => .BVV false w x
+  | .TupleV vs => .TupleV (capLows vs)
   | v => v
+/-- `capLow` of each value. -/
+def capLows : List Value → List Value
+  | [] => []
+  | v :: vs => capLow v :: capLows vs
+end
 
-/-- The values of the kind of a `capPlain` type are values of that type that are their own normal forms,
+mutual
+/-- The values that a lambda of the link may capture next to quotients: primitive values, and tuples of
+these. -/
+def primTup : Value → Bool
+  | .TupleV vs => primTups vs
+  | v => Inox.Encoded.IsPrim v
+/-- `primTup` of each value. -/
+def primTups : List Value → Bool
+  | [] => true
+  | v :: vs => primTup v && primTups vs
+end
+
+theorem primTup_of_prim {v : Value} (h : Inox.Encoded.IsPrim v = true) : primTup v = true := by
+  cases v <;> simp_all [primTup, Inox.Encoded.IsPrim]
+
+/-- The scalar types of the variables that a lambda of the link may capture next to quotients: those that no
+quotient and no function value is part of, which their lowerings are, but for signed bit-vectors, which
+are lowered to their unsigned bits (`capLow`). -/
+def capScalar : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
+  | _ => false
+
+theorem capScalar_cases {T : Ty} (h : capScalar T = true) :
+    T = .IntegerType ∨ T = .BooleanType ∨ T = .RealType ∨ T = .StringType ∨ ∃ s w, T = .BVType s w := by
+  cases T <;> simp_all [capScalar]
+
+theorem capScalar_erase {T : Ty} (h : capScalar T = true) : erase T = T := by
+  rcases capScalar_cases h with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> rfl
+
+/-- The values of the kind of a `capScalar` type are values of that type that are their own normal forms,
 as what the query passes for them is, whatever the function values `Cd`. -/
-theorem has_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {τ : List (Id × Id)} {ds : Insts}
-    {cg : List (Ty × Id)} {T : Ty} (hp : capPlain T = true) {w : Value} (h : Has T' Cd (argK τ ds cg T) w) :
+theorem has_scalar {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {τ : List (Id × Id)} {ds : Insts}
+    {cg : List (Ty × Id)} {T : Ty} (hp : capScalar T = true) {w : Value} (h : Has T' Cd (argK τ ds cg T) w) :
     baseV T w = true ∧ Inox.Encoded.IsPrim w = true ∧ canonD (capLow w) = capLow w ∧
       ∀ Cd' : Vals, Has T' Cd' (argK τ ds cg T) w := by
-  rcases capPlain_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
+  rcases capScalar_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
   · simp only [argK, valK] at h; cases h; exact ⟨rfl, rfl, rfl, fun _ => .int _⟩
   · simp only [argK, valK] at h; cases h; exact ⟨rfl, rfl, rfl, fun _ => .bool _⟩
   · simp only [argK, valK] at h; cases h
@@ -382,11 +404,11 @@ theorem has_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {
     · next x hx => exact ⟨hb x hx, rfl, rfl, fun _ => .bv hx⟩
     · next x hx => exact ⟨hb x hx, rfl, rfl, fun _ => .sbv hx⟩
 
-/-- The values of a `capPlain` type are of its kind. -/
-theorem has_of_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {τ : List (Id × Id)} {ds : Insts}
-    {cg : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort} {T : Ty} (hp : capPlain T = true) {v : Value}
+/-- The values of a `capScalar` type are of its kind. -/
+theorem has_of_scalar {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {τ : List (Id × Id)} {ds : Insts}
+    {cg : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort} {T : Ty} (hp : capScalar T = true) {v : Value}
     (h : OfTy cs ss T v) : Has T' Cd (argK τ ds cg T) v := by
-  rcases capPlain_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
+  rcases capScalar_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
   · cases h; exact .int _
   · cases h; exact .bool _
   · cases h
@@ -403,11 +425,11 @@ theorem has_of_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals
                  · exact .bv hb
                  · exact .sbv hb
 
-/-- A value of the kind of a `capPlain` type is lowered to what `capLow` gives. -/
-theorem vk_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
-    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {T : Ty} (hp : capPlain T = true) {w : Value}
+/-- A value of the kind of a `capScalar` type is lowered to what `capLow` gives. -/
+theorem vk_scalar {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {T : Ty} (hp : capScalar T = true) {w : Value}
     (h : Has T' Cd (argK τ ds cg T) w) : VK K C (argK τ ds cg T) w (capLow w) CT := by
-  rcases capPlain_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
+  rcases capScalar_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
   · have h' := h; simp only [argK, valK] at h'; cases h'; exact vk_primLike rfl h
   · have h' := h; simp only [argK, valK] at h'; cases h'; exact vk_primLike rfl h
   · have h' := h; simp only [argK, valK] at h'; cases h'; exact vk_primLike rfl h
@@ -416,11 +438,11 @@ theorem vk_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K
     · next x hx => exact vk_primLike (T := T') (Cd := Cd) rfl (.bv hx)
     · next x hx => exact ⟨x, rfl, rfl, hx⟩
 
-/-- What a value of the kind of a `capPlain` type is lowered to is what `capLow` gives. -/
-theorem vk_plain_eq {K : CMap} {C : Codes} {CT : DCodes}
-    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {T : Ty} (hp : capPlain T = true) {w v : Value}
+/-- What a value of the kind of a `capScalar` type is lowered to is what `capLow` gives. -/
+theorem vk_scalar_eq {K : CMap} {C : Codes} {CT : DCodes}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {T : Ty} (hp : capScalar T = true) {w v : Value}
     (h : VK K C (argK τ ds cg T) w v CT) : v = capLow w := by
-  rcases capPlain_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
+  rcases capScalar_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
   · simp only [argK, valK] at h; obtain ⟨⟨i, rfl⟩, rfl⟩ := h; rfl
   · simp only [argK, valK] at h; obtain ⟨⟨b, rfl⟩, rfl⟩ := h; rfl
   · simp only [argK, valK] at h; obtain ⟨⟨n, d, rfl, -⟩, rfl⟩ := h; rfl
@@ -429,18 +451,197 @@ theorem vk_plain_eq {K : CMap} {C : Codes} {CT : DCodes}
     · obtain ⟨⟨x, rfl, -⟩, rfl⟩ := h; rfl
     · obtain ⟨x, rfl, rfl, -⟩ := h; rfl
 
-/-- `capLow` tells apart the values of the kind of a `capPlain` type. -/
-theorem capLow_inj {T' : Id → List Ty → Option (Id × List LK)} {Cd Cd' : Vals}
-    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {T : Ty} (hp : capPlain T = true) {w w' : Value}
+/-- `capLow` tells apart the values of the kind of a `capScalar` type. -/
+theorem capLow_inj_s {T' : Id → List Ty → Option (Id × List LK)} {Cd Cd' : Vals}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {T : Ty} (hp : capScalar T = true) {w w' : Value}
     (h : Has T' Cd (argK τ ds cg T) w) (h' : Has T' Cd' (argK τ ds cg T) w') (he : capLow w = capLow w') :
     w = w' := by
-  rcases capPlain_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
+  rcases capScalar_cases hp with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩
   · cases h; cases h'; exact he
   · cases h; cases h'; exact he
   · cases h; cases h'; exact he
   · simp only [argK, valK] at h h'; cases h; cases h'; exact he
   · cases sg <;> simp only [argK, valK, Bool.false_eq_true, ite_false, ite_true] at h h' <;> cases h <;>
       cases h' <;> simp_all [capLow]
+
+mutual
+/-- The types of the variables that a lambda of the link may capture next to quotients: those of
+`capScalar`, and tuples of these. -/
+def capPlain : Ty → Bool
+  | .TupleType Ts => capPlains Ts
+  | T => capScalar T
+/-- `capPlain` of each type. -/
+def capPlains : List Ty → Bool
+  | [] => true
+  | T :: Ts => capPlain T && capPlains Ts
+end
+
+theorem capPlain_cases {T : Ty} (h : capPlain T = true) :
+    capScalar T = true ∨ ∃ Ts, T = .TupleType Ts ∧ capPlains Ts = true := by
+  cases T <;> simp_all [capPlain]
+
+theorem capPlain_of_scalar {T : Ty} (h : capScalar T = true) : capPlain T = true := by
+  cases T <;> simp_all [capPlain, capScalar]
+
+theorem capPlains_cons {T : Ty} {Ts : List Ty} (h : capPlains (T :: Ts) = true) :
+    capPlain T = true ∧ capPlains Ts = true := by
+  simpa [capPlains] using h
+
+mutual
+theorem capPlain_erase : ∀ {T : Ty}, capPlain T = true → erase T = T
+  | T, h => by
+    rcases capPlain_cases h with hs | ⟨Ts, rfl, hTs⟩
+    · exact capScalar_erase hs
+    · simp only [erase, capPlains_erase hTs]
+termination_by T => sizeOf T
+theorem capPlains_erase : ∀ {Ts : List Ty}, capPlains Ts = true → erase_all Ts = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    obtain ⟨h1, h2⟩ := capPlains_cons h
+    simp only [erase_all, capPlain_erase h1, capPlains_erase h2]
+termination_by Ts => sizeOf Ts
+end
+
+mutual
+/-- The values of the kind of a `capPlain` type are values of that type of `primTup` that are their own
+normal forms, as what the query passes for them is, whatever the function values `Cd`. -/
+theorem has_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {τ : List (Id × Id)} {ds : Insts}
+    {cg : List (Ty × Id)} : ∀ {T : Ty}, capPlain T = true → ∀ {w : Value}, Has T' Cd (argK τ ds cg T) w →
+    (∀ O P, TCV O P T w) ∧ primTup w = true ∧ canonD (capLow w) = capLow w ∧
+      ∀ Cd' : Vals, Has T' Cd' (argK τ ds cg T) w
+  | T, hp, w, h => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · obtain ⟨h1, h2, h3, h4⟩ := has_scalar hs h
+      exact ⟨fun _ _ => .base h1, primTup_of_prim h2, h3, h4⟩
+    · simp only [argK] at h ⊢
+      cases h0 : w with
+      | TupleV ws =>
+        subst h0
+        obtain ⟨h1, h2, h3, h4⟩ := has_plains hTs h
+        exact ⟨fun O P => .tuple (h1 O P), by simpa [primTup] using h2,
+          by simp only [capLow, canonD, h3], h4⟩
+      | _ => subst h0; cases Ts <;> simp only [argKs] at h <;> cases h
+termination_by T => sizeOf T
+theorem has_plains {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {τ : List (Id × Id)} {ds : Insts}
+    {cg : List (Ty × Id)} : ∀ {Ts : List Ty}, capPlains Ts = true → ∀ {ws : List Value},
+    Has T' Cd (.tuple (argKs τ ds cg Ts)) (.TupleV ws) →
+    (∀ O P, TCVL O P Ts ws) ∧ primTups ws = true ∧ canonDs (capLows ws) = capLows ws ∧
+      ∀ Cd' : Vals, Has T' Cd' (.tuple (argKs τ ds cg Ts)) (.TupleV ws)
+  | [], _, ws, h => by
+    simp only [argKs] at h; cases h
+    exact ⟨fun _ _ => .nil, rfl, rfl, fun _ => .tupleNil⟩
+  | T :: Ts, hp, ws, h => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    simp only [argKs] at h ⊢
+    cases h with
+    | tupleCons h1 hr =>
+      obtain ⟨a1, a2, a3, a4⟩ := has_plain hp1 h1
+      obtain ⟨b1, b2, b3, b4⟩ := has_plains hp2 hr
+      exact ⟨fun O P => .cons (a1 O P) (b1 O P), by simp [primTups, a2, b2],
+        by simp only [capLows, canonDs, a3, b3], fun Cd' => .tupleCons (a4 Cd') (b4 Cd')⟩
+termination_by Ts => sizeOf Ts
+end
+
+mutual
+/-- A value of the kind of a `capPlain` type is lowered to what `capLow` gives. -/
+theorem vk_plain {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} : ∀ {T : Ty}, capPlain T = true → ∀ {w : Value},
+    Has T' Cd (argK τ ds cg T) w → VK K C (argK τ ds cg T) w (capLow w) CT
+  | T, hp, w, h => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · exact vk_scalar hs h
+    · simp only [argK] at h ⊢
+      cases h0 : w with
+      | TupleV ws => subst h0; simp only [capLow, VK]; exact vk_plains hTs h
+      | _ => subst h0; cases Ts <;> simp only [argKs] at h <;> cases h
+termination_by T => sizeOf T
+theorem vk_plains {T' : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} : ∀ {Ts : List Ty}, capPlains Ts = true →
+    ∀ {ws : List Value}, Has T' Cd (.tuple (argKs τ ds cg Ts)) (.TupleV ws) →
+    VKs K C (argKs τ ds cg Ts) ws (capLows ws) CT
+  | [], _, ws, h => by simp only [argKs] at h; cases h; simp only [argKs, capLows, VKs]
+  | T :: Ts, hp, ws, h => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    simp only [argKs] at h ⊢
+    cases h with
+    | tupleCons h1 hr => exact ⟨vk_plain hp1 h1, vk_plains hp2 hr⟩
+termination_by Ts => sizeOf Ts
+end
+
+mutual
+/-- What a value of the kind of a `capPlain` type is lowered to is what `capLow` gives. -/
+theorem vk_plain_eq {K : CMap} {C : Codes} {CT : DCodes} {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} :
+    ∀ {T : Ty}, capPlain T = true → ∀ {w v : Value}, VK K C (argK τ ds cg T) w v CT → v = capLow w
+  | T, hp, w, v, h => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · exact vk_scalar_eq hs h
+    · simp only [argK] at h
+      cases w <;> cases v <;> simp only [VK] at h
+      simp only [capLow, vk_plains_eq hTs h]
+termination_by T => sizeOf T
+theorem vk_plains_eq {K : CMap} {C : Codes} {CT : DCodes} {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} :
+    ∀ {Ts : List Ty}, capPlains Ts = true → ∀ {ws vs : List Value}, VKs K C (argKs τ ds cg Ts) ws vs CT →
+      vs = capLows ws
+  | [], _, ws, vs, h => by
+    cases ws <;> cases vs <;> simp only [argKs, VKs] at h; rfl
+  | T :: Ts, hp, ws, vs, h => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    cases ws <;> cases vs <;> simp only [argKs, VKs] at h
+    simp only [capLows, vk_plain_eq hp1 h.1, vk_plains_eq hp2 h.2]
+termination_by Ts => sizeOf Ts
+end
+
+mutual
+/-- `capLow` tells apart the values of the kind of a `capPlain` type. -/
+theorem capLow_inj {T' : Id → List Ty → Option (Id × List LK)} {Cd Cd' : Vals}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} : ∀ {T : Ty}, capPlain T = true → ∀ {w w' : Value},
+    Has T' Cd (argK τ ds cg T) w → Has T' Cd' (argK τ ds cg T) w' → capLow w = capLow w' → w = w'
+  | T, hp, w, w', h, h', he => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · exact capLow_inj_s hs h h' he
+    · simp only [argK] at h h'
+      cases h0 : w with
+      | TupleV ws =>
+        cases h1 : w' with
+        | TupleV ws' =>
+          subst h0 h1
+          simp only [capLow, Value.TupleV.injEq] at he
+          rw [capLows_inj hTs h h' he]
+        | _ => subst h0 h1; cases Ts <;> simp only [argKs] at h' <;> cases h'
+      | _ => subst h0; cases Ts <;> simp only [argKs] at h <;> cases h
+termination_by T => sizeOf T
+theorem capLows_inj {T' : Id → List Ty → Option (Id × List LK)} {Cd Cd' : Vals}
+    {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} : ∀ {Ts : List Ty}, capPlains Ts = true →
+    ∀ {ws ws' : List Value}, Has T' Cd (.tuple (argKs τ ds cg Ts)) (.TupleV ws) →
+      Has T' Cd' (.tuple (argKs τ ds cg Ts)) (.TupleV ws') → capLows ws = capLows ws' → ws = ws'
+  | [], _, ws, ws', h, h', _ => by simp only [argKs] at h h'; cases h; cases h'; rfl
+  | T :: Ts, hp, ws, ws', h, h', he => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    simp only [argKs] at h h'
+    cases h with
+    | tupleCons a as =>
+      cases h' with
+      | tupleCons b bs =>
+        simp only [capLows, List.cons.injEq] at he
+        rw [capLow_inj hp1 a b he.1, capLows_inj hp2 as bs he.2]
+termination_by Ts => sizeOf Ts
+end
+
+mutual
+/-- The `capPlain` types are first-order. -/
+theorem foTy_plain {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, capPlain T = true → foTy ss E T = true
+  | T, hp => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> rfl
+    · simp only [foTy]; exact foTys_plain hTs
+termination_by T => sizeOf T
+theorem foTys_plain {ss : List ADTSort} {E : List Id} : ∀ {Ts : List Ty}, capPlains Ts = true → foTys ss E Ts = true
+  | [], _ => rfl
+  | T :: Ts, hp => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    simp only [foTys, foTy_plain hp1, foTys_plain hp2, Bool.and_self]
+termination_by Ts => sizeOf Ts
+end
 
 /-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type,
 not of function values (`Link.capG`), or one of function values whose dispatcher takes their codes. -/
@@ -466,11 +667,11 @@ which the query passes as the variables of the query that stand for them (`Link.
 values only where these are variables of function values of the input (`Link.ψ`). -/
 def Link.capsPlain (L : Link) (R : InputRead) (r : TermSteps) (c : Id) : Bool :=
   ((L.la.lookup c).getD []).all fun q => L.capQ R c q.1 &&
-    ((L.capG R c q.1).isNone || (L.ψ.lookup q.1).isSome) &&
+    ((L.capG R c q.1).isNone && capScalar (L.ltTy c q.1) || (L.ψ.lookup q.1).isSome) &&
     L.pre q.2 == some q.1 && (coreVars r).any (·.1 == q.2)
 
 theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : L.capsPlain R r c = true) :
-    ∀ q ∈ (L.la.lookup c).getD [], (L.capG R c q.1 = none ∧ capPlain (L.ltTy c q.1) = true ∨
+    ∀ q ∈ (L.la.lookup c).getD [], (L.capG R c q.1 = none ∧ capScalar (L.ltTy c q.1) = true ∨
       ∃ g, L.ψ.lookup q.1 = some g ∧ L.capG R c q.1 = some g ∧ L.fnT.lookup g = none) ∧
       L.pre q.2 = some q.1 ∧ q.2 ∈ (coreVars r).map Prod.fst := by
   intro q hq
@@ -479,8 +680,12 @@ theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : 
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, y, hy, he⟩ := h
   refine ⟨?_, h3, List.mem_map.mpr ⟨y, hy, he⟩⟩
   rcases capQ_spec h1 with h1 | ⟨g, hg, hn⟩
-  · exact .inl h1
-  · simp only [hg, Option.isNone_some, Bool.false_or, Option.isSome_iff_exists] at h2
+  · simp only [h1.1, Option.isNone_none, Bool.true_and, Bool.or_eq_true] at h2
+    rcases h2 with h2 | h2
+    · exact .inl ⟨h1.1, h2⟩
+    · obtain ⟨g', hg'⟩ := Option.isSome_iff_exists.mp h2
+      rw [Link.capG_some hg'] at h1; cases h1.1
+  · simp only [hg, Option.isNone_some, Bool.false_and, Bool.false_or, Option.isSome_iff_exists] at h2
     obtain ⟨g', hg'⟩ := h2
     obtain rfl : g' = g := by rw [Link.capG_some hg'] at hg; exact Option.some.inj hg
     exact .inr ⟨g', hg', hg, hn⟩
@@ -1827,21 +2032,21 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             have hof : OfTy R.ctors R.sorts (L.ltTy q.1 p.1) v := hv2.elim (·.1) fun h => by
               have h1 := h.1.1
               revert h1
-              rcases capPlain_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isArrow]
+              rcases capScalar_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isArrow]
             have hkk : (L.sig R).lamKind q.1 p.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy q.1 p.1) := by
               simp only [Link.sig, hg]
-            have hHv : Has (L.sig R).kinds Cd (argK L.τ (L.ds R) (L.cg R) (L.ltTy q.1 p.1)) v := has_of_plain hpl hof
+            have hHv : Has (L.sig R).kinds Cd (argK L.τ (L.ds R) (L.cg R) (L.ltTy q.1 p.1)) v := has_of_scalar hpl hof
             have hval : (if isFunArrow (L.ltTy q.1 p.1) = true then L.fnVal p.1 (cd (L.xCodeTy R p.1) v)
                 else tdWrap (List.lookup p.2 L.td) (L.ltTy q.1 p.1) (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ
                   L.τs L.μ (L.ds R) (L.fk R) (L.ltTy q.1 p.1) v)) = capLow v := by
               revert hpl hof; generalize L.ltTy q.1 p.1 = T; intro hpl hof
-              rcases capPlain_cases hpl with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩ <;> cases hof <;>
+              rcases capScalar_cases hpl with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩ <;> cases hof <;>
                 simp [isFunArrow, lowerQ, smKind, Link.fk, alongTy, lowerIn, wrapTy, lowerT, lowerV] <;>
                 generalize List.lookup p.2 L.td = t <;> cases t <;> simp [tdWrap] <;>
                 first | rfl | (cases sg <;> rfl)
             unfold LamArgV
             rw [hkk, hval]
-            exact ⟨hHv, vk_plain hpl hHv⟩
+            exact ⟨hHv, vk_scalar hpl hHv⟩
           · -- a function value of the input, which the query passes as its code
             obtain ⟨T, hT, hf⟩ : ∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true := by
               rcases hlaO p hp with ⟨hn, -⟩ | ⟨_, _, _, hψ', -⟩ | ⟨_, _, _, -, -, -, -, hT, -⟩

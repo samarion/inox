@@ -542,7 +542,7 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   values whose applications have results of their types. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs,
     (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-      Inox.Encoded.IsPrim w = true ∨ ∃ ts u,
+      primTup w = true ∨ ∃ ts u,
         Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program) (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) w ∧
           FnTyped O R.program ts u w) →
     CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
