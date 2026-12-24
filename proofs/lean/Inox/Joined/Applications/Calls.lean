@@ -874,14 +874,14 @@ theorem appFun_congr_canonD {O : Oracle} {R : InputRead} {K : CMap} {C : Codes}
 arguments, if it has one, and otherwise a function value whose applications get stuck. -/
 noncomputable def interpOf (R : InputRead) (f : Id) : Value :=
   match lookup_interpretation R.interps f [] with
-  | .Ok (.Interpretation _ _ ps b) => interpClosure (R.unintTy f) ps b
+  | .Ok (.Interpretation _ _ ps _ _ b) => interpClosure (R.unintTy f) ps b
   | _ => stuckV R.ctors R.sorts (erase (R.unintTy f))
 
 /-- The closure of the interpretation of the uninterpreted function `f` at the type arguments
 `θ`, if it has one, and a function value without results otherwise. -/
 noncomputable def interpAt (R : InputRead) (f : Id) (θ : List Ty) : Value :=
   match lookup_interpretation R.interps f θ with
-  | .Ok (.Interpretation _ _ ps b) =>
+  | .Ok (.Interpretation _ _ ps _ _ b) =>
     interpClosure (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)) ps b
   | _ => stuckV R.ctors R.sorts (erase (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)))
 

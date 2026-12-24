@@ -27,7 +27,7 @@ admitted ones, and the closures of the lambdas of the levels in environments of 
 namespace Inox.Joined
 open Inox.Semantics
 
-variable {O : Oracle} {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 /-- A closure equivalent to one that the typings need is one that they need. -/
 theorem admitNeed_ev {v w : Value} (h : Inox.Equivalent.EV v w) (hv : O.AdmitNeed P v) :

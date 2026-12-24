@@ -40,8 +40,8 @@ def FDR : FunDef → FunDef → Prop
 
 /-- Interpretations of the same signature with related bodies. -/
 def IR : Interpretation → Interpretation → Prop
-  | .Interpretation u tps xs b, .Interpretation u' tps' xs' b' =>
-    u' = u ∧ tps' = tps ∧ xs' = xs ∧ R b b'
+  | .Interpretation u tps xs ts r b, .Interpretation u' tps' xs' ts' r' b' =>
+    u' = u ∧ tps' = tps ∧ xs' = xs ∧ ts' = ts ∧ r' = r ∧ R b b'
 
 /-- Programs that differ in the bodies of their functions and interpretations, which are related. -/
 def ProgR : Program → Program → Prop
@@ -94,7 +94,7 @@ theorem lookup_interpretation_r {g : Id} {tps : List Ty} : ∀ {is is' : List In
     {i : Interpretation}, List.Forall₂ (IR R) is is' → lookup_interpretation is g tps = .Ok i →
     ∃ i', lookup_interpretation is' g tps = .Ok i' ∧ IR R i i'
   | [], _, _, _, h => by simp only [lookup_interpretation] at h; cases h
-  | .Interpretation g1 us _ _ :: _, .Interpretation g2 us' _ _ :: _, _, .cons hd hs, h => by
+  | .Interpretation g1 us _ _ _ _ :: _, .Interpretation g2 us' _ _ _ _ :: _, _, .cons hd hs, h => by
     have e1 := hd.1
     have e2 := hd.2.1
     subst e1 e2

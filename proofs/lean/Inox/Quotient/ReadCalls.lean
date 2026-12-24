@@ -260,7 +260,7 @@ def rwCtor (N : ReadNames) : Constructor → Constructor
 
 /-- The interpretation with `rwE` in its body. -/
 def rwInterp (N : ReadNames) : Interpretation → Interpretation
-  | .Interpretation f tps ps b => .Interpretation f tps ps (rwE N b)
+  | .Interpretation f tps ps ts r b => .Interpretation f tps ps ts r (rwE N b)
 
 /-- The sort and the type of the field `sel`, where it is the one field of a constructor of `cs`. -/
 def repField (cs : List Constructor) (sel : Id) : Option (Id × Ty) :=

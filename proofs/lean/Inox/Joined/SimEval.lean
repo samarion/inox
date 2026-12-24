@@ -377,7 +377,7 @@ structure EnvR (O : Oracle) (P : Program) (S : Prop) (vs vs' : List Binding) : P
   rel : ∀ x a a', lookup_var vs x = .Ok a → lookup_var vs' x = .Ok a' → VR O P S a a'
 
 /-- What the simulation asks of the environments of a term of the variables `Γ`. -/
-structure Two (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+structure Two (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (tys : List TypeBinding) (vs vs' : List Binding) : Prop where
   gt : GTOk P GT
   tys : TyAgree σ tys
@@ -446,7 +446,7 @@ abbrev Run (O : Oracle) (P : Program) (S : Prop) (n : Int) (tys : List TypeBindi
   Sim S (VR O P S) (eval O P true n (.Env tys vs) e) (fun m => eval O P true m (.Env tys vs') e')
 
 /-- The term is the same after the step, or the facts of the path to the step hold. -/
-def Stepped (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
+def Stepped (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (tys : List TypeBinding) (vs' : List Binding) (e e' : Expr) : Prop :=
   e = e' ∨ ∃ Fs, (σ = [] → tys = []) ∧ Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧ XR O P S GT σ Γ Fs e e'
 
@@ -525,8 +525,8 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
         · exact Inox.Bridge.lookup_bind_not vs' h2 hy
 
 /-- A call of an instance of `GT` on related values. -/
-theorem sim_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
-    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+theorem sim_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Defined g) tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs xs' : List Value} (hx : RL (VR O P S) xs xs')
     (hX : TCVL O P (erase_all Ts) xs')
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
@@ -541,8 +541,9 @@ theorem sim_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) 
   simp only [Bool.and_eq_true, beq_iff_eq] at hqp
   obtain ⟨hq1, hq2⟩ := hqp
   have hq2 := ebeqs_sound hq2
-  obtain ⟨nm, tparams, ids, _, _, body, hl, hlen, -, hok⟩ := hGT q hmem
-  rw [hq1] at hl
+  have hq0 := hGT q hmem
+  rw [InstOk, hq1] at hq0
+  obtain ⟨nm, tparams, ids, _, _, body, hl, hlen, -, hok⟩ := hq0
   rw [hqe] at hok hlen
   rw [call, dite_eq_right hn]
   refine Sim.late 1 (fun m hm => by rw [call, dite_eq_right (by omega)]) ?_
@@ -559,6 +560,39 @@ theorem sim_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) 
     simp only [append_env_nil, List.append_nil] at hE' hB hE
     exact Sim.pred (H GT _ _ _ _ _ ⟨hGT, tyAgree_zip_erase (by rw [hq2]; exact hag tparams), hE', hE⟩
       body body _ hok hB (.inl rfl))
+
+/-- A call of an uninterpreted function at an instance of `GT` on related values. -/
+theorem sim_unint {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Uninterpreted f) tps = some (Ts, U))
+    {xs xs' : List Value} (hx : RL (VR O P S) xs xs') (hX : TCVL O P (erase_all Ts) xs') :
+    Sim S (VR O P S) (unintCall O P n f tps xs) (fun m => unintCall O P m f tps xs') := by
+  by_cases hn : n ≤ 0
+  · rw [unintCall, ite_eq_left hn]; exact .oof
+  replace H := H (by omega)
+  unfold findInst at hg
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+  have hmem := List.mem_of_find?_eq_some hq
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  obtain ⟨hq1, hq2⟩ := hqp
+  have hq2 := ebeqs_sound hq2
+  have hq0 := hGT q hmem
+  rw [InstOk, hq1] at hq0
+  obtain ⟨_, _, ids, _, _, body, hl, hlen, -, hok⟩ := hq0
+  rw [hq2] at hl
+  rw [hqe] at hok hlen
+  rw [unintCall, ite_eq_right hn]
+  refine Sim.late 1 (fun m hm => by rw [unintCall, ite_eq_right (by omega)]) ?_
+  simp only [hl]
+  rcases (EnvR.refl (O := O) (P := P) (S := S) []).bind (ids := ids) hx with
+    ⟨h1, h2⟩ | ⟨bs, bs', h1, h2, hE⟩
+  · simp only [h1, h2]; exact .stuck
+  · simp only [h1, h2]
+    have hE' := ctxV_bind (ctxV_nil (vs := [])) hX h2
+    have hB := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen h2
+      fun x _ _ => by simp [ibVarTy, lookup_var]
+    simp only [append_env_nil, List.append_nil] at hE' hB hE
+    exact Sim.pred (H GT _ _ _ _ _ ⟨hGT, tyAgree_nil, hE', hE⟩ body body _ hok hB (.inl rfl))
 
 end
 

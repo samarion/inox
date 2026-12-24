@@ -357,7 +357,7 @@ theorem Fact.Holds.path {env : Env} {f : Fact} {n : Int} (h : f.Holds O P n env)
     exact ⟨n, w, h1, (feval_mix n env v).symm.trans h2⟩
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
 
 /-- Whether a step of the rule from `t` to `t'` keeps the value of `t`. -/
 def oneWay (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
@@ -522,7 +522,7 @@ theorem ibVarTy_of_mem {Γ : List (Id × Ty)} {x : Id} (h : x ∈ Γ.map Prod.fs
     · next hx => exact ih ((List.mem_cons.1 h).resolve_left hx)
 
 include hO in
-theorem freeOfStuck_ok {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+theorem freeOfStuck_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {t : Expr} (h : freeOfStuck (pCs P) (pSs P) GT (progFuns P) Γ t = true) {tys : List TypeBinding}
     {vs : List Binding} (hσ : TyAgree [] tys) (hB : Bnd Γ vs)
     (hV : CtxV (O.withAnswers (mixAns O P)) P Γ vs) (n : Int) :
@@ -556,7 +556,7 @@ theorem trueUnder_ok {O : Oracle} {P : Program} {k : Int} : ∀ {a : Expr} {env 
     simp [fevalA]
 
 include hO in
-theorem isBoolE_ok {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+theorem isBoolE_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs : List Binding} (hσ : TyAgree [] tys) (hB : Bnd Γ vs)
     (hV : CtxV (O.withAnswers (mixAns O P)) P Γ vs) {e : Expr}
     (hb : isBoolE (pCs P) (pSs P) GT Γ e = true) (n : Int) (w : Value)
@@ -574,7 +574,7 @@ theorem isBoolE_ok {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT
 
 include hO in
 /-- `possRes` has the results of the term. -/
-theorem possRes_ok {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+theorem possRes_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {tys : List TypeBinding} {vs : List Binding} (hσ : TyAgree [] tys) (hB : Bnd Γ vs)
     (hV : CtxV (O.withAnswers (mixAns O P)) P Γ vs) (a : Expr) (r : Res4)
     (h : SettlesTo O P (.Env tys vs) a r) : r ∈ possRes (pCs P) (pSs P) GT (progFuns P) Γ a := by
@@ -677,7 +677,7 @@ theorem possRes_ok {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT
 
 include hO in
 /-- A step of `casesCheck` keeps the value, and with `keep` what gets stuck. -/
-theorem casesCheck_keeps {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {keep : Bool}
+theorem casesCheck_keeps {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {keep : Bool}
     {Γ : List (Id × Ty)} {Fs : List Fact} {t t' : Expr} {tys : List TypeBinding} {vs : List Binding}
     (hσ : TyAgree [] tys) (hB : Bnd Γ vs) (hV : CtxV (O.withAnswers (mixAns O P)) P Γ vs)
     (h : casesCheck (pCs P) (pSs P) GT (progFuns P) keep Γ Fs t t' = true)
@@ -723,7 +723,7 @@ theorem casesCheck_keeps {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTO
       | OutOfFuel => rw [hr] at this; cases this
 
 include hO in
-theorem stepRoot_part {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (s : Step)
+theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (s : Step)
     (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact) (e e' : Expr)
     (h : stepRoot (pCs P) (pSs P) GT (progFuns P) s keep Γ Gs e = some e') :
     PartStep (O.withAnswers (mixAns O P)) P (keep = true) GT [] Γ Gs e e' := by
@@ -934,7 +934,7 @@ theorem unstuck_never {Γ : List (Id × Ty)} {B : List Id} {e : Expr}
 
 include hO hTW in
 /-- The result of `propCheck` holds and fails where the proposition does. -/
-theorem propCheck_refines (hR : O.Respects) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem propCheck_refines (hR : O.Respects) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {Fs : List Fact} {t t' : Expr}
     (h : propCheck (pCs P) (pSs P) GT (progFuns P) Γ Fs t t' = true) :
     RefinesH O P (CtxH O P Γ) Fs t t' := by

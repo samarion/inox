@@ -63,7 +63,7 @@ def callSig (fs : List FunDef) (ok : Id → Bool) (f : Id) (As : List Ty) : Bool
 
 /-- The expression never gets stuck, as found within `n` of its nested expressions. -/
 def noStuck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Id × List Ty × List Ty × Ty)) (ok : Id → Bool) (lf : List (Id × Ty) → Expr → Bool) :
+    (GT : List (Callee × List Ty × List Ty × Ty)) (ok : Id → Bool) (lf : List (Id × Ty) → Expr → Bool) :
     Nat → List (Id × Id) → List (Id × Ty) → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, K, Γ, e =>
@@ -117,7 +117,7 @@ theorem nsLeafOk_false : NsLeafOk O P fun _ _ => false := fun _ _ _ _ h => by ca
 
 /-- The bodies of the functions of `ok` without type parameters never get stuck, in the context
 of the types of their parameters. -/
-def OkBodies (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (ok : Id → Bool)
+def OkBodies (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (ok : Id → Bool)
     (lf : List (Id × Ty) → Expr → Bool) : Prop :=
   ∀ f nm ids pts r b, ok f = true → lookup_fun (pFs P) f = .Ok (.FunDef nm [] ids pts r b) →
     ∃ D, noStuck (pFs P) (pCs P) (pSs P) GT ok lf D [] (ids.zip (erase_all pts)) b = true
@@ -142,7 +142,7 @@ theorem ne_stuck_of_ok {α : Type} {r : Result α} {v : α} (h : r = .Ok v) : r 
 theorem oof_ne_stuck {α : Type} : (Result.OutOfFuel : Result α) ≠ .Stuck := nofun
 
 section
-variable {GT : List (Id × List Ty × List Ty × Ty)} {ok : Id → Bool}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {ok : Id → Bool}
   {lf : List (Id × Ty) → Expr → Bool}
 
 /-- A fact of `ctorFact` holds where its expression is true. -/
@@ -208,7 +208,7 @@ theorem list_ns {n : Int} {env : Env} : ∀ {es : List Expr},
     | OutOfFuel => exact nofun
 
 /-- The values of a list of typed expressions are of their types. -/
-theorem list_tcv {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem list_tcv {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {Γ : List (Id × Ty)} {n : Int} {env : Env} : ∀ {es : List Expr} {As : List Ty} {xs : List Value},
     (∀ a ∈ es, ∀ T v, tcE cs ss GT [] Γ a = some T → eval O P true n env a = .Ok v →
       TCV O P (erase T) v) →
@@ -241,11 +241,11 @@ theorem list_tcv {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × L
     · cases hA
 
 section
-variable {GT : List (Id × List Ty × List Ty × Ty)} {ok : Id → Bool}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {ok : Id → Bool}
   {lf : List (Id × Ty) → Expr → Bool}
 
 /-- `noStuck` at fuel at most `k`. -/
-def NSAt (O : Oracle) (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (ok : Id → Bool)
+def NSAt (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (ok : Id → Bool)
     (lf : List (Id × Ty) → Expr → Bool) (k : Nat) : Prop :=
   ∀ (d : Nat) (n : Int) (K : List (Id × Id)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
     n.toNat ≤ k → noStuck (pFs P) (pCs P) (pSs P) GT ok lf d K Γ e = true → CtxV O P Γ vs →
@@ -671,10 +671,10 @@ def nsCtx (R : InputRead) (ps : List Param) (b : Expr) : List (Id × Ty) :=
   (param_ids ps).zip (erase_params ps) ++ sideCtx R (.Forall ps b)
 
 /-- The functions that `GT` has an instance of. -/
-def gtFns (GT : List (Id × List Ty × List Ty × Ty)) (f : Id) : Bool := GT.any (·.1 == f)
+def gtFns (GT : List (Callee × List Ty × List Ty × Ty)) (f : Id) : Bool := GT.any (·.1 == f)
 
 /-- The body of the function `f`, if it has no type parameters, never gets stuck. -/
-def okBody (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (f : Id) : Bool :=
+def okBody (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (f : Id) : Bool :=
   match lookup_fun (pFs P) f with
   | .Ok (.FunDef _ [] ids pts _ b) =>
     noStuck (pFs P) (pCs P) (pSs P) GT (gtFns GT) (fun _ _ => false) 1000 [] (ids.zip (erase_all pts)) b
@@ -693,7 +693,7 @@ def nsQ (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
       [] (nsCtx R ps b) b &&
     GT.all fun q => okBody R.program GT q.1
 
-theorem okBodies_of {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem okBodies_of {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (h : (GT.all fun q => okBody P GT q.1) = true) : OkBodies P GT (gtFns GT) (fun _ _ => false) := by
   intro f nm ids pts r b hf hl
   obtain ⟨q, hq, hqf⟩ := List.any_eq_true.mp hf

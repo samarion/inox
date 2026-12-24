@@ -64,8 +64,8 @@ structure Rules.Ok : Prop where
       Ts.length = params.length ∧ J D O P tys (params.zip Ts) body U
   /-- The interpretations of the uninterpreted functions are checked: those that read the
   representation of a quotient only pass it to functions with a law. -/
-  interp : ∀ {f θ Ts U g ts params body}, D.Int f θ Ts U →
-    lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params body) →
+  interp : ∀ {f θ Ts U g ts params pts rt body}, D.Int f θ Ts U →
+    lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params pts rt body) →
       Ts.length = params.length ∧ J D O P [] (params.zip Ts) body U ∧ Te [] []
   /-- A quantifier is over the same values in related environments, and these are of the types
   that the check gives to its parameters, or of the classes of such values where equivalent code

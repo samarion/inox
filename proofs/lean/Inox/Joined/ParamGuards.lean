@@ -87,7 +87,7 @@ theorem typed_of_typingGB {s : Mng} {D : List Data} {O : Oracle} {Ps : Program} 
 functions, the classes are those of the oracle's answers only, and `opn` is `false`: the contracts
 of the results of its functions are then those of total functions. -/
 theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
     {T : Ty}
@@ -107,7 +107,7 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
 predicates type check, where it determines the class of the value at the erased type. -/
 theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T : Ty} (hT : CtOk P GT true opn true true Γ T) {v v' : Value}
@@ -136,7 +136,7 @@ through a dispatcher, for a typing symbol at a kind `k0` that relates the values
 the function value does (`symKind`). -/
 theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
@@ -215,7 +215,7 @@ the strict meaning of the symbol, and, with the other one, unless a function val
 typing has the same lowering (`OpenNear`). -/
 theorem typed_of_fn_symbol {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)

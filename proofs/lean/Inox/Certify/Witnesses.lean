@@ -94,7 +94,7 @@ def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty �
 `b`, whose closures the dispatcher `h` applies, has values of its type under total functions
 (`lamValued`). -/
 def liftValuedB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
-    (V : List (Id × List Ty × List Ty × Ty)) (f : Id) (ps : List Param) (b : Expr) (h : Id) : Bool :=
+    (V : List (Callee × List Ty × List Ty × Ty)) (f : Id) (ps : List Param) (b : Expr) (h : Id) : Bool :=
   R.total && ((L.sig R).lamDefs f).isEmpty &&
     ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda ps b)) &&
     match (L.appTy R h).map erase with
@@ -106,7 +106,7 @@ is, at arguments that have values of the input, and the dispatcher of the code t
 whose function values Inox types, whatever the bodies of the lambdas are or as the body of this one has
 values. -/
 def liftRefB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
-    (V : List (Id × List Ty × List Ty × Ty)) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (V : List (Callee × List Ty × List Ty × Ty)) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (u : SmtTerm) : Option (Id × Id) :=
   S.findSome? fun s =>
     if !s.prop && decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&

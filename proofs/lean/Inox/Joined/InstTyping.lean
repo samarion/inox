@@ -31,7 +31,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.TypeSubst
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
   {σ : List (Id × Ty)}
 
 theorem esubst_inst (T : Ty) : erase (esubst (fun x => σ.lookup x) T) =
@@ -155,7 +155,7 @@ theorem esubst_tysE {Θ : List (Id × Ty)} {tys : List TypeBinding}
 /-- `let_val` where the first environment binds the type parameters of `Θ`, which the expression
 may name, to the types of `Θ`, and the expression of the second has these types in their place. -/
 theorem let_val_inst [ByResults] (hO : O.Sound) (hTW : O.TypingWF P)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Θ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Θ : List (Id × Ty)}
     {tys : List TypeBinding}
     (hr : ∀ a u, Θ.lookup a = some u → Intended.resolveT tys (.TypeParameter a) = u)
     (he : ∀ a u, Θ.lookup a = some u → erase u = u) {Γ : List (Id × Ty)} {e : Expr} {U : Ty}

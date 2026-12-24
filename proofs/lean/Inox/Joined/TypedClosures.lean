@@ -64,7 +64,7 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
   | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : TCV O P T v) :
       TCV O P (.RefinementType x T p) v
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs : List Binding}
-      (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+      (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)

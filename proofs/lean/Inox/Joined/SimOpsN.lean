@@ -94,7 +94,7 @@ theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S 
     | prop | set | map | refine | clo => simp [eqTy] at hE
 
 /-- The operands of an operation have related values, of their types. -/
-theorem sim_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_list {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') : ∀ {es es' : List Expr} {Ts : List Ty},
     List.Forall₂ (Run O P S n tys vs vs') es es' → (∀ a ∈ es', CtxBound Γ vs' a) →
     tcL (pCs P) (pSs P) GT σ Γ es' = some Ts →
@@ -117,7 +117,7 @@ theorem sim_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id 
       exact .ok ⟨.cons hxy.1 hz.1, by rw [erase_all_cons]; exact .cons hxy.2 hz.2⟩
     · cases ht
 
-theorem sim_tuple {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_tuple {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {es es' : List Expr}
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.Tuple es') = some T) :
@@ -129,7 +129,7 @@ theorem sim_tuple {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id
   follow sim_list hO W h hB h1 with xs ys N hx hr hg
   exact .ok (.tuple hx.1)
 
-theorem sim_finite_set {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_finite_set {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {es es' : List Expr} {B : Ty}
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.FiniteSet es' B) = some T) :
@@ -148,7 +148,7 @@ theorem sim_finite_set {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Lis
   · cases ht
 
 /-- The entries of a bag, of a list of their parts. -/
-theorem sim_bag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_bag_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {B : Ty} : ∀ {k : Nat} {es es' : List Expr}
     {acc acc' : List BagEntry}, es.length = 2 * k →
     List.Forall₂ (Run O P S n tys vs vs') es es' → (∀ a ∈ es', CtxBound Γ vs' a) →
@@ -178,7 +178,7 @@ theorem sim_bag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Li
     · cases h3
 
 /-- The entries of a map, of a list of their parts. -/
-theorem sim_map_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_map_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {K V : Ty} : ∀ {k : Nat} {es es' : List Expr}
     {acc acc' : List MapEntry}, es.length = 2 * k →
     List.Forall₂ (Run O P S n tys vs vs') es es' → (∀ a ∈ es', CtxBound Γ vs' a) →
@@ -212,7 +212,7 @@ theorem sim_map_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Li
       · cases h5
     · cases h3
 
-theorem sim_finite_bag {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_finite_bag {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {k : Nat} {es es' : List Expr} {B : Ty} (hk : es.length = 2 * k)
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.FiniteBag (pairsOf es') B) = some T) :
@@ -223,7 +223,7 @@ theorem sim_finite_bag {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Lis
   follow sim_bag_entries hO W hk h hB ht.1.1 .nil with xs ys N hx hr hg
   exact .ok (.bag (rb_vr hx))
 
-theorem sim_finite_map {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem sim_finite_map {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     (W : Two O P S GT σ Γ tys vs vs') {k : Nat} {es es' : List Expr} {d d' : Expr} {K V : Ty}
     (hk : es.length = 2 * k) (hd : Run O P S n tys vs vs' d d')
     (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}

@@ -218,7 +218,7 @@ inductive ADTSort : Type where
   | Sort (id : Id) (tparams : List Id) (invariant : Option Id) (equality : Option Id) : ADTSort
 
 inductive Interpretation : Type where
-  | Interpretation (id : Id) (tps : List Ty) (params : List Id) (body : Expr) : Interpretation
+  | Interpretation (id : Id) (tps : List Ty) (params : List Id) (ptypes : List Ty) (result : Ty) (body : Expr) : Interpretation
 
 inductive FunctionEquality : Type where
   | NoFunctionEquality : FunctionEquality
@@ -269,8 +269,12 @@ inductive BagOp : Type where
   | UnionOp : BagOp
   | DifferenceOp : BagOp
 
+inductive Callee : Type where
+  | Defined (id : Id) : Callee
+  | Uninterpreted (id : Id) : Callee
+
 inductive Instance : Type where
-  | Instance (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Instance
+  | Instance (callee : Callee) (tps : List Ty) (params : List Ty) (result : Ty) : Instance
 
 inductive IdPair : Type where
   | IdPair (fst : Id) (snd : Id) : IdPair
@@ -832,7 +836,7 @@ def lookup_interpretation (is : List Interpretation) (f : Id) (tps : List Ty) : 
     Result.Stuck
   | (List.cons i rest) =>
     (match i with
-    | (Interpretation.Interpretation g us _ _) =>
+    | (Interpretation.Interpretation g us _ _ _ _) =>
       (if _h : (f = g) ∧ (tps = us) then
         (Result.Ok i)
       else
@@ -2192,7 +2196,7 @@ def eval (O : Oracle) (P : Program) (guarded : Bool) (fuel : Int) (env : Env) (e
           (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
-            | (Interpretation.Interpretation _ _ params body) =>
+            | (Interpretation.Interpretation _ _ params _ _ body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
                 (eval O P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)
@@ -4281,7 +4285,7 @@ def comparing (cs : List Constructor) (ss : List ADTSort) (k : Ty) (t : Ty) : Op
   else
     Option.none)
 
-def find_instance (gt : List Instance) (g : Id) (tps : List Ty) : Option Instance :=
+def find_instance (gt : List Instance) (g : Callee) (tps : List Ty) : Option Instance :=
   (match gt with
   | List.nil =>
     Option.none
@@ -4300,7 +4304,7 @@ def invariant_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List T
     | Option.none =>
       true
     | (Option.some f) =>
-      (match (find_instance gt f tps) with
+      (match (find_instance gt (Callee.Defined f) tps) with
       | (Option.some (Instance.Instance _ _ ts r)) =>
         ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (List.cons (Ty.ADTType s tps) List.nil))))
       | Option.none =>
@@ -4752,7 +4756,20 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.FunctionInvocation g tps args) =>
-      (match (find_instance gt g (erase_all (subst_types sub tps))) with
+      (match (find_instance gt (Callee.Defined g) (erase_all (subst_types sub tps))) with
+      | (Option.some (Instance.Instance _ _ ts u)) =>
+        (match (type_of_list P gt sub ctx args) with
+        | (Option.some ats) =>
+          (if _h : ats = (erase_all ts) then
+            (Option.some (erase u))
+          else
+            Option.none)
+        | Option.none =>
+          Option.none)
+      | Option.none =>
+        Option.none)
+    | (Expr.UninterpretedCall f tps args) =>
+      (match (find_instance gt (Callee.Uninterpreted f) (erase_all (subst_types sub tps))) with
       | (Option.some (Instance.Instance _ _ ts u)) =>
         (match (type_of_list P gt sub ctx args) with
         | (Option.some ats) =>
@@ -5011,19 +5028,29 @@ def ids_fit_exactly (xs : List Id) (ts : List Ty) : Bool :=
     | (List.cons _ more) =>
       (ids_fit_exactly rest more)))
 
+def instance_body_ok (P : Program) (gt : List Instance) (sub : List Param) (ids : List Id) (pts : List Ty) (r : Ty) (body : Expr) (ts : List Ty) (u : Ty) : Bool :=
+  (((ids_fit_exactly ids ts) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body)))
+
 def instances_ok (P : Program) (gt : List Instance) (insts : List Instance) : Bool :=
   (match insts with
   | List.nil =>
     true
-  | (List.cons (Instance.Instance g tps ts u) rest) =>
+  | (List.cons (Instance.Instance c tps ts u) rest) =>
     ((match P with
-    | (Program.Program fs _ _ _ _ _) =>
-      (match (lookup_fun fs g) with
-      | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
-        (let sub := (zip_params tparams tps)
-        (((ids_fit_exactly ids ts) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
-      | _ =>
-        false)) && (instances_ok P gt rest)))
+    | (Program.Program fs _ _ is _ _) =>
+      (match c with
+      | (Callee.Defined g) =>
+        (match (lookup_fun fs g) with
+        | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
+          (instance_body_ok P gt (zip_params tparams tps) ids pts r body ts u)
+        | _ =>
+          false)
+      | (Callee.Uninterpreted f) =>
+        (match (lookup_interpretation is f (erase_all tps)) with
+        | (Result.Ok (Interpretation.Interpretation _ _ ids pts r body)) =>
+          (instance_body_ok P gt List.nil ids pts r body ts u)
+        | _ =>
+          false))) && (instances_ok P gt rest)))
 
 def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
   (match tys with
@@ -6710,7 +6737,7 @@ def eval_with (O : Oracle) (qa : Question → Bool) (P : Program) (guarded : Boo
           (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
-            | (Interpretation.Interpretation _ _ params body) =>
+            | (Interpretation.Interpretation _ _ params _ _ body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
                 (eval_with O qa P guarded (fuel - (1 : Int)) (Env.Env List.nil bs) body)

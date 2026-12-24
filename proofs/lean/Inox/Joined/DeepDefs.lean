@@ -46,7 +46,7 @@ def noDflts (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : Lis
 end
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
   (total opn : Bool)
 
 mutual

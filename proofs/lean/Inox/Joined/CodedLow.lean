@@ -83,7 +83,7 @@ theorem dfltCtxOk_params {Γ : List (Id × Ty)} {L : List Id} (h : DfltCtxOk Γ 
 /-- The expressions of `dfltE` are of no other types, in any context whose types of the variables of
 `dfltN` are the type parameters. -/
 theorem dfltE_ty {cs : List Constructor} {ss : List ADTSort} {S : List (Id × Id)} {L : List Id}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
     ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)}, DfltCtxOk Γ L →
       dfltE cs ss S L n seen T = some e → tcE cs ss GT σ Γ e = some A → A = erase T := by

@@ -202,7 +202,7 @@ theorem GoodInsts.merge {gt1 gt2 : List Instance} (h1 : GoodInsts P gt1) (h2 : G
     by rw [instL_append]; exact instAgree_append _ _, instAgree_shadow h1 h2 (funsOk_of_ok h1)⟩
 
 /-- Instances as tuples are those of a list of instances of the semantics. -/
-theorem instL_surj (GT : List (Id × List Ty × List Ty × Ty)) :
+theorem instL_surj (GT : List (Callee × List Ty × List Ty × Ty)) :
     instL (GT.map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2) = GT := by
   simp [instL, Function.comp_def]
 
@@ -322,7 +322,7 @@ theorem captured_of_ctx {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr}
     exact ⟨T, hval x T a hG ha⟩
 
 /-- A closure whose body type checks, and whose captured values check, checks at its type. -/
-theorem closure_checks (hO : O.SoundRest) {GT : List (Id × List Ty × List Ty × Ty)}
+theorem closure_checks (hO : O.SoundRest) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
     {tys : List TypeBinding} {vs : List Binding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -520,7 +520,7 @@ theorem admissible_iff_tcv (hO : O.SoundRest) {T : Ty} {v : Value} :
 /-- A type-checked expression, in an environment of admissible values, has admissible values of its
 type, with any answers. -/
 theorem eval_with_admissible (hO : O.Sound) (qa : Question → Bool)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) {tys : List TypeBinding}
     {vs : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → admissible O P T a = true)

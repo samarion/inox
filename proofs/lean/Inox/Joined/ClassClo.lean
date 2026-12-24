@@ -105,7 +105,7 @@ theorem clo_ev {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : 
   all_goals exact this.elim
 
 section
-variable (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+variable (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
   (Γ : List (Id × Ty)) {U : Ty} {ps : List Param} {b : Expr} (tys : List TypeBinding)
   (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
     (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U) (htag : TyAgree σ tys)
@@ -301,7 +301,7 @@ theorem LamSame.capture_code {σ Γ : List (Id × Ty)} {tys : List TypeBinding} 
 /-- The closure of a lambda in an environment that binds types, equivalent to that in the same
 environment without types, is of the class of the closure over values of the classes of its captured
 values: the lambda reads its types only through its instance (`EV`), whose body type checks. -/
-theorem lam_csame {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem lam_csame {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr}
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Γ) b = some U)

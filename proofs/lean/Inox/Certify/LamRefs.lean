@@ -143,7 +143,7 @@ def lamNeed (R : InputRead) (L : Link) (c : Id) (kd : Id → LK) (as : List (Id 
 /-- The body `b` of a lambda of the parameters `ps`, of the types `Ts`, and of the result type `U`,
 which captures `as`, has values of its type (`typedAs_sound`). -/
 def lamValued (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
-    (V : List (Id × List Ty × List Ty × Ty)) (c : Id) (kd : Id → LK) (as : List (Id × Id))
+    (V : List (Callee × List Ty × List Ty × Ty)) (c : Id) (kd : Id → LK) (as : List (Id × Id))
     (ps : List Param) (b : Expr) (Ts : List Ty) (U : Ty) : Bool :=
   let Γ := capTys R L c kd as
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
@@ -502,7 +502,7 @@ theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
 theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Id × List Ty × List Ty)}
-    (hW : CallsV O R.program W) {V : List (Id × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
+    (hW : CallsV O R.program W) {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}

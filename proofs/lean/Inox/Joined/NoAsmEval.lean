@@ -322,11 +322,11 @@ theorem lookup_fun_mem_na : ∀ {fs : List FunDef} {f g' : Id} {tps ps : List Id
     · exact (lookup_fun_mem_na h).imp_right (List.mem_cons_of_mem _)
 
 theorem lookup_interpretation_mem_na : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
-    {a : Id} {us : List Ty} {ps : List Id} {b : Expr},
-    lookup_interpretation is f tps = .Ok (.Interpretation a us ps b) →
-      a = f ∧ Interpretation.Interpretation a us ps b ∈ is
-  | [], _, _, _, _, _, _, h => by simp [lookup_interpretation] at h
-  | .Interpretation _ _ _ _ :: rest, f, tps, _, _, _, _, h => by
+    {a : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr},
+    lookup_interpretation is f tps = .Ok (.Interpretation a us ps pts rt b) →
+      a = f ∧ Interpretation.Interpretation a us ps pts rt b ∈ is
+  | [], _, _, _, _, _, _, _, _, h => by simp [lookup_interpretation] at h
+  | .Interpretation _ _ _ _ _ _ :: rest, f, tps, _, _, _, _, _, _, h => by
     simp only [lookup_interpretation] at h
     split at h
     · rename_i hfa; cases h; exact ⟨hfa.1.symm, List.mem_cons_self⟩
@@ -353,8 +353,8 @@ theorem fun_noAsm {fs : List FunDef} {cs ss is eqs ft}
 
 theorem interp_noAsm {fs : List FunDef} {cs ss is eqs ft}
     (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S.it f = true) {tps : List Ty}
-    {a : Id} {us : List Ty} {ps : List Id} {b : Expr}
-    (h : lookup_interpretation is f tps = .Ok (.Interpretation a us ps b)) : noAsm S b = true := by
+    {a : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr}
+    (h : lookup_interpretation is f tps = .Ok (.Interpretation a us ps pts rt b)) : noAsm S b = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
   obtain ⟨rfl, hm⟩ := lookup_interpretation_mem_na h
   simpa [hS] using hP.1.2 _ hm

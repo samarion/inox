@@ -105,7 +105,7 @@ def noRich : List (Id × Ty) → List (Id × Ty) → Expr → Bool := fun _ _ _ 
 /-- The expression has a value, as found within `n` of its nested expressions and calls, where the
 functions of `W`, instantiated at the types that it gives, have values at arguments of its types. -/
 def valuedIn (W : List (Id × List Ty × List Ty)) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Id × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
+    (GT : List (Callee × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
     Nat → Bool → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → Expr → Bool
   | 0, _, _, _, _, _ => false
   | n + 1, q, σ, F, Γ, e =>
@@ -193,7 +193,7 @@ def valuedIn (W : List (Id × List Ty × List Ty)) (fs : List FunDef) (cs : List
 
 /-- The expression has a value, as found within `n` of its nested expressions and calls. -/
 def valued (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Id × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
+    (GT : List (Callee × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
     Nat → Bool → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → Expr → Bool :=
   valuedIn [] fs cs ss GT A
 
@@ -207,7 +207,7 @@ def FunsV (O : Oracle) (P : Program) (F : List (Id × List Ty)) (vs : List Bindi
 
 /-- What `valued` needs of the expressions of `A`: `R` says of the values of each type that they are
 rich, and `E` of environments that their values of the types of the variables are. -/
-structure Rich (O : Oracle) (P : Program) (GT : List (Id × List Ty × List Ty × Ty))
+structure Rich (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) (R : Ty → Value → Prop)
     (E : List (Id × Ty) → List Binding → Prop) : Prop where
   fo : ∀ T v, FoTy P T → TCV O P T v → R T v
@@ -221,7 +221,7 @@ structure Rich (O : Oracle) (P : Program) (GT : List (Id × List Ty × List Ty �
   app : ∀ Ts U w xs, R (.FunctionType Ts U) w → List.Forall₂ R Ts xs → ∃ r, Has O P w xs r
 
 /-- First-order values are rich, where no expression is of `A`. -/
-theorem rich_none {GT : List (Id × List Ty × List Ty × Ty)} :
+theorem rich_none {GT : List (Callee × List Ty × List Ty × Ty)} :
     Rich O P GT noRich (fun T v => FoTy P T ∧ TCV O P T v) fun _ _ => True where
   fo _ _ h1 h2 := ⟨h1, h2⟩
   nil := trivial
@@ -269,13 +269,13 @@ theorem lookup_filter_some {β : Type} {q : Id → Bool} : ∀ {F : List (Id × 
       · exact lookup_filter_some h
 
 /-- The value of a typed expression, of its type. -/
-def Val (O : Oracle) (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+def Val (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
     (tys : List TypeBinding) (Γ : List (Id × Ty)) (vs : List Binding) (e : Expr) : Prop :=
   ∃ v, (∃ m, eval O P true m (.Env tys vs) e = .Ok v) ∧
     ∀ T, tcE (pCs P) (pSs P) GT σ Γ e = some T → TCV O P T v
 
 section
-variable {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
   {Γ : List (Id × Ty)} {vs : List Binding}
 
 theorem valued_list (hO : EvalOk O P) : ∀ {es : List Expr} {As : List Ty}, (∀ e ∈ es, Val O P GT σ tys Γ vs e) →
@@ -488,7 +488,7 @@ theorem tcvl_same {T : Ty} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts x
       · exact hA A (.head _) ▸ h
       · exact tcvl_same hs (fun B hB => hA B (.tail _ hB)) x hm
 
-theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ : List (Id × Ty)} {K V : Ty} : ∀ {es : List ExprPair}, tcP cs ss GT σ Γ K V es = true →
       ∀ {k c : Expr}, ExprPair.ExprPair k c ∈ es →
         tcE cs ss GT σ Γ k = some K ∧ tcE cs ss GT σ Γ c = some V
@@ -548,7 +548,7 @@ theorem map_entries_val {m : Int} {env : Env} {K V : Ty} (hC : Cmp O P m (TCV O 
 
 set_option maxHeartbeats 800000 in
 /-- An expression of `valued` has a value, where the type parameters of `σ` are bound as in `tys`. -/
-theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (hW : CallsV O P W) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (hW : CallsV O P W) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
     {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E) :
     ∀ (n : Nat) (q : Bool) {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : W = [] ∨ tys = [])
@@ -1552,7 +1552,7 @@ theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (
   termination_by n => n
 
 /-- An expression that `valued` accepts has a value of its type. -/
-theorem valued_sound (hO : EvalOk O P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
     {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E)
     (n : Nat) (q : Bool) {σ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys)

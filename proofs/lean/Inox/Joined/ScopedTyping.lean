@@ -32,7 +32,7 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.TypeSubst (unitS)
 
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 /-- The expression names no type parameter: replacing them all by a type changes nothing. -/
 def NoTyParams (e : Expr) : Prop := Inox.TypeSubst.esubst unitS e = e

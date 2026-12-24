@@ -245,7 +245,7 @@ variable {O : Oracle}
 /-- A predicate that type checks (`tcE`) and holds of a value holds of the values that the typed
 relation relates it to. -/
 theorem holds_tr (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
     {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
     (hE : TEnv (· = O) P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
     (hp : tcE (pCs P) (pSs P) GT σ ((x, B) :: Γ) p = some .BooleanType) {a b : Value}

@@ -84,8 +84,8 @@ theorem ResultsTyped.mono {O : Oracle} {P : Program} {S S' : Env → Ty → Valu
 /-- `v` is the interpretation of an uninterpreted function of the type `T`, at the type arguments of the
 interpretation. -/
 def InputRead.InterpOf (R : InputRead) (T : Ty) (v : Value) : Prop :=
-  ∃ f tparams T0 tps ps b, (f, tparams, T0) ∈ R.unintTys ∧
-    Interpretation.Interpretation f tps ps b ∈ R.interps ∧ tparams.length = tps.length ∧
+  ∃ f tparams T0 tps ps b pts rt, (f, tparams, T0) ∈ R.unintTys ∧
+    Interpretation.Interpretation f tps ps pts rt b ∈ R.interps ∧ tparams.length = tps.length ∧
     T = tyAt (tparams.zip tps) T0 ∧ v = interpClosure T ps b
 
 /-- The function values that the input `R` applies, at their types: the interpretations of its
@@ -165,14 +165,22 @@ theorem callsTyped_vars {O : Oracle} {R R' : InputRead} {n : Nat} {vs : List Val
 def InputRead.CallsChecked (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   R.CallsTyped O R.vars.length (R.bindsOf vs)
 
+/-- The interpretations of the uninterpreted functions declare the types of these functions, at the type
+arguments of the interpretation. -/
+def InputRead.InterpsDeclared (R : InputRead) : Prop :=
+  ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b pts rt,
+    Interpretation.Interpretation f tps ps pts rt b ∈ R.interps → tparams.length = tps.length →
+      DeclaredAt (tyAt (tparams.zip tps) T) pts rt
+
 /-- The interpretations of the uninterpreted functions that the definitions call are function values of
-their types, at the type arguments of the interpretation: at arguments of the types of their parameters,
+their types, which they declare (`InterpsDeclared`), at the type arguments of the interpretation: at arguments of the types of their parameters,
 refinements included, their results are of the type of the result, where they have results. Those without
 type parameters have interpretations, and the contracts of the functions of the input hold
 (`ContractsHold`). -/
 def InputRead.InterpsOfTypes (O : Oracle) (R : InputRead) : Prop :=
   R.ContractsHold O ∧
-  (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
+  (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b pts rt, Interpretation.Interpretation f [] ps pts rt b ∈ R.interps) ∧
+  R.InterpsDeclared ∧
   ∀ T v, R.InterpOf T v → FunTyped O R T v ∧ O.has_type R.program (.Env [] []) v T = true
 
 /-- Arguments of the types of the parameters of a function value, whatever the refinements, are
@@ -207,11 +215,11 @@ theorem resultsRefined_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} 
 (`InterpsTyped`). -/
 theorem interpsTyped_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} {bs : List Binding}
     (hi : R.InterpsOfTypes O) (h : R.CallsTyped O n bs) : R.InterpsTyped O := by
-  refine ⟨hi.1, hi.2.1, fun f tparams T hf tps ps b hb hl => ?_⟩
+  refine ⟨hi.1, hi.2.1, fun f tparams T hf tps ps b pts rt hb hl => ?_⟩
   have hv : R.InterpOf (tyAt (tparams.zip tps) T) (interpClosure (tyAt (tparams.zip tps) T) ps b) :=
-    ⟨f, tparams, T, tps, ps, b, hf, hb, hl, rfl, rfl⟩
-  obtain ⟨h1, h2⟩ := hi.2.2 _ _ hv
-  exact ⟨h1, h2, fun htot => resultsRefined_of hO h htot hv h1⟩
+    ⟨f, tparams, T, tps, ps, b, pts, rt, hf, hb, hl, rfl, rfl⟩
+  obtain ⟨h1, h2⟩ := hi.2.2.2 _ _ hv
+  exact ⟨hi.2.2.1 f tparams T hf tps ps b pts rt hb hl, h1, h2, fun htot => resultsRefined_of hO h htot hv h1⟩
 
 /-- `CallsTyped` reads the program of an input, its variables and its uninterpreted functions. -/
 theorem callsTyped_congr {O : Oracle} {R R' : InputRead} {n : Nat} {bs : List Binding}

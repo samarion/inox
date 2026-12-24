@@ -400,9 +400,9 @@ def ctorSortP (cs : List Constructor) (c : Id) : Option Id :=
     | .Ok (.Constructor _ s _) => some s
     | _ => none
 
-/-- The instance of the function `g` at the type arguments `tps`, with the types of its
+/-- The instance of the function or uninterpreted function `g` at the type arguments `tps`, with the types of its
 parameters and of its result. -/
-def findInst (GT : List (Id × List Ty × List Ty × Ty)) (g : Id) (tps : List Ty) :
+def findInst (GT : List (Callee × List Ty × List Ty × Ty)) (g : Callee) (tps : List Ty) :
     Option (List Ty × Ty) :=
   (GT.find? fun q => q.1 == g && ebeqs (erase_all q.2.1) tps).map (·.2.2)
 
@@ -411,11 +411,11 @@ def tysSame (Ts Us : List Ty) : Bool := ebeqs Ts Us
 
 /-- The sort `s` has no invariant, or one with an instance of `GT` at `tps` that takes a data value
 of the sort and gives a Boolean. -/
-def invOk (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty) :
+def invOk (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty) :
     Bool :=
     match lookup_sort ss s with
     | .Ok (.Sort _ _ none _) => true
-    | .Ok (.Sort _ _ (some inv) _) => match findInst GT inv tps with
+    | .Ok (.Sort _ _ (some inv) _) => match findInst GT (.Defined inv) tps with
       | some (Ts, B) => ebeq (erase B) .BooleanType && tysSame (erase_all Ts) [.ADTType s tps]
       | _ => false
     | _ => false
@@ -461,7 +461,7 @@ mutual
 /-- The type of `e` in the context `Γ`, with the type parameters of `σ` replaced by their types,
 where the functions are called at the instances of `GT`: for the forms whose values the typed
 relation follows. -/
-def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
     (Γ : List (Id × Ty)) (e : Expr) : Option Ty :=
   match e with
   | .IntegerLiteral _ => some .IntegerType
@@ -574,7 +574,12 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | _, _ => none
   | .FunctionInvocation g tps args =>
     let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
-    match findInst GT g tps', tcL cs ss GT σ Γ args with
+    match findInst GT (.Defined g) tps', tcL cs ss GT σ Γ args with
+    | some (Ts, U), some As => if tysSame As (erase_all Ts) then some (erase U) else none
+    | _, _ => none
+  | .UninterpretedCall f tps args =>
+    let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
+    match findInst GT (.Uninterpreted f) tps', tcL cs ss GT σ Γ args with
     | some (Ts, U), some As => if tysSame As (erase_all Ts) then some (erase U) else none
     | _, _ => none
   | .FiniteSet es base =>
@@ -645,7 +650,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | _ => none
 
 /-- The pairs `es` have keys of the type `K` and values of the type `V`. -/
-def tcP (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+def tcP (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ : List (Id × Ty)) (Γ : List (Id × Ty)) (K V : Ty) (es : List ExprPair) : Bool :=
   match es with
   | [] => true
@@ -659,7 +664,7 @@ def tcP (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     tcP cs ss GT σ Γ K V rest
 
 /-- `tcE` of each expression. -/
-def tcL (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+def tcL (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
     (Γ : List (Id × Ty)) (es : List Expr) : Option (List Ty) :=
   match es with
   | [] => some []
@@ -790,6 +795,12 @@ theorem zip_lookup_erase (x : Id) : ∀ (tparams : List Id) (Us : List Ty),
     · rfl
     · exact zip_lookup_erase x tparams Us
 
+/-- `tyAgree_map`, of the resolution of an oracle. -/
+theorem tyAgree_resolve {O : Oracle} (hO : O.SoundRest) {σ : List (Id × Ty)} {tys : List TypeBinding}
+    (h : TyAgree σ tys) (Ts : List Ty) :
+    erase_all (O.resolve_all tys Ts) = erase_all (Ts.map (esubst fun x => σ.lookup x)) := by
+  rw [Intended.soundRest_resolve_all_eq hO]; exact tyAgree_map h Ts
+
 /-- Only the type arguments without refinements matter to `TyAgree`. -/
 theorem tyAgree_zip_erase {tparams : List Id} {Us : List Ty} {tenv : List TypeBinding}
     (h : TyAgree (tparams.zip (erase_all Us)) tenv) : TyAgree (tparams.zip Us) tenv := fun x => by
@@ -830,16 +841,61 @@ theorem tyAgree_bind {σ : List (Id × Ty)} {tenv : List TypeBinding} (h : TyAgr
       rw [e2, ih, esubst_tp, esubst_tp]
       simp [List.lookup_cons, hb]
 
-/-- The instances of `GT` are of functions of the program, with their declared types at the type
-arguments, up to erasure, and their bodies type check at their result types, in the context of the
-types of their parameters, with their type parameters bound to the type arguments. -/
-def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
-  ∀ q ∈ GT, ∃ nm tparams ids pts r body,
-    lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids pts r body) ∧
+/-- The instance `q` is of a function of the program, with its declared types at the type arguments,
+up to erasure, and its body type checks at its result type, in the context of the types of its
+parameters, with its type parameters bound to the type arguments; or it is of an uninterpreted
+function, with the types that its interpretation at the type arguments declares. -/
+def InstOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+    (q : Callee × List Ty × List Ty × Ty) : Prop :=
+  match q.1 with
+  | .Defined g => ∃ nm tparams ids pts r body,
+    lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
     ids.length = q.2.2.1.length ∧
     (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
       erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r)) ∧
     tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2)
+  | .Uninterpreted f => ∃ nm us ids pts r body,
+    lookup_interpretation (progInterps P) f (erase_all q.2.1) =
+      .Ok (.Interpretation nm us ids pts r body) ∧
+    ids.length = q.2.2.1.length ∧
+    (erase_all q.2.2.1 = erase_all pts ∧ erase q.2.2.2 = erase r) ∧
+    tcE (pCs P) (pSs P) GT [] (ids.zip q.2.2.1) body = some (erase q.2.2.2)
+
+/-- The instances of `GT` are of functions and uninterpreted functions of the program (`InstOk`). -/
+def GTOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ q ∈ GT, InstOk P GT q
+
+/-- The call of the uninterpreted function `f` at the type arguments `tps`, without refinements, on
+the values `vs`. -/
+noncomputable def unintCall (O : Oracle) (P : Program) (n : Int) (f : Id) (tps : List Ty)
+    (vs : List Value) : Result Value :=
+  if n ≤ 0 then .OutOfFuel else
+  match lookup_interpretation (progInterps P) f tps with
+  | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
+    | .Ok bs => eval O P true (n - 1) (.Env [] bs) body
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel
+  | .Stuck => .Stuck
+  | .OutOfFuel => .OutOfFuel
+
+/-- The evaluation of a call of an uninterpreted function: its arguments, then the call. -/
+theorem eval_unint_eq {O : Oracle} {P : Program} {n : Int} {tys : List TypeBinding}
+    {vs : List Binding} {f : Id} {tps : List Ty} {args : List Expr} :
+    eval O P true n (.Env tys vs) (.UninterpretedCall f tps args) =
+      match eval_list O P true n (.Env tys vs) args with
+      | .Ok xs => unintCall O P n f (erase_all (O.resolve_all tys tps)) xs
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  cases P
+  rw [eval]
+  split <;> simp_all only [unintCall, env_types, progInterps, dite_eq_ite]
+
+theorem eval_unintCall {O : Oracle} {P : Program} {n : Int} {tys : List TypeBinding}
+    {vs : List Binding} {f : Id} {tps : List Ty} {args : List Expr} {xs : List Value}
+    (h : eval_list O P true n (.Env tys vs) args = .Ok xs) :
+    eval O P true n (.Env tys vs) (.UninterpretedCall f tps args) =
+      unintCall O P n f (erase_all (O.resolve_all tys tps)) xs := by
+  rw [eval_unint_eq, h]
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 
@@ -943,7 +999,7 @@ inductive TRg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Na
       (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
       TRg Ws P R d (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
-      (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+      (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
@@ -1133,7 +1189,7 @@ inductive TRi (P : Program) :
       (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
       TRi P Ws l (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {Ws : Oracle → Prop} {l : Leaf} {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
-      (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+      (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
@@ -2254,8 +2310,8 @@ theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
 omit hW hpred in
 /-- A call of an instance of `GT` on related arguments, given that the evaluation of its body with
 less fuel keeps the relation. -/
-theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
-    (hbody : 0 < n → ∀ q ∈ GT, q.1 = g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
+theorem tr_call_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    (hbody : 0 < n → ∀ q ∈ GT, q.1 = .Defined g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
       {r : Ty} {body : Expr}, lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
       ∀ {tys : List TypeBinding} {vs1 vs2 : List Binding},
         tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) →
@@ -2263,7 +2319,7 @@ theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
         Side l (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
         ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env tys vs1) body)
           (fun m => eval O P true m (.Env tys vs2) body))
-    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Defined g) tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
@@ -2290,8 +2346,9 @@ theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hGT q hmem
-            rw [hq1] at hl
+            have hq0 := hGT q hmem
+            rw [InstOk, hq1] at hq0
+            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hq0
             cases hfd.symm.trans hl
             rw [hqe] at hok hlen
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (Ws := Ws) (P := .Program fs cs ss is eq x)
@@ -2321,14 +2378,76 @@ theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
 
 omit hW in
 /-- A call of an instance of `GT` on related arguments. -/
-theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
-    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+theorem tr_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Defined g) tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
     ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) :=
   tr_call_body hGT (fun hn _ _ _ _ _ _ _ _ _ _ _ _ _ hok hE hag hB =>
     hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag hB) hg tps0 tenv hxy hag
+
+omit hW hpred in
+/-- A call of an uninterpreted function at an instance of `GT` on related arguments, given that the
+evaluation of the body of its interpretation with less fuel keeps the relation. -/
+theorem tr_unint_body {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    (hbody : 0 < n → ∀ q ∈ GT, q.1 = .Uninterpreted f → ∀ {ids : List Id} {body : Expr}
+      {vs1 vs2 : List Binding},
+        tcE (pCs P) (pSs P) GT [] (ids.zip q.2.2.1) body = some (erase q.2.2.2) →
+        TEnvq Ws P l (ids.zip q.2.2.1) vs1 vs2 →
+        Side l (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
+        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env [] vs1) body)
+          (fun m => eval O P true m (.Env [] vs2) body))
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Uninterpreted f) tps = some (Ts, U))
+    {xs ys : List Value} (hxy : TRLq Ws P l (erase_all Ts) xs ys) :
+    ER (TRq Ws P l (erase U)) (unintCall O P n f tps xs) (fun m => unintCall O P m f tps ys) := by
+  intro r hr
+  unfold findInst at hg
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+  have hmem := List.mem_of_find?_eq_some hq
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  obtain ⟨hq1, hq2⟩ := hqp
+  have hq2 := ebeqs_sound hq2
+  have hq0 := hGT q hmem
+  rw [InstOk, hq1] at hq0
+  obtain ⟨_, _, params, _, _, body, hl, hlen, -, hok⟩ := hq0
+  rw [hq2] at hl
+  rw [hqe] at hok hlen
+  simp only [unintCall, hl] at hr ⊢
+  split at hr
+  · cases hr
+  · rename_i hn
+    split at hr
+    · rename_i bs hbs
+      obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (Ws := Ws) (P := P) [] []) hxy hbs
+      simp only [append_env_nil, List.append_nil] at hE
+      obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 (by rw [hqe]; exact hok)
+        (by rw [hqe]; exact hE)
+        ⟨fun _ _ => by
+          rw [hqe]
+          have h1 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
+            fun x _ _ => by simp [ibVarTy, lookup_var]
+          have h2 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs'
+            fun x _ _ => by simp [ibVarTy, lookup_var]
+          simp only [append_env_nil, List.append_nil] at h1 h2
+          exact ⟨h1, h2⟩⟩ r hr
+      rw [hqe, erase_erase] at hrr
+      refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
+      dsimp only
+      rw [ite_eq_right (by omega), hbs']
+      exact hN (m - 1) (by omega)
+    · cases hr
+    · cases hr
+
+omit hW in
+/-- A call of an uninterpreted function at an instance of `GT` on related arguments. -/
+theorem tr_unint {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Uninterpreted f) tps = some (Ts, U))
+    {xs ys : List Value} (hxy : TRLq Ws P l (erase_all Ts) xs ys) :
+    ER (TRq Ws P l (erase U)) (unintCall O P n f tps xs) (fun m => unintCall O P m f tps ys) :=
+  tr_unint_body hGT (fun hn _ _ _ _ _ _ _ hok hE hB =>
+    hpred hn GT hGT _ _ _ _ _ _ _ hok hE tyAgree_nil hB) hg hxy
 
 end
 

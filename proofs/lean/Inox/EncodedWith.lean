@@ -247,7 +247,7 @@ theorem uninterp_invW {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List
         eval_with O qa Q true (fuel - 1) (Env.Env [] bs) body = .Ok v := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params pts r body) := h
   rw [eval_with] at hc
   split at hc
   · next vs hvs =>
@@ -272,7 +272,7 @@ theorem uninterp_funW {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List
       eval_with O qa Q true (fuel - 1) (Env.Env [] bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
+  obtain ⟨_, _, h⟩ : ∃ pts r, lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params pts r body) := h
   rw [eval_with, hvs]
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]

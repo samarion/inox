@@ -289,7 +289,7 @@ invariant, a function of one argument, if it has one, and its equality, a
 function of two arguments, if it has one: the sort is then a quotient (Inox's `IsQuotient`),
 whose values are compared by their representations (see Equality). It also
 gives the uninterpreted functions of a model, one function of the arguments for
-each instantiation, and how functions are compared, which is a proposition:
+each instantiation, with the types of its parameters and of its result, and how functions are compared, which is a proposition:
 under `NoFunctionEquality` (Inox's default) no two functions are equal, and
 under `ExtensionalEquality` they are equal when they agree on every input. Last, it
 says whether the values of function types are partial or total (see Types
@@ -309,7 +309,7 @@ terminate on their domains) it has a value on each of them.
   (Sort (id Id) (tparams (List Id)) (invariant (Option Id)) (equality (Option Id))))
 
 (datatype Interpretation
-  (Interpretation (id Id) (tps (List Type)) (params (List Id)) (body Expr)))
+  (Interpretation (id Id) (tps (List Type)) (params (List Id)) (ptypes (List Type)) (result Type) (body Expr)))
 
 (datatype FunctionEquality
   (NoFunctionEquality)
@@ -2257,7 +2257,7 @@ model rather than by the program.
     ((Nil) (Stuck))
     ((Cons i rest)
       (match i
-        ((Interpretation g us _ _)
+        ((Interpretation g us _ _ _ _)
           (if (and (= f g) (= tps us)) (Ok i) (lookup-interpretation rest f tps)))))))
 
 (case eval (UninterpretedCall f tps args)
@@ -2268,7 +2268,7 @@ model rather than by the program.
         ((Program _ _ _ is _ _)
           (let! ((i (lookup-interpretation is f (erase-all (resolve-all (env-types env) tps)))))
             (match i
-              ((Interpretation _ _ params body)
+              ((Interpretation _ _ params _ _ body)
                 (let! ((bs (bind-all params vs)))
                   (eval P guarded (- fuel 1) (Env (Nil) bs) body))))))))))
 ```
@@ -2824,14 +2824,15 @@ check is of types without refinements: the types it gives have none (it erases
 those of variables, fields, parameters and results), and it never evaluates a
 predicate. It covers the forms whose
 values the proofs relate by their types; on any other form it gives no type.
-The check takes the functions of a program as
-*instances*: a function at type arguments, with the types of its parameters and
-of its result. A call type checks at an instance whose parameter types are
+The check takes the functions of a program, and the interpretations of its
+uninterpreted functions, as *instances*: a function at type arguments, with the
+types of its parameters and of its result. A call type checks at an instance whose parameter types are
 those of the arguments, and the instances are consistent when their types are
 the declared types of the function's parameters and result, with its type
 parameters standing for the instance's type arguments, and the body of each
 type checks at its result type, in the context of its parameter types
-(`instances-ok`). An instance is thus determined by the function and its type
+(`instances-ok`). The declared types of an uninterpreted function are those of
+its interpretation at the type arguments. An instance is thus determined by the function and its type
 arguments, so that consistent instances of different values agree. A type parameter of the closure's environment stands for the
 type it is bound to (`subst-type`, which also erases the type, as the check never
 looks inside refinements and dependent types: a type parameter in the base of a
@@ -3248,10 +3249,15 @@ they capture and read checked at the types that `value-type` gives them.
 (define (comparing (cs (List Constructor)) (ss (List Sort)) (k Type) (t Type)) (Option Type)
   (if (comparable-type (comparable-sorts cs ss) k) (Some t) (None)))
 
-(datatype Instance
-  (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type)))
+;; a function of the program or an uninterpreted function
+(datatype Callee
+  (Defined (id Id))
+  (Uninterpreted (id Id)))
 
-(define (find-instance (gt (List Instance)) (g Id) (tps (List Type))) (Option Instance)
+(datatype Instance
+  (Instance (callee Callee) (tps (List Type)) (params (List Type)) (result Type)))
+
+(define (find-instance (gt (List Instance)) (g Callee) (tps (List Type))) (Option Instance)
   (match gt
     ((Nil) (None))
     ((Cons i rest)
@@ -3265,7 +3271,7 @@ they capture and read checked at the types that `value-type` gives them.
       (match inv
         ((None) true)
         ((Some f)
-          (match (find-instance gt f tps)
+          (match (find-instance gt (Defined f) tps)
             ((Some (Instance _ _ ts r))
               (and (= (erase r) (BooleanType)) (= (erase-all ts) (Cons (ADTType s tps) (Nil)))))
             ((None) false)))))
@@ -3501,7 +3507,14 @@ they capture and read checked at the types that `value-type` gives them.
                 ((None) (None))))
             (_ (None))))
         ((FunctionInvocation g tps args)
-          (match (find-instance gt g (erase-all (subst-types sub tps)))
+          (match (find-instance gt (Defined g) (erase-all (subst-types sub tps)))
+            ((Some (Instance _ _ ts u))
+              (match (type-of-list P gt sub ctx args)
+                ((Some ats) (if (= ats (erase-all ts)) (Some (erase u)) (None)))
+                ((None) (None))))
+            ((None) (None))))
+        ((UninterpretedCall f tps args)
+          (match (find-instance gt (Uninterpreted f) (erase-all (subst-types sub tps)))
             ((Some (Instance _ _ ts u))
               (match (type-of-list P gt sub ctx args)
                 ((Some ats) (if (= ats (erase-all ts)) (Some (erase u)) (None)))
@@ -3645,24 +3658,35 @@ they capture and read checked at the types that `value-type` gives them.
       (and (and (is-type k (type-of P gt sub ctx a)) (is-type v (type-of P gt sub ctx b)))
         (type-of-pairs P gt sub ctx k v rest)))))
 
-;; the instances of `gt` are of functions of the program, at their declared types, and their
-;; bodies type check at their result types
+;; the types `ts` and `u` of an instance are the declared types `pts` and `r` of the parameters
+;; `ids` and of the result, for the type arguments `sub`, and `body` type checks at its result type
+(define (instance-body-ok (P Program) (gt (List Instance)) (sub (List Param)) (ids (List Id)) (pts (List Type)) (r Type) (body Expr) (ts (List Type)) (u Type)) Bool
+  (and
+    (and (ids-fit-exactly ids ts)
+      (and (= (erase-all ts) (erase-all (subst-types sub pts)))
+        (= (erase u) (erase (subst-type sub r)))))
+    (is-type (erase u) (type-of P gt sub (zip-params ids ts) body))))
+
+;; the instances of `gt` are of functions of the program, at their declared types, or of
+;; interpretations of uninterpreted functions, and their bodies type check at their result types
 (define (instances-ok (P Program) (gt (List Instance)) (insts (List Instance))) Bool
   (match insts
     ((Nil) true)
-    ((Cons (Instance g tps ts u) rest)
+    ((Cons (Instance c tps ts u) rest)
       (and
         (match P
-          ((Program fs _ _ _ _ _)
-            (match (lookup-fun fs g)
-              ((Ok (FunDef _ tparams ids pts r body))
-                (let ((sub (zip-params tparams tps)))
-                  (and
-                    (and (ids-fit-exactly ids ts)
-                      (and (= (erase-all ts) (erase-all (subst-types sub pts)))
-                        (= (erase u) (erase (subst-type sub r)))))
-                    (is-type (erase u) (type-of P gt sub (zip-params ids ts) body)))))
-              (_ false))))
+          ((Program fs _ _ is _ _)
+            (match c
+              ((Defined g)
+                (match (lookup-fun fs g)
+                  ((Ok (FunDef _ tparams ids pts r body))
+                    (instance-body-ok P gt (zip-params tparams tps) ids pts r body ts u))
+                  (_ false)))
+              ((Uninterpreted f)
+                (match (lookup-interpretation is f (erase-all tps))
+                  ((Ok (Interpretation _ _ ids pts r body))
+                    (instance-body-ok P gt (Nil) ids pts r body ts u))
+                  (_ false))))))
         (instances-ok P gt rest)))))
 
 (define (ids-fit-exactly (xs (List Id)) (ts (List Type))) Bool

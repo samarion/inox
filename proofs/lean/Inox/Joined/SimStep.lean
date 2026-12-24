@@ -46,7 +46,7 @@ theorem Sim.bool_or {R : Value → Value → Prop} {v w : Value} (h : R v w) (b 
 
 section
 variable (hO : EvalOk O P) {n : Int} (H : 0 < n → SimH O P S (n - 1))
-variable {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
 variable {tys : List TypeBinding} {vs vs' : List Binding}
 include hO
 
@@ -86,6 +86,24 @@ theorem sim_invocation (W : Two O P S GT σ Γ tys vs vs') {g : Id} {tps : List 
     have hx2 := hx.2
     rw [hTs, erase_all_erase_all] at hx2
     exact sim_call hO H W.gt h1 _ _ hx.1 hx2 fun tparams => tyAgree_bind W.tys tparams tps
+  · cases ht
+
+theorem sim_unintCall (W : Two O P S GT σ Γ tys vs vs') {f : Id} {tps : List Ty} {es es' : List Expr}
+    (h : List.Forall₂ (Run O P S n tys vs vs') es es') (hB : ∀ a ∈ es', CtxBound Γ vs' a) {T : Ty}
+    (ht : tcE (pCs P) (pSs P) GT σ Γ (.UninterpretedCall f tps es') = some T) :
+    Run O P S n tys vs vs' (.UninterpretedCall f tps es) (.UninterpretedCall f tps es') := by
+  unfold Run
+  simp only [tcE] at ht
+  split at ht
+  · next Ts U As h1 h2 =>
+    simp only [Option.ite_none_right_eq_some] at ht
+    have hTs := ebeqs_sound ht.1
+    simp only [eval_unint_eq]
+    follow sim_list hO W h hB h2 with xs ys N' hx hr' hg'
+    have hx2 := hx.2
+    rw [hTs, erase_all_erase_all] at hx2
+    rw [tyAgree_resolve hO.rest W.tys tps]
+    exact sim_unint H W.gt h1 hx.1 hx2
   · cases ht
 
 theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es es' : List Expr}
@@ -186,7 +204,7 @@ theorem sim_view (W : Two O P S GT σ Γ tys vs vs') {e e' : Expr} {op : List Ex
   cases e <;> simp only [view, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hv <;>
     obtain ⟨rfl, rfl⟩ := hv
   case FunctionInvocation => exact sim_invocation hO H W h hb ht
-  case UninterpretedCall => simp [tcE] at ht
+  case UninterpretedCall => exact sim_unintCall hO H W h hb ht
   case ADT => exact sim_adt hO H W h hb ht
   case Tuple => exact sim_tuple hO W h hb ht
   case FiniteSet => exact sim_finite_set hO W h hb ht

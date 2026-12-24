@@ -560,7 +560,7 @@ structure Ext (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   noEq : ∀ c, sort_equality (prog fs cs ss is) c = none
   noEq' : ∀ c, sort_equality (prog fs' cs' ss' is) c = none
   bodies : ∀ f g tps ps pts r b, lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → fo b = true
-  interps : ∀ f tps g us ps b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps b) →
+  interps : ∀ f tps g us ps pts rt b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts rt b) →
     fo b = true
 
 section

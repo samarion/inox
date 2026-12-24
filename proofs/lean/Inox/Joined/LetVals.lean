@@ -45,7 +45,7 @@ another expression `e1` of the same type, in an environment whose types agree wi
 closures of the two are equivalent. Where the classes don't go by results, this holds for every
 expression that type checks (`let_val`). -/
 def EvalSame [ByResults] (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (e : Expr) (U : Ty) : Prop :=
-  ∀ (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (tys : List TypeBinding) (e1 : Expr)
+  ∀ (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) (tys : List TypeBinding) (e1 : Expr)
     (vs1 vs2 : List Binding), GTOk P GT → TyAgree σ tys → tcE (pCs P) (pSs P) GT σ Γ e1 = some U →
     Inox.Equivalent.EV (.ClosureV [] e1 (.Env tys vs1)) (.ClosureV [] e (.Env [] vs1)) →
     CtxBound Γ vs1 (.Lambda [] e1) → CtxBound Γ vs1 (.Lambda [] e) → CtxBound Γ vs2 (.Lambda [] e) →
@@ -56,7 +56,7 @@ def EvalSame [ByResults] (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (e : 
 
 /-- `EvalSame` for the values of `e` itself in environments that bind no types. -/
 theorem EvalSame.nil {Γ : List (Id × Ty)} {e : Expr} {U : Ty} (h : EvalSame O P Γ e U)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U) {vs1 vs2 : List Binding}
     (hbd : CtxBound Γ vs1 (.Lambda [] e)) (hbd2 : CtxBound Γ vs2 (.Lambda [] e))
     (hs : EnvSame O P Γ vs1 vs2) {n : Int} {v : Value} (hv : eval O P true n (.Env [] vs1) e = .Ok v) :
@@ -68,7 +68,7 @@ environment of values of the same codes, and has none in both or in neither: the
 body of a closure without parameters. The first environment may bind type parameters, to types that
 agree with `σ`, and evaluate another expression `e1` of the same type at `σ`, where the closures of
 the two are equivalent. -/
-theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
+theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys)
     {e1 e : Expr} {U : Ty} (hT1 : tcE (pCs P) (pSs P) GT σ Γ e1 = some U)
     (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
@@ -130,7 +130,7 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     exact ⟨_, v', hbody hv'⟩
 
 /-- `let_val` of one expression, in environments that bind no types. -/
-theorem let_val_nil (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty × List Ty × Ty)}
+theorem let_val_nil (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {Γ : List (Id × Ty)} {e : Expr} {U : Ty}
     (hT : tcE (pCs P) (pSs P) GT [] Γ e = some U)
     (hl : ByResults.on → EvalSame O P Γ e U) {vs1 vs2 : List Binding}
@@ -181,7 +181,7 @@ theorem letsFn_none {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {vs : 
 /-- The function values of a lambda with lets around it, in environments whose values have the same
 codes, are of its type and have the same code. -/
 theorem letsFn_code (hO : O.Sound) (hTW : O.TypingWF P)
-    {GT GT' : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P GT')
+    {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P GT')
     {Γ : List (Id × Ty)} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {U : Ty}
     (hT : tcE (pCs P) (pSs P) GT [] Γ (Inox.Lowered.letsE ds (.Lambda ps b)) = some U)
     (hT' : tcE (pCs P) (pSs P) GT' [] Γ (.Lambda ps (Inox.Lowered.letsE ds b)) = some U)

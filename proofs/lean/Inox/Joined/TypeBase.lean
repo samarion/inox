@@ -36,6 +36,10 @@ open Inox.Semantics
 def progFuns : Program → List FunDef
   | .Program fs _ _ _ _ _ => fs
 
+/-- The interpretations of the uninterpreted functions of the program. -/
+def progInterps : Program → List Interpretation
+  | .Program _ _ _ is _ _ => is
+
 /-- The type `T` without refinements and dependent types, with the type parameters that `σ` binds
 replaced by their types: the substitution of the type check, which never looks inside refinements,
 so that a type parameter in the base of a refinement stands for its type as well. -/

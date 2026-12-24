@@ -27,9 +27,9 @@ namespace Inox.Joined
 open Inox.Semantics
 
 mutual
-/-- The calls of functions, at their type arguments with those of `σ` substituted, in the forms
+/-- The calls of functions and uninterpreted functions, at their type arguments with those of `σ` substituted, in the forms
 of `e` that `tcE` reads, invariants of the sorts of constructed data values included. -/
-def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (e : Expr) : List (Id × List Ty) :=
+def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (e : Expr) : List (Callee × List Ty) :=
   match e with
   | .Let _ v b | .Assume v b => tcCallsE cs ss σ v ++ tcCallsE cs ss σ b
   | .PropAssume a b | .PropImplies a b | .PropEquals a b | .ExtEquals a b =>
@@ -59,31 +59,36 @@ def tcCallsE (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) 
   | .ADT c tps args =>
     let inv := match ctorSortP cs c with
       | some s => match lookup_sort ss s with
-        | .Ok (.Sort _ _ (some g) _) => [(g, erase_all (tps.map (esubst fun x => σ.lookup x)))]
+        | .Ok (.Sort _ _ (some g) _) => [(.Defined g, erase_all (tps.map (esubst fun x => σ.lookup x)))]
         | _ => []
       | none => []
     inv ++ tcCallsL cs ss σ args
   | .Lambda _ b => tcCallsE cs ss σ b
   | .Application f args => tcCallsE cs ss σ f ++ tcCallsL cs ss σ args
   | .FunctionInvocation g tps args =>
-    (g, erase_all (tps.map (esubst fun x => σ.lookup x))) :: tcCallsL cs ss σ args
+    (.Defined g, erase_all (tps.map (esubst fun x => σ.lookup x))) :: tcCallsL cs ss σ args
+  | .UninterpretedCall f tps args =>
+    (.Uninterpreted f, erase_all (tps.map (esubst fun x => σ.lookup x))) :: tcCallsL cs ss σ args
   | _ => []
 /-- `tcCallsE` of each expression. -/
-def tcCallsL (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List Expr) : List (Id × List Ty) :=
+def tcCallsL (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List Expr) : List (Callee × List Ty) :=
   match es with
   | [] => []
   | e :: rest => tcCallsE cs ss σ e ++ tcCallsL cs ss σ rest
 /-- `tcCallsE` of each expression of each pair. -/
-def tcCallsP (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List ExprPair) : List (Id × List Ty) :=
+def tcCallsP (cs : List Constructor) (ss : List ADTSort) (σ : List (Id × Ty)) (es : List ExprPair) : List (Callee × List Ty) :=
   match es with
   | [] => []
   | .ExprPair a b :: rest => tcCallsE cs ss σ a ++ tcCallsE cs ss σ b ++ tcCallsP cs ss σ rest
 end
 
 /-- The instance of the function `g` at the type arguments `tps`, from its declared types, as
-`instances-ok` takes them (`esubst`). -/
-def tcInstOf (fs : List FunDef) (g : Id) (tps : List Ty) : Option ((Id × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
-  match lookup_fun fs g with
+`instances-ok` takes them (`esubst`). The declarations of the program have no types for its
+uninterpreted functions. -/
+def tcInstOf (fs : List FunDef) (g : Callee) (tps : List Ty) : Option ((Callee × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
+  match g with
+  | .Uninterpreted _ => none
+  | .Defined f => match lookup_fun fs f with
   | .Ok (.FunDef _ tparams _ pts r body) =>
     let σ := tparams.zip tps
     let s := esubst fun x => σ.lookup x
@@ -92,8 +97,8 @@ def tcInstOf (fs : List FunDef) (g : Id) (tps : List Ty) : Option ((Id × List T
 
 /-- `k` rounds of adding the instances of the calls of the bodies of the instances. -/
 def tcInstIter (fs : List FunDef) (cs : List Constructor)
-    (ss : List ADTSort) : Nat → List (Id × List Ty × List Ty × Ty) → List (Id × List Ty) →
-    List (Id × List Ty × List Ty × Ty)
+    (ss : List ADTSort) : Nat → List (Callee × List Ty × List Ty × Ty) → List (Callee × List Ty) →
+    List (Callee × List Ty × List Ty × Ty)
   | 0, GT, _ => GT
   | k + 1, GT, todo =>
     let new := todo.filter fun (g, tps) => !GT.any fun q => q.1 == g && Inox.Lowered.tysEqB q.2.1 tps
@@ -105,8 +110,10 @@ def tcInstIter (fs : List FunDef) (cs : List Constructor)
 /-- The instance `q` is of a function of the program at its declared types, and its body type checks
 at its result type, given the instances `GT`. -/
 def tcGtOne (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Id × List Ty × List Ty × Ty)) (q : Id × List Ty × List Ty × Ty) : Bool :=
-  match lookup_fun fs q.1 with
+    (GT : List (Callee × List Ty × List Ty × Ty)) (q : Callee × List Ty × List Ty × Ty) : Bool :=
+  match q.1 with
+  | .Uninterpreted _ => false
+  | .Defined g => match lookup_fun fs g with
   | .Ok (.FunDef _ tparams ids pts r body) =>
     let s := esubst fun x => (tparams.zip q.2.1).lookup x
     ids.length == q.2.2.1.length && etysEq q.2.2.1 (pts.map s) && etyEq q.2.2.2 (s r) &&
@@ -119,22 +126,26 @@ def tcGtOne (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
 /-- The instances of `GT` whose bodies type check, given those that are kept: those that don't are
 removed, `n` times. -/
 def tcGtKeep (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) :
-    Nat → List (Id × List Ty × List Ty × Ty) → List (Id × List Ty × List Ty × Ty)
+    Nat → List (Callee × List Ty × List Ty × Ty) → List (Callee × List Ty × List Ty × Ty)
   | 0, _ => []
   | n + 1, GT => if GT.all (tcGtOne fs cs ss GT) then GT
     else tcGtKeep fs cs ss n (GT.filter (tcGtOne fs cs ss GT))
 
-theorem tcGtOne_ok {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcGtOne_ok {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (h : GT.all (tcGtOne (progFuns P) (pCs P) (pSs P) GT) = true) : GTOk P GT := by
   intro q hq
   have := List.all_eq_true.mp h q hq
   unfold tcGtOne at this
+  split at this
+  · cases this
+  rename_i g hg
   split at this
   rotate_left
   · cases this
   rename_i nm tparams ids pts r body hl
   simp only [Bool.and_eq_true, beq_iff_eq] at this
   obtain ⟨⟨⟨hlen, hts⟩, hu⟩, hty⟩ := this
+  rw [InstOk, hg]
   refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu⟩, ?_⟩
   split at hty
   · rename_i U hU
@@ -144,11 +155,11 @@ theorem tcGtOne_ok {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
 
 /-- The instances that `b` calls and that these call, whose bodies type check. -/
 def gtOf (fs : List FunDef) (cs : List Constructor)
-    (ss : List ADTSort) (b : Expr) : List (Id × List Ty × List Ty × Ty) :=
+    (ss : List ADTSort) (b : Expr) : List (Callee × List Ty × List Ty × Ty) :=
   let GT := tcInstIter fs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
   tcGtKeep fs cs ss (GT.length + 1) GT
 
-theorem tcGtKeep_ok {P : Program} : ∀ (n : Nat) (GT : List (Id × List Ty × List Ty × Ty)),
+theorem tcGtKeep_ok {P : Program} : ∀ (n : Nat) (GT : List (Callee × List Ty × List Ty × Ty)),
     GTOk P (tcGtKeep (progFuns P) (pCs P) (pSs P) n GT)
   | 0, _ => gtOk_nil
   | n + 1, GT => by

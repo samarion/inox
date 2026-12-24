@@ -114,10 +114,10 @@ def linkHs (R : InputRead) (r : TermSteps) (L : Link) (_As : List Ty) (B : Ty) (
   ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ L.fitsAt R r h B U = true
 
 theorem lookup_interpretation_some : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
-    {ps : List Id} {b : Expr}, Interpretation.Interpretation f tps ps b ∈ is →
+    {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr}, Interpretation.Interpretation f tps ps pts rt b ∈ is →
       ∃ i, lookup_interpretation is f tps = .Ok i
-  | [], _, _, _, _, h => by cases h
-  | .Interpretation g us ps' b' :: is, f, tps, ps, b, h => by
+  | [], _, _, _, _, _, _, h => by cases h
+  | .Interpretation g us ps' _ _ b' :: is, f, tps, ps, _, _, b, h => by
     rw [lookup_interpretation]
     split
     · exact ⟨_, rfl⟩
@@ -1276,13 +1276,13 @@ theorem tysGraph_appGraph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link
 /-- The interpretation of an uninterpreted function at the type arguments of the instance that `f`
 names is of the type of the function there (`Link.unintTyOf`). -/
 theorem interps_at {O : Oracle} {R : InputRead} (hit : R.InterpsTyped O) {L : Link} {f : Id} {T : Ty}
-    (hT : L.unintTyOf R f = some T) {ps : List Id} {b : Expr}
-    (hmi : Interpretation.Interpretation (L.fn f) (L.unintTargs f) ps b ∈ R.interps) :
+    (hT : L.unintTyOf R f = some T) {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr}
+    (hmi : Interpretation.Interpretation (L.fn f) (L.unintTargs f) ps pts rt b ∈ R.interps) :
     FunTyped O R T (interpClosure T ps b) ∧
       O.has_type R.program (.Env [] []) (interpClosure T ps b) T = true ∧
       (R.total = true → ResultsRefined O R T (interpClosure T ps b)) := by
   obtain ⟨tps, T0, hfm, -, hl, rfl⟩ := unintTyOf_spec hT
-  exact hit.2.2 _ tps T0 hfm _ ps b hmi hl
+  exact (hit.2.2 _ tps T0 hfm _ ps b _ _ hmi hl).2
 
 theorem interpTy_at {R : InputRead} {L : Link} {f : Id} {T : Ty} (hT : L.unintTyOf R f = some T) :
     interpTy R (L.fn f) (L.unintTargs f) = T := by
@@ -1290,8 +1290,8 @@ theorem interpTy_at {R : InputRead} {L : Link} {f : Id} {T : Ty} (hT : L.unintTy
   simp [interpTy, InputRead.unintTy, InputRead.unintTparams, hfd]
 
 theorem interpAt_at {R : InputRead} {L : Link} {f : Id} {T : Ty} (hT : L.unintTyOf R f = some T)
-    {f0 : Id} {θ : List Ty} {ps : List Id} {b : Expr}
-    (hl : lookup_interpretation R.interps (L.fn f) (L.unintTargs f) = .Ok (.Interpretation f0 θ ps b)) :
+    {f0 : Id} {θ : List Ty} {ps : List Id} {pts : List Ty} {rt : Ty} {b : Expr}
+    (hl : lookup_interpretation R.interps (L.fn f) (L.unintTargs f) = .Ok (.Interpretation f0 θ ps pts rt b)) :
     interpAt R (L.fn f) (L.unintTargs f) = interpClosure T ps b := by
   simp only [interpAt, hl]
   exact congrArg (interpClosure · ps b) (interpTy_at hT)
@@ -1307,7 +1307,7 @@ theorem interp_plain {O : Oracle} {R : InputRead} (hit : R.InterpsTyped O) {r : 
   obtain ⟨rfl, hfn⟩ := htp0 (plainFn_spec hp).2
   have hff : f' = L.fn f := by simpa using List.find?_some hfd
   subst hff
-  obtain ⟨ps0, b0, hmi0⟩ := hit.2.1 _ _ (List.mem_of_find?_eq_some hfd)
+  obtain ⟨ps0, b0, _, _, hmi0⟩ := hit.2.1 _ _ (List.mem_of_find?_eq_some hfd)
   rw [(ukey_spec (ukey_plain hp)).2]
   exact lookup_interpretation_some hmi0
 
@@ -1329,7 +1329,7 @@ interpretation there, as a closure at any type `T` of the function. -/
 theorem unintEvalAt_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (T : Ty) {f : Id} {θ : List Ty} {fuel : Int} {vs : List Value} {v : Value}
     (hv : unintEvalAt noGraph O R.program fuel f θ vs = .Ok v) :
-    ∃ ps b, Interpretation.Interpretation f θ ps b ∈ R.interps ∧
+    ∃ ps b pts rt, Interpretation.Interpretation f θ ps pts rt b ∈ R.interps ∧
       apply O R.program true fuel (interpClosure T ps b) vs = .Ok v := by
   unfold unintEvalAt at hv
   by_cases hpos : fuel ≤ 0
@@ -1337,9 +1337,9 @@ theorem unintEvalAt_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
   simp only [hpos, ite_false, InputRead.program] at hv
   split at hv
   · next f0 tps0 ps' b hl =>
-    obtain ⟨hmi, ps'', b', hi⟩ := lookup_interpretation_mem hl
+    obtain ⟨hmi, ps'', b', _, _, hi⟩ := lookup_interpretation_mem hl
     simp only [Interpretation.Interpretation.injEq] at hi
-    obtain ⟨h1, h2, rfl, rfl⟩ := hi
+    obtain ⟨h1, h2, rfl, rfl, rfl, rfl⟩ := hi
     subst f0 tps0
     split at hv
     · next bs' hbs' =>

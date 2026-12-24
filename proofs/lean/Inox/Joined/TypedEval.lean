@@ -455,8 +455,8 @@ theorem tcv_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionTy
       all_goals cases hr
 
 /-- A call of an instance of `GT` on values of type-checked closures has such values. -/
-theorem tcv_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
-    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+theorem tcv_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Defined g) tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs : List Value}
     (hx : TCVL O P (erase_all Ts) xs)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv))
@@ -481,8 +481,9 @@ theorem tcv_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) 
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hGT q hmem
-            rw [hq1] at hl
+            have hq0 := hGT q hmem
+            rw [InstOk, hq1] at hq0
+            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hq0
             cases hfd.symm.trans hl
             rw [hqe] at hok hlen
             have hE := ctxV_bind (ctxV_nil (vs := [])) hx hbs
@@ -495,9 +496,40 @@ theorem tcv_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) 
           all_goals cases hr
       all_goals cases hr
 
+/-- A call of an uninterpreted function at an instance of `GT` on values of type-checked closures has
+such values. -/
+theorem tcv_unint {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {f : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT (.Uninterpreted f) tps = some (Ts, U))
+    {xs : List Value} (hx : TCVL O P (erase_all Ts) xs)
+    {r : Value} (hr : unintCall O P n f tps xs = .Ok r) : TCV O P (erase U) r := by
+  unfold findInst at hg
+  obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
+  have hmem := List.mem_of_find?_eq_some hq
+  have hqp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hqp
+  obtain ⟨hq1, hq2⟩ := hqp
+  have hq2 := ebeqs_sound hq2
+  have hq0 := hGT q hmem
+  rw [InstOk, hq1] at hq0
+  obtain ⟨_, _, params, _, _, body, hl, hlen, -, hok⟩ := hq0
+  rw [hq2] at hl
+  rw [hqe] at hok hlen
+  simp only [unintCall, hl] at hr
+  split at hr
+  · cases hr
+  · split at hr
+    · rename_i bs hbs
+      have hE := ctxV_bind (ctxV_nil (vs := [])) hx hbs
+      have hB := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
+        fun x _ _ => by simp [ibVarTy, lookup_var]
+      simp only [append_env_nil, List.append_nil] at hE hB
+      have := hpred (by omega) GT hGT _ _ _ (erase U) _ _ hok hE hB tyAgree_nil r hr
+      rwa [erase_erase] at this
+    all_goals cases hr
+
 end
 
-theorem tcv_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {env : Env}
+theorem tcv_list {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {env : Env}
     {n : Int} : ∀ {es : List Expr} {Ts : List Ty}, tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
     (∀ a ∈ es, ∀ T, tcE (pCs P) (pSs P) GT σ Γ a = some T → ∀ v, eval O P true n env a = .Ok v →
       TCV O P (erase T) v) →
@@ -522,7 +554,7 @@ theorem tcv_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id 
       all_goals cases hv
     · cases h
 
-theorem tcv_bag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem tcv_bag_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     {env : Env} {n : Int} {T : Ty} : ∀ {es : List ExprPair} {acc ys : List BagEntry},
     eval_bag_entries O P true n env acc es = .Ok ys →
     (∀ x k, BagEntry.BagEntry x k ∈ acc → TCV O P (erase T) x) →
@@ -546,7 +578,7 @@ theorem tcv_bag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Li
       all_goals cases hv
     all_goals cases hv
 
-theorem tcv_map_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
+theorem tcv_map_entries {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
     {env : Env} {n : Int} {K V : Ty} : ∀ {es : List ExprPair} {acc ys : List MapEntry},
     eval_map_entries O P true n env acc es = .Ok ys →
     (∀ k w, MapEntry.MapEntry k w ∈ acc → TCV O P (erase K) k ∧ TCV O P (erase V) w) →
@@ -581,7 +613,7 @@ theorem tcv_prop {Γ : List (Id × Ty)} {vs : List Binding} (h : CtxV O P Γ vs)
 
 section
 variable (hO : O.SoundRest) (hM : CallMono O P) {n : Int} (hpred : 0 < n → TcvH O P (n - 1))
-  {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 include hO hM hpred hGT
 
 theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
@@ -789,6 +821,26 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
             simp only [env_types] at hv
             exact tcv_call hpred hGT hg tps tys hx (fun tparams => tyAgree_bind hag tparams tps) hv
           all_goals cases hv
+        · cases hok
+      · cases hok
+    case UninterpretedCall f tps args =>
+      split at hok
+      · rename_i Ts U As hg hAs
+        split at hok
+        · rename_i hsame
+          cases hok
+          have hAT := ebeqs_sound hsame
+          subst hAT
+          rw [erase_erase]
+          obtain ⟨xs, hxs⟩ : ∃ xs, eval_list O P true n (.Env tys vs) args = .Ok xs := by
+            rw [eval] at hv
+            split at hv
+            · exact ⟨_, by assumption⟩
+            all_goals cases hv
+          rw [eval_unintCall hxs, tyAgree_resolve hO hag tps] at hv
+          have hx := tcv_list hAs (IHL args (by omega)) hxs
+          rw [erase_all_erase_all] at hx
+          exact tcv_unint hpred hGT hg hx hv
         · cases hok
       · cases hok
     case ADT c tps args =>
@@ -1154,7 +1206,7 @@ theorem ResAll.mono {O : Oracle} {P : Program} {f : Value} {xs : List Value}
 
 /-- `tcv_eval`, with any answers. -/
 theorem eval_with_tcv (hO : O.Sound) (qa : Question → Bool)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) {tys : List TypeBinding}
     {vs : List Binding} (hE : CtxV O P Γ vs) (hB : CtxBound Γ vs e)
     (hag : TyAgree σ tys) {n : Int} {v : Value}

@@ -31,7 +31,7 @@ open Inox.Semantics
 def ctxL (ctx : List Param) : List (Id × Ty) := ctx.map fun | .Param x t => (x, t)
 
 /-- Instances of the semantics as tuples. -/
-def instL (gt : List Instance) : List (Id × List Ty × List Ty × Ty) :=
+def instL (gt : List Instance) : List (Callee × List Ty × List Ty × Ty) :=
   gt.map fun | .Instance g tps ts u => (g, tps, ts, u)
 
 @[simp] theorem ctxL_nil : ctxL [] = [] := rfl
@@ -183,7 +183,7 @@ theorem selTy_erased {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps :
     · cases h
   · cases h
 
-theorem find_instance_eq (g : Id) (tps : List Ty) : ∀ gt : List Instance,
+theorem find_instance_eq (g : Callee) (tps : List Ty) : ∀ gt : List Instance,
     (find_instance gt g tps).map (fun | .Instance _ _ ts u => (ts, u)) = findInst (instL gt) g tps
   | [] => rfl
   | .Instance h us ts u :: gt => by
@@ -611,7 +611,7 @@ theorem selector_type_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (t
       rfl
   all_goals rfl
 
-theorem tcL_mem' {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcL_mem' {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ : List (Id × Ty)} {Γ : List (Id × Ty)} : ∀ {es : List Expr} {As : List Ty},
     tcL cs ss GT σ Γ es = some As → ∀ A ∈ As, ∃ a ∈ es, tcE cs ss GT σ Γ a = some A
   | [], As, h, A, hA => by simp only [tcL, Option.some.injEq] at h; subst h; cases hA
@@ -640,7 +640,7 @@ theorem forall_of_erase_all : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ T �
     · exact forall_of_erase_all h.2 T hT
 
 /-- The types that `tcE` gives are erased. -/
-theorem tcE_erased {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcE_erased {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ : List (Id × Ty)} : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T,
     tcE cs ss GT σ Γ e = some T → erase T = T := by
   intro s
@@ -681,12 +681,12 @@ theorem tcE_erased {cs : List Constructor} {ss : List ADTSort} {GT : List (Id ×
       | (obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
          simp only [erase, erase_all_erase_all]; rw [ih' hU (by omega)])
 
-theorem tcE_erased' {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcE_erased' {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ : List (Id × Ty)} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : tcE cs ss GT σ Γ e = some T) : erase T = T :=
   tcE_erased _ e (Nat.lt_succ_self _) Γ T h
 
-theorem tcL_erased' {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcL_erased' {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ : List (Id × Ty)} {Γ : List (Id × Ty)} {es : List Expr} {As : List Ty}
     (h : tcL cs ss GT σ Γ es = some As) : erase_all As = As :=
   erase_all_of_forall fun A hA => by

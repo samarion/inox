@@ -1206,7 +1206,7 @@ theorem trp_tcv {T : Ty} {a b : Value} (h : TRp S T a b) : TCV O P T a ∧ TCV O
 functions that a level calls have bodies of the level. The lambdas of a level take and give values of
 types of `perTy` and have bodies of the level below, which the level `0` hasn't; their closures are
 admitted, and have values where functions are total. -/
-structure Levels {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Id × List Ty × List Ty × Ty))
+structure Levels {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee × List Ty × List Ty × Ty))
     (Q : Nat → List (Id × Ty) → Parts) : Prop where
   prop : ∀ k σ, (Q k σ).prop = false
   ctor : ∀ k σ c g, (Q k σ).ctor c = true → ctorInv P c = some g → (Q k σ).call g = true
@@ -1231,7 +1231,7 @@ structure Levels {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Id × L
       ∃ n r, apply O P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r
 
 /-- Evaluation with the fuel `n` keeps the relation for expressions of the parts `Q`. -/
-def PerEval {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Id × List Ty × List Ty × Ty))
+def PerEval {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee × List Ty × List Ty × Ty))
     (Q : List (Id × Ty) → Parts) (n : Int) : Prop :=
   ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvp S Γ vs1 vs2 →
     TyAgree σ tys → (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
@@ -1241,7 +1241,7 @@ def PerEval {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Id × List T
 
 /-- The closures of a lambda in related environments, applied to related arguments, have related
 results, given that the evaluation of its body keeps the relation. -/
-theorem per_apply_clo {GT : List (Id × List Ty × List Ty × Ty)} {Q : List (Id × Ty) → Parts}
+theorem per_apply_clo {GT : List (Callee × List Ty × List Ty × Ty)} {Q : List (Id × Ty) → Parts}
     (hB : ∀ n, PerEval S GT Q n) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
     (hU : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U)
     (hTs : perTys P (lamTys σ ps) = true) (hU' : perTy P (erase U) = true)
@@ -1273,7 +1273,7 @@ theorem per_apply_clo {GT : List (Id × List Ty × List Ty × Ty)} {Q : List (Id
 
 section
 variable (hO : O.SoundRest) (hM : CallMono O P) (hA : ApplyMono O P)
-  {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
   {Q : Nat → List (Id × Ty) → Parts} (hQ : Levels S GT Q)
 
 include hA in

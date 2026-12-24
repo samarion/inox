@@ -44,7 +44,7 @@ abbrev T0 : Ty := .FunctionType [.UnitType] .IntegerType
 theorem kn_T0 : Kn P0 T0 := by decide
 
 /-- The instance of `F` that the body of `f0` calls. -/
-def GT0 : List (Id × List Ty × List Ty × Ty) := [(F, [], [], .PropType)]
+def GT0 : List (Callee × List Ty × List Ty × Ty) := [(F, [], [], .PropType)]
 
 theorem gtOk_GT0 : GTOk P0 GT0 := by
   intro q hq

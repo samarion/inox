@@ -1093,7 +1093,7 @@ theorem feval_notIsC_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fue
 /-- A disjunction of the test that `y` is not of `C` and of a let of the field `f` of `y`, whose
 values are of an instance whose constructors `C` have `f`, evaluates as the disjunction with the
 let inlined. -/
-theorem feval_orGuardLet {A : Asm} {G : Graph} {O : Oracle} {S : LSig} {Cd : Vals}
+theorem feval_orGuardLet {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {S : LSig} {Cd : Vals}
     (hA : Inox.FLocal.ALocal A) (hD : DataSig Ps S) {fuel : Int} {env : Env}
     {y b b' : Expr} {x C f s : Id} {m : Nat}
     (hy : ∀ v, fevalA A G O Ps fuel env y = .Ok v → Has S.kinds Cd (.data s) v)

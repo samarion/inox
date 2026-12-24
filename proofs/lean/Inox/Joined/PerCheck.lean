@@ -36,7 +36,7 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 /-! ## The levels of a program -/
 
 section
-variable (P : Program) (GT : List (Id × List Ty × List Ty × Ty))
+variable (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
 
 /-- The evaluation of `e` by the parts `Q` keeps the relation of functions by their results, at a type
 that it speaks of. -/
@@ -133,7 +133,7 @@ theorem perTys_defs {fs' : List FunDef} :
   | T :: Ts => by simp only [perTys, perTy_defs (fs' := fs') T, perTys_defs (fs' := fs') Ts]
 end
 
-variable {GT : List (Id × List Ty × List Ty × Ty)}
+variable {GT : List (Callee × List Ty × List Ty × Ty)}
 
 theorem mkParts_defs (S : List Id) (below : Option (List (Id × Ty) → Parts)) :
     mkParts (.Program fs cs ss is fe ft) GT S below = mkParts (defsProg fs cs ss) GT S below := by
@@ -173,7 +173,7 @@ theorem sameB_defs (Γ : List (Id × Ty)) (e : Expr) :
 
 end
 
-variable {O : Oracle} {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 theorem callsFix_ok {below : Option (List (Id × Ty) → Parts)} : ∀ (n : Nat) (S : List Id),
     (callsFix P GT below n S).all
@@ -199,7 +199,7 @@ theorem levelParts_succ (k : Nat) : levelParts P GT (k + 1) =
 
 /-- The oracle admits the closures of the lambdas of the levels, in environments of values of the
 types of their variables, and closures equivalent to ones that it admits. -/
-structure AdmitsSame (O : Oracle) (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop where
+structure AdmitsSame (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop where
   lam : ∀ k σ Γ ps b U, (levelParts P GT k σ).lam Γ ps b = true →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U →
     ∀ tys vs vs', TyAgree σ tys → TEnvp (fnSpec O P) Γ vs vs' → CtxBound Γ vs (.Lambda ps b) →
@@ -335,7 +335,7 @@ theorem clo_valued {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
   exact eval_up (evalOk_of_sound hO) (by omega) hm
 
 /-- The parts of the levels up to `N`, and none above. -/
-def cutParts (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (N k : Nat) :
+def cutParts (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (N k : Nat) :
     List (Id × Ty) → Parts :=
   if k ≤ N then levelParts P GT k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩
 

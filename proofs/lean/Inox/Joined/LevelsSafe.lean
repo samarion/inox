@@ -38,7 +38,7 @@ noncomputable def lvSafe (L : List (List Id)) : Safe :=
       | none => true) || (safeAll P).ct c⟩
 end
 
-variable {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 theorem le_lvSafe (L : List (List Id)) : (safeAll P).Le (lvSafe P L) where
   fn x h := by simp [lvSafe, h]
@@ -46,7 +46,7 @@ theorem le_lvSafe (L : List (List Id)) : (safeAll P).Le (lvSafe P L) where
   ct x h := by simp [lvSafe, h]
 
 /-- The parts below a level of the rest `L`. -/
-def belowOf (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) :
+def belowOf (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) :
     List (List Id) → Option (List (Id × Ty) → Parts)
   | [] => none
   | L => some (levelFns.partsAt P GT L)
@@ -124,7 +124,7 @@ theorem callsFix_mem (below : Option (List (Id × Ty) → Parts)) : ∀ (n : Nat
       exact ⟨hb, (List.mem_filter.mp hm).1⟩
 
 /-- Each level has bodies of its parts, above the parts of the levels below it. -/
-def LvOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : List (List Id) → Prop
+def LvOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : List (List Id) → Prop
   | [] => True
   | S :: L => (∀ g ∈ S, bodiesOk P GT (mkParts P GT S (belowOf P GT L)) g = true ∧
       g ∈ GT.map (·.1)) ∧ LvOk P GT L

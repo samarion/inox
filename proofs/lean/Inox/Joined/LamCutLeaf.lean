@@ -577,7 +577,7 @@ variables have values of one class, have one code at their type, where the class
 results: the first is of the class of the closure of the second body in the environment of the
 first at the variables of the template (`cut_code_eq`), and this of that of the second
 (`clo_csame`). -/
-theorem cut_code (off : ¬ByResults.on) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem cut_code (off : ¬ByResults.on) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σT Γ : List (Id × Ty)} {U : Ty} {ps : List Param} {e0 : Expr} {σ : List (Id × Expr × Expr)}
     {tys : List TypeBinding} {V1 V2 : List Binding}
     (hb : tcE (pCs P) (pSs P) GT σT ((param_ids ps).zip
@@ -657,7 +657,7 @@ theorem cut_code (off : ¬ByResults.on) {GT : List (Id × List Ty × List Ty × 
 /-- `cut_code`, up to the names of the parameters and of the captured variables of the second
 closure: one equivalent to it (`EV`, as `ev_closure` gives for lambdas that pair up) of the same
 type has the same code too. -/
-theorem cut_code_ev (off : ¬ByResults.on) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem cut_code_ev (off : ¬ByResults.on) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σT Γ : List (Id × Ty)} {U : Ty} {ps : List Param} {e0 : Expr} {σ : List (Id × Expr × Expr)}
     {tys : List TypeBinding} {V1 V2 : List Binding}
     (hb : tcE (pCs P) (pSs P) GT σT ((param_ids ps).zip

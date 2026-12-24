@@ -28,13 +28,25 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- The functions of a program. -/
-def instFuns : Program → List FunDef
-  | .Program fs _ _ _ _ _ => fs
+/-- The declared types of a function at type arguments, or of the interpretation of an uninterpreted
+function there: with its type parameters `σ` bound to the type arguments, those of its parameters
+and of its result. -/
+def declTys (P : Program) (c : Callee) (tps : List Ty) : Option (List Id × List Ty × Ty) :=
+  match P, c with
+  | .Program fs _ _ _ _ _, .Defined g => match lookup_fun fs g with
+    | .Ok (.FunDef _ tparams _ pts r _) => some (tparams, pts, r)
+    | _ => none
+  | .Program _ _ _ is _ _, .Uninterpreted f => match lookup_interpretation is f (erase_all tps) with
+    | .Ok (.Interpretation _ _ _ pts r _) => some ([], pts, r)
+    | _ => none
+
+theorem declTys_erase {P : Program} {c : Callee} {tps us : List Ty} (h : erase_all tps = erase_all us) :
+    declTys P c tps = declTys P c us := by
+  cases P; cases c <;> simp only [declTys, h]
 
 /-- The instances of `gt` are of functions of the program. -/
 def FunsOk (P : Program) (gt : List Instance) : Prop :=
-  ∀ g tps ts u, Instance.Instance g tps ts u ∈ gt → ∃ fd, lookup_fun (instFuns P) g = .Ok fd
+  ∀ g tps ts u, Instance.Instance g tps ts u ∈ gt → ∃ d, declTys P g tps = some d
 
 /-- Consistent instances are of functions of the program. -/
 theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
@@ -44,9 +56,10 @@ theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt g
   cases P with
   | Program fs cs ss is eqs x =>
   simp only [instances_ok, Bool.and_true] at hc
-  simp only [instFuns]
-  split at hc
-  · exact ⟨_, ‹lookup_fun fs g = _›⟩
+  cases g <;> simp only [declTys] at hc ⊢ <;> split at hc
+  · next h => exact ⟨_, by rw [h]⟩
+  · cases hc
+  · next h => exact ⟨_, by rw [h]⟩
   · cases hc
 
 theorem funsOk_append {P : Program} {gt1 gt2 : List Instance} (f1 : FunsOk P gt1)
@@ -68,7 +81,7 @@ theorem erase_all_subst_types_zip (xs : List Id) {us us' : List Ty}
   | t :: ts => by
     simp only [subst_types, erase_all, erase_subst_type_zip xs h t, erase_all_subst_types_zip xs h ts]
 
-theorem findInst_some {GT : List (Id × List Ty × List Ty × Ty)} {g : Id} {tps Ts : List Ty} {U : Ty}
+theorem findInst_some {GT : List (Callee × List Ty × List Ty × Ty)} {g : Callee} {tps Ts : List Ty} {U : Ty}
     (h : findInst GT g tps = some (Ts, U)) :
     ∃ q ∈ GT, q.1 = g ∧ erase_all q.2.1 = tps ∧ q.2.2 = (Ts, U) := by
   unfold findInst at h
@@ -78,16 +91,19 @@ theorem findInst_some {GT : List (Id × List Ty × List Ty × Ty)} {g : Id} {tps
   exact ⟨q, List.mem_of_find?_eq_some hq, hp.1, ebeqs_sound hp.2, he⟩
 
 /-- The declared types of an instance that `instances-ok` accepts. -/
-theorem inst_types {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqs : FunctionEquality} {x : FunctionTypes} {gt : List Instance}
-    {g : Id} {tps ts : List Ty} {u : Ty}
-    (h : instances_ok (.Program fs cs ss is eqs x) gt [.Instance g tps ts u] = true)
-    {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
-    (hl : lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body)) :
+theorem inst_types {P : Program} {gt : List Instance} {g : Callee} {tps ts : List Ty} {u : Ty}
+    (h : instances_ok P gt [.Instance g tps ts u] = true)
+    {tparams : List Id} {pts : List Ty} {r : Ty} (hl : declTys P g tps = some (tparams, pts, r)) :
     erase_all ts = erase_all (subst_types (zip_params tparams tps) pts) ∧
       erase u = erase (subst_type (zip_params tparams tps) r) := by
-  simp only [instances_ok, hl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.2
+  cases P with
+  | Program fs cs ss is eqs x =>
+  cases g <;> simp only [declTys] at hl <;> split at hl <;> cases hl
+  all_goals
+    next h0 =>
+    simp only [instances_ok, h0, instance_body_ok, Bool.and_true, Bool.and_eq_true,
+      decide_eq_true_eq] at h
+    exact h.1.2
 
 /-- An instance of `gt1` that shadows one of `gt2` has the same types up to erasure. -/
 theorem instAgree_shadow {P : Program} {gt1 gt2 : List Instance}
@@ -117,14 +133,10 @@ theorem instAgree_shadow {P : Program} {gt1 gt2 : List Instance}
     simp only [Prod.mk.injEq] at he1 he2
     obtain ⟨rfl, rfl, rfl, rfl⟩ := he1
     obtain ⟨rfl, rfl, rfl, rfl⟩ := he2
-    obtain ⟨fd, hl⟩ := f1 _ _ _ _ hi1
-    cases P with
-    | Program fs cs ss is eqs x =>
-    obtain ⟨nm, tparams, ids, pts, r, body⟩ := fd
-    simp only [instFuns] at hl
-    obtain ⟨e1, e2⟩ := inst_types (instances_ok_mem h1 _ hi1) hl
-    obtain ⟨e3, e4⟩ := inst_types (instances_ok_mem h2 _ hi2) hl
+    obtain ⟨⟨tparams, pts, r⟩, hl⟩ := f1 _ _ _ _ hi1
     have hu := hus1.trans hus.symm
+    obtain ⟨e1, e2⟩ := inst_types (instances_ok_mem h1 _ hi1) hl
+    obtain ⟨e3, e4⟩ := inst_types (instances_ok_mem h2 _ hi2) ((declTys_erase hu).symm.trans hl)
     rw [e1, e3, e2, e4, erase_all_subst_types_zip tparams hu, erase_subst_type_zip tparams hu]
     exact ⟨rfl, rfl⟩
 
@@ -145,14 +157,25 @@ theorem instances_ok_mono {P : Program} {gt gt' : List Instance}
     simp only [instances_ok, Bool.and_eq_true] at h ⊢
     refine ⟨?_, instances_ok_mono hA rest h.2⟩
     have h1 := h.1
-    rcases hl : lookup_fun fs g with ⟨⟨nm, tparams, ids, pts, r, body⟩⟩ | _ | _ <;>
-      simp only [hl, Bool.and_eq_true, Bool.false_eq_true] at h1 ⊢
-    refine ⟨h1.1, ?_⟩
-    have h12 := h1.2
-    cases ht : type_of (.Program fs cs ss is eqs x) gt (zip_params tparams tps) (zip_params ids ts)
-        body with
-    | none => simp [ht, is_type] at h12
-    | some T => rw [type_of_mono hA ht]; rw [ht] at h12; exact h12
+    have key : ∀ {sub : List Param} {ids : List Id} {pts : List Ty} {r : Ty} {body : Expr},
+        instance_body_ok (.Program fs cs ss is eqs x) gt sub ids pts r body ts u = true →
+        instance_body_ok (.Program fs cs ss is eqs x) gt' sub ids pts r body ts u = true := by
+      intro sub ids pts r body h1
+      simp only [instance_body_ok, Bool.and_eq_true] at h1 ⊢
+      refine ⟨h1.1, ?_⟩
+      have h12 := h1.2
+      cases ht : type_of (.Program fs cs ss is eqs x) gt sub (zip_params ids ts) body with
+      | none => simp [ht, is_type] at h12
+      | some T => rw [type_of_mono hA ht]; rw [ht] at h12; exact h12
+    cases g with
+    | Defined g =>
+      rcases hl : lookup_fun fs g with ⟨⟨nm, tparams, ids, pts, r, body⟩⟩ | _ | _ <;>
+        simp only [hl, Bool.false_eq_true] at h1 ⊢
+      exact key h1
+    | Uninterpreted f =>
+      rcases hl : lookup_interpretation is f (erase_all tps) with ⟨⟨nm, us, ids, pts, r, body⟩⟩ | _ | _ <;>
+        simp only [hl, Bool.false_eq_true] at h1 ⊢
+      exact key h1
 
 /-- Two lists of instances that `instances-ok` accepts, of functions of the program, are accepted
 together. -/

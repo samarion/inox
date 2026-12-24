@@ -2353,15 +2353,15 @@ theorem param_ids_interpParams : ∀ (ps : List Id) (Ts : List Ty),
 type arguments. -/
 theorem lookup_interpretation_mem : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
     {i : Interpretation}, lookup_interpretation is f tps = .Ok i →
-      i ∈ is ∧ ∃ ps b, i = .Interpretation f tps ps b
+      i ∈ is ∧ ∃ ps b pts rt, i = .Interpretation f tps ps pts rt b
   | [], _, _, _, h => by simp [lookup_interpretation] at h
-  | .Interpretation g us ps b :: is, f, tps, i, h => by
+  | .Interpretation g us ps _ _ b :: is, f, tps, i, h => by
     rw [lookup_interpretation] at h
     split at h
     · next hc =>
       obtain ⟨rfl, rfl⟩ := hc
       cases h
-      exact ⟨List.mem_cons_self, ps, b, rfl⟩
+      exact ⟨List.mem_cons_self, ps, b, _, _, rfl⟩
     · obtain ⟨hm, hi⟩ := lookup_interpretation_mem h
       exact ⟨List.mem_cons_of_mem _ hm, hi⟩
 
@@ -2722,9 +2722,14 @@ def InputRead.ContractsHold (O : Oracle) (R : InputRead) : Prop :=
     let env : Env := .Env (bind_types c.tparams θ []) []
     O.has_type R.program env (.ClosureV c.ps c.body env) (.PiType c.ps c.U) = true
 
+/-- An interpretation declares the types `pts` of its parameters and the type `rt` of its result
+that the type `T` of its function has, but for refinements. -/
+def DeclaredAt (T : Ty) (pts : List Ty) (rt : Ty) : Prop :=
+  erase T = .FunctionType (erase_all pts) (erase rt)
+
 /-- The interpretations of the uninterpreted functions that the definitions call are function
-values of their types, at the type arguments of the interpretation: their results are of the
-type of the result, refinements included, as those of the variables of function values are,
+values of their types, at the type arguments of the interpretation, which are the types that the
+interpretation declares (`DeclaredAt`): their results are of the type of the result, refinements included, as those of the variables of function values are,
 where they have results; those without type parameters have interpretations.
 
 Under total functions, their results are of the type of the result also where the arguments don't
@@ -2735,11 +2740,11 @@ and it may have no result there.
 
 The contracts of the functions of the input hold too (`ContractsHold`). -/
 def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
-  R.ContractsHold O ∧ (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
-  ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b,
-    Interpretation.Interpretation f tps ps b ∈ R.interps → tparams.length = tps.length →
+  R.ContractsHold O ∧ (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b pts rt, Interpretation.Interpretation f [] ps pts rt b ∈ R.interps) ∧
+  ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b pts rt,
+    Interpretation.Interpretation f tps ps pts rt b ∈ R.interps → tparams.length = tps.length →
       let T' := tyAt (tparams.zip tps) T
-      FunTyped O R T' (interpClosure T' ps b) ∧
+      DeclaredAt T' pts rt ∧ FunTyped O R T' (interpClosure T' ps b) ∧
         O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
         (R.total = true → ResultsRefined O R T' (interpClosure T' ps b))
 

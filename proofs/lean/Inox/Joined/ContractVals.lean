@@ -58,7 +58,7 @@ def contractVals (R : InputRead) (insts : Id → List (List Ty)) : List (Id × L
 
 /-- The functions of `contractVals` whose results are of types without refinements that mention no
 variables, with these types. -/
-def contractTys (R : InputRead) (insts : Id → List (List Ty)) : List (Id × List Ty × List Ty × Ty) :=
+def contractTys (R : InputRead) (insts : Id → List (List Ty)) : List (Callee × List Ty × List Ty × Ty) :=
   if R.total then R.contracts.flatMap fun d => (insts d.f).filterMap fun θ =>
     let tenv := bind_types d.tparams θ []
     if contractAtOk R d θ && sameClosed tenv d.U (atTy tenv d.U) then
