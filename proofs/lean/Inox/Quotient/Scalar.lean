@@ -3,7 +3,6 @@ module
 
 public import Inox.FMono
 public import Inox.Quotient.ValueEq
-public import Inox.Lowered.ShapeSound
 public import Inox.PrimValid
 import all Inox.FEval
 import all Inox.Semantics
@@ -129,10 +128,9 @@ theorem inRange_bits {s : Bool} {w x y : Int} (hx : inRange (.BVV s w x) = true)
     (hy : inRange (.BVV s w y) = true) :
     inRange (.BVV s w (bit_and x y)) = true ∧ inRange (.BVV s w (bit_or x y)) = true ∧
       inRange (.BVV s w (bit_xor x y)) = true := by
-  simp only [inRange, decide_eq_true_eq, Bool.and_eq_true, pow2_nat] at hx hy ⊢
-  exact ⟨Inox.Lowered.bit_and_range _ _ _ hx.1 hy.1 hx.2 hy.2,
-    Inox.Lowered.bit_or_range _ _ _ hx.1 hy.1 hx.2 hy.2,
-    Inox.Lowered.bit_xor_range _ _ _ hx.1 hy.1 hx.2 hy.2⟩
+  simp only [inRange, decide_eq_true_eq, Bool.and_eq_true] at hx hy ⊢
+  exact ⟨Inox.Prim.Valid.bit_and_range hx, Inox.Prim.Valid.bit_or_range hx hy,
+    Inox.Prim.Valid.bit_xor_range hx hy⟩
 
 /-- So does a division by a power of two. -/
 theorem inRange_div {s : Bool} {w x : Int} (k : Int) (hx : inRange (.BVV s w x) = true) :

@@ -99,20 +99,48 @@ inductive Shape : Type where
   | map (k v : Shape)
   | adt (s : Id) (tps : List Ty)
 
+mutual
 /-- The type of the keys of a shape that every program counts alike, and whose values of the shape
 are all values of the type: the Booleans, the unit, the characters, the rounding modes and the
-bit-vectors, whose values of a base shape are in the range of their type (`inRange`). -/
+bit-vectors, whose values of a base shape are in the range of their type (`inRange`), and the
+tuples of these. -/
 def finShape : Shape → Option Ty
   | .base .bool => some .BooleanType
   | .base .unit => some .UnitType
   | .base .char => some .CharType
   | .base .rm => some .RoundingModeType
   | .base (.bv s w) => some (.BVType s w)
+  | .tuple ss => (finShapes ss).map .TupleType
   | _ => none
+/-- The types of `finShape` of the shapes of the list, where all have one. -/
+def finShapes : List Shape → Option (List Ty)
+  | [] => some []
+  | s :: ss => match finShape s, finShapes ss with
+    | some t, some ts => some (t :: ts)
+    | _, _ => none
+end
 
-theorem finShape_finKey {k : Shape} {t : Ty} (h : finShape k = some t) : KeyCount.finKey t = true := by
-  unfold finShape at h
-  split at h <;> first | (cases h; rfl) | cases h
+mutual
+theorem finShape_finKey : ∀ {k : Shape} {t : Ty}, finShape k = some t → KeyCount.finKey t = true
+  | .tuple ss, t, h => by
+    simp only [finShape] at h
+    cases hs : finShapes ss with
+    | none => rw [hs] at h; cases h
+    | some ts =>
+      rw [hs] at h; cases h; simp only [KeyCount.finKey]; exact finShapes_finKeys hs
+  | .base k, t, h => by
+    cases k <;> simp only [finShape, reduceCtorEq, Option.some.injEq] at h <;> subst h <;> rfl
+  | .set _, _, h | .bag _, _, h | .map _ _, _, h | .adt _ _, _, h => by simp [finShape] at h
+
+theorem finShapes_finKeys : ∀ {ss : List Shape} {ts : List Ty}, finShapes ss = some ts →
+    KeyCount.finKeys ts = true
+  | [], ts, h => by simp only [finShapes, Option.some.injEq] at h; subst h; rfl
+  | s :: ss, ts, h => by
+    simp only [finShapes] at h
+    cases h1 : finShape s <;> cases h2 : finShapes ss <;> simp only [h1, h2, reduceCtorEq] at h
+    simp only [Option.some.injEq] at h; subst h
+    simp only [KeyCount.finKeys, finShape_finKey h1, finShapes_finKeys h2, Bool.and_self]
+end
 
 /-- The values of the base shapes of `finShape` are values of its type. -/
 theorem prim_of_finShape {k : Kind} {t : Ty} {x : Value} (h : finShape (.base k) = some t)
@@ -123,10 +151,7 @@ theorem prim_of_finShape {k : Kind} {t : Ty} {x : Value} (h : finShape (.base k)
 /-- The key types whose keys the comparison of maps counts exactly with every program, and whose
 values are all of their shape: the Booleans, the unit, the characters, the rounding modes and the
 bit-vectors. -/
-def finTy (t : Ty) : Bool :=
-  match erase t with
-  | .BooleanType | .UnitType | .CharType | .RoundingModeType | .BVType _ _ => true
-  | _ => false
+def finTy (t : Ty) : Bool := KeyCount.finKey (erase t)
 
 /-- The key types that the checks accept: counted as infinite by every program (`infKey`), or
 counted exactly (`finTy`). -/
@@ -149,12 +174,7 @@ counts as infinite, where the shape is not of `finShape`, or else of the type of
 def keyOkS (K : Shape) (t : Ty) : Bool :=
   match finShape K, erase t with
   | none, _ => infKey t
-  | some .BooleanType, .BooleanType => true
-  | some .UnitType, .UnitType => true
-  | some .CharType, .CharType => true
-  | some .RoundingModeType, .RoundingModeType => true
-  | some (.BVType s w), .BVType s' w' => s == s' && w == w'
-  | _, _ => false
+  | some u, t => KeyCount.keyEq u t
 
 /-- The keys of a map are of shape `k` and of type `kt` of `keyOkS`. -/
 def KeysOk (k : Shape) (kt : Ty) : Prop := keyOkS k kt = true
@@ -181,8 +201,7 @@ theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
   | none => simp only [hf] at h; exact keysInf_of_infKey h
   | some u =>
     have hu : erase kt = u := by
-      simp only [hf] at h; revert h; cases u <;> cases erase kt <;> simp
-      intro h1 h2; subst h1 h2; exact ⟨rfl, rfl⟩
+      simp only [hf] at h; exact (KeyCount.keyEq_eq h).symm
     intro c hc _ _ _ _ _ _ _
     rw [hu]; exact KeyCount.count_upto_finKey (finShape_finKey hf) hc
 
@@ -227,6 +246,54 @@ structure Laws : Prop where
     Rep f tps z → call O P false n f tps [] [x, y] = .Ok (.BoolV true) →
     call O P false n' f tps [] [y, z] = .Ok (.BoolV true) →
       ∃ m, call O P false m f tps [] [x, z] = .Ok (.BoolV true)
+
+end
+
+section
+variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop}
+
+mutual
+/-- The values of a shape of `finShape` are values of its type. -/
+theorem keyHas_of_hasS : ∀ {K : Shape} {t : Ty} {x : Value}, finShape K = some t →
+    HasS O P F Rep K x → KeyCount.keyHas x t = true
+  | .tuple ss, t, x, h, hx => by
+    simp only [finShape] at h
+    cases hs : finShapes ss with
+    | none => rw [hs] at h; cases h
+    | some ts =>
+      rw [hs] at h; cases h
+      cases hx with
+      | tuple hl hz => simp only [KeyCount.keyHas]; exact keyHasL_of_hasS hs hl hz
+  | .base k, t, x, h, hx => by
+    cases hx with
+    | base hk hr =>
+      have hp := prim_of_finShape h hk hr
+      cases k <;> simp only [finShape, reduceCtorEq, Option.some.injEq] at h <;> subst h <;>
+        simpa only [KeyCount.keyHas] using hp
+  | .set _, _, _, h, _ | .bag _, _, _, h, _ | .map _ _, _, _, h, _ | .adt _ _, _, _, h, _ => by
+    simp [finShape] at h
+
+theorem keyHasL_of_hasS : ∀ {ss : List Shape} {ts : List Ty} {xs : List Value},
+    finShapes ss = some ts → xs.length = ss.length → (∀ p ∈ xs.zip ss, HasS O P F Rep p.2 p.1) →
+    KeyCount.keyHasL xs ts = true
+  | [], ts, xs, h, hl, _ => by
+    simp only [finShapes, Option.some.injEq] at h; subst h
+    cases xs with
+    | nil => rfl
+    | cons _ _ => simp at hl
+  | s :: ss, ts, xs, h, hl, hz => by
+    simp only [finShapes] at h
+    cases h1 : finShape s <;> cases h2 : finShapes ss <;> simp only [h1, h2, reduceCtorEq] at h
+    simp only [Option.some.injEq] at h; subst h
+    cases xs with
+    | nil => simp at hl
+    | cons x xs =>
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+      simp only [KeyCount.keyHasL, Bool.and_eq_true]
+      exact ⟨keyHas_of_hasS h1 (hz (x, s) (by simp)),
+        keyHasL_of_hasS h2 hl fun p hp => hz p (by simp [hp])⟩
+end
 
 end
 
@@ -883,11 +950,7 @@ theorem tri_map {K W : Shape} {kt1 vt1 kt2 vt2 kt3 vt3 : Ty} {xs ys zs : List Ma
     | none => rw [hf] at hn; cases hn
     | some t =>
       rw [hf] at hn; cases hn
-      have hp : ∀ x ∈ L, prim_has_type x t = true := fun x hx => by
-        have hs := (hL x hx).1
-        cases hs with
-        | base hk hr => exact prim_of_finShape hf hk hr
-        | _ => simp [finShape] at hf
+      have hp : ∀ x ∈ L, KeyCount.keyHas x t = true := fun x hx => keyHas_of_hasS hf (hL x hx).1
       refine KeyCount.length_le_keyCard (finShape_finKey hf)
         (hd.imp_of_mem fun ha _ hab he => ?_) hp
       subst he; rw [hK.refl _ (hL _ ha)] at hab; cases hab
@@ -1034,11 +1097,7 @@ theorem bound_hasS {K : Shape} : Bound (HasS O P F Rep K) (eqB O P) (keyN K) := 
   | none => rw [hf] at hn; cases hn
   | some t =>
     rw [hf] at hn; cases hn
-    have hp : ∀ x ∈ L, prim_has_type x t = true := fun x hx => by
-      have hs := hLs x hx
-      cases hs with
-      | base hk hr => exact prim_of_finShape hf hk hr
-      | _ => simp [finShape] at hf
+    have hp : ∀ x ∈ L, KeyCount.keyHas x t = true := fun x hx => keyHas_of_hasS hf (hLs x hx)
     refine KeyCount.length_le_keyCard (finShape_finKey hf)
       (hd.imp_of_mem fun ha _ hab he => ?_) hp
     subst he; rw [eqB_of_veq (veq_refl hO hL (hLs _ ha))] at hab; cases hab
