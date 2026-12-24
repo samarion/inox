@@ -27,7 +27,8 @@ def LSig.vals (S : LSig) : LSig :=
   { S with
     funs := fun _ _ => none, rfuns := fun _ _ => none, apps := fun _ => none,
     unints := fun _ => none, unintsT := fun _ _ => none, inl := fun _ => none,
-    gfuns := fun _ => none, urefs := [], total := false, isPartial := true }
+    gfuns := fun _ => none, urefs := [], total := false, isPartial := true,
+    invFn := fun _ => none, invSep := false }
 
 /-- The constructors of `Ps` are of sorts without invariants, apart from those of `S.invs`. -/
 def CtorsNoInv (Ps : Program) (S : LSig) : Prop :=
@@ -83,7 +84,7 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
   obtain ⟨m, hm⟩ := lowers_stuck (S := S.vals) (CT := CT)
     (A := noAsm) hO (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := hC.invFn, noEq := hC.noEq,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := fun _ _ h => by simp [LSig.vals] at h, noEq := hC.noEq,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
       noInv := fun _ c tps c' hc hi =>
@@ -92,7 +93,8 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { inl := fun _ _ _ h => by simp [LSig.vals] at h, inv := hSrc.inv,
       ans := fun _ _ _ _ _ _ h => by simp [LSig.vals] at h, keeps := hSrc.keeps,
-      good := hSrc.good, pre := hSrc.pre, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead }
+      good := hSrc.good, pre := fun _ h => by simp [LSig.vals] at h,
+      call := fun h => by simp [LSig.vals] at h, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩

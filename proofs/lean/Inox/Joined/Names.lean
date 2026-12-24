@@ -453,6 +453,9 @@ structure Link where
   /-- the functions of `φ` whose bodies are lowered without assuming refinements of results of
   calls -/
   rf : List Id := []
+  /-- the functions of `φ` whose bodies the check of the calls of the invariants lowers
+  (`Inox.Lowered.LSig.invB`), next to quotients -/
+  ri : List Id := []
   /-- the variables of curried function values of the input, with the functions of Logos that
   the applications of the results of their applications call -/
   ψr : List (Id × Id) := []
@@ -3448,7 +3451,14 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
         | _ => none
       | _ => none
     | _ => none
-  invFn c := if !L.quots.isNone then none else match lookup_ctor R.ctors c with
+  invSep := L.quots.isSome
+  invFuns f o := match L.nameAt f o with
+    | some h => match L.ri.contains h, L.φ.lookup h, R.sigs.lookup f with
+      | true, some g, some (ks, k) =>
+      some (g, (L.fpKinds h (L.kindsAt R h ks k).1, (L.kindsAt R h ks k).2))
+      | _, _, _ => none
+    | none => none
+  invFn c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s _) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some inv) _) => some inv
       | _ => none

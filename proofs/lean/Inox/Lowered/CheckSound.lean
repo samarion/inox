@@ -505,10 +505,12 @@ theorem inlineArm_sound {S : LSig} {n : Nat} {Γ : Id → Option (Expr × LK)} {
 theorem adtInvLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
     {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     {args : List Expr → List Expr → List LK → Bool} {k : LK} {c : Id} {tps : List Ty}
-    {es : List Expr} {e' : Expr}
+    {es : List Expr} {e' : Expr} {n : Nat}
     (hchk : ∀ Γ' a a' k', chk Γ' a a' k' = true → Lowers S Γ' a a' k')
     (hargs : ∀ es es' ks, args es es' ks = true → Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
-    (h : adtInvLetArm S chk args k c tps es e' = true) : Lowers S Γ (.ADT c tps es) e' k := by
+    (h : adtInvLetArm S chk (lowersCheck S.invB n) args k c tps es e' = true) :
+    Lowers S Γ (.ADT c tps es) e' k := by
+  have eB : ((S.at []).at S.tenv).invB = S.invB := by cases S; rfl
   obtain ⟨-, he⟩ := unlets_spec e'
   unfold adtInvLetArm at h
   simp only [] at h
@@ -530,18 +532,22 @@ theorem adtInvLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
         · obtain ⟨p, fields, B, I, hiv, hq, hI, hJ⟩ := invLetChk_spec hJ
           exact .weaken (.adtInvLet hc hiv hq hn hlen hlk hf hI (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
             (.inr ⟨s0, rfl, hk, hcl⟩)) hs
-        · obtain ⟨g, hg, hJ⟩ := invCallChk_spec hJ
-          exact .weaken (.adtInvCall hc hg hn hlen hlk hf (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
-            (.inr ⟨s0, rfl, hk, hcl⟩)) hs
+        · obtain ⟨g, hg, ⟨hsep, hJ⟩ | ⟨hsep, hJ⟩⟩ := invCallChk_spec hJ
+          · exact .weaken (.adtInvCall hc hg hsep hn hlen hlk hf (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
+              (.inr ⟨s0, rfl, hk, hcl⟩)) hs
+          · exact .weaken (.adtInvCallB hc hg hsep hn hlen hlk hf (by rw [eB]; exact hJ)
+              (hargs _ _ _ ha) (.inr ⟨s0, rfl, hk, hcl⟩)) hs
       · cases h
     · obtain ⟨⟨⟨hs, ha⟩, hlk⟩, hJ⟩ := h
       rcases hJ with hJ | hJ
       · obtain ⟨p, fields, B, I, hiv, hq, hI, hJ⟩ := invLetChk_spec hJ
         exact .weaken (.adtInvLet hc hiv hq hn hlen (by simpa using hlk) hf hI (hchk _ _ _ _ hJ)
           (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
-      · obtain ⟨g, hg, hJ⟩ := invCallChk_spec hJ
-        exact .weaken (.adtInvCall hc hg hn hlen (by simpa using hlk) hf (hchk _ _ _ _ hJ)
-          (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
+      · obtain ⟨g, hg, ⟨hsep, hJ⟩ | ⟨hsep, hJ⟩⟩ := invCallChk_spec hJ
+        · exact .weaken (.adtInvCall hc hg hsep hn hlen (by simpa using hlk) hf (hchk _ _ _ _ hJ)
+            (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
+        · exact .weaken (.adtInvCallB hc hg hsep hn hlen (by simpa using hlk) hf (by rw [eB]; exact hJ)
+            (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
   · cases h
 
 theorem unintRefLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {n : Nat}

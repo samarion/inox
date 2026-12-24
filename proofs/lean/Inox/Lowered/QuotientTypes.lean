@@ -507,7 +507,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (hcmpb : ∀ s, Eb s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
     (hrb : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, [k]) → E s = true → repKind Eb k = true)
-    (hEi : ∀ c f tps s ks, S.invFn c = some f → S.kinds c tps = some (s, ks) → Et s = false)
+    (hsep : S.invSep = true)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env)
     (hS : SortsCmp C Ps) (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
     (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I Pr)
@@ -520,7 +520,11 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
       (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) N)
     {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Et⟩
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps))) CT E N H)
-    (hG : ∀ s, E s = true → H (.data s)) :
+    (hG : ∀ s, E s = true → H (.data s))
+    (hcall : InvSound (classGraph O Ps (leastX O Ps (fieldShapes Ps)
+      (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
+      (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
+      ⟨code, TypedData O Ps S.kinds Et⟩ CT) :
     Source (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et⟩ CT :=
@@ -528,8 +532,8 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) hS hcmp hBb hKb hcmpb hrb
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon)
-    (fun hf hk _ _ _ _ _ _ he hk' hE' => by
-      cases he; rw [hk] at hk'; cases hk'; rw [hEi _ _ _ _ _ hf hk] at hE'; cases hE') hA hsig hN hG
+    (fun hs => absurd (hsep.symm.trans hs) (by simp)) (fun _ => hcall) hA hsig
+    hN hG
 
 end
 

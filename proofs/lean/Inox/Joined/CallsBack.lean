@@ -101,6 +101,8 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
     BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
+  noSep := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, Link.withRefs, hL.noQuots]
   own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (link_clKinds (L.accepted R r) R)
     (ownHalts_of_noOwn (link_noOwnEq (L.accepted R r) R
       (by rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hL.noQuots))) codeTy_clo
