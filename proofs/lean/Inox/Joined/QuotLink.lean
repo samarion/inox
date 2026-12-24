@@ -810,13 +810,15 @@ theorem lamsClosed_lam [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
 typed whatever the invariants of their sorts. No function of the query is marked to never get stuck. Its
-extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). -/
+extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). Under partial
+functions the lowering gets stuck where the input does, as the graph of the query answers the calls that
+get stuck too (`Inox.Lowered.ansGraph`). -/
 def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool := fun _ => false)
     (M : List (Id × List Ty × Id) := []) : Bool :=
   linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && !R.loose p.2) &&
-  (noFnFields R.ctors && (L.fnSorts R).isEmpty) &&
+  ((R.total || R.keepStuck) && noFnFields R.ctors && (L.fnSorts R).isEmpty) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
   (noAdtWits R L && (r.safe.isEmpty && matchOk R r L M)) &&
@@ -1177,7 +1179,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, hFO⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, hFO⟩, -⟩, -⟩, ⟨hks, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hfuns⟩, -⟩, -⟩, hctors⟩, hκ⟩, hσ⟩,
@@ -1216,7 +1218,8 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
     inl := hInl
     part := fun h => by
       simp only [partialFns, InputRead.program] at h
-      cases ht : R.total <;> simp [Link.sig, ht] at h ⊢ }
+      cases ht : R.total <;> simp [Link.sig, ht] at h hks ⊢
+      exact hks }
 
 omit [FunTyping] in
 theorem zip_map_mem {α β : Type} {f : α → β} : ∀ {l : List α} {a : α}, a ∈ l → (a, f a) ∈ l.zip (l.map f)
@@ -1308,7 +1311,6 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     (hIn : InputOn Gs G O Ps P S C Cd CT cd)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hpt : partialFns Ps = true → S.isPartial = true)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {e e' : Expr} {k : LK} (h : lowersCheck S 1000 Γ e e' k = true) {fuel : Int} {v : Value}
@@ -1325,7 +1327,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     hS.refsOk
     ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨hpt hp, hAp.stuck,
+    (fun _ _ => ⟨hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)
@@ -1394,7 +1396,7 @@ theorem ownInv_low [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] [(L.sig R).A
       hL.inl hL.first.refsOk
       ⟨hL.merges, hL.constOk, fun g _ h => (by rw [hL.first.fps] at h; cases h)⟩
       (fun h => absurd hL.first.urefs h)
-      (fun hp => ⟨hL.part hp, hAp.stuck,
+      (fun _ _ => ⟨hAp.stuck,
         fun f _ _ h => (by rw [hL.first.unints] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.unintsT] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.gfuns] at h; cases h)⟩)
@@ -1527,7 +1529,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hKo := hL.constOk
   have hKs := hL.consts
   have hMo := hL.merges
-  obtain ⟨hS, hLam, -, -, hF, hC, hGn, hInl, hpt⟩ := hL
+  obtain ⟨hS, hLam, -, -, hF, hC, hGn, hInl, -⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψre⟩, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, htyse⟩, hure⟩,
@@ -2201,7 +2203,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         exact ⟨gc, v, ws, h1, List.forall₂_map_left_iff.mpr h2, h3, h4⟩
       obtain ⟨n, hn⟩ := hsol q hqm
       obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
-        hInl hpt ⟨rfl, rfl, rfl⟩
+        hInl ⟨rfl, rfl, rfl⟩
         (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
           (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
         (fun v' a c s' E' hw h => by
@@ -2232,7 +2234,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
           ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
         fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
-          hInl hpt ⟨rfl, rfl, rfl⟩
+          hInl ⟨rfl, rfl, rfl⟩
           (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
             (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
           (fun v' a c s' E' hw h => by
@@ -2249,7 +2251,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           feval Gs O R.program fuel (.Env [] bs) e = .Ok v →
           Has (L.sig R).kinds Cd k v ∧ ∃ v', VK (L.sig R).cmap C k v v' (linkCT O cd R L) ∧
             ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok v' :=
-        fun fuel e e' k v hc hv => lowers_applyLams hO hTW hS hLam hKo hMo hAp hF hC hGn hIn hInl hpt rfl hEnv hc hv
+        fun fuel e e' k v hc hv => lowers_applyLams hO hTW hS hLam hKo hMo hAp hF hC hGn hIn hInl rfl hEnv hc hv
       obtain ⟨N, hN⟩ := (plow_sound (Gs := Gs) (A := asmC Gs O R.program) (f := n) (G := G)
         (Pq := linkProgram R r L) (D := dataOf r) (Sq := sigsR r) (Γq := queryVars r)
         (env' := .Env [] bs') (S := L.sig R) (X := PCtx.plain)

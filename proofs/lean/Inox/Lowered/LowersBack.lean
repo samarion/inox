@@ -81,7 +81,7 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
         ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck
   /-- the truth of the quantifiers of the input is that of the lowered ones -/
   fa : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-    {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
+    {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks → S.quants = true →
     Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
       (propK b) →
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -243,7 +243,7 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
     (hRef : RefsOk noGraph G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound noGraph G O Ps P C Cd S CT)
-    (hPS : PartialOk noGraph G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
+    (hPS : PartialOk noGraph G O Ps P S C Cd CT) (hpS : partialFns Ps = true) (hSP : S.isPartial = true)
     (hX : BackExtra G O Ps P S C Cd CT) :
     BackHyps G O Ps P S C Cd CT where
   hO := hO
@@ -262,9 +262,9 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
         (dstar noGraph O Ps)).1
       (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
         (dstar noGraph O Ps)).2
-      (fun _ _ _ _ _ _ => hpS) (hPS hpS).1 hX.noLoose (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1 (hPS hpS).2.2.2.2
+      (fun _ _ _ _ _ _ => hpS) hSP hX.noLoose (hPS hpS hSP).1 (hPS hpS hSP).2.1 (hPS hpS hSP).2.2.1 (hPS hpS hSP).2.2.2
       fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
-  hSP := (hPS hpS).1
+  hSP := hSP
   hSL := hX.noLoose
   noSep := hX.noSep
   hSrc := hSrc
@@ -2970,7 +2970,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     clear hN0
     simp only [fevalA, hR0]
     cases r0 <;> noOOF
-  case forallQ ps ps' ks b b' hl hT hb ihb =>
+  case forallQ ps ps' ks b b' hl hT hqt hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     exact ⟨0, by simp [fevalA]⟩
   case propNot a a' ha iha =>
@@ -4981,12 +4981,12 @@ theorem truth_back [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al :
     · refine ih h1 ?_ B env env' hΓ hTy hq m b hft
       rw [(lowersAt_prop h1 hpt).1]
       simp [propK, hpt]
-  case forallQ ps ps' ks bd bd' hl hT hbd ihb =>
+  case forallQ ps ps' ks bd bd' hl hT hqt hbd ihb =>
     cases hq with
     | leaf hf => simp [Inox.FMono.propForm] at hf
     | forall_ hne =>
     obtain ⟨r, hr⟩ := Option.ne_none_iff_exists'.mp hne
-    have h2 := H.fa hT hbd B env env' hΓ hTy r hr
+    have h2 := H.fa hT hqt hbd B env env' hΓ hTy r hr
     simp only [ftruthA] at hft
     split at hft
     · next r' hr' =>

@@ -1789,7 +1789,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         split at hks
         · cases hks
         next hl =>
-        exact .forallQ (Bool.eq_false_iff.mpr hl) (primKs_spec hks) (atK_lowers (fun _ _ hr => ih hr) hb')
+        exact .forallQ (Bool.eq_false_iff.mpr hl) (quantKs_spec hks).1 (quantKs_spec hks).2 (atK_lowers (fun _ _ hr => ih hr) hb')
       · cases h
     case PropAssume =>
       by_cases hpa : S.propAsm = true

@@ -8,6 +8,7 @@ public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.GtOf
 public import Inox.Joined.InlineLets
 public import Inox.Joined.OperandLam
+public import Inox.Joined.OwnNames
 public import Inox.Joined.SimStep
 public import Inox.Joined.SplitCheck
 public import Inox.Joined.SplitProp
@@ -1184,11 +1185,19 @@ end
 
 /-- `e` after the step `s0`, if it holds, by `LamBodies.stepXL` or inside of the arguments of calls
 (`stepC`), where the variables of `Γ` have values of their types and the facts `Fs` hold. -/
-def stepXC (cs : List Constructor) (ss : List ADTSort)
+def stepXC1 (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef) (fe tot : Bool)
     (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   (Inox.LamBodies.stepXL cs ss fns fe Fs e s0).or
     (stepC cs ss gt fns tot Γ Fs e s0)
+
+/-- `stepXC1`, where the step holds as it is or with the names of `e` for the parameters of its
+lambdas (`ownStep`). -/
+def stepXC (cs : List Constructor) (ss : List ADTSort)
+    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (fns : List FunDef) (fe tot : Bool)
+    (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
+  (stepXC1 cs ss gt fns fe tot Γ Fs e s0).or
+    ((ownStep e s0).bind (stepXC1 cs ss gt fns fe tot Γ Fs e))
 
 /-- `e` after the steps, if each of them holds (`stepXC`). -/
 def stepsApplyXC (cs : List Constructor) (ss : List ADTSort)
@@ -1217,12 +1226,19 @@ variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.
   (Γ : List (Id × Ty)) (Fs : List Fact)
 include hO hTW hR hP hfe hfe' ht hG
 
-theorem stepXC_refines (e : Expr) (s0 : Step) (e1 : Expr)
-    (h : stepXC cs ss gt fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
+theorem stepXC1_refines (e : Expr) (s0 : Step) (e1 : Expr)
+    (h : stepXC1 cs ss gt fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
   · exact refinesH_of (Inox.LamBodies.stepXL_refines hO hR hTW hP hfe hfe' Fs s0 e e1 h)
   · subst hP
     exact stepC_refines hO hTW hR hG ht Γ Fs e s0 e1 h
+
+theorem stepXC_refines (e : Expr) (s0 : Step) (e1 : Expr)
+    (h : stepXC cs ss gt fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
+  rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+  · exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG Γ Fs e s0 e1 h
+  · obtain ⟨s, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact stepXC1_refines hO hTW hR hP hfe hfe' ht hG Γ Fs e s e1 h
 
 theorem stepsApplyXC_refines : ∀ (steps : List Step) (e e' : Expr),
     stepsApplyXC cs ss gt fns fe tot Γ Fs steps e = some e' → RefinesH O P (CtxH O P Γ) Fs e e'

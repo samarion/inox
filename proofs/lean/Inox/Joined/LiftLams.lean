@@ -237,13 +237,20 @@ def innerLams (eqs : List Equation) (named : Id → Bool) :
           else acc ++ [(y', ps', b')]
     if more.isEmpty then lams else innerLams eqs named n (lams ++ more)
 
+/-- `ls` with what `step` finds of it, and so on, up to `n` times or until it finds nothing more. -/
+def liftedIter (step : List Lifted → List Lifted) : Nat → List Lifted → List Lifted
+  | 0, ls => ls
+  | n + 1, ls =>
+    let more := step ls
+    if more.isEmpty then ls else liftedIter step n (ls ++ more)
+
 /-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
 `n` deep: the calls of the equations of the lambdas that the certificate defines (`liftLams`), whose
 bodies are those of the input or what the steps of the simplification make of these (`simpBodies`). -/
-def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat → List Lifted → List Lifted
-  | 0, ls => ls
-  | n + 1, ls =>
-    let more := (liftLams r S { L with la := ls.map fun (c, _, _, _, xs) =>
+def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) (n : Nat)
+    (ls : List Lifted) : List Lifted :=
+  let step (ls : List Lifted) : List Lifted :=
+    (liftLams r S { L with la := ls.map fun (c, _, _, _, xs) =>
         (c, xs.map fun (x, _) => (x, x)) }).foldl (init := []) fun acc l =>
       match ls.lookup l.sig.name with
       | some (ds, ps, b, xs) =>
@@ -256,7 +263,7 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat �
           (b0 :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
             (pairs 1000 b0 q).lfs)
       | none => acc
-    if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)
+  liftedIter step n ls
 
 /-- The types of the type parameters of the function of the input whose body, at the instance that
 the function of the query is of, has the lambda that `c` lifts: the function whose equation calls

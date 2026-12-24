@@ -4,6 +4,8 @@ module
 public import Inox.Certify.Lambdas
 public import Inox.Joined.EvalAdmitted
 public import Inox.Joined.SimpSame
+public import Inox.Rules.FailOk
+public import Inox.TypedTerms.PairTypes
 import all Inox.FEval
 import all Inox.Rules.LamCheck
 import all Inox.Semantics
@@ -119,9 +121,45 @@ def srcOk2 (R : InputRead) (r : TermSteps) (L0 : Link) (n : LamRef) : Bool :=
   srcOkB R { L0 with ur := [] } (dataOf r) (sigsR r) Γ n &&
     srcOkB R (L0.withRefs R r) (dataOf r) (sigsR r) Γ n
 
+/-- The clause that the start `q.1` of an instance of the call `q.2` makes known, of the defining
+equation `e` of the function of the call: where the start holds, the call gives a value, so the
+failure term of the body of the function at the arguments of the call (`failO`, with the terms `call`
+for the calls of the body) is false. -/
+def callNoFail (call : Id → List SmtTerm → SmtTerm) (D : List Data) (S : List Sig)
+    (q : SmtTerm × SmtTerm) (e : Equation) :
+    Option SmtTerm :=
+  let s := sigOf e
+  let us := smtArgs q.2
+  let φ := failO D S call s.params (Inox.Bridge.bodyOf e)
+  if (!s.app && decide (spine (.UConst (nm s.name) (s.toDef D).ty) us = q.2) && noBinder φ &&
+      paramsB (ptys D s.params) us) = true then
+    let φ' := substSmt (bindParams (ptys D s.params) us) φ
+    if __smtx_typeof φ' = .Bool then some (.imp q.1 (.not φ')) else none
+  else none
+
+/-- The clauses of `callNoFail` of the starts of the instances of calls that are targets of
+`Enables` steps, whose meaning in the intended model is that the calls give values, with `false` for the
+calls of the bodies. -/
+def callNoFailClauses (r : TermSteps) : List SmtTerm :=
+  (Inox.Rules.callsI r).flatMap fun q =>
+    if __smtx_typeof q.1 = .Bool then
+      (funEqs r).filterMap (callNoFail (fun _ _ => .Boolean false) (dataOf r) (sigsR r) q)
+    else []
+
+/-- The calls of functions that lift lambdas (`lift`) in what the starts of calls say of the bodies of their
+functions (`callNoFailClauses`): the query can define one constant for several of these calls that are
+equal. -/
+def bodyLams (r : TermSteps) (lift : Id → Bool) : List SmtTerm :=
+  let fs := (sigsR r).filterMap fun s =>
+    if lift s.name && !s.params.isEmpty then some (nm s.name, s.params.length) else none
+  if fs.isEmpty then [] else (subtermsOf (callNoFailClauses r)).filter fun t => match smtHead t with
+    | .UConst f _ => fs.any fun p => p.1 == f && p.2 == (smtArgs t).length
+    | _ => false
+
 /-- The names of the lambdas of the input in the query: the variables that the link matches with lambdas,
-the calls that steps of the certificate define constants as, and the functions of no parameters that
-lift closed lambdas, which the bodies of other lambdas call. -/
+the calls that steps of the certificate define constants as, those of the bodies of the functions of calls
+that start (`bodyLams`), and the functions of no parameters that lift closed lambdas, which
+the bodies of other lambdas call. -/
 def lamNames (R : InputRead) (r : TermSteps) (L : Link) : List (LamName LamRef) :=
   let D := dataOf r
   let S := sigsR r
@@ -134,7 +172,8 @@ def lamNames (R : InputRead) (r : TermSteps) (L : Link) : List (LamName LamRef) 
     ⟨.Boolean true, .UConst (nm c) (trT D C), .var c⟩) ++
   ((S.filter fun s => s.params.isEmpty && ((L.sig R).lams s.name).isSome).map fun s =>
     ⟨.Boolean true, .UConst (nm s.name) (s.toDef D).ty, .call s [] []⟩) ++
-  ds.filterMap fun d => match smtHead d.2 with
+  let bs := (bodyLams r fun f => ((L.sig R).lams f).isSome).filter fun t => !ds.any fun d => decide (d.2 = t)
+  (ds ++ bs.map fun t => (t, t)).filterMap fun d => match smtHead d.2 with
     | .UConst f _ => (S.find? fun s => decide (nm s.name = f)).bind fun s =>
       if ((L.sig R).lams s.name).isSome then
         let caps := ((lamCaps L s.name).zip (s.params.zip (smtArgs d.2))).map
@@ -186,12 +225,14 @@ def LamSrc.okB (s : LamSrc) : Bool :=
   decide (param_ids s.ps).Nodup && decide (s.caps.map LiftCap.src).Nodup &&
     s.caps.all fun p => occurs_free p.src (.Lambda s.ps s.b)
 
-/-- The pairs of free variables of the match of `e` with `f` (`pair_expr`), if they match. -/
-def lamPairsOf (e f : Expr) : Option (List IdPair) := (pairExprFuel (exprDepth e + 1) [] e f).join
+/-- The pairs of free variables of the match of `e` with `f` (`pair_expr`), if they match: no type
+parameter is bound, so that each is the same as itself alone. -/
+def lamPairsOf (e f : Expr) : Option (List IdPair) :=
+  (Inox.TypedTerms.pairEx (exprDepth e + 1) [] [] [] e f).join
 
-theorem lamPairsOf_eq {tys tys' : List TypeBinding} {e f : Expr} {xs : List IdPair}
-    (h : lamPairsOf e f = some xs) : pair_expr tys tys' [] e f = some xs :=
-  (pairFuel_eq (exprDepth e + 1)).2 [] e f _ (Option.join_eq_some_iff.mp h)
+theorem lamPairsOf_eq {e f : Expr} {xs : List IdPair} (h : lamPairsOf e f = some xs) :
+    pair_expr [] [] [] e f = some xs :=
+  Inox.TypedTerms.pairEx_eq (Option.join_eq_some_iff.mp h)
 
 /-- The terms of the captured variables `x` of `s1` and `y` of `s2`, if they are of one kind and one
 type, of values that the equality of Logos tells apart, or are one variable of the query. -/
