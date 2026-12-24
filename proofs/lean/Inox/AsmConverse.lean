@@ -4,6 +4,7 @@ module
 public import Inox.EncodedBack
 public import Inox.Hopeful
 public import Inox.Bridge.Complete
+public import Inox.EncodedBackEv
 import all Inox.Semantics
 
 @[expose] public section
@@ -361,7 +362,8 @@ variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value 
 include hB hSo hF hasms
 
 /-- Where an encoded expression with the converse has a value with answers that say of fewer
-assumptions that they hold than `qa`, the expression of the input has a value that relates. -/
+assumptions that they hold than `qa`, the expression of the input has a value that relates, at some
+fuel. -/
 theorem eval_back {qa qa' : Question → Bool}
     (hsim : ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
       Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
@@ -372,7 +374,7 @@ theorem eval_back {qa qa' : Question → Bool}
     (he : Encodes N S Te true Γ e e' k u) {env env' : Env}
     (hE : EnvAlike O P N R E T0 S Te Γ env env') {n : Int} {v' : Value}
     (h : eval_with O qa' P true n env' e' = .Ok v') :
-    ∃ v, eval_with O qa Ps true n env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, eval_with O qa Ps true m env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   have h' : fevalA (Inox.FMono.asmW (holdsOnly qa') P) noGraph O P n env' e' = .Ok v' := by
     rw [Inox.FMono.feval_with]
     exact eval_more (qa := qa') (qa' := holdsOnly qa') (fun _ _ h => h) h
@@ -393,9 +395,9 @@ theorem eval_back {qa qa' : Question → Bool}
         have := hsim hp hkp env env' ⟨hT, hΓ⟩ hh
         exact ⟨true, by simp [Inox.FMono.asmW, holdsOnly, this]⟩⟩
   have hu : Conv S true u true := ⟨.inr rfl, fun _ => rfl⟩
-  obtain ⟨v, hv⟩ := (encodes_back hB hSo hF hA hle hA' n.toNat he hu).1 env env' hE.1 hE.2 n
+  obtain ⟨m, v, hv⟩ := (encodes_back_ev hB hSo hF hA hle hA' n.toNat he hu).1 env env' hE.1 hE.2 n
     (Int.self_le_toNat n) v' h'
-  refine ⟨v, ?_, fwd_rel hB hSo hF hA hle he hu hE.1 hE.2 hv h'⟩
+  refine ⟨v, m, ?_, fwd_rel hB hSo hF hA hle he hu hE.1 hE.2 hv h'⟩
   rw [Inox.FMono.feval_with] at hv
   exact eval_more (qa := holdsOnly qa) (qa' := qa) (fun _ _ h => h) hv
 
@@ -774,10 +776,10 @@ theorem eval1_up (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     {cv cv' : List Binding} (h1 : Inox.Local.Agree e cv vars) (h2 : Inox.Local.Agree e' cv' vars')
     {n : Int} {v' : Value} (h : eval_with O qa' P true n (.Env tys' cv') e' = .Ok v') :
-    ∃ v, eval_with O qa Ps true n (.Env tys cv) e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, eval_with O qa Ps true m (.Env tys cv) e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   rw [Inox.Local.eval_with_local h2] at h
-  obtain ⟨v, hv, hr⟩ := eval_back hB hSo hF hasms (hsim_up hP hd) he hE h
-  exact ⟨v, by rw [Inox.Local.eval_with_local h1]; exact hv, hr⟩
+  obtain ⟨v, m, hv, hr⟩ := eval_back hB hSo hF hasms (hsim_up hP hd) he hE h
+  exact ⟨v, m, by rw [Inox.Local.eval_with_local h1]; exact hv, hr⟩
 
 theorem eval1_down (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = false)
@@ -809,9 +811,9 @@ theorem truth_sim (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
   cases β
   · apply Sim.of_up
     intro h
-    obtain ⟨n, v', hv', hh⟩ := (rhs_holds_iff pos).1 h
-    obtain ⟨v, hv, hr⟩ := eval1_up hB hSo hF hasms hP (by simpa using hd) he hE h1 h2 hv'
-    exact (rhs_holds_iff pos).2 ⟨n, v, hv, by simpa using sim_neg (val_sim hasms hP hr hk' pos) hh⟩
+    obtain ⟨_, v', hv', hh⟩ := (rhs_holds_iff pos).1 h
+    obtain ⟨v, m, hv, hr⟩ := eval1_up hB hSo hF hasms hP (by simpa using hd) he hE h1 h2 hv'
+    exact (rhs_holds_iff pos).2 ⟨m, v, hv, by simpa using sim_neg (val_sim hasms hP hr hk' pos) hh⟩
   · apply Sim.of_down
     intro h
     obtain ⟨n, v, hv, hh⟩ := (rhs_holds_iff pos).1 h
@@ -910,7 +912,7 @@ theorem subset_eq (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 
   | _, _, .cons hx hr => by
     simp only [ext_subset_with, member_eq hH hP hc hx hy, subset_eq hH hP hc hy hr]
 
-/-- Two parts of a proposition evaluate back from the encoded program at the same fuel. -/
+/-- Two parts of a proposition evaluate back from the encoded program, at some fuel. -/
 theorem eval2_up (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = true)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {l l' r r' : Expr} {k1 k2 : Kind} {u : Bool}
@@ -926,14 +928,15 @@ theorem eval2_up (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     {n : Int} {a' b' : Value}
     (ha : eval_with O qa' P true n (.Env tys' (cvars tys' vq' t')) l' = .Ok a')
     (hb : eval_with O qa' P true n (.Env tys' (cvars tys' vq' t')) r' = .Ok b') :
-    ∃ a b, eval_with O qa Ps true n (.Env tys (cvars tys vq t)) l = .Ok a ∧
-      eval_with O qa Ps true n (.Env tys (cvars tys vq t)) r = .Ok b ∧
+    ∃ m a b, eval_with O qa Ps true m (.Env tys (cvars tys vq t)) l = .Ok a ∧
+      eval_with O qa Ps true m (.Env tys (cvars tys vq t)) r = .Ok b ∧
       Rel O P N R E T0 S k1 a a' ∧ Rel O P N R E T0 S k2 b b' := by
-  obtain ⟨a, ea, hra⟩ := eval1_up hB hSo hF hasms hP hd hl hE (agree_part h1 hsl)
+  obtain ⟨a, m1, ea, hra⟩ := eval1_up hB hSo hF hasms hP hd hl hE (agree_part h1 hsl)
     (agree_part h2 hsl') ha
-  obtain ⟨b, eb, hrb⟩ := eval1_up hB hSo hF hasms hP hd hr hE (agree_part h1 hsr)
+  obtain ⟨b, m2, eb, hrb⟩ := eval1_up hB hSo hF hasms hP hd hr hE (agree_part h1 hsr)
     (agree_part h2 hsr') hb
-  exact ⟨a, b, ea, eb, hra, hrb⟩
+  exact ⟨max m1 m2, a, b, (Inox.BridgeWith.eval_mono_all hB.sound (Int.le_max_left _ _) _ _).ok ea,
+    (Inox.BridgeWith.eval_mono_all hB.sound (Int.le_max_right _ _) _ _).ok eb, hra, hrb⟩
 
 /-- Two parts of a proposition evaluate forward to the encoded program with enough fuel. -/
 theorem eval2_down (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
@@ -1020,10 +1023,10 @@ theorem prop_sim (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S
     all_goals first
       | (apply Sim.of_up
          simp only [decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
-         rintro ⟨n, a', b', ⟨ea', eb'⟩, hq'⟩
-         obtain ⟨a, b, ea, eb, hra, hrb⟩ := eval2_up hB hSo hF hasms hP rfl ha hb hE h1 h2
+         rintro ⟨_, a', b', ⟨ea', eb'⟩, hq'⟩
+         obtain ⟨m, a, b, ea, eb, hra, hrb⟩ := eval2_up hB hSo hF hasms hP rfl ha hb hE h1 h2
            (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) ea' eb'
-         exact ⟨n, a, b, ⟨ea, eb⟩, by rw [ext_eq hH hP hc hra hrb]; exact hq'⟩)
+         exact ⟨m, a, b, ⟨ea, eb⟩, by rw [ext_eq hH hP hc hra hrb]; exact hq'⟩)
       | (apply Sim.of_down
          simp only [decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
          rintro ⟨n, a, b, ⟨ea, eb⟩, hq⟩
@@ -1037,12 +1040,12 @@ theorem prop_sim (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S
     all_goals first
       | (apply Sim.of_up
          simp only [decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
-         rintro ⟨n, a', base', xs', ⟨ea', eb'⟩, hq'⟩
-         obtain ⟨a, b, ea, eb, hra, hrb⟩ := eval2_up hB hSo hF hasms hP rfl ha hb hE h1 h2
+         rintro ⟨_, a', base', xs', ⟨ea', eb'⟩, hq'⟩
+         obtain ⟨m, a, b, ea, eb, hra, hrb⟩ := eval2_up hB hSo hF hasms hP rfl ha hb hE h1 h2
            (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) ea' eb'
          obtain ⟨t1, t1', xs, xs'', rfl, hs, hX, -⟩ := rel_set_inv hrb
          cases hs
-         exact ⟨n, a, t1, xs, ⟨ea, eb⟩, by rw [member_eq hH hP hc hra hX]; exact hq'⟩)
+         exact ⟨m, a, t1, xs, ⟨ea, eb⟩, by rw [member_eq hH hP hc hra hX]; exact hq'⟩)
       | (apply Sim.of_down
          simp only [decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
          rintro ⟨n, a, base, xs, ⟨ea, eb⟩, hq⟩
@@ -1058,14 +1061,14 @@ theorem prop_sim (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S
     all_goals first
       | (apply Sim.of_up
          simp only [decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
-         rintro ⟨n, b1', xs', b2', ys', ⟨ea', eb'⟩, hq'⟩
-         obtain ⟨a, b, ea, eb, hra, hrb⟩ := eval2_up hB hSo hF hasms hP rfl ha hb hE h1 h2
+         rintro ⟨_, b1', xs', b2', ys', ⟨ea', eb'⟩, hq'⟩
+         obtain ⟨m, a, b, ea, eb, hra, hrb⟩ := eval2_up hB hSo hF hasms hP rfl ha hb hE h1 h2
            (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) (fun z hz => by simp [occurs_free, hz]) ea' eb'
          obtain ⟨t1, t1', xs, xs'', rfl, hs, hX, -⟩ := rel_set_inv hra
          cases hs
          obtain ⟨t2, t2', ys, ys'', rfl, hs, hY, -⟩ := rel_set_inv hrb
          cases hs
-         exact ⟨n, t1, xs, t2, ys, ⟨ea, eb⟩, by rw [subset_eq hH hP hc hY hX]; exact hq'⟩)
+         exact ⟨m, t1, xs, t2, ys, ⟨ea, eb⟩, by rw [subset_eq hH hP hc hY hX]; exact hq'⟩)
       | (apply Sim.of_down
          simp only [decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true']
          rintro ⟨n, b1, xs, b2, ys, ⟨ea, eb⟩, hq⟩
@@ -1190,8 +1193,8 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
       · rcases hP.truth (.holds ⟨Te, _, kb, _, _, _, hb, by simpa using hkb.strict (.inr rfl), hE', g1, g2⟩) with e | e
         · rw [e] at hh; cases hh
         · rw [e]; exact hh
-      · obtain ⟨r, er, hRr⟩ := eval1_up hB hSo hF hasms hP rfl hb hE' g1 g2 hr'
-        have := hv n r er
+      · obtain ⟨r, m, er, hRr⟩ := eval1_up hB hSo hF hasms hP rfl hb hE' g1 g2 hr'
+        have := hv m r er
         simpa [valT] using
           sim_pos (val_sim hasms hP hRr (kind_truth' hb (hkb.strict (.inr rfl))) true) (by simpa [valT] using this)
   case forallUnused hps hkb hcb hb hub =>
@@ -1237,8 +1240,8 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
       · rcases hP.truth (.holds ⟨Te, _, kb, _, _, _, hb, by simpa using hkb.strict (.inr rfl), hE', g1, g2⟩) with e | e
         · rw [e] at hh; cases hh
         · rw [e]; exact hh
-      · obtain ⟨r, er, hRr⟩ := eval1_up hB hSo hF hasms hP rfl hb hE' g1 g2 hr'
-        have := hv n r er
+      · obtain ⟨r, m, er, hRr⟩ := eval1_up hB hSo hF hasms hP rfl hb hE' g1 g2 hr'
+        have := hv m r er
         simpa [valT] using
           sim_pos (val_sim hasms hP hRr (kind_truth' hb (hkb.strict (.inr rfl))) true) (by simpa [valT] using this)
   all_goals (try cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›)
@@ -1418,7 +1421,7 @@ theorem eval_encoded {qa' : Question → Bool} (hqa' : O.ConsistentC qa')
     (he : Encodes N S Te true Γ e e' k u) {env env' : Env}
     (hE : EnvAlike O P N R E T0 S Te Γ env env') {n : Int} {v' : Value}
     (h : eval_with O qa' P true n env' e' = .Ok v') :
-    ∃ v, eval_with O O.hopeful Ps true n env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, eval_with O O.hopeful Ps true m env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   refine eval_back hB hSo hF hasms (fun hp hkp env env' hE hq => ?_) he hE h
   simp only [Oracle.hopeful, decide_eq_true_eq]
   intro hd
@@ -1433,16 +1436,16 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
     {ks : List Kind} {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 S (.fn ks k) f f')
     {vs vs' : List Value} (hvs : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' = .Ok v') :
-    ∃ v, apply_with O O.hopeful Ps true n f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
+    ∃ v m, apply_with O O.hopeful Ps true m f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   cases hf with
   | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
       hv1 hv2 =>
     obtain rfl := hcb htot
-    rw [apply_with] at h ⊢
+    rw [apply_with] at h
     by_cases hf0 : n ≤ 0
     · rw [dite_eq_left_of_eq_true (eq_true hf0)] at h
       cases h
-    · rw [dite_eq_right_of_eq_false (eq_false hf0)] at h ⊢
+    · rw [dite_eq_right_of_eq_false (eq_false hf0)] at h
       split at h
       · next bs' hbs' =>
         obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids ps) (vs := vs)
@@ -1460,16 +1463,19 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
           · obtain ⟨u, u', h1, h2, h3⟩ := rel_lookups hr hv1 hv2 x kx hx
             obtain ⟨g1, g2⟩ := hn x hz
             exact ⟨u, u', by rw [g1, h1], by rw [g2, h2], h3⟩
-        obtain ⟨v, ev, hrv⟩ := eval_encoded hB hSo hF hasms hD hqa' hb hE h
-        exact ⟨v, by simp only [hbs]; exact ev, hrv⟩
+        obtain ⟨v, m, ev, hrv⟩ := eval_encoded hB hSo hF hasms hD hqa' hb hE h
+        refine ⟨v, max m 0 + 1, ?_, hrv⟩
+        rw [apply_with, dite_eq_right_of_eq_false (eq_false (by omega))]
+        simp only [hbs]
+        exact (Inox.BridgeWith.eval_mono_all hB.sound (by omega) _ _).ok ev
       · cases h
       · cases h
   | @const b w k _ hb hw _ ps ps' _ _ _ _ hp =>
-    rw [apply_with] at h ⊢
+    rw [apply_with] at h
     by_cases hf0 : n ≤ 0
     · rw [dite_eq_left_of_eq_true (eq_true hf0)] at h
       cases h
-    · rw [dite_eq_right_of_eq_false (eq_false hf0)] at h ⊢
+    · rw [dite_eq_right_of_eq_false (eq_false hf0)] at h
       split at h
       · next bs' hbs' =>
         obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids ps) (vs := vs)
@@ -1479,7 +1485,10 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
             obtain ⟨rfl, rfl⟩ := hb <;> simp only [eval_with, Result.Ok.injEq] at h ⊢ <;>
             exact ⟨h.symm, fun _ => trivial⟩
         obtain ⟨rfl, ev⟩ := hv
-        exact ⟨v', by simp only [hbs]; exact ev _, hw⟩
+        refine ⟨v', n, ?_, hw⟩
+        rw [apply_with, dite_eq_right_of_eq_false (eq_false hf0)]
+        simp only [hbs]
+        exact ev _
       · cases h
       · cases h
 

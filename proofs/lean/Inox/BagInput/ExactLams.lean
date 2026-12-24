@@ -90,7 +90,7 @@ theorem elemsBack_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
   rw [κOf_lt hl]
   have := pairCheck_sound n he
   rw [← elemsAt_lt hl] at this
-  exact sigOf_eq (C := C) ▸ pairTy_move (fun i => elemsAt_lt) (fun i => κOf_lt) hbe this (hbe i hl)
+  exact sigOf_eq (C := C) ▸ pairTy_move (fun i => elemsAt_lt) (fun i => κOf_lt) hbe (fun _ h => foElem_sigOf (C := C) h) this (hbe i hl)
 
 /-- The check of the lambdas `es` of the encoded input that `varOracle_admitsLams` takes, where the oracle admits
 only encodings at some types: they encode lambdas of the certificate `Cc` of the input (`encLamsCheck`), the

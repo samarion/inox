@@ -606,9 +606,9 @@ theorem snoc {i : Nat} {ps : List ExprPair} {e e' m m' b' : Expr} {k : Kind} {ba
               ⟨by rw [bind_tys, bind_tys]; exact hE.1, bind_none hEb.2⟩
             have sm := sub_intV (C.sub hm ihm hEx hfn)
             split at hxs
-            · have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
-              rw [bag_set_eq (C.base.keyS i hk.2) hcan hd] at hxs
-              cases hxs
+            · rename_i c _
+              have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
+              ends_at (bag_set_ends (C.base.keyS i hk.2) hcan hd c) fuel at hxs
             · rename_i hmv
               exact ((eb.and ee).and (sm.1 hmv)).mono fun f e => by
                 simp only [fevalA, e.1.1, e.1.2, e.2]
@@ -643,9 +643,9 @@ theorem add {i : Nat} {T : Ty} {b b' b'' e e' : Expr} {k : Kind} (hk : BagKind S
         rcases se.2 ve hve with ⟨ve', hRe, ee⟩ | se'
         · obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRb
           have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
-          simp only [bag_entries, bag_get_eq C.base.sound (C.base.keyS i hk.2) hxs hd,
-            bag_set_eq (C.base.keyS i hk.2) hxs hd] at hst
-          cases hst
+          simp only [bag_entries] at hst
+          ends_at (bag_get_ends C.base.sound (C.base.keyS i hk.2) hxs hd) fuel at hst
+          ends_at (bag_set_ends (C.base.keyS i hk.2) hxs hd (mult (E i) xs ve + 1)) fuel at hst
         · exact (eb.and se').mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
       · rename_i hve
         exact (eb.and (se.1 hve)).mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
@@ -687,8 +687,8 @@ theorem union {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
   stbag2 C.bag_opnd ha oa iha hE hfn, C.bag_opnd hb ob ihb hE hfn =>
     obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRa
     obtain ⟨u, ys, rfl, hys⟩ := bag_rel_inv hRb
-    simp only [bag_entries, bag_add_all_eq C.base.sound (C.base.keyS i (bag_rel_fo hRa)) hxs hys] at hst
-    cases hst
+    simp only [bag_entries] at hst
+    ends_at (bag_add_all_ends C.base.sound (C.base.keyS i (bag_rel_fo hRa)) hxs hys) fuel at hst
 
 theorem difference {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
     (ha : Encodes N S Te true Γ a a' (.bag i) false) (oa : IsOperand N a' a'')
@@ -701,9 +701,9 @@ theorem difference {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
   stbag2 C.bag_opnd ha oa iha hE hfn, C.bag_opnd hb ob ihb hE hfn =>
     obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRa
     obtain ⟨u, ys, rfl, hys⟩ := bag_rel_inv hRb
-    simp only [bag_entries,
-      bag_merge_eq C.base.sound (C.base.keyS i (bag_rel_fo hRa)) .DifferenceOp hys (acc := []) trivial hxs] at hst
-    cases hst
+    simp only [bag_entries] at hst
+    ends_at (bag_merge_ends C.base.sound (C.base.keyS i (bag_rel_fo hRa)) .DifferenceOp hys (acc := [])
+      trivial hxs) fuel at hst
 
 theorem intersection {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
     (ha : Encodes N S Te true Γ a a' (.bag i) false) (oa : IsOperand N a' a'')
@@ -716,9 +716,9 @@ theorem intersection {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
   stbag2 C.bag_opnd ha oa iha hE hfn, C.bag_opnd hb ob ihb hE hfn =>
     obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRa
     obtain ⟨u, ys, rfl, hys⟩ := bag_rel_inv hRb
-    simp only [bag_entries,
-      bag_merge_eq C.base.sound (C.base.keyS i (bag_rel_fo hRa)) .IntersectionOp hys (acc := []) trivial hxs] at hst
-    cases hst
+    simp only [bag_entries] at hst
+    ends_at (bag_merge_ends C.base.sound (C.base.keyS i (bag_rel_fo hRa)) .IntersectionOp hys (acc := [])
+      trivial hxs) fuel at hst
 
 /-- The multiplicity of an element in a bag. -/
 theorem mult {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S i k)
@@ -740,8 +740,8 @@ theorem mult {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind 
         rcases sb.2 vb hvb with ⟨tv, hRb, eb⟩ | sb'
         · obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRb
           have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
-          simp only [bag_entries, bag_get_eq C.base.sound (C.base.keyS i hk.2) hxs hd] at hst
-          cases hst
+          simp only [bag_entries] at hst
+          ends_at (bag_get_ends C.base.sound (C.base.keyS i hk.2) hxs hd) fuel at hst
         · exact (ee.and sb').mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
       · rename_i hvb
         exact (ee.and (sb.1 hvb)).mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]

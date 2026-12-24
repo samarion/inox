@@ -24,10 +24,12 @@ open Inox.Semantics Inox.Bags Inox.Encoded
 open Inox.Typing (paramTy)
 
 /-- The kind of the values of the elements `i`: that of the signature, or that of the integers, which
-the values of type parameters are, where the signature knows them only as these elements. -/
+the values of type parameters are, where the signature knows them only as these elements, or one of
+values that are only passed around, where they aren't first-order (`Sig.foElem`), such as past the
+elements of the signature. -/
 def elemKindAt (S : CSig) (i : Nat) : Kind :=
   match S.sig.elemKind i with
-  | .elem _ => .int
+  | .elem _ => if S.sig.foElem i then .int else .other ""
   | k => k
 
 /-- Whether `T` is a type of elements that quantifiers may range over, whose values are of the kind `k`

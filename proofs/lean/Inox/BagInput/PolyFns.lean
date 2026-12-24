@@ -1615,7 +1615,7 @@ type arguments that mention type parameters doesn't keep under their substitutio
 @[reducible] noncomputable def sigOfN (C : Coverage) : Sig :=
   C.sig.sig.withElems (sigOf C).elemKind (fun f tps => (C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps))
     (fun f tps => C.sig.sig.total f [] || C.sig.sig.totalAt f tps) (sigOf C).quant (sigOf C).funs
-    (sigOf C).flat (sigOf C).total
+    (sigOf C).flat (sigOf C).total (sigOf C).foElem
 
 /-- The elements that an instance makes of the elements of a body over which quantifiers range as over
 the elements of their types (`qArg`). -/
@@ -1693,11 +1693,11 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     ?pctors, ?paramKind, fun _ _ h => h⟩
   case bag =>
     intro i T k' h hk
-    have hfi : C.sig.sig.foElem (instBag C xs us i) = true := by
+    have hfi : (sigOf C).foElem (instBag C xs us i) = true := by
       unfold instBag
       split
       · exact foElem_bagOf hel _
-      · exact hk.2
+      · first | exact hk.2 | exact foElem_sigOf hk.2
     rcases hk with ⟨rfl | hk, -⟩
     · exact ⟨.inl rfl, hfi⟩
     · refine ⟨.inr ?_, hfi⟩
@@ -1804,19 +1804,19 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
 /-! ## `sigOf C` keeps the signature of the coverage -/
 
 theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt
-    (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total :=
+    (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem :=
   rfl
 
 /-- `sigOf C` keeps the signature of the coverage. -/
 theorem sigOf_extends (hfa : C.sig.funsAt = []) :
     C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
-      (sigOf C).funs (sigOf C).flat (sigOf C).total where
+      (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem where
   bag i k h := by
     rcases h with ⟨h | h, hf⟩
-    · exact ⟨.inl h, hf⟩
+    · exact ⟨.inl h, foElem_sigOf hf⟩
     · by_cases hi : i < top C
-      · exact ⟨.inr (by rw [h]; exact (sigOf_elemKind_lt hi).symm), hf⟩
-      · exact ⟨.inl (by rw [h, sig_elemKind_ge hi]), hf⟩
+      · exact ⟨.inr (by rw [h]; exact (sigOf_elemKind_lt hi).symm), foElem_sigOf hf⟩
+      · exact ⟨.inl (by rw [h, sig_elemKind_ge hi]), foElem_sigOf hf⟩
   quant i h := by
     have hi : i < top C := by
       by_contra hi
@@ -1833,11 +1833,12 @@ theorem sigOf_extends (hfa : C.sig.funsAt = []) :
   totalAt f tps h := by simp only [sigOf, h, Bool.or_true, Bool.true_or]
   funs f is x h := by rw [sigOf_funs, h, Option.some_or]
   total f is h := by rw [sigOf_total, h, Bool.true_or]
+  fo i h := foElem_sigOf h
 
 theorem sigOfN_extends (hfa : C.sig.funsAt = []) :
     C.sig.sig.Extends (sigOf C).elemKind (fun f tps => (C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps))
       (fun f tps => C.sig.sig.total f [] || C.sig.sig.totalAt f tps) (sigOf C).quant
-      (sigOf C).funs (sigOf C).flat (sigOf C).total where
+      (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem where
   bag := (sigOf_extends hfa).bag
   quant := (sigOf_extends hfa).quant
   quantQ := (sigOf_extends hfa).quantQ
@@ -1845,10 +1846,11 @@ theorem sigOfN_extends (hfa : C.sig.funsAt = []) :
   totalAt f tps h := by simp only [h, Bool.or_true]
   funs := (sigOf_extends hfa).funs
   total := (sigOf_extends hfa).total
+  fo := (sigOf_extends hfa).fo
 
 /-- `sigOf C` extends `sigOfN C`. -/
 theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
-    (sigOf C).funs (sigOf C).flat (sigOf C).total where
+    (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem where
   bag i k h := h
   quant i _ := rfl
   quantQ i h := h
@@ -1863,9 +1865,10 @@ theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigO
   funs f is x h := h
   flat f is h := h
   total f is h := h
+  fo i h := h
 
 theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
+  ⟨_, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
 
 /-! ## The functions of the instances -/
 

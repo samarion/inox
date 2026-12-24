@@ -54,33 +54,24 @@ variable {O : Oracle} (hO : O.Sound) {Ps P : Program} {R : Value → Value → P
   {K : Value → Prop} {E : Value → Value → Bool}
 include hO
 
-/-- The equality of values with functions apart, whether the elements are distinct is decided. -/
-theorem distinct_total (hE : KeyEq O Ps K E) (fuel : Int) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
-    ∃ r, distinct_values O Ps fuel xs = .Ok r
-  | [], _ => ⟨true, by rw [distinct_values]⟩
+/-- The equality of values with functions apart, whether the elements are distinct is decided, with
+enough fuel. -/
+theorem distinct_total (hE : KeyEq O Ps K E) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
+    ∃ N : Int, ∀ fuel, N ≤ fuel → ∃ r, distinct_values O Ps fuel xs = .Ok r
+  | [], _ => ⟨0, fun _ _ => ⟨true, by rw [distinct_values]⟩⟩
   | x :: xs, hx => by
-    have hc : ∀ {ys : List Value}, (∀ y ∈ ys, K y) →
-        ∃ r, O.set_contains Ps fuel ys x = .Ok r := by
-      intro ys
-      induction ys with
-      | nil => exact fun _ => ⟨false, by rw [hO.set_contains]⟩
-      | cons y ys ih =>
-        intro hy
-        rw [hO.set_contains]
-        simp only [hE.eq fuel y x (hy y (by simp)) (hx x (by simp))]
-        split
-        · exact ⟨_, rfl⟩
-        · exact ih fun z hz => hy z (by simp [hz])
-    have hr := distinct_total hE fuel fun y hy => hx y (List.mem_cons_of_mem _ hy)
+    obtain ⟨N1, h1⟩ := distinct_total hE fun y hy => hx y (List.mem_cons_of_mem _ hy)
+    obtain ⟨N2, h2⟩ := (contains_ends hO hE (hx x (by simp)) (xs := without_functions xs) fun y hy =>
+      hx y (List.mem_cons_of_mem _ (mem_without_functions.1 hy).1)).ev
+    refine ⟨max N1 N2, fun fuel hf => ?_⟩
+    obtain ⟨r, hr⟩ := h1 fuel (by omega)
     rw [distinct_values]
     split
-    · exact hr
-    · obtain ⟨r, hr'⟩ := hc (ys := without_functions xs) fun y hy =>
-        hx y (List.mem_cons_of_mem _ (mem_without_functions.1 hy).1)
-      simp only [hr']
+    · exact ⟨r, hr⟩
+    · simp only [h2 fuel (by omega)]
       split
       · exact ⟨_, rfl⟩
-      · exact hr
+      · exact ⟨r, hr⟩
 
 theorem distinct_up {b : Prop} {fuel : Int} (he : EqUp O Ps P b fuel R) (hc : SameClosure R)
     {xs xs' : List Value} (h : Each R xs xs') {r : Bool}
@@ -123,14 +114,15 @@ theorem distinct_iff {b : Prop} (hE : KeyEq O Ps K E) (hK : ∀ v v', R v v' →
     have hx : ∀ x ∈ xs, K x := fun x hx =>
       let ⟨x', _, hr⟩ := h.left' x hx
       hK x x' hr
-    obtain ⟨r, hr⟩ := distinct_total hO hE 0 hx
-    obtain ⟨m, _, hm⟩ := distinct_up hO (he 0) hc h hr
+    obtain ⟨N, hN⟩ := distinct_total hO hE hx
+    obtain ⟨r, hr⟩ := hN N (Int.le_refl _)
+    obtain ⟨m, _, hm⟩ := distinct_up hO (he N) hc h hr
     have h1 := hm (max m fuel) (Int.le_max_left ..)
     have h2 := (Inox.Bridge.le_distinct_values hO (fun a b =>
       Inox.Bridge.value_eq_mono_all hO (Int.le_max_right m fuel) a b) (xs := xs')).ok hf
     rw [h1] at h2
     cases h2
-    exact ⟨0, hr⟩
+    exact ⟨N, hr⟩
 
 end
 
