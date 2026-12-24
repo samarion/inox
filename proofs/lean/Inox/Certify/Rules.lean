@@ -1473,25 +1473,32 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
   simp only [Inox.Rules.ruleCtx, Bool.or_assoc]
   simp only [Bool.or_left_comm (Inox.Rules.lamFactsB _ _ _ _ _ _ _)]
 
-/-- `coveredITExtWith` without what `CoverIT.coversChain` covers. -/
+/-- `coveredITExtWith` without what `CoverIT.coversChain` and `Inox.Rules.witnessBP` cover. -/
 def coveredITExtFirst (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) : Bool :=
   Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   c.coversFirst r t ||
-  Inox.Rules.extraRulesBP k r t ||
+  (Inox.Rules.dispatchedBP k r t || Inox.Rules.sameLambdaBP k r t) ||
   (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   tagI r te t
 
+/-- What the check asks last: the chains of clauses, and the choices of witnesses, which look for a
+contradiction with each of the clauses. -/
+def coveredITExtLast (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (r : TermSteps) (t : Term) :
+    Bool :=
+  c.coversChain r t || Inox.Rules.witnessBP k r t
+
 theorem coveredITExtFirst_or (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) :
-    (coveredITExtFirst c k ids r Rf typed T Jl t te || c.coversChain r t) =
+    (coveredITExtFirst c k ids r Rf typed T Jl t te || coveredITExtLast c k r t) =
       coveredITExtWith c k ids r Rf typed T Jl t te := by
-  simp only [coveredITExtFirst, coveredITExtWith, Inox.Rules.CoverIT.covers_eq]
+  simp only [coveredITExtFirst, coveredITExtLast, coveredITExtWith, Inox.Rules.CoverIT.covers_eq,
+    Inox.Rules.extraRulesBP]
   ac_rfl
 
 /-- `teOf`, given what `valuesOf` reads from the certificate. -/
@@ -1538,7 +1545,7 @@ theorem intendedXWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
 
 /-- What `k` makes of the clauses that hold in the intended models (`intendedX`, `silentX`, `lamFailX`) and of the check
 whether a rule covers a fact (`coveredITExt`), which read the certificate once rather than once for each fact,
-split into what is asked first (`coveredITExtFirst`) and last (`CoverIT.coversChain`). -/
+split into what is asked first (`coveredITExtFirst`) and last (`coveredITExtLast`). -/
 def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
     (k : List SmtTerm → (Term → Bool) → (Term → Bool) → α) : α :=
   let Rf := L.refinements R
@@ -1552,7 +1559,7 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let T := lamTab R r L
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
   k (X ++ silentX r ++ Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail)
-    (fun t => coveredITExtFirst c rc ids r Rf typed T Jl t te) (c.coversChain r)
+    (fun t => coveredITExtFirst c rc ids r Rf typed T Jl t te) (coveredITExtLast c rc r)
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
 def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
