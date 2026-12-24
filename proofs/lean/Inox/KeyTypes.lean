@@ -3,7 +3,7 @@ module
 
 public import Inox.ValueEq
 public import Inox.KeyTy
-public import Inox.KeyCount
+public import Inox.KeyCountDepth
 public import Inox.Countless
 import all Inox.Semantics
 
@@ -73,11 +73,9 @@ theorem keyBound_fin (hO : O.Sound) {k : Kind} {u : Ty} (hk : keyTyOf k = some u
     KeyBound O Ps (Dom (Rel O P N R E T0 S k)) t := by
   cases Ps with
   | Program fs cs ss is fe ft =>
-  refine ⟨KeyCount.keyCard u, fun c hc => by
-      rw [et]; refine bounded_count_all ?_ fun _ => KeyCount.count_upto_finKey hf hc
-      cases u <;> simp only [KeyCount.finKey, Bool.false_eq_true] at hf <;> simp [keyDepth],
+  refine ⟨KeyCount.keyCard u, fun c hc => by rw [et]; exact KeyCount.bounded_count_finKey hf hc,
     fun L hL hp => KeyCount.length_le_keyCard hf ?_ fun x hx =>
-      let ⟨_, h⟩ := hL x hx; rel_keyTyOf hk h hf⟩
+      let ⟨_, h⟩ := hL x hx; KeyCount.keyHas_of_prim (rel_keyTyOf hk h hf)⟩
   refine List.Pairwise.imp_of_mem (fun {a b} ha _ h e => h ⟨0, ?_⟩) hp
   subst e
   obtain ⟨_, h⟩ := hL a ha
@@ -107,8 +105,8 @@ theorem keyTyOk_maps (hO : O.Sound) (hS : KeysOk S) : KeyMaps O Ps P N R E T0 S 
     cases Ps with
     | Program fs cs ss is fe ft =>
     intro c
-    rw [count_upto_countless ss cs _ c t (keyInfTy_countless ht),
-      count_upto_countless ss cs _ c u (keyInfTy_countless hu)]
+    rw [bounded_count_none fun k => count_upto_countless ss cs k c t (keyInfTy_countless ht),
+      bounded_count_none fun k => count_upto_countless ss cs k c u (keyInfTy_countless hu)]
   | some w =>
     rw [hk] at ht hu
     have et := isBaseTy_eq ht

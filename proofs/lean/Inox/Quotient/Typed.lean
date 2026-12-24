@@ -439,29 +439,57 @@ theorem finTy_erase (t : Ty) : finTy (erase t) = finTy t := by simp only [finTy,
 theorem keyT_erase (t : Ty) : keyT (erase t) = keyT t := by
   simp only [keyT, finTy_erase, infKey_erase]
 
-/-- A key type of `keyT` is so with its type parameters resolved. -/
-theorem keyT_resolveT {tenv : List TypeBinding} : ∀ {t : Ty}, keyT t = true →
-    keyT (resolveT tenv t) = true
-  | .RefinementType x u p, h => by
-    rw [resolveT]; simp only [keyT, finTy, infKey, erase] at h ⊢; exact keyT_resolveT (t := u) h
-  | .IntegerType, h | .RealType, h | .StringType, h | .BVType _ _, h | .BooleanType, h
-  | .UnitType, h | .RoundingModeType, h => by unfold resolveT; exact h
-  | .CharType, h | .FPType _ _, h
-  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [keyT, finTy, infKey, erase] at h
+theorem finKeys_append : ∀ {a b : List Ty}, KeyCount.finKeys (append_types a b) = true →
+    KeyCount.finKeys a = true ∧ KeyCount.finKeys b = true
+  | [], _, h => by simp only [append_types] at h; exact ⟨rfl, h⟩
+  | t :: a, b, h => by
+    simp only [append_types, KeyCount.finKeys, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1, (finKeys_append h.2).1⟩, (finKeys_append h.2).2⟩
 
+mutual
 /-- A key type of `finTy` erases to the same type with its type parameters resolved. -/
 theorem erase_resolveT_finTy {tenv : List TypeBinding} : ∀ {t : Ty}, finTy t = true →
     erase (resolveT tenv t) = erase t
   | .RefinementType x u p, h => by
     rw [resolveT]; simp only [finTy, erase] at h ⊢; exact erase_resolveT_finTy (t := u) h
-  | .BooleanType, _ | .UnitType, _ | .RoundingModeType, _ => by unfold resolveT; rfl
-  | .IntegerType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .CharType, h | .FPType _ _, h
-  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [finTy, erase] at h
+  | .TupleType ts, h => by
+    rw [resolveT]; simp only [finTy, erase, KeyCount.finKey] at h ⊢
+    rw [erase_all_resolveA_finTy h]
+  | .SigmaType ps u, h => by
+    simp only [finTy, erase, KeyCount.finKey] at h
+    obtain ⟨h1, h2⟩ := finKeys_append h
+    simp only [KeyCount.finKeys, Bool.and_true] at h2
+    rw [resolveT]; simp only [erase]
+    rw [erase_params_resolveP_finTy h1, erase_resolveT_finTy (t := u) h2]
+  | .BooleanType, _ | .UnitType, _ | .RoundingModeType, _ | .CharType, _ | .BVType _ _, _ => by
+    unfold resolveT; rfl
+  | .IntegerType, h | .RealType, h | .StringType, h
+  | .FPType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h => by
+    simp [finTy, erase, KeyCount.finKey] at h
+
+theorem erase_all_resolveA_finTy {tenv : List TypeBinding} : ∀ {ts : List Ty},
+    KeyCount.finKeys (erase_all ts) = true → erase_all (resolveA tenv ts) = erase_all ts
+  | [], _ => by rw [resolveA]
+  | t :: ts, h => by
+    rw [resolveA]; simp only [erase_all, KeyCount.finKeys, Bool.and_eq_true] at h ⊢
+    rw [erase_resolveT_finTy (t := t) h.1, erase_all_resolveA_finTy h.2]
+
+theorem erase_params_resolveP_finTy {tenv : List TypeBinding} : ∀ {ps : List Param},
+    KeyCount.finKeys (erase_params ps) = true → erase_params (resolveP tenv ps) = erase_params ps
+  | [], _ => by rw [resolveP]
+  | .Param x t :: ps, h => by
+    rw [resolveP]; simp only [erase_params, KeyCount.finKeys, Bool.and_eq_true] at h ⊢
+    rw [erase_resolveT_finTy (t := t) h.1, erase_params_resolveP_finTy h.2]
+end
+
+/-- A key type of `keyT` is so with its type parameters resolved. -/
+theorem keyT_resolveT {tenv : List TypeBinding} {t : Ty} (h : keyT t = true) :
+    keyT (resolveT tenv t) = true := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · simp [keyT, infKey_resolveT h]
+  · rw [keyT_congr (erase_resolveT_finTy h)]; simp [keyT, h]
 
 /-- The key type of a map stays of `keyOkS` with its type parameters resolved. -/
 theorem keyOkS_resolveT {tenv : List TypeBinding} {K : Shape} {t : Ty} (h : keyOkS K t = true) :
@@ -471,15 +499,39 @@ theorem keyOkS_resolveT {tenv : List TypeBinding} {K : Shape} {t : Ty} (h : keyO
     simp only [keyOkS, hf] at h ⊢; exact infKey_resolveT h
   | some u =>
     have hft : finTy t = true := by
-      simp only [keyOkS, hf] at h; unfold finTy; revert h; cases u <;> cases erase t <;> simp
+      simp only [keyOkS, hf] at h; unfold finTy; rw [← KeyCount.keyEq_eq h]; exact finShape_finKey hf
     rw [keyOkS_congr (erase_resolveT_finTy hft)]; exact h
+
+mutual
+/-- The shape of a type of `finKey` is of `finShape`, with the type itself. -/
+theorem finShape_shapeT : ∀ {u : Ty}, KeyCount.finKey u = true → finShape (shapeT u) = some u
+  | .TupleType ts, h => by
+    simp only [KeyCount.finKey] at h; simp only [shapeT, finShape, finShapes_shapeA h, Option.map_some]
+  | .BooleanType, _ | .UnitType, _ | .RoundingModeType, _ | .CharType, _ | .BVType _ _, _ => rfl
+  | .IntegerType, h | .RealType, h | .StringType, h | .FPType _ _, h | .RefinementType _ _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [KeyCount.finKey] at h
+
+theorem finShapes_shapeA : ∀ {ts : List Ty}, KeyCount.finKeys ts = true →
+    finShapes (shapeA ts) = some ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [KeyCount.finKeys, Bool.and_eq_true] at h
+    simp only [shapeA, finShapes, finShape_shapeT h.1, finShapes_shapeA h.2]
+end
 
 /-- The keys of a map of a key type of `keyT` are of the shape of their erased type. -/
 theorem keysOk_shapeT {kt : Ty} (h : keyT kt = true) : KeysOk (shapeT (erase kt)) kt := by
-  unfold KeysOk keyOkS infKey
-  unfold keyT finTy infKey at h
-  revert h
-  cases erase kt <;> simp [shapeT, finShape]
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · unfold KeysOk keyOkS
+    have h' := h
+    unfold infKey at h'
+    revert h'
+    cases erase kt <;> simp [shapeT, finShape, h]
+  · unfold KeysOk keyOkS
+    rw [finShape_shapeT h]
+    exact KeyCount.keyEq_refl h
 
 variable (E : Bool → Id → Bool)
 
@@ -812,10 +864,13 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     intro _ _
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals split at h <;> first
-      | exact .base rfl
-      | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h; obtain ⟨⟨rfl, rfl⟩, -⟩ := h; exact .base rfl)
+      | exact .base rfl rfl
+      | exact .base rfl h
+      | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+         obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
+         exact .base rfl (by simp [inRange, h1, h2]))
       | cases h
-  | generic => intro _ _; exact .base rfl
+  | generic => intro _ _; exact .base rfl rfl
   | tuple hl _ ih =>
     intro hk hc
     simp only [cmpT] at hc
@@ -884,7 +939,7 @@ omit hC in
 theorem hasS_small {F : Id → List Ty → Option (List Shape)} {k : Nat} {S : Shape} {v : Value}
     (h : HasS O P F Rep S v) : sizeOf v ≤ k → HasS O P F (SmallRep Rep k) S v := by
   induction h with
-  | base h => exact fun _ => .base h
+  | base h hr => exact fun _ => .base h hr
   | tuple hl _ ih =>
     exact fun hk => .tuple hl fun p hp => ih p hp
       (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_tuple (List.of_mem_zip (a := p.1) (b := p.2) hp).1) hk))

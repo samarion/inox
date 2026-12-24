@@ -158,10 +158,10 @@ include hR
 theorem hasX_ev (hs : RespRep P Rep) {S : Shape} {v w : Value} (h : HasX O P F Rep S v)
     (hw : equiv_value v w = true) : HasX O P F Rep S w := by
   induction h generalizing w with
-  | @base k v hk =>
+  | @base k v hk hr =>
     have := (Equivalent.eqv_iff _ _).1 hw
     cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
-      (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
+      (simp only [Equivalent.Inv] at this; subst this; exact .base hk hr)
   | tuple hl _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     obtain ⟨h1, h2⟩ := values_at h
@@ -398,7 +398,7 @@ variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
 theorem hasS_boolRep (hB : BoolEqvs O P Rep) {T : Shape} {v : Value} (h : HasS O P F Rep T v) :
     HasS O P F (BoolRep O P Rep) T v := by
   induction h with
-  | base h => exact .base h
+  | base h hr_ => exact .base h hr_
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
@@ -410,7 +410,7 @@ theorem hasS_boolRep (hB : BoolEqvs O P Rep) {T : Shape} {v : Value} (h : HasS O
 theorem hasS_of_boolRep {T : Shape} {v : Value} (h : HasS O P F (BoolRep O P Rep) T v) :
     HasS O P F Rep T v := by
   induction h with
-  | base h => exact .base h
+  | base h hr_ => exact .base h hr_
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
@@ -421,7 +421,7 @@ theorem hasS_of_boolRep {T : Shape} {v : Value} (h : HasS O P F (BoolRep O P Rep
 /-- A value of a shape of `HasX` has it under `HasS`. -/
 theorem hasS_of_hasX {T : Shape} {v : Value} (h : HasX O P F Rep T v) : HasS O P F Rep T v := by
   induction h with
-  | base h => exact .base h
+  | base h hr_ => exact .base h hr_
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag h => exact hasS_of_boolRep h

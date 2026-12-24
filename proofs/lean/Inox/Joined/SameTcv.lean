@@ -428,7 +428,7 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).1
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).2
       exact ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩
-    obtain ⟨_, _, _, _, e1, hX, hdd⟩ := tr_map_cls hK (fun h => hnf h.1) h
+    obtain ⟨_, _, _, _, e1, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
     cases e1
     obtain ⟨_, _, _, _, e1, hy, hd', hoky, hAy⟩ := tcva_map hb
     cases e1
@@ -681,8 +681,8 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
     exact (hS.eq hn heq hF).mpr ⟨N, hN N (Int.le_refl _)⟩
   | @map K V hK hKk _ hnf _ hE =>
     obtain ⟨k, t, xs, d, rfl, hx, hd, hsa⟩ := tcv_map ha
-    obtain ⟨k', t', ys, e, rfl, hX, hdd⟩ := tr_map_cls hK (fun h => hnf h.1) h
-    obtain ⟨_, _, _, _, e1, hY, hdd'⟩ := tr_map_cls hK (fun h => hnf h.1) h'
+    obtain ⟨k', t', ys, e, rfl, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
+    obtain ⟨_, _, _, _, e1, hY, hdd', -⟩ := tr_map_cls hK (fun h => hnf h.1) h'
     cases e1
     obtain ⟨_, _, _, _, e1, hy, he, -⟩ := tcv_map hb
     cases e1

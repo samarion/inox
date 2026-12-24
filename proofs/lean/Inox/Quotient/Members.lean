@@ -374,7 +374,7 @@ theorem member {f : Id} {Ts : List ST} {U : ST} {n : Int} {tps tps' : List Ty}
     (hr : RLl Ts vs vs') (h : fcall noGraph O prog n f tps tys vs = .Ok v) :
     ∃ w, (∀ m, 0 < m → fcall noGraph O prog m f tps' tys' vs' = .Ok w) ∧ Rl U v w := by
   have hn := call_pos h
-  have int : ∀ z, Rl .int (.IntV z) (.IntV z) := fun z => (r_base hO).2 ⟨rfl, rfl⟩
+  have int : ∀ z, Rl .int (.IntV z) (.IntV z) := fun z => (r_base hO).2 ⟨rfl, rfl, rfl⟩
   cases hL with
   | sum =>
     cases hr with | cons h1 hr =>
@@ -519,8 +519,8 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     cases hr with | cons h1 hr =>
     cases hr with | cons h2 hr =>
     cases hr
-    obtain ⟨e1, rfl⟩ := (r_base hO).1 h1
-    obtain ⟨e2, rfl⟩ := (r_base hO).1 h2
+    obtain ⟨e1, -, rfl⟩ := (r_base hO).1 h1
+    obtain ⟨e2, -, rfl⟩ := (r_base hO).1 h2
     have int : ∀ {v : Value}, baseKind v = some .int → ∃ a, v = .IntV a := fun {v} h => by
       cases v <;> simp [baseKind] at h; exact ⟨_, rfl⟩
     obtain ⟨a, rfl⟩ := int e1

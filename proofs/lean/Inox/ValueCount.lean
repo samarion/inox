@@ -4,7 +4,7 @@ module
 public import Inox.ValueEq
 public import Inox.Quotient.MapCount
 public import Inox.CountBridge
-public import Inox.KeyCount
+public import Inox.KeyCountDepth
 import all Inox.Semantics
 
 @[expose] public section
@@ -340,23 +340,23 @@ theorem prim_keyEq (hO : O.Sound) {t : Ty} (ht : primTy t = true) :
     fun a b ha hb => veq_of_ends (.const fun fuel => h fuel a b ha hb)⟩
 
 open Classical in
-theorem good_fin (hO : O.Sound) (k : Int) {t : Ty} (hf : KeyCount.finKey t = true) :
-    Good O PP ss cs k t := by
-  have hp : primTy t = true := by cases t <;> simp_all [KeyCount.finKey, primTy]
+theorem good_fin (hO : O.Sound) (k : Int) {t : Ty} (hf : KeyCount.finKey t = true)
+    (hp : primTy t = true) : Good O PP ss cs k t := by
   obtain ⟨hE, hveq⟩ := prim_keyEq (ss := ss) (cs := cs) (fs := fs) (is := is) (fe := fe) (ft := ft) hO hp
   have hpos := KeyCount.keyCard_pos hf
   refine ⟨KeyCount.keyCard t, hpos, fun c hc => KeyCount.count_upto_finKey hf hc, hE,
-    (List.range (KeyCount.keyCard t).toNat).map Code.leaf, fun v => .leaf (KeyCount.keyCode v).toNat,
+    (List.range (KeyCount.keyCard t).toNat).map Code.leaf, fun v => .leaf (KeyCount.keyCode t v).toNat,
     by simp; omega, fun x hx => ?_, fun x y hx hy => ?_⟩
-  · have := KeyCount.keyCode_lt (typed_prim hp hx) hf
+  · have := KeyCount.keyCode_lt (KeyCount.keyHas_of_prim (typed_prim hp hx)) hf
     simp only [List.mem_map, List.mem_range, Code.leaf.injEq]
     exact ⟨_, by omega, rfl⟩
-  · have c1 := KeyCount.keyCode_lt (typed_prim hp hx) hf
-    have c2 := KeyCount.keyCode_lt (typed_prim hp hy) hf
+  · have c1 := KeyCount.keyCode_lt (KeyCount.keyHas_of_prim (typed_prim hp hx)) hf
+    have c2 := KeyCount.keyCode_lt (KeyCount.keyHas_of_prim (typed_prim hp hy)) hf
     rw [hveq x y hx hy, decide_eq_true_iff, Code.leaf.injEq]
     constructor
     · intro e
-      exact KeyCount.keyCode_inj (typed_prim hp hx) (typed_prim hp hy) hf (by omega)
+      exact KeyCount.keyCode_inj (KeyCount.keyHas_of_prim (typed_prim hp hx))
+        (KeyCount.keyHas_of_prim (typed_prim hp hy)) hf (by omega)
     · rintro rfl; rfl
 
 /-! ## Floating-point numbers -/
@@ -1302,11 +1302,11 @@ theorem fields_depth {s : Id} {tps : List Ty} {tparams : List Id} {x y : Nat}
 theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) :
     ∀ (t : Ty) {d : Nat}, keyDepth ss cs (sortDepths ss cs) t = some d → (d : Int) ≤ k →
       ∀ c0 m : Int, count_upto ss cs k c0 t = some m → Good O PP ss cs k t
-  | .BooleanType, _, _, _, _, _, _ => good_fin hO k rfl
-  | .UnitType, _, _, _, _, _, _ => good_fin hO k rfl
-  | .CharType, _, _, _, _, _, _ => good_fin hO k rfl
-  | .RoundingModeType, _, _, _, _, _, _ => good_fin hO k rfl
-  | .BVType _ _, _, _, _, _, _, _ => good_fin hO k rfl
+  | .BooleanType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .UnitType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .CharType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .RoundingModeType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .BVType _ _, _, _, _, _, _, _ => good_fin hO k rfl rfl
   | .FPType e s, _, _, _, _, _, _ => good_fp hO k e s
   | .TupleType [], _, _, _, _, _, _ => good_tuple_nil hO k
   | .TupleType (t :: ts), _, hd, hk, c0, m, h => by
@@ -1340,7 +1340,7 @@ theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) :
       cases h2 : count_upto ss cs k c0 w with
       | none => rw [h2] at h; cases h
       | some n2 =>
-        exact good_map hO (fun c => by rw [bounded_count_eq, boundedCount_eq hx (by omega)])
+        exact good_map hO (fun c => by rw [bounded_count_eq, boundedCount_eq hx (k := k) (by omega)])
           (good_of_count hO hS k u hx (by omega) c0 n1 h1) (good_of_count hO hS k w hy (by omega) c0 n2 h2)
   | .ADTType s tps, _, hd, hk, c0, m, h => by
     have hk0 : 0 < k := by

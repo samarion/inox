@@ -39,8 +39,7 @@ def bodyCalls (D : List Data) (S : List Sig) (b : BuiltSig) (s : Sig) (U : List 
   let args := smtArgs c
   let ps := b.zs ++ s.params
   let us := its.map Prod.snd ++ args
-  if ((b.reads.zip its).filterMap fun (rd, it) => (args[rd.1]?).map fun a => SmtTerm.eq a it.1).all
-      (heldBy U) && paramsB (ptys D ps) us then
+  if (readHyps D b.reads args its).all (heldBy U) && paramsB (ptys D ps) us then
     let w := substSmt (bindParams (ptys D ps) us)
     let t := tr D S ps b.body
     (appTerms (w t)).filter (reachesW w [] · true t)

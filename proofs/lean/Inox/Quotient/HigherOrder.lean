@@ -24,18 +24,24 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Joined
 open Inox.Equivalent (RR scalar)
 
-/-- A key type of `keyT` erases to the same type with its type parameters resolved. -/
-theorem erase_resolveT_keyT {tenv : List TypeBinding} : ∀ {t : Ty}, keyT t = true →
+/-- A key type of `infKey` erases to the same type with its type parameters resolved. -/
+theorem erase_resolveT_infKey {tenv : List TypeBinding} : ∀ {t : Ty}, infKey t = true →
     erase (Intended.resolveT tenv t) = erase t
   | .RefinementType x u p, h => by
-    rw [Intended.resolveT]; simp only [keyT, finTy, infKey, erase] at h ⊢
-    exact erase_resolveT_keyT (t := u) h
-  | .IntegerType, _ | .RealType, _ | .StringType, _ | .BooleanType, _ | .UnitType, _
-  | .RoundingModeType, _ => by unfold Intended.resolveT; rfl
-  | .BVType _ _, h | .CharType, h | .FPType _ _, h
-  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [keyT, finTy, infKey, erase] at h
+    rw [Intended.resolveT]; simp only [infKey, erase] at h ⊢
+    exact erase_resolveT_infKey (t := u) h
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => by unfold Intended.resolveT; rfl
+  | .BooleanType, h | .UnitType, h | .RoundingModeType, h | .BVType _ _, h | .CharType, h
+  | .FPType _ _, h | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h
+  | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h => by simp [infKey, erase] at h
+
+/-- A key type of `keyT` erases to the same type with its type parameters resolved. -/
+theorem erase_resolveT_keyT {tenv : List TypeBinding} {t : Ty} (h : keyT t = true) :
+    erase (Intended.resolveT tenv t) = erase t := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact erase_resolveT_infKey h
+  · exact erase_resolveT_finTy h
 
 mutual
 /-- Expressions that call functions of `S`, and don't call uninterpreted functions. With `g`, they
