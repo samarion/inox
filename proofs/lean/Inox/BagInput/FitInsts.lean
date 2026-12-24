@@ -3,6 +3,7 @@ module
 
 public import Inox.BagInput.ClosureHook
 public import Inox.BagInput.AdmHooksOf
+public import Inox.BagInput.BaggedTps
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -65,10 +66,10 @@ def fitCheckQ (C : Coverage) (R0 : InputRead) : Bool :=
 section
 variable {C : Coverage} {R0 : InputRead}
 
-theorem invFit_of (hi : invsPlainCheck C R0 = true) :
-    InvFit C R0 := by
+theorem invFit_of (hi : invsPlainCheck C R0 = true) (gt : List Inst) :
+    InvFit C R0 gt := by
   intro s g hs hg
-  refine fnFit_poly fun tparams ids pts r body hl => ?_
+  refine FnFit.fitIn (fnFit_poly fun tparams ids pts r body hl => ?_) gt
   simp only [invsPlainCheck, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hi
   rcases hi _ (lookup_mem hs) with h | h
   · simp [hg] at h
@@ -95,6 +96,46 @@ theorem mem_zip_subst {tparams : List Id} (hnd : tparams.Nodup) : ∀ {us : List
         simp only [subst_type, zip_params, ctx_type, hax, dite_false] at e ⊢
         exact e
 
+/-- **The functions whose type parameters are all compared by their bodies** (`baggedTP`) have instances
+at type arguments of `okTy` up to refinements, in every table that `instances_ok` accepts. -/
+def BaggedOk (C : Coverage) (R0 : InputRead) : Prop :=
+  ∀ gt, instances_ok R0.program gt gt = true → ∀ g us ts u, Inst.Instance g us ts u ∈ gt →
+    ∀ nm xs ids pts r body, lookup_fun R0.funs g = .Ok (.FunDef nm xs ids pts r body) →
+      (∀ a ∈ xs, baggedTP C g a = true) → ∀ v ∈ us, okTy C (erase v) = true
+
+/-- `BaggedOk` from `baggedCheck`, where the sorts with equalities fit the coverage and the input has no
+sort of the name of the bags of the encoder. -/
+theorem baggedOk_of (hbc : baggedCheck C R0 = true) (hgen : EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true))
+    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a) : BaggedOk C R0 := by
+  intro gt hgt g us ts u hm nm xs ids pts r body hl hb v hv
+  obtain ⟨_, _, _, _, _, _, hl2, hlen⟩ := instances_ok_arity (Inox.Joined.instances_ok_mem hgt _ hm)
+  rw [hl] at hl2
+  cases hl2
+  have hlen' : us.length = xs.length := (ids_fit_exactly_length hlen).symm
+  cases xs with
+  | nil => cases us with
+    | nil => cases hv
+    | cons _ _ => simp at hlen'
+  | cons a xs' =>
+  have ha := hb a (.head _)
+  simp only [baggedTP] at ha
+  cases hys : C.bagged.lookup g with
+  | none => rw [hys] at ha; cases ha
+  | some ys =>
+  obtain ⟨hnd, -⟩ := bagged_spec hbc hys hl
+  obtain ⟨x, hx, hsx⟩ := mem_zip_subst hnd hlen' v hv
+  have hxy : x ∈ ys := by
+    have := hb x hx
+    simp only [baggedTP, hys, Option.getD_some, List.contains_iff_mem] at this
+    exact this
+  have hdecl : declared_types R0.sorts us = true :=
+    Inox.Encoded.instances_ok_declared (Inox.Joined.instances_ok_mem hgt _ hm)
+  have hnv : noBag C.names v = true := noBags_mem (declared_noBags hW us hdecl) v hv
+  have hst : TypeOfSubst.sty (zip_params (a :: xs') us) (.TypeParameter x) = erase v := by
+    simp only [TypeOfSubst.sty, hsx]
+  have := bagged_okTy hbc hgen hgt hm hl hys hxy (by rw [hst]; exact noBag_erase _ v hnv)
+  rwa [hst] at this
+
 /-- The elements that are only passed around of types are of these types, and no quantifier ranges over
 them. -/
 theorem elemTys_passOf (hel : elemsOk C.plain = true) (hfit : elemsFit C = true) : ∀ {tps : List Ty},
@@ -109,7 +150,7 @@ the calls that the encoder takes: those of functions of `polyPassed` at any type
 elements of these that are only passed around (`passOf`). -/
 theorem callFit_inst (hel : elemsOk C.plain = true)
     (hfun : R0.funs.all (funFitsQ C) = true) (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
-    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
+    (hbag : BaggedOk C R0) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     CallFit C gt := by
   intro g tps nm itps ts u hc hfi
   obtain ⟨hm, us, ts', u', he, hkey⟩ := find_instance_mem hfi
@@ -165,8 +206,19 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     Bool.false_eq_true, false_or, hpp] at hc
   by_cases hpas : polyPassed C g = true
   swap
-  · -- the type arguments are erased and of `okTy`
-    have hc := hc.resolve_right hpas
+  · -- the type arguments are erased and of `okTy`, which those of the functions of `polyBagged` are
+    have hc' := hc.resolve_right hpas
+    have hc : tysEq (erase_all tps) tps = true ∧ ∀ t ∈ tps, okTy C t = true := by
+      refine ⟨hc'.1, ?_⟩
+      rcases hc'.2 with h | h
+      · exact h
+      · have hb : ∀ a ∈ tparams, baggedTP C g a = true := by
+          simp only [polyBagged, hpf, List.all_eq_true] at h; exact h
+        have hok := hbag gt hgt _ _ _ _ hm _ _ _ _ _ _ hl hb
+        intro t ht
+        have ht' : t ∈ erase_all itps := by rw [hkey, tysEq_eq hc'.1]; exact ht
+        obtain ⟨v, hv, rfl⟩ := Inox.QEquiv.mem_erase_all ht'
+        exact hok v hv
     have htps : erase_all tps = tps := tysEq_eq hc.1
     have hte : ∀ t ∈ tps, erase t = t := erase_of_mem_erase_all htps
     have hel' : ∀ t ∈ tps, elemsAt C (bagOf C t) = t := fun t ht => (elemsAt_bagOf hel t (hte t ht) (hc.2 t ht)).1
@@ -233,20 +285,27 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
 
 /-- **`Fit` with functions with type parameters whose bags mention them.** -/
 theorem fit_of_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0)
-    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
+    (hbag : BaggedOk C R0) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckQ, Bool.and_eq_true] at hf
-  exact fit_of_with hel hf.1.1 (invFit_of hf.2.1)
-    (callFit_inst hel hf.1.2 (fun a ha => by simp only [ha] at hf; exact absurd hf.2.2 (by decide)) hgt)
+  exact fit_of_with hel hf.1.1 (invFit_of hf.2.1 gt)
+    (callFit_inst hel hf.1.2 (fun a ha => by simp only [ha] at hf; exact absurd hf.2.2 (by decide)) hbag hgt)
     (ucallFit_of hel hU (instDecl_of_all hgt))
 
 /-- **`FitAll` with functions with type parameters whose bags mention them.** -/
-theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0) :
-    FitAll C R0 :=
-  fun _ hgt => fit_of_polyQ hel hf hU hgt
+theorem fitAll_polyQ (hel : elemsOk C.plain = true) (hf : fitCheckQ C R0 = true) (hU : UnintDeclGen C R0)
+    (hbag : BaggedOk C R0) : FitAll C R0 :=
+  fun _ hgt => fit_of_polyQ hel hf hU hbag hgt
 
 theorem fitBase_of_Q (hf : fitCheckQ C R0 = true) : fitBase C R0 = true := by
   simp only [fitCheckQ, Bool.and_eq_true] at hf; exact hf.1.1
+
+/-- `BaggedOk` from `baggedCheck` next to `fitCheckQ`. -/
+theorem baggedOk_of_Q (hf : fitCheckQ C R0 = true) (hbc : baggedCheck C R0 = true) : BaggedOk C R0 :=
+  baggedOk_of hbc (fitBase_eqSorts (fitBase_of_Q hf)) fun a ha => by
+    simp only [fitCheckQ, Bool.and_eq_true] at hf
+    simp only [ha] at hf
+    exact absurd hf.2.2 (by decide)
 
 
 end

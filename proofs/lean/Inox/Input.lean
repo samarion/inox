@@ -416,6 +416,10 @@ structure Coverage where
   varFns : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
   /-- These types as they are read, for `varFns`: a quantifier may not be able to range over them. -/
   varTypes : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
+  /-- The type parameters of functions with type parameters that the body of the function compares or
+  makes bags of (`bag_elem_type`), so that every typed instance of the function has arguments with an
+  equality there (`BagInput.baggedCheck`). -/
+  bagged : List (Id × List Id) := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType

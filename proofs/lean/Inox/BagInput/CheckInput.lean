@@ -41,15 +41,6 @@ section
 variable {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is js : List Interpretation}
   {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {sub : List Param}
 
-theorem instances_ok_interps : ∀ insts : List Inst, insts.all isInstance = true →
-    instances_ok (.Program fs cs ss is eqv ft) gt insts = instances_ok (.Program fs cs ss js eqv ft) gt insts
-  | [], _ => rfl
-  | .Instance g tps ts u :: rest, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [instances_ok, instances_ok_interps rest h.2, type_of_interps (is := is) (js := js)]
-    rfl
-  | .Interp .. :: _, h => by simp [isInstance] at h
-
 /-- `guardTyped` doesn't read the interpretations of the input. -/
 theorem guardTyped_interps (R : InputRead) (is : List Interpretation) (y : Id) (U : Ty) (xs : List Id)
     (ts : List Ty) (p : Expr) : guardTyped { R with interps := is } y U xs ts p = guardTyped R y U xs ts p := by
@@ -229,8 +220,9 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 
   have hve : varsEncCheck C ({ R0 with interps := is } : InputRead).program Re.program = varsEncCheck C R0.program Re.program := by
     dsimp only [varsEncCheck]
     rw [h11, hr, he]
+  have hbg : baggedCheck C { R0 with interps := is } = baggedCheck C R0 := baggedCheck_interps C R0 is
   unfold checkVars varsChecks
-  rw [hc, hve, u5, u6, hl, hp, hs, hw, ha, hx, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10]
+  rw [hc, hve, u5, u6, hl, hp, hs, hw, ha, hx, hv, h11, h1, h2, h3, h4, h5, h6, u1, u2, i, u3, u4, h7, h8, h9, h10, hbg]
 
 /-- `checkVars` doesn't read the interpretations of the encoded input. -/
 theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (es : List LamEntry) (G0 : List Inst) (LC : LamsCert)
@@ -418,7 +410,7 @@ def varKinds (C : Coverage) : List (Ty × Kind) :=
 uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`, and otherwise
 over types with refinements but no functions. The elements `own` of the types of functions are all those whose values
 in the encoded input `Re` are typed where they check, and `pairs` those that relate to typed values; `fullSorts` are the sorts with functions of which
-this holds. -/
+this holds. `bagged` lists the type parameters that the bodies of the functions compare (`baggedOf`). -/
 def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
   let fns := if quants then C.sig.fns else
     C.sig.fns.filter fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k
@@ -428,7 +420,7 @@ def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
     own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel)
     pairs := (List.range C.sig.elems.length).filter (pairElem C R0 Re ownFuel) }
   let C := { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
-  gate { C with fullSorts := fullSortsOf C R0.program Re.program }
+  gate { C with fullSorts := fullSortsOf C R0.program Re.program, bagged := baggedOf C R0 }
 
 theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
     (varsCover C R0 Re quants).Ok := gate_ok _

@@ -163,7 +163,7 @@ theorem fit_of_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDeclGen C R0) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckP, Bool.and_eq_true] at hf
-  exact fit_of_with hel hf.1 (fnsFit_poly hf.2).inv (callFit_of (fnsFit_poly hf.2) hgt) (ucallFit_of hel hU (instDecl_of_all hgt))
+  exact fit_of_with hel hf.1 ((fnsFit_poly hf.2).inv _) (callFit_of (fnsFit_poly hf.2) hgt) (ucallFit_of hel hU (instDecl_of_all hgt))
 
 /-- `Fit` at every well typed list of instances of the input, without type bindings: what the
 consumers of `fit_of_poly` take. -/
