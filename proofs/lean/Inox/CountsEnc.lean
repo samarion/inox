@@ -120,7 +120,7 @@ def sortOk (N : Names) (ss : List ADTSort) (cs : List Constructor) (ss' : List A
     (cs' : List Constructor) (s : Id) : Bool :=
   (noCount ss cs s && noCount ss' cs' s) ||
     (decide (countView ss' s = countView ss s) &&
-      tyssBeq ((ctorsOf cs' s).map ctorTypes) ((ctorsOf cs s).map fun x => encTys N (ctorTypes x)))
+      tyssBeq ((sortCtors cs' s).map ctorTypes) ((sortCtors cs s).map fun x => encTys N (ctorTypes x)))
 
 /-- The input of sorts `ss` and constructors `cs` and the encoded program of sorts `ss'` and
 constructors `cs'` count the values of each type and of its encoding alike: they unfold their
@@ -194,8 +194,8 @@ theorem count_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true) (hw : noCount ss'
             simp only
             rw [count_ctors_filter, count_ctors_filter (ss := ss), zip_params_enc]
             refine count_ctors_enc H hw k c s _ _ _ (tyssBeq_eq hc) ?_ ?_
-            · intro x hx; simp only [ctorsOf, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
-            · intro x hx; simp only [ctorsOf, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
+            · intro x hx; simp only [sortCtors, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
+            · intro x hx; simp only [sortCtors, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2
           · cases hv'
       | Stuck =>
         have hv' : countView ss' s = none := by rw [hv]; simp [countView, hl]
@@ -226,7 +226,7 @@ termination_by ts => (k.toNat, 2, sizeOf ts)
 theorem count_ctors_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
     (hw : noCount ss' cs' N.wbag = true) (k c : Int) (s : Id) (σ : List Param) :
     ∀ (xs' xs : List Constructor), xs'.map ctorTypes = xs.map (fun x => encTys N (ctorTypes x)) →
-      (∀ x ∈ xs', ctorSort x = s) → (∀ x ∈ xs, ctorSort x = s) →
+      (∀ x ∈ xs', ctorSortId x = s) → (∀ x ∈ xs, ctorSortId x = s) →
       count_ctors ss' cs' k c s (encParams N σ) xs' = count_ctors ss cs k c s σ xs
   | [], [], _, _, _ => by
     rw [count_ctors.eq_def, count_ctors.eq_def]

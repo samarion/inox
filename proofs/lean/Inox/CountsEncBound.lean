@@ -13,7 +13,7 @@ import all Inox.Semantics
 Where each sort is of `sortOk` and the encoded program has no count for the encoder's bags, the
 input and the encoded program agree on which sorts `count_upto` may count (`noCount_enc`), on the
 depths of these sorts (`sortDepths_enc`, as both iterations reach their fixed points), and so on
-the depths of a type and of its encoding (`tyDepth_enc`). `boundedCount_enc` concludes that they
+the depths of a type and of its encoding (`keyDepth_enc`). `boundedCount_enc` concludes that they
 count the values of a type and of its encoding alike at these depths.
 -/
 
@@ -39,7 +39,7 @@ theorem any_countless_enc : ∀ ts : List Ty,
 
 theorem noCount_any (Q : List ADTSort) (D : List Constructor) (s : Id) :
     noCount Q D s = ((countView Q s).isNone ||
-      ((ctorsOf D s).map ctorTypes).any fun ts => ts.any countlessField) := by
+      ((sortCtors D s).map ctorTypes).any fun ts => ts.any countlessField) := by
   simp [noCount, List.any_map, Function.comp_def]
 
 /-- The two programs agree on the sorts that `count_upto` may count. -/
@@ -53,15 +53,15 @@ theorem noCount_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true) (s : Id) :
     simp only [List.any_map, Function.comp_def, any_countless_enc]
 
 theorem ctorsDepth_filter {Q : List ADTSort} {C : List Constructor} {D : Id → Option Nat} {s : Id} :
-    ∀ xs : List Constructor, ctorsDepth Q C D s xs = ctorsDepth Q C D s (ctorsOf xs s)
+    ∀ xs : List Constructor, ctorsDepth Q C D s xs = ctorsDepth Q C D s (sortCtors xs s)
   | [] => rfl
   | .Constructor i s2 fs :: xs => by
     by_cases hs : s2 = s
-    · have hf : ctorsOf (.Constructor i s2 fs :: xs) s = .Constructor i s2 fs :: ctorsOf xs s := by
-        simp [ctorsOf, ctorSort, hs]
+    · have hf : sortCtors (.Constructor i s2 fs :: xs) s = .Constructor i s2 fs :: sortCtors xs s := by
+        simp [sortCtors, ctorSortId, hs]
       rw [hf]; simp only [ctorsDepth, hs, ↓reduceIte]; rw [ctorsDepth_filter xs]
-    · have hf : ctorsOf (.Constructor i s2 fs :: xs) s = ctorsOf xs s := by
-        simp [ctorsOf, ctorSort, hs]
+    · have hf : sortCtors (.Constructor i s2 fs :: xs) s = sortCtors xs s := by
+        simp [sortCtors, ctorSortId, hs]
       rw [hf]; simp only [ctorsDepth, hs, ↓reduceIte]; exact ctorsDepth_filter xs
 
 variable {D D' : Id → Option Nat}
@@ -69,45 +69,45 @@ variable {D D' : Id → Option Nat}
 mutual
 /-- The depth of the encoding of a type in the encoded program is that of the type in the input,
 where the two agree on the depths of the sorts that may be counted. -/
-theorem tyDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true) (hw : noCount ss' cs' N.wbag = true)
+theorem keyDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true) (hw : noCount ss' cs' N.wbag = true)
     (hD : ∀ s, noCount ss cs s = false → D' s = D s) :
-    ∀ t : Ty, Semantics.tyDepth ss' cs' D' (encTy N t) = Semantics.tyDepth ss cs D t
-  | .TupleType ts => by simp only [encTy, Semantics.tyDepth]; exact tysDepth_enc H hw hD ts
-  | .SetType u => by simp only [encTy, Semantics.tyDepth]; exact tyDepth_enc H hw hD u
+    ∀ t : Ty, Semantics.keyDepth ss' cs' D' (encTy N t) = Semantics.keyDepth ss cs D t
+  | .TupleType ts => by simp only [encTy, Semantics.keyDepth]; exact keysDepth_enc H hw hD ts
+  | .SetType u => by simp only [encTy, Semantics.keyDepth]; exact keyDepth_enc H hw hD u
   | .MapType u w => by
-    simp only [encTy, Semantics.tyDepth]; rw [tyDepth_enc H hw hD u, tyDepth_enc H hw hD w]
-  | .BagType u => by simp only [encTy, Semantics.tyDepth, hw, ↓reduceIte]
+    simp only [encTy, Semantics.keyDepth]; rw [keyDepth_enc H hw hD u, keyDepth_enc H hw hD w]
+  | .BagType u => by simp only [encTy, Semantics.keyDepth, hw, ↓reduceIte]
   | .ADTType s ts => by
-    simp only [encTy, Semantics.tyDepth, noCount_enc H s]
+    simp only [encTy, Semantics.keyDepth, noCount_enc H s]
     by_cases hn : noCount ss cs s = true
     · simp only [hn, ↓reduceIte]
     · simp only [hn, ↓reduceIte, Bool.false_eq_true]
-      rw [hD s (by simpa using hn), tysDepth_enc H hw hD ts]
-  | .RefinementType _ u _ => by simp only [encTy, Semantics.tyDepth]; exact tyDepth_enc H hw hD u
+      rw [hD s (by simpa using hn), keysDepth_enc H hw hD ts]
+  | .RefinementType _ u _ => by simp only [encTy, Semantics.keyDepth]; exact keyDepth_enc H hw hD u
   | .SigmaType ps u => by
-    simp only [encTy, Semantics.tyDepth]; rw [paramsDepth_enc H hw hD ps, tyDepth_enc H hw hD u]
+    simp only [encTy, Semantics.keyDepth]; rw [paramsKeyDepth_enc H hw hD ps, keyDepth_enc H hw hD u]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
-  | .FunctionType _ _ | .PropType | .PiType _ _ => by simp only [encTy, Semantics.tyDepth]
-theorem tysDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
+  | .FunctionType _ _ | .PropType | .PiType _ _ => by simp only [encTy, Semantics.keyDepth]
+theorem keysDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
     (hw : noCount ss' cs' N.wbag = true) (hD : ∀ s, noCount ss cs s = false → D' s = D s) :
-    ∀ ts : List Ty, Semantics.tysDepth ss' cs' D' (encTys N ts) = Semantics.tysDepth ss cs D ts
-  | [] => by simp only [encTys, Semantics.tysDepth]
+    ∀ ts : List Ty, Semantics.keysDepth ss' cs' D' (encTys N ts) = Semantics.keysDepth ss cs D ts
+  | [] => by simp only [encTys, Semantics.keysDepth]
   | t :: ts => by
-    simp only [encTys, Semantics.tysDepth]; rw [tyDepth_enc H hw hD t, tysDepth_enc H hw hD ts]
-theorem paramsDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
+    simp only [encTys, Semantics.keysDepth]; rw [keyDepth_enc H hw hD t, keysDepth_enc H hw hD ts]
+theorem paramsKeyDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
     (hw : noCount ss' cs' N.wbag = true) (hD : ∀ s, noCount ss cs s = false → D' s = D s) :
-    ∀ ps : List Param, Semantics.paramsDepth ss' cs' D' (encParams N ps) = Semantics.paramsDepth ss cs D ps
-  | [] => by simp only [encParams, Semantics.paramsDepth]
+    ∀ ps : List Param, Semantics.paramsKeyDepth ss' cs' D' (encParams N ps) = Semantics.paramsKeyDepth ss cs D ps
+  | [] => by simp only [encParams, Semantics.paramsKeyDepth]
   | .Param _ t :: ps => by
-    simp only [encParams, Semantics.paramsDepth]; rw [tyDepth_enc H hw hD t, paramsDepth_enc H hw hD ps]
+    simp only [encParams, Semantics.paramsKeyDepth]; rw [keyDepth_enc H hw hD t, paramsKeyDepth_enc H hw hD ps]
 end
 
 theorem ctorsDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
     (hw : noCount ss' cs' N.wbag = true) (hD : ∀ s, noCount ss cs s = false → D' s = D s)
     (s : Id) : ∀ (xs' xs : List Constructor),
       xs'.map ctorTypes = xs.map (fun x => encTys N (ctorTypes x)) →
-      (∀ x ∈ xs', ctorSort x = s) → (∀ x ∈ xs, ctorSort x = s) →
+      (∀ x ∈ xs', ctorSortId x = s) → (∀ x ∈ xs, ctorSortId x = s) →
       ctorsDepth ss' cs' D' s xs' = ctorsDepth ss cs D s xs
   | [], [], _, _, _ => rfl
   | .Constructor i' s' fs' :: xs', .Constructor i s2 fs :: xs, hm, hs', hs => by
@@ -115,7 +115,7 @@ theorem ctorsDepth_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
     have e' : s' = s := hs' _ List.mem_cons_self
     have e : s2 = s := hs _ List.mem_cons_self
     simp only [ctorsDepth, e, e', ↓reduceIte]
-    rw [hm.1, tysDepth_enc H hw hD, ctorsDepth_enc H hw hD s xs' xs hm.2
+    rw [hm.1, keysDepth_enc H hw hD, ctorsDepth_enc H hw hD s xs' xs hm.2
       (fun x hx => hs' x (List.mem_cons_of_mem _ hx)) (fun x hx => hs x (List.mem_cons_of_mem _ hx))]
   | [], _ :: _, hm, _, _ | _ :: _, [], hm, _, _ => by simp at hm
 
@@ -131,8 +131,8 @@ theorem iterDepths_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
       Bool.false_and, Bool.false_eq_true, false_or] at hs
     rw [ctorsDepth_filter, ctorsDepth_filter (Q := ss),
       ctorsDepth_enc H hw (iterDepths_enc H hw n) s _ _ (tyssBeq_eq hs.2)
-        (fun x hx => by simp only [ctorsOf, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2)
-        (fun x hx => by simp only [ctorsOf, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2)]
+        (fun x hx => by simp only [sortCtors, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2)
+        (fun x hx => by simp only [sortCtors, List.mem_filter, decide_eq_true_eq] at hx; exact hx.2)]
 
 /-- The two programs give the sorts that may be counted the same depths. -/
 theorem sortDepths_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
@@ -149,8 +149,8 @@ theorem boundedCount_enc (H : ∀ s, sortOk N ss cs ss' cs' s = true)
     (hw : noCount ss' cs' N.wbag = true) (c : Int) (t : Ty) :
     boundedCount ss' cs' c (encTy N t) = boundedCount ss cs c t := by
   simp only [boundedCount]
-  rw [tyDepth_enc H hw (fun s hn => sortDepths_enc H hw s hn)]
-  cases Semantics.tyDepth ss cs (sortDepths ss cs) t with
+  rw [keyDepth_enc H hw (fun s hn => sortDepths_enc H hw s hn)]
+  cases Semantics.keyDepth ss cs (sortDepths ss cs) t with
   | none => rfl
   | some d => exact count_enc H hw _ c t
 
