@@ -34,7 +34,9 @@ theorem lamsListed_listing (P : Program) : LamsListed Oracle.listing P (genSig P
 /-- A closure of a lambda of `progLamsWith P S`, at a context whose types are those of the listed one with
 the type parameters replaced as `σ` says, in an environment of admitted values of these types, with
 type bindings of declared types that agree with `σ`, is admitted by the oracle. -/
-theorem admitted_lamsListed {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S) (hG : GenericWith P S)
+theorem admitted_lamsListed {S : USig}
+    (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+    (hG : GenericWith P S)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σ Δ0 Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
     {vs : List Binding} (hl : (Δ0, ps, b) ∈ progLamsWith P S) (hC : CtxSubst σ Δ0 Γ)
@@ -55,9 +57,12 @@ theorem admitted_lamsListed {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) 
 /-- The closures of the lambdas that an expression comes to are admitted by the oracle, with
 captured variables of declared types, where these lambdas are listed at contexts whose types are
 those of the listed ones with the type parameters replaced as `σ` says. -/
-theorem lams_admitted_lamsListed {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S) (hG : GenericWith P S) {GT : List (Callee × List Ty × List Ty × Ty)}
+theorem lams_admitted_lamsListed {S : USig}
+    (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+    (hG : GenericWith P S) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
-    (hL : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst σ Δ0 Δ)
+    (hL : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b →
+      ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst σ Δ0 Δ)
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr} (hm : LamIn P GT σ Γ e Δ ps b) {U : Ty}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
@@ -72,13 +77,15 @@ theorem lams_admitted_lamsListed {S : USig} (hO : O.SoundRest) (hD : DistinctEv 
       (.ClosureV ps b (.Env tys vs)) = true :=
   let ⟨_, hl, hC⟩ := hL Δ ps b hm
   ⟨ctxDecl_listed hO hG hl hC hag (declared_env_subst hO hd),
-    admitted_lamsListed hO hD hTW hLL hG hGT hl hC hb hag hd hbd hval⟩
+    admitted_lamsListed hO hD hTW hLL hG
+      hGT hl hC hb hag hd hbd hval⟩
 
 open Classical in
 /-- The closures of the lambdas that evaluating the body of a closure that the oracle
 admits comes to, in environments of admitted values that agree with that of the closure outside
 the binders that evaluation adds, are admitted, with free variables of declared types. -/
-theorem apply_lamsListed {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+theorem apply_lamsListed {S : USig}
+    (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
     (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty} (hGT : GTOk P GT)
@@ -181,16 +188,19 @@ theorem apply_lamsListed {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hT
 
 /-- Evaluation keeps the closures that the oracle admits, for a program whose bodies type
 check generically and whose type check is closed. -/
-theorem evalAdmits_lamsListed {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+theorem evalAdmits_lamsListed {S : USig}
+    (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
     (hG : GenericWith P S) (hcl : closedTC P = true) :
     EvalAdmits (.admitted O P) P where
   apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hTW hLL hG hcl hGT hb hbd hval hag hA
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨hd, ha⟩ := lams_admitted_lamsListed hO hD hTW hLL hG hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
+    let ⟨hd, ha⟩ := lams_admitted_lamsListed hO hD hTW hLL hG
+      hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
     ⟨.inr hd, ha⟩
   interp hGT _ hq _ hf _ _ _ _ _ _ hl := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨hd, ha⟩ := lams_admitted_lamsListed hO hD hTW hLL hG hGT (interp_lams_admitted hG hcl hGT hq hf hl) hm hU hag hT.2
+    let ⟨hd, ha⟩ := lams_admitted_lamsListed hO hD hTW hLL hG
+      hGT (interp_lams_admitted hG hcl hGT hq hf hl) hm hU hag hT.2
       hbd hval
     ⟨.inr hd, ha⟩
 
