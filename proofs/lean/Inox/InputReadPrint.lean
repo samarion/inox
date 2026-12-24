@@ -56,63 +56,212 @@ theorem forall₂_select {α β : Type} {R : α → β → Prop} :
   | true :: m, _, _, .cons h hs => .cons h (forall₂_select m hs)
   | false :: m, _, _, .cons _ hs => forall₂_select m hs
 
-/-- The comparisons of the later keys with a key read back as those of what they read back as. -/
-theorem read_eqs (c : Ctx) (j : Nat) (sk : Sexp) (rk : Expr) (hk : readExpr c j sk = .ok rk) :
-    ∀ {ss : List Sexp} {rs : List Expr}, Forall2 (fun s r => readExpr c j s = .ok r) ss rs →
-      (ss.map (printOps.eq · sk)).mapM (readExpr c (j + 1)) = .ok (rs.map ((readOps c).eq · rk))
-  | _, _, .nil => rfl
-  | _, _, .cons h hs => by
-    rw [List.map_cons, List.mapM_cons, read_eqs c j sk rk hk hs]
-    simp only [printOps, read_eq, h, hk]
+mutual
+theorem sexpEq_eq : ∀ (a b : Sexp), sexpEq a b = true → a = b
+  | .atom x, .atom y, h => by simp only [sexpEq, beq_iff_eq] at h; rw [h]
+  | .expr xs, .expr ys, h => by simp only [sexpEq] at h; rw [sexpsEq_eq xs ys h]
+  | .atom _, .expr _, h => by simp [sexpEq] at h
+  | .expr _, .atom _, h => by simp [sexpEq] at h
+theorem sexpsEq_eq : ∀ (xs ys : List Sexp), sexpsEq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | x :: xs, y :: ys, h => by
+    simp only [sexpsEq, Bool.and_eq_true] at h
+    rw [sexpEq_eq x y h.1, sexpsEq_eq xs ys h.2]
+  | [], _ :: _, h => by simp [sexpsEq] at h
+  | _ :: _, [], h => by simp [sexpsEq] at h
+end
+
+/-- The pairs of the unions of `xs`, each with the later keys that its mask selects, as
+`bagSteps` reads them. -/
+def stepsOf : List (List Bool × Sexp × Sexp) → List (List Sexp × Sexp × Sexp)
+  | [] => []
+  | (m, k, v) :: ps => (select m (ps.map (·.2.1)), k, v) :: stepsOf ps
+
+theorem stepsOf_map_snd : ∀ (xs : List (List Bool × Sexp × Sexp)),
+    (stepsOf xs).map (·.2) = xs.map (·.2)
+  | [] => rfl
+  | (_, _, _) :: xs => by simp only [stepsOf, List.map_cons, stepsOf_map_snd xs]
+
+theorem stepsOf_map_key : ∀ (xs : List (List Bool × Sexp × Sexp)),
+    (stepsOf xs).map (·.2.1) = xs.map (·.2.1)
+  | [] => rfl
+  | (_, _, _) :: xs => by simp only [stepsOf, List.map_cons, stepsOf_map_key xs]
+
+theorem stepsOf_length : ∀ (xs : List (List Bool × Sexp × Sexp)), (stepsOf xs).length = xs.length
+  | [] => rfl
+  | (_, _, _) :: xs => by simp only [stepsOf, List.length_cons, stepsOf_length xs]
+
+theorem mapM_eqs (k : Sexp) (f : Sexp → Option Sexp) (hf : ∀ a, f (.expr [.atom "=", a, k]) = some a) :
+    ∀ (ss : List Sexp), (ss.map (fun a => Sexp.expr [.atom "=", a, k])).mapM f = some ss
+  | [] => rfl
+  | x :: ss => by
+    rw [List.map_cons, List.mapM_cons, mapM_eqs k f hf ss, hf]
     rfl
 
-/-- The unions of a bag of pairs whose keys and values read back, from a bag that reads back, read
-back: each union takes two more fuel than the bag it is the union of. -/
-theorem read_unionsFrom (c : Ctx) (K : Nat) :
-    ∀ {xs : List (List Bool × Sexp × Sexp)} {ys : List (List Bool × Expr × Expr)},
-      Forall2 (fun x y => x.1 = y.1 ∧ PairReads c K x.2 y.2) xs ys →
-      ∀ (sb : Sexp) (be : Expr) (J : Nat), K + 1 ≤ J → (∀ j, J ≤ j → readExpr c j sb = .ok be) →
-      ∀ n, J + 2 * xs.length ≤ n →
-      readExpr c n (unionsFrom printOps sb xs) = .ok (unionsFrom (readOps c) be ys)
-  | _, _, .nil, _, _, J, _, hb, n, hn => hb n (by simpa using hn)
-  | (m, sk, sv) :: xs, (m', rk, rv) :: ys, .cons ⟨hm, hr⟩ hs, sb, be, J, hJ, hb, n, hn => by
-    simp only at hm; subst hm
-    replace hr : ∀ j, K ≤ j → readExpr c j sk = .ok rk ∧ readExpr c j sv = .ok rv := hr
-    simp only [List.length_cons] at hn
-    have hsel := forall₂_select m (forall₂_map_fst (R := fun s r => ∀ j, K ≤ j →
-      readExpr c j s = .ok r) (hs.imp fun x y h => ⟨h.1, fun j hj => (h.2 j hj).1⟩))
-    simp only [unionsFrom]
-    refine read_unionsFrom c K hs _ _ (J + 2) (by omega) ?_ n (by omega)
-    have hadd : ∀ j, J + 1 ≤ j → readExpr c j (printOps.union sb (printOps.single sk sv)) =
-        .ok ((readOps c).union be ((readOps c).single rk rv)) := by
-      intro j hj
-      obtain ⟨j', rfl⟩ : ∃ j', j = j' + 2 := ⟨j - 2, by omega⟩
-      simp only [printOps, read_BagUnion, read_singleton, hb (j' + 1) (by omega),
-        (hr j' (by omega)).1, (hr j' (by omega)).2]
-      rfl
-    generalize printOps.union sb (printOps.single sk sv) = sA at hadd ⊢
-    generalize (readOps c).union be ((readOps c).single rk rv) = rA at hadd ⊢
-    intro j hj
-    obtain ⟨j', rfl⟩ : ∃ j', j = j' + 3 := ⟨j - 3, by omega⟩
-    generalize select m (List.map (·.2.1) xs) = ss at hsel
-    generalize select m (List.map (·.2.1) ys) = rs at hsel
-    rcases hsel with _ | ⟨h1, hsel⟩
-    · exact hadd _ (by omega)
-    rcases hsel with _ | ⟨h2, hsel⟩
-    · simp only [List.map_cons, List.map_nil]
-      rw [printOps, read_ite,
-        readIte_plain _ _ _ _ _ (fun _ hx => by simp at hx) (fun _ _ hx => by simp at hx),
-        read_eq, h1 (j' + 1) (by omega), (hr (j' + 1) (by omega)).1, hb (j' + 2) (by omega),
-        hadd (j' + 2) (by omega)]
-      rfl
-    · have he := read_eqs c j' sk rk (hr j' (by omega)).1
-        (.cons (h1 j' (by omega)) (.cons (h2 j' (by omega)) (hsel.imp fun _ _ h => h j' (by omega))))
-      simp only [List.map_cons] at he ⊢
-      change readExpr c (j' + 3) (.expr [.atom "ite", .expr (.atom "or" :: _), sb, sA]) = _
-      rw [read_ite,
-        readIte_plain _ _ _ _ _ (fun _ hx => by simp at hx) (fun _ _ hx => by simp at hx),
-        read_or, he, hb (j' + 2) (by omega), hadd (j' + 2) (by omega)]
-      rfl
+theorem bagCompares_or (k x y : Sexp) (ss : List Sexp) :
+    bagCompares k (.expr (.atom "or" :: (x :: y :: ss).map (fun a => Sexp.expr [.atom "=", a, k]))) =
+      some (x :: y :: ss) := by
+  simp only [bagCompares, List.map_cons]
+  rw [List.mapM_cons, List.mapM_cons, mapM_eqs k _ (fun a => by simp [sexpEq_refl]) ss]
+  simp [sexpEq_refl]
+
+/-- The unions of the pairs `xs` from unions `b` that `bagSteps` reads, as `bagSteps` reads them. -/
+theorem bagSteps_unionsFrom : ∀ (xs : List (List Bool × Sexp × Sexp)) (b t : Sexp)
+    (ps0 : List (List Sexp × Sexp × Sexp)), bagSteps b = some (t, ps0) →
+    bagSteps (unionsFrom printOps b xs) = some (t, ps0 ++ stepsOf xs)
+  | [], b, t, ps0, h => by simpa [unionsFrom, stepsOf] using h
+  | (m, k, v) :: xs, b, t, ps0, h => by
+    simp only [unionsFrom, stepsOf]
+    rw [bagSteps_unionsFrom xs _ t (ps0 ++ [(select m (xs.map (·.2.1)), k, v)]) ?_,
+      List.append_assoc]
+    · rfl
+    generalize select m (xs.map (·.2.1)) = ss
+    rcases ss with _ | ⟨x, _ | ⟨y, ss⟩⟩
+    · simp [printOps, bagSteps, h]
+    · simp [printOps, bagSteps, h, bagCompares, sexpEq_refl]
+    · have := bagCompares_or k x y ss
+      simp only [List.map_cons] at this
+      simp [printOps, bagSteps, sexpEq_refl, this, h]
+
+theorem forall2_mem_right {α β : Type} {R : α → β → Prop} :
+    ∀ {as : List α} {bs : List β}, Forall2 R as bs → ∀ b ∈ bs, ∃ a, (a, b) ∈ as.zip bs ∧ R a b
+  | _, _, .nil, _, hb => by simp at hb
+  | a :: _, b :: _, .cons h hs, b', hb => by
+    rcases List.mem_cons.1 hb with rfl | hb
+    · exact ⟨a, by simp, h⟩
+    · obtain ⟨a', ha', h'⟩ := forall2_mem_right hs b' hb
+      exact ⟨a', List.mem_cons_of_mem _ ha', h'⟩
+
+theorem forall2_of_mem_zip {α β : Type} {R : α → β → Prop} :
+    ∀ {as : List α} {bs : List β}, Forall2 R as bs → ∀ a b, (a, b) ∈ as.zip bs → R a b
+  | _, _, .nil, _, _, hb => by simp at hb
+  | _ :: _, _ :: _, .cons h hs, a', b', hb => by
+    rcases List.mem_cons.1 hb with e | hb
+    · simp only [Prod.mk.injEq] at e; obtain ⟨rfl, rfl⟩ := e; exact h
+    · exact forall2_of_mem_zip hs a' b' hb
+
+theorem select_sub {α : Type} : ∀ (m : List Bool) (xs : List α), ∀ x ∈ select m xs, x ∈ xs
+  | true :: m, y :: xs, x, hx => by
+    simp only [select, List.mem_cons] at hx ⊢
+    rcases hx with h | h
+    · exact .inl h
+    · exact .inr (select_sub m xs x h)
+  | false :: m, _ :: xs, x, hx => by
+    simp only [select] at hx; exact List.mem_cons_of_mem _ (select_sub m xs x hx)
+  | [], _, x, hx => by simp [select] at hx
+  | _ :: _, [], x, hx => by simp [select] at hx
+
+/-- A later key that the key `key` isn't compared with is a literal other than `key`, or equals one
+it is compared with. -/
+theorem bagCompared_covers (N : Names) (key : Expr) : ∀ (seen ks : List Expr) (qs : List Sexp),
+    Forall2 (fun k q => printExpr N k = some q) ks qs → ∀ k q, (k, q) ∈ ks.zip qs →
+      (∃ s ∈ seen, exprBeq s k = true) ∨ (∃ x ∈ select (bagCompared key seen ks) qs, sexpEq q x = true) ∨
+      (isBagLit k = true ∧ isBagLit key = true ∧ exprBeq k key = false)
+  | _, _, _, .nil, _, _, hk => by simp at hk
+  | seen, k0 :: ks, q0 :: qs, .cons h0 hs, k, q, hk => by
+    simp only [bagCompared]
+    by_cases hc : ((isBagLit k0 && isBagLit key && !exprBeq k0 key) || seen.any (exprBeq · k0)) = true
+    · simp only [hc, ↓reduceIte, select]
+      rcases List.mem_cons.1 hk with e | hk
+      · simp only [Prod.mk.injEq] at e; obtain ⟨rfl, rfl⟩ := e
+        simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true] at hc
+        rcases hc with ⟨⟨h1, h2⟩, h3⟩ | ⟨s, hs, he⟩
+        · exact .inr (.inr ⟨h1, h2, h3⟩)
+        · exact .inl ⟨s, hs, he⟩
+      · exact bagCompared_covers N key seen ks qs hs k q hk
+    · simp only [Bool.not_eq_true] at hc
+      simp only [hc, Bool.false_eq_true, ↓reduceIte, select]
+      rcases List.mem_cons.1 hk with e | hk
+      · simp only [Prod.mk.injEq] at e; obtain ⟨rfl, rfl⟩ := e
+        exact .inr (.inl ⟨q, List.mem_cons_self, sexpEq_refl q⟩)
+      · rcases bagCompared_covers N key (k0 :: seen) ks qs hs k q hk with ⟨s, hs', he⟩ | ⟨x, hx, he⟩ | h
+        · rcases List.mem_cons.1 hs' with rfl | hs'
+          · have := exprBeq_eq _ _ he; subst this
+            have hq := forall2_of_mem_zip hs _ _ ‹(_, q) ∈ ks.zip qs›
+            rw [h0] at hq; cases hq
+            exact .inr (.inl ⟨q0, List.mem_cons_self, sexpEq_refl q0⟩)
+          · exact .inl ⟨s, hs', he⟩
+        · exact .inr (.inl ⟨x, List.mem_cons_of_mem _ hx, he⟩)
+        · exact .inr (.inr h)
+
+theorem bagCompared_length (key : Expr) : ∀ (seen ks : List Expr), (bagCompared key seen ks).length = ks.length
+  | _, [] => rfl
+  | seen, k :: ks => by
+    simp only [bagCompared]; split <;> simp [bagCompared_length]
+
+theorem bagMasks_length : ∀ (ks : List Expr), (bagMasks ks).length = ks.length
+  | [] => rfl
+  | _ :: ks => by simp [bagMasks, bagMasks_length ks]
+
+theorem forall2_length {α β : Type} {R : α → β → Prop} :
+    ∀ {as : List α} {bs : List β}, Forall2 R as bs → as.length = bs.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ hs => by simp [forall2_length hs]
+
+theorem map_zip_snd_fst {γ : Type} : ∀ (ms : List γ) (qs : List (Sexp × Sexp)),
+    ms.length = qs.length → (ms.zip qs).map (·.2.1) = qs.map (·.1)
+  | [], [], _ => rfl
+  | _ :: ms, _ :: qs, h => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+    simp only [List.zip_cons_cons, List.map_cons, map_zip_snd_fst ms qs h]
+
+theorem forall2_map_right {α β γ : Type} {R : α → γ → Prop} {f : β → γ} :
+    ∀ {as : List α} {bs : List β}, Forall2 (fun a b => R a (f b)) as bs → Forall2 R as (bs.map f)
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons h (forall2_map_right hs)
+
+/-- The unions of the pairs of a bag that Inox prints pass the check of the reader, where its
+literal keys print as literals and different literal keys differently. -/
+theorem bagStepsOk_print (N : Names) : ∀ (ks : List Expr) (qs : List (Sexp × Sexp)),
+    Forall2 (fun k q => printExpr N k = some q.1) ks qs →
+    (∀ a ∈ ks, isBagLit a = true → ∀ s, printExpr N a = some s → bagLitS s = true) →
+    (∀ a ∈ ks, ∀ b ∈ ks, isBagLit a = true → isBagLit b = true → exprBeq a b = false →
+      printExpr N a ≠ printExpr N b) →
+    bagStepsOk (stepsOf ((bagMasks ks).zip qs)) = true
+  | _, _, .nil, _, _ => rfl
+  | k :: ks, q :: qs, .cons h0 hs, hlit, hne => by
+    have hl := forall2_length hs
+    have hmap := map_zip_snd_fst (bagMasks ks) qs (by rw [bagMasks_length, hl])
+    have hs1 : Forall2 (fun k q => printExpr N k = some q) ks (qs.map (·.1)) :=
+      forall2_map_right hs
+    simp only [bagMasks, List.zip_cons_cons, stepsOf, bagStepsOk, stepsOf_map_key, hmap, Bool.and_eq_true,
+      List.all_eq_true, List.any_eq_true]
+    refine ⟨⟨fun x hx => ⟨x, select_sub _ _ x hx, sexpEq_refl x⟩, fun k' hk' => ?_⟩,
+      bagStepsOk_print N ks qs hs (fun a ha => hlit a (List.mem_cons_of_mem _ ha))
+        (fun a ha b hb => hne a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb))⟩
+    obtain ⟨kk, hz, hkk⟩ := forall2_mem_right hs1 k' hk'
+    rcases bagCompared_covers N k [] ks _ hs1 kk k' hz with ⟨_, hs', _⟩ | ⟨x, hx, he⟩ | ⟨h1, h2, h3⟩
+    · simp at hs'
+    · simp only [Bool.or_eq_true, List.any_eq_true]; exact .inl ⟨x, hx, he⟩
+    · have hkm : kk ∈ ks := List.of_mem_zip hz |>.1
+      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+      refine .inr ⟨⟨hlit kk (List.mem_cons_of_mem _ hkm) h1 k' hkk, hlit k List.mem_cons_self h2 _ h0⟩, ?_⟩
+      cases he : sexpEq k' q.1
+      · rfl
+      · exact absurd (by rw [hkk, h0, sexpEq_eq _ _ he]) (hne kk (List.mem_cons_of_mem _ hkm) k
+          List.mem_cons_self h1 h2 h3)
+
+/-- What a bag literal prints as is a literal for the reader's check of the unions. -/
+theorem bagLitS_print (N : Names) (c : Ctx) (e : Expr) (he : isBagLit e = true) (hok : ExprOk N c e)
+    (s : Sexp) (hp : printExpr N e = some s) : bagLitS s = true := by
+  cases e <;> simp only [isBagLit, reduceCtorEq] at he <;>
+    simp only [printExpr, Option.some.injEq] at hp <;> subst hp
+  case IntegerLiteral i =>
+    unfold intLit; split
+    · simp only [num, bagLitS, litAtom, repr_isEmpty, repr_all_isDigit, Bool.not_false,
+        Bool.and_self, Bool.true_or]
+    · simp only [num, bagLitS, repr_isEmpty, repr_all_isDigit, Bool.not_false, Bool.and_self]
+  case BVLiteral sg w v =>
+    unfold bvLit bitsLit; split
+    · simp [bagLitS, litAtom, binOf_toList]
+    · simp [bagLitS, binOf_toList]
+  case BooleanLiteral b => cases b <;> simp [bagLitS, litAtom]
+  case CharLiteral => rfl
+  case StringLiteral cs =>
+    simp only [ExprOk] at hok
+    simp only [strLit, bagLitS, litAtom, strChars_strLit cs hok, Option.isSome_some, Bool.or_true]
+  case UnitLiteral => simp [bagLitS, litAtom]
+
 theorem expr_sizeOf_pos (e : Expr) : 1 ≤ sizeOf e := by
   cases e <;> simp <;> omega
 
@@ -143,6 +292,61 @@ theorem readBackPairs_length (N : Names) (c : Ctx) :
     ∀ (ps : List ExprPair), (readBackPairs N c ps).length = ps.length
   | [] => by simp [readBackPairs]
   | .ExprPair _ _ :: ps => by simp [readBackPairs, readBackPairs_length N c ps]
+
+theorem printPairs_keys (N : Names) : ∀ {ps : List ExprPair} {qs : List (Sexp × Sexp)},
+    printPairs N ps = some qs → Forall2 (fun k q => printExpr N k = some q.1) (ps.map pairKey) qs
+  | [], qs, h => by simp [printPairs] at h; subst h; exact .nil
+  | .ExprPair a b :: ps, qs, h => by
+    rcases ha : printExpr N a with _ | sa <;> rcases hb : printExpr N b with _ | sb <;>
+      rcases hr : printPairs N ps with _ | r <;> simp [printPairs, ha, hb, hr] at h
+    subst h
+    exact .cons ha (printPairs_keys N hr)
+
+theorem pairsOk_keys (N : Names) (c : Ctx) : ∀ {ps : List ExprPair}, PairsOk N c ps →
+    ∀ a ∈ ps.map pairKey, ExprOk N c a
+  | [], _, a, ha => by simp at ha
+  | .ExprPair x y :: ps, h, a, ha => by
+    simp only [PairsOk] at h
+    simp only [List.map_cons, List.mem_cons] at ha
+    rcases ha with rfl | ha
+    · exact h.1
+    · exact pairsOk_keys N c h.2.2 a ha
+
+theorem bagSteps_shape {s t : Sexp} {p : List Sexp × Sexp × Sexp} {ps : List (List Sexp × Sexp × Sexp)}
+    (h : bagSteps s = some (t, p :: ps)) :
+    (∃ a b, s = .expr [.atom "bag.union", a, b]) ∨ ∃ i a b, s = .expr [.atom "ite", i, a, b] := by
+  unfold bagSteps at h; split at h
+  · simp at h
+  · exact .inl ⟨_, _, rfl⟩
+  · exact .inr ⟨_, _, _, rfl⟩
+  · simp at h
+
+/-- The unions of a bag of several pairs that the reader reads back as a bag, read back. -/
+theorem read_chain (c : Ctx) (m : Nat) {s t : Sexp} {ps : List (Sexp × Sexp)}
+    (h : bagChain s = some (t, ps)) :
+    readExpr c (m + 1) s = (do
+      let qs ← ps.mapM fun (k, v) => do pure (ExprPair.ExprPair (← readExpr c m k) (← readExpr c m v))
+      pure (.FiniteBag qs (← tyRead c t))) := by
+  have h0 := h
+  unfold bagChain at h0; split at h0
+  · rename_i hs
+    rcases bagSteps_shape hs with ⟨a, b, rfl⟩ | ⟨i, a, b, rfl⟩
+    · exact read_bagChain c m a b h
+    · exact read_iteChain c m i a b h
+  · simp at h0
+
+theorem read_pairsM (c : Ctx) (K m : Nat) (hK : K ≤ m) : ∀ (rs : List ExprPair) (qs : List (Sexp × Sexp)),
+    Forall2 (PairReads c K) qs (rs.map pairPair) →
+    qs.mapM (fun (k, v) => do pure (ExprPair.ExprPair (← readExpr c m k) (← readExpr c m v))) =
+      .ok rs
+  | [], _, h => by cases h; rfl
+  | .ExprPair a b :: rs, (sk, sv) :: qs, h => by
+    cases h with
+    | cons h hs =>
+      obtain ⟨h1, h2⟩ := h m hK
+      rw [List.mapM_cons, read_pairsM c K m hK rs qs hs]
+      simp only [pairPair] at h1 h2
+      simp only [h1, h2]; rfl
 
 mutual
 theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), ExprOk N c e →
@@ -465,7 +669,8 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     subst hp
     simp only [ExprOk] at hok
     simp only [Expr.BagUnion.sizeOf_spec] at hn
-    rw [read_BagUnion, read_print N c a sa m hok.1 hsa (by omega), read_print N c b sb m hok.2 hsb (by omega)]
+    rw [read_BagUnion _ _ _ _ (hok.2.2 sa sb hsa hsb), read_print N c a sa m hok.1 hsa (by omega),
+      read_print N c b sb m hok.2.1 hsb (by omega)]
     rfl
   | .BagIntersection a b, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
@@ -1196,9 +1401,9 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     subst hp
     simp only [ExprOk] at hok
     obtain ⟨hi, ha, hb, hc⟩ := hok
-    obtain ⟨hc1, hc2⟩ := hc si sa sb hsi hsa hsb
+    obtain ⟨hc1, hc2, hc3⟩ := hc si sa sb hsi hsa hsb
     simp only [Expr.IfExpr.sizeOf_spec] at hn
-    rw [read_ite, readIte_plain _ _ _ _ _ (fun x hx => hc1 x hx) (fun x z hx => hc2 x z hx),
+    rw [read_ite _ _ _ _ _ hc3, readIte_plain _ _ _ _ _ (fun x hx => hc1 x hx) (fun x z hx => hc2 x z hx),
       read_print N c i si m hi hsi (by omega), read_print N c a sa m ha hsa (by omega),
       read_print N c b sb m hb hsb (by omega)]
     rfl
@@ -1209,9 +1414,9 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     subst hp
     simp only [ExprOk] at hok
     obtain ⟨hi, ha, hb, hc⟩ := hok
-    obtain ⟨hc1, hc2⟩ := hc si sa sb hsi hsa hsb
+    obtain ⟨hc1, hc2, hc3⟩ := hc si sa sb hsi hsa hsb
     simp only [Expr.PropIf.sizeOf_spec] at hn
-    rw [read_ite, readIte_plain _ _ _ _ _ (fun x hx => hc1 x hx) (fun x z hx => hc2 x z hx),
+    rw [read_ite _ _ _ _ _ hc3, readIte_plain _ _ _ _ _ (fun x hx => hc1 x hx) (fun x z hx => hc2 x z hx),
       read_print N c i si m hi hsi (by omega), read_print N c a sa m ha hsa (by omega),
       read_print N c b sb m hb hsb (by omega)]
     rfl
@@ -1253,7 +1458,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       rfl
     · rename_i w heq
       have hw := hsg w heq
-      rw [signedToIntPrint, bitsLit, read_ite,
+      rw [signedToIntPrint, bitsLit, read_ite _ _ _ _ _ (by simp [bagChain, bagSteps]),
         readIte_signed _ _ _ _ _ _ (signedToIntOf_print w.toNat sa (by omega)), ia]
       rfl
   | .FPToBV w sg r a, s, n, hok, hp, hn => by
@@ -1270,7 +1475,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     rename_i ne ns _
     have hf := fpToBVOf_print ne.toNat ns.toNat w.toNat sg sr sa (by omega)
     unfold fpToBVPrint at hf ⊢
-    rw [read_ite, readIte_fp _ _ _ _ _ _ _ _ hf, ir, ia]
+    rw [read_ite _ _ _ _ _ (by simp [bagChain, bagSteps]), readIte_fp _ _ _ _ _ _ _ _ hf, ir, ia]
     show Except.ok (Expr.FPToBV _ _ _ _) = _
     simp only [readBack]
     congr 2; omega
@@ -1298,15 +1503,15 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     obtain ⟨m, rfl⟩ := fuel_succ hn
     rcases hpp : printPairs N ps with _ | qs <;> simp [printExpr, hpp] at hp
     simp only [ExprOk] at hok
-    obtain ⟨hps, hemp⟩ := hok
+    obtain ⟨hps, hemp, hne⟩ := hok
     simp only [Expr.FiniteBag.sizeOf_spec] at hn
-    match ps, qs, hpp, hps, hemp, hn, hp with
-    | [], qs, hpp, _, hemp, _, hp =>
+    match ps, qs, hpp, hps, hemp, hne, hn, hp with
+    | [], qs, hpp, _, hemp, _, _, hp =>
       simp [printPairs] at hpp; subst hpp
       obtain ⟨st, hst, hty⟩ := hemp (by simp)
       simp [hst] at hp; subst hp
       rw [read_bagempty, tyRead_of hty]; rfl
-    | [.ExprPair a b], qs, hpp, hps, _, hn, hp =>
+    | [.ExprPair a b], qs, hpp, hps, _, _, hn, hp =>
       rcases ha : printExpr N a with _ | sa <;> rcases hb : printExpr N b with _ | sb <;>
         simp [printPairs, ha, hb] at hpp
       subst hpp
@@ -1316,7 +1521,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       rw [read_singleton, read_print N c a sa m hps.1 ha (by omega),
         read_print N c b sb m hps.2.1 hb (by omega)]
       rfl
-    | p1 :: p2 :: ps', qs, hpp, hps, hemp, hn, hp =>
+    | p1 :: p2 :: ps', qs, hpp, hps, hemp, hne, hn, hp =>
       obtain ⟨st, hst, hty⟩ := hemp (by simp)
       have hl := printPairs_length hpp
       obtain ⟨q1, q2, qs', rfl⟩ : ∃ q1 q2 qs', qs = q1 :: q2 :: qs' := by
@@ -1324,14 +1529,27 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
       simp [hst] at hp; subst hp
       have hsz := pair_sizeOf_le (p1 :: p2 :: ps')
       simp only [List.length_cons] at hl hsz
-      have hr := read_pairs N c _ _ (sizeOf (p1 :: p2 :: ps') - 2 * (ps'.length + 2)) hps hpp
+      have hr := read_pairs N c _ _ (sizeOf (p1 :: p2 :: ps')) hps hpp
         (fun p hp => by have := hsz.2 p hp; omega)
-      have hu := read_unionsFrom c _ (forall₂_zip (bagMasks ((p1 :: p2 :: ps').map pairKey)) hr)
-        _ (.FiniteBag [] t) _ (Nat.le_refl _) (fun j hj => by
-          obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
-          rw [read_bagempty, tyRead_of hty]; rfl) (m + 1)
-        (by simp only [List.length_zip, List.length_cons]; omega)
-      refine Eq.trans rfl (hu.trans ?_)
+      have hks := printPairs_keys N hpp
+      have hok := bagStepsOk_print N _ _ hks
+        (fun a ha hla s hs => bagLitS_print N c a hla (pairsOk_keys N c hps a ha) s hs) hne
+      have hlen : (bagMasks ((p1 :: p2 :: ps').map pairKey)).length = (q1 :: q2 :: qs').length := by
+        rw [bagMasks_length]; simp [hl]
+      have hsteps := bagSteps_unionsFrom ((bagMasks ((p1 :: p2 :: ps').map pairKey)).zip
+        (q1 :: q2 :: qs')) (.expr [.atom "as", .atom "bag.empty", st]) st [] rfl
+      have hch : bagChain (unionsFrom printOps (.expr [.atom "as", .atom "bag.empty", st])
+          ((bagMasks ((p1 :: p2 :: ps').map pairKey)).zip (q1 :: q2 :: qs'))) =
+          some (st, q1 :: q2 :: qs') := by
+        unfold bagChain
+        rw [hsteps, List.nil_append]
+        have hm : ((bagMasks ((p1 :: p2 :: ps').map pairKey)).zip (q1 :: q2 :: qs')).map (·.2) =
+            q1 :: q2 :: qs' := List.map_snd_zip (by omega)
+        simp only [List.map_cons, bagMasks, List.zip_cons_cons, stepsOf] at hok hm ⊢
+        simp only [hok, ↓reduceIte, stepsOf_map_snd, hm]
+      show readExpr c (m + 1) (unionsFrom printOps (.expr [.atom "as", .atom "bag.empty", st])
+          ((bagMasks ((p1 :: p2 :: ps').map pairKey)).zip (q1 :: q2 :: qs'))) = _
+      rw [read_chain c m hch, read_pairsM c _ m (by have := hsz.1; omega) _ _ hr, tyRead_of hty]
       cases p1; cases p2
       rfl
   | .FiniteMap ps d k v, s, n, hok, hp, hn => by

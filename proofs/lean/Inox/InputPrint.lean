@@ -2,6 +2,7 @@
 module
 
 public import Inox.Input
+public import Inox.ExprEq
 import all Inox.Input
 import all Logos.Sexp
 
@@ -170,11 +171,12 @@ def isBagLit : Expr → Bool
 
 /-- Which of the later keys `later` `bagUnions` compares the key `key` with, given the keys `seen`
 that it already compares it with: not a literal other than the literal `key`
-(`filterNot`), and only the first of equal keys (`distinct`). -/
+(`filterNot`), and only the first of equal keys (`distinct`). The keys are compared structurally,
+as Scala compares case classes (`exprBeq`). -/
 def bagCompared (key : Expr) (seen : List Expr) : List Expr → List Bool
   | [] => []
   | k :: ks =>
-    if (isBagLit k && isBagLit key && k != key) || seen.contains k then
+    if (isBagLit k && isBagLit key && !exprBeq k key) || seen.any (exprBeq · k) then
       false :: bagCompared key seen ks
     else true :: bagCompared key (k :: seen) ks
 
@@ -522,8 +524,8 @@ of them:
   operand is one as the reader tells it (`mkNot`, …), the equality and the membership and inclusion
   of sets of values with functions (`ExtEquals`, `ExtElementOfSet`, `ExtSubsetOf`) the ordinary ones;
 - a set and a map with elements are the insertions and updates of the empty set and the constant
-  map, a bag of several elements the unions that it is printed as (`unionsFrom`, `readOps`), and
-  the type of the elements of a singleton bag is that of the context.
+  map, and the type of the elements of a singleton bag is that of the context. A bag of several
+  elements, which Inox prints as unions (`unionsFrom`), reads back as itself (`Input.readBag`).
 -/
 
 /-- The operation of SMT-LIB that a sum whose first operand is `a` is printed with. -/
@@ -701,7 +703,7 @@ def readBack (N : Names) (c : Ctx) : Expr → Expr
     match readBackPairs N c ps with
     | [] => .FiniteBag [] t
     | [p] => .FiniteBag [p] (bagElemTy c)
-    | qs => unionsFrom (readOps c) (.FiniteBag [] t) ((bagMasks (ps.map pairKey)).zip (qs.map pairPair))
+    | qs => .FiniteBag qs t
   | .BagAdd b e => .BagAdd (readBack N c b) (readBack N c e)
   | .MultiplicityInBag e b => .MultiplicityInBag (readBack N c e) (readBack N c b)
   | .BagIntersection a b => .BagIntersection (readBack N c a) (readBack N c b)
@@ -780,13 +782,14 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .Error => True
   | .FunctionInvocation f tps args =>
     SymOk c "function" (N.fn f) f ∧ ExprsOk N c args ∧ ∀ t ∈ tps, TyArgOk N c t
-  -- a conditional that isn't the conversion of a floating-point number to a bit-vector or the
-  -- integer of a signed bit-vector, as Inox prints them
+  -- a conditional that isn't the conversion of a floating-point number to a bit-vector, the
+  -- integer of a signed bit-vector or the unions of a bag of several pairs, as Inox prints them
   | .IfExpr i a b | .PropIf i a b => ExprOk N c i ∧ ExprOk N c a ∧ ExprOk N c b ∧
     ∀ si sa sb, printExpr N i = some si → printExpr N a = some sa → printExpr N b = some sb →
       (∀ x, si = .expr [.atom "fp.isNaN", x] →
         fpToBVOf x (.expr [.atom "ite", si, sa, sb]) = none) ∧
-      (∀ x z, si = .expr [.atom "bvslt", x, .atom z] → signedToIntOf x z sa sb = false)
+      (∀ x z, si = .expr [.atom "bvslt", x, .atom z] → signedToIntOf x z sa sb = false) ∧
+      bagChain (.expr [.atom "ite", si, sa, sb]) = none
   | .CharLiteral k => 0 ≤ k ∧ k < 65536
   | .BVLiteral _ w v => 0 < w ∧ 0 ≤ v ∧ v < 2 ^ w.toNat
   | .IntegerLiteral _ => True
@@ -851,11 +854,18 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .FiniteSet es t => ExprsOk N c es ∧ TyArgOk N c t
   | .SetAdd a b | .ElementOfSet a b | .ExtElementOfSet a b | .SubsetOf a b | .ExtSubsetOf a b
   | .SetIntersection a b | .SetUnion a b | .SetDifference a b | .BagAdd a b
-  | .MultiplicityInBag a b | .BagIntersection a b | .BagUnion a b | .BagDifference a b
+  | .MultiplicityInBag a b | .BagIntersection a b | .BagDifference a b
   | .MapApply a b => ExprOk N c a ∧ ExprOk N c b
+  -- a union that isn't the unions of a bag of several pairs, as Inox prints them
+  | .BagUnion a b => ExprOk N c a ∧ ExprOk N c b ∧
+    ∀ sa sb, printExpr N a = some sa → printExpr N b = some sb →
+      bagChain (.expr [.atom "bag.union", sa, sb]) = none
   -- the type of the elements of a bag that isn't of one element, which Inox prints under the
-  -- sort of its empty bag, reads back
-  | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t)
+  -- sort of its empty bag, reads back, and literal keys that differ print differently, which
+  -- holds of the literals of one type
+  | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t) ∧
+    ∀ a ∈ ps.map pairKey, ∀ b ∈ ps.map pairKey, isBagLit a = true → isBagLit b = true →
+      exprBeq a b = false → printExpr N a ≠ printExpr N b
   | .FiniteMap ps d k v => PairsOk N c ps ∧ ExprOk N c d ∧ TyArgOk N c k ∧ TyArgOk N c v
   | .MapUpdated m k v | .MapMerge m k v => ExprOk N c m ∧ ExprOk N c k ∧ ExprOk N c v
 

@@ -1518,9 +1518,8 @@ def EvalOk (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .SetUnion lhs rhs => EvalOk N c lhs ∧ EvalOk N c rhs
   | .SetDifference lhs rhs => EvalOk N c lhs ∧ EvalOk N c rhs
   -- a bag of one element, which the reader reads of the type of the elements that the context
-  -- gives (`bagElemTy`), is of that type; a bag of more elements is read as unions of bags, whose
-  -- evaluation isn't proved here
-  | .FiniteBag ps t => EvalOkPairs N c ps ∧ ps.length ≤ 1 ∧ (ps ≠ [] → bagElemTy c = t)
+  -- gives (`bagElemTy`), is of that type
+  | .FiniteBag ps t => EvalOkPairs N c ps ∧ (ps.length = 1 → bagElemTy c = t)
   | .BagAdd bag elem => EvalOk N c bag ∧ EvalOk N c elem
   | .MultiplicityInBag elem bag => EvalOk N c elem ∧ EvalOk N c bag
   | .BagIntersection lhs rhs => EvalOk N c lhs ∧ EvalOk N c rhs
@@ -1957,14 +1956,12 @@ theorem ref_readBack (N : Names) (c : Inox.Input.Ctx) :
     have hl := readBackPairs_length N c ps
     rcases hq : readBackPairs N c ps with _ | ⟨p, _ | ⟨p2, qs⟩⟩
     · simp only [readBack, hq]; rw [hq] at hp; exact cong_FiniteBag hp
-    · have hne : ps ≠ [] := by rintro rfl; simp [readBackPairs] at hq
+    · have h1 : ps.length = 1 := by rw [← hl, hq]; rfl
       simp only [readBack, hq]
       rw [hq] at hp
-      rw [h.2.2 hne]
+      rw [h.2 h1]
       exact cong_FiniteBag hp
-    · rw [hq] at hl
-      simp at hl
-      omega
+    · simp only [readBack, hq]; rw [hq] at hp; exact cong_FiniteBag hp
   | .BagAdd bag elem, h => by
     simp only [EvalOk] at h
     simp only [readBack]
@@ -2295,12 +2292,10 @@ theorem notTruth_readBack (N : Names) (c : Inox.Input.Ctx) (e : Expr) (h : EvalO
   case FiniteSet es t => simp only [readBack]; exact foldl_setAdd_truth _ _ rfl
   case FiniteMap ps d k v => simp only [readBack]; exact foldl_mapUpdated_truth _ _ rfl
   case FiniteBag ps t =>
-    simp only [EvalOk] at h
-    have hl := readBackPairs_length N c ps
     rcases hq : readBackPairs N c ps with _ | ⟨p, _ | ⟨p2, qs⟩⟩
     · simp only [readBack, hq]; rfl
     · simp only [readBack, hq]; rfl
-    · rw [hq] at hl; simp at hl; omega
+    · simp only [readBack, hq]; rfl
 
 mutual
 /-- Wherever a proposition holds or fails, its read-back form does the same. -/
