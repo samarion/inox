@@ -844,7 +844,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
         ⟨.inr (hcl (hu.1.resolve_left (by decide))), fun h => hcl (hu.2 h)⟩).1
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types tparams (encTys N tps) (env_types env')) bs')
-        (.exact hO hB.erased (hTf _) (hT.2.2.1.bind tparams hnb))
+        (.ofAnd hO (hTf _) (hT.2.2.1.bind tparams hnb))
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
       obtain ⟨M, h1, h2, h3⟩ : ∃ M : Int, mt ≤ M ∧ m0 ≤ M - 1 ∧ 0 < M :=
         ⟨max mt (max m0 0 + 1), by omega, by omega, by omega⟩
@@ -1272,7 +1272,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     | zero => omega
     | succ m =>
     obtain ⟨m0, v, ev⟩ := (ihn m (Nat.lt_succ_self m) hEnc ⟨hu.1.imp hu0 hcl, fun h => hcl (hu.2 h)⟩).1
-      (Env.Env [] bs) (Env.Env [] bs') (.exact hO hB.erased hTu (TysRel.nil N))
+      (Env.Env [] bs) (Env.Env [] bs') (.of hO hTu.1 hTu.2 (TysRel.nil N))
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
     obtain ⟨M, h1, h2, h3⟩ : ∃ M : Int, mt ≤ M ∧ m0 ≤ M - 1 ∧ 0 < M :=
       ⟨max mt (max m0 0 + 1), by omega, by omega, by omega⟩

@@ -164,16 +164,6 @@ theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef
   show erase t = erase (elemsAt C (bagOf C (erase u)))
   rw [h, he, erase_erase]
 
-/-- The types of the elements are erased. -/
-theorem elemsAt_erase (hel : elemsOk C.plain = true) (i : Nat) : erase (elemsAt C i) = elemsAt C i := by
-  by_cases h : i < top C
-  · rw [elemsAt_lt h]
-    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true] at hel
-    have := hel.1.2 i (List.mem_range.2 (by simpa [top, Coverage.plain, CSig.noPreds] using h))
-    simp only [elemOk, Bool.and_eq_true] at this
-    exact tyEq_eq this.1.1.1.1.2
-  · exact (elemsAt_ge h).1
-
 /-- The sorts of the input satisfy `EqSorts`, from `fitBase`. -/
 theorem fitBase_eqSorts {R0 : InputRead} (hf : fitBase C R0 = true) :
     EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true) := by
@@ -192,8 +182,8 @@ theorem closureFit_nil_of {R0 : InputRead} (hel : elemsOk C.plain = true)
         (sigOf C).cmpArgs (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps)))) = true →
         ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
           (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
-  ⟨teOf C, tysAt_nil (C := C) hO C.names (elemsAt_erase hel), hF, fun ps hp h =>
-    hF.cmp ps hp h O hO _ (elemsAt_erase hel) _ _ (tysAt_nil (C := C) hO C.names (elemsAt_erase hel))⟩
+  ⟨teOf C, tysAt_nil (C := C) hO C.names fun _ h => h, hF, fun ps hp h =>
+    hF.cmp ps hp h O hO _ (elemsAt_erase hel) _ _ (tysAt_nil (C := C) hO C.names fun _ h => absurd h Bool.false_ne_true)⟩
 
 end
 

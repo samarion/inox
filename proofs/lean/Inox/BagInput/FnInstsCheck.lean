@@ -2,7 +2,7 @@
 module
 
 public import Inox.BagInput.VarFns
-public import Inox.FnInsts
+public import Inox.SortSame
 public import Inox.TypedTerms.PairTypes
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -200,11 +200,12 @@ def fnInstStep (C : Coverage) (L : InstRead) : SortInst → List SortInst
         instsIn C.names C.sig (fieldTyAt tps args (paramTy p)) (fieldTyAt tps args' (paramTy p')) k
     | none => []
 
-/-- The sorts at type arguments with refinements that the types of the coverage reach, as arguments and as results of
-functions. -/
-def fnInstCands (C : Coverage) (L : InstRead) : List (Bool × SortInst) :=
-  ((instClose (fnInstStep C L) 20 [] (typeInsts C)).filter fun i => !tysEq (erase_all i.2.1) i.2.1).flatMap fun i =>
-    [(true, i), (false, i)]
+/-- The sorts at type arguments with refinements that the types of the coverage reach, and those of the coverage whose
+fields hold functions but that aren't of `F`, as arguments and as results of functions. -/
+def fnInstCands (C : Coverage) (L : InstRead) (F : List (Id × List Ty × Kind)) : List (Bool × SortInst) :=
+  let refined := (instClose (fnInstStep C L) 20 [] (typeInsts C)).filter fun i => !tysEq (erase_all i.2.1) i.2.1
+  let plain := C.fnSorts.filter fun e => !F.any fun r => r.1 == e.1 && tysEq r.2.1 e.2.1 && kindEq r.2.2 e.2.2
+  (refined ++ plain.map fun e => (e.1, e.2.1, encTys C.names e.2.1, e.2.2)).flatMap fun i => [(true, i), (false, i)]
 
 /-- The sorts of `cands` that `check` accepts, which reads those that it accepted before and those of which the
 fields may be. -/
@@ -260,30 +261,133 @@ directions, at the types of elements of the coverage, where functions may take v
 def detInsts (C : Coverage) (Ps P : Program) : Insts :=
   let J := { refInsts C Ps P C.elems with args := argSorts C }
   let L := InstRead.of Ps P
-  { J with fns := instLayers (fun I => detInstCheck C L { J with fns := I }) 20 [] (fnInstCands C L) }
+  { J with fns := instLayers (fun I => detInstCheck C L { J with fns := I }) 20 [] (fnInstCands C L C.fnSorts) }
 
 /-- A sort at type arguments of `SortInst`, with the kind of its values. -/
 def argInst (e : Bool × SortInst) : Id × List Ty × Kind := (e.2.1, e.2.2.1, e.2.2.2.2)
 
-/-- The sorts of the coverage whose fields hold functions, at type arguments without refinements, whose values and those
-of their encodings are as functions that take them need (`SortsArg`): each may have fields of the others and of itself,
-and functions that take the sorts that were found before. -/
-def argInsts (C : Coverage) (Ps P : Program) : List (Bool × SortInst) :=
+/-- Whether the type `t` of a field and the kind `k` of its values are of `SameFld`, with the types that `base` accepts
+and the sorts that `sort` does. -/
+def sameFldCheck (C : Coverage) (base : Ty → Kind → Bool) (sort : Id → List Ty → Kind → Bool) : Ty → Kind → Bool
+  | t, k =>
+    (foKind (foOf C.sig) k && elemsFo C.sig.sig.foElem k) || (tyEq (erase t) t && base t k) ||
+    match t, k with
+    | .RefinementType _ t _, k => sameFldCheck C base sort t k
+    | .FunctionType ts u, .fn ks k =>
+      base (.FunctionType (erase_all ts) (erase u)) (.fn ks k) && (!C.sig.asms || tysEq (erase_all ts) ts)
+    | .PiType ps u, .fn ks k => base (.FunctionType (erase_params ps) (erase u)) (.fn ks k) &&
+      (!C.sig.asms || tysEq (erase_params ps) (param_types ps))
+    | .ADTType s args, k => sort s args k
+    | .TupleType (t :: ts), .tuple (k :: ks) =>
+      sameFldCheck C base sort t k && sameFldCheck C base sort (.TupleType ts) (.tuple ks)
+    | .SigmaType [] u, .tuple [k] => sameFldCheck C base sort u k
+    | .SigmaType (.Param _ t :: ps) u, .tuple (k :: ks) =>
+      sameFldCheck C base sort t k && sameFldCheck C base sort (.SigmaType ps u) (.tuple ks)
+    | .SetType t, .set k => sameFldCheck C base sort t k
+    | .MapType t u, .map kk kv => sameFldCheck C base sort t kk && sameFldCheck C base sort u kv
+    | _, _ => false
+termination_by t => sizeOf t
+
+theorem sameFldCheck_sound {C : Coverage} {base : Ty → Kind → Bool} {sort : Id → List Ty → Kind → Bool} :
+    ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → sameFldCheck C base sort t k = true →
+      SameFld (sigOf C) (foOf C.sig) (fun t k => base t k = true) (fun s args k => sort s args k = true) t k
+  | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, t, k, hn, h => by
+    have asm : ∀ {ts us : List Ty}, (C.sig.asms = false ∨ tysEq ts us = true) → (sigOf C).asms = false ∨ ts = us :=
+      fun h => h.imp (fun h => h) tysEq_eq
+    rw [sameFldCheck.eq_def] at h
+    simp only [Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · simp only [Bool.and_eq_true] at h
+      exact .fo ⟨h.1, elemsFo_mono (fun _ => foElem_sigOf) _ h.2⟩
+    · simp only [Bool.and_eq_true] at h
+      exact .base h.2 (tyEq_eq h.1)
+    · split at h
+      · exact .refine (sameFldCheck_sound n (by simp at hn; omega) h)
+      · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+        exact .fn h.1 (asm h.2)
+      · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+        exact .pi h.1 (asm h.2)
+      · exact .sort h
+      · simp only [Bool.and_eq_true] at h
+        exact .tupleCons (sameFldCheck_sound n (by simp at hn; omega) h.1)
+          (sameFldCheck_sound n (by simp at hn ⊢; omega) h.2)
+      · exact .sigmaNil (sameFldCheck_sound n (by simp at hn; omega) h)
+      · simp only [Bool.and_eq_true] at h
+        exact .sigmaCons (sameFldCheck_sound n (by simp at hn; omega) h.1)
+          (sameFldCheck_sound n (by simp at hn ⊢; omega) h.2)
+      · exact .set (sameFldCheck_sound n (by simp at hn; omega) h)
+      · simp only [Bool.and_eq_true] at h
+        exact .map (sameFldCheck_sound n (by simp at hn; omega) h.1) (sameFldCheck_sound n (by simp at hn; omega) h.2)
+      · cases h
+
+/-- Whether the sort `s` at the type arguments `args` is one of `D`. -/
+def hasSort (D : List (Bool × SortInst)) (s : Id) (args : List Ty) (k : Kind) : Bool :=
+  D.any fun e => e.2.1 == s && tysEq e.2.2.1 args && kindEq e.2.2.2.2 k
+
+theorem hasSort_mem {D : List (Bool × SortInst)} {s : Id} {args : List Ty} {k : Kind} (h : hasSort D s args k = true) :
+    ∃ a args', (a, (s, args, args', k)) ∈ D := by
+  simp only [hasSort, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨a, _, _, args', _⟩, hm, ⟨rfl, h2⟩, h3⟩ := h
+  cases tysEq_eq h2
+  cases kindEq_eq h3
+  exact ⟨a, args', hm⟩
+
+/-- Whether the sort at type arguments `i` is as sameness needs, where functions take values of the sorts `Y` and
+fields may hold values of the sorts of `D`. -/
+def sameInstCheck (C : Coverage) (L : InstRead) (Y : List (Bool × Id × List Ty × Kind)) (D : List (Bool × SortInst))
+    (i : SortInst) : Bool :=
+  fnInstCheck C L (fun G _ k => sameFldCheck C (argFnTyCheck C false Y) (hasSort D) G k) (fun _ _ _ _ => true) i
+
+/-- Whether `e` is a sort of `A` at type arguments without refinements. -/
+def isArgInst (C : Coverage) (A : List (Bool × Id × List Ty × Kind)) (e : Bool × SortInst) : Bool :=
+  tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 && Inox.Lowered.closedTys e.2.2.1 &&
+    A.any fun r => r.1 == !e.1 && (r.2.1 == e.2.1 && tysEq r.2.2.1 e.2.2.1 && kindEq r.2.2.2 e.2.2.2.2)
+
+theorem isArgInst_sound {C : Coverage} {A : List (Bool × Id × List Ty × Kind)} {e : Bool × SortInst}
+    (h : isArgInst C A e = true) : erase_all e.2.2.1 = e.2.2.1 ∧ e.2.2.2.1 = encTys C.names e.2.2.1 ∧
+      Inox.Lowered.closedTys e.2.2.1 = true ∧ (!e.1, argInst e) ∈ A := by
+  obtain ⟨a, s, args, args', k⟩ := e
+  simp only [isArgInst, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, ⟨b, s', as', k'⟩, hm, h0, ⟨h4, h5⟩, h6⟩ := h
+  cases h0
+  cases h4
+  cases tysEq_eq h5
+  cases kindEq_eq h6
+  exact ⟨tysEq_eq h1, (tysEq_eq h2).symm, h3, hm⟩
+
+/-- The sorts of `I` that functions may take, or also give, as `A` tells. -/
+def argsOf (C : Coverage) (A : List (Bool × Id × List Ty × Kind)) (I : List (Bool × SortInst)) :
+    List (Bool × Id × List Ty × Kind) :=
+  (I.filter (isArgInst C A)).map fun e => (!e.1, argInst e)
+
+/-- The sorts of `A`, and those at type arguments, which may have refinements, that these hold, whose values and those of
+their encodings are as functions need that take them, or also that give them, as `A` tells by `true` (`SortsArg`): each may
+have fields of those that were found before, of the others and of itself, and functions that take the sorts of `A` that
+were found before, and give those that were. -/
+def argLayers (C : Coverage) (Ps P : Program) (A : List (Bool × Id × List Ty × Kind)) : List (Bool × SortInst) :=
   let J := refInsts C Ps P C.elems
   let L := InstRead.of Ps P
-  let refs := fnRefs C Ps P
+  let A0 := A.map fun (b, s, args, k) => (!b, s, args, encTys C.names args, k)
   instLayers (fun I D e =>
-    let Y := I.map argInst
-    !e.1 && tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 &&
-      ((argSorts C).any fun r => r.1 == e.2.1 && tysEq r.2.1 e.2.2.1 && kindEq r.2.2 e.2.2.2.2) &&
-      detInstCheck C L { J with fns := [], args := Y } D e &&
-      sortInvCheck C refs (argFnTyCheck C Y) Ps P (D.map argInst) (argInst e))
-    20 [] ((argSorts C).map fun (s, args, k) => (false, s, args, encTys C.names args, k))
+    let Y := argsOf C A I
+    detInstCheck C L { J with fns := I, args := Y } D e && sameInstCheck C L Y (I ++ D) e.2)
+    20 [] (A0 ++ (instClose (fnInstStep C L) 20 [] (A0.map (·.2))).flatMap fun i => [(true, i), (false, i)])
+
+/-- The sorts of `A` that `argLayers` finds. -/
+def argInsts (C : Coverage) (Ps P : Program) (A : List (Bool × Id × List Ty × Kind)) : List (Bool × SortInst) :=
+  (argLayers C Ps P A).filter (isArgInst C A)
 
 /-- Whether the sorts that functions may take are of `argInsts`. -/
 def argSortsCheck (C : Coverage) (Ps P : Program) : Bool :=
-  let A := argInsts C Ps P
-  (argSorts C).all fun (s, args, k) => A.any fun e => e.2.1 == s && tysEq e.2.2.1 args && kindEq e.2.2.2.2 k
+  let A := argInsts C Ps P (argSorts C)
+  (argSorts C).all fun (b, s, args, k) =>
+    A.any fun e => (!e.1) == b && (e.2.1 == s && tysEq e.2.2.1 args && kindEq e.2.2.2.2 k)
+
+/-- The sorts of `argSorts` whose values functions may give too (`Coverage.fullSorts`). -/
+def fullSortsOf (C : Coverage) (Ps P : Program) : List (Id × List Ty × Kind) :=
+  (argInsts C Ps P ((argSorts C).flatMap fun (_, e) => [(true, e), (false, e)])).filterMap fun e =>
+    if e.1 then none else some (argInst e)
 
 /-- `refInsts`, with the sorts that hold functions whose values have encodings, at the types of elements `Te`, and with
 those of `J` in parameters of functions. -/
@@ -295,7 +399,7 @@ def encInsts (C : Coverage) (F : List (Id × List Ty × Kind)) (J : Insts) (Ps P
       let I := { I0 with fns := I }
       fnInstCheck C L (fun G G' k => refTyCheck C F I J Te D a false [] G G' k && (a || tidyFree G))
         (fun k x p p' => termsCheck C Te [(x, k)] p p') i)
-      20 [] (fnInstCands C L) }
+      20 [] (fnInstCands C L F) }
 
 /-- `varFnsCheck` with the sorts whose fields hold functions, those of `dataSorts`, `encInsts` and `detInsts`. -/
 def varsEncCheck (C : Coverage) (Ps P : Program) : Bool :=

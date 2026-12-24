@@ -670,7 +670,7 @@ theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = tr
   cases he : elemsAt C i with
   | TypeParameter a =>
     refine ⟨a, rfl, ?_⟩
-    simp only [he, isTParam, Option.isNone_iff_eq_none] at hq
+    simp only [he, isTParam] at hq
     simp only [κOf, h, ↓reduceIte, he, fnElem_tparam, Bool.false_eq_true]
     simp only [Encoded.kindOf, K_of, K0]
   | _ => simp [he, isTParam] at hq

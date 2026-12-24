@@ -550,6 +550,45 @@ def BagsOf (ok : Ty → Prop) : Ty → Prop
   | .TupleType (t :: ts) => BagsOf ok t ∧ BagsOf ok (.TupleType ts)
   | _ => True
 
+/-- The type, and those of the parts of its values but for the elements of bags, satisfy `ok`. -/
+def PartsOf (ok : Ty → Prop) : Ty → Prop
+  | .BagType t => ok (.BagType t)
+  | .SetType t => ok (.SetType t) ∧ PartsOf ok t
+  | .RefinementType x t p => ok (.RefinementType x t p) ∧ PartsOf ok t
+  | .MapType k v => ok (.MapType k v) ∧ PartsOf ok k ∧ PartsOf ok v
+  | .TupleType [] => ok (.TupleType [])
+  | .TupleType (t :: ts) => ok (.TupleType (t :: ts)) ∧ PartsOf ok t ∧ PartsOf ok (.TupleType ts)
+  | t => ok t
+
+theorem PartsOf.self {ok : Ty → Prop} {t : Ty} (h : PartsOf ok t) : ok t := by
+  unfold PartsOf at h
+  split at h <;> first | exact h | exact h.1
+
+theorem PartsOf.mono {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A) : ∀ {t : Ty}, PartsOf ok t → PartsOf ok' t
+  | .BagType _, hb => by
+    simp only [PartsOf] at hb ⊢; exact h _ hb
+  | .SetType _, hb | .RefinementType _ _ _, hb => by
+    simp only [PartsOf] at hb ⊢; exact ⟨h _ hb.1, PartsOf.mono h hb.2⟩
+  | .MapType _ _, hb => by
+    simp only [PartsOf] at hb ⊢; exact ⟨h _ hb.1, PartsOf.mono h hb.2.1, PartsOf.mono h hb.2.2⟩
+  | .TupleType [], hb => by
+    simp only [PartsOf] at hb ⊢; exact h _ hb
+  | .TupleType (_ :: _), hb => by
+    simp only [PartsOf] at hb ⊢; exact ⟨h _ hb.1, PartsOf.mono h hb.2.1, PartsOf.mono h hb.2.2⟩
+  | .UnitType, hb | .CharType, hb | .StringType, hb | .IntegerType, hb | .BooleanType, hb | .RealType, hb
+  | .BVType _ _, hb | .FPType _ _, hb | .RoundingModeType, hb | .TypeParameter _, hb | .FunctionType _ _, hb | .ADTType _ _, hb | .PropType, hb
+  | .PiType _ _, hb | .SigmaType _ _, hb => by
+    simp only [PartsOf] at hb ⊢; exact h _ hb
+
+/-- What `PartsOf` asks of a type, in environments that make the types of elements `Te`: that the elements of
+this type satisfy `pair`, and, of a type of bags, that the elements of these satisfy `own`. -/
+def PartOk (Te : Nat → Ty → Prop) (own pair : Nat → Prop) (T : Ty) : Prop :=
+  (∀ i, Te i T → pair i) ∧ ∀ A, T = .BagType A → ∀ i, Te i A → own i
+
+theorem PartOk.imp {Te : Nat → Ty → Prop} {own own' pair pair' : Nat → Prop} (h1 : ∀ i, own i → own' i)
+    (h2 : ∀ i, pair i → pair' i) {T : Ty} (h : PartOk Te own pair T) : PartOk Te own' pair' T :=
+  ⟨fun i hi => h2 i (h.1 i hi), fun A e i hi => h1 i (h.2 A e i hi)⟩
+
 /-- A type that refines another one and has no refinements is that one. -/
 theorem refines_plain : ∀ {T A : Ty}, Refines T A → erase A = A → A = T
   | _, _, .refl, _ => rfl
@@ -835,6 +874,19 @@ def OwnedC (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value �
 theorem Owned.ownedC {i : Nat} (h : Owned O P N R T0 i) : OwnedC O P N R T0 i :=
   ⟨h.1, fun _ v v' hr _ => h.2 v v' hr⟩
 
+/-- The values of `P` that relate to a value of the input of an element `i` that quantifiers range over and check
+at the type of these elements are of that type. -/
+def PairE (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop) (T0 : Nat → Ty) (S : Sig)
+    (i : Nat) : Prop :=
+  S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+    ValChecks O P gt (encTy N (T0 i)) v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true
+
+/-- What a type whose values are typed where they relate to typed values and check asks of its parts: the elements
+of bags are of `OwnedC`, and the others of `PairE`. -/
+abbrev PartsC (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop) (T0 : Nat → Ty) (S : Sig)
+    (Te : Nat → Ty → Prop) : Ty → Prop :=
+  PartOk Te (OwnedC O P N R T0) (PairE O Ps P N R T0 S)
+
 /-- `PairTyped` for the values of `P` that check at the type of `P`. -/
 def PairTypedC (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
@@ -1004,11 +1056,8 @@ relate and check are typed (`OwnedC`). -/
 theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
     (hT : TysAt O N S.quant Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-      ValChecks O P gt (encTy N (T0 i)) v' →
-      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k)
-    (ho : BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t) :
+    (ho : PartsOf (PartsC O Ps P N R T0 S Te) t) :
     PairTypedC O Ps P N R E T0 S [] [] (erase (O.resolve tys t))
       (erase (O.resolve tys' (encTy N t))) k := by
   have hO := hB.sound
@@ -1025,33 +1074,33 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | @elem i t k h hq hk =>
     have e := hB.erased i
     exact elem_pairC hB hq hk (by rw [hT.1 i _ h, hB.closed])
-      (by rw [hT.2.1 i _ h, enc0]) (he i hq)
+      (by rw [hT.2.1 i _ h, enc0]) (ho.self.1 i h hq)
   | refine _ ih =>
     rw [hO.resolve, encTy, hO.resolve tys']
-    simp only [BagsOf] at ho
-    simpa only [erase] using ih ho
+    simp only [PartsOf] at ho
+    simpa only [erase] using ih ho.2
   | pure h hc he =>
     rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
     exact (pure_pair hB hSo hC h).checked
   | @bag i t k _ hk hi ih =>
     have e := hB.erased i
     rw [hO.resolve, encTy, hO.resolve tys']
-    simp only [BagsOf] at ho
+    simp only [PartsOf] at ho
     simp only [erase, hO.resolve_all, erase_all]
-    exact bag_pairC hB.toBaseCore (ho i hi) (by rw [hT.2.1 i _ hi, enc0])
+    exact bag_pairC hB.toBaseCore (ho.2 _ rfl i hi) (by rw [hT.2.1 i _ hi, enc0])
   | set h hk hn ih =>
     have hA := arg_alike hB hSo hC hT h
     rw [hO.resolve, encTy, hO.resolve tys']
-    simp only [BagsOf] at ho
+    simp only [PartsOf] at ho
     simp only [erase]
-    exact set_pairC hB.toBaseCore hA (ih ho) hk (enc hn)
+    exact set_pairC hB.toBaseCore hA (ih ho.2) hk (enc hn)
   | map h h' hk hn hm ihk ihv =>
     have hA := arg_alike hB hSo hC hT h
     have hV := arg_alike hB hSo hC hT h'
     rw [hO.resolve, encTy, hO.resolve tys']
-    simp only [BagsOf] at ho
+    simp only [PartsOf] at ho
     simp only [erase]
-    exact map_pairC hB.toBaseCore hA hV (ihk ho.1) (ihv ho.2) hk (enc hn) (enc hm)
+    exact map_pairC hB.toBaseCore hA hV (ihk ho.2.1) (ihv ho.2.2) hk (enc hn) (enc hm)
   | tupleNil =>
     rw [encTy, encTys, hO.resolve, hO.resolve tys']
     simp only [hO.resolve_all, erase, erase_all]
@@ -1059,15 +1108,15 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | tupleCons h h' iht ihr =>
     have hA := arg_alike hB hSo hC hT h
     have hV := arg_alike hB hSo hC hT h'
-    simp only [BagsOf] at ho
-    have ihr := ihr ho.2
+    simp only [PartsOf] at ho
+    have ihr := ihr ho.2.2
     rw [encTy, encTys, hO.resolve, hO.resolve tys']
     simp only []
     rw [hO.resolve_all tys (_ :: _), hO.resolve_all tys' (_ :: _)]
     simp only [erase, erase_all]
     rw [encTy, hO.resolve, hO.resolve tys'] at ihr hV
     simp only [erase] at ihr hV
-    exact cons_pairC hO hA hV (iht ho.1) ihr
+    exact cons_pairC hO hA hV (iht ho.2.1) ihr
 
 end
 

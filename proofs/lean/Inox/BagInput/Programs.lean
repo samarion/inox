@@ -556,7 +556,7 @@ theorem lookup_true_of {f : Nat → Ty} {g : Nat → Bool} {a : Id} {V : Ty} : �
 /-- Where `funsCheck` holds, the programs of both inputs are what `Coverage.encoded` assumes of their
 functions but the uninterpreted ones. -/
 theorem funsDefs_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {R0 Re : InputRead}
-    (h : funsCheck C T0 R0 Re = true) : C.FunsDefs O R0.program Re.program T0 := by
+    (he : ∀ i, erase (T0 i) = T0 i) (h : funsCheck C T0 R0 Re = true) : C.FunsDefs O R0.program Re.program T0 := by
   simp only [funsCheck, Bool.and_eq_true] at h
   obtain ⟨hf, ha⟩ := h
   refine ⟨fun f is ks k tparams params body body' c hl hd hc => ?_,
@@ -580,15 +580,18 @@ theorem funsDefs_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty}
   · have h := List.all_eq_true.1 ha _ (entryOf_mem hl)
     simp only [hd, hc, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨⟨h1, h2⟩, hg⟩, h3⟩ := h
-    refine ⟨funIn_sound h1, funIn_sound h2, fun tys i T hm => ?_⟩
-    exact resolvesTo_sound hO
-      (bind_resolves hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg))
-      (resolve_unbound hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg)) T (T0 i) (h3 _ hm)
+    have hx : ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i :=
+      fun tys i T hm => resolvesTo_sound hO
+        (bind_resolves hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg))
+        (resolve_unbound hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg)) T (T0 i) (h3 _ hm)
+    exact ⟨funIn_sound h1, funIn_sound h2, fun tys =>
+      ⟨fun i T hm => by rw [hx tys i T hm, he], fun i T hm _ => hx tys i T hm⟩⟩
 
 /-- `funsDefs_of`, with the uninterpreted functions where the coverage has none. -/
 theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {R0 Re : InputRead}
-    (h : funsCheck C T0 R0 Re = true) (hu : C.sig.unint = []) : C.FunsIn O R0.program Re.program T0 :=
-  have h := funsDefs_of hO h
+    (he : ∀ i, erase (T0 i) = T0 i) (h : funsCheck C T0 R0 Re = true) (hu : C.sig.unint = []) :
+    C.FunsIn O R0.program Re.program T0 :=
+  have h := funsDefs_of hO he h
   ⟨h.1, fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl, h.2⟩
 
 /-! ## Merges of maps -/

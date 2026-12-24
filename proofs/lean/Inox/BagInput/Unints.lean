@@ -404,10 +404,9 @@ theorem unints_sigOf_plain (hFA : FitAll C R0)
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
         exact he.mono_cl fun _ => rfl
-      · intro O hO i T' h
-        have := Inox.Bridge.resolve_empty hO T'
-        rw [this]
-        exact h.symm
+      · intro O hO
+        exact ⟨fun i T' h => by rw [Inox.Bridge.resolve_empty hO T']; exact h.1,
+          fun i T' h hq => by rw [Inox.Bridge.resolve_empty hO T']; exact h.2 hq⟩
     · cases hck
   · cases hck
 

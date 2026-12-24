@@ -134,43 +134,50 @@ theorem has_type_ev (hT : O.Answered) {v w : Value} (h : equiv_value v w = true)
 
 /-- The type `t` of a parameter of a quantifier that may range over functions, and the kind of its
 values: a type of `ArgTy`, a sort of `D` at type arguments, functions of such types and with such results,
-which may take and give functions themselves, or tuples of these. The types of functions in it are of `G`. -/
-inductive FnsTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
-    (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
-  | base {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : BagsOf ok t) : FnsTy S N Te ok G D t k
-  | sort {s : Id} {args : List Ty} {k : Kind} (h : D s args k) : FnsTy S N Te ok G D (.ADTType s args) k
-  | fn {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hg : G (.FunctionType ts u) (.fn ks k))
+which may take and give functions themselves, or tuples of these. The types of functions in it are of `G`, and
+the elements of bags of `ok`, where `b`: those of the arguments of functions needn't be, as each has an
+encoding of the encoded type, whatever the trees that others are (`ArgAlike`). `D` tells the sorts that may only be in
+such arguments, for the same reason, by `false`. -/
+inductive FnsTyAt (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
+    (D : Bool → Id → List Ty → Kind → Prop) : Bool → Ty → Kind → Prop where
+  | base {b : Bool} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : b = true → PartsOf ok t) :
+      FnsTyAt S N Te ok G D b t k
+  | sort {b b' : Bool} {s : Id} {args : List Ty} {k : Kind} (h : D b' s args k) (hb : b = true → b' = true) :
+      FnsTyAt S N Te ok G D b (.ADTType s args) k
+  | fn {b : Bool} {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hg : G (.FunctionType ts u) (.fn ks k))
       (hc : S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks))
-      (hts : FnsTy S N Te ok G D (.TupleType ts) (.tuple ks)) (hu : FnsTy S N Te ok G D u k) :
-      FnsTy S N Te ok G D (.FunctionType ts u) (.fn ks k)
-  | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : FnsTy S N Te ok G D t k)
-      (hr : FnsTy S N Te ok G D (.TupleType ts) (.tuple ks)) :
-      FnsTy S N Te ok G D (.TupleType (t :: ts)) (.tuple (k :: ks))
+      (hts : FnsTyAt S N Te ok G D false (.TupleType ts) (.tuple ks)) (hu : FnsTyAt S N Te ok G D true u k) :
+      FnsTyAt S N Te ok G D b (.FunctionType ts u) (.fn ks k)
+  | tupleCons {b : Bool} {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : FnsTyAt S N Te ok G D b t k)
+      (hr : FnsTyAt S N Te ok G D b (.TupleType ts) (.tuple ks)) :
+      FnsTyAt S N Te ok G D b (.TupleType (t :: ts)) (.tuple (k :: ks))
 
-theorem bagsOf_mono {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A) : ∀ {t : Ty}, BagsOf ok t → BagsOf ok' t
-  | .BagType t, hb => by simp only [BagsOf] at hb ⊢; exact h _ hb
-  | .SetType t, hb | .RefinementType _ t _, hb => by
-    simp only [BagsOf] at hb ⊢; exact bagsOf_mono h hb
-  | .MapType k v, hb => by
-    simp only [BagsOf] at hb ⊢; exact ⟨bagsOf_mono h hb.1, bagsOf_mono h hb.2⟩
-  | .TupleType [], _ => by simp only [BagsOf]
-  | .TupleType (t :: ts), hb => by
-    simp only [BagsOf] at hb ⊢; exact ⟨bagsOf_mono h hb.1, bagsOf_mono h hb.2⟩
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .FunctionType _ _, _
-  | .ADTType _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp only [BagsOf]
+/-- The types of parameters and of results, whose bags hold elements of `ok`. -/
+abbrev FnsTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
+    (D : Bool → Id → List Ty → Kind → Prop) : Ty → Kind → Prop := FnsTyAt S N Te ok G D true
 
-theorem FnsTy.mono {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A)
-    {G G' : Ty → Kind → Prop} (hG : ∀ t k, G t k → G' t k) {D D' : Id → List Ty → Kind → Prop} (hD : ∀ s args k, D s args k → D' s args k)
-    {t : Ty} {k : Kind} (hf : FnsTy S N Te ok G D t k) : FnsTy S N Te ok' G' D' t k := by
+/-- A type of `FnsTy` is one of the arguments of functions. -/
+theorem FnsTyAt.arg {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
+    {D : Bool → Id → List Ty → Kind → Prop} {b : Bool} {t : Ty} {k : Kind} (h : FnsTyAt S N Te ok G D b t k) :
+    FnsTyAt S N Te ok G D false t k := by
+  induction h with
+  | base h _ => exact .base h (fun h => by cases h)
+  | sort h _ => exact .sort h fun h => by cases h
+  | fn hg hc hts hu _ _ => exact .fn hg hc hts hu
+  | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+
+theorem FnsTyAt.mono {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A)
+    {G G' : Ty → Kind → Prop} (hG : ∀ t k, G t k → G' t k) {D D' : Bool → Id → List Ty → Kind → Prop}
+    (hD : ∀ b s args k, D b s args k → D' b s args k)
+    {b : Bool} {t : Ty} {k : Kind} (hf : FnsTyAt S N Te ok G D b t k) : FnsTyAt S N Te ok' G' D' b t k := by
   induction hf with
-  | base h1 ho => exact .base h1 (bagsOf_mono h ho)
-  | sort h1 => exact .sort (hD _ _ _ h1)
+  | base h1 ho => exact .base h1 (fun e => (ho e).mono h)
+  | sort h1 hb => exact .sort (hD _ _ _ _ h1) hb
   | fn hg hc _ _ ih ihu => exact .fn (hG _ _ hg) hc ih ihu
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
 
 /-- No sorts, for the types of `FnsTy` that hold none at type arguments. -/
-abbrev NoSorts : Id → List Ty → Kind → Prop := fun _ _ _ => False
+abbrev NoSorts : Bool → Id → List Ty → Kind → Prop := fun _ _ _ _ => False
 
 /-- The values of the type `t` without refinements and those of what the encoder makes of it
 correspond, in any environments without type bindings, up to equivalence, where those of the encoded
@@ -180,6 +187,23 @@ def EncAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Va
     (k : Kind) : Prop :=
   ∀ vars vars', FnTyping.Alike O Ps P (RelA O P N R E T0 S t k) (.Env [] vars) (.Env [] vars') t
     (encTy N t)
+
+/-- `EncAlike` for the arguments of functions: the values of the type `t` have encodings of the encoded type, and
+the values of this type encode some, but others that relate to values of `t` needn't be of it. -/
+def ArgAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty)
+    (k : Kind) : Prop :=
+  ∀ vars vars', FnTyping.Alike O Ps P (fun v v' => RelA O P N R E T0 S t k v v' ∧
+    O.has_type P (.Env [] vars') v' (encTy N t) = true) (.Env [] vars) (.Env [] vars') t (encTy N t)
+
+theorem EncAlike.arg (hT : O.Answered) {t : Ty} {k : Kind} (h : EncAlike O Ps P N R E T0 S t k) :
+    ArgAlike O Ps P N R E T0 S t k := fun vars vars' => by
+  have h := h vars vars'
+  refine ⟨h.wf, fun _ _ hr _ => hr.2, fun v hv => ?_, fun v' hv => ?_⟩
+  · obtain ⟨w, v', e, hr⟩ := h.fwd v hv
+    exact ⟨w, v', e, hr, h.pair w v' hr (by rw [← has_type_ev hT e]; exact hv)⟩
+  · obtain ⟨v, h1, hr⟩ := h.back v' hv
+    exact ⟨v, h1, hr, hv⟩
 
 /-- What the correspondence takes of a type of functions of the input: the encoded program admits the functions
 that check and relate to one of the type, up to equivalence, those of what the encoder makes of the type relate
@@ -241,7 +265,7 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.R
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
         (Rel O P N R E T0 S k) f f')
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (heu : erase u = u) (hts : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (heu : erase u = u) (hts : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hu : EncAlike O Ps P N R E T0 S u k)
     (hcg : CongrFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
     (hadm : Admits O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k)) :
@@ -268,9 +292,9 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.R
     refine ⟨fun vs' => tup _ _ _ _ (h.wf _), fun vs' hv => ?_⟩
     rw [← tupA _ _ _ _ (h.wf _)] at hv
     obtain ⟨v, hv, hr⟩ := h.back _ hv
-    obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
+    obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.1.choose_spec.1 rfl
     rw [tupA _ _ _ _ (hT.wf (q := .has_type ..) hv)] at hv
-    exact ⟨vs, hv, hr⟩
+    exact ⟨vs, hv, hr.1⟩
   have res : FnTyping.PairAlike O Ps P (RelA O P N R E T0 S u k) (.Env [] vars) (.Env [] vars') u
       (encTy N u) := ⟨(hu vars vars').pair⟩
   have e1 : erase_all (O.resolve_all [] ts) = ts := by
@@ -347,16 +371,16 @@ theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Na
 the type as they are. -/
 theorem fnTy_erase (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {ok : Ty → Prop}
-    {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → O.resolve tys (.ADTType s args) = .ADTType s args) {t : Ty} {k : Kind}
-    (h : FnsTy S N Te ok G D t k) (ht : erase t = t) :
+    {G : Ty → Kind → Prop} {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : ∀ b s args k, D b s args k → O.resolve tys (.ADTType s args) = .ADTType s args) {t : Ty} {k : Kind}
+    {b : Bool} (h : FnsTyAt S N Te ok G D b t k) (ht : erase t = t) :
     erase (O.resolve tys t) = O.resolve tys t := by
   have hO := hB.sound
   have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
     rw [hO.resolve]
   induction h with
   | base h _ => exact argTy_resolve hB hT h ht
-  | sort h => rw [hD _ _ _ h]; exact ht
+  | sort h _ => rw [hD _ _ _ _ h]; exact ht
   | fn _ _ _ _ ih ihu =>
     simp only [erase, Ty.FunctionType.injEq] at ht
     have h1 := ih (by simp only [erase, ht.1])
@@ -517,6 +541,64 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
     exact ⟨_, (tuple_cons_iff hO hT).2 ⟨_, _, rfl, g1, g2⟩, ⟨_, .tupleCons r1 r2,
       Inox.Equivalent.ev_tuple
         (show equiv_values (v2 :: vs2) (v' :: vs') = true by simp [e1, e2])⟩, hc⟩
+
+/-- `tuple_enc_alike` for the arguments of functions. -/
+theorem tuple_arg_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
+    {plain : Ty → Prop} (hK : Keeps O P plain) {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind}
+    (he : erase (.TupleType (t :: ts)) = .TupleType (t :: ts))
+    (hp : plain (encTy N (.TupleType (t :: ts)))) (h : ArgAlike O Ps P N R E T0 S t k)
+    (hr : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) :
+    ArgAlike O Ps P N R E T0 S (.TupleType (t :: ts)) (.tuple (k :: ks)) := by
+  have hO := hB.sound
+  have hT := hB.typing
+  intro vars vars'
+  have h := h vars vars'
+  have hr := hr vars vars'
+  have he' : erase (encTy N (.TupleType (t :: ts))) = encTy N (.TupleType (t :: ts)) := by
+    rw [erase_enc, he]
+  have checks := fun v' hv => hK.typed _ he' hp vars' v' hv
+  refine ⟨fun w => ?_, fun _ _ hw _ => hw.2, fun w hv => ?_, fun w' hv => ?_⟩
+  · have hr := hr.wf
+    rw [encTy] at hr ⊢
+    rw [encTys]
+    cases w with
+    | TupleV vs =>
+      cases vs with
+      | nil =>
+        refine ⟨false, hT.step fun qa hqa => ?_⟩
+        have d : O.DetC QEquiv.SQ (.have_types P (.Env [] vars') [] (encTy N t :: encTys N ts))
+          false := hT.step fun qa _ => by simp only [Oracle.rhsWith]
+        simp only [Oracle.rhsWith, hqa.2 _ _ d]
+      | cons v vs => exact wfc_tuple_cons hT (h.wf v) (hr _)
+    | _ => wfc_leaf
+  · obtain ⟨v, vs, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
+    obtain ⟨w1, v1, q1, ⟨⟨v', r1, e1⟩, -⟩, t1⟩ := h.fwd v h1
+    obtain ⟨W, w1', q2, ⟨⟨w', r2, e2⟩, -⟩, t2⟩ := hr.fwd _ h2
+    rw [← has_type_ev hT e1] at t1
+    rw [← has_type_ev hT e2] at t2
+    obtain ⟨ws, vs', rfl, rfl⟩ := rel_tuple_inv r2 rfl
+    obtain ⟨_, e, q2⟩ := (Inox.Equivalent.eqv_iff _ _).1 q2
+    cases e
+    have t3 : O.has_type P (.Env [] vars') (.TupleV (v' :: vs')) (encTy N (.TupleType (t :: ts))) = true := by
+      rw [encTy] at t2 ⊢
+      rw [encTys]
+      exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, t1, t2⟩
+    exact ⟨.TupleV (w1 :: ws), _, Inox.Equivalent.ev_tuple
+      (show equiv_values (v :: vs) (w1 :: ws) = true by simp [q1, q2]),
+      ⟨Rel.toE (.tupleCons r1 r2), checks _ t3⟩, t3⟩
+  · have hc := checks _ hv
+    have hv0 := hv
+    rw [encTy, encTys] at hv
+    obtain ⟨v', vs', rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
+    obtain ⟨v, g1, r1, -⟩ := h.back v' h1
+    rw [← encTy] at h2
+    obtain ⟨w, g2, r2, -⟩ := hr.back _ h2
+    obtain ⟨vs, _, rfl, -⟩ := rel_tuple_inv r2.1.choose_spec.1 rfl
+    obtain ⟨v2, r1, e1⟩ := r1.1
+    obtain ⟨vs2, r2, e2⟩ := relE_tuple r2.1
+    exact ⟨_, (tuple_cons_iff hO hT).2 ⟨_, _, rfl, g1, g2⟩, ⟨⟨_, .tupleCons r1 r2,
+      Inox.Equivalent.ev_tuple
+        (show equiv_values (v2 :: vs2) (v' :: vs') = true by simp [e1, e2])⟩, hc⟩, hv0⟩
 
 /-- A quantifier may range over the values of such a type (`OneWay`). -/
 theorem fnTy_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
