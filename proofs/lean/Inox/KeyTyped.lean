@@ -124,7 +124,8 @@ private theorem mem_zip_of {α β : Type} : ∀ {xs : List α} {ys : List β} {a
 mutual
 theorem KTyF.foK {ar : Id → Option Nat} {pk : Kind} {T : Nat → Ty} :
     ∀ {k : Kind} {t : Ty}, KTyF ar pk T k t → foK k = true
-  | _, _, .elem _ | _, _, .int | _, _, .bool | _, _, .prim | _, _, .bag | _, _, .adt _ _ => by
+  | _, _, .elem _ | _, _, .int | _, _, .bool | _, _, .prim | _, _, .bag | _, _, .adt _ _
+  | _, _, .tparam _ => by
     simp [foKind]
   | _, _, .tuple h => by simp only [foKind]; exact KTysF.foKs h
   | _, _, .set h => by simp only [foKind]; exact KTyF.foK h
@@ -221,7 +222,7 @@ theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
   | closure => intro t ht; cases ht
   | const => intro t ht; cases ht
   | prim c v h => intro t ht _ j m hm; cases ht with | prim => exact prim_typed h hm
-  | other => intro t ht; cases ht
+  | other => intro t ht _ j m hm; cases ht; rw [count_upto.eq_def] at hm; cases hm
   | app hc hr _ _ ih =>
     intro t ht he j m hm
     cases ht with

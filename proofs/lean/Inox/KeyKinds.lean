@@ -105,6 +105,8 @@ inductive KTyF (ar : Id → Option Nat) (pk : Kind) (T : Nat → Ty) : Kind → 
   | app {s : Id} {ks : List Kind} {ts : List Ty} (ha : ar s = some ts.length) (hf : foKs ks = true)
       (h : KTysF ar pk T (ks.take ts.length) ts) : KTyF ar pk T (.app s ks) (.ADTType s ts)
   | bag {i : Nat} {t : Ty} : KTyF ar pk T (.bag i) (.BagType t)
+  /-- Type parameters that no environment binds, of no known count. -/
+  | tparam (a : Id) : KTyF ar pk T (.other a) (.TypeParameter a)
 
 /-- `KTyF` at each kind. -/
 inductive KTysF (ar : Id → Option Nat) (pk : Kind) (T : Nat → Ty) : List Kind → List Ty → Prop where
@@ -232,6 +234,7 @@ theorem KTyF.count : ∀ {k : Kind} {t u : Ty}, KTyF ar pk T k t → KTyF ar pk 
   | _, _, _, .int, .int, _, _ => rfl
   | _, _, _, .bool, .bool, _, _ => rfl
   | _, _, _, .prim, .prim, _, _ => rfl
+  | _, _, _, .tparam _, .tparam _, _, _ => rfl
   | _, _, _, .tuple h, .tuple h', j, c => by
     simp only [erase]; rw [count_upto, count_upto]; exact countP_pw (KTysF.count h h') j c
   | _, _, _, .set h, .set h', j, c => by
