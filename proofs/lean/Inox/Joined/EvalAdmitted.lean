@@ -92,15 +92,15 @@ theorem ctxSubst_zip {σ : List (Id × Ty)} : ∀ (ids : List Id) {Ts0 Ts : List
 /-- Evaluating the body of a function at an instance comes to lambdas of `progLams P`, in contexts
 whose types are those of the listed ones with the type parameters replaced by the type arguments
 of the instance. -/
-theorem lamIn_call {P : Program} (hG : GenericBodies P) (hcl : closedTC P = true)
+theorem lamIn_call {P : Program} {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g)
     {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hl : lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body))
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
     (h : LamIn P GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body Δ ps b) :
-    ∃ Δ0, (Δ0, ps, b) ∈ progLams P ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ := by
-  have hS := genSig_spec hG
+    ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ := by
+  have hS := hG
   obtain ⟨GT0, T0, h0, hT0⟩ := hS.2.1 _ _ _ _ _ _ _ hl ⟨_, _, _, _, _, _, h⟩
   obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨hTs, -⟩, -⟩ := hGT.fn hq hg
   rw [hl] at hl'
@@ -126,7 +126,7 @@ theorem zip_map_erase : ∀ (qs : List Id) (Ts : List Ty),
 
 /-- Evaluating the body of an interpretation at an instance comes to lambdas of `progLams P`, in
 contexts whose types are those of the listed ones without refinements. -/
-theorem lamIn_interp {P : Program} (hG : GenericBodies P) (hcl : closedTC P = true)
+theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT)
     {f : Id} (hf : q.1 = .UninterpretedFun f)
@@ -135,8 +135,8 @@ theorem lamIn_interp {P : Program} (hG : GenericBodies P) (hcl : closedTC P = tr
       .Ok (.Interpretation f' us qs pts r body))
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
     (h : LamIn P GT [] (qs.zip q.2.2.1) body Δ ps b) :
-    ∃ Δ0, (Δ0, ps, b) ∈ progLams P ∧ CtxSubst [] Δ0 Δ := by
-  have hS := genSig_spec hG
+    ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst [] Δ0 Δ := by
+  have hS := hG
   have hm := lookup_interpretation_mem' hl
   obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, hT⟩ := hGT.unint hq hf
   rw [hl] at hl2
@@ -295,7 +295,7 @@ theorem lamCtx_erased {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} :
     · obtain ⟨V, -, rfl⟩ := Option.map_eq_some_iff.mp h; exact erase_erase V
     · cases h
 
-theorem lamsOf_error {P : Program} {Γ : List (Id × Ty)} : ∀ n, lamsOf P (genSig P) n Γ .Error = []
+theorem lamsOf_error {P : Program} {Γ : List (Id × Ty)} {S : USig} : ∀ n, lamsOf P S n Γ .Error = []
   | 0 => rfl
   | _ + 1 => rfl
 
@@ -303,12 +303,12 @@ set_option maxHeartbeats 2000000 in
 /-- The bodies of the lambdas that `lamsOf` lists for an expression that type checks generically,
 in an erased context, type check generically in the context of their parameters and free
 variables. -/
-theorem lamsOf_typed {O : Oracle} (hO : O.SoundRest) {P : Program}
-    {GT0 : List (Callee × List Ty × List Ty × Ty)} (h0 : GTSig P (genSig P) GT0) :
+theorem lamsOf_typed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program}
+    {GT0 : List (Callee × List Ty × List Ty × Ty)} (h0 : GTSig P S GT0) :
     ∀ (n : Nat) {Γ : List (Id × Ty)} {e : Expr} {T : Ty},
       (∀ x U, ibVarTy Γ x = some U → erase U = U) →
       tcE (pCs P) (pSs P) GT0 [] Γ e = some T → ∀ {Δ : List (Id × Ty)} {ps : List Param} {b : Expr},
-        (Δ, ps, b) ∈ lamsOf P (genSig P) n Γ e →
+        (Δ, ps, b) ∈ lamsOf P S n Γ e →
           ∃ U, tcE (pCs P) (pSs P) GT0 [] (lamCtx ps (ctxL (lamFrees Δ ps b))) b = some U
   | 0, _, _, _, _, _, _, _, _, h => by simp [lamsOf] at h
   | n + 1, Γ, e, T, hΓ, hT, Δ, ps, b, h => by
@@ -344,9 +344,9 @@ theorem zip_erase_all_erased {ids : List Id} {Ts : List Ty} :
 
 /-- The bodies of the lambdas of `progLams P` type check generically in the context of their
 parameters and free variables. -/
-theorem progLams_typed {O : Oracle} (hO : O.SoundRest) {P : Program} {Δ : List (Id × Ty)}
-    {ps : List Param} {b : Expr} (h : (Δ, ps, b) ∈ progLams P) :
-    ∃ GT0 U, GTSig P (genSig P) GT0 ∧
+theorem progLams_typed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program} {Δ : List (Id × Ty)}
+    {ps : List Param} {b : Expr} (h : (Δ, ps, b) ∈ progLamsWith P S) :
+    ∃ GT0 U, GTSig P S GT0 ∧
       tcE (pCs P) (pSs P) GT0 [] (lamCtx ps (ctxL (lamFrees Δ ps b))) b = some U := by
   rcases List.mem_append.1 h with h | h <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
   · obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
@@ -361,13 +361,13 @@ theorem progLams_typed {O : Oracle} (hO : O.SoundRest) {P : Program} {Δ : List 
 /-- Evaluating the body of a listed lambda, in a context whose types are those of the listed one
 with the type parameters replaced by the types of `σ`, comes to lambdas of `progLams P`, in
 contexts related alike. -/
-theorem lamIn_listed {O : Oracle} (hO : O.SoundRest) {P : Program} (hcl : closedTC P = true)
-    (hS : SigsOk P (genSig P)) {σ : List (Id × Ty)}
+theorem lamIn_listed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program} (hcl : closedTC P = true)
+    (hS : SigsOk P S) {σ : List (Id × Ty)}
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-    {Δ0 : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ0, ps, b) ∈ progLams P)
+    {Δ0 : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ0, ps, b) ∈ progLamsWith P S)
     {Γ Δ : List (Id × Ty)} (hC : CtxSubst σ (lamCtx ps (ctxL (lamFrees Δ0 ps b))) Γ)
     {qs : List Param} {c : Expr} (h : LamIn P GT σ Γ b Δ qs c) :
-    ∃ Δ1, (Δ1, qs, c) ∈ progLams P ∧ CtxSubst σ Δ1 Δ := by
+    ∃ Δ1, (Δ1, qs, c) ∈ progLamsWith P S ∧ CtxSubst σ Δ1 Δ := by
   obtain ⟨GT0, U0, h0, hU0⟩ := progLams_typed hO hl
   obtain ⟨Δ1, h1, hr⟩ := lamIn_generic (tysSubst_of h0 (hGT.sig hS) hcl hS) h hC hU0
   exact ⟨Δ1, progLams_closed h0 hl h1, hr⟩

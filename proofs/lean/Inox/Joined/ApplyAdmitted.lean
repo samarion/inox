@@ -70,8 +70,8 @@ theorem declared_zip_type {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {ids : Lis
 
 /-- The free variables of a listed lambda have declared types in a context whose types are those
 of the listed one with the type parameters replaced by declared types. -/
-theorem ctxDecl_listed (hO : O.SoundRest) (hG : GenericBodies P) {σ Δ0 Γ : List (Id × Ty)}
-    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hl : (Δ0, ps, b) ∈ progLams P)
+theorem ctxDecl_listed {S : USig} (hO : O.SoundRest) (hG : GenericWith P S) {σ Δ0 Γ : List (Id × Ty)}
+    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hl : (Δ0, ps, b) ∈ progLamsWith P S)
     (hC : CtxSubst σ Δ0 Γ) (hag : TyAgree σ tys)
     (hsd : declared_params (pSs P) (env_subst O tys) = true) :
     ∀ x T, ibVarTy Γ x = some T → occurs_free x (.Lambda ps b) = true →
@@ -141,7 +141,7 @@ theorem admitted_listing (hG : GenericBodies P)
   admitted_of_typingWF (Oracle.listing_typingWF P) _ _ _ _
     (admissible_of_listed hO (distinctEv_of_respects Oracle.listing_respects) hGT hb hag hbd hval
       (by rw [listing_lambdas]; exact mem_lamEntries.2 ⟨Δ0, rfl, hl⟩)
-      (progLams_declared hG hl) (declared_env_subst hO hd) (ctx_subst_free hO hag hC ps b))
+      (progLams_declared (genSig_spec hG) hl) (declared_env_subst hO hd) (ctx_subst_free hO hag hC ps b))
 
 /-- The closures of the lambdas that an expression comes to are admitted by `Oracle.listing`, with
 captured variables of declared types, where these lambdas are listed at contexts whose types are
@@ -163,28 +163,28 @@ theorem lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty × Li
       (.ClosureV ps b (.Env tys vs)) = true :=
   have hO := Oracle.listing_sound.toSoundRest
   let ⟨_, hl, hC⟩ := hL Δ ps b hm
-  ⟨ctxDecl_listed hO hG hl hC hag (declared_env_subst hO hd),
+  ⟨ctxDecl_listed hO (genSig_spec hG) hl hC hag (declared_env_subst hO hd),
     admitted_listing hG hGT hl hC hb hag hd hbd hval⟩
 
 /-- `lams_admitted`, for the body of a function of the program at an instance of `GT`. -/
-theorem call_lams_admitted (hG : GenericBodies P) (hcl : closedTC P = true)
+theorem call_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {g : Id} (hg : q.1 = .DefinedFun g)
     {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hl : lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body)) :
     ∀ Δ ps b, LamIn P GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body Δ ps b →
-      ∃ Δ0, (Δ0, ps, b) ∈ progLams P ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ :=
+      ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ :=
   fun _ _ _ h => lamIn_call hG hcl hGT hq hg hl h
 
 /-- `lams_admitted`, for the body of an interpretation at an instance of `GT`. -/
-theorem interp_lams_admitted (hG : GenericBodies P) (hcl : closedTC P = true)
+theorem interp_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P = true)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id} (hf : q.1 = .UninterpretedFun f)
     {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
       .Ok (.Interpretation f' us qs pts r body)) :
     ∀ Δ ps b, LamIn P GT [] (qs.zip q.2.2.1) body Δ ps b →
-      ∃ Δ0, (Δ0, ps, b) ∈ progLams P ∧ CtxSubst [] Δ0 Δ :=
+      ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst [] Δ0 Δ :=
   fun _ _ _ h => lamIn_interp hG hcl hGT hq hf hl h
 
 /-! ## Pure closures -/
@@ -356,9 +356,9 @@ theorem declared_esubst_zip {ss : List ADTSort} {tparams : List Id} {tps : List 
   exact declared_types_mem ss hd u (mem_of_zip_some h)
 
 /-- The results of the instances of `GT` are declared, where the program declares its types. -/
-theorem instResults_of (hG : GenericBodies P) {GT : List (Callee × List Ty × List Ty × Ty)}
+theorem instResults_of {S : USig} (hG : GenericWith P S) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) : Inox.Encoded.InstResults (declared_type (pSs P)) (GT.map tupInst) := by
-  have hS := genSig_spec hG
+  have hS := hG
   have hD := tysDeclared hG
   refine ⟨fun g us ts u hm => ?_, fun f us ts u hm => ?_⟩
   · obtain ⟨⟨k, tps, Ts, U⟩, hq, he⟩ := List.mem_map.1 hm
@@ -395,7 +395,7 @@ theorem pure_lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty 
     admitted Oracle.listing P (.FunctionType
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) (erase U))
       (.ClosureV ps b (.Env [] vs)) = true := by
-  have hD := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT)
+  have hD := declFree_lamIn (tysDeclared (genSig_spec hG)).1 (instResults_of (genSig_spec hG) hGT)
     (fun _ _ h => by simp [ibVarTy] at h) hm hp hΓ
   obtain ⟨hpb, hps⟩ := pure_lamIn hm hp
   refine ⟨hD, admitted_of_typingWF (Oracle.listing_typingWF P) _ _ _ _ ?_⟩
