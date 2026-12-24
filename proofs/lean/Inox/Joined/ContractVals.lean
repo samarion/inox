@@ -342,9 +342,10 @@ theorem funs_of_typed [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.Typing
     (paramsTyped_of_dataTys hO hTW (by rwa [he]) (by rwa [he]) E)
   exact ⟨a, n, ha⟩
 
-theorem param_types_unnamed : ∀ Ts : List Ty, param_types (Ts.map (.Param "")) = Ts
+/-- The types of parameters without names are the types that they are made of. -/
+theorem param_types_anon : ∀ Ts : List Ty, param_types (Ts.map (.Param "")) = Ts
   | [] => rfl
-  | T :: Ts => by simp only [List.map_cons, param_types, param_types_unnamed Ts]
+  | T :: Ts => by simp only [List.map_cons, param_types, param_types_anon Ts]
 
 /-- `funs_of_typed`, at arguments of which Inox types the function values. -/
 theorem funs_of_typed_args [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
@@ -352,7 +353,7 @@ theorem funs_of_typed_args [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.T
     (hn : (Ts.all fun T => !(fvT T).contains "") = true) {E : List Binding} {f : Value}
     (hf : O.has_type R.program (.Env [] E) f (.FunctionType Ts U) = true) {xs : List Value}
     (hxs : TCVL O R.program Ts xs) (hfs : ArrowArgs (TypedV O R.program) Ts xs) : ∃ r, Has O R.program f xs r := by
-  have he := param_types_unnamed Ts
+  have he := param_types_anon Ts
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩
     (ps := Ts.map (.Param "")) (U := U) (dep := false) (by simp only [fnParts, hn, ite_true]) hf
     (paramsTyped_of_contractArgs hO hTW (by rwa [he]) (by rwa [he]) (by rwa [he]))

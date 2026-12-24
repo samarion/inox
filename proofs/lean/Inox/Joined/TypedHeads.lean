@@ -330,7 +330,7 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
             (fun x hx => hB x (by simp [occurs_free, hx])) hE hw
           have hx := tcvl_at hO hGT hag hRt hΓ (fun a ha x h => hB x (by
               simp [occurs_free, occurs_free_exprs_of_mem h ha])) (fun a ha => hL.kid (by simp [valKids, ha])) hAs hxs
-          have he := param_types_unnamed As
+          have he := param_types_anon As
           have hfs := arrows (fun a ha => by simp [valKids, ha]) (fun x hx => by simp [occurs_free, hx]) hf' hAs hxs
           have ht := has_type_result hO hTW (ps := As.map (.Param "")) (U := U) (dep := false)
             (by simp only [fnParts, hn, ite_true]) (hTW.detC _ _ (hwt []))
