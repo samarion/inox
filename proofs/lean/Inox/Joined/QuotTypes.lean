@@ -490,10 +490,11 @@ theorem InputRead.hasFns_of_answers {O : Oracle} {R : InputRead} {v : Value} (h 
   · simp [InputRead.hasFns, h]
   · simp only [InputRead.hasFns, Bool.or_eq_true]
     right
-    simp only [InputRead.codes, List.any_eq_true] at h
-    obtain ⟨q, hq, -⟩ := h
     cases hc : R.codedLams with
-    | nil => rw [hc] at hq; cases hq
+    | nil =>
+      simp only [InputRead.codes, hc, List.any_nil, Bool.false_or, InputRead.codesDiv, InputRead.codedDivs,
+        List.flatMap_nil, Bool.and_false] at h
+      split at h <;> cases h
     | cons => rfl
 
 /-- The function values of the values `v` of the input are congruent, where it has variables of

@@ -92,7 +92,7 @@ theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id →
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | bag _ hk hT ih => exact .bag ih (hX.bag _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hk.move hX) hn
-  | map _ _ hk hn hm ih ih' => exact .map ih ih' (hk.move hX) hn hm
+  | map _ _ hk hn hm hkk ih ih' => exact .map ih ih' (hk.move hX) hn hm hkk
   | sigmaLast _ ih => exact .sigmaLast ih
   | sigmaCons _ _ ih ihr => exact .sigmaCons ih ihr
   | inst h he => exact .inst h he
@@ -109,7 +109,7 @@ theorem RefArg.erased {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id �
     simp only [erase, erase_all, encTy, encTys, ih, ihr]
   | bag _ _ _ ih => simp only [erase, erase_all, encTy, ih]
   | set _ _ _ ih => simp only [erase, encTy, ih]
-  | map _ _ _ _ _ ih ih' => simp only [erase, encTy, ih, ih']
+  | map _ _ _ _ _ _ ih ih' => simp only [erase, encTy, ih, ih']
   | sigmaLast _ ih => simp only [erase, erase_params, append_types, encTy, encTys, ih]
   | sigmaCons _ _ ih ihr =>
     simp only [erase, encTy, Ty.TupleType.injEq] at ihr
@@ -133,7 +133,7 @@ theorem RefArg.plain {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id �
     exact .tupleCons (ih []) ihr
   | bag _ hk hT ih => intro Δ; simp only [erase, encTy]; exact .bag (ih []) hk (by rw [erase_erase]; exact hT)
   | set _ hk hn ih => intro Δ; simp only [erase, encTy]; exact .set (ih []) hk (by rw [erase_erase]; exact hn)
-  | map _ _ hk hn hm ih ih' =>
+  | map _ _ hk hn hm hkk ih ih' =>
     intro Δ
     simp only [erase, encTy]
     exact .map (ih []) (ih' []) hk (by rw [erase_erase]; exact hn) (by rw [erase_erase]; exact hm)

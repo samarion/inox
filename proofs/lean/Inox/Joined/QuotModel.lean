@@ -98,7 +98,8 @@ functions that the link reads (`Link.ψ`), and the parameters of the lambdas tha
 clash with those of its type. Its graph then answers nothing. -/
 def Link.deadDisp (L : Link) (R : InputRead) (g : Id) : Bool :=
   L.ψ.isEmpty && match erase (L.dTy R g) with
-    | .FunctionType ts _ => R.codedLams.all fun q => lamsClash ts q.1
+    | .FunctionType ts _ => (R.codedLams.all fun q => lamsClash ts q.1) &&
+        (R.codedDivs.isEmpty || lamsClash ts [.Param "" .IntegerType])
     | _ => false
 
 /-- No function value of the input that the solver answers is of the type of a `Link.deadDisp`
@@ -120,11 +121,24 @@ theorem deadDisp_spec [ByResults] {O : Oracle} {R : InputRead} {L : Link} {F : V
   split at hd
   · next ts u he =>
     rw [he] at htcv
-    simp only [InputRead.codes, List.any_eq_true, Bool.and_eq_true] at hcd
-    obtain ⟨q, hq, hp, -⟩ := hcd
-    have := List.all_eq_true.mp hd q hq
-    rw [Inox.Lowered.paramsEq_eq hp, tcv_clash htcv] at this
-    cases this
+    obtain ⟨hd, hd'⟩ := Bool.and_eq_true_iff.mp hd
+    rcases Bool.or_eq_true_iff.mp hcd with hcd | hcd
+    · simp only [List.any_eq_true, Bool.and_eq_true] at hcd
+      obtain ⟨q, hq, hp, -⟩ := hcd
+      have := List.all_eq_true.mp hd q hq
+      rw [Inox.Lowered.paramsEq_eq hp, tcv_clash htcv] at this
+      cases this
+    · unfold InputRead.codesDiv at hcd
+      split at hcd
+      · obtain ⟨-, hcd⟩ := Bool.and_eq_true_iff.mp hcd
+        rcases Bool.or_eq_true_iff.mp hd' with h | h
+        · rw [List.isEmpty_iff.mp h] at hcd
+          cases hcd
+        · have hc := tcv_clash htcv
+          cases ts with
+          | nil => cases hc
+          | cons t ts => cases ts <;> simp_all [lamsClash]
+      · cases hcd
   · cases hd
 
 /-- A dispatcher of a variable of functions of the input, or one of a closure of a lambda that the query may

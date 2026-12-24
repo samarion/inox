@@ -74,7 +74,7 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     refine Bool.eq_iff_iff.2 ?_
     rw [Inox.SetOps.set_iff hO fun x _ => w vars x, Inox.SetOps.set_iff hO fun x _ => w vars' x]
     simp only [env_types, ih vars vars']
-  | map h h' hf hA hA' hn hV hV' hm ih ih' =>
+  | map h h' hf hA hA' hn hV hV' hm hkk ih ih' =>
     have w := (param_alike hB hSo hC hT h).wfP
     have w' := (param_alike hB hSo hC hT h').wfP
     intro vars vars' v
@@ -739,7 +739,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       (fun _ => veq O R0.program) (elemTy C.elems) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   simp only [programsCheck, Bool.and_eq_true] at hpr
-  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -⟩ := hpr
+  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk⟩ := hpr
   have hCK : CountsKept C.names R0.program Re.program := fun _ _ ht => by
     unfold sameCount; exact Inox.Encoded.countsCheck_keys hcnt ht
   rw [hnames] at hI hR hQ hCK ⊢
@@ -776,7 +776,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       rw [Bool.and_eq_true] at h
       exact ⟨hnames ▸ elemOfCheck_sound _ h.1, fun he => by simpa [he] using h.2⟩)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
-    (by rw [← hnames]; exact drop_of_added hm hi)
+    (by rw [← hnames]; exact drop_of_added hm hi) (by rw [← hnames]; exact dropKey_of hdk) (fun _ h => nomatch h)
 
 /-- How the elements of bags of a coverage relate to those of the encoded input (`base_exists`). -/
 def relOf (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Nat → Value → Value → Prop :=
@@ -845,7 +845,7 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, hcs⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
   have hf : funsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [programsCheck, Bool.and_eq_true] at hsig
-    exact hsig.2
+    exact hsig.2.1
   have hFs : C.FunsDefs O R0.program Re.program (elemTy C.elems) := funsDefs_of (C := C.plain) hO (elemTy_erase (C := C.plain) hel) hf
   have hT := elems_res (C := C.plain) hO hel
   have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hQ hb hsig hi

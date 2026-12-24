@@ -848,7 +848,7 @@ theorem paramKind_plain {Te : Nat → Ty → Prop} {t t' : Ty} {k : Kind}
     intro e
     simp only [erase, Ty.SetType.injEq] at e
     simp only [encTy, ih e]
-  | map _ _ _ _ _ _ _ _ _ ih ih' =>
+  | map _ _ _ _ _ _ _ _ _ _ ih ih' =>
     intro e
     simp only [erase, Ty.MapType.injEq] at e
     simp only [encTy, ih e.1, ih' e.2]
@@ -875,7 +875,7 @@ theorem paramKind_erase (hO : O.Sound) {Te : Nat → Ty → Prop} (tys : List Ty
   | set _ _ _ _ _ ih =>
     rw [encTy, hO.resolve, hO.resolve tys (.SetType (encTy N _))]
     simp only [erase, ih]
-  | map _ _ _ _ _ _ _ _ _ ih ih' =>
+  | map _ _ _ _ _ _ _ _ _ _ ih ih' =>
     rw [encTy, hO.resolve, hO.resolve tys (.MapType (encTy N _) (encTy N _))]
     simp only [erase, ih, ih']
   | tupleNil => rw [encTy, encTys]
@@ -917,7 +917,7 @@ theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [BagsOf] at ho
     exact set_pair hB.toBaseCore (param_alike hB hSo hC hT h) (ih hp ho) hk
       (refines_enc hO hT.2.2.1 hA hA' hn).1
-  | map h h' hf hA hA' hn hV hV' hm ihk ihv =>
+  | map h h' hf hA hA' hn hV hV' hm _ ihk ihv =>
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
     exact map_pair hB.toBaseCore (param_alike hB hSo hC hT h) (param_alike hB hSo hC hT h')
@@ -982,7 +982,7 @@ theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [BagsOf] at ho
     simp only [erase]
     exact set_pair hB.toBaseCore hA (ih ho) hk (enc hn)
-  | map h h' hk hn hm ihk ihv =>
+  | map h h' hk hn hm _ ihk ihv =>
     have hA := arg_alike hB hSo hC hT h
     have hV := arg_alike hB hSo hC hT h'
     rw [hO.resolve, encTy, hO.resolve tys']
@@ -1320,7 +1320,7 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [PartsOf] at ho
     simp only [erase]
     exact set_pairC hB.toBaseCore hA (ih ho.2) hk (enc hn)
-  | map h h' hk hn hm ihk ihv =>
+  | map h h' hk hn hm _ ihk ihv =>
     have hA := arg_alike hB hSo hC hT h
     have hV := arg_alike hB hSo hC hT h'
     rw [hO.resolve, encTy, hO.resolve tys']

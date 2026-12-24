@@ -104,7 +104,7 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
       fun _ _ _ _ h => by simp [LSig.vals] at h⟩
     hMerge (fun h => absurd rfl h) ⟨fun _ _ _ _ h => by simp [noAsm] at h,
       fun _ _ _ h => by simp [noAsm] at h⟩
-    ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
+    ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
     (fun _ _ _ _ _ _ _ h => by simp [noAsm] at h)
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h) rfl rfl (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)

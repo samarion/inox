@@ -584,7 +584,7 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     have ht1 := base hts (by simp only [erase, ht.1]) hkf
     have hu1 := base hu (by simpa only [erase] using ht.2) hku
     simp only [Inox.Bags.dropsAt, Bool.and_eq_true] at hd
-    have hdr := hdrop A i hi hd.1 hd.2 k' hae hbk (by simpa only [erase, Ty.BagType.injEq] using ht.2)
+    have hdr := hdrop A i hi hd.1.1 hd.1.2 k' hae hbk (by simpa only [erase, Ty.BagType.injEq] using ht.2)
     have er : O.resolve tys (.BagType A) = .BagType (O.resolve tys A) := by rw [hO.resolve]
     have ef : O.resolve tys (.FunctionType ts (.BagType A)) =
         .FunctionType (O.resolve_all tys ts) (.BagType (O.resolve tys A)) := by

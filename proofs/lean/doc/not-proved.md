@@ -119,6 +119,15 @@ asked is not proved.
   `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
   functions does with the keys of its arguments, nothing tells that this function has results of its
   types at all arguments.
+- **Calls of generic functions at refined types of elements, where bodies use closures.** The encoding
+  of bags may read a call of a function with type parameters at the erasures of its type arguments
+  (`Sig.erased`, the second case of `Encodes.callPoly`), where these erasures are types of elements and
+  the arguments themselves are not. This holds where the calls give equivalent values at both
+  (`Base.erasedFns`, `ErasedFn`), and their results relate alike at kinds without functions (`NoFn`,
+  `rel_ev`). The proof of the first (`erasedOf_calls`, [`ErasedEval.lean`](../Inox/ErasedEval.lean))
+  covers only bodies, and the bodies of what they call, that neither apply nor build closures and that
+  call uninterpreted functions only without arguments (`erFree false`). Other bodies need a finer
+  relation of values, which also relates closures over equivalent captured values.
 - **Functions that take function values that needn't terminate.** Where functions are total and the classes go
   by results (`certifyTotal`), the link takes function values with refined parameters only at first-order
   parameters and results (`looseFo`). It refuses an input that also has functions that take functions of the
