@@ -9,6 +9,17 @@ check fails. What is left are the reasons why it may not.
 [`measure.sh`](../measure.sh) counts them over the answers of the test suite, as
 the `Lean checker on the regression suite` workflow does.
 
+- **Lambdas that assume propositions about function values.** `type-of` of
+  [`semantics.md`](../../semantics.md) gives a type to a lambda that assumes a proposition only where
+  the variables that the proposition reads are of types whose related values are the same
+  (`eq-vars`), which types with functions are not. So a lambda that assumes `forall x. pre(f)(x)` of
+  a function `f`, as Stainless writes the contracts of functions that take functions, has no type.
+  Under `PartialFunctions` the rule can't be widened, not even to quantifiers over integers: the
+  closure `f => assume(forall x: Int. f(x)) 0` isn't congruent
+  ([`AssumedFunctions.lean`](../Inox/AssumedFunctions.lean), `taker_not_congruent`), as the assumption
+  tells a function that gets stuck from one that diverges, which are the same. Under
+  `TotalFunctions` the assumption that `f` always holds is the same for functions that are the same
+  (`every_same`), but no theorem about certificates is of programs of total functions yet.
 - **The facts that no rule covers.** Each clause of the certificate
   that is neither an equation, a base clause nor the clause of a step that
   introduces a fresh symbol is a fact, which has to hold where the input has a
