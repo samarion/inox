@@ -515,15 +515,27 @@ def stepOperand (fns : List FunDef) (s : Step) (Fs : List Fact) (p : List Nat) (
   | 2 :: p, .ExtSubsetOf a b => (r Fs p b).map (.ExtSubsetOf a ·)
   | _, _ => none
 
+/-- The body of a quantifier rewritten by `f`, where `K` rewrites the propositions that it assumes,
+and what it says under these where that is a proposition. -/
+def stepBody (K : List (Id × Ty) → List Fact → List Nat → Expr → Option Expr)
+    (f : List (Id × Ty) → List Fact → List Id → List Nat → Expr → Option Expr) :
+    List (Id × Ty) → List Fact → List Id → List Nat → Expr → Option Expr
+  | Γ, Fs, _, 1 :: p, .PropAssume q a => (K Γ Fs p q).map (.PropAssume · a)
+  | Γ, Fs, B, 2 :: p, .PropAssume q a =>
+    if Inox.FMono.propForm a then
+      ((K Γ Fs p a).filter Inox.FMono.propForm).map (.PropAssume q ·)
+    else (stepBody K f Γ Fs B p a).map (.PropAssume q ·)
+  | Γ, Fs, B, p, e => f Γ Fs B p e
+
 /-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term, or of the operands
 of an extensional equality (`stepOperand`), under the connectives, the quantifiers and the lets of `e`, or one that keeps the truth of a proposition there
 (`truthCheck`, with the checks for total functions where `tot` says that they are, and `propCheck`,
 also with the values of the lets in their places, `inlineProp`). Where the instances of quantifiers
 that get stuck don't count, the step in the body of a quantifier keeps those that do, unless there are
-none. -/
+none. The propositions that such a body assumes are rewritten in the same way, `n` deep. -/
 def stepK (gt : Expr → List (Callee × List Ty × List Ty × Ty))
-    (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr)
-    (s : Step) : Option Expr :=
+    (fns : List FunDef) (tot : Bool) (s : Step) (n : Nat) (Γ : List (Id × Ty)) (Fs : List Fact)
+    (p : List Nat) (e : Expr) : Option Expr :=
   rewriteH (bodyFacts cs ss) (parCtx (ctxTy fns cs ss)) (stepLetCtx cs ss gt)
     (fun Fs t => if Inox.Steps.truthCheck tot s.rule Fs t s.result then some s.result else none)
     (fun Γ Fs p e => ((stepArg cs ss gt fns s false Γ Fs p e).or (stepOperand cs ss fns s Fs p e)).or
@@ -532,7 +544,10 @@ def stepK (gt : Expr → List (Callee × List Ty × List Ty × Ty))
             propCheck cs ss GT fns Γ Fs (inlineProp (bodyFacts cs ss) (parCtx (ctxTy fns cs ss))
               (stepLetCtx cs ss gt) Γ Fs e) s.result)
         then some s.result else none))
-    (fun Γ Fs B p e => stepArg cs ss gt fns s (!(tot || unstuck cs ss gt fns Γ B e)) Γ Fs p e) Γ Fs s.pos e
+    (stepBody (match n with
+        | 0 => fun _ _ _ _ => none
+        | n + 1 => stepK gt fns tot s n)
+      fun Γ Fs B p e => stepArg cs ss gt fns s (!(tot || unstuck cs ss gt fns Γ B e)) Γ Fs p e) Γ Fs p e
 
 /-- `e` with the result of the step `s` at its position. -/
 def stepPut (gt : Expr → List (Callee × List Ty × List Ty × Ty))
@@ -547,7 +562,7 @@ def stepC (gt : Expr → List (Callee × List Ty × List Ty × Ty))
     (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr)
     (s0 : Step) : Option Expr :=
   let s := renameStep e s0
-  (stepK cs ss gt fns tot Γ Fs e s).or ((stepPut cs ss gt Γ e s).filter (matchCheck fns e))
+  (stepK cs ss gt fns tot s 10 Γ Fs s.pos e).or ((stepPut cs ss gt Γ e s).filter (matchCheck fns e))
 
 end
 
@@ -1119,13 +1134,129 @@ theorem propCheck_refines (hTW : O.TypingWF P) (hR : O.Respects) {GT : List (Cal
     cases g <;> cases he
     exact hg
 
+/-- The expression `t` has the result of `u` where the proposition `q` holds, and gets stuck where it
+fails. -/
+def Assumes (O : Oracle) (P : Program) (q t u : Expr) : Prop :=
+  ∀ n env, feval noGraph O P n env t = match (asmC noGraph O P).as env q with
+    | some true => feval noGraph O P n env u
+    | some false => .Stuck
+    | none => .OutOfFuel
+
+theorem assumes_self {q a : Expr} : Assumes O P q (.PropAssume q a) a := fun n env => by
+  rw [fevalA]; rfl
+
+theorem assumes_not {q a : Expr} : Assumes O P q (.Not (.PropAssume q a)) (.Not a) := fun n env => by
+  simp only [fevalA, feval_boolA]
+  cases (asmC noGraph O P).as env q with
+  | some x => cases x <;> rfl
+  | none => rfl
+
+include hO in
+theorem as_refines {H : Env → Prop} {Fs : List Fact} {q q' : Expr} (hq : RefinesH O P H Fs q q')
+    {fuel : Int} {env : Env} {r : Bool} (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hH : H env)
+    (h : (asmC noGraph O P).as env q = some r) : (asmC noGraph O P).as env q' = some r := by
+  obtain ⟨n, hn⟩ := (Inox.FMono.asmC_as_iff hO).1 h
+  obtain ⟨m, hm⟩ := hq (max fuel n) env r (facts_mono hO (by omega) hF) hH (truth_up hO (by omega) hn)
+  exact (Inox.FMono.asmC_as_iff hO).2 ⟨m, hm⟩
+
+include hO in
+/-- Expressions under assumptions keep that they get stuck, where the assumptions refine one another
+and what is under them keeps it. -/
+theorem assumes_stuck {H : Env → Prop} {Fs : List Fact} {B : List Id} {q q' t t' u u' : Expr}
+    (ht : Assumes O P q t u) (ht' : Assumes O P q' t' u') (hq : RefinesH O P H Fs q q')
+    (hu : StuckH O P H Fs B u u') : StuckH O P H Fs B t t' := by
+  intro hp fuel env hF hH hB h
+  rw [ht fuel env] at h
+  cases has : (asmC noGraph O P).as env q with
+  | some x =>
+    rw [has] at h
+    cases x with
+    | true =>
+      obtain ⟨m, hm⟩ := hu hp fuel env hF hH hB h
+      exact ⟨m, by rw [ht' m env, as_refines hO hq hF hH has]; exact hm⟩
+    | false => exact ⟨fuel, by rw [ht' fuel env, as_refines hO hq hF hH has]⟩
+  | none => rw [has] at h; cases h
+
+include hO in
+/-- Expressions under assumptions refine one another where the assumptions and what is under them
+do. -/
+theorem assumes_truth {H : Env → Prop} {Fs : List Fact} {q q' t t' u u' : Expr}
+    (ht : Assumes O P q t u) (ht' : Assumes O P q' t' u') (hf : Inox.FMono.propForm t = false)
+    (hf' : Inox.FMono.propForm t' = false) (hg : Inox.FMono.propForm u = false)
+    (hg' : Inox.FMono.propForm u' = false) (hq : RefinesH O P H Fs q q')
+    (hu : RefinesH O P H Fs u u') : RefinesH O P H Fs t t' := by
+  intro fuel env r hF hH h
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf, ht fuel env] at h
+  cases has : (asmC noGraph O P).as env q with
+  | some x =>
+    rw [has] at h
+    cases x with
+    | true =>
+      obtain ⟨m, hm⟩ := hu fuel env r hF hH (by rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hg]; exact h)
+      refine ⟨m, ?_⟩
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf', ht' m env, as_refines hO hq hF hH has]
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hg'] at hm
+      exact hm
+    | false => cases h
+  | none => rw [has] at h; cases h
+
+/-- The negation of a proposition, which isn't one, gets stuck. -/
+theorem not_prop {a : Expr} (h : Inox.FMono.propForm a = true) (n : Int) (env : Env) :
+    feval noGraph O P n env (.Not a) = .Stuck := by
+  simp only [fevalA, feval_boolA, Inox.FMono.feval_propForm h]
+
+/-- What a step in the body of a quantifier keeps: whether it holds or fails and that it gets stuck,
+and those of its negation. -/
+def BodyStep (O : Oracle) (P : Program) (H : Env → Prop) (Fs : List Fact) (B : List Id)
+    (t t' : Expr) : Prop :=
+  (RefinesH O P H Fs t t' ∧ StuckH O P H Fs B t t') ∧
+    RefinesH O P H Fs (.Not t) (.Not t') ∧ StuckH O P H Fs B (.Not t) (.Not t')
+
+include hO in
+/-- `stepBody` keeps what `f` keeps, where `K` keeps whether a proposition holds or fails. -/
+theorem stepBody_refines {K : List (Id × Ty) → List Fact → List Nat → Expr → Option Expr}
+    {f : List (Id × Ty) → List Fact → List Id → List Nat → Expr → Option Expr}
+    (hK : ∀ Γ Fs p t t', K Γ Fs p t = some t' → RefinesH O P (CtxH O P Γ) Fs t t')
+    (hf : ∀ Γ Fs B p t t', f Γ Fs B p t = some t' → BodyStep O P (CtxH O P Γ) Fs B t t') :
+    ∀ (Γ : List (Id × Ty)) (Fs : List Fact) (B : List Id) (p : List Nat) (t t' : Expr),
+      stepBody K f Γ Fs B p t = some t' → BodyStep O P (CtxH O P Γ) Fs B t t'
+  | Γ, Fs, B, p, t, t', h => by
+    have rfl' : ∀ {H : Env → Prop} {t : Expr}, RefinesH O P H Fs t t := fun fuel _ _ _ _ h => ⟨fuel, h⟩
+    have rflS : ∀ {H : Env → Prop} {t : Expr}, StuckH O P H Fs B t t := fun _ fuel _ _ _ _ h => ⟨fuel, h⟩
+    unfold stepBody at h
+    split at h
+    · obtain ⟨q', hq, rfl⟩ := Option.map_eq_some_iff.mp h
+      have hq := hK _ _ _ _ _ hq
+      exact ⟨⟨refinesH_PropAssume_1 hO hq, assumes_stuck hO assumes_self assumes_self hq rflS⟩,
+        assumes_truth hO assumes_not assumes_not rfl rfl rfl rfl hq rfl',
+        assumes_stuck hO assumes_not assumes_not hq rflS⟩
+    · split at h
+      · next hp =>
+        obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨ha, hp'⟩ := Option.filter_eq_some_iff.1 ha
+        refine ⟨⟨refinesH_PropAssume_2 hO (hK _ _ _ _ _ ha), assumes_stuck hO assumes_self assumes_self
+            rfl' (stuckH_of (stuckG_propForm hp))⟩,
+          assumes_truth hO assumes_not assumes_not rfl rfl rfl rfl rfl' fun fuel env r _ _ h => ?_,
+          assumes_stuck hO assumes_not assumes_not rfl' fun _ fuel env _ _ _ _ => ⟨fuel, not_prop hp' _ _⟩⟩
+        rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ rfl, not_prop hp] at h
+        cases h
+      · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨⟨h1, h2⟩, h3, h4⟩ := stepBody_refines hK hf _ _ _ _ _ _ ha
+        exact ⟨⟨refinesH_PropAssume_2 hO h1, assumes_stuck hO assumes_self assumes_self rfl' h2⟩,
+          assumes_truth hO assumes_not assumes_not rfl rfl rfl rfl rfl' h3,
+          assumes_stuck hO assumes_not assumes_not rfl' h4⟩
+    · exact hf _ _ _ _ _ _ h
+termination_by _ _ _ p => p.length
+decreasing_by (subst_vars; exact Nat.lt_succ_self _)
+
 include hO in
 /-- The step holds and fails where the constraint does. -/
 theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {tot : Bool} (ht : tot = true → partialFns P = false)
-    (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr) (s : Step) (e' : Expr)
-    (h : stepK (pCs P) (pSs P) gt (progFuns P) tot Γ Fs e s = some e') :
+    (s : Step) (n : Nat) (Γ : List (Id × Ty)) (Fs : List Fact) (p : List Nat) (e e' : Expr)
+    (h : stepK (pCs P) (pSs P) gt (progFuns P) tot s n Γ Fs p e = some e') :
     RefinesH O P (CtxH O P Γ) Fs e e' := by
+  unfold stepK at h
   refine rewriteH_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW.toAnswered) (parCtx_hold hO hTW.toAnswered)
     (stepLetCtx_hold hO hG) (fun Fs t t' h => by
       split at h
@@ -1146,7 +1277,10 @@ theorem stepK_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List
               (parCtx_hold hO hTW.toAnswered) (stepLetCtx_hold hO hG) Γ Fs t)
               (propCheck_refines hO hTW hR (hG _) hc)
         · cases h)
-    (fun Γ Fs B p t t' h => ?_) Γ Fs _ e e' h
+    (stepBody_refines hO (fun Γ Fs p t t' h => ?_) fun Γ Fs B p t t' h => ?_) Γ Fs _ e e' h
+  · cases n with
+    | zero => cases h
+    | succ n => exact stepK_refines hTW hR hG ht s n Γ Fs p t t' h
   -- the instances that get stuck are kept, or there are none
   have hf : ∀ fuel env, CtxH O P Γ env → (∀ f ∈ Fs, f.Holds O P fuel env) →
       Follows O P (partialFns P = true ∧ BoundIn B env) env t t' := fun fuel env hH hF => by
@@ -1172,7 +1306,7 @@ theorem stepC_refines (hTW : O.TypingWF P) (hR : O.Respects) {gt : Expr → List
     (h : stepC (pCs P) (pSs P) gt (progFuns P) tot Γ Fs e s0 = some e') :
     RefinesH O P (CtxH O P Γ) Fs e e' := by
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-  · exact stepK_refines hO hTW hR hG ht Γ Fs e _ e' h
+  · exact stepK_refines hO hTW hR hG ht _ _ Γ Fs _ e e' h
   · intro fuel env r _ ⟨vars, he, _⟩ hr
     subst he
     have hm := (Option.filter_eq_some_iff.1 h).2
