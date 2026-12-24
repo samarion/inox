@@ -160,57 +160,57 @@ of functions as `pi` says, whose results may mention their parameters; tuples, s
 tuples, whose components may mention those before them; and the bags of `bag`, whose elements may be refined, and,
 in the results of functions, for which `a` is `false`, are of types whose values are compared as they are; and sorts at such types, by their fields (`srt`) or as `inst`
 says, which `d` tells whether the sort is in the result of a function or a type argument, so that its values needn't be
-parts of the value of the whole type. -/
+parts of the value of the whole type. The keys of maps are of the types of `key`. -/
 inductive RefTy (N : Names) (pos : Bool → Ty → Kind → Prop)
     (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop) (bag : Ty → Ty → Nat → Prop)
-    (srt : Id → List Id → Prop) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop) :
+    (srt : Id → List Id → Prop) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop) (key : Kind → Ty → Prop) :
     Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Prop
   | base {a d : Bool} {Γ : List (Id × Kind)} {t : Ty} {k : Kind} (h : pos a t k) :
-      RefTy N pos pred fn pi bag srt inst a d Γ t (encTy N t) k
+      RefTy N pos pred fn pi bag srt inst key a d Γ t (encTy N t) k
   | bag {d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {i : Nat} (h : bag A A' i) :
-      RefTy N pos pred fn pi bag srt inst true d Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
+      RefTy N pos pred fn pi bag srt inst key true d Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
   /-- A bag of refined elements that isn't an argument, such as the result of a function: its encodings are of the
   encoded type where they are tidy, and its elements are compared as they are (`baseRef`). -/
   | resBag {d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {i : Nat} (h : bag A A' i) (hr : Inox.Input.tyEq (erase A) A = false)
       (hb : baseRef A' = true) :
-      RefTy N pos pred fn pi bag srt inst false d Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
+      RefTy N pos pred fn pi bag srt inst key false d Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)
   | refine {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} {x : Id} {p p' : Expr}
-      (h : RefTy N pos pred fn pi bag srt inst a d Γ t t' k) (hp : pred Γ k x p p') :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.RefinementType x t p) (.RefinementType x t' p') k
+      (h : RefTy N pos pred fn pi bag srt inst key a d Γ t t' k) (hp : pred Γ k x p p') :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.RefinementType x t p) (.RefinementType x t' p') k
   | fn {a d : Bool} {Γ : List (Id × Kind)} {ts ts' : List Ty} {u u' : Ty} {ks : List Kind} {k : Kind}
-      (hf : fn Γ ts ts' u ks k) (h : RefTy N pos pred fn pi bag srt inst false true Γ u u' k) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.FunctionType ts u) (.FunctionType ts' u') (.fn ks k)
+      (hf : fn Γ ts ts' u ks k) (h : RefTy N pos pred fn pi bag srt inst key false true Γ u u' k) :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.FunctionType ts u) (.FunctionType ts' u') (.fn ks k)
   | pi {a d : Bool} {Γ : List (Id × Kind)} {ps ps' : List Param} {u u' : Ty} {ks : List Kind} {k : Kind}
-      (hf : pi Γ ps ps' u ks k) (h : RefTy N pos pred fn pi bag srt inst false true ((param_ids ps).zip ks ++ Γ) u u' k) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.PiType ps u) (.PiType ps' u') (.fn ks k)
+      (hf : pi Γ ps ps' u ks k) (h : RefTy N pos pred fn pi bag srt inst key false true ((param_ids ps).zip ks ++ Γ) u u' k) :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.PiType ps u) (.PiType ps' u') (.fn ks k)
   | tupleCons {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {ts ts' : List Ty} {k : Kind} {ks : List Kind}
-      (h : RefTy N pos pred fn pi bag srt inst a d Γ t t' k)
-      (hr : RefTy N pos pred fn pi bag srt inst a d Γ (.TupleType ts) (.TupleType ts') (.tuple ks)) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.TupleType (t :: ts)) (.TupleType (t' :: ts')) (.tuple (k :: ks))
-  | set {a d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ A A' k)
-      (hn : noBag N (erase A) = true) : RefTy N pos pred fn pi bag srt inst a d Γ (.SetType A) (.SetType A') (.set k)
-  | map {a d : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ A A' kk)
-      (h' : RefTy N pos pred fn pi bag srt inst a d Γ B B' kv) (hn : noBag N (erase A) = true)
-      (hn' : noBag N (erase B) = true) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.MapType A B) (.MapType A' B') (.map kk kv)
-  | sigmaLast {a d : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ U U' k) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.SigmaType [] U) (.SigmaType [] U') (.tuple [k])
+      (h : RefTy N pos pred fn pi bag srt inst key a d Γ t t' k)
+      (hr : RefTy N pos pred fn pi bag srt inst key a d Γ (.TupleType ts) (.TupleType ts') (.tuple ks)) :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.TupleType (t :: ts)) (.TupleType (t' :: ts')) (.tuple (k :: ks))
+  | set {a d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst key a d Γ A A' k)
+      (hn : noBag N (erase A) = true) : RefTy N pos pred fn pi bag srt inst key a d Γ (.SetType A) (.SetType A') (.set k)
+  | map {a d : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv : Kind} (h : RefTy N pos pred fn pi bag srt inst key a d Γ A A' kk)
+      (h' : RefTy N pos pred fn pi bag srt inst key a d Γ B B' kv) (hn : noBag N (erase A) = true)
+      (hn' : noBag N (erase B) = true) (hkk : key kk (erase A)) :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.MapType A B) (.MapType A' B') (.map kk kv)
+  | sigmaLast {a d : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst key a d Γ U U' k) :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.SigmaType [] U) (.SigmaType [] U') (.tuple [k])
   | sigmaCons {a d : Bool} {Γ : List (Id × Kind)} {x : Id} {A A' U U' : Ty} {ps ps' : List Param} {k : Kind}
-      {ks : List Kind} (h : RefTy N pos pred fn pi bag srt inst a d Γ A A' k)
-      (hr : RefTy N pos pred fn pi bag srt inst a d ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.SigmaType (.Param x A :: ps) U) (.SigmaType (.Param x A' :: ps') U')
+      {ks : List Kind} (h : RefTy N pos pred fn pi bag srt inst key a d Γ A A' k)
+      (hr : RefTy N pos pred fn pi bag srt inst key a d ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)) :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.SigmaType (.Param x A :: ps) U) (.SigmaType (.Param x A' :: ps') U')
         (.tuple (k :: ks))
   /-- A sort of the type parameters `tps` at type arguments, whose refinements mention no variables in scope. -/
   | sort {a d : Bool} {Γ : List (Id × Kind)} {s : Id} {tps : List Id} {args args' : List Ty} {ks : List Kind}
       (hs : srt s tps) (hl : args.length = tps.length) (hl' : args'.length = tps.length) (hk : ks.length = tps.length)
       (hn : noBags N (erase_all args) = true) (ha : ∀ (j : Nat) A A' k, args[j]? = some A → args'[j]? = some A' →
-        ks[j]? = some k → RefTy N pos pred fn pi bag srt inst a true [] A A' k) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.ADTType s args) (.ADTType s args') (.app s ks)
+        ks[j]? = some k → RefTy N pos pred fn pi bag srt inst key a true [] A A' k) :
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.ADTType s args) (.ADTType s args') (.app s ks)
   /-- A sort at type arguments of `inst`, whatever its fields. -/
   | inst {a d : Bool} {Γ : List (Id × Kind)} {s : Id} {args args' : List Ty} {k : Kind} (h : inst a d s args args' k) :
-      RefTy N pos pred fn pi bag srt inst a d Γ (.ADTType s args) (.ADTType s args') k
+      RefTy N pos pred fn pi bag srt inst key a d Γ (.ADTType s args) (.ADTType s args') k
 
 /-- Whether values are of the types `ts`, in the variables `vars`. -/
 abbrev HaveQ (Q : Program) (ts : List Ty) (vars : List Binding) (vs : List Value) : Question :=

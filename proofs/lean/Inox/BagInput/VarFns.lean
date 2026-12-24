@@ -153,7 +153,7 @@ theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
   | drop hg hts hF hu hFu hi ha hb hd => exact .drop hg (hts.move hE) hF (hu.move hE) hFu hi (ha.move hE) (hE.bag _ _ hb) hd
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | set _ hn ht ih => exact .set ih hn ht
-  | map _ _ hn hn' ht ht' ih ihv => exact .map ih ihv hn hn' ht ht'
+  | map _ _ hn hn' ht ht' hkk ih ihv => exact .map ih ihv hn hn' ht ht' hkk
 
 /-- What an environment makes of a type of `PosTy`, from what it makes of the types of elements
 (`atTy_eq`), where the types of the sorts of `D` have no type parameters. -/
@@ -269,35 +269,35 @@ def exactFnsCheck (C : Coverage) : Bool :=
 mutual
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and is a type of `RefTy`, where `pos`, `pred`, `fn` and
 `pi` check its parts and the variables `Γ` are in scope, and `bag` does for the elements of bags, which, but where
-`a`, are refined types whose values are compared as they are (`baseRef`). -/
+`a`, are refined types whose values are compared as they are (`baseRef`), and `key` the types of the keys of maps. -/
 def refTyOf (N : Names) (pos : Bool → Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool)
-    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) : Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
+    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) (key : Kind → Ty → Bool) : Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
   | a, d, Γ, t, t', k =>
     (tyEq (erase t) t && tyEq (encTy N t) t' && pos a t k) ||
     match t, t', k with
     | .RefinementType x t p, .RefinementType x' t' p', k =>
-      x == x' && refTyOf N pos pred fn pi bag srt inst a d Γ t t' k && pred Γ k x p p'
+      x == x' && refTyOf N pos pred fn pi bag srt inst key a d Γ t t' k && pred Γ k x p p'
     | .FunctionType ts u, .FunctionType ts' u', .fn ks k =>
-      fn Γ ts ts' u ks k && refTyOf N pos pred fn pi bag srt inst false true Γ u u' k
+      fn Γ ts ts' u ks k && refTyOf N pos pred fn pi bag srt inst key false true Γ u u' k
     | .PiType ps u, .PiType ps' u', .fn ks k =>
-      pi Γ ps ps' u ks k && refTyOf N pos pred fn pi bag srt inst false true ((param_ids ps).zip ks ++ Γ) u u' k
+      pi Γ ps ps' u ks k && refTyOf N pos pred fn pi bag srt inst key false true ((param_ids ps).zip ks ++ Γ) u u' k
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
-      refTyOf N pos pred fn pi bag srt inst a d Γ t t' k &&
-        refTyOf N pos pred fn pi bag srt inst a d Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
+      refTyOf N pos pred fn pi bag srt inst key a d Γ t t' k &&
+        refTyOf N pos pred fn pi bag srt inst key a d Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
     | .BagType A, .ADTType s [A'], .bag i => s == N.wbag && bag A A' i && (a || !tyEq (erase A) A && baseRef A')
-    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag srt inst a d Γ A A' k && noBag N (erase A)
+    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag srt inst key a d Γ A A' k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
-      refTyOf N pos pred fn pi bag srt inst a d Γ A A' kk && refTyOf N pos pred fn pi bag srt inst a d Γ B B' kv &&
-        noBag N (erase A) && noBag N (erase B)
-    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi bag srt inst a d Γ U U' k
+      refTyOf N pos pred fn pi bag srt inst key a d Γ A A' kk && refTyOf N pos pred fn pi bag srt inst key a d Γ B B' kv &&
+        noBag N (erase A) && noBag N (erase B) && key kk (erase A)
+    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi bag srt inst key a d Γ U U' k
     | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
-      x == x' && refTyOf N pos pred fn pi bag srt inst a d Γ A A' k &&
-        refTyOf N pos pred fn pi bag srt inst a d ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
+      x == x' && refTyOf N pos pred fn pi bag srt inst key a d Γ A A' k &&
+        refTyOf N pos pred fn pi bag srt inst key a d ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
     | .ADTType s args, .ADTType s' args', k => s' == s && (inst a d s args args' k || match k with
       | .app s'' ks => s'' == s && args'.length == args.length && ks.length == args.length && noBags N (erase_all args) &&
-        refTysOf N pos pred fn pi bag srt inst a args args' ks && match srt s with
+        refTysOf N pos pred fn pi bag srt inst key a args args' ks && match srt s with
           | some tps => args.length == tps.length
           | none => false
       | _ => false)
@@ -308,9 +308,9 @@ termination_by _ _ _ t => sizeOf t
 def refTysOf (N : Names) (pos : Bool → Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool)
-    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) : Bool → List Ty → List Ty → List Kind → Bool
-  | a, A :: as, A' :: as', k :: ks => refTyOf N pos pred fn pi bag srt inst a true [] A A' k &&
-      refTysOf N pos pred fn pi bag srt inst a as as' ks
+    (srt : Id → Option (List Id)) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool) (key : Kind → Ty → Bool) : Bool → List Ty → List Ty → List Kind → Bool
+  | a, A :: as, A' :: as', k :: ks => refTyOf N pos pred fn pi bag srt inst key a true [] A A' k &&
+      refTysOf N pos pred fn pi bag srt inst key a as as' ks
   | _, _, _, _ => true
 termination_by _ as => sizeOf as
 end
@@ -318,12 +318,12 @@ end
 theorem refTyOf_sound {N : Names} {pos : Bool → Ty → Kind → Bool} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool} {bag : Ty → Ty → Nat → Bool}
-    {srt : Id → Option (List Id)} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool} : ∀ (n : Nat) {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
-      refTyOf N pos pred fn pi bag srt inst a d Γ t t' k = true →
+    {srt : Id → Option (List Id)} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Bool} {key : Kind → Ty → Bool} : ∀ (n : Nat) {a d : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
+      refTyOf N pos pred fn pi bag srt inst key a d Γ t t' k = true →
       RefTy N (fun a t k => erase t = t ∧ pos a t k = true) (fun Γ k x p p' => pred Γ k x p p' = true)
         (fun Γ ts ts' u ks k => fn Γ ts ts' u ks k = true) (fun Γ ps ps' u ks k => pi Γ ps ps' u ks k = true)
         (fun A A' i => bag A A' i = true) (fun s tps => srt s = some tps)
-        (fun a d s args args' k => inst a d s args args' k = true) a d Γ t t' k
+        (fun a d s args args' k => inst a d s args args' k = true) (fun k t => key k t = true) a d Γ t t' k
   | 0, _, _, _, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, a, d, Γ, t, t', k, hn, hc => by
     rw [refTyOf.eq_def] at hc
@@ -352,8 +352,8 @@ theorem refTyOf_sound {N : Names} {pos : Bool → Ty → Kind → Bool} {pred : 
       · simp only [Bool.and_eq_true] at hc
         exact .set (refTyOf_sound n (by simp at hn; omega) hc.1) hc.2
       · simp only [Bool.and_eq_true] at hc
-        exact .map (refTyOf_sound n (by simp at hn; omega) hc.1.1.1) (refTyOf_sound n (by simp at hn; omega) hc.1.1.2)
-          hc.1.2 hc.2
+        exact .map (refTyOf_sound n (by simp at hn; omega) hc.1.1.1.1) (refTyOf_sound n (by simp at hn; omega) hc.1.1.1.2)
+          hc.1.1.2 hc.1.2 hc.2
       · exact .sigmaLast (refTyOf_sound n (by simp at hn; omega) hc)
       · simp only [Bool.and_eq_true, beq_iff_eq] at hc
         obtain ⟨⟨rfl, h1⟩, h2⟩ := hc

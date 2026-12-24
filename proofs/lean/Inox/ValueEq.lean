@@ -623,11 +623,11 @@ theorem _root_.Inox.Bags.KeyEq.equivOn {P : Program} {K : Value → Prop} {E : V
 
 /-- A type of keys of a kind is counted as infinite, or as `n` values, no fewer than the values of the
 kind that are pairwise not equal. -/
-theorem keyCount (hKM : KeyMaps O Ps P N R E T0 S) {k : Kind} {t : Ty}
+theorem keyCount (hKM : KeyMaps O Ps P N R E T0 S) {k : Kind} (hk : Fo S k) {t : Ty}
     (ht : S.keyTy (fun i T => T = T0 i) k (erase t)) :
     keysInf Ps t = true ∨ ∃ n, CountN Ps t n ∧
       Inox.Quotient.Bound (Dom (Rel O P N R E T0 S k)) (veq O Ps) (some n) := by
-  obtain ⟨_, h⟩ := hKM k _ _ ht ht
+  obtain ⟨_, h⟩ := hKM k hk _ _ ht ht
   rcases h with h | h
   · exact .inl (by rwa [keysInf_erase (erase_erase t)] at h)
   · right
@@ -639,10 +639,10 @@ theorem keyCount (hKM : KeyMaps O Ps P N R E T0 S) {k : Kind} {t : Ty}
     exact hb L hL (hp.imp fun h => by simpa [veq] using h)
 
 /-- Two types of keys of a kind are counted alike. -/
-theorem keyCount_same (hKM : KeyMaps O Ps P N R E T0 S) {k : Kind} {t s : Ty}
+theorem keyCount_same (hKM : KeyMaps O Ps P N R E T0 S) {k : Kind} (hk : Fo S k) {t s : Ty}
     (ht : S.keyTy (fun i T => T = T0 i) k (erase t)) (hs : S.keyTy (fun i T => T = T0 i) k (erase s)) :
     keysInf Ps t = keysInf Ps s ∧ ∀ n, CountN Ps t n → CountN Ps s n := by
-  obtain ⟨hsc, _⟩ := hKM k _ _ ht hs
+  obtain ⟨hsc, _⟩ := hKM k hk _ _ ht hs
   cases Ps with
   | Program fs cs ss is fe ft =>
   simp only [sameCount, erase_erase] at hsc
@@ -794,6 +794,7 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O
     simp only [elemsFo, Bool.and_eq_true] at hF
     have hE := ih k hk.1 hF.1
     have hE' := ih l hk.2 hF.2
+    have hfo : Fo S k := ⟨_, hA, hk.1, hF.1⟩
     have eK := hE.equivOn
     have eV := hE'.equivOn
     have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.map k l) v v') ∧ sizeOf v < n + 1) →
@@ -818,12 +819,12 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O
           EntriesOf (fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n)
             (fun x => (∃ x', Rel O P N R E T0 S l x x') ∧ sizeOf x < n) ys →
           covers O Ps s xs ys = Inox.Quotient.coverB (veq O Ps) M xs ys := fun {t} ht => by
-      rcases keyCount hKM ht with hi | ⟨m, hc, hb⟩
+      rcases keyCount hKM hfo ht with hi | ⟨m, hc, hb⟩
       · refine ⟨none, (fun _ e => by cases e), fun hs _ _ => ?_⟩
-        rw [(keyCount_same hKM ht hs).1] at hi
+        rw [(keyCount_same hKM hfo ht hs).1] at hi
         simp [covers_inf hi, Inox.Quotient.coverB]
       · refine ⟨some m, fun n' e L hL hp => hb n' e L (fun x hx => (hL x hx).1) hp, fun hs hx hy => ?_⟩
-        rw [covers_count hO hE hx hy ((keyCount_same hKM ht hs).2 m hc)]
+        rw [covers_count hO hE hx hy ((keyCount_same hKM hfo ht hs).2 m hc)]
         simp [Inox.Quotient.coverB]
     refine .of (fun
       | .MapV t _ xs d, .MapV _ _ ys u => ((veq O Ps d u || covers O Ps t xs ys) &&

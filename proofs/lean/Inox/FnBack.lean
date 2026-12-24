@@ -65,7 +65,7 @@ theorem fo_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hel : Elem
     SameAns O Ps P N R E T0 S t k := by
   intro d a a' b b' ha hb _ _ qa _
   by_cases hd : 0 < d
-  · have key := fun qa => fo_same_size (P := P) (N := N) (T0 := T0) (qa := qa) hB.sound hB.keyS hB.quot hB.ctorS hB.pctorS hA (hel qa)
+  · have key := fun qa => fo_same_size (P := P) (N := N) (T0 := T0) (qa := qa) hB.sound hB.keyS hB.quot hB.keyMaps hB.ctorS hB.pctorS hA (hel qa)
       (sizeOf a + sizeOf b + 1) hk (a := a) (b := b) (by omega) (by omega) ⟨_, ha⟩ ⟨_, hb⟩ d hd
     rw [key, key]
   · rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]

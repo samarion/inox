@@ -1743,8 +1743,25 @@ keys of the kind that are pairwise not equal: the comparison of the maps of the 
 equivalence. -/
 def KeyMaps (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) : Prop :=
-  ∀ kk t u, S.keyTy (fun i T => T = T0 i) kk t → S.keyTy (fun i T => T = T0 i) kk u →
+  ∀ kk, Fo S kk → ∀ t u, S.keyTy (fun i T => T = T0 i) kk t → S.keyTy (fun i T => T = T0 i) kk u →
     sameCount Ps Ps t u ∧ (keysInf Ps t = true ∨ KeyBound O Ps (Dom (Rel O P N R E T0 S kk)) t)
+
+theorem KeyBound.mono {O : Oracle} {Ps : Program} {K K' : Value → Prop} {t : Ty} (hK : ∀ x, K' x → K x)
+    (h : KeyBound O Ps K t) : KeyBound O Ps K' t := by
+  cases Ps
+  obtain ⟨n, hc, hb⟩ := h
+  exact ⟨n, hc, fun L hL => hb L fun x hx => hK x (hL x hx)⟩
+
+/-- `KeyMaps` for fewer keys of the kinds without functions, and for another signature with the same types of
+keys. -/
+theorem KeyMaps.mono {O : Oracle} {Ps P P' : Program} {N : Names} {R R' : Nat → Value → Value → Prop}
+    {E E' : Nat → Value → Value → Bool} {T0 T0' : Nat → Ty} {S S' : Sig}
+    (h : KeyMaps O Ps P N R E T0 S) (hfo : ∀ k, Fo S' k → Fo S k)
+    (hk : ∀ k t, S'.keyTy (fun i T => T = T0' i) k t → S.keyTy (fun i T => T = T0 i) k t)
+    (hD : ∀ k, Fo S' k → ∀ v, Dom (Rel O P' N R' E' T0' S' k) v → Dom (Rel O P N R E T0 S k) v) :
+    KeyMaps O Ps P' N R' E' T0' S' := fun k hk' t u ht hu =>
+  let ⟨h1, h2⟩ := h k (hfo k hk') t u (hk _ _ ht) (hk _ _ hu)
+  ⟨h1, h2.imp_right (.mono (hD k hk'))⟩
 
 open Classical in
 /-- What the theorems assume of the program `Ps` of the input and of the encoded program `P`,
@@ -2873,7 +2890,7 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
     obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
     obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
     exact .app h (ihr (hK.app _ _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps hnb
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hky ihk ihw ihd =>
     intro hk a' b' ha hb
     obtain ⟨k2, t2, ys, e, rfl, hk2, ht2, hys, hd⟩ := ev_map_inv ha
     obtain ⟨k2', t2', ys', e', rfl, hk2', ht2', hys', hd'⟩ := ev_map_inv hb
@@ -2883,7 +2900,7 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
         fun k v k' v' hm' h1 _ h3 _ => ihk k v k' v' hm' hkk h1 h3)
       (fun l w l' w' hm => em_zip (F := fun _ w _ w' => Rel O P N R E T0 S _ w w') hys hys' hm
         fun k v k' v' hm' _ h2 _ h4 => ihw k v k' v' hm' hkv h2 h4)
-      (ihd hkv hd hd') (tyEnc_ev hkt hk2 hk2') (tyEnc_ev hvt ht2 ht2')
+      (ihd hkv hd hd') (tyEnc_ev hkt hk2 hk2') (tyEnc_ev hvt ht2 ht2') (by rw [← hk2]; exact hky)
   | set t t' xs xs' hl _ ht ih =>
     intro hk a' b' ha hb
     obtain ⟨u, ys, rfl, hu, hys⟩ := ev_set_inv ha
