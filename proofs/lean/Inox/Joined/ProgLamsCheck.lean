@@ -19,7 +19,7 @@ import all Inox.Semantics
 /-!
 # A check of the lambdas that a program lists
 
-`progLamsWith P S` is not computable: it reads the types of the variables that lets bind with
+`listedLams P S` is not computable: it reads the types of the variables that lets bind with
 `someTy`, a choice. Where the bodies type check generically under the instances that `sigTable`
 reads off the input (`genericAt`), `progLamsC` computes it (`progLamsC_eq`), and
 `lamsListedB` checks that a list of entries is, as a membership test, that of its lambdas
@@ -91,30 +91,23 @@ theorem genLamsC_eq {R : InputRead} {S : USig}
     simp only [genericAt, Bool.and_eq_true] at h
     exact lamsC_eq (sigTable_ok hS e) h.2 (Nat.lt_succ_self _)
 
-/-- The generic bodies of the functions and interpretations of the input. -/
+/-- The generic bodies of the functions of the input. -/
 def bodiesGeneric (R : InputRead) : Bool :=
-  (R.funs.all fun
-    | .FunDef _ _ ids pts _ body => !hasLam 1000 body || genericAt R (ids.zip (erase_all pts)) body) &&
-  R.interps.all fun
-    | .Interpretation _ _ qs pts _ body => !hasLam 1000 body || genericAt R (qs.zip (erase_all pts)) body
+  R.funs.all fun
+    | .FunDef _ _ ids pts _ body => !hasLam 1000 body || genericAt R (ids.zip (erase_all pts)) body
 
-/-- `progLamsWith`, computed. -/
+/-- `listedLams`, computed. -/
 def progLamsC (R : InputRead) : List (List (Id × Ty) × List Param × Expr) :=
-  R.funs.flatMap (fun | .FunDef _ _ ids pts _ body => genLamsC R (ids.zip (erase_all pts)) body) ++
-    R.interps.flatMap fun | .Interpretation _ _ qs pts _ body => genLamsC R (qs.zip (erase_all pts)) body
+  R.funs.flatMap fun | .FunDef _ _ ids pts _ body => genLamsC R (ids.zip (erase_all pts)) body
 
 theorem progLamsC_eq {R : InputRead} {S : USig}
     (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) (h : bodiesGeneric R = true) :
-    progLamsC R = progLamsWith R.program S := by
-  simp only [bodiesGeneric, Bool.and_eq_true, List.all_eq_true] at h
-  unfold progLamsC progLamsWith
-  congr 1
-  · refine List.flatMap_congr fun d hd => ?_
-    obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
-    exact genLamsC_eq hS (h.1 _ hd)
-  · refine List.flatMap_congr fun d hd => ?_
-    obtain ⟨f, us, qs, pts, r, body⟩ := d
-    exact genLamsC_eq hS (h.2 _ hd)
+    progLamsC R = listedLams R.program S := by
+  simp only [bodiesGeneric, List.all_eq_true] at h
+  unfold progLamsC listedLams funLamsWith
+  refine List.flatMap_congr fun d hd => ?_
+  obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
+  exact genLamsC_eq hS (h _ hd)
 
 /-- Computable equality of lists of parameters, sound. -/
 def paramsBeq : List Param → List Param → Bool
@@ -153,7 +146,7 @@ theorem lamsListed_of_check {R : InputRead} {S : USig}
     (hS : ∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) {Ls : List LambdaEntry}
     (h : lamsListedB R Ls = true) :
     ∀ ps b ctx, mem_lambda ps b ctx Ls = true ↔
-      ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ progLamsWith R.program S := by
+      ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ listedLams R.program S := by
   simp only [lamsListedB, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨hg, h1⟩, h2⟩ := h
   rw [← progLamsC_eq hS hg]

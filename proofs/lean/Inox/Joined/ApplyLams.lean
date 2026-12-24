@@ -609,18 +609,18 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
     · cases hu
 
 /-- Evaluation keeps the closures that `Oracle.listing` admits, for a program whose bodies type
-check generically and whose type check is closed. -/
-theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) :
+check generically, whose type check is closed, and whose interpretations have pure bodies. -/
+theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) (hIP : InterpsPure P) :
     EvalAdmits (.admitted Oracle.listing P) P where
   apply hGT hb hbd hval hag hA := apply_listing hG hcl hGT hb hbd hval hag hA
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
     let ⟨hd, ha⟩ := lams_admitted hG hGT (call_lams_admitted (genSig_spec hG) hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
     ⟨.inr hd, ha⟩
-  interp hGT _ hq _ hf _ _ _ _ _ _ hl := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨hd, ha⟩ := lams_admitted hG hGT (interp_lams_admitted (genSig_spec hG) hcl hGT hq hf hl) hm hU hag hT.2
-      hbd hval
-    ⟨.inr hd, ha⟩
+  interp hGT _ hq _ hf _ _ _ _ _ _ hl :=
+    interp_lamsOk_pure Oracle.listing_sound.toSoundRest
+      (distinctEv_of_respects Oracle.listing_respects) (Oracle.listing_typingWF P) (genSig_spec hG)
+      hIP hGT hq hf hl
 
 end Listing
 

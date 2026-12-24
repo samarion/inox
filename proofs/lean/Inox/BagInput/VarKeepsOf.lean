@@ -66,21 +66,21 @@ theorem varOracle_typingWF_in (hTW : O.TypingWF R0.program) :
 where `O` admits every closure and lists the lambdas of the input. -/
 theorem keeps_varOracle_in {S : USig} (hTW : O.TypingWF R0.program) (hLL : LamsListed O R0.program S)
     (hG : GenericWith R0.program S) (hcl : closedTC R0.program = true)
-    (hF : HasTyFields R0.program) :
+    (hIP : InterpsPure R0.program) (hF : HasTyFields R0.program) :
     Keeps (varOracle O C R0 Re Ls) R0.program (fun t => HasTyOk (pSs R0.program) t = true) :=
   keeps_lamsListed (varOracle_sound hO hTA hR hne) (varOracle_typingWF_in hO hTA hR hne hTW)
-    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hF
+    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP hF
 
 /-- `InKeeps`, where the types of functions of the coverage are of `HasTyOk`. -/
 theorem inKeeps_of_plain {S : USig} (hTW : O.TypingWF R0.program)
     (hLL : LamsListed O R0.program S) (hG : GenericWith R0.program S) (hcl : closedTC R0.program = true)
-    (hF : HasTyFields R0.program)
+    (hIP : InterpsPure R0.program) (hF : HasTyFields R0.program)
     (hP : ∀ t k, FnsTy (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls) R0.program
       Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (TeOf C.elems))
       (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C)
       (fun s args k => (s, args, k) ∈ argSorts C) t k → erase t = t → HasTyOk (pSs R0.program) t = true) :
     InKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t => HasTyOk (pSs R0.program) t = true) :=
-  ⟨keeps_varOracle_in hO hTA hR hne hTW hLL hG hcl hF, hP⟩
+  ⟨keeps_varOracle_in hO hTA hR hne hTW hLL hG hcl hIP hF, hP⟩
 
 omit hO hTA hR hne in
 /-- The oracle of the encoded input lists its lambdas where `lamsListedB` accepts `Ls`. -/
@@ -95,17 +95,18 @@ theorem lamsListed_varOracle {S : USig}
 `exactFns` and `lamsListedB` accepts `Ls`. -/
 theorem keepsAdmitted_varOracle {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
     (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
-    (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true) :
+    (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
+    (hIP : InterpsPure Re.program) :
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne)
-    (varOracle_typingWF hO hTA hR hne hx hTW) (lamsListed_varOracle hS hLs) hG hcl
+    (varOracle_typingWF hO hTA hR hne hx hTW) (lamsListed_varOracle hS hLs) hG hcl hIP
 
 /-- `VarKeeps`, where no type of functions is of `exactFns`, `Ls` has the lambdas of the encoded
 input, and the encodings of the types of the coverage are of `HasTyOk`. -/
 theorem varKeeps_of_plain {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
     (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
-    (hF : HasTyFields Re.program)
+    (hIP : InterpsPure Re.program) (hF : HasTyFields Re.program)
     (hP : ∀ Te tys tys', TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C)
       tys tys' → ∀ t k,
       PosTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
@@ -117,7 +118,7 @@ theorem varKeeps_of_plain {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re
         (fun s args k => (s, args, k) ∈ C.fnSorts) t k → erase t = t →
       HasTyOk (pSs Re.program) (encTy C.names ((varOracle O C R0 Re Ls).resolve tys t)) = true) :
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t => HasTyOk (pSs Re.program) t = true) :=
-  have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl
+  have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl hIP
   ⟨keeps_of_admitted (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne) hF, hP⟩
 
 end
@@ -135,12 +136,12 @@ include hO hTA hR hne
 /-- `keeps_varOracle_in` for a predicate closed under the unfolding of the semantics. -/
 theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop} (hTW : O.TypingWF R0.program)
     (hLL : LamsListed O R0.program S) (hG : GenericWith R0.program S)
-    (hcl : closedTC R0.program = true) (hQ : TyClosed R0.program Q) :
+    (hcl : closedTC R0.program = true) (hIP : InterpsPure R0.program) (hQ : TyClosed R0.program Q) :
     Keeps (varOracle O C R0 Re Ls) R0.program Q :=
   have hV := varOracle_sound (C := C) (Ls := Ls) hO hTA hR hne
   have hTW' := varOracle_typingWF_in (C := C) (Ls := Ls) hO hTA hR hne hTW
   have := keepsAdmitted_lamsListed hV hTW'
-    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl
+    (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP
   keeps_of_admitted_cl hV hTW'.toAnswered hQ
 
 /-- `keepsAdmitted_varOracle` gives `Keeps` for a predicate closed under the unfolding of the
@@ -149,9 +150,9 @@ theorem keeps_varOracle_cl {S : USig} {Q : Ty → Prop} (hx : exactFns C = [])
     (hTW : O.TypingWF Re.program)
     (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S)
-    (hcl : closedTC Re.program = true) (hQ : TyClosed Re.program Q) :
+    (hcl : closedTC Re.program = true) (hIP : InterpsPure Re.program) (hQ : TyClosed Re.program Q) :
     Keeps (varOracle O C R0 Re Ls) Re.program Q :=
-  have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl
+  have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl hIP
   keeps_of_admitted_cl (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne) hQ
 
 end

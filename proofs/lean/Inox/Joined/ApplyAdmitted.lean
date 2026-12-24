@@ -71,7 +71,7 @@ theorem declared_zip_type {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {ids : Lis
 /-- The free variables of a listed lambda have declared types in a context whose types are those
 of the listed one with the type parameters replaced by declared types. -/
 theorem ctxDecl_listed {S : USig} (hO : O.SoundRest) (hG : GenericWith P S) {σ Δ0 Γ : List (Id × Ty)}
-    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hl : (Δ0, ps, b) ∈ progLamsWith P S)
+    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hl : (Δ0, ps, b) ∈ listedLams P S)
     (hC : CtxSubst σ Δ0 Γ) (hag : TyAgree σ tys)
     (hsd : declared_params (pSs P) (env_subst O tys) = true) :
     ∀ x T, ibVarTy Γ x = some T → occurs_free x (.Lambda ps b) = true →
@@ -173,7 +173,7 @@ theorem call_lams_admitted {S : USig} (hG : GenericWith P S) (hcl : closedTC P =
     {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
     (hl : lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body)) :
     ∀ Δ ps b, LamIn P GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body Δ ps b →
-      ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ :=
+      ∃ Δ0, (Δ0, ps, b) ∈ listedLams P S ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ :=
   fun _ _ _ h => lamIn_call hG hcl hGT hq hg hl h
 
 /-- `lams_admitted`, for the body of an interpretation at an instance of `GT`. -/
@@ -402,6 +402,34 @@ theorem pure_lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty 
   exact admissible_of_clo (distinctEv_of_respects Oracle.listing_respects)
     Oracle.listing_sound.toSoundRest hGT hb tyAgree_nil hpb (reads_declared_of_declared hps) hbd
     hD hval
+
+/-- The closures of the lambdas that evaluating the body of an interpretation at an instance comes
+to are admitted, with free variables of declared types, by an oracle that admits the closures that
+check, where the interpretations of the program have pure bodies (`InterpsPure`): they are closures
+of pure lambdas, which the oracle need not list. -/
+theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P)
+    (hG : GenericWith P S) (hIP : InterpsPure P) {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : GTOk P GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id}
+    (hf : q.1 = .UninterpretedFun f) {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty}
+    {r : Ty} {body : Expr}
+    (hl : lookup_interpretation (pIs P) f (erase_all q.2.1) =
+      .Ok (.Interpretation f' us qs pts r body)) :
+    LamsOk (.admitted O P) P GT [] (qs.zip q.2.2.1) body := by
+  intro Δ ps b hm U hU tys vs hag hT hbd hval
+  obtain rfl := hT.1 rfl
+  obtain ⟨hpb, hdt⟩ := hIP _ _ _ _ _ _ (lookup_interpretation_mem' hl)
+  obtain ⟨-, f2, us2, qs2, pts2, r2, body2, hl2, -, ⟨hTs, -⟩, -⟩ := hGT.unint hq hf
+  rw [hl] at hl2
+  cases hl2
+  have hΓ : DeclFree (pSs P) (qs.zip q.2.2.1) body := fun x T hx _ => by
+    have hdt := hdt ⟨_, _, _, _, _, _, hm⟩
+    rw [← hTs] at hdt
+    exact declared_types_mem _ hdt _ (Inox.Encoded.erase_mem_erase_all (mem_of_zip_some hx))
+  have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT)
+    (fun _ _ h => by simp [ibVarTy] at h) hm hpb hΓ
+  obtain ⟨hpc, hpd⟩ := pure_lamIn hm hpb
+  exact ⟨.inr hDF, admitted_of_typingWF hTW _ _ _ _ (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
+    (reads_declared_of_declared hpd) hbd hDF hval)⟩
 
 end Pure
 

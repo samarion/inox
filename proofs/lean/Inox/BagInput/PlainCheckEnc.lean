@@ -554,7 +554,7 @@ theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : 
     (hne : R0.program ≠ Re.program) (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
     (hS : ∀ f, Re.unintTys.any (·.1 == f) = true → S f = Re.declSig f)
     (hLs : lamsListedB Re Ls = true) (hGw : GenericWith Re.program S)
-    (hcl : closedTC Re.program = true)
+    (hcl : closedTC Re.program = true) (hIP : InterpsPure Re.program)
     (hprim : ∀ t, PrimTy t → HasTyOk (pSs Re.program) t = true)
     (hG : InstsHold Re.program G) (h : encPlainB C Re G = true)
     (hwb : ∀ ts, (ts.all fun u => cmpOkE Re.program (erase u)) = true →
@@ -562,7 +562,7 @@ theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : 
       erase_all ts = ts → ∀ c Fs, ctorTys (pCs Re.program) (pSs Re.program) C.names.wbag ts c = some Fs →
         EqEv Re.program C.names.wbag ts Fs) :
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re) :=
-  have hK := keeps_varOracle_cl hO hTA hR hne hx hTW hS hLs hGw hcl (tyClosed_enc hG h hwb)
+  have hK := keeps_varOracle_cl hO hTA hR hne hx hTW hS hLs hGw hcl hIP (tyClosed_enc hG h hwb)
   ⟨⟨fun t he hp => hK.typed t he ⟨hp he, he⟩, hK.apply⟩,
     fun _ _ _ hT _ _ hp he _ => encOk_posTy (varOracle_sound hO hTA hR hne) hprim h hT
       (fun _ _ _ hm => hm) (fun _ _ _ hm => hm) hp he⟩

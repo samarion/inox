@@ -10,7 +10,8 @@ import all Inox.Semantics
 # Evaluation keeps the closures of an oracle that lists the lambdas of the program
 
 `evalAdmits_listing` for any sound oracle with distinct evaluation and well-typed answers whose
-lambdas at the program are, as a membership test, those of `lamEntries P` (`LamsListed`): an oracle
+lambdas at the program are, as a membership test, those of `lamEntries P` (`LamsListed`), and
+whose interpretations have pure bodies (`InterpsPure`): an oracle
 that answers as another about other programs, or lists more lambdas there, such as the oracle of
 an encoded program.
 -/
@@ -26,12 +27,12 @@ variable {O : Oracle} {P : Program}
 types `S` of its uninterpreted functions. -/
 def LamsListed (O : Oracle) (P : Program) (S : USig) : Prop :=
   ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true ↔
-    ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ progLamsWith P S
+    ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ listedLams P S
 
 theorem lamsListed_listing (P : Program) : LamsListed Oracle.listing P (genSig P) :=
   fun _ _ _ => by rw [listing_lambdas, mem_lamEntries]; rfl
 
-/-- A closure of a lambda of `progLamsWith P S`, at a context whose types are those of the listed one with
+/-- A closure of a lambda of `listedLams P S`, at a context whose types are those of the listed one with
 the type parameters replaced as `σ` says, in an environment of admitted values of these types, with
 type bindings of declared types that agree with `σ`, is admitted by the oracle. -/
 theorem admitted_lamsListed {S : USig}
@@ -39,7 +40,7 @@ theorem admitted_lamsListed {S : USig}
     (hG : GenericWith P S)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σ Δ0 Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding}
-    {vs : List Binding} (hl : (Δ0, ps, b) ∈ progLamsWith P S) (hC : CtxSubst σ Δ0 Γ)
+    {vs : List Binding} (hl : (Δ0, ps, b) ∈ listedLams P S) (hC : CtxSubst σ Δ0 Γ)
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
     (hag : TyAgree σ tys)
@@ -62,7 +63,7 @@ theorem lams_admitted_lamsListed {S : USig}
     (hG : GenericWith P S) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (hL : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b →
-      ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst σ Δ0 Δ)
+      ∃ Δ0, (Δ0, ps, b) ∈ listedLams P S ∧ CtxSubst σ Δ0 Δ)
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr} (hm : LamIn P GT σ Γ e Δ ps b) {U : Ty}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
@@ -187,10 +188,10 @@ theorem apply_lamsListed {S : USig}
     · cases hu
 
 /-- Evaluation keeps the closures that the oracle admits, for a program whose bodies type
-check generically and whose type check is closed. -/
+check generically, whose type check is closed, and whose interpretations have pure bodies. -/
 theorem evalAdmits_lamsListed {S : USig}
     (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
-    (hG : GenericWith P S) (hcl : closedTC P = true) :
+    (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) :
     EvalAdmits (.admitted O P) P where
   apply hGT hb hbd hval hag hA := apply_lamsListed hO hD hTW hLL hG hcl hGT hb hbd hval hag hA
   call hGT _ hq _ hg _ _ _ _ _ _ hf := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
@@ -198,11 +199,7 @@ theorem evalAdmits_lamsListed {S : USig}
       hGT (call_lams_admitted hG hcl hGT hq hg hf) hm hU hag hT.2
       hbd hval
     ⟨.inr hd, ha⟩
-  interp hGT _ hq _ hf _ _ _ _ _ _ hl := fun _ _ _ hm _ hU _ _ hag hT hbd hval =>
-    let ⟨hd, ha⟩ := lams_admitted_lamsListed hO hD hTW hLL hG
-      hGT (interp_lams_admitted hG hcl hGT hq hf hl) hm hU hag hT.2
-      hbd hval
-    ⟨.inr hd, ha⟩
+  interp hGT _ hq _ hf _ _ _ _ _ _ hl := interp_lamsOk_pure hO hD hTW hG hIP hGT hq hf hl
 
 
 end Inox.Joined

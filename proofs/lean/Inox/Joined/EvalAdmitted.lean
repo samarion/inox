@@ -99,7 +99,7 @@ theorem lamIn_call {P : Program} {S : USig} (hG : GenericWith P S) (hcl : closed
     (hl : lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body))
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
     (h : LamIn P GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body Δ ps b) :
-    ∃ Δ0, (Δ0, ps, b) ∈ progLamsWith P S ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ := by
+    ∃ Δ0, (Δ0, ps, b) ∈ listedLams P S ∧ CtxSubst (tparams.zip q.2.1) Δ0 Δ := by
   have hS := hG
   obtain ⟨GT0, T0, h0, hT0⟩ := hS.2.1 _ _ _ _ _ _ _ hl ⟨_, _, _, _, _, _, h⟩
   obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨hTs, -⟩, -⟩ := hGT.fn hq hg
@@ -364,12 +364,12 @@ contexts related alike. -/
 theorem lamIn_listed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program} (hcl : closedTC P = true)
     (hS : SigsOk P S) {σ : List (Id × Ty)}
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-    {Δ0 : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ0, ps, b) ∈ progLamsWith P S)
+    {Δ0 : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ0, ps, b) ∈ listedLams P S)
     {Γ Δ : List (Id × Ty)} (hC : CtxSubst σ (lamCtx ps (ctxL (lamFrees Δ0 ps b))) Γ)
     {qs : List Param} {c : Expr} (h : LamIn P GT σ Γ b Δ qs c) :
-    ∃ Δ1, (Δ1, qs, c) ∈ progLamsWith P S ∧ CtxSubst σ Δ1 Δ := by
-  obtain ⟨GT0, U0, h0, hU0⟩ := progLams_typed hO hl
+    ∃ Δ1, (Δ1, qs, c) ∈ listedLams P S ∧ CtxSubst σ Δ1 Δ := by
+  obtain ⟨GT0, U0, h0, hU0⟩ := progLams_typed hO (listedLams_sub hl)
   obtain ⟨Δ1, h1, hr⟩ := lamIn_generic (tysSubst_of h0 (hGT.sig hS) hcl hS) h hC hU0
-  exact ⟨Δ1, progLams_closed h0 hl h1, hr⟩
+  exact ⟨Δ1, listedLams_closed h0 hl h1, hr⟩
 
 end Inox.Joined
