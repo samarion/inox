@@ -93,11 +93,15 @@ theorem apply_interps_iff (qa qa' : Question → Bool) (Ts : List Ty) (U : Ty) (
 /-- The hypotheses of `Oracle.DetC.interps`, with the applications from the agreement of
 evaluation. -/
 theorem InterpsHyps.ofEval {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
-    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] (hTW : O.Answered)
+    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] [AdmitsBags A O (.Program fs cs ss is eq ft)]
+    [AdmitsBags A' O (.Program fs cs ss is' eq ft)] (hTW : O.Answered)
     (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
     (hA' : ∀ T v, A' T v → A T v)
     (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v =
       Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
+    (hdist : ∀ T xs, FoTy (.Program fs cs ss is eq ft) T → (∀ x ∈ xs, TCVA A (.Program fs cs ss is eq ft) T x) →
+      ((∃ n, distinct_values O (.Program fs cs ss is eq ft) n xs = .Ok true) ↔
+        ∃ n, distinct_values O (.Program fs cs ss is' eq ft) n xs = .Ok true))
     (hfields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
       lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
       TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
@@ -105,7 +109,7 @@ theorem InterpsHyps.ofEval {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is 
         (.Env (bind_types tparams args tenv) []) fps) :
     InterpsHyps O fs cs ss is is' eq ft A :=
   InterpsHyps.ofTyped hO hTW hGT' hA' hadm (apply_interps_iff hO hC hops hops' hI hI' hQ)
-    (fun qa _ _ _ _ _ _ hf hx hr => apply_interps_typed hO hC qa hf hx hr) hfields
+    (fun qa _ _ _ _ _ _ hf hx hr => apply_interps_typed hO hC qa hf hx hr) hdist hfields
 
 end
 

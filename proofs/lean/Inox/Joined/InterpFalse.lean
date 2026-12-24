@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.TcvOfTyped
+public import Inox.Joined.TcbOfTyped
 public import Inox.Joined.TcvaInterps
 public import Inox.Joined.DetTransfer
 import all Cpc.Logos
@@ -90,9 +90,9 @@ theorem detC_false_of_not_tcvla {A : Ask} {P : Program} [AdmitsCaptured A O P]
   exact h (tcvla_of_open_types hO hTW hT ho)
 
 /-- `tcvla_of_open_types` for the typings of the parameters of a dependent function. -/
-theorem tcvla_of_open_params {A : Ask} {P : Program} [AdmitsCaptured A O P] {tenv : List TypeBinding} :
+theorem tcvla_of_open_params {A : Ask} {P : Program} [AdmitsCaptured A O P] [AdmitsBags A O P] {tenv : List TypeBinding} :
     ∀ {ps : List Param} {vars : List Binding} {vs : List Value},
-    tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_params (Intended.resolveP tenv ps)) = true →
+    tcbTys (pCs P) (pSs P) (erase_params (Intended.resolveP tenv ps)) = true →
     openAns O (.params_have_types P (.Env tenv vars) vs ps) = true →
     TCVLA A P (erase_params (Intended.resolveP tenv ps)) vs
   | ps, vars, vs, hT, h => by
@@ -109,16 +109,16 @@ theorem tcvla_of_open_params {A : Ask} {P : Program} [AdmitsCaptured A O P] {ten
       | cons v vs =>
         simp only [Oracle.rhsWith, Bool.and_eq_true] at h
         rw [Intended.resolveP] at hT ⊢
-        simp only [erase_params, tcvTys, Bool.and_eq_true] at hT ⊢
+        simp only [erase_params, tcbTys, Bool.and_eq_true] at hT ⊢
         refine .cons ?_ (tcvla_of_open_params (vars := .Binding x v :: vars) hT.2 h.2)
         obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-        exact tcv_of_typed hO hTW v tenv T vars hT.1 (open_type hTW h.1)
+        exact tcb_of_typed hO hTW v tenv T vars hT.1 (open_type hTW h.1)
 
-/-- Typings of parameters at types of `tcvTy`, of which one isn't of type-checked closures at its
+/-- Typings of parameters at types of `tcbTy`, of which one isn't of type-checked closures at its
 erased type, are determined `false`. -/
-theorem detC_false_of_not_tcvla_params {A : Ask} {P : Program} [AdmitsCaptured A O P]
+theorem detC_false_of_not_tcvla_params {A : Ask} {P : Program} [AdmitsCaptured A O P] [AdmitsBags A O P]
     {tenv : List TypeBinding} {vars : List Binding} {vs : List Value} {ps : List Param}
-    (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_params (Intended.resolveP tenv ps)) = true)
+    (hT : tcbTys (pCs P) (pSs P) (erase_params (Intended.resolveP tenv ps)) = true)
     (h : ¬TCVLA A P (erase_params (Intended.resolveP tenv ps)) vs) :
     O.DetC QEquiv.SQ (.params_have_types P (.Env tenv vars) vs ps) false := by
   refine Classical.byContradiction fun hn => ?_
@@ -207,9 +207,10 @@ theorem bothFalse_have_types [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
 
 /-- `bothFalse_has_type` for the typings of parameters. -/
 theorem bothFalse_params_have_types [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
-    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] {tenv : List TypeBinding}
+    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] [AdmitsBags A O (.Program fs cs ss is eq ft)]
+    [AdmitsBags A' O (.Program fs cs ss is' eq ft)] {tenv : List TypeBinding}
     {vars : List Binding} {vs : List Value} {ps : List Param}
-    (hT : tcvTys ss (tcvSorts cs ss) (erase_params (Intended.resolveP tenv ps)) = true)
+    (hT : tcbTys cs ss (erase_params (Intended.resolveP tenv ps)) = true)
     (h : ¬TCVLA A (.Program fs cs ss is eq ft) (erase_params (Intended.resolveP tenv ps)) vs) :
     BothFalse O QEquiv.SQ (Question.setProgram (.Program fs cs ss is' eq ft))
       (.params_have_types (.Program fs cs ss is eq ft) (.Env tenv vars) vs ps) := by

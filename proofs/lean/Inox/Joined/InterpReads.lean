@@ -48,7 +48,7 @@ structure InterpsHyps (O : Oracle) (fs : List FunDef) (cs : List Constructor) (s
     ¬TCVLA A (.Program fs cs ss is eq ft) (erase_all (Intended.resolveA tenv Ts)) vs →
     BothFalse O QEquiv.SQ (Question.setProgram (.Program fs cs ss is' eq ft))
       (.have_types (.Program fs cs ss is eq ft) (.Env tenv vars) vs Ts)
-  params_false : ∀ tenv vars vs ps, tcvTys ss (tcvSorts cs ss) (erase_params (Intended.resolveP tenv ps)) = true →
+  params_false : ∀ tenv vars vs ps, tcbTys cs ss (erase_params (Intended.resolveP tenv ps)) = true →
     ¬TCVLA A (.Program fs cs ss is eq ft) (erase_params (Intended.resolveP tenv ps)) vs →
     BothFalse O QEquiv.SQ (Question.setProgram (.Program fs cs ss is' eq ft))
       (.params_have_types (.Program fs cs ss is eq ft) (.Env tenv vars) vs ps)
@@ -59,6 +59,9 @@ structure InterpsHyps (O : Oracle) (fs : List FunDef) (cs : List Constructor) (s
   apply_typed : ∀ (qa : Question → Bool) Ts U f vs n r, TCVA A (.Program fs cs ss is eq ft) (.FunctionType Ts U) f →
     TCVLA A (.Program fs cs ss is eq ft) Ts vs →
     apply_with O qa (.Program fs cs ss is eq ft) true n f vs = .Ok r → TCVA A (.Program fs cs ss is eq ft) U r
+  distinct : ∀ T xs, FoTy (.Program fs cs ss is eq ft) T → (∀ x ∈ xs, TCVA A (.Program fs cs ss is eq ft) T x) →
+    ((∃ n, distinct_values O (.Program fs cs ss is eq ft) n xs = .Ok true) ↔
+      ∃ n, distinct_values O (.Program fs cs ss is' eq ft) n xs = .Ok true)
   fields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
     lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
     TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
@@ -69,7 +72,8 @@ structure InterpsHyps (O : Oracle) (fs : List FunDef) (cs : List Constructor) (s
 (`bothFalse_have_types`), where the values of type-checked closures of the second program are such
 values of the first. -/
 theorem InterpsHyps.ofTyped {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
-    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] (hO : O.Sound) (hTW : O.Answered)
+    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] [AdmitsBags A O (.Program fs cs ss is eq ft)]
+    [AdmitsBags A' O (.Program fs cs ss is' eq ft)] (hO : O.Sound) (hTW : O.Answered)
     (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
     (hA' : ∀ T v, A' T v → A T v)
     (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v = Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
@@ -80,6 +84,9 @@ theorem InterpsHyps.ofTyped {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is
     (hapt : ∀ (qa : Question → Bool) Ts U f vs n r, TCVA A (.Program fs cs ss is eq ft) (.FunctionType Ts U) f →
       TCVLA A (.Program fs cs ss is eq ft) Ts vs →
       apply_with O qa (.Program fs cs ss is eq ft) true n f vs = .Ok r → TCVA A (.Program fs cs ss is eq ft) U r)
+    (hdist : ∀ T xs, FoTy (.Program fs cs ss is eq ft) T → (∀ x ∈ xs, TCVA A (.Program fs cs ss is eq ft) T x) →
+      ((∃ n, distinct_values O (.Program fs cs ss is eq ft) n xs = .Ok true) ↔
+        ∃ n, distinct_values O (.Program fs cs ss is' eq ft) n xs = .Ok true))
     (hfields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
       lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
       TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
@@ -92,6 +99,7 @@ theorem InterpsHyps.ofTyped {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is
   params_false _ _ _ _ hT h := bothFalse_params_have_types hO hTW hGT' hA' hT h
   apply := hap
   apply_typed := hapt
+  distinct := hdist
   fields := hfields
 
 variable (hH : InterpsHyps O fs cs ss is is' eq ft A) {qa qa' : Question → Bool}
@@ -138,6 +146,22 @@ theorem erase_params_resolveP (tenv : List TypeBinding) : ∀ ps : List Param,
 theorem env_types_bind (env : Env) (x : Id) (v : Value) : env_types (env_bind env x v) = env_types env := by
   cases env; rfl
 
+open Classical in
+theorem decide_exists_ok {g g' : Int → Result Bool}
+    (h : (∃ n, g n = .Ok true) ↔ ∃ n, g' n = .Ok true) :
+    decide (∃ n, decide (g n = .Ok true) = true) = decide (∃ n, decide (g' n = .Ok true) = true) := by
+  simp only [decide_eq_true_eq]
+  exact decide_eq_decide.mpr h
+
+theorem tcvba_elems {P : Program} {T : Ty} : ∀ {xs : List BagEntry}, TCVBA A P T xs →
+    ∀ x ∈ bag_elems xs, TCVA A P T x
+  | [], _, _, hm => by simp [bag_elems] at hm
+  | .BagEntry _ _ :: _, .cons h t, x, hm => by
+    simp only [bag_elems, List.mem_cons] at hm
+    rcases hm with rfl | hm
+    · exact h
+    · exact tcvba_elems t x hm
+
 include hH hag in
 /-- The definition of a typing of the class reads agreeing answers alike. -/
 theorem readsAlike_has_type : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty),
@@ -152,8 +176,25 @@ theorem readsAlike_has_type : ∀ (n : Nat) (env : Env) (v : Value) (t : Ty),
     | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType _ _
     | FPType _ _ | RoundingModeType => simp only [Oracle.rhsWith]
     | PropType => simp only [Oracle.rhsWith]
-    | SetType _ | BagType _ | MapType _ _ | «PiType» _ _ | SigmaType _ _ =>
+    | SetType _ | MapType _ _ | «PiType» _ _ | SigmaType _ _ =>
       cases ht with | prim h => simp [primTy] at h
+    | BagType u =>
+      obtain ⟨hu, hT⟩ : TyC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A env u ∧
+          tcbTy cs ss (erase (Intended.resolveT (env_types env) (.BagType u))) = true := by
+        cases ht with
+        | prim h => simp [primTy] at h
+        | bag hu hT => exact ⟨hu, hT⟩
+      simp only [Intended.resolveT, erase] at hT hv
+      simp only [tcbTy, Bool.and_eq_true] at hT
+      obtain ⟨⟨-, hfo⟩, -⟩ := hT
+      cases hv with
+      | base h => simp [baseV] at h
+      | @bag _ t xs hx _ _ =>
+        simp only [Oracle.rhsWith]
+        rw [Intended.soundRest_resolve_eq hH.sound.toSoundRest,
+          hag.asks (r := .bag_has_type (.Program fs cs ss is eq ft) env xs u) ⟨rfl, hu, hx⟩,
+          decide_exists_ok (hH.distinct _ _ hfo (fun x hm => tcvba_elems hx x hm))]
+        rfl
     | TypeParameter x =>
       cases hl : lookup_type (env_types env) x with
       | none => rw [Oracle.rhsWith_tparam_none _ hl, Oracle.rhsWith_tparam_none _ hl]
@@ -769,6 +810,21 @@ theorem readsAlike_congruent {f : Value}
   · obtain ⟨h1, h2⟩ := hasF vs hv
     simp only [h1, h2, Bool.false_and, Bool.not_false, Bool.true_or]
 
+include hag in
+/-- The definition of the typing of the entries of a bag of the class reads agreeing answers
+alike. -/
+theorem readsAlike_bag_has_type {env : Env} {u : Ty}
+    (hu : TyC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A env u) :
+    ∀ {xs : List BagEntry}, TCVBA A (.Program fs cs ss is eq ft) (erase (Intended.resolveT (env_types env) u)) xs →
+      O.rhsWith qa (.bag_has_type (.Program fs cs ss is eq ft) env xs u) =
+        O.rhsWith qa' (.bag_has_type (.Program fs cs ss is' eq ft) env xs u)
+  | [], _ => by simp only [Oracle.rhsWith]
+  | .BagEntry x k :: xs, .cons hx hxs => by
+    simp only [Oracle.rhsWith]
+    rw [hag.asks (r := .has_type (.Program fs cs ss is eq ft) env x u) ⟨rfl, hu, hx⟩,
+      hag.asks (r := .bag_has_type (.Program fs cs ss is eq ft) env xs u) ⟨rfl, hu, hxs⟩]
+    rfl
+
 /-! ## The class -/
 
 include hH in
@@ -813,7 +869,10 @@ theorem asks_readsAlike :
     have h0 := hq.1
     subst h0
     exact readsAlike_congruent hH hag hq
-  | pi_has_type | pi_terminates | sigma_has_type | all_have_type | bag_has_type | map_has_type
+  | bag_has_type Q env xs u =>
+    obtain ⟨rfl, hu, hx⟩ := hq
+    exact readsAlike_bag_has_type hag hu hx
+  | pi_has_type | pi_terminates | sigma_has_type | all_have_type | map_has_type
   | assumption_holds | assumption_fails | ext_equal => exact (hq : False).elim
 
 include hH in

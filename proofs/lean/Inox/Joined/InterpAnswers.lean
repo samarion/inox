@@ -84,8 +84,7 @@ inductive ResC : Value → Prop where
 inductive PropC : Env → Expr → Prop where
   | forall_ {env : Env} {ps : List Param} {body : Expr}
       (hps : ParamsC (capture env (.Forall ps (.BooleanLiteral true))) ps)
-      (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P))
-        (erase_params (Intended.resolveP (env_types env) ps)) = true)
+      (hT : tcbTys (pCs P) (pSs P) (erase_params (Intended.resolveP (env_types env) ps)) = true)
       (hb : ∀ vs bs, TCVLA A P (erase_params (Intended.resolveP (env_types env) ps)) vs →
         bind_all (param_ids ps) vs = .Ok bs →
         HoldC (.Env (env_types env) (append_env bs (env_vars (capture env (.Forall ps body))))) body) :
@@ -121,6 +120,9 @@ inductive TyC : Env → Ty → Prop where
         (erase (Intended.resolveT (env_types env) t)))
       (hcs : TyCs (.Env [] []) (erase_all (Intended.resolveA (env_types env) ts))) :
       TyC env (.FunctionType ts t)
+  | bag {env : Env} {u : Ty} (hu : TyC env u)
+      (hT : tcbTy (pCs P) (pSs P) (erase (Intended.resolveT (env_types env) (.BagType u))) = true) :
+      TyC env (.BagType u)
   | adt {env : Env} {s : Id} {args : List Ty}
       (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P))
         (erase (Intended.resolveT (env_types env) (.ADTType s args))) = true)
@@ -160,6 +162,8 @@ def Asks : Question → Prop
       TCVLA A P (erase_all (Intended.resolveA (env_types env) ts)) vs
   | .params_have_types Q env vs ps => Q = P ∧ ParamsC O P P' A env ps ∧
       TCVLA A P (erase_params (Intended.resolveP (env_types env) ps)) vs
+  | .bag_has_type Q env xs u => Q = P ∧ TyC O P P' A env u ∧
+      TCVBA A P (erase (Intended.resolveT (env_types env) u)) xs
   | .holds Q env e => Q = P ∧ HoldC O P P' A env e
   | .fails Q env e => Q = P ∧ HoldC O P P' A env e
   | .prop_holds Q env t => Q = P ∧ PropC O P P' A env t
