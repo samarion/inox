@@ -2,6 +2,7 @@
 module
 
 public import Inox.FMono
+public import Inox.KeysInf
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -136,28 +137,34 @@ theorem dn_same_entries (hO : O.SoundRest) {ks0 xs ys : List MapEntry} {d e : Va
     · exact Dn.stuck
     · rename_i ha; exact absurd ha (dn_map_get hO (hx k w hk0))
 
-theorem dn_new_keys (hO : O.SoundRest) {ks : List Value} : ∀ {ys : List MapEntry},
-    (∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x ∈ ks, VeDn O P n x y) →
-    Dn (new_keys O P n ks ys)
-  | [], _ => by simp only [new_keys]; exact Dn.ok _
-  | .MapEntry y w :: rest, h => by
-    simp only [new_keys]
-    dn_step (dn_set_contains hO fun x hx => h y w List.mem_cons_self x hx)
-    dn_step (dn_new_keys hO fun a b ha => h a b (List.mem_cons_of_mem _ ha))
-    split <;> exact Dn.ok _
+theorem dn_distinct_keys (hO : O.SoundRest) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+      VeDn O P n x k) →
+    Dn (distinct_keys O P n acc es)
+  | [], _, _ => by simp only [distinct_keys]; exact Dn.ok _
+  | .MapEntry k w :: rest, acc, h => by
+    simp only [distinct_keys]
+    dn_step (dn_set_contains hO fun x hx => h k w List.mem_cons_self x (.inl hx))
+    split
+    · exact dn_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx)
+    · dn_step (dn_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx))
+      exact Dn.ok _
 
-open Inox.Bridge (mem_map_keys) in
 /-- Whether the keys of two maps cover their type doesn't run out of fuel where the comparisons of
 their keys don't. -/
 theorem dn_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
-    (h : ∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs → VeDn O P n x y) :
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys → VeDn O P n x k) :
     Dn (keys_cover O P n t xs ys) := by
   simp only [keys_cover]
   split
   · exact Dn.ok _
-  · dn_step (dn_new_keys hO fun y w hy x hx => by
-      obtain ⟨v, hv⟩ := mem_map_keys hx
-      exact h y w hy x v hv)
+  · dn_step (dn_distinct_keys hO fun k w hk x hx => by
+      rcases hx with hx | ⟨w', hw⟩
+      · cases hx
+      · exact h k w hk x w' hw)
     split <;> exact Dn.ok _
 
 open Inox.Bridge (MapVal sizeOf_mem_lt) in
@@ -248,7 +255,12 @@ theorem value_eq_halts (hO : O.SoundRest) (hEq : ∀ c, sort_equality P c = none
         dn_step (ih d e (by omega) (by omega))
         split
         · exact hse
-        · dn_step (dn_keys_cover hO (hk hys hxs))
+        · have hae : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → sizeOf k < N :=
+            fun k w h => by
+              rcases mem_append_entries.mp h with h | h
+              · exact hxs k w h
+              · exact hys k w h
+          dn_step (dn_keys_cover hO (hk hae hae))
           split
           · exact hse
           · exact Dn.ok _

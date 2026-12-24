@@ -320,7 +320,7 @@ theorem map_eq_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R)
     (he' : EqUp O Ps P b fuel R') (hs' : StUp O Ps P b fuel R')
     {d d' u u' : Value} (hd : R' d d') (hu : R' u u') {xs xs' ys ys' : List MapEntry}
     (hx : Each (EntryRel R R') xs xs') (hy : Each (EntryRel R R') ys ys')
-    (t t1 t' t1' s s1 s' s1' : Ty)
+    (t t1 t' t1' s s1 s' s1' : Ty) (hk : keysInf Ps t = true)
     (hr : O.value_eq Ps fuel (.MapV t t1 xs d) (.MapV s s1 ys u) = .Stuck) :
     Up b fuel fun f => O.value_eq P f (.MapV t' t1' xs' d') (.MapV s' s1' ys' u') = .Stuck := by
   rw [hO.value_eq] at hr
@@ -343,7 +343,7 @@ theorem map_eq_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R)
         exact (e1.and (same_entries_st hO he hs he' hs' hd hu hx hy hx h2)).mono fun f e => by
           rw [hO.value_eq]; simp only [e.1, hc, dite_true, e.2]
       · cases hr
-    · cases hr
+    · rw [keys_cover_keysInf hk] at hr; cases hr
   · next h1 =>
     exact (hs' _ _ _ _ hd hu h1).mono fun f e => by rw [hO.value_eq]; simp only [e]
   · cases hr
