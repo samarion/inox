@@ -49,8 +49,8 @@ bodies do at all arguments, if `all` holds, and at those of `CodeArgs`. -/
 def codeValuesOf (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) : List LamCode :=
   (lamCodeFailsOf all R r L).filter fun q => intCodeB (sigsR r) q && !appHeadB (sigsR r) q
 
-theorem codeValuesOf_interps (all : Bool) (R : InputRead) (is : List Interpretation) (r : TermSteps)
-    (L : Link) : codeValuesOf all { R with interps := is } r L = codeValuesOf all R r L := by
+theorem codeValuesOf_interps [ByResults] (all : Bool) (R : InputRead) (is : List Interpretation)
+    (r : TermSteps) (L : Link) : codeValuesOf all { R with interps := is } r L = codeValuesOf all R r L := by
   simp only [codeValuesOf, lamCodeFailsOf_interps]
 
 /-- The function of the link that applies the lambda of `q`: that of its type, where the query applies

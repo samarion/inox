@@ -1279,8 +1279,12 @@ differ.
   satisfies (`inputSolution_addMade` of
   [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). The certificate has the
   lambda in the template of its body (`templateLams`), and the link reads its
-  name from the two clauses. A lambda whose body compares its arguments with
-  other lambdas isn't covered: the body of a lambda can't compare functions.
+  name from the two clauses. The body of a lambda can't compare functions, but
+  the solver's may, `λx. ite (x = λ₁) …`: the lambda of the constraint compares
+  the applications of `x` and of `λ₁` instead, at the values without variables
+  at which the certificate compares `λ₁` with other lambdas (`comparePoints`).
+  They differ where the solver found the lambdas to differ, which is what the
+  facts about the solver's lambda need.
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of

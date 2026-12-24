@@ -2354,6 +2354,57 @@ def liftDefined (checked : Checked) : Checked :=
   | some c => c
   | none => { checked with defined := checked.defined.map (·.filter (!special ·)) }
 
+/-- The points where `e` compares the applications of two function values `f` and `g`, in equalities
+`(= (d f xs) (d g xs))`, each with the function `d` that applies them and one of the values. -/
+partial def comparedPoints : Sexp → List (Sexp × Sexp × List Sexp)
+  | .expr [.atom "=", .expr (.atom d :: f :: xs), .expr (.atom d' :: g :: ys)] =>
+    if d == d' && xs == ys && !xs.isEmpty then [(.atom d, f, xs), (.atom d, g, xs)] else []
+  | .expr es => es.flatMap comparedPoints
+  | _ => []
+
+/-- The equalities of the parameters `ps` with lambdas in `e`, each as `at?` has it. -/
+def withPoints (at? : Sexp → Sexp → Option Sexp) (ps : List Sexp) : Nat → Sexp → Sexp
+  | 0, e => e
+  | _ + 1, e@(.expr [.atom "=", a, b]) =>
+    if ps.contains a then (at? a b).getD e else if ps.contains b then (at? b a).getD e else e
+  | n + 1, .expr es => .expr (es.map (withPoints at? ps n))
+  | _, e => e
+
+/-- The equations of the applications of the lambdas, where the lambdas that the solver makes to tell
+functions that take functions apart compare the applications of their parameters rather than these. The body
+of a lambda can't compare functions by their values, and the solver's compares its parameters with lambdas
+`l`: here it compares the applications of the two, at the values without symbols of the script at which the
+instances compare the applications of `l`, or nothing where there are none. The input has the same
+lambdas (`Inox.Joined.madeLams`), and nothing relies on this: the link compares the two. -/
+def pointCompares (checked : Checked) : Checked :=
+  if !checked.applied.any (·.1 == "Witness") then checked else
+  let lams : List Sexp := checked.applied.flatMap fun (k, cs) => if k != "SameLambda" then [] else
+    cs.filterMap fun
+      | .expr [_, _, .expr [.atom "=", l, _]] => some l
+      | _ => none
+  let consts := (declarations checked).filterMap fun
+    | .expr [.atom "declare-fun", .atom x, .expr [], _] | .expr [.atom "declare-const", .atom x, _] => some x
+    | _ => none
+  let pts := (checked.expressions.flatMap comparedPoints).eraseDups.filter fun (_, l, as) =>
+    lams.contains l && !as.any fun a => consts.any (mentionsAtomS · a)
+  let at? (x l : Sexp) : Option Sexp := if !lams.contains l then none else
+    let es := pts.filterMap fun (d, l', as) => if l' != l then none else
+      checked.lambdaSources.findSome? fun
+        | .expr [.atom "=", .expr (d' :: l' :: ys), b] =>
+          if d' == d && l' == l && ys.length == as.length then
+            let σ := (ys.zip as).filterMap fun | (.atom y, a) => some (y, a) | _ => none
+            some (.expr [.atom "=", .expr (d :: x :: as), substitute (Std.HashMap.ofList σ) [] b])
+          else none
+        | _ => none
+    match es with
+    | [] => some (.atom "true")
+    | [e] => some e
+    | es => some (.expr (.atom "and" :: es))
+  { checked with lambdaSources := checked.lambdaSources.map fun
+      | .expr [.atom "=", .expr (d :: l :: ys), b] =>
+        .expr [.atom "=", .expr (d :: l :: ys), withPoints at? ys 1000 b]
+      | e => e }
+
 /-- The source expressions and the definitions of the local symbols of the instances, as Logos
 reads them, without the definitions of the symbols that nothing declares, which no clause
 mentions, if it can read them with the other clauses; failing that, the definitions alone, or the
@@ -2361,7 +2412,7 @@ source expressions alone; and failing that, neither. -/
 def usableDefinitions (checked : Checked) : Checked :=
   let names : Std.HashSet String := Std.HashSet.ofList
     ((declarations checked).flatMap fun c => (declaredNames c).getD [])
-  let checked := liftDefined checked
+  let checked := liftDefined (pointCompares checked)
   let checked := { checked with defined := checked.defined.map (·.filter fun (v, _) =>
     match v with
     | .atom n => names.contains n
@@ -3202,6 +3253,20 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       match asConst (__eo_to_smt w) with
       | some (n, _) => !keptNames.contains n && mentionsNone fresh w
       | none => false
+    -- so do the values that a source expression assumes the typing of and says nothing else about, which
+    -- the solver takes to apply a function value to or to compare with others
+    let freeNames := checked.expressions.filterMap fun
+      | .expr [.atom "assume", .expr [.atom t, .atom w], .atom "true"] =>
+        if t.startsWith "typing." then some w else none
+      | _ => none
+    let freeArgs : List Term := if freeNames.isEmpty then [] else
+      (namedTerms checked freeNames.eraseDups).filterMap fun
+        | (_, .Apply (.Apply (.UOp .eq) w) _) => match asConst (__eo_to_smt w) with
+          | some (n, _) => if !keptNames.contains n && mentionsNone fresh w && compared fns w then some w
+            else none
+          | none => none
+        | _ => none
+    let witArgs := (witArgs ++ freeArgs).eraseDups
     -- an argument that is a function value of a type that no function of the script applies, which
     -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and
     -- which the query assumes of `true` (`assumeTyping`)

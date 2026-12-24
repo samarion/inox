@@ -205,8 +205,9 @@ def Link.sideOf (L : Link) (y : Id) : Option Expr :=
   | none => ((L.lm ++ L.lc).lookup y <|> L.lc.lookup y).map fun (ps, b, _) => .Lambda ps b
 
 /-- The expression of the input that the link `L` lowers to an expression of the query, `n` deep: with
-the functions, constructors and fields of the input for those of the query, and applications of function
-values for the calls of the functions that apply them or their codes. The variables `ws` are arguments
+the functions, constructors and fields of the input for those of the query, applications of function
+values for the calls of the functions that apply them or their codes, and the lambdas that functions without
+parameters lift (`Link.lf`) for the calls of these. The variables `ws` are arguments
 of witnesses, which name themselves. What has no name in the input stays. -/
 def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
   | 0, e => e
@@ -216,7 +217,7 @@ def Link.sideE (L : Link) (ws : List Id) : Nat → Expr → Expr
     let call := fun g es => match L.φ.find? (·.2 == g), es with
       | some (f, _), _ => .FunctionInvocation (L.fn f) (θ f) (es.map r)
       | none, f :: es => .Application (r f) (es.map r)
-      | none, [] => e
+      | none, [] => ((L.lf.lookup g).map fun (ps, b, _) => .Lambda ps b).getD e
     match e with
     | .Variable y => if ws.contains y then e else (L.sideOf y).getD e
     | .FunctionInvocation g [] (.FunctionInvocation c [] [] :: es) =>
@@ -437,12 +438,13 @@ def solverVarTys (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) 
   let names := logosNames checked (vars.map (·.1)).eraseDups
   vars.filterMap fun (x, T) => (names.lookup x).map (·, T)
 
-/-- The variables that the query of `r` assumes `true` of the typings of, or of those of their parts, and
-that the link `L` matches with none of the input, with their types, which `tys` gives: values that
-the solver only names. -/
+/-- The variables that the query of `r` assumes `true` of the typings of, or of those of their parts, or that
+it only compares with themselves, and that the link `L` matches with none of the input, with their types,
+which `tys` gives: values that the solver only names. -/
 def freeArgs (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) : List (Id × Ty) :=
   let asms := (queryOf r.tuples (appIds r) r.query).filterMap fun
     | .Assume a (.BooleanLiteral true) => some a
+    | .Equals (.Variable w) (.Variable w') => if w == w' then some (.Variable w) else none
     | _ => none
   if asms.isEmpty then [] else
   tys.filter fun (w, _) => (L.pre w).isNone && asms.any (occurs_free w ·)
@@ -450,9 +452,10 @@ def freeArgs (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) : List (Id 
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
 link `L`: of each witness whose function values are those of expressions of the input (`sideFrom`),
 arguments of other witnesses or applications at these, of a type of function values, after those of the
-values that the query only types (`anyDefs`), with those of the values that the witnesses compare them
-with (`allPasses`), and before those of any values of the types of their parameters (`codeArgWits`), and of
-the values that the solver only names (`freeArgs`), where `tys` are the types of variables of the query. -/
+values that the query only types (`anyDefs`, `freeArgs`), which a witness may be about, with those of the
+values that the witnesses compare them with (`allPasses`), and before those of any values of the types of
+their parameters (`codeArgWits`), and of the arguments of witnesses that no definition of these gives. The
+types of the variables of the query are `tys`. -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) :
     List DiffDef :=
   if !R.extEq then [] else
@@ -462,11 +465,14 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : 
     (witTsOf r (dataOf r) (sigsR r) Γ).map fun w => (w.app, w.a, w.b, w.ws.map Prod.fst)
   let Ts := (R.final ++ R.query).flatMap fun q => (lamsIn 1000 q).flatMap fun (qs, _) =>
     (param_types qs).flatMap fun T => T :: argTysOf 100 T
-  let vs := anyDefs Γ (((Ts ++ (L.tys.map (·.2.2) ++ tys.map (·.2))).map erase).foldl (init := []) fun acc T =>
+  let Ts := Ts ++ L.tys.map (·.2.2) ++ tys.map (·.2)
+  let vs := anyDefs Γ ((Ts.map erase).foldl (init := []) fun acc T =>
     if acc.any (tyEq 100 T) then acc else acc ++ [T]) R L
     (queryOf r.tuples (appIds r) r.query)
+  let fs := freeArgs r L tys
+  let vs := vs ++ anyPass (R.addVarsL vs) (fs.filter fun f => !ps.any (·.2.2.2.contains f.1))
   let ds := if ps.isEmpty then vs else allPasses R r L Γ (sideCands R) ps (2 * ps.length + 1) vs
-  ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ ++ freeArgs r L tys)
+  ds ++ anyPass (R.addVarsL ds) (codeArgWits R r L Γ ++ fs)
 
 theorem diffPass_ok [ByResults] (r : Inox.TermSteps) (L : Link) : ∀ (ps : List WitQ) (R : InputRead)
     (ws : List Id) (cs : List Expr), diffsCheckP R (diffPass r L R ws cs ps).1 = true
@@ -552,10 +558,12 @@ theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) 
   split
   · exact ⟨rfl, .inl rfl⟩
   · next h =>
+    have hv := fun Ts ws => diffsCheckP_append _ _ _ (anyDefs_ok (varsOf r.tuples (fnVars r.tuples r.fns)
+      (sigsR r) r.query) Ts (queryOf r.tuples (appIds r) r.query) R L) (anyPass_ok ws _)
     refine ⟨diffsCheckP_append _ _ _ ?_ (anyPass_ok _ _), .inr (by simpa using h)⟩
     split
-    · exact anyDefs_ok _ _ _ _ _
-    · exact allPasses_ok _ _ _ _ _ _ _ _ (anyDefs_ok _ _ _ _ _)
+    · exact hv _ _
+    · exact allPasses_ok _ _ _ _ _ _ _ _ (hv _ _)
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     (hEC : O.ExtCoherent) :
