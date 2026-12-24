@@ -709,7 +709,7 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   call, and the body of the lambda has there a value that the program finds equal to it, reading the chosen
   members of the classes. -/
   lamRuns : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ ks k, (L.sig R).apps g = some (ks, k) →
-    L.clsDisp R g = false → ∀ vs, CapturesOk E O R L F ps b vs → ∀ j, TakesCode (linkCT O (linkCd O R.program) R L)
+    (L.clsDisp R g = false ∨ codeIn k = true) → ∀ vs, CapturesOk E O R L F ps b vs → ∀ j, TakesCode (linkCT O (linkCd O R.program) R L)
       (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F) g j (lamClo ps b [] vs) →
     ∀ gg, linkGraph E O R r L Q es F g = some gg → ∀ us' a, gg (.IntV j :: us') = .Ok a →
       ∃ us u, Has (L.sig R).kinds (quotVals E O R L es F) (.tuple ks) (.TupleV us) ∧
@@ -1331,6 +1331,13 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     exact has_of_cls (Q := ValPart r) (G := fun g' => g' ∈ codesIn k)
       (fun g' x hg' hx ht hcg => hCR g ks k hg hc g' hg' x ht hcg ⟨j, w, vs, m, r, hj, hvs, hr, hx⟩)
       (fun vs y h hy => .comp h hy) ck (fun g h => h) .refl hTr hW
+  have hwc : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = true → ∀ j w, TakesCode CT C Cd g j w →
+      TypedCodeOf O R.program cd (L.dTy R g) w j ∧
+        erase (L.dTy R g) = .FunctionType (clsTys (L.fnTys R) ks) (clsTy (L.fnTys R) k) ∧ F w :=
+    fun g ks k hg hc j w hj => by
+    obtain ⟨hj1, B, hB, hb⟩ := hj
+    exact ⟨⟨codeOf_codesAt (B := B) (by simpa only [codesAt, hC0] using hB) hb, codeTy_val hj1.1⟩,
+      (hdc hg hc).2.2.1, hj1.2.1⟩
   have hAgr : AppsAgree Gs O R.program (L.sig R) C Cd CT N0 :=
     appsAgree_congruent (E := Bt) (E' := (L.sig R).eqSorts) (E'' := (L.sig R).clSorts)
       (T := L.dTy R) (cd := cd) off hO hTW hQt hKt (fun _ => .rfl) (fun _ => trivial) hS (fun s hs => hcmp s (hBt s hs)) hA.laws
@@ -1348,10 +1355,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun g ks k hg hc => hPl g ks k hg (by simpa using hc)) (classCd_link hO.toSoundRest).1
       (fun g ks k hg hc => hAt g ks k hg (by simpa using hc))
       (fun g ks k hg hc => ⟨(hdc hg hc).1, (hdc hg hc).2.1⟩)
-      (fun g ks k hg hc j w hj => by
-        obtain ⟨hj1, B, hB, hb⟩ := hj
-        exact ⟨⟨codeOf_codesAt (B := B) (by simpa only [codesAt, hC0] using hB) hb, codeTy_val hj1.1⟩,
-          (hdc hg hc).2.2.1, hj1.2.1⟩)
+      hwc
       hcodeS hcodeV hres
       (fun g ks k hg hc r hr => tvk_cls hcodeEx (hdc hg hc).2.1 hr (hdp hg).1)
   have hAp : AppsOk Gs G O R.program (L.sig R) C Cd CT := by
@@ -1705,10 +1709,34 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       obtain ⟨-, j', vs', _, hjv, ⟨w, us, n, hw, hus, hvks, hap⟩, -⟩ := appBy_some ha
       simp only [List.cons.injEq, Value.IntV.injEq] at hjv
       obtain ⟨rfl, rfl⟩ := hjv
-      obtain ⟨gd, hl, m, u, hu⟩ := app_same_code off hO hTW
-        (fun h => ⟨_, fapply_of_apply hO (hD ⟨w, hw.1.2.1⟩) h⟩) hQt hKt (fun _ => .rfl) (fun _ => trivial) hS
-        (fun s hs => hcmp s (hBt s hs)) hBK hN (hAK hg hdd hcg) (classCd_link hO.toSoundRest).1
-        (hAt g ks k hg hcg j w hw) (hAt g ks k hg hcg j _ hj) hus hap
+      -- the closure runs on the arguments, which are good arguments of the type of the dispatcher
+      obtain ⟨ts, u0, h5, hl, gd, m, u, hu⟩ : ∃ ts u0, erase (L.dTy R g) = .FunctionType ts u0 ∧
+          us.length = ts.length ∧
+          (∀ (i : Nat) t a, ts[i]? = some t → us[i]? = some a → GoodArg O R.program (LinkRep E O R.program) t a) ∧
+          ∃ m u, fapply noGraph O R.program m (lamClo ps b [] vs) us = .Ok u := by
+        cases hcd : L.clsDisp R g with
+        | false =>
+          have hcg : L.clsDisp R g = false := hcd
+          obtain ⟨gd, hl, m, u, hu⟩ := app_same_code off hO hTW
+            (fun h => ⟨_, fapply_of_apply hO (hD ⟨w, hw.1.2.1⟩) h⟩) hQt hKt (fun _ => .rfl) (fun _ => trivial) hS
+            (fun s hs => hcmp s (hBt s hs)) hBK hN (hAK hg hdd hcg) (classCd_link hO.toSoundRest).1
+            (hAt g ks k hg hcg j w hw) (hAt g ks k hg hcg j _ hj) hus hap
+          obtain ⟨ts, h5, hts⟩ := (hdk hg hcg).2.2.2.1
+          rw [hts hdd] at h5
+          exact ⟨_, _, h5, hl, gd, m, u, hu⟩
+        | true =>
+          have hci : codeIn k = true := hcg.resolve_left (by simp [hcd])
+          obtain ⟨cks, -, he, hsc⟩ := hdc hg hcd
+          obtain ⟨hl, gd⟩ := goodArgs_scalars (O := O) (Ps := R.program) (Rep := LinkRep E O R.program)
+            (fun g' v hv ts u he' => (hv.2.2 ts u he').1) (hsc hci) hus
+          obtain ⟨hc1, -, hF1⟩ := hwc g ks k hg hcd j w hw
+          obtain ⟨hc2, -, -⟩ := hwc g ks k hg hcd j _ hj
+          obtain ⟨-, m0, hm⟩ := (Inox.Quotient.classGraph_applied hO hF1).1 hap
+          have hcs := hc1.csame (classCd_link hO.toSoundRest).1 hc2
+          rw [he] at hcs
+          obtain ⟨m3, u1, h3, -⟩ := csame_apply hO hTW hcs (csames_of_cls off hcodeS cks hus hus hvks hvks)
+            (Inox.Truth.fapply_sound_guarded hO hTW hm)
+          exact ⟨_, _, he, hl, gd, _, u1, fapply_of_apply hO (hD ⟨w, hF1⟩) h3⟩
       obtain ⟨-, B, hB, hb⟩ := id hj
       obtain ⟨hk, r', hr', gg', hg1, hg2⟩ := hAp.ok g ks k hg _ hj.1 j B hB hb us us' hus hvks 1 u
         ((Inox.Quotient.classGraph_applied hO hj.1.2.1).2 ⟨by decide, _, hu⟩)
@@ -1727,9 +1755,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
             rw [Inox.Typing.bind_all_stuck_of_length _ _ h] at hb; cases hb
         · cases hu
         · cases hu
-      · obtain ⟨ts, h5, hts⟩ := (hdk hg hcg).2.2.2.1
-        rw [hts hdd] at h5
-        exact hlb c ps b g hlk vs hcap _ _ h5 hj.1 us hl gd m u hu
+      · exact hlb c ps b g hlk vs hcap _ _ h5 hj.1 us hl gd m u hu
     wraps := wrapsLink_of q11w
     disp := fun g ks k hg hcg gg hgg vs v hv => by
       have hA : Q.ans.contains g = false := by

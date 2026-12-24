@@ -663,6 +663,31 @@ theorem argsRel_scalars {O : Oracle} {Ps : Program} {Rep : Id → List Ty → Va
       rw [he]
       exact Inox.Quotient.argRel_fn.2 ⟨rfl, hc g _ h ts u he⟩
 
+/-- Arguments of scalar kinds and of codes of function values of function types, where these are congruent,
+are good arguments of their types. -/
+theorem goodArgs_scalars {O : Oracle} {Ps : Program} {Rep : Id → List Ty → Value → Prop}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {τc : Id → Ty}
+    (hc : ∀ g v, Cd.code g v → ∀ ts u, τc g = .FunctionType ts u → Inox.Quotient.CongruentT O Ps Rep ts u v) :
+    ∀ {ks : List LK}, (∀ i ∈ ks, i = .int ∨ i = .bool ∨ ∃ g ts u, i = .code g ∧ τc g = .FunctionType ts u) →
+      ∀ {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → vs.length = (clsTys τc ks).length ∧
+        ∀ (i : Nat) t a, (clsTys τc ks)[i]? = some t → vs[i]? = some a → GoodArg O Ps Rep t a
+  | [], _, _, .tupleNil => ⟨rfl, fun i _ _ h _ => by simp [clsTys] at h⟩
+  | k :: ks, hk, _ :: _, .tupleCons h hs => by
+    obtain ⟨hl, hg⟩ := goodArgs_scalars hc (fun i hi => hk i (.tail _ hi)) hs
+    refine ⟨by simp [clsTys, hl], fun i t a e1 e2 => ?_⟩
+    cases i with
+    | succ i => exact hg i t a (by simpa [clsTys] using e1) (by simpa using e2)
+    | zero =>
+      simp only [clsTys, List.getElem?_cons_zero, Option.some.injEq] at e1 e2
+      subst e1 e2
+      rcases hk k (.head _) with rfl | rfl | ⟨g, ts, u, rfl, he⟩
+      · cases h; exact ⟨.base rfl, .base rfl⟩
+      · cases h; exact ⟨.base rfl, .base rfl⟩
+      · cases h with | code h =>
+        show GoodArg O Ps Rep (τc g) _
+        rw [he]
+        exact hc g _ h ts u he
+
 /-- **The applications of one code have results of one lowering**, where the codes are by classes,
 and each function value of a code is a congruent one that the graph of the input answers with its
 results. -/

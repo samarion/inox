@@ -297,7 +297,7 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     · cases he
       rw [fapplyA_other (by intros; simp)] at hres
       cases hres
-  obtain ⟨us, u, hus, hvks, hu, hua, hlen, hbody⟩ := H.lamRuns c1 ps b h hl ks k hap (by simpa using hcls) vs hcap i hj gg hgg ws a hans
+  obtain ⟨us, u, hus, hvks, hu, hua, hlen, hbody⟩ := H.lamRuns c1 ps b h hl ks k hap (.inl (by simpa using hcls)) vs hcap i hj gg hgg ws a hans
   -- the body has a value there, which is lowered to that of the body of the equation
   obtain ⟨b1, hb1⟩ := bind_all_ok (ids := param_ids ps) (vs := us) (by rw [param_ids_length, hlen])
   obtain ⟨b2, hb2⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws) (by simpa using hws.length_eq.symm)
