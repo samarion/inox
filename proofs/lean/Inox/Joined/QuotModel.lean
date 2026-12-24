@@ -624,11 +624,21 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   srcs : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → linkSrc E O R F f = none
   /-- the graph answers the dispatchers -/
   answers : ∀ g p, (L.sig R).apps g = some p → ∃ gg, linkGraph E O R r L Q es F g = some gg
-  /-- Where the graph answers a dispatcher at the code of the closure of a lambda of `Link.lc`, the answer is
+  /-- The graph answers the function of the query that a lambda is lifted to (`Link.lf`), at what the values of
+  the variables that the lambda captures are lowered to, with a code that the dispatcher of the lambda takes for
+  its closure at these values. -/
+  lifts : ∀ c ps b g, L.lf.lookup c = some (ps, b, g) → ∃ gg, linkGraph E O R r L Q es F c = some gg ∧
+    ∀ ws vs, List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
+      LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
+        (quotVals E O R L es F) c p.1 w w') ((L.la.lookup c).getD []) ws →
+    CapturesOk E O R L F ps b vs ∧ ∃ j, gg ws = .Ok (.IntV j) ∧
+      TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
+        (quotVals E O R L es F) g j (lamClo ps b [] vs)
+  /-- Where the graph answers a dispatcher at the code of the closure of a lambda of `Link.lc` or `Link.lf`, the answer is
   what a value of the application of the closure is lowered to, on arguments that are lowered to those of the
   call, and the body of the lambda has there a value that the program finds equal to it, reading the chosen
   members of the classes. -/
-  lamRuns : ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → ∀ ks k, (L.sig R).apps g = some (ks, k) →
+  lamRuns : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ ks k, (L.sig R).apps g = some (ks, k) →
     ∀ vs, CapturesOk E O R L F ps b vs → ∀ j, TakesCode (linkCT O (linkCd O R.program) R L)
       (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F) g j (lamClo ps b [] vs) →
     ∀ gg, linkGraph E O R r L Q es F g = some gg → ∀ us' a, gg (.IntV j :: us') = .Ok a →
@@ -768,7 +778,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         Inox.Encoded.IsPrim w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w) →
       CodeTy O R L g (lamClo ps b tys vs) → FnVal E O R L F g (lamClo ps b tys vs))
-    (hlb : ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → ∀ vs, CapturesOk E O R L F ps b vs → ∀ ts u,
+    (hlb : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ vs, CapturesOk E O R L F ps b vs → ∀ ts u,
       erase (L.dTy R g) = .FunctionType ts u → FnVal E O R L F g (lamClo ps b [] vs) →
       ∀ us, us.length = ts.length → (∀ (i : Nat) t a, ts[i]? = some t → us[i]? = some a →
         GoodArg O R.program (LinkRep E O R.program) t a) →
@@ -1340,7 +1350,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws))) (.Lambda ps b))))) :=
     fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl)), fun _ _ hws =>
-      lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd hl hws⟩
+      lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (by rw [hl]; rfl) hws⟩
   -- the graph answers the functions that constant maps are lowered to with these maps
   have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
     intro g h
@@ -1495,6 +1505,15 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
           cases hgg'
       rw [ansGraph_none hA]
       exact hGa g p hg
+    lifts := fun c ps b g hl => by
+      have hm := Inox.Lowered.mem_of_lookup hl
+      have hlc0 : L.lc.lookup c = none := (lfCheck_spec ((lamsClosed_spec hlc).2.1 _ hm).1).2.2.2.2.2.2.2.2.1
+      have hl' : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by rw [hlc0]; exact hl
+      refine ⟨_, (ansGraph_none (q16 _ (List.mem_append_right _ hm)).2).trans (hGl c ps b _ (lams_lc hlc hl')),
+        fun ws vs hws => ?_⟩
+      have e := lamBy_link (Gs := Gs) off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd hl' hws
+      obtain ⟨-, a2, j, hj, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hl' hws e
+      exact ⟨a2, j, e.trans (congrArg _ hj), a3⟩
     lamRuns := fun c ps b g hlk ks k hg vs hcap j hj gg hgg us' a ha => by
       have hA : Q.ans.contains g = false := by
         cases h' : Q.ans.contains g with
@@ -1604,7 +1623,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     have hA := (q16 _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hl))).2
     rw [ansGraph_none hA, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl))] at e1
     cases e1
-    obtain ⟨a1, a2, j, rfl, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hl e2 e3
+    obtain ⟨a1, a2, j, rfl, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl (by rw [hl]; rfl) e2 e3
     exact ⟨a1, a2, j, e4, a3⟩
   exact ⟨vs', { toQuotBase := hBase, vars := ⟨bs, bs', h5, h6, h7.1, h8⟩ },
     fun e he => by

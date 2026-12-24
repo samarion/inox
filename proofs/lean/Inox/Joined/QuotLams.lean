@@ -339,7 +339,7 @@ theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
     (hQ : L.quots.isNone = false) (hjf : L.jf = []) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
-    {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) {ws : List Value}
+    {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g)) {ws : List Value}
     {vs : List Binding}
     (hws : List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
       LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws) :
@@ -347,8 +347,6 @@ theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
       .Ok (.IntV (linkCd O R.program (L.dTy R g) (.ClosureV ps b
         (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws))) (.Lambda ps b))))) := by
-  replace hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by
-    rw [hg]; rfl
   obtain ⟨-, hld, -⟩ := lamsClosed_lam h hg
   have hat : LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c ws
       (lamClo ps b [] vs) := by
@@ -429,7 +427,7 @@ theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : 
     exact ⟨_, lamOne_link off hO hTW h hQ hC hCd hg ws⟩
 
 /-- **The constant of a lambda has the code of its closure in the environment of the input**: where the
-graph `lamsBy` answers the constant `c` of a lambda of `Link.lc` with `v` at what the query passes for the
+graph `lamsBy` answers the constant `c` of a lambda of `Link.lc` or `Link.lf` with `v` at what the query passes for the
 variables that the lambda captures, which the values of the environment `vs` are lowered to, `v` is a code
 that the dispatcher `g` of the lambda takes for its closure in `vs`. The captured values are primitive or
 function values of `Cd`. -/
@@ -443,7 +441,7 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
         Inox.Encoded.IsPrim w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) →
       CodeTy O R L g (lamClo ps b tys vs) → Cd.code g (lamClo ps b tys vs))
-    {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) {ws : List Value}
+    {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g)) {ws : List Value}
     {vs : List Binding}
     (hws : List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
       LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws)
@@ -454,7 +452,6 @@ theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
       Inox.Encoded.IsPrim w = true ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) ∧
     ∃ j, v = .IntV j ∧
       TakesCode (linkCT O (linkCd O R.program) R L) C Cd g j (lamClo ps b [] vs) := by
-  replace hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by rw [hg]; rfl
   obtain ⟨-, hld, -⟩ := lamsClosed_lam h hg
   obtain ⟨hb, hrel, hpr⟩ := lc_caps hO h hg hC hCd hws
   obtain ⟨_, _, -, -, -, hco, hwf⟩ := lamRen_code hO hTW h hg (.inl rfl) (tys := []) (.inl rfl) hb hrel

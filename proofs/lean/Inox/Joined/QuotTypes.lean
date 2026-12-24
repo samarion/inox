@@ -856,7 +856,6 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     exact ⟨hcd, ⟨.inr ⟨ps, b, _, rfl, hcodes⟩, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, (key ts u he).1⟩⟩, key⟩
   · -- the bodies of these lambdas read the chosen members
     intro c ps b g hl vs hprim ts u he hfn us hus hgd n v hv
-    replace hl : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by rw [hl]; rfl
     obtain ⟨-, -, -, hcodes, -⟩ := lamsClosed_lam hlc hl
     obtain ⟨T, h1, h2, -⟩ := adm c ps b g hl ps b hcodes [] vs hfn.1 ts u he
     exact hReads ps b hcodes [] vs (fun y w hy hw => (hprim y w hy hw).imp id

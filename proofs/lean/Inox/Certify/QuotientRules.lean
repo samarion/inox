@@ -311,7 +311,8 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
         r.query).map Prod.fst) vs' = .Ok bs →
       SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
-      ∀ M, VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+      ∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
         T.Means G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (htotP : Inox.Rules.PredTotal G O (linkProgram R r L) (dataOf r) (sigsR r) tot) :
     ¬ SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -423,7 +424,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
               (fun c hc => hsat.2 c (hsub c (List.mem_append_left _ hc))) ht
         rcases holds_coveredITExt hO hty hTQ hS_sig hP hEnv hnd hbase hE hEB halls
           (fun _ x A _ hx => htot x A hx) (fun _ => hAdt) hqs htot hin hC
-          (T := T) (fun M hM _ => hLams hbs hS_sig hP hEnv M hM.1.2.1)
+          (T := T) (fun M hM hw => hLams hbs hS_sig hP hEnv M hw hM.1)
           (K := K) (fun M hM _ => hX M hM) (te := queryTe R r L (callVals r V)) (fun h => h)
           (fun _ _ h => by cases h) (Inox.Rules.failCall_spec hC) hBt ht with hcov | hhold
         · exact .inl hcov

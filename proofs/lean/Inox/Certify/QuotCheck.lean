@@ -372,7 +372,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
       fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
-    (fun hbs hS hP hEnv _ hV => quotLamTab_means H hO (hTW _) hty hsrc hS hP hbs hEnv hV)
+    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hty hsrc hS hP hbs hEnv hw hA)
     (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
@@ -534,9 +534,23 @@ theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (
   unfold queryRulesCheck queryTe
   rw [refinements_interps]
 
+theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
+    quotCapB { R with interps := is } r L Δ n k T u = quotCapB R r L Δ n k T u
+  | 0, _, _, _ => rfl
+  | n + 1, k, T, u => by
+    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n]
+
 theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLamTab R r L es := by
-  unfold quotLamTab quotLamCodes quotLamOk quotCapCtx
-  simp only [sig_interps, ctx_interps]
+  have h1 : quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by
+    funext e h ps b Γ
+    simp only [quotBodyOk, sig_interps]
+  have h2 : quotLamOk { R with interps := is } r L es = quotLamOk R r L es := by
+    funext e
+    simp only [quotLamOk, h1, ctx_interps]
+  have h3 : quotLiftOk { R with interps := is } r L es = quotLiftOk R r L es := by
+    funext l
+    simp only [quotLiftOk, h1, sig_interps, quotCapB_interps]
+  simp only [quotLamTab, quotLamCodes, quotLiftCodes, h2, h3]
 
 theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L = linkQuants R r L := by
   unfold linkQuants; rw [refs_interps]
