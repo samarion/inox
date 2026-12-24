@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.Ctx
 public import Inox.Rules.LamReach
 public import Inox.Reached.Total
@@ -289,7 +290,7 @@ def lamFailClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (
             fs.contains (smtHead lhs)).flatMap fun lhs =>
               qs.filterMap (lamFailClause? r p J D S prem lhs)
       | none => []
-    | none => []).eraseDups
+    | none => []).uniqT
 
 /-- A term of the query that is the code of a lambda, `ref`, where `guard` holds. The query may never
 apply the lambda. -/

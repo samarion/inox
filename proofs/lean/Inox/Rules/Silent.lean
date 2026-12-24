@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.Kinds
 import all Inox.Semantics
 import all Cpc.Logos
@@ -62,7 +63,7 @@ def silents (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps
 def silentClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) :
     List SmtTerm :=
   let Q := silents D S Γ r
-  (((boolApps r).filter fun q => Q.contains q.1).map fun q => SmtTerm.not q.2).eraseDups
+  (((boolApps r).filter fun q => Q.contains q.1).map fun q => SmtTerm.not q.2).uniqT
 
 /-- The symbols of `Q` have the default values of their sorts: functions that are false everywhere. -/
 def Silent (Q : List (native_String × SmtType)) (M : SmtModel) : Prop :=

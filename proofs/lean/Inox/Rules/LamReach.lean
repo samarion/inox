@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.FactRules
 public import Inox.Rules.Flat
 public import Inox.Rules.LamExtract
@@ -137,7 +138,8 @@ def altEqs (K : List (SmtTerm × Bool)) (hs : List SmtTerm) : List (SmtTerm × B
 
 /-- The literals `K`, also with the definitions of constants in place, where that changes them. -/
 def _root_.Inox.Bridge.Paths.withNorm (p : Paths) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
-  K ++ (K.map fun k => (p.norm k.1, k.2)).filter fun k => !K.contains k
+  let σ := p.binds
+  K ++ (K.map fun k => (flatT (normT σ 8 k.1), k.2)).filter fun k => !K.contains k
 
 /-- The literals `K`, with the constants whose definitions hold under these, such as the one that names
 that an instance and what it is in are active, up to `n` times over. -/
@@ -152,15 +154,16 @@ evaluation goes through, and the equalities of the terms of `hs` that follow fro
 def _root_.Inox.Bridge.Paths.knowEq (p : Paths) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm)
     (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
   let K := p.withDefined 8 K
+  let σ := p.binds
   let K' := p.withNorm K ++ p.defs.map (fun d => (.eq d.1 d.2, true)) ++
-    (hs.filter valueSortB).map (fun h => (.eq h (p.norm h), true)) ++
+    (hs.filter valueSortB).map (fun h => (.eq h (flatT (normT σ 8 h)), true)) ++
     ((hs.filter fun h => calledIn J K h || reachedBy p.eqs p.base p.alls J K h).filterMap (eqInstOfCall? p.eqs)).map (·, true)
-  (K' ++ altEqs K' hs).eraseDups
+  (K' ++ altEqs K' hs).uniqL
 
 /-- The lambdas of `qs` that the calls of `J` apply under `K`, with the arguments. -/
 def lamAppsIn (D : List Data) (qs : List LamCode) (J : List (SmtTerm × SmtTerm))
     (K : List (SmtTerm × Bool)) : List (LamCode × List SmtTerm) :=
-  (((J.filter fun j => decide (known K j.1 = some true)).map Prod.snd).eraseDups).flatMap fun c =>
+  (((J.filter fun j => decide (known K j.1 = some true)).map Prod.snd).uniqT).flatMap fun c =>
     match smtArgs c with
     | u :: us => (qs.filter fun q => decide (c = q.call D (u :: us)) && valueSortB q.code &&
         termEqIn K u q.code && conjunctsTrueIn K (.Boolean true) q.guard &&
@@ -183,7 +186,7 @@ def _root_.Inox.Bridge.Paths.lamIn (p : Paths) (D : List Data) (S : List Sig) (q
   | 0, K => K
   | n + 1, K =>
     let E := (p.lamEqs D S qs J K).filter fun e => !K.contains e
-    if E.isEmpty then K else p.lamIn D S qs J hs n (((K ++ E) ++ altEqs (K ++ E) hs).eraseDups)
+    if E.isEmpty then K else p.lamIn D S qs J hs n (((K ++ E) ++ altEqs (K ++ E) hs).uniqL)
 
 /-- What `knowEq` makes known, with what the lambdas of `qs` give at the calls of `J` (`lamIn`). -/
 def _root_.Inox.Bridge.Paths.knowLam (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
@@ -233,8 +236,8 @@ def lamIter (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode) (hs :
 
 /-- The calls of `cands` by their guards. -/
 def byGuard (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × List SmtTerm) :=
-  ((cands.map Prod.fst).eraseDups).map fun g =>
-    (g, ((cands.filter fun q => decide (q.1 = g)).map Prod.snd).eraseDups)
+  ((cands.map Prod.fst).uniqT).map fun g =>
+    (g, ((cands.filter fun q => decide (q.1 = g)).map Prod.snd).uniqT)
 
 /-- The function values that the calls `cs` apply, of the dispatchers of the lambdas `qs`, with the
 calls in them. -/
@@ -242,7 +245,7 @@ def appliedValues (p : Paths) (D : List Data) (qs : List LamCode) (cs : List Smt
   ((cs.filter fun c => qs.any fun q => decide (smtHead c = q.head D)).flatMap fun c =>
     match smtArgs c with
     | u :: _ => u :: p.norm u :: appTerms (p.norm u)
-    | [] => []).eraseDups
+    | [] => []).uniqT
 
 /-- The calls `J`, and the candidates of `r` that evaluation goes through given these, in the
 bodies of the functions and of the lambdas `qs`. -/
@@ -254,6 +257,215 @@ def lamCalls (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs : Li
     lamIter p D S (((qs.filter (lamCodeB D S)).map (LamCode.norm p)).filter (lamCodeB D S)) (appliedValues p D qs
       ((r.facts.map __eo_to_smt).flatMap appTerms ++ p.defs.flatMap fun d => appTerms d.2)) gs
       gs.length (J ++ J.map fun j => (j.1, p.normCall j.2))
+
+/-! ## The compiled check
+
+The calls of a large certificate are thousands, under the literals of hundreds of guards. `lamCallsM`,
+which `lamCalls` is compiled to, reads the base clauses and the equations as terms once, and looks the
+literals of a guard up in a table (`litMap`), which it does once for the calls that they make known. -/
+
+/-- `termTrueIn` of `true`, given the table `m` of `K`. -/
+def trueInM (m : LitMap) (K : List (SmtTerm × Bool)) (t : SmtTerm) : Bool :=
+  decide (t = .Boolean true) || ((m[t]?).isSome && K.contains (t, true))
+
+theorem known_isSome {t : SmtTerm} {b : Bool} : ∀ {K : List (SmtTerm × Bool)}, (t, b) ∈ K →
+    (known K t).isSome = true
+  | q :: K, h => by
+    rw [known]
+    split
+    · rfl
+    · next hq =>
+      rcases List.mem_cons.mp h with rfl | h
+      · exact absurd rfl hq
+      · exact known_isSome h
+
+theorem trueInM_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) :
+    trueInM (litMap K) K t = termTrueIn K (.Boolean true) t := by
+  rw [trueInM, termTrueIn, litMap_get, Bool.or_self]
+  cases h : K.contains (t, true) with
+  | false => rw [Bool.and_false]
+  | true => rw [known_isSome (List.contains_iff_mem.mp h), Bool.and_true]
+
+/-- `Paths.withDefined`, with the literals in a table. -/
+def withDefinedM (p : Paths) : Nat → List (SmtTerm × Bool) → List (SmtTerm × Bool)
+  | 0, K => K
+  | n + 1, K =>
+    let m := litMap K
+    let new := p.defs.filter fun d => (m[d.1]?).isNone && ((conjuncts d.2).all (trueInM m K) &&
+      decide (__smtx_typeof d.2 = SmtType.Bool))
+    if new.isEmpty then K else withDefinedM p n (K ++ new.map fun d => (d.1, true))
+
+theorem withDefinedM_eq (p : Paths) : ∀ (n : Nat) (K : List (SmtTerm × Bool)),
+    withDefinedM p n K = p.withDefined n K
+  | 0, _ => rfl
+  | n + 1, K => by
+    have h : (fun d : SmtTerm × SmtTerm => ((litMap K)[d.1]?).isNone &&
+        ((conjuncts d.2).all (trueInM (litMap K) K) && decide (__smtx_typeof d.2 = SmtType.Bool))) =
+        fun d => (known K d.1).isNone && conjunctsTrueIn K (.Boolean true) d.2 := by
+      funext d
+      rw [litMap_get, conjunctsTrueIn, Bool.and_comm ((conjuncts d.2).all _),
+        funext (trueInM_eq K)]
+    simp only [withDefinedM, Paths.withDefined, h, withDefinedM_eq p n]
+
+/-- The calls of `J` whose guards `K` makes true. -/
+def knownCalls (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) : List (SmtTerm × SmtTerm) :=
+  let m := litMap K
+  J.filter fun j => decide (m[j.1]? = some true)
+
+theorem knownCalls_eq (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) :
+    knownCalls J K = J.filter fun j => decide (known K j.1 = some true) := by
+  simp only [knownCalls, litMap_get]
+
+/-- `reachedBy0`, where `B` and `E` are the terms of the base clauses and of the equations, and `J` the
+calls whose guards `K` makes true. -/
+def reachedBy0M (B : List SmtTerm) (E : List (Equation × SmtTerm))
+    (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  B.any (fun t => reaches K c true t) ||
+    alls.any (fun a => (smtArgs c).any fun u => reachesAll K c a u) ||
+    J.any fun p => E.any fun e => match e.2 with
+      | .eq lhs rhs =>
+        decide (smtHead lhs = smtHead p.2) && paramsB e.1.params (smtArgs p.2) &&
+          reachesW (substSmt (bindParams e.1.params (smtArgs p.2))) K c true rhs
+      | _ => false
+
+theorem reachedBy0M_eq (eqs : List Equation) (base : List Term)
+    (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    reachedBy0M (base.map __eo_to_smt) (eqs.map fun e => (e, __eo_to_smt e.term)) alls (knownCalls
+        J K) K c =
+      reachedBy0 eqs base alls J K c := by
+  simp only [reachedBy0M, reachedBy0, reachesBody, knownCalls_eq, List.any_filter, List.any_map]
+  rfl
+
+/-- `reachedBy`, as `reachedBy0M`. -/
+def reachedByM (B : List SmtTerm) (E : List (Equation × SmtTerm))
+    (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  reachedBy0M B E alls J K c || (eqAlts K c).any (reachedBy0M B E alls J K)
+
+/-- `Paths.knowLam`, as `reachedBy0M`, where `σ` are the definitions `p.binds`, `H` the terms of `hs`
+that have a value, each equated with itself where these are in place, and `F` the definitions of `p` as
+literals. -/
+def knowLamM (p : Paths) (B : List SmtTerm) (E : List (Equation × SmtTerm))
+    (σ : List (native_String × SmtType × SmtTerm)) (F : List (SmtTerm × Bool)) (D : List Data) (S :
+        List Sig)
+    (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm) (K : List (SmtTerm × Bool)) :
+    List (SmtTerm × Bool) :=
+  let K := withDefinedM p 8 K
+  let Jk := knownCalls J K
+  let K' := K ++ (K.map fun k => (flatT (normT σ 8 k.1), k.2)).filter (fun k => !K.contains k) ++ F ++
+    ((hs.filter fun h => Jk.any (fun j => decide (j.2 = h)) || reachedByM B E p.alls Jk K h).filterMap
+      (eqInstOfCall? p.eqs)).map (·, true)
+  p.lamIn D S qs J hs J.length (K' ++ altEqs K' hs).uniqL
+
+/-- `Paths.reachedLam`, as `reachedBy0M`, where `A` are the applications `lamAppsIn`. -/
+def reachedLamM (p : Paths) (B : List SmtTerm) (E : List (Equation × SmtTerm)) (D : List Data) (S :
+    List Sig)
+    (J : List (SmtTerm × SmtTerm)) (A : List (LamCode × List SmtTerm)) (K : List (SmtTerm × Bool))
+    (c : SmtTerm) : Bool :=
+  reachedByM B E p.alls J K c || (c :: eqAlts K c).any fun c' =>
+    J.any (fun j => decide (j.2 = c')) ||
+      A.any fun a => reachesW (substSmt (a.1.subst D a.2)) K c' true (a.1.bodyT D S)
+
+theorem calledIn_known (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    (knownCalls J K).any (fun j => decide (j.2 = c)) = calledIn J K c := by
+  simp only [knownCalls_eq, List.any_filter, calledIn, Bool.and_comm]
+
+theorem reachedByM_eq (eqs : List Equation) (base : List Term)
+    (alls : List (native_String × SmtType × SmtTerm)) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    reachedByM (base.map __eo_to_smt) (eqs.map fun e => (e, __eo_to_smt e.term)) alls (knownCalls J
+        K) K c =
+      reachedBy eqs base alls J K c := by
+  rw [reachedByM, reachedBy, reachedBy0M_eq]
+  congr 2
+  funext c'
+  exact reachedBy0M_eq ..
+
+/-- The literals of the definitions of `p`, and of those of the terms `hs`, for `knowLamM`. -/
+def defLits (p : Paths) (σ : List (native_String × SmtType × SmtTerm)) (hs : List SmtTerm) :
+    List (SmtTerm × Bool) :=
+  p.defs.map (fun d => (.eq d.1 d.2, true)) ++
+    (hs.filter valueSortB).map fun h => (.eq h (flatT (normT σ 8 h)), true)
+
+theorem knowLamM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
+    (J : List (SmtTerm × SmtTerm)) (hs : List SmtTerm) (K : List (SmtTerm × Bool)) :
+    knowLamM p (p.base.map __eo_to_smt) (p.eqs.map fun e => (e, __eo_to_smt e.term)) p.binds
+      (defLits p p.binds hs) D S qs J hs K = p.knowLam D S qs J hs K := by
+  simp only [knowLamM, Paths.knowLam, Paths.knowEq, Paths.withNorm, defLits, withDefinedM_eq,
+    calledIn_known, reachedByM_eq, List.append_assoc]
+
+theorem reachedLamM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
+    (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) :
+    reachedLamM p (p.base.map __eo_to_smt) (p.eqs.map fun e => (e, __eo_to_smt e.term)) D S
+      (knownCalls J K) (lamAppsIn D qs J K) K c = p.reachedLam D S qs J K c := by
+  simp only [reachedLamM, Paths.reachedLam, calledIn_known, reachedByM_eq]
+
+/-- `lamStep`, as `knowLamM`. -/
+def lamStepM (p : Paths) (B : List SmtTerm) (E : List (Equation × SmtTerm))
+    (σ : List (native_String × SmtType × SmtTerm)) (F : List (SmtTerm × Bool)) (D : List Data) (S :
+        List Sig)
+    (qs : List LamCode) (hs : List SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) (g : SmtTerm) (cs : List SmtTerm) : List (SmtTerm × SmtTerm) :=
+  let new := cs.filter fun c => !J.contains (g, c)
+  if new.isEmpty then J
+  else
+    let KK := (p.casesOf g).map fun Ks => Ks.map fun K =>
+      let K := knowLamM p B E σ F D S qs J hs K
+      (K, knownCalls J K, lamAppsIn D qs J K)
+    let new := new.map fun c => (c, spine (smtHead c) ((smtArgs c).map fun t => flatT (normT σ 8 t)))
+    ((new.filter fun c => KK.any fun Ks => Ks.all fun K =>
+      reachedLamM p B E D S K.2.1 K.2.2 K.1 c.1 || reachedLamM p B E D S K.2.1 K.2.2 K.1 c.2 ||
+        reachedLamM p B E D S K.2.1 K.2.2 K.1 (p.pickCall K.1 c.1)).flatMap fun c =>
+        [(g, c.1), (g, c.2)]) ++ J
+
+theorem lamStepM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode) (hs : List SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) (g : SmtTerm) (cs : List SmtTerm) :
+    lamStepM p (p.base.map __eo_to_smt) (p.eqs.map fun e => (e, __eo_to_smt e.term)) p.binds
+      (defLits p p.binds hs) D S qs hs J g cs = lamStep p D S qs hs J g cs := by
+  simp only [lamStepM, lamStep, knowLamM_eq, List.any_map, List.all_map, List.filter_map,
+      List.flatMap_map,
+    Function.comp_def, reachedLamM_eq]
+  rfl
+
+/-- `lamIter`, as `knowLamM`. -/
+def lamIterM (p : Paths) (B : List SmtTerm) (E : List (Equation × SmtTerm))
+    (σ : List (native_String × SmtType × SmtTerm)) (F : List (SmtTerm × Bool)) (D : List Data) (S :
+        List Sig)
+    (qs : List LamCode) (hs : List SmtTerm) (gs : List (SmtTerm × List SmtTerm)) :
+    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, J => J
+  | n + 1, J =>
+    let J' := gs.foldl (fun J g => lamStepM p B E σ F D S qs hs J g.1 g.2) J
+    if J'.length = J.length then J else lamIterM p B E σ F D S qs hs gs n J'
+
+theorem lamIterM_eq (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode) (hs : List SmtTerm)
+    (gs : List (SmtTerm × List SmtTerm)) : ∀ (n : Nat) (J : List (SmtTerm × SmtTerm)),
+    lamIterM p (p.base.map __eo_to_smt) (p.eqs.map fun e => (e, __eo_to_smt e.term)) p.binds
+      (defLits p p.binds hs) D S qs hs gs n J = lamIter p D S qs hs gs n J
+  | 0, _ => rfl
+  | n + 1, J => by simp only [lamIterM, lamIter, lamStepM_eq, lamIterM_eq p D S qs hs gs n]
+
+/-- `lamCalls`, as `lamIterM`. -/
+def lamCallsM (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
+    (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  if qs.isEmpty || !dataCheck D then J
+  else
+    let gs := byGuard (callCands r)
+    let σ := p.binds
+    let hs := appliedValues p D qs
+      ((r.facts.map __eo_to_smt).flatMap appTerms ++ p.defs.flatMap fun d => appTerms d.2)
+    lamIterM p (p.base.map __eo_to_smt) (p.eqs.map fun e => (e, __eo_to_smt e.term)) σ (defLits p σ
+        hs) D S
+      (((qs.filter (lamCodeB D S)).map (LamCode.norm p)).filter (lamCodeB D S)) hs gs
+      gs.length (J ++ J.map fun j => (j.1, spine (smtHead j.2) ((smtArgs j.2).map fun t => flatT
+          (normT σ 8 t))))
+
+@[csimp] theorem lamCalls_eqM : @lamCalls = @lamCallsM := by
+  funext r p D S qs J
+  simp only [lamCallsM, lamIterM_eq]
+  rfl
 
 /-! ## Its soundness -/
 

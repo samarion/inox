@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.Kinds
 import all Inox.Semantics
 import all Cpc.Logos
@@ -32,7 +33,7 @@ guard of its clause. -/
 def clauseCalls (r : TermSteps) (keep : SmtTerm → Bool) : List (SmtTerm × SmtTerm) :=
   (((extend r.base r.fresh ++ r.facts).map __eo_to_smt).flatMap fun
     | .imp g t => ((appTerms t).filter keep).map (g, ·)
-    | t => ((appTerms t).filter keep).map (.Boolean true, ·)).eraseDups
+    | t => ((appTerms t).filter keep).map (.Boolean true, ·)).uniqP
 
 /-- The calls of `clauseCalls` that evaluation goes through where their guards hold, given that those
 of `J` give values where theirs do. -/

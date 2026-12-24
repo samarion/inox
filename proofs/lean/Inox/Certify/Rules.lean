@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.Theorem
 public import Inox.Rules.Typed
 public import Inox.Rules.CxVacuous
@@ -691,7 +692,7 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
 /-- The applications in the clauses `C` of a function to the two sides of an equation of `ks` are equal
 where the equation holds: what `C` has of the one says it of the other. -/
 def congClauses (ks C : List SmtTerm) : List SmtTerm :=
-  let as := (C.flatMap appTerms).eraseDups
+  let as := (C.flatMap appTerms).uniqT
   ks.flatMap fun
     | .eq a b =>
       if __smtx_typeof a ≠ .RegLan ∧ __smtx_typeof a ≠ .None then as.filterMap fun
@@ -778,7 +779,7 @@ def clauseAtoms : SmtTerm → List SmtTerm
 /-- The comparisons in the clauses `C` of an application are those of the term that an equation of `C`
 says it equals, where the equation holds. -/
 def cmpClauses (C : List SmtTerm) : List SmtTerm :=
-  let as := (C.flatMap clauseAtoms).eraseDups
+  let as := (C.flatMap clauseAtoms).uniqT
   let cs := as.filter fun
     | .lt .. | .leq .. | .gt .. | .geq .. => true
     | _ => false
@@ -825,8 +826,8 @@ blockers of `r`, each as a clause that says that it implies itself. The typing o
 one of the other where the two are equal (`Inox.Joined.eqPaths`): Inox instantiates the contract
 of a function value at the arguments of each function value that it equals. -/
 def sameFns (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
-  let fs := (J.filterMap fun q => (smtArgs q.2).head?).eraseDups
-  ((Inox.Rules.pathsI r).enab.flatMap fun q => q.2.flatMap clauseAtoms).eraseDups.filterMap fun
+  let fs := (J.filterMap fun q => (smtArgs q.2).head?).uniqT
+  ((Inox.Rules.pathsI r).enab.flatMap fun q => q.2.flatMap clauseAtoms).uniqT.filterMap fun
     | .eq a b => if a ≠ b ∧ fs.contains a ∧ fs.contains b then some (.imp (.eq a b) (.eq a b)) else none
     | _ => none
 
@@ -1164,7 +1165,7 @@ def valuesOf (R : InputRead) (r : TermSteps) (L : Link) : List (SmtTerm × SmtTe
   let C := if qf.isEmpty then [] else
     (let D := dataOf r
     (Inox.Rules.clauseCalls r fun c => qf.any fun q => decide (smtHead c = q.head D)).map
-      Prod.snd).eraseDups
+      Prod.snd).uniqT
   let D := dataOf r
   let S := sigsR r
   valuesIter R r L qf C 4
@@ -1244,9 +1245,9 @@ theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 the results of these calls (`callFacts`). -/
 def callEqsAt (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let E := defClauses r J ++
-    freeClauses (freeFns R r L) (dataOf r) (sigsR r) (linkVals R r L J) J (J.map Prod.snd).eraseDups
+    freeClauses (freeFns R r L) (dataOf r) (sigsR r) (linkVals R r L J) J (J.map Prod.snd).uniqT
   E ++ (viaClauses (Inox.Rules.baseCtx r) E ++
-    (J.flatMap (callFacts (dataOf r) (sigsR r) (callDefs r (freeFns R r L)) false)).eraseDups)
+    (J.flatMap (callFacts (dataOf r) (sigsR r) (callDefs r (freeFns R r L)) false)).uniqT)
 
 /-- `callEqsAt` of the calls of `valuesOf`. -/
 def callEqs (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
@@ -1325,7 +1326,7 @@ def holdersOf (ts : List SmtTerm) : Nat → List SmtTerm → List SmtTerm
 /-- The terms at which `witInsts` instantiates the quantifiers: the function values of `ws`, and the
 tuples and the constructions of the script that hold these (`holdersOf`). -/
 def witHolders (r : TermSteps) (ws : List Inox.TypedTerms.ArgWit) : List SmtTerm :=
-  let ks := (ws.map (·.t.z)).eraseDups
+  let ks := (ws.map (·.t.z)).uniqT
   if ks.isEmpty then [] else holdersOf (scriptTerms r) 8 ks
 
 /-- The arguments of the applications in the instances of the bodies of quantifiers that are of the
@@ -1337,7 +1338,7 @@ def guardedArgs (r : TermSteps) (L : Link) : List SmtTerm :=
   if Ts.isEmpty then [] else
   let ts := (r.facts.zip r.tags).flatMap fun (t, tag) =>
     if tag == some ("forall", "body") then Inox.Rules.groundsSmt [__eo_to_smt t] else []
-  (ts.eraseDups.flatMap smtArgs).eraseDups.filter fun u => match __smtx_typeof u with
+  (ts.uniqT.flatMap smtArgs).uniqT.filter fun u => match __smtx_typeof u with
     | .Datatype n d => Ts.any fun T => decide (T = .Datatype n d)
     | _ => false
 
@@ -1348,7 +1349,7 @@ these arguments are, and `cmpClauses` compares them. Also those at `guardedArgs`
 from others, such as that of a list from those of its tail and of its head. -/
 def witInsts (R : InputRead) (r : TermSteps) (L : Link) (X : List SmtTerm) : List SmtTerm :=
   let zs := witHolders r (witsOf R r L)
-  let ks := (zs ++ guardedArgs r L).eraseDups
+  let ks := (zs ++ guardedArgs r L).uniqT
   if ks.isEmpty then [] else
   altInstClauses r (teOf R r L) ks ++ (failInstClauses r (teOf R r L) ks ++
     if zs.isEmpty then [] else cmpClauses X)
@@ -1379,7 +1380,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   withSel <| T ++
     (callEqs R r L ++
       (typsXD R r L (knownBuild R r L V gs)
-        ((symCalls r).flatMap smtArgs ++ witHolders r ws ++ guardedArgs r L).eraseDups ++
+        ((symCalls r).flatMap smtArgs ++ witHolders r ws ++ guardedArgs r L).uniqT ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
@@ -1493,13 +1494,13 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
   let ws := witsOf R r L
   let zs := witHolders r ws
   let as := guardedArgs r L
-  let ks := (zs ++ as).eraseDups
+  let ks := (zs ++ as).uniqT
   let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J) (sameFns r J)
   let A := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J T
   withSel <| A ++
     (te.eqs ++
-      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ zs ++ as).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ zs ++ as).uniqT ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
@@ -2017,7 +2018,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     intro M hM hsat c hc
     have hE : ∀ c ∈ defClauses r (valuesOf R r L) ++
         freeClauses (freeFns R r L) (dataOf r) (sigsR r) (linkVals R r L (valuesOf R r L))
-          (valuesOf R r L) ((valuesOf R r L).map Prod.snd).eraseDups,
+          (valuesOf R r L) ((valuesOf R r L).map Prod.snd).uniqT,
         __smtx_model_eval M c = SmtValue.Boolean true := by
       intro c hc
       rcases List.mem_append.mp hc with hc | hc

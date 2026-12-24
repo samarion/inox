@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.SameTrV
 public import Inox.Lowered.RepK
 public import Inox.Lowered.TypingOf
@@ -167,7 +168,7 @@ structure Scan where
 /-- What the steps read of the clauses `Cs` and of the terms `ts`, where the terms `dflts` are the
 defaults of maps, and the datatypes of `fo` are of fields of first-order kinds. -/
 def scanOf (Cs ts : List SmtTerm) (dflts : List (SmtTerm × SmtTerm)) (fo : Id → Bool) : Scan :=
-  let ss := (ts.flatMap subterms).eraseDups
+  let ss := (ts.flatMap subterms).uniqT
   { defs := constDefs Cs
     chosen := ss.filterMap fun | .map_diff S (.set_empty T) => some (S, T) | _ => none
     members := ss.filterMap fun | .set_member a S => some (a, S) | _ => none

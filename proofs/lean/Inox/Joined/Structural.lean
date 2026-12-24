@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Joined.BodyVal
 public import Inox.Joined.MemberLaws
 public import Inox.Rules.RefFacts
@@ -134,7 +135,7 @@ def structAt (D : List Data) (S : List Sig) (es : List FnDef) (T : List Id) (e :
   let G := defCondsOf D S J e xs
   paramsB (ptys D s.params) xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
     let F := J.flatMap (callFacts D S es true)
-    G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).eraseDups)))
+    G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).uniqT)))
 
 /-- The functions among those of `es` that `structAt` accepts, after `T`, `n` times
 over. -/

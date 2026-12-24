@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.FactRules
 public import Inox.Rules.RefCall
 public import Inox.Rules.ForallImp
@@ -100,7 +101,7 @@ def cxCallClauses (r : TermSteps) (checks : List (SmtTerm × SmtTerm)) : List Sm
 /-- The subterms of the terms `ts` that mention no variable: the terms a quantifier may be
 instantiated at. -/
 def groundsSmt (ts : List SmtTerm) : List SmtTerm :=
-  ((ts.flatMap subtermsSmt).filter fun u => noVarB u && plainHead u).eraseDups
+  ((ts.flatMap subtermsSmt).filter fun u => noVarB u && plainHead u).uniqT
 
 /-- The quantifier `Q` that the check `u` of the call `c` makes it, `(= c Q)`, or that it makes
 hold where it does, `(=> c Q)`. -/

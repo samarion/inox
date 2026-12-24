@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Certify.CodeFails
 public import Inox.Certify.LamRefs
 public import Inox.Rules.Silent
@@ -721,7 +722,7 @@ theorem witTys_ctx {R : InputRead} {L : Link} {ts : List TRef} : ∀ p ∈ witTy
 def reachTerms (f : SmtTerm → List SmtTerm) : Nat → List SmtTerm → List SmtTerm
   | 0, zs => zs
   | n + 1, zs =>
-    let ws := ((zs.flatMap f).filter fun w => !zs.contains w).eraseDups
+    let ws := ((zs.flatMap f).filter fun w => !zs.contains w).uniqT
     if ws.isEmpty then zs else reachTerms f n (zs ++ ws)
 
 /-- The terms that the equations `es` say equal to `z`, through the fields of the constructor
@@ -799,7 +800,7 @@ equal to these: the arguments of these, and the terms that it says equal to thes
 an argument is a name of a lambda. -/
 def selClauses (r : TermSteps) : List SmtTerm :=
   let es := scriptEqs r
-  let qs := (saidEqs r).eraseDups
+  let qs := (saidEqs r).uniqP
   ((scriptTerms r).flatMap fun
     | .Apply (.DtSel s d i j) x => ((x, selR x) :: es).flatMap fun (a, b) =>
         let b := if a = x then b else a
@@ -923,7 +924,7 @@ alone: `takeWits` prefers the last ones, so that arguments for one of two lambda
 list are not taken for the other one, where the script only tests whether a component is that lambda. -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
     (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
-  witCandsBy (scriptEqs r) R r L names ts ++ (witCandsBy (saidEqs r).eraseDups R r L names ts ++
+  witCandsBy (scriptEqs r) R r L names ts ++ (witCandsBy (saidEqs r).uniqP R r L names ts ++
     witCandsBy [] R r L names ts)
 
 theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}

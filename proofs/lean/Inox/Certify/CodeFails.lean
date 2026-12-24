@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Certify.Lambdas
 public import Inox.Bridge.FailBody
 public import Inox.Joined.AppResults
@@ -190,12 +191,12 @@ def calledClauses (D : List Data) (ps : List (Sig × Sig)) (J : List (SmtTerm ×
 
 /-- The arguments that the terms `ts` have the function `sf` of. -/
 def failArgsIn (D : List Data) (ts : List SmtTerm) (sf : Sig) : List (List SmtTerm) :=
-  (ts.filterMap fun t => if t = callT D sf (smtArgs t) then some (smtArgs t) else none).eraseDups
+  (ts.filterMap fun t => if t = callT D sf (smtArgs t) then some (smtArgs t) else none).uniqTs
 
 /-- The arguments `as`, and each where one of the terms `zs` is the function value: a script may say
 what the application of a lambda is only where another term is known to be the lambda. -/
 def withCodes (zs : List SmtTerm) (as : List (List SmtTerm)) : List (List SmtTerm) :=
-  (as ++ as.flatMap fun us => zs.map fun z => z :: us.tail).eraseDups
+  (as ++ as.flatMap fun us => zs.map fun z => z :: us.tail).uniqTs
 
 /-- The applications of codes that the terms `ts` say the failures of, and those of the codes `zs` to
 the same arguments, which have values unless they fail. -/
@@ -892,7 +893,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO 
 /-- The terms of the script `r`: of its base clauses, of the definitions of its fresh symbols and of its
 facts. -/
 def scriptTerms (r : TermSteps) : List SmtTerm :=
-  ((extend r.base r.fresh ++ r.facts).flatMap fun t => subterms (__eo_to_smt t)).eraseDups
+  ((extend r.base r.fresh ++ r.facts).flatMap fun t => subterms (__eo_to_smt t)).uniqT
 
 /-- The functions of the query that no equation defines and that the link lowers from the input, with
 their bodies, where the graph of the link model doesn't answer their calls (`Link.answers`) and the
