@@ -89,7 +89,7 @@ theorem sortsSame_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hs : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
-  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc
+  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have ownd : ∀ i ∈ C.own, OwnedC (varOracle O C R0 Re Ls) Re.program C.names
       (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
