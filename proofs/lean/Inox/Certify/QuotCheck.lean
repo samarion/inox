@@ -258,14 +258,14 @@ theorem nestX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     · cases hc
     · refine nestClausesWith_hold hty hok (fun q hq => (hns q hq).1) hvars' hsat.1 hM.1.1 hM.1.2.1
         (fun q hq => (hns q hq).2) hM.1.2.2 (fun x T hx => bind_lookup_typed _ vs' bs hbs hvs x T hx)
-        (fun q hq y hy T v w hl hv hw => ?_) (stepDefs_hold hsat) c hc
+        (fun q hq y hy T v w hl hv hw => ?_) (stepDefs_hold hsat) (defCases_ok hsat) c hc
       obtain ⟨v', hv', hT⟩ := bind_lookup_typed _ vs' bs hbs hvs y T hl
       cases hv.symm.trans hv'
       exact hps q hq y hy T v w hv hT (.inl hw)
   · unfold nestCalls
     split
     · intro _ h; cases h
-    · exact inv_nestCallsWith hty hok (fun q hq => (hns q hq).1) hvars' hsat.1 hM.1.1 hM.1.2.1 _
+    · exact inv_nestCallsWith hty hok (fun q hq => (hns q hq).1) hvars' hsat.1 hM.1.1 hM.1.2.1 (defCases_ok hsat) _
 
 /-- The values of the selections from the constant maps of the query (`constSelects`), given the calls
 that have values, where the graph of the link answers their functions so (`constAnswersB`). -/

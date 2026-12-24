@@ -5,6 +5,7 @@ public import Inox.Joined.QuotParts
 public import Inox.Joined.QuotPred
 public import Inox.Joined.ElemGuard
 public import Inox.Joined.Inhabited
+public import Inox.Joined.HeadInv
 public import Inox.Joined.ParamTyping
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -84,6 +85,11 @@ def predOkB (R : InputRead) (r : TermSteps) (Q : Quots) (L : Link) (f : Id) (o :
   predFormsB (L.sig R) R.funs (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f o g ks &&
     bodyHeldB R f && !Q.ans.contains g
 
+/-- The constructors of the query that constructors of the input are lowered to whose values may not satisfy the
+invariant of their sort (`headInvB`). -/
+def badCtors (R : InputRead) (L : Link) : List Id :=
+  (quotTab R L).filterMap fun (c, θ, _, _) => if headInvB R.program c then none else L.ctorAt R c θ
+
 /-- The constructor `c` at `θ`, whose class function is `g`, as a quotient of the query, which is `full`
 where its representations are of a kind of `W`, and has no variables but those of the input otherwise. No other constructor is of its datatype, its equivalence is
 lowered to a function of the query, and each variable of the query of its datatype is one of the
@@ -112,7 +118,8 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
             | some (.Variable y, k) => isSetOf s k || (queryVars r).all fun (y', T) =>
               y' != y || !tysEqB [T] [.SetType (.ADTType d [])]
             | _ => true) && partSetsOk R r L es (.SetType (.ADTType d [])) then
-        some { d, c := c', g, f := gf, full := repKind W.contains k, prop := R.props.contains f }
+        some { d, c := c', g, f := gf, full := repKind W.contains k, prop := R.props.contains f,
+               bad := badCtors R L }
       else none
     | _ => none
   | _, _, _ => none
@@ -350,6 +357,28 @@ theorem classAt_propEq {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify
       · cases h
     · cases h
   · cases h
+
+omit [FunTyping] [ByResults] in
+/-- The constructors that `classAt` gives a class are those of `badCtors`. -/
+theorem classAt_bad {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
+    (h : classAt R r L Q es W e = some q) : q.bad = badCtors R L := by
+  obtain ⟨c, θ, g⟩ := e
+  unfold classAt at h
+  dsimp only at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h
+  · cases h
+
+omit [FunTyping] [ByResults] in
+/-- The values of a constructor that isn't lowered to one of `badCtors` satisfy the invariant of their sort. -/
+theorem headInv_of_bad {c s c' : Id} {θ : List Ty} {ks : List LK} (h : (c, θ, s, ks) ∈ quotTab R L)
+    (hc : L.ctorAt R c θ = some c') (hb : c' ∉ badCtors R L) : headInvB R.program c = true := by
+  by_contra hn
+  exact hb (List.mem_filterMap.mpr ⟨_, h, by simp only [hn, Bool.false_eq_true, ite_false]; exact hc⟩)
 
 omit [FunTyping] [ByResults] in
 /-- The classes of equivalences that give Booleans are of those that the reader doesn't read as
