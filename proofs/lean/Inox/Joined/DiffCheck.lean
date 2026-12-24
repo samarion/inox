@@ -658,28 +658,29 @@ function values of the definitions differ if they do, in a program that compares
 values. The variables of the input have the parts of the sets and maps that the link says, whatever
 other variables are bound, and its function values are of `CallsTyped`. -/
 theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent)
-    {R : InputRead} {L : Link} {ds : List DiffDef} (hok : diffsCheckP R ds = true)
+    {R : InputRead} {L : Link} {ds : List DiffDef} {Qv : List Interpretation → Prop}
+    (hok : diffsCheckP R ds = true)
     (hE : ds = [] ∨ R.extEq = true) (hn : L.outer ≤ R.vars.length)
     (hR : ByResults.on → ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → KeepsAdmitted O { R with interps := is }.program →
         ResultsOk O { R with interps := is }.program)
     (h : ∀ (is : List Interpretation), InterpsOk O { R.addVarsL ds with interps := is } →
       O.TypingWF { R.addVarsL ds with interps := is }.program →
-      KeepsAdmitted O { R.addVarsL ds with interps := is }.program →
+      KeepsAdmitted O { R.addVarsL ds with interps := is }.program → Qv is →
       ∀ vs, WitFIn O { R.addVarsL ds with interps := is } (L.addWits ds) vs →
         ¬ InputSolution O { R.addVarsL ds with interps := is } vs) :
     ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      KeepsAdmitted O { R with interps := is }.program →
+      KeepsAdmitted O { R with interps := is }.program → Qv is →
       ∀ vs, (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ d ∈ L.parts,
           PartAt O { R with interps := is } (bs ++ cs) d) →
         InputRead.CallsTyped O { R with interps := is } L.outer
           (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW hKA vs hparts hcalls
+  intro is hit hTW hKA hq vs hparts hcalls
   have h' := h is (by rw [← addVarsL_interps]; exact interpsOk_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
-    (by rw [← addVarsL_interps, addVarsL_program]; exact hKA)
+    (by rw [← addVarsL_interps, addVarsL_program]; exact hKA) hq
   rcases hE with rfl | hx
   · refine h' vs fun bs hbs => ⟨fun p hp => by simp [Link.addWits] at hp, fun d hd => ?_, ?_⟩
     · have := hparts bs hbs [] d hd

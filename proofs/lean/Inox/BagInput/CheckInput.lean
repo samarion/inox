@@ -346,12 +346,15 @@ theorem contractsCheck_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (i
   rw [show Re = { Re with interps := Re.interps } from rfl, coverageOf_interps]
   rfl
 
-/-- The coverage of a certificate that `contractsCheck` accepts names no sort with an equality. -/
-theorem contractsCheck_eqs {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
-    (h : contractsCheck certificate R0 Re = true) (hC : coverageOf certificate R0 Re = some (L, C)) :
-    C.sig.eqs = [] := by
-  simp only [contractsCheck, hC, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.1
+/-- The coverage of a certificate has what its sorts with an equality need of the input: its check holds
+(`Coverage.QuotOk.ofCheck`). -/
+theorem quotOk_of_coverageOf {O : Oracle} (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
+    {L : BagLink} {C : Coverage} (hC : coverageOf certificate R0 Re = some (L, C)) :
+    ∃ V, C.QuotOk O R0 { Re with interps := encodedInterps certificate R0 Re } V := by
+  obtain ⟨-, h⟩ := coverageOf_sound hC
+  rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
+  simp only [checkAt, Bool.and_eq_true] at h
+  exact ⟨_, .ofCheck hO h.2⟩
 
 /-- **The contracts of the encoded input hold** where `check` and `contractsCheck` accept it and those
 of the input hold, with the interpretations `encodedInterps`. -/
@@ -362,8 +365,6 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
   unfold contractsCheck at hcc
   split at hcc
   · next L C hC =>
-    rw [Bool.and_eq_true, List.isEmpty_iff] at hcc
-    obtain ⟨hq0, hcc⟩ := hcc
     have hi : ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).interps =
         addedInterps C.names C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
       simp only [encodedInterps, hC]
@@ -372,8 +373,7 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
     rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
     simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨⟨⟨⟨-, -⟩, hun⟩, hsc⟩, h⟩ := h
-    obtain ⟨hFs0, hT, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi) (V := fun _ _ => True)
-      (.ofEmpty hq0)
+    obtain ⟨hFs0, hT, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi) (.ofCheck hO h)
     have hFs : C.FunsIn O R0.program ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program
         (elemTy C.elems) :=
       ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hun, entryAt] at hl, hFs0.2⟩
@@ -398,7 +398,7 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {ce
   rw [← check_interps _ _ _ is] at h
   rw [← contractsCheck_interps _ _ _ is] at hcc
   obtain ⟨vs', hs'⟩ := solution_encoded hO hTA h
-    (fun _ _ hC => ⟨fun _ _ => True, .ofEmpty (contractsCheck_eqs hcc hC)⟩) hs
+    (fun _ _ hC => quotOk_of_coverageOf hO hC) hs
   have hC := contractsHold_encoded hO hTA hR hcc hC0
   rw [encodedInterps_interps_input] at hs' hC
   exact hno (interpsTyped_of_merges hO (fun K V _ _ _ _ _ _ _ _ => hTW _ _) ht hC) vs' hs'
