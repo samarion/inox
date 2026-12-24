@@ -1992,8 +1992,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         have hmq := Inox.Lowered.mem_of_lookup hA
         ⟨_, hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩), forall₂_mapP_mem g hvs' _ hmq⟩
       have hin := Inox.TypedTerms.inputVars_typed hSolIn hbs
-      refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_, ?_, ⟨L.witBs O R bs, fun g g0 k T δ h0 hf => by
-          rw [← hinBs]; exact typingD_graph htysA h0 hf⟩⟩, fun w hw => ?_⟩
+      refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_, ?_, inputVars_bound hSolIn hbs,
+          L.witBs O R bs, fun g g0 k T δ h0 hf => by rw [← hinBs]; exact typingD_graph htysA h0 hf⟩, fun w hw => ?_⟩
       · have h := (hWI bs hbs).2.2
         rcases hLL with rfl | rfl <;> exact h
       · obtain ⟨-, bs0, hbs0, hq⟩ := hSolIn

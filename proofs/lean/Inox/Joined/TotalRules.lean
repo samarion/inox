@@ -148,11 +148,16 @@ theorem srcCallsT_eq (es : List Equation) (D : List Data) : srcCallsT (srcTab es
     simp only [Option.map_some]
     cases __eo_to_smt (q.2.2.source.getD q.2.2.term) <;> rfl
 
+/-- The function `g` of the query is a typing symbol of the link, also of a type that mentions variables of the
+input (`Link.tysD`). -/
+def Link.isSym (L : Link) (g : Id) : Bool :=
+  (L.tys.find? (·.1 == g)).isSome || (L.tysD.find? (·.1 == g)).isSome
+
 /-- The typing symbol of the link that the call `c` is one of, where the datatypes and the signatures of
 the query are `D` and `S`. -/
 def symOf (D : List Data) (S : List Sig) (L : Link) (c : SmtTerm) : Option Sig :=
   S.find? fun s => !s.prop &&
-    (L.tys.find? (·.1 == s.name)).isSome && decide (s.params.length = 1) &&
+    L.isSym s.name && decide (s.params.length = 1) &&
       decide (c = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs c))
 
 /-- The constants of the query that are the codes of the uninterpreted functions, as calls of functions
@@ -268,7 +273,7 @@ def callDefs (r : TermSteps) (fs : List (Sig × Expr)) : List FnDef :=
 /-- The names of the typing symbols of the link among the functions `S`: the graph answers them at
 every value. -/
 def symNames (S : List Sig) (L : Link) : List Id :=
-  (S.filter fun s => !s.prop && (L.tys.find? (·.1 == s.name)).isSome &&
+  (S.filter fun s => !s.prop && L.isSym s.name &&
     decide (s.params.length = 1)).map (·.name)
 
 /-- The names of the functions of the query that the graph of the link answers at arguments with the same
@@ -461,11 +466,27 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   · exact absurd h (guardOf_sound hg x (List.mem_append_right _ hx))
   · rwa [← hh.1, hsp] at h
 
+/-- The graph answers the typing symbols of the link at every value. -/
+def SymsAns (G : Graph) (L : Link) : Prop :=
+  ∀ g, L.isSym g = true → ∃ f, G g = some f ∧ ∀ w, ∃ v, f [w] = .Ok v
+
+/-- The graph of a link answers its typing symbols, those of types that mention variables at their values in a
+solution. -/
+theorem symsAns_of [ByResults] {opn : Id → Mng} {K : CMap} {CF : Ty → Codes} {E : List Binding}
+    (hG : Inox.Rules.TysGraph opn G (dataOf r) O R.program K CF L.tys) (hD : DepGraph O R r L G E) :
+    SymsAns G L := by
+  intro g h
+  obtain ⟨-, W, hD⟩ := hD
+  cases h1 : L.tys.find? (·.1 == g) with
+  | some t => exact ⟨_, hG g t.1 t.2.1 t.2.2 h1, fun _ => ⟨_, rfl⟩⟩
+  | none =>
+    cases h2 : L.tysD.find? (·.1 == g) with
+    | some t => exact ⟨_, hD g t.1 t.2.1 t.2.2.1 t.2.2.2 h1 h2, fun _ => ⟨_, rfl⟩⟩
+    | none => simp [Link.isSym, h1, h2] at h
+
 /-- The calls of `modelCalls` have values. -/
 theorem inv_modelCalls [ByResults] {M : SmtModel} {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
-    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
-      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
-    (hL : LinkTruth O R r L G) (C : List SmtTerm) :
+    (hG : SymsAns G L) (hL : LinkTruth O R r L G) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (modelCalls R r L V C) := by
   rintro ⟨g, c⟩ hq hg0
   rcases List.mem_append.mp hq with hc | hc
@@ -494,15 +515,16 @@ theorem inv_modelCalls [ByResults] {M : SmtModel} {V : ValSig} (hvals : ValsOk (
     have h := List.find?_some hs
     simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
     obtain ⟨⟨⟨hpr, ht⟩, hl⟩, hsp⟩ := h
-    obtain ⟨⟨g0, k, T⟩, ht⟩ := Option.isSome_iff_exists.mp ht
+    obtain ⟨f, hf, hv⟩ := hG _ ht
     rcases valArgs_ok hvals hA with ⟨x, hx, h⟩ | ⟨vs, hvs, hus⟩
     · exact absurd h (guardOf_sound hg0 x hx)
     obtain ⟨w, rfl⟩ : ∃ w, vs = [w] := by
       have := hvs.length_eq
       rw [List.length_map, hl] at this
       exact List.length_eq_one_iff.mp this
-    exact ⟨s, hsm, _, _, hsp, hus, hvs, 1, _,
-      .inl ⟨hpr, by rw [fcall_graph (hG s.name g0 k T ht) (by decide)]; rfl⟩⟩
+    obtain ⟨v, hv⟩ := hv w
+    exact ⟨s, hsm, _, _, hsp, hus, hvs, 1, v,
+      .inl ⟨hpr, by rw [fcall_graph hf (by decide)]; exact hv⟩⟩
 
 /-- The equations of `defClauses` hold. -/
 theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
@@ -547,8 +569,7 @@ theorem defOk_callDefs {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataO
   exact h
 
 /-- The typing symbols of the link have a value at every value. -/
-theorem symNames_ok {opn : Id → Mng} {K : CMap} {CF : Ty → Codes}
-    (hG : Inox.Rules.TysGraph opn G (dataOf r) O R.program K CF L.tys)
+theorem symNames_ok (hG : SymsAns G L)
     (hS : SigOk (dataOf r) (sigsR r)) {s : Sig} (hs : s ∈ sigsR r) (h : s.name ∈ symNames (sigsR r) L)
     {vs : List Value} (hvs : List.Forall₂ (HasV (dataOf r)) vs (s.params.map Prod.snd)) :
     ∃ v, SRes G O P 1 s vs v := by
@@ -557,12 +578,13 @@ theorem symNames_ok {opn : Id → Mng} {K : CMap} {CF : Ty → Codes}
   obtain rfl := sig_eq_of_name hS.nodup hs' hs he
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hc
   obtain ⟨⟨hpr, ht⟩, hl⟩ := hc
-  obtain ⟨⟨g0, k, T⟩, ht⟩ := Option.isSome_iff_exists.mp ht
+  obtain ⟨f, hf, hv⟩ := hG _ ht
   obtain ⟨w, rfl⟩ : ∃ w, vs = [w] := by
     have := hvs.length_eq
     rw [List.length_map, hl] at this
     exact List.length_eq_one_iff.mp this
-  exact ⟨_, .inl ⟨hpr, by rw [fcall_graph (hG s'.name g0 k T ht) (by decide)]; rfl⟩⟩
+  obtain ⟨v, hv⟩ := hv w
+  exact ⟨v, .inl ⟨hpr, by rw [fcall_graph hf (by decide)]; exact hv⟩⟩
 
 /-- The functions of `graphNames` have values at all values of the same SMT values, where they have one at
 some. -/
@@ -595,8 +617,7 @@ some. -/
 theorem callResp_ok (hO : O.Sound) (hty : LogosTyping) (hD : DataOk (dataOf r)) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) (hFr : FreeOk G P (freeFns R r L))
-    {opn : Id → Mng} {K : CMap} {CF : Ty → Codes}
-    (hG : Inox.Rules.TysGraph opn G (dataOf r) O R.program K CF L.tys)
+    (hG : SymsAns G L)
     (hGs : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) :
     RespOk G O P (dataOf r) (sigsR r) (callResp R r L) :=
@@ -643,10 +664,11 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
     fun p h q hq => h q (List.mem_filter.mp hq).1
-  have hR := callResp_ok hO hty hDo hFo hS hP hE hFr hG hL.same hsat.1 hM.1
+  have hA : SymsAns G L := by obtain ⟨⟨E, -, -, -, hD⟩, -⟩ := hV; exact symsAns_of hG hD
+  have hR := callResp_ok hO hty hDo hFo hS hP hE hFr hA hL.same hsat.1 hM.1
   have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 (defOk_callDefs hFo hS hE hFr) hR
     ((callDefs r (freeFns R r L)).length + 1) (T := symNames (sigsR r) L)
-    fun s hs hn vs hvs => ⟨vs, rfl, hvs, 1, symNames_ok hG hS hs hn hvs⟩
+    fun s hs hn vs hvs => ⟨vs, rfl, hvs, 1, symNames_ok hA hS hs hn hvs⟩
   have hiter : ∀ (Ca Cd Cf : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L)
@@ -674,7 +696,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
   have hK := hiter ((totalCands R r L).filter (appCallIn R L (dataOf r) (sigsR r)))
     ((totalCands R r L).filter fun c => (defEqIn (funEqs r) (dataOf r) c).isSome)
     ((totalCands R r L).filter fun c => (freeOf (freeFns R r L) (dataOf r) c).isSome) 3 _
-    (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL (totalCands R r L)))
+    (inv_append hJ (inv_modelCalls (hVals _ hJ) hA hL (totalCands R r L)))
   simp only [totalK]
   rw [← List.append_assoc]
   exact inv_append hK (hf _ (inv_builtRuns hO hty hS hP (defOk_callDefs hFo hS hE hFr) hsat.1 hM.1 _ _
