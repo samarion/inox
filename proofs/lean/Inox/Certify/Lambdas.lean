@@ -505,6 +505,7 @@ section
 variable [inst : Inox.Bridge.FunTyping]
 
 theorem lamLow_of_B {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hG : ∀ e, GTSub R.program (R.stepGt e))
     {L : Link} {cs : List (Id × List Id)} {D : List Data} {q : LamCode} {kd : Id → LK} {h : Id}
     {vs : List Id} {ps : List Param} {b : Expr} {as : List (Id × Id)} {c : Id × Ty} {xs : List (Id × Ty)}
     {cnd : List Expr} (hpar : (sigOf q.eq).params = c :: xs)
@@ -526,7 +527,7 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRe
     refine runTo_trans ?_ (runTo_weaken h1)
     rcases List.mem_cons.mp hb1 with rfl | hb1
     · exact runTo_refl
-    · exact runTo_of_simpBodies hO hRsp hTW hb1
+    · exact runTo_of_simpBodies hO hRsp hTW hG hb1
   · intro z e k' _ hz
     simp only [lamCapCtx, Option.map_eq_some_iff, Prod.mk.injEq] at hz
     obtain ⟨y, hy, rfl, -⟩ := hz
@@ -784,7 +785,7 @@ theorem lamCode_runs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputR
     · next C' hC' => rw [hC', tyBeq_eq _ _ hc]
     · cases hc
   obtain ⟨Ts, U, ks, k, b', hbb, hl⟩ :=
-    lamLow_of_B hO hRsp hTW (q := lamCodeOf (dataOf r)
+    lamLow_of_B hO hRsp hTW hL.steps (q := lamCodeOf (dataOf r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e c C) hpar hlow
   obtain ⟨ws0, ws, B, hcv, hj, hB, hcd, hcap⟩ := lamVar_of_info hL hbs hi hf
   have hcode := hV c C hc _ hcv
@@ -1370,7 +1371,7 @@ theorem liftLam_at {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRea
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hD, hla⟩, hns⟩, hni⟩, hcaps⟩, hlow⟩, hname⟩, s, hs, ⟨⟨hsn, hsd⟩, hsp⟩, hst⟩, -⟩ := h
   have hst := tysBeq_eq _ _ hst
   obtain ⟨Ts, U, ks, k, b', hbb, hl⟩ :=
-    lamLow_of_B hO hRsp hTW (q := l.code (dataOf r)) hpar hlow
+    lamLow_of_B hO hRsp hTW hL.steps (q := l.code (dataOf r)) hpar hlow
   intro hg
   -- the values of the captured variables, in the query and in the input
   have : Nonempty Value := ⟨.UnitV⟩
@@ -1622,7 +1623,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : Inp
     · next C' hC' => rw [hC', tyBeq_eq _ _ hc]
     · cases hc
   obtain ⟨Ts, U, ks, k, b', hbb, hl⟩ :=
-    lamLow_of_B hO hRsp hTW (q := lamCodeOf (dataOf r)
+    lamLow_of_B hO hRsp hTW hL.steps (q := lamCodeOf (dataOf r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e c C) hpar hlow
   simp only [hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hfe
   obtain ⟨⟨hargs, hlen⟩, hr⟩ := hfe
@@ -1636,7 +1637,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : Inp
     refine runTo_trans h1 ?_
     rcases List.mem_cons.mp hb1 with rfl | hb1
     · exact runTo_refl
-    · exact runTo_of_simpBodiesRev hO hb1
+    · exact runTo_of_simpBodiesRev hO hL.steps hb1
   obtain ⟨ws0, ws, B, hcv, hj, hB, hcd, hcap⟩ := lamVar_of_info hL hbs hi hf
   have hcode := hV c C hc _ hcv
   have hfT := hEnv c C hc _ hcv

@@ -1366,7 +1366,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
-      obtain ⟨n2, hn2⟩ := finalOf_refines hO hRsp R hTW e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
+      obtain ⟨n2, hn2⟩ := finalOf_refines hO hRsp R hTW (stepGt_sub hO hTW hit) e0 _ _ _ (hfacts' n1) (ctx_hold hO hTW hvsO hbs) hn1
       rw [← hfe]
       exact inlineCalls_truth hO hRsp hTW _ hn2
     have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
@@ -3816,7 +3816,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         rcases hLL with rfl | rfl <;> exact fun _ => rfl
       have hOu : L0.outer = L.outer := by rcases hLL with rfl | rfl <;> rfl
       rw [hLcm, hTVeq, hWGeq, hCT, hOu, hDG]; exact hTV0,
-      ⟨_, hLL⟩, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
+      ⟨_, hLL⟩, stepGt_sub hO hTW hit, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLVF0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hCs0⟩, fun bs hb => ?_,

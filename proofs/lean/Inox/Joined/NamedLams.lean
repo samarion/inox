@@ -241,6 +241,7 @@ theorem named_value (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
 
 /-- The constraints of `R` hold after the steps of `steppedOf` too, in a solution. -/
 theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {q : Expr} (hq : q ∈ R.query) :
     ∃ n, ftruth noGraph O R.program n (.Env [] bs) (R.steppedOf q) = .Ok true := by
@@ -255,7 +256,7 @@ theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O
     · exact stepsPartialXC_refines (P := R.program) hO hTW hRsp rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, h, partialFns])
+        (fun h => by simp [InputRead.program, h, partialFns]) (stepGt_sub hO hTW hit)
         R.ctx R.varFacts _ q
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold (E := fun _ => bs) hO hTW hvs hbs _)
@@ -283,7 +284,7 @@ theorem inputSolution_nameLam (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     (.cons ⟨fun hf => by simp [isFnTy] at hf, ht⟩ .nil) hfr hbs
   refine ⟨v, _, ⟨hvs, _, hbs', fun q hq => ?_⟩, hbs'⟩
   obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
-  obtain ⟨n, hn⟩ := stepped_hold hO hRsp hTW h hbs hq0
+  obtain ⟨n, hn⟩ := stepped_hold hO hRsp hTW hit h hbs hq0
   have hN : d.naming.Holds noGraph O R.program [] (bs ++ zipBinds [d.x] [v]) :=
     ⟨v, by
         show lookup_var _ d.x = _

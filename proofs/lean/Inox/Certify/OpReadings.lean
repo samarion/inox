@@ -125,7 +125,7 @@ def queryOps (R : InputRead) (ls : List OpLam) : List (Expr × List Step) :=
     let ss := match R.simps.find? (fun p => exprEq 1000 p.1 q) with
       | some (_, ss) => ss
       | none => []
-    let (ss, e) := match stepsApplyXC R.ctors R.sorts R.funs R.extEq R.total R.ctx R.facts ss q with
+    let (ss, e) := match stepsApplyXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.facts ss q with
       | some e => (ss, e)
       | none => ([], q)
     match opSteps R ls 100 e with

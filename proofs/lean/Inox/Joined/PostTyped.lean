@@ -64,7 +64,7 @@ theorem paramsT_ok (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (hF : HasTy
 and the type parameters stand for what `tenv` binds them to. -/
 def predTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) (q : Expr) : Bool :=
   ((fvE q).all (fun x => (ibVarTy Γ x).isSome) &&
-    match tcE R.ctors R.sorts (gtOf R.funs R.ctors R.sorts q) (tenvT tenv) Γ q with
+    match tcE R.ctors R.sorts (R.stepGt q) (tenvT tenv) Γ q with
     | some .BooleanType => true
     | _ => false) ||
   match typeU R 32 (tenvT tenv) Γ q with
@@ -86,7 +86,8 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
   · split at h
     · next hT =>
       refine boolV_of_tcv (O := O) (P := R.program) ?_
-      have := eval_with_tcv hO O.answer (gtOf_ok R.program q) hT (tys := tenv) (vs := vs) (n := n) (v := w)
+      obtain ⟨GT, hGT, hA⟩ := stepGt_sub hO hTW hit q
+      have := eval_with_tcv hO O.answer hGT (tcE_mono hA _ _ _ hT) (tys := tenv) (vs := vs) (n := n) (v := w)
         (fun x U a hx ha => by
           obtain ⟨b, hb, ht⟩ := hE x U hx
           rw [ha] at hb; cases hb; exact ht)
@@ -140,7 +141,7 @@ theorem postTy_interps (R : InputRead) (is : List Interpretation) (tenv : List T
     (Γ : List (Id × Ty)) : ∀ U, postTy { R with interps := is } tenv Γ U = postTy R tenv Γ U := by
   intro U
   fun_induction postTy R tenv Γ U with
-  | case1 y T q ih => rw [postTy, ih, predTy, predTy, typeU_interps]
+  | case1 y T q ih => rw [postTy, ih, predTy, predTy, typeU_interps]; rfl
   | case2 U hU => cases U <;> first | rfl | exact absurd rfl (hU _ _ _)
 
 end Inox.Joined

@@ -423,13 +423,15 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp :
     (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : (inputWhy certificate).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  intro is
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R0 with interps := is } →
+      ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  intro is hit
   unfold inputWhy at h
   rw [hR0] at h
   simp only at h
   rcases isSome_orElse h with h | h
-  · exact no_input_solution_of_false hO hRsp (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
+  · exact no_input_solution_of_false hO hRsp (hTW _) (R := { R0 with interps := is })
+      (stepGt_sub hO (hTW _) hit) (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
@@ -552,8 +554,8 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hAccept hRes h hR is hit vs hc
-    · exact inputWhy_sound hO hEC hRsp hTW h hR is vs
-  · exact inputWhy_sound hO hEC hRsp hTW h hR is vs
+    · exact inputWhy_sound hO hEC hRsp hTW h hR is hit vs
+  · exact inputWhy_sound hO hEC hRsp hTW h hR is hit vs
 
 /-- `solutionWhyWith` is `inputSolutionWhy` with some types whose codes are all the integers. -/
 theorem solutionWhyWith_some {on : Bool} {certificate : Logos.Sexp}

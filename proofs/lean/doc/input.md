@@ -567,8 +567,12 @@ literals, variables or selections of these, which are the same with any fuel
 (`plainTerm` in [`ParamFacts.lean`](../Inox/ParamFacts.lean)).
 
 A step that changes a function value inside of a term that doesn't type check
-(`tcE`) is left out: a term with a call of an uninterpreted function, or with a
-lambda whose body is a proposition.
+(`tcE`) is left out: a term with a call of an uninterpreted function with type
+arguments, or with a lambda whose body is a proposition. A call of an
+uninterpreted function without type parameters has the type that the input
+declares (`stepGt`), as in a model whose interpretations are of the types of
+their functions (`stepGt_sub` in
+[`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean)).
 
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
 

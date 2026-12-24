@@ -235,4 +235,57 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
   · exact (key i hi).elim (instances_ok_mono hA _) (instances_ok_mono hB _)
   · exact instances_ok_mono hB _ (instances_ok_mem hU i hi)
 
+theorem erase_all_map_esubst (σ : Id → Option Ty) : ∀ ts : List Ty,
+    erase_all (ts.map (esubst σ)) = erase_all (Inox.Local.tsubsts σ (erase_all ts))
+  | [] => rfl
+  | t :: ts => by
+    simp only [List.map_cons, erase_all, Inox.Local.tsubsts, erase_all_map_esubst σ ts, esubst]
+
+/-- `InstsOf` accepts the instances of `gtOfU`, with the types that the input declares. -/
+theorem gtOfU_insts (R : InputRead) (e : Expr) : ∃ gt : List Instance,
+    instL gt = gtOfU R.unintTys R.funs R.ctors R.sorts e ∧ InstsOf R gt gt := by
+  suffices keep : ∀ (n : Nat) (GT : List (Callee × List Ty × List Ty × Ty)), ∃ gt : List Instance,
+      instL gt = tcGtKeep R.unintTys R.funs R.ctors R.sorts n GT ∧ InstsOf R gt gt from keep _ _
+  intro n
+  induction n with
+  | zero => exact fun _ => ⟨[], rfl, fun _ h => by cases h⟩
+  | succ n ih =>
+    intro GT
+    unfold tcGtKeep
+    split
+    swap
+    · exact ih _
+    next h =>
+    have hL : instL (GT.map fun (g, tps, ts, u) => Instance.Instance g tps ts u) = GT := by
+      simp [instL, List.map_map, Function.comp_def]
+    refine ⟨_, hL, fun i hi => ?_⟩
+    obtain ⟨⟨g, tps, ts, u⟩, hq, rfl⟩ := List.mem_map.mp hi
+    have := List.all_eq_true.mp h _ hq
+    cases g with
+    | Uninterpreted f =>
+      simp only [tcGtOne, declaredBy, Bool.and_eq_true, List.isEmpty_iff, List.any_eq_true, beq_iff_eq] at this
+      obtain ⟨rfl, ⟨g, tparams, T⟩, hm, ⟨rfl, rfl⟩, hT⟩ := this
+      exact ⟨rfl, T, hm, ebeq_sound hT⟩
+    | Defined g =>
+      refine instances_ok_of_gtOkB ?_
+      simp only [tcGtOne] at this
+      simp only [gtOkB, InputRead.program, List.all_cons, List.all_nil, Bool.and_true]
+      split at this
+      swap
+      · cases this
+      next nm tparams ids pts r body hl =>
+      simp only [Bool.and_eq_true, beq_iff_eq, etysEq, etyEq] at this
+      obtain ⟨⟨⟨hlen, hts⟩, hu⟩, hty⟩ := this
+      simp only [hl, hL, ctxL_zip, subst_types_eq, subst_type_eq, ← erase_all_map_esubst,
+        Bool.and_eq_true]
+      exact ⟨⟨⟨ids_fit_exactly_of_length hlen, hts⟩, hu⟩, hty⟩
+
+/-- The instances that the steps of simplifications read are among some that Inox accepts, in a model
+whose interpretations are of the types of their functions. -/
+theorem stepGt_sub {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) (e : Expr) : GTSub R.program (R.stepGt e) := by
+  obtain ⟨gt, hL, h⟩ := gtOfU_insts R e
+  obtain ⟨gt', h1, h2⟩ := instsOf_ok hO hTW hit h
+  exact ⟨_, gtOk_of_instances_ok h1, by rw [InputRead.stepGt, ← hL]; exact h2⟩
+
 end Inox.Joined

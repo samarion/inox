@@ -7,6 +7,7 @@ public import Inox.Joined.LamHasType
 public import Inox.Joined.LamInstances
 public import Inox.Joined.BodyVal
 public import Inox.Joined.CallArgs
+public import Inox.Joined.UnintInstances
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -394,7 +395,7 @@ def tyAll (f : Expr → Option Ty) : List Expr → Option (List Ty)
 `σ`, where `valued` finds that it has a
 value. -/
 def typeV (R : InputRead) (σ Γ : List (Id × Ty)) (e : Expr) : Option Ty :=
-  let GT := gtOf R.funs R.ctors R.sorts e
+  let GT := R.stepGt e
   if (fvE e).all (fun x => (ibVarTy Γ x).isSome) && valued R.funs R.ctors R.sorts GT noRich 200 false σ [] Γ e then
     tcE R.ctors R.sorts GT σ Γ e
   else none
@@ -486,7 +487,8 @@ theorem tcvl_erased {P : Program} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O
       exact .cons (by rw [hT T (.head _)]; exact h) (tcvl_erased hs fun U hU => hT U (.tail _ hU))
 
 /-- An expression of `typeV` has a value, of its type. -/
-theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+theorem typeV_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hit : R.InterpsTyped O) {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     {tys : List TypeBinding} (hag : TyAgree σ tys) {vs : List Binding} (h : typeV R σ Γ e = some T) (hE : EnvT O R.program Γ vs) :
     ∃ v, (∃ m, eval O R.program true m (.Env tys vs) e = .Ok v) ∧ TCV O R.program T v ∧
       erase T = T := by
@@ -497,7 +499,8 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : E
   · cases h
   next hc =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨v, hv, hT⟩ := valued_sound (evalOk_of_sound hO) (gtOf_ok R.program e) rich_none 200 _ hag [] Γ e vs hc.2
+  obtain ⟨v, hv, hT⟩ := valuedIn_sound (evalOk_of_sound hO) (fun _ h => by cases h)
+    (stepGt_sub hO hTW hit e) rich_none 200 _ (.inl rfl) hag [] Γ e vs hc.2
     (fun x U a hx ha => by
       obtain ⟨b, hb, ht⟩ := hE x U hx
       rw [ha] at hb; cases hb; exact ht)
@@ -632,7 +635,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     have ihl := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag h hE
     unfold typeU at h
     split at h
-    · next hv => cases h; exact typeV_ok hO hag hv hE
+    · next hv => cases h; exact typeV_ok hO hTW hit hag hv hE
     split at h
     · split at h
       · next U hU =>
@@ -673,7 +676,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
           · next hn =>
             obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
             obtain ⟨bs, hbs⟩ := bind_all_ok' (hn.1.trans (tcvl_length hx))
-            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hag h (envT_bind (tcvl_erased hx he) hbs)
+            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hTW hit hag h (envT_bind (tcvl_erased hx he) hbs)
             refine ⟨w, ⟨max m k, ?_⟩, hw⟩
             have hl := lookup_bind_all [] hn.2 hbs
             rw [append_env_nil] at hl
