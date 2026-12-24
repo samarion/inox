@@ -4,6 +4,7 @@ module
 public import Inox.InputRelTRead
 public import Inox.InputRelTRefl
 public import Inox.InputRelQuant
+public import Inox.InputRelTypes
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.InputNorm
@@ -19,6 +20,9 @@ import all Inox.InputRelTRefl
 import all Inox.InputRelQuant
 import all Inox.InputNormCalls
 import all Inox.InputReadFree
+import all Inox.InputRelResp
+import all Inox.InputRelExt
+import all Inox.InputRelTypes
 
 @[expose] public section
 
@@ -173,6 +177,63 @@ theorem readBack_truth_total (hO : O.Sound) (hT : TypesQ (RB N c O P) O P (PB N 
     (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
     ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
   readBack_truth_rel hN hX hP hO hT (fun h => absurd (hpf ▸ h) Bool.false_ne_true) h he hE hr
+
+end
+
+/-! ## The conditions on the oracle, from its soundness
+
+Where the program runs no code to compare values or to check the types of parameters, the
+conditions on the oracle follow from its soundness: `RespR` where no sort has an equality of its
+own (`respR_rb`); `ExtR` where moreover no functions are compared extensionally (`extR_rb`); and
+`TypesR` on parameters whose checks run no code in the type bindings of the environment
+(`typesROn_rb`), such as ground parameters in every environment (`typesROn_rb_ground`), where the
+sorts have no invariants and their constructors fields of plain types (`PlainProg`). -/
+
+section
+variable (hP : GoodP (EvalOk4 (AB N c O P) O P (PB N c P) N c) P)
+include hP
+
+theorem respR_rb (hO : O.SoundRest) (hEq : ∀ c, sort_equality P c = none) :
+    RespR (RB N c O P) O P (PB N c P) :=
+  respR_of_noEq hO (progR_rb hP) hEq
+
+theorem extR_rb (hO : O.Sound) (hF : ExtFree P) : ExtR (RB N c O P) O P (PB N c P) :=
+  extR_of_extFree hO (progR_rb hP) hF
+
+theorem typesROn_rb (hO : O.Sound) (hRs : O.Respects) (hEq : ∀ c, sort_equality P c = none)
+    (hPl : PlainProg P) : TypesROn (RB N c O P) O P (PB N c P) TyOkParams :=
+  typesROn_tyOk hO hRs (progR_rb hP) rb_refl hEq hPl
+
+theorem typesROn_rb_ground (hO : O.Sound) (hRs : O.Respects)
+    (hEq : ∀ c, sort_equality P c = none) (hPl : PlainProg P) :
+    TypesROn (RB N c O P) O P (PB N c P) GroundParams :=
+  typesROn_ground hO hRs (progR_rb hP) rb_refl hEq hPl
+
+
+/-- **A proposition reads back with its truth, from the soundness of the oracle.**
+`readBack_truth_rel` where the program compares no functions extensionally and its sorts have
+no equalities of their own (`ExtFree`), so that `RespR` and `ExtR` follow from the soundness of
+the oracle; `TypesQ` remains, which `typesROn_rb` gives at quantifiers of ground parameters. -/
+theorem readBack_truth_sound (hO : O.Sound) (hF : ExtFree P)
+    (hT : TypesQ (RB N c O P) O P (PB N c P) (QB N c O P))
+    (hstuck : partialFns P = true → ∀ A, AsmR (RB N c O P) A (AB N c O P) (QB N c O P) (QaB N c O P) →
+      ∀ ps b b', QB N c O P ps b b' → ∀ fuel e e', REnv (RB N c O P) e e' →
+        fevalA A noGraph O P fuel e b = .Stuck →
+          ∃ m, fevalA (AB N c O P) noGraph O (PB N c P) m e' b' = .Stuck)
+    {e : Expr} (h : TruthOk4 (AB N c O P) O P (PB N c P) N c e) (he : BagTysOk N c e)
+    {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P) env env')
+    (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
+    ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
+  readBack_truth_rel (respR_rb hP hO.toSoundRest hF.2) (extR_rb hP hO hF) hP hO hT hstuck h he hE hr
+
+/-- `readBack_truth_sound` where the functions are total. -/
+theorem readBack_truth_sound_total (hO : O.Sound) (hF : ExtFree P)
+    (hT : TypesQ (RB N c O P) O P (PB N c P) (QB N c O P)) (hpf : partialFns P = false)
+    {e : Expr} (h : TruthOk4 (AB N c O P) O P (PB N c P) N c e) (he : BagTysOk N c e)
+    {fuel : Int} {env env' : Env} {r : Bool} (hE : REnv (RB N c O P) env env')
+    (hr : ftruthA (asmC noGraph O P) noGraph O P fuel env e = .Ok r) :
+    ftruthA (AB N c O P) noGraph O (PB N c P) fuel env' (readBack N c e) = .Ok r :=
+  readBack_truth_total (respR_rb hP hO.toSoundRest hF.2) (extR_rb hP hO hF) hP hO hT hpf h he hE hr
 
 end
 end Inox.InputNorm

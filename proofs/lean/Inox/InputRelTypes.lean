@@ -662,6 +662,13 @@ theorem TypesROn.mono {R : Expr → Expr → Prop} {O : Oracle} {P P' : Program}
     (hS : ∀ penv ps, S' penv ps → S penv ps) : TypesROn R O P P' S' :=
   fun penv penv' vs ps hs he => h penv penv' vs ps (hS penv ps hs) he
 
+/-- `TypesR` on the parameters that `S` admits gives it at the quantifiers of `Q`, where `S` admits
+their parameters in every environment. -/
+theorem TypesROn.typesQ {R : Expr → Expr → Prop} {O : Oracle} {P P' : Program}
+    {S : Env → List Param → Prop} (h : TypesROn R O P P' S) {Q : List Param → Expr → Expr → Prop}
+    (hQ : ∀ ps b b', Q ps b b' → ∀ penv, S penv ps) : TypesQ R O P P' Q :=
+  fun ps b b' hq penv penv' vs he => h penv penv' vs ps (hQ ps b b' hq penv) he
+
 /-- A question of types whose checks run no code is determined in a program of plain sorts without
 equalities of sorts. -/
 theorem det_plain (hO : O.Sound) {Q : Program} (hPl : PlainProg Q)
