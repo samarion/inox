@@ -903,7 +903,7 @@ same erasure, which has a default value. -/
 theorem witCodeOk_spec {R : InputRead} {L : Link} {y : Id} {T : Ty} (h : witCodeOk R L y T = true) :
     ∃ T1 k1, (y, T1) ∈ L.wkeys R ∧ witFnKind (L.wits R) T1 = some k1 ∧ erase T1 = erase T ∧
       (dfltV R.ctors R.sorts (erase T)).isSome = true ∧
-      (L.qt = true → T1 = erase T1 ∧ toldTy true true R.ctors R.sorts (erase T) = true ∧
+      (L.qt = true → T1 = erase T1 ∧ toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∧
         perTy R.program (erase T) = true) := by
   simp only [witCodeOk, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
   obtain ⟨⟨-, hd⟩, ⟨y1, T1⟩, hm, ⟨⟨rfl, ha⟩, he⟩, hq⟩ := h

@@ -111,6 +111,11 @@ asked is not proved.
   input with total functions (`--assume-checked`) only where it has no uninterpreted functions
   (`untold`): nothing proves yet that the merges give results of their types at all arguments, as
   `InputRead.CallsChecked` asks.
+- **Functions that take function values that needn't terminate.** Where functions are total and the classes go
+  by results (`certifyTotal`), the link takes function values with refined parameters only at first-order
+  parameters and results (`looseFo`). It refuses an input that also has functions that take functions of the
+  same type without the refinements, such as `(-> (-> Int Int) Int)` next to
+  `(-> (! Int :var m :restrict (> m 0)) Int)`.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares

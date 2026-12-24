@@ -197,7 +197,7 @@ theorem ctxDecl_params {ss : List ADTSort} {Γ : List (Id × Ty)} {ps : List Par
 
 /-- Closures of one body in related environments are related, where the body has related values in
 related environments, and the semantics admits them. -/
-theorem per_clo [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
+theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
     {Ts : List Ty} {U B : Ty} {b : Expr} {vs vs' : List Binding} (hEs : erase_all Ts = Ts)
     (hT : perTys P Ts = true) (hU : perTy P U = true)
     (hb : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip Ts ++ Γ) b = some B)
@@ -260,7 +260,7 @@ theorem per_clo [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
     exact ⟨_, v, a1, hr⟩
 
 /-- The default expression of a type has related values in related environments. -/
-theorem dfltE_per [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
+theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
     {L : List Id} : ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)},
       DfltCtxOk Γ L → dfltE (pCs P) (pSs P) S L n seen T = some e → erase T = T → perTy P T = true →
       tcE (pCs P) (pSs P) [] [] Γ e = some A → pure_expr (pSs P) e = true → CtxDecl (pSs P) Γ e → ∀ vs vs', TEnvp (fnSpec O P) Γ vs vs' →

@@ -196,7 +196,7 @@ theorem rulesArm_total [ByResults] {r : TermSteps} {R : InputRead} {L : Link} {b
     simp only [linkedCheck, Bool.and_eq_true] at h
     have hPL := h.1.2.2
     simp only [perLinkOk, on, ite_true, perLinkCheck, Bool.and_eq_true] at hPL
-    exact hPL.1.1.1.1.1.1
+    exact hPL.1.1.1.1.1.1.1
 
 section
 variable {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping) (hO : O.Sound)
@@ -399,7 +399,7 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         obtain ⟨hK, hun⟩ := Bool.and_eq_true_iff.mp hK
         refine Inox.BagInput.no_solution_of_admCheck hO hRsp hEC (hTW R0.program) hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit
           fun O1 h1 h2 h3 h4 hKA hit1 _ => ?_
-        let _ : ByResults := ⟨false, []⟩
+        let _ : ByResults := ⟨false, [], []⟩
         exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ hit1 hKA vs
           (callsTyped_untold (R := { Re with interps := Inox.BagInput.allInterps C { R0 with interps := is } Re }) hun _)
@@ -586,7 +586,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
       ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v := by
     unfold InputRead.CongruentValues at hC; exact hC
-  let _ : ByResults := ⟨false, []⟩
+  let _ : ByResults := ⟨false, [], []⟩
   unfold quotLinkedWhy at h
   split at h
   · simp at h
@@ -703,16 +703,17 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
 /-- `solutionWhyWith` is `inputSolutionWhy` with some types whose codes are all the integers. -/
 theorem solutionWhyWith_some {on : Bool} {certificate : Logos.Sexp}
     (h : (solutionWhyWith on certificate).isSome = true) :
-    ∃ Ts, (inputSolutionWhy (_inst := ⟨on, Ts⟩) certificate).isSome = true := by
+    ∃ Ts Ls, (inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate).isSome = true := by
   simp only [solutionWhyWith] at h
   generalize hT : fullsOf on certificate = Ts at h
-  cases h1 : inputSolutionWhy (_inst := ⟨on, Ts⟩) certificate with
-  | some s => exact ⟨Ts, by rw [h1]; rfl⟩
+  generalize hL : loosesOf on certificate = Ls at h
+  cases h1 : inputSolutionWhy (_inst := ⟨on, Ts, Ls⟩) certificate with
+  | some s => exact ⟨Ts, Ls, by rw [h1]; rfl⟩
   | none =>
     rw [h1] at h
     cases hE : Ts.isEmpty with
     | true => simp [hE] at h
-    | false => exact ⟨[], by simpa [hE] using h⟩
+    | false => exact ⟨[], Ls, by simpa [hE] using h⟩
 
 /-- The input that a certificate reads has no solution where `certify` holds of it: no values of
 its variables, of their types, make its constraints hold in its program, whatever the
@@ -737,8 +738,8 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
-  obtain ⟨Ts, h⟩ := solutionWhyWith_some (on := false) (certificate := shareTuples certificate) h
-  let _ : ByResults := ⟨false, Ts⟩
+  obtain ⟨Ts, Ls, h⟩ := solutionWhyWith_some (on := false) (certificate := shareTuples certificate) h
+  let _ : ByResults := ⟨false, Ts, Ls⟩
   exact inputSolutionWhy_sound sound hty hO hEC hRsp (fun P => (hAA P).typingWF hTA) hLL
     (fun P _ => (hAA P).listed) (fun _ => hAA) (fun on => by cases on) h
     ((readInput_shareTuples certificate _ _ _).trans hR)
@@ -811,8 +812,8 @@ theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.
       ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
-  obtain ⟨Ts, h⟩ := solutionWhyWith_some (on := true) (certificate := shareTuples certificate) h
-  let _ : ByResults := ⟨true, Ts⟩
+  obtain ⟨Ts, Ls, h⟩ := solutionWhyWith_some (on := true) (certificate := shareTuples certificate) h
+  let _ : ByResults := ⟨true, Ts, Ls⟩
   exact inputSolutionWhy_sound sound hty hO hEC hRsp hTW hLL hAL (fun off => by cases off)
     (fun on P hP ht _ => resultsOk_of_det hO (hTW P) on (hD P hP ht ‹_›)) h
     ((readInput_shareTuples certificate _ _ _).trans hR)

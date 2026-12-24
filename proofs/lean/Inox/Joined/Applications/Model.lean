@@ -205,7 +205,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     rw [← hla] at hcap
     rcases hLL with rfl | rfl <;>
       exact ⟨PerLink.res (R := R) (L := L0), PerLink.app (O := O) (R := R) (L := L0),
-        PerLink.tight (O := O) (R := R) (L := L0), hcap,
+        PerLink.looses (O := O) (R := R) (L := L0), hcap,
         PerLink.var (O := O) (R := R) (L := L0), PerLink.tot (O := O) (R := R) (L := L0),
         PerLink.quant (O := O) (R := R) (L := L0),
         PerLink.mono (O := O) (R := R) (L := L0), PerLink.qtOn (O := O) (R := R) (L := L0),
@@ -729,12 +729,16 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨v', hv', ht⟩ := hVO x T hx
       rw [hv] at hv'; cases hv'
       have hsy : ByResults.on → PerS O R.program (erase T) v v := fun on => by
-        obtain ⟨h1, h2⟩ := PerLink.var (O := O) (R := R) (L := L) on x T hx (by rw [hk]; rfl)
+        have hlo := PerLink.looses (O := O) (R := R) (L := L) on
+        rcases PerLink.var (O := O) (R := R) (L := L) on x T hx (by rw [hk]; rfl) with ⟨h1, h2⟩ | ⟨h1, h2⟩
+        swap
+        · exact (PerLink.res (L := L) on).loose _ _ (hlo ▸ h1) h2 (erase_erase T) (he ▸ tcv_of_clTy hO hTW
+            (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht)
         have ht' : O.has_type R.program (.Env [] bs) v (erase T) = true := by
           rcases h2 with h2 | ⟨h2, h3⟩
           · rwa [h2] at ht
           · rw [← he]; exact has_type_erase_isFn hO hTW h2 (fun _ => h3) ht bs
-        exact (((PerLink.res (L := L) on).told _ h1 _ v).1 ht').2 on
+        exact (((PerLink.res (L := L) on).told _ (hlo ▸ h1) _ v).1 ht').2 on
       have hc : CVal O R.program (erase T) v := ⟨he ▸ tcv_of_clTy hO hTW
         (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht, hsy⟩
       exact ⟨hc, innerTy_has hO hTW (fk_spec hk).2.2.2 hi he hc ht⟩
@@ -2486,7 +2490,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                 replace hw : AWitV O R.program (L.wits R).ek w T1 := h2 ▸ hw
                 obtain ⟨ps, b, e, rfl⟩ := awit_clo hO hTW (witFnKind_shape hk1).1 hw
                 refine ⟨T1, _, he1, he1 ▸ awit_fnTcv hO hTW (PerLink.res (L := L)) (witFnKind_shape hk1).1
-                  (fun on => ⟨(hq1 (PerLink.qtOn (O := O) (R := R) on)).1, he1 ▸ (hq1 (PerLink.qtOn (O := O) (R := R) on)).2.1⟩)
+                  (fun on => ⟨(hq1 (PerLink.qtOn (O := O) (R := R) on)).1, by
+                    rw [PerLink.looses (O := O) (R := R) (L := L) on]
+                    exact he1 ▸ (hq1 (PerLink.qtOn (O := O) (R := R) on)).2.1⟩)
                   hw, .inl ?_⟩
                 rw [hl]
                 simp only [Link.witCodeTy, hwl, Option.getD_some]
