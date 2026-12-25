@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.ArgVals
 public import Inox.Joined.RelOracle
 public import Inox.NormalForm
 public import Inox.BoundTyping
@@ -54,6 +55,11 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
+/-- The maps of the type `T` of the program `P` have keys of types that the program counts as
+infinite (`KeyTy`), so that the semantics compares them by their normal forms. The checkers check
+`foKeys`, which implies it (`keyTy_of_foKeys`). -/
+abbrev FoKeys (P : Program) (T : Ty) : Prop := KeyTy (pCs P) (pSs P) T
+
 /-- A value of the scalar type `T`. -/
 def baseV : Ty → Value → Bool
   | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV
@@ -65,21 +71,6 @@ def baseV : Ty → Value → Bool
   | .BVType s w, .BVV s' w' x => s == s' && w == w' && value_in_range (.BVV s' w' x)
   | .FPType e m, .FPV e' m' x => e == e' && m == m' && value_in_range (.FPV e' m' x)
   | _, _ => false
-
-/-- The constructors of the program. -/
-def pCs : Program → List Constructor
-  | .Program _ cs _ _ _ _ => cs
-
-/-- The maps of the type `T` of the program `P` have keys of types that the program counts as
-infinite (`KeyTy`), so that the semantics compares them by their normal forms. The checkers check
-`foKeys`, which implies it (`keyTy_of_foKeys`). -/
-abbrev FoKeys (P : Program) (T : Ty) : Prop := KeyTy (pCs P) (pSs P) T
-
-/-- The sort `s` has a custom equality. -/
-def sortEq (ss : List ADTSort) (s : Id) : Bool :=
-    match lookup_sort ss s with
-    | .Ok (.Sort _ _ _ eq) => eq.isSome
-    | _ => false
 
 /-- The sort `s` takes at most as many type parameters as `tps` gives. -/
 def sortArity (ss : List ADTSort) (s : Id) (tps : List Ty) : Bool :=

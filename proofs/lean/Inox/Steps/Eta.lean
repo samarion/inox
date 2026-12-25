@@ -96,7 +96,7 @@ def builtE (fns : List FunDef) (cs : List Constructor) (c : Id) (E : List Ty) (m
     | .Variable x => V.lookup x == some true || Fs.any fun
       | .binds y v => y == x && builtE fns cs c E m n B V Fs v
       | .typed y T => y == x && builtTy cs c E m T
-      | .kinded K y k => y == x && builtK cs K c E m k
+      | .kinded K xs => (xs.lookup x).any (builtK cs K c E m)
       | _ => false
     | .FunctionInvocation f θ es =>
       let M := es.map fun
@@ -347,9 +347,10 @@ theorem builtE_ok (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {fns : List FunDef
         cases hw
         subst hP
         exact builtTy_ok hq ha
-      case kinded K y k =>
-        obtain ⟨rfl, hq⟩ := hq
-        obtain ⟨w, hw, ⟨Cd, ha⟩, hK⟩ := hf
+      case kinded K xs =>
+        obtain ⟨k, hk, hq⟩ := Option.any_eq_true _ _ |>.mp hq
+        obtain ⟨Cd, hxs, -, hK⟩ := hf
+        obtain ⟨w, hw, ha⟩ := hxs _ (Inox.Simplified.mem_of_lookup hk)
         rw [hv] at hw
         cases hw
         subst hP

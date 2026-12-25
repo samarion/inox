@@ -111,7 +111,7 @@ theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (
       obtain ⟨n, v, hv⟩ := hv
       exact ⟨max n 1, v, (lamBodies_eval hO he' hcs hbs (by omega) tys).symm.trans
         ((feval_mono_all hO (le_max_left n 1) _ _).ok hv)⟩
-    obtain ⟨n, v, hv⟩ := reflB_sound hO hRsp hTW hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn
+    obtain ⟨n, v, hv⟩ := reflB_sound hO hRsp hTW hsim.ops hsim.vals.pred (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn
         h⟩) hF' hrefl 1000 hr hE' (tyOk_abs hO _ rfl) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA_closure, dite_eq_right (by omega), hbs1]

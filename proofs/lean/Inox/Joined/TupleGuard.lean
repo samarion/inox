@@ -312,7 +312,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     | true => have := isFnTy_erase hf; rw [he, hTs] at this; cases this
   intro E' w
   have hwf : O.WF (.has_type P E' w T') := tup_wf w hk
-  refine ⟨hwf, fun hwt => ⟨_, ⟨_, hGg, rfl⟩, fun hb E hE0 => ?_⟩⟩
+  refine ⟨hwf, fun hwt => ⟨_, Inox.Lowered.guardVal_graph hGg rfl, fun hb E hE0 => ?_⟩⟩
   have hw : HasV D w T' :=
     hasV_of_has_type_k (ns := []) hO hD (by simp [fieldDataN]) hPD (sizeOf w + 1) w _ E'
       (Nat.lt_succ_self _) hfN hF hwf hwt

@@ -96,7 +96,8 @@ theorem foK_mono {E F : Id → Bool} (h : ∀ i, E i = true → F i = true) :
   | .tuple ks, hk => foKs_mono h (ks := ks) hk
   | .tupd _ ks, hk => foKs_mono h (ks := ks) hk
   | .int, hk | .bool, hk | .real, hk | .bv _ _, hk | .str, hk | .char, hk | .unit, hk | .wrap _, hk
-  | .sbv _, hk | .fp _ _, hk | .rm, hk | .any, hk | .prim, hk | .code _, hk | .fn _ _, hk => hk
+  | .sbv _, hk | .fp _ _, hk | .rm, hk | .any, hk | .prim, hk | .code _, hk | .fn _ _, hk
+  | .truth, hk => hk
 theorem foKs_mono {E F : Id → Bool} (h : ∀ i, E i = true → F i = true) :
     ∀ {ks : List LK}, foKs E ks = true → foKs F ks = true
   | [], _ => rfl
@@ -223,7 +224,7 @@ theorem keysFo_of_el {E : Id → Bool} : ∀ {k : LK}, elK E k = true → keysFo
   | .tuple ks, h => keysFos_of_el (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
-  | .any, h | .prim, h | .code _, h | .fn _ _, h | .tupd _ _, h => by simp [elK] at h
+  | .any, h | .prim, h | .code _, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [elK] at h
 theorem keysFos_of_el {E : Id → Bool} : ∀ {ks : List LK}, elKs E ks = true → keysFos E E ks = true
   | [], _ => rfl
   | k :: ks, h => by

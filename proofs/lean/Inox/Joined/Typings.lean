@@ -698,19 +698,19 @@ theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound
   | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
 
 /-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
-invariant at the value of the input, with enough fuel. -/
-theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
-    (hTQ : O.TypingWF Q) {R : InputRead} {L : Link} {B : Id → List Ty} {p : Id} {env : Env}
-    {c c' : Id} {tps : List Ty} {s s2 : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
-    {vs : List Value} {E : Env} {inv : Option Id} {es : List Expr}
-    (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs))
-    (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs'))
-    (hn : (paramNames fs').Nodup) (ht : O.params_have_types Q E vs fs' = true)
+invariant at a value of the input whose fields `us` have the primitive values that the selections of them
+from the value of `p` have, with enough fuel. -/
+theorem invTail_valOf {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+    {R : InputRead} {p : Id} {env : Env}
+    {c s : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
+    {us : List Value} {inv : Option Id} {es : List Expr}
+    (hsel : ∀ g e k, fieldSel p (Inox.Simplified.substParams σ fs) fs' g = some (e, k) →
+      ∃ w, LowV As G O Q env e k w ∧ select_field fs us g = .Ok w)
     (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
     (h : invTail R.funs inv p c (Inox.Simplified.substParams σ fs) fs' es = true) :
     ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
       ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
-        call_with O qa R.program true fuel f args tenv [.ADTV c Ts (upVs L B vs)] = .Ok (.BoolV b) := by
+        call_with O qa R.program true fuel f args tenv [.ADTV c Ts us] = .Ok (.BoolV b) := by
   unfold invTail at h
   split at h
   · simp only [List.isEmpty_iff] at h
@@ -721,22 +721,19 @@ theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     · next f0 tparams a pts r body hlf =>
       split at h
       · next e hg =>
-        have key : ∀ Ts E', lookup_var (env_vars E') a = .Ok (.ADTV c Ts (upVs L B vs)) →
+        have key : ∀ Ts E', lookup_var (env_vars E') a = .Ok (.ADTV c Ts us) →
             GenV As G O Q R.program env E' body e .bool := fun Ts E' hE' => by
-          refine invGen_eval (v := .ADTV c Ts (upVs L B vs)) hO (fun g e1 k1 hs => ?_)
+          refine invGen_eval (v := .ADTV c Ts us) hO (fun g e1 k1 hs => ?_)
             (fun d qa fuel E1 x hx => ?_) 8 _ body e .bool E' (fun x s hx => ?_) hg
-          · obtain ⟨w, h1, h2⟩ := fieldSel_val (As := As) (G := G) (L := L) (B := B) hO hTQ
-              (Inox.Simplified.substParams σ fs) fs' [] [] vs E
-              (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
+          · obtain ⟨w, h1, h2⟩ := hsel _ _ _ hs
             refine ⟨w, h1, fun qa fuel E1 x hx => ?_⟩
-            rw [select_substParams] at h2
             simp only [eval_with, hx, hlc]
             exact h2
           · simp only [eval_with, hx]
           · split at hx
             · next hxa => subst hxa; cases hx; exact ⟨_, hE', rfl⟩
             · cases hx
-        obtain ⟨b, h1, -⟩ := genV_bool (key [] (.Env [] [.Binding a (.ADTV c [] (upVs L B vs))])
+        obtain ⟨b, h1, -⟩ := genV_bool (key [] (.Env [] [.Binding a (.ADTV c [] us)])
           (by simp [env_vars, lookup_var]))
         refine ⟨b, fun fuel => ?_, fun f' hf' Ts args tenv => ?_⟩
         · unfold conjsAre at h
@@ -755,7 +752,7 @@ theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
             | x :: y :: es => simpa only [invConj, fevalA] using h1
         · cases hf'
           obtain ⟨b', h3, N, h4⟩ := genV_bool (key Ts (.Env (bind_types tparams args tenv)
-            [.Binding a (.ADTV c Ts (upVs L B vs))]) (by simp [env_vars, lookup_var]))
+            [.Binding a (.ADTV c Ts us)]) (by simp [env_vars, lookup_var]))
           have : b' = b := by have := (h1 0).symm.trans (h3 0); simpa using this.symm
           subst this
           refine ⟨max (N + 1) 1, fun qa fuel hf => ?_⟩
@@ -765,6 +762,26 @@ theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
           exact h4 qa (fuel - 1) (by omega)
       · cases h
     · cases h
+
+/-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
+invariant at the value of the input, with enough fuel. -/
+theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
+    (hTQ : O.TypingWF Q) {R : InputRead} {L : Link} {B : Id → List Ty} {p : Id} {env : Env}
+    {c c' : Id} {tps : List Ty} {s s2 : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
+    {vs : List Value} {E : Env} {inv : Option Id} {es : List Expr}
+    (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps vs))
+    (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 fs'))
+    (hn : (paramNames fs').Nodup) (ht : O.params_have_types Q E vs fs' = true)
+    (hlc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs))
+    (h : invTail R.funs inv p c (Inox.Simplified.substParams σ fs) fs' es = true) :
+    ∃ b, (∀ fuel, feval_andA As G O Q fuel env es = .Ok (.BoolV b)) ∧
+      ∀ f, inv = some f → ∀ Ts args tenv, ∃ N, ∀ (qa : Question → Bool) fuel, N ≤ fuel →
+        call_with O qa R.program true fuel f args tenv [.ADTV c Ts (upVs L B vs)] = .Ok (.BoolV b) :=
+  invTail_valOf hO (fun g e k hs => by
+    obtain ⟨w, h1, h2⟩ := fieldSel_val (As := As) (G := G) (L := L) (B := B) hO hTQ
+      (Inox.Simplified.substParams σ fs) fs' [] [] vs E
+      (by simpa using hp) (by simpa using hc) rfl (by simpa using hn) ht hs
+    exact ⟨w, h1, by rwa [select_substParams] at h2⟩) hlc h
 
 /-- The calls of the typing functions of `A` at values of their datatypes of Logos have Boolean
 values. -/

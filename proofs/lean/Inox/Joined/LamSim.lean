@@ -124,7 +124,7 @@ theorem clK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true)
   | .data _, h => hF _ h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
-  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h => by simp [clK] at h
+  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [clK] at h
 theorem clKs_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :
     ∀ {ks : List LK}, clKs E F ks = true → clKs E F' ks = true
   | [], _ => rfl
@@ -143,7 +143,7 @@ theorem eqLK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true
   | .data _, h => hF _ h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ | .prim, _ => rfl
-  | .any, h | .fn _ _, h => by simp [eqLK] at h
+  | .any, h | .fn _ _, h | .truth, h => by simp [eqLK] at h
 theorem eqLKs_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :
     ∀ {ks : List LK}, eqLKs E F ks = true → eqLKs E F' ks = true
   | [], _ => rfl

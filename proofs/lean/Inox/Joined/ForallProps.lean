@@ -173,18 +173,19 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
   obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
   obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
   have hlk := lookup_bind_all bsX hnd hbs'
-  have hge : ∀ m : Int, 0 < m → feval_andA (asmC G O P) G O P m
+  obtain ⟨N0, hN0, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
+  have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
       (.Env [] (append_env bs' bsX)) (guardsE (param_ids qs') gs) =
         .Ok (.BoolV (bbs.all id)) := fun m hm =>
-    guardsE_eval (env := .Env [] (append_env bs' bsX)) hm hlk hbbs
+    hge m hm _ hlk
   cases hall : bbs.all id with
   | false =>
     rcases hbody with - | ⟨⟨hgE, -⟩, -⟩
-    · refine ⟨1, ?_⟩
+    · refine ⟨N0, ?_⟩
       simp only [ftinstanceA, hbs']
-      exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge 1 (by omega)))
+      exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge N0 (Int.le_refl _)))
     · -- without guards, the conjunction of the guards is `true`
-      have h1 := hge 1 (by omega)
+      have h1 := hge N0 (Int.le_refl _)
       rw [List.isEmpty_iff.mp hgE, hall] at h1
       simp [feval_andA] at h1
   | true =>
@@ -203,9 +204,9 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
       · -- a Boolean body that gets stuck: so does that of the query, whose instances don't
         obtain ⟨m', hm'⟩ := hPlowS _ _ _ (hGood _ _ _ _ hg hbs' hfr')
           ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpS hpI ms hms
-        refine hns (hPP hpI) ⟨bs', hbs'⟩ ⟨max m' 1, ?_⟩
+        refine hns (hPP hpI) ⟨bs', hbs'⟩ ⟨max m' N0, ?_⟩
         simp only [finstanceA, hbs']
-        exact underGuards_stuck (hall ▸ hge _ (by omega))
+        exact underGuards_stuck (hall ▸ hge _ (le_max_right _ _))
           ((Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).stuck hm'))
     simp only [ftinstanceA] at hm
     split at hm
@@ -213,9 +214,9 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
       rcases hbody with ⟨⟨hfe, hsh⟩, hpl⟩ | ⟨⟨hgE, -⟩, hplQ⟩
       · obtain ⟨N, hN⟩ := hPlow _ ih _ _ _ (hGood _ _ _ _ hg hbs' hfr')
           ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpl ⟨m, hm⟩
-        refine ⟨max N 1, ?_⟩
+        refine ⟨max N N0, ?_⟩
         simp only [ftinstanceA, hbs']
-        exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
+        exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (le_max_right _ _))
           ((hN _ (le_max_left _ _)).2 hfe hsh))
       · -- a body that the query states as a proposition, without guards
         obtain ⟨N, hN⟩ := hPlowQ _ ih _ _ _ (hGood _ _ _ _ hg hbs' hfr')

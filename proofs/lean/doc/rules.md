@@ -96,7 +96,9 @@ The kinds of the facts that the certificates have, and what covers them, are lis
   [`Inox/Certify/FailDefaults.lean`](../Inox/Certify/FailDefaults.lean)).
 - `silentX`: the Boolean functions that the solver declares but that neither the query nor the
   program has, such as the ones that say where an application fails, are read as false
-  ([`Inox/Rules/Silent.lean`](../Inox/Rules/Silent.lean)).
+  ([`Inox/Rules/Silent.lean`](../Inox/Rules/Silent.lean)). The constants at which the solver instantiates
+  quantifiers have the value of a term of the query of their sort (`choiceTerm`), which is of the type of
+  the parameter where the query says so: Inox also adds such an instance where the constant isn't.
 - `lamFailX`: an application of a lambda fails where its body does (`lamFailClauses`), and has the value of
   its body, where the certificate unfolds it to another term (`lamBodyClauses`,
   [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares

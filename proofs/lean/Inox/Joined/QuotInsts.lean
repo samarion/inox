@@ -148,7 +148,7 @@ theorem repKind_mono {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true
   | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ | .wrap _, _ => rfl
   | .bv _ _, hk | .sbv _, hk => hk
   | .any, hk | .prim, hk | .code _, hk | .unit, hk
-  | .fn _ _, hk | .fp _ _, hk | .rm, hk | .tupd _ _, hk => by simp [repKind] at hk
+  | .fn _ _, hk | .fp _ _, hk | .rm, hk | .tupd _ _, hk | .truth, hk => by simp [repKind] at hk
 theorem repKinds_mono {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) :
     ∀ {ks : List LK}, repKinds E ks = true → repKinds E' ks = true
   | [], _ => rfl

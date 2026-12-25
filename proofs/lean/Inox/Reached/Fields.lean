@@ -212,6 +212,56 @@ def substNB (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm 
   | 0, t => noBinder t
   | n + 1, t => noBinder t && substNB σ n (substSmt σ t)
 
+omit [FunTyping] [FunCodes] in
+theorem substN_of_fix {σ : List (native_String × SmtType × SmtTerm)} {t : SmtTerm} (h : substSmt σ t = t) :
+    ∀ n, substN σ n t = t
+  | 0 => rfl
+  | n + 1 => by rw [substN, h, substN_of_fix h n]
+
+omit [FunTyping] [FunCodes] in
+theorem substNB_of_fix {σ : List (native_String × SmtType × SmtTerm)} {t : SmtTerm} (h : substSmt σ t = t) :
+    ∀ n, substNB σ n t = noBinder t
+  | 0 => rfl
+  | n + 1 => by rw [substNB, h, substNB_of_fix h n, Bool.and_self]
+
+/-- `substN`, which stops once the definitions change nothing. -/
+def substNStop (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → SmtTerm
+  | 0, t => t
+  | n + 1, t =>
+    let t' := substSmt σ t
+    if t' = t then t else substNStop σ n t'
+
+/-- `substNB`, which stops once the definitions change nothing. -/
+def substNBStop (σ : List (native_String × SmtType × SmtTerm)) : Nat → SmtTerm → Bool
+  | 0, t => noBinder t
+  | n + 1, t => noBinder t &&
+    let t' := substSmt σ t
+    if t' = t then true else substNBStop σ n t'
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem substN_eq_stop : @substN = @substNStop := by
+  funext σ n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    funext t
+    simp only [substNStop, ← ih]
+    split
+    · next h => exact substN_of_fix h _
+    · rfl
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem substNB_eq_stop : @substNB = @substNBStop := by
+  funext σ n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    funext t
+    simp only [substNBStop, ← ih]
+    split
+    · next h => rw [substNB_of_fix h, Bool.and_true]
+    · rfl
+
 /-- The definitions of the steps of `fresh` without a guard, `(= c u)`, as bindings. -/
 def plainBindings (fresh : List Step) : List (native_String × SmtType × SmtTerm) :=
   fresh.filterMap fun st => match st with

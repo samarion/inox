@@ -192,14 +192,31 @@ theorem congrClauses_hold (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
          rw [hv]
          cases v <;> rfl)
 
+/-- What is left of `n` once the nodes of `t` are counted, which stops at 0: the terms that other terms are put
+into can be too large to be read as a whole. -/
+def nodesLeft : Nat → SmtTerm → Nat
+  | 0, _ => 0
+  | n + 1, .Apply a b | n + 1, .or a b | n + 1, .and a b | n + 1, .imp a b | n + 1, .eq a b | n + 1, .plus a b
+  | n + 1, .neg a b | n + 1, .mult a b | n + 1, .lt a b | n + 1, .leq a b | n + 1, .gt a b | n + 1, .geq a b
+  | n + 1, .set_member a b | n + 1, .set_union a b | n + 1, .set_inter a b | n + 1, .set_minus a b
+  | n + 1, .select a b | n + 1, .map_diff a b => nodesLeft (nodesLeft n a) b
+  | n + 1, .ite a b c | n + 1, .store a b c => nodesLeft (nodesLeft (nodesLeft n a) b) c
+  | n + 1, .not a | n + 1, .set_singleton a | n + 1, .uneg a => nodesLeft n a
+  | n + 1, _ => n
+
+/-- Whether `t` has fewer than 1000 nodes. -/
+def shortTerm (t : SmtTerm) : Bool := nodesLeft 1000 t != 0
+
 /-- The cache of the clauses of the steps of `r` and of the clauses `X`, as they are and with the
 literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders, of what
 their equalities say of the parts of datatypes and sets (`partClauses`), and of what linear
-arithmetic says of the comparisons of these but those of sets, and of the facts (`linearClauses`). -/
+arithmetic says of the comparisons of these but those of sets, and of the facts (`linearClauses`). The
+terms that are too large (`shortTerm`) are left out. -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
-  let C := (extend r.base r.fresh).map __eo_to_smt ++
+  let X := X.filter shortTerm
+  let C := ((extend r.base r.fresh).map __eo_to_smt).filter shortTerm ++
     (X ++ Inox.TypedTerms.closedClauses X)
-  let F := r.facts.map __eo_to_smt
+  let F := (r.facts.map __eo_to_smt).filter shortTerm
   let P := partClauses (C ++ F)
   Refute.refuteCache
     ((C ++ P ++ linearClauses (C ++ P.filter ofField ++ F) ++ congrClauses (C ++ F) F).filter noBinder) []
@@ -325,11 +342,11 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
     swap
     · exact partClauses_hold hty hsat.1 _ c hc
     rcases List.mem_append.mp hc with hc | hc
-    · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
+    · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp (List.mem_of_mem_filter hc)
       exact hsat.2 a ha
     · rcases List.mem_append.mp hc with hc | hc
-      · exact hX M hM hsat c hc
-      · exact Inox.TypedTerms.closedClauses_hold (hX M hM hsat) c hc) h
+      · exact hX M hM hsat c (List.mem_of_mem_filter hc)
+      · exact Inox.TypedTerms.closedClauses_hold (fun c hc => hX M hM hsat c (List.mem_of_mem_filter hc)) c hc) h
 
 /-! ## What the input gives of them -/
 

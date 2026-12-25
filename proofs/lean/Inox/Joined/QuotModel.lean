@@ -316,7 +316,7 @@ theorem codesIn_split {dc : List Id} {g : Id} : ∀ {k : LK}, g ∈ codesIn dc k
   | .tuple ks, h => codesIns_split (ks := ks) h
   | .int, h | .bool, h | .prim, h | .any, h | .wrap _, h | .mset _ _, h | .mmap _ _ _ _, h | .bv _ _, h
   | .char, h | .real, h | .unit, h | .sbv _, h | .fn _ _, h | .fp _ _, h | .rm, h | .str, h
-  | .tupd _ _, h => by simp [codesIn] at h
+  | .tupd _ _, h | .truth, h => by simp [codesIn] at h
 theorem codesIns_split {dc : List Id} {g : Id} : ∀ {ks : List LK}, g ∈ codesIns dc ks →
     g ∈ codesIns [] ks ∨ g ∈ dc
   | [], h => by simp [codesIns] at h
@@ -643,7 +643,7 @@ theorem repKind_and {E1 E2 : Id → Bool} : ∀ {k : LK}, repKind E1 k = true �
   | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .char, _, _ | .wrap _, _, _ => rfl
   | .bv _ _, h, _ | .sbv _, h, _ => h
   | .any, h, _ | .prim, h, _ | .code _, h, _ | .unit, h, _
-  | .fn _ _, h, _ | .fp _ _, h, _ | .rm, h, _ | .tupd _ _, h, _ => by simp [repKind] at h
+  | .fn _ _, h, _ | .fp _ _, h, _ | .rm, h, _ | .tupd _ _, h, _ | .truth, h, _ => by simp [repKind] at h
 theorem repKinds_and {E1 E2 : Id → Bool} : ∀ {ks : List LK}, repKinds E1 ks = true →
     repKinds E2 ks = true → repKinds (comparedSorts E1 E2) ks = true
   | [], _, _ => rfl
@@ -2136,7 +2136,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       · exact absurd he (hs.1.1.2 q hq)
       · exact absurd he (hs.1.2 q hq)
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
-    firstOrder_lowers hO hRsp hTW.toAnswered hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
+    firstOrder_lowers hO hRsp hTW.toAnswered hchk (quotF_of hRQ q2) (by simp [Link.sig, hQL])
       (srcGraph_call_none E O R F)
       (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hEC hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hGl)
       (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
@@ -2264,6 +2264,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
       (fun g hg _ _ v hn => typingSyms_true hsrc0 hg ((ansGraph_none (hansT g hg)).trans (hGt g hg)) hn v) hGmL)
     source := source_ansGraph hnone hIn.src hLem (fun _ => hIS fun _ h => ansGraph_none h)
+      (qtysOk_none fun _ => by simp [Link.sig, hQL])
     applies := hAps
     selects := hSel
     apps := hAp.answered hnone
@@ -2460,7 +2461,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun e he => .inl (hnoE e he)) hU0 (freeSigs_prop r)
   obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := model (G1 := linkGraph E O R r L Q es F)
     (fun _ _ _ _ _ h hk => linkGraph_abs hnone h hk) hBase.lowers
-    (hIn.answered hnone (fun _ => hIS fun _ h => ansGraph_none h) hLem) hBase.typing
+    (hIn.answered hnone (fun _ => hIS fun _ h => ansGraph_none h)
+      (qtysOk_none fun _ => by simp [Link.sig, hQL]) hLem) hBase.typing
     (fun s hs => by
       cases h : Q.ans.contains s.name with
       | true => exact .inr (graphTy_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0

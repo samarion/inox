@@ -124,7 +124,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
   have hEl := link_elKinds L R
   have hCl := link_clKinds L R
   intro E' w
-  refine ⟨hwf E' w, fun hwt => ⟨_, ⟨_, hG, rfl⟩, fun hb E0 hE0 => ?_⟩⟩
+  refine ⟨hwf E' w, fun hwt => ⟨_, Inox.Lowered.guardVal_graph hG rfl, fun hb E0 hE0 => ?_⟩⟩
   have hw : HasV D w (lowTy L.τs L.μ T) := hasV_of_has_type_k hO hD hns hPD (sizeOf w + 1) w _ E'
     (Nat.lt_succ_self _) hn (ek_frag hF hok) (hwf E' w) hwt
   obtain ⟨v', htr, hv', k2, hlk, v, ht, hvk⟩ :=

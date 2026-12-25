@@ -133,7 +133,8 @@ below: it says what a variable that isn't one of them is, or what an expression 
 needs no fuel (`flatE`). -/
 def keepIn (xs : List Id) : Fact → Bool
   | .noTys | .tyArgs _ | .boolFn _ => true
-  | .typed x _ | .prim x | .self x | .kinded _ x _ => !xs.contains x
+  | .typed x _ | .prim x | .self x | .arg x _ => !xs.contains x
+  | .kinded _ ys => ys.all fun p => !xs.contains p.1
   | .holds e | .outer e => flatE e && xs.all fun x => !occurs_free x e
   | .binds x v => !xs.contains x && (flatE v || isLam v) && xs.all fun x => !occurs_free x v
   | .refines _ _ => false
@@ -159,7 +160,12 @@ theorem keepIn_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (hBA :
       rw [← hv, Inox.Local.Agree.capture_eq (hx h.2) tys]
   case prim x => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
   case typed x T => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
-  case kinded K x k => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
+  case arg x T => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
+  case kinded K ys =>
+    obtain ⟨Cd, hk, hp, hc⟩ := hf
+    refine ⟨Cd, fun p hm => ?_, hp.le hO hBA, hc⟩
+    obtain ⟨w, hw, hh⟩ := hk p hm
+    exact ⟨w, (hE _ (by simpa using List.all_eq_true.mp h p hm)).trans hw, hh⟩
   case self x => obtain ⟨w, hw, hp⟩ := hf; exact ⟨w, (hE _ h).trans hw, hp⟩
   case noTys => exact hf
   case tyArgs Θ => exact hf
@@ -208,7 +214,7 @@ theorem underFacts_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (h
         rwa [List.any_filter, show (Fs.any fun a => isNoTys a && isNoTys a) = Fs.any isNoTys by simp]
     -- the facts of the parameters say nothing of the truth of quantifiers
     have hpf : ∀ {nt : Bool} {ps : List Param} {f : Fact}, f ∈ parFacts (pCs P) (pSs P) nt ps →
-        (∃ x T, f = .typed x T) ∨ ∃ x, f = .prim x := by
+        (∃ x T, f = .typed x T) ∨ (∃ x T, f = .arg x T) ∨ ∃ x, f = .prim x := by
       intro nt ps
       induction ps with
       | nil => intro f hf; simp [parFacts] at hf
@@ -221,12 +227,15 @@ theorem underFacts_hold {A B : Asm} {O : Oracle} {P : Program} (hO : O.Sound) (h
           split at hf
           · rcases List.mem_cons.mp hf with rfl | hf
             · exact .inl ⟨_, _, rfl⟩
-            · split at hf
-              · cases List.mem_singleton.mp hf; exact .inr ⟨_, rfl⟩
+            · rcases List.mem_append.mp hf with hf | hf <;> split at hf
+              · cases List.mem_singleton.mp hf; exact .inr (.inr ⟨_, rfl⟩)
+              · cases hf
+              · cases List.mem_singleton.mp hf; exact .inr (.inl ⟨_, _, rfl⟩)
               · cases hf
           · cases hf
         · exact ih (List.mem_filter.mp hf).1
-    rcases hpf hf with ⟨x, T, rfl⟩ | ⟨x, rfl⟩
+    rcases hpf hf with ⟨x, T, rfl⟩ | ⟨x, T, rfl⟩ | ⟨x, rfl⟩
+    · exact hp
     · exact hp
     · exact hp
 
@@ -559,24 +568,107 @@ end
 
 /-! ## Logic over propositions -/
 
+/-- What `propLogic` asks of the results `vals` of the atoms `A`, of which `B` says which have Boolean
+values. -/
+def simOk (part : Bool) (A : List Expr) (B : List Bool) (t t' : Expr) (vals : List (Res4 × Res4)) :
+    Bool :=
+  let ρ := fun a => lookupP (A.zip vals) a
+  (B.zip vals).any (fun (b, p) => b && decide (p.1 ≠ p.2)) ||
+  match teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t,
+    teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t' with
+  | some (.val b), some r => decide (r = .val b)
+  | some _, some (.val _) => !part
+  | some _, some _ => true
+  | _, _ => false
+
+/-- A conjunction of atoms, whatever its nesting. -/
+def conjF : Formula → Bool
+  | .lit _ | .atom _ _ => true
+  | .cond c a (.lit (some (.val false))) => conjF c && conjF a
+  | _ => false
+
 /-- `logic` over propositions: wherever the atoms of `t` and `t'` have results that `PairOk` allows
 and `t` holds or fails, `t'` does the same, and only there if `part`, where the atoms whose values
-are Booleans, by the facts `Fs`, hold or fail as these say. At most 4 atoms are told apart. -/
+are Booleans, by the facts `Fs`, hold or fail as these say. At most 6 atoms are told apart, unless
+both are conjunctions of atoms, where the first one that doesn't hold gives the result. -/
 def propLogic (cs : List Constructor) (part : Bool) (Fs : List Fact) (t t' : Expr) : Bool :=
   let all := tatoms 1000 t ++ tatoms 1000 t'
   let A := dedup all
   let B := A.map (Inox.Steps.Exact.boolVal cs Fs 1000)
-  decide (A.length ≤ 4) &&
+  let ix := fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a
+  decide (A.length ≤ 6 ∨ A.length ≤ 100 ∧ (conjF (.ofProp ix 1000 t) && conjF (.ofProp ix 1000 t')) = true) &&
   all.all (fun a => A.any fun b => Inox.Lowered.exprEq 1000 b a) &&
-  (assignsP A.length).all fun vals =>
-    let ρ := fun a => lookupP (A.zip vals) a
-    (B.zip vals).any (fun (b, p) => b && decide (p.1 ≠ p.2)) ||
-    match teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t,
-      teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t' with
-    | some (.val b), some r => decide (r = .val b)
-    | some _, some (.val _) => !part
-    | some _, some _ => true
-    | _, _ => false
+  (assignsP A.length).all (simOk part A B t t')
+
+/-- The results `vs` of the first atoms settle that `simOk` holds, where `F` and `F'` are the
+formulas of the propositions. -/
+def simSure (part : Bool) (B : List Bool) (F F' : Formula) (vs : Array (Res4 × Res4)) : Bool :=
+  (B.zip vs.toList).any (fun (b, p) => b && decide (p.1 ≠ p.2)) ||
+  match F.eval vs, F'.eval vs with
+  | some (some (.val b)), some (some r) => decide (r = .val b)
+  | some (some _), some (some (.val _)) => !part
+  | some (some _), some (some _) => true
+  | _, _ => false
+
+/-- `propLogic`, where the propositions are read once, and the results of the atoms given one by
+one, up to where they settle those of the propositions. -/
+def propLogicSearch (cs : List Constructor) (part : Bool) (Fs : List Fact) (t t' : Expr) : Bool :=
+  let all := tatoms 1000 t ++ tatoms 1000 t'
+  let A := dedup all
+  let B := A.map (Inox.Steps.Exact.boolVal cs Fs 1000)
+  let ix := fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a
+  let F := Formula.ofProp ix 1000 t
+  let F' := Formula.ofProp ix 1000 t'
+  decide (A.length ≤ 6 ∨ A.length ≤ 100 ∧ (conjF F && conjF F') = true) &&
+  all.all (fun a => A.any fun b => Inox.Lowered.exprEq 1000 b a) &&
+  searchP (simSure part B F F') (simOk part A B t t') A.length #[]
+
+theorem simSure_ok {part : Bool} {A : List Expr} {B : List Bool} {t t' : Expr} {vs : Array (Res4 × Res4)}
+    (h : simSure part B
+      (.ofProp (fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a) 1000 t)
+      (.ofProp (fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a) 1000 t') vs = true)
+    (us : List (Res4 × Res4)) : simOk part A B t t' (vs.toList ++ us) = true := by
+  have hat : ∀ (a : Expr) (q : Bool), (Formula.atom
+      (A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a) q).Gives vs
+      (some (if q then (lookupP (A.zip (vs.toList ++ us)) a).2
+        else (lookupP (A.zip (vs.toList ++ us)) a).1)) := fun a q r hr => by
+    simp only [Formula.eval, Option.map_eq_some_iff, Option.bind_eq_some_iff] at hr
+    obtain ⟨p, ⟨i, hi, hp⟩, rfl⟩ := hr
+    rw [lookupP_findIdx hi (by simpa using hp)]
+  have hg := fun e => Formula.gives_ofProp (fun a => hat a false) (fun a => hat a true) 1000 e
+  simp only [Bool.false_eq_true, ite_false, ite_true] at hg
+  unfold simSure at h
+  unfold simOk
+  rw [Bool.or_eq_true] at h ⊢
+  rcases h with h | h
+  · refine .inl ?_
+    obtain ⟨x, hx, hb⟩ := List.any_eq_true.mp h
+    refine List.any_eq_true.mpr ⟨x, ?_, hb⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
+    refine List.mem_iff_getElem?.mpr ⟨i, ?_⟩
+    rw [List.getElem?_zip_eq_some] at hi ⊢
+    exact ⟨hi.1, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hi.2).1 ▸ hi.2⟩
+  · refine .inr ?_
+    cases hF : (Formula.ofProp (fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a) 1000 t).eval vs with
+    | none => rw [hF] at h; cases h
+    | some r =>
+    cases hF' : (Formula.ofProp (fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a) 1000 t').eval vs with
+    | none => rw [hF, hF'] at h; cases r with | none => cases h | some r => cases r <;> cases h
+    | some r' =>
+      rw [hF, hF'] at h
+      simp only [hg t _ hF, hg t' _ hF']
+      cases r with
+      | none => cases h
+      | some r => cases r' with
+        | none => cases r <;> cases h
+        | some r' => cases r <;> cases r' <;> exact h
+
+@[csimp] theorem propLogic_eq_search : @propLogic = @propLogicSearch := by
+  funext cs part Fs t t'
+  unfold propLogic propLogicSearch
+  simp only
+  rw [searchP_eq fun vs h us => simSure_ok h us]
+  rfl
 
 theorem propLogic_sim {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -604,6 +696,7 @@ theorem propLogic_sim {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Cons
       obtain ⟨a, _, rfl⟩ := List.mem_map.mp hv
       exact pairOk_val)
     rwa [List.length_map] at this)
+  unfold simOk at hc
   rw [Bool.or_eq_true] at hc
   replace hc := hc.resolve_left fun hb => by
     obtain ⟨⟨b, p⟩, hm, hb⟩ := List.any_eq_true.mp hb

@@ -366,7 +366,7 @@ theorem tagsAt_of_tagsB {L : LSig} : ∀ (k : LK) (T : Ty), tagsB L S k T = true
   | .data _, _, h | .tupd _ _, _, h | .any, _, h => by simpa only [tagsB, TagsAt] using h
   | .int, _, _ | .prim, _, _ | .bool, _, _ | .bv _ _, _, _ | .real, _, _ | .str, _, _
   | .code _, _, _ | .wrap _, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fn _ _, _, _
-  | .fp _ _, _, _ | .rm, _, _ => by simp only [TagsAt]
+  | .fp _ _, _, _ | .rm, _, _ | .truth, _, _ => by simp only [TagsAt]
 theorem tagsAts_of_tagsBs {L : LSig} : ∀ (ks : List LK) (Ts : List Ty), tagsBs L S ks Ts = true →
     TagsAts L.cmap S ks Ts
   | k :: ks, T :: Ts, h => by
@@ -394,7 +394,7 @@ theorem tagsAt_of_keysCT : ∀ (k : LK) (T : Ty), keysCT S T = true → TagsAt K
   | .data _, _, h | .tupd _ _, _, h | .any, _, h => by simpa only [TagsAt] using h
   | .int, _, _ | .prim, _, _ | .bool, _, _ | .bv _ _, _, _ | .real, _, _ | .str, _, _
   | .code _, _, _ | .wrap _, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fn _ _, _, _
-  | .fp _ _, _, _ | .rm, _, _ => by simp only [TagsAt]
+  | .fp _ _, _, _ | .rm, _, _ | .truth, _, _ => by simp only [TagsAt]
 theorem tagsAts_of_keysCTs : ∀ (ks : List LK) (Ts : List Ty), keysCTs S Ts = true → TagsAts K S ks Ts
   | k :: ks, T :: Ts, h => by
     simp only [keysCTs, Bool.and_eq_true] at h
@@ -583,8 +583,8 @@ theorem vkn_retypeT (hN : (D.map (·.name)).Nodup) (hS : S.all (keysCData D S) =
         exact ⟨j, ps, h1, by unfold retype mkClo; split <;> first | rfl | (rename_i h; cases h), h2⟩
       case code => cases h with | mk hj hb => rw [retype_prim rfl]; exact .mk hj hb
       case truth =>
-        obtain ⟨hv, rfl⟩ := h
-        exact ⟨hv, retype_prim rfl⟩
+        obtain ⟨hp, rfl⟩ := h
+        exact ⟨hp, retype_prim rfl⟩
       case char => obtain ⟨c, rfl, rfl, hb⟩ := h; rw [retype_prim rfl]; exact ⟨c, rfl, rfl, hb⟩
       case sbv => obtain ⟨c, rfl, rfl, hb⟩ := h; rw [retype_prim rfl]; exact ⟨c, rfl, rfl, hb⟩
       case fp => obtain ⟨c, rfl, rfl, hb⟩ := h; rw [retype_prim rfl]; exact ⟨c, rfl, rfl, hb⟩

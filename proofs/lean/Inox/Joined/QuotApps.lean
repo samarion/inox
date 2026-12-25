@@ -382,7 +382,7 @@ theorem fnFree_kindTy {σ : Id → Id} {D : Id → List Ty} :
   | .tuple ks => by
     simp only [Inox.Lowered.kindTy, Inox.Quotient.fnFreeT]; exact fnFree_kindTys ks
   | .int | .prim | .any | .data _ | .code _ | .wrap _ | .bool | .mset _ _ | .mmap _ _ _ _ | .bv _ _ | .char
-  | .real | .unit | .sbv _ | .fn _ _ | .fp _ _ | .rm | .str | .tupd _ _ => by
+  | .real | .unit | .sbv _ | .fn _ _ | .fp _ _ | .rm | .str | .tupd _ _ | .truth => by
     simp [Inox.Lowered.kindTy, Inox.Quotient.fnFreeT]
 /-- `fnFree_kindTy` of each kind. -/
 theorem fnFree_kindTys {σ : Id → Id} {D : Id → List Ty} :
@@ -690,7 +690,7 @@ theorem fnFree_clsTy {τc δ : Id → Ty} {Dc : Id → Bool} : ∀ {k : LK}, cls
     exact fnFree_clsTys hk h
   | .prim, hk, _ | .any, hk, _ | .wrap _, hk, _ | .mset _ _, hk, _ | .mmap _ _ _ _, hk, _
   | .bv _ _, hk, _ | .char, hk, _ | .real, hk, _ | .unit, hk, _ | .sbv _, hk, _ | .fn _ _, hk, _
-  | .fp _ _, hk, _ | .rm, hk, _ | .str, hk, _ | .tupd _ _, hk, _ => by simp [clsLK] at hk
+  | .fp _ _, hk, _ | .rm, hk, _ | .str, hk, _ | .tupd _ _, hk, _ | .truth, hk, _ => by simp [clsLK] at hk
 /-- `fnFree_clsTy` of each kind. -/
 theorem fnFree_clsTys {τc δ : Id → Ty} {Dc : Id → Bool} : ∀ {ks : List LK}, clsLKs Dc ks = true →
     codeIns Dc ks = false → Inox.Quotient.fnFreeA (clsTys τc δ ks) = true
@@ -715,7 +715,7 @@ theorem adtCmp_clsTy {Ps : Program} {τc δ : Id → Ty} {Dc : Id → Bool} : �
     exact adtCmp_clsTys hk h
   | .prim, hk, _ | .any, hk, _ | .wrap _, hk, _ | .mset _ _, hk, _ | .mmap _ _ _ _, hk, _
   | .bv _ _, hk, _ | .char, hk, _ | .real, hk, _ | .unit, hk, _ | .sbv _, hk, _ | .fn _ _, hk, _
-  | .fp _ _, hk, _ | .rm, hk, _ | .str, hk, _ | .tupd _ _, hk, _ => by simp [clsLK] at hk
+  | .fp _ _, hk, _ | .rm, hk, _ | .str, hk, _ | .tupd _ _, hk, _ | .truth, hk, _ => by simp [clsLK] at hk
 /-- `adtCmp_clsTy` of each kind. -/
 theorem adtCmp_clsTys {Ps : Program} {τc δ : Id → Ty} {Dc : Id → Bool} : ∀ {ks : List LK},
     clsLKs Dc ks = true → codeIns Dc ks = false → Inox.Quotient.adtsCmpA Ps (clsTys τc δ ks) = true
@@ -925,7 +925,8 @@ theorem has_of_clsN {Rep : Id → List Ty → Value → Prop} {Q : Value → Pro
     | .prim, hk, _, _, _ | .any, hk, _, _, _ | .wrap _, hk, _, _, _ | .mset _ _, hk, _, _, _
     | .mmap _ _ _ _, hk, _, _, _ | .bv _ _, hk, _, _, _ | .char, hk, _, _, _ | .real, hk, _, _, _
     | .unit, hk, _, _, _ | .sbv _, hk, _, _, _ | .fn _ _, hk, _, _, _ | .fp _ _, hk, _, _, _
-    | .rm, hk, _, _, _ | .str, hk, _, _, _ | .tupd _ _, hk, _, _, _ => simp [clsLK] at hk
+    | .rm, hk, _, _, _ | .str, hk, _, _, _ | .tupd _ _, hk, _, _, _
+    | .truth, hk, _, _, _ => simp [clsLK] at hk
 
 theorem has_of_cls {Rep : Id → List Ty → Value → Prop} {Q : Value → Prop} {G : Id → Prop}
     (hTy : ClsTys Ps T Dc τc δ)

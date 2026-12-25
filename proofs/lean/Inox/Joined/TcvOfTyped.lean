@@ -36,30 +36,6 @@ namespace Inox.Joined
 open Inox.Semantics
 
 mutual
-/-- A type of values with an equality, whatever the type parameters stand for: of scalars, of tuples,
-sets, bags and maps of such types, and of datatypes with an equality of their own. The semantics asks
-it of the elements of bags in what function values capture. -/
-def bagTy (ss : List ADTSort) : Ty → Bool
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
-  | .TupleType Ts => bagTys ss Ts
-  | .SetType T | .BagType T => bagTy ss T
-  | .MapType K V => bagTy ss K && bagTy ss V
-  | .ADTType s _ => sortEq ss s
-  | .RefinementType _ T _ => bagTy ss T
-  | .SigmaType ps U => bagPs ss ps && bagTy ss U
-  | _ => false
-/-- `bagTy` of each type. -/
-def bagTys (ss : List ADTSort) : List Ty → Bool
-  | [] => true
-  | T :: Ts => bagTy ss T && bagTys ss Ts
-/-- `bagTy` of the type of each parameter. -/
-def bagPs (ss : List ADTSort) : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => bagTy ss T && bagPs ss ps
-end
-
-mutual
 theorem bagTy_erase (ss : List ADTSort) : ∀ T : Ty, bagTy ss (erase T) = bagTy ss T
   | .TupleType Ts => by simp only [erase, bagTy]; exact bagTys_erase ss Ts
   | .SetType T | .BagType T => by simp only [erase, bagTy]; exact bagTy_erase ss T
@@ -198,59 +174,6 @@ theorem bagPs_resolve {ss : List ADTSort} (tys : List TypeBinding) : ∀ {ps}, b
     simp only [Intended.resolveP, bagPs, Bool.and_eq_true]
     exact ⟨bagTy_resolve tys h.1, bagPs_resolve tys h.2⟩
 end
-
-mutual
-/-- The types without propositions and invalid sizes, given the sorts `E` whose fields are of such
-types, and bags of elements without an equality (`bagTy`). Where `b` is `false`, their values keep no
-sets, bags or maps either, but for what function values capture. -/
-def tcvTyC (b : Bool) (ss : List ADTSort) (E : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .RoundingModeType | .TypeParameter _ => true
-  | .BVType _ w => decide (0 < w)
-  | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
-  | .TupleType Ts => tcvTysC b ss E Ts
-  | .ADTType s tps => decide (s ∈ E) && (match lookup_sort ss s with
-      | .Ok (.Sort _ tparams _ _) => tparams.length == tps.length
-      | _ => false) && tcvTysC b ss E tps
-  | .FunctionType _ _ | .PiType _ _ => true
-  | .RefinementType _ T _ => tcvTyC b ss E T
-  | .SetType T => b && tcvTyC b ss E T
-  | .BagType T => b && (tcvTyC b ss E T && bagTy ss T)
-  | .MapType K V => b && (tcvTyC b ss E K && tcvTyC b ss E V)
-  | _ => false
-/-- `tcvTyC` of each type. -/
-def tcvTysC (b : Bool) (ss : List ADTSort) (E : List Id) : List Ty → Bool
-  | [] => true
-  | T :: Ts => tcvTyC b ss E T && tcvTysC b ss E Ts
-end
-
-/-- The sort `s` has no equality of its own, and the fields of its constructors are of `tcvTyC` types,
-given the sorts `E`. -/
-def sortFieldsTcv (b : Bool) (cs : List Constructor) (ss : List ADTSort) (E : List Id)
-    (s : Id) : Bool :=
-  !sortEq ss s && cs.all fun
-    | .Constructor _ s' fs => s' != s || (param_types fs).all (tcvTyC b ss E)
-
-/-- Removes, `k` times, the sorts of `E` whose fields are not of `tcvTy` types given `E`. -/
-def tcvSortsIter (b : Bool) (cs : List Constructor) (ss : List ADTSort) :
-    Nat → List Id → List Id
-  | 0, E => E
-  | k + 1, E => tcvSortsIter b cs ss k (E.filter (sortFieldsTcv b cs ss E))
-
-/-- Sorts whose fields are of `tcvTy` types given these sorts: the greatest such set, computed from
-all sorts, and checked. -/
-def tcvSortsC (b : Bool) (cs : List Constructor) (ss : List ADTSort) : List Id :=
-  let E := tcvSortsIter b cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
-  if E.all (sortFieldsTcv b cs ss E) then E else []
-
-/-- The types whose values, as Inox types them, are of type-checked closures (`tcv_of_typed`). -/
-abbrev tcvTy := tcvTyC true
-
-/-- `tcvTy` of each type. -/
-abbrev tcvTys := tcvTysC true
-
-/-- The sorts whose fields are of `tcvTy` types. -/
-abbrev tcvSorts := tcvSortsC true
 
 theorem tcvSorts_fields (cs : List Constructor) (ss : List ADTSort) :
     ∀ s ∈ tcvSortsC b cs ss, sortFieldsTcv b cs ss (tcvSortsC b cs ss) s = true := by

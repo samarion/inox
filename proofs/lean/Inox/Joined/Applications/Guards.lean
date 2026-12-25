@@ -1183,7 +1183,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     obtain ⟨⟨hnf, hpl⟩, hTT⟩ := hg
     refine ⟨.IntegerType, rfl, fun E' w => ?_⟩
     have hwf : O.WF (.has_type (linkProgram R r L0) E' w .IntegerType) := by wf_leaf
-    refine ⟨hwf, fun hw => ⟨_, ⟨_, hGa _ _ _ _ hf hTT, rfl⟩, fun hb E hE => ?_⟩⟩
+    refine ⟨hwf, fun hw => ⟨_, guardVal_graph (hGa _ _ _ _ hf hTT) rfl, fun hb E hE => ?_⟩⟩
     rw [hO.has_type _ _ _ _ hwf] at hw
     cases w <;> simp at hw
     next j =>
@@ -1311,7 +1311,7 @@ theorem guardUpD_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {
     have := List.all_eq_true.mp hbad y hy
     simpa using this, fun E' w => ?_⟩⟩
   have hwf : O.WF (.has_type (linkProgram R r L0) E' w .IntegerType) := by wf_leaf
-  refine ⟨hwf, fun hw => ⟨_, ⟨_, hTysD _ _ _ _ _ (Option.isNone_iff_eq_none.mp hn) hf, rfl⟩,
+  refine ⟨hwf, fun hw => ⟨_, guardVal_graph (hTysD _ _ _ _ _ (Option.isNone_iff_eq_none.mp hn) hf) rfl,
     fun hb E hE hA => ?_⟩⟩
   rw [hO.has_type _ _ _ _ hwf] at hw
   cases w <;> simp at hw

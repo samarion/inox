@@ -11,6 +11,7 @@ public import Inox.Joined.FnResults
 public import Inox.Joined.LowTyped
 public import Inox.Joined.RichGuard
 public import Inox.Joined.ArgLow
+public import Inox.Joined.PredVals
 public import Inox.Joined.EraseKinds
 public import Inox.Bridge.Complete
 public import Inox.Joined.ChainLower

@@ -196,16 +196,38 @@ holds. -/
 def semTargets (r : TermSteps) : List SmtTerm :=
   semTargetsP (condSrcOf r) (pathsOf r) (startCands r) [] [] r.base (blocksOf r.fresh)
 
+/-- What holds where the literal `b` does, going up from activation literals that have one blocker
+among `E` to it, and from conjunctions to their sides, at most `n` times. -/
+def upsOf (E : List (SmtTerm × List SmtTerm)) : Nat → SmtTerm → List SmtTerm
+  | 0, b => [b]
+  | n + 1, b => b :: match b with
+    | .and x y => upsOf E n x ++ upsOf E n y
+    | b => match E.find? fun q => decide (q.1 = b) with
+      | some (_, [c]) => upsOf E n c
+      | _ => []
+
+/-- The activation literals of `E` that have several blockers, each with the first literal that holds
+where any of these does (`upsOf`): Inox enables an instance once for each block that has its
+argument, where one of these blocks may be under another. -/
+def commonEnab (E : List (SmtTerm × List SmtTerm)) : List (SmtTerm × List SmtTerm) :=
+  E.filterMap fun q => match q.2 with
+    | b :: b' :: bs =>
+      let us := (b' :: bs).map (upsOf E 16)
+      ((upsOf E 16 b).find? fun u => us.all fun l => l.contains u).map fun u => (q.1, [u])
+    | _ => none
+
 /-- The paths of the intended model: the definitions of the steps, the calls of the query, the
-targets that mean their blockers, and the literals that the clauses of the steps make known. -/
+targets that mean their blockers, also with what several blockers have in common, and the literals that
+the clauses of the steps make known. -/
 def pathsI (r : TermSteps) : Paths :=
-  { pathsSem r (semTargets r) r.fresh with K0 := r.baseLits }
+  let p := pathsSem r (semTargets r) r.fresh
+  { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits }
 
 /-- `pathsI`, reading the paths of the certificate once. -/
 def pathsIOnce (r : TermSteps) : Paths :=
   let p0 := pathsOf r
-  { pathsSemP p0 (semTargetsP (condSrcOf r) p0 (startCands r) [] [] r.base (blocksOf r.fresh)) r.fresh with
-    K0 := r.baseLits }
+  let p := pathsSemP p0 (semTargetsP (condSrcOf r) p0 (startCands r) [] [] r.base (blocksOf r.fresh)) r.fresh
+  { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits }
 
 @[csimp] theorem pathsI_eq_once : @pathsI = @pathsIOnce := rfl
 
@@ -225,7 +247,8 @@ def callsIOnce (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   let p0 := pathsOf r
   let cs := startCands r
   let ts := semTargetsP (condSrcOf r) p0 cs [] [] r.base (blocksOf r.fresh)
-  guardedCallsOn r { pathsSemP p0 ts r.fresh with K0 := r.baseLits } (candsOf cs ts r.fresh)
+  let p := pathsSemP p0 ts r.fresh
+  guardedCallsOn r { p with enab := p.enab ++ commonEnab p.enab, K0 := r.baseLits } (candsOf cs ts r.fresh)
 
 @[csimp] theorem callsI_eq_once : @callsI = @callsIOnce := rfl
 

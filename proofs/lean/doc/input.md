@@ -1200,7 +1200,8 @@ too. Three rules keep the results:
 - a let whose value the body evaluates before anything else that may get stuck or
   not terminate is put in place (`flatLets` in
   [`Joined/FlatLets.lean`](../Inox/Joined/FlatLets.lean)): the results are the
-  same with the same fuel (`flatLets_eval`), also next to quotients. The function
+  same with the same fuel (`flatLets_eval`), also next to quotients, and also where
+  the let is under an assumption or in an argument of a construction (`flatArgs`). The function
   that reads the multiplicities of an encoded bag has such lets;
 - otherwise the link is one with `Link.looseLets`, tried where the others don't
   link: any let is put in place or left out, and so are the arguments of the calls

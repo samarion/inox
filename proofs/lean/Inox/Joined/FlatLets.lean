@@ -62,6 +62,17 @@ def FlatCtx.given (Γ : FlatCtx) : Expr → FlatCtx
 def FlatSig.plain (F : FlatSig) (s : Id) : Bool :=
   F.cs.all fun | .Constructor c _ _ => (F.K.at c s).isNone || F.ne c
 
+/-- The only constructor of the instance `s`, if it has one constructor. -/
+def FlatSig.only (F : FlatSig) (s : Id) : Option Id :=
+  match F.cs.filterMap fun | .Constructor c _ _ => if (F.K.at c s).isSome then some c else none with
+  | [c] => some c
+  | _ => none
+
+/-- The constructor that the values of `e`, of the instance `s`, are of, if it is known. -/
+def FlatSig.ctorAt (F : FlatSig) (Γ : FlatCtx) (s : Id) : Expr → Option Id
+  | .Variable y => (Γ.2.lookup y).or (F.only s)
+  | _ => F.only s
+
 /-- The kind of the values of `e`, where the values of the variables are as `Γ` says and `e` then always
 has one, `n` deep. -/
 def totK (F : FlatSig) (Γ : FlatCtx) : Nat → Expr → Option LK
@@ -70,11 +81,13 @@ def totK (F : FlatSig) (Γ : FlatCtx) : Nat → Expr → Option LK
     | .Variable x => Γ.1.lookup x
     | .IntegerLiteral _ => some .int
     | .BooleanLiteral _ => some .bool
-    | .ADTSelector (.Variable y) f => match Γ.1.lookup y, Γ.2.lookup y with
-      | some (.data s), some c => match lookup_ctor F.cs c, F.K.at c s with
-        | .Ok (.Constructor _ _ fs), some ks => if F.sel f then none else Inox.Steps.Exact.fieldKind f fs ks
-        | _, _ => none
-      | _, _ => none
+    | .ADTSelector a f => match totK F Γ n a with
+      | some (.data s) => match F.ctorAt Γ s a with
+        | some c => match lookup_ctor F.cs c, F.K.at c s with
+          | .Ok (.Constructor _ _ fs), some ks => if F.sel f then none else Inox.Steps.Exact.fieldKind f fs ks
+          | _, _ => none
+        | none => none
+      | _ => none
     | .IsConstructor a _ => match totK F Γ n a with
       | some (.data _) => some .bool
       | _ => none
@@ -99,6 +112,15 @@ def totK (F : FlatSig) (Γ : FlatCtx) : Nat → Expr → Option LK
       | _, _ => none
     | _ => none
 
+/-- Whether `e` always has a value, `n` deep: also a construction of a datatype without an invariant, of
+operands that have. -/
+def totB (F : FlatSig) (Γ : FlatCtx) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => (totK F Γ 1000 e).isSome || match e with
+    | .ADT c _ es => F.ni c && es.all (totB F Γ n)
+    | .Tuple es => es.all (totB F Γ n)
+    | _ => false
+
 mutual
 
 /-- Whether `e` evaluates `a` before anything that may fail or not terminate. -/
@@ -120,9 +142,55 @@ def firstB (F : FlatSig) (Γ : FlatCtx) (a : Expr) : Nat → Expr → Bool
 def firstL (F : FlatSig) (Γ : FlatCtx) (a : Expr) : Nat → List Expr → Bool
   | 0, _ => false
   | _, [] => false
-  | n + 1, e :: es => firstB F Γ a n e || (totK F Γ 1000 e).isSome && firstL F Γ a n es
+  | n + 1, e :: es => firstB F Γ a n e || totB F Γ 1000 e && firstL F Γ a n es
 
 end
+
+/-- An expression that has no value where `a` has none, for the same reason, `n` deep: the only operand
+of a construction that may have none. -/
+def lone (F : FlatSig) (Γ : FlatCtx) : Nat → Expr → Expr
+  | 0, a => a
+  | n + 1, a => match a with
+    | .ADT c _ es => if F.ni c then
+        match es.filter fun e => !totB F Γ 1000 e with
+        | [v] => lone F Γ n v
+        | _ => a
+      else a
+    | .Tuple es => match es.filter fun e => !totB F Γ 1000 e with
+      | [v] => lone F Γ n v
+      | _ => a
+    | a => a
+
+/-- The value of the first let among the operands of the constructions of `e`, `n` deep. -/
+def firstLet : Nat → Expr → Option Expr
+  | 0, _ => none
+  | n + 1, e => match e with
+    | .Let _ v _ => some v
+    | .ADT _ _ es | .Tuple es => es.findSome? (firstLet n)
+    | _ => none
+
+/-- `e` with the lets of the value `a` in place among the operands of its constructions, `n` deep. -/
+def placeLets (a : Expr) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match e with
+    | .ADT c tps es => .ADT c tps (es.map (placeLets a n))
+    | .Tuple es => .Tuple (es.map (placeLets a n))
+    | .Let x v b => if exprEq 1000 a v then
+        match substL x a 1000 b with
+        | some b' => placeLets a n b'
+        | none => e
+      else e
+    | e => e
+
+/-- The construction `e` with the lets among its operands in place whose values it evaluates first,
+with these lets and without them. -/
+def flatArgs (F : FlatSig) (Γ : FlatCtx) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match firstLet 1000 e with
+    | some a =>
+      let e1 := placeLets a 1000 e
+      if firstB F Γ a 1000 e && firstB F Γ a 1000 e1 then flatArgs F Γ n e1 else e
+    | none => e
 
 /-- `e` with the lets in place whose values the body evaluates first, `n` deep. -/
 def flatLets (F : FlatSig) : Nat → FlatCtx → Expr → Expr
@@ -130,12 +198,15 @@ def flatLets (F : FlatSig) : Nat → FlatCtx → Expr → Expr
   | n + 1, Γ, e => match e with
     | .IfExpr c a b => .IfExpr c (flatLets F n (Γ.given c) a) (flatLets F n Γ b)
     | .Assume p b => .Assume p (flatLets F n Γ b)
+    | .PropAssume p b => .PropAssume p (flatLets F n Γ b)
     | .Let x a b =>
       let b1 := flatLets F n (Γ.drop x) b
       match substL x a 1000 b1 with
-      | some b2 => if firstB F Γ a 1000 b2 then b2 else .Let x a b1
+      | some b2 =>
+        if totB F Γ 1000 a || firstB F Γ a 1000 b2 || firstB F Γ (lone F Γ 1000 a) 1000 b2 then b2
+        else .Let x a b1
       | none => .Let x a b1
-    | e => e
+    | e => flatArgs F Γ 1000 e
 
 section
 variable {As : Asm} {G : Graph} {O : Oracle} {fns : List FunDef} {ss : List ADTSort}
@@ -266,6 +337,36 @@ theorem value_eq_const (hO : O.Sound) {P : Program} (hF : F.Ok G P) {s c : Id}
       exact ⟨_, hO.values_eq P fuel [] []⟩
     · rw [dite_eq_right hcd]; exact ⟨_, rfl⟩
 
+/-- `FlatSig.ctorAt`: the value is of the constructor. -/
+theorem FlatSig.Ok.ctorAt (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env} (hΓ : Γ.Holds F.K Cd env)
+    {fuel : Int} {a : Expr} {s c : Id} {v : Value} (hv : fevalA As G O Pr fuel env a = .Ok v)
+    (hk : Has F.K.kinds Cd (.data s) v) (h : F.ctorAt Γ s a = some c) : ∃ tps vs, v = .ADTV c tps vs := by
+  have ho : F.only s = some c → ∃ tps vs, v = .ADTV c tps vs := fun h => by
+    cases hk with
+    | @data _ d vtps ks vs hd _ =>
+      obtain ⟨ht, s', fs, hl⟩ := hF.ctor _ _ _ _ hd
+      have hm : d ∈ F.cs.filterMap fun
+          | .Constructor c _ _ => if (F.K.at c s).isSome then some c else none :=
+        List.mem_filterMap.mpr ⟨_, (lookup_ctor_mem hl).1, by simp [KindTab.at_of hd ht]⟩
+      unfold FlatSig.only at h
+      split at h
+      · next c' hc =>
+        cases h
+        rw [hc] at hm
+        cases List.mem_singleton.mp hm
+        exact ⟨_, _, rfl⟩
+      · cases h
+  unfold FlatSig.ctorAt at h
+  split at h
+  · next y =>
+    rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
+    · obtain ⟨tps, vs, hv'⟩ := hΓ.2 y c (Lowered.mem_of_lookup h)
+      rw [fevalA] at hv
+      cases hv.symm.trans hv'
+      exact ⟨_, _, rfl⟩
+    · exact ho h
+  · exact ho h
+
 /-- `totK`: the expression has a value, of the kind. -/
 theorem totK_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
     (hΓ : Γ.Holds F.K Cd env) (fuel : Int) : ∀ (n : Nat) (e : Expr) {k : LK}, totK F Γ n e = some k →
@@ -280,26 +381,30 @@ theorem totK_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
       exact ⟨v, by rw [fevalA]; exact hv, hk⟩
     · cases h; exact ⟨_, by rw [fevalA], .int _⟩
     · cases h; exact ⟨_, by rw [fevalA], .bool _⟩
-    · next y f =>
+    · next a f =>
       split at h
-      · next s c hy hc =>
+      swap
+      · cases h
+      next s ha =>
+      split at h
+      swap
+      · cases h
+      next c hc =>
+      obtain ⟨v, hv, hk⟩ := ih a ha
+      obtain ⟨tps, vs, rfl⟩ := hF.ctorAt hΓ hv hk hc
+      split at h
+      · next c0 s0 fs ks hl hks =>
         split at h
-        · next c0 s0 fs ks hl hks =>
-          split at h
-          · cases h
-          · next hs =>
-            obtain ⟨v, hv, hk⟩ := hΓ.1 y _ hy
-            obtain ⟨tps, vs, hv'⟩ := hΓ.2 y c (mem_of_lookup hc)
-            cases hv.symm.trans hv'
-            cases hk with
-            | @data _ _ _ ks' _ hd hvs =>
-              obtain ⟨ht, -⟩ := hF.ctor _ _ _ _ hd
-              cases (KindTab.at_of hd ht).symm.trans hks
-              obtain ⟨w, hw, hkw⟩ := Inox.Steps.Exact.fieldKind_select h hvs
-              refine ⟨w, ?_, hkw⟩
-              rw [fevalA_select, fevalA, hv]
-              simp only [Graph.select, hF.sel f (by simpa using hs), selectField, hl, hw]
         · cases h
+        · next hs =>
+          cases hk with
+          | @data _ _ _ ks' _ hd hvs =>
+            obtain ⟨ht, -⟩ := hF.ctor _ _ _ _ hd
+            cases (KindTab.at_of hd ht).symm.trans hks
+            obtain ⟨w, hw, hkw⟩ := Inox.Steps.Exact.fieldKind_select h hvs
+            refine ⟨w, ?_, hkw⟩
+            rw [fevalA_select, hv]
+            simp only [Graph.select, hF.sel f (by simpa using hs), selectField, hl, hw]
       · cases h
     · next a c =>
       split at h
@@ -366,6 +471,39 @@ theorem totK_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
               exact ⟨_, by rw [fevalA]; simp [feval_andA, feval_orA, feval_boolA, hv, hw]; rfl, .bool _⟩
           · cases h)
       | cases h
+
+/-- `totB`: the expression has a value. -/
+theorem totB_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
+    (hΓ : Γ.Holds F.K Cd env) (fuel : Int) : ∀ (n : Nat) (e : Expr), totB F Γ n e = true →
+      ∃ v, fevalA As G O Pr fuel env e = .Ok v
+  | 0, _, h => by simp [totB] at h
+  | n + 1, e, h => by
+    have ihL : ∀ es : List Expr, es.all (totB F Γ n) = true →
+        ∃ vs, feval_listA As G O Pr fuel env es = .Ok vs := fun es => by
+      induction es with
+      | nil => exact fun _ => ⟨_, by rw [feval_listA]⟩
+      | cons e es ih =>
+        intro h
+        rw [List.all_cons, Bool.and_eq_true] at h
+        obtain ⟨v, hv⟩ := totB_eval hO hF hΓ fuel n e h.1
+        obtain ⟨vs, hvs⟩ := ih h.2
+        exact ⟨v :: vs, by simp only [feval_listA, hv, hvs]⟩
+    unfold totB at h
+    replace h := Bool.or_eq_true_iff.mp h
+    rcases h with h | h
+    · obtain ⟨_, hk⟩ := Option.isSome_iff_exists.mp h
+      obtain ⟨v, hv, _⟩ := totK_eval (As := As) hO hF hΓ fuel 1000 _ hk
+      exact ⟨v, hv⟩
+    split at h
+    · next c tps es =>
+      rw [Bool.and_eq_true] at h
+      obtain ⟨fs, hfs⟩ := hF.ni c h.1
+      obtain ⟨vs, hvs⟩ := ihL es h.2
+      exact ⟨_, by rw [fevalA, hvs]; exact construct_of hfs _ _ _ _⟩
+    · next es =>
+      obtain ⟨vs, hvs⟩ := ihL es h
+      exact ⟨_, by rw [fevalA, hvs]⟩
+    · cases h
 
 /-- The result of an expression that fails, or that runs out of fuel. -/
 def noVal {α : Type} : Bool → Result α
@@ -451,11 +589,124 @@ theorem firstL_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
     simp only [firstL, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨h, h2⟩
     · rw [feval_listA, firstB_eval hO hF hΓ ha n e h]; cases r <;> rfl
-    · obtain ⟨_, hk⟩ := Option.isSome_iff_exists.mp h
-      obtain ⟨v, hv, _⟩ := totK_eval (As := As) hO hF hΓ fuel 1000 _ hk
+    · obtain ⟨v, hv⟩ := totB_eval (As := As) hO hF hΓ fuel 1000 _ h
       rw [feval_listA, hv, firstL_eval hO hF hΓ ha n es h2]; cases r <;> rfl
 
 end
+
+/-- The only one of the expressions that may have no value has none where one of them has none, for the
+same reason. -/
+theorem lone_list (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
+    (hΓ : Γ.Holds F.K Cd env) {fuel : Int} {r : Bool} {v : Expr} : ∀ {es : List Expr},
+      (es.filter fun e => !totB F Γ 1000 e) = [v] → feval_listA As G O Pr fuel env es = noVal r →
+      fevalA As G O Pr fuel env v = noVal r
+  | [], h, _ => by cases h
+  | e :: es, h, he => by
+    rw [List.filter_cons] at h
+    split at h
+    · next ht =>
+      simp only [List.cons.injEq] at h
+      obtain ⟨rfl, h⟩ := h
+      have hes : ∃ vs, feval_listA As G O Pr fuel env es = .Ok vs := by
+        clear he ht
+        induction es with
+        | nil => exact ⟨_, by rw [feval_listA]⟩
+        | cons a es ih =>
+          rw [List.filter_cons] at h
+          split at h
+          · cases h
+          · next ha =>
+            obtain ⟨w, hw⟩ := totB_eval (As := As) hO hF hΓ fuel 1000 a (by simpa using ha)
+            obtain ⟨vs, hvs⟩ := ih h
+            exact ⟨w :: vs, by simp only [feval_listA, hw, hvs]⟩
+      obtain ⟨vs, hvs⟩ := hes
+      cases hv : fevalA As G O Pr fuel env e <;> cases r <;>
+        simp only [feval_listA, hv, hvs, noVal, reduceCtorEq] at he ⊢
+    · next ht =>
+      obtain ⟨w, hw⟩ := totB_eval (As := As) hO hF hΓ fuel 1000 e (by simpa using ht)
+      refine lone_list hO hF hΓ h ?_
+      cases hvs : feval_listA As G O Pr fuel env es <;> cases r <;>
+        simp only [feval_listA, hw, hvs, noVal, reduceCtorEq] at he ⊢
+
+/-- `lone`: the expression has no value where `a` has none, for the same reason. -/
+theorem lone_eval (hO : O.Sound) (hF : F.Ok G Pr) {Γ : FlatCtx} {env : Env}
+    (hΓ : Γ.Holds F.K Cd env) {fuel : Int} {r : Bool} : ∀ (n : Nat) (a : Expr),
+      fevalA As G O Pr fuel env a = noVal r → fevalA As G O Pr fuel env (lone F Γ n a) = noVal r
+  | 0, _, h => h
+  | n + 1, a, h => by
+    unfold lone
+    split
+    · next c tps es =>
+      split
+      · next hi =>
+        split
+        · next v hv =>
+          refine lone_eval hO hF hΓ n v (lone_list hO hF hΓ hv ?_)
+          obtain ⟨fs, hfs⟩ := hF.ni c hi
+          rw [fevalA] at h
+          cases hvs : feval_listA As G O Pr fuel env es <;> cases r <;>
+            simp only [hvs, construct_of hfs, noVal, reduceCtorEq] at h ⊢
+        · exact h
+      · exact h
+    · next es =>
+      split
+      · next v hv =>
+        refine lone_eval hO hF hΓ n v (lone_list hO hF hΓ hv ?_)
+        rw [fevalA] at h
+        cases hvs : feval_listA As G O Pr fuel env es <;> cases r <;>
+          simp only [hvs, noVal, reduceCtorEq] at h ⊢
+      · exact h
+    · exact h
+
+/-- `placeLets`, where the value of the lets has one. -/
+theorem placeLets_eval (hA : Inox.FLocal.ALocal As) {P : Program} {fuel : Int} {env : Env} {a : Expr}
+    {w : Value} (ha : fevalA As G O P fuel env a = .Ok w) : ∀ (n : Nat) (e : Expr),
+      fevalA As G O P fuel env (placeLets a n e) = fevalA As G O P fuel env e
+  | 0, _ => rfl
+  | n + 1, e => by
+    have hL : ∀ es : List Expr, feval_listA As G O P fuel env (es.map (placeLets a n)) =
+        feval_listA As G O P fuel env es := fun es => by
+      induction es with
+      | nil => rfl
+      | cons e es ih => rw [List.map_cons, feval_listA, feval_listA, placeLets_eval hA ha n e, ih]
+    unfold placeLets
+    split
+    · rw [fevalA, fevalA, hL]
+    · rw [fevalA, fevalA, hL]
+    · next x v b =>
+      split
+      · next hv =>
+        cases exprEq_eq _ _ _ hv
+        split
+        · next b' hs =>
+          rw [placeLets_eval hA ha n b', ← substL_evalA hA ha _ _ _ hs, fevalA, ha]
+        · rfl
+      · rfl
+    · rfl
+
+/-- `flatArgs` has the results of the construction. -/
+theorem flatArgs_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G Pr) {Γ : FlatCtx}
+    {env : Env} (hΓ : Γ.Holds F.K Cd env) {fuel : Int} : ∀ (n : Nat) (e : Expr),
+      fevalA As G O Pr fuel env (flatArgs F Γ n e) = fevalA As G O Pr fuel env e
+  | 0, _ => rfl
+  | n + 1, e => by
+    unfold flatArgs
+    split
+    · next a _ =>
+      simp only
+      split
+      · next h =>
+        rw [Bool.and_eq_true] at h
+        rw [flatArgs_eval hO hA hF hΓ n]
+        have hn : ∀ r, fevalA As G O Pr fuel env a = noVal r →
+            fevalA As G O Pr fuel env (placeLets a 1000 e) = fevalA As G O Pr fuel env e := fun r ha =>
+          (firstB_eval hO hF hΓ ha _ _ h.2).trans (firstB_eval hO hF hΓ ha _ _ h.1).symm
+        cases ha : fevalA As G O Pr fuel env a with
+        | Ok w => exact placeLets_eval hA ha _ _
+        | Stuck => exact hn true ha
+        | OutOfFuel => exact hn false ha
+      · rfl
+    · rfl
 
 /-- The body with its lets in place has the results of the body. -/
 theorem flatLets_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G Pr) {fuel : Int} :
@@ -475,6 +726,7 @@ theorem flatLets_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G P
       | Stuck => rfl
       | OutOfFuel => rfl
     · next p b => rw [fevalA, fevalA, flatLets_eval hO hA hF n Γ env b hΓ]
+    · next p b => rw [fevalA, fevalA, flatLets_eval hO hA hF n Γ env b hΓ]
     · next x a b =>
       have hb : ∀ v, fevalA As G O Pr fuel (env_bind env x v) (flatLets F n (Γ.drop x) b) =
           fevalA As G O Pr fuel (env_bind env x v) b := fun v =>
@@ -492,21 +744,30 @@ theorem flatLets_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal As) (hF : F.Ok G P
         split
         · next hf =>
           rw [← hL]
+          have hn : ∀ r, fevalA As G O Pr fuel env a = noVal r →
+              fevalA As G O Pr fuel env b2 = noVal r := fun r ha => by
+            simp only [Bool.or_eq_true] at hf
+            rcases hf with (hf | hf) | hf
+            · obtain ⟨v, hv⟩ := totB_eval (As := As) hO hF hΓ fuel 1000 a hf
+              rw [hv] at ha
+              cases r <;> cases ha
+            · exact firstB_eval hO hF hΓ ha _ _ hf
+            · exact firstB_eval hO hF hΓ (lone_eval hO hF hΓ _ _ ha) _ _ hf
           cases ha : fevalA As G O Pr fuel env a with
           | Ok v => rw [← substL_evalA hA ha _ _ _ hs, fevalA, ha]
-          | Stuck => rw [firstB_eval (r := true) hO hF hΓ ha _ _ hf, fevalA, ha]; rfl
-          | OutOfFuel => rw [firstB_eval (r := false) hO hF hΓ ha _ _ hf, fevalA, ha]; rfl
+          | Stuck => rw [hn true ha, fevalA, ha]; rfl
+          | OutOfFuel => rw [hn false ha, fevalA, ha]; rfl
         · exact hL
       · exact hL
-    · rfl
+    · exact flatArgs_eval hO hA hF hΓ _ _
 
 /-- The body with its lets in place may stand for that of the definition. -/
 theorem flatLets_to (hO : O.Sound) {S : LSig} {Θ : List (Id × Ty)} {params : List Id} {ks : List LK}
-    {k : LK} {b b1 : Expr} (hK : F.K = ⟨S.kinds, S.dtargs⟩) (hne : ∀ c, F.ne c = true → sort_equality Pr c = none)
+    {k : LK} {b b1 : Expr} (hK : F.K = S.tab) (hne : ∀ c, F.ne c = true → sort_equality Pr c = none)
     (hni : ∀ c, F.ni c = true → ∃ fs, CtorOf c fs Pr) (hsel : ∀ f, F.sel f = false → G.sel f = none)
     (n : Nat) (h : BodyTo G O Pr S Θ params ks k b b1) :
     BodyTo G O Pr S Θ params ks k b (flatLets F n (params.zip ks, []) b1) := by
-  intro A hA hl hc Cd tys vs bs hv hb hT fuel
+  intro A hA hl hc Cd hPr tys vs bs hv hb hT fuel
   have hF : F.Ok G Pr := ⟨fun c s tps ks h => by
     rw [hK] at h ⊢
     obtain ⟨h1, fs, s', h2⟩ := hc c s tps ks h
@@ -516,7 +777,7 @@ theorem flatLets_to (hO : O.Sound) {S : LSig} {Θ : List (Id × Ty)} {params : L
       obtain ⟨v, h1, h2⟩ := bind_kind hv hb hx
       exact ⟨v, h1, by rw [hK]; exact h2⟩, fun _ _ h => by cases h⟩
   rw [flatLets_eval (As := A) hO hl hF n _ _ _ hΓ]
-  exact h A hA hl hc Cd tys vs bs hv hb hT fuel
+  exact h A hA hl hc Cd hPr tys vs bs hv hb hT fuel
 
 end
 
