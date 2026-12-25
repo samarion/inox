@@ -157,7 +157,7 @@ theorem clo_field_per (hS : L.CloSorts R S) {k : LK} {v : Value}
     ∀ T, plainField S (L.ins R) T = true → k = fieldKindOfTy L.nm T →
       perTy R.program (erase T) = true → PerS O R.program (erase T) v v
   | .IntegerType, hp, hk, _ | .BooleanType, hp, hk, _ =>
-    perT_self_fo (by simp only [erase, FoTy, foTy]) (by simp only [erase, FoKeysB, foKeys, keyCTy]) (clo_field_val hS hv.1 hv.2.2.1 hv.2.2.2 _ hp hk).2
+    perT_self_fo (by simp only [erase, FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy, erase]) (clo_field_val hS hv.1 hv.2.2.1 hv.2.2.2 _ hp hk).2
   | .ADTType s Us, hp, hk, ht => by
     simp only [plainField, List.contains_iff_mem, Bool.and_eq_true, beq_iff_eq] at hp
     obtain ⟨⟨hm, hs⟩, hU⟩ := hp
@@ -631,9 +631,10 @@ theorem argN_val
   | .TypeParameter _, ha, hp, x, h | .BagType _, ha, hp, x, h | .PropType, ha, hp, x, h => by
     have ht := (argN_of_has hS hcl ha h).2
     refine ⟨ht, fun on => ?_⟩
-    have hq := hp on
-    simp only [erase, perTy] at hq
-    exact perT_self_fo (perFo_fo hq) (perFo_keysB hq) ht
+    have hf := hp on
+    simp only [erase] at hf ht ⊢
+    simp only [perTy] at hf
+    exact perT_self_fo (perFo_fo hf) (perFo_keysB hf) ht
   | .SigmaType _ _, ha, hp, x, h => by
     simp only [Link.argN] at ha
     exact ⟨(argP_of_has hS ha h).2, fun on => argP_per hS ha h (hp on)⟩

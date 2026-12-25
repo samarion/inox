@@ -227,7 +227,7 @@ theorem sideFuns_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   cases hy
   replace hsh : ∀ T ∈ As, Sh R.program T := List.all_eq_true.mp hsh
   exact inTys_total hO hTW htot h hbs hT hw
-    ((have_types_told hO hTW (fun T h => by simp [Told, toldTy, hsh T h]) bs xs).2 (tcvl_sh hO hsh hx))
+    ((have_types_sh hO hTW hsh bs xs).2 (tcvl_sh hO hsh hx))
 
 /-- What `sideKnown` says holds in every solution of the input where the condition does. -/
 theorem sideKnown_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -405,10 +405,10 @@ theorem typed_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
     simp [InputRead.program, htot]
-  have hh := (have_types_told hO hTW (fun T h => by
+  have hh := (have_types_sh hO hTW (fun T h => by
     have := hTs T h
     simp only [shB] at this
-    simp [Told, toldTy, this]) E xs).2 hxs
+    exact this) E xs).2 hxs
   rw [hP] at h hh hTW ⊢
   exact has_of_total hO hTW h hh
 

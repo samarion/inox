@@ -35,9 +35,9 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   told T hT E v := by
     have ht := toldTy_tight hT
-    have hT : Sh P T ∨ KnR P T := (toldTy_cases hT).imp_right And.right
-    rcases hT with hT | hT
-    · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or, Bool.not_false, Bool.and_self]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
+    have hT : (Sh P T ∧ FoKeysB P T) ∨ KnR P T := (toldTy_cases hT).imp_right And.right
+    rcases hT with ⟨hT, hk⟩ | hT
+    · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, hk, Bool.and_self, Bool.true_or, Bool.not_false, Bool.and_self]) E v).trans ⟨val_fo (sh_fo hT) hk, And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => (perS_tight ht).2 h⟩, fun h => (perS_tight ht).1 (h.2 on)⟩
   loose _ _ hT hp hE hv := perS_looseFo hO hTW hT hp hE hv
@@ -159,7 +159,7 @@ theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
         obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hl
         exact (perTy_defs _).trans (h.2 _ (he ▸ List.mem_append_right l1 List.mem_cons_self))
       · cases hT
-    · cases hT; simp [erase, perTy, foTy]
+    · cases hT; simp [erase, perTy, perFo, foTy, foKeys, keyCTy]
   · split at hT
     · next hg => cases hT; exact (app on _ _ hg).2
     · cases hT
