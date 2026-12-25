@@ -297,7 +297,7 @@ theorem openAll_shape [ByResults] : ∀ (n : Nat) (R : InputRead),
 
 /-- A solution of the input whose function values are congruent gives one of the input that has the
 variables of the quantifiers that its constraints negate. -/
-theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
+theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     (h : negCheck R = true) (hA : HasQuotients R.program → R.QuotientsOk O) {vs : List Value}
     (hC : HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) (hsol : InputSolution O R vs) :
@@ -309,7 +309,7 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.
     obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
     exact ⟨_, f, h⟩
   have hS := sortsCmp_cmpSorts hcmp
-  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hRsp hTW (stepGt_sub hO hTW) hft hvT
+  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hEC hRsp hTW (stepGt_sub hO hTW) hft hvT
     (selfs_refl hO hTW hS (fun x hx T hT => by
       obtain ⟨T', hT', h, -⟩ := R.selfs_spec hx
       cases hT.symm.trans hT'
