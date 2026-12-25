@@ -1103,18 +1103,18 @@ theorem cmpTy_of_perTy {T : Ty} (h : perTy P T = true) : CmpP P T := by
       cases hf : perFo P (.ADTType s tps)
       · simp only [CmpStep]
         exact ⟨perTy_adt_noEq hU hf, fun c Fs hF F hm => .inl (perTy_rk_adt hU hf hF F hm).1⟩
-      · exact fo (perFo_fo hf)
+      · exact fo hf
     case MapType K V =>
       cases hf : perFo P (.MapType K V)
       · simp only [CmpStep]
-        exact ⟨(perTy_rk_map hU hf).1, .inl (perTy_rk_map hU hf).2.1⟩
-      · exact fo (perFo_fo hf)
+        exact ⟨(perTy_rk_map hU hf).1, foKeys_keyTy (perTy_rk_map hU hf).2.2.2, .inl (perTy_rk_map hU hf).2.1⟩
+      · exact fo hf
     case SetType T =>
       cases hf : perFo P (.SetType T)
       · simp only [CmpStep]
         exact .inl (perTy_rk_set hU hf).1
-      · exact fo (perFo_fo hf)
-    all_goals exact fo (perFo_fo (by simpa only [perTy] using hU))
+      · exact fo hf
+    all_goals exact fo (by simpa only [perTy] using hU)
   · exact cmpStep_mono (fun _ h => .inr h) hU.step
 
 /-- The classes of keys of two maps that have each at most once are related where what the maps give
@@ -1234,8 +1234,8 @@ theorem perT_of_ce (hO : O.SoundRest) {T : Ty} {a b : Value} (hT : perTy P T = t
         exact ⟨x, hx', hE, ⟨hx x hx', hy y hy'⟩, h, hc ca x hx', hc cb y hy'⟩
   all_goals
     simp only [PerF]
-    have hf : perFo P _ = true := by simpa only [perTy] using hT
-    exact ⟨hf, (fo (perFo_foI hf)).2⟩
+    simp only [perTy] at hT
+    exact ⟨hT, (fo (perFo_foI hT)).2⟩
 
 /-! ## The typed relation with a leaf relation alone -/
 
@@ -1591,7 +1591,7 @@ theorem trmp_of_relM {K V : Ty} : ∀ {xs ys : List MapEntry},
   | [], [], _, _ => .nil
   | [], _ :: _, _, h | .MapEntry _ _ :: _, [], _, h => h.elim
   | .MapEntry _ _ :: _, .MapEntry _ _ :: _, ih, ⟨h1, h2, h3⟩ =>
-    .cons (.perm h1.1 h1.2.1 h1.2.2.1 h1.2.2.2) (ih _ (.head _) _ h2)
+    .cons (.perm (perFo_fo h1.1) (perFo_keys h1.1) h1.2.1 h1.2.2.1 h1.2.2.2) (ih _ (.head _) _ h2)
       (trmp_of_relM (fun e he => ih e (.tail _ he)) h3)
 
 theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → PerT S T a b → TRp S T a b
@@ -1624,7 +1624,7 @@ theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → 
         (by have := List.sizeOf_lt_of_mem hx; omega)) h) (fun hs => ?_) rfl
       rw [perTy_adt_noEq hT (perFo_false hf)] at hs; cases hs
     case MapType K V =>
-      obtain ⟨-, -, hK, k, t, xs, d, k', t', ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
+      obtain ⟨-, hp, hK, k, t, xs, d, k', t', ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
       simp only [Value.MapV.sizeOf_spec] at hn
       have hx : ∀ e ∈ xs, ∀ y, PerT S V (entryVal e) y → TRp S V (entryVal e) y :=
         fun ⟨k, v⟩ he y => trp_of_per_aux n V v y (by
@@ -1632,7 +1632,8 @@ theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → 
           simp only [MapEntry.MapEntry.sizeOf_spec] at this
           omega)
       have hdd := fun y => trp_of_per_aux n V d y (by omega)
-      refine .mapS hK (fun κ => ?_) (hdd _ hd) hok
+      refine .mapS hK (FoKeysB.mapK (perTy_rk_map hp (perFo_false hf)).2.2.2).keys
+        (.inl (FoKeysB.keys (perTy_rk_map hp (perFo_false hf)).2.2.2).countless) (fun κ => ?_) (hdd _ hd) hok
       have hx : ∀ e ∈ clsE κ xs, ∀ y, PerT S V (entryVal e) y → TRp S V (entryVal e) y :=
         fun e he => hx e (List.mem_filter.1 he).1
       rcases hc κ with h | ⟨hV, k, v, h1, h2, hk, h⟩ | ⟨hV, k, v, h1, h2, hk, h⟩
