@@ -43,7 +43,7 @@ type parameter that only a function called by the body compares isn't listed.
 
 namespace Inox.BagInput
 
-open Inox.Semantics Inox.Bags Inox.Encoded Inox.Joined
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Joined Inox.Input
 
 /-- The instances of the functions of the input that the body of `g` calls at its own type parameters
 `xs`, with `g` at `xs`, without those of uninterpreted functions. -/
