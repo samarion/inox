@@ -176,16 +176,16 @@ theorem vk_det (hFP : FnParamsTy) {G : Graph} {O : Oracle} {C : Codes} (hrp : C.
     (hE : ∀ c s tps ks, S.kinds c tps = some (s, ks) → E s = true → detPs q E ks = true)
     (hq : ∀ h, q h = true → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j') :
     ∀ (k : LK) (U T : Ty) {r a b : Value},
-      detRes D S.eqSorts S.clSorts q E (foTy (pSs PI) (foSorts (pCs PI) (pSs PI))) k U T = true →
+      detRes D S.eqSorts S.clSorts q E (fun U => foTy (pSs PI) (foSorts (pCs PI) (pSs PI)) U && foKeys (pCs PI) (pSs PI) U) k U T = true →
       TR (· = O) PI U r r → Has S.kinds Cd k r → VK S.cmap C k r a CT → VK S.cmap C k r b CT →
       HasV D a T → HasV D b T → trV D a = trV D b
   | k, U, T, r, a, b, h, hr, hH, ha, hb, haT, hbT => by
     unfold detRes at h
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with (h | ⟨⟨hk, hfo⟩, hTe⟩) | h
+    rcases h with (h | ⟨⟨hk, hfo, hfk⟩, hTe⟩) | h
     · exact (vk_detP hrp hT hE hq hH).1 a b h ha hb
     · have hv := tr_valTy_r hr
-      have h2 := hsim.eqk k hk hH hH ha hb (value_eq_canonD (n := 0) hO.toSoundRest hfo hv hv)
+      have h2 := hsim.eqk k hk hH hH ha hb (value_eq_canonD (n := 0) hO.toSoundRest hfo (FoKeys.of_foKeys hfk) hv hv)
       rw [value_eq_hasV hD hO P hPD (eqTy_of_check hD hTe) haT hbT] at h2
       simpa using h2
     · split at h
@@ -218,7 +218,7 @@ theorem vks_det (hFP : FnParamsTy) {G : Graph} {O : Oracle} {C : Codes} (hrp : C
     (hE : ∀ c s tps ks, S.kinds c tps = some (s, ks) → E s = true → detPs q E ks = true)
     (hq : ∀ h, q h = true → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j') :
     ∀ (ks : List LK) (Us Ts : List Ty) {rs as bs : List Value},
-      detRess D S.eqSorts S.clSorts q E (foTy (pSs PI) (foSorts (pCs PI) (pSs PI))) ks Us Ts = true →
+      detRess D S.eqSorts S.clSorts q E (fun U => foTy (pSs PI) (foSorts (pCs PI) (pSs PI)) U && foKeys (pCs PI) (pSs PI) U) ks Us Ts = true →
       TRL (· = O) PI Us rs rs → Has S.kinds Cd (.tuple ks) (.TupleV rs) → VKs S.cmap C ks rs as CT →
       VKs S.cmap C ks rs bs CT → HasVs D as Ts → HasVs D bs Ts → as.map (trV D) = bs.map (trV D)
   | [], Us, Ts, rs, as, bs, _, _, _, ha, hb, _, _ => by

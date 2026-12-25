@@ -340,7 +340,8 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
         have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
           show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
         have rd : CSame O P V d d' := ih hs'.2 hk td td' ((vk_own hr).mpr h1.1) ((vk_own hr).mpr h2.1) hd
-        refine csame_map hO hKT (cmpTy_of_ck hD hk) hfo
+        refine csame_map hO hKT (foKeys_map_iff.2 ⟨hkt.2, by cases KT <;> simp_all [keyTy, foKeys, keyCTy]⟩)
+          (cmpTy_of_ck hD hk) hfo
           (cls_of_prims (fun e he => keyTy_prim hkt.1 (kf (δ := d) tx e he)) (ho ox.1))
           (cls_of_prims (fun e he => keyTy_prim hkt.1 (kf (δ := d) ty e he)) (ho oy.1))
           (kf (δ := d) tx) (kf (δ := d) ty) (fun κ => ?_) rd

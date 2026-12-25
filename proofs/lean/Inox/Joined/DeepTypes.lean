@@ -97,7 +97,7 @@ theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
     exact ⟨t', u', bs, δ, rfl, e, _, fun x a r => .fo hT.2 hk.mapV r.2, looks_of h1,
       fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩⟩
   | same hT h => exact absurd hT.step (by simp [ToldStep, scalarT])
-  | map hA hB hR h hd => exact ⟨_, _, _, _, rfl, _, _, hR, h, hd⟩
+  | map hA _ hB hR h hd => exact ⟨_, _, _, _, rfl, _, _, hR, h, hd⟩
 
 /-! ## Keys of maps -/
 
