@@ -110,16 +110,123 @@ def quotCapCodeB (R : InputRead) (r : TermSteps) (L : Link) (g : Id) (u : SmtTer
     | some (_, _, h) => h == g
     | none => false)
 
+/-- The kinds of the input whose values are lowered to themselves, at the types of the query of these
+values: integers, Booleans, reals, strings and unsigned bit-vectors. -/
+def idElB : LK → Ty → Bool
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType => true
+  | .bv false w, .BVType false w' => decide (w = w')
+  | _, _ => false
+
+/-- The kinds of the input of sets and maps of elements of `idElB`, at the types of the query of
+these sets and maps. -/
+def collIdB : LK → Ty → Bool
+  | .mset (some A) e, .SetType E => tyBeq A E && idElB e E
+  | .mmap (some A) (some B) k w, .MapType U V => tyBeq A U && tyBeq B V && idElB k U && idElB w V
+  | _, _ => false
+
+section
+variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals}
+
+theorem idEl_val {k : LK} {E : Ty} (h : idElB k E = true) {x : Value} (hx : HasV D x E) :
+    Has K.kinds Cd k x ∧ (∀ y, VK K C k x y CT ↔ y = x) ∧ Inox.Encoded.IsPrim x = true ∧
+      (∀ y, Own.VK K C k x y CT ↔ y = x) := by
+  unfold idElB at h
+  split at h <;> try cases h
+  all_goals cases x <;> simp only [HasV] at hx
+  · exact ⟨.int _, fun y => by simp only [VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl⟩, h⟩⟩, rfl,
+      fun y => by simp only [Own.VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl⟩, h⟩⟩⟩
+  · exact ⟨.bool _, fun y => by simp only [VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl⟩, h⟩⟩, rfl,
+      fun y => by simp only [Own.VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl⟩, h⟩⟩⟩
+  · obtain ⟨q, rfl, rfl⟩ := hx
+    exact ⟨.real (rat_canon q), fun y => by
+      simp only [VK]; exact ⟨(·.2), fun h => ⟨⟨_, _, rfl, rat_canon q⟩, h⟩⟩, rfl, fun y => by
+      simp only [Own.VK]; exact ⟨(·.2), fun h => ⟨⟨_, _, rfl, rat_canon q⟩, h⟩⟩⟩
+  · exact ⟨.str hx, fun y => by simp only [VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl, hx⟩, h⟩⟩, rfl,
+      fun y => by simp only [Own.VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl, hx⟩, h⟩⟩⟩
+  · obtain ⟨rfl, rfl, hb⟩ := hx
+    simp only [decide_eq_true_eq] at h
+    subst h
+    exact ⟨.bv hb, fun y => by simp only [VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl, hb⟩, h⟩⟩, rfl,
+      fun y => by simp only [Own.VK]; exact ⟨(·.2), fun h => ⟨⟨_, rfl, hb⟩, h⟩⟩⟩
+
+/-- A set or a map of the query of a type of `collIdB` is what one of the input of the kind is lowered
+to, without its repeated elements or keys. -/
+theorem collId_val (hc : ∀ xs, Cd.coll xs) {k : LK} {T : Ty} (h : collIdB k T = true) {v : Value}
+    (hv : HasV D v T) : ∃ w, Has K.kinds Cd k w ∧ VK K C k w v CT := by
+  unfold collIdB at h
+  split at h <;> try cases h
+  all_goals cases v <;> simp only [HasV] at hv
+  · next A e E B xs =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hAE, he⟩ := h
+    cases tyBeq_eq _ _ hAE
+    obtain ⟨hB, -, hxs⟩ := hv
+    have hx : ∀ x ∈ xs, HasV D x A := by
+      intro x hx
+      induction xs with
+      | nil => cases hx
+      | cons y ys ih =>
+        simp only [HasVall] at hxs
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact hxs.1
+        · exact ih hxs.2 hx
+    have hn : (dedupTr (fun x => x) xs).Nodup := by simpa using dedupTr_nodup (fun x : Value => x) xs
+    refine ⟨.SetV B (dedupTr (fun x => x) xs), (.mset (fun x hm => (idEl_val (K := K) (C := C) (CT := CT) he (hx x (dedupTr_sub _ hm))).1)
+      (fun _ h => by cases h; exact hB) (prims_distinct_of_nodup hn) (hc _)), ?_⟩
+    simp only [VK]
+    refine ⟨fun x hm => ⟨x, dedupTr_sub _ hm, ?_⟩, fun x hm => ?_⟩
+    · exact ((idEl_val (K := K) (C := C) (CT := CT) (Cd := Cd) he (hx x (dedupTr_sub _ hm))).2.1 x).mpr rfl
+    · obtain ⟨y, hy, rfl⟩ := dedupTr_cover (fun x : Value => x) hm
+      exact ⟨y, hy, ((idEl_val (K := K) (C := C) (CT := CT) (Cd := Cd) he (hx y hm)).2.1 y).mpr rfl⟩
+  · next A B a w U V A' B' es d =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨hAU, hBV⟩, ha⟩, hw⟩ := h
+    cases tyBeq_eq _ _ hAU
+    cases tyBeq_eq _ _ hBV
+    obtain ⟨hA, hB, -, -, -, hd, hes⟩ := hv
+    have hes := hasEs_iff.mp hes
+    have hk : ∀ a b, MapEntry.MapEntry a b ∈ es → HasV D a A := fun a b hm => (hes _ hm).1
+    have hb : ∀ a b, MapEntry.MapEntry a b ∈ es → HasV D b B := fun a b hm => (hes _ hm).2
+    have hg : ∀ a, HasV D (mget es d a) B := fun a => by
+      rcases mget_mem es d a with h | ⟨b, hm, -⟩
+      · rw [h]; exact hd
+      · exact hb _ _ hm
+    have iw := fun {x} (h : HasV D x B) => idEl_val (K := K) (C := C) (CT := CT) (Cd := Cd) hw h
+    have ik := fun {x} (h : HasV D x A) => idEl_val (K := K) (C := C) (CT := CT) (Cd := Cd) ha h
+    refine ⟨.MapV A' B' (dedupE es) d, .mmap (fun a b hm => (ik (hk a b (dedupTr_sub _ hm))).1)
+      (fun a b hm => (iw (hb a b (dedupTr_sub _ hm))).1) (iw hd).1 (fun _ h => by cases h; exact hA)
+      (fun _ h => by cases h; exact hB) (prims_distinct_dedupE es) (hc _), ?_⟩
+    have hrep : ∀ ys : List MapEntry, (∀ e ∈ ys, e ∈ es) → RepVE C.rep ys ys := by
+      intro ys hys
+      induction ys with
+      | nil => exact .nil
+      | cons e ys ih =>
+        obtain ⟨a, b⟩ := e
+        have hm := hys _ (.head _)
+        exact .cons (.leaf (isLeaf_prim (ik (hk a b hm)).2.2.1)) (.leaf (isLeaf_prim (iw (hb a b hm)).2.2.1))
+          (ih fun e he => hys e (.tail _ he))
+    refine ⟨_, .map (hrep _ fun e he => dedupTr_sub _ he) (.leaf (isLeaf_prim (iw hd).2.2.1)), ?_⟩
+    simp only [Own.VK]
+    refine lookRel_dedup_left (Rk := fun x x' => Own.VK K C a x x' CT) (Rw := fun x x' => Own.VK K C w x x' CT)
+      ⟨((iw hd).2.2.2 d).mpr rfl, fun a _ _ => ⟨a, ?_, ((iw (hg a)).2.2.2 _).mpr rfl⟩,
+      fun a ha => ?_, fun a b hm => ⟨b, ((iw (hb a b hm)).2.2.2 b).mpr rfl⟩⟩
+    · obtain ⟨b, hm⟩ := entryKeys_mem ‹a ∈ entryKeys es›
+      exact ((ik (hk a b hm)).2.2.2 a).mpr rfl
+    · obtain ⟨b, hm⟩ := entryKeys_mem ha
+      exact ⟨a, .prim (ik (hk a b hm)).2.2.1, ((ik (hk a b hm)).2.2.2 a).mpr rfl, ((iw (hg a)).2.2.2 _).mpr rfl⟩
+end
+
 /-- Whether the term `u`, of the type `T`, has the value of what a value of the input of the kind `k` is
 lowered to, to the depth `n`: a code (`quotCapCodeB`), a term of a type without datatypes whose values are
-all lowerings of values of the kind, a constant that `Δ` defines as such a term, or the call of a function
+all lowerings of values of the kind, or of a set or a map of scalars that are lowered to themselves (`collIdB`), a constant that `Δ` defines as such a term, or the call of a function
 that a lambda of the body of a function is lifted to, at such terms. -/
 def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (Δ : List (SmtTerm × SmtTerm)) :
     Nat → LK → Ty → SmtTerm → Bool
   | 0, _, _, _ => false
   | n + 1, k, T, u => (match k with
     | .code g => (T matches .IntegerType) && quotCapCodeB R r L g u
-    | k => capValB (dataOf r) (queryVars r) T u && (kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T]) ||
+    | k => capValB (dataOf r) (queryVars r) T u &&
+        ((kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T] || collIdB k T)) ||
     (Δ.any fun d => decide (d.1 = u) && Inox.Rules.valueSortB d.2 && quotCapB R r L Δ n k T d.2) ||
     (sigsR r).any fun s => !s.prop && (tyBeq s.ret T && tyBeq T .IntegerType) &&
       decide (u = spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs u)) &&
@@ -568,10 +675,16 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
           obtain ⟨a1, a2⟩ := takesCode_low hj2
           exact ⟨_, _, hEnv _ _ hz _ hj1, hV _ _ hz _ hj1, a1, a2⟩
       · next k _ =>
-        simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-        obtain ⟨⟨h, hkp⟩, hbk⟩ := h
+        simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
+        obtain ⟨h, hk⟩ := h
         obtain ⟨v, hv, he⟩ := capVal_spec hty hD hw hEnv hV (fun x T hx =>
           bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hx))) h
+        rcases hk with ⟨hkp, hbk⟩ | hk
+        swap
+        · obtain ⟨w, hw1, hw2⟩ := collId_val (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
+            (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L)
+            (fun _ => trivial) hk hv
+          exact ⟨v, w, hv, he, hw1, hw2⟩
         obtain ⟨ws, hws, hwv⟩ := back_vals (K := (L.sig R).cmap) (Cd := quotVals E O R L es F)
           (C := linkCodes E O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L)
           (A := []) (cs := []) (D := dataOf r)
