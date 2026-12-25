@@ -221,6 +221,64 @@ theorem ag_same_entries {xs ys : List MapEntry} {d e : Value}
     exact ag_bind' (k₁ := fun others => .Ok (same && others)) (k₂ := fun others _ => .Ok (same && others))
       hrest fun others _ => ag_const _
 
+/-- The count of the distinct keys agrees, where the comparisons of the keys, and of those already
+counted, agree. -/
+theorem ag_distinct_keys {K : Value → Prop} (hK : ∀ x y, K x → K y → VeAg O₁ P₁ n O₂ P₂ x y) :
+    ∀ {es : List MapEntry} {acc : List Value}, (∀ a ∈ acc, K a) →
+      (∀ k w, MapEntry.MapEntry k w ∈ es → K k) →
+      Ag (distinct_keys O₁ P₁ n acc es) (fun m => distinct_keys O₂ P₂ m acc es)
+  | [], _, _, _ => by simp only [distinct_keys]; exact ag_const _
+  | .MapEntry k w :: es, acc, ha, he => by
+    simp only [distinct_keys]
+    have hk : K k := he k w List.mem_cons_self
+    have hes : ∀ k' w', MapEntry.MapEntry k' w' ∈ es → K k' := fun k' w' h =>
+      he k' w' (List.mem_cons_of_mem _ h)
+    exact ag_bind' (k₁ := fun in_ => if _h : in_ = true then distinct_keys O₁ P₁ n acc es else
+        match distinct_keys O₁ P₁ n (k :: acc) es with
+        | .Ok m => .Ok (m + 1) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
+      (k₂ := fun in_ m => if _h : in_ = true then distinct_keys O₂ P₂ m acc es else
+        match distinct_keys O₂ P₂ m (k :: acc) es with
+        | .Ok m => .Ok (m + 1) | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
+      (ag_set_contains h₁ h₂ fun x hx => hK x k (ha x hx) hk) fun in_ _ => by
+        by_cases hi : in_ = true
+        · simp only [hi, dite_true]; exact ag_distinct_keys hK ha hes
+        · simp only [hi]
+          exact ag_bind' (k₁ := fun m => .Ok (m + 1)) (k₂ := fun m _ => .Ok (m + 1))
+            (ag_distinct_keys hK (acc := k :: acc)
+              (fun a h => (List.mem_cons.1 h).elim (fun e => e ▸ hk) (ha a)) hes)
+            fun _ _ => ag_const _
+
+/-- Whether the keys of two maps cover their type agrees, in programs of the same constructors and
+sorts, where the comparisons of the keys agree. -/
+theorem ag_keys_cover (hcs : pCs P₁ = pCs P₂) (hss : pSs P₁ = pSs P₂) {t : Ty}
+    {xs ys : List MapEntry}
+    (hK : ∀ x v y w, MapEntry.MapEntry x v ∈ xs ++ ys → MapEntry.MapEntry y w ∈ xs ++ ys →
+      VeAg O₁ P₁ n O₂ P₂ x y) :
+    Ag (keys_cover O₁ P₁ n t xs ys) (fun m => keys_cover O₂ P₂ m t xs ys) := by
+  have hd := ag_distinct_keys h₁ h₂ (K := fun k => ∃ w, MapEntry.MapEntry k w ∈ xs ++ ys)
+    (fun x y ⟨v, hx⟩ ⟨w, hy⟩ => hK x v y w hx hy) (es := append_entries xs ys) (acc := [])
+    (fun _ h => by cases h) (fun k w h => ⟨w, by
+      have e : ∀ zs : List MapEntry, append_entries zs ys = zs ++ ys := by
+        intro zs; induction zs with
+        | nil => simp only [append_entries, List.nil_append]
+        | cons z zs ih => simp only [append_entries, ih, List.cons_append]
+      rwa [e] at h⟩)
+  revert hd
+  obtain ⟨_, cs, ss, _, _, _⟩ := P₁
+  obtain ⟨_, cs', ss', _, _, _⟩ := P₂
+  simp only [pCs, pSs] at hcs hss
+  subst hcs hss
+  intro hd
+  simp only [keys_cover]
+  cases bounded_count ss cs 1 (erase t) with
+  | none => exact ag_const _
+  | some _ =>
+    exact ag_bind' (k₁ := fun n' => match bounded_count ss cs (n' + 1) (erase t) with
+        | some c => .Ok (decide (c ≤ n')) | none => .Ok false)
+      (k₂ := fun n' _ => match bounded_count ss cs (n' + 1) (erase t) with
+        | some c => .Ok (decide (c ≤ n')) | none => .Ok false)
+      hd fun _ _ => ag_const _
+
 /-- Closure conditions on a relation between the values that value equality compares. -/
 structure CmpClosed (P₁ : Program) (Rel : Value → Value → Prop) : Prop where
   tuple : ∀ xs ys, Rel (.TupleV xs) (.TupleV ys) → ∀ x y, (x, y) ∈ xs.zip ys → Rel x y
@@ -235,6 +293,7 @@ structure CmpClosed (P₁ : Program) (Rel : Value → Value → Prop) : Prop whe
     ∀ x y, (x, y) ∈ xs.zip ys → Rel x y
 
 theorem ag_value_eq {Rel : Value → Value → Prop} (hR : CmpClosed P₁ Rel)
+    (hcs : pCs P₁ = pCs P₂) (hss : pSs P₁ = pSs P₂)
     (hse : ∀ c, sort_equality P₁ c = sort_equality P₂ c)
     (hcall : ∀ c f tps x d tps' y, sort_equality P₁ c = some f →
       Rel (.ADTV c tps [x]) (.ADTV d tps' [y]) →
@@ -242,7 +301,7 @@ theorem ag_value_eq {Rel : Value → Value → Prop} (hR : CmpClosed P₁ Rel)
     ∀ N : Nat, ∀ a b : Value, sizeOf a < N → sizeOf b < N → Rel a b → VeAg O₁ P₁ n O₂ P₂ a b
   | 0, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
   | N + 1, a, b, hs, hs', hab => by
-    have ih := ag_value_eq hR hse hcall N
+    have ih := ag_value_eq hR hcs hss hse hcall N
     unfold VeAg
     rw [h₁.value_eq P₁ n a b]; refine ag_congr (fun m => h₂.value_eq P₂ m a b) ?_
     cases a with
@@ -337,11 +396,21 @@ theorem ag_value_eq {Rel : Value → Value → Prop} (hR : CmpClosed P₁ Rel)
         exact ag_bind' (k₁ := fun same => if _h : same = true then
             (match O₁.same_entries P₁ n xs xs d ys e with
             | .Ok l => if _h : l = true then O₁.same_entries P₁ n ys xs d ys e else .Ok false
-            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else .Ok false)
+            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else
+            (match keys_cover O₁ P₁ n A xs ys with
+            | .Ok all => if _h : all = true then (match O₁.same_entries P₁ n xs xs d ys e with
+            | .Ok l => if _h : l = true then O₁.same_entries P₁ n ys xs d ys e else .Ok false
+            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else .Ok false
+            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel))
           (k₂ := fun same m => if _h : same = true then
             (match O₂.same_entries P₂ m xs xs d ys e with
             | .Ok l => if _h : l = true then O₂.same_entries P₂ m ys xs d ys e else .Ok false
-            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else .Ok false)
+            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else
+            (match keys_cover O₂ P₂ m A xs ys with
+            | .Ok all => if _h : all = true then (match O₂.same_entries P₂ m xs xs d ys e with
+            | .Ok l => if _h : l = true then O₂.same_entries P₂ m ys xs d ys e else .Ok false
+            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else .Ok false
+            | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel))
           (hv d e (.inl rfl) (.inl rfl))
           fun same _ => by
             by_cases hb : same = true
@@ -354,7 +423,29 @@ theorem ag_value_eq {Rel : Value → Value → Prop} (hR : CmpClosed P₁ Rel)
                   · simp only [hl, dite_true]
                     exact ag_same_entries h₁ h₂ hkx hky hv (ks := ys) fun _ _ h => .inr h
                   · simp only [hl]; exact ag_const _
-            · simp only [hb]; exact ag_const _
+            · simp only [hb]
+              exact ag_bind' (k₁ := fun all => if _h : all = true then
+                  (match O₁.same_entries P₁ n xs xs d ys e with
+                  | .Ok l => if _h : l = true then O₁.same_entries P₁ n ys xs d ys e else .Ok false
+                  | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else .Ok false)
+                (k₂ := fun all m => if _h : all = true then
+                  (match O₂.same_entries P₂ m xs xs d ys e with
+                  | .Ok l => if _h : l = true then O₂.same_entries P₂ m ys xs d ys e else .Ok false
+                  | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) else .Ok false)
+                (ag_keys_cover h₁ h₂ hcs hss fun x v y w hx hy => ih x y (hz x v hx) (hz y w hy)
+                  (hR.mapKey A B C D xs d ys e hab x v y w hx hy))
+                fun all _ => by
+                  by_cases ha : all = true
+                  · simp only [ha, dite_true]
+                    exact ag_bind' (k₁ := fun l => if _h : l = true then O₁.same_entries P₁ n ys xs d ys e else .Ok false)
+                      (k₂ := fun l m => if _h : l = true then O₂.same_entries P₂ m ys xs d ys e else .Ok false)
+                      (ag_same_entries h₁ h₂ hkx hky hv (ks := xs) fun _ _ h => .inl h)
+                      fun l _ => by
+                        by_cases hl : l = true
+                        · simp only [hl, dite_true]
+                          exact ag_same_entries h₁ h₂ hkx hky hv (ks := ys) fun _ _ h => .inr h
+                        · simp only [hl]; exact ag_const _
+                  · simp only [ha]; exact ag_const _
       | _ => exact ag_const _
     | ADTV c tps xs =>
       cases b with
@@ -561,9 +652,9 @@ theorem tcva_prog (hpp : SameData P P') : ∀ {T : Ty} {v : Value}, TCVA A P T v
   | _, _, .bag (hA := h1) h ht => .bag (hA := h1) (tcvba_prog hpp h) ht
   | _, _, .map (hA := h1) h hd hok => .map (hA := h1) (tcvma_prog hpp h) (tcva_prog hpp hd) hok
   | _, _, .refine h => .refine (tcva_prog hpp h)
-  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag hdecl =>
-    .clo (hA := ⟨(‹Asked (A _ _)›).out⟩) GT (hpp.2.2 GT hGT) σ Γ (hpp.1 ▸ hpp.2.1 ▸ hb') hbd
-      (fun x T a hx ha => tcva_prog hpp (hval x T a hx ha)) hag (hpp.2.1 ▸ hdecl)
+  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag =>
+    .clo (hA := ⟨(‹Asked (CloAsk A _ _ _)›).out⟩) GT (hpp.2.2 GT hGT) σ Γ (hpp.1 ▸ hpp.2.1 ▸ hb') hbd
+      (fun x T a hx ha => tcva_prog hpp (hval x T a hx ha)) hag
 theorem tcvla_prog (hpp : SameData P P') :
     ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → TCVLA A P' Ts xs
   | _, _, .nil => .nil
@@ -768,7 +859,8 @@ theorem opsAgreeAt_of_evAgree {Q : Expr → Prop} (h₁ : O₁.SoundRest) (h₂ 
   have hse : ∀ c, sort_equality P₁ c = sort_equality P₂ c := fun c =>
     (sort_equality_alike hu₁ c).symm.trans (sort_equality_alike hu₂ c)
   have VE : ∀ T a b, TCVA A P T a → TCVA A P T b → VeAg O₁ P₁ n O₂ P₂ a b := fun T a b ha hb =>
-    ag_value_eq h₁ h₂ cmpClosed_sameTyV hse (fun c f tps x d tps' y hf ⟨T, ha, hb⟩ => by
+    ag_value_eq h₁ h₂ cmpClosed_sameTyV (by rw [hu₁, hu₂]; cases Pu; rfl) (by rw [hu₁, hu₂]; cases Pu; rfl)
+      hse (fun c f tps x d tps' y hf ⟨T, ha, hb⟩ => by
         obtain ⟨s, us, Fc, hT, hFc, -, -, -⟩ := tcva_adt_inv ha
         have hf' : sort_equality P c = some f := by rwa [sort_equality_alike hP₁]
         have hs : ∃ s tps, unrefTy T = .ADTType s tps ∧ sortEq (pSs P) s = true :=
