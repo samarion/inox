@@ -868,4 +868,303 @@ theorem instAgree_of_decl {P : Program} {GT1 GT2 : List (Callee × List Ty × Li
   · rw [e3, e1, erases_esubst_zip, hK2, ← hK1, ← erases_esubst_zip]
   · rw [e4, e2, erase_esubst_zip', hK2, ← hK1, ← erase_esubst_zip']
 
+theorem ibVarTy_zip_some {x : Id} : ∀ {ps : List Id} {Ts : List Ty}, x ∈ ps → ps.length ≤ Ts.length →
+    ∃ t, ibVarTy (ps.zip Ts) x = some t
+  | [], _, h, _ => by cases h
+  | _ :: _, [], _, h => by simp at h
+  | p :: ps, T :: Ts, h, hl => by
+    simp only [List.zip_cons_cons, ibVarTy]
+    by_cases e : x = p
+    · exact ⟨T, by simp [e]⟩
+    · simp only [e, ite_false]
+      exact ibVarTy_zip_some ((List.mem_cons.1 h).resolve_left e) (by simp at hl; omega)
+
+section
+variable {C : Coverage} {R0 Re : InputRead}
+
+/-- The instances of the guards of the interpretations of `is` that `guardInterps` guards. -/
+def guardGT (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : List Inst :=
+  is.flatMap fun
+    | .Interpretation f _ _ _ _ _ => if guardCheck C R0 Re f then guardInsts R0 (resGuard R0 f) else []
+
+theorem mem_guardGT {is : List Interpretation} {i : Inst} (h : i ∈ guardGT C R0 Re is) :
+    ∃ f tps qs pts r c, Interpretation.Interpretation f tps qs pts r c ∈ is ∧ guardCheck C R0 Re f = true ∧
+      i ∈ guardInsts R0 (resGuard R0 f) := by
+  obtain ⟨j, hm, hj⟩ := List.mem_flatMap.1 h
+  obtain ⟨f, tps, qs, pts, r, c⟩ := j
+  by_cases hg : guardCheck C R0 Re f = true
+  · simp only [hg, ite_true] at hj; exact ⟨f, tps, qs, pts, r, c, hm, hg, hj⟩
+  · simp [hg] at hj
+
+theorem guardInsts_sub {is : List Interpretation} {f : Id} {tps : List Ty} {qs : List Id} {pts : List Ty} {r : Ty}
+    {c : Expr} (hm : Interpretation.Interpretation f tps qs pts r c ∈ is) (hg : guardCheck C R0 Re f = true) :
+    ∀ i ∈ guardInsts R0 (resGuard R0 f), i ∈ guardGT C R0 Re is := fun i hi =>
+  List.mem_flatMap.2 ⟨_, hm, by simp only [hg, ite_true]; exact hi⟩
+
+/-- The table of the guard of a function that `guardCheck` accepts has instances of functions alone, which the
+program accepts. -/
+theorem guardInsts_ok {f : Id} (hg : guardCheck C R0 Re f = true) :
+    (guardInsts R0 (resGuard R0 f)).all isInstance = true ∧
+      instances_ok R0.program (guardInsts R0 (resGuard R0 f)) (guardInsts R0 (resGuard R0 f)) = true := by
+  obtain ⟨-, -, -, T, T', y, B, B', p, p', ks, k, hT, -, hr, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h0, -⟩ :=
+    guardCheck_spec hg
+  rw [resGuard_eq hT hr]
+  obtain ⟨-, h1, h2, -⟩ := guardTyped_spec h0
+  exact ⟨h1, h2⟩
+
+theorem instL_defined {gt : List Inst} (h : gt.all isInstance = true) :
+    ∀ q ∈ instL gt, ∃ g, q.1 = .DefinedFun g := fun q hq => by
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hq
+  have := List.all_eq_true.1 h i hi
+  cases i with
+  | Instance g _ _ _ => exact ⟨g, rfl⟩
+  | Interp => cases this
+
+/-- **The guarded program accepts the tables that the program accepts, with the instances of the guards**: an
+instance of an uninterpreted function finds the guarded interpretation of the one that the program finds, whose
+body types as the body (`tcE_guardWrap`), as its guard types in the context of the result and of the parameters of the
+refinement (`guardTyped_spec`), at the types that the function declares (`InterpsDeclared`) up to erasure. This is
+the converse of `gtOk_of_guarded`. -/
+theorem gtOk_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hid : InterpsDeclared ({ R0 with interps := is } : InputRead))
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (h : GTOk ({ R0 with interps := is } : InputRead).program GT) :
+    GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      (GT ++ instL (guardGT C R0 Re is)) := by
+  have hGGd : ∀ q ∈ instL (guardGT C R0 Re is), ∃ f tps qs pts r c,
+      Interpretation.Interpretation f tps qs pts r c ∈ is ∧ guardCheck C R0 Re f = true ∧
+      q ∈ instL (guardInsts R0 (resGuard R0 f)) := fun q hq => by
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hq
+    obtain ⟨f, tps, qs, pts, r, c, hm, hg, hi'⟩ := mem_guardGT hi
+    exact ⟨f, tps, qs, pts, r, c, hm, hg, List.mem_map_of_mem hi'⟩
+  have hFG : FnsDecl ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      (instL (guardGT C R0 Re is)) := fun q hq => by
+    obtain ⟨f, -, -, -, -, -, -, hg, hq'⟩ := hGGd q hq
+    exact GTOk.fnsDecl (gtOk_of_instances_ok (guardInsts_ok hg).2) q hq'
+  have hFD : FnsDecl ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      (GT ++ instL (guardGT C R0 Re is)) := FnsDecl.append (fun q hq => GTOk.fnsDecl h q hq) hFG
+  have hAgi : ∀ f tps qs pts r c, Interpretation.Interpretation f tps qs pts r c ∈ is → guardCheck C R0 Re f = true →
+      InstAgree (instL (guardInsts R0 (resGuard R0 f))) (GT ++ instL (guardGT C R0 Re is)) :=
+    fun f tps qs pts r c hm hg => instAgree_of_decl (GTOk.fnsDecl (gtOk_of_instances_ok (guardInsts_ok hg).2)) hFD
+      (instL_defined (guardInsts_ok hg).1) fun q hq => by
+        obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hq
+        exact List.mem_append_right _ (List.mem_map_of_mem (guardInsts_sub hm hg i hi))
+  intro q hq
+  rcases List.mem_append.1 hq with hq | hq
+  · obtain ⟨k, tps, Ts, U⟩ := q
+    cases k with
+    | DefinedFun g =>
+      obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, hty, htc⟩ := h.fn hq rfl
+      exact ⟨nm, tparams, ids, pts, r, body, hl, hlen, hty, tcE_mono (instAgree_append _ _) _ _ _ htc⟩
+    | UninterpretedFun f =>
+      obtain ⟨hd, f', us, ps, pts, r, body, hl, hlen, hTU, htc⟩ := h.unint hq rfl
+      rw [pIs_program] at hl
+      have hl' := lookup_interpretation_map_of (interpKey_guardInterp C R0 Re) hl
+      obtain ⟨-, -, hm⟩ := lookup_interpretation_spec hl
+      have hpure := (hIP _ _ _ _ _ _ (by rw [pIs_program]; exact hm)).1
+      have hcT := tcE_mono (instAgree_append GT (instL (guardGT C R0 Re is))) _ _ _ htc
+      rcases guardInterp_cases (C := C) (R0 := R0) (Re := Re) f' us ps pts r body with hg |
+        ⟨T', y, B, p0, hT', hr', hus, hgc, hl0, hg⟩
+      · rw [hg] at hl'
+        exact ⟨hd, f', us, ps, pts, r, body, by rw [pIs_program]; exact hl', hlen, hTU, hcT⟩
+      · rw [hg] at hl'
+        refine ⟨hd, f', us, _, pts, r, _, by rw [pIs_program]; exact hl', by rw [freshNames_length, hlen], hTU, ?_⟩
+        obtain ⟨-, -, -, T, T'', y', B1, B', p, p', ks, k, hT, hT'', hr, hr'', -, -, -, hrp, hlenT, -, -, -, hfvp, -, -,
+          -, -, -, h0, -⟩ := guardCheck_spec hgc
+        rw [hT'] at hT''
+        cases hT''
+        rw [hr'] at hr''
+        injection hr'' with ey
+        subst ey
+        rw [resGuard_eq hT hr]
+        obtain ⟨hpp, -, -, hty⟩ := guardTyped_spec h0
+        -- the declared types
+        obtain ⟨tparams, T0, hT0, htl, hpts, hrr⟩ := hid _ _ _ _ _ _ hm
+        subst hus
+        have htp : tparams = [] := List.eq_nil_of_length_eq_zero htl
+        subst htp
+        have hTT : T0 = T := by
+          have h1 := hU f' T0 hT0; rw [hT] at h1; exact (Option.some.inj h1).symm
+        subst hTT
+        rw [List.zip_nil_left, tyAt_nil] at hpts hrr
+        have hTs : erase_all Ts = erase_all (paramTysOf T0) := hTU.1.trans hpts
+        have hUe : erase U = erase (resTyOf T0) := hTU.2.trans hrr
+        have hlTs : (refParams T0).length = Ts.length := by
+          have := congrArg List.length hTs; simp only [erase_all_len] at this; omega
+        -- the guard in the context of the refinement
+        have hty' := (type_of_eq _ _ _ _ _ _ _ _ p (Nat.lt_succ_self _) _ _).symm.trans hty
+        have ec : ctxL (.Param y (erase (erase (resTyOf T0))) :: zip_params (refParams T0) (erase_all (paramTysOf T0))) =
+            (y, erase (erase (resTyOf T0))) :: (refParams T0).zip (erase_all (paramTysOf T0)) := by
+          rw [← ctxL_zip_params]; rfl
+        rw [ec] at hty'
+        have hA := hAgi _ _ _ _ _ _ hm hgc
+        rw [resGuard_eq hT hr] at hA
+        have hty2 := tcE_mono hA p _ _ hty'
+        have hz : tcE (pCs ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+            (pSs ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+            (GT ++ instL (guardGT C R0 Re is)) [] ((y, erase (erase U)) :: (refParams T0).zip (Ts.map erase)) p =
+            some .BooleanType := by
+          rw [tcE_ctxErased _ p (Nat.lt_succ_self _) hpp _ ((y, erase (erase (resTyOf T0))) ::
+            (refParams T0).zip (erase_all (paramTysOf T0)))
+            (CtxErased.cons' (ctxErased_zip _ (by
+              simp only [← erase_all_eq_map_erase, erase_all_erase_all, hTs])) y (by
+              simp only [erase_erase, hUe]))]
+          exact hty2
+        have hfr := tcE_free_congr hO (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+          (GT := GT ++ instL (guardGT C R0 Re is)) (σ := [])
+          (Γ := (y, erase (erase U)) :: ((refParams T0).zip (Ts.map erase) ++
+            (freshAfter (ps ++ refParams T0 ++ [y] ++ fvE body) ps.length, erase U) ::
+              (freshNames (ps ++ refParams T0 ++ [y] ++ fvE body) ps.length).zip Ts))
+          (Γ' := (y, erase (erase U)) :: (refParams T0).zip (Ts.map erase)) (e := p) fun x hx => by
+            rcases hfvp x (fvE_sound p hx) with e | e
+            · subst e; simp [ibVarTy]
+            · by_cases exy : x = y
+              · subst exy; simp [ibVarTy]
+              · simp only [ibVarTy, exy, ite_false]
+                rw [ibVarTy_append]
+                obtain ⟨t, ht⟩ := ibVarTy_zip_some (Ts := Ts.map erase) e (by simp [hlTs])
+                rw [ht]; rfl
+        rw [hrp] at hl0 ⊢
+        refine tcE_guardWrap hO hpure (freshNames_nodup _ _) (freshNames_length _ _).symm
+          (by rw [freshNames_length, hlen])
+          (fun x hx hx' => freshNames_not_mem hx'
+            (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))))
+          (fun x hx hx' => freshNames_not_mem hx'
+            (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx))))
+          (by rw [freshNames_length, hl0])
+          (fun x hx hx' => freshNames_not_mem hx' (List.mem_append_right _ hx))
+          (freshAfter_not_mem_names _ _)
+          (fun hx => freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_left _
+            (List.mem_append_right _ hx)))) hcT ?_
+        rw [hfr, hz]; rfl
+  · obtain ⟨f, tps0, qs0, pts0, r0, c0, hm, hg, hq'⟩ := hGGd q hq
+    have hA := hAgi _ _ _ _ _ _ hm hg
+    have hok := gtOk_of_instances_ok (guardInsts_ok hg).2 q hq'
+    obtain ⟨g, hgq⟩ := instL_defined (guardInsts_ok hg).1 q hq'
+    obtain ⟨k, tps, Ts, U⟩ := q
+    simp only at hgq
+    subst hgq
+    obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, hty, htc⟩ := hok
+    exact ⟨nm, tparams, ids, pts, r, body, hl, hlen, hty, tcE_mono hA _ _ _ htc⟩
+
+/-- `gtOk_guarded` as `guardTransfer_parts`'s `hGT` asks it: a table that the program accepts agrees with one that the
+guarded program accepts. -/
+theorem gtOk_guarded_agree {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hid : InterpsDeclared ({ R0 with interps := is } : InputRead))
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) (GT : List (Callee × List Ty × List Ty × Ty))
+    (h : GTOk ({ R0 with interps := is } : InputRead).program GT) :
+    ∃ GT', InstAgree GT GT' ∧ GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT' :=
+  ⟨_, instAgree_append _ _, gtOk_guarded hO hIP hid hU h⟩
+
+/-- **The guarded program accepts the instances that the program accepts, with the instances of the guards.** -/
+theorem instances_ok_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hid : InterpsDeclared ({ R0 with interps := is } : InputRead))
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T) {gt : List Inst}
+    (h : instances_ok ({ R0 with interps := is } : InputRead).program gt gt = true) :
+    instances_ok ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (gt ++ guardGT C R0 Re is)
+      (gt ++ guardGT C R0 Re is) = true := by
+  have hG := gtOk_guarded (C := C) (Re := Re) hO hIP hid hU (gtOk_of_instances_ok h)
+  rw [← instL_append] at hG
+  exact instances_ok_of_gtOk hG
+
+open Classical in
+/-- **The closures that the program admits as admissible, the guarded program does**, with lists of lambdas that have
+the same members, where the distinct values of the two programs agree, the interpretations are pure and at the types
+that the input declares: the values check under the instances with those of the guards. The converse of
+`admissible_of_guarded`. -/
+theorem admissible_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hid : InterpsDeclared ({ R0 with interps := is } : InputRead))
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
+    (hD : ∀ n xs, distinct_values O ({ R0 with interps := is } : InputRead).program n xs =
+      distinct_values O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n xs)
+    {L L' : List LambdaEntry} (hL : ∀ ps b ctx, mem_lambda ps b ctx L = mem_lambda ps b ctx L') {t : Ty} {v : Value}
+    (h : admissible O ({ R0 with interps := is } : InputRead).program L t v = true) :
+    admissible O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program L' t v = true := by
+  unfold admissible at h ⊢
+  simp only [decide_eq_true_eq, Bool.and_eq_true] at h ⊢
+  obtain ⟨w, gt, he, hi, hc⟩ := h
+  refine ⟨w, gt ++ guardGT C R0 Re is, he, instances_ok_guarded hO hIP hid hU hi, ?_⟩
+  have hc' := value_checks_mono (gt' := gt ++ guardGT C R0 Re is)
+    (by rw [instL_append]; exact instAgree_append _ _) _ w (Nat.lt_succ_self _) _ hc
+  unfold InputRead.program at hD hc' ⊢
+  rw [← value_checks_interps hD hL _ w (Nat.lt_succ_self _)]
+  exact hc'
+
+/-- **The closures that the program admits, the guarded program admits**, for an oracle that admits every closure and
+lists the lambdas of the programs. -/
+theorem admitted_guarded {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.AdmitsAll Q)
+    (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hid : InterpsDeclared ({ R0 with interps := is } : InputRead))
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
+    (hD : ∀ n xs, distinct_values O ({ R0 with interps := is } : InputRead).program n xs =
+      distinct_values O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n xs) {t : Ty} {v : Value}
+    (h : admitted O ({ R0 with interps := is } : InputRead).program t v = true) :
+    admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v = true := by
+  simp only [admitted, Bool.and_eq_true] at h ⊢
+  refine ⟨admissible_guarded hO hIP hid hU hD (fun ps b ctx => (mem_lambdas_guarded hLL is ps b ctx).symm) h.1, ?_⟩
+  cases v with
+  | ClosureV ps b env => simp [hAll _ _ _]
+  | _ => exact h.2
+
+/-- **The program and the guarded program admit the same values**, for an oracle that admits every closure and lists the
+lambdas of the programs, where the distinct values of the two programs agree, and the interpretations are pure and at
+the types that the input declares. -/
+theorem admitted_guarded_eq {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.AdmitsAll Q)
+    (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hid : InterpsDeclared ({ R0 with interps := is } : InputRead))
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
+    (hD : ∀ n xs, distinct_values O ({ R0 with interps := is } : InputRead).program n xs =
+      distinct_values O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n xs) (t : Ty) (v : Value) :
+    admitted O ({ R0 with interps := is } : InputRead).program t v =
+      admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v :=
+  Bool.eq_iff_iff.2 ⟨admitted_guarded hO hAll hLL hIP hid hU hD,
+    admitted_of_guarded hO hAll hLL hIP fun n xs => (hD n xs).symm⟩
+
+/-- **What `Ask.admitted` asks in the program, it asks in the guarded program**, where the equalities of values of the
+two programs agree. -/
+theorem Ask.admitted_guarded {O : Oracle} (hO : O.SoundRest) (hAll : ∀ Q, O.AdmitsAll Q)
+    (hLL : ∀ Q, LamsListed O Q (genSig Q)) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hid : InterpsDeclared ({ R0 with interps := is } : InputRead))
+    (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
+    (hEq : EqAlike O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      ({ R0 with interps := is } : InputRead).program) (T : Ty) (v : Value)
+    (h : Ask.admitted O ({ R0 with interps := is } : InputRead).program T v) :
+    Ask.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program T v := by
+  have hD := distinct_values_of_alike hO hEq
+  cases T
+  case FunctionType Ts U => exact BagInput.admitted_guarded hO hAll hLL hIP hid hU (fun n xs => (hD n xs).symm) h
+  case «PiType» ps U =>
+    intro Ts e
+    have := (h Ts e).2.2
+    rw [hAll _ _ _] at this
+    cases this
+  case SetType T =>
+    cases v
+    case SetV t xs =>
+      obtain ⟨n, h⟩ := h
+      exact ⟨n, by rw [hD]; exact h⟩
+    all_goals trivial
+  case BagType T =>
+    cases v
+    case BagV t xs =>
+      obtain ⟨he, hk, n, h⟩ := h
+      exact ⟨he, hk, n, by rw [hD]; exact h⟩
+    all_goals trivial
+  case MapType K V =>
+    cases v
+    case MapV kt vt xs d =>
+      obtain ⟨n, h⟩ := h
+      exact ⟨n, by rw [hD]; exact h⟩
+    all_goals trivial
+  all_goals trivial
+
+end
+
 end Inox.BagInput
