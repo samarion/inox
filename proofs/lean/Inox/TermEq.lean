@@ -16,7 +16,7 @@ differ in a part and share the others: `termEq` compares the pointers of the par
 node. It replaces the derived one in the code compiled after it (`decEq_eq_termEq`).
 -/
 
-namespace Inox
+namespace Inox.FastTerms
 
 open Smtm
 
@@ -215,4 +215,4 @@ theorem eoBEq_iff (a b : Eo.Term) : (@BEq.beq _ eoBEq a b) = true ↔ a = b :=
 /-- The hash of the terms of Logos of a table. -/
 @[instance_reducible] def eoHashable : Hashable Eo.Term := ⟨eoHashD 8⟩
 
-end Inox
+end Inox.FastTerms

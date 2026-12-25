@@ -40,7 +40,7 @@ define, whatever the base clauses are, where the checks cover them.
 
 namespace Inox
 
-open Eo
+open Inox.FastTerms Eo
 
 /-- The term `t` with `u` in the place of each `c` of the pairs `(c, u)` of `σ`. -/
 def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
