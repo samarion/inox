@@ -59,6 +59,10 @@ def samples (cs : List Constructor) (ss : List ADTSort) (is : List Int) : Nat �
     match T with
     | .IntegerType => is.map fun i => .lit (.IntV i)
     | .BooleanType => [.lit (.BoolV false), .lit (.BoolV true)]
+    | .RealType => is.map fun i => .lit (.RealV i 1)
+    | .StringType => [.lit (.StringV []), .lit (.StringV [97])]
+    | .BVType s w => (is.filter fun i => value_in_range (.BVV s w i)).map fun i => .lit (.BVV s w i)
+    | .TupleType Ts => (choices 40 (Ts.map fun T => ("", samples cs ss is n T))).map .tup
     | .FunctionType Ts U => if Inox.Lowered.tyEq 0 (erase U) U && declared_type ss U then
         (samples cs ss is n U).map fun c => .clo (constParams Ts) (.Variable constVar) (.cons constVar c .nil)
       else []
@@ -75,6 +79,72 @@ def samples (cs : List Constructor) (ss : List ADTSort) (is : List Int) : Nat �
         | _ => unk
       else []
     | _ => unk
+
+/-! ## Types that are ground without their refinements -/
+
+open Inox.Local (tyGround tysGround)
+
+theorem grounds_append : ∀ {ts us : List Ty}, tysGround (append_types ts us) = true →
+    tysGround ts = true ∧ tysGround us = true
+  | [], _, h => ⟨rfl, h⟩
+  | t :: ts, us, h => by
+    simp only [append_types, tysGround, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨h.1, (grounds_append h.2).1⟩, (grounds_append h.2).2⟩
+
+section
+variable {O : Oracle} (hO : O.Sound)
+include hO
+
+mutual
+/-- A type that is ground without its refinements and its dependencies is resolved to one that is
+the same without these. -/
+theorem erase_resolve_ground (tys : List TypeBinding) : ∀ {t : Ty}, tyGround (erase t) = true →
+    erase (O.resolve tys t) = erase t
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
+    rw [hO.resolve]
+  | .TypeParameter _, h | .PropType, h => by simp [erase, tyGround] at h
+  | .TupleType ts, h => by
+    simp only [erase, tyGround] at h; rw [hO.resolve]; simp only [erase, erase_resolve_all_ground tys h]
+  | .SetType u, h | .BagType u, h => by
+    simp only [erase, tyGround] at h; rw [hO.resolve]; simp only [erase, erase_resolve_ground tys h]
+  | .MapType u w, h => by
+    simp only [erase, tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_ground tys h.1, erase_resolve_ground tys h.2]
+  | .FunctionType ts u, h => by
+    simp only [erase, tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_all_ground tys h.1, erase_resolve_ground tys h.2]
+  | .ADTType s ts, h => by
+    simp only [erase, tyGround] at h; rw [hO.resolve]; simp only [erase, erase_resolve_all_ground tys h]
+  | .RefinementType x u p, h => by
+    simp only [erase] at h; rw [hO.resolve]; simp only [erase, erase_resolve_ground tys h]
+  | .PiType ps u, h => by
+    simp only [erase, tyGround, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_params_ground tys h.1, erase_resolve_ground tys h.2]
+  | .SigmaType ps u, h => by
+    simp only [erase, tyGround] at h
+    have h := grounds_append h
+    simp only [tysGround, Bool.and_true] at h
+    rw [hO.resolve]; simp only [erase, erase_resolve_params_ground tys h.1, erase_resolve_ground tys h.2]
+/-- `erase_resolve_ground` of each type. -/
+theorem erase_resolve_all_ground (tys : List TypeBinding) : ∀ {ts : List Ty},
+    tysGround (erase_all ts) = true → erase_all (O.resolve_all tys ts) = erase_all ts
+  | [], _ => by rw [hO.resolve_all]
+  | t :: ts, h => by
+    simp only [erase_all, tysGround, Bool.and_eq_true] at h
+    rw [hO.resolve_all]
+    simp only [erase_all, erase_resolve_ground tys h.1, erase_resolve_all_ground tys h.2]
+/-- `erase_resolve_ground` of the type of each parameter. -/
+theorem erase_resolve_params_ground (tys : List TypeBinding) : ∀ {ps : List Param},
+    tysGround (erase_params ps) = true → erase_params (O.resolve_params tys ps) = erase_params ps
+  | [], _ => by rw [hO.resolve_params]
+  | .Param x t :: ps, h => by
+    simp only [erase_params, tysGround, Bool.and_eq_true] at h
+    rw [hO.resolve_params]
+    simp only [erase_params, erase_resolve_ground tys h.1, erase_resolve_params_ground tys h.2]
+end
+
+end
 
 /-! ## Values that are equal -/
 
@@ -125,12 +195,13 @@ def alike (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     | _, _ => false
   | n + 1, .adt c g, .adt d h => noSortEq cs ss c && d == c && alikeF fns cs ss gt n g h ||
     quotEq fns cs ss c g h == some true
+  | n + 1, .tup g, .tup h => alikeF fns cs ss gt n g h
   | n + 1, .clo ps b0 g, .clo ps' b0' g' =>
     let b := closedBody ps b0 g
     let b' := closedBody ps' b0' g'
     let r := (unknowns (param_ids ps)).over g
     let r' := (unknowns (param_ids ps')).over g'
-    Inox.Local.tysGround (param_types ps) &&
+    Inox.Local.tysGround (erase_all (param_types ps)) &&
     ((param_ids ps).length == (param_ids ps').length &&
       (neverV fns cs 100 r b0 && neverV fns cs 100 r' b0' ||
         hasV fns cs ss 100 r b0 && hasV fns cs ss 100 r' b0' &&
@@ -140,7 +211,7 @@ def alike (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort)
         Inox.Lowered.exprEq 1000 (.Lambda ps b) (.Lambda ps' b')) &&
       (erase_all (param_types ps)).all (ctxTy fns cs ss) &&
       (tcE cs ss (gt b) [] ((param_ids ps).zip (param_types ps)) b).any fun U =>
-        foTy ss (foSorts cs ss) (erase U))
+        foTy ss (foSorts cs ss) (erase U) && foKeys cs ss (erase U))
   | _, _, _ => false
 termination_by n => (n, 0)
 /-- Whether the values of the fields at each place are extensionally equal. -/
@@ -174,7 +245,8 @@ def differ (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Nat
     | _, _ => false
   | n + 1, .adt c g, .adt d h => noSortEq cs ss c && (d != c || differF fns cs ss n g h) ||
       quotEq fns cs ss c g h == some false
-  | n + 1, .clo ps b g, .clo ps' b' g' => Inox.Local.tysGround (param_types ps) &&
+  | n + 1, .tup g, .tup h => differF fns cs ss n g h
+  | n + 1, .clo ps b g, .clo ps' b' g' => Inox.Local.tysGround (erase_all (param_types ps)) &&
       let is := ((argInts (.clo ps b g) ++ argInts (.clo ps' b' g')).flatMap fun i => [i, i + 1, i - 1]) ++
         [0, 1, -1, 2, -2]
       (choices 400 (ps.map fun | .Param x T => (x, samples cs ss is.eraseDups 4 (erase T)))).any fun a =>
@@ -239,6 +311,26 @@ theorem chosen_fields (hTW : O.Answered) {S : Ty → List CVal}
       exact hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ ht, hqa.2 _ _ (h4 _), Bool.and_self]
 
+/-- The chosen values are of the types. -/
+theorem chosen_tys (hTW : O.Answered) {S : Ty → List CVal}
+    (ih : ∀ T c, c ∈ S T → ∃ v, InhabR O P true T v ∧ Rep c v) :
+    ∀ (Ts : List Ty) (g : CEnv), Chosen (Ts.map fun T => ("", S T)) g →
+      ∃ vs, RepF g vs ∧ TCVLA (.admitted O P) P (erase_all Ts) vs ∧
+        (∀ E, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs Ts) true) ∧
+        (∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs) ∧
+        noAsmVs (safeAll P) vs = true
+  | [], .nil, _ => ⟨[], trivial, .nil, fun _ => hTW.step fun _ _ => by simp only [Oracle.rhsWith],
+      fun _ _ _ => .nil, by simp [noAsmVs]⟩
+  | [], .cons _ _ _, h => h.elim
+  | _ :: _, .nil, h => h.elim
+  | T :: Ts, .cons y c g, h => by
+    obtain ⟨-, hc, h⟩ := h
+    obtain ⟨v, ⟨⟨h1, h2⟩, s1, a1⟩, r1⟩ := ih _ _ hc
+    obtain ⟨vs, r2, h3, h4, s2, a2⟩ := chosen_tys hTW ih Ts g h
+    exact ⟨v :: vs, ⟨r1, r2⟩, .cons h1 h3, fun E => hTW.step fun qa hqa => by
+        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E), hqa.2 _ _ (h4 E), Bool.and_self],
+      fun qa hq n => .cons (s1 rfl qa hq n) (s2 qa hq n), by simp only [noAsmVs, a1, a2, Bool.and_self]⟩
+
 /-- Each of `samples` represents a value of the type. -/
 theorem samples_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) {is : List Int} :
     ∀ (n : Nat) (T : Ty) (c : CVal), c ∈ samples (pCs P) (pSs P) is n T →
@@ -268,6 +360,37 @@ theorem samples_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) 
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl <;>
         exact ⟨.BoolV _, scalar _ rfl (fun _ => Oracle.Det.bool) (by simp [noAsmV]), rfl⟩
+    · obtain ⟨i, -, rfl⟩ := List.mem_map.mp h
+      have hr : value_in_range (.RealV i 1) = true := by
+        have hg1 : gcd (1 : Int) 0 = 1 := by unfold gcd; simp
+        have hg : gcd (Inox.Semantics.abs i) 1 = 1 := by unfold gcd; simp [hg1, Int.emod_one]
+        simp only [value_in_range, hg]; decide
+      exact ⟨.RealV i 1, scalar _ (by simpa only [erase, baseV] using hr) (fun _ => Oracle.Det.leaf fun _ _ => by
+        simpa [Oracle.rhsWith, prim_has_type, value_in_range] using hr) (by simp [noAsmV]), rfl⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with rfl | rfl
+      · exact ⟨.StringV [], scalar _ (by simp [erase, baseV, value_in_range, valid_chars])
+          (fun _ => Oracle.Det.leaf fun _ _ => rfl) (by simp [noAsmV]), rfl⟩
+      · exact ⟨.StringV [97], scalar _ (by simp [erase, baseV, value_in_range, valid_chars])
+          (fun _ => Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type, valid_chars])
+          (by simp [noAsmV]), rfl⟩
+    · next s w =>
+      obtain ⟨i, hi, rfl⟩ := List.mem_map.mp h
+      have hr := (List.mem_filter.mp hi).2
+      exact ⟨.BVV s w i, scalar _ (by simp only [erase, baseV, beq_self_eq_true, Bool.true_and]; exact hr)
+        (fun _ => Oracle.Det.leaf fun _ _ => by
+          simp [value_in_range] at hr
+          simp [Oracle.rhsWith, prim_has_type, hr]) (by simp [noAsmV]), rfl⟩
+    · next Ts =>
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp h
+      obtain ⟨vs, hr, h1, h2, hs, ha⟩ := chosen_tys hTW ih Ts g (choices_chosen hg)
+      refine ⟨.TupleV vs, ⟨⟨.tuple h1, fun E => hTW.step fun qa hqa => by
+        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E)]⟩, fun _ qa hq n => ?_,
+        by simp only [noAsmV, ha]⟩, vs, rfl, hr⟩
+      have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
+      by_cases hn : 0 < n
+      · exact (hS.tuple hn).2 (hs qa hq n)
+      · exact hS.zero (by omega)
     · next Ts U =>
       split at h
       · next hU =>
@@ -608,8 +731,9 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
     · next a b ha hb =>
       cases Inox.Lowered.exprEq_eq _ _ _ h
       have : v = v' := by
-        cases v <;> simp only [litE, reduceCtorEq, Option.some.injEq] at ha <;> cases v' <;>
-          simp only [litE, reduceCtorEq, Option.some.injEq] at hb <;> subst ha <;> cases hb <;> rfl
+        have h1 := litE_eval (O := O) (P := P) ha 0 (.Env [] [])
+        rw [litE_eval hb] at h1
+        cases h1; rfl
       subst this
       rw [ext_rhs hEC]
       cases v <;> simp only [litE, reduceCtorEq] at ha <;> simp [Oracle.rhsWith, hO.value_eq]
@@ -623,13 +747,20 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
     swap
     · exact quotEq_sound hO hEC (h) hr hr'
     exact (ext_adt hEC (noSortEq_ok h.1.1)).2 ⟨h.1.2, alikeF_sound hO hTW hEC hE hD hG n g g' vs vs' h.2 hr hr'⟩
+  | n + 1, .tup g, .tup g', v, v', h => by
+    intro hr hr'
+    obtain ⟨vs, rfl, hr⟩ := hr
+    obtain ⟨vs', rfl, hr'⟩ := hr'
+    simp only [alike] at h
+    rw [ext_tuple hEC]
+    exact alikeF_sound hO hTW hEC hE hD hG n g g' vs vs' h hr hr'
   | n + 1, .clo ps b0 g, .clo ps' b0' g', v, v', h => by
     intro hr hr'
     obtain ⟨tys, vars, rfl, hg⟩ := hr
     obtain ⟨tys', vars', rfl, hg'⟩ := hr'
     simp only [alike, Bool.and_eq_true] at h
     obtain ⟨hT, h⟩ := h
-    rw [ext_equal_closure hO hE (hEC P _ _), env_types, Inox.Local.resolve_all_ground hO _ hT]
+    rw [ext_equal_closure hO hE (hEC P _ _), env_types, erase_resolve_all_ground hO _ hT]
     intro vs hvs
     rcases Bool.or_eq_true _ _ ▸ h with h | h
     · obtain ⟨hl, h⟩ := (Bool.and_eq_true _ _).mp h
@@ -672,13 +803,16 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
       obtain ⟨n, hn⟩ := hx
       rw [run] at hn
       have hv := tcv_valTy (clo_typed hO hTW (hG b) hs (progFuns_eq P ▸ hT') hU hvs hn)
-      exact (ext_canonD hO hEC _ (erase U) x x (Nat.lt_succ_self _) (Nat.lt_succ_self _) hF hv hv).2 rfl
+      exact (ext_canonD hO hEC _ (erase U) x x (Nat.lt_succ_self _) (Nat.lt_succ_self _)
+        (Bool.and_eq_true_iff.1 hF).1 (.of_foKeys (Bool.and_eq_true_iff.1 hF).2) hv hv).2 rfl
     · exact .inl ⟨fun x h => hx ⟨x, h⟩, fun x h => hx ⟨x, (same x).2 h⟩⟩
   | _ + 1, .unk, _, _, _, h => by simp [alike] at h
   | _ + 1, .lit _, .unk, _, _, h | _ + 1, .lit _, .clo _ _ _, _, _, h | _ + 1, .lit _, .adt _ _, _, _, h
   | _ + 1, .adt _ _, .unk, _, _, h | _ + 1, .adt _ _, .clo _ _ _, _, _, h | _ + 1, .adt _ _, .lit _, _, _, h
   | _ + 1, .clo _ _ _, .unk, _, _, h | _ + 1, .clo _ _ _, .lit _, _, _, h
-  | _ + 1, .clo _ _ _, .adt _ _, _, _, h => by simp [alike] at h
+  | _ + 1, .clo _ _ _, .adt _ _, _, _, h | _ + 1, .tup _, .unk, _, _, h | _ + 1, .tup _, .lit _, _, _, h
+  | _ + 1, .tup _, .clo _ _ _, _, _, h | _ + 1, .tup _, .adt _ _, _, _, h | _ + 1, .lit _, .tup _, _, _, h
+  | _ + 1, .clo _ _ _, .tup _, _, _, h | _ + 1, .adt _ _, .tup _, _, _, h => by simp [alike] at h
 theorem alikeF_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE : IsExt P)
     (hD : Decides O P)
     {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) :
@@ -724,6 +858,13 @@ theorem differ_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD
     · exact absurd (quotEq_sound hO hEC h hr hr') (by rw [he]; decide)
     obtain ⟨hcd, he⟩ := (ext_adt hEC (noSortEq_ok h.1)).1 he
     exact h.2.elim (fun h => h hcd) fun h => differF_sound hO hTW hEC hD hC n g g' vs vs' h hr hr' he
+  | n + 1, .tup g, .tup g', v, v', h => by
+    intro hr hr' he
+    obtain ⟨vs, rfl, hr⟩ := hr
+    obtain ⟨vs', rfl, hr'⟩ := hr'
+    simp only [differ] at h
+    rw [ext_tuple hEC] at he
+    exact differF_sound hO hTW hEC hD hC n g g' vs vs' h hr hr' he
   | n + 1, .clo ps b g, .clo ps' b' g', v, v', h => by
     intro hr hr' he
     obtain ⟨tys, vars, rfl, hr⟩ := hr
@@ -736,7 +877,7 @@ theorem differ_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD
       · rw [ext_rhs hEC] at he; simp [Oracle.rhsWith] at he
       · rfl
     have he := (ext_equal_closure hO hE (hEC P _ _)).1 he
-    rw [env_types, Inox.Local.resolve_all_ground hO _ hT] at he
+    rw [env_types, erase_resolve_all_ground hO _ hT] at he
     have ha := choices_chosen ha
     obtain ⟨hn, vs, hav, hty⟩ := chosen_args (S := samples (pCs P) (pSs P) _ 4) hTW
       (samples_typed hO hTW hC 4) ps a ha
@@ -763,7 +904,9 @@ theorem differ_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD
   | n + 1, .lit _, .unk, _, _, h | n + 1, .lit _, .clo _ _ _, _, _, h | n + 1, .lit _, .adt _ _, _, _, h
   | n + 1, .adt _ _, .unk, _, _, h | n + 1, .adt _ _, .clo _ _ _, _, _, h | n + 1, .adt _ _, .lit _, _, _, h
   | n + 1, .clo _ _ _, .unk, _, _, h | n + 1, .clo _ _ _, .lit _, _, _, h
-  | n + 1, .clo _ _ _, .adt _ _, _, _, h => by simp [differ] at h
+  | n + 1, .clo _ _ _, .adt _ _, _, _, h | n + 1, .tup _, .unk, _, _, h | n + 1, .tup _, .lit _, _, _, h
+  | n + 1, .tup _, .clo _ _ _, _, _, h | n + 1, .tup _, .adt _ _, _, _, h | n + 1, .lit _, .tup _, _, _, h
+  | n + 1, .clo _ _ _, .tup _, _, _, h | n + 1, .adt _ _, .tup _, _, _, h => by simp [differ] at h
 termination_by n => (n, 0)
 theorem differF_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD : Decides O P)
     (hC : O.AdmitsConsts P) (n : Nat) : ∀ (g g' : CEnv) (vs vs' : List Value),

@@ -36,8 +36,8 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [
   det := hD
   told T hT E v := by
     have ht := toldTy_tight hT
-    rcases toldTy_cases hT with hT | ⟨-, hT⟩
-    · exact (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT), And.left⟩
+    rcases toldTy_cases hT with ⟨hT, hk⟩ | ⟨-, hT⟩
+    · exact (has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) hT).trans ⟨val_fo (fc_fo hT) hk, And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => (perS_tight ht).2 h⟩, fun h => (perS_tight ht).1 (h.2 on)⟩
   loose _ _ hT hp hE hv := perS_selfFn hO hTW hT hp hE hv
@@ -162,7 +162,7 @@ theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
         obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hl
         exact (perTy_defs _).trans (h.2 _ (he ▸ List.mem_append_right l1 List.mem_cons_self))
       · cases hT
-    · cases hT; simp [erase, perTy, foTy]
+    · cases hT; simp [erase, perTy, perFo, foTy, foKeys, keyCTy]
   · split at hT
     · next hg => cases hT; exact (app on _ _ hg).2
     · cases hT

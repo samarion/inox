@@ -79,7 +79,8 @@ def SameTys (O : Oracle) (tys tys' : List TypeBinding) : Prop :=
 the same value, two equal ones, or two that hold such values at the same places. Maps also are
 when they give such values to each key, of a set `C` of keys that the program compares and that
 holds those of both: they may list different members of a class of keys, and in another order.
-Closures and propositions, which are not compared, are the same code where the variables have such
+Their defaults are such values too, unless the keys of both cover the `N` classes of keys that the
+first key type has. Closures and propositions, which are not compared, are the same code where the variables have such
 values, in type environments that give types the same meaning, or code that is the same up to the
 names of its variables. -/
 inductive SameV (O : Oracle) (P : Program) : Value → Value → Prop where
@@ -98,9 +99,11 @@ inductive SameV (O : Oracle) (P : Program) : Value → Value → Prop where
       (∀ p ∈ ps, SameV O P p.1.1 p.1.2) → (∀ p ∈ ps, SameV O P p.2.1 p.2.2) → SameV O P d d' →
       SameV O P (.MapV k v (ps.map fun p => .MapEntry p.1.1 p.2.1) d)
         (.MapV k v (ps.map fun p => .MapEntry p.1.2 p.2.2) d')
-  | lookups {k v k' v' : Ty} {xs ys : List MapEntry} {d d' : Value} (C : Value → Prop) :
+  | lookups {k v k' v' : Ty} {xs ys : List MapEntry} {d d' : Value} {N : Option Int}
+      (C : Value → Prop) :
       EquivOn C (eqB O P) → (∀ x a, MapEntry.MapEntry x a ∈ xs → C x) →
-      (∀ x a, MapEntry.MapEntry x a ∈ ys → C x) → SameV O P d d' →
+      (∀ x a, MapEntry.MapEntry x a ∈ ys → C x) → CountIs P k N →
+      (¬ Cov (eqB O P) N xs ys → SameV O P d d') →
       (∀ x, C x → SameV O P (mapGetB (eqB O P) x d xs) (mapGetB (eqB O P) x d' ys)) →
       SameV O P (.MapV k v xs d) (.MapV k' v' ys d')
   | closure {ps : List Param} {b : Expr} {tys tys' : List TypeBinding}

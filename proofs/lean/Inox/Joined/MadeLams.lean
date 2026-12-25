@@ -178,12 +178,13 @@ def madeLam (lams inner : List (String × Sexp)) (pts : List String → String �
     let ls := (comparedWith (fs.map fun (x, _) => .atom x) 1000 b).filterMap fun
       | .atom l => some l
       | _ => none
-    .expr [.atom "lambda", .expr ps, inlineAtoms (lams ++ inner) 1000 (comparePoints lams (pts ls) fs b)]
+    .expr [.atom "lambda", .expr ps, inlineAtoms (lams ++ inner) 1000 (comparePoints (lams ++ inner) (pts ls) fs b)]
   | e => inlineAtoms (lams ++ inner) 1000 e
 
 /-- The constraints `true ∨ λ = λ` of the lambdas `λ` that the query of `r` names in its clauses
-`true ∨ l = l`, as the reader of the input reads them. The certificate has the lambdas in its templates
-(`templateLams`), which may mention one another, or in the bodies of lambdas of the input
+`true ∨ l = l`, as the reader of the input reads them, where `l` may also be a function without parameters
+that lifts the lambda. The certificate has the lambdas in its templates (`templateLams`), which may mention
+one another, or in the bodies of lambdas of the input
 (`innerTemplateLams`), and names each by its symbol or by the constant that a step defines the symbol as
 (`constDefs`). Where they compare their parameters with function values, they do so at the points at which the
 certificate compares these (`comparePoints`, `pointsBefore`). The variables of the solver in these have their
@@ -192,6 +193,9 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
   let named := (queryOf r.tuples (appIds r) r.query).filterMap fun
     | .Or (.BooleanLiteral true :: .Equals (.Variable l) (.Variable l') :: _) =>
       if l == l' then some l else none
+    -- a function without parameters that lifts a lambda
+    | .Or (.BooleanLiteral true :: .Equals (.FunctionInvocation l [] []) (.FunctionInvocation l' [] []) :: _) =>
+      if l == l' then some l else none
     | _ => none
   if named.isEmpty then [] else
   let lams := templateLams certificate
@@ -199,7 +203,7 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
   let names := logosNames checked ((lams ++ inner).map (·.1))
   let defs := (constDefs r.fresh).filterMap fun (l, c) =>
     match queryOf r.tuples (appIds r) [l, c] with
-    | [.Variable l, .Variable c] => some (l, c)
+    | [.Variable l, .Variable c] | [.Variable l, .FunctionInvocation c [] []] => some (l, c)
     | _ => none
   let rows := (Inox.Input.sectionOf certificate "source-symbols").filterMap fun
     | row@(.expr (.atom x :: .atom "variable" :: _)) => some (x, row)

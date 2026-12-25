@@ -219,14 +219,16 @@ theorem apply_sameBodies (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.pro
   have hv := sameBodies_vals (O := O) hO hG h
   ⟨fun ⟨_, hr⟩ => apply_valsTo hO hv.1 hC hE hW hr, fun ⟨_, hr⟩ => apply_valsTo hO hv.2 hC hE hW hr⟩
 
-/-- Functions from `Ts` to `U` with equivalent results are of one class: `U` holds no function values, or
+/-- Functions from `Ts` to `U` with equivalent results are of one class: `U` holds no function values,
+and its maps have keys of infinite types, or
 the program compares functions by their values. -/
 def ResOk (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) : Prop :=
-  FoTy P U ∨ O.ExtCoherent ∧ IsExt P ∧ ExtT O P (.FunctionType Ts U)
+  (FoTy P U ∧ FoKeys P U) ∨ O.ExtCoherent ∧ IsExt P ∧ ExtT O P (.FunctionType Ts U)
 
 /-- `ResOk`, as the check of the input decides it. -/
 def resOkB (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
-  foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) ||
+  foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
+      foKeys (pCs R.program) (pSs R.program) (erase U) ||
     R.extEq && extTy R.program (.FunctionType (erase_all Ts) (erase U))
 
 theorem resOkB_spec (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
@@ -234,7 +236,7 @@ theorem resOkB_spec (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
     (hR : ByResults.on → ResTold O R.program) {Ts : List Ty} {U : Ty} (h : resOkB R Ts U = true) :
     ResOk O R.program (erase_all Ts) (erase U) := by
   simp only [resOkB, Bool.or_eq_true, Bool.and_eq_true] at h
-  refine h.imp id fun h => ⟨hEC, by simp [IsExt, InputRead.program, h.1], extT_of_extTy hO hTW hR h.2⟩
+  refine h.imp (fun h => ⟨h.1, FoKeysB.keys h.2⟩) fun h => ⟨hEC, by simp [IsExt, InputRead.program, h.1], extT_of_extTy hO hTW hR h.2⟩
 
 /-- **An admitted function value whose results are equivalent to those of one of a class is of it** (`ResOk`). -/
 theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
@@ -246,7 +248,7 @@ theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hT
       apply W P true n g xs = .Ok r → ∃ m r', apply W P true m f xs = .Ok r' ∧ Inox.Equivalent.EV r r') :
     CSame O P (.FunctionType Ts U) f g := by
   have hg := selfT_of_ev_results hO hTW hf hg (h1 world_self) (h2 world_self)
-  rcases hU with hU | ⟨hEC, hE, hT⟩
+  rcases hU with ⟨hU, hKc⟩ | ⟨hEC, hE, hT⟩
   · have fo : ∀ {W : Oracle}, World O P W → ∀ {f : Value},
         SelfT O P (.FunctionType Ts U) f → ∀ {n : Int} {xs : List Value} {r : Value},
         TCVL O P Ts xs → apply W P true n f xs = .Ok r → FoVal r := by
@@ -254,7 +256,7 @@ theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hT
       have hrun := runs_world hO hTW w
       have := KeepsAdmitted.world (O := O) w
       exact foVal_of_tcv (tcva_apply (fun _ => tcva_eval_at hrun.rest hrun.mono _) hf.1 hx hr) hU
-    refine csame_of_same hO hTW hU hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
+    refine csame_of_same hO hTW hU hKc hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
     · obtain ⟨m, r', h, he⟩ := h1 w hx hr
       exact ⟨m, r', h, canonD_ev (fo w hf hx hr) he⟩
     · obtain ⟨m, r', h, he⟩ := h2 w hx hr

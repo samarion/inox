@@ -44,21 +44,21 @@ open Inox.Encoded (FunIn)
 
 /-- The link lowers no function values but the variables of the input and the closures of the lambdas
 that it names by codes (`Link.lc`, `Link.lf`), which the dispatchers of the variables or those that the certificate
-states (`Link.wa`) apply, no uninterpreted functions, no merges of maps, no operations on
-floating-point numbers, no typing symbols and no refinements of results. It may lower constant maps
-(`Link.cs`). -/
+states (`Link.wa`) apply, or the dispatchers of the results of the applications of curried variables
+(`Link.ψr`), no uninterpreted functions, no merges of maps, no operations on floating-point numbers, no
+typing symbols and no refinements of results. Its typing functions (`Link.typFns`) are those that `typFnsQuotCheck` accepts. It may lower constant maps (`Link.cs`). -/
 def Link.firstOrder (L : Link) : Bool :=
-  L.invSorts.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
+  L.invSorts.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.tys.isEmpty && L.ur.isEmpty &&
-  L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
+  L.fps.isEmpty && L.nf.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && (L.jf.isEmpty && !L.looseLets))
 
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     (hq : (L.sig R).hasQuots = true) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, -⟩, hυ⟩, hgf⟩, -⟩, htys⟩, hur⟩,
-    hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩, htyD⟩, -, -, hll⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, hυ⟩, hgf⟩, -⟩, htys⟩, hur⟩,
+    hfps⟩, hnf⟩, hqf⟩, -⟩, htyD⟩, -, -, hll⟩ := h
   exact {
     tenv := rfl
     unints := fun f => by simp [Link.sig, hυ]
@@ -72,7 +72,6 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     fps := fun g => by simp [Link.sig, hfps]
     nf := fun f => by simp [Link.sig, hnf]
     tysI := fun t => by simp [Link.sig, htys, tysKept]
-    typFns := htf
     typs := fun t => by simp [Link.sig, Link.tysAll, htys, htyD]
     qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf]
     invSorts := by simp [Link.sig, hinvS]
@@ -104,29 +103,42 @@ theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) (hful : ByRes
       simp only [List.isEmpty_iff] at hj
       simp [Link.jfTy, hj] at hT }
 
-/-- The dispatchers of such a link are those of the variables of the input and those that the
-certificate states (`Link.wa`). -/
+/-- The dispatchers of such a link are those of the variables of the input, those of the results of the
+applications of its curried variables (`Link.ψr`), whose function values are of the type of the results of
+the type of the variable, and those that the certificate states (`Link.wa`). -/
 theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
     {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
-    (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
+    (∃ x, (x, g) ∈ L.ψ) ∨ (∃ x T0 T, L.ψ.find? (·.2 == g) = none ∧ L.ψr.find? (·.2 == g) = some (x, g) ∧
+      L.xTy R x = some T0 ∧ resTyOf T0 = some T ∧ L.appTy R g = some T) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψr⟩, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
-  rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
+  rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨hψ, x, T0, hf, hx, hr⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
   · have h1 := List.mem_of_find?_eq_some hf
     exact .inl ⟨x, h1⟩
-  · rw [hψr] at hf; cases hf
+  · exact .inr (.inl ⟨x, T0, T, hψ, hf, hx, hr, hT⟩)
   · rw [hgt] at hgl; cases hgl
-  · exact .inr ⟨T, Inox.Lowered.mem_of_lookup hwl⟩
+  · exact .inr (.inr ⟨T, Inox.Lowered.mem_of_lookup hwl⟩)
+
+/-- The dispatchers of the link: those of the variables of the input, those of the results of the
+applications of its curried variables, and those that the certificate states. -/
+def Link.disps (L : Link) : List Id := L.ψ.map Prod.snd ++ L.ψr.map Prod.snd ++ L.wa.map Prod.fst
+
+theorem Link.mem_disps {L : Link} {g : Id} (h : g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) : g ∈ L.disps := by
+  simp only [Link.disps, List.mem_append] at h ⊢
+  rcases h with h | h
+  · exact .inl (.inl h)
+  · exact .inr h
 
 /-- The dispatchers of such a link, as a list. -/
 theorem Link.apps_disp {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
-    {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
-    g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst := by
-  rcases L.apps_firstOrder h hg with ⟨x, hx⟩ | ⟨T, hx⟩
-  · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
-  · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
+    {p : List LK × LK} (hg : (L.sig R).apps g = some p) : g ∈ L.disps := by
+  simp only [Link.disps, List.mem_append, List.mem_map]
+  rcases L.apps_firstOrder h hg with ⟨x, hx⟩ | ⟨x, -, -, -, hf, -⟩ | ⟨T, hx⟩
+  · exact .inl (.inl ⟨_, hx, rfl⟩)
+  · exact .inl (.inr ⟨_, List.mem_of_find?_eq_some hf, rfl⟩)
+  · exact .inr ⟨_, hx, rfl⟩
 
 /-- The expressions of `boolQ` are of the type of the Booleans. -/
 theorem boolQ_tyE {D : List Data} {Sq : List Sig} {Γ : List (Id × Ty)} :
@@ -647,6 +659,85 @@ theorem vk_plains_eq {K : CMap} {C : Codes} {CT : DCodes} {τ : List (Id × Id)}
 termination_by Ts => sizeOf Ts
 end
 
+theorem capPlain_arrow {T : Ty} (h : capPlain T = true) : isFunArrow T = false ∧ isArrow T = false := by
+  rcases capPlain_cases h with hs | ⟨Ts, rfl, -⟩
+  · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> simp [isFunArrow, isArrow]
+  · simp [isFunArrow, isArrow]
+
+mutual
+/-- The values of a `capPlain` type are primitive values or tuples of these, of the kind of the type, and
+lowered to what `capLow` gives where the type has no signed bit-vectors in tuples (`alongTy`). -/
+theorem ofTy_plain {cs : List Constructor} {ss : List ADTSort} {T' : Id → List Ty → Option (Id × List LK)}
+    {Cd : Vals} {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {M : List (Ty × Id)} :
+    ∀ {T : Ty}, capPlain T = true → ∀ {v : Value}, OfTy cs ss T v →
+      primTup v = true ∧ Has T' Cd (argK τ ds cg T) v ∧
+        (alongTy M T = false → ∀ cd K, lowerT cs ss cd K T v = capLow v)
+  | T, hp, v, h => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · refine ⟨?_, has_of_scalar hs h, fun _ cd K => ?_⟩
+      · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> cases h <;> rfl
+      · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> cases h <;>
+          (try cases s) <;> simp [lowerT, lowerV, capLow]
+    · cases h with
+      | tuple h =>
+        obtain ⟨h1, h2, h3⟩ := ofTys_plain (T' := T') (Cd := Cd) (τ := τ) (ds := ds) (cg := cg) (M := M) hTs
+          (forall_of_ofTys h)
+        refine ⟨by simpa only [primTup] using h1, by simpa only [argK] using h2, fun ha cd K => ?_⟩
+        simp only [lowerT, capLow]
+        rw [h3 (by simpa only [alongTy] using ha) cd K]
+termination_by T => sizeOf T
+/-- `ofTy_plain` position by position. -/
+theorem ofTys_plain {cs : List Constructor} {ss : List ADTSort} {T' : Id → List Ty → Option (Id × List LK)}
+    {Cd : Vals} {τ : List (Id × Id)} {ds : Insts} {cg : List (Ty × Id)} {M : List (Ty × Id)} :
+    ∀ {Ts : List Ty}, capPlains Ts = true → ∀ {vs : List Value}, List.Forall₂ (fun x T => OfTy cs ss T x) vs Ts →
+      primTups vs = true ∧ Has T' Cd (.tuple (argKs τ ds cg Ts)) (.TupleV vs) ∧
+        (alongTys M Ts = false → ∀ cd K, lowerTs cs ss cd K Ts vs = capLows vs)
+  | [], _, _, .nil => ⟨rfl, by simp only [argKs]; exact .tupleNil, fun _ _ _ => by simp [lowerTs, lowerVs, capLows]⟩
+  | T :: Ts, hp, _ :: _, .cons h t => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    obtain ⟨a1, a2, a3⟩ := ofTy_plain (T' := T') (Cd := Cd) (τ := τ) (ds := ds) (cg := cg) (M := M) hp1 h
+    obtain ⟨b1, b2, b3⟩ := ofTys_plain (T' := T') (Cd := Cd) (τ := τ) (ds := ds) (cg := cg) (M := M) hp2 t
+    refine ⟨by simp [primTups, a1, b1], by simp only [argKs]; exact .tupleCons a2 b2, fun ha cd K => ?_⟩
+    simp only [alongTys, Bool.or_eq_false_iff] at ha
+    simp only [lowerTs, capLows, a3 ha.1.1 cd K, b3 ha.2 cd K]
+termination_by Ts => sizeOf Ts
+end
+
+/-- A value of a `capPlain` type without signed bit-vectors in tuples is lowered as a value of the query to
+what `capLow` gives. -/
+theorem lowerQ_plain {L : Link} {R : InputRead} {cs : List Constructor} {ss : List ADTSort}
+    {cd : Ty → Value → Int} {K : Id → List Ty → Option Id} {τs : List (Id × Id)} {M : List (Ty × Id)} {T : Ty}
+    (hp : capPlain T = true) (ha : alongTy L.μ T = false) {v : Value} (h : OfTy cs ss T v) :
+    lowerQ cs ss cd K L.τ τs M (L.ds R) (L.fk R) T v = capLow v := by
+  have hsm : smKind L.τ (L.ds R) T = none ∧ wrapTy L.τ T = none := by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, -⟩
+    · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  have hf : L.fk R T = none := by simp [Link.fk, ha]
+  rw [lowerQ_none cs ss cd K L.τ τs M hsm.1 hf]
+  simp only [lowerIn, hsm.2]
+  exact (ofTy_plain (T' := fun _ _ => none) (Cd := { code := fun _ _ => True }) (τ := L.τ) (ds := L.ds R)
+    (cg := []) (M := L.μ) hp h).2.2 ha cd K
+
+mutual
+/-- Primitive values and tuples of these are their own representatives. -/
+theorem repV_primTup {rep : Id → List Ty → List Value → List Value} : ∀ {v : Value}, primTup v = true →
+    RepV rep v v
+  | v, h => by
+    cases v with
+    | TupleV vs => exact .tuple (repVs_primTups (by simpa only [primTup] using h))
+    | _ => first | exact .leaf rfl | simp [primTup, Inox.Encoded.IsPrim] at h
+termination_by v => sizeOf v
+/-- `repV_primTup` position by position. -/
+theorem repVs_primTups {rep : Id → List Ty → List Value → List Value} : ∀ {vs : List Value}, primTups vs = true →
+    RepVs rep vs vs
+  | [], _ => .nil
+  | v :: vs, h => by
+    simp only [primTups, Bool.and_eq_true] at h
+    exact .cons (repV_primTup h.1) (repVs_primTups h.2)
+termination_by vs => sizeOf vs
+end
+
 mutual
 /-- `capLow` tells apart the values of the kind of a `capPlain` type. -/
 theorem capLow_inj {T' : Id → List Ty → Option (Id × List LK)} {Cd Cd' : Vals}
@@ -699,6 +790,27 @@ theorem foTys_plain {ss : List ADTSort} {E : List Id} : ∀ {Ts : List Ty}, capP
 termination_by Ts => sizeOf Ts
 end
 
+mutual
+/-- The `capPlain` types hold no maps, so their keys pass every check of keys. -/
+theorem keyCTy_plain {L : List (Id × Bool)} {tp : Bool} : ∀ {T : Ty}, capPlain T = true → keyCTy L tp T = true
+  | T, hp => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> rfl
+    · simp only [keyCTy]; exact keyCTys_plain hTs
+termination_by T => sizeOf T
+theorem keyCTys_plain {L : List (Id × Bool)} {tp : Bool} : ∀ {Ts : List Ty}, capPlains Ts = true → keyCTys L tp Ts = true
+  | [], _ => rfl
+  | T :: Ts, hp => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    simp only [keyCTys, keyCTy_plain hp1, keyCTys_plain hp2, Bool.and_self]
+termination_by Ts => sizeOf Ts
+end
+
+/-- The `capPlain` types pass the check of keys. -/
+theorem foKeys_plain {cs : List Constructor} {ss : List ADTSort} {T : Ty} (hp : capPlain T = true) :
+    foKeys cs ss T = true :=
+  keyCTy_plain hp
+
 /-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type,
 not of function values (`Link.capG`), or one of function values whose dispatcher takes their codes. -/
 def Link.capQ (L : Link) (R : InputRead) (c x : Id) : Bool :=
@@ -723,13 +835,15 @@ which the query passes as the variables of the query that stand for them (`Link.
 values only where these are variables of function values of the input (`Link.ψ`). -/
 def Link.capsPlain (L : Link) (R : InputRead) (r : TermSteps) (c : Id) : Bool :=
   ((L.la.lookup c).getD []).all fun q => L.capQ R c q.1 &&
-    ((L.capG R c q.1).isNone && capScalar (L.ltTy c q.1) && (L.ltd.lookup q.1).isNone ||
+    ((L.capG R c q.1).isNone && capPlain (L.ltTy c q.1) && !alongTy L.μ (L.ltTy c q.1) &&
+        (L.ltd.lookup q.1).isNone && (capScalar (L.ltTy c q.1) || (L.td.lookup q.2).isNone) ||
       (L.ψ.lookup q.1).isSome) &&
     L.pre q.2 == some q.1 && (coreVars r).any (·.1 == q.2)
 
 theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : L.capsPlain R r c = true) :
-    ∀ q ∈ (L.la.lookup c).getD [], (L.capG R c q.1 = none ∧ capScalar (L.ltTy c q.1) = true ∧
-        L.ltd.lookup q.1 = none ∨
+    ∀ q ∈ (L.la.lookup c).getD [], (L.capG R c q.1 = none ∧ capPlain (L.ltTy c q.1) = true ∧
+        alongTy L.μ (L.ltTy c q.1) = false ∧ L.ltd.lookup q.1 = none ∧
+        (capScalar (L.ltTy c q.1) = true ∨ L.td.lookup q.2 = none) ∨
       ∃ g, L.ψ.lookup q.1 = some g ∧ L.capG R c q.1 = some g ∧ L.fnT.lookup g = none) ∧
       L.pre q.2 = some q.1 ∧ q.2 ∈ (coreVars r).map Prod.fst := by
   intro q hq
@@ -739,9 +853,9 @@ theorem capsPlain_spec {L : Link} {R : InputRead} {r : TermSteps} {c : Id} (h : 
   refine ⟨?_, h3, List.mem_map.mpr ⟨y, hy, he⟩⟩
   rcases capQ_spec h1 with h1 | ⟨g, hg, hn⟩
   · simp only [h1.1, Option.isNone_none, Bool.true_and, Bool.or_eq_true, Bool.and_eq_true,
-      Option.isNone_iff_eq_none] at h2
+      Option.isNone_iff_eq_none, Bool.not_eq_true'] at h2
     rcases h2 with h2 | h2
-    · exact .inl ⟨h1.1, h2⟩
+    · exact .inl ⟨h1.1, h2.1.1.1, h2.1.1.2, h2.1.2, h2.2⟩
     · obtain ⟨g', hg'⟩ := Option.isSome_iff_exists.mp h2
       rw [Link.capG_some hg'] at h1; cases h1.1
   · simp only [hg, Option.isNone_some, Bool.false_and, Bool.false_or, Option.isSome_iff_exists] at h2
@@ -1214,7 +1328,8 @@ structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C 
   first : ApplyLams S
   lam : LamOk CT S C Cd Gs G O Ps
   /-- The functions that constant maps are lowered to calls of are answered with the constant maps. -/
-  consts : ∀ g, S.consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V)
+  consts : ∀ g, S.consts g = true → ∃ K V, (∀ K', S.constKey g = some K' → K = K') ∧
+    G g = some (Inox.Lowered.constG K V)
   /-- The functions that merges of maps are lowered to calls of evaluate to the merges. -/
   merges : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk
   funs : Funs Gs O Ps P S
@@ -1229,7 +1344,7 @@ omit [FunTyping] in
 /-- The functions that constant maps are lowered to calls of evaluate to these maps. -/
 theorem LinkLowers.constOk {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
     {Cd : Vals} {CT : DCodes} (H : LinkLowers Gs G O Ps P S C Cd CT) :
-    ∀ g, S.consts g = true → ConstOk G O P g := fun g h =>
+    ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g) := fun g h =>
   Inox.Lowered.constOk_of_constG (H.consts g h)
 
 omit [FunTyping] in
@@ -1262,7 +1377,7 @@ theorem firstOrder_tys [ByResults] {xq : LK → Bool} {M : List (Id × List Ty �
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   have h := hchk.1.1.1.1.1.1.2
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   exact htys
 
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
@@ -1273,7 +1388,8 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
     (hGc : ∀ f, selFn R.funs f = false → Gs.call f = none)
     (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hLam : LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program)
-    (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V))
+    (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, (∀ K', (L.sig R).constKey g = some K' → K = K') ∧
+      G g = some (Inox.Lowered.constG K V))
     (hM : ∀ g kk, (L.sig R).merges g kk = true → MergeOk G O (linkProgram R r L) g kk) :
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
@@ -1282,7 +1398,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hfuns⟩, -⟩, -⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -, htdc⟩ := hlink
+    hfk⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hwl⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -, htdc⟩ := hlink
   have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams := by
     intro f ps b h
@@ -1312,7 +1428,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
       simp only [hfn, hθ, hf] at hc
       exact fun _ => funCheck_sound hO hRsp hTW hc (fun h => by rw [hQ] at h; cases h) hGc
     ctors := ctors_link hquotF rfl hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk
-      fun t ht => (htdc t ht).1
+      (fun t ht => (htdc t ht).1) (wrapLinkCheck.keys hwl)
     none := fun f o g ks k h h' => .inl (hGn f o g ks k h h')
     inl := hInl
     part := fun h => by
@@ -1333,7 +1449,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -1403,7 +1519,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     [S.Applies Gs] [S.Selects Gs] {C : Codes} {Cd : Vals} {CT : DCodes} {cd : Ty → Value → Int}
     (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
-    (hK : ∀ g, S.consts g = true → ConstOk G O P g) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -1609,7 +1725,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws))) (.Lambda ps b))))))
     (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true)
     (hUp : ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R) C Cd
-      (linkCT O (linkCd O R.program) R L) up M)
+      (linkCT O (linkCd O R.program) R L) up M ∧
+      TypFnsUp G O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) up)
     (hIL : InvLowR C.rep (linkCd O R.program) O R.program (linkProgram R r L) (L.sig R).ctors (ownInvFn R r L) ∧
       InvLow (linkCd O R.program) O R.program (linkProgram R r L) (L.sig R).ctors (ownInvFn R r L))
     (hXK : QuotExt O R.program (linkProgram R r L) (L.sig R) C Cd (linkCT O (linkCd O R.program) R L) xq := by
@@ -1642,8 +1759,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   obtain ⟨hS, hLam, -, -, hF, hC, hGn, hInl, -⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψre⟩, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, htyse⟩, hure⟩,
-    hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, htyse⟩, hure⟩,
+    hfpse⟩, hnfe⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
@@ -1656,7 +1773,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hDo := dataOk_of_check hsrc'.1.1.1.1
   have hBI : InvsBool O R.program := invsBool_sound hO
   -- the quantifiers over the sorts of `M`
-  obtain ⟨up, hUp⟩ := hUp
+  obtain ⟨up, hUp, hTF⟩ := hUp
   have hQW : ∀ s, quantData R r L M s = true → ∀ env v, O.WF (.has_type (linkProgram R r L) env v (.ADTType s [])) := by
     intro s hs
     rcases Bool.or_eq_true_iff.mp hs with hs | hs
@@ -2175,7 +2292,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           c p.1 w (laVal cd R r L bsR [] p) := by
       intro p hp
       obtain ⟨hk, hpp, hpc⟩ := capsPlain_spec hcp p hp
-      rcases hk with ⟨hg, hpl, htd⟩ | ⟨g', hψ, hg, hfn⟩
+      rcases hk with ⟨hg, hpl, hal, htd, htq⟩ | ⟨g', hψ, hg, hfn⟩
       · have hψ : L.ψ.lookup p.1 = none := Link.capG_none hg
         have hT : R.vars.lookup p.1 = some (L.ltTy c p.1) := by
           rcases hlaO p hp with ⟨-, -, ⟨hn, -⟩ | ⟨-, hT, -⟩⟩ | ⟨_, _, _, _, hg', -⟩ | ⟨_, _, _, hg', -⟩
@@ -2183,6 +2300,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           · exact hT
           · rw [hg] at hg'; cases hg'
           · rw [hψ] at hg'; cases hg'
+        have hfa := capPlain_arrow hpl
         obtain ⟨v, hv1, hv2, hgv⟩ := hgN p.1 _ p.2 hT hpp
         have hv0 : lookup_var bs p.1 = .Ok v := by
           obtain ⟨v0, hv0, hvR, h0, -⟩ := hgR p.1 _ p.2 hT hpp
@@ -2190,32 +2308,32 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           rw [Result.Ok.inj (hvR.symm.trans hv1)] at hr
           have h0 : OfTy R.ctors R.sorts (L.ltTy c p.1) v0 := h0.elim (·.2.1) fun h => by
             have h1 := h.1
-            revert h1
-            rcases capScalar_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isFunArrow]
-          rw [hv0]
-          revert hpl h0; generalize L.ltTy c p.1 = T; intro hpl h0
-          rcases capScalar_cases hpl with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩ <;> cases h0 <;> cases hr <;> rfl
+            rw [hfa.1] at h1; cases h1
+          rw [hv0, repV_det hr (repV_primTup (ofTy_plain (T' := (L.sig R).kinds) (Cd := Cd) (τ := L.τ)
+            (ds := L.ds R) (cg := L.cg R) (M := L.μ) hpl h0).1)]
         have hlv : laVal cd R r L bsR [] p = g p.2 := (queryVal_laVal_pre hψ hpp).symm
         refine ⟨by rw [hlv]; exact hl' _ hpc, v, hv0, ?_⟩
         rw [hlv, hgv]
         have hof : OfTy R.ctors R.sorts (L.ltTy c p.1) v := hv2.elim (·.1) fun h => by
           have h1 := h.1.1
-          revert h1
-          rcases capScalar_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;> simp [isArrow]
+          rw [hfa.2] at h1; cases h1
         have hkk : (L.sig R).lamKind c p.1 = argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1) := by
           simp only [Link.sig, hg, htd, tdK_none]
-        have hHv : Has (L.sig R).kinds Cd (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v := has_of_scalar hpl hof
+        have hHv : Has (L.sig R).kinds Cd (argK L.τ (L.ds R) (L.cg R) (L.ltTy c p.1)) v :=
+          (ofTy_plain (T' := (L.sig R).kinds) (Cd := Cd) (τ := L.τ) (ds := L.ds R) (cg := L.cg R) (M := L.μ)
+            hpl hof).2.1
         have hval : (if isFunArrow (L.ltTy c p.1) = true then L.fnVal p.1 (cd (L.xCodeTy R p.1) v)
             else tdWrap (List.lookup p.2 L.td) (L.ltTy c p.1) (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ
               L.τs L.μ (L.ds R) (L.fk R) (L.ltTy c p.1) v)) = capLow v := by
-          revert hpl hof; generalize L.ltTy c p.1 = T; intro hpl hof
-          rcases capScalar_cases hpl with rfl | rfl | rfl | rfl | ⟨sg, wd, rfl⟩ <;> cases hof <;>
-            simp [isFunArrow, lowerQ, smKind, Link.fk, alongTy, lowerIn, wrapTy, lowerT, lowerV] <;>
-            generalize List.lookup p.2 L.td = t <;> cases t <;> simp [tdWrap] <;>
-            first | rfl | (cases sg <;> rfl)
+          simp only [hfa.1, Bool.false_eq_true, ↓reduceIte]
+          rw [lowerQ_plain hpl hal hof]
+          rcases htq with hs | hn
+          · refine tdWrap_of_ne fun Ts he => ?_
+            rw [he] at hs; simp [capScalar] at hs
+          · rw [hn, tdWrap_none]
         unfold LamArgV
         rw [hkk, hval]
-        exact ⟨hHv, vk_scalar hpl hHv⟩
+        exact ⟨hHv, vk_plain hpl hHv⟩
       · -- a function value of the input, which the query passes as its code
         obtain ⟨T, hT, hf⟩ : ∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true := by
           rcases hlaO p hp with ⟨hn, -⟩ | ⟨_, _, _, hψ', -⟩ | ⟨_, _, _, -, -, -, -, hT, -⟩
@@ -2293,7 +2411,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       cases hc : L.cs.any (·.1 == p.1.name) with
       | false => rfl
       | true =>
-        obtain ⟨K, V, hK⟩ := hKs p.1.name hc
+        obtain ⟨K, V, -, hK⟩ := hKs p.1.name hc
         rw [hK] at h
         cases h
     have hmge : L.mg.any (fun m => m.h == p.1.name || m.c == p.1.name) = false := by
@@ -2370,10 +2488,10 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           · next c0 s0 h1 h2 =>
             simp only [Option.some.injEq, Prod.mk.injEq] at hw
             obtain ⟨rfl, rfl⟩ := hw
-            have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
+            have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
             simp only [h2] at hc
             exact wrap_typed hO hTQ hc h
-          · cases hw) hBI hCl hUp hQW rfl hEnv hc hn
+          · cases hw) hBI hCl hUp hTF hQW rfl hEnv hc hn
       have hB2 : ∀ m, max B 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropTyp R r L xq q') =
           .Ok (.BoolV true) := fun m h1 => by
         have h := hB m (le_trans (le_max_left _ _) h1)
@@ -2403,10 +2521,10 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             · next c0 s0 h1 h2 =>
               simp only [Option.some.injEq, Prod.mk.injEq] at hw
               obtain ⟨rfl, rfl⟩ := hw
-              have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
+              have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
               simp only [h2] at hc
               exact wrap_typed hO hTQ hc h
-            · cases hw) hBI hCl hUp hQW rfl hEnv hc hn
+            · cases hw) hBI hCl hUp hTF hQW rfl hEnv hc hn
       have hLow : ∀ (fuel : Int) e e' k v, lowersCheck (L.sig R) 1000 (L.ctx R) e e' k = true →
           feval Gs O R.program fuel (.Env [] bs) e = .Ok v →
           Has (L.sig R).kinds Cd k v ∧ ∃ v', VK (L.sig R).cmap C k v v' (linkCT O cd R L) ∧

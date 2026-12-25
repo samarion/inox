@@ -197,11 +197,12 @@ theorem r_same (hO : O.Sound) (hL : Laws O P Rep) (hT : ∀ a b, Te a b → Same
         have hi : i < Ts.length := h1 ▸ (List.getElem?_eq_some_iff.1 e1).1
         exact ih i _ a b (List.getElem?_eq_getElem hi) e1 e2 (hF _ _ _ hf _ (List.getElem_mem hi))
     exact .adt h
-  | @map K V _ _ _ _ _ _ _ _ _ _ hx hy _ _ _ _ _ _ ihd ihg =>
+  | @map K V _ _ _ _ _ _ _ _ _ _ hx hy _ _ _ _ _ _ i1 _ _ _ ihd _ _ ihg =>
     intro hp
     cases hp with | map _ hp =>
     exact .lookups (HasS O P D.F Rep K) (cmp_shape hO hL K).equiv (fun x a m => (hx x a m).1)
-      (fun x a m => (hy x a m).1) (ihd hp) fun x hx => ihg x hx hp
+      (fun x a m => (hy x a m).1) (countIs_of_keysOk i1) (fun hc => ihd hc hp)
+      fun x hx => ihg x hx hp
   | clo Γ τ _ _ ht hk hc _ _ ih _ =>
     intro _
     obtain ⟨ps, rfl, rfl, h⟩ := binds_same (C := SameV O P) hk fun i x y v w e1 e2 => by

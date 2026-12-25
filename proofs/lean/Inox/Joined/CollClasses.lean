@@ -29,18 +29,17 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 
 variable [ByResults] {O : Oracle} {P : Program}
 
-theorem csame_of_fo {T : Ty} {a b : Value} (hT : FoTy P T) (ha : SelfT O P T a) (hb : SelfT O P T b)
+theorem csame_of_fo {T : Ty} {a b : Value} (hT : FoTy P T) (hTk : FoKeys P T) (ha : SelfT O P T a) (hb : SelfT O P T b)
     (h : canonD a = canonD b) : CSame O P T a b :=
-  .step ⟨ha, hb, .inl (both_fo hT (tcv_valTy ha.1) (tcv_valTy hb.1) h)⟩
+  .step ⟨ha, hb, .inl (both_fo hT hTk (tcv_valTy ha.1) (tcv_valTy hb.1) h)⟩
 
 /-- Values without functions that the equality finds the same are of one class. -/
 theorem csame_of_ce [KeepsAdmitted O P] (hO : O.Sound) : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n →
     perTy P T = true → SelfT O P T a → SelfT O P T b → CE a b → CSame O P T a b
   | 0, _, _, _, hn, _, _, _, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, T, a, b, hn, hT, ha, hb, h => by
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) T
-    swap
-    · exact csame_of_fo hf ha hb h.1
+    by_cases hf : foI P T
+    · exact csame_of_fo hf.1 hf.2 ha hb h.1
     have hl : ∀ (Ts : List Ty) (xs ys : List Value), (∀ T ∈ Ts, perTy P T = true) → (∀ x ∈ xs, sizeOf x < n) →
         SelfTs O P Ts xs → SelfTs O P Ts ys → any_contains_function xs = false →
         any_contains_function ys = false → canonDs xs = canonDs ys → RelTs (CSame O P) Ts xs ys := by
@@ -81,10 +80,12 @@ theorem csame_of_ce [KeepsAdmitted O P] (hO : O.Sound) : ∀ (n : Nat) (T : Ty) 
       simp only [canonD, Value.ADTV.injEq] at h
       obtain ⟨rfl, -, h⟩ := h
       simp only [Value.ADTV.sizeOf_spec] at hn
-      exact csame_adt hF (perTy_adt_noEq hT hf) (fun _ => hT) (hl _ _ _ (fun F hm => (perTy_rk_adt hT hf hF F hm).1)
+      exact csame_adt hF (perTy_adt_noEq hT (perFo_false hf)) (fun _ => hT)
+        (hl _ _ _ (fun F hm => (perTy_rk_adt hT (perFo_false hf) hF F hm).1)
         (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (selfsW_adtE hF ha) (selfsW_adtE hF hb) ca cb h)
     case MapType K V =>
-      obtain ⟨hK, hV, -⟩ := perTy_rk_map hT hf
+      obtain ⟨hK, hV, -, hKc⟩ := perTy_rk_map hT (perFo_false hf)
+      have hKk := (perFo_keys (perFo_key hK hKc))
       obtain ⟨k, t, xs, d, rfl, hx, hd, ⟨hk, ht⟩, -⟩ := val_map ha.val
       obtain ⟨k', t', ys, e, rfl, hy, he, ⟨hk', ht'⟩, -⟩ := val_map hb.val
       obtain ⟨_, _, _, _, e1, -, -, -, ax⟩ := tcva_map ha.1
@@ -108,15 +109,15 @@ theorem csame_of_ce [KeepsAdmitted O P] (hO : O.Sound) : ∀ (n : Nat) (T : Ty) 
           have := List.sizeOf_lt_of_mem hm
           simp only [MapEntry.MapEntry.sizeOf_spec] at this
           simp only [entryVal]; omega
-      exact csame_map hO hK (cmpTy_of_perTy hV) (fun _ => hT)
-        (cls_of_distinct hO.toSoundRest hK (fun e he => tcv_valTy (kx e he)) ax.choose_spec)
-        (cls_of_distinct hO.toSoundRest hK (fun e he => tcv_valTy (ky e he)) ay.choose_spec) kx ky
+      exact csame_map hO hK hKc (cmpTy_of_perTy hV) (fun _ => hT)
+        (cls_of_distinct hO.toSoundRest hK hKk (fun e he => tcv_valTy (kx e he)) ax.choose_spec)
+        (cls_of_distinct hO.toSoundRest hK hKk (fun e he => tcv_valTy (ky e he)) ay.choose_spec) kx ky
         (fun κ => csame_of_ce hO n V _ _ (sz κ) hV (lk κ hx hd) (lk κ hy he)
           ⟨h2 κ, lookupK_no_closure ca.1 ca.2, lookupK_no_closure cb.1 cb.2⟩)
         (csame_of_ce hO n V _ _ (by omega) hV hd.selfT he.selfT ⟨h1, ca.2, cb.2⟩)
         ⟨⟨hk, hk'⟩, ht, ht'⟩
     case SetType T =>
-      have hE := (perTy_rk_set hT hf).1
+      have hE := (perTy_rk_set hT (perFo_false hf)).1
       obtain ⟨t, xs, rfl, hx, ox, -⟩ := val_set ha.val
       obtain ⟨t', ys, rfl, hy, oy, -⟩ := val_set hb.val
       simp only [contains_function] at ca cb
@@ -133,7 +134,7 @@ theorem csame_of_ce [KeepsAdmitted O P] (hO : O.Sound) : ∀ (n : Nat) (T : Ty) 
       exact csame_set hO (cmpTy_of_perTy hE) (fun _ => hT)
         (fun x hm => let ⟨y, hm', h⟩ := h1 x hm; ⟨y, hm', key x hm y hm' h.symm⟩)
         (fun y hm => let ⟨x, hm', h⟩ := h2 y hm; ⟨x, hm', key x hm' y hm h⟩) ox oy (set_dist ha.1) (set_dist hb.1)
-    all_goals simp only [perTy, hf, Bool.false_eq_true] at hT
+    all_goals simp only [perTy, perFo_false hf, Bool.false_eq_true] at hT
 
 /-- The elements of sets of one class are matched, each with one of the other of the same class. -/
 theorem csame_set_inv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hT : perTy P T = true) {a b : Value}
@@ -159,11 +160,10 @@ theorem csame_set_inv [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} (hT : perTy P 
         (∀ x y, SelfT O P T x → SelfT O P T y → R x y → CSame O P T x y) → SetR (CSame O P T) xs ys :=
       fun h hR => ⟨fun x hm => let ⟨y, hm', h⟩ := h.1 x hm; ⟨y, hm', hR x y (hx x hm).selfT (hy y hm').selfT h⟩,
         fun y hm => let ⟨x, hm', h⟩ := h.2 y hm; ⟨x, hm', hR x y (hx x hm').selfT (hy y hm).selfT h⟩⟩
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
-    swap
-    · obtain ⟨h1, h2⟩ := canonD_set_eq.mp (csame_fo hf (.step h0))
+    by_cases hf : foI P (.SetType T)
+    · obtain ⟨h1, h2⟩ := canonD_set_eq.mp (csame_fo hf.1 (.step h0))
       exact mk (R := fun x y => canonD x = canonD y) ⟨fun x hm => (h1 x hm).imp fun _ h => ⟨h.1, h.2.symm⟩, h2⟩
-        fun _ _ h1 h2 h => csame_of_fo (by simpa only [FoTy, foTy] using hf) h1 h2 h
+        fun _ _ h1 h2 h => csame_of_fo (by simpa only [FoTy, foTy] using hf.1) (FoKeys.set hf.2) h1 h2 h
     rcases h with h | h
     · cases h with
       | tr l hl h1 _ =>
@@ -199,10 +199,9 @@ theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a 
     obtain ⟨k, t, xs, d, rfl, -, hd, -⟩ := val_map (SelfT.val ha)
     obtain ⟨k', t', ys, d', rfl, -, hd', -⟩ := val_map (SelfT.val hb)
     refine ⟨k, t, xs, d, k', t', ys, d', rfl, rfl, ?_⟩
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
-    swap
-    · exact csame_of_fo (by simp only [foTy, Bool.and_eq_true] at hf; exact hf.2) hd.selfT hd'.selfT
-        (canonD_map_iff.mp (csame_fo hf (.step h0))).1
+    by_cases hf : foI P (.MapType K V)
+    · exact csame_of_fo (by have h := hf.1; simp only [foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV hd.selfT hd'.selfT
+        (canonD_map_iff.mp (csame_fo hf.1 (.step h0))).1
     rcases h with h | h
     · cases h with
       | tr l hl h1 h2 =>
@@ -210,9 +209,9 @@ theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a 
             TRq (World O P) P l V d d' := fun h => by
           cases h with
           | base h => simp [baseV] at h
-          | perm hF => rw [hF] at hf; cases hf
+          | perm hF hk => exact absurd ⟨hF, hk⟩ hf
           | map _ hd _ => exact hd
-          | mapS _ _ hd _ => exact hd
+          | mapS _ _ _ _ hd _ => exact hd
         exact .step ⟨hd.selfT, hd'.selfT, .inl (.tr l hl (dr h1) (dr h2))⟩
       | per on h =>
         obtain ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, h, -⟩ := (perT_map hf).1 (h O world_self)
@@ -240,7 +239,7 @@ theorem lookupK_relC {R : Ty → Value → Value → Prop} {K V : Ty} {κ : Int}
   · exact h
 
 /-- Maps of one class give values of one class to each class of keys. -/
-theorem csame_map_lookup {K V : Ty} (hK : FoTy P K) {a b : Value} (h : CSame O P (.MapType K V) a b) :
+theorem csame_map_lookup {K V : Ty} (hKp : perFo P K = true) {a b : Value} (h : CSame O P (.MapType K V) a b) :
     ∃ k t xs d k' t' ys d', a = .MapV k t xs d ∧ b = .MapV k' t' ys d' ∧
       ∀ κ, CSame O P V (lookupK κ xs d) (lookupK κ ys d') := by
   induction h with
@@ -263,10 +262,9 @@ theorem csame_map_lookup {K V : Ty} (hK : FoTy P K) {a b : Value} (h : CSame O P
       rcases lookupK_mem κ _ _ with h | ⟨⟨k, w⟩, hm, h⟩
       · rw [h]; exact hδ.selfT
       · rw [h]; exact (hz _ _ hm).2.selfT
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
-    swap
-    · exact csame_of_fo (by simp only [foTy, Bool.and_eq_true] at hf; exact hf.2) (lk hx hd) (lk hy hd')
-        ((canonD_map_iff.mp (csame_fo hf (.step h0))).2 κ)
+    by_cases hf : foI P (.MapType K V)
+    · exact csame_of_fo (by have h := hf.1; simp only [foTy, Bool.and_eq_true] at h; exact h.2) hf.2.mapV (lk hx hd) (lk hy hd')
+        ((canonD_map_iff.mp (csame_fo hf.1 (.step h0))).2 κ)
     rcases h with h | h
     · cases h with
       | tr l hl h1 h2 =>
@@ -274,9 +272,9 @@ theorem csame_map_lookup {K V : Ty} (hK : FoTy P K) {a b : Value} (h : CSame O P
             TRq (World O P) P l V (lookupK κ xs d) (lookupK κ ys d') := fun h => by
           cases h with
           | base h => simp [baseV] at h
-          | perm hF => rw [hF] at hf; cases hf
-          | map h hd _ => exact lookupK_rel (.same (trm_cls hK h κ)) hd
-          | mapS _ h hd _ => exact lookupK_rel (h κ) hd
+          | perm hF hk => exact absurd ⟨hF, hk⟩ hf
+          | map h hd _ => exact lookupK_rel (.same (trm_cls (perFo_fo hKp) h κ)) hd
+          | mapS _ _ _ h hd _ => exact lookupK_rel (h κ) hd
         exact .step ⟨lk hx hd, lk hy hd', .inl (.tr l hl (dr h1) (dr h2))⟩
       | per on h =>
         obtain ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, h, -, hc⟩ := (perT_map hf).1 (h O world_self)
@@ -285,7 +283,7 @@ theorem csame_map_lookup {K V : Ty} (hK : FoTy P K) {a b : Value} (h : CSame O P
           obtain rfl := world_on on hW; exact lookupK_relC (hc κ) h)⟩
     · obtain ⟨_, _, _, _, e, -, -, hm, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
-      exact .step ⟨lk hx hd, lk hy hd', .inr (lookupK_relC (.inl (relM_cls κ (em_rel hK
+      exact .step ⟨lk hx hd, lk hy hd', .inr (lookupK_relC (.inl (relM_cls κ (em_rel hKp
         (fun k w hm => ⟨(hx k w hm).1.1, (hx k w hm).2.1⟩) (fun k w hm => ⟨(hy k w hm).1.1, (hy k w hm).2.1⟩) hm)))
         ⟨hd.1, hd'.1, h⟩).2.2⟩
 

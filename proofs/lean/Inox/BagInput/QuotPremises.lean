@@ -21,7 +21,9 @@ import all Logos.Sexp
 `Coverage.QuotOk` is `Inox.Encoded.QuotPremises` at the stages of the elements of bags of the
 coverage that `base_of` takes: those of the coverage without the predicates of refined types
 (`Coverage.plain`), with the elements of the types of the coverage. Where the coverage names no sort
-with an equality (`CSig.eqs`), there is nothing to supply (`Coverage.QuotOk.ofEmpty`).
+with an equality (`CSig.eqs`), there is nothing to supply (`Coverage.QuotOk.ofEmpty`). Where the check
+holds, its sorts with an equality are quotients by decided formulas (`Inox.Encoded.quotsCheck`), which give
+it (`Coverage.QuotOk.ofCheck`).
 -/
 
 namespace Inox.BagInput
@@ -42,5 +44,16 @@ theorem _root_.Inox.Input.Coverage.QuotOk.ofEmpty {O : Oracle} {C : Coverage} {R
     show C.sig.eqs.lookup s = none
     rw [h]
     rfl
+
+/-- A checked coverage has what its sorts with an equality need of the input: they are quotients by
+decided formulas. -/
+theorem _root_.Inox.Input.Coverage.QuotOk.ofCheck {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage}
+    {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) :
+    C.QuotOk O R0 Re (QuotV O Re.program C.names (elemTy C.elems) C.plain.sig.sig) := by
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  simp only [programsCheck, Bool.and_eq_true] at hsig
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hq, -⟩, -⟩, -⟩, hc0⟩, hce⟩, -⟩, -⟩, -⟩ := hsig
+  exact quotPremises_of_shapes hO.toSoundRest (quotsCheck_sound hq) (ctors_of hc0) (ctors_of hce)
 
 end Inox.BagInput

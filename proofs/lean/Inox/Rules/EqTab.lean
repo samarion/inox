@@ -10,7 +10,9 @@ import all Cpc.SmtModelDefs
 # The terms that equalities make the same, by numbers
 
 `eqCloseLoop` follows the equalities among some literals from a term, and compares the terms of all of these
-with those that it has reached, at each step. `EqTab.same` does so with a number for each term.
+with those that it has reached, at each step. `NumTab.same` does so with a number for each term. A `NumTab`
+keeps the numbers that it has given when it gets more terms, so that those of the pairs that many searches
+share are given once.
 -/
 
 namespace Inox.Rules
@@ -111,36 +113,6 @@ theorem eqCloseLoop_eq_G (pairs : List (SmtTerm × SmtTerm)) : ∀ n acc,
     simp only [eqCloseLoop, eqCloseG, eqCloseLoop_eq_G pairs n]
     rfl
 
-/-- Some pairs of terms, by numbers for the terms. -/
-structure EqTab where
-  terms : Array SmtTerm
-  num : @Std.HashMap SmtTerm Nat smtBEq _
-  pairs : List (Nat × Nat)
-  /-- whether each term of the pairs has the number of its place in `terms` -/
-  ok : Bool
-
-/-- The number of `t`, or one that no term has. -/
-def EqTab.at (T : EqTab) (t : SmtTerm) : Nat := T.num.getD t T.terms.size
-
-/-- The term of a number. -/
-def EqTab.term (T : EqTab) (i : Nat) : SmtTerm := T.terms.getD i .None
-
-/-- The table of the pairs `ps`. -/
-def eqTab (ps : List (SmtTerm × SmtTerm)) : EqTab :=
-  let add := fun (q : Array SmtTerm × @Std.HashMap SmtTerm Nat smtBEq _) t =>
-    if q.2.contains t then q else (q.1.push t, q.2.insert t q.1.size)
-  let q := ps.foldl (fun q p => add (add q p.1) p.2) (#[], ∅)
-  let T : EqTab := ⟨q.1, q.2, [], false⟩
-  { T with
-    pairs := ps.map fun p => (T.at p.1, T.at p.2)
-    ok := ps.all fun p => decide (T.term (T.at p.1) = p.1) && decide (T.term (T.at p.2) = p.2) }
-
-/-- `eqCloseLoop` from the term `t`, by the table of the pairs `ps`. -/
-def EqTab.same (T : EqTab) (ps : List (SmtTerm × SmtTerm)) (n : Nat) (t : SmtTerm) : List SmtTerm :=
-  let i := T.at t
-  if T.ok then if T.term i = t then (eqCloseG T.pairs n [i]).map T.term else [t]
-  else eqCloseLoop ps n [t]
-
 /-- A term that is in none of the pairs is only the same as itself. -/
 theorem eqCloseG_none {α : Type} [BEq α] [LawfulBEq α] {pairs : List (α × α)} {t : α}
     (h : ∀ p ∈ pairs, p.1 ≠ t ∧ p.2 ≠ t) : ∀ n, eqCloseG pairs n [t] = [t]
@@ -155,26 +127,152 @@ theorem eqCloseG_none {α : Type} [BEq α] [LawfulBEq α] {pairs : List (α × �
         simp only [h1, h2, Bool.false_eq_true, ite_false]
     simp only [eqCloseG, hs, List.length_singleton, BEq.rfl, ite_true]
 
-theorem eqTab_same (ps : List (SmtTerm × SmtTerm)) (n : Nat) (t : SmtTerm) :
-    (eqTab ps).same ps n t = eqCloseLoop ps n [t] := by
-  unfold EqTab.same
-  dsimp only
-  split
-  · next hok =>
-    have hp : ∀ p ∈ ps, (eqTab ps).term ((eqTab ps).at p.1) = p.1 ∧ (eqTab ps).term ((eqTab ps).at p.2) = p.2 :=
-      fun p hp => by
-        have := List.all_eq_true.mp hok p hp
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at this
-        exact this
-    rw [eqCloseLoop_eq_G]
+/-- Numbers for some terms, with the term of each. -/
+structure NumTab where
+  terms : Array SmtTerm
+  num : @Std.HashMap SmtTerm Nat smtBEq _
+  ok : ∀ (t : SmtTerm) (i : Nat), num[t]? = some i → terms[i]? = some t
+
+namespace NumTab
+
+/-- No terms. -/
+def empty : NumTab := ⟨#[], ∅, by simp⟩
+
+theorem ok_insert (T : NumTab) (t u : SmtTerm) (i : Nat)
+    (hu : (T.num.insert t T.terms.size)[u]? = some i) : (T.terms.push t)[i]? = some u := by
+  rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+    (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)] at hu
+  split at hu
+  · next he =>
+    cases hu
+    rw [← (smtBEq_iff _ _).mp he]
+    simp
+  · have := T.ok u i hu
+    rw [Array.getElem?_push, this]
     split
-    · next ht =>
-      exact eqCloseG_map (f := (eqTab ps).at) (g := (eqTab ps).term)
-        (P := fun x => (eqTab ps).term ((eqTab ps).at x) = x) (fun _ h => h) hp n
-        (acc := [t]) fun x hx => by rw [List.mem_singleton.mp hx]; exact ht
-    · next ht =>
-      exact (eqCloseG_none (fun p hpm => ⟨fun e => by subst e; exact ht (hp p hpm).1,
-        fun e => by subst e; exact ht (hp p hpm).2⟩) n).symm
-  · rfl
+    · next hi =>
+      rw [hi] at this
+      simp at this
+    · rfl
+
+/-- `T` with a number for `t`, and this number. -/
+def add (T : NumTab) (t : SmtTerm) : NumTab × Nat :=
+  match T.num[t]? with
+  | some i => (T, i)
+  | none => (⟨T.terms.push t, T.num.insert t T.terms.size, T.ok_insert t⟩, T.terms.size)
+
+/-- `T'` has the numbers of `T`. -/
+def Le (T T' : NumTab) : Prop := ∀ (t : SmtTerm) (i : Nat), T.num[t]? = some i → T'.num[t]? = some i
+
+theorem Le.refl (T : NumTab) : T.Le T := fun _ _ h => h
+
+theorem Le.trans {T T' T'' : NumTab} (h : T.Le T') (h' : T'.Le T'') : T.Le T'' := fun t i hi => h' t i (h t i hi)
+
+theorem add_spec (T : NumTab) (t : SmtTerm) : T.Le (T.add t).1 ∧ (T.add t).1.num[t]? = some (T.add t).2 := by
+  unfold add
+  split
+  · next i h => exact ⟨.refl T, h⟩
+  · next h =>
+    refine ⟨fun u i hu => ?_, ?_⟩
+    · show (T.num.insert t T.terms.size)[u]? = some i
+      rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+        (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
+      split
+      · next he => rw [← (smtBEq_iff _ _).mp he, h] at hu; cases hu
+      · exact hu
+    · show (T.num.insert t T.terms.size)[t]? = some T.terms.size
+      rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+        (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
+      simp
+
+/-- `T` with numbers for the terms of the pairs `ps`, and these numbers. -/
+def addPairs (T : NumTab) : List (SmtTerm × SmtTerm) → NumTab × List (Nat × Nat)
+  | [] => (T, [])
+  | p :: ps =>
+    let a := T.add p.1
+    let b := a.1.add p.2
+    let r := b.1.addPairs ps
+    (r.1, (a.2, b.2) :: r.2)
+
+/-- `ns` are the numbers of the pairs `ps`. -/
+def Of (T : NumTab) : List (SmtTerm × SmtTerm) → List (Nat × Nat) → Prop
+  | [], [] => True
+  | p :: ps, n :: ns => (T.num[p.1]? = some n.1 ∧ T.num[p.2]? = some n.2) ∧ T.Of ps ns
+  | _, _ => False
+
+theorem Of.mono {T T' : NumTab} (h : T.Le T') : ∀ {ps ns}, T.Of ps ns → T'.Of ps ns
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, ⟨⟨h1, h2⟩, h3⟩ => ⟨⟨h _ _ h1, h _ _ h2⟩, h3.mono h⟩
+
+theorem Of.append {T : NumTab} : ∀ {ps ns ps' ns'}, T.Of ps ns → T.Of ps' ns' → T.Of (ps ++ ps') (ns ++ ns')
+  | [], [], _, _, _, h => h
+  | _ :: _, _ :: _, _, _, ⟨h1, h2⟩, h => ⟨h1, h2.append h⟩
+
+theorem Of.length {T : NumTab} : ∀ {ps ns}, T.Of ps ns → ns.length = ps.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, ⟨_, h⟩ => congrArg (· + 1) h.length
+
+theorem addPairs_spec (T : NumTab) : ∀ (ps : List (SmtTerm × SmtTerm)),
+    T.Le (T.addPairs ps).1 ∧ (T.addPairs ps).1.Of ps (T.addPairs ps).2
+  | [] => ⟨.refl T, trivial⟩
+  | p :: ps => by
+    have ha := T.add_spec p.1
+    have hb := (T.add p.1).1.add_spec p.2
+    have hr := ((T.add p.1).1.add p.2).1.addPairs_spec ps
+    exact ⟨ha.1.trans (hb.1.trans hr.1), ⟨hr.1 _ _ (hb.1 _ _ ha.2), hr.1 _ _ hb.2⟩, hr.2⟩
+
+/-- `eqCloseLoop` from the term `t`, where `ns` are the numbers of the pairs. -/
+def same (T : NumTab) (ns : List (Nat × Nat)) (n : Nat) (t : SmtTerm) : List SmtTerm :=
+  match T.num[t]? with
+  | some i => (eqCloseG ns n [i]).map fun i => T.terms.getD i .None
+  | none => [t]
+
+theorem Of.same {T : NumTab} {ps : List (SmtTerm × SmtTerm)} {ns : List (Nat × Nat)} (h : T.Of ps ns) (n : Nat)
+    (t : SmtTerm) : T.same ns n t = eqCloseLoop ps n [t] := by
+  let f : SmtTerm → Nat := fun t => (T.num[t]?).getD 0
+  have hp : ∀ {ps ns}, T.Of ps ns →
+      ns = ps.map (fun p => (f p.1, f p.2)) ∧
+        ∀ p ∈ ps, (∃ i, T.num[p.1]? = some i) ∧ ∃ i, T.num[p.2]? = some i := by
+    intro ps
+    induction ps with
+    | nil =>
+      intro ns h
+      cases ns with
+      | nil => simp
+      | cons => cases h
+    | cons p ps ih =>
+      intro ns h
+      cases ns with
+      | nil => cases h
+      | cons n ns =>
+        obtain ⟨⟨h1, h2⟩, h3⟩ := h
+        obtain ⟨h4, h5⟩ := ih h3
+        refine ⟨?_, fun q hq => ?_⟩
+        · rw [List.map_cons, ← h4]
+          simp [f, h1, h2]
+        · rcases List.mem_cons.mp hq with rfl | hq
+          · exact ⟨⟨_, h1⟩, _, h2⟩
+          · exact h5 q hq
+  obtain ⟨hns, hps⟩ := hp h
+  rw [eqCloseLoop_eq_G]
+  unfold NumTab.same
+  split
+  · next i hi =>
+    have hf : f t = i := by simp [f, hi]
+    subst hns
+    rw [← hf]
+    refine eqCloseG_map (f := f) (g := fun i => T.terms.getD i .None) (P := fun x => ∃ i, T.num[x]? = some i)
+      (fun x ⟨i, hx⟩ => ?_) hps n (acc := [t]) fun x hx => by rw [List.mem_singleton.mp hx]; exact ⟨i, hi⟩
+    simp [f, hx, Array.getD_eq_getD_getElem?, T.ok x i hx]
+  · next hn =>
+    refine (eqCloseG_none (fun p hpm => ⟨fun e => ?_, fun e => ?_⟩) n).symm
+    · obtain ⟨i, hi⟩ := (hps p hpm).1
+      rw [e, hn] at hi
+      cases hi
+    · obtain ⟨i, hi⟩ := (hps p hpm).2
+      rw [e, hn] at hi
+      cases hi
+
+end NumTab
 
 end Inox.Rules

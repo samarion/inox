@@ -208,7 +208,7 @@ include hB
 /-- The fields of a constructor below a size have encodings where those of each do. -/
 theorem fields_encAt {ps ps' : List Param} {ks : List Kind}
     (h : FieldsRel (FieldOf Ps P (fun G G' k => RefEncAt O Ps P N R E T0 S (some n) a [] G G' k ∧
-      (a = false → tidyFree G = true)) tps args args') ps ps' ks) :
+      (a = false → tidyFree (keptAt N S) G = true)) tps args args') ps ps' ks) :
     fieldTys tps (erase_all args') ps' = encTys N (fieldTys tps (erase_all args) ps) ∧
     (a = false → ∀ vars vars' vs vs', (∀ v ∈ vs, sizeOf v < n) →
       Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
@@ -399,7 +399,7 @@ theorem fields_size {c : Id} {tys : List Ty} {vs : List Value} (h : SizeBelow (s
 /-- The values of a sort below a size have encodings where those of its fields do below a smaller one. -/
 theorem fnInst_enc (hi : InvFwdAt O Ps P N R E T0 S s args args' k)
     (h : FnInst Ps P N S (fun G G' k => RefEncAt O Ps P N R E T0 S (some n) a [] G G' k ∧
-      (a = false → tidyFree G = true)) s args args' k tps) (Γ : List (Id × Kind)) :
+      (a = false → tidyFree (keptAt N S) G = true)) s args args' k tps) (Γ : List (Id × Kind)) :
     RefEncAt O Ps P N R E T0 S (some (n + 1)) a Γ (.ADTType s args) (.ADTType s args') k := by
   have hO := hB.sound
   have hT := hB.typing
@@ -528,7 +528,7 @@ theorem fnInsts_enc (hrel : ∀ n, (∀ a s args args' k, D a s args args' k →
       RefEncAt O Ps P N R E T0 S (some n) a Γ (.ADTType s args) (.ADTType s args') k) →
         ∀ a G G' k, rel a G G' k → RefEncAt O Ps P N R E T0 S (some n) a [] G G' k)
     (hD : ∀ a s args args' k, D a s args args' k → InvFwdAt O Ps P N R E T0 S s args args' k ∧
-      ∃ tps, FnInst Ps P N S (fun G G' k => rel a G G' k ∧ (a = false → tidyFree G = true)) s args args' k tps)
+      ∃ tps, FnInst Ps P N S (fun G G' k => rel a G G' k ∧ (a = false → tidyFree (keptAt N S) G = true)) s args args' k tps)
     {a : Bool} {s : Id} {args args' : List Ty} {k : Kind} (h : D a s args args' k) (Γ : List (Id × Kind)) :
     RefEnc O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k := by
   refine .of_sizes fun n => ?_

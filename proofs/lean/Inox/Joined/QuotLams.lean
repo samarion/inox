@@ -193,7 +193,7 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
       obtain ⟨hb, hpr, -, -⟩ := has_plain hpl (has_tdK.mp hH)
       have hc : CVal O R.program (erase (L.ltTy c p.1)) w := by
         rw [capPlain_erase hpl]
-        exact val_fo (foTy_plain hpl) (hb _ _)
+        exact val_fo (foTy_plain hpl) (foKeys_plain hpl) (hb _ _)
       refine ⟨.step (cstep_self hc.selfT), .inl hpr, fun k hk => ?_⟩
       obtain ⟨-, -, hsc, rfl⟩ := capKd_spec hk
       have hk' := valK_of_baseV hsc (has_scalar hsc (has_tdK.mp hH)).1

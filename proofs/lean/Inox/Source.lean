@@ -708,7 +708,7 @@ theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
       split at h
       · rename_i hinf
         exact ⟨fragTy_of_kind' hF A (by rw [ha]; rfl), fragTy_of_kind' hF B (by rw [hb]; rfl),
-          infSort_finite hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2⟩
+          hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2⟩
       · cases h
     · cases h
   | .TupleType Ts, h => by

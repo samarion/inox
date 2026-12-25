@@ -93,7 +93,8 @@ theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
 
 /-- `GuardUp` of a parameter of a type `T` lowered along it (`Link.gk`), where the graph answers its
 typing symbol by `typingGB` at the kind of the type along it, with the meaning that the value it finds is
-of the type of the parameter, and that its codes are those of the dispatchers. -/
+of the type of the parameter, and that its codes are those of the dispatchers, where the key types of that
+type are of the kinds of keys of the kind (`tagsB`). -/
 theorem guardUp_fn {G : Graph} {O : Oracle}
     [KeepsAdmitted O R.program] (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
@@ -112,6 +113,8 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
     (hn : fieldTyN ns (lowTy L.τs L.μ T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ T))) (hcl : closedIn 100 [] T = true)
     {m : Mng} (hty : m.ty = some (lowTy L.τs L.μ T)) (hct : m.ct = linkCT O cd R L)
+    {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true)
+    (htg : tagsB (L.sig R) Sk k (lowTy L.τs L.μ T) = true)
     (hG : G g = some (typingGB m D O R.program (L.sig R).cmap
       (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) :
     GuardUp G O R.program P (L.sig R) (codesT O R.program cd) Cd (linkCT O cd R L) (some g) T
@@ -125,7 +128,8 @@ theorem guardUp_fn {G : Graph} {O : Oracle}
   have hw : HasV D w (lowTy L.τs L.μ T) := hasV_of_has_type_k hO hD hns hPD (sizeOf w + 1) w _ E'
     (Nat.lt_succ_self _) hn (ek_frag hF hok) (hwf E' w) hwt
   obtain ⟨v', htr, hv', k2, hlk, v, ht, hvk⟩ :=
-    typingGB_typed hnf hty hw (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+    typingGB_typed hnf hty hD.nodup hSk (tagsAt_of_tagsB _ _ htg) hw
+      (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq hnk hlk
   rw [fnCodes_none (fnTyGraph_noFn hnf), hct] at hvk
   have htc : TCV O R.program (erase T) v := tcv_of_clTy hO hTW hclT ht
@@ -166,8 +170,8 @@ theorem typesTcv_has {O : Oracle}
       (dt := L.typedKf R) (fun s Us h => (instFix_spec h).2) _ v T (Nat.lt_succ_self _) h hE hv E
   · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr h) hE E hv)
   · refine (hR (hq hQ) T (hlo (hq hQ) ▸ h) E v).2 ⟨hv, fun on => hs on ?_⟩
-    rcases toldTy_fo h with h | h
-    · exact perTy_of_fo _ h
+    rcases toldTy_fo h with ⟨h, hk⟩ | h
+    · exact perTy_of_fo _ h hk
     · exact perTy_of_knR _ h
 
 omit [FunTyping] [FunCodes] in

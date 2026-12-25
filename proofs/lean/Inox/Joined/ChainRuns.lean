@@ -48,6 +48,11 @@ theorem call_withAdmits (a : Program → Ty → Value → Bool) :
     call (withAdmits O a) = call O := by
   with_unfolding_all rfl
 
+set_option smartUnfolding false in
+theorem keys_cover_withAdmits (a : Program → Ty → Value → Bool) :
+    keys_cover (withAdmits O a) = keys_cover O := by
+  with_unfolding_all rfl
+
 /-- Equivalent function values give equivalent results at equivalent arguments, with an oracle
 that answers equivalent questions alike. -/
 theorem apply_ev (hO : O.SoundRest) {P' : Program} (hT : O.TypingWF P') {gd : Bool} {n : Int}
@@ -55,7 +60,7 @@ theorem apply_ev (hO : O.SoundRest) {P' : Program} (hT : O.TypingWF P') {gd : Bo
     (hx : Inox.Equivalent.EVs xs ys) :
     Inox.Equivalent.RR Inox.Equivalent.EV (apply O P gd n f xs) (apply O P gd n g ys) := by
   have hO' : (withAdmits O Oracle.base.admits).SoundRest :=
-    { value_eq := fun P n a b => by rw [call_withAdmits]; exact hO.value_eq P n a b
+    { value_eq := fun P n a b => by rw [call_withAdmits, keys_cover_withAdmits]; exact hO.value_eq P n a b
       values_eq := hO.values_eq, set_contains := hO.set_contains,
       subset := hO.subset, bag_get := hO.bag_get, sub_bag := hO.sub_bag, map_get := hO.map_get,
       same_entries := hO.same_entries, resolve := hO.resolve,
@@ -121,7 +126,7 @@ theorem respects_answers (hO : O.SoundRest) {qa : Question → Bool}
     (hqa : Respecting QEquiv.SQ qa) :
     ((withAdmits O Oracle.base.admits).withAnswers qa).Respects := by
   have hO' : (withAdmits O Oracle.base.admits).SoundRest :=
-    { value_eq := fun P n a b => by rw [call_withAdmits]; exact hO.value_eq P n a b
+    { value_eq := fun P n a b => by rw [call_withAdmits, keys_cover_withAdmits]; exact hO.value_eq P n a b
       values_eq := hO.values_eq, set_contains := hO.set_contains,
       subset := hO.subset, bag_get := hO.bag_get, sub_bag := hO.sub_bag, map_get := hO.map_get,
       same_entries := hO.same_entries, resolve := hO.resolve,

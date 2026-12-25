@@ -135,7 +135,9 @@ relate, and the encoded program compares them by calling the encoder's `equals`,
 with more fuel than the input needs (`KeyRel`). In a function with type
 parameters, a type parameter is of the elements that the call instantiates it with
 (`Encodes` takes the types of elements of the context, `Te`, and the signature
-gives each function at the elements it is called at).
+gives each function at the elements it is called at). A lambda with type parameters is encoded once, in the
+signature of the functions whose kinds don't mention them (`polySig`), and its closures have the encoding that
+their types make of it (`lamPolyEnc`).
 
 **What it covers.**
 
@@ -438,8 +440,9 @@ A quantifier over functions ranges over the closures that the oracle admits (`Or
 those of the encoded program are more than the encodings of functions of the input. So the solution of
 the encoded input is one for another oracle, `encOracle`: at what the encoder makes of a type of
 functions that quantifiers range over or that functions take (`exactFns`), it admits the closures equivalent
-to an encoding of a typed function of the input (`EncodesFn`), and it answers all else as the given
-oracle does.
+to an encoding of a function of the input, of this type or of one that refines it (`EncodesFn`,
+`FnFits`). At the other types whose values may hold functions of these types (`Held`), such as functions that return
+one, it admits none, as nothing would relate these functions. It answers all else as the given oracle does.
 
 - `encOracle` has the laws of the oracle (`encOracle_sound`, `encOracle_answered`,
   `encOracle_respects`, `encOracle_extCoherent`), and a solution of the input stays one, because the
@@ -455,7 +458,31 @@ oracle does.
 - The certificate refutes the encoded input for each oracle that admits the closures of its lambdas.
   `varOracle_admitsLams` ([`BagInput/ExactLams.lean`](../Inox/BagInput/ExactLams.lean)) says that `varOracle`
   does, as each of these closures relates to one of a lambda of the input
-  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)). `exactLamsCheck` decides what it takes of the lambdas.
+  ([`LambdaBack.lean`](../Inox/LambdaBack.lean)). `exactLamsCheck` decides what it takes of the lambdas: those of a
+  type that the encoder makes of one of `exactFns` are encodings, and the values of the others hold no functions
+  (`otherLamsCheck`).
+- Applying a function that `varOracle` admits gives only functions that it admits (`varOracle_resAdm`), as its values
+  encode those of a function of the input, which are typed (`varOracle_typed`). The function itself may be of no type
+  without refinements: where functions are total, one that takes positive integers may not terminate at others. So evaluation of the encoded program makes no other
+  functions than those of the lambdas.
+
+**Next to assumptions** ([`EncodesTruth.lean`](../Inox/EncodesTruth.lean), `truthCheck` in
+[`Input.lean`](../Inox/Input.lean)). Where functions have contracts, the encoder's propositions are encoded with
+the converse, and a quantifier encoded with the converse may not range over these types of functions. The
+converse of determination (`detC_back`) asks that the input's typing of the parameters of quantifiers be
+determined (`HypsB`), and it isn't at these types: the typing admits every closure (`TypingWF`), and a closure
+whose body assumes a proposition that nothing determines, such as one that reads whether this closure is of
+the type, neither is nor isn't of it ([`FnTyping.lean`](../Inox/FnTyping.lean)). Total functions and
+determined assumptions of the program's functions don't change this: the quantifier ranges over all the
+closures, not over the program's functions, and under total functions the typing of a closure reads whether
+it terminates, so the truth of its assumptions (`fn_typeDet` in [`FnTyDet.lean`](../Inox/FnTyDet.lean) is
+for bodies without them). So where the quantifier's truth is only read, as in a constraint, under
+conjunctions, disjunctions, implications, negations, equalities and conditions of propositions, and in the
+bodies of other quantifiers there, it is encoded without the converse, and only its body with it
+(`TruthEnc`): a truth there is never the value of a proposition, so the converse never reads it, and the
+truth of the encoding follows from that of the input (`truthEnc_truth`, `encodes_truth_at`). In the bodies
+of functions and lambdas, in arguments, and in propositions that are passed on or compared, such a
+quantifier stays refused.
 
 ### Variables that hold functions next to bags ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean), [`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean))
 
@@ -477,11 +504,14 @@ of the encoded set are distinct only because equality gives the same answer on r
 included (`distinct_rel` in [`CollPos.lean`](../Inox/CollPos.lean)).
 
 **Datatypes that functions take.** A function may take values of a datatype that holds functions, such as
-`Box[T](f : T → T)`. `SortsArg` ([`FnSortsArg.lean`](../Inox/FnSortsArg.lean)) is what the proofs take of such a
+`Box[T](f : T → T)`. `SortsArg` ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean)) is what the proofs take of such a
 datatype: its values and their encodings correspond in both directions, are the same where these are, with the same
 answers, and its typing is determined. `argSorts_of` ([`BagInput/ArgSorts.lean`](../Inox/BagInput/ArgSorts.lean))
-shows it of the datatypes that `argInsts` finds, one layer after the other, as the functions in their fields may take
-values of others. Invariants and predicates on the fields are allowed.
+shows it of the datatypes that `argLayers` finds, one layer after the other, as the functions in their fields may take
+values of others. Invariants and predicates on the fields are allowed, and so are refinements in the types of the
+functions that they hold, as in `Box(f : {x : Int | 0 < x} → {y : Int | 0 < y})`. Such a function may be of no type
+without the refinements, but its values at arguments of the wider types are of the wider type, so it is the same as
+another exactly where their encodings are (`insts_same` in [`SortSame.lean`](../Inox/SortSame.lean)).
 
 **Refined types.** The types of variables, of what quantifiers range over, and of the parameters and results of
 functions may have refinements at any depth, dependent types of functions and of tuples included (`RefTy` in
@@ -535,29 +565,54 @@ the bags of the encoder type checks at its type parameter. It refuses inputs who
 or whose functions take functions (`exactFns`), where the oracle of the encoded input admits only encodings.
 `no_solution_of_admCheck` then asks of the oracle only what that of the semantics gives.
 
+Under total functions, `ResultsRefined` asks the results of an interpretation to have the refinement of the type of
+its result at every argument of the types of its parameters without their refinements. Where that refinement reads
+parameters of types with refinements or bags, `resultsRefCheck` can't show it of the encoded interpretation. There,
+`guardCheck` ([`BagInput/GuardCheck.lean`](../Inox/BagInput/GuardCheck.lean)) checks that the refinement of the
+encoded type encodes that of the input and type checks in both programs, and the encoded interpretation checks the
+refinement of the encoded type on its result (`guardedBody`, `interp_rel_guard`). `no_solution_of_admCheck` asks the
+interpretations of the input to check the refinement of their type in the same way (`GuardsOk`), and
+`no_solution_of_admCheck_any` ([`BagInput/GuardedLinked.lean`](../Inox/BagInput/GuardedLinked.lean)) applies it to
+interpretations renamed apart that do (`guardInterps`). These give the results of the given ones at every argument,
+which `GuardTransfer` states of the typing and of the solutions; it is a hypothesis of
+`no_solution_of_admCheck_any` for now.
+
 **Limits.** Next to bags, these inputs are refused:
 
 - variables that are functions whose results hold bags of refined elements, also in the fields of datatypes;
-- maps and sets of functions whose types mention bags, and bags of functions;
+- bags of functions;
 - types of functions with refinements that mention type parameters, in the functions of the input that have some;
+- where the input compares functions, lambdas in functions with type parameters whose parameters have kinds that
+  mention these type parameters, or have types that mention them and kinds that are compared (`lamTyOk`), and
+  lambdas with type parameters in the types of their own parameters (`lamPolyCheck`): at an instance, their
+  closures would be compared at other types than those of the lambda;
 - sorts with an equality of their own that have type parameters or function fields;
+- inputs whose encoded program doesn't count the values of each type as the input counts those of
+  the type it encodes (`countsCheckP`, [`CountsEnc.lean`](../Inox/CountsEnc.lean)): both must
+  unfold as many sorts, and each sort must be counted by neither program, or by both with the same
+  type parameters and constructors, in the same order, whose fields in the encoded program are the
+  encodings of those of the input. Maps over finite keys compare key by key, so the two programs
+  must count their keys alike (`map_eq_count`, [`MapKeysEq.lean`](../Inox/MapKeysEq.lean));
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order
-  types (`mergeKeyTy` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets
-  and maps of these, and datatypes, with or without type parameters, of sorts without an invariant or
-  an equality of their own whose fields are of these, `PlainTy.plainTy` and `FoTy`). What merges ask of
-  keys is a typing that Inox decides and an equivalence that the equality of the semantics decides
-  (`KeyEq`), and of values a typing that Inox decides and an equality that holds of each value and
-  itself (`ValEq`); the instances are `keyEq_key`, `keyEq_plain`, `valEq_key` and `valEq_plain`. Keys
-  can't be bags or hold functions, as the type of a merge asks first-order keys (`fo_type`). Values
-  that hold functions aren't covered: the predicate of the type of the merge compares the values with
-  `==`, which is stuck at closures, and the typing of a function type consults that of its arguments
-  where it fails, which is determined only where it is structural (`fixed_plain`). Bags are values of
-  the encoder's sort in the encoded input, which has an invariant and an equality of its own, so maps
-  of bags aren't covered either, nor are datatypes with invariants, whose typing evaluates them;
-- in total programs, merges whose keys aren't integers, Booleans, reals, strings, bit vectors or type
-  parameters, or whose values aren't primitive values or type parameters (`mergeTcvOk`): closures check
-  their arguments as `TCV` types them, which keeps the keys of sets and maps distinct only where they
-  are such values (`eq_prim`);
+  types, which no certificate has (`mergeKeyTy` in
+  [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets and maps of these,
+  and datatypes, with or without type parameters, of sorts without an invariant or an equality of
+  their own whose fields are of these, `PlainTy.plainTy` and `FoTy`). What merges ask of keys is a
+  typing that Inox decides and an equivalence that the equality of the semantics decides (`KeyEq`),
+  and of values a typing that Inox decides and an equality that holds of each value and itself
+  (`ValEq`); the instances are `keyEq_key`, `keyEq_plain`, `valEq_key` and `valEq_plain`. In total
+  programs, where the results of the merge are checked at the arguments that closures check (`TCV`),
+  Inox types those keys and values (`keyOk_of_tcv`, `plainOk_of_tcv`), and `TCV` keeps the keys of
+  sets and maps distinct as the semantics compares them (`setOkE_of_tcv`, `mapOkE_of_tcv`), so these
+  merges are covered there too (`mergeInterp_refined`). Keys can't be bags or hold functions, as the
+  type of a merge asks first-order keys (`fo_type`). The other keys and values can't reach a
+  certificate: the typing of a map whose keys or values have a typing of their own to check (values
+  that hold functions or bags, which are values of the encoder's sort with an invariant in the
+  encoded input, values of sorts with invariants, and sets) unrolls into a map whose default is a
+  fresh variable, which Inox's target for cvc5 can't encode (`Cannot encode map with non-constant
+  default value`), so cvc5 answers `unknown` on these inputs, with merges or without. The samples of
+  `bag-elements/map-merges` on the branch `scratch-bag-element-samples` show it, next to bags and in
+  total programs;
 - in the check of the functions of the input (`interpsTypedCheck` with `mergeWide`), the types of keys
   and values of merges other than primitive types and type parameters are also their own encodings,
   mention no bag, and their sorts have the arities of the signature, so that the merge relates to itself
@@ -569,7 +624,8 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
   arguments (`fit_of_poly`). Merges of the constraints at type parameters of the input are evaluated
   without type bindings, so they would be covered by a relation that knows the environment binds none of
   their type parameters; merges in bodies of functions with type parameters would need the type
-  arguments the functions are called at (`CSig.funsAt`, which the checks ask to be empty);
+  arguments the functions are called at (`CSig.funsAt`, which the checks ask to be empty). Both reach
+  certificates next to bags (`p_decl` and `p_fun` of `bag-elements/map-merges`);
 - contracts of functions whose parameters are of types with functions, and, where `bagsWhy` reads
   them (`contractsCheck`), whose results are of types with bags or functions (the encoded input drops
   these contracts; see below);
@@ -595,6 +651,12 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
   signature (`unintsAtCheckP`, `unints_sigOf_poly` in [`UnintsPoly.lean`](../Inox/BagInput/UnintsPoly.lean)),
   where the input interprets them at the types of these elements; functions with type parameters don't
   call them at elements that mention their own type parameters (`polyOk_unint`);
+- in total programs, uninterpreted functions whose results have refinements that read parameters of types with
+  refinements or bags, where `guardCheck` fails: the refinement has quantifiers or lambdas, `encodesCheck` doesn't
+  accept its encoding, the type of the result is a bag, functions are called at type arguments (`CSig.funsAt`),
+  the encoded input declares the function more than once, or a parameter or the base of the result holds
+  functions or propositions (`guardNoFn`): the guard would then apply closures, whose results under the answers of the oracle
+  that evaluation asks may differ from those under its own;
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes
   through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
   assumes it has a value on one tree only, so it isn't congruent in the encoded program, while it is in the
@@ -823,8 +885,8 @@ that hold them, may decide a constraint against the input (`InputRead.extFalse`,
 
 - Two functions differ (`differ`) where one has a value at an argument that the other doesn't have
   there, or both have values that differ. The arguments that are tried are a few values of the types
-  of the parameters (`samples`): integers around the literals of the two bodies, Booleans, constant
-  functions, and constructions of these. The results may be functions or data in turn.
+  of the parameters (`samples`): integers, reals and bit-vectors around the literals of the two bodies,
+  Booleans, short strings, constant functions, and tuples and constructions of these. The results may be functions or data in turn.
 - Two functions are equal (`alike`) where their results are, whatever their arguments are, or where
   they are the same up to the names of their parameters, once the scalars that they capture are their
   values, and have results of a first-order type.
@@ -839,9 +901,14 @@ A step of a simplification that makes a proposition `true` or `false` holds too 
 proposition to be this literal (`InputRead.stepEv`, `stepEv_refines` of [`Joined/Read.lean`](../Inox/Joined/Read.lean)),
 also inside of a constraint that the rest of it doesn't decide.
 
-So does a step of an equality between function values that changes the body of a lambda and keeps its
-results (`extStep` of [`Joined/ExtStep.lean`](../Inox/Joined/ExtStep.lean)), also in the lambdas inside of
-it, and one that finds an operand equal to itself up to the names of the parameters of its lambdas
+So does a step of an equality between function values, or tuples and data that hold them, that changes the
+body of a lambda and keeps its results (`extStep` of [`Joined/ExtStep.lean`](../Inox/Joined/ExtStep.lean)),
+also in the lambdas inside of it. An operand may also become the lambda that it evaluates to, as `add(1)`
+becomes `x => x + 1` where `add(k)` is `x => x + k` (`lamTo` of
+[`Joined/ExtCall.lean`](../Inox/Joined/ExtCall.lean)). These steps rest on `ext_same` of
+[`Joined/ExtSame.lean`](../Inox/Joined/ExtSame.lean): values that are the same up to the results of the
+functions that they hold, however deep, are equal alike, whatever the types of these functions' arguments
+are. So does a step that finds an operand equal to itself up to the names of the parameters of its lambdas
 (`sameOperands`).
 
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
@@ -1832,13 +1899,17 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   values, two function values are extensionally equal exactly when they have the
   same code (`ext_iff_csame`, [`ExtTy.lean`](../Inox/Joined/ExtTy.lean)), so an
   extensional equality is lowered to the equality of the codes. The type is one
-  of functions, curried ones included, whose parameters and results are of
-  first-order types that Inox types by the shapes of the values (`extTy`,
+  of functions, curried ones included, whose parameters are of types that Inox
+  types by the shapes of the values (`toldTy`,
   [`ExtTypes.lean`](../Inox/Joined/ExtTypes.lean),
   [`ExtFo.lean`](../Inox/Joined/ExtFo.lean)): the primitive types, type
   parameters, tuples, sets, maps, and datatypes without invariants, equalities
-  of their own or refined fields. Parameters that are function values are out,
-  as the two relations take different arguments there.
+  of their own or refined fields, and, where functions are partial, functions
+  between such types. The results are of first-order types, or tuples and
+  datatypes without equalities of their own that hold functions (`extTy`). A
+  datatype may hold itself, but may not come back to itself through the result
+  of a function, as a stream `Stream(head: Int, tail: Unit => Stream)` does: the
+  semantics doesn't determine whether two such values without an end are equal.
 - **Fields of function values.** A field of function values of a datatype is
   lowered to a field of integers, the codes of its values (`lowerV`,
   `fieldsMatch`), and the applications of its selections to calls of the

@@ -581,7 +581,7 @@ def inferWT (Δ : Id → Option Ty) : Expr → WTM Ty
   | .FiniteMap ps d A B => do
     let e := Expr.FiniteMap ps d A B
     let g ← orFail (S.constOf A B) .signature e
-    req (S.consts g) .signature e
+    req (S.consts g && (S.constKey g).any (S.keyTyB (S.storedTy A))) .signature e
     req (S.kindAt B).isSome .noKind e
     kindIf S e A (fun k => ps.isEmpty || elK S.eqSorts k)
     let V ← inferWT Δ d

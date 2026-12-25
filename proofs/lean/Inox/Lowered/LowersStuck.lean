@@ -4267,7 +4267,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ⟨m0, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
-  case constMap d d' K V kk w g tps hg hK hV hd ihd =>
+  case constMap d d' K V kk w g tps hg hK hV _ hd ihd =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA, feval_map_entriesA] at hs
     split at hs

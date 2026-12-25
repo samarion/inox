@@ -215,6 +215,64 @@ theorem r_same_entries (hO : O.SoundRest) {ks0 xs xs' ys ys' : List MapEntry} {d
       (fun k' w' h' => hk k' w' (List.mem_cons_of_mem _ h')) t ho]
 
 /-- A value related to one that isn't a scalar isn't one either. -/
+theorem rMap_append : ∀ {xs xs' ys ys' : List MapEntry}, RMap R xs xs' → RMap R ys ys' →
+    RMap R (append_entries xs ys) (append_entries xs' ys')
+  | _, _, _, _, .nil, hy => by simpa [append_entries] using hy
+  | _, _, _, _, .cons hk hv hxs, hy => by
+    simp only [append_entries]; exact .cons hk hv (rMap_append hxs hy)
+
+theorem r_distinct_keys (hO : O.SoundRest) :
+    ∀ {es es' : List MapEntry} {acc acc' : List Value}, RMap R es es' → RVs R acc acc' →
+    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+      VeR R O P P' n x k) →
+    Keeps (distinct_keys O P n acc es) (distinct_keys O P' n acc' es')
+  | _, _, _, _, .nil, _, _ => by intro r h; simp only [distinct_keys] at h ⊢; exact h
+  | .MapEntry k w :: rest, _, acc, acc', .cons hk1 _ hes, ha, h0 => by
+    intro r h
+    simp only [distinct_keys] at h ⊢
+    rcases h1 : O.set_contains P n acc k with s | _ | _ <;> simp only [h1] at h <;> try cases h
+    rw [r_set_contains hO hk1 ha (fun x hx => h0 k w List.mem_cons_self x (.inl hx)) s h1]
+    dsimp only
+    split at h
+    · rename_i hs
+      simp only [hs, dite_true]
+      exact r_distinct_keys hO hes ha (fun k' w' hk' x hx =>
+        h0 k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx)) r h
+    · rename_i hs
+      simp only [hs]
+      rcases h2 : distinct_keys O P n (k :: acc) rest with m | _ | _ <;> simp only [h2] at h <;>
+        cases h
+      rw [r_distinct_keys hO hes (.cons hk1 ha) (fun k' w' hk' x hx =>
+        h0 k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx)) m h2]
+      simp
+
+/-- Whether the keys of two maps cover their type is kept in a related program, which counts the
+values of types alike. -/
+theorem r_keys_cover (hO : O.SoundRest) (hP : ProgR R P P') {t : Ty} {xs xs' ys ys' : List MapEntry}
+    (hxs : RMap R xs xs') (hys : RMap R ys ys')
+    (h0 : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys → VeR R O P P' n x k) :
+    Keeps (keys_cover O P n t xs ys) (keys_cover O P' n t xs' ys') := by
+  intro r h
+  cases P with
+  | Program fs cs ss is eq ft =>
+  cases P' with
+  | Program fs' cs' ss' is' eq' ft' =>
+  obtain ⟨-, h2, h3, -⟩ := hP
+  subst h2 h3
+  simp only [keys_cover] at h ⊢
+  split at h
+  · simp_all
+  · split at h
+    · next m h1 =>
+      rw [r_distinct_keys hO (rMap_append hxs hys) .nil (fun k w hk x hx => by
+        rcases hx with hx | ⟨w', hw⟩
+        · cases hx
+        · exact h0 k w hk x w' hw) m h1]
+      exact h
+    · cases h
+    · cases h
+
 theorem RV.not_scalar {v v' : Value} (h : RV R v v') (hv : Scalar v = false) :
     Scalar v' = false := by
   cases h <;> first | rfl | (rename_i h; simp only [h, Bool.true_eq_false] at hv)
@@ -343,7 +401,36 @@ theorem r_value_eq (hO : O.SoundRest) (hP : ProgR R P P') (hcall : EqCallsR R O 
                 exact h
             · rename_i hb
               simp only [hb]
-              exact h
+              have hae : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → sizeOf k < N :=
+                fun k w h => by
+                  rcases mem_append_entries.mp h with h | h
+                  · exact hxs0 k w h
+                  · exact hys0 k w h
+              split at h
+              · next c h2 =>
+                rw [r_keys_cover hO hP hxs hys (hk hae hae) c h2]
+                dsimp only
+                split at h
+                · rename_i hc
+                  simp only [hc]
+                  rcases h1 : O.same_entries P n xs xs d ys e with t | _ | _ <;>
+                    simp only [h1] at h <;> try cases h
+                  rw [r_same_entries hO hxs hys hd he (hk hxs0 hxs0) (hk hxs0 hys0) hv hxs
+                    (fun _ _ h => h) t h1]
+                  dsimp only
+                  split at h
+                  · rename_i ht
+                    simp only [ht]
+                    exact r_same_entries hO hxs hys hd he (hk hys0 hxs0) (hk hys0 hys0) hv hys
+                      (fun _ _ h => h) r h
+                  · rename_i ht
+                    simp only [ht]
+                    exact h
+                · rename_i hc
+                  simp only [hc]
+                  exact h
+              · cases h
+              · cases h
           | _ => cases h
         | adt hxs =>
           cases hb with

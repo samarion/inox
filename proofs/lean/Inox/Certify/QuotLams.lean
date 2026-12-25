@@ -75,7 +75,7 @@ def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Eq
     let ds := quotDivLams R L Γb (param_ids ps)
     decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup &&
       eqTyCheck (dataOf r) (sigOf e).ret &&
-      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsK (L.clsSorts R) k &&
+      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsLK (L.clsSorts R) k &&
           !resFnFree R.program (arrowRes (erase (L.dTy R h))) ||
         repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           (!L.clsDisp R h || ks.all (clsArgB (L.fnTys R) (L.clsSorts R)))) &&
@@ -412,7 +412,7 @@ theorem quotLam_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
     · cases hc
   obtain ⟨bs, bs1, hb1, hE, -, hlam⟩ := H.vars
   cases hb1.symm.trans hbs
-  obtain ⟨-, hld, hkd, hcap, j, hcj, hj⟩ := hlam c ps b h hlc
+  obtain ⟨-, hld, hkd, hcap, j, hcj, hj⟩ := hlam.1 c ps b h hlc
   intro _
   refine ⟨[], bs', ⟨hEnv, fun z T hz => ?_⟩, quotCode_runs H.toQuotBase hO hTW hty hsrc hS hP he
     (c1 := c) (by rw [hlc]; rfl) (by rw [hld]; rfl) hEnv hE hkd hcap
@@ -564,7 +564,7 @@ theorem quotCap_spec {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : 
           next ps b g' hlc =>
           simp only [beq_iff_eq] at h
           subst h
-          obtain ⟨-, -, -, -, j, hj1, hj2⟩ := hlam _ _ _ _ hlc
+          obtain ⟨-, -, -, -, j, hj1, hj2⟩ := hlam.1 _ _ _ _ hlc
           obtain ⟨a1, a2⟩ := takesCode_low hj2
           exact ⟨_, _, hEnv _ _ hz _ hj1, hV _ _ hz _ hj1, a1, a2⟩
       · next k _ =>

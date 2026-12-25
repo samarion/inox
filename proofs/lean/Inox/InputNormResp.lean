@@ -196,6 +196,62 @@ theorem n_same_entries (hO : O.SoundRest) {ks0 xs ys : List MapEntry} {d e : Val
       cases h
     rw [n_same_entries hO hx hy hv (fun k' w' h' => hk k' w' (List.mem_cons_of_mem _ h')) t ho]
 
+theorem n_distinct_keys (hO : O.SoundRest) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+      VeNorm f O P n x k) →
+    Keeps (distinct_keys O P n acc es) (distinct_keys O (normP f P) n (normVs f acc) (normMap f es))
+  | [], _, _ => by intro r h; simp only [distinct_keys, normMap] at h ⊢; exact h
+  | .MapEntry k w :: rest, acc, h0 => by
+    intro r h
+    simp only [distinct_keys, normMap] at h ⊢
+    rcases h1 : O.set_contains P n acc k with s | _ | _ <;> simp only [h1] at h <;> try cases h
+    rw [n_set_contains hO (fun x hx => h0 k w List.mem_cons_self x (.inl hx)) s h1]
+    dsimp only
+    split at h
+    · rename_i hs
+      simp only [hs, dite_true]
+      exact n_distinct_keys hO (fun k' w' hk' x hx =>
+        h0 k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx)) r h
+    · rename_i hs
+      simp only [hs]
+      rcases h2 : distinct_keys O P n (k :: acc) rest with m | _ | _ <;> simp only [h2] at h <;>
+        cases h
+      have := n_distinct_keys hO (acc := k :: acc) (fun k' w' hk' x hx =>
+        h0 k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx)) m h2
+      simp only [normVs] at this
+      simp only [this, Bool.false_eq_true, ↓reduceDIte]
+
+theorem map_keys_normMap : ∀ xs : List MapEntry, map_keys (normMap f xs) = normVs f (map_keys xs)
+  | [] => rfl
+  | .MapEntry _ _ :: rest => by simp only [normMap, map_keys, normVs, map_keys_normMap rest]
+
+theorem append_entries_normMap : ∀ xs ys : List MapEntry,
+    append_entries (normMap f xs) (normMap f ys) = normMap f (append_entries xs ys)
+  | [], _ => rfl
+  | .MapEntry _ _ :: rest, ys => by
+    simp only [normMap, append_entries, append_entries_normMap rest ys]
+
+/-- Whether the keys of two maps cover their type is kept by the rewriting. -/
+theorem n_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
+    (h0 : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys → VeNorm f O P n x k) :
+    Keeps (keys_cover O P n t xs ys) (keys_cover O (normP f P) n t (normMap f xs) (normMap f ys)) := by
+  intro r h
+  cases P with
+  | Program fs cs ss is eq ft =>
+  simp only [keys_cover, normP] at h ⊢
+  split at h
+  · simp_all
+  · rcases h1 : distinct_keys O (.Program fs cs ss is eq ft) n [] (append_entries xs ys) with m | _ | _ <;>
+      simp only [h1] at h <;> try cases h
+    have := n_distinct_keys (f := f) hO (acc := []) (fun k w hk x hx => by
+      rcases hx with hx | ⟨w', hw⟩
+      · cases hx
+      · exact h0 k w hk x w' hw) m h1
+    simp only [normP, normVs] at this
+    rw [append_entries_normMap, this]
+    exact h
+
 /-- The equality of values answers the same up to the rewriting, where the calls of the
 equalities of sorts do. -/
 theorem n_value_eq (hO : O.SoundRest) (hcall : EqCallsNorm f O P n) :
@@ -304,7 +360,31 @@ theorem n_value_eq (hO : O.SoundRest) (hcall : EqCallsNorm f O P n) :
             exact h
         · rename_i hb
           simp only [hb]
-          exact h
+          rcases h2 : keys_cover O P n A xs ys with c | _ | _ <;> simp only [h2] at h <;> try cases h
+          have hae : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → sizeOf k < N :=
+            fun k w h => by
+              rcases mem_append_entries.mp h with h | h
+              · exact hxs k w h
+              · exact hys k w h
+          rw [n_keys_cover hO (hk hae hae) c h2]
+          dsimp only
+          split at h
+          · rename_i hc
+            simp only [hc]
+            rcases h1 : O.same_entries P n xs xs d ys e with t | _ | _ <;> simp only [h1] at h <;>
+              try cases h
+            rw [n_same_entries hO (hk hxs hxs) (hk hxs hys) hv (ks := xs) (fun _ _ h => h) t h1]
+            dsimp only
+            split at h
+            · rename_i ht
+              simp only [ht]
+              exact n_same_entries hO (hk hys hxs) (hk hys hys) hv (ks := ys) (fun _ _ h => h) r h
+            · rename_i ht
+              simp only [ht]
+              exact h
+          · rename_i hc
+            simp only [hc]
+            exact h
       | _ => cases h
     | ADTV c tps xs =>
       cases b with

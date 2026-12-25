@@ -39,43 +39,15 @@ def inTy [ByResults] (P : Program) (T : Ty) : Bool :=
   toldTy ByResults.looses (partFns P) ByResults.on (pCs P) (pSs P) T ||
     !ByResults.on && (hasTyFieldsB P && HasTyOk (pSs P) T && eqCovB P T && tyBeq (erase T) T)
 
-mutual
 /-- As `extTy`, of function types whose parameters are of `inTy`: values of one class at such a type are
 extensionally equal. Those that aren't are lowered to distinct integers. -/
-def extIn [ByResults] (P : Program) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (inTy P) && extIn P U
-  | .TupleType Ts => extIns P Ts
-  | T => foTy (pSs P) (foSorts (pCs P) (pSs P)) T
-/-- `extIn` of each type. -/
-def extIns [ByResults] (P : Program) : List Ty → Bool
-  | [] => true
-  | T :: Ts => extIn P T && extIns P Ts
-end
+def extIn [ByResults] (P : Program) (T : Ty) : Bool := byResults (inTy P) (pCs P) (pSs P) T
 
 omit hO hTW [KeepsAdmitted O P] in
-theorem extIns_iff [ByResults] {P : Program} : ∀ {Ts : List Ty}, extIns P Ts = true ↔ ∀ T ∈ Ts, extIn P T = true
-  | [] => by simp [extIns]
-  | T :: Ts => by simp [extIns, extIns_iff (Ts := Ts)]
-
-omit hO hTW [KeepsAdmitted O P] in
-mutual
 /-- The types of `extIn` don't depend on the interpretations of the program. -/
 theorem extIn_interps [ByResults] {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is is' : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} : ∀ T : Ty,
-    extIn (.Program fs cs ss is fe ft) T = extIn (.Program fs cs ss is' fe ft) T
-  | .FunctionType Ts U => by simp only [extIn, extIn_interps (is' := is') U]; rfl
-  | .TupleType Ts => by simp only [extIn, extIns_interps (is' := is') Ts]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
-  | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType
-  | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _
-  | .PiType _ _ | .SigmaType _ _ | .PropType => rfl
-/-- `extIn_interps` of each type. -/
-theorem extIns_interps [ByResults] {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is is' : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} : ∀ Ts : List Ty,
-    extIns (.Program fs cs ss is fe ft) Ts = extIns (.Program fs cs ss is' fe ft) Ts
-  | [] => rfl
-  | T :: Ts => by simp only [extIns, extIn_interps (is' := is') T, extIns_interps (is' := is') Ts]
-end
+    {is is' : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes} (T : Ty) :
+    extIn (.Program fs cs ss is fe ft) T = extIn (.Program fs cs ss is' fe ft) T := rfl
 
 omit hO hTW [KeepsAdmitted O P] in
 theorem inTy_told [ByResults] {P : Program} {T : Ty} (h : ToldR P T) : inTy P T = true := by
@@ -128,38 +100,11 @@ theorem have_types_inTy [ByResults] {Ts : List Ty} (hT : ∀ T ∈ Ts, inTy P T 
     rw [this]; exact h
 
 /-- The types of `extIn` are those of `ext_of_csame`. -/
-theorem extIn_of [ByResults] (hR : ByResults.on → ResTold O P) : ∀ {T : Ty}, extIn P T = true → ExtIn O P T
-  | .FunctionType Ts U, h => by
-    simp only [extIn, Bool.and_eq_true, List.all_eq_true] at h
-    exact .fn (argsIn_of hO hTW hR h.1) (extIn_of hR h.2)
-  | .TupleType Ts, h => by
-    simp only [extIn, extIns_iff] at h
-    exact .tuple fun T hT =>
-      have := List.sizeOf_lt_of_mem hT
-      extIn_of hR (h T hT)
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
-  | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    .fo (by simpa only [extIn] using h)
+theorem extIn_of [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} (h : extIn P T = true) : ExtIn O P T :=
+  byResults_rec (M := ExtIn O P) (fun h hk => .fo h (.of_foKeys hk)) .tuple (fun hTs hU => .fn (argsIn_of hO hTW hR hTs) hU) .adt h
 
 omit hO hTW [KeepsAdmitted O P] in
-theorem extIn_of_extTy [ByResults] : ∀ {T : Ty}, extTy P T = true → extIn P T = true
-  | .FunctionType Ts U, h => by
-    simp only [extTy, extTyOf, Bool.and_eq_true, List.all_eq_true] at h
-    simp only [extIn, Bool.and_eq_true, List.all_eq_true]
-    exact ⟨fun T hT => inTy_told (h.1 T hT), extIn_of_extTy h.2⟩
-  | .TupleType Ts, h => by
-    simp only [extTy, extTyOf, extTysOf_iff] at h
-    simp only [extIn, extIns_iff]
-    exact fun T hT =>
-      have := List.sizeOf_lt_of_mem hT
-      extIn_of_extTy (h T hT)
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
-  | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h => by simpa only [extTy, extTyOf, extIn] using h
+theorem extIn_of_extTy [ByResults] {T : Ty} (h : extTy P T = true) : extIn P T = true :=
+  byResults_mono (fun _ => inTy_told) h
 
 end Inox.Joined

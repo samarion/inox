@@ -32,6 +32,7 @@ public import Inox.Joined.InlineBody
 public import Inox.Joined.PlainSorts
 public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.TypedTy
+public import Inox.Joined.ArgKeys
 public import Inox.Lowered.PartsLow
 public import Inox.Joined.NoStuck
 public import Inox.Joined.PropQueryLink
@@ -4073,11 +4074,19 @@ def deepSort (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   L.argN R T && qArg (plainDatas (dataOf r)) A && (kind (dataOf r) A).isSome &&
     rk (dataOf r) (rkIn (L.rkInsts R (dataOf r))) (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A
 
+/-- The key types of the type `A` of the typing symbol `t` are of the kinds of keys of its kind
+(`tagsB`). -/
+def Link.symTags (L : Link) (R : InputRead) (r : TermSteps) (t : Id) (A : Ty) : Bool :=
+  match L.tys.find? (·.1 == t) with
+  | some (_, k, _) => tagsB (L.sig R) (keysCDatas (dataOf r)) k A
+  | none => true
+
 /-- The typing symbol of a parameter of the type `T` of `Link.decDeep` says that the lowered argument is
-of a type of `deepSort`. -/
+of a type of `deepSort`, whose key types are of the kinds of keys of the kind of the symbol
+(`Link.symTags`). -/
 def deepParOk (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) : Bool :=
   !L.decDeep R T || match L.paramSym R T with
-    | some (some t) => (L.mng R t).ty.any (deepSort R r L T)
+    | some (some t) => (L.mng R t).ty.any fun A => deepSort R r L T A && L.symTags R r t A
     | _ => true
 
 /-- The parameters of the uninterpreted functions whose refinements the lowering guards have sorts in
@@ -4196,7 +4205,7 @@ def mergeKeyCheck (D : List Data) (cs : List Constructor) : Ty → Bool
 the input has no function for them: the typing symbols. -/
 def typingSyms (r : TermSteps) (L : Link) : List Id :=
   ((freeSigs r).filter fun s => !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
-    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
+    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.ψr.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
     L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
 
 /-- The function `m.g` of the equations merges maps, with `m.h` and `m.c`: its body is of
@@ -7234,7 +7243,7 @@ def Link.freeKf (L : Link) (R : InputRead) : Id → List Ty → Bool :=
 these go by results (as for `Link.gk`, here also for the types of function values). -/
 def Link.qk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && L.innerTy R T T && (!L.qt ||
-      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) && foKeys R.ctors R.sorts (erase T) ||
       Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
   then L.fnK R T else none
 
@@ -7249,17 +7258,21 @@ def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (T
 /-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
 values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
 lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
-of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`). -/
+of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`).
+The key types of the sort are of the kinds of keys of the kind (`tagsB`), which the symbol needs to
+say that the value it finds is of the sort. -/
 def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   match ekOf L.τ (L.witDs R) T with
   | some k =>
     let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
-    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T
+    if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T &&
+        tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
     then some (lowTy L.τs L.μ T, k) else none
   | none => match L.gk R T with
     | some k =>
       let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
-      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T
+      if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
+          tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
       then some (lowTy L.τs L.μ T, k) else none
     | none => none
 
@@ -7387,12 +7400,13 @@ def refTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
   | none => false
 
 /-- The type of a field of the declared type `U` of a datatype at the type arguments that `σ`
-binds to its type parameters: the type argument of a type parameter, `U` itself where the
+binds to its type parameters: the type argument of a type parameter, or itself where it is an uninterpreted
+sort, which `σ` doesn't bind, `U` itself where the
 datatype has no type arguments, or `U` with its type parameters replaced by their type arguments
 where it is plain over the sorts of `ok` (`Inox.Local.plainTy`) or the type arguments mention no
 variable, also in the predicates of its refinements. -/
 def fieldTyAt (ok : Id → Bool) (σ : List (Id × Ty)) : Ty → Option Ty
-  | .TypeParameter a => σ.lookup a
+  | .TypeParameter a => some ((σ.lookup a).getD (.TypeParameter a))
   | U => if σ.isEmpty then some U
     else if Inox.Local.plainTy ok (fun a => (σ.lookup a).isSome) U then
       some (Inox.Local.tsubst (fun a => σ.lookup a) U)
@@ -7596,7 +7610,8 @@ empty, and what its parts make it: they are the lowerings of the equations of th
 values of its type can be compared, or those of `partLow`. -/
 def partEqs (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
     Bool :=
-  (foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) && match d with
+  (foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) &&
+    keyCTy (keySorts R.ctors R.sorts) true (erase d.ty) && match d with
     | .set p e rest U =>
       lowersCheck (L.sig R) 1000 Γ (.Equals p (.FiniteSet [] U)) g .prim &&
       lowersCheck (L.sig R) 1000 Γ (.Equals p
@@ -8051,7 +8066,7 @@ their normal forms, so it holds wherever the variable has a value of its type. -
 def reflGuard (P : Program) (Γs : List (Id × Ty)) : Expr → Bool
   | .Equals (.Variable x) (.Variable y) => x == y && match Γs.lookup x with
     | some T => foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) &&
-        tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
+        foKeys (pCs P) (pSs P) (erase T) && tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
     | none => false
   | _ => false
 
@@ -8937,6 +8952,32 @@ def Link.rfreeOf (R : InputRead) (r : TermSteps) : Nat → Link → List Id
           (L.θs.lookup f) g ks k
       | none => false
     if rf.length == L.rf.length then rf else Link.rfreeOf R r n { L with rf }
+
+/-- `Link.rfreeOf`, which reads the lists of `StepsOnce` from `O` and has the functions `es` of the
+equations, and reads the bodies of the others once for all functions of `rf`. -/
+def Link.rfreeOfO (O : StepsOnce) (R : InputRead) (es : List FunDef) : Nat → Link → List Id
+  | 0, L => L.rf
+  | n + 1, L =>
+    let S := L.sig R
+    let ds := Thunk.mk fun _ => es ++ freeDefs O.free (freeBodiesO O R L)
+    let rf := L.rf.filter fun f => match S.rfuns (L.fn f) (L.θs.lookup f) with
+      | some (g, ks, k) => funCheck S.base R ds.get (L.fn f) (L.θs.lookup f) g ks k
+      | none => false
+    if rf.length == L.rf.length then rf else Link.rfreeOfO O R es n { L with rf }
+
+/-- `Link.rfreeOf`, which reads the lists of `StepsOnce` once. -/
+def Link.rfreeOfOnce (R : InputRead) (r : TermSteps) (n : Nat) (L : Link) : List Id :=
+  Link.rfreeOfO (stepsOnce r) R (r.equations.map funOf) n L
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.rfreeOf_eq_once : @Link.rfreeOf = @Link.rfreeOfOnce := by
+  funext R r n L
+  induction n generalizing L with
+  | zero => rfl
+  | succ n ih =>
+    simp only [Link.rfreeOf, ih]
+    rfl
+
 /-- The function `h` of `φ` is lowered by the checks of the calls of the invariants
 (`Inox.Lowered.LSig.invB`) to a function that the query doesn't answer with the representations of
 quotients (`Quots.ans`). -/
@@ -9052,7 +9093,8 @@ classes are known from the lowerings. -/
 def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
   let S := L.sig R
   R.extEq && eqTyCheck (dataOf r) T' &&
-    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
+    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U &&
+        foKeys R.ctors R.sorts U ||
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
 
 /-- A witness that the function values of the expressions `a` and `b` of the query differ, applied by `t`

@@ -6,6 +6,7 @@ public import Inox.Uniq
 public import Inox.Joined.FreeCalls
 public import Inox.Joined.Structural
 public import Inox.Rules.StepCalls
+public import Inox.Rules.ReachTab
 public import Inox.Reached.CondAlls
 public import Inox.Reached.LetAlls
 public import Inox.Joined.BodyRuns
@@ -45,7 +46,8 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 open Inox.Rules (FnDef DefOk eqDef defOk_eqDef guardOf guardOf_sound defConds called_of_defConds clauseCalls
-  RespOk respFns respFns_ok callTab defCondsT defCondsT_eq)
+  RespOk respFns respFns_ok callTab defCondsT_eq DefRead defRead defCondsR
+  defCondsR_eq)
 
 /-- `defEq`, among the equations `es`, where `D` are the datatypes of the query: read once for all
 calls. -/
@@ -100,25 +102,45 @@ def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : 
       else none
     | none => none
 
+/-- The table `T` of equations (`defTab`), each with the types of its parameters and what `defCondsR` reads. -/
+def readTab (D : List Data) (S : List Sig) (T : List (SmtTerm × Nat × Equation)) :
+    List (SmtTerm × Nat × Equation × List Ty × DefRead) :=
+  T.map fun q => (q.1, q.2.1, q.2.2, (sigOf q.2.2).params.map Prod.snd, defRead D S q.2.2)
+
+/-- `defEqT`, from the table of `readTab`. -/
+def readEqT (T : List (SmtTerm × Nat × Equation × List Ty × DefRead)) (c : SmtTerm) :
+    Option (Equation × List Ty × DefRead) :=
+  let h := smtHead c
+  let n := (smtArgs c).length
+  (T.find? fun q => decide (h = q.1) && decide (n = q.2.1)).map (·.2.2)
+
+theorem readEqT_eq (D : List Data) (S : List Sig) (T : List (SmtTerm × Nat × Equation)) (c : SmtTerm) :
+    readEqT (readTab D S T) c = (defEqT T c).map fun e => (e, (sigOf e).params.map Prod.snd, defRead D S e) := by
+  simp only [readEqT, readTab, defEqT, List.find?_map, Option.map_map, Function.comp_def]
+
 /-- `defCalls`, which reads the signatures of the equations and the calls of `J` once for all calls. -/
 def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
     (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let S := sigsR r
-  let T := defTab (funEqs r) D
+  let T := readTab D S (defTab (funEqs r) D)
   let Tb := callTab J
-  C.filterMap fun c => match defEqT T c with
-    | some e =>
+  C.filterMap fun c => match readEqT T c with
+    | some (e, As, q) =>
       if !e.answered && decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
-        (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
-          let G := A ++ defCondsT D S Tb Rs e (smtArgs c)
+        (valArgs V.vals As (smtArgs c)).bind fun A =>
+          let G := A ++ defCondsR D S Tb Rs q (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
 
 @[csimp] theorem defCalls_eq_once : @defCalls = @defCallsOnce := by
   funext r V J Rs C
-  simp only [defCalls, defCallsOnce, defEqT_eq, defCondsT_eq]
+  simp only [defCalls, defCallsOnce, readEqT_eq, defEqT_eq]
+  refine List.filterMap_congr fun c _ => ?_
+  cases defEqIn (funEqs r) (dataOf r) c with
+  | none => rfl
+  | some e => simp only [Option.map_some, defCondsR_eq, defCondsT_eq]
 
 /-- The applications in the body of the function of the equations `es` that `c` calls, with its
 assumptions, at the arguments of `c`, where `D` are the datatypes of the query. -/
@@ -262,6 +284,47 @@ def weakestIn : List (List SmtTerm × SmtTerm × SmtTerm) → List (List SmtTerm
   | K, p :: A =>
     if K.any fun q => decide (q.2.2 = p.2.2) && q.1.all p.1.contains then weakestIn K A
     else p.2 :: weakestIn (p :: K) A
+
+/-- `weakestIn`, where `T` has the conjuncts of the guards of each call of `K`: a call is only compared with
+those of the same call, and the conjuncts of its guard are in a set. -/
+def weakestTab (T : @Std.HashMap SmtTerm (List (List SmtTerm)) smtBEq _) :
+    List (List SmtTerm × SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | [] => []
+  | p :: A =>
+    let gs := T.getD p.2.2 []
+    if gs.isEmpty then p.2 :: weakestTab (T.insert p.2.2 [p.1]) A
+    else
+      let s := Inox.Rules.callSet p.1
+      if gs.any fun g => g.all s.has then weakestTab T A
+      else p.2 :: weakestTab (T.insert p.2.2 (p.1 :: gs)) A
+
+/-- `weakestIn`, by `weakestTab`. -/
+def weakestInOnce (K A : List (List SmtTerm × SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  weakestTab (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))) A
+
+@[csimp] theorem weakestIn_eq_once : @weakestIn = @weakestInOnce := by
+  funext K A
+  induction A generalizing K with
+  | nil => rfl
+  | cons p A ih =>
+    have hg : (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 [] =
+        (K.filter fun q => decide (q.2.2 = p.2.2)).map (·.1) := by
+      rw [Inox.Rules.groupTab_getD, List.filter_map, List.map_map]; rfl
+    have hs : (Inox.Rules.callSet p.1).has = p.1.contains := by
+      funext t
+      rw [Bool.eq_iff_iff, Inox.Rules.callSet_has, List.contains_iff_mem]
+    have ha : (K.any fun q => decide (q.2.2 = p.2.2) && q.1.all p.1.contains) =
+        ((Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 []).any fun g => g.all p.1.contains := by
+      rw [hg, List.any_map, List.any_filter]; rfl
+    have hi : weakestIn (p :: K) A = weakestTab ((Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).insert p.2.2
+        (p.1 :: (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 [])) A := ih (p :: K)
+    unfold weakestInOnce weakestTab weakestIn
+    dsimp only
+    rw [ha, hi, ih K, weakestInOnce, hs]
+    split
+    · next h =>
+      rw [ite_eq_right fun he => by rw [List.isEmpty_iff.mp he] at h; cases h]
+    · cases (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))).getD p.2.2 [] <;> rfl
 
 theorem mem_weakestIn {q : SmtTerm × SmtTerm} : ∀ {A K : List (List SmtTerm × SmtTerm × SmtTerm)},
     q ∈ weakestIn K A → ∃ p ∈ A, p.2 = q
@@ -440,23 +503,38 @@ theorem eqOfCall_eq (qs : List Equation) {J : List (SmtTerm × SmtTerm)} {g lhs 
   have hc : J.contains (g, lhs) = true := List.contains_iff_mem.mpr h
   simp only [eqOfCall, boolTab_isBool, guardedEq0, hc, Bool.true_and, List.any_map, Function.comp_def, Bool.and_comm]
 
-/-- `defClauses`, which reads the datatypes and the equations of the query once for all calls. -/
+/-- The body of the function that `c` calls, by the table `T` of the equations (`defTab`), at the arguments of
+`c`, where one of the equations `qs` gives it. -/
+def eqBody (T : List (SmtTerm × Nat × Equation)) (qs : List (SmtTerm × Equation)) (c : SmtTerm) : Option SmtTerm :=
+  ((defEqT T c).bind fun e => match __eo_to_smt e.term with
+    | .eq _ rhs => some (substSmt (bindParams e.params (smtArgs c)) rhs)
+    | _ => none).bind fun b =>
+    let h := smtHead c
+    if qs.any fun q => decide (q.1 = h) && eqInstB q.2 (.eq c b) (smtArgs c) then some b else none
+
+/-- `defClauses`, which reads the datatypes and the equations of the query once for all calls, and the
+equations of a call once for all its guards. -/
 def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   let qs := (Inox.Rules.pathsI r).eqs.map fun e => (smtHead (lhsOf e), e)
   let T := defTab (funEqs r) (dataOf r)
   let m := boolTab (J.map Prod.fst)
-  J.uniqP.filterMap fun (g, c) =>
-    ((defEqT T c).bind fun e => match __eo_to_smt e.term with
-      | .eq _ rhs => some (substSmt (bindParams e.params (smtArgs c)) rhs)
-      | _ => none).bind fun b =>
-      if eqOfCall m qs g c b then some (.imp g (.eq c b)) else none
+  let bs := Inox.Rules.memoOf (eqBody T qs) (J.map Prod.snd)
+  J.uniqP.filterMap fun (g, c) => (Inox.Rules.memoGet (eqBody T qs) bs c).bind fun b =>
+    if m.isBool g then some (.imp g (.eq c b)) else none
 
 @[csimp] theorem defClauses_eq_once : @defClauses = @defClausesOnce := by
   funext r J
-  simp only [defClauses, defClausesOnce, defEqT_eq, defBodyIn]
+  simp only [defClauses, defClausesOnce, Inox.Rules.memoGet_eq, eqBody, defEqT_eq, defBodyIn]
   refine List.filterMap_congr fun q hq => ?_
   have hq : (q.1, q.2) ∈ J := List.mem_eraseDups.mp hq
-  simp only [eqOfCall_eq _ hq _]
+  simp only [← eqOfCall_eq _ hq (J.map Prod.fst), eqOfCall, Option.bind_assoc]
+  refine congrArg _ (funext fun e => ?_)
+  split
+  swap
+  · rfl
+  simp only [Option.bind_some]
+  generalize List.any _ _ = x
+  cases (boolTab (J.map Prod.fst)).isBool q.1 <;> cases x <;> rfl
 
 /-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
 `y`, `z = y` or `y = z`: the name that the steps give to the body of a call. -/
