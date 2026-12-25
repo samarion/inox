@@ -574,17 +574,17 @@ theorem se_cls {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
     rw [← he]; exact h k' hk'
 
 /-- The classes of the keys of entries. -/
-noncomputable def keyCls (es : List MapEntry) : Finset Int := (es.map fun e => eqKey (entryKey e)).toFinset
+noncomputable def keySet (es : List MapEntry) : Finset Int := (es.map fun e => eqKey (entryKey e)).toFinset
 
 omit hO in
-theorem mem_keyCls {κ : Int} {es : List MapEntry} : κ ∈ keyCls es ↔ clsE κ es ≠ [] := by
-  simp [keyCls, clsE, List.filter_eq_nil_iff]
+theorem mem_keySet {κ : Int} {es : List MapEntry} : κ ∈ keySet es ↔ clsE κ es ≠ [] := by
+  simp [keySet, clsE, List.filter_eq_nil_iff]
 
 omit hO in
 /-- Entries with the same classes of keys have the same classes of keys. -/
-theorem keyCls_eq {xs xs' : List MapEntry} (h : ∀ κ, clsE κ xs = [] ↔ clsE κ xs' = []) :
-    keyCls xs = keyCls xs' := by
-  ext κ; rw [mem_keyCls, mem_keyCls]; exact not_congr (h κ)
+theorem keySet_eq {xs xs' : List MapEntry} (h : ∀ κ, clsE κ xs = [] ↔ clsE κ xs' = []) :
+    keySet xs = keySet xs' := by
+  ext κ; rw [mem_keySet, mem_keySet]; exact not_congr (h κ)
 
 omit hO in
 theorem append_entries_eq : ∀ {xs ys : List MapEntry}, append_entries xs ys = xs ++ ys
@@ -597,14 +597,14 @@ theorem distinct_keys_cls {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) 
     (hKc : FoKeys P K) : ∀ {es : List MapEntry} {acc : List Value},
     (∀ e ∈ es, valTy (pCs P) (pSs P) K (entryKey e) = true) →
     (∀ x ∈ acc, valTy (pCs P) (pSs P) K x = true) →
-    distinct_keys O P n acc es = .Ok ((keyCls es \ (acc.map eqKey).toFinset).card : Int)
-  | [], _, _, _ => by rw [distinct_keys]; simp [keyCls]
+    distinct_keys O P n acc es = .Ok ((keySet es \ (acc.map eqKey).toFinset).card : Int)
+  | [], _, _, _ => by rw [distinct_keys]; simp [keySet]
   | .MapEntry k v :: es, acc, he, ha => by
     have hk : valTy (pCs P) (pSs P) K k = true := he _ List.mem_cons_self
     have he' : ∀ e ∈ es, valTy (pCs P) (pSs P) K (entryKey e) = true :=
       fun e h => he e (List.mem_cons_of_mem _ h)
-    have hcls : keyCls (.MapEntry k v :: es) = insert (eqKey k) (keyCls es) := by
-      simp [keyCls, entryKey]
+    have hcls : keySet (.MapEntry k v :: es) = insert (eqKey k) (keySet es) := by
+      simp [keySet, entryKey]
     rw [distinct_keys, set_contains_fo hO hK hKc ha hk]
     dsimp only
     by_cases hin : ∃ x ∈ acc, canonD x = canonD k
@@ -639,9 +639,9 @@ theorem keys_cover_cls {K kt kt' : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs 
       (∀ e ∈ bs, valTy (pCs P) (pSs P) K (entryKey e) = true) →
       ∀ e ∈ append_entries as bs, valTy (pCs P) (pSs P) K (entryKey e) = true := fun ha hb e he =>
     (mem_append_entries.mp he).elim (ha e) (hb e)
-  have hcl : keyCls (append_entries xs ys) = keyCls (append_entries xs' ys') := by
-    simp only [append_entries_eq, keyCls, List.map_append, List.toFinset_append]
-    rw [← keyCls, ← keyCls, ← keyCls, ← keyCls, keyCls_eq hsx, keyCls_eq hsy]
+  have hcl : keySet (append_entries xs ys) = keySet (append_entries xs' ys') := by
+    simp only [append_entries_eq, keySet, List.map_append, List.toFinset_append]
+    rw [← keySet, ← keySet, ← keySet, ← keySet, keySet_eq hsx, keySet_eq hsy]
   have e1 := distinct_keys_cls hO (n := n) hK hKc (acc := []) (hm hx hy) (by simp)
   have e2 := fun m => distinct_keys_cls hO (n := m) hK hKc (acc := []) (hm hx' hy') (by simp)
   rw [← hcl] at e2

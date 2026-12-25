@@ -45,7 +45,8 @@ variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {K : CMap} {CT C
 theorem coded_tuple {Ts : List Ty} {ys : List Value} {b : Value}
     (h : Coded O P cd K CT dt (.TupleType Ts) (.TupleV ys) b) (hl : ys.length = Ts.length) :
     ∃ bs, TupleOf b bs ∧ CodedL O P cd K CT dt Ts ys bs := by
-  have go : ∀ {Ts : List Ty} {ks : List LK} {ys bs : List Value}, (∀ T ∈ Ts, FoTy P T ∨ ToldTy P T) →
+  have go : ∀ {Ts : List Ty} {ks : List LK} {ys bs : List Value},
+      (∀ T ∈ Ts, (FoTy P T ∧ FoKeysB P T) ∨ ToldTy P T) →
       ys.length = Ts.length → Own.VKs K (codesT O P cd) ks ys bs CT → CodedL O P cd K CT dt Ts ys bs := by
     intro Ts
     induction Ts with
@@ -60,9 +61,9 @@ theorem coded_tuple {Ts : List Ty} {ys : List Value} {b : Value}
       cases ks <;> cases bs <;> simp only [Own.VKs] at h
       exact .cons (coded_leaf (hT T (.head _)) h.1) (ih (fun U hU => hT U (.tail _ hU)) hl h.2)
   cases h with
-  | fo hT h =>
+  | fo hT hk h =>
     obtain ⟨ks, bs, hb, h⟩ := low_tuple h
-    exact ⟨bs, hb, go (fun T hm => .inl (foTys_mem hT T hm)) hl h⟩
+    exact ⟨bs, hb, go (fun T hm => .inl ⟨foTys_mem hT T hm, hk.tuple T hm⟩) hl h⟩
   | same hT h =>
     obtain ⟨ks, bs, hb, h⟩ := low_tuple h
     exact ⟨bs, hb, go (fun T hm => .inr (hT.step T hm)) hl h⟩
@@ -73,10 +74,10 @@ theorem coded_set {T t : Ty} {ys : List Value} {b : Value}
     (h : Coded O P cd K CT dt (.SetType T) (.SetV t ys) b) :
     ∃ t' bs, b = .SetV t' bs ∧ Pm (Coded O P cd K CT dt T) ys bs := by
   cases h with
-  | fo hT h =>
+  | fo hT hk h =>
     obtain ⟨e, t', bs, rfl, h1⟩ := low_set h
-    exact ⟨t', bs, rfl, fun x hx => let ⟨a, ha, r⟩ := h1.1 x hx; ⟨a, ha, .fo hT r⟩,
-      fun a ha => let ⟨x, hx, r⟩ := h1.2 a ha; ⟨x, hx, .fo hT r⟩⟩
+    exact ⟨t', bs, rfl, fun x hx => let ⟨a, ha, r⟩ := h1.1 x hx; ⟨a, ha, .fo hT hk.set r⟩,
+      fun a ha => let ⟨x, hx, r⟩ := h1.2 a ha; ⟨x, hx, .fo hT hk.set r⟩⟩
   | same hT h => exact absurd hT.step (by simp [ToldStep, scalarT])
   | set hT hR h =>
     exact ⟨_, _, rfl, fun x hx => let ⟨a, ha, r⟩ := h.1 x hx; ⟨a, ha, hR _ _ r⟩,
@@ -90,13 +91,13 @@ theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
       Looks (fun a b => Own.VK K (codesT O P cd) k a b CT) R ys d bs δ ∧
       ∀ x, ValOf ys d x → canonD x = canonD d → R x δ := by
   cases h with
-  | fo hT h =>
+  | fo hT hk h =>
     obtain ⟨e, w, t', u', bs, δ, rfl, h1⟩ := low_map h
     simp only [FoTy, foTy, Bool.and_eq_true] at hT
-    exact ⟨t', u', bs, δ, rfl, e, _, fun x a r => .fo hT.2 r.2, looks_of h1,
+    exact ⟨t', u', bs, δ, rfl, e, _, fun x a r => .fo hT.2 hk.mapV r.2, looks_of h1,
       fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩⟩
   | same hT h => exact absurd hT.step (by simp [ToldStep, scalarT])
-  | map hA hB hR h hd => exact ⟨_, _, _, _, rfl, _, _, hR, h, hd⟩
+  | map hA _ hB hR h hd => exact ⟨_, _, _, _, rfl, _, _, hR, h, hd⟩
 
 /-! ## Keys of maps -/
 
@@ -112,8 +113,8 @@ theorem mget_of_mem {xs : List MapEntry} {d k w : Value}
     simp only [map_keys, List.pairwise_cons] at h
     have hc : mget (.MapEntry a v :: xs) d k = if canonD k = canonD a then v else mget xs d k := by
       by_cases h : canonD k = canonD a
-      · simp [mget, keyCls, entryKey, clsVal, entryVal, h]
-      · simp [mget, keyCls, entryKey, h, Ne.symm h]
+      · simp [mget, Lowered.keyCls, entryKey, clsVal, entryVal, h]
+      · simp [mget, Lowered.keyCls, entryKey, h, Ne.symm h]
     rw [hc]
     rcases List.mem_cons.mp hm with he | hm
     · cases he; rw [ite_eq_left rfl]
@@ -235,7 +236,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
         (fun h => hn (.set hy hbm h)) he
   | .MapType A B, hT =>
     simp only [deepOk, Bool.and_eq_true] at hT
-    obtain ⟨⟨hA, hFA⟩, hB⟩ := hT
+    obtain ⟨⟨hA, hFA, hFk⟩, hB⟩ := hT
     have hA := isErased_eq hA
     simp only [HasTyOk, Bool.and_eq_true] at ht
     simp only [erase] at hv hb hn hQ
@@ -266,7 +267,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have hdt : O.has_type P (.Env [] E) d' B = true := typed_of_low hB ht.2 hQ.mapV hud hvd h1.1 (hR _ _ h2.1)
       (fun h => hn (.map (.inl rfl) (.inl rfl) h)) (canonD_map_cls.mp hc).1
     obtain ⟨n, hdist⟩ := hdist
-    have hpw := distinct_fo hO hFA (fun x hx => by
+    have hpw := distinct_fo hO hFA (FoKeys.of_foKeys hFk) (fun x hx => by
       rw [map_keys_eq] at hx
       obtain ⟨⟨k, w⟩, hm, rfl⟩ := List.mem_map.mp hx
       exact tcv_valTy (keyV hm)) hdist

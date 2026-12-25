@@ -178,12 +178,12 @@ theorem closureFit_nil_of {R0 : InputRead} (hel : elemsOk C.plain = true)
     {O : Oracle} (hO : O.Sound) :
     ∃ Te : Nat → Ty → Prop, TysAt O C.names (sigOf C).quant Te (elemsAt C) [] (encTBs C.names []) ∧
       Fit C.names (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧
-      ∀ ps : List Param, (param_types ps).all (paramTyOk C.sig) = true →
+      ∀ ps : List Param, (param_types ps).all (K_of C).paramOk = true →
         (sigOf C).cmpArgs (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps)))) = true →
         ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
           (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
   ⟨teOf C, tysAt_nil (C := C) hO C.names fun _ h => h, hF, fun ps hp h =>
-    hF.cmp ps hp h O hO _ (elemsAt_erase hel) rfl _ _ (tysAt_nil (C := C) hO C.names fun _ h => absurd h Bool.false_ne_true)⟩
+    hF.cmp ps hp h O hO _ (elemsAt_erase hel) rfl (KeysK.at keysK_sigOf hO C.names (elemsAt C)) _ _ (tysAt_nil (C := C) hO C.names fun _ h => absurd h Bool.false_ne_true)⟩
 
 end
 

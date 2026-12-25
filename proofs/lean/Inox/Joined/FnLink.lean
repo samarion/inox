@@ -45,7 +45,7 @@ theorem keysFo_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true
   | .mset _ e, h => keysFo_of_elF hF (k := e) h
   | .mmap _ _ k w, h => by
     simp only [elK, Bool.and_eq_true] at h
-    simp only [keysFo, elK_foK h.1, keysFo_of_elF hF h.1, keysFo_of_elF hF h.2, Bool.and_self]
+    simp only [keysFo, elK_foK h.1.1, keysFo_of_elF hF h.1.1, keysFo_of_elF hF h.2, Bool.and_self]
   | .tuple ks, h => keysFos_of_elF hF (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
@@ -66,7 +66,7 @@ theorem keysFo_of_cl {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true)
   | .mset _ e, h => keysFo_of_cl hF (k := e) h
   | .mmap _ _ k w, h => by
     simp only [clK, Bool.and_eq_true] at h
-    simp only [keysFo, elK_foK h.1, keysFo_of_elF hF h.1, keysFo_of_cl hF h.2, Bool.and_self]
+    simp only [keysFo, elK_foK h.1.1, keysFo_of_elF hF h.1.1, keysFo_of_cl hF h.2, Bool.and_self]
   | .tuple ks, h => keysFos_of_cl hF (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl

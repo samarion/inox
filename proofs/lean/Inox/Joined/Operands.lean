@@ -104,7 +104,7 @@ results. -/
 def opSame [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr) :
     Bool :=
   ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).any fun T =>
-    foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+    foTy R.sorts (foSorts R.ctors R.sorts) (erase T) && foKeys R.ctors R.sorts (erase T) ||
       ((Γ x).bind fun p => kindVTy R L p.2).isSome && perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
   lamClosedIn (fvE (.Lambda [] a)) [] a && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R a)) (opCtx R L Γ Δ a) a
 

@@ -75,7 +75,7 @@ def refArgCheck (N : Names) (S : CSig) (Te : Types) (I : List SortInst) (Γ : Li
     | .SetType A, .SetType A', .set k => refArgCheck N S Te I [] A A' k && foCheck S k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
       refArgCheck N S Te I [] A A' kk && refArgCheck N S Te I [] B B' kv && foCheck S kk && noBag N (erase A) &&
-        noBag N (erase B)
+        noBag N (erase B) && keyTyB S.arity S.paramKind S.sig.elemKind S.sig.foElem Te kk (erase A)
     | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refArgCheck N S Te I Γ U U' k
     | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
       x == x' && refArgCheck N S Te I Γ A A' k &&
@@ -115,8 +115,9 @@ theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} {I : List SortInst
     · simp only [Bool.and_eq_true] at h
       exact .set (refArgCheck_sound n (by simp at hn; omega) h.1.1) (foCheck_sound h.1.2) h.2
     · simp only [Bool.and_eq_true] at h
-      exact .map (refArgCheck_sound n (by simp at hn; omega) h.1.1.1.1)
-        (refArgCheck_sound n (by simp at hn; omega) h.1.1.1.2) (foCheck_sound h.1.1.2) h.1.2 h.2
+      exact .map (refArgCheck_sound n (by simp at hn; omega) h.1.1.1.1.1)
+        (refArgCheck_sound n (by simp at hn; omega) h.1.1.1.1.2) (foCheck_sound h.1.1.1.2) h.1.1.2 h.1.2
+        (keyTyB_sound h.2)
     · exact .sigmaLast (refArgCheck_sound n (by simp at hn; omega) h)
     · simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨rfl, h1⟩, h2⟩ := h
@@ -601,7 +602,7 @@ theorem refInsts_sound (hO : O.Sound) (hok : C.Ok) (h : coverCheck L C R0 Re = t
       (InstOf (refInsts C R0.program Re.program Te).all) (InstPred C) (erasedSorts (bareProg R0.program)).contains
       (orTrees C.names (erasedSorts (bareProg Re.program))) := by
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl hFs hB.toBaseCore
+  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl (sigOfCheck_keysCov hc) hFs hB.toBaseCore
   -- what the check of each says
   have all : ∀ {s args args' k}, InstOf (refInsts C R0.program Re.program Te).all s args args' k →
       instCheck C Te (.of R0.program Re.program) (refInsts C R0.program Re.program Te).all (s, args, args', k) = true := by

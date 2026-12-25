@@ -70,11 +70,12 @@ def NeK [ByResults] (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (
     VK K C k c y CT → A x → A y → TCV O Ps U a → TCV O Ps U c → ¬CSame O Ps U a c → trV D x ≠ trV D y
 
 /-- Values of a first-order type with one normal form are of one class. -/
-theorem csame_of_canonD [ByResults] {O : Oracle} {P : Program} {T : Ty} (hT : FoTy P T) {a b : Value}
+theorem csame_of_canonD [ByResults] {O : Oracle} {P : Program} {T : Ty} (hT : FoTy P T)
+    (hk : FoKeysB P T) {a b : Value}
     (ha : TCV O P T a) (hb : TCV O P T b) (h : canonD a = canonD b) : CSame O P T a b :=
-  .step ⟨selfT_of_tcv ha fun _ => perT_self_fo hT ha, selfT_of_tcv hb fun _ => perT_self_fo hT hb,
-    .inl (.tr none leafOks_none (.perm hT (tcv_valTy ha) (tcv_valTy hb) h)
-      (.perm hT (tcv_valTy hb) (tcv_valTy ha) h.symm))⟩
+  .step ⟨selfT_of_tcv ha fun _ => perT_self_fo hT hk ha, selfT_of_tcv hb fun _ => perT_self_fo hT hk hb,
+    .inl (.tr none leafOks_none (.perm hT hk.keys (tcv_valTy ha) (tcv_valTy hb) h)
+      (.perm hT hk.keys (tcv_valTy hb) (tcv_valTy ha) h.symm))⟩
 
 variable [FunTyping] in
 /-- `NeK` of a kind whose equality the lowering keeps, at a first-order type whose values the query
@@ -82,13 +83,13 @@ compares. -/
 theorem neK_of_eqTy [ByResults] {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
     {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {k : LK} (hEq : EqK O Ps P T Cd K C CT k)
-    {U V : Ty} (hV : FoTy Ps V) (hU : EqTy D U) {A : Value → Prop} (hA : ∀ x, A x → HasV D x U) :
+    {U V : Ty} (hV : FoTy Ps V) (hVk : FoKeysB Ps V) (hU : EqTy D U) {A : Value → Prop} (hA : ∀ x, A x → HasV D x U) :
     NeK O Ps T Cd K C CT D k V A := by
   intro a c x y ka kc vx vy hx hy ta tc hac he
   have hf : O.value_eq Ps 0 a c = .Ok false := by
-    rw [value_eq_canonD hO.toSoundRest hV (tcv_valTy ta) (tcv_valTy tc)]
+    rw [value_eq_canonD hO.toSoundRest hV hVk.keys (tcv_valTy ta) (tcv_valTy tc)]
     simp only [Result.Ok.injEq, decide_eq_false_iff_not]
-    exact fun h => hac (csame_of_canonD hV ta tc h)
+    exact fun h => hac (csame_of_canonD hV hVk ta tc h)
   have h := hEq (fuel := 0) ka kc vx vy hf
   rw [value_eq_hasV hD hO P hPD hU (hA x hx) (hA y hy)] at h
   simp [he] at h
@@ -143,10 +144,11 @@ at a type whose values the query compares. -/
 theorem resInj_eqK [ByResults] [FunCodes] [FunTyping] {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps) [KeepsAdmitted O Ps]
     (hEC : O.ExtCoherent) (hE : IsExt Ps) {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
     {C : Codes} {Cd : Vals} {CT : DCodes} {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    {k : LK} (hEq : EqK O Ps P T Cd K C CT k) {U T' : Ty} (hU : FoTy Ps U) (hT' : EqTy D T') :
+    {k : LK} (hEq : EqK O Ps P T Cd K C CT k) {U T' : Ty} (hU : FoTy Ps U) (hUk : FoKeysB Ps U)
+    (hT' : EqTy D T') :
     ResInj O Ps K T C Cd CT D k U (HasV D · T') := by
   intro a c x y ka kc ta tc vx vy tx ty he
-  refine csame_of_value_eq hO hTW hEC hE hU ta tc (n := 0) fun hac => ?_
+  refine csame_of_value_eq hO hTW hEC hE hU hUk ta tc (n := 0) fun hac => ?_
   have h := hEq (fuel := 0) ka kc vx vy hac
   rw [value_eq_hasV hD hO P hPD hT' tx ty] at h
   simp [he] at h

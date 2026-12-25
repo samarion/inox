@@ -471,7 +471,7 @@ def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
             | none => true
           else Inox.Quotient.simpleT u &&
             (plainTyB W0 u || foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) u &&
-              (detB (inList W) u && flatTyB (pSs R.program) u)))
+              (foKeys (pCs R.program) (pSs R.program) u && (detB (inList W) u && flatTyB (pSs R.program) u))))
     | _ => false
 
 /-- The check of the types of an input with quotients, for a link that keeps the equality of the
@@ -522,23 +522,23 @@ theorem deepBy_primTup {C : List Param → Expr → Prop} {w : Value} (hw : prim
     have := heldIn_primTup h hw
     simp [primTup, Inox.Encoded.IsPrim] at this
 
-/-- The values of kinds of `clsK` hold closures of lambdas of `C` only, where their function values do. -/
+/-- The values of kinds of `clsLK` hold closures of lambdas of `C` only, where their function values do. -/
 theorem deepBy_of_has {T : Id → List Ty → Option (Id × List Inox.Lowered.LK)} {Cd : Inox.Lowered.Vals}
     {C : List Param → Expr → Prop} (hc : ∀ g w, Cd.code g w → DeepBy C w) {k : Inox.Lowered.LK} {v : Value}
-    (h : Inox.Lowered.Has T Cd k v) (hk : clsK k = true) : DeepBy C v := by
+    (h : Inox.Lowered.Has T Cd k v) (hk : clsLK k = true) : DeepBy C v := by
   induction h with
   | int => exact fun _ _ _ h => by cases h
   | bool => exact fun _ _ _ h => by cases h
   | tupleNil => exact deepBy_tuple (by simp)
   | tupleCons _ _ ih1 ih2 =>
-    simp only [clsK, clsKs, Bool.and_eq_true] at hk
-    have h2 := ih2 (by simpa only [clsK] using hk.2)
+    simp only [clsLK, clsLKs, Bool.and_eq_true] at hk
+    have h2 := ih2 (by simpa only [clsLK] using hk.2)
     refine deepBy_tuple fun x hx => ?_
     rcases List.mem_cons.mp hx with rfl | hx
     · exact ih1 hk.1
     · exact h2.part (.tuple hx (.refl _))
   | code h => exact hc _ _ h
-  | _ => simp [clsK] at hk
+  | _ => simp [clsLK] at hk
 
 /-- The input has function values where the solver answers the applications of some. -/
 theorem InputRead.hasFns_of_answers {O : Oracle} {R : InputRead} {v : Value} (h : R.Answers O v) :
@@ -894,7 +894,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [hg, dispAt, hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
     obtain ⟨ts, h5, -⟩ := dispTyB_spec h.2.1.1.2
     simp only [h5, hcg, Bool.false_eq_true, ite_false, Bool.and_eq_true, Bool.or_eq_true] at h8
-    exact h8.2.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h => ⟨h.1, h.2.1, h.2.2⟩
+    exact h8.2.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩
   · -- the function values in the results of dispatchers of classes are function values of their dispatchers
     intro g ks k hg hcg g' hg' x htx hcx ⟨j, w, vs, m, r, hj, hvs, hr, hx⟩
     have hx8 := t8 _ (Link.apps_disp hFO hg)
@@ -916,7 +916,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     obtain ⟨ps, b, e, rfl⟩ : ∃ ps b e, x = .ClosureV ps b e := by
       have h := htx
       rw [he'] at h
-      exact Inox.Quotient.closure_of_admitted (admitted_of_tcv he' h)
+      exact Inox.Quotient.closure_of_admitted (admitted_of_tcv (noOpaque_of_typingWF hTW) he' h)
     have hPt : R.total = false := by
       simp only [Link.lcTyped, Bool.and_eq_true, Bool.not_eq_true'] at hlc'
       exact hlc'.1
@@ -925,7 +925,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       cases hfv : R.hasFnVars with
       | true => exact .inl rfl
       | false =>
-      have hks : clsKs ks = true ∧ erase (L.dTy R g) =
+      have hks : clsLKs ks = true ∧ erase (L.dTy R g) =
           .FunctionType (clsTys (L.fnTys R) ks) (clsTy (L.fnTys R) k) := by
         simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
         have h := hq.2.1.1 _ (Link.apps_disp hFO hg)
@@ -934,7 +934,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       have hvs' : DeepBy R.Coded (.TupleV vs) := deepBy_of_has (fun g' w' hw' => by
         rcases hw'.2.1.1 with h | ⟨_, _, _, -, -, h⟩
         · rw [hfv] at h; cases h
-        · exact h) hvs (by simpa only [clsK] using hks.1)
+        · exact h) hvs (by simpa only [clsLK] using hks.1)
       have hTw : TCV O R.program (.FunctionType (clsTys (L.fnTys R) ks) (clsTy (L.fnTys R) k)) w :=
         hks.2 ▸ (codeTy_val hj.1.1).1
       have hTa := tcvs_cls (O := O) (Ps := R.program) (τc := L.fnTys R) (T := (L.sig R).kinds)

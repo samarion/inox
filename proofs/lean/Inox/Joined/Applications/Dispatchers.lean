@@ -168,7 +168,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
           (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_vals hxa.2) hvr hvr0)
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
-        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => h)
+        fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => InputRead.fo_fo h)
           (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) hc) hU hr hc⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
@@ -564,12 +564,14 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
       exact perS_foV _ _ _ (Nat.lt_succ_self _) ht.2 hp ht.1
     · cases hT
   | _ =>
-    refine ⟨fun T hT hp => perT_self_fo ?_ ((tcv_of_has hS h0).1 T hT), fun _ h => by cases h⟩
+    refine ⟨fun T hT hp => ?_, fun _ h => by cases h⟩
+    have ht := (tcv_of_has hS h0).1 T hT
     simp only [kindVTy, kindVTyOf] at hT
     first
     | (simp at hT; done)
-    | (cases hT; simpa only [erase, perTy, FoTy] using hp)
-    | (split at hT <;> first | (cases hT; done) | (cases hT; simpa only [erase, perTy, FoTy] using hp))
+    | (cases hT; simp only [erase, perTy] at hp ht ⊢; exact perT_self_fo (perFo_fo hp) (perFo_keysB hp) ht)
+    | (split at hT <;> first | (cases hT; done) |
+        (cases hT; simp only [erase, perTy] at hp ht ⊢; exact perT_self_fo (perFo_fo hp) (perFo_keysB hp) ht))
 
 /-- The variables of `opCtx` have values. -/
 theorem opCtx_lookup {O : Oracle} {R : InputRead} {L : Link}
@@ -673,8 +675,8 @@ theorem opCtx_same {O : Oracle} {R : InputRead} {L : Link}
   obtain ⟨a, ha⟩ := opCtx_lookup hE hΔ hx
   refine .inl ⟨a, a, ha, ha, .step (cstep_self (CVal.selfT ?_))⟩
   have ht := opCtx_val hE hΔ e x T a hx ha
-  rcases h1 with h1 | ⟨h1, h2⟩
-  · exact val_fo (P := R.program) (T := erase T) h1 ht
+  rcases h1 with ⟨h1, hk⟩ | ⟨h1, h2⟩
+  · exact val_fo (P := R.program) (T := erase T) h1 hk ht
   · refine ⟨ht, fun on => ?_⟩
     obtain ⟨V, hV⟩ := Option.isSome_iff_exists.mp h1
     obtain ⟨⟨z, k⟩, hΓ, hU⟩ := Option.bind_eq_some_iff.mp hV
@@ -911,7 +913,7 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
           simp only [xOk, xk, Bool.or_eq_true, Bool.and_eq_true] at hx
           refine hx.resolve_right fun h => ?_
           have := fo_no_closure (cs := R.ctors) (ss := R.sorts) (T := erase U)
-            (by simpa only [foTy] using h.2) (tcv_valTy ty.1)
+            (by simpa only [foTy] using h.1.2) (tcv_valTy ty.1)
           rw [this] at hcl; cases hcl
         simp only [xFn, Bool.and_eq_true] at hg
         obtain ⟨⟨⟨harr, hext⟩, hqf⟩, hT⟩ := hg

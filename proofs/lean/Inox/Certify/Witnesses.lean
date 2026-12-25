@@ -96,13 +96,14 @@ def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty �
 /-- `clLamRefs`, which reads the link with the refinements of results once. -/
 def clLamRefsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
   let W := contractVals R (callTys L0)
+  let V := contractTys R (callTys L0)
   let D := dataOf r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let L2 := L0.withRefs R r
   Γ.filterMap fun (c, _) =>
     match Γ.lookup c with
     | some C => if lamRefB R { L0 with ur := [] } c && lamRefB R L2 c then
-        (lamRef R L0 D c C).map (·, lamDetB R L0 W c) else none
+        (lamRef R L0 D c C).map (·, lamDetB R L0 W V c) else none
     | none => none
 
 omit [ByResults] in
@@ -213,7 +214,7 @@ def liftLamRefsOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × 
   (scriptTerms r).filterMap fun u =>
     match liftRefB R { L0 with ur := [] } W V D S Γ u, liftRefB R L2 W V D S Γ u with
     | some (f, h), some q => if q = (f, h) then
-        some (⟨[], [], u, .code h, erase (L0.dTy R h), .IntegerType⟩, liftDetB R L0 W f) else none
+        some (⟨[], [], u, .code h, erase (L0.dTy R h), .IntegerType⟩, liftDetB R L0 W V f) else none
     | _, _ => none
 
 omit [ByResults] in

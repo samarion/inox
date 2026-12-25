@@ -185,7 +185,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
   have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the input admits the functions that check
   have hAd : ∀ t ps b e, admissible (varOracle O C R0 Re Ls) R0.program
@@ -458,8 +458,9 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true)
       (fun A A' i => quantBagCheck C J A A' i = true) (fun s tps => fieldSort C.sig C.names (argFnTyCheck C true J.args) s = some tps)
       (fun a d s args args' k => (quantInstCheck C J a s args args' k || hasFnInst J.fns D a d (s, args, args', k)) = true)
-      a d Γ T T' k → ∀ m, (d = true → m = none) → (d = false → m = m0) → CovEnc O1 C R0 Re m a Γ T T' k :=
+      (fun k t => keyC C k t = true) a d Γ T T' k → ∀ m, (d = true → m = none) → (d = false → m = m0) → CovEnc O1 C R0 Re m a Γ T T' k :=
     fun a d Γ T T' k h => refTy_encAt hB hR1 hk' hSo hFn ht0 (ftOf_same hs) hs hap
+    (fun _ _ h => keyC_sound h)
     (fun a t k ht => by
       obtain ⟨b, hb, ht⟩ := posA a t k ht
       have := (posAt b t k ht).2
@@ -483,7 +484,8 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       by simp only [quantPosCheck, h.2, Bool.true_or]⟩) h
   rw [refDetOf] at hrt
   have hrt := refTyOf_sound _ (Nat.lt_succ_self _) hrt
-  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 (eqs_of_notBoth (hna fun _ _ h => ⟨_, exactFns_sub _ (hX1 _ _ h)⟩)) hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc
+  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 (fun _ _ => sigOf_noEqs hc) hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd
+    (fun _ _ h => keyC_sound h) henc
     (fun a t k ht => by
       obtain ⟨b, hb, ht⟩ := posA a t k ht
       have := (posAt b t k ht).2

@@ -11,7 +11,7 @@ import all Inox.Semantics
 # The maps of each kind compare with an equivalence, at every stage of the elements
 
 `KeysBase` gathers what the comparison of maps asks of the signature and the input program: the types
-of keys are those of `KTy` (`KeysTyped`), every sort of the input has a constructor, and the type of
+of keys are those of `KTy` (`KindsTyped`), every sort of the input has a constructor, and the type of
 each element is of the kind of its values or counted as infinite. The values of the elements of each
 stage are then of their types (`KeysBase.stage_typed`), and the maps of each first-order kind compare
 with an equivalence at each stage (`KeysBase.maps`) and for the elements of every stage
@@ -24,14 +24,15 @@ open Inox.Semantics Inox.Bags
 
 /-- What the comparison of the maps of each kind asks of the signature `S` and the input `Ps`, where the
 elements `i` are of the kinds `κ i` and of the types `T0 i`. The erased types `TF` are those of the
-elements that key types may hold (`kf`), and may be types that the input doesn't count (such as type
+elements that key types may hold (`kf`), of first-order kinds, and may be types that the input doesn't count (such as type
 parameters) for the others. -/
 def KeysBase (Ps : Program) (T0 : Nat → Ty) (S : Sig) (κ : Nat → Kind) (ar : Id → Option Nat)
     (kf : Nat → Bool) (TF : Nat → Ty) : Prop :=
   match Ps with
-  | .Program _ cs ss _ _ _ => KeysTyped ss cs T0 TF S ar kf ∧ ValueCount.SortsInhabited ss cs ∧
+  | .Program _ cs ss _ _ _ => KindsTyped ss cs T0 TF S ar kf ∧ ValueCount.SortsInhabited ss cs ∧
       (∀ i, erase (TF i) = TF i) ∧
-      ∀ i, KTyF ar S.paramKind TF (κ i) (TF i) ∨ ∀ j, count_upto ss cs j 1 (TF i) = none
+      ∀ i, (∃ A, S.fo A ∧ foKind A (κ i) = true) ∧ KTyF ar S.paramKind TF (κ i) (TF i) ∨
+        ∀ j, count_upto ss cs j 1 (TF i) = none
 
 /-- The values of the elements that `R` relates are of their types, where the input `Ps` counts these as
 finite. -/
@@ -53,7 +54,8 @@ theorem KeysBase.stage_typed {fs cs ss is fe ft} {P : Program}
   | 0, _, _, _, hs, _, _, _ => hs.elim
   | n + 1, i, v, v', hs, j, m, hm => by
     rcases h.2.2.2 i with hk | hk
-    · exact rel_typed h.1 (KeysBase.stage_typed h n) hs hk (h.2.2.1 i) hm
+    · obtain ⟨⟨A, hA, hf⟩, hk⟩ := hk
+      exact rel_typed h.1 (KeysBase.stage_typed h n) hA hs hf hk (h.2.2.1 i) hm
     · rw [hk j] at hm; cases hm
 
 /-- The maps of each first-order kind compare with an equivalence, where the values of the elements are
@@ -64,7 +66,7 @@ theorem KeysBase.maps (hO : O.Sound) {Ps P : Program} (h : KeysBase Ps T0 S κ a
   cases Ps with
   | Program fs cs ss is fe ft =>
     obtain ⟨hK, hS, -⟩ := h
-    exact KeysK.maps hK.keys hK.tys (fun i hf hk => hK.elems i hf hk) (KeysTyped.bound hK hR hO hS)
+    exact KeysK.maps hK.keys hK.tys (fun i hf hk => hK.elems i hf hk) (KindsTyped.bound hK hR hO hS)
 
 /-- The maps of each first-order kind compare with an equivalence at each stage. -/
 theorem KeysBase.mapsStage (hO : O.Sound) {Ps P : Program} (h : KeysBase Ps T0 S κ ar kf TF) (n : Nat) :

@@ -202,7 +202,7 @@ def Link.clsDisp (R : InputRead) (L : Link) (g : Id) : Bool :=
 abbrev Link.fnTys (R : InputRead) (L : Link) : Id → Ty := fun g => erase (L.dTy R g)
 
 /-- The type of the dispatcher `g` is that of the functions from the types of the kinds `ks` to the type of
-`k`, for a dispatcher of classes (`clsK`). -/
+`k`, for a dispatcher of classes (`clsLK`). -/
 def clsTyB (R : InputRead) (L : Link) (g : Id) (ks : List LK) (k : LK) : Bool :=
   match erase (L.dTy R g) with
   | .FunctionType ts u => tysEqB (u :: ts) (clsTy (L.fnTys R) k :: clsTys (L.fnTys R) ks)
@@ -237,13 +237,13 @@ theorem clsArgOk_spec {R : InputRead} {L : Link} {i : LK} (h : clsArgOk R L i = 
   · exact .inr (.inl rfl)
 
 /-- What `dispatchOk` checks of a dispatcher of the link of the arguments `ks` and the result `k`: a
-dispatcher of classes (`Link.clsDisp`) takes and gives values of kinds of `clsK`, of its type. The others
+dispatcher of classes (`Link.clsDisp`) takes and gives values of kinds of `clsLK`, of its type. The others
 take arguments of the kinds of `typedInsts` and of scalars, of the types of their function values, and of
 types without function values in the query, and have results of such kinds. They may take function values
 of dispatchers. The arguments of a dispatcher whose graph answers nothing (`Link.deadDisp`) may be of any
 kinds. The query has the types of the results of all. -/
 def dispAt (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (g : Id) (ks : List LK) (k : LK) : Bool :=
-  (if L.clsDisp R g then clsKs ks && clsK k && clsTyB R L g ks k && (!codeIn k || ks.all (clsArgOk R L)) else
+  (if L.clsDisp R g then clsLKs ks && clsLK k && clsTyB R L g ks k && (!codeIn k || ks.all (clsArgOk R L)) else
     (L.deadDisp R g || ks.all (dispArgOk R L es)) &&
       repKind (comparedSorts (typedInsts R L es).contains (L.sig R).clSorts) k &&
       setTags L.srt (L.instTargs R) k && dispTyB R L g ks k && keysIn (L.sig R).eqSorts k) &&
@@ -889,6 +889,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     (hPl : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = false →
       (∀ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v → Plain v) ∨
         FoTy R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
+          FoKeysB R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
           N (Inox.Lowered.kindTy L.srt (L.instTargs R) k))
     (hCR : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = true → ∀ g' ∈ codesIn k, ∀ x,
       TCV O R.program (erase (L.dTy R g')) x →
@@ -1235,8 +1236,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     have h := (hdq hg).2
     simp only [dispAt, Bool.and_eq_true] at h
     exact ⟨partsOk_of_frag (fragTy_of_kind (foData_of_check hsrc.1.1.1.1) h.2.1.1) (wrapsOk_of h.2.1.2), h.2.2⟩
-  have hdc : ∀ {g ks k}, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = true → clsKs ks = true ∧
-      clsK k = true ∧ erase (L.dTy R g) = .FunctionType (clsTys (L.fnTys R) ks) (clsTy (L.fnTys R) k) ∧
+  have hdc : ∀ {g ks k}, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = true → clsLKs ks = true ∧
+      clsLK k = true ∧ erase (L.dTy R g) = .FunctionType (clsTys (L.fnTys R) ks) (clsTy (L.fnTys R) k) ∧
       (codeIn k = true → ∀ i ∈ ks, i = .int ∨ i = .bool ∨ ∃ g ts u, i = .code g ∧
         L.fnTys R g = .FunctionType ts u) :=
     fun {g ks k} hg hc => by
@@ -1310,13 +1311,13 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       · next g' =>
         obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g') = .FunctionType ts u := by
           cases he : erase (L.dTy R g') <;> rw [he] at h <;> first | exact ⟨_, _, rfl⟩ | simp [dataT] at h
-        exact argKind_fn (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
+        exact argKind_fn (noOpaque_of_typingWF hTW) (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
           ⟨he ▸ codeTy_val hv.1, (hv.2.2 _ _ he).1⟩
       · cases h
   have hjf : L.jf = [] := by
     have h := hFO
     simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-    exact h.2.2
+    exact h.2.2.1
   have hC0 : C.code = (codesT O R.program cd).code := linkCodes_code cd
   -- the function values of the dispatchers have codes, which are of their classes
   have hcodeEx : ∀ g v, Cd.code g v → ∃ j, Inox.Lowered.Own.CodeR (codesAt CT g C) v (.IntV j) := fun g v hv => by
@@ -1545,7 +1546,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
           cases hcs : L.clsDisp R s.name with
           | true =>
             exact .inr (graphTy_apps hHyps (fun i hi => .inr (List.all_eq_true.mp
-              (by simpa only [clsKs_all] using (hdc hg hcs).1) i hi)) (hG0.trans (appsBy_app hg)) hr h14.2)
+              (by simpa only [clsLKs_all] using (hdc hg hcs).1) i hi)) (hG0.trans (appsBy_app hg)) hr h14.2)
           | false =>
           exact .inr (graphTy_apps hHyps (fun i hi => by
             have h := List.all_eq_true.mp ((hdk hg hcs).1 hdd) i hi

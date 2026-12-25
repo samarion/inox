@@ -2610,9 +2610,18 @@ theorem collFns_mem {M : List (Ty × Id)} {fo : Ty → Bool} {T : Ty} :
   | _ :: _, .tail _ hT, h => by simp [collFns, collFns_mem hT h]
 
 /-- The erasure of `T` is a type of first-order values, which the semantics compares up to the
-order of sets and maps. -/
+order of sets and maps, and whose maps have keys of infinite types (`foKeys`), which it compares
+by normal forms. -/
 def InputRead.fo (R : InputRead) (T : Ty) : Bool :=
-  foTy R.sorts (foSorts R.ctors R.sorts) (erase T)
+  foTy R.sorts (foSorts R.ctors R.sorts) (erase T) && foKeys R.ctors R.sorts (erase T)
+
+theorem InputRead.fo_fo {R : InputRead} {T : Ty} (h : R.fo T = true) :
+    foTy R.sorts (foSorts R.ctors R.sorts) (erase T) = true := by
+  simp only [InputRead.fo, Bool.and_eq_true] at h; exact h.1
+
+theorem InputRead.fo_keys {R : InputRead} {T : Ty} (h : R.fo T = true) :
+    foKeys R.ctors R.sorts (erase T) = true := by
+  simp only [InputRead.fo, Bool.and_eq_true] at h; exact h.2
 
 /-- The functions of Logos that apply the function values inside of a result of the type `U` of a
 function value: those of its components and of the fields of its datatypes, and, where it is lowered
@@ -2953,7 +2962,7 @@ mutual
 /-- A type of values without function values that an argument of a function value may be, whose
 kind (`valK`) carries the typing of its values: scalars, a type parameter that `τ` wraps, a sort
 of the plain sorts `S` at its type arguments `A`, sets and maps of such types that `ekOf` has a kind
-for and `fo` says are first-order, first-order values of datatypes that are lowered along the types of
+for (maps with `countless` keys) and `fo` says are first-order, first-order values of datatypes that are lowered along the types of
 their fields, and refinements, tuples and dependent tuples of such types. -/
 def argL (S : List Id) (A : Insts) (τ : List (Id × Id)) (ds : Insts)
     (fo : Ty → Bool) : Ty → Bool
@@ -2968,8 +2977,8 @@ def argL (S : List Id) (A : Insts) (τ : List (Id × Id)) (ds : Insts)
   | .TupleType Ts => argLs S A τ ds fo Ts
   | .SigmaType ps U => argLps S A τ ds fo ps && argL S A τ ds fo U
   | .SetType E => (ekOf τ ds E).isSome && fo (.SetType E) && argL S A τ ds fo E
-  | .MapType E F => (ekOf τ ds E).isSome && (ekOf τ ds F).isSome && fo (.MapType E F) &&
-    argL S A τ ds fo E && argL S A τ ds fo F
+  | .MapType E F => (ekOf τ ds E).isSome && (ekOf τ ds F).isSome && countless (erase E) &&
+    fo (.MapType E F) && argL S A τ ds fo E && argL S A τ ds fo F
   | _ => false
 /-- `argL` of each type. -/
 def argLs (S : List Id) (A : Insts) (τ : List (Id × Id)) (ds : Insts)
@@ -3037,7 +3046,7 @@ def Link.argN (L : Link) (R : InputRead) : Ty → Bool
   | .SetType E => L.argP R (.SetType E) || (ekOf L.τ (L.ds R) (.SetType E)).isNone &&
       L.argN R E && L.classOk R (argK L.τ (L.ds R) (L.cg R) E) (erase E)
   | .MapType A B => L.argP R (.MapType A B) || (ekOf L.τ (L.ds R) (.MapType A B)).isNone &&
-      L.argP R A && keyTy (erase A) && L.argN R B &&
+      L.argP R A && (keyTy (erase A) && countless (erase A)) && L.argN R B &&
         L.classOk R (argK L.τ (L.ds R) (L.cg R) B) (erase B)
   | .ADTType s Us => L.argP R (.ADTType s Us) ||
       (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&
@@ -3070,15 +3079,15 @@ theorem primKeyTy_spec {T : Ty} (h : primKeyTy T = true) :
   cases T <;> simp_all [primKeyTy, primElTy, argTyOk, argTyOk0]
 
 /-- The types of sets and maps that the typing symbols of the query decide at their lowerings: of
-primitive elements, maybe refined, primitive keys without refinements, as the SMT value of a map says
-nothing of a key of the default, and refinements of such types by predicates that type check, with the instances that `gt` gives. -/
+primitive elements, maybe refined, primitive keys without refinements that are `countless`, as the SMT
+value of a map says nothing of a key of the default, and refinements of such types by predicates that type check, with the instances that `gt` gives. -/
 def collTy (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .RefinementType x B p => collTy gt cs ss B &&
     match tcE cs ss (gt p) [] [(x, B)] p with
     | some .BooleanType => true
     | _ => false
   | .SetType E => primElTy E
-  | .MapType K V => primKeyTy K && primElTy V
+  | .MapType K V => primKeyTy K && countless (erase K) && primElTy V
   | _ => false
 
 /-- The types of sets and maps without refinements. -/
@@ -3857,7 +3866,7 @@ types (`Link.innerTy`), and those of dependent tuples. Where the classes go by r
 types are ones whose values are of the classes: without function values inside, or of `toldTy`. -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
-      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) && foKeys R.ctors R.sorts (erase T) ||
       Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
   then (L.fnK R T).filter (·.noFn) else none
 

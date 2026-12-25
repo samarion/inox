@@ -47,11 +47,11 @@ theorem value_eq_of_ext_false (hO : O.Sound) (hEC : O.ExtCoherent) {U : Ty} (hU 
 /-- At first-order types, values that the equality of the semantics finds equal, or doesn't compare,
 are of one class. -/
 theorem csame_of_value_eq [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hEC : O.ExtCoherent) (hE : IsExt P)
-    {U : Ty} (hU : FoTy P U) (hUk : FoKeys P U) {a c : Value} (ha : CVal O P U a) (hc : CVal O P U c)
+    {U : Ty} (hU : FoTy P U) (hUk : FoKeysB P U) {a c : Value} (ha : CVal O P U a) (hc : CVal O P U c)
     {n : Int} (h : O.value_eq P n a c ≠ .Ok false) : CSame O P U a c := by
   refine (ext_iff_csame hO hTW hEC hE (.fo hU hUk) ha hc).1 ?_
   cases he : O.ext_equal P a c
-  · exact absurd (value_eq_of_ext_false hO hEC hU hUk ha.1 hc.1 he n) h
+  · exact absurd (value_eq_of_ext_false hO hEC hU hUk.keys ha.1 hc.1 he n) h
   · rfl
 
 /-- The applications of `f` and `g` to `xs` differ, functions being partial: one of them has a

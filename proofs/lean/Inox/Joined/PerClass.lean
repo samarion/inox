@@ -37,13 +37,13 @@ variable {O : Oracle} {P : Program}
 def TotalFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .TotalFunctions
 
-/-- The values of types of functions that Inox gives: the admitted ones, total where functions
-are, but for those of the types of `lo`. Only the types of `perTy` have any, whose parts are all types that
+/-- The values of types of functions that Inox gives: those of type-checked closures that the semantics
+admits or has opaque (`CloAsk`), total where functions are, but for those of the types of `lo`. Only the types of `perTy` have any, whose parts are all types that
 `PerT` tells the values of. -/
 def fnSpecL (lo : Ty → Bool) (O : Oracle) (P : Program) : FnSpec O P where
   tot T := TotalFns P ∧ lo T = false
-  adm T v := erase T = T ∧ perTy P T = true ∧ admitted O P T v = true ∧ TCV O P T v
-  tcv h := h.2.2.2
+  adm T v := erase T = T ∧ perTy P T = true ∧ TCV O P T v
+  tcv h := h.2.2
 
 /-- `fnSpecL` where the function values of all types are total if functions are: what the semantics
 types. -/
@@ -358,6 +358,11 @@ theorem perL_foI {Ts : List Ty} (hT : ∀ T ∈ Ts, FoTy P T) (hk : ∀ T ∈ Ts
 theorem perT_self_fo {T : Ty} {a : Value} (hT : FoTy P T) (hk : FoKeysB P T) (h : TCV O P T a) :
     PerT S T a a :=
   perT_of_fo T a a hT hk h h rfl
+
+/-- A value of a type of `perTy` whose keys pass the check of keys is related with itself. -/
+theorem perT_self_foI {T : Ty} {a : Value} (hT : foI P T) (hp : perTy P T = true) (h : TCV O P T a) :
+    PerT S T a a :=
+  perT_of_foI T a a hT.1 hT.2 hp h h rfl
 
 /-- Values are only related at types of `perTy`. -/
 theorem perS_perTy [ByResults] (T : Ty) (a b : Value) (h : PerS O P T a b) : perTy P T = true := h.1

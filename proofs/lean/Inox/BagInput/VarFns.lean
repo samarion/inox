@@ -82,7 +82,7 @@ def posTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own prs : 
     | .SetType t, .set k => noBag N t && tidyFree (keptAt N S.sig) t && posTyCheck N S T0 Te own prs A X Y G F t k
     | .MapType t u, .map kk kv => noBag N t && noBag N u && tidyFree (keptAt N S.sig) t &&
       tidyFree (keptAt N S.sig) u && posTyCheck N S T0 Te own prs A X Y G F t kk &&
-      posTyCheck N S T0 Te own prs A X Y G F u kv
+      posTyCheck N S T0 Te own prs A X Y G F u kv && keyTyB S.arity S.paramKind S.sig.elemKind S.sig.foElem Te kk t
     | _, _ => false
 termination_by t => sizeOf t
 
@@ -133,19 +133,20 @@ theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {
       · simp only [Bool.and_eq_true] at hc
         exact .set (posTyCheck_sound h hp n (by simp at hn; omega) hc.2) hc.1.1 hc.1.2
       · simp only [Bool.and_eq_true] at hc
-        exact .map (posTyCheck_sound h hp n (by simp at hn; omega) hc.1.2)
-          (posTyCheck_sound h hp n (by simp at hn; omega) hc.2) hc.1.1.1.1.1 hc.1.1.1.1.2 hc.1.1.1.2 hc.1.1.2
+        exact .map (posTyCheck_sound h hp n (by simp at hn; omega) hc.1.1.2)
+          (posTyCheck_sound h hp n (by simp at hn; omega) hc.1.2) hc.1.1.1.1.1.1 hc.1.1.1.1.1.2 hc.1.1.1.1.2 hc.1.1.1.2
+          (keyTyB_sound hc.2)
       · cases hc
 
 /-- `PosTy` at a signature with more elements. -/
 theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
-    (hE : S.Extends ek fa ta qt fu fl tot fe un lt et) {N : Names} {Te : Nat → Ty → Prop}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
+    (hE : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {N : Names} {Te : Nat → Ty → Prop}
     {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
     {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
-    PosTy (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te ok F X Y G D t k := by
+    PosTy (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te ok F X Y G D t k := by
   induction h with
   | base h hF ht => exact .base (h.move hE) hF ht
   | sort h => exact .sort h
@@ -153,7 +154,7 @@ theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
   | drop hg hts hF hu hFu hi ha hb hd => exact .drop hg (hts.move hE) hF (hu.move hE) hFu hi (ha.move hE) (hE.bag _ _ hb) hd
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | set _ hn ht ih => exact .set ih hn ht
-  | map _ _ hn hn' ht ht' hkk ih ihv => exact .map ih ihv hn hn' ht ht' hkk
+  | map _ _ hn hn' ht ht' hkk ih ihv => exact .map ih ihv hn hn' ht ht' (hE.keys _ _ _ hkk)
 
 /-- What an environment makes of a type of `PosTy`, from what it makes of the types of elements
 (`atTy_eq`), where the types of the sorts of `D` have no type parameters. -/
@@ -493,6 +494,20 @@ both directions, where, as the argument of a function (`a`), others may relate t
 def quantPosCheck (C : Coverage) (J : Insts) (a : Bool) (t : Ty) (k : Kind) : Bool :=
   argFnTyCheck C true J.args t k || a && argFnTyCheck C false J.args t k
 
+/-- Whether `t` is a type of keys of the kind `k` in the signature of the coverage, at the types of its elements
+(`keyC_sound`). -/
+def keyC (C : Coverage) (k : Kind) (t : Ty) : Bool :=
+  keyTyB C.sig.arity C.sig.paramKind C.sig.sig.elemKind C.sig.sig.foElem
+    ((List.range (top C)).map fun i => (i, elemTy C.elems i)) k t
+
+theorem keyC_sound {C : Coverage} {k : Kind} {t : Ty} (h : keyC C k t = true) :
+    (sigOf C).keyTy (fun i T => T = elemsAt C i) k t :=
+  keyTy_sigOf_map (fun i T hT hf => by
+      obtain ⟨j, -, hj⟩ := List.mem_map.1 hT
+      simp only [Prod.mk.injEq] at hj
+      obtain ⟨rfl, rfl⟩ := hj
+      exact (elemsAt_lt (foElem_lt hf)).symm) (keyTyB_sound h)
+
 /-- Whether the values of the type `t` of the kind `k` and those of `t'` correspond in both directions, where the
 variables `Γ` are in scope and `args` checks the parameters of functions: `t` may refine types that quantifiers may range over, the results and parameters of
 functions of these, dependent or not, their components, and, where `a`, the elements of
@@ -504,7 +519,7 @@ def refDetOf (C : Coverage) (J : Insts) (args : List (Id × Kind) → Ty → Ty 
     (fun Γ ps ps' u ks k => param_ids ps' == param_ids ps &&
       fnDetCheck C J args Γ (erase_params ps) (argTuple ps) (argTuple ps') u ks k)
     (quantBagCheck C J) (fieldSort C.sig C.names (argFnTyCheck C true J.args)) (fun a d s args args' k => quantInstCheck C J a s args args' k ||
-        hasFnInst J.fns D a d (s, args, args', k))
+        hasFnInst J.fns D a d (s, args, args', k)) (keyC C)
 
 /-- `refDetOf` where functions may take functions of the types that it checks, of any order up to `n`. -/
 def refDetCheck (C : Coverage) (J : Insts) : Nat → Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
@@ -581,7 +596,7 @@ def refTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (I J : Insts) (
     (refBagCheck C Te I) (fieldSort C.sig C.names (foPosTyCheck C F Te))
     (fun a d s args args' k =>
       refInstCheck C Te I a s args args' k && (a || foPosTyCheck C F Te (erase (.ADTType s args)) k) ||
-        hasFnInst I.fns D a d (s, args, args', k))
+        hasFnInst I.fns D a d (s, args, args', k)) (keyC C)
 
 /-- Whether the types of the variables that hold functions are encoded, and hold functions as
 `refTyCheck` says, with the sorts `F`, and those of `I` at type arguments with refinements, or of `J` in parameters of functions. -/
@@ -825,7 +840,7 @@ theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   obtain ⟨-, -, -, -, hki⟩ := sigOfCheck_sound hc
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
   have ex := (exactFns_or C).resolve_left hx
-  have := C.admits hok hO hTW hR hne (fun _ _ _ => Iff.rfl) hB.erased (fun t k hm he f h => let ⟨w, f', q, h1, h2, _⟩ := hf t k hm he f (.inl h); ⟨w, f', q, h1, h2⟩)
+  have := C.admits hok hO hTW hR hne (fun O' hO' => KeysK.at keysK_sigOf hO' C.names (elemsAt C)) hB.erased (fun t k hm he f h => let ⟨w, f', q, h1, h2, _⟩ := hf t k hm he f (.inl h); ⟨w, f', q, h1, h2⟩)
     (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
       simp only [stage]
       rw [κOf_lt (hki _ _ _ hm)]
@@ -1010,13 +1025,25 @@ theorem keysTyped_of {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat �
       obtain ⟨B, hB', -⟩ := enc_wbag (nb hi he) hY
       cases hB'
     · exact ex (.set h hk hn) he hx i gt
-  | @map t u kk kv h hv _ _ _ _ _ =>
+  | @map t u kk kv h hv hk hn hm hkk _ _ =>
     intro i hi _ he hdt gt
     cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.MapType t u))
     · obtain ⟨Y, hY⟩ := wb hdt hx
       obtain ⟨B, hB', -⟩ := enc_wbag (nb hi he) hY
       cases hB'
-    · exact ex (.map h hv ‹_› ‹_› ‹_›) he hx i gt
+    · exact ex (.map h hv hk hn hm hkk) he hx i gt
+  | inst h hc he hPc hw =>
+    intro i hi _ he' hdt gt
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names _)
+    · obtain ⟨Y, hY⟩ := wb hdt hx
+      rw [he] at hY
+      subst hY
+      have hp := inst_pure h
+      simp only [erase] at hp
+      cases hp with
+      | adt hs _ _ _ => exact absurd hs (hw _)
+      | prim hpr => cases hpr
+    · exact ex (.inst h hc he hPc hw) he' hx i gt
   | tupleNil =>
     intro i hi _ he hdt gt
     cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.TupleType []))
@@ -1096,7 +1123,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
     have h1 : programsCheck C.plain (elemTy C.elems) R0 Re = true := by
       simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
     simp only [programsCheck, Bool.and_eq_true] at h1
-    exact h1.2.2
+    exact h1.2.2.1
   generalize varOracle O C R0 Re Ls = O1 at *
   have hpos := (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) hc').move (sigOf_extends hfa)
   exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)

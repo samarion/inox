@@ -575,9 +575,9 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
       rw [ha'] at ha
       cases ha
       exact (tcv_of_has (plainSorts_ok L R) (hw' p hp).1.1).1 _ hT'
-    obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk_sub hO ⟨_, hGT, hAg⟩ hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
+    have hA := KeepsAdmitted.lamsOk_sub hO ⟨_, hGT, hAg⟩ hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
     have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (t.ctx R L s) (tcE_mono hAg _ _ _ hU') hB hV
-      tyAgree_nil hd
+      tyAgree_nil
     rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this
     exact this
   refine ⟨hself, ?_⟩

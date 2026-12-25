@@ -133,7 +133,7 @@ theorem typed_lambda {E : Env} {As : List Ty} {U : Ty} {ps : List Param} {b : Ex
     (hA : ∀ T ∈ erase_all (Intended.resolveA (env_types E) As), OpenTcv O P T ∧
       ∀ qa, O.ConsistentC qa → SameTyW False True (.admitted O P) (O.withAnswers qa) P T)
     (hU : ∀ qa, O.ConsistentC qa → SameTyW True
-      (∀ T ∈ erase_all (Intended.resolveA (env_types E) As), FoTy P T) (.admitted O P)
+      (∀ T ∈ erase_all (Intended.resolveA (env_types E) As), FoTy P T ∧ FoKeys P T) (.admitted O P)
         (O.withAnswers qa) P (erase (Intended.resolveT (env_types E) U)))
     (hr : ∀ qa, O.ConsistentC qa → ∀ n vs r, apply_with O qa P true n (.ClosureV ps b e) vs = .Ok r →
       openAns O (.have_types P E vs As) = true → HasTy O P E r U)
@@ -164,7 +164,7 @@ theorem typed_lambda_pi {E : Env} {qs : List Param} {U : Ty} {ps : List Param} {
     (hA : ∀ T ∈ erase_params (Intended.resolveP (env_types E) qs), OpenTcv O P T ∧
       ∀ qa, O.ConsistentC qa → SameTyW False True (.admitted O P) (O.withAnswers qa) P T)
     (hU : ∀ qa, O.ConsistentC qa → SameTyW True
-      (∀ T ∈ erase_params (Intended.resolveP (env_types E) qs), FoTy P T) (.admitted O P)
+      (∀ T ∈ erase_params (Intended.resolveP (env_types E) qs), FoTy P T ∧ FoKeys P T) (.admitted O P)
         (O.withAnswers qa) P (erase (Intended.resolveT (env_types E) U)))
     (hr : ∀ qa, O.ConsistentC qa → ∀ n vs r bs, bind_all (param_ids qs) vs = .Ok bs →
       apply_with O qa P true n (.ClosureV ps b e) vs = .Ok r →
@@ -200,7 +200,7 @@ theorem typed_lambda_settled {ok : Expr → Bool} {S : List Id} (hP : SettledPro
     (hA : ∀ T ∈ erase_all (Intended.resolveA (env_types E) As), OpenTcv O P T ∧
       ∀ qa, O.ConsistentC qa → SameTyW False True (.admitted O P) (O.withAnswers qa) P T)
     (hU : ∀ qa, O.ConsistentC qa → SameTyW True
-      (∀ T ∈ erase_all (Intended.resolveA (env_types E) As), FoTy P T) (.admitted O P)
+      (∀ T ∈ erase_all (Intended.resolveA (env_types E) As), FoTy P T ∧ FoKeys P T) (.admitted O P)
         (O.withAnswers qa) P (erase (Intended.resolveT (env_types E) U)))
     (hr : ∀ vs bs, bind_all (param_ids ps) vs = .Ok bs → O.DetC QEquiv.SQ (.have_types P E vs As) true →
       EvalTyIn O P (.Env (env_types e) (append_env bs (env_vars e))) b E U)

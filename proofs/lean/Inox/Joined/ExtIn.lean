@@ -142,7 +142,7 @@ theorem extIn_of [ByResults] (hR : ByResults.on → ResTold O P) : ∀ {T : Ty},
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .RefinementType _ _ _, h => by
-    simp only [extIn, Bool.and_eq_true] at h; exact .fo h.1 h.2
+    simp only [extIn, Bool.and_eq_true] at h; exact .fo h.1 (FoKeys.of_foKeys h.2)
 
 omit hO hTW [KeepsAdmitted O P] in
 theorem extIn_of_extTy [ByResults] : ∀ {T : Ty}, extTy P T = true → extIn P T = true
