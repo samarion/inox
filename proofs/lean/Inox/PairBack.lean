@@ -90,22 +90,6 @@ theorem ValChecks.bag {gt : List Inst} {A t : Ty} {xs : List BagEntry}
   simp only [value_checks, Bool.and_eq_true] at h
   exact fun x n hx => bag_checks_of_mem hE h.1.2 hx
 
-/-- The type in a set that checks. -/
-theorem ValChecks.set_type {gt : List Inst} {A t : Ty} {xs : List Value}
-    (h : ValChecks O P gt (.SetType A) (.SetV t xs)) : erase t = erase A := by
-  obtain ⟨L, w, hw, h⟩ := h
-  obtain ⟨u, ys, rfl, e, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
-  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact e.trans h.1.1
-
-/-- The types in a map that checks. -/
-theorem ValChecks.map_type {gt : List Inst} {A B k t : Ty} {xs : List MapEntry} {d : Value}
-    (h : ValChecks O P gt (.MapType A B) (.MapV k t xs d)) : erase k = erase A ∧ erase t = erase B := by
-  obtain ⟨L, w, hw, h⟩ := h
-  obtain ⟨k2, t2, ys, e, rfl, e1, e2, -, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
-  simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨e1.trans h.1.1.1, e2.trans h.1.1.2⟩
-
 end
 
 section
@@ -355,7 +339,8 @@ theorem bag_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat}
 
 /-- The values of the input that relate, for elements of `R'` among those of `R`, at the kind of a type of
 `Checked` and check are of the type, where those that relate to the elements in these types are. -/
-theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hG : SortsChecked O Ps P N S T0 κ D G)
+theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : DistinctAlike O Ps)
+    (hG : SortsChecked O Ps P N S T0 κ D G)
     (hs : ∀ i v v', R' i v v' → R i v v')
     (hR : ∀ i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', R' i v v' → ValChecks O Ps gt (T0 i) v →
       O.has_type Ps (.Env [] []) v (T0 i) = true) :
@@ -390,10 +375,30 @@ theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hG : Sor
       | bag _ _ _ _ _ hxs _ _ _ _ => exact canon_key hxs hm
     obtain ⟨x', hx'⟩ := this
     exact hR i h x x' hx' (hc.bag x n hm)
+  | @set A k h ih =>
+    intro he v v' hs' hr hc
+    simp only [erase, Ty.SetType.injEq] at he
+    obtain ⟨t, t', xs, xs', rfl, rfl, hx, ht⟩ := rel_set_inv hr
+    refine (set_typed_iff hO hT).2 ⟨_, _, rfl, ?_, fun x hx' => ?_, hc.set_distinct hE⟩
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.set_type
+    · obtain ⟨x', hx1, hr⟩ := hx.left' x hx'
+      exact ih he (by have := set_size t hx'; omega) hr (hc.set x hx')
+  | @map A B kk kv _ _ ihk ihv =>
+    intro he v v' hs' hr hc
+    simp only [erase, Ty.MapType.injEq] at he
+    obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hx, hd, ht, ht'⟩ := rel_map_inv hr
+    refine (map_typed_iff hO hT).2 ⟨_, _, _, _, rfl, ?_, ?_,
+      ihv he.2 (by have := default_size d xs kt vt; omega) hd hc.map.1, fun k w hm => ?_, hc.map_distinct hE⟩
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.map_type.1
+    · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hc.map_type.2
+    · obtain ⟨⟨k', w'⟩, hm1, hr⟩ := hx.left' _ hm
+      have c := hc.map.2 _ _ hm
+      have z := map_size (d := d) kt vt hm
+      exact ⟨ihk he.1 (by omega) hr.1 c.1, ihv he.2 (by omega) hr.2 c.2⟩
   | @sort s args k h =>
     intro _ v v' hs' hr hc
-    obtain ⟨ha, hI, tps, hE⟩ := hG s args k h
-    exact sort_back (Z := False) hO hT hE ha predsBack_none (invBack_none hI) hup
+    obtain ⟨ha, hI, tps, hS⟩ := hG s args k h
+    exact sort_back (Z := False) hO hT hS ha predsBack_none (invBack_none hI) hup
       (fun T k h he v v' hs hr _ hc => ihm h.1 he hs hr hc) hs' hr (fun z => z.elim) hc
   | tupleNil =>
     intro _ v v' _ hr _
@@ -412,79 +417,11 @@ theorem checked_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hG : Sor
 
 /-! ## Types without bags and functions -/
 
-/-- The types of `PureTy` don't use the datatype of the encoder, where the sorts have none of its name. -/
-theorem noBag_resolve_pure (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Pr : Id → Expr → Prop}
-    (hW : ∀ d, D N.wbag ≠ some d) : ∀ (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding},
-      PureTy D ok Pr B T → Cond D ok Pr n B tenv tenv' → noBag N (erase (O.resolve tenv T)) = true := by
-  intro n
-  induction n using Nat.strongRecOn with
-  | _ n ihn =>
-  intro B T tenv tenv' h
-  have all : ∀ {ts : List Ty}, (∀ t ∈ ts, noBag N (erase (O.resolve tenv t)) = true) →
-      noBags N (erase_all (O.resolve_all tenv ts)) = true := by
-    intro ts
-    induction ts with
-    | nil => intro _; rw [hO.resolve_all]; simp only [erase_all, noBags]
-    | cons t ts ih =>
-      intro h
-      rw [hO.resolve_all]
-      simp only [erase_all, noBags, h t List.mem_cons_self, ih fun t ht => h t (List.mem_cons_of_mem _ ht),
-        Bool.and_true]
-  induction h with
-  | int | bool => intro _; rw [hO.resolve]; rfl
-  | prim h => intro _; cases h <;> (rw [hO.resolve]; rfl)
-  | @tparam a h =>
-    intro hC
-    cases n with
-    | zero => simp only [Cond] at hC; subst hC; simp at h
-    | succ m =>
-      obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, hok, hC'⟩ := hC a h
-      rw [hO.resolve]
-      simp only [h1]
-      exact ihn m (Nat.lt_succ_self m) hu hC'
-  | tuple _ ih =>
-    intro hC
-    rw [hO.resolve]
-    simpa only [erase, noBag] using all fun t ht => ih t ht hC
-  | set _ _ ih => intro hC; rw [hO.resolve]; simpa only [erase, noBag] using ih hC
-  | map _ _ _ _ ih ih' =>
-    intro hC; rw [hO.resolve]; simp only [erase, noBag, ih hC, ih' hC, Bool.and_true]
-  | refine _ _ _ ih => intro hC; rw [hO.resolve]; simpa only [erase] using ih hC
-  | @adt s args tps ctors hs _ _ _ ih =>
-    intro hC
-    rw [hO.resolve]
-    simp only [erase, noBag, Bool.and_eq_true, bne_iff_ne]
-    exact ⟨fun e => hW _ (e ▸ hs), all fun t ht => ih t ht hC⟩
-  | @sigma ps u _ _ _ ih ihu =>
-    intro hC
-    have base : ∀ t, noBag N (erase (O.resolve tenv (baseTy t))) = true →
-        noBag N (erase (O.resolve tenv t)) = true := by
-      intro t h
-      cases t with
-      | RefinementType _ _ _ => rw [hO.resolve]; simpa only [baseTy, erase] using h
-      | _ => exact h
-    have params : ∀ ps, (∀ p ∈ ps, noBag N (erase (O.resolve tenv (paramTy p))) = true) →
-        noBags N (erase_params (O.resolve_params tenv ps)) = true := by
-      intro ps
-      induction ps with
-      | nil => intro _; rw [hO.resolve_params]; simp only [erase_params, noBags]
-      | cons p ps ih =>
-        intro h
-        cases p
-        rw [hO.resolve_params]
-        simp only [erase_params, noBags, Bool.and_eq_true]
-        exact ⟨h _ List.mem_cons_self, ih fun p hp => h p (List.mem_cons_of_mem _ hp)⟩
-    rw [hO.resolve]
-    simp only [erase, noBag]
-    exact noBags_append N (params ps fun p hp => base _ (ih p hp hC))
-      (by simp only [noBags, base _ (ihu hC), Bool.and_true])
-
 theorem tyEnc_back {t t' : Ty} (ht : encTy N (erase t') = erase t' ∧ noBag N (erase t') = true)
-    (h : TyEnc N t t') : t = t' := by
-  rcases h.2.1 with e | hn
+    (h : TyEnc N t t') : erase t = erase t' := by
+  rcases h.2 with e | hn
   · exact e.symm
-  · have e := encTy_inj ht.2 hn (ht.1.trans h.1)
-    exact (h.2.2 (by rw [← e, ht.1])).symm
+  · exact (encTy_inj ht.2 hn (ht.1.trans h.1)).symm
 
 /-- What `Rel` relates to, for values of the encoded program. -/
 theorem relBack_pureRel : PureRel S (fun t => encTy N t = t ∧ noBag N t = true)
@@ -509,14 +446,15 @@ theorem relBack_pureRel : PureRel S (fun t => encTy N t = t ∧ noBag N t = true
   set h ht := by
     obtain ⟨t', _, xs', _, rfl, e, he, ht'⟩ := rel_set_inv h
     cases e
-    exact ⟨_, by rw [tyEnc_back ht ht'], he.symm⟩
+    exact ⟨_, _, rfl, tyEnc_back ht ht', he.symm⟩
   map h ht hu := by
     obtain ⟨kt', _, vt', _, xs', _, d', _, rfl, e, he, hd, hk', hv'⟩ := rel_map_inv h
     cases e
-    exact ⟨_, _, by rw [tyEnc_back ht hk', tyEnc_back hu hv'],
+    exact ⟨_, _, _, _, rfl, tyEnc_back ht hk', tyEnc_back hu hv',
       he.symm.imp fun a b h => by cases a; cases b; exact h, hd⟩
 
-/-- A value of the input that relates to a typed value of a type of `PureTy` is that value. -/
+/-- A value of the input that relates to a typed value of a type of `PureTy` is that value, up to refinements in the
+types of sets and maps. -/
 theorem pure_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) (hW : ∀ d, S.sorts N.wbag ≠ some d) {t : Ty}
     (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t) (vars vars' : List Binding) {v v' : Value}
@@ -525,12 +463,30 @@ theorem pure_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have hO := hB.sound
   have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
-  rw [pureRel_eq hO hSo relBack_pureRel (fun h hC => ⟨encTy_resolve_pure hO N h hC,
+  rw [has_type_ev hB.typing (pureRel_eq hO hSo relBack_pureRel (fun h hC => ⟨encTy_resolve_pure hO N h hC,
     noBag_resolve_pure hO hW _ h hC⟩) hB.sortsP pP (sizeOf v') v' (Nat.le_refl _) 0 vars' h (by simp [Cond])
-    hv v hr]
+    hv v hr)]
   rw [has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v') v'
     (Nat.le_refl _) 0 vars vars' h (by simp [Cond])]
+  exact hv
+
+/-- A value of the input that relates to a typed value of a type of `InstKind` is that value. -/
+theorem inst_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hW : ∀ d, S.sorts N.wbag ≠ some d) (hPc : S.PCtorsOk)
+    {t : Ty} {k : Kind} (h : S.inst [] t k) (vars vars' : List Binding) {v v' : Value}
+    (hr : Rel O P N R E T0 S k v v') (hv : O.has_type P (.Env [] vars') v' t = true) :
+    O.has_type Ps (.Env [] vars) v t = true := by
+  have hO := hB.sound
+  have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  rw [has_type_ev hB.typing (instRel_eq hO hSo hPc relBack_pureRel relBack_appRel
+    (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩)
+    (fun h hC => ⟨encTy_resolve_pure hO N h hC, noBag_resolve_pure hO hW _ h hC⟩) hB.sortsP pP
+    (sizeOf v') v' (Nat.le_refl _) 0 vars' h rfl hv v hr)]
+  rw [has_type_same hO hB.sortsS hB.sortsP (sortsWF_true hSo.1) pS pP
+    (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v') v'
+    (Nat.le_refl _) 0 vars vars' (inst_pure h) (by simp [Cond])]
   exact hv
 
 /-! ## Types with bags -/
@@ -645,13 +601,13 @@ def OwnedBack (O : Oracle) (Ps : Program) (R : Nat → Value → Value → Prop)
 /-- The elements `i` of `base_exists` of a type of `Checked` are of `OwnedBack`. -/
 theorem elems_ownedBack
     (hB : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2)
-    (hG : SortsChecked O Ps P N S T0 κ D G) {i : Nat} (hx : Checked S T0 κ D G (T0 i) (κ i)) :
+    (hE : DistinctAlike O Ps) (hG : SortsChecked O Ps P N S T0 κ D G) {i : Nat} (hx : Checked S T0 κ D G (T0 i) (κ i)) :
     OwnedBack O Ps (elems O Ps P N T0 S κ) T0 i := by
   intro gt v v' ⟨n, hr⟩ hc
   induction n generalizing i v v' with
   | zero => exact hr.elim
   | succ n ih =>
-    exact checked_back hB hG (fun i v v' h => ⟨n, h⟩) (fun i hi v v' hr hc => ih hi v v' hr hc) _ hx
+    exact checked_back hB hE hG (fun i v v' h => ⟨n, h⟩) (fun i hi v v' hr hc => ih hi v v' hr hc) _ hx
       (hB.erased i) (Nat.lt_succ_self _) hr hc
 
 /-- **The elements `i` of a type of `PairTy` are typed in the input where they relate to a typed value and

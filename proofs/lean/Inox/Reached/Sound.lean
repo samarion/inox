@@ -766,6 +766,33 @@ theorem uconst_inj {a b : native_String} {A B : SmtType}
     (h : SmtTerm.UConst a A = SmtTerm.UConst b B) : a = b := by
   cases h; rfl
 
+/-- A call that evaluation goes through in the body of a function, with the arguments of a call of
+the function for its parameters. -/
+theorem called_of_subst (hS : SigOk D S) {s : Sig} (hs : s ∈ S)
+    {ps : List (native_String × SmtType)} (hpe : ps = ptys D s.params) {us : List SmtTerm}
+    {M : SmtModel} {s2 : Sig} (hs2 : s2 ∈ S) {us0 : List SmtTerm} {vs0 : List Value}
+    (hus0 : us0.map (fun u => __smtx_model_eval M (substSmt (bindParams ps us) u)) =
+      vs0.map (trV D))
+    (hvs0 : List.Forall₂ (HasV D) vs0 (s2.params.map Prod.snd))
+    (hcall0 : ∃ n v, SRes G O P n s2 vs0 v) :
+    Called G O P D S M
+      (substSmt (bindParams ps us) (spine (.UConst (nm s2.name) (s2.toDef D).ty) us0)) := by
+  refine ⟨s2, hs2, us0.map (substSmt (bindParams ps us)), vs0, ?_, ?_, hvs0, hcall0⟩
+  · rw [substSmt_spine]
+    congr 1
+    simp only [substSmt, substConst]
+    rw [List.find?_eq_none.mpr]
+    intro b hb hbe
+    simp only [Bool.and_eq_true, beq_iff_eq] at hbe
+    have hm := mem_bindParams hb
+    rw [hpe] at hm
+    simp only [ptys, List.mem_map] at hm
+    obtain ⟨q, hq, hqe⟩ := hm
+    have h1 : nm q.1 = b.1 := congrArg Prod.fst hqe
+    exact hS.fresh s hs q hq s2 hs2 (nm_inj (h1.trans hbe.1))
+  · rw [List.map_map]
+    exact hus0
+
 /-- A call that the body of a call that gives a value reaches gives a value. -/
 theorem called_of_reachesBody [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G O P D S s e)
@@ -794,21 +821,7 @@ theorem called_of_reachesBody [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS :
     exact eval_subst hσ M _ (noBinder_tr h')
   obtain ⟨s2, hs2, us0, vs0, rfl, hus0, hvs0, hcall0⟩ :=
     called_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
-  refine ⟨s2, hs2, us0.map (substSmt (bindParams e.params us)), vs0, ?_, ?_, hvs0, hcall0⟩
-  · rw [substSmt_spine]
-    congr 1
-    simp only [substSmt, substConst]
-    rw [List.find?_eq_none.mpr]
-    intro b hb hbe
-    simp only [Bool.and_eq_true, beq_iff_eq] at hbe
-    have hm := mem_bindParams hb
-    rw [hpe] at hm
-    simp only [ptys, List.mem_map] at hm
-    obtain ⟨q, hq, hqe⟩ := hm
-    have h1 : nm q.1 = b.1 := congrArg Prod.fst hqe
-    exact hS.fresh s hs q hq s2 hs2 (nm_inj (h1.trans hbe.1))
-  · rw [List.map_map]
-    exact hus0
+  exact called_of_subst hS hs hpe hs2 hus0 hvs0 hcall0
 
 theorem noVarB_andT : ∀ ts : List SmtTerm, (∀ t ∈ ts, noVarB t = true) →
     noVarB (andT ts) = true

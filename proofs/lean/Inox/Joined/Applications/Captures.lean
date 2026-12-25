@@ -200,17 +200,21 @@ def interpTy (R : InputRead) (f : Id) (θ : List Ty) : Ty :=
   tyAt ((R.unintTparams f).zip θ) (R.unintTy f)
 
 /-- What the classes by results need of the link: the semantics gives its types to the values of the
-classes (`ResultsOk`), these are the values of the types of the functions that apply function values,
+classes (`ResultsOk`), these are the values of the types of the functions that apply function values, or
+the types are ones whose function values needn't terminate and are the same as themselves as functions (`selfFn`),
 and the relation of the classes speaks of the types of the variables that lambdas capture. -/
 class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
   res : ByResults.on → ResultsOk O R.program
   app : ByResults.on → ∀ g T, L.appTy R g = some T →
-    toldTy true true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
-  tight : ByResults.on → ∀ g T, L.appTy R g = some T → R.loose T = false
+    (toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∨
+      selfFn R.loosePats R.ctors R.sorts (erase T) = true) ∧ perTy R.program (erase T) = true
+  looses : ByResults.on → ByResults.looses = R.loosePats
   cap : ByResults.on → ∀ c x T, L.laTy R c x = some T → perTy R.program (erase T) = true
   var : ByResults.on → ∀ x T, R.vars.lookup x = some T → (L.fk R T).isSome = true →
-    toldTy true true R.ctors R.sorts (erase T) = true ∧
-      (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true)
+    toldTy R.loosePats true true R.ctors R.sorts (erase T) = true ∧
+        (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true) ∨
+      (selfFn R.loosePats R.ctors R.sorts (erase T) = true ∨ L.kfIn R = true ∧ R.innerOk (R.tyOf x T) = true) ∧
+        perTy R.program (erase T) = true
   tot : ByResults.on → R.total = true
   quant : L.qt = true → ByResults.on
   mono : ByResults.on → ∀ f θ, L.θs.lookup f = some θ →
@@ -239,6 +243,72 @@ noncomputable def decodeK (K : CMap) (C : Codes) (Cd : Vals) (CT : DCodes) (k : 
   if h : ∃ u v', Has K.kinds Cd k u ∧ VK K C k u v' CT ∧ canonD v' = canonD v then h.choose
   else .UnitV
 
+/-- The value that a value `v` of the kind `tdK d k` is lowered to at the kind `k`: the components of
+the construction of a datatype of tuples, as a tuple. -/
+def untdK : Option Id → LK → Value → Value
+  | some _, .tuple _, .ADTV _ _ vs => .TupleV vs
+  | _, _, v => v
+
+/-- The values of a tuple that Logos passes as a construction of its components are those of its kind. -/
+theorem has_tdK {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {d : Option Id} {k : LK}
+    {w : Value} : Has T Cd (tdK d k) w ↔ Has T Cd k w := by
+  cases d with
+  | none => rw [tdK_none]
+  | some c =>
+    cases k
+    case tuple ks =>
+      show Has T Cd (.tupd c ks) w ↔ Has T Cd (.tuple ks) w
+      exact ⟨fun h => by cases h; assumption, fun h => by cases w <;> first | exact .tupd h | cases h⟩
+    all_goals exact Iff.rfl
+
+/-- A value of the kind `tdK d k` is lowered at the kind `k` to `untdK` of what it is lowered to. -/
+theorem vk_tdK {K : CMap} {C : Codes} {CT : DCodes} {d : Option Id} {k : LK} {w v : Value}
+    (h : VK K C (tdK d k) w v CT) : VK K C k w (untdK d k v) CT := by
+  cases d with
+  | none => rw [tdK_none] at h; exact h
+  | some c =>
+    cases k
+    case tuple ks =>
+      change VK K C (.tupd c ks) w v CT at h
+      cases w <;> cases v <;> simp only [VK] at h
+      exact h.2
+    all_goals exact h
+
+/-- What a value of the kind `tdK d k` is lowered to is lowered to in another way where it is so at `k`. -/
+theorem vk_tdK_mono {K K' : CMap} {C C' : Codes} {CT CT' : DCodes} {d : Option Id} {k : LK} {w v : Value}
+    (hk : ∀ v, VK K C k w v CT → VK K' C' k w v CT') (h : VK K C (tdK d k) w v CT) :
+    VK K' C' (tdK d k) w v CT' := by
+  cases d with
+  | none => rw [tdK_none] at h ⊢; exact hk _ h
+  | some c =>
+    cases k
+    case tuple ks =>
+      change VK K C (.tupd c ks) w v CT at h
+      change VK K' C' (.tupd c ks) w v CT'
+      cases w <;> cases v <;> simp only [VK] at h ⊢
+      rename_i vs _ _ vs'
+      exact ⟨h.1, hk (.TupleV vs') h.2⟩
+    all_goals exact hk _ h
+
+/-- Values of the kind `tdK d k` that are lowered to values of the same normal form are lowered at the kind
+`k` to values of the same normal form. -/
+theorem canon_untdK {K K' : CMap} {C C' : Codes} {CT CT' : DCodes} {d : Option Id} {k : LK}
+    {w u v v' : Value} (hv : VK K C (tdK d k) w v CT) (hu : VK K' C' (tdK d k) u v' CT')
+    (hc : canonD v' = canonD v) :
+    canonD (untdK d k v') = canonD (untdK d k v) := by
+  cases d with
+  | none => exact hc
+  | some c =>
+    cases k
+    case tuple ks =>
+      change VK K C (.tupd c ks) w v CT at hv
+      change VK K' C' (.tupd c ks) u v' CT' at hu
+      cases w <;> cases v <;> simp only [VK] at hv
+      cases u <;> cases v' <;> simp only [VK] at hu
+      simp only [canonD, Value.ADTV.injEq] at hc
+      simp only [untdK, canonD, hc.2.2]
+    all_goals exact hc
+
 /-- The value of the variable `x` that the lambda `c` captures, from the one that the query passes: a
 function value of its code, where `capG` reads `x` as one, and otherwise a value of the type of
 `Link.lt` that is lowered to it. -/
@@ -251,7 +321,7 @@ noncomputable def Link.dec (L : Link) (O : Oracle) (cd : Ty → Value → Int) (
       decodeT O R.program cd (L.dTy R g) j
     | _ => .UnitV
   | none => decodeK (L.sig R).cmap (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L)
-      (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x))
+      (tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)))
 
 /-- `Link.dec` of each variable that the lambda `c` captures. -/
 noncomputable def Link.decs (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead)
@@ -699,14 +769,28 @@ theorem trV_inj_kept {D : List Data} {v v' : Value} {T : Ty} (h : WitV.WitV0 v T
   exact trV_inj_plain (D := []) ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ (S := []) rfl v v' T
     (kept_plainQ h.1) (kept_hasV h) (kept_hasV h') (by rw [hn h, hn h', he])
 
-/-- `CodeTy` of a function value that Inox types in every environment. -/
+/-- The function values of a type of `toldTy` are total. -/
+theorem loose_of_told {R : InputRead} {T : Ty} (h : toldTy R.loosePats true true R.ctors R.sorts (erase T) = true)
+    (ha : isArrow T = true) : R.loose T = false := by
+  have h := toldTy_tight h
+  unfold isArrow at ha
+  split at ha
+  · simp only [InputRead.loose, erase, looseIn_up (tightTy_fn h).1, Bool.and_false]
+  · simp only [InputRead.loose, erase, looseIn_up (tightTy_fn h).1, Bool.and_false]
+  · cases ha
+
+/-- `CodeTy` of a function value that Inox types in every environment, or of a type whose function values
+needn't terminate. -/
 theorem codeTy_of_typed {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] {g : Id} {w : Value} {T : Ty}
     (hT : L.appTy R g = some T) (h : FunPlain O R T w)
     (ht : R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) :
     CodeTy O R L g w :=
   ⟨T, hT, h, fun hc => ht (clTyped_loose hc hT), fun on =>
-    (((PerLink.res (L := L) on).told _ (PerLink.app (O := O) on _ _ hT).1 [] w).1
-      (ht (PerLink.tight (O := O) on _ _ hT) [])).2 on⟩
+    let ⟨h1, hp⟩ := PerLink.app (O := O) on _ _ hT
+    h1.elim (fun h1 => (((PerLink.res (L := L) on).told _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) [] w).1
+        (ht (loose_of_told h1 h.1) [])).2 on)
+      fun h1 => (PerLink.res (L := L) on).loose _ _ ((PerLink.looses (O := O) (R := R) (L := L) on) ▸ h1) hp
+        (erase_erase T) h.2⟩
 
 /-- An argument `x` of a parameter of the type `T` of a function value, that, where `T` is a type of
 function values of `H`, Inox gives the erasure of `T` in any environment of variables, and that the

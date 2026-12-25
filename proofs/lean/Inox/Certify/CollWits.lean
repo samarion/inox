@@ -36,9 +36,10 @@ set_option linter.concreteInstances false
 
 variable [ByResults]
 
-/-- The types and the kinds of the keys of maps that the conclusions of typings read (`linkBuild`). -/
-def collKey (R : InputRead) (L : Link) : List TypeBinding → Ty → LK → Bool := fun tenv U k =>
-  cmpTy false (cmpSorts false R.ctors R.sorts) cmpDepth tenv U && foK (L.sig R).eqSorts k
+/-- The checks of the keys of maps that the conclusions of typings read (`linkBuild`). -/
+def collKey (R : InputRead) (L : Link) : KeyChk where
+  ok := fun tenv U k => cmpTy false (cmpSorts false R.ctors R.sorts) cmpDepth tenv U && foK (L.sig R).eqSorts k
+  tag := (L.sig R).keyTyB
 
 /-- No assumption of the query, no function or variable of it and none of the arguments `ws` mentions
 the constants of `w`, and the constants of the steps of `r` are apart from them and from the set or the

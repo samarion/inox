@@ -52,18 +52,18 @@ theorem constsBy_find {g : Id} {c : Id × Ty × Ty} (h : cs.find? (·.1 == g) = 
 
 /-- A function of `cs` is answered with a constant map. -/
 theorem constsBy_const {g : Id} (h : cs.any (·.1 == g) = true) :
-    ∃ K V, constsBy cs G g = some (constG K V) := by
+    ∃ K V, (cs.find? (·.1 == g)).map (·.2.1) = some K ∧ constsBy cs G g = some (constG K V) := by
   cases hf : cs.find? (·.1 == g) with
   | none =>
     obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
     exact absurd he (by simpa using List.find?_eq_none.mp hf c hc)
-  | some c => exact ⟨_, _, constsBy_find hf⟩
+  | some c => exact ⟨_, _, rfl, constsBy_find hf⟩
 
 /-- **The functions of `cs` evaluate to the constant maps of their arguments**, on any graph that
 answers them as `constsBy` does. -/
-theorem constOk_of_constG {G' : Graph} {O : Oracle} {P : Program} {g : Id}
-    (h : ∃ K V, G' g = some (constG K V)) : ConstOk G' O P g := by
-  obtain ⟨K, V, h⟩ := h
-  exact constOk_graph h
+theorem constOk_of_constG {G' : Graph} {O : Oracle} {P : Program} {g : Id} {A0 : Option Ty}
+    (h : ∃ K V, (∀ K', A0 = some K' → K = K') ∧ G' g = some (constG K V)) : ConstOk G' O P g A0 := by
+  obtain ⟨K, V, hA, h⟩ := h
+  exact constOk_graph h hA
 
 end Inox.Lowered

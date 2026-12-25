@@ -545,10 +545,10 @@ theorem valC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       rw [fevalA]
       simp only [feval_boolA, ev_mono hO (le_max_left n m) hx, ev_mono hO (le_max_right n m) hy,
         dite_true]
-  | ite hc ha hb ihc iha ihb =>
+  | ite hc ha hb ihk iha ihb =>
     intro w N env hA
     simp only [valC]
-    rcases ihc hA with h | ⟨n, x, hx⟩
+    rcases ihk hA with h | ⟨n, x, hx⟩
     · exact .inl h.left
     obtain ⟨b, rfl, hbt⟩ := hA.bool hO hty hS hP hc hx
     cases b with

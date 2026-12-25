@@ -67,13 +67,13 @@ theorem collsOk_openO (hTW : O.TypingWF P) : CollsOk (.admitted O P) (openO O) P
 
 /-- Values of a first-order type of one class are of one class with every oracle. -/
 theorem sameO_fo_oracle {O1 O' : Oracle} {T : Ty}
-    (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) {a b : Value}
+    (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) (hKc : FoKeysB P T) {a b : Value}
     (h : SameO (.admitted O P) O1 P T a b) :
     SameO (.admitted O P) O' P T a b := by
   have hc := sameW_fo (Ws := (· = O1)) rfl hT h
   have ha := tcv_valTy (sameO_self h).1.1
   have hb := tcv_valTy (sameO_self h).2.1
-  exact sameO_tr (.perm hT ha hb hc) (.perm hT hb ha hc.symm)
+  exact sameO_tr (.perm hT hKc.keys ha hb hc) (.perm hT hKc.keys hb ha hc.symm)
     (.off (sameO_self h).1.1) (.off (sameO_self h).2.1)
 
 /-- Values of type-checked closures are of their own class, with every oracle. -/
@@ -330,7 +330,8 @@ def CtOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn 
   | .RefinementType x B p => CtOk P GT er opn both same Γ B ∧
     (tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
       lamsPure (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = true) ∧
-    (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase B) = true)
+    (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase B) = true ∧
+      foKeys (pCs P) (pSs P) (erase B) = true)
   | .TupleType Ts => CtOks P GT er opn both same Γ Ts
   | .FunctionType As U => er = true ∧ FreeTy (totalFns P) (.FunctionType As U) ∨
     (tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all As) = true ∧
@@ -358,7 +359,8 @@ def CtOkP (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn
     (Γ : List (Id × Ty)) : List Param → Prop
   | [] => True
   | .Param x T :: ps => CtOk P GT er opn both same Γ T ∧
-    (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true) ∧
+    (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true ∧
+      foKeys (pCs P) (pSs P) (erase T) = true) ∧
     CtOkP P GT er opn both false ((x, T) :: Γ) ps
 end
 
@@ -585,7 +587,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     rw [has_type_ref hO hTW] at hu ⊢
     refine ⟨has_type_csame B hT.1 hb hbo het hs hE hEM hM hS htv hu.1 hv hN, ?_⟩
     have hc : SameO (.admitted O P) O P (erase B) u v := hbo.elim hS fun ho =>
-      hT.2.2.elim hS fun h => sameO_fo_oracle h (hM ho)
+      hT.2.2.elim hS fun h => sameO_fo_oracle h.1 h.2 (hM ho)
     have hE' := cenv_cons hE x hc
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
@@ -823,7 +825,7 @@ theorem sigma_csame : ∀ (ps : List Param) (U : Ty) {er opn both same : Bool}
     | u :: us, hu, hM, hS =>
       simp only [SigmaTyped, env_bind] at hu ⊢
       have hc := hbo.elim (fun h => (hS h).1) fun ho =>
-        hT.2.1.elim (fun h => (hS h).1) fun h => sameO_fo_oracle h (hM ho).1
+        hT.2.1.elim (fun h => (hS h).1) fun h => sameO_fo_oracle h.1 h.2 (hM ho).1
       refine ⟨has_type_csame T hT.1 hb hbo het hs hE hEM (fun h => (hM h).1) (fun h => (hS h).1)
           htv hu.1 (fun h => by cases hv h; assumption) fun h => hN h _ (.head _),
         sigma_csame ps U hT.2.2 hb hbo het (fun h => hU (fun h' => by simp at h'))

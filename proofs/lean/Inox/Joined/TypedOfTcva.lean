@@ -247,9 +247,9 @@ theorem ctorTys_resolve {s c c' n : Id} {tps Fs : List Ty} {fs : List Param} {tp
         Quotient.erase_simple _ (simple_resolved (bind_simple ht tparams) hp.1)]
   · cases hF
 
-/-- The function values of `TCVA` meet what it asks of them. -/
+/-- The function values of `TCVA` meet what it asks of them, or are opaque. -/
 theorem tcva_ask {A : Ask} {Ts : List Ty} {U : Ty} {v : Value}
-    (h : TCVA A P (.FunctionType Ts U) v) : A (.FunctionType Ts U) v := by
+    (h : TCVA A P (.FunctionType Ts U) v) : CloAsk A Ts U v := by
   cases h with
   | base h => simp [baseV] at h
   | clo => rename_i h; exact h.out
@@ -265,29 +265,46 @@ theorem all_typed (hT : O.Answered) {env : Env} {T : Ty} : ∀ {xs : List Value}
     exact hT.step fun qa hq => by
       simp only [Oracle.rhsWith, hq.2 _ _ h1, hq.2 _ _ h2, Bool.and_self]
 
+/-- A predicate on values that holds of the parts of the values it holds of, through data. -/
+structure Descends (P : Program) (D : Ty → Value → Prop) : Prop where
+  tuple : ∀ {Ts xs}, D (.TupleType Ts) (.TupleV xs) → ∀ T x, (T, x) ∈ Ts.zip xs → D T x
+  adt : ∀ {s tps c t xs Fs}, D (.ADTType s tps) (.ADTV c t xs) → ctorTys (pCs P) (pSs P) s tps c = some Fs →
+    ∀ T x, (T, x) ∈ (erase_all Fs).zip xs → D T x
+  set : ∀ {T t xs}, D (.SetType T) (.SetV t xs) → ∀ x ∈ xs, D T x
+  bag : ∀ {T t xs}, D (.BagType T) (.BagV t xs) → ∀ x k, BagEntry.BagEntry x k ∈ xs → D T x
+  map : ∀ {K V k t xs d}, D (.MapType K V) (.MapV k t xs d) →
+    (∀ a c, MapEntry.MapEntry a c ∈ xs → D K a ∧ D V c) ∧ D V d
+
+theorem descends_true : Descends P fun _ _ => True :=
+  ⟨fun _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ => trivial,
+    fun _ => ⟨fun _ _ _ => ⟨trivial, trivial⟩, trivial⟩⟩
+
 variable (hO : O.SoundRest) (hT : O.Answered) {A : Ask} {ok : Ty → Prop} (hP : PartsIn P ok)
-  (hA : ∀ T v, ok T → TCVA A P T v → A T v → Ask.typed O P T v)
-include hO hT hP hA
+  {D : Ty → Value → Prop} (hD : Descends P D)
+  (hA : ∀ T v, ok T → TCVA A P T v → D T v → A T v → Ask.typed O P T v)
+  (hopq : ∀ Ts U v, ok (.FunctionType Ts U) → TCVA A P (.FunctionType Ts U) v →
+    D (.FunctionType Ts U) v → A (opaqueTy Ts U) v → Ask.typed O P (.FunctionType Ts U) v)
+include hO hT hP hD hA hopq
 
 set_option linter.unusedSectionVars false in
 mutual
 /-- Inox gives the values of `TCVA` at a type without refinements this type, where what these are
 asked of their parts, at the types `ok`, gives what Inox checks beyond the types. -/
-theorem typed_of_tcva : ∀ {T : Ty} {v : Value}, TCVA A P T v → ok T → erase T = T →
+theorem typed_of_tcva : ∀ {T : Ty} {v : Value}, TCVA A P T v → D T v → ok T → erase T = T →
     O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true
-  | .FunctionType _ _, _, h, hk, _ => hA _ _ hk h (tcva_ask h)
-  | _, _, .base h, _, _ => base_typed hT h
-  | _, _, .tuple h, hk, he => by
-    have h1 := types_of_tcvla h (hP.tuple hk) (by simpa only [erase, Ty.TupleType.injEq] using he)
+  | .FunctionType _ _, _, h, hd, hk, _ => (tcva_ask h).elim (hA _ _ hk h hd) (hopq _ _ _ hk h hd)
+  | _, _, .base h, _, _, _ => base_typed hT h
+  | _, _, .tuple h, hd, hk, he => by
+    have h1 := types_of_tcvla h (hD.tuple hd) (hP.tuple hk) (by simpa only [erase, Ty.TupleType.injEq] using he)
     exact hT.step fun qa hq => by simp only [Oracle.rhsWith, hq.2 _ _ (h1.1)]
-  | .ADTType s tps, _, .adt (c := c) (xs := xs) (hA := hA0) hF h heq hta, hk, he => by
+  | .ADTType s tps, _, .adt (c := c) (xs := xs) (hA := hA0) hF h heq hta, hd, hk, he => by
     have hta := hta.symm
     subst hta
     have h0 := TCVA.adt (hA := hA0) hF h heq rfl
     have ht : erase_all tps = tps := by simpa only [erase, Ty.ADTType.injEq, true_and] using he
-    have h1 := types_of_tcvla h (hP.adt hk hF) (erase_all_erase_all _)
+    have h1 := types_of_tcvla h (hD.adt hd hF) (hP.adt hk hF) (erase_all_erase_all _)
     have hF' := hF
-    have hA' := hA _ _ hk h0 hA0.out
+    have hA' := hA _ _ hk h0 hd hA0.out
     simp only [Ask.typed, AdtAsk] at hA'
     unfold ctorTys at hF'
     split at hF'
@@ -314,84 +331,87 @@ theorem typed_of_tcva : ∀ {T : Ty} {v : Value}, TCVA A P T v → ok T → eras
         | some f => exact hq.2 _ _ (hi f rfl)
       · cases hF'
     · cases hF'
-  | _, _, .prop _ _ _ _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
-  | _, _, .set (hA := hA0) h hok, hk, he => by
+  | _, _, .prop _ _ _ _, _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
+  | _, _, .set (hA := hA0) h hok, hdd, hk, he => by
     have h0 := TCVA.set (hA := hA0) h hok
     have h1 := all_typed (env := .Env [] []) hT
-      (elems_of_tcvea h (hP.set hk) (by simpa only [erase, Ty.SetType.injEq] using he))
+      (elems_of_tcvea h (hD.set hdd) (hP.set hk) (by simpa only [erase, Ty.SetType.injEq] using he))
     simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-    have hd := hA _ _ hk h0 hA0.out
+    have hd := hA _ _ hk h0 hdd hA0.out
     simp only [Ask.typed] at hd
     exact hT.step fun qa hq => by
       simp only [Oracle.rhsWith, hq.2 _ _ h1, env_types, Quotient.resolve_nil hO, hok.1,
         decide_true, Bool.true_and, decide_eq_true_eq]
       exact hd
-  | _, _, .bag (hA := hA0) h ht, hk, he => by
+  | _, _, .bag (hA := hA0) h ht, hdd, hk, he => by
     have h0 := TCVA.bag (hA := hA0) h ht
-    have hd := hA _ _ hk h0 hA0.out
+    have hd := hA _ _ hk h0 hdd hA0.out
     simp only [Ask.typed] at hd
-    have h1 := bag_of_tcvba h (hP.bag hk) (by simpa only [erase, Ty.BagType.injEq] using he) hd.1
+    have h1 := bag_of_tcvba h (hD.bag hdd) (hP.bag hk) (by simpa only [erase, Ty.BagType.injEq] using he) hd.1
     exact hT.step fun qa hq => by
       simp only [Oracle.rhsWith, hq.2 _ _ h1, env_types, Quotient.resolve_nil hO, ht,
         decide_true, Bool.true_and, decide_eq_true_eq]
       exact hd.2
-  | _, _, .map (hA := hA0) h hd hok, hk, he => by
+  | _, _, .map (hA := hA0) h hd hok, hdd, hk, he => by
     have h0 := TCVA.map (hA := hA0) h hd hok
     simp only [erase, Ty.MapType.injEq] at he
-    have h1 := map_of_tcvma h (hP.map hk).1 (hP.map hk).2 he.1 he.2
-    have h2 := typed_of_tcva hd (hP.map hk).2 he.2
+    have h1 := map_of_tcvma h (hD.map hdd).1 (hP.map hk).1 (hP.map hk).2 he.1 he.2
+    have h2 := typed_of_tcva hd (hD.map hdd).2 (hP.map hk).2 he.2
     obtain ⟨hok, ht⟩ := hok
     simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-    have hA' := hA _ _ hk h0 hA0.out
+    have hA' := hA _ _ hk h0 hdd hA0.out
     simp only [Ask.typed] at hA'
     exact hT.step fun qa hq => by
       simp only [Oracle.rhsWith, hq.2 _ _ h1, hq.2 _ _ h2, env_types, Quotient.resolve_nil hO, hok.1,
         ht, decide_true, Bool.true_and, decide_eq_true_eq]
       exact hA'
-  | .RefinementType x T p, _, .refine _, _, he => by
+  | .RefinementType x T p, _, .refine _, _, _, he => by
     have := congrArg simpleT he
     rw [simple_erased] at this
     cases this
 /-- `typed_of_tcva` position by position. -/
 theorem types_of_tcvla : ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs →
+    (∀ T x, (T, x) ∈ Ts.zip xs → D T x) →
     (∀ T ∈ Ts, ok T) → erase_all Ts = Ts → O.DetC QEquiv.SQ (.have_types P (.Env [] []) xs Ts) true ∧
       List.Forall₂ (fun T x => O.DetC QEquiv.SQ (.has_type P (.Env [] []) x T) true) Ts xs
-  | _, _, .nil, _, _ => ⟨hT.step fun _ _ => by simp only [Oracle.rhsWith], .nil⟩
-  | _, _, .cons h t, hk, he => by
+  | _, _, .nil, _, _, _ => ⟨hT.step fun _ _ => by simp only [Oracle.rhsWith], .nil⟩
+  | _, _, .cons h t, hd, hk, he => by
     simp only [erase_all, List.cons.injEq] at he
-    have h1 := typed_of_tcva h (hk _ (.head _)) he.1
-    have h2 := types_of_tcvla t (fun T hm => hk T (.tail _ hm)) he.2
+    have h1 := typed_of_tcva h (hd _ _ (.head _)) (hk _ (.head _)) he.1
+    have h2 := types_of_tcvla t (fun T x hm => hd T x (.tail _ hm)) (fun T hm => hk T (.tail _ hm)) he.2
     exact ⟨hT.step fun qa hq => by
       simp only [Oracle.rhsWith, hq.2 _ _ h1, hq.2 _ _ h2.1, Bool.and_self], .cons h1 h2.2⟩
 /-- `typed_of_tcva` of the elements of a set. -/
-theorem elems_of_tcvea : ∀ {T : Ty} {xs : List Value}, TCVEA A P T xs → ok T → erase T = T →
-    ∀ x ∈ xs, O.DetC QEquiv.SQ (.has_type P (.Env [] []) x T) true
-  | _, _, .nil, _, _ => fun _ h => by cases h
-  | _, _, .cons h t, hk, he => fun x hx => by
-    have h1 := typed_of_tcva h hk he
-    have h2 := elems_of_tcvea t hk he
+theorem elems_of_tcvea : ∀ {T : Ty} {xs : List Value}, TCVEA A P T xs → (∀ x ∈ xs, D T x) → ok T →
+    erase T = T → ∀ x ∈ xs, O.DetC QEquiv.SQ (.has_type P (.Env [] []) x T) true
+  | _, _, .nil, _, _, _ => fun _ h => by cases h
+  | _, _, .cons h t, hd, hk, he => fun x hx => by
+    have h1 := typed_of_tcva h (hd _ (.head _)) hk he
+    have h2 := elems_of_tcvea t (fun y hy => hd y (.tail _ hy)) hk he
     rcases List.mem_cons.mp hx with rfl | hx
     · exact h1
     · exact h2 x hx
 /-- `typed_of_tcva` of the entries of a bag. -/
-theorem bag_of_tcvba : ∀ {T : Ty} {xs : List BagEntry}, TCVBA A P T xs → ok T → erase T = T →
+theorem bag_of_tcvba : ∀ {T : Ty} {xs : List BagEntry}, TCVBA A P T xs →
+    (∀ x k, BagEntry.BagEntry x k ∈ xs → D T x) → ok T → erase T = T →
     (∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k) →
       O.DetC QEquiv.SQ (.bag_has_type P (.Env [] []) xs T) true
-  | _, _, .nil, _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
-  | _, _, .cons h t, hk, he, hn => by
-    have h1 := typed_of_tcva h hk he
-    have h2 := bag_of_tcvba t hk he fun x k hm => hn x k (.tail _ hm)
+  | _, _, .nil, _, _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
+  | _, _, .cons h t, hd, hk, he, hn => by
+    have h1 := typed_of_tcva h (hd _ _ (.head _)) hk he
+    have h2 := bag_of_tcvba t (fun x k hm => hd x k (.tail _ hm)) hk he fun x k hm => hn x k (.tail _ hm)
     have h3 := hn _ _ (.head _)
     exact hT.step fun qa hq => by
       simp only [Oracle.rhsWith, hq.2 _ _ h1, hq.2 _ _ h2, h3, decide_true, Bool.and_self]
 /-- `typed_of_tcva` of the entries of a map. -/
 theorem map_of_tcvma : ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs →
+    (∀ a c, MapEntry.MapEntry a c ∈ xs → D K a ∧ D V c) →
     ok K → ok V → erase K = K → erase V = V → O.DetC QEquiv.SQ (.map_has_type P (.Env [] []) xs K V) true
-  | _, _, _, .nil, _, _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
-  | _, _, _, .cons h hv t, k1, k2, hK, hV => by
-    have h1 := typed_of_tcva h k1 hK
-    have h2 := typed_of_tcva hv k2 hV
-    have h3 := map_of_tcvma t k1 k2 hK hV
+  | _, _, _, .nil, _, _, _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
+  | _, _, _, .cons h hv t, hd, k1, k2, hK, hV => by
+    have h1 := typed_of_tcva h (hd _ _ (.head _)).1 k1 hK
+    have h2 := typed_of_tcva hv (hd _ _ (.head _)).2 k2 hV
+    have h3 := map_of_tcvma t (fun a c hm => hd a c (.tail _ hm)) k1 k2 hK hV
     exact hT.step fun qa hq => by
       simp only [Oracle.rhsWith, hq.2 _ _ h1, hq.2 _ _ h2, hq.2 _ _ h3, Bool.and_self]
 end
@@ -399,9 +419,10 @@ end
 /-- `typed_of_tcva` in any environment, at a type that resolves to one without refinements. -/
 theorem typed_of_tcva_env {tys : List TypeBinding} {vs : List Binding} {T : Ty} {v : Value}
     (hs : simpleT (Intended.resolveT tys T) = true)
-    (h : TCVA A P (Intended.resolveT tys T) v) (hk : ok (Intended.resolveT tys T)) :
+    (h : TCVA A P (Intended.resolveT tys T) v) (hd : D (Intended.resolveT tys T) v)
+    (hk : ok (Intended.resolveT tys T)) :
     O.DetC QEquiv.SQ (.has_type P (.Env tys vs) v T) true :=
-  (typed_of_tcva hO hT hP hA h hk (Quotient.erase_simple _ hs)).inv hT.rhs_sq
+  (typed_of_tcva hO hT hP hD hA hopq h hd hk (Quotient.erase_simple _ hs)).inv hT.rhs_sq
     (QEquiv.sq_equivalence.symm (sq_resolved hs))
 
 end

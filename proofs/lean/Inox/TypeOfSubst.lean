@@ -392,6 +392,27 @@ theorem interp_found {σ : List Param} {gt gt' : List Inst} (hg : Ground gt) (hc
   rw [hK, ← hk, ← hk']
   exact find_interp_of_mem' hm'
 
+/-- At a key and at its image under `σ`, the instances of uninterpreted functions that the tables `gt`
+and `gt0` find have types related by `σ`. -/
+def InterpRel (σ : List Param) (gt gt0 : List Inst) : Prop :=
+  ∀ {f : Id} {K : List Ty} {g0 g1 : Id} {us ts us0 ts0 : List Ty} {u u0 : Ty},
+    find_interp gt f K = some (.Interp g0 us ts u) →
+    find_interp gt0 f (K.map (sty σ)) = some (.Interp g1 us0 ts0 u0) →
+    erase_all ts0 = ts.map (sty σ) ∧ erase u0 = sty σ u
+
+/-- `gt'` finds an instance of an uninterpreted function at the image under `σ` of each key where `gt`
+finds one. -/
+def InterpFound (σ : List Param) (gt gt' : List Inst) : Prop :=
+  ∀ {f : Id} {K : List Ty} {i : Inst}, find_interp gt f K = some i → ∃ i', find_interp gt' f (K.map (sty σ)) = some i'
+
+theorem interpRel_ground {σ : List Param} {P : Program} {gt gt0 : List Inst} (hi : InterpOk P gt) (hg : Ground gt)
+    (hi0 : InterpOk P gt0) : InterpRel σ gt gt0 :=
+  fun hf hf0 => interp_sub hi hg hi0 hf hf0
+
+theorem interpFound_ground {σ : List Param} {gt gt' : List Inst} (hg : Ground gt) (hc : CoversI gt gt') :
+    InterpFound σ gt gt' :=
+  fun hf => interp_found hg hc hf
+
 theorem sigOk_of {P : Program} {gt l : List Inst} (h : instances_ok P gt l = true) : SigOk P l := by
   intro g us ts u hm
   have h1 := Joined.instances_ok_mem h _ hm
@@ -457,6 +478,51 @@ theorem sigAt {P : Program} {gt : List Inst} (hs : SigOk P gt) {g : Id} {K : Lis
   refine ⟨us, ts, u, rfl, hm, hk, nm, tps, ids, pts, r, body, hl, ?_, ?_⟩
   · rw [e1, ← hk, erase_subst_erase_all]
   · rw [e2, ← hk, erase_subst_erase]
+
+/-! ## Instances of uninterpreted functions at type parameters -/
+
+/-- Each instance of an uninterpreted function has the types that `D` declares for it, at its type
+arguments: `D f` is the type parameters, the types of the parameters and the type of the result of `f`.
+Unlike `InterpOk`, this asks no interpretation, so it holds of instances at type parameters. -/
+def InterpSig (D : Id → List Id × List Ty × Ty) (gt : List Inst) : Prop :=
+  ∀ f us ts u, Inst.Interp f us ts u ∈ gt → (D f).1.length = us.length ∧
+    erase_all ts = erase_all (subst_types (zip_params (D f).1 us) (D f).2.1) ∧
+    erase u = erase (subst_type (zip_params (D f).1 us) (D f).2.2)
+
+/-- The declared types of `D` mention only their own type parameters. -/
+def SigClosed (D : Id → List Id × List Ty × Ty) : Prop :=
+  ∀ f, tpsInL (D f).1 (D f).2.1 = true ∧ tpsIn (D f).1 (D f).2.2 = true
+
+theorem interpSigAt {D : Id → List Id × List Ty × Ty} {gt : List Inst} (hs : InterpSig D gt) {f : Id}
+    {K : List Ty} {i : Inst} (hf : find_interp gt f K = some i) : ∃ us ts u, i = .Interp f us ts u ∧
+      erase_all us = K ∧ (D f).1.length = K.length ∧
+      erase_all ts = erase_all (subst_types (zip_params (D f).1 K) (D f).2.1) ∧
+      erase u = erase (subst_type (zip_params (D f).1 K) (D f).2.2) := by
+  obtain ⟨us, ts, u, rfl, hm, hk⟩ := find_interp_spec hf
+  obtain ⟨hl, e1, e2⟩ := hs f us ts u hm
+  refine ⟨us, ts, u, rfl, hk, by rw [← hk, Inox.BagInput.length_erase_all]; exact hl, ?_, ?_⟩
+  · rw [e1, ← hk, erase_subst_erase_all]
+  · rw [e2, ← hk, erase_subst_erase]
+
+/-- **Instances of uninterpreted functions of the declared types are related by any substitution**, at a
+key and at its image, where the declared types mention only their own type parameters. -/
+theorem interpRel_sig {σ : List Param} {D : Id → List Id × List Ty × Ty} {gt gt0 : List Inst}
+    (hD : SigClosed D) (hs : InterpSig D gt) (hs0 : InterpSig D gt0) : InterpRel σ gt gt0 := by
+  intro f K g0 g1 us ts us0 ts0 u u0 hf hf0
+  obtain ⟨hpt, hr⟩ := hD f
+  obtain ⟨us', ts', u', he, -, hlen, e1, e2⟩ := interpSigAt hs hf
+  simp only [Inst.Interp.injEq] at he
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he
+  obtain ⟨us1, ts1, u1, he1, -, -, e1', e2'⟩ := interpSigAt hs0 hf0
+  simp only [Inst.Interp.injEq] at he1
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := he1
+  refine ⟨?_, ?_⟩
+  · rw [e1', ← sty_zips σ hlen hpt, ← map_sty_erase_all, ← e1, map_sty_erase_all]
+  · rw [e2', ← sty_zip σ hlen hr, ← sty_erase, ← e2, sty_erase]
+
+theorem interpSig_append {D : Id → List Id × List Ty × Ty} {l1 l2 : List Inst} (h1 : InterpSig D l1)
+    (h2 : InterpSig D l2) : InterpSig D (l1 ++ l2) :=
+  fun f us ts u hm => (List.mem_append.1 hm).elim (h1 f us ts u) (h2 f us ts u)
 
 /-! ## The check of the program -/
 
@@ -1009,9 +1075,8 @@ local macro "prep" : tactic => `(tactic| (
 section Main
 variable {P : Program} {gt gt' : List Inst} {σ s s' : List Param}
   (hs : SigOk P gt) (ha : Arity P gt) (hs' : SigOk P gt') (hcv : Covers σ gt gt')
-  (hcl : closedCheck P = true) (hi : InterpOk P gt) (hg : Ground gt) (hi' : InterpOk P gt')
-  (hcvi : CoversI gt gt')
-include hs ha hs' hcv hcl hi hg hi' hcvi
+  (hcl : closedCheck P = true) (hI : InterpRel σ gt gt') (hF : InterpFound σ gt gt')
+include hs ha hs' hcv hcl hI hF
 
 set_option maxHeartbeats 10000000 in
 set_option linter.unusedSimpArgs false in
@@ -1115,10 +1180,10 @@ theorem type_of_subst_lt : ∀ n : Nat,
         cases hf : find_interp gt f (erase_all (subst_types s a1)) with
         | none => simp [hf] at h
         | some i =>
-          obtain ⟨i', hf'⟩ := interp_found (σ := σ) hg hcvi hf
+          obtain ⟨i', hf'⟩ := hF hf
           obtain ⟨us, ts, u, rfl, -, -⟩ := find_interp_spec hf
           obtain ⟨us', ts', u', rfl, -, -⟩ := find_interp_spec hf'
-          obtain ⟨e1, e2⟩ := interp_sub hi hg hi' hf hf'
+          obtain ⟨e1, e2⟩ := hI hf hf'
           simp only [hK, hf']
           simp only [hf] at h
           cases h2 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
@@ -3342,10 +3407,10 @@ theorem scalar_2_some {a b : Option Ty} {t : Ty} (h : scalar_2 a b = some t) : a
 section Rel2
 variable {P : Program} {gt gt0 : List Inst} {σ s s' : List Param}
   (hs : SigOk P gt) (ha : Arity P gt) (hs0 : SigOk P gt0) (hcl : closedCheck P = true)
-  (hi : InterpOk P gt) (hg : Ground gt) (hi0 : InterpOk P gt0)
-include hs ha hs0 hcl hi hg hi0
+  (hI : InterpRel σ gt gt0)
+include hs ha hs0 hcl hI
 
-omit hi hg hi0 in
+omit hI in
 /-- The types of the instances that two tables find, at a key and at its image. -/
 theorem sig_rel {g : Id} {K : List Ty} {g0 g1 : Id} {us ts us0 ts0 : List Ty} {u u0 : Ty}
     (hf : find_instance gt g K = some (.Instance g0 us ts u))
@@ -3518,7 +3583,7 @@ theorem type_of_rel_lt : ∀ n : Nat,
         | some i0 =>
         obtain ⟨us, ts, u, rfl, -, -⟩ := find_interp_spec hf
         obtain ⟨us0, ts0, u0, rfl, -, -⟩ := find_interp_spec hf0
-        obtain ⟨e1, e2⟩ := interp_sub hi hg hi0 hf hf0
+        obtain ⟨e1, e2⟩ := hI hf hf0
         simp only [hf, hf0] at h1 h2
         cases hl1 : type_of_list (Program.Program fs cs ss is' eqv ft) gt s ctx a2 with
         | none => simp [hl1] at h1
@@ -5786,6 +5851,17 @@ theorem ctxRel_captured (ids : List Id) (ctx : List Param) :
     rw [map_sty_erase_all, erase_all_eq_map_erase, subst_params_map_erase, subst_params_eq, List.map_map, List.map_map]
     exact List.map_congr_left (fun t _ => by simp only [Function.comp, erase_sty, sty_nil]))
 
+/-- **Two typings of an expression**, at `s` under `gt` and at `s'` under `gt0`, where the instances of
+uninterpreted functions that both find at a key and at its image are related by `σ` (`InterpRel`): the
+second type is the image under `σ` of the first, and the comparisons of the expression pass at `σ` if
+it has no `PropAssume`. -/
+theorem type_of_rel_gen (hs : SigOk P gt) (ha : Arity P gt) (hs0 : SigOk P gt0) (hcl : closedCheck P = true)
+    (hI : InterpRel σ gt gt0) {e : Expr} {ctx ctx' : List Param} {T T0 : Ty}
+    (hann : anyE (fun _ => false) (annQ σ s s') e = false) (hctx : CtxRel σ ctx ctx')
+    (h1 : type_of P gt s ctx e = some T) (h2 : type_of P gt0 s' ctx' e = some T0) :
+    T0 = sty σ T ∧ (anyE isPA (fun _ => false) e = false → cmpE P gt s σ ctx e = true) :=
+  (type_of_rel_lt hs ha hs0 hcl hI (sizeOf e + 1)).1 e ctx ctx' T T0 (Nat.lt_succ_self _) hann hctx h1 h2
+
 /-- **Two typings of an expression**, at `s` under `gt` and at `s'` under `gt0`: the second type is the
 image under `σ` of the first, and the comparisons of the expression pass at `σ` if it has no
 `PropAssume`. -/
@@ -5795,7 +5871,19 @@ theorem type_of_rel (hs : SigOk P gt) (ha : Arity P gt) (hs0 : SigOk P gt0) (hcl
     (hann : anyE (fun _ => false) (annQ σ s s') e = false) (hctx : CtxRel σ ctx ctx')
     (h1 : type_of P gt s ctx e = some T) (h2 : type_of P gt0 s' ctx' e = some T0) :
     T0 = sty σ T ∧ (anyE isPA (fun _ => false) e = false → cmpE P gt s σ ctx e = true) :=
-  (type_of_rel_lt hs ha hs0 hcl hi hg hi0 (sizeOf e + 1)).1 e ctx ctx' T T0 (Nat.lt_succ_self _) hann hctx h1 h2
+  type_of_rel_gen hs ha hs0 hcl (interpRel_ground hi hg hi0) hann hctx h1 h2
+
+/-- **Typing under a substitution of the type parameters**, where `gt'` finds the instances of
+uninterpreted functions at the images of the keys of `gt`, at the images of their types
+(`InterpFound`, `InterpRel`). -/
+theorem type_of_subst_gen (hs : SigOk P gt) (ha : Arity P gt) (hs' : SigOk P gt') (hcv : Covers σ gt gt')
+    (hcl : closedCheck P = true) (hI : InterpRel σ gt gt') (hF : InterpFound σ gt gt')
+    {e : Expr} {ctx ctx' : List Param} {T : Ty}
+    (hann : anyE (fun _ => false) (annQ σ s s') e = false) (hctx : CtxRel σ ctx ctx')
+    (hc : cmpE P gt s σ ctx e = true) (h : type_of P gt s ctx e = some T) :
+    type_of P gt' s' ctx' e = some (sty σ T) :=
+  (type_of_subst_lt hs ha hs' hcv hcl hI hF (sizeOf e + 1)).1 e ctx ctx' (Nat.lt_succ_self _) hann
+    hctx hc T h
 
 /-- **Typing under a substitution of the type parameters.** -/
 theorem type_of_subst (hs : SigOk P gt) (ha : Arity P gt) (hs' : SigOk P gt') (hcv : Covers σ gt gt')
@@ -5804,8 +5892,7 @@ theorem type_of_subst (hs : SigOk P gt) (ha : Arity P gt) (hs' : SigOk P gt') (h
     (hann : anyE (fun _ => false) (annQ σ s s') e = false) (hctx : CtxRel σ ctx ctx')
     (hc : cmpE P gt s σ ctx e = true) (h : type_of P gt s ctx e = some T) :
     type_of P gt' s' ctx' e = some (sty σ T) :=
-  (type_of_subst_lt hs ha hs' hcv hcl hi hg hi' hcvi (sizeOf e + 1)).1 e ctx ctx' (Nat.lt_succ_self _) hann
-    hctx hc T h
+  type_of_subst_gen hs ha hs' hcv hcl (interpRel_ground hi hg hi') (interpFound_ground hg hcvi) hann hctx hc h
 
 /-- The instances that `instances_ok` accepts have as many type arguments as their functions have
 type parameters. -/

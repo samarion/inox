@@ -33,7 +33,8 @@ open Inox.Semantics Inox.Bridge
 /-- A quotient of the query: its datatype `d`, the constructor `c` of `d`, the class function `g`, and
 the equivalence `f` of the representations. Where `full` is false, only some of the constructions have a
 class: those of representations that satisfy their invariants. Where `prop` is true, the equivalence is a
-predicate, whose calls hold or fail (`ptruth`). -/
+predicate, whose calls hold or fail (`ptruth`). The constructors `bad` of the query are those whose
+constructions may not satisfy the invariants of their sorts, in the representations that have no class. -/
 structure ClassSig where
   d : Id
   c : Id
@@ -41,6 +42,7 @@ structure ClassSig where
   f : Id
   full : Bool := true
   prop : Bool := false
+  bad : List Id := []
 deriving DecidableEq, Repr
 
 variable [FunTyping] [FunCodes]

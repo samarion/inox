@@ -510,9 +510,11 @@ def opsIn : Nat → Expr → List (List Nat × Expr)
 
 /-- `asApplied` where the operation is `c` in the query, whose variables `ps` are the parameters: the
 other operands are those of `t`, and `tyOf` gives the types of the parameters from those of the query
-and the operands. -/
+and the operands. An application of a lambda is none of the query. -/
 def asAppliedIn (tyOf : Ty → Expr → Ty) (ps : List (Id × Ty)) (c t : Expr) : Option Expr := do
-  let es ← opArgs t
+  let es ← match t with
+    | .Application (.Lambda _ _) _ => none
+    | t => opArgs t
   let es' ← match t, c with
     | .Division _ _, .Division a b | .Remainder _ _, .Remainder a b | .Modulo _ _, .Modulo a b =>
       some [a, b]

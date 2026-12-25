@@ -134,7 +134,7 @@ theorem kind_ctor {nm : Id → List Ty → Id} {cg : Ty → Option Id}
 /-- The values of the query of the datatypes of `dk`, whose constructors are those that the
 constructors of the input are lowered to, with fields of types of `ontoTy`, are what values of the
 input are lowered to. -/
-theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
+theorem kind_onto [LowKeys K τs M] {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     {nm : Id → List Ty → Id} {cg : Ty → Option Id} {fn ky : Ty → Bool}
     {Cd : Vals} (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hA : KindsA cs ss K.kinds τ dom nm cg)
@@ -181,7 +181,7 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
 /-- The values of the query of the datatypes that those of `dr` are lowered to, with fields of types of
 `rightTy`, are what the values of the input are lowered to that are lowered to a value of their normal
 form (`DataRight`). -/
-theorem kind_right {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
+theorem kind_right [LowKeys K τs M] {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     {nm : Id → List Ty → Id} {cg : Ty → Option Id} {fn ky : Ty → Bool} {dr : Id → List Ty → Bool}
     {Cd : Vals} (hrp : C.Plain) (hA : KindsA cs ss K.kinds τ dom nm cg)

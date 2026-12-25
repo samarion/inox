@@ -34,12 +34,13 @@ open Inox.Quotient (ctorSort fieldTysB allCtors detBs inList)
 /-! ## Flat types -/
 
 mutual
-/-- The type holds no collection but sets of integers, Booleans, strings and unsigned bit-vectors, and its
+/-- The type holds no collection but sets and maps of integers, Booleans, strings and unsigned bit-vectors, and its
 widths, formats and arities are those of values. -/
 def flatTyB (ss : List ADTSort) : Ty → Bool
   | .TupleType ts => flatTysB ss ts
   | .SetType A => (collPrim A).isSome && HasTyOk ss A
-  | .BagType _ | .MapType _ _ => false
+  | .MapType A B => ((collPrim A).isSome && HasTyOk ss A) && ((collPrim B).isSome && HasTyOk ss B)
+  | .BagType _ => false
   | T => HasTyOk ss T
 def flatTysB (ss : List ADTSort) : List Ty → Bool
   | [] => true
@@ -61,7 +62,10 @@ theorem flatTyB_ok {ss : List ADTSort} : ∀ {T : Ty}, flatTyB ss T = true → H
     simp only [flatTyB] at h; simp only [HasTyOk]; exact flatTysB_ok h
   | .SetType _, h => by
     simp only [flatTyB, Bool.and_eq_true] at h; simp only [HasTyOk]; exact h.2
-  | .BagType _, h | .MapType _ _, h => by simp [flatTyB] at h
+  | .MapType _ _, h => by
+    simp only [flatTyB, Bool.and_eq_true] at h
+    simp only [HasTyOk, h.1.2, h.2.2, Bool.and_self]
+  | .BagType _, h => by simp [flatTyB] at h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .ADTType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
@@ -140,10 +144,10 @@ theorem repKind_mono {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true
   | .tuple ks, hk => repKinds_mono h (ks := ks) hk
   | .mset _ e, hk => repKind_mono h (k := e) hk
   | .mmap _ _ k w, hk => by
-    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨repKind_mono h hk.1, repKind_mono h hk.2⟩
-  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ => rfl
+    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨⟨repKind_mono h hk.1.1, repKind_mono h hk.1.2⟩, hk.2⟩
+  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ | .wrap _, _ => rfl
   | .bv _ _, hk | .sbv _, hk => hk
-  | .any, hk | .prim, hk | .code _, hk | .wrap _, hk | .unit, hk
+  | .any, hk | .prim, hk | .code _, hk | .unit, hk
   | .fn _ _, hk | .fp _ _, hk | .rm, hk | .tupd _ _, hk => by simp [repKind] at hk
 theorem repKinds_mono {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) :
     ∀ {ks : List LK}, repKinds E ks = true → repKinds E' ks = true

@@ -165,9 +165,9 @@ theorem dflt_clo [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {b :
     rw [ha] at hv; cases hv
     exact .base (by simp [erase, baseV])
   have h0 := KeepsAdmitted.lamsOk hO gtOk_nil hp _ _ _ .lam _ hb [] _ tyAgree_nil tysOk_nil hbd hval
-  have : Asked _ := ⟨h0.2⟩
+  have : Asked _ := ⟨h0⟩
   have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (vs := dfltVars L) [] gtOk_nil []
-    (dfltCtx L) hb hbd hval tyAgree_nil h0.1
+    (dfltCtx L) hb hbd hval tyAgree_nil
   simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
 
 /-- The default function value of a type is of the erased type. -/

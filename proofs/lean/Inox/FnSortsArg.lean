@@ -18,17 +18,10 @@ import all Inox.Semantics
 
 
 /-!
-# Sorts whose fields hold functions, at the arguments of functions
+# The types of functions in the types of functions
 
-A function may take values of a sort whose fields hold functions, such as a box of a function. The types of
-`FnsTy` hold such sorts (`FnsTy.sort`), and `fnTy_alike`, `fnTy_det`, `fnTy_back` and `fnTy_admits` take what
-they need of them: their values and those of their encodings correspond in both directions, are the same where
-these are, with the same answers, and are typed in the input where their encodings are and they check, and the
-typing of the input at them is determined.
-
-`fnInsts_enc` and `fnInsts_det` give these but for sameness, which `dataSorts_pos` has, and the same answers, which
-`sorts_sameAns` gives here for the sorts of `DataSortsInv`, where the types of their fields have them, by an induction
-on the size of the values, as sorts may be recursive.
+The types of functions in a type of `FnsTy`, with the derivations of their types (`Owns`), from which `fnTy_alike`,
+`fnTy_det`, `fnTy_back` and `fnTy_admits` get what they need of the functions of these types.
 -/
 
 namespace Inox.Encoded
@@ -238,17 +231,18 @@ theorem SortEnc.monoF {pred : Kind → Id → Expr → Expr → Prop} {field fie
 /-- The types of `G` that are of `FnsTy` with the sorts `Y`, without refinements, and of kinds whose arguments have no
 functions but in types of functions: those whose derivations the types of functions in a type of `FnsTy` carry. -/
 def Owns (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
-    (Y : Id → List Ty → Kind → Prop) (A : Id → Bool) (t : Ty) (k : Kind) : Prop :=
+    (Y : Bool → Id → List Ty → Kind → Prop) (A : Id → Bool) (t : Ty) (k : Kind) : Prop :=
   G t k ∧ FnsTy S N Te ok G Y t k ∧ erase t = t ∧ argFo A k = true
 
 /-- The types of functions in a type of `FnsTy` are of `Owns`. -/
-theorem FnsTy.owns {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
-    {Y : Id → List Ty → Kind → Prop} {A : Id → Bool} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G Y t k)
-    (ht : erase t = t) (hk : argFo A k = true) : FnsTy S N Te ok (Owns S N Te ok G Y A) Y t k := by
+theorem FnsTyAt.owns {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
+    {Y : Bool → Id → List Ty → Kind → Prop} {A : Id → Bool} {b : Bool} {t : Ty} {k : Kind}
+    (h : FnsTyAt S N Te ok G Y b t k)
+    (ht : erase t = t) (hk : argFo A k = true) : FnsTyAt S N Te ok (Owns S N Te ok G Y A) Y b t k := by
   induction h with
   | base h ho => exact .base h ho
-  | sort h => exact .sort h
-  | @fn ts u ks k hg hc hts hu iht ihu =>
+  | sort h hb => exact .sort h hb
+  | @fn b ts u ks k hg hc hts hu iht ihu =>
     have ht0 := ht
     have hk0 := hk
     simp only [erase, Ty.FunctionType.injEq] at ht
@@ -259,36 +253,6 @@ theorem FnsTy.owns {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty →
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
     simp only [argFo, argFos, Bool.and_eq_true] at hk
     exact .tupleCons (ih ht.1 hk.1) (ihr (by simp only [erase, ht.2]) (by simp only [argFo]; exact hk.2))
-
-theorem DataTy.mono_erased {B B' : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hB : ∀ t k, B t k → erase t = t → B' t k) {t : Ty} {k : Kind} (h : DataTy B D t k) (ht : erase t = t) :
-    DataTy B' D t k := by
-  induction h with
-  | base h => exact .base (hB _ _ h ht)
-  | sort h => exact .sort h
-  | tupleCons _ _ ih ihr =>
-    simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
-    exact .tupleCons (ih ht.1) (ihr (by simp only [erase, ht.2]))
-
-theorem DataSortsInv.mono_erased {O : Oracle} {Ps P : Program} {S : Sig} {N : Names}
-    {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop} {B B' : Ty → Kind → Prop}
-    {D : Id → List Ty → Kind → Prop} (hB : ∀ t k, B t k → erase t = t → B' t k)
-    (h : DataSortsInv O Ps P S N pred B D) : DataSortsInv O Ps P S N pred B' D := fun s args k hd => by
-  obtain ⟨h1, h3, tps, hE⟩ := h s args k hd
-  exact ⟨h1, h3, tps, hE.monoF fun T k h => ⟨h.1.mono_erased hB h.2, h.2⟩⟩
-
-theorem PosTy.monoAll {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok ok' : Ty → Prop} {F F' : Kind → Prop}
-    {X X' G G' : Ty → Kind → Prop} {Y Y' D D' : Id → List Ty → Kind → Prop} (hok : ∀ A, ok A → ok' A)
-    (hF : ∀ {k}, F k → F' k) (hX : ∀ t k, X t k → X' t k) (hY : ∀ s args k, Y s args k → Y' s args k)
-    (hG : ∀ {t k}, G t k → G' t k) (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind}
-    (h : PosTy S N Te ok F X Y G D t k) : PosTy S N Te ok' F' X' Y' G' D' t k := by
-  induction h with
-  | base h hk => exact .base (h.mono hok hX hY) (hF hk)
-  | sort h => exact .sort (hD h)
-  | fn hg hts hk _ ih => exact .fn (hG hg) (hts.mono hok hX hY) (hF hk) ih
-  | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
-  | set _ hn ih => exact .set ih hn
-  | map _ _ hn hn' ih ihv => exact .map ih ihv hn hn'
 
 end
 

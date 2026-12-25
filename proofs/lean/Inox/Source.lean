@@ -703,7 +703,7 @@ theorem fragTy_of_kind' {D : List Data} (hF : FoData D) :
       split at h
       · rename_i hinf
         exact ⟨fragTy_of_kind' hF A (by rw [ha]; rfl), fragTy_of_kind' hF B (by rw [hb]; rfl),
-          infSort_finite hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2⟩
+          hinf.1, eqTy_of_kind hF ha hinf.2.1, eqTy_of_kind hF hb hinf.2.2⟩
       · cases h
     · cases h
   | .TupleType Ts, h => by
@@ -2873,14 +2873,17 @@ def callHead : SmtTerm → Option (native_String × SmtType)
   | _ => none
 
 /-- The functions that lift the lambdas of the query: those of the calls that define the constants
-of the lambdas (`TermSteps.lambdas`). That of a lambda which only the body of another lambda creates
-is in no other equation of `r`. A constant of the query that defines another is no function: the
-lambda that it names may capture constants of the input, which a function takes as arguments. -/
+of the lambdas (`TermSteps.lambdas`), but not the constants of other lambdas, which are variables of
+the query: the bodies of two lambdas are compared as those of constants that the lambdas define. That
+of a lambda which only the body of another lambda creates is in no other equation of `r`. A constant of
+the query that defines another is no function: the lambda that it names may capture constants of the
+input, which a function takes as arguments. -/
 def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
   (r.lambdas.filterMap fun e => do
     let c ← e.args.head?
     r.fresh.findSome? fun
-      | .define k rhs => if k == c then match __eo_to_smt rhs with
+      | .define k rhs => if k == c && !r.lambdas.any (·.args.head? == some rhs) then
+          match __eo_to_smt rhs with
           | .UConst s T =>
             if r.query.any fun q => (consts (__eo_to_smt q)).any (·.1 == s) then none else some (s, T)
           | u => callHead u
@@ -2955,13 +2958,14 @@ def boolRes : SmtType → SmtType
 /-- The functions that the hints name as those that apply codes of function values, and as those of
 the failures of these applications, where only the facts and the definitions of the steps call them: the
 instances of a quantifier may apply function values of types that the query applies none of, and so
-may the definition of whether two function values differ at an argument. -/
+may the definition of whether two function values differ at an argument. So may only these have constant
+maps (`FnHints.consts`), such as that argument. -/
 def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
-  if r.fns.codeFails.isEmpty then [] else
+  if r.fns.codeFails.isEmpty && r.fns.consts.isEmpty then [] else
     ((r.base ++ r.facts ++ r.fresh.filterMap fun st => match st with
       | .define _ rhs | .defineGuarded _ _ rhs | .defineGuardedR _ _ rhs => some rhs
       | _ => none).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
-      r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
+      r.fns.consts.contains (idOf p.1) || r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
 
 /-- The functions that the hints name as those of the failures of the applications of codes of
 function values, of the sorts of the arguments of the functions of `hs` that apply these codes. -/
@@ -2970,7 +2974,7 @@ def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
   r.fns.codeFails.filterMap fun p => (hs.lookup p.2).map fun T => (p.1, boolRes T)
 
 /-- The functions that the query, the equations of `r` and the bodies of its
-lambdas call, those that apply codes (`codeHeads`), those that only the assumptions of a body call (in the
+lambdas call, those that apply codes and give constant maps (`codeHeads`), those that only the assumptions of a body call (in the
 equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
 that lift lambdas (`liftHeads`) and those of no parameters that the bodies mention as constants
 (`globalsOf`) and that give the codes of uninterpreted functions in these or in the steps (`unintHeads`)
@@ -3463,18 +3467,18 @@ theorem lookup_freeDefs_app : ∀ {U : List Sig} {bodies : List Expr}, (U.map Si
 variable {G : Graph} {O : Oracle} {D : List Data}
 
 /-- The calls of the function of `e` are unfolded: the graph `G` doesn't answer them; or `e` is
-marked `answered` (`Equation.answered`), its function is neither a predicate nor marked safe, and
-the graph answers its calls with values of its type (`GraphTy`) that its body has where they have
-one (`BodyUnfold`). -/
+marked `answered` (`Equation.answered`), its function is no predicate, the graph answers its calls with
+values of its type (`GraphTy`) that its body has where they have one (`BodyUnfold`), and, where the
+function is marked safe, never gets stuck (`AnswersNS`). -/
 def AnswerOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (e : Equation) : Prop :=
-  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧ (sigOf e).safe = false ∧
-    GraphTy G D (sigOf e) ∧ BodyUnfold G O P D (sigOf e) (refsOf e) (bodyOf e))
+  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧
+    ((sigOf e).safe = true → AnswersNS G D (sigOf e)) ∧ GraphTy G D (sigOf e) ∧ BodyUnfold G O P D (sigOf e) (refsOf e) (bodyOf e))
 
 /-- What the typing of the program of the equations needs of `AnswerOk`: the values that the graph answers
 have the type of the function. -/
 def AnswerTy (G : Graph) (D : List Data) (e : Equation) : Prop :=
-  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧ (sigOf e).safe = false ∧
-    GraphTy G D (sigOf e))
+  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧
+    ((sigOf e).safe = true → AnswersNS G D (sigOf e)) ∧ GraphTy G D (sigOf e))
 
 theorem AnswerOk.ty {P : Program} {e : Equation} (h : AnswerOk G O P D e) : AnswerTy G D e :=
   h.imp id fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
@@ -3490,10 +3494,10 @@ theorem AnswerTy.none_of_prop {e : Equation} (h : AnswerTy G D e)
     (hp : (sigOf e).prop = true) : G (sigOf e).name = none :=
   h.elim id fun h => by rw [h.2.1] at hp; cases hp
 
-/-- Nor those of a function that is marked safe. -/
-theorem AnswerTy.none_of_safe {e : Equation} (h : AnswerTy G D e)
-    (hs : (sigOf e).safe = true) : G (sigOf e).name = none :=
-  h.elim id fun h => by rw [h.2.2.1] at hs; cases hs
+/-- Nor those of a function that is marked safe, or it answers them without getting stuck. -/
+theorem AnswerTy.of_safe {e : Equation} (h : AnswerTy G D e)
+    (hs : (sigOf e).safe = true) : G (sigOf e).name = none ∨ AnswersNS G D (sigOf e) :=
+  h.imp id fun h => h.2.2.1 hs
 
 /-- The equation of a function that the program defines satisfies `BodyOk`. -/
 theorem AnswerOk.bodyOk {P : Program} {e : Equation} (h : AnswerOk G O P D e)
@@ -3639,7 +3643,10 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
       have hc := List.all_eq_true.mp h e he
       obtain ⟨hp, hr, hsb⟩ := safe_of_P hc hsf
-      have hb := hasBody_of_eq R hD hF hS he ((hG e he).none_of_safe hsf) (extra := extra) (fe := fe)
+      rcases (hG e he).of_safe hsf with hGn | hns
+      swap
+      · exact .inr hns
+      have hb := hasBody_of_eq R hD hF hS he hGn (extra := extra) (fe := fe)
       rw [refsOf_eq_nil hr] at hb
       have hq := eqCheck_of_P hc hp
       simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq

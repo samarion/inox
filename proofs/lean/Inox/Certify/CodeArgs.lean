@@ -42,6 +42,30 @@ open Eo SmtEval Smtm Logos
 open Inox Inox.Bridge Inox.Joined Inox.Lowered Inox.Rules Inox.Model Inox.Semantics
 open Inox.Extend Inox.TypedTerms Inox.Fresh
 
+/-- The term `t` at the erasure of its type, where the values of the type are of it too (`upErase`): the
+functions of the link that apply codes take arguments of erased types. -/
+def erasedRef (R : InputRead) (t : TRef) : Option TRef :=
+  if t.tenv.isEmpty && upErase R.total (upTyped R) t.T then some { t with T := erase t.T } else none
+
+/-- A term is also one of the erasure of its type, where `erasedRef` gives it. -/
+theorem erasedRef_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    {D : List Data} {K : CMap} {C : Lowered.Codes} {CT : DCodes} {M : SmtModel} {t t' : TRef}
+    (ht : RefHold D O R.program K C CT M t) (h : erasedRef R t = some t') :
+    RefHold D O R.program K C CT M t' := by
+  unfold erasedRef at h
+  split at h
+  swap
+  · cases h
+  next hcond =>
+  cases h
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at hcond
+  obtain ⟨hte, hT⟩ := hcond
+  obtain ⟨bs, hctx, v, w, hz, hw, ⟨hvT, hall⟩, hvk⟩ := ht
+  rw [hte] at hvT
+  refine ⟨bs, hctx, v, w, hz, hw, ⟨?_, hall⟩, hvk⟩
+  simp only [hte]
+  exact upErase_sound hO hTW hT bs hvT
+
 /-- The conditions under which one of the terms `us` may not hold the lowering of an argument of the
 function `h` of the link that applies codes, of the types `As` of the query, in several ways, given
 the terms `gs`, each of its type unless one of its conditions holds. -/
@@ -54,8 +78,22 @@ def codeArgsAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSi
       fun G => Gs.map (G ++ ·)).take altCap) [[]]
     Gs.flatMap fun G =>
       let known := on.filterMap fun g => if g.1.all (G.contains ·) then some g.2 else none
-      (argAlts (appBuild R r L V gs []) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
+      (argAlts (appBuild R r L V gs []) R.total (linkKindTo R r L) (known ++ known.filterMap (erasedRef R)) [] []
         (Ts.map (.Param "")) As ks us).map fun a => G ++ a.1
+  | _, _ => []
+
+/-- `codeArgsAt`, where `B` and `kt` are what it reads of the typings and of the kinds. -/
+def codeArgsOf [ByResults] (B : BuildSig) (kt : KindTo) (R : InputRead) (L : Link)
+    (gs : List (List SmtTerm × TRef)) (h : Id) (As : List Ty) (us : List SmtTerm) : List (List SmtTerm) :=
+  match L.appTy R h, (L.sig R).apps h with
+  | some (.FunctionType Ts _), some (ks, _) =>
+    let on := gs.filter fun g => us.any fun u => decide (g.2.z = u)
+    let Gs := us.foldr (fun u Gs => (([] :: (on.filter fun g => decide (g.2.z = u)).map (·.1)).eraseDups.flatMap
+      fun G => Gs.map (G ++ ·)).take altCap) [[]]
+    Gs.flatMap fun G =>
+      let known := on.filterMap fun g => if g.1.all (G.contains ·) then some g.2 else none
+      (argAlts B R.total kt (known ++ known.filterMap (erasedRef R)) [] [] (Ts.map (.Param "")) As ks us).map
+        fun a => G ++ a.1
   | _, _ => []
 
 /-- The terms that the functions of `ps` apply in the query are codes of function values of their types,
@@ -91,10 +129,21 @@ def witValues (R : InputRead) (r : TermSteps) (L : Link) (ps : List (Sig × Sig)
       p.2.params.map Prod.snd with
     | some (ks, _), A0 :: As =>
       if tyBeq A0 w.t.A && (linkKindTo R r L [] (erase w.T) w.t.k w.t.k &&
-          argsFit R.total (linkKindTo R r L) w.ps ks As w.xs) then
+          argsFit R.total (upTyped R) (linkKindTo R r L) w.ps ks As w.xs) then
         condClause [.not w.con] (.not (callT D p.1 (w.t.z :: argTerms D w.xs)))
       else []
     | _, _ => []
+
+/-- The lambdas of `lamCodeFailsOf` whose applications fail exactly where their bodies do at the
+arguments of `CodeArgs`, but aren't shown to at all values of the types of the parameters. -/
+def lamCodeFailsAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List LamCode :=
+  (lamCodeFailsOf false R r L).filter fun q =>
+    !(lamCodeFailOkB true R r { L with ur := [] } q.guard q.eq &&
+      lamCodeFailOkB true R r (L.withRefs R r) q.guard q.eq)
+
+theorem lamCodeFailsAt_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps)
+    (L : Link) : lamCodeFailsAt { R with interps := is } r L = lamCodeFailsAt R r L := by
+  simp only [lamCodeFailsAt, lamCodeFailsOf_interps, lamCodeFailOkB_interps, withRefs_interps]
 
 /-- The lambdas of `lamFailsOf` whose applications fail exactly where their bodies do at the arguments
 of `CodeArgs`, but aren't shown to at all values of the types of the parameters. -/
@@ -125,9 +174,7 @@ def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : L
   witValues R r L ps ws ++
     lamClauses (dataOf r) (sigsR r) V ps
       (codeFailCall R r L) (fun p As u us =>
-        codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] ((lamCodeFailsOf false R r L).filter fun q =>
-        !(lamCodeFailOkB true R r { L with ur := [] } q.guard q.eq &&
-          lamCodeFailOkB true R r (L.withRefs R r) q.guard q.eq)) (scriptTerms r) ++
+        codeArgsAt R r L V gs' p.2.name As us ++ appConds R r L p As u us) [] (lamCodeFailsAt R r L) (scriptTerms r) ++
     appFailClauses (dataOf r) (sigsR r) V (codeFailCall R r L)
       (fun q => codeArgsAt R r L V gs (lamDisp L q))
       (lamFailsAt R r L)
@@ -143,14 +190,14 @@ theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpreta
   have h3 : ∀ V ps, headRefs { R with interps := is } r L V ps = headRefs R r L V ps := fun _ _ => rfl
   have h4 : ∀ p As u us, appConds { R with interps := is } r L p As u us = appConds R r L p As u us :=
     fun _ _ _ _ => rfl
-  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsOf_interps, codeFailCall_interps, lamCodeFailOkB_interps, withRefs_interps,
+  simp only [codeArgClauses, codeFailCall_interps, codeArgsAt_interps, h2, h3, h4, lamCodeFailsAt_interps,
     linkVals_interps, lamFailsAt_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- One of the conditions of `codeArgsAt` holds, or the terms hold arguments of the function. -/
-theorem codeArgsAt_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem codeArgsAt_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -202,7 +249,7 @@ theorem codeArgsAt_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) codesT_plain hO hTW) (fun t ht => (List.mem_append.mp ht).elim (hkn t) fun ht => by
       obtain ⟨t0, h0, he⟩ := List.mem_filterMap.mp ht
-      exact eraseRef_hold hO hTW (hkn t0 h0) he) (show CtxOk _ _ _ _ _ _ _ [] [] [] from trivial) hws hus
+      exact erasedRef_hold hO hTW (hkn t0 h0) he) (show CtxOk _ _ _ _ _ _ _ [] [] [] from trivial) hws hus
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws', -, hws', hus', hvh, hvks, -⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   · exact .inr ⟨ws', hws', hus', .inr ⟨ks, k, vs, hk, hvh, hvks⟩⟩
@@ -367,7 +414,7 @@ theorem witValues_ok [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRs
   simp only [__smtx_model_eval, failPair_called hS hC (hps p hp) hcl]
   rfl
 
-theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap

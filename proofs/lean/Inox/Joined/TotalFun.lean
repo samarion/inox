@@ -162,7 +162,7 @@ theorem tysV_under {S : List (Id × Ty)} {vs : List Binding} (h : TysV O P S vs)
       exact h0
 
 /-- The values of a list of expressions of `hasTyE` are of the types that it gives. -/
-theorem hasTyEs_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem hasTyEs_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
     (n : Nat) {σ : List (Id × Ty)} {tys : List TypeBinding} (hag : TyAgree σ tys)
     {S : List (Id × Ty)} {F : Known} {Γ : List (Id × Ty)} {vs : List Binding}
     [EvalAdmits (.none O) P] [CollsOk (.none O) O P]
@@ -229,7 +229,7 @@ theorem apply_lambda {tys : List TypeBinding} {vs : List Binding} {ps : List Par
 /-- The function value of an expression of `totS` has a value at every argument of the types. -/
 theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft : TotalFns P)
     [EvalAdmits (.none O) P] [CollsOk (.none O) O P]
-    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Ts : List Ty}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {Ts : List Ty}
     (hTs : ∀ T ∈ Ts, erase T = T) :
     ∀ (n : Nat) {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : TyAgree σ tys)
       (S : List (Id × Ty)) (F : Known) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
@@ -247,8 +247,8 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
             List.Forall₂ (fun x B => O.has_type P (.Env [] []) x B = true) xs Bs :=
       fun {es As k xs} hb hAs hxs => ⟨by
         rw [← tcL_erased' hAs]
-        exact tcv_list hAs (fun a ha T hT v hv => tcva_eval hO.rest hO.call k GT hGT σ Γ a T tys vs hT
-          (lamsOk_none (O := O)) hV (hb a ha) hag (.inl fun _ _ => trivial) v hv) hxs, fun Bs hBs => hasTyEs_sound hO hGT n hag hV hF hS hb hBs hxs⟩
+        exact tcv_list hAs (fun a ha T hT v hv => tcva_eval_sub hO.rest hO.call k hGT hT
+          ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial)) rooted_self hV (hb a ha) hag v hv) hxs, fun Bs hBs => hasTyEs_sound hO hGT n hag hV hF hS hb hBs hxs⟩
     unfold totS at h
     rw [Bool.or_eq_true] at h
     rcases h with h | h
@@ -297,7 +297,8 @@ theorem totS_sound (hO : EvalOk O P) (hSo : O.Sound) (hTW : O.TypingWF P) (hft :
       · cases hev
       next u hu =>
       have hBv : CtxBound Γ vs w := fun x hx => hB x (by simp [occurs_free, hx])
-      have hwc := tcva_eval hO.rest hO.call m GT hGT σ Γ w T tys vs hT (lamsOk_none (O := O)) hV hBv hag (.inl fun _ _ => trivial) u hu
+      have hwc := tcva_eval_sub hO.rest hO.call m hGT hT ((lamsOk_none (O := O)).root (.inl fun _ _ => trivial))
+        rooted_self hV hBv hag u hu
       have hb1 : bind_all [y] [u] = .Ok [.Binding y u] := by simp [bind_all]
       refine totS_sound hO hSo hTW hft hGT hTs n hag _ _ _ b (.Binding y u :: vs) h
         (ctxV_cons hV y hwc)

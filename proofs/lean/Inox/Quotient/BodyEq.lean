@@ -63,11 +63,11 @@ theorem bodyUnfold_of_graph {s : Sig} {ws : List (Id × Expr)} {body : Expr}
   · rw [fcall_zero hn] at hc; cases hc
   · rw [fcall_graph hg hn] at hc; exact h vs bs v hvs hbs hc
 
-/-- The equation of such a function, marked `answered`, of a function that is neither a predicate
-nor marked safe and that the graph answers with values of its type, is one that the rules may use
+/-- The equation of such a function, marked `answered`, of a function that is no predicate and
+that the graph answers with values of its type, without getting stuck where the function is marked safe, is one that the rules may use
 (`AnswerOk`). -/
 theorem answerOk_of_graph {e : Equation} (ha : e.answered = true)
-    (hp : (sigOf e).prop = false) (hs : (sigOf e).safe = false) (hT : GraphTy G D (sigOf e))
+    (hp : (sigOf e).prop = false) (hs : (sigOf e).safe = true → AnswersNS G D (sigOf e)) (hT : GraphTy G D (sigOf e))
     {g : List Value → Result Value} (hg : G (sigOf e).name = some g)
     (h : ∀ vs bs v, List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd) →
       bind_all ((sigOf e).params.map Prod.fst) vs = .Ok bs → g vs = .Ok v →

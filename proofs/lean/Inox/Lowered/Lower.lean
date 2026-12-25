@@ -521,10 +521,17 @@ def selectAt (S : LSig) (ra : Option (Expr × LK)) (i : Int) : Option (Expr × L
     | _, _ => none
   | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
 
-/-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
-of the type parameters. -/
-def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
-  | .Param _ T :: ps, x :: xs => .Param x (tyAt Θ T) :: renameParams Θ ps xs
+/-- The type of the parameter of a quantifier of the query for one of the type `T` of the input
+(`LSig.qtys`). -/
+def LSig.quantTy (S : LSig) (T : Ty) : Ty :=
+  match S.qtys (tyAt S.tenv T) with
+  | some (T', _, _) => if keptTy (tyAt S.tenv T) then tyAt S.tenv T else T'
+  | none => tyAt S.tenv T
+
+/-- The parameters of the quantifier of the query for those, `ps`, of a quantifier of the input, under
+the names `xs`. -/
+def LSig.quantParams (S : LSig) : List Param → List Id → List Param
+  | .Param _ T :: ps, x :: xs => .Param x (S.quantTy T) :: S.quantParams ps xs
   | _, _ => []
 
 /-- What the lowering gives `e`, at the kind of what its operation gives (`shapeK`) in place of that
@@ -573,7 +580,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .Variable x => Γ x
   | .Let x a b =>
     (do
-      if S.isPartial && !totalB 1000 Γ a .any then none
+      if S.strict && !totalB 1000 Γ a .any then none
       let (a', ka) ← rec Γ a
       rec (bindCtx Γ x (some (a', ka))) b) <|>
     (match a with
@@ -840,7 +847,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     pure (.Tuple es', .tuple ks)
   | .TupleSelect (.Tuple es) i => match nthE es i with
     | some ei =>
-      if S.isPartial && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then
+      if S.strict && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then
         selectAt S (rec Γ (.Tuple es)) i
       else rec Γ ei
     | none => none
@@ -896,7 +903,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .FiniteMap ps d K V =>
     match S.kindAt K, S.kindAt V, S.constOf K V with
     | some kk, some w, some g =>
-      if S.consts g then do
+      if S.consts g && (S.constKey g).any (S.keyTyB (S.storedTy K)) then do
         let d' ← atK (rec Γ d) w
         let base := Expr.FunctionInvocation g [] [d']
         let km := LK.mmap (S.storedTy K) (S.storedTy V) kk w
@@ -1116,11 +1123,12 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => none
     | none => none
   | .Forall ps b =>
-    match primKs S.tenv ps (renameParams S.tenv ps (param_ids ps)) with
-    | some ks =>
+    match if S.loose then none else quantKs S ps (S.quantParams ps (param_ids ps)) with
+    | some (ks, gs) =>
       (atK (rec (forallsCtx Γ (param_ids ps)
-          (param_ids (renameParams S.tenv ps (param_ids ps))) ks) b) (propK b)).map
-        fun b' => (.Forall (renameParams S.tenv ps (param_ids ps)) b', .any)
+          (param_ids (S.quantParams ps (param_ids ps))) ks) b) (propK b)).map
+        fun b' => (.Forall (S.quantParams ps (param_ids ps)) (quantBody (Inox.FMono.propForm b)
+          (guardsE (param_ids (S.quantParams ps (param_ids ps))) gs) b'), .any)
     | none => none
   | .PropAssume p a => do
     let p' ← if S.propAsm then atK (rec Γ p) (propK p) else none
@@ -1165,7 +1173,7 @@ def inlCall (S : LSig) (X : List Id) (r : Expr → Option (Expr × LK)) (Γ : Id
     if X.contains f || (S.funAt f tps).isSome || (S.gfuns f).isSome then none
     else match S.inl f with
       | some (ps, b) =>
-        if ps.length == es.length && (!S.isPartial || es.all (totalB 1000 Γ · .any)) then
+        if ps.length == es.length && (!S.strict || es.all (totalB 1000 Γ · .any)) then
           some (f, S.inlEnv S.tenv f tps, argsCtx Γ ps es ((inlArgs r ps es).lookup ·), b)
         else none
       | none => none

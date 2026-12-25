@@ -100,14 +100,16 @@ theorem perT_adt_intro {W : Oracle} {B : Ask} {s c : Id} {tps Fs : List Ty} {xs 
     (ha : TCVA B P (.ADTType s tps) (.ADTV c tps xs))
     (h : PerL (fnSpec W P) (erase_all Fs) xs ys) :
     PerS W P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
-  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  rcases (em (foI P (.ADTType s tps))).symm with hf | hf
   · exact (perT_adt hf).2 ⟨hp, c, xs, ys, Fs, rfl, rfl, hF, h⟩
   · have heq : sortEq (pSs P) s = true → EqEv P s tps Fs := by
       cases ha with
       | base h => simp [baseV] at h
       | adt hF' _ heq _ => cases hF.symm.trans hF'; exact heq
-    exact perT_of_fo _ _ _ hf (.adt hF (perL_tcvl h) heq rfl) (.adt hF (perL_tcvl_right h) heq rfl)
-      (by simp only [canonD, perL_fo (foTys_all.1 (ctorTys_foTys hF hf)) h])
+    exact perT_of_foI _ _ _ hf.1 hf.2 hp (.adt hF (perL_tcvl h) heq rfl)
+      (.adt hF (perL_tcvl_right h) heq rfl)
+      (by simp only [canonD, perL_foI (foTys_all.1 (ctorTys_foTys hF hf.1))
+        (FoKeys.ctorTys hF hf.2) h])
 
 /-- Values of a constructor of a sort without an equality of its own, whose fields are of one
 class position by position at their types, are of one class. Where the classes go by results, the
@@ -170,11 +172,11 @@ theorem both_adt_ctor {Ws : Oracle → Prop} (hm : Ws O) {s c c' : Id} {tps t t'
     simp only [Value.ADTV.injEq] at e1 e2
     exact e2.1.trans e1.1.symm
   | per on h =>
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+    rcases (em (foI P (.ADTType s tps))).symm with hf | hf
     · obtain ⟨-, _, _, _, _, e1, e2, -⟩ := (perT_adt hf).1 (h O hm)
       simp only [Value.ADTV.injEq] at e1 e2
       exact e2.1.trans e1.1.symm
-    · obtain ⟨-, h⟩ := (perT_fo_iff hf (fun _ h => by cases h)).1 (h O hm)
+    · obtain ⟨-, h⟩ := perT_foI hf (fun _ h => by cases h) (h O hm)
       simp only [canonD, Value.ADTV.injEq] at h
       exact h.1.symm
 
@@ -188,7 +190,7 @@ theorem selfsW_adtE {Ws : Oracle → Prop} {s c : Id} {tps Fs : List Ty} {xs : L
   rw [hF] at hF'
   cases hF'
   refine ⟨hx, fun on W hW => ?_⟩
-  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  rcases (em (foI P (.ADTType s tps))).symm with hf | hf
   · obtain ⟨-, _, _, _, _, e1, e2, hF', hl⟩ := (perT_adt hf).1 (h.2 on W hW)
     simp only [Value.ADTV.injEq, true_and] at e1 e2
     obtain ⟨rfl, rfl⟩ := e1
@@ -200,7 +202,8 @@ theorem selfsW_adtE {Ws : Oracle → Prop} {s c : Id} {tps Fs : List Ty} {xs : L
     simp only [Value.ADTV.injEq, true_and] at e
     obtain ⟨rfl, rfl⟩ := e
     cases hF.symm.trans hF'
-    exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF hf)) hx
+    exact perL_self_foI (foTys_all.1 (ctorTys_foTys hF hf.1)) (FoKeys.ctorTys hF hf.2)
+      (perTy_fields (perT_perTy (h.2 on W hW)) hf.1 hF) hx
 
 /-- Data values of one class are of one constructor, whose fields are of one class position by
 position. -/

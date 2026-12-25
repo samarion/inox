@@ -73,7 +73,7 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) :
         have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩
     exact set_eq_st hB.sound (hB.value_eq_f fun _ _ h => h.1) ih
       (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ he
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd hkt _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
     have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
@@ -91,7 +91,8 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) :
           exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩
     exact map_eq_st hB.sound (hB.value_eq_f fun _ _ h => h.1) ih
       (hB.value_eq_f fun _ _ h => h.1) ih
-      ⟨hd, by omega⟩ ⟨he', by omega⟩ (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ he
+      ⟨hd, by omega⟩ ⟨he', by omega⟩ (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _
+      (hB.counts kt kt' hkt.1) he
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>

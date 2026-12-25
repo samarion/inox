@@ -48,7 +48,8 @@ variable [FunTyping] [FunCodes]
 `typingGB` at the kind of the type, with the meaning that the value it finds is of the type of the
 parameter. A value `w` of this type at which the symbol is `true` has the SMT value of what a value `v`
 of `T` is lowered to, which is of the same type, so the two have one normal form (`trV_canonD_eq`).
-So `w` is what `v` is lowered to (`kA_right`). -/
+So `w` is what `v` is lowered to (`kA_right`). The key types of the type of the parameter are of the kinds of
+keys of the kind (`tagsB`), as the meaning of the symbol asks. -/
 theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {S : LSig} {C C' : Codes} (hrep : C'.rep = C.rep) (hrp : C.Plain) {Cd : Vals} {CT : DCodes} {cd : Ty → Value → Int}
@@ -56,6 +57,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     {M : List (Ty × Id)} {ns : List Id}
     (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ vars v,
       O.has_type Ps (.Env [] vars) v (.ADTType s Us) = true → OfTy (pCs Ps) (pSs Ps) (.ADTType s Us) v)
+    [LowKeys S.cmap τs M]
     (hU : ∀ n, DataOnto O P S.cmap C Cd CT τ τs ds.dom ds.nm E dk M n) {dr : Id → List Ty → Bool}
     (hUr : ∀ n, DataRight O P D S.cmap C CT ds.dom ds.nm dr M n)
     (hnm : ∀ s, ds s = true → ds.name s [] = s)
@@ -70,7 +72,8 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (hm : rightTy (ontoTy τs dk (fun _ => false) ky) ky dr T = true)
     (hn : fieldTyN ns (lowTy τs M T) = true)
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy τs M T))) (hcl : closedIn 100 [] T = true)
-    {m : Mng} (hty : m.ty = some (lowTy τs M T))
+    {m : Mng} (hty : m.ty = some (lowTy τs M T)) {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true)
+    (htg : tagsB S Sk k (lowTy τs M T) = true)
     (hG : G g = some (typingGB m D O Ps S.cmap C' (.Env [] []) k T)) :
     GuardUp G O Ps P S C Cd CT (some g) T (lowTy τs M T) k := by
   have hel : elK E k = true := ekOf_elK hdE hk
@@ -80,7 +83,8 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   have hw : HasV D w (lowTy τs M T) := hasV_of_has_type_k hO hD hns hPD (sizeOf w + 1) w _ E'
     (Nat.lt_succ_self _) hn (ek_frag hF hok) (hwf E' w) hwt
   obtain ⟨v', htr, hv', k2, hlk, v, ht, hvk⟩ :=
-    typingGB_typed (ekOf_isFnTy hk) hty hw (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+    typingGB_typed (ekOf_isFnTy hk) hty hD.nodup hSk (tagsAt_of_tagsB _ _ htg) hw
+      (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq (noFn_foK (elK_foK hel)) hlk
   have hof := ek_ofTy hO hTW hnm hd hk ht
   have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hrep hel hvk

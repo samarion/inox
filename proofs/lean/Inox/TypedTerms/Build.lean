@@ -200,8 +200,8 @@ structure BuildSig where
   typed : Ty → Option Ty
   /-- the types whose values without functions the semantics compares by their normal forms (`CmpOk`) -/
   cmp : List TypeBinding → Ty → Bool
-  /-- the types and the kinds of the keys of the maps whose typings are concluded (`KeyOk`) -/
-  key : List TypeBinding → Ty → LK → Bool
+  /-- the checks of the keys of the maps whose typings are concluded (`KeyOk`) -/
+  key : KeyChk
   /-- the functions to the constant maps of their argument, with the types of the keys and of the values -/
   consts : Id → Option (Ty × Ty)
   /-- the types, the kinds of their typing symbols, the kinds and the types of the query whose values are
@@ -459,7 +459,7 @@ keys, which may be of any type. -/
 def mapAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (ctx : List CVar)
     (z : SmtTerm) (k : LK) (U W A B : Ty) : List (List SmtTerm) :=
   match mapKinds k with
-  | some (a0, b) =>
+  | some (a0, b) => if !c.key.tag (mapTag k) A then [] else
     let a := elemKind A a0
     let one := fun k T A y => withVals c A y (rec full tenv ctx y k T A)
     if c.key tenv U a then
@@ -746,14 +746,14 @@ theorem symClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     unfold typingGB
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
       (show ∃ v', trV c.data v' = trV c.data w ∧ opn.Holds O _ c.names C (.Env [] E) k T v' ∧
-          TyKept c.data opn.ty (opn.HoldsC O _ c.names C (.Env [] E) k T) w
-        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA => by
+          TyKept c.names c.data k opn.ty (opn.HoldsC O _ c.names C (.Env [] E) k T) w
+        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA _ _ _ _ _ => by
           obtain ⟨h1, hct⟩ := hopn A hA
           rw [h1, Option.all_some] at hsym
           obtain rfl := tyBeq_eq _ _ hsym
           obtain ⟨hw', hvc⟩ := hfl (by rw [h1]; rfl)
           exact ⟨w', by rw [trV_retype hw]; exact he'.symm.trans he,
-            holdsC_of ⟨k, like_refl k, v, hT', hct ▸ hvc⟩, fun _ => hw'⟩⟩))
+            holdsC_of ⟨k, like_refl k, v, hT', hct ▸ hvc⟩, hw'⟩⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
   rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
       = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
@@ -1678,6 +1678,10 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
   swap
   · cases hL
   next a0 b hk =>
+  split at hL
+  · cases hL
+  next ht =>
+  have htag := hkey.1 _ _ (by simpa using ht)
   simp only at hL
   have hF : FragTy c.data (.MapType A B) := let ⟨_, hw, _⟩ := hz; hasV_fragTy hw
   have hone : ∀ {k T A'}, ∀ y, ∀ G ∈ withVals c A' y (rec full tenv ctx y k T A'),
@@ -1691,7 +1695,7 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
   · split at hL
     · next v hv =>
       exact (hone v L hL).imp_right fun h =>
-        constMap_typed hO hTW hrp hk hF (constArg_ok hcst hcalls hv) h
+        constMap_typed hO hTW hrp hk htag hF (constArg_ok hcst hcalls hv) h
     · cases hL
   next hU =>
   refine (mapPartAlts_ok (Q := fun z => MapIs c.data O P c.names C CT full M (.Env tenv bs)
@@ -1708,7 +1712,7 @@ theorem mapAlts_ok (hrp : C.Plain) (hvals : ValsOk c.data M c.vals)
           fun ⟨_, k, v, v', hk, _, hv', hT⟩ =>
             mapIs_of_typed hO hTW hrp (hle _) hkey hU hk hT hw he hv') G1 h1).imp_right And.right
   · exact mapIs_const hF (constArg_ok hcst hcalls ha) h
-  · exact mapIs_typed hO hTW hrp hk hkey hU ⟨xs, d, ys, e, he, hx, hd, hn,
+  · exact mapIs_typed hO hTW hrp hk hkey hU htag ⟨xs, d, ys, e, he, hx, hd, hn,
       lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) hr, fun h => ⟨(hf h).1,
         lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩⟩
 

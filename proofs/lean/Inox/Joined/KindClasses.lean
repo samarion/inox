@@ -45,6 +45,11 @@ theorem foTy_of_keyTy {ss : List ADTSort} {S : List Id} {K : Ty} (h : keyTy K = 
     foTy ss S K = true := by
   cases K <;> simp_all [keyTy, foTy]
 
+/-- The primitive types and type parameters of `keyTy` hold no maps. -/
+theorem keyTy_keyTy {cs : List Constructor} {ss : List ADTSort} {K : Ty} (h : keyTy K = true) :
+    KeyTy cs ss K :=
+  KeyTy.of_step (by cases K <;> simp_all [keyTy, KeyStep])
+
 /-- The constructor of values of a type of `ckSort` that a kind reads, with the kinds and the types
 of its fields. -/
 theorem ckSort_ctor {P : Program} {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id → List Ty → Bool}
@@ -154,9 +159,9 @@ include hD in
 /-- The types of `ck` are of `CmpTy`. -/
 theorem cmpTy_of_ck {k : LK} {T : Ty} (h : ck (pCs P) (pSs P) G Fn D k T = true) : CmpP P T := by
   refine ⟨fun U => CmpP P U ∨ ∃ k, ck (pCs P) (pSs P) G Fn D k U = true, .inr ⟨k, h⟩, ?_⟩
-  have hfo : ∀ {U}, foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true →
+  have hfo : ∀ {U}, foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true ∧ foKeys (pCs P) (pSs P) U = true →
       CmpStep (pCs P) (pSs P) (fun U => CmpP P U ∨ ∃ k, ck (pCs P) (pSs P) G Fn D k U = true) U :=
-    fun h => cmpStep_mono (fun _ h => .inl h) (cmpTy_of_fo h).step
+    fun h => cmpStep_mono (fun _ h => .inl h) (cmpTy_of_fo h.1 h.2).step
   rintro U (h | ⟨k, h⟩)
   · exact cmpStep_mono (fun _ h => .inl h) h.step
   unfold ck at h
@@ -174,19 +179,21 @@ theorem cmpTy_of_ck {k : LK} {T : Ty} (h : ck (pCs P) (pSs P) G Fn D k T = true)
   · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     exact h.elim (fun h => .inr ⟨_, h⟩) fun h => hfo h.2
   · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-    exact h.elim (fun h => ⟨foTy_of_keyTy h.1.2, .inr ⟨_, h.2⟩⟩) fun h => hfo h.2
+    exact h.elim (fun h => ⟨foTy_of_keyTy h.1.2.1, KeyTy.map h.1.2.2 (keyTy_keyTy h.1.2.1) KeyTy.unit,
+      .inr ⟨_, h.2⟩⟩) fun h => hfo h.2
   · trivial
   · simp only [Bool.and_eq_true] at h; exact hfo h.2
 
 /-- Values of a first-order type and kind that are lowered to equal values are of one class. -/
 theorem fo_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hG : FoCtors G K.kinds)
-    {k : LK} {U : Ty} {x y a b : Value} (hk : foK G k = true) (hT : FoTy P U)
+    {k : LK} {U : Ty} {x y a b : Value} (hk : foK G k = true) (hT' : FoTy P U ∧ FoKeysB P U)
     (hx : CVal O P U x) (hy : CVal O P U y) (h1 : VK K C k x a CT) (h2 : VK K C k y b CT')
     (hc : canonD a = canonD b) : CSame O P U x y := by
+  obtain ⟨hT, hTk⟩ := hT'
   have vx := tcv_valTy hx.1
   have vy := tcv_valTy hy.1
   have h := (vk_canonD hr hK hG hk h1 h2 (foV_of_fo hT vx) (foV_of_fo hT vy)).mpr hc
-  exact .step ⟨hx.selfT, hy.selfT, .inl (both_fo hT vx vy h)⟩
+  exact .step ⟨hx.selfT, hy.selfT, .inl (both_fo hT (FoKeys.of_foKeys hTk) vx vy h)⟩
 
 theorem keyTy_prim {K : Ty} {v : Value} (h : keyTy K = true) (hv : TCV O P K v) :
     eq_prim v = true := by
@@ -195,11 +202,11 @@ theorem keyTy_prim {K : Ty} {v : Value} (h : keyTy K = true) (hv : TCV O P K v) 
     first | rfl | simp only [valTy, baseV, Bool.false_eq_true] at h1
 
 theorem lookupK_eq_mget {xs : List MapEntry} {d a : Value} : lookupK (eqKey a) xs d = mget xs d a := by
-  have : clsE (eqKey a) xs = keyCls (canonD a) xs := by
-    simp only [clsE, keyCls]
+  have : clsE (eqKey a) xs = Lowered.keyCls (canonD a) xs := by
+    simp only [clsE, Lowered.keyCls]
     congr 1; funext e; exact decide_eq_decide.mpr eqKey_eq_iff
   simp only [lookupK, mget, clsVal, this]
-  cases (keyCls (canonD a) xs).head? <;> rfl
+  cases (Lowered.keyCls (canonD a) xs).head? <;> rfl
 
 include hD in
 /-- Values of a kind and a type of `ck` that are lowered to equal values are of one class, where
@@ -308,7 +315,7 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
         cases a <;> simp only [Own.VK] at h1
         cases b <;> simp only [Own.VK] at h2
         rename_i xs' δ _ _ ys' δ'
-        have hKT : FoTy P KT := foTy_of_keyTy hkt
+        have hKT : FoTy P KT := foTy_of_keyTy hkt.1
         have hd := (canonD_map_cls.mp hc).1
         have hs' : sizeOf xs < n ∧ sizeOf d < n := by
           simp only [Value.MapV.sizeOf_spec] at hs; omega
@@ -332,10 +339,13 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
             simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
         have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
           show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
+        replace h1 := h1.2
+        replace h2 := h2.2
         have rd : CSame O P V d d' := ih hs'.2 hk td td' ((vk_own hr).mpr h1.1) ((vk_own hr).mpr h2.1) hd
-        refine csame_map hO hKT (cmpTy_of_ck hD hk) hfo
-          (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) tx e he)) (ho ox.1))
-          (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) ty e he)) (ho oy.1))
+        refine csame_map hO hKT (foKeys_map_iff.2 ⟨hkt.2, by cases KT <;> simp_all [keyTy, foKeys, keyCTy]⟩)
+          (cmpTy_of_ck hD hk) hfo
+          (cls_of_prims (fun e he => keyTy_prim hkt.1 (kf (δ := d) tx e he)) (ho ox.1))
+          (cls_of_prims (fun e he => keyTy_prim hkt.1 (kf (δ := d) ty e he)) (ho oy.1))
           (kf (δ := d) tx) (kf (δ := d) ty) (fun κ => ?_) rd
           ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
         by_cases h : ∃ k, TCV O P KT k ∧ eqKey k = κ ∧ (k ∈ entryKeys xs ∨ k ∈ entryKeys ys)

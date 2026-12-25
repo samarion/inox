@@ -79,7 +79,7 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
   show encAdmits O Ps P N R E T0 S G P (erase (encTy N (.FunctionType ts u))) _ = true
   unfold encAdmits
   rw [hee, ite_eq_left ⟨rfl, _, _, hm, rfl⟩]
-  exact decide_eq_true_iff.mpr ⟨_, _, _, hm, rfl, hadf, fun _ => hty, hf⟩
+  exact decide_eq_true_iff.mpr ⟨_, _, _, hm, rfl, hadf, .of_typed ht hty, hf⟩
 
 end
 

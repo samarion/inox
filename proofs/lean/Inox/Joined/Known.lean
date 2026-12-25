@@ -88,6 +88,11 @@ structure KnownV (A : Ask) (O : Oracle) (P : Program) (tys : List TypeBinding) (
   vals : ∀ e ∈ K.vals, ∃ v m, eval O P true m (.Env tys vs) e = .Ok v
   trues : ∀ p ∈ K.trues, ∃ m, eval O P true m (.Env tys vs) p.2 = .Ok (.BoolV p.1)
 
+/-- What is known of function values alone. -/
+theorem knownV_funs {tys : List TypeBinding} {vs : List Binding} {F : List (Id × List Ty)}
+    (h : FunsV A O P F vs) : KnownV A O P tys { funs := F } vs :=
+  ⟨h, fun _ h => by simp at h, fun _ h => by simp at h⟩
+
 theorem knownV_nil {tys : List TypeBinding} {vs : List Binding} : KnownV A O P tys {} vs :=
   ⟨fun _ _ _ hf => by simp at hf, fun _ h => by simp at h, fun _ h => by simp at h⟩
 

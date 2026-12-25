@@ -41,7 +41,7 @@ def ontoTy (τs : List (Id × Id)) (dk : Id → List Ty → Bool) (fn ky : Ty �
   | .RefinementType _ T _ => ontoTy τs dk fn ky T
   | .TupleType Ts => ontoTys τs dk fn ky Ts
   | .SetType A => ontoTy τs dk fn ky A
-  | .MapType A B => ky A && ontoTy τs dk fn ky A && ontoTy τs dk fn ky B
+  | .MapType A B => ky A && countless (erase A) && ontoTy τs dk fn ky A && ontoTy τs dk fn ky B
   | .SigmaType ps U => ontoPs τs dk fn ky ps && ontoTy τs dk fn ky U
   | _ => true
 /-- `ontoTy` of each type. -/

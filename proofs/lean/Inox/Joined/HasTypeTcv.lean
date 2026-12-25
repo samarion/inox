@@ -169,15 +169,15 @@ theorem hasPs_resolve {ss : List ADTSort} {tys : List TypeBinding} (hE : HasTyEn
 termination_by ps => (sizeOf tys, sizeOf ps)
 end
 
-variable [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Answered)
+variable {A : Ask} [AdmitsCaptured A O P] (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
-/-- A value that the semantics types at a type of `ok`, which the parts of values keep, is a value of
-`TCV` at the erasure of the type resolved in the environment. -/
-theorem tcv_of_true {ok : Ty → Prop} (hok : PartTypes P ok) {tys : List TypeBinding}
+/-- A value that the semantics types at a type of `ok`, which the parts of values keep, is a value
+whose closures the asks admit (`TCVA`), of the erasure of the type resolved in the environment. -/
+theorem tcva_of_true {ok : Ty → Prop} (hok : PartTypes P ok) {tys : List TypeBinding}
     {vars : List Binding} {v : Value} {T : Ty} (hT : ok (erase (Intended.resolveT tys T)))
     (h : O.has_type P (.Env tys vars) v T = true) :
-    TCV O P (erase (Intended.resolveT tys T)) v := by
+    TCVA A P (erase (Intended.resolveT tys T)) v := by
   have hd := hTW.true_detC (.has_type P (.Env tys vars) v T) (by simp [Question.IsExt]) h
   have ho : openAns O (.has_type P (.Env tys vars) v T) = true := by
     simp only [openAns, decide_eq_true_eq]
@@ -187,25 +187,46 @@ theorem tcv_of_true {ok : Ty → Prop} (hok : PartTypes P ok) {tys : List TypeBi
   exact tcv_of_parts hO hTW hok v tys T vars hT (open_type hTW ho)
 
 /-- A value that the semantics types at a restricted type, in an environment of restricted types,
-is a value of `TCV` at the erasure of the type resolved in the environment, where the data types of
+is a value of `TCVA` at the erasure of the type resolved in the environment, where the data types of
 this type have the typing of their equalities. -/
-theorem tcv_of_has_type (hF : HasTyFields P) {tys : List TypeBinding} {vars : List Binding}
+theorem tcva_of_has_type (hF : HasTyFields P) {tys : List TypeBinding} {vars : List Binding}
     {v : Value} {T : Ty} (hE : HasTyEnv (pSs P) tys) (hT : HasTyOk (pSs P) T = true)
     (hQ : EqCov P (erase (Intended.resolveT tys T)))
     (h : O.has_type P (.Env tys vars) v T = true) :
-    TCV O P (erase (Intended.resolveT tys T)) v :=
-  tcv_of_true hO hTW (hasTy_parts hF)
+    TCVA A P (erase (Intended.resolveT tys T)) v :=
+  tcva_of_true hO hTW (hasTy_parts hF)
     ⟨by simpa only [hasTyOk_erase] using hasTy_resolve hE hT, hQ⟩ h
 
 /-- A value that the semantics types at a restricted type, without type parameters bound, is a
-value of `TCV` at the erased type, where the data types of this type have the typing of their
+value of `TCVA` at the erased type, where the data types of this type have the typing of their
 equalities. -/
-theorem tcv_of_has_type_nil (hF : HasTyFields P) {vars : List Binding} {v : Value} {T : Ty}
+theorem tcva_of_has_type_nil (hF : HasTyFields P) {vars : List Binding} {v : Value} {T : Ty}
     (hT : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase T))
     (h : O.has_type P (.Env [] vars) v T = true) :
-    TCV O P (erase T) v := by
-  have := tcv_of_has_type hO hTW hF .nil hT (by rwa [Inox.QEquiv.resolveT_nil]) h
+    TCVA A P (erase T) v := by
+  have := tcva_of_has_type (A := A) hO hTW hF .nil hT (by rwa [Inox.QEquiv.resolveT_nil]) h
   rwa [Inox.QEquiv.resolveT_nil] at this
+
+/-- `tcva_of_true`, for `TCV`. -/
+theorem tcv_of_true [KeepsAdmitted O P] {ok : Ty → Prop} (hok : PartTypes P ok)
+    {tys : List TypeBinding} {vars : List Binding} {v : Value} {T : Ty}
+    (hT : ok (erase (Intended.resolveT tys T))) (h : O.has_type P (.Env tys vars) v T = true) :
+    TCV O P (erase (Intended.resolveT tys T)) v :=
+  tcva_of_true (A := .admitted O P) hO hTW hok hT h
+
+/-- `tcva_of_has_type`, for `TCV`. -/
+theorem tcv_of_has_type [KeepsAdmitted O P] (hF : HasTyFields P) {tys : List TypeBinding}
+    {vars : List Binding} {v : Value} {T : Ty} (hE : HasTyEnv (pSs P) tys)
+    (hT : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase (Intended.resolveT tys T)))
+    (h : O.has_type P (.Env tys vars) v T = true) :
+    TCV O P (erase (Intended.resolveT tys T)) v :=
+  tcva_of_has_type (A := .admitted O P) hO hTW hF hE hT hQ h
+
+/-- `tcva_of_has_type_nil`, for `TCV`. -/
+theorem tcv_of_has_type_nil [KeepsAdmitted O P] (hF : HasTyFields P) {vars : List Binding} {v : Value}
+    {T : Ty} (hT : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase T))
+    (h : O.has_type P (.Env [] vars) v T = true) : TCV O P (erase T) v :=
+  tcva_of_has_type_nil (A := .admitted O P) hO hTW hF hT hQ h
 
 end
 

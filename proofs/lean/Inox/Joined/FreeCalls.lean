@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.ValTab
 public import Inox.Joined.TotalCalls
 import all Inox.Semantics
 import all Cpc.Logos
@@ -29,7 +30,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
-open Inox.Rules (guardOf guardOf_sound valC valC_ok at_params RespOk)
+open Inox.Rules (guardOf guardOf_sound valC valC_ok at_params RespOk CallTab callTab valCT valCT_eq)
 
 /-- The functions of the query that no equation defines and whose calls have the values of their
 bodies: those that the graph of the link model doesn't answer, with bodies of their result types. -/
@@ -66,6 +67,58 @@ def freeClauses (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : Va
     (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List SmtTerm :=
   C.filterMap fun c => (freeCall fs D S V J Rs c).bind fun q =>
     if __smtx_typeof q.1 = .Bool then some (.imp q.1 (.eq c q.2)) else none
+
+/-- `freeCall`, from the table of the calls. -/
+def freeCallT (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (T : CallTab) (Rs : List Id) (c : SmtTerm) : Option (SmtTerm × SmtTerm) :=
+  (freeOf fs D c).bind fun (s, b) =>
+    (valArgs V.vals (s.params.map Prod.snd) (smtArgs c)).bind fun A =>
+      let w := substSmt (bindParams (ptys D s.params) (smtArgs c))
+      let G := A ++ valCT D S T Rs s.params w b
+      if G.contains (.Boolean true) then none else some (guardOf G, w (tr D S s.params b))
+
+theorem freeCallT_eq (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (J : List (SmtTerm × SmtTerm)) : freeCallT fs D S V (callTab J) = freeCall fs D S V J := by
+  funext Rs c
+  simp only [freeCallT, freeCall, valCT_eq]
+
+/-- `freeCalls`, which reads the calls of `J` once for all calls. -/
+def freeCallsOnce (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
+  if fs.isEmpty || C.isEmpty then [] else
+    let T := callTab J
+    C.filterMap fun c => (freeCallT fs D S V T Rs c).map fun q => (q.1, c)
+
+theorem freeCall_nil (D : List Data) (S : List Sig) (V : ValSig) (J : List (SmtTerm × SmtTerm))
+    (Rs : List Id) (c : SmtTerm) : freeCall [] D S V J Rs c = none := rfl
+
+@[csimp] theorem freeCalls_eq_once : @freeCalls = @freeCallsOnce := by
+  funext fs D S V J Rs C
+  unfold freeCalls freeCallsOnce
+  split
+  · next h =>
+    rcases Bool.or_eq_true_iff.mp h with h | h <;> rw [List.isEmpty_iff.mp h]
+    · simp [freeCall_nil]
+    · rfl
+  · simp only [freeCallT_eq]
+
+/-- `freeClauses`, which reads the calls of `J` once for all calls. -/
+def freeClausesOnce (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (V : ValSig)
+    (J : List (SmtTerm × SmtTerm)) (Rs : List Id) (C : List SmtTerm) : List SmtTerm :=
+  if fs.isEmpty || C.isEmpty then [] else
+    let T := callTab J
+    C.filterMap fun c => (freeCallT fs D S V T Rs c).bind fun q =>
+      if __smtx_typeof q.1 = .Bool then some (.imp q.1 (.eq c q.2)) else none
+
+@[csimp] theorem freeClauses_eq_once : @freeClauses = @freeClausesOnce := by
+  funext fs D S V J Rs C
+  unfold freeClauses freeClausesOnce
+  split
+  · next h =>
+    rcases Bool.or_eq_true_iff.mp h with h | h <;> rw [List.isEmpty_iff.mp h]
+    · simp [freeCall_nil]
+    · rfl
+  · simp only [freeCallT_eq]
 
 /-- The calls of the bodies of the functions of `fs` that the terms `C` call. -/
 def freeSrc (fs : List (Sig × Expr)) (D : List Data) (S : List Sig) (c : SmtTerm) : List SmtTerm :=

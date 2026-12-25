@@ -467,7 +467,9 @@ theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
     rw [eval]
     refine twoNS hT (fun x hx => by rcases hx with hx | hx <;> simp [occurs_free, hx]) ha hb ?_
     intro T v w hf hv hw
-    rw [value_eq_canonD (n := n) hO hf (tr_valTy (tcv_tr (Ws := (· = O)) (l := none) hv)) (tr_valTy (tcv_tr (Ws := (· = O)) (l := none) hw))]
+    obtain ⟨r, hr⟩ := value_eq_ok_fo (n := n) hO hf (tr_valTy (tcv_tr (Ws := (· = O)) (l := none) hv))
+      (tr_valTy (tcv_tr (Ws := (· = O)) (l := none) hw))
+    rw [hr]
     exact nofun
   case Plus a b | Minus a b | Times a b =>
     simp only [Bool.and_eq_true] at h

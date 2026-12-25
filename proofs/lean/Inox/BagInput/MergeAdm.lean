@@ -36,14 +36,19 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 theorem paramTyOk_key {S : CSig} {t : Ty} (ht : MergeTyped.keyTy t = true) : paramTyOk S t = true := by
   cases t <;> simp_all [MergeTyped.keyTy, paramTyOk]
 
+theorem keyOkK_key {K : Inox.Encoded.EncCfg} {ar : Id → Option Nat} {pk : Inox.Encoded.Kind}
+    {t : Ty} (ht : MergeTyped.keyTy t = true) : keyOkK K ar pk (fun _ => true) t = true := by
+  cases t <;> simp_all [MergeTyped.keyTy, keyOkK]
+
 /-- The types of keys and values of merges, other than primitive types and type parameters, that the
 check of functions of the input takes: plain first-order types of the input (`PlainTy.plainTy`,
 `FoTy`) that are their own encodings, mention no bag and whose sorts have the arities of the
-signature. -/
+signature and the type arguments of its sorts (`keyOkC`). -/
 def mergeWide (C : Coverage) (R0 : InputRead) (t : Ty) : Bool :=
-  tyBeq (encTy C.names t) t && noBag C.names t && paramTyOk C.sig t &&
+  tyBeq (encTy C.names t) t && noBag C.names t && paramTyOk C.sig t && keyOkC C t &&
     PlainTy.plainTy R0.sorts (PlainTy.plainSorts R0.ctors R0.sorts) (fun _ => true) t &&
-    foTy R0.sorts (foSorts R0.ctors R0.sorts) t
+    foTy R0.sorts (foSorts R0.ctors R0.sorts) t && foKeys R0.ctors R0.sorts t &&
+    ValueCount.sortsInhabitedB R0.sorts R0.ctors
 
 /-- The types of keys and values of merges, other than primitive types and type parameters, that the encoded
 input takes: any where its oracle admits every function, and those of `mergeWide` otherwise. -/
@@ -55,6 +60,7 @@ structure MergeFit (O : Oracle) (C : Coverage) (R0 : InputRead) (t : Ty) : Prop 
   enc : encTy C.names t = t
   noBag : noBag C.names t = true
   param : paramTyOk C.sig t = true
+  keyOk : keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t = true
   erase : erase t = t
   subst : subst_type [] t = t
   key : ∃ ok D E, KeyEq O R0.program R0.ctors R0.sorts t ok D E
@@ -64,14 +70,24 @@ theorem mergeFit_of (hO : O.Sound) {C : Coverage} {R0 : InputRead} {cs : List Co
     {ss : List ADTSort} {t : Ty} (h : mergeKeyTy (mergeWide C R0) cs ss t = true) :
     MergeFit O C R0 t := by
   simp only [mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with h | ⟨⟨h, -⟩, -⟩
-  · exact ⟨encTy_key h, noBag_key h, paramTyOk_key h, erase_key h, subst_type_key h,
+  rcases h with h | ⟨⟨⟨⟨h, -⟩, -⟩, -⟩, -⟩
+  · exact ⟨encTy_key h, noBag_key h, paramTyOk_key h, keyOkK_key h, erase_key h, subst_type_key h,
       ⟨_, _, _, keyEq_key hO h⟩, ⟨_, valEq_key hO h⟩⟩
   · simp only [mergeWide, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨he, hn⟩, hp⟩, hpl⟩, hfo⟩ := h
-    exact ⟨tyBeq_eq _ _ he, hn, hp, PlainTy.erase_plain hpl, subst_plain hpl,
-      ⟨_, _, _, keyEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo⟩,
-      ⟨_, valEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo⟩⟩
+    obtain ⟨⟨⟨⟨⟨⟨⟨he, hn⟩, hp⟩, hk⟩, hpl⟩, hfo⟩, hfk⟩, hS⟩ := h
+    exact ⟨tyBeq_eq _ _ he, hn, hp, keyOkC_sound hk, PlainTy.erase_plain hpl, subst_plain hpl,
+      ⟨_, _, _, keyEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo (FoKeys.of_foKeys hfk)
+        (ValueCount.sortsInhabitedB_sound hS)⟩,
+      ⟨_, valEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo (FoKeys.of_foKeys hfk)⟩⟩
+
+/-- Values of the types of keys and values of merges hold no functions. -/
+theorem merge_not_held {Q : Program} {wide : Ty → Bool} {T : Ty} (h : mergeKeyTy wide (pCs Q) (pSs Q) T = true)
+    {ts : List Ty} {u : Ty} : ¬Held Q (.FunctionType ts u) T := by
+  simp only [mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with h | ⟨⟨⟨-, h⟩, -⟩, -⟩
+  · intro hh
+    cases T <;> simp only [MergeTyped.keyTy, Bool.false_eq_true] at h <;> cases hh
+  · exact not_held_fo h
 
 open Classical in
 /-- The oracle of the encoded input admits the merges of maps, which are functions of the input that
@@ -80,7 +96,8 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R
     (hTWF : O.AdmitsAll Re.program)
     (hok : C.Ok) (hel : elemsOk C.plain = true) (hfit : FitAll C R0)
     (hfc : fnsForwardCheck C = true) {Ls : List LambdaEntry}
-    {K V : Ty} (hK : MergeFit O C R0 K) (hV : MergeFit O C R0 V) :
+    {K V : Ty} (hK : MergeFit O C R0 K) (hV : MergeFit O C R0 V)
+    (hKh : ∀ ts u, ¬Held Re.program (.FunctionType ts u) K) (hVh : ∀ ts u, ¬Held Re.program (.FunctionType ts u) V) :
     MergeAdm (varOracle O C R0 Re Ls) Re.program K V := by
   intro m a b hma hmb hab
   show encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
@@ -105,7 +122,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R
       hO.det (det_has_type_mergeFn hO hK' hV' hma hmb hab fun _ _ _ _ _ _ => hTW0 _ _)
     have had := FnTyping.typed_admitted hO hTA hty
     rw [env_types, Inox.Bridge.resolve_empty hO] at had
-    refine decide_eq_true ⟨_, k, _, hm0, e, had, fun _ => hty, ?_⟩
+    refine decide_eq_true ⟨_, k, _, hm0, e, had, .of_typed (by simp only [erase, erase_all, hK.erase, hV.erase]) hty, ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
       have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
       simp only [Bool.and_eq_true, fnKindIn] at hki
@@ -124,11 +141,21 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R
       simp [mergeParams, param_types, env_subst, subst_types, subst_type, hK.subst,
         hV.subst, erase_all, erase, hK.erase, hV.erase, kindsOf, Encoded.kindOf]
     have harg := harg (mergeParams K V m a b) (by
-      simp [mergeParams, param_types, paramTyOk, hK.param, hV.param])
+      simp [mergeParams, param_types, paramTyOk, keyOkK, K_of, hK.param, hV.param, hK.keyOk, hV.keyOk])
     rw [hkp] at harg
     rw [← hk]
     exact (rel_mergeFn hTe hK.enc hV.enc hK.noBag hV.noBag hma hmb hab rfl harg).toE
-  · exact hTWF _ _
+  · next hG0 =>
+    split
+    · next h =>
+      obtain ⟨-, ts, u, k, hm, hh⟩ := h
+      cases hh with
+      | fn e => exact absurd ⟨rfl, _, _, hm, e.symm⟩ hG0
+      | res hh =>
+        cases hh with
+        | key hh => exact absurd hh (hKh _ _)
+        | val hh => exact absurd hh (hVh _ _)
+    · rw [tagAdmits_eq (by simp [mergeFnTy])]; exact hTWF _ _
 
 end
 

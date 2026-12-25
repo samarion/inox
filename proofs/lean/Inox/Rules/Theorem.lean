@@ -61,7 +61,7 @@ set_option linter.unusedSectionVars false
 goes through each call of the instances that `c` starts, with all the steps (`cyclicFactP` where
 every target means its starts). -/
 def enablesI (r : TermSteps) (t : Term) : Bool :=
-  cyclicFactP r (pathsOf r) (startCands r) (semTargets r) t
+  cyclicFactP r (condSrcOf r) (pathsOf r) (startCands r) (semTargets r) t
 
 /-- What the intended model has that the clauses of the steps don't say (`SemOnly`), as clauses. A
 guarded definition `(=> g (= c rhs))` of a Boolean makes `c` true where `g` is false, and so `c`
@@ -159,7 +159,7 @@ theorem holds_enablesI [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosT
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
-    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) (hcs : CondOk G O P D S Γ env r)
     {t : Term} (ht : enablesI r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
@@ -172,7 +172,7 @@ theorem holds_enablesI [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosT
     cases st <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hc
     case enables c' bs =>
       subst hc
-      exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hnd hM.1
+      exact enables_fact_sem hO hTW hty hS hP hEnv hst hcy hchk hbool hbase hE halls hcs hnd hM.1
         (fun st hs t ht => hsub (clause_mem_extend hs ht)) hsat
         hM.2
   · cases ht

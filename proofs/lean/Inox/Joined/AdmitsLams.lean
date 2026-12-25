@@ -86,13 +86,20 @@ theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
     (hs : ∀ l ∈ lams, l ∈ lams') : O.AdmitsLams P lams :=
   fun ps b ctx hm => h ps b ctx (hs _ hm)
 
-/-- The closures of the lambdas `lams` of `P` whose captured values have the types of their variables are
-admitted at the types of their parameters and bodies. It holds of the lambdas of an input where its evaluation
+/-- The variables that the lambda `Lambda ps b` captures have values in `vs` that the oracle
+admits at the erasures of their types in `ctx`. -/
+def CtxAdm (O : Oracle) (P : Program) (ctx : List Param) (ps : List Param) (b : Expr)
+    (vs : List Binding) : Prop :=
+  ∀ x, occurs_free x (.Lambda ps b) = true → ∃ T w, ctx_type ctx x = some T ∧
+    lookup_var vs x = .Ok w ∧ admissible O P (O.lambdas P) (erase T) w = true
+
+/-- The closures of the lambdas `lams` of `P` whose captured values have the types of their variables, and
+are admissible there, are admitted at the types of their parameters and bodies. It holds of the lambdas of an input where its evaluation
 keeps closures admissible. -/
 def _root_.Inox.Semantics.Oracle.AdmitsTyped (O : Oracle) (P : Program)
     (lams : List (List Param × Expr × List Param)) : Prop :=
   ∀ ps b ctx, (ps, b, ctx) ∈ lams → ∀ (vs : List Binding) (U : Ty), CtxTyped O P ctx ps b vs →
-    BodyTyped P ctx ps b U →
+    CtxAdm O P ctx ps b vs → BodyTyped P ctx ps b U →
     admitted O P (.FunctionType (param_types ps) U) (.ClosureV ps b (.Env [] vs)) = true
 
 end Inox.Joined

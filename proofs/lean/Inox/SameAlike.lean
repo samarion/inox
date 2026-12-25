@@ -269,23 +269,48 @@ theorem relE_of_tuple {ks : List Kind} {vs : List Value} {v' : Value}
   obtain ⟨ys, rfl, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
   exact ⟨ws', ys, rfl, hr, h⟩
 
+/-- What the sameness of functions needs of the function `f` of the program `Q`, for the types `ts` of its parameters
+and the type `u` of its values: this is weaker than that `f` is of the type of functions, which a function of a type with
+refined parameters may not be without these refinements. -/
+structure FnOk (O : Oracle) (Q : Program) (S : Sig) (ts : List Ty) (u : Ty) (f : Value) : Prop where
+  params : FnTyping.ParamsAre O (.Env [] []) ts f
+  typed : O.function_has_type Q (.Env [] []) f ts u = true
+  values : S.asms = false ∨
+    Inox.AsmConverse.ftOf Q = .TotalFunctions ∧ O.function_terminates Q (.Env [] []) f ts = true
+
+/-- Functions of a type of functions are as `FnOk` says. -/
+theorem fnOk_of_typed (hO : O.Sound) (hT : O.Answered)
+    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {f : Value}
+    (h : O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true) : FnOk O Ps S ts u f := by
+  cases f with
+  | ClosureV ps b e =>
+    cases e with
+    | Env tys vars =>
+    obtain ⟨h1, h2, -, h4⟩ := typed_closure hO hT h
+    exact ⟨by simpa only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] using h1, h2,
+      hA.imp id fun h => ⟨h, h4⟩⟩
+  | _ =>
+    rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+    simp at h
+
 /-- Functions of the input are the same at a depth where their encodings are, where they relate at arguments
 that relate in both directions and their values are the same at the depth below where those of their
 encodings are. -/
-theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+theorem fn_sameUpAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
-    {d : Int} (hd : 0 < d) (hres : SameTyAt O Ps P N R E T0 S (d - 1) u k) :
-    SameTyAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := by
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    {d : Int} (hd : 0 < d) (hres : SameTyAt O Ps P N R E T0 S (d - 1) u k) {g g' h h' : Value}
+    (hg : Rel O P N R E T0 S (.fn ks k) g g') (hh : Rel O P N R E T0 S (.fn ks k) h h')
+    (okg : FnOk O Ps S ts u g) (okh : FnOk O Ps S ts u h) : SameUpAt O Ps P d g g' h h' := by
   have hO := hB.sound
   have hT := hB.typing
-  intro g g' h h' hg hh tg th
   obtain ⟨ps, body, tys, vars, ps', body', tys', vars', rfl, rfl, het, -⟩ := rel_fn_inv hO hg
   obtain ⟨qs, c, uys, wars, qs', c', uys', wars', rfl, rfl, -, -⟩ := rel_fn_inv hO hh
-  obtain ⟨pg, fg, -, mg⟩ := typed_closure hO hT tg
-  obtain ⟨-, fh, -, mh⟩ := typed_closure hO hT th
+  obtain ⟨pg, fg, mg⟩ := okg
+  obtain ⟨-, fh, mh⟩ := okh
+  simp only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] at pg
   rw [hets] at pg
   rw [pg] at het
   have al := hargs [] []
@@ -311,8 +336,8 @@ theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       (hA' : S.asms = false ∨ ∃ m x, apply_with O O.answer Ps true m f vs = .Ok x) {n x2}
       (e : apply_with O qa P true n f' vs' = .Ok x2) =>
       apply_backE hB hSo hF ht hR hf (Inox.Equivalent.eqv_refl _) hv hve hqa hA' e
-    have hAg := hA.imp id fun hft => terminates_at hO hT hft mg tv
-    have hAh := hA.imp id fun hft => terminates_at hO hT hft mh tv
+    have hAg := mg.imp id fun h => terminates_at hO hT h.1 h.2 tv
+    have hAh := mh.imp id fun h => terminates_at hO hT h.1 h.2 tv
     -- a value of an encoding is one that relates to the value of the function of the input
     have rel : ∀ {f f' : Value} {n : Int} {x2 : Value}, Rel O P N R E T0 S (.fn ks k) f f' →
         (S.asms = false ∨ ∃ m x, apply_with O O.answer Ps true m f vs = .Ok x) →
@@ -372,7 +397,7 @@ theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   constructor
   · intro H vs' hv
     rw [wP] at hv
-    obtain ⟨v, tv, hr, -⟩ := al.back _ hv
+    obtain ⟨v, tv, ⟨hr, -⟩, -⟩ := al.back _ hv
     obtain ⟨vs, ws', rfl, hr, hve⟩ := tuple_of_relE hr
     exact (same tv hr hve).1 (H vs ((tupleV_iff hO hT).1 tv))
   · intro H vs hv
@@ -382,8 +407,19 @@ theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have tw : O.has_type Ps (.Env [] []) (.TupleV ws) (.TupleType ts) = true := by
       rw [← has_type_ev hT hvw]; exact tv
     have tv' := al.pair _ _ hr tw
-    obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1
+    obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1.1
     exact sameApp_ev hO hR hT.respecting hvs ((same tw hr' hve).2 (H vs' (by rw [wP]; exact tv')))
+
+/-- `fn_sameUpAt` for the functions of a type of functions. -/
+theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
+    (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
+    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind}
+    {k : Kind} (hets : erase_all ts = ts) (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    {d : Int} (hd : 0 < d) (hres : SameTyAt O Ps P N R E T0 S (d - 1) u k) :
+    SameTyAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := fun _ _ _ _ hg hh tg th =>
+  fn_sameUpAt hB hSo hF ht hR hFt hA hets hargs hd hres hg hh (fnOk_of_typed hB.sound hB.typing hA tg)
+    (fnOk_of_typed hB.sound hB.typing hA th)
 
 /-- Functions of the input are the same where their encodings are, where they relate at arguments
 that relate in both directions and their values are the same where those of their encodings are. -/
@@ -391,7 +427,7 @@ theorem fn_sameTy (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hres : SameTy O Ps P N R E T0 S u k) :
     SameTy O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := fun _ _ _ _ h1 h2 t1 t2 =>
   SameUp.nonpos fun qa hqa d hd =>
@@ -424,7 +460,7 @@ theorem congr_fwd_of (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (h0 : S.asms = true → Inox.AsmConverse.ftOf Ps = .PartialFunctions → ∀ s, S.eqs s = none)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hres : SameTy O Ps P N R E T0 S u k) {f f' : Value} (hf : RelE O P N R E T0 S (.fn ks k) f f')
     (hp : FnTyping.ParamsAre O (.Env [] []) ts f) (cg : O.congruent Ps f = true)
@@ -469,9 +505,9 @@ theorem congr_fwd_of (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   · simp only [h3, implies_true, decide_true, Bool.not_true, Bool.false_or, Bool.or_eq_true,
       decide_eq_true_eq]
     -- the arguments of the input that relate to them
-    obtain ⟨v, tv, hr, -⟩ := al.back _ h1
+    obtain ⟨v, tv, ⟨hr, -⟩, -⟩ := al.back _ h1
     obtain ⟨vs, xs', rfl, hv, hve⟩ := tuple_of_relE hr
-    obtain ⟨w, tw, hr, -⟩ := al.back _ h2
+    obtain ⟨w, tw, ⟨hr, -⟩, -⟩ := al.back _ h2
     obtain ⟨ws, ys', rfl, hw, hwe⟩ := tuple_of_relE hr
     have sa := (hsa _ _ _ _ hv hw tv tw).ev hO hR ((Inox.Equivalent.eqv_iff _ _).2 ⟨_, rfl, hve⟩)
       ((Inox.Equivalent.eqv_iff _ _).2 ⟨_, rfl, hwe⟩)
@@ -521,7 +557,7 @@ theorem congr_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (hargs : ArgAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hsa : SameTy O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
     (hres : SameTy O Ps P N R E T0 S u k) :
     CongrFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := by
@@ -568,12 +604,6 @@ no functions, given the sorts `A` that have none. -/
 def Sig.ParamFo (S : Sig) (A : Id → Bool) : Prop :=
   foKind A S.paramKind = true ∧ ∀ s d, S.sorts s = some d → A s = true
 
-theorem pureKind_baseTy (κ : Kind) : ∀ t : Ty, pureKind κ (Inox.Typing.baseTy t) = pureKind κ t
-  | .RefinementType _ t _ => by simp only [Inox.Typing.baseTy, pureKind]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
-  | .RoundingModeType | .ADTType _ _ | .MapType _ _ | .SetType _ | .TypeParameter _ | .BagType _
-  | .FunctionType _ _ | .PropType | .PiType _ _ | .TupleType _ | .SigmaType _ _ => by simp only [Inox.Typing.baseTy]
-
 /-- The kinds of pure types have no functions, where those of their sorts and type parameters have none. -/
 theorem pureKind_fo {S : Sig} {A : Id → Bool} (h : S.ParamFo A) {R : Id → Expr → Prop} {B : List Id} {t : Ty}
     (ht : Inox.Typing.PureTy S.sorts S.ok R B t) : foKind A (pureKind S.paramKind t) = true := by
@@ -606,7 +636,22 @@ theorem pureKind_fo {S : Sig} {A : Id → Bool} (h : S.ParamFo A) {R : Id → Ex
         simp only [Inox.Typing.paramTy] at this
         simp only [pureKindsP, foKinds, this, iht fun p h => ih p (.tail _ h), Bool.and_self]
     simp only [pureKind, foKind, foKinds_append, this _ ih, foKinds, ihu, Bool.and_self]
-  | map _ _ _ _ ih ihv => simp only [pureKind, foKind, ih, ihv, Bool.and_self]
+  | map _ _ _ _ _ ih ihv => simp only [pureKind, foKind, ih, ihv, Bool.and_self]
+
+/-- The kinds of `InstKind` have no functions, where those of the sorts, of their type parameters and of
+`G` have none. -/
+theorem inst_fo {S : Sig} {A : Id → Bool} (hp : S.ParamFo A) {G : List (Id × Kind)} {t : Ty} {k : Kind}
+    (hG : ∀ a k, G.lookup a = some k → foKind A k = true) (h : S.inst G t k) : foKind A k = true := by
+  induction h with
+  | pure h => exact pureKind_fo hp h
+  | tparam h => exact hG _ _ h
+  | tupleNil => rfl
+  | tupleCons _ _ ih ihr =>
+    simp only [foKind, foKinds] at ihr ⊢
+    simp only [ih, ihr, Bool.and_self]
+  | app hs _ _ _ ih =>
+    simp only [foKind] at ih ⊢
+    simp only [hp.2 _ _ hs, ih, Bool.and_self]
 
 /-- The kinds of the types of `ArgTy` have no functions where those of the elements that quantifiers range over, of
 the type parameters of sorts and of the sorts have none. -/
@@ -620,9 +665,10 @@ theorem argTy_fo {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bo
     · exact hq _ hq'
   | refine _ ih => exact ih
   | pure h _ _ => exact pureKind_fo hp h
+  | inst h _ _ _ _ => exact inst_fo hp (by simp) h
   | bag _ _ _ _ => rfl
   | set _ _ _ ih => simp only [foKind]; exact ih
-  | map _ _ _ _ _ ih ihv => simp only [foKind, ih, ihv, Bool.and_self]
+  | map _ _ _ _ _ _ ih ihv => simp only [foKind, ih, ihv, Bool.and_self]
   | tupleNil => rfl
   | tupleCons _ _ ih ihr =>
     simp only [foKind, foKinds] at ihr ⊢
@@ -662,6 +708,19 @@ theorem pureKindsP_elemsFo {F : Nat → Bool} {κ : Kind} (h : elemsFo F κ = tr
     simp only [pureKindsP, elemsFos, Bool.and_eq_true]; exact ⟨pureKind_elemsFo h t, pureKindsP_elemsFo h ps⟩
 end
 
+/-- The elements in the kinds of `InstKind` are first-order, where those of the type parameters of sorts
+and of `G` are. -/
+theorem inst_elemsFo {S : Sig} {F : Nat → Bool} (hp : elemsFo F S.paramKind = true)
+    {G : List (Id × Kind)} {t : Ty} {k : Kind}
+    (hG : ∀ a k, G.lookup a = some k → elemsFo F k = true) (h : S.inst G t k) : elemsFo F k = true := by
+  induction h with
+  | pure _ => exact pureKind_elemsFo hp _
+  | tparam h => exact hG _ _ h
+  | tupleNil => rfl
+  | tupleCons _ _ ih ihr =>
+    simp only [elemsFo, elemsFos, Bool.and_eq_true] at ihr ⊢; exact ⟨ih, ihr⟩
+  | app _ _ _ _ ih => simpa only [elemsFo] using ih
+
 /-- The elements in the kinds of the arguments of compared functions are first-order. -/
 theorem argTy_elemsFo {S : Sig} {N : Names} {Te : Nat → Ty → Prop}
     (hq : ∀ i, S.quant i = true → S.foElem i = true ∧ elemsFo S.foElem (S.elemKind i) = true)
@@ -674,86 +733,106 @@ theorem argTy_elemsFo {S : Sig} {N : Names} {Te : Nat → Ty → Prop}
     · exact (hq _ hq').2
   | refine _ ih => exact ih
   | pure _ _ _ => exact pureKind_elemsFo hp _
+  | inst h _ _ _ _ => exact inst_elemsFo hp (by simp) h
   | bag _ hk _ _ => simpa only [elemsFo] using hk.2
   | set _ _ _ ih => simpa only [elemsFo] using ih
-  | map _ _ _ _ _ ih ihv => simp only [elemsFo, Bool.and_eq_true]; exact ⟨ih, ihv⟩
+  | map _ _ _ _ _ _ ih ihv => simp only [elemsFo, Bool.and_eq_true]; exact ⟨ih, ihv⟩
   | tupleNil => rfl
   | tupleCons _ _ ih ihr =>
     simp only [elemsFo, elemsFos, Bool.and_eq_true] at ihr ⊢; exact ⟨ih, ihr⟩
 
 /-! ## Types of functions -/
 
-/-- The values of a type of `FnsTy` without refinements and those of what the encoder makes of it
-correspond, where the encoded program admits the encodings of the functions of the types that it
+/-- Where functions have the types `G`, bodies don't assume propositions, or the input has total functions. -/
+def AsmsFns (S : Sig) (Ps : Program) (G : Ty → Kind → Prop) : Prop :=
+  (∃ ts u k, G (.FunctionType ts u) k) → S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions
+
+theorem AsmsFns.mono {S : Sig} {Ps : Program} {G G' : Ty → Kind → Prop} (h : AsmsFns S Ps G)
+    (hG : ∀ t k, G' t k → G t k) : AsmsFns S Ps G' :=
+  fun ⟨ts, u, k, hg⟩ => h ⟨ts, u, k, hG _ _ hg⟩
+
+/-- The values of the sorts `D` at type arguments and those of their encodings correspond, as `D` tells: as the arguments
+of functions do, or in any position; and they are the same where their encodings are. -/
+def SortsAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (D : Bool → Id → List Ty → Kind → Prop) : Prop :=
+  ∀ b s args k, D b s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
+    (b = true → EncAlike O Ps P N R E T0 S (.ADTType s args) k) ∧ ArgAlike O Ps P N R E T0 S (.ADTType s args) k ∧
+      SameTy O Ps P N R E T0 S (.ADTType s args) k
+
+/-- The values of a type of `FnsTyAt` without refinements and those of what the encoder makes of it
+correspond (`EncAlike`, where `b`, and `ArgAlike`), where the encoded program admits the encodings of the functions of the types that it
 holds, and no others, and where those of its sorts do; and the values of the input are the same where their encodings are. The
 encodings of the functions of the input are then congruent (`congr_fwd`), where the kinds of the
 elements that quantifiers range over and of the type parameters of sorts have no functions. -/
-theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
+theorem fnTyAt_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
     {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
     (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
+    {G : Ty → Kind → Prop} (hA : AsmsFns S Ps G) {A : Id → Bool} (hfo : S.fo A)
     (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
     (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-      ValChecks O P gt (encTy N (T0 i)) v' →
-      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
-    {t : Ty} {k : Kind}
-    (h : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k)
-    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k → erase t = t →
+        (Rel O P N R E T0 S k) f f') {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : SortsAlike O Ps P N R E T0 S D)
+    {b : Bool} {t : Ty} {k : Kind}
+    (h : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k)
+    (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D
+    (hadm : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
       Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
     (ht : erase t = t) (hkf : argFo A k = true) :
     erase (O.resolve tys t) = O.resolve tys t ∧
-      EncAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
-        SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
+      (b = true → EncAlike O Ps P N R E T0 S (O.resolve tys t) k) ∧
+        ArgAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
+          SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
   have hO := hB.sound
   have hTP := hB.typing
-  have base : ∀ {t : Ty} {k : Kind}, ArgTy S N Te t k →
-      BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t → erase t = t → argFo A k = true →
+  have base : ∀ {b : Bool} {t : Ty} {k : Kind}, ArgTy S N Te t k →
+      (b = true → PartsOf (PartsC O Ps P N R T0 S Te) t) → erase t = t → argFo A k = true →
       erase (O.resolve tys t) = O.resolve tys t ∧
-        EncAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
-          SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
-    intro t k h ho ht hkf
+        (b = true → EncAlike O Ps P N R E T0 S (O.resolve tys t) k) ∧
+          ArgAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
+            SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
+    intro b t k h ho ht hkf
     have sa : SameTy O Ps P N R E T0 S (O.resolve tys t) k := fun _ _ _ _ ha hb _ _ =>
       fo_sameUp hB.toBaseCore hfo ⟨argTy_fo hq hpk h, argTy_elemsFo hB.quantFo hB.paramFo h⟩ ha hb
     have a := arg_alike hB hSo hC hT h
-    have p := arg_pairC hB hSo hC hT he h ho
     have e := argTy_resolve hB.toBaseCore hT h ht
     have e' : erase (O.resolve tys' (encTy N t)) = encTy N (O.resolve tys t) := by
       rw [hT.2.2.1.1, resolve_enc hO, erase_enc, e]
+    have p := fun hb => arg_pairC hB hSo hC hT h (ho hb)
     rw [e, e'] at a p
-    have c := hK.typed _ (by rw [erase_enc, e]) (hp _ _ (.base h ho) ht)
-    refine ⟨e, fun vars vars' => ⟨fun v' => hTP.wfc (a.wfP vars' v'), ?_, fun v hv => ?_,
-      fun v' hv => ?_⟩, sa⟩
+    have c := hK.typed _ (by rw [erase_enc, e]) (hp _ _ (.base h (fun h => by cases h)) ht)
+    refine ⟨e, fun hb vars vars' => ⟨fun v' => hTP.wfc (a.wfP vars' v'), ?_, fun v hv => ?_,
+      fun v' hv => ?_⟩, fun vars vars' => ⟨fun v' => hTP.wfc (a.wfP vars' v'), fun _ _ hr _ => hr.2,
+        fun v hv => ?_, fun v' hv => ?_⟩, sa⟩
     · rintro v v' ⟨⟨w', hr, hE⟩, hc⟩ hv
       rw [← has_type_ev hTP hE]
       rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
       obtain ⟨gt, hc⟩ := admissible_checks hc
-      refine p gt vars vars' v w' hr hv ?_
+      refine p hb gt vars vars' v w' hr hv ?_
       rwa [Inox.Bridge.resolve_empty hO]
     · obtain ⟨v', h1, hr⟩ := a.fwd vars vars' v hv
       exact ⟨v, v', Inox.Equivalent.eqv_refl _, hr.toE, c _ _ h1⟩
     · obtain ⟨v, h1, hr⟩ := a.back vars vars' v' hv
       exact ⟨v, h1, hr.toE, c _ _ hv⟩
+    · obtain ⟨v', h1, hr⟩ := a.fwd vars vars' v hv
+      exact ⟨v, v', Inox.Equivalent.eqv_refl _, ⟨hr.toE, c _ _ h1⟩, h1⟩
+    · obtain ⟨v, h1, hr⟩ := a.back vars vars' v' hv
+      exact ⟨v, h1, ⟨hr.toE, c _ _ hv⟩, hv⟩
   induction h with
   | base h ho => exact base h ho ht hkf
-  | sort h =>
-    obtain ⟨c, a, sm⟩ := hD _ _ _ h
+  | sort h hb =>
+    obtain ⟨c, e, a, sm⟩ := hD _ _ _ _ h
     rw [c]
-    exact ⟨ht, a, sm⟩
-  | @fn ts u ks k hg hc hts hu iht ihu =>
+    exact ⟨ht, fun h => e (hb h), a, sm⟩
+  | @fn b ts u ks k hg hc hts hu iht ihu =>
     have ad := hadm _ _ _ _ (.fn hg hc hts hu) hg hc ht
     simp only [erase, Ty.FunctionType.injEq] at ht
     simp only [argFo, Bool.and_eq_true] at hkf
@@ -761,12 +840,12 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     have hu1 := ihu ht.2 hkf.2
     rw [hO.resolve] at ht1 ad ⊢
     simp only [erase, Ty.TupleType.injEq] at ht1
-    exact ⟨by simp only [erase, ht1.1, hu1.1],
-      fn_enc_alike hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2.1 hu1.2.1
-        (congr_fwd hB hSo hF htot hR hFt hA ht1.1 ht1.2.1 ht1.2.2 hu1.2.2) ad,
-      fn_sameTy hB hSo hF htot hR hFt hA ht1.1 ht1.2.1 hu1.2.2⟩
-  | @tupleCons t ts k ks hk hr ih ihr =>
-    have pl := hp _ _ (.tupleCons hk hr) ht
+    have al := fn_enc_alike hB.toBaseCore hR hK hs ha ht1.1 hu1.1 ht1.2.2.1 (hu1.2.1 rfl)
+      (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, hg⟩) ht1.1 ht1.2.2.1 ht1.2.2.2 hu1.2.2.2) ad
+    exact ⟨by simp only [erase, ht1.1, hu1.1], fun _ => al, al.arg hTP,
+      fn_sameTy hB hSo hF htot hR hFt (hA ⟨_, _, _, hg⟩) ht1.1 ht1.2.2.1 hu1.2.2.2⟩
+  | @tupleCons b t ts k ks hk hr ih ihr =>
+    have pl := hp _ _ (.tupleCons hk.arg hr.arg) ht
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
     simp only [argFo, argFos, Bool.and_eq_true] at hkf
     have h1 := ih ht.1 hkf.1
@@ -779,8 +858,39 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     have ee : erase (.TupleType (O.resolve tys t :: O.resolve_all tys ts)) =
         .TupleType (O.resolve tys t :: O.resolve_all tys ts) := by
       simp only [erase, erase_all, h1.1, h2.1]
-    exact ⟨ee, tuple_enc_alike hB.toBaseCore hK ee pl h1.2.1 h2.2.1,
-      tuple_sameTy hO hTP h1.2.2 h2.2.2⟩
+    exact ⟨ee, fun hb => tuple_enc_alike hB.toBaseCore hK ee pl (h1.2.1 hb) (h2.2.1 hb),
+      tuple_arg_alike hB.toBaseCore hK ee pl h1.2.2.1 h2.2.2.1, tuple_sameTy hO hTP h1.2.2.2 h2.2.2.2⟩
+
+/-- `fnTyAt_alike` for the types of parameters and of results. -/
+theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
+    {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+    (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
+    {G : Ty → Kind → Prop} (hA : AsmsFns S Ps G) {A : Id → Bool} (hfo : S.fo A)
+    (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
+    (hpk : S.ParamFo A)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
+    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
+    (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
+      FnTyping.ApplyAlike O Ps P
+        (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel O P N R E T0 S k) f f') {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : SortsAlike O Ps P N R E T0 S D)
+    {t : Ty} {k : Kind}
+    (h : FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D t k)
+    (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
+      plain (encTy N (O.resolve tys t)))
+    (hadm : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D
+        (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
+      (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
+      erase (.FunctionType ts u) = .FunctionType ts u →
+      Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
+    (ht : erase t = t) (hkf : argFo A k = true) :
+    erase (O.resolve tys t) = O.resolve tys t ∧
+      EncAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
+        SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
+  obtain ⟨h1, h2, -, h4⟩ := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD h hp hadm ht hkf
+  exact ⟨h1, h2 rfl, h4⟩
+
 end
 
 end Inox.Encoded

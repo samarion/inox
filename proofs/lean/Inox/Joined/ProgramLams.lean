@@ -286,12 +286,16 @@ def TysDeclared (P : Program) (S : USig) : Prop :=
 /-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically,
 where `S` declares the types of uninterpreted functions, which their interpretations have, and these
 lambdas only capture variables of declared types: no closure of one that captures a proposition is
-admitted. The program declares its types (`TysDeclared`). -/
+admitted. Where the body of such a lambda comes to lambdas itself, the functions that it calls have results,
+and the fields that it selects types, that mention only their own type parameters: the type bindings of a
+closure are any, so they may bind an uninterpreted sort, which the variables that hold the results of
+functions don't follow, and the lambdas inside may capture these. The program declares its types (`TysDeclared`). -/
 def GenericWith (P : Program) (S : USig) : Prop :=
   SigsOk P S ∧ (∀ g nm tparams ids pts r body,
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
       (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) → Generic P S (ids.zip (erase_all pts)) body) ∧
-    (∀ t ∈ listedLams P S, declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true) ∧
+    (∀ t ∈ listedLams P S, declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true ∧
+      ((∃ GT σ Γ Δ ps b, LamIn P GT σ Γ t.2.2 Δ ps b) → opsE (fnFits P) (sigFits S) (selFits P) t.2.2 = true)) ∧
     TysDeclared P S
 
 /-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically, for
@@ -317,7 +321,15 @@ noncomputable def progLams (P : Program) : List (List (Id × Ty) × List Param �
 theorem progLams_declared {P : Program} {S : USig} (hG : GenericWith P S)
     {t : List (Id × Ty) × List Param × Expr} (h : t ∈ listedLams P S) :
     declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true :=
-  hG.2.2.1 t h
+  (hG.2.2.1 t h).1
+
+/-- The bodies of the lambdas of `progLams P` that come to lambdas themselves call functions, and select
+fields, of types that mention only their own type parameters. -/
+theorem progLams_ops {P : Program} {S : USig} (hG : GenericWith P S)
+    {t : List (Id × Ty) × List Param × Expr} (h : t ∈ listedLams P S)
+    (hx : ∃ GT σ Γ Δ ps b, LamIn P GT σ Γ t.2.2 Δ ps b) :
+    opsE (fnFits P) (sigFits S) (selFits P) t.2.2 = true :=
+  (hG.2.2.1 t h).2 hx
 
 /-- The program declares its types. -/
 theorem tysDeclared {P : Program} {S : USig} (hG : GenericWith P S) : TysDeclared P S :=

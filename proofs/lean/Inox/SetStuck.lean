@@ -2,6 +2,7 @@
 module
 
 public import Inox.SetOps
+public import Inox.MapKeysEq
 import all Inox.Semantics
 
 @[expose] public section
@@ -315,12 +316,65 @@ theorem same_entries_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R)
         rw [hO.same_entries]; simp only [e]
     · cases hr
 
+theorem distinct_keys_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R)
+    {es es' : List MapEntry} (hy : Each (EntryRel R R') es es') : ∀ {acc acc' : List Value},
+    Each R acc acc' → distinct_keys O Ps fuel acc es = .Stuck →
+      Up b fuel fun f => distinct_keys O P f acc' es' = .Stuck := by
+  induction hy with
+  | nil => intro acc acc' _ hr; rw [distinct_keys] at hr; cases hr
+  | @cons e e' es es' hy _ ih =>
+    cases e with
+    | MapEntry k v =>
+    cases e' with
+    | MapEntry k' v' =>
+    intro acc acc' hacc hr
+    rw [distinct_keys] at hr
+    split at hr
+    · next c hc =>
+      have e1 := contains_up hO he hy.1 hacc hc
+      split at hr
+      · next hct =>
+        exact (e1.and (ih hacc hr)).mono fun f e => by
+          rw [distinct_keys]; simp only [e.1, hct, dite_true]; exact e.2
+      · next hct =>
+        split at hr
+        · cases hr
+        · next hm =>
+          exact (e1.and (ih (.cons hy.1 hacc) hm)).mono fun f e => by
+            rw [distinct_keys]; simp [e.1, hct, e.2]
+        · cases hr
+    · next hc =>
+      exact (contains_st hO he hs hy.1 hacc hc).mono fun f e => by rw [distinct_keys]; simp only [e]
+    · cases hr
+
+/-- Where the programs count the key types alike, the keys of maps that relate are stuck covering
+them in `P` when they are in `Ps`. -/
+theorem keys_cover_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R) {t t' : Ty}
+    (hc : sameCount Ps P t t') {xs xs' ys ys' : List MapEntry} (hx : Each (EntryRel R R') xs xs')
+    (hy : Each (EntryRel R R') ys ys') (hr : keys_cover O Ps fuel t xs ys = .Stuck) :
+    Up b fuel fun f => keys_cover O P f t' xs' ys' = .Stuck := by
+  cases Ps with
+  | Program fs cs ss is fe ft =>
+  cases P with
+  | Program fs' cs' ss' is' fe' ft' =>
+  simp only [sameCount] at hc
+  simp only [keys_cover] at hr ⊢
+  simp only [← hc]
+  split at hr
+  · cases hr
+  · next n _ =>
+    split at hr
+    · next m hm => split at hr <;> cases hr
+    · next hm =>
+      exact (distinct_keys_st hO he hs (hx.append hy) .nil hm).mono fun f e => by simp only [e]
+    · cases hr
+
 /-- Maps whose keys and values relate have an equality that is stuck in `P` where it is in `Ps`. -/
 theorem map_eq_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R)
     (he' : EqUp O Ps P b fuel R') (hs' : StUp O Ps P b fuel R')
     {d d' u u' : Value} (hd : R' d d') (hu : R' u u') {xs xs' ys ys' : List MapEntry}
     (hx : Each (EntryRel R R') xs xs') (hy : Each (EntryRel R R') ys ys')
-    (t t1 t' t1' s s1 s' s1' : Ty)
+    (t t1 t' t1' s s1 s' s1' : Ty) (hsc : sameCount Ps P t t')
     (hr : O.value_eq Ps fuel (.MapV t t1 xs d) (.MapV s s1 ys u) = .Stuck) :
     Up b fuel fun f => O.value_eq P f (.MapV t' t1' xs' d') (.MapV s' s1' ys' u') = .Stuck := by
   rw [hO.value_eq] at hr
@@ -343,7 +397,31 @@ theorem map_eq_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R)
         exact (e1.and (same_entries_st hO he hs he' hs' hd hu hx hy hx h2)).mono fun f e => by
           rw [hO.value_eq]; simp only [e.1, hc, dite_true, e.2]
       · cases hr
-    · cases hr
+    · next hc =>
+      split at hr
+      · next a h2 =>
+        have e2 := keys_cover_up hO he hsc hx hy h2
+        split at hr
+        · next ha =>
+          split at hr
+          · next l h3 =>
+            have e3 := same_entries_up hO he he' hd hu hx hy hx h3
+            split at hr
+            · next hl =>
+              exact (((e1.and e2).and e3).and (same_entries_st hO he hs he' hs' hd hu hx hy hy hr)).mono
+                fun f e => by
+                  rw [hO.value_eq]; simp only [e.1.1.1, hc, e.1.1.2, ha, e.1.2, hl, dite_true]
+                  exact e.2
+            · cases hr
+          · next h3 =>
+            exact ((e1.and e2).and (same_entries_st hO he hs he' hs' hd hu hx hy hx h3)).mono
+              fun f e => by rw [hO.value_eq]; simp [e.1.1, hc, e.1.2, ha, e.2]
+          · cases hr
+        · cases hr
+      · next h2 =>
+        exact (e1.and (keys_cover_st hO he hs hsc hx hy h2)).mono fun f e => by
+          rw [hO.value_eq]; simp [e.1, hc, e.2]
+      · cases hr
   · next h1 =>
     exact (hs' _ _ _ _ hd hu h1).mono fun f e => by rw [hO.value_eq]; simp only [e]
   · cases hr

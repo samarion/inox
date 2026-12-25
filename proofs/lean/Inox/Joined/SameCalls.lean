@@ -409,7 +409,7 @@ theorem resp_feval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | bv2int ha iha => resp_one ha iha hO hty hS hP
   | int2bv ha _ iha => resp_one ha iha hO hty hS hP
   | strLen ha iha => resp_one ha iha hO hty hS hP
-  | substr ha hb hc iha ihb ihc =>
+  | substr ha hb hc iha ihb ihk =>
     intro hs N env env' hw hC h1 h2 v hv
     simp only [respB, Bool.and_eq_true] at hs
     rw [fevalA] at hv
@@ -424,7 +424,7 @@ theorem resp_feval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     scal_ok hz
     obtain ⟨m1, hx'⟩ := h1.scal hO hty hS hP hw hC h2 ha rfl hx (iha hs.1.1 hw hC h1 h2 hx)
     obtain ⟨m2, hy'⟩ := h1.scal hO hty hS hP hw hC h2 hb rfl hy (ihb hs.1.2 hw hC h1 h2 hy)
-    obtain ⟨m3, hz'⟩ := h1.scal hO hty hS hP hw hC h2 hc rfl hz (ihc hs.2 hw hC h1 h2 hz)
+    obtain ⟨m3, hz'⟩ := h1.scal hO hty hS hP hw hC h2 hc rfl hz (ihk hs.2 hw hC h1 h2 hz)
     refine ⟨max m1 (max m2 m3), v, ?_⟩
     rw [fevalA]
     simp only [feval_stringA, feval_intA, ev_mono hO (le_max_left _ _) hx',
@@ -460,14 +460,14 @@ theorem resp_feval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       rw [fevalA]
       simp only [feval_boolA, ev_mono hO (le_max_left m1 m2) hx', ev_mono hO (le_max_right m1 m2) hy',
         dite_true]
-  | ite hc ha hb ihc iha ihb =>
+  | ite hc ha hb ihk iha ihb =>
     intro hs N env env' hw hC h1 h2 v hv
     simp only [respB, Bool.and_eq_true] at hs
     rw [fevalA] at hv
     ok_case hv
     next b hx =>
     have hx := eval_bool_ok hx
-    obtain ⟨m1, hx'⟩ := h1.scal hO hty hS hP hw hC h2 hc rfl hx (ihc hs.1.1 hw hC h1 h2 hx)
+    obtain ⟨m1, hx'⟩ := h1.scal hO hty hS hP hw hC h2 hc rfl hx (ihk hs.1.1 hw hC h1 h2 hx)
     cases b with
     | true =>
       obtain ⟨m2, y, hy'⟩ := iha hs.1.2 hw hC h1 h2 (by simpa using hv)

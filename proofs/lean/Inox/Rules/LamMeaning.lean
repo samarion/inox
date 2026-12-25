@@ -268,6 +268,33 @@ theorem LamCode.FailsOn.mono {G : Graph} {O : Oracle} {P : Program} {D : List Da
     let ⟨f, hf, hc, h⟩ := h c C xs s hh
     ⟨f, hf, hc, fun ws hws hq => h ws hws (hQ ws hq)⟩⟩
 
+/-- **The applications of a lambda that have values.** Under the guard of `q`, a function value with
+its code has a value, by each dispatcher that `ok` accepts, at arguments of the types of the parameters
+of which `Q` holds where the body has one, in an environment of the lambda. -/
+def LamCode.ValuesOn (q : LamCode) (ok : Sig → Bool) (Q : List Value → Prop) (G : Graph) (O : Oracle)
+    (P : Program) (D : List Data) (S : List Sig) (M : SmtModel) : Prop :=
+  __smtx_model_eval M q.guard = SmtValue.Boolean true →
+    ∃ vars, q.EnvOk D M [] vars ∧ ∀ c C xs s, LamHead D S q c C xs s → ok s = true →
+      ∃ f, HasV D f C ∧ trV D f = __smtx_model_eval M q.code ∧ ∀ ws,
+        List.Forall₂ (fun u p => HasV D u p.2) ws xs → Q ws → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
+        ∀ k v, feval G O P k (.Env [] (append_env bs vars)) (bodyOf q.eq) = .Ok v →
+          ∃ n a, SRes G O P n s (f :: ws) a
+
+/-- The applications of function values run the lambdas that fail where their bodies do. -/
+theorem LamCode.FailsOn.values {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {q : LamCode} {M : SmtModel} {Q : List Value → Prop} (h : LamCode.FailsOn Q G O P D S q M) :
+    q.ValuesOn (·.app) Q G O P D S M := fun hg => by
+  obtain ⟨vars, hE, h⟩ := h hg
+  refine ⟨vars, hE, fun c C xs s hh hs => ?_⟩
+  obtain ⟨f, hf, hfc, h⟩ := h c C xs s hh
+  refine ⟨f, hf, hfc, fun ws hws hQ => ?_⟩
+  obtain ⟨ws', bs, hw', hiff⟩ := h ws hws hQ
+  refine ⟨ws', bs, hw', fun k v hv => ?_⟩
+  have hnf : ¬ Fails G O P f ws := fun h => hiff.mp h k v hv
+  simp only [Fails, ne_eq, not_forall, Classical.not_not] at hnf
+  obtain ⟨m, x, hx⟩ := hnf
+  exact ⟨m, x, .inr ⟨hs, f, ws, rfl, hx⟩⟩
+
 /-- The values of the variables of `caps`, in an environment of the lambda. -/
 theorem LamCode.EnvOk.caps {q : LamCode} {M : SmtModel} {tys : List TypeBinding}
     {vars : List Binding} (h : q.EnvOk D M tys vars)

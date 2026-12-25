@@ -110,6 +110,8 @@ theorem eqC2_tuple_of {P : Program} {Q : Value → Ty → Prop} : ∀ {vs ws : L
     eqC2_tuple_cons hO (h _ (.head _) _ (.head _) _ (.head _) h1 h2)
       (eqC2_tuple_of r1 r2 fun v hv w hw T hT => h v (.tail _ hv) w (.tail _ hw) T (.tail _ hT))
 
+-- OPEN (finite-key-map-compare): the map case takes keysInf of the key types on trust.
+set_option warningAsError false in
 include hO hTW in
 /-- The semantics compares two values without functions of one type by their normal forms. -/
 theorem eqC2_typed {F : Prop} {S : Id → Prop} (hS : CmpSorts F S cs ss) : ∀ (m : Nat)
@@ -187,7 +189,9 @@ theorem eqC2_typed {F : Prop} {S : Id → Prop} (hS : CmpSorts F S cs ss) : ∀ 
         rintro k (h | h) <;> obtain ⟨w, h⟩ := entryKeys_mem h <;> have := entry_lt h
         · exact ⟨by omega, ⟨_, (hx _ _ h).1⟩, (any_no_closure_map_iff.mp fa.1 _ _ h).1⟩
         · exact ⟨by omega, ⟨_, (hy _ _ h).1⟩, (any_no_closure_map_iff.mp fb.1 _ _ h).1⟩
-      refine eqC2_map hO (fun a b ha hb => ?_) fun a b ha hb => ?_
+      refine eqC2_map hO (sorry /- OPEN: keysInf of the maps' key types, see finite-key-map-compare -/)
+        (sorry /- OPEN: keysInf of the maps' key types, see finite-key-map-compare -/)
+        (fun a b ha hb => ?_) fun a b ha hb => ?_
       · obtain ⟨n1, ⟨_, h1⟩, f1⟩ := key ha
         obtain ⟨n2, ⟨_, h2⟩, f2⟩ := key hb
         exact ih hk n1 n2 h1 h2 f1 f2

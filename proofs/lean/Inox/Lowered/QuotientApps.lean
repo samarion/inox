@@ -48,13 +48,21 @@ def AppTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : 
   N k r' ∧ (∃ r, AppAt Gs O Ps S C Cd CT g ks j vs' r ∧ TVK S.cmap C CT k r r') ∧
     ∀ r, AppAt Gs O Ps S C Cd CT g ks j vs' r → VK S.cmap C k r r' CT
 
+/-- The application of a function value of the code `j` to values that are lowered to `vs'` gets stuck. -/
+def AppStuck (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+    (g : Id) (ks : List LK) (j : Int) (vs' : List Value) : Prop :=
+  ∃ w vs n, TakesCode CT C Cd g j w ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧
+    VKs S.cmap C ks vs vs' CT ∧ fapply Gs O Ps n w vs = .Stuck
+
+open Classical in
 /-- The function that a dispatcher of function values with arguments of the kinds `ks` and results of
 the kind `k` is, on the graph of the lowered program: the lowering of the results of the
-applications (`AppTo`), and nothing where there is none. -/
+applications (`AppTo`), and no value where there is none. It gets stuck only where an application does. -/
 noncomputable def appBy (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) (N : LK → Value → Prop) (g : Id) (ks : List LK) (k : LK) : List Value → Result Value
-  | .IntV j :: vs' => someOf (AppTo Gs O Ps S C Cd CT N g ks k j vs')
-  | _ => .Stuck
+  | .IntV j :: vs' => if AppStuck Gs O Ps S C Cd CT g ks j vs' then .Stuck else
+      answered (someOf (AppTo Gs O Ps S C Cd CT N g ks k j vs'))
+  | _ => .OutOfFuel
 
 /-- The graph that answers the dispatchers of `S` with the results of the applications, and the other
 functions as `G`. -/
@@ -100,7 +108,9 @@ theorem appBy_some {g : Id} {ks : List LK} {k : LK} {ws : List Value} {r' : Valu
   unfold appBy at h
   split at h
   · next j vs' =>
-    obtain ⟨h2, ⟨r, hr, ht⟩, h3⟩ := someOf_some h
+    split at h
+    · cases h
+    obtain ⟨h2, ⟨r, hr, ht⟩, h3⟩ := someOf_some (answered_ok h)
     exact ⟨h2, j, vs', r, rfl, hr, h3 r hr, r, hr, ht⟩
   · cases h
 
@@ -117,18 +127,33 @@ theorem appBy_ok (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k
     ⟨hn, ⟨r, ⟨w, vs, n, hw, hvs, hv, hr⟩, h2⟩, by
       rintro u ⟨w', us, m, hw', hus, hu, hr'⟩
       exact ((hA hg hw hw' hvs hus hv hu hr).2.2 m).2 u hr' _ h2.vk⟩
-  exact ⟨h1, u, h4 r ⟨w, vs, n, hw, hvs, hv, hr⟩, h3⟩
+  refine ⟨h1, u, h4 r ⟨w, vs, n, hw, hvs, hv, hr⟩, ?_⟩
+  rw [appBy, ite_eq_right, h3]
+  · rfl
+  · rintro ⟨w', us, m, hw', hus, hu, hr'⟩
+    exact ((hA hg hw hw' hvs hus hv hu hr).2.2 m).1 hr'
 
 /-- A call of a dispatcher gets stuck where the application does. -/
-theorem appBy_stuck (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k : LK}
-    (hg : S.apps g = some (ks, k)) {w : Value} {j : Int} (hw : TakesCode CT C Cd g j w)
+theorem appBy_stuck {g : Id} {ks : List LK} {k : LK} {w : Value} {j : Int} (hw : TakesCode CT C Cd g j w)
     {vs vs' : List Value} (hvs : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     (hv : VKs S.cmap C ks vs vs' CT) {n : Int} (hr : fapply Gs O Ps n w vs = .Stuck) :
     appBy Gs O Ps S C Cd CT N g ks k (.IntV j :: vs') = .Stuck := by
-  rw [appBy]
-  refine someOf_stuck ?_
-  rintro - ⟨-, ⟨u, ⟨w', us, m, hw', hus, hu, hr'⟩, -⟩, -⟩
-  exact ((hA hg hw' hw hus hvs hu hv hr').2.2 n).1 hr
+  rw [appBy, ite_eq_left ⟨w, vs, n, hw, hvs, hv, hr⟩]
+
+/-- A dispatcher never gets stuck where the applications of its function values have results. -/
+theorem appBy_ns (hA : AppsAgree Gs O Ps S C Cd CT N) {g : Id} {ks : List LK} {k : LK}
+    (hg : S.apps g = some (ks, k)) (h : ∀ j w, TakesCode CT C Cd g j w → ∀ vs,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) → ∃ n r, fapply Gs O Ps n w vs = .Ok r) (ws : List Value) :
+    appBy Gs O Ps S C Cd CT N g ks k ws ≠ .Stuck := by
+  unfold appBy
+  split
+  · split
+    · next hs =>
+      obtain ⟨w, vs, n, hw, hvs, hv, hr⟩ := hs
+      obtain ⟨m, r, hm⟩ := h _ w hw vs hvs
+      exact fun _ => ((hA hg hw hw hvs hvs hv hv hm).2.2 n).1 hr
+    · exact answered_ns _
+  · simp
 
 /-- What the lowering asks of the applications (`hApp` of `lowers_eval`) holds of a graph that answers
 the dispatchers as `appsBy`. -/
@@ -144,14 +169,13 @@ theorem appsBy_apps (hA : AppsAgree Gs O Ps S C Cd CT N)
     ⟨h1, r', h2, _, hG g ks k hg, h3⟩
 
 /-- What the lowering asks of the applications that get stuck (`PartialOk`) holds of such a graph. -/
-theorem appsBy_stuck (hA : AppsAgree Gs O Ps S C Cd CT N)
-    (hG : ∀ g ks k, S.apps g = some (ks, k) → G g = some (appBy Gs O Ps S C Cd CT N g ks k)) :
+theorem appsBy_stuck (hG : ∀ g ks k, S.apps g = some (ks, k) → G g = some (appBy Gs O Ps S C Cd CT N g ks k)) :
     ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel, fapply Gs O Ps fuel w vs = .Stuck →
           ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Stuck :=
   fun g ks k hg _ hw _ B hj hB _ _ hvs hv _ hr =>
-    ⟨_, hG g ks k hg, appBy_stuck hA hg ⟨hw, B, hj, hB⟩ hvs hv hr⟩
+    ⟨_, hG g ks k hg, appBy_stuck ⟨hw, B, hj, hB⟩ hvs hv hr⟩
 
 /-! ## Function values with equal results -/
 
@@ -167,10 +191,10 @@ theorem repKind_le {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) 
   | .tuple ks, hk => repKinds_le h (ks := ks) hk
   | .mset _ e, hk => repKind_le h (k := e) hk
   | .mmap _ _ k w, hk => by
-    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨repKind_le h hk.1, repKind_le h hk.2⟩
-  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ => rfl
+    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨⟨repKind_le h hk.1.1, repKind_le h hk.1.2⟩, hk.2⟩
+  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ | .wrap _, _ => rfl
   | .bv _ _, hk | .sbv _, hk => hk
-  | .any, hk | .prim, hk | .code _, hk | .wrap _, hk | .unit, hk
+  | .any, hk | .prim, hk | .code _, hk | .unit, hk
   | .fn _ _, hk | .fp _ _, hk | .rm, hk | .tupd _ _, hk => by simp [repKind] at hk
 theorem repKinds_le {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) :
     ∀ {ks : List LK}, repKinds E ks = true → repKinds E' ks = true
@@ -240,9 +264,9 @@ theorem veqs_low {K : CMap} (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
       exact .cons ((veq_low hO hQ hS hL hB hT hK hI hrep hR hq hm.1 hk.1 h1 h2 h3.1).2 h4.1)
         (veqs_low hO hQ hS hL hB hT hK hI hrep hR hq hm.2 hk.2 h1' h2' h3.2 h4.2)
 
-/-- The function values of one code have results of one lowering, where the arguments and the results
-are of kinds over the datatypes of `Eb` whose equality is kept, and the program finds the results equal
-on arguments that it finds equal. -/
+/-- The function values of one code have results of one lowering, where the results are of a kind over the
+datatypes of `Eb` whose equality is kept, and the program finds the results equal on arguments of one
+lowering. -/
 theorem appsAgree_of_equal (hO : O.Sound) (hQ : QuotKinds Ps S.kinds E D σ)
     (hS : RepKinds O Ps S.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
     (hB : BoolKinds O Ps S.kinds Cd E E'' Eb D σ F Rep)
@@ -253,20 +277,19 @@ theorem appsAgree_of_equal (hO : O.Sound) (hQ : QuotKinds Ps S.kinds E D σ)
     (hG : ∀ g ks k, S.apps g = some (ks, k) → G k)
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P S.kinds Cd C.rep)
     (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
-    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
-    (hm : ∀ g ks k, S.apps g = some (ks, k) → ks.all (keysIn E') = true ∧ keysIn E' k = true)
+    (hk : ∀ g ks k, S.apps g = some (ks, k) → repKind Eb k = true)
+    (hm : ∀ g ks k, S.apps g = some (ks, k) → keysIn E' k = true)
     (hA : ∀ {g ks k}, S.apps g = some (ks, k) → ∀ {j w w'}, TakesCode CT C Cd g j w →
-      TakesCode CT C Cd g j w' → ∀ {vs us}, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-        Has S.kinds Cd (.tuple ks) (.TupleV us) → List.Forall₂ (fun x y => Veq O Ps x y true) vs us →
+      TakesCode CT C Cd g j w' → ∀ {vs us vs'}, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+        Has S.kinds Cd (.tuple ks) (.TupleV us) → VKs S.cmap C ks vs vs' CT → VKs S.cmap C ks us vs' CT →
           ∀ {n r}, fapply Gs O Ps n w vs = .Ok r → Has S.kinds Cd k r ∧
             ∀ m, fapply Gs O Ps m w' us ≠ .Stuck ∧ ∀ u, fapply Gs O Ps m w' us = .Ok u →
               Has S.kinds Cd k u ∧ Veq O Ps r u true) :
     AppsAgree Gs O Ps S C Cd CT N := by
   intro g ks k hg j w w' hw hw' vs us vs' hvs hus hv hu n r hr
-  obtain ⟨k1, k2⟩ := hk g ks k hg
-  obtain ⟨m1, m2⟩ := hm g ks k hg
-  obtain ⟨h1, h2⟩ := hA hg hw hw' hvs hus
-    (veqs_low (K := S.cmap) hO hQ hS hL hB hT hK hI hrep hR hq m1 k1 hvs hus hv hu) hr
+  have k2 := hk g ks k hg
+  have m2 := hm g ks k hg
+  obtain ⟨h1, h2⟩ := hA hg hw hw' hvs hus hv hu hr
   exact ⟨h1, lowering_to (K := S.cmap) hO hQ hS hL hN hrep hR (hG g ks k hg) (repKind_le hB.sub k2) h1,
     fun m => ⟨(h2 m).1, fun u hu r' h => let ⟨h3, h4⟩ := (h2 m).2 u hu
       (veq_low (K := S.cmap) hO hQ hS hL hB hT hK hI hrep hR hq m2 k2 h1 h3 h).1 h4⟩⟩

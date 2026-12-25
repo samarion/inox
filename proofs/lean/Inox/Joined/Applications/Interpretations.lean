@@ -168,7 +168,7 @@ theorem lamCheck_interps (L : Link) : lamCheck { R with interps := is } L = lamC
   funext p; unfold lamCheck; simp only [Link.laCtx, laTy_interps]; rfl
 
 theorem lrCheck_interps (L : Link) : lrCheck { R with interps := is } L = lrCheck R L := by
-  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_interps]; rfl
+  funext p; unfold lrCheck lrNamed; simp only [Link.laCtx, laTy_interps, simpAlike_interps]; rfl
 
 theorem lcCheck_interps (r : TermSteps) (L : Link) : lcCheck { R with interps := is } r L = lcCheck R r L := by
   funext p; unfold lcCheck; simp only [Link.laCtx, laTy_interps, laCheck_interps]; rfl
@@ -455,7 +455,7 @@ theorem quantP_spec {R : InputRead} {r : TermSteps} {L : Link} {e e' : Expr}
     ∃ ps' b', e' = .PropAssume (.Forall ps' b') (.BooleanLiteral true) ∧
       ((ps'.all (fun p => (witKind (pparam p).2).isSome || qdTy (qdOf R r L) (pparam p).2 ||
         tupTy (pparam p).2) = true ∧
-      ∃ sk, trueCheck (L.sig R) sk (quantBody R r L (ps'.map pparam))
+      ∃ sk, (sk = true → (L.sig R).loose = false) ∧ trueCheck (L.sig R) sk (quantBody R r L (ps'.map pparam))
         (keptPairs R L (linkProgram R r L) L.sortPairs)
         (fwits e ps' ++ L.ω) (ps'.map pparam) (nsQ R) 1000 (shadow (L.ctx R) (param_ids ps')) e b' = true) ∨
       ∃ ps b ks gs b'' γ, e = .Forall ps b ∧ Inox.FMono.propForm b = true ∧
@@ -472,7 +472,8 @@ theorem quantP_spec {R : InputRead} {r : TermSteps} {L : Link} {e e' : Expr}
   · rcases Bool.or_eq_true_iff.mp h with h | h
     · simp only [Bool.and_eq_true] at h
       obtain ⟨sk, -, ht⟩ := List.any_eq_true.mp h.2
-      exact ⟨_, _, rfl, .inl ⟨h.1, sk, ht⟩⟩
+      obtain ⟨hl, ht⟩ := Bool.and_eq_true_iff.mp ht
+      exact ⟨_, _, rfl, .inl ⟨h.1, sk, fun hs => by simpa [hs] using hl, ht⟩⟩
     · split at h
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hp, h⟩ := h

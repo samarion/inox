@@ -252,7 +252,7 @@ theorem refsOver_iff (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     ∀ U, RefsOver N S Te Γ k u U →
       (O.has_type Ps (.Env tys vars) v U = true ↔ O.has_type P (.Env tys' vars') v U = true) ∧
       (O.has_type Ps (.Env tys vars) v U = true → Rel O P N R E T0 S k v v) ∧
-      (O.has_type Ps (.Env tys vars) v U = true → ∀ v', Rel O P N R E T0 S k v v' → v' = v)
+      (O.has_type Ps (.Env tys vars) v U = true → ∀ v', Rel O P N R E T0 S k v v' → equiv_value v' v = true)
   | .RefinementType y T q, ⟨hU, hq⟩ => by
     have hO := hB.sound
     have ih := refsOver_iff hB hSo hF ht hTW hT hΓ v T hU
@@ -290,7 +290,7 @@ theorem refsOver_iff (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
       (Nat.le_refl _) 0 (tenv := tys) (tenv' := tys') vars vars' hp (by simp [Cond])
     refine ⟨by rw [e], fun hv => ?_, fun hv v' hr => ?_⟩
-    · exact rel_pure hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv
+    · exact rel_pure hO hSo hB.sortsS pS hB.keyPure (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv
     · exact rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv v' hr
 
 
@@ -460,7 +460,7 @@ theorem contract_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       cases hbs'
       have b := refsOver_iff hB hSo hF ht hTW hT0 (vars := bs) (vars' := bs) hl r c.U hpost
       have h1 := hT1 bs hbs
-      rw [b.2.2 h1 r' hr]
+      rw [has_type_ev hTW (b.2.2 h1 r' hr)]
       exact b.1.1 h1)
   intro vs bs hvs hbs
   simp only [hc0, bind_types] at hvs ⊢

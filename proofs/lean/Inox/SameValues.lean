@@ -215,6 +215,24 @@ theorem fcall_ev (hC : CodeOk noGraph O P) {n : Int} {f : Id} {tps1 tps2 : List 
       (asm_code hC) hC.ext _ (n - 1) (Nat.le_refl _) e f rho v1 v2 ta tb hm).1)
     hC.graph f ht hv).ok h
 
+/-- A body in environments that bind the parameters to equivalent values has equivalent values, where the
+first has one. -/
+theorem body_ev (hC : CodeOk noGraph O P) {n : Int} {params : List Id} {body : Expr} {vs ws : List Value}
+    (hv : EVs vs ws) {bs : List Binding} (hb : bind_all params vs = .Ok bs) {v : Value}
+    (h : feval noGraph O P n (.Env [] bs) body = .Ok v) :
+    ∃ bs', bind_all params ws = .Ok bs' ∧
+      ∃ w, feval noGraph O P n (.Env [] bs') body = .Ok w ∧ EV v w := by
+  have hl := values_length hv
+  rcases bind_cases params vs with ⟨_, _, h1⟩ | ⟨h1, _⟩
+  swap
+  · rw [h1] at hb; cases hb
+  rcases bind_cases params ws with ⟨bs', hb', _⟩ | ⟨_, h2⟩
+  swap
+  · omega
+  obtain ⟨ps, hps, hd⟩ := refl_expr (TEq.self []) Diag.nil body
+  exact ⟨bs', hb', ((feval_respects_k hC.oracle hC.graph (asm_code hC) hC.ext _ n (Nat.le_refl _)
+    body body [] bs bs' [] [] ⟨ps, hps, Rel.same hd (same_binds params vs ws bs bs' hb hb' hv)⟩).1).ok h⟩
+
 /-- Propositions of one class hold or fail alike, with the same fuel. -/
 theorem same_truth (hC : CodeOk noGraph O P) {p q : Expr} {e e' : Env}
     (h : Classes.Same (.PropV p e) (.PropV q e')) {n : Int} {r : Bool}

@@ -107,7 +107,8 @@ def Rule.same (hO : O.Sound) : Rule O where
 
 mutual
 /-- The expression builds no lambda, quantifier or other proposition, calls functions of `F` and
-constructs values with constructors of `C`, and sets, bags and maps of the types of `lit`. -/
+constructs values with constructors of `C`, and sets, bags and maps of the types of `lit`. Uninterpreted
+functions may be called at any type arguments, as their interpretations are looked up at the erasure of these. -/
 def tyFree (lit : Ty → Bool) (F C : Id → Bool) : Expr → Bool
   | .Lambda _ _ | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => false
@@ -118,7 +119,7 @@ def tyFree (lit : Ty → Bool) (F C : Id → Bool) : Expr → Bool
   | .ADT c _ es => C c && tyFrees lit F C es
   | .Application f es => tyFree lit F C f && tyFrees lit F C es
   | .And es | .Or es | .Tuple es => tyFrees lit F C es
-  | .UninterpretedCall _ ts es => ts.all lit && tyFrees lit F C es
+  | .UninterpretedCall _ _ es => tyFrees lit F C es
   | .FiniteSet es t => lit t && tyFrees lit F C es
   | .FiniteBag es t => lit t && tyFreePairs lit F C es
   | .FiniteMap es d t u => lit t && lit u && tyFreePairs lit F C es && tyFree lit F C d
@@ -222,8 +223,8 @@ theorem eval_tys : ∀ (e : Expr) (w : List Binding), tyFree r.lit F C e = true 
     simp only [tyFree, Bool.and_eq_true] at hf
     simp only [eval_with, eval_tys f w hf.1, evals_tys es w hf.2]
   | .UninterpretedCall f ts es, w, hf => by
-    simp only [tyFree, Bool.and_eq_true] at hf
-    simp only [eval_with, evals_tys es w hf.2, env_types, r.lit_all hO h ts hf.1]
+    simp only [tyFree] at hf
+    simp only [eval_with, evals_tys es w hf, env_types, r.erased (r.resolved h ts)]
   | .And es, w, hf => by
     simp only [tyFree] at hf
     simp only [eval_with, and_tys es w hf]

@@ -35,10 +35,12 @@ def LamAt (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs : Graph) (O : Ora
 
 open Classical in
 /-- The function that the constant `c` of a lambda of the kind `k` is on the graph of the query: the
-lowering that the closures of the lambda share, and nothing where they share none. -/
+lowering that the closures of the lambda share, and nothing where they share none or where the
+lambda has no closure at these arguments. -/
 noncomputable def lamBy (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs : Graph) (O : Oracle)
     (Ps : Program) (c : Id) (k : LK) (ws : List Value) : Result Value :=
-  if h : ∃ v', ∀ v, LamAt CT S C Cd Gs O Ps c ws v → VK S.cmap C k v v' CT then .Ok h.choose
+  if h : (∃ v', ∀ v, LamAt CT S C Cd Gs O Ps c ws v → VK S.cmap C k v v' CT) ∧
+    ∃ v, LamAt CT S C Cd Gs O Ps c ws v then .Ok h.1.choose
   else .Stuck
 
 /-- The graph that answers the constants of the lambdas of `S` with the lowerings of their closures,
@@ -84,15 +86,16 @@ theorem lamOk_lamsBy (hA : LamsAgree CT S C Cd Gs O Ps)
   have h : ∃ v', ∀ u, LamAt CT S C Cd Gs O Ps c ws u → VK S.cmap C k u v' CT :=
     hA.one c ps0 b0 k hl0 ws v hat
   exact ⟨hA.has c ps0 b0 k hl0 ws v hat, h.choose, h.choose_spec v hat,
-    _, hG c ps0 b0 k hl0, by rw [lamBy, dite_eq_left h]⟩
+    _, hG c ps0 b0 k hl0, by rw [lamBy, dite_eq_left ⟨h, v, hat⟩]⟩
 
 /-- What the graph answers for the constant of a lambda is the lowering of a closure of it. -/
 theorem lamBy_some {c : Id} {k : LK} {ws : List Value} {v' : Value}
     (h : lamBy CT S C Cd Gs O Ps c k ws = .Ok v') :
-    ∀ v, LamAt CT S C Cd Gs O Ps c ws v → VK S.cmap C k v v' CT := by
+    (∀ v, LamAt CT S C Cd Gs O Ps c ws v → VK S.cmap C k v v' CT) ∧
+      ∃ v, LamAt CT S C Cd Gs O Ps c ws v := by
   unfold lamBy at h
   split at h
-  · next h1 => cases h; exact h1.choose_spec
+  · next h1 => cases h; exact ⟨h1.1.choose_spec, h1.2⟩
   · cases h
 
 end Inox.Lowered

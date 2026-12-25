@@ -121,7 +121,7 @@ theorem trV_getE_found {d : Value} {xs : List MapEntry} (k : Value) : ∀ l : Li
 
 /-- A map of typed entries is of a type of maps. -/
 theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {U W A B : Ty}
-    {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O P K C key)
+    {key : KeyChk} (hrp : C.Plain) (hkey : KeyOk O P K C key)
     (hU : key tenv U a = true) (hT : FragTy D (.MapType A B)) {d : Value} (hdB : HasV D d B)
     (hd : ElemTyped D O P K C CT full (.Env tenv bs) b W B (trV D d)) :
     ∀ (l : List MapEntry), (∀ e ∈ l, ElemTyped D O P K C CT full (.Env tenv bs) a U A (trV D (entKey e)) ∧
@@ -157,7 +157,7 @@ theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {
 
 /-- A map whose values at all keys are typed is of a type of maps, where its keys all are. -/
 theorem mapIs_selects (hrp : C.Plain) (hD : DataOk D) {tenv : List TypeBinding} {bs : List Binding} {a b : LK}
-    {U W A B : Ty} {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key)
+    {U W A B : Ty} {key : KeyChk} (hkey : KeyOk O P K C key)
     (hU : key tenv U a = true) {f : Nat → Value} (hf : keyVal D U A = some f) {xs : List MapEntry}
     {d : Value} (hw : HasV D (.MapV A B xs d) (.MapType A B))
     (hka : ∀ y, HasV D y A → ElemTyped D O P K C CT full (.Env tenv bs) a U A (trV D y))
@@ -225,9 +225,9 @@ def KeyWit.free (w : KeyWit) (s : native_String) (S : SmtType) : Bool :=
 
 /-- The constants of `w` are of different names, and its map doesn't mention them; the values of the type of
 the keys are infinitely many, and all lowerings (`keyVal`). -/
-def KeyWit.ok (D : List Data) (key : List TypeBinding → Ty → LK → Bool) (w : KeyWit) : Bool :=
+def KeyWit.ok (D : List Data) (key : KeyChk) (w : KeyWit) : Bool :=
   decide (w.c ≠ w.n) && ((w.consts D).all fun p => decide (Unreserved p.1) && !mentions p.1 p.2 w.z) &&
-    (mapKinds w.k).isSome && key [] w.U w.a && (keyVal D w.U w.A).isSome &&
+    (mapKinds w.k).isSome && (key [] w.U w.a && key.tag (mapTag w.k) w.A) && (keyVal D w.U w.A).isSome &&
     ((tyBeq w.U .IntegerType && Sub .int w.a) || (leafAlts D (w.key D) w.a w.U w.A).contains [])
 
 /-- The typings that the constants of `w` give of its map: it is of its type unless `c`, and where its
@@ -296,7 +296,7 @@ theorem hasV_map_at {A B : Ty} {v : Value} (h : HasV D v (.MapType A B)) :
 one, and what its other constants say (`Good`) stays. -/
 theorem choose_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
     (hD : DataOk D)
-    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O Ps K C key) {w : KeyWit}
+    {key : KeyChk} (hkey : KeyOk O Ps K C key) {w : KeyWit}
     (hok : w.ok D key = true) {Good : SmtModel → Prop}
     (hkeep : ∀ p ∈ w.consts D, Keeps Good p.1 p.2) (hw : model_wf M) (hg : Good M) :
     ∃ M', Good M' ∧ model_wf M' ∧ KeyOkM D O Ps K C CT M' w := by
@@ -349,14 +349,14 @@ theorem choose_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.
     exact hno
   · refine ⟨M, hg, hw, fun ⟨v, hv, he⟩ => .inl ?_⟩
     obtain ⟨xs, d, h1, h2⟩ := hasV_map_at hv
-    refine mapIs_selects hrp hD hkey hU hf h2 hka (fun y hy => ?_) (he.trans h1)
+    refine mapIs_selects hrp hD hkey hU.1 hf h2 hka (fun y hy => ?_) (he.trans h1)
     by_contra hno
     exact hbad ⟨xs, d, he.trans h1, h2, y, hy, hno⟩
 
 /-- A model takes such a key for each of `ws`, and what `Good` says stays. -/
 theorem choose_keys (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
     (hD : DataOk D)
-    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O Ps K C key) {Good : SmtModel → Prop} :
+    {key : KeyChk} (hkey : KeyOk O Ps K C key) {Good : SmtModel → Prop} :
     ∀ {ws : List KeyWit}, (∀ w ∈ ws, w.ok D key = true) →
       ws.Pairwise (fun w w' => (w.consts D).all (fun p => w'.free p.1 p.2) = true) →
       (∀ w ∈ ws, ∀ p ∈ w.consts D, Keeps Good p.1 p.2) → ∀ {M : SmtModel}, model_wf M → Good M →
@@ -376,7 +376,7 @@ theorem choose_keys (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C
 /-- The typings that the constants of `w` give of its map hold in the models that take them. -/
 theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
     {c : BuildSig} (hD : DataOk c.data) (hvals : ValsOk c.data M c.vals)
-    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O Ps K C key)
+    {key : KeyChk} (hkey : KeyOk O Ps K C key)
     (hb : RecOk c.data O Ps K C CT M (build c 12)) {w : KeyWit} (hok : w.ok c.data key = true)
     (h : KeyOkM c.data O Ps K C CT M w) : GHold c.data O Ps K C CT M (keyRefs c w) := by
   intro G r hr
@@ -399,7 +399,7 @@ theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : 
     obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := h
     rw [ha, hbk] at hr hf
     obtain ⟨v, u, h1, h2, h3, h4⟩ := mapIs_typed (z := w.z) (K := K) (C := C) (CT := CT) (full := true)
-      hO hTW hrp hmk hkey hU ⟨xs, d, ys, e, he, hx, hd, hn,
+      hO hTW hrp hmk hkey hU.1 (hkey.1 _ _ hU.2) ⟨xs, d, ys, e, he, hx, hd, hn,
         lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) hr, fun h => ⟨(hf h).1,
           lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩⟩
     exact ⟨[], trivial, v, u, h1, (h2 rfl).1, ⟨h3, h4⟩, (h2 rfl).2⟩

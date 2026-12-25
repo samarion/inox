@@ -2,13 +2,16 @@
 module
 
 public import Inox.Certify.BuiltCalls
+public import Inox.Certify.BuiltNest
 public import Inox.Certify.CallLink
 public import Inox.Certify.NestLink
 public import Inox.Certify.PartLink
 public import Inox.Certify.ProgCalls
 public import Inox.Certify.QuotientRules
+public import Inox.Certify.QuotLams
 public import Inox.Certify.ReadForm
 public import Inox.Certify.SetClauses
+public import Inox.Certify.RefinedApps
 public import Inox.Joined.QuotClasses
 public import Inox.Joined.QuotInvs
 public import Inox.Joined.QuotChoose
@@ -39,7 +42,7 @@ the intended models of a query whose quotients have `ClassOk`.
 
 namespace Inox.Certify
 open Eo SmtEval Smtm Logos Inox.Semantics Inox.Bridge Inox.Joined Inox.Extend
-open Inox.Quotient (cmpRound sortNames HasQuotients Decls allCtors fieldTysB ctors sorts)
+open Inox.Quotient (cmpRound sortNames HasQuotients Decls allCtors ctorSort fieldTysB ctors sorts)
 
 /-- The checks of the input `R` with the quotients `Q`, whose equality the link `L` keeps for the
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. The input
@@ -47,9 +50,9 @@ may have variables of functions. -/
 def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
-    firstOrderCheck R r L (quotXq R.program es.contains L.srt) &&
+    firstOrderCheck R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) (quotPairs R r L es) &&
     invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es &&
-    queryRulesCheck R r L X V (predTot r Q.ans)
+    queryRulesCheck R r L X V (quotLamTab R r L es) (predTot r Q.ans)
 
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
 query: they hold, and have values, in the intended models of the steps `r`, given calls that have
@@ -90,6 +93,7 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs ns : List ClassSi
       lookup_var bs y = .Ok (.SetV B xs) →
       HasV (dataOf r) (.SetV B xs) (.SetType (.ADTType q.d [])) →
         ∀ x ∈ xs, ClassOf G O (linkProgram R r L) (dataOf r) q x x) →
+    AppsTyped R L O G bs →
     SigOk (dataOf r) (sigsR r) → ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
     ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -152,7 +156,7 @@ theorem quotVs_eq (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
     ClausesHold R r L qs ns Bs ps (quotXs r qs Bs ps) (quotVs R r L qs Bs) := by
-  intro _ O G _ vs' bs hO _ _ _ _ _ hvs hok _ hBs _ hno _ hbs hvars hps _ hS hP M hM hsat hctx hR J hJ
+  intro _ O G _ vs' bs hO _ _ _ _ _ hvs hok _ hBs _ hno _ hbs hvars hps _ _ hS hP M hM hsat hctx hR J hJ
   have hvars' : ∀ q ∈ qs, ∀ x,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
@@ -200,7 +204,7 @@ theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L 
     {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
     ClausesHold R r L qs ns Bs ps (fun _ => setX r (typingSyms r L) (ownSetVars R r L) ps (qs.filter (·.full)))
       (fun _ => []) := by
-  intro _ O G _ vs' bs _ _ hsrc hG _ _ hvs hok _ _ _ _ _ hbs hvars hps hsets _ _
+  intro _ O G _ vs' bs _ _ hsrc hG _ _ hvs hok _ _ _ _ _ hbs hvars hps hsets _ _ _
   refine fun M hM hsat _ _ _ _ => ⟨setX_holds (env := .Env [] bs) hty
     (fun q hq => hok q (List.mem_of_mem_filter hq))
     (fun q hq x hx v hv => by
@@ -223,7 +227,7 @@ theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L 
 theorem callX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
     ClausesHold R r L qs ns Bs ps (callLinkX R r L (qs.filter (·.full))) (fun _ => []) := by
-  intro _ O G _ vs' bs hO _ _ _ _ _ hvs hok _ _ hown _ _ hbs hvars _ _ hS hP M hM hsat _ _ J hJ
+  intro _ O G _ vs' bs hO _ _ _ _ _ hvs hok _ _ hown _ _ hbs hvars _ _ _ hS hP M hM hsat _ _ J hJ
   refine ⟨fun c hc => ?_, fun _ h => by cases h⟩
   unfold callLinkX at hc
   split at hc
@@ -241,8 +245,8 @@ theorem callX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
 /-- The clauses of the classes of own representations (`nestX`) hold, and the calls on these have values. -/
 theorem nestX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
-    ClausesHold R r L qs ns Bs ps (fun _ => nestX r ps qs ns) (fun _ => nestCalls r qs ns) := by
-  intro _ O G _ vs' bs _ _ _ _ _ _ hvs hok hns _ _ _ _ hbs hvars hps _ _ _ M hM hsat _ _ J _
+    ClausesHold R r L qs ns Bs ps (nestX r ps qs ns) (fun _ => nestCalls r qs ns) := by
+  intro _ O G _ vs' bs hO _ _ _ _ _ hvs hok hns _ _ _ _ hbs hvars hps _ _ hS hP M hM hsat hctx _ J hJ
   have hvars' : ∀ q ∈ qs, ∀ x,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
@@ -256,15 +260,69 @@ theorem nestX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     split at hc
     · cases hc
     · refine nestClausesWith_hold hty hok (fun q hq => (hns q hq).1) hvars' hsat.1 hM.1.1 hM.1.2.1
-        (fun q hq => (hns q hq).2) hM.1.2.2 (fun x T hx => bind_lookup_typed _ vs' bs hbs hvs x T hx)
-        (fun q hq y hy T v w hl hv hw => ?_) (stepDefs_hold hsat) c hc
+        hS (call_ty' hO hty hS hP) (fun _ => Inox.Rules.called_map (eval_normSel hctx hty))
+        (fun q hq => hJ q (List.mem_of_mem_filter hq)) (fun q hq => (hns q hq).2) hM.1.2.2 (fun x T hx => bind_lookup_typed _ vs' bs hbs hvs x T hx)
+        (fun q hq y hy T v w hl hv hw => ?_) (stepDefs_hold hsat) (defCases_ok hsat) c hc
       obtain ⟨v', hv', hT⟩ := bind_lookup_typed _ vs' bs hbs hvs y T hl
       cases hv.symm.trans hv'
       exact hps q hq y hy T v w hv hT (.inl hw)
   · unfold nestCalls
     split
     · intro _ h; cases h
-    · exact inv_nestCallsWith hty hok (fun q hq => (hns q hq).1) hvars' hsat.1 hM.1.1 hM.1.2.1 _
+    · exact inv_nestCallsWith hty hok (fun q hq => (hns q hq).1) hvars' hsat.1 hM.1.1 hM.1.2.1 (defCases_ok hsat) _
+
+/-- The equations of the calls on constructions that have classes (`nestBuiltX`) hold, and the calls in the bodies
+at these have values, where the functions `Bs` read the quotients `qs`. -/
+theorem nestBuiltX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
+    {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
+    ClausesHold R r L qs ns Bs ps (nestBuiltX r ns Bs) (nestVals r ns Bs) := by
+  intro _ O G _ vs' bs hO a2 a3 a4 a5 a6 hvs hok hns hBs a10 a11 a12 hbs hvars a13 a14 hAT hS hP M hM hsat hctx hR J hJ
+  have hn := eval_normSel hctx hty
+  have hvars' : ∀ q ∈ qs, ∀ x,
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
+        some (.ADTType q.d []) →
+      ∃ v, lookup_var (env_vars (.Env [] bs)) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
+        ClassOf G O (linkProgram R r L) (dataOf r) q v v := fun q hq x hx => by
+    obtain ⟨v, hv, hT⟩ := bind_lookup_typed _ vs' bs hbs hvs x _ hx
+    exact ⟨v, hv, hT, hvars q hq x v (Inox.Lowered.mem_of_lookup hx) hv hT⟩
+  have hJ' : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (leastGuards J) :=
+    fun q hq => hJ q (List.mem_of_mem_filter hq)
+  have hX : ∀ c ∈ nestBuiltX r ns Bs J, __smtx_model_eval M c = .Boolean true := by
+    intro c hc
+    unfold nestBuiltX at hc
+    split at hc
+    · cases hc
+    dsimp only at hc
+    split at hc
+    · cases hc
+    have hX := nestBuiltWith_hold (env := .Env [] bs) (ts := stepSubterms r) hO hty hS hP (hBs hS hP) hB hok
+      (fun q hq => (hns q hq).2) hvars' hsat.1 hM.1.1 hM.1.2.1 (norm := normCall (Inox.Rules.pathsI r))
+      (fun _ => Inox.Rules.called_map hn) hJ'
+    rcases List.mem_append.mp hc with hc | hc
+    · exact hX c hc
+    rcases List.mem_append.mp hc with hc | hc
+    · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
+      exact (eval_normConcl hn u).trans (hX u hu)
+    · obtain ⟨p, hp, hc⟩ := List.mem_filterMap.mp hc
+      dsimp only at hc
+      split at hc <;> cases hc
+      have := stepDefs_hold hsat p hp
+      simp only [__smtx_model_eval, hn] at this ⊢
+      exact this
+  refine ⟨hX, ?_⟩
+  unfold nestVals
+  split
+  · exact fun _ h => by cases h
+  dsimp only
+  split
+  · exact fun _ h => by cases h
+  refine inv_stepCallsLike hty hctx fun a ha => nestBodyCalls_called (env := .Env [] bs) hO hty hS hP
+    (hBs hS hP) hB hok (fun q hq => (hns q hq).2) hvars' hsat.1 hM.1.1 hM.1.2.1
+    (fun _ => Inox.Rules.called_map hn) hJ' (unitsOf_true (fun c hc => ?_) 4) a (List.mem_eraseDups.mp ha)
+  rcases List.mem_append.mp hc with hc | hc
+  · exact ((quotX_clausesHold (ns := ns) (ps := []) hty hB) hO a2 a3 a4 a5 a6 hvs hok hns hBs a10 a11 a12 hbs hvars (fun _ _ _ h => by cases h)
+      a14 hAT hS hP M hM hsat hctx hR J hJ).1 c (List.mem_append_right _ hc)
+  · exact hX c hc
 
 /-- The values of the selections from the constant maps of the query (`constSelects`), given the calls
 that have values, where the graph of the link answers their functions so (`constAnswersB`). -/
@@ -278,7 +336,7 @@ def constX (R : InputRead) (r : TermSteps) (L : Link) : OfCalls SmtTerm :=
 theorem constX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
     ClausesHold R r L qs ns Bs ps (constX R r L) (fun _ => []) := by
-  intro _ O G _ vs' bs hO _ hsrc _ _ _ hvs _ _ _ _ _ hcst hbs _ _ _ hS hP M hM hsat _ _ J hJ
+  intro _ O G _ vs' bs hO _ hsrc _ _ _ hvs _ _ _ _ _ hcst hbs _ _ _ _ hS hP M hM hsat _ _ J hJ
   refine ⟨fun c hc => ?_, fun _ h => by cases h⟩
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) := fun x T hx v hv => by
@@ -296,9 +354,9 @@ theorem constX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {
       hJ hcst) _ c hc
 
 /-- The clauses that the steps of `r` may use of the quotients `qs`, of which `ns` may hold others, and of
-the functions `Bs`: those of `quotXs`, those of the classes of own representations, those of the typings of
-sets of quotients, those of the calls whose results are of quotients, and those of the selections from
-constant maps. -/
+the functions `Bs`: those of `quotXs`, those of the classes of own representations and of the calls on these, those of the typings of
+sets of quotients, those of the calls whose results are of quotients, those of the selections from
+constant maps, and those of the refined results of the applications of the function values of the input. -/
 def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs ns : List ClassSig) (Bs : List BuiltSig)
     (ps : List Id) : OfCalls SmtTerm :=
   let X := quotXs r qs Bs ps
@@ -306,34 +364,85 @@ def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs ns : List ClassSig) (Bs
   let Y := setX r (typingSyms r L) (ownSetVars R r L) ps (qs.filter (·.full))
   let Z := callLinkX R r L (qs.filter (·.full))
   let K := constX R r L
-  fun J => X J ++ N ++ Y ++ Z J ++ K J
+  let B := nestBuiltX r ns Bs
+  fun J =>
+    let X := X J
+    let B := B J
+    X ++ N J ++ Y ++ Z J ++ K J ++ refAppX R r L J ++
+      (if B.isEmpty then [] else B ++ nestDefUnits r ns (X ++ B))
 
 /-- The calls of the class functions, of the equivalences and of the functions `Bs` (`quotVs`), with those of
-the classes of own representations. -/
+the classes of own representations, and those in the bodies of `Bs` at these (`nestVals`). -/
 def linkVs (R : InputRead) (r : TermSteps) (L : Link) (qs ns : List ClassSig) (Bs : List BuiltSig) :
     OfCalls (SmtTerm × SmtTerm) :=
   let V := quotVs R r L qs Bs
   let N := nestCalls r qs ns
-  fun J => V J ++ N
+  fun J =>
+    let J1 := V J ++ N
+    J1 ++ nestVals r ns Bs (J ++ J1)
 
 /-- The clauses `linkX` hold, and the calls of the class functions and of the equivalences have values. -/
 theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs ns : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
     ClausesHold R r L qs ns Bs ps (linkX R r L qs ns Bs ps) (linkVs R r L qs ns Bs) := by
-  intro _ O G _ vs' bs a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ
-  obtain ⟨b1, b2⟩ := quotX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ
-  obtain ⟨n1, n2⟩ := nestX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ
-  have c1 := (setX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ).1
-  have d1 := (callX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ).1
-  have e1 := (constX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 a16 a17 M hM hsat hctx hR J hJ).1
-  exact ⟨fun c hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim (fun hc => (List.mem_append.mp hc).elim
-    (fun hc => (List.mem_append.mp hc).elim (b1 c) (n1 c)) (c1 c)) (d1 c)) (e1 c), inv_append b2 n2⟩
+  intro _ O G _ vs' bs a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR J hJ
+  obtain ⟨b1, b2⟩ := quotX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR J hJ
+  obtain ⟨n1, n2⟩ := nestX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR J hJ
+  have c1 := (setX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR J hJ).1
+  have d1 := (callX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR J hJ).1
+  have e1 := (constX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR J hJ).1
+  have f1 := (nestBuiltX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR J hJ).1
+  have g1 := (nestBuiltX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 an a9 a10 k a11 a12 a13 a14 a15 hAT a16 a17 M hM hsat hctx hR _
+    (inv_append hJ (inv_append b2 n2))).2
+  refine ⟨fun c hc => ?_, inv_append (inv_append b2 n2) g1⟩
+  simp only [linkX, List.mem_append] at hc
+  rcases hc with (((((hc | hc) | hc) | hc) | hc) | hc) | hc
+  · exact b1 c hc
+  · exact n1 c hc
+  · exact c1 c hc
+  · exact d1 c hc
+  · exact e1 c hc
+  · obtain ⟨C, Cd, CT, E, hT⟩ := hAT.typed
+    exact refAppX_hold a1 (a2.toAnswered) hty hsat.1 a16 hM.1.1 hM.1.2.1 a12 a7 hT hAT.answers hJ c hc
+  split at hc
+  · cases hc
+  rcases List.mem_append.mp hc with hc | hc
+  · exact f1 c hc
+  · exact defUnits_true (eval_normSel hctx hty) (fun p hp => by obtain ⟨t, -, rfl⟩ := List.mem_map.mp hp; rfl)
+      (unitsOf_true (fun u hu => (List.mem_append.mp hu).elim (b1 u) (f1 u)) 4) c hc
+
+/-- **The answers of the dispatchers at the codes of the variables of the input are typed** in the model of
+the quotients, at any depth of applications, so the clauses of the refined results of the applications hold. -/
+theorem appsTyped_of_ctx [ByResults] [FunTyping] {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead}
+    {r : TermSteps} {L : Link} {Q : Inox.Lowered.Quots} {es : List Semantics.Id} {F : Value → Prop}
+    {Own : Value → Ty → Prop} {vs' : List Value}
+    (H : QuotCtx (cmpSorts R.program) O R r L Q es F Own vs') {bs : List Binding}
+    (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs) :
+    AppsTyped R L O (linkGraph (cmpSorts R.program) O R r L Q es F) bs where
+  answers := H.answers
+  typed := by
+    obtain ⟨bi, bs1, e1, hE, -, -, hty⟩ := H.vars
+    rw [hbs] at e1; cases e1
+    refine ⟨linkCodes (cmpSorts R.program) O R.program (linkCd O R.program), quotVals (cmpSorts R.program) O R L es F,
+      linkCT O (linkCd O R.program) R L, .Env [] bi, fun x y g T j hx hT hy => ?_⟩
+    obtain ⟨v, hv, hc, v', hv', h0⟩ := hE x _ _ hx
+    have h0 := h0 0 (Int.le_refl _)
+    rw [fevalA] at h0
+    cases hy.symm.trans h0
+    cases hc with
+    | code hc =>
+    simp only [Inox.Lowered.VK] at hv'
+    cases hv' with
+    | mk hj hb =>
+    exact typedAt_of hO hTW (fun g ks k hg hr j w hw gg hgg us' a ha => H.codeRuns g ks k hg hr j w hw gg hgg us' a ha)
+      _ g _ _ ⟨hc, _, hj, hb⟩ (hty x T _ hT hv)
 
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
-are congruent**, under what the solver assumes of the quotients. The oracle has to respect the
+are congruent**, under what the solver assumes of the quotients, where the interpretations of the
+uninterpreted functions are of their types. The oracle has to respect the
 equivalence of values where the input has variables of functions. -/
 theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : ByResults.fulls = []) {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
+    (hEC : O.ExtCoherent) (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
     (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
@@ -341,8 +450,8 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (nestClasses R r L Q es) (quotBuilts R r L Q es)
       (partVars R L es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hRsp : O.Respects)
-    [KeepsAdmitted O R.program] :
+    (hA : HasQuotients R.program → R.QuotientsOk O) (hD : Inox.BagInput.InterpsDeclared R) (hRsp : O.Respects)
+    [KeepsAdmitted O R.program] [InterpsOk O R] :
     ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS
   let _ : FunTyping := mkTyping (linkHs R r L)
@@ -355,10 +464,11 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo (fun _ h => h) hft hqt
-    rfl hA (fun _ => hRsp) hS hI ownClass_part
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hEC (fun _ h => (Bool.or_eq_true _ _).mp h) hft hqt
+    rfl hA hD (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
+    (quotPairs_up hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo))
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _)
     (H.toQuotBase.answerOk hO hty (hTW _) hsrc hq h2 h1) h2 h3
     (fun hbs => hX hO (hTW _) hsrc H.typing h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
@@ -369,7 +479,9 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       (fun _ h => linkGraph_none hQ h) (fun h _ _ _ hc => linkGraph_const hQ h hc) hbs
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
-      fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
+      (fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
+      (appsTyped_of_ctx hO (hTW R.program).toAnswered H hbs))
+    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hty hsrc hS hP hbs hEnv hw hA)
     (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
@@ -404,23 +516,58 @@ theorem typedInsts_interps : typedInsts { R with interps := is } L es = typedIns
   have h : L.instTargs { R with interps := is } = L.instTargs R := rfl
   simp only [typedInsts, quotInsts_interps, h]
 
-theorem quotLinkCheck_interps :
-    quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
-  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
-  simp only [linkProgram_interps, sig_interps, typedInsts_interps]
+theorem dispArgOk_interps : dispArgOk { R with interps := is } L es = dispArgOk R L es := by
+  let _ : ByResults := ⟨false, [], []⟩
+  funext i
+  unfold dispArgOk
+  rw [typedInsts_interps, sig_interps]
   rfl
+
+theorem dispTyB_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
+    dispTyB { R with interps := is } L g ks k = dispTyB R L g ks k := by
+  have h1 : L.dTy { R with interps := is } = L.dTy R := rfl
+  have h2 : L.instTargs { R with interps := is } = L.instTargs R := rfl
+  have h3 : L.deadDisp { R with interps := is } = L.deadDisp R := rfl
+  simp only [dispTyB, Link.argTy, h1, h2, h3]
 
 theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
   unfold lamsClosed
-  simp only [lcCheck_interps, lrCheck_interps]
+  simp only [lcCheck_interps, lfCheck_interps, lrCheck_interps]
   rfl
 
-theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool) :
-    firstOrderCheck { R with interps := is } r L xq = firstOrderCheck R r L xq := by
+theorem closeInsts_interps : ∀ n W,
+    closeInsts ({ R with interps := is } : InputRead).program n W = closeInsts R.program n W
+  | 0, _ => rfl
+  | n + 1, W => by
+    have h1 : Inox.Quotient.ctors ({ R with interps := is } : InputRead).program = Inox.Quotient.ctors R.program :=
+      rfl
+    have h2 : ctorSort ({ R with interps := is } : InputRead).program = ctorSort R.program := rfl
+    have h3 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+    simp only [closeInsts, h1, h2, h3, closeInsts_interps n]
+
+theorem ownSort_interps (s : Id) :
+    ownSort ({ R with interps := is } : InputRead).program s = ownSort R.program s := by
+  have h1 : allCtors ({ R with interps := is } : InputRead).program = allCtors R.program := rfl
+  have h2 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
+  have h3 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
+  have h4 : Inox.Quotient.sorts ({ R with interps := is } : InputRead).program = Inox.Quotient.sorts R.program := rfl
+  have h5 : ownInst ({ R with interps := is } : InputRead).program = ownInst R.program := by
+    funext W p
+    simp only [ownInst, h1, h2, h3]
+  simp only [ownSort, h4, h5, closeInsts_interps]
+
+theorem ownInvFn_interps [ByResults] : ownInvFn { R with interps := is } r L = ownInvFn R r L := by
+  funext s
+  unfold ownInvFn
+  rw [sig_interps, invLowFn_interps, ownSort_interps]
+
+theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
+    (M : List (Id × List Ty × Id)) :
+    firstOrderCheck { R with interps := is } r L xq M = firstOrderCheck R r L xq M := by
   unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropTyp linkCheckOn matchedVar typedCheckW
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
     final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
-    rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps]
+    rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps, ownInvFn_interps]
   rfl
 
 theorem cmpRound_interps (E : Id → Bool) (b : Bool) : ∀ n S,
@@ -435,6 +582,77 @@ theorem cmpRound_interps (E : Id → Bool) (b : Bool) : ∀ n S,
 theorem cmpDecls_interps : cmpDecls ({ R with interps := is } : InputRead).program = cmpDecls R.program := by
   have h : sortNames ({ R with interps := is } : InputRead).program = sortNames R.program := rfl
   simp only [cmpDecls, h, cmpRound_interps]
+
+theorem negCheck_interps [ByResults] : negCheck { R with interps := is } = negCheck R := by
+  unfold negCheck cmpSortsB
+  simp only [negated_interps, funTysOk_interps, cmpDecls_interps]
+  rfl
+
+theorem clsSortL_interps : L.clsSortL { R with interps := is } = L.clsSortL R := by
+  have h1 : Inox.Quotient.cmpSorts ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.cmpSorts R.program := by unfold Inox.Quotient.cmpSorts; rw [cmpDecls_interps]
+  have h3 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
+  unfold Link.clsSortL
+  rw [h1, h3]
+  rfl
+
+theorem clsCodes_interps : L.clsCodes { R with interps := is } = L.clsCodes R := by
+  unfold Link.clsCodes
+  rw [clsSortL_interps]
+  rfl
+
+theorem clsSorts_interps : L.clsSorts { R with interps := is } = L.clsSorts R := by
+  unfold Link.clsSorts
+  rw [clsSortL_interps]
+
+theorem clsDisp_interps : L.clsDisp { R with interps := is } = L.clsDisp R := by
+  let _ : ByResults := ⟨false, [], []⟩
+  funext g
+  have h4 := clsSorts_interps (R := R) (is := is) (L := L)
+  unfold Link.clsDisp
+  rw [sig_interps, h4]
+
+theorem clsTyB_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
+    clsTyB { R with interps := is } L g ks k = clsTyB R L g ks k := by
+  rfl
+
+theorem clsArgOk_interps : clsArgOk { R with interps := is } L = clsArgOk R L := rfl
+
+theorem dispAt_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
+    dispAt { R with interps := is } r L es g ks k = dispAt R r L es g ks k := by
+  let _ : ByResults := ⟨false, [], []⟩
+  have h2 : L.instTargs { R with interps := is } = L.instTargs R := rfl
+  have h3 : L.deadDisp { R with interps := is } = L.deadDisp R := rfl
+  have h4 := clsSorts_interps (R := R) (is := is) (L := L)
+  simp only [dispAt, h4, clsDisp_interps, clsTyB_interps, clsArgOk_interps, dispArgOk_interps, dispTyB_interps,
+    typedInsts_interps, sig_interps, h2, h3]
+
+theorem clsFieldB_congr {P P' : Program} (h : Inox.Quotient.cmpSorts P = Inox.Quotient.cmpSorts P') :
+    clsFieldB P = clsFieldB P' := by
+  funext τc Dc k
+  cases k <;> try rfl
+  simp only [clsFieldB, foFnB]
+  split <;> simp only [h]
+
+theorem clsDataB_interps : clsDataB { R with interps := is } r L = clsDataB R r L := by
+  have h1 : Inox.Quotient.cmpSorts ({ R with interps := is } : InputRead).program =
+      Inox.Quotient.cmpSorts R.program := by unfold Inox.Quotient.cmpSorts; rw [cmpDecls_interps]
+  have h2 : sort_equality ({ R with interps := is } : InputRead).program = sort_equality R.program := rfl
+  have h3 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
+  have h4 : pCs ({ R with interps := is } : InputRead).program = pCs R.program := rfl
+  have h5 : Inox.Quotient.fieldTys ({ R with interps := is } : InputRead).program = Inox.Quotient.fieldTys R.program := rfl
+  have h6 := clsSortL_interps (R := R) (is := is) (L := L)
+  have h7 := clsSorts_interps (R := R) (is := is) (L := L)
+  have h8 := clsFieldB_congr h1
+  unfold clsDataB
+  rw [h1, h2, h3, h4, h5, h6, h7, h8]
+  rfl
+
+theorem quotLinkCheck_interps :
+    quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
+  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
+  simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispAt_interps, clsDataB_interps]
+  rfl
 
 theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead).program =
     Joined.flatInst R.program := by
@@ -484,11 +702,30 @@ theorem plainInsts_interps : ∀ n W, plainInsts ({ R with interps := is } : Inp
   | 0, _ => rfl
   | n + 1, W => by simp only [plainInsts, plainInst_interps, plainInsts_interps n]
 
+mutual
+theorem adtsCmpT_congr {P P' : Program} (h : Inox.Quotient.cmpSorts P = Inox.Quotient.cmpSorts P') :
+    ∀ t : Ty, Inox.Quotient.adtsCmpT P t = Inox.Quotient.adtsCmpT P' t
+  | .ADTType s tps => by simp only [Inox.Quotient.adtsCmpT, h]
+  | .TupleType ts => by simp only [Inox.Quotient.adtsCmpT]; exact adtsCmpA_congr h ts
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
+  | .RefinementType _ _ _ | .SigmaType _ _ | .FunctionType _ _ | .PiType _ _ | .PropType => by
+    simp only [Inox.Quotient.adtsCmpT]
+theorem adtsCmpA_congr {P P' : Program} (h : Inox.Quotient.cmpSorts P = Inox.Quotient.cmpSorts P') :
+    ∀ ts : List Ty, Inox.Quotient.adtsCmpA P ts = Inox.Quotient.adtsCmpA P' ts
+  | [] => rfl
+  | t :: ts => by simp only [Inox.Quotient.adtsCmpA, adtsCmpT_congr h t, adtsCmpA_congr h ts]
+end
+
+theorem adtsCmpT_interps : Inox.Quotient.adtsCmpT ({ R with interps := is } : InputRead).program =
+    Inox.Quotient.adtsCmpT R.program :=
+  funext (adtsCmpT_congr (by unfold Inox.Quotient.cmpSorts; rw [cmpDecls_interps]))
+
 theorem quotTypesCheck_interps :
     quotTypesCheck { R with interps := is } L es = quotTypesCheck R L es := by
   unfold quotTypesCheck cmpSortsB cmpSorts dispatchTys flatAll
   simp only [flatInst_interps, invsFlat_interps, cmpDecls_interps, varInst_interps, plainInst_interps, plainInsts_interps,
-    quotInsts_interps, typedInsts_interps]
+    quotInsts_interps, typedInsts_interps, clsCodes_interps, clsDisp_interps, adtsCmpT_interps]
   rfl
 
 theorem invPartsCheck_interps :
@@ -503,11 +740,48 @@ theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n e
     have h : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
     simp only [flatInsts, h, flatInsts_interps n]
 
+theorem quotPairs_interps : quotPairs { R with interps := is } r L es = quotPairs R r L es := by
+  have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
+  have h2 : L.instTargs { R with interps := is } = L.instTargs R := rfl
+  have h3 : qdOf { R with interps := is } r L = qdOf R r L := by
+    funext s; unfold qdOf; rw [refinements_interps]
+  simp only [quotPairs, h1, h2, h3, typedInsts_interps, flatInsts_interps, sig_interps, quotInsts_interps]
+
 theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm))
-    (tot : Id → Bool) :
-    queryRulesCheck { R with interps := is } r L X V tot = queryRulesCheck R r L X V tot := by
+    (T : Inox.Rules.LamTab) (tot : Id → Bool) :
+    queryRulesCheck { R with interps := is } r L X V T tot = queryRulesCheck R r L X V T tot := by
   unfold queryRulesCheck queryTe
   rw [refinements_interps]
+
+theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
+    quotCapB { R with interps := is } r L Δ n k T u = quotCapB R r L Δ n k T u
+  | 0, _, _, _ => rfl
+  | n + 1, k, T, u => by
+    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n]
+
+theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLamTab R r L es := by
+  have h1 : quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by
+    funext e h ps b Γ
+    have hd : quotDivLams { R with interps := is } L = quotDivLams R L := by
+      funext Γ xs
+      simp only [quotDivLams, sig_interps]
+      rfl
+    have hdt : L.dTy { R with interps := is } = L.dTy R := rfl
+    have hcs := clsSorts_interps (R := R) (is := is) (L := L)
+    have hft : L.fnTys { R with interps := is } = L.fnTys R := rfl
+    have hrf : resFnFree ({ R with interps := is } : InputRead).program = resFnFree R.program := by
+      funext U
+      unfold resFnFree
+      rw [adtsCmpT_interps]
+      rfl
+    simp only [quotBodyOk, sig_interps, hd, clsDisp_interps, hdt, hcs, hft, hrf]
+  have h2 : quotLamOk { R with interps := is } r L es = quotLamOk R r L es := by
+    funext e
+    simp only [quotLamOk, h1, ctx_interps]
+  have h3 : quotLiftOk { R with interps := is } r L es = quotLiftOk R r L es := by
+    funext l
+    simp only [quotLiftOk, h1, sig_interps, quotCapB_interps]
+  simp only [quotLamTab, quotLamCodes, quotLiftCodes, h2, h3]
 
 theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L = linkQuants R r L := by
   unfold linkQuants; rw [refs_interps]
@@ -515,14 +789,16 @@ theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L
 theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
-  have hxq : quotXq ({ R with interps := is } : InputRead).program es.contains L.srt =
-      quotXq R.program es.contains L.srt := rfl
-  rw [hxq, linkQuants_interps, quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
-    queryRulesCheck_interps, funTysOk_interps]
+  have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
+      fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
+  rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
+    quotLamTab_interps, queryRulesCheck_interps, funTysOk_interps]
 
 theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by
-  funext f g
+  funext f o g ks
+  have h : L.sig { R with interps := is } = L.sig R := rfl
   unfold predOkB bodyHeldB
+  rw [h]
   rfl
 
 theorem classAt_interps (W : List Id) :
@@ -548,7 +824,7 @@ theorem dispOwnB_interps (qs : List ClassSig) :
   have h : instsApart { R with interps := is } L = instsApart R L := rfl
   have h' : quotTab { R with interps := is } L = quotTab R L := rfl
   unfold dispOwnB
-  simp only [sig_interps, h, h']
+  simp only [sig_interps, h, h', clsDisp_interps]
 
 theorem nestClasses_interps :
     nestClasses { R with interps := is } r L Q es = nestClasses R r L Q es := by
@@ -574,11 +850,39 @@ theorem constX_interps : constX { R with interps := is } r L = constX R r L := b
   unfold constX
   simp only [h, h', constSelects_interps]
 
-theorem linkX_interps (qs ns : List ClassSig) (Bs : List BuiltSig) (ps : List Id) :
+theorem baseFn_interps [ByResults] : baseFn { R with interps := is } r L = baseFn R r L := by
+  funext z
+  unfold baseFn
+  rw [ctx_interps]
+  rfl
+
+theorem runsB_interps : L.runsB { R with interps := is } = L.runsB R := by
+  have hft : L.fnTys { R with interps := is } = L.fnTys R := rfl
+  funext g ks k
+  unfold Link.runsB
+  rw [clsDisp_interps, clsSorts_interps, hft]
+
+theorem chainFn_interps [ByResults] (A : List AppTerm) :
+    ∀ n, chainFn { R with interps := is } r L A n = chainFn R r L A n
+  | 0 => by funext z; simp only [chainFn]
+  | n + 1 => by
+    funext z
+    simp only [chainFn, baseFn_interps, sig_interps, runsB_interps, chainFn_interps A n]
+
+theorem refAppClause_interps [ByResults] (A : List AppTerm) :
+    refAppClause { R with interps := is } r L A = refAppClause R r L A := by
+  funext a
+  simp only [refAppClause, chainFn_interps, sig_interps, runsB_interps]
+
+theorem refAppX_interps [ByResults] : refAppX { R with interps := is } r L = refAppX R r L := by
+  funext J
+  simp only [refAppX, refAppClause_interps]
+
+theorem linkX_interps [ByResults] (qs ns : List ClassSig) (Bs : List BuiltSig) (ps : List Id) :
     linkX { R with interps := is } r L qs ns Bs ps = linkX R r L qs ns Bs ps := by
   unfold linkX ownSetVars setElTy callLinkX ownAnswersB
   simp only [ctx_interps, refinements_interps, linkProgram_interps, noAnswerB_interps, dispOwnB_interps,
-    constX_interps]
+    constX_interps, refAppX_interps]
 
 theorem undefdFns_interps :
     undefdFns { R with interps := is } r L = undefdFns R r L := by
@@ -602,9 +906,14 @@ theorem quotBuilts_interps :
     unfold readClass
     simp only [classAt_interps]
     rfl
+  have hl : lowPath { R with interps := is } L = lowPath R L := by
+    funext i fs
+    induction fs generalizing i with
+    | nil => rfl
+    | cons f fs ih => simp only [lowPath, ih]; rfl
   have h3 : ∀ W, builtReads { R with interps := is } r L Q es W = builtReads R r L Q es W := fun W => by
-    funext xs ks calls
-    simp only [builtReads, h2]
+    funext S' Γ body xs ks calls
+    simp only [builtReads, h2, hl]
   have h4 : ({ R with interps := is } : InputRead).reached = R.reached := by
     simp only [InputRead.reached, final_interps]
   have h6 : readNamed ({ R with interps := is } : InputRead).program = readNamed R.program :=

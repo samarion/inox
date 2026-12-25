@@ -40,7 +40,8 @@ variable {L : Link} {R : InputRead} {br : ByResults}
 the normal form of its own. -/
 theorem fnK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
-    {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
+    {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
+    {T : Ty} {k : LK} (h : L.fnK R T = some k)
     (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →
       VK (L.sig R).cmap (codesT O R.program cd) (.code h) (.ClosureV ps b e)
         (.IntV (cd F (.ClosureV ps b e))) CT)
@@ -65,7 +66,7 @@ theorem lowHasV_link [FunTyping] {D : List Data} (hF : FoData D)
   fun hk hok hv => fnK_hasV hF hrm (lowK_spec hk) hok (rep_self hv)
 
 section
-variable {O : Oracle} {cd : Ty → Value → Int} {τs : List (Id × Id)}
+variable {O : Oracle} {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
 
 /-- The parts of a type with a kind have kinds, and the lowering of the keys of maps keeps their
 equality. -/

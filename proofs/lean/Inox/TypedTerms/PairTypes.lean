@@ -158,6 +158,12 @@ theorem pairTy_eq {n : Nat} {tys1 tys2 : List TypeBinding} {rho : List IdPair} {
     pair_type tys1 tys2 rho t u = res :=
   (pairFuel_eq n tys1 tys2).1 rho t u res h
 
+/-- A result of `pairEx` is `pair_expr`'s. -/
+theorem pairEx_eq {n : Nat} {tys1 tys2 : List TypeBinding} {rho : List IdPair} {e f : Expr}
+    {res : Option (List IdPair)} (h : pairEx n tys1 tys2 rho e f = some res) :
+    pair_expr tys1 tys2 rho e f = res :=
+  (pairFuel_eq n tys1 tys2).2 rho e f res h
+
 /-- The depth of the types that `tys` binds, in the environments of each, which bounds the steps
 that `pairTy` takes in them. -/
 def tenvDepth : List TypeBinding → Nat

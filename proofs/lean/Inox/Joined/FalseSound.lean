@@ -537,6 +537,197 @@ theorem nestB_truth {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
       | succ k => unfold nestB; split <;> first | rfl | (simp [Inox.FMono.propForm] at h)
     rw [this]
 
+section Unlet
+
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+
+theorem tupleAt_eval : ∀ {es : List Expr} {vs : List Value} {i : Int} {e : Expr} {v : Value},
+    feval_listA A G O P fuel env es = .Ok vs → tupleAt es i = some e →
+      Inox.Semantics.nth vs i = .Ok v → fevalA A G O P fuel env e = .Ok v
+  | [], _, _, _, _, _, h, _ => by simp [tupleAt] at h
+  | e0 :: es, vs, i, e, v, hvs, h, hn => by
+    rw [feval_listA] at hvs
+    split at hvs
+    · next w hw =>
+      split at hvs
+      · next ws hws =>
+        cases hvs
+        unfold tupleAt at h
+        unfold Inox.Semantics.nth at hn
+        split at h
+        · next hi => cases h; simp only [hi, dite_true] at hn; cases hn; exact hw
+        · next hi => simp only [hi, dite_false] at hn; exact tupleAt_eval hws h hn
+      · cases hvs
+      · cases hvs
+    · cases hvs
+    · cases hvs
+
+variable {g : Expr → Expr}
+
+theorem list_mapE (hg : ∀ e v, fevalA A G O P fuel env e = .Ok v → fevalA A G O P fuel env (g e) = .Ok v) :
+    ∀ {es : List Expr} {vs : List Value}, feval_listA A G O P fuel env es = .Ok vs →
+      feval_listA A G O P fuel env (es.map g) = .Ok vs
+  | [], _, h => h
+  | e :: es, vs, h => by
+    rw [feval_listA] at h
+    split at h
+    · next w hw =>
+      split at h
+      · next ws hws => rw [List.map_cons, feval_listA, hg _ _ hw, list_mapE hg hws]; exact h
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
+theorem bool_mapE (hg : ∀ e v, fevalA A G O P fuel env e = .Ok v → fevalA A G O P fuel env (g e) = .Ok v)
+    {e : Expr} {b : Bool} (h : feval_boolA A G O P fuel env e = .Ok b) :
+    feval_boolA A G O P fuel env (g e) = .Ok b := by
+  rw [feval_boolA] at h ⊢
+  split at h
+  · next w hw => rw [hg _ _ hw]; exact h
+  · cases h
+  · cases h
+
+theorem and_mapE (hg : ∀ e v, fevalA A G O P fuel env e = .Ok v → fevalA A G O P fuel env (g e) = .Ok v) :
+    ∀ {es : List Expr} {v : Value}, feval_andA A G O P fuel env es = .Ok v →
+      feval_andA A G O P fuel env (es.map g) = .Ok v
+  | [], _, h => h
+  | e :: es, v, h => by
+    rw [feval_andA] at h
+    split at h
+    · next b hb =>
+      rw [List.map_cons, feval_andA, bool_mapE hg hb]
+      cases b
+      · exact h
+      · exact and_mapE hg (by simpa using h)
+    · cases h
+    · cases h
+
+theorem or_mapE (hg : ∀ e v, fevalA A G O P fuel env e = .Ok v → fevalA A G O P fuel env (g e) = .Ok v) :
+    ∀ {es : List Expr} {v : Value}, feval_orA A G O P fuel env es = .Ok v →
+      feval_orA A G O P fuel env (es.map g) = .Ok v
+  | [], _, h => h
+  | e :: es, v, h => by
+    rw [feval_orA] at h
+    split at h
+    · next b hb =>
+      rw [List.map_cons, feval_orA, bool_mapE hg hb]
+      cases b
+      · exact or_mapE hg (by simpa using h)
+      · exact h
+    · cases h
+    · cases h
+
+/-- Inlining lets keeps the values. -/
+theorem unlet_eval (hA : Inox.FLocal.ALocal A) : ∀ (n : Nat) (e : Expr) (v : Value),
+    fevalA A G O P fuel env e = .Ok v → fevalA A G O P fuel env (unlet n e) = .Ok v
+  | 0, e, _, h => by unfold unlet; cases e <;> exact h
+  | n + 1, e, v, h => by
+    have ih := unlet_eval hA n
+    have two : ∀ {a b : Expr} {f : Value → Value → Result Value},
+        (match fevalA A G O P fuel env a with
+          | .Ok x => match fevalA A G O P fuel env b with
+            | .Ok y => f x y | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel
+          | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) = .Ok v →
+        (match fevalA A G O P fuel env (unlet n a) with
+          | .Ok x => match fevalA A G O P fuel env (unlet n b) with
+            | .Ok y => f x y | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel
+          | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel) = .Ok v := by
+      intro a b f h
+      split at h
+      · next x hx =>
+        split at h
+        · next y hy => rw [ih _ _ hx, ih _ _ hy]; exact h
+        · cases h
+        · cases h
+      · cases h
+      · cases h
+    cases e
+    case Let x a b =>
+      rw [unlet]
+      split
+      · next b' hs =>
+        rw [fevalA] at h
+        split at h
+        · next w hw =>
+          rw [Inox.Simplified.substL_evalA hA hw _ _ _ hs] at h
+          exact ih _ _ h
+        · cases h
+        · cases h
+      · exact h
+    case TupleSelect a i =>
+      rw [unlet]
+      rw [fevalA] at h
+      split at h
+      · next t ht =>
+        have ht' := ih _ _ ht
+        split at h
+        · next vs =>
+          split
+          · next es he =>
+            rw [he, fevalA] at ht'
+            split at ht'
+            · next ws hws =>
+              cases ht'
+              split
+              · next e he' => exact tupleAt_eval hws he' h
+              · rw [fevalA, fevalA, hws]; exact h
+            · cases ht'
+            · cases ht'
+          · rw [fevalA, ht']; exact h
+        · cases h
+      · cases h
+      · cases h
+    all_goals first
+      | exact h
+      | (rw [unlet, fevalA]
+         rw [fevalA] at h
+         first
+          | exact two h
+          | exact and_mapE ih h
+          | exact or_mapE ih h
+          | (split at h
+             · next hx =>
+               first
+                | (rw [list_mapE ih hx]; exact h)
+                | (rw [ih _ _ hx]
+                   first
+                    | exact h
+                    | (split at h
+                       · next hy => rw [list_mapE ih hy]; exact h
+                       · cases h
+                       · cases h))
+                | (rw [bool_mapE ih hx]
+                   first
+                    | exact h
+                    | (split at h
+                       · next hb =>
+                         simp only [hb, dite_true]
+                         first
+                          | exact ih _ _ h
+                          | (split at h
+                             · next hy => rw [bool_mapE ih hy]; exact h
+                             · cases h
+                             · cases h)
+                       · next hb =>
+                         simp only [hb]
+                         first | exact h | exact ih _ _ h))
+             · cases h
+             · cases h))
+
+/-- Inlining lets keeps where an expression that isn't a proposition fails. -/
+theorem unlet_truth {r : Bool} {n : Nat} {e : Expr} (he : Inox.FMono.propForm e = false)
+    (hu : Inox.FMono.propForm (unlet n e) = false) (h : ftruth G O P fuel env e = .Ok r) :
+    ftruth G O P fuel env (unlet n e) = .Ok r := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he] at h
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hu]
+  cases hv : fevalA (asmC G O P) G O P fuel env e with
+  | Ok v => rw [unlet_eval Inox.FLocal.asmC_local n e v hv]; rwa [hv] at h
+  | Stuck => rw [hv] at h; cases h
+  | OutOfFuel => rw [hv] at h; cases h
+
+end Unlet
+
 section Sound
 
 variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
@@ -610,9 +801,11 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
       simp only [falseB, Bool.or_eq_true] at ha
       have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSubW L true a') .prim = true ∧
           ftruth Gs O Ps fuel (.Env [] vars) a0 = .Ok false := by
-        rcases ha with (ha | ha) | ha
+        rcases ha with ((ha | ha) | ha) | ha
         · exact ⟨a, ha, hh⟩
         · exact ⟨_, (Bool.and_eq_true_iff.mp ha).2, (nestB_truth 100 a).trans hh⟩
+        · simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
+          exact ⟨_, ha.2.2, unlet_truth ha.1.2 ha.2.1.1 hh⟩
         · split at ha
           · next p =>
             simp only [Bool.and_eq_true] at ha

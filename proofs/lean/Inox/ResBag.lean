@@ -113,14 +113,14 @@ include hSo hC hT hT0 hI
 of a function (`a`) where they are of it exactly where their encodings are of the encoded sort. -/
 theorem inst_refEnc {a : Bool} {s : Id} {args args' : List Ty} {k : Kind}
     (h : RefArg S N Te D [] (.ADTType s args) (.ADTType s args') k)
-    (hs : a = false → EncPos O Ps P N R E T0 S (erase (.ADTType s args)) k ∧
+    (hs : a = false → PosPair O Ps P N R E T0 S (erase (.ADTType s args)) k ∧
       ∀ n vars vars', SameTyped O Ps P N R E T0 S n vars vars' (.ADTType s args) (.ADTType s args') k)
     (Γ : List (Id × Kind)) : RefEnc O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k := by
   have al := (refArg_alike hB hSo hC hT hT0 hI h).1
-  refine .of h.erased (fun ha vars vars' v v' _ hr _ hv => ?_) fun vars vars0 v _ hv => ?_
+  refine .of h.erased (fun ha vars vars' v v' _ hr htv hv => ?_) fun vars vars0 v _ hv => ?_
   · obtain ⟨hp, hs⟩ := hs ha
     have h1 := h.typed_erase hB hT hI vars v hv
-    have h2 := hp.pair vars vars' v v' hr h1
+    have h2 := hp vars vars' v v' hr htv.erase h1
     obtain ⟨⟨w', hw, hE⟩, -⟩ := hr
     rw [← has_type_ev hT hE] at h2 ⊢
     exact (hs _ vars vars' v w' (Nat.lt_succ_self _) hw h1 h2).1 hv

@@ -261,6 +261,8 @@ object Semantics {
   final case class UnionOp() extends BagOp
   final case class DifferenceOp() extends BagOp
 
+  final case class SortDepth(sort: Id, depth: BigInt)
+
   sealed abstract class Inst
   final case class Instance(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
   final case class Interp(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
@@ -1596,7 +1598,7 @@ object Semantics {
             }
           case _ => Stuck()
         })
-      case MapV(_, _, xs, d) =>
+      case MapV(kt, _, xs, d) =>
         ((b) match {
           case MapV(_, _, ys, e) => value_eq(v_P, fuel, d, e) match {
               case Ok(same) => (if (same) {
@@ -1610,7 +1612,23 @@ object Semantics {
                   case OutOfFuel() => OutOfFuel()
                 }
               } else {
-                Ok(false)
+                keys_cover(v_P, fuel, kt, xs, ys) match {
+                  case Ok(all) => (if (all) {
+                    same_entries(v_P, fuel, xs, xs, d, ys, e) match {
+                      case Ok(l) => (if (l) {
+                        same_entries(v_P, fuel, ys, xs, d, ys, e)
+                      } else {
+                        Ok(false)
+                      })
+                      case Stuck() => Stuck()
+                      case OutOfFuel() => OutOfFuel()
+                    }
+                  } else {
+                    Ok(false)
+                  })
+                  case Stuck() => Stuck()
+                  case OutOfFuel() => OutOfFuel()
+                }
               })
               case Stuck() => Stuck()
               case OutOfFuel() => OutOfFuel()
@@ -3137,6 +3155,237 @@ object Semantics {
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
+      })
+
+    def count_upto(ss: List[Sort], cs: List[Constructor], k: BigInt, c: BigInt, t: Type): Option[BigInt] =
+      ((t) match {
+        case BooleanType() => Some(min(BigInt(2), c))
+        case UnitType() => Some(min(BigInt(1), c))
+        case CharType() => Some(min(BigInt(65536), c))
+        case RoundingModeType() => Some(min(BigInt(5), c))
+        case BVType(_, w) => Some(pow_upto(BigInt(1), BigInt(2), w, c))
+        case FPType(e, s) => Some(min((pow_upto((pow_upto(BigInt(1), BigInt(2), e, c) - BigInt(1)), BigInt(2), s, c) + BigInt(3)), c))
+        case TupleType(ts) => count_product(ss, cs, k, c, ts)
+        case SetType(u) => ((count_upto(ss, cs, k, c, u)) match {
+            case Some(n) => Some(pow_upto(BigInt(1), BigInt(2), n, c))
+            case None() => None()
+          })
+        case MapType(u, w) => ((count_upto(ss, cs, k, c, u)) match {
+            case Some(n) => ((count_upto(ss, cs, k, c, w)) match {
+                case Some(m) => Some(pow_upto(BigInt(1), m, n, c))
+                case None() => None()
+              })
+            case None() => None()
+          })
+        case ADTType(s, tps) => ((lookup_sort(ss, s)) match {
+            case Ok(Sort(_, tparams, _, None())) => count_ctors(ss, cs, k, c, s, zip_params(tparams, tps), cs)
+            case _ => None()
+          })
+        case _ => None()
+      })
+
+    def count_product(ss: List[Sort], cs: List[Constructor], k: BigInt, c: BigInt, ts: List[Type]): Option[BigInt] =
+      ((ts) match {
+        case Nil() => Some(min(BigInt(1), c))
+        case Cons(t, rest) => ((count_upto(ss, cs, k, c, t)) match {
+            case Some(n) => ((count_product(ss, cs, k, c, rest)) match {
+                case Some(m) => Some(min((n * m), c))
+                case None() => None()
+              })
+            case None() => None()
+          })
+      })
+
+    def count_ctors(ss: List[Sort], cs: List[Constructor], k: BigInt, c: BigInt, s: Id, targs: List[Param], xs: List[Constructor]): Option[BigInt] =
+      (if ((k <= BigInt(0))) {
+        None()
+      } else {
+        ((xs) match {
+          case Nil() => Some(BigInt(0))
+          case Cons(Constructor(_, s2, fs), rest) => ((count_ctors(ss, cs, k, c, s, targs, rest)) match {
+              case Some(m) => (if ((s2 == s)) {
+                  ((count_product(ss, cs, (k - BigInt(1)), c, erase_all(subst_types(targs, param_types(fs))))) match {
+                    case Some(n) => Some(min((n + m), c))
+                    case None() => None()
+                  })
+                } else {
+                  Some(m)
+                })
+              case None() => None()
+            })
+        })
+      })
+
+    def pow_upto(acc: BigInt, b: BigInt, e: BigInt, c: BigInt): BigInt =
+      (if ((c <= acc)) {
+        c
+      } else {
+        (if ((e <= BigInt(0))) {
+          acc
+        } else {
+          (if ((b <= BigInt(1))) {
+            (acc * b)
+          } else {
+            pow_upto((acc * b), b, (e - BigInt(1)), c)
+          })
+        })
+      })
+
+    def append_entries(xs: List[MapEntry], ys: List[MapEntry]): List[MapEntry] =
+      ((xs) match {
+        case Nil() => ys
+        case Cons(e, rest) => Cons(e, append_entries(rest, ys))
+      })
+
+    def distinct_keys(v_P: Program, fuel: BigInt, acc: List[Value], es: List[MapEntry]): Result[BigInt] =
+      ((es) match {
+        case Nil() => Ok(BigInt(0))
+        case Cons(MapEntry(k, _), rest) => set_contains(v_P, fuel, acc, k) match {
+            case Ok(in) => (if (in) {
+              distinct_keys(v_P, fuel, acc, rest)
+            } else {
+              distinct_keys(v_P, fuel, Cons(k, acc), rest) match {
+                case Ok(m) => Ok((m + BigInt(1)))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
+            case Stuck() => Stuck()
+            case OutOfFuel() => OutOfFuel()
+          }
+      })
+
+    def depth_max(a: Option[BigInt], b: Option[BigInt]): Option[BigInt] =
+      ((a) match {
+        case None() => None()
+        case Some(x) => ((b) match {
+            case None() => None()
+            case Some(y) => (if ((x <= y)) {
+                Some(y)
+              } else {
+                Some(x)
+              })
+          })
+      })
+
+    def countless_field(t: Type): Boolean =
+      ((t) match {
+        case IntegerType() => true
+        case RealType() => true
+        case StringType() => true
+        case FunctionType(_, _) => true
+        case _ => false
+      })
+
+    def any_countless_field(ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => false
+        case Cons(t, rest) => (countless_field(t) || any_countless_field(rest))
+      })
+
+    def ctors_countless(s: Id, xs: List[Constructor]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(Constructor(_, s2, fs), rest) => (((s2 == s) && any_countless_field(param_types(fs))) || ctors_countless(s, rest))
+      })
+
+    def sort_uncounted(ss: List[Sort], cs: List[Constructor], s: Id): Boolean =
+      ((lookup_sort(ss, s)) match {
+        case Ok(Sort(_, _, _, None())) => ctors_countless(s, cs)
+        case _ => true
+      })
+
+    def lookup_depth(ds: List[SortDepth], s: Id): Option[BigInt] =
+      ((ds) match {
+        case Nil() => None()
+        case Cons(SortDepth(s2, d), rest) => (if ((s2 == s)) {
+            Some(d)
+          } else {
+            lookup_depth(rest, s)
+          })
+      })
+
+    def key_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], t: Type): Option[BigInt] =
+      ((t) match {
+        case TupleType(ts) => keys_depth(ss, cs, ds, ts)
+        case SetType(u) => key_depth(ss, cs, ds, u)
+        case MapType(u, w) => depth_max(key_depth(ss, cs, ds, u), key_depth(ss, cs, ds, w))
+        case ADTType(s, ts) => (if (sort_uncounted(ss, cs, s)) {
+            Some(BigInt(0))
+          } else {
+            ((lookup_depth(ds, s)) match {
+              case None() => None()
+              case Some(d) => ((keys_depth(ss, cs, ds, ts)) match {
+                  case None() => None()
+                  case Some(m) => Some((d + m))
+                })
+            })
+          })
+        case RefinementType(_, u, _) => key_depth(ss, cs, ds, u)
+        case SigmaType(ps, u) => depth_max(params_key_depth(ss, cs, ds, ps), key_depth(ss, cs, ds, u))
+        case _ => Some(BigInt(0))
+      })
+
+    def keys_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], ts: List[Type]): Option[BigInt] =
+      ((ts) match {
+        case Nil() => Some(BigInt(0))
+        case Cons(t, rest) => depth_max(key_depth(ss, cs, ds, t), keys_depth(ss, cs, ds, rest))
+      })
+
+    def params_key_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], ps: List[Param]): Option[BigInt] =
+      ((ps) match {
+        case Nil() => Some(BigInt(0))
+        case Cons(Param(_, t), rest) => depth_max(key_depth(ss, cs, ds, t), params_key_depth(ss, cs, ds, rest))
+      })
+
+    def ctors_depth(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], s: Id, xs: List[Constructor]): Option[BigInt] =
+      ((xs) match {
+        case Nil() => Some(BigInt(0))
+        case Cons(Constructor(_, s2, fs), rest) => (if ((s2 == s)) {
+            depth_max(keys_depth(ss, cs, ds, param_types(fs)), ctors_depth(ss, cs, ds, s, rest))
+          } else {
+            ctors_depth(ss, cs, ds, s, rest)
+          })
+      })
+
+    def step_depths(ss: List[Sort], cs: List[Constructor], ds: List[SortDepth], ids: List[Id]): List[SortDepth] =
+      ((ids) match {
+        case Nil() => Nil()
+        case Cons(s, rest) => ((ctors_depth(ss, cs, ds, s, cs)) match {
+            case None() => step_depths(ss, cs, ds, rest)
+            case Some(d) => Cons(SortDepth(s, (d + BigInt(1))), step_depths(ss, cs, ds, rest))
+          })
+      })
+
+    def iter_depths(ss: List[Sort], cs: List[Constructor], k: BigInt, ds: List[SortDepth]): List[SortDepth] =
+      (if ((k <= BigInt(0))) {
+        ds
+      } else {
+        iter_depths(ss, cs, (k - BigInt(1)), step_depths(ss, cs, ds, sort_ids(ss)))
+      })
+
+    def sort_depths(ss: List[Sort], cs: List[Constructor]): List[SortDepth] =
+      iter_depths(ss, cs, (sort_count(ss) + BigInt(1)), Nil())
+
+    def bounded_count(ss: List[Sort], cs: List[Constructor], c: BigInt, t: Type): Option[BigInt] =
+      ((key_depth(ss, cs, sort_depths(ss, cs), t)) match {
+        case None() => None()
+        case Some(d) => count_upto(ss, cs, d, c, t)
+      })
+
+    def keys_cover(v_P: Program, fuel: BigInt, t: Type, xs: List[MapEntry], ys: List[MapEntry]): Result[Boolean] =
+      ((v_P) match {
+        case Program(_, cs, ss, _, _, _) => ((bounded_count(ss, cs, BigInt(1), erase(t))) match {
+            case None() => Ok(false)
+            case Some(_) => distinct_keys(v_P, fuel, Nil(), append_entries(xs, ys)) match {
+                case Ok(n) => ((bounded_count(ss, cs, (n + BigInt(1)), erase(t))) match {
+                  case Some(c) => Ok((c <= n))
+                  case None() => Ok(false)
+                })
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+          })
       })
 
     def map_without(v_P: Program, fuel: BigInt, xs: List[MapEntry], ks: List[Value]): Result[List[MapEntry]] =

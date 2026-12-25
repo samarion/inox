@@ -1469,14 +1469,14 @@ theorem q_assumed_and [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S QF n Γ q.1) →
       feval_and G O P n env es = .Ok v →
-      assumesAnd D S Γ (fun t => t) K φ es = true → QHolds G O P D S QF n Γ env M φ
-  | [], _, _, _, _, _, _, hr => by simp [assumesAnd] at hr
+      goesAnd D S Γ (fun t => t) K (needsW D S Γ (fun t => t) φ) es = true → QHolds G O P D S QF n Γ env M φ
+  | [], _, _, _, _, _, _, hr => by simp [goesAnd] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
     rw [feval_andA] at h
     ok_split h
     rename_i b hb
-    simp only [assumesAnd, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    simp only [goesAnd, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
     rcases hr with hr | ⟨hred, hr⟩
     · exact ih (e, e') (by simp) env _ hE (eval_bool_ok hb) M hw hc hV K hK φ hr
     · have hb' := red_agrees hty hw hK
@@ -1491,14 +1491,14 @@ theorem q_assumed_or [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     ∀ (es es' : List Expr) (v : Value), es.length = es'.length →
       (∀ q ∈ es.zip es', QTy D S Γ q.1 q.2) → (∀ q ∈ es.zip es', QAssumed G O P D S QF n Γ q.1) →
       feval_or G O P n env es = .Ok v →
-      assumesOr D S Γ (fun t => t) K φ es = true → QHolds G O P D S QF n Γ env M φ
-  | [], _, _, _, _, _, _, hr => by simp [assumesOr] at hr
+      goesOr D S Γ (fun t => t) K (needsW D S Γ (fun t => t) φ) es = true → QHolds G O P D S QF n Γ env M φ
+  | [], _, _, _, _, _, _, hr => by simp [goesOr] at hr
   | _ :: _, [], _, hl, _, _, _, _ => by simp at hl
   | e :: es, e' :: es', v, hl, hq, ih, h, hr => by
     rw [feval_orA] at h
     ok_split h
     rename_i b hb
-    simp only [assumesOr, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    simp only [goesOr, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
     rcases hr with hr | ⟨hred, hr⟩
     · exact ih (e, e') (by simp) env _ hE (eval_bool_ok hb) M hw hc hV K hK φ hr
     · have hb' := red_agrees hty hw hK
@@ -1528,7 +1528,7 @@ theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
       cases he
     rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-    simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
+    simp only [assumesW, goesW, needsW, Bool.or_eq_true, decide_eq_true_eq] at hr
     rcases hr with (hr | hr) | hr
     · subst hr
       exact .inl ((ev hO hty hS hPD hct hp env _ hE (eval_bool_ok hx)).2 M hw hc hV)
@@ -1538,7 +1538,7 @@ theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | @assumeQ ps q b b' hp _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
     obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv hO he
-    simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    simp only [assumesW, goesW, needsW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
     rcases hr with ⟨_, hr⟩ | hr
     · subst hr
       refine .inr ⟨_, hp, rfl, hq, ?_, .inr (hQF _ (by simp [qForalls]))⟩
@@ -1557,7 +1557,7 @@ theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     ok_split he
     rename_i b hb
     have hcM := (ev hO hty hS hPD hct htc env _ hE (eval_bool_ok hb)).2 M hw hc hV
-    simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    simp only [assumesW, goesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
     rcases hr with ((hr | ⟨hred, hr⟩) | ⟨hred, hr⟩) | ⟨hra, hrb⟩
     · exact qHolds_of_aHolds <| holds_of_assumesW hO hty hS hPD hct htc env _ hE (eval_bool_ok hb) M hw hc hV
         M (fun t => t) hw (fun _ _ _ => rfl) K hK φ hr
@@ -1577,14 +1577,14 @@ theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | @and es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
     rw [fevalA] at he
-    simp only [assumesW] at hr
+    simp only [assumesW, goesW] at hr
     exact q_assumed_and hE hw hc hV hK hO hty hS hPD hct es es' v hl hq
       (fun q hq' => ih q hq' (fun p hp => hQF p (by
         simpa [qForalls] using qForalls_sub_L (List.of_mem_zip hq').1 p hp))) he hr
   | @or es es' hl hq ih =>
     intro env v hE he M hw hc hV K hK φ hr
     rw [fevalA] at he
-    simp only [assumesW] at hr
+    simp only [assumesW, goesW] at hr
     exact q_assumed_or hE hw hc hV hK hO hty hS hPD hct es es' v hl hq
       (fun q hq' => ih q hq' (fun p hp => hQF p (by
         simpa [qForalls] using qForalls_sub_L (List.of_mem_zip hq').1 p hp))) he hr
@@ -1593,7 +1593,7 @@ theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rw [fevalA] at he
     ok_split he
     rename_i b hb
-    simp only [assumesW] at hr
+    simp only [assumesW, goesW] at hr
     exact ih (fun p hp => hQF p (by simpa [qForalls] using hp)) env _ hE (eval_bool_ok hb) M hw hc hV
       K hK φ hr
   | @implies a a' b b' hqa _ iha ihb =>
@@ -1603,7 +1603,7 @@ theorem q_assumes [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     rw [fevalA] at he
     ok_split he
     rename_i x hx
-    simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    simp only [assumesW, goesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
     rcases hr with hr | ⟨hred, hr⟩
     · exact iha hA env _ hE (eval_bool_ok hx) M hw hc hV K hK φ hr
     · have hx' := red_agrees hty hw hK (q_agrees hO hty hS hPD hct hqa hE hx hw hc hV) hred

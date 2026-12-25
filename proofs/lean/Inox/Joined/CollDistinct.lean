@@ -153,6 +153,71 @@ theorem collsOk_admitted (hO : O.Sound) (hO' : O'.SoundRest) :
     · cases h
   mapWithout _ hd h := dist_sublist hO (map_without_keys_sublist h) hd
 
+/-- The results of the operations on collections, with the answers of `O'`, are what `Ask.admissible`
+asks of collections, if those that they take are. -/
+theorem collsOk_admissible (hO : O.Sound) (hO' : O'.SoundRest) :
+    CollsOk (.admissible O P) O' P where
+  adt _ _ _ _ := trivial
+  setNil _ _ := dist_nil
+  setInsert {T t n xs ys v} hx hd hv h := by
+    change Dist O P xs at hd
+    change Dist O P ys
+    rw [set_insert] at h
+    split at h
+    · rename_i hf
+      cases h
+      exact (dist_cons hO).mpr ⟨fun h' => (by rw [hf] at h'; cases h'), hd⟩
+    · rename_i hf
+      split at h
+      · rename_i b hb
+        cases b with
+        | true => cases h; exact hd
+        | false =>
+          cases h
+          exact (dist_cons hO).mpr ⟨fun _ y hy hyf => ⟨n, (value_eq_sound hO.toSoundRest hO' n y v).trans
+            (set_contains_none hO' hb y (mem_without_functions.mpr ⟨hy, hyf⟩))⟩, hd⟩
+      · cases h
+      · cases h
+  setFilter _ hd h := dist_sublist hO (Inox.set_filter_sublist h) hd
+  bagNil h := ⟨h, fun _ _ h => by simp at h, dist_nil⟩
+  bagSet {T t n k xs ys v} hx hd hv h := by
+    obtain ⟨h1, h2, h3⟩ := hd
+    change Dist O P (bag_elems xs) at h3
+    rw [bag_set] at h
+    split at h
+    · rename_i zs hz
+      obtain ⟨hs, hn⟩ := bag_remove_sublist hz
+      have hdv : Dist O P (v :: bag_elems zs) := (dist_cons hO).mpr ⟨fun _ y hy _ =>
+        let ⟨k, hk⟩ := mem_bag_elems.mp hy
+        ⟨n, (value_eq_sound hO.toSoundRest hO' n y v).trans (hn y k hk)⟩,
+        dist_sublist hO (bag_elems_sublist hs) h3⟩
+      split at h
+      · rename_i hk
+        cases h
+        refine ⟨h1, fun x j hx' => ?_, hdv⟩
+        rcases List.mem_cons.mp hx' with hx' | hx'
+        · cases hx'; exact hk
+        · exact h2 x j (hs.subset hx')
+      · cases h
+        exact ⟨h1, fun x j hx' => h2 x j (hs.subset hx'), ((dist_cons hO).mp hdv).2⟩
+    · cases h
+    · cases h
+  mapNil _ _ _ _ _ := dist_nil
+  mapPut {K V k t n xs ys d x w} hx hd hv _ h := by
+    change Dist O P (map_keys xs) at hd
+    rw [map_put] at h
+    split at h
+    · rename_i zs hz
+      cases h
+      obtain ⟨hs, hn⟩ := map_remove_sublist hz
+      exact (dist_cons hO).mpr ⟨fun _ y hy _ =>
+        let ⟨k, hk⟩ := mem_map_keys_iff.mp hy
+        ⟨n, (value_eq_sound hO.toSoundRest hO' n y x).trans (hn y k hk)⟩,
+        dist_sublist hO (map_keys_sublist hs) hd⟩
+    · cases h
+    · cases h
+  mapWithout _ hd h := dist_sublist hO (map_without_keys_sublist h) hd
+
 end
 
 end Inox.Joined

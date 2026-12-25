@@ -29,6 +29,7 @@ def LSig.vals (S : LSig) : LSig :=
     funs := fun _ _ => none, rfuns := fun _ _ => none, apps := fun _ => none,
     unints := fun _ => none, unintsT := fun _ _ => none, inl := fun _ => none,
     gfuns := fun _ => none, lemmas := fun _ => none, urefs := [], total := false, isPartial := true,
+    loose := false,
     invFn := fun _ => none, invSep := false }
 
 /-- The constructors of `Ps` are of sorts without invariants, apart from those of `S.invs`. -/
@@ -85,7 +86,7 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
   obtain ⟨m, hm⟩ := lowers_stuck (S := S.vals) (CT := CT)
     (A := noAsm) hO (fun _ _ _ _ _ h => by simp [LSig.vals] at h)
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
-      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := fun _ _ h => by simp [LSig.vals] at h, noEq := hC.noEq,
+      field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := fun _ _ h => by simp [LSig.vals] at h, noEq := hC.noEq, wrapInf := hC.wrapInf,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := fun h => by simp [LSig.vals] at h,
       noInv := fun _ c tps c' hc hi =>
@@ -97,18 +98,17 @@ theorem lowers_stuckV {Gs G : Graph} {S : LSig} [G.Reads] [G.Unfolds] [S.Selects
       lem := fun _ _ _ h => by simp [LSig.vals] at h,
       holds := fun p h => hSrc.holds p (by simpa [LSig.vals] using h), keeps := hSrc.keeps,
       good := hSrc.good, pre := fun _ h => by simp [LSig.vals] at h,
-      call := fun h => by simp [LSig.vals] at h, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead }
+      call := fun h => by simp [LSig.vals] at h, own := hSrc.own, abs := hSrc.abs, read := hSrc.read, selRead := hSrc.selRead,
+      qty := hSrc.qty }
     (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩
     (fun _ _ _ h => by simp [LSig.vals] at h)
     ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.vals] at h,
       fun _ _ _ _ h => by simp [LSig.vals] at h⟩
-    hMerge (fun h => absurd rfl h) ⟨fun _ _ _ _ h => by simp [noAsm] at h,
-      fun _ _ _ h => by simp [noAsm] at h⟩
-    ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
-    (fun _ _ _ _ _ _ _ h => by simp [noAsm] at h)
-    (fun _ _ _ _ _ h => by simp [LSig.vals] at h) rfl (fun _ _ _ h => by simp [LSig.vals] at h)
+    hMerge (fun h => absurd rfl h) .zero (fun _ _ _ _ _ _ _ _ _ _ _ _ h => by cases h)
+    (fun _ _ _ _ _ _ _ h => by cases h)
+    (fun _ _ _ _ _ h => by simp [LSig.vals] at h) rfl rfl (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩

@@ -354,11 +354,6 @@ def refsOf : Nat → Ty → List (Id × Ty × Expr)
   | n + 1, .RefinementType y U p => refsOf n U ++ [(y, U, p)]
   | _, _ => []
 
-/-- The conjunction of the guards `gs`: the guard itself where there is one. -/
-def andOfE : List Expr → Expr
-  | [g] => g
-  | gs => .And gs
-
 /-- The guard `g` of a refinement after the guards `pg` of those before it in a chain: Inox
 checks a predicate that may fail only where the predicates before it hold, `(ite c g' false)`,
 where `c` is their conjunction, which is `g'` where they hold. -/
@@ -972,7 +967,7 @@ theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty
     · cases hk; exact ⟨.any v, id⟩
     · cases hk
   · have hw := witV0_of_has hO (witKind_spec hk).1 ht
-    refine ⟨(witV0_kind (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩) (C := { code := fun _ => none })
+    refine ⟨(witV0_kind (K := { name := fun _ _ => none, kinds := fun _ _ => none }) (C := { code := fun _ => none })
       (CT := DCodes.all) hk hw).1, fun h => ?_⟩
     rw [any_prim h (witV0_prim hw)]
     exact (witV0_kind (T := Kt) (Cd := Cd) hk hw).2.1
@@ -1222,7 +1217,7 @@ theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.Answere
     {T : Ty} {k : LK} {v : Value} (hk : moreKind (baseTy T) = some k)
     (ht : O.has_type Q E v T = true) : WitV v (witTy (baseTy T)) := by
   have hA := (witT_spec (ek := fun _ => none) (T := fun _ _ => none) (Cd := { code := fun _ _ => True })
-    (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩)
+    (K := { name := fun _ _ => none, kinds := fun _ _ => none })
     (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW (fun _ _ => trivial) (moreKind_of hk) (has_type_base hO hTW _ ht)
     (ty0 := False) (by simp)).1
   rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩ | ⟨_, h⟩ | ⟨h, -⟩
@@ -1268,7 +1263,7 @@ theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
         rcases (witVar_cases hv).2 with ⟨hk, hek⟩ | ⟨hn, hk | ⟨-, hk | ⟨-, hk, hfa, -⟩⟩⟩
         · simp only [witKeyTy, hk, Option.isSome_some, ite_true]
           exact (witT_spec (T := fun _ _ => none) (Cd := { code := fun _ _ => True })
-            (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩) (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW (fun _ _ => trivial) hk
+            (K := { name := fun _ _ => none, kinds := fun _ _ => none }) (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW (fun _ _ => trivial) hk
             (has_type_base hO hTW _ h.1) (by simpa [hek] using h0)).1
         all_goals
           rw [witKeyTy_W hn]
@@ -2785,7 +2780,7 @@ theorem eval_unint_sem {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {
     | Program _ _ _ is _ _ =>
       simp only [erase_all]
       rcases lookup_interpretation is f [] with i | _ | _ <;> simp only
-      obtain ⟨_, _, ps, b⟩ := i
+      obtain ⟨_, _, ps, _, _, b⟩ := i
       simp only
       rcases bind_all ps vs with _ | _ | _ <;> rfl
 

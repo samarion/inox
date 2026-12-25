@@ -51,6 +51,31 @@ def reachedBindings (fresh : List Step) (ent : SmtTerm → Bool) (g : Term) :
     | .define c u => defBinding (Extend.mkEq c u)
     | _ => none
 
+/-- Whether `st` defines one of the constants `s`, or something else than a constant. -/
+def definesIn (s : Std.HashSet Nat) : Step → Bool
+  | .define c _ | .defineGuarded c _ _ => (constNumber c).all s.contains
+  | _ => false
+
+/-- The definitions of `fresh` that putting definitions in place in a term with the constants `s` may
+use: those of `s`, and of the constants that these are defined with, up to `n` levels down. -/
+def defsFor (fresh : List Step) : Nat → Std.HashSet Nat → List Step
+  | 0, _ => fresh
+  | n + 1, s =>
+    let s' := fresh.foldl (fun s st => match st with
+      | .define _ u | .defineGuarded _ _ u => if definesIn s st then uconsts s u else s
+      | _ => s) s
+    if s'.size = s.size then fresh.filter (definesIn s) else defsFor fresh n s'
+
+theorem mem_of_defsFor {fresh : List Step} {st : Step} : ∀ {n : Nat} {s : Std.HashSet Nat},
+    st ∈ defsFor fresh n s → st ∈ fresh
+  | 0, _, h => h
+  | n + 1, s, h => by
+    unfold defsFor at h
+    dsimp only at h
+    split at h
+    · exact List.mem_of_mem_filter h
+    · exact mem_of_defsFor h
+
 /-- `φ` is shown by `leaf`, or by its parts, `n` levels down: a negated disjunction by the negations
 of its operands, a negated implication by its premise and the negation of its conclusion, a
 conjunction by its operands, a double negation by its operand. -/
@@ -66,12 +91,13 @@ def splitNeg (leaf : SmtTerm → Bool) : Nat → SmtTerm → Bool
     | _ => false
 
 /-- The fact `(=> g φ)` holds by the parts of `φ` under `g` (`splitNeg`, by `ent` of `(=> g ψ)`),
-once the definitions that hold where `g` does are in place (`reachedBindings`). -/
+once the definitions that hold where `g` does are in place (`reachedBindings`), of those that `φ` may
+use (`defsFor`). -/
 def reachedSubst (fresh : List Step) (ent : SmtTerm → Bool) (n : Nat) : Term → Bool
   | .Apply (.Apply (.UOp .imp) g) φ =>
-    let σ := reachedBindings fresh ent g
     decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt φ) = .Bool) &&
+      let σ := reachedBindings (defsFor fresh 64 (uconsts {} φ)) ent g
       substNB σ (σ.length + 1) (__eo_to_smt φ) &&
       splitNeg (fun ψ => ent (.imp (__eo_to_smt g) ψ)) n
         (substN σ (σ.length + 1) (__eo_to_smt φ))
@@ -130,7 +156,7 @@ theorem reachedSubst_sound (hty : LogosTyping) {r : TermSteps} {assums : List Te
   split at h
   · next g φ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨hg, hφ⟩, hnb⟩, hs⟩ := h
+    obtain ⟨⟨hg, hφ⟩, hnb, hs⟩ := h
     obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hg
     obtain ⟨bφ, hbφ⟩ := eval_bool hty hsat.1 hφ
     show __smtx_model_eval M (__eo_to_smt (mkImp g φ)) = _
@@ -146,10 +172,13 @@ theorem reachedSubst_sound (hty : LogosTyping) {r : TermSteps} {assums : List Te
         rcases imp_true he with h' | h'
         · cases h'
         · exact h'
-      have hσ : ∀ e ∈ reachedBindings r.fresh ent g, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+      have hσ : ∀ e ∈ reachedBindings (defsFor r.fresh 64 (uconsts {} φ)) ent g,
+          (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
           M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
         intro e he'
-        obtain ⟨st, hst, hb⟩ := List.mem_filterMap.mp he'
+        obtain ⟨st, hd, hb⟩ := List.mem_filterMap.mp he'
+        have hst := mem_of_defsFor hd
+        clear hd
         cases st <;> simp only [reduceCtorEq] at hb
         · rename_i c u
           exact defBinding_sound hty hsat.1 hb

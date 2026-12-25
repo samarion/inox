@@ -59,7 +59,7 @@ def deepOk : Ty → Bool
   | .RefinementType x B p => deepOk B && predCheck cs ss GT [(x, B)] p
   | .TupleType Ts => deepOks Ts
   | .SetType A => deepOk A
-  | .MapType A B => isErased A && foTy ss (foSorts cs ss) A && deepOk B
+  | .MapType A B => isErased A && (foTy ss (foSorts cs ss) A && foKeys cs ss A) && deepOk B
   | T => ctOk cs ss GT total opn T
 /-- `deepOk` of each type. -/
 def deepOks : List Ty → Bool

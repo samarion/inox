@@ -5,6 +5,7 @@ public import Inox.BagInput.Functions
 public import Inox.BagInput.DeclaredChecks
 public import Inox.FnEncodes
 public import Inox.FnVars
+public import Inox.SumsHooks
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -34,9 +35,15 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-- The encodings of values of the type `T` that check in the encoded program, under instances that
 it accepts, chosen for the value, at the lambdas `L`, where `T` is of the sorts of the input (`QD`). -/
-abbrev EncChk (O : Oracle) (R0 Re : InputRead) (N : Bags.Names) (L : List LambdaEntry) (T : Ty) (v' : Value) :
-    Prop :=
-  QD O Re.program L R0.sorts N T v'
+abbrev EncChk (O : Oracle) (R0 Re : InputRead) (N : Bags.Names) (S : Sig) (L : List LambdaEntry) (T : Ty)
+    (v' : Value) : Prop :=
+  QD O Re.program L R0.sorts N T v' ∧ SumsQ Re.program N S T v'
+
+/-- What the encodings of the closures of the entries of lambdas give `EncChk`: `QLD` and `QLS`. -/
+abbrev QLDS (O : Oracle) (Pi Pe : Program) (L' : List LambdaEntry) (ss : List ADTSort) (N : Bags.Names)
+    (S : Sig) (ps : List Param) (b : Expr) (ctx : List Param) (tys : List TypeBinding) (ps' : List Param)
+    (b' : Expr) (tys' : List TypeBinding) : Prop :=
+  QLD O Pi Pe L' ss N ps b ctx tys ps' b' tys' ∧ QLS O Pi N S ps b ctx tys ps' b' tys'
 
 /-- The hooks of `value_rel` for `EncChk`, under instances `gt` of the input. -/
 abbrev AdmHooks (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry)
@@ -46,13 +53,23 @@ abbrev AdmHooks (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List Lambda
     (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
     (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
-    (EncChk O R0 Re C.names L) QL
+    (EncChk O R0 Re C.names (sigOf C) L) QL
+
+/-- The hooks of `value_rel` for `QD`, under instances `gt` of the input. -/
+abbrev AdmHooksD (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry)
+    (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop)
+    (gt : List Inst) : Prop :=
+  QHooks O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
+    (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
+    (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
+    (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
+    (QD O Re.program L R0.sorts C.names) QL
 
 /-- A value of a declared type that checks in the encoded program under instances that it accepts is
 admitted there. -/
 theorem admissible_of_encChk {O : Oracle} {R0 Re : InputRead} {N : Bags.Names}
     {L : List LambdaEntry} {T : Ty} {v' : Value} (hd : declared_type R0.sorts (erase T) = true)
-    (h : EncChk O R0 Re N L T v') : admissible O Re.program L (encTy N (erase T)) v' = true := by
+    (h : QD O Re.program L R0.sorts N T v') : admissible O Re.program L (encTy N (erase T)) v' = true := by
   obtain ⟨gte, hg, -, hc⟩ := h hd
   unfold admissible
   simp only [decide_eq_true_eq, Bool.and_eq_true]
@@ -82,7 +99,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem fnsForward_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re))
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     (hfd : fnKindsDeclaredCheck C R0 = true)
     {Ls : List LambdaEntry}
@@ -101,7 +118,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
         (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
         (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
-        (EncChk O R0 Re C.names Ls) QL T w) :
+        (EncChk O R0 Re C.names (sigOf C) Ls) QL T w) :
     FnsForward O C R0 Re Ls := by
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
   have hel : elemsOk C.plain = true := by
@@ -130,8 +147,11 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
     (fun i hf v v' h => (hB.noClosure i hf v v' h).1) (fun a n => .other a n) (hQ gt hgt)
     (ha gt w _ _ hm (by rw [he]) hgt hck) hck
-  refine ⟨w, w', hew, hk ▸ hrw, ?_⟩
-  have := admissible_of_encChk (by rw [he]; exact hdt) hq
+  refine ⟨w, w', hew, hk ▸ hrw, ?_, fun hd O' hO' => ?_⟩
+  rotate_left
+  · have := hq.2 (by rw [he]; exact hd) O' hO'
+    rwa [he] at this
+  have := admissible_of_encChk (by rw [he]; exact hdt) hq.1
   simpa only [he] using this
 
 end

@@ -468,12 +468,62 @@ theorem same_entries_back (he : EqBack O P Ps fuel R) (he' : EqBack O P Ps fuel 
     | Stuck => rw [e1] at a1; rw [a1]
     | OutOfFuel => rw [e1] at hn; exact absurd rfl hn
 
+/-- The programs count the classes of keys that relate alike, where `P` doesn't run out of fuel
+comparing them. -/
+theorem distinct_keys_back (he : EqBack O P Ps fuel R) {es' es : List MapEntry}
+    (h : Each (EntryRel R R') es' es) : ∀ {acc' acc : List Value}, Each R acc' acc →
+    distinct_keys O P fuel acc' es' ≠ .OutOfFuel →
+      distinct_keys O Ps fuel acc es = distinct_keys O P fuel acc' es' := by
+  induction h with
+  | nil => intro acc' acc _ _; rw [distinct_keys, distinct_keys]
+  | @cons e' e es' es hy _ ih =>
+    cases e' with
+    | MapEntry k' v' =>
+    cases e with
+    | MapEntry k v =>
+    intro acc' acc hacc hn
+    rw [distinct_keys] at hn ⊢
+    rw [distinct_keys]
+    have a1 := contains_back hO he hy.1 hacc
+    cases e1 : O.set_contains P fuel acc' k' with
+    | Ok c =>
+      rw [e1] at a1 hn
+      rw [a1 nofun]
+      cases c with
+      | true => simpa using ih hacc (by simpa using hn)
+      | false =>
+        simp only [Bool.false_eq_true, dite_false] at hn ⊢
+        rw [ih (.cons hy.1 hacc) (fun e => by rw [e] at hn; exact hn rfl)]
+    | Stuck => rw [e1] at a1; rw [a1 nofun]
+    | OutOfFuel => rw [e1] at hn; exact absurd rfl hn
+
+/-- Where the programs count the key types alike, the keys of maps that relate cover them in `Ps` as
+they do in `P`, where `P` doesn't run out of fuel. -/
+theorem keys_cover_back (he : EqBack O P Ps fuel R) {t t' : Ty} (hs : sameCount Ps P t t')
+    {xs' xs ys' ys : List MapEntry} (hx : Each (EntryRel R R') xs' xs)
+    (hy : Each (EntryRel R R') ys' ys) (hn : keys_cover O P fuel t' xs' ys' ≠ .OutOfFuel) :
+    keys_cover O Ps fuel t xs ys = keys_cover O P fuel t' xs' ys' := by
+  cases Ps with
+  | Program fs cs ss is fe ft =>
+  cases P with
+  | Program fs' cs' ss' is' fe' ft' =>
+  simp only [sameCount] at hs
+  simp only [keys_cover] at hn ⊢
+  simp only [← hs] at hn ⊢
+  split
+  · rfl
+  · next n e =>
+    rw [e] at hn
+    simp only [] at hn
+    rw [distinct_keys_back hO he (hx.append hy) .nil (fun e => by rw [e] at hn; exact hn rfl)]
+
 /-- Maps whose keys and values relate are equal in `Ps` as they are in `P`, where `P` doesn't run
-out of fuel comparing them. -/
+out of fuel comparing them
+and the programs count the types of their keys alike. -/
 theorem map_eq_back (he : EqBack O P Ps fuel R) (he' : EqBack O P Ps fuel R')
     {d' d u' u : Value} (hd : R' d' d) (hu : R' u' u) {xs' xs ys' ys : List MapEntry}
     (hx : Each (EntryRel R R') xs' xs) (hy : Each (EntryRel R R') ys' ys)
-    (t' t1' t t1 s' s1' s s1 : Ty) :
+    (t' t1' t t1 s' s1' s s1 : Ty) (hs : sameCount Ps P t t') :
     O.value_eq P fuel (.MapV t' t1' xs' d') (.MapV s' s1' ys' u') ≠ .OutOfFuel →
       O.value_eq Ps fuel (.MapV t t1 xs d) (.MapV s s1 ys u) =
         O.value_eq P fuel (.MapV t' t1' xs' d') (.MapV s' s1' ys' u') := by
@@ -503,7 +553,31 @@ theorem map_eq_back (he : EqBack O P Ps fuel R) (he' : EqBack O P Ps fuel R')
         · rw [Bool.not_eq_true] at hl; subst hl; simp only [Bool.false_eq_true, dite_false]
       | Stuck => rw [e2] at a2; rw [a2]
       | OutOfFuel => rw [e2] at hn; exact absurd rfl hn
-    · rw [Bool.not_eq_true] at hc; subst hc; simp only [Bool.false_eq_true, dite_false]
+    · rw [Bool.not_eq_true] at hc; subst hc; simp only [Bool.false_eq_true, dite_false] at hn ⊢
+      have a0 := keys_cover_back hO he hs hx hy
+      cases e0 : keys_cover O P fuel t' xs' ys' with
+      | Ok a =>
+        rw [e0] at a0 hn
+        rw [a0 nofun]
+        simp only [] at hn ⊢
+        by_cases ha : a = true
+        · subst ha; simp only [dite_true] at hn ⊢
+          have a2 := agree_eq_iff.2 (same_entries_back hO he he' hd hu hx hy hx)
+          cases e2 : O.same_entries P fuel xs' xs' d' ys' u' with
+          | Ok l =>
+            rw [e2] at a2 hn
+            obtain ⟨_, f2, rfl⟩ := a2
+            rw [f2]
+            simp only [] at hn ⊢
+            by_cases hl : l = true
+            · subst hl; simp only [dite_true] at hn ⊢
+              exact same_entries_back hO he he' hd hu hx hy hy hn
+            · rw [Bool.not_eq_true] at hl; subst hl; simp only [Bool.false_eq_true, dite_false]
+          | Stuck => rw [e2] at a2; rw [a2]
+          | OutOfFuel => rw [e2] at hn; exact absurd rfl hn
+        · rw [Bool.not_eq_true] at ha; subst ha; simp only [Bool.false_eq_true, dite_false]
+      | Stuck => rw [e0] at a0; rw [a0 nofun]
+      | OutOfFuel => rw [e0] at hn; exact absurd rfl hn
   | Stuck => rw [e1] at a1; rw [a1]
   | OutOfFuel => rw [e1] at hn; exact absurd rfl hn
 
@@ -556,7 +630,7 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
           have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩)
     exact set_eq_back hB.sound ih
       (small (by omega) (each_iff.2 ⟨hl, hx⟩)) (small (by omega) hy) _ _ _ _ hn
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd hkt _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
     have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
@@ -575,7 +649,8 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
             simp only [MapEntry.MapEntry.sizeOf_spec] at this
             exact ⟨⟨(h2 _ _ hm).1, by omega⟩, (h2 _ _ hm).2, by omega⟩⟩))
     exact map_eq_back hB.sound ih ih ⟨hd, by omega⟩ ⟨he', by omega⟩
-      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _ hn
+      (small (by omega) hx) (small (by omega) hy) _ _ _ _ _ _ _ _
+      (hB.counts kt kt' hkt.1) hn
   | elem i v v' hv =>
     cases hb with
     | elem _ _ _ hw =>

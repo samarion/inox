@@ -23,10 +23,13 @@ type is the image of the first under `σ`, up to erasure (`tcE_subst`).
 
 What it takes:
 - the types of the variables of the two contexts agree through `σ`, up to erasure;
-- the result types of the functions of the program, and the fields of its constructors, mention
-  only their own type parameters (`closedTC`);
-- the uninterpreted functions have declared types, whose results mention only their own type
-  parameters, and which their interpretations have (`SigsOk`).
+- the uninterpreted functions have declared types, which their interpretations have (`SigsOk`);
+- the result types of the functions that the expression calls, and the types of the fields that it
+  selects, mention only their own type parameters and those that `σ` doesn't bind (`OpsFit`). The
+  uninterpreted sorts of an input are type parameters that no function binds: the types of a program
+  may mention them wherever `σ` is the type arguments of a function, as `closedTC` checks. The type
+  bindings of any closure may bind them, so there the expression may only call functions and select fields
+  whose types don't (`opsE` with `fnFits`, `sigFits` and `selFits`).
 
 No check has to carry over: both typings are given, so only their types have to match.
 -/
@@ -95,21 +98,54 @@ end Img
 /-! ## Closed types -/
 
 mutual
-/-- The type has no refinements or dependent types, and its type parameters are among `xs`. -/
-def tpClosed (xs : List Id) : Ty → Bool
-  | .TypeParameter x => xs.contains x
-  | .TupleType ts => tpClosedL xs ts
-  | .SetType u | .BagType u => tpClosed xs u
-  | .MapType u w => tpClosed xs u && tpClosed xs w
-  | .FunctionType ts u => tpClosedL xs ts && tpClosed xs u
-  | .ADTType _ ts => tpClosedL xs ts
+/-- The type has no refinements or dependent types, and `p` holds of its type parameters. -/
+def tpIn (p : Id → Bool) : Ty → Bool
+  | .TypeParameter x => p x
+  | .TupleType ts => tpInL p ts
+  | .SetType u | .BagType u => tpIn p u
+  | .MapType u w => tpIn p u && tpIn p w
+  | .FunctionType ts u => tpInL p ts && tpIn p u
+  | .ADTType _ ts => tpInL p ts
   | .RefinementType _ _ _ | .PiType _ _ | .SigmaType _ _ => false
   | _ => true
-/-- `tpClosed` of each type. -/
-def tpClosedL (xs : List Id) : List Ty → Bool
+/-- `tpIn` of each type. -/
+def tpInL (p : Id → Bool) : List Ty → Bool
   | [] => true
-  | t :: ts => tpClosed xs t && tpClosedL xs ts
+  | t :: ts => tpIn p t && tpInL p ts
 end
+
+mutual
+theorem tpIn_mono {p q : Id → Bool} (h : ∀ x, p x = true → q x = true) :
+    ∀ t : Ty, tpIn p t = true → tpIn q t = true
+  | .TypeParameter x, ht => h x ht
+  | .TupleType ts, ht | .ADTType _ ts, ht => by
+    simp only [tpIn] at ht ⊢; exact tpInL_mono h ts ht
+  | .SetType u, ht | .BagType u, ht => by simp only [tpIn] at ht ⊢; exact tpIn_mono h u ht
+  | .MapType u w, ht => by
+    simp only [tpIn, Bool.and_eq_true] at ht ⊢; exact ⟨tpIn_mono h u ht.1, tpIn_mono h w ht.2⟩
+  | .FunctionType ts u, ht => by
+    simp only [tpIn, Bool.and_eq_true] at ht ⊢; exact ⟨tpInL_mono h ts ht.1, tpIn_mono h u ht.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
+  | .RefinementType _ _ _, ht | .PiType _ _, ht | .SigmaType _ _, ht => by simp [tpIn] at ht
+theorem tpInL_mono {p q : Id → Bool} (h : ∀ x, p x = true → q x = true) :
+    ∀ ts : List Ty, tpInL p ts = true → tpInL q ts = true
+  | [], _ => rfl
+  | t :: ts, ht => by
+    simp only [tpInL, Bool.and_eq_true] at ht ⊢; exact ⟨tpIn_mono h t ht.1, tpInL_mono h ts ht.2⟩
+end
+
+/-- The type has no refinements or dependent types, and its type parameters are among `xs`. -/
+abbrev tpClosed (xs : List Id) (T : Ty) : Bool := tpIn (fun x => xs.contains x) T
+
+/-- The type has no refinements or dependent types, and `σ` doesn't bind its type parameters outside of
+`xs`. -/
+abbrev tpFits (σ : List (Id × Ty)) (xs : List Id) (T : Ty) : Bool :=
+  tpIn (fun x => xs.contains x || (σ.lookup x).isNone) T
+
+theorem tpFits_of_closed (σ : List (Id × Ty)) {xs : List Id} {T : Ty} (h : tpClosed xs T = true) :
+    tpFits σ xs T = true :=
+  tpIn_mono (fun x hx => by rw [hx, Bool.true_or]) T h
 
 theorem lookup_zip_map (f : Ty → Ty) : ∀ (xs : List Id) (K : List Ty) (x : Id),
     (xs.zip (K.map f)).lookup x = ((xs.zip K).lookup x).map f
@@ -145,41 +181,48 @@ include hl
 set_option linter.unusedSectionVars false in
 mutual
 /-- Substituting the images of the type arguments is substituting them and then `σ`, for a type
-that mentions only the type parameters. -/
-theorem comp : ∀ t : Ty, tpClosed xs t = true →
+that mentions only the type parameters and those that `σ` doesn't bind. -/
+theorem comp : ∀ t : Ty, tpFits σ xs t = true →
     erase (Inox.Local.tsubst (fun x => (xs.zip (K.map (img σ))).lookup x) t) =
       img σ (Inox.Local.tsubst (fun x => (xs.zip K).lookup x) t)
   | .TypeParameter x, h => by
-    simp only [tpClosed] at h
-    obtain ⟨k, hk⟩ := lookup_zip_isSome hl h
-    simp only [Inox.Local.tsubst, lookup_zip_map, hk, Option.map_some, erase_img]
+    simp only [tpFits, tpIn, Bool.or_eq_true, Option.isNone_iff_eq_none] at h
+    cases hk : (xs.zip K).lookup x with
+    | some k => simp only [Inox.Local.tsubst, lookup_zip_map, hk, Option.map_some, erase_img]
+    | none =>
+      have hn : σ.lookup x = none := by
+        rcases h with h | h
+        · obtain ⟨k, hk'⟩ := lookup_zip_isSome hl h
+          rw [hk] at hk'; cases hk'
+        · exact h
+      simp only [Inox.Local.tsubst, lookup_zip_map, hk, Option.map_none, img, esubst, erase, hn]
   | .TupleType ts, h => by
-    simp only [tpClosed] at h
+    simp only [tpIn] at h
     simp only [Inox.Local.tsubst, erase, img_tuple, comps ts h]
   | .SetType u, h => by
-    simp only [tpClosed] at h
+    simp only [tpIn] at h
     simp only [Inox.Local.tsubst, erase, img_set, comp u h]
   | .BagType u, h => by
-    simp only [tpClosed] at h
+    simp only [tpIn] at h
     simp only [Inox.Local.tsubst, erase, img_bag, comp u h]
   | .MapType u w, h => by
-    simp only [tpClosed, Bool.and_eq_true] at h
+    simp only [tpIn, Bool.and_eq_true] at h
     simp only [Inox.Local.tsubst, erase, img_map, comp u h.1, comp w h.2]
   | .FunctionType ts u, h => by
-    simp only [tpClosed, Bool.and_eq_true] at h
+    simp only [tpIn, Bool.and_eq_true] at h
     simp only [Inox.Local.tsubst, erase, img_fun, comps ts h.1, comp u h.2]
   | .ADTType s ts, h => by
-    simp only [tpClosed] at h
+    simp only [tpIn] at h
     simp only [Inox.Local.tsubst, erase, img_adt, comps ts h]
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
-  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by simp [tpClosed] at h
-theorem comps : ∀ ts : List Ty, tpClosedL xs ts = true →
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by simp [tpIn] at h
+theorem comps : ∀ ts : List Ty, tpInL (fun x => xs.contains x || (σ.lookup x).isNone) ts = true →
     erase_all (Inox.Local.tsubsts (fun x => (xs.zip (K.map (img σ))).lookup x) ts) =
       (Inox.Local.tsubsts (fun x => (xs.zip K).lookup x) ts).map (img σ)
   | [], _ => rfl
   | t :: ts, h => by
-    simp only [tpClosedL, Bool.and_eq_true] at h
+    simp only [tpInL, Bool.and_eq_true] at h
     simp only [Inox.Local.tsubsts, erase_all, List.map_cons, comp t h.1, comps ts h.2]
 end
 
@@ -187,33 +230,207 @@ end Comp
 
 /-! ## The check of the program -/
 
-/-- The result type of a function mentions only its type parameters. -/
-def fnRClosed : FunDef → Bool
-  | .FunDef _ tparams _ _ r _ => tpClosed tparams (erase r)
+/-- The type parameters of the functions of the program, which their type arguments bind. -/
+def boundTps (P : Program) : List Id := (progFuns P).flatMap fun | .FunDef _ tparams _ _ _ _ => tparams
 
-/-- The fields of a constructor mention only the type parameters of its sort. -/
-def ctorClosedTC (ss : List ADTSort) : Constructor → Bool
-  | .Constructor _ s fs => match lookup_sort ss s with
-    | .Ok (.Sort _ tparams _ _) => (param_types fs).all fun T => tpClosed tparams (erase T)
+/-- The type parameters of `T` are among `xs`, or are bound by no function of the program: these are
+uninterpreted sorts. -/
+abbrev tpFree (P : Program) (xs : List Id) (T : Ty) : Bool :=
+  tpIn (fun x => xs.contains x || !(boundTps P).contains x) T
+
+/-- The result type of a function mentions only its type parameters and uninterpreted sorts. -/
+def fnRClosed (P : Program) : FunDef → Bool
+  | .FunDef _ tparams _ _ r _ => tpFree P tparams (erase r)
+
+/-- The fields of a constructor mention only the type parameters of its sort and uninterpreted sorts. -/
+def ctorClosedTC (P : Program) : Constructor → Bool
+  | .Constructor _ s fs => match lookup_sort (pSs P) s with
+    | .Ok (.Sort _ tparams _ _) => (param_types fs).all fun T => tpFree P tparams (erase T)
     | _ => true
 
 /-- **The check of the program**: result types of functions and fields of constructors mention only
-their own type parameters. -/
+their own type parameters and uninterpreted sorts, which are type parameters that no function binds. -/
 def closedTC (P : Program) : Bool :=
-  (progFuns P).all fnRClosed && (pCs P).all (ctorClosedTC (pSs P))
+  (progFuns P).all (fnRClosed P) && (pCs P).all (ctorClosedTC P)
 
 /-- What a program declares of an uninterpreted function: its type parameters, and the types of its
 parameters and of its result. -/
 abbrev USig : Type := Id → List Id × List Ty × Ty
 
 /-- The interpretations of `P` have the types that `S` declares, at their type arguments, and the
-result types that `S` declares mention only their own type parameters. -/
+result types that `S` declares mention only their own type parameters and uninterpreted sorts. -/
 def SigsOk (P : Program) (S : USig) : Prop :=
-  (∀ f, tpClosed (S f).1 (erase (S f).2.2) = true) ∧
+  (∀ f, tpFree P (S f).1 (erase (S f).2.2) = true) ∧
     ∀ f us qs pts r body, Interpretation.Interpretation f us qs pts r body ∈ pIs P →
       (S f).1.length = us.length ∧
         erase_all pts = erase_all ((S f).2.1.map (esubst fun x => ((S f).1.zip us).lookup x)) ∧
         erase r = erase (esubst (fun x => ((S f).1.zip us).lookup x) (S f).2.2)
+
+theorem pTyOf_mem {sel : Id} : ∀ {fs : List Param} {T : Ty}, pTyOf sel fs = some T → T ∈ param_types fs
+  | [], _, h => by simp [pTyOf] at h
+  | .Param f U :: fs, T, h => by
+    simp only [pTyOf] at h
+    simp only [param_types, List.mem_cons]
+    split at h
+    · cases h; exact Or.inl rfl
+    · exact Or.inr (pTyOf_mem h)
+
+/-! ## What an expression calls and selects -/
+
+mutual
+/-- `dF` holds of the functions that `e` calls, `dU` of the uninterpreted ones and `dS` of the fields that
+it selects, in the forms of `e` that `tcE` reads. -/
+def opsE (dF dU dS : Id → Bool) (e : Expr) : Bool :=
+  match e with
+  | .Let _ v b | .Assume v b => opsE dF dU dS v && opsE dF dU dS b
+  | .PropAssume _ b => opsE dF dU dS b
+  | .And es | .Or es => opsL dF dU dS es
+  | .IfExpr c t f => opsE dF dU dS c && opsE dF dU dS t && opsE dF dU dS f
+  | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
+  | .LessThan a b | .LessEquals a b | .GreaterThan a b | .GreaterEquals a b | .Equals a b
+  | .Implies a b | .StringConcat a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
+  | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b | .FPMax a b | .FPMin a b
+  | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b
+  | .FPRound a b | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b
+  | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
+  | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
+  | .BagUnion a b | .BagDifference a b | .MapApply a b => opsE dF dU dS a && opsE dF dU dS b
+  | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
+  | .MapUpdated a b c | .MapMerge a b c => opsE dF dU dS a && opsE dF dU dS b && opsE dF dU dS c
+  | .FPFMA a b c d => opsE dF dU dS a && opsE dF dU dS b && opsE dF dU dS c && opsE dF dU dS d
+  | .UMinus a | .Not a | .TupleSelect a _ | .IsConstructor a _ | .StringLength a | .BVNot a
+  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+  | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
+  | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
+  | .FPIsNormal a | .FPIsSubnormal a => opsE dF dU dS a
+  | .ADTSelector a sel => dS sel && opsE dF dU dS a
+  | .Tuple es | .FiniteSet es _ => opsL dF dU dS es
+  | .FiniteBag ps _ => opsP dF dU dS ps
+  | .FiniteMap ps d _ _ => opsP dF dU dS ps && opsE dF dU dS d
+  | .ADT _ _ args => opsL dF dU dS args
+  | .FunctionInvocation g _ args => dF g && opsL dF dU dS args
+  | .Lambda _ b => opsE dF dU dS b
+  | .Application f args => opsE dF dU dS f && opsL dF dU dS args
+  | .UninterpretedCall f _ args => dU f && opsL dF dU dS args
+  | _ => true
+/-- `opsE` of each expression. -/
+def opsL (dF dU dS : Id → Bool) (es : List Expr) : Bool :=
+  match es with
+  | [] => true
+  | e :: rest => opsE dF dU dS e && opsL dF dU dS rest
+/-- `opsE` of each expression of each pair. -/
+def opsP (dF dU dS : Id → Bool) (es : List ExprPair) : Bool :=
+  match es with
+  | [] => true
+  | .ExprPair a b :: rest => opsE dF dU dS a && opsE dF dU dS b && opsP dF dU dS rest
+end
+
+mutual
+theorem opsE_mono {dF dU dS dF' dU' dS' : Id → Bool} (hF : ∀ x, dF x = true → dF' x = true)
+    (hU : ∀ x, dU x = true → dU' x = true) (hS : ∀ x, dS x = true → dS' x = true) :
+    ∀ e : Expr, opsE dF dU dS e = true → opsE dF' dU' dS' e = true := by
+  intro e h
+  cases e <;> simp only [opsE, Bool.and_eq_true] at h ⊢ <;> (repeat' apply And.intro) <;>
+    first
+      | apply opsE_mono hF hU hS; simp only [h]
+      | apply opsL_mono hF hU hS; simp only [h]
+      | apply opsP_mono hF hU hS; simp only [h]
+      | exact hF _ h.1
+      | exact hU _ h.1
+      | exact hS _ h.1
+theorem opsL_mono {dF dU dS dF' dU' dS' : Id → Bool} (hF : ∀ x, dF x = true → dF' x = true)
+    (hU : ∀ x, dU x = true → dU' x = true) (hS : ∀ x, dS x = true → dS' x = true) :
+    ∀ es : List Expr, opsL dF dU dS es = true → opsL dF' dU' dS' es = true
+  | [], _ => rfl
+  | e :: es, h => by
+    simp only [opsL, Bool.and_eq_true] at h ⊢
+    exact ⟨opsE_mono hF hU hS e h.1, opsL_mono hF hU hS es h.2⟩
+theorem opsP_mono {dF dU dS dF' dU' dS' : Id → Bool} (hF : ∀ x, dF x = true → dF' x = true)
+    (hU : ∀ x, dU x = true → dU' x = true) (hS : ∀ x, dS x = true → dS' x = true) :
+    ∀ es : List ExprPair, opsP dF dU dS es = true → opsP dF' dU' dS' es = true
+  | [], _ => rfl
+  | .ExprPair a b :: es, h => by
+    simp only [opsP, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨opsE_mono hF hU hS a h.1.1, opsE_mono hF hU hS b h.1.2⟩, opsP_mono hF hU hS es h.2⟩
+end
+
+/-- The result types of the functions that `dF` and `dU` hold of, and the types of the fields that `dS` holds
+of, mention only their own type parameters and those that `σ` doesn't bind. -/
+structure OpsFit (P : Program) (S : USig) (σ : List (Id × Ty)) (dF dU dS : Id → Bool) : Prop where
+  fn : ∀ {g nm tparams ids pts r body}, dF g = true →
+    lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) → tpFits σ tparams (erase r) = true
+  unint : ∀ f, dU f = true → tpFits σ (S f).1 (erase (S f).2.2) = true
+  sel : ∀ {sel c s fs n tparams inv eq T}, dS sel = true → Constructor.Constructor c s fs ∈ pCs P →
+    lookup_sort (pSs P) s = .Ok (.Sort n tparams inv eq) → pTyOf sel fs = some T →
+      tpFits σ tparams (erase T) = true
+
+/-- The result type of the function `g` mentions only its own type parameters. -/
+def fnFits (P : Program) (g : Id) : Bool :=
+  match lookup_fun (progFuns P) g with
+  | .Ok (.FunDef _ tparams _ _ r _) => tpClosed tparams (erase r)
+  | _ => true
+
+/-- The result type of the uninterpreted function `f` mentions only its own type parameters. -/
+def sigFits (S : USig) (f : Id) : Bool := tpClosed (S f).1 (erase (S f).2.2)
+
+/-- The types of the fields `sel` mention only the type parameters of their sorts. -/
+def selFits (P : Program) (sel : Id) : Bool :=
+  (pCs P).all fun | .Constructor _ s fs => match lookup_sort (pSs P) s, pTyOf sel fs with
+    | .Ok (.Sort _ tparams _ _), some T => tpClosed tparams (erase T)
+    | _, _ => true
+
+/-- Any `σ` fits what mentions only its own type parameters. -/
+theorem opsFit_closed (P : Program) (S : USig) (σ : List (Id × Ty)) :
+    OpsFit P S σ (fnFits P) (sigFits S) (selFits P) where
+  fn h hl := by simp only [fnFits, hl] at h; exact tpFits_of_closed σ h
+  unint _ h := tpFits_of_closed σ h
+  sel h hm hl hp := by
+    have := List.all_eq_true.1 h _ hm
+    simp only [hl, hp] at this
+    exact tpFits_of_closed σ this
+
+theorem tpFits_of_free {P : Program} {σ : List (Id × Ty)}
+    (hσ : ∀ x, (σ.lookup x).isSome = true → (boundTps P).contains x = true) {xs : List Id} {T : Ty}
+    (h : tpFree P xs T = true) : tpFits σ xs T = true :=
+  tpIn_mono (fun x hx => by
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at hx ⊢
+    refine hx.imp id fun hx => ?_
+    cases hs : σ.lookup x with
+    | none => rfl
+    | some _ => rw [hσ x (by rw [hs]; rfl)] at hx; cases hx) T h
+
+theorem lookup_fun_mem' : ∀ {fs : List FunDef} {g : Id} {fd : FunDef}, lookup_fun fs g = .Ok fd → fd ∈ fs
+  | [], _, _, h => by simp [lookup_fun] at h
+  | .FunDef g' _ _ _ _ _ :: fs, g, fd, h => by
+    simp only [lookup_fun] at h
+    split at h
+    · cases h; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_fun_mem' h)
+
+/-- A `σ` that binds only the type parameters of functions fits every function and field of a program of
+closed types. -/
+theorem opsFit_free {P : Program} {S : USig} {σ : List (Id × Ty)}
+    (hσ : ∀ x, (σ.lookup x).isSome = true → (boundTps P).contains x = true) (hcl : closedTC P = true)
+    (hS : SigsOk P S) : OpsFit P S σ (fun _ => true) (fun _ => true) (fun _ => true) := by
+  simp only [closedTC, Bool.and_eq_true, List.all_eq_true] at hcl
+  exact {
+    fn := fun _ hl => tpFits_of_free hσ (hcl.1 _ (lookup_fun_mem' hl))
+    unint := fun f _ => tpFits_of_free hσ (hS.1 f)
+    sel := fun _ hm hl hp => by
+      have := hcl.2 _ hm
+      simp only [ctorClosedTC, hl, List.all_eq_true] at this
+      exact tpFits_of_free hσ (this _ (pTyOf_mem hp)) }
+
+mutual
+theorem opsE_true : ∀ e : Expr, opsE (fun _ => true) (fun _ => true) (fun _ => true) e = true := by
+  intro e; cases e <;> simp [opsE, opsE_true, opsL_true, opsP_true]
+theorem opsL_true : ∀ es : List Expr, opsL (fun _ => true) (fun _ => true) (fun _ => true) es = true
+  | [] => rfl
+  | e :: es => by simp [opsL, opsE_true e, opsL_true es]
+theorem opsP_true : ∀ es : List ExprPair, opsP (fun _ => true) (fun _ => true) (fun _ => true) es = true
+  | [] => rfl
+  | .ExprPair a b :: es => by simp [opsP, opsE_true a, opsE_true b, opsP_true es]
+end
 
 /-- The instances of `GT` have the types that the functions of `P`, or `S` for uninterpreted ones,
 declare, at their type arguments. Unlike `GTOk`, this doesn't ask that the bodies type check at these
@@ -289,14 +506,6 @@ theorem GTOk.sig {P : Program} {S : USig} (hS : SigsOk P S)
     · rw [h1, e1, ← erases_esubst_zip]
     · rw [h2, e2, esubst, esubst, ← erase_tsubst_zip]
 
-theorem lookup_fun_mem' : ∀ {fs : List FunDef} {g : Id} {fd : FunDef}, lookup_fun fs g = .Ok fd → fd ∈ fs
-  | [], _, _, h => by simp [lookup_fun] at h
-  | .FunDef g' _ _ _ _ _ :: fs, g, fd, h => by
-    simp only [lookup_fun] at h
-    split at h
-    · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (lookup_fun_mem' h)
-
 theorem findK_spec {GT : List (Callee × List Ty × List Ty × Ty)} {k : Callee} {K : List Ty}
     {r : List Ty × Ty} (h : findK GT k K = some r) :
     ∃ q ∈ GT, q.1 = k ∧ erase_all q.2.1 = K ∧ q.2.2 = r := by
@@ -316,7 +525,8 @@ theorem erase_esubst_zip' (xs : List Id) (us : List Ty) (r : Ty) :
   erase_tsubst_zip xs us (erase r)
 
 /-- The result types of the instances of a function at type arguments and at their images. -/
-theorem inst_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) {g : Id} {tps : List Ty}
+theorem inst_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → Bool}
+    (hO : OpsFit P S σ dF dU dS) {g : Id} (hg : dF g = true) {tps : List Ty}
     {Ts0 Ts : List Ty} {U0 U : Ty}
     (h0 : findInst GT0 g (erase_all (tps.map (esubst fun x => List.lookup x []))) = some (Ts0, U0))
     (h : findInst GT g (erase_all (tps.map (esubst fun x => σ.lookup x))) = some (Ts, U)) :
@@ -328,9 +538,7 @@ theorem inst_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P =
   rw [hl] at hl'
   simp only [Result.Ok.injEq, FunDef.FunDef.injEq] at hl'
   obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := hl'
-  have hc : tpClosed tparams (erase rr) = true := by
-    simp only [closedTC, Bool.and_eq_true, List.all_eq_true] at hcl
-    exact hcl.1 _ (lookup_fun_mem' hl)
+  have hc := hO.fn hg hl
   rw [r] at e; rw [r0] at e0
   simp only at e e0
   have hlen : tparams.length = (erase_all (tps.map (esubst fun x => List.lookup x []))).length := by
@@ -351,7 +559,8 @@ end Inst
 section More
 variable {P : Program} {S : USig} {GT0 GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
 
-theorem interp_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hS : SigsOk P S) {f : Id} {tps : List Ty}
+theorem interp_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → Bool}
+    (hO : OpsFit P S σ dF dU dS) {f : Id} (hf : dU f = true) {tps : List Ty}
     {Ts0 Ts : List Ty} {U0 U : Ty}
     (h0 : findInterp GT0 f (erase_all (tps.map (esubst fun x => List.lookup x []))) = some (Ts0, U0))
     (h : findInterp GT f (erase_all (tps.map (esubst fun x => σ.lookup x))) = some (Ts, U)) :
@@ -360,7 +569,7 @@ theorem interp_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hS : SigsOk P S)
   obtain ⟨q, hq, k, K, r⟩ := findK_spec h
   obtain ⟨len0, -, e0⟩ := hGT0.unint hq0 k0
   obtain ⟨-, -, e⟩ := hGT.unint hq k
-  have hc := hS.1 f
+  have hc := hO.unint f hf
   rw [r] at e; rw [r0] at e0
   simp only at e e0
   have hlen : (S f).1.length = (erase_all (tps.map (esubst fun x => List.lookup x []))).length := by
@@ -388,30 +597,23 @@ theorem same_arity_map (f : Ty → Ty) : ∀ (xs : List Id) (ts : List Ty),
   | _ :: _, [] => rfl
   | _ :: xs, _ :: ts => by simp only [List.map_cons, same_arity]; exact same_arity_map f xs ts
 
-theorem pTyOf_mem {sel : Id} : ∀ {fs : List Param} {T : Ty}, pTyOf sel fs = some T → T ∈ param_types fs
-  | [], _, h => by simp [pTyOf] at h
-  | .Param f U :: fs, T, h => by
-    simp only [pTyOf] at h
-    simp only [param_types, List.mem_cons]
-    split at h
-    · cases h; exact Or.inl rfl
-    · exact Or.inr (pTyOf_mem h)
-
 theorem erase_all_map_img : ∀ ts : List Ty, erase_all (ts.map (img σ)) = ts.map (img σ)
   | [] => rfl
   | t :: ts => by simp only [List.map_cons, erase_all, erase_img, erase_all_map_img ts]
 
 /-- A field at the images of the type arguments of its sort. -/
 theorem field_img {tparams : List Id} {tps : List Ty} (hl : tparams.length = tps.length) {T0 : Ty}
-    (hc : tpClosed tparams (erase T0) = true) :
+    (hc : tpFits σ tparams (erase T0) = true) :
     erase (esubst (fun x => (tparams.zip (tps.map (img σ))).lookup x) T0) =
       img σ (erase (esubst (fun x => (tparams.zip tps).lookup x) T0)) := by
   rw [erase_esubst_zip', erase_all_map_img, comp σ tparams tps hl _ hc, img_erase]; rfl
 
-theorem filterMap_img {ss : List ADTSort} {s n : Id} {tparams : List Id} {inv eq : Option Id}
+theorem filterMap_img {ss : List ADTSort} {sel : Id} {s n : Id} {tparams : List Id} {inv eq : Option Id}
     (hls : lookup_sort ss s = .Ok (.Sort n tparams inv eq)) {tps : List Ty}
-    (hl : tparams.length = tps.length) (sel : Id) : ∀ cs : List Constructor,
-    (∀ k ∈ cs, ctorClosedTC ss k = true) →
+    (hl : tparams.length = tps.length) : ∀ cs : List Constructor,
+    (∀ {c s fs n tparams inv eq T}, Constructor.Constructor c s fs ∈ cs →
+      lookup_sort ss s = .Ok (.Sort n tparams inv eq) → pTyOf sel fs = some T →
+        tpFits σ tparams (erase T) = true) →
     cs.filterMap (fun k => match k with
         | .Constructor _ s' fs => if s' == s then
             (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip (tps.map (img σ))).lookup x) T0))
@@ -422,18 +624,16 @@ theorem filterMap_img {ss : List ADTSort} {s n : Id} {tparams : List Id} {inv eq
           else none)).map (img σ)
   | [], _ => rfl
   | .Constructor c s' fs :: cs, h => by
-    have ih := filterMap_img hls hl sel cs (fun k hk => h k (List.mem_cons_of_mem _ hk))
-    have hk := h _ List.mem_cons_self
+    have ih := filterMap_img (sel := sel) hls hl cs (fun hm => h (List.mem_cons_of_mem _ hm))
     simp only [List.filterMap_cons]
     by_cases hs : (s' == s) = true
     · have : s' = s := by simpa using hs
       subst this
-      simp only [ctorClosedTC, hls, List.all_eq_true] at hk
       cases hp : pTyOf sel fs with
       | none => simp only [hs, ite_true, Option.map_none, ih]
       | some T0 =>
         simp only [hs, ite_true, Option.map_some, ih, List.map_cons,
-          field_img hl (hk T0 (pTyOf_mem hp))]
+          field_img hl (h List.mem_cons_self hls hp)]
     · simp only [hs, ih, Bool.false_eq_true, ite_false]
 
 theorem head_rel (f : Ty → Ty) : ∀ {L : List Ty} {T0 T : Ty},
@@ -453,8 +653,11 @@ theorem head_rel (f : Ty → Ty) : ∀ {L : List Ty} {T0 T : Ty},
     rw [← e0, ← e1]
 
 /-- The type of a field at the images of the type arguments. -/
-theorem selTy_rel {cs : List Constructor} {ss : List ADTSort} (hcs : ∀ k ∈ cs, ctorClosedTC ss k = true)
-    {s sel : Id} {tps : List Ty} {T0 T : Ty} (h0 : selTy cs ss s tps sel = some T0)
+theorem selTy_rel {cs : List Constructor} {ss : List ADTSort} {s sel : Id}
+    (hcs : ∀ {c s fs n tparams inv eq T}, Constructor.Constructor c s fs ∈ cs →
+      lookup_sort ss s = .Ok (.Sort n tparams inv eq) → pTyOf sel fs = some T →
+        tpFits σ tparams (erase T) = true)
+    {tps : List Ty} {T0 T : Ty} (h0 : selTy cs ss s tps sel = some T0)
     (h : selTy cs ss s (tps.map (img σ)) sel = some T) : T = img σ T0 := by
   unfold selTy at h0 h
   cases hls : lookup_sort ss s with
@@ -464,7 +667,7 @@ theorem selTy_rel {cs : List Constructor} {ss : List ADTSort} (hcs : ∀ k ∈ c
     by_cases ha : same_arity tparams tps = true
     · have ha' : same_arity tparams (tps.map (img σ)) = true := by rw [same_arity_map]; exact ha
       simp only [ha, ha', ite_true] at h0 h
-      rw [filterMap_img hls (same_arity_len ha) sel cs hcs] at h
+      rw [filterMap_img hls (same_arity_len ha) cs hcs] at h
       exact head_rel (img σ) h0 h
     · simp [ha] at h0
   | _ => simp only [hls] at h0; cases h0
@@ -508,9 +711,6 @@ end More
 
 /-! ## The two typings -/
 
-theorem ctors_of {P : Program} (hcl : closedTC P = true) : ∀ k ∈ pCs P, ctorClosedTC (pSs P) k = true := by
-  simp only [closedTC, Bool.and_eq_true, List.all_eq_true] at hcl; exact hcl.2
-
 theorem img_esubst (σ : List (Id × Ty)) (t : Ty) : erase (esubst (fun y => σ.lookup y) t) = img σ t := rfl
 
 theorem img_esubsts (σ : List (Id × Ty)) : ∀ ts : List Ty,
@@ -544,6 +744,10 @@ theorem ite_sc1 {c : Prop} [Decidable c] {o : Option Ty} {b : Ty} (h : (if c the
 theorem img_comp_erase (σ : List (Id × Ty)) : img σ ∘ erase = img σ := funext (img_erase σ)
 
 set_option hygiene false in
+/-- `opsE` of a subexpression, from that of the expression. -/
+local macro "ops" : tactic => `(tactic| (simp only [opsE, opsL, Bool.and_eq_true] at ho; simp only [ho]))
+
+set_option hygiene false in
 /-- Splits on the types of the subexpression `x` at `[]` and at `σ`, which `tcE_rel` relates. -/
 local macro "rsub " x:term : tactic => `(tactic| (
   rcases hx0 : tcE (pCs P) (pSs P) GT0 [] Γ0 $x with _ | X0
@@ -554,7 +758,7 @@ local macro "rsub " x:term : tactic => `(tactic| (
   on_goal 1 => first
     | (simp [hx, sc1, sc2, isTy] at h; done)
     | (simp only [hx] at h; (repeat' split at h) <;> simp_all [sc1, sc2, isTy])
-  obtain rfl := tcE_rel hGT0 hGT hcl hS $x Γ0 Γ X0 X hC hx0 hx
+  obtain rfl := tcE_rel hGT0 hGT hO $x Γ0 Γ X0 X (by ops) hC hx0 hx
   rw [hx0] at h0; rw [hx] at h))
 
 set_option hygiene false in
@@ -568,7 +772,7 @@ local macro "rlist " x:term : tactic => `(tactic| (
   on_goal 1 => first
     | (simp [hx] at h; done)
     | (simp only [hx] at h; (repeat' split at h) <;> simp_all)
-  obtain rfl := tcL_rel hGT0 hGT hcl hS $x Γ0 Γ X0 X hC hx0 hx
+  obtain rfl := tcL_rel hGT0 hGT hO $x Γ0 Γ X0 X (by ops) hC hx0 hx
   rw [hx0] at h0; rw [hx] at h))
 
 set_option hygiene false in
@@ -597,39 +801,40 @@ set_option linter.unnecessarySeqFocus false in
 mutual
 /-- **The type check at `σ` of an expression typed at `[]`**: under instances of
 the types that the program declares (`GTSig`), in contexts that agree through `σ`, the second type is the image of the first. -/
-theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S) :
-    ∀ (e : Expr) (Γ0 Γ : List (Id × Ty)) (T0 T : Ty), CtxR σ Γ0 Γ →
+theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → Bool}
+    (hO : OpsFit P S σ dF dU dS) :
+    ∀ (e : Expr) (Γ0 Γ : List (Id × Ty)) (T0 T : Ty), opsE dF dU dS e = true → CtxR σ Γ0 Γ →
       tcE (pCs P) (pSs P) GT0 [] Γ0 e = some T0 → tcE (pCs P) (pSs P) GT σ Γ e = some T → T = img σ T0
-  | .Assume a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Assume a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .Variable x, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Variable x, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     obtain ⟨U0, hu0, rfl⟩ := Option.map_eq_some_iff.1 h0
     obtain ⟨U, hu, rfl⟩ := Option.map_eq_some_iff.1 h
     rw [hC x U0 U hu0 hu, img_erase]
-  | .Let y v b, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Let y v b, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub v
-    exact tcE_rel hGT0 hGT hcl hS b _ _ T0 T (hC.cons y (erase_img σ X0)) h0 h
-  | .Application a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+    exact tcE_rel hGT0 hGT hO b _ _ T0 T (by ops) (hC.cons y (erase_img σ X0)) h0 h
+  | .Application a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rlist a1
     rfin
-  | .Lambda ps b, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Lambda ps b, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     obtain ⟨B0, hb0, rfl⟩ := Option.map_eq_some_iff.1 h0
     obtain ⟨B, hb, rfl⟩ := Option.map_eq_some_iff.1 h
     rw [ann_map] at hb
-    obtain rfl := tcE_rel hGT0 hGT hcl hS b _ _ B0 B (hC.zip_append _ _) hb0 hb
+    obtain rfl := tcE_rel hGT0 hGT hO b _ _ B0 B (by ops) (hC.zip_append _ _) hb0 hb
     rw [img_fun, ann_map]
-  | .Forall a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Forall a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .UninterpretedCall f tps args, Γ0, Γ, T0, T, hC, h0, h => by
+  | .UninterpretedCall f tps args, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     (try simp only [List.lookup] at h0)
     rcases hf0 : findInterp GT0 f (erase_all (tps.map (esubst fun _ => none))) with _ | ⟨Ts0, U0⟩
@@ -640,9 +845,9 @@ theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = 
     have hT0 : T0 = erase U0 := by (repeat' split at h0) <;> simp_all
     have hT : T = erase U := by (repeat' split at h) <;> simp_all
     subst hT0 hT
-    exact interp_rel hGT0 hGT hS hf0 hf
-  | .Error, Γ0, Γ, T0, T, hC, h0, h => by simp [tcE] at h0
-  | .FunctionInvocation g tps args, Γ0, Γ, T0, T, hC, h0, h => by
+    exact interp_rel hGT0 hGT hO (by ops) hf0 hf
+  | .Error, Γ0, Γ, T0, T, ho, hC, h0, h => by simp [tcE] at h0
+  | .FunctionInvocation g tps args, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     (try simp only [List.lookup] at h0)
     rcases hf0 : findInst GT0 g (erase_all (tps.map (esubst fun _ => none))) with _ | ⟨Ts0, U0⟩
@@ -653,8 +858,8 @@ theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = 
     have hT0 : T0 = erase U0 := by (repeat' split at h0) <;> simp_all
     have hT : T = erase U := by (repeat' split at h) <;> simp_all
     subst hT0 hT
-    exact inst_rel hGT0 hGT hcl hf0 hf
-  | .IfExpr c t f, Γ0, Γ, T0, T, hC, h0, h => by
+    exact inst_rel hGT0 hGT hO (by ops) hf0 hf
+  | .IfExpr c t f, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub c
     simp only [isTy] at h0 h
@@ -664,354 +869,354 @@ theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = 
       simp only [img_bool, hbb, ite_true] at h0 h
       by_cases het : isError t = true
       · simp only [het, ite_true] at h0 h
-        exact tcE_rel hGT0 hGT hcl hS f _ _ T0 T hC h0 h
+        exact tcE_rel hGT0 hGT hO f _ _ T0 T (by ops) hC h0 h
       · by_cases hef : isError f = true
         · simp only [het, hef, ite_true, Bool.false_eq_true, ite_false] at h0 h
-          exact tcE_rel hGT0 hGT hcl hS t _ _ T0 T hC h0 h
+          exact tcE_rel hGT0 hGT hO t _ _ T0 T (by ops) hC h0 h
         · simp only [het, hef, Bool.false_eq_true, ite_false] at h0 h
           rsub t
           rsub f
           rfin
     · simp only [hb, Bool.false_eq_true, ite_false] at h0; cases h0
-  | .CharLiteral _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .CharLiteral _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .BVLiteral _ _ _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .BVLiteral _ _ _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .IntegerLiteral _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .IntegerLiteral _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .FractionLiteral _ _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FractionLiteral _ _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .FPLiteral _ _ _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPLiteral _ _ _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .BooleanLiteral _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .BooleanLiteral _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .StringLiteral _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .StringLiteral _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .UnitLiteral, Γ0, Γ, T0, T, hC, h0, h => by
+  | .UnitLiteral, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .RoundNearestTiesToEven, Γ0, Γ, T0, T, hC, h0, h => by
+  | .RoundNearestTiesToEven, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .RoundNearestTiesToAway, Γ0, Γ, T0, T, hC, h0, h => by
+  | .RoundNearestTiesToAway, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .RoundTowardPositive, Γ0, Γ, T0, T, hC, h0, h => by
+  | .RoundTowardPositive, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .RoundTowardNegative, Γ0, Γ, T0, T, hC, h0, h => by
+  | .RoundTowardNegative, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .RoundTowardZero, Γ0, Γ, T0, T, hC, h0, h => by
+  | .RoundTowardZero, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .ADT _ a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .ADT _ a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rlist a2
     rfin
-  | .IsConstructor a0 _, Γ0, Γ, T0, T, hC, h0, h => by
+  | .IsConstructor a0 _, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .ADTSelector a sel, Γ0, Γ, T0, T, hC, h0, h => by
+  | .ADTSelector a sel, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a
     cases X0
     case ADTType s tps =>
       simp only [img_adt] at h0 h
-      exact selTy_rel (ctors_of hcl) h0 h
+      exact selTy_rel (hO.sel (by ops)) h0 h
     all_goals simp at h0
-  | .Equals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Equals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .And a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .And a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rlist a0
     rfin
-  | .Or a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Or a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rlist a0
     rfin
-  | .Implies a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Implies a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .Not a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Not a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .StringConcat a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .SubString a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rsub a2
-    rfin
-  | .StringLength a0, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .Plus a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .StringConcat a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .Minus a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .UMinus a0, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .Times a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .Division a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .Remainder a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .Modulo a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .LessThan a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .GreaterThan a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .LessEquals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .GreaterEquals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .BVNot a0, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .BVAnd a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .BVOr a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .BVXor a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .BVShiftLeft a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .BVAShiftRight a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .BVLShiftRight a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .BVNarrowingCast a0 _, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .BVWideningCast a0 _, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .BVUnsignedToSigned a0, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .BVSignedToUnsigned a0, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .BVToInt a0, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rfin
-  | .IntToBV _ _ a2, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a2
-    rfin
-  | .FPEquals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .FPAdd a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .SubString a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rsub a2
     rfin
-  | .FPSub a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .StringLength a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .Plus a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .Minus a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .UMinus a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .Times a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .Division a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .Remainder a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .Modulo a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .LessThan a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .GreaterThan a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .LessEquals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .GreaterEquals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .BVNot a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .BVAnd a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .BVOr a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .BVXor a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .BVShiftLeft a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .BVAShiftRight a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .BVLShiftRight a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .BVNarrowingCast a0 _, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .BVWideningCast a0 _, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .BVUnsignedToSigned a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .BVSignedToUnsigned a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .BVToInt a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rfin
+  | .IntToBV _ _ a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a2
+    rfin
+  | .FPEquals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .FPAdd a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rsub a2
     rfin
-  | .FPUMinus a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPSub a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rsub a2
+    rfin
+  | .FPUMinus a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPFMA a0 a1 a2 a3, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPFMA a0 a1 a2 a3, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rsub a2
     rsub a3
     rfin
-  | .FPMul a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPMul a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rsub a2
     rfin
-  | .FPDiv a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPDiv a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rsub a2
     rfin
-  | .FPAbs a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPAbs a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPMax a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .FPMin a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPMax a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .FPRound a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPMin a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .Sqrt a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPRound a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .FPCast _ _ a2 a3, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Sqrt a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
-    rsub a2
-    rsub a3
+    rsub a0
+    rsub a1
     rfin
-  | .FPFromBinary _ _ a2, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a2
-    rfin
-  | .FPToBV _ _ a2 a3, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPCast _ _ a2 a3, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a2
     rsub a3
     rfin
-  | .FPToReal a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPFromBinary _ _ a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a2
+    rfin
+  | .FPToBV _ _ a2 a3, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a2
+    rsub a3
+    rfin
+  | .FPToReal a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPLessThan a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .FPGreaterThan a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .FPLessEquals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .FPGreaterEquals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPLessThan a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .FPIsZero a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPGreaterThan a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .FPLessEquals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .FPGreaterEquals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rfin
+  | .FPIsZero a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPIsInfinite a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPIsInfinite a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPIsNaN a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPIsNaN a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPIsNegative a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPIsNegative a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPIsPositive a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPIsPositive a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPIsNormal a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPIsNormal a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .FPIsSubnormal a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FPIsSubnormal a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rfin
-  | .Tuple a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .Tuple a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rlist a0
     rfin
-  | .TupleSelect a0 i, Γ0, Γ, T0, T, hC, h0, h => by
+  | .TupleSelect a0 i, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     cases X0
@@ -1022,128 +1227,129 @@ theorem tcE_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = 
         rw [h0] at h; simp only [Option.map_some, Option.some.injEq] at h; exact h.symm
       · simp [hi] at h0
     all_goals simp at h0
-  | .FiniteSet a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FiniteSet a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rlist a0
     rfin
-  | .SetAdd a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .SetAdd a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .ElementOfSet a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .ElementOfSet a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .SubsetOf a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .SubsetOf a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .SetIntersection a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .SetIntersection a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .SetUnion a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .SetUnion a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .SetDifference a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .SetDifference a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .FiniteBag a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FiniteBag a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .BagAdd a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a0
-    rsub a1
-    rfin
-  | .MultiplicityInBag a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .BagAdd a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .BagIntersection a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .MultiplicityInBag a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .BagUnion a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .BagIntersection a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .BagDifference a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .BagUnion a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .FiniteMap a0 a1 a2 a3, Γ0, Γ, T0, T, hC, h0, h => by
-    simp only [tcE] at h0 h
-    rsub a1
-    rfin
-  | .MapApply a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .BagDifference a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rfin
-  | .MapUpdated a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .FiniteMap a0 a1 a2 a3, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a1
+    rfin
+  | .MapApply a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
-    rsub a2
     rfin
-  | .MapMerge a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .MapUpdated a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a0
     rsub a1
     rsub a2
     rfin
-  | .PropAnd a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .MapMerge a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
+    simp only [tcE] at h0 h
+    rsub a0
+    rsub a1
+    rsub a2
+    rfin
+  | .PropAnd a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .PropOr a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .PropOr a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .PropImplies a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .PropImplies a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .PropNot a0, Γ0, Γ, T0, T, hC, h0, h => by
+  | .PropNot a0, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .PropEquals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .PropEquals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .PropIf a0 a1 a2, Γ0, Γ, T0, T, hC, h0, h => by
+  | .PropIf a0 a1 a2, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .PropAssume a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .PropAssume a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rsub a1
     rfin
-  | .ExtEquals a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .ExtEquals a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .ExtElementOfSet a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .ExtElementOfSet a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
-  | .ExtSubsetOf a0 a1, Γ0, Γ, T0, T, hC, h0, h => by
+  | .ExtSubsetOf a0 a1, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcE] at h0 h
     rfin
 /-- `tcE_rel` of each expression. -/
-theorem tcL_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S) :
-    ∀ (es : List Expr) (Γ0 Γ : List (Id × Ty)) (Ts0 Ts : List Ty), CtxR σ Γ0 Γ →
+theorem tcL_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → Bool}
+    (hO : OpsFit P S σ dF dU dS) :
+    ∀ (es : List Expr) (Γ0 Γ : List (Id × Ty)) (Ts0 Ts : List Ty), opsL dF dU dS es = true → CtxR σ Γ0 Γ →
       tcL (pCs P) (pSs P) GT0 [] Γ0 es = some Ts0 → tcL (pCs P) (pSs P) GT σ Γ es = some Ts →
       Ts = Ts0.map (img σ)
-  | [], Γ0, Γ, T0, T, hC, h0, h => by
+  | [], Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcL, Option.some.injEq] at h0 h; subst h0; subst h; rfl
-  | e :: es, Γ0, Γ, T0, T, hC, h0, h => by
+  | e :: es, Γ0, Γ, T0, T, ho, hC, h0, h => by
     simp only [tcL] at h0 h
     rsub e
     rlist es
@@ -1151,22 +1357,22 @@ theorem tcL_rel (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = 
 end
 
 /-- **The type check under a substitution of the type parameters.** -/
-theorem tcE_subst (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S)
-    (e : Expr) {Γ0 Γ : List (Id × Ty)} {T0 T : Ty}
+theorem tcE_subst (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → Bool}
+    (hO : OpsFit P S σ dF dU dS) (e : Expr) (ho : opsE dF dU dS e = true) {Γ0 Γ : List (Id × Ty)} {T0 T : Ty}
     (hC : ∀ x U0 U, ibVarTy Γ0 x = some U0 → ibVarTy Γ x = some U →
       erase U = erase (esubst (fun y => σ.lookup y) U0))
     (h0 : tcE (pCs P) (pSs P) GT0 [] Γ0 e = some T0) (h : tcE (pCs P) (pSs P) GT σ Γ e = some T) :
     T = erase (esubst (fun y => σ.lookup y) T0) :=
-  tcE_rel hGT0 hGT hcl hS e Γ0 Γ T0 T hC h0 h
+  tcE_rel hGT0 hGT hO e Γ0 Γ T0 T ho hC h0 h
 
 /-- `tcE_subst` of each expression. -/
-theorem tcL_subst (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) (hcl : closedTC P = true) (hS : SigsOk P S)
-    (es : List Expr) {Γ0 Γ : List (Id × Ty)} {Ts0 Ts : List Ty}
+theorem tcL_subst (hGT0 : GTSig P S GT0) (hGT : GTSig P S GT) {dF dU dS : Id → Bool}
+    (hO : OpsFit P S σ dF dU dS) (es : List Expr) (ho : opsL dF dU dS es = true) {Γ0 Γ : List (Id × Ty)} {Ts0 Ts : List Ty}
     (hC : ∀ x U0 U, ibVarTy Γ0 x = some U0 → ibVarTy Γ x = some U →
       erase U = erase (esubst (fun y => σ.lookup y) U0))
     (h0 : tcL (pCs P) (pSs P) GT0 [] Γ0 es = some Ts0) (h : tcL (pCs P) (pSs P) GT σ Γ es = some Ts) :
     Ts = Ts0.map fun T0 => erase (esubst (fun y => σ.lookup y) T0) :=
-  tcL_rel hGT0 hGT hcl hS es Γ0 Γ Ts0 Ts hC h0 h
+  tcL_rel hGT0 hGT hO es Γ0 Γ Ts0 Ts ho hC h0 h
 
 
 end Inox.Joined

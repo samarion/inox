@@ -410,10 +410,10 @@ theorem addParts_interps (is : List Interpretation) : ∀ (ds : List PartDef) (R
   | [], _ => rfl
   | d :: ds, R => addParts_interps is ds (R.addPart d)
 
-theorem interpsTyped_addParts : ∀ (ds : List PartDef) {R : InputRead},
-    InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addParts ds)
+theorem interpsOk_addParts : ∀ (ds : List PartDef) {R : InputRead},
+    InterpsOk O R → InterpsOk O (R.addParts ds)
   | [], _, h => h
-  | d :: ds, R, h => interpsTyped_addParts ds (R := R.addPart d) h
+  | d :: ds, R, h => interpsOk_addParts ds (R := R.addPart d) ⟨h.typed, h.fit⟩
 
 theorem addParts_len : ∀ (ds : List PartDef) (R : InputRead),
     R.vars.length ≤ (R.addParts ds).vars.length
@@ -469,34 +469,35 @@ its extension by the parts of definitions of `partsCheck`, and then by the argum
 of `diffsCheckP`, has none whose values are the parts of the sets and maps and are where the
 function values of the definitions differ if they do, where its function values are of `CallsTyped`. -/
 theorem no_solution_withParts [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent)
-    {R : InputRead} {L : Link} {ps : List PartDef} {ds : List DiffDef} (hps : partsCheck R ps = true)
+    {R : InputRead} {L : Link} {ps : List PartDef} {ds : List DiffDef} {Qv : List Interpretation → Prop}
+    (hps : partsCheck R ps = true)
     (hok : diffsCheckP (R.addParts ps) ds = true) (hE : ds = [] ∨ (R.addParts ps).extEq = true)
     (hL : L.parts = ps) (hn : L.outer ≤ R.vars.length)
     (h : ∀ (is : List Interpretation),
-      InputRead.InterpsTyped O { (R.addParts ps).addVarsL ds with interps := is } →
+      InterpsOk O { (R.addParts ps).addVarsL ds with interps := is } →
       O.TypingWF { (R.addParts ps).addVarsL ds with interps := is }.program →
-      KeepsAdmitted O { (R.addParts ps).addVarsL ds with interps := is }.program →
+      KeepsAdmitted O { (R.addParts ps).addVarsL ds with interps := is }.program → Qv is →
       ∀ vs, WitFIn O { (R.addParts ps).addVarsL ds with interps := is } (L.addWits ds) vs →
         ¬ InputSolution O { (R.addParts ps).addVarsL ds with interps := is } vs)
     (hR : ByResults.on → ∀ (is : List Interpretation),
-      InputRead.InterpsTyped O { R.addParts ps with interps := is } →
+      InterpsOk O { R.addParts ps with interps := is } →
       O.TypingWF { R.addParts ps with interps := is }.program →
       KeepsAdmitted O { R.addParts ps with interps := is }.program →
       ResultsOk O { R.addParts ps with interps := is }.program) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      KeepsAdmitted O { R with interps := is }.program →
+      KeepsAdmitted O { R with interps := is }.program → Qv is →
       ∀ vs, InputRead.CallsTyped O { R with interps := is } L.outer
           (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW hKA vs hcalls hsol
+  intro is hit hTW hKA hq vs hcalls hsol
   obtain ⟨-, bs, hbs, -⟩ := id hsol
   obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addParts hO ps (R := { R with interps := is }) hTW
     (by rw [partsCheck_interps]; exact hps) hsol hbs
   rw [addParts_interps] at h1 h2
   refine no_solution_withWits hO hRsp hEC (R := R.addParts ps) (L := L) hok hE
-    (hn.trans (addParts_len ps R)) hR h is ?_ ?_ ?_ _ (fun bs' hbs' cs' d hd => ?_) ?_ h1
-  · rw [← addParts_interps]; exact interpsTyped_addParts ps hit
+    (hn.trans (addParts_len ps R)) hR h is ?_ ?_ ?_ hq _ (fun bs' hbs' cs' d hd => ?_) ?_ h1
+  · rw [← addParts_interps]; exact interpsOk_addParts ps hit
   · rw [← addParts_interps, (addParts_same ps _).1]; exact hTW
   · rw [← addParts_interps, (addParts_same ps _).1]; exact hKA
   · rw [h2] at hbs'

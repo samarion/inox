@@ -581,7 +581,7 @@ def inferWT (Δ : Id → Option Ty) : Expr → WTM Ty
   | .FiniteMap ps d A B => do
     let e := Expr.FiniteMap ps d A B
     let g ← orFail (S.constOf A B) .signature e
-    req (S.consts g) .signature e
+    req (S.consts g && (S.constKey g).any (S.keyTyB (S.storedTy A))) .signature e
     req (S.kindAt B).isSome .noKind e
     kindIf S e A (fun k => ps.isEmpty || elK S.eqSorts k)
     let V ← inferWT Δ d
@@ -1516,9 +1516,10 @@ names of the parameters are those of which `Q` holds. -/
 def checkWP (Δ : Id → Option Ty) (B : List Id) : Expr → WTM Unit
   | .Forall ps b => do
     let e := Expr.Forall ps b
-    let ks ← orFail (primKs S.tenv ps (renameParams S.tenv ps (param_ids ps))) .quantifier e
+    req (!S.loose) .quantifier e
+    let (ks, _) ← orFail (quantKs S ps (S.quantParams ps (param_ids ps))) .quantifier e
     req (paramKindsB S ps ks) .quantifier e
-    req (decide (param_ids (renameParams S.tenv ps (param_ids ps)) = param_ids ps)) .quantifier e
+    req (decide (param_ids (S.quantParams ps (param_ids ps)) = param_ids ps)) .quantifier e
     req (decide (param_ids ps).Nodup) .quantifier e
     req ((param_ids ps).all fun x => Q x && !B.contains x) .quantifier e
     checkWP (bindPs Δ ps) (param_ids ps ++ B) b
@@ -1562,8 +1563,8 @@ theorem checkWP_sound : ∀ (e : Expr) (Δ : Id → Option Ty) (B : List Id),
     checkWP S lc tys invOk Q Δ B e = .ok () → WP S lc (fun x => Q x = true) Δ B e
   | .Forall ps b, Δ, B, h => by
     simp only [checkWP, bind_ok, orFail_ok] at h
-    obtain ⟨ks, h1, _, h2, _, h3, _, h4, _, h5, h6⟩ := h
-    refine .all h1 (paramKindsB_spec (req_ok.mp h2)) (of_decide_eq_true (req_ok.mp h3))
+    obtain ⟨_, h0, ks, h1, _, h2, _, h3, _, h4, _, h5, h6⟩ := h
+    refine .all (by simpa using req_ok.mp h0) h1 (paramKindsB_spec (req_ok.mp h2)) (of_decide_eq_true (req_ok.mp h3))
       (of_decide_eq_true (req_ok.mp h4)) (fun x hx => ?_) (checkWP_sound b _ _ h6)
     have := List.all_eq_true.mp (req_ok.mp h5) x hx
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]

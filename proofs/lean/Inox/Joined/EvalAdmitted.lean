@@ -68,9 +68,9 @@ theorem esubst_tps (xs : List Id) (T : Ty) :
 
 /-- `tcE_subst` as `TysSubst`. -/
 theorem tysSubst_of {P : Program} {S : USig} {GT0 GT : List (Callee × List Ty × List Ty × Ty)}
-    {σ : List (Id × Ty)} (h0 : GTSig P S GT0) (h : GTSig P S GT) (hcl : closedTC P = true)
-    (hS : SigsOk P S) : TysSubst P GT0 GT σ := fun e Γ0 Γ T0 T hC hT0 hT => by
-  rw [tcE_subst h0 h hcl hS e (fun x U0 U hx hy => by
+    {σ : List (Id × Ty)} {dF dU dS : Id → Bool} (h0 : GTSig P S GT0) (h : GTSig P S GT)
+    (hO : OpsFit P S σ dF dU dS) : TysSubst P dF dU dS GT0 GT σ := fun e Γ0 Γ T0 T ho hC hT0 hT => by
+  rw [tcE_subst h0 h hO e ho (fun x U0 U hx hy => by
     have := hC x
     rw [hx, hy] at this
     exact Option.some.inj this) hT0 hT, erase_erase]
@@ -105,7 +105,12 @@ theorem lamIn_call {P : Program} {S : USig} (hG : GenericWith P S) (hcl : closed
   obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨hTs, -⟩, -⟩ := hGT.fn hq hg
   rw [hl] at hl'
   cases hl'
-  obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of h0 (hGT.sig hS.1) hcl hS.1) h
+  have hb : ∀ x, ((tparams.zip q.2.1).lookup x).isSome = true → (boundTps P).contains x = true := fun x hx => by
+    obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 hx
+    obtain ⟨l1, l2, e, -⟩ := List.lookup_eq_some_iff.1 hT
+    have hm : (x, T) ∈ tparams.zip q.2.1 := by rw [e]; simp
+    exact List.contains_iff_mem.2 (List.mem_flatMap.2 ⟨_, lookup_fun_mem' hl, (List.of_mem_zip hm).1⟩)
+  obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of h0 (hGT.sig hS.1) (opsFit_free hb hcl hS.1)) h (opsE_true _)
     (ctxSubst_zip ids hTs) hT0
   exact ⟨Δ0, progLams_fn hG h0 hl h0', hr⟩
 
@@ -145,7 +150,8 @@ theorem lamIn_interp {P : Program} {S : USig} (hG : GenericWith P S) (hcl : clos
     rw [← hTs, ← zip_map_erase]
     exact tcE_mono_of (instAgree_refl GT) (substAgree_refl []) body (ctxAgree_erase _) _ hT
   have hsig := hGT.sig hS.1
-  obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of hsig hsig hcl hS.1) h
+  obtain ⟨Δ0, h0', hr⟩ := lamIn_generic (tysSubst_of hsig hsig
+    (opsFit_free (fun _ hx => by simp at hx) hcl hS.1)) h (opsE_true _)
     (ctxSubst_zip qs (by rw [hTs, esubsts_nil])) hT0
   exact ⟨Δ0, progLams_interp hsig hm hT0 h0', hr⟩
 
@@ -361,15 +367,16 @@ theorem progLams_typed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program} 
 /-- Evaluating the body of a listed lambda, in a context whose types are those of the listed one
 with the type parameters replaced by the types of `σ`, comes to lambdas of `progLams P`, in
 contexts related alike. -/
-theorem lamIn_listed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program} (hcl : closedTC P = true)
-    (hS : SigsOk P S) {σ : List (Id × Ty)}
+theorem lamIn_listed {O : Oracle} {S : USig} (hO : O.SoundRest) {P : Program}
+    (hG : GenericWith P S) {σ : List (Id × Ty)}
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Δ0 : List (Id × Ty)} {ps : List Param} {b : Expr} (hl : (Δ0, ps, b) ∈ listedLams P S)
     {Γ Δ : List (Id × Ty)} (hC : CtxSubst σ (lamCtx ps (ctxL (lamFrees Δ0 ps b))) Γ)
     {qs : List Param} {c : Expr} (h : LamIn P GT σ Γ b Δ qs c) :
     ∃ Δ1, (Δ1, qs, c) ∈ listedLams P S ∧ CtxSubst σ Δ1 Δ := by
   obtain ⟨GT0, U0, h0, hU0⟩ := progLams_typed hO (listedLams_sub hl)
-  obtain ⟨Δ1, h1, hr⟩ := lamIn_generic (tysSubst_of h0 (hGT.sig hS) hcl hS) h hC hU0
+  obtain ⟨Δ1, h1, hr⟩ := lamIn_generic (tysSubst_of h0 (hGT.sig hG.1) (opsFit_closed P S σ)) h
+    (progLams_ops hG hl ⟨_, _, _, _, _, _, h⟩) hC hU0
   exact ⟨Δ1, listedLams_closed h0 hl h1, hr⟩
 
 end Inox.Joined

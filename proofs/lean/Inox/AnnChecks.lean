@@ -75,7 +75,8 @@ structure AnnHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value →
     D u ∧ K.elemOk u = true ∧ erase t = erase (T0 (K.bag (erase u)))
   map : ∀ k w, D (.MapType k w) → D k ∧ D w ∧
     (encTy N (erase k) = erase k ∨ noBag N (erase k) = true) ∧
-    (encTy N (erase w) = erase w ∨ noBag N (erase w) = true)
+    (encTy N (erase w) = erase w ∨ noBag N (erase w) = true) ∧
+    S.keyTy (fun i T => T = T0 i) (kindOf K k) (erase k)
   refine : ∀ x u p, D (.RefinementType x u p) → D u
   prop : ∀ e env, D .PropType →
     value_checks O (Pin fs cs ss is' eqv ft) gt L .PropType (.PropV e env) = true →
@@ -176,8 +177,8 @@ theorem ann_of_checks {D : Ty → Prop}
     | MapV ka wa xs d =>
       simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
       obtain ⟨⟨⟨hka, hwa⟩, -⟩, hcs, hd⟩ := hc
-      obtain ⟨hk, hw, hnk, hnw⟩ := hH.map k w hD
-      refine .map k w ka wa xs d (by rw [hka]; exact hnk) (by rw [hwa]; exact hnw)
+      obtain ⟨hk, hw, hnk, hnw, hkk⟩ := hH.map k w hD
+      refine .map k w ka wa xs d (by rw [hka]; exact hnk) (by rw [hwa]; exact hnw) (by rw [hka]; exact hkk)
         (fun a b hx => hrec a ?_ k hk (map_checks_mem hcs a b hx).1)
         (fun a b hx => hrec b ?_ w hw (map_checks_mem hcs a b hx).2)
         (hrec d (by simp only [Value.MapV.sizeOf_spec]; omega) w hw hd)

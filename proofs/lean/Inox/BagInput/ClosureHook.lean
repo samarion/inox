@@ -6,6 +6,7 @@ public import Inox.BagInput.LamEncOf
 public import Inox.BagInput.GapFreePure
 public import Inox.BagInput.BagsOkTyped
 public import Inox.BagInput.ProgFitCheck
+public import Inox.KeyKindSubst
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -105,12 +106,12 @@ theorem declared_mem : ∀ {c : List Param} {x : Id} {t : Ty}, declared_params s
 
 end Declared
 
-/-- The sorts of the input have as many type parameters as the signature of the coverage gives
-them. -/
+/-- The sorts of the input are sorts of the signature of the coverage, with as many type parameters
+as it gives them, and those with type parameters are sorts whose kinds hold them (`genOf`). -/
 def sortArityCheck (C : Coverage) (R0 : InputRead) : Bool :=
   R0.sorts.all fun | .Sort s xs _ _ => match sortArity C.sig s with
-    | some n => xs.length == n
-    | none => true
+    | some n => xs.length == n && (xs.isEmpty || genOf C s)
+    | none => false
 
 theorem same_arity_length : ∀ {xs : List Id} {ts : List Ty}, same_arity xs ts = true → ts.length = xs.length
   | [], [], _ => rfl
@@ -120,6 +121,21 @@ theorem same_arity_length : ∀ {xs : List Id} {ts : List Ty}, same_arity xs ts 
 
 section Arity
 variable {C : Coverage} {R0 : InputRead}
+
+/-- A sort of the input has the arity that the signature gives it, and if it has type parameters, it
+is one whose kind holds them. -/
+theorem sortArityCheck_lookup (h : sortArityCheck C R0 = true) {s : Id} {srt : ADTSort}
+    (hs : lookup_sort R0.sorts s = .Ok srt) : ∃ xs inv eqm, srt = .Sort s xs inv eqm ∧
+      sortArity C.sig s = some xs.length ∧ (xs.isEmpty || genOf C s) = true := by
+  obtain ⟨hm, xs, inv, eqm, rfl⟩ := lookup_sort_some hs
+  simp only [sortArityCheck, List.all_eq_true] at h
+  have hc := h _ hm
+  refine ⟨xs, inv, eqm, rfl, ?_⟩
+  split at hc
+  · rename_i n hn
+    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    exact ⟨by rw [hn, hc.1], hc.2⟩
+  · cases hc
 
 mutual
 /-- The types that the input declares have the type arguments that the signature gives their sorts. -/
@@ -145,12 +161,10 @@ theorem paramTyOk_declared (h : sortArityCheck C R0 = true) : ∀ t : Ty,
       have ha := hd.1
       split at ha
       · rename_i s' xs inv eqm hs
-        simp only [sortArityCheck, List.all_eq_true] at h
-        obtain ⟨hm, _, _, _, he⟩ := lookup_sort_some hs
+        obtain ⟨_, _, _, he, hn, -⟩ := sortArityCheck_lookup h hs
         cases he
-        have hc := h _ hm
-        simp only [hl, beq_iff_eq] at hc
-        simp only [beq_iff_eq, same_arity_length ha, hc]
+        rw [hl] at hn; cases hn
+        simp only [beq_iff_eq, same_arity_length ha]
       · cases ha
     · rfl
   | .PiType ps u, hd => by
@@ -174,6 +188,60 @@ theorem paramPsOk_declared (h : sortArityCheck C R0 = true) : ∀ ps : List Para
   | .Param _ t :: ps, hd => by
     simp only [declared_params, paramPsOk, Bool.and_eq_true] at hd ⊢
     exact ⟨paramTyOk_declared h t hd.1, paramPsOk_declared h ps hd.2⟩
+end
+
+mutual
+/-- The types that the input declares are written types of keys of `keyOkK` at the configuration of
+the encoder (`kty_kindOf`). -/
+theorem keyOk_declared (h : sortArityCheck C R0 = true) : ∀ t : Ty,
+    declared_type R0.sorts t = true → keyOkK (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) t = true
+  | .TupleType ts, hd => by
+    simp only [declared_type, keyOkK] at hd ⊢; exact keyOksK_declared h ts hd
+  | .SetType u, hd => by simp only [declared_type, keyOkK] at hd ⊢; exact keyOk_declared h u hd
+  | .RefinementType _ u _, hd => by
+    simp only [declared_type, keyOkK] at hd ⊢; exact keyOk_declared h u hd
+  | .MapType u w, hd => by
+    simp only [declared_type, keyOkK, Bool.and_eq_true] at hd ⊢
+    exact ⟨keyOk_declared h u hd.1, keyOk_declared h w hd.2⟩
+  | .SigmaType ps u, hd => by
+    simp only [declared_type, keyOkK, Bool.and_eq_true] at hd ⊢
+    exact ⟨keyOkPK_declared h ps hd.1, keyOk_declared h u hd.2⟩
+  | .ADTType s ts, hd => by
+    simp only [declared_type, Bool.and_eq_true] at hd
+    obtain ⟨ha, hts⟩ := hd
+    split at ha
+    · rename_i s' xs inv eqm hs
+      obtain ⟨_, _, _, he, hn, hg⟩ := sortArityCheck_lookup h hs
+      cases he
+      have hl := same_arity_length ha
+      simp only [keyOkK, Bool.and_eq_true, beq_iff_eq]
+      refine ⟨by rw [hl]; exact hn, ?_⟩
+      have hg' : (K0 C).gen s = genOf C s := rfl
+      by_cases hgs : genOf C s
+      · simp only [hg', hgs, ↓reduceIte]; exact keyOksK_declared h ts hts
+      · simp only [hgs, Bool.or_false, List.isEmpty_iff] at hg
+        subst hg
+        have : ts = [] := List.eq_nil_of_length_eq_zero (by simpa using hl)
+        subst this
+        simp [hg', hgs]
+    · cases ha
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _
+  | .TypeParameter _, _ | .BagType _, _ | .FunctionType _ _, _ | .PiType _ _, _ => by simp [keyOkK]
+theorem keyOksK_declared (h : sortArityCheck C R0 = true) : ∀ ts : List Ty,
+    declared_types R0.sorts ts = true →
+      keyOkKs (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) ts = true
+  | [], _ => rfl
+  | t :: ts, hd => by
+    simp only [declared_types, keyOkKs, Bool.and_eq_true] at hd ⊢
+    exact ⟨keyOk_declared h t hd.1, keyOksK_declared h ts hd.2⟩
+theorem keyOkPK_declared (h : sortArityCheck C R0 = true) : ∀ ps : List Param,
+    declared_params R0.sorts ps = true →
+      keyOkKP (K0 C) C.sig.arity C.sig.paramKind (fun _ => true) ps = true
+  | [], _ => rfl
+  | .Param _ t :: ps, hd => by
+    simp only [declared_params, keyOkKP, Bool.and_eq_true] at hd ⊢
+    exact ⟨keyOk_declared h t hd.1, keyOkPK_declared h ps hd.2⟩
 end
 
 end Arity
@@ -258,13 +326,16 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
   have hts : noBags C.names ts = true := declared_noBags hW ts hdt
   have hdp : declared_types R0.sorts (param_types ps) = true :=
     declared_of_erase_all _ (declared_of_erase_all _ (by rw [hpts]; exact declared_erase_all _ ts hdt))
-  have hpk : ∀ t ∈ param_types ps, paramTyOk C.sig t = true :=
-    fun t ht => paramTyOk_declared har t (declared_types_mem _ hdp t ht)
+  have hpk : ∀ t ∈ param_types ps, (K_of C).paramOk t = true := fun t ht => Bool.and_eq_true_iff.2
+    ⟨paramTyOk_declared har t (declared_types_mem _ hdp t ht), keyOk_declared har t (declared_types_mem _ hdp t ht)⟩
   have hpn : noBags C.names (param_types ps) = true :=
     noBags_unerase _ (noBags_unerase _ (by rw [hpts]; exact noBags_erase _ ts hts))
   have hq : ∀ t, declared_type R0.sorts t = true → noBag C.names t = true :=
     fun t ht => declared_noBag hW t ht
-  have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq (fun t ht => paramTyOk_declared har t ht) (fun g ts _ => hco g ts) hp
+  have hg : gapFree C.names (K_of C) b = true := gapFree_pure hq
+    (fun t ht => Bool.and_eq_true_iff.2 ⟨paramTyOk_declared har t ht, keyOk_declared har t ht⟩)
+    (fun t ht => keyOk_declared har t ht) (fun g ts _ => hco g ts)
+    (fun g ts hd => ucallOkOf_of_noBag fun t ht => hq t (declared_types_mem _ hd _ ht)) hp
   refine ⟨?_, ?_, ?_⟩
   · simp only [gapFree, Bool.not_eq_true'] at hg
     simp [gapFree, anyE, gapE, hg]
@@ -317,6 +388,7 @@ theorem annHooks_declared {C : Coverage} (hel : elemsOk C.plain = true) {O : Ora
     (hgen : EqSorts C ss (eq_sorts cs ss true)) (hW : ∀ a, lookup_sort ss C.names.wbag ≠ .Ok a)
     (hcs : ∀ c c' srt fields, lookup_ctor cs c = .Ok (.Constructor c' srt fields) →
       declared_params ss fields = true)
+    (hky : ∀ k, declared_type ss k = true → S.keyTy (fun i T => T = elemsAt C i) (kindOf (K_of C) k) (erase k))
     (hclo : ∀ ts u ps b tys vars, declared_type ss (.FunctionType ts u) = true →
       value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
@@ -354,7 +426,7 @@ theorem annHooks_declared {C : Coverage} (hel : elemsOk C.plain = true) {O : Ora
   map k w h := by
     simp only [declared_type, Bool.and_eq_true] at h
     exact ⟨h.1, h.2, .inr (noBag_erase _ k (declared_noBag hW k h.1)),
-      .inr (noBag_erase _ w (declared_noBag hW w h.2))⟩
+      .inr (noBag_erase _ w (declared_noBag hW w h.2)), hky k h.1⟩
   refine x u p h := by simpa only [declared_type] using h
   prop e env h _ := by simp [declared_type] at h
   closure := hclo

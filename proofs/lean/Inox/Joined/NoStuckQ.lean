@@ -157,7 +157,7 @@ theorem reflGuard_true (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {G : Gr
     split at h
     · next T hx =>
       simp only [Bool.and_eq_true] at h
-      obtain ⟨hfo, htc⟩ := h
+      obtain ⟨⟨hfo, hfk⟩, htc⟩ := h
       have hfn : ∀ As B, T ≠ .FunctionType As B := by
         rintro As B rfl; simp [erase, foTy] at hfo
       have hty := forall2_lookup hT hx (.inr hfn)
@@ -166,7 +166,7 @@ theorem reflGuard_true (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {G : Gr
         List.mem_map_of_mem (f := Prod.fst) (Inox.Input.mem_of_lookup hx)
       rw [fevalA, fevalA]
       simp only [env_vars, hl x hmem]
-      rw [value_eq_canonD (n := m) hO.toSoundRest hfo hv hv]
+      rw [value_eq_canonD (n := m) hO.toSoundRest hfo (FoKeys.of_foKeys hfk) hv hv]
       simp
     · cases h
   · cases h

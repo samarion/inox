@@ -57,26 +57,23 @@ theorem projV_tcv [KeepsAdmitted O P] (hO : O.Sound) {A B C : Ty} (hA : erase A 
     (fun x T v hx hv => by simp [ibVarTy] at hx)
   simpa only [param_types, esubsts_nil, erase_all, hA, hB, hC, projV] using this
 
-theorem declared_of_key {ss : List ADTSort} {T : Ty} (h : keyTy T = true) : declared_type ss T = true := by
-  cases T <;> simp [keyTy, declared_type] at h ⊢
-
 mutual
-/-- The types of `shTy` are declared. -/
-theorem declared_of_sh {ss : List ADTSort} {S : List Id} {fr : Bool} {bd : Id → Bool} : ∀ T : Ty,
-    shTy ss S fr bd T = true → declared_type ss T = true
+/-- The types of `fcTy` are declared. -/
+theorem declared_of_fc {ss : List ADTSort} {S : List Id} {bd : Id → Bool} : ∀ T : Ty,
+    fcTy ss S bd T = true → declared_type ss T = true
   | .TypeParameter x, _ => by simp [declared_type]
   | .TupleType Ts, h => by
-    simp only [shTy] at h; simp only [declared_type]; exact declareds_of_sh Ts h
+    simp only [fcTy] at h; simp only [declared_type]; exact declareds_of_fc Ts h
   | .SetType T, h => by
-    simp only [shTy] at h; simp only [declared_type]; exact declared_of_key (keyTyF_key h)
+    simp only [fcTy] at h; simp only [declared_type]; exact declared_of_fc _ h
   | .MapType K V, h => by
-    simp only [shTy, Bool.and_eq_true] at h
+    simp only [fcTy, Bool.and_eq_true] at h
     simp only [declared_type, Bool.and_eq_true]
-    exact ⟨declared_of_key (keyTyF_key h.1), declared_of_sh V h.2⟩
+    exact ⟨declared_of_fc K h.1, declared_of_fc V h.2⟩
   | .ADTType s Ts, h => by
-    simp only [shTy, sortAr, Bool.and_eq_true] at h
+    simp only [fcTy, sortAr, Bool.and_eq_true] at h
     simp only [declared_type, Bool.and_eq_true]
-    refine ⟨?_, declareds_of_sh Ts h.2⟩
+    refine ⟨?_, declareds_of_fc Ts h.2⟩
     have h := h.1.2
     split at h
     · next heq => rw [heq]; exact (same_arity_iff _ _).mpr (by simpa using h)
@@ -84,15 +81,15 @@ theorem declared_of_sh {ss : List ADTSort} {S : List Id} {fr : Bool} {bd : Id �
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
   | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [declared_type]
   | .BagType _, h | .FunctionType _ _, h | .PropType, h | .RefinementType _ _ _, h
-  | .PiType _ _, h | .SigmaType _ _, h => by simp [shTy, shPrim] at h
-/-- `declared_of_sh` of each type. -/
-theorem declareds_of_sh {ss : List ADTSort} {S : List Id} {fr : Bool} {bd : Id → Bool} : ∀ Ts : List Ty,
-    shTys ss S fr bd Ts = true → declared_types ss Ts = true
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [fcTy, shPrim] at h
+/-- `declared_of_fc` of each type. -/
+theorem declareds_of_fc {ss : List ADTSort} {S : List Id} {bd : Id → Bool} : ∀ Ts : List Ty,
+    fcTys ss S bd Ts = true → declared_types ss Ts = true
   | [], _ => by simp [declared_types]
   | T :: Ts, h => by
-    simp only [shTys, Bool.and_eq_true] at h
+    simp only [fcTys, Bool.and_eq_true] at h
     simp only [declared_types, Bool.and_eq_true]
-    exact ⟨declared_of_sh T h.1, declareds_of_sh Ts h.2⟩
+    exact ⟨declared_of_fc T h.1, declareds_of_fc Ts h.2⟩
 end
 
 /-- The projection on the last argument is of its type, whether functions are partial or total. -/
@@ -104,7 +101,7 @@ theorem has_type_projV [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {
   have hEr := hE
   simp only [erase, erase_all, Ty.FunctionType.injEq, List.cons.injEq, and_true] at hE
   obtain ⟨⟨hA, hB, hC⟩, -⟩ := hE
-  have hf := projV_tcv (O := O) (P := P) hO hA hB hC (declared_of_sh _ (by
+  have hf := projV_tcv (O := O) (P := P) hO hA hB hC (declared_of_fc _ (by
     simp only [congTy, Bool.and_eq_true, List.all_eq_true] at hT; exact (hT.1 C (by simp)).1))
   have hTs := hT
   simp only [congTy, Bool.and_eq_true, List.all_eq_true] at hTs
@@ -132,7 +129,7 @@ theorem has_type_projV [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {
             | cons _ h => cases h with
               | cons h _ => exact h
         have hd := hTW.true_detC (.has_type P (.Env [] []) r C) (by simp [Question.IsExt])
-          ((has_type_sh hO hTW hTW _ C r [] (Nat.lt_succ_self _) hsC).mpr (tcv_valTy hr))
+          ((has_type_fc hO hTW _ C r [] (Nat.lt_succ_self _) hsC).mpr hr)
         simp [hqa.2 _ _ hd]
     · simp [ha]
   · refine hTW.detC (.function_terminates P (.Env [] []) (projV A B C) [A, B, C]) _

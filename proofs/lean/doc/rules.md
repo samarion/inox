@@ -97,7 +97,10 @@ The kinds of the facts that the certificates have, and what covers them, are lis
 - `silentX`: the Boolean functions that the solver declares but that neither the query nor the
   program has, such as the ones that say where an application fails, are read as false
   ([`Inox/Rules/Silent.lean`](../Inox/Rules/Silent.lean)).
-- `lamFailX`: an application of a lambda fails where its body does (`lamFailClauses`).
+- `lamFailX`: an application of a lambda fails where its body does (`lamFailClauses`), and has the value of
+  its body, where the certificate unfolds it to another term (`lamBodyClauses`,
+  [`Inox/Rules/LamBodyClauses.lean`](../Inox/Rules/LamBodyClauses.lean)): a lambda of the solver compares
+  function values where that of the input compares their applications.
 
 ## The rules theorem, once
 
@@ -241,9 +244,19 @@ functions by their results (`resOkB`), the bodies are compared as the input has 
 simplification. A lambda whose body has a term of the variables that it captures alone, such
 as `2 * c` in `x => 2 * c + x`, has the code of the lambda that captures the value of this term
 (`LamSrc.lift_coded`, [`Certify/LamHoles.lean`](../Inox/Certify/LamHoles.lean)), so two lambdas may also be
-equal where they capture other variables. Logos reads some operations with their units, `(* a b)` as
+equal where they capture other variables, or where one has a literal in the place of a variable of the
+other: `x => x + 3`, and `x => x + n` where `n` is 3. The terms may also be in lambdas of the body, at any depth
+(`nestOk_same`, [`Certify/LamNest.lean`](../Inox/Certify/LamNest.lean)): evaluation then gives closures that
+capture other values, which are of one class as their results are (`csame_of_at`,
+[`Joined/SameAt.lean`](../Inox/Joined/SameAt.lean)). The lambdas that are compared are those of the query and
+those that a clause names by a call of the function that lifts them (`lamNamesOf`). Logos reads some operations with their units, `(* a b)` as
 `(* a (* b 1))`, which the comparison takes into account (`unitT`,
 [`Rules/Units.lean`](../Inox/Rules/Units.lean)).
+
+**Lambdas that only apply a function.** `x => g(x)`, where the lambda captures `g`, has the results of `g` and
+fails where `g` does, so the two have one code (`LamSrc.etas_eq`,
+[`Certify/LamEta.lean`](../Inox/Certify/LamEta.lean)), whatever the program compares functions by. The body may be
+such an application only once simplified.
 
 **Functions that return function values.** The applications of the codes that a dispatcher returns are
 those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth

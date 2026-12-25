@@ -154,6 +154,21 @@ theorem lamTypedCheck_withSub {N : Names} {P Pe : Program} {Gi Ge : List Inst}
   rw [lamBody_closed s c.sub h2.1, lamBody_closed (encParams N s) (encParams N c.sub) h2.2]
   exact h1
 
+/-- `lamDropCheck` of entries without type parameters holds at any substitution. -/
+theorem lamDropCheck_withSub {N : Names} {S : Sig} {P : Program} {Gi : List Inst}
+    {Cc : List (LambdaEntry × LamCert)} (hcl : certClosed N Cc = true)
+    (ht : lamDropCheck N S P Gi Cc = true) (s : List Param) :
+    lamDropCheck N S P Gi (Cc.map (withSub s)) = true := by
+  simp only [lamDropCheck] at ht ⊢
+  simp only [certClosed, List.all_eq_true, List.forall_mem_map] at hcl ht ⊢
+  rintro ⟨⟨ps, b, ctx⟩, c⟩ hp
+  have h1 := ht _ hp
+  have h2 := hcl _ hp
+  simp only [Bool.and_eq_true] at h2
+  simp only [withSub]
+  rw [lamBody_closed s c.sub h2.1]
+  exact h1
+
 /-! ## The check -/
 
 /-- The lambdas whose closures the oracle admits in the program `P` whatever their bodies are
@@ -170,14 +185,15 @@ instances `Gi` and `Ge` of the two programs, and that they have no type paramete
 def lamsEncCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re : InputRead)
     (Gi Ge : List Inst) (Le : List LambdaEntry) (Cc : List (LambdaEntry × LamCert)) : Bool :=
   lamsCheckC C C.sig (closedElems C) g R0.program Gi Le Cc &&
-    lamTypedCheck C.names R0.program Gi Re.program Ge Cc && certClosed C.names Cc
+    lamTypedCheck C.names R0.program Gi Re.program Ge Cc && certClosed C.names Cc &&
+    lamDropCheck C.names C.sig.sig R0.program Gi Cc
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- **The closures of the lambdas of the input have encodings, from a certificate.** -/
 theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
@@ -188,10 +204,10 @@ theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
     (hlc : lamsEncCheck C g R0 Re Gi Ge Le Cc = true)
     (hL : O.LamsIn R0.program (Cc.map Prod.fst)) {gt : List Inst}
     (hgt : instances_ok R0.program gt gt = true) :
-    LamsEnc O C R0 gt (QLD O R0.program Re.program Le R0.sorts C.names) := by
+    LamsEnc O C R0 gt (QLDS O R0.program Re.program Le R0.sorts C.names (sigOf C)) := by
   intro ps b tys hd
   simp only [lamsEncCheck, Bool.and_eq_true] at hlc
-  obtain ⟨⟨hlc, hlt⟩, hcl⟩ := hlc
+  obtain ⟨⟨⟨hlc, hlt⟩, hcl⟩, hdc⟩ := hlc
   have h0 := tysAt_cover hO hTW hok h hi hc (Q := (sigOf C).quant)
   have hF := progFit_of hb hpf hef
   have hT0 : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) [] [] :=
@@ -200,10 +216,11 @@ theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
   have hT : TysAt O C.names (sigOf C).quant (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys) :=
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)
+  refine lamEnc_mono (fun ctx _ _ _ _ hq => ⟨qLt_qLD hO hF.declEnc hq, qLt_qLS hq⟩)
     (lamsCheckT_sound hO (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased
       (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hGi hlt (env_subst O tys) hgt) hGi hGe
-      (lamTypedCheck_withSub hcl hlt (env_subst O tys)) hT fun ctx hm => ?_)
+      (lamTypedCheck_withSub hcl hlt (env_subst O tys))
+      (lamDropCheck_withSub (S := sigOf C) hcl hdc (env_subst O tys)) hT fun ctx hm => ?_)
   obtain ⟨⟨e, c⟩, hm, he⟩ := List.mem_map.1 (hL ps b ctx hm)
   simp only at he; subst he
   exact ⟨_, List.mem_map.2 ⟨_, hm, rfl⟩, rfl⟩
