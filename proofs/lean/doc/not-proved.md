@@ -334,8 +334,16 @@ arguments of lambdas that are rich by their type (`foArg`, `Inox/Joined/AlwaysVa
 (`reflGuard`, `Inox/Joined/Foralls.lean`), at the leaves of the told and compared types of the
 ranks (`toldOk`, `cmpOk`, `Inox/Joined/RankTy.lean`), at the keys of maps that the guards of the
 quotients reach onto (`ontoTy`, `Inox/Joined/OntoTypes.lean`), and at the results of closures that
-Inox compares (`resLeaf`, `resOkB`). A lambda with an argument, or a told type, that holds a map
-over finite keys is no longer rich by its type, so its certificate needs the other checks.
+Inox compares (`resLeaf`, `resOkB`). The same check guards the first-order leaves of the kinds of
+classes (`ck`, `Inox/Joined/ClassTypes.lean`), of the arguments of links (`InputRead.fo`, and
+`countless` keys in `Link.argN`, `Inox/Joined/Names.lean`), of the deep types (`deepOk`), of the
+loose function types (`looseFo`, `Inox/Joined/TightTy.lean`), of the types with infinitely many
+classes (`infTy`, `twoTy`, `selfValN`, `Inox/Joined/InfTypes.lean`), of the told types (`toldTy`,
+whose values a class by results relates with itself, `Inox/Joined/ExtTypes.lean`; the values of the
+types of `shTy` still come without it, `have_types_sh`), of the guards of parameters (`Link.gk`), and
+of the operands that the dispatchers compare (`opSame`, `Inox/Joined/Operands.lean`). A lambda with
+an argument, or a told type, that holds a map over finite keys is no longer rich by its type, so
+its certificate needs the other checks.
 Where a comparison only needs to have a value, `value_eq` is total on
 first-order values without the check (`value_eq_ok_fo`, `Inox/Joined/FoTotal.lean`). The first-order
 kinds of the Lowered layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/Kinds.lean`) ask for
