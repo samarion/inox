@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.ElemGuard
+public import Inox.Joined.MapFree
 public import Inox.Joined.LowAll
 public import Inox.Joined.Down
 public import Inox.Lowered.RepK
@@ -344,17 +345,101 @@ theorem lowA_fields [FunTyping] (hO : O.Sound) (hTW : O.TypingWF (.Program fns c
         · cases href
       · cases href
 
+theorem noFinE_iff : ∀ {es : List MapEntry},
+    noFinE es = true ↔ ∀ e ∈ es, noFin (entKey e) = true ∧ noFin (entVal e) = true
+  | [] => by simp [noFinE]
+  | .MapEntry k v :: es => by
+    simp only [noFinE, Bool.and_eq_true, noFinE_iff, List.forall_mem_cons, entKey, entVal, and_assoc]
+
+theorem finFrees_iff {dt : Bool} : ∀ {Ts : List Ty}, finFrees dt Ts = true ↔ ∀ T ∈ Ts, finFree dt T = true
+  | [] => by simp [finFrees]
+  | T :: Ts => by simp only [finFrees, Bool.and_eq_true, finFrees_iff, List.forall_mem_cons]
+
+private theorem forall₂_mem_left' {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
+    (h : List.Forall₂ R xs ys) {x : α} (hx : x ∈ xs) : ∃ y ∈ ys, R x y := by
+  induction h with
+  | nil => cases hx
+  | cons hr _ ih =>
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨_, .head _, hr⟩
+    · obtain ⟨y, hy, h⟩ := ih hx; exact ⟨y, .tail _ hy, h⟩
+
+private theorem noFin_hasV_k [FunTyping] {D : List Data} {dt : Bool} (hD : dt = true → dataFinFree D = true) :
+    ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k → finFree dt T = true → HasV D a T →
+      noFin a = true
+  | 0, _, _, h, _, _ => by omega
+  | k + 1, a, T, hka, hT, ha => by
+    rcases fragTy_cases (hasV_fragTy ha) with
+      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    · obtain ⟨i, rfl⟩ := hasV_int ha; rfl
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; rfl
+    · obtain ⟨p, rfl⟩ := hasV_real ha; rfl
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; rfl
+    · cases a <;> try no_hasV ha
+      rfl
+    · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
+      simp only [noFin]
+      refine noFins_iff.mpr fun x hx => ?_
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left' hxs hx
+      refine noFin_hasV_k hD k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.ADTV.sizeOf_spec] at hka
+        omega) ?_ hxU
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
+      have hdt : dt = true := by simpa only [finFree] using hT
+      have hdm := (findCtor_spec hc).1
+      have hcm := List.mem_of_getElem? (findCtor_spec hc).2
+      have hD' := hD hdt
+      simp only [dataFinFree, List.all_eq_true] at hD'
+      rw [hdt]
+      exact hD' d1 hdm (c, fs) hcm f hf
+    · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
+      simp only [noFin]
+      refine noFins_iff.mpr fun x hx => noFin_hasV_k hD k x A (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hka
+        omega) (by simpa only [finFree] using hT) (hxs x hx)
+    · obtain ⟨A1, B1, xs, d, rfl, hA1, -, -, -, -, hd, hes⟩ := hasV_map ha
+      simp only [finFree, Bool.and_eq_true, Bool.not_eq_true'] at hT
+      obtain ⟨⟨hk, hTA⟩, hTB⟩ := hT
+      simp only [Value.MapV.sizeOf_spec] at hka
+      simp only [noFin, hA1, hk, Bool.not_false, Bool.true_and, Bool.and_eq_true]
+      refine ⟨noFinE_iff.mpr fun e he => ?_, noFin_hasV_k hD k d B (by omega) hTB hd⟩
+      have h1 := List.sizeOf_lt_of_mem he
+      obtain ⟨a, b⟩ := e
+      simp only [MapEntry.MapEntry.sizeOf_spec] at h1
+      exact ⟨noFin_hasV_k hD k a A (by omega) hTA (hes _ he).1,
+        noFin_hasV_k hD k b B (by omega) hTB (hes _ he).2⟩
+    · cases a <;> try no_hasV ha
+      rfl
+    · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
+      simp only [noFin]
+      refine noFins_iff.mpr fun x hx => ?_
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left' hxs hx
+      exact noFin_hasV_k hD k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hka
+        omega) (finFrees_iff.mp (by simpa only [finFree] using hT) U hU) hxU
+
+/-- The values of a type of `finFreeD` hold no map over Booleans or bit-vectors. -/
+theorem noFin_hasV [FunTyping] {D : List Data} {a : Value} {T : Ty} (hT : finFreeD D T = true)
+    (ha : HasV D a T) : noFin a = true :=
+  noFin_hasV_k (dt := dataFinFree D) id _ a T (Nat.lt_succ_self _) hT ha
+
 /-- The values without repeats among those of a type that the semantics compares are distinct to
 it. -/
 theorem distinct_dedup [FunTyping] [FunCodes] (hO : O.Sound) {P : Program} (hD : DataOk D)
-    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) {xs : List Value} (hxs : ∀ x ∈ xs, HasV D x A)
+    (hPD : ProgData D P) {A : Ty} (hE : EqTy D A) (hA : finFreeD D A = true) {xs : List Value}
+    (hxs : ∀ x ∈ xs, HasV D x A)
     (hn : (xs.map canonD).Nodup) : distinct_values O P 0 xs = .Ok true := by
   classical
   rw [Inox.Bridge.distinct_of_eq hO (κ := canonD) (fun a ha => no_closure_hasV hE (hxs a ha))
     fun a ha b hb => ?_]
   · simpa using hn
   · rw [value_eq_hasV hD hO P hPD hE (hxs a ha) (hxs b hb)]
-    simp only [trV_canonD_eq hD hE (hxs a ha) (hxs b hb)]
+    simp only [trV_canonD_eq hD hE (hxs a ha) (hxs b hb) (noFin_hasV hA (hxs a ha))
+      (noFin_hasV hA (hxs b hb))]
 
 /-- A value of a type of the input that has a kind is lowered to a value of the type that `lowTy`
 gives in the program of the query with the refinements `Rf` of the fields of its constructors, also where
@@ -551,7 +636,8 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
       obtain ⟨k, hkk, -⟩ := Option.map_eq_some_iff.mp hkT.choose_spec
       obtain ⟨_, _, hy, hys⟩ := ofTy_set hrep
       cases hy
-      have hok : ekTyOk D τ τs M (O.resolve (env_types E) A) = true := hok
+      have hfree := ekTyOk_set_free hok
+      have hok : ekTyOk D τ τs M (O.resolve (env_types E) A) = true := ekTyOk_set hok
       obtain ⟨_, _, he, -, -, hVs⟩ := hasV_set hV
       simp only [lowA, lowTy, lowAl_eq] at he ⊢
       cases he
@@ -564,7 +650,7 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
         have := List.sizeOf_lt_of_mem hx0
         simp only [Value.SetV.sizeOf_spec] at hsz
         omega
-      · exact distinct_dedup hO hDO hPD (ek_eq hF hok) hVs (dedupTr_nodup _ _)
+      · exact distinct_dedup hO hDO hPD (ek_eq hF hok) hfree hVs (dedupTr_nodup _ _)
     | MapType A B =>
       subst hres
       obtain ⟨_, _, es, d, rfl, -, -, hd, hes, -⟩ := (has_type_map hO hTW).mp h
@@ -578,6 +664,7 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
       next h1 h2 =>
       obtain ⟨_, _, _, _, hy, hyd, hys⟩ := ofTy_entries hrep
       cases hy
+      have hfree := ekTyOk_map_free hok
       simp only [ekTyOk, Bool.and_eq_true] at hok
       obtain ⟨⟨hA, hB⟩, -⟩ := hok
       obtain ⟨_, _, _, _, he, -, -, -, -, -, -, hVs⟩ := hasV_map hV
@@ -597,7 +684,7 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         exact ⟨hIH a0 (by omega) A E E' (hes a0 b0 hx0).1 _ rfl a ra (hys a b hx).1 (hhe a b hx).1 ⟨_, h1⟩ hA,
           hIH b0 (by omega) B E E' (hes a0 b0 hx0).2 _ rfl b rb (hys a b hx).2 (hhe a b hx).2 ⟨_, h2⟩ hB⟩
-      · refine distinct_dedup hO hDO hPD (ek_eq hF hA) (keys_hasV hVs) ?_
+      · refine distinct_dedup hO hDO hPD (ek_eq hF hA) hfree (keys_hasV hVs) ?_
         rw [Inox.Bridge.map_keys_eq, List.map_map]
         exact dedupTr_nodup (fun e => canonD (entryKey e)) _
     | ADTType s args =>

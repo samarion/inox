@@ -537,7 +537,7 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
     exact eks_have_typesP ps hok.1 hes (forall_of_ofTys hx) hs
   | .SetType A, _, hok, he, _, _, hx, ht => by
     obtain ⟨e', he', rfl⟩ := Option.map_eq_some_iff.mp he
-    simp only [ekTyOk] at hok
+    replace hok := ekTyOk_set hok
     cases hx with
     | @set _ A' xs h =>
       simp only [lowC, lowTy]

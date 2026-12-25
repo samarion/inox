@@ -34,6 +34,7 @@ public import Inox.Joined.InlineCalls
 public import Inox.Quotient.CmpSorts
 public import Inox.ApplyTyping
 public import Inox.Joined.AdmitsLams
+public import Inox.NormalFormK
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -956,10 +957,36 @@ theorem KeyOk.ofB {D : List Data} {A B : Ty} (h : keyOkB D A B = true) : KeyOk D
   keyOkB_iff.mp h
 
 mutual
+/-- The type holds no map whose keys are Booleans or bit-vectors (`finTag`), where a datatype holds
+none exactly where `dt` holds. The semantics compares such maps key by key, while the lowering keeps
+the elements of sets and the keys of maps without repeats of their normal forms `canonD`: on values
+without such maps, these are the normal forms of the semantics (`canonK_eq_canonD`). -/
+def finFree (dt : Bool) : Ty → Bool
+  | .ADTType _ _ => dt
+  | .SetType A => finFree dt A
+  | .MapType A B => !finTag A && finFree dt A && finFree dt B
+  | .TupleType Ts => finFrees dt Ts
+  | _ => true
+/-- `finFree` of each type. -/
+def finFrees (dt : Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => finFree dt T && finFrees dt Ts
+end
+
+/-- The fields of the datatypes of `D` hold no map over Booleans or bit-vectors. -/
+def dataFinFree (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => finFree true f.2
+
+/-- The values of the type `T` of the bridge hold no map over Booleans or bit-vectors, in the fields
+of the datatypes of `D` too. -/
+def finFreeD (D : List Data) (T : Ty) : Bool := finFree (dataFinFree D) T
+
+mutual
 /-- The elements of the type `A` of the input are lowered to values of Logos of their type
 (`lowTy`): a type parameter has a wrapper of a datatype of `D` of an integer, a datatype is lowered
-to the one of `D` that `M` matches it with, tuples have a datatype of `D`, and the keys of maps are
-of the bridge (`keyOkB`). -/
+to the one of `D` that `M` matches it with, tuples have a datatype of `D`, the keys of maps are
+of the bridge (`keyOkB`), and the elements of sets and the keys of maps hold no map over Booleans or
+bit-vectors (`finFreeD`), as their lowerings are without repeats of their normal forms `canonD`. -/
 def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .RoundingModeType
   | .FunctionType _ _ | .PiType _ _ => true
@@ -973,9 +1000,9 @@ def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty
     (findData D (lowData M s tps)).isSome && (foNames D).contains (lowData M s tps)
   | .RefinementType _ T _ => ekTyOk D τ τs M T
   | .TupleType Ts => ekTysOk D τ τs M Ts && (findTuple D (trTs D (lowTys τs M Ts))).isSome
-  | .SetType A => ekTyOk D τ τs M A
+  | .SetType A => ekTyOk D τ τs M A && finFreeD D (lowTy τs M A)
   | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B &&
-    keyOkB D (lowTy τs M A) (lowTy τs M B)
+    (keyOkB D (lowTy τs M A) (lowTy τs M B) && finFreeD D (lowTy τs M A))
   | .SigmaType ps U => ekPsOk D τ τs M ps && ekTyOk D τ τs M U &&
     (findTuple D (trTs D (lowTys τs M (param_types ps ++ [U])))).isSome
   | _ => false
@@ -1002,6 +1029,18 @@ theorem ekTyOk_sigma {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty ×
       cases p
       simp only [ekPsOk, param_types, List.cons_append, ekTysOk, ← ih, Bool.and_assoc]
   simp only [ekTyOk, h]
+
+theorem ekTyOk_set {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)} {A : Ty}
+    (h : ekTyOk D τ τs M (.SetType A) = true) : ekTyOk D τ τs M A = true := by
+  simp only [ekTyOk, Bool.and_eq_true] at h; exact h.1
+
+theorem ekTyOk_set_free {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)} {A : Ty}
+    (h : ekTyOk D τ τs M (.SetType A) = true) : finFreeD D (lowTy τs M A) = true := by
+  simp only [ekTyOk, Bool.and_eq_true] at h; exact h.2
+
+theorem ekTyOk_map_free {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty × Id)} {A B : Ty}
+    (h : ekTyOk D τ τs M (.MapType A B) = true) : finFreeD D (lowTy τs M A) = true := by
+  simp only [ekTyOk, Bool.and_eq_true] at h; exact h.2.2
 
 /-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
 the type `T`: its elements are of `ekTyOk`, and the keys of a map are of the bridge. -/

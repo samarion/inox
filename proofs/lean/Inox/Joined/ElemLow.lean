@@ -677,7 +677,7 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
     rw [lowTy_sigma]
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ek_eqTys hF h.1
-  | .SetType A, h => ek_eqTy hF (A := A) h
+  | .SetType A, h => ek_eqTy hF (A := A) (ekTyOk_set h)
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
     have h1 := ek_eqTy hF h.1.1
@@ -732,10 +732,10 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
     rw [lowTy_sigma]
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ⟨ek_frags hF h.1, h.2⟩
-  | .SetType A, h => ⟨ek_frag hF (A := A) h, .inl (ek_eq hF h)⟩
+  | .SetType A, h => ⟨ek_frag hF (A := A) (ekTyOk_set h), .inl (ek_eq hF (ekTyOk_set h))⟩
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
-    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, KeyOk.ofB h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
+    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, KeyOk.ofB h.2.1, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
   | .BagType _, h
   | .PropType, h => by simp [ekTyOk] at h
 termination_by A => 2 * sizeOf A
@@ -824,7 +824,7 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
   | .SetType A, _, h, hok, _, hy => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨A', ys, rfl, hys⟩ := rep_set hy
-    have hok : ekTyOk D τ τs M A = true := hok
+    have hok : ekTyOk D τ τs M A = true := ekTyOk_set hok
     simp only [lowC, lowTy, HasV]
     refine ⟨erase_frag (ek_frag hF hok), ⟨ek_frag hF hok, .inl (ek_eq hF hok)⟩,
       hasVall_iff.mpr fun z hz => ?_⟩
@@ -839,7 +839,7 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     obtain ⟨⟨hA, hB⟩, hi⟩ := hok
     simp only [lowC, lowTy, HasV]
     refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA, ek_frag hF hB,
-      ⟨KeyOk.ofB hi, ek_eq hF hA, ek_eq hF hB⟩, ek_hasV hF hD hw hB hd,
+      ⟨KeyOk.ofB hi.1, ek_eq hF hA, ek_eq hF hB⟩, ek_hasV hF hD hw hB hd,
       hasEs_iff.mpr fun en hen => ?_⟩
     obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
     exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩

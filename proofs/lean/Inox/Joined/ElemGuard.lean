@@ -512,7 +512,7 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
     exact ⟨_, tuple_typedAs hO hTW hfr hus hl⟩
   | .SetType A, _, h, hok, hm, _, v, v', w, hv, hk, ht, hw => by
     obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp h
-    have hok : ekTyOk D τ τs M A = true := hok
+    have hok : ekTyOk D τ τs M A = true := ekTyOk_set hok
     simp only [lowTy] at hw ⊢
     obtain ⟨b, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTWs).mp hv
     obtain ⟨B, ws, rfl, hB, hFA, hws⟩ := hasV_set hw

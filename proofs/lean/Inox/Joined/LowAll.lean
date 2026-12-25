@@ -599,7 +599,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
     | SetType A =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hkT
       obtain ⟨A', ys, rfl, hys⟩ := rep_set hy
-      have hok : ekTyOk D τ τs M A = true := hok
+      have hok : ekTyOk D τ τs M A = true := ekTyOk_set hok
       simp only [lowA, lowTy, lowAl_eq, HasV]
       refine ⟨erase_frag (ek_frag hF hok), ⟨ek_frag hF hok, .inl (ek_eq hF hok)⟩,
         hasVall_iff.mpr fun z hz => ?_⟩
@@ -617,7 +617,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       simp only [Value.MapV.sizeOf_spec] at hsz
       simp only [lowA, lowTy, lowAe_eq, HasV]
       refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA,
-        ek_frag hF hB, ⟨KeyOk.ofB hi, ek_eq hF hA, ek_eq hF hB⟩,
+        ek_frag hF hB, ⟨KeyOk.ofB hi.1, ek_eq hF hA, ek_eq hF hB⟩,
         lowA_hasV hF hD hk n d B (by omega) hd h2 hB, hasEs_iff.mpr fun en hen => ?_⟩
       obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hen)
       have := List.sizeOf_lt_of_mem hab

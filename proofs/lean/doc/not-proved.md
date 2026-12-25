@@ -235,6 +235,15 @@ such a map a kind only where its values are of a sort without datatypes, functio
 keys (`keyTyped`), and its default is not read: the default of a table is that of the sort of its
 values, not the default of the Inox map.
 
+The joined layer types a variable of the query of a type of maps as the variable of the input
+(`ekTyOk`, `Inox/Joined/Read.lean`) where the keys are of the bridge (`keyOkB`, which decides
+`KeyOk`), so over Booleans and bit-vectors too. The elements of a set and the keys of a map are
+lowered without repeats of their normal forms `canonD` (`dedupTr`), which are those of the semantics
+only on values without maps over Booleans or bit-vectors (`canonK_eq_canonD`): `ekTyOk` refuses a set
+whose elements, or a map whose keys, hold such a map, also through the fields of the datatypes of the
+bridge (`finFreeD`), by a check, and `noFin_hasV` (`Inox/Joined/LowTyped.lean`) gives the lowering
+its distinct elements from it.
+
 Maps whose keys are the unit type or a datatype are still refused by the bridge, until the
 semantics counts the values of a datatype exactly at every depth of its sorts.
 
