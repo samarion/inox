@@ -2687,6 +2687,20 @@ theorem count_keyFin {D : List Data} {ss : List ADTSort} {cs : List Constructor}
   | TupleType Ts => simp only [trT] at hk; split at hk <;> simp [finKey] at hk
   | _ => first | exact absurd hA id | simp [trT, finKey] at hk
 
+/-- The bounded count of a type of the bridge over a listed finite sort is its count at any depth. -/
+theorem bounded_keyFin {D : List Data} {ss : List ADTSort} {cs : List Constructor} {c : Int}
+    {A : Ty} (hA : FragTy D A) (hk : finKey (trT D A) = true) :
+    bounded_count ss cs c A = some (Semantics.min ((keysOf (trT D A)).length : Int) c) := by
+  refine bounded_count_all ?_ fun _ => count_keyFin hA hk
+  cases A with
+  | BooleanType | BVType _ _ => simp [keyDepth]
+  | ADTType s args =>
+    cases args with
+    | nil => simp only [trT] at hk; split at hk <;> simp [finKey] at hk
+    | cons _ _ => simp [trT, finKey] at hk
+  | TupleType Ts => simp only [trT] at hk; split at hk <;> simp [finKey] at hk
+  | _ => first | exact absurd hA id | simp [trT, finKey] at hk
+
 open Classical in
 /-- Over keys of a listed finite sort, the keys of two maps cover their type exactly where every
 listed value is the value of one of their keys. -/
@@ -2704,7 +2718,7 @@ theorem keys_cover_keyFin {D : List Data} (hD : DataOk D) (hO : O.Sound) {P : Pr
     obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hb
     exact heq x hx q hq
   obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
-  simp only [keys_cover, ht, count_keyFin (ss := ss) (cs := cs) hA hk,
+  simp only [keys_cover, ht, bounded_keyFin (ss := ss) (cs := cs) hA hk,
     append_entries_eq]
   rw [distinct_keys_of hO _ hU (acc := []) (by simp) fun q hq => List.mem_map_of_mem hq]
   simp only [List.map_nil, Result.Ok.injEq, decide_eq_decide]
