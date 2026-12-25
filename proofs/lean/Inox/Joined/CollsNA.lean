@@ -28,11 +28,11 @@ def CloNA : Value → Prop
   | .ClosureV _ b _ => AsmsOk (fun _ => False) b
   | _ => True
 
-/-- What `Ask.colls` asks, and that closures at types of functions (`CloAsk`) have bodies without
-assumptions. -/
+/-- What `Ask.colls` asks, and that closures at types of functions, and at the types of opaque closures
+(`opaqueTy`, as `CloAsk` asks), have bodies without assumptions. -/
 def Ask.collsNA (O : Oracle) (P : Program) : Ask
   | .FunctionType _ _, v => CloNA v
-  | .PiType _ _, v => CloNA v
+  | .PiType ps _, v => ∀ Ts, ps = [.Param "$opaque" (.TupleType Ts)] → CloNA v
   | T, v => Ask.colls O P T v
 
 mutual
@@ -123,7 +123,7 @@ theorem Ask.colls_of_collsNA {T : Ty} {v : Value} (h : Ask.collsNA O P T v) : As
 /-- `Ask.colls` gives `Ask.collsNA` at values without closures. -/
 theorem collsNA_of_noClo {T : Ty} {v : Value} (h : Ask.colls O P T v) (hn : noCloV v = true) :
     Ask.collsNA O P T v := by
-  cases T <;> first | exact h | exact cloNA_of_noClo hn
+  cases T <;> first | exact h | exact cloNA_of_noClo hn | exact fun _ _ => cloNA_of_noClo hn
 
 /-- Values that the semantics admits, without closures, are as `Ask.collsNA` asks. -/
 theorem tcva_collsNA_of_admitted {P' : Program} {T : Ty} {v : Value}
@@ -161,7 +161,7 @@ theorem lamsAt_collsNA {Pa : Program} {GT : List (Callee × List Ty × List Ty �
 assumption. -/
 theorem cloAsk_collsNA {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {env : Env}
     (h : CloAsk (Ask.collsNA O P) Ts U (.ClosureV ps b env)) : AsmsOk (fun _ => False) b :=
-  h.elim id id
+  h.elim id fun h => h Ts rfl
 
 /-- The function bodies of the program come to no assumption. -/
 def FunsNA (P : Program) : Prop :=

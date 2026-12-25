@@ -146,14 +146,16 @@ variable {O : Oracle} {A : Ask} {P P' : Program} {R : InputRead} {T B U : Ty}
 its type are, where its results are refined: the guard on the result and the parameters `xs` of a
 dependent type, in the environment that the refinement of the result reads. -/
 theorem guard_of_resultsRefined (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
-    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : resultTy T = .RefinementType y B p)
+    (hT : isArrow T = true)
+    (hA : ∀ {vs}, TCVLA A P (erase_all (paramTys T)) vs → TCVLA (.admitted O P) P (erase_all (paramTys T)) vs)
+    (hres : resultTy T = .RefinementType y B p)
     {f : Value} (hRR : ResultsRefined O R T f) {vs : List Value} (hvs : TCVLA A P (erase_all (paramTys T)) vs)
     {n : Int} {r : Value} (hr : apply O P true n f vs = .Ok r) :
     ∃ fuel w, eval O P true fuel (.Env [] (.Binding y r :: bindsOf (refParams T) vs)) p = .Ok w ∧
       value_holds O P w = true := by
   subst hRP
   have hargs : List.Forall₂ (ArgOf O R) vs (paramTys T) := by
-    have key : ∀ {Ts : List Ty} {vs : List Value}, TCVLA A R.program (erase_all Ts) vs →
+    have key : ∀ {Ts : List Ty} {vs : List Value}, TCVLA (.admitted O R.program) R.program (erase_all Ts) vs →
         List.Forall₂ (ArgOf O R) vs Ts := by
       intro Ts
       induction Ts with
@@ -161,8 +163,8 @@ theorem guard_of_resultsRefined (hO : O.Sound) (hTW : O.Answered) (hRP : R.progr
       | cons t Ts ih =>
         intro vs h
         cases h with
-        | cons h1 h2 => exact .cons ⟨ofTy_of_tcv h1, tcva_mono hA h1⟩ (ih h2)
-    exact key hvs
+        | cons h1 h2 => exact .cons ⟨ofTy_of_tcv h1, h1⟩ (ih h2)
+    exact key (hA hvs)
   have hRA := hRR vs hargs n r hr
   -- the refinement of the result, in the environment of the arguments
   have href : ∀ E, O.has_type R.program E r (.RefinementType y B p) = true →
@@ -200,7 +202,9 @@ theorem tcva_bool {A : Ask} {P : Program} {w : Value} (h : TCVA A P .BooleanType
 closures of the body and of the guard have the results that they have in `P`: the results of the closure of the body
 are refined (`ResultsRefined`) and of `TCVA` at `U`, and the guard gives `TCVA` Booleans. -/
 theorem guard_passes (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
-    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : resultTy T = .RefinementType y B p)
+    (hT : isArrow T = true)
+    (hA : ∀ {vs}, TCVLA A P (erase_all (paramTys T)) vs → TCVLA (.admitted O P) P (erase_all (paramTys T)) vs)
+    (hres : resultTy T = .RefinementType y B p)
     (hRR : ResultsRefined O R T (.ClosureV cps c (.Env [] [])))
     (hself : AppAgree O A P P' (erase_all (paramTys T)) (.ClosureV cps c (.Env [] []))
       (.ClosureV cps c (.Env [] [])))
@@ -244,7 +248,9 @@ have the same results, the results of the closure of the body are refined (`Resu
 of `TCVA` at `U`, and the guard gives `TCVA` Booleans: where the closure of the body has a result,
 the guard passes. -/
 theorem appAgree_guardWrap (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
-    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : resultTy T = .RefinementType y B p)
+    (hT : isArrow T = true)
+    (hA : ∀ {vs}, TCVLA A P (erase_all (paramTys T)) vs → TCVLA (.admitted O P) P (erase_all (paramTys T)) vs)
+    (hres : resultTy T = .RefinementType y B p)
     (hRR : ResultsRefined O R T (.ClosureV cps c (.Env [] [])))
     (hself : AppAgree O A P P' (erase_all (paramTys T)) (.ClosureV cps c (.Env [] []))
       (.ClosureV cps c (.Env [] [])))
@@ -430,8 +436,9 @@ guard on the result and the parameters `refParams T` of a dependent type is admi
 (`admitted_guard`). -/
 theorem appAgree_guardWrap_interp (hTW : O.Answered) {R : InputRead}
     (hRP : R.program = .Program fs cs ss is eq ft)
-    (hA : ∀ T v, A T v → Ask.admitted O (.Program fs cs ss is eq ft) T v)
     {T B U : Ty} {y y0 : Id} {qs qs' : List Id} {c p : Expr} (hT : isArrow T = true)
+    (hA : ∀ {vs}, TCVLA A (.Program fs cs ss is eq ft) (erase_all (paramTys T)) vs →
+      TCVLA (.admitted O (.Program fs cs ss is eq ft)) (.Program fs cs ss is eq ft) (erase_all (paramTys T)) vs)
     (hres : resultTy T = .RefinementType y B p) (hRR : ResultsRefined O R T (interpClosure T qs c))
     (hself : AppAgree O A (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) (erase_all (paramTys T))
       (interpClosure T qs c) (interpClosure T qs c))
