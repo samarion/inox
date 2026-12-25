@@ -3831,7 +3831,21 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               obtain ⟨T1, hT1, -⟩ := lookup_of_mem hm
               obtain ⟨v, hv, -⟩ := hVO _ _ hT1
               rw [lookup_app_ok hv, hv]) bad)
-          hGoodX ?_ ?hPlowQ 5
+          hGoodX ?_ ?hPlowQ ?hPlowS (fun _ => rfl) 5
+        case hPlowS =>
+          -- the Boolean bodies get stuck in the query where they do in the input
+          rintro c vars bsX hgX ⟨⟨B1, hE⟩, -⟩ - q q' hl hpI m hs
+          obtain ⟨m', hm'⟩ := Inox.Lowered.lowers_stuck0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl
+            hRef hMerge hBase hPS hpI (L.sig_tyOk0 R hO) ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hl)
+            hE rfl hs
+          refine ⟨max m' 1, ?_⟩
+          have hm1 := (Inox.FMono.feval_mono_all hO (le_max_left m' 1) _ _).stuck hm'
+          unfold lamSub lamSubW at hm1
+          split at hm1
+          · next hsc =>
+            exact (Inox.Subst.feval_substC_eq hO (by omega) hsc
+              (hCs false bsX (fun h => by cases h) hgX)).trans hm1
+          · exact hm1
         case hPlowQ =>
           -- the bodies that the query states as propositions, lowered at their truth
           intro A hA c vars bsX hgX hcx htf q q' hpl ⟨f0, hf0⟩

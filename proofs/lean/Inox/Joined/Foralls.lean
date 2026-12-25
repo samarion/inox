@@ -7608,27 +7608,30 @@ it does (`plow`, in the context under the parameters, with the quantifiers of fe
 parameters have names that no other variable of the query has. Where the query states the body as a
 proposition, and there are no guards, the body is lowered to it by `plowQ`, at its truth. Outside of all bindings, a parameter of
 a type of function values that mentions the variables `vs` of the input may be guarded by a typing symbol of
-`tysD` (`LetCtx.depTys`), where no parameter is a variable of the types of these. -/
+`tysD` (`LetCtx.depTys`), where no parameter is a variable of the types of these. A body that is not a
+proposition may get stuck, under `PartialFunctions`: `plowS` then says that the body of the query gets
+stuck where it does. -/
 def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty)
     (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (tysD : List (Id × LK × Ty × List (Id × Expr))) (vs : List Id)
     (ge fe : Ty → Option (Ty × LK)) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
-    (plow plowQ : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool) :
+    (plow plowQ : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool)
+    (plowS : LetCtx → Expr → Expr → Bool) :
     Nat → LetCtx → Expr → Expr → Bool
   | n + 1, c, .Forall ps b, .PropAssume (.Forall ps' e') (.BooleanLiteral true) =>
-    S.tenv.isEmpty && Inox.FMono.propForm b &&
       match guardedParamsD S M tys (c.depTys tysD) vs (param_ids ps) ge fe (guardCalls 100 (.Forall ps' e')) ps
           (param_ids ps') with
       | some (qs', ks, gs) =>
         let g := guardsE (param_ids qs') gs
         let b' := if g.isEmpty then e' else concl e'
+        (Inox.FMono.propForm b || plowS (c.under dt ps (param_ids qs') ks) b b') &&
         decide (param_ids qs').Nodup && (param_ids qs').all (fun x => (Γt.lookup x).isNone) &&
           Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
           (!Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' &&
-            plow (lowerForallP S dt M tys tysD vs ge fe D Sq Γt plow plowQ n) (c.under dt ps (param_ids qs') ks) b b' ||
+            plow (lowerForallP S dt M tys tysD vs ge fe D Sq Γt plow plowQ plowS n) (c.under dt ps (param_ids qs') ks) b b' ||
           -- a body that the query states as a proposition, such as a disjunction of propositions
           g.isEmpty && Inox.FMono.propForm b' &&
-            plowQ (lowerForallP S dt M tys tysD vs ge fe D Sq Γt plow plowQ n) (c.under dt ps (param_ids qs') ks) b b')
+            plowQ (lowerForallP S dt M tys tysD vs ge fe D Sq Γt plow plowQ plowS n) (c.under dt ps (param_ids qs') ks) b b')
       | none => false
   | _, _, _, _ => false
 
@@ -7668,11 +7671,13 @@ def plowQIn (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → 
   plowT (qLeaf R r L A) 1000 c true q q'
 
 /-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers, or `plowQIn` where
-the query states them as propositions. -/
+the query states them as propositions, and whose Boolean bodies are lowered to what gets stuck where they
+do by `lowersCheck`. -/
 def quantProp [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
   lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys L.tysD (R.vars.map Prod.fst)
     (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) (plowQIn R r L) 5 c e e'
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) (plowQIn R r L)
+    (fun c q q' => lowersCheck (L.sig R) 1000 c.Γ q (lamSub L q') .prim) 5 c e e'
 
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
 mentions, or for a quantifier that it needs no instance of. -/

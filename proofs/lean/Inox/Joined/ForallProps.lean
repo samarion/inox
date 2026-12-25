@@ -120,9 +120,14 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
     (hPlowQ : ∀ A, QuantsOk G O Ps P S C Cd CT Good (· = E0) A → ∀ c vars bsX, Good bsX →
       LowCtxOk G O Ps P S C Cd CT c vars bsX → c.top = false → ∀ q q', plowQ A c q q' = true →
       (∃ f, ftruth noGraph O Ps f (.Env [] vars) q = .Ok true) →
-      EvAt (fun m => ftruth G O P m (.Env [] bsX) q') true) :
+      EvAt (fun m => ftruth G O P m (.Env [] bsX) q') true)
+    {plowS : LetCtx → Expr → Expr → Bool}
+    (hPlowS : ∀ c vars bsX, Good bsX → LowCtxOk G O Ps P S C Cd CT c vars bsX → c.top = false →
+      ∀ q q', plowS c q q' = true → partialFns Ps = true → ∀ m,
+      feval noGraph O Ps m (.Env [] vars) q = .Stuck → ∃ m', feval G O P m' (.Env [] bsX) q' = .Stuck)
+    (hPP : partialFns Ps = true → partialFns P = true) :
     ∀ n, QuantsOk G O Ps P S C Cd CT Good (· = E0)
-      (lowerForallP S (declTy Ps) M tys tysD vs ge fe D Sq Γt plow plowQ n) := by
+      (lowerForallP S (declTy Ps) M tys tysD vs ge fe D Sq Γt plow plowQ plowS n) := by
   intro n
   induction n with
   | zero => intro c vars bsX _ _ _ e e' h; simp [lowerForallP] at h
@@ -144,13 +149,11 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
   case h_2 => cases h
   case h_1 _ _ _ ps b ps' e1 hn =>
   cases hn
-  simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨hS0, hpf⟩, h⟩ := h
   split at h
   case h_2 => cases h
   case h_1 qs' ks gs hps =>
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨hnd, hfr⟩, hq⟩, hbody⟩ := h
+  obtain ⟨⟨⟨⟨hpS, hnd⟩, hfr⟩, hq⟩, hbody⟩ := h
   generalize hb' : (if (guardsE (param_ids qs') gs).isEmpty = true then e1 else concl e1) = b' at *
   have hq := Inox.Lowered.exprEq_eq _ _ _ hq
   obtain ⟨fuel, ht⟩ := ht
@@ -166,7 +169,7 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
       simp only [occurs_free, Bool.or_eq_true]
       exact .inl (occurs_free_params_of_mem hm hz fun hzp => by simp [hQ.2 z hzp] at hz)⟩)
     (capture (.Env [] bsX) (.Forall qs' (.BooleanLiteral true)))
-  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' _ => ?_
+  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' hns => ?_
   obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
   obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
   have hlk := lookup_bind_all bsX hnd hbs'
@@ -190,15 +193,23 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
       fun z ⟨hv, _, hz⟩ => by
         rw [← hv]
         exact Inox.Local.agree_capture _ _ _ z hz
+    have hfr' : ∀ x ∈ param_ids qs', Γt.lookup x = none := fun x hx => by
+      simpa using List.all_eq_true.mp hfr x hx
     obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
-      rintro - ⟨bs, hbs⟩ ⟨ms, hms⟩
+      rintro hpI ⟨bs, hbs⟩ ⟨ms, hms⟩
       simp only [finstanceA, hbs] at hms
-      exact propForm_not_stuck hpf hms)
+      rcases hpS with hpf | hpS
+      · exact propForm_not_stuck hpf hms
+      · -- a Boolean body that gets stuck: so does that of the query, whose instances don't
+        obtain ⟨m', hm'⟩ := hPlowS _ _ _ (hGood _ _ _ _ hg hbs' hfr')
+          ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpS hpI ms hms
+        refine hns (hPP hpI) ⟨bs', hbs'⟩ ⟨max m' 1, ?_⟩
+        simp only [finstanceA, hbs']
+        exact underGuards_stuck (hall ▸ hge _ (by omega))
+          ((Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).stuck hm'))
     simp only [ftinstanceA] at hm
     split at hm
     · next bs hbs =>
-      have hfr' : ∀ x ∈ param_ids qs', Γt.lookup x = none := fun x hx => by
-        simpa using List.all_eq_true.mp hfr x hx
       rcases hbody with ⟨⟨hfe, hsh⟩, hpl⟩ | ⟨⟨hgE, -⟩, hplQ⟩
       · obtain ⟨N, hN⟩ := hPlow _ ih _ _ _ (hGood _ _ _ _ hg hbs' hfr')
           ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpl ⟨m, hm⟩
