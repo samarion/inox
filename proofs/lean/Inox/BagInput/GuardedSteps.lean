@@ -3,6 +3,8 @@ module
 
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.GuardedTransfer
+public import Inox.Joined.CollsNA
+public import Inox.Joined.EqAlikeOf
 import all Inox.Semantics
 
 @[expose] public section
@@ -542,6 +544,53 @@ theorem interpsAgreeAt_guard_back (hO : O.Sound) (hB : BodiesTyped A P0 is)
           rw [(eval_guardWrap hnd (hl1.symm.trans hlx) hl1 hl2 hpq hxq hy0 hy0x).2
             ⟨hloc.trans hR, by simp only [List.cons_append, List.append_assoc, List.append_nil]; rw [hloc']; exact hgt⟩]
           exact ⟨N, hN⟩
+
+end
+
+/-! ## Evaluation without interpretations -/
+
+section
+variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {eq : FunctionEquality}
+  {ft : FunctionTypes}
+
+/-- A program without interpretations accepts no table with an instance of an uninterpreted function, so the
+interpretations agree vacuously. -/
+theorem interpsAgreeAt_noInterps {A : Ask} {O₁ O₂ : Oracle} {P₁ P₂ : Program} (n : Int) :
+    InterpsAgreeAt A (.Program fs cs ss [] eq ft) O₁ P₁ O₂ P₂ n := by
+  intro GT hGT f tps Ts U hf
+  obtain ⟨_, _, _, _, _, _, hl, -⟩ := findInterp_sig hGT hf
+  simp [pIs, lookup_interpretation] at hl
+
+/-- **Evaluation agrees in two programs that differ only in their interpretations**, with any answers and at every
+fuel, for the expressions that type check in the program without interpretations, so that they call no
+interpretation, with values without closures: where the functions come to no assumption and no sort has an
+equality of its own. -/
+theorem evAgree_noInterps (hO : O.Sound) (hF : FunsNA (.Program fs cs ss [] eq ft)) (hs : noEqs ss = true)
+    (is is' : List Interpretation) (qa qb : Question → Bool) (n : Int) :
+    EvAgree (Ask.collsNA O (.Program fs cs ss [] eq ft)) (.Program fs cs ss [] eq ft) (fun _ => False)
+      (O.withAnswers qa) (.Program fs cs ss is eq ft) (O.withAnswers qb) (.Program fs cs ss is' eq ft) n := by
+  have hIN : InterpsNA (.Program fs cs ss [] eq ft) := fun _ _ _ _ _ _ _ _ hl => by
+    simp [pIs, lookup_interpretation] at hl
+  have : EvalAdmits (Ask.collsNA O (.Program fs cs ss [] eq ft)) (.Program fs cs ss [] eq ft) :=
+    evalAdmits_collsNA hF hIN
+  have hEq : EqAlike O (.Program fs cs ss [] eq ft) (.Program fs cs ss is eq ft) :=
+    eqAlike_of_noEqs hO.toSoundRest rfl rfl hs
+  have : CollsIn (Ask.collsNA O (.Program fs cs ss [] eq ft)) (O.withAnswers qa) (.Program fs cs ss [] eq ft)
+      (.Program fs cs ss is eq ft) := collsIn_collsNA_with hO hEq qa
+  have : CollsIn (Ask.collsNA O (.Program fs cs ss [] eq ft)) (O.withAnswers qa).unguarded
+      (.Program fs cs ss [] eq ft) (.Program fs cs ss is eq ft) :=
+    collsIn_collsNA hO (Oracle.soundRest_withAnswers hO.toSoundRest qa).unguarded hEq
+  have hAl : ∀ js, AlikeBut (.Program fs cs ss [] eq ft) (.Program fs cs ss js eq ft) := fun _ => rfl
+  have H := agreeSteps_withAnswers (A := Ask.collsNA O (.Program fs cs ss [] eq ft))
+    (P := .Program fs cs ss [] eq ft) (Pu := .Program fs cs ss [] eq ft) (P₁ := .Program fs cs ss is eq ft)
+    (P₂ := .Program fs cs ss is' eq ft) hO.toSoundRest qa qb (hAl is) (hAl is)
+    (hAl is') (EqTyIn.of_all fun _ _ h => h) (fun n _ => interpsAgreeAt_noInterps n)
+    (fun n _ => interpsAgreeAt_noInterps n)
+  exact (evAgree_steps (Oracle.soundRest_withAnswers hO.toSoundRest qa) (hAl is) (hAl is') (hAl is)
+    (hAl is') H (asmsIn_collsNA hF)
+    (typedBy_in (Oracle.soundRest_withAnswers hO.toSoundRest qa) (hAl is) fun n => interpsTypedAt_nil rfl n)
+    (typedBy_in (Oracle.soundRest_withAnswers hO.toSoundRest qa).unguarded (hAl is)
+      fun n => interpsTypedAt_nil rfl n) n).1
 
 end
 
