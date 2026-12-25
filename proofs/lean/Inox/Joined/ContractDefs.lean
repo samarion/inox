@@ -147,7 +147,7 @@ mutual
 /-- The check of `CtOk`, with functions that are `total` or partial. -/
 def ctCheck (total er opn both same : Bool) (Γ : List (Id × Ty)) : Ty → Bool
   | .RefinementType x B p => ctCheck total er opn both same Γ B &&
-    predCheck cs ss GT ((x, B) :: Γ) p && (both || foTy ss (foSorts cs ss) (erase B))
+    predCheck cs ss GT ((x, B) :: Γ) p && (both || foTy ss (foSorts cs ss) (erase B) && foKeys cs ss (erase B))
   | .TupleType Ts => ctChecks total er opn both same Γ Ts
   | .FunctionType As U => er && freeFnTy total (.FunctionType As U) ||
     (tcvTys ss (tcvSorts cs ss) (erase_all As) &&
@@ -171,7 +171,7 @@ def ctChecks (total er opn both same : Bool) (Γ : List (Id × Ty)) : List Ty �
 def ctCheckP (total er opn both same : Bool) (Γ : List (Id × Ty)) : List Param → Bool
   | [] => true
   | .Param x T :: ps => ctCheck total er opn both same Γ T &&
-    (both || foTy ss (foSorts cs ss) (erase T)) && ctCheckP total er opn both false ((x, T) :: Γ) ps
+    (both || foTy ss (foSorts cs ss) (erase T) && foKeys cs ss (erase T)) && ctCheckP total er opn both false ((x, T) :: Γ) ps
 end
 
 /-- **The check of the contracts inside a type**: its predicates type check, and the parameters of

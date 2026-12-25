@@ -33,7 +33,7 @@ theorem vk_mmap_none {K : CMap} {A B : Option Ty} {k w : LK} {v v' : Value}
     (h : VK K C (.mmap A B k w) v v' CT) : VK K C (.mmap none none k w) v v' CT := by
   obtain ⟨u, r, h⟩ := vk_rep.mp h
   refine vk_rep.mpr ⟨u, r, ?_⟩
-  cases u <;> cases v' <;> exact h
+  cases u <;> cases v' <;> first | exact h | exact ⟨K.keyTag_none _, h.2⟩
 
 /-- A proposition is only of the kind of any value where it has a lowering. -/
 theorem vk_prop_any {T : Id → List Ty → Option (Id × List LK)} {K : CMap} {k : LK}
@@ -860,7 +860,8 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
   ans _ _ _ _ _ _ _ h := by cases h
-  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcl hcoll
+  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq
+    (LSig.keysInfIn_cmap hC.wrapInf) hr hcl hcoll
   good _ _ _ _ _ := hcd _
   pre _ _ _ _ := hcd _
   call h := absurd h (by rw [hsep]; simp)
@@ -1326,7 +1327,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
+    (hLv : Inox.FMono.Lv Gs O Ps A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, S.loose = false →
       QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
@@ -1342,6 +1343,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r) :
     ∀ n : Nat, n ≤ N → BothAt Gs G O Ps P S A C Cd CT n := by
+  have hAle := hLv.le hO
+  have hAl := hLv.local hO
   have hR : ∀ {e : LK}, clK S.eqSorts S.clSorts e = true →
       ElRel O Ps P fun a b => VH S.kinds Cd S.cmap C e a b CT := hSrc.keeps.el
   intro n
@@ -3211,7 +3214,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · cases hv
     · cases hv
     · cases hv
-  | @constMap Θ _ d d' K V A0 B0 kk w g tps hg hK hV _ ihd =>
+  | @constMap Θ _ d d' K V A0 B0 kk w g tps hg hK hV hkt _ ihd =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihd := ihd.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -3220,10 +3223,17 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · next dv hd =>
       cases hv
       obtain ⟨hkd, dv', rd, Ne1, Ue1, e1⟩ := ihd Bf env env' hΓ hTy fuel hfn dv hd
-      obtain ⟨A', B', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
+      obtain ⟨A', B', hA', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
+      have ht : S.cmap.KeyTag A0 A' := by
+        have hkt : (S.constKey g).any (S.keyTyB A0) = true := hkt
+        cases hck : S.constKey g with
+        | none => simp [hck] at hkt
+        | some K' =>
+          rw [hck, Option.any_some] at hkt
+          rw [hA' K' hck]; exact LSig.keyTag_of_keyTyB hkt
       refine ⟨.mmap (fun a b h => by simp at h) (fun a b h => by simp at h) hkd
           (storedAt_resolve hO hTy hK) (storedAt_resolve hO hTy hV) rfl hSrc.keeps.coll.nil,
-        .MapV A' B' [] dv', vk_nil_map rd, max (max Bf Ne1) 2,
+        .MapV A' B' [] dv', vk_nil_map ht rd, max (max Bf Ne1) 2,
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, feval_listA, e1 f (by omega)]
       exact hc f (by omega)
@@ -4435,7 +4445,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       have hTyf : TyOk O ((S.at Θ).scope o tparams).tenv
           (Env.Env (bind_types tparams tps (env_types env)) bs) := tyOk_scope hO hTy hi
       obtain ⟨v1, hv1, hsame⟩ :=
-        (hTo A hAle hAl hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).1 v hbody
+        (hTo A hLv (hLv.local hO) hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf
+          (fuel - 1)).1 v hbody
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := (ihn m (Nat.lt_succ_self m) hlow).1 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
@@ -6068,7 +6079,7 @@ theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
+    (hLv : Inox.FMono.Lv Gs O Ps A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, S.loose = false →
       QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
@@ -6100,7 +6111,7 @@ theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm
   fun n => lowers_bothN (N := n) hO hF hC hG hSrc
     (fun _ _ _ g ks k hg w hcd j B hc hb vs vs' hHas hvrs fuel _ r hr =>
       hApp g ks k hg w hcd j B hc hb vs vs' hHas hvrs fuel r hr)
-    hUn hUnT hGF hLamC hInl hRef hMerge hBase hAle hAl hA hAs n (Nat.le_refl n)
+    hUn hUnT hGF hLamC hInl hRef hMerge hBase hLv hA hAs n (Nat.le_refl n)
 
 end Evaluation
 

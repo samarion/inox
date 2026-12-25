@@ -1569,8 +1569,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · cases h
       · split at h
         · simp only [Bool.and_eq_true] at h
-          obtain ⟨⟨⟨⟨hg, hs⟩, hK⟩, hV⟩, hd⟩ := h
-          exact .weaken (.constMap hg hK hV (ih _ _ _ _ hd)) hs
+          obtain ⟨⟨⟨⟨⟨hg, hs⟩, hK⟩, hV⟩, hk⟩, hd⟩ := h
+          exact .weaken (.constMap hg hK hV hk (ih _ _ _ _ hd)) hs
         · cases h
       · split at h
         · next x y revInit hrev =>

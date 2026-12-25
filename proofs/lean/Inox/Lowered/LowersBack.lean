@@ -250,20 +250,20 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
     BackHyps G O Ps P S C Cd CT where
   hO := hO
   both := lowers_both hO hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-    (Asm.Le.refl _) Inox.FLocal.asmC_local
+    (Inox.FMono.Lv.asmC hO)
     (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-      (dstar noGraph O Ps)).1
+      _ (Inox.FMono.Lv.asmC hO)).1
     (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-      (dstar noGraph O Ps)).2
+      _ (Inox.FMono.Lv.asmC hO)).2
   fa := (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-    (dstar noGraph O Ps)).1 hX.noLoose
+    _ (Inox.FMono.Lv.asmC hO)).1 hX.noLoose
   stuck := fun h B env env' hΓ hTy fuel hs =>
     lowers_stuck hO hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      (Asm.Le.refl _) Inox.FLocal.asmC_local
+      (Inox.FMono.Lv.asmC hO)
       (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-        (dstar noGraph O Ps)).1
+        _ (Inox.FMono.Lv.asmC hO)).1
       (lowers_asm hO hTW hF hC (ans_none hG) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-        (dstar noGraph O Ps)).2
+        _ (Inox.FMono.Lv.asmC hO)).2
       (fun _ _ _ _ _ _ => hpS) hSP hX.noLoose (hPS hpS hSP).1 (hPS hpS hSP).2.1 (hPS hpS hSP).2.2.1 (hPS hpS hSP).2.2.2
       fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
   hSP := hSP
@@ -3562,8 +3562,8 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       obtain ⟨Nb, rb, hrb, hNb⟩ := halts_stable hO
         (ihm m0 (Nat.lt_succ_self m0) hlow 0 _ _ (envOk_params hl 0) hTyf (fuel - 1) (by omega)
           _ (peel_ok _ hbody).choose_spec)
-      obtain ⟨m1, -, hm1⟩ := ((hTo (asmC noGraph O Ps) (Asm.Le.refl _) Inox.FLocal.asmC_local
-        H.hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (max Nb 0)).2 hSP).2
+      obtain ⟨m1, -, hm1⟩ := ((hTo (asmC noGraph O Ps) (Inox.FMono.Lv.asmC hO) Inox.FLocal.asmC_local
+        H.hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf (max Nb 0)).2 hSP).2
         (by omega) (by rw [hNb _ (by omega)]; exact hrb)
       obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO ⟨m1, hm1⟩
       refine ⟨max (max N0 (N1 + 1)) 1, ?_⟩
@@ -4544,7 +4544,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     obtain ⟨zs, hzs⟩ := Compared.so_map_take hO (fuel := F) (hc hok) (d := d1)
       (fun a b hm => ⟨by simp [cmpVals, valParts, mem_entryKeys hm], h1k a b hm⟩) dks drest
     simp [set_elems, hrest, hzs])
-  case constMap d d' K V A B kk w g tps hg hK hV hd ihd =>
+  case constMap d d' K V A B kk w g tps hg hK hV _ hd ihd =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv
     obtain ⟨vs, hvs⟩ := invoke_args_ok hv

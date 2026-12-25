@@ -6,7 +6,7 @@ public import Inox.Lowered.Kinds
 public import Inox.Lowered.Shape
 public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
-public import Inox.FLocal
+public import Inox.Levels
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -1525,7 +1525,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .FiniteMap [] d K V, .FunctionInvocation g _ [d'] =>
       match collKind S Γ k (.FiniteMap [] d K V) with
       | some (.mmap A B kk w) => S.consts g && Sub (.mmap A B kk w) k &&
-        storedAtB S.tenv A K && storedAtB S.tenv B V && lowersCheck S n Γ d d' w
+        storedAtB S.tenv A K && storedAtB S.tenv B V && (S.constKey g).any (S.keyTyB A) &&
+          lowersCheck S n Γ d d' w
       | _ => false
     | .FiniteMap (p :: ps) d K V, .MapUpdated m' x' y' =>
       match (p :: ps).reverse with
@@ -2611,7 +2612,8 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   argument (`ConstOk`), which Logos reads where it doesn't read constant arrays. -/
   | constMap {Γ : Id → Option (Expr × LK)} {d d' : Expr} {K V : Ty} {A B : Option Ty} {kk w : LK}
       {g : Id} {tps : List Ty} (hg : S.consts g = true) (hK : storedAtB Θ A K = true)
-      (hV : storedAtB Θ B V = true) (hd : LowersAt S Θ Γ d d' w) :
+      (hV : storedAtB Θ B V = true) (hk : (S.constKey g).any (S.keyTyB A) = true)
+      (hd : LowersAt S Θ Γ d d' w) :
       LowersAt S Θ Γ (.FiniteMap [] d K V) (.FunctionInvocation g tps [d']) (.mmap A B kk w)
   /-- A non-empty finite map, updating a finite map prefix with each key-value pair
   left-to-right (matching `eval_map_entries`). -/
@@ -2797,16 +2799,18 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 
 /-- The body `b1` may stand for `b`, the body of a function of the input of the parameters
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
-has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
-decided (`Asm`) from the variables that they capture, and in a program with partial functions it
-is stuck where `b` is, and terminates only where `b` does. The constructors that the kinds of `S` are about are those of `Ps`,
-at the type arguments of their instances. -/
-def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK)
-    (k : LK) (b b1 : Expr) : Prop :=
-  ∀ A : Asm, A.Le (asmC Gs O Ps) → Inox.FLocal.ALocal A →
+has the value of `b` where `b` has one, with the same fuel and at every level of the truth of
+quantifiers and of assumptions (`FMono.Lv`), and in a program with partial functions it
+is stuck where `b` is, and terminates only where `b` does. The type parameters have the types `Θ`,
+and the constructors that the kinds of `S` are about are those of `Ps`, at the type arguments of
+their instances. -/
+def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (Θ : List (Id × Ty))
+    (params : List Id) (ks : List LK) (k : LK) (b b1 : Expr) : Prop :=
+  ∀ A : Asm, Inox.FMono.Lv Gs O Ps A → Inox.FLocal.ALocal A →
     (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps) →
     ∀ (Cd : Vals) tys vs bs,
-    Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs →
+    TyOk O Θ (.Env tys bs) → ∀ fuel,
       (∀ v, fevalA A Gs O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A Gs O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
       (S.isPartial = true →
@@ -2815,9 +2819,9 @@ def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id
         (0 ≤ fuel → fevalA A Gs O Ps fuel (.Env tys bs) b1 ≠ .OutOfFuel →
           ∃ m, 0 ≤ m ∧ fevalA A Gs O Ps m (.Env tys bs) b ≠ .OutOfFuel))
 
-theorem BodyTo.refl {Gs : Graph} {O : Oracle} {Ps : Program} {S : LSig} {params : List Id}
-    {ks : List LK} {k : LK} {b : Expr} : BodyTo Gs O Ps S params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => ⟨id, fun h0 h => ⟨_, h0, h⟩⟩⟩
+theorem BodyTo.refl {Gs : Graph} {O : Oracle} {Ps : Program} {S : LSig} {Θ : List (Id × Ty)}
+    {params : List Id} {ks : List LK} {k : LK} {b : Expr} : BodyTo Gs O Ps S Θ params ks k b b :=
+  fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => ⟨id, fun h0 h => ⟨_, h0, h⟩⟩⟩
 
 /-- The functions of `S` are those of `Ps`, and where the graph `Gs` of `Ps` doesn't answer them,
 their bodies, at each of the instances that `S` lowers, or what the simplifications of the input
@@ -2828,7 +2832,7 @@ def Funs (Gs : Graph) (O : Oracle) (Ps P : Program) (S : LSig) : Prop :=
     ∃ tparams params params' body body1 body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
-      BodyTo Gs O Ps S params ks k body body1 ∧
+      BodyTo Gs O Ps S (S.scope o tparams).tenv params ks k body body1 ∧
       Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
@@ -2885,6 +2889,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) := by intros; simp_all
   /-- the sorts of `P` have no equalities of their own, as those of Logos don't -/
   noEq : ∀ c, sort_equality P c = none
+  /-- the datatypes that wrap the integers of type parameters have no count in the lowered program,
+  as the keys of the maps that it lowers maps over type parameters to -/
+  wrapInf : ∀ s', S.wrapSort s' = true → NoCount P (.ADTType s' [])
   /-- the fields of the datatypes of `eqSorts` are of kinds whose equality the lowering keeps -/
   elFields : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
     elKs S.eqSorts ks = true := by intros; simp_all

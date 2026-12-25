@@ -27,6 +27,12 @@ open Inox.Encoded (IsPrim)
 open Inox.Quotient (Ev Veq Shape HasS Laws ctorSort leastX leastX_spec choiceX_least hasX_adt_unique
   hasX_of_hasS_quot Lows LowQ GLaws XEq EqvH HasX BoolRep AgreeX)
 
+/-- The kinds of keys whose type the semantics counts as infinite in every program: the integers,
+the reals and the strings. -/
+def keyKindInf : LK → Bool
+  | .int | .real | .str => true
+  | _ => false
+
 mutual
 /-- The kinds of the representations of quotients, whose equality the lowering keeps: integers,
 Booleans, reals, strings, characters, bit-vectors (signed ones also where they are lowered to their
@@ -38,13 +44,29 @@ def repKind (E : Id → Bool) : LK → Bool
   | .data s => E s
   | .tuple ks => repKinds E ks
   | .mset _ e => repKind E e
-  | .mmap _ _ k w => repKind E k && repKind E w
+  | .mmap A _ k w => repKind E k && repKind E w && (A.any infKey && keyKindInf k)
   | _ => false
 /-- `repKind` of each kind. -/
 def repKinds (E : Id → Bool) : List LK → Bool
   | [] => true
   | k :: ks => repKind E k && repKinds E ks
 end
+
+/-- The types whose values no program counts (`infKey`) are `countless`. -/
+theorem countless_of_infKey : ∀ (T : Ty), infKey T = true → countless T = true
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => by simp [countless]
+  | .RefinementType _ T _, h => by
+    rw [countless]; exact countless_of_infKey T (by simpa only [infKey, erase] using h)
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .BagType _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .TupleType _, h | .SetType _, h
+  | .MapType _ _, h | .TypeParameter _, h => by simp [infKey, erase] at h
+
+/-- `countless_of_infKey`, of the key type of a lowered kind of maps. -/
+theorem any_countless_of_infKey {A : Option Ty} (h : A.any infKey = true) : A.any countless = true := by
+  cases A with
+  | none => cases h
+  | some T => exact countless_of_infKey T h
 
 mutual
 /-- The keys of the maps in the values of the kind are of kinds of elements of `E` (`elK`): those of
@@ -65,7 +87,7 @@ theorem keysIn_of_elK {E : Id → Bool} : ∀ {k : LK}, elK E k = true → keysI
   | .tuple ks, h => keysIns_of_elKs (ks := ks) h
   | .mset _ e, h => keysIn_of_elK (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [elK, keysIn, Bool.and_eq_true] at h ⊢; exact ⟨h.1, keysIn_of_elK h.2⟩
+    simp only [elK, keysIn, Bool.and_eq_true] at h ⊢; exact ⟨h.1.1, keysIn_of_elK h.2⟩
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .data _, _ | .prim, _ | .any, _ | .code _, _ | .fn _ _, _
   | .tupd _ _, _ => rfl
@@ -79,6 +101,15 @@ end
 theorem keysIns_all {E : Id → Bool} : ∀ ks : List LK, keysIns E ks = ks.all (keysIn E)
   | [] => rfl
   | k :: ks => by rw [keysIns, keysIns_all ks]; rfl
+
+/-- The keys of a map stored at a type of `infKey` have a type of `infKey`. -/
+theorem infKey_storedAt {A : Option Ty} {A' : Ty} (hA : StoredAt A A') (h : A.any infKey = true) :
+    infKey A' = true := by
+  cases A with
+  | none => simp at h
+  | some T =>
+    simp only [Option.any_some] at h
+    rw [infKey_congr (t' := T) (by rw [hA T rfl, ← hA T rfl, erase_erase])]; exact h
 
 theorem repKinds_all {E : Id → Bool} : ∀ ks : List LK, repKinds E ks = ks.all (repKind E)
   | [] => rfl
@@ -144,6 +175,13 @@ structure RepKinds (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (I
     T c tps = some (s, [k]) → E s = true → Rep f tps x →
       HasS O Ps F (BoolRep O Ps Rep) (kShape σ D k) x
 
+/-- Keys of a type of `infKey` are of the shape of a kind of `keyKindInf`, for the comparison of
+maps. -/
+theorem keysOk_kShape {σ : Id → Id} {D : Id → List Ty} {k : LK} {t : Ty} (hk : keyKindInf k = true)
+    (h : infKey t = true) : Quotient.KeysOk (kShape σ D k) t := by
+  cases k <;> simp [keyKindInf] at hk <;>
+    simp [Quotient.KeysOk, Quotient.keyOkS, kShape, Quotient.finShape, h]
+
 section
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {E : Id → Bool} {D : Id → List Ty} {σ : Id → Id}
@@ -155,7 +193,12 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
     (hk : repKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (kShape σ D k) v := by
   induction h with
   | data hc h hd => exact hS.shape hk (.data hc h hd)
-  | int | bool | real | str | bv | char | sbv | wrap => exact .base rfl
+  | int | bool | real | str | wrap => exact .base rfl rfl
+  | bv h | sbv h =>
+    exact .base rfl (by
+      simp only [Quotient.inRange, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨h.2.1, by rw [Inox.Prim.Valid.pow2_toNat _ _ rfl (by omega)]; exact h.2.2⟩)
+  | char h => exact .base rfl (by simp [Quotient.inRange, h.1, h.2])
   | tupleNil => exact .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     simp only [repKind, repKinds, Bool.and_eq_true] at hk
@@ -166,9 +209,10 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
       · exact ih hk.1
       · exact hs p hp
   | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
-  | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
+  | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun a b h => ihk a b h hk.1) (fun a b h => ihw a b h hk.2) (ihd hk.2)
+    exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
+      (keysOk_kShape hk.2.2 (infKey_storedAt hA hk.2.1))
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -334,14 +378,14 @@ theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
           obtain ⟨a, b⟩ := e
           have hm := hv _ (.head _)
           obtain ⟨a', ha⟩ := ih (k := k') (Nat.lt_of_lt_of_le (Inox.Quotient.size_map_key hm)
-            (Nat.le_of_lt_succ hn)) hk.1 (hk' a b hm)
+            (Nat.le_of_lt_succ hn)) hk.1.1 (hk' a b hm)
           obtain ⟨b', hb⟩ := ih (k := w') (Nat.lt_of_lt_of_le (Inox.Quotient.size_map_val hm)
-            (Nat.le_of_lt_succ hn)) hk.2 (hw' a b hm)
+            (Nat.le_of_lt_succ hn)) hk.1.2 (hw' a b hm)
           obtain ⟨zs, hzs⟩ := ihv fun x hx => hv x (.tail _ hx)
           exact ⟨_, .cons ha hb hzs⟩
       obtain ⟨zs, hzs⟩ := hex fun _ h => h
       obtain ⟨e, he⟩ := ih (k := w') (Nat.lt_of_lt_of_le Inox.Quotient.size_map_default
-        (Nat.le_of_lt_succ hn)) hk.2 hd
+        (Nat.le_of_lt_succ hn)) hk.1.2 hd
       exact ⟨_, .map hzs he⟩
     | _ => simp [repKind] at hk
 
@@ -405,8 +449,8 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     cases h with
     | mmap hh hw hdh hA hB hn =>
       simp only [repKind, Bool.and_eq_true] at hk
-      obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1 hk.2 hh hw
-      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.2 hdh)
+      obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1.1 hk.1.2 hh hw
+      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) fun _ h => h
     | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h

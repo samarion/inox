@@ -132,10 +132,10 @@ theorem Both.trq {W : Oracle} (w : Ws W) {T : Ty} {a b : Value} :
   | .per _ h => ⟨_, trq_of_perS (h W w), trq_of_perS (perT_symm _ _ _ (h W w))⟩
 
 /-- First-order values of one normal form are related both ways. -/
-theorem both_fo {T : Ty} {a b : Value} (hT : FoTy P T)
+theorem both_fo {T : Ty} {a b : Value} (hT : FoTy P T) (hTk : FoKeys P T)
     (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
     (h : canonD a = canonD b) : Both Ws A P T a b :=
-  .tr none leafOks_none (.perm hT ha hb h) (.perm hT hb ha h.symm)
+  .tr none leafOks_none (.perm hT hTk ha hb h) (.perm hT hTk hb ha h.symm)
 
 theorem both_self {T : Ty} {a : Value} (h : TCVA A P T a) : Both Ws A P T a a :=
   .tr none leafOks_none (tcv_tr h) (tcv_tr h)

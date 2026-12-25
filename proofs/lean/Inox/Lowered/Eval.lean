@@ -1965,9 +1965,10 @@ def MergeOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (kk : LK) : Prop :=
       fcall G O P fuel g tps tenv [ks, m1, m2] = .Ok r
 
 /-- The function `g` of the lowered program evaluates to the constant map of its argument, with
-the fuel `2` or more. -/
-def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) : Prop :=
-  ∀ v tps tenv, ∃ A B, ∀ fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv [v] = .Ok (.MapV A B [] v)
+the fuel `2` or more, whose keys are of the type `A0` where that is known. -/
+def ConstOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (A0 : Option Ty := none) : Prop :=
+  ∀ v tps tenv, ∃ A B, (∀ K, A0 = some K → A = K) ∧
+    ∀ fuel, 2 ≤ fuel → fcall G O P fuel g tps tenv [v] = .Ok (.MapV A B [] v)
 
 /-- The function `g` of the lowered program evaluates to the operation `o` on floating-point
 numbers of the bits of its arguments, with the fuel `2` or more. -/
@@ -1977,7 +1978,7 @@ def FpOk (G : Graph) (O : Oracle) (P : Program) (g : Id) (o : FpFn) : Prop :=
 /-- The functions of `S` that merges of maps, constant maps and operations on floating-point
 numbers are lowered to calls of evaluate to these. -/
 def MapsOk (G : Graph) (O : Oracle) (P : Program) (S : LSig) : Prop :=
-  (∀ g kk, S.merges g kk = true → MergeOk G O P g kk) ∧ (∀ g, S.consts g = true → ConstOk G O P g) ∧
+  (∀ g kk, S.merges g kk = true → MergeOk G O P g kk) ∧ (∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) ∧
     (∀ g o, S.fps g = some o → FpOk G O P g o)
 
 /-- A function whose graph is that of an operation on floating-point numbers evaluates to it. -/
@@ -1994,9 +1995,10 @@ def constG (K V : Ty) : List Value → Result Value
 
 /-- A function whose graph is `constG` evaluates to the constant map of its argument. -/
 theorem constOk_graph {G : Graph} {O : Oracle} {P : Program} {g : Id} {K V : Ty}
-    (h : G g = some (constG K V)) : ConstOk G O P g := by
+    (h : G g = some (constG K V)) {A0 : Option Ty} (hA : ∀ K', A0 = some K' → K = K') :
+    ConstOk G O P g A0 := by
   intro v tps tenv
-  refine ⟨K, V, fun fuel hf => ?_⟩
+  refine ⟨K, V, hA, fun fuel hf => ?_⟩
   rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), h]
   rfl
 

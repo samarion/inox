@@ -158,10 +158,10 @@ include hR
 theorem hasX_ev (hs : RespRep P Rep) {S : Shape} {v w : Value} (h : HasX O P F Rep S v)
     (hw : equiv_value v w = true) : HasX O P F Rep S w := by
   induction h generalizing w with
-  | @base k v hk =>
+  | @base k v hk hr =>
     have := (Equivalent.eqv_iff _ _).1 hw
     cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
-      (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
+      (simp only [Equivalent.Inv] at this; subst this; exact .base hk hr)
   | tuple hl _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     obtain ⟨h1, h2⟩ := values_at h
@@ -398,11 +398,11 @@ variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
 theorem hasS_boolRep (hB : BoolEqvs O P Rep) {T : Shape} {v : Value} (h : HasS O P F Rep T v) :
     HasS O P F (BoolRep O P Rep) T v := by
   induction h with
-  | base h => exact .base h
+  | base h hr_ => exact .base h hr_
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
-  | map _ _ _ ih1 ih2 ih3 => exact .map ih1 ih2 ih3
+  | map _ _ _ ik ih1 ih2 ih3 => exact .map ih1 ih2 ih3 ik
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 (hB.boolRep h2 h3)
 
@@ -410,18 +410,18 @@ theorem hasS_boolRep (hB : BoolEqvs O P Rep) {T : Shape} {v : Value} (h : HasS O
 theorem hasS_of_boolRep {T : Shape} {v : Value} (h : HasS O P F (BoolRep O P Rep) T v) :
     HasS O P F Rep T v := by
   induction h with
-  | base h => exact .base h
+  | base h hr_ => exact .base h hr_
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag _ hd ih => exact .bag ih hd
-  | map _ _ _ ih1 ih2 ih3 => exact .map ih1 ih2 ih3
+  | map _ _ _ ik ih1 ih2 ih3 => exact .map ih1 ih2 ih3 ik
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 h3.1
 
 /-- A value of a shape of `HasX` has it under `HasS`. -/
 theorem hasS_of_hasX {T : Shape} {v : Value} (h : HasX O P F Rep T v) : HasS O P F Rep T v := by
   induction h with
-  | base h => exact .base h
+  | base h hr_ => exact .base h hr_
   | tuple hl _ ih => exact .tuple hl ih
   | set _ ih => exact .set ih
   | bag h => exact hasS_of_boolRep h
@@ -519,7 +519,7 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
         exact ⟨_, .bag (b' := b) hr⟩
     | @map A B _ h0 =>
       cases h0 with
-      | @map _ _ kt vt xs d hk hv hd =>
+      | @map _ _ kt vt xs d hk hv hd ik =>
         obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
           (R := fun e (e' : MapEntry) => ∃ x x' w w', e = .MapEntry x w ∧ e' = .MapEntry x' w' ∧
             Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) x x' ∧
@@ -548,7 +548,7 @@ theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
             obtain ⟨x, x', w, w', e1, e2, l1, l2⟩ := hp p hm
             obtain ⟨p1, p2⟩ := p; cases e1; cases e2; first | exact l1 | exact l2
         subst hq
-        exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd'⟩
+        exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd' fun _ h => h⟩
     | @adt s c tps ss vs hs he _ hl h =>
       obtain ⟨c', hc'⟩ := hK c s hs
       obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := vs) fun x hx => by

@@ -18,7 +18,7 @@ well-formed. The checker types the terms of a certificate many times over, so `t
 equalities of `Inox.TermEq`, replaces it in the code compiled after it (`typeof_eq_typeOf`).
 -/
 
-namespace Inox
+namespace Inox.FastTerms
 
 open Smtm SmtEval
 
@@ -452,4 +452,4 @@ theorem typeOf_eq : ∀ t : SmtTerm, __smtx_typeof t = typeOf t
 
 @[csimp] theorem typeof_eq_typeOf : @__smtx_typeof = @typeOf := funext typeOf_eq
 
-end Inox
+end Inox.FastTerms

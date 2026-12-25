@@ -284,8 +284,8 @@ theorem argP_csame
   have hR : RichIn (L.ds R) (pCs R.program) (pSs R.program) (L.sig R).cmap.kinds (L.foE R) R.fo :=
     richIn_link L R fun _ h => h
   exact argL_csame (P := R.program) (dsIn_link L R) hrp hR
-    (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) hK (foCtors_link hS) hS (fun _ h => h) hT
-    hx.1 hy.1 (hasColls_of_tcv hx.2) (hasColls_of_tcv hy.2) h1 h2 hc sx sy
+    (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) hK (foCtors_link hS) hS (fun _ h => InputRead.fo_fo h) hT
+    (fun _ h => InputRead.fo_keys h) hx.1 hy.1 (hasColls_of_tcv hx.2) (hasColls_of_tcv hy.2) h1 h2 hc sx sy
 
 /-- Function values at a kind of a dispatcher that are lowered at the codes of the link to
 values of the same normal form are of one class. -/
@@ -598,8 +598,9 @@ theorem argsL_of {L : Link} {R : InputRead} {Ts : List Ty}
 theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     (h : appCheck R r L x g = true) : ∃ Ts U, L.xTy R x = some (.FunctionType Ts U) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
-      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
-      ArgsL L R Ts ∧
+      (L.quots = none →
+        (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true) ∧
+      (L.quots = none → ArgsL L R Ts) ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
@@ -620,11 +621,13 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     subst hTT
     cases T with
     | FunctionType Ts U =>
-      obtain ⟨hS, hTs, hSD, hm⟩ : _ ∧ _ ∧ _ ∧ _ := by
+      obtain ⟨hAB, hSD, hm⟩ : _ ∧ _ ∧ _ := by
         simp only [Bool.and_eq_true] at hm
-        exact ⟨hm.1.1.1, hm.1.1.2, hm.1.2, hm.2⟩
+        exact ⟨hm.1.1, hm.1.2, hm.2⟩
+      have hAB : L.quots = none → _ ∧ _ := fun h0 => by
+        simp only [h0, Option.isSome_none, Bool.false_or, Bool.and_eq_true] at hAB; exact hAB
       simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hm
-      refine ⟨Ts, U, hx, hg, hS, argsL_of hTs,
+      refine ⟨Ts, U, hx, hg, fun h0 => (hAB h0).1, fun h0 => argsL_of (hAB h0).2,
         fun e he' => hs _ (List.mem_map_of_mem he'), hφ, hSD, ?_⟩
       rcases hm with ⟨s, hs', ⟨hn, hr⟩, hp⟩ | ⟨⟨hno, hrc⟩, hUU⟩
       · split at hp
@@ -648,8 +651,9 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
 theorem appCheckT_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     (h : appCheckT R r L x g = true) : ∃ Ts U, L.xTy R x = some (.FunctionType Ts U) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
-      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
-      ArgsL L R Ts ∧
+      (L.quots = none →
+        (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true) ∧
+      (L.quots = none → ArgsL L R Ts) ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
@@ -667,8 +671,11 @@ theorem appCheckT_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     | FunctionType Ts U =>
       simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, bne_iff_ne,
         ne_eq, Option.isNone_iff_eq_none] at hm
-      obtain ⟨⟨⟨⟨⟨⟨hS, hTs⟩, hSD⟩, hsR⟩, hrc⟩, hfn⟩, hr⟩ := hm
-      exact ⟨Ts, U, hx, hg, by simpa using hS, argsL_of (List.all_eq_true.mpr hTs),
+      obtain ⟨⟨⟨⟨⟨hAB, hSD⟩, hsR⟩, hrc⟩, hfn⟩, hr⟩ := hm
+      have hAB : L.quots = none → _ ∧ _ := fun h0 => by
+        simp only [h0, Option.isSome_none, Bool.false_or, Bool.and_eq_true] at hAB; exact hAB
+      exact ⟨Ts, U, hx, hg, fun h0 => by simpa using (hAB h0).1,
+        fun h0 => argsL_of (List.all_eq_true.mpr (by simpa using (hAB h0).2)),
         fun e he' => hs _ (List.mem_map_of_mem he'), hφ, by simpa using hSD, hsR, hrc, hfn,
         (Bool.or_eq_true_iff.mp hr).imp id fun h =>
           let ⟨s, _, hs⟩ := List.any_eq_true.mp h; ⟨s, hs⟩⟩
@@ -718,16 +725,9 @@ theorem appCheckL_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
   have hn : L.na.contains g = false := by simpa using hn
   split at h
   · obtain ⟨Ts, U, h1, h2, h3, h4, h5, h6, h7, -, -, -, hr⟩ := appCheckT_spec h
-    exact ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ _ => ⟨h3, h4, h7, fun _ => hr⟩⟩
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  swap
-  · simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
-    obtain ⟨⟨Q, hQ⟩, h⟩ := h
-    obtain ⟨Ts, U, h1, h2, h5, h6, hsR, -⟩ := appCheckN_spec h
-    exact ⟨Ts, U, h1, h2, h5, h6, fun s hs he => absurd he (hsR s (List.mem_append_right _ hs)),
-      fun _ h0 => by rw [hQ] at h0; cases h0⟩
+    exact ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ hq => ⟨h3 hq, h4 hq, h7, fun _ => hr⟩⟩
   · obtain ⟨Ts, U, h1, h2, h3, h4, h5, h6, h7, hs⟩ := appCheck_spec h
-    refine ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ _ => ⟨h3, h4, h7, fun h0 => ?_⟩⟩
+    refine ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ hq => ⟨h3 hq, h4 hq, h7, fun h0 => ?_⟩⟩
     rcases hs with ⟨s, -, -, hr, -⟩ | ⟨-, -, hUU⟩
     · exact .inr ⟨_, hr h0⟩
     · exact .inr ⟨_, hUU⟩
@@ -743,10 +743,7 @@ theorem appCheckL_res {R : InputRead} {r : TermSteps} {L : Link} {x g g0 : Id}
   split at h
   · obtain ⟨-, -, -, -, -, -, -, -, -, -, hrc', -⟩ := appCheckT_spec h
     rw [hrc] at hrc'; cases hrc'
-  · rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact h
-    · obtain ⟨-, -, -, -, -, -, -, hrc'⟩ := appCheckN_spec (Bool.and_eq_true_iff.mp h).2
-      rw [hrc] at hrc'; cases hrc'
+  · exact h
 
 /-- `appCheckL` of a function of the query is `appCheck`. -/
 theorem appCheckL_plain {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
@@ -759,10 +756,7 @@ theorem appCheckL_plain {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
   split at h
   · obtain ⟨-, -, -, -, -, -, -, -, -, hsR, -⟩ := appCheckT_spec h
     exact absurd hn (hsR s (List.mem_append_right _ hs))
-  · rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact h
-    · obtain ⟨-, -, -, -, -, -, hsR, -⟩ := appCheckN_spec (Bool.and_eq_true_iff.mp h).2
-      exact absurd hn (hsR s (List.mem_append_right _ hs))
+  · exact h
 
 /-- `Link.na` has no function that `rappCheck` accepts. -/
 theorem rappCheck_na {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
@@ -1045,7 +1039,7 @@ argument. -/
 theorem constOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C : Codes}
     {P : Program} (hc : ∀ c ∈ L.cs, constCheck R r L c = true) {g : Id}
     (h : L.cs.any (·.1 == g) = true) :
-    Inox.Lowered.ConstOk (appGraph cd O R L C D) O P g := by
+    Inox.Lowered.ConstOk (appGraph cd O R L C D) O P g ((L.cs.find? (·.1 == g)).map (·.2.1)) := by
   obtain ⟨c0, hc0⟩ : ∃ c0, L.cs.find? (·.1 == g) = some c0 := by
     rcases h' : L.cs.find? (·.1 == g) with _ | c0
     · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
@@ -1055,7 +1049,8 @@ theorem constOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C 
   obtain ⟨-, -, hT, hυc, hmc, -, -⟩ := constCheck_spec (g := c0.1) (K := c0.2.1)
     (V := c0.2.2) (hc _ (List.mem_of_find?_eq_some hc0))
   rw [he0] at hT hυc hmc
-  exact Inox.Lowered.constOk_graph (const_graph hc0 hT hυc hmc)
+  exact Inox.Lowered.constOk_graph (const_graph hc0 hT hυc hmc) fun K' h' => by
+    rw [hc0] at h'; exact Option.some.inj h'
 
 /-- What `tysCheck` checks of a typing symbol `g`: the free functions of the query named `g`
 are of one parameter to the Booleans, no other table of the graph answers `g`, and `g` is no

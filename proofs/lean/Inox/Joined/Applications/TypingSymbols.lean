@@ -455,8 +455,10 @@ def linkBuild (R : InputRead) (r : TermSteps) (L : Link) (V : Inox.TypedTerms.Va
     typed := L.symTy R,
     cmp := Inox.TypedTerms.cmpTy true (Inox.TypedTerms.cmpSorts true R.ctors R.sorts)
       Inox.TypedTerms.cmpDepth,
-    key := fun tenv U k => Inox.TypedTerms.cmpTy false (Inox.TypedTerms.cmpSorts false R.ctors R.sorts)
-      Inox.TypedTerms.cmpDepth tenv U && foK (L.sig R).eqSorts k,
+    key := {
+      ok := fun tenv U k => Inox.TypedTerms.cmpTy false (Inox.TypedTerms.cmpSorts false R.ctors R.sorts)
+        Inox.TypedTerms.cmpDepth tenv U && foK (L.sig R).eqSorts k
+      tag := (L.sig R).keyTyB },
     consts := L.mapConsts R, up := L.upTy R, fnSym := L.fnSym R, vals := V.vals }
 
 /-- The keys of maps that the conclusions of typings read are as `KeyOk` asks. -/
@@ -466,7 +468,7 @@ theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
       (L.sig R).ctors d tps' = some c' → c = d) :
     Inox.TypedTerms.KeyOk O R.program (L.sig R).cmap C (linkBuild R r L V).key := by
-  intro tenv U k h
+  refine ⟨fun _ _ => LSig.keyTag_of_keyTyB, fun tenv U k h => ?_⟩
   simp only [linkBuild, Bool.and_eq_true] at h
   have hF := fun bs a => Inox.TypedTerms.foTy_ok hO hTW h.1 (bs := bs) (a := a)
   exact ⟨hF, fun bs a b ha hb => Inox.TypedTerms.cmpTy_ok hO hTW tenv U h.1 bs a b ha hb

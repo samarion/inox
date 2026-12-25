@@ -75,7 +75,7 @@ def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Eq
     let ds := quotDivLams R L Γb (param_ids ps)
     decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup &&
       eqTyCheck (dataOf r) (sigOf e).ret &&
-      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsK (L.clsSorts R) k &&
+      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsLK (L.clsSorts R) k &&
           !resFnFree R.program (arrowRes (erase (L.dTy R h))) ||
         repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           (!L.clsDisp R h || ks.all (clsArgB (L.fnTys R) (L.clsSorts R)))) &&

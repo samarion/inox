@@ -218,11 +218,13 @@ theorem up_ex (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : 
       cases v' <;> simp only [HasV] at h
       next A' B' es d' =>
       simp only [Bool.and_eq_true] at hk
+      have hct : keyKindInf k = true := hk.2.2
+      replace hk := hk.1
       simp only [setTags, Bool.and_eq_true] at hg
       obtain ⟨⟨⟨⟨⟨gA, gB⟩, ek⟩, ew⟩, gk⟩, gw⟩ := hg
       have ek : erase (Inox.Lowered.kindTy σ T k) = Inox.Lowered.kindTy σ T k := Option.some.inj (optTyEq_eq ek)
       have ew : erase (Inox.Lowered.kindTy σ T w) = Inox.Lowered.kindTy σ T w := Option.some.inj (optTyEq_eq ew)
-      obtain ⟨-, -, -, -, -, hdT, hes⟩ := h
+      obtain ⟨hkt, -, -, -, -, hdT, hes⟩ := h
       have hF : FoCtors W K.kinds := ⟨hKF, fun c s tps ks hc hs =>
         repKinds_foKs (by rw [repKinds_all]; exact hW _ _ _ _ hc hs)⟩
       have hfo := repKind_foK hk.1
@@ -271,7 +273,7 @@ theorem up_ex (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : 
         .mmap (fun x v m => ?_) (fun x v m => ?_) hdb.2.1
           (fun U hU => by rw [optTyEq_eq gA] at hU; cases hU; exact ek)
           (fun U hU => by rw [optTyEq_eq gB] at hU; cases hU; exact ew) (prims_distinct_dedupE _) (hcl _),
-        hrel, .map (hrv _ fun x v m => ?_) hdb.2.2.2⟩
+        ⟨K.keyTag_countless _ (hkt ▸ countless_kindLowTy hct), hrel⟩, .map (hrv _ fun x v m => ?_) hdb.2.2.2⟩
       all_goals obtain ⟨a', b', m', rfl, rfl⟩ := hmem _ _ m
       · exact (hent a' b' m').1.1
       · exact (hent a' b' m').2.1

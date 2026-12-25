@@ -261,7 +261,7 @@ theorem lamArgs_dec {R : InputRead} [KeepsAdmitted O R.program] (hO : O.Sound) {
         simp only [canonD, Value.IntV.injEq] at hce
         subst hce
         have ht : ∀ i, CVal O R.program .IntegerType (.IntV i) := fun _ =>
-          val_fo (by simp [FoTy, foTy]) (.base rfl)
+          val_fo (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base rfl)
         exact ⟨ht _, .step (cstep_self (ht _).selfT)⟩
       · have hp := fun on => PerLink.cap (O := O) on _ _ _ hT
         have h1 := argN_val hS hcl hN hp hH
@@ -575,6 +575,7 @@ the input: what their elements are lowered to contains no functions, and the sem
 which finds these distinct, and that of the input compare those by their normal forms. -/
 theorem collOfHas_codeTy {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {CT : DCodes}
     {P : Program} (hO : O.Sound) (hnq : L.quots = none) (hrp : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    (hP : (L.sig R).cmap.KeysInfIn P)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d) :
     CollOfHas O P (L.sig R).cmap C CT (CodeTy O R L) (L.sig R).clSorts := by
   have hCd : ∀ g v, CodeTy O R L g v → contains_function v = true := fun g v h => by
@@ -582,7 +583,7 @@ theorem collOfHas_codeTy {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {CT
   have hE := (link_clKinds L R).nf
   refine ⟨fun k ys ws xs hk h hd hs => dist_sublist hO hs ?_, fun k xs hk hh hf hp =>
     dist_of_canonD hO hE.fv (link_noOwnEq L R hnq) hCd (nfK_fvK hk) hh hf hp⟩
-  exact Own.dist_of_low hO hK hE (link_noOwnEq L R hnq) hne hCd hk
+  exact Own.dist_of_low hO hK hE (link_noOwnEq L R hnq) hne hP hCd hk
     (h.imp fun _ _ r => ⟨r.1, (vk_own hrp).mp r.2⟩) hd
 
 /-- The values of the datatypes of the link are of their kinds, and lowered to values that these
@@ -855,8 +856,8 @@ theorem gk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   obtain ⟨hc, -⟩ := Option.ite_none_right_eq_some.mp h
   simp only [Bool.and_eq_true, Bool.or_eq_true, PerLink.qtOn (O := O) (R := R) (L := L) on, Bool.not_true,
     Bool.false_eq_true, false_or] at hc
-  rcases hc.2 with (hf | ⟨he, hT⟩) | ⟨⟨hk, hi⟩, hp⟩
-  · exact (val_fo (P := R.program) hf htc).2 on
+  rcases hc.2 with (⟨hf, hfk⟩ | ⟨he, hT⟩) | ⟨⟨hk, hi⟩, hp⟩
+  · exact (val_fo (P := R.program) hf hfk htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
     exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
   · exact innerTy_per hO hTW on hfk hk hi ((perTy_defs _).trans hp) rfl htc ht

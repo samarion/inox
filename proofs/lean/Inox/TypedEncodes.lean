@@ -239,20 +239,20 @@ abbrev nbq (N : Names) : Ty → Bool := fun t => !noBag N t
 
 set_option hygiene false in
 /-- The encoding of a subexpression, by the hypothesis of induction. -/
-macro "ihc" a:term:max h:term:max : term => `(IH $a (by simp at hs; omega) _ _ _ $h
+local macro "ihc" a:term:max h:term:max : term => `(IH $a (by simp at hs; omega) _ _ _ $h
   (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
   (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
   (hA.of fun x hx => by simp [enc, encL, occurs_free, occurs_free_exprs, treeOf, hx]))
 
 set_option hygiene false in
 /-- The encoding of a list of subexpressions, as a tuple. -/
-macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
+local macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
   (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg])
   (by simp only [bagsOk, bagOkAt, Bool.and_eq_true] at hbo; simp [hbo])
   (hA.of fun x hx => by simp [enc, encL, occurs_free, occurs_free_exprs] at hx ⊢; simp [hx]))
 
 /-- The kind of a scalar type. -/
-macro "sck" h:term:max : term => `(scalar_kind _ $h)
+local macro "sck" h:term:max : term => `(scalar_kind _ $h)
 
 theorem type_of_list_length {P : Program} {gt : List Inst} {sub ctx : List Param} :
     ∀ {es : List Expr} {ts : List Ty}, type_of_list P gt sub ctx es = some ts → ts.length = es.length
@@ -732,7 +732,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       obtain ⟨t, ht⟩ := is_some_type_inv hr.2.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpCast ex m (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
+      exact hM.fpCast ex m (by simpa [fp_format] using hr.1) (sck hsc) (ihc r (is_type_inv hr.2.1)) (ihc a ha)
     · cases hT
   | FPToBV w sg r a =>
     simp only [type_of] at hT
@@ -752,7 +752,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       obtain ⟨t, ht⟩ := is_some_type_inv hr.2
       obtain ⟨ha, hsc⟩ := scalar_1_inv ht
       simp only [enc, kindOf]
-      exact hM.fpFromBinary ex m (sck hsc) (ihc a ha)
+      exact hM.fpFromBinary ex m (by simpa [fp_format] using hr.1) (sck hsc) (ihc a ha)
     · cases hT
   | FPToReal a =>
     simp only [type_of] at hT
@@ -793,7 +793,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases hT
     simp only [enc, kindOf]
     simp only [fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hc
-    exact .primOp (.fpLit (Inox.Lowered.FpRange.fp_canonical_range hc.1.1 hc.1.2 hc.2)) .tupleNil rfl
+    exact .primOp (.fpLit hc.1 (Inox.Lowered.FpRange.fp_canonical_range hc.1.1 hc.1.2 hc.2)) .tupleNil rfl
   | BVLiteral a b d =>
     simp only [type_of] at hT
     split at hT
@@ -1151,14 +1151,14 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         obtain ⟨hps, rfl⟩ := h
         have ed := ihc d hd
         have hg' := hg
-        simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg'
+        simp only [anyE, gapE, Bool.or_eq_false_iff, nbq, Bool.not_eq_false'] at hg'
         have hsn : sizeOf es < n := by simp at hs; omega
         have elk : ∀ e ∈ pkeys es, Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
             (kindOf K (erase (subst_type sub kt))) false := by
           intro e he
           obtain ⟨b, hb⟩ := mem_pkeys he
           have := sizeOf_pair_mem hb
-          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).1) (anyPairs_mem hg'.1.1.1 hb).1
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).1) (anyPairs_mem hg'.2.1.1.1 hb).1
             (bagsOkP_mem (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) hb).1
             (hA.of fun z hz => by
               simp [enc, occurs_free, occurs_encPairs ctx hb (.inl hz)])
@@ -1167,14 +1167,14 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           intro e he
           obtain ⟨a, hb⟩ := mem_pvals he
           have := sizeOf_pair_mem hb
-          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).2) (anyPairs_mem hg'.1.1.1 hb).2
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).2) (anyPairs_mem hg'.2.1.1.1 hb).2
             (bagsOkP_mem (by simp only [bagsOk, Bool.and_eq_true] at hbo; exact hbo.1) hb).2
             (hA.of fun z hz => by
               simp [enc, occurs_free, occurs_encPairs ctx hb (.inr hz)])
         have hks := tuple_rep ctx (pkeys es) elk
         have hvs := tuple_rep ctx (pvals es) elv
         rw [pvals_length] at hvs
-        have := Encodes.mapLit (fun h => by cases h) hg'.1.2 hg'.2 hks hvs ed
+        have := Encodes.mapLit (fun h => by cases h) hg'.2.1.2 hg'.2.2 hks hvs ed (hF.keyTy _ hg'.1)
         rw [zip_keys_vals] at this
         simp only [enc, kindOf]
         rw [encPairs_split]
@@ -1316,10 +1316,10 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
               simp only [hg', ite_true]
               rw [← argKinds]
               exact .adtApp tps _ hc' (by rw [hfs']; exact eh) rfl hnb
-                fun g h => (hF.inv s g tps ctor fts h hfs).2 hg'
+                fun g h' => (hF.inv s g tps ctor fts h' hfs h.1.1.1).2 hg'
             · obtain ⟨fs', hc', hfs'⟩ := hc.1 (by simpa using hg')
               simp only [hg', ite_false, Bool.false_eq_true]
-              exact .adt tps _ hc' rfl hnb (fun g h => (hF.inv s g tps ctor fts h hfs).1 (by simpa using hg'))
+              exact .adt tps _ hc' rfl hnb (fun g h' => (hF.inv s g tps ctor fts h' hfs h.1.1.1).1 (by simpa using hg'))
                 (by rw [hfs']; exact eh)
           · cases hT
   | FunctionInvocation g tps args =>
@@ -1342,9 +1342,11 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
           simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false'] at hg'
           have hnb : noBags N tps = true := noBags_of_any hg'.2.1
           simp only [enc]; rw [kindOf_erase]
-          rcases hF.call g tps nm itps ts u hg'.1 hfi with ⟨is, hf, hts, htot⟩ | ⟨hf, htot⟩
-          · exact .callPoly hf hts hnb (fun h => nomatch h) (fun _ => htot) eh
+          rcases hF.call g tps nm itps ts u hg'.1 hfi with ⟨is, hf, hts, htot⟩ | ⟨hf, htot⟩ |
+            ⟨is, hf, he, hts, hk, htot⟩
+          · exact .callPoly hf (.inl hts) hnb (fun h => nomatch h) (fun _ => htot) eh
           · exact .callAt hf eh hnb (fun _ => htot)
+          · exact .callPoly hf (.inr ⟨he, hts, hk⟩) hnb (fun h => nomatch h) (fun _ => htot) eh
         · cases hT
   | Forall _ _ => simp [anyE, gapE] at hg
   | PropAnd _ => simp [anyE, gapE] at hg
@@ -1432,10 +1434,11 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         · cases hT; rename_i h; subst h
           have eh := ihl args hats
           rw [kindsOf_erase] at eh
-          have hnb : noBags N tps = true := noBags_of_any (by
-            simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+          have hg' := hg
+          simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false'] at hg'
+          have hnb : noBags N tps = true := noBags_of_any hg'.2.1
           simp only [enc]; rw [kindOf_erase]
-          obtain ⟨is, hf, hts, htot⟩ := hF.ucall g tps nm itps ts u hfi
+          obtain ⟨is, hf, hts, htot⟩ := hF.ucall g tps nm itps ts u hg'.1 hfi
           exact .uninterp hf hts hnb (fun h => nomatch h) (fun _ => htot) eh
         · cases hT
   | Error => simp [type_of] at hT
@@ -1452,24 +1455,36 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.1)
       have hlen := param_tys_length sub ps
       simp only [kindOf]
-      have hlam : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps)
-          (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
-            (erase_all (subst_types sub (param_types ps)))) ctx) b) := by simp only [enc]
+      have hlam := enc_lambda N K (.Program fs cs ss is' eqv ft) gt sub ctx ps b
       rw [hlam] at hA ⊢
+      have hgb : anyE (gapE K) (nbq N) b = false := by
+        simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.2
+      have wrap : ∀ {Γ : Id → Option Kind},
+          Encodes N S Te true Γ b (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b) (kindOf K u) false →
+          Encodes N S Te true Γ b (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b)
+            (kindOf K u) false := by
+        intro Γ eb
+        rcases encLamBody_cases_nb N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, hnt, h⟩
+        · rw [h]; exact eb
+        · rw [h]
+          have ht' : u = .BagType t := by
+            have := hb; rw [ht] at this; exact (Option.some.inj this).symm
+          subst ht'
+          simp only [kindOf] at eb ⊢
+          refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_) (propForm_of_gapE (gapE_of_anyE hgb)) eb
+          rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
+          simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
       refine .lambda (ub := false) (cb := true) (by simp [hF.flatFns]) (fun _ => rfl)
         (capKinds K ctx (fun x => occurs_free x (.Lambda ps b) && occurs_free x (.Lambda (encParams N ps)
-          (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
-            (erase_all (subst_types sub (param_types ps)))) ctx) b))) ctx)
-        ?_ ?_ ?_ (param_ids_encParams N ps).symm ?_ rfl hnb (hF.cmp ps hpk)
+          (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b))) ctx)
+        ?_ ?_ ?_ (param_ids_encParams N ps).symm ?_ rfl hnb (hF.cmp ps hpk) (hF.lam ps hpk)
       · intro p hp
         obtain ⟨hc, t, ht, hk⟩ := mem_capKinds hp
         simp only [Bool.and_eq_true] at hc
         rw [hk]; exact hA _ t hc.2 ht
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).1
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).2
-      · refine IH b (by simp at hs; omega) _ _ _ hb
-          (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.2)
-          (by simpa only [bagsOk] using hbo) ?_
+      · refine wrap (IH b (by simp at hs; omega) _ _ _ hb hgb (by simpa only [bagsOk] using hbo) ?_)
         intro x t hx ht
         dsimp only
         rw [ctx_type_zip x _ _ ctx hlen] at ht
@@ -1477,11 +1492,10 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         split
         · rename_i hm; simp only [hm, ↓reduceIte] at ht; rw [ht]; rfl
         · rename_i hm; simp only [hm, ↓reduceIte] at ht
-          have hx' : occurs_free x (.Lambda (encParams N ps) (enc N K (.Program fs cs ss is' eqv ft) gt sub
-              (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b))
-              = true := by
-            simp only [occurs_free, param_ids_encParams, Bool.or_eq_true, Bool.and_eq_true,
-              Bool.not_eq_true']
+          have hx' : occurs_free x (.Lambda (encParams N ps) (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub
+              (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b)) = true := by
+            simp only [occurs_free, param_ids_encParams, fv_encLamBody N K _ gt sub hF.closed, Bool.or_eq_true,
+              Bool.and_eq_true, Bool.not_eq_true']
             exact .inr ⟨Bool.eq_false_iff.2 (fun h => hm (mem_id_iff.1 h)), hx⟩
           have hx0 := fv_enc hF.closed _ ctx x (by rw [hlam]; exact hx')
           exact lookup_capKinds (by simp [hx0, hx']) ht (ctx_mem_of_type ht)
@@ -1658,6 +1672,23 @@ theorem enc_encodes_ctx (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
     Encodes N S Te true (ctxKinds K ctx) e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
       (kindOf K T) false :=
   enc_encodes hF hT hg hbo fun _ _ _ ht => by simp [ctxKinds, ht]
+
+/-- The body of a closure as the encoder gives it (`encLamBody`) encodes the body where its encoding does. -/
+theorem encLamBody_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {Γ : Id → Option Kind}
+    {b : Expr} {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b = some T)
+    (hg : gapFree N K b = true)
+    (eb : Encodes N S Te true Γ b (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) (kindOf K T) false) :
+    Encodes N S Te true Γ b (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub ctx b) (kindOf K T) false := by
+  have hgb : anyE (gapE K) (nbq N) b = false := by simpa [gapFree] using hg
+  rcases encLamBody_cases_nb N K (.Program fs cs ss is' eqv ft) gt sub ctx b with h | ⟨t, d, ht, hd, hdt, hnt, h⟩
+  · rw [h]; exact eb
+  · rw [h]
+    rw [hT] at ht; cases ht
+    simp only [kindOf] at eb ⊢
+    refine .drop (hF.drop _ hd) (hF.dropTys _ hdt) (fun O hO T0 tys tys' hT => ?_)
+      (propForm_of_gapE (gapE_of_anyE hgb)) eb
+    rw [hO.resolve_all]; dsimp only; rw [hO.resolve_all]
+    simp [erase_all, hT.2.1 _ _ (hF.dropTy t d hd hdt hnt)]
 
 end Main
 

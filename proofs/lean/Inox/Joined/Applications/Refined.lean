@@ -711,12 +711,13 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       rkFix_ok (P := R.program) (fun h => by
         obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
         exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
-    obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hCC hD hQ hM hK hDk hts'
+    obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hCC hD hQ hM hK hDk (keysCDatas_all _) hts'
       hsorts' (fun T hT hdd t A hs hty => by
         have h := (hsorts T hT).2
         simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some, deepSort,
           Bool.and_eq_true] at h
-        exact ⟨h.1.1.1, h.1.1.2, fragTy_of_kind hFo h.1.2, h.2⟩) hargP (hks ▸ hvs')
+        exact ⟨h.1.1.1.1, h.1.1.1.2, fragTy_of_kind hFo h.1.1.2, h.1.2,
+          fun g k U hf => by simpa only [Link.symTags, hf] using h.2⟩) hargP (hks ▸ hvs')
       fun t ht g k T hf => ⟨opn_uguard (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hc))
         hts ht hf, hG f ts hts t ht g k T hf⟩
     exact ⟨gs, hgs, fun h => hheld (.inr (hgt h []))⟩

@@ -139,7 +139,7 @@ def lamLowB (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : List Dat
     (vs : List Id) (ps : List Param) (b : Expr) (as : List (Id × Id)) (xs : List (Id × Ty)) : Bool :=
   match L.appTy R h, (L.sig R).apps h with
   | some (.FunctionType _ U), some (ks, k) =>
-    argKindsB (foDatas D) ks (xs.map Prod.snd) &&
+    argKindsB (foDatas D) ks (xs.map Prod.snd) && keysOkBs (keysCDatas D) ks (xs.map Prod.snd) &&
     (foDatas D).all (foData D (foDatas D)) && decide (xs.map Prod.fst).Nodup &&
     as.all (fun p => decide (p.2 ∉ xs.map Prod.fst)) &&
     (lamBodies cs xs (Inox.Bridge.bodyOf e)).any (fun e' => (opBodies L e'
@@ -153,7 +153,7 @@ def lamLowB (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : List Dat
             (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b e' .prim
         | none => false))) &&
     detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.jfTy (erase (L.dTy R h')))
-      (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
+      (L.detSorts R).contains (fun U => foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) U && foKeys (pCs R.program) (pSs R.program) U)
       k (erase U) (sigOf e).ret
   | _, _ => false
 
@@ -450,6 +450,36 @@ def liftPairB (q1 q2 : LamCode) : Bool :=
     q1.caps.all fun p => decide (p.1 ∈ lamFVs q1.lamPars (bodyOf q1.eq))
   | _ => false
 
+/-- `Link.rfreeOf`, where `O` has the functions of the query, and `es` those of the equations. -/
+def rfreeOnce (O : StepsOnce) (es : List FunDef) (R : InputRead) (r : TermSteps) : Nat → Link → List Id
+  | 0, L => L.rf
+  | n + 1, L =>
+    let S := L.sig R
+    let ds := es ++ freeDefs O.free (freeBodiesO O R L)
+    let rf := L.rf.filter fun f => match S.rfuns (L.fn f) (L.θs.lookup f) with
+      | some (g, ks, k) => funCheck S.base R ds (L.fn f) (L.θs.lookup f) g ks k
+      | none => false
+    if rf.length == L.rf.length then rf else rfreeOnce O es R r n { L with rf }
+
+omit [ByResults] in
+theorem rfreeOnce_eq (R : InputRead) (r : TermSteps) : ∀ (n : Nat) (L : Link),
+    rfreeOnce (stepsOnce r) (r.equations.map funOf) R r n L = Link.rfreeOf R r n L
+  | 0, _ => rfl
+  | n + 1, L => by
+    unfold rfreeOnce Link.rfreeOf
+    simp only [rfreeOnce_eq R r n]
+    rfl
+
+/-- `Link.withRefs`, which reads the functions of the query once. -/
+def withRefsOnce (L : Link) (R : InputRead) (r : TermSteps) : Link :=
+  let L0 := { L with ur := L.refsOf R, rf := L.φ.map Prod.fst }
+  { L0 with rf := rfreeOnce (stepsOnce r) (r.equations.map funOf) R r (L.φ.length + 1) L0 }
+
+omit [ByResults] in
+@[csimp] theorem withRefs_eq_once : @Link.withRefs = @withRefsOnce := by
+  funext L R r
+  exact congrArg (fun rf => { L with ur := L.refsOf R, rf := rf }) (rfreeOnce_eq R r _ _).symm
+
 /-- Whether the link accepts the lambda `l` of the body of a function (`liftOkB`), whether it lowers the
 refinements of the results of uninterpreted functions or not. -/
 def liftOk2 (R : InputRead) (r : TermSteps) (L0 : Link) (l : LiftLam) : Bool :=
@@ -605,10 +635,11 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRe
   · cases hb
   next Ts U ks k hT hA =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-  obtain ⟨⟨⟨⟨⟨h1, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩ := hb
+  obtain ⟨⟨⟨⟨⟨⟨h1, hk⟩, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩ := hb
   obtain ⟨e', he', h4⟩ := List.any_eq_true.mp h4
   obtain ⟨b', hb', h4⟩ := List.any_eq_true.mp h4
-  refine ⟨Ts, U, ks, k, b', ?_, by rw [hpar]; rfl, hT, hA, h1, List.all_eq_true.mpr hp, h2, ?_, ?_, h5⟩
+  refine ⟨Ts, U, ks, k, b', ?_, by rw [hpar]; rfl, hT, hA, h1, hk, List.all_eq_true.mpr hp, h2, ?_, ?_,
+    h5⟩
   · obtain ⟨b1, hb1, h1, -⟩ := runTo_of_opBodies (P := R.program) hO hb'
     refine runTo_trans ?_ (runTo_weaken h1)
     rcases List.mem_cons.mp hb1 with rfl | hb1
@@ -1783,7 +1814,7 @@ theorem lamCode_failsOn {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {all : B
   rw [hdisp _]
   intro hg
   have hcnd := lamCond_true hO hL hty hS hP hEnv hw hcalls hV (envOk_caps hcap) (ps := ps) hg
-  refine failsOn_of_clo hinst hO hD hL.sim hL.apps
+  refine failsOn_of_clo hinst hO hRsp hTW.toAnswered hD hL.sim hL.apps
     hF hl he' hpar (tysBeq_eq _ _ hCf) (fun ws hws hQ => ?_) hr hlen hj hB hcd
     rfl (appsTo_of_body hO hbb hcnd fun h => ⟨_, h⟩) (appsTo_of_body hO hb1 hcnd fun h => ⟨_, h⟩)
     (envOk_caps hcap) (hL.names bs hbs)

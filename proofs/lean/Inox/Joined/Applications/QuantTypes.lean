@@ -33,6 +33,103 @@ variable [Inox.Bridge.FunTyping] [ByResults]
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy OfTys substParams)
 
+/-- `guardedParam` reads four parts of the signature. -/
+theorem guardedParam_congr {S S' : LSig} (h1 : S.wraps = S'.wraps) (h2 : S.qfn = S'.qfn)
+    (h3 : S.instOf = S'.instOf) (h4 : ∀ T, guardedFn S T = guardedFn S' T)
+    {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)} {ge fe : Ty → Option (Ty × LK)}
+    {γ : List (Id × Id)} {x : Id} {T : Ty} :
+    guardedParam S M tys ge fe γ x T = guardedParam S' M tys ge fe γ x T := by
+  unfold guardedParam
+  rw [h1, h2, h3, h4]
+
+mutual
+/-- `tagsB` reads the types that the signature gives keys. -/
+theorem tagsB_congr {S S' : LSig} (h : S.keyTyB = S'.keyTyB) {ds : List Id} :
+    ∀ (k : LK) (T : Ty), tagsB S ds k T = tagsB S' ds k T
+  | .mmap _ _ k w, T => by
+    cases T <;> simp only [tagsB, h, tagsB_congr h k, tagsB_congr h w]
+  | .tuple ks, T => by cases T <;> simp only [tagsB, tagsBs_congr h ks]
+  | .mset _ e, T => by cases T <;> simp only [tagsB, tagsB_congr h e]
+  | .data _, _ | .tupd _ _, _ | .any, _ => by simp only [tagsB]
+  | .int, _ | .prim, _ | .code _, _ | .wrap _, _ | .bool, _ | .bv _ _, _ | .char, _ | .real, _ | .unit, _
+  | .sbv _, _ | .fn _ _, _ | .fp _ _, _ | .rm, _ | .str, _ => by simp only [tagsB]
+/-- `tagsB_congr` position by position. -/
+theorem tagsBs_congr {S S' : LSig} (h : S.keyTyB = S'.keyTyB) {ds : List Id} :
+    ∀ (ks : List LK) (Ts : List Ty), tagsBs S ds ks Ts = tagsBs S' ds ks Ts
+  | [], _ | _ :: _, [] => by simp only [tagsBs]
+  | k :: ks, T :: Ts => by simp only [tagsBs, tagsB_congr h k T, tagsBs_congr h ks Ts]
+end
+
+section QtyOkLinks
+variable {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
+  {u : List (Id × List Id × Id × Expr)} {f : List Id}
+
+theorem lowM_withUr : lowM R r ({ L with ur := u, rf := f } : Link) = lowM R r L := by
+  unfold lowM
+  rw [show linkProgram R r ({ L with ur := u, rf := f } : Link) = linkProgram R r L from rfl]
+  rfl
+
+theorem guardElem_withUr : ({ L with ur := u, rf := f } : Link).guardElem R r = L.guardElem R r := by
+  funext T
+  have h1 : ({ L with ur := u, rf := f } : Link).witDs R = L.witDs R := rfl
+  have h2 : ({ L with ur := u, rf := f } : Link).guardSort R r T = L.guardSort R r T := rfl
+  have h3 : ({ L with ur := u, rf := f } : Link).ontoData R r = L.ontoData R r := rfl
+  have h4 : ({ L with ur := u, rf := f } : Link).rightKd R r = L.rightKd R r := rfl
+  have h5 : ({ L with ur := u, rf := f } : Link).gk R T = L.gk R T := rfl
+  have h6 : ({ L with ur := u, rf := f } : Link).cgFn R = L.cgFn R := rfl
+  have h7 : ({ L with ur := u, rf := f } : Link).ontoKf R r = L.ontoKf R r := rfl
+  have h8 : ({ L with ur := u, rf := f } : Link).ontoFn R = L.ontoFn R := rfl
+  have h9 : ({ L with ur := u, rf := f } : Link).rightKf R r = L.rightKf R r := rfl
+  have h10 : ({ L with ur := u, rf := f } : Link).kfdom = L.kfdom := rfl
+  have h11 : (({ L with ur := u, rf := f } : Link).sig R).eqSorts = (L.sig R).eqSorts := rfl
+  have h12 : tagsB (({ L with ur := u, rf := f } : Link).sig R) = tagsB (L.sig R) := by
+    funext ds k T; exact tagsB_congr (by funext A B; unfold LSig.keyTyB; rfl) k T
+  unfold Link.guardElem
+  rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12]
+  rfl
+
+theorem qtyGuard_withUr (T : Ty) (g : Id) :
+    ({ L with ur := u, rf := f } : Link).qtyGuard R r T g = L.qtyGuard R r T g := by
+  unfold Link.qtyGuard
+  rw [lowM_withUr, guardElem_withUr,
+    show ({ L with ur := u, rf := f } : Link).freeElem R r = L.freeElem R r from rfl,
+    show ({ L with ur := u, rf := f } : Link).sortTyped R r T = L.sortTyped R r T from rfl,
+    show ({ L with ur := u, rf := f } : Link).qk R T = L.qk R T from rfl,
+    show ({ L with ur := u, rf := f } : Link).freeKf R = L.freeKf R from rfl,
+    show ({ L with ur := u, rf := f } : Link).cgFn R = L.cgFn R from rfl,
+    guardedParam_congr (S := ({ L with ur := u, rf := f } : Link).sig R) (S' := L.sig R)
+      rfl rfl rfl fun _ => rfl]
+  rfl
+
+theorem qtyElem_withUr (T : Ty) :
+    ({ L with ur := u, rf := f } : Link).qtyElem R r T = L.qtyElem R r T := by
+  unfold Link.qtyElem; rfl
+
+theorem qtyGuard_inBs (T : Ty) (g : Id) :
+    (L.withInBs bs).qtyGuard R r T g = L.qtyGuard R r T g := by
+  unfold Link.qtyGuard
+  rw [lowM_inBs]
+  rfl
+
+/-- The check of the types of quantifiers reads what the link gives each type and symbol. -/
+theorem qtyOk_congr {L' : Link} (h1 : ∀ T, L'.qtyElem R r T = L.qtyElem R r T)
+    (h2 : ∀ T g, L'.qtyGuard R r T g = L.qtyGuard R r T g) :
+    Link.qtyOk R r L' = Link.qtyOk R r L := by
+  funext p
+  unfold Link.qtyOk
+  simp only [h1, h2]
+
+theorem qtyOk_withUr : Link.qtyOk R r ({ L with ur := u, rf := f } : Link) = Link.qtyOk R r L :=
+  qtyOk_congr qtyElem_withUr qtyGuard_withUr
+
+theorem qtyOk_withRefs : Link.qtyOk R r (L.withRefs R r) = Link.qtyOk R r L := by
+  unfold Link.withRefs
+  exact qtyOk_withUr (L := L) (u := L.refsOf R) (f := _)
+
+theorem qtyOk_inBs : Link.qtyOk R r (L.withInBs bs) = Link.qtyOk R r L :=
+  qtyOk_congr (fun _ => rfl) qtyGuard_inBs
+end QtyOkLinks
+
 theorem qk_spec {R : InputRead} {L : Link} {T : Ty} {k : LK} (h : L.qk R T = some k) :
     R.clTy T = true ∧ L.innerTy R T T = true ∧ L.fnK R T = some k := by
   unfold Link.qk at h
@@ -52,7 +149,7 @@ theorem qk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   simp only [Bool.and_eq_true, Bool.or_eq_true, PerLink.qtOn (O := O) (R := R) (L := L) on, Bool.not_true,
     Bool.false_eq_true, false_or] at hc
   rcases hc.2 with hf | ⟨he, hT⟩
-  · exact (val_fo (P := R.program) hf htc).2 on
+  · exact (val_fo (P := R.program) hf.1 hf.2 htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
     exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
 

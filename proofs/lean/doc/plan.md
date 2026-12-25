@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 25, 2026, 03:45 (Zurich).
+Last update: December 25, 2026, 07:02 (Zurich).
 
 ## The goal
 
@@ -44,8 +44,8 @@ The proof has one statement and one pipeline.
 | Collections in function values | Sets and maps of any type inside lambdas | On this branch |
 | Lambdas under partial functions | Function values that may not terminate | On this branch; captured numbers and nested lambdas continue on `partial-lets` |
 | Quotients | Quotient sorts in the link and the lowering | On this branch; functions and datatypes next to quotients continue |
-| Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | Partly on this branch; the rest is on `proof-lines-encoder` and `quotient-bags-certify` |
-| Maps with finitely many keys | A corrected comparison of maps in the semantics | On `proof-lines-encoder`, which still has an open case |
+| Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | Partly on this branch; the rest is merged on `encoder-join`, which is compiling |
+| Maps with finitely many keys | A corrected comparison of maps in the semantics | Merged on `encoder-join`, which is compiling |
 | Converse: reading | Every printed input is read back | On this branch |
 | Converse: well-typed inputs | A checker that names why an input isn't well typed for the lowering | On this branch, proved sound |
 | Converse: steps and rules | Every simplification step and every clause that Inox records is accepted | In progress |
@@ -60,7 +60,8 @@ The proof has one statement and one pipeline.
 | `823e319e7` | Passes, 6,057 modules, no `sorry` | 402 of 444 (29 refused, 13 in files that take over 200 seconds) | 4 of 42 |
 | `19dcbe01a` | Passes, 6,060 modules, no `sorry` | 403 of 444 (28 refused, 13 in files that take over 200 seconds) | 4 of 42 |
 | `a40b2f226` | Passes, 6,064 modules, no `sorry` | 403 of 444 (27 refused, 14 in files that take over 200 seconds) | 37 of 42 |
-| `1819c60db` (`proof-lines-merged`) | Passes, 6,096 modules, no `sorry` | 466 of the 509 newer ones (see below) | 39 of 42 |
+| `1819c60db` | Passes, 6,096 modules, no `sorry` | 466 of the 509 newer ones (see below) | 39 of 42 |
+| `8890836ac` (`proof-lines-merged`) | Passes, 6,106 modules, no `sorry` | 466 of 509 | 39 of 42 |
 
 The quotient certificates are a second set, measured since December 24. An earlier checker accepted 21 of them.
 `823e319e7` lost 17 of these: under partial functions the reading didn't ask that the lowering
@@ -72,11 +73,17 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Build the next batch, which is merged: refined results of curried functions over quotients, lambdas of queries that
-   capture tuples, and more calls in compared function values.
+1. Finish the full build of `encoder-join`, which is running. It holds the encoding of bags and the maps with finitely many keys
+   (`proof-lines-encoder`, `finite-key-maps-merged`), bags of quotients (`quotient-bags-certify`), uninterpreted functions next to
+   quotients (`quotient-results-unints`), typing functions of parameters next to quotients (`quot-tag-env`), lambdas that the
+   solver makes (`solver-made-lambdas`), steps in the bodies of definitions (`collections-in-function-values`) and faster checks
+   (`faster-lambda-and-value-searches`). The files behind the checker compiled once for the join before the last three
+   merges.
 2. Measure the quotient certificates and the 509 regression certificates at that build. `proof-lines-merged`
    moves only if neither set loses any.
-3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
+3. Merge the inputs that are guarded by what the program assumes (`guarded-input-solutions`, `refined-args-on-encoder`), which build on the
+   encoder's branch. Until the guarded interpretations are proved to keep the solutions, `encoder-join` refuses inputs with bags,
+   under total functions, whose uninterpreted functions have refined results (`unguarded` in `BagInput/GuardedLinked`).
 4. Close the inputs with quotients that the pull request needs (see below), and prepare it.
 5. Finish the converse: the steps of the simplification, then the rules.
 6. Take up the certificates that are still refused, and the clean-up.
@@ -95,8 +102,7 @@ of an Inox with #814 and has more inputs: `1819c60db` proves 466 of its 509 cert
 | `Tutorial`, `Weird`, `Instantiation` | Steps of the simplification in bodies, under assumptions, propositional connectives and quantifiers | In progress |
 | `extensional-lambdas-on-functions-and-abstract-values`, `sort-preserves-content-2`, `Formulas-1` | The check takes over 200 seconds | The search is being made faster |
 | `PARSING/regression001`, from the older set | A datatype with a map whose keys are of a type with finitely many values | `proof-lines-encoder` |
-| `lambda-captures-a-value-of-an-abstract-sort` | The typing check of lambdas has no rule for abstract sorts | In progress |
-| `extensional-refined-parameters-are-compared-everywhere`, `extensional-total-functions-in-a-stream` | Comparisons of functions with refined parameters, and inside datatypes that hold functions | In progress |
+| `extensional-total-functions-in-a-stream` | No rule for datatypes that come back to themselves through the result of a function | To be started on this build |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
 ### Inputs with quotients that are still refused
@@ -121,7 +127,14 @@ equal arguments.
 
 ## Changes
 
-- **December 25, 03:45.** The next batch is merged and its full build is running.
+- **December 25, 07:02.** `encoder-join` holds eight finished branches with their repairs, and three more; its full build is running. The
+  step that was open in it, solutions of inputs whose uninterpreted functions have refined results next to bags, is now a
+  check that refuses these inputs.
+- **December 25, 04:41.** The full build of `8890836ac` passes, and `proof-lines-merged` moves to it. No certificate is lost. New: refined results
+  of curried functions over quotients, lambdas of queries that capture tuples, and more calls in compared function values. The
+  branches that encode bags and restrict maps with finitely many keys are merged with it on `encoder-join`, with five other finished
+  branches, and are compiling.
+- **December 25, 03:33.** The next batch is merged and its full build is running.
 - **December 25, 03:25.** The full build of `1819c60db` passes, and `proof-lines-merged` moves to it. No certificate is lost, and two more are
   proved. New: the check of quotients covers the inputs that the common branch had lost, quantifiers over sets and maps in
   the bodies of functions, sets of functions as arguments of witnesses, and division of literals.

@@ -46,7 +46,7 @@ types, and the types of functions to such types. -/
 def reflTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType _ U => reflTy cs ss U
   | .TupleType Ts => Ts.attach.all fun T => reflTy cs ss T.1
-  | T => foTy ss (foSorts cs ss) T
+  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T
 termination_by T => sizeOf T
 decreasing_by all_goals first | (have := List.sizeOf_lt_of_mem T.2; simp only [Ty.TupleType.sizeOf_spec]; omega) | (simp only [Ty.FunctionType.sizeOf_spec]; omega)
 
@@ -68,8 +68,10 @@ theorem ext_refl (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE : I
   | zero => intro _ h; omega
   | succ n ih =>
   intro T hn hT hS hA v hv
-  have fo : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → O.ext_equal P v v = true := fun h =>
-    (ext_canonD hO hEC (sizeOf v + 1) T v v (by omega) (by omega) h (tcv_valTy hv) (tcv_valTy hv)).2 rfl
+  have fo : (foTy (pSs P) (foSorts (pCs P) (pSs P)) T && foKeys (pCs P) (pSs P) T) = true →
+      O.ext_equal P v v = true := fun h =>
+    (ext_canonD hO hEC (sizeOf v + 1) T v v (by omega) (by omega) (Bool.and_eq_true_iff.1 h).1
+      (.of_foKeys (Bool.and_eq_true_iff.1 h).2) (tcv_valTy hv) (tcv_valTy hv)).2 rfl
   cases T <;> try (exact fo (by simpa only [reflTy] using hS))
   case TupleType Ts =>
     simp only [reflTy, partArgsOk, List.all_eq_true] at hS hA
@@ -316,7 +318,7 @@ theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Call
 theorem stepSide_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {s : Step} {p : List Nat} {a b a' : Expr}
     (h : stepSide (pCs P) (pSs P) gt (progFuns P) Γ s p a b = some a') :
-    ∃ n S T, closedTys (progFuns P) (pCs P) (pSs P) S = true ∧ T ∈ S ∧ ∀ env, CtxH O P Γ env →
+    ∃ n S T, argTysClosed (progFuns P) (pCs P) (pSs P) S = true ∧ T ∈ S ∧ ∀ env, CtxH O P Γ env →
       ∀ m v w, feval noGraph O P m env a = .Ok v → feval noGraph O P m env b = .Ok w →
         ∃ k v', feval noGraph O P k env a' = .Ok v' ∧ SameUpTo O P n v v' ∧ TCW O P T v ∧ TCW O P T w := by
   simp only [stepSide, Option.ite_none_right_eq_some, Option.bind_eq_some_iff, Bool.and_eq_true] at h

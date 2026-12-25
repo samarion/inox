@@ -32,6 +32,7 @@ public import Inox.Joined.InlineBody
 public import Inox.Joined.PlainSorts
 public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.TypedTy
+public import Inox.Joined.ArgKeys
 public import Inox.Lowered.PartsLow
 public import Inox.Joined.NoStuck
 public import Inox.Joined.PropQueryLink
@@ -3375,9 +3376,9 @@ def flatBody (S : LSig) (R : InputRead) (ps : List Id) (ks : List LK) (b : Expr)
   flatLets (flatSig S R) 1000 (ps.zip ks, []) b
 
 theorem flatBody_to {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [hSel : S.Selects Gs]
-    {R : InputRead} {ps : List Id} {ks : List LK} {k : LK} {b b1 : Expr}
-    (h : BodyTo Gs O R.program S ps ks k b b1) :
-    BodyTo Gs O R.program S ps ks k b (flatBody S R ps ks b1) :=
+    {R : InputRead} {Θ : List (Id × Ty)} {ps : List Id} {ks : List LK} {k : LK} {b b1 : Expr}
+    (h : BodyTo Gs O R.program S Θ ps ks k b b1) :
+    BodyTo Gs O R.program S Θ ps ks k b (flatBody S R ps ks b1) :=
   flatLets_to (F := flatSig S R) (fns := R.funs) (ss := R.sorts) (is := R.interps) hO rfl (fun c hc => by
     have h : sort_equality R.sorted c = none := Option.isNone_iff_eq_none.mp hc
     exact h) (fun c hc => by
@@ -3771,20 +3772,20 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
       ps.length == ks.length && ps'.length == ks.length &&
       (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks) ||
         !S.hasQuots && (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks) ||
+          (bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b) b' k (paramsFresh ps' ks) ||
           funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimpG R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks)) ||
+          (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b) b' k (paramsFresh ps' ks)) ||
         -- the calls of functions that the query has no function for, as their bodies
         !S.hasQuots && funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
           (inlBody R.funs R.ctors R.sorts (fun h => (S.funs h none).isSome || (S.gfuns h).isSome) ps
-            (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b))
+            (bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b))
           b' k (paramsFresh ps' ks) ||
         -- next to quotients, the simplified body where it only rearranges the body, also with the
         -- calls of functions that the query has no function for as their bodies, but for those that
         -- read representations (`selFn`), which the graph of the input answers, and without the
         -- lets of the variables that these calls are given
         S.hasQuots && (
-          let b1 := bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
+          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b
           SameBody.sameBody ps b b1 &&
             (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b1 b' k (paramsFresh ps' ks) || (
               let b2 := inlBody R.funs R.ctors R.sorts
@@ -3794,13 +3795,13 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
                   (paramsFresh ps' ks)))) ||
         -- under partial functions, with the lets in place whose values it evaluates first
         S.isPartial && (
-          let b1 := bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
+          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b
           let low (b : Expr) : Bool := funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
             (flatBody S R ps ks b) b' k (paramsFresh ps' ks)
           low b || (!S.hasQuots || SameBody.sameBody ps b b1) && low b1))
   | _, _ => false
 
-theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Selects Gs] {R : InputRead}
+theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {S : LSig} [S.Selects Gs] {R : InputRead}
     {P : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK} (h : funCheck S R P f o g ks k = true)
     (hQ : S.hasQuots = false → Gs = noGraph) (hGc : ∀ f, selFn R.funs f = false → Gs.call f = none) :
@@ -3808,8 +3809,10 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Se
       FunIn f tparams params body R.program ∧
         FunIn g [] params' body' (.Program P cs ss is eqm ft) ∧ params'.Nodup ∧
         params.length = ks.length ∧ params'.length = ks.length ∧
-        BodyTo Gs O R.program S params ks k body body1 ∧
+        BodyTo Gs O R.program S (S.scope o tparams).tenv params ks k body body1 ∧
         Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k := by
+  have hft : R.total = true → (if R.total then FunctionTypes.TotalFunctions else .PartialFunctions) =
+      .TotalFunctions := fun h => by rw [h]; rfl
   unfold funCheck at h
   split at h
   · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
@@ -3821,15 +3824,15 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Se
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        bodySimp_to hO S R.simps ps ks k b,
+        bodySimp_to hO hRsp hTW hft S _ R.simps ps ks k b,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        bodySimpG_to hO S R.simps ps ks k b,
+        bodySimpG_to hO hRsp hTW hft S _ R.simps ps ks k b,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        inlBody_to hO ⟨_, _, _, rfl⟩ _ (fun _ _ => rfl) (bodySimp_to hO S R.simps ps ks k b),
+        inlBody_to hO ⟨_, _, _, rfl⟩ _ (fun _ _ => rfl) (bodySimp_to hO hRsp hTW hft S _ R.simps ps ks k b),
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, sameBody_to hs,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
@@ -3849,7 +3852,7 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Se
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
       rcases hq with hq | hs
       · cases hQ (by simpa using hq)
-        exact bodySimp_to hO S R.simps ps ks k b
+        exact bodySimp_to hO hRsp hTW hft S _ R.simps ps ks k b
       · exact sameBody_to hs
   · cases h
 
@@ -4071,11 +4074,19 @@ def deepSort (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   L.argN R T && qArg (plainDatas (dataOf r)) A && (kind (dataOf r) A).isSome &&
     rk (dataOf r) (rkIn (L.rkInsts R (dataOf r))) (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A
 
+/-- The key types of the type `A` of the typing symbol `t` are of the kinds of keys of its kind
+(`tagsB`). -/
+def Link.symTags (L : Link) (R : InputRead) (r : TermSteps) (t : Id) (A : Ty) : Bool :=
+  match L.tys.find? (·.1 == t) with
+  | some (_, k, _) => tagsB (L.sig R) (keysCDatas (dataOf r)) k A
+  | none => true
+
 /-- The typing symbol of a parameter of the type `T` of `Link.decDeep` says that the lowered argument is
-of a type of `deepSort`. -/
+of a type of `deepSort`, whose key types are of the kinds of keys of the kind of the symbol
+(`Link.symTags`). -/
 def deepParOk (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) : Bool :=
   !L.decDeep R T || match L.paramSym R T with
-    | some (some t) => (L.mng R t).ty.any (deepSort R r L T)
+    | some (some t) => (L.mng R t).ty.any fun A => deepSort R r L T A && L.symTags R r t A
     | _ => true
 
 /-- The parameters of the uninterpreted functions whose refinements the lowering guards have sorts in
@@ -5024,7 +5035,7 @@ def bodyGuards (L : Link) (R : InputRead) : List (List (Id × Expr) × List Para
     match lookup_fun R.funs (L.fn f), S.funs (L.fn f) (L.θs.lookup f) with
     | .Ok (.FunDef _ tp ps _ _ b), some (_, ks, _) =>
       let S := S.scope (L.θs.lookup f) tp
-      guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b)
+      guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ S.tenv R.simps ps ks b)
     | _, _ => []
 
 /-- The lambdas of the bodies of the functions of `φ`, with the types of the instance in place of the
@@ -5656,7 +5667,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- the bodies of the functions are matched after the steps of their simplifications, if these hold
   -- without the kinds of the parameters
   let simp : List Id → Expr → Expr := fun ps b =>
-    bodySimp R.funs R.ctors R.sorts (!R.total) ⟨fun _ _ => none, fun _ => []⟩ R.simps ps [] b
+    bodySimp R.funs R.ctors R.sorts R.total (!R.total) ⟨fun _ _ => none, fun _ => []⟩ [] R.simps ps [] b
   let F := Link.found R r simp
   let T := own ++ T
   let F : Names := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x), rich }
@@ -7220,7 +7231,7 @@ def Link.freeKf (L : Link) (R : InputRead) : Id → List Ty → Bool :=
 these go by results (as for `Link.gk`, here also for the types of function values). -/
 def Link.qk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && L.innerTy R T T && (!L.qt ||
-      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) && foKeys R.ctors R.sorts (erase T) ||
       Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
   then L.fnK R T else none
 
@@ -7235,17 +7246,21 @@ def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (T
 /-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
 values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
 lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
-of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`). -/
+of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`).
+The key types of the sort are of the kinds of keys of the kind (`tagsB`), which the symbol needs to
+say that the value it finds is of the sort. -/
 def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   match ekOf L.τ (L.witDs R) T with
   | some k =>
     let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
-    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T
+    if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T &&
+        tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
     then some (lowTy L.τs L.μ T, k) else none
   | none => match L.gk R T with
     | some k =>
       let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
-      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T
+      if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
+          tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
       then some (lowTy L.τs L.μ T, k) else none
     | none => none
 
@@ -7370,12 +7385,13 @@ def refTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
   | none => false
 
 /-- The type of a field of the declared type `U` of a datatype at the type arguments that `σ`
-binds to its type parameters: the type argument of a type parameter, `U` itself where the
+binds to its type parameters: the type argument of a type parameter, or itself where it is an uninterpreted
+sort, which `σ` doesn't bind, `U` itself where the
 datatype has no type arguments, or `U` with its type parameters replaced by their type arguments
 where it is plain over the sorts of `ok` (`Inox.Local.plainTy`) or the type arguments mention no
 variable, also in the predicates of its refinements. -/
 def fieldTyAt (ok : Id → Bool) (σ : List (Id × Ty)) : Ty → Option Ty
-  | .TypeParameter a => σ.lookup a
+  | .TypeParameter a => some ((σ.lookup a).getD (.TypeParameter a))
   | U => if σ.isEmpty then some U
     else if Inox.Local.plainTy ok (fun a => (σ.lookup a).isSome) U then
       some (Inox.Local.tsubst (fun a => σ.lookup a) U)
@@ -7579,7 +7595,8 @@ empty, and what its parts make it: they are the lowerings of the equations of th
 values of its type can be compared, or those of `partLow`. -/
 def partEqs (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
     Bool :=
-  (foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) && match d with
+  (foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) &&
+    keyCTy (keySorts R.ctors R.sorts) true (erase d.ty) && match d with
     | .set p e rest U =>
       lowersCheck (L.sig R) 1000 Γ (.Equals p (.FiniteSet [] U)) g .prim &&
       lowersCheck (L.sig R) 1000 Γ (.Equals p
@@ -8034,7 +8051,7 @@ their normal forms, so it holds wherever the variable has a value of its type. -
 def reflGuard (P : Program) (Γs : List (Id × Ty)) : Expr → Bool
   | .Equals (.Variable x) (.Variable y) => x == y && match Γs.lookup x with
     | some T => foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) &&
-        tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
+        foKeys (pCs P) (pSs P) (erase T) && tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
     | none => false
   | _ => false
 
@@ -9061,7 +9078,8 @@ classes are known from the lowerings. -/
 def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
   let S := L.sig R
   R.extEq && eqTyCheck (dataOf r) T' &&
-    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
+    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U &&
+        foKeys R.ctors R.sorts U ||
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
 
 /-- A witness that the function values of the expressions `a` and `b` of the query differ, applied by `t`
