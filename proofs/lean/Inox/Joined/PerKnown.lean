@@ -47,7 +47,7 @@ theorem perTy_of_knR : ∀ (T : Ty), KnR st P T → perTy P T = true
     exact perTys_of_knR Ts h
   | .ADTType s tps, h => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases h with h | ⟨⟨⟨hs, -⟩, he⟩, h⟩
+    rcases h with h | ⟨⟨⟨hs, -⟩, he⟩, -, h⟩
     · exact perTy_of_kn _ h
     · simp only [perTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
       exact .inr ⟨⟨knRSorts_per hs, he⟩, perTys_of_knR tps h⟩
@@ -399,8 +399,8 @@ theorem fnD_le_fnDs {ρ : List (Id × Nat)} {Ts : List Ty} {T : Ty} (h : T ∈ T
 /-- The fields of a datatype of `knRSorts` at types of `knR` without refinements are of `knR`, of
 at most its depth. -/
 theorem knR_fields {s c : Id} {tps Fs : List Ty} (hs : s ∈ knRSorts st (pCs P) (pSs P))
-    (he : erasedBs tps = true) (h : ∀ T ∈ tps, KnR st P T)
-    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) :
+    (he : erasedBs tps = true) (hk : tps.all (foKeys (pCs P) (pSs P)) = true)
+    (h : ∀ T ∈ tps, KnR st P T) (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) :
     ∀ F ∈ erase_all Fs, KnR st P F ∧ fdR P F ≤ fdR P (.ADTType s tps) := by
   have hF' := hF
   unfold ctorTys at hF'
@@ -428,7 +428,10 @@ theorem knR_fields {s c : Id} {tps Fs : List Ty} (hs : s ∈ knRSorts st (pCs P)
           exact ⟨U, e, h U hU, fnD_le_fnDs hU⟩)
         (fun x U hx => by
           rw [Inox.TypeSubst.bindS_bind_types_lookup] at hx
-          exact erasedBs_iff.1 he U (knLookup_zip_mem hx)) F0 (hkf F0 hm0).1
+          exact erasedBs_iff.1 he U (knLookup_zip_mem hx))
+        (fun x U hx => by
+          rw [Inox.TypeSubst.bindS_bind_types_lookup] at hx
+          exact List.all_eq_true.1 hk U (knLookup_zip_mem hx)) F0 (hkf F0 hm0).1
       refine ⟨key.1, ?_⟩
       have := (hkf F0 hm0).2
       have := key.2
@@ -918,7 +921,9 @@ themselves as functions, and two of them are the same at every depth where they 
 where it does so at the type of the elements, by the size of the values. -/
 theorem perOkN_set {n : Nat} {T : Ty} (hnf : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = false)
     (hpT : perTy P T = true) (hT : PerOkN O P n T) : PerOkN O P (n + 1) (.SetType T) := by
-  have hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false := by simp only [foTy, hnf]
+  have hf : ¬foI P (.SetType T) := fun h => by
+    have h := h.1
+    simp only [FoTy, foTy, hnf, Bool.false_eq_true] at h
   have hp : perTy P (.SetType T) = true := by simp only [perTy, hpT, Bool.or_true]
   have mem : ∀ {t : Ty} {xs : List Value} {x : Value}, x ∈ xs → sizeOf (Value.SetV t xs) < n + 1 →
       sizeOf x < n := fun hx hs => by
@@ -1035,11 +1040,11 @@ theorem perOkR_depth (M : Nat) (ih : ∀ T, KnR st P T → fdR P T < M → PerOk
   case ADTType s tps =>
     have h' := h
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at h'
-    rcases h' with h' | ⟨⟨⟨hs, har⟩, he⟩, hts⟩
+    rcases h' with h' | ⟨⟨⟨hs, har⟩, he⟩, hks, hts⟩
     · exact perOkN_of_ok (perOk hO hTW hD.det hA _ h')
     · exact perOkN_adt hO hTW (erasedSort_knR hs) (perSorts_noEq (knRSorts_per hs)) har he
         (perTy_of_knR _ h) fun hF F hm =>
-          let ⟨k1, k2⟩ := knR_fields hs he hts hF F hm
+          let ⟨k1, k2⟩ := knR_fields hs he hks hts hF F hm
           ihn F k1 (Nat.le_trans k2 hM)
   case MapType K V =>
     have h' := h

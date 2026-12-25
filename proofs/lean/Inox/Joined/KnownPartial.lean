@@ -61,7 +61,7 @@ inductive OT (P : Program) : Ty → Prop where
   | map {K V : Ty} (hK : OT P K) (hV : OT P V) : OT P (.MapType K V)
   | adt {s : Id} {tps : List Ty} (hs : s ∈ knRSorts false (pCs P) (pSs P))
       (har : sortAr (pSs P) s tps.length = true) (he : erasedBs tps = true)
-      (h : ∀ T ∈ tps, KnR false P T) : OT P (.ADTType s tps)
+      (hk : tps.all (foKeys (pCs P) (pSs P)) = true) (h : ∀ T ∈ tps, KnR false P T) : OT P (.ADTType s tps)
 
 theorem keyTy_tcv {ss : List ADTSort} {E : List Id} {T : Ty} (h : keyTy T = true) :
     tcvTy ss E T = true := by
@@ -89,12 +89,12 @@ theorem ot_of_knR : ∀ (T : Ty), KnR false P T → OT P T
     exact .tuple fun T hT => have := List.sizeOf_lt_of_mem hT; ot_of_knR T (h T hT)
   | .ADTType s tps, h => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at h
-    rcases h with h | ⟨⟨⟨hs, har⟩, he⟩, h⟩
+    rcases h with h | ⟨⟨⟨hs, har⟩, he⟩, hk, h⟩
     · exact ot_of_kn _ h
-    · exact .adt hs har he h
+    · exact .adt hs har he hk h
   | .MapType K V, h => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨⟨hk, -⟩, hv⟩
+    rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, hv⟩
     · exact ot_of_kn _ h
     · exact .map (.tcv (keyTy_tcv hk)) (ot_of_knR V hv)
   | .SetType _, h => ot_of_kn _ (kn_of_knR_set h)
@@ -128,18 +128,18 @@ theorem ot_parts : PartTypes P (OT P) where
     | tcv h =>
       obtain ⟨hlen, hF⟩ := (tcvTy_parts P).adt h hc hl
       exact ⟨hlen, fun T hT => .tcv (hF T hT)⟩
-    | adt hs har he h =>
+    | adt hs har he hk h =>
       have hlen := har
       simp only [sortAr, hl, beq_iff_eq] at hlen
       refine ⟨hlen, fun T hT => ?_⟩
       have hF : ctorTys (pCs P) (pSs P) s tps c = some ((param_types fs).map
           (esubst fun x => (tparams.zip tps).lookup x)) := by
         simp [ctorTys, hc, hl, hlen]
-      exact ot_of_knR _ (knR_fields hs he h hF _ (erase_mem_erase_all (List.mem_map.2 ⟨T, hT, rfl⟩))).1
+      exact ot_of_knR _ (knR_fields hs he hk h hF _ (erase_mem_erase_all (List.mem_map.2 ⟨T, hT, rfl⟩))).1
   adtEq h hF hq := by
     cases h with
     | tcv h => exact (tcvTy_parts P).adtEq h hF hq
-    | adt hs _ _ _ => rw [perSorts_noEq (knRSorts_per hs)] at hq; cases hq
+    | adt hs _ _ _ _ => rw [perSorts_noEq (knRSorts_per hs)] at hq; cases hq
 
 section
 variable (hO : O.Sound) (hTW : O.TypingWF P)
@@ -196,10 +196,10 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) (M : Nat)
     case ADTType s tps =>
       have hk' := hk
       simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at hk'
-      rcases hk' with h | ⟨⟨⟨hs, -⟩, he⟩, h⟩
+      rcases hk' with h | ⟨⟨⟨hs, -⟩, he⟩, hks, h⟩
       · exact kn h
       · exact .adt (perSorts_noEq (knRSorts_per hs)) fun c Fs hF T hT =>
-          .inr ⟨(knR_fields hs he h hF T hT).1, Nat.le_trans (knR_fields hs he h hF T hT).2 hM⟩
+          .inr ⟨(knR_fields hs he hks h hF T hT).1, Nat.le_trans (knR_fields hs he hks h hF T hT).2 hM⟩
     case MapType K V =>
       simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with h | ⟨⟨⟨hkK, hkc⟩, hc⟩, hv⟩
@@ -270,11 +270,11 @@ theorem tyIffR_lvl (M : Nat) (ih : ∀ U, KnR false P U → fdR P U < M → TyIf
   case ADTType s tps =>
     have hk' := hk
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at hk'
-    rcases hk' with hk' | ⟨⟨⟨hs, har⟩, he⟩, h⟩
+    rcases hk' with hk' | ⟨⟨⟨hs, har⟩, he⟩, hks, h⟩
     · exact fun E v _ => has_type_kn hO hTW hP _ hk' E v
     · have hc : ∀ {c Fs}, ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ F ∈ erase_all Fs,
           TyIffN O P n F := fun hF F hm =>
-        ihn F (knR_fields hs he h hF F hm).1 (Nat.le_trans (knR_fields hs he h hF F hm).2 hM)
+        ihn F (knR_fields hs he hks h hF F hm).1 (Nat.le_trans (knR_fields hs he hks h hF F hm).2 hM)
       intro E v hsz
       rw [has_type_erasedS hO hTW (erasedSort_knR hs) har he]
       constructor
