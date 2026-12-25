@@ -213,6 +213,45 @@ def lamCodesOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   (lamEqs r).flatMap fun e => (lamGuards R r L0 e).filterMap fun u => lamCode? (dataOf r) Γ u e
 
+/-- `lamOk2`, given the two links and what the certificate declares. -/
+def lamOk2W (R : InputRead) (L1 L2 : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (u : SmtTerm) (e : Equation) : Bool :=
+  lamOkB R L1 D S Γ u e && lamOkB R L2 D S Γ u e
+
+/-- `lamGuards`, given what `lamOk2W` takes. -/
+def lamGuardsW (R : InputRead) (r : TermSteps) (L0 L1 L2 : Link) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (e : Equation) : List SmtTerm :=
+  if lamOk2W R L1 L2 D S Γ (.Boolean true) e then [.Boolean true] else
+    let reads (c : Id) (u : SmtTerm) : Bool := match lamInfo L0 c with
+      | some (_, ps, _, _) => !(lamCond R L1 D S Γ ((L0.sig R).lamKind c) (lamCaps L0 c) ps u).isEmpty
+      | none => false
+    match e.args.head?, (sigOf e).params with
+    | some t, (c, _) :: _ => (((placeConds r t).map fun ts =>
+        ((ts.map __eo_to_smt).filter (reads c)).foldr .and (.Boolean true)).eraseDups).filter
+          fun u => lamOk2W R L1 L2 D S Γ u e
+    | _, _ => []
+
+/-- `lamCodesOf`, which reads the link with the refinements of results, and what the certificate declares,
+once for all lambdas. -/
+def lamCodesOfOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
+  let es := lamEqs r
+  if es.isEmpty then [] else
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let L1 := { L0 with ur := [] }
+  let L2 := L0.withRefs R r
+  es.flatMap fun e => (lamGuardsW R r L0 L1 L2 D S Γ e).filterMap fun u => lamCode? D Γ u e
+
+omit [ByResults] in
+@[csimp] theorem lamCodesOf_eq_once : @lamCodesOf = @lamCodesOfOnce := by
+  funext R r L0
+  unfold lamCodesOf lamCodesOfOnce
+  dsimp only
+  split
+  · next h => rw [List.isEmpty_iff.mp h]; rfl
+  · rfl
+
 theorem lamCodesOf_mem {R : InputRead} {r : TermSteps} {L0 : Link} {q : LamCode}
     (hq : q ∈ lamCodesOf R r L0) : ∃ u e, lamOk2 R r L0 u e = true ∧
       lamCode? (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e = some q := by
@@ -426,6 +465,35 @@ def liftsOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LiftLam :=
     (l.places.map fun ts => { l with place := ts.filter fun t =>
       !(liftCond R L1 (dataOf r) (sigsR r) { l with place := [t] }
         (((L0.sig R).lams l.sig.name).elim [] (·.1))).isEmpty }).filter (liftOk2 R r L0)
+
+/-- `liftOk2`, given what `lamOk2W` takes. -/
+def liftOk2W (R : InputRead) (L1 L2 : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (l : LiftLam) : Bool :=
+  liftOkB R L1 D S Γ l && liftOkB R L2 D S Γ l
+
+/-- `liftsOf`, which reads the link with the refinements of results, and what the certificate declares,
+once for all lambdas. -/
+def liftsOfOnce (R : InputRead) (r : TermSteps) (L0 : Link) : List LiftLam :=
+  let S := sigsR r
+  let ls := liftLams r S L0
+  if ls.isEmpty then [] else
+  let D := dataOf r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let L1 := { L0 with ur := [] }
+  let L2 := L0.withRefs R r
+  ls.flatMap fun l => if liftOk2W R L1 L2 D S Γ l then [l] else
+    (l.places.map fun ts => { l with place := ts.filter fun t =>
+      !(liftCond R L1 D S { l with place := [t] }
+        (((L0.sig R).lams l.sig.name).elim [] (·.1))).isEmpty }).filter (liftOk2W R L1 L2 D S Γ)
+
+omit [ByResults] in
+@[csimp] theorem liftsOf_eq_once : @liftsOf = @liftsOfOnce := by
+  funext R r L0
+  unfold liftsOf liftsOfOnce
+  dsimp only
+  split
+  · next h => rw [List.isEmpty_iff.mp h]; rfl
+  · rfl
 
 /-- The lambdas of the bodies of functions whose values steps of the certificate define, whether
 the link lowers the refinements of the results of uninterpreted functions or not. -/

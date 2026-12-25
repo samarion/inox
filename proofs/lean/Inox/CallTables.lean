@@ -69,24 +69,53 @@ theorem BoolTab.Ok.insert {m : BoolTab} (h : m.Ok) {t : SmtTerm} {b : Bool}
     rw [← (smtBEq_iff _ _).mp he, hb]
   · exact h u v hu
 
-/-- The table `m` with the term `t` and the parts that its connectives join. A conjunction that the
-table has isn't read again: the guards of the calls of a block are mostly longer by a conjunct than those
-of the blocks around it. -/
-def BoolTab.add (t : SmtTerm) (m : BoolTab) : BoolTab :=
-  if m.contains t then m else match t with
-    | .and x y =>
-      let m' := BoolTab.add y (BoolTab.add x m)
-      m'.insert (.and x y) (m'.isBool x && m'.isBool y)
-    | .not x => BoolTab.add x m
-    | t => m.insert t (decide (__smtx_typeof t = .Bool))
+/-- Whether `t` is a conjunction. -/
+def isAnd : SmtTerm → Bool
+  | .and _ _ => true
+  | _ => false
 
-theorem BoolTab.Ok.add (t : SmtTerm) (m : BoolTab) : m.Ok → (BoolTab.add t m).Ok := by
-  fun_induction BoolTab.add t m with
-  | case1 => exact id
-  | case2 m x y _ m' ihx ihy =>
-    exact fun h => (ihy (ihx h)).insert (by rw [(ihy (ihx h)).isBool, (ihy (ihx h)).isBool, isBool_and])
-  | case3 m x _ ih => exact ih
-  | case4 => exact fun h => h.insert rfl
+/-- Whether `t` is of the sort `Bool`, and the table `m` with `t` and the parts that its connectives
+join. A conjunction that the table has isn't read again: the guards of the calls of a block are mostly
+longer by a conjunct than those of the blocks around it. The conjunctions at the right of others are
+read without the table (`look`), as the hash of each reads all of its conjuncts. -/
+def BoolTab.read (look : Bool) (t : SmtTerm) (m : BoolTab) : Bool × BoolTab :=
+  match if look then m[t]? else none with
+  | some b => (b, m)
+  | none => match t with
+    | .and x y =>
+      let p := BoolTab.read true x m
+      let q := BoolTab.read (!isAnd y) y p.2
+      let b := p.1 && q.1
+      (b, if look then q.2.insert (.and x y) b else q.2)
+    | .not x => BoolTab.read true x m
+    | t =>
+      let b := decide (__smtx_typeof t = .Bool)
+      (b, m.insert t b)
+
+theorem BoolTab.Ok.read (look : Bool) (t : SmtTerm) (m : BoolTab) : m.Ok →
+    (BoolTab.read look t m).1 = decide (__smtx_typeof t = .Bool) ∧ (BoolTab.read look t m).2.Ok := by
+  fun_induction BoolTab.read look t m with
+  | case1 t m look b hb =>
+    refine fun h => ⟨h t b ?_, h⟩
+    cases look
+    simp_all
+  | case2 look m x y p q b _ ihx ihy =>
+    intro h
+    obtain ⟨hx, hp⟩ := ihx h
+    obtain ⟨hy, hq⟩ := ihy hp
+    have hb : b = decide (__smtx_typeof (.and x y) = .Bool) := by rw [isBool_and, ← hx, ← hy]
+    refine ⟨hb, ?_⟩
+    cases look
+    · exact hq
+    · exact hq.insert hb
+  | case3 look m x _ ih => rw [isBool_not]; exact ih
+  | case4 => exact fun h => ⟨rfl, h.insert rfl⟩
+
+/-- The table `m` with the term `t` and the parts that its connectives join. -/
+def BoolTab.add (t : SmtTerm) (m : BoolTab) : BoolTab := (BoolTab.read true t m).2
+
+theorem BoolTab.Ok.add (t : SmtTerm) (m : BoolTab) (h : m.Ok) : (BoolTab.add t m).Ok :=
+  (BoolTab.Ok.read true t m h).2
 
 /-- The table of the terms `ts`. -/
 def boolTab (ts : List SmtTerm) : BoolTab := ts.foldl (fun m t => BoolTab.add t m) ∅
@@ -99,7 +128,7 @@ theorem boolTab_isBool (ts : List SmtTerm) (t : SmtTerm) :
   intro ts
   induction ts with
   | nil => exact fun _ h => h
-  | cons t ts ih => exact fun m h => ih _ (h.add t m)
+  | cons t ts ih => exact fun m h => ih _ (BoolTab.Ok.add t m h)
 
 /-- The pairs of terms `xs` that `J` doesn't have. -/
 @[reducible] def _root_.List.withoutP (xs J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
