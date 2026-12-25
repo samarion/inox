@@ -3,7 +3,6 @@ module
 
 public import Inox.Joined.AppResults
 public import Inox.TypedTerms.Clauses
-public import Inox.Uniq
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -167,58 +166,6 @@ def partClauses (C : List SmtTerm) : List SmtTerm :=
   ((sharedParts 8 es S T.1).filterMap fun (f, a, b) =>
     (notSame a b).map fun G => Inox.TypedTerms.orAll G (.eq (f.at a) (f.at b))).filter fun c =>
       decide (__smtx_typeof c = .Bool)
-
-/-- A hash of a part, by its name and its number. -/
-def PartFn.hashOf : PartFn → UInt64
-  | .tester s _ i => mixHash 1 (mixHash (hash s) (hash i))
-  | .sel s _ i j => mixHash 2 (mixHash (hash s) (mixHash (hash i) (hash j)))
-  | .call n _ => mixHash 3 (hash n)
-  | .isEmpty _ => 4
-  | .choose _ => 5
-  | .rest _ => 6
-  | .gt n => mixHash 7 (hash n)
-  | .geq n => mixHash 8 (hash n)
-  | .lt n => mixHash 9 (hash n)
-  | .leq n => mixHash 10 (hash n)
-
-/-- The elements of the list of pairs, each once, where terms are compared by their pointers first. -/
-def uniqPairs {α : Type} [DecidableEq α] (h : α → UInt64) (xs : List (α × SmtTerm)) : List (α × SmtTerm) :=
-  @uniqH _ (@instBEqProd _ _ inferInstance smtBEq) ⟨fun p => mixHash (h p.1) (smtHash p.2)⟩ xs
-
-theorem uniqPairs_eq {α : Type} [DecidableEq α] (h : α → UInt64) (xs : List (α × SmtTerm)) :
-    uniqPairs h xs = xs.eraseDups :=
-  uniqH_eq' _ _ _ (letI := smtBEq; letI := smtBEq_lawful; inferInstance) inferInstance xs
-
-/-- `sharedParts`, with tables of the parts and of the equalities. -/
-def sharedPartsOnce : Nat → List (SmtTerm × SmtTerm) → List (PartFn × SmtTerm) → List (PartFn × SmtTerm × SmtTerm)
-  | 0, _, _ => []
-  | n + 1, es, ps =>
-    let new := es.flatMap fun (a, b) => (ps.filterMap fun (f, x) =>
-      if @BEq.beq _ smtBEq x a || @BEq.beq _ smtBEq x b then some (f, a, b) else none).eraseDups
-    let ps' := uniqPairs PartFn.hashOf (ps ++ new.flatMap fun (f, a, b) => [(f, a), (f, b)])
-    let es' := uniqPairs smtHash (es ++ new.filterMap fun (f, a, b) =>
-      if wholeTy (__smtx_typeof (f.at a)) || isChosen (f.at a) then some (f.at a, f.at b) else none)
-    if n = 0 ∨ ps'.length = ps.length ∧ es'.length = es.length then new else sharedPartsOnce n es' ps'
-
-@[csimp] theorem sharedParts_eq_once : @sharedParts = @sharedPartsOnce := by
-  funext n
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    funext es ps
-    simp only [sharedParts, sharedPartsOnce, uniqPairs_eq, ih, Bool.or_eq_true, smtBEq_iff]
-
-/-- `partClauses`, with tables of the parts and of the equalities. -/
-def partClausesOnce (C : List SmtTerm) : List SmtTerm :=
-  let es := uniqPairs smtHash (C.flatMap dataEqsIn)
-  if es.isEmpty then [] else
-  ((sharedParts 8 es (uniqPairs PartFn.hashOf (C.flatMap partsIn))).filterMap fun (f, a, b) =>
-    (notSame a b).map fun G => Inox.TypedTerms.orAll G (.eq (f.at a) (f.at b))).filter fun c =>
-      decide (__smtx_typeof c = .Bool)
-
-@[csimp] theorem partClauses_eq_once : @partClauses = @partClausesOnce := by
-  funext C
-  simp only [partClauses, partClausesOnce, uniqPairs_eq]
 
 /-- Whether the clause of `partClauses` is of the fields of two datatypes, which linear arithmetic reads
 where they are numbers. What holds of the elements that two sets are unfolded with follows from the parts
