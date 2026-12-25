@@ -849,6 +849,13 @@ functions that they hold, however deep, are equal alike, whatever the types of t
 are. So does a step that finds an operand equal to itself up to the names of the parameters of its lambdas
 (`sameOperands`).
 
+The lambda may also stand deeper: in the arguments of calls and applications, the fields of constructions,
+the elements and entries of collections and the values of lets, wherever the term around it is one of the
+language, as in `f(add(1)) == f(x => x + 1)` (`operandStep`). The two terms then have the same results, or
+results that hold functions with the same results, which are equal alike
+([`Joined/ExtArg.lean`](../Inox/Joined/ExtArg.lean)). The same steps are read in conditions, assumptions
+and connectives, and in any Boolean term of the constraint (`boolStep`).
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the
@@ -1282,7 +1289,7 @@ call with literal arguments whose function returns a lambda, as from `p = k(1)` 
 `p = (y => y + 1)`, and the renaming of the parameters of a lambda. The two closures have the
 same results at the same arguments whatever the oracle answers, so their extensional
 equalities are determined alike (`ext_equal_same`). Such steps deeper inside an operand, as
-in the argument of a call, aren't read.
+in the argument of a call, are those of `extStep` above.
 
 The theorems of the check are of the program of the certificate with either
 equality of functions (`programWithR … fe`). The program that doesn't compare

@@ -1474,7 +1474,7 @@ def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
     lrNamed R L (c, ps, b) && (L.ld.lookup c).isNone &&
     match q0.bind fun q => L.appTy R q.2.2 with
     | some (.FunctionType Ts U) =>
-      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R Ts U) &&
+      (q0.any (fun q => Inox.Alpha.lamAlpha ps b q.1 q.2.1) || resOkB R U) &&
         lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 

@@ -66,7 +66,7 @@ def letSrc? (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (n
         ⟨false, ps, letsE ((L.sig R).lamDefs sg.name) b, h, (L.sig R).lamKind sg.name, caps, fun _ => false⟩
       match L.appTy R h with
       | some (.FunctionType Ts U) =>
-        if s.okB && resOkB R Ts U && s.typedB R L Ts U then some s else none
+        if s.okB && resOkB R U && s.typedB R L Ts U then some s else none
       | _ => none
     | _ => none
   | none, .var _ => none
@@ -115,8 +115,8 @@ theorem LamSrc.tcv_of_typed (s : LamSrc) {O : Oracle} (hO : O.Sound) {R : InputR
 
 /-- **The call that names a lambda that the body of a function creates has the code of the closures of
 the lambda whose body has the lets around it** (`letSrc?`). -/
-theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -173,7 +173,7 @@ theorem letSrc_coded {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O
   dsimp only at h1 h2 hcj ⊢
   rw [hdT] at h1 h2 hcj ⊢
   rw [← hcj]
-  have hcs := (letsFn_csame hO (decides hO hRsp hTW _) hTW (resOkB_spec hO hEC hTW hR hU)
+  have hcs := (letsFn_csame hO (decides hO hRsp hTW _) hTW (resOkB_spec hU)
     (hL.lifts _ ps b _ hlk).1 h1 h2)
   exact ⟨(csame_self hcs).2, (chainCodeT_eq hcs).symm⟩
 

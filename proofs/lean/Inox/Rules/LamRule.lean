@@ -4,6 +4,7 @@ module
 public import Inox.Uniq
 public import Inox.Rules.Ctx
 public import Inox.Rules.LamReachOnce
+public import Inox.Rules.RatTerms
 public import Inox.Reached.Total
 import all Inox.Semantics
 import all Cpc.Logos
@@ -105,7 +106,7 @@ def lamAssumesAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S
 type that reaches no real nor function, a variable that the lambda of `q` captures, and a call that
 evaluation goes through. A real of the models needn't be a fraction, nor an integer the code of a
 function value. -/
-def argValB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
+def argLeafB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem : SmtTerm) (q : LamCode) (T : Ty) (u : SmtTerm) : Bool :=
   ((kind D T).isSome && invTyB D T && valueSortB u &&
       decide (__smtx_typeof u = trT D T)) ||
@@ -115,6 +116,14 @@ def argValB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : Lis
       | none => false) ||
     ((S.any fun s => tyEqB D s.ret T && decide (smtHead u = .UConst (nm s.name) (s.toDef D).ty)) &&
       reachedIn p J prem u)
+
+/-- Under `prem`, the term `u` has the value of a value of the type `T`: as `argLeafB` says, or as a term of the
+arithmetic of reals over literals and such terms. -/
+def argValB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
+    (prem : SmtTerm) (q : LamCode) (T : Ty) (u : SmtTerm) : Bool :=
+  argLeafB p J D S prem q T u ||
+    decide (T = .RealType) && valueSortB u && decide (__smtx_typeof u = SmtType.Real) &&
+      ratB ((ratLeaves u).filter (argLeafB p J D S prem q .RealType)) u
 
 /-- The failure `(= lhs rhs)` under `prem` of an application of the lambda of `q`: `lhs` is the
 function of the failures of the applications of its type, at the code, and `rhs` the term of the
@@ -582,14 +591,14 @@ theorem lamAssumesAt_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : 
   exact lamCode_assumed C.hO C.hty C.hS C.hP hctx.wf hctx.calls hh hq hg hpar
     (Called.congr_head hcalled hu) (kSound_under_prem C.hty hctx hp) has hnb
 
-theorem argVal_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = true)
+theorem argLeaf_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = true)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     (hJ : Inv G O P D S M J) {q : LamCode} {tys : List TypeBinding} {vars : List Binding}
     (hE : q.EnvOk D M tys vars) {prem : SmtTerm}
     (hp : __smtx_model_eval M prem = SmtValue.Boolean true) {T : Ty} {u : SmtTerm}
-    (h : argValB p J D S prem q T u = true) :
+    (h : argLeafB p J D S prem q T u = true) :
     ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
-  simp only [argValB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
+  simp only [argLeafB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
   rcases h with (⟨⟨⟨hk, hnr⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩) | ⟨⟨s, hs, hsT, hsu⟩, hre⟩
   · simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
     obtain ⟨h1, h2⟩ := C.hty.1 M u hctx.wf hv.1
@@ -606,6 +615,22 @@ theorem argVal_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCh
     refine ⟨a, tyEqB_eq hsT ▸ sres_hasV C.hO C.hty C.hS C.hP hs hvs hres, ?_⟩
     rw [hc, eval_spine _ _ _ rfl, hus]
     exact eval_of_sres hctx.calls hs hvs hres
+
+theorem argVal_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = true)
+    {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
+    (hJ : Inv G O P D S M J) {q : LamCode} {tys : List TypeBinding} {vars : List Binding}
+    (hE : q.EnvOk D M tys vars) {prem : SmtTerm}
+    (hp : __smtx_model_eval M prem = SmtValue.Boolean true) {T : Ty} {u : SmtTerm}
+    (h : argValB p J D S prem q T u = true) :
+    ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
+  simp only [argValB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with h | ⟨⟨⟨rfl, hv⟩, ht⟩, h⟩
+  · exact argLeaf_sound C hD hctx hJ hE hp h
+  simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
+  refine ratV_hasV (ratB_ok (fun c hc => ?_) h) ((C.hty.1 M u hctx.wf hv.1).1.trans ht)
+  obtain ⟨v, hv, he⟩ := argLeaf_sound C hD hctx hJ hE hp (List.mem_filter.mp hc).2
+  obtain ⟨x, rfl⟩ := hasV_real hv
+  exact .inr (.inr ⟨x, by simp [he, trV, ratOf_num_den, native_rat_to_real]⟩)
 
 theorem argVals_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = true)
     {p : Paths} {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)

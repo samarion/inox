@@ -298,7 +298,7 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (B : LamSrc → List Ty 
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
         !L.jfTy (erase (L.dTy R s1.h)) && s1.okB && s2.okB then
-      let fo := resOkB R Ts U
+      let fo := resOkB R U
       let c2s := if fo then B s2 Ts else [s2.b]
       (if fo then B s1 Ts else [s1.b]).flatMap fun c1 => c2s.filterMap fun c2 =>
         match lamPairsOf (.Lambda s1.ps c1) (.Lambda s2.ps c2) with
@@ -468,8 +468,8 @@ theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
   exact ⟨hc.1.2, hc.2⟩
 
 /-- **Lambdas whose terms of `srcPairs` are equal have one code.** -/
-theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program) {L : Link}
+theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) {L : Link}
     {D : List Data} (hD : DataOk D) {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {B : LamSrc → List Ty → List Expr} (hB : ∀ s Ts, ∀ c ∈ B s Ts, c ∈ s.bodies R L Ts)
@@ -566,10 +566,10 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
       (s2.closure w') := by
     have hev := clo_ev_pairs (vs := env_vars (capture (.Env [] (s1.vars w1)) (.Lambda s1.ps s1.b)))
       (vs' := env_vars (capture (.Env [] (s2.vars w')) (.Lambda s2.ps s2.b))) (lamPairsOf_eq hxs) fun x y hm => ?_
-    · cases hU : resOkB R Ts U with
+    · cases hU : resOkB R U with
       | true =>
         rw [hU, ite_eq_left rfl] at hc1 hc2
-        exact csame_of_bodies hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hO hEC hTW hR hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
+        exact csame_of_bodies hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
           (fun ys hys bx hbx => LamSrc.ctxH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
           (fun ys hys bx hbx => LamSrc.ctxH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
           (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)

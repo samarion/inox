@@ -91,7 +91,7 @@ def nestOk (R : InputRead) (σ : List (Id × Expr × Expr)) :
         noBind (fun x => decide (x ∈ cutKeys σ)) t0 &&
         ((cutHs σ).all fun x => !occurs_free x (cutE (cut1 σ) t0)) &&
         ((param_ids ps ++ X).all fun x => !decide (x ∈ cutKeys σ)) &&
-        decide X.Nodup && nestCutOk ps H1 && nestCutOk ps H2 && resOkB R Ts U &&
+        decide X.Nodup && nestCutOk ps H1 && nestCutOk ps H2 && resOkB R U &&
         lamWfC R Γ (.Lambda ps e1) (.FunctionType Ts U) &&
         lamWfC R Γ (.Lambda ps e2) (.FunctionType Ts U) &&
         lamWfC R (Hs.map (fun h => (h.x, h.T)) ++ Γ) (.Lambda ps t2) (.FunctionType Ts U) &&
@@ -214,7 +214,7 @@ theorem apply_lamVal {P : Program} {W : Oracle} {ps : List Param} {b b' : Expr} 
 
 /-- **The closures of the two sides of a template, with holes in lambdas at any depth, are of one class** in the
 environments that give the terms of each hole one value. -/
-theorem nestOk_same (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program]
+theorem nestOk_same (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {σ : List (Id × Expr × Expr)} : ∀ {k : Nat} {Γ : List (Id × Ty)} {ps : List Param} {Ts : List Ty} {U : Ty}
     {e0 e1 e2 : Expr}, nestOk R σ k Γ ps Ts U e0 e1 e2 = true → ∀ {V : List Binding},
@@ -252,7 +252,7 @@ theorem nestOk_same (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsA
     obtain ⟨⟨h1, h2⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hR hw hw hVb hV
     rw [letsFn_nil hO] at h1 h2
     exact selfT_of_tcv h1.2 h2
-  refine csame_of_at hO hTW (resOkB_spec hO hEC hTW (fun on => (hR on).told) hU) (self hw1 hV hVb) (self hw2 hV hVb)
+  refine csame_of_at hO hTW (resOkB_spec hU) (self hw1 hV hVb) (self hw2 hV hVb)
     fun xs hxs => ?_
   by_cases hbx : ∃ bx, bind_all (param_ids ps) xs = .Ok bx
   swap
@@ -452,7 +452,7 @@ def ctx (t : NestTemplate) (R : InputRead) (L : Link) (s : LamSrc) : List (Id ×
 results are of the type `U`. -/
 def ok (t : NestTemplate) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U : Ty) (c : Expr) : Bool :=
   s.okB && (t.lift s).okB && cpOk (t.cps s) && (t.hs.all fun h => termOk (t.cps s) h.t h.T) &&
-  ((t.cps s).all fun p => selfK (s.kd p.2.src)) && resOkB R Ts U &&
+  ((t.cps s).all fun p => selfK (s.kd p.2.src)) && resOkB R U &&
   (t.hs.all fun h => ((t.cps s).lookup h.c).isNone) &&
   ((fvE (.Lambda s.ps t.body)).all fun z => (t.hole z).isSome ||
     ((t.cps s).lookup z).isNone && s.caps.any fun p => p.src == z) &&
@@ -509,7 +509,7 @@ theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨ok1, ok2⟩, hcp⟩, hts⟩, hsk⟩, hU⟩, hhc⟩, hfv⟩, hxs⟩, htc⟩, hn⟩ := ht
   refine h.liftBy hO hTW hD hty hw hT ok2 hcp hts hsk htc fun v ws w' hws hvals hvT hs1 hself => ?_
   rw [List.all_eq_true] at hts hhc hfv
-  have hU := resOkB_spec hO hEC hTW (fun on => (hR on).told) hU
+  have hU := resOkB_spec hU
   have hcpm : ∀ q ∈ t.cps s, q.2 ∈ s.caps := fun q hq => by
     obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp hq
     obtain ⟨p', hp', rfl⟩ := Option.map_eq_some_iff.mp hp
@@ -575,7 +575,7 @@ theorem LamSrc.Coded.nestLift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) 
     obtain ⟨a, ha, -⟩ := hself' _ _ hT'
     exact ⟨a, ha⟩
   -- the two sides of the template
-  have mid := nestOk_same hO hEC hTW hR hn hΓ hΓb fun {W} w n p hp => by
+  have mid := nestOk_same hO hTW hR hn hΓ hΓb fun {W} w n p hp => by
     obtain ⟨h, hh, rfl⟩ := List.mem_map.mp hp
     have hc := hhc h hh
     simp only [Option.isNone_iff_eq_none] at hc
@@ -669,7 +669,7 @@ theorem nestPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
   obtain ⟨⟨k1, t1⟩, hm1, hts⟩ := List.mem_flatMap.mp hts
   obtain ⟨⟨k2, t2⟩, hm2, hts⟩ := List.mem_flatMap.mp hts
   obtain ⟨ts', hts', rfl⟩ := List.mem_map.mp hts
-  refine srcPairs_eq hO hEC hTW (fun on => (hR on).told) hD (key h1 _ hm1) (key h2 _ hm2) (fun s Ts c hc => ?_)
+  refine srcPairs_eq hO hTW hD (key h1 _ hm1) (key h2 _ hm2) (fun s Ts c hc => ?_)
     hts' fun t hm hr => ?_
   · rw [List.mem_singleton.mp hc]
     exact .head _

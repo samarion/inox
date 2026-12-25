@@ -24,42 +24,9 @@ open Inox.Semantics Inox.Bridge
 variable [Inox.Bridge.FunTyping] [ByResults]
 variable {O : Oracle} {P : Program} [KeepsAdmitted O P]
 
-/-- Function values of one class have the same results of a first-order type, with every oracle of
-`World`. -/
-theorem csame_resTo (hO : O.Sound) (hTW : O.TypingWF P) (off : ¬ByResults.on) {Ts : List Ty}
-    {U : Ty} (hU : FoTy P U) {f g : Value} (h : CSame O P (.FunctionType Ts U) f g) :
-    ResTo (World O P) O P Ts f g ∧ ResTo (World O P) O P Ts g f := by
-  induction h with
-  | symm _ ih => exact ⟨ih.2, ih.1⟩
-  | trans _ _ ih1 ih2 =>
-    refine ⟨fun W w xs hx n r hr => ?_, fun W w xs hx n r hr => ?_⟩
-    · obtain ⟨m, s, hs, e⟩ := ih1.1 W w xs hx n r hr
-      obtain ⟨k, t, ht, e'⟩ := ih2.1 W w xs hx m s hs
-      exact ⟨k, t, ht, e.trans e'⟩
-    · obtain ⟨m, s, hs, e⟩ := ih2.2 W w xs hx n r hr
-      obtain ⟨k, t, ht, e'⟩ := ih1.2 W w xs hx m s hs
-      exact ⟨k, t, ht, e.trans e'⟩
-  | @step a b h =>
-    have key : ∀ {f g : Value}, CStep O P (.FunctionType Ts U) f g → ResTo (World O P) O P Ts f g := by
-      intro f g h W w xs hx n r hr
-      have hrun := runs_world hO hTW w
-      rcases h.2.2 with h' | h'
-      · cases h' with
-        | per on _ => exact (off on).elim
-        | tr l hl h1 h2 =>
-          have := hl.1
-          have hxl := (tcvla_iff.1 hx).imp fun _ _ => this.asks
-          obtain ⟨m, b, hb, hab⟩ := tr_apply_allR w hrun (hl.ok world_self) h1 (tcvl_tr hx) hxl hxl hr
-          exact ⟨m, b, hb, tr_fo hab hU⟩
-      · obtain ⟨b, hb, hab⟩ := apply_equiv hO hTW w h' hr
-        have := KeepsAdmitted.world (O := O) w
-        exact ⟨n, b, hb, canonD_ev (foVal_of_tcv (tcva_apply
-          (fun _ => tcva_eval_at hrun.rest hrun.mono _) h.1.1 hx hr) hU) hab⟩
-    exact ⟨key h, key (stepW_symm h)⟩
-
 /-- **Function values with the results, at each list of arguments, of two function values of one class are
-of one class** (`ResOk`). -/
-theorem csame_of_at (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} (hU : ResOk O P Ts U)
+of one class** (`DeepTy`). -/
+theorem csame_of_at (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} (hU : DeepTy P U)
     {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f) (hg : SelfT O P (.FunctionType Ts U) g)
     (h : ∀ xs, SelfTs O P Ts xs → ∃ f' g', CSame O P (.FunctionType Ts U) f' g' ∧
       ∀ {W : Oracle}, World O P W → ∀ n, apply W P true n f xs = apply W P true n f' xs ∧
@@ -86,43 +53,17 @@ theorem csame_of_at (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} 
       rw [← (he world_self k).1] at ht
       obtain ⟨n, r, hr, hrt⟩ := r3 k t ht
       exact ⟨n, r, hr, perT_trans _ _ _ _ hrt ((csame_iff_per on hO hTW).1 hst)⟩
-  have hself : ∀ {xs}, TCVL O P Ts xs → SelfTs O P Ts xs := fun h => ⟨h, fun on' => (on on').elim⟩
-  rcases hU with hU | ⟨hEC, hE, hT⟩
-  · refine csame_of_same hO hTW hU hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
-    · obtain ⟨f', g', hfg, he⟩ := h xs (hself hx)
-      rw [(he w n).1] at hr
-      obtain ⟨m, s, hs, e⟩ := (csame_resTo hO hTW on hU hfg).1 W w xs hx n r hr
-      exact ⟨m, s, (he w m).2.trans hs, e⟩
-    · obtain ⟨f', g', hfg, he⟩ := h xs (hself hx)
-      rw [(he w n).2] at hr
-      obtain ⟨m, s, hs, e⟩ := (csame_resTo hO hTW on hU hfg).2 W w xs hx n r hr
-      exact ⟨m, s, (he w m).1.trans hs, e⟩
-  · have vf := hf.val
-    have vg := hg.val
-    refine (ext_iff_csame hO hTW hEC hE hT vf vg).1 ?_
-    cases hT with
-    | fo hT =>
-      obtain ⟨ps, b, e, rfl⟩ := tcv_closure vf.1
-      exact absurd (fo_no_closure hT (tcv_valTy vf.1)) (by simp [contains_function])
-    | adt G hT hG =>
-      obtain ⟨_, _, h, -⟩ := hG hT
-      cases h
-    | fn hTs hU =>
-      rw [ext_fn hO hEC hE hTs vf.1 vg.1]
-      intro xs hx
-      obtain ⟨f', g', hfg, he⟩ := h xs hx.selfTs
-      obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW hx.selfTs hfg
-      by_cases hx' : ∃ a, Has O P f xs a
-      · obtain ⟨a, n, ha⟩ := hx'
-        have ha' := ha
-        rw [(he world_self n).1] at ha
-        obtain ⟨m, c, hc, hac⟩ := h1 n a ha
-        rw [← (he world_self m).2] at hc
-        exact .inr ⟨a, c, ⟨n, ha'⟩, ⟨m, hc⟩, ext_of_csame hO hTW hEC hE hU.extIn hac⟩
-      · refine .inl ⟨fun a ha => hx' ⟨a, ha⟩, fun a ⟨n, ha⟩ => ?_⟩
-        rw [(he world_self n).2] at ha
-        obtain ⟨m, c, hc, -⟩ := h2 n a ha
-        rw [← (he world_self m).1] at hc
-        exact hx' ⟨c, m, hc⟩
+  refine csame_of_sameD hO hTW hU hf hg fun n => ?_
+  cases n with
+  | zero => trivial
+  | succ n =>
+    refine .inr ⟨by simp [FoTy, foTy], fun W w xs hx => ?_⟩
+    obtain ⟨f', g', hfg, he⟩ := h xs ⟨hx, fun on' => (on on').elim⟩
+    have h := csame_apply_at hO hTW on w hx hfg
+    refine ⟨fun r ⟨m, hr⟩ => ?_, fun r ⟨m, hr⟩ => ?_⟩
+    · obtain ⟨r', ⟨k, hr'⟩, hrr⟩ := h.1 r ⟨m, (he w m).1 ▸ hr⟩
+      exact ⟨r', ⟨k, (he w k).2.trans hr'⟩, sameD_of_csame hO hTW on n hU hrr⟩
+    · obtain ⟨r', ⟨k, hr'⟩, hrr⟩ := h.2 r ⟨m, (he w m).2 ▸ hr⟩
+      exact ⟨r', ⟨k, (he w k).1.trans hr'⟩, sameD_of_csame hO hTW on n hU hrr⟩
 
 end Inox.Joined

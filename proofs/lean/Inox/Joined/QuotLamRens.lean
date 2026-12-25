@@ -128,7 +128,7 @@ theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (
         rcases hty with rfl | hty
         · exact Inox.Equivalent.eqv_refl _
         · exact ev_lam_tys hty tys [] _)⟩)
-      (lamAlike_csame hO hEC hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (fun on => (hR on).told) ha (envSame_vals hb hrel)
+      (lamAlike_csame hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) ha (envSame_vals hb hrel)
         (CVal.selfT ⟨hf1.1.2, hf1.2⟩) (CVal.selfT ⟨hf0.1.2, hf0.2⟩)))) hcd, hcodes, hwf⟩
 
 end

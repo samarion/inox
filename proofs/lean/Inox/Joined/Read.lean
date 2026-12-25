@@ -4205,11 +4205,11 @@ the types that the input declares. The steps of simplifications read the types o
 def InputRead.stepGt (R : InputRead) (e : Expr) : List (Callee × List Ty × List Ty × Ty) :=
   gtOfU R.unintTys R.funs R.ctors R.sorts e
 
-/-- The proposition `e` after the step `s`: a step in the body of a lambda that it compares (`extStep`), or one
-to the literal that `e` is wherever it is decided (`sameOperands`, `Inox.ClosedEval.extDec`), whatever the
-variables are. -/
+/-- The proposition `e` after the step `s`: a step in the operands of an extensional equality (`extStep`), one at any
+position of a Boolean term, with the same results of functions (`boolStep`), or one to the literal that `e` is
+wherever it is decided (`sameOperands`, `Inox.ClosedEval.extDec`), whatever the variables are. -/
 def InputRead.stepEv (R : InputRead) (Γ : List (Id × Ty)) (s : Step) (e : Expr) : Option Expr :=
-  (extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or
+  ((extStep R.ctors R.sorts R.stepGt R.funs Γ s e).or (boolStep R.ctors R.sorts R.stepGt R.funs Γ s e)).or
     (match s.pos, s.result with
       | [], .BooleanLiteral b =>
         if b && sameOperands R.ctors R.sorts R.stepGt R.funs R.extEq Γ e ||
@@ -4222,7 +4222,9 @@ theorem stepEv_refines {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hR : O
     (e e' : Expr) (h : R.stepEv Γ s e = some e') (Fs : List Fact) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program Γ) Fs e e' := by
   rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
-  · exact extStep_refines (P := R.program) hO hTW.toAnswered hG h Fs
+  · rcases Option.or_eq_some_iff.1 h with h | ⟨-, h⟩
+    · exact extStep_refines (P := R.program) hO hTW.toAnswered hG h Fs
+    · exact boolStep_refines (P := R.program) hO hG h Fs
   split at h
   swap
   · cases h

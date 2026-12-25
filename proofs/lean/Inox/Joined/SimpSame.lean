@@ -2,10 +2,9 @@
 module
 
 public import Inox.Joined.AnswerAsm
-public import Inox.Joined.ExtFo
 public import Inox.Joined.LamSteps
 public import Inox.Joined.PerSteps
-public import Inox.Joined.SameResults
+public import Inox.Joined.SameDeep
 public import Inox.Joined.TypedOfTy
 import all Inox.Semantics
 import all Cpc.Logos
@@ -25,8 +24,8 @@ import all Logos.Sexp
 The steps of the simplifications of the input that keep the results of a term both ways, with every
 assignment of truth to the assumptions (`eqStep`), keep those of the body of a lambda with every
 oracle of `World`. Closures of two lambdas whose bodies they make the same, up to the names of the
-variables, are thus of one class (`csame_of_bodies`), where the results hold no function values, or where
-the program compares functions by their values (`ResOk`).
+variables, are thus of one class (`csame_of_bodies`), where the results have no collections of functions
+(`DeepTy`).
 -/
 
 namespace Inox.Joined
@@ -219,67 +218,11 @@ theorem apply_sameBodies (hO : O.Sound) {R : InputRead} (hG : ∀ e, GTSub R.pro
   have hv := sameBodies_vals (O := O) hO hG h
   ⟨fun ⟨_, hr⟩ => apply_valsTo hO hv.1 hC hE hW hr, fun ⟨_, hr⟩ => apply_valsTo hO hv.2 hC hE hW hr⟩
 
-/-- Functions from `Ts` to `U` with equivalent results are of one class: `U` holds no function values, or
-the program compares functions by their values. -/
-def ResOk (O : Oracle) (P : Program) (Ts : List Ty) (U : Ty) : Prop :=
-  FoTy P U ∨ O.ExtCoherent ∧ IsExt P ∧ ExtT O P (.FunctionType Ts U)
+/-- Whether functions with equivalent results of the type `U` are of one class (`csame_of_ev_results`): `U` has no
+collections of functions (`DeepTy`). -/
+def resOkB (R : InputRead) (U : Ty) : Bool := deepTyB (pCs R.program) (pSs R.program) (erase U)
 
-/-- `ResOk`, as the check of the input decides it. -/
-def resOkB (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
-  foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) ||
-    R.extEq && extTy R.program (.FunctionType (erase_all Ts) (erase U))
-
-theorem resOkB_spec (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResTold O R.program) {Ts : List Ty} {U : Ty} (h : resOkB R Ts U = true) :
-    ResOk O R.program (erase_all Ts) (erase U) := by
-  simp only [resOkB, Bool.or_eq_true, Bool.and_eq_true] at h
-  refine h.imp id fun h => ⟨hEC, by simp [IsExt, InputRead.program, h.1], extT_of_extTy hO hTW hR h.2⟩
-
-/-- **An admitted function value whose results are equivalent to those of one of a class is of it** (`ResOk`). -/
-theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
-    (hU : ResOk O P Ts U) {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f)
-    (hg : TCV O P (.FunctionType Ts U) g)
-    (h1 : ∀ {W : Oracle}, World O P W → ∀ {n : Int} {xs : List Value} {r : Value}, TCVL O P Ts xs →
-      apply W P true n f xs = .Ok r → ∃ m r', apply W P true m g xs = .Ok r' ∧ Inox.Equivalent.EV r r')
-    (h2 : ∀ {W : Oracle}, World O P W → ∀ {n : Int} {xs : List Value} {r : Value}, TCVL O P Ts xs →
-      apply W P true n g xs = .Ok r → ∃ m r', apply W P true m f xs = .Ok r' ∧ Inox.Equivalent.EV r r') :
-    CSame O P (.FunctionType Ts U) f g := by
-  have hg := selfT_of_ev_results hO hTW hf hg (h1 world_self) (h2 world_self)
-  rcases hU with hU | ⟨hEC, hE, hT⟩
-  · have fo : ∀ {W : Oracle}, World O P W → ∀ {f : Value},
-        SelfT O P (.FunctionType Ts U) f → ∀ {n : Int} {xs : List Value} {r : Value},
-        TCVL O P Ts xs → apply W P true n f xs = .Ok r → FoVal r := by
-      intro W w f hf n xs r hx hr
-      have hrun := runs_world hO hTW w
-      have := KeepsAdmitted.world (O := O) w
-      exact foVal_of_tcv (tcva_apply (fun _ => tcva_eval_at hrun.rest hrun.mono _) hf.1 hx hr) hU
-    refine csame_of_same hO hTW hU hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
-    · obtain ⟨m, r', h, he⟩ := h1 w hx hr
-      exact ⟨m, r', h, canonD_ev (fo w hf hx hr) he⟩
-    · obtain ⟨m, r', h, he⟩ := h2 w hx hr
-      exact ⟨m, r', h, canonD_ev (fo w hg hx hr) he⟩
-  · have vf := hf.val
-    have vg := hg.val
-    refine (ext_iff_csame hO hTW hEC hE hT vf vg).1 ?_
-    cases hT with
-    | fo hT =>
-      obtain ⟨ps, b, e, rfl⟩ := tcv_closure vf.1
-      exact absurd (fo_no_closure hT (tcv_valTy vf.1)) (by simp [contains_function])
-    | adt G hT hG =>
-      obtain ⟨_, _, h, -⟩ := hG hT
-      cases h
-    | fn hTs hU =>
-      rw [ext_fn hO hEC hE hTs vf.1 vg.1]
-      intro xs hx
-      by_cases hx' : ∃ a, Has O P f xs a
-      · obtain ⟨a, n, ha⟩ := hx'
-        obtain ⟨m, c, hc, he⟩ := h1 world_self hx.1 ha
-        exact .inr ⟨a, c, ⟨n, ha⟩, ⟨m, hc⟩, ext_of_csame hO hTW hEC hE hU.extIn
-          (.step ⟨(has_val hO hTW vf hx ⟨n, ha⟩).selfT, (has_val hO hTW vg hx ⟨m, hc⟩).selfT, .inr he⟩)⟩
-      · refine .inl ⟨fun a ha => hx' ⟨a, ha⟩, fun a ⟨n, ha⟩ => ?_⟩
-        obtain ⟨m, c, hc, -⟩ := h2 world_self hx.1 ha
-        exact hx' ⟨c, m, hc⟩
+theorem resOkB_spec {R : InputRead} {U : Ty} (h : resOkB R U = true) : DeepTy R.program (erase U) := deepTyB_spec h
 
 /-- Equivalent functions have equivalent results. -/
 theorem apply_equiv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {W : Oracle} (w : World O P W)
@@ -298,7 +241,7 @@ the match pairs have equivalent values. -/
 theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program)
     (hG : ∀ e, GTSub R.program (R.stepGt e))
-    {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {Γ1 Γ2 : List (Id × Ty)} {F1 F2 : List Fact}
+    {Ts : List Ty} {U : Ty} (hU : DeepTy R.program U) {Γ1 Γ2 : List (Id × Ty)} {F1 F2 : List Fact}
     {ps1 ps2 : List Param} {b1 b2 c1 c2 : Expr} (h1 : c1 ∈ sameBodies R Γ1 F1 ps1 b1)
     (h2 : c2 ∈ sameBodies R Γ2 F2 ps2 b2)
     {vs1 vs2 : List Binding}

@@ -66,7 +66,7 @@ def LamSrc.etaOf (R : InputRead) (L : Link) (s : LamSrc) : Expr → Option SmtTe
 def LamSrc.etas (R : InputRead) (L : Link) (s : LamSrc) : List SmtTerm :=
   match L.appTy R s.h with
   | some (.FunctionType Ts U) =>
-    if s.okB && !L.jfTy (erase (L.dTy R s.h)) && resOkB R Ts U then
+    if s.okB && !L.jfTy (erase (L.dTy R s.h)) && resOkB R U then
       (s.bodies R L Ts).filterMap (s.etaOf R L)
     else []
   | _ => []
@@ -75,8 +75,8 @@ section
 variable [inst : Inox.Bridge.FunTyping]
 
 /-- **A lambda that only applies a function value that it captures has the code of this.** -/
-theorem LamSrc.etas_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+theorem LamSrc.etas_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {L : Link} {D : List Data} {bs : List Binding} {M : SmtModel} {s : LamSrc} {u t : SmtTerm}
     (h : s.Coded R L O D bs M u) (ht : t ∈ s.etas R L) :
     __smtx_model_eval M u = __smtx_model_eval M t := by
@@ -152,7 +152,7 @@ theorem LamSrc.etas_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : In
     simp only
     rw [eval_list_vars (Inox.Joined.forall₂_imp_mem (bind_lookups hn.1.1 hbx) fun _ _ _ h => Inox.Lowered.lookup_append_left h)]
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s.closure w) (w p) := by
-    refine csame_of_ev_results hO hTW (resOkB_spec hO hEC hTW hR hU) hs hs'.1
+    refine csame_of_ev_results hO hTW (resOkB_spec hU) hs hs'.1
       (fun {W} hW {n xs r} hx hr => ?_) fun {W} hW {n xs r} hx hr => ?_
     · obtain ⟨m, hm⟩ := (apply_sameBodies hO hG hcm
         (fun bx hbx => LamSrc.ctxH ok (fun p hp => (hv p hp).1.1) hx hbx)
@@ -269,7 +269,7 @@ theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       next hc =>
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
       exact hc.1
-    exact LamSrc.etas_eq hO hEC hTW (fun on => (hR on).told)
+    exact LamSrc.etas_eq hO hTW
       (lamNames_coded hO hEC hRsp hTW hR hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h2 s hs hc.1 hc.2) ht
 
 theorem etaClauses_hold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {M : SmtModel}

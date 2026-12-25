@@ -316,7 +316,7 @@ theorem lamNames_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound
     · cases he
       exact ⟨rfl, (guard_defs hg).1⟩
   intro n hn hg h s hs ok q
-  exact letSrc_coded hO hEC hRsp hTW (fun on => (hR on).told) hL hty hS hP hbs hEnv hw hcalls hV
+  exact letSrc_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV
       (hok2 _ h) hs q (fun hs => lamNames_at hO hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h s hs ok) (hcall n hn hg)
 
 /-- **The lambdas that the query names are equal where the terms that they capture are**, in the models
@@ -370,7 +370,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (
     have c1 := hcoded n1 hn1 hg1 h1 s1 hs1 ok1 q1
     have c2 := hcoded n2 hn2 hg2 h2 s2 hs2 ok2 q2
     rcases List.mem_append.mp hts with hts | hts
-    · exact srcPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data c1 c2 (fun _ _ _ h => h) hts ht
+    · exact srcPairs_eq hO hTW hS.data c1 c2 (fun _ _ _ h => h) hts ht
     · exact liftPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data hty hw c1 c2 hts ht
   unfold namePairs namePairsWith at hts
   dsimp only at hts
