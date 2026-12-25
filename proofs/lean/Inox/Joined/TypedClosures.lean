@@ -379,7 +379,7 @@ inductive LamIn (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (
 
 /-- The semantics admits the closures that the evaluation of `e` makes itself, in environments of
 the context `Γ` and the type environments of `σ`, where they capture values of type-checked
-closures. Unless nothing is asked, the captured variables are also at declared types. -/
+closures. Unless nothing is asked of closures, the captured variables are also at declared types. -/
 def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
@@ -403,9 +403,9 @@ def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
 
 theorem LamsOk.root {A : Ask} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
-    (h : LamsOk A P GT σ Γ e) (hT : (∀ T v, A T v) ∨ TysOk P σ tys) :
+    (h : LamsOk A P GT σ Γ e) (hT : (∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ tys) :
     LamsAt A P GT σ Γ0 tys vs0 Γ e :=
-  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => .inl (hall _ _))
+  fun Δ ps b hm U hU hag vs hB hV _ => hT.elim (fun hall => .inl (hall _ _ _))
     fun hT => h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- The typed relation lets closures be related by their bodies and environments, and its leaf
@@ -414,7 +414,7 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   syn : ∀ L, l = some L → L.syn
   asks : ∀ {T v}, TCVA A P T v → leafAsks l T v
   parts : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
-    LamsOk A P GT σ Γ e → ∀ r : Root, ((∀ T v, A T v) ∨ TysOk P σ r.tys) →
+    LamsOk A P GT σ Γ e → ∀ r : Root, ((∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ r.tys) →
       partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} {U : Ty}, GTOk P GT →

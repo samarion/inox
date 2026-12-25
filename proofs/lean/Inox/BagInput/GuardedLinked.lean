@@ -48,15 +48,15 @@ theorem interp_length_of_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hit 
     obtain ⟨⟨ps', b, e, he, hr⟩, -⟩ := hf.2
     cases he
     have := congrArg List.length hr
-    simp only [env_types, resolve_all_nil hO, resolve_params_nil hO, Joined.erase_all_length] at this
+    simp only [env_types, resolve_all_nil hO, resolve_params_nil hO, Joined.erase_all_length, erase_params_length] at this
     rw [hlq] at this
     rw [this]
     simp only [paramTysOf]
-    have key : ∀ l : List Param, (erase_params l).length = (param_types l).length := by
+    have key : ∀ l : List Param, l.length = (param_types l).length := by
       intro l
       induction l with
       | nil => rfl
-      | cons q l ih => cases q; simp [erase_params, param_types, ih]
+      | cons q l ih => cases q; simp [param_types, ih]
     exact key ps
 
 /-- Where the input has typed interpretations, those that `guardInterps` makes of them check the refinements that
