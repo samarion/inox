@@ -483,7 +483,12 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       (fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
       (appsTyped_of_ctx hO (hTW R.program).toAnswered H hbs))
     (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hty hsrc hS hP hbs hEnv hw hA)
-    (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h) h4
+    (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h)
+    (fun T g s' hm v hv => by
+      obtain ⟨up, -, -, hU⟩ := quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq
+        H.toQuotBase
+      obtain ⟨b, f0, h⟩ := hU.total v T g s' _ [] hm hv
+      exact ⟨f0, _, h f0 (le_refl _)⟩) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
@@ -751,7 +756,7 @@ theorem quotPairs_interps : quotPairs { R with interps := is } r L es = quotPair
 theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm))
     (T : Inox.Rules.LamTab) (tot : Id → Bool) :
     queryRulesCheck { R with interps := is } r L X V T tot = queryRulesCheck R r L X V T tot := by
-  unfold queryRulesCheck queryTe
+  unfold queryRulesCheck queryTe typCalls typCall
   rw [refinements_interps]
 
 theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : Inox.Lowered.LK) (T : Ty) (u : SmtTerm),
