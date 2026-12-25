@@ -758,4 +758,114 @@ theorem Ask.admitted_of_guarded_noEq {O : Oracle} (hO : O.SoundRest) (hAll : ∀
 
 end
 
+/-- **The facts of the guarded program that `GuardRest` asks for**: evaluation keeps what it admits
+(`keepsAdmitted_guarded`), the program accepts its tables (`gtOk_of_guarded`), the program admits what it admits
+(`Ask.admitted_of_guarded_noEq`) and its lambdas are pure (`lamsPure_guarded`), for an oracle that admits every closure
+and lists the lambdas of the programs, where no sort has an equality of its own, and the program types its bodies
+generically, is closed and has pure interpretations. -/
+theorem guardedProgram_facts {C : Coverage} {R0 Re : InputRead} {O : Oracle} (hO : O.Sound) (hTA : O.Answered)
+    (hAll : ∀ Q, O.AdmitsAll Q) (hLL : ∀ Q, LamsListed O Q (genSig Q)) (hN : sortsNoEq R0 = true)
+    {is : List Interpretation} (hGB : GenericBodies ({ R0 with interps := is } : InputRead).program)
+    (hcl : closedTC ({ R0 with interps := is } : InputRead).program = true)
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (hL : O.LamsPure { R0 with interps := is }) :
+    KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
+      (∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT →
+        GTOk ({ R0 with interps := is } : InputRead).program GT) ∧
+      (∀ T v, Ask.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program T v →
+        Ask.admitted O ({ R0 with interps := is } : InputRead).program T v) ∧
+      O.LamsPure { R0 with interps := guardInterps C R0 Re is } :=
+  ⟨keepsAdmitted_guarded hO hTA hAll hLL hGB hcl hIP, fun _ => gtOk_of_guarded hO.toSoundRest hIP,
+    Ask.admitted_of_guarded_noEq hO.toSoundRest hAll hLL hN hIP, lamsPure_guarded hLL hL⟩
+
+/-! ## The guarded program accepts the tables of the program, with the instances of the guards -/
+
+theorem CtxErased.cons' {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') (y : Id) {T T' : Ty} (hT : erase T = erase T') :
+    CtxErased ((y, T) :: Γ) ((y, T') :: Γ') := fun x => by
+  simp only [ibVarTy]
+  split
+  · simp [hT]
+  · exact h x
+
+theorem ctxErased_zip (xs : List Id) {A B : List Ty} (h : A.map erase = B.map erase) :
+    CtxErased (xs.zip A) (xs.zip B) := fun x => by
+  rw [← ibVarTy_zip_map, ← ibVarTy_zip_map, h]
+
+/-- **The guarded body of an interpretation types as its body**, where the guard types as a Boolean with the result
+bound to `y` and the parameters `xs` of the refinement bound to the arguments: the converse of `tcE_guardWrap_inv`. -/
+theorem tcE_guardWrap {O : Oracle} (hO : O.SoundRest) {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ : List (Id × Ty)} {ps qs xs : List Id} {y y0 : Id} {c p : Expr} {Ts : List Ty} {T : Ty}
+    (hc : pure_expr ss' c = true) (hq : qs.Nodup) (hps : ps.length = qs.length) (hTs : qs.length = Ts.length)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hxs : xs.length = qs.length) (hfv : ∀ x ∈ fvE c, x ∉ qs)
+    (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (hcT : tcE (pCs P) (pSs P) GT σ (ps.zip Ts) c = some T)
+    (hp : isTy .BooleanType (tcE (pCs P) (pSs P) GT σ
+      ((y, erase T) :: (xs.zip (Ts.map erase) ++ (y0, T) :: qs.zip Ts)) p) = true) :
+    tcE (pCs P) (pSs P) GT σ (qs.zip Ts) (guardWrap ps qs xs y y0 c p) = some T := by
+  have hz : qs.reverse.map (ibVarTy (qs.zip Ts)) = Ts.reverse.map some := by
+    rw [List.map_reverse, ibVarTy_zip_self hq hTs, List.map_reverse]
+  have hA : tcE (pCs P) (pSs P) GT σ (ps.zip (Ts.map erase) ++ qs.zip Ts) c = some T := by
+    rw [tcE_free_congr hO (Γ' := ps.zip (Ts.map erase)) fun x hx => ?_,
+      tcE_ctxErased _ c (Nat.lt_succ_self _) hc _ _ (ctxErased_zip_erase ps Ts), hcT]
+    rw [ibVarTy_append, ibVarTy_zip_none (hfv x (fvE_sound c hx))]
+    cases ibVarTy (ps.zip (Ts.map erase)) x <;> rfl
+  have hz' : qs.reverse.map (ibVarTy ((y0, T) :: qs.zip Ts)) = Ts.reverse.map some := by
+    rw [← hz]
+    exact List.map_congr_left fun z hm => by
+      have : z ≠ y0 := fun e => hy0 (e ▸ List.mem_reverse.1 hm)
+      simp [ibVarTy, this]
+  have hy : ibVarTy (xs.zip (Ts.map erase) ++ (y0, T) :: qs.zip Ts) y0 = some T := by
+    rw [ibVarTy_append, ibVarTy_zip_none hy0x]; simp [ibVarTy]
+  simp only [guardWrap, tcE]
+  rw [tcE_letVars (fun x hx hm => hpq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm)) hz (by simp [hps]),
+    List.map_reverse, reverse_zip_reverse (by simp [hps, hTs]), hA]
+  simp only
+  rw [tcE_letVars (fun x hx hm => hxq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm)) hz' (by simp [hxs]),
+    List.map_reverse, reverse_zip_reverse (by simp [hxs, hTs])]
+  rw [tcE_erased' hcT] at hp
+  simp only [guardBody, tcE, hy, Option.map_some, tcE_erased' hcT, hp, isError, Bool.false_eq_true, ite_false,
+    ite_true, ibVarTy]
+
+/-- The instances of functions of the program in `GT` are at the types that the functions declare, up to erasure, at
+their type arguments. -/
+def FnsDecl (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Prop :=
+  ∀ q ∈ GT, ∀ g, q.1 = .DefinedFun g → ∃ nm tparams ids pts r body,
+    lookup_fun (Joined.progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) ∧
+      erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
+      erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r)
+
+theorem GTOk.fnsDecl {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT) : FnsDecl P GT :=
+  fun q hq g hg => by
+    obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨h1, h2, -⟩, -⟩ := h.fn hq hg
+    exact ⟨nm, tparams, ids, pts, r, body, hl, h1, h2⟩
+
+theorem FnsDecl.append {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)} (h : FnsDecl P GT)
+    (h' : FnsDecl P GT') : FnsDecl P (GT ++ GT') := fun q hq => by
+  rcases List.mem_append.1 hq with hq | hq
+  · exact h q hq
+  · exact h' q hq
+
+/-- **Instances of functions of the program at their declared types agree with the others of a table whose instances of
+functions are at their declared types**, where the table has them. -/
+theorem instAgree_of_decl {P : Program} {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : FnsDecl P GT1)
+    (h2 : FnsDecl P GT2) (hd : ∀ q ∈ GT1, ∃ g, q.1 = .DefinedFun g) (hsub : ∀ q ∈ GT1, q ∈ GT2) :
+    InstAgree GT1 GT2 := by
+  intro k tps Ts U h
+  obtain ⟨q1, hq1, hk1, hK1, hr1⟩ := findK_spec h
+  obtain ⟨r2, hf2⟩ := findK_isSome (hsub q1 hq1)
+  rw [hk1, hK1] at hf2
+  obtain ⟨Ts', U'⟩ := r2
+  refine ⟨Ts', U', hf2, ?_⟩
+  obtain ⟨q2, hq2, hk2, hK2, hr2⟩ := findK_spec hf2
+  obtain ⟨g, hg⟩ := hd q1 hq1
+  obtain ⟨nm, tparams, ids, pts, r, body, hl1, e1, e2⟩ := h1 q1 hq1 g hg
+  obtain ⟨nm', tparams', ids', pts', r', body', hl2, e3, e4⟩ := h2 q2 hq2 g (hk2.trans (hk1.symm.trans hg))
+  rw [hl1] at hl2
+  simp only [Result.Ok.injEq, FunDef.FunDef.injEq] at hl2
+  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hl2
+  rw [hr1] at e1 e2
+  rw [hr2] at e3 e4
+  refine ⟨?_, ?_⟩
+  · rw [e3, e1, erases_esubst_zip, hK2, ← hK1, ← erases_esubst_zip]
+  · rw [e4, e2, erase_esubst_zip', hK2, ← hK1, ← erase_esubst_zip']
+
 end Inox.BagInput
