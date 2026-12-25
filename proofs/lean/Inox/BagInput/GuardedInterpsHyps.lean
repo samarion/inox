@@ -174,6 +174,41 @@ theorem paramsAgree_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNo
     admitsBags_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
   exact paramsAgree_guard hO hTA hfna hsne hid hit hL hIP hU htot hidG hitG hLG hIPG hGT hGT' hadm (fun _ _ => fields_of_check hfc)
 
+/-- **The hypotheses of `Oracle.DetC.interps` from the program of the interpretations to that of the guarded ones**,
+at `Ask.collsNA` of the program of the stand-ins (`InterpsHyps.ofSteps`, `interpHyps_guard`), where the semantics
+keeps what it admits in both programs, the lambdas of the guarded input are pure, the oracle admits alike in both
+programs, the tables of the guarded program are tables of the program, and the fields of the constructors are in the
+class. -/
+theorem interpsHyps_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0 = true)
+    (hsne : sortsNoEq R0 = true) (hid : InterpsDeclared { R0 with interps := is })
+    (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hL : O.LamsPure { R0 with interps := is })
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) (hU : ∀ f T, (f, [], T) ∈ R0.unintTys → unintTyOf R0 f = some T)
+    (htot : Re.total = true → R0.total = true) (hLG : O.LamsPure { R0 with interps := guardInterps C R0 Re is })
+    [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program] [KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program]
+    (hGT' : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT → GTOk ({ R0 with interps := is } : InputRead).program GT)
+    (hadm : ∀ t v, Inox.Semantics.admitted O ({ R0 with interps := is } : InputRead).program t v = Inox.Semantics.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v)
+    (hfc : fieldsClassCheck R0.ctors R0.sorts = true) :
+    InterpsHyps O R0.funs R0.ctors R0.sorts is (guardInterps C R0 Re is)
+      (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
+      (if R0.total then .TotalFunctions else .PartialFunctions) (Ask.collsNA O (standInProgram { R0 with interps := is })) := by
+  have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) := admitsCaptured_collsNA_input hO.toSoundRest rfl rfl hL hsne
+  have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) :=
+    admitsCaptured_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
+  have : AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) := admitsBags_collsNA_input hO.toSoundRest rfl rfl hL hsne
+  have : AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) :=
+    admitsBags_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0) :=
+    evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := [] }) hfna) (interpsNA_standIn _)
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is }) :=
+    evalAdmits_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_standIn _)
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) :=
+    evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_of_pure hIP)
+  exact InterpsHyps.ofSteps (A' := (Ask.collsNA O (standInProgram { R0 with interps := is }))) (fs := R0.funs) (cs := R0.ctors) (ss := R0.sorts) (is := is)
+    (is' := guardInterps C R0 Re is) (eq := if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
+    (ft := if R0.total then .TotalFunctions else .PartialFunctions)
+    (interpHyps_guard hO hTA hfna hsne hid hit hL hIP hU htot (GT := []) gtOk_nil)
+    (collsOk_guard_of (is := is) hO hsne is) hTA hGT' (fun _ _ h => h) hadm (fields_of_check hfc)
+
 end
 
 end Inox.BagInput
