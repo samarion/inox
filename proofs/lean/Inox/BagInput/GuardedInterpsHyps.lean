@@ -4,6 +4,7 @@ module
 public import Inox.BagInput.GuardHoldsNA
 public import Inox.Joined.InterpsHypsOf
 public import Inox.BagInput.GuardedCaptured
+public import Inox.Joined.FieldsClassCheck
 import all Inox.Semantics
 
 @[expose] public section
@@ -111,7 +112,7 @@ theorem collsOk_guard_of (hO : O.Sound) (hsne : sortsNoEq R0 = true) (is' : List
 
 /-- **The typings of the checked parameters agree across the guarded interpretations**, at `Ask.collsNA` of the
 program of the stand-ins, where the oracle admits alike in both programs, they accept the same tables, the fields of
-the constructors are in the class, and `Ask.collsNA` asks of the values that the semantics captures and of bags what
+the constructors are in the class (`fields_of_check`), and `Ask.collsNA` asks of the values that the semantics captures and of bags what
 the semantics does. -/
 theorem paramsAgree_guard (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0 = true) (hsne : sortsNoEq R0 = true)
     (hid : InterpsDeclared { R0 with interps := is }) (hit : InputRead.InterpsTyped O { R0 with interps := is })
@@ -162,14 +163,7 @@ theorem paramsAgree_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNo
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program] [KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program]
     (hGT : ∀ GT, GTOk ({ R0 with interps := is } : InputRead).program GT → GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT) (hGT' : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT → GTOk ({ R0 with interps := is } : InputRead).program GT)
     (hadm : ∀ t v, Inox.Semantics.admitted O ({ R0 with interps := is } : InputRead).program t v = Inox.Semantics.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v)
-    (hfields : ∀ (is₁ is₂ : List Interpretation) c c' s fps s3 tparams inv eqf args tenv,
-      lookup_ctor R0.ctors c = .Ok (.Constructor c' s fps) →
-      lookup_sort R0.sorts s = .Ok (.Sort s3 tparams inv eqf) →
-      tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts) (erase (Intended.resolveT tenv (.ADTType s args))) = true →
-      TyCs O ({ R0 with interps := is₁ } : InputRead).program ({ R0 with interps := is₂ } : InputRead).program (Ask.collsNA O (standInProgram { R0 with interps := is }))
-        (.Env tenv []) args →
-      ParamsC O ({ R0 with interps := is₁ } : InputRead).program ({ R0 with interps := is₂ } : InputRead).program (Ask.collsNA O (standInProgram { R0 with interps := is }))
-        (.Env (bind_types tparams args tenv) []) fps) :
+    (hfc : fieldsClassCheck R0.ctors R0.sorts = true) :
     ParamsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
       (paramsPok R0.ctors R0.sorts (queryGT R0)) := by
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) := admitsCaptured_collsNA_input hO.toSoundRest rfl rfl hL hsne
@@ -178,7 +172,7 @@ theorem paramsAgree_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNo
   have : AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) := admitsBags_collsNA_input hO.toSoundRest rfl rfl hL hsne
   have : AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions)) :=
     admitsBags_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
-  exact paramsAgree_guard hO hTA hfna hsne hid hit hL hIP hU htot hidG hitG hLG hIPG hGT hGT' hadm hfields
+  exact paramsAgree_guard hO hTA hfna hsne hid hit hL hIP hU htot hidG hitG hLG hIPG hGT hGT' hadm (fun _ _ => fields_of_check hfc)
 
 end
 
