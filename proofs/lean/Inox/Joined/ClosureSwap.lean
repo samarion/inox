@@ -213,10 +213,10 @@ theorem has_type_swap_pi {env : Env} {qs : List Param} {t : Ty} {ps ps' : List P
   rw [Intended.soundRest_resolve_all_eq hO.toSoundRest, Intended.soundRest_resolve_params_eq hO.toSoundRest, hps, hsh]
 
 /-- **Typings across interpretations.** A value that `P` types at a type of the class, whose erasure
-is of `tcvTy`, is typed at it in `P'`. -/
-theorem has_type_interps {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
+is of `tcvTy`, is typed at it in `P'`, where the tables that `P'` accepts agree with ones that `P` accepts. -/
+theorem has_type_interps_agree {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
     [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)]
-    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is eq ft) GT')
     (hA' : ∀ T v, A' T v → A T v) {tenv : List TypeBinding} {vars : List Binding} {v : Value} {T : Ty}
     (hty : TyC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv vars) T)
     (hT : tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv T)) = true)
@@ -227,9 +227,21 @@ theorem has_type_interps {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq
   by_cases hv : TCVA A (.Program fs cs ss is eq ft) (erase (Intended.resolveT tenv T)) v
   · exact hTW.detC _ _ (Oracle.DetC.interps hH hTW hd
       ⟨_, QEquiv.sq_equivalence.refl _, rfl, hty, hv⟩)
-  · have hf := (bothFalse_has_type hH.sound hTW (fun GT h => ⟨GT, instAgree_refl GT, hGT' GT h⟩) hA' (vars := vars) hT hv).1
+  · have hf := (bothFalse_has_type hH.sound hTW hGT' hA' (vars := vars) hT hv).1
     exact absurd (Oracle.DetC.classFun QEquiv.sq_equivalence hTW.rhs_sq hd
       (QEquiv.sq_equivalence.refl _) hf) (by simp)
+
+/-- **Typings across interpretations.** A value that `P` types at a type of the class, whose erasure
+is of `tcvTy`, is typed at it in `P'`. -/
+theorem has_type_interps {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
+    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)]
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hA' : ∀ T v, A' T v → A T v) {tenv : List TypeBinding} {vars : List Binding} {v : Value} {T : Ty}
+    (hty : TyC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv vars) T)
+    (hT : tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv T)) = true)
+    (h : O.has_type (.Program fs cs ss is eq ft) (.Env tenv vars) v T = true) :
+    O.has_type (.Program fs cs ss is' eq ft) (.Env tenv vars) v T = true :=
+  has_type_interps_agree hH hTW (fun GT h => ⟨GT, instAgree_refl GT, hGT' GT h⟩) hA' hty hT h
 
 /-- A closure that `P` types at a type of functions has the same results in `P'` at the arguments of the
 erased types of its parameters, its results are of type-checked closures, and `P'` admits it. -/
