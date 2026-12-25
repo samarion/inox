@@ -74,4 +74,51 @@ theorem interpHyps_self (hO : O.Sound) (hfna : funsNoAsm R0 = true) (hsne : sort
 
 end
 
+/-- The arguments of a call, bound to its parameters, are a context of its body. -/
+theorem ctx_bindsOf {A : Ask} {P : Program} {ids : List Id} {Ts : List Ty} {xs : List Value} {e : Expr}
+    (hlen : ids.length = xs.length) (hlT : ids.length = Ts.length) (hx : TCVLA A P (erase_all Ts) xs) :
+    CtxVA A P (ids.zip (erase_all Ts)) (bindsOf ids xs) ∧ CtxBound (ids.zip (erase_all Ts)) (bindsOf ids xs) e := by
+  have hbs := bind_all_eq_bindsOf hlen
+  have hE := ctxV_bind (Ts := erase_all Ts) (ctxV_nil (A := A) (P := P) (vs := [])) (by rwa [erase_all_erase_all]) hbs
+  have hBd := CtxBound.bind (Γ := []) (vs := []) (b := e) (Ts := erase_all Ts)
+    (by rw [erase_all_len]; exact hlT) hbs fun x _ _ => by simp [ibVarTy, lookup_var]
+  simp only [append_env_nil, List.append_nil] at hE hBd
+  exact ⟨hE, hBd⟩
+
+section
+variable {O : Oracle} {Pa P0 Pu P : Program} {GT0 : List (Callee × List Ty × List Ty × Ty)}
+  [EvalAdmits (Ask.collsNA O Pa) P0] [EvalAdmits (Ask.collsNA O Pa) Pu]
+  (H : InterpHyps (Ask.collsNA O Pa) O P0 Pu P P GT0)
+  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT) {ids : List Id} {Ts : List Ty}
+  {xs : List Value} {e : Expr} {T : Ty} (hlen : ids.length = xs.length) (hlT : ids.length = Ts.length)
+  (hx : TCVLA (Ask.collsNA O Pa) P0 (erase_all Ts) xs)
+  (hok : tcE (pCs P0) (pSs P0) GT [] (ids.zip (erase_all Ts)) e = some T)
+include H hGT hlen hlT hx hok
+
+/-- **A type-checked expression without assumptions evaluates alike in `P` with any two answers**, at arguments of
+`Ask.collsNA`, where `P` has the hypotheses of the agreement of evaluation with itself. -/
+theorem eval_answers_iff (he : AsmsOk (fun _ => False) e) (qa qb : Question → Bool) (r : Result Value)
+    (hr : r ≠ .OutOfFuel) :
+    (∃ n, eval (O.withAnswers qa) P true n (.Env [] (bindsOf ids xs)) e = r) ↔
+      ∃ n, eval (O.withAnswers qb) P true n (.Env [] (bindsOf ids xs)) e = r := by
+  obtain ⟨hE, hBd⟩ := ctx_bindsOf (e := e) hlen hlT hx
+  have := H.colls qa
+  have := H.collsU qa
+  exact eval_interps_iff_steps (Oracle.soundRest_withAnswers H.sound.toSoundRest qa)
+    (Oracle.soundRest_withAnswers H.sound.toSoundRest qb) H.alike H.alike' H.alikeU H.alikeU'
+    (H.interpTy qa) (H.interpTyU qa) (H.steps qa qb) (H.steps' qa qb) H.asms hGT hok (lamsAt_collsNA he)
+    rooted_self hE hBd tyAgree_nil he r hr
+
+omit [EvalAdmits (Ask.collsNA O Pa) Pu] in
+/-- Its values are of its type. -/
+theorem eval_answers_typed (he : AsmsOk (fun _ => False) e) (qa : Question → Bool) (n : Int) (w : Value)
+    (hw : eval (O.withAnswers qa) P true n (.Env [] (bindsOf ids xs)) e = .Ok w) :
+    TCVA (Ask.collsNA O Pa) P0 (erase T) w := by
+  obtain ⟨hE, hBd⟩ := ctx_bindsOf (e := e) hlen hlT hx
+  have := H.colls qa
+  exact tcvIn_eval_at (Oracle.soundRest_withAnswers H.sound.toSoundRest qa) H.alike n (H.interpTy qa n) GT hGT
+    [] _ e T [] _ [] _ hok (lamsAt_collsNA he) rooted_self hE hBd tyAgree_nil w hw
+
+end
+
 end Inox.BagInput
