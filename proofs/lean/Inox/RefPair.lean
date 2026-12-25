@@ -848,4 +848,52 @@ theorem dsubst_tparams (xs : List Id) (T : Ty) :
 
 end IdSubst
 
+section Inst
+open Inox.TypeSubst
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
+  {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
+  (hs : FnTyping.SameFns Ps P)
+  (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
+    FnTyping.ApplyAlike O Ps P
+      (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (Rel O P N R E T0 S k) f f')
+include hB hR hK hSo hF htot hFt hs ha
+
+/-- **An instance of a type of `RefTy` outside of arguments goes to the instance of its encoding**: where the
+substitution `θ'` of the encoding is the encodings of the types of `θ`, which have no bags, and the instances of the
+parts of the type go to their encodings (`refTy_pair`), at the kinds that `σ` makes of theirs. -/
+theorem refTy_pair_inst {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
+    {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
+    {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
+    {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} {key : Kind → Ty → Prop}
+    {θ θ' : Id → Option Ty} {σ : KSub} (hθ : ∀ a, θ' a = (θ a).map (encTy N))
+    (hθb : ∀ a u, θ a = some u → noBag N (erase u) = true) (hpe : ∀ a t k, pos a t k → erase t = t)
+    (hpos : ∀ t k, SubPos θ σ pos false t k → erase t = t ∧ PosPair O Ps P N R E T0 S t k)
+    (hpred : ∀ Γ k x p p', SubPred θ θ' σ pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
+      Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
+        O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
+    (hfn : ∀ Γ ts ts' u ks k, SubFn θ θ' σ fn Γ ts ts' u ks k → FnPairEnc O Ps P N R E T0 S Γ (.FunctionType ts u)
+      (erase_all ts) (erase_all ts') (HaveQ Ps ts) (HaveQ P ts') u ks k)
+    (hpi : ∀ Γ ps ps' u ks k, SubPi θ θ' σ pi Γ ps ps' u ks k → param_ids ps' = param_ids ps ∧
+      FnPairEnc O Ps P N R E T0 S Γ (.PiType ps u) (erase_params ps) (erase_params ps') (ParamsQ Ps ps) (ParamsQ P ps')
+        u ks k)
+    (hbag : ∀ A A' i, SubBag θ θ' σ bag A A' i → erase A' = encTy N (erase A) ∧
+      (∀ x, O.WF (.has_type P (.Env [] []) x A')) ∧
+        TypedAlike O Ps P N R E T0 S [] [] (.BagType A) (.ADTType N.wbag [A']) (.bag i))
+    (hinst : ∀ d s args args' k, SubInst θ θ' σ inst false d s args args' k → ∀ Γ,
+      RefPair O Ps P N R E T0 S Γ (.ADTType s args) (.ADTType s args') k)
+    (hsort : ∀ s tps args args' ks, srt s tps → args.length = tps.length → args'.length = tps.length →
+      ks.length = tps.length → noBags N (erase_all args) = true → (∀ (j : Nat) A A' k, args[j]? = some A →
+        args'[j]? = some A' → ks[j]? = some k → RefPair O Ps P N R E T0 S [] A A' k) → ∀ Γ,
+      RefPair O Ps P N R E T0 S Γ (.ADTType s args) (.ADTType s args') (.app s ks))
+    {d : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind}
+    (h : RefTy N pos pred fn pi bag srt inst key false d Γ T T' k) :
+    RefPair O Ps P N R E T0 S (σ.scope Γ) (dsubst θ T) (dsubst θ' T') (σ.kind k) :=
+  refTy_pair hB hR hK hSo hF htot hFt hs ha hpos hpred hfn hpi hbag hinst hsort
+    (RefTy.subst N θ θ' σ (fun a t k ht => dsubst_encTy hθ t (hpe a t k ht)) (noBag_erase_dsubst hθb)
+      (fun _ h => tyEq_erase_dsubst h) (fun _ h => baseRef_dsubst h) h) rfl
+
+end Inst
+
 end Inox.Encoded
