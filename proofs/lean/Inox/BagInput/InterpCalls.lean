@@ -478,9 +478,9 @@ theorem merge_noFun (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {s
   have key : ∀ {ok D E}, KeyEq O (.Program fs cs ss is eqs ft) cs ss V ok D E → contains_function v = false :=
     fun hK => hK.noFun v (hK.dom_ok v ((hO.det (hK.det [] v)).symm.trans ((hO.det (h.det [] v)).trans hv)))
   simp only [mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at hV
-  rcases hV with hV | ⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩
+  rcases hV with hV | ⟨⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩, hS⟩
   · exact key (keyEq_key hO hV)
-  · exact key (keyEq_plain hO hp hfo (FoKeys.of_foKeys hfk))
+  · exact key (keyEq_plain hO hp hfo (FoKeys.of_foKeys hfk) (ValueCount.sortsInhabitedB_sound hS))
 
 /-- The merges of `mergeTyOk`, at all the arguments of the types of their parameters as closures check them,
 have results of the type of the result of the function, refinements included, that hold no functions. -/

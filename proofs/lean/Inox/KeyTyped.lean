@@ -21,22 +21,24 @@ namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags
 
-section Counts
+/-! ## The parts of a type that the program counts are counted -/
+
+namespace Counts
 variable {ss : List ADTSort} {cs : List Constructor}
 
-private theorem count_int {j c : Int} : count_upto ss cs j c .IntegerType = none := by
+theorem count_int {j c : Int} : count_upto ss cs j c .IntegerType = none := by
   rw [count_upto.eq_def]
-private theorem count_real {j c : Int} : count_upto ss cs j c .RealType = none := by
+theorem count_real {j c : Int} : count_upto ss cs j c .RealType = none := by
   rw [count_upto.eq_def]
-private theorem count_string {j c : Int} : count_upto ss cs j c .StringType = none := by
+theorem count_string {j c : Int} : count_upto ss cs j c .StringType = none := by
   rw [count_upto.eq_def]
-private theorem count_bag {j c : Int} {u : Ty} : count_upto ss cs j c (.BagType u) = none := by
+theorem count_bag {j c : Int} {u : Ty} : count_upto ss cs j c (.BagType u) = none := by
   rw [count_upto.eq_def]
-private theorem count_tuple {j c : Int} {ts : List Ty} :
+theorem count_tuple {j c : Int} {ts : List Ty} :
     count_upto ss cs j c (.TupleType ts) = count_product ss cs j c ts := by
   rw [count_upto.eq_def]
 
-private theorem count_set {j c m : Int} {u : Ty} (h : count_upto ss cs j c (.SetType u) = some m) :
+theorem count_set {j c m : Int} {u : Ty} (h : count_upto ss cs j c (.SetType u) = some m) :
     ∃ n, count_upto ss cs j c u = some n := by
   rw [count_upto.eq_def] at h
   simp only at h
@@ -44,7 +46,7 @@ private theorem count_set {j c m : Int} {u : Ty} (h : count_upto ss cs j c (.Set
   · exact ⟨_, ‹_›⟩
   · cases h
 
-private theorem count_map {j c m : Int} {u w : Ty} (h : count_upto ss cs j c (.MapType u w) = some m) :
+theorem count_map {j c m : Int} {u w : Ty} (h : count_upto ss cs j c (.MapType u w) = some m) :
     (∃ n, count_upto ss cs j c u = some n) ∧ ∃ n, count_upto ss cs j c w = some n := by
   rw [count_upto.eq_def] at h
   simp only at h
@@ -54,7 +56,7 @@ private theorem count_map {j c m : Int} {u w : Ty} (h : count_upto ss cs j c (.M
     · cases h
   · cases h
 
-private theorem count_cons {j c m : Int} {t : Ty} {ts : List Ty}
+theorem count_cons {j c m : Int} {t : Ty} {ts : List Ty}
     (h : count_product ss cs j c (t :: ts) = some m) :
     (∃ n, count_upto ss cs j c t = some n) ∧ ∃ n, count_product ss cs j c ts = some n := by
   rw [count_product.eq_def] at h
@@ -65,7 +67,7 @@ private theorem count_cons {j c m : Int} {t : Ty} {ts : List Ty}
     · cases h
   · cases h
 
-private theorem count_adt {j c m : Int} {s : Id} {ts : List Ty}
+theorem count_adt {j c m : Int} {s : Id} {ts : List Ty}
     (h : count_upto ss cs j c (.ADTType s ts) = some m) :
     ∃ n tparams inv, lookup_sort ss s = .Ok (.Sort n tparams inv none) ∧
       count_ctors ss cs j c s (zip_params tparams ts) cs = some m := by
@@ -75,7 +77,7 @@ private theorem count_adt {j c m : Int} {s : Id} {ts : List Ty}
   · exact ⟨_, _, _, ‹_›, h⟩
   · cases h
 
-private theorem count_ctors_mem {j c : Int} {s : Id} {targs : List Param} :
+theorem count_ctors_mem {j c : Int} {s : Id} {targs : List Param} :
     ∀ {xs : List Constructor} {m : Int}, count_ctors ss cs j c s targs xs = some m →
     ∀ {c' : Id} {fs : List Param}, Constructor.Constructor c' s fs ∈ xs →
       ∃ n, count_product ss cs (j - 1) c (erase_all (subst_types targs (param_types fs))) = some n
@@ -97,6 +99,7 @@ private theorem count_ctors_mem {j c : Int} {s : Id} {targs : List Param} :
       · cases h
 
 end Counts
+open Counts
 
 private theorem lookup_ctor_mem' : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
     lookup_ctor cs c = .Ok k → k ∈ cs
