@@ -130,7 +130,7 @@ theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead}
     rw [← paramTysOf_eq]; exact hxa
   have hres : resultTy T1 = .RefinementType y B1 p := by rw [← resTyOf_eq]; exact hr1
   obtain ⟨fuel, w, hw, hwv⟩ := guard_of_resultsRefined hO hTW (R := { R0 with interps := is }) rfl hA
-    (fun _ _ h => h) hres hRR hxa' happ
+    id hres hRR hxa' happ
   rw [← eval_with_answer, Inox.QEquiv.eval_with_eq] at hw
   -- the values of the variables of the guard, in the program without interpretations
   obtain ⟨T2, _, B2, _, hT2, hr2, hpl, hpB, -, -, -, -⟩ := guardCheck_noFn hk
