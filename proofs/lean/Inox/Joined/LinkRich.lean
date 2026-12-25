@@ -92,7 +92,7 @@ theorem foK_mono {E F : Id → Bool} (h : ∀ i, E i = true → F i = true) :
   | .mset _ e, hk => foK_mono h (k := e) hk
   | .mmap _ _ k w, hk => by
     simp only [foK, Bool.and_eq_true] at hk ⊢
-    exact ⟨foK_mono h hk.1, foK_mono h hk.2⟩
+    exact ⟨⟨foK_mono h hk.1.1, hk.1.2⟩, foK_mono h hk.2⟩
   | .tuple ks, hk => foKs_mono h (ks := ks) hk
   | .tupd _ ks, hk => foKs_mono h (ks := ks) hk
   | .int, hk | .bool, hk | .real, hk | .bv _ _, hk | .str, hk | .char, hk | .unit, hk | .wrap _, hk
@@ -194,7 +194,7 @@ theorem richIn_link (L : Link) (R : InputRead) {fo : Ty → Bool} (hfo : ∀ T, 
     (Nat.lt_succ_self _) (kA_rich h) hx
   val s Us h hf x hx := by
     have hv := kA_valTy (kindsA_link (richAt_spec h).2.2.1) _ x _ (Nat.lt_succ_self _) hx (kA_rich h)
-    exact ⟨hv, foV_of_fo (P := R.program) (hfo _ hf) hv⟩
+    exact ⟨hv, foV_of_fo (P := R.program) (InputRead.fo_fo (hfo _ hf)) hv⟩
   el s Us h := Bool.or_eq_true_iff.mpr (.inr (richAt_spec h).2.2.2)
 
 /-- Without datatypes that are lowered along the types of their fields. -/
@@ -219,7 +219,7 @@ theorem keysFo_of_el {E : Id → Bool} : ∀ {k : LK}, elK E k = true → keysFo
   | .mset _ e, h => keysFo_of_el (k := e) h
   | .mmap _ _ k w, h => by
     simp only [elK, Bool.and_eq_true] at h
-    simp only [keysFo, elK_foK h.1, keysFo_of_el h.1, keysFo_of_el h.2, Bool.and_self]
+    simp only [keysFo, elK_foK h.1.1, keysFo_of_el h.1.1, keysFo_of_el h.2, Bool.and_self]
   | .tuple ks, h => keysFos_of_el (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl

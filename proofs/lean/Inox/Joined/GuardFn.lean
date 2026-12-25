@@ -165,13 +165,13 @@ theorem typesTcv_has {O : Oracle}
   obtain ⟨hE, h⟩ := h
   replace hE := Inox.Lowered.tyEq_eq _ _ _ hE
   refine ⟨hE, fun E v hv hs => ?_⟩
-  rcases h with (⟨hP, h⟩ | h) | ⟨hQ, h⟩
+  rcases h with (⟨hP, h⟩ | h) | ⟨⟨hQ, h⟩, hk⟩
   · exact typed_of_tcvIn hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP])
       (dt := L.typedKf R) (fun s Us h => (instFix_spec h).2) _ v T (Nat.lt_succ_self _) h hE hv E
   · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr h) hE E hv)
   · refine (hR (hq hQ) T (hlo (hq hQ) ▸ h) E v).2 ⟨hv, fun on => hs on ?_⟩
     rcases toldTy_cases h with h | ⟨-, h⟩
-    · exact perTy_of_fo _ (sh_fo h)
+    · exact perTy_of_fo _ (sh_fo h) hk
     · exact perTy_of_knR _ h
 
 omit [FunTyping] [FunCodes] in

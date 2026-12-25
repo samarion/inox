@@ -246,17 +246,24 @@ The maps of a kind of the encoding compare with an equivalence (`rel_keyEq`, `In
 where all the types of their keys at the kind count alike, and either count as infinite or have no more
 values, pairwise unequal, of the kind than the count (`KeyMaps`, `Inox/Encoded.lean`). The types of keys
 that a signature accepts at each kind (`Sig.keyTy`) are a premise of the map cases of the encodings, and
-the checks accept these (`keyTyOk`, `Inox/KeyTypes.lean`): at the kinds of integers, Booleans and primitive
-types but floating-point numbers, the type of the kind, and at the kinds of tuples, sets, maps, datatypes
-and bags, a type that every program counts as infinite: integers, reals, strings, and refinements,
-tuples, sets and maps with these. The encoding of bags thus refuses, by a check and not an assumption:
+the encoding of bags proves them for its signatures (`keysK_sigOf`, `KeysK`, `Inox/KeyKinds.lean`): the
+keys of a kind have the types that the kind describes (`KTy`): integers, Booleans and primitive types at
+their kinds, tuples, sets, maps and datatypes of the types of their kinds, bags at the kinds of bags, and
+at the kind of an element the types of the element. Datatypes, enumerations and lists alike, are thus
+accepted as keys, and their maps compare by the count that the program gives the type of their keys.
+The checks give this, by checks and not assumptions, for the types where keys are written: the types
+of declared values, of polymorphic instances, of lambda parameters and of merged maps (`keyOkC`,
+`Inox/BagInput/Fit.lean`), the map types of refined arguments and positions (`keyTyB` in `refArgCheck`,
+`posTyCheck` and `keyC`), and the kinds of the coverage (`keysCovCheck`, `Inox/KeysCov.lean`). The
+encoding of bags thus refuses:
 
 - maps whose keys are floating-point numbers, also in the types without bags (`PureTy.map` asks
   `flatKey` of the key type, `Inox/Typing.lean`), as their equality is not that of their values (NaN);
-- maps whose keys are datatypes, type parameters or elements of bags, unless the type of the keys holds
-  an integer, a real or a string in a tuple, a set or a map; a datatype of keys whose sorts are all
-  counted as infinite (lists) or finite (enumerations) could be accepted with a check of its count in
-  the program, as `countsCheckP` does for `CountsKept`.
+- maps whose keys are of a type parameter that isn't the type of a first-order element of the coverage
+  (`tpOk`), as nothing tells how many values such a parameter has;
+- maps whose keys are of a datatype with type arguments whose sort the encoding doesn't make generic,
+  unless these arguments are closed, first-order and of the kind of the type parameters of sorts
+  (`keyArgsK`, `pkOkOf`), and sorts with such type arguments whose fields put them in keys (`kpOf`).
 
 No certificate of the test suites has such keys (their maps have integer keys).
 

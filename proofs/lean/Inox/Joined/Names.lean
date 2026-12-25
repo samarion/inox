@@ -2610,9 +2610,18 @@ theorem collFns_mem {M : List (Ty × Id)} {fo : Ty → Bool} {T : Ty} :
   | _ :: _, .tail _ hT, h => by simp [collFns, collFns_mem hT h]
 
 /-- The erasure of `T` is a type of first-order values, which the semantics compares up to the
-order of sets and maps. -/
+order of sets and maps, and whose maps have keys of infinite types (`foKeys`), which it compares
+by normal forms. -/
 def InputRead.fo (R : InputRead) (T : Ty) : Bool :=
-  foTy R.sorts (foSorts R.ctors R.sorts) (erase T)
+  foTy R.sorts (foSorts R.ctors R.sorts) (erase T) && foKeys R.ctors R.sorts (erase T)
+
+theorem InputRead.fo_fo {R : InputRead} {T : Ty} (h : R.fo T = true) :
+    foTy R.sorts (foSorts R.ctors R.sorts) (erase T) = true := by
+  simp only [InputRead.fo, Bool.and_eq_true] at h; exact h.1
+
+theorem InputRead.fo_keys {R : InputRead} {T : Ty} (h : R.fo T = true) :
+    foKeys R.ctors R.sorts (erase T) = true := by
+  simp only [InputRead.fo, Bool.and_eq_true] at h; exact h.2
 
 /-- The functions of Logos that apply the function values inside of a result of the type `U` of a
 function value: those of its components and of the fields of its datatypes, and, where it is lowered
@@ -3037,7 +3046,7 @@ def Link.argN (L : Link) (R : InputRead) : Ty → Bool
   | .SetType E => L.argP R (.SetType E) || (ekOf L.τ (L.ds R) (.SetType E)).isNone &&
       L.argN R E && L.classOk R (argK L.τ (L.ds R) (L.cg R) E) (erase E)
   | .MapType A B => L.argP R (.MapType A B) || (ekOf L.τ (L.ds R) (.MapType A B)).isNone &&
-      L.argP R A && keyTy (erase A) && L.argN R B &&
+      L.argP R A && (keyTy (erase A) && countless (erase A)) && L.argN R B &&
         L.classOk R (argK L.τ (L.ds R) (L.cg R) B) (erase B)
   | .ADTType s Us => L.argP R (.ADTType s Us) ||
       (L.cloArg R (.ADTType s Us) || L.kfOk R && L.kfdom s Us) &&

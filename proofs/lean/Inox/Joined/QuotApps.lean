@@ -389,7 +389,7 @@ end
 /-! ## Dispatchers whose applications agree by classes -/
 
 mutual
-/-- The erased type of the values of a kind of `clsK`, where `τc` gives that of the function values of a
+/-- The erased type of the values of a kind of `clsLK`, where `τc` gives that of the function values of a
 dispatcher. -/
 def clsTy (τc : Id → Ty) : LK → Ty
   | .int => .IntegerType
@@ -418,12 +418,12 @@ theorem selfT_bool (off : ¬ByResults.on) (b : Bool) : SelfT O Ps .BooleanType (
   selfT_of_tcv (.base rfl) fun on => absurd on off
 
 mutual
-/-- Values of a kind of `clsK` that are lowered to one value are of one class, where function values of a
+/-- Values of a kind of `clsLK` that are lowered to one value are of one class, where function values of a
 dispatcher are. -/
 theorem csame_of_cls (off : ¬ByResults.on)
     (hc : ∀ g a b v', Has T Cd (.code g) a → Has T Cd (.code g) b → VK K C (.code g) a v' CT →
       VK K C (.code g) b v' CT → CSame O Ps (τc g) a b) :
-    ∀ {k : LK}, clsK k = true → ∀ {a b v' : Value}, Has T Cd k a → Has T Cd k b → VK K C k a v' CT →
+    ∀ {k : LK}, clsLK k = true → ∀ {a b v' : Value}, Has T Cd k a → Has T Cd k b → VK K C k a v' CT →
       VK K C k b v' CT → CSame O Ps (clsTy τc k) a b
   | .int, _, _, _, _, .int n, .int m, h1, h2 => by
     simp only [VK] at h1 h2
@@ -455,23 +455,23 @@ theorem csame_of_cls (off : ¬ByResults.on)
 theorem csames_of_cls (off : ¬ByResults.on)
     (hc : ∀ g a b v', Has T Cd (.code g) a → Has T Cd (.code g) b → VK K C (.code g) a v' CT →
       VK K C (.code g) b v' CT → CSame O Ps (τc g) a b) :
-    ∀ {ks : List LK}, clsKs ks = true → ∀ {as bs vs' : List Value}, Has T Cd (.tuple ks) (.TupleV as) →
+    ∀ {ks : List LK}, clsLKs ks = true → ∀ {as bs vs' : List Value}, Has T Cd (.tuple ks) (.TupleV as) →
       Has T Cd (.tuple ks) (.TupleV bs) → VKs K C ks as vs' CT → VKs K C ks bs vs' CT →
       RelTs (CSame O Ps) (clsTys τc ks) as bs
   | [], _, _, _, _, .tupleNil, .tupleNil, _, _ => trivial
   | k :: ks, hk, _ :: _, _ :: _, _ :: _, .tupleCons ha has, .tupleCons hb hbs, h1, h2 => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     simp only [VKs] at h1 h2
     exact ⟨csame_of_cls off hc hk.1 ha hb h1.1 h2.1, csames_of_cls off hc hk.2 has hbs h1.2 h2.2⟩
   | _ :: _, _, _ :: _, _ :: _, [], _, _, h1, _ => by simp [VKs] at h1
 end
 
 mutual
-/-- Values of a kind of `clsK` of one class are lowered alike, where function values of a dispatcher are. -/
+/-- Values of a kind of `clsLK` of one class are lowered alike, where function values of a dispatcher are. -/
 theorem vk_of_cls
     (hc : ∀ g a b v', Has T Cd (.code g) a → Has T Cd (.code g) b → CSame O Ps (τc g) a b →
       VK K C (.code g) a v' CT → VK K C (.code g) b v' CT) :
-    ∀ {k : LK}, clsK k = true → ∀ {a b v' : Value}, Has T Cd k a → Has T Cd k b →
+    ∀ {k : LK}, clsLK k = true → ∀ {a b v' : Value}, Has T Cd k a → Has T Cd k b →
       CSame O Ps (clsTy τc k) a b → VK K C k a v' CT → VK K C k b v' CT
   | .int, _, _, _, _, .int _, _, h, h1 => by
     cases csame_plain h (.inl trivial); exact h1
@@ -487,13 +487,13 @@ theorem vk_of_cls
 theorem vks_of_cls
     (hc : ∀ g a b v', Has T Cd (.code g) a → Has T Cd (.code g) b → CSame O Ps (τc g) a b →
       VK K C (.code g) a v' CT → VK K C (.code g) b v' CT) :
-    ∀ {ks : List LK}, clsKs ks = true → ∀ {as bs vs' : List Value}, Has T Cd (.tuple ks) (.TupleV as) →
+    ∀ {ks : List LK}, clsLKs ks = true → ∀ {as bs vs' : List Value}, Has T Cd (.tuple ks) (.TupleV as) →
       Has T Cd (.tuple ks) (.TupleV bs) → RelTs (CSame O Ps) (clsTys τc ks) as bs →
       VKs K C ks as vs' CT → VKs K C ks bs vs' CT
   | [], _, _, _, [], .tupleNil, .tupleNil, _, _ => trivial
   | [], _, _, _, _ :: _, .tupleNil, .tupleNil, _, h1 => by simp [VKs] at h1
   | k :: ks, hk, _ :: _, _ :: _, _ :: _, .tupleCons ha has, .tupleCons hb hbs, hr, h1 => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     simp only [VKs] at h1 ⊢
     exact ⟨vk_of_cls hc hk.1 ha hb hr.1 h1.1, vks_of_cls hc hk.2 has hbs hr.2 h1.2⟩
   | _ :: _, _, _ :: _, _ :: _, [], _, _, _, h1 => by simp [VKs] at h1
@@ -507,25 +507,25 @@ inductive ValPart (r : Value) : Value → Prop where
   | comp {vs : List Value} {y : Value} : ValPart r (.TupleV vs) → y ∈ vs → ValPart r y
 
 mutual
-/-- The types of kinds of `clsK` without codes hold no function values. -/
-theorem fnFree_clsTy {τc : Id → Ty} : ∀ {k : LK}, clsK k = true → codeIn k = false →
+/-- The types of kinds of `clsLK` without codes hold no function values. -/
+theorem fnFree_clsTy {τc : Id → Ty} : ∀ {k : LK}, clsLK k = true → codeIn k = false →
     Inox.Quotient.fnFreeT (clsTy τc k) = true
   | .int, _, _ | .bool, _, _ => by simp [clsTy, Inox.Quotient.fnFreeT]
   | .code _, _, h => by simp [codeIn] at h
   | .tuple ks, hk, h => by
-    simp only [clsK] at hk
+    simp only [clsLK] at hk
     simp only [codeIn] at h
     simp only [clsTy, Inox.Quotient.fnFreeT]
     exact fnFree_clsTys hk h
   | .prim, hk, _ | .any, hk, _ | .data _, hk, _ | .wrap _, hk, _ | .mset _ _, hk, _ | .mmap _ _ _ _, hk, _
   | .bv _ _, hk, _ | .char, hk, _ | .real, hk, _ | .unit, hk, _ | .sbv _, hk, _ | .fn _ _, hk, _
-  | .fp _ _, hk, _ | .rm, hk, _ | .str, hk, _ | .tupd _ _, hk, _ => by simp [clsK] at hk
+  | .fp _ _, hk, _ | .rm, hk, _ | .str, hk, _ | .tupd _ _, hk, _ => by simp [clsLK] at hk
 /-- `fnFree_clsTy` of each kind. -/
-theorem fnFree_clsTys {τc : Id → Ty} : ∀ {ks : List LK}, clsKs ks = true → codeIns ks = false →
+theorem fnFree_clsTys {τc : Id → Ty} : ∀ {ks : List LK}, clsLKs ks = true → codeIns ks = false →
     Inox.Quotient.fnFreeA (clsTys τc ks) = true
   | [], _, _ => rfl
   | k :: ks, hk, h => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     simp only [codeIns, Bool.or_eq_false_iff] at h
     simp only [clsTys, Inox.Quotient.fnFreeA, fnFree_clsTy hk.1 h.1, fnFree_clsTys hk.2 h.2, Bool.and_self]
 end
@@ -535,40 +535,40 @@ variable {O : Oracle} {Ps : Program} {T : Id → List Ty → Option (Id × List 
   {τc : Id → Ty}
 
 mutual
-/-- Values of the kinds of `clsK` are of the types of the kinds, where the function values of dispatchers
+/-- Values of the kinds of `clsLK` are of the types of the kinds, where the function values of dispatchers
 are. -/
 theorem tcv_cls (hc : ∀ g v, Cd.code g v → TCV O Ps (τc g) v) :
-    ∀ {k : LK}, clsK k = true → ∀ {v : Value}, Has T Cd k v → TCV O Ps (clsTy τc k) v
+    ∀ {k : LK}, clsLK k = true → ∀ {v : Value}, Has T Cd k v → TCV O Ps (clsTy τc k) v
   | .int, _, _, .int _ => .base (by simp [clsTy, baseV])
   | .bool, _, _, .bool _ => .base (by simp [clsTy, baseV])
   | .code g, _, _, .code h => hc g _ h
   | .tuple ks, hk, _, h => by
-    simp only [clsK] at hk
+    simp only [clsLK] at hk
     obtain ⟨vs, rfl⟩ := has_tuple_inv h
     exact .tuple (tcvs_cls hc hk h)
   | .prim, hk, _, _ | .any, hk, _, _ | .data _, hk, _, _ | .wrap _, hk, _, _ | .mset _ _, hk, _, _
   | .mmap _ _ _ _, hk, _, _ | .bv _ _, hk, _, _ | .char, hk, _, _ | .real, hk, _, _ | .unit, hk, _, _
   | .sbv _, hk, _, _ | .fn _ _, hk, _, _ | .fp _ _, hk, _, _ | .rm, hk, _, _ | .str, hk, _, _
-  | .tupd _ _, hk, _, _ => by simp [clsK] at hk
+  | .tupd _ _, hk, _, _ => by simp [clsLK] at hk
 /-- `tcv_cls` position by position. -/
 theorem tcvs_cls (hc : ∀ g v, Cd.code g v → TCV O Ps (τc g) v) :
-    ∀ {ks : List LK}, clsKs ks = true → ∀ {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) →
+    ∀ {ks : List LK}, clsLKs ks = true → ∀ {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) →
       TCVL O Ps (clsTys τc ks) vs
   | [], _, _, .tupleNil => .nil
   | k :: ks, hk, _, .tupleCons h hs => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     exact .cons (tcv_cls hc hk.1 h) (tcvs_cls hc hk.2 hs)
 end
 
 mutual
-/-- Values of the types of kinds of `clsK` are of the kinds, where the function values in them of the types
+/-- Values of the types of kinds of `clsLK` are of the kinds, where the function values in them of the types
 of dispatchers, which are congruent where these are of functions, are function values of the dispatchers. -/
 theorem has_of_cls {Rep : Id → List Ty → Value → Prop} {Q : Value → Prop}
     {G : Id → Prop}
     (hc : ∀ g x, G g → Q x → TCV O Ps (τc g) x →
       (∀ ts u, τc g = .FunctionType ts u → Inox.Quotient.CongruentT O Ps Rep ts u x) → Cd.code g x)
     (hQ : ∀ vs y, Q (.TupleV vs) → y ∈ vs → Q y) :
-    ∀ {k : LK}, clsK k = true → (∀ g ∈ codesIn k, G g) → ∀ {x : Value}, Q x → TCV O Ps (clsTy τc k) x →
+    ∀ {k : LK}, clsLK k = true → (∀ g ∈ codesIn k, G g) → ∀ {x : Value}, Q x → TCV O Ps (clsTy τc k) x →
       (Inox.Quotient.fnFreeT (clsTy τc k) = true ∨ Inox.Quotient.ResRel O Ps Rep (clsTy τc k) x x) →
       Has T Cd k x
   | .int, _, _, x, _, ht, _ => by
@@ -583,7 +583,7 @@ theorem has_of_cls {Rep : Id → List Ty → Value → Prop} {Q : Value → Prop
     · rw [he] at h; simp [Inox.Quotient.fnFreeT] at h
     · rw [he] at h; exact (Inox.Quotient.resRel_fn.1 h).1)
   | .tuple ks, hk, hG, x, hq, ht, hw => by
-    simp only [clsK] at hk
+    simp only [clsLK] at hk
     simp only [codesIn] at hG
     simp only [clsTy] at ht hw
     cases ht with
@@ -601,20 +601,20 @@ theorem has_of_cls {Rep : Id → List Ty → Value → Prop} {Q : Value → Prop
   | .bv _ _, hk, _, _, _, _, _ | .char, hk, _, _, _, _, _ | .real, hk, _, _, _, _, _
   | .unit, hk, _, _, _, _, _ | .sbv _, hk, _, _, _, _, _ | .fn _ _, hk, _, _, _, _, _
   | .fp _ _, hk, _, _, _, _, _ | .rm, hk, _, _, _, _, _ | .str, hk, _, _, _, _, _
-  | .tupd _ _, hk, _, _, _, _, _ => by simp [clsK] at hk
+  | .tupd _ _, hk, _, _, _, _, _ => by simp [clsLK] at hk
 /-- `has_of_cls` position by position. -/
 theorem hass_of_cls {Rep : Id → List Ty → Value → Prop} {Q : Value → Prop}
     {G : Id → Prop}
     (hc : ∀ g x, G g → Q x → TCV O Ps (τc g) x →
       (∀ ts u, τc g = .FunctionType ts u → Inox.Quotient.CongruentT O Ps Rep ts u x) → Cd.code g x)
     (hQ : ∀ vs y, Q (.TupleV vs) → y ∈ vs → Q y) :
-    ∀ {ks : List LK}, clsKs ks = true → (∀ g ∈ codesIns ks, G g) → ∀ {xs : List Value}, (∀ y ∈ xs, Q y) →
+    ∀ {ks : List LK}, clsLKs ks = true → (∀ g ∈ codesIns ks, G g) → ∀ {xs : List Value}, (∀ y ∈ xs, Q y) →
       TCVL O Ps (clsTys τc ks) xs →
       (Inox.Quotient.fnFreeA (clsTys τc ks) = true ∨ Inox.Quotient.ResRels O Ps Rep (clsTys τc ks) xs xs) →
       Has T Cd (.tuple ks) (.TupleV xs)
   | [], _, _, [], _, _, _ => .tupleNil
   | k :: ks, hk, hG, x :: xs, hq, ht, hw => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     simp only [codesIns, List.mem_append] at hG
     simp only [clsTys] at ht hw
     cases ht with
@@ -719,7 +719,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     (hw : ∀ g ks k, S.apps g = some (ks, k) → ¬ Cls g → ∀ j w, TakesCode CT C Cd g j w →
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (dispArgTy σ D τc))
         (Inox.Lowered.kindTy σ D k) j w)
-    (hcls : ∀ g ks k, S.apps g = some (ks, k) → Cls g → clsKs ks = true ∧ clsK k = true)
+    (hcls : ∀ g ks k, S.apps g = some (ks, k) → Cls g → clsLKs ks = true ∧ clsLK k = true)
     (hwc : ∀ g ks k, S.apps g = some (ks, k) → Cls g → ∀ j w, TakesCode CT C Cd g j w →
       TypedCodeOf O Ps cd (T g) w j ∧ erase (T g) = .FunctionType (clsTys τc ks) (clsTy τc k) ∧ F w)
     (hcodeS : ∀ g a b v', Has S.kinds Cd (.code g) a → Has S.kinds Cd (.code g) b →
@@ -868,11 +868,11 @@ variable [FunTyping] {D : List Data} {Gs : Graph} {O : Oracle} {Ps P : Program} 
   {F : Id → List Ty → Option (List Shape)} {Rep : Id → List Ty → Value → Prop} {S : List Id}
 
 mutual
-/-- The lowerings of values of the kinds of `clsK`, of one type, that are the same SMT values are the
+/-- The lowerings of values of the kinds of `clsLK`, of one type, that are the same SMT values are the
 same. -/
 theorem vk_cls_inj {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
     {D : List Data} (hD : DataOk D) :
-    ∀ {k : LK}, clsK k = true → ∀ {x y x' y' : Value} {U : Ty}, Has T Cd k x → Has T Cd k y →
+    ∀ {k : LK}, clsLK k = true → ∀ {x y x' y' : Value} {U : Ty}, Has T Cd k x → Has T Cd k y →
       VK K C k x x' CT → VK K C k y y' CT → HasV D x' U → HasV D y' U → trV D x' = trV D y' → x' = y'
   | .int, _, _, _, _, _, _, _, _, hx, hy, _, _, h => by
     obtain ⟨⟨a, rfl⟩, rfl⟩ := hx
@@ -890,7 +890,7 @@ theorem vk_cls_inj {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {
     simp only [trV, Smtm.SmtValue.Numeral.injEq] at h
     rw [h]
   | .tuple ks, hk, _, _, _, _, U, ha, hb, hx, hy, h1, h2, h => by
-    simp only [clsK] at hk
+    simp only [clsLK] at hk
     obtain ⟨xs, rfl⟩ := has_tuple_inv ha
     obtain ⟨ys, rfl⟩ := has_tuple_inv hb
     obtain ⟨xs', rfl, hx⟩ := vk_tuple_inv hx
@@ -908,11 +908,11 @@ theorem vk_cls_inj {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {
   | .sbv _, hk, _, _, _, _, _, _, _, _, _, _, _, _ | .fn _ _, hk, _, _, _, _, _, _, _, _, _, _, _, _
   | .fp _ _, hk, _, _, _, _, _, _, _, _, _, _, _, _ | .rm, hk, _, _, _, _, _, _, _, _, _, _, _, _
   | .str, hk, _, _, _, _, _, _, _, _, _, _, _, _ | .tupd _ _, hk, _, _, _, _, _, _, _, _, _, _, _, _ => by
-    simp [clsK] at hk
+    simp [clsLK] at hk
 /-- `vk_cls_inj` position by position. -/
 theorem vks_cls_inj {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
     {D : List Data} (hD : DataOk D) :
-    ∀ {ks : List LK}, clsKs ks = true → ∀ {xs ys xs' ys' : List Value} {Us : List Ty},
+    ∀ {ks : List LK}, clsLKs ks = true → ∀ {xs ys xs' ys' : List Value} {Us : List Ty},
       Has T Cd (.tuple ks) (.TupleV xs) → Has T Cd (.tuple ks) (.TupleV ys) →
       VKs K C ks xs xs' CT → VKs K C ks ys ys' CT → List.Forall₂ (HasV D) xs' Us →
       List.Forall₂ (HasV D) ys' Us → xs'.map (trV D) = ys'.map (trV D) → xs' = ys'
@@ -921,7 +921,7 @@ theorem vks_cls_inj {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} 
   | [], _, _, _, [], _ :: _, _, _, _, _, hy, _, _, _ => by simp [VKs] at hy
   | k :: ks, hk, _ :: _, _ :: _, x' :: xs', y' :: ys', _, .tupleCons ha has, .tupleCons hb hbs, hx, hy,
       .cons t1 ts1, .cons t2 ts2, h => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     simp only [VKs] at hx hy
     simp only [List.map_cons, List.cons.injEq] at h
     rw [vk_cls_inj hD hk.1 ha hb hx.1 hy.1 t1 t2 h.1, vks_cls_inj hD hk.2 has hbs hx.2 hy.2 ts1 ts2 h.2]
@@ -933,7 +933,7 @@ end
 values, or codes, and the same SMT values, and each is what some list is lowered to. -/
 theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S) :
     ∀ {ks : List LK} {xs ys zs xs' ys' : List Value} {Us : List Ty},
-      (∀ i ∈ ks, keysIn E' i = true ∧ repKind (comparedSorts E E'') i = true ∨ clsK i = true) →
+      (∀ i ∈ ks, keysIn E' i = true ∧ repKind (comparedSorts E E'') i = true ∨ clsLK i = true) →
         Has K.kinds Cd (.tuple ks) (.TupleV xs) →
         Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         Has K.kinds Cd (.tuple ks) (.TupleV zs) → VKs K C ks xs xs' CT → VKs K C ks ys ys' CT →
@@ -971,7 +971,7 @@ theorem graphTy_dead {G : Graph} {g : Sig} {ks : List LK} {k : LK} {N : LK → V
 the same one for arguments that are the same SMT value. -/
 theorem graphTy_apps {G : Graph}
     (H : ClassHyps O Ps P Cd L.cmap C CT E E' E'' T σ nm F Rep D S) {g : Sig} {ks : List LK} {k : LK}
-    (hks : ∀ i ∈ ks, keysIn E' i = true ∧ repKind (comparedSorts E E'') i = true ∨ clsK i = true)
+    (hks : ∀ i ∈ ks, keysIn E' i = true ∧ repKind (comparedSorts E E'') i = true ∨ clsLK i = true)
     (hG : G g.name = some (appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k))
     (hret : g.ret = kindLowTy nm k) (hp : ∀ p ∈ g.params, qArg S p.2 = true) : GraphTy G D g := by
   refine ⟨_, hG, fun vs v hvs h => ?_⟩
