@@ -142,6 +142,11 @@ asked is not proved.
   neither fails. Under partial functions this doesn't hold in the semantics of `x => x` and
   `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where the two functions have one
   code: where they are the same once simplified, or one only applies the other ([rules.md](rules.md)).
+- **Lambdas inside of lambdas, at uninterpreted sorts.** Where the body of a lambda of the program has lambdas
+  of its own, it may not call a function, apply an uninterpreted function or select a field whose type mentions
+  an uninterpreted sort (`InputRead.opsClosed`). The proof types such a body again under the type bindings
+  of its closure ([`TcESubst.lean`](../Inox/Joined/TcESubst.lean)), and the semantics doesn't say that these
+  leave the sort alone, which is a type parameter that nothing binds. Bodies without lambdas may do all of this.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The

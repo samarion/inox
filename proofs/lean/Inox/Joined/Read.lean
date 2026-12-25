@@ -5576,6 +5576,23 @@ def undeclaredSorts (t : Table) (symbols definitions : List Sexp)
   let ofUnints := unints.flatMap fun (_, ps, ret) => (ret :: ps).flatMap (sortAtoms 100)
   ((ofVars ++ ofFuns ++ ofUnints).filter fun a => a.contains '!' && t.kind a == "").eraseDups
 
+/-- The sorts of the fields of the datatypes of the input that no symbol of the table declares, but the type
+parameters of the datatypes: uninterpreted sorts, as those of `undeclaredSorts`. -/
+def undeclaredFields (t : Table) (definitions : List Sexp) : List String :=
+  let ofCtors (cs : List Sexp) : List String := cs.flatMap fun
+    | .expr (_ :: fields) => fields.flatMap fun
+      | .expr [_, s] => sortAtoms 100 s
+      | _ => []
+    | _ => []
+  let atoms := definitions.flatMap fun
+    | .expr [.atom "declare-datatypes", _, .expr ds] => ds.flatMap fun
+      | .expr [.atom "par", .expr tps, .expr cs] =>
+        (ofCtors cs).filter fun a => tps.all fun | .atom b => a != b | _ => true
+      | .expr cs => ofCtors cs
+      | _ => []
+    | _ => []
+  (atoms.filter fun a => a.contains '!' && t.kind a == "").eraseDups
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. The input has the
@@ -5615,6 +5632,7 @@ def readInputKinds (certificate : Sexp) :
     | _ => none
   -- the sorts that no definition declares are uninterpreted sorts, which are type parameters
   let t0 := unintTable certificate us symbols
+  let t0 : Table := { t0 with rows := t0.rows ++ (undeclaredFields t0 definitions).map fun a => (a, "usort", []) }
   let dts := (Inox.Input.sortsOf ⟨t0, [], none, fun _ => none⟩ definitions).map (·.1)
   let t : Table := { t0 with rows := t0.rows.map fun (a, k, d) =>
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
