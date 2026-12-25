@@ -3794,6 +3794,15 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       have hQPr : QuantsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
           (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) Good (· = bs) (quantProp R r L) := by
         have hTG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys
+        -- the parameters of the quantifiers of the query extend its environments
+        have hGoodX : ∀ bsX xs ws b2, Good bsX → bind_all xs ws = .Ok b2 →
+            (∀ x ∈ xs, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = none) →
+            Good (append_env b2 bsX) := by
+          intro bsX xs ws b2 hgX hb hxs y hy
+          rw [Inox.TypedTerms.lookup_append_env_none hb fun hm => ?_]
+          · exact hgX y hy
+          · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
+            simpa using List.lookup_eq_none_iff.mp (hxs _ hm) p hp
         refine lowerForallP_sound hO hTW
           (fun _ => guardUp_link hO hnq hTW hCC.1 hTQ (dataOk_of_check (by
             simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hdm hC hrm hrmF hLrefs hTG htys
@@ -3822,11 +3831,46 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               obtain ⟨T1, hT1, -⟩ := lookup_of_mem hm
               obtain ⟨v, hv, -⟩ := hVO _ _ hT1
               rw [lookup_app_ok hv, hv]) bad)
-          (fun bsX xs ws b2 hgX hb hxs y hy => ?_) ?_ 5
-        · rw [Inox.TypedTerms.lookup_append_env_none hb fun hm => ?_]
-          · exact hgX y hy
-          · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
-            simpa using List.lookup_eq_none_iff.mp (hxs _ hm) p hp
+          hGoodX ?_ ?hPlowQ 5
+        case hPlowQ =>
+          -- the bodies that the query states as propositions, lowered at their truth
+          intro A hA c vars bsX hgX hcx htf q q' hpl ⟨f0, hf0⟩
+          have hf := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) q _).ok hf0
+          -- the Boolean expressions that hold or fail, in any environment of `Good`
+          have hLY : ∀ (bsY : List Binding), Good bsY → ∀ (B : Int) (Γ : Id → Option (Expr × LK)) (vs : List Binding),
+              EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
+                (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vs) (Env.Env [] bsY)
+                (linkCT O cd R L) → ∀ e e' f r',
+              Inox.Lowered.lowersCheck (L.sig R) 1000 Γ e (lamSub L e') .prim = true →
+              ftruth noGraph O R.program f (.Env [] vs) e = .Ok r' → ∃ N : Int, ∀ m, N ≤ m →
+                feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bsY) e' =
+                  .Ok (.BoolV r') := by
+            intro bsY hgY B Γ vs hE e e' f r' hl hh
+            have hh' := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f 0) e _).ok hh
+            obtain ⟨B', hm⟩ := hLow _ _ _ _ e (lamSub L e') _ r' (le_max_right _ _) hE hl hh'
+            exact ⟨max B' 1, fun m hm' => hσX false bsY (fun h => by cases h) hgY _ _ _
+              (le_trans (le_max_right _ _) hm') (hm m (le_trans (le_max_left _ _) hm'))⟩
+          refine plowT_sound (L := qLeaf R r L A) (γ := c) ?_ 1000 true q q' hpl hf
+          intro pos e e' hq he
+          unfold qLeaf at hq
+          rcases Bool.or_eq_true_iff.mp hq with hq | hq
+          · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+            obtain ⟨N, hN⟩ := hLY bsX hgX B1 c.Γ vars hE e e' _ pos hq he
+            exact ⟨N, fun m hm => Inox.FMono.ftruth_of_bool (hN m hm)⟩
+          · split at hq
+            · cases pos
+              · -- a quantifier that fails
+                simp only [Bool.false_eq_true, ite_false] at hq
+                rw [← hLp0] at hq
+                obtain ⟨⟨B1, hE⟩, -⟩ := hcx
+                exact lowerForallN_sound hO hTW (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) hGoodX
+                  (fun Γ vs bsY B hgY hEY e e' hl ⟨f1, hh⟩ => hLY bsY hgY B Γ vs hEY e e' f1 false hl hh)
+                  hgX hE hq ⟨_, he⟩
+              · -- a quantifier that holds
+                simp only [ite_true] at hq
+                obtain ⟨N, hN⟩ := hA c vars bsX hgX hcx (fun h => by rw [htf] at h; cases h) e _ hq ⟨_, he⟩
+                exact passume_truth hO hN
+            · cases hq
         intro A hA c vars bsX hgX hcx htf q q' hpl ⟨f0, hf0⟩
         have hf := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) q _).ok hf0
         have hLX : ∀ (B : Int) (c : LetCtx) (vs : List Binding), EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)

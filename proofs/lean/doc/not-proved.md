@@ -109,11 +109,12 @@ asked is not proved.
   `exists k. y = k * x`, and those variables get no witness, so the conjunct that the query
   instantiates the existential with, `y' = k' * x'`, is not covered. Covering it needs the
   quantifiers of the bodies of calls at their arguments among `Link.exs`, and the witnesses of these
-  in the model of the query. The axiom of a witness function, `forall p. (exists t. p(t)) ==>
-  p(witness(p))`, which the query assumes as a proposition whose body is a disjunction with a
-  quantifier, isn't lowered either: the quantifiers of the link lower bodies that are Booleans, or
-  propositions that `plowIn` lowers, which has no case for an implication lowered to a disjunction
-  of propositions. Instantiation-0 needs both.
+  in the model of the query. Instantiation-0 needs it. (The axiom of its witness function,
+  `forall p. (exists t. p(t)) ==> p(witness(p))`, which the query assumes as a quantifier whose
+  body is a disjunction of propositions, is lowered: `lowerForallP` lowers such bodies at their
+  truth, `plowT`, and the quantifiers in them where they fail, `lowerForallN`, over the parameters
+  whose values are all lowered to values of the query, `downParams`: integers, Booleans and the
+  other kept types, and the type parameters.)
 - **The inputs that are not read.** A certificate whose input has a sort, a
   parameter or an expression that [`Input.lean`](../Inox/Input.lean) doesn't
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`

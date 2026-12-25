@@ -526,11 +526,17 @@ theorem codeLeaf_freshP {R : InputRead} {L : Link} {Γt tps : List (Id × Ty)}
   · exact he
   · cases he
 
+theorem plowQIn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    plowQIn { R with interps := is } r L = plowQIn R r L := by
+  funext A c q q'
+  unfold plowQIn qLeaf
+  simp only [sig_interps, lp_interps]
+
 theorem quantProp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     quantProp { R with interps := is } r L = quantProp R r L := by
   funext c e e'
   unfold quantProp
-  rw [sig_interps, plowIn_interps, lowM_interps, guardElem_interps, freeElem_interps]
+  rw [sig_interps, plowIn_interps, plowQIn_interps, lowM_interps, guardElem_interps, freeElem_interps]
   rfl
 
 theorem quantP_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

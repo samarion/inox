@@ -227,10 +227,15 @@ theorem plowIn_inBs [ByResults] : plowIn R r (L.withInBs bs) = plowIn R r L := b
   simp only [sig_inBs, fkR_inBs]
   rfl
 
+theorem plowQIn_inBs [ByResults] : plowQIn R r (L.withInBs bs) = plowQIn R r L := by
+  funext A c q q'
+  unfold plowQIn qLeaf
+  simp only [sig_inBs, lamSub_inBs, linkProgram_inBs]
+
 theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R r L := by
   funext c e e'
   unfold quantProp
-  rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
+  rw [sig_inBs, plowIn_inBs, plowQIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
   rfl
 
 theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :
