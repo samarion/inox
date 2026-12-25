@@ -359,6 +359,11 @@ theorem perT_self_fo {T : Ty} {a : Value} (hT : FoTy P T) (hk : FoKeysB P T) (h 
     PerT S T a a :=
   perT_of_fo T a a hT hk h h rfl
 
+/-- A value of a type of `perTy` whose keys pass the check of keys is related with itself. -/
+theorem perT_self_foI {T : Ty} {a : Value} (hT : foI P T) (hp : perTy P T = true) (h : TCV O P T a) :
+    PerT S T a a :=
+  perT_of_foI T a a hT.1 hT.2 hp h h rfl
+
 /-- Values are only related at types of `perTy`. -/
 theorem perS_perTy [ByResults] (T : Ty) (a b : Value) (h : PerS O P T a b) : perTy P T = true := h.1
 
