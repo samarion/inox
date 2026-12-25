@@ -449,7 +449,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
       fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
-    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hty hsrc hS hP hbs hEnv hw hA)
+    (fun hbs hS hP hEnv _ hw hA => quotLamTab_means H hO (hTW _) hqt hty hsrc hS hP hbs hEnv hw hA)
     (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
@@ -762,7 +762,12 @@ theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : I
     have h : plainPairsB { R with interps := is } L es = plainPairsB R L es := by
       funext A; simp only [plainPairsB, typedInsts_interps]; rfl
     have h2 : ctorInsts { R with interps := is } L = ctorInsts R L := rfl
-    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2]
+    have h3 : flatCapB { R with interps := is } r L es = flatCapB R r L es := by
+      have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
+      have h4 : L.instTargs { R with interps := is } = L.instTargs R := rfl
+      funext k T
+      simp only [flatCapB, h1, h4, typedInsts_interps, flatInsts_interps]
+    simp only [quotCapB, quotCapCodeB, sig_interps, ctx_interps, quotCapB_interps Δ n, h, h2, h3]
 
 theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLamTab R r L es := by
   have h1 : quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by
