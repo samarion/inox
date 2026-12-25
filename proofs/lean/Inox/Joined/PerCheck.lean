@@ -679,7 +679,7 @@ theorem per_ev_ends [KeepsAdmitted O P] (hO : Runs O P) (T : Ty) {a a' b b' : Va
       cases e1
       obtain ⟨_, _, e1, -, he'⟩ := (Inox.Equivalent.eqv_iff _ _).1 e'
       cases e1
-      refine .inr ⟨rfl, ta, as, ta', as', rfl, rfl, ?_⟩
+      refine .inr ⟨hf, ta, as, ta', as', rfl, rfl, ?_⟩
       have s1 := evs_setR he
       have s2 := evs_setR he'
       refine ⟨fun a hm => ?_, fun a' hm => ?_⟩
