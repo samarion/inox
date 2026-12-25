@@ -219,7 +219,10 @@ outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
   so no check of the declaration bounds these parts: the lemma on first-order values
   (`Inox/BagInput/PastValues.lean`) gives them at first-order types only, and instances at
   elements that are functions, or of refined or higher-order declared types, need `polyUnint`
-  restricted to instances that a check covers. The full proof of `GenPastEnc` would carry the
+  restricted to instances that a check covers. `genPastEnc_fo` proves `GenPastEnc` from the checks
+  `pastArrowCheck (foEncIn C Re)` and `quantPaired`, with the named hypothesis `GenPastFo` that the
+  elements of each instance past `top C` are first order (`foEncIn C Re []`), which is the
+  restriction of `polyUnint` still to make. The full proof of `GenPastEnc` would carry the
   derivation of `refTyCheck` at the declaration to each instance:
   `RefTy.subst` and `refTy_pair_inst` (`Inox/RefPair.lean`) do this for the shape of the type, and
   what remains are its parts at the elements past `top C`: the predicates of refinements
