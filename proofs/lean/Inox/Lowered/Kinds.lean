@@ -4372,10 +4372,12 @@ def LSig.instsOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a : Expr) (f : Id
   | _ => S.insts f
 
 mutual
-/-- The kind `k` without the stored types of its sets and maps, which it is in. -/
+/-- The kind `k` without the stored types of its sets and of the values of its maps, which it is in.
+The types of the keys of maps stay, since maps are only compared where these are known
+(`eqLK`). -/
 def LK.weak : LK → LK
   | .mset _ e => .mset none e.weak
-  | .mmap _ _ k w => .mmap none none k.weak w.weak
+  | .mmap A _ k w => .mmap A none k.weak w.weak
   | .tuple ks => .tuple (LK.weaks ks)
   | .tupd c ks => .tupd c (LK.weaks ks)
   | k => k

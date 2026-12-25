@@ -648,12 +648,12 @@ theorem ctxAt_bind (hΓ : CtxAt S Δ Γ) {x : Id} {T : Ty} {e' : Expr} {k : LK}
   · next hz => simpa [hz] using hΓ z U hU
 
 mutual
-/-- A kind is in the one without its stored types. -/
+/-- A kind is in its `LK.weak`. -/
 theorem sub_weak : ∀ k : LK, Sub k k.weak = true
   | .int | .prim | .any | .bool | .real | .str | .char | .unit | .rm => rfl
   | .data _ | .code _ | .wrap _ | .bv _ _ | .sbv _ | .fn _ _ | .fp _ _ => by simp [LK.weak, Sub]
   | .mset A e => by simp [LK.weak, Sub, sub_weak e]
-  | .mmap A B k w => by simp [LK.weak, Sub, sub_weak k, sub_weak w]
+  | .mmap A B k w => by simp [LK.weak, Sub, optTyEq_refl, sub_weak k, sub_weak w]
   | .tuple ks => by simp [LK.weak, Sub, subs_weak ks]
   | .tupd _ ks => by simp [LK.weak, Sub, subs_weak ks]
 /-- `sub_weak` of each kind. -/
