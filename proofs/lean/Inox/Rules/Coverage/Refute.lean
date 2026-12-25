@@ -31,30 +31,6 @@ set_option linter.internalConstructors false
 def clashes (C : List SmtTerm) (S : List Lit) : Bool :=
   clash (propagate C S)
 
-/-- `clashes`, with the literals in tables. -/
-def clashesM (C : List SmtTerm) (S : List Lit) : Bool :=
-  let (m, T) := usatM C (ulits C S).length (S.foldl LitSet.add {}) S
-  T.any fun l => m.known l.1 (!l.2)
-
-theorem litSet_foldl : ∀ (S : List Lit) {m : LitSet} {T : List Lit}, m.Of T →
-    (S.foldl LitSet.add m).Of (S ++ T)
-  | [], _, _, h => h
-  | l :: S, m, T, h => fun l' => by
-    rw [List.foldl_cons, litSet_foldl S (T := l :: T) (fun l' => by rw [LitSet.has_add, h, List.mem_cons]) l']
-    simp only [List.mem_append, List.mem_cons]
-    rw [or_left_comm, or_assoc]
-
-@[csimp] theorem clashes_eq_M : @clashes = @clashesM := by
-  funext C S
-  have h0 : (S.foldl LitSet.add {}).Of S := by
-    have := litSet_foldl S (m := {}) (T := []) fun l => by
-      obtain ⟨t, v⟩ := l
-      cases v <;> simp [LitSet.has, LitSet.side]
-    rwa [List.append_nil] at this
-  obtain ⟨h1, h2⟩ := usatM_spec C (ulits C S).length h0 (T := S) fun _ => .rfl
-  rw [Bool.eq_iff_iff]
-  simp only [clashes, clashesM, propagate, clash, List.any_eq_true, h1.known_eq, h2]
-
 /-- `t` is not true where the literals `S` hold, by propagation from `t` being true, by cases on
 the disjunctions and conjunctions of `t`, or by `k` on its other subterms. -/
 def refuteWith (C : List SmtTerm) (S : List Lit) (k : SmtTerm → Bool) : SmtTerm → Bool
@@ -78,6 +54,66 @@ def splitFact (C : List SmtTerm) : SmtTerm → Bool
   | .imp b (.not f) => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof f = .Bool) &&
       refute C [(b, true)] C.length f
   | _ => false
+
+/-! ## The refutation, from one propagation
+
+Every try of `refute` propagates from the clauses anew. `splitFactM` propagates once from `b`, and
+each try goes on from there with the term that it refutes. The compiler uses it for `splitFact`
+(`splitFact_eq_M`). -/
+
+/-- `refuteWith`, where `cl` says whether `t` being true clashes. -/
+def refuteWithM (cl k : SmtTerm → Bool) : SmtTerm → Bool
+  | .Boolean false => true
+  | t@(.or x y) => cl t || (refuteWithM cl k x && refuteWithM cl k y)
+  | t@(.and x y) => cl t || (refuteWithM cl k x || refuteWithM cl k y)
+  | t => cl t || k t
+
+/-- `refute`, where `cl` says whether `t` being true clashes. -/
+def refuteM (C : List SmtTerm) (cl : SmtTerm → Bool) : Nat → SmtTerm → Bool
+  | 0 => refuteWithM cl fun _ => false
+  | n + 1 => refuteWithM cl fun t => C.any fun c => match c with
+    | .eq p a => decide (p = t) && refuteM C cl n a
+    | _ => false
+
+theorem refuteWithM_eq {C : List SmtTerm} {S : List Lit} {cl : SmtTerm → Bool}
+    (hcl : ∀ t, cl t = clashes C ((t, true) :: S)) (k : SmtTerm → Bool) (t : SmtTerm) :
+    refuteWithM cl k t = refuteWith C S k t := by
+  fun_induction refuteWithM cl k t <;> simp_all [refuteWith]
+
+theorem refuteM_eq {C : List SmtTerm} {S : List Lit} {cl : SmtTerm → Bool}
+    (hcl : ∀ t, cl t = clashes C ((t, true) :: S)) : ∀ n, refuteM C cl n = refute C S n
+  | 0 => funext fun t => refuteWithM_eq hcl _ t
+  | n + 1 => funext fun t => by
+    simp only [refuteM, refute, refuteM_eq hcl n]
+    exact refuteWithM_eq hcl _ t
+
+/-- `clashes` for `(t, true) :: S`, from what `C` and `S` make known. -/
+def clashFrom (C : List SmtTerm) (S : List Lit) (s : Option USt) (t : SmtTerm) : Bool :=
+  match s.bind (·.extend [(t, true)]) with
+  | some s => s.clash
+  | none => clashes C ((t, true) :: S)
+
+theorem clashFrom_eq (C : List SmtTerm) (S : List Lit) (t : SmtTerm) :
+    clashFrom C S (propagateM C S) t = clashes C ((t, true) :: S) := by
+  unfold clashFrom
+  split
+  · next h =>
+    obtain ⟨s0, h0, h1⟩ := Option.bind_eq_some_iff.mp h
+    exact ((propagateM_prop h0).extend h1).clash_eq
+  · rfl
+
+/-- `splitFact`, from one propagation. -/
+def splitFactM (C : List SmtTerm) : SmtTerm → Bool
+  | .imp b (.not f) => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof f = .Bool) &&
+      let s := propagateM C [(b, true)]
+      refuteM C (clashFrom C [(b, true)] s) C.length f
+  | _ => false
+
+@[csimp] theorem splitFact_eq_M : @splitFact = @splitFactM := by
+  funext C t
+  fun_cases splitFact C t
+  · simp only [splitFactM, refuteM_eq (clashFrom_eq C _)]
+  · next h => unfold splitFactM; split <;> simp_all
 
 section
 variable (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C : List SmtTerm}
