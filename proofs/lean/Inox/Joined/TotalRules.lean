@@ -5,6 +5,7 @@ public import Inox.CallTables
 public import Inox.Uniq
 public import Inox.Joined.FreeCalls
 public import Inox.Joined.Structural
+public import Inox.Rules.ReachTab
 public import Inox.Rules.StepCalls
 public import Inox.Reached.CondAlls
 public import Inox.Joined.BodyRuns
@@ -99,25 +100,36 @@ def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : 
       else none
     | none => none
 
-/-- `defCalls`, which reads the signatures of the equations and the calls of `J` once for all calls. -/
+/-- `defCalls`, which reads the signatures and the bodies of the equations and the calls of `J` once for all
+calls. -/
 def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
     (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let S := sigsR r
-  let T := defTab (funEqs r) D
+  let T := (defTab (funEqs r) D).map fun q =>
+    let e := eqDef q.2.2
+    (q, e, e.sig.params.map Prod.snd, Thunk.mk fun _ => tr D S e.sig.params e.body)
   let Tb := callTab J
-  C.filterMap fun c => match defEqT T c with
-    | some e =>
-      if !e.answered && decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
-        (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
-          let G := A ++ defCondsT D S Tb Rs e (smtArgs c)
+  C.filterMap fun c =>
+    let h := smtHead c
+    let us := smtArgs c
+    let n := us.length
+    match T.find? fun q => decide (h = q.1.1) && decide (n = q.1.2.1) with
+    | some (q, e, ts, b) =>
+      if !q.2.2.answered && decide (spine h us = c) && paramsB q.2.2.params us then
+        (valArgs V.vals ts us).bind fun A =>
+          let G := A ++ defCondsT D S Tb Rs e b.get us
           if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
 
 @[csimp] theorem defCalls_eq_once : @defCalls = @defCallsOnce := by
   funext r V J Rs C
-  simp only [defCalls, defCallsOnce, defEqT_eq, defCondsT_eq]
+  simp only [defCalls, defCallsOnce, ← defEqT_eq, ← defCondsT_eq, defEqT, List.find?_map, Function.comp_def,
+    Thunk.get]
+  refine List.filterMap_congr fun c _ => ?_
+  cases (defTab (funEqs r) (dataOf r)).find? fun q => decide (smtHead c = q.1) &&
+    decide ((smtArgs c).length = q.2.1) <;> rfl
 
 /-- The applications in the body of the function of the equations `es` that `c` calls, with its
 assumptions, at the arguments of `c`, where `D` are the datatypes of the query. -/
@@ -242,6 +254,43 @@ def weakestIn : List (List SmtTerm × SmtTerm × SmtTerm) → List (List SmtTerm
   | K, p :: A =>
     if K.any fun q => decide (q.2.2 = p.2.2) && q.1.all p.1.contains then weakestIn K A
     else p.2 :: weakestIn (p :: K) A
+
+/-- `weakestIn`, where the table `m` gives the conjuncts of the guards that each call has. -/
+def weakestT : @Std.HashMap SmtTerm (List (List SmtTerm)) smtBEq _ → List (List SmtTerm × SmtTerm × SmtTerm) →
+    List (SmtTerm × SmtTerm)
+  | _, [] => []
+  | m, p :: A =>
+    let gs := m.getD p.2.2 []
+    if gs.any fun g => g.all fun t => p.1.any (smtBEq.beq t) then weakestT m A
+    else p.2 :: weakestT (m.insert p.2.2 (p.1 :: gs)) A
+
+theorem weakestT_eq : ∀ (A K : List (List SmtTerm × SmtTerm × SmtTerm))
+    {m : @Std.HashMap SmtTerm (List (List SmtTerm)) smtBEq _},
+    (∀ c, m.getD c [] = (K.filter fun q => decide (q.2.2 = c)).map Prod.fst) → weakestT m A = weakestIn K A
+  | [], _, _, _ => rfl
+  | p :: A, K, m, h => by
+    have hb : ∀ t : SmtTerm, p.1.any (smtBEq.beq t) = p.1.contains t := fun t => by
+      rw [Bool.eq_iff_iff, List.any_eq_true, List.contains_iff_mem]
+      exact ⟨fun ⟨u, hu, e⟩ => (smtBEq_iff _ _).mp e ▸ hu, fun hu => ⟨t, hu, (smtBEq_iff _ _).mpr rfl⟩⟩
+    unfold weakestT weakestIn
+    simp only [h, hb, List.any_map, List.any_filter, Function.comp_def]
+    rw [weakestT_eq A K h, weakestT_eq A (p :: K) fun c => ?_]
+    rw [@Std.HashMap.getD_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+      (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
+    by_cases hc : p.2.2 = c
+    · rw [ite_eq_left ((smtBEq_iff _ _).mpr hc), hc, List.filter_cons_of_pos (by simp [hc])]
+      rfl
+    · rw [ite_eq_right (fun e => hc ((smtBEq_iff _ _).mp e)), h, List.filter_cons_of_neg (by simp [hc])]
+
+/-- `weakestIn`, which compares only the guards of the same call. -/
+def weakestInT (K A : List (List SmtTerm × SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  weakestT (Inox.Rules.groupTab (K.map fun q => (q.2.2, q.1))) A
+
+@[csimp] theorem weakestIn_eq_T : @weakestIn = @weakestInT := by
+  funext K A
+  refine (weakestT_eq A K fun c => ?_).symm
+  rw [Inox.Rules.groupTab_getD, List.filter_map, List.map_map]
+  rfl
 
 theorem mem_weakestIn {q : SmtTerm × SmtTerm} : ∀ {A K : List (List SmtTerm × SmtTerm × SmtTerm)},
     q ∈ weakestIn K A → ∃ p ∈ A, p.2 = q

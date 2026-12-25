@@ -136,12 +136,11 @@ theorem valCT_eq (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) 
   rw [valCT, callCT_eq, valCW_eq]
 
 /-- `defConds`, from the table of the calls. -/
-def defCondsT (D : List Data) (S : List Sig) (T : CallTab) (Rs : List Id) (q : Equation)
+def defCondsT (D : List Data) (S : List Sig) (T : CallTab) (Rs : List Id) (e : FnDef) (t : SmtTerm)
     (us : List SmtTerm) : List SmtTerm :=
-  let e := eqDef q
   let s := e.sig
   let w := substSmt (bindParams (ptys D s.params) us)
-  let b := w (tr D S s.params e.body)
+  let b := w t
   valCT D S T Rs s.params w e.body ++ e.refs.flatMap fun (y, p) =>
     let Γ := resultFirst s y
     if !propForm p && S.all (fun s' => y != s'.name) && paramsB (ptys D Γ) (b :: us) &&
@@ -151,7 +150,8 @@ def defCondsT (D : List Data) (S : List Sig) (T : CallTab) (Rs : List Id) (q : E
     else [.Boolean true]
 
 theorem defCondsT_eq (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) :
-    defCondsT D S (callTab J) = defConds D S J := by
+    (fun Rs q => defCondsT D S (callTab J) Rs (eqDef q) (tr D S (eqDef q).sig.params (eqDef q).body)) =
+      defConds D S J := by
   funext Rs q us
   simp only [defCondsT, defConds, defCondsOf, valCT_eq]
 

@@ -344,12 +344,14 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   if qs.isEmpty || !dataCheck D then J
   else
-    let gs := byGuard (callCands r)
+    let gs := ofHeads (callHeads p D S qs J) (byGuard (callCands r))
     let σ := p.binds
     let nm0 := fun t => flatT (normT σ 8 t)
     let hs := appliedValues p D qs
       ((r.facts.map __eo_to_smt).flatMap appTerms ++ p.defs.flatMap fun d => appTerms d.2)
-    let tab := tabOf nm0 (p.K0.map Prod.fst)
+    let gs := gs.map fun g => (g.1, g.2, p.casesOf g.1)
+    let tab := tabOf nm0 (p.K0.map Prod.fst ++ p.defs.map Prod.fst ++
+      gs.flatMap fun g => (g.2.2.flatMap fun Ks => Ks.flatMap fun K => K.map Prod.fst) ++ g.2.1.flatMap smtArgs)
     let nm := byTab nm0 tab
     let ds := boolDefs p
     let eqs := defEqsOf p nm hs
@@ -360,15 +362,14 @@ def lamCallsOnce (r : TermSteps) (p : Paths) (D : List Data) (S : List Sig) (qs 
     let qs := ((qs.filter (lamCodeB D S)).map (LamCode.norm p)).filter (lamCodeB D S)
     let mk := fun J => callIdx D qs bs (memoGet (bodyWalk es) ws) J
     lamIterM p mk nm D S qs hs
-      (gs.map fun g => (g.1, g.2, Thunk.mk fun _ =>
-        (p.casesOf g.1).map fun Ks => Ks.map (knowPre ds nm eqs)))
+      (gs.map fun g => (g.1, g.2.1, Thunk.mk fun _ => g.2.2.map fun Ks => Ks.map (knowPre ds nm eqs)))
       gs.length (J, mk J)
 
 @[csimp] theorem lamCalls_eq_once : @lamCalls = @lamCallsOnce := by
   funext r p D S qs J
   have hn : (fun t => flatT (normT p.binds 8 t)) = p.norm := rfl
   unfold lamCalls lamCallsOnce
-  simp only [hn, byTab_tabOf, memoGet_eq, shareP_eq]
+  simp only [hn, byTab_tabOf, memoGet_eq, shareP_eq, List.map_map, List.length_map, Function.comp_def]
   split
   · rfl
   · exact (lamIterM_eq p D S _ _ _ _ _).symm
