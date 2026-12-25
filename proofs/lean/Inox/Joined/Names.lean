@@ -3484,6 +3484,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | none => none
   merges g kk := L.mg.any fun m => m.g == g && Inox.Lowered.mergeKeyMatch m.keyTy kk
   consts g := L.cs.any (·.1 == g)
+  constKey g := (L.cs.find? (·.1 == g)).map (·.2.1)
   fps g := (L.fps.find? (·.1 == g)).map (·.2)
   mergeOf kk w :=
     ((L.mg.find? fun m => mergeEkMatch L.τ L.τs m.keyTy kk && mergeEkMatch L.τ L.τs m.valTy w) <|>
@@ -3509,6 +3510,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   wraps a := match L.τ.lookup a, L.τs.lookup a with
     | some c, some s => some (c, s)
     | _, _ => none
+  wrapSort s := L.τs.any (·.2 == s)
   fieldKinds := L.fieldKindAt R
   dsorts s θ := (L.dataArg R s θ).isSome
   dtargs s := L.instTargs R s

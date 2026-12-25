@@ -260,13 +260,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) :=
     ctors_link (fun _ _ _ h => by simp [Link.sig, hnq] at h) hLrefs hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))
-      hσ hfk fun t ht => (htdc t ht).1
+      hσ hfk (fun t ht => (htdc t ht).1) hwl.keys
   have hAB := fun h ks k (hk : (L.sig R).apps h = some (ks, k)) =>
     appsBoth_link hO hTW (classCd_link hO.toSoundRest) hdm hψ hψr hgtc hwac hnq hC.ctorInj (dataFo_link L R) hk
   have hEqS := link_noOwnEq L R hnq
   have hKp : KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
       (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts :=
-    keepsEq_plain (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hEqS hC.noEq codesT_plain codeTy_clo
+    keepsEq_plain (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hEqS hC.noEq
+      (LSig.keysInfIn_cmap hC.wrapInf) codesT_plain codeTy_clo
       (.inr fun _ => Iff.rfl)
   -- the function values of the variables of the input, by their codes, and the graph of the
   -- functions that their applications call
@@ -541,7 +542,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have h := codesTruth_link (cd := cd) hO hTW hCC hit hυ hψ hwac
     rcases hLL with rfl | rfl <;> exact h
   have hConstsT : ∀ g, (L0.sig R).consts g = true → Inox.Lowered.ConstOk
-      (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) g := by
+      (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) g
+        ((L0.sig R).constKey g) := by
     have h := fun g => constOk_link (cd := cd) (O := O) (C := codesT O R.program cd)
       (D := dataOf r) (P := linkProgram R r L0) (g := g) hcsc
     rcases hLL with rfl | rfl <;> exact h

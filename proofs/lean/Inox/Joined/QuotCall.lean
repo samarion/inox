@@ -52,7 +52,7 @@ theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSor
 the query the lowering of its value at those of the lowerings `es'` of the arguments. -/
 theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
-    (hK : ∀ g, S.consts g = true → ConstOk G O P g)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -98,7 +98,7 @@ theorem call_lowered_args [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.Typin
 /-- `call_lowered_args` for a call with one argument. -/
 theorem call_lowered1 [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
-    (hK : ∀ g, S.consts g = true → ConstOk G O P g)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -127,7 +127,7 @@ theorem call_lowered1 [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF 
 /-- A call of a function that a link without lambdas lowers has in the query the lowering of its value. -/
 theorem call_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
-    (hK : ∀ g, S.consts g = true → ConstOk G O P g)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -165,7 +165,7 @@ theorem call_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
 /-- **The equivalence of a quotient has the same value in the query**: what `classOk_of` needs of it. -/
 theorem eqv_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
-    (hK : ∀ g, S.consts g = true → ConstOk G O P g)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g))
     (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)

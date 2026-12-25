@@ -303,7 +303,8 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
       (ha : WT S lc Δ a (.SetType A)) (hb : WT S lc Δ b (.SetType A)) :
       WT S lc Δ (.SetDifference a b) (.SetType A)
   /-- A finite map, whose pairs are inserted in the constant map of its default value. -/
-  | map {Δ ps d A B g} (sig : S.constOf A B = some g) (sigC : S.consts g = true)
+  | map {Δ ps d A B g} (sig : S.constOf A B = some g)
+      (sigC : (S.consts g && (S.constKey g).any (S.keyTyB (S.storedTy A))) = true)
       (sigB : (S.kindAt B).isSome)
       (gapKey : ∃ k, S.kindAt A = some k ∧ (ps ≠ [] → elK S.eqSorts k = true))
       (hd : WT S lc Δ d B)

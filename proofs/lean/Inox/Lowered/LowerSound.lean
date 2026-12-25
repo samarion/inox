@@ -673,7 +673,7 @@ theorem lowerMapLet_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opt
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {ps : List ExprPair} {d e' : Expr}
     {K V : Ty} {A B : Option Ty} {kk w : LK} {g : Id} (hok : elK S.eqSorts kk = true)
     (hg : S.consts g = true) (hK : storedAtB S.tenv A K = true) (hV : storedAtB S.tenv B V = true)
-    (h : lowerMapLet S rec kk w g ps d = some e') :
+    (hk : (S.constKey g).any (S.keyTyB A) = true) (h : lowerMapLet S rec kk w g ps d = some e') :
     Lowers S Γ (.FiniteMap ps d K V) e' (.mmap A B kk w) := by
   simp only [lowerMapLet, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨es', hes, h⟩ := h
@@ -701,7 +701,7 @@ theorem lowerMapLet_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opt
       (by simp [hlen, pairKs_length]) hlen (fun x hx => ?_) (argsAt_lowers hrec hes)
       (lowerMapPairs_lowers (ps1 := []) (fun h => atK_lowers (fun _ _ hr => varsRec_lowers hr) h)
         hok (fun _ => .inl ⟨_, .var hzc⟩)
-        (.constMap hg hK hV (.var hzc)) hm)
+        (.constMap hg hK hV hk (.var hzc)) hm)
     · obtain ⟨x', hx'⟩ := argsAt_pairs hes x y hx
       simp only [hx', Option.getD_some]
       exact atK_lowers (fun _ _ hr => hrec _ _ _ hr) hx'
@@ -1369,11 +1369,12 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
       split at h
       · split at h
         · next hg =>
+          rw [Bool.and_eq_true] at hg
           cases ps with
           | nil =>
             simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨d', hd, rfl, rfl⟩ := h
-            exact .constMap hg (storedTy_ok S K) (storedTy_ok S V) (ihk hd)
+            exact .constMap hg.1 (storedTy_ok S K) (storedTy_ok S V) hg.2 (ihk hd)
           | cons p ps' =>
             simp only [Option.bind_eq_some_iff] at h
             obtain ⟨d', hd, hrest⟩ := h
@@ -1384,9 +1385,9 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
               · next hdt =>
                 obtain ⟨m', hm, rfl, rfl⟩ := hrest
                 exact lowerMapPairs_lowers ihk hok (chk_def hdt)
-                  (.constMap hg (storedTy_ok S K) (storedTy_ok S V) (ihk hd)) hm
+                  (.constMap hg.1 (storedTy_ok S K) (storedTy_ok S V) hg.2 (ihk hd)) hm
               · obtain ⟨m', hm, rfl, rfl⟩ := hrest
-                exact lowerMapLet_lowers ihr hok hg (storedTy_ok S K) (storedTy_ok S V) hm
+                exact lowerMapLet_lowers ihr hok hg.1 (storedTy_ok S K) (storedTy_ok S V) hg.2 hm
             · cases hrest
         · cases h
       · cases h

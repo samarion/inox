@@ -336,10 +336,7 @@ kinds of the Lowered layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/
 lists, whose keys `keysInf` counts as infinite. Comparing the maps of finite keys key by key in
 normal forms only changes the definition of `foKeys`.
 
-Left open while the comparison of maps over finite keys is decided (`finite-key-map-compare`):
-the lowered map comparisons take `keysInf` of their key types on trust (`vkF_eqC2`,
-`vkF_eqC2_fv`, `map_parts_low`, and `eqC2_typed` of `Inox/TypedTerms/Compared.lean`), and the
-merge of the bag encoding takes on trust, at the keys of primitive and plain types
+Left open: the merge of the bag encoding takes on trust, at the keys of primitive and plain types
 (`KeyEq.cover` in `keyEq_key` and `keyEq_plain` of `Inox/BagInput/MergeTyped.lean`), that where the
 keys of two maps cover their type (`keys_cover`, where the semantics skips the defaults), every key
 is equal to one of theirs, and that the keys of two other maps that hold each of theirs cover it
@@ -356,3 +353,35 @@ checkers check `foKeys` of `Inox/Joined/KeyCheck.lean`, which implies it): sets 
 `countless` or that both maps have the same classes of keys), and the maps that the equality
 compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
 
+### The maps of the Lowered layer
+
+The Lowered layer relates a map of the input to a lowered map (`VK` at `.mmap`) only where the lowered
+map has the key type that the lowering gives the stored key type (`CMap.KeyTag`, `LSig.KeyTy`,
+`Inox/Lowered/Kinds.lean`): a `countless` type where the stored type is `countless`, or a datatype
+that wraps the integers of a type parameter (`LSig.wrapSort`). Comparisons of lowered maps then
+need the lowered program to count these keys as infinite (`CMap.KeysInfIn`), which `Ctors.wrapInf`
+gives from a check: each datatype that wraps the integers of a type parameter has its wrapping
+constructor in the lowered program (`wrapKeysCheck`, part of `wrapLinkCheck`, `Inox/Joined/Up.lean`;
+`keysInf_wrap`, `Inox/Countless.lean`). Refused, by checks and not assumptions:
+
+- a constant map lowered to a call of a function whose maps have keys of a type that is neither
+  `countless` nor a wrapping datatype, where the stored key type is `countless` (`LSig.constKey`,
+  `LSig.keyTyB`, in `lowersCheck` and `lower` at `FiniteMap []`);
+- relating maps of two kinds of different known stored key types (`relK`,
+  `Inox/TypedTerms/PredKinds.lean`);
+- the arguments of the lambdas of the query (`lamLowB`, `Inox/Certify/Lambdas.lean`; `keysOkBs`,
+  `Inox/Joined/ArgKeys.lean`) whose type holds a map of a finite key type at a map kind of a
+  `countless` stored key type, or anywhere inside a datatype, a constructor or a value of any kind,
+  fields of datatypes included (`keysCT`, `keysCDatas`): the normal form of an argument (`nrm`) keeps
+  no types of keys, and these kinds don't tell which they are.
+- the typing symbols whose meaning reads the argument with the stored types of the type of their
+  parameter (`Mng.ty`, `TyKept`, `Inox/Joined/TypingGraphTy.lean`), where that type has a map whose key
+  type is not of the kind of keys of the kind of the symbol (`tagsB`, `TagsAt`,
+  `Inox/Joined/Retype.lean`): a key type that is neither `countless` nor a wrapping datatype at a map
+  kind of a `countless` stored key type, or a map of a finite key type anywhere inside a datatype, a
+  constructor or a value of any kind of the symbol, fields of datatypes included (`keysCT`,
+  `keysCDatas`). A lowered map retyped to such a key type is no longer a lowering (`vk_retype`). The
+  guards of elements and of types lowered along them (`Link.guardElem`, `Inox/Joined/Foralls.lean`)
+  are then not used, and the symbols of the arguments that hold function values are refused
+  (`deepSortIn`, `Inox/Joined/DeepRefs.lean`; `deepParOk` with `Link.symTags`,
+  `Inox/Joined/Foralls.lean`).

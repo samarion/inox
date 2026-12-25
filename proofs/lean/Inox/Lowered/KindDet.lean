@@ -158,7 +158,7 @@ theorem vkn_oneD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
       | mmap hk' hw hd _ _ _ =>
         exact map_oneD (vkn_keepsD hK hE.fo n k (elK_foK hk.1.1)) (vkn_leftD n w) (hR w hk.2 hg.2)
           (fun a ha => let ⟨_, hm⟩ := entryKeys_mem ha; has_foV hE.fo (hk' _ _ hm) (elK_foK hk.1.1))
-          hd hw h1 h2
+          hd hw h1.2 h2.2
 
 /-- What a value of a kind of elements of sets is lowered to has one normal form, whatever function
 values it holds, where these are of dispatchers with one code for each. -/

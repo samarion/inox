@@ -288,7 +288,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       exact h'.choose_spec
     exact ⟨.SetV A' xs', .set (pm_mono (fun _ _ h => h.vk) h) f (fun x' hx' => (hf x' hx').1)
       fun x' hx' => (hf x' hx').2⟩
-  | @mmap k w A B A' B' xs d hk hw hd _ _ _ _ ihk ihw ihd =>
+  | @mmap k w A B A' B' xs d hk hw hd hA _ _ _ ihk ihw ihd =>
     intro hr
     simp only [repKind, Bool.and_eq_true] at hr
     obtain ⟨d', hd'⟩ := ihd hr.1.2
@@ -307,7 +307,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       have h' : ∃ p, P a' b' p := let ⟨a, b, m, r1, r2⟩ := he a' b' m; ⟨(a, b), m, r1, r2⟩
       simp only [g, dite_eq_left h']
       exact h'.choose_spec
-    exact ⟨.MapV A' B' xs' d', .map h (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
+    exact ⟨.MapV A' B' xs' d', .map ⟨K.keyTag_stored hA, h⟩ (fun a' b' => (g a' b').1) (fun a' b' => (g a' b').2)
       (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1) (fun a' b' m => (hg a' b' m).2.2)
       hd'⟩
   | @data s c tps ks vs hc h hd ih =>
@@ -696,7 +696,8 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
   have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
-    S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq hR
+    S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq
+    (LSig.keysInfIn_cmap hC.wrapInf) hR
     (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, hkeep, fun _ => hCd, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
     fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_⟩

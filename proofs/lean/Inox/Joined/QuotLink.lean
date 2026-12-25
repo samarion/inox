@@ -1164,7 +1164,8 @@ structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C 
   first : ApplyLams S
   lam : LamOk CT S C Cd Gs G O Ps
   /-- The functions that constant maps are lowered to calls of are answered with the constant maps. -/
-  consts : ∀ g, S.consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V)
+  consts : ∀ g, S.consts g = true → ∃ K V, (∀ K', S.constKey g = some K' → K = K') ∧
+    G g = some (Inox.Lowered.constG K V)
   /-- The functions that merges of maps are lowered to calls of evaluate to the merges. -/
   merges : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk
   funs : Funs Gs O Ps P S
@@ -1179,7 +1180,7 @@ omit [FunTyping] in
 /-- The functions that constant maps are lowered to calls of evaluate to these maps. -/
 theorem LinkLowers.constOk {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
     {Cd : Vals} {CT : DCodes} (H : LinkLowers Gs G O Ps P S C Cd CT) :
-    ∀ g, S.consts g = true → ConstOk G O P g := fun g h =>
+    ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g) := fun g h =>
   Inox.Lowered.constOk_of_constG (H.consts g h)
 
 omit [FunTyping] in
@@ -1232,7 +1233,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hfuns⟩, -⟩, -⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -, htdc⟩ := hlink
+    hfk⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hwl⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -, htdc⟩ := hlink
   have hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams := by
     intro f ps b h
@@ -1262,7 +1263,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
       simp only [hfn, hθ, hf] at hc
       exact fun _ => funCheck_sound hO hc hGs hGc
     ctors := ctors_link hquotF rfl hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk
-      fun t ht => (htdc t ht).1
+      (fun t ht => (htdc t ht).1) hwl.keys
     none := fun f o g ks k h h' => .inl (hGn f o g ks k h h')
     inl := hInl
     part := fun h => by
@@ -1353,7 +1354,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     [S.Applies Gs] [S.Selects Gs] {C : Codes} {Cd : Vals} {CT : DCodes} {cd : Ty → Value → Int}
     (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
-    (hK : ∀ g, S.consts g = true → ConstOk G O P g) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g (S.constKey g)) (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -2286,7 +2287,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           · next c0 s0 h1 h2 =>
             simp only [Option.some.injEq, Prod.mk.injEq] at hw
             obtain ⟨rfl, rfl⟩ := hw
-            have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
+            have hc := List.all_eq_true.mp hwl.ctors _ (Inox.Lowered.mem_of_lookup h1)
             simp only [h2] at hc
             exact wrap_typed hO hTQ hc h
           · cases hw) hBI hCl hUp hQW rfl hEnv hc hn
@@ -2319,7 +2320,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             · next c0 s0 h1 h2 =>
               simp only [Option.some.injEq, Prod.mk.injEq] at hw
               obtain ⟨rfl, rfl⟩ := hw
-              have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
+              have hc := List.all_eq_true.mp hwl.ctors _ (Inox.Lowered.mem_of_lookup h1)
               simp only [h2] at hc
               exact wrap_typed hO hTQ hc h
             · cases hw) hBI hCl hUp hQW rfl hEnv hc hn

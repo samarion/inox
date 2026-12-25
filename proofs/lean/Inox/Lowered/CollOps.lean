@@ -836,7 +836,7 @@ end Own
 section AtKinds
 open Classical
 variable (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-  (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
+  (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P)
   {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {xs xs' : List MapEntry} {d d' : Value}
   {fuel : Int}
 
@@ -858,7 +858,7 @@ theorem has_mget (h : Has T Cd (.mmap A B kk w) (.MapV A1 B1 xs d)) (a : Value) 
 
 namespace Own
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- Related maps find related values at related keys. -/
 theorem map_get_vk (hk : elK E kk = true)
     (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
@@ -868,6 +868,7 @@ theorem map_get_vk (hk : elK E kk = true)
       O.map_get P fuel xs' a' d' = .Ok (mget xs' d' a') ∧
       VH K.kinds Cd K C w (mget xs d a) (mget xs' d' a') CT := by
   simp only [VK] at rm
+  obtain ⟨-, rm⟩ := rm
   have hx := has_map_keys hm
   have fo := elK_foK hk
   refine ⟨map_get_m hO fun k hm => (eqC2_has hO hE hs hk (hx k hm) ha.1).1 fuel,
@@ -875,9 +876,9 @@ theorem map_get_vk (hk : elK E kk = true)
     lookRel_get (A := A1) (B := B1) (vk_keepsD hK hE.fo fo) (vk_leftD w)
       (.inr fun k h => has_foV hE.fo (hx k h) fo) rm (has_foV hE.fo ha.1 fo) ha.2⟩
   obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
-  exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+  exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- Related maps stay related where related keys are updated with related values. -/
 theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
     (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
@@ -888,6 +889,7 @@ theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
       ∃ ys', map_put O P fuel xs' a' v' = .Ok ys' ∧
         VK K C (.mmap A B kk w) (.MapV A1 B1 ys d) (.MapV A2 B2 ys' d') CT := by
   simp only [VK] at rm ⊢
+  obtain ⟨tm, rm⟩ := rm
   have hx := has_map_keys hm
   have fo := elK_foK hk
   have e := map_put_eraseP (O := O) (Ps := Ps) (fuel := fuel) (v := v)
@@ -896,8 +898,8 @@ theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
   rw [e] at h
   cases h
   refine ⟨?_, _, map_put_eraseP fun k hm => ?_,
-    lookRel_put (vk_keepsD hK hE.fo fo) (vk_leftD kk) (fun k h => has_foV hE.fo (hx k h) fo) rm
-      (has_foV hE.fo ha.1 fo) ha.2 hv.2⟩
+    ⟨tm, lookRel_put (vk_keepsD hK hE.fo fo) (vk_leftD kk) (fun k h => has_foV hE.fo (hx k h) fo) rm
+      (has_foV hE.fo ha.1 fo) ha.2 hv.2⟩⟩
   · cases hm with
     | mmap h1 h2 h3 hA hB hn hc0 =>
       refine .mmap (fun k b h => ?_) (fun k b h => ?_) h3 hA hB (map_put_pd hO.toSoundRest hn hpd)
@@ -908,9 +910,9 @@ theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
       · cases h; exact hv.1
       · exact h2 k b (List.mem_of_mem_filter h)
   · obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
-    exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+    exact (eqC2_low hO hK hE hne hP hk hb ha.2).1 fuel
 
-include hO hK hE hs hne in
+include hO hK hE hs hne hP in
 /-- The merges of related maps at related sets of keys are related. -/
 theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : Ty}
     {ks ks' : List Value} {ys ys' : List MapEntry} {d2 d2' : Value}
@@ -926,6 +928,8 @@ theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Optio
         map_take O P fuel rest' ks' xs' d' = .Ok zs' ∧
         VK K C (.mmap A B kk w) (.MapV A1 B1 zs d2) (.MapV A2 B2 zs' d2') CT := by
   simp only [VK] at rx ry ⊢
+  obtain ⟨-, rx⟩ := rx
+  obtain ⟨ty, ry⟩ := ry
   have fo := elK_foK hk
   have ff : ∀ {k}, Has K.kinds Cd kk k → FoV k := fun h => has_foV hE.fo h fo
   have kx := has_map_keys hx
@@ -939,11 +943,11 @@ theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Optio
   cases e2
   obtain ⟨rest', zs', e1', e2', hz'⟩ := map_merge_m hO
     (Q := fun a' => ∃ a, VK K C kk a a' CT) (Ps := P) (fuel := fuel)
-    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hk ha hb).1 fuel)
+    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hP hk ha hb).1 fuel)
     (fun x h => let ⟨a, _, r⟩ := hks.2 x h; ⟨a, r.2⟩)
     (fun x h => let ⟨a, _, r, _⟩ := rx.2.2.1 x h; ⟨a, r⟩) (d1 := d')
     (fun x h => let ⟨a, _, r, _⟩ := ry.2.2.1 x h; ⟨a, r⟩) d2'
-  refine ⟨?_, rest', zs', e1', e2', lookRel_merge (vk_keepsD hK hE.fo fo) (vk_leftD kk)
+  refine ⟨?_, rest', zs', e1', e2', ty, lookRel_merge (vk_keepsD hK hE.fo fo) (vk_leftD kk)
     (vk_leftD w) (pm_vk hks) rx ry (fun a h => ff (pm_has hks a h)) (fun a h => ff (kx a h))
     (fun a h => ff (ky a h)) hz hz'⟩
   cases hx with
