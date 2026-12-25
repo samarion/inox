@@ -237,7 +237,7 @@ theorem lookup_mem_of_eq' {α β : Type} [BEq α] [LawfulBEq α] {x : α} {y : �
 
 /-- **The substitution of a lambda fits the signature of the coverage** at the elements without type
 parameters, where the signature keeps the kinds. -/
-theorem lamSub_fits (hfa : AtsOk C) {xs : List Id} (hfx : sigFixed C xs = true) (us : List Ty) :
+theorem lamSub_fits (_hfa : AtsOk C) {xs : List Id} (hfx : sigFixed C xs = true) (us : List Ty) :
     (instSub C xs us).Fits C.names (polySig C xs).sig (TeOf (closedElems C)) (TeOf (closedElems C)) := by
   simp only [sigFixed, Bool.and_eq_true, List.all_eq_true] at hfx
   obtain ⟨⟨⟨hct, hpc⟩, hpk⟩, hcl⟩ := hfx
@@ -359,8 +359,8 @@ theorem lamSub_fitsE (hel : elemsOk C.plain = true) (hfa : AtsOk C) {xs : List I
     (us : List Ty) {Te' : Nat → Ty → Prop} (hte : ∀ i T, TeOf (closedElems C) i T → Te' i T) :
     (instSub C xs us).Fits C.names (polySigE C xs) (TeOf (closedElems C)) Te' := by
   have h := lamSub_fits hfa hfx us
-  have h1 : ∀ j, j < top C → (sigOf C).elemKind j = (polySig C xs).sig.elemKind j := fun j hj => if_pos hj
-  have h2 : ∀ j, j < top C → (sigOf C).foElem j = (polySig C xs).sig.foElem j := fun j hj => if_pos hj
+  have h1 : ∀ j, j < top C → (sigOf C).elemKind j = (polySig C xs).sig.elemKind j := fun j hj => ite_eq_left hj
+  have h2 : ∀ j, j < top C → (sigOf C).foElem j = (polySig C xs).sig.foElem j := fun j hj => ite_eq_left hj
   have hto : ∀ j k, j < top C → BagKind (polySigE C xs) j k → BagKind (polySig C xs).sig j k := fun j k hj hk =>
     ⟨hk.1.imp id fun e => e.trans (h1 j hj), (h2 j hj).symm.trans hk.2⟩
   have hfro : ∀ j k, j < top C → BagKind (polySig C xs).sig j k → BagKind (polySigE C xs) j k := fun j k hj hk =>
@@ -477,7 +477,7 @@ theorem lamSub_fitsCmpE (hel : elemsOk C.plain = true) (hcmp : ∀ ks ∈ C.sig.
       intro L p h
       have h' : (if C.sig.cmpArgs.isEmpty = true then none
           else some (closedElems C, fun ts ks => fixedKs C xs ks || lamArgsOk C xs ts ks)) = some (L, p) := h
-      rw [if_neg h0] at h'
+      rw [ite_eq_right h0] at h'
       cases h'
       exact ⟨rfl, rfl⟩
     have hp := hp0
