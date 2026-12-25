@@ -521,6 +521,38 @@ theorem side_total [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
       simp only [apply, capture, hn, hcs, ↓reduceDIte, add_sub_cancel_right]
       exact eval_up (evalOk_of_sound hO) (le_max_left _ _) hk
 
+/-- The expression `e` is a lambda whose body always has a value (`lamValuedB`), whichever values the functions that it
+captures have: it doesn't apply these. -/
+def sideHas (R : InputRead) (e : Expr) (Ts : List Ty) (U : Ty) : Bool := match e with
+  | .Lambda ps b => sideVars R e && lamValuedB R (sideCtx R e) [] ps b Ts &&
+      ((tcE R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e).map erase).any (Inox.Lowered.tyEq 1000 · (.FunctionType Ts U)) &&
+      lamsPure R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e
+  | _ => false
+
+/-- A function value of `sideHas` has a value at arguments of the types of its parameters, also where functions are
+partial. -/
+theorem side_has (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
+    {vs : List Value} (h : InputSolution O R vs) {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
+    {e : Expr} {Ts : List Ty} {U : Ty} (he : sideHas R e Ts U = true) {v : Value} {m : Int}
+    (hev : feval noGraph O R.program m (.Env [] bs) e = .Ok v) {ys : List Value} (hyt : TCVL O R.program Ts ys) :
+    ∃ a, Has O R.program v ys a := by
+  unfold sideHas at he
+  split at he
+  swap
+  · cases he
+  next ps b =>
+  simp only [Bool.and_eq_true, Option.any_eq_true, Option.map_eq_some_iff] at he
+  obtain ⟨⟨⟨hs, he⟩, _, ⟨T, hT, rfl⟩, hE⟩, hp⟩ := he
+  obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hs
+  simp only [fevalA, Result.Ok.injEq] at hev
+  subst hev
+  obtain ⟨a, k, cs, hcs, hk⟩ := lamValuedB_ok hO hTW he hT (Inox.Lowered.tyEq_eq _ _ _ hE) hp hV hB
+    (fun _ _ _ hm => by cases hm) hyt
+  refine ⟨a, max k 0 + 1, ?_⟩
+  have hn : ¬ (max k 0 + 1 ≤ 0) := by omega
+  simp only [apply, capture, hn, hcs, ↓reduceDIte, add_sub_cancel_right]
+  exact eval_up (evalOk_of_sound hO) (le_max_left _ _) hk
+
 /-- An expression of `sideVars` has the same value in bindings that extend those of a solution. -/
 theorem side_agree {R : InputRead} {vs : List Value} {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {e : Expr} (hs : sideVars R e = true)

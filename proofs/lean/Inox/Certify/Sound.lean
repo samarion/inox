@@ -283,10 +283,10 @@ theorem linkedAt_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : Te
   intro hn is hit hKA vs hcalls
   unfold linkedAt at h
   simp only at h
-  obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r L0)) r
-    { L0.addParts (chooseParts R r L0) with outer := n } (tys _) late
+  have hws := witDiffs_ok (R.addParts (chooseParts R r L0)) r
+    { L0.addParts (chooseParts R r L0) with outer := n } (tys (R.addParts (chooseParts R r L0))) late
   -- which types of variables these are doesn't matter
-  generalize tys (R.addParts (chooseParts R r L0)) = tys at h hws hEw
+  generalize tys (R.addParts (chooseParts R r L0)) = tys at h hws
   have htot : ByResults.on → R.total = true := fun on => by
     obtain ⟨r1, L1, -, -, h⟩ := withCalls_isSome h
     have ht : InputRead.total (InputRead.addVarsL _ _) = true := rulesArm_total (R := InputRead.addMade _ late) on h
@@ -300,7 +300,7 @@ theorem linkedAt_sound {certificate : Logos.Sexp} {checked : Checked} {r r0 : Te
     rw [← addVarsL_interps, addVarsL_program]; exact hRes1 ps on is
   refine no_solution_withParts hO hRsp hEC (L := { L0.addParts (chooseParts R r L0) with
       outer := n })
-    (chooseParts_ok R r _) hws hEw rfl hn ?_ (fun on is _ _ => hRes1 _ on is) is hit (hTW _) hKA vs hcalls
+    (chooseParts_ok R r _) hws rfl hn ?_ (fun on is _ _ => hRes1 _ on is) is hit (hTW _) hKA vs hcalls
   intro is hit _ hK
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, ⟨hd1, hp1, ho1⟩, h⟩ := withCalls_isSome h
   split at h

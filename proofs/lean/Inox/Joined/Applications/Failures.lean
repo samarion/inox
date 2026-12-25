@@ -181,8 +181,8 @@ theorem appGraph_ans {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {r : Te
     simp [HasV]
 
 /-- Results that `Link.injTy` takes are of one class where they are lowered to one SMT value. -/
-theorem injTy_resInj {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd)
+theorem injTy_resInj {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hC : ClassCodes O R.program cd)
     {r : TermSteps} {L : Link} {Pq : Program} (hD : DataOk (dataOf r)) (hPD : ProgData (dataOf r) Pq)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
@@ -192,10 +192,9 @@ theorem injTy_resInj {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
     ResInj O R.program (L.sig R).cmap (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L)
       (linkCT O cd R L) (dataOf r) k U (HasV (dataOf r) · T') := by
   simp only [Link.injTy, Bool.and_eq_true, Bool.or_eq_true] at h
-  have hT' := eqTy_of_check hD h.1.2
-  have hE : IsExt R.program := by simp [IsExt, InputRead.program, h.1.1]
+  have hT' := eqTy_of_check hD h.1
   rcases h.2 with ⟨hk, hU⟩ | ⟨hS, hk⟩
-  · exact resInj_eqK hO hTW hEC hE hD hPD (eqK_link hO hKp _ hk) hU hT'
+  · exact resInj_eqK hO hD hPD (eqK_link hO hKp _ hk) hU hT'
   · intro a c x y _ _ ta tc vx vy tx ty he
     exact classOk_csame hO hK hC hS hk ta tc vx vy ((trV_canonD_eq hD hT' tx ty).1 he)
 
@@ -227,7 +226,7 @@ theorem sres_graph {G : Graph} {O : Oracle} {P : Program} {t : Sig} (ha : t.app 
 
 /-- The function of a witness of codes is not a predicate. -/
 theorem diffWitOk_prop {R : InputRead} {r : TermSteps} {L : Link} {t : Sig} {a b : Expr}
-    {ws : List Id} (h : diffWitOk R r L t a b ws = true) (ha : t.app = false) : t.prop = false := by
+    {ws : List Id} {has : Bool} (h : diffWitOk R r L has t a b ws = true) (ha : t.app = false) : t.prop = false := by
   unfold diffWitOk at h
   dsimp only at h
   split at h
@@ -306,7 +305,7 @@ theorem sideLowE_read {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted
 
 /-- A witness of `diffWitOk` is one at the values that the link gives the variables of the query,
 where those of the input are where the expressions of `Link.dw` differ. -/
-theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link}
     [PerLink O R L]
     {Pq : Program} (hD : DataOk (dataOf r)) (hF : FoData (dataOf r)) (hPD : ProgData (dataOf r) Pq)
@@ -325,7 +324,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
     (hdw : ∀ p ∈ L.dw, DiffAt O R.program R.total bs p)
     (hcd : ∀ {T : Ty} {a b : Value}, CSame O R.program (erase T) a b → cd T a = cd T b)
     (hS : SideRead cd O R r L Pq bs bs') {t : Sig} {a b : Expr} {ws : List Id}
-    (h : diffWitOk R r L t a b ws = true) :
+    {has : Bool} (h : diffWitOk R r L has t a b ws = true) :
     ∃ n0 bg, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq n0 (.Env [] bs')
         (sideGuard (dataGuard (dataOf r)) a b) = .Ok (.BoolV bg) ∧ (bg = true →
     ∃ f ca cb cs, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq f (.Env [] bs') a = .Ok ca ∧
@@ -346,7 +345,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
           ∃ n x m y, SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq n t (ca :: cs) x ∧
             SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m t (cb :: cs) y ∧
             trV (dataOf r) x ≠ trV (dataOf r) y) ∧
-        (R.total = true → ∃ n x m y,
+        ((R.total || has) = true → ∃ n x m y,
           SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq n t (ca :: cs) x ∧
           SRes (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq m t (cb :: cs) y ∧
           trV (dataOf r) x ≠ trV (dataOf r) y))) := by
@@ -361,8 +360,8 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
   · cases h
   next ks k Ts U ha hT =>
   simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at h
-  obtain ⟨⟨⟨⟨hap, hinj⟩, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨⟨hys, hTw⟩, hl1⟩, hl2⟩, hlG⟩ := h
-  simp only at hys hTw hl1 hl2 hlG
+  obtain ⟨⟨⟨⟨hap, hinj⟩, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨⟨⟨hys, hTw⟩, hhas⟩, hl1⟩, hl2⟩, hlG⟩ := h
+  simp only at hys hTw hhas hl1 hl2 hlG
   subst hys
   -- the conditions under which the function values exist have one value
   obtain ⟨kg, bg, hbg, hdg⟩ := hdw _ hm
@@ -390,7 +389,9 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
   refine ⟨max m1 m2, fv', gv', xs', val_le hO (le_max_left _ _) hfl', val_le hO (le_max_right _ _) hgl',
     hxs', fun hne => ?_⟩
   -- the results are of the type of the graph
-  replace hd := hd.imp_left fun ⟨Ts0, U0, h0, h⟩ => by
+  replace hd := hd.imp_left fun ⟨Ts0, U0, h0, h⟩ => WDiff.mono (tot := R.total || hasTy Tw) (tot' := R.total || has) (fun ht => by
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at ht hhas ⊢
+    exact ht.imp_right fun h => hhas.resolve_left (by simp [h])) <| by
     rw [Inox.Lowered.tyEq_eq _ _ _ hTw] at h0
     simp only [erase, Ty.FunctionType.injEq] at h0
     exact h0.2 ▸ h
@@ -401,7 +402,7 @@ theorem diffWitOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
       exact hc
     rw [vk_side_code hCC hfc hfv hfq hfp, vk_side_code hCC hgc hgv hgq hgp, he]
   have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hnq hC.ctorInj (dataFo_link L R) ha
-  have hinj' := injTy_resInj hO hEC hTW hCC.1 hD hPD hC.ctorInj hKp hinj
+  have hinj' := injTy_resInj hO hCC.1 hD hPD hC.ctorInj hKp hinj
   cases happ : t.app with
   | true =>
     rw [happ] at hfk hgk hfv hgv

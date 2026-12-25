@@ -1360,6 +1360,13 @@ differ.
   where the two differ, and are any values of their types elsewhere. So the
   input doesn't have to say that the two differ: it may say so in a disjunction
   or under an assumption.
+- Where the program doesn't compare functions, two function values that differ
+  nowhere may still have two codes. Then the check asks that both have a value at
+  every argument (`diffHasCheck`), as the lambdas `x => x + m` and `x => m + x` do:
+  either their results are of one class at every argument, and so are the two, or
+  the results differ at some arguments (`differ_args_has` of
+  [`DifferAt.lean`](../Inox/Joined/DifferAt.lean)). The fact is then `WitVT`
+  under partial functions too.
 - A value that the solver only names, which the query says nothing of but its
   type, is such a variable of the input too (`freeArgs`): the argument where a
   constant function and itself differ if they do, so any value of the type.

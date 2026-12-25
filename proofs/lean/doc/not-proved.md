@@ -140,8 +140,10 @@ asked is not proved.
 - **Functions that fail at different arguments, where the program doesn't compare functions.** Without function
   equality, the solver assumes of two function values that aren't of one code that they differ at an argument where
   neither fails. Under partial functions this doesn't hold in the semantics of `x => x` and
-  `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where the two functions have one
-  code: where they are the same once simplified, or one only applies the other ([rules.md](rules.md)).
+  `x => assume(x > 0); x`, which only differ where the second fails. The fact is covered where both functions
+  have a value at every argument, as `x => x + m` and `x => m + x` do ([input.md](input.md)), and where the two have
+  one code: where they are the same once simplified, or one only applies the other ([rules.md](rules.md)). It isn't
+  for other functions whose bodies may fail, such as those that call functions of the program or apply captured ones.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The

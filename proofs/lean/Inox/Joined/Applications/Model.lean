@@ -4273,15 +4273,15 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     -- the check takes, whose arguments are where the functions differ, and whose variable is true
     rw [hbs0] at hb
     cases hb
-    have hwF : ∀ {t : Sig} {a b : Expr} {ws : List Id}, diffWitOk R r L t a b ws = true → _ := fun {t a b ws} h =>
-      diffWitOk_sound hO hEC hTW hCC (dataOk_of_check (by
+    have hwF : ∀ {has : Bool} {t : Sig} {a b : Expr} {ws : List Id}, diffWitOk R r L has t a b ws = true → _ :=
+      fun {has t a b ws} h => diffWitOk_sound hO hTW hCC (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
         (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hrm hrmF hψ hψr hgtc hwac hnq hC hKp hEnvI
         (by rw [hLdw]; exact (hWI bs hbs).1) (fun h => chainCodeT_eq h) hSide0 h
     unfold WitsW
     dsimp only
     rw [← and_assoc]
-    refine ⟨?_, fun w hw => ?_⟩
+    refine ⟨?_, fun has w hw => ?_⟩
     swap
     · -- the witnesses without failures
       simp only [witTOk, Bool.and_eq_true] at hw

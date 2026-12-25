@@ -9015,6 +9015,12 @@ def sideLowE [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (k 
     codeShape R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (L.dTy R h) e' &&
       lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L e') k
 
+/-- The type of two function values of `Link.dw` says that these have values at every argument: it is a refinement
+of the type of functions. -/
+def hasTy : Ty → Bool
+  | .RefinementType _ _ _ => true
+  | _ => false
+
 /-- The dispatcher of the function values that `t` applies, one of which is `a`: `t` itself where it
 applies codes, and that of the variable `a` where it applies closures. -/
 def Link.sideApp (L : Link) (t : Sig) (a : Expr) : Option Id :=
@@ -9034,7 +9040,7 @@ class where they are lowered to one SMT value: the semantics compares them as th
 classes are known from the lowerings. -/
 def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
   let S := L.sig R
-  R.extEq && eqTyCheck (dataOf r) T' &&
+  eqTyCheck (dataOf r) T' &&
     (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
 
@@ -9045,8 +9051,9 @@ whose values are arguments where the applications of `f` and `g` differ if `f` a
 (`Link.dw`): the values of `a` and `b` are the closures that apply `f` and `g` through one function of the graph, or
 their codes for this function, which the query calls (`sideKind`), of parameters of the kinds of the arguments and of results whose
 classes are known from their SMT values (`Link.injTy`). The conditions
-under which the function values exist (`sideGuard`) are lowered to each other. -/
-def diffWitOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (t : Sig) (a b : Expr) (ws : List Id) : Bool :=
+under which the function values exist (`sideGuard`) are lowered to each other. If `has`, `f` and `g` have values at every
+argument (`hasTy`). -/
+def diffWitOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (has : Bool) (t : Sig) (a b : Expr) (ws : List Id) : Bool :=
   let S := L.sig R
   let D := dataOf r
   match L.sideApp t a with
@@ -9057,7 +9064,7 @@ def diffWitOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (t : Sig) (
         L.injTy R r k (erase U) t.ret && L.ansTy R r U t.ret &&
         witArgsOk (L.ctx R) ks ws &&
         L.dw.any fun p => p.2.2.1 == ws &&
-          tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) &&
+          tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) && (!has || hasTy p.2.2.2) &&
           sideLowE R r L h (sideKind t.app h ks.length) p.1 a &&
           sideLowE R r L h (sideKind t.app h ks.length) p.2.1 b &&
           lowersCheck S 1000 (L.ctx R) (sideGuard (ctorGuard R.ctors) p.1 p.2.1)
@@ -9067,13 +9074,13 @@ def diffWitOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (t : Sig) (
 
 /-- `diffWitOk` of a witness with failures whose definition is a step. -/
 def witFOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
-  diffWitOk R r L w.2.1 (.Variable w.2.2.1.1) (.Variable w.2.2.2.1.1) (w.2.2.2.2.map Prod.fst)
+  diffWitOk R r L false w.2.1 (.Variable w.2.2.1.1) (.Variable w.2.2.2.1.1) (w.2.2.2.2.map Prod.fst)
 
 /-- `diffWitOk` of a witness of any two expressions of the query, at the link without and with the
-refinements of the results of calls. -/
-def witTOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (w : WitT) : Bool :=
-  diffWitOk R r { L with ur := [] } w.app w.a w.b (w.ws.map Prod.fst) &&
-    diffWitOk R r (L.withRefs R r) w.app w.a w.b (w.ws.map Prod.fst)
+refinements of the results of calls. If `has`, both function values have values at every argument. -/
+def witTOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (has : Bool) (w : WitT) : Bool :=
+  diffWitOk R r { L with ur := [] } has w.app w.a w.b (w.ws.map Prod.fst) &&
+    diffWitOk R r (L.withRefs R r) has w.app w.a w.b (w.ws.map Prod.fst)
 
 theorem withRefs_refinements {R : InputRead} {r : TermSteps} (L : Link) :
     (L.withRefs R r).refinements R = L.refinements R := rfl

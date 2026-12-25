@@ -470,7 +470,7 @@ of `diffsCheckP`, has none whose values are the parts of the sets and maps and a
 function values of the definitions differ if they do, where its function values are of `CallsTyped`. -/
 theorem no_solution_withParts [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ps : List PartDef} {ds : List DiffDef} (hps : partsCheck R ps = true)
-    (hok : diffsCheckP (R.addParts ps) ds = true) (hE : ds = [] ∨ (R.addParts ps).extEq = true)
+    (hok : diffsCheckP (R.addParts ps) ds = true)
     (hL : L.parts = ps) (hn : L.outer ≤ R.vars.length)
     (h : ∀ (is : List Interpretation),
       InterpsOk O { (R.addParts ps).addVarsL ds with interps := is } →
@@ -494,7 +494,7 @@ theorem no_solution_withParts [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hE
   obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addParts hO ps (R := { R with interps := is }) hTW
     (by rw [partsCheck_interps]; exact hps) hsol hbs
   rw [addParts_interps] at h1 h2
-  refine no_solution_withWits hO hRsp hEC (R := R.addParts ps) (L := L) hok hE
+  refine no_solution_withWits hO hRsp hEC (R := R.addParts ps) (L := L) hok
     (hn.trans (addParts_len ps R)) hR h is ?_ ?_ ?_ _ (fun bs' hbs' cs' d hd => ?_) ?_ h1
   · rw [← addParts_interps]; exact interpsOk_addParts ps hit
   · rw [← addParts_interps, (addParts_same ps _).1]; exact hTW

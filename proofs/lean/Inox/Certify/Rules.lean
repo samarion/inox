@@ -1947,16 +1947,16 @@ def diffArgs (r : TermSteps) : List SmtTerm :=
     w.ws.map (gconst D)
 
 /-- The clauses of the witnesses that the check of witnesses accepts (`witTOk`): that the values differ
-where functions are total (`witClauseT`), and otherwise also with the functions of the failures of the
+where functions are total or the two always have values (`witClauseT`), and if functions are partial also with the functions of the failures of the
 applications of codes (`witClauseP`). -/
 def witTClauses (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let ps := failPairsOf S L.nf
-  ((Inox.Bridge.witTsOf r D S Γ).filter (witTOk R r L)).flatMap fun w =>
-    if R.total then [witClauseT D S Γ w]
-    else (ps.filter (·.2.name == w.app.name)).map fun p => witClauseP D S Γ p.1 w
+  ((Inox.Bridge.witTsOf r D S Γ).filter (witTOk R r L false)).flatMap fun w =>
+    (if R.total || witTOk R r L true w then [witClauseT D S Γ w] else []) ++
+    if R.total then [] else (ps.filter (·.2.name == w.app.name)).map fun p => witClauseP D S Γ p.1 w
 
 /-- The terms `ks`, and the applications of constructors among the terms `ts` that hold one of them, up
 to `n` deep. -/
@@ -3195,12 +3195,20 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · obtain ⟨w, hw, hc⟩ := List.mem_flatMap.mp hc
         obtain ⟨hw, hok⟩ := List.mem_filter.mp hw
         have hspec := witTsOf_spec hw
-        have hV := hWv.2.2 w hok
+        have hV := hWv.2.2 _ w hok
+        rcases List.mem_append.mp hc with hc | hc
+        · split at hc
+          · next ht =>
+            cases List.mem_singleton.mp hc
+            have hV := hWv.2.2 (witTOk R r L true w) w (by
+              cases h : witTOk R r L true w
+              · exact hok
+              · exact h)
+            rw [ht] at hV
+            exact witClauseT_sound hO hty hS_sig (foData_of_source hsrc) hP hEnv hsat.1 hM.1 hspec hV
+          · cases hc
         split at hc
-        · next ht =>
-          cases List.mem_singleton.mp hc
-          rw [ht] at hV
-          exact witClauseT_sound hO hty hS_sig (foData_of_source hsrc) hP hEnv hsat.1 hM.1 hspec hV
+        · cases hc
         · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hc
           obtain ⟨hp, hn⟩ := List.mem_filter.mp hp
           have hfp := failPairsOf_ok (S := sigsR r) (fun p hp => (hTr.fails p hp).2) p hp

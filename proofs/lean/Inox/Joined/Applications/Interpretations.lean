@@ -697,7 +697,7 @@ theorem injTy_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
 
 theorem diffWitOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     diffWitOk { R with interps := is } r L = diffWitOk R r L := by
-  funext t a b ws
+  funext has t a b ws
   unfold diffWitOk
   simp only [injTy_interps, sideLowE_interps, Link.ansTy, sig_interps, ctx_interps, ds_interps]
   rfl
@@ -714,7 +714,7 @@ theorem witOkF_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
 
 theorem witTOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     witTOk { R with interps := is } r L = witTOk R r L := by
-  funext w
+  funext has w
   simp only [witTOk, withRefs_interps, diffWitOk_interps]
 
 theorem witClausesW_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
