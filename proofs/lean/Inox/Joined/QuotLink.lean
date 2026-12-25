@@ -1224,7 +1224,8 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
     (hGc : ∀ f, selFn R.funs f = false → Gs.call f = none)
     (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hLam : LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program)
-    (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V))
+    (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, (∀ K', (L.sig R).constKey g = some K' → K = K') ∧
+      G g = some (Inox.Lowered.constG K V))
     (hM : ∀ g kk, (L.sig R).merges g kk = true → MergeOk G O (linkProgram R r L) g kk) :
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
@@ -1446,7 +1447,7 @@ theorem ownInv_low [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] [(L.sig R).A
       hL.inl hL.first.refsOk
       ⟨hL.merges, hL.constOk, fun g _ h => (by rw [hL.first.fps] at h; cases h)⟩
       (fun h => absurd hL.first.urefs h)
-      (fun hp => ⟨hL.part hp, hAp.stuck,
+      (fun _ _ => ⟨hAp.stuck,
         fun f _ _ h => (by rw [hL.first.unints] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.unintsT] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.gfuns] at h; cases h)⟩)
@@ -2092,7 +2093,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     have hjf : L.jf = [] := by
       have h := hFO
       simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-      exact h.2.2
+      exact h.2.2.1
     have hcap : ∀ p ∈ (L.la.lookup c).getD [], lookup_var bs' p.2 = .Ok (laVal cd R r L bsR [] p) ∧
         ∃ w, lookup_var bs p.1 = .Ok w ∧ LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd
           c p.1 w (laVal cd R r L bsR [] p) := by
@@ -2197,7 +2198,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       cases hc : L.cs.any (·.1 == p.1.name) with
       | false => rfl
       | true =>
-        obtain ⟨K, V, hK⟩ := hKs p.1.name hc
+        obtain ⟨K, V, -, hK⟩ := hKs p.1.name hc
         rw [hK] at h
         cases h
     have hmge : L.mg.any (fun m => m.h == p.1.name || m.c == p.1.name) = false := by

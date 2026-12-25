@@ -131,8 +131,8 @@ def quickEntails (c : Refute.RCache) (lf : Refute.Nodes → Refute.Vals → Bool
         | none => false) || lf T s1.V))
 
 theorem entails_of_quick {c : Refute.RCache} {lf : Refute.Nodes → Refute.Vals → Bool} {φ : SmtTerm} {β : Type}
-    (lb : Refute.Nodes → Refute.Vals → β) (lc : Refute.Nodes → β → Refute.Vals → Bool)
-    (h : quickEntails c lf φ = true) : c.entails lf lb lc φ = true := by
+    (lb : Refute.Nodes → Refute.Vals → β) (lc le : Refute.Nodes → β → Refute.Vals → Bool) (ext : Bool)
+    (h : quickEntails c lf φ = true) : c.entails lf lb lc le ext φ = true := by
   simp only [quickEntails, Bool.and_eq_true] at h
   obtain ⟨h1, hb, h2⟩ := h
   simp only [Refute.RCache.entails, Refute.entailsAt, Bool.and_eq_true, Bool.or_eq_true]
@@ -160,7 +160,7 @@ theorem CoverIT.coversQuick_or (c : CoverIT) (r : TermSteps) (t : Term) :
     · exact .inr (.inr (.inr (.inl h)))
     · refine .inr (.inr (.inr (.inr (.inl ?_))))
       simp only [EntailCache.entailedBy, refutedBy, Bool.or_eq_true]
-      exact .inl (entails_of_quick _ _ h)
+      exact .inl (entails_of_quick _ _ _ _ h)
   cases h : c.coversQuick r t
   · rfl
   · rw [key h]; rfl
