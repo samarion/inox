@@ -1445,7 +1445,7 @@ theorem ownInv_low [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] [(L.sig R).A
       hL.inl hL.first.refsOk
       ⟨hL.merges, hL.constOk, fun g _ h => (by rw [hL.first.fps] at h; cases h)⟩
       (fun h => absurd hL.first.urefs h)
-      (fun hp => ⟨hL.part hp, hAp.stuck,
+      (fun _ _ => ⟨hAp.stuck,
         fun f _ _ h => (by rw [hL.first.unints] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.unintsT] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.gfuns] at h; cases h)⟩)
@@ -2091,7 +2091,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     have hjf : L.jf = [] := by
       have h := hFO
       simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-      exact h.2.2
+      exact h.2.2.1
     have hcap : ∀ p ∈ (L.la.lookup c).getD [], lookup_var bs' p.2 = .Ok (laVal cd R r L bsR [] p) ∧
         ∃ w, lookup_var bs p.1 = .Ok w ∧ LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd
           c p.1 w (laVal cd R r L bsR [] p) := by
