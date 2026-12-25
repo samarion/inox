@@ -238,10 +238,15 @@ theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (N : Inox.Rules.NearTab) (c
     have h : entailedQuick c t = true → follows r cx c t = true := fun h => by
       simp only [follows, entailedFrom_of_quick h, Bool.true_or]
     simp only [coverFromLast, coverFrom, coverFromLast_eq r cx N cov mid last ts]
-    congr 1
-    rw [Bool.eq_iff_iff]
-    simp only [Bool.or_eq_true]
-    grind
+    revert h
+    generalize coverFrom r cx N _ _ ts = z
+    generalize N.follows (__eo_to_smt t) = n
+    generalize entailedQuick c t = q
+    generalize follows r cx c t = f
+    generalize cov t = a
+    generalize mid t = b
+    generalize last t = d
+    cases z <;> cases n <;> cases q <;> cases f <;> cases a <;> cases b <;> cases d <;> simp
 
 theorem coverAllLast_eq (r : TermSteps) (cx : Bool) (X : List SmtTerm)
     (cov mid last : Term → Bool) :
@@ -255,7 +260,7 @@ theorem coverFrom_mono {r : TermSteps} {cx : Bool} {N : Inox.Rules.NearTab} {cov
   | [], _, _ => rfl
   | t :: ts, c, hc => by
     simp only [coverFrom, Bool.and_eq_true, Bool.or_eq_true] at hc ⊢
-    exact ⟨hc.1.imp_right (Or.imp_left (h t)), coverFrom_mono h ts _ hc.2⟩
+    exact ⟨hc.1.imp_right fun hc => hc.imp_left (h t), coverFrom_mono h ts _ hc.2⟩
 
 /-- Where `cov'` covers what `cov` does, it is enough to ask `cov'`. -/
 theorem coverAll_or {r : TermSteps} {cx : Bool} {X : List SmtTerm} {cov cov' : Term → Bool}

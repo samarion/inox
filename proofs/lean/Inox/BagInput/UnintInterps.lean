@@ -1078,7 +1078,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         have hht' := RefEnc.pair enc rfl [] [] _ _ (varsRel_nil _ _) ⟨hr.toE, ha⟩ (.free htf) (by rw [hty1]; exact hht)
         have hft := funTyped_of_has_type (T := T) hO1 hT1 hA' hht'
         refine ⟨hft, hht', fun _ => ?_⟩
-        have hres : resultTy T = .RefinementType y B' p' := by
+        have hres : codomTy T = .RefinementType y B' p' := by
           rw [← hr']; cases T <;> rfl
         exact resultsRefined_guardWrap hO1 hT1 hA' hres (param_ids_interpParams _ _) hqn hpl0 hxl hd0 hdx hy0 hy0x hfv hB' hft
 

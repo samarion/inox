@@ -214,8 +214,8 @@ theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P
       let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam Θ c e k hl env hTy ws hws n v hv
       ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩
     consts := fun g h =>
-      let ⟨K, V, h'⟩ := H.consts g h
-      ⟨K, V, ansGraph_some hA h'⟩
+      let ⟨K, V, hK, h'⟩ := H.consts g h
+      ⟨K, V, hK, ansGraph_some hA h'⟩
     merges := hM }
 
 omit [G.Unfolds] [S.Applies Gs] in

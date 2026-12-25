@@ -251,7 +251,7 @@ theorem resultsRefined_guardInterp {O : Oracle} (hO : O.Sound) (hTW : O.Answered
   subst ey
   rw [resGuard_eq hT hr1] at hv ⊢
   rw [hxs] at hv ⊢ hl
-  have hres : resultTy T = .RefinementType y B1 p1 := by
+  have hres : codomTy T = .RefinementType y B1 p1 := by
     cases T <;> exact hr1
   have hB' : argTyOk R.ctors R.sorts B1 = true := by rw [hcs, hss]; exact hB
   exact resultsRefined_guardWrap hO hTW hA hres (param_ids_interpParams _ _) (freshNames_nodup _ _)
@@ -335,8 +335,8 @@ theorem resultAt_interps {O : Oracle} {R : InputRead} {is' : List Interpretation
     (hTW : O.Answered)
     (hGT' : ∀ GT, GTOk ({ R with interps := is' } : InputRead).program GT → GTOk R.program GT)
     (hA' : ∀ T v, A' T v → A T v) {T : Ty} (hT : isArrow T = true)
-    (hty : ∀ vars, TyC O R.program ({ R with interps := is' } : InputRead).program A (.Env [] vars) (resultTy T) ∧
-      tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase (Intended.resolveT [] (resultTy T))) = true)
+    (hty : ∀ vars, TyC O R.program ({ R with interps := is' } : InputRead).program A (.Env [] vars) (codomTy T) ∧
+      tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase (Intended.resolveT [] (codomTy T))) = true)
     {xs : List Value} {r : Value} (h : ResultAt O R T xs r) : ResultAt O { R with interps := is' } T xs r := by
   have : AdmitsCaptured A O (.Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
@@ -396,9 +396,9 @@ theorem interpsTyped_guardInterps {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     (hcl : ∀ f tparams T tps qs pts r c, (f, tparams, T) ∈ R0.unintTys →
       Interpretation.Interpretation f tps qs pts r c ∈ is → tparams.length = tps.length →
         TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.admitted O ({ R0 with interps := is } : InputRead).program) (.Env [] []) (tyAt (tparams.zip tps) T) ∧
-        ∀ vars, TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.admitted O ({ R0 with interps := is } : InputRead).program) (.Env [] vars) (resultTy (tyAt (tparams.zip tps) T)) ∧
+        ∀ vars, TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.admitted O ({ R0 with interps := is } : InputRead).program) (.Env [] vars) (codomTy (tyAt (tparams.zip tps) T)) ∧
           tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts)
-            (erase (Intended.resolveT [] (resultTy (tyAt (tparams.zip tps) T)))) = true)
+            (erase (Intended.resolveT [] (codomTy (tyAt (tparams.zip tps) T)))) = true)
     (hguard : ∀ f T qs pts r c T'' y B q, (f, [], T) ∈ R0.unintTys →
       Interpretation.Interpretation f [] qs pts r c ∈ is → guardCheck C R0 Re f = true → unintTyOf Re f = some T'' →
       resTyOf T'' = .RefinementType y B q → qs.length = (refParams T'').length →
@@ -434,7 +434,7 @@ theorem interpsTyped_guardInterps {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
   have hself : AppAgree O (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (argTysE (tyAt (tparams.zip tps) T))
         (interpClosure (tyAt (tparams.zip tps) T) qs c) (interpClosure (tyAt (tparams.zip tps) T) qs c) ∧
       AppTyped O (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program (argTysE (tyAt (tparams.zip tps) T))
-        (erase (Intended.resolveT [] (resultTy (tyAt (tparams.zip tps) T))))
+        (erase (Intended.resolveT [] (codomTy (tyAt (tparams.zip tps) T))))
         (interpClosure (tyAt (tparams.zip tps) T) qs c) ∧
       admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.resolve [] (tyAt (tparams.zip tps) T)) (interpClosure (tyAt (tparams.zip tps) T) qs c) = true := by
     generalize tyAt (tparams.zip tps) T = T' at hT hA ⊢
@@ -499,7 +499,7 @@ theorem mem_param_ids_zip_params {z : Id} : ∀ {xs : List Id} {ts : List Ty}, z
 
 theorem paramTysOf_eq (T : Ty) : paramTysOf T = paramTys T := by cases T <;> rfl
 
-theorem resTyOf_eq (T : Ty) : resTyOf T = resultTy T := by cases T <;> rfl
+theorem resTyOf_eq (T : Ty) : resTyOf T = codomTy T := by cases T <;> rfl
 
 /-- **The guarded closures have the results of the interpretations and are admitted** in the program of the
 guarded interpretations, from what `guardCheck` says of the refinement of the result
@@ -550,7 +550,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   have hres : O.resolve [] T = T := by rw [Intended.soundRest_resolve_eq hO.toSoundRest, QEquiv.resolveT_nil]
   -- the closure of the interpretation has its results in the guarded program
   have hself : AppAgree O (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (argTysE T) (interpClosure T qs c) (interpClosure T qs c) ∧
-      AppTyped O (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program (argTysE T) (erase (Intended.resolveT [] (resultTy T)))
+      AppTyped O (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program (argTysE T) (erase (Intended.resolveT [] (codomTy T)))
         (interpClosure T qs c) := by
     cases T with
     | FunctionType ts t => exact ⟨(appAgree_of_has_type_fn hH hTW hty).1, (appAgree_of_has_type_fn hH hTW hty).2.1⟩
@@ -558,7 +558,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
     | _ => simp [isArrow] at hA
   rw [argTysE_eq hA] at hself ⊢
   rw [QEquiv.resolveT_nil] at hself
-  have hrt : resultTy T = .RefinementType y B1 p := by rw [← resTyOf_eq]; exact hr1
+  have hrt : codomTy T = .RefinementType y B1 p := by rw [← resTyOf_eq]; exact hr1
   -- the shape of the guarded closure
   have hm1 : ∀ x ∈ qs, x ∉ freshNames (qs ++ refParams T ++ [y] ++ fvE c) qs.length := fun x hx hx' =>
     freshNames_not_mem hx' (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx)))
@@ -587,7 +587,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   -- the guard
   rw [← guardTyped_interps R0 is] at hgt
   obtain ⟨hpp, -, hg0, hp⟩ := guardTyped_spec hgt
-  have hU' : erase (Intended.resolveT [] (resultTy T)) = erase (resTyOf T) := by
+  have hU' : erase (Intended.resolveT [] (codomTy T)) = erase (resTyOf T) := by
     rw [QEquiv.resolveT_nil, resTyOf_eq]
   refine ⟨?_, ?_⟩
   · have hts : erase_all (param_types (interpParams (y :: refParams T)
@@ -888,9 +888,9 @@ theorem guardTransfer_parts {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : 
     (hcl : ∀ f tparams T tps qs pts r c, (f, tparams, T) ∈ R0.unintTys →
       Interpretation.Interpretation f tps qs pts r c ∈ is → tparams.length = tps.length →
         TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.admitted O ({ R0 with interps := is } : InputRead).program) (.Env [] []) (tyAt (tparams.zip tps) T) ∧
-        ∀ vars, TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.admitted O ({ R0 with interps := is } : InputRead).program) (.Env [] vars) (resultTy (tyAt (tparams.zip tps) T)) ∧
+        ∀ vars, TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (.admitted O ({ R0 with interps := is } : InputRead).program) (.Env [] vars) (codomTy (tyAt (tparams.zip tps) T)) ∧
           tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts)
-            (erase (Intended.resolveT [] (resultTy (tyAt (tparams.zip tps) T)))) = true)
+            (erase (Intended.resolveT [] (codomTy (tyAt (tparams.zip tps) T)))) = true)
     (hTWF : AdmitsChecked O ({ R0 with interps := is } : InputRead).program)
     (hL : O.LamsPure { R0 with interps := is })
     (htot : Re.total = true → R0.total = true)

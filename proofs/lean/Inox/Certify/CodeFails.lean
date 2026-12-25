@@ -1134,6 +1134,15 @@ theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpret
     rfl
   simp only [lamCodeFailsOf, lamCodesOf_interps, lamCodeFailOkB_interps, h3, liftsOf_interps, withRefs_interps]
 
+theorem qryFun_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
+    qryFun R r (L.withInBs bs) = qryFun R r L := rfl
+
+theorem qryFun_ur (R : InputRead) (r : TermSteps) (L : Link) (ur : List (Id × List Id × Id × Expr)) :
+    qryFun R r { L with ur := ur } = qryFun R r L := rfl
+
+theorem qryFun_withRefs (R : InputRead) (r : TermSteps) (L : Link) :
+    qryFun R r (L.withRefs R r) = qryFun R r L := rfl
+
 /-- The applications of the codes of `lamCodeFailsOf` fail exactly where the bodies do. -/
 theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
@@ -1158,7 +1167,9 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO 
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> rfl
   rw [hQ]
   have hF0 : Defines G (linkProgram R r L0) (qryFun R r L) := by
-    obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hF
+    obtain ⟨_, rfl | rfl⟩ := hL.link
+    · rw [qryFun_inBs, qryFun_ur]; exact hF
+    · rw [qryFun_inBs, qryFun_withRefs]; exact hF
   rcases List.mem_append.mp hq with hq | hq
   swap
   · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hq

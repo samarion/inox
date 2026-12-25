@@ -82,7 +82,8 @@ structure InnerLam where
 its values. -/
 def capKTy (R : InputRead) (L : Link) (k : LK) : Option Ty :=
   (kindVTy R L k).bind fun T => if !ByResults.on ||
-      foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase T) ||
+      foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase T) &&
+        foKeys (pCs R.program) (pSs R.program) (erase T) ||
       (match k with | .code _ | .fn _ _ => true | _ => false) then some T else none
 
 /-- The types of the variables that the body of `s` with the variables of `Hs` in the place of its lambdas
@@ -370,14 +371,14 @@ theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} {k : LK} {T : Ty}
   cases hk
   have ht := (tcv_of_has (plainSorts_ok L R) hv).1 _ hT
   refine selfT_of_tcv ht fun on => ?_
-  simp only [Bool.or_eq_true, Bool.not_eq_true'] at hc
+  simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hc
   have key : ∀ {g : Id}, L.appTy R g = some T → CodeTy O R L g v → PerS O R.program (erase T) v v := by
     intro g hg h
     have := (codeTy_val h).2 on
     simpa only [Link.dTy, hg, Option.getD_some] using this
   rcases hc with (hc | hc) | hc
   · rw [on] at hc; cases hc
-  · exact perT_self_fo hc ht
+  · exact perT_self_fo hc.1 hc.2 ht
   · split at hc
     · exact key (by simpa only [kindVTy, kindVTyOf] using hT) (by cases hv; assumption)
     · exact key (by simpa only [kindVTy, kindVTyOf] using hT) (by cases hv; assumption)

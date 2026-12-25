@@ -316,7 +316,7 @@ def refParams : Ty → List Id
   | _ => []
 
 /-- The type of the result of a function of the type `T`. -/
-def resultTy : Ty → Ty
+def codomTy : Ty → Ty
   | .FunctionType _ U => U
   | .PiType _ U => U
   | T => T
