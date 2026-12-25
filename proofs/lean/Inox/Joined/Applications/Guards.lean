@@ -213,7 +213,7 @@ theorem wraps_wf {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {D : Lis
     | some s0 =>
       simp only [hτ, hτs, Option.some.injEq, Prod.mk.injEq] at hw
       obtain ⟨rfl, rfl⟩ := hw
-      have hwc := List.all_eq_true.mp hwl.ctors (a, _) (Inox.Lowered.mem_of_lookup hτ)
+      have hwc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) (a, _) (Inox.Lowered.mem_of_lookup hτ)
       simp only [hτs] at hwc
       exact wrap_wf hO hPD hwc E v
 
@@ -954,9 +954,11 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     exact guardUp_ek hO hTW hTQ hD hF hPD (fnCodes_le T).rep.symm codesT_plain
       (fun _ _ _ he _ _ ht => linkInsts_wit.ofTy hO hTW (fun _ hs => (witData_spec hs).2) he ht)
       (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU codesT_plain (fun _ => trivial)
-        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj))
+        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _)
+          (LSig.keysInfIn_cmap hC.wrapInf) hC.ctorInj))
       (linkInsts_wit.dataRight hO hTQ hD hC.ctorInj hrm hU codesT_plain (fun _ => trivial)
-        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj))
+        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _)
+          (LSig.keysInfIn_cmap hC.wrapInf) hC.ctorInj))
       linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
       hsd hk (fun _ _ ht => hasColls_of_has_type hO hTW.toAnswered ht)
@@ -969,9 +971,11 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       have hfn := fnOnto_link (L := L) hO hTW hCd
       exact guardUp_fn hO hTW hTQ hD hF hPD hfn
         (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial)
-        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj) hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
+        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _)
+          (LSig.keysInfIn_cmap hC.wrapInf) hC.ctorInj) hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
         (dataRight_kf hO hTQ hD codesT_plain (fun _ => trivial)
-          (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj) hC.ctorInj hrmF hfn
+          (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _)
+          (LSig.keysInfIn_cmap hC.wrapInf) hC.ctorInj) hC.ctorInj hrmF hfn
           (fnK_spec (gk_spec hk).2.2.1).1 hU)
         (fun _ _ h => (ontoKf_spec h).2.1) hC.ctorInj
         hsd hk (fun ht => gk_has hO hTW hk ht) hok
@@ -1000,7 +1004,8 @@ theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermStep
   have hfn := fnOnto_link (L := L) hO hTW hCd
   exact guardUp_free hO hTW (fun on => (PerLink.res (L := L) on).told) (PerLink.quant (O := O) (R := R))
     (PerLink.looses (O := O) (R := R) (L := L)) hTQ codesT_plain hfn (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial)
-        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _) hC.ctorInj) hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
+        (collOfHas_codeTy hO hnq codesT_plain (fun _ => sortEq_programWithR _ _ _ _ _)
+          (LSig.keysInfIn_cmap hC.wrapInf) hC.ctorInj) hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
     hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_val hc)
     (fun _ h => h) h
     (sortTyped_wf hO hD hLrefs hc.1.2)

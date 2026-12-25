@@ -260,7 +260,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) :=
     ctors_link (fun _ _ _ h => by simp [Link.sig, hnq] at h) hLrefs hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))
-      hσ hfk (fun t ht => (htdc t ht).1) hwl.keys
+      hσ hfk (fun t ht => (htdc t ht).1) (wrapLinkCheck.keys hwl)
   have hAB := fun h ks k (hk : (L.sig R).apps h = some (ks, k)) =>
     appsBoth_link hO hTW (classCd_link hO.toSoundRest) hdm hψ hψr hgtc hwac hnq hC.ctorInj (dataFo_link L R) hk
   have hEqS := link_noOwnEq L R hnq
@@ -3038,7 +3038,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         have hty1 : O.has_type R.program (Env.Env [] []) v0 (R.tyOf x T) = true := hty hcl
         refine unfTypingOk_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH hEnv (fun hl B bs env' hE fuel v hv => ?_) codesT_plain hC.noEq (tv := fun _ => false) (fun _ h => by cases h)
           (by rw [show L.parts = L0.parts by rcases hLL with rfl | rfl <;> rfl]
-              exact fun d hd => ⟨(hWI bs hbs).2.1 d hd, ⟨hC.ctorInj, hC.noEq, codesT_plain, oneCode_link hCC⟩,
+              exact fun d hd => ⟨(hWI bs hbs).2.1 d hd, ⟨hC.ctorInj, hC.noEq, LSig.keysInfIn_cmap hC.wrapInf, codesT_plain, oneCode_link hCC⟩,
                 _, oneCode_own hCC, hEnvO⟩)
           40 _ _ none a hun v0 [] (fun A m => by simp only [fevalA, env_vars, hv0]) hty1
           (fun _ _ h => by cases h)

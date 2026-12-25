@@ -326,8 +326,8 @@ theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
 related by its kind to what they are lowered to. -/
 theorem rich_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
-    {cd : Ty → Value → Int} {τs : List (Id × Id)} {s : Id} {Us : List Ty}
-    (h : (L.ds R).rich s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
+    {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
+    {s : Id} {Us : List Ty} (h : (L.ds R).rich s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
     VK (L.sig R).cmap C (.data ((L.ds R).name s (erase_all Us))) y
       (lowC R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT := by
   simp only [lowC, (richAt_spec h).2.1, ite_true]

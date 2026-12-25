@@ -1263,7 +1263,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
       simp only [hfn, hθ, hf] at hc
       exact fun _ => funCheck_sound hO hc hGs hGc
     ctors := ctors_link hquotF rfl hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk
-      (fun t ht => (htdc t ht).1) hwl.keys
+      (fun t ht => (htdc t ht).1) (wrapLinkCheck.keys hwl)
     none := fun f o g ks k h h' => .inl (hGn f o g ks k h h')
     inl := hInl
     part := fun h => by
@@ -2287,7 +2287,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
           · next c0 s0 h1 h2 =>
             simp only [Option.some.injEq, Prod.mk.injEq] at hw
             obtain ⟨rfl, rfl⟩ := hw
-            have hc := List.all_eq_true.mp hwl.ctors _ (Inox.Lowered.mem_of_lookup h1)
+            have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
             simp only [h2] at hc
             exact wrap_typed hO hTQ hc h
           · cases hw) hBI hCl hUp hQW rfl hEnv hc hn
@@ -2320,7 +2320,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
             · next c0 s0 h1 h2 =>
               simp only [Option.some.injEq, Prod.mk.injEq] at hw
               obtain ⟨rfl, rfl⟩ := hw
-              have hc := List.all_eq_true.mp hwl.ctors _ (Inox.Lowered.mem_of_lookup h1)
+              have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
               simp only [h2] at hc
               exact wrap_typed hO hTQ hc h
             · cases hw) hBI hCl hUp hQW rfl hEnv hc hn

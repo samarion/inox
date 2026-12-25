@@ -541,7 +541,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   subst hT1'
   rw [hr, Ty.RefinementType.injEq] at hr1'
   obtain ⟨rfl, -, -⟩ := hr1'
-  have hrg : resGuard R0 f = p := by simp only [resGuard, hU f T hf, hr1]
+  have hrg : resGuard R0 f = p := resGuard_eq (hU f T hf) hr1
   rw [hrg, hxs]
   rw [hxs] at hlq
   obtain ⟨hF, hty, hRR⟩ := hit.2.2 f [] T hf [] qs pts r c hi rfl

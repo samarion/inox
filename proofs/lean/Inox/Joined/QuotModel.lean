@@ -1034,7 +1034,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hctors⟩, hκ⟩, hσ⟩,
       hfk⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hwl⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -, htdc⟩ := hl
     exact ctors_link (quotF_of hRQ q2) rfl hctors
-      (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk (fun t ht => (htdc t ht).1) hwl.keys
+      (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk (fun t ht => (htdc t ht).1) (wrapLinkCheck.keys hwl)
   have hTab := quotTab_in R L
   have hkeys : ∀ c tps s ks, (L.sig R).kinds c tps = some (s, ks) → es.contains s = true →
       keysIns (L.sig R).eqSorts ks = true := fun c tps s ks h hs => by

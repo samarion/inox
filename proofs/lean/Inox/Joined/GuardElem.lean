@@ -57,6 +57,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     {M : List (Ty × Id)} {ns : List Id}
     (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ vars v,
       O.has_type Ps (.Env [] vars) v (.ADTType s Us) = true → OfTy (pCs Ps) (pSs Ps) (.ADTType s Us) v)
+    [LowKeys S.cmap τs M]
     (hU : ∀ n, DataOnto O P S.cmap C Cd CT τ τs ds.dom ds.nm E dk M n) {dr : Id → List Ty → Bool}
     (hUr : ∀ n, DataRight O P D S.cmap C CT ds.dom ds.nm dr M n)
     (hnm : ∀ s, ds s = true → ds.name s [] = s)

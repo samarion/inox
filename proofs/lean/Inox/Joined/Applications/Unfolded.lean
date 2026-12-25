@@ -584,11 +584,13 @@ theorem partIte_holds {g g' b : Expr} {b0 : Bool}
 
 /-- What the query compares by the normal forms of what the values of the kinds of `clK` are lowered
 to (`partLow`): each function value has one code at each dispatcher of whose type the query
-quantifies over no function values, and the program of the query has no equality of its own. -/
+quantifies over no function values, and the program of the query has no equality of its own and counts
+the lowered keys of maps as infinite. -/
 structure OneLow (O : Oracle) (P : Program) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) :
     Prop where
   inj : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d
   noEq : ∀ c, sort_equality P c = none
+  keys : (L.sig R).cmap.KeysInfIn P
   plain : C.Plain
   one : Inox.Lowered.Own.OneCode (L.oneAt R) (L.oneList R).contains (L.sig R).cmap C CT
 
@@ -625,7 +627,7 @@ second holds, where `chk` says what is lowered to what and `one` of which kinds 
 have one code each, at the codes that `CT` takes. -/
 theorem partLowOf_holds (hO : O.Sound)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
-    (hne : ∀ c, sort_equality P c = none) {J H : Id → Bool}
+    (hne : ∀ c, sort_equality P c = none) (hP : (L.sig R).cmap.KeysInfIn P) {J H : Id → Bool}
     (hC : Inox.Lowered.Own.OneCode J H (L.sig R).cmap C CT)
     {chk : Expr → Expr → LK → Bool} {one : LK → Bool}
     (hone : ∀ k, one k = true → Inox.Lowered.Own.codesIn J H k = true)
@@ -661,7 +663,7 @@ theorem partLowOf_holds (hO : O.Sound)
       obtain ⟨-, b, hvb, N3, he3⟩ := hchk h3 (hvar hr)
       obtain ⟨-, x', hvx, N4, he4⟩ := hchk h4 (hvar (hx x xs' rfl))
       refine ⟨max (max N1 N2) (max N3 N4), fun m hm => ?_⟩
-      rw [feval_boolA, Inox.Lowered.Own.set_parts_query hO hK hE hF hC hne hk (hone _ hq) hh (.head _)
+      rw [feval_boolA, Inox.Lowered.Own.set_parts_query hO hK hE hF hC hne hP hk (hone _ hq) hh (.head _)
         hva2 hvb hvx hs (he2 m (by omega)) (he3 m (by omega)) (he4 m (by omega))]
     · cases h
   · next p k w dv rest K V q δ K' V' q' r k' w' =>
@@ -673,7 +675,7 @@ theorem partLowOf_holds (hO : O.Sound)
       obtain ⟨hh, a, hva, N1, he1⟩ := hchk h1 hu
       obtain ⟨-, d', hvd, N6, he6⟩ := hchk h6 (hvar hδ)
       obtain ⟨b0, hb0, hem⟩ := Inox.Lowered.Own.map_empty_query (V1 := K') (V2 := V') hO hK hE hF hC
-        hne hk (hone _ hq) hh hva hvd
+        hne hP hk (hone _ hq) hh hva hvd
       refine ⟨b0, ⟨max N1 N6, fun m hm => by
         rw [feval_boolA, hem (he1 m (by omega)) (he6 m (by omega))]⟩, fun hb => ?_⟩
       have hne' : es ≠ [] := fun he => by rw [hb0 he] at hb; cases hb
@@ -685,7 +687,7 @@ theorem partLowOf_holds (hO : O.Sound)
       obtain ⟨-, x', hvx, N4, he4⟩ := hchk h4 (hvar ha0)
       obtain ⟨-, y', hvy, N5, he5⟩ := hchk h5 (hvar hb1)
       refine ⟨max (max N1 N2) (max N3 (max N4 N5)), fun m hm => ?_⟩
-      rw [feval_boolA, Inox.Lowered.Own.map_parts_query hO hK hE hF hC hne hk (hone _ hq) hh hva2 hvb hvx hvy
+      rw [feval_boolA, Inox.Lowered.Own.map_parts_query hO hK hE hF hC hne hP hk (hone _ hq) hh hva2 hvb hvx hvy
         (he2 m (by omega)) (he3 m (by omega)) (he4 m (by omega)) (he5 m (by omega))]
     · cases h
   · cases h
@@ -710,10 +712,10 @@ theorem partLow_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
         ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' g' = .Ok true) := by
   simp only [partLow, Bool.or_eq_true] at h
   rcases h with h | h
-  · exact partLowOf_holds hO hOne.inj hOne.noEq hOne.one (fun _ h => h)
+  · exact partLowOf_holds hO hOne.inj hOne.noEq hOne.keys hOne.one (fun _ h => h)
       (fun h hv => lowsK_own hOne.plain hEnv hLE h hv) h hb hu
   · obtain ⟨CT', hC, hE⟩ := hOwn
-    refine partLowOf_holds (Cd := Cd) hO hOne.inj hOne.noEq hC (fun k _ => codesIn_all k) (fun h hv => ?_) h hb hu
+    refine partLowOf_holds (Cd := Cd) hO hOne.inj hOne.noEq hOne.keys hC (fun k _ => codesIn_all k) (fun h hv => ?_) h hb hu
     unfold ctxLow at h
     split at h
     · next x =>
