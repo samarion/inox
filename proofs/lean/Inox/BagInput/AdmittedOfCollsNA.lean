@@ -113,4 +113,25 @@ theorem tcvl_of_collsNA (hO : O.SoundRest) (hEq : EqAlike O P0 P) (hc : pCs P0 =
 
 end
 
+/-- **The arguments of a guarded function, as `Ask.collsNA` of the program of the stand-ins asks, are admitted** in
+the program of the input: the guarded functions take parameters of types without functions (`guardCheck_noFn`), whose
+values hold no closures, and the sorts have no equality of their own. -/
+theorem tcvl_guarded_admitted {O : Oracle} (hO : O.SoundRest) {C : Input.Coverage} {R0 Re : InputRead}
+    {is : List Interpretation} {f : Id} (hk : guardCheck C R0 Re f = true) {T : Ty} (hT : unintTyOf R0 f = some T)
+    {xs : List Value}
+    (h : TCVLA (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInProgram { R0 with interps := is })
+      (erase_all (paramTysOf T)) xs) :
+    TCVLA (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program
+      (erase_all (paramTysOf T)) xs := by
+  obtain ⟨T', -, -, -, hT', -, hpl, -, -, -, -, hsne⟩ := guardCheck_noFn hk
+  rw [hT, Option.some.injEq] at hT'
+  subst hT'
+  have hn : noCloVs xs = true :=
+    noCloVs_of_tcvla (Fl := fnFreeOf R0) (by rw [pCs_standInProgram]; exact fnFreeOf_sorts _) h (plainTys_erase hpl)
+  exact tcvl_of_collsNA hO
+    (eqAlike_inputs hO (R := { R0 with interps := is }) hsne (pCs_standInProgram _) (pSs_standInProgram _)
+      (pCs_program _) (pSs_program _))
+    ((pCs_standInProgram _).trans (pCs_program _).symm) ((pSs_standInProgram _).trans (pSs_program _).symm)
+    (by rw [pSs_standInProgram]; exact noEqs_of_sortsNoEq hsne) h hn
+
 end Inox.BagInput
