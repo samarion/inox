@@ -1831,13 +1831,17 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   values, two function values are extensionally equal exactly when they have the
   same code (`ext_iff_csame`, [`ExtTy.lean`](../Inox/Joined/ExtTy.lean)), so an
   extensional equality is lowered to the equality of the codes. The type is one
-  of functions, curried ones included, whose parameters and results are of
-  first-order types that Inox types by the shapes of the values (`extTy`,
+  of functions, curried ones included, whose parameters are of types that Inox
+  types by the shapes of the values (`toldTy`,
   [`ExtTypes.lean`](../Inox/Joined/ExtTypes.lean),
   [`ExtFo.lean`](../Inox/Joined/ExtFo.lean)): the primitive types, type
   parameters, tuples, sets, maps, and datatypes without invariants, equalities
-  of their own or refined fields. Parameters that are function values are out,
-  as the two relations take different arguments there.
+  of their own or refined fields, and, where functions are partial, functions
+  between such types. The results are of first-order types, or tuples and
+  datatypes without equalities of their own that hold functions (`extTy`). A
+  datatype may hold itself, but may not come back to itself through the result
+  of a function, as a stream `Stream(head: Int, tail: Unit => Stream)` does: the
+  semantics doesn't determine whether two such values without an end are equal.
 - **Fields of function values.** A field of function values of a datatype is
   lowered to a field of integers, the codes of its values (`lowerV`,
   `fieldsMatch`), and the applications of its selections to calls of the

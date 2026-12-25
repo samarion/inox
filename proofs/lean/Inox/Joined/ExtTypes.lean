@@ -24,8 +24,9 @@ Extensional equality compares the results of two function values at every argume
 semantics gives the types of their parameters. The link lowers it to the equality of the codes of
 their classes, which only compare results at arguments that are values of type-checked closures. At
 the types of `extTy` these are the same arguments, and the results are extensionally equal exactly
-when they are of one class (`Inox/Joined/ExtFo.lean`): first-order types, tuples, and types of
-functions, curried ones included, whose parameters are of the types of `fcTy`: the
+when they are of one class (`Inox/Joined/ExtFo.lean`): first-order types, tuples, datatypes without
+an equality of their own that don't come back to themselves through the result of a function, and types
+of functions, curried ones included, whose parameters are of the types of `fcTy`: the
 primitive types, type parameters, tuples, sets and maps of such types, and datatypes without
 invariants, custom equalities nor refined fields, whose fields are of such types. Where functions are partial, or the classes go by results, the parameters may also be functions
 between such types, of any order, tuples of these, and datatypes and maps that hold such functions
@@ -82,23 +83,172 @@ theorem toldTy_erase {lo : List Ty} {part on : Bool} {P : Program} {T : Ty}
   · exact fc_erase h
   · exact knR_erase T h
 
+/-! ## Types by their results
+
+A type of functions is compared by the results of its functions, a tuple and a datatype by the values that
+they hold. A datatype may hold functions, and itself, but may not come back to itself through the
+result of a function: when two such values are equal needn't be determined. -/
+
 mutual
-/-- First-order types, tuples, and types of functions whose parameters are of `toldTy`, curried ones
-included, given the constructors `cs` and the sorts `ss`. -/
-def extTyOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (toldTy lo part on cs ss) && extTyOf lo part on cs ss U
-  | .TupleType Ts => extTysOf lo part on cs ss Ts
-  | T => foTy ss (foSorts cs ss) T
-/-- `extTyOf` of each type. -/
-def extTysOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+/-- First-order types, tuples, types of functions whose parameters are of `arg`, curried ones included,
+and the datatypes of `A`, given the constructors `cs` and the sorts `ss`. -/
+def byRes (arg A : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all arg && byRes arg A cs ss U
+  | .TupleType Ts => byResAll arg A cs ss Ts
+  | T => foTy ss (foSorts cs ss) T || A T
+/-- `byRes` of each type. -/
+def byResAll (arg A : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
-  | T :: Ts => extTyOf lo part on cs ss T && extTysOf lo part on cs ss Ts
+  | T :: Ts => byRes arg A cs ss T && byResAll arg A cs ss Ts
 end
 
-theorem extTysOf_iff {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
-    extTysOf lo part on cs ss Ts = true ↔ ∀ T ∈ Ts, extTyOf lo part on cs ss T = true
-  | [] => by simp [extTysOf]
-  | T :: Ts => by simp [extTysOf, extTysOf_iff (Ts := Ts)]
+theorem byResAll_iff {arg A : Ty → Bool} {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    byResAll arg A cs ss Ts = true ↔ ∀ T ∈ Ts, byRes arg A cs ss T = true
+  | [] => by simp [byResAll]
+  | T :: Ts => by simp [byResAll, byResAll_iff (Ts := Ts)]
+
+/-- The types of the fields of the datatype `T`, without refinements. -/
+def fieldTysOf (cs : List Constructor) (ss : List ADTSort) : Ty → List Ty
+  | .ADTType s tps => cs.flatMap fun | .Constructor c _ _ => match ctorTys cs ss s tps c with
+    | some Fs => erase_all Fs
+    | none => []
+  | _ => []
+
+/-- The datatypes `Gs` with those of their fields that aren't first-order, `n` deep. -/
+def fieldFamily (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → List Ty
+  | 0, Gs => Gs
+  | n + 1, Gs =>
+    let Fs := (Gs.flatMap (fieldTysOf cs ss)).filter fun F =>
+      (F matches .ADTType _ _) && !foTy ss (foSorts cs ss) F && !Gs.any (tyBeq F)
+    if Fs.isEmpty then Gs else
+      fieldFamily cs ss n (Fs.foldl (fun Gs F => if Gs.any (tyBeq F) then Gs else Gs ++ [F]) Gs)
+
+/-- The types `Gs` are datatypes without an equality of their own, each field of which is of one of
+them or of `ok`. -/
+def familyOk (cs : List Constructor) (ss : List ADTSort) (ok : Ty → Bool) (Gs : List Ty) : Bool :=
+  Gs.all fun T => (match T with | .ADTType s _ => !sortEq ss s | _ => false) &&
+    (fieldTysOf cs ss T).all fun F => Gs.any (tyBeq F) || ok F
+
+/-- The datatypes of a family of `familyOk` whose other fields are of `byRes`, with the datatypes that
+the results of functions hold at a depth below `n`. -/
+def byResData (arg : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → Ty → Bool
+  | 0, _ => false
+  | n + 1, T =>
+    let Gs := fieldFamily cs ss 100 [T]
+    Gs.any (tyBeq T) && familyOk cs ss (byRes arg (byResData arg cs ss n) cs ss) Gs
+
+/-- The types whose values are compared by their results, where the parameters of the functions are of
+`arg`: `byRes` with the datatypes of `byResData`. -/
+def byResults (arg : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  byRes arg (byResData arg cs ss 8) cs ss T
+
+theorem mem_of_any_tyBeq {Gs : List Ty} {T : Ty} (h : Gs.any (tyBeq T) = true) : T ∈ Gs := by
+  obtain ⟨G, hG, h⟩ := List.any_eq_true.mp h
+  rwa [tyBeq_eq _ _ h]
+
+theorem mem_fieldTysOf {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tps Fs : List Ty} {F : Ty}
+    (h : ctorTys cs ss s tps c = some Fs) (hF : F ∈ erase_all Fs) : F ∈ fieldTysOf cs ss (.ADTType s tps) := by
+  have hc : ∃ s' fs, .Constructor c s' fs ∈ cs := by
+    simp only [ctorTys] at h
+    split at h
+    · next hl _ =>
+      obtain ⟨hm, s', fs, he⟩ := Inox.Simplified.lookup_ctor_mem hl
+      exact ⟨s', fs, he ▸ hm⟩
+    · cases h
+  obtain ⟨s', fs, hc⟩ := hc
+  exact List.mem_flatMap.mpr ⟨_, hc, by simpa only [h] using hF⟩
+
+section
+variable {arg : Ty → Bool} {cs : List Constructor} {ss : List ADTSort} {M : Ty → Prop}
+  (fo : ∀ {T}, foTy ss (foSorts cs ss) T = true → M T)
+  (tuple : ∀ {Ts}, (∀ T ∈ Ts, M T) → M (.TupleType Ts))
+  (fn : ∀ {Ts U}, (∀ T ∈ Ts, arg T = true) → M U → M (.FunctionType Ts U))
+include fo tuple fn
+
+theorem byRes_rec {A : Ty → Bool} (hA : ∀ {T}, A T = true → M T) :
+    ∀ {T : Ty}, byRes arg A cs ss T = true → M T
+  | .FunctionType Ts U, h => by
+    simp only [byRes, Bool.and_eq_true, List.all_eq_true] at h
+    exact fn h.1 (byRes_rec hA h.2)
+  | .TupleType Ts, h => by
+    simp only [byRes, byResAll_iff] at h
+    exact tuple fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      byRes_rec hA (h T hT)
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .RefinementType _ _ _, h => by
+    simp only [byRes, Bool.or_eq_true] at h
+    exact h.elim fo hA
+
+variable (adt : ∀ (G : Ty → Prop) {T : Ty}, G T →
+    (∀ {U : Ty}, G U → ∃ s tps, U = .ADTType s tps ∧ sortEq ss s = false) →
+    (∀ {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty} {F : Ty}, G (.ADTType s tps) →
+      ctorTys cs ss s tps c = some Fs → F ∈ erase_all Fs → ¬G F → M F) → M T)
+include adt
+
+theorem byResData_rec : ∀ (n : Nat) {T : Ty}, byResData arg cs ss n T = true → M T
+  | 0, _, h => by simp [byResData] at h
+  | n + 1, T, h => by
+    simp only [byResData, familyOk, Bool.and_eq_true, List.all_eq_true] at h
+    obtain ⟨hT, h⟩ := h
+    generalize fieldFamily cs ss 100 [T] = Gs at hT h
+    refine adt (· ∈ Gs) (mem_of_any_tyBeq hT) (fun {U} hU => ?_) fun {s tps c Fs F} hG hc hF hn => ?_
+    · have hU := (h U hU).1
+      split at hU
+      · exact ⟨_, _, rfl, by simpa using hU⟩
+      · cases hU
+    · have hF := (Bool.or_eq_true _ _).mp ((h _ hG).2 F (mem_fieldTysOf hc hF))
+      exact byRes_rec fo tuple fn (byResData_rec n) (hF.resolve_left fun h => hn (mem_of_any_tyBeq h))
+
+/-- What holds of the types by the rules that make them holds of those of `byResults`. -/
+theorem byResults_rec {T : Ty} (h : byResults arg cs ss T = true) : M T :=
+  byRes_rec fo tuple fn (byResData_rec fo tuple fn adt 8) h
+
+end
+
+section
+variable {arg arg' : Ty → Bool} {cs : List Constructor} {ss : List ADTSort} (ha : ∀ T, arg T = true → arg' T = true)
+include ha
+
+theorem byRes_mono {A A' : Ty → Bool} (hA : ∀ T, A T = true → A' T = true) :
+    ∀ {T : Ty}, byRes arg A cs ss T = true → byRes arg' A' cs ss T = true
+  | .FunctionType Ts U, h => by
+    simp only [byRes, Bool.and_eq_true, List.all_eq_true] at h ⊢
+    exact ⟨fun T hT => ha T (h.1 T hT), byRes_mono hA h.2⟩
+  | .TupleType Ts, h => by
+    simp only [byRes, byResAll_iff] at h ⊢
+    exact fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      byRes_mono hA (h T hT)
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
+  | .SigmaType _ _, h | .RefinementType _ _ _, h => by
+    simp only [byRes, Bool.or_eq_true] at h ⊢
+    exact h.imp_right (hA _)
+
+theorem byResData_mono : ∀ (n : Nat) (T : Ty), byResData arg cs ss n T = true → byResData arg' cs ss n T = true
+  | 0, _, h => by simp [byResData] at h
+  | n + 1, T, h => by
+    simp only [byResData, familyOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h ⊢
+    exact ⟨h.1, fun U hU => ⟨(h.2 U hU).1, fun F hF => ((h.2 U hU).2 F hF).imp_right
+      (byRes_mono ha (byResData_mono n))⟩⟩
+
+/-- `byResults` holds of more types where more parameters are allowed. -/
+theorem byResults_mono {T : Ty} (h : byResults arg cs ss T = true) : byResults arg' cs ss T = true :=
+  byRes_mono ha (byResData_mono ha 8) h
+
+end
+
+/-- First-order types, tuples, types of functions whose parameters are of `toldTy`, curried ones
+included, and datatypes that hold such values (`byResults`), given the constructors `cs` and the sorts
+`ss`. -/
+def extTyOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  byResults (toldTy lo part on cs ss) cs ss T
 
 /-- `extTyOf` of a program. -/
 def extTy [ByResults] (P : Program) : Ty → Bool := extTyOf ByResults.looses (partFns P) ByResults.on (pCs P) (pSs P)
