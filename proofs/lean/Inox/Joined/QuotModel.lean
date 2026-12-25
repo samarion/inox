@@ -1513,6 +1513,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     refine quotSig_of hTab hRQ q1 (fun f sel h => ?_)
       (fun sel h => by simp [Gs, srcGraph, classGraph, readGraph, h]) (fun f ps b h => ?_) (fun c x _ => ?_)
       (fun f o g ks k hs h h' => ?_) (fun c θ s ks h _ => ?_) hkeys
+      (fun f θ => by simp [Link.sig, hQL])
     · simp [Gs, srcGraph, classGraph, readGraph, h]
     · refine hrd f ?_
       simp only [Link.sig, hQL, Option.any_some] at h

@@ -610,8 +610,7 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
           (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ fnRes L.fg U = none ∧ L.appTy R g0 = some U) ∧
         ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
           ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∨
-        (∀ s ∈ freeSigs r, s.name ≠ g) ∧ L.resCode g = none ∧
-          resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U = true) := by
+        (∀ s ∈ freeSigs r, s.name ≠ g) ∧ ∃ T', L.resTo R r g U T' = true) := by
   unfold appCheck at h
   split at h
   · next T T' hx hg =>
@@ -629,7 +628,7 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hm
       refine ⟨Ts, U, hx, hg, fun h0 => (hAB h0).1, fun h0 => argsL_of (hAB h0).2,
         fun e he' => hs _ (List.mem_map_of_mem he'), hφ, hSD, ?_⟩
-      rcases hm with ⟨s, hs', ⟨hn, hr⟩, hp⟩ | ⟨⟨hno, hrc⟩, hUU⟩
+      rcases hm with ⟨s, hs', ⟨hn, hr⟩, hp⟩ | ⟨hno, hUU⟩
       · split at hp
         · next Ts' hps =>
           refine .inl ⟨s, hs', hn, fun h0 => ?_, fun g0 h0 => ?_,
@@ -643,7 +642,10 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
               exact ⟨hI, ⟨Ts1, U1, hU⟩, hf, ha⟩
         · cases hp
       · simp only [List.all_eq_true, bne_iff_ne, ne_eq] at hno
-        exact .inr ⟨hno, Option.isNone_iff_eq_none.mp hrc, hUU⟩
+        refine .inr ⟨hno, ?_⟩
+        rcases hUU with ⟨hrc, hUU⟩ | ⟨p, -, -, s, -, -, hr⟩
+        · exact ⟨U, by unfold Link.resTo; rw [Option.isNone_iff_eq_none.mp hrc]; exact hUU⟩
+        · exact ⟨_, hr⟩
     | _ => simp [isFunArrow] at hf
   · cases h
 
@@ -728,9 +730,11 @@ theorem appCheckL_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     exact ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ hq => ⟨h3 hq, h4 hq, h7, fun _ => hr⟩⟩
   · obtain ⟨Ts, U, h1, h2, h3, h4, h5, h6, h7, hs⟩ := appCheck_spec h
     refine ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ hq => ⟨h3 hq, h4 hq, h7, fun h0 => ?_⟩⟩
-    rcases hs with ⟨s, -, -, hr, -⟩ | ⟨-, -, hUU⟩
+    rcases hs with ⟨s, -, -, hr, -⟩ | ⟨-, _, hUU⟩
     · exact .inr ⟨_, hr h0⟩
-    · exact .inr ⟨_, hUU⟩
+    · rcases resTo_spec hUU with ⟨-, h⟩ | ⟨g0, _, _, hc, -⟩
+      · exact .inr ⟨_, h⟩
+      · rw [h0] at hc; cases hc
 
 /-- `appCheckL` where the results are codes is `appCheck`. -/
 theorem appCheckL_res {R : InputRead} {r : TermSteps} {L : Link} {x g g0 : Id}

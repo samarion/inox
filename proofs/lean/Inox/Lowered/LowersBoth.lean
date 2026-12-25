@@ -799,6 +799,24 @@ theorem InvSound.base {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C
   rw [e] at hl
   exact h hl
 
+/-- The graph `G` answers each function of no parameters that calls of an uninterpreted function
+without parameters are lowered to calls of (`LSig.uconst`) with the lowering of the value of these,
+gets stuck where they do, and has a value only where they halt. So such a function of the lowered
+program may have no value: nothing here asks that the interpretation of a function without parameters
+has one. -/
+def UconstsOk (Gs G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
+    (CT : DCodes) : Prop :=
+  ∀ f θ c g k, S.uconst f θ = some (c, g) → S.apps g = some ([], k) → ∃ gc, G c = some gc ∧
+    (∀ fuel v, unintEvalAt Gs O Ps fuel f θ [] = .Ok v → Has S.kinds Cd k v ∧
+      ∃ v', VK S.cmap C k v v' CT ∧ gc [] = .Ok v') ∧
+    (∀ fuel, unintEvalAt Gs O Ps fuel f θ [] = .Stuck → gc [] = .Stuck) ∧
+    ∀ v', gc [] = .Ok v' → ∃ n, unintEvalAt Gs O Ps n f θ [] ≠ .OutOfFuel
+
+/-- A signature that lowers no uninterpreted functions without parameters. -/
+theorem uconstsOk_none {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} (h : ∀ f θ, S.uconst f θ = none) : UconstsOk Gs G O Ps S C Cd CT :=
+  fun f θ _ _ _ hu => by rw [h f θ] at hu; cases hu
+
 /-- What the lowering needs of how the input `Ps` is read, beyond its evaluation: the graph `Gs` that
 answers some of its functions, and the choice `C` of the representatives of the classes of its
 quotients. The functions that it answers are those that the lowering calls or reads
@@ -847,6 +865,10 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
       Has S.kinds Cd k r ∧ VK S.cmap C k r r' CT ∧ selectOf P v' f' = .Ok r'
   /-- the types of quantifiers that the lowering pairs have the same values -/
   qty : QTysOk G O Ps P S C Cd CT
+  /-- the graph `G` answers the functions of no parameters that calls of uninterpreted functions
+  without parameters are lowered to calls of (`LSig.uconst`) with the lowerings of their values,
+  and only gives these a value where they have one or none with any fuel -/
+  uconst : UconstsOk Gs G O Ps S C Cd CT
 
 /-- A program without quotients and without equalities of its own is read as it is evaluated. -/
 theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig}
@@ -855,7 +877,7 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
     (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none)
     (hsd : ∀ f s, S.selReads f s = none) (hsep : S.invSep = false) (hcoll : Cd.CollOk O Ps)
-    (hqty : QTysOk G O Ps P S C Cd CT) :
+    (hqty : QTysOk G O Ps P S C Cd CT) (huc : UconstsOk noGraph G O Ps S C Cd CT) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
@@ -870,6 +892,7 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
   read _ _ _ _ h := by rw [hd] at h; cases h
   selRead _ _ _ _ h := by rw [hsd] at h; cases h
   qty := hqty
+  uconst := huc
 
 /-- The conclusion of `lowers_both` at the fuel `n`. -/
 def BothAt (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (A : Asm) (C : Codes)
@@ -4619,6 +4642,21 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact hggv
     · cases hv
     · cases hv
+  | @uconst Θ _ f c g k tps θ tpc hu ht hte hg =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    have hvC := Inox.FMono.fevalA_le hO hAle hv
+    have hu' : unintEvalAt Gs O Ps fuel f θ [] = .Ok v := by
+      rw [← feval_unintAt (es := []) (vs := []) (by rw [tysAt_resolve hO hTy ht, hte]) (by simp only [feval_listA])]
+      exact hvC
+    have hpos : ¬ fuel ≤ 0 := by
+      intro h0; simp [unintEvalAt, h0] at hu'
+    obtain ⟨gc, hgc, hok, -⟩ := hSrc.uconst f θ c g k hu hg
+    obtain ⟨hkr, r', rr, hgcv⟩ := hok fuel v hu'
+    refine ⟨hkr, r', rr, Bf, fun _ => by omega, fun f' hf' => ?_⟩
+    simp only [fevalA, feval_listA]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+    exact hgcv
   | @unintRef Θ _ f c g r xs ks k tps θ tps' tpc es es' pred p' m
       hu htt hte hg hr hpq _ hp _ hug iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩

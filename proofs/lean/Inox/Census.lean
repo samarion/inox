@@ -399,6 +399,8 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
     decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L)),
    ("the functions of the failures of applications are free functions of the query",
     decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L)),
+   ("the constants of uninterpreted functions without parameters are free functions of the query",
+    decide (L.uk.map (·.2.2)).Nodup && L.uk.all (ukCheck R r L)),
    ("the witnesses that the query leaves out are fresh integers",
     decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)),

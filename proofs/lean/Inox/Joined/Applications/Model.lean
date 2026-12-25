@@ -355,8 +355,11 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                               (Link.own_false hgfn).1 q' hq' (by simpa using he)
                           have hnn : L.nf.find? (·.1 == g') = none :=
                             List.find?_eq_none.mpr fun q' hq' he =>
-                              (Link.own_false hgfn).2 q' hq' (by simpa using he)
-                          simp [hl, hq, hc, hcf, ht, htD, typingGraph, gfGraph, hgn, nfGraph, hnn] at h
+                              (Link.own_false hgfn).2.1 q' hq' (by simpa using he)
+                          have hun : L.uk.find? (·.2.2 == g') = none :=
+                            List.find?_eq_none.mpr fun q' hq' he =>
+                              (Link.own_false hgfn).2.2 q' hq' (by simpa using he)
+                          simp [hl, hq, hc, hcf, ht, htD, typingGraph, gfGraph, hgn, nfGraph, hnn, ukGraph, hun] at h
                         | some t =>
                           exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_,
                             List.mem_append_right _ (List.mem_map.mpr
@@ -406,30 +409,43 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     htysA t (List.mem_append_left _ ht)
   -- the free functions answered by uninterpreted functions of the link
   have hown : ((L.gf.map Prod.snd).Nodup ∧ ∀ p ∈ L.gf, gfCheck R r L p = true) ∧
-      (L.nf.map Prod.fst).Nodup ∧ ∀ p ∈ L.nf, nfCheck R r L p = true := by
+      ((L.nf.map Prod.fst).Nodup ∧ ∀ p ∈ L.nf, nfCheck R r L p = true) ∧
+        (L.uk.map (·.2.2)).Nodup ∧ ∀ p ∈ L.uk, ukCheck R r L p = true := by
     have h := htyp
     unfold typFnsCheck at h
     simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
     exact h.2.2.2
-  obtain ⟨hgfnd, hnfnd⟩ := hown
-  have hownF : ∀ g', (∀ p ∈ L.gf, p.2 ≠ g') → (∀ p ∈ L.nf, p.1 ≠ g') → L.own g' = false :=
-    fun g' h1 h2 => by
+  obtain ⟨hgfnd, hnfnd, huknd⟩ := hown
+  have hownF : ∀ g', (∀ p ∈ L.gf, p.2 ≠ g') → (∀ p ∈ L.nf, p.1 ≠ g') → (∀ p ∈ L.uk, p.2.2 ≠ g') →
+      L.own g' = false :=
+    fun g' h1 h2 h3 => by
       simp only [Link.own, Bool.or_eq_false_iff, List.any_eq_false, beq_iff_eq]
-      exact ⟨h1, h2⟩
+      exact ⟨⟨h1, h2⟩, h3⟩
   have hgfφ : ∀ f g', (f, g') ∈ L.φ → L.own g' = false := fun f g' hm => hownF _
     (fun p hp he => (gfCheck_spec (hgfnd.2 p hp)).2.2.2.2.2.2.2.2.2.2.1 _ hm he.symm)
-    fun p hp he => (nfCheck_spec (hnfnd.2 p hp)).2.2.2.2.2.2.2.2.2.2.2.2.2.1 _ hm he.symm
+    (fun p hp he => (nfCheck_spec (hnfnd.2 p hp)).2.2.2.2.2.2.2.2.2.2.2.2.2.1 _ hm he.symm)
+    fun p hp he => by
+      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h, -⟩ := ukCheck_spec (huknd.2 p hp)
+      exact h _ hm he.symm
   have hgfe : ∀ e ∈ r.equations, L.own (sigOf e).name = false := fun e he => hownF _
     (fun p hp hpe => (gfCheck_spec (hgfnd.2 p hp)).2.2.2.2.2.2.2.2.2.2.2 e he hpe.symm)
-    fun p hp hpe => (nfCheck_spec (hnfnd.2 p hp)).2.2.2.2.2.2.2.2.2.2.2.2.2.2 e he hpe.symm
+    (fun p hp hpe => (nfCheck_spec (hnfnd.2 p hp)).2.2.2.2.2.2.2.2.2.2.2.2.2.2 e he hpe.symm)
+    fun p hp hpe => by
+      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h⟩ := ukCheck_spec (huknd.2 p hp)
+      exact h e he hpe.symm
   have hgfs : ∀ s ∈ freeSigs r, (s.app = true ∨ s.fail = true) → L.own s.name = false :=
     fun s hs hsa => hownF _ (fun p hp hpe => by
       obtain ⟨⟨_, _, _, _, hsig⟩, -⟩ := gfCheck_spec (hgfnd.2 p hp)
       obtain ⟨h1, h2, -⟩ := hsig s hs hpe.symm
       rcases hsa with h | h
       · rw [h] at h1; cases h1
-      · rw [h] at h2; cases h2) fun p hp hpe => by
+      · rw [h] at h2; cases h2) (fun p hp hpe => by
       obtain ⟨h1, h2, -⟩ := (nfCheck_spec (hnfnd.2 p hp)).2.2.1 s hs hpe.symm
+      rcases hsa with h | h
+      · rw [h] at h1; cases h1
+      · rw [h] at h2; cases h2) fun p hp hpe => by
+      obtain ⟨-, -, -, ⟨_, _, -, hsig⟩, -⟩ := ukCheck_spec (huknd.2 p hp)
+      obtain ⟨h1, h2, -⟩ := hsig s hs hpe.symm
       rcases hsa with h | h
       · rw [h] at h1; cases h1
       · rw [h] at h2; cases h2
@@ -647,6 +663,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     source_none hO hC hEqS codesT_plain codeTy_clo (fun _ => trivial)
       (fun _ _ => by simp [Link.sig, hnq]) (fun _ _ => by simp [Link.sig, hnq])
       (fun _ _ => by simp [Link.sig, hnq]) (by simp [Link.sig, hnq]) (.inr fun _ => Iff.rfl) hQty
+      (uconstsOk_link hO hTW hCC hD hit hdm hψ hψr hgtc hwac hnq hC.ctorInj (dataFo_link L R) huknd)
   have hInl0 : ∀ f ps b, (L.sig R).inl f = some (ps, b) →
       ∃ tparams, FunIn f tparams ps b R.program := by
     intro f ps b h

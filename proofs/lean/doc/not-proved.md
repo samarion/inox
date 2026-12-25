@@ -33,7 +33,9 @@ On the interpretations and the values:
   (`InputRead.ContractsHold`): the body of a function, at arguments of the types of its parameters,
   has values of the type of its result, which the front-end checks for each function. Each
   uninterpreted function without type parameters has an interpretation, and every interpretation
-  is a function value of its type.
+  is a function value of its type. This includes the constants that definitions call, whose
+  interpretations take no arguments. A value is not asked of them: under partial functions the
+  interpretation of a constant may get stuck, and the query's constant is then taken to have no value.
 - `InterpsFit`. Every uninterpreted function has one declaration, that of the input where it is read,
   whose types its interpretations have at their type arguments (`SigsFit`), and these are the types
   that the input declares (`InterpsDeclared`). Their bodies are pure, without quantifiers

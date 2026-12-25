@@ -142,5 +142,8 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
   read := h.read
   selRead := h.selRead
   qty := hq
+  uconst f θ c g k hu hg :=
+    let ⟨gc, h1, h2⟩ := h.uconst f θ c g k hu hg
+    ⟨gc, ansGraph_some hA h1, h2⟩
 
 end Inox.Lowered

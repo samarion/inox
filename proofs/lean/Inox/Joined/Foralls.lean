@@ -4502,6 +4502,27 @@ def nfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   L.tysAll.all (·.1 != f) && L.gf.all (·.2 != f) &&
   L.φ.all (·.2 != f) && r.equations.all (fun e => (sigOf e).name != f)
 
+/-- What the link checks of an uninterpreted function without parameters, or an instance `h` of one,
+whose calls are lowered to calls of the function `c` of no parameters of the query (`Link.uk`): `h`
+has a type, at which `ψ` applies its interpretation by `g`, `c` is of the type of the results of these
+applications, and nothing else answers `c`, which is no function of the input or of an equation. -/
+def ukCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id × Id → Bool
+  | (h, g, c) =>
+  (R.unintTys.find? (·.1 == L.fn h)).any (fun (_, tps, T) => (match L.θs.lookup h with
+      | none => tps.isEmpty && L.fn h == h
+      | some θ => θ.length == tps.length && (R.fvTy h).isNone && (L.fieldFnTy R h).isNone) &&
+      R.fnOk (tyAt (tps.zip ((L.θs.lookup h).getD [])) T)) &&
+  (R.vars.lookup h).isNone && L.ψ.lookup h == some g &&
+  (match L.appTy R g with
+    | some (.FunctionType _ U) => (freeSigs r).all fun s => s.name != c ||
+        !s.app && !s.fail && s.params.isEmpty && L.resTo R r g U s.ret
+    | _ => false) &&
+  (L.appTy R c).isNone && L.υ.all (·.2 != c) &&
+  L.mg.all (fun m => m.h != c && m.c != c) && L.cs.all (·.1 != c) && L.fps.all (·.1 != c) &&
+  (L.lm.lookup c).isNone && (L.lc.lookup c).isNone && (L.lf.lookup c).isNone &&
+  L.tysAll.all (·.1 != c) && L.gf.all (·.2 != c) && L.nf.all (·.1 != c) &&
+  L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c)
+
 /-- `nfCheck`, which reads the lists of `StepsOnce` from `O`. -/
 def nfCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   | (f, g) =>
@@ -5260,7 +5281,7 @@ function values, that no function of `cg` applies, one for each type without ref
 that the query applies by their codes, by their codes (`Link.wr`), and those of the functions of `resOwnFns`. -/
 def resCodes (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
   (resOwnFns r L ++ L.ψr.map (·.2) ++ L.wa.map (·.1) ++ ((L.ψ.map (·.2)).filter fun g =>
-      (L.fnT.lookup g).isNone && (freeSigs r).any (·.name == g))).filterMap fun g => match L.appTy R g with
+      (L.fnT.lookup g).isNone && ((freeSigs r).any (·.name == g) || L.uk.any (·.2.1 == g)))).filterMap fun g => match L.appTy R g with
     | some (.FunctionType _ U) =>
       if isFnTy U && (fnRes L.fg U).isNone then (L.codeApp R U).map (g, ·) else none
     | _ => none
@@ -5268,7 +5289,7 @@ def resCodes (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
 /-- `resCodes`, which reads the lists of `StepsOnce` from `O`. -/
 def resCodesO (O : StepsOnce) (R : InputRead) (L : Link) : List (Id × Id) :=
   (resOwnFnsO O L ++ L.ψr.map (·.2) ++ L.wa.map (·.1) ++ ((L.ψ.map (·.2)).filter fun g =>
-      (L.fnT.lookup g).isNone && O.free.any (·.name == g))).filterMap fun g => match L.appTy R g with
+      (L.fnT.lookup g).isNone && (O.free.any (·.name == g) || L.uk.any (·.2.1 == g)))).filterMap fun g => match L.appTy R g with
     | some (.FunctionType _ U) =>
       if isFnTy U && (fnRes L.fg U).isNone then (L.codeApp R U).map (g, ·) else none
     | _ => none
@@ -6143,6 +6164,12 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     lrNamed R L (y, ps, b)
   let L : Link := { L with lr := L.lr ++ lr }
   let L : Link := { L with wr := resCodesO O R L }
+  -- the uninterpreted functions without parameters whose constants are of their types
+  let uk := L.uk.filter fun (h, g, c) => L.ψ.lookup h == some g && match L.appTy R g with
+    | some (.FunctionType _ U) => O.free.any fun s => s.name == c && !s.app && !s.fail &&
+        s.params.isEmpty && L.resToO O R g U s.ret
+    | _ => false
+  let L : Link := { L with uk, ψ := L.ψ.filter fun (h, g) => !L.uk.any (·.2.1 == g) || uk.any (·.1 == h) }
   -- the graphs that the query doesn't call, of types that the link doesn't lower
   let L : Link := { L with na :=
     ((L.ψ.filter fun (x, g) => !appCheckLO O R r L x g).map (·.2) ++
@@ -6676,7 +6703,7 @@ theorem wa_not_unint {R : InputRead} {r : TermSteps} {L : Link}
   exact hυ _ hm he.symm
 /-- The typing functions of the link are those of their instances (`typFnOk`), defined by
 equations of the certificate, and the typing symbols and the free functions answered by
-uninterpreted functions of the link are those that `tysCheck` and `gfCheck` accept. -/
+uninterpreted functions of the link are those that `tysCheck`, `gfCheck` and `ukCheck` accept. -/
 def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let M := keptPairs R L (linkProgram R r L) L.sortPairs
   typFnOk R L (linkProgram R r L) M L.typFns &&
@@ -6684,7 +6711,8 @@ def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         L.invSorts.all (invSortOk R L (linkProgram R r L) M)) &&
       (L.tysAll.all (tysCheck R r L) &&
         (decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L) &&
-          (decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L)))))
+          (decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L) &&
+            (decide (L.uk.map (·.2.2)).Nodup && L.uk.all (ukCheck R r L))))))
 
 /-- The code of the lambda `ps ↦ b` that the link names. -/
 def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=

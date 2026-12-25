@@ -3810,6 +3810,19 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       · cases hwl
     · cases hv
     · cases hv
+  case uconst f c g k0 tps θ tpc hu ht hte hg =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA, feval_listA] at hv
+    obtain ⟨gc, hgc, -, -, hq⟩ := H.hSrc.uconst f θ c g k0 hu hg
+    rw [fcallA] at hv
+    split at hv
+    · cases hv
+    rw [hgc] at hv
+    obtain ⟨n, hn⟩ := hq v' hv
+    refine ⟨n, ?_⟩
+    rw [feval_unintAt (es := []) (vs := []) (by rw [tysAt_resolve hO hTy ht, hte])
+        (by simp only [feval_listA])]
+    exact hn
   case unintT f c g ks k0 tps θ tps' tpc es es' hu ht hte hg ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv

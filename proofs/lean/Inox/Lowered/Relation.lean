@@ -996,6 +996,18 @@ def guardArm (S : LSig) (chk : Expr → Expr → LK → Bool) (Γ : Id → Optio
         | _ => false)
   | none => false
 
+/-- Whether `e` is a call of an uninterpreted function without parameters that is lowered to the
+constant `e'`. -/
+def uconstArm (S : LSig) (e e' : Expr) (k : LK) : Bool :=
+  match e, e' with
+  | .UninterpretedCall f tps [], .FunctionInvocation c _ [] =>
+    match S.uconstAt f tps with
+    | some (c0, g) => c0 == c && match S.apps g with
+      | some ([], k0) => Sub k0 k
+      | _ => false
+    | none => false
+  | _, _ => false
+
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
 def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
@@ -1016,7 +1028,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || bvIntArm (lowersCheck S n) Γ e e' k ||
-      ctorArm S (lowersCheck S n) Γ e e' k ||
+      ctorArm S (lowersCheck S n) Γ e e' k || uconstArm S e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -2186,6 +2198,12 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       LowersAt S Θ Γ (.UninterpretedCall f tps es)
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
+  /-- A call of an uninterpreted function without parameters, at type arguments of their types at
+  an instance: the call of the function of no parameters that has its value (`LSig.uconst`). -/
+  | uconst {Γ : Id → Option (Expr × LK)} {f c g : Id} {k : LK} {tps θ tpc : List Ty}
+      (hu : S.uconst f θ = some (c, g)) (ht : TysAt Θ tps θ) (hte : erase_all θ = θ)
+      (hg : S.apps g = some ([], k)) :
+      LowersAt S Θ Γ (.UninterpretedCall f tps []) (.FunctionInvocation c tpc []) k
   /-- A call of an uninterpreted function whose result is refined: the call of `unint` or of
   `unintT`, under the assumption of the refinement, lowered with `S.base` where its
   parameters are the lowered arguments and its result is the lowered call. -/

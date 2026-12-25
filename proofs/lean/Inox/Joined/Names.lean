@@ -249,6 +249,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
           | none => some (x, y)
         { N with vars := rn N.vars, apps := rn N.apps, rapps := rn N.rapps }
       | none => {}
+    -- (one without parameters has no function that applies it)
+    | .UninterpretedCall f tps [], .FunctionInvocation c _ []
+    | .UninterpretedCall f tps [], .Assume _ (.FunctionInvocation c _ []) =>
+      { unints := [(f, c)], uinsts := [(f, tps, c, "")] }
     | .UninterpretedCall f tps es, .FunctionInvocation g _ (.FunctionInvocation c _ [] :: es') =>
       ({ apps := [(f, g)], unints := [(f, c)], uinsts := [(f, tps, c, g)] } : Names).app (all es es')
     | .UninterpretedCall f tps es,
@@ -441,6 +445,12 @@ structure Link where
   /-- the uninterpreted functions, and their instances (`θs`), whose results are refined, which the
   lowering assumes of their calls, with the parameters, the result and the refinement -/
   ur : List (Id × List Id × Id × Expr) := []
+  /-- the uninterpreted functions without parameters, and their instances (`θs`), whose calls the
+  lowering lowers to calls of a function of no parameters of Logos (`Inox.Lowered.LSig.uconst`): each
+  with a name that is no function of the query, which `ψ` gives it as the function that applies its
+  interpretation, and with that function of Logos, which the graph answers with the result of that
+  application, where it has one (`ukGraph`) -/
+  uk : List (Id × Id × Id) := []
   /-- the functions of `φ` whose bodies are lowered without assuming refinements of results of
   calls -/
   rf : List Id := []
@@ -620,13 +630,14 @@ captures, with the code of the closure in the environment of these values, as fo
   them out: it then lowers no quantifiers (`Inox.Lowered.LSig.loose`) -/
   looseLets : Bool := false
 
-/-- The graph answers the function `g` by an uninterpreted function (`Link.gf`) or as the failures of
-applications (`Link.nf`). -/
-def Link.own (L : Link) (g : Id) : Bool := L.gf.any (·.2 == g) || L.nf.any (·.1 == g)
+/-- The graph answers the function `g` by an uninterpreted function (`Link.gf`), one without parameters
+(`Link.uk`) included, or as the failures of applications (`Link.nf`). -/
+def Link.own (L : Link) (g : Id) : Bool :=
+  L.gf.any (·.2 == g) || L.nf.any (·.1 == g) || L.uk.any (·.2.2 == g)
 
 theorem Link.own_false {L : Link} {g : Id} (h : L.own g = false) :
-    (∀ p ∈ L.gf, p.2 ≠ g) ∧ ∀ p ∈ L.nf, p.1 ≠ g := by
-  simpa [Link.own] using h
+    (∀ p ∈ L.gf, p.2 ≠ g) ∧ (∀ p ∈ L.nf, p.1 ≠ g) ∧ ∀ p ∈ L.uk, p.2.2 ≠ g := by
+  simpa [Link.own, and_assoc] using h
 
 /-- `l` with the instance of a type of a datatype that is matched with the datatype `s'` of Logos,
 unless it has it: its name, its sort and its type arguments. The first instance of a sort is named
@@ -747,6 +758,33 @@ def tpOf : Ty → Option Id
 def instOf (tps : List Id) (pos : List (Option Id)) (Ts' : List Ty) : Option (List Ty) :=
   tps.mapM fun a => ((pos.zip Ts').find? (·.1 == some a)).bind fun (_, T) =>
     if Inox.Lowered.atomTy T then some T else none
+
+/-- The types that the type parameters of the type `T` have where it is the type `T'`. -/
+def tyParsAt : Nat → Ty → Ty → List (Id × Ty)
+  | 0, _, _ => []
+  | n + 1, T, T' =>
+    let all (Ts Ts' : List Ty) := (Ts.zip Ts').flatMap fun (T, T') => tyParsAt n T T'
+    match T, T' with
+    | .TypeParameter a, T' => [(a, T')]
+    | .ADTType s Ts, .ADTType s' Ts' => if s == s' then all Ts Ts' else []
+    | .TupleType Ts, .TupleType Ts' => all Ts Ts'
+    | .SetType E, .SetType E' | .BagType E, .BagType E' => tyParsAt n E E'
+    | .MapType K V, .MapType K' V' => all [K, V] [K', V']
+    | .FunctionType Ts U, .FunctionType Ts' U' => all (U :: Ts) (U' :: Ts')
+    | _, _ => []
+
+/-- The types that the type parameters of the type `T` have where the query has it as `T'`, whose
+datatypes are the instances of `M`. -/
+def tyParsBy (M : List (Ty × Id)) : Nat → Ty → Ty → List (Id × Ty)
+  | 0, _, _ => []
+  | n + 1, T, T' => match T, T' with
+    | T, .ADTType s' [] => match M.find? (·.2 == s') with
+      | some (T0, _) => tyParsAt n T (erase T0)
+      | none => []
+    | .TypeParameter a, T' => if Inox.Lowered.atomTy T' then [(a, T')] else []
+    | .SetType E, .SetType E' => tyParsBy M n E E'
+    | .MapType K V, .MapType K' V' => tyParsBy M n K K' ++ tyParsBy M n V V'
+    | _, _ => []
 
 /-- Whether an expression of the query is a Boolean variable or its negation, which the solver
 may assume of its own, or `true`. -/
@@ -1346,14 +1384,25 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let N := { N with
     funs := N.funs ++ E.funs.filter fun p => !N.funs.contains p
     finsts := N.finsts ++ E.finsts }
+  -- (an application of a function value that is an uninterpreted function without parameters is no
+  -- call of that function)
+  let applied := N.apps.map (·.2)
+  let isConst (f : Id) : Bool := R.unintTys.any fun (f', _, T) => f' == f && T matches .FunctionType [] _
+  let N := { N with apps := N.apps.filter (!isConst ·.1) }
   -- the instances of the uninterpreted functions with type parameters, and of the functions
   -- with type parameters whose bodies call them with type arguments, of the types of the
   -- parameters of the functions of Logos that they are matched with
-  let θu := N.unints.eraseDups.filterMap fun (f, _) =>
+  let θu := N.unints.eraseDups.filterMap fun (f, c) =>
     match R.unintTys.find? (·.1 == f), N.apps.lookup f with
     | some (_, tps@(_ :: _), T), some g => match free.find? (·.name == g) with
       | some s =>
-        (instOf tps ((paramTys T).map tpOf) ((s.params.map Prod.snd).drop 1)).map (f, ·)
+        (instOf tps ((paramTys T).map tpOf) ((s.params.map Prod.snd).drop 1)).map ((f, c), ·)
+      | none => none
+    -- one without parameters, by the type of its constant
+    | some (_, tps@(_ :: _), .FunctionType [] U), none => match free.find? (·.name == c) with
+      | some s =>
+        let at' := tyParsBy μp 100 (erase U) s.ret
+        (tps.mapM fun a => at'.lookup a).map ((f, c), ·)
       | none => none
     | _, _ => none
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
@@ -1386,8 +1435,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     match N.uinsts.find? fun (f0, tps, c0, _) =>
       f0 == f && c0 == c && !tps.isEmpty && tps.all ofInput with
     | some (_, tps, _, g) => some (f, erase_all tps, c, g)
-    | none => match θu.lookup f, N.apps.lookup f with
+    | none => match θu.lookup (f, c), N.apps.lookup f with
       | some θ, some g => some (f, θ, c, g)
+      | some θ, none => some (f, θ, c, "")
       | _, _ => none) (·.1)
   let φ := N.funs.eraseDups.flatMap fun (f, g) =>
     if fis.any (·.2.1 == f) then
@@ -1405,7 +1455,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       | .IntegerType :: Ts' => Ts.length == Ts'.length &&
         (Ts.zip Ts').all (fun p => sortAs p.1 p.2) && sortAs U s.ret
       | _ => false
-  let dispatchers := (N.apps.map (·.2) ++
+  let dispatchers := (applied ++
     (free.filter (·.app)).map (·.name)).eraseDups
   let sorts0 : List (Id × Id × List Ty) := R.sorts.filterMap fun (d : ADTSort) => match d with
     | .Sort s tps _ _ => if tps.isEmpty && noInst s then some (s, s, []) else none
@@ -1422,9 +1472,15 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | _ => []
   let υ := (N.unints.eraseDups.filter fun (f, _) => !uis.any (·.2.1 == f)) ++
     uis.map fun (h, _, _, c, _) => (h, c)
+  -- the uninterpreted functions without parameters
+  let uk := (υ.filter fun (h, _) => R.unintTys.any fun (f, _, T) =>
+      f == ((uis.lookup h).map (·.1)).getD h && T matches .FunctionType [] _).map fun (h, c) =>
+    (h, "const@" ++ c, c)
+  let υ := υ.filter fun (h, _) => !uk.any (·.1 == h)
   let ψ := (N.apps.eraseDups.filter fun (f, _) =>
       !uis.any (·.2.1 == f) && !ψf.any (·.1 == f)) ++
-    uis.map (fun (h, _, _, _, g) => (h, g)) ++ ψf
+    (uis.filter fun (h, _) => !uk.any (·.1 == h)).map (fun (h, _, _, _, g) => (h, g)) ++ ψf ++
+    uk.map fun (h, g, _) => (h, g)
   let θs := uis.map (fun (h, _, θ, _) => (h, θ)) ++ fis.map fun (h, _, θ, _) => (h, θ)
   let fi := (uis.map (fun p => (p.1, p.2.1)) ++ fis.map fun p => (p.1, p.2.1)).filter fun p =>
     p.1 != p.2
@@ -1436,7 +1492,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       | _ => none
     | _, _ => none
   { ρ, φ, κ, σ, μ, ψ, ω := N.vars.eraseDups
-    τ, τs, kd, kf, υ, θs, fi, ψr := N.rapps.eraseDups, td }
+    τ, τs, kd, kf, υ, uk, θs, fi, ψr := N.rapps.eraseDups, td }
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1628,7 +1684,9 @@ def Link.ofWitness (R : InputRead) (r : TermSteps) (W : Names)
     vars := W.vars ++ F.vars
     apps := W.apps ++ F.apps.filter fun (x, _) => W.apps.all (·.1 != x)
     rapps := W.rapps ++ F.rapps.filter fun (x, _) => W.rapps.all (·.1 != x)
-    unints := W.unints ++ F.unints.filter fun (x, _) => W.unints.all (·.1 != x)
+    unints := W.unints ++ F.unints.filter fun (x, c) => W.unints.all (·.1 != x) ||
+      -- the other instances of one without parameters
+      F.uinsts.any fun (f, tps, c', g) => f == x && c' == c && g == "" && !tps.isEmpty
     finsts := F.finsts
     uinsts := F.uinsts
     cinsts := F.cinsts
@@ -3620,6 +3678,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | some c, some g => some (c, g)
       | _, _ => none
     | none => none
+  uconst f θ := if L.quots.isSome then none else
+    (L.ukey f θ).bind fun h => (L.uk.lookup h).map fun p => (p.2, p.1)
   utyp f θ := (L.ukey f θ).bind (L.utypOf R)
   rtyp f θ := (L.ukey f θ).bind (L.rtypOf R)
   restyp f θ t := (L.ukey f θ).any fun h => L.restypOf R h t
@@ -4246,7 +4306,8 @@ def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·
 the type of function values of `g`, and `g` is a function that no equation defines and that
 the lowering doesn't call otherwise, whose parameters are the code of the function value, an
 integer, and its arguments, and whose result is of the type of the result of the function value,
-or no function of the query, where the query doesn't apply `x`. The arguments are integers or values of sorts whose values are integers and values of such sorts,
+or no function of the query, where the query doesn't apply `x` or has the result as a function of no
+parameters (`Link.uk`). The arguments are integers or values of sorts whose values are integers and values of such sorts,
 and so are the parameters of `g` after the first, with Booleans also, so that values of them
 that are the same SMT values are the same. Next to quotients the arguments may be of any type: the graph
 of the query answers the dispatchers there (`QuotBase.disp`), at the kinds that `dispatchOk` checks. -/
@@ -4266,8 +4327,10 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
         (match s.params.map Prod.snd with
           | .IntegerType :: Ts' => Ts'.all (qArg SD)
           | _ => false)) ||
-        (freeSigs r).all (·.name != g) && (L.resCode g).isNone &&
-          resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U)
+        (freeSigs r).all (·.name != g) && ((L.resCode g).isNone &&
+          resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U U ||
+          L.uk.any fun p => p.2.1 == g && (freeSigs r).any fun s => s.name == p.2.2 &&
+            L.resTo R r g U s.ret))
     | _ => false
   | _, _ => false
 
@@ -4288,8 +4351,10 @@ def appCheckO (O : StepsOnce) (R : InputRead) (r : TermSteps) (L : Link) (x g : 
         (match s.params.map Prod.snd with
           | .IntegerType :: Ts' => Ts'.all (qArg SD)
           | _ => false)) ||
-        O.free.all (·.name != g) && (L.resCode g).isNone &&
-          resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U U)
+        O.free.all (·.name != g) && ((L.resCode g).isNone &&
+          resOk O.data L.μ L.τ L.τs (L.ds R) R.fo U U ||
+          L.uk.any fun p => p.2.1 == g && O.free.any fun s => s.name == p.2.2 &&
+            L.resToO O R g U s.ret))
     | _ => false
   | _, _ => false
 

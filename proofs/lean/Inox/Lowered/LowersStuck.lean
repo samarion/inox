@@ -3645,6 +3645,18 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       simp only [peelK, peel, fevalA, feval_listA, ey f' (by omega),
         tuple_stuck.mp (peelK_stuck (hm f' (by omega)))]
     · cases hs
+  case uconst f c g k0 tps θ tpc hu ht hte hg =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have hsC := (Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) _ env).stuck hs
+    have hu' : unintEvalAt Gs O Ps fuel f θ [] = .Stuck := by
+      rw [← feval_unintAt (es := []) (vs := []) (by rw [tysAt_resolve hO hTy ht, hte])
+          (by simp only [feval_listA])]
+      exact hsC
+    obtain ⟨gc, hgc, -, hst, -⟩ := hSrc.uconst f θ c g k0 hu hg
+    refine ⟨1, fun f' hf' => ?_⟩
+    simp only [peelK, peel, fevalA, feval_listA]
+    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+    exact hst fuel hu'
   case fpCmp c e s g tps a a' b b' hg ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [fevalA_cmp] at hs

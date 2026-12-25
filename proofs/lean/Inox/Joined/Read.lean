@@ -5978,14 +5978,14 @@ def readInputKinds (certificate0 : Sexp) :
           .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
         some (f, tps.filterMap (fun | .atom a => some a | _ => none), ps, ret)
       | _ => none
-    if ps.isEmpty || !called f then none
+    if !called f then none
     -- a refinement of the result may call the functions of the input
     let U ← match ret with
       | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
         pure (.RefinementType y (← Inox.Input.readSortTy c tps 100 base)
           (← (readExpr c 1000 p).toOption))
       | _ => Inox.Input.readSortTy c tps 100 ret
-    let named := namedParams t ps ret
+    let named := if ps.isEmpty then none else namedParams t ps ret
     let T ← match named with
       | some nps => (nps.mapM fun (x, s) =>
           (Inox.Input.readSortTy c tps 100 s).map (Param.Param x)).map (Ty.PiType · U)
