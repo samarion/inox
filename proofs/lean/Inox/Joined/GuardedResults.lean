@@ -38,7 +38,7 @@ result** at all arguments of the types of its parameters without their refinemen
 are of the base of the type of the result, and that base has no refinements or invariants. -/
 theorem resultsRefined_guardWrap (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {T B : Ty}
     {cps : List Param} {ps qs : List Id} {y y0 : Id} {b p : Expr} (hT : isArrow T = true)
-    (hres : codomTy T = .RefinementType y B p) (hcq : param_ids cps = qs) (hq : qs.Nodup)
+    (hres : fnResultTy T = .RefinementType y B p) (hcq : param_ids cps = qs) (hq : qs.Nodup)
     (hps : ps.length = qs.length) (hxs : (refParams T).length = qs.length)
     (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ refParams T, x ∉ qs) (hy0 : y0 ∉ qs)
     (hy0x : y0 ∉ refParams T)
@@ -70,7 +70,7 @@ theorem resultsRefined_guardWrap (hO : O.Sound) (hTW : O.Answered) {R : InputRea
     cases T <;> simp_all [isArrow]
   ·
     obtain ⟨h1, -⟩ := (hv.2.2 xs hxs).answer hTW n r hr
-    simp only [codomTy] at hres
+    simp only [fnResultTy] at hres
     subst hres
     obtain ⟨-, hh⟩ := key xs n r hr
     simp only [refParams, bindsOf] at hh
@@ -80,7 +80,7 @@ theorem resultsRefined_guardWrap (hO : O.Sound) (hTW : O.Answered) {R : InputRea
       exact ⟨hqa _ (has_type_arg hO hTW (ofTy_of_base B h1) hB), hqa _ hh⟩)
   ·
     obtain ⟨h1, -⟩ := (hv.2.2 xs hxs).answer hTW n r hr
-    simp only [codomTy] at hres
+    simp only [fnResultTy] at hres
     subst hres
     intro bs hbs
     obtain ⟨rfl, -⟩ := bind_all_bindsOf hbs

@@ -146,7 +146,7 @@ variable {O : Oracle} {A : Ask} {P P' : Program} {R : InputRead} {T B U : Ty}
 its type are, where its results are refined: the guard on the result and the parameters `xs` of a
 dependent type, in the environment that the refinement of the result reads. -/
 theorem guard_of_resultsRefined (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
-    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : codomTy T = .RefinementType y B p)
+    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : fnResultTy T = .RefinementType y B p)
     {f : Value} (hRR : ResultsRefined O R T f) {vs : List Value} (hvs : TCVLA A P (erase_all (paramTys T)) vs)
     {n : Int} {r : Value} (hr : apply O P true n f vs = .Ok r) :
     ∃ fuel w, eval O P true fuel (.Env [] (.Binding y r :: bindsOf (refParams T) vs)) p = .Ok w ∧
@@ -179,11 +179,11 @@ theorem guard_of_resultsRefined (hO : O.Sound) (hTW : O.Answered) (hRP : R.progr
     exact ⟨fuel, w, hw, hvh⟩
   obtain ⟨Ts, U1, rfl⟩ | ⟨ps, U1, rfl⟩ : (∃ Ts U1, T = .FunctionType Ts U1) ∨ (∃ ps U1, T = .PiType ps U1) := by
     cases T <;> simp_all [isArrow]
-  · simp only [codomTy] at hres
+  · simp only [fnResultTy] at hres
     subst hres
     obtain ⟨fuel, w, hw, hv⟩ := href _ hRA
     exact ⟨fuel, w, by simpa [env_bind, refParams, bindsOf] using hw, hv⟩
-  · simp only [codomTy] at hres
+  · simp only [fnResultTy] at hres
     subst hres
     have hl : (param_ids ps).length = vs.length := by
       have := hargs.length_eq
@@ -202,7 +202,7 @@ have the same results, the results of the closure of the body are refined (`Resu
 of `TCVA` at `U`, and the guard gives `TCVA` Booleans: where the closure of the body has a result,
 the guard passes. -/
 theorem appAgree_guardWrap (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
-    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : codomTy T = .RefinementType y B p)
+    (hT : isArrow T = true) (hA : ∀ T v, A T v → Ask.admitted O P T v) (hres : fnResultTy T = .RefinementType y B p)
     (hRR : ResultsRefined O R T (.ClosureV cps c (.Env [] [])))
     (hself : AppAgree O A P P' (erase_all (paramTys T)) (.ClosureV cps c (.Env [] []))
       (.ClosureV cps c (.Env [] [])))
@@ -390,7 +390,7 @@ theorem appAgree_guardWrap_interp (hTW : O.Answered) {R : InputRead}
     (hRP : R.program = .Program fs cs ss is eq ft)
     (hA : ∀ T v, A T v → Ask.admitted O (.Program fs cs ss is eq ft) T v)
     {T B U : Ty} {y y0 : Id} {qs qs' : List Id} {c p : Expr} (hT : isArrow T = true)
-    (hres : codomTy T = .RefinementType y B p) (hRR : ResultsRefined O R T (interpClosure T qs c))
+    (hres : fnResultTy T = .RefinementType y B p) (hRR : ResultsRefined O R T (interpClosure T qs c))
     (hself : AppAgree O A (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) (erase_all (paramTys T))
       (interpClosure T qs c) (interpClosure T qs c))
     (hft : AppTyped O A (.Program fs cs ss is eq ft) (erase_all (paramTys T)) U (interpClosure T qs c))
