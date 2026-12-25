@@ -7,6 +7,7 @@ public import Inox.Joined.LamTR
 public import Inox.Joined.Names
 public import Inox.Joined.SameValue
 public import Inox.Joined.StepCtx
+public import Inox.Steps.Values
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -92,8 +93,8 @@ def lamStepAt (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : Opt
 that is the same up to the bodies of the function values in it. -/
 def lamBodyStep? (R : InputRead) (x : Bool) (e : Expr) (s : Step) : Option Expr :=
   if x then stepV R.ctors R.sorts R.funs R.extEq s [] s.pos e
-  else rewriteAt (fun Fs t => if ruleCheck R.ctors R.sorts s.rule Fs t s.result ||
-      Inox.Steps.stepCheck s.rule Fs t s.result then some s.result else none)
+  else rewriteAt (fun Fs t => if Inox.Steps.Values.valCheck R.funs R.ctors R.sorts s.rule Fs t s.result
+      then some s.result else none)
     (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e
 
 /-- `e` after the step `s`, if it holds (`lamBodyStep?`, `lamStepAt`), where the variables have values
@@ -119,11 +120,12 @@ def lamStepBack (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (s : Step) : O
   if (lamStepAt R Γ e' { s with result := t }).any (exprEq 1000 · e) then some e' else none
 
 /-- `e` after the step `s`, if it holds and also fails exactly where `e` does (`revCheck`, `factLit`),
-as the expansion of a variable of a let does. -/
+as the expansion of a variable of a let does, or with some more fuel (`bothCheck`). -/
 def lamBodyStepRev? (R : InputRead) (e : Expr) (s : Step) : Option Expr :=
   rewriteAt (fun Fs t => if expandCheck Fs t s.result ||
-        (ruleCheck R.ctors R.sorts s.rule Fs t s.result || Inox.Steps.stepCheck s.rule Fs t s.result) &&
-        (revCheck R.ctors R.sorts s.rule Fs t s.result || Inox.Steps.Exact.factLit Fs t s.result) then some s.result else none)
+        Inox.Steps.Values.valCheck R.funs R.ctors R.sorts s.rule Fs t s.result &&
+          (revCheck R.ctors R.sorts s.rule Fs t s.result || Inox.Steps.Exact.factLit Fs t s.result) ||
+        Inox.Steps.Values.bothCheck R.funs R.ctors R.sorts s.rule Fs t s.result then some s.result else none)
     (fun Fs t t' => revCheck R.ctors R.sorts s.rule Fs t t') [] s.pos e
 
 /-- `e` after the step `s`, if `lamBodyStepRev?` takes it, or if it has a value only where `e` has it
@@ -300,18 +302,14 @@ theorem lamBodyStep?_runTo (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (h
       split at ht
       · next hc =>
         cases ht
-        rcases Bool.or_eq_true_iff.mp hc with hc | hc
-        · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+        exact Inox.Steps.Values.valCheck_refines hO Inox.FLocal.asmC_local hc
       · cases ht
     · intro Fs t t' ht hq
       split at ht
       · next hc =>
         cases ht
-        refine revCheck_equiv (P := R.program) rfl ?_ hq
-        rcases Bool.or_eq_true_iff.mp hc with hc | hc
-        · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+        exact revCheck_equiv (P := R.program) rfl
+          (Inox.Steps.Values.valCheck_refines hO Inox.FLocal.asmC_local hc) hq
       · cases ht
 
 theorem lamBodyStep_runTo (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -367,20 +365,20 @@ theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead}
   | some e1 =>
     simp only [Option.some_or, Option.getD_some]
     intro fuel env v _ hv
-    refine ⟨fuel, v, ?_, .inl rfl⟩
-    refine (rewriteAt_equiv (P := R.program) hO Inox.FLocal.asmC_local ?_ [] s.pos e e1 h fuel env (by simp)).trans hv
+    have hb := Inox.Steps.rewriteAt_both (A := asmC noGraph O R.program) (P := R.program) hO
+      Inox.FLocal.asmC_local ?_ [] s.pos e e1 h
+    · obtain ⟨-, m, -, hm⟩ := hb fuel env (by simp)
+      exact ⟨m, v, hm.ok hv, .inl rfl⟩
     intro Fs t t' ht
     split at ht
     · next hc =>
       cases ht
-      rcases Bool.or_eq_true_iff.mp hc with hc | hc
-      · exact expandCheck_equiv hc
-      rw [Bool.and_eq_true] at hc
-      refine (Bool.or_eq_true_iff.mp hc.2).elim (revCheck_equiv (P := R.program) rfl ?_)
-        Inox.Steps.Exact.factLit_equiv
-      rcases Bool.or_eq_true_iff.mp hc.1 with hc | hc
-      · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-      · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with (hc | ⟨hc, hr⟩) | hc
+      · exact Inox.Steps.both_of_equiv (expandCheck_equiv hc)
+      · exact Inox.Steps.both_of_equiv (hr.elim (revCheck_equiv (P := R.program) rfl
+          (Inox.Steps.Values.valCheck_refines hO Inox.FLocal.asmC_local hc)) Inox.Steps.Exact.factLit_equiv)
+      · exact Inox.Steps.Values.bothCheck_both hO Inox.FLocal.asmC_local hc
     · cases ht
 
 /-- What each step keeps, the steps of the simplification keep. -/

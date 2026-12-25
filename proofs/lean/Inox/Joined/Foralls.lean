@@ -3768,20 +3768,20 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
       ps.length == ks.length && ps'.length == ks.length &&
       (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks) ||
         !S.hasQuots && (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks) ||
+          (bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks) ||
           funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimpG R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks)) ||
+          (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks)) ||
         -- the calls of functions that the query has no function for, as their bodies
         !S.hasQuots && funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
           (inlBody R.funs R.ctors R.sorts (fun h => (S.funs h none).isSome || (S.gfuns h).isSome) ps
-            (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b))
+            (bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b))
           b' k (paramsFresh ps' ks) ||
         -- next to quotients, the simplified body where it only rearranges the body, also with the
         -- calls of functions that the query has no function for as their bodies, but for those that
         -- read representations (`selFn`), which the graph of the input answers, and without the
         -- lets of the variables that these calls are given
         S.hasQuots && (
-          let b1 := bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
+          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
           SameBody.sameBody ps b b1 &&
             (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b1 b' k (paramsFresh ps' ks) || (
               let b2 := inlBody R.funs R.ctors R.sorts
@@ -3791,13 +3791,13 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
                   (paramsFresh ps' ks)))) ||
         -- under partial functions, with the lets in place whose values it evaluates first
         S.isPartial && (
-          let b1 := bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
+          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
           let low (b : Expr) : Bool := funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
             (flatBody S R ps ks b) b' k (paramsFresh ps' ks)
           low b || (!S.hasQuots || SameBody.sameBody ps b b1) && low b1))
   | _, _ => false
 
-theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Selects Gs] {R : InputRead}
+theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) (hTW : O.Answered) {S : LSig} [S.Selects Gs] {R : InputRead}
     {P : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK} (h : funCheck S R P f o g ks k = true)
     (hQ : S.hasQuots = false → Gs = noGraph) (hGc : ∀ f, selFn R.funs f = false → Gs.call f = none) :
@@ -3807,6 +3807,8 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Se
         params.length = ks.length ∧ params'.length = ks.length ∧
         BodyTo Gs O R.program S params ks k body body1 ∧
         Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k := by
+  have hft : R.total = true → (if R.total then FunctionTypes.TotalFunctions else .PartialFunctions) =
+      .TotalFunctions := fun h => by rw [h]; rfl
   unfold funCheck at h
   split at h
   · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
@@ -3818,15 +3820,15 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Se
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        bodySimp_to hO S R.simps ps ks k b,
+        bodySimp_to hO hTW hft S R.simps ps ks k b,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        bodySimpG_to hO S R.simps ps ks k b,
+        bodySimpG_to hO hTW hft S R.simps ps ks k b,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        inlBody_to hO ⟨_, _, _, rfl⟩ _ (fun _ _ => rfl) (bodySimp_to hO S R.simps ps ks k b),
+        inlBody_to hO ⟨_, _, _, rfl⟩ _ (fun _ _ => rfl) (bodySimp_to hO hTW hft S R.simps ps ks k b),
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, sameBody_to hs,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
@@ -3846,7 +3848,7 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} [S.Se
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
       rcases hq with hq | hs
       · cases hQ (by simpa using hq)
-        exact bodySimp_to hO S R.simps ps ks k b
+        exact bodySimp_to hO hTW hft S R.simps ps ks k b
       · exact sameBody_to hs
   · cases h
 
@@ -5021,7 +5023,7 @@ def bodyGuards (L : Link) (R : InputRead) : List (List (Id × Expr) × List Para
     match lookup_fun R.funs (L.fn f), S.funs (L.fn f) (L.θs.lookup f) with
     | .Ok (.FunDef _ tp ps _ _ b), some (_, ks, _) =>
       let S := S.scope (L.θs.lookup f) tp
-      guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b)
+      guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b)
     | _, _ => []
 
 /-- The lambdas of the bodies of the functions of `φ`, with the types of the instance in place of the
@@ -5643,7 +5645,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- the bodies of the functions are matched after the steps of their simplifications, if these hold
   -- without the kinds of the parameters
   let simp : List Id → Expr → Expr := fun ps b =>
-    bodySimp R.funs R.ctors R.sorts (!R.total) ⟨fun _ _ => none, fun _ => []⟩ R.simps ps [] b
+    bodySimp R.funs R.ctors R.sorts R.total (!R.total) ⟨fun _ _ => none, fun _ => []⟩ R.simps ps [] b
   let F := Link.found R r simp
   let T := own ++ T
   let F : Names := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x), rich }

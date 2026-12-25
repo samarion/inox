@@ -1167,7 +1167,7 @@ theorem firstOrder_tys [ByResults] {xq : LK → Bool} {M : List (Id × List Ty �
   exact htys
 
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
-theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true) {Gs G : Graph}
+theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hTW : O.Answered) {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true) {Gs G : Graph}
     [(L.sig R).Selects Gs] (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
@@ -1211,7 +1211,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
       obtain ⟨hfn, hθ⟩ := nameAt_spec hn
       have hc := hfuns (h, g) hm
       simp only [hfn, hθ, hf] at hc
-      exact fun _ => funCheck_sound hO hc hGs hGc
+      exact fun _ => funCheck_sound hO hTW hc hGs hGc
     ctors := ctors_link hquotF rfl hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk
       fun t ht => (htdc t ht).1
     none := fun f o g ks k h h' => .inl (hGn f o g ks k h h')

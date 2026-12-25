@@ -6,7 +6,7 @@ public import Inox.Lowered.Kinds
 public import Inox.Lowered.Shape
 public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
-public import Inox.FLocal
+public import Inox.Levels
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -2782,13 +2782,13 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 
 /-- The body `b1` may stand for `b`, the body of a function of the input of the parameters
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
-has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
-decided (`Asm`) from the variables that they capture, and in a program with partial functions it
+has the value of `b` where `b` has one, with the same fuel and at every level of the truth of
+quantifiers and of assumptions (`FMono.Lv`), and in a program with partial functions it
 is stuck where `b` is, and terminates only where `b` does. The constructors that the kinds of `S` are about are those of `Ps`,
 at the type arguments of their instances. -/
 def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK)
     (k : LK) (b b1 : Expr) : Prop :=
-  ∀ A : Asm, A.Le (asmC Gs O Ps) → Inox.FLocal.ALocal A →
+  ∀ A : Asm, Inox.FMono.Lv Gs O Ps A → Inox.FLocal.ALocal A →
     (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps) →
     ∀ (Cd : Vals) tys vs bs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,

@@ -1082,7 +1082,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hSel0 : (L.sig R).Selects Gs := selects_classGraph hC hRQ.quots
   have hFi : Funs Gs O R.program (linkProgram R r L) (L.sig R).invB := by
     intro f o g ks k hf
-    exact fun _ => funCheck_sound hO (hIk f o g ks k hf).1
+    exact fun _ => funCheck_sound hO hTW.toAnswered (hIk f o g ks k hf).1
       (fun h => absurd (hRQ.hasQuots.symm.trans h) (by simp)) (srcGraph_call_none E O R F)
   have hFO : L.firstOrder = true := by
     have h := hchk
@@ -1438,7 +1438,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
         exact absurd he (hs.1.2 q hq)
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
-    firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
+    firstOrder_lowers hO hTW.toAnswered hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
       (srcGraph_call_none E O R F)
       (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hGl)
       (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)

@@ -188,7 +188,8 @@ theorem unfoldAt_keeps (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) {t 
       obtain rfl := hd x y (hm _ (List.mem_singleton.mpr rfl))
       exact Equivalent.lookup_refl _ _ fun v _ => Equivalent.eqv_refl v⟩ hm
   refine truth_val hO (fun w hw => ⟨max n m1, ?_⟩) hm1
-  have hl := letArgs_eval (O := O) (P := P) (k := max n m1) (tys := []) (vs := vs) (b := q) (vs' := vs) ha
+  have hl := letArgs_eval (As := asmC noGraph O P) (O := O) (P := P) (k := max n m1) (tys := []) (vs := vs) (b := q) (vs' := vs)
+    Inox.FLocal.asmC_local ha
     fun _ _ _ _ => rfl
   have hs : Le (feval_list noGraph O P n (.Env [] vs) args)
       (feval_list noGraph O P (max n m1) (.Env [] vs) args) :=
@@ -197,7 +198,7 @@ theorem unfoldAt_keeps (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) {t 
   obtain ⟨bs', vs'', hbs', hz, hl⟩ := hl
   rw [hbs] at hbs'
   cases hbs'
-  rw [hl, unfold_env hbs hz hb]
+  rw [hl, unfold_env Inox.FLocal.asmC_local hbs hz hb]
   exact (Inox.FMono.feval_mono_all hO (Int.le_max_right _ _) _ _).ok hw
 
 /-- The body of a function holds or fails as the call does. -/
@@ -207,7 +208,8 @@ theorem unfoldAt_back (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) {t q
     ∃ m, ftruth noGraph O P m (.Env [] vs) t = .Ok r := by
   obtain ⟨f, tps, args, g, tparams, ids, pts, U, body, q, rfl, hf, rfl, ha, hb, prs, hp, hd⟩ := unfoldAt_spec h
   obtain ⟨v, hv, hr⟩ := valT_of_truth ht
-  have hl := letArgs_eval (O := O) (P := P) (k := n) (tys := []) (vs := vs) (b := q) (vs' := vs) ha
+  have hl := letArgs_eval (As := asmC noGraph O P) (O := O) (P := P) (k := n) (tys := []) (vs := vs) (b := q) (vs' := vs)
+    Inox.FLocal.asmC_local ha
     fun _ _ _ _ => rfl
   cases hxs : feval_list noGraph O P n (.Env [] vs) args with
   | Stuck => rw [hxs] at hl; rw [hl] at hv; cases hv
@@ -215,7 +217,7 @@ theorem unfoldAt_back (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) {t q
   | Ok xs =>
     rw [hxs] at hl
     obtain ⟨bs, vs'', hbs, hz, hl⟩ := hl
-    rw [hl, unfold_env hbs hz hb] at hv
+    rw [hl, unfold_env Inox.FLocal.asmC_local hbs hz hb] at hv
     obtain ⟨m, hm⟩ := truth_of_valT hO hv hr
     obtain ⟨m1, hm1⟩ := ftruth_match_back hO hR hTW hp hd hm
     refine truth_val hO (fun w hw => ⟨max (max n m1) 0 + 1, ?_⟩) hm1

@@ -1002,6 +1002,7 @@ lowered body of the lambda does (`bodyReflB`). -/
 theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {all : Bool} {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] [G.Unfolds] {vs0 : List Value} (hD : Decides O R.program)
+    (hTW : O.TypingWF R.program)
     (hL : LamsLinked O R r L0 L G vs0)
     (hF : Defines G (linkProgram R r L0) (qryFun R r L))
     {M : SmtModel} {q : LamCode} {h c : Id} {ps : List Param} {b b' : Expr} {xs : List (Id × Ty)}
@@ -1073,7 +1074,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     obtain ⟨m, v, ha, he⟩ := appsTo_of_body hO hb2 (ps := ps) hcnd (fun h => ⟨_, h⟩) hA ha
     obtain ⟨m, ha⟩ := hap' ha
     exact ⟨m, v, ha, he⟩
-  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hL.sim hL.apps
+  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hTW.toAnswered hD hL.sim hL.apps
     hF hl he' hr hlen hj hB hcd rfl (appsTo_of_body hO hbb hcnd hap) hback hE hcs
         hH hVk hbs'
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff
@@ -1110,7 +1111,7 @@ theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
   obtain ⟨ps, b, h, c, xs, Ts, U, ks, k, b', vsI, vars, w, j, B, hlk, hpar, hname, hbb, hcnd, hl, hj, hB, hcd,
     hap, hap', hE, hEv, hcode⟩ := liftLam_at hO hRsp hD hTW hL hty hS hP hbs hEnv hw hcalls hV h hg
   simp only [liftFailOkB, hlk, hpar] at hf
-  exact ⟨vars, hE, failsIn_of_code hO hD hL hF
+  exact ⟨vars, hE, failsIn_of_code hO hD hTW hL hF
     hbb hl hpar hname hf hcnd hj hB hcd hap
     (fun ha => ⟨_, hap' ha⟩) hEv (fun _ h => by cases h) hcode⟩
 
@@ -1170,7 +1171,7 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
   obtain ⟨hCi, hname⟩ := hC
   obtain rfl : C = .IntegerType := by cases C <;> simp_all
   intro hg
-  refine ⟨bs, ⟨hEnv, fun z T hz => ?_⟩, failsIn_of_code hO hD hL hF hbb hl hpar hname hfe
+  refine ⟨bs, ⟨hEnv, fun z T hz => ?_⟩, failsIn_of_code hO hD hTW hL hF hbb hl hpar hname hfe
     (lamCond_true hO hL hty hS hP hEnv hw hcalls hV (envOk_caps hcap) hg) hj hB hcd (fun h => ⟨_,
         h⟩) (fun h => ⟨_, h⟩) (envOk_caps hcap) (hL.names bs hbs) hcode⟩
   obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))

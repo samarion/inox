@@ -9,6 +9,7 @@ public import Inox.Joined.Truth
 public import Inox.ParamFacts
 public import Inox.SameValues
 public import Inox.Simplified
+public import Inox.Steps.Eta
 public import Inox.Steps.Exact
 public import Inox.Steps.LetNames
 public import Inox.Steps.Valued
@@ -6237,26 +6238,26 @@ section
 variable {O : Oracle} {P : Program} {S : Bool}
 
 /-- Where the values of an expression are Booleans, it holds or fails as its result says. -/
-theorem truth4_of_bool {fuel : Int} {env : Env} {e : Expr}
-    (h : ∀ v, feval noGraph O P fuel env e = .Ok v → ∃ b, v = .BoolV b) :
-    truth4 (ftruth noGraph O P fuel env e) = res4 (feval noGraph O P fuel env e) := by
+theorem truth4_of_bool {As : Asm} {fuel : Int} {env : Env} {e : Expr}
+    (h : ∀ v, fevalA As noGraph O P fuel env e = .Ok v → ∃ b, v = .BoolV b) :
+    truth4 (ftruthA As noGraph O P fuel env e) = res4 (fevalA As noGraph O P fuel env e) := by
   have hf : Inox.FMono.propForm e = false := by
     refine Bool.eq_false_iff.mpr fun hp => ?_
     obtain ⟨b, hb⟩ := h _ (Inox.FMono.feval_propForm hp)
     cases hb
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
-  cases hv : feval noGraph O P fuel env e with
+  cases hv : fevalA As noGraph O P fuel env e with
   | Ok v => obtain ⟨b, rfl⟩ := h v hv; rfl
   | Stuck => rfl
   | OutOfFuel => rfl
 
 /-- Where an expression of Boolean shape has a result, it holds or fails as that says. -/
-theorem truth4_boolShaped {fuel : Int} {env : Env} {e : Expr} (h : boolShaped 1000 e = true) :
-    truth4 (ftruth noGraph O P fuel env e) = res4 (feval noGraph O P fuel env e) := by
+theorem truth4_boolShaped {As : Asm} {fuel : Int} {env : Env} {e : Expr} (h : boolShaped 1000 e = true) :
+    truth4 (ftruthA As noGraph O P fuel env e) = res4 (fevalA As noGraph O P fuel env e) := by
   have hf : Inox.FMono.propForm e = false := by
     cases e <;> first | rfl | (exfalso; simp [boolShaped] at h)
   rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
-  cases hv : feval noGraph O P fuel env e with
+  cases hv : fevalA As noGraph O P fuel env e with
   | Ok v =>
     obtain ⟨b, rfl⟩ := boolShaped_bool fuel env 1000 e h hv
     rfl
@@ -6265,11 +6266,11 @@ theorem truth4_boolShaped {fuel : Int} {env : Env} {e : Expr} (h : boolShaped 10
 
 /-- The results of an expression as an atom of a Boolean shape and of a proposition are ones
 that `PairOk` allows. -/
-theorem pairOk_val {fuel : Int} {env : Env} {a : Expr} :
-    PairOk (res4 (feval noGraph O P fuel env a), truth4 (ftruth noGraph O P fuel env a)) = true := by
+theorem pairOk_val {As : Asm} {fuel : Int} {env : Env} {a : Expr} :
+    PairOk (res4 (fevalA As noGraph O P fuel env a), truth4 (ftruthA As noGraph O P fuel env a)) = true := by
   by_cases hf : Inox.FMono.propForm a = false
   · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
-    cases hv : feval noGraph O P fuel env a with
+    cases hv : fevalA As noGraph O P fuel env a with
     | Ok v => cases v <;> simp [res4, PairOk, Inox.FMono.leafT, truth4]
     | Stuck => simp [res4, PairOk]
     | OutOfFuel => simp [res4, PairOk, Inox.FMono.leafT, truth4]
@@ -6279,13 +6280,13 @@ theorem pairOk_val {fuel : Int} {env : Env} {a : Expr} :
 
 /-- What `teval` gives a proposition where its atoms have their results in `env` is whether it
 holds. -/
-theorem teval_sound (fuel : Int) (env : Env) :
-    ∀ n e r, teval (fun a => res4 (feval noGraph O P fuel env a))
-        (fun a => truth4 (ftruth noGraph O P fuel env a)) n e = some r →
-      truth4 (ftruth noGraph O P fuel env e) = r
+theorem teval_sound {As : Asm} (fuel : Int) (env : Env) :
+    ∀ n e r, teval (fun a => res4 (fevalA As noGraph O P fuel env a))
+        (fun a => truth4 (ftruthA As noGraph O P fuel env a)) n e = some r →
+      truth4 (ftruthA As noGraph O P fuel env e) = r
   | 0, _, _, h => by simp [teval] at h
   | n + 1, e, r, h => by
-    have ih := teval_sound fuel env n
+    have ih := teval_sound (As := As) fuel env n
     unfold teval at h
     split at h
     · next a =>
@@ -6293,7 +6294,7 @@ theorem teval_sound (fuel : Int) (env : Env) :
       have := ih a r0 h0
       rw [ftruthA]
       revert this
-      cases ftruth noGraph O P fuel env a <;> (intro h; subst h; rfl)
+      cases ftruthA As noGraph O P fuel env a <;> (intro h; subst h; rfl)
     · cases h; rw [ftruthA, ftruth_allA]; rfl
     · next a es =>
       rw [ftruthA, ftruth_allA]
@@ -6303,20 +6304,20 @@ theorem teval_sound (fuel : Int) (env : Env) :
         have hes := ih (.PropAnd es) r h
         rw [ftruthA] at hes
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢; exact hes
         | _ => intro ha; simp [truth4] at ha
       · next h1 =>
         cases h
         have ha := ih a _ h1
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢
         | _ => intro ha; simp [truth4] at ha
       · next r0 hr1 hr2 =>
         have ha := ih a _ h
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x =>
           cases x <;> intro ha <;> simp only [truth4] at ha <;> subst ha <;>
             first | exact absurd h hr1 | exact absurd h hr2
@@ -6330,7 +6331,7 @@ theorem teval_sound (fuel : Int) (env : Env) :
         cases h
         have ha := ih a _ h1
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢
         | _ => intro ha; simp [truth4] at ha
       · next h1 =>
@@ -6338,13 +6339,13 @@ theorem teval_sound (fuel : Int) (env : Env) :
         have hes := ih (.PropOr es) r h
         rw [ftruthA] at hes
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢; exact hes
         | _ => intro ha; simp [truth4] at ha
       · next r0 hr1 hr2 =>
         have ha := ih a _ h
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x =>
           cases x <;> intro ha <;> simp only [truth4] at ha <;> subst ha <;>
             first | exact absurd h hr1 | exact absurd h hr2
@@ -6357,20 +6358,20 @@ theorem teval_sound (fuel : Int) (env : Env) :
         have ha := ih a _ h1
         have hb := ih b r h
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢; exact hb
         | _ => intro ha; simp [truth4] at ha
       · next h1 =>
         cases h
         have ha := ih a _ h1
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x => cases x <;> intro ha <;> simp [truth4] at ha ⊢
         | _ => intro ha; simp [truth4] at ha
       · next r0 hr1 hr2 =>
         have ha := ih a _ h
         revert ha
-        cases ftruth noGraph O P fuel env a with
+        cases ftruthA As noGraph O P fuel env a with
         | Ok x =>
           cases x <;> intro ha <;> simp only [truth4] at ha <;> subst ha <;>
             first | exact absurd h hr1 | exact absurd h hr2
@@ -6770,12 +6771,14 @@ def ruleV0 (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe :
   else none
 
 /-- `ruleV0`, or a step of `logic` between terms of Boolean values that have the same results, or that
-are the same up to the names and the atoms of their lets (`letNamesCheck`). -/
+are the same up to the names and the atoms of their lets (`letNamesCheck`), or `eta` of a term whose
+values are constructions (`etaE`). -/
 def ruleV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool) (s : Step)
     (sp : Bool) (Fs : List Fact) (B : List Id) (G : List (Id × Expr)) (t : Expr) : Option Expr :=
   (ruleV0 cs ss fns fe s sp Fs B G t).or
     (if s.rule == "logic" && (boolTermEquiv fns cs Fs t s.result ||
-        Inox.Steps.LetNames.letNamesCheck (!sp) (G.map Prod.fst ++ factVars Fs) B t s.result) then
+        Inox.Steps.LetNames.letNamesCheck (!sp) (G.map Prod.fst ++ factVars Fs) B t s.result) ||
+        s.rule == "eta" && Inox.Steps.Eta.etaE fns cs ss sp Fs t s.result then
       some s.result else none)
 
 /-- The constructions of `c` with `n` fields are of the values of their arguments, up to closures also:
@@ -7288,6 +7291,11 @@ theorem ruleV_sound {fns : List FunDef}
   · split at ht
     · next h =>
       cases ht
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      swap
+      · have hk := Inox.Steps.Eta.etaE_both (As := asmC noGraph O P) hO Inox.FLocal.asmC_local hP
+          (Bool.and_eq_true_iff.mp h).2
+        exact ⟨refinesG_of (refinesX_of hk.1), fun hsp => stuckG_of_eq (hk.2 hsp)⟩
       rw [Bool.and_eq_true, Bool.or_eq_true] at h
       rcases h.2 with h | h
       swap
