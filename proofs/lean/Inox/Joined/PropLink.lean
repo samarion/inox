@@ -1196,13 +1196,13 @@ theorem feval_setA_of_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
     feval_setA A G O P fuel env e = .Ok (.SetV base xs) := by
   rw [feval_setA, h]
 
-theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
+theorem extMemLow_eval {A : Asm} {f : Int} {r : Bool} {Fk : Expr → Expr → LK → Bool}
     (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hMem : ∀ k a a' v v' A xs s' m, Fk a a' k = true → Rel k v v' →
       Rel (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
-        O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
-    {a s a' s' : Expr} {r : Bool} (hq : extMemLow S Γ Fk a s a' s' = true)
+        (ext_member O P xs v = r → O.set_contains Pq m xs' v' = .Ok r))
+    {a s a' s' : Expr} (hq : extMemLow S Γ Fk a s a' s' = true)
     (hh : ftruthA A Gs O P f env (.ExtElementOfSet a s) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.ElementOfSet a' s') = .Ok (.BoolV r) := by
   obtain ⟨k, hk, hs⟩ : ∃ k, Fk a a' k = true ∧ Fk s s' (.mset none k) = true := by
@@ -1216,16 +1216,16 @@ theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
   rw [fevalA, h1 m (le_trans (le_max_left _ _) hm),
     feval_setA_of_ok (h2 m (le_trans (le_max_right _ _) hm))]
   dsimp only [set_elems]
-  rw [hc, hex]
+  rw [hc hex]
 
-theorem extSubLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
+theorem extSubLow_eval {A : Asm} {f : Int} {r : Bool} {Fk : Expr → Expr → LK → Bool}
     (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A Gs O P f env e = .Ok v →
       ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
     (hSub : ∀ k a a' A xs s' B ys t' m, Fk a a' (.mset none k) = true →
       Rel (.mset none k) (.SetV A xs) s' → Rel (.mset none k) (.SetV B ys) t' →
       ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
-        O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
-    {s1 s2 s1' s2' : Expr} {r : Bool} (hq : extSubLow S Γ Fk s1 s2 s1' s2' = true)
+        (ext_subset O P xs ys = r → O.subset Pq m xs' ys' = .Ok r))
+    {s1 s2 s1' s2' : Expr} (hq : extSubLow S Γ Fk s1 s2 s1' s2' = true)
     (hh : ftruthA A Gs O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.SubsetOf s1' s2') = .Ok (.BoolV r) := by
   obtain ⟨k, hk1, hk2⟩ : ∃ k, Fk s1 s1' (.mset none k) = true ∧ Fk s2 s2' (.mset none k) = true := by
@@ -1239,7 +1239,7 @@ theorem extSubLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
   rw [fevalA, feval_setA_of_ok (h1 m (le_trans (le_max_left _ _) hm)),
     feval_setA_of_ok (h2 m (le_trans (le_max_right _ _) hm))]
   dsimp only [set_elems]
-  rw [hc, hsub]
+  rw [hc hsub]
 
 /-! ### The forms of `wrapLow` -/
 
@@ -1590,15 +1590,15 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   (hHF : ∀ γ env, Inv γ env → ∀ e e', HF γ e e' = true → ftruthA A Gs O P f env e = .Ok false →
     ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m e')
   (hO : O.Sound)
-  -- extensional memberships and inclusions of what is lowered are those of the query
+  -- extensional memberships and inclusions of what is lowered that hold, or don't, are those of the query
   (hMem : ∀ neg γ k a a' v v' A xs s' m, (if neg then FkN γ a a' k else FkP γ a a' k) = true →
     RelE neg k v v' → RelE neg (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
-      O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
+      (ext_member O P xs v = !neg → O.set_contains Pq m xs' v' = .Ok (!neg)))
   (hSub : ∀ neg γ k a a' A xs s' B ys t' m,
     (if neg then FkN γ a a' (.mset none k) else FkP γ a a' (.mset none k)) = true →
     RelE neg (.mset none k) (.SetV A xs) s' → RelE neg (.mset none k) (.SetV B ys) t' →
     ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
-      O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
+      (ext_subset O P xs ys = !neg → O.subset Pq m xs' ys' = .Ok (!neg)))
   -- propositions under assumptions and bindings are read in what they capture
   (hAL : Inox.FLocal.ALocal A)
   -- the conditions of assumptions of the query that `Gd` accepts are true

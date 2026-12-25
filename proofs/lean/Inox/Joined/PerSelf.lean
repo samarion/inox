@@ -138,16 +138,16 @@ omit [ByResults] in
 theorem resultTy_self {lo : List Ty} {up : Bool} : ∀ {T : Ty}, selfResTy lo (pCs P) (pSs P) up T = true → ResultTy P T
   | .FunctionType Ts U, h => by
     simp only [selfResTy, Bool.and_eq_true] at h
-    exact .fn (resultTy_self h.2.2)
+    exact .into (.fn trivial (resultTy_self h.2.2))
   | .TupleType Ts, h => by
     simp only [selfResTy, selfResTys_iff] at h
-    exact .tuple fun T hT => have := List.sizeOf_lt_of_mem hT; resultTy_self (h T hT)
+    exact .into (.tuple fun T hT => have := List.sizeOf_lt_of_mem hT; resultTy_self (h T hT))
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .RefinementType _ _ _, h => by
-    simp only [selfResTy, Bool.and_eq_true] at h; exact .fo h.1 (FoKeys.of_foKeys h.2)
+    simp only [selfResTy, Bool.and_eq_true] at h; exact .into (.fo h.1 (FoKeys.of_foKeys h.2))
 
 omit [ByResults] in
 /-- Values of type-checked closures have the same results as themselves. -/
@@ -218,10 +218,10 @@ omit [ByResults] in
 /-- Tuples with the same results have components with the same results. -/
 theorem sameRes_tuple_inv {Ts : List Ty} {a b : Value} (h : SameRes O P (.TupleType Ts) a b) :
     ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelTs (SameRes O P) Ts xs ys := by
-  generalize hT : Ty.TupleType Ts = T at h
-  induction h generalizing Ts with
-  | fo hF hk ha hb h =>
-    subst hT
+  have ⟨ha, hb⟩ := h.tcv
+  replace h := h.out
+  cases h with
+  | fo hF hk h =>
     obtain ⟨xs, rfl, tx⟩ := tcv_tuple ha
     obtain ⟨ys, rfl, ty⟩ := tcv_tuple hb
     refine ⟨xs, ys, rfl, rfl, ?_⟩
@@ -235,16 +235,9 @@ theorem sameRes_tuple_inv {Ts : List Ty} {a b : Value} (h : SameRes O P (.TupleT
       cases tx with | cons hx tx =>
       cases ty with | cons hy ty =>
       simp only [canonDs, List.cons.injEq] at h
-      exact ⟨.fo (hF T (.head _)) (hk T (.head _)) hx hy h.1,
+      exact ⟨sameRes_fo (hF T (.head _)) (hk T (.head _)) hx hy h.1,
         ih _ tx _ ty (fun T h => hF T (.tail _ h)) h.2 (fun T h => hk T (.tail _ h))⟩
-  | nil => cases hT; exact ⟨[], [], rfl, rfl, trivial⟩
-  | cons h _ _ ih =>
-    cases hT
-    obtain ⟨_, _, e1, e2, t⟩ := ih rfl
-    cases e1; cases e2
-    exact ⟨_, _, rfl, rfl, h, t⟩
-  | fn => cases hT
-  | adt => cases hT
+  | tuple hl => exact ⟨_, _, rfl, rfl, hl⟩
 
 /-- At the types of `selfResTy`, values with the same results are the same as functions, or the other way around. -/
 theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') :
@@ -285,7 +278,7 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
         intro xs hx
         exact perL_iff_relTs.2 (relTs_imp (fun T hT => (ihT T hT).1 (hTs T hT))
           (relTs_of_tcv (fun T hT _ => sameRes_self hO hTW (resultTy_self (hTs T hT))) hx))
-      refine .fn hr hf hg (fun xs a hx ⟨n, h⟩ => ?_) (fun xs b hx ⟨n, h⟩ => ?_) fun xs a b hx ⟨n, h⟩ ⟨m, h'⟩ => ?_
+      refine .into ⟨.into (.fn trivial hr), hf, hg⟩ <| .fn (fun xs a hx ⟨n, h⟩ => ?_) (fun xs b hx ⟨n, h⟩ => ?_) fun xs a b hx ⟨n, h⟩ ⟨m, h'⟩ => ?_
       · obtain ⟨m, s, hs, -⟩ := (ha xs xs (self hx)).2.1 n a h
         exact ⟨s, m, hs⟩
       · obtain ⟨m, s, hs, -⟩ := (ha xs xs (self hx)).2.2 n b h
@@ -315,7 +308,7 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
     simp only [selfResTy]
     exact ⟨fun h a b hab => perT_of_fo _ a b (perFo_fo h) (perFo_keysB h) hab.tcv.1 hab.tcv.2
         (tr_fo (trq_sameRes hab (tcv_tr hab.tcv.1)) (perFo_fo h)),
-      fun h a b hab => .fo (perFo_fo h) (perFo_keys h) (perT_tcvB hab).1 (perT_tcvB hab).2 ((perT_fo_iff h (fun _ h => by cases h)).1 hab).2⟩
+      fun h a b hab => sameRes_fo (perFo_fo h) (perFo_keys h) (perT_tcvB hab).1 (perT_tcvB hab).2 ((perT_fo_iff h (fun _ h => by cases h)).1 hab).2⟩
 termination_by T => sizeOf T
 
 /-- **Function values that needn't terminate are the same as themselves as functions**, at the types of

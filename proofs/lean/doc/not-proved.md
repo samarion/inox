@@ -206,6 +206,13 @@ asked is not proved.
   that compares values of quotients whose equivalences are propositions in
   operations on sets, or that compares values whose types the reader can't infer,
   is refused (`Inox.PropRead.gaps`).
+- **Differences of values without an end.** A datatype may come back to itself through the result of a function
+  that it holds, as `Stream(head: Int, tail: Unit => Stream)`. `O.ExtCoherent` says when two streams are equal from
+  whether the results of their tails are, which doesn't determine it where both go on without an end: an oracle may
+  take two streams with the same heads all along as different. The solver gives these one code. So the link lowers
+  an extensional equality that holds at such a type (`extTo`), and refuses one that doesn't hold, even where it
+  follows from an equality that the input assumes, as `cons(1, f) != cons(1, g)` where `f == g`
+  (`extensional-total-functions-in-a-stream.smt3`).
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean
@@ -372,7 +379,7 @@ tuples, sets, maps and the fields of datatypes too, has a key type that is `coun
 a part of such a type, which `count_upto` doesn't count. The fields of datatypes are checked once
 per sort (`keySorts`), so only the types that reach a map over a key type that isn't `countless`
 are refused. A type that fails `FoKeys` is refused where its normal form would be used: in the
-first-order types of the extensional equalities (`extTyOf`, `extIn`), at the first-order leaves
+first-order types of the extensional equalities (`extTyOf`, `extTo`, `extIn`), at the first-order leaves
 of the types that Inox gives by their parts (`knTy`, `knF`, `congTy`, `sameTy`), at the maps whose
 values hold functions (`knD`, `knR`, `sameTy`), at the keys of merged maps (`mergeKeyTy`,
 `mergeWide`), and at the parameters of the functions whose results may be sets of functions

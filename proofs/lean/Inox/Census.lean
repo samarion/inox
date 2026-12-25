@@ -414,7 +414,8 @@ def operandStr [ByResults] (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (�
     (Δ : Id → Option Ty) (a a' : Expr) (k : Inox.Lowered.LK) : String :=
   let T := Inox.Joined.kindTy R L k
   let t := tcE R.ctors R.sorts (Inox.Joined.instL (Inox.Joined.lamGtU R a)) [] (Inox.Joined.opCtx R L Γ Δ a) a
-  s!" [of {ppT 5 T}, ext {Inox.Joined.extTy R.program (erase T)}, checks at {t.map (ppT 5)}, variables " ++
+  s!" [of {ppT 5 T}, equal ones {Inox.Joined.extTo R.program (erase T)}, different ones {Inox.Joined.extIn R.program (erase T)}, " ++
+    s!"values {(Inox.Joined.xTy R L k).map fun U => (ppT 5 U, Inox.Joined.xOk R L false k (erase U), Inox.Joined.xOk R L true k (erase U), Inox.Joined.opTyped R L Γ Δ a U)}, checks at {t.map (ppT 5)}, variables " ++
     s!"{(Inox.Joined.opCtx R L Γ Δ a).map fun p => (p.1, ppT 4 p.2)}, lowered " ++
     s!"{Inox.Lowered.lowersCheck S 1000 Γ a (Inox.Joined.lamSubW L true a') k}: {ppE 6 (Inox.Joined.lamSubW L true a')}]"
 
@@ -546,7 +547,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     if litOk L W Γt Qt q' || holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q' then none
     else if Inox.PropRead.isPropE q then
-      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun neg e e' k => R.extEq && Inox.Joined.fkR S R L false neg (dataOf r) (sigsR r) Γt Γ R.declTys e e' k) false q q'} {falseBlameTop S R r L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}{
+      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S (Inox.Joined.boolExpr R.funs) (Inox.Joined.nsQ R) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R r L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 e (lamSub L e')) (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R r L) (L.wits R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun neg e e' k => R.extEq && Inox.Joined.fkR S R L false neg (dataOf r) (sigsR r) Γt Γ R.declTys e e' k) false q q' (operandStr S R L Γ R.declTys)} {falseBlameTop S R r L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}{
         -- the same where local definitions whose values may have none are lowered
         let L := { L with looseLets := true }
         if R.total then "" else s!"\n    with loose lets: {
