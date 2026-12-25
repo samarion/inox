@@ -41,7 +41,6 @@ structure ApplyLams (S : LSig) : Prop where
   fps : ∀ g, S.fps g = none
   nf : ∀ f, S.nf f = none
   tysI : ∀ t, S.tysI t = none
-  typFns : S.typFns = []
   qfn : ∀ T, S.qfn T = none
   typs : ∀ t, S.typs t = false
   invSorts : S.invSorts = []
@@ -108,6 +107,23 @@ structure UpPairs (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Val
       Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType s Ts)) (up v') ∧
       VK S.cmap C (fieldKindOfTy S.instOf (.ADTType s Ts)) (up v') v' CT
 
+/-- The typing functions of `S.typFns` (`UpOk`): their calls at the values of their datatypes of the query
+have Boolean values, and a value of the datatype of one that holds of it is lowered from the value of the
+input that `up` gives, of the type of the typing function. -/
+structure TypFnsUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+    (up : Value → Value) : Prop where
+  total : ∀ v' T g s' E tenv, (T, g, s') ∈ S.typFns → O.has_type P E v' (.ADTType s' []) = true →
+    ∃ b f0, ∀ f, f0 ≤ f → fcall G O P f g [] tenv [v'] = .Ok (.BoolV b)
+  guarded : ∀ v' T g s' E E', (T, g, s') ∈ S.typFns → env_types E = [] →
+    O.has_type P E' v' (.ADTType s' []) = true →
+    (∃ f tenv, fcall G O P f g [] tenv [v'] = .Ok (.BoolV true)) →
+    O.has_type Ps E (up v') T = true ∧
+      Has S.kinds Cd (fieldKindOfTy S.instOf T) (up v') ∧ VK S.cmap C (fieldKindOfTy S.instOf T) (up v') v' CT
+
+/-- Without typing functions, there is nothing to say of them. -/
+theorem typFnsUp_nil {up : Value → Value} (h : S.typFns = []) : TypFnsUp G O Ps P S C Cd CT up :=
+  ⟨fun _ _ _ _ _ _ hm => (by rw [h] at hm; cases hm), fun _ _ _ _ _ _ hm => (by rw [h] at hm; cases hm)⟩
+
 /-- Without quantifiers over data, each value stands for itself. -/
 theorem upPairs_nil : UpPairs O Ps P S C Cd CT id [] :=
   ⟨fun _ _ => rfl, fun _ => rfl, fun _ _ _ _ _ _ h => by cases h⟩
@@ -137,31 +153,46 @@ theorem sort_unique (hO : O.Sound) (hTP : O.TypingWF P) {v : Value} {s s' : Id} 
 
 open Classical in
 /-- Values of the input for each value of the query of the datatypes that `M` matches, each with one sort,
-give a function that `UpPairs` holds of. -/
-theorem upPairs_of (hO : O.Sound) (hTP : O.TypingWF P) {M : List (Id × List Ty × Id)}
+give a function that `UpPairs` holds of, which is `u0` at the values of the sorts `D`. -/
+theorem upPairs_of (hO : O.Sound) (hTP : O.TypingWF P) {M : List (Id × List Ty × Id)} (D : Id → Prop)
+    (u0 : Value → Value)
     (hM : ∀ m ∈ M, ∀ m' ∈ M, m.2.2 = m'.2.2 → m = m')
-    (h : ∀ m ∈ M, ∀ v' E', O.has_type P E' v' (.ADTType m.2.2 []) = true → ∃ v,
+    (h : ∀ m ∈ M, ¬ D m.2.2 → ∀ v' E', O.has_type P E' v' (.ADTType m.2.2 []) = true → ∃ v,
       (∀ E, env_types E = [] → O.has_type Ps E v (.ADTType m.1 m.2.1) = true) ∧
         Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v ∧
-        VK S.cmap C (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v v' CT) :
-    ∃ up, UpPairs O Ps P S C Cd CT up M := by
-  have key : ∀ v', ∃ v, ((¬ ∃ c t xs, v' = .ADTV c t xs) → v = v') ∧ ∀ m ∈ M, ∀ E',
+        VK S.cmap C (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v v' CT)
+    (hD : ∀ m ∈ M, D m.2.2 → ∀ v' E', O.has_type P E' v' (.ADTType m.2.2 []) = true →
+      (∀ E, env_types E = [] → O.has_type Ps E (u0 v') (.ADTType m.1 m.2.1) = true) ∧
+        Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) (u0 v') ∧
+        VK S.cmap C (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) (u0 v') v' CT) :
+    ∃ up, UpPairs O Ps P S C Cd CT up M ∧
+      ∀ v' s' E', D s' → O.has_type P E' v' (.ADTType s' []) = true → up v' = u0 v' := by
+  have key : ∀ v', ∃ v, ((¬ ∃ c t xs, v' = .ADTV c t xs) → v = v') ∧
+      (∀ s' E', D s' → O.has_type P E' v' (.ADTType s' []) = true → v = u0 v') ∧ ∀ m ∈ M, ∀ E',
       O.has_type P E' v' (.ADTType m.2.2 []) = true →
       (∀ E, env_types E = [] → O.has_type Ps E v (.ADTType m.1 m.2.1) = true) ∧
         Has S.kinds Cd (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v ∧
         VK S.cmap C (fieldKindOfTy S.instOf (.ADTType m.1 m.2.1)) v v' CT := by
     intro v'
+    by_cases hd : ∃ s' E', D s' ∧ O.has_type P E' v' (.ADTType s' []) = true
+    · obtain ⟨s', E', hs', ht⟩ := hd
+      refine ⟨u0 v', fun hn => absurd (sort_unique hO hTP ht ht).1 hn, fun _ _ _ _ => rfl,
+        fun m hm E1 ht' => ?_⟩
+      have he := (sort_unique hO hTP ht ht').2
+      exact hD m hm (he ▸ hs') v' E1 ht'
     by_cases hv : ∃ m ∈ M, ∃ E', O.has_type P E' v' (.ADTType m.2.2 []) = true
     · obtain ⟨m, hm, E', ht⟩ := hv
-      obtain ⟨v, hv⟩ := h m hm v' E' ht
-      refine ⟨v, fun hn => absurd (sort_unique hO hTP ht ht).1 hn, fun m' hm' E1 ht' => ?_⟩
+      obtain ⟨v, hv⟩ := h m hm (fun hs => hd ⟨_, _, hs, ht⟩) v' E' ht
+      refine ⟨v, fun hn => absurd (sort_unique hO hTP ht ht).1 hn,
+        fun s' E1 hs ht1 => absurd ⟨s', E1, hs, ht1⟩ hd, fun m' hm' E1 ht' => ?_⟩
       cases hM m hm m' hm' (sort_unique hO hTP ht ht').2
       exact hv
-    · exact ⟨v', fun _ => rfl, fun m hm E' ht => absurd ⟨m, hm, E', ht⟩ hv⟩
-  choose up h1 h2 using key
-  exact ⟨up, fun v hv => h1 v (by rintro ⟨c, t, xs, rfl⟩; cases hv),
+    · exact ⟨v', fun _ => rfl, fun s' E1 hs ht1 => absurd ⟨s', E1, hs, ht1⟩ hd,
+        fun m hm E' ht => absurd ⟨m, hm, E', ht⟩ hv⟩
+  choose up h1 h0 h2 using key
+  exact ⟨up, ⟨fun v hv => h1 v (by rintro ⟨c, t, xs, rfl⟩; cases hv),
     fun vs => h1 _ (by rintro ⟨c, t, xs, h⟩; cases h),
-    fun v' s Ts s' E E' hm hE ht => (h2 v' _ hm E' ht).imp_left fun h => h E hE⟩
+    fun v' s Ts s' E E' hm hE ht => (h2 v' _ hm E' ht).imp_left fun h => h E hE⟩, h0⟩
 
 /-- The constraint `q'` of the query that `holdsCheck` accepts for the constraint `q` of the input,
 without the typings, the witnesses and the guards of quantifiers over data, holds where `q` does, if
@@ -186,7 +217,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (hW : ∀ v' a c s' E', S.wraps a = some (c, s') → O.has_type P E' v' (.ADTType s' []) = true →
       ∃ i, v' = .ADTV c [] [.IntV i])
     (hBI : InvsBool O Ps) (hcl : Cd.DistColl O Ps) {up : Value → Value} {M : List (Id × List Ty × Id)}
-    (hU : UpPairs O Ps P S C Cd CT up M) {qd : Id → Bool}
+    (hU : UpPairs O Ps P S C Cd CT up M) (hTF : TypFnsUp G O Ps P S C Cd CT up) {qd : Id → Bool}
     (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
@@ -218,8 +249,8 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       data := hU.data
       wrap := hW
       tuple := hU.tuple
-      total := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
-      guarded := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
+      total := hTF.total
+      guarded := hTF.guarded
       inv := fun _ _ _ _ _ _ _ h => by rw [hS.invSorts] at h; cases h
       shapes := hC.shapes
       code := fun T _ h => by rw [hS.qfn] at h; cases h }

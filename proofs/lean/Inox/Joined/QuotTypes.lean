@@ -725,7 +725,13 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (hUp : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) →
       ∃ up, UpPairs O R.program (linkProgram R r L) (L.sig R)
         (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-        (quotVals (cmpSorts R.program) O R L es (R.Answers O)) (linkCT O (linkCd O R.program) R L) up M) :
+        (quotVals (cmpSorts R.program) O R L es (R.Answers O)) (linkCT O (linkCd O R.program) R L) up M ∧
+        TypFnsUp (baseGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O R.program (linkProgram R r L) (L.sig R)
+          (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+          (quotVals (cmpSorts R.program) O R L es (R.Answers O)) (linkCT O (linkCd O R.program) R L) up ∧
+        TypFnsUp (linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) O R.program (linkProgram R r L) (L.sig R)
+          (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+          (quotVals (cmpSorts R.program) O R L es (R.Answers O)) (linkCT O (linkCd O R.program) R L) up) :
     ∃ vs', let G := linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)
       QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) Own vs' ∧
       (∀ e ∈ r.equations, AnswerTy G (dataOf r) e ∧
