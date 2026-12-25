@@ -708,7 +708,7 @@ theorem noFn_foK {E : Id → Bool} : ∀ {k : LK}, foK E k = true → k.noFn = t
     simp only [LK.noFn, noFn_foK h.1.1, noFn_foK h.2, Bool.and_self]
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .prim, _ | .str, _ | .char, _ | .unit, _
   | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ | .data _, _ => by simp only [LK.noFn]
-  | .any, h | .code _, h | .fn _ _, h => by simp [foK] at h
+  | .any, h | .code _, h | .fn _ _, h | .truth, h => by simp [foK] at h
 /-- `noFn_foK` of each kind. -/
 theorem noFns_foKs {E : Id → Bool} : ∀ {ks : List LK}, foKs E ks = true → LK.noFns ks = true
   | [], _ => rfl

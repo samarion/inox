@@ -53,7 +53,8 @@ theorem tagsB_congr {S S' : LSig} (h : S.keyTyB = S'.keyTyB) {ds : List Id} :
   | .mset _ e, T => by cases T <;> simp only [tagsB, tagsB_congr h e]
   | .data _, _ | .tupd _ _, _ | .any, _ => by simp only [tagsB]
   | .int, _ | .prim, _ | .code _, _ | .wrap _, _ | .bool, _ | .bv _ _, _ | .char, _ | .real, _ | .unit, _
-  | .sbv _, _ | .fn _ _, _ | .fp _ _, _ | .rm, _ | .str, _ => by simp only [tagsB]
+  | .sbv _, _ | .fn _ _, _ | .fp _ _, _ | .rm, _ | .str, _
+  | .truth, _ => by simp only [tagsB]
 /-- `tagsB_congr` position by position. -/
 theorem tagsBs_congr {S S' : LSig} (h : S.keyTyB = S'.keyTyB) {ds : List Id} :
     ∀ (ks : List LK) (Ts : List Ty), tagsBs S ds ks Ts = tagsBs S' ds ks Ts
