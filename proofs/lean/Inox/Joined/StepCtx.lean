@@ -14,6 +14,7 @@ public import Inox.Joined.SplitCheck
 public import Inox.Joined.SplitProp
 public import Inox.Joined.TcvOfTyped
 public import Inox.Joined.UnfoldProp
+public import Inox.Joined.MergedAssumptions
 public import Inox.Joined.UnfoldStep
 public import Inox.LamBodies
 import all Inox.FEval
@@ -444,9 +445,10 @@ def casesCheck (fns : List FunDef) (keep : Bool) (Γ : List (Id × Ty)) (Fs : Li
     byCases keep b (possRes cs ss GT fns Γ) (Fs.filterMap Fact.expr?) t t'
 
 /-- Whether the propositions compare as those of `propCases`, where the types of the variables that
-`Γ` has are known, or whether they match up to the unfolding of a call (`matchCheck`). -/
+`Γ` has are known, or whether they match up to the unfolding of a call (`matchCheck`), or assume the
+same propositions and conditions (`mergeP`). -/
 def propCheck (fns : List FunDef) (Γ : List (Id × Ty)) (Fs : List Fact) (t t' : Expr) : Bool :=
-  matchCheck fns t t' ||
+  matchCheck fns t t' || mergeP false t t' ||
   propCases (fun a => if inCtx Γ a then possRes cs ss GT fns Γ a else [.val true, .val false, .stuck, .oof])
     (fun e => inCtx Γ e && isBoolE cs ss GT Γ e) (Fs.filterMap Fact.expr?) t t'
 
@@ -1115,9 +1117,11 @@ theorem propCheck_refines (hTW : O.TypingWF P) (hR : O.Respects) {GT : List (Cal
   obtain ⟨vars, rfl, -⟩ := id hH
   obtain ⟨hB, hV, ha⟩ := ctxH_keep hH
   simp only [propCheck, Bool.or_eq_true] at h
-  rcases h with h | h
+  rcases h with (h | h) | h
   · rw [show progFuns P = pFs P by cases P; rfl] at h
     exact matchCheck_truth hO hR hTW h ht
+  · have hk := mergeP_keeps hO hR hTW.toAnswered (Inox.FMono.Lv.asmC (G := noGraph) (P := P) hO) (Fs := []) h
+    exact (sim_of_keeps hO Inox.FLocal.asmC_local hk _ (fun _ h => by cases h) r).1 ⟨fuel, ht⟩
   refine propCases_sound hO (fun a r hr => ?_) (fun e he k v hv => ?_) (fun f hf => ?_) h ht
   · split
     · next hi =>

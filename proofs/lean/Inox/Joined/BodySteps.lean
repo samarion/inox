@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.MergedAssumptions
+public import Inox.Joined.UnfoldProp
 public import Inox.Steps.Exact
 public import Inox.Steps.Values
 public import Inox.Lowered.Relation
@@ -155,11 +156,18 @@ def stepRule (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (s 
     Inox.Steps.Values.bothCheck fns cs ss s.rule Fs t r || mergeP part t r
   then some r else none
 
+/-- The variables of `e` that have values where the facts `Fs` hold. -/
+def valuedVars (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (e : Expr) : List Id :=
+  (fvE e).filter fun x => (Inox.Steps.Values.valOf cs ss 100 Fs (.Variable x)).isSome
+
 /-- What the step `s` makes of the proposition `t`, where the facts `Fs` hold, if it keeps its
-truth. -/
-def stepRuleT (cs : List Constructor) (s : Step) (q : List Nat) : StepRule := fun part Fs t =>
+truth: a step of propositional logic, or one between propositions that match up to the names of the
+variables that they bind and to the unfolding of a call (`matchCheckIn`). -/
+def stepRuleT (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (s : Step)
+    (q : List Nat) : StepRule := fun part Fs t =>
   (placed q s.result t).bind fun r =>
-    if s.rule == "logic" && propLogic cs part Fs t r then some r else none
+    if s.rule == "logic" && propLogic cs part Fs t r ||
+      matchCheckIn fns (valuedVars cs ss Fs t) part t r then some r else none
 
 /-- `e` after the step `s`, if it holds where the facts `Fs` do. Where `part`, the step must keep
 the result both ways. The steps in the propositions that `e` assumes, and under these assumptions,
@@ -172,7 +180,7 @@ def bodyStep (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (to
     let p := s.pos.take (s.pos.length - k)
     let q := s.pos.drop (s.pos.length - k)
     (rewriteAt (stepRule fns cs ss s q part) (bothWays cs ss s.rule) Fs p e).or
-      (deep cs ss (stepRule fns cs ss s q) (stepRuleT cs s q) tot (2 * p.length + 2) part Fs p e)
+      (deep cs ss (stepRule fns cs ss s q) (stepRuleT fns cs ss s q) tot (2 * p.length + 2) part Fs p e)
 
 /-- `e` after those of its steps that hold, each where those before it that hold have been taken: a
 step in the body of a lambda or of a quantifier is left out, and the ones around it are taken. -/
@@ -211,7 +219,7 @@ def bodySimp (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (to
 section
 variable {As : Asm} {O : Oracle} {P : Program} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
 
-theorem bodyStep_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+theorem bodyStep_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
     {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
     {part : Bool} {Fs : List Fact} {s : Step} {e e' : Expr}
     (h : bodyStep fns cs ss tot part Fs s e = some e') : Keeps As O P part Fs e e' := by
@@ -254,7 +262,7 @@ theorem bodyStep_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv noG
         · exact Inox.Steps.both_of_equiv (revCheck_equiv rfl (hv hc) hp)
       · have hk := Inox.Steps.Values.bothCheck_both (A := A) (is := is) (eqm := eqm) (ft := ft) hO hA hc
         exact ⟨hk.refines, rev hk.refines, fun _ => hk⟩
-      · have hk := mergeP_keeps hO hL (Fs := Fs) hc
+      · have hk := mergeP_keeps hO hRsp hTW hL (Fs := Fs) hc
         exact ⟨hk.1, rev hk.1, hk.2⟩
     · cases ht
   rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
@@ -262,14 +270,21 @@ theorem bodyStep_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv noG
         (fun Fs t t' ht hq => (key _ hL _ Fs t t' ht).2.1 hq) _ _ _ _ h,
       fun hp => Inox.Steps.rewriteAt_both hO hA (fun Fs t t' ht => (key _ hL _ Fs t t' ht).2.2 hp) _ _ _ _ h⟩
   · refine (steps_ok hO hTW ht (fun A hA part Fs t t' h =>
-      have h := key A hA part Fs t t' h; ⟨h.1, h.2.2⟩) (fun A _ part Fs t t' h => ?_) hL _ _ _ _ _ _).1 h
+      have h := key A hA part Fs t t' h; ⟨h.1, h.2.2⟩) (fun A hA part Fs t t' h => ?_) hL _ _ _ _ _ _).1 h
     unfold stepRuleT at h
     obtain ⟨r, -, h⟩ := Option.bind_eq_some_iff.mp h
     split at h
-    · next hc => cases h; exact propLogic_sim (Bool.and_eq_true_iff.mp hc).2
+    · next hc =>
+      cases h
+      rcases Bool.or_eq_true_iff.mp hc with hc | hc
+      · exact propLogic_sim (Bool.and_eq_true_iff.mp hc).2
+      · refine matchCheckIn_sim (P := .Program fns cs ss is eqm ft) hO hRsp hTW hA hc fun y hy env hF => ?_
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (List.mem_filter.mp hy).2
+        obtain ⟨w, hw, -⟩ := Inox.Steps.Values.valOf_ok (n := 0) (hA.local hO) _ _ _ hk fun f hf => hF f hf 0
+        exact ⟨w, by simpa only [fevalA] using hw⟩
     · cases h
 
-theorem bodySteps_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+theorem bodySteps_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
     {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
     {part : Bool} {Fs : List Fact} :
     ∀ (steps : List Step) (e : Expr), Keeps As O P part Fs e (bodySteps fns cs ss tot part Fs steps e)
@@ -278,9 +293,9 @@ theorem bodySteps_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv no
     unfold bodySteps
     have h1 : Keeps As O P part Fs e ((bodyStep fns cs ss tot part Fs s e).getD e) := by
       cases h : bodyStep fns cs ss tot part Fs s e with
-      | some e' => exact bodyStep_keeps hO hTW hL hP h
+      | some e' => exact bodyStep_keeps hO hRsp hTW hL hP h
       | none => exact ⟨refines_refl, fun _ => .refl⟩
-    have h2 := bodySteps_keeps (part := part) (Fs := Fs) hO hTW hL hP steps
+    have h2 := bodySteps_keeps (part := part) (Fs := Fs) hO hRsp hTW hL hP steps
       ((bodyStep fns cs ss tot part Fs s e).getD e)
     exact ⟨refines_trans h1.1 h2.1,
       fun hp => (h1.2 hp).trans hO (h2.2 hp)⟩
@@ -486,7 +501,7 @@ theorem guardAt_equiv (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {Fs : List Fac
   obtain ⟨n, -, hn⟩ := List.exists_of_findSome?_eq_some h
   exact rewriteAt_equiv hO hA (fun Fs t t' ht => guardLam_equiv hO ht) Fs _ e e' hn
 
-theorem bodyStepG_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+theorem bodyStepG_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
     {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
     {part : Bool} {Fs : List Fact}
     {s : Step} {e e' : Expr} (h : bodyStepG fns cs ss tot part Fs s e = some e') :
@@ -496,13 +511,13 @@ theorem bodyStepG_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv no
   | some e1 =>
     rw [hb] at h
     cases h
-    exact bodyStep_keeps hO hTW hL hP hb
+    exact bodyStep_keeps hO hRsp hTW hL hP hb
   | none =>
     rw [hb] at h
     have he := guardAt_equiv (P := P) hO (hL.local hO) (by simpa using h)
     exact ⟨refines_of_equiv he, fun _ => Inox.Steps.both_of_equiv he⟩
 
-theorem bodyStepsG_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
+theorem bodyStepsG_keeps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hL : Inox.FMono.Lv noGraph O P As)
     {tot : Bool} (hP : ∃ is eqm ft, P = .Program fns cs ss is eqm ft ∧ (tot = true → ft = .TotalFunctions))
     {part : Bool} {Fs : List Fact} :
     ∀ (steps : List Step) (e : Expr), Keeps As O P part Fs e (bodyStepsG fns cs ss tot part Fs steps e)
@@ -511,9 +526,9 @@ theorem bodyStepsG_keeps (hO : O.Sound) (hTW : O.Answered) (hL : Inox.FMono.Lv n
     unfold bodyStepsG
     have h1 : Keeps As O P part Fs e ((bodyStepG fns cs ss tot part Fs s e).getD e) := by
       cases h : bodyStepG fns cs ss tot part Fs s e with
-      | some e' => exact bodyStepG_keeps hO hTW hL hP h
+      | some e' => exact bodyStepG_keeps hO hRsp hTW hL hP h
       | none => exact ⟨refines_refl, fun _ => .refl⟩
-    have h2 := bodyStepsG_keeps (part := part) (Fs := Fs) hO hTW hL hP steps
+    have h2 := bodyStepsG_keeps (part := part) (Fs := Fs) hO hRsp hTW hL hP steps
       ((bodyStepG fns cs ss tot part Fs s e).getD e)
     exact ⟨refines_trans h1.1 h2.1,
       fun hp => (h1.2 hp).trans hO (h2.2 hp)⟩
@@ -523,7 +538,7 @@ end
 /-- The body of a definition after its steps, with the guards of its lambdas, stands for the
 body. -/
 theorem bodySimpG_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hTW : O.Answered)
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered)
     {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig) (Θ : List (Id × Ty))
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
     BodyTo noGraph O (.Program fns cs ss is eqm ft) S Θ params ks k b
@@ -539,7 +554,7 @@ theorem bodySimpG_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {s
             (bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks) steps b
         | none => b) := by
     split
-    · exact bodyStepsG_keeps (As := A) hO hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b
+    · exact bodyStepsG_keeps (As := A) hO hRsp hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b
     · exact .refl
   obtain ⟨h1, h2⟩ := h0.trans hO (splitAll_keeps hO hL _)
   refine ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩, fun hp => ?_⟩
@@ -549,7 +564,7 @@ theorem bodySimpG_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {s
 
 /-- The body of a definition after its steps stands for the body. -/
 theorem bodySimp_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hTW : O.Answered)
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered)
     {tot : Bool} (ht : tot = true → ft = .TotalFunctions) (S : LSig) (Θ : List (Id × Ty))
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
     BodyTo noGraph O (.Program fns cs ss is eqm ft) S Θ params ks k b
@@ -565,7 +580,7 @@ theorem bodySimp_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss
             (bodyFacts fns ⟨S.kinds, S.dtargs⟩ Θ params ks) steps b
         | none => b) := by
     split
-    · exact bodySteps_keeps (As := A) hO hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b
+    · exact bodySteps_keeps (As := A) hO hRsp hTW hL ⟨is, eqm, ft, rfl, ht⟩ _ b
     · exact .refl
   obtain ⟨h1, h2⟩ := h0.trans hO (splitAll_keeps hO hL _)
   refine ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩, fun hp => ?_⟩

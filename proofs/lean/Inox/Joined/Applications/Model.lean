@@ -242,14 +242,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     obtain ⟨hfn, hθ⟩ := nameAt_spec hn
     have hc := hfuns (h, g) hm
     simp only [hfn, hθ, hf] at hc
-    exact fun _ => funCheck_sound hO hTW.toAnswered hc (fun _ => rfl) fun _ _ => rfl
+    exact fun _ => funCheck_sound hO hRsp hTW.toAnswered hc (fun _ => rfl) fun _ _ => rfl
   have hFb : Funs noGraph O R.program (linkProgram R r L0) (L.sig R).base := by
     intro f o g ks k hf
     obtain ⟨-, h, g0, hn, hm⟩ := rfuns_funs (L := L) (R := R) hf
     obtain ⟨hfn, hθ⟩ := nameAt_spec hn
     have hc := hrfuns (h, g0) hm
     simp only [hfn, hθ, show (L.sig R).rfuns f o = some (g, ks, k) from hf] at hc
-    exact fun _ => funCheck_sound hO hTW.toAnswered hc (fun _ => rfl) fun _ _ => rfl
+    exact fun _ => funCheck_sound hO hRsp hTW.toAnswered hc (fun _ => rfl) fun _ _ => rfl
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) :=
     ctors_link (fun _ _ _ h => by simp [Link.sig, hnq] at h) hLrefs hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))
@@ -3857,9 +3857,11 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           obtain ⟨c, hc0⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true
             (fun c hc => by cases hc; rfl) hf0 e0 hd
           -- the quantifier is the one of the constraint, up to the names of its parameters
-          obtain ⟨f0, hc⟩ := alphaLets_truth hO hRsp hTW e0 [] bs f1
-            (by unfold alphaLets; exact Bool.or_eq_true_iff.mpr (.inl hee))
-            (fun _ => rfl) hc0
+          obtain ⟨f0, hc⟩ := matchCheck_truth (t := e0) (t' := e) (n := f1) hO hRsp hTW
+            (by
+              have h0 : alphaLets [] e0 e = true := by unfold alphaLets; exact Bool.or_eq_true_iff.mpr (.inl hee)
+              simp only [matchCheck, h0, Bool.true_or])
+            hc0
           refine ⟨c, ?_, .inl ⟨f0, hc⟩⟩
           cases c
           · exact truthVal_false hO he ⟨f0, hc⟩

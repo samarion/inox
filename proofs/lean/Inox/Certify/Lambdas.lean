@@ -1669,7 +1669,7 @@ theorem lamCode_failsOn {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {all : B
   rw [hdisp _]
   intro hg
   have hcnd := lamCond_true hO hL hty hS hP hEnv hw hcalls hV (envOk_caps hcap) (ps := ps) hg
-  refine failsOn_of_clo hinst hO hTW.toAnswered hD hL.sim hL.apps
+  refine failsOn_of_clo hinst hO hRsp hTW.toAnswered hD hL.sim hL.apps
     hF hl he' hpar (tysBeq_eq _ _ hCf) (fun ws hws hQ => ?_) hr hlen hj hB hcd
     rfl (appsTo_of_body hO hbb hcnd fun h => ⟨_, h⟩) (appsTo_of_body hO hb1 hcnd fun h => ⟨_, h⟩)
     (envOk_caps hcap) (hL.names bs hbs)

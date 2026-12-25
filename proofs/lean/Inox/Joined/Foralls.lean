@@ -3797,7 +3797,7 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
           low b || (!S.hasQuots || SameBody.sameBody ps b b1) && low b1))
   | _, _ => false
 
-theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) (hTW : O.Answered) {S : LSig} [S.Selects Gs] {R : InputRead}
+theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {S : LSig} [S.Selects Gs] {R : InputRead}
     {P : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK} (h : funCheck S R P f o g ks k = true)
     (hQ : S.hasQuots = false → Gs = noGraph) (hGc : ∀ f, selFn R.funs f = false → Gs.call f = none) :
@@ -3820,15 +3820,15 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) (hTW : O.Answere
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        bodySimp_to hO hTW hft S _ R.simps ps ks k b,
+        bodySimp_to hO hRsp hTW hft S _ R.simps ps ks k b,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        bodySimpG_to hO hTW hft S _ R.simps ps ks k b,
+        bodySimpG_to hO hRsp hTW hft S _ R.simps ps ks k b,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        inlBody_to hO ⟨_, _, _, rfl⟩ _ (fun _ _ => rfl) (bodySimp_to hO hTW hft S _ R.simps ps ks k b),
+        inlBody_to hO ⟨_, _, _, rfl⟩ _ (fun _ _ => rfl) (bodySimp_to hO hRsp hTW hft S _ R.simps ps ks k b),
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, sameBody_to hs,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
@@ -3848,7 +3848,7 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) (hTW : O.Answere
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
       rcases hq with hq | hs
       · cases hQ (by simpa using hq)
-        exact bodySimp_to hO hTW hft S _ R.simps ps ks k b
+        exact bodySimp_to hO hRsp hTW hft S _ R.simps ps ks k b
       · exact sameBody_to hs
   · cases h
 

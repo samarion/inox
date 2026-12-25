@@ -2,6 +2,8 @@
 module
 
 public import Inox.Joined.DeepSteps
+public import Inox.Joined.UnfoldProp
+public import Inox.Steps.Assumed
 public import Inox.Steps.Exact
 public import Inox.Steps.Values
 import all Inox.FEval
@@ -19,6 +21,7 @@ of the bodies that they are in. With propositions, `(passume p (passume q b))` b
 assumption is read at a level below that of the body, and the conjunction at one level: there is
 one above the levels of all of them (`Lv`).
 
+Propositions are compared up to the names of the variables that they bind (`alphaLets`).
 `chainP` compares what is assumed in its order, which keeps the result both ways, and `coverP` asks
 only that what the new term assumes is among what the term does, which keeps the value. Boolean
 conditions count in the latter where they need no fuel (`flatE`), so that they hold at any level.
@@ -47,21 +50,17 @@ def passumed : Expr → List Expr × Expr
   | .PropAssume p a => (pconj p ++ (passumed a).1, (passumed a).2)
   | e => ([], e)
 
-/-- Whether the lists are the same. -/
+/-- Whether the propositions are the same, up to the names of the variables that they bind. -/
+def sameP (p p' : Expr) : Bool :=
+  exprEq 1000 p p' || alphaLets [] p p' && letsBound [] p
+
+/-- Whether the propositions of the lists are the same (`sameP`). -/
 def sameL (es es' : List Expr) : Bool :=
-  es.length == es'.length && (es.zip es').all fun (p, p') => exprEq 1000 p p'
+  es.length == es'.length && (es.zip es').all fun (p, p') => sameP p p'
 
 /-- `t` and `t'` assume the same propositions, in the same order, of the same body. -/
 def chainP (t t' : Expr) : Bool :=
   exprEq 1000 (passumed t).2 (passumed t').2 && sameL (passumed t).1 (passumed t').1
-
-theorem sameL_eq : ∀ {es es' : List Expr}, sameL es es' = true → es = es'
-  | [], [], _ => rfl
-  | [], _ :: _, h | _ :: _, [], h => by simp [sameL] at h
-  | a :: es, b :: es', h => by
-    simp only [sameL, List.length_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true,
-      beq_iff_eq, Nat.add_right_cancel_iff] at h
-    rw [exprEq_eq _ _ _ h.2.1, sameL_eq (es := es) (es' := es') (by simp [sameL, h.1, h.2.2])]
 
 /-- `r` under the assumptions of the propositions `ps`, one after the other. -/
 def underP (A : Asm) (env : Env) (r : Result Value) : List Expr → Result Value
@@ -81,6 +80,37 @@ variable {A : Asm} {O : Oracle} {P : Program} {env : Env}
 
 theorem tr_le (hO : O.Sound) {B B' : Asm} (h : B.Le B') {e : Expr} {r : Bool} (ht : Tr B O P env e r) :
     Tr B' O P env e r := ht.imp fun _ => ftruth_le hO h
+
+/-- The same propositions hold or fail alike. -/
+theorem sameP_tr (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hL : Lv noGraph O P A) {p p' : Expr}
+    (h : sameP p p' = true) (r : Bool) : Tr A O P env p r ↔ Tr A O P env p' r := by
+  obtain ⟨tys, vs⟩ := env
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · rw [exprEq_eq _ _ _ h]
+  · rw [Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := alphaLets_tr hO hR hTW hL (tys := tys) (vs := vs) (r := r) p [] vs h.1 fun _ => rfl
+    exact ⟨h1, h2 [] h.2 fun _ h => by cases h⟩
+
+/-- The same propositions are assumed alike. -/
+theorem sameP_as (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hL : Lv noGraph O P A) {p p' : Expr}
+    (h : sameP p p' = true) : A.as env p = A.as env p' := by
+  cases hL with
+  | zero => rfl
+  | mk L hL _ _ =>
+    have hle : ∀ B, L B → B.Le (asmC noGraph O P) := fun B hB => (hL B hB).le hO
+    refine opt_eq fun r => ?_
+    rw [asmL_as_iff hO hle, asmL_as_iff hO hle]
+    exact exists_congr fun B => and_congr_right fun hB => sameP_tr hO hR hTW (hL B hB) h r
+
+theorem sameL_under (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hL : Lv noGraph O P A)
+    {r : Result Value} : ∀ {es es' : List Expr}, sameL es es' = true → underP A env r es = underP A env r es'
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => by simp [sameL] at h
+  | a :: es, b :: es', h => by
+    simp only [sameL, List.length_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true,
+      beq_iff_eq, Nat.add_right_cancel_iff] at h
+    rw [underP, underP, sameP_as hO hR hTW hL h.2.1, sameL_under hO hR hTW hL (es := es) (es' := es')
+      (by simp [sameL, h.1, h.2.2])]
 
 /-- An assumption of a conjunction is one of the first conjunct, and under it one of the others. -/
 theorem as_and_cons (hO : O.Sound) (hL : Lv noGraph O P A) {a b : Expr} {es : List Expr} :
@@ -171,11 +201,11 @@ theorem passumed_eval (hO : O.Sound) (hL : Lv noGraph O P A) {n : Int} : ∀ e :
       | some x => cases x <;> rfl
     · rfl
 
-theorem chainP_equiv (hO : O.Sound) (hL : Lv noGraph O P A) {Fs : List Fact} {t t' : Expr}
+theorem chainP_equiv (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hL : Lv noGraph O P A) {Fs : List Fact} {t t' : Expr}
     (h : chainP t t' = true) : Equiv (A := A) O P Fs t t' := by
   intro n env _
   simp only [chainP, Bool.and_eq_true] at h
-  rw [passumed_eval hO hL t, passumed_eval hO hL t', sameL_eq h.2, exprEq_eq _ _ _ h.1]
+  rw [passumed_eval hO hL t, passumed_eval hO hL t', sameL_under hO hR hTW hL h.2, exprEq_eq _ _ _ h.1]
 
 end
 
@@ -204,14 +234,23 @@ def assumedP : Expr → List Expr × Expr
 
 /-- `t'` assumes only what is among `hs`, of the body `b`. -/
 def coverP (hs : List Expr) (b : Expr) : Expr → Bool
-  | .PropAssume p a => ((pconj p).all fun c => hs.any (exprEq 1000 c)) && (pconj p).any (!flatE ·) &&
+  | .PropAssume p a => ((pconj p).all fun c => hs.any fun d => exprEq 1000 c d || !flatE d && sameP d c) && (pconj p).any (!flatE ·) &&
       coverP hs b a || exprEq 1000 b (.PropAssume p a)
   | e => exprEq 1000 b e
 
+/-- What holds where `e` does, for `e` no proposition, and not one of those that need no fuel: `e`
+without the assumptions that it goes through, and their conditions (`Steps.unasm`). -/
+def gone (e : Expr) : List Expr :=
+  if propForm e || flatE e then [] else (Inox.Steps.unasm e).1 :: (Inox.Steps.unasm e).2
+
 /-- The check of a step that merges assumptions of propositions, which keeps the result both ways if
-`part`. -/
+`part`. The conditions that are assumed in what is assumed may be lifted out of it, and those that are
+assumed in the body left out. -/
 def mergeP (part : Bool) (t t' : Expr) : Bool :=
-  chainP t t' || !part && coverP (assumedP t).1 (assumedP t).2 t'
+  chainP t t' || !part &&
+    let (hs, b) := assumedP t
+    let hs := hs ++ hs.flatMap gone
+    coverP hs b t' || coverP hs (Inox.Steps.unasm b).1 t'
 
 section
 variable {A : Asm} {O : Oracle} {P : Program} {env : Env}
@@ -417,7 +456,9 @@ theorem assumedP_ok (hO : O.Sound) {L : Asm → Prop}
 
 theorem coverP_ok (hO : O.Sound) {L : Asm → Prop}
     (has : ∀ p r, A.as env p = some r ↔ ∃ B, L B ∧ Tr B O P env p r)
-    (hd : ∀ B B', L B → L B' → ∃ C, L C ∧ B.Le C ∧ B'.Le C) {n : Int} {v : Value} {hs : List Expr}
+    (hd : ∀ B B', L B → L B' → ∃ C, L C ∧ B.Le C ∧ B'.Le C)
+    (hsame : ∀ B, L B → ∀ {p p'}, sameP p p' = true → Tr B O P env p true → Tr B O P env p' true)
+    {n : Int} {v : Value} {hs : List Expr}
     {b : Expr} (hh : ∀ c ∈ hs, Held L O P env c)
     (hb : fevalA A noGraph O P n env b = .Ok v) : ∀ e : Expr, coverP hs b e = true →
       fevalA A noGraph O P n env e = .Ok v
@@ -430,35 +471,69 @@ theorem coverP_ok (hO : O.Sound) {L : Asm → Prop}
         obtain ⟨⟨hall, c, hc, hf⟩, ha⟩ := h
         have hheld : ∀ c ∈ pconj p, Held L O P env c := fun c hc => by
           obtain ⟨d, hd, he⟩ := hall c hc
-          rw [exprEq_eq _ _ _ he]
-          exact hh d hd
+          rcases Bool.or_eq_true_iff.mp he with he | he
+          · rw [exprEq_eq _ _ _ he]
+            exact hh d hd
+          · rw [Bool.and_eq_true, Bool.not_eq_true'] at he
+            rcases hh d hd with ⟨B, hB, h⟩ | ⟨h, -⟩
+            · exact .inl ⟨B, hB, hsame B hB he.2 h⟩
+            · rw [he.1] at h; cases h
         rcases hheld c hc with ⟨B0, hB0, -⟩ | ⟨h1, -⟩
         · obtain ⟨B, hB, -, hBa⟩ := held_all hO hd hB0 hheld
           rw [fevalA, (has _ _).2 ⟨B, hB, pconj_all hO p hBa⟩]
-          exact coverP_ok hO has hd hh hb a ha
+          exact coverP_ok hO has hd hsame hh hb a ha
         · rw [hf] at h1; cases h1
       · rw [← exprEq_eq _ _ _ h]; exact hb
     · rw [← exprEq_eq _ _ _ h]; exact hb
 
+/-- What `gone` gives of a condition that holds does too. -/
+theorem gone_held (hO : O.Sound) {L : Asm → Prop} (hloc : ∀ B : Asm, L B → Inox.FLocal.ALocal B) {e : Expr}
+    (h : Held L O P env e) :
+    ∀ c ∈ gone e, Held L O P env c := by
+  intro c hc
+  unfold gone at hc
+  split at hc
+  · cases hc
+  · next hf =>
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hf
+    rcases h with ⟨B, hB, n, hn⟩ | ⟨h, -⟩
+    · have hA := hloc B hB
+      obtain ⟨m, v, hv⟩ := tr_val ⟨n, hn⟩
+      rcases List.mem_cons.mp hc with rfl | hc
+      · exact .inl ⟨B, hB, tr_of_vals hO hA (fun k w hw => ⟨k, (Inox.Steps.unasm_ok e w hw).1⟩) ⟨n, hn⟩⟩
+      · exact .inl ⟨B, hB, (tr_iff_val hO hA (eval_bool_ok.mp ((Inox.Steps.unasm_ok e v hv).2 c hc))).2 rfl⟩
+    · rw [h] at hf; cases hf.2
+
 /-- **Merging the assumptions of propositions keeps the value**, and the results both ways where they
 are the same in the same order. -/
-theorem mergeP_keeps (hO : O.Sound) (hL : Lv noGraph O P A) {part : Bool} {Fs : List Fact} {t t' : Expr}
+theorem mergeP_keeps (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hL : Lv noGraph O P A) {part : Bool} {Fs : List Fact} {t t' : Expr}
     (h : mergeP part t t' = true) : Keeps A O P part Fs t t' := by
   rcases Bool.or_eq_true_iff.mp h with h | h
-  · have he := chainP_equiv hO hL (Fs := Fs) h
+  · have he := chainP_equiv hO hR hTW hL (Fs := Fs) h
     exact ⟨refines_of_equiv he, fun _ => Inox.Steps.both_of_equiv he⟩
   · rw [Bool.and_eq_true, Bool.not_eq_true'] at h
     refine ⟨fun n env v _ hv => ?_, fun hp => by rw [h.1] at hp; cases hp⟩
-    have key : ∀ L : Asm → Prop, (∀ p r, A.as env p = some r ↔ ∃ B, L B ∧ Tr B O P env p r) →
+    have key : ∀ L : Asm → Prop, (∀ B, L B → Lv noGraph O P B) →
+        (∀ p r, A.as env p = some r ↔ ∃ B, L B ∧ Tr B O P env p r) →
         (∀ B B', L B → L B' → ∃ C, L C ∧ B.Le C ∧ B'.Le C) → fevalA A noGraph O P n env t' = .Ok v :=
-      fun L has hd =>
+      fun L hlv has hd => by
+        have hloc := fun B hB => (hlv B hB).local hO
+        have hsame := fun B hB {p p' : Expr} (h : sameP p p' = true) =>
+          (sameP_tr (env := env) hO hR hTW (hlv B hB) h true).1
         have ⟨h1, h2⟩ := assumedP_ok hO has t hv
-        coverP_ok hO has hd h1 h2 t' h.2
+        have h3 : ∀ c ∈ (assumedP t).1 ++ (assumedP t).1.flatMap gone, Held L O P env c := fun c hc => by
+          rcases List.mem_append.mp hc with hc | hc
+          · exact h1 c hc
+          · obtain ⟨d, hd, hc⟩ := List.mem_flatMap.mp hc
+            exact gone_held hO hloc (h1 d hd) c hc
+        rcases Bool.or_eq_true_iff.mp h.2 with h | h
+        · exact coverP_ok hO has hd hsame h3 h2 t' h
+        · exact coverP_ok hO has hd hsame h3 (Inox.Steps.unasm_ok _ v h2).1 t' h
     cases hL with
     | zero =>
-      exact key (fun _ => False) (fun p r => ⟨fun h => (by cases h), fun ⟨_, h, _⟩ => h.elim⟩)
+      exact key (fun _ => False) (fun _ h => h.elim) (fun p r => ⟨fun h => (by cases h), fun ⟨_, h, _⟩ => h.elim⟩)
         (fun _ _ h => h.elim)
-    | mk L hL _ hd => exact key L (fun p r => asmL_as_iff hO fun B hB => (hL B hB).le hO) hd
+    | mk L hL _ hd => exact key L hL (fun p r => asmL_as_iff hO fun B hB => (hL B hB).le hO) hd
 
 end
 

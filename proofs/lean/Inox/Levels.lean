@@ -2,7 +2,7 @@
 module
 
 public import Inox.FLocal
-public import Mathlib.SetTheory.Ordinal.Family
+import Mathlib.SetTheory.Ordinal.Family
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -254,27 +254,27 @@ theorem Lv.local (hO : O.Sound) {A : Asm} (h : Lv G O P A) : ALocal A := by
   | mk L hL _ _ ih => exact asmL_local hO (fun B hB => (hL B hB).le hO) ih
 
 /-- The level of an ordinal, over those of the smaller ones. -/
-noncomputable def lam (G : Graph) (O : Oracle) (P : Program) (α : Ordinal.{0}) : Asm :=
+private noncomputable def lam (G : Graph) (O : Oracle) (P : Program) (α : Ordinal.{0}) : Asm :=
   asmL G O P fun B => ∃ β, ∃ _ : β < α, B = lam G O P β
 termination_by α
 
-theorem lam_eq (α : Ordinal.{0}) : lam G O P α = asmL G O P fun B => ∃ β < α, B = lam G O P β := by
+private theorem lam_eq (α : Ordinal.{0}) : lam G O P α = asmL G O P fun B => ∃ β < α, B = lam G O P β := by
   rw [lam]
   simp only [exists_prop]
 
-theorem lam_le_asmC (hO : O.Sound) (α : Ordinal.{0}) : (lam G O P α).Le (asmC G O P) := by
+private theorem lam_le_asmC (hO : O.Sound) (α : Ordinal.{0}) : (lam G O P α).Le (asmC G O P) := by
   induction α using WellFoundedLT.induction with
   | _ α ih =>
     rw [lam_eq]
     exact asmL_le_asmC hO (by rintro B ⟨β, hβ, rfl⟩; exact ih β hβ)
 
-theorem lam_mono (hO : O.Sound) {α β : Ordinal.{0}} (h : α ≤ β) : (lam G O P α).Le (lam G O P β) := by
+private theorem lam_mono (hO : O.Sound) {α β : Ordinal.{0}} (h : α ≤ β) : (lam G O P α).Le (lam G O P β) := by
   rw [lam_eq, lam_eq]
   refine asmL_mono hO (by rintro B ⟨γ, -, rfl⟩; exact lam_le_asmC hO γ) ?_
   rintro B ⟨γ, hγ, rfl⟩
   exact ⟨_, ⟨γ, lt_of_lt_of_le hγ h, rfl⟩, .refl _⟩
 
-theorem Lv.lam (hO : O.Sound) (α : Ordinal.{0}) : Lv G O P (lam G O P α) := by
+private theorem Lv.lam (hO : O.Sound) (α : Ordinal.{0}) : Lv G O P (lam G O P α) := by
   induction α using WellFoundedLT.induction with
   | _ α ih =>
     rw [lam_eq]
@@ -288,7 +288,7 @@ theorem Lv.lam (hO : O.Sound) (α : Ordinal.{0}) : Lv G O P (lam G O P α) := by
       · exact ⟨_, ⟨β, hβ, rfl⟩, .refl _, lam_mono hO h⟩
 
 /-- Each depth is below the level of an ordinal. -/
-theorem lam_depth (hO : O.Sound) : ∀ d : Depth, ∃ α, (asmD G O P d).Le (lam G O P α)
+private theorem lam_depth (hO : O.Sound) : ∀ d : Depth, ∃ α, (asmD G O P d).Le (lam G O P α)
   | .zero => ⟨0, fun _ _ _ _ h => by simp [asmD] at h, fun _ _ _ h => by simp [asmD] at h⟩
   | .node g => by
     have ih := fun env ps b vs => lam_depth hO (g env ps b vs)

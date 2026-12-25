@@ -57,16 +57,32 @@ def isNoTys : Fact → Bool
   | .noTys => true
   | _ => false
 
+mutual
 /-- Whether the value of the term is the same with any fuel, and where the variables `xs` are bound: a
 literal, a variable that isn't one of them, or a lambda that doesn't mention them, and selections of
-their fields and components. -/
+their fields and components, tuples, conditionals, and operations on numbers, characters, strings and
+Booleans of such terms. -/
 def plainTerm (xs : List Id) : Expr → Bool
   | .Variable y => !xs.contains y
   | .IntegerLiteral _ | .BooleanLiteral _ | .CharLiteral _ | .BVLiteral _ _ _ | .FractionLiteral _ _
-  | .FPLiteral _ _ _ | .StringLiteral _ | .UnitLiteral => true
+  | .FPLiteral _ _ _ | .StringLiteral _ | .UnitLiteral | .RoundNearestTiesToEven
+  | .RoundNearestTiesToAway | .RoundTowardPositive | .RoundTowardNegative | .RoundTowardZero => true
   | .Lambda ps b => xs.all fun x => !occurs_free x (.Lambda ps b)
-  | .TupleSelect a _ | .ADTSelector a _ => plainTerm xs a
+  | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ | .Not a | .StringLength a | .UMinus a
+  | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a
+  | .BVSignedToUnsigned a | .BVToInt a | .IntToBV _ _ a => plainTerm xs a
+  | .StringConcat a b | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b
+  | .Modulo a b | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b
+  | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b
+  | .Implies a b | .Assume a b => plainTerm xs a && plainTerm xs b
+  | .SubString a b c | .IfExpr a b c => plainTerm xs a && plainTerm xs b && plainTerm xs c
+  | .Tuple es | .And es | .Or es => plainTerms xs es
   | _ => false
+/-- `plainTerm` of each term. -/
+def plainTerms (xs : List Id) : List Expr → Bool
+  | [] => true
+  | e :: es => plainTerm xs e && plainTerms xs es
+end
 
 /-- Whether the fact remains where variables `xs` are bound, with any fuel: it says what a
 variable that isn't one of them is, its value being that of a `plainTerm`, what the type parameters
@@ -139,6 +155,7 @@ theorem tyFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {x : Id} {T :
       exact ⟨v, hx, primOf_value hp ho⟩
     · simp at hf
 
+mutual
 theorem plainTerm_eval {xs : List Id} {tys : List TypeBinding} {vars E : List Binding} {n m : Int}
     (hE : ∀ y, y ∉ xs → lookup_var E y = lookup_var vars y) : ∀ {v : Expr}, plainTerm xs v = true →
       feval noGraph O P m (.Env tys E) v = feval noGraph O P n (.Env tys vars) v
@@ -146,16 +163,52 @@ theorem plainTerm_eval {xs : List Id} {tys : List TypeBinding} {vars E : List Bi
     simp only [fevalA, env_vars]
     exact hE y (by simpa [plainTerm] using h)
   | .IntegerLiteral _, _ | .BooleanLiteral _, _ | .CharLiteral _, _ | .BVLiteral _ _ _, _
-  | .FractionLiteral _ _, _ | .FPLiteral _ _ _, _ | .StringLiteral _, _ | .UnitLiteral, _ => by
+  | .FractionLiteral _ _, _ | .FPLiteral _ _ _, _ | .StringLiteral _, _ | .UnitLiteral, _
+  | .RoundNearestTiesToEven, _ | .RoundNearestTiesToAway, _ | .RoundTowardPositive, _
+  | .RoundTowardNegative, _ | .RoundTowardZero, _ => by
     simp only [fevalA]
   | .Lambda ps b, h => by
     have ha : Inox.Local.Agree (.Lambda ps b) E vars := fun y hy => hE y fun hx => by
+      simp only [plainTerm] at h
       have := List.all_eq_true.mp h y hx
       rw [hy] at this; cases this
     rw [Inox.FLocal.feval_local ha, fevalA, fevalA]
-  | .TupleSelect a _, h | .ADTSelector a _, h => by
-    have := plainTerm_eval (n := n) (m := m) (tys := tys) hE (v := a) (by simpa [plainTerm] using h)
+  | .TupleSelect a _, h | .ADTSelector a _, h | .IsConstructor a _, h | .Not a, h | .StringLength a, h
+  | .UMinus a, h | .BVNot a, h | .BVNarrowingCast a _, h | .BVWideningCast a _, h
+  | .BVUnsignedToSigned a, h | .BVSignedToUnsigned a, h | .BVToInt a, h | .IntToBV _ _ a, h => by
+    have := plainTerm_eval (n := n) (m := m) (tys := tys) hE (v := a) (by simpa only [plainTerm] using h)
+    simp only [fevalA, feval_boolA, feval_stringA, feval_intA, this]
+  | .StringConcat a b, h | .Plus a b, h | .Minus a b, h | .Times a b, h | .Division a b, h
+  | .Remainder a b, h | .Modulo a b, h | .LessThan a b, h | .GreaterThan a b, h | .LessEquals a b, h
+  | .GreaterEquals a b, h | .BVAnd a b, h | .BVOr a b, h | .BVXor a b, h | .BVShiftLeft a b, h
+  | .BVAShiftRight a b, h | .BVLShiftRight a b, h | .Implies a b, h | .Assume a b, h => by
+    simp only [plainTerm, Bool.and_eq_true] at h
+    have h1 := plainTerm_eval (n := n) (m := m) (tys := tys) hE h.1
+    have h2 := plainTerm_eval (n := n) (m := m) (tys := tys) hE h.2
+    simp only [fevalA, feval_boolA, feval_stringA, h1, h2]
+  | .SubString a b c, h | .IfExpr a b c, h => by
+    simp only [plainTerm, Bool.and_eq_true] at h
+    have h1 := plainTerm_eval (n := n) (m := m) (tys := tys) hE h.1.1
+    have h2 := plainTerm_eval (n := n) (m := m) (tys := tys) hE h.1.2
+    have h3 := plainTerm_eval (n := n) (m := m) (tys := tys) hE h.2
+    simp only [fevalA, feval_boolA, feval_stringA, feval_intA, h1, h2, h3]
+  | .Tuple es, h | .And es, h | .Or es, h => by
+    have := plainTerms_eval (n := n) (m := m) (tys := tys) hE (es := es) (by simpa only [plainTerm] using h)
     simp only [fevalA, this]
+theorem plainTerms_eval {xs : List Id} {tys : List TypeBinding} {vars E : List Binding} {n m : Int}
+    (hE : ∀ y, y ∉ xs → lookup_var E y = lookup_var vars y) : ∀ {es : List Expr}, plainTerms xs es = true →
+      feval_list noGraph O P m (.Env tys E) es = feval_list noGraph O P n (.Env tys vars) es ∧
+      feval_andA (asmC noGraph O P) noGraph O P m (.Env tys E) es =
+        feval_andA (asmC noGraph O P) noGraph O P n (.Env tys vars) es ∧
+      feval_orA (asmC noGraph O P) noGraph O P m (.Env tys E) es =
+        feval_orA (asmC noGraph O P) noGraph O P n (.Env tys vars) es
+  | [], _ => by simp only [feval_listA, feval_andA, feval_orA, and_self]
+  | e :: es, h => by
+    simp only [plainTerms, Bool.and_eq_true] at h
+    have h1 := plainTerm_eval (n := n) (m := m) (tys := tys) hE h.1
+    have h2 := plainTerms_eval (n := n) (m := m) (tys := tys) hE h.2
+    simp only [feval_listA, feval_andA, feval_orA, feval_boolA, h1, h2, and_self]
+end
 
 theorem keepFact_hold {xs : List Id} {f : Fact} (h : keepFact xs f = true)
     {tys : List TypeBinding} {vars E : List Binding} {n m : Int}

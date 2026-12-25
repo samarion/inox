@@ -606,7 +606,7 @@ def fnBodies (R : Inox.Joined.InputRead) (S : LSig) (Θ : List (Id × Ty)) (ps :
     Inox.Joined.bodySimpG R.funs R.ctors R.sorts R.total true ⟨S.kinds, S.dtargs⟩ Θ R.simps ps ks b]
 
 /-- The body of a function has a value where one that stands for it has. -/
-theorem fnBodies_ok {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : Inox.Joined.InputRead} {S : LSig}
+theorem fnBodies_ok {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {R : Inox.Joined.InputRead} {S : LSig}
     (hK : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
       S.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program)
     {Θ : List (Id × Ty)} {ps : List Id} {ks : List LK} {b b1 : Expr} (h : b1 ∈ fnBodies R S Θ ps ks b)
@@ -626,7 +626,7 @@ theorem fnBodies_ok {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : Inox.Joi
   · unfold Inox.Joined.bodySimp at hv
     split at hv
     · next steps _ =>
-      obtain ⟨-, m, -, hm⟩ := ((Inox.Joined.bodySteps_keeps (tot := R.total) (part := true) hO hTW hL
+      obtain ⟨-, m, -, hm⟩ := ((Inox.Joined.bodySteps_keeps (tot := R.total) (part := true) hO hRsp hTW hL
         ⟨_, _, _, rfl, fun h => by rw [h]; rfl⟩ steps b).trans hO
           (Inox.Joined.splitAll_keeps hO hL _)).2 rfl n _ (hF n)
       exact ⟨m, v, hm.ok hv⟩
@@ -636,7 +636,7 @@ theorem fnBodies_ok {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : Inox.Joi
     unfold Inox.Joined.bodySimpG at hv
     split at hv
     · next steps _ =>
-      obtain ⟨-, m, -, hm⟩ := ((Inox.Joined.bodyStepsG_keeps (tot := R.total) (part := true) hO hTW hL
+      obtain ⟨-, m, -, hm⟩ := ((Inox.Joined.bodyStepsG_keeps (tot := R.total) (part := true) hO hRsp hTW hL
         ⟨_, _, _, rfl, fun h => by rw [h]; rfl⟩ steps b).trans hO
           (Inox.Joined.splitAll_keeps hO hL _)).2 rfl n _ (hF n)
       exact ⟨m, v, hm.ok hv⟩
@@ -992,12 +992,12 @@ end Sound
 section Sound
 variable {G : Graph} {O : Oracle} {P : Program} {R : Inox.Joined.InputRead} {S : LSig} {C : Codes}
   {Cd : Vals} {CT : DCodes} {F' : Id → Option (List Id × Expr)}
-variable (hO : O.Sound) (hTW : O.Answered) (hsim : OpSim noGraph G O P R.program S C Cd CT)
+variable (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) (hsim : OpSim noGraph G O P R.program S C Cd CT)
   (hKd : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
     S.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program)
   (hF' : Defines G P F') (hA : AppRefl noGraph G O R.program S C Cd CT)
 
-include hO hTW hsim hKd hF' hA in
+include hO hRsp hTW hsim hKd hF' hA in
 /-- **An expression that `reflIn` accepts has a value wherever the one it is lowered to does.** -/
 theorem reflIn_sound {T : FunInsts} [G.Unfolds] (hT : ∀ p ∈ T, funReflB T R S F' p = true) :
     ∀ (N : Nat) (m : Int), m.toNat ≤ N → ∀ {S' : LSig}, (∃ Θ, S' = S.at Θ) → ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
@@ -1357,7 +1357,7 @@ theorem reflIn_sound {T : FunInsts} [G.Unfolds] (hT : ∀ p ∈ T, funReflB T R 
           · cases hθ
           · cases hθ; exact tysAt_of (by simpa using hi)
       obtain ⟨m2, w, hle, hw⟩ := call_of_body hO hf hbs
-        (fnBodies_ok hO hTW hKd hb1 hH hbs hTy (ihN (m - 1).toNat (by omega) (m - 1) (Nat.le_refl _)
+        (fnBodies_ok hO hRsp hTW hKd hb1 hH hbs hTy (ihN (m - 1).toNat (by omega) (m - 1) (Nat.le_refl _)
           (by obtain ⟨Θ, rfl⟩ := hS'; exact ⟨_, rfl⟩) _ hb hE' hTy hv')) m1
       refine ⟨m2, w, ?_⟩
       rw [fevalA, (Inox.FMono.le_eval_list fun a _ => feval_mono_all hO hle a env).ok hvs]
@@ -1482,14 +1482,14 @@ theorem reflIn_sound {T : FunInsts} [G.Unfolds] (hT : ∀ p ∈ T, funReflB T R 
       exact (fapply_mono_all hO (Int.le_max_left _ _) w vs).ok hr
     · cases h
 
-include hO hTW hsim hKd hF' hA in
+include hO hRsp hTW hsim hKd hF' hA in
 /-- **An expression that `reflB` accepts has a value wherever the one it is lowered to does.** -/
 theorem reflB_sound [G.Unfolds] (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (h : reflB R S F' n Γ e e' = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
     (hv : HasVal G O P env' e') : HasVal noGraph O R.program env e :=
   let ⟨m, v, hv⟩ := hv
-  reflIn_sound hO hTW hsim hKd hF' hA reflFix_ok _ m (Nat.le_refl _) ⟨S.tenv, rfl⟩ n h hE ht ⟨v, hv⟩
+  reflIn_sound hO hRsp hTW hsim hKd hF' hA reflFix_ok _ m (Nat.le_refl _) ⟨S.tenv, rfl⟩ n h hE ht ⟨v, hv⟩
 
 end Sound
 

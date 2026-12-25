@@ -56,7 +56,7 @@ variable {cd : Ty → Value → Int}
 arguments `ws` that values `xs` of the input are lowered to. The function value `w` of the code has
 a value only where the lambda of the body `b` has one, and has one where that of `b'` does: bodies
 that the steps of the simplification of its own give. -/
-theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {L : Link}
+theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {G : Graph} [G.Unfolds] {P : Program}
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
@@ -111,7 +111,7 @@ theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R
       obtain ⟨n, v, hv⟩ := hv
       exact ⟨max n 1, v, (lamBodies_eval hO he' hcs hbs (by omega) tys).symm.trans
         ((feval_mono_all hO (le_max_left n 1) _ _).ok hv)⟩
-    obtain ⟨n, v, hv⟩ := reflB_sound hO hTW hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn
+    obtain ⟨n, v, hv⟩ := reflB_sound hO hRsp hTW hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn
         h⟩) hF' hrefl 1000 hr hE' (tyOk_abs hO _ rfl) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA_closure, dite_eq_right (by omega), hbs1]
@@ -131,7 +131,7 @@ variable {cd : Ty → Value → Int}
 body does**, at arguments that values of the input are lowered to: all those of the types of the
 parameters are such where `lamArgsB` holds, and otherwise those of which `Q` holds. -/
 theorem failsOn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
-    {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {L : Link}
+    {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {S : List Sig} {G : Graph} [G.Unfolds] {P : Program}
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
@@ -176,7 +176,7 @@ theorem failsOn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst :
     (by simpa using hws.length_eq.symm)
   refine ⟨ws, bs, ⟨hws, rfl, hbs⟩, ?_⟩
   obtain ⟨us, hH, hV⟩ := hargs ws (List.forall₂_map_right_iff.mpr hws) hQ
-  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hTW hD hsim hAB hF' hl he' hr hlen hj hB hcd
+  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hRsp hTW hD hsim hAB hF' hl he' hr hlen hj hB hcd
     hA hb1 hb2 hE hcs hH hV hbs
   subst hinst
   let _ := mkTyping Hs

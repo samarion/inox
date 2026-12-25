@@ -421,6 +421,27 @@ theorem tr_iff_val (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {n : Int} {e : Exp
         rw [ite_eq_right (by omega)]
         exact ftruth_upA hO (by omega) hm
 
+/-- What holds or fails has a value. -/
+theorem tr_val {E : Env} {t : Expr} {r : Bool} (h : Tr A O P E t r) :
+    ∃ n v, fevalA A noGraph O P n E t = .Ok v := by
+  obtain ⟨n, h⟩ := h
+  cases hp : propForm t with
+  | true => exact ⟨n, _, feval_propForm hp⟩
+  | false =>
+    rw [ftruthA_leaf _ _ _ _ _ _ hp] at h
+    cases hv : fevalA A noGraph O P n E t with
+    | Ok v => exact ⟨n, v, hv⟩
+    | Stuck => rw [hv] at h; cases h
+    | OutOfFuel => rw [hv] at h; cases h
+
+/-- What has the values of a term holds or fails as the term does. -/
+theorem tr_of_vals (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {E E' : Env} {t t' : Expr} {r : Bool}
+    (hv : ∀ n v, fevalA A noGraph O P n E t = .Ok v → ∃ m, fevalA A noGraph O P m E' t' = .Ok v)
+    (ht : Tr A O P E t r) : Tr A O P E' t' r := by
+  obtain ⟨n, v, h⟩ := tr_val ht
+  obtain ⟨m, hm⟩ := hv n v h
+  exact (tr_iff_val hO hA hm).2 ((tr_iff_val hO hA h).1 ht)
+
 /-- `e'` holds where `e` does and fails where it does, where the facts hold with any fuel, and only
 there if `part`. -/
 def Sim (A : Asm) (O : Oracle) (P : Program) (part : Bool) (Fs : List Fact) (e e' : Expr) : Prop :=
@@ -987,7 +1008,7 @@ at each level. -/
 theorem steps_ok (hO : O.Sound) (hTW : O.Answered) {r rt : StepRule} {tot : Bool}
     (ht : tot = true → ft = .TotalFunctions)
     (hr : ∀ A, Lv noGraph O PP A → ∀ part Fs t t', r part Fs t = some t' → Keeps A O PP part Fs t t')
-    (hrt : ∀ A, Inox.FLocal.ALocal A → ∀ part Fs t t', rt part Fs t = some t' → Sim A O PP part Fs t t')
+    (hrt : ∀ A, Lv noGraph O PP A → ∀ part Fs t t', rt part Fs t = some t' → Sim A O PP part Fs t t')
     {A : Asm} (hL : Lv noGraph O PP A) : ∀ (n : Nat) (part : Bool) (Fs : List Fact) (p : List Nat)
       (e e' : Expr), (deep cs ss r rt tot n part Fs p e = some e' → Keeps A O PP part Fs e e') ∧
         (prop cs ss r rt tot n part Fs p e = some e' → Sim A O PP part Fs e e') := by
@@ -996,7 +1017,7 @@ theorem steps_ok (hO : O.Sound) (hTW : O.Answered) {r rt : StepRule} {tot : Bool
     cases tot with
     | false => rfl
     | true => rw [ht rfl] at h; cases h
-  refine steps_at hO (hL.local hO) (hr A hL) (hrt A (hL.local hO)) ?_
+  refine steps_at hO (hL.local hO) (hr A hL) (hrt A hL) ?_
   induction hL with
   | zero =>
     have hf : ∀ {part Fs ps b b'}, Sim ⟨fun _ _ _ => none, fun _ _ => none⟩ O PP part Fs
@@ -1007,7 +1028,7 @@ theorem steps_ok (hO : O.Sound) (hTW : O.Answered) {r rt : StepRule} {tot : Bool
   | mk L hL hbe _ ih =>
     have hle : ∀ B, L B → B.Le (asmC noGraph O PP) := fun B hB => (hL B hB).le hO
     have hloc : ∀ B, L B → Inox.FLocal.ALocal B := fun B hB => (hL B hB).local hO
-    have hst := fun B hB => steps_at hO (hloc B hB) (hr B (hL B hB)) (hrt B (hloc B hB)) (ih B hB)
+    have hst := fun B hB => steps_at hO (hloc B hB) (hr B (hL B hB)) (hrt B (hL B hB)) (ih B hB)
     have hP : ∀ part : Bool, partialFns PP = true → (part || !tot) = true := fun part h => by
       simp [hpt h]
     have weak : ∀ {part : Bool} {B Fs a a'}, Sim B O PP (part || !tot) Fs a a' → Sim B O PP part Fs a a' :=
