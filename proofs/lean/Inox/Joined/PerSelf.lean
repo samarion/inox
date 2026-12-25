@@ -113,7 +113,7 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
       cases hx with
       | prim hx => simp [IsPrim] at hx
       | set hx =>
-      refine perS_set hp h fun y hy => perS_foV n y T ?_ (hx y hy) (perTy_rk_set hp hf).1 (hxs y hy)
+      refine perS_set hp h fun y hy => perS_foV n y T ?_ (hx y hy) (perTy_rk_set hp (perFo_false hf)).1 (hxs y hy)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hn
       omega
@@ -146,7 +146,8 @@ theorem resultTy_self {lo : List Ty} {up : Bool} : ∀ {T : Ty}, selfResTy lo (p
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h => .fo (by simpa only [selfResTy] using h)
+  | .SigmaType _ _, h | .RefinementType _ _ _, h => by
+    simp only [selfResTy, Bool.and_eq_true] at h; exact .fo h.1 (FoKeys.of_foKeys h.2)
 
 omit [ByResults] in
 /-- Values of type-checked closures have the same results as themselves. -/
@@ -219,8 +220,9 @@ theorem sameRes_tuple_inv {Ts : List Ty} {a b : Value} (h : SameRes O P (.TupleT
     ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelTs (SameRes O P) Ts xs ys := by
   generalize hT : Ty.TupleType Ts = T at h
   induction h generalizing Ts with
-  | fo hF ha hb h =>
+  | fo hF hFk ha hb h =>
     subst hT
+    replace hFk := hFk.tuple
     obtain ⟨xs, rfl, tx⟩ := tcv_tuple ha
     obtain ⟨ys, rfl, ty⟩ := tcv_tuple hb
     refine ⟨xs, ys, rfl, rfl, ?_⟩
@@ -233,7 +235,8 @@ theorem sameRes_tuple_inv {Ts : List Ty} {a b : Value} (h : SameRes O P (.TupleT
       cases tx with | cons hx tx =>
       cases ty with | cons hy ty =>
       simp only [canonDs, List.cons.injEq] at h
-      exact ⟨.fo (hF T (.head _)) hx hy h.1, ih _ tx _ ty (fun T h => hF T (.tail _ h)) h.2⟩
+      exact ⟨.fo (hF T (.head _)) (hFk T (.head _)) hx hy h.1,
+        ih (fun T h => hFk T (.tail _ h)) _ tx _ ty (fun T h => hF T (.tail _ h)) h.2⟩
   | nil => cases hT; exact ⟨[], [], rfl, rfl, trivial⟩
   | cons h _ _ ih =>
     cases hT
@@ -277,7 +280,7 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
       simp only [selfResTy, Bool.and_eq_true, Bool.not_false, Bool.true_or, true_and, selfResTys_iff] at h
       obtain ⟨hTs, hU⟩ := h
       have hr := resultTy_self hU
-      have ⟨⟨_, _, _, hf⟩, ⟨_, _, _, hg⟩, ha⟩ := perT_fn hfg
+      have ⟨⟨_, _, hf⟩, ⟨_, _, hg⟩, ha⟩ := perT_fn hfg
       have self : ∀ {xs}, TCVL O P Ts xs → PerL (fnSpec O P) Ts xs xs := by
         intro xs hx
         exact perL_iff_relTs.2 (relTs_imp (fun T hT => (ihT T hT).1 (hTs T hT))
@@ -403,7 +406,7 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
       cases hx with
       | mset hx =>
       simp only [erase] at hp hf ht ⊢
-      refine perS_set hp ht fun y hy => kA_per hT hq hC hcl n y A ?_ hk' (hx y hy) (h y hy) (perTy_rk_set hp hf).1
+      refine perS_set hp ht fun y hy => kA_per hT hq hC hcl n y A ?_ hk' (hx y hy) (h y hy) (perTy_rk_set hp (perFo_false hf)).1
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hsz
       omega
