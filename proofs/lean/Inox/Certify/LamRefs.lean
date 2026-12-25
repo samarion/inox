@@ -55,7 +55,7 @@ def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :
       (L.lcCode O (linkCd O R.program) R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
       ((L.la.lookup c).getD [])
 
-theorem capOk_congr {L L' : Link} {R R' : InputRead} {c : Id} (hψ : L.ψ = L'.ψ)
+theorem capOk_congr {L L' : Link} {R R' : InputRead} {c : Id} (htd : L.ltd = L'.ltd) (hψ : L.ψ = L'.ψ)
     (hk : ∀ x, eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c x)) =
       eqKind (L'.sig R').injSorts (valK L'.τ (L'.ds R') (L'.ltTy c x)))
     (hl : ∀ x, L.ltTy c x = L'.ltTy c x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
@@ -66,7 +66,7 @@ theorem capOk_congr {L L' : Link} {R R' : InputRead} {c : Id} (hψ : L.ψ = L'.�
     (hg : ∀ x, L.capG R c x = L'.capG R' c x)
     (q : Id × Id) : L.capOk R c q = L'.capOk R' c q := by
   unfold Link.capOk
-  rw [hψ, hg, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
+  rw [htd, hψ, hg, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
 
 /-- What the link gives of the lambdas of the query. -/
 theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
@@ -80,7 +80,7 @@ theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : L
     obtain ⟨vs, ws, B, h1, h2, h3, h4, h5⟩ := hv hlc fun p hp =>
       have h := hf p hp
       ⟨h.1, h.2.1, Eq.trans (by
-        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
+        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
     exact ⟨vs, ws, B, h1, h2, h3, h4, h5.imp fun _ _ ⟨w, hw, hv, hc⟩ => ⟨w, hw, hv, hc.1, hc.2⟩⟩
 
 /-- Inox types the function values whose applications call `g`: the link shows it (`Link.clTyped`), or the
@@ -305,7 +305,7 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
       lamTk R kd as ps b Ts U := fun _ _ _ _ _ _ => rfl
   have h2 : ∀ g, L.appTy { R with interps := is } g = L.appTy R g := fun _ => rfl
   have h3 : ∀ c x, L.capOk { R with interps := is } c x = L.capOk R c x := fun c x => by
-    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
+    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   have h5 := lamValued_interps (R := R) (is := is) (L := L)
   have h6 : ∀ g, codeTyped { R with interps := is } L g = codeTyped R L g := fun _ => rfl

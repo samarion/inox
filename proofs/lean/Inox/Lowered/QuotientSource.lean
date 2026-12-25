@@ -47,6 +47,17 @@ theorem someOf_some {p : Value → Prop} {w : Value} (h : someOf p = .Ok w) : p 
   · next h1 => cases h; exact h1.choose_spec
   · cases h
 
+/-- The result `r`, which isn't stuck: it has no value where `r` has none. -/
+def answered : Result Value → Result Value
+  | .Ok v => .Ok v
+  | _ => .OutOfFuel
+
+theorem answered_ok {r : Result Value} {v : Value} (h : answered r = .Ok v) : r = .Ok v := by
+  cases r <;> simp_all [answered]
+
+theorem answered_ns (r : Result Value) : answered r ≠ .Stuck := by
+  cases r <;> simp [answered]
+
 theorem someOf_stuck {p : Value → Prop} (h : ∀ w, ¬ p w) : someOf p = .Stuck := by
   rw [someOf, dite_eq_right fun ⟨w, hw⟩ => h w hw]
 
@@ -62,15 +73,16 @@ def AbsTo (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value →
 /-- The function that gives the class of a construction of the constructor that `c` is lowered to at
 `tps`, that of a quotient with a representation of the kind `k`, on the graph of the lowered program:
 the lowering of the values that the input constructs of what is lowered to the representation in the
-argument (`AbsTo`), and nothing where it constructs none. -/
+argument (`AbsTo`). Where it constructs none, there is no answer, as of a call that doesn't end: the function
+never gets stuck (`absBy_ns`). -/
 noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (N : LK → Value → Prop)
     (c : Id) (tps : List Ty) (s : Id) (k : LK) : List Value → Result Value
-  | [.ADTV d _ [x']] => if K c tps = some d then someOf (AbsTo K Cd C CT N c tps s k x') else .Stuck
-  | _ => .Stuck
+  | [.ADTV d _ [x']] => if K c tps = some d then answered (someOf (AbsTo K Cd C CT N c tps s k x')) else .OutOfFuel
+  | _ => .OutOfFuel
 
-/-- The scalar kinds whose equality is kept. -/
+/-- The kinds without components whose lowering is tight: scalars whose equality is kept, and codes. -/
 def scalarK : LK → Bool
-  | .int | .bool | .real | .str | .bv _ _ | .char | .sbv _ | .wrap _ => true
+  | .int | .bool | .real | .str | .bv _ _ | .char | .sbv _ | .wrap _ | .code _ => true
   | _ => false
 
 mutual
@@ -429,7 +441,7 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     | adt hu => exact ⟨_, .adt (ec ▸ hu), ou⟩
   obtain ⟨w', h1, h2⟩ := h0
   obtain ⟨w, h3, h4⟩ := someOf_ok (p := AbsTo K Cd C CT N c tps s k x') ⟨h1, ⟨x, hx, hd, h⟩, h2⟩
-  exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3], h4.2.2 x hx hd h⟩
+  exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3]; rfl, h4.2.2 x hx hd h⟩
 
 /-- `XEq` of two values of a quotient is its equivalence of their representations. -/
 theorem xeq_quot_inv {c d f : Id} {tps tps' : List Ty} {x y : Value} (hf : sort_equality Ps c = some f)
@@ -538,10 +550,20 @@ theorem absBy_some {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : V
   · next d tps' x' =>
     split at h
     · next hK =>
-      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := someOf_some h
+      obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := someOf_some (answered_ok h)
       exact ⟨hn, d, tps', x, x', rfl, hK, hx, hd, hv, h2 x hx hd hv⟩
     · cases h
   · cases h
+
+/-- The class function never gets stuck. -/
+theorem absBy_ns {c s : Id} {tps : List Ty} {k : LK} (vs : List Value) :
+    absBy K Cd C CT N c tps s k vs ≠ .Stuck := by
+  unfold absBy
+  split
+  · split
+    · exact answered_ns _
+    · simp
+  · simp
 
 theorem select_one {ps : List Param} {f : Id} {v : Value} (h : fieldNames ps = [f]) :
     select_field ps [v] f = .Ok v := by

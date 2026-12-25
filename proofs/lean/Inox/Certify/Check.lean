@@ -8,6 +8,7 @@ public import Inox.Certify.Trust
 public import Inox.Joined
 public import Inox.Joined.MadeLams
 public import Inox.Joined.NamedLams
+public import Inox.Joined.NegInput
 public import Inox.Joined.PerLinkCheck
 public import Inox.Joined.ExtInput
 public import Inox.BagInput.Check
@@ -183,7 +184,7 @@ def keptMarks (R : InputRead) (r : TermSteps) (L : Link) : List Equation × List
   let S := sigsR r
   (r.equations.map fun e => { e with safe := e.safe && safeCheck D S e },
     (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
-      s.safe && safeFree r L s b).map (·.1.name))
+      s.safe && safeFree r L s b (fun g => L.quots.isSome && L.neverStuck R g)).map (·.1.name))
 
 read_once keptMarks
 
@@ -209,13 +210,14 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input, where it has no quotients. Those of the equations that are
-`answered` aren't marked. The bodies of the functions read the calls of its predicates as
+that the link lowers from the input, and its class functions and dispatchers of total functions where it has quotients. Those of
+the equations that are `answered` aren't marked where it has none. The bodies of the functions read the calls of its predicates as
 propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
-  let equations := r.equations.map fun e => { e with safe := !e.answered, props }
-  let safe := if L.quots.isSome then [] else (freeSigs r).map (·.name)
+  let equations := r.equations.map fun e => { e with safe := L.quots.isSome || !e.answered, props }
+  let fs := (freeSigs r).map (·.name)
+  let safe := if L.quots.isSome then fs.filter fun g => L.neverStuck R g || !L.answers g else fs
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
 /-- The Boolean constants of the conjunctions and disjunctions of `t`. -/
@@ -305,6 +307,60 @@ def copyDefs (r : TermSteps) : TermSteps :=
     facts := more ++ r.facts
     kinds := more.map (fun _ => ("Unfold", Logos.Sexp.atom "failure")) ++ r.kinds
     tags := more.map (fun _ => none) ++ r.tags }
+
+/-- Whether `t` reads a field of a call `f e`. -/
+def readsCall : Eo.Term → Bool
+  | .Apply f a =>
+    (match __eo_to_smt f, a with
+      | .DtSel _ _ _ _, .Apply _ _ => match (appSpine a).1 with
+        | .UConst _ _ => true
+        | _ => false
+      | _, _ => false) || readsCall f || readsCall a
+  | _ => false
+
+/-- `r` where a constant that a step defines, and that one fact `(=> g (= c e))` defines too, is that of the
+fact. The source of a call on a call `f (g x)` reads the class that `g x` is, and the solver the construction
+that the body of `g` makes, of which `g x` is the class: these have the same results, but are not the same
+representation. None where no definition reads such a call (`readsCall`), or where the new definitions have no order. -/
+def factDefs (r : TermSteps) : Option TermSteps :=
+  let given : Std.HashMap Nat (List Eo.Term) := r.facts.foldl (fun m t => match t with
+    | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) c) e) => match constNumber c with
+      | some i => m.insert i (e :: m.getD i [])
+      | none => m
+    | _ => m) {}
+  let new (st : Step) : Option Step := match st with
+    | .define c e => match ((constNumber c).map (given.getD · [])).getD [] |>.eraseDups with
+      | [e'] => if e' == e || (e' matches .UConst _ _) then none else some (.define c e')
+      | _ => none
+    | _ => none
+  if r.fresh.all fun st => match st, new st with
+    | .define _ e, some _ => !readsCall e
+    | _, _ => true
+  then none else
+    let (fresh, n) := orderStepsPlaced (r.fresh.map fun st => (new st).getD st)
+    if n == fresh.length then some { r with fresh } else none
+
+theorem factDefs_same {r r' : TermSteps} (h : factDefs r = some r') :
+    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  unfold factDefs at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h <;> cases h
+    exact ⟨rfl, rfl⟩
+
+/-- The steps `r`, before them those with the definitions of the facts (`factDefs`) if `facts`. -/
+def defChoices (facts : Bool) (r : TermSteps) : List TermSteps :=
+  (if facts then (factDefs r).toList else []) ++ [r]
+
+theorem defChoices_same {facts : Bool} {r r' : TermSteps} (h : r' ∈ defChoices facts r) :
+    r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+  rcases List.mem_append.mp h with h | h
+  · split at h
+    · exact factDefs_same (Option.mem_toList.mp h)
+    · cases h
+  · cases List.mem_singleton.mp h
+    exact ⟨rfl, rfl⟩
 
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
@@ -547,9 +603,12 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, [], []⟩
   (withFactEqvs certificate checked r).findSome? fun r =>
-  withCalls R r ((Link.choose certificate checked R r).withQueryInsts R) fun r L => match L.withQuots R r with
+  withCalls R r (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
+      fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
-    | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
+    | some Q => let r := r.answering Q.ans
+      -- (every construction of the other quotients has a class, which `builtX` reads without these)
+      arm ((defChoices (!(nestClasses R r L Q es).isEmpty) r).any fun r => (choicesOf R r L).any fun r' =>
         let qs := quotClasses R r' L Q es
         let ns := nestClasses R r' L Q es
         let Bs := quotBuilts R r' L Q es
@@ -557,6 +616,13 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none
+
+/-- The arms of the reading `R` of an input with quotients, and of the steps `r`: that of the input, or, where
+its constraints negate quantifiers, that of the input that has their variables (`InputRead.negated`). -/
+def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  let _ : ByResults := ⟨false, [], []⟩
+  if negCheck R then quotLinkedWhy certificate checked r R.negated else quotLinkedWhy certificate checked r R
 
 /-- The arms of an input with quotients, over the readings of the kinds of its functions: the
 certificate is read with the classes of the constructions of quotients (`quotientRead`), and with its
@@ -570,7 +636,7 @@ def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :
         (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
-      (R0 :: kindInputs R0 sigsAt).findSome? (quotLinkedWhy certificate checked r)
+      (R0 :: kindInputs R0 sigsAt).findSome? (quotNegWhy certificate checked r)
     | .error _ => none
   | .error _ => none
 

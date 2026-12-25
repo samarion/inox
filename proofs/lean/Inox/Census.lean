@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined
+public import Inox.Joined.QuotLink
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -385,7 +386,7 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
     richMapOk R.ctors R.sorts S.ctors (dataOf r) L.τ L.τs L.μ L.kd &&
       richMapOk R.ctors R.sorts S.ctors (dataOf r) L.τ L.τs L.μ L.kf),
    ("the free functions of the query that applications are read through are safe",
-    ((freeSigs r).zip (freeBodies R r L)).all fun (s, b) => !s.safe || safeFree r L s b),
+    ((freeSigs r).zip (freeBodies R r L)).all fun (s, b) => !s.safe || safeFree r L s b L.absFn),
    ("the lambdas named by function values are checked", L.lm.all (lamCheck R L)),
    ("the lambdas named by codes are checked", L.lc.all (lcCheck R r L)),
    ("the renamed lambdas are checked", L.lr.all (lrCheck R L)),
@@ -705,7 +706,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
   let lamDiag := (L.lc ++ L.lm).filterMap fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
     let Γl := if (L.lc.lookup c).isSome then L.laCtx R c as else as.map fun p => (p.1, .IntegerType)
-    let parts : List (String × Bool) := [
+    let checks : List (String × Bool) := [
       ("lc", (L.lc.lookup c).isSome && Inox.Joined.lcCheck R r L (c, ps, b, h)),
       ("lm", (L.lm.lookup c).isSome && Inox.Joined.lamCheck R L (c, ps, b, h)),
       ("closed in the captured variables",
@@ -726,12 +727,12 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
            ("lamWfB", Inox.Joined.lamWfB R Γl (.Lambda ps b) (.FunctionType Ts U))]
         | _ => [])
-    some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGtU R b).length}"
+    some s!"lambda {c} -> {h}: fails {(checks.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGtU R b).length}"
   -- the parts of `lfCheck` that fail, for each lambda of the link that a function body creates
   let liftDiag := L.lf.map fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
     let ds := (L.ld.lookup c).getD []
-    let parts : List (String × Bool) := [
+    let checks : List (String × Bool) := [
       ("lfCheck", Inox.Joined.lfCheck R r L (c, ps, b, h)),
       ("captured types", as.all fun p => (L.laTy R c p.1).isSome),
       ("lets move into the lambda", Inox.Joined.letsIn ps ds)] ++
@@ -741,7 +742,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
             ("lamWfB inside",
               Inox.Joined.lamWfB R (L.laCtx R c as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
         | none => [("appTy h", false)])
-    s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(parts.filter (!·.2)).map (·.1)}"
+    s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(checks.filter (!·.2)).map (·.1)}"
   let guards := if funStops.isEmpty then [] else L.qe.filterMap fun (T, _, _, g) => g.map fun g =>
     s!"the quantifiers in bodies over {ppT 6 T} are guarded by {g}, of the typing symbols {
       (L.tys.filter fun t => Inox.Joined.tyAlpha t.2.2 T).map (·.1)}"

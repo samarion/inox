@@ -242,7 +242,7 @@ theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} 
   simp only [Bool.and_eq_true] at h0
   have h0 : ansEqOk R r L es e = true := by simpa using List.all_eq_true.mp h0.1.2 e he
   simp only [ansEqOk, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.all_eq_true] at h0
-  obtain ⟨⟨⟨⟨⟨-, a2⟩, -⟩, a4⟩, a5⟩, a6⟩ := h0
+  obtain ⟨⟨⟨⟨-, a2⟩, a4⟩, a5⟩, a6⟩ := h0
   have hrefs : Inox.Bridge.refsOf e = [] := by simp [Inox.Bridge.refsOf, a4]
   have hsig : sigOf e ∈ sigsR r := List.mem_append_left _ (List.mem_map_of_mem he)
   have hnd := hS.nodup
