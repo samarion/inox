@@ -134,4 +134,12 @@ theorem tcvl_guarded_admitted {O : Oracle} (hO : O.SoundRest) {C : Input.Coverag
     ((pCs_standInProgram _).trans (pCs_program _).symm) ((pSs_standInProgram _).trans (pSs_program _).symm)
     (by rw [pSs_standInProgram]; exact noEqs_of_sortsNoEq hsne) h hn
 
+/-- **Values without closures of `Ask.collsNA` of `P0` are values of `Ask.collsNA` of `P`**, where `P` has the
+constructors and the sorts of `P0`, its equality of values, and no equality of sorts. -/
+theorem tcvl_collsNA_move {O : Oracle} {P0 P : Program} (hO : O.SoundRest) (hEq : EqAlike O P0 P)
+    (hc : pCs P0 = pCs P) (hs : pSs P0 = pSs P) (hn : noEqs (pSs P0) = true) {Ts : List Ty} {vs : List Value}
+    (h : TCVLA (Ask.collsNA O P0) P0 Ts vs) (hv : noCloVs vs = true) : TCVLA (Ask.collsNA O P) P Ts vs :=
+  tcvla_trans_noClo hc hs (fun s _ _ he _ => by rw [sortEq_false_of_noEqs hn s] at he; cases he)
+    (fun _ _ hT ha hn => collsNA_of_noClo (Ask.colls_of_admitted (admitted_of_collsNA hO hEq hc hs hT ha)) hn) h hv
+
 end Inox.BagInput

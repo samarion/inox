@@ -161,6 +161,7 @@ theorem InterpsHyps.ofEval {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is 
       Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
     (hfields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
       lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
+      tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv (.ADTType s args))) = true →
       TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
       ParamsC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A
         (.Env (bind_types tparams args tenv) []) fps) :
