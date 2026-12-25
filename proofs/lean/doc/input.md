@@ -823,8 +823,8 @@ that hold them, may decide a constraint against the input (`InputRead.extFalse`,
 
 - Two functions differ (`differ`) where one has a value at an argument that the other doesn't have
   there, or both have values that differ. The arguments that are tried are a few values of the types
-  of the parameters (`samples`): integers around the literals of the two bodies, Booleans, constant
-  functions, and constructions of these. The results may be functions or data in turn.
+  of the parameters (`samples`): integers, reals and bit-vectors around the literals of the two bodies,
+  Booleans, short strings, constant functions, and tuples and constructions of these. The results may be functions or data in turn.
 - Two functions are equal (`alike`) where their results are, whatever their arguments are, or where
   they are the same up to the names of their parameters, once the scalars that they capture are their
   values, and have results of a first-order type.
@@ -839,9 +839,14 @@ A step of a simplification that makes a proposition `true` or `false` holds too 
 proposition to be this literal (`InputRead.stepEv`, `stepEv_refines` of [`Joined/Read.lean`](../Inox/Joined/Read.lean)),
 also inside of a constraint that the rest of it doesn't decide.
 
-So does a step of an equality between function values that changes the body of a lambda and keeps its
-results (`extStep` of [`Joined/ExtStep.lean`](../Inox/Joined/ExtStep.lean)), also in the lambdas inside of
-it, and one that finds an operand equal to itself up to the names of the parameters of its lambdas
+So does a step of an equality between function values, or tuples and data that hold them, that changes the
+body of a lambda and keeps its results (`extStep` of [`Joined/ExtStep.lean`](../Inox/Joined/ExtStep.lean)),
+also in the lambdas inside of it. An operand may also become the lambda that it evaluates to, as `add(1)`
+becomes `x => x + 1` where `add(k)` is `x => x + k` (`lamTo` of
+[`Joined/ExtCall.lean`](../Inox/Joined/ExtCall.lean)). These steps rest on `ext_same` of
+[`Joined/ExtSame.lean`](../Inox/Joined/ExtSame.lean): values that are the same up to the results of the
+functions that they hold, however deep, are equal alike, whatever the types of these functions' arguments
+are. So does a step that finds an operand equal to itself up to the names of the parameters of its lambdas
 (`sameOperands`).
 
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
