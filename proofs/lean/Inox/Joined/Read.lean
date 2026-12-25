@@ -944,11 +944,22 @@ theorem fieldTyOk_isFnTy {M : List (Ty × Id)} : ∀ {T T' : Ty}, fieldTyOk M T 
   | .BagType _, _, _ | .MapType _ _, _, _ | .PropType, _, _ | .SigmaType _ _, _, _ => rfl
   | .FunctionType _ _, _, h | .PiType _ _, _, h => by simp [fieldTyOk] at h
 
+/-- The keys `A` of a map of values `B` are of the bridge (`KeyOk`): of an infinite sort, or of a
+listed finite sort where the sort of the values has a simple default. -/
+def keyOkB (D : List Data) (A B : Ty) : Bool :=
+  infSort (trT D A) || finKey (trT D A) && simpleSort (trT D B)
+
+theorem keyOkB_iff {D : List Data} {A B : Ty} : keyOkB D A B = true ↔ KeyOk D A B := by
+  simp only [keyOkB, KeyOk, KeyInf, KeyFin, Bool.or_eq_true, Bool.and_eq_true]
+
+theorem KeyOk.ofB {D : List Data} {A B : Ty} (h : keyOkB D A B = true) : KeyOk D A B :=
+  keyOkB_iff.mp h
+
 mutual
 /-- The elements of the type `A` of the input are lowered to values of Logos of their type
 (`lowTy`): a type parameter has a wrapper of a datatype of `D` of an integer, a datatype is lowered
 to the one of `D` that `M` matches it with, tuples have a datatype of `D`, and the keys of maps are
-infinite. -/
+of the bridge (`keyOkB`). -/
 def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .RoundingModeType
   | .FunctionType _ _ | .PiType _ _ => true
@@ -963,7 +974,8 @@ def ekTyOk (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) : Ty
   | .RefinementType _ T _ => ekTyOk D τ τs M T
   | .TupleType Ts => ekTysOk D τ τs M Ts && (findTuple D (trTs D (lowTys τs M Ts))).isSome
   | .SetType A => ekTyOk D τ τs M A
-  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B && infSort (trT D (lowTy τs M A))
+  | .MapType A B => ekTyOk D τ τs M A && ekTyOk D τ τs M B &&
+    keyOkB D (lowTy τs M A) (lowTy τs M B)
   | .SigmaType ps U => ekPsOk D τ τs M ps && ekTyOk D τ τs M U &&
     (findTuple D (trTs D (lowTys τs M (param_types ps ++ [U])))).isSome
   | _ => false
@@ -992,7 +1004,7 @@ theorem ekTyOk_sigma {D : List Data} {τ τs : List (Id × Id)} {M : List (Ty ×
   simp only [ekTyOk, h]
 
 /-- A variable of the input of a type of sets or maps is lowered to a variable of the query of
-the type `T`: its elements are of `ekTyOk`, and the keys of a map are infinite. -/
+the type `T`: its elements are of `ekTyOk`, and the keys of a map are of the bridge. -/
 def smTyOk (D : List Data) (τ τs : List (Id × Id)) (ds : Insts) (M : List (Ty × Id))
     (T' T : Ty) : Bool :=
   (smKind τ ds T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T && ekTyOk D τ τs M T'

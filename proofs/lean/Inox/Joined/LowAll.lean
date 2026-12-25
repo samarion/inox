@@ -617,7 +617,7 @@ theorem lowA_hasV (hF : FoData D) (hD : DataTyA cs ss D Kc τ τs M dom)
       simp only [Value.MapV.sizeOf_spec] at hsz
       simp only [lowA, lowTy, lowAe_eq, HasV]
       refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA,
-        ek_frag hF hB, ⟨Or.inl hi, ek_eq hF hA, ek_eq hF hB⟩,
+        ek_frag hF hB, ⟨KeyOk.ofB hi, ek_eq hF hA, ek_eq hF hB⟩,
         lowA_hasV hF hD hk n d B (by omega) hd h2 hB, hasEs_iff.mpr fun en hen => ?_⟩
       obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp (dedupTr_sub _ hen)
       have := List.sizeOf_lt_of_mem hab

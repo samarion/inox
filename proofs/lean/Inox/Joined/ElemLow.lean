@@ -735,7 +735,7 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
   | .SetType A, h => ⟨ek_frag hF (A := A) h, .inl (ek_eq hF h)⟩
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
-    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, Or.inl h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
+    exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, KeyOk.ofB h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
   | .BagType _, h
   | .PropType, h => by simp [ekTyOk] at h
 termination_by A => 2 * sizeOf A
@@ -839,7 +839,7 @@ theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     obtain ⟨⟨hA, hB⟩, hi⟩ := hok
     simp only [lowC, lowTy, HasV]
     refine ⟨erase_frag (ek_frag hF hA), erase_frag (ek_frag hF hB), ek_frag hF hA, ek_frag hF hB,
-      ⟨Or.inl hi, ek_eq hF hA, ek_eq hF hB⟩, ek_hasV hF hD hw hB hd,
+      ⟨KeyOk.ofB hi, ek_eq hF hA, ek_eq hF hB⟩, ek_hasV hF hD hw hB hd,
       hasEs_iff.mpr fun en hen => ?_⟩
     obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
     exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩
