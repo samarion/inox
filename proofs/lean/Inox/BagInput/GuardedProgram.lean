@@ -9,6 +9,7 @@ public import Inox.Joined.GTMonoSpec
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.KeepsOf
 public import Inox.Joined.KeptAdmitted
+public import Inox.Joined.InstComplete
 import all Inox.Semantics
 
 @[expose] public section
@@ -409,6 +410,159 @@ theorem keepsAdmitted_guarded {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
     hO.toSoundRest (hLL _) fun _ _ h => h
   exact keepsAdmitted_lamsListed hO hTA hAC.joined.orOpaque hAC.joined.ev (noOpaque_of_typingWF hTW).ev (hLL _)
     (genSig_spec ((genericBodies_guardInterps is).2 hGB)) hcl (interpsPure_guardInterps hIP)
+
+end
+
+/-! ## The checks of values don't read the bodies of the interpretations -/
+
+section
+variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is js : List Interpretation}
+  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L L' : List LambdaEntry}
+
+theorem captured_typed_interps_of {c : List Param} : ∀ {bs : List Binding} {seen : List Id},
+    (∀ y a, Binding.Binding y a ∈ bs → ∀ t, value_checks O (.Program fs cs ss is eqv ft) gt L t a =
+      value_checks O (.Program fs cs ss js eqv ft) gt L' t a) →
+    captured_typed O (.Program fs cs ss is eqv ft) gt L c seen bs =
+      captured_typed O (.Program fs cs ss js eqv ft) gt L' c seen bs
+  | [], _, _ => by simp [captured_typed]
+  | .Binding y w :: rest, seen, ih => by
+    have ih' := fun z a (hm : Binding.Binding z a ∈ rest) => ih z a (.tail _ hm)
+    simp only [captured_typed]
+    by_cases hy : mem_id y seen = true
+    · simp only [hy, ↓reduceDIte]
+      exact captured_typed_interps_of ih'
+    · simp only [hy, ↓reduceDIte, Bool.false_eq_true]
+      rw [captured_typed_interps_of ih']
+      cases ctx_type c y with
+      | none => rfl
+      | some t => simp only [ih y w (.head _)]
+
+theorem values_check_interps_of : ∀ {ts : List Ty} {xs : List Value},
+    (∀ a ∈ xs, ∀ t, value_checks O (.Program fs cs ss is eqv ft) gt L t a =
+      value_checks O (.Program fs cs ss js eqv ft) gt L' t a) →
+    values_check O (.Program fs cs ss is eqv ft) gt L ts xs = values_check O (.Program fs cs ss js eqv ft) gt L' ts xs
+  | [], [], _ => by simp [values_check]
+  | [], _ :: _, _ => by simp [values_check]
+  | _ :: _, [], _ => by simp [values_check]
+  | t :: ts, a :: xs, ih => by
+    simp only [values_check, ih a (.head _) t, values_check_interps_of (fun b hb => ih b (.tail _ hb))]
+
+theorem all_check_interps_of {t : Ty} : ∀ {xs : List Value},
+    (∀ a ∈ xs, value_checks O (.Program fs cs ss is eqv ft) gt L t a =
+      value_checks O (.Program fs cs ss js eqv ft) gt L' t a) →
+    all_check O (.Program fs cs ss is eqv ft) gt L t xs = all_check O (.Program fs cs ss js eqv ft) gt L' t xs
+  | [], _ => by simp [all_check]
+  | a :: xs, ih => by
+    simp only [all_check, ih a (.head _), all_check_interps_of (fun b hb => ih b (.tail _ hb))]
+
+theorem bag_check_interps_of {t : Ty} : ∀ {xs : List BagEntry},
+    (∀ a k, BagEntry.BagEntry a k ∈ xs → value_checks O (.Program fs cs ss is eqv ft) gt L t a =
+      value_checks O (.Program fs cs ss js eqv ft) gt L' t a) →
+    bag_check O (.Program fs cs ss is eqv ft) gt L t xs = bag_check O (.Program fs cs ss js eqv ft) gt L' t xs
+  | [], _ => by simp [Semantics.bag_check]
+  | .BagEntry a k :: xs, ih => by
+    simp only [Semantics.bag_check, ih a k (.head _), bag_check_interps_of (fun b j hb => ih b j (.tail _ hb))]
+
+theorem map_check_interps_of {k w : Ty} : ∀ {xs : List MapEntry},
+    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, value_checks O (.Program fs cs ss is eqv ft) gt L t a =
+      value_checks O (.Program fs cs ss js eqv ft) gt L' t a ∧ value_checks O (.Program fs cs ss is eqv ft) gt L t c =
+      value_checks O (.Program fs cs ss js eqv ft) gt L' t c) →
+    map_check O (.Program fs cs ss is eqv ft) gt L k w xs = map_check O (.Program fs cs ss js eqv ft) gt L' k w xs
+  | [], _ => by simp [map_check]
+  | .MapEntry a c :: xs, ih => by
+    simp only [map_check, (ih a c (.head _) k).1, (ih a c (.head _) w).2,
+      map_check_interps_of (fun b d hb => ih b d (.tail _ hb))]
+
+open Classical in
+/-- **`value-checks` doesn't read the bodies of the interpretations**: it accepts the same values in two programs that
+differ only in their interpretations, where their distinct values agree, with lists of lambdas that have the same
+members. -/
+theorem value_checks_interps
+    (hD : ∀ n xs, distinct_values O (.Program fs cs ss is eqv ft) n xs = distinct_values O (.Program fs cs ss js eqv ft) n xs)
+    (hL : ∀ ps b ctx, mem_lambda ps b ctx L = mem_lambda ps b ctx L') :
+    ∀ n (v : Value), sizeOf v < n → ∀ t, value_checks O (.Program fs cs ss is eqv ft) gt L t v =
+      value_checks O (.Program fs cs ss js eqv ft) gt L' t v := by
+  have hT : ∀ sub ctx e, type_of (.Program fs cs ss is eqv ft) gt sub ctx e = type_of (.Program fs cs ss js eqv ft) gt sub ctx e :=
+    fun _ ctx e => type_of_interps ctx e
+  have hDf : distinct_values O (.Program fs cs ss is eqv ft) = distinct_values O (.Program fs cs ss js eqv ft) :=
+    funext fun n => funext fun xs => hD n xs
+  intro n
+  induction n with
+  | zero => intro v hv; omega
+  | succ n ihn =>
+    intro v hv
+    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O (.Program fs cs ss is eqv ft) gt L t a =
+        value_checks O (.Program fs cs ss js eqv ft) gt L' t a := fun a ha t => ihn a (by omega) t
+    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O (.Program fs cs ss is eqv ft) gt L t v =
+        value_checks O (.Program fs cs ss js eqv ft) gt L' t v from fun t => H _ t (Nat.lt_succ_self _)
+    intro m
+    induction m with
+    | zero => intro t ht; omega
+    | succ m ihm =>
+      intro t ht
+      cases t with
+      | TupleType ts =>
+        cases v with
+        | TupleV xs =>
+          simp only [value_checks]
+          exact values_check_interps_of (fun a ha t => IHv a (by have := List.sizeOf_lt_of_mem ha; simp; omega) t)
+        | _ => simp [value_checks]
+      | ADTType s tps =>
+        cases v with
+        | ADTV c tps' xs =>
+          simp only [value_checks]
+          cases field_types cs ss s tps c with
+          | none => rfl
+          | some Fs =>
+            simp only
+            rw [values_check_interps_of (fun a ha t => IHv a (by have := List.sizeOf_lt_of_mem ha; simp; omega) t)]
+        | _ => simp [value_checks]
+      | PropType =>
+        cases v with
+        | PropV e env =>
+          cases env with
+          | Env tys vars =>
+          have hcap : ∀ c, captured_typed O (.Program fs cs ss is eqv ft) gt L c [] vars =
+              captured_typed O (.Program fs cs ss js eqv ft) gt L' c [] vars := fun c =>
+            captured_typed_interps_of (fun y a hm t => IHv a (by have := sizeOf_binding_lt hm; simp; omega) t)
+          simp only [value_checks, decide_eq_decide]
+          exact exists_congr fun c => by rw [hcap c]
+        | _ => simp [value_checks]
+      | SetType u =>
+        cases v with
+        | SetV t' xs =>
+          simp only [value_checks]
+          rw [hDf, all_check_interps_of (fun a ha => IHv a (by have := List.sizeOf_lt_of_mem ha; simp; omega) u)]
+        | _ => simp [value_checks]
+      | BagType u =>
+        cases v with
+        | BagV t' xs =>
+          simp only [value_checks]
+          rw [hDf, bag_check_interps_of (fun a k ha => IHv a (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) u)]
+          rfl
+        | _ => simp [value_checks]
+      | MapType k w =>
+        cases v with
+        | MapV k' t' xs d =>
+          simp only [value_checks]
+          rw [hDf, map_check_interps_of (fun a c ha t => ⟨IHv a (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t,
+            IHv c (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t⟩), IHv d (by simp) w]
+        | _ => simp [value_checks]
+      | RefinementType y u p =>
+        simp only [value_checks]
+        exact ihm u (by simp at ht; omega)
+      | FunctionType ts u =>
+        cases v with
+        | ClosureV ps b env =>
+          cases env with
+          | Env tys vars =>
+          have hcap : ∀ c, captured_typed O (.Program fs cs ss is eqv ft) gt L c [] vars =
+              captured_typed O (.Program fs cs ss js eqv ft) gt L' c [] vars := fun c =>
+            captured_typed_interps_of (fun y a hm t => IHv a (by have := sizeOf_binding_lt hm; simp; omega) t)
+          apply Bool.eq_iff_iff.2
+          simp only [value_checks, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, hcap, hL, hT, program_sorts]
+        | _ => simp [value_checks]
+      | _ => simp only [value_checks]
 
 end
 
