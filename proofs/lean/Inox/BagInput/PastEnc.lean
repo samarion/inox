@@ -81,3 +81,133 @@ theorem arrow_pair {Γ : List (Id × Kind)} {ts : List Ty} {u : Ty} {ks : List K
 end
 
 end Inox.Encoded
+
+namespace Inox.BagInput
+open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined Inox.TypeSubst
+
+mutual
+/-- Substituting types without refinements in a type without refinements gives a type without refinements. -/
+theorem erase_dsubst_id {θ : Id → Option Ty} (hθ : ∀ a t, θ a = some t → erase t = t) :
+    ∀ A : Ty, erase A = A → erase (dsubst θ A) = dsubst θ A
+  | .TypeParameter a, _ => by
+    simp only [dsubst]
+    cases e : θ a with
+    | some t => exact hθ a t e
+    | none => rfl
+  | .TupleType ts, h => by
+    simp only [erase, Ty.TupleType.injEq, dsubst] at h ⊢; exact erase_all_dsubsts_id hθ ts h
+  | .SetType u, h => by
+    simp only [erase, Ty.SetType.injEq, dsubst] at h ⊢; exact erase_dsubst_id hθ u h
+  | .BagType u, h => by
+    simp only [erase, Ty.BagType.injEq, dsubst] at h ⊢; exact erase_dsubst_id hθ u h
+  | .MapType u w, h => by
+    simp only [erase, Ty.MapType.injEq, dsubst] at h ⊢; exact ⟨erase_dsubst_id hθ u h.1, erase_dsubst_id hθ w h.2⟩
+  | .FunctionType ts u, h => by
+    simp only [erase, Ty.FunctionType.injEq, dsubst] at h ⊢
+    exact ⟨erase_all_dsubsts_id hθ ts h.1, erase_dsubst_id hθ u h.2⟩
+  | .ADTType s ts, h => by
+    simp only [erase, Ty.ADTType.injEq, true_and, dsubst] at h ⊢; exact erase_all_dsubsts_id hθ ts h
+  | .RefinementType x u p, h => by simp only [erase] at h; exact absurd h (erase_ne_ref _ _ _ _)
+  | .PiType _ _, h => by simp [erase] at h
+  | .SigmaType _ _, h => by simp [erase] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => rfl
+theorem erase_all_dsubsts_id {θ : Id → Option Ty} (hθ : ∀ a t, θ a = some t → erase t = t) :
+    ∀ ts : List Ty, erase_all ts = ts → erase_all (dsubsts θ ts) = dsubsts θ ts
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [erase_all, List.cons.injEq, dsubsts] at h ⊢
+    exact ⟨erase_dsubst_id hθ t h.1, erase_all_dsubsts_id hθ ts h.2⟩
+end
+
+theorem lookup_zip_encTys (N : Inox.Bags.Names) : ∀ (xs : List Id) (es : List Ty) (a : Id),
+    (xs.zip (encTys N es)).lookup a = ((xs.zip es).lookup a).map (encTy N)
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | x :: xs, e :: es, a => by
+    simp only [encTys, List.zip_cons_cons, List.lookup_cons]
+    cases a == x
+    · exact lookup_zip_encTys N xs es a
+    · rfl
+
+theorem erase_lookup_zip : ∀ {xs : List Id} {es : List Ty}, erase_all es = es →
+    ∀ a t, (xs.zip es).lookup a = some t → erase t = t
+  | [], _, _, _, _, h => by simp at h
+  | _ :: _, [], _, _, _, h => by simp at h
+  | x :: xs, e :: es, he, a, t, h => by
+    simp only [erase_all, List.cons.injEq] at he
+    simp only [List.zip_cons_cons, List.lookup_cons] at h
+    cases e' : a == x
+    · rw [e'] at h; exact erase_lookup_zip he.2 a t h
+    · rw [e'] at h; cases h; exact he.1
+
+variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+
+/-- **An instance of a type of functions without refinements encodes to the instance of its encoding**, under
+`varOracle` where no table lists exact functions (`exactFns C = []`), at any types `es` without refinements in place of
+the type parameters `xs`: what relates to a function of the instance is of the encoded instance, where the parameters
+and the result of the instance have encodings both ways and are the same where these are, at their kinds, and the
+bodies of the input assume no propositions or its functions are total. This is the case of `GenPastEnc` at a type of
+functions without refinements; `EncAlike` and `SameTy` at the parts of the instance are those of the values of the
+first-order types. -/
+theorem covPair_arrowInst (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
+    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
+    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    {Ls : List LambdaEntry} {plain : Ty → Prop} (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
+    (hx : exactFns C = []) (hasm : C.sig.asms = false ∨ totalProg R0.program = true)
+    {Γ : List (Id × Kind)} {xs : List Id} {es ts : List Ty} {u : Ty}
+    (hes : erase_all es = es) (hts : erase_all ts = ts) (hu : erase u = u)
+    (hA : EncAlike (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+      (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)
+      (.TupleType (dsubsts (fun a => (xs.zip es).lookup a) ts))
+      (kindOf (K_of C) (.TupleType (dsubsts (fun a => (xs.zip es).lookup a) ts))))
+    (hAs : SameTy (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+      (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)
+      (.TupleType (dsubsts (fun a => (xs.zip es).lookup a) ts))
+      (kindOf (K_of C) (.TupleType (dsubsts (fun a => (xs.zip es).lookup a) ts))))
+    (hR' : EncAlike (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+      (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)
+      (dsubst (fun a => (xs.zip es).lookup a) u) (kindOf (K_of C) (dsubst (fun a => (xs.zip es).lookup a) u)))
+    (hRs : SameTy (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+      (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)
+      (dsubst (fun a => (xs.zip es).lookup a) u) (kindOf (K_of C) (dsubst (fun a => (xs.zip es).lookup a) u))) :
+    CovPair (varOracle O C R0 Re Ls) C R0 Re Γ (tyAt (xs.zip es) (.FunctionType ts u))
+      (tyAt (xs.zip (encTys C.names es)) (encTy C.names (erase (.FunctionType ts u))))
+      (Encoded.kindOf (K_of C) (erase (tyAt (xs.zip es) (.FunctionType ts u)))) := by
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
+  have hSo : (sigOf C).Ok := sigOk_sound hok.1
+  have hs : FnTyping.SameFns R0.program Re.program := by
+    simp only [FnTyping.SameFns, InputRead.program, htot]
+  have hsc' := hsc
+  simp only [varSigCheck, Bool.and_eq_true] at hsc'
+  have ht0 := hsc'.1.1
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0
+    (ks := ks) (k := k) (f := f) (f' := f') hr
+  have hθ := erase_lookup_zip (xs := xs) hes
+  have eT : erase (.FunctionType ts u) = .FunctionType ts u := by simp only [erase, hts, hu]
+  have hts' := erase_all_dsubsts_id hθ ts hts
+  have hu' := erase_dsubst_id hθ u hu
+  have eI : tyAt (xs.zip es) (.FunctionType ts u) =
+      .FunctionType (dsubsts (fun a => (xs.zip es).lookup a) ts) (dsubst (fun a => (xs.zip es).lookup a) u) := rfl
+  have eE : tyAt (xs.zip (encTys C.names es)) (encTy C.names (erase (.FunctionType ts u))) =
+      .FunctionType (encTys C.names (dsubsts (fun a => (xs.zip es).lookup a) ts))
+        (encTy C.names (dsubst (fun a => (xs.zip es).lookup a) u)) := by
+    rw [eT]
+    exact dsubst_encTy (lookup_zip_encTys C.names xs es) _ eT
+  have eK : Encoded.kindOf (K_of C) (erase (tyAt (xs.zip es) (.FunctionType ts u))) =
+      .fn (kindsOf (K_of C) (dsubsts (fun a => (xs.zip es).lookup a) ts))
+        (kindOf (K_of C) (dsubst (fun a => (xs.zip es).lookup a) u)) := by
+    rw [eI]; simp only [erase, hts', hu', Encoded.kindOf]
+  rw [eK, eI, eE]
+  exact arrow_pair hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap hts' hu' hA hAs hR' hRs
+    (hasm.imp id totalProg_sound) fun _ _ _ _ hr hc => varOracle_adm_nil hO1 (hTWF _) hx hr hc
+
+end Inox.BagInput
+

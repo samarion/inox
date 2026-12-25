@@ -209,6 +209,30 @@ arrays of Inox's maps and bags, which are in cvc5's expert signature (the
 checker then checks the rules, and Ethos the proof), and it reports a proof
 outside of what its theorem covers as `incomplete`, which `inox-check` refuses.
 
+- **Uninterpreted functions with type parameters, at instances past the coverage.** `GenPastEnc`
+  is proved only for the input without such functions (`not_pastInst`), so these stay refused. Its
+  case at a declared type of functions without refinements is `covPair_arrowInst`
+  (`Inox/BagInput/PastEnc.lean`), where the encoder has no exact types of functions
+  (`exactFns C = []`) and the bodies assume no propositions or the functions are total: it takes
+  `EncAlike` and `SameTy` at the parameters and the result of the instance. The elements past
+  `top C` that `polyUnint` gives entries at are every type without bags (`elemsAt`, `elemCode`),
+  so no check of the declaration bounds these parts: the lemma on first-order values
+  (`Inox/BagInput/PastValues.lean`) gives them at first-order types only, and instances at
+  elements that are functions, or of refined or higher-order declared types, need `polyUnint`
+  restricted to instances that a check covers. The full proof of `GenPastEnc` would carry the
+  derivation of `refTyCheck` at the declaration to each instance:
+  `RefTy.subst` and `refTy_pair_inst` (`Inox/RefPair.lean`) do this for the shape of the type, and
+  what remains are its parts at the elements past `top C`: the predicates of refinements
+  (`Encodes.subst` and the truth of predicates at the bindings of the type parameters), the
+  positive types, the arguments (`ArgTy`, `ParamKind` and the elements that quantifiers range
+  over, which `quantOf` gives only below `top C`), the bags of refined elements and the sorts at
+  type arguments (`refInsts`, whose tables are below `top C`). Only the pair half of the encoding
+  can hold there (`CovPair`): that values of the instance have encodings (`FnsForward`) comes from
+  the tables of types of functions of the coverage. Even the pair half fails where `exactFns C` isn't
+  empty: `varOracle` then admits no closure at an instance whose results hold one of the types of
+  functions of `C.fnKinds` without the instance being one of them (`ExactAt`,
+  `varOracle_admits_out`), so a check has to keep such instances out.
+
 ## Maps with finite key sorts
 
 Two maps whose key type is finite are equal when they agree at every key, whatever their
