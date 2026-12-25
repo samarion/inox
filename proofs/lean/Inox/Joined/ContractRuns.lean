@@ -126,7 +126,7 @@ def contractRunOf (c : BuildSig) (kt : KindTo) (tot : Bool) (known : List TRef) 
 /-- `contractRuns`, which reads the datatypes and the signatures of the query once. -/
 def contractRunsOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (Y : List (List SmtTerm × TRef)) (known : List TRef) (J : List (SmtTerm × SmtTerm)) : List (List SmtTerm × TRef) :=
-  if !R.total && R.keepStuck && !R.propAsm then
+  if !R.total && R.keepStuck && !R.propAsm && !L.looseLets then
     let D := dataOf r
     let S := sigsR r
     let c := knownBuild R r L V Y

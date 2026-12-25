@@ -578,4 +578,8 @@ theorem pure_guardedBodyG {C : Coverage} {R0 Re : InputRead} {f : Id} {tps : Lis
     exact (guardTyped_spec hgt).1
   · exact hb
 
+/-- `guardCheck` holds of no uninterpreted function of the input. -/
+def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
+  R0.unintTys.all fun p => !guardCheck C R0 Re p.1
+
 end Inox.BagInput

@@ -94,10 +94,6 @@ theorem queryGuardOk_plain {R : InputRead} (h : queryGuardOk R = true) : funsNoA
   simp only [queryGuardOk, Bool.and_eq_true] at h
   exact ⟨h.1.1.2, h.1.2⟩
 
-/-- `guardCheck` holds of no uninterpreted function of the input. -/
-def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
-  R0.unintTys.all fun p => !guardCheck C R0 Re p.1
-
 theorem guardCheck_false_of_unused {C : Coverage} {R0 Re : InputRead} (h : guardsUnused C R0 Re = true) (f : Id) :
     guardCheck C R0 Re f = false := by
   cases hg : guardCheck C R0 Re f with
