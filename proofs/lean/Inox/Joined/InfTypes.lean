@@ -672,7 +672,7 @@ theorem infTy_sound [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.T
             refine perS_map (hV.per hk on) (ht n) (hb.per on) fun _ _ hm => ?_
             cases List.mem_singleton.mp hm
             exact ha.per on
-          obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_lookup hA (FoKeysB.keys hKu).mapK he
+          obtain ⟨_, _, _, _, _, _, _, _, e1, e2, h⟩ := csame_map_lookup (perFo_key hA hKu) he
           cases e1; cases e2
           have h := h (eqKey (g m))
           by_cases e : eqKey (g n) = eqKey (g m)
