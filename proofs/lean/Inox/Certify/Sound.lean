@@ -132,6 +132,22 @@ theorem inputReadings_read {certificate : Logos.Sexp} {R0 : InputRead} {sigsAt :
       simp only [bind, Except.bind, hflag, ite_true, hs]
       rfl
 
+/-- The readings of the encoded input are the default one, with other kinds. -/
+theorem encodedReadings_read {certificate : Logos.Sexp} {R : InputRead}
+    (hR : R ∈ encodedReadings certificate) :
+    ∃ Re, readInput (encodedInput certificate) = .ok Re ∧
+      R = { Re with sigs := R.sigs, simps := R.simps, reading := R.reading } := by
+  unfold encodedReadings at hR
+  split at hR
+  · next Re sigsAt plain hk =>
+    have hm : R ∈ inputReadings Re sigsAt plain := by
+      rcases List.mem_cons.mp hR with rfl | h
+      · exact .head _
+      · exact .tail _ (.tail _ h)
+    obtain ⟨_, _, _, -, h⟩ := inputReadings_read hk hm
+    exact ⟨Re, readInput_eq hk, h⟩
+  · cases hR
+
 /-! ## The interpretations of uninterpreted functions -/
 
 /-- What the theorems take of the interpretations of an input besides that they are typed: one declaration of each
@@ -438,15 +454,15 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hit _ vs hs
   unfold bagsWhy at h
-  simp only at h
-  split at h
-  · next Re hRe =>
+  obtain ⟨Re, hmem, h⟩ := List.findSome?_isSome_iff.mp h
+  obtain ⟨Rd, hRd, hsigs⟩ := encodedReadings_read hmem
+  · simp only at h
     have hRes' : ByResults.on →
         ({ Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } : InputRead).total = true →
         ∀ is : List Interpretation,
           ResultsIf O { { Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } with
             interps := is }.program :=
-      fun on ht is => hRes on _ ⟨Re, is, .inr hRe, rfl⟩ ((totalFns_program _).trans ht)
+      fun on ht is => hRes on _ ⟨Rd, is, .inr hRd, by rw [hsigs]; rfl⟩ ((totalFns_program _).trans ht)
     generalize ({ Re with contracts := Inox.BagInput.keptContracts certificate R0 Re } : InputRead) = Re at h hRes'
     split at h
     · next hbags =>
@@ -465,7 +481,6 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
               (by simp only [Inox.BagInput.MergeTyped.mergesOnlyCheck, Bool.and_eq_true] at hty'; exact hty'.2) _))
         vs hs
     · simp at h
-  · simp at h
 
 omit [ByResults] in
 /-- The arms of the input with bags whose variables or uninterpreted functions may hold functions. -/
@@ -480,9 +495,8 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   intro is hit hfit
   unfold varsWhy at h
-  simp only at h
-  split at h
-  · next Re _ =>
+  obtain ⟨Re, -, h⟩ := List.findSome?_isSome_iff.mp h
+  · simp only at h
     generalize ({ Re with contracts := Inox.BagInput.varsContracts certificate R0 Re } : InputRead) = Re at h
     split at h
     · next L C hv =>
@@ -499,7 +513,6 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
           (callsTyped_foResults h1 (h4 Re.program).toAnswered hun hit1 _)
       · simp at h
     · simp at h
-  · simp at h
 
 /-- The arms of the terms that Logos reads from the certificate. -/
 theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}

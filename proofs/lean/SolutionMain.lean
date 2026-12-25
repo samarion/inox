@@ -221,18 +221,16 @@ def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : 
     | .error why => { stage := 2, why := s!"the input isn't read: {why}" }
     | .ok (R0, sigsAt, plain) =>
       let encoded := Inox.Joined.encodedInput certificate
-      let bags := match Inox.Joined.readInput encoded false false true with
-        | .ok Re => if Inox.BagInput.check certificate R0 Re then
-            (diagnoseLinked 0 encoded checked r remaining Re).toList
-          else
-            let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
-            match Inox.BagInput.varsOf certificate R0 Re with
-            | some (L, C) =>
-              match ((Inox.BagInput.admChecks L C R0 Re).filter (!·.2)).map (·.1) with
-              | [] => (diagnoseLinked 0 encoded checked r remaining Re).toList
-              | why => [{ stage := 2, why := s!"the input isn't encoded as the checker covers: {"; ".intercalate why}" }]
-            | none => []
-        | .error _ => []
+      let bags := (encodedReadings certificate).flatMap fun Re => if Inox.BagInput.check certificate R0 Re then
+          (diagnoseLinked 0 encoded checked r remaining Re).toList
+        else
+          let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
+          match Inox.BagInput.varsOf certificate R0 Re with
+          | some (L, C) =>
+            match ((Inox.BagInput.admChecks L C R0 Re).filter (!·.2)).map (·.1) with
+            | [] => (diagnoseLinked 0 encoded checked r remaining Re).toList
+            | why => [{ stage := 2, why := s!"the input isn't encoded as the checker covers: {"; ".intercalate why}" }]
+          | none => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
       let Rs := opReadings certificate (inputReadings R0 sigsAt plain)
