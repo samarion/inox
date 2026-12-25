@@ -668,7 +668,7 @@ theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K 
     | .per on h => .per on fun W hW => by
         by_cases hf : foI P (.MapType K V)
         · have hV : FoTy P V := by
-            have h := hf.1; simp only [FoTy, foTy, Bool.and_eq_true] at h; exact h.2
+            have h := hf.1; simp only [foTy, Bool.and_eq_true] at h; exact h.2
           obtain rfl := world_on on hW
           exact perT_of_foI _ _ _ hf.1 hf.2 (hp on) s1.1 s2.1 (hE hV hf.2.mapV (h _ hW))
         · exact hpm on hW hf (h W hW))
