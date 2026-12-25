@@ -103,6 +103,12 @@ theorem lamsByL_admitted {Ts : List Ty} {vs : List Value} (h : TCVLA (.lamsBy C 
 theorem lamsBy_of {T : Ty} {v : Value} (h : Ask.admitted O P T v) (hv : ∀ ps b e, v ≠ .ClosureV ps b e) :
     Ask.lamsBy C O P T v := ⟨h, fun ps b e e' => (hv ps b e e').elim⟩
 
+/-- What `Ask.lamsBy` asks of closures. -/
+theorem cloAsk_lamsBy {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
+    CloAsk (.lamsBy C O P) Ts U (.ClosureV ps b e) ↔ CloAsk (.admitted O P) Ts U (.ClosureV ps b e) ∧ C ps b := by
+  refine ⟨fun h => ⟨h.imp (·.1) (·.1), h.elim (·.2 _ _ _ rfl) (·.2 _ _ _ rfl)⟩, fun ⟨h, hC⟩ => ?_⟩
+  exact h.imp (fun h => ⟨h, fun _ _ _ e => by cases e; exact hC⟩) fun h => ⟨h, fun _ _ _ e => by cases e; exact hC⟩
+
 mutual
 /-- The values of type-checked closures whose closures are of `C` at any depth are of `TCVA (.lamsBy C)`. -/
 theorem tcva_lamsBy (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCVA (.admitted O P) P T v → DeepBy C v →
@@ -131,10 +137,10 @@ theorem tcva_lamsBy (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCVA (.admitt
         fun x w hx => hd.part (.mapValue hx (.refl _)))
       (tcva_lamsBy hO hdv (hd.part (.mapDefault (.refl _)))) hok
   | _, _, .refine h, hd => .refine (tcva_lamsBy hO h hd)
-  | _, _, @TCVA.clo _ _ ps b _ _ GT hGT σ Γ _ hb' hbd hval hag hdecl h1, hd => by
+  | _, _, @TCVA.clo _ _ ps b _ _ GT hGT σ Γ _ hb' hbd hval hag h1, hd => by
     have hl : (param_ids ps).length = (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))).length := by
       rw [length_erase_all', List.length_map, length_param_types']
-    exact .clo (hA := ⟨⟨h1.out, fun _ _ _ e => by cases e; exact hd ps b _ (.refl _)⟩⟩) GT hGT σ
+    exact .clo (hA := ⟨cloAsk_lamsBy.2 ⟨h1.out, hd ps b _ (.refl _)⟩⟩) GT hGT σ
       (Γ.filter fun p => occurs_free p.1 (.Lambda ps b))
       (by rw [← hb']; exact (tcE_free_congr hO fun x hx => (ibVarTy_lam_filter hl Γ hx).symm))
       (fun x hx => by
@@ -142,9 +148,6 @@ theorem tcva_lamsBy (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCVA (.admitt
       (fun x T a hx ha => by
         obtain ⟨hf, hx⟩ := ibVarTy_filter_some (fun y => occurs_free y (.Lambda ps b)) Γ hx
         exact tcva_lamsBy hO (hval x T a hx ha) (hd.part (.clo hf ha (.refl _)))) hag
-      (.inr fun x T hx hf => by
-        obtain ⟨-, hx⟩ := ibVarTy_filter_some (fun y => occurs_free y (.Lambda ps b)) Γ hx
-        exact (hdecl.resolve_left admitted_not_all) x T hx hf)
 theorem tcvla_lamsBy (hO : O.SoundRest) : ∀ {Ts : List Ty} {xs : List Value}, TCVLA (.admitted O P) P Ts xs →
     (∀ x ∈ xs, DeepBy C x) → TCVLA (.lamsBy C O P) P Ts xs
   | _, _, .nil, _ => .nil
@@ -202,9 +205,9 @@ theorem deepBy_of_tcva : ∀ {T : Ty} {v : Value}, TCVA (.lamsBy C O P) P T v �
     | mapValue hx hu => exact (tcvma_deepBy h _ _ hx).2 ps b e hu
     | mapDefault hu => exact deepBy_of_tcva hd ps b e hu
   | _, _, .refine h, ps, b, e, hu => deepBy_of_tcva h ps b e hu
-  | _, _, @TCVA.clo _ _ _ _ _ _ _ _ _ _ _ _ hbd hval _ _ h1, ps, b, e, hu => by
+  | _, _, @TCVA.clo _ _ _ _ _ _ _ _ _ _ _ _ hbd hval _ h1, ps, b, e, hu => by
     cases hu with
-    | refl => exact h1.out.2 _ _ _ rfl
+    | refl => exact (cloAsk_lamsBy.1 h1.out).2
     | clo hf ha hu =>
       obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp ((hbd _ hf).2 ⟨_, ha⟩)
       exact deepBy_of_tcva (hval _ T _ hT ha) ps b e hu
@@ -241,9 +244,8 @@ theorem lamsOk_lamsBy {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : 
     (h : LamsOk (.admitted O P) P GT σ Γ e) (hC : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → C ps b) :
     LamsOk (.lamsBy C O P) P GT σ Γ e :=
   fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
-    let ⟨hd, hA⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
-      lamsBy_admitted (hv x T a hx ha)
-    ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ _ e => by cases e; exact hC Δ ps b hm⟩
+    cloAsk_lamsBy.2 ⟨h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
+      lamsBy_admitted (hv x T a hx ha), hC Δ ps b hm⟩
 
 /-- `lamsOk_lamsBy`, at a root. -/
 theorem lamsAt_lamsBy {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
@@ -251,9 +253,8 @@ theorem lamsAt_lamsBy {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 �
     (h : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) (hC : ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → C ps b) :
     LamsAt (.lamsBy C O P) P GT σ Γ0 tys vs0 Γ e :=
   fun Δ ps b hm U hb hag vs hbd hv hR =>
-    let ⟨hd, hA⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
-      lamsBy_admitted (hv x T a hx ha)) hR
-    ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ _ e => by cases e; exact hC Δ ps b hm⟩
+    cloAsk_lamsBy.2 ⟨h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
+      lamsBy_admitted (hv x T a hx ha)) hR, hC Δ ps b hm⟩
 
 /-- The lambdas of `C` are closed under the lambdas of their bodies, and the bodies of the functions and of
 the interpretations of the program have lambdas of `C` only. -/
@@ -272,7 +273,8 @@ structure LamsClosedBy (C : List Param → Expr → Prop) (P : Program) : Prop w
 theorem evalAdmits_lamsBy [EvalAdmits (.admitted O P) P] (hC : LamsClosedBy C P) :
     EvalAdmits (.lamsBy C O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_lamsBy (EvalAdmits.apply hGT hb hbd
-    (fun x T a hx ha => lamsBy_admitted (hv x T a hx ha)) hag hA.1) fun _ _ _ hm => hC.body (hA.2 _ _ _ rfl) hm
+    (fun x T a hx ha => lamsBy_admitted (hv x T a hx ha)) hag (cloAsk_lamsBy.1 hA).1) fun _ _ _ hm =>
+      hC.body (cloAsk_lamsBy.1 hA).2 hm
   call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_lamsBy (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
     fun _ _ _ hm => hC.fn hf hm
   interp hGT q hq f hf _ _ _ _ _ _ hl :=

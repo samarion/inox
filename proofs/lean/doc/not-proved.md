@@ -339,9 +339,13 @@ normal forms only changes the definition of `foKeys`.
 Left open while the comparison of maps over finite keys is decided (`finite-key-map-compare`):
 the lowered map comparisons take `keysInf` of their key types on trust (`vkF_eqC2`,
 `vkF_eqC2_fv`, `map_parts_low`, and `eqC2_typed` of `Inox/TypedTerms/Compared.lean`), and the
-merge of the bag encoding is still to be proved at the defaults of its maps (`same_map_E`,
-`Inox/BagInput/MergeTyped.lean`), which the semantics skips where the keys cover their type
-(`keys_cover`).
+merge of the bag encoding takes on trust, at the keys of primitive and plain types
+(`KeyEq.cover` in `keyEq_key` and `keyEq_plain` of `Inox/BagInput/MergeTyped.lean`), that where the
+keys of two maps cover their type (`keys_cover`, where the semantics skips the defaults), every key
+is equal to one of theirs, and that the keys of two other maps that hold each of theirs cover it
+too. The merge itself is proved from these (`same_map_E`, `same_look_E`, `det_congruent_merge`).
+The first is a count of the values of the type (`ValueCount.typed_count`), which needs the sorts
+to have constructors; the second is that `keys_cover` grows with the classes of the keys.
 
 In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
 forms of their keys only where the type of their keys passes the check of the keys of maps

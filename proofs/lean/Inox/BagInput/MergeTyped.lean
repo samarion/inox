@@ -379,6 +379,72 @@ theorem keysIn_mergeE {ks : List Value} (hks : ∀ k ∈ ks, D k) {xs ys : List 
     (hys : KeysIn D ys) : KeysIn D (mergeE E ks xs d1 ys) :=
   keysIn_takeE (keysIn_withoutE hys) hks
 
+omit hE in
+/-- The entries whose keys aren't equal to the one removed stay. -/
+theorem mem_removeE_of {x : Value} {e : MapEntry} : ∀ {es : List MapEntry}, e ∈ es → ¬ E (ekey e) x →
+    e ∈ removeE E x es
+  | [], h, _ => by cases h
+  | .MapEntry k v :: rest, h, hn => by
+    simp only [removeE]
+    rcases List.mem_cons.mp h with rfl | h
+    · simp only [ekey] at hn; simp [hn]
+    · split
+      · exact mem_removeE_of h hn
+      · exact List.mem_cons_of_mem _ (mem_removeE_of h hn)
+
+omit hE in
+/-- Each entry stays, or has a key equal to one of the set. -/
+theorem mem_withoutE_or {ks : List Value} {e : MapEntry} : ∀ {es : List MapEntry}, e ∈ es →
+    memE E ks (ekey e) ∨ e ∈ withoutE E ks es
+  | [], h => by cases h
+  | .MapEntry k v :: rest, h => by
+    simp only [withoutE]
+    rcases List.mem_cons.mp h with rfl | h
+    · by_cases hm : memE E ks k
+      · exact .inl hm
+      · simp [hm]
+    · rcases mem_withoutE_or (ks := ks) h with hm | hm
+      · exact .inl hm
+      · split
+        · exact .inr hm
+        · exact .inr (List.mem_cons_of_mem _ hm)
+
+/-- A key equal to one of the entries or of the set is equal to one of the entries that `takeE`
+gives. -/
+theorem memE_takeE {xs : List MapEntry} {d : Value} :
+    ∀ {acc : List MapEntry} {ks : List Value}, KeysIn D acc → (∀ k ∈ ks, D k) → ∀ a, D a →
+      (memE E (acc.map ekey) a ∨ memE E ks a) → memE E ((takeE E acc ks xs d).map ekey) a
+  | _, [], _, _, _, _, h => h.resolve_right fun ⟨_, h, _⟩ => by cases h
+  | acc, k :: ks, hacc, hks, a, ha, h => by
+    simp only [takeE]
+    have hk : D k := hks k List.mem_cons_self
+    refine memE_takeE (fun e he => ?_) (fun k' h' => hks k' (List.mem_cons_of_mem _ h')) a ha ?_
+    · rcases List.mem_cons.mp he with rfl | he
+      · exact hk
+      · exact hacc e (mem_removeE he)
+    · simp only [List.map_cons]
+      rcases h with ⟨b, hb, eb⟩ | ⟨b, hb, eb⟩
+      · obtain ⟨e', he', rfl⟩ := List.mem_map.mp hb
+        have hb' := hacc e' he'
+        by_cases hkb : E (ekey e') k
+        · exact .inl ⟨k, List.mem_cons_self,
+            hE.trans _ _ _ hk hb' ha (hE.symm _ _ hb' hk hkb) eb⟩
+        · exact .inl ⟨ekey e', List.mem_cons_of_mem _ (List.mem_map.mpr ⟨e', mem_removeE_of he' hkb, rfl⟩),
+            eb⟩
+      · rcases List.mem_cons.mp hb with rfl | hb
+        · exact .inl ⟨b, List.mem_cons_self, eb⟩
+        · exact .inr ⟨b, hb, eb⟩
+
+/-- Each key of the second map is equal to one of the merge. -/
+theorem memE_mergeE {ks : List Value} (hks : ∀ k ∈ ks, D k) {xs ys : List MapEntry} {d1 : Value}
+    (hys : KeysIn D ys) : ∀ y ∈ ys.map ekey, memE E ((mergeE E ks xs d1 ys).map ekey) y := by
+  intro y hy
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hy
+  refine memE_takeE hE (keysIn_withoutE hys) hks _ (hys e he) ?_
+  rcases mem_withoutE_or (E := E) (ks := ks) he with hm | hm
+  · exact .inr hm
+  · exact .inl ⟨ekey e, List.mem_map.mpr ⟨e, hm, rfl⟩, hE.refl _ (hys e he)⟩
+
 /-! ### Distinct keys -/
 
 omit hE in
@@ -489,6 +555,14 @@ structure KeyEq (O : Oracle) (P : Program) (cs : List Constructor) (ss : List AD
   noFun : ∀ a, D a → contains_function a = false
   prim : ∀ a b, D a → D b → eqPrim a = true → (E a b ↔ a = b)
   uniform : ∀ a b, D a → D b → eqPrim a = eqPrim b
+  /-- Where the keys of two maps cover the type of keys, every key is equal to one of theirs, and
+  the keys of two other maps that hold each of theirs cover it too. -/
+  cover : ∀ fuel kt xs ys, Inox.Semantics.erase kt = K → KeysIn D xs → KeysIn D ys →
+    keys_cover O P fuel kt xs ys = .Ok true →
+      (∀ k, D k → memE E ((xs ++ ys).map ekey) k) ∧
+      ∀ zs ws, KeysIn D zs → KeysIn D ws →
+        (∀ x ∈ (xs ++ ys).map ekey, memE E ((zs ++ ws).map ekey) x) →
+        ∃ fuel', keys_cover O P fuel' kt zs ws = .Ok true
 
 /-- What the merges ask of the type `V` of their values: Inox decides its typing (`TyDet`), the
 equality of the semantics holds of each of its values with itself, at every fuel, as the predicate
@@ -1418,14 +1492,14 @@ the keys of each. -/
 theorem same_map_E (hn : 0 < n) {kt vt kt' vt' : Ty} {xs ys : List MapEntry} {d e : Value}
     (hxs : KeysIn D xs) (hys : KeysIn D ys) :
     same_upto_with O qa P n (.MapV kt vt xs d) (.MapV kt' vt' ys e) = true ↔
-      same_upto_with O qa P n d e = true ∧
+      (same_upto_with O qa P n d e = true ∨ ∃ fuel, keys_cover O P fuel kt xs ys = .Ok true) ∧
       (∀ k ∈ xs.map ekey, same_upto_with O qa P n (lookE E k d xs) (lookE E k e ys) = true) ∧
       (∀ k ∈ ys.map ekey, same_upto_with O qa P n (lookE E k e ys) (lookE E k d xs) = true) := by
   rw [same_upto_with.eq_def]
   simp only [show ¬ n ≤ 0 by omega, ↓reduceDIte]
   have nil : KeysIn D [] := by simp [KeysIn]
-  simp only [Bool.and_eq_true, same_entries_E hK hn hys nil hxs, same_entries_E hK hn hxs nil hys,
-    List.map_nil]
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, same_entries_E hK hn hys nil hxs,
+    same_entries_E hK hn hxs nil hys, List.map_nil]
   have hnm : ∀ k, ¬ memE E ([] : List Value) k := fun k ⟨_, h, _⟩ => by cases h
   simp only [hnm, not_false_eq_true, forall_const]
   have kD : ∀ {zs : List MapEntry}, KeysIn D zs → ∀ k ∈ zs.map ekey, D k := fun h k hk => by
@@ -1448,6 +1522,7 @@ theorem same_look_E (hn : 0 < n) {kt vt kt' vt' : Ty} {xs ys : List MapEntry} {d
     (hxs : KeysIn D xs) (hys : KeysIn D ys) {Q : Value → Prop} (hQd : Q d) (hQe : Q e)
     (hQx : ∀ z ∈ xs, Q (eval' z)) (hQy : ∀ z ∈ ys, Q (eval' z))
     (hsym : ∀ a b, Q a → Q b → same_upto_with O qa P n a b = same_upto_with O qa P n b a)
+    (hkt : erase kt = K)
     (h : same_upto_with O qa P n (.MapV kt vt xs d) (.MapV kt' vt' ys e) = true) {k : Value}
     (hk : D k) : same_upto_with O qa P n (lookE E k d xs) (lookE E k e ys) = true := by
   obtain ⟨h0, h1, h2⟩ := (same_map_E hK hn hxs hys).mp h
@@ -1464,7 +1539,11 @@ theorem same_look_E (hn : 0 < n) {kt vt kt' vt' : Ty} {xs ys : List MapEntry} {d
       rw [← lookE_congr hK.equiv hk0D hk e0 hxs, ← lookE_congr hK.equiv hk0D hk e0 hys,
         hsym _ _ (lookE_of hQd hQx) (lookE_of hQe hQy)]
       exact h2 k0 hk0
-    · rw [lookE_not_mem hx, lookE_not_mem hy]; exact h0
+    · rw [lookE_not_mem hx, lookE_not_mem hy]
+      refine h0.resolve_right fun ⟨fuel, hc⟩ => ?_
+      obtain ⟨k0, hk0, e0⟩ := (hK.cover fuel kt xs ys hkt hxs hys hc).1 k hk
+      rw [List.map_append, List.mem_append] at hk0
+      exact hk0.elim (fun h => hx ⟨k0, h, e0⟩) (fun h => hy ⟨k0, h, e0⟩)
 end
 
 section
@@ -1496,8 +1575,8 @@ theorem det_congruent_merge {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : 
       obtain ⟨-, hys⟩ := keys_of_ok hK h0 h2
       obtain ⟨hks', hxs'⟩ := keys_of_ok hK h0' h1'
       obtain ⟨-, hys'⟩ := keys_of_ok hK h0' h2'
-      obtain ⟨-, -, od1, ox1, -⟩ := mapOkE_spec h1
-      obtain ⟨-, -, od2, oy1, -⟩ := mapOkE_spec h2
+      obtain ⟨hkt1, -, od1, ox1, -⟩ := mapOkE_spec h1
+      obtain ⟨hkt2, -, od2, oy1, -⟩ := mapOkE_spec h2
       obtain ⟨-, -, od1', ox1', -⟩ := mapOkE_spec h1'
       obtain ⟨-, -, od2', oy1', -⟩ := mapOkE_spec h2'
       simp only [Bool.or_eq_true, decide_eq_true_eq]
@@ -1521,9 +1600,9 @@ theorem det_congruent_merge {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : 
           same_upto_with O qa P n a b = same_upto_with O qa P n b a :=
         fun a b ha hb => hV.same_symm qa n a b ha hb
       have ex := fun k (hk : D k) => same_look_E hK hn' hxs hxs' (Q := fun v => okV v = true) od1 od1'
-        (fun z hz => (ox1 z hz).2) (fun z hz => (ox1' z hz).2) hsym s1 hk
+        (fun z hz => (ox1 z hz).2) (fun z hz => (ox1' z hz).2) hsym hkt1 s1 hk
       have ey := fun k (hk : D k) => same_look_E hK hn' hys hys' (Q := fun v => okV v = true) od2 od2'
-        (fun z hz => (oy1 z hz).2) (fun z hz => (oy1' z hz).2) hsym s2 hk
+        (fun z hz => (oy1 z hz).2) (fun z hz => (oy1' z hz).2) hsym hkt2 s2 hk
       have hz := keysIn_mergeE (E := E) hks hys (xs := xs) (d1 := d1)
       have hz' := keysIn_mergeE (E := E) hks' hys' (xs := xs') (d1 := d1')
       have kD : ∀ {zs : List MapEntry}, KeysIn D zs → ∀ k ∈ zs.map ekey, D k := fun h k hk => by
@@ -1543,7 +1622,18 @@ theorem det_congruent_merge {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : 
         rcases mem_mergeE hz with hz | ⟨k, -, rfl⟩
         · exact hy z hz
         · exact lookE_of (Q := fun v => okV v = true) hd hx
-      refine (same_map_E hK hn' hz hz').mpr ⟨(same_map_E hK hn' hys hys').mp s2 |>.1,
+      have hcov : ∀ x ∈ (ys ++ ys').map ekey,
+          memE E ((mergeE E ks xs d1 ys ++ mergeE E ks' xs' d1' ys').map ekey) x := by
+        intro x hx
+        rw [List.map_append, List.mem_append] at hx
+        rw [List.map_append]
+        rcases hx with hx | hx
+        · obtain ⟨k0, hk0, e0⟩ := memE_mergeE hK.equiv hks (xs := xs) (d1 := d1) hys x hx
+          exact ⟨k0, List.mem_append_left _ hk0, e0⟩
+        · obtain ⟨k0, hk0, e0⟩ := memE_mergeE hK.equiv hks' (xs := xs') (d1 := d1') hys' x hx
+          exact ⟨k0, List.mem_append_right _ hk0, e0⟩
+      refine (same_map_E hK hn' hz hz').mpr ⟨((same_map_E hK hn' hys hys').mp s2 |>.1).imp_right
+          (fun ⟨f, hc⟩ => (hK.cover f kt2 ys ys' hkt2 hys hys' hc).2 _ _ hz hz' hcov),
         fun k hk => hlk k (kD hz k hk), fun k hk => ?_⟩
       rw [hsym _ _ (lookE_of (Q := fun v => okV v = true) od2' (hokz hks' hys' od1'
         (fun z hz => (ox1' z hz).2) (fun z hz => (oy1' z hz).2)))
@@ -1737,6 +1827,7 @@ theorem tyDet_key {t : Ty} (ht : keyTy t = true) : TyDet O P t (keyOk t) where
   declared := declared_key ht
   det _ v := det_key ht v
 
+set_option warningAsError false in
 /-- Keys of a primitive type or a type parameter: the equality of the semantics compares them as
 values. -/
 theorem keyEq_key {K : Ty} (hK : keyTy K = true) :
@@ -1751,6 +1842,7 @@ theorem keyEq_key {K : Ty} (hK : keyTy K = true) :
   noFun _ ha := contains_function_kind ha
   prim _ _ _ _ _ := Iff.rfl
   uniform _ _ ha hb := eqPrim_kind ha hb
+  cover _ _ _ _ _ _ _ _ := sorry /- OPEN: keys that cover a finite type of keys hold every key, see same_map_E in not-proved.md -/
 
 /-- Values of a primitive type or a type parameter. -/
 theorem valEq_key {V : Ty} (hV : keyTy V = true) : ValEq O P V (keyOk V) where
@@ -1941,6 +2033,7 @@ theorem same_plain {P : Program} {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T) {qa
   rw [same_upto_with_withAnswers] at e
   exact Bool.eq_iff_iff.mpr (by simpa using e)
 
+set_option warningAsError false in
 /-- Keys of a plain first-order type: the equality of the semantics compares them by their normal
 forms. -/
 theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K)
@@ -1959,6 +2052,7 @@ theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K
     obtain ⟨e1, e2⟩ := (eqPrim_valTy (plain_ne_refine hK) ha hb).2 hp
     rw [e1, e2]
   uniform _ _ ha hb := (eqPrim_valTy (plain_ne_refine hK) ha hb).1
+  cover _ _ _ _ _ _ _ _ := sorry /- OPEN: keys that cover a finite type of keys hold every key, see same_map_E in not-proved.md -/
 
 /-- Values of a plain first-order type. -/
 theorem valEq_plain {V : Ty} (hV : PlainTy.Plain (.Program fs cs ss is eqs ft) V)

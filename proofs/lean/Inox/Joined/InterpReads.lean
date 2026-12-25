@@ -942,8 +942,8 @@ theorem sameRW_alike_cg (hO : O.SoundRest) {T : Ty} (hT : cgTy ss (foSorts cs ss
         have hE := fun z (hz : TCVA A (.Program fs cs ss is eq ft) E z) =>
           eqFree_of_fo (P := .Program fs cs ss is eq ft) hT (tcv_valTy hz)
         exact Bool.eq_iff_iff.mp (same_upto_eqFree hO
-          (eqFreeB_elems fun z hz => hE z (tcvba_elems hxs z hz))
-          (eqFreeB_elems fun z hz => hE z (tcvba_elems hys z hz)))
+          (eqFreeBag_elems fun z hz => hE z (tcvba_elems hxs z hz))
+          (eqFreeBag_elems fun z hz => hE z (tcvba_elems hys z hz)))
   | _ => exact sameRW_alike hO (by simp only [cgTy] at hT; exact hT) (tcv_valTy hx) (tcv_valTy hy) n
 
 theorem forall2_alike (hO : O.SoundRest) (n : Int) : ∀ {Ts : List Ty} {vs ws : List Value},
