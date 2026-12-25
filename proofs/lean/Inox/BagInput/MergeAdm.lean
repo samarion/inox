@@ -75,14 +75,14 @@ theorem mergeFit_of (hO : O.Sound) {C : Coverage} {R0 : InputRead} {cs : List Co
   · simp only [mergeWide, Bool.and_eq_true] at h
     obtain ⟨⟨⟨⟨⟨⟨he, hn⟩, hp⟩, hk⟩, hpl⟩, hfo⟩, hfk⟩ := h
     exact ⟨tyBeq_eq _ _ he, hn, hp, keyOkC_sound hk, PlainTy.erase_plain hpl, subst_plain hpl,
-      ⟨_, _, _, keyEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo hfk⟩,
-      ⟨_, valEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo hfk⟩⟩
+      ⟨_, _, _, keyEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo (FoKeys.of_foKeys hfk)⟩,
+      ⟨_, valEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo (FoKeys.of_foKeys hfk)⟩⟩
 
 /-- Values of the types of keys and values of merges hold no functions. -/
 theorem merge_not_held {Q : Program} {wide : Ty → Bool} {T : Ty} (h : mergeKeyTy wide (pCs Q) (pSs Q) T = true)
     {ts : List Ty} {u : Ty} : ¬Held Q (.FunctionType ts u) T := by
   simp only [mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with h | ⟨-, h⟩
+  rcases h with h | ⟨⟨-, h⟩, -⟩
   · intro hh
     cases T <;> simp only [MergeTyped.keyTy, Bool.false_eq_true] at h <;> cases hh
   · exact not_held_fo h
@@ -153,7 +153,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTA : O.Answered) (hTW0 : O.AdmitsAll R
         cases hh with
         | key hh => exact absurd hh (hKh _ _)
         | val hh => exact absurd hh (hVh _ _)
-    · rw [tagAdmits_eq (by simp [mergeFnTy, erase])]; exact hTWF _ _
+    · rw [tagAdmits_eq (by simp [mergeFnTy])]; exact hTWF _ _
 
 end
 
