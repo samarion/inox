@@ -189,7 +189,10 @@ theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C :
     simp only [Inox.BagInput.genKeep, Bool.and_eq_true] at hk
     exact foResTy_tyAt (h3.resolve_left (by simp [hk.1])) _
   · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
-    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he
+    obtain ⟨g, tps', ps', pts', r', b0, hen, hei⟩ := Inox.BagInput.guardedInterp_spec he
+    simp only [Interpretation.Interpretation.injEq] at hei
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
+    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec hen
     have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
     subst ht
     simp only [List.zip_nil_left, tyAt_nil]
