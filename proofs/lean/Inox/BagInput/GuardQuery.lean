@@ -95,12 +95,11 @@ theorem guardCheck_false_of_unused {C : Coverage} {R0 Re : InputRead} (h : guard
 theorem guardInterp_of_unused {C : Coverage} {R0 Re : InputRead} (h : guardsUnused C R0 Re = true)
     (i : Interpretation) : guardInterp C R0 Re i = i := by
   obtain ⟨f, tps, qs, pts, r, c⟩ := i
-  unfold guardInterp
-  split
-  · split
-    · simp [guardCheck_false_of_unused h f]
-    · rfl
+  simp only [guardInterp]
+  rcases unintTyOf Re f with _ | T'
   · rfl
+  · dsimp only
+    rcases resTyOf T' <;> simp [guardCheck_false_of_unused h f]
 
 /-- Where `guardCheck` holds of no function, the guarded interpretations are the interpretations. -/
 theorem guardInterps_of_unused {C : Coverage} {R0 Re : InputRead} (h : guardsUnused C R0 Re = true)
@@ -126,7 +125,7 @@ theorem guardTransfer_of_unused {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
 
 /-- An instance of a defined function that `tcGtOne` accepts given the instances `GT` is one that `GTOk` asks for. -/
 theorem tcGtOne_instOk {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {q : Callee × List Ty × List Ty × Ty} (h : tcGtOne (progFuns P) (pCs P) (pSs P) GT q = true) : InstOk P GT q := by
+    {q : Callee × List Ty × List Ty × Ty} (h : tcGtOne (Joined.progFuns P) (pCs P) (pSs P) GT q = true) : InstOk P GT q := by
   obtain ⟨k, tps, Ts, U⟩ := q
   cases k with
   | UninterpretedFun => simp [tcGtOne] at h
@@ -151,7 +150,7 @@ theorem tcGtKeepU_spec (fs : List FunDef) (cs : List Constructor) (ss : List ADT
     (D : List (Callee × List Ty × List Ty × Ty)) : ∀ (n : Nat) (GT : List (Callee × List Ty × List Ty × Ty)),
     ∃ GT', (∀ q ∈ GT', q ∈ GT) ∧ GT'.all (tcGtOne fs cs ss (GT' ++ D)) = true ∧
       tcGtKeepU fs cs ss D n GT = GT' ++ D
-  | 0, _ => ⟨[], fun _ h => by cases h, rfl, rfl⟩
+  | 0, _ => ⟨[], fun _ h => (by cases h), rfl, rfl⟩
   | n + 1, GT => by
     unfold tcGtKeepU
     split

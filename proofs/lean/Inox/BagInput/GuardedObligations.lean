@@ -103,7 +103,7 @@ theorem colls_standIn_of_admitted {O : Oracle} (hO : O.SoundRest) {R0 : InputRea
     Ask.colls O (standInProgram { R0 with interps := is' }) T v :=
   Ask.colls_of_admitted_alike hO
     (eqAlike_inputs hO (R := { R0 with interps := is }) h (pCs_program _) (pSs_program _)
-      (pCs_standInProgram _) (pSs_standInProgram _))
+      (pCs_standInProgram { R0 with interps := is' }) (pSs_standInProgram _))
     ((pCs_program _).trans (pCs_standInProgram _).symm) ((pSs_program _).trans (pSs_standInProgram _).symm) hv
 
 section PlainTy
@@ -212,11 +212,13 @@ theorem ctorTys_plainTys {cs : List Constructor} {ss : List ADTSort} {A : List I
 
 theorem noCloV_of_baseV : ∀ {T : Ty} {v : Value}, baseV T v = true → noCloV v = true := by
   intro T v h
-  cases v <;> first | simp [noCloV] | (cases T <;> simp [baseV] at h)
+  cases v <;> first | (simp [noCloV]; done) | (cases T <;> simp [baseV] at h)
 
 section
 variable {A : Ask} {P : Program} {Fl : List Id} (hA : plainSorts (pCs P) Fl = true)
 include hA
+-- the mutual theorems use `hA` through `noCloV_of_tcva`, which the linter doesn't see
+set_option linter.unusedSectionVars false
 
 mutual
 /-- **Values of types without functions nor propositions hold no closures**, where the sorts of their data have
@@ -226,23 +228,23 @@ theorem noCloV_of_tcva : ∀ {T : Ty} {v : Value}, TCVA A P T v → plainTy Fl.c
   | _, _, .tuple h, hT => by
     simp only [plainTy] at hT
     simp only [noCloV]; exact noCloVs_of_tcvla h hT
-  | _, _, .adt hF h _ _, hT => by
+  | _, _, .adt hF h _ _ (hA := _), hT => by
     simp only [noCloV]; exact noCloVs_of_tcvla h (ctorTys_plainTys hA hF hT)
   | _, _, .prop .., hT => by simp [plainTy] at hT
-  | _, _, .set h _, hT => by
+  | _, _, .set h _ (hA := _), hT => by
     simp only [plainTy] at hT
     simp only [noCloV]; exact noCloVs_of_tcvea h hT
-  | _, _, .bag h _, hT => by
+  | _, _, .bag h _ (hA := _), hT => by
     simp only [plainTy] at hT
     simp only [noCloV]; exact noCloBs_of_tcvba h hT
-  | _, _, .map h hd _, hT => by
+  | _, _, .map h hd _ (hA := _), hT => by
     simp only [plainTy, Bool.and_eq_true] at hT
     simp only [noCloV, Bool.and_eq_true]
     exact ⟨noCloMs_of_tcvma h hT.1 hT.2, noCloV_of_tcva hd hT.2⟩
   | _, _, .refine h, hT => by
     simp only [plainTy] at hT
     exact noCloV_of_tcva h hT
-  | _, _, .clo .., hT => by simp [plainTy] at hT
+  | _, _, .clo (hA := _) .., hT => by simp [plainTy] at hT
 theorem noCloVs_of_tcvla : ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → plainTys Fl.contains Ts = true →
     noCloVs xs = true
   | _, _, .nil, _ => rfl

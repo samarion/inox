@@ -89,7 +89,7 @@ theorem keysCover_eq_of {P P' : Program} (hc : pCs P = pCs P') (hs : pSs P = pSs
 def noEqs (ss : List ADTSort) : Bool :=
   ss.all fun | .Sort _ _ _ eq => eq.isNone
 
-theorem lookup_sort_noEq : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {inv eq : Option Id},
+theorem lookup_sort_noEqs : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {inv eq : Option Id},
     noEqs ss = true → lookup_sort ss s = .Ok (.Sort t tps inv eq) → eq = none
   | [], _, _, _, _, _, _, h => by simp only [lookup_sort, reduceCtorEq] at h
   | .Sort t' _ _ eq' :: ss, s, _, _, _, _, hn, h => by
@@ -99,7 +99,7 @@ theorem lookup_sort_noEq : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {i
     · simp only [Result.Ok.injEq, ADTSort.Sort.injEq] at h
       obtain ⟨-, -, -, rfl⟩ := h
       simpa using hn.1
-    · exact lookup_sort_noEq hn.2 h
+    · exact lookup_sort_noEqs hn.2 h
 
 /-- In a program whose sorts have no equality of their own, no constructor has one. -/
 theorem sort_equality_none {P : Program} (h : noEqs (pSs P) = true) (c : Id) :
@@ -109,7 +109,7 @@ theorem sort_equality_none {P : Program} (h : noEqs (pSs P) = true) (c : Id) :
   simp only [sort_equality]
   split
   · split
-    · exact lookup_sort_noEq h ‹_›
+    · exact lookup_sort_noEqs h ‹_›
     · rfl
   · rfl
 
