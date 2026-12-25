@@ -5,6 +5,7 @@ module
 public import Inox.BagInput.GuardedTransfer
 public import Inox.Joined.CollsNA
 public import Inox.Joined.EqAlikeOf
+public import Inox.BagInput.GuardedSoundNA
 import all Inox.Semantics
 
 @[expose] public section
@@ -593,5 +594,74 @@ theorem evAgree_noInterps (hO : O.Sound) (hF : FunsNA (.Program fs cs ss [] eq f
       fun n => interpsTypedAt_nil rfl n) n).1
 
 end
+
+
+/-! ## The guards evaluate alike in the programs of the interpretations and of the guarded ones -/
+
+/-- A table of instances of defined functions that a program accepts is one that any program of the same functions,
+constructors and sorts accepts. -/
+theorem gtOk_defined {P P' : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (h : GTOk P GT)
+    (hd : ∀ q ∈ GT, ∃ g, q.1 = .DefinedFun g) (hf : Joined.progFuns P = Joined.progFuns P') (hc : pCs P = pCs P')
+    (hs : pSs P = pSs P') : GTOk P' GT := by
+  intro q hq
+  obtain ⟨g, hg⟩ := hd q hq
+  obtain ⟨k, tps, Ts, U⟩ := q
+  dsimp only at hg
+  subst hg
+  have := h _ hq
+  simp only [InstOk] at this ⊢
+  rw [← hf, ← hc, ← hs]
+  exact this
+
+theorem instL_defined {gt : List Inst} (h : gt.all isInstance = true) :
+    ∀ q ∈ instL gt, ∃ g, q.1 = .DefinedFun g := by
+  intro q hq
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hq
+  have := List.all_eq_true.1 h i hi
+  cases i with
+  | Instance g tps ts u => exact ⟨g, rfl⟩
+  | Interp => simp [isInstance] at this
+
+/-- **A guard evaluates alike in two programs of the input that differ only in their interpretations**, with any
+answers: where it has a result in the first, the second eventually has it, at values without closures of the
+types of its variables. The guard type checks with instances of defined functions only (`guardTyped`), so it calls
+no interpretation (`evAgree_noInterps`). -/
+theorem guard_evIs {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hF : FunsNA ({ R with interps := [] } : InputRead).program) (hs : noEqs R.sorts = true)
+    {y : Id} {U : Ty} {xs : List Id} {ts : List Ty} {p : Expr} (hg : guardTyped R y U xs ts p = true)
+    (hlt : xs.length = ts.length) {v : Value} {ws : List Value} (hlw : xs.length = ws.length)
+    (hvs : TCVLA (Ask.collsNA O ({ R with interps := [] } : InputRead).program)
+      ({ R with interps := [] } : InputRead).program (erase_all (erase U :: ts)) (v :: ws))
+    (is is' : List Interpretation) (qa qb : Question → Bool) {k : Int} {w : Value}
+    (h : eval (O.withAnswers qa) ({ R with interps := is } : InputRead).program true k
+      (.Env [] (.Binding y v :: bindsOf xs ws)) p = .Ok w) :
+    EvIs (fun m => eval (O.withAnswers qb) ({ R with interps := is' } : InputRead).program true m
+      (.Env [] (.Binding y v :: bindsOf xs ws)) p) (.Ok w) := by
+  obtain ⟨hpp, hai, hio, hty⟩ := guardTyped_spec hg
+  have hbs : bind_all (y :: xs) (v :: ws) = .Ok (.Binding y v :: bindsOf xs ws) := by
+    rw [bind_all_eq_bindsOf (by simp [hlw])]; rfl
+  have hE := ctxV_bind (Ts := erase U :: ts) (ctxV_nil (A := Ask.collsNA O ({ R with interps := [] } : InputRead).program)
+    (P := ({ R with interps := [] } : InputRead).program) (vs := [])) hvs hbs
+  have hBd := CtxBound.bind (Γ := []) (vs := []) (b := p) (Ts := erase U :: ts)
+    (by simp [hlt]) hbs fun x _ _ => by simp [ibVarTy, lookup_var]
+  simp only [append_env_nil, List.append_nil] at hE hBd
+  have hGT : GTOk ({ R with interps := [] } : InputRead).program (instL (guardInsts R p)) :=
+    gtOk_defined (gtOk_of_instances_ok hio) (instL_defined hai) rfl rfl rfl
+  have hok : tcE (pCs ({ R with interps := [] } : InputRead).program) (pSs ({ R with interps := [] } : InputRead).program)
+      (instL (guardInsts R p)) [] ((y :: xs).zip (erase U :: ts)) p = some .BooleanType := by
+    have hty := (type_of_eq R.funs R.ctors R.sorts R.interps _ _ (guardInsts R p) (sizeOf p + 1) p (by omega) [] _).symm.trans hty
+    have e : ctxL (.Param y (erase U) :: zip_params xs ts) = (y :: xs).zip (erase U :: ts) := by
+      rw [List.zip_cons_cons, ← ctxL_zip]; rfl
+    rw [e] at hty
+    simpa [optTyIs, InputRead.program, pCs, pSs] using hty
+  have hA : AsmsOk (fun _ => False) p := asmsOk_of_pure _ p (Nat.lt_succ_self _) hpp
+  have hne : eval (O.withAnswers qa) ({ R with interps := is } : InputRead).program true k
+      (.Env [] (.Binding y v :: bindsOf xs ws)) p ≠ .OutOfFuel := by rw [h]; simp
+  have := evAgree_noInterps hO hF hs is is' qa qb k _ hGT [] _ p _ [] _ [] _ hok (lamsAt_collsNA hA) rooted_self hE
+    hBd tyAgree_nil hA hne
+  change EvIs (fun m => eval (O.withAnswers qb) ({ R with interps := is' } : InputRead).program true m
+    (.Env [] (.Binding y v :: bindsOf xs ws)) p) (eval (O.withAnswers qa) ({ R with interps := is } : InputRead).program
+      true k (.Env [] (.Binding y v :: bindsOf xs ws)) p) at this
+  rwa [h] at this
 
 end Inox.BagInput
