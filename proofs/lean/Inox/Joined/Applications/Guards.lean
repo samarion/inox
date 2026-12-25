@@ -836,7 +836,7 @@ theorem qfn_code {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.
       exact ⟨w, .inl ⟨T, rfl, hc⟩, hw.val⟩
     | true =>
       obtain ⟨u, hu, htc⟩ := codeOf_total (O := O) (P := R.program) (cd := cd) hO (fun on =>
-        ⟨he ▸ (PerLink.app (O := O) (L := L) on _ _ hgT).2, dfltPer_of hO hTW⟩) hd i
+        ⟨he ▸ (PerLink.app (O := O) (L := L) on _ _ hgT).2, dfltPer_of hO hTW.consistentC⟩) hd i
       exact ⟨u, hu.imp id fun h => ⟨rfl, h⟩, htc⟩
   have hfp : FunPlain O R T u := ⟨harr, htc.1⟩
   have hht : ∀ E, O.has_type R.program (.Env [] E) u (erase T) = true := fun E => by

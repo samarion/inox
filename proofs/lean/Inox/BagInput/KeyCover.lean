@@ -116,7 +116,8 @@ termination_by xs => (sizeOf xs, sizeOf T)
 
 theorem valMap_typed {K V : Ty} (hK : erase K = K) (hV : erase V = V) : ∀ {es : List MapEntry},
     valMap cs ss K V es = true → ∀ {j m n : Int}, count_upto ss cs j 1 K = some m →
-    count_upto ss cs j 1 V = some n → ∀ x y, MapEntry.MapEntry x y ∈ es → ValueCount.Typed ss cs K x ∧ ValueCount.Typed ss cs V y
+    count_upto ss cs j 1 V = some n → ∀ x y, MapEntry.MapEntry x y ∈ es →
+      ValueCount.Typed ss cs K x ∧ ValueCount.Typed ss cs V y
   | [], _, _, _, _, _, _, _, _, hx => by cases hx
   | .MapEntry a b :: es, h, j, m, n, hm, hn, x, y, hx => by
     simp only [valMap, Bool.and_eq_true] at h

@@ -1836,6 +1836,7 @@ theorem tyDet_key {t : Ty} (ht : keyTy t = true) : TyDet O P t (keyOk t) where
   declared := declared_key ht
   det _ v := det_key ht v
 
+omit hO in
 /-- A program counts a primitive type or a type parameter alike whatever its sorts and constructors. -/
 theorem bounded_count_key {cs : List Constructor} {ss : List ADTSort} {K : Ty} (hK : keyTy K = true) (c : Int) :
     bounded_count ss cs c K = bounded_count [] [] c K := by
@@ -1881,7 +1882,8 @@ theorem keyEq_key {K : Ty} (hK : keyTy K = true) :
         O.value_eq (.Program fs cs' ss' is eqs ft) f a b = .Ok (decide (a = b)) := fun f a b ha hb =>
       value_eq_kind hO (keyOk_kind hK ha) (keyOk_kind hK hb)
     refine cover_entries (cover_typed (cs' := []) (ss' := []) (u := K) hO
-      (.ofAll (hv · · ·) (by simp) (by simp [eq_comm]) (by simp +contextual)) (by intro _ _ _ _ _ h; cases h)
+      (.ofAll (hv · · ·) (by simp)
+        (fun _ _ _ _ h => decide_eq_true (of_decide_eq_true h).symm) (by simp +contextual)) (by intro _ _ _ _ _ h; cases h)
       (fun c => ?_) (fun f a b ha hb => by rw [hv f a b ha hb, hv f a b ha hb])
       (fun v hv j m hm => ?_) (keysIn_entries hxs hys) hc)
     · rw [hkt]; exact bounded_count_key hK c
@@ -2102,7 +2104,7 @@ theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K
       fun h => PlainTy.valTy_of_plain hO hK h
     refine cover_entries (cover_typed (cs' := cs) (ss' := ss) (u := K) hO
       (.ofAll (fun f a b ha hb => value_eq_canonD hO.toSoundRest hfo hfk (hD ha) (hD hb)) (by simp)
-        (by simp [eq_comm]) (by simp +contextual)) hS (fun c => by rw [hkt]) (fun _ _ _ _ _ => rfl)
+        (fun _ _ _ _ h => decide_eq_true (of_decide_eq_true h).symm) (by simp +contextual)) hS (fun c => by rw [hkt]) (fun _ _ _ _ _ => rfl)
       (fun v hv j m hm => valTy_typed (PlainTy.erase_plain hK) (hD hv) hm) (keysIn_entries hxs hys) hc)
 
 /-- Values of a plain first-order type. -/

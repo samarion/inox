@@ -2509,7 +2509,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                 have hw1 : dfltV R.ctors R.sorts (erase T1) = some w := by rw [he1]; exact hw
                 refine ⟨T1, w, he1, ⟨by
                   simpa only [erase_erase] using dfltV_tcv (O := O) (P := R.program) hO hw, fun on =>
-                    dfltPer_of hO hTW T w (hq1 (PerLink.qtOn (O := O) (R := R) on)).2.2 hw⟩, .inl ?_⟩
+                    dfltPer_of hO hTW.consistentC T w (hq1 (PerLink.qtOn (O := O) (R := R) on)).2.2 hw⟩, .inl ?_⟩
                 rw [hl]
                 obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk1 <;>
                   simp only [hk1, Option.isSome_some, ite_true, dfltCode, hw1]
