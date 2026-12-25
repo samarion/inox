@@ -164,7 +164,7 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
       (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
       (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
       ⟨H.lam,
-        fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h)⟩
+        fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
       H.inl
       hS.refsOk
       ⟨H.merges, H.constOk,
@@ -194,7 +194,7 @@ theorem LinkLowers.body [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C
   obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv hn hFS hc
   obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hv hvs hbs
   have hTyf := tyOk_scope (tparams := tparams) (bs := bs) (S := S.at Θ) (env := .Env tenv []) hO hT hθ
-  obtain ⟨v1, hv1, hsame⟩ := (hTo _ (Inox.FMono.Lv.asmC hO) Inox.FLocal.asmC_local H.ctors.kindsIn Cd
+  obtain ⟨v1, hv1, hsame⟩ := (hTo _ (Inox.FMono.Lv.asmC hO) Inox.FLocal.asmC_local H.ctors.kindsIn Cd H.first.pred
     (bind_types tparams tps tenv) vs bs hv hbs hTyf (n - 1)).1 v hbody
   obtain ⟨hk, v', m, rv, hm⟩ := H.expr hO hTW hsrc hAp hlow (env' := .Env [] bs') (envOk_params hl 0)
     hTyf hv1
@@ -237,9 +237,10 @@ omit [G.Unfolds] [S.Applies Gs] in
 /-- What the link needs of the graphs holds of the one that answers `A`. -/
 theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} (h : InputOn Gs G O Ps P S C Cd CT cd)
     (hA : ∀ g, A g = true → G g = none)
-    (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
+    (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
+    (hq : QTysOk (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
     InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd :=
-  { h with src := source_ansGraph hA h.src hc }
+  { h with src := source_ansGraph hA h.src hc hq }
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- The graph answers the functions of `A` by values of their types, the same SMT values for arguments

@@ -166,15 +166,16 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
   obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
   obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
   have hlk := lookup_bind_all bsX hnd hbs'
-  have hge : ∀ m : Int, 0 < m → feval_andA (asmC G O P) G O P m
+  obtain ⟨N0, hN0, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
+  have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
       (.Env [] (append_env bs' bsX)) (guardsE (param_ids qs') gs) =
         .Ok (.BoolV (bbs.all id)) := fun m hm =>
-    guardsE_eval (env := .Env [] (append_env bs' bsX)) hm hlk hbbs
+    hge m hm _ hlk
   cases hall : bbs.all id with
   | false =>
-    refine ⟨1, ?_⟩
+    refine ⟨N0, ?_⟩
     simp only [ftinstanceA, hbs']
-    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge 1 (by omega)))
+    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge N0 (Int.le_refl _)))
   | true =>
     obtain ⟨us, hPs, hDV, hDT⟩ := hus hall
       (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) (by simp [capture, env_types])
@@ -192,7 +193,7 @@ theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF
         simpa using List.all_eq_true.mp hfr x hx
       obtain ⟨N, hN⟩ := hPlow _ ih _ _ _ (hGood _ _ _ _ hg hbs' hfr')
         ⟨⟨B, envOk_forallsV hΓ hDV hbs hbs'⟩, declV_under hO hTW hΔ hDT hbs⟩ rfl _ _ hpl ⟨m, hm⟩
-      refine ⟨max N 1, ?_⟩
+      refine ⟨max N N0, ?_⟩
       simp only [ftinstanceA, hbs']
       exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
         ((hN _ (le_max_left _ _)).2 hfe hsh))

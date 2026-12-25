@@ -44,7 +44,7 @@ theorem holds_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
   | binds x v =>
     obtain ⟨w, hw, he⟩ := this
     exact ⟨w, hw, (Inox.FMono.feval_mono_all hO hnm v env).ok he⟩
-  | prim x | typed x T | kinded K x k | noTys | tyArgs Θ | self x | boolFn f => exact this
+  | prim x | typed x T | arg x T | kinded K xs | noTys | tyArgs Θ | self x | boolFn f => exact this
   | refines t t' =>
     exact ⟨fun k env' e v hk => (Inox.FMono.feval_mono_all hO hk e env').ok,
       fun k v hk => this.2 k v (Int.le_trans hnm hk)⟩

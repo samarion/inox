@@ -3361,7 +3361,7 @@ def retypeE (h : Ty → Ty) : Nat → Expr → Expr
 /-- What the lets of the bodies of the functions of the input are put in place with (`flatLets`). -/
 def flatSig (S : LSig) (R : InputRead) : FlatSig where
   cs := R.ctors
-  K := ⟨S.kinds, S.dtargs⟩
+  K := S.tab
   ne c := (sort_equality R.sorted c).isNone
   ni c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor c0 s _) => match lookup_sort R.sorts s with
@@ -3772,20 +3772,20 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
       ps.length == ks.length && ps'.length == ks.length &&
       (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks) ||
         !S.hasQuots && (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b) b' k (paramsFresh ps' ks) ||
+          (bodySimp R.funs R.ctors R.sorts R.total S.isPartial S.tab (S.scope o tp).tenv R.simps ps ks b) b' k (paramsFresh ps' ks) ||
           funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b) b' k (paramsFresh ps' ks)) ||
+          (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial S.tab (S.scope o tp).tenv R.simps ps ks b) b' k (paramsFresh ps' ks)) ||
         -- the calls of functions that the query has no function for, as their bodies
         !S.hasQuots && funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
           (inlBody R.funs R.ctors R.sorts (fun h => (S.funs h none).isSome || (S.gfuns h).isSome) ps
-            (bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b))
+            (bodySimp R.funs R.ctors R.sorts R.total S.isPartial S.tab (S.scope o tp).tenv R.simps ps ks b))
           b' k (paramsFresh ps' ks) ||
         -- next to quotients, the simplified body where it only rearranges the body, also with the
         -- calls of functions that the query has no function for as their bodies, but for those that
         -- read representations (`selFn`), which the graph of the input answers, and without the
         -- lets of the variables that these calls are given
         S.hasQuots && (
-          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b
+          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial S.tab (S.scope o tp).tenv R.simps ps ks b
           SameBody.sameBody ps b b1 &&
             (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b1 b' k (paramsFresh ps' ks) || (
               let b2 := inlBody R.funs R.ctors R.sorts
@@ -3795,7 +3795,7 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
                   (paramsFresh ps' ks)))) ||
         -- under partial functions, with the lets in place whose values it evaluates first
         S.isPartial && (
-          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ (S.scope o tp).tenv R.simps ps ks b
+          let b1 := bodySimp R.funs R.ctors R.sorts R.total S.isPartial S.tab (S.scope o tp).tenv R.simps ps ks b
           let low (b : Expr) : Bool := funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
             (flatBody S R ps ks b) b' k (paramsFresh ps' ks)
           low b || (!S.hasQuots || SameBody.sameBody ps b b1) && low b1))
@@ -4653,13 +4653,13 @@ def fpCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Inox.Lowered.FpFn
   (L.lm.lookup g).isNone && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
-/-- The instances of datatypes of the input that its quantifiers
-are over, with those of the fields of their constructors at these type arguments, `n` deep. -/
-def typCands (R : InputRead) : List Ty :=
+/-- The instances of datatypes of the input that its quantifiers and those of the types `Ts` are over, with
+those of the fields of their constructors at these type arguments, `n` deep. -/
+def typCands (R : InputRead) (Ts : List Ty) : List Ty :=
   let keep (U : Ty) : Bool := U matches .ADTType _ _
   let add (acc : List Ty) (U : Ty) : List Ty :=
     if acc.any (tyEq 100 U) then acc else acc ++ [U]
-  let base := (((R.final ++ R.query).flatMap (qParams 1000)).map Prod.snd).filter keep
+  let base := (((R.final ++ R.query).flatMap (qParams 1000)).map Prod.snd ++ Ts).filter keep
   (List.range 8).foldl (fun acc _ => (acc.flatMap fun
       | .ADTType s Ts => match lookup_sort R.sorts s with
         | .Ok (.Sort _ tps _ _) => (instCtors R s).flatMap fun
@@ -4714,14 +4714,41 @@ theorem shapesAll_link (R : InputRead) (L : Link) :
     exact List.mem_filterMap.mpr ⟨_, hm, by simp [hc.1.2]⟩
   · cases hk
 
-/-- The typing functions of the link `L`: the instances of `typCands` with the typing functions
+/-- The quantifiers in `e`, `n` deep, but for those inside of lambdas. -/
+def bodyForalls : Nat → Expr → List (List Param × Expr)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall ps b => (ps, b) :: bodyForalls n b
+    | .ADT _ _ es | .FunctionInvocation _ _ es | .And es | .Or es | .PropAnd es | .PropOr es =>
+      es.flatMap (bodyForalls n)
+    | .Let _ a b | .Assume a b | .Implies a b | .PropImplies a b | .PropEquals a b | .PropAssume a b =>
+      bodyForalls n a ++ bodyForalls n b
+    | .Not a | .PropNot a | .ADTSelector a _ | .IsConstructor a _ => bodyForalls n a
+    | .IfExpr c a b | .PropIf c a b => bodyForalls n c ++ bodyForalls n a ++ bodyForalls n b
+    | e => match operands e with
+      | some (_, es) => es.flatMap (bodyForalls n)
+      | none => []
+
+/-- The types of the parameters of the quantifiers in the bodies of the functions of the input, at the
+type arguments that the link has their instances at. -/
+def Link.bodyQuants (L : Link) (R : InputRead) : List Ty :=
+  let tys := R.funs.flatMap fun
+    | .FunDef f tparams _ _ _ b =>
+      let Θs := [] :: L.θs.filterMap fun (h, tps) =>
+        if L.fn h == f then some (tparams.zip tps) else none
+      let Ts := (bodyForalls 100 b).flatMap fun q => param_types q.1
+      Θs.flatMap fun Θ => Ts.map (Inox.Lowered.tyAt Θ)
+  tys.foldl (fun acc T => if acc.any (Inox.Lowered.tyEq 100 · T) then acc else T :: acc) []
+
+/-- The typing functions of the link `L`: the instances of `typCands`, also of the quantifiers in bodies
+(`Link.bodyQuants`), with the typing functions
 of their datatypes of Logos whose bodies are theirs (`typFnEntryOk`), with their own calls and
 those of the fields of the previous round, `8` rounds. -/
 def chooseTypFns (R : InputRead) (r : TermSteps) (ns : List String) (L : Link) :
     List (Ty × Id × Id) :=
   let Q := linkProgram R r L
   let M := keptPairs R L Q L.sortPairs
-  let A0 := (typingSigs r ns).flatMap fun (g, s') => (typCands R).map fun T => (T, g, s')
+  let A0 := (typingSigs r ns).flatMap fun (g, s') => (typCands R (L.bodyQuants R)).map fun T => (T, g, s')
   (List.range 8).foldl (fun A _ => A0.filter fun e => typFnEntryOk R L Q M (e :: A) e) []
 
 /-- The types of the parameters of function values of a type. -/
@@ -4836,21 +4863,6 @@ def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
     | .FunctionType Ts U => if inside then [erase (.FunctionType Ts U)] else []
     | .PiType ps U => if inside then [erase (.PiType ps U)] else []
     | _ => []
-
-/-- The quantifiers in `e`, `n` deep, but for those inside of lambdas. -/
-def bodyForalls : Nat → Expr → List (List Param × Expr)
-  | 0, _ => []
-  | n + 1, e => match e with
-    | .Forall ps b => (ps, b) :: bodyForalls n b
-    | .ADT _ _ es | .FunctionInvocation _ _ es | .And es | .Or es | .PropAnd es | .PropOr es =>
-      es.flatMap (bodyForalls n)
-    | .Let _ a b | .Assume a b | .Implies a b | .PropImplies a b | .PropEquals a b | .PropAssume a b =>
-      bodyForalls n a ++ bodyForalls n b
-    | .Not a | .PropNot a | .ADTSelector a _ | .IsConstructor a _ => bodyForalls n a
-    | .IfExpr c a b | .PropIf c a b => bodyForalls n c ++ bodyForalls n a ++ bodyForalls n b
-    | e => match operands e with
-      | some (_, es) => es.flatMap (bodyForalls n)
-      | none => []
 
 /-- The types of the parameters of the quantifiers in the bodies of the functions of the input that the
 query leaves without a guard, as `openTys` has them of the constraints. -/
@@ -5035,7 +5047,7 @@ def bodyGuards (L : Link) (R : InputRead) : List (List (Id × Expr) × List Para
     match lookup_fun R.funs (L.fn f), S.funs (L.fn f) (L.θs.lookup f) with
     | .Ok (.FunDef _ tp ps _ _ b), some (_, ks, _) =>
       let S := S.scope (L.θs.lookup f) tp
-      guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial ⟨S.kinds, S.dtargs⟩ S.tenv R.simps ps ks b)
+      guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts R.total S.isPartial S.tab S.tenv R.simps ps ks b)
     | _, _ => []
 
 /-- The lambdas of the bodies of the functions of `φ`, with the types of the instance in place of the
@@ -5667,7 +5679,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- the bodies of the functions are matched after the steps of their simplifications, if these hold
   -- without the kinds of the parameters
   let simp : List Id → Expr → Expr := fun ps b =>
-    bodySimp R.funs R.ctors R.sorts R.total (!R.total) ⟨fun _ _ => none, fun _ => []⟩ [] R.simps ps [] b
+    bodySimp R.funs R.ctors R.sorts R.total (!R.total) ⟨fun _ _ => none, fun _ => [], fun _ => none, fun _ => none⟩ [] R.simps ps [] b
   let F := Link.found R r simp
   let T := own ++ T
   let F : Names := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x), rich }
@@ -7278,23 +7290,25 @@ def Link.qtyGuard (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) (g : Id) :
     | _, _, _ => none
   else none
 
-/-- Whether the entry `p` of `Link.qe` is that of `Link.qtyElem`, or of `Link.qtyGuard` where it has a
-typing symbol. -/
+/-- `Link.qtyElem` for a type `T` whose values the typing function `g` of the query (`Link.typFns`) holds
+of: it holds of what a value of `T` is lowered to, and of no other value of the datatype of the query. -/
+def Link.qtyTypFn (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) (g : Id) : Option (Ty × LK) :=
+  if (kA L.τ (L.freeKf R) L.nmE (L.cgFn R) T).isSome &&
+      Inox.Lowered.tyEq 100 (erase T) T && L.sortTyped R r T then
+    match typFnOf L.typFns T, L.qk R T with
+    | some (g', s'), some k =>
+      if g' == g && Inox.Lowered.tyEq 100 (.ADTType s' []) (lowTy L.τs L.μ T) &&
+          k.eqB (fieldKindOfTy (L.sig R).instOf T)
+      then some (.ADTType s' [], k) else none
+    | _, _ => none
+  else none
+
+/-- Whether the entry `p` of `Link.qe` is that of `Link.qtyElem`, or where it has a typing symbol of
+`Link.qtyGuard` or `Link.qtyTypFn`. -/
 def Link.qtyOk (R : InputRead) (r : TermSteps) (L : Link) (p : Ty × Ty × LK × Option Id) : Bool :=
-  match (match p.2.2.2 with | none => L.qtyElem R r p.1 | some g => L.qtyGuard R r p.1 g) with
+  match (match p.2.2.2 with | none => L.qtyElem R r p.1 | some g => (L.qtyGuard R r p.1 g).or (L.qtyTypFn R r p.1 g)) with
   | some (T', k) => Inox.Lowered.tyEq 100 T' p.2.1 && k.eqB p.2.2.1
   | none => false
-
-/-- The types of the parameters of the quantifiers in the bodies of the functions of the input, at the
-type arguments that the link has their instances at. -/
-def Link.bodyQuants (L : Link) (R : InputRead) : List Ty :=
-  let tys := R.funs.flatMap fun
-    | .FunDef f tparams _ _ _ b =>
-      let Θs := [] :: L.θs.filterMap fun (h, tps) =>
-        if L.fn h == f then some (tparams.zip tps) else none
-      let Ts := (bodyForalls 100 b).flatMap fun q => param_types q.1
-      Θs.flatMap fun Θ => Ts.map (Inox.Lowered.tyAt Θ)
-  tys.foldl (fun acc T => if acc.any (Inox.Lowered.tyEq 100 · T) then acc else T :: acc) []
 
 /-- The datatypes inside of the values of the types `Ts`, at their type arguments, `n` deep, other than
 those of `acc`: function values are left out. -/
@@ -7330,15 +7344,16 @@ def quantGuards (r : TermSteps) : List Id :=
       | _ => none
     | _ => []).eraseDups
 
-/-- The link with the types of the quantifiers in the bodies of functions whose values a typing symbol of
-the query guards (`quantGuards`), also where all the values of the type are lowerings of values of the
+/-- The link with the types of the quantifiers in the bodies of functions whose values a typing symbol or
+typing function of the query guards (`quantGuards`), also where all the values of the type are lowerings of values of the
 input (`Link.withQuantTys`). -/
 def Link.withQuantGuards (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let gs := quantGuards r
   if gs.isEmpty then L else
   let qe := (L.bodyQuants R).filterMap fun T => if Inox.Lowered.keptTy T then none else
-    L.tys.findSome? fun (g, _, _) =>
-      if gs.contains g then (L.qtyGuard R r T g).map fun p => (T, p.1, p.2, some g) else none
+    (L.tys.map (·.1) ++ L.typFns.map (·.2.1)).findSome? fun g =>
+      if gs.contains g then ((L.qtyGuard R r T g).or (L.qtyTypFn R r T g)).map fun p =>
+        (T, p.1, p.2, some g) else none
   { L with qe := qe ++ L.qe.filter fun p => !qe.any fun q => Inox.Lowered.tyEq 100 q.1 p.1 }
 
 /-- `lowerConsWBy` with quantifiers over refinements guarded by their predicates (`lowerForallR`),

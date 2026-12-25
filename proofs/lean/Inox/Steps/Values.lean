@@ -56,7 +56,7 @@ def ofType : Ty → VK
 def factVK (x : Id) : Fact → Option VK
   | .binds y _ | .prim y | .self y => if y == x then some .any else none
   | .typed y T => if y == x then some (ofType T) else none
-  | .kinded _ y k => if y == x then some (ofKind k) else none
+  | .kinded _ xs => (xs.lookup x).map ofKind
   | _ => none
 
 /-- Whether a variable is bound to the value of `e`, as the facts say. -/
@@ -164,12 +164,18 @@ def dropKeep (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t' 
       !occurs_free x b
   | _ => false
 
+/-- A let of a term that has a value, whose body is `t'` where the variable is the term. -/
+def inlineKeep (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) : Bool :=
+  match t with
+  | .Let x v b => (valOf cs ss 100 Fs v).isSome && (subst x v 1000 b).any (exprEq 1000 · t')
+  | _ => false
+
 /-- The checks of the steps that keep the result both ways with some fuel, whatever their rule. A
 step that keeps the value of `t` (`keeps`) keeps the result where `t` has a value. -/
 def keepCheck (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (keeps : Bool)
     (Fs : List Fact) (t t' : Expr) : Bool :=
   Inox.Steps.Apply.applyCheck fns Fs t t' || selectKeep cs ss Fs t t' || bindKeep cs ss Fs t t' ||
-    dropKeep cs ss Fs t t' ||
+    dropKeep cs ss Fs t t' || inlineKeep cs ss Fs t t' ||
     keeps && (valOf cs ss 100 Fs t).isSome
 
 /-- Whether the step of the rule `rule` that rewrites `t` into `t'` keeps the value, as its rule
@@ -201,6 +207,11 @@ theorem ofType_of {T : Ty} {v : Value} (h : OfTy cs ss T v) : (ofType T).Of v :=
 theorem factVK_ok {n : Int} {env : Env} {x : Id} {f : Fact} {k : VK} (h : factVK x f = some k)
     (hF : f.Holds (A := A) O PP n env) : ∃ v, lookup_var (env_vars env) x = .Ok v ∧ k.Of v := by
   cases f <;> simp only [factVK, reduceCtorEq] at h
+  case kinded K xs =>
+    obtain ⟨k', hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨Cd, hxs, -⟩ := hF
+    obtain ⟨w, hw, hh⟩ := hxs _ (Inox.Simplified.mem_of_lookup hk)
+    exact ⟨w, hw, ofKind_of hh⟩
   all_goals
     split at h
     · next hx =>
@@ -210,7 +221,6 @@ theorem factVK_ok {n : Int} {env : Env} {x : Id} {f : Fact} {k : VK} (h : factVK
       first
         | exact ⟨w, hw, trivial⟩
         | exact ⟨w, hw, ofType_of hh⟩
-        | exact ⟨w, hw, ofKind_of hh.1.choose_spec⟩
     · cases h
 
 theorem construct_ok {c : Id} (h : Inox.Closures.noInvCtor cs ss c = true) (tps : List Ty) (n : Int)
@@ -287,7 +297,7 @@ theorem valOf_ok (hA : Inox.FLocal.ALocal A) {n : Int} : ∀ (m : Nat) (Fs : Lis
       obtain ⟨v, hv, ho⟩ := factVK_ok hk (hF f hf)
       exact ⟨v, by rw [fevalA]; exact hv, ho⟩
     · obtain ⟨⟨K, k'⟩, hk, rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨v, hv, ⟨Cd, hh⟩, -⟩ := kindOf_eval hF _ _ hk
+      obtain ⟨v, hv, ⟨Cd, hh, -⟩, -⟩ := kindOf_eval hF _ _ hk
       exact ⟨v, hv, ofKind_of hh⟩
     · next c tps es =>
       split at h
@@ -411,6 +421,23 @@ theorem list_noval (hA : Inox.FLocal.ALocal A) {n : Int} {env : Env} {Fs : List 
       obtain ⟨h1, h2⟩ := list_noval hA hF args (fun b hb => hall b (List.mem_cons_of_mem _ hb))
         ((List.mem_cons.mp hm).resolve_left fun h => ha h.symm)
       exact ⟨fun h => by rw [feval_listA, hv, h1 h], fun h => by rw [feval_listA, hv, h2 h]⟩
+
+theorem inlineKeep_equiv (hA : Inox.FLocal.ALocal A) {Fs : List Fact} {t t' : Expr}
+    (h : inlineKeep cs ss Fs t t' = true) : Equiv (A := A) O PP Fs t t' := by
+  intro n env hF
+  unfold inlineKeep at h
+  split at h
+  · next x v b =>
+    rw [Bool.and_eq_true] at h
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
+    obtain ⟨w, hw, -⟩ := valOf_ok hA _ _ _ hk hF
+    cases hs : subst x v 1000 b with
+    | none => simp [hs] at h
+    | some b' =>
+      simp only [hs, Option.any_some] at h
+      simp only [fevalA, hw]
+      rw [subst_eval hw 1000 b b' hs, exprEq_eq _ _ _ h.2]
+  · cases h
 
 theorem selectKeep_equiv (hA : Inox.FLocal.ALocal A) {Fs : List Fact} {t t' : Expr}
     (h : selectKeep cs ss Fs t t' = true) : Equiv (A := A) O PP Fs t t' := by
@@ -579,11 +606,12 @@ theorem keepCheck_both (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {keeps : Bool}
     (hk : keeps = true → Refines (A := A) O PP Fs t t') (h : keepCheck fns cs ss keeps Fs t t' = true) :
     Both A O PP Fs t t' := by
   simp only [keepCheck, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with (((h | h) | h) | h) | ⟨h, hv⟩
+  rcases h with ((((h | h) | h) | h) | h) | ⟨h, hv⟩
   · exact Inox.Steps.Apply.applyCheck_both hO hA rfl h
   · exact both_of_equiv (selectKeep_equiv hA h)
   · exact both_of_equiv (bindKeep_equiv hA h)
   · exact both_of_equiv (dropKeep_equiv hA h)
+  · exact both_of_equiv (inlineKeep_equiv hA h)
   · obtain ⟨k, hv⟩ := Option.isSome_iff_exists.mp hv
     exact both_of_val hO (hk h) fun n env hF =>
       let ⟨v, hv, _⟩ := valOf_ok hA _ _ _ hv hF

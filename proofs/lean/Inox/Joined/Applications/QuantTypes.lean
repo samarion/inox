@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Applications.Guards
 public import Inox.ResolvedTyping
+public import Inox.Joined.TypingsTrue
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -237,6 +238,15 @@ theorem low_typed_link {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link
     (by rw [show env_types (Env.Env [] []) = [] from rfl, resolve_nil hO]) hof hof
     (Option.isSome_iff_exists.mp hkA) hok
 
+/-- A call without type arguments doesn't depend on the types of the type parameters around it. -/
+theorem fcall_noTys {A : Asm} {G : Graph} {O : Oracle} {P : Program} (n : Int) (g : Id)
+    (t1 t2 : List TypeBinding) (vs : List Value) :
+    fcallA A G O P n g [] t1 vs = fcallA A G O P n g [] t2 vs := by
+  have h : ∀ (xs : List Id) (t : List TypeBinding), bind_types xs [] t = [] := fun xs t => by
+    cases xs <;> simp [bind_types]
+  unfold fcallA
+  simp only [h]
+
 /-- The types of quantifiers that the link pairs (`Link.qtyOk`) have the same values, among those that the
 typing symbol of the pair holds of. -/
 theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L L0 : Link}
@@ -259,6 +269,8 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
       O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])))
     (hWW : ∀ a c s', (L.sig R).wraps a = some (c, s') → ∀ E v,
       O.WF (.has_type (linkProgram R r L0) E v (.ADTType s' [])))
+    (hTr : ∀ v, TrueAt (asmC G O (linkProgram R r L0)) G O R.program (linkProgram R r L0) L.typFns L.nm
+      (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) [] v)
     (hq : ∀ p ∈ L.qe, L.qtyOk R r p = true) :
     QTysOk G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
       (linkCT O cd R L) := by
@@ -290,6 +302,41 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
   | some g =>
     -- the values of the type that the typing symbol holds of
     dsimp only at hel
+    rcases Option.or_eq_some_iff.mp hel with hel | ⟨-, hel⟩
+    swap
+    · -- the values of the type that the typing function holds of
+      unfold Link.qtyTypFn at hel
+      obtain ⟨hc, hel⟩ := Option.ite_none_right_eq_some.mp hel
+      simp only [Bool.and_eq_true] at hc
+      obtain ⟨⟨hkA, her⟩, hst⟩ := hc
+      have her := Inox.Lowered.tyEq_eq _ _ _ her
+      split at hel
+      rotate_left
+      · cases hel
+      next g' s' k2 hfg hqk =>
+      obtain ⟨hc, hel⟩ := Option.ite_none_right_eq_some.mp hel
+      cases hel
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨⟨rfl, hT'⟩, hkk⟩ := hc
+      cases LK.eqB_eq _ _ hkk
+      have hmem := typFnOf_mem hfg
+      have hT' := Inox.Lowered.tyEq_eq _ _ _ hT'
+      have hok : ekTyOk (dataOf r) L.τ L.τs L.μ T1 = true := by
+        simp only [Link.sortTyped, Bool.and_eq_true] at hst
+        exact hst.1.1.1
+      refine ⟨fun E' w => hTW.wfc (hT' ▸ sortTyped_wf hO hD hLrefs hst E' w), fun E T0 h0 =>
+        ⟨fun E' w hw => ?_, fun u hu => ?_⟩⟩
+      · obtain ⟨b, f0, hb⟩ := hU.total w T1 _ s' E' [] hmem hw
+        refine ⟨b, ⟨f0, fun f hf tenv => (fcall_noTys f _ tenv [] _).trans (hb f hf)⟩, fun hbt => ?_⟩
+        subst hbt
+        obtain ⟨h1, h2, h3⟩ := hU.guarded w T1 _ s' (.Env [] []) E' hmem rfl hw ⟨f0, [], hb _ (Int.le_refl _)⟩
+        exact ⟨_, by rw [hres her E T0 h0]; exact h1, h2, h3⟩
+      · rw [hres her E T0 h0] at hu
+        obtain ⟨w, hw, hk, hv⟩ := low_typed_link (cd := cd) hO hTW hTQ hD hF hC hrmF hLrefs hwr hkA hqk hok hu
+        have hw' : ∀ E', O.has_type (linkProgram R r L0) E' w (.ADTType s' []) = true := fun E' => by
+          rw [hT']; exact hw E'
+        obtain ⟨f0, hb⟩ := hTr w u T1 _ s' (.Env [] []) T1 (.Env [] []) hmem (resolve_nil hO _) hu hv (hw' _)
+        exact ⟨w, hw', ⟨f0, fun f hf tenv => (fcall_noTys f _ tenv [] _).trans (hb f hf)⟩, hk, hv⟩
     unfold Link.qtyGuard at hel
     obtain ⟨hc, hel⟩ := Option.ite_none_right_eq_some.mp hel
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
@@ -321,7 +368,7 @@ theorem qtysOk_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L 
       rw [typingGB_alpha hTW hal, ← fnCodes_erase T2, tyAlpha_erase hal, fnCodes_erase,
         fnCodes_none (fnTyGraph_noFn hnf)] at hG
       exact ⟨w, fun E' => by rw [Inox.Lowered.tyEq_eq _ _ _ hT']; exact hw E',
-        ⟨_, hG, typingGB_of ⟨_, like_refl _, u, hu, hv⟩⟩, hk, hv⟩
+        Inox.Lowered.guardVal_graph hG (typingGB_of ⟨_, like_refl _, u, hu, hv⟩), hk, hv⟩
   | none =>
   dsimp only at hel
   unfold Link.qtyElem at hel

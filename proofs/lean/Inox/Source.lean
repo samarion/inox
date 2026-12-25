@@ -168,8 +168,13 @@ def assumeOf (al : BackHints) (p b : Expr) : Expr :=
   | some q => .PropAssume q b
   | none => if al.propE p then .PropAssume p b else .Assume p b
 
-/-- The assumptions of the conjuncts `ps`, in turn, around `b` (`assumeOf`). -/
-def assumeEach (al : BackHints) (ps : List Expr) (b : Expr) : Expr := ps.foldr (assumeOf al) b
+/-- The assumptions of the conjuncts `ps`, in turn, around `b` (`assumeOf`): those before the first
+quantifier as assumptions of propositions too, as the input assumes them all at once. -/
+def assumeEach (al : BackHints) : List Expr → Expr → Expr
+  | [], b => b
+  | p :: ps, b => match forallOf p with
+    | some q => .PropAssume q (ps.foldr (assumeOf al) b)
+    | none => .PropAssume p (assumeEach al ps b)
 
 /-- Whether `p` says that a quantifier holds (`forallOf`). -/
 def isForall (p : Expr) : Bool := (forallOf p).isSome
@@ -2612,7 +2617,7 @@ theorem propE_assumeEach (al al' : BackHints) {es : List Expr} (h : es.any isFor
     al.propE (assumeEach al' es b) = false := by
   cases es with
   | nil => cases h
-  | cons e es => exact propE_assumeOf al al' e _
+  | cons e es => unfold assumeEach; split <;> rfl
 
 
 mutual

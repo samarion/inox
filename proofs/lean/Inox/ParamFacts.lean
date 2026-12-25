@@ -89,7 +89,7 @@ variable that isn't one of them is, its value being that of a `plainTerm`, what 
 are, or what the calls of a function are. -/
 def keepFact (xs : List Id) : Fact → Bool
   | .noTys | .tyArgs _ | .boolFn _ => true
-  | .typed x _ | .prim x | .self x => !xs.contains x
+  | .typed x _ | .arg x _ | .prim x | .self x => !xs.contains x
   | .binds x v => !xs.contains x && plainTerm xs v
   | _ => false
 
@@ -97,7 +97,7 @@ def keepFact (xs : List Id) : Fact → Bool
 type parameter. -/
 def tyFacts (cs : List Constructor) (ss : List ADTSort) (nt : Bool) (x : Id) (T : Ty) : List Fact :=
   if (nt || closedTy T) && tcvTy ss (tcvSorts cs ss) (erase T) then
-    .typed x T :: if primOf T then [.prim x] else []
+    .typed x T :: (if primOf T then [.prim x] else []) ++ if closedTy T then [.arg x (erase T)] else []
   else []
 
 /-- The facts of the parameters `ps`, the first of each name. -/
@@ -149,11 +149,17 @@ theorem tyFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {x : Id} {T :
     exact ofTy_of_tcv this
   rcases List.mem_cons.mp hf with rfl | hf
   · exact ⟨v, hx, by cases P; exact ho⟩
-  · split at hf
-    · next hp =>
-      obtain rfl := List.mem_singleton.mp hf
-      exact ⟨v, hx, primOf_value hp ho⟩
-    · simp at hf
+  · rcases List.mem_append.mp hf with hf | hf
+    · split at hf
+      · next hp =>
+        obtain rfl := List.mem_singleton.mp hf
+        exact ⟨v, hx, primOf_value hp ho⟩
+      · simp at hf
+    · split at hf
+      · next hc' =>
+        obtain rfl := List.mem_singleton.mp hf
+        exact ⟨v, hx, .typed hc' hc.2 (by simpa only [openAns, decide_eq_true_eq] using hv)⟩
+      · simp at hf
 
 mutual
 theorem plainTerm_eval {xs : List Id} {tys : List TypeBinding} {vars E : List Binding} {n m : Int}
@@ -227,6 +233,8 @@ theorem keepFact_hold {xs : List Id} {f : Fact} (h : keepFact xs f = true)
   · obtain ⟨w, hw, hp⟩ := hf
     exact ⟨w, (hE _ h).trans hw, hp⟩
   · exact hf
+  · obtain ⟨w, hw, hp⟩ := hf
+    exact ⟨w, (hE _ h).trans hw, hp⟩
 
 theorem parFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {tys : List TypeBinding}
     (hnt : nt = true → tys = []) {m : Int} {vars : List Binding} :

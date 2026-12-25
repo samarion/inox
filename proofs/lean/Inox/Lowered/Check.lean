@@ -276,10 +276,10 @@ theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [
   · have hl := (lowers_sound S.base n).1 _ _ _ _ h
     rw [show LK.any = propK e by simp [propK, hp]] at hl
     exact lowers_truth (S := S.base) (Θ := []) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc hApp hUn hUnT hGF
-      ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl hRb hMb (fun h => absurd rfl h) hPS
+      ⟨hLamC.lam, hLamC.typ, hLamC.bool, hLamC.pred⟩ hInl hRb hMb (fun h => absurd rfl h) hPS
       (by rw [LSig.at_self S.base rfl]; exact hl) hE (tyOk_nil _ _) hr
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0T (S := S.base) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc
-    hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl hRb hMb (fun h => absurd rfl h) hPS fuel.toNat
+    hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.bool, hLamC.pred⟩ hInl hRb hMb (fun h => absurd rfl h) hPS fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE (tyOk_nil _ _) fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 

@@ -1415,8 +1415,8 @@ theorem inlBody_to (hO : O.Sound) {Gs : Graph} {S : LSig} {Θ : List (Id × Ty)}
   cases hi : inlE fs cs ss keep 20 none (ps.map fun x => (x, x)) b1 with
   | none => exact h
   | some b2 =>
-    intro A hA hl hK Cd tys vs bs hv hb hT fuel
-    obtain ⟨h1, h2⟩ := h A hA hl hK Cd tys vs bs hv hb hT fuel
+    intro A hA hl hK Cd hPr tys vs bs hv hb hT fuel
+    obtain ⟨h1, h2⟩ := h A hA hl hK Cd hPr tys vs bs hv hb hT fuel
     have hle := inlE_le (A := A) hO hP hG 20 _ b1 (Nat.lt_succ_self _) hi (Int.le_refl fuel)
       (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) rfl fun x y hxy => by rw [lookup_diag hxy]
     refine ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
@@ -1424,7 +1424,7 @@ theorem inlBody_to (hO : O.Sound) {Gs : Graph} {S : LSig} {Θ : List (Id × Ty)}
     have hge := inlE_ge (A := A) hO hP hG 20 _ b1 (Nat.lt_succ_self _) hi h0
       (Int.le_refl (fuel + (20 : Nat))) (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) rfl
       fun x y hxy => by rw [lookup_diag hxy]
-    obtain ⟨m, hm, hr⟩ := ((h A hA hl hK Cd tys vs bs hv hb hT (fuel + (20 : Nat))).2 hp).2
+    obtain ⟨m, hm, hr⟩ := ((h A hA hl hK Cd hPr tys vs bs hv hb hT (fuel + (20 : Nat))).2 hp).2
       (by omega) (by rw [hge.resolve_left hf]; exact hf)
     exact ⟨m, hm, hr⟩
 

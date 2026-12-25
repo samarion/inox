@@ -540,22 +540,37 @@ end
 /-! ## One assumption for each proposition
 
 The lowering assumes each conjunct of an assumed proposition on its own, a Boolean one by `assume`.
-So does the body that it is compared with (`splitAll`). -/
+So does the body that it is compared with (`splitAll`). The Boolean conjuncts before the first
+proposition are assumed as propositions (`Inox.Bridge.assumeEach`): the input assumes them all at once,
+which has no truth at the lowest level. -/
+
+/-- Whether the condition has a Boolean value where the facts `Fs` hold, which needs no fuel
+(`flatE`), `n` deep: also an equality of integers or Booleans, which are compared at any fuel. -/
+def freeE (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e =>
+    (flatE e && decide (Inox.Steps.Values.valOf cs ss 100 Fs e = some .bool)) || match e with
+    | .Not a => freeE cs ss Fs n a
+    | .And es | .Or es => es.all (freeE cs ss Fs n)
+    | .Implies a b => freeE cs ss Fs n a && freeE cs ss Fs n b
+    | .Equals a b => flatE a && flatE b && [Inox.Steps.Values.VK.int, .bool].any fun k =>
+        decide (Inox.Steps.Values.valOf cs ss 100 Fs a = some k) &&
+          decide (Inox.Steps.Values.valOf cs ss 100 Fs b = some k)
+    | _ => false
 
 /-- The conditions `ps` assumed one after the other, of `a`: as Boolean conditions where they have
-Boolean values and need no fuel. If `part`, only after a proposition (`seen`), which has no truth at
-the lowest level. -/
-def nestP (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact) (a : Expr) :
+Boolean values and need no fuel, after a proposition (`seen`), which has no truth at the lowest level. -/
+def nestP (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (a : Expr) :
     Bool → List Expr → Expr
   | _, [] => a
   | seen, p :: ps =>
-    if flatE p && decide (Inox.Steps.Values.valOf cs ss 100 Fs p = some .bool) && (!part || seen) then
-      .Assume p (nestP cs ss part Fs a seen ps)
-    else .PropAssume p (nestP cs ss part Fs a true ps)
+    if freeE cs ss Fs 100 p && seen then
+      .Assume p (nestP cs ss Fs a seen ps)
+    else .PropAssume p (nestP cs ss Fs a true ps)
 
 /-- `nestP` of an assumed proposition. -/
-def splitP (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact) : Expr → Option Expr
-  | .PropAssume p a => some (nestP cs ss part Fs a false (pconj p))
+def splitP (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) : Expr → Option Expr
+  | .PropAssume p a => some (nestP cs ss Fs a false (pconj p))
   | _ => none
 
 /-- The positions of the assumptions of propositions of `e` in its lets, branches, assumptions and
@@ -576,7 +591,7 @@ def propPos : Nat → Expr → List (List Nat)
 /-- `e` with one assumption for each proposition that it assumes. -/
 def splitAll (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact) (e : Expr) : Expr :=
   (propPos 1000 e).foldl (fun e p =>
-    (rewriteAt (splitP cs ss part) (fun _ _ _ => part) Fs p e).getD e) e
+    (rewriteAt (splitP cs ss) (fun _ _ _ => part) Fs p e).getD e) e
 
 section
 variable {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -584,48 +599,121 @@ variable {A : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss 
 
 local notation "PP" => Program.Program fns cs ss is eqm ft
 
+theorem freeE_leaf {Fs : List Fact} : ∀ {n : Nat} {e : Expr}, freeE cs ss Fs n e = true → propForm e = false
+  | n + 1, e, h => by
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact flatE_leaf (Bool.and_eq_true_iff.mp h).1
+    · cases e <;> first | rfl | simp at h
+
+/-- The conjunction and the disjunction of conditions that have values at every fuel and level. -/
+theorem free_lists {P : Program} : ∀ {es : List Expr},
+    (∀ e ∈ es, ∃ b, ∀ (B : Asm) (m : Int), fevalA B noGraph O P m env e = .Ok (.BoolV b)) →
+    (∃ b, ∀ (B : Asm) (m : Int), feval_andA B noGraph O P m env es = .Ok (.BoolV b)) ∧
+      ∃ b, ∀ (B : Asm) (m : Int), feval_orA B noGraph O P m env es = .Ok (.BoolV b)
+  | [], _ => ⟨⟨true, fun _ _ => by rw [feval_andA]⟩, ⟨false, fun _ _ => by rw [feval_orA]⟩⟩
+  | e :: es, h => by
+    obtain ⟨⟨a, ha⟩, ⟨o, ho⟩⟩ := free_lists (es := es) fun e he => h e (.tail _ he)
+    obtain ⟨b, hb⟩ := h e (.head _)
+    have hb' := fun B m => Inox.Simplified.eval_bool_ok.mpr (hb B m)
+    cases b with
+    | true =>
+      exact ⟨⟨a, fun B m => by rw [feval_andA, hb' B m]; simpa using ha B m⟩,
+        ⟨true, fun B m => by rw [feval_orA, hb' B m]; simp⟩⟩
+    | false =>
+      exact ⟨⟨false, fun B m => by rw [feval_andA, hb' B m]; simp⟩,
+        ⟨o, fun B m => by rw [feval_orA, hb' B m]; simpa using ho B m⟩⟩
+
+/-- A condition that needs no fuel has one Boolean value at every fuel and level. -/
+theorem freeE_eval (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {n : Int} {Fs : List Fact}
+    (hF : ∀ f ∈ Fs, f.Holds (A := A) O PP n env) :
+    ∀ {k : Nat} {e : Expr}, freeE cs ss Fs k e = true →
+      ∃ b, ∀ (B : Asm) (m : Int), fevalA B noGraph O PP m env e = .Ok (.BoolV b)
+  | k + 1, e, h => by
+    have hf : ∀ {e : Expr} (B : Asm) (m : Int), flatE e = true →
+        fevalA B noGraph O PP m env e = fevalA A noGraph O PP n env e := fun B m he => by
+      obtain ⟨tys, vars⟩ := env
+      exact flatE_eval _ he fun _ _ => rfl
+    have hv' := fun {e k} h => Inox.Steps.Values.valOf_ok (O := O) (fns := fns) (is := is) (eqm := eqm)
+      (ft := ft) hA 100 Fs e (k := k) (env := env) h hF
+    have ih := fun {e} => freeE_eval hO hA hF (k := k) (e := e)
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · rw [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨v, h1, b, rfl⟩ := hv' h.2
+      exact ⟨b, fun B m => (hf B m h.1).trans h1⟩
+    split at h
+    · next a =>
+      obtain ⟨b, hb⟩ := ih h
+      exact ⟨!b, fun B m => by simp only [fevalA, Inox.Simplified.eval_bool_ok.mpr (hb B m)]⟩
+    · next es =>
+      obtain ⟨b, hb⟩ := (free_lists fun e he => ih (List.all_eq_true.mp h e he)).1
+      exact ⟨b, fun B m => by rw [fevalA, hb]⟩
+    · next es =>
+      obtain ⟨b, hb⟩ := (free_lists fun e he => ih (List.all_eq_true.mp h e he)).2
+      exact ⟨b, fun B m => by rw [fevalA, hb]⟩
+    · next a c =>
+      rw [Bool.and_eq_true] at h
+      obtain ⟨b, hb⟩ := ih h.1
+      obtain ⟨d, hd⟩ := ih h.2
+      refine ⟨!b || d, fun B m => ?_⟩
+      simp only [fevalA, Inox.Simplified.eval_bool_ok.mpr (hb B m), Inox.Simplified.eval_bool_ok.mpr (hd B m)]
+      cases b <;> rfl
+    · next a b =>
+      simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨ha, hb⟩, c, hc, h1, h2⟩ := h
+      obtain ⟨v, hv, hk⟩ := hv' h1
+      obtain ⟨w, hw, hl⟩ := hv' h2
+      obtain ⟨c, he⟩ : ∃ c, ∀ i, O.value_eq PP i v w = .Ok c := by
+        rcases List.mem_cons.mp hc with rfl | hc
+        · obtain ⟨x, rfl⟩ := hk
+          obtain ⟨y, rfl⟩ := hl
+          exact ⟨decide (x = y), fun i => by rw [hO.value_eq]; simp⟩
+        · cases List.mem_singleton.mp hc
+          obtain ⟨x, rfl⟩ := hk
+          obtain ⟨y, rfl⟩ := hl
+          exact ⟨decide (x = y), fun i => by rw [hO.value_eq]; simp⟩
+      exact ⟨c, fun B m => by simp only [fevalA, hf B m ha, hf B m hb, hv, hw, he]⟩
+    · cases h
+
 theorem nestP_eq (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {L : Asm → Prop}
     (has : ∀ p r, A.as env p = some r ↔ ∃ B, L B ∧ Tr B O PP env p r)
-    {n : Int} {Fs : List Fact} (hF : ∀ f ∈ Fs, f.Holds (A := A) O PP n env) {part : Bool} {a : Expr} :
+    {n : Int} {Fs : List Fact} (hF : ∀ f ∈ Fs, f.Holds (A := A) O PP n env) {a : Expr} :
     ∀ (ps : List Expr) (seen : Bool),
-      ((seen = true → ∃ B, L B) → part = true →
-        fevalA A noGraph O PP n env (nestP cs ss part Fs a seen ps) =
+      ((seen = true → ∃ B, L B) →
+        fevalA A noGraph O PP n env (nestP cs ss Fs a seen ps) =
           underP A env (fevalA A noGraph O PP n env a) ps) ∧
       ∀ v, underP A env (fevalA A noGraph O PP n env a) ps = .Ok v →
-        fevalA A noGraph O PP n env (nestP cs ss part Fs a seen ps) = .Ok v
-  | [], _ => ⟨fun _ _ => rfl, fun _ h => h⟩
+        fevalA A noGraph O PP n env (nestP cs ss Fs a seen ps) = .Ok v
+  | [], _ => ⟨fun _ => rfl, fun _ h => h⟩
   | p :: ps, seen => by
-    have key : ∀ {B : Asm}, L B → flatE p = true → Inox.Steps.Values.valOf cs ss 100 Fs p = some .bool →
+    have key : ∀ {B : Asm}, L B → freeE cs ss Fs 100 p = true →
         ∃ b, feval_boolA A noGraph O PP n env p = .Ok b ∧ A.as env p = some b := by
-      intro B hB hf hv
-      obtain ⟨v, hv, b, rfl⟩ := Inox.Steps.Values.valOf_ok (O := O) (fns := fns) (is := is) (eqm := eqm)
-        (ft := ft) hA _ _ _ hv hF
-      refine ⟨b, Inox.Simplified.eval_bool_ok.mpr hv, (has p b).2 ⟨B, hB, n, ?_⟩⟩
-      obtain ⟨tys, vars⟩ := env
-      rw [ftruthA_leaf _ _ _ _ _ _ (flatE_leaf hf), ← flatE_eval (A := A) (n := n) p hf fun _ _ => rfl, hv]
+      intro B hB hf
+      obtain ⟨b, hb⟩ := freeE_eval hO hA hF hf
+      refine ⟨b, Inox.Simplified.eval_bool_ok.mpr (hb A n), (has p b).2 ⟨B, hB, n, ?_⟩⟩
+      rw [ftruthA_leaf _ _ _ _ _ _ (freeE_leaf hf), hb]
       rfl
     unfold nestP
     split
     · next hc =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hc
-      obtain ⟨⟨hf, hv⟩, hs⟩ := hc
-      refine ⟨fun hse hp => ?_, fun v h => ?_⟩
-      · obtain ⟨B, hB⟩ := hse (hs.resolve_left (by simp [hp]))
-        obtain ⟨b, h1, h2⟩ := key hB hf hv
-        rw [fevalA, h1, underP, h2, (nestP_eq hO hA has hF ps seen).1 hse hp]
+      rw [Bool.and_eq_true] at hc
+      obtain ⟨hf, hs⟩ := hc
+      refine ⟨fun hse => ?_, fun v h => ?_⟩
+      · obtain ⟨B, hB⟩ := hse hs
+        obtain ⟨b, h1, h2⟩ := key hB hf
+        rw [fevalA, h1, underP, h2, (nestP_eq hO hA has hF ps seen).1 hse]
         cases b <;> simp
       · rw [underP] at h
         split at h
         · next hs =>
           obtain ⟨B, hB, -⟩ := (has p true).1 hs
-          obtain ⟨b, h1, h2⟩ := key hB hf hv
+          obtain ⟨b, h1, h2⟩ := key hB hf
           rw [hs] at h2
           cases h2
           rw [fevalA, h1]
           simpa using (nestP_eq hO hA has hF ps seen).2 v h
         · cases h
         · cases h
-    · refine ⟨fun hse hp => ?_, fun v h => ?_⟩
+    · refine ⟨fun hse => ?_, fun v h => ?_⟩
       · rw [fevalA, underP]
         cases hs : A.as env p with
         | none => rfl
@@ -634,7 +722,7 @@ theorem nestP_eq (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {L : Asm → Prop}
           | false => rfl
           | true =>
             obtain ⟨B, hB, -⟩ := (has p true).1 hs
-            exact (nestP_eq hO hA has hF ps true).1 (fun _ => ⟨B, hB⟩) hp
+            exact (nestP_eq hO hA has hF ps true).1 (fun _ => ⟨B, hB⟩)
       · rw [underP] at h
         rw [fevalA]
         split at h
@@ -643,7 +731,7 @@ theorem nestP_eq (hO : O.Sound) (hA : Inox.FLocal.ALocal A) {L : Asm → Prop}
         · cases h
 
 theorem splitP_keeps (hO : O.Sound) (hL : Lv noGraph O PP A) {part : Bool} {Fs : List Fact} {t t' : Expr}
-    (h : splitP cs ss part Fs t = some t') : Keeps A O PP part Fs t t' := by
+    (h : splitP cs ss Fs t = some t') : Keeps A O PP part Fs t t' := by
   unfold splitP at h
   split at h
   swap
@@ -668,7 +756,7 @@ theorem splitP_keeps (hO : O.Sound) (hL : Lv noGraph O PP A) {part : Bool} {Fs :
     exact (nestP_eq hO (hL.local hO) has hF _ false).2 v hv
   · obtain ⟨L, has⟩ := hs env
     rw [he]
-    exact ((nestP_eq hO (hL.local hO) has hF _ false).1 (fun h => by cases h) hp).symm
+    exact ((nestP_eq hO (hL.local hO) has hF _ false).1 (fun h => by cases h)).symm
 
 theorem Keeps.refl {P : Program} {part : Bool} {Fs : List Fact} {t : Expr} : Keeps A O P part Fs t t :=
   ⟨refines_refl, fun _ => .refl⟩
@@ -682,18 +770,18 @@ theorem splitAll_keeps (hO : O.Sound) (hL : Lv noGraph O PP A) {part : Bool} {Fs
     Keeps A O PP part Fs e (splitAll cs ss part Fs e) := by
   have hA := hL.local hO
   suffices H : ∀ (ps : List (List Nat)) (e : Expr), Keeps A O PP part Fs e (ps.foldl (fun e p =>
-      (rewriteAt (splitP cs ss part) (fun _ _ _ => part) Fs p e).getD e) e) from H _ e
+      (rewriteAt (splitP cs ss) (fun _ _ _ => part) Fs p e).getD e) e) from H _ e
   intro ps
   induction ps with
   | nil => intro e; exact .refl
   | cons p ps ih =>
     intro e
     refine Keeps.trans hO ?_ (ih _)
-    show Keeps A O PP part Fs e ((rewriteAt (splitP cs ss part) (fun _ _ _ => part) Fs p e).getD e)
-    cases h : rewriteAt (splitP cs ss part) (fun _ _ _ => part) Fs p e with
+    show Keeps A O PP part Fs e ((rewriteAt (splitP cs ss) (fun _ _ _ => part) Fs p e).getD e)
+    cases h : rewriteAt (splitP cs ss) (fun _ _ _ => part) Fs p e with
     | none => exact .refl
     | some e' =>
-      have hk := fun Fs t t' (h : splitP cs ss part Fs t = some t') => splitP_keeps (is := is) (eqm := eqm)
+      have hk := fun Fs t t' (h : splitP cs ss Fs t = some t') => splitP_keeps (part := part) (is := is) (eqm := eqm)
         (ft := ft) (fns := fns) hO hL h
       show Keeps A O PP part Fs e e'
       cases part with

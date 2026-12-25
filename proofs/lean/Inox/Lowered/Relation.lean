@@ -7,6 +7,7 @@ public import Inox.Lowered.Shape
 public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
 public import Inox.Levels
+public import Inox.ArgVals
 public import Inox.Joined.FreeVars
 import all Inox.FEval
 import all Inox.Semantics
@@ -2797,19 +2798,58 @@ are propositions, where the kind says nothing of their truth. -/
 def SameV (k : LK) (v v1 : Value) : Prop :=
   v1 = v ∨ (k = .any ∧ (∃ p e, v = .PropV p e) ∧ ∃ p e, v1 = .PropV p e)
 
+/-- The dispatcher of `S` of the function values of the type `T`, in a program without quotients. -/
+def LSig.resFns (S : LSig) (T : Ty) : Option Id :=
+  (S.cfn T).filter fun g => !S.hasQuots && (S.apps g).isSome
+
+theorem LSig.resFns_spec {S : LSig} {T : Ty} {g : Id} (h : S.resFns T = some g) :
+    S.cfn T = some g ∧ S.hasQuots = false ∧ (S.apps g).isSome = true := by
+  obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.mp h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2
+  exact ⟨h1, h2.1, h2.2⟩
+
+/-- The kinds of `S`, for the facts of the steps in bodies: those of the constructors, and of the
+function values in a program without quotients. -/
+def LSig.tab (S : LSig) : Inox.Simplified.KindTab where
+  kinds := S.kinds
+  targs := S.dtargs
+  resFns := S.resFns
+  apps g := if S.hasQuots then none else S.apps g
+
+theorem LSig.tab_apps {S : LSig} {g : Id} {p : List LK × LK} (h : S.tab.apps g = some p) :
+    S.hasQuots = false ∧ S.apps g = some p := by
+  simp only [LSig.tab] at h
+  split at h
+  · cases h
+  · next hq => exact ⟨by simpa using hq, h⟩
+
+/-- Where `S` has no dispatchers, or is next to quotients, there is nothing to say of them. -/
+theorem LSig.results_none {S : LSig} (h : S.hasQuots = true ∨ ∀ g, S.apps g = none) {Cd : Vals}
+    {G : Graph} {O : Oracle} {P : Program} {A : Asm} : Inox.Simplified.Results S.tab Cd G O P A where
+  type _ _ g _ hg := by
+    obtain ⟨-, h1, h2⟩ := LSig.resFns_spec hg
+    rcases h with h | h
+    · rw [h1] at h; cases h
+    · rw [h g] at h2; cases h2
+  kind g _ _ _ hg := by
+    obtain ⟨h1, h2⟩ := LSig.tab_apps hg
+    rcases h with h | h
+    · rw [h1] at h; cases h
+    · rw [h g] at h2; cases h2
+
 /-- The body `b1` may stand for `b`, the body of a function of the input of the parameters
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and at every level of the truth of
 quantifiers and of assumptions (`FMono.Lv`), and in a program with partial functions it
 is stuck where `b` is, and terminates only where `b` does. The type parameters have the types `Θ`,
 and the constructors that the kinds of `S` are about are those of `Ps`, at the type arguments of
-their instances. -/
+their instances. The function values of the dispatchers have results of their types and kinds. -/
 def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (Θ : List (Id × Ty))
     (params : List Id) (ks : List LK) (k : LK) (b b1 : Expr) : Prop :=
   ∀ A : Asm, Inox.FMono.Lv Gs O Ps A → Inox.FLocal.ALocal A →
     (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps) →
-    ∀ (Cd : Vals) tys vs bs,
-    Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs →
+    ∀ (Cd : Vals), Inox.Simplified.Results S.tab Cd Gs O Ps →
+    ∀ tys vs bs, Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs →
     TyOk O Θ (.Env tys bs) → ∀ fuel,
       (∀ v, fevalA A Gs O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A Gs O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
@@ -2821,7 +2861,7 @@ def BodyTo (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (Θ : List (Id ×
 
 theorem BodyTo.refl {Gs : Graph} {O : Oracle} {Ps : Program} {S : LSig} {Θ : List (Id × Ty)}
     {params : List Id} {ks : List LK} {k : LK} {b : Expr} : BodyTo Gs O Ps S Θ params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => ⟨id, fun h0 h => ⟨_, h0, h⟩⟩⟩
+  fun _ _ _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ => ⟨id, fun h0 h => ⟨_, h0, h⟩⟩⟩
 
 /-- The functions of `S` are those of `Ps`, and where the graph `Gs` of `Ps` doesn't answer them,
 their bodies, at each of the instances that `S` lowers, or what the simplifications of the input
