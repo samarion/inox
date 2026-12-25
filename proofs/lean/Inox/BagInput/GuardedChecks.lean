@@ -107,9 +107,9 @@ structure GuardRest (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List I
       TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
         (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Env [] []) (tyAt (tparams.zip tps) T) ∧
       ∀ vars, TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
-          (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Env [] vars) (resultTy (tyAt (tparams.zip tps) T)) ∧
+          (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Env [] vars) (fnResultTy (tyAt (tparams.zip tps) T)) ∧
         tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts)
-          (erase (Intended.resolveT [] (resultTy (tyAt (tparams.zip tps) T)))) = true
+          (erase (Intended.resolveT [] (fnResultTy (tyAt (tparams.zip tps) T)))) = true
   ty : ∀ vs, ∀ T ∈ R0.vars.map (fun p => ({ R0 with interps := is } : InputRead).tyOf p.1 p.2),
     TyC O ({ R0 with interps := is } : InputRead).program
         ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program

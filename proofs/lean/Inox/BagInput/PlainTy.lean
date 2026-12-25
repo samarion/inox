@@ -78,11 +78,18 @@ def plainSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id
   | 0, S => S
   | k + 1, S => plainSortsIter cs ss k (S.filter (sortFieldsPlain cs ss S))
 
+/-- Each sort of the program has a constructor (`ValueCount.sortsInhabitedB`). -/
+def sortsHaveCtors (ss : List ADTSort) (cs : List Constructor) : Bool :=
+  ss.all fun
+    | .Sort t _ _ _ => cs.any fun
+      | .Constructor _ s _ => decide (s = t)
+
 /-- The sorts whose fields are of `plainTy` given these sorts: the greatest such set, computed from
-all sorts, and checked. -/
+all sorts, and checked, in a program whose sorts have constructors, so that the program counts the
+values of the plain types (`PlainCount.plain_count_ok`). -/
 def plainSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
   let S := plainSortsIter cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
-  if S.all (sortFieldsPlain cs ss S) then S else []
+  if sortsHaveCtors ss cs && S.all (sortFieldsPlain cs ss S) then S else []
 
 /-- The closed types of `plainTy` of the program. -/
 abbrev Plain (P : Program) (T : Ty) : Prop :=
@@ -95,7 +102,7 @@ theorem plainSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id}
   split at h
   · rename_i hall
     rw [ite_eq_left hall]
-    exact List.all_eq_true.mp hall s h
+    exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp hall).2 s h
   · simp at h
 
 mutual

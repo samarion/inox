@@ -7,6 +7,7 @@ public import Inox.Canon
 public import Inox.ExprEq
 public import Inox.Equivalent
 public import Inox.BagInput.PlainTy
+public import Inox.BagInput.PlainCount
 public import Inox.Joined.SameUpto
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -77,6 +78,13 @@ def subKey (s t : Ty) : Bool :=
   | .RealType, .RealType | .StringType, .StringType | .BVType _ _, .BVType _ _
   | .FPType _ _, .FPType _ _ | .RoundingModeType, .RoundingModeType => true
   | _, _ => false
+
+/-- The bit-vector and floating-point types `s` and `t` are of one format: the values of `s` are then
+those of `t`. -/
+def keySame : Ty → Ty → Bool
+  | .BVType a b, .BVType c d => a == c && b == d
+  | .FPType a b, .FPType c d => a == c && b == d
+  | _, _ => true
 
 theorem keyOk_kind {t : Ty} {v : Value} (ht : keyTy t = true) (h : keyOk t v = true) :
     kindOk t v = true := by
@@ -1794,6 +1802,102 @@ theorem refined_merge
     (by simp [append_env, lookup_var, Ne.symm hmb0, Ne.symm hab0]) h0 h1 h2)
 end
 
+/-! ## Keys that cover their type -/
+
+section
+variable {D : Value → Prop} {E : Value → Value → Prop}
+
+theorem mem_ekeys {x : Value} {es : List MapEntry} : x ∈ es.map ekey ↔ x ∈ map_keys es := by
+  rw [Inox.Quotient.mem_map_keys, List.mem_map]
+  constructor
+  · rintro ⟨⟨k, v⟩, h, rfl⟩
+    exact ⟨v, h⟩
+  · rintro ⟨v, h⟩
+    exact ⟨_, h, rfl⟩
+
+open Classical in
+/-- **Keys that cover their type hold every key.** Where no more keys of `D` are pairwise not equal
+than the program counts values of the type of keys `kt` (`Encoded.KeyBound`), and the equality of the
+semantics decides `E` on `D`: the keys of two maps that cover `kt` (`keys_cover`) hold every key of
+`D` up to `E`, and the keys of two other maps that hold each of theirs cover `kt` too. -/
+theorem cover_of_bound (hO : O.Sound) {P : Program} (hE : EquivOn D E)
+    (hv : ∀ f a b, D a → D b → O.value_eq P f a b = .Ok (decide (E a b))) {kt : Ty}
+    (hB : (∃ m, bounded_count (pSs P) (pCs P) 1 (erase kt) = some m) → Inox.Encoded.KeyBound O P D kt)
+    {fuel : Int} {xs ys : List MapEntry} (hxs : KeysIn D xs) (hys : KeysIn D ys)
+    (hc : keys_cover O P fuel kt xs ys = .Ok true) :
+    (∀ k, D k → memE E ((xs ++ ys).map ekey) k) ∧
+      ∀ zs ws, KeysIn D zs → KeysIn D ws →
+        (∀ x ∈ (xs ++ ys).map ekey, memE E ((zs ++ ws).map ekey) x) →
+        ∃ fuel', keys_cover O P fuel' kt zs ws = .Ok true := by
+  let Eb : Value → Value → Bool := fun a b => decide (E a b)
+  have hKE : Inox.Bags.KeyEq O P D Eb := .ofAll (fun f a b ha hb => hv f a b ha hb)
+    (fun a ha => decide_eq_true (hE.refl a ha))
+    (fun a b ha hb h => decide_eq_true (hE.symm a b ha hb (of_decide_eq_true h)))
+    (fun a b c ha hb hc h1 h2 =>
+      decide_eq_true (hE.trans a b c ha hb hc (of_decide_eq_true h1) (of_decide_eq_true h2)))
+  have hQ : Inox.Quotient.EquivOn D Eb :=
+    ⟨fun a ha => decide_eq_true (hE.refl a ha),
+      fun a b ha hb => decide_eq_decide.mpr ⟨hE.symm a b ha hb, hE.symm b a hb ha⟩,
+      fun a b c ha hb hc h => decide_eq_decide.mpr
+        ⟨fun h' => hE.trans b a c hb ha hc (hE.symm a b ha hb (of_decide_eq_true h)) h',
+          fun h' => hE.trans a b c ha hb hc (of_decide_eq_true h) h'⟩⟩
+  have ent : ∀ {es : List MapEntry}, KeysIn D es → Inox.Bags.EntriesOf D (fun _ => True) es :=
+    fun h k v hm => ⟨h _ hm, trivial⟩
+  have app : ∀ {as bs : List MapEntry}, KeysIn D as → KeysIn D bs →
+      Inox.Quotient.MapIn D (fun _ => True) (as ++ bs) := fun ha hb k v hm =>
+    ⟨(List.mem_append.1 hm).elim (fun h => ha _ h) (fun h => hb _ h), trivial⟩
+  have nd : ∀ a b, D a → D b → Eb a b = false → ¬ ∃ f, O.value_eq P f a b = .Ok true :=
+    fun a b ha hb h ⟨f, hf⟩ => by
+      rw [hv f a b ha hb] at hf
+      injection hf with hf
+      simp only [Eb] at h
+      rw [hf] at h
+      cases h
+  have h1 : ∃ m, bounded_count (pSs P) (pCs P) 1 (erase kt) = some m := by
+    cases P with
+    | Program fs cs ss is fe ft =>
+    cases hb : bounded_count ss cs 1 (erase kt) with
+    | none => simp [keys_cover, hb] at hc
+    | some m => exact ⟨m, by simpa [pSs, pCs] using hb⟩
+  have hK := hB h1
+  cases P with
+  | Program fs cs ss is fe ft =>
+  obtain ⟨n, hn, hL⟩ := hK
+  have hcov : Inox.Bags.covers O (.Program fs cs ss is fe ft) kt xs ys = true := decide_eq_true ⟨fuel, hc⟩
+  rw [Inox.Bags.covers_count hO hKE (ent hxs) (ent hys) (n := n) hn] at hcov
+  have hle := of_decide_eq_true hcov
+  refine ⟨fun k hk => ?_, fun zs ws hzs hws hsub => ?_⟩
+  · refine Classical.byContradiction fun hnk => ?_
+    have ka : ∀ a ∈ map_keys (xs ++ ys), D a := Inox.Quotient.keys_in (app hxs hys)
+    have nk : ∀ a ∈ map_keys (xs ++ ys), Eb a k = false := fun a ha => by
+      simp only [Eb, decide_eq_false_iff_not]
+      exact fun h => hnk ⟨a, mem_ekeys.2 ha, h⟩
+    have hl := hL (Inox.Quotient.reps Eb [] (map_keys (xs ++ ys)) ++ [k])
+      (fun x hx => (List.mem_append.1 hx).elim (fun h => ka x (Inox.Quotient.mem_reps h))
+        (fun h => by rw [List.mem_singleton.1 h]; exact hk))
+      (List.pairwise_append.2 ⟨Inox.Quotient.reps_distinct.2.imp_of_mem fun ha hb h =>
+          nd _ _ (ka _ (Inox.Quotient.mem_reps ha)) (ka _ (Inox.Quotient.mem_reps hb)) h,
+        List.pairwise_singleton _ _,
+        fun a ha b hb => by
+          rw [List.mem_singleton.1 hb]
+          have ha' := Inox.Quotient.mem_reps ha
+          exact nd _ _ (ka _ ha') hk (nk _ ha')⟩)
+    rw [List.length_append, List.length_singleton] at hl
+    unfold Inox.Quotient.countB at hle
+    omega
+  · have hle2 := Inox.Quotient.countB_le hQ (app hxs hys) (app hzs hws) fun x ⟨v, hm⟩ => by
+      have hx : x ∈ (xs ++ ys).map ekey := mem_ekeys.2 (Inox.Quotient.mem_map_keys.2 ⟨v, hm⟩)
+      obtain ⟨y, hy, hyx⟩ := hsub x hx
+      obtain ⟨w, hw⟩ := Inox.Quotient.mem_map_keys.1 (mem_ekeys.1 hy)
+      have hDx := (app hxs hys x v hm).1
+      have hDy := (app hzs hws y w hw).1
+      exact ⟨y, ⟨w, hw⟩, decide_eq_true (hE.symm y x hDy hDx hyx)⟩
+    have hcov2 : Inox.Bags.covers O (.Program fs cs ss is fe ft) kt zs ws = true := by
+      rw [Inox.Bags.covers_count hO hKE (ent hzs) (ent hws) (n := n) hn]
+      exact decide_eq_true (Int.le_trans hle hle2)
+    exact of_decide_eq_true hcov2
+end
+
 /-! ## Keys and values of primitive types and type parameters -/
 
 section
@@ -1827,22 +1931,57 @@ theorem tyDet_key {t : Ty} (ht : keyTy t = true) : TyDet O P t (keyOk t) where
   declared := declared_key ht
   det _ v := det_key ht v
 
-set_option warningAsError false in
+omit hO in
+theorem keyOk_prim {t : Ty} {v : Value} (hp : Inox.ValueCount.primTy t = true) (h : keyOk t v = true) :
+    prim_has_type v t = true := by
+  cases t <;> simp_all [Inox.ValueCount.primTy, keyOk]
+
+omit hO in
+theorem ofTy_prim {t : Ty} {v : Value} (hp : Inox.ValueCount.primTy t = true) (h : OfTy cs ss t v) :
+    prim_has_type v t = true := by
+  cases h <;> simp_all [Inox.ValueCount.primTy, prim_has_type, Inox.ValueCount.pow2_toNat]
+
+omit hO in
+theorem adtFree_key {t : Ty} (ht : keyTy t = true) : Inox.ValueCount.adtFree t = true := by
+  cases t <;> simp_all [keyTy, Inox.ValueCount.adtFree]
+
+omit hO in
+/-- The program counts no type of keys other than the primitive ones. -/
+theorem count_key_prim {ss' : List ADTSort} {cs' : List Constructor} {t : Ty} {c m : Int}
+    (ht : keyTy t = true) (h : bounded_count ss' cs' c t = some m) : Inox.ValueCount.primTy t = true := by
+  revert h
+  unfold bounded_count
+  split
+  · simp
+  · cases t <;> simp_all [keyTy, Inox.ValueCount.primTy, count_upto]
+
 /-- Keys of a primitive type or a type parameter: the equality of the semantics compares them as
-values. -/
+values. The keys of a primitive type are of its range, so that the program counts them. -/
 theorem keyEq_key {K : Ty} (hK : keyTy K = true) :
-    KeyEq O P cs ss K (keyOk K) (fun v => kindOk K v = true) (· = ·) where
+    KeyEq O P cs ss K (keyOk K)
+      (fun v => kindOk K v = true ∧ (Inox.ValueCount.primTy K = true → prim_has_type v K = true))
+      (· = ·) where
   toTyDet := tyDet_key hK
   fo := fo_type_key hK
-  dom_ok _ h := keyOk_kind hK h
-  dom_of _ h := ofTy_kind hK h
+  dom_ok _ h := ⟨keyOk_kind hK h, fun hp => keyOk_prim hp h⟩
+  dom_of _ h := ⟨ofTy_kind hK h, fun hp => ofTy_prim hp h⟩
   equiv := ⟨fun _ _ => rfl, fun _ _ _ _ h => h.symm, fun _ _ _ _ _ _ h1 h2 => h1.trans h2⟩
-  value_eq _ _ _ ha hb := value_eq_kind hO ha hb
-  same _ _ _ _ hn ha hb := same_kind hO hn ha hb
-  noFun _ ha := contains_function_kind ha
+  value_eq _ _ _ ha hb := value_eq_kind hO ha.1 hb.1
+  same _ _ _ _ hn ha hb := same_kind hO hn ha.1 hb.1
+  noFun _ ha := contains_function_kind ha.1
   prim _ _ _ _ _ := Iff.rfl
-  uniform _ _ ha hb := eqPrim_kind ha hb
-  cover _ _ _ _ _ _ _ _ := sorry /- OPEN: keys that cover a finite type of keys hold every key, see same_map_E in not-proved.md -/
+  uniform _ _ ha hb := eqPrim_kind ha.1 hb.1
+  cover _ kt _ _ hkt hxs hys hc :=
+    cover_of_bound hO ⟨fun _ _ => rfl, fun _ _ _ _ h => h.symm, fun _ _ _ _ _ _ h1 h2 => h1.trans h2⟩
+      (fun _ _ _ ha hb => value_eq_kind hO ha.1 hb.1) (fun ⟨m, hm⟩ => by
+        cases P with
+        | Program fs' cs' ss' is' fe' ft' =>
+        simp only [pSs, pCs, hkt] at hm
+        have hp := count_key_prim hK hm
+        obtain ⟨n, -, hcn, -, hL⟩ := Inox.ValueCount.typed_count_of (O := O) (fs := fs') (is := is')
+          (fe := fe') (ft := ft') hO (.inr (adtFree_key hK)) hm
+        exact ⟨n, fun c hc => by rw [hkt]; exact hcn c hc,
+          fun L hL' hpw => hL L (fun x hx => .prim hp ((hL' x hx).2 hp)) hpw⟩) hxs hys hc
 
 /-- Values of a primitive type or a type parameter. -/
 theorem valEq_key {V : Ty} (hV : keyTy V = true) : ValEq O P V (keyOk V) where
@@ -1856,16 +1995,23 @@ theorem valEq_key {V : Ty} (hV : keyTy V = true) : ValEq O P V (keyOk V) where
       exact decide_eq_decide.mpr eq_comm
     · rw [same_upto_with.eq_def, same_upto_with.eq_def]; simp [show n ≤ 0 by omega]
 
+omit hO in
+set_option maxHeartbeats 1000000 in
+theorem subKey_prim {s t : Ty} {v : Value} (h : subKey s t = true) (he : keySame s t = true)
+    (hp : Inox.ValueCount.primTy t = true) (hv : keyOk s v = true) : prim_has_type v t = true := by
+  cases s <;> cases t <;> simp_all [subKey, keySame, Inox.ValueCount.primTy, keyOk]
+
 /-- The bound variable of the predicate over keys of a primitive type or a type parameter: of a
-type of the same shape, or of another primitive type or type parameter where quantifiers skip stuck
+type of the same shape and format, or of another primitive type or type parameter where quantifiers skip stuck
 instances. -/
 theorem binderOk_key {s K : Ty} (hs : keyTy s = true)
-    (h : subKey s K = true ∨ partialFns P = true) :
-    BinderOk O P s (keyOk s) (fun v => kindOk K v = true) := by
+    (h : subKey s K = true ∧ keySame s K = true ∨ subKey s K = false ∧ partialFns P = true) :
+    BinderOk O P s (keyOk s)
+      (fun v => kindOk K v = true ∧ (Inox.ValueCount.primTy K = true → prim_has_type v K = true)) := by
   refine ⟨tyDet_key hs, ?_⟩
-  cases hsk : subKey s K
-  · exact .inr ⟨by simpa [hsk] using h, fun f k v hk hv => value_eq_other hO hs hsk hk hv⟩
-  · exact .inl fun v hv => subKey_keyOk hsk hv
+  rcases h with ⟨hsk, hse⟩ | ⟨hsk, hp⟩
+  · exact .inl fun v hv => ⟨subKey_keyOk hsk hv, fun hpK => subKey_prim hsk hse hpK hv⟩
+  · exact .inr ⟨hp, fun f k v hk hv => value_eq_other hO hs hsk hk.1 hv⟩
 end
 
 /-! ## Keys and values of plain first-order types
@@ -2033,7 +2179,6 @@ theorem same_plain {P : Program} {T : Ty} (hT : FoTy P T) (hTk : FoKeys P T) {qa
   rw [same_upto_with_withAnswers] at e
   exact Bool.eq_iff_iff.mpr (by simpa using e)
 
-set_option warningAsError false in
 /-- Keys of a plain first-order type: the equality of the semantics compares them by their normal
 forms. -/
 theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K)
@@ -2052,7 +2197,22 @@ theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K
     obtain ⟨e1, e2⟩ := (eqPrim_valTy (plain_ne_refine hK) ha hb).2 hp
     rw [e1, e2]
   uniform _ _ ha hb := (eqPrim_valTy (plain_ne_refine hK) ha hb).1
-  cover _ _ _ _ _ _ _ _ := sorry /- OPEN: keys that cover a finite type of keys hold every key, see same_map_E in not-proved.md -/
+  cover _ kt _ _ hkt hxs hys hc :=
+    cover_of_bound hO ⟨fun _ _ => rfl, fun _ _ _ _ h => h.symm, fun _ _ _ _ _ _ h1 h2 => h1.trans h2⟩
+      (E := fun a b => canonD a = canonD b) (D := fun v => valTy cs ss K v = true)
+      (fun _ _ _ ha hb => value_eq_canonD hO.toSoundRest hfo hfk ha hb) (fun ⟨m, hm⟩ => by
+        simp only [pSs, pCs, hkt] at hm
+        have hcu : ∃ j m', count_upto ss cs j 1 K = some m' := by
+          unfold bounded_count at hm
+          split at hm
+          · cases hm
+          · exact ⟨_, _, hm⟩
+        obtain ⟨j, m', hcu⟩ := hcu
+        obtain ⟨n, -, hcn, -, hL⟩ := Inox.ValueCount.typed_count_of (O := O) (fs := fs) (is := is)
+          (fe := eqs) (ft := ft) hO (Inox.BagInput.PlainCount.plain_count_ok hK) hm
+        exact ⟨n, fun c hc => by rw [hkt]; exact hcn c hc,
+          fun L hL' hpw => hL L (fun x hx => Inox.BagInput.PlainCount.typed_of_valTy K x
+            (PlainTy.erase_plain hK) (hL' x hx) hcu) hpw⟩) hxs hys hc
 
 /-- Values of a plain first-order type. -/
 theorem valEq_plain {V : Ty} (hV : PlainTy.Plain (.Program fs cs ss is eqs ft) V)
@@ -2323,7 +2483,7 @@ for keys of a primitive type or a type parameter, one of the same shape, or, whe
 quantifiers skip stuck instances, a primitive type or a type parameter, whose values are stuck against
 the keys. -/
 def mergeBinderTy (skips : Bool) (s K : Ty) : Bool :=
-  keyTy s && (subKey s K || skips) || tyBeq s K
+  keyTy s && (subKey s K && keySame s K || !subKey s K && skips) || tyBeq s K
 
 /-- The bound variable of the predicate of the type of the keys. -/
 theorem binderOk_self {P : Program} {cs : List Constructor} {ss : List ADTSort} {K : Ty}
@@ -2349,11 +2509,11 @@ theorem mergeTcv_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {s
     · exact ⟨_, valEq_key hO hV, fun _ h => keyOk_of_tcv hV h⟩
     · exact ⟨_, valEq_plain hO hp hfo (FoKeys.of_foKeys hfk), fun _ h => plainOk_of_tcv hO hp h⟩
   obtain ⟨okV, hV', htV⟩ := hV'
-  simp only [mergeBinderTy, Bool.or_eq_true, Bool.and_eq_true] at hs
+  simp only [mergeBinderTy, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hs
   cases hk : keyTy K
   · simp only [mergeKeyTy, hk, Bool.false_or, Bool.and_eq_true] at hK
     obtain ⟨⟨⟨-, hp⟩, hfo⟩, hfk⟩ := hK
-    rcases hs with ⟨hs1, hsk | hsk⟩ | hs
+    rcases hs with ⟨hs1, ⟨hsk, -⟩ | ⟨-, hsk⟩⟩ | hs
     · cases hk.symm.trans (subKey_keyTy hsk).2
     · exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo (FoKeys.of_foKeys hfk), hV', binderOk_plain hO hp hk hs1 hsk,
         fun _ h => plainOk_of_tcv hO hp h, htV⟩
