@@ -142,24 +142,26 @@ theorem tr_set_mem (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Valu
         fun ⟨x, hx, he⟩ => ⟨x, hx, .inr he.symm⟩⟩ ⟨h1, h2⟩
 
 /-- Values of a first-order type of `Both` are related both ways. -/
-theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy P T) :
+theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy P T ∧ FoKeysB P T) :
     Both Ws A P T a b → ∃ l : Leaf, LeafOks Ws A P l ∧ TRq Ws P l T a b ∧ TRq Ws P l T b a
   | .tr l hl h h' => ⟨l, hl, h, h'⟩
   | .per on h =>
-    have ⟨h1, h2, h3⟩ := perT_fo _ _ _ (hT on) (h O hm)
-    ⟨none, leafOks_none, .perm (hT on) h1 h2 h3, .perm (hT on) h2 h1 h3.symm⟩
+    have ⟨h1, h2, h3⟩ := perT_fo _ _ _ (hT on).1 (hT on).2 (h O hm)
+    ⟨none, leafOks_none, .perm (hT on).1 (hT on).2.keys h1 h2 h3,
+      .perm (hT on).1 (hT on).2.keys h2 h1 h3.symm⟩
 
 /-- Sets of values of a class, whose elements are first-order where the classes go by results. -/
-theorem selfT_set (hfo : ByResults.on → FoTy P T) {t : Ty} {xs : List Value}
+theorem selfT_set (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {t : Ty} {xs : List Value}
     (h : ∀ x ∈ xs, SelfT O P T x) (hs : storedOk T t xs = true) (hd : Dist O P xs) :
     SelfT O P (.SetType T) (.SetV t xs) :=
   have ht : TCV O P (.SetType T) (.SetV t xs) :=
     .set (hA := ⟨hd⟩) (tcve_iff.2 fun x hm => (h x hm).1) hs
   ⟨ht, fun on _ hW => by
     obtain rfl := world_on on hW
-    exact perT_self_fo (by simpa only [FoTy, foTy] using hfo on) ht⟩
+    exact perT_self_fo (by simpa only [FoTy, foTy] using (hfo on).1)
+      (by simpa only [FoKeysB, foKeys, keyCTy] using (hfo on).2) ht⟩
 
-theorem cstep_set_mem (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T) {t t' : Ty}
+theorem cstep_set_mem (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {t t' : Ty}
     {xs ys : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (hy : ∀ y ∈ ys, SelfT O P T y) (h : CoversE xs ys)
     (h' : CoversE ys xs) (h1 : storedOk T t xs = true) (h2 : storedOk T t' ys = true)
@@ -228,7 +230,7 @@ theorem ce_of_ev [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) 
   simp only [Result.Ok.injEq, decide_eq_false_iff_not] at hn
   exact hn he.1.symm
 
-theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T) {a b : Value} {xs : List Value}
+theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {a b : Value} {xs : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (h : CStep O P T a b) :
     CStep O P (.SetType T) (.SetV T (dedupV (a :: xs))) (.SetV T (dedupV (b :: xs))) := by
   obtain ⟨ha, hb, h⟩ := h
@@ -261,7 +263,7 @@ theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (p
 
 /-- Sets of the elements `xs` and `ys`, each once, are of one class if they are the same elements. -/
 theorem csame_set_dedups (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T)
-    (hfo : ByResults.on → FoTy P T) {xs ys : List Value}
+    (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {xs ys : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (h : ∀ x, x ∈ xs ↔ x ∈ ys) :
     CSame O P (.SetType T) (.SetV T (dedupV xs)) (.SetV T (dedupV ys)) :=
   have hy := fun y hm => hx y ((h y).mpr hm)
@@ -271,7 +273,7 @@ theorem csame_set_dedups (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T)
     (dedupV_dist hO hT fun x hm => tcv_valTy (hy x hm).1))
 
 /-- Sets of pairwise elements of one class. -/
-theorem csame_set_pairs [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T) : ∀ (ps : List (Value × Value))
+theorem csame_set_pairs [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) : ∀ (ps : List (Value × Value))
     (acc : List Value), (∀ p ∈ ps, CSame O P T p.1 p.2) → (∀ x ∈ acc, SelfT O P T x) →
       CSame O P (.SetType T) (.SetV T (dedupV (ps.map (·.1) ++ acc)))
         (.SetV T (dedupV (ps.map (·.2) ++ acc)))
@@ -297,7 +299,7 @@ theorem csame_set_pairs [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (
 
 /-- Sets whose elements are matched, each with one of the other of the same class, are of one
 class. -/
-theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T) {t t' : Ty} {xs ys : List Value}
+theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) (hfo : ByResults.on → FoTy P T ∧ FoKeysB P T) {t t' : Ty} {xs ys : List Value}
     (h1 : ∀ x ∈ xs, ∃ y ∈ ys, CSame O P T x y) (h2 : ∀ y ∈ ys, ∃ x ∈ xs, CSame O P T x y)
     (hx : storedOk T t xs = true) (hy : storedOk T t' ys = true) (d1 : Dist O P xs)
     (d2 : Dist O P ys) : CSame O P (.SetType T) (.SetV t xs) (.SetV t' ys) := by
@@ -329,15 +331,15 @@ theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P)
 variable {K V : Ty}
 
 /-- First-order values of different classes of the equality are distinct. -/
-theorem dist_of_eqKey (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) :
+theorem dist_of_eqKey (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeys P K) :
     ∀ {ks : List Value}, (∀ k ∈ ks, valTy (pCs P) (pSs P) K k = true) →
       ks.Pairwise (fun a b => eqKey a ≠ eqKey b) → Dist O P ks
   | [], _, _ => dist_nil
   | k :: ks, hv, h => by
     obtain ⟨h1, h2⟩ := List.pairwise_cons.mp h
     refine (dist_cons hO).mpr ⟨fun _ y hy _ => ⟨0, ?_⟩,
-      dist_of_eqKey hO hK (fun y hy => hv y (.tail _ hy)) h2⟩
-    rw [value_eq_canonD hO.toSoundRest hK (hv y (.tail _ hy)) (hv k (.head _))]
+      dist_of_eqKey hO hK hKc (fun y hy => hv y (.tail _ hy)) h2⟩
+    rw [value_eq_canonD hO.toSoundRest hK hKc (hv y (.tail _ hy)) (hv k (.head _))]
     simp only [Result.Ok.injEq, decide_eq_false_iff_not]
     exact fun he => h1 y hy (eqKey_eq_iff.mpr he.symm)
 
@@ -362,10 +364,10 @@ theorem keys_of_cls : ∀ {xs : List MapEntry}, (∀ κ, (clsE κ xs).length ≤
       · exact h
 
 /-- The keys of a map that has each class of first-order keys at most once are distinct. -/
-theorem dist_of_cls (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+theorem dist_of_cls (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeys P K)
     {xs : List MapEntry} (ux : ∀ κ, (clsE κ xs).length ≤ 1)
     (kx : ∀ e ∈ xs, TCV O P K (entryKey e)) : Dist O P (map_keys xs) :=
-  dist_of_eqKey hO hK (fun _ hk => let ⟨_, h⟩ := mem_map_keys_iff.mp hk; tcv_valTy (kx _ h))
+  dist_of_eqKey hO hK hKc (fun _ hk => let ⟨_, h⟩ := mem_map_keys_iff.mp hk; tcv_valTy (kx _ h))
     (keys_of_cls ux)
 
 /-- The entries of a map that has each class of keys at most once are values of type-checked
@@ -397,19 +399,20 @@ theorem perL_length {S : FnSpec O P} : ∀ {Ts : List Ty} {xs ys : List Value}, 
 /-- Maps of values of a class: of a type of `perTy` where the classes go by results, and related to
 themselves at a type of maps that isn't first-order. -/
 theorem selfT_map {v : Value} (h : TCV O P (.MapType K V) v)
+    (hp : ByResults.on → perTy P (.MapType K V) = true)
     (hper : ByResults.on → ∀ W, World O P W →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V) = false → PerS W P (.MapType K V) v v) :
+      ¬ foI P (.MapType K V) → PerS W P (.MapType K V) v v) :
     SelfT O P (.MapType K V) v :=
   ⟨h, fun on W hW => by
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
-    · exact hper on W hW hf
+    by_cases hf : foI P (.MapType K V)
     · obtain rfl := world_on on hW
-      exact perT_self_fo hf h⟩
+      exact perT_of_foI _ _ _ hf.1 hf.2 (hp on) h h rfl
+    · exact hper on W hW hf⟩
 
 /-- A class of keys of a map that has each class at most once related with itself, where the
 value the map gives it is. -/
 theorem relC_self_of_lookup {R : Ty → Value → Value → Prop}
-    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {xs : List MapEntry} {d : Value}
+    (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hKc : FoKeysB P K) {xs : List MapEntry} {d : Value}
     (ux : ∀ κ, (clsE κ xs).length ≤ 1) (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
     (h : ∀ κ, R V (lookupK κ xs d) (lookupK κ xs d)) (κ : Int) :
     RelC P R K V d d (clsE κ xs) (clsE κ xs) := by
@@ -421,10 +424,11 @@ theorem relC_self_of_lookup {R : Ty → Value → Value → Prop}
   generalize clsE κ xs = l at h u mx ⊢
   match l, u with
   | [], _ => exact .inl trivial
-  | [.MapEntry _ _], _ => exact .inl ⟨⟨hK, mx _ (.head _), mx _ (.head _), rfl⟩, h, trivial⟩
+  | [.MapEntry _ _], _ => exact .inl ⟨⟨perFo_iff.2 ⟨hK, hKc⟩, mx _ (.head _), mx _ (.head _), rfl⟩, h, trivial⟩
   | _ :: _ :: _, u => simp at u
 
 theorem cstep_map_lookup (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hKc : FoKeysB P (.MapType K .UnitType))
     (hV : CmpP P V) (hp : ByResults.on → perTy P (.MapType K V) = true)
     {k t k' t' : Ty} {xs ys : List MapEntry} {d : Value}
     (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
@@ -433,26 +437,27 @@ theorem cstep_map_lookup (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs
     (he : ∀ κ, lookupK κ ys d = lookupK κ xs d) (hd : SelfT O P V d)
     (hok : MapsOk K V k t k' t' xs ys) :
     CStep O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d) :=
+  have hKk := FoKeysB.mapK hKc
   have vx := fun e hm => tcv_valTy (kx e hm)
   have vy := fun e hm => tcv_valTy (ky e hm)
   have hl := fun κ => tcv_tr (Ws := World O P) (l := none) (h κ).1
   have hd' := tcv_tr (Ws := World O P) (l := none) hd.1
   have tx : TCV O P (.MapType K V) (.MapV k t xs d) :=
-    .map (hA := ⟨dist_of_cls hO hK ux kx⟩) (tcvm_of_lookup ux kx fun κ => (h κ).1) hd.1 ⟨hok.1.1, hok.2.1⟩
+    .map (hA := ⟨dist_of_cls hO hK hKk.keys ux kx⟩) (tcvm_of_lookup ux kx fun κ => (h κ).1) hd.1 ⟨hok.1.1, hok.2.1⟩
   have ty : TCV O P (.MapType K V) (.MapV k' t' ys d) :=
-    .map (hA := ⟨dist_of_cls hO hK uy ky⟩) (tcvm_of_lookup uy ky fun κ => by rw [he]; exact (h κ).1) hd.1
+    .map (hA := ⟨dist_of_cls hO hK hKk.keys uy ky⟩) (tcvm_of_lookup uy ky fun κ => by rw [he]; exact (h κ).1) hd.1
       ⟨hok.1.2, hok.2.2⟩
-  ⟨selfT_map tx fun on W hW hf => by
+  ⟨selfT_map tx hp fun on W hW hf => by
       obtain rfl := world_on on hW
       exact perT_map_intro hf ⟨tx, tx⟩ (hp on) (hd.2 on _ hW) ⟨⟨hok.1.1, hok.1.1⟩, hok.2.1, hok.2.1⟩
-        (relC_self_of_lookup hK ux vx fun κ => (h κ).2 on _ hW),
-    selfT_map ty fun on W hW hf => by
+        (relC_self_of_lookup hK hKk ux vx fun κ => (h κ).2 on _ hW),
+    selfT_map ty hp fun on W hW hf => by
       obtain rfl := world_on on hW
       exact perT_map_intro hf ⟨ty, ty⟩ (hp on) (hd.2 on _ hW) ⟨⟨hok.1.2, hok.1.2⟩, hok.2.2, hok.2.2⟩
-        (relC_self_of_lookup hK uy vy fun κ => by rw [he]; exact (h κ).2 on _ hW),
+        (relC_self_of_lookup hK hKk uy vy fun κ => by rw [he]; exact (h κ).2 on _ hW),
     .inl (.tr none leafOks_none
-      (tr_map_lookup hK hV ux uy vx vy (fun κ => by rw [he]; exact hl κ) hd' hok)
-      (tr_map_lookup hK hV uy ux vy vx (fun κ => by rw [he]; exact hl κ) hd'
+      (tr_map_lookup hK hKc.keys hV ux uy vx vy (fun κ => by rw [he]; exact hl κ) hd' hok)
+      (tr_map_lookup hK hKc.keys hV uy ux vy vx (fun κ => by rw [he]; exact hl κ) hd'
         ⟨⟨hok.1.2, hok.1.1⟩, hok.2.2, hok.2.1⟩))⟩
 
 /-- Keys of `l`, one of each of its classes. -/
@@ -564,6 +569,7 @@ theorem clsE_reps {ks : List Value} (f : Value → Value)
 values of one class, are of one class, whatever functions the values contain, in whatever order the
 maps list their entries, and whichever entries of the value of the default they leave out. -/
 theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hKc : FoKeysB P (.MapType K .UnitType))
     (hV : CmpP P V) (hp : ByResults.on → perTy P (.MapType K V) = true)
     {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
     (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
@@ -579,7 +585,8 @@ theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K 
     have : prims_distinct ks = true :=
       (prims_distinct_iff ks).mpr (h2.imp fun hne _ he => hne (by rw [he]))
     simp [storedOk, this]
-  have hdk : Dist O P ks := dist_of_eqKey hO hK (fun k hk => tcv_valTy (hkv k hk)) h2
+  have hKk := FoKeysB.mapK hKc
+  have hdk : Dist O P ks := dist_of_eqKey hO hK hKk.keys (fun k hk => tcv_valTy (hkv k hk)) h2
   -- the map of the keys `ks` that maps them as another does
   have hn : ∀ {k t : Ty} {zs : List MapEntry} {δ : Value}, (∀ κ, (clsE κ zs).length ≤ 1) →
       (∀ e ∈ zs, TCV O P K (entryKey e)) →
@@ -590,7 +597,7 @@ theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K 
     intro k t zs δ uz kz hz hl hδ hs ht
     have hcl := clsE_reps (fun k => lookupK (eqKey k) zs δ) h2
     simp only [mapOfKeys, zipWith_map_entry]
-    refine cstep_map_lookup hO hK hV hp uz (fun κ => (hcl κ).1) kz (fun e he => ?_) hl (fun κ => ?_) hδ
+    refine cstep_map_lookup hO hK hKc hV hp uz (fun κ => (hcl κ).1) kz (fun e he => ?_) hl (fun κ => ?_) hδ
       ⟨⟨hs, ?_⟩, ht, rfl⟩
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
       exact hkv k hk
@@ -627,12 +634,12 @@ theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K 
     obtain ⟨l1, l2⟩ := trl_lengths h
     cases h with
     | cons h t =>
-      refine .map (trm_zipWith (fun k hk => .perm hK (tcv_valTy (hkv k hk)) (tcv_valTy (hkv k hk)) rfl) t) h
+      refine .map (trm_zipWith (fun k hk => .perm hK hKk.keys (tcv_valTy (hkv k hk)) (tcv_valTy (hkv k hk)) rfl) t) h
         ⟨?_, ?_, rfl⟩
       · rw [map_keys_zipWith (by simpa using l1.symm)]; exact hks
       · rw [map_keys_zipWith (by simpa using l2.symm)]; exact hks
   have hpm : ∀ {W : Oracle} {cs es : List Value}, ByResults.on → World O P W →
-      foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V) = false →
+      ¬ foI P (.MapType K V) →
       PerL (fnSpec W P) (V :: ks.map fun _ => V) cs es →
       PerS W P (.MapType K V) (mapOfKeys K V ks cs) (mapOfKeys K V ks es) := by
     intro W cs es on hW hf hw
@@ -644,23 +651,27 @@ theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K 
     exact perT_map_intro hf hC (hp on) hw.1
       ⟨⟨by rw [map_keys_zipWith l1.symm]; exact hks, by rw [map_keys_zipWith l2.symm]; exact hks⟩,
         rfl, rfl⟩
-      fun κ => .inl (relM_cls κ (relM_zipWith (fun k hk => ⟨hK, tcv_valTy (hkv k hk), tcv_valTy (hkv k hk), rfl⟩) hw.2))
-  have s1 := selfT_map (hs h1.1) fun on W hW hf => hpm on hW hf (h1.2 on W hW)
-  have s2 := selfT_map (hs h2.1) fun on W hW hf => hpm on hW hf (h2.2 on W hW)
-  have hE : FoTy P V → ∀ {W : Oracle}, PerL (fnSpec W P) (V :: ks.map fun _ => V) as bs →
-      canonD (mapOfKeys K V ks as) = canonD (mapOfKeys K V ks bs) := fun hV W h => by
+      fun κ => .inl (relM_cls κ (relM_zipWith (fun k hk => ⟨perFo_iff.2 ⟨hK, hKk⟩, tcv_valTy (hkv k hk), tcv_valTy (hkv k hk), rfl⟩) hw.2))
+  have s1 := selfT_map (hs h1.1) hp fun on W hW hf => hpm on hW hf (h1.2 on W hW)
+  have s2 := selfT_map (hs h2.1) hp fun on W hW hf => hpm on hW hf (h2.2 on W hW)
+  have hE : FoTy P V → FoKeys P V → ∀ {W : Oracle}, PerL (fnSpec W P) (V :: ks.map fun _ => V) as bs →
+      canonD (mapOfKeys K V ks as) = canonD (mapOfKeys K V ks bs) := fun hV hVk W h => by
     have hF : ∀ T ∈ V :: ks.map fun _ => V, FoTy P T := by
       simp only [List.mem_cons, List.mem_map]
       rintro T (rfl | ⟨_, _, rfl⟩) <;> exact hV
-    exact canonD_mapOfKeys ks (perL_fo hF h)
+    have hFk : ∀ T ∈ V :: ks.map fun _ => V, FoKeys P T := by
+      simp only [List.mem_cons, List.mem_map]
+      rintro T (rfl | ⟨_, _, rfl⟩) <;> exact hVk
+    exact canonD_mapOfKeys ks (perL_foI hF hFk h)
   refine ⟨s1, s2, h3.imp (fun h => match h with
     | .tr l hl a b => .tr l hl (ht a) (ht b)
     | .per on h => .per on fun W hW => by
-        cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
-        · exact hpm on hW hf (h W hW)
-        · have hV : FoTy P V := by simp only [foTy, Bool.and_eq_true] at hf; exact hf.2
+        by_cases hf : foI P (.MapType K V)
+        · have hV : FoTy P V := by
+            have h := hf.1; simp only [FoTy, foTy, Bool.and_eq_true] at h; exact h.2
           obtain rfl := world_on on hW
-          exact perT_of_fo _ _ _ hf s1.1 s2.1 (hE hV (h _ hW)))
+          exact perT_of_foI _ _ _ hf.1 hf.2 (hp on) s1.1 s2.1 (hE hV hf.2.mapV (h _ hW))
+        · exact hpm on hW hf (h W hW))
     fun h => ?_⟩
   cases h1.1 with
   | cons =>
