@@ -59,6 +59,10 @@ def samples (cs : List Constructor) (ss : List ADTSort) (is : List Int) : Nat �
     match T with
     | .IntegerType => is.map fun i => .lit (.IntV i)
     | .BooleanType => [.lit (.BoolV false), .lit (.BoolV true)]
+    | .RealType => is.map fun i => .lit (.RealV i 1)
+    | .StringType => [.lit (.StringV []), .lit (.StringV [97])]
+    | .BVType s w => (is.filter fun i => value_in_range (.BVV s w i)).map fun i => .lit (.BVV s w i)
+    | .TupleType Ts => (choices 40 (Ts.map fun T => ("", samples cs ss is n T))).map .tup
     | .FunctionType Ts U => if Inox.Lowered.tyEq 0 (erase U) U && declared_type ss U then
         (samples cs ss is n U).map fun c => .clo (constParams Ts) (.Variable constVar) (.cons constVar c .nil)
       else []
@@ -125,6 +129,7 @@ def alike (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     | _, _ => false
   | n + 1, .adt c g, .adt d h => noSortEq cs ss c && d == c && alikeF fns cs ss gt n g h ||
     quotEq fns cs ss c g h == some true
+  | n + 1, .tup g, .tup h => alikeF fns cs ss gt n g h
   | n + 1, .clo ps b0 g, .clo ps' b0' g' =>
     let b := closedBody ps b0 g
     let b' := closedBody ps' b0' g'
@@ -174,6 +179,7 @@ def differ (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Nat
     | _, _ => false
   | n + 1, .adt c g, .adt d h => noSortEq cs ss c && (d != c || differF fns cs ss n g h) ||
       quotEq fns cs ss c g h == some false
+  | n + 1, .tup g, .tup h => differF fns cs ss n g h
   | n + 1, .clo ps b g, .clo ps' b' g' => Inox.Local.tysGround (param_types ps) &&
       let is := ((argInts (.clo ps b g) ++ argInts (.clo ps' b' g')).flatMap fun i => [i, i + 1, i - 1]) ++
         [0, 1, -1, 2, -2]
@@ -239,6 +245,26 @@ theorem chosen_fields (hTW : O.Answered) {S : Ty → List CVal}
       exact hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ ht, hqa.2 _ _ (h4 _), Bool.and_self]
 
+/-- The chosen values are of the types. -/
+theorem chosen_tys (hTW : O.Answered) {S : Ty → List CVal}
+    (ih : ∀ T c, c ∈ S T → ∃ v, InhabR O P true T v ∧ Rep c v) :
+    ∀ (Ts : List Ty) (g : CEnv), Chosen (Ts.map fun T => ("", S T)) g →
+      ∃ vs, RepF g vs ∧ TCVLA (.admitted O P) P (erase_all Ts) vs ∧
+        (∀ E, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs Ts) true) ∧
+        (∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs) ∧
+        noAsmVs (safeAll P) vs = true
+  | [], .nil, _ => ⟨[], trivial, .nil, fun _ => hTW.step fun _ _ => by simp only [Oracle.rhsWith],
+      fun _ _ _ => .nil, by simp [noAsmVs]⟩
+  | [], .cons _ _ _, h => h.elim
+  | _ :: _, .nil, h => h.elim
+  | T :: Ts, .cons y c g, h => by
+    obtain ⟨-, hc, h⟩ := h
+    obtain ⟨v, ⟨⟨h1, h2⟩, s1, a1⟩, r1⟩ := ih _ _ hc
+    obtain ⟨vs, r2, h3, h4, s2, a2⟩ := chosen_tys hTW ih Ts g h
+    exact ⟨v :: vs, ⟨r1, r2⟩, .cons h1 h3, fun E => hTW.step fun qa hqa => by
+        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E), hqa.2 _ _ (h4 E), Bool.and_self],
+      fun qa hq n => .cons (s1 rfl qa hq n) (s2 qa hq n), by simp only [noAsmVs, a1, a2, Bool.and_self]⟩
+
 /-- Each of `samples` represents a value of the type. -/
 theorem samples_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) {is : List Int} :
     ∀ (n : Nat) (T : Ty) (c : CVal), c ∈ samples (pCs P) (pSs P) is n T →
@@ -268,6 +294,37 @@ theorem samples_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) 
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl <;>
         exact ⟨.BoolV _, scalar _ rfl (fun _ => Oracle.Det.bool) (by simp [noAsmV]), rfl⟩
+    · obtain ⟨i, -, rfl⟩ := List.mem_map.mp h
+      have hr : value_in_range (.RealV i 1) = true := by
+        have hg1 : gcd (1 : Int) 0 = 1 := by unfold gcd; simp
+        have hg : gcd (Inox.Semantics.abs i) 1 = 1 := by unfold gcd; simp [hg1, Int.emod_one]
+        simp only [value_in_range, hg]; decide
+      exact ⟨.RealV i 1, scalar _ (by simpa only [erase, baseV] using hr) (fun _ => Oracle.Det.leaf fun _ _ => by
+        simpa [Oracle.rhsWith, prim_has_type, value_in_range] using hr) (by simp [noAsmV]), rfl⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with rfl | rfl
+      · exact ⟨.StringV [], scalar _ (by simp [erase, baseV, value_in_range, valid_chars])
+          (fun _ => Oracle.Det.leaf fun _ _ => rfl) (by simp [noAsmV]), rfl⟩
+      · exact ⟨.StringV [97], scalar _ (by simp [erase, baseV, value_in_range, valid_chars])
+          (fun _ => Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type, valid_chars])
+          (by simp [noAsmV]), rfl⟩
+    · next s w =>
+      obtain ⟨i, hi, rfl⟩ := List.mem_map.mp h
+      have hr := (List.mem_filter.mp hi).2
+      exact ⟨.BVV s w i, scalar _ (by simp only [erase, baseV, beq_self_eq_true, Bool.true_and]; exact hr)
+        (fun _ => Oracle.Det.leaf fun _ _ => by
+          simp [value_in_range] at hr
+          simp [Oracle.rhsWith, prim_has_type, hr]) (by simp [noAsmV]), rfl⟩
+    · next Ts =>
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp h
+      obtain ⟨vs, hr, h1, h2, hs, ha⟩ := chosen_tys hTW ih Ts g (choices_chosen hg)
+      refine ⟨.TupleV vs, ⟨⟨.tuple h1, fun E => hTW.step fun qa hqa => by
+        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E)]⟩, fun _ qa hq n => ?_,
+        by simp only [noAsmV, ha]⟩, vs, rfl, hr⟩
+      have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
+      by_cases hn : 0 < n
+      · exact (hS.tuple hn).2 (hs qa hq n)
+      · exact hS.zero (by omega)
     · next Ts U =>
       split at h
       · next hU =>
@@ -608,8 +665,9 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
     · next a b ha hb =>
       cases Inox.Lowered.exprEq_eq _ _ _ h
       have : v = v' := by
-        cases v <;> simp only [litE, reduceCtorEq, Option.some.injEq] at ha <;> cases v' <;>
-          simp only [litE, reduceCtorEq, Option.some.injEq] at hb <;> subst ha <;> cases hb <;> rfl
+        have h1 := litE_eval (O := O) (P := P) ha 0 (.Env [] [])
+        rw [litE_eval hb] at h1
+        cases h1; rfl
       subst this
       rw [ext_rhs hEC]
       cases v <;> simp only [litE, reduceCtorEq] at ha <;> simp [Oracle.rhsWith, hO.value_eq]
@@ -623,6 +681,13 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
     swap
     · exact quotEq_sound hO hEC (h) hr hr'
     exact (ext_adt hEC (noSortEq_ok h.1.1)).2 ⟨h.1.2, alikeF_sound hO hTW hEC hE hD hG n g g' vs vs' h.2 hr hr'⟩
+  | n + 1, .tup g, .tup g', v, v', h => by
+    intro hr hr'
+    obtain ⟨vs, rfl, hr⟩ := hr
+    obtain ⟨vs', rfl, hr'⟩ := hr'
+    simp only [alike] at h
+    rw [ext_tuple hEC]
+    exact alikeF_sound hO hTW hEC hE hD hG n g g' vs vs' h hr hr'
   | n + 1, .clo ps b0 g, .clo ps' b0' g', v, v', h => by
     intro hr hr'
     obtain ⟨tys, vars, rfl, hg⟩ := hr
@@ -678,7 +743,9 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
   | _ + 1, .lit _, .unk, _, _, h | _ + 1, .lit _, .clo _ _ _, _, _, h | _ + 1, .lit _, .adt _ _, _, _, h
   | _ + 1, .adt _ _, .unk, _, _, h | _ + 1, .adt _ _, .clo _ _ _, _, _, h | _ + 1, .adt _ _, .lit _, _, _, h
   | _ + 1, .clo _ _ _, .unk, _, _, h | _ + 1, .clo _ _ _, .lit _, _, _, h
-  | _ + 1, .clo _ _ _, .adt _ _, _, _, h => by simp [alike] at h
+  | _ + 1, .clo _ _ _, .adt _ _, _, _, h | _ + 1, .tup _, .unk, _, _, h | _ + 1, .tup _, .lit _, _, _, h
+  | _ + 1, .tup _, .clo _ _ _, _, _, h | _ + 1, .tup _, .adt _ _, _, _, h | _ + 1, .lit _, .tup _, _, _, h
+  | _ + 1, .clo _ _ _, .tup _, _, _, h | _ + 1, .adt _ _, .tup _, _, _, h => by simp [alike] at h
 theorem alikeF_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE : IsExt P)
     (hD : Decides O P)
     {gt : Expr → List (Callee × List Ty × List Ty × Ty)} (hG : ∀ e, GTSub P (gt e)) :
@@ -724,6 +791,13 @@ theorem differ_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD
     · exact absurd (quotEq_sound hO hEC h hr hr') (by rw [he]; decide)
     obtain ⟨hcd, he⟩ := (ext_adt hEC (noSortEq_ok h.1)).1 he
     exact h.2.elim (fun h => h hcd) fun h => differF_sound hO hTW hEC hD hC n g g' vs vs' h hr hr' he
+  | n + 1, .tup g, .tup g', v, v', h => by
+    intro hr hr' he
+    obtain ⟨vs, rfl, hr⟩ := hr
+    obtain ⟨vs', rfl, hr'⟩ := hr'
+    simp only [differ] at h
+    rw [ext_tuple hEC] at he
+    exact differF_sound hO hTW hEC hD hC n g g' vs vs' h hr hr' he
   | n + 1, .clo ps b g, .clo ps' b' g', v, v', h => by
     intro hr hr' he
     obtain ⟨tys, vars, rfl, hr⟩ := hr
@@ -763,7 +837,9 @@ theorem differ_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD
   | n + 1, .lit _, .unk, _, _, h | n + 1, .lit _, .clo _ _ _, _, _, h | n + 1, .lit _, .adt _ _, _, _, h
   | n + 1, .adt _ _, .unk, _, _, h | n + 1, .adt _ _, .clo _ _ _, _, _, h | n + 1, .adt _ _, .lit _, _, _, h
   | n + 1, .clo _ _ _, .unk, _, _, h | n + 1, .clo _ _ _, .lit _, _, _, h
-  | n + 1, .clo _ _ _, .adt _ _, _, _, h => by simp [differ] at h
+  | n + 1, .clo _ _ _, .adt _ _, _, _, h | n + 1, .tup _, .unk, _, _, h | n + 1, .tup _, .lit _, _, _, h
+  | n + 1, .tup _, .clo _ _ _, _, _, h | n + 1, .tup _, .adt _ _, _, _, h | n + 1, .lit _, .tup _, _, _, h
+  | n + 1, .clo _ _ _, .tup _, _, _, h | n + 1, .adt _ _, .tup _, _, _, h => by simp [differ] at h
 termination_by n => (n, 0)
 theorem differF_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hD : Decides O P)
     (hC : O.AdmitsConsts P) (n : Nat) : ∀ (g g' : CEnv) (vs vs' : List Value),

@@ -65,6 +65,10 @@ def hasV (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Nat �
     | .IsConstructor a _ => hasV fns cs ss n g a && match ceval fns cs n g a with
       | .adt _ _ => true
       | _ => false
+    | .Tuple es => es.all (hasV fns cs ss n g)
+    | .TupleSelect a i => hasV fns cs ss n g a && match ceval fns cs n g a with
+      | .tup h => decide (1 ≤ i ∧ i ≤ h.names.length)
+      | _ => false
     | .FunctionInvocation f _ es => match lookup_fun fns f with
       | .Ok (.FunDef _ _ params _ _ body) => params.length == es.length && es.all (hasV fns cs ss n g) &&
           hasV fns cs ss n ((argsBy (ceval fns cs n g) params es).over .nil) body
@@ -103,8 +107,8 @@ def neverV (fns : List FunDef) (cs : List Constructor) : Nat → CEnv → Expr �
     | .Implies a b => neverV fns cs n g a || isB a == some true && neverV fns cs n g b
     | .And (a :: es) => neverV fns cs n g a || isB a == some true && neverV fns cs n g (.And es)
     | .Or (a :: es) => neverV fns cs n g a || isB a == some false && neverV fns cs n g (.Or es)
-    | .ADT _ _ es => es.any (neverV fns cs n g)
-    | .ADTSelector a _ | .IsConstructor a _ => neverV fns cs n g a
+    | .ADT _ _ es | .Tuple es => es.any (neverV fns cs n g)
+    | .ADTSelector a _ | .IsConstructor a _ | .TupleSelect a _ => neverV fns cs n g a
     | .FunctionInvocation f _ es => es.any (neverV fns cs n g) || match lookup_fun fns f with
       | .Ok (.FunDef _ _ params _ _ body) =>
         let a := argsBy (ceval fns cs n g) params es
@@ -213,6 +217,17 @@ theorem repF_selects {x : Id} : ∀ {g : CEnv} {vs : List Value} {fields : List 
       refine repF_selects hg.2 hn ?_
       simpa [CEnv.names, Ne.symm hx] using h
 
+theorem repF_nth : ∀ {g : CEnv} {vs : List Value} {i : Int}, RepF g vs → 1 ≤ i → i ≤ g.names.length →
+    ∃ v, nth vs i = .Ok v
+  | .nil, _, _, _, h, h' => by simp [CEnv.names] at h'; omega
+  | .cons _ _ _, [], _, hg, _, _ => by simp [RepF] at hg
+  | .cons y d g, w :: vs, i, hg, h, h' => by
+    simp only [RepF] at hg
+    rw [nth]
+    split
+    · exact ⟨w, rfl⟩
+    · exact repF_nth hg.2 (by omega) (by simp [CEnv.names] at h'; omega)
+
 theorem binOp_runs {e a b : Expr} {op : Expr → Expr → Expr} (h : binOp e = some (op, a, b)) :
     e = op a b ∧ ∀ (A : Asm) (a' b' : Expr) (fuel : Int) (env env' : Env),
       fevalA A noGraph O P fuel env a = fevalA A noGraph O P fuel env' a' →
@@ -226,7 +241,10 @@ theorem binOp_runs {e a b : Expr} {op : Expr → Expr → Expr} (h : binOp e = s
 
 theorem litE_runs {A : Asm} {v : Value} {e : Expr} (h : litE v = some e) (fuel : Int) (env : Env) :
     fevalA A noGraph O P fuel env e = .Ok v := by
-  cases v <;> simp only [litE, Option.some.injEq, reduceCtorEq] at h <;> subst h <;> simp [fevalA]
+  cases v <;> simp only [litE, Option.some.injEq, reduceCtorEq] at h
+  case RealV n d => split at h <;> cases h; next h => rw [fevalA]; exact real_lit h
+  case FPV n d => split at h <;> cases h; next h => rw [fevalA, h]
+  all_goals subst h; simp [fevalA]
 
 theorem construct_runs {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
@@ -449,6 +467,23 @@ theorem hasV_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
       simp only [Rep] at hr
       obtain ⟨tps, vs, rfl, hr⟩ := hr
       exact ⟨_, hw.imp fun m hm n hn => by rw [fevalA, hm n hn]⟩
+    · cases h
+  · next es =>
+    obtain ⟨vs, m, hm⟩ := ihl es h
+    exact ⟨_, m, fun n hn => by rw [fevalA, hm n hn]⟩
+  · next a i =>
+    rw [Bool.and_eq_true] at h
+    obtain ⟨ha, h⟩ := h
+    obtain ⟨w, hw⟩ := ihe a ha
+    have hr := hw.rep hO hP hg n
+    split at h
+    · next h' hc =>
+      rw [hc] at hr
+      simp only [Rep] at hr
+      obtain ⟨vs, rfl, hr⟩ := hr
+      have h := of_decide_eq_true h
+      obtain ⟨v, hv⟩ := repF_nth hr h.1 h.2
+      exact ⟨v, hw.imp fun m hm n hn => by rw [fevalA, hm n hn]; exact hv⟩
     · cases h
   · next f tps es =>
     split at h
@@ -685,6 +720,17 @@ theorem neverV_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
     rw [fevalA] at hv
     split at hv
     · next vs hvs => exact ihl h hvs
+    · cases hv
+    · cases hv
+  · next es =>
+    rw [fevalA] at hv
+    split at hv
+    · next vs hvs => exact ihl h hvs
+    · cases hv
+    · cases hv
+  · rw [fevalA] at hv
+    split at hv
+    · next w hw => exact ihe (Nat.le_refl n) h hw
     · cases hv
     · cases hv
   · rw [fevalA] at hv

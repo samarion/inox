@@ -178,7 +178,7 @@ def madeLam (lams inner : List (String × Sexp)) (pts : List String → String �
     let ls := (comparedWith (fs.map fun (x, _) => .atom x) 1000 b).filterMap fun
       | .atom l => some l
       | _ => none
-    .expr [.atom "lambda", .expr ps, inlineAtoms (lams ++ inner) 1000 (comparePoints lams (pts ls) fs b)]
+    .expr [.atom "lambda", .expr ps, inlineAtoms (lams ++ inner) 1000 (comparePoints (lams ++ inner) (pts ls) fs b)]
   | e => inlineAtoms (lams ++ inner) 1000 e
 
 /-- The constraints `true ∨ λ = λ` of the lambdas `λ` that the query of `r` names in its clauses
