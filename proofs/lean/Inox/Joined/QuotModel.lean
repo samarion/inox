@@ -889,6 +889,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     (hPl : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = false →
       (∀ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v → Plain v) ∨
         FoTy R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
+          FoKeysB R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
           N (Inox.Lowered.kindTy L.srt (L.instTargs R) k))
     (hCR : ∀ g ks k, (L.sig R).apps g = some (ks, k) → L.clsDisp R g = true → ∀ g' ∈ codesIn k, ∀ x,
       TCV O R.program (erase (L.dTy R g')) x →
@@ -1310,7 +1311,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       · next g' =>
         obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g') = .FunctionType ts u := by
           cases he : erase (L.dTy R g') <;> rw [he] at h <;> first | exact ⟨_, _, rfl⟩ | simp [dataT] at h
-        exact argKind_fn (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
+        exact argKind_fn (noOpaque_of_typingWF hTW) (linkCodes_code cd) (classCd_link hO.toSoundRest).1 he fun v hv =>
           ⟨he ▸ codeTy_val hv.1, (hv.2.2 _ _ he).1⟩
       · cases h
   have hjf : L.jf = [] := by

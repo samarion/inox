@@ -492,7 +492,7 @@ structure LamLow (R : InputRead) (L : Link) (cs : List (Id × List Id)) (D : Lis
       Lowers (L.sig R) (sbvView (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks)) b e' k0) ∧ (k0
           = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.jfTy (erase (L.dTy R h')))
-    (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
+    (L.detSorts R).contains (fun U => foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) U && foKeys (pCs R.program) (pSs R.program) U)
     k (erase U) (sigOf q.eq).ret = true
 
 /-- The types of the variables of `e` in the body of a lambda, by the kinds of the captured

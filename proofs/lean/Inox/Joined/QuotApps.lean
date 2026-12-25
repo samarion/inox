@@ -244,7 +244,7 @@ inductive ArgKind [ByResults] (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
 are of its type, and congruent, and those of one code are of one class. -/
 theorem argKind_fn [ByResults] {R : InputRead} {L : Link} {Rep : Id → List Ty → Value → Prop} {K : LSig}
     {E E' : Id → Bool} {D : Id → List Ty} {σ : Id → Id} {N : Ty → Prop} {g : Id} {ts : List Ty} {u : Ty}
-    (hC : C.code = (codesT O R.program cd).code) (hCC : ClassCodes O R.program cd)
+    (hN : O.NoOpaque R.program) (hC : C.code = (codesT O R.program cd).code) (hCC : ClassCodes O R.program cd)
     (hT : erase (L.dTy R g) = .FunctionType ts u)
     (hv : ∀ v, Cd.code g v → CVal O R.program (.FunctionType ts u) v ∧ CongruentT O R.program Rep ts u v) :
     ArgKind O R.program K C Cd (linkCT O cd R L) Rep E E' D σ N (fun g => erase (L.dTy R g)) (.code g) := by
@@ -257,7 +257,7 @@ theorem argKind_fn [ByResults] {R : InputRead} {L : Link} {Rep : Id → List Ty 
     show HasE _ _ (erase _) v ∧ TCV _ _ (erase _) v ∧ _
     rw [hT]
     have ha : admitted O R.program (erase (L.dTy R g)) v = true :=
-      admitted_of_tcv (T := erase (L.dTy R g)) (by rw [erase_erase, hT]) h1.1
+      admitted_of_tcv hN (T := erase (L.dTy R g)) (by rw [erase_erase, hT]) h1.1
     obtain ⟨ps, b, e, rfl⟩ := Inox.Quotient.closure_of_admitted ha
     exact ⟨.clo (by rw [erase_erase, hT]) ha, h1.1, h2⟩
   · obtain ⟨j, rfl, c1⟩ := hcode v v' h1 h3
@@ -643,8 +643,8 @@ theorem argRel_scalar {O : Oracle} {Ps : Program} {Rep : Id → List Ty → Valu
     rw [hO.value_eq]
     rcases h with ⟨-, n, rfl⟩ | ⟨-, b, rfl⟩ <;> simp⟩
   rcases h with ⟨rfl, n, rfl⟩ | ⟨rfl, b, rfl⟩
-  · exact (Inox.Quotient.argRel_data rfl).2 ⟨⟨.base rfl, .base rfl⟩, ⟨.base rfl, .base rfl⟩, hv⟩
-  · exact (Inox.Quotient.argRel_data rfl).2 ⟨⟨.base rfl, .base rfl⟩, ⟨.base rfl, .base rfl⟩, hv⟩
+  · exact (Inox.Quotient.argRel_data rfl).2 ⟨⟨.base rfl rfl, .base rfl⟩, ⟨.base rfl rfl, .base rfl⟩, hv⟩
+  · exact (Inox.Quotient.argRel_data rfl).2 ⟨⟨.base rfl rfl, .base rfl⟩, ⟨.base rfl rfl, .base rfl⟩, hv⟩
 
 /-- Arguments of scalar kinds and of codes of function values of function types, where these are congruent,
 are related to themselves. -/
@@ -682,8 +682,8 @@ theorem goodArgs_scalars {O : Oracle} {Ps : Program} {Rep : Id → List Ty → V
       simp only [clsTys, List.getElem?_cons_zero, Option.some.injEq] at e1 e2
       subst e1 e2
       rcases hk k (.head _) with rfl | rfl | ⟨g, ts, u, rfl, he⟩
-      · cases h; exact ⟨.base rfl, .base rfl⟩
-      · cases h; exact ⟨.base rfl, .base rfl⟩
+      · cases h; exact ⟨.base rfl rfl, .base rfl⟩
+      · cases h; exact ⟨.base rfl rfl, .base rfl⟩
       · cases h with | code h =>
         show GoodArg O Ps Rep (τc g) _
         rw [he]
@@ -714,7 +714,8 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     (hks : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ¬ Cls g → ∀ i ∈ ks,
       ArgKind O Ps S C Cd CT (TypedRep (CmpArgs EC) O Ps) Eb E' D σ N τc i)
     (hPl : ∀ g ks k, S.apps g = some (ks, k) → ¬ Cls g → (∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v) ∨
-      FoTy Ps (Inox.Lowered.kindTy σ D k) ∧ N (Inox.Lowered.kindTy σ D k))
+      FoTy Ps (Inox.Lowered.kindTy σ D k) ∧ FoKeysB Ps (Inox.Lowered.kindTy σ D k) ∧
+        N (Inox.Lowered.kindTy σ D k))
     (hCC : ClassCodes O Ps cd) {T : Id → Ty}
     (hw : ∀ g ks k, S.apps g = some (ks, k) → ¬ Cls g → ∀ j w, TakesCode CT C Cd g j w →
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (dispArgTy σ D τc))
@@ -819,17 +820,17 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   · cases csame_plain h4 (.inr (hp u tu0))
     exact h2.2.2
   · -- results of a first-order type of one class have one normal form, as the equal ones have
-    have vr := tcv_valTy (tcv_of_hasE hO hN tr hfo.2)
+    have vr := tcv_valTy (tcv_of_hasE hO hN tr hfo.2.2)
     have vu1 := tcv_valTy (csame_val h4).1.1
-    have vu := tcv_valTy (tcv_of_hasE hO hN tu0 hfo.2)
+    have vu := tcv_valTy (tcv_of_hasE hO hN tu0 hfo.2.2)
     obtain ⟨m4, h5⟩ := h2.2.2
     have h5 : O.value_eq Ps m4 r u0 = .Ok true := h5 m4 (Int.le_refl _)
-    rw [value_eq_canonD hO.toSoundRest hfo.1 vr vu1] at h5
+    rw [value_eq_canonD hO.toSoundRest hfo.1 (FoKeys.of_foKeys hfo.2.1) vr vu1] at h5
     have e : canonD r = canonD u := by
       simpa only [Result.Ok.injEq, decide_eq_true_eq, csame_fo hfo.1 h4] using h5
     exact ⟨0, fun m _ => by
       show O.value_eq Ps m r u = _
-      rw [value_eq_canonD hO.toSoundRest hfo.1 vr vu, e]
+      rw [value_eq_canonD hO.toSoundRest hfo.1 (FoKeys.of_foKeys hfo.2.1) vr vu, e]
       simp⟩
 
 /-- A graph that answers the dispatchers with the results of the applications (`appBy`) answers them as
