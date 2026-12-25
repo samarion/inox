@@ -485,7 +485,7 @@ def dispAt (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (g : Id) (k
 functions of the query that are dispatchers have results of the types of the kinds of their results, and
 parameters of types of `qArg`. -/
 def dispatchOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : Bool :=
-  (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).all (fun g => !Q.abs.any (·.2.2 == g) && match (L.sig R).apps g with
+  L.disps.all (fun g => !Q.abs.any (·.2.2 == g) && match (L.sig R).apps g with
     | some (ks, k) => dispAt R r L es g ks k
     | none => true) &&
   (freeSigs r).all fun s => match (L.sig R).apps s.name with
@@ -1295,19 +1295,22 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       simp only [fnVarQ, Bool.and_eq_true, Bool.not_eq_true'] at h; exact ⟨h.1.1.1, h.2⟩
   -- the dispatchers are those of the variables and those that the certificate states, which are
   -- neither functions of the input nor of the equations
-  have hdisp : ∀ g p, (L.sig R).apps g = some p → g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst ∧
+  have hdisp : ∀ g p, (L.sig R).apps g = some p → g ∈ L.disps ∧
       (∀ q ∈ L.φ, q.2 ≠ g) ∧ ∀ e ∈ r.equations, (sigOf e).name ≠ g := by
     intro g p h
     have hl1 := hl0
     unfold linkCheckOn at hl0 hl1
     simp only [Bool.and_eq_true, List.all_eq_true] at hl0 hl1
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψ⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hl0
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψ⟩, hψr⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hl0
     obtain ⟨⟨⟨-, hwac⟩, -⟩, -⟩ := hl1
-    rcases Link.apps_firstOrder hFO h with ⟨x, hx⟩ | ⟨T, hx⟩
+    refine ⟨Link.apps_disp hFO h, ?_⟩
+    rcases Link.apps_firstOrder hFO h with ⟨x, hx⟩ | ⟨x, -, -, -, hf, -⟩ | ⟨T, hx⟩
     · obtain ⟨_, _, -, -, he, hφ, -⟩ := appCheckL_spec (hψ _ hx)
-      exact ⟨List.mem_append_left _ (List.mem_map_of_mem hx), fun q hq => hφ q hq, he⟩
+      exact ⟨fun q hq => hφ q hq, he⟩
+    · obtain ⟨-, -, -, -, -, -, -, he, hφ, -⟩ := rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
+      exact ⟨hφ, he⟩
     · obtain ⟨_, _, -, -, -, -, -, -, -, -, hφ, he, -⟩ := waCheck_spec (hwac _ hx)
-      exact ⟨List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩), hφ, he⟩
+      exact ⟨hφ, he⟩
   obtain ⟨bs, hbs, hsol⟩ := final_of_solution hO hRsp hTW hft hvT (selfs_refl hO hTW hS hsf hA) hSol
   have hvsT := hSol.1
   have hbe := bindsOf_eq hbs
@@ -2042,7 +2045,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         · exact Ne.symm (hlcF p hp s hsF)
         · intro he
           have hr := hlfF p hp s hsF he.symm
-          have hb := hs.1.1.1.1.2
+          have hb := hs.1.1.1.1.1.2
           simp [hr] at hb))).trans
       ((Inox.Lowered.constsBy_none fun c hc h' => absurd (q17 c hc).1.1.2
         (by rw [h', List.contains_iff_mem.mpr hg]; decide)).trans (mergesBy_none fun m hm =>
@@ -2051,11 +2054,11 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
     cases ha : (L.sig R).apps s.name with
     | none => rfl
     | some p =>
-      rcases List.mem_append.mp (hdisp _ _ ha).1 with hx | hx
-      · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
-        exact absurd he (hs.1.1.2 q hq)
-      · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
-        exact absurd he (hs.1.2 q hq)
+      simp only [Link.disps, List.mem_append, List.mem_map] at hdisp
+      rcases (hdisp _ _ ha).1 with (⟨q, hq, he⟩ | ⟨q, hq, he⟩) | ⟨q, hq, he⟩
+      · exact absurd he (hs.1.1.1.2 q hq)
+      · exact absurd he (hs.1.1.2 q hq)
+      · exact absurd he (hs.1.2 q hq)
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
       (srcGraph_call_none E O R F)

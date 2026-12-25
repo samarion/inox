@@ -463,7 +463,7 @@ dispatcher of classes (`Link.clsDisp`), whose function values Inox types where f
 be function values of dispatchers of `resCodeOk`. -/
 def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
   let W0 := plainInsts R.program (W.length + 1) W
-  W0.all (plainInst R.program W0) && (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).all fun g => match erase (L.dTy R g) with
+  W0.all (plainInst R.program W0) && L.disps.all fun g => match erase (L.dTy R g) with
     | .FunctionType ts u => (L.deadDisp R g || ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t ||
           !dataT t && (L.lcTyped R g || !R.total && typedPart R.ctors R.sorts t) ||
           L.clsDisp R g && L.lcTyped R g && !Inox.Quotient.adtsCmpT R.program t)) &&
@@ -778,7 +778,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         admitted O R.program T' (lamClo ps b tys vs) = true ∧ FnTyped O R.program ts u (lamClo ps b tys vs) := by
     intro c ps0 b0 g hl ps b hcodes tys vs hcd ts u he
     obtain ⟨-, -, -, -, -, hclT, hdisp⟩ := lamsClosed_lam hlc hl
-    have h8 := t8 _ hdisp
+    have h8 := t8 _ (Link.mem_disps hdisp)
     have h8' := h8
     have hdd : L.deadDisp R g = false := deadDisp_false (.inr ⟨ps, b, _, hcd, hcodes⟩)
     simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8'
@@ -833,7 +833,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         · exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP]) h
             (mem_erase_fixed hE1.1 hm) [] (hv.2 (.inl hd))
   -- the function values of the type of a dispatcher of `Link.lcTyped` have results of the type of the result
-  have fnT : ∀ g ts u, g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst → erase (L.dTy R g) = .FunctionType ts u →
+  have fnT : ∀ g ts u, g ∈ L.disps → erase (L.dTy R g) = .FunctionType ts u →
       L.deadDisp R g = false → L.lcTyped R g = true → ∀ v, TCV O R.program (.FunctionType ts u) v →
       FnTyped O R.program ts u v := by
     intro g ts u hdisp he hdd hlcT v htcv
@@ -1006,7 +1006,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
     have hm : Value.ClosureV ps b e ∈ vs := lookup_mem_vals hbs (bindsOf_eq hbs ▸ hv)
     have hc := hI _ hm _ (.fn ps b e) hn
-    have h8 := t8 _ (List.mem_append_left _ (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hg)))
+    have h8 := t8 _ (Link.mem_disps (List.mem_append_left _ (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hg))))
     have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         CongruentT O R.program (LinkRep (cmpSorts R.program) O R.program) ts u (.ClosureV ps b e) ∧
         FnTyped O R.program ts u (.ClosureV ps b e) := by
@@ -1032,7 +1032,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       case true =>
         have h := h8.2
         simp only [hcg, ite_true, Bool.and_eq_true] at h
-        exact ⟨c2, fnT g ts u (List.mem_append_left _ (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hg))) he hdd
+        exact ⟨c2, fnT g ts u (Link.mem_disps (List.mem_append_left _ (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hg)))) he hdd
           h.1 _ (he ▸ (codeTy_val hcd).1)⟩
       have hsu : Inox.Quotient.simpleT u = true := by
         have h := h8.2
@@ -1054,7 +1054,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have hc := hLams ps b hcodes tys vs fun y w hy hw => (hprim y w hy hw).imp id
       fun ⟨_, Ts, U, hT, hf⟩ => ⟨erase_all Ts, erase U, hf.2.2 _ _ (by
         simp only [Link.dTy, hT, Option.getD_some]; rfl)⟩
-    have h8 := t8 _ hdisp
+    have h8 := t8 _ (Link.mem_disps hdisp)
     obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
       split at h8
       · next h => exact ⟨_, _, h⟩

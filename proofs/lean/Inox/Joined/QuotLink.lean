@@ -44,11 +44,11 @@ open Inox.Encoded (FunIn)
 
 /-- The link lowers no function values but the variables of the input and the closures of the lambdas
 that it names by codes (`Link.lc`, `Link.lf`), which the dispatchers of the variables or those that the certificate
-states (`Link.wa`) apply, no uninterpreted functions, no merges of maps, no operations on
-floating-point numbers, no typing symbols and no refinements of results. It may lower constant maps
-(`Link.cs`). -/
+states (`Link.wa`) apply, or the dispatchers of the results of the applications of curried variables
+(`Link.ψr`), no uninterpreted functions, no merges of maps, no operations on floating-point numbers, no
+typing symbols and no refinements of results. It may lower constant maps (`Link.cs`). -/
 def Link.firstOrder (L : Link) : Bool :=
-  L.invSorts.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
+  L.invSorts.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.tys.isEmpty && L.ur.isEmpty &&
   L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && L.jf.isEmpty)
@@ -56,7 +56,7 @@ def Link.firstOrder (L : Link) : Bool :=
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, -⟩, hυ⟩, hgf⟩, -⟩, htys⟩, hur⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, hυ⟩, hgf⟩, -⟩, htys⟩, hur⟩,
     hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩, htyD⟩, -⟩ := h
   exact {
     tenv := rfl
@@ -101,29 +101,42 @@ theorem Link.perLink_firstOrder [ByResults] (off : ¬ByResults.on) (hful : ByRes
       simp only [List.isEmpty_iff] at hj
       simp [Link.jfTy, hj] at hT }
 
-/-- The dispatchers of such a link are those of the variables of the input and those that the
-certificate states (`Link.wa`). -/
+/-- The dispatchers of such a link are those of the variables of the input, those of the results of the
+applications of its curried variables (`Link.ψr`), whose function values are of the type of the results of
+the type of the variable, and those that the certificate states (`Link.wa`). -/
 theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
     {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
-    (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
+    (∃ x, (x, g) ∈ L.ψ) ∨ (∃ x T0 T, L.ψ.find? (·.2 == g) = none ∧ L.ψr.find? (·.2 == g) = some (x, g) ∧
+      L.xTy R x = some T0 ∧ resTyOf T0 = some T ∧ L.appTy R g = some T) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψr⟩, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
-  rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
+  rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨hψ, x, T0, hf, hx, hr⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
   · have h1 := List.mem_of_find?_eq_some hf
     exact .inl ⟨x, h1⟩
-  · rw [hψr] at hf; cases hf
+  · exact .inr (.inl ⟨x, T0, T, hψ, hf, hx, hr, hT⟩)
   · rw [hgt] at hgl; cases hgl
-  · exact .inr ⟨T, Inox.Lowered.mem_of_lookup hwl⟩
+  · exact .inr (.inr ⟨T, Inox.Lowered.mem_of_lookup hwl⟩)
+
+/-- The dispatchers of the link: those of the variables of the input, those of the results of the
+applications of its curried variables, and those that the certificate states. -/
+def Link.disps (L : Link) : List Id := L.ψ.map Prod.snd ++ L.ψr.map Prod.snd ++ L.wa.map Prod.fst
+
+theorem Link.mem_disps {L : Link} {g : Id} (h : g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) : g ∈ L.disps := by
+  simp only [Link.disps, List.mem_append] at h ⊢
+  rcases h with h | h
+  · exact .inl (.inl h)
+  · exact .inr h
 
 /-- The dispatchers of such a link, as a list. -/
 theorem Link.apps_disp {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
-    {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
-    g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst := by
-  rcases L.apps_firstOrder h hg with ⟨x, hx⟩ | ⟨T, hx⟩
-  · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
-  · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
+    {p : List LK × LK} (hg : (L.sig R).apps g = some p) : g ∈ L.disps := by
+  simp only [Link.disps, List.mem_append, List.mem_map]
+  rcases L.apps_firstOrder h hg with ⟨x, hx⟩ | ⟨x, -, -, -, hf, -⟩ | ⟨T, hx⟩
+  · exact .inl (.inl ⟨_, hx, rfl⟩)
+  · exact .inl (.inr ⟨_, List.mem_of_find?_eq_some hf, rfl⟩)
+  · exact .inr ⟨_, hx, rfl⟩
 
 /-- The expressions of `boolQ` are of the type of the Booleans. -/
 theorem boolQ_tyE {D : List Data} {Sq : List Sig} {Γ : List (Id × Ty)} :
@@ -1235,7 +1248,7 @@ theorem firstOrder_tys [ByResults] {xq : LK → Bool} {M : List (Id × List Ty �
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
   have h := hchk.1.1.1.1.1.1.2
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   exact htys
 
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
@@ -1305,7 +1318,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hmf, ha⟩, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩, -⟩ := h
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -1615,7 +1628,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   obtain ⟨hS, hLam, -, -, hF, hC, hGn, hInl, hpt⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hψre⟩, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, htyse⟩, hure⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, htyse⟩, hure⟩,
     hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩, htyDe⟩, -⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
