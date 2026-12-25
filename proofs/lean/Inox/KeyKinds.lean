@@ -53,6 +53,12 @@ abbrev foK (k : Kind) : Bool := foKind (fun _ => true) k
 /-- Whether kinds have no functions nor propositions in them. -/
 abbrev foKs (ks : List Kind) : Bool := foKinds (fun _ => true) ks
 
+/-- Whether `k` is a kind of bags, or that of integers: the kinds of the positions of a sort past its type
+arguments, which are those of its bags, with that of the positions past these (`substKind`). -/
+def bagKd : Kind → Bool
+  | .bag _ | .int => true
+  | _ => false
+
 mutual
 /-- The types of the values of the kind `k`, where the sorts have the type parameters `ar`, the
 type parameters of the sorts without their kinds in the kinds of their types are of the kind `pk`, and the
@@ -74,7 +80,7 @@ inductive KTy (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (E : Nat 
   | adt {s : Id} {ts : List Ty} (ha : ar s = some ts.length) (hp : ts = [] ∨ foK pk = true)
       (h : KTys ar pk ek E (List.replicate ts.length pk) ts) : KTy ar pk ek E (.adt s) (.ADTType s ts)
   | app {s : Id} {ks : List Kind} {ts : List Ty} (ha : ar s = some ts.length)
-      (h : KTys ar pk ek E (ks.take ts.length) ts) : KTy ar pk ek E (.app s ks) (.ADTType s ts)
+      (hb : (ks.drop ts.length).all bagKd = true) (h : KTys ar pk ek E (ks.take ts.length) ts) : KTy ar pk ek E (.app s ks) (.ADTType s ts)
   | bag {i : Nat} {t : Ty} : KTy ar pk ek E (.bag i) (.BagType t)
   /-- Dependent pairs are tuples of the types of their parameters and of their last component. -/
   | sigma {ks : List Kind} {ps : List Param} {t : Ty} (h : KTys ar pk ek E ks (param_types ps ++ [t])) :
@@ -104,8 +110,8 @@ inductive KTyF (ar : Id → Option Nat) (pk : Kind) (T : Nat → Ty) : Kind → 
   | adt {s : Id} {ts : List Ty} (ha : ar s = some ts.length)
       (h : KTysF ar pk T (List.replicate ts.length pk) ts) : KTyF ar pk T (.adt s) (.ADTType s ts)
   | app {s : Id} {ks : List Kind} {ts : List Ty} (ha : ar s = some ts.length) (hf : foKs ks = true)
-      (h : KTysF ar pk T (ks.take ts.length) ts) : KTyF ar pk T (.app s ks) (.ADTType s ts)
-  | bag {i : Nat} {t : Ty} : KTyF ar pk T (.bag i) (.BagType t)
+      (hb : (ks.drop ts.length).all bagKd = true) (h : KTysF ar pk T (ks.take ts.length) ts) : KTyF ar pk T (.app s ks) (.ADTType s ts)
+  | bag {k : Kind} {t : Ty} (h : bagKd k = true) : KTyF ar pk T k (.BagType t)
   /-- Type parameters that no environment binds, of no known count. -/
   | tparam (a : Id) : KTyF ar pk T (.other a) (.TypeParameter a)
 
@@ -187,14 +193,14 @@ theorem KTy.fo : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → foK k = true �
     rcases hp with rfl | hp
     · exact .nil
     · exact KTys.fo h (foKs_replicate hp _)
-  | _, _, .app (ts := ts) ha h, hk => by
+  | _, _, .app (ts := ts) ha hb h, hk => by
     simp only [erase]
     have hl : (erase_all ts).length = ts.length := len_erase_all ts
     simp only [foKind, Bool.true_and] at hk
-    refine .app (by rw [hl]; exact ha) hk ?_
+    refine .app (by rw [hl]; exact ha) hk (by rw [hl]; exact hb) ?_
     rw [hl]
     exact KTys.fo h (foKs_take _ hk)
-  | _, _, .bag, _ => by simp only [erase]; exact .bag
+  | _, _, .bag, _ => by simp only [erase]; exact .bag rfl
   | _, _, .fn h, hk => by rw [h] at hk; cases hk
 theorem KTys.fo : ∀ {ks : List Kind} {ts : List Ty}, KTys ar pk ek E ks ts → foKs ks = true →
     KTysF ar pk T ks (erase_all ts)
@@ -215,6 +221,9 @@ private theorem pw_imp {P Q : Ty → Ty → Prop} (hPQ : ∀ a b, P a b → Q a 
   | [], _ :: _, h | _ :: _, [], h => h.elim
 
 private theorem count_bag {j c : Int} {u : Ty} : count_upto ss cs j c (.BagType u) = none := by
+  rw [count_upto.eq_def]
+
+private theorem count_int {j c : Int} : count_upto ss cs j c .IntegerType = none := by
   rw [count_upto.eq_def]
 
 private theorem countP_pw : ∀ {ts us : List Ty}, Pw (fun u u' => ∀ j c,
@@ -247,12 +256,13 @@ theorem KTyF.count : ∀ {k : Kind} {t u : Ty}, KTyF ar pk T k t → KTyF ar pk 
     rw [hl] at h
     simp only [erase]
     exact count_adt_same j (pw_imp (fun _ _ h j' _ c => h j' c) (KTysF.count h h')) c
-  | _, _, _, .app (ts := ts) ha _ h, .app (ts := us) ha' _ h', j, c => by
+  | _, _, _, .app (ts := ts) ha _ _ h, .app (ts := us) ha' _ _ h', j, c => by
     have hl : ts.length = us.length := by rw [ha] at ha'; exact Option.some.inj ha'
     rw [hl] at h
     simp only [erase]
     exact count_adt_same j (pw_imp (fun _ _ h j' _ c => h j' c) (KTysF.count h h')) c
-  | _, _, _, .bag, .bag, j, c => by simp only [erase]; rw [count_bag, count_bag]
+  | _, _, _, .bag _, .bag _, j, c => by simp only [erase]; rw [count_bag, count_bag]
+  | _, _, _, .bag _, .int, j, c | _, _, _, .int, .bag _, j, c => by simp only [erase]; rw [count_bag, count_int]
 theorem KTysF.count : ∀ {ks : List Kind} {ts us : List Ty}, KTysF ar pk T ks ts → KTysF ar pk T ks us →
     Pw (fun u u' => ∀ j c, count_upto ss cs j c (erase u) = count_upto ss cs j c (erase u')) ts us
   | _, _, _, .nil, .nil => by simp [Pw]
@@ -277,11 +287,11 @@ theorem KTyF.depth (D : Id → Option Nat) : ∀ {k : Kind} {t u : Ty}, KTyF ar 
     have hl : ts.length = us.length := by rw [ha] at ha'; exact Option.some.inj ha'
     rw [hl] at h
     simp only [erase, keyDepth]; rw [KTysF.depth D h h']
-  | _, _, _, .app (ts := ts) ha _ h, .app (ts := us) ha' _ h' => by
+  | _, _, _, .app (ts := ts) ha _ _ h, .app (ts := us) ha' _ _ h' => by
     have hl : ts.length = us.length := by rw [ha] at ha'; exact Option.some.inj ha'
     rw [hl] at h
     simp only [erase, keyDepth]; rw [KTysF.depth D h h']
-  | _, _, _, .bag, .bag => by simp only [erase, keyDepth]
+  | _, _, _, .bag _, .bag _ | _, _, _, .bag _, .int | _, _, _, .int, .bag _ => by simp only [erase, keyDepth]
 theorem KTysF.depth (D : Id → Option Nat) : ∀ {ks : List Kind} {ts us : List Ty}, KTysF ar pk T ks ts →
     KTysF ar pk T ks us → keysDepth ss cs D (erase_all ts) = keysDepth ss cs D (erase_all us)
   | _, _, _, .nil, .nil => rfl
@@ -362,11 +372,11 @@ theorem KTy.resolve : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t →
       · left; rw [hO.resolve_all]; rfl
       · exact .inr hp
     · rw [hl]; exact KTys.resolve h
-  | _, _, .app (ts := ts) ha h => by
+  | _, _, .app (ts := ts) ha hb h => by
     rw [hO.resolve]; simp only [erase]
     have hl : (erase_all (O.resolve_all tys ts)).length = ts.length := by
       rw [len_erase_all, len_resolve_all hO tys]
-    refine .app (by rw [hl]; exact ha) ?_
+    refine .app (by rw [hl]; exact ha) (by rw [hl]; exact hb) ?_
     rw [hl]; exact KTys.resolve h
   | _, _, .bag => by rw [hO.resolve]; simp only [erase]; exact .bag
   | _, _, .fn h => .fn h
@@ -398,7 +408,7 @@ theorem KTy.mono : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek 
   | _, _, .set h => .set (KTy.mono h)
   | _, _, .map h h' => .map (KTy.mono h) (KTy.mono h')
   | _, _, .adt ha hp h => .adt ha hp (KTys.mono h)
-  | _, _, .app ha h => .app ha (KTys.mono h)
+  | _, _, .app ha hb h => .app ha hb (KTys.mono h)
   | _, _, .bag => .bag
   | _, _, .fn h => .fn h
 theorem KTys.mono : ∀ {ks : List Kind} {ts : List Ty}, KTys ar pk ek E ks ts → KTys ar pk ek E' ks ts
@@ -427,7 +437,7 @@ theorem KTy.congr : ∀ {k : Kind} {t : Ty}, KTy ar pk ek E k t → KTy ar pk ek
   | _, _, .set h => .set (KTy.congr h)
   | _, _, .map h h' => .map (KTy.congr h) (KTy.congr h')
   | _, _, .adt ha hp h => .adt ha hp (KTys.congr h)
-  | _, _, .app ha h => .app ha (KTys.congr h)
+  | _, _, .app ha hb h => .app ha hb (KTys.congr h)
   | _, _, .bag => .bag
   | _, _, .fn h => .fn h
 theorem KTys.congr : ∀ {ks : List Kind} {ts : List Ty}, KTys ar pk ek E ks ts → KTys ar pk ek' E' ks ts
@@ -511,7 +521,7 @@ def keyTyB (ar : Id → Option Nat) (pk : Kind) (ek : Nat → Kind) (fe : Nat �
   | .map k v, .MapType t u => keyTyB ar pk ek fe Te k t && keyTyB ar pk ek fe Te v u
   | .adt s, .ADTType s' ts => s == s' && ar s == some ts.length && (ts.isEmpty || foK pk) &&
       keyTysB ar pk ek fe Te (List.replicate ts.length pk) ts
-  | .app s ks, .ADTType s' ts => s == s' && ar s == some ts.length &&
+  | .app s ks, .ADTType s' ts => s == s' && ar s == some ts.length && (ks.drop ts.length).all bagKd &&
       keyTysB ar pk ek fe Te (ks.take ts.length) ts
   | .bag _, .BagType _ => true
   | _, _ => false
@@ -558,8 +568,8 @@ theorem keyTyB_sound {ar : Id → Option Nat} {pk : Kind} {ek : Nat → Kind} {f
       obtain ⟨⟨⟨rfl, ha⟩, hp⟩, h⟩ := h
       exact .adt ha hp (keysTyB_sound h)
     · simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨rfl, ha⟩, h⟩ := h
-      exact .app ha (keysTyB_sound h)
+      obtain ⟨⟨⟨rfl, ha⟩, hb⟩, h⟩ := h
+      exact .app ha hb (keysTyB_sound h)
     · exact .bag
     · cases h
 termination_by sizeOf t
@@ -604,7 +614,7 @@ def ktyFB (ar : Id → Option Nat) (pk : Kind) (T : Nat → Option Ty) : Kind �
   | .adt s, .ADTType s' ts => s == s' && ar s == some ts.length &&
       ktysFB ar pk T (List.replicate ts.length pk) ts
   | .app s ks, .ADTType s' ts => s == s' && ar s == some ts.length && foKs ks &&
-      ktysFB ar pk T (ks.take ts.length) ts
+      (ks.drop ts.length).all bagKd && ktysFB ar pk T (ks.take ts.length) ts
   | .bag _, .BagType _ => true
   | .other a, .TypeParameter b => a == b
   | _, _ => false
@@ -639,9 +649,9 @@ theorem ktyFB_sound {k : Kind} {t : Ty} (h : ktyFB ar pk T k t = true) : KTyF ar
     obtain ⟨⟨rfl, ha⟩, h⟩ := h
     exact .adt ha (ktysFB_sound h)
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨rfl, ha⟩, hf⟩, h⟩ := h
-    exact .app ha hf (ktysFB_sound h)
-  · exact .bag
+    obtain ⟨⟨⟨⟨rfl, ha⟩, hf⟩, hb⟩, h⟩ := h
+    exact .app ha hf hb (ktysFB_sound h)
+  · exact .bag rfl
   · simp only [beq_iff_eq] at h; cases h; exact .tparam _
   · cases h
 termination_by sizeOf t

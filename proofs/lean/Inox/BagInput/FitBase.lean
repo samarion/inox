@@ -866,7 +866,7 @@ theorem kty_sigOf_back : ∀ {k : Kind} {t : Ty},
           simp only [tpOk, List.any_eq_true, List.mem_range, Bool.and_eq_true] at ha
           obtain ⟨j, hj, ⟨hf, hke⟩, hte⟩ := ha
           rw [← kindEq_eq hke]
-          exact .elem ⟨by rw [elemsAt_lt hj, tyEq_eq hte], hf⟩) hk'
+          exact .elem ⟨by rw [elemsAt_lt hj, tyEq_eq hte], hf⟩) (K0_inner C) hk'
       simp only [subst_nil, elemsAt_erase hel] at this
       exact this
   | _, _, .elemK (i := i) h, hb, _ => by
@@ -889,9 +889,9 @@ theorem kty_sigOf_back : ∀ {k : Kind} {t : Ty},
   | _, _, .map h h', hb, ho => by
     simp only [kindBelow, othersOk, Bool.and_eq_true] at hb ho
     exact .map (kty_sigOf_back h hb.1 ho.1) (kty_sigOf_back h' hb.2 ho.2)
-  | _, _, .app ha h, hb, ho => by
+  | _, _, .app ha he h, hb, ho => by
     simp only [kindBelow, othersOk] at hb ho
-    exact .app ha (ktys_sigOf_back h (kindsBelow_take _ hb) (othersOks_take _ ho))
+    exact .app ha he (ktys_sigOf_back h (kindsBelow_take _ hb) (othersOks_take _ ho))
   | _, _, .adt (ts := ts) ha hp h, _, ho => by
     have ho' : othersOks (tpOk C) C.sig.arity (pkOkOf C) false (List.replicate ts.length C.sig.paramKind) = true := by
       cases ts with
@@ -1103,7 +1103,7 @@ theorem ktyF_keyElem (hel : elemsOk C.plain = true) {i : Nat} (hi : ¬ i < top C
   have hκ : κOf C i = kindOf (K0 C) (erase (elemsAt C i)) := by
     simp only [κOf, hi, hk.1, Bool.false_eq_true, ↓reduceIte]; rw [he, kindOf_K]
   rw [hκ] at hfo ⊢
-  have := ktyF_kindOf (K0 C) (T := T) (fun _ => rfl) hk.2 hfo
+  have := ktyF_kindOf (K0 C) (T := T) (fun _ => rfl) (K0_inner C) hk.2 hfo
   rw [he] at this ⊢; exact this
 
 /-- **`KeysBase` for `bareOf C`** from the checks. -/

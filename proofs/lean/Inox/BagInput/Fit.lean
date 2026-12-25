@@ -221,6 +221,9 @@ noncomputable def K0 (C : Coverage) : EncCfg where
   fresh := freshOf
   inner s ts := (innerElems C s ts).map fun u => .bag (bagOf C u)
 
+theorem K0_inner (C : Coverage) (s : Id) (ts : List Ty) : ((K0 C).inner s ts).all bagKd = true := by
+  simp [K0, bagKd]
+
 /-- The types of functions, possibly refined: their values are closures. -/
 def fnTy : Ty → Bool
   | .FunctionType _ _ | .PiType _ _ => true
@@ -2805,7 +2808,7 @@ theorem keyTy_sigOf_te {Te : Nat → Ty → Prop}
     (sigOf C).keyTy Te (Encoded.kindOf (K_of C) (erase (subst_type [] kt))) kt := by
   rw [kindOf_K]
   show KTy _ _ _ _ _ _
-  refine kty_kindOf (K0 C) [] (fun a _ => ?_) h
+  refine kty_kindOf (K0 C) [] (fun a _ => ?_) (K0_inner C) h
   rw [subst_nil]
   simp only [erase, Encoded.kindOf, K0]
   have hi : ¬ top C + 2 * tyCode (.TypeParameter a) < top C := by omega
