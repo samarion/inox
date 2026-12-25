@@ -4544,7 +4544,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
     obtain ⟨zs, hzs⟩ := Compared.so_map_take hO (fuel := F) (hc hok) (d := d1)
       (fun a b hm => ⟨by simp [cmpVals, valParts, mem_entryKeys hm], h1k a b hm⟩) dks drest
     simp [set_elems, hrest, hzs])
-  case constMap d d' K V A B kk w g tps hg hK hV hd ihd =>
+  case constMap d d' K V A B kk w g tps hg hK hV _ hd ihd =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv
     obtain ⟨vs, hvs⟩ := invoke_args_ok hv

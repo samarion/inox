@@ -261,13 +261,14 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) :=
     ctors_link (fun _ _ _ h => by simp [Link.sig, hnq] at h) hLrefs hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))
-      hσ hfk fun t ht => (htdc t ht).1
+      hσ hfk (fun t ht => (htdc t ht).1) (wrapLinkCheck.keys hwl)
   have hAB := fun h ks k (hk : (L.sig R).apps h = some (ks, k)) =>
     appsBoth_link hO hTW (classCd_link hO.toSoundRest) hdm hψ hψr hgtc hwac hnq hC.ctorInj (dataFo_link L R) hk
   have hEqS := link_noOwnEq L R hnq
   have hKp : KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
       (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts :=
-    keepsEq_plain (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hEqS hC.noEq codesT_plain codeTy_clo
+    keepsEq_plain (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hEqS hC.noEq
+      (LSig.keysInfIn_cmap hC.wrapInf) codesT_plain codeTy_clo
       (.inr fun _ => Iff.rfl)
   -- the function values of the variables of the input, by their codes, and the graph of the
   -- functions that their applications call
@@ -537,7 +538,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     have h := codesTruth_link (cd := cd) hO hTW hCC hit hυ hψ hwac
     rcases hLL with rfl | rfl <;> exact h
   have hConstsT : ∀ g, (L0.sig R).consts g = true → Inox.Lowered.ConstOk
-      (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) g := by
+      (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) g
+        ((L0.sig R).constKey g) := by
     have h := fun g => constOk_link (cd := cd) (O := O) (C := codesT O R.program cd)
       (D := dataOf r) (P := linkProgram R r L0) (g := g) hcsc
     rcases hLL with rfl | rfl <;> exact h
@@ -591,7 +593,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       · next c0 s0 h1 h2 =>
         simp only [Option.some.injEq, Prod.mk.injEq] at hw
         obtain ⟨rfl, rfl⟩ := hw
-        have hc := List.all_eq_true.mp hwl _ (Inox.Lowered.mem_of_lookup h1)
+        have hc := List.all_eq_true.mp (wrapLinkCheck.ctors hwl) _ (Inox.Lowered.mem_of_lookup h1)
         simp only [h2] at hc
         exact wrap_typed hO hTQ hc h
       · cases hw
@@ -2532,7 +2534,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                 have hw1 : dfltV R.ctors R.sorts (erase T1) = some w := by rw [he1]; exact hw
                 refine ⟨T1, w, he1, ⟨by
                   simpa only [erase_erase] using dfltV_tcv (O := O) (P := R.program) hO hw, fun on =>
-                    dfltPer_of hO hTW T w (hq1 (PerLink.qtOn (O := O) (R := R) on)).2.2 hw⟩, .inl ?_⟩
+                    dfltPer_of hO hTW.consistentC T w (hq1 (PerLink.qtOn (O := O) (R := R) on)).2.2 hw⟩, .inl ?_⟩
                 rw [hl]
                 obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk1 <;>
                   simp only [hk1, Option.isSome_some, ite_true, dfltCode, hw1]
@@ -3061,7 +3063,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         have hty1 : O.has_type R.program (Env.Env [] []) v0 (R.tyOf x T) = true := hty hcl
         refine unfTypingOk_holds hO hTW (codesAtTy_link hO hTW) (fun _ => rfl) hTG hRH hBI hIH hEnv (fun hl B bs env' hE fuel v hv => ?_) codesT_plain hC.noEq (tv := fun _ => false) (fun _ h => by cases h)
           (by rw [show L.parts = L0.parts by rcases hLL with rfl | rfl <;> rfl]
-              exact fun d hd => ⟨(hWI bs hbs).2.1 d hd, ⟨hC.ctorInj, hC.noEq, codesT_plain, oneCode_link hCC⟩,
+              exact fun d hd => ⟨(hWI bs hbs).2.1 d hd, ⟨hC.ctorInj, hC.noEq, LSig.keysInfIn_cmap hC.wrapInf, codesT_plain, oneCode_link hCC⟩,
                 _, oneCode_own hCC, hEnvO⟩)
           40 _ _ none a hun v0 [] (fun A m => by simp only [fevalA, env_vars, hv0]) hty1
           (fun _ _ h => by cases h)

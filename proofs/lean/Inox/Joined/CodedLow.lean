@@ -386,7 +386,7 @@ theorem low_map {t u : Ty} {xs : List MapEntry} {d a : Value} (h : Own.VK K C k 
   have map : ∀ {A B e w}, Own.VK K C (.mmap A B e w) (.MapV t u xs d) a CT →
       ∃ e w t' u' as δ, a = .MapV t' u' as δ ∧
         LookRel (fun x x' => Own.VK K C e x x' CT) (fun x x' => Own.VK K C w x x' CT) xs d as δ := fun h => by
-    cases a <;> simp only [Own.VK] at h; exact ⟨_, _, _, _, _, _, rfl, h⟩
+    cases a <;> simp only [Own.VK] at h; exact ⟨_, _, _, _, _, _, rfl, h.2⟩
   cases k with
   | any =>
     cases Own.vk_any.mp h with

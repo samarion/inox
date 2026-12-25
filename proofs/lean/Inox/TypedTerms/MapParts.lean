@@ -110,15 +110,20 @@ def mapKinds : LK → Option (LK × LK)
   | .any => some (.any, .any)
   | _ => none
 
+/-- The stored type of the keys of a map of the kind `k`, where it is known. -/
+def mapTag : LK → Option Ty
+  | .mmap A _ _ _ => A
+  | _ => none
+
 theorem vk_mapKinds {K : CMap} {C : Codes} (hrp : C.Plain) {CT : DCodes} {k a b : LK}
-    (hk : mapKinds k = some (a, b)) {A B A' B' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hk : mapKinds k = some (a, b)) {A B A' B' : Ty} (ht : K.KeyTag (mapTag k) A') {xs ys : List MapEntry} {d e : Value}
     (h : LookRel (fun x y => VK K C a x y CT) (fun x y => VK K C b x y CT) xs d ys e) :
     VK K C k (.MapV A B xs d) (.MapV A' B' ys e) CT := by
   cases k <;> simp only [mapKinds, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hk
   · obtain ⟨rfl, rfl⟩ := hk
-    exact vk_sub (k := .mmap none none .any .any) rfl ((vk_mmap_plain hrp).mpr h)
+    exact vk_sub (k := .mmap none none .any .any) rfl ((vk_mmap_plain hrp).mpr ⟨K.keyTag_none _, h⟩)
   · obtain ⟨rfl, rfl⟩ := hk
-    exact (vk_mmap_plain hrp).mpr h
+    exact (vk_mmap_plain hrp).mpr ⟨ht, h⟩
 
 /-- The kinds of typing symbols whose maps say of their keys that they are typed at the kind `a`, and
 of their values that they are at the kind `b`. -/
@@ -131,11 +136,20 @@ theorem mapSymKind_noFn {a b k : LK} (h : mapSymKind a b k = true) : k.noFn = tr
 
 variable [FunTyping] [FunCodes]
 
+/-- The checks of the keys of maps: `ok` accepts types and kinds of keys, and `tag` a stored type of keys,
+where it is known, with the type of the lowered ones. -/
+structure KeyChk where
+  ok : List TypeBinding → Ty → LK → Bool
+  tag : Option Ty → Ty → Bool
+
+instance : CoeFun KeyChk fun _ => List TypeBinding → Ty → LK → Bool := ⟨KeyChk.ok⟩
+
 /-- The types and the kinds that `key` accepts are those of keys that a put finds: they are first-order,
-the semantics compares them by their normal forms, and so it does what they are lowered to. -/
+the semantics compares them by their normal forms, and so it does what they are lowered to. The stored
+types that it accepts are lowered to the types that it accepts them with. -/
 def KeyOk (O : Oracle) (P : Program) (K : CMap) (C : Codes)
-    (key : List TypeBinding → Ty → LK → Bool) : Prop :=
-  ∀ tenv U k, key tenv U k = true →
+    (key : KeyChk) : Prop :=
+  (∀ A A', key.tag A A' = true → K.KeyTag A A') ∧ ∀ tenv U k, key tenv U k = true →
     (∀ bs a, O.has_type P (.Env tenv bs) a U = true → FoV a) ∧
     (∀ bs a b, O.has_type P (.Env tenv bs) a U = true → O.has_type P (.Env tenv bs) b U = true →
       EqC O P a b) ∧
@@ -172,7 +186,7 @@ theorem mapIs_const {E : Env} {a b : LK} {U W A B : Ty} {z : SmtTerm} {s : SmtVa
 
 /-- A map that has a typed value at a typed key of a map of typed entries. -/
 theorem mapIs_store (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {U W A B : Ty}
-    {m k v : SmtTerm} {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key)
+    {m k v : SmtTerm} {key : KeyChk} (hkey : KeyOk O P K C key)
     (hU : key tenv U a = true)
     (hm : MapIs D O P K C CT full M (.Env tenv bs) a b m U W A B)
     (hk : ElemTyped D O P K C CT full (.Env tenv bs) a U A (__smtx_model_eval M k))
@@ -181,7 +195,7 @@ theorem mapIs_store (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding
   obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := hm
   obtain ⟨-, x, x', hx', hfx, htx, hrx⟩ := hk
   obtain ⟨-, y, y', hy', hfy, hty, hry⟩ := hv
-  obtain ⟨hfo, -, hks⟩ := hkey tenv U a hU
+  obtain ⟨hfo, -, hks⟩ := hkey.2 tenv U a hU
   have fk : ∀ c ∈ entryKeys xs, FoV c := fun c hc =>
     let ⟨_, h⟩ := entryKeys_mem hc; hfo bs c (hx _ _ h).1
   refine ⟨.MapEntry x y :: xs.filter (keyOut x), d, .MapEntry x' y' :: ys, e, ?_, fun p q h => ?_, hd,
@@ -209,7 +223,7 @@ include hO hTW
 /-- The map of a term that has the value of a lowering of a typed map. -/
 theorem mapIs_of_typed (hrp : C.Plain) {C' : Codes} (hle : CodesLe C' C) {tenv : List TypeBinding}
     {bs : List Binding} {U W A B : Ty} {z : SmtTerm} {k a b : LK}
-    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key) (hU : key tenv U a = true)
+    {key : KeyChk} (hkey : KeyOk O P K C key) (hU : key tenv U a = true)
     (hk : mapSymKind a b k = true) {v v' w : Value}
     (h : LTyped O P K C' (.Env tenv bs) k (.MapType U W) v v') (hw : HasV D w (.MapType A B))
     (he : __smtx_model_eval M z = trV D w) (hvw : trV D v' = trV D w) :
@@ -220,7 +234,7 @@ theorem mapIs_of_typed (hrp : C.Plain) {C' : Codes} (hle : CodesLe C' C) {tenv :
   obtain ⟨A', B', ys', e', rfl, hA', -, hA, -⟩ := hasV_map hw
   have hT : ∀ c ∈ entryKeys xs, O.has_type P (.Env tenv bs) c U = true := fun c hc =>
     let ⟨_, h⟩ := entryKeys_mem hc; (hx _ _ h).1
-  obtain ⟨hfo, hEq, -⟩ := hkey tenv U a hU
+  obtain ⟨hfo, hEq, -⟩ := hkey.2 tenv U a hU
   classical
   rw [Inox.Bridge.distinct_of_eq hO (κ := canonD) (fun c hc => foV_noClo (hfo bs c (hT c hc)))
     fun p hp q hq => hEq bs p q (hT p hp) (hT q hq) n] at hdis
@@ -238,23 +252,23 @@ theorem mapIs_of_typed (hrp : C.Plain) {C' : Codes} (hle : CodesLe C' C) {tenv :
 /-- A map of typed entries is the lowering of a map of the type of maps. -/
 theorem mapIs_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {U W A B : Ty} {z : SmtTerm}
     {k a b : LK} (hk : mapKinds k = some (a, b))
-    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key) {a' : LK}
-    (hU : key tenv U a' = true)
+    {key : KeyChk} (hkey : KeyOk O P K C key) {a' : LK}
+    (hU : key tenv U a' = true) (htag : K.KeyTag (mapTag k) A)
     (h : MapIs D O P K C CT full M (.Env tenv bs) a b z U W A B) :
     ∃ v w, __smtx_model_eval M z = trV D w ∧
       (full = true → HasV D w (.MapType A B) ∧ VK K C k v w CT) ∧
       O.has_type P (.Env tenv bs) v (.MapType U W) = true ∧ VK K C k v w := by
   obtain ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ := h
   refine ⟨.MapV (O.resolve tenv U) (O.resolve tenv W) xs d, _, he,
-    fun h => ⟨(hf h).1, vk_mapKinds hrp hk (hf h).2⟩,
-    (has_type_map hO hTW).mpr ⟨_, _, xs, d, rfl, rfl, rfl, hd, hx, 0, ?_⟩, vk_mapKinds hrp hk hr⟩
+    fun h => ⟨(hf h).1, vk_mapKinds hrp hk htag (hf h).2⟩,
+    (has_type_map hO hTW).mpr ⟨_, _, xs, d, rfl, rfl, rfl, hd, hx, 0, ?_⟩, vk_mapKinds hrp hk htag hr⟩
   have hT : ∀ c ∈ entryKeys xs, O.has_type P (.Env tenv bs) c U = true := fun c hc =>
     let ⟨_, h⟩ := entryKeys_mem hc; (hx _ _ h).1
-  exact distinct_of_canonD hO hn fun p hp q hq _ _ => (hkey _ _ _ hU).2.1 bs p q (hT p hp) (hT q hq)
+  exact distinct_of_canonD hO hn fun p hp q hq _ _ => (hkey.2 _ _ _ hU).2.1 bs p q (hT p hp) (hT q hq)
 
 /-- A constant map of a typed value is of a type of maps, of any keys: it has none. -/
 theorem constMap_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding} {U W A B : Ty} {z : SmtTerm}
-    {k a b : LK} (hk : mapKinds k = some (a, b)) (hT : FragTy D (.MapType A B)) {s : SmtValue}
+    {k a b : LK} (hk : mapKinds k = some (a, b)) (htag : K.KeyTag (mapTag k) A) (hT : FragTy D (.MapType A B)) {s : SmtValue}
     (hz : ∀ v, HasV D v B → s = trV D v → __smtx_model_eval M z = trV D (.MapV A B [] v))
     (h : ElemTyped D O P K C CT full (.Env tenv bs) b W B s) :
     ∃ v w, __smtx_model_eval M z = trV D w ∧
@@ -265,9 +279,9 @@ theorem constMap_typed (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Bind
   exact ⟨.MapV (O.resolve tenv U) (O.resolve tenv W) [] v, .MapV A B [] w,
     by rw [hz u hu rfl, trV, trV, hw],
     fun h => ⟨hasV_map_of hT.1 hT.2.1 hT.2.2.1 hT.2.2.2.1 hT.2.2.2.2 (hf h).1 (by simp),
-      vk_mapKinds hrp hk (lookRel_nil (hf h).2)⟩,
+      vk_mapKinds hrp hk htag (lookRel_nil (hf h).2)⟩,
     (has_type_map hO hTW).mpr ⟨_, _, [], v, rfl, rfl, rfl, hty, by simp, 0,
-      by simp [map_keys, distinct_values]⟩, vk_mapKinds hrp hk (lookRel_nil hr)⟩
+      by simp [map_keys, distinct_values]⟩, vk_mapKinds hrp hk htag (lookRel_nil hr)⟩
 
 end
 end Inox.TypedTerms

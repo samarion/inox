@@ -251,7 +251,7 @@ theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id ×
     exact ⟨_, v, a1, hr⟩
 
 /-- The default expression of a type has related values in related environments. -/
-theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
+theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hcc : O.ConsistentC O.answer) {S : List (Id × Id)}
     {L : List Id} : ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)},
       DfltCtxOk Γ L → dfltE (pCs P) (pSs P) S L n seen T = some e → erase T = T → perTy P T = true →
       tcE (pCs P) (pSs P) [] [] Γ e = some A → pure_expr (pSs P) e = true → CtxDecl (pSs P) Γ e → ∀ vs vs', TEnvp (fnSpec O P) Γ vs vs' →
@@ -310,7 +310,7 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
     subst hty
     have tv : ∀ {ws m v}, CtxV O P Γ ws → CtxBound Γ ws e →
         eval O P true m (.Env [] ws) e = .Ok v → TCV O P A v := fun hE' hB hv => by
-      have : CollsOk (.admitted O P) (O.withAnswers O.answer) P := KeepsAdmitted.collsWith hTW.consistentC
+      have : CollsOk (.admitted O P) (O.withAnswers O.answer) P := KeepsAdmitted.collsWith hcc
       have := eval_with_tcva hO O.answer (gtOk_nil (P := P)) ht
         (lamsOk_dflt hO ⟨_, _, _, _, _, h⟩ hpe hdc) hE' hB tyAgree_nil (.inr tysOk_nil)
         (by rw [eval_with_answer]; exact hv)
@@ -485,7 +485,7 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
           (perT_adt hf).2 ⟨hp, c, xs, xs', Fs, by rw [hv.2.1], by rw [hv.2.1], hF, hx⟩⟩
 
 /-- Where the oracle is one of the typings, the default function values are of a class. -/
-theorem dfltPer_of [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) : DfltPer O P := by
+theorem dfltPer_of [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hcc : O.ConsistentC O.answer) : DfltPer O P := by
   have key : ∀ T v, erase T = T → perTy P T = true → dfltV (pCs P) (pSs P) T = some v →
       PerS O P T v v := by
     intro T v hE hp h
@@ -527,7 +527,7 @@ theorem dfltPer_of [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typin
     have hbE := (Option.filter_eq_some_iff.mp hb).1
     rw [hE.2] at hbE ht hbd hvs hdc hV ⊢
     exact per_clo hO hE.1 hp.1 hp.2 ht hE.2 hpe hrd hdc hvs hV hV (hbd _) (hbd _) fun ws ws' hw v1 v2 c1 c2 =>
-      dfltE_per hO hTW 100 (dfltCtxOk_params (dfltCtx_ok _) _ _) hbE hE.2 hp.2 ht hpe (by
+      dfltE_per hO hcc 100 (dfltCtxOk_params (dfltCtx_ok _) _ _) hbE hE.2 hp.2 ht hpe (by
         simpa only [param_types_dflt] using ctxDecl_params hrd hdc) ws ws' hw v1 v2 c1 c2
   intro T v hp h
   exact key (erase T) v (erase_erase T) hp h

@@ -141,6 +141,8 @@ theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     cases x <;> cases x' <;> try exact hx.elim
     cases y <;> cases y' <;> try exact hy.elim
     rename_i xs d _ _ xs' d' _ _ ys e _ _ ys' e'
+    obtain ⟨-, hx⟩ := hx
+    obtain ⟨tg, hy⟩ := hy
     cases tx with | mmap tk tw td _ _ _ =>
     cases ty with | mmap uk uw ud _ _ _ =>
     have fk : ∀ {a}, Has K.kinds Cd kk a → FoV a := fun h => has_foV hE.fo h (elK_foK hk.1.1)
@@ -159,7 +161,7 @@ theorem vkF_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
     have key : ∀ {a a'}, FoV a → R kk a a' → R w (mget xs d a) (mget ys' e' a') := fun fa r =>
       hR _ hk.2 (gx _) (gy _) (lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := A.getD .UnitType) (B := .UnitType) (.inr fx) hx fa r)
         (lookRel_get (hr _ (elK_foK hk.1.1)) (hl w) (A := .UnitType) (B := .UnitType) (.inr fy) hy fa r) (mget_canonD he _)
-    refine ⟨hR _ hk.2 td ud hx.1 hy.1 (canonD_map_get.mp he).1, fun a ha hn => ?_, fun a' ha => ?_,
+    refine ⟨tg, hR _ hk.2 td ud hx.1 hy.1 (canonD_map_get.mp he).1, fun a ha hn => ?_, fun a' ha => ?_,
       hy.2.2.2⟩
     · obtain ⟨a', r, -⟩ := hx.2.1 a ha hn
       exact ⟨a', r, key (fx a ha) r⟩
@@ -357,6 +359,8 @@ theorem vkF_eqD (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → 
     cases x <;> cases x' <;> try exact hx.elim
     cases y <;> cases y' <;> try exact hy.elim
     rename_i xs d _ _ xs' d' _ _ ys e _ _ ys' e'
+    obtain ⟨-, hx⟩ := hx
+    obtain ⟨-, hy⟩ := hy
     cases tx with | mmap tk tw td tA _ _ =>
     cases ty with | mmap uk uw ud _ _ _ =>
     obtain ⟨T0, hT0, hc0⟩ := (Option.any_eq_true _ _).mp hk.1.2
@@ -501,10 +505,10 @@ namespace Own
 /-- Values of a kind of `clK` and what they are lowered to. -/
 theorem cl_elRel (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
-    (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : clK E F k = true) :
+    (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK} (hk : clK E F k = true) :
     ElRel O Ps P fun x x' => VH K.kinds Cd K C k x x' CT where
   eq hx hy h := cl_eq hO hK hE hF hs hk hx hy h
-  low hx hy := (eqC2_cl hO hK hF hne hk hx.2 hy.2).1
+  low hx hy := (eqC2_cl hO hK hF hne hP hk hx.2 hy.2).1
   right hx hy h := cl_right hK hE hF hk hx hy h
   clo hx := foV_noClo (cl_foV hF hk hx.2)
 

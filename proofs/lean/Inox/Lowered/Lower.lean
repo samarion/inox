@@ -903,7 +903,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .FiniteMap ps d K V =>
     match S.kindAt K, S.kindAt V, S.constOf K V with
     | some kk, some w, some g =>
-      if S.consts g then do
+      if S.consts g && (S.constKey g).any (S.keyTyB (S.storedTy K)) then do
         let d' ← atK (rec Γ d) w
         let base := Expr.FunctionInvocation g [] [d']
         let km := LK.mmap (S.storedTy K) (S.storedTy V) kk w

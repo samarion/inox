@@ -1206,6 +1206,9 @@ structure LSig where
   lamInst : Expr → Bool := fun _ => true
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
+  /-- the datatypes of the lowered program that wrap the integers of type parameters, which the
+  lowered program counts as infinite (`LSig.keysInfIn_cmap`), as the keys of maps -/
+  wrapSort : Id → Bool := fun _ => false
   /-- the types of the type parameters in scope: those of the instance of the function whose
   body is lowered -/
   tenv : List (Id × Ty) := []
@@ -1267,6 +1270,9 @@ structure LSig where
   /-- the functions of the lowered program that constant maps are lowered to calls of, which
   evaluate to the constant map of their argument (`ConstOk`) -/
   consts : Id → Bool := fun _ => false
+  /-- the type of the keys of the constant maps that the functions of `consts` evaluate to, where
+  it is known -/
+  constKey : Id → Option Ty := fun _ => none
   /-- the functions of the lowered program that operations on floating-point numbers are lowered
   to calls of, which evaluate to the operation on the floating-point numbers of the bits of
   their arguments (`FpOk`) -/
@@ -1967,11 +1973,97 @@ structure CMap where
   kinds : Id → List Ty → Option (Id × List LK)
   /-- the constructors of the lowered program whose fields are of kinds in that of any value -/
   anyF : Id → Bool := fun _ => true
+  /-- what the lowering makes of the types of keys: the type `A'` of the keys of a lowered map
+  whose keys are stored at the type `T` of the input. By default, a type that the lowered program
+  counts as infinite (`countless`) where the input does, which is all that the comparisons of the
+  maps need while maps over finite types of keys are refused there. A type of keys that the two
+  programs count alike would serve these comparisons too, also over finite keys. -/
+  keyTy : Ty → Ty → Prop := fun T A' => countless T = true → countless (erase A') = true
+  /-- the stored types of keys that are not `countless` don't constrain the lowered ones -/
+  fin_keyTy : ∀ T A', countless T = false → keyTy T A' := by
+    intro _ _ h h'; rw [h] at h'; cases h'
+  /-- a lowered type of keys that is itself `countless` is one of every stored type of keys -/
+  countless_keyTy : ∀ T A', countless (erase A') = true → keyTy T A' := by
+    intro _ _ h _; exact h
 
 instance : CoeFun CMap fun _ => Id → List Ty → Option Id := ⟨CMap.name⟩
 
+/-- The lowered map of keys of the type `A'` has keys of the type that `K` lowers the stored type
+`A` of the keys of its kind to, where that is known. -/
+def CMap.KeyTag (K : CMap) (A : Option Ty) (A' : Ty) : Prop := ∀ T, A = some T → K.keyTy T A'
+
+theorem CMap.keyTag_none (K : CMap) (A' : Ty) : K.KeyTag none A' := fun _ h => by cases h
+
+theorem CMap.keyTag_countless (K : CMap) (A : Option Ty) {A' : Ty} (h : countless (erase A') = true) :
+    K.KeyTag A A' := fun T _ => K.countless_keyTy T A' h
+
+/-- A lowered map whose keys are of the type of the keys of the input map is of its kind of keys
+wherever the input map is: its keys are `countless` where the stored ones are. -/
+theorem CMap.keyTag_stored (K : CMap) {A : Option Ty} {A' : Ty} (h : StoredAt A A') :
+    K.KeyTag A A' := fun T hT => by
+  have := h T hT; subst this
+  cases hc : countless (erase A')
+  · exact K.fin_keyTy _ _ hc
+  · exact K.countless_keyTy _ _ hc
+
+/-- The kind of keys of a known stored type is in that of the same or of an unknown one. -/
+theorem CMap.keyTag_sub {K : CMap} {A A' : Option Ty} {X : Ty}
+    (hs : optTyEq A A' = true ∨ A' = none) (h : K.KeyTag A X) : K.KeyTag A' X := by
+  rcases hs with hs | rfl
+  · rw [← optTyEq_eq hs]; exact h
+  · exact K.keyTag_none X
+
+/-- The lowered program `P` counts as infinite the lowered keys of each `countless` stored type of keys
+(`keysInf`), as the comparisons of maps need. -/
+def CMap.KeysInfIn (K : CMap) (P : Program) : Prop :=
+  ∀ T A', K.keyTy T A' → countless T = true → keysInf P A' = true
+
+/-- Where the lowered keys of `countless` stored keys are `countless`, every program counts them as
+infinite. -/
+theorem CMap.keysInfIn_of {K : CMap}
+    (h : ∀ T A', K.keyTy T A' → countless T = true → countless (erase A') = true) (P : Program) :
+    K.KeysInfIn P :=
+  fun T A' hk hc => keysInf_of_erase rfl (h T A' hk hc)
+
+/-- The lowered program counts the keys of a lowered map as infinite where the input counts those of
+its kind as `countless`. -/
+theorem CMap.keyTag_keysInf {K : CMap} {P : Program} {A : Option Ty} {A' : Ty} (h : K.KeyTag A A')
+    (hA : A.any countless = true) (hP : K.KeysInfIn P) : keysInf P A' = true := by
+  obtain ⟨T, hT, hc⟩ := (Option.any_eq_true _ _).mp hA
+  exact hP T A' (h T hT) hc
+
+/-- The lowered keys of maps of the lowering `S`: where the stored keys are of a `countless` type, of a
+type that counts as infinite where the datatypes that wrap the integers of type parameters
+(`LSig.wrapSort`) do. -/
+def LSig.KeyTy (S : LSig) (T A' : Ty) : Prop :=
+  countless T = true → countlessW S.wrapSort (erase A') = true
+
 /-- The constructors of `S`. -/
-abbrev LSig.cmap (S : LSig) : CMap := ⟨S.ctors, S.kinds, S.anyCtors⟩
+abbrev LSig.cmap (S : LSig) : CMap :=
+  { name := S.ctors, kinds := S.kinds, anyF := S.anyCtors, keyTy := S.KeyTy,
+    fin_keyTy := fun _ _ h h' => by rw [h] at h'; cases h'
+    countless_keyTy := fun _ _ h _ => countlessW_of _ _ h }
+
+/-- The lowered program counts the lowered keys of the lowering `S` as infinite where the
+datatypes that wrap the integers of type parameters have no count. -/
+theorem LSig.keysInfIn_cmap {S : LSig} {P : Program}
+    (h : ∀ s', S.wrapSort s' = true → NoCount P (.ADTType s' [])) :
+    S.cmap.KeysInfIn P := fun _ _ hk hc => (noCount_countlessW h (hk hc)).keysInf
+
+/-- The check of `LSig.KeyTy` at a stored type `A` of keys, where it is known: the stored keys are
+of no `countless` type, or the lowered ones are of a type that is `countless` with the datatypes of
+`wrapSort`. -/
+def LSig.keyTyB (S : LSig) (A : Option Ty) (A' : Ty) : Bool :=
+  A.all (fun T => !countless T) || countlessW S.wrapSort (erase A')
+
+theorem LSig.keyTag_of_keyTyB {S : LSig} {A : Option Ty} {A' : Ty} (h : S.keyTyB A A' = true) :
+    S.cmap.KeyTag A A' := fun T hT hc => by
+  subst hT
+  simp only [LSig.keyTyB, Option.all_some, Bool.or_eq_true, Bool.not_eq_eq_eq_not,
+    Bool.not_true] at h
+  rcases h with h | h
+  · rw [hc] at h; cases h
+  · exact h
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of
@@ -2282,7 +2374,7 @@ def VKF (K : CMap) (C : Codes) (CT : DCodes) (R : LK → Value → Value → Pro
   | .tupd _ _, _, _ => False
   | .mset _ e, .SetV _ xs, .SetV _ xs' => Pm (R e) xs xs'
   | .mset _ _, _, _ => False
-  | .mmap _ _ k w, .MapV _ _ xs d, .MapV _ _ xs' d' => LookRel (R k) (R w) xs d xs' d'
+  | .mmap A _ k w, .MapV _ _ xs d, .MapV A' _ xs' d' => K.KeyTag A A' ∧ LookRel (R k) (R w) xs d xs' d'
   | .mmap _ _ _ _, _, _ => False
   | k, v, v' => AtomR C CT k v v'
 
@@ -2319,8 +2411,8 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
   | .tupd _ _, _, _ => False
   | .mset _ e, .SetV _ xs, .SetV _ xs' => Pm (fun x x' => VK K C e x x' CT) xs xs'
   | .mset _ _, _, _ => False
-  | .mmap _ _ k w, .MapV _ _ xs d, .MapV _ _ xs' d' =>
-    LookRel (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) xs d xs' d'
+  | .mmap A _ k w, .MapV _ _ xs d, .MapV A' _ xs' d' =>
+    K.KeyTag A A' ∧ LookRel (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) xs d xs' d'
   | .mmap _ _ _ _, _, _ => False
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c ∧ BvOk 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
@@ -2387,7 +2479,7 @@ theorem vkF_mono (hC : CodesLe C C')
   case tuple => cases v <;> cases v' <;> first | exact hv.elim | exact rels_mono h hv
   case tupd => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, rels_mono h hv.2⟩
   case mset => cases v <;> cases v' <;> first | exact hv.elim | exact pm_mono (h _) hv
-  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact lookRel_mono (h _) (h _) hv
+  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, lookRel_mono (h _) (h _) hv.2⟩
   case code g => exact codeR_mono (hA g) hv
   case fn g n =>
     obtain ⟨j, ps, h1, h2⟩ := hv
@@ -2523,7 +2615,10 @@ theorem vkw_iff {k : LK} {v v' : Value} : VKw K C CT k v v' ↔ VKF K C CT (VKw 
         | exact h.elim
         | (obtain ⟨n, hn⟩ := rels_cont h.2; exact ⟨n, h.1, hn⟩)
     case mset => cases v <;> cases v' <;> first | exact h.elim | exact pm_cont h
-    case mmap => cases v <;> cases v' <;> first | exact h.elim | exact lookRel_cont h
+    case mmap =>
+      cases v <;> cases v' <;> first
+        | exact h.elim
+        | (obtain ⟨n, hn⟩ := lookRel_cont h.2; exact ⟨n, h.1, hn⟩)
     all_goals exact ⟨0, h⟩
 
 mutual
@@ -2543,7 +2638,7 @@ theorem vk_iff_vkw : ∀ {k : LK} {v v' : Value}, VK K C k v v' CT ↔ VKw K C C
     rw [vkw_iff]
     cases v <;> cases v' <;> try exact Iff.rfl
     simp only [VK, VKF]
-    exact ⟨lookRel_mono (fun _ _ => vk_iff_vkw.mp) fun _ _ => vk_iff_vkw.mp,
+    exact and_congr Iff.rfl ⟨lookRel_mono (fun _ _ => vk_iff_vkw.mp) fun _ _ => vk_iff_vkw.mp,
       lookRel_mono (fun _ _ => vk_iff_vkw.mpr) fun _ _ => vk_iff_vkw.mpr⟩
   | .int, _, _ | .prim, _, _ | .any, _, _ | .wrap _, _, _ | .bool, _, _ | .bv _ _, _, _
   | .real, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fp _ _, _, _ | .rm, _, _
@@ -2792,7 +2887,7 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
     · exact .kind (k := .mmap A B k w) rfl (vk_iff_vkw.mp h)
     · cases v <;> cases v' <;> try exact (h : False).elim
       simp only [VK] at h ⊢
-      exact lookRel_mono (fun _ _ => vk_sub hs.1.2) (fun _ _ => vk_sub hs.2) h
+      exact ⟨CMap.keyTag_sub hs.1.1.1 h.1, lookRel_mono (fun _ _ => vk_sub hs.1.2) (fun _ _ => vk_sub hs.2) h.2⟩
   | .data s, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
     · exact .kind (k := .data s) rfl (vk_iff_vkw.mp h)

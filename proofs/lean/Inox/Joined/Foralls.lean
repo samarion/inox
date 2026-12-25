@@ -32,6 +32,7 @@ public import Inox.Joined.InlineBody
 public import Inox.Joined.PlainSorts
 public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.TypedTy
+public import Inox.Joined.ArgKeys
 public import Inox.Lowered.PartsLow
 public import Inox.Joined.NoStuck
 public import Inox.Joined.PropQueryLink
@@ -4071,11 +4072,19 @@ def deepSort (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   L.argN R T && qArg (plainDatas (dataOf r)) A && (kind (dataOf r) A).isSome &&
     rk (dataOf r) (rkIn (L.rkInsts R (dataOf r))) (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A
 
+/-- The key types of the type `A` of the typing symbol `t` are of the kinds of keys of its kind
+(`tagsB`). -/
+def Link.symTags (L : Link) (R : InputRead) (r : TermSteps) (t : Id) (A : Ty) : Bool :=
+  match L.tys.find? (·.1 == t) with
+  | some (_, k, _) => tagsB (L.sig R) (keysCDatas (dataOf r)) k A
+  | none => true
+
 /-- The typing symbol of a parameter of the type `T` of `Link.decDeep` says that the lowered argument is
-of a type of `deepSort`. -/
+of a type of `deepSort`, whose key types are of the kinds of keys of the kind of the symbol
+(`Link.symTags`). -/
 def deepParOk (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) : Bool :=
   !L.decDeep R T || match L.paramSym R T with
-    | some (some t) => (L.mng R t).ty.any (deepSort R r L T)
+    | some (some t) => (L.mng R t).ty.any fun A => deepSort R r L T A && L.symTags R r t A
     | _ => true
 
 /-- The parameters of the uninterpreted functions whose refinements the lowering guards have sorts in
@@ -7235,17 +7244,21 @@ def Link.qtyElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (T
 /-- The sort of a parameter of a type `T` whose values a typing symbol guards, and the kind of these
 values: the type that `T` is lowered to, for a type of elements (`ekOf`) and for one whose values are
 lowered along the type (`Link.gk`). The parts of the values of the sort that the symbol says nothing
-of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`). -/
+of are all what a value of the input is lowered to, or given by those that it is about (`rightTy`).
+The key types of the sort are of the kinds of keys of the kind (`tagsB`), which the symbol needs to
+say that the value it finds is of the sort. -/
 def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   match ekOf L.τ (L.witDs R) T with
   | some k =>
     let ky := foA (L.sig R).eqSorts L.τ (L.witDs R).dom (L.witDs R).nm fun _ => none
-    if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T
+    if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoData R r) (fun _ => false) ky) ky (L.rightKd R r) T &&
+        tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
     then some (lowTy L.τs L.μ T, k) else none
   | none => match L.gk R T with
     | some k =>
       let ky := foA (L.sig R).eqSorts L.τ L.kfdom L.nmE (L.cgFn R)
-      if L.guardSort R r T && rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T
+      if L.guardSort R r T && (rightTy (ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky) ky (L.rightKf R r) T &&
+          tagsB (L.sig R) (keysCDatas (dataOf r)) k (lowTy L.τs L.μ T))
       then some (lowTy L.τs L.μ T, k) else none
     | none => none
 

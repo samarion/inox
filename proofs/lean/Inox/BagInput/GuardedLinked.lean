@@ -48,7 +48,12 @@ theorem interp_length_of_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hit 
     obtain ⟨⟨ps', b, e, he, hr⟩, -⟩ := hf.2
     cases he
     have := congrArg List.length hr
-    simp only [env_types, resolve_all_nil hO, resolve_params_nil hO, Joined.erase_all_length, erase_params_length] at this
+    have hel : ∀ l : List Param, (erase_params l).length = l.length := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons q l ih => cases q; simp only [erase_params, List.length_cons, ih]
+    simp only [env_types, resolve_all_nil hO, resolve_params_nil hO, Joined.erase_all_length, hel] at this
     rw [hlq] at this
     rw [this]
     simp only [paramTysOf]

@@ -128,7 +128,8 @@ variable {O : Oracle} {cd : Ty → Value → Int} {br : ByResults} [NotByResults
 /-- **What a type check says of an argument with function values inside.** An argument of a type of
 sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typing symbol of the type
 is `true`, is of the type. The symbol names the type `A` of the query (`Mng.ty`), whose values the
-argument is lowered to with the stored types of `A` (`rk`). -/
+argument is lowered to with the stored types of `A` (`rk`), where the key types of `A` are of the kinds of
+keys of the kind of the symbol (`tagsB`). -/
 theorem param_typed_deep {s : Mng} {R : InputRead}
     [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
@@ -144,7 +145,8 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
     (hnd : noDflt R.ctors R.sorts L.jfTy (erase T) = true)
     (hA : qArg S A = true) (hFA : FragTy D A)
     (hr : rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) (hs : s.ty = some A)
-    {k : LK} {v v' : Value} (tv : TCV O R.program (erase T) v)
+    {k : LK} {Sk : List Id} (hSk : Sk.all (keysCData D Sk) = true)
+    (htg : tagsB (L.sig R) Sk k A = true) {v v' : Value} (tv : TCV O R.program (erase T) v)
     (hv : O.has_type R.program (.Env [] E) v (erase T) = true)
     (hvk : VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) T) v v'
       (linkCT O cd R L))
@@ -152,10 +154,10 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
       (.Env [] E) k T [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] E) v T = true := by
   rw [fnCodes_none hg] at h
-  obtain ⟨u', he, hu', k', -, u, hu, huk⟩ := typingGB_retype hfn hs h
   have hw : HasV D (retype D A v') A :=
     hasV_retype hD hDk hr hFA (fun U hU => by cases hU; exact tv) codesT_plain hvk
-  have hu' := hu' hw
+  obtain ⟨u', he, hu', k', -, u, hu, huk⟩ :=
+    typingGB_retype hfn hs hD.nodup hSk (tagsAt_of_tagsB _ _ htg) hw h
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
   exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hQ hu hv ((vk_own codesT_plain).mp huk)

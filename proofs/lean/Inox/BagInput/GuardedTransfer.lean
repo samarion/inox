@@ -541,7 +541,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
   subst hT1'
   rw [hr, Ty.RefinementType.injEq] at hr1'
   obtain ⟨rfl, -, -⟩ := hr1'
-  have hrg : resGuard R0 f = p := by simp only [resGuard, hU f T hf, hr1]
+  have hrg : resGuard R0 f = p := resGuard_eq (hU f T hf) hr1
   rw [hrg, hxs]
   rw [hxs] at hlq
   obtain ⟨hF, hty, hRR⟩ := hit.2.2 f [] T hf [] qs pts r c hi rfl
@@ -606,7 +606,7 @@ theorem guarded_of_check {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {C : Cov
       (by simp [erase, erase_all, erase_erase, erase_all_erase_all]) hgad (param_ids_interpParams _ _)
       (freshNames_nodup _ _) hlen (by rw [← hlq]; exact hlen) hm1 hm2 hy0 hy0x hfc hfp'
   · rw [hres]
-    refine admitted_guardWrap_interp hH hTWF hL (arrow_erase hA) hF.1
+    refine admitted_guardWrap_interp hH hTWF hL (arrow_erase hA) (Inox.Semantics.admissible_of_admitted hF.1)
       (fun t ht => hd' t ?_) hg0 hp hpp (freshNames_nodup _ _) hlen
       (by rw [← hlq]; exact hlen) hm1 hm2 hy0 hy0x hfc hfp'
     rw [param_types_interpParams_len _ _ (by simp [hlq, hl, paramTysOf_eq, QEquiv.erase_all_length'])] at ht
@@ -819,10 +819,10 @@ theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask}
     revert h2
     cases tyAt (tparams.zip us) T <;> simp [isArrow]
   obtain ⟨gt, hgt, -, -, hty⟩ := Inox.QEquiv.closed_checks (P := R.program) hO hL (arrow_erase hA')
-    (by rw [← interpClosure_eq]; exact hF.1)
+    (by rw [← interpClosure_eq]; exact Inox.Semantics.admissible_of_admitted hF.1)
   rw [param_ids_interpParams] at hty
   have hGT' : GTOk (standInProgram R) (instL gt) := gtOk_standIns (gtOk_of_instances_ok hgt)
-  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨.inl hA, hA _ _⟩⟩
+  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => .inl (hA _ _)⟩
   rw [type_of_eq _ _ _ _ _ _ _ (sizeOf body + 1) body (by omega)] at hty
   rw [ctxL_zip_params, ← hpts, ← hts0, hu0, hr] at *
   simpa [ctxL, standInProgram, pCs, pSs, InputRead.program] using hty

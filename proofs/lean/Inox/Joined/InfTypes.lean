@@ -869,7 +869,7 @@ theorem selfValN_ok [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) : �
       exact ⟨.TupleV xs, perT_tuple.2 ⟨xs, xs, rfl, rfl, hx⟩⟩
     case FunctionType Ts U =>
       obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
-      have := dfltPer_of (P := P) hO hTW (.FunctionType Ts U) v
+      have := dfltPer_of (P := P) hO hTW.consistentC (.FunctionType Ts U) v
       rw [hE] at this
       exact ⟨v, this hp hv⟩
     case ADTType s tps =>

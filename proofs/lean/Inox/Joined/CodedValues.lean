@@ -114,6 +114,7 @@ theorem coded_of_ck {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id �
       rcases hk with ⟨⟨-, hkt⟩, hk⟩ | hk
       · obtain ⟨k1, t1, xs, d, rfl, tx, td, -⟩ := tcv_map tx
         cases a <;> simp only [Own.VK] at h1
+        replace h1 := h1.2
         exact .map hkt.1 hkt.2 (cmpTy_of_ck hD hk)
           (fun x a ⟨hx, r⟩ => ih (sizeOf_valOf hs hx) hk (tcv_valOf tx td hx) r) (looks_of h1)
           fun x hx he => ⟨hx, (vk_own codesT_plain).mp (vk_leftD codesT_plain w _ _ _ ((vk_own codesT_plain).mpr h1.1) he.symm)⟩

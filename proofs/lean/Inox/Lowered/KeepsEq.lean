@@ -55,10 +55,10 @@ theorem pw_of_vks {e : LK} : ∀ {es : List Expr} {vs vs' : List Value},
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
 
 theorem vk_nil_map {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {d d' : Value}
-    (h : VK K C w d d' CT) :
+    (ht : K.KeyTag A A2) (h : VK K C w d d' CT) :
     VK K C (.mmap A B kk w) (.MapV A1 B1 [] d) (.MapV A2 B2 [] d') CT := by
   obtain ⟨u, r, h⟩ := vk_rep.mp h
-  exact ⟨_, .map .nil r, by simp only [Own.VK]; exact lookRel_nil h⟩
+  exact ⟨_, .map .nil r, by simp only [Own.VK]; exact ⟨ht, lookRel_nil h⟩⟩
 
 end Lists
 
@@ -114,7 +114,7 @@ lowering reads values as they are, and the values of the kinds of functions are 
 theorem keepsEq_plain (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
-    (hne : ∀ c, sort_equality P c = none) (hr : C.Plain)
+    (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) (hr : C.Plain)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) (hc : Cd.CollOk O Ps) :
     KeepsEq O Ps P K.kinds Cd K C CT E F := by
   have hsE : NoOwnEq E K.kinds Ps := fun c s tps ks h h' => hs c s tps ks h (hF.2.1 s h')
@@ -125,19 +125,19 @@ theorem keepsEq_plain (hO : O.Sound)
     fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
     fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne, hc⟩
   · simp only [hv]
-    exact Own.cl_elRel hO hK hE hF hs hne hk
+    exact Own.cl_elRel hO hK hE hF hs hne hP hk
   · rw [vk_own hr] at rm
     rw [hv] at ha
-    obtain ⟨h1, h2, h3⟩ := Own.map_get_vk hO hK hE hsE hne hk hm rm ha
+    obtain ⟨h1, h2, h3⟩ := Own.map_get_vk hO hK hE hsE hne hP hk hm rm ha
     rw [h1] at h; cases h
     exact ⟨_, h2, (hv _ _ _).mpr h3⟩
   · rw [vk_own hr] at rm
     rw [hv] at ha hv'
-    obtain ⟨h1, ys', h2, h3⟩ := Own.map_put_vk hO hK hE hsE hne hc hk hm rm ha hv' h
+    obtain ⟨h1, ys', h2, h3⟩ := Own.map_put_vk hO hK hE hsE hne hP hc hk hm rm ha hv' h
     exact ⟨h1, ys', h2, (vk_own hr).mpr h3⟩
   · rw [vk_own hr] at rx ry
     simp only [hv] at hks
-    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hc hk hks hx rx hy ry h1 h2
+    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hP hc hk hks hx rx hy ry h1 h2
     exact ⟨h1, r', z', h2, h3, (vk_own hr).mpr h4⟩
 
 end Inox.Lowered

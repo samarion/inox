@@ -449,14 +449,16 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
           (fieldKindOk ((L.sig R).fieldKinds p.1.2) (L.fieldKind R p.1.2))
       | _ => true) = true)
     (htdc : ∀ t ∈ L.td, tdCtorCheck ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
-      ((dataOf r).map fun d => .Sort d.name [] none none) t.2.1 t.2.2 = true) :
+      ((dataOf r).map fun d => .Sort d.name [] none none) t.2.1 t.2.2 = true)
+    (hwk : wrapKeysCheck L (linkProgram R r L0) = true) :
     Ctors R.program (linkProgram R r L0) (L.sig R) := by
   refine
     { ctor := fun c θ c' hc => ?_, ctorInj := fun c θ d θ' c' hc hd => ?_,
       ctor1 := fun c c' hc θ => ?_, fieldInj := fun i f g f' hf hg => ?_,
       field1 := fun f f' hf i => ?_, targs := fun c s θ ks hk => ?_,
       kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_, invFn := fun c f hf => ?_,
-      noEq := sortEq_programWithR _ _ _ _, elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
+      noEq := sortEq_programWithR _ _ _ _,
+      wrapInf := fun _ hs => noCount_wrapKeys hwk (by simpa only [Link.sig] using hs) [], elFields := fun c s θ ks hk hs => link_eqKinds hk hs,
       eqCl := (link_clKinds L R).2.1, clFields := (link_clKinds L R).2.2,
       partialP := fun _ => by simp [linkProgram, programWithR, partialFns],
       totalP := fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],

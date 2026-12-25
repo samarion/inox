@@ -575,6 +575,7 @@ the input: what their elements are lowered to contains no functions, and the sem
 which finds these distinct, and that of the input compare those by their normal forms. -/
 theorem collOfHas_codeTy {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {CT : DCodes}
     {P : Program} (hO : O.Sound) (hnq : L.quots = none) (hrp : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    (hP : (L.sig R).cmap.KeysInfIn P)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d) :
     CollOfHas O P (L.sig R).cmap C CT (CodeTy O R L) (L.sig R).clSorts := by
   have hCd : ∀ g v, CodeTy O R L g v → contains_function v = true := fun g v h => by
@@ -582,7 +583,7 @@ theorem collOfHas_codeTy {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {CT
   have hE := (link_clKinds L R).nf
   refine ⟨fun k ys ws xs hk h hd hs => dist_sublist hO hs ?_, fun k xs hk hh hf hp =>
     dist_of_canonD hO hE.fv (link_noOwnEq L R hnq) hCd (nfK_fvK hk) hh hf hp⟩
-  exact Own.dist_of_low hO hK hE (link_noOwnEq L R hnq) hne hCd hk
+  exact Own.dist_of_low hO hK hE (link_noOwnEq L R hnq) hne hP hCd hk
     (h.imp fun _ _ r => ⟨r.1, (vk_own hrp).mp r.2⟩) hd
 
 /-- The values of the datatypes of the link are of their kinds, and lowered to values that these
