@@ -6,6 +6,7 @@ public import Inox.BagInput.GuardedCaptured
 public import Inox.BagInput.GuardQuery
 public import Inox.BagInput.GuardedInterpsHyps
 public import Inox.BagInput.GuardedProgram
+public import Inox.BagInput.GuardHoldsNA
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -120,10 +121,10 @@ structure GuardRest (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List I
         (Ask.collsNA O (standInProgram { R0 with interps := is }))
         (.Env [] (({ R0 with interps := is } : InputRead).bindsOf vs)) T ∧
       tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts) (erase (Intended.resolveT [] T)) = true
-  query : ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ bs, bind_all (R0.vars.map Prod.fst) vs = .Ok bs →
-    ∀ q ∈ R0.query, (∃ n, ftruth noGraph O ({ R0 with interps := is } : InputRead).program n (.Env [] bs) q = .Ok true) →
-      ∃ n, ftruth noGraph O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n (.Env [] bs) q =
-        .Ok true
+  params : InputRead.InterpsTyped O { R0 with interps := guardInterps C R0 Re is } →
+    ParamsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is })
+      ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
+      (paramsPok R0.ctors R0.sorts (queryGT R0))
 
 /-- **The guarded interpretations keep the conditions of the theorem of inputs whose variables may hold functions**,
 under total functions, from the checks of `varsOf` and `admCheck` and what is left of the guarded program
@@ -139,7 +140,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hchk : guardsUnused C R0 Re = false → funsNoAsm R0 = true ∧ fieldsClassCheck R0.ctors R0.sorts = true)
+    (hchk : guardsUnused C R0 Re = false → queryGuardOk R0 = true ∧ fieldsClassCheck R0.ctors R0.sorts = true)
     (hrest : guardsUnused C R0 Re = false → GuardRest O C R0 Re is) :
     GuardTransfer O C R0 Re is := by
   cases hu : guardsUnused C R0 Re
@@ -152,7 +153,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     obtain ⟨⟨f, tparams, T⟩, -, hg⟩ := hu
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hs⟩ := guardCheck_noFn (Bool.not_eq_false _ ▸ hg)
     exact hs
-  obtain ⟨hPG, hC', hcl, hty, hq⟩ := hrest hu
+  obtain ⟨hPG, hC', hcl, hty, hpa⟩ := hrest hu
   have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
   have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
   have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
@@ -168,7 +169,8 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
             (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs) h2] at h1
         cases h1
     · exact (hPG t v h1).symm
-  obtain ⟨hfna, hfc⟩ := hchk hu
+  obtain ⟨hqk, hfc⟩ := hchk hu
+  have hfna := (queryGuardOk_plain hqk).1
   have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
       O ({ R0 with interps := is } : InputRead).program :=
@@ -176,10 +178,21 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
       O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program :=
     admitsCaptured_collsNA_input (R := { R0 with interps := guardInterps C R0 Re is }) hO.toSoundRest rfl rfl hLG hsne
+  have hmono := collsNA_of_admitted_input hO.toSoundRest (R' := { R0 with interps := is }) rfl rfl hL hsne
+  have hAg : ∀ f T, unintTyOf R0 f = some T → guardCheck C R0 Re f = true → ∀ {vs},
+      TCVLA (Ask.collsNA O (standInProgram { R0 with interps := is })) ({ R0 with interps := is } : InputRead).program
+        (erase_all (paramTys T)) vs →
+      TCVLA (.admitted O ({ R0 with interps := is } : InputRead).program) ({ R0 with interps := is } : InputRead).program
+        (erase_all (paramTys T)) vs :=
+    fun f T hT hg _ hx => tcvl_guarded_admitted_input hO.toSoundRest hT hg hx
+  have hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program :=
+    { hTA with admits_iff := Oracle.admits_iff_of_all (hAA _) }
+  have hitG := interpsTyped_guardInterps hO hTA hmono hH hGT' hA' hit hC' (unintTyOf_of_decl hud) hcl
+    (guarded_of_check hO hTA hH hAg (admitsChecked_of_all (hAA _)) hL hit (unintTyOf_of_decl hud) htot
+      (declared_of_decl hud))
+  have hq := hq_guarded_steps hO hTA hqk hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hTWF (hpa hitG)
   refine ⟨O, hO, hR, hE, hTA, hAA, hLL, ?_⟩
-  exact guardTransfer_parts hO hTA hid hIP hfit hit
-    (collsNA_of_admitted_input hO.toSoundRest rfl rfl hL hsne) hH
-    (fun f T hT hg _ hx => tcvl_guarded_admitted_input hO.toSoundRest hT hg hx) hGT' hA' hC'
+  exact guardTransfer_parts hO hTA hid hIP hfit hit hmono hH hAg hGT' hA' hC'
     (unintTyOf_of_decl hud) hcl (admitsChecked_of_all (hAA _)) hL htot (declared_of_decl hud) hty hq
 
 end Inox.BagInput
