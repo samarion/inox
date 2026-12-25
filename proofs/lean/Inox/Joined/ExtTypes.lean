@@ -56,7 +56,7 @@ the sorts `ss`: of `shTy`, and, where functions are partial or the classes go by
 `knR`. Where they go by results, the function values of the types that `T` is made of all terminate: none of
 these is of `lo` (`tightTy`). -/
 def toldTy (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  (shTy ss (shSorts cs ss) true (fun _ => true) T ||
+  (shTy ss (shSorts cs ss) true (fun _ => true) T && foKeys cs ss T ||
     (part || on) && knR cs ss T) && (!on || tightTy lo cs ss T)
 
 theorem toldTy_tight {lo : List Ty} {part : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
@@ -64,7 +64,8 @@ theorem toldTy_tight {lo : List Ty} {part : Bool} {cs : List Constructor} {ss : 
   simpa only [toldTy, Bool.not_true, Bool.false_or, Bool.and_eq_true] using (Bool.and_eq_true_iff.1 h).2
 
 theorem toldTy_cases {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (h : toldTy lo part on cs ss T = true) : shTy ss (shSorts cs ss) true (fun _ => true) T = true ∨
+    (h : toldTy lo part on cs ss T = true) :
+      shTy ss (shSorts cs ss) true (fun _ => true) T = true ∧ foKeys cs ss T = true ∨
       (part = true ∨ on = true) ∧ knR cs ss T = true := by
   have h := (Bool.and_eq_true_iff.1 h).1
   simpa only [Bool.or_eq_true, Bool.and_eq_true] using h
@@ -72,7 +73,7 @@ theorem toldTy_cases {lo : List Ty} {part on : Bool} {cs : List Constructor} {ss
 /-- The types of `toldTy` have no refinements. -/
 theorem toldTy_erase {lo : List Ty} {part on : Bool} {P : Program} {T : Ty}
     (h : toldTy lo part on (pCs P) (pSs P) T = true) : erase T = T := by
-  rcases toldTy_cases h with h | ⟨-, h⟩
+  rcases toldTy_cases h with ⟨h, -⟩ | ⟨-, h⟩
   · exact sh_erase h
   · exact knR_erase T h
 

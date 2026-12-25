@@ -61,7 +61,7 @@ theorem erase_mem_fix : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ {T : Ty}, 
 /-- The types without refinements of such a predicate are types that the parts of values keep. -/
 theorem TyClosed.parts (hQ : TyClosed P Q) : PartTypes P fun T => Q T ∧ erase T = T where
   bv h := by simpa [HasTyOk] using hQ.bv _ _ h.1
-  fp h := by simpa [HasTyOk] using hQ.fp _ _ h.1
+  fp h := by simpa [HasTyOk, fp_format] using hQ.fp _ _ h.1
   prop h := hQ.prop h.1
   tuple h T hT := by
     refine ⟨hQ.tuple _ h.1 T hT, ?_⟩
@@ -78,11 +78,11 @@ theorem TyClosed.parts (hQ : TyClosed P Q) : PartTypes P fun T => Q T ∧ erase 
     have := h.2
     simp only [erase, Ty.MapType.injEq] at this
     exact ⟨⟨(hQ.map _ _ h.1).1, this.1⟩, (hQ.map _ _ h.1).2, this.2⟩
-  adt h hc hs := by
+  adt := @fun _ _ c _ _ _ _ _ _ h hc hs => by
     obtain ⟨har, hfl⟩ := hQ.adt _ _ h.1
     simp only [sortArityEq, hs, beq_iff_eq] at har
-    refine ⟨har.symm, fun T hT => ⟨?_, erase_erase _⟩⟩
-    exact (hfl _ _ (by simp [ctorTys, hc, hs, har])).1 _ (List.mem_map_of_mem hT)
+    have hF := (hfl c _ (by simp only [ctorTys, hc, hs, har, beq_self_eq_true, Bool.and_self, ite_true]; rfl)).1
+    refine ⟨har, fun T hT => ⟨hF _ (List.mem_map_of_mem hT), erase_erase _⟩⟩
   adtEq h hc := ((hQ.adt _ _ h.1).2 _ _ hc).2
 
 variable {A : Ask} [AdmitsCaptured A O P] (hO : O.Sound) (hTW : O.Answered)

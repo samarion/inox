@@ -265,7 +265,7 @@ theorem ek_has_typeR : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekO
     simp only [richFree, Bool.and_eq_true] at hf
     simp only [ekOf] at he
     split at he <;> cases he
-    next kk ww hka hwb =>
+    next kk ww hka hwb _ =>
     cases hu with
     | map u1 u2 ud =>
     cases hx with

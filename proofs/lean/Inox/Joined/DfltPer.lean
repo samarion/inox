@@ -31,17 +31,10 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 
 variable {O : Oracle} {P : Program}
 
-/-- First-order types are of `perTy`. -/
-theorem perTy_of_fo : ∀ (T : Ty), foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → perTy P T = true
-  | .TupleType Ts, h => by
-    simp only [foTy, foTys_all] at h
-    simp only [perTy]
-    exact perTys_iff.2 fun T hT => perTy_of_fo T (h T hT)
-  | .FunctionType _ _, h => by simp [foTy] at h
-  | .MapType _ _, h | .ADTType _ _, h => by simp only [perTy, h, Bool.true_or]
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
-  | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by simpa only [perTy] using h
+/-- First-order types whose keys pass the check of keys are of `perTy`. -/
+theorem perTy_of_fo (T : Ty) (h : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+    (hk : foKeys (pCs P) (pSs P) T = true) : perTy P T = true :=
+  perTy_of_perFo T (by simp only [perFo, h, hk, Bool.and_self])
 
 theorem dfltCtx_ok : ∀ L : List Id, DfltCtxOk (dfltCtx L) L
   | [], _, h, _, _ => by cases h
@@ -197,7 +190,7 @@ theorem ctxDecl_params {ss : List ADTSort} {Γ : List (Id × Ty)} {ps : List Par
 
 /-- Closures of one body in related environments are related, where the body has related values in
 related environments, and the semantics admits them. -/
-theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hN : O.NoOpaque P) {Γ : List (Id × Ty)}
+theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
     {Ts : List Ty} {U B : Ty} {b : Expr} {vs vs' : List Binding} (hEs : erase_all Ts = Ts)
     (hT : perTys P Ts = true) (hU : perTy P U = true)
     (hb : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip Ts ++ Γ) b = some B)
@@ -224,16 +217,14 @@ theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hN : O.NoOpaque 
     intro ws hv hB
     have he : erase (.FunctionType Ts (erase B)) = .FunctionType Ts (erase B) := by
       simp only [erase, hEs, erase_erase]
-    have hA : admitted O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) = true := by
-      have := CloAsk.admitted hN ((KeepsAdmitted.pure (O := O) (P := P)).cloAsk hpe
-        (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil (σ := []) (ps := Ts.map (.Param "$x"))
-          (by rw [hl]; exact hb) tyAgree_nil hpe hrd hB hd hv))
-      rwa [hl] at this
+    have hA := (KeepsAdmitted.pure (O := O) (P := P)).cloAsk hpe
+      (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil (σ := []) (ps := Ts.map (.Param "$x"))
+        (by rw [hl]; exact hb) tyAgree_nil hpe hrd hB hd hv)
     have ht : TCV O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) := by
-      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨.inl (by rw [hl]; exact hA)⟩) [] gtOk_nil [] Γ
+      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨hA⟩) [] gtOk_nil [] Γ
         (ps := Ts.map (.Param "$x")) (by rw [hl]; exact hb) hB hv tyAgree_nil
       rwa [hl] at this
-    exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], hA, ht⟩
+    exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], ht⟩
   refine perT_fn_intro (by simp only [perTy, hT, hU, Bool.and_self]) (hadm hV b1)
     (hadm hV' b2) fun xs ys hxy => ?_
   have hlen : (param_ids (Ts.map (.Param "$x"))).length = Ts.length := by
@@ -325,20 +316,20 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
         (by rw [eval_with_answer]; exact hv)
       rwa [hE] at this
     -- values of one normal form of a first-order type are related
-    have fo : ∀ {m v v'}, foTy (pSs P) (foSorts (pCs P) (pSs P)) A = true →
+    have fo : ∀ {m v v'}, foI P A →
         eval O P true m (.Env [] vs) e = .Ok v → eval O P true m (.Env [] vs') e = .Ok v' →
         canonD v = canonD v' → ∃ m v v', eval O P true m (.Env [] vs) e = .Ok v ∧
           eval O P true m (.Env [] vs') e = .Ok v' ∧ PerS O P A v v' := fun hf h1 h2 hc =>
-      ⟨_, _, _, h1, h2, perT_of_fo _ _ _ hf (tv hV b1 h1)
+      ⟨_, _, _, h1, h2, perT_of_foI _ _ _ hf.1 hf.2 hp (tv hV b1 h1)
         (tv hV' b2 h2) hc⟩
     cases A <;> simp only [dfltE, Option.some.injEq, reduceCtorEq] at h
     case IntegerType | BooleanType | UnitType | CharType | StringType | RoundingModeType | BVType
         | FPType =>
       subst h
-      exact fo (m := 0) (by simpa only [perTy] using hp) (by rw [eval]) (by rw [eval]) rfl
+      exact fo (m := 0) (perFo_foI (by simpa only [perTy] using hp)) (by rw [eval]) (by rw [eval]) rfl
     case RealType =>
       subst h
-      exact fo (m := 0) (by simpa only [perTy] using hp) (by rw [eval]; rfl) (by rw [eval]; rfl) rfl
+      exact fo (m := 0) (perFo_foI (by simpa only [perTy] using hp)) (by rw [eval]; rfl) (by rw [eval]; rfl) rfl
     case TypeParameter a =>
       split at h
       rotate_left
@@ -355,19 +346,20 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
           tv hV' b2 (m := 0) (by simp [eval, env_vars, hv'])⟩).1 hr⟩
     case SetType T =>
       subst h
-      exact fo (m := 0) (by simpa only [perTy] using hp) (by simp [eval, eval_list]; rfl)
+      exact fo (m := 0) (perFo_foI (by simpa only [perTy] using hp)) (by simp [eval, eval_list]; rfl)
         (by simp [eval, eval_list]; rfl) (by simp [env_types])
     case BagType T =>
       subst h
-      exact fo (m := 0) (by simpa only [perTy] using hp) (by simp [eval, eval_bag_entries]; rfl)
+      exact fo (m := 0) (perFo_foI (by simpa only [perTy] using hp)) (by simp [eval, eval_bag_entries]; rfl)
         (by simp [eval, eval_bag_entries]; rfl) (by simp [env_types])
     case MapType K V =>
       obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp h
       have hpV : perTy P V = true := by
-        cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+        cases hf : perFo P (.MapType K V)
         · exact (perTy_rk_map hp hf).2.1
-        · simp only [foTy, Bool.and_eq_true] at hf
-          exact perTy_of_fo _ hf.2
+        · have h1 := perFo_fo hf
+          simp only [FoTy, foTy, Bool.and_eq_true] at h1
+          exact perTy_of_fo _ h1.2 (perFo_keysB hf).mapV
       simp only [erase, Ty.MapType.injEq] at hE
       have ht' := ht
       simp only [tcE] at ht'
@@ -384,15 +376,16 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
       have e2 : eval O P true m (.Env [] vs') (.FiniteMap [] d K V) =
           .Ok (.MapV (O.resolve [] K) (O.resolve [] V) [] v') := by
         rw [eval]; simp only [h2, eval_map_entries]; rfl
-      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+      by_cases hf : foI P (.MapType K V)
+      · have hf' := hf.1
+        simp only [foTy, Bool.and_eq_true] at hf'
+        exact fo (m := m) hf e1 e2
+          (by simp only [canonD, canonDE, firstKeys, List.filter_nil,
+            perT_foI_fo _ _ _ hf'.2 hf.2.mapV hv])
       · obtain ⟨_, _, _, _, hm, -, -, hs, hu⟩ := tcv_map (tv hV b1 e1)
         cases hm
         exact ⟨m, _, _, e1, e2, perT_map_intro hf ⟨tv hV b1 e1, tv hV' b2 e2⟩ hp hv ⟨⟨hs, hs⟩, hu, hu⟩
           fun κ => .inl (by simp [clsE, RelM])⟩
-      · have hf' := hf
-        simp only [foTy, Bool.and_eq_true] at hf'
-        exact fo (m := m) hf e1 e2
-          (by simp only [canonD, canonDE, firstKeys, List.filter_nil, (perT_fo _ _ _ hf'.2 hv).2.2])
     case TupleType Ts =>
       obtain ⟨es, hes, rfl⟩ := Option.map_eq_some_iff.mp h
       have ht' := ht
@@ -417,7 +410,7 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
       simp only [perTy, Bool.and_eq_true] at hp
       simp only [pure_expr, Bool.and_eq_true] at hpe
       refine ⟨0, _, _, by rw [eval]; rfl, by rw [eval]; rfl,
-        per_clo hO (noOpaque_of_typingWF hTW) hE.1 hp.1 hp.2 hB hBU hpe.2 (reads_declared_of_declared hpe.1) hdc (tenv_trim hvs _)
+        per_clo hO hE.1 hp.1 hp.2 hB hBU hpe.2 (reads_declared_of_declared hpe.1) hdc (tenv_trim hvs _)
           (ctxV_trim hV _) (ctxV_trim hV' _) b1.trim b2.trim fun ws ws' hw v1 v2 c1 c2 => ih (dfltCtxOk_params hΓ _ _) hb hE.2 hp.2 hB hpe.2 (by
             simpa only [param_types_dflt] using ctxDecl_params (reads_declared_of_declared hpe.1) hdc) ws ws' hw v1 v2 c1 c2⟩
     case ADTType s Us =>
@@ -433,9 +426,10 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
       next Fs hF =>
       obtain ⟨es, hes, rfl⟩ := Option.map_eq_some_iff.mp h
       have hpF : perTys P (erase_all Fs) = true := perTys_iff.2 fun T hT => by
-        cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s Us)
+        cases hf : perFo P (.ADTType s Us)
         · exact (perTy_rk_adt hp hf hF T hT).1
-        · exact perTy_of_fo T (foTys_all.1 (ctorTys_foTys hF hf) T hT)
+        · exact perTy_of_fo T (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf)) T hT)
+            ((perFo_keysB hf).ctorTys hF T hT)
       have ht' := ht
       simp only [tcE] at ht'
       split at ht'
@@ -477,13 +471,13 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
           · cases h3
         simp only [construct, hk, hs]
         rfl
-      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s' Us)
+      by_cases hf : foI P (.ADTType s' Us)
+      · exact fo (m := m) hf (hcon h1) (hcon h2) (by
+          simp only [canonD, perL_foI (foTys_all.1 (ctorTys_foTys hF hf.1)) (hf.2.ctorTys hF) hx])
       · obtain ⟨_, _, _, hv, -, -⟩ := tcv_adt (tv hV b1 (hcon h1))
         simp only [Value.ADTV.injEq] at hv
         exact ⟨m, _, _, hcon h1, hcon h2,
           (perT_adt hf).2 ⟨hp, c, xs, xs', Fs, by rw [hv.2.1], by rw [hv.2.1], hF, hx⟩⟩
-      · exact fo (m := m) hf (hcon h1) (hcon h2) (by
-          simp only [canonD, perL_fo (foTys_all.1 (ctorTys_foTys hF hf)) hx])
 
 /-- Where the oracle is one of the typings, the default function values are of a class. -/
 theorem dfltPer_of [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) : DfltPer O P := by
@@ -512,7 +506,7 @@ theorem dfltPer_of [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typin
       cases ha; cases ha'
       simp only [erase]
       exact trp_of_per
-        (perT_self_fo (by simp [FoTy, foTy]) (.base (by simp [baseV])))
+        (perT_self_fo (by simp [FoTy, foTy]) (by simp [FoKeysB, foKeys, keyCTy]) (.base (by simp [baseV])))
     have hV : CtxV O P (dfltCtx (tyPars (erase U))) (dfltVars (tyPars (erase U))) := fun x T a hx ha => by
       obtain ⟨p, rfl, hp⟩ := ibVarTy_dfltCtx hx
       rw [hp] at ha
@@ -527,7 +521,7 @@ theorem dfltPer_of [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typin
       ctxDecl_of_mem fun p hp hx => (hdc p hp).resolve_left (by simp [hx])
     have hbE := (Option.filter_eq_some_iff.mp hb).1
     rw [hE.2] at hbE ht hbd hvs hdc hV ⊢
-    exact per_clo hO (noOpaque_of_typingWF hTW) hE.1 hp.1 hp.2 ht hE.2 hpe hrd hdc hvs hV hV (hbd _) (hbd _) fun ws ws' hw v1 v2 c1 c2 =>
+    exact per_clo hO hE.1 hp.1 hp.2 ht hE.2 hpe hrd hdc hvs hV hV (hbd _) (hbd _) fun ws ws' hw v1 v2 c1 c2 =>
       dfltE_per hO hTW 100 (dfltCtxOk_params (dfltCtx_ok _) _ _) hbE hE.2 hp.2 ht hpe (by
         simpa only [param_types_dflt] using ctxDecl_params hrd hdc) ws ws' hw v1 v2 c1 c2
   intro T v hp h

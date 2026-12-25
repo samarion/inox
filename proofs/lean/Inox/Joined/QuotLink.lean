@@ -684,6 +684,27 @@ theorem foTys_plain {ss : List ADTSort} {E : List Id} : ∀ {Ts : List Ty}, capP
 termination_by Ts => sizeOf Ts
 end
 
+mutual
+/-- The `capPlain` types hold no maps, so their keys pass every check of keys. -/
+theorem keyCTy_plain {L : List (Id × Bool)} {tp : Bool} : ∀ {T : Ty}, capPlain T = true → keyCTy L tp T = true
+  | T, hp => by
+    rcases capPlain_cases hp with hs | ⟨Ts, rfl, hTs⟩
+    · rcases capScalar_cases hs with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> rfl
+    · simp only [keyCTy]; exact keyCTys_plain hTs
+termination_by T => sizeOf T
+theorem keyCTys_plain {L : List (Id × Bool)} {tp : Bool} : ∀ {Ts : List Ty}, capPlains Ts = true → keyCTys L tp Ts = true
+  | [], _ => rfl
+  | T :: Ts, hp => by
+    obtain ⟨hp1, hp2⟩ := capPlains_cons hp
+    simp only [keyCTys, keyCTy_plain hp1, keyCTys_plain hp2, Bool.and_self]
+termination_by Ts => sizeOf Ts
+end
+
+/-- The `capPlain` types pass the check of keys. -/
+theorem foKeys_plain {cs : List Constructor} {ss : List ADTSort} {T : Ty} (hp : capPlain T = true) :
+    foKeys cs ss T = true :=
+  keyCTy_plain hp
+
 /-- A variable that the lambda `c` of the link may capture next to quotients: one of a `capPlain` type,
 not of function values (`Link.capG`), or one of function values whose dispatcher takes their codes. -/
 def Link.capQ (L : Link) (R : InputRead) (c x : Id) : Bool :=
@@ -1445,7 +1466,7 @@ theorem ownInv_low [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] [(L.sig R).A
       hL.inl hL.first.refsOk
       ⟨hL.merges, hL.constOk, fun g _ h => (by rw [hL.first.fps] at h; cases h)⟩
       (fun h => absurd hL.first.urefs h)
-      (fun hp => ⟨hL.part hp, hAp.stuck,
+      (fun _ _ => ⟨hAp.stuck,
         fun f _ _ h => (by rw [hL.first.unints] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.unintsT] at h; cases h),
         fun f _ _ _ h => (by rw [hL.first.gfuns] at h; cases h)⟩)
@@ -2091,7 +2112,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     have hjf : L.jf = [] := by
       have h := hFO
       simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-      exact h.2.2
+      exact h.2.2.1
     have hcap : ∀ p ∈ (L.la.lookup c).getD [], lookup_var bs' p.2 = .Ok (laVal cd R r L bsR [] p) ∧
         ∃ w, lookup_var bs p.1 = .Ok w ∧ LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd
           c p.1 w (laVal cd R r L bsR [] p) := by

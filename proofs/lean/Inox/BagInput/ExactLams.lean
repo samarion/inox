@@ -3,6 +3,7 @@ module
 
 public import Inox.BagInput.VarFns
 public import Inox.BagInput.ClosureHook
+public import Inox.BagInput.SolutionAt
 public import Inox.FnTyAdmits
 public import Inox.FnSortsArg
 public import Inox.Joined.TypedAdm
@@ -77,7 +78,7 @@ theorem elemsBack_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
   simp only [pairElem, hq, Bool.not_true, Bool.false_or, Bool.or_eq_true] at he
   rcases he with he | he
   · exact ownedBack_of_checkedAt hbl hfx hB.toBaseCore he gt v v' hr hv'
-  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl hF hB.toBaseCore
+  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hbl (sigOfCheck_keysCov hc) hF hB.toBaseCore
   refine elems_pairBack hB (sigOk_sound hok.1) (Coverage.funs_parts hok hF).2.2 hW
     (fun i h => ownedBack_of_checkedAt hbl hfx hB.toBaseCore h) (pairSorts_of hbl n)
     (fun s args k hs => (hI s args k (keepAll_sub _ hs)).back) (fun s args _ tps _ hl => (hR s args tps hl).back)
@@ -192,7 +193,7 @@ theorem admitsSorts_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
   have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the input admits the functions that check
   have hAd : ∀ t ps b e, admissible (varOracle O C R0 Re Ls) R0.program
@@ -400,7 +401,7 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
   have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the input admits the functions that check
   have hAd : ∀ t ps b e, admissible (varOracle O C R0 Re Ls) R0.program
@@ -458,7 +459,8 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     fun hc => (argFnTyCheck_sound ownd both hc).imp (·.move (sigOf_extends hfa)) id
   have hE : (fun _ => veq O R0.program : Nat → Value → Value → Bool) =
       fun _ => veq (varOracle O C R0 Re Ls) R0.program := by rw [hveq]
-  refine encOracle_admitsLams hO hTW hR hne hGi hGe hS hcl hB.erased (fun _ _ _ => Iff.rfl) (fun ts u ks k hm => ?_) hcov0
+  refine encOracle_admitsLams hO hTW hR hne hGi hGe hS hcl hB.erased
+    (fun O' hO' => KeysK.at keysK_sigOf hO' C.names (elemsAt C)) (fun ts u ks k hm => ?_) hcov0
     (fun T k hbT he v' hv => ?_) hin (fun ts u ks k hm f f' hr hadf h1 h2 cg => ?_)
     (fun t v => hTWF Re.program t v) hfr
   · have := hG _ hm
@@ -604,7 +606,7 @@ theorem varOracle_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
   have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
-  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
+  have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ => sigOf_noEqs hc) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   have hp : ∀ t k, FnsTyAt (sigOf C) C.names (TeOf C.elems) (PartsC (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C)
         (sigOf C) (TeOf C.elems))
@@ -753,7 +755,7 @@ theorem varOracle_resAdm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     change encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
       (sigOf C) (exactFns C) Re.program (erase (.FunctionType ts u)) _ = true
     rw [het, encAdmits, ite_eq_right, ite_eq_right, tagAdmits_eq (by simp)]
-    · exact (hTWF _).admits _ _
+    · exact hTWF _ _ _
     · rintro ⟨-, ts1, u1, k1, hm, h1⟩
       exact ha ⟨_, _, _, hm, h1.trans hh'⟩
     · rintro ⟨-, T, k, hm, h1⟩

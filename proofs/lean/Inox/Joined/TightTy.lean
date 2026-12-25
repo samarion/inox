@@ -103,12 +103,12 @@ end
 and results without function values inside. -/
 def looseFo (lo : List Ty) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => looseIn lo (.FunctionType Ts U) &&
-      foTys ss (foSorts cs ss) Ts && foTy ss (foSorts cs ss) U
+      foTys ss (foSorts cs ss) Ts && Ts.all (foKeys cs ss) && foTy ss (foSorts cs ss) U && foKeys cs ss U
   | _ => false
 
 theorem looseFo_loose {lo : List Ty} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : looseFo lo cs ss T = true) : looseIn lo T = true := by
   cases T <;> simp only [looseFo, Bool.false_eq_true, Bool.and_eq_true] at h
-  exact h.1.1
+  exact h.1.1.1.1
 
 end Inox.Joined

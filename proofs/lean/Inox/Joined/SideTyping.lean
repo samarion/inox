@@ -74,7 +74,7 @@ def hasVal [ByResults] (R : InputRead) (c e : Expr) : Bool :=
 of values of one class (`sameB`), as where the classes go by results. -/
 def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
-    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
+    | some T => foArg R.ctors R.sorts (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
     | none => false) &&
   lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (sideCtx R e) e
 
@@ -185,7 +185,7 @@ theorem sideCtx_same [ByResults] (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   rw [hT0] at h1
   simp only [Bool.or_eq_true] at h1
   rcases h1 with h1 | h1
-  · exact (val_fo (P := R.program) (T := erase T0) h1 hv1).selfT
+  · exact (val_fo (P := R.program) (T := erase T0) (foArg_fo h1) (foArg_keys h1) hv1).selfT
   · obtain ⟨w, hw, ht⟩ := inTys_typed h hbs hT0
     rw [hl] at hw; cases hw
     have he : erase T0 = T0 := toldTy_erase (P := R.program) h1
@@ -227,7 +227,7 @@ theorem sideFuns_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   cases hy
   replace hsh : ∀ T ∈ As, Sh R.program T := List.all_eq_true.mp hsh
   exact inTys_total hO hTW htot h hbs hT hw
-    ((have_types_told hO hTW (fun T h => by simp [Told, toldTy, hsh T h]) bs xs).2 (tcvl_sh hO hsh hx))
+    ((have_types_sh hO hTW hsh bs xs).2 (tcvl_sh hO hsh hx))
 
 /-- What `sideKnown` says holds in every solution of the input where the condition does. -/
 theorem sideKnown_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
@@ -384,7 +384,7 @@ theorem lamsAt_body {P : Program} (hO : O.Sound) [KeepsAdmitted O P]
   exact lamsAt_apply (tys := []) hGT hb hB.trim (ctxV_trim hV _) tyAgree_nil
     (((KeepsAdmitted.lamsOk_sub hO hGT hp).root (Γ0 := []) (vs0 := vs) (.inr tysOk_nil)).at .lam hb
       tyAgree_nil hB.trim (ctxV_trim hV _)
-      (rooted_self.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)).2
+      (rooted_self.at fun x hx => Inox.Canon.lookup_sort_trim hx vs))
 
 /-- The body of the lambda of the parameters `ps` and the body `b` always has a value (`valuedIn`) where the
 parameters are of the types `Ts`, the function variables of `F` have values at every argument, and so do the
@@ -405,10 +405,10 @@ theorem typed_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
     simp [InputRead.program, htot]
-  have hh := (have_types_told hO hTW (fun T h => by
+  have hh := (have_types_sh hO hTW (fun T h => by
     have := hTs T h
     simp only [shB] at this
-    simp [Told, toldTy, this]) E xs).2 hxs
+    exact this) E xs).2 hxs
   rw [hP] at h hh hTW ⊢
   exact has_of_total hO hTW h hh
 

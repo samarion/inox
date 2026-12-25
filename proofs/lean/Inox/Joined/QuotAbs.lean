@@ -308,14 +308,14 @@ mutual
 /-- The kinds of the arguments and results of a dispatcher whose applications agree by the classes of
 their values: integers, Booleans, codes of function values, and tuples of these. Arguments of one
 lowering are then of one class, and so are the results, which are of one lowering. -/
-def clsK : LK → Bool
+def clsLK : LK → Bool
   | .int | .bool | .code _ => true
-  | .tuple ks => clsKs ks
+  | .tuple ks => clsLKs ks
   | _ => false
-/-- `clsK` of each kind. -/
-def clsKs : List LK → Bool
+/-- `clsLK` of each kind. -/
+def clsLKs : List LK → Bool
   | [] => true
-  | k :: ks => clsK k && clsKs ks
+  | k :: ks => clsLK k && clsLKs ks
 end
 
 mutual
@@ -342,15 +342,15 @@ def codesIns : List LK → List Id
   | k :: ks => codesIn k ++ codesIns ks
 end
 
-theorem clsKs_all : ∀ ks : List LK, clsKs ks = ks.all clsK
+theorem clsLKs_all : ∀ ks : List LK, clsLKs ks = ks.all clsLK
   | [] => rfl
-  | k :: ks => by rw [clsKs, clsKs_all ks]; rfl
+  | k :: ks => by rw [clsLKs, clsLKs_all ks]; rfl
 
 mutual
-/-- **A value of a kind of `clsK` has one lowering** where each function value has one code. -/
+/-- **A value of a kind of `clsLK` has one lowering** where each function value has one code. -/
 theorem vk_cls_unique {K : CMap} {C : Codes} {CT : DCodes}
     (hu : ∀ g v v' w', VK K C (.code g) v v' CT → VK K C (.code g) v w' CT → v' = w') :
-    ∀ {k : LK}, clsK k = true → ∀ {v v' w' : Value}, VK K C k v v' CT → VK K C k v w' CT → v' = w'
+    ∀ {k : LK}, clsLK k = true → ∀ {v v' w' : Value}, VK K C k v v' CT → VK K C k v w' CT → v' = w'
   | .int, _, _, _, _, h1, h2 => by simp only [VK] at h1 h2; rw [h1.2, h2.2]
   | .bool, _, _, _, _, h1, h2 => by simp only [VK] at h1 h2; rw [h1.2, h2.2]
   | .code g, _, _, _, _, h1, h2 => hu g _ _ _ h1 h2
@@ -360,11 +360,11 @@ theorem vk_cls_unique {K : CMap} {C : Codes} {CT : DCodes}
 /-- `vk_cls_unique` of each value. -/
 theorem vks_cls_unique {K : CMap} {C : Codes} {CT : DCodes}
     (hu : ∀ g v v' w', VK K C (.code g) v v' CT → VK K C (.code g) v w' CT → v' = w') :
-    ∀ {ks : List LK}, clsKs ks = true → ∀ {vs vs' ws' : List Value}, VKs K C ks vs vs' CT →
+    ∀ {ks : List LK}, clsLKs ks = true → ∀ {vs vs' ws' : List Value}, VKs K C ks vs vs' CT →
       VKs K C ks vs ws' CT → vs' = ws'
   | [], _, [], [], [], _, _ => rfl
   | k :: ks, hk, _ :: _, _ :: _, _ :: _, h1, h2 => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     simp only [VKs] at h1 h2
     rw [vk_cls_unique hu hk.1 h1.1 h2.1, vks_cls_unique hu hk.2 h1.2 h2.2]
   | [], _, [], [], _ :: _, _, h | [], _, [], _ :: _, _, h, _ | [], _, _ :: _, _, _, h, _
@@ -376,10 +376,10 @@ section
 variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals} {nm : Id → Id}
 
 mutual
-/-- The values of the kinds of `clsK` are their own representatives, and they have lowerings of the
+/-- The values of the kinds of `clsLK` are their own representatives, and they have lowerings of the
 types of the kinds in the query, where their function values have codes. -/
 theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT g C) v (.IntV j)) :
-    ∀ {k : LK}, clsK k = true → ∀ {v : Value}, Has K.kinds Cd k v → PartsOk D nm k →
+    ∀ {k : LK}, clsLK k = true → ∀ {v : Value}, Has K.kinds Cd k v → PartsOk D nm k →
       ∃ w, HasV D w (kindLowTy nm k) ∧ TOwn K C CT k v w ∧ RepV C.rep v v
   | .int, _, _, .int n, _ => ⟨.IntV n, trivial, .scalar rfl ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
   | .bool, _, _, .bool b, _ => ⟨.BoolV b, trivial, .scalar rfl ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
@@ -388,7 +388,7 @@ theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT
     refine ⟨.IntV j, trivial, .scalar rfl hj, .leaf ?_⟩
     cases hj; rfl
   | .tuple ks, hk, _, h, hp => by
-    simp only [clsK] at hk
+    simp only [clsLK] at hk
     have hW := wrapsOk_tuple hp.2
     have hT : FragTy D (kindLowTy nm (.tuple ks)) := hp.1
     have hF := (fragTy_tuple hT).1
@@ -399,16 +399,16 @@ theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT
   | .mset _ _, hk, _, _, _ | .mmap _ _ _ _, hk, _, _, _ | .bv _ _, hk, _, _, _ | .char, hk, _, _, _
   | .real, hk, _, _, _ | .unit, hk, _, _, _ | .sbv _, hk, _, _, _ | .fn _ _, hk, _, _, _
   | .fp _ _, hk, _, _, _ | .rm, hk, _, _, _ | .str, hk, _, _, _ | .tupd _ _, hk, _, _, _ => by
-    simp [clsK] at hk
+    simp [clsLK] at hk
 /-- `lowersTo_cls` position by position. -/
 theorem lowersTo_clss (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT g C) v (.IntV j)) :
-    ∀ {ks : List LK}, clsKs ks = true → ∀ {v : Value}, Has K.kinds Cd (.tuple ks) v →
+    ∀ {ks : List LK}, clsLKs ks = true → ∀ {v : Value}, Has K.kinds Cd (.tuple ks) v →
       FragTys D (ks.map (kindLowTy nm)) → (∀ k ∈ ks, WrapsOk D nm k) →
       ∃ vs ws, v = .TupleV vs ∧ HasVs D ws (ks.map (kindLowTy nm)) ∧ TOwns K C CT ks vs ws ∧
         RepVs C.rep vs vs
   | [], _, _, .tupleNil, _, _ => ⟨[], [], rfl, trivial, .nil, .nil⟩
   | k :: ks, hk, _, .tupleCons h hr, hF, hW => by
-    simp only [clsKs, Bool.and_eq_true] at hk
+    simp only [clsLKs, Bool.and_eq_true] at hk
     obtain ⟨w, a1, a2, a3⟩ := lowersTo_cls hc hk.1 h (partsOk_of_frag hF.1 (hW _ (.head _)))
     obtain ⟨vs, ws, e, b1, b2, b3⟩ := lowersTo_clss hc hk.2 hr hF.2 fun k hk => hW k (.tail _ hk)
     cases e
@@ -417,7 +417,7 @@ end
 
 /-- `lowersTo_cls` with a tight lowering. -/
 theorem tvk_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT g C) v (.IntV j)) {k : LK}
-    (hk : clsK k = true) {v : Value} (h : Has K.kinds Cd k v) (hp : PartsOk D nm k) :
+    (hk : clsLK k = true) {v : Value} (h : Has K.kinds Cd k v) (hp : PartsOk D nm k) :
     ∃ w, LowTyped D nm k w ∧ TVK K C CT k v w :=
   let ⟨w, h1, h2, h3⟩ := lowersTo_cls hc hk h hp
   ⟨w, h1, v, h3, h2⟩

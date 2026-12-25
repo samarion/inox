@@ -488,7 +488,7 @@ their function values have are of smaller ranks, their function values take argu
 without function values, and their data has no fields of refined types. The hypotheses `hfn` are that
 applications terminate, where functions are total, and that function values give the same results for
 the same arguments. -/
-theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : Id → Bool}
+theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) (hAC : AdmitsChecked O P) {F : Id → Bool}
     (hF : QaProg F P) (hB : AllInvsBool O P) (hI : InvStable O P) {okp : Expr → Bool} {S : List Id}
     (hP : SettledProg O P okp S) (hFs : HasTyFields P) {ok : Nat → Ty → Prop} (hR : Ranked P ok)
     (hdata : ∀ n s tps c c' fs, ok n (.ADTType s tps) →
@@ -503,7 +503,7 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : I
   refine typed_of_ranked (A := .checked O P) (ok := fun n T => ok n T ∧ erase T = T) hO hT
     (fun qa hq => collsOk_checked hO hF hB hq)
     ⟨fun n => ⟨fun hk T hm => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk hF T hm => ?_⟩,
-      fun hk => ?_⟩ descends_true (fun _ Ts U f _ h _ => admitted_of_tcv_checked hAC (checked_admitted h))
+      fun hk => ?_⟩ descends_true (fun Ts U f h _ => admitted_of_tcv_checked hAC (checked_admitted h))
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun n T v hk h _ ha hN => ?_)
     (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h trivial hE
   · have := hk.2
@@ -555,7 +555,7 @@ theorem congruent_of_settled (hT : O.TypingWF P) {F : Id → Bool} (hF : QaProg 
     (hQ : ∀ T ∈ Ts, EqCov P (erase T))
     (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTyW False True (.admitted O P) (O.withAnswers qa) P T)
     (hU : ∀ qa, O.ConsistentC qa →
-      SameTyW True (∀ T ∈ Ts, FoTy P T) (.admitted O P) (O.withAnswers qa) P U) :
+      SameTyW True (∀ T ∈ Ts, FoTy P T ∧ FoKeys P T) (.admitted O P) (O.withAnswers qa) P U) :
     O.DetC QEquiv.SQ (.congruent P f) true := by
   have he := tcva_fn_erased hf
   simp only [erase, Ty.FunctionType.injEq] at he
