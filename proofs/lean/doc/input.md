@@ -660,7 +660,9 @@ which `GuardTransfer` states of the typing and of the solutions; it is a hypothe
   (`sortsNoEq`), which could call the interpretations, so that the equality of values with them would not be that
   with the guarded ones, or, where a guard is used, a function of the input assumes a proposition (`funsNoAsm`),
   whose answers would be questions on different programs, or a variable holds functions or propositions
-  (`varsPlain`);
+  (`varsPlain`), or the queries, the uninterpreted functions, the variables and the contracts aren't of the classes
+  of types that the agreement of evaluation across the interpretations reads (`queryGuardOk`, `fieldsClassCheck`,
+  `unintClassOk`, `varsClassOk`, `contractsClassOk`);
 - partial functions together with assumptions of propositions: whether an assumption that recursion goes
   through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
   assumes it has a value on one tree only, so it isn't congruent in the encoded program, while it is in the
