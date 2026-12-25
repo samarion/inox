@@ -158,7 +158,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
   obtain ⟨-, hel⟩ := h'
   induction ha with
   | elem hT =>
-    have := (hel _ hT).1.1
+    have := (hel _ hT).1
     rwa [he] at this
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp =>
