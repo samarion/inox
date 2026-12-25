@@ -680,4 +680,172 @@ theorem baseRef_dsubst : ∀ {A : Ty}, baseRef A = true → baseRef (dsubst θ A
 
 end KeepSubst
 
+section IdSubst
+open Inox.TypeSubst
+variable {σ : Id → Option Ty}
+
+mutual
+theorem dsubst_idS (hσ : ∀ x, σ x = none ∨ σ x = some (.TypeParameter x)) : ∀ t : Ty, dsubst σ t = t
+  | .TypeParameter x => by
+    simp only [dsubst]
+    rcases hσ x with e | e <;> simp [e]
+  | .TupleType ts => by simp only [dsubst, dsubsts_idS hσ ts]
+  | .SetType u => by simp only [dsubst, dsubst_idS hσ u]
+  | .BagType u => by simp only [dsubst, dsubst_idS hσ u]
+  | .MapType u w => by simp only [dsubst, dsubst_idS hσ u, dsubst_idS hσ w]
+  | .FunctionType ts u => by simp only [dsubst, dsubsts_idS hσ ts, dsubst_idS hσ u]
+  | .ADTType s ts => by simp only [dsubst, dsubsts_idS hσ ts]
+  | .RefinementType x b p => by simp only [dsubst, dsubst_idS hσ b, esubst_idS hσ p]
+  | .PiType ps u => by simp only [dsubst, psubst_idS hσ ps, dsubst_idS hσ u]
+  | .SigmaType ps u => by simp only [dsubst, psubst_idS hσ ps, dsubst_idS hσ u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by simp only [dsubst]
+theorem dsubsts_idS (hσ : ∀ x, σ x = none ∨ σ x = some (.TypeParameter x)) : ∀ ts : List Ty, dsubsts σ ts = ts
+  | [] => rfl
+  | t :: ts => by simp only [dsubsts, dsubst_idS hσ t, dsubsts_idS hσ ts]
+theorem psubst_idS (hσ : ∀ x, σ x = none ∨ σ x = some (.TypeParameter x)) : ∀ ps : List Param, psubst σ ps = ps
+  | [] => rfl
+  | .Param x t :: ps => by simp only [psubst, dsubst_idS hσ t, psubst_idS hσ ps]
+theorem epsubst_idS (hσ : ∀ x, σ x = none ∨ σ x = some (.TypeParameter x)) : ∀ es : List ExprPair, epsubst σ es = es
+  | [] => rfl
+  | .ExprPair a b :: es => by simp only [epsubst, esubst_idS hσ a, esubst_idS hσ b, epsubst_idS hσ es]
+theorem esubsts_idS (hσ : ∀ x, σ x = none ∨ σ x = some (.TypeParameter x)) : ∀ es : List Expr, esubsts σ es = es
+  | [] => rfl
+  | e :: es => by simp only [esubsts, esubst_idS hσ e, esubsts_idS hσ es]
+theorem esubst_idS (hσ : ∀ x, σ x = none ∨ σ x = some (.TypeParameter x)) : ∀ e : Expr, esubst σ e = e
+  | .Assume x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .Variable x0 => by simp only [esubst]
+  | .Let x0 x1 x2 => by simp only [esubst, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .Application x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubsts_idS hσ x1]
+  | .Lambda x0 x1 => by simp only [esubst, psubst_idS hσ x0, esubst_idS hσ x1]
+  | .Forall x0 x1 => by simp only [esubst, psubst_idS hσ x0, esubst_idS hσ x1]
+  | .UninterpretedCall x0 x1 x2 => by simp only [esubst, dsubsts_idS hσ x1, esubsts_idS hσ x2]
+  | .Error => by simp only [esubst]
+  | .FunctionInvocation x0 x1 x2 => by simp only [esubst, dsubsts_idS hσ x1, esubsts_idS hσ x2]
+  | .IfExpr x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .CharLiteral x0 => by simp only [esubst]
+  | .BVLiteral x0 x1 x2 => by simp only [esubst]
+  | .IntegerLiteral x0 => by simp only [esubst]
+  | .FractionLiteral x0 x1 => by simp only [esubst]
+  | .FPLiteral x0 x1 x2 => by simp only [esubst]
+  | .BooleanLiteral x0 => by simp only [esubst]
+  | .StringLiteral x0 => by simp only [esubst]
+  | .UnitLiteral => by simp only [esubst]
+  | .RoundNearestTiesToEven => by simp only [esubst]
+  | .RoundNearestTiesToAway => by simp only [esubst]
+  | .RoundTowardPositive => by simp only [esubst]
+  | .RoundTowardNegative => by simp only [esubst]
+  | .RoundTowardZero => by simp only [esubst]
+  | .ADT x0 x1 x2 => by simp only [esubst, dsubsts_idS hσ x1, esubsts_idS hσ x2]
+  | .IsConstructor x0 x1 => by simp only [esubst, esubst_idS hσ x0]
+  | .ADTSelector x0 x1 => by simp only [esubst, esubst_idS hσ x0]
+  | .Equals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .And x0 => by simp only [esubst, esubsts_idS hσ x0]
+  | .Or x0 => by simp only [esubst, esubsts_idS hσ x0]
+  | .Implies x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .Not x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .StringConcat x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .SubString x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .StringLength x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .Plus x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .Minus x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .UMinus x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .Times x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .Division x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .Remainder x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .Modulo x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .LessThan x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .GreaterThan x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .LessEquals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .GreaterEquals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BVNot x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .BVAnd x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BVOr x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BVXor x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BVShiftLeft x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BVAShiftRight x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BVLShiftRight x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BVNarrowingCast x0 x1 => by simp only [esubst, esubst_idS hσ x0]
+  | .BVWideningCast x0 x1 => by simp only [esubst, esubst_idS hσ x0]
+  | .BVUnsignedToSigned x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .BVSignedToUnsigned x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .BVToInt x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .IntToBV x0 x1 x2 => by simp only [esubst, esubst_idS hσ x2]
+  | .FPEquals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPAdd x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .FPSub x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .FPUMinus x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPFMA x0 x1 x2 x3 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2, esubst_idS hσ x3]
+  | .FPMul x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .FPDiv x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .FPAbs x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPMax x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPMin x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPRound x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .Sqrt x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPCast x0 x1 x2 x3 => by simp only [esubst, esubst_idS hσ x2, esubst_idS hσ x3]
+  | .FPFromBinary x0 x1 x2 => by simp only [esubst, esubst_idS hσ x2]
+  | .FPToBV x0 x1 x2 x3 => by simp only [esubst, esubst_idS hσ x2, esubst_idS hσ x3]
+  | .FPToReal x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPLessThan x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPGreaterThan x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPLessEquals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPGreaterEquals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FPIsZero x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPIsInfinite x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPIsNaN x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPIsNegative x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPIsPositive x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPIsNormal x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .FPIsSubnormal x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .Tuple x0 => by simp only [esubst, esubsts_idS hσ x0]
+  | .TupleSelect x0 x1 => by simp only [esubst, esubst_idS hσ x0]
+  | .FiniteSet x0 x1 => by simp only [esubst, esubsts_idS hσ x0, dsubst_idS hσ x1]
+  | .SetAdd x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .ElementOfSet x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .SubsetOf x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .SetIntersection x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .SetUnion x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .SetDifference x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FiniteBag x0 x1 => by simp only [esubst, epsubst_idS hσ x0, dsubst_idS hσ x1]
+  | .BagAdd x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .MultiplicityInBag x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BagIntersection x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BagUnion x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .BagDifference x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .FiniteMap x0 x1 x2 x3 => by simp only [esubst, epsubst_idS hσ x0, esubst_idS hσ x1, dsubst_idS hσ x2, dsubst_idS hσ x3]
+  | .MapApply x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .MapUpdated x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .MapMerge x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .PropAnd x0 => by simp only [esubst, esubsts_idS hσ x0]
+  | .PropOr x0 => by simp only [esubst, esubsts_idS hσ x0]
+  | .PropImplies x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .PropNot x0 => by simp only [esubst, esubst_idS hσ x0]
+  | .PropEquals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .PropIf x0 x1 x2 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1, esubst_idS hσ x2]
+  | .PropAssume x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .ExtEquals x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .ExtElementOfSet x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+  | .ExtSubsetOf x0 x1 => by simp only [esubst, esubst_idS hσ x0, esubst_idS hσ x1]
+end
+
+theorem lookup_zip_tparams : ∀ (xs : List Id) (x : Id),
+    (xs.zip (xs.map Ty.TypeParameter)).lookup x = none ∨
+      (xs.zip (xs.map Ty.TypeParameter)).lookup x = some (.TypeParameter x)
+  | [], _ => .inl rfl
+  | y :: ys, x => by
+    simp only [List.map_cons, List.zip_cons_cons, List.lookup_cons]
+    by_cases e : x = y
+    · subst e; simp
+    · have e' : (x == y) = false := by simpa using e
+      simp only [e']
+      exact lookup_zip_tparams ys x
+
+/-- The instance of a type at its type parameters is the type. -/
+theorem dsubst_tparams (xs : List Id) (T : Ty) :
+    dsubst (fun a => (xs.zip (xs.map Ty.TypeParameter)).lookup a) T = T :=
+  dsubst_idS (fun x => lookup_zip_tparams xs x) T
+
+end IdSubst
+
 end Inox.Encoded
