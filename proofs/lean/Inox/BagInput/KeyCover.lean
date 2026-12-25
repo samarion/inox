@@ -2,8 +2,8 @@
 module
 
 public import Inox.KeyTyped
-public import Inox.Joined.OfTyAll
-public import Inox.Joined.TcvEquiv
+public import Inox.Joined.Stored
+public import Inox.Joined.TypeOfBridge
 import all Inox.Semantics
 
 @[expose] public section
@@ -20,7 +20,9 @@ types as those of a type (`valTy`) are values of the type for the count (`valTy_
 
 namespace Inox.BagInput
 
-open Inox.Semantics Inox.Joined Inox.ValueCount Inox.Encoded.Counts
+open Inox.Semantics Inox.Joined Inox.Encoded.Counts
+open Inox.ValueCount (SortsInhabited typed_count)
+open Inox.Bags (CountN EntriesOf covers covers_count)
 
 section
 variable {ss : List ADTSort} {cs : List Constructor}
@@ -28,12 +30,16 @@ variable {ss : List ADTSort} {cs : List Constructor}
 mutual
 /-- The values of the shape of a type that the program counts as finite are values of the type. -/
 theorem valTy_typed : ∀ {T : Ty} {v : Value}, erase T = T → valTy cs ss T v = true →
-    ∀ {j m : Int}, count_upto ss cs j 1 T = some m → Typed ss cs T v
-  | .TupleType Ts, .TupleV xs, he, h, j, m, hm => by
+    ∀ {j m : Int}, count_upto ss cs j 1 T = some m → ValueCount.Typed ss cs T v
+  | .TupleType Ts, v, he, h, j, m, hm => by
+    cases v <;> try (simp [valTy, baseV] at h; done)
+    next xs =>
     simp only [valTy] at h
     simp only [erase, Ty.TupleType.injEq] at he
     exact .tuple (valTys_typed he h (by rw [← count_tuple]; exact hm))
-  | .ADTType s tps, .ADTV c t xs, he, h, j, m, hm => by
+  | .ADTType s tps, v, he, h, j, m, hm => by
+    cases v <;> try (simp [valTy, baseV] at h; done)
+    next c t xs =>
     simp only [valTy, Bool.and_eq_true] at h
     obtain ⟨n, tparams, inv, hs, hcs⟩ := count_adt hm
     obtain ⟨-, h⟩ := h
@@ -56,12 +62,16 @@ theorem valTy_typed : ∀ {T : Ty} {v : Value}, erase T = T → valTy cs ss T v 
         · cases hF
       · cases hF
     · cases h
-  | .SetType T, .SetV t xs, he, h, j, m, hm => by
+  | .SetType T, v, he, h, j, m, hm => by
+    cases v <;> try (simp [valTy, baseV] at h; done)
+    next t xs =>
     simp only [valTy, Bool.and_eq_true] at h
     simp only [erase, Ty.SetType.injEq] at he
     obtain ⟨_, hu⟩ := count_set hm
     exact .set (valAll_typed he h.1 hu)
-  | .MapType K V, .MapV k t es d, he, h, j, m, hm => by
+  | .MapType K V, v, he, h, j, m, hm => by
+    cases v <;> try (simp [valTy, baseV] at h; done)
+    next k t es d =>
     simp only [valTy, Bool.and_eq_true] at h
     simp only [erase, Ty.MapType.injEq] at he
     obtain ⟨⟨⟨hes, hd⟩, hs⟩, -⟩ := h
@@ -73,7 +83,7 @@ theorem valTy_typed : ∀ {T : Ty} {v : Value}, erase T = T → valTy cs ss T v 
   | .RoundingModeType, v, _, h, _, _, _ | .BVType _ _, v, _, h, _, _, _
   | .FPType _ _, v, _, h, _, _, _ => by
     refine .prim rfl ?_
-    cases v <;> simp_all [valTy, baseV, prim_has_type]
+    cases v <;> simp_all [valTy, baseV, value_in_range, fp_bits_ok]
   | .IntegerType, _, _, _, _, _, hm | .RealType, _, _, _, _, _, hm | .StringType, _, _, _, _, _, hm
   | .TypeParameter _, _, _, _, _, _, hm | .BagType _, _, _, _, _, _, hm
   | .FunctionType _ _, _, _, _, _, _, hm | .PropType, _, _, _, _, _, hm
@@ -83,7 +93,7 @@ theorem valTy_typed : ∀ {T : Ty} {v : Value}, erase T = T → valTy cs ss T v 
 termination_by T v => (sizeOf v, sizeOf T)
 
 theorem valTys_typed : ∀ {Ts : List Ty} {vs : List Value}, erase_all Ts = Ts → valTys cs ss Ts vs = true →
-    ∀ {j m : Int}, count_product ss cs j 1 Ts = some m → TypedL ss cs Ts vs
+    ∀ {j m : Int}, count_product ss cs j 1 Ts = some m → ValueCount.TypedL ss cs Ts vs
   | [], [], _, _, _, _, _ => .nil
   | T :: Ts, v :: vs, he, h, j, m, hm => by
     simp only [valTys, Bool.and_eq_true] at h
@@ -94,23 +104,26 @@ theorem valTys_typed : ∀ {Ts : List Ty} {vs : List Value}, erase_all Ts = Ts �
 termination_by Ts vs => (sizeOf vs, sizeOf Ts)
 
 theorem valAll_typed {T : Ty} (he : erase T = T) : ∀ {xs : List Value}, valAll cs ss T xs = true →
-    ∀ {j m : Int}, count_upto ss cs j 1 T = some m → ∀ x ∈ xs, Typed ss cs T x
+    ∀ {j m : Int}, count_upto ss cs j 1 T = some m → ∀ x ∈ xs, ValueCount.Typed ss cs T x
   | [], _, _, _, _, _, hx => by cases hx
   | v :: vs, h, j, m, hm, x, hx => by
     simp only [valAll, Bool.and_eq_true] at h
+    have h1 := valTy_typed he h.1 hm
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact valTy_typed he h.1 hm
+    · exact h1
     · exact valAll_typed he h.2 hm x hx
 termination_by xs => (sizeOf xs, sizeOf T)
 
 theorem valMap_typed {K V : Ty} (hK : erase K = K) (hV : erase V = V) : ∀ {es : List MapEntry},
     valMap cs ss K V es = true → ∀ {j m n : Int}, count_upto ss cs j 1 K = some m →
-    count_upto ss cs j 1 V = some n → ∀ x y, MapEntry.MapEntry x y ∈ es → Typed ss cs K x ∧ Typed ss cs V y
+    count_upto ss cs j 1 V = some n → ∀ x y, MapEntry.MapEntry x y ∈ es → ValueCount.Typed ss cs K x ∧ ValueCount.Typed ss cs V y
   | [], _, _, _, _, _, _, _, _, hx => by cases hx
   | .MapEntry a b :: es, h, j, m, n, hm, hn, x, y, hx => by
     simp only [valMap, Bool.and_eq_true] at h
+    have h1 := valTy_typed hK h.1.1 hm
+    have h2 := valTy_typed hV h.1.2 hn
     rcases List.mem_cons.mp hx with e | hx
-    · cases e; exact ⟨valTy_typed hK h.1.1 hm, valTy_typed hV h.1.2 hn⟩
+    · cases e; exact ⟨h1, h2⟩
     · exact valMap_typed hK hV h.2 hm hn x y hx
 termination_by es => (sizeOf es, sizeOf K + sizeOf V)
 end
@@ -124,7 +137,8 @@ open Classical in
 that are pairwise not equal, keys of `G` that cover the type hold every value of `G`, and so do the keys of
 two other maps that hold each of them. -/
 theorem cover_of (hO : O.Sound) (hE : Bags.KeyEq O P G fun a b => decide (E a b)) {t : Ty} {n : Int}
-    (hn : CountN P t n) (hb : ∀ L : List Value, (∀ x ∈ L, G x) → L.Pairwise (fun a b => ¬ E a b) → (L.length : Int) ≤ n)
+    (hn : CountN P t n)
+    (hb : ∀ L : List Value, (∀ x ∈ L, G x) → L.Pairwise (fun a b => ¬ E a b) → (L.length : Int) ≤ n)
     {fuel : Int} {xs ys : List MapEntry} (hxs : ∀ k v, MapEntry.MapEntry k v ∈ xs ++ ys → G k)
     (hc : keys_cover O P fuel t xs ys = .Ok true) :
     (∀ k, G k → ∃ k0 v0, MapEntry.MapEntry k0 v0 ∈ xs ++ ys ∧ E k0 k) ∧
@@ -147,7 +161,8 @@ theorem cover_of (hO : O.Sound) (hE : Bags.KeyEq O P G fun a b => decide (E a b)
         rcases List.mem_append.1 hx with hx | hx
         · exact hk x (Inox.Quotient.mem_reps hx)
         · cases List.mem_singleton.1 hx; exact hkG)
-      (List.pairwise_append.2 ⟨hd.imp fun h => by simpa using h, List.pairwise_singleton _ _, fun a ha b hb e => by
+      (List.pairwise_append.2 ⟨hd.imp fun h => by simpa using h, List.pairwise_singleton _ _,
+        fun a ha b hb e => by
         cases List.mem_singleton.1 hb
         obtain ⟨v, hv⟩ := Inox.Quotient.mem_map_keys.1 (Inox.Quotient.mem_reps ha)
         exact hno ⟨a, v, hv, e⟩⟩)
@@ -168,8 +183,9 @@ theorem cover_typed (hO : O.Sound) {fs : List FunDef} {is : List Interpretation}
     (hE : Bags.KeyEq O (.Program fs cs ss is fe ft) G fun a b => @decide (E a b) (Classical.propDecidable _))
     (hS : SortsInhabited ss' cs') {t u : Ty}
     (hct : ∀ c, bounded_count ss cs c (erase t) = bounded_count ss' cs' c u)
-    (hEq : ∀ f a b, G a → G b → O.value_eq (.Program fs cs' ss' is fe ft) f a b = O.value_eq (.Program fs cs ss is fe ft) f a b)
-    (hG : ∀ v, G v → ∀ {j m : Int}, count_upto ss' cs' j 1 u = some m → Typed ss' cs' u v)
+    (hEq : ∀ f a b, G a → G b → O.value_eq (.Program fs cs' ss' is fe ft) f a b =
+      O.value_eq (.Program fs cs ss is fe ft) f a b)
+    (hG : ∀ v, G v → ∀ {j m : Int}, count_upto ss' cs' j 1 u = some m → ValueCount.Typed ss' cs' u v)
     {fuel : Int} {xs ys : List MapEntry} (hxs : ∀ k v, MapEntry.MapEntry k v ∈ xs ++ ys → G k)
     (hc : keys_cover O (.Program fs cs ss is fe ft) fuel t xs ys = .Ok true) :
     (∀ k, G k → ∃ k0 v0, MapEntry.MapEntry k0 v0 ∈ xs ++ ys ∧ E k0 k) ∧
