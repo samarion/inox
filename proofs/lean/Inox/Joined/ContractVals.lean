@@ -350,7 +350,7 @@ theorem funs_of_typed [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.Typing
 at every argument (`parTF_ok`): under total functions, those whose typings are determined. -/
 def parTF [ByResults] (R : InputRead) : Ty → Option (List Ty)
   | .FunctionType Ts U =>
-    if ByResults.on && R.total && knR R.ctors R.sorts (.FunctionType Ts U) && dataTys R Ts then some Ts else none
+    if ByResults.on && R.total && knR true R.ctors R.sorts (.FunctionType Ts U) && dataTys R Ts then some Ts else none
   | _ => none
 
 omit R in
@@ -386,8 +386,8 @@ theorem parTF_ok [ByResults] [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O
   cases hT
   simp only [Bool.and_eq_true] at hc
   obtain ⟨⟨⟨on, htot⟩, hk⟩, hd⟩ := hc
-  have hk : KnR R.program (.FunctionType Us U) := hk
-  obtain ⟨β, hβ⟩ := ((hD on).fn (E := E) hk (admitted_of_tcv (knR_erase _ hk) hw)).2.1
+  have hk : KnR true R.program (.FunctionType Us U) := hk
+  obtain ⟨β, hβ⟩ := ((hD on).fn (E := E) hk (admitted_of_tcv (noOpaque_of_typingWF hTW) (knR_erase _ hk) hw)).2.1
   have hxs' : O.have_types R.program (.Env [] E) xs Us = true := hTW.detC _ _
     (detC_types_of_tcvl hTW (fun T hT x hx => by
       simp only [dataTys, Bool.and_eq_true, List.all_eq_true] at hd

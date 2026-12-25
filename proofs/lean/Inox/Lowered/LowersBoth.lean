@@ -33,7 +33,7 @@ theorem vk_mmap_none {K : CMap} {A B : Option Ty} {k w : LK} {v v' : Value}
     (h : VK K C (.mmap A B k w) v v' CT) : VK K C (.mmap none none k w) v v' CT := by
   obtain ⟨u, r, h⟩ := vk_rep.mp h
   refine vk_rep.mpr ⟨u, r, ?_⟩
-  cases u <;> cases v' <;> exact h
+  cases u <;> cases v' <;> first | exact h | exact ⟨K.keyTag_none _, h.2⟩
 
 /-- A proposition is only of the kind of any value where it has a lowering. -/
 theorem vk_prop_any {T : Id → List Ty → Option (Id × List LK)} {K : CMap} {k : LK}
@@ -846,7 +846,7 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
     Has S.kinds Cd (.data s) v → VK S.cmap C (.data s) v v' CT → ∃ r r', hs v = .Ok r ∧
       Has S.kinds Cd k r ∧ VK S.cmap C k r r' CT ∧ selectOf P v' f' = .Ok r'
   /-- the types of quantifiers that the lowering pairs have the same values -/
-  qty : QTysOk O Ps P S C Cd CT
+  qty : QTysOk G O Ps P S C Cd CT
 
 /-- A program without quotients and without equalities of its own is read as it is evaluated. -/
 theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig}
@@ -855,12 +855,13 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
     (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none)
     (hsd : ∀ f s, S.selReads f s = none) (hsep : S.invSep = false) (hcoll : Cd.CollOk O Ps)
-    (hqty : QTysOk O Ps P S C Cd CT) :
+    (hqty : QTysOk G O Ps P S C Cd CT) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
   ans _ _ _ _ _ _ _ h := by cases h
-  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcl hcoll
+  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq
+    (LSig.keysInfIn_cmap hC.wrapInf) hr hcl hcoll
   good _ _ _ _ _ := hcd _
   pre _ _ _ _ := hcd _
   call h := absurd h (by rw [hsep]; simp)
@@ -1326,20 +1327,24 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
+    (hLv : Inox.FMono.Lv Gs O Ps A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, S.loose = false → QuantPs S.qtys Θ ps ps' ks → S.quants = true →
+      {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, S.loose = false →
+      QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
+      (guardsE (param_ids ps') gs = [] ∨ (param_ids ps').Nodup) →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →
-          asmC G O P env' ps' b' = some r)
+          asmC G O P env' ps' (quantBody (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b') = some r)
     (hAs : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
       Lowers (S.at Θ) Γ p p' (propK p) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r) :
     ∀ n : Nat, n ≤ N → BothAt Gs G O Ps P S A C Cd CT n := by
+  have hAle := hLv.le hO
+  have hAl := hLv.local hO
   have hR : ∀ {e : LK}, clK S.eqSorts S.clSorts e = true →
       ElRel O Ps P fun a b => VH S.kinds Cd S.cmap C e a b CT := hSrc.keeps.el
   intro n
@@ -3209,7 +3214,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       · cases hv
     · cases hv
     · cases hv
-  | @constMap Θ _ d d' K V A0 B0 kk w g tps hg hK hV _ ihd =>
+  | @constMap Θ _ d d' K V A0 B0 kk w g tps hg hK hV hkt _ ihd =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihd := ihd.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -3218,10 +3223,17 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · next dv hd =>
       cases hv
       obtain ⟨hkd, dv', rd, Ne1, Ue1, e1⟩ := ihd Bf env env' hΓ hTy fuel hfn dv hd
-      obtain ⟨A', B', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
+      obtain ⟨A', B', hA', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
+      have ht : S.cmap.KeyTag A0 A' := by
+        have hkt : (S.constKey g).any (S.keyTyB A0) = true := hkt
+        cases hck : S.constKey g with
+        | none => simp [hck] at hkt
+        | some K' =>
+          rw [hck, Option.any_some] at hkt
+          rw [hA' K' hck]; exact LSig.keyTag_of_keyTyB hkt
       refine ⟨.mmap (fun a b h => by simp at h) (fun a b h => by simp at h) hkd
           (storedAt_resolve hO hTy hK) (storedAt_resolve hO hTy hV) rfl hSrc.keeps.coll.nil,
-        .MapV A' B' [] dv', vk_nil_map rd, max (max Bf Ne1) 2,
+        .MapV A' B' [] dv', vk_nil_map ht rd, max (max Bf Ne1) 2,
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, feval_listA, e1 f (by omega)]
       exact hc f (by omega)
@@ -4151,7 +4163,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     exact iha Bf env env' hΓ hTy fuel hfn v (Inox.FMono.feval_propAssume_body hv)
-  | @forallQ Θ Γ ps ps' ks b b' hl hT hqt hb ihb =>
+  | @forallQ Θ Γ ps ps' ks gs b b' hl hT hqt hn hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -4164,7 +4176,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA hl hT hqt hb Bf env env' hΓ hTy r hq
+        have := hA hl hT hqt hn hb Bf env env' hΓ hTy r hq
         exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @propNot Θ Γ a a' _ iha =>
     refine ⟨?_, fun _ => ?_⟩
@@ -4433,7 +4445,8 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       have hTyf : TyOk O ((S.at Θ).scope o tparams).tenv
           (Env.Env (bind_types tparams tps (env_types env)) bs) := tyOk_scope hO hTy hi
       obtain ⟨v1, hv1, hsame⟩ :=
-        (hTo A hAle hAl hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).1 v hbody
+        (hTo A hLv (hLv.local hO) hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf
+          (fuel - 1)).1 v hbody
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := (ihn m (Nat.lt_succ_self m) hlow).1 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
@@ -6066,14 +6079,16 @@ theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
+    (hLv : Inox.FMono.Lv Gs O Ps A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, S.loose = false → QuantPs S.qtys Θ ps ps' ks → S.quants = true →
+      {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, S.loose = false →
+      QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
+      (guardsE (param_ids ps') gs = [] ∨ (param_ids ps').Nodup) →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →
-          asmC G O P env' ps' b' = some r)
+          asmC G O P env' ps' (quantBody (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b') = some r)
     (hAs : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
       Lowers (S.at Θ) Γ p p' (propK p) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -6096,7 +6111,7 @@ theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm
   fun n => lowers_bothN (N := n) hO hF hC hG hSrc
     (fun _ _ _ g ks k hg w hcd j B hc hb vs vs' hHas hvrs fuel _ r hr =>
       hApp g ks k hg w hcd j B hc hb vs vs' hHas hvrs fuel r hr)
-    hUn hUnT hGF hLamC hInl hRef hMerge hBase hAle hAl hA hAs n (Nat.le_refl n)
+    hUn hUnT hGF hLamC hInl hRef hMerge hBase hLv hA hAs n (Nat.le_refl n)
 
 end Evaluation
 

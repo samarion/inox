@@ -362,7 +362,7 @@ have values at first-order arguments. -/
 theorem rich_head {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     {Λ : List (Id × Ty) → List (Id × Ty) → Expr → Bool} (hΛ : LamsTyped O R GT Λ) :
     Rich O R.program GT (typedHeadB R V GT Λ) (HeadV O R) (HeadEnv O R) False where
-  fo _ _ h1 h2 := ⟨h2, .inl h1⟩
+  fo _ _ h1 _ h2 := ⟨h2, .inl h1⟩
   nil := fun _ _ _ h => by simp [ibVarTy] at h
   bind _ _ _ _ _ _ hE hx hb := headEnv_bind hE hx hb
   trim _ _ _ hE := fun x T w hx hw => hE x T w hx (lookup_trim_ok hw).2

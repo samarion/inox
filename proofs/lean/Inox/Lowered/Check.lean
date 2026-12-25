@@ -261,7 +261,7 @@ theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [
   have hCb : Ctors Ps P S.base :=
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
       field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, invFn := hC.invFn,
-      noEq := hC.noEq,
+      noEq := hC.noEq, wrapInf := hC.wrapInf,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
       tctor := hC.tctor, shapes := hC.shapes }

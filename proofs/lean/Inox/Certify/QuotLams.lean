@@ -144,7 +144,7 @@ def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Eq
     let ds := quotDivLams R L Γb (param_ids ps)
     decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup &&
       eqTyCheck (dataOf r) (sigOf e).ret &&
-      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsK (L.clsSorts R) k &&
+      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsLK (L.clsSorts R) k &&
           !resFnFree R.program (arrowRes (erase (L.dTy R h))) ||
         repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
           (!L.clsDisp R h || ks.all (clsArgB (L.fnTys R) (L.clsSorts R)))) &&
@@ -276,6 +276,7 @@ theorem collId_val (hc : ∀ xs, Cd.coll xs) {k : LK} {T : Ty} (h : collIdB k T 
           (ih fun e he => hys e (.tail _ he))
     refine ⟨_, .map (hrep _ fun e he => dedupTr_sub _ he) (.leaf (isLeaf_prim (iw hd).2.2.1)), ?_⟩
     simp only [Own.VK]
+    refine ⟨K.keyTag_stored fun _ h => by cases h; exact hA, ?_⟩
     refine lookRel_dedup_left (Rk := fun x x' => Own.VK K C a x x' CT) (Rw := fun x x' => Own.VK K C w x x' CT)
       ⟨((iw hd).2.2.2 d).mpr rfl, fun a _ _ => ⟨a, ?_, ((iw (hg a)).2.2.2 _).mpr rfl⟩,
       fun a ha => ?_, fun a b hm => ⟨b, ((iw (hb a b hm)).2.2.2 b).mpr rfl⟩⟩

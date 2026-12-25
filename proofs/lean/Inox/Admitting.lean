@@ -337,8 +337,12 @@ set_option smartUnfolding false in
 theorem admissible_withAdmits : admissible (O.withAdmits a l) = admissible O := by
   with_unfolding_all rfl
 
+set_option smartUnfolding false in
+theorem keys_cover_withAdmits : keys_cover (O.withAdmits a l) = keys_cover O := by
+  with_unfolding_all rfl
+
 theorem Oracle.withAdmits_soundRest (h : O.SoundRest) : (O.withAdmits a l).SoundRest where
-  value_eq P n x y := by rw [call_withAdmits]; exact h.value_eq P n x y
+  value_eq P n x y := by rw [call_withAdmits, keys_cover_withAdmits]; exact h.value_eq P n x y
   values_eq := h.values_eq
   set_contains := h.set_contains
   subset := h.subset

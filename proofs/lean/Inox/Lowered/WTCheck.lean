@@ -581,7 +581,7 @@ def inferWT (Δ : Id → Option Ty) : Expr → WTM Ty
   | .FiniteMap ps d A B => do
     let e := Expr.FiniteMap ps d A B
     let g ← orFail (S.constOf A B) .signature e
-    req (S.consts g) .signature e
+    req (S.consts g && (S.constKey g).any (S.keyTyB (S.storedTy A))) .signature e
     req (S.kindAt B).isSome .noKind e
     kindIf S e A (fun k => ps.isEmpty || elK S.eqSorts k)
     let V ← inferWT Δ d
@@ -1517,7 +1517,7 @@ def checkWP (Δ : Id → Option Ty) (B : List Id) : Expr → WTM Unit
   | .Forall ps b => do
     let e := Expr.Forall ps b
     req (!S.loose) .quantifier e
-    let ks ← orFail (quantKs S ps (S.quantParams ps (param_ids ps))) .quantifier e
+    let (ks, _) ← orFail (quantKs S ps (S.quantParams ps (param_ids ps))) .quantifier e
     req (paramKindsB S ps ks) .quantifier e
     req (decide (param_ids (S.quantParams ps (param_ids ps)) = param_ids ps)) .quantifier e
     req (decide (param_ids ps).Nodup) .quantifier e

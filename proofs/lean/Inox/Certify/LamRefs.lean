@@ -68,20 +68,46 @@ theorem capOk_congr {L L' : Link} {R R' : InputRead} {c : Id} (htd : L.ltd = L'.
   unfold Link.capOk
   rw [htd, hψ, hg, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
 
+theorem capOk_link {R : InputRead} {r : TermSteps} {L0 L : Link}
+    (h : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs) (c : Id)
+    (p : Id × Id) : L.capOk R c p = L0.capOk R c p := by
+  obtain ⟨_, rfl | rfl⟩ := h <;>
+    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
+
+omit [ByResults] in
+/-- `LamVar` reads of a signature only the lowered maps and the kinds of the variables. -/
+theorem LamVar.sig {S S' : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {kd : Id → LK} {val : Int → Value}
+    {code : List Value → Int} {bs : List Binding} {c : Id} {ps : List Param} {b : Expr} {h : Id}
+    {as : List (Id × Id)} (hm : S.cmap = S'.cmap) (hk : S.kinds = S'.kinds)
+    (H : LamVar S C Cd CT kd val code bs c ps b h as) : LamVar S' C Cd CT kd val code bs c ps b h as := by
+  unfold LamVar CapVal at H ⊢
+  rwa [← hm, ← hk]
+
+/-- `LamVars` reads of a link only what these equations are about. -/
+theorem LamVars.link {O : Oracle} {R : InputRead} {L L' : Link} {bs : List Binding}
+    (H : LamVars O R L bs) (hlc : L.lc = L'.lc) (hla : L.la = L'.la) (hg : L.ωg = L'.ωg)
+    (hcap : ∀ c p, L.capOk R c p = L'.capOk R c p) (hm : (L.sig R).cmap = (L'.sig R).cmap)
+    (hk : (L.sig R).kinds = (L'.sig R).kinds) (hl : ∀ c, (L.sig R).lamKind c = (L'.sig R).lamKind c)
+    (hCd : CodeTy O R L = CodeTy O R L')
+    (hCT : linkCT O (linkCd O R.program) R L = linkCT O (linkCd O R.program) R L')
+    (hcode : ∀ c ps b h xs, L.lcCode O (linkCd O R.program) R c ps b h xs =
+      L'.lcCode O (linkCd O R.program) R c ps b h xs) : LamVars O R L' bs := by
+  intro c ps b h h1 h2
+  rw [← hlc] at h1
+  simp only [← hla, ← hg, ← hcap] at h2
+  have := H c ps b h h1 h2
+  rw [hCd, hCT, hcode, hla, hl] at this
+  exact LamVar.sig hm hk this
+
 /-- What the link gives of the lambdas of the query. -/
 theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
     {vs : List Value} (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs) : LamVars O R L0 bs := by
-  intro c ps b h hlc hf
-  have hv := fun h1 h2 => (hL.vars bs hbs c ps b h h1 h2).1
-  obtain ⟨Bs, rfl | rfl⟩ := hL.link
-  all_goals
-    obtain ⟨vs, ws, B, h1, h2, h3, h4, h5⟩ := hv hlc fun p hp =>
-      have h := hf p hp
-      ⟨h.1, h.2.1, Eq.trans (by
-        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
-    exact ⟨vs, ws, B, h1, h2, h3, h4, h5.imp fun _ _ ⟨w, hw, hv, hc⟩ => ⟨w, hw, hv, hc.1, hc.2⟩⟩
+  have H : LamVars O R L bs := fun c ps b h h1 h2 => (hL.vars bs hbs c ps b h h1 h2).1
+  have hcap := capOk_link hL.link
+  obtain ⟨Bs, h | h⟩ := hL.link <;> clear hL hbs <;>
+    refine H.link ?_ ?_ ?_ hcap ?_ ?_ ?_ ?_ ?_ ?_ <;> intros <;> rw [h] <;> rfl
 
 /-- Inox types the function values whose applications call `g`: the link shows it (`Link.clTyped`), or the
 classes go by results and the semantics gives the type of `g` to the values of the classes (`ResTold`),
@@ -194,7 +220,7 @@ def lamRuns (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
     valuedIn W R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b))
       (typedHeads R W V (R.stepGt (.Lambda ps b))) 200
-      (capHeads R L c kd as && Ts.all (foTy R.sorts (foSorts R.ctors R.sorts))) []
+      (capHeads R L c kd as && Ts.all (foArg R.ctors R.sorts)) []
       (Known.pars { funs := (capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps) }
         (parTF R) (param_ids ps) Ts) ((param_ids ps).zip Ts ++ Γ) b &&
     lamsPure R.ctors R.sorts (R.stepGt (.Lambda ps b)) [] ((param_ids ps).zip Ts ++ Γ) b

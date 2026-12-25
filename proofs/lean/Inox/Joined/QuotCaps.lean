@@ -174,10 +174,10 @@ theorem capColl_pd (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plai
   | .MapType A B, h, ha => by
     simp only [capColl, Bool.and_eq_true] at h
     simp only [argL, Bool.and_eq_true, Option.isSome_iff_exists] at ha
-    obtain ⟨⟨⟨⟨⟨k, hk⟩, w, hw⟩, -⟩, -⟩, hb⟩ := ha
+    obtain ⟨⟨⟨⟨⟨⟨k, hk⟩, w, hw⟩, hc⟩, -⟩, -⟩, hb⟩ := ha
     have h2 := capColl_pd hS h.2 hb
     rw [valK_of_ek (dsIn_link L R).nil hw] at h2
-    simp only [valK, ekOf, hk, hw, Option.getD_some, pdK, ekOf_scK h.1 hk, h2, Bool.and_self]
+    simp only [valK, ekOf, hk, hw, hc, Option.getD_some, pdK, ekOf_scK h.1 hk, h2, Bool.and_self]
   | .ADTType s Us, h, _ => by
     simp only [capColl, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨h1, -⟩, h3⟩ := h
@@ -272,7 +272,7 @@ theorem dec_coll [KeepsAdmitted O R.program] (off : ¬ByResults.on) (hO : O.Soun
     exact capColl_pd hS hcc ha
   obtain ⟨hof, htc⟩ := argP_of_has hS ha hwC
   have hfo := (argL_tcva (A' := .admitted O R.program) (P := R.program) (richIn_link L R fun _ h => h) hS
-    (fun _ h => h) (L.ltTy c x) ha hof (hasColls_of_tcv htc)).2
+    (fun _ h => InputRead.fo_fo h) (L.ltTy c x) ha hof (hasColls_of_tcv htc)).2
   have hty : O.has_type R.program (.Env [] []) w (erase (L.ltTy c x)) = true :=
     hTW.detC _ _ (typed_of_tcv hO hTW _ (.inr htot) (erase_erase _) [] htc)
   have hE := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) hty

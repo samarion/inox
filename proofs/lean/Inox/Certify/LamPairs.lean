@@ -287,7 +287,7 @@ def pairsFn (xs : List IdPair) : Bool :=
 
 /-- The bodies that the steps of the input make of that of `s`, whose arguments are of the types `Ts`. -/
 def LamSrc.bodies (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) : List Expr :=
-  sameBodies R (s.facts R L Ts) s.ps s.b
+  sameBodies R (s.tys R L Ts) (s.facts R L Ts) s.ps s.b
 
 /-- The lists of pairs of terms whose equalities make the lambdas `s1` and `s2` equal, one for each two
 of the bodies `B s1` and `B s2` that match; where the results are of a type that `resOkB` refuses, of the
@@ -395,11 +395,6 @@ theorem LamSrc.lookup_captured {s : LamSrc} (hs : s.okB = true) (w : LiftCap →
   rw [Inox.Canon.lookup_sort_trim (hf.2 p hp)]
   exact LamSrc.lookup_vars hs w p hp
 
-theorem tcvl_forall₂ {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
-    TCVL O P (erase_all Ts) xs → List.Forall₂ (fun v T => TCV O P (erase T) v) xs Ts
-  | [], _, h => by cases h; exact .nil
-  | _ :: _, _, h => by cases h with | cons h hs => exact .cons h (tcvl_forall₂ hs)
-
 /-- The variables of the body of `s` have values of their types. -/
 theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s.okB = true) {Ts : List Ty}
     {w : LiftCap → Value} (hw : ∀ p ∈ s.caps, Has (L.sig R).kinds (CodeTy O R L) (s.kd p.src) (w p))
@@ -408,31 +403,8 @@ theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s
     CtxH O R.program (s.tys R L Ts) (.Env []
       (append_env bx (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))))) := by
   refine ⟨_, rfl, fun x T hx => ?_⟩
-  have hx1 := tcvl_forall₂ hxs
-  have key : ∀ {is : List Id} {Ts : List Ty} {xs : List Value} {bx : List Binding},
-      List.Forall₂ (fun v T => TCV O R.program (erase T) v) xs Ts → bind_all is xs = .Ok bx →
-      ∀ vars, (∃ T v, ibVarTy (is.zip Ts) x = some T ∧ lookup_var (append_env bx vars) x = .Ok v ∧
-        TCV O R.program (erase T) v) ∨ ibVarTy (is.zip Ts) x = none ∧ x ∉ is := by
-    intro is
-    induction is with
-    | nil => intros; exact .inr ⟨rfl, by simp⟩
-    | cons i is ih =>
-      intro Ts xs bx hf hb vars
-      cases hf with
-      | nil => simp [bind_all] at hb
-      | @cons v T xs Ts h hf =>
-        simp only [bind_all] at hb
-        split at hb <;> cases hb
-        next bs hbs =>
-        by_cases hxi : x = i
-        · subst hxi
-          exact .inl ⟨T, v, by simp [ibVarTy], by simp [append_env, lookup_var], h⟩
-        · rcases ih hf hbs vars with ⟨T', v', h1, h2, h3⟩ | ⟨h1, h2⟩
-          · refine .inl ⟨T', v', by simp [ibVarTy, hxi, h1], ?_, h3⟩
-            simp [append_env, lookup_var, hxi, h2]
-          · exact .inr ⟨by simp [ibVarTy, hxi, h1], by simp [hxi, h2]⟩
   rw [LamSrc.tys, ibVarTy_append] at hx
-  rcases key hx1 hb (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))) with
+  rcases bind_tys (tcvl_forall₂ hxs) hb (env_vars (capture (.Env [] (s.vars w)) (.Lambda s.ps s.b))) with
     ⟨T', v, h1, h2, h3⟩ | ⟨h1, h2⟩
   · rw [h1] at hx
     cases hx
@@ -496,8 +468,8 @@ theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
   exact ⟨hc.1.2, hc.2⟩
 
 /-- **Lambdas whose terms of `srcPairs` are equal have one code.** -/
-theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResTold O R.program) {L : Link}
+theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program) {L : Link}
     {D : List Data} (hD : DataOk D) {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {B : LamSrc → List Ty → List Expr} (hB : ∀ s Ts, ∀ c ∈ B s Ts, c ∈ s.bodies R L Ts)
@@ -597,7 +569,9 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
     · cases hU : resOkB R Ts U with
       | true =>
         rw [hU, ite_eq_left rfl] at hc1 hc2
-        exact csame_of_bodies hO hTW (resOkB_spec hO hEC hTW hR hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
+        exact csame_of_bodies hO hTW (fun e => stepGt_ext (instsOf_ok hO hTW) e) (resOkB_spec hO hEC hTW hR hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
+          (fun ys hys bx hbx => LamSrc.ctxH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
+          (fun ys hys bx hbx => LamSrc.ctxH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
           (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
           (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx) hev
       | false =>

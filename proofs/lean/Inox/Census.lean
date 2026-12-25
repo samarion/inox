@@ -614,18 +614,23 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       let rec go (n : Nat) (e : Expr) : List Inox.Simplified.Step → Option String
         | [] => none
         | s :: ss =>
-          match Inox.Joined.stepXC R.ctors R.sorts R.stepGt R.funs R.extEq R.total R.ctx R.facts e s with
+          match Inox.Joined.stepXC R.ctors R.sorts R.stepGt R.stepEv R.funs R.extEq R.total R.ctx R.facts e s with
           | some e' => go (n + 1) e' ss
           | none => some s!"step {n} of {n + ss.length + 1}, {s.rule} at {s.pos}, doesn't hold: {ppE 8 s.result}\n    in {ppE 14 e}"
       go 0 q ss
   -- the steps of the simplifications of the bodies of functions that don't hold, which are left out
   let bodyStops := R.funs.flatMap fun
-   | .FunDef f _ _ _ _ b =>
+   | .FunDef f tp ps _ _ b =>
+    -- the types and the kinds of the parameters at the first instance that the link lowers
+    let (Θ, ks) := (L.φ.findSome? fun (h, _) =>
+      if L.fn h == f then (S.funs f (L.θs.lookup h)).map fun (_, ks, _) =>
+        ((S.scope (L.θs.lookup h) tp).tenv, ks) else none).getD ([], [])
+    let Fs := Inox.Joined.bodyFacts R.funs ⟨S.kinds, S.dtargs⟩ Θ ps ks
     let rec goB (n k : Nat) (e : Expr) : List Inox.Simplified.Step → List String
       | [] => []
       | s :: ss =>
-        match Inox.Joined.bodyStepG R.ctors R.sorts (!R.total)
-            ((Inox.Steps.Exact.boolFns R.funs).map .boolFn) s e with
+        match Inox.Joined.bodyStepG R.funs R.ctors R.sorts R.total (!R.total)
+            Fs s e with
         | some e' => goB (n + 1) k e' ss
         | none => s!"the body of {f}: step {n} of {k}, {s.rule} at {s.pos}, is left out: {ppE 8 s.result}{
             if n == 0 then s!"\n    in {ppE 14 e}" else ""}" :: goB (n + 1) k e ss
@@ -643,7 +648,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       else match lookup_fun R.funs f, lookup_fun P g with
         | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
           some (match blame (S.scope o tp) (paramsCtx ps ps' ks) 1000 b b' with
-            | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope o tp) (paramsCtx ps ps' ks) a' a}"
+            | some (a, a') => s!"the body of {f}, of {ks.map lkStr} to {lkStr k}, stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope o tp) (paramsCtx ps ps' ks) a' a}"
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
         | _, _ => some s!"{f} or {g} has no body"
     | none => none
@@ -656,7 +661,8 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       ("its values have no kind", (L.fnK R T).isSome), ("its values are not known to be typed", (L.qk R T).isSome),
       ("some integers are the code of no function", !Inox.Joined.isFnTy T || L.ontoFn R T),
       ("Inox doesn't type its values", L.typesTcv R T), ("Logos doesn't type its values", L.sortTyped R r T),
-      ("the query has other values", Inox.Joined.ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky T)]
+      ("the query has other values", Inox.Joined.ontoTy L.τs (L.ontoKf R r) (L.ontoFn R) ky T),
+      ("no typing symbol of the query is one of its values", L.tys.any fun t => Inox.Joined.tyAlpha t.2.2 T)]
     some s!"a quantifier in a body over {ppT 6 T} is not lowered: {(no.filter (!·.2)).map (·.1)}"
   let others := [("the refinements of the fields of Logos are those of the input",
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
@@ -726,7 +732,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
            ("lamWfB", Inox.Joined.lamWfB R Γl (.Lambda ps b) (.FunctionType Ts U))]
         | _ => [])
-    some s!"lambda {c} -> {h}: fails {(checks.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGtU R b).length}"
+    some s!"lambda {c} -> {h}: fails {(checks.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGtU R b).length}; it captures {as.map Prod.fst} and is {ppE 8 (.Lambda ps b)}"
   -- the parts of `lfCheck` that fail, for each lambda of the link that a function body creates
   let liftDiag := L.lf.map fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
@@ -742,7 +748,10 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
               Inox.Joined.lamWfB R (L.laCtx R c as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
         | none => [("appTy h", false)])
     s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(checks.filter (!·.2)).map (·.1)}"
+  let guards := if funStops.isEmpty then [] else L.qe.filterMap fun (T, _, _, g) => g.map fun g =>
+    s!"the quantifiers in bodies over {ppT 6 T} are guarded by {g}, of the typing symbols {
+      (L.tys.filter fun t => Inox.Joined.tyAlpha t.2.2 T).map (·.1)}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
-    unread ++ stepStops ++ bodyStops ++ quantNotes ++ unmatched ++ fdiag ++ lamDiag ++ liftDiag
+    unread ++ stepStops ++ bodyStops ++ guards ++ quantNotes ++ unmatched ++ fdiag ++ lamDiag ++ liftDiag
 
 end Census

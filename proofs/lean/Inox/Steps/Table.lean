@@ -18,6 +18,7 @@ public import Inox.Steps.Lift
 public import Inox.Steps.Matchers
 public import Inox.Steps.LiftAssumptions
 public import Inox.Steps.Merge
+public import Inox.Steps.Poly
 public import Inox.Steps.PrenexPart
 public import Inox.Steps.Logic
 import all Inox.Semantics
@@ -74,6 +75,7 @@ def table : List (String × List StepCheck) :=
    ("arith", [⟨Arith.primRefl, fun hO _ h => Arith.primRefl_refines hO h⟩,
      ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩,
      ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩,
+     ⟨Poly.polyCheck, fun _ _ h => Poly.polyCheck_refines h⟩,
      ⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩]),
    ("beta", [⟨Beta.betaLet, fun hO hA h => Beta.betaLet_refines hO hA h⟩]),
    ("lift", [⟨Lift.lift, fun _ _ h => Lift.lift_refines h⟩]),

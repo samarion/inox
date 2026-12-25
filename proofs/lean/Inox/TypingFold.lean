@@ -3,7 +3,7 @@ module
 
 public import Inox.Accept
 public import Inox.InstArgs
-public import Inox.TermEq
+public import Inox.TypeOf
 public import Cpc.SmtTranslate
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -40,7 +40,7 @@ define, whatever the base clauses are, where the checks cover them.
 
 namespace Inox
 
-open Eo
+open Inox.FastTerms Eo
 
 /-- The term `t` with `u` in the place of each `c` of the pairs `(c, u)` of `σ`. -/
 def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=

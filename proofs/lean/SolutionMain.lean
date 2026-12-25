@@ -72,8 +72,17 @@ def whySource (r : TermSteps) : String :=
       (if clash.isEmpty then "" else s!" parameters named as functions: {clash.eraseDups}") ++
       (if pdup.isEmpty then "" else s!" repeated parameters: {pdup.map Sig.name}")
   else if !r.equations.all (eqCheckP D S) then
-    s!"{(r.equations.filter fun e => !eqCheckP D S e).length} of {r.equations.length} defining " ++
-      "equations are not the translations of bodies of the fragment"
+    let bad := r.equations.filter fun e => !eqCheckP D S e
+    let why (e : Equation) :=
+      let s := sigOf e
+      let loose := (S.filter fun s => !s.safe).map (·.name)
+      if !s.prop then (if eqCheck D S e then "may get stuck" else "is not the translation of its body")
+      else if !e.refs.isEmpty then "is a predicate that checks its result"
+      else if !pinfer D S false s.params (bodyOf e) then
+        s!"is a predicate of another body, or of quantifiers whose bodies may get stuck (as {loose} may)"
+      else "is not the translation of its proposition"
+    s!"{bad.length} of {r.equations.length} defining equations are not the translations of bodies " ++
+      s!"of the fragment: {bad.map fun e => s!"{(sigOf e).name} {why e}"}"
   else if !varsCheck D S Γ then "the free variables of its query are not of the fragment"
   else
     let al := appIds r
@@ -142,6 +151,19 @@ def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermS
         s!"[{", ".intercalate counts}]" ++
         (if remaining then "".intercalate (left.map fun (k, clause) => s!"\n  {k}: {text clause}") else "") }
 
+/-- The functions of the query that no equation defines whose calls may get stuck, and what fails of
+`safeFree` for each. -/
+def whyLoose [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link) : List String :=
+  let D := dataOf r
+  let S := sigsR r
+  ((freeSigs r).zip (Inox.Joined.freeBodies R r L)).filterMap fun (s, b) =>
+    if s.safe || s.app || s.fail then none else
+    let (refs, b) := splitRefs b
+    some (s!"{s.name}: " ++ ", ".intercalate ([("has several meanings", !L.answers s.name),
+      ("checks its result", refs.isEmpty), ("has a result of no kind", (kind D s.ret).isSome),
+      (s!"is no expression of its kind: {ppE 8 b}", infer D S s.params b == kind D s.ret),
+      (s!"may get stuck: {ppE 8 b}", safeB D S s.params b)].filterMap fun (w, ok) => if ok then none else some w))
+
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
 def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
@@ -160,7 +182,8 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
   let L := L0.addWits ws
   let r0 := r
   let r := markSafe R r L
-  if !sourceCheck r then some { stage := 1, why := s!"outside the fragment: {whySource r}" } else
+  if !sourceCheck r then some { stage := 1, left := (whyLoose R r L).length, why := s!"outside the fragment: {whySource r}{
+    match whyLoose R r L with | [] => "" | ws => "\n  " ++ "\n  ".intercalate ws}" } else
   (match firstFailing [
       ("the bodies of functions with lambdas don't type check generically", fun _ =>
         Inox.Joined.genericB R),
@@ -201,7 +224,14 @@ def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : 
       let bags := match Inox.Joined.readInput encoded false false true with
         | .ok Re => if Inox.BagInput.check certificate R0 Re then
             (diagnoseLinked 0 encoded checked r remaining Re).toList
-          else []
+          else
+            let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
+            match Inox.BagInput.varsOf certificate R0 Re with
+            | some (L, C) =>
+              match ((Inox.BagInput.admChecks L C R0 Re).filter (!·.2)).map (·.1) with
+              | [] => (diagnoseLinked 0 encoded checked r remaining Re).toList
+              | why => [{ stage := 2, why := s!"the input isn't encoded as the checker covers: {"; ".intercalate why}" }]
+            | none => []
         | .error _ => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"

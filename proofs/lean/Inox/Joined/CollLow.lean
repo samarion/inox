@@ -347,7 +347,7 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hrp : C.Plain)
     (hP : ResTyped cd Cd K C CT cs ss cg cl P)
     (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
-    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) [LowKeys K τs M] :
     ∀ (U T' : Ty) {r : Value}, resTyOk D M τ τs ds fo U T' = true → OfTy cs ss U r → P U r →
       VK K C (resKind τ ds cg cl U) r (lowC cs ss cd K τ τs M U (canonD r)) CT
   | .SetType _, T', r, h, hr, hp | .MapType _ _, T', r, h, hr, hp => by
@@ -451,7 +451,7 @@ theorem resTys_vks (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hrp : C.Plain)
     (hP : ResTyped cd Cd K C CT cs ss cg cl P)
     (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
-    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) [LowKeys K τs M] :
     ∀ (Us Ts' : List Ty) {rs : List Value}, resTysOk D M τ τs ds fo Us Ts' = true →
       List.Forall₂ (fun v T => OfTy cs ss T v) rs Us → List.Forall₂ (fun v T => P T v) rs Us →
       VKs K C (resKinds τ ds cg cl Us) rs (lowCs cs ss cd K τ τs M Us (canonDs rs)) CT
@@ -700,7 +700,7 @@ theorem resOk_vk (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (hP : ResTyped cd Cd K C CT cs ss cg cl P) (hrp : C.Plain) (hL : LowRes cd Cd K C CT cs ss τ τs M ds P)
     (hD : DataHas cd Cd K C CT cs ss τ τs M ds)
-    (hE : DataFo τ ds K.kinds) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hE : DataFo τ ds K.kinds) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) [LowKeys K τs M]
     {U T' : Ty} (h : resOk D M τ τs ds fo U T' = true) {r : Value} (hr : OfTy cs ss U r)
     (hp : P U r) :
     Has K.kinds Cd (resK τ ds cg cl U) r ∧

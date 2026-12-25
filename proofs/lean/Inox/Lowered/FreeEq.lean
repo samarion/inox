@@ -25,13 +25,14 @@ open Classical
 mutual
 /-- The kinds whose values without functions the lowering and the semantics compare by their normal
 forms: those of `elK`, of the datatypes of `Q`, with tuples of the arguments of calls, and the kinds
-of function values, of which no value is without functions. -/
+of function values, of which no value is without functions, with maps of a known `countless` type
+of keys. -/
 def fvK (Q : Id → Bool) : LK → Bool
   | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .code _ | .fn _ _ => true
   | .data s => Q s
   | .mset _ e => fvK Q e
-  | .mmap _ _ k w => fvK Q k && fvK Q w
+  | .mmap A _ k w => fvK Q k && A.any countless && fvK Q w
   | .tuple ks | .tupd _ ks => fvKs Q ks
   | .prim | .any => false
 /-- `fvK` of each kind. -/
@@ -54,7 +55,7 @@ def nfK (Q : Id → Bool) : LK → Bool
   | .fn _ _ => false
   | .data s => Q s
   | .mset _ e => nfK Q e
-  | .mmap _ _ k w => nfK Q k && nfK Q w
+  | .mmap A _ k w => nfK Q k && A.any countless && nfK Q w
   | .tuple ks | .tupd _ ks => nfKs Q ks
   | .prim | .any => false
 /-- `nfK` of each kind. -/
@@ -73,7 +74,7 @@ theorem nfK_fvK {Q : Id → Bool} : ∀ {k : LK}, nfK Q k = true → fvK Q k = t
   | .mset _ _, h => by simp only [nfK] at h; simp only [fvK]; exact nfK_fvK h
   | .mmap _ _ _ _, h => by
     simp only [nfK, Bool.and_eq_true] at h; simp only [fvK, Bool.and_eq_true]
-    exact ⟨nfK_fvK h.1, nfK_fvK h.2⟩
+    exact ⟨⟨nfK_fvK h.1.1, h.1.2⟩, nfK_fvK h.2⟩
   | .tuple _, h | .tupd _ _, h => by simp only [nfK] at h; simp only [fvK]; exact nfKs_fvKs h
 /-- The lists of kinds of `nfKs` are of `fvKs`. -/
 theorem nfKs_fvKs {Q : Id → Bool} : ∀ {ks : List LK}, nfKs Q ks = true → fvKs Q ks = true
@@ -179,14 +180,16 @@ theorem eqC2_fv_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List L
           have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy
           exact ih (k := e) (by omega) (by omega) hk (h x hx) (h' y hy) (noClo_set fa x hx)
             (noClo_set fb y hy)
-    | @mmap k w _ _ _ _ xs d h1 h2 h3 _ _ _ =>
+    | @mmap k w _ _ _ _ xs d h1 h2 h3 hA _ _ _ =>
       simp only [fvK, Bool.and_eq_true] at hk
       cases hb with
-      | @mmap _ _ _ _ _ _ ys e h1' h2' h3' _ _ _ =>
+      | @mmap _ _ _ _ _ _ ys e h1' h2' h3' hA' _ _ _ =>
         have fa' := noClo_map fa
         have fb' := noClo_map fb
         simp at na nb
-        refine eqC2_map hO (fun a b ha hb => ?_) (fun a b ha hb => ?_)
+        obtain ⟨T0, hT0, hc⟩ := (Option.any_eq_true _ _).mp hk.1.2
+        refine eqC2_map hO (keysInf_of_erase (hA T0 hT0) hc) (keysInf_of_erase (hA' T0 hT0) hc)
+          (fun a b ha hb => ?_) (fun a b ha hb => ?_)
         · have key : ∀ {a}, (a ∈ entryKeys xs ∨ a ∈ entryKeys ys) →
               sizeOf a < n ∧ Has T Cd k a ∧ contains_function a = false := by
             rintro a (ha | ha)
@@ -196,7 +199,7 @@ theorem eqC2_fv_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List L
             · obtain ⟨w, hm⟩ := entryKeys_mem ha
               have := List.sizeOf_lt_of_mem hm; simp at this
               exact ⟨by omega, h1' _ _ hm, (fb'.2 _ _ hm).1⟩
-          exact ih (key ha).1 (key hb).1 hk.1 (key ha).2.1 (key hb).2.1 (key ha).2.2 (key hb).2.2
+          exact ih (key ha).1 (key hb).1 hk.1.1 (key ha).2.1 (key hb).2.1 (key ha).2.2 (key hb).2.2
         · have va : sizeOf a < n ∧ Has T Cd w a ∧ contains_function a = false := by
             rcases ha with rfl | ⟨k, hm⟩
             · exact ⟨by omega, h3, fa'.1⟩
@@ -403,7 +406,7 @@ theorem vkF_keepsN (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h1.elim
     cases y <;> cases b <;> try exact h2.elim
-    exact map_keepsN (hR k hk.1) (hR w hk.2) (hl w) fx fy h1 h2
+    exact map_keepsN (hR k hk.1.1) (hR w hk.2) (hl w) fx fy h1.2 h2.2
 
 theorem vkn_keepsN (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FvCtors Q K.kinds) : ∀ (n : Nat) (k : LK), fvK Q k = true → KeepsN (VKn K C CT n k)
@@ -486,9 +489,10 @@ theorem vkF_noClo_nf (hE : NfCtors Q K.kinds) {R : LK → Value → Value → Pr
     exact any_no_closure_iff.mpr fun x hx => let ⟨_, _, r⟩ := h.2 x hx; hR _ hk r
   case mmap A B k w =>
     cases a <;> cases a' <;> try exact h.elim
+    replace h := h.2
     simp only [contains_function, Bool.or_eq_false_iff]
     refine ⟨any_no_closure_map_iff.mpr fun a b hm => ⟨?_, ?_⟩, hR _ hk.2 h.1⟩
-    · obtain ⟨_, -, r, -⟩ := h.2.2.1 a (mem_entryKeys hm); exact hR _ hk.1 r
+    · obtain ⟨_, -, r, -⟩ := h.2.2.1 a (mem_entryKeys hm); exact hR _ hk.1.1 r
     · obtain ⟨_, r⟩ := h.2.2.2 a b hm; exact hR _ hk.2 r
 
 theorem vkn_noClo_nf (hE : NfCtors Q K.kinds) :
@@ -531,7 +535,7 @@ theorem rels_eqC2_fv (hO : O.Sound) {R : LK → Value → Value → Prop}
 
 theorem vkF_eqC2_fv (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) {R : LK → Value → Value → Prop}
+    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {R : LK → Value → Value → Prop}
     (hR : ∀ k, fvK Q k = true → ∀ {a a' b b'}, R k a a' → R k b b' →
       contains_function a' = false → contains_function b' = false → EqC2 O P a' b') {k : LK}
     (hk : fvK Q k = true) {a a' b b' : Value} (h1 : VKF K C CT R k a a')
@@ -610,7 +614,10 @@ theorem vkF_eqC2_fv (hO : O.Sound)
     rename_i ys e _ _ ys' e'
     have fa' := noClo_map fa
     have fb' := noClo_map fb
-    refine eqC2_map hO (fun a b ha hb => ?_) (fun a b ha hb => ?_)
+    obtain ⟨t1, h1⟩ := h1
+    obtain ⟨t2, h2⟩ := h2
+    refine eqC2_map hO (CMap.keyTag_keysInf t1 hk.1.2 hP) (CMap.keyTag_keysInf t2 hk.1.2 hP)
+      (fun a b ha hb => ?_) (fun a b ha hb => ?_)
     · have key : ∀ {a}, (a ∈ entryKeys xs' ∨ a ∈ entryKeys ys') →
           (∃ x, R k x a) ∧ contains_function a = false := by
         rintro a (ha | ha)
@@ -618,7 +625,7 @@ theorem vkF_eqC2_fv (hO : O.Sound)
         · obtain ⟨x, -, r, -⟩ := h2.2.2.1 _ ha; exact ⟨⟨x, r⟩, noClo_keys fb a ha⟩
       obtain ⟨⟨_, r⟩, f⟩ := key ha
       obtain ⟨⟨_, r'⟩, f'⟩ := key hb
-      exact hR _ hk.1 r r' f f'
+      exact hR _ hk.1.1 r r' f f'
     · have va : (∃ x, R w x a) ∧ contains_function a = false := by
         rcases ha with rfl | ⟨k, hm⟩
         · exact ⟨⟨_, h1.1⟩, fa'.1⟩
@@ -633,24 +640,24 @@ theorem vkF_eqC2_fv (hO : O.Sound)
 
 theorem vkn_eqC2_fv (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) :
+    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) :
     ∀ (n : Nat) (k : LK), fvK Q k = true → ∀ {a a' b b' : Value}, VKn K C CT n k a a' →
       VKn K C CT n k b b' → contains_function a' = false → contains_function b' = false →
       EqC2 O P a' b'
   | 0, _, _, _, _, _, _, h, _, _, _ => h.elim
   | n + 1, _, hk, _, _, _, _, h1, h2, fa, fb =>
-    vkF_eqC2_fv hO hK hE hne (vkn_eqC2_fv hO hK hE hne n) hk h1 h2 fa fb
+    vkF_eqC2_fv hO hK hE hne hP (vkn_eqC2_fv hO hK hE hne hP n) hk h1 h2 fa fb
 
 /-- The semantics compares what values of a kind of `fvK` are lowered to by their normal forms,
 where those contain no functions. -/
 theorem eqC2_fv_low (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : fvK Q k = true)
+    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK} (hk : fvK Q k = true)
     {a a' b b' : Value} (h1 : VK K C k a a' CT) (h2 : VK K C k b b' CT)
     (fa : contains_function a' = false) (fb : contains_function b' = false) : EqC2 O P a' b' := by
   obtain ⟨n, h1⟩ := vk_iff_vkw.mp h1
   obtain ⟨m, h2⟩ := vk_iff_vkw.mp h2
-  exact vkn_eqC2_fv hO hK hE hne (max n m) k hk (vkn_le (Nat.le_max_left _ _) h1)
+  exact vkn_eqC2_fv hO hK hE hne hP (max n m) k hk (vkn_le (Nat.le_max_left _ _) h1)
     (vkn_le (Nat.le_max_right _ _) h2) fa fb
 
 /-- Where the semantics finds what values without functions of a kind of `fvK` are lowered to
@@ -658,13 +665,13 @@ distinct, the values have distinct normal forms, if what they are lowered to con
 functions. -/
 theorem canonD_ne_of_low (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : fvK Q k = true)
+    (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P) {k : LK} (hk : fvK Q k = true)
     {x a y b : Value} (h1 : VK K C k x a CT) (h2 : VK K C k y b CT)
     (fx : contains_function x = false) (fy : contains_function y = false)
     (fa : contains_function a = false) (fb : contains_function b = false) {n : Int}
     (h : O.value_eq P n a b = .Ok false) : canonD x ≠ canonD y := by
   intro e
-  have := (eqC2_fv_low hO hK hE hne hk h1 h2 fa fb).1 n
+  have := (eqC2_fv_low hO hK hE hne hP hk h1 h2 fa fb).1 n
   rw [h, decide_eq_true (vk_canonD_fv_mp hK hE hk h1 h2 fx fy e)] at this
   cases this
 
@@ -686,7 +693,7 @@ without functions (`vk_canonD_fv_mp`), which the semantics of `Ps` compares by t
 forms (`eqC2_fv`). -/
 theorem dist_of_low {Ps : Program} {Cd : Vals} (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : NfCtors Q K.kinds) (hs : NoOwnEq Q K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
+    (hE : NfCtors Q K.kinds) (hs : NoOwnEq Q K.kinds Ps) (hne : ∀ c, sort_equality P c = none) (hP : K.KeysInfIn P)
     (hCd : ∀ g v, Cd g v → contains_function v = true) {k : LK} (hk : nfK Q k = true) :
     ∀ {xs ws : List Value}, List.Forall₂ (fun x w => Has K.kinds Cd k x ∧ VK K C k x w CT) xs ws →
       Dist O P ws → Dist O Ps xs := by
@@ -701,7 +708,7 @@ theorem dist_of_low {Ps : Program} {Cd : Vals} (hO : O.Sound)
     have fw := vk_noClo_nf hE hk hxw.2
     have fv := vk_noClo_nf hE hk hyv.2
     obtain ⟨n, hn⟩ := h1 fw v hv fv
-    have ne := canonD_ne_of_low hO hK hE.fv hne (nfK_fvK hk) hyv.2 hxw.2 fy fx fv fw hn
+    have ne := canonD_ne_of_low hO hK hE.fv hne hP (nfK_fvK hk) hyv.2 hxw.2 fy fx fv fw hn
     exact ⟨0, by rw [(eqC2_fv hO hE.fv hs hCd (nfK_fvK hk) hyv.1 hxw.1 fy fx).1 0,
       decide_eq_false ne]⟩
 
@@ -721,7 +728,7 @@ theorem clK_nfK (hF : ∀ s, E s = true → F s = true) : ∀ {k : LK}, clK E F 
   | .mset _ e, h => clK_nfK hF (k := e) h
   | .mmap _ _ k w, h => by
     simp only [clK, nfK, Bool.and_eq_true] at h ⊢
-    exact ⟨clK_nfK hF (elK_clK hF h.1), clK_nfK hF h.2⟩
+    exact ⟨⟨clK_nfK hF (elK_clK hF h.1.1), h.1.2⟩, clK_nfK hF h.2⟩
   | .tuple ks, h => clKs_nfKs hF (ks := ks) h
   | .data _, h => h
   | .code _, _ | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _
@@ -743,7 +750,7 @@ mutual
 theorem nfK_mono (hQ : ∀ s, Q s = true → Q' s = true) : ∀ {k : LK}, nfK Q k = true → nfK Q' k = true
   | .mset _ e, h => nfK_mono hQ (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [nfK, Bool.and_eq_true] at h ⊢; exact ⟨nfK_mono hQ h.1, nfK_mono hQ h.2⟩
+    simp only [nfK, Bool.and_eq_true] at h ⊢; exact ⟨⟨nfK_mono hQ h.1.1, h.1.2⟩, nfK_mono hQ h.2⟩
   | .tuple ks, h => nfKs_mono hQ (ks := ks) h
   | .tupd _ ks, h => nfKs_mono hQ (ks := ks) h
   | .data _, h => hQ _ h

@@ -73,7 +73,7 @@ theorem mem_of_ibVarTy {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)}, ibVarTy �
 
 /-- The semantics admits the closures that the evaluation of an expression of `lamsPure` makes. -/
 theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : DistinctEv O P)
-    (hAd : AskChecked (.admitted O P) O P) (hE : AskEv (.admitted O P))
+    (hAd : AdmitsPure O P) (hE : AskEv (.admitted O P))
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e := by
   obtain ⟨GT', hGT, hA⟩ := hGT
@@ -83,13 +83,12 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
   simp only [pureParts, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
     Bool.not_eq_true', List.isEmpty_iff] at hl
   obtain ⟨⟨⟨hp, hrd⟩, hcl⟩, hd⟩ := hl
-  refine ⟨.inr (ctxDecl_of_mem fun p hp hx => (hd p hp).resolve_left (by simp [hx])), ?_⟩
   have hdecl : ∀ x T, ibVarTy Δ x = some T → occurs_free x (.Lambda ps b) = true →
       declared_type (pSs P) (erase T) = true :=
     fun x T hT hx => (hd _ (mem_of_ibVarTy hT)).resolve_left (by simp [hx])
   rcases hcl with rfl | hcl
   · cases hT.1 rfl
-    exact hAd _ _ (by simp only [erase, erase_erase, erase_all_erase_all])
+    exact hAd.cloAsk hp
       (admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd hdecl hval)
   obtain ⟨hn1, hn2⟩ := noTyLam_noTy hcl
   have hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
@@ -97,15 +96,15 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
     rw [esubsts_noTy _ (dsubsts_param_types hn1), erase_all_map_erase]
   rw [hps σ, tcE_noTyParams σ hn2, ← hps []] at hb
   rw [hps σ, ← hps []]
-  refine hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs) (hAd _ _ (by simp only [erase, erase_erase,
-    erase_all_erase_all]) ?_)
+  refine (hAd.cloAsk hp ?_).imp (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))
+    (hE _ _ _ (Inox.TypeSubst.ev_tyfree_clo hn1 hn2 tys [] vs))
   exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hrd hbd hdecl hval
 
 /-- `lamsOk_of_pure`, where the oracle admits each closure that type checks. -/
 theorem KeepsAdmitted.lamsOk_sub {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e :=
-  lamsOk_of_pure hO.toSoundRest KeepsAdmitted.distinct KeepsAdmitted.checked KeepsAdmitted.ev hGT h
+  lamsOk_of_pure hO.toSoundRest KeepsAdmitted.distinct KeepsAdmitted.pure KeepsAdmitted.ev hGT h
 
 theorem KeepsAdmitted.lamsOk {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}

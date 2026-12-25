@@ -33,7 +33,7 @@ variable {O : Oracle} {P : Program} {S : FnSpec O P}
 /-- `Steps` whose relation is of admitted values, functions of what `S` asks if one side is, and relates
 the elements of sets. -/
 structure StepsTo (S : FnSpec O P) (R : Ty → Value → Value → Prop) : Prop extends Steps S R where
-  sets : ∀ {T t xs t' ys}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false →
+  sets : ∀ {T t xs t' ys}, ¬ foI P (.SetType T) →
     R (.SetType T) (.SetV t xs) (.SetV t' ys) → SetR (R T) xs ys
   tcv : ∀ {T a b}, R T a b → TCV O P T b
   adm : ∀ {Ts U f g}, R (.FunctionType Ts U) f g → S.adm (.FunctionType Ts U) f →
@@ -96,7 +96,7 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
     | tuple tc => exact ⟨_, _, rfl, rfl, relL_moved hl tb tc (hR.tuple h1) (hR.tuple h2)⟩
   case ADTType s tps =>
     simp only [PerF]
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+    rcases (em (foI P (.ADTType s tps))).symm with hf | hf
     · obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, hl⟩ := (perT_adt hf).1 h
       cases tb with
       | base h => simp [baseV] at h
@@ -109,49 +109,51 @@ theorem per_moved {R : Ty → Value → Value → Prop} (hR : StepsTo S R) {T : 
       obtain ⟨rfl, e2⟩ := hR.adt hf h2 hF
       rw [hF] at hF1 hF2
       cases hF1; cases hF2
-      exact .inr ⟨rfl, _, _, _, _, rfl, rfl, hF, relL_moved hl tb tc e1 e2⟩
-    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+      exact .inr ⟨hf, _, _, _, _, rfl, rfl, hF, relL_moved hl tb tc e1 e2⟩
+    · have h := perT_foI hf (fun _ h => by cases h) h
       exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
-        (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
-          (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
+        (hR.fo hf.1 (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
+          (h.2.trans (hR.fo hf.1 (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   case SetType T =>
     simp only [PerF]
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+    rcases (em (foI P (.SetType T))).symm with hf | hf
     · obtain ⟨-, -, t1, xs, t2, ys, rfl, rfl, hs⟩ := (perT_set hf).1 h
       obtain ⟨t3, zs, rfl, -⟩ := tcv_set tb
       obtain ⟨t4, ws, rfl, -⟩ := tcv_set tc
-      refine .inr ⟨rfl, t3, zs, t4, ws, rfl, rfl, setR_comp (R1 := R T)
+      refine .inr ⟨hf, t3, zs, t4, ws, rfl, rfl, setR_comp (R1 := R T)
         (R2 := fun x z => ∃ y, PerT S T x y ∧ R T y z) (fun _ x _ h ⟨y, h', h''⟩ => ⟨x, y, h', hR.symm h, h''⟩)
         (hR.sets hf (hR.symm h1)) (setR_comp (fun _ y _ h h' => ⟨y, h, h'⟩) hs (hR.sets hf h2))⟩
-    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+    · have h := perT_foI hf (fun _ h => by cases h) h
       exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
-        (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
-          (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
+        (hR.fo hf.1 (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
+          (h.2.trans (hR.fo hf.1 (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   case MapType K V =>
     simp only [PerF]
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
-    · obtain ⟨-, -, hK, k1, t1, xs, d, k2, t2, ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
+    rcases (em (foI P (.MapType K V))).symm with hf | hf
+    · obtain ⟨-, hp, hK, k1, t1, xs, d, k2, t2, ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
+      have hKc := (perTy_rk_map hp (perFo_false hf)).2.2.2
+      have hKp := perFo_key hK hKc
       obtain ⟨k3, t3, zs, e, rfl, -, -, s1, s2⟩ := tcv_map tb
       obtain ⟨k4, t4, ws, e', rfl, -, -, s3, s4⟩ := tcv_map tc
-      obtain ⟨r1, c1⟩ := hR.map hf hK (hR.symm h1)
-      obtain ⟨r2, c2⟩ := hR.map hf hK h2
-      refine .inr ⟨rfl, hK, k3, t3, zs, e, k4, t4, ws, e', rfl, rfl, ⟨d, d', hd, hR.symm r1, r2⟩,
+      obtain ⟨r1, c1⟩ := hR.map hf hKp (hR.symm h1)
+      obtain ⟨r2, c2⟩ := hR.map hf hKp h2
+      refine .inr ⟨hf, hK, hKc, k3, t3, zs, e, k4, t4, ws, e', rfl, rfl, ⟨d, d', hd, hR.symm r1, r2⟩,
         ⟨⟨s1, s3⟩, s2, s4⟩, fun κ => ?_⟩
       refine relC_comp (R1 := R) (R2 := fun T x z => ∃ y, PerT S T x y ∧ R T y z) (R3 := MovedRel S R)
         (fun _ x _ h ⟨y, h', h''⟩ => ⟨x, y, h', hR.symm h, h''⟩) r1 ⟨d', hd, r2⟩
-        (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hK (c1 κ) ?_
+        (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hKp (c1 κ) ?_
       exact relC_comp (R1 := PerT S) (R2 := R) (fun _ y _ h h' => ⟨y, h, h'⟩) hd r2
-        (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hK (hc κ) (c2 κ)
-    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+        (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hKp (hc κ) (c2 κ)
+    · have h := perT_foI hf (fun _ h => by cases h) h
       exact .inl ⟨hf, tcv_valTy tb, tcv_valTy tc,
-        (hR.fo hf (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
-          (h.2.trans (hR.fo hf (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
+        (hR.fo hf.1 (tcv_valTy h.1.1) (tcv_valTy tb) h1).symm.trans
+          (h.2.trans (hR.fo hf.1 (tcv_valTy h.1.2) (tcv_valTy tc) h2))⟩
   all_goals
     have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
       (fun _ _ h => by cases h) (fun _ _ h => by cases h) (fun _ h => by cases h)).1 h).2
     simp only [PerF]
-    exact ⟨h.1, tcv_valTy tb, tcv_valTy tc, (hR.fo h.1 h.2.1 (tcv_valTy tb) h1).symm.trans
-      (h.2.2.2.trans (hR.fo h.1 h.2.2.1 (tcv_valTy tc) h2))⟩
+    exact ⟨h.1, tcv_valTy tb, tcv_valTy tc, (hR.fo (perFo_fo h.1) h.2.1 (tcv_valTy tb) h1).symm.trans
+      (h.2.2.2.trans (hR.fo (perFo_fo h.1) h.2.2.1 (tcv_valTy tc) h2))⟩
 
 theorem forall2_evA {A : Ask} : ∀ {Ts : List Ty} {xs ys : List Value}, TCVLA A P Ts xs → TCVLA A P Ts ys →
     Inox.Equivalent.EVs xs ys →
@@ -202,7 +204,7 @@ theorem stepsTo_ev [KeepsAdmitted O P] (hO : Runs O P) (lo : Ty → Bool) :
     exact setR_evA hx.1 hy.1 h
   refine ⟨⟨fun h => ⟨h.2.1, h.1, Inox.Equivalent.eqv_symm h.2.2⟩, fun h => ?_, fun hf h hF => ?_,
       fun _ hK h => ?_, fun _ h => setR_imp (fun _ _ h => .inl h) (hsets h), fun hT _ _ h => canonD_ev (foVal_of_tcv h.1 hT) h.2.2, fun h hx hr => ?_⟩,
-    fun _ h => hsets h, fun h => h.2.1, fun h hf => ⟨hf.1, hf.2.1, tcva_fn_ask h.2.1, h.2.1⟩⟩
+    fun _ h => hsets h, fun h => h.2.1, fun h hf => ⟨hf.1, hf.2.1, h.2.1⟩⟩
   · obtain ⟨h1, h2, h⟩ := h
     cases h1 with
     | base h => simp [baseV] at h
@@ -253,7 +255,7 @@ theorem selfT_of_ev_results [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW 
   have tr := fun {n : Int} {f : Value} {xs : List Value} {r : Value} (hf : TCV O P (.FunctionType Ts U) f)
       (hx : TCVL O P Ts xs) (hr : apply O P true n f xs = .Ok r) =>
     tcva_apply (fun _ => tcva_eval_at hRun.rest hRun.mono _) hf hx hr
-  have ad : (fnSpec O P).adm (.FunctionType Ts U) g := ⟨p1.1, p1.2.1, tcva_fn_ask hg, hg⟩
+  have ad : (fnSpec O P).adm (.FunctionType Ts U) g := ⟨p1.1, p1.2.1, hg⟩
   refine perT_fn_intro hT ad ad fun xs ys hl => ?_
   have hx := perL_tcvl hl
   have hy := perL_tcvl_right hl

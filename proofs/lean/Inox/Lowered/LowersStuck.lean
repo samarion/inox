@@ -1017,14 +1017,16 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
+    (hLv : Inox.FMono.Lv Gs O Ps A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, S.loose = false → QuantPs S.qtys Θ ps ps' ks → S.quants = true →
+      {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, S.loose = false →
+      QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
+      (guardsE (param_ids ps') gs = [] ∨ (param_ids ps').Nodup) →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →
-          asmC G O P env' ps' b' = some r)
+          asmC G O P env' ps' (quantBody (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b') = some r)
     (hAs : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
       Lowers (S.at Θ) Γ p p' (propK p) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -1057,8 +1059,10 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         TyOk O Θ env → ∀ (fuel : Int), fuel ≤ n →
           fevalA A Gs O Ps fuel env e = .Stuck →
             ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck := by
+  have hAle := hLv.le hO
+  have hAl := hLv.local hO
   have both := lowers_both (A := A) hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-    hAle hAl hA hAs
+    hLv hA hAs
   have hSt : S.strict = true := LSig.strict_of hSP hSL
   have hDom : ∀ {e : LK}, elK S.eqSorts e = true → ∀ {fuel : Int} {a b : Value},
       Has S.kinds Cd e a → Has S.kinds Cd e b → Ran (O.value_eq Ps fuel a b) fun _ => True :=
@@ -2691,7 +2695,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         rw [show peelK .int (signedInt a' w) = signedInt a' w from rfl]
         exact signedInt_stuck (peelK_stuck (hm f hf))⟩
     · cases hs
-  case forallQ ps ps' ks b b' hl hT hqt hb ihb =>
+  case forallQ ps ps' ks gs b b' hl hT hqt hn hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     cases hs
@@ -3374,7 +3378,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
         hTyf (fuel - 1) (by omega)
-        (((hTo A hAle hAl hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).2 hSP).1
+        (((hTo A hLv (hLv.local hO) hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf
+          (fuel - 1)).2 hSP).1
           hbody)
       refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
@@ -4262,7 +4267,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       exact ⟨m0, fun f hf => by
         simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm0 f hf)]⟩
     · cases hs
-  case constMap d d' K V kk w g tps hg hK hV hd ihd =>
+  case constMap d d' K V kk w g tps hg hK hV _ hd ihd =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA, feval_map_entriesA] at hs
     split at hs

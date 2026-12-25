@@ -38,9 +38,9 @@ inductive PrimC where
 deriving DecidableEq
 
 /-- Whether a value is a valid value of a class: a character of a code below 65536, a reduced
-fraction, a string of valid characters, a bit vector whose bits are below its width, and, at widths
-of at least one bit of exponent and two of significand, a floating-point value whose bits are below
-its width and canonical. These are the values of the types of the class. -/
+fraction, a string of valid characters, a bit vector whose bits are below its width, and a
+floating-point value of at least one bit of exponent and two of significand whose bits are below its
+width and canonical. These are the values of the types of the class. -/
 def PrimC.has : PrimC → Value → Bool
   | .unit, .UnitV | .rm, .RoundingModeV _ => true
   | .char, .CharV c => decide (0 ≤ c ∧ c < 65536)
@@ -48,7 +48,7 @@ def PrimC.has : PrimC → Value → Bool
   | .string, .StringV cs => valid_chars cs
   | .bv sg w, .BVV sg' w' x => decide (sg' = sg ∧ w' = w ∧ 0 ≤ x ∧ x < pow2 w)
   | .fp e s, .FPV e' s' x => decide (e' = e ∧ s' = s ∧
-      (1 ≤ e → 2 ≤ s → (0 ≤ x ∧ x < pow2 (e + s)) ∧ fp_canonical e s x = x))
+      (1 ≤ e ∧ 2 ≤ s) ∧ (0 ≤ x ∧ x < pow2 (e + s)) ∧ fp_canonical e s x = x)
   | _, _ => false
 
 /-- The kinds of the operands and results of the operators on primitive values. -/
@@ -71,7 +71,7 @@ it is stuck in the input and in its encoding alike. -/
 inductive PrimOp : Expr → Expr → List Expr → List Expr → List PrimK → PrimK → Prop where
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : PrimOp (.CharLiteral c) (.CharLiteral c) [] [] [] (.prim .char)
   | unit : PrimOp .UnitLiteral .UnitLiteral [] [] [] (.prim .unit)
-  | fpLit {e s b : Int} (h : 0 ≤ fp_canonical e s b ∧ fp_canonical e s b < pow2 (e + s)) :
+  | fpLit {e s b : Int} (hf : 1 ≤ e ∧ 2 ≤ s) (h : 0 ≤ fp_canonical e s b ∧ fp_canonical e s b < pow2 (e + s)) :
       PrimOp (.FPLiteral e s b) (.FPLiteral e s b) [] [] [] (.prim (.fp e s))
   | rne : PrimOp .RoundNearestTiesToEven .RoundNearestTiesToEven [] [] [] (.prim .rm)
   | rna : PrimOp .RoundNearestTiesToAway .RoundNearestTiesToAway [] [] [] (.prim .rm)
@@ -143,9 +143,9 @@ inductive PrimOp : Expr → Expr → List Expr → List Expr → List PrimK → 
       PrimOp (.FPRound m a) (.FPRound m' a') [m, a] [m', a'] [.prim .rm, k] k
   | sqrt {k : PrimK} (m a m' a' : Expr) :
       PrimOp (.Sqrt m a) (.Sqrt m' a') [m, a] [m', a'] [.prim .rm, k] k
-  | fpCast {k : PrimK} (e s : Int) (m a m' a' : Expr) :
+  | fpCast {k : PrimK} (e s : Int) (m a m' a' : Expr) (hf : 1 ≤ e ∧ 2 ≤ s) :
       PrimOp (.FPCast e s m a) (.FPCast e s m' a') [m, a] [m', a'] [.prim .rm, k] (.prim (.fp e s))
-  | fpFromBinary {k : PrimK} (e s : Int) (a a' : Expr) :
+  | fpFromBinary {k : PrimK} (e s : Int) (a a' : Expr) (hf : 1 ≤ e ∧ 2 ≤ s) :
       PrimOp (.FPFromBinary e s a) (.FPFromBinary e s a') [a] [a'] [k] (.prim (.fp e s))
   | fpToBV {k : PrimK} (w : Int) (sg : Bool) (m a m' a' : Expr) :
       PrimOp (.FPToBV w sg m a) (.FPToBV w sg m' a') [m, a] [m', a'] [.prim .rm, k] (.prim (.bv sg w))
@@ -333,16 +333,19 @@ theorem arith_class {c : PrimC} {a v : Value} (ha : c.has a = true)
           exact ⟨rfl, rfl, Valid.bv_range _ _⟩)
        | (simp only [PrimC.has, decide_eq_true_eq, Valid.abs_neg] at ha ⊢; exact ha))
 
-/-- A floating-point value whose bits are in range and canonical at widths of at least one bit of
-exponent and two of significand is valid. -/
-theorem fp_has_of {e s r : Int}
+/-- A floating-point value whose bits are in range and canonical is valid at widths of at least one bit
+of exponent and two of significand. -/
+theorem fp_has_of {e s r : Int} (hf : 1 ≤ e ∧ 2 ≤ s)
     (h : 1 ≤ e → 2 ≤ s → Lowered.FpRange.InR e s r ∧ fp_canonical e s r = r) :
     PrimC.has (.fp e s) (.FPV e s r) = true := by
-  simp only [PrimC.has, decide_eq_true_eq, true_and]; exact h
+  simp only [PrimC.has, decide_eq_true_eq, true_and]; exact ⟨hf, h hf.1 hf.2⟩
 
-theorem fp_of_has {e s x : Int} (h : PrimC.has (.fp e s) (.FPV e s x) = true) (he : 1 ≤ e)
-    (hs : 2 ≤ s) : Lowered.FpRange.InR e s x := by
-  simp only [PrimC.has, decide_eq_true_eq, true_and] at h; exact (h he hs).1
+theorem fp_fmt_of_has {e s x : Int} (h : PrimC.has (.fp e s) (.FPV e s x) = true) : 1 ≤ e ∧ 2 ≤ s := by
+  simp only [PrimC.has, decide_eq_true_eq, true_and] at h; exact h.1
+
+theorem fp_of_has {e s x : Int} (h : PrimC.has (.fp e s) (.FPV e s x) = true) :
+    Lowered.FpRange.InR e s x := by
+  simp only [PrimC.has, decide_eq_true_eq, true_and] at h; exact h.2.1
 
 set_option hygiene false in
 /-- Splits the operands of an operator and the cases of its evaluation. -/
@@ -420,9 +423,9 @@ theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pri
     all_goals (cases he; exact ⟨_, rfl⟩)
   case char h => simp only [fevalA] at he; cases he; simpa [PrimK.Has, PrimC.has] using h
   case unit | rne | rna | rtp | rtn | rtz => simp only [fevalA] at he; cases he; rfl
-  case fpLit h =>
+  case fpLit hf h =>
     simp only [fevalA] at he; cases he
-    exact fp_has_of fun a b => ⟨h, Lowered.FpCanon.canon_canonical⟩
+    exact fp_has_of hf fun a b => ⟨h, Lowered.FpCanon.canon_canonical⟩
   case fpToReal =>
     prim_pre
     obtain ⟨n', d', rfl, h1, h2⟩ := Valid.real_valid he
@@ -449,44 +452,44 @@ theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pri
   case fpAdd | fpSub | fpMul | fpDiv | fpMax | fpMin =>
     prim_pre
     cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_op_range a b (fp_of_has (by assumption) a b)
-      (fp_of_has (by assumption) a b), Lowered.FpCanon.fp_op_canon a b⟩
+    exact fp_has_of (fp_fmt_of_has (by assumption)) fun a b => ⟨Lowered.FpRange.fp_op_range a b (fp_of_has (by assumption))
+      (fp_of_has (by assumption)), Lowered.FpCanon.fp_op_canon a b⟩
   case fpFMA =>
     prim_pre
     cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_fma_range a b (fp_of_has (by assumption) a b),
+    exact fp_has_of (fp_fmt_of_has (by assumption)) fun a b => ⟨Lowered.FpRange.fp_fma_range a b (fp_of_has (by assumption)),
       Lowered.FpCanon.fp_fma_canon a b⟩
   case fpNeg =>
     prim_pre
     cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_neg_range a b (fp_of_has (by assumption) a b),
+    exact fp_has_of (fp_fmt_of_has (by assumption)) fun a b => ⟨Lowered.FpRange.fp_neg_range a b (fp_of_has (by assumption)),
       Lowered.FpCanon.fp_neg_canon a b⟩
   case fpAbs =>
     prim_pre
     cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_abs_range a b (fp_of_has (by assumption) a b),
+    exact fp_has_of (fp_fmt_of_has (by assumption)) fun a b => ⟨Lowered.FpRange.fp_abs_range a b (fp_of_has (by assumption)),
       Lowered.FpCanon.fp_abs_canon a b⟩
   case fpRound =>
     prim_pre
     cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_round_integral_range a b
-      (fp_of_has (by assumption) a b), Lowered.FpCanon.fp_round_integral_canon a b⟩
+    exact fp_has_of (fp_fmt_of_has (by assumption)) fun a b => ⟨Lowered.FpRange.fp_round_integral_range a b
+      (fp_of_has (by assumption)), Lowered.FpCanon.fp_round_integral_canon a b⟩
   case sqrt =>
     prim_pre
     cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_sqrt_range a b
-      (fp_of_has (by assumption) a b), Lowered.FpCanon.fp_sqrt_canon a b⟩
+    exact fp_has_of (fp_fmt_of_has (by assumption)) fun a b => ⟨Lowered.FpRange.fp_sqrt_range a b
+      (fp_of_has (by assumption)), Lowered.FpCanon.fp_sqrt_canon a b⟩
   case fpCast =>
     prim_pre
     cases he
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_cast_range a b
+    exact fp_has_of ⟨by assumption, by assumption⟩ fun a b => ⟨Lowered.FpRange.fp_cast_range a b
       (den_of_has (by assumption)) (by assumption),
       Lowered.FpCanon.fp_cast_canon a b (den_of_has (by assumption)) (by assumption)⟩
   case fpFromBinary =>
     prim_pre
     cases he
     simp only [PrimC.has, decide_eq_true_eq, true_and] at *
-    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_canonical_range a b (by assumption),
+    exact fp_has_of ⟨by assumption, by assumption⟩ fun a b => ⟨Lowered.FpRange.fp_canonical_range a b (by assumption),
       Lowered.FpCanon.canon_canonical⟩
 end
 

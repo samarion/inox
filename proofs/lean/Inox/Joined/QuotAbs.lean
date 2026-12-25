@@ -75,6 +75,11 @@ theorem wrapsIns_eq : ∀ ks : List LK, wrapsIns ks = ks.flatMap wrapsIn
   | [] => rfl
   | k :: ks => by rw [wrapsIns, wrapsIns_eq ks]; rfl
 
+/-- The type in the query of a kind of keys whose type counts as infinite does too. -/
+theorem countless_kindLowTy {nm : Id → Id} {k : LK} (h : keyKindInf k = true) :
+    countless (kindLowTy nm k) = true := by
+  cases k <;> simp only [keyKindInf, Bool.false_eq_true] at h <;> rfl
+
 /-- The constructor `c` of a wrapper is lowered to the only constructor of the datatype that `nm` names,
 of one field of the integers. -/
 def WrapD (D : List Data) (nm : Id → Id) (c : Id) : Prop :=
@@ -253,6 +258,9 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
     have hW := wrapsOk_map hT.2
     have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT.1
     simp only [repKind, Bool.and_eq_true] at hk
+    have ht : countless (erase (kindLowTy nm k)) = true := by
+      rw [erase_frag hT.1]; exact countless_kindLowTy hk.2.2
+    replace hk := hk.1
     have hfo := repKind_foK hk.1
     obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1 hW.2) hk.2
     obtain ⟨xs', h, he⟩ := lowering_maps
@@ -277,7 +285,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
       exact h'.choose_spec
     refine ⟨.MapV (kindLowTy nm k) (kindLowTy nm w) xs' d', ⟨erase_frag hT.1, erase_frag hT.2.1, hT.1,
       hT.2.1, hT.2.2, hd1, hasEs_iff.mpr fun e he => ?_⟩,
-      .map (lookRel_mono (fun _ _ h => h.2) (fun _ _ h => h.2) h) (fun a' b' => (g a' b').1)
+      .map ⟨K.keyTag_countless _ ht, lookRel_mono (fun _ _ h => h.2) (fun _ _ h => h.2) h⟩ (fun a' b' => (g a' b').1)
         (fun a' b' => (g a' b').2) (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1)
         (fun a' b' m => (hg a' b' m).2.2) hd2⟩
     obtain ⟨a', b'⟩ := e
@@ -308,15 +316,15 @@ mutual
 their values: integers, Booleans, codes of function values, the datatypes of `Dc`, whose fields are of such
 kinds (`ClsData`), and tuples of these. Arguments of one lowering are then of one class, and so are the
 results, which are of one lowering. -/
-def clsK (Dc : Id → Bool) : LK → Bool
+def clsLK (Dc : Id → Bool) : LK → Bool
   | .int | .bool | .code _ => true
   | .data s => Dc s
-  | .tuple ks => clsKs Dc ks
+  | .tuple ks => clsLKs Dc ks
   | _ => false
-/-- `clsK` of each kind. -/
-def clsKs (Dc : Id → Bool) : List LK → Bool
+/-- `clsLK` of each kind. -/
+def clsLKs (Dc : Id → Bool) : List LK → Bool
   | [] => true
-  | k :: ks => clsK Dc k && clsKs Dc ks
+  | k :: ks => clsLK Dc k && clsLKs Dc ks
 end
 
 mutual
@@ -345,16 +353,16 @@ def codesIns (dc : List Id) : List LK → List Id
   | k :: ks => codesIn dc k ++ codesIns dc ks
 end
 
-theorem clsKs_all (Dc : Id → Bool) : ∀ ks : List LK, clsKs Dc ks = ks.all (clsK Dc)
+theorem clsLKs_all (Dc : Id → Bool) : ∀ ks : List LK, clsLKs Dc ks = ks.all (clsLK Dc)
   | [] => rfl
-  | k :: ks => by rw [clsKs, clsKs_all Dc ks]; rfl
+  | k :: ks => by rw [clsLKs, clsLKs_all Dc ks]; rfl
 
-/-- The datatypes `Dc` of the kinds of `clsK`, with the dispatchers `dc` of the codes in their values: the
-constructions of a datatype of `Dc` have fields of kinds of `clsK`, with codes of `dc`, at one instance of
+/-- The datatypes `Dc` of the kinds of `clsLK`, with the dispatchers `dc` of the codes in their values: the
+constructions of a datatype of `Dc` have fields of kinds of `clsLK`, with codes of `dc`, at one instance of
 type arguments; they are lowered to constructions, one constructor to one, and are their own
 representatives. -/
 structure ClsData (K : CMap) (C : Codes) (Dc : Id → Bool) (dc : List Id) : Prop where
-  kinds : ∀ c tps s ks, K.kinds c tps = some (s, ks) → Dc s = true → clsKs Dc ks = true
+  kinds : ∀ c tps s ks, K.kinds c tps = some (s, ks) → Dc s = true → clsLKs Dc ks = true
   codes : ∀ c tps s ks, K.kinds c tps = some (s, ks) → Dc s = true → ∀ g ∈ codesIns dc ks, g ∈ dc
   rep : ∀ c tps s ks, K.kinds c tps = some (s, ks) → Dc s = true → ∀ vs, C.rep c tps vs = vs
   ctor : ∀ c tps s ks, K.kinds c tps = some (s, ks) → Dc s = true → ∃ c', K c tps = some c'
@@ -384,16 +392,16 @@ section
 variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {Cd : Vals} {nm : Id → Id}
   {Dc : Id → Bool} {dc : List Id}
 
-/-- The values of the kinds of `clsK` are their own representatives, and they have lowerings of the
+/-- The values of the kinds of `clsLK` are their own representatives, and they have lowerings of the
 types of the kinds in the query, where their function values have codes. -/
 theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT g C) v (.IntV j))
-    (hCD : ClsData K C Dc dc) (hL : KindLow D K Dc nm) (hDO : DataOk D) {k : LK} (hk : clsK Dc k = true)
+    (hCD : ClsData K C Dc dc) (hL : KindLow D K Dc nm) (hDO : DataOk D) {k : LK} (hk : clsLK Dc k = true)
     {v : Value} (h : Has K.kinds Cd k v) (hp : PartsOk D nm k) :
     ∃ w, HasV D w (kindLowTy nm k) ∧ TOwn K C CT k v w ∧ RepV C.rep v v := by
   suffices H : ∀ {k : LK} {v : Value}, Has K.kinds Cd k v →
-      (clsK Dc k = true → PartsOk D nm k → ∃ w, HasV D w (kindLowTy nm k) ∧ TOwn K C CT k v w ∧
+      (clsLK Dc k = true → PartsOk D nm k → ∃ w, HasV D w (kindLowTy nm k) ∧ TOwn K C CT k v w ∧
         RepV C.rep v v) ∧
-        ∀ ks vs, k = .tuple ks → v = .TupleV vs → clsKs Dc ks = true →
+        ∀ ks vs, k = .tuple ks → v = .TupleV vs → clsLKs Dc ks = true →
           FragTys D (ks.map (kindLowTy nm)) → (∀ k ∈ ks, WrapsOk D nm k) →
             ∃ ws, HasVs D ws (ks.map (kindLowTy nm)) ∧ TOwns K C CT ks vs ws ∧ RepVs C.rep vs vs from
     (H h).1 hk hp
@@ -417,7 +425,7 @@ theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT
     refine (fun h => ⟨fun hk hT => ?_, h⟩) ?_
     · intro ks vs h1 h2 hk hF hW
       cases h1; cases h2
-      simp only [clsKs, Bool.and_eq_true] at hk
+      simp only [clsLKs, Bool.and_eq_true] at hk
       obtain ⟨w, a1, a2, a3⟩ := ih.1 hk.1 (partsOk_of_frag hF.1 (hW _ (.head _)))
       obtain ⟨ws, b1, b2, b3⟩ := ihr.2 _ _ rfl rfl hk.2 hF.2 fun k hk => hW k (.tail _ hk)
       exact ⟨w :: ws, ⟨a1, b1⟩, .cons a2 b2, .cons a3 b3⟩
@@ -429,7 +437,7 @@ theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT
       exact ⟨.TupleV ws, by rw [kindLowTy, kindLowTys_map] at hT ⊢; exact ⟨hT, h1⟩, .tuple h2, .tuple h3⟩
   | @data s c tps ks vs hc' _ _ ih =>
     refine ⟨fun hk _ => ?_, fun _ _ h => by cases h⟩
-    simp only [clsK] at hk
+    simp only [clsLK] at hk
     obtain ⟨c', hc''⟩ := hCD.ctor _ _ _ _ hc' hk
     obtain ⟨⟨d, i, fs, hf, hnm, hfs⟩, hwk⟩ := hL _ _ _ _ _ hc' hk hc''
     have hF : FragTys D (ks.map (kindLowTy nm)) := by
@@ -444,12 +452,12 @@ theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT
       .adt (by rw [hCD.rep _ _ _ _ hc' hk]; exact h3)⟩
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
   | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
-    exact ⟨fun hk _ => by simp [clsK] at hk, fun _ _ h => by cases h⟩
+    exact ⟨fun hk _ => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
 /-- `lowersTo_cls` with a tight lowering. -/
 theorem tvk_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT g C) v (.IntV j))
     (hCD : ClsData K C Dc dc) (hL : KindLow D K Dc nm) (hDO : DataOk D) {k : LK}
-    (hk : clsK Dc k = true) {v : Value} (h : Has K.kinds Cd k v) (hp : PartsOk D nm k) :
+    (hk : clsLK Dc k = true) {v : Value} (h : Has K.kinds Cd k v) (hp : PartsOk D nm k) :
     ∃ w, LowTyped D nm k w ∧ TVK K C CT k v w :=
   let ⟨w, h1, h2, h3⟩ := lowersTo_cls hc hCD hL hDO hk h hp
   ⟨w, h1, v, h3, h2⟩

@@ -168,7 +168,7 @@ theorem lamCheck_interps (L : Link) : lamCheck { R with interps := is } L = lamC
   funext p; unfold lamCheck; simp only [Link.laCtx, laTy_interps]; rfl
 
 theorem lrCheck_interps (L : Link) : lrCheck { R with interps := is } L = lrCheck R L := by
-  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_interps]; rfl
+  funext p; unfold lrCheck lrNamed; simp only [Link.laCtx, laTy_interps, simpAlike_interps]; rfl
 
 theorem lcCheck_interps (r : TermSteps) (L : Link) : lcCheck { R with interps := is } r L = lcCheck R r L := by
   funext p; unfold lcCheck; simp only [Link.laCtx, laTy_interps, laCheck_interps]; rfl

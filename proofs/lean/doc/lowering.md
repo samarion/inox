@@ -431,7 +431,9 @@ The solver assumes the typing of the variables of the input. That of a set names
 the set of the others, by variables that the input doesn't have, and that of other types is a call of a
 function that nothing defines. The link leaves these out of the constraint (`dropTypings`,
 `Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
-input is lowered to, and these functions hold of every value. The set may be a field of a variable, or a
+input is lowered to, and these functions hold of every value. It also assumes the typings of the applications
+of functions without a definition, in the middle of a constraint, and the link leaves these out too, as the
+constraint evaluates the applications (`dropCalls`, `Joined/TypedCalls.lean`). The set may be a field of a variable, or a
 component of a tuple in one (`partV_spec`), under constructors that are the only ones of their datatypes. An
 element of a type of a quotient is then its own class (`ownClass_part`, `Joined/QuotClasses.lean`).
 The solver also assumes typings of the results of uninterpreted functions, in the middle of an expression,
@@ -457,7 +459,12 @@ one that a value of the input is lowered to, so that the clauses of the quotient
 (`ClassSig.full`), and of the constructions whose representation is known to satisfy it: those of a
 constructor whose values all do, whatever their fields are (`headInvB`, `Joined/HeadInv.lean`;
 `Certify/Fine.lean`), and those that a call of the class function gives a value (`calledItems`,
-`Certify/BuiltNest.lean`).
+`Certify/BuiltNest.lean`). A refinement of the fields of the query may follow from the invariant of a sort whose values
+hold no quotient, as such values are their own representatives (`ownSort`, `Joined/OwnSorts.lean`).
+
+The certificate may leave out functions of the input that the constraints call, and the equivalence of a quotient
+that only the facts of the steps call: the link adds them to the query without a definition (`Link.withCalls` and
+`withFactEqvs`, `Joined/ExtraCalls.lean`).
 
 A quantifier over a sort without quotients in its values is lowered to one over its datatype, as each
 value of that datatype is one that a value of the sort is lowered to (`quotPairs_up`,
@@ -487,7 +494,7 @@ variables, and variables of sets, maps and tuples of
 quotients, and of datatypes with such fields: the constructions of these have no types to check
 (`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
 different. They take the lambdas that the query names by codes, by constants or by functions of the variables that
-they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors or function values
+they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors, tuples of these or function values
 (`lamsClosed`, `Joined/QuotLink.lean`), those lifted to functions also with lets around them that compute
 scalars from the scalars that they capture (`letsPk`), which have the code of the function value of the lambda
 with the lets around it (`letsFn`, `lamAt_code`), and whose bodies the query states with the lets moved in
@@ -507,10 +514,14 @@ datatypes with an invariant are refused, as the query's value of one need not sa
 or take and give values of datatypes with fields of function types that the program doesn't compare
 (`Link.clsSortL`, `Joined/QuotModel.lean`). They take the comparison of function
 values by the extensional equality at the types that the query compares by their results (`fnXq`,
-`Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The simplified body of a
+`Joined/QuotFnExt.lean`), where the function values that have the same results are one code. The applications of a lambda run its body in the query
+where the equation of the certificate has the lowering of the body (`quotBodyOk`, `Certify/QuotLams.lean`), also
+with the lambdas that the encoder makes of its divisions (`Joined/DivApps.lean`). The simplified body of a
 function stands for its body where the steps only rearrange it (`SameBody.sameBody`), as other steps may select
 from a construction of a quotient. The certificates of these are refused too:
 
+- those with lets around a lambda that the query lifts to a function,
+- those with a lambda whose body divides by zero where the constraints ask what a failing application gives,
 - those that unfold a function whose results are function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
 - those with an invariant on the sort of a quotient itself, or that have sets of values of one whose
@@ -524,6 +535,10 @@ from a construction of a quotient. The certificates of these are refused too:
 - those that assume a quantifier over a quotient, or over values that hold one,
 - those with functions without a definition that the bodies of other functions call, as the solver would have
   to assume that these give results of one class at arguments of one class,
+- those with functions without a definition whose results are of a refined type,
+- those with operations on floating-point numbers,
+- those with quotients whose equivalence is a quantified proposition, as the values of such a quotient have no
+  type in the semantics (`EqEv`, `Joined/LamTR.lean`),
 - those that compare function values by the extensional equality at other types,
 - those with bags of quotients: the input has to be the one with the bags encoded, which is related to
   the input only for the elements that Inox compares by their parts,

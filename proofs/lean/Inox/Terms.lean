@@ -3,7 +3,7 @@ module
 
 public import Inox.Accept
 public import Inox.InstArgs
-public import Inox.TermEq
+public import Inox.TypeOf
 public import Inox.TypingFold
 public import Cpc.SmtTranslate
 import all Cpc.Logos
@@ -2639,8 +2639,10 @@ def constDefs (sts : List Step) : List (Term × Term) :=
 /-- The clauses `(or true (= l l))` of the variables `l` of the lambdas of `r` that no base clause mentions
 and no step defines: those of the lambdas that the solver makes, which the link gives the values of
 their bodies where the input has them (`Inox.Joined.InputRead.addMade`), and those in the bodies of
-lambdas (`FnHints.inner`), or the constants that the steps define these as (`constDefs`). They hold in every
-model. -/
+lambdas (`FnHints.inner`), or the constants that the steps define these as (`constDefs`). A lambda without
+captures that the steps define as a function without parameters, which lifts it (`TermSteps.lifts`), has the
+clause of this function: the solver may apply a part of the body of a lambda of the input as a lambda of its
+own, which the input doesn't have. They hold in every model. -/
 def madeClauses (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
   let baseNames := addClauseNames {} r.base
   let defs := constDefs r.fresh
@@ -2650,7 +2652,17 @@ def madeClauses (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term 
   let vars := (r.lambdas.filterMap (·.args.head?) ++ inner).filter fun l => match asConst (__eo_to_smt l) with
     | some (s, _) => !baseNames.contains s && mentionsNone r.fresh l
     | none => false
-  vars.eraseDups.map fun l =>
+  -- the functions without parameters that the steps define lambdas that the solver applies as
+  let closed := (r.lambdas.filterMap (·.args.head?)).filterMap fun l => (defs.lookup l).filter fun c =>
+    match asConst (__eo_to_smt c) with
+    | some (s, _) => !baseNames.contains s && mentionsNone r.fresh c && !r.lambdas.any (·.args.head? == some c)
+    | none => false
+  let closed := if closed.isEmpty then [] else
+    let fs := (liftedEquations checked).filterMap fun e => match e.term with
+      | .Apply (.Apply (.UOp .eq) c) _ => some c
+      | _ => none
+    closed.filter fs.contains
+  (vars ++ closed).eraseDups.map fun l =>
     .Apply (.Apply (.UOp .or) (.Boolean true))
       (.Apply (.Apply (.UOp .or) (Extend.mkEq l l)) (.Boolean false))
 

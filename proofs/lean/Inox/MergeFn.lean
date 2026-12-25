@@ -679,10 +679,10 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P :
   | leaf h => simp [isLeaf] at h
   | map _ _ =>
   have hK := pm_keyV hkk hks
-  obtain ⟨hxk, hxv⟩ := lookRel_keyV hkk hwk hm1
-  obtain ⟨hyk, hyv⟩ := lookRel_keyV hkk hwk hm2
-  have hd1 := hm1.1
-  have hd2 := hm2.1
+  obtain ⟨hxk, hxv⟩ := lookRel_keyV hkk hwk hm1.2
+  obtain ⟨hyk, hyv⟩ := lookRel_keyV hkk hwk hm2.2
+  have hd1 := hm1.2.1
+  have hd2 := hm2.2.1
   rw [mergeRes_eq hO hne hK hxk hyk] at hr
   cases hr
   have hbs : bind_all [p1, p2, p3] [.SetV A kl, .MapV A1 B1 xs d1, .MapV kt vt ys d2] =

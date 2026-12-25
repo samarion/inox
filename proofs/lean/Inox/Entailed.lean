@@ -235,17 +235,178 @@ theorem verifyDO_eq (eqs : List Equation) (K : List (SmtTerm × Bool)) :
       insertLits_litMap, List.append_assoc]
   all_goals simp only [verifyDO, verifyD, redO_fun h, redM_fun]
 
+/-! ## The testers of a term
+
+`otherTesterM` reads all the literals for each tester that a term has. `TestLits` has the testers that
+are true by the term that they test. -/
+
+/-- The literals that make testers true, by the term that they test: those of `top`, and of `base`. -/
+abbrev TestTab := @Std.HashMap SmtTerm (List (SmtTerm × Bool)) smtBEq _
+
+/-- The term that the literal `p` makes a tester true of. -/
+def testedBy (p : SmtTerm × Bool) : Option SmtTerm := match p with
+  | (.Apply (.DtTester _ _ _) x, true) => some x
+  | _ => none
+
+/-- `m` with the testers that the literals `K` make true. -/
+def insertTests (K : List (SmtTerm × Bool)) (m : TestTab) : TestTab :=
+  K.foldl (fun m p => match testedBy p with
+    | some x => m.insert x (p :: (m[x]?).getD [])
+    | none => m) m
+
+theorem insertTests_other (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat) (x : SmtTerm) :
+    ∀ (K : List (SmtTerm × Bool)) (m : TestTab),
+      otherTesterM (((insertTests K m)[x]?).getD []) s d i x =
+        (otherTesterM K s d i x || otherTesterM ((m[x]?).getD []) s d i x)
+  | [], m => rfl
+  | p :: K, m => by
+    have ih := insertTests_other s d i x K
+    unfold insertTests at ih ⊢
+    rw [List.foldl_cons, ih]
+    have e : otherTesterM (p :: K) s d i x = (otherTesterM [p] s d i x || otherTesterM K s d i x) := by
+      simp [otherTesterM]
+    rw [e, Bool.or_comm (otherTesterM [p] s d i x), Bool.or_assoc]
+    congr 1
+    unfold testedBy
+    split
+    · next x' h =>
+      split at h
+      · next s' d' j _ =>
+        cases h
+        rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful)
+          (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful)]
+        by_cases hx : x' = x
+        · subst hx
+          simp [otherTesterM]
+        · have hb : @BEq.beq _ smtBEq x' x = false :=
+            Bool.eq_false_iff.mpr fun h => hx ((smtBEq_iff _ _).mp h)
+          simp [otherTesterM, hb]
+      · cases h
+    · next h =>
+      have hp : otherTesterM [p] s d i x = false := by
+        obtain ⟨t, b⟩ := p
+        cases b
+        · simp [otherTesterM]
+        · simp only [otherTesterM, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
+          split
+          · simp at h
+          · rfl
+      rw [hp, Bool.false_or]
+
+/-- The testers that some literals make true: those that change with the leaf, and those that don't. -/
+structure TestLits where
+  top : TestTab
+  base : TestTab
+
+/-- `otherTesterM`, in the table `T`. -/
+def TestLits.other (T : TestLits) (s : SmtEval.native_String) (d : SmtDatatypeDecl) (i : SmtEval.native_Nat)
+    (x : SmtTerm) : Bool :=
+  otherTesterM ((T.top[x]?).getD []) s d i x || otherTesterM ((T.base[x]?).getD []) s d i x
+
+/-- `T` with the testers of the literals `L`. -/
+def TestLits.ins (L : List (SmtTerm × Bool)) (T : TestLits) : TestLits := ⟨insertTests L T.top, T.base⟩
+
+/-- `T` gives what the literals `K` give. -/
+def TestLits.Of (T : TestLits) (K : List (SmtTerm × Bool)) : Prop :=
+  ∀ s d i x, T.other s d i x = otherTesterM K s d i x
+
+theorem otherTesterM_append (L K : List (SmtTerm × Bool)) (s : SmtEval.native_String) (d : SmtDatatypeDecl)
+    (i : SmtEval.native_Nat) (x : SmtTerm) :
+    otherTesterM (L ++ K) s d i x = (otherTesterM L s d i x || otherTesterM K s d i x) := List.any_append
+
+theorem TestLits.Of.ins {T : TestLits} {K : List (SmtTerm × Bool)} (h : T.Of K) (L : List (SmtTerm × Bool)) :
+    (T.ins L).Of (L ++ K) := by
+  intro s d i x
+  rw [otherTesterM_append, ← h s d i x]
+  simp only [TestLits.other, TestLits.ins, insertTests_other, Bool.or_assoc]
+
+theorem TestLits.of_base (K : List (SmtTerm × Bool)) : TestLits.Of ⟨∅, insertTests K ∅⟩ K := by
+  intro s d i x
+  simp only [TestLits.other, insertTests_other, Std.HashMap.getElem?_empty]
+  simp [otherTesterM]
+
+/-- `redO`, with the testers in the table `T`. -/
+def redT (m : LitO) (T : TestLits) : SmtTerm → SmtTerm
+  | .ite c a b => lookupOrO m (.ite c a b) fun _ => (match redT m T c with
+    | .Boolean true => redT m T a
+    | .Boolean false => redT m T b
+    | c' =>
+      let ra := redT m T a
+      let rb := redT m T b
+      if ra = rb && __smtx_typeof c = .Bool then ra
+      else .ite c' ra rb)
+  | .not x => lookupOrO m (.not x) fun _ => (match redT m T x with
+    | .Boolean b => .Boolean (SmtEval.native_not b)
+    | x' => .not x')
+  | .or x y => lookupOrO m (.or x y) fun _ => (orR (redT m T x) (redT m T y))
+  | .and x y => lookupOrO m (.and x y) fun _ => (andR (redT m T x) (redT m T y))
+  | .imp x y => lookupOrO m (.imp x y) fun _ => (impR (redT m T x) (redT m T y))
+  | .eq x y =>
+    lookupOrO m (.eq x y) fun _ =>
+      (eqR (redT m T x) (redT m T y))
+  | .Apply (.DtTester s d i) x => lookupOrO m (.Apply (.DtTester s d i) x) fun _ =>
+    (if T.other s d i x then .Boolean false else testerR s d i x)
+  | .Apply (.Apply g y) x => lookupOrO m (.Apply (.Apply g y) x) fun _ =>
+    (match redT m T (.Apply g y) with
+    | .Apply g' y' => .Apply (.Apply g' y') (redT m T x)
+    | _ => .Apply (.Apply g y) (redT m T x))
+  | .Apply f x => lookupOrO m (.Apply f x) fun _ => (.Apply f (redT m T x))
+  | t => lookupOrO m t fun _ => (cmpR t)
+
+theorem redT_fun {T : TestLits} {K : List (SmtTerm × Bool)} (h : T.Of K) (m : LitO) : redT m T = redO m K := by
+  funext t
+  fun_induction redO m K t <;> simp only [redT, h _ _ _ _, *]
+
+/-- `verifyUnderO`, with the testers in the table `T`. -/
+def verifyUnderT (k : List (SmtTerm × Bool) → Bool) (K : List (SmtTerm × Bool)) (m : LitO) (T : TestLits) :
+    SmtTerm → Bool
+  | .or p1 p2 => verifyUnderT k K m T p1 && verifyUnderT k K m T p2
+  | p =>
+    let r := redT m T p
+    r = .Boolean false ||
+      (let L := lits r true ++ lits p true
+       k (unitLitsW (redT (m.ins L) (T.ins L)) (L ++ K) ++ L))
+
+theorem verifyUnderT_eq (k : List (SmtTerm × Bool) → Bool) {K : List (SmtTerm × Bool)} (m : LitO) {T : TestLits}
+    (h : T.Of K) : ∀ p, verifyUnderT k K m T p = verifyUnderO k K m p := by
+  intro p
+  cases p
+  case or p1 p2 => simp only [verifyUnderT, verifyUnderO, verifyUnderT_eq k m h p1, verifyUnderT_eq k m h p2]
+  all_goals simp only [verifyUnderT, verifyUnderO, redT_fun h, redT_fun (h.ins _)]
+
+/-- `verifyDO`, with the testers in the table `T`. -/
+def verifyDT (eqs : List Equation) (d K : List (SmtTerm × Bool)) (m : LitO) (T : TestLits) : SmtTerm → Bool
+  | .imp p q => decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
+      verifyUnderT (fun pre => verifyDT eqs (pre ++ d) K (m.ins pre) (T.ins pre) q) (d ++ K) m T p
+  | φ => decide (redT m T φ = .Boolean true) || eqInst eqs φ ||
+      mpInst eqs (d ++ K) φ || congEq (d ++ K) φ || setSplit (d ++ K) φ || clash d
+
+theorem verifyDT_eq (eqs : List Equation) (K : List (SmtTerm × Bool)) :
+    ∀ (φ : SmtTerm) {d : List (SmtTerm × Bool)} (m : LitO) {T : TestLits}, T.Of (d ++ K) →
+      verifyDT eqs d K m T φ = verifyDO eqs d K m φ := by
+  intro φ d m T h
+  cases φ
+  case imp p q =>
+    simp only [verifyDT, verifyDO]
+    rw [verifyUnderT_eq _ m h]
+    congr 2
+    funext pre
+    exact verifyDT_eq eqs K q _ (by simpa only [List.append_assoc] using h.ins pre)
+  all_goals simp only [verifyDT, verifyDO, redT_fun h]
+
 /-- `verifyD` accepts `φ` from the literals `Kb`, whose table is `mb`, and those of the nodes of
 `T` that have a value in `V` and none in the cache `rc`. -/
 def leafD (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool)) (mb : LitMap)
     (φ : SmtTerm) (T : Refute.Nodes) (V : Refute.Vals) : Bool :=
-  verifyDO eqs (Refute.litsFrom T rc.s.V V) Kb ((LitO.over mb).ins (Refute.litsFrom T rc.s.V V)) φ
+  let L := Refute.litsFrom T rc.s.V V
+  verifyDT eqs L Kb ((LitO.over mb).ins L) (TestLits.ins L ⟨∅, insertTests Kb ∅⟩) φ
 
 theorem leafD_eq (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
     (φ : SmtTerm) (T : Refute.Nodes) (V : Refute.Vals) :
     leafD eqs rc Kb (litMap Kb) φ T V = verifyD eqs (Refute.litsFrom T rc.s.V V) Kb
       (litMap (Refute.litsFrom T rc.s.V V ++ Kb)) φ :=
-  verifyDO_eq eqs Kb φ (LitO.ins_of (LitO.over_of Kb) _)
+  (verifyDT_eq eqs Kb φ _ ((TestLits.of_base Kb).ins _)).trans
+    (verifyDO_eq eqs Kb φ (LitO.ins_of (LitO.over_of Kb) _))
 
 /-- The definitions that the equalities of `K` that are true give of constants that aren't Booleans. -/
 def eqBinds (K : List (SmtTerm × Bool)) : List (SmtEval.native_String × SmtType × SmtTerm) :=
@@ -277,6 +438,11 @@ The equalities between applications, which define no constant, are read by congr
 the parts of applications and of equalities from the inside out by rules that the equalities give
 (`addEq`), and two literals of terms that it makes the same have the same value. -/
 
+/-- The term `t` has the other value than `b`: it is a literal, or it is decided on its own, such as an equality
+of sums of numbers (`Refute.decided`). -/
+def isOther (t : SmtTerm) (b : Bool) : Bool :=
+  decide (t = .Boolean !b) || Refute.decided t == some !b
+
 /-- Rules that replace a term by one of the same value. -/
 abbrev TermMap := @Std.HashMap SmtTerm SmtTerm smtBEq _
 
@@ -287,14 +453,35 @@ def chase (ρ : TermMap) : Nat → SmtTerm → SmtTerm
     | some u => chase ρ n u
     | none => t
 
-/-- `t` with the rules of `ρ` applied to the parts of its applications and equalities, the inner ones
-first. -/
+/-- The number that a sum, a difference, a product or the opposite of numbers is, and other terms as
+they are. -/
+def foldNum : SmtTerm → SmtTerm
+  | .plus (.Numeral a) (.Numeral b) => .Numeral (a + b)
+  | .plus (.Rational a) (.Rational b) => .Rational (a + b)
+  | .neg (.Numeral a) (.Numeral b) => .Numeral (a - b)
+  | .neg (.Rational a) (.Rational b) => .Rational (a - b)
+  | .mult (.Numeral a) (.Numeral b) => .Numeral (a * b)
+  | .mult (.Rational a) (.Rational b) => .Rational (a * b)
+  | .uneg (.Numeral a) => .Numeral (-a)
+  | .uneg (.Rational a) => .Rational (-a)
+  | t => t
+
+/-- `t` with the rules of `ρ` applied to the parts of its applications, equalities, comparisons and
+sums, the inner ones first, where sums of numbers are numbers (`foldNum`). -/
 def congN (ρ : TermMap) : SmtTerm → SmtTerm
   | .Apply f a =>
     let a' := congN ρ a
     let f' := congN ρ f
     chase ρ 100 (if plainHead f && plainHead f' then .Apply f' a' else .Apply f a')
   | .eq x y => .eq (congN ρ x) (congN ρ y)
+  | .lt x y => .lt (congN ρ x) (congN ρ y)
+  | .leq x y => .leq (congN ρ x) (congN ρ y)
+  | .gt x y => .gt (congN ρ x) (congN ρ y)
+  | .geq x y => .geq (congN ρ x) (congN ρ y)
+  | .plus x y => chase ρ 100 (foldNum (.plus (congN ρ x) (congN ρ y)))
+  | .neg x y => chase ρ 100 (foldNum (.neg (congN ρ x) (congN ρ y)))
+  | .mult x y => chase ρ 100 (foldNum (.mult (congN ρ x) (congN ρ y)))
+  | .uneg x => chase ρ 100 (foldNum (.uneg (congN ρ x)))
   | t => chase ρ 100 t
 
 /-- The order in which `addEq` keeps the terms of a class: literals, then constants, then
@@ -306,13 +493,14 @@ def congRank : SmtTerm → Nat
   | _ => 3
 
 /-- `ρ` with a rule for the literal `p` where it is a true equality of terms that `ρ` keeps apart, or
-an application, which has the value of the literal. -/
+an application, which has the value of the literal. Two literals stay apart: their equality is false. -/
 def addEq (ρ : TermMap) (p : SmtTerm × Bool) : TermMap :=
   match p with
   | (.eq x y, true) =>
     let x' := congN ρ x
     let y' := congN ρ y
-    if smtBEq.beq x' y' || decide (__smtx_typeof x = .None) || decide (__smtx_typeof x = .RegLan) then ρ
+    if smtBEq.beq x' y' || decide (__smtx_typeof x = .None) || decide (__smtx_typeof x = .RegLan) ||
+        congRank x' == 0 && congRank y' == 0 then ρ
     else if congRank x' ≤ congRank y' then ρ.insert y' x' else ρ.insert x' y'
   | (.Apply f a, b) => match congN ρ (.Apply f a) with
     | .Boolean _ => ρ
@@ -333,7 +521,7 @@ def valOf (m : LitMap) (t : SmtTerm) : Option Bool :=
   | some b => some b
   | none => match red [] t with
     | .Boolean b => some b
-    | _ => none
+    | _ => Refute.decided t
 
 /-- The atoms of `T` without a value in `V`, with those that they have by the rules of `ρ` and the
 literals of `m`. -/
@@ -358,7 +546,7 @@ def congClash (T : Refute.Nodes) : Nat → Refute.Vals → Bool
     !ρ.isEmpty &&
       let B := A.map fun p => (congN ρ p.1, p.2)
       let m := litMap B
-      (B.any fun p => m[p.1]? == some !p.2 || decide (red [] p.1 = .Boolean !p.2)) ||
+      (B.any fun p => m[p.1]? == some !p.2 || isOther (red [] p.1) p.2) ||
         let l := congAdds T V ρ m
         !l.isEmpty &&
           let s := visitAll T (Refute.PState.assignAll ⟨V, [], false⟩ l)
@@ -372,7 +560,7 @@ The atoms of a search share most of their subterms: `redAnyT` reduces each of th
 (`redDefs`). -/
 def redAny (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO)
     (K ps : List (SmtTerm × Bool)) : Bool :=
-  ps.any fun p => decide (redDefs σ m K 4 p.1 = .Boolean !p.2)
+  ps.any fun p => isOther (redDefs σ m K 4 p.1) p.2
 
 section Shared
 
@@ -537,7 +725,7 @@ def redAnyL (T : StepTab σ m K) : List (SmtTerm × Bool) → Bool
   | [] => false
   | p :: ps =>
     let (u, T) := redDefsT T 4 p.1
-    decide (u = .Boolean !p.2) || redAnyL T ps
+    isOther u p.2 || redAnyL T ps
 
 theorem redAnyL_eq (ps : List (SmtTerm × Bool)) : ∀ T : StepTab σ m K, redAnyL T ps = redAny σ m K ps := by
   induction ps with
@@ -903,6 +1091,27 @@ theorem eval_chase {M : SmtModel} {ρ : TermMap} (h : RulesSound M ρ) :
     · next u hu => rw [eval_chase h n u, h t u hu]
     · rfl
 
+/-- What `isOther` says of a term is its value. -/
+theorem isOther_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {t : SmtTerm} {b : Bool}
+    (h : isOther t b = true) : __smtx_model_eval M t = SmtValue.Boolean !b := by
+  simp only [isOther, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  rcases h with rfl | h
+  · simp [__smtx_model_eval]
+  · exact Refute.decided_sound hty hwf h
+
+theorem eval_foldNum (M : SmtModel) (t : SmtTerm) :
+    __smtx_model_eval M (foldNum t) = __smtx_model_eval M t := by
+  unfold foldNum
+  split
+  case h_9 => rfl
+  all_goals simp [__smtx_model_eval, __smtx_model_eval_plus, __smtx_model_eval__,
+    __smtx_model_eval_mult, __smtx_model_eval_uneg, native_zplus, native_zmult, native_zneg]
+  · exact Rat.cast_add _ _
+  · exact Int.sub_eq_add_neg
+  · exact (Rat.cast_sub _ _).trans (sub_eq_add_neg _ _)
+  · exact Rat.cast_mul _ _
+  · exact Rat.cast_neg _
+
 theorem eval_congN {M : SmtModel} {ρ : TermMap} (h : RulesSound M ρ) (t : SmtTerm) :
     __smtx_model_eval M (congN ρ t) = __smtx_model_eval M t := by
   cases t
@@ -916,8 +1125,18 @@ theorem eval_congN {M : SmtModel} {ρ : TermMap} (h : RulesSound M ρ) (t : SmtT
       simp only [Bool.and_eq_true] at hp
       rw [eval_apply_plain M hp.1, eval_apply_plain M hp.2, ha, hf]
     · cases f <;> simp only [__smtx_model_eval, ha]
-  case eq x y =>
-    simp only [congN, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case eq x y => simp only [congN, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case lt x y => simp only [congN, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case leq x y => simp only [congN, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case gt x y => simp only [congN, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case geq x y => simp only [congN, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case plus x y =>
+    simp only [congN, eval_chase h, eval_foldNum, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case neg x y =>
+    simp only [congN, eval_chase h, eval_foldNum, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case mult x y =>
+    simp only [congN, eval_chase h, eval_foldNum, __smtx_model_eval, eval_congN h x, eval_congN h y]
+  case uneg x => simp only [congN, eval_chase h, eval_foldNum, __smtx_model_eval, eval_congN h x]
   all_goals
     unfold congN
     exact eval_chase h _ _
@@ -947,7 +1166,7 @@ theorem addEq_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {ρ : 
       simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hc
       have he : __smtx_model_eval M (congN ρ x) = __smtx_model_eval M (congN ρ y) := by
         rw [eval_congN h, eval_congN h]
-        exact eval_of_eq_true hty hwf hp hc.1.2 hc.2
+        exact eval_of_eq_true hty hwf hp hc.1.1.2 hc.1.2
       split
       · exact rules_insert h he.symm
       · exact rules_insert h he
@@ -992,7 +1211,7 @@ theorem valOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
       cases h
       rw [← eval_red hty hwf (K := []) (fun _ h => absurd h List.not_mem_nil) t, hb]
       simp only [__smtx_model_eval]
-    · cases h
+    · exact Refute.decided_sound hty hwf h
 
 /-- No model has the values of the nodes that `congClash` accepts. -/
 theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
@@ -1008,7 +1227,7 @@ theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
       obtain ⟨q0, hq0, rfl⟩ := List.mem_map.mp hq
       rw [eval_congN hρ]
       exact hA q0 hq0
-    simp only [congClash, Bool.and_eq_true, List.any_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    simp only [congClash, Bool.and_eq_true, List.any_eq_true, Bool.or_eq_true,
       beq_iff_eq] at h
     obtain ⟨-, ⟨p, hp, he⟩ | ⟨-, h⟩⟩ := h
     · have h1 := hB p hp
@@ -1018,8 +1237,8 @@ theorem congClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
         rw [h1] at h2
         simp at h2
       · have h2 := eval_red hty hwf (K := []) (fun _ h => absurd h List.not_mem_nil) p.1
-        rw [he, h1] at h2
-        simp [__smtx_model_eval] at h2
+        rw [isOther_sound hty hwf he, h1] at h2
+        simp at h2
     · have hs := Refute.visits_sound hty hwf hT
         ((List.range T.size).reverse ++ List.range T.size ++ (List.range T.size).reverse)
         (Refute.assignAll_sound (congAdds T V (congRules (Refute.atomLits T V) 8 ∅) (litMap _))
@@ -1167,7 +1386,7 @@ theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
   have hK := withFlips_sound hL
   have hR0 := addRoots_sound hty hwf _ (∅, []) hL0 (fun t u h => by simp at h)
   have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hL hR0
-  simp only [leafClash, redAny, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+  simp only [leafClash, redAny, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true] at h
   rcases h with (((h | ⟨p, hp, h⟩) | ⟨t, -, p, hp, h⟩) | ⟨-, p, hp, he⟩) | h
   rotate_right
   · exact congClash_false hty hwf hT 4 hV h.2
@@ -1178,8 +1397,8 @@ theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
   have hσ := List.forall_mem_append.mpr ⟨eqBinds_sound hty hwf hK, eqBinds_sound hty hwf hK0⟩
   have h1 := eval_redDefs hty hwf (kSound_append hK hK0) (LitO.ins_of (LitO.over_of _) _) hσ 4 p.1
   simp only [leafBase] at he
-  rw [he, Refute.atomLits_sound hV p hp] at h1
-  simp [__smtx_model_eval] at h1
+  rw [isOther_sound hty hwf he, Refute.atomLits_sound hV p hp] at h1
+  simp at h1
 
 /-- What `entailedBy` accepts holds. -/
 theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel}

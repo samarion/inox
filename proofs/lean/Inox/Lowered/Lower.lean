@@ -525,7 +525,7 @@ def selectAt (S : LSig) (ra : Option (Expr × LK)) (i : Int) : Option (Expr × L
 (`LSig.qtys`). -/
 def LSig.quantTy (S : LSig) (T : Ty) : Ty :=
   match S.qtys (tyAt S.tenv T) with
-  | some (T', _) => if keptTy (tyAt S.tenv T) then tyAt S.tenv T else T'
+  | some (T', _, _) => if keptTy (tyAt S.tenv T) then tyAt S.tenv T else T'
   | none => tyAt S.tenv T
 
 /-- The parameters of the quantifier of the query for those, `ps`, of a quantifier of the input, under
@@ -903,7 +903,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .FiniteMap ps d K V =>
     match S.kindAt K, S.kindAt V, S.constOf K V with
     | some kk, some w, some g =>
-      if S.consts g then do
+      if S.consts g && (S.constKey g).any (S.keyTyB (S.storedTy K)) then do
         let d' ← atK (rec Γ d) w
         let base := Expr.FunctionInvocation g [] [d']
         let km := LK.mmap (S.storedTy K) (S.storedTy V) kk w
@@ -1124,10 +1124,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | none => none
   | .Forall ps b =>
     match if S.loose then none else quantKs S ps (S.quantParams ps (param_ids ps)) with
-    | some ks =>
+    | some (ks, gs) =>
       (atK (rec (forallsCtx Γ (param_ids ps)
           (param_ids (S.quantParams ps (param_ids ps))) ks) b) (propK b)).map
-        fun b' => (.Forall (S.quantParams ps (param_ids ps)) b', .any)
+        fun b' => (.Forall (S.quantParams ps (param_ids ps)) (quantBody (Inox.FMono.propForm b)
+          (guardsE (param_ids (S.quantParams ps (param_ids ps))) gs) b'), .any)
     | none => none
   | .PropAssume p a => do
     let p' ← if S.propAsm then atK (rec Γ p) (propK p) else none

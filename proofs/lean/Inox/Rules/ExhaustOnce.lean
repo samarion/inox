@@ -2,7 +2,7 @@
 module
 
 public import Inox.Reached.Fields
-public import Inox.TermEq
+public import Inox.TypeOf
 import all Cpc.SmtEval
 import all Cpc.SmtModelDefs
 

@@ -37,7 +37,7 @@ include hO hTW
 environment. -/
 theorem has_type_told {T : Ty} (hT : Told P T) (E : List Binding) (v : Value) :
     O.has_type P (.Env [] E) v T = true ↔ TCV O P T v := by
-  rcases toldTy_cases hT with h | ⟨hP, h⟩
+  rcases toldTy_cases hT with ⟨h, -⟩ | ⟨hP, h⟩
   · exact has_type_fc hO hTW _ T v E (Nat.lt_succ_self _) h
   · exact has_type_knR hO hTW (partFns_iff.1 (hP.resolve_right (by simp))) T h E v
 
@@ -45,6 +45,14 @@ theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List B
     (xs : List Value) : O.have_types P (.Env [] E) xs Ts = true ↔ TCVL O P Ts xs := by
   rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
   exact forall₂_congr_mem fun v _ T hm => has_type_told hO hTW (hT T hm) E v
+
+omit [KeepsAdmitted O P] in
+/-- The semantics gives the types of `shTy` exactly the values of type-checked closures, also at
+maps with keys of finite types, which `toldTy` leaves out. -/
+theorem have_types_sh {Ts : List Ty} (hT : ∀ T ∈ Ts, Sh P T) (E : List Binding)
+    (xs : List Value) : O.have_types P (.Env [] E) xs Ts = true ↔ TCVL O P Ts xs := by
+  rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
+  exact forall₂_congr_mem fun v _ T hm => has_type_sh_tcv hO hTW (hT T hm) E v
 
 theorem argsTold_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) : ArgsTold (.admitted O P) O P Ts :=
   have_types_told hO hTW hT []
@@ -56,24 +64,11 @@ omit [KeepsAdmitted O P] in
 /-- The types of `extTyOf` are those of `ext_iff_csame`, if the semantics gives those of `toldTy`
 exactly the values that the classes speak of. -/
 theorem extT_of_told [ByResults] {lo : List Ty} {part on : Bool} (h : ∀ T, toldTy lo part on (pCs P) (pSs P) T = true →
-    ∀ v, O.has_type P (.Env [] []) v T = true ↔ CVal O P T v) :
-    ∀ {T : Ty}, extTyOf lo part on (pCs P) (pSs P) T = true → ExtT O P T
-  | .FunctionType Ts U, hT => by
-    simp only [extTyOf, Bool.and_eq_true, List.all_eq_true] at hT
-    refine .fn (fun xs => ?_) (extT_of_told h hT.2)
+    ∀ v, O.has_type P (.Env [] []) v T = true ↔ CVal O P T v)
+    {T : Ty} (hT : extTyOf lo part on (pCs P) (pSs P) T = true) : ExtT O P T :=
+  byResults_rec (M := ExtT O P) .fo .tuple (fun hTs hU => .fn (fun xs => by
     rw [Inox.Lowered.have_types_iff hO hTW, vals_iff_forall₂]
-    exact forall₂_congr_mem fun v _ T hm => h T (hT.1 T hm) v
-  | .TupleType Ts, hT => by
-    simp only [extTyOf, extTysOf_iff] at hT
-    exact .tuple fun T hm =>
-      have := List.sizeOf_lt_of_mem hm
-      extT_of_told h (hT T hm)
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
-  | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    .fo (by simpa only [extTyOf] using h)
+    exact forall₂_congr_mem fun v _ T hm => h T (hTs T hm) v) hU) .adt hT
 
 /-- Where the classes go by results, the semantics gives the types of `toldTy` exactly the values that
 are the same as themselves as functions, in every environment. -/
@@ -87,7 +82,10 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
   by_cases on : ByResults.on
   · refine hR on T ?_ E v
     have ht := toldTy_tight (part := partFns P) (by simpa only [ToldR, on] using hT)
-    rcases toldTy_cases hT with h | ⟨-, h⟩ <;> simp [toldTy, h, ht]
+    rcases toldTy_cases hT with ⟨h, hk⟩ | ⟨-, h⟩
+    · simp [toldTy, h, hk, ht]
+    · rw [on] at h
+      simp [toldTy, h, ht]
   · refine (has_type_told hO hTW (by simpa [Told, ToldR, toldTy, on] using hT) E v).trans
       ⟨fun h => ⟨h, fun on' => (on on').elim⟩, And.left⟩
 

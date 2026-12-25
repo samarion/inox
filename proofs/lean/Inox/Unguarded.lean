@@ -221,12 +221,16 @@ theorem call_unguarded_false (P : Program) (n : Int) (f : Id) (tps : List Ty)
 theorem call_unguarded_false_eq (P : Program) : call O.unguarded P false = call O P false := by
   funext n f tps tenv vs; exact call_unguarded_false P n f tps tenv vs
 
+set_option smartUnfolding false in
+theorem keys_cover_unguarded : keys_cover O.unguarded = keys_cover O := by
+  with_unfolding_all rfl
+
 /-- The oracle by which every assumption holds is as sound as `O` on the rest. -/
 theorem Oracle.SoundRest.unguarded (hO : O.SoundRest) : O.unguarded.SoundRest :=
   { hO with
     value_eq := fun P fuel a b => by
       show O.value_eq P fuel a b = _
-      exact (hO.value_eq P fuel a b).trans (by rw [call_unguarded_false_eq]; rfl) }
+      exact (hO.value_eq P fuel a b).trans (by rw [call_unguarded_false_eq, keys_cover_unguarded]; rfl) }
 
 theorem eval_unguarded_false_eq : eval O.unguarded P false = eval O P false := by
   funext n env e; exact eval_unguarded_false P n env e
