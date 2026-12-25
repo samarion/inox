@@ -14,6 +14,7 @@ public import Inox.Joined.CollDistinct
 public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
+public import Inox.BagInput.GuardQuery
 public import Inox.Certify.SelfsLaws
 import all Inox.Semantics
 import all Cpc.Logos
@@ -455,9 +456,11 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     · next L C hv =>
       split at h
       · next hK =>
-        obtain ⟨⟨hK, hun⟩, hnone⟩ := by simpa only [Bool.and_eq_true] using hK
-        refine Inox.BagInput.no_solution_of_admCheck hO hRsp hEC (hTW R0.program) hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit
-          fun O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
+        obtain ⟨⟨⟨hK, hun⟩, hnone⟩, hgu⟩ := by simpa only [Bool.and_eq_true] using hK
+        refine Inox.BagInput.no_solution_of_admCheck_any hO hRsp hEC (hTW R0.program) hAA hLL hv hK is hfit.declared
+          hfit.pure hfit.sigs hit (fun _ => Inox.BagInput.guardTransfer_of_unused hO hRsp hEC (hTW R0.program) hAA hLL hgu
+            hfit.declared hfit.pure hfit.sigs hit)
+          fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
         let _ : ByResults := ⟨false, [], []⟩
         exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ ⟨hit1, hfit1⟩ hKA (selfsB_sound hnone _) vs
