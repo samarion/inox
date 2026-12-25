@@ -929,22 +929,25 @@ theorem apply_congr_at {O O' : Oracle} {Q : Program} (h : O.SameAt O' Q) (n : In
   rw [apply.eq_def, apply.eq_def]
   simp only [eval_congr_at h]
 
-/-- What the encoded program types without refinements relates to values that the input does: the results of the encoding
-`f'` of a function `f` of the input are of the type of the result of `T'`, where those of `f` are of that of `T`. -/
-theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+/-- `resultsRefined_ref` from what the checks give: the input has no assumptions, the encoded types of the parameters
+are of `argTyOk`, their tuple has values alike in both programs (`ArgAlike`) that the input keeps (`plainS`), and the
+type of the results encodes to that of `T'` in the scope of the parameters of the dependent type (`CovEnc`). -/
+theorem resultsRefined_ref_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
-    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
-    (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
-    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plain plainS : Ty → Prop}
-    (hpl : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
+    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    {Ls : List LambdaEntry} {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
-    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C))
-    (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names
-      (relAt (varOracle O C R0 Re Ls) C R0 Re) (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C))
-    (hTe : typesBelow C C.elems = true) {T T' : Ty} {k : Kind} (hA : isArrow T = true) (hA' : isArrow T' = true)
-    (hee : erase T' = encTy C.names (erase T)) (htf : tidyFree (keptAt C.names (sigOf C)) T = true) (hck : resultsRefCheck C F R0 Re T T' k = true)
+    {T T' : Ty} {k : Kind} (hA : isArrow T = true) (hA' : isArrow T' = true)
+    (hee : erase T' = encTy C.names (erase T)) (htf : tidyFree (keptAt C.names (sigOf C)) T = true)
+    {ks : List Kind} {k' : Kind} {Γ : List (Id × Kind)} (hkf : k = .fn ks k') (hasm : C.sig.asms = false)
+    (hta : (erase_all (paramTysOf T')).all (argTyOk Re.ctors Re.sorts) = true)
+    (hal : ArgAlike (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+      (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)
+      (.TupleType (erase_all (paramTysOf T))) (.tuple ks))
+    (hadS : plainS (.TupleType (erase_all (paramTysOf T)))) (hΓ : resScope T T' ks = some Γ)
+    (enc : CovEnc (varOracle O C R0 Re Ls) C R0 Re none false Γ (resTyOf T) (resTyOf T') k')
     {ps : List Param} {b : Expr} {f' : Value}
     (hr : RelA (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) (erase T) k (.ClosureV ps b (.Env [] [])) f')
@@ -965,38 +968,9 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have h := hsc
     simp only [varSigCheck, Bool.and_eq_true] at h
     exact h.1.1
-  simp only [resultsRefCheck, Bool.and_eq_true, Bool.not_eq_true'] at hck
-  obtain ⟨⟨hasm, hta⟩, hck⟩ := hck
-  split at hck
-  on_goal 2 => cases hck
-  next ks k =>
-  simp only [Bool.and_eq_true] at hck
-  obtain ⟨hft, hck⟩ := hck
-  split at hck
-  on_goal 2 => cases hck
-  next Γ hΓ =>
-  have hasE : erase_all (erase_all (paramTysOf T)) = erase_all (paramTysOf T) := erase_all_erase_all _
+  subst hkf
   have heT : erase (.TupleType (erase_all (paramTysOf T))) = .TupleType (erase_all (paramTysOf T)) := by
-    simp only [erase, hasE]
-  have hft' := hft
-  simp only [argFnTyCheck, Bool.and_eq_true] at hft'
-  have hal := (argFn_alike hO hTW hR hok h hi hc hU hne htot hsc hbl how hel hEx hk hY hTe hcov hft'.1 hft'.2 heT).2.1
-  -- the types of the arguments that the input admits
-  have hadS : plainS (.TupleType (erase_all (paramTysOf T))) := by
-    obtain ⟨h1, -⟩ := argFnTyCheck_sound (ok := fun i => OwnedC (varOracle O C R0 Re Ls) Re.program C.names
-        (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
-        OwnedBack (varOracle O C R0 Re Ls) R0.program (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i)
-      (fun i hi => ⟨own_of_check hbl hB hfx how i hi,
-        ownedBack_of_checkedAt hbl hfx hB.toBaseCore (List.all_eq_true.1 how i hi)⟩)
-      (fun i hm => And.intro (elems_of_check hO1 hT1 hok h hi hc hbl hel i hm)
-        (elemsBack_of_check hO1 hT1 hok h hi hc hbl hel
-          (fun d hd => hpl _ (hB.sortsS _ d.1 d.2 hd).1) i hm)) hft
-    exact hkS.plain _ _ (h1.move (sigOf_extends hfa)) heT
-  have enc := refTy_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW hTe hcov
-    (I := encInsts C F (detInsts C R0.program Re.program) R0.program Re.program C.elems) rfl rfl
-    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
-      hTe hcov (a, s, args, args', k) hm) (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) hck none (fun h => by cases h)
-    fun _ => rfl
+    simp only [erase, erase_all_erase_all]
   have hty1 : ∀ env v t, (varOracle O C R0 Re Ls).has_type R0.program env v t = O.has_type R0.program env v t :=
     encOracle_has_type
   have hlS : (varOracle O C R0 Re Ls).lambdas R0.program = O.lambdas R0.program := by
@@ -1051,6 +1025,68 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨bs, hbs, hV⟩ := varsRel_bind (varsRel_nil [] []) hw hwe hb'
     simp only [List.append_nil] at hV
     exact RefEnc.pair enc rfl _ _ r r' hV hrr (.free htu) (by rw [hty1]; exact hres bs hbs)
+
+/-- What the encoded program types without refinements relates to values that the input does: the results of the encoding
+`f'` of a function `f` of the input are of the type of the result of `T'`, where those of `f` are of that of `T`
+(`resultsRefined_ref_enc`). -/
+theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
+    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) {n : Nat}
+    (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plain plainS : Ty → Prop}
+    (hpl : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
+    (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C))
+    (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names
+      (relAt (varOracle O C R0 Re Ls) C R0 Re) (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C))
+    (hTe : typesBelow C C.elems = true) {T T' : Ty} {k : Kind} (hA : isArrow T = true) (hA' : isArrow T' = true)
+    (hee : erase T' = encTy C.names (erase T)) (htf : tidyFree (keptAt C.names (sigOf C)) T = true) (hck : resultsRefCheck C F R0 Re T T' k = true)
+    {ps : List Param} {b : Expr} {f' : Value}
+    (hr : RelA (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
+      (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) (erase T) k (.ClosureV ps b (.Env [] [])) f')
+    (hs : ResultsRefined O R0 T (.ClosureV ps b (.Env [] []))) :
+    ResultsRefined (varOracle O C R0 Re Ls) Re T' f' := by
+  have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hcov := tysAt_cover hO1 hT1 hok h hi hc (Q := (sigOf C).quant)
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
+  simp only [resultsRefCheck, Bool.and_eq_true, Bool.not_eq_true'] at hck
+  obtain ⟨⟨hasm, hta⟩, hck⟩ := hck
+  split at hck
+  on_goal 2 => cases hck
+  next ks k =>
+  simp only [Bool.and_eq_true] at hck
+  obtain ⟨hft, hck⟩ := hck
+  split at hck
+  on_goal 2 => cases hck
+  next Γ hΓ =>
+  have hasE : erase_all (erase_all (paramTysOf T)) = erase_all (paramTysOf T) := erase_all_erase_all _
+  have heT : erase (.TupleType (erase_all (paramTysOf T))) = .TupleType (erase_all (paramTysOf T)) := by
+    simp only [erase, hasE]
+  have hft' := hft
+  simp only [argFnTyCheck, Bool.and_eq_true] at hft'
+  have hal := (argFn_alike hO hTW hR hok h hi hc hU hne htot hsc hbl how hel hEx hk hY hTe hcov hft'.1 hft'.2 heT).2.1
+  -- the types of the arguments that the input admits
+  have hadS : plainS (.TupleType (erase_all (paramTysOf T))) := by
+    obtain ⟨h1, -⟩ := argFnTyCheck_sound (ok := fun i => OwnedC (varOracle O C R0 Re Ls) Re.program C.names
+        (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
+        OwnedBack (varOracle O C R0 Re Ls) R0.program (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i)
+      (fun i hi => ⟨own_of_check hbl hB hfx how i hi,
+        ownedBack_of_checkedAt hbl hfx hB.toBaseCore (List.all_eq_true.1 how i hi)⟩)
+      (fun i hm => And.intro (elems_of_check hO1 hT1 hok h hi hc hbl hel i hm)
+        (elemsBack_of_check hO1 hT1 hok h hi hc hbl hel
+          (fun d hd => hpl _ (hB.sortsS _ d.1 d.2 hd).1) i hm)) hft
+    exact hkS.plain _ _ (h1.move (sigOf_extends hfa)) heT
+  have enc := refTy_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW hTe hcov
+    (I := encInsts C F (detInsts C R0.program Re.program) R0.program Re.program C.elems) rfl rfl
+    (fun a s args args' k hm => encInsts_sound hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW
+      hTe hcov (a, s, args, args', k) hm) (D := []) (m0 := none) (fun _ _ _ _ _ h => by cases h) hck none (fun h => by cases h)
+    fun _ => rfl
+  exact resultsRefined_ref_enc hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hkS hA hA'
+    hee htf rfl hasm hta hal hadS hΓ enc hr hs
 
 /-- **An encoded interpretation without a guard is of the declared type of the encoded input**, from what the
 encodings of the types say rather than from the checks that give it: the encoding of an interpretation of the input,
@@ -1172,6 +1208,47 @@ theorem encInterp_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   · exact resultsRefined_of hO1 hT1 hA' hft (.inr h3)
   · exact resultsRefined_ref hO hTW hR hTWF hok h hi' hc hU hne htot hsc hbl how hel hf hEx hplS hk hkS hY hD hW htb hA
       hA' hee htf h3 hr hs
+
+/-- **What `GenPastRes` is to come from**: at each instance past `top C`, where the encoded input is total, what
+`resultsRefCheck` gives below `top C` (`resultsRefined_ref_enc`): the input has no assumptions, the encoded types of
+the parameters are of `argTyOk`, their tuple has values alike in both programs that the input keeps (`plainS`), and
+the type of the results encodes in the scope of the parameters of the dependent type (`CovEnc` at `Γ`). -/
+def GenPastResEnc (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) (plainS : Ty → Prop) : Prop :=
+  ∀ f xs T is, PastInst C R0 f xs T is → Re.total = true →
+    ∃ ks k' Γ, Encoded.kindOf (K_of C) (erase (tyAt (xs.zip (is.map (elemsAt C))) T)) = .fn ks k' ∧
+      C.sig.asms = false ∧
+      (erase_all (paramTysOf (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T))))).all
+        (argTyOk Re.ctors Re.sorts) = true ∧
+      ArgAlike O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
+        (.TupleType (erase_all (paramTysOf (tyAt (xs.zip (is.map (elemsAt C))) T)))) (.tuple ks) ∧
+      plainS (.TupleType (erase_all (paramTysOf (tyAt (xs.zip (is.map (elemsAt C))) T)))) ∧
+      resScope (tyAt (xs.zip (is.map (elemsAt C))) T)
+        (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T))) ks = some Γ ∧
+      CovEnc O1 C R0 Re none false Γ (resTyOf (tyAt (xs.zip (is.map (elemsAt C))) T))
+        (resTyOf (tyAt (xs.zip (encTys C.names (is.map (elemsAt C)))) (encTy C.names (erase T)))) k'
+
+/-- **`GenPastRes` from the encodings of the instances past `top C`** (`GenPastEnc`, `GenPastResEnc`), where they
+are tidy (`GenPastDecl`). -/
+theorem genPastRes_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
+    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    {Ls : List LambdaEntry} {plain plainS : Ty → Prop}
+    (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) (hkS : InKeeps (varOracle O C R0 Re Ls) C R0 Re plainS)
+    (hat : unintsAtCheck C R0 = true) (hgd : GenPastDecl C R0) (hge : GenPastEnc (varOracle O C R0 Re Ls) C R0 Re)
+    (hgr : GenPastResEnc (varOracle O C R0 Re Ls) C R0 Re plainS) : GenPastRes O (varOracle O C R0 Re Ls) C R0 Re := by
+  intro f xs T is hp ht ps b f' hr hft hs
+  obtain ⟨ks, k', Γ, hkf, hasm, hta, hal, hadS, hΓ, enc⟩ := hgr f xs T is hp ht
+  obtain ⟨-, htf⟩ := hgd f xs T is hp
+  have hA0 : isArrow T = true := by
+    obtain ⟨e, he, hef⟩ := unintTParams_mem hp.1
+    have hc := List.all_eq_true.1 hat _ he
+    simp only [hef, Bool.and_eq_true, hp.1, unintGenCheck, hp.2.1] at hc
+    obtain ⟨-, ⟨-, ⟨⟨⟨⟨⟨-, hA⟩, -⟩, -⟩, -⟩, -⟩⟩, -⟩ := hc
+    exact hA
+  exact resultsRefined_ref_enc hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hkS (isArrow_tyAt hA0)
+    (isArrow_tyAt (isArrow_encTy_erase hA0)) (hge f xs T is hp).erased htf hkf hasm hta hal hadS hΓ enc hr hs
 
 /-- **The interpretations of the encoded input are of the types of its uninterpreted functions**, under
 the oracle `varOracle`, where those of the input are and evaluation of the encoded program keeps the values
