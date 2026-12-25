@@ -591,20 +591,24 @@ end
 
 /-- The lowering of types of keys (`lowTy`) gives keys that `K` lowers the stored ones to (`CMap.KeyTag`). -/
 class LowKeys (K : CMap) (τs : List (Id × Id)) (M : List (Ty × Id)) : Prop where
-  low : ∀ T, countless (erase T) = true → K.keyTy (erase T) (lowTy τs M T)
+  low : ∀ T A', countless (erase T) = true → erase A' = erase (lowTy τs M T) → K.keyTy (erase T) A'
 
 instance lowKeys_link {R : InputRead} {L : Link} {M : List (Ty × Id)} : LowKeys (L.sig R).cmap L.τs M where
-  low T h _ := countlessW_lowTy (fun a s hs => by
+  low T A' h e _ := e ▸ countlessW_lowTy (fun a s hs => by
     simp only [Link.sig, List.any_eq_true, beq_iff_eq]
     obtain ⟨l1, l2, e, -⟩ := List.lookup_eq_some_iff.mp hs
     exact ⟨(a, s), by simp [e], rfl⟩) T h
 
 /-- The lowered map of keys of the type `A` has keys of the type that `K` lowers the stored ones to. -/
-theorem LowKeys.keyTag [LowKeys K τs M] (A : Ty) : K.KeyTag (some (erase A)) (lowTy τs M A) := fun T hT => by
+theorem LowKeys.keyTag_erase [LowKeys K τs M] {A A' : Ty} (h : erase A' = erase (lowTy τs M A)) :
+    K.KeyTag (some (erase A)) A' := fun T hT => by
   cases hT
   cases hc : countless (erase A)
   · exact K.fin_keyTy _ _ hc
-  · exact LowKeys.low A hc
+  · exact LowKeys.low A A' hc h
+
+theorem LowKeys.keyTag [LowKeys K τs M] (A : Ty) : K.KeyTag (some (erase A)) (lowTy τs M A) :=
+  LowKeys.keyTag_erase rfl
 
 mutual
 /-- The values of a type that has a kind, and their normal forms, are related by the kind to what

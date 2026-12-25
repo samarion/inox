@@ -253,6 +253,10 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
     have hW := wrapsOk_map hT.2
     have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT.1
     simp only [repKind, Bool.and_eq_true] at hk
+    have ht : countless (erase (kindLowTy nm k)) = true := by
+      have h1 := hk.2.2
+      clear hT ihk ihw ihd
+      cases k <;> simp only [keyKindInf, Bool.false_eq_true] at h1 <;> rfl
     replace hk := hk.1
     have hfo := repKind_foK hk.1
     obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1 hW.2) hk.2
@@ -278,7 +282,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
       exact h'.choose_spec
     refine ⟨.MapV (kindLowTy nm k) (kindLowTy nm w) xs' d', ⟨erase_frag hT.1, erase_frag hT.2.1, hT.1,
       hT.2.1, hT.2.2, hd1, hasEs_iff.mpr fun e he => ?_⟩,
-      .map (lookRel_mono (fun _ _ h => h.2) (fun _ _ h => h.2) h) (fun a' b' => (g a' b').1)
+      .map ⟨K.keyTag_countless _ ht, lookRel_mono (fun _ _ h => h.2) (fun _ _ h => h.2) h⟩ (fun a' b' => (g a' b').1)
         (fun a' b' => (g a' b').2) (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1)
         (fun a' b' m => (hg a' b' m).2.2) hd2⟩
     obtain ⟨a', b'⟩ := e

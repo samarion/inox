@@ -143,9 +143,9 @@ theorem vkn_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
       cases x <;> cases x' <;> try exact hx.elim
       cases y <;> cases y' <;> try exact hy.elim
       simp only [keysFo, Bool.and_eq_true] at hf
-      exact lookRel_rightD (fun _ _ _ _ fa fb h1 h2 => hKeep k hf.1.1 _ _ _ _ fa fb
+      exact ⟨hy.1, lookRel_rightD (fun _ _ _ _ fa fb h1 h2 => hKeep k hf.1.1 _ _ _ _ fa fb
         (Own.vk_iff_vkw.mpr ⟨n, h1⟩) (Own.vk_iff_vkw.mpr ⟨n, h2⟩)) (Own.vkn_leftD n k) (ih k hf.1.2)
-        (Own.vkn_leftD n w) (ih w hf.2) hx hy he
+        (Own.vkn_leftD n w) (ih w hf.2) hx.2 hy.2 he⟩
     case wrap w =>
       obtain ⟨i, tps, rfl, rfl⟩ := hx
       obtain ⟨i', tps', rfl, rfl⟩ := hy

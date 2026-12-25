@@ -343,14 +343,6 @@ kinds of the Lowered layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/
 lists, whose keys `keysInf` counts as infinite. Comparing the maps of finite keys key by key in
 normal forms only changes the definition of `foKeys`.
 
-Left open: the merge of the bag encoding takes on trust, at the keys of primitive and plain types
-(`KeyEq.cover` in `keyEq_key` and `keyEq_plain` of `Inox/BagInput/MergeTyped.lean`), that where the
-keys of two maps cover their type (`keys_cover`, where the semantics skips the defaults), every key
-is equal to one of theirs, and that the keys of two other maps that hold each of theirs cover it
-too. The merge itself is proved from these (`same_map_E`, `same_look_E`, `det_congruent_merge`).
-The first is a count of the values of the type (`ValueCount.typed_count`), which needs the sorts
-to have constructors; the second is that `keys_cover` grows with the classes of the keys.
-
 In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
 forms of their keys only where the type of their keys passes the check of the keys of maps
 (`FoKeys`, `KeyTy` of `Inox/Joined/KeyTy.lean`, which looks at the fields of datatypes at each

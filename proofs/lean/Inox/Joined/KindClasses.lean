@@ -339,6 +339,8 @@ theorem ck_csame [KeepsAdmitted O P] (hO : O.Sound) (hr : C.Plain)
             simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
         have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
           show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
+        replace h1 := h1.2
+        replace h2 := h2.2
         have rd : CSame O P V d d' := ih hs'.2 hk td td' ((vk_own hr).mpr h1.1) ((vk_own hr).mpr h2.1) hd
         refine csame_map hO hKT (foKeys_map_iff.2 ⟨hkt.2, by cases KT <;> simp_all [keyTy, foKeys, keyCTy]⟩)
           (cmpTy_of_ck hD hk) hfo

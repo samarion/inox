@@ -278,7 +278,8 @@ theorem kdom_has_colls (hk : L.kdOk R = true) {s : Id} {Us : List Ty} (h : L.kdo
 normal forms, are related by the kind to what they are lowered to. -/
 theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
-    {cd : Ty → Value → Int} {τs : List (Id × Id)} (hk : L.kdOk R = true) {T : Ty} {k : LK}
+    {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
+    (hk : L.kdOk R = true) {T : Ty} {k : LK}
     (h : kA L.τ L.kdom L.nmE (fun _ => none) T = some k) (hel : elK (L.sig R).eqSorts k = true)
     {y : Value} (hy : Rep R.ctors R.sorts T y) :
     VK (L.sig R).cmap C k y (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ T y) CT := by
@@ -314,7 +315,8 @@ theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
 they are lowered to. -/
 theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
-    {cd : Ty → Value → Int} {τs : List (Id × Id)} (hk : L.kdOk R = true) {s : Id} {Us : List Ty}
+    {cd : Ty → Value → Int} {τs : List (Id × Id)} [LowKeys (L.sig R).cmap τs L.μ]
+    (hk : L.kdOk R = true) {s : Id} {Us : List Ty}
     (h : L.kdom s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
     VK (L.sig R).cmap C (.data (L.nmE s Us)) y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT :=
