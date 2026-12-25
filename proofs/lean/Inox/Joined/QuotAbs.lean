@@ -451,7 +451,7 @@ theorem lowersTo_cls (hc : ∀ g v, Cd.code g v → ∃ j, Own.CodeR (codesAt CT
     exact ⟨.ADTV c' [] ws, ⟨rfl, d, i, fs, hf, hnm, h1⟩, .data hc'' hc' h2,
       .adt (by rw [hCD.rep _ _ _ _ hc' hk]; exact h3)⟩
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
-  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
+  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk _ => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
 /-- `lowersTo_cls` with a tight lowering. -/

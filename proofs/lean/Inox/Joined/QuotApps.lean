@@ -574,7 +574,7 @@ theorem csame_of_cls_all (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy :
       rw [hδ]
       exact csame_adt hF heq (fun on => absurd on off) (hFs ▸ hr)
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
-  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
+  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
 theorem csame_of_cls (off : ¬ByResults.on) (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
@@ -657,7 +657,7 @@ theorem vk_of_cls_all (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc 
       have hy := ih.2 ks xs rfl rfl (hCD.kinds _ _ _ _ hk0 hk) hys (hFs ▸ hr) hx
       exact vk_data.mpr (.mk hc1 hk0 (vks_rels.mp (by rw [hCD.rep _ _ _ _ hk0 hk]; exact hy)))
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
-  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
+  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
 theorem vk_of_cls (hCD : ClsData K C Dc dc) (hTy : ClsTys Ps K.kinds Dc τc δ)
@@ -761,7 +761,7 @@ theorem tcv_cls_all (hTy : ClsTys Ps T Dc τc δ) (hc : ∀ g v, Cd.code g v →
     rw [hδ]
     exact .adt hF (hFs ▸ ih.2 ks xs rfl rfl (hTy.kinds _ _ _ _ hk0 hk)) (by simp [heq]) rfl
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
-  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
+  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
 theorem tcv_cls (hTy : ClsTys Ps T Dc τc δ) (hc : ∀ g v, Cd.code g v → TCV O Ps (τc g) v) {k : LK}
@@ -1046,7 +1046,7 @@ theorem fieldRel_cls_all {O : Oracle} {Ps : Program} {Rep : Id → List Ty → V
     rw [hδ]
     exact .data hnc hcs hse hft (ih.2 ks xs rfl rfl (hTy.fields _ _ _ _ hk0 hk))
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
-  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
+  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk => by simp [clsFieldB] at hk, fun _ _ h => by cases h⟩
 
 /-- Arguments of scalar kinds, of codes of function values of function types, where these are congruent,
@@ -1359,7 +1359,7 @@ theorem vk_cls_inj_all {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} {Dc : Id
       cases hf2
       rw [ih.2 ks xs rfl rfl (hCD.kinds _ _ _ _ hk0 hk) hys hxk hyk (hasVs_iff.mp hv1) (hasVs_iff.mp hv2) hm]
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
-  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
+  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
 theorem vk_cls_inj {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} {Dc : Id → Bool} {dc : List Id}
@@ -1431,7 +1431,7 @@ theorem vk_cls_unique_all {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} {Dc :
     cases hf2
     rw [ih.2 ks xs rfl rfl (hCD.kinds _ _ _ _ hk0 hk) hx hy (hasVs_iff.mp hv1) (hasVs_iff.mp hv2)]
   | prim _ | any _ | wrap _ | mset _ _ _ _ _ | mmap _ _ _ _ _ _ _ _ _ _ | bv _ | char _ | unit
-  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ =>
+  | real _ | sbv _ | fn _ | fp _ _ | rm _ | str _ | tupd _ _ | truth _ _ =>
     exact ⟨fun hk => by simp [clsLK] at hk, fun _ _ h => by cases h⟩
 
 theorem vk_cls_unique {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes} {Dc : Id → Bool} {dc : List Id}

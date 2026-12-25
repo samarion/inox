@@ -325,6 +325,7 @@ theorem structV_vkn {K : CMap} {C : Codes} {CT : DCodes} :
     | sbv w => obtain ⟨x, -, rfl, -⟩ := h; exact .prim rfl
     | fp e s => obtain ⟨x, -, rfl, -⟩ := h; exact .prim rfl
     | rm => obtain ⟨m, -, rfl⟩ := h; exact .prim rfl
+    | truth => obtain ⟨-, rfl⟩ := h; exact .prim rfl
     | code g => cases (h : Own.CodeR _ _ _) with | mk _ _ => exact .prim rfl
     | fn g n' =>
       obtain ⟨j, ps, hc, -⟩ := h
