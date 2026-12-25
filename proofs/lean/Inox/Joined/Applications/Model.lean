@@ -3330,7 +3330,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         fkE (L.sig R) R L all neg (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Γ Δ a a' k = true →
         feval noGraph O R.program f (Env.Env [] vars) a = .Ok v →
-        ∃ v', RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
+        ∃ v', RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L neg) k v v' ∧ ∃ N : Int, ∀ m, N ≤ m →
           feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m
             (Env.Env [] bsX) a' = .Ok v' := by
       intro all bsX hga hlX neg B Γ Δ vars a a' k f v h0 hE hΔ hk hv
@@ -3600,7 +3600,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             simp [hqe] at this
         have hh2 := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left fuel2 0) e2 _).ok hh2
         obtain ⟨N, hN⟩ := (plow_sound (RelE := fun neg => RelO O R.program (kindTy R L)
-            (relQ (L.qVal R) neg) (XRel O R L))
+            (relQ (L.qVal R) neg) (XRel O R L neg))
           (env' := .Env [] (append_env bw bs'))
           (X := letCtx (L.sig R) (dataOf r) (sigsR r)
             (ps'.map pparam ++ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
@@ -3638,12 +3638,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             simp only [Bool.and_eq_true] at hf
             have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
             exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-              (fkR_kind hf.2) (fun hk => extT_of_extTy hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extTy hf.2 hk)) hv hw h.1 ha hb)
+              (fkR_kind hf.2) (fun hk => extTo_of hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extDir hf.2 hk)) hv hw h.1 ha hb)
           (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
             simp only [Bool.and_eq_true] at hf hf'
             have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
             exact extN_kind hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-              (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h.1 ha hb)
+              (fkR_kind hf.2) (fkR_kind hf'.2) hc
+              (fun hk => extIn_of hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extDir hf.2 hk)) hv hw h.1 ha hb)
           (fun _ _ _ h => (relK_code_closure (relO_fn h rfl)).2)
           (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
           (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _⟩ a a' ha hh => by
@@ -3654,11 +3655,11 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           hO
           (fun neg _ k a a' v v' A xs s' m hfk hv hs => by
             have hfx : R.extEq = true := by cases neg <;> exact (Bool.and_eq_true_iff.mp hfk).1
-            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp neg).mem
+            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).mem
               _ _ _ _ _ _ _ hv hs)
           (fun neg _ k a a' A xs s' B ys t' m hfk h1 h2 => by
             have hfx : R.extEq = true := by cases neg <;> exact (Bool.and_eq_true_iff.mp hfk).1
-            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp neg).sub
+            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).sub
               _ _ _ _ _ _ _ _ h1 h2)
           Inox.FLocal.asmC_local
           (fun _ h => by cases h)
@@ -3819,8 +3820,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           (hTk _ hEnvG fun _ _ h => lookup_app_ok h) (hLow _) (hVal _) (hσX true (bs' ++ gb) hga hlG) (fun neg B Γ Δ vars a a' k f v h0 hE hΔ h hv =>
             hOpX true (bs' ++ gb) hga hlG neg B Γ Δ vars a a' k f v h0 hE hΔ h hv)
           (fun B Γ Δ vars a U f v hE hΔ h hv => opTyped_tcv hO hTW (PerLink.res (L := L0)) hE hΔ h hv)
-          (fun h => extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, h]) hC hKp)
-          (fun h => extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, h]) hC hKp) rfl hInl (fun _ _ _ _ => rfl) hGFs.2.2.1
+          (fun h _ => extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, h]) hC hKp)
+          (fun h _ => extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, h]) hC hKp) rfl hInl (fun _ _ _ _ => rfl) hGFs.2.2.1
           1000 _ _ bs _ e' (max f0 0)
           (le_max_right _ _) hEnvG hDecl hq hh (fun p hp => by
             cases e <;> first | exact hWG _ he0 p (by simpa [witsC] using hp) | simp [wits] at hp) (by
@@ -3895,7 +3896,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           · obtain ⟨⟨B1, hE⟩, -⟩ := hcx
             exact hLX B1 c vs hE e e' _ true (le_max_right _ _) hq hh
           · exact hA c vs bsX hgX hcx (fun h => by rw [hct] at h; cases h) e e' hq ⟨_, hh⟩
-        exact (plow_sound (RelE := fun neg => RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L))
+        exact (plow_sound (RelE := fun neg => RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L neg))
           (X := letCtx (L.sig R) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
           (Inv := fun c E => ∃ vs, E = .Env [] vs ∧ LowCtxOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
             (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) c vs bsX ∧ c.top = false)
@@ -3916,12 +3917,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             simp only [Bool.and_eq_true] at hf
             have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
             exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-              (fkR_kind hf.2) (fun hk => extT_of_extTy hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extTy hf.2 hk)) hv hw h.1 ha hb)
+              (fkR_kind hf.2) (fun hk => extTo_of hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extDir hf.2 hk)) hv hw h.1 ha hb)
           (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
             simp only [Bool.and_eq_true] at hf hf'
             have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
             exact extN_kind hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-              (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h.1 ha hb)
+              (fkR_kind hf.2) (fkR_kind hf'.2) hc
+              (fun hk => extIn_of hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extDir hf.2 hk)) hv hw h.1 ha hb)
           (fun _ _ _ h => (relK_code_closure (relO_fn h rfl)).2)
           (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
           (fun c E ⟨vs, hE1, ⟨⟨B1, hE2⟩, _⟩, _⟩ e e' hq hh => by
@@ -3931,10 +3933,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           hO
           (fun neg _ k a a' v v' A xs s' m hfk hv hs => by
             have hfx : R.extEq = true := by cases neg <;> exact (Bool.and_eq_true_iff.mp hfk).1
-            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp neg).mem _ _ _ _ _ _ _ hv hs)
+            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).mem _ _ _ _ _ _ _ hv hs)
           (fun neg _ k a a' A xs s' B ys t' m hfk h1 h2 => by
             have hfx : R.extEq = true := by cases neg <;> exact (Bool.and_eq_true_iff.mp hfk).1
-            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp neg).sub _ _ _ _ _ _ _ _ h1 h2)
+            exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).sub _ _ _ _ _ _ _ _ h1 h2)
           Inox.FLocal.asmC_local (fun _ h => by cases h)
           (fun c E x v c' w ⟨vs, hE1, ⟨⟨B1, hE2⟩, hD⟩, _⟩ hc hw => by
             subst hE1
@@ -3990,7 +3992,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         · rcases Bool.or_eq_true_iff.mp hq with hq | hq
           · exact hLS e' (hLow _ _ _ _ e (lamSub L e') _ true (le_max_right _ _) hE1 hq hh)
           · exact hQ' hq
-      obtain ⟨N, hN⟩ := (plow_sound (RelE := fun neg => RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L))
+      obtain ⟨N, hN⟩ := (plow_sound (RelE := fun neg => RelO O R.program (kindTy R L) (relQ (L.qVal R) neg) (XRel O R L neg))
         (X := letCtx (L.sig R) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) (Inv := Inv)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ neg e e' k hk' v hv => by
@@ -4010,12 +4012,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           simp only [Bool.and_eq_true] at hf
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
           exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-            (fkR_kind hf.2) (fun hk => extT_of_extTy hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extTy hf.2 hk)) hv hw h.1 ha hb)
+            (fkR_kind hf.2) (fun hk => extTo_of hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extDir hf.2 hk)) hv hw h.1 ha hb)
         (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [Bool.and_eq_true] at hf hf'
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
           exact extN_kind hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-            (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h.1 ha hb)
+            (fkR_kind hf.2) (fkR_kind hf'.2) hc
+              (fun hk => extIn_of hO hTW (fun on => (PerLink.res (L := L) on).told) (fkR_extDir hf.2 hk)) hv hw h.1 ha hb)
         (fun _ _ _ h => (relK_code_closure (relO_fn h rfl)).2)
         (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _, ht⟩ e e' hq hh => by
@@ -4041,10 +4044,10 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         hO
         (fun neg _ k a a' v v' A xs s' m hfk hv hs => by
           have hfx : R.extEq = true := by cases neg <;> exact (Bool.and_eq_true_iff.mp hfk).1
-          exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp neg).mem _ _ _ _ _ _ _ hv hs)
+          exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).mem _ _ _ _ _ _ _ hv hs)
         (fun neg _ k a a' A xs s' B ys t' m hfk h1 h2 => by
           have hfx : R.extEq = true := by cases neg <;> exact (Bool.and_eq_true_iff.mp hfk).1
-          exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp neg).sub _ _ _ _ _ _ _ _ h1 h2)
+          exact (extS_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC (by simp [IsExt, InputRead.program, hfx]) hC hKp).sub _ _ _ _ _ _ _ _ h1 h2)
         Inox.FLocal.asmC_local
         (guardOkN_sound (fun g' hg => by
           -- a guard that a typing or a final constraint entails

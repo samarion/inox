@@ -358,25 +358,102 @@ theorem ExtT.extIn {T : Ty} (h : ExtT O P T) : ExtIn O P T := by
   | fn hTs _ ih => exact .fn (fun xs h => (hTs xs).1 h) ih
   | adt G hT hG _ ih => exact .adt G hT hG ih
 
+/-- One step of the types whose values are compared by their results, where the parameters of the functions
+are of `A`: first-order types, tuples, types of functions, and datatypes without an equality of their own,
+made of types of `G`. -/
+inductive ResF (A : List Ty → Prop) (P : Program) (G : Ty → Prop) : Ty → Prop where
+  | fo {T : Ty} (h : FoTy P T) (hk : FoKeys P T) : ResF A P G T
+  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, G T) : ResF A P G (.TupleType Ts)
+  | fn {Ts : List Ty} {U : Ty} (hTs : A Ts) (hU : G U) : ResF A P G (.FunctionType Ts U)
+  | adt {s : Id} {tps : List Ty} (heq : sortEq (pSs P) s = false)
+      (hF : ∀ {c : Id} {Fs : List Ty} {F : Ty}, ctorTys (pCs P) (pSs P) s tps c = some Fs → F ∈ erase_all Fs → G F) :
+      ResF A P G (.ADTType s tps)
+
+omit br in
+theorem ResF.mono {A A' : List Ty → Prop} {G G' : Ty → Prop} (hA : ∀ Ts, A Ts → A' Ts)
+    (hG : ∀ T, G T → G' T) {T : Ty} (h : ResF A P G T) : ResF A' P G' T := by
+  cases h with
+  | fo h hk => exact .fo h hk
+  | tuple h => exact .tuple fun T hT => hG T (h T hT)
+  | fn hTs hU => exact .fn (hA _ hTs) (hG _ hU)
+  | adt heq hF => exact .adt heq fun h1 h2 => hG _ (hF h1 h2)
+
+/-- The types whose values are compared by their results, where the parameters of the functions are of `A`:
+those of a family that `ResF` keeps. A datatype may come back to itself, also through the result of a
+function. -/
+def ResT (A : List Ty → Prop) (P : Program) (T : Ty) : Prop :=
+  ∃ G : Ty → Prop, (∀ T, G T → ResF A P G T) ∧ G T
+
+section
+variable {A : List Ty → Prop}
+
+omit br in
+theorem ResT.out {T : Ty} (h : ResT A P T) : ResF A P (ResT A P) T :=
+  let ⟨G, hG, h⟩ := h
+  (hG T h).mono (fun _ h => h) fun _ h => ⟨G, hG, h⟩
+
+omit br in
+theorem ResT.into {T : Ty} (h : ResF A P (ResT A P) T) : ResT A P T :=
+  ⟨fun T => ResF A P (ResT A P) T, fun _ h => h.mono (fun _ h => h) fun _ h => h.out, h⟩
+
+omit br in
+theorem ResT.mono {A' : List Ty → Prop} (hA : ∀ Ts, A Ts → A' Ts) {T : Ty} (h : ResT A P T) : ResT A' P T :=
+  let ⟨G, hG, h⟩ := h
+  ⟨G, fun T h => (hG T h).mono hA fun _ h => h, h⟩
+
+omit br in
+theorem ResT.tuple_inv {Ts : List Ty} (h : ResT A P (.TupleType Ts)) : ∀ T ∈ Ts, ResT A P T := fun T hT => by
+  cases h.out with
+  | fo h hk =>
+    simp only [FoTy, foTy, foTys_all] at h
+    exact .into (.fo (h T hT) (hk.tuple T hT))
+  | tuple h => exact h T hT
+
+omit br in
+theorem ResT.fn_inv {Ts : List Ty} {U : Ty} (h : ResT A P (.FunctionType Ts U)) : A Ts ∧ ResT A P U := by
+  cases h.out with
+  | fo h => simp [FoTy, foTy] at h
+  | fn hTs hU => exact ⟨hTs, hU⟩
+
+end
+
 /-- The types at which the class of a value is that of its results (`csame_iff_sameRes`): the
-first-order types, tuples of such types, types of functions of any arguments to such types, and
-datatypes of such fields, as in `ExtT`. -/
-inductive ResultTy (P : Program) : Ty → Prop where
-  | fo {T : Ty} (h : FoTy P T) (hk : FoKeys P T) : ResultTy P T
-  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, ResultTy P T) : ResultTy P (.TupleType Ts)
-  | fn {Ts : List Ty} {U : Ty} (hU : ResultTy P U) : ResultTy P (.FunctionType Ts U)
-  | adt (G : Ty → Prop) {T : Ty} (hT : G T)
-      (hG : ∀ {U : Ty}, G U → ∃ s tps, U = .ADTType s tps ∧ sortEq (pSs P) s = false)
-      (hF : ∀ {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty} {F : Ty}, G (.ADTType s tps) →
-        ctorTys (pCs P) (pSs P) s tps c = some Fs → F ∈ erase_all Fs → ¬G F → ResultTy P F) :
-      ResultTy P T
+first-order types, tuples, types of functions of any arguments, and datatypes without an equality of their
+own, of such types. -/
+abbrev ResultTy (P : Program) : Ty → Prop := ResT (fun _ => True) P
+
+/-- As `ExtT`, of datatypes that may come back to themselves through the result of a function too.
+Extensionally equal values of such a type are of one class (`csame_of_ext`), but values of one class
+needn't be extensionally equal: their equality needn't be determined. -/
+abbrev ExtTo (O : Oracle) (P : Program) : Ty → Prop := ResT (ArgsVal O P) P
+
+theorem ExtTo.resultTy {T : Ty} (h : ExtTo O P T) : ResultTy P T := h.mono fun _ _ => trivial
+
+theorem ExtT.extTo {T : Ty} (h : ExtT O P T) : ExtTo O P T := by
+  refine ⟨ExtT O P, fun T h => ?_, h⟩
+  cases h with
+  | fo h hk => exact .fo h hk.keys
+  | tuple h => exact .tuple h
+  | fn hTs hU => exact .fn hTs hU
+  | adt G hT hG hF =>
+    obtain ⟨s, tps, rfl, heq⟩ := hG hT
+    exact .adt heq fun {c Fs F} h1 h2 => by
+      by_cases hg : G F
+      · exact .adt G hg hG hF
+      · exact hF hT h1 h2 hg
 
 theorem ExtIn.resultTy {T : Ty} (h : ExtIn O P T) : ResultTy P T := by
-  induction h with
+  refine ⟨ExtIn O P, fun T h => ?_, h⟩
+  cases h with
   | fo h hk => exact .fo h hk
-  | tuple _ ih => exact .tuple ih
-  | fn _ _ ih => exact .fn ih
-  | adt G hT hG _ ih => exact .adt G hT hG ih
+  | tuple h => exact .tuple h
+  | fn hTs hU => exact .fn trivial hU
+  | adt G hT hG hF =>
+    obtain ⟨s, tps, rfl, heq⟩ := hG hT
+    exact .adt heq fun {c Fs F} h1 h2 => by
+      by_cases hg : G F
+      · exact .adt G hg hG hF
+      · exact hF hT h1 h2 hg
 
 /-! ## Relations at tuples and datatypes -/
 
@@ -429,61 +506,110 @@ theorem adt_pairs {G : Ty → Prop} {R M : Ty → Value → Value → Prop}
 
 /-! ## Values with the same results -/
 
-/-- Values of type-checked closures with the same results: of one normal form at a first-order
-type, position by position at a tuple type, field by field at a datatype, and at a type of functions,
-with the same results at every arguments of type-checked closures, or none. -/
-inductive SameRes (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
-  | fo {T : Ty} {a b : Value} (hT : FoTy P T) (hk : FoKeys P T) (ha : TCV O P T a)
-      (hb : TCV O P T b) (h : canonD a = canonD b) : SameRes O P T a b
-  | nil : SameRes O P (.TupleType []) (.TupleV []) (.TupleV [])
-  | cons {T : Ty} {Ts : List Ty} {a b : Value} {as bs : List Value} (h : SameRes O P T a b)
-      (t : SameRes O P (.TupleType Ts) (.TupleV as) (.TupleV bs)) :
-      SameRes O P (.TupleType (T :: Ts)) (.TupleV (a :: as)) (.TupleV (b :: bs))
-  | fn {Ts : List Ty} {U : Ty} {f g : Value} (hU : ResultTy P U) (hf : TCV O P (.FunctionType Ts U) f)
-      (hg : TCV O P (.FunctionType Ts U) g)
+/-- One step of values of type-checked closures with the same results, given the relation `R` of the values
+that they are made of: of one normal form at a first-order type, position by position at a tuple type, field
+by field at a datatype, and at a type of functions, with the same results at every arguments of type-checked
+closures, or none. -/
+inductive SameF (O : Oracle) (P : Program) (R : Ty → Value → Value → Prop) : Ty → Value → Value → Prop where
+  | fo {T : Ty} {a b : Value} (hT : FoTy P T) (hk : FoKeys P T) (h : canonD a = canonD b) : SameF O P R T a b
+  | tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs R Ts xs ys) :
+      SameF O P R (.TupleType Ts) (.TupleV xs) (.TupleV ys)
+  | fn {Ts : List Ty} {U : Ty} {f g : Value}
       (h1 : ∀ xs a, TCVL O P Ts xs → Has O P f xs a → ∃ b, Has O P g xs b)
       (h2 : ∀ xs b, TCVL O P Ts xs → Has O P g xs b → ∃ a, Has O P f xs a)
-      (h : ∀ xs a b, TCVL O P Ts xs → Has O P f xs a → Has O P g xs b → SameRes O P U a b) :
-      SameRes O P (.FunctionType Ts U) f g
+      (h : ∀ xs a b, TCVL O P Ts xs → Has O P f xs a → Has O P g xs b → R U a b) :
+      SameF O P R (.FunctionType Ts U) f g
   | adt {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty} {xs ys : List Value}
       (heq : sortEq (pSs P) s = false) (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
-      (h : SameRes O P (.TupleType (erase_all Fs)) (.TupleV xs) (.TupleV ys)) :
-      SameRes O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys)
+      (h : RelTs R (erase_all Fs) xs ys) : SameF O P R (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys)
 
 omit br in
-theorem sameRes_tuple : ∀ {Ts : List Ty} {xs ys : List Value}, RelTs (SameRes O P) Ts xs ys →
-    SameRes O P (.TupleType Ts) (.TupleV xs) (.TupleV ys)
-  | [], [], [], _ => .nil
-  | _ :: _, _ :: _, _ :: _, h => .cons h.1 (sameRes_tuple h.2)
+theorem relTs_flip {R : Ty → Value → Value → Prop} : ∀ {Ts : List Ty} {xs ys : List Value},
+    RelTs R Ts xs ys → RelTs (fun T a b => R T b a) Ts ys xs
+  | [], [], [], _ => trivial
+  | _ :: _, _ :: _, _ :: _, h => ⟨h.1, relTs_flip h.2⟩
   | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => h.elim
 
 omit br in
-theorem SameRes.symm {T : Ty} {a b : Value} (h : SameRes O P T a b) : SameRes O P T b a := by
-  induction h with
-  | fo hT hk ha hb h => exact .fo hT hk hb ha h.symm
-  | nil => exact .nil
-  | cons _ _ h t => exact .cons h t
-  | fn hU hf hg h1 h2 _ ih => exact .fn hU hg hf h2 h1 fun xs a b hx ha hb => ih xs b a hx hb ha
-  | adt heq hF _ ih => exact .adt heq hF ih
+theorem SameF.mono {R M : Ty → Value → Value → Prop} (hR : ∀ {T a b}, R T a b → M T a b) {T : Ty} {a b : Value}
+    (h : SameF O P R T a b) : SameF O P M T a b := by
+  cases h with
+  | fo hT hk h => exact .fo hT hk h
+  | tuple h => exact .tuple (relTs_map (fun _ _ => hR) h)
+  | fn h1 h2 h => exact .fn h1 h2 fun xs a b hx ha hb => hR (h xs a b hx ha hb)
+  | adt heq hF h => exact .adt heq hF (relTs_map (fun _ _ => hR) h)
 
 omit br in
-theorem SameRes.tcv {T : Ty} {a b : Value} (h : SameRes O P T a b) : TCV O P T a ∧ TCV O P T b := by
-  induction h with
-  | fo hT _ ha hb h => exact ⟨ha, hb⟩
-  | nil => exact ⟨.tuple .nil, .tuple .nil⟩
-  | cons _ _ h t =>
-    obtain ⟨_, e, h1⟩ := tcv_tuple t.1
-    cases e
-    obtain ⟨_, e, h2⟩ := tcv_tuple t.2
-    cases e
-    exact ⟨.tuple (.cons h.1 h1), .tuple (.cons h.2 h2)⟩
-  | fn _ hf hg => exact ⟨hf, hg⟩
-  | adt heq hF _ ih =>
-    obtain ⟨_, e, h1⟩ := tcv_tuple ih.1
-    cases e
-    obtain ⟨_, e, h2⟩ := tcv_tuple ih.2
-    cases e
-    exact ⟨.adt hF h1 (by simp [heq]) rfl, .adt hF h2 (by simp [heq]) rfl⟩
+theorem SameF.flip {R : Ty → Value → Value → Prop} {T : Ty} {a b : Value} (h : SameF O P R T a b) :
+    SameF O P (fun T a b => R T b a) T b a := by
+  cases h with
+  | fo hT hk h => exact .fo hT hk h.symm
+  | tuple h => exact .tuple (relTs_flip h)
+  | fn h1 h2 h => exact .fn h2 h1 fun xs a b hx ha hb => h xs b a hx hb ha
+  | adt heq hF h => exact .adt heq hF (relTs_flip h)
+
+/-- Values of a type of `ResultTy` of type-checked closures. -/
+def ResVals (O : Oracle) (P : Program) (T : Ty) (a b : Value) : Prop :=
+  ResultTy P T ∧ TCV O P T a ∧ TCV O P T b
+
+/-- Values of type-checked closures with the same results: related by a relation that `SameF` keeps, the
+greatest one. Values that come back to themselves through the results of their functions, as streams, have the
+same results if they have however far they are unrolled. -/
+def SameRes (O : Oracle) (P : Program) (T : Ty) (a b : Value) : Prop :=
+  ∃ R : Ty → Value → Value → Prop, (∀ T a b, R T a b → ResVals O P T a b ∧ SameF O P R T a b) ∧ R T a b
+
+omit br in
+theorem SameRes.out {T : Ty} {a b : Value} (h : SameRes O P T a b) : SameF O P (SameRes O P) T a b :=
+  let ⟨R, hR, h⟩ := h
+  (hR _ _ _ h).2.mono fun h => ⟨R, hR, h⟩
+
+omit br in
+theorem SameRes.vals {T : Ty} {a b : Value} (h : SameRes O P T a b) : ResVals O P T a b :=
+  let ⟨_, hR, h⟩ := h
+  (hR _ _ _ h).1
+
+omit br in
+theorem SameRes.into {T : Ty} {a b : Value} (hv : ResVals O P T a b) (h : SameF O P (SameRes O P) T a b) :
+    SameRes O P T a b :=
+  ⟨fun T a b => ResVals O P T a b ∧ SameF O P (SameRes O P) T a b,
+    fun _ _ _ h => ⟨h.1, h.2.mono fun h => ⟨h.vals, h.out⟩⟩, hv, h⟩
+
+omit br in
+theorem SameRes.tcv {T : Ty} {a b : Value} (h : SameRes O P T a b) : TCV O P T a ∧ TCV O P T b := h.vals.2
+
+omit br in
+theorem SameRes.symm {T : Ty} {a b : Value} (h : SameRes O P T a b) : SameRes O P T b a :=
+  let ⟨R, hR, h⟩ := h
+  ⟨fun T a b => R T b a, fun _ _ _ h => let ⟨⟨h1, h2, h3⟩, h⟩ := hR _ _ _ h; ⟨⟨h1, h3, h2⟩, h.flip⟩, h⟩
+
+omit br in
+theorem sameRes_fo {T : Ty} {a b : Value} (hT : FoTy P T) (hk : FoKeys P T) (ha : TCV O P T a)
+    (hb : TCV O P T b) (h : canonD a = canonD b) : SameRes O P T a b :=
+  .into ⟨.into (.fo hT hk), ha, hb⟩ (.fo hT hk h)
+
+omit br in
+theorem relTs_vals {R : Ty → Value → Value → Prop} (hR : ∀ {T a b}, R T a b → TCV O P T a ∧ TCV O P T b) :
+    ∀ {Ts : List Ty} {xs ys : List Value}, RelTs R Ts xs ys → TCVL O P Ts xs ∧ TCVL O P Ts ys
+  | [], [], [], _ => ⟨.nil, .nil⟩
+  | _ :: _, _ :: _, _ :: _, h =>
+    ⟨.cons (hR h.1).1 (relTs_vals hR h.2).1, .cons (hR h.1).2 (relTs_vals hR h.2).2⟩
+  | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => h.elim
+
+omit br in
+theorem relTs_mem {R : Ty → Value → Value → Prop} {M : Ty → Prop} (hR : ∀ T a b, R T a b → M T) :
+    ∀ {Ts : List Ty} {xs ys : List Value}, RelTs R Ts xs ys → ∀ T ∈ Ts, M T
+  | _ :: _, _ :: _, _ :: _, h => fun T hT => by
+    cases hT with
+    | head => exact hR _ _ _ h.1
+    | tail _ hT => exact relTs_mem hR h.2 T hT
+  | [], _, _, _ => fun _ h => by cases h
+  | _ :: _, [], _, h | _ :: _, _ :: _, [], h => h.elim
+
+omit br in
+theorem sameRes_tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs (SameRes O P) Ts xs ys) :
+    SameRes O P (.TupleType Ts) (.TupleV xs) (.TupleV ys) :=
+  have ⟨hx, hy⟩ := relTs_vals SameRes.tcv h
+  .into ⟨.into (.tuple (relTs_mem (fun _ _ _ h => h.vals.1) h)), .tuple hx, .tuple hy⟩ (.tuple h)
 
 /-- Function values with the same results, as a leaf relation. -/
 def sameResLeaf (O : Oracle) (P : Program) : LeafRel :=
@@ -504,32 +630,44 @@ omit br in
 /-- A value related to one with the results of another is related to that one. -/
 theorem trq_sameRes {T : Ty} {b c : Value} (h : SameRes O P T b c) : ∀ {a : Value},
     TRq (· = O) P (some (sameResLeaf O P)) T a b → TRq (· = O) P (some (sameResLeaf O P)) T a c := by
-  induction h with
-  | fo hT hk hb hc he =>
-    intro a h
-    exact .perm hT hk (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans he)
-  | nil => exact fun h => h
-  | cons _ _ ih ihs =>
-    intro a h
-    obtain ⟨_, _, rfl, e, hl⟩ := tr_tuple_cases h
+  suffices key : ∀ n T b c, sizeOf b < n → SameRes O P T b c → ∀ {a : Value},
+      TRq (· = O) P (some (sameResLeaf O P)) T a b → TRq (· = O) P (some (sameResLeaf O P)) T a c from
+    fun {_} => key _ _ _ _ (Nat.lt_succ_self _) h
+  clear h
+  intro n
+  induction n with
+  | zero => intro _ _ _ hs; omega
+  | succ n ihn =>
+  have hl : ∀ {Ts : List Ty} {xs ys zs : List Value}, (∀ x ∈ xs, sizeOf x < n) → RelTs (SameRes O P) Ts xs ys →
+      TRLq (· = O) P (some (sameResLeaf O P)) Ts zs xs → TRLq (· = O) P (some (sameResLeaf O P)) Ts zs ys := by
+    intro Ts
+    induction Ts with
+    | nil =>
+      intro xs ys zs _ h t
+      cases xs <;> cases ys <;> first | exact t | exact h.elim
+    | cons T Ts ih =>
+      intro xs ys zs hs h t
+      cases xs <;> cases ys <;> try exact h.elim
+      cases t with | cons h1 t =>
+      exact .cons (ihn _ _ _ (hs _ (.head _)) h.1 h1) (ih (fun x hx => hs x (.tail _ hx)) h.2 t)
+  intro T b c hs hbc a h
+  have ⟨_, hb, hc⟩ := hbc.vals
+  cases hbc.out with
+  | fo hT hk he => exact .perm hT hk (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans he)
+  | tuple hh =>
+    obtain ⟨_, _, rfl, e, t⟩ := tr_tuple_cases h
     cases e
-    cases hl with | cons h t =>
-    obtain ⟨_, _, e1, e2, t⟩ := tr_tuple_cases (ihs (.tuple t))
-    cases e1; cases e2
-    exact .tuple (.cons (ih h) t)
-  | fn hU hf hg h1 h2 h3 _ =>
-    intro a h
-    exact .comp (hs := trivial) h (.fn hU hf hg h1 h2 h3) (tcv_closure (trq_sameResLeaf h).1) (tcv_closure hg)
-  | @adt s tps c Fs xs ys heq hF _ ih =>
-    intro a h
-    obtain ⟨d, t, zs, ws, Fs', rfl, e, hFs, hl, -⟩ := tr_adt_cases h
+    simp only [Value.TupleV.sizeOf_spec] at hs
+    exact .tuple (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hh t)
+  | fn => exact .comp (hs := trivial) h hbc (tcv_closure (trq_sameResLeaf h).1) (tcv_closure hc)
+  | adt heq hF hh =>
+    obtain ⟨d, t, zs, ws, Fs', rfl, e, hFs, t, -⟩ := tr_adt_cases h
     simp only [Value.ADTV.injEq] at e
     obtain ⟨rfl, rfl, rfl⟩ := e
     rw [hF] at hFs
     cases hFs
-    obtain ⟨_, _, e1, e2, t⟩ := tr_tuple_cases (ih (.tuple hl))
-    cases e1; cases e2
-    exact .adt hF t (by simp [heq]) rfl
+    simp only [Value.ADTV.sizeOf_spec] at hs
+    exact .adt hF (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hh t) (by simp [heq]) rfl
 
 variable [KeepsAdmitted O P]
 
@@ -544,9 +682,10 @@ theorem sameResLeaf_ok : LeafOk (· = O) P (some (sameResLeaf O P)) := by
   rintro Ts U b c hbc xs ys hxy hy W hW n r hr
   cases hW
   have hy := leafAsksL_ask.1 hy
-  cases hbc with
+  have hc := hbc.tcv.2
+  cases hbc.out with
   | fo h _ => simp [FoTy, foTy] at h
-  | fn _ hb hc h1 h2 h3 =>
+  | fn h1 h2 h3 =>
     obtain ⟨r', hr'⟩ := h1 ys r hy ⟨n, hr⟩
     have hrr := h3 ys r r' hy ⟨n, hr⟩ hr'
     obtain ⟨N, hN⟩ := hr'
@@ -576,25 +715,28 @@ theorem relTs_trq {l : Leaf} : ∀ {Ts : List Ty} {xs ys : List Value}, TCVL O P
 include hO hTW in
 omit br in
 /-- Values related both ways with the leaf relation of the same results have the same results. -/
-theorem sameRes_of_trq {T : Ty} (hT : ResultTy P T) : ∀ {a b : Value}, TCV O P T a ∧ TCV O P T b ∧
-    TRq (· = O) P (some (sameResLeaf O P)) T a b ∧ TRq (· = O) P (some (sameResLeaf O P)) T b a →
+theorem sameRes_of_trq {T : Ty} (hT : ResultTy P T) {a b : Value} (h : TCV O P T a ∧ TCV O P T b ∧
+    TRq (· = O) P (some (sameResLeaf O P)) T a b ∧ TRq (· = O) P (some (sameResLeaf O P)) T b a) :
       SameRes O P T a b := by
   have hR := runs_of_sound (P := P) hO hTW
   have hl := sameResLeaf_ok (P := P) hO
-  induction hT with
-  | fo hT hk => exact fun ⟨ha, hb, h, _⟩ => .fo hT hk ha hb (tr_fo h hT)
-  | @tuple Ts hTs ih =>
-    rintro a b ⟨ha, hb, h0, h0'⟩
-    obtain ⟨xs, ys, rfl, rfl, h⟩ := tr_tuple_cases h0
-    obtain ⟨_, _, e1, e2, h'⟩ := tr_tuple_cases h0'
+  refine ⟨fun T a b => ResultTy P T ∧ TCV O P T a ∧ TCV O P T b ∧
+    TRq (· = O) P (some (sameResLeaf O P)) T a b ∧ TRq (· = O) P (some (sameResLeaf O P)) T b a, ?_, hT, h⟩
+  clear hT h
+  rintro T a b ⟨hT, ha, hb, h, h'⟩
+  refine ⟨⟨hT, ha, hb⟩, ?_⟩
+  cases hT.out with
+  | fo hT hk => exact .fo hT hk (tr_fo h hT)
+  | @tuple Ts hTs =>
+    obtain ⟨xs, ys, rfl, rfl, hl⟩ := tr_tuple_cases h
+    obtain ⟨_, _, e1, e2, hl'⟩ := tr_tuple_cases h'
     cases e1; cases e2
     obtain ⟨_, e1, hx⟩ := tcv_tuple ha
     obtain ⟨_, e2, hy⟩ := tcv_tuple hb
     cases e1; cases e2
-    exact sameRes_tuple (relTs_map ih (relTs_trq hx hy h h'))
-  | @fn Ts U hU ih =>
-    rintro f g ⟨hf, hg, h, h'⟩
-    refine .fn hU hf hg (fun xs a hx ⟨n, ha⟩ => ?_) (fun xs b hx ⟨n, hb⟩ => ?_) fun xs a b hx ha hb => ?_
+    exact .tuple (relTs_map (fun T hT _ _ h => ⟨hTs T hT, h⟩) (relTs_trq hx hy hl hl'))
+  | @fn Ts U _ hU =>
+    refine .fn (fun xs a hx ⟨n, ha⟩ => ?_) (fun xs b hx ⟨n, hb⟩ => ?_) fun xs a' b' hx ha' hb' => ?_
     · have hxl := leafAsksL_ask (rel := (sameResLeaf O P).rel) |>.2 hx
       obtain ⟨m, r, hr, -⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h (tcvl_tr hx) hxl hxl ha
       exact ⟨r, m, hr⟩
@@ -602,20 +744,16 @@ theorem sameRes_of_trq {T : Ty} (hT : ResultTy P T) : ∀ {a b : Value}, TCV O P
       obtain ⟨m, r, hr, -⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hxl hxl hb
       exact ⟨r, m, hr⟩
     · have hxl := leafAsksL_ask (rel := (sameResLeaf O P).rel) |>.2 hx
-      have hta := has_tcv hO hTW hf hx ha
-      have htb := has_tcv hO hTW hg hx hb
-      obtain ⟨n, ha⟩ := ha
-      obtain ⟨m, hb⟩ := hb
+      have hta := has_tcv hO hTW ha hx ha'
+      have htb := has_tcv hO hTW hb hx hb'
+      obtain ⟨n, ha⟩ := ha'
+      obtain ⟨m, hb⟩ := hb'
       obtain ⟨_, r, hr, hab⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h (tcvl_tr hx) hxl hxl ha
       obtain ⟨_, a', ha', hba⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hxl hxl hb
       cases hR.uniq ha ha'
       cases hR.uniq hb hr
-      exact ih ⟨hta, htb, hab, hba⟩
-  | adt G hT hG _ ih =>
-    refine fun {_ _} h => adt_pairs (M := SameRes O P) (R := fun T a b => TCV O P T a ∧ TCV O P T b ∧
-      TRq (· = O) P (some (sameResLeaf O P)) T a b ∧ TRq (· = O) P (some (sameResLeaf O P)) T b a)
-      hG ?_ (fun heq _ hF hl => .adt heq hF (sameRes_tuple hl)) ih hT h
-    rintro s tps a b heq ⟨ha, hb, h, h'⟩
+      exact ⟨hU, hta, htb, hab, hba⟩
+  | adt heq hF =>
     obtain ⟨c, t, xs, ys, Fs, rfl, rfl, hFs, hl, -⟩ := tr_adt_cases h
     obtain ⟨_, _, _, _, Fs', e1, e2, hFs', hl', -⟩ := tr_adt_cases h'
     cases e1; cases e2
@@ -626,24 +764,24 @@ theorem sameRes_of_trq {T : Ty} (hT : ResultTy P T) : ∀ {a b : Value}, TCV O P
     cases e1; cases e2
     rw [hFs] at hF1 hF2
     cases hF1; cases hF2
-    exact ⟨_, _, _, _, rfl, rfl, hFs, relTs_trq hx hy hl hl'⟩
+    exact .adt heq hFs (relTs_map (fun T hT _ _ h => ⟨hF hFs hT, h⟩) (relTs_trq hx hy hl hl'))
 
 include hO hTW in
 /-- Values of one class have the same results. -/
-theorem sameRes_of_csame (off : ¬ByResults.on) {T : Ty} (hT : ResultTy P T) : ∀ {a b : Value},
-    CSame O P T a b → SameRes O P T a b := by
-  induction hT with
-  | fo hT hk =>
-    intro a b hc
-    exact .fo hT hk (csame_self hc).1.1 (csame_self hc).2.1 (csame_fo hT hc)
-  | @tuple Ts hTs ih =>
-    intro a b hc
+theorem sameRes_of_csame (off : ¬ByResults.on) {T : Ty} (hT : ResultTy P T) {a b : Value}
+    (h : CSame O P T a b) : SameRes O P T a b := by
+  refine ⟨fun T a b => ResultTy P T ∧ CSame O P T a b, ?_, hT, h⟩
+  clear hT h
+  rintro T a b ⟨hT, hc⟩
+  refine ⟨⟨hT, (csame_self hc).1.1, (csame_self hc).2.1⟩, ?_⟩
+  cases hT.out with
+  | fo hT hk => exact .fo hT hk (csame_fo hT hc)
+  | tuple hTs =>
     obtain ⟨xs, ys, rfl, rfl, h⟩ := csame_tuple_inv hc
-    exact sameRes_tuple (relTs_map ih h)
-  | @fn Ts U hU ih =>
-    intro f g hc
+    exact .tuple (relTs_map (fun T hT _ _ h => ⟨hTs T hT, h⟩) h)
+  | @fn Ts U _ hU =>
     have self : ∀ {xs}, TCVL O P Ts xs → SelfTs O P Ts xs := fun h => ⟨h, fun on => (off on).elim⟩
-    refine .fn hU (csame_self hc).1.1 (csame_self hc).2.1 (fun xs a hx ⟨n, ha⟩ => ?_)
+    refine .fn (fun xs a hx ⟨n, ha⟩ => ?_)
       (fun xs b hx ⟨n, hb⟩ => ?_) fun xs a b hx ⟨n, ha⟩ ⟨m, hb⟩ => ?_
     · obtain ⟨m, r, hr, -⟩ := (csame_apply_fun hO hTW (self hx) hc).1 n a ha
       exact ⟨r, m, hr⟩
@@ -651,10 +789,10 @@ theorem sameRes_of_csame (off : ¬ByResults.on) {T : Ty} (hT : ResultTy P T) : �
       exact ⟨r, m, hr⟩
     · obtain ⟨m', r, hr, hab⟩ := (csame_apply_fun hO hTW (self hx) hc).1 n a ha
       cases (runs_of_sound (P := P) hO hTW).uniq hb hr
-      exact ih hab
-  | adt G hT hG _ ih =>
-    exact fun h => adt_pairs (R := CSame O P) (M := SameRes O P) hG (fun _ h => csame_adt_inv h)
-      (fun heq _ hF hl => .adt heq hF (sameRes_tuple hl)) ih hT h
+      exact ⟨hU, hab⟩
+  | adt heq hF =>
+    obtain ⟨c, xs, ys, Fs, rfl, rfl, hFs, h⟩ := csame_adt_inv hc
+    exact .adt heq hFs (relTs_map (fun T hT _ _ h => ⟨hF hFs hT, h⟩) h)
 
 include hO hTW in
 omit br in
@@ -663,10 +801,7 @@ theorem sameResLeaf_symm : LeafSymm (· = O) P (some (sameResLeaf O P)) := fun _
   trq_symm_of h (fun L hL => by
     cases hL
     refine ⟨fun Ts U a b c hab hba hbc => ?_, fun hs => absurd trivial hs⟩
-    have hT : ResultTy P (.FunctionType Ts U) := by
-      cases hbc with
-      | fo h _ => simp [FoTy, foTy] at h
-      | fn hU => exact .fn hU
+    have hT := hbc.vals.1
     have ha := (trq_fn_asks (fun h => h.tcv) hab rfl rfl).1
     exact trq_sameRes (sameRes_of_trq hO hTW hT ⟨hbc.tcv.1, ha, hba, hab⟩)
       (trq_sameRes hbc.symm (tcv_tr hbc.tcv.2)))
@@ -686,7 +821,7 @@ include hO hTW in
 theorem csame_of_results (hE : IsExt P) {T : Ty} (hT : ResultTy P T) {f g : Value} (hf : CVal O P T f)
     (hg : CVal O P T g) (hfc : ∃ ps b e, f = .ClosureV ps b e)
     (h : ∀ xs a, Has O P g xs a ↔ Has O P f xs a) : CSame O P T g f := by
-  cases hT with
+  cases hT.out with
   | fo hT _ =>
     obtain ⟨ps, b, e, rfl⟩ := hfc
     exact absurd (fo_no_closure hT (tcv_valTy hf.1)) (by simp [contains_function])
@@ -694,12 +829,11 @@ theorem csame_of_results (hE : IsExt P) {T : Ty} (hT : ResultTy P T) {f g : Valu
     obtain ⟨ps, b, e, rfl⟩ := hfc
     obtain ⟨_, h, -⟩ := tcv_tuple hf.1
     cases h
-  | adt G hT hG =>
-    obtain ⟨_, _, rfl, -⟩ := hG hT
+  | adt =>
     obtain ⟨ps, b, e, rfl⟩ := hfc
     obtain ⟨_, _, _, h, -⟩ := tcv_adt hf.1
     cases h
-  | @fn Ts U hU =>
+  | @fn Ts U _ hU =>
     by_cases on : ByResults.on
     · refine (csame_iff_per on hO hTW).2 ?_
       have hg' := perT_fn (hg.2 on)
@@ -711,8 +845,9 @@ theorem csame_of_results (hE : IsExt P) {T : Ty} (hT : ResultTy P T) {f g : Valu
         exact ⟨m', s, hs', hrs⟩
       · obtain ⟨m', hr'⟩ := (h ys r).2 ⟨m, hr⟩
         exact h2 m' r hr'
-    · rw [csame_iff_sameRes hO hTW hE on (.fn hU)]
-      refine .fn hU hg.1 hf.1 (fun xs a _ ha => ⟨a, (h xs a).1 ha⟩) (fun xs a _ ha => ⟨a, (h xs a).2 ha⟩) ?_
+    · rw [csame_iff_sameRes hO hTW hE on hT]
+      refine .into ⟨hT, hg.1, hf.1⟩
+        (.fn (fun xs a _ ha => ⟨a, (h xs a).1 ha⟩) (fun xs a _ ha => ⟨a, (h xs a).2 ha⟩) ?_)
       rintro xs a b hx ha ⟨m, hb⟩
       obtain ⟨n, ha'⟩ := (h xs a).1 ha
       cases (runs_of_sound (P := P) hO hTW).uniq ha' hb
@@ -868,100 +1003,125 @@ theorem ext_of_csame {T : Ty} (hT : ExtIn O P T) : ∀ {a b : Value}, CSame O P 
 include hTW in
 /-- Values of type-checked closures that are extensionally equal have the same results, where the
 semantics types only values of type-checked closures at the types of the arguments. -/
-theorem sameRes_of_ext (off : ¬ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value},
-    ExtVals O P T a b → SameRes O P T a b := by
-  induction hT with
-  | fo hT hk => exact fun ⟨ha, hb, he⟩ => .fo hT hk.keys ha.1 hb.1 ((ext_fo hO hEC hT hk.keys ha.1 hb.1).1 he)
-  | tuple _ ih =>
-    intro a b h
-    obtain ⟨xs, ys, rfl, rfl, hl⟩ := extVals_tuple hEC h
-    exact sameRes_tuple (relTs_map ih hl)
-  | @fn Ts U hTs hU ih =>
-    rintro f g ⟨hf, hg, he⟩
-    rw [ext_fn hO hEC hE hTs hf.1 hg.1] at he
+theorem sameRes_of_ext (off : ¬ByResults.on) {T : Ty} (hT : ExtTo O P T) {a b : Value}
+    (h : ExtVals O P T a b) : SameRes O P T a b := by
+  refine ⟨fun T a b => ExtTo O P T ∧ ExtVals O P T a b, ?_, hT, h⟩
+  clear hT h
+  rintro T a b ⟨hT, hv⟩
+  have ⟨ha, hb, he⟩ := hv
+  refine ⟨⟨hT.resultTy, ha.1, hb.1⟩, ?_⟩
+  cases hT.out with
+  | fo hT hk => exact .fo hT hk ((ext_fo hO hEC hT hk ha.1 hb.1).1 he)
+  | tuple hTs =>
+    obtain ⟨xs, ys, rfl, rfl, hl⟩ := extVals_tuple hEC hv
+    exact .tuple (relTs_map (fun T hT _ _ h => ⟨hTs T hT, h⟩) hl)
+  | @fn Ts U hTs hU =>
+    rw [ext_fn hO hEC hE hTs ha.1 hb.1] at he
     replace he := fun xs (hx : TCVL O P Ts xs) => he xs ⟨hx, fun on => (off on).elim⟩
-    refine .fn hU.extIn.resultTy hf.1 hg.1 (fun xs a hx ha => ?_) (fun xs b hx hb => ?_)
-      fun xs a b hx ha hb => ?_
+    refine .fn (fun xs r hx hr => ?_) (fun xs r hx hr => ?_) fun xs r t hx hr ht => ?_
     all_goals rcases he xs hx with h | ⟨a', b', ha', hb', h⟩
-    · exact absurd ha (h.1 a)
+    · exact absurd hr (h.1 r)
     · exact ⟨b', hb'⟩
-    · exact absurd hb (h.2 b)
+    · exact absurd hr (h.2 r)
     · exact ⟨a', ha'⟩
-    · exact absurd ha (h.1 a)
+    · exact absurd hr (h.1 r)
     · have hx : CVals O P Ts xs := ⟨hx, fun on => (off on).elim⟩
-      have ta := has_val hO hTW hf hx ha
-      have tb := has_val hO hTW hg hx hb
-      obtain ⟨n, ha⟩ := ha
-      obtain ⟨m, hb⟩ := hb
+      have ta := has_val hO hTW ha hx hr
+      have tb := has_val hO hTW hb hx ht
+      obtain ⟨n, hr⟩ := hr
+      obtain ⟨m, ht⟩ := ht
       obtain ⟨n', ha'⟩ := ha'
       obtain ⟨m', hb'⟩ := hb'
-      cases (runs_of_sound (P := P) hO hTW).uniq ha ha'
-      cases (runs_of_sound (P := P) hO hTW).uniq hb hb'
-      exact ih ⟨ta, tb, h⟩
-  | adt G hT hG _ ih =>
-    exact fun h => adt_pairs (R := ExtVals O P) (M := SameRes O P) hG (fun heq h => extVals_adt hEC heq h)
-      (fun heq _ hF hl => .adt heq hF (sameRes_tuple hl)) ih hT h
+      cases (runs_of_sound (P := P) hO hTW).uniq hr ha'
+      cases (runs_of_sound (P := P) hO hTW).uniq ht hb'
+      exact ⟨hU, ta, tb, h⟩
+  | adt heq hF =>
+    obtain ⟨c, xs, ys, Fs, rfl, rfl, hFs, hl⟩ := extVals_adt hEC heq hv
+    exact .adt heq hFs (relTs_map (fun T hT _ _ h => ⟨hF hFs hT, h⟩) hl)
+
+omit hO hEC hE [KeepsAdmitted O P] in
+/-- Values each of one class with itself are related by a relation and `PerS`, position by position. -/
+theorem relL_per {R : Ty → Value → Value → Prop} : ∀ {Ts : List Ty} {xs ys zs : List Value},
+    PerL (fnSpec O P) Ts xs ys → RelTs R Ts ys zs → RelL (fun T a c => ∃ b, PerS O P T a b ∧ R T b c) Ts xs zs
+  | [], [], [], [], _, _ => trivial
+  | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ => by simp [PerL] at h
+  | _ :: _, [], _, _, h, _ | _ :: _, _ :: _, [], _, h, _ => by simp [PerL] at h
+  | [], [], [], _ :: _, _, h | _ :: _, _ :: _, _ :: _, [], _, h => h.elim
+  | _ :: _, _ :: _, _ :: _, _ :: _, h1, h2 => ⟨⟨_, h1.1, h2.1⟩, relL_per h1.2 h2.2⟩
 
 include hTW in
 /-- Where the classes go by results, extensionally equal values are the same as functions. -/
-theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value},
-    ExtVals O P T a b → PerS O P T a b := by
-  have perL : ∀ {Ts : List Ty} {xs ys : List Value}, RelTs (PerS O P) Ts xs ys →
-      PerL (fnSpec O P) Ts xs ys := by
-    intro Ts
-    induction Ts with
-    | nil =>
-      intro xs ys h
-      cases xs <;> cases ys <;> first | (simp only [PerL]; done) | exact h.elim
-    | cons T Ts ih =>
-      intro xs ys h
-      cases xs <;> cases ys <;> try exact h.elim
-      simp only [PerL]
-      exact ⟨h.1, ih h.2⟩
-  induction hT with
-  | fo hT hk =>
-    rintro a b ⟨ha, hb, he⟩
-    exact perT_of_fo _ _ _ hT hk ha.1 hb.1 ((ext_fo hO hEC hT hk.keys ha.1 hb.1).1 he)
-  | tuple _ ih =>
-    intro a b h
-    obtain ⟨xs, ys, rfl, rfl, hl⟩ := extVals_tuple hEC h
-    exact perT_tuple.2 ⟨xs, ys, rfl, rfl, perL (relTs_map ih hl)⟩
-  | @fn Ts U hTs _ ih =>
-    rintro f g ⟨hf, hg, he⟩
-    rw [ext_fn hO hEC hE hTs hf.1 hg.1] at he
-    have hf' := perT_fn (hf.2 on)
-    have hg' := perT_fn (hg.2 on)
-    refine perT_fn_intro (perT_perTy (hf.2 on)) hf'.1 hg'.1
-      fun xs ys hxy => (hf'.2.2 xs ys hxy).trans (perT_trans U) ?_
+theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtTo O P T) {a b : Value}
+    (h : ExtVals O P T a b) : PerS O P T a b := by
+  refine perT_coind (fun T a c => (∃ b, PerS O P T a b ∧ ExtTo O P T ∧ ExtVals O P T b c) ∨ PerS O P T a c)
+    (fun T a c h => h.elim (fun ⟨b, h1, _, h2⟩ => ⟨(perT_tcvB h1).1, h2.2.1.1⟩) perT_tcvB) ?_
+    (.inl ⟨a, h.1.2 on, hT, h⟩)
+  clear hT h
+  intro T a c h
+  rcases h with ⟨b, hab, hT, hv⟩ | h
+  case inr => exact ⟨perT_perTy h, perF_mono (fun _ _ _ h => .inr h) (perT_unfold h)⟩
+  have ⟨hb, hc, he⟩ := hv
+  refine ⟨perT_perTy hab, ?_⟩
+  by_cases hf : foI P T
+  · -- a first-order type
+    exact perF_mono (fun T a c h => .inr h) (perT_unfold (perT_trans _ _ _ _ hab
+      (perT_of_foI _ _ _ hf.1 hf.2 (perT_perTy hab) hb.1 hc.1 ((ext_fo hO hEC hf.1 hf.2 hb.1 hc.1).1 he))))
+  refine perF_mono (R := fun T a c => ∃ b, PerS O P T a b ∧ ExtTo O P T ∧ ExtVals O P T b c)
+    (fun T a c h => .inl h) ?_
+  cases hT.out with
+  | fo hT hk => exact absurd ⟨hT, hk⟩ hf
+  | tuple hTs =>
+    obtain ⟨ys, zs, rfl, rfl, hl⟩ := extVals_tuple hEC hv
+    obtain ⟨xs, _, rfl, e, h1⟩ := perT_tuple.1 hab
+    cases e
+    simp only [PerF]
+    exact ⟨xs, zs, rfl, rfl, relL_per h1 (relTs_map (fun T hT _ _ h => ⟨hTs T hT, h⟩) hl)⟩
+  | @fn Ts U hTs hU =>
+    rw [ext_fn hO hEC hE hTs hb.1 hc.1] at he
+    have hf' := perT_fn hab
+    simp only [PerF]
+    refine ⟨hf'.1, (perT_fn (hc.2 on)).1, fun xs ys hxy => ?_⟩
+    have hxy := perL_iff_relL.2 hxy
     have hy : CVals O P Ts ys := ⟨perL_tcvl (perL_symm hxy), fun _ => perL_right hxy⟩
-    refine ⟨(hf'.2.2 ys ys (perL_right hxy)).1, fun n r hr => ?_, fun m r hr => ?_⟩ <;>
-      rcases he ys hy with h | ⟨a, c, ha, hc, h⟩
+    refine (hf'.2.2 xs ys hxy).comp ⟨((perT_fn (hb.2 on)).2.2 ys ys (perL_right hxy)).1, fun n r hr => ?_, fun m r hr => ?_⟩ <;>
+      rcases he ys hy with h | ⟨a, c, ha, hc', h⟩
     · exact absurd ⟨n, hr⟩ (h.1 r)
-    · have hp := ih ⟨has_val hO hTW hf hy ha, has_val hO hTW hg hy hc, h⟩
+    · have hp : ExtTo O P U ∧ ExtVals O P U a c := ⟨hU, has_val hO hTW hb hy ha, has_val hO hTW hc hy hc', h⟩
       obtain ⟨_, ha⟩ := ha
-      obtain ⟨m, hc⟩ := hc
+      obtain ⟨m, hc'⟩ := hc'
       cases apply_ok_unique hO hr ha
-      exact ⟨m, c, hc, hp⟩
+      exact ⟨m, c, hc', hp⟩
     · exact absurd ⟨m, hr⟩ (h.2 r)
-    · have hp := ih ⟨has_val hO hTW hf hy ha, has_val hO hTW hg hy hc, h⟩
+    · have hp : ExtTo O P U ∧ ExtVals O P U a c := ⟨hU, has_val hO hTW hb hy ha, has_val hO hTW hc hy hc', h⟩
       obtain ⟨n, ha⟩ := ha
-      obtain ⟨_, hc⟩ := hc
-      cases apply_ok_unique hO hr hc
+      obtain ⟨_, hc'⟩ := hc'
+      cases apply_ok_unique hO hr hc'
       exact ⟨n, a, ha, hp⟩
-  | adt G hT hG _ ih =>
-    exact fun h => adt_pairs (R := ExtVals O P) (M := PerS O P) hG (fun heq h => extVals_adt hEC heq h)
-      (fun _ h hF hl => perT_adt_intro (perT_perTy (h.1.2 on)) hF h.1.1 (perL hl)) ih hT h
+  | adt heq hF =>
+    obtain ⟨c, ys, zs, Fs, rfl, rfl, hFs, hl⟩ := extVals_adt hEC heq hv
+    obtain ⟨-, c', xs, _, Fs', rfl, e, hFs', h1⟩ := (perT_adt hf).1 hab
+    simp only [Value.ADTV.injEq, true_and] at e
+    obtain ⟨rfl, rfl⟩ := e
+    rw [hFs] at hFs'
+    cases hFs'
+    simp only [PerF]
+    exact .inr ⟨hf, c, xs, zs, Fs, rfl, rfl, hFs, relL_per h1 (relTs_map (fun T hT _ _ h => ⟨hF hFs hT, h⟩) hl)⟩
+
+include hTW in
+/-- Extensionally equal values that the classes speak of are of one class, also those of datatypes that come
+back to themselves through the results of functions. -/
+theorem csame_of_ext {T : Ty} (hT : ExtTo O P T) {a b : Value} (ha : CVal O P T a)
+    (hb : CVal O P T b) (h : O.ext_equal P a b = true) : CSame O P T a b := by
+  by_cases on : ByResults.on
+  · exact (csame_iff_per on hO hTW).2 (per_of_ext hO hTW hEC hE on hT ⟨ha, hb, h⟩)
+  · exact (csame_iff_sameRes hO hTW hE on hT.resultTy).2 (sameRes_of_ext hO hTW hEC hE on hT ⟨ha, hb, h⟩)
 
 include hTW in
 /-- Where the program compares functions by their values, values that the classes speak of are
 extensionally equal exactly when they are of one class. -/
 theorem ext_iff_csame {T : Ty} (hT : ExtT O P T) {a b : Value} (ha : CVal O P T a)
-    (hb : CVal O P T b) : O.ext_equal P a b = true ↔ CSame O P T a b := by
-  refine ⟨fun h => ?_, ext_of_csame hO hTW hEC hE hT.extIn⟩
-  by_cases on : ByResults.on
-  · exact (csame_iff_per on hO hTW).2 (per_of_ext hO hTW hEC hE on hT ⟨ha, hb, h⟩)
-  · exact (csame_iff_sameRes hO hTW hE on hT.extIn.resultTy).2
-      (sameRes_of_ext hO hTW hEC hE on hT ⟨ha, hb, h⟩)
+    (hb : CVal O P T b) : O.ext_equal P a b = true ↔ CSame O P T a b :=
+  ⟨csame_of_ext hO hTW hEC hE hT.extTo ha hb, ext_of_csame hO hTW hEC hE hT.extIn⟩
 
 end
 

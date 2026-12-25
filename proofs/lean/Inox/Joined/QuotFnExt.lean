@@ -57,7 +57,7 @@ theorem fnXq_ext (off : ¬ByResults.on) {O : Oracle} (hO : O.Sound) (hEC : O.Ext
     have hu : Cd g (.ClosureV ps b env) := by cases hu with | code h => exact h
     obtain ⟨T, hT, hF, -⟩ := hCd _ _ hu
     have hT' : kindTy R L (.code g) = T := by simp only [kindTy, hT, Option.getD_some]
-    refine relK_of_vk hO hTW (extIn_of_extTy hext) (fun on => (off on).elim) harr ⟨by rw [hT']; exact hF.2, fun on => (off on).elim⟩ ?_
+    refine relK_of_vk (extT_of_extTy hO hTW (fun on => (off on).elim) hext).extIn.resultTy harr ⟨by rw [hT']; exact hF.2, fun on => (off on).elim⟩ ?_
     rw [← hC]
     exact vk_code_of hj hB
   have h1 := key hv hv'
