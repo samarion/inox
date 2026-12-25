@@ -193,6 +193,62 @@ theorem nrm_mapFree [FunTyping] {D : List Data} {ns : List Id} (hM : MapFreeD D 
       simp only [Value.TupleV.sizeOf_spec] at hs
       omega
 
+/-- A value of a type without maps nor functions has no maps, so its maps have `countless` keys. -/
+theorem allKeysC_mapFree [FunTyping] {D : List Data} {ns : List Id} (hM : MapFreeD D ns) :
+    ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n → mapFreeIn ns T = true → HasV D v T → AllKeysC v
+  | 0, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, v, T, hs, hT, hv => by
+    have ih := allKeysC_mapFree hM n
+    have hall : ∀ {us : List Value} {Ts : List Ty}, (∀ x ∈ us, sizeOf x < n) →
+        (∀ U ∈ Ts, mapFreeIn ns U = true) → List.Forall₂ (HasV D) us Ts → AllKeysCl us := by
+      intro us Ts h1 h2 h3
+      induction h3 with
+      | nil => trivial
+      | cons h _ ih' =>
+        exact ⟨ih _ _ (h1 _ (.head _)) (h2 _ (.head _)) h,
+          ih' (fun x hx => h1 x (.tail _ hx)) fun U hU => h2 U (.tail _ hU)⟩
+    rcases fragTy_cases (hasV_fragTy hv) with
+      rfl | rfl | rfl | ⟨sg, bw, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    · obtain ⟨i, rfl⟩ := hasV_int hv; trivial
+    · obtain ⟨i, rfl⟩ := hasV_bool hv; trivial
+    · obtain ⟨i, rfl⟩ := hasV_real hv; trivial
+    · obtain ⟨x, rfl, _⟩ := hasV_bv hv; trivial
+    · cases v <;> try no_hasV hv
+      trivial
+    · obtain ⟨c, us, d1, i, fs, rfl, hc1, hs1, hus⟩ := hasV_data hv
+      rw [AllKeysC]
+      refine hall (fun x hx => ?_) (fun U hU => ?_) hus
+      · have := List.sizeOf_lt_of_mem hx
+        simp only [Value.ADTV.sizeOf_spec] at hs
+        omega
+      · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
+        exact hM d1 (findCtor_spec hc1).1 (hs1 ▸ List.contains_iff_mem.mp hT) (_, fs)
+          (List.mem_of_getElem? (findCtor_spec hc1).2) f hf
+    · obtain ⟨B1, us, rfl, hB1, -, hus⟩ := hasV_set hv
+      rw [AllKeysC, allKeysCl_iff]
+      exact fun x hx => ih x A (by
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hs
+        omega) hT (hus x hx)
+    · simp [mapFreeIn] at hT
+    · simp [mapFreeIn] at hT
+    · obtain ⟨us, rfl, hus⟩ := hasV_tuple hv
+      rw [AllKeysC]
+      refine hall (fun x hx => ?_) (mapFreesIn_iff.mp hT) hus
+      have := List.sizeOf_lt_of_mem hx
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      omega
+
+theorem allKeysCl_mapFree [FunTyping] {D : List Data} {ns : List Id} (hM : MapFreeD D ns) {bs : List Value}
+    {Ts : List Ty} (hT : mapFreesIn ns Ts = true) (hb : List.Forall₂ (HasV D) bs Ts) : AllKeysCl bs := by
+  induction hb with
+  | nil => trivial
+  | cons h _ ih =>
+    have hT := mapFreesIn_iff.mp hT
+    exact ⟨allKeysC_mapFree hM _ _ _ (Nat.lt_succ_self _) (hT _ (.head _)) h,
+      ih (mapFreesIn_iff.mpr fun U hU => hT U (.tail _ hU))⟩
+
 /-- What values are lowered to, they are lowered to every value of the same types that is the same
 value of Logos, where these types are of values without maps nor functions. -/
 theorem vks_of_trVs [FunTyping] {D : List Data} (hD : DataOk D) {ns : List Id} (hM : MapFreeD D ns) {K : CMap}
@@ -218,7 +274,7 @@ theorem vks_of_trVs [FunTyping] {D : List Data} (hD : DataOk D) {ns : List Id} (
     | cons h1 _ ih =>
       rw [nrms, nrm_mapFree hM _ _ _ (Nat.lt_succ_self _) (hT' _ (.head _)) h1,
         ih fun U hU => hT' U (.tail _ hU)]
-  exact hn ▸ vks_nrms h hc
+  exact hn ▸ vks_nrms h hc (keysKs_allKeysC ks bs (allKeysCl_mapFree hM hT hb))
 
 /-! ## The contracts -/
 

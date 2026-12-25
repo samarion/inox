@@ -2050,7 +2050,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         rw [hl]; rfl)
       rwa [hlcl (by rw [hl]; simp), Option.getD_none, letsFn_nil hO] at e⟩
   -- the graph answers the functions that constant maps are lowered to with these maps
-  have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
+  have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, (∀ K', (L.sig R).constKey g = some K' → K = K') ∧
+      G g = some (Inox.Lowered.constG K V) := by
     intro g h
     obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
     have he : c.1 = g := by simpa using he
