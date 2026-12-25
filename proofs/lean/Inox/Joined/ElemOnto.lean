@@ -293,7 +293,7 @@ variable {O : Oracle} {P PW : Program} {K : CMap} {C : Codes} {CT : DCodes}
 mutual
 /-- The types of `ontoTy` that have kinds are lowered to closed types. -/
 theorem kA_closed : ∀ {A : Ty} {k : LK}, kA τ dom nm cg A = some k → ontoTy τs dk fn ky A = true →
-    tyClosed (lowTy τs M A) = true
+    Inox.Local.tyClosed (lowTy τs M A) = true
   | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .RealType, _, _, _ | .StringType, _, _, _
   | .CharType, _, _, _ | .UnitType, _, _, _ | .RoundingModeType, _, _, _ | .BVType _ _, _, _, _
   | .FPType _ _, _, _, _ | .FunctionType _ _, _, _, _ | .PiType _ _, _, _, _ | .ADTType _ _, _, _, _ => rfl
@@ -306,36 +306,36 @@ theorem kA_closed : ∀ {A : Ty} {k : LK}, kA τ dom nm cg A = some k → ontoTy
     exact kA_closed (A := T) (by simpa only [kA] using h) (by simpa only [ontoTy] using hu)
   | .TupleType Ts, _, h, hu => by
     obtain ⟨ks, hk, -⟩ := Option.map_eq_some_iff.mp h
-    simp only [lowTy, tyClosed]; exact kAs_closed hk (by simpa only [ontoTy] using hu)
+    simp only [lowTy, Inox.Local.tyClosed]; exact kAs_closed hk (by simpa only [ontoTy] using hu)
   | .SigmaType ps U, _, h, hu => by
     rw [kA_sigma] at h
     rw [ontoTy_sigma] at hu
     obtain ⟨ks, hk, -⟩ := Option.map_eq_some_iff.mp h
     rw [lowTy_sigma]
-    simp only [lowTy, tyClosed]; exact kAs_closed hk (by simpa only [ontoTy] using hu)
+    simp only [lowTy, Inox.Local.tyClosed]; exact kAs_closed hk (by simpa only [ontoTy] using hu)
   | .SetType A, _, h, hu => by
     obtain ⟨k, hk, -⟩ := Option.map_eq_some_iff.mp h
-    simp only [lowTy, tyClosed]; exact kA_closed (A := A) hk (by simpa only [ontoTy] using hu)
+    simp only [lowTy, Inox.Local.tyClosed]; exact kA_closed (A := A) hk (by simpa only [ontoTy] using hu)
   | .MapType A B, _, h, hu => by
     simp only [kA] at h
     split at h <;> cases h
     next hk hw =>
     simp only [ontoTy, Bool.and_eq_true] at hu
-    simp only [lowTy, tyClosed, kA_closed hk hu.1.2, kA_closed hw hu.2, Bool.and_self]
+    simp only [lowTy, Inox.Local.tyClosed, kA_closed hk hu.1.2, kA_closed hw hu.2, Bool.and_self]
   | .BagType _, _, h, _ | .PropType, _, h, _ => by
     simp [kA] at h
 termination_by A => 2 * sizeOf A
 decreasing_by all_goals sigma_dec
 /-- `kA_closed` of each type. -/
 theorem kAs_closed : ∀ {As : List Ty} {ks : List LK}, kAs τ dom nm cg As = some ks →
-    ontoTys τs dk fn ky As = true → tysClosed (lowTys τs M As) = true
+    ontoTys τs dk fn ky As = true → Inox.Local.tysClosed (lowTys τs M As) = true
   | [], _, _, _ => rfl
   | A :: As, _, h, hu => by
     simp only [kAs] at h
     split at h <;> cases h
     next hk hks =>
     simp only [ontoTys, Bool.and_eq_true] at hu
-    simp only [lowTys, tysClosed, kA_closed hk hu.1, kAs_closed hks hu.2, Bool.and_self]
+    simp only [lowTys, Inox.Local.tysClosed, kA_closed hk hu.1, kAs_closed hks hu.2, Bool.and_self]
 termination_by As => 2 * sizeOf As - 1
 decreasing_by all_goals sigma_dec
 end

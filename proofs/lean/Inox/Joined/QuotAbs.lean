@@ -75,6 +75,11 @@ theorem wrapsIns_eq : ∀ ks : List LK, wrapsIns ks = ks.flatMap wrapsIn
   | [] => rfl
   | k :: ks => by rw [wrapsIns, wrapsIns_eq ks]; rfl
 
+/-- The type in the query of a kind of keys whose type counts as infinite does too. -/
+theorem countless_kindLowTy {nm : Id → Id} {k : LK} (h : keyKindInf k = true) :
+    countless (kindLowTy nm k) = true := by
+  cases k <;> simp only [keyKindInf, Bool.false_eq_true] at h <;> rfl
+
 /-- The constructor `c` of a wrapper is lowered to the only constructor of the datatype that `nm` names,
 of one field of the integers. -/
 def WrapD (D : List Data) (nm : Id → Id) (c : Id) : Prop :=
@@ -254,9 +259,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
     have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT.1
     simp only [repKind, Bool.and_eq_true] at hk
     have ht : countless (erase (kindLowTy nm k)) = true := by
-      have h1 := hk.2.2
-      clear hT ihk ihw ihd
-      cases k <;> simp only [keyKindInf, Bool.false_eq_true] at h1 <;> rfl
+      rw [erase_frag hT.1]; exact countless_kindLowTy hk.2.2
     replace hk := hk.1
     have hfo := repKind_foK hk.1
     obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1 hW.2) hk.2
