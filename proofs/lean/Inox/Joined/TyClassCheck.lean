@@ -203,14 +203,14 @@ end
 /-! ## The checks of types -/
 
 /-- The variable at which `invLeafOk` checks invariants. -/
-def invVar : Id := "x"
+def leafInvVar : Id := "x"
 
 /-- The invariant of the sort `s`, if any, is a leaf of the class at a variable of `.ADTType s args`. -/
 def invLeafOk (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
     (s : Id) (args : List Ty) : Bool :=
   match lookup_sort ss s with
   | .Ok (.Sort _ _ (some f) _) =>
-    leafOk cs ss GT [(invVar, .ADTType s args)] (.FunctionInvocation f args [.Variable invVar])
+    leafOk cs ss GT [(leafInvVar, .ADTType s args)] (.FunctionInvocation f args [.Variable leafInvVar])
   | _ => true
 
 /-- The function types from the erased types `Es` to the erased type `U` of the class: of
