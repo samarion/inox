@@ -1,0 +1,292 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+-- SPDX-License-Identifier: Apache-2.0
+public import Inox.BagInput.GuardedTransfer
+public import Inox.BagInput.GuardedObligations
+public import Inox.BagInput.GenericCopies
+public import Inox.Joined.GTMonoSpec
+public import Inox.Joined.FreeVarsComplete
+import all Inox.Semantics
+
+@[expose] public section
+
+/-!
+# The guarded program admits the values of the program
+
+`guardInterps` keeps the function, the type arguments, the types of the parameters and the result of each
+interpretation, and only the bodies of the interpretations differ between the program `P` with the interpretations and
+the program `G` with the guarded ones. Nothing that types a value reads the bodies of the interpretations but
+`instances_ok`, and the guarded body of an interpretation types as its original body does (`tcE_guardWrap_inv`): so
+the type check of the guarded program accepts the tables that the guarded program does (`gtOk_of_guarded`), and the
+values that the guarded program admits, the program admits (`admitted_of_guarded`, `Ask.admitted_of_guarded`). The
+lambdas of the two programs are the same (`genSig_guardInterps`, `listedLams_interps`), so evaluation keeps what the
+semantics admits in the guarded program where it does in the program (`keepsAdmitted_guarded`).
+
+* `tcE_ctxErased`: the type of a pure expression depends on the types of its variables only up to erasure;
+* `tcE_letVars`: the type of a body under `letVars`;
+* `value_checks_interps`: `value-checks` doesn't read the bodies of the interpretations, but in the instances.
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
+
+/-! ## Types of pure expressions in contexts that agree up to erasure -/
+
+/-- The contexts `Γ` and `Γ'` give their variables the same types, up to erasure. -/
+def CtxErased (Γ Γ' : List (Id × Ty)) : Prop :=
+  ∀ x, (ibVarTy Γ x).map erase = (ibVarTy Γ' x).map erase
+
+theorem ibVarTy_append {Γ Δ : List (Id × Ty)} {x : Id} :
+    ibVarTy (Γ ++ Δ) x = (ibVarTy Γ x).or (ibVarTy Δ x) := by
+  induction Γ with
+  | nil => simp [ibVarTy]
+  | cons p Γ ih =>
+    obtain ⟨y, T⟩ := p
+    simp only [List.cons_append, ibVarTy]
+    split
+    · simp
+    · exact ih
+
+theorem CtxErased.cons {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') (y : Id) (T : Ty) :
+    CtxErased ((y, T) :: Γ) ((y, T) :: Γ') := fun x => by
+  simp only [ibVarTy]
+  split
+  · rfl
+  · exact h x
+
+theorem CtxErased.append {Γ Γ' : List (Id × Ty)} (h : CtxErased Γ Γ') (Δ : List (Id × Ty)) :
+    CtxErased (Δ ++ Γ) (Δ ++ Γ') := fun x => by
+  rw [ibVarTy_append, ibVarTy_append]
+  cases ibVarTy Δ x <;> simp [h x]
+
+variable {ss' : List ADTSort}
+
+section
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
+  {σ : List (Id × Ty)}
+
+set_option maxHeartbeats 4000000 in
+/-- **The type of a pure expression depends on the types of its variables only up to erasure**: a pure expression
+has no assumption of propositions, which read the types of the variables that they capture. -/
+theorem tcE_ctxErased : ∀ s, ∀ e : Expr, sizeOf e < s → pure_expr ss' e = true → ∀ Γ Γ', CtxErased Γ Γ' →
+    tcE cs ss GT σ Γ e = tcE cs ss GT σ Γ' e := by
+  intro s
+  induction s with
+  | zero => intro e hs; omega
+  | succ s ih =>
+    intro e hs hp Γ Γ' hR
+    have E : ∀ a, sizeOf a < s → pure_expr ss' a = true → tcE cs ss GT σ Γ a = tcE cs ss GT σ Γ' a :=
+      fun a ha hpa => ih a ha hpa Γ Γ' hR
+    have EL : ∀ es : List Expr, sizeOf es < s → pure_exprs ss' es = true →
+        tcL cs ss GT σ Γ es = tcL cs ss GT σ Γ' es := by
+      intro es
+      induction es with
+      | nil => intro _ _; rfl
+      | cons a rest ih2 =>
+        intro hes hpe
+        simp only [pure_exprs, Bool.and_eq_true] at hpe
+        simp only [List.cons.sizeOf_spec] at hes
+        simp only [tcL]
+        rw [E a (by omega) hpe.1, ih2 (by omega) hpe.2]
+    have EP : ∀ (es : List ExprPair) K V, sizeOf es < s → pure_entries ss' es = true →
+        tcP cs ss GT σ Γ K V es = tcP cs ss GT σ Γ' K V es := by
+      intro es
+      induction es with
+      | nil => intro _ _ _ _; rfl
+      | cons p rest ih2 =>
+        intro K V hes hpe
+        obtain ⟨a, b⟩ := p
+        simp only [pure_entries, Bool.and_eq_true] at hpe
+        simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hes
+        simp only [tcP]
+        rw [E a (by omega) hpe.1.1, E b (by omega) hpe.1.2, ih2 K V (by omega) hpe.2]
+    cases e <;> simp at hs <;> simp only [pure_expr, Bool.and_eq_true, Bool.false_eq_true] at hp
+    case Variable x =>
+      simp only [tcE]; exact hR x
+    case Let y v b =>
+      simp only [tcE]
+      rw [E v (by omega) hp.1]
+      cases tcE cs ss GT σ Γ' v with
+      | none => rfl
+      | some T => exact ih b (by omega) hp.2 _ _ (hR.cons y T)
+    case Lambda ps b =>
+      simp only [tcE]
+      rw [ih b (by omega) hp.2 _ _ (hR.append _)]
+    all_goals (try (casesm* _ ∧ _))
+    all_goals simp (disch := first | omega | assumption) only [tcE, E, EL, EP]
+
+end
+
+/-! ## The types of guarded bodies -/
+
+theorem ibVarTy_zip_map (f : Ty → Ty) {x : Id} : ∀ {ps : List Id} {Ts : List Ty},
+    ibVarTy (ps.zip (Ts.map f)) x = (ibVarTy (ps.zip Ts) x).map f
+  | [], _ => rfl
+  | _ :: _, [] => rfl
+  | p :: ps, T :: Ts => by
+    simp only [List.map_cons, List.zip_cons_cons, ibVarTy]
+    split
+    · rfl
+    · exact ibVarTy_zip_map f
+
+theorem ibVarTy_zip_none {x : Id} : ∀ {ps : List Id} {Ts : List Ty}, x ∉ ps → ibVarTy (ps.zip Ts) x = none
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | p :: ps, T :: Ts, h => by
+    simp only [List.mem_cons, not_or] at h
+    simp only [List.zip_cons_cons, ibVarTy, h.1, ite_false]
+    exact ibVarTy_zip_none h.2
+
+/-- The parameters with erased types give the types of the parameters, up to erasure. -/
+theorem ctxErased_zip_erase (ps : List Id) (Ts : List Ty) : CtxErased (ps.zip (Ts.map erase)) (ps.zip Ts) := fun x => by
+  rw [ibVarTy_zip_map, Option.map_map]
+  cases ibVarTy (ps.zip Ts) x <;> simp [erase_erase]
+
+theorem ibVarTy_zip_self : ∀ {qs : List Id} {Ts : List Ty}, qs.Nodup → qs.length = Ts.length →
+    qs.map (ibVarTy (qs.zip Ts)) = Ts.map some
+  | [], [], _, _ => rfl
+  | q :: qs, T :: Ts, hn, hl => by
+    simp only [List.nodup_cons] at hn
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    simp only [List.map_cons, List.zip_cons_cons, ibVarTy, ite_true, List.cons.injEq, true_and]
+    rw [← ibVarTy_zip_self hn.2 hl]
+    exact List.map_congr_left fun z hz => by
+      have : z ≠ q := fun e => hn.1 (e ▸ hz)
+      simp [this]
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp at h
+
+theorem reverse_zip_reverse {α β : Type} : ∀ {l : List α} {l' : List β}, l.length = l'.length →
+    (l.reverse.zip l'.reverse).reverse = l.zip l' := fun h => by
+  rw [List.zip_eq_zipWith, ← List.reverse_zipWith h, List.reverse_reverse, List.zip_eq_zipWith]
+
+section
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
+  {σ : List (Id × Ty)}
+
+/-- The type of a body under `letVars`, where the variables that it binds are apart from those that it reads, which the
+context gives the types `Us`. -/
+theorem tcE_letVars {e : Expr} : ∀ {xs zs : List Id} {Us : List Ty} {Γ : List (Id × Ty)},
+    (∀ x ∈ xs, x ∉ zs) → zs.map (ibVarTy Γ) = Us.map some → xs.length = zs.length →
+    tcE cs ss GT σ Γ (letVars xs zs e) = tcE cs ss GT σ ((xs.zip (Us.map erase)).reverse ++ Γ) e
+  | [], [], [], Γ, _, _, _ => by simp [letVars]
+  | x :: xs, z :: zs, U :: Us, Γ, hd, hz, hl => by
+    simp only [List.map_cons, List.cons.injEq] at hz
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    have hd' : ∀ x' ∈ xs, x' ∉ zs := fun x' hx hm => hd x' (List.mem_cons_of_mem _ hx) (List.mem_cons_of_mem _ hm)
+    have hz' : zs.map (ibVarTy ((x, erase U) :: Γ)) = Us.map some := by
+      rw [← hz.2]
+      exact List.map_congr_left fun z' hm => by
+        have : z' ≠ x := fun e => hd x List.mem_cons_self (e ▸ List.mem_cons_of_mem _ hm)
+        simp [ibVarTy, this]
+    simp only [letVars, tcE, hz.1, Option.map_some]
+    rw [tcE_letVars hd' hz' hl]
+    simp [List.zip_cons_cons, List.reverse_cons, List.append_assoc]
+  | [], _ :: _, _, _, _, _, hl | _ :: _, [], _, _, _, _, hl => by simp at hl
+  | _ :: _, _ :: _, [], _, _, hz, _ => by simp at hz
+  | [], [], _ :: _, _, _, hz, _ => by simp at hz
+
+/-- A body under `letVars` that type checks does so in a context that gives the variables that are not bound the types
+of the context. -/
+theorem tcE_letVars_some {e : Expr} {T : Ty} : ∀ {xs zs : List Id} {Γ : List (Id × Ty)},
+    tcE cs ss GT σ Γ (letVars xs zs e) = some T →
+      ∃ Δ, (∀ w, w ∉ xs → ibVarTy (Δ ++ Γ) w = ibVarTy Γ w) ∧ tcE cs ss GT σ (Δ ++ Γ) e = some T
+  | x :: xs, z :: zs, Γ, h => by
+    simp only [letVars, tcE] at h
+    cases hz : (ibVarTy Γ z).map erase with
+    | none => rw [hz] at h; cases h
+    | some U =>
+      rw [hz] at h
+      obtain ⟨Δ, hΔ, h⟩ := tcE_letVars_some (Γ := (x, U) :: Γ) h
+      refine ⟨Δ ++ [(x, U)], fun w hw => ?_, by simpa using h⟩
+      simp only [List.mem_cons, not_or] at hw
+      rw [List.append_assoc, List.singleton_append, hΔ w hw.2]
+      simp [ibVarTy, hw.1]
+  | [], _, Γ, h => ⟨[], fun _ _ => rfl, by simpa [letVars] using h⟩
+  | _ :: _, [], Γ, h => ⟨[], fun _ _ => rfl, by simpa [letVars] using h⟩
+
+/-- **The guarded body of an interpretation types as its body**: where `guardWrap` binds the parameters `ps` of a pure
+body `c` to fresh parameters `qs`, apart from the free variables of `c`, of the types `Ts`, and the result `y0` apart
+from the parameters `xs` of the refinement, the type of the guarded body in the context of `qs` is that of
+`c` in the context of `ps`. -/
+theorem tcE_guardWrap_inv {O : Oracle} (hO : O.SoundRest) {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ : List (Id × Ty)} {ps qs xs : List Id} {y y0 : Id} {c p : Expr} {Ts : List Ty} {T : Ty}
+    (hc : pure_expr ss' c = true) (hq : qs.Nodup) (hps : ps.length = qs.length) (hTs : qs.length = Ts.length)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hfv : ∀ x ∈ fvE c, x ∉ qs) (hy0x : y0 ∉ xs)
+    (h : tcE (pCs P) (pSs P) GT σ (qs.zip Ts) (guardWrap ps qs xs y y0 c p) = some T) :
+    tcE (pCs P) (pSs P) GT σ (ps.zip Ts) c = some T := by
+  have hz : qs.reverse.map (ibVarTy (qs.zip Ts)) = Ts.reverse.map some := by
+    rw [List.map_reverse, ibVarTy_zip_self hq hTs, List.map_reverse]
+  simp only [guardWrap, tcE] at h
+  rw [tcE_letVars (fun x hx hm => hpq x (List.mem_reverse.1 hx) (List.mem_reverse.1 hm)) hz (by simp [hps]),
+    List.map_reverse, reverse_zip_reverse (by simp [hps, hTs])] at h
+  cases hA : tcE (pCs P) (pSs P) GT σ (ps.zip (Ts.map erase) ++ qs.zip Ts) c with
+  | none => rw [hA] at h; cases h
+  | some T0 =>
+    rw [hA] at h
+    obtain ⟨Δ, hΔ, h⟩ := tcE_letVars_some h
+    have hy : ibVarTy (Δ ++ (y0, T0) :: qs.zip Ts) y0 = some T0 := by
+      rw [hΔ y0 (fun hm => hy0x (List.mem_reverse.1 hm))]; simp [ibVarTy]
+    simp only [guardBody, tcE, hy, Option.map_some, isError, Bool.false_eq_true, ite_false, ite_true] at h
+    split at h
+    · simp only [ibVarTy, ite_true, Option.map_some, Option.some.injEq] at h
+      subst h
+      rw [erase_erase, tcE_erased' hA,
+        ← tcE_ctxErased _ c (Nat.lt_succ_self _) hc _ _ (ctxErased_zip_erase ps Ts), ← hA]
+      refine (tcE_free_congr hO fun x hx => ?_).symm
+      rw [ibVarTy_append, ibVarTy_zip_none (hfv x (fvE_sound c hx))]
+      cases ibVarTy (ps.zip (Ts.map erase)) x <;> rfl
+    · cases h
+
+end
+
+/-! ## The tables that the guarded program accepts -/
+
+section
+variable {C : Coverage} {R0 Re : InputRead}
+
+theorem pIs_program (R : InputRead) : pIs R.program = R.interps := by
+  unfold InputRead.program; rfl
+
+/-- **The program accepts the tables that the guarded program accepts**, where the interpretations are pure: an instance
+of an uninterpreted function finds, in the program, the interpretation that the guarded one guards, of the same
+signature, whose body types as the guarded body does (`tcE_guardWrap_inv`). This is `guardTransfer_parts`'s `hGT'`. -/
+theorem gtOk_of_guarded {O : Oracle} (hO : O.SoundRest) {is : List Interpretation}
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program) {GT : List (Callee × List Ty × List Ty × Ty)}
+    (h : GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT) :
+    GTOk ({ R0 with interps := is } : InputRead).program GT := by
+  intro q hq
+  obtain ⟨k, tps, Ts, U⟩ := q
+  cases k with
+  | DefinedFun g => exact h _ hq
+  | UninterpretedFun f =>
+    obtain ⟨hd, f', us, ps, pts, r, body, hl, hlen, hTU, htc⟩ := h.unint hq rfl
+    rw [pIs_program] at hl
+    obtain ⟨i, hi, e⟩ := lookup_interpretation_map (interpKey_guardInterp C R0 Re) hl
+    obtain ⟨f0, tps0, qs0, pts0, r0, c0⟩ := i
+    have hm := (lookup_interpretation_spec hi).2.2
+    have hpure := (hIP _ _ _ _ _ _ (by rw [pIs_program]; exact hm)).1
+    have hl' : lookup_interpretation (pIs ({ R0 with interps := is } : InputRead).program) f (erase_all tps) =
+        .Ok (.Interpretation f0 tps0 qs0 pts0 r0 c0) := by rw [pIs_program]; exact hi
+    rcases guardInterp_cases (C := C) (R0 := R0) (Re := Re) f0 tps0 qs0 pts0 r0 c0 with hg | ⟨T', y, B, p, -, -, -, -, hl0, hg⟩
+    · rw [hg] at e
+      injection e with e1 e2 e3 e4 e5 e6
+      subst e1 e2 e3 e4 e5 e6
+      exact ⟨hd, f', us, ps, pts, r, body, hl', hlen, hTU, htc⟩
+    · rw [hg] at e
+      injection e with e1 e2 e3 e4 e5 e6
+      subst e1 e2 e4 e5
+      subst e3 e6
+      have hc := tcE_guardWrap_inv hO (P := ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+        hpure (freshNames_nodup _ _) (freshNames_length _ _).symm (by rw [← hlen])
+        (fun x hx hx' => freshNames_not_mem hx'
+          (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hx))))
+        (fun x hx hx' => freshNames_not_mem hx' (List.mem_append_right _ hx))
+        (fun hx => freshAfter_not_mem _ _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_right _ hx)))) htc
+      exact ⟨hd, f', us, qs0, pts, r, c0, hl', by rw [← hlen, freshNames_length], hTU, hc⟩
+
+end
+
+end Inox.BagInput
