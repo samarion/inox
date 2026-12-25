@@ -313,7 +313,7 @@ theorem resolve_ken : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBin
       simp only [dsubst, resolve_ken (k + 1) σ tenv X hk T hF]
   | k + 1, σ, tenv, X, hk, .MapType A V, hF => by
     simp only [KF, knRF, Bool.or_eq_true, Bool.and_eq_true] at hF
-    rcases hF with hF | ⟨⟨⟨hkA, hf⟩, -⟩, hF⟩
+    rcases hF with hF | ⟨⟨⟨⟨hkA, -⟩, hf⟩, -⟩, hF⟩
     · simp only [knFree, Bool.and_eq_true] at hF
       rw [resolve_free hO tenv _ hF.1.1 hF.1.2, dsubst_tpFree _ hF.1.1 hF.1.2]
     · rw [hO.resolve]
@@ -708,7 +708,7 @@ theorem kfOk_lvl (M : Nat)
       all_goals exact ok_false fun _ => rfl
   case MapType A V =>
     simp only [KF, knRF, Bool.or_eq_true, Bool.and_eq_true] at hF
-    rcases hF with hf | ⟨⟨⟨hkA, hf⟩, -⟩, hV⟩
+    rcases hF with hf | ⟨⟨⟨⟨hkA, -⟩, hf⟩, -⟩, hV⟩
     · exact free_step hO hA hf tenv w σ v
     · have hRA : O.resolve tenv A = A := resolve_free hO tenv A hf (keyTy_erasedB hkA)
       have hRV := resolve_ken hO (k + 1) σ tenv X hk V hV
@@ -979,7 +979,7 @@ theorem knOk_lvl (M : Nat) (ih : ∀ T, KnR st P T → fdR P T < M → KnOk O P 
     · exact knOk_map hO hK (knOk_lvl M ih hkf V hV (by simpa only [fdR, fnD] using hM))
   | .SetType T, hk, hM => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
-    rcases hk with hk | ⟨⟨-, -⟩, hT⟩
+    rcases hk with hk | ⟨-, hT⟩
     · exact (knOk_sameOk hO hA _ hk).1
     · exact knOk_set hO (knOk_lvl M ih hkf T hT (by simpa only [fdR, fnD] using hM))
   | .IntegerType, hk, _ | .BooleanType, hk, _ | .UnitType, hk, _ | .CharType, hk, _

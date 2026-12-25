@@ -178,11 +178,11 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
         exact .adt (by simpa using heq) fun c Fs hc T hT => h T (mem_holdTys_adt hc hT)
     · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
       have hKk := FoKeys.of_foKeys h.1.1.2
-      exact .map h.1.1.1 hKk (h.2.imp_right (cmpTy_of_ranked hL))
-        (fun hf => hfk ⟨hf, h.1.1.2⟩) (fun k t xs d hA hx κ =>
+      exact .map h.1.1.1 hKk.key (h.2.imp_right (cmpTy_of_ranked hL))
+        (fun hf => hfk ⟨hf.1, h.1.1.2⟩) (fun k t xs d hA hx κ =>
           let ⟨_, hd⟩ := hA; cls_of_distinct hO.toSoundRest h.1.1.1 hKk.mapK hx hd κ) h.1.2
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact .set h.1.1.2 (cmpTy_of_ranked hL h.2) (fun hf => hfk ⟨hf, h.1.1.1⟩) h.1.2
+      exact .set h.1.1.2 (cmpTy_of_ranked hL h.2) (fun hf => hfk ⟨hf.1, h.1.1.1⟩) h.1.2
     · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.any_eq_true] at h
       refine .fn (argsTold_with hO hT hqa (fun T hm => opensTy_open hO hT hF (h.2 T hm).1)
         fun T hm v => ⟨fun hv => opensTy_open hO hT hF (h.2 T hm).1 [] v

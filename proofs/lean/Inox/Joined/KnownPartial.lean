@@ -94,7 +94,7 @@ theorem ot_of_knR : ∀ (T : Ty), KnR false P T → OT P T
     · exact .adt hs har he h
   | .MapType K V, h => by
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h
-    rcases h with h | ⟨⟨hk, -⟩, hv⟩
+    rcases h with h | ⟨⟨⟨hk, -⟩, -⟩, hv⟩
     · exact ot_of_kn _ h
     · exact .map (.tcv (keyTy_tcv hk)) (ot_of_knR V hv)
   | .SetType _, h => ot_of_kn _ (kn_of_knR_set h)
@@ -205,8 +205,8 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) (M : Nat)
       rcases hk with h | ⟨⟨⟨hkK, hkc⟩, hc⟩, hv⟩
       · exact kn h
       · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
-        by_cases hfo : FoTy P (.MapType K V)
-        · exact .fo hfo
+        by_cases hfo : foI P (.MapType K V)
+        · exact .fo hfo.1 hfo.2
         · exact .map hKfo (FoKeys.of_foKeys hkc) (.inr (cmpTy_of_cmpK hc)) hfo
             (fun _ _ _ _ hA hx κ => cls_of_distinct hO.toSoundRest hKfo (FoKeys.of_foKeys hkc).mapK hx hA.choose_spec κ)
             (.inr ⟨hv, by simpa only [fdR, fnD] using hM⟩)

@@ -109,10 +109,10 @@ inductive SameStep (pos st : Prop) (A : Ask) (O : Oracle) (P : Program) (E : Ty 
   | eq {s : Id} {tps : List Ty} (hp : pos) (heq : sortEq (pSs P) s = true)
       (hr : ∀ v, TCVA A P (.ADTType s tps) v → ∃ m, O.value_eq P m v v = .Ok true) :
       SameStep pos st A O P E (.ADTType s tps)
-  | map {K V : Ty} (hK : FoTy P K) (hKk : FoKeys P (.MapType K V)) (hV : pos ∨ CmpP P V) (hn : ¬FoTy P (.MapType K V))
+  | map {K V : Ty} (hK : FoTy P K) (hKk : FoKeys P (.MapType K .UnitType)) (hV : pos ∨ CmpP P V) (hn : ¬foI P (.MapType K V))
       (hA : KeysOnce A P K V) (h : E V) : SameStep pos st A O P E (.MapType K V)
   /-- sets, where `st` holds -/
-  | set {T : Ty} (hs : st) (hT : CmpP P T) (hn : ¬FoTy P (.SetType T)) (h : E T) :
+  | set {T : Ty} (hs : st) (hT : CmpP P T) (hn : ¬foI P (.SetType T)) (h : E T) :
       SameStep pos st A O P E (.SetType T)
   | fn {Ts : List Ty} {U : Ty} (hG : ArgsTold A O P Ts) (h : E U) :
       SameStep pos st A O P E (.FunctionType Ts U)
@@ -428,7 +428,7 @@ theorem trq_same : ∀ {T : Ty} (_ : SameTyW False True A O P T) (a b : Value) {
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).1
       obtain ⟨_, _, _, _, rfl, -⟩ := tcv_map (trq_sameLeaf h).2
       exact ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩
-    obtain ⟨_, _, _, _, e1, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
+    obtain ⟨_, _, _, _, e1, hX, hdd, -⟩ := tr_map_cls hK hnf h
     cases e1
     obtain ⟨_, _, _, _, e1, hy, hd', hoky, hAy⟩ := tcva_map hb
     cases e1
@@ -681,8 +681,8 @@ theorem same_of_trq_aux {pos st : Prop} {l : Leaf} [Takes A P l] (hl : LeafOk (�
     exact (hS.eq hn heq hF).mpr ⟨N, hN N (Int.le_refl _)⟩
   | @map K V hK hKk _ hnf _ hE =>
     obtain ⟨k, t, xs, d, rfl, hx, hd, hsa⟩ := tcv_map ha
-    obtain ⟨k', t', ys, e, rfl, hX, hdd, -⟩ := tr_map_cls hK (fun h => hnf h.1) h
-    obtain ⟨_, _, _, _, e1, hY, hdd', -⟩ := tr_map_cls hK (fun h => hnf h.1) h'
+    obtain ⟨k', t', ys, e, rfl, hX, hdd, -⟩ := tr_map_cls hK hnf h
+    obtain ⟨_, _, _, _, e1, hY, hdd', -⟩ := tr_map_cls hK hnf h'
     cases e1
     obtain ⟨_, _, _, _, e1, hy, he, -⟩ := tcv_map hb
     cases e1
