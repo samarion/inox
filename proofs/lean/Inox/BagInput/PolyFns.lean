@@ -1613,8 +1613,8 @@ theorem atOk_sound (hpo : polyOk C = true) {f : Id} {tps : List Ty} {ks : List K
         revert hpl
         cases polyPlain C f <;> cases freeTPs tps <;> cases tysEq (erase_all tps) tps <;>
           cases okArgs C (erase_all tps) <;> cases polyPassed C f <;> cases tps.all (noBag C.names) <;> decide
-      rw [polyAt, hpo, Bool.true_and, if_pos (Bool.and_eq_true_iff.2 ⟨hc, hat⟩), polyEntry_eq hP hf,
-        if_pos (by rw [length_erase_all]; exact hlen),
+      rw [polyAt, hpo, Bool.true_and, ite_eq_left (Bool.and_eq_true_iff.2 ⟨hc, hat⟩), polyEntry_eq hP hf,
+        ite_eq_left (by rw [length_erase_all]; exact hlen),
         e.1, e.2]
 
 theorem atsOk_sound (h : atsOk C = true) : AtsOk C := fun f tps ks k hm => by
@@ -2103,7 +2103,7 @@ theorem paramTyOk_erase {S : CSig} : ∀ t : Ty, paramTyOk S t = true → paramT
     refine ⟨?_, paramTysOk_erase ts h.2⟩
     have h1 := h.1
     cases hs : sortArity S n with
-    | none => simp only [hs]
+    | none => simp only
     | some m => simp only [hs, length_erase_all] at h1 ⊢; exact h1
   | .SetType t, h => by simp only [paramTyOk, erase] at h ⊢; exact paramTyOk_erase t h
   | .BagType t, h => by simp only [paramTyOk, erase] at h ⊢; exact paramTyOk_erase t h
