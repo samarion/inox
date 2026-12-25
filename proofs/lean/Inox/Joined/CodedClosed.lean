@@ -126,17 +126,17 @@ theorem evalInterps_lamsBy {C : List Param → Expr → Prop} {O O' : Oracle} (h
     have hqp := List.find?_some hq
     simp only [Bool.and_eq_true, beq_iff_eq] at hqp
     obtain ⟨-, f', us, ps, pts, r0, body, hl, -, ⟨-, hU⟩, -⟩ := hGT.unint hmem hqp.1
-    rw [← hqe] at h
+    rw [hqe] at hU
     exact tcva_lamsBy hO h (interp_deepBy hD hu hl hU h)
 
-/-- **The lambdas that the query may name by codes are closed** (`LamsClosedBy`), where
-`codedClosedB` holds and the input has no uninterpreted functions, so that its interpretations are none. -/
 /-- **The lambdas that the query may name by codes are closed under the lambdas of their bodies**, and the
 functions have no others (`LamsClosedL`), where `codedClosedB` holds. -/
 theorem lamsClosedL_coded (h : R.codedClosedB = true) : LamsClosedL R.Coded R.program where
   body hc hm := codedClosed_body h hc hm
   fn hf hm := codedClosed_fn h hf hm
 
+/-- **The lambdas that the query may name by codes are closed** (`LamsClosedBy`), where
+`codedClosedB` holds and the input has no uninterpreted functions, so that its interpretations are none. -/
 theorem lamsClosedBy_coded (h : R.codedClosedB = true) (hD : Inox.BagInput.InterpsDeclared R)
     (hu : R.unintTys = []) : LamsClosedBy R.Coded R.program where
   body hc hm := codedClosed_body h hc hm
