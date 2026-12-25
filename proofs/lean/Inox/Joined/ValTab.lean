@@ -155,4 +155,50 @@ theorem defCondsT_eq (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTer
   funext Rs q us
   simp only [defCondsT, defConds, defCondsOf, valCT_eq]
 
+/-- What `defCondsT` reads of a refinement of the result of a function: the variables that it is under,
+as in the input and in the query, its condition, that in the query, and whether it is one that it can check. -/
+structure RefRead where
+  Γ : List (Id × Ty)
+  ps : List (native_String × SmtType)
+  p : Expr
+  t : SmtTerm
+  ok : Bool
+  bool : Bool
+
+/-- What `defCondsT` reads of an equation: its function, the parameters in the query, the body in the query,
+and the refinements of the result. -/
+structure DefRead where
+  sig : Sig
+  ps : List (native_String × SmtType)
+  body : Expr
+  t : SmtTerm
+  refs : List RefRead
+
+/-- `DefRead` of the equation `q`. -/
+def defRead (D : List Data) (S : List Sig) (q : Equation) : DefRead :=
+  let e := eqDef q
+  let s := e.sig
+  { sig := s, ps := ptys D s.params, body := e.body, t := tr D S s.params e.body
+    refs := e.refs.map fun (y, p) =>
+      let Γ := resultFirst s y
+      { Γ := Γ, ps := ptys D Γ, p := p, t := tr D S Γ p, ok := !propForm p && S.all (fun s' => y != s'.name)
+        bool := decide (infer D S Γ p = some .bool) } }
+
+/-- `defCondsT`, given what it reads of the equation. -/
+def defCondsR (D : List Data) (S : List Sig) (T : CallTab) (Rs : List Id) (e : DefRead)
+    (us : List SmtTerm) : List SmtTerm :=
+  let w := substSmt (bindParams e.ps us)
+  let b := w e.t
+  valCT D S T Rs e.sig.params w e.body ++ e.refs.flatMap fun f =>
+    if f.ok && paramsB f.ps (b :: us) && f.bool then
+      let w' := substSmt (bindParams f.ps (b :: us))
+      valCT D S T Rs f.Γ w' f.p ++ [.not (w' f.t)]
+    else [.Boolean true]
+
+theorem defCondsR_eq (D : List Data) (S : List Sig) (T : CallTab) (Rs : List Id) (q : Equation) :
+    defCondsR D S T Rs (defRead D S q) = defCondsT D S T Rs q := by
+  funext us
+  simp only [defCondsR, defRead, defCondsT, List.flatMap_map]
+  rfl
+
 end Inox.Rules

@@ -4,6 +4,7 @@ module
 public import Inox.Uniq
 public import Inox.Certify.Lambdas
 public import Inox.Rules.FailOk
+public import Inox.Rules.ReachTab
 public import Inox.Bridge.FailBody
 public import Inox.Joined.AppResults
 import all Inox.Semantics
@@ -259,9 +260,89 @@ def calledClauses (D : List Data) (ps : List (Sig × Sig)) (J : List (SmtTerm ×
     if j.2 = callT D p.2 (smtArgs j.2) ∧ __smtx_typeof j.1 = .Bool then
       condClause [.not j.1] (.not (callT D p.1 (smtArgs j.2))) else []
 
+/-- The clauses that `f` gives of the calls of `J`, under their guards, where these are Booleans. The clauses of a
+call are made once for all its guards. -/
+def underGuards (J : List (SmtTerm × SmtTerm)) (f : SmtTerm → List SmtTerm) : List SmtTerm :=
+  let m := boolTab (J.map Prod.fst)
+  let bs := memoOf f (J.map Prod.snd)
+  J.flatMap fun j => match memoGet f bs j.2 with
+    | [] => []
+    | cs => if m.isBool j.1 then cs.map (.or (.not j.1)) else []
+
+omit [ByResults] in
+theorem underGuards_eq (J : List (SmtTerm × SmtTerm)) (f : SmtTerm → List SmtTerm) : underGuards J f =
+    J.flatMap fun j => if __smtx_typeof j.1 = .Bool then (f j.2).map (.or (.not j.1)) else [] := by
+  simp only [underGuards, memoGet_eq, boolTab_isBool, decide_eq_true_eq]
+  refine congrArg (List.flatMap · J) (funext fun j => ?_)
+  split
+  · next h => simp [h]
+  · rfl
+
+omit [ByResults] in
+theorem condClause_not {g : SmtTerm} (hg : __smtx_typeof g = .Bool) (A : List SmtTerm) (c : SmtTerm) :
+    condClause (.not g :: A) c = (condClause A c).map (.or (.not g)) := by
+  have h : __smtx_typeof (orAll (.not g :: A) c) = .Bool ↔ __smtx_typeof (orAll A c) = .Bool := by
+    show __smtx_typeof (.or (.not g) (orAll A c)) = .Bool ↔ _
+    simp only [__smtx_typeof, hg]
+    by_cases hc : __smtx_typeof (orAll A c) = .Bool <;> simp [SmtEval.native_ite, native_Teq, hc]
+  unfold condClause
+  by_cases hc : __smtx_typeof (orAll A c) = .Bool
+  · rw [ite_eq_left hc, ite_eq_left (h.mpr hc)]
+    rfl
+  · rw [ite_eq_right hc, ite_eq_right fun e => hc (h.mp e)]
+    rfl
+
+omit [ByResults] in
+theorem eq_callT {D : List Data} {s : Sig} {t : SmtTerm} :
+    t = callT D s (smtArgs t) ↔ smtHead t = .UConst (nm s.name) (s.toDef D).ty := by
+  constructor
+  · intro h
+    rw [h, callT, Inox.Bridge.smtHead_spine]
+    rfl
+  · intro h
+    rw [callT, ← h, Inox.Bridge.spine_head_args]
+
+/-- `calledClauses`, which reads the functions of `ps` and the sorts of the guards once, and the arguments of each
+call once for all its guards. -/
+def calledClausesOnce (D : List Data) (ps : List (Sig × Sig)) (J : List (SmtTerm × SmtTerm)) :
+    List SmtTerm :=
+  if ps.isEmpty then [] else
+  let head (s : Sig) : SmtTerm := .UConst (nm s.name) (s.toDef D).ty
+  let hs := ps.map fun p => (head p.1, head p.2)
+  underGuards J fun c =>
+    let h := smtHead c
+    hs.flatMap fun q => if h = q.2 then condClause [] (.not (spine q.1 (smtArgs c))) else []
+
+omit [ByResults] in
+@[csimp] theorem calledClauses_eq_once : @calledClauses = @calledClausesOnce := by
+  funext D ps J
+  unfold calledClausesOnce
+  split
+  · next h => simp [List.isEmpty_iff.mp h, calledClauses]
+  · simp only [underGuards_eq, calledClauses]
+    refine congrArg (List.flatMap · J) (funext fun j => ?_)
+    by_cases hg : __smtx_typeof j.1 = .Bool
+    · rw [ite_eq_left hg, List.map_flatMap, List.flatMap_map]
+      refine congrArg (List.flatMap · ps) (funext fun p => ?_)
+      simp only [eq_callT, hg, _root_.and_true]
+      split
+      · rw [condClause_not hg]; rfl
+      · rfl
+    · simp [hg]
+
 /-- The arguments that the terms `ts` have the function `sf` of. -/
 def failArgsIn (D : List Data) (ts : List SmtTerm) (sf : Sig) : List (List SmtTerm) :=
   (ts.filterMap fun t => if t = callT D sf (smtArgs t) then some (smtArgs t) else none).uniqTs
+
+/-- `failArgsIn`, which reads the function once. -/
+def failArgsInOnce (D : List Data) (ts : List SmtTerm) (sf : Sig) : List (List SmtTerm) :=
+  let h : SmtTerm := .UConst (nm sf.name) (sf.toDef D).ty
+  (ts.filterMap fun t => if smtHead t = h then some (smtArgs t) else none).uniqTs
+
+omit [ByResults] in
+@[csimp] theorem failArgsIn_eq_once : @failArgsIn = @failArgsInOnce := by
+  funext D ts sf
+  simp only [failArgsIn, failArgsInOnce, eq_callT]
 
 /-- The arguments `as`, and each where one of the terms `zs` is the function value: a script may say
 what the application of a lambda is only where another term is known to be the lambda. -/
@@ -396,6 +477,54 @@ def ranClauses (D : List Data) (S ss : List Sig) (run : List LamCode) (J : List 
           condClause (.not j.1 :: notLam q u) (.eq j.2 (substSmt (q.subst D us) (q.bodyT D S)))
       else []
     | [] => []
+
+/-- `ranClauses`, which reads the functions of `ss` and the sorts of the guards once, and the lambdas of a call once
+for all its guards. -/
+def ranClausesOnce (D : List Data) (S ss : List Sig) (run : List LamCode) (J : List (SmtTerm × SmtTerm)) :
+    List SmtTerm :=
+  if ss.isEmpty || run.isEmpty then [] else
+  let hs := ss.map fun s => ((.UConst (nm s.name) (s.toDef D).ty : SmtTerm), s)
+  underGuards J fun c => match smtArgs c with
+    | u :: us =>
+      let h := smtHead c
+      hs.flatMap fun q => if h = q.1 then
+        (run.filter fun l => lamAtB D S q.2 l u us && noBinder (l.bodyT D S)).flatMap fun l =>
+          condClause (notLam l u) (.eq c (substSmt (l.subst D us) (l.bodyT D S))) else []
+    | [] => []
+
+omit [ByResults] in
+@[csimp] theorem ranClauses_eq_once : @ranClauses = @ranClausesOnce := by
+  funext D S ss run J
+  unfold ranClausesOnce
+  split
+  · next h =>
+    rcases Bool.or_eq_true _ _ ▸ h with h | h <;> rw [List.isEmpty_iff.mp h]
+    · simp only [ranClauses, List.flatMap_nil]
+      exact List.flatMap_eq_nil_iff.mpr fun j _ => by split <;> rfl
+    · simp only [ranClauses, List.filter_nil, List.flatMap_nil, ite_self]
+      exact List.flatMap_eq_nil_iff.mpr fun j _ => by
+        split
+        · exact List.flatMap_eq_nil_iff.mpr fun _ _ => rfl
+        · rfl
+  · simp only [underGuards_eq, ranClauses]
+    refine congrArg (List.flatMap · J) (funext fun j => ?_)
+    by_cases hg : __smtx_typeof j.1 = .Bool
+    · rw [ite_eq_left hg]
+      split
+      · next u us hu =>
+        rw [List.map_flatMap, List.flatMap_map]
+        refine congrArg (List.flatMap · ss) (funext fun s => ?_)
+        rw [← hu]
+        simp only [eq_callT, hg, _root_.and_true]
+        split
+        · rw [List.map_flatMap]
+          exact congrArg (List.flatMap · _) (funext fun l => condClause_not hg _ _)
+        · rfl
+      · rfl
+    · simp only [hg, _root_.and_false, ite_false]
+      split
+      · exact List.flatMap_eq_nil_iff.mpr fun _ _ => rfl
+      · rfl
 
 /-! ## Their soundness -/
 

@@ -40,29 +40,6 @@ def lamTab (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
   ⟨lamCodesOf R r L ++ liftCodesOf R r L, lamFailsOf true R r L,
     fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩
 
-/-- `lamOk2`, given the two links and what the certificate declares. -/
-def lamOk2W (R : InputRead) (L1 L2 : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (u : SmtTerm) (e : Equation) : Bool :=
-  lamOkB R L1 D S Γ u e && lamOkB R L2 D S Γ u e
-
-/-- `lamGuards`, given what `lamOk2W` takes. -/
-def lamGuardsW (R : InputRead) (r : TermSteps) (L0 L1 L2 : Link) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (e : Equation) : List SmtTerm :=
-  if lamOk2W R L1 L2 D S Γ (.Boolean true) e then [.Boolean true] else
-    let reads (c : Id) (u : SmtTerm) : Bool := match lamInfo L0 c with
-      | some (_, ps, _, _) => !(lamCond R L1 D S Γ ((L0.sig R).lamKind c) (lamCaps L0 c) ps u).isEmpty
-      | none => false
-    match e.args.head?, (sigOf e).params with
-    | some t, (c, _) :: _ => (((placeConds r t).map fun ts =>
-        ((ts.map __eo_to_smt).filter (reads c)).foldr .and (.Boolean true)).eraseDups).filter
-          fun u => lamOk2W R L1 L2 D S Γ u e
-    | _, _ => []
-
-/-- `liftOk2`, given what `lamOk2W` takes. -/
-def liftOk2W (R : InputRead) (L1 L2 : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (l : LiftLam) : Bool :=
-  liftOkB R L1 D S Γ l && liftOkB R L2 D S Γ l
-
 /-- `lamTab`, which reads the link with the refinements of results, and what the certificate declares,
 once for all lambdas. -/
 def lamTabOnce (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=

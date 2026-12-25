@@ -82,6 +82,20 @@ def codeArgsAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSi
         (Ts.map (.Param "")) As ks us).map fun a => G ++ a.1
   | _, _ => []
 
+/-- `codeArgsAt`, where `B` and `kt` are what it reads of the typings and of the kinds. -/
+def codeArgsOf [ByResults] (B : BuildSig) (kt : KindTo) (R : InputRead) (L : Link)
+    (gs : List (List SmtTerm × TRef)) (h : Id) (As : List Ty) (us : List SmtTerm) : List (List SmtTerm) :=
+  match L.appTy R h, (L.sig R).apps h with
+  | some (.FunctionType Ts _), some (ks, _) =>
+    let on := gs.filter fun g => us.any fun u => decide (g.2.z = u)
+    let Gs := us.foldr (fun u Gs => (([] :: (on.filter fun g => decide (g.2.z = u)).map (·.1)).eraseDups.flatMap
+      fun G => Gs.map (G ++ ·)).take altCap) [[]]
+    Gs.flatMap fun G =>
+      let known := on.filterMap fun g => if g.1.all (G.contains ·) then some g.2 else none
+      (argAlts B R.total kt (known ++ known.filterMap (erasedRef R)) [] [] (Ts.map (.Param "")) As ks us).map
+        fun a => G ++ a.1
+  | _, _ => []
+
 /-- The terms that the functions of `ps` apply in the query are codes of function values of their types,
 under partial functions, unless the application fails. -/
 def headRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (ps : List (Sig × Sig)) :

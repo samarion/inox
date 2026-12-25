@@ -8934,6 +8934,32 @@ def Link.rfreeOf (R : InputRead) (r : TermSteps) : Nat → Link → List Id
           (L.θs.lookup f) g ks k
       | none => false
     if rf.length == L.rf.length then rf else Link.rfreeOf R r n { L with rf }
+
+/-- `Link.rfreeOf`, which reads the lists of `StepsOnce` from `O` and has the functions `es` of the
+equations, and reads the bodies of the others once for all functions of `rf`. -/
+def Link.rfreeOfO (O : StepsOnce) (R : InputRead) (es : List FunDef) : Nat → Link → List Id
+  | 0, L => L.rf
+  | n + 1, L =>
+    let S := L.sig R
+    let ds := Thunk.mk fun _ => es ++ freeDefs O.free (freeBodiesO O R L)
+    let rf := L.rf.filter fun f => match S.rfuns (L.fn f) (L.θs.lookup f) with
+      | some (g, ks, k) => funCheck S.base R ds.get (L.fn f) (L.θs.lookup f) g ks k
+      | none => false
+    if rf.length == L.rf.length then rf else Link.rfreeOfO O R es n { L with rf }
+
+/-- `Link.rfreeOf`, which reads the lists of `StepsOnce` once. -/
+def Link.rfreeOfOnce (R : InputRead) (r : TermSteps) (n : Nat) (L : Link) : List Id :=
+  Link.rfreeOfO (stepsOnce r) R (r.equations.map funOf) n L
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem Link.rfreeOf_eq_once : @Link.rfreeOf = @Link.rfreeOfOnce := by
+  funext R r n L
+  induction n generalizing L with
+  | zero => rfl
+  | succ n ih =>
+    simp only [Link.rfreeOf, ih]
+    rfl
+
 /-- The function `h` of `φ` is lowered by the checks of the calls of the invariants
 (`Inox.Lowered.LSig.invB`) to a function that the query doesn't answer with the representations of
 quotients (`Quots.ans`). -/
