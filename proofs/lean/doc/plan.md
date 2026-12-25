@@ -44,8 +44,8 @@ The proof has one statement and one pipeline.
 | Collections in function values | Sets and maps of any type inside lambdas | On this branch |
 | Lambdas under partial functions | Function values that may not terminate | On this branch; captured numbers and nested lambdas continue on `partial-lets` |
 | Quotients | Quotient sorts in the link and the lowering | On this branch; functions and datatypes next to quotients continue |
-| Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | Partly on this branch; the rest is merged on `encoder-join`, which is compiling |
-| Maps with finitely many keys | A corrected comparison of maps in the semantics | Merged on `encoder-join`, which is compiling |
+| Bags | Functions, contracts, datatypes and polymorphism next to bags, bags of quotient values | On `encoder-join`, which compiles; inputs guarded by refined results of uninterpreted functions are refused for now |
+| Maps with finitely many keys | A corrected comparison of maps in the semantics | On `encoder-join`, which compiles; equalities of maps with such keys continue |
 | Converse: reading | Every printed input is read back | On this branch |
 | Converse: well-typed inputs | A checker that names why an input isn't well typed for the lowering | On this branch, proved sound |
 | Converse: steps and rules | Every simplification step and every clause that Inox records is accepted | In progress |
@@ -62,6 +62,7 @@ The proof has one statement and one pipeline.
 | `a40b2f226` | Passes, 6,064 modules, no `sorry` | 403 of 444 (27 refused, 14 in files that take over 200 seconds) | 37 of 42 |
 | `1819c60db` | Passes, 6,096 modules, no `sorry` | 466 of the 509 newer ones (see below) | 39 of 42 |
 | `8890836ac` (`proof-lines-merged`) | Passes, 6,106 modules, no `sorry` | 466 of 509 | 39 of 42 |
+| `14f1cc54e` (`proof-lines-next`) | Passes, no `sorry` | 470 of 509: five more, one lost | 39 of 42, the same ones |
 
 The quotient certificates are a second set, measured since December 24. An earlier checker accepted 21 of them.
 `823e319e7` lost 17 of these: under partial functions the reading didn't ask that the lowering
@@ -73,14 +74,12 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 ## Next steps
 
-1. Finish the full build of `encoder-join`, which is running. It holds the encoding of bags and the maps with finitely many keys
-   (`proof-lines-encoder`, `finite-key-maps-merged`), bags of quotients (`quotient-bags-certify`), uninterpreted functions next to
-   quotients (`quotient-results-unints`), typing functions of parameters next to quotients (`quot-tag-env`), lambdas that the
-   solver makes (`solver-made-lambdas`), steps in the bodies of definitions (`collections-in-function-values`) and faster checks
-   (`faster-lambda-and-value-searches`). The files behind the checker compiled once for the join before the last three
-   merges.
-2. Measure the quotient certificates and the 509 regression certificates at that build. `proof-lines-merged`
-   moves only if neither set loses any.
+1. Compile the next batch on `encoder-join`: steps in the bodies of definitions (`collections-in-function-values`), calls of
+   predicates in assumptions (`prop-not-assume`), the reading of maps with finitely many keys (`finite-key-maps-merged`), faster
+   searches (`faster-lambda-and-value-searches`), and the repair of the certificate that `14f1cc54e` lost:
+   number 8 of `quantified-collection-instances`, an equality of two maps. `LK.weak` forgot the type of the keys of a map, which the
+   comparison of maps now asks for, so no equality of maps was lowered.
+2. Measure both sets at that build. `proof-lines-merged` moves only if neither loses any.
 3. Merge the inputs that are guarded by what the program assumes (`guarded-input-solutions`, `refined-args-on-encoder`), which build on the
    encoder's branch. Until the guarded interpretations are proved to keep the solutions, `encoder-join` refuses inputs with bags,
    under total functions, whose uninterpreted functions have refined results (`unguarded` in `BagInput/GuardedLinked`).
@@ -92,17 +91,17 @@ request, and when the version of Logos or the statement of the theorem changes, 
 
 The regression certificates so far were of an Inox from before quotients, which encoded bags differently. A set of
 December 23 replaced them: of its 433 certificates, `a40b2f226` proves 406 and `1819c60db` proves 408. The set in use from now on is
-of an Inox with #814 and has more inputs: `1819c60db` proves 466 of its 509 certificates with 60 seconds for each file, and
-`flatmap-is-associative` with more time. The others:
+of an Inox with #814 and has more inputs: `14f1cc54e` proves 470 of its 509 certificates with 60 seconds for each file. The others:
 
 | Certificates | Why | Where |
 |---|---|---|
-| `expressions/bags`, `domain-bag-with-refined-elements`, `reads-of-nested-collections`, `split-preserves-content`, `MergeSort2` (11) | The current encoding of bags isn't linked | `proof-lines-encoder` |
-| `BinarySearchTreeQuant2` (2) | Calls of predicates in assumptions, invariants with quantifiers | In progress |
-| `Tutorial`, `Weird`, `Instantiation` | Steps of the simplification in bodies, under assumptions, propositional connectives and quantifiers | In progress |
-| `extensional-lambdas-on-functions-and-abstract-values`, `sort-preserves-content-2`, `Formulas-1` | The check takes over 200 seconds | The search is being made faster |
-| `PARSING/regression001`, from the older set | A datatype with a map whose keys are of a type with finitely many values | `proof-lines-encoder` |
-| `extensional-total-functions-in-a-stream` | No rule for datatypes that come back to themselves through the result of a function | To be started on this build |
+| `quantified-collection-instances` 8 | Lost at `14f1cc54e`, see above | Repaired in the next batch |
+| `expressions/bags` (5), `domain-bag-with-refined-elements` (2), `reads-of-nested-collections` (2), `split-preserves-content`, `MergeSort2` (2) | The current encoding of bags isn't linked in these inputs | The threads on bags |
+| `BinarySearchTreeQuant2` (2) | Calls of predicates in assumptions, invariants with quantifiers | `prop-not-assume`, and a question of design |
+| `Tutorial`, `Weird`, `Instantiation` | Steps of the simplification in bodies, under assumptions, propositional connectives and quantifiers | `collections-in-function-values` |
+| `extensional-lambdas-on-functions-and-abstract-values` (12), `sort-preserves-content-2`, `Formulas-1` | The check takes too long | The search is being made faster |
+| `PARSING/regression001`, from the older set | A datatype with a map whose keys are of a type with finitely many values | The encoder |
+| `extensional-total-functions-in-a-stream` (2) | No rule for datatypes that come back to themselves through the result of a function | To be started on this build |
 | `ground-subexpressions-are-normalized-like-variables`, `intensional-nullary-lambda`, `hof-captures` 3 and 4, `Lambdas3` | Rightly refused: they rest on equality by syntax, on instances that may fail, or pass a proposition as a Boolean | Nothing to do |
 
 ### Inputs with quotients that are still refused
@@ -111,9 +110,7 @@ Needed for the quotients pull request:
 
 | Input | Where |
 |---|---|
-| Quotients in bags | `quotient-bags-certify` |
 | Datatypes that hold functions, and lambdas that capture datatypes and collections, next to quotients | `quotient-certify-captures`; the captures widen what the theorem assumes of quotients, which is to be decided |
-| Interpretations of uninterpreted functions whose results hold quotients | `quotient-results-unints` |
 
 Can follow the pull request:
 
@@ -127,6 +124,9 @@ equal arguments.
 
 ## Changes
 
+- **December 25, 08:54.** The full build of `14f1cc54e` passes, with the encoding of bags, maps with finitely many keys, bags of
+  quotients and lambdas that the solver makes. Five more regression certificates are proved and one is lost, so `proof-lines-merged`
+  stays. The next batch is merged with the repair.
 - **December 25, 07:02.** `encoder-join` holds eight finished branches with their repairs, and three more; its full build is running. The
   step that was open in it, solutions of inputs whose uninterpreted functions have refined results next to bags, is now a
   check that refuses these inputs.
