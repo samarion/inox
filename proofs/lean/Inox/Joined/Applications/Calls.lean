@@ -634,14 +634,13 @@ theorem argN_val
     simp only [erase] at hp ⊢
     have ht := ho.2
     simp only [erase] at ht
-    cases hf : foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (.SetType (erase E))
-    swap
-    · exact perT_self_fo hf ht
+    by_cases hf : foI R.program (.SetType (erase E))
+    · exact perT_self_foI hf hp ht
     simp only [argK, he, Option.getD_none] at h
     cases h with
     | mset hx _ _ _ =>
     exact perS_set hp ht fun y hy =>
-      (argN_val hS hcl ha (fun _ => (perTy_rk_set hp hf).1) (hx y hy)).2 on
+      (argN_val hS hcl ha (fun _ => perTy_set hp) (hx y hy)).2 on
   | .IntegerType, ha, hp, x, h | .BooleanType, ha, hp, x, h | .UnitType, ha, hp, x, h
   | .CharType, ha, hp, x, h | .RealType, ha, hp, x, h | .StringType, ha, hp, x, h
   | .FPType _ _, ha, hp, x, h | .RoundingModeType, ha, hp, x, h | .BVType _ _, ha, hp, x, h

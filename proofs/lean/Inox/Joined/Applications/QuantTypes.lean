@@ -52,7 +52,7 @@ theorem qk_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.pr
   simp only [Bool.and_eq_true, Bool.or_eq_true, PerLink.qtOn (O := O) (R := R) (L := L) on, Bool.not_true,
     Bool.false_eq_true, false_or] at hc
   rcases hc.2 with hf | ⟨he, hT⟩
-  · exact (val_fo (P := R.program) hf htc).2 on
+  · exact (val_fo (P := R.program) hf.1 hf.2 htc).2 on
   · rw [Inox.Lowered.tyEq_eq _ _ _ he]
     exact (((PerLink.res (L := L) on).told _ (PerLink.looses (O := O) (R := R) (L := L) on ▸ hT) _ v).1 ht).2 on
 

@@ -1089,9 +1089,9 @@ theorem perT_unfold {T : Ty} {a b : Value} (h : PerT S T a b) : PerF S (PerT S) 
 
 /-- The semantics compares the values without functions of the types of `perTy`. -/
 theorem cmpTy_of_perTy {T : Ty} (h : perTy P T = true) : CmpP P T := by
-  have fo : ∀ {U : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) U = true →
+  have fo : ∀ {U : Ty}, perFo P U = true →
       CmpStep (pCs P) (pSs P) (fun U => perTy P U = true ∨ CmpP P U) U := fun hU =>
-    cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo hU).step
+    cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo (perFo_fo hU) (perFo_keysB hU)).step
   refine ⟨fun U => perTy P U = true ∨ CmpP P U, .inl h, fun U hU => ?_⟩
   rcases hU with hU | hU
   · cases U
@@ -1599,16 +1599,15 @@ theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → 
   | n + 1, T, a, b, hn, h => by
     have hT := h.1
     have hC := perT_tcvB h
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) T
-    swap
+    by_cases hf : foI P T
     · by_cases ht : ∃ Ts, T = .TupleType Ts
       · obtain ⟨Ts, rfl⟩ := ht
         obtain ⟨xs, ys, rfl, rfl, r⟩ := perT_tuple.1 h
         simp only [Value.TupleV.sizeOf_spec] at hn
         exact .tuple (trlp_of_per_mem (fun T x hx y => trp_of_per_aux n T x y
           (by have := List.sizeOf_lt_of_mem hx; omega)) r)
-      · have h := (perT_fo_iff hf (fun Ts e => ht ⟨Ts, e⟩)).1 h
-        exact .perm hf (tcv_valTy h.1.1) (tcv_valTy h.1.2) h.2
+      · have h := perT_foI hf (fun Ts e => ht ⟨Ts, e⟩) h
+        exact .perm hf.1 hf.2 (tcv_valTy h.1.1) (tcv_valTy h.1.2) h.2
     cases T
     case FunctionType Ts U =>
       have h' := perT_fn h
@@ -1623,7 +1622,7 @@ theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → 
       simp only [Value.ADTV.sizeOf_spec] at hn
       refine .adt hF (trlp_of_per_mem (fun T x hx y => trp_of_per_aux n T x y
         (by have := List.sizeOf_lt_of_mem hx; omega)) h) (fun hs => ?_) rfl
-      rw [perTy_adt_noEq hT hf] at hs; cases hs
+      rw [perTy_adt_noEq hT (perFo_false hf)] at hs; cases hs
     case MapType K V =>
       obtain ⟨-, -, hK, k, t, xs, d, k', t', ys, d', rfl, rfl, hd, hok, hc⟩ := (perT_map hf).1 h
       simp only [Value.MapV.sizeOf_spec] at hn
@@ -1653,7 +1652,7 @@ theorem trp_of_per_aux : ∀ (n : Nat) (T : Ty) (a b : Value), sizeOf a < n → 
       exact setRel_tr (cmpTy_of_perTy hE)
         ⟨fun x hx => let ⟨y, hy, h⟩ := r.1 x hx; ⟨y, hy, erel_of_tr (ih x hx y h)⟩,
           fun y hy => let ⟨x, hx, h⟩ := r.2 y hy; ⟨x, hx, erel_of_tr (ih x hx y h)⟩⟩ ⟨ok1, ok2⟩
-    all_goals simp only [perTy, hf, Bool.false_eq_true] at hT
+    all_goals simp only [perTy, perFo_false hf, Bool.false_eq_true] at hT
 
 /-- Values that `PerT` relates are related by the typed relation. -/
 theorem trp_of_per {T : Ty} {a b : Value} (h : PerT S T a b) : TRp S T a b :=

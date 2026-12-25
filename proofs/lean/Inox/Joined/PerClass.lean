@@ -375,9 +375,9 @@ theorem perT_self_foI {T : Ty} {a : Value} (hT : foI P T) (hp : perTy P T = true
 theorem perS_set [ByResults] {T t : Ty} {xs : List Value} (hp : perTy P (.SetType T) = true)
     (h : TCV O P (.SetType T) (.SetV t xs)) (hx : ∀ x ∈ xs, PerS O P T x x) :
     PerS O P (.SetType T) (.SetV t xs) (.SetV t xs) := by
-  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+  rcases (em (foI P (.SetType T))).symm with hf | hf
   · exact perT_set_intro hf ⟨h, h⟩ hp (setR_self hx)
-  · exact perT_self_fo hf h
+  · exact perT_self_foI hf hp h
 
 /-- Values are only related at types of `perTy`. -/
 theorem perS_perTy [ByResults] (T : Ty) (a b : Value) (h : PerS O P T a b) : perTy P T = true := h.1
@@ -404,7 +404,7 @@ structure Steps (S : FnSpec O P) (R : Ty → Value → Value → Prop) : Prop wh
   map : ∀ {K V k t xs d k' t' ys d'}, ¬ foI P (.MapType K V) → perFo P K = true →
     R (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') →
     R V d d' ∧ ∀ κ, RelC P R K V d d' (clsE κ xs) (clsE κ ys)
-  set : ∀ {T t xs t' ys}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false →
+  set : ∀ {T t xs t' ys}, ¬ foI P (.SetType T) →
     R (.SetType T) (.SetV t xs) (.SetV t' ys) → SetR (fun x y => R T x y ∨ CE x y) xs ys
   fo : ∀ {T a b}, FoTy P T → valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
     R T a b → canonD a = canonD b
@@ -440,7 +440,7 @@ theorem per_of_steps (hO : O.SoundRest) {R : Ty → Value → Value → Prop} (h
   by_cases hs : ∃ U, T = .SetType U
   · obtain ⟨T, rfl⟩ := hs
     simp only [PerF]
-    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+    rcases (em (foI P (.SetType T))).symm with hf | hf
     · obtain ⟨-, hT, t1, xs, t2, ys, rfl, rfl, h1⟩ := (perT_set hf).1 hab
       obtain ⟨-, -, _, _, _, _, e, -, h2⟩ := (perT_set hf).1 hbb
       cases e
@@ -454,17 +454,17 @@ theorem per_of_steps (hO : O.SoundRest) {R : Ty → Value → Value → Prop} (h
         (fun h => .inr (perT_trans _ _ _ _ h1
           (perT_of_ce hO hT ⟨(perT_tcvB (sb y hy)).1, (perT_tcvB (sc z hz)).1⟩ h)))
       have r := hR.set hf h
-      refine .inr ⟨rfl, t1, xs, t3, zs, rfl, rfl, fun x hx => ?_, fun z hz => ?_⟩
+      refine .inr ⟨hf, t1, xs, t3, zs, rfl, rfl, fun x hx => ?_, fun z hz => ?_⟩
       · obtain ⟨y, hy, h1⟩ := h1.1 x hx
         obtain ⟨z, hz, h2⟩ := r.1 y hy
         exact ⟨z, hz, key x y z hy hz h1 h2⟩
       · obtain ⟨y, hy, h2⟩ := r.2 z hz
         obtain ⟨x, hx, h1⟩ := h1.2 y hy
         exact ⟨x, hx, key x y z hy hz h1 h2⟩
-    · have h1 := (perT_fo_iff hf (fun _ h => by cases h)).1 hab
-      have h3 := (perT_fo_iff hf (fun _ h => by cases h)).1 hcc
+    · have h1 := perT_foI hf (fun _ h => by cases h) hab
+      have h3 := perT_foI hf (fun _ h => by cases h) hcc
       exact .inl ⟨hf, tcv_valTy h1.1.1, tcv_valTy h3.1.1,
-        h1.2.trans (hR.fo hf (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
+        h1.2.trans (hR.fo hf.1 (tcv_valTy h1.1.2) (tcv_valTy h3.1.1) h)⟩
   refine perF_mono (R := StepsRel S R) (fun _ _ _ h => .inl h) ?_
   cases T
   case SetType U => exact absurd ⟨U, rfl⟩ hs

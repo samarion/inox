@@ -310,8 +310,9 @@ theorem perS_sameRes [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.
   | .MapType _ _, _, _ | .ADTType _ _, _, _ | .PropType, _, _ | .PiType _ _, _, _
   | .SigmaType _ _, _, _ | .RefinementType _ _ _, _, _ => by
     simp only [selfResTy]
-    exact ⟨fun h a b hab => perT_of_fo _ a b h hab.tcv.1 hab.tcv.2 (tr_fo (trq_sameRes hab (tcv_tr hab.tcv.1)) h),
-      fun h a b hab => .fo h (perT_tcvB hab).1 (perT_tcvB hab).2 ((perT_fo_iff h (fun _ h => by cases h)).1 hab).2⟩
+    exact ⟨fun h a b hab => perT_of_fo _ a b (perFo_fo h) (perFo_keysB h) hab.tcv.1 hab.tcv.2
+        (tr_fo (trq_sameRes hab (tcv_tr hab.tcv.1)) (perFo_fo h)),
+      fun h a b hab => .fo (perFo_fo h) (perFo_keys h) (perT_tcvB hab).1 (perT_tcvB hab).2 ((perT_fo_iff h (fun _ h => by cases h)).1 hab).2⟩
 termination_by T => sizeOf T
 
 /-- **Function values that needn't terminate are the same as themselves as functions**, at the types of

@@ -609,8 +609,10 @@ theorem perS_of_xOk {O : Oracle} {R : InputRead} {L : Link} (on : ByResults.on) 
         exact ⟨ih _ _ _ (hs _ (.head _)) hx.1 (hp _ (.head _)) t h,
           ihs _ _ (fun v hv => hs v (.tail _ hv)) hx.2 (fun U hU => hp U (.tail _ hU)) t' h'⟩
     intro k U v hs hx hp ht h
-    have hfo : ∀ {b : Bool}, (b && foTy R.sorts (foSorts R.ctors R.sorts) U) = true → PerS O R.program U v v :=
-      fun h => perT_self_fo (P := R.program) (Bool.and_eq_true_iff.1 h).2 ht
+    have hfo : ∀ {b : Bool}, (b && foTy R.sorts (foSorts R.ctors R.sorts) U && foKeys R.ctors R.sorts U) = true →
+        PerS O R.program U v v := fun h => by
+      simp only [Bool.and_eq_true] at h
+      exact perT_self_fo (P := R.program) h.1.2 h.2 ht
     unfold xOk xk at hx
     split at hx
     · cases h with

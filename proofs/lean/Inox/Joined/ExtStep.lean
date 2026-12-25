@@ -46,7 +46,7 @@ types, and the types of functions to such types. -/
 def reflTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType _ U => reflTy cs ss U
   | .TupleType Ts => Ts.attach.all fun T => reflTy cs ss T.1
-  | T => foTy ss (foSorts cs ss) T
+  | T => foTy ss (foSorts cs ss) T && foKeys cs ss T
 termination_by T => sizeOf T
 decreasing_by all_goals first | (have := List.sizeOf_lt_of_mem T.2; simp only [Ty.TupleType.sizeOf_spec]; omega) | (simp only [Ty.FunctionType.sizeOf_spec]; omega)
 
@@ -68,8 +68,10 @@ theorem ext_refl (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE : I
   | zero => intro _ h; omega
   | succ n ih =>
   intro T hn hT hS hA v hv
-  have fo : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → O.ext_equal P v v = true := fun h =>
-    (ext_canonD hO hEC (sizeOf v + 1) T v v (by omega) (by omega) h (tcv_valTy hv) (tcv_valTy hv)).2 rfl
+  have fo : (foTy (pSs P) (foSorts (pCs P) (pSs P)) T && foKeys (pCs P) (pSs P) T) = true →
+      O.ext_equal P v v = true := fun h =>
+    (ext_canonD hO hEC (sizeOf v + 1) T v v (by omega) (by omega) (Bool.and_eq_true_iff.1 h).1
+      (.of_foKeys (Bool.and_eq_true_iff.1 h).2) (tcv_valTy hv) (tcv_valTy hv)).2 rfl
   cases T <;> try (exact fo (by simpa only [reflTy] using hS))
   case TupleType Ts =>
     simp only [reflTy, partArgsOk, List.all_eq_true] at hS hA

@@ -7229,7 +7229,7 @@ def Link.freeKf (L : Link) (R : InputRead) : Id → List Ty → Bool :=
 these go by results (as for `Link.gk`, here also for the types of function values). -/
 def Link.qk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && L.innerTy R T T && (!L.qt ||
-      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) && foKeys R.ctors R.sorts (erase T) ||
       Inox.Lowered.tyEq 100 (erase T) T && toldTy R.loosePats true true R.ctors R.sorts T)
   then L.fnK R T else none
 

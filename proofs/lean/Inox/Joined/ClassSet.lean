@@ -142,13 +142,15 @@ theorem tr_set_mem (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Valu
         fun ⟨x, hx, he⟩ => ⟨x, hx, .inr he.symm⟩⟩ ⟨h1, h2⟩
 
 /-- Values of a first-order type of `Both` are related both ways. -/
-theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy P T ∧ FoKeysB P T) :
+theorem Both.fo {A : Ask} (hm : Ws O) {a b : Value} (hT : ByResults.on → FoTy P T ∧ FoKeys P T) :
     Both Ws A P T a b → ∃ l : Leaf, LeafOks Ws A P l ∧ TRq Ws P l T a b ∧ TRq Ws P l T b a
   | .tr l hl h h' => ⟨l, hl, h, h'⟩
   | .per on h =>
-    have ⟨h1, h2, h3⟩ := perT_fo _ _ _ (hT on).1 (hT on).2 (h O hm)
-    ⟨none, leafOks_none, .perm (hT on).1 (hT on).2.keys h1 h2 h3,
-      .perm (hT on).1 (hT on).2.keys h2 h1 h3.symm⟩
+    have h := h O hm
+    have h1 := tcv_valTy (perT_tcvB h).1
+    have h2 := tcv_valTy (perT_tcvB h).2
+    have h3 := perT_foI_fo _ _ _ (hT on).1 (hT on).2 h
+    ⟨none, leafOks_none, .perm (hT on).1 (hT on).2 h1 h2 h3, .perm (hT on).1 (hT on).2 h2 h1 h3.symm⟩
 
 /-- Sets of values of a class, at a type of `perTy` where the classes go by results. -/
 theorem selfT_set (hS : ByResults.on → perTy P (.SetType T) = true) {t : Ty} {xs : List Value}
@@ -242,12 +244,13 @@ theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (p
   rcases h with h | h
   · have fo : (∃ l : Leaf, LeafOks (World O P) (.admitted O P) P l ∧ TRq (World O P) P l T a b ∧
         TRq (World O P) P l T b a) ∨ ∃ _ : ByResults.on,
-          foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T) = false ∧ PerS O P T a b := by
-      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.SetType T)
+          ¬ foI P (.SetType T) ∧ PerS O P T a b := by
+      rcases (em (foI P (.SetType T))).symm with hf | hf
       · cases h with
         | tr l hl h1 h2 => exact .inl ⟨l, hl, h1, h2⟩
-        | per on h => exact .inr ⟨on, rfl, h O world_self⟩
-      · exact .inl (h.fo world_self fun _ => by simpa only [FoTy, foTy] using hf)
+        | per on h => exact .inr ⟨on, hf, h O world_self⟩
+      · exact .inl (h.fo world_self fun on =>
+          ⟨by simpa only [FoTy, foTy] using hf.1, hf.2.set⟩)
     rcases fo with ⟨l, hl, h1, h2⟩ | ⟨on, hf, h⟩
     swap
     · refine .inl (.per on fun W hW => ?_)

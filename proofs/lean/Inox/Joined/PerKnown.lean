@@ -496,34 +496,34 @@ theorem perOkN_down {n : Nat} {m k : Int} (hmk : m ≤ k) : ∀ {Ts : List Ty} {
 
 /-- Values of a first-order type that isn't a tuple, which Inox gives it exactly to the values of
 type-checked closures of it. -/
-theorem perOkN_fo (hO : O.Sound) {n : Nat} {T : Ty} (hF : FoTy P T) (hn : ∀ Ts, T ≠ .TupleType Ts)
+theorem perOkN_fo (hO : O.Sound) {n : Nat} {T : Ty} (hF : FoTy P T) (hFk : FoKeysB P T) (hn : ∀ Ts, T ≠ .TupleType Ts)
     (hv : ∀ E v, sizeOf v < n → (O.has_type P (.Env [] E) v T = true ↔ TCV O P T v)) :
     PerOkN O P n T := by
   refine ⟨fun E v hs => by
-    rw [hv E v hs, perT_fo_iff hF hn]; exact ⟨fun h => ⟨⟨h, h⟩, rfl⟩, fun h => h.1.1⟩,
+    rw [hv E v hs, perT_fo_iff (perFo_iff.2 ⟨hF, hFk⟩) hn]; exact ⟨fun h => ⟨⟨h, h⟩, rfl⟩, fun h => h.1.1⟩,
     fun a b sa sb ha hb => ?_⟩
   rw [hv [] a sa] at ha
   rw [hv [] b sb] at hb
   have va := tcv_valTy ha
   have vb := tcv_valTy hb
   refine ⟨?_, fun m k hmk hs => ?_⟩
-  · rw [perT_fo_iff hF hn]
-    refine ⟨fun hs => ⟨⟨ha, hb⟩, (same_fo hO.toSoundRest Int.one_pos hF va vb).1 (hs 1)⟩,
+  · rw [perT_fo_iff (perFo_iff.2 ⟨hF, hFk⟩) hn]
+    refine ⟨fun hs => ⟨⟨ha, hb⟩, (same_fo hO.toSoundRest Int.one_pos hF hFk.keys va vb).1 (hs 1)⟩,
       fun hc k => ?_⟩
     by_cases hk : 0 < k
-    · exact (same_fo hO.toSoundRest hk hF va vb).2 hc.2
+    · exact (same_fo hO.toSoundRest hk hF hFk.keys va vb).2 hc.2
     · exact same_zero (by omega) _ _
   · by_cases hm : 0 < m
-    · exact (same_fo hO.toSoundRest hm hF va vb).2
-        ((same_fo hO.toSoundRest (by omega) hF va vb).1 hs)
+    · exact (same_fo hO.toSoundRest hm hF hFk.keys va vb).2
+        ((same_fo hO.toSoundRest (by omega) hF hFk.keys va vb).1 hs)
     · exact same_zero (by omega) _ _
 
 /-- At a first-order type, Inox gives the values that are the same as themselves as functions
 exactly to the values of type-checked closures. -/
-theorem tyIffN_of_fo {n : Nat} {T : Ty} (hF : FoTy P T) (h : PerOkN O P n T) :
+theorem tyIffN_of_fo {n : Nat} {T : Ty} (hF : FoTy P T) (hFk : FoKeysB P T) (h : PerOkN O P n T) :
     ∀ E v, sizeOf v < n → (O.has_type P (.Env [] E) v T = true ↔ TCV O P T v) := fun E v hs => by
   rw [h.1 E v hs]
-  exact ⟨fun h => perT_tcv _ _ _ h, fun h => perT_of_fo _ _ _ hF h h rfl⟩
+  exact ⟨fun h => perT_tcv _ _ _ h, fun h => perT_of_fo _ _ _ hF hFk h h rfl⟩
 
 theorem mapV_sizes {k t : Ty} {xs : List MapEntry} {d : Value} :
     sizeOf d < sizeOf (Value.MapV k t xs d) ∧
@@ -821,7 +821,8 @@ theorem perOkN_map {n : Nat} {K V : Ty} (hk : keyTy K = true) (hck : FoKeysB P (
         fun a b hm => ⟨(hkey E a).2 (kx _ hm), (hV.1 E b (sze sv hm)).2 (se _ hm)⟩, 0, (pd kx).2 hd⟩
   refine ⟨self, fun a b sa sb ha hb => ⟨?_, fun m n hmn hs => ?_⟩⟩
   rotate_left
-  · obtain ⟨ka, ta, xs, da, rfl, -, -, a3, a4, kx, -⟩ := shape ha
+  · obtain ⟨ka, ta, xs, da, rfl, a1, -, a3, a4, kx, -⟩ := shape ha
+    have hki : keysInf P ka = true := by rw [keysInf_erase a1]; exact keysInf_countless (FoKeysB.keys hck).countless
     obtain ⟨kb, tb, ys, db, rfl, -, -, b3, b4, ky, -⟩ := shape hb
     have tl : ∀ {zs : List MapEntry} {δ : Value}, O.has_type P (.Env [] []) δ V = true →
         (∀ a b, MapEntry.MapEntry a b ∈ zs → O.has_type P (.Env [] []) a K = true ∧
@@ -833,8 +834,8 @@ theorem perOkN_map {n : Nat} {K V : Ty} (hk : keyTy K = true) (hck : FoKeysB P (
     have vk : ∀ x ∈ xs ++ ys, valTy (pCs P) (pSs P) K (entryKey x) = true := fun x hx =>
       (List.mem_append.1 hx).elim (kx x) (ky x)
     by_cases hm : 0 < m
-    · obtain ⟨h1, h2, h3⟩ := (same_map_cls hO.toSoundRest (by omega) hKfo vk).1 hs
-      exact (same_map_cls hO.toSoundRest hm hKfo vk).2 ⟨(hV.2 _ _ (szd sa) (szd sb) a3 b3).2 _ _ hmn h1,
+    · obtain ⟨h1, h2, h3⟩ := (same_map_cls hO.toSoundRest (by omega) hKfo (FoKeysB.keys hck).mapK hki vk).1 hs
+      exact (same_map_cls hO.toSoundRest hm hKfo (FoKeysB.keys hck).mapK hki vk).2 ⟨(hV.2 _ _ (szd sa) (szd sb) a3 b3).2 _ _ hmn h1,
         fun x hx => (hV.2 _ _ (szl _ sa) (szl _ sb) (tl a3 a4 _) (tl b3 b4 _)).2 _ _ hmn (h2 x hx),
         fun y hy => (hV.2 _ _ (szl _ sb) (szl _ sa) (tl b3 b4 _) (tl a3 a4 _)).2 _ _ hmn (h3 y hy)⟩
     · exact same_zero (by omega) _ _
@@ -1050,7 +1051,7 @@ theorem perOkR_depth (M : Nat) (ih : ∀ T, KnR st P T → fdR P T < M → PerOk
       · exact perOkN_map hO hTW hk hck hnf (cmpTy_of_cmpK hc) (perTy_of_knR V hv) hV
       · have hKfo : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
         exact perOkN_fo hO (by simp only [FoTy, foTy, hKfo, hnf, Bool.and_self]) hck (fun _ h => by cases h)
-          (tyIffN_map hO hTW hk (tyIffN_of_fo hnf hV))
+          (tyIffN_map hO hTW hk (tyIffN_of_fo hnf (FoKeysB.mapV hck) hV))
   case SetType T =>
     have h' := h
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at h'
@@ -1060,7 +1061,7 @@ theorem perOkR_depth (M : Nat) (ih : ∀ T, KnR st P T → fdR P T < M → PerOk
       cases hnf : foTy (pSs P) (foSorts (pCs P) (pSs P)) T
       · exact perOkN_set hO hTW hnf (perTy_of_knR T ht) hT
       · exact perOkN_fo hO (by simp only [FoTy, foTy, hnf]) hkt (fun _ h => by cases h)
-          (tyIffN_set hO hTW (tyIffN_of_fo hnf hT))
+          (tyIffN_set hO hTW (tyIffN_of_fo hnf (FoKeysB.set hkt) hT))
   all_goals exact perOkN_of_ok (perOk hO hTW hD.det hA _ h)
 
 /-- Inox gives a type of `knR` exactly to the values that are the same as themselves as functions,

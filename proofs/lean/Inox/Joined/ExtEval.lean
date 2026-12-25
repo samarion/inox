@@ -145,7 +145,7 @@ def alike (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort)
         Inox.Lowered.exprEq 1000 (.Lambda ps b) (.Lambda ps' b')) &&
       (erase_all (param_types ps)).all (ctxTy fns cs ss) &&
       (tcE cs ss (gt b) [] ((param_ids ps).zip (param_types ps)) b).any fun U =>
-        foTy ss (foSorts cs ss) (erase U))
+        foTy ss (foSorts cs ss) (erase U) && foKeys cs ss (erase U))
   | _, _, _ => false
 termination_by n => (n, 0)
 /-- Whether the values of the fields at each place are extensionally equal. -/
@@ -737,7 +737,8 @@ theorem alike_sound (hO : O.Sound) (hTW : O.Answered) (hEC : O.ExtCoherent) (hE 
       obtain ⟨n, hn⟩ := hx
       rw [run] at hn
       have hv := tcv_valTy (clo_typed hO hTW (hG b) hs (progFuns_eq P ▸ hT') hU hvs hn)
-      exact (ext_canonD hO hEC _ (erase U) x x (Nat.lt_succ_self _) (Nat.lt_succ_self _) hF hv hv).2 rfl
+      exact (ext_canonD hO hEC _ (erase U) x x (Nat.lt_succ_self _) (Nat.lt_succ_self _)
+        (Bool.and_eq_true_iff.1 hF).1 (.of_foKeys (Bool.and_eq_true_iff.1 hF).2) hv hv).2 rfl
     · exact .inl ⟨fun x h => hx ⟨x, h⟩, fun x h => hx ⟨x, (same x).2 h⟩⟩
   | _ + 1, .unk, _, _, _, h => by simp [alike] at h
   | _ + 1, .lit _, .unk, _, _, h | _ + 1, .lit _, .clo _ _ _, _, _, h | _ + 1, .lit _, .adt _ _, _, _, h

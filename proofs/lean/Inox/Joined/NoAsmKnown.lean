@@ -820,7 +820,7 @@ theorem sameN_lvl (M : Nat)
       · exact same_zero (by omega) _ _
   case MapType K V =>
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true] at hk
-    rcases hk with hk | ⟨⟨hK, -⟩, hV⟩
+    rcases hk with hk | ⟨⟨⟨hK, hck⟩, -⟩, hV⟩
     · exact (knOk_sameOk hO hA _ hk).2 qa qa' hqa hqa' m a b ha hb na nb h
     · have hMV : fdR P V ≤ M := by simpa only [fdR, fnD] using hM
       have hsV := ihn V hV hMV
@@ -839,8 +839,10 @@ theorem sameN_lvl (M : Nat)
               rcases List.mem_append.mp hx with hx | hx
               · exact tcv_valTy (hl k0 w0 hx).1
               · exact tcv_valTy (hl' k0 w0 hx).1
-            rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa) hn hF hkk] at h
-            rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa') hn hF hkk]
+            have hki := FoKeys.keysInf (FoKeys.of_foKeys hck) hok.1
+            have hKk := (FoKeys.of_foKeys hck).mapK
+            rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa) hn hF hKk hki hkk] at h
+            rw [same_map_cls (Oracle.soundRest_withAnswers hO.toSoundRest qa') hn hF hKk hki hkk]
             simp only [noAsmV, Bool.and_eq_true, noAsmMap_iff] at na nb
             have look : ∀ {zs : List MapEntry} {z : Value} (c : Int),
                 (∀ k w, MapEntry.MapEntry k w ∈ zs → TCV O P V w ∧ noAsmV (Sf P) w = true) →
