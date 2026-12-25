@@ -237,7 +237,7 @@ theorem lookup_mem_of_eq' {α β : Type} [BEq α] [LawfulBEq α] {x : α} {y : �
 
 /-- **The substitution of a lambda fits the signature of the coverage** at the elements without type
 parameters, where the signature keeps the kinds. -/
-theorem lamSub_fits (_hfa : AtsOk C) {xs : List Id} (hfx : sigFixed C xs = true) (us : List Ty) :
+theorem lamSub_fits {xs : List Id} (hfx : sigFixed C xs = true) (us : List Ty) :
     (instSub C xs us).Fits C.names (polySig C xs).sig (TeOf (closedElems C)) (TeOf (closedElems C)) := by
   simp only [sigFixed, Bool.and_eq_true, List.all_eq_true] at hfx
   obtain ⟨⟨⟨hct, hpc⟩, hpk⟩, hcl⟩ := hfx
@@ -355,10 +355,10 @@ theorem polySigE_grows (hfa : AtsOk C) (xs : List Id) : (polySigE C xs).Grows (s
 
 /-- **The substitution of a lambda fits `polySigE`** at the elements without type parameters, where the
 signature keeps the kinds, into any types of elements with those. -/
-theorem lamSub_fitsE (hel : elemsOk C.plain = true) (hfa : AtsOk C) {xs : List Id} (hfx : sigFixed C xs = true)
+theorem lamSub_fitsE (hel : elemsOk C.plain = true) {xs : List Id} (hfx : sigFixed C xs = true)
     (us : List Ty) {Te' : Nat → Ty → Prop} (hte : ∀ i T, TeOf (closedElems C) i T → Te' i T) :
     (instSub C xs us).Fits C.names (polySigE C xs) (TeOf (closedElems C)) Te' := by
-  have h := lamSub_fits hfa hfx us
+  have h := lamSub_fits hfx us
   have h1 : ∀ j, j < top C → (sigOf C).elemKind j = (polySig C xs).sig.elemKind j := fun j hj => ite_eq_left hj
   have h2 : ∀ j, j < top C → (sigOf C).foElem j = (polySig C xs).sig.foElem j := fun j hj => ite_eq_left hj
   have hto : ∀ j k, j < top C → BagKind (polySigE C xs) j k → BagKind (polySig C xs).sig j k := fun j k hj hk =>
@@ -677,7 +677,7 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : AtsOk C)
       (.Lambda ps b) (.Lambda c.ps' c.body')
       (ks.kind (Encoded.kindOf (K_of C) (.FunctionType (erase_all (subst_types [] (param_types ps))) U0)))
       (c.u && false) :=
-    Encodes.subst (lamSub_fitsE hel hfa hfx (lamArgs σ xs) fun _ _ h => .inl h) false (fun h => by cases h)
+    Encodes.subst (lamSub_fitsE hel hfx (lamArgs σ xs) fun _ _ h => .inl h) false (fun h => by cases h)
       (fun _ => rfl) (Encodes.move (polySigE_ext hfa xs) (encodesCheck_sound henc))
       ⟨.inr (by simpa using hq), .inl (lamSub_fitsCmpE hel hcmp har hO hd hnb)⟩ (fun _ => rfl)
   rw [hk] at he
