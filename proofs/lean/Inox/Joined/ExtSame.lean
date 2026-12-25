@@ -139,20 +139,20 @@ def reachTys (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → L
 
 /-- Whether `S` has the types of the parts of its types (`partsOfTy`), and the semantics types only values of
 type-checked closures at the types of the arguments of its functions. -/
-def closedTys (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (S : List Ty) : Bool :=
+def argTysClosed (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (S : List Ty) : Bool :=
   S.all fun T => (partsOfTy cs ss T).all (fun U => S.any (ebeq U)) &&
     match T with
     | .FunctionType Ts _ => Ts.all (ctxTy fns cs ss) && Inox.Lowered.tysEqB (erase_all Ts) Ts
     | .RefinementType _ _ _ => false
     | _ => true
 
-/-- `T` has only functions whose arguments the semantics types as `closedTys` says. -/
+/-- `T` has only functions whose arguments the semantics types as `argTysClosed` says. -/
 def argsOk (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  closedTys fns cs ss (reachTys cs ss 20 [T]) && (reachTys cs ss 20 [T]).any (ebeq T)
+  argTysClosed fns cs ss (reachTys cs ss 20 [T]) && (reachTys cs ss 20 [T]).any (ebeq T)
 
 theorem closedTys_part {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {S : List Ty}
-    (h : closedTys fns cs ss S = true) {T U : Ty} (hT : T ∈ S) (hU : U ∈ partsOfTy cs ss T) : U ∈ S := by
-  simp only [closedTys, List.all_eq_true, Bool.and_eq_true] at h
+    (h : argTysClosed fns cs ss S = true) {T U : Ty} (hT : T ∈ S) (hU : U ∈ partsOfTy cs ss T) : U ∈ S := by
+  simp only [argTysClosed, List.all_eq_true, Bool.and_eq_true] at h
   obtain ⟨V, hV, he⟩ := List.any_eq_true.1 ((h T hT).1 U hU)
   rwa [ebeq_sound he]
 
@@ -291,7 +291,7 @@ theorem alike_of_rhs (hTW : O.Answered) {f g f' g' : Value} (h : ∀ qa, O.Consi
 
 /-- **The extensional equality of values with the same results is determined alike**, with the same answer. -/
 theorem ext_same (hO : O.Sound) (hTW : O.Answered) {S : List Ty}
-    (hS : closedTys (progFuns P) (pCs P) (pSs P) S = true) : ∀ (n : Nat) {T : Ty}, T ∈ S →
+    (hS : argTysClosed (progFuns P) (pCs P) (pSs P) S = true) : ∀ (n : Nat) {T : Ty}, T ∈ S →
     ∀ {f f' g g' : Value}, TCW O P T f → TCW O P T g → SameUpTo O P n f f' → SameUpTo O P n g g' → DetAlike O P f g f' g'
   | 0, _, _, _, _, _, _, _, _, hf, hg => by cases hf; cases hg; exact fun _ h => h
   | n + 1, T, hT, f, f', g, g', tf, tg, hf, hg => by
