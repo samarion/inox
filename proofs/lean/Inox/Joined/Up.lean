@@ -391,11 +391,11 @@ theorem noCount_wrapKeys {L : Link} {P : Program} (h : wrapKeysCheck L P = true)
   cases P with
   | Program fns cs ss is fe ft =>
   simp only [Inox.Simplified.ctorsOf] at hc
-  match fs, hf with
-  | [.Param f .IntegerType], hf =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at hf
-    obtain ⟨rfl, -⟩ := hf
-    exact noCount_wrap hc
+  simp only [Bool.and_eq_true, beq_iff_eq] at hf
+  obtain ⟨rfl, hf⟩ := hf
+  split at hf
+  · exact noCount_wrap hc
+  · cases hf
 
 /-- The datatypes of the wrappers of the type parameters of the input have only these wrappers
 as constructors. -/
