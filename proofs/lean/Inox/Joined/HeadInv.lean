@@ -78,11 +78,11 @@ section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 /-- The variables of `Γ` have values that it describes. -/
-def HeadEnv (Γ : List (Id × HeadVal)) (env : Env) : Prop :=
+def HeadValEnv (Γ : List (Id × HeadVal)) (env : Env) : Prop :=
   ∀ x h, Γ.lookup x = some h → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ h.Is v
 
-theorem HeadEnv.bind {Γ : List (Id × HeadVal)} {env : Env} (hE : HeadEnv Γ env) {x : Id} {h : HeadVal}
-    {v : Value} (hv : h.Is v) : HeadEnv ((x, h) :: Γ) (env_bind env x v) := by
+theorem HeadValEnv.bind {Γ : List (Id × HeadVal)} {env : Env} (hE : HeadValEnv Γ env) {x : Id} {h : HeadVal}
+    {v : Value} (hv : h.Is v) : HeadValEnv ((x, h) :: Γ) (env_bind env x v) := by
   intro y k hk
   obtain ⟨tys, vs⟩ := env
   rw [List.lookup_cons] at hk
@@ -97,7 +97,7 @@ theorem HeadEnv.bind {Γ : List (Id × HeadVal)} {env : Env} (hE : HeadEnv Γ en
 
 mutual
 /-- An expression evaluates to a value that `headE` describes. -/
-theorem headE_ok : ∀ (e : Expr) {Γ : List (Id × HeadVal)} {env : Env} {h : HeadVal}, HeadEnv Γ env →
+theorem headE_ok : ∀ (e : Expr) {Γ : List (Id × HeadVal)} {env : Env} {h : HeadVal}, HeadValEnv Γ env →
     headE Γ e = some h → ∃ v, fevalA A G O P n env e = .Ok v ∧ h.Is v := by
   intro e Γ env h hE he
   cases e <;> simp only [headE, reduceCtorEq] at he
@@ -159,7 +159,7 @@ theorem headE_ok : ∀ (e : Expr) {Γ : List (Id × HeadVal)} {env : Env} {h : H
     obtain ⟨v, hv, hh⟩ := headOr_ok es hE he
     exact ⟨v, by rw [fevalA]; exact hv, hh⟩
 /-- `headE_ok` of a conjunction. -/
-theorem headAnd_ok : ∀ (es : List Expr) {Γ : List (Id × HeadVal)} {env : Env} {h : HeadVal}, HeadEnv Γ env →
+theorem headAnd_ok : ∀ (es : List Expr) {Γ : List (Id × HeadVal)} {env : Env} {h : HeadVal}, HeadValEnv Γ env →
     headAnd Γ es = some h → ∃ v, feval_andA A G O P n env es = .Ok v ∧ h.Is v
   | [], _, _, _, _, he => by cases he; exact ⟨_, by rw [feval_andA], rfl⟩
   | e :: es, _, _, _, hE, he => by
@@ -175,7 +175,7 @@ theorem headAnd_ok : ∀ (es : List Expr) {Γ : List (Id × HeadVal)} {env : Env
       exact ⟨_, by rw [feval_andA, feval_boolA, hw]; simp, rfl⟩
     · cases he
 /-- `headE_ok` of a disjunction. -/
-theorem headOr_ok : ∀ (es : List Expr) {Γ : List (Id × HeadVal)} {env : Env} {h : HeadVal}, HeadEnv Γ env →
+theorem headOr_ok : ∀ (es : List Expr) {Γ : List (Id × HeadVal)} {env : Env} {h : HeadVal}, HeadValEnv Γ env →
     headOr Γ es = some h → ∃ v, feval_orA A G O P n env es = .Ok v ∧ h.Is v
   | [], _, _, _, _, he => by cases he; exact ⟨_, by rw [feval_orA], rfl⟩
   | e :: es, _, _, _, hE, he => by

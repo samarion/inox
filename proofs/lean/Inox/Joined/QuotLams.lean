@@ -162,7 +162,7 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
       obtain ⟨hb, hpr, -, -⟩ := has_plain hpl (has_tdK.mp hH)
       have hc : CVal O R.program (erase (L.ltTy c p.1)) w := by
         rw [capPlain_erase hpl]
-        exact val_fo (foTy_plain hpl) (hb _ _)
+        exact val_fo (foTy_plain hpl) (foKeys_plain hpl) (hb _ _)
       exact ⟨.step (cstep_self hc.selfT), .inl hpr⟩
     · -- a function value, passed as its code
       have hkk : (L.sig R).lamKind c p.1 = .code g' := by simp only [Link.sig, hgS, hfn]

@@ -128,7 +128,7 @@ theorem guardHolds_collsNA {O : Oracle} {C : Input.Coverage} {R0 Re : InputRead}
   have hxa' : TCVLA (.admitted O ({ R0 with interps := is } : InputRead).program)
       ({ R0 with interps := is } : InputRead).program (erase_all (paramTys T1)) xs := by
     rw [← paramTysOf_eq]; exact hxa
-  have hres : resultTy T1 = .RefinementType y B1 p := by rw [← resTyOf_eq]; exact hr1
+  have hres : fnResultTy T1 = .RefinementType y B1 p := by rw [← resTyOf_eq]; exact hr1
   obtain ⟨fuel, w, hw, hwv⟩ := guard_of_resultsRefined hO hTW (R := { R0 with interps := is }) rfl hA
     id hres hRR hxa' happ
   rw [← eval_with_answer, Inox.QEquiv.eval_with_eq] at hw
