@@ -1380,7 +1380,7 @@ theorem firstOrder_tys [ByResults] {xq : LK → Bool} {M : List (Id × List Ty �
   exact htys
 
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
-theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true) {Gs G : Graph}
+theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true) {Gs G : Graph}
     [(L.sig R).Selects Gs] (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
@@ -1425,7 +1425,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} {M : Lis
       obtain ⟨hfn, hθ⟩ := nameAt_spec hn
       have hc := hfuns (h, g) hm
       simp only [hfn, hθ, hf] at hc
-      exact fun _ => funCheck_sound hO hc hGs hGc
+      exact fun _ => funCheck_sound hO hRsp hTW hc hGs hGc
     ctors := ctors_link hquotF rfl hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk
       (fun t ht => (htdc t ht).1) (wrapLinkCheck.keys hwl)
     none := fun f o g ks k h h' => .inl (hGn f o g ks k h h')
@@ -1664,7 +1664,7 @@ lowerings of sets (`hOwnS`), and of some value of each of these types (`hdflt`).
 `quotInv` hold of the parts of the lowerings of the variables (`hInvS`), those are their own classes where
 they are of quotients (`hOwnV`), and the invariants of sorts without quotients of the lowerings of
 their values (`hIL`). -/
-theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty × Id)} (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty × Id)} (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (_hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
     (hchk : firstOrderCheck R r L xq M = true) (hft : R.funTysOk = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [G.Reads] [(L.sig R).Applies Gs] [(L.sig R).Selects Gs] [G.Unfolds] {C : Codes} {Cd : Vals}

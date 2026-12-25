@@ -193,10 +193,11 @@ theorem LinkLowers.body [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C
     H.funs f o g ks k hf hn
   obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv hn hFS hc
   obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hv hvs hbs
-  obtain ⟨v1, hv1, hsame⟩ := (hTo _ (Inox.Semantics.Asm.Le.refl _) Inox.FLocal.asmC_local H.ctors.kindsIn Cd
-    (bind_types tparams tps tenv) vs bs hv hbs (n - 1)).1 v hbody
+  have hTyf := tyOk_scope (tparams := tparams) (bs := bs) (S := S.at Θ) (env := .Env tenv []) hO hT hθ
+  obtain ⟨v1, hv1, hsame⟩ := (hTo _ (Inox.FMono.Lv.asmC hO) Inox.FLocal.asmC_local H.ctors.kindsIn Cd
+    (bind_types tparams tps tenv) vs bs hv hbs hTyf (n - 1)).1 v hbody
   obtain ⟨hk, v', m, rv, hm⟩ := H.expr hO hTW hsrc hAp hlow (env' := .Env [] bs') (envOk_params hl 0)
-    (tyOk_scope (S := S.at Θ) (env := .Env tenv []) hO hT hθ) hv1
+    hTyf hv1
   obtain ⟨hk, rv⟩ := sameV_back hsame hk rv
   exact ⟨params', body', bs', hFP, hbs', hk, v', m, rv, hm⟩
 

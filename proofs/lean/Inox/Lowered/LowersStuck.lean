@@ -1017,7 +1017,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
+    (hLv : Inox.FMono.Lv Gs O Ps A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {gs : List (Option Id)} {b b' : Expr}, S.loose = false →
       QuantPs S.qtys Θ ps ps' ks gs → S.quants = true →
@@ -1059,8 +1059,10 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         TyOk O Θ env → ∀ (fuel : Int), fuel ≤ n →
           fevalA A Gs O Ps fuel env e = .Stuck →
             ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck := by
+  have hAle := hLv.le hO
+  have hAl := hLv.local hO
   have both := lowers_both (A := A) hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-    hAle hAl hA hAs
+    hLv hA hAs
   have hSt : S.strict = true := LSig.strict_of hSP hSL
   have hDom : ∀ {e : LK}, elK S.eqSorts e = true → ∀ {fuel : Int} {a b : Value},
       Has S.kinds Cd e a → Has S.kinds Cd e b → Ran (O.value_eq Ps fuel a b) fun _ => True :=
@@ -3376,7 +3378,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
         hTyf (fuel - 1) (by omega)
-        (((hTo A hAle hAl hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).2 hSP).1
+        (((hTo A hLv (hLv.local hO) hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf
+          (fuel - 1)).2 hSP).1
           hbody)
       refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]

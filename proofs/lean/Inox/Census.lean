@@ -620,12 +620,17 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       go 0 q ss
   -- the steps of the simplifications of the bodies of functions that don't hold, which are left out
   let bodyStops := R.funs.flatMap fun
-   | .FunDef f _ _ _ _ b =>
+   | .FunDef f tp ps _ _ b =>
+    -- the types and the kinds of the parameters at the first instance that the link lowers
+    let (Θ, ks) := (L.φ.findSome? fun (h, _) =>
+      if L.fn h == f then (S.funs f (L.θs.lookup h)).map fun (_, ks, _) =>
+        ((S.scope (L.θs.lookup h) tp).tenv, ks) else none).getD ([], [])
+    let Fs := Inox.Joined.bodyFacts R.funs ⟨S.kinds, S.dtargs⟩ Θ ps ks
     let rec goB (n k : Nat) (e : Expr) : List Inox.Simplified.Step → List String
       | [] => []
       | s :: ss =>
-        match Inox.Joined.bodyStepG R.ctors R.sorts (!R.total)
-            ((Inox.Steps.Exact.boolFns R.funs).map .boolFn) s e with
+        match Inox.Joined.bodyStepG R.funs R.ctors R.sorts R.total (!R.total)
+            Fs s e with
         | some e' => goB (n + 1) k e' ss
         | none => s!"the body of {f}: step {n} of {k}, {s.rule} at {s.pos}, is left out: {ppE 8 s.result}{
             if n == 0 then s!"\n    in {ppE 14 e}" else ""}" :: goB (n + 1) k e ss

@@ -161,13 +161,13 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
     obtain ⟨m, hm⟩ := lowers_stuck hO hF hC' hG' hSrc' hApp
       (fun _ _ _ h => by simp [LSig.invB] at h) (fun _ _ _ _ h => by simp [LSig.invB] at h)
       (fun _ _ _ _ h => by simp [LSig.invB] at h) hLam hInl hRef hMerge (fun h => (h rfl).elim)
-      (Asm.Le.refl _) Inox.FLocal.asmC_local
+      (Inox.FMono.Lv.asmC hO)
       (lowers_asm hO hTW hF hC' hG' hSrc' hApp (fun _ _ _ h => by simp [LSig.invB] at h)
         (fun _ _ _ _ h => by simp [LSig.invB] at h) (fun _ _ _ _ h => by simp [LSig.invB] at h)
-        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS (dstar Gs O Ps)).1
+        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS _ (Inox.FMono.Lv.asmC hO)).1
       (lowers_asm hO hTW hF hC' hG' hSrc' hApp (fun _ _ _ h => by simp [LSig.invB] at h)
         (fun _ _ _ _ h => by simp [LSig.invB] at h) (fun _ _ _ _ h => by simp [LSig.invB] at h)
-        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS (dstar Gs O Ps)).2
+        hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS _ (Inox.FMono.Lv.asmC hO)).2
       (fun _ _ _ _ _ _ => hpS) hSP rfl (hPS hpS hSP).1 (hPS hpS hSP).2.1 (hPS hpS hSP).2.2.1
       (hPS hpS hSP).2.2.2
       fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs

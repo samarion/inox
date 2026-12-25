@@ -226,7 +226,7 @@ theorem mem_pairsOf {Fs : List Fact} {fuel : Int} {env : Env} (hF : ∀ f ∈ Fs
     · next h =>
       rw [Inox.FMono.feval_propForm h]
       rcases truth4 (ftruth noGraph O P fuel env a) with ((_ | _) | _) | _ <;> simp [res4]
-    · have hv := pairOk_val (O := O) (P := P) (fuel := fuel) (env := env) (a := a)
+    · have hv := pairOk_val (As := asmC noGraph O P) (O := O) (P := P) (fuel := fuel) (env := env) (a := a)
       revert hv
       rcases res4 (feval noGraph O P fuel env a) with ((_ | _) | _) | _ <;>
         rcases truth4 (ftruth noGraph O P fuel env a) with ((_ | _) | _) | _ <;> simp [PairOk]
