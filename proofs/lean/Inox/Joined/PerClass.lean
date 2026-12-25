@@ -222,12 +222,13 @@ theorem perT_of_foI : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → pe
   | .StringType, _, _, _, _, hp, h1, h2, h3
   | .BVType _ _, _, _, _, _, hp, h1, h2, h3 | .FPType _ _, _, _, _, _, hp, h1, h2, h3
   | .RoundingModeType, _, _, _, _, hp, h1, h2, h3 | .TypeParameter _, _, _, _, _, hp, h1, h2, h3
-  | .SetType _, _, _, _, _, hp, h1, h2, h3 | .BagType _, _, _, _, _, hp, h1, h2, h3
+  | .BagType _, _, _, _, _, hp, h1, h2, h3
   | .PropType, _, _, _, _, hp, h1, h2, h3 | .PiType _ _, _, _, _, _, hp, h1, h2, h3
   | .SigmaType _ _, _, _, _, _, hp, h1, h2, h3 | .RefinementType _ _ _, _, _, _, _, hp, h1, h2, h3 =>
-    (perT_base (fun _ _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)).2
+    (perT_base (fun _ _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+      (fun _ h => by cases h)).2
       ⟨⟨h1, h2⟩, by simpa only [perTy] using hp, tcv_valTy h1, tcv_valTy h2, h3⟩
-  | .ADTType _ _, _, _, h, hk, hp, h1, h2, h3 | .MapType _ _, _, _, h, hk, hp, h1, h2, h3 =>
+  | .SetType _, _, _, h, hk, hp, h1, h2, h3 | .ADTType _ _, _, _, h, hk, hp, h1, h2, h3 | .MapType _ _, _, _, h, hk, hp, h1, h2, h3 =>
     (perT_foI_iff ⟨h, hk⟩ hp (fun _ h => by cases h)).2 ⟨⟨h1, h2⟩, h3⟩
 termination_by T => sizeOf T
 
@@ -297,7 +298,7 @@ theorem perT_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeysB P T → PerT 
   | .RoundingModeType, _, _, _, _, h | .TypeParameter _, _, _, _, _, h
   | .BagType _, _, _, _, _, h
   | .PropType, _, _, _, _, h | .PiType _ _, _, _, _, _, h
-  | .SigmaType _ _, _, _, _, _, h | .RefinementType _ _ _, _, _, _, h =>
+  | .SigmaType _ _, _, _, _, _, h | .RefinementType _ _ _, _, _, _, _, h =>
     ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ h => by cases h)).1 h).2.2
   | .ADTType _ _, _, _, hT, hk, h | .MapType _ _, _, _, hT, hk, h | .SetType _, _, _, hT, hk, h =>
@@ -342,11 +343,12 @@ theorem perT_foI_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeys P T → Pe
   | .CharType, _, _, _, _, h | .RealType, _, _, _, _, h | .StringType, _, _, _, _, h
   | .BVType _ _, _, _, _, _, h | .FPType _ _, _, _, _, _, h
   | .RoundingModeType, _, _, _, _, h | .TypeParameter _, _, _, _, _, h
-  | .SetType _, _, _, _, _, h | .BagType _, _, _, _, _, h
+  | .BagType _, _, _, _, _, h
   | .PropType, _, _, _, _, h | .PiType _ _, _, _, _, _, h
   | .SigmaType _ _, _, _, _, _, h | .RefinementType _ _ _, _, _, _, _, h =>
-    ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 h).2.2.2.2
-  | .ADTType _ _, _, _, hT, hk, h | .MapType _ _, _, _, hT, hk, h =>
+    ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+      (fun _ h => by cases h)).1 h).2.2.2.2
+  | .ADTType _ _, _, _, hT, hk, h | .MapType _ _, _, _, hT, hk, h | .SetType _, _, _, hT, hk, h =>
     (perT_foI ⟨hT, hk⟩ (fun _ h => by cases h) h).2
 termination_by T => sizeOf T
 
