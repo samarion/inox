@@ -91,11 +91,11 @@ theorem csame_of_at (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty} 
   · refine csame_of_same hO hTW hU.1 hU.2 hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
     · obtain ⟨f', g', hfg, he⟩ := h xs (hself hx)
       rw [(he w n).1] at hr
-      obtain ⟨m, s, hs, e⟩ := (csame_resTo hO hTW on hU hfg).1 W w xs hx n r hr
+      obtain ⟨m, s, hs, e⟩ := (csame_resTo hO hTW on hU.1 hfg).1 W w xs hx n r hr
       exact ⟨m, s, (he w m).2.trans hs, e⟩
     · obtain ⟨f', g', hfg, he⟩ := h xs (hself hx)
       rw [(he w n).2] at hr
-      obtain ⟨m, s, hs, e⟩ := (csame_resTo hO hTW on hU hfg).2 W w xs hx n r hr
+      obtain ⟨m, s, hs, e⟩ := (csame_resTo hO hTW on hU.1 hfg).2 W w xs hx n r hr
       exact ⟨m, s, (he w m).1.trans hs, e⟩
   · have vf := hf.val
     have vg := hg.val
