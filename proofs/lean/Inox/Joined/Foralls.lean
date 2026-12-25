@@ -5374,6 +5374,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
+  -- an uninterpreted function of the input that the link doesn't match with the code of its
+  -- interpretation (`υ`) has no dispatcher, as no call of it is lowered: so where that code is the
+  -- value of the variable that the function is read as at the type parameters of the input
+  let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || L.υ.any (·.1 == x) || R.unintTys.all (·.1 != x)
   -- the results of a function value that are applied as the function values of a variable are, as
   -- in `p = v(2)`, are of the function of that variable (`resCodes`)
   let ψr := L.ψr.filter fun (x, g) => (R.vars.any (·.1 == x) || !ω.any (·.1 == x)) &&

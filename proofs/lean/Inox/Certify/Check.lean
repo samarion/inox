@@ -86,10 +86,13 @@ def loweredVars (certificate : Logos.Sexp) (checked : Checked) : List String :=
   (names.filter fun x => isVar.contains x && declared.contains x).eraseDups
 
 /-- The constants of the script that give the codes of the uninterpreted functions of the program
-that the input is read as, by the lowering witness: a hint too (`FnHints.codes`). -/
+that the input is read as, by the lowering witness: a hint too (`FnHints.codes`). Those that the
+witness also names as the values of variables of the input, as where an uninterpreted function is read
+as a variable at the type parameters of the input and the program calls it at others, are left out:
+the script is then read with them as variables, which the link matches with those of the input. -/
 def loweredCodes (certificate : Logos.Sexp) (checked : Checked) : List String :=
   match Inox.Joined.readLowering certificate checked with
-  | some N => (N.unints.map (·.2)).eraseDups
+  | some N => ((N.unints.map (·.2)).filter fun c => N.vars.all (·.2 != c)).eraseDups
   | none => []
 
 /-- The functions that say where the applications of the function values of a type fail, each with the
