@@ -184,7 +184,7 @@ end
 /-- A solution of the input extends to one of the input with the variables of a quantifier that its
 constraints negate, whose values hold no function. -/
 theorem inputSolution_openFirst [ByResults] {O : Oracle} (hO : O.Sound) {R R' : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     (h : R.openFirst = some R') {vs : List Value} (hsol : InputSolution O R vs) :
     R'.program = R.program ∧ ∃ xs, InputSolution O R' (vs ++ xs) ∧ ∀ x ∈ xs, NoFn x := by
   unfold InputRead.openFirst at h
@@ -252,17 +252,31 @@ theorem inputSolution_openFirst [ByResults] {O : Oracle} (hO : O.Sound) {R R' : 
     have hT := hTs _ (List.getElem_mem hi')
     exact fnFreeB_ok hTW hO hT.2 (inTy_erase hT.1) (List.forall₂_iff_get.mp this |>.2 i hi hi')
 
+/-- The variables of a quantifier that a constraint negates change only the variables and the constraints. -/
+theorem openFirst_shape [ByResults] {R R' : InputRead} (h : R.openFirst = some R') :
+    ∃ qs vars, R' = { R with query := qs, vars := vars } := by
+  unfold InputRead.openFirst at h
+  obtain ⟨t, -, h⟩ := List.exists_of_findSome?_eq_some h
+  split at h
+  · split at h
+    · cases h; exact ⟨_, _, rfl⟩
+    · cases h
+  · cases h
+
 theorem inputSolution_openAll [ByResults] {O : Oracle} (hO : O.Sound) : ∀ {n : Nat} {R : InputRead}
-    [KeepsAdmitted O R.program], O.TypingWF R.program → (ByResults.on → ResTold O R.program) →
+    [KeepsAdmitted O R.program] [InterpsOk O R], O.TypingWF R.program → (ByResults.on → ResTold O R.program) →
     ∀ {vs : List Value}, InputSolution O R vs →
     (R.openAll n).program = R.program ∧ ∃ xs, InputSolution O (R.openAll n) (vs ++ xs) ∧ ∀ x ∈ xs, NoFn x
-  | 0, _, _, _, _, _, h => ⟨rfl, [], by simpa [InputRead.openAll] using h, by simp⟩
-  | n + 1, R, hK, hTW, hR, vs, h => by
+  | 0, _, _, _, _, _, _, h => ⟨rfl, [], by simpa [InputRead.openAll] using h, by simp⟩
+  | n + 1, R, hK, hI, hTW, hR, vs, h => by
     unfold InputRead.openAll
     split
     · next R' hR' =>
       obtain ⟨hP, xs, hx, hn⟩ := inputSolution_openFirst hO hTW hR hR' h
       have : KeepsAdmitted O R'.program := hP ▸ hK
+      have : InterpsOk O R' := by
+        obtain ⟨qs, vars, rfl⟩ := openFirst_shape hR'
+        exact ⟨hI.typed, hI.fit⟩
       obtain ⟨hP', ys, hy, hm⟩ := inputSolution_openAll hO (n := n) (hP ▸ hTW) (hP ▸ hR) hx
       refine ⟨hP'.trans hP, xs ++ ys, by rwa [← List.append_assoc], fun x h => ?_⟩
       exact (List.mem_append.mp h).elim (hn x) (hm x)
@@ -276,14 +290,7 @@ theorem openAll_shape [ByResults] : ∀ (n : Nat) (R : InputRead),
     unfold InputRead.openAll
     split
     · next R' hR' =>
-      obtain ⟨qs, vars, rfl⟩ : ∃ qs vars, R' = { R with query := qs, vars := vars } := by
-        unfold InputRead.openFirst at hR'
-        obtain ⟨t, -, h⟩ := List.exists_of_findSome?_eq_some hR'
-        split at h
-        · split at h
-          · cases h; exact ⟨_, _, rfl⟩
-          · cases h
-        · cases h
+      obtain ⟨qs, vars, rfl⟩ := openFirst_shape hR'
       obtain ⟨qs', vars', h⟩ := openAll_shape n { R with query := qs, vars := vars }
       exact ⟨qs', vars', h⟩
     · exact ⟨R.query, R.vars, rfl⟩
@@ -291,7 +298,7 @@ theorem openAll_shape [ByResults] : ∀ (n : Nat) (R : InputRead),
 /-- A solution of the input whose function values are congruent gives one of the input that has the
 variables of the quantifiers that its constraints negate. -/
 theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     (h : negCheck R = true) (hA : HasQuotients R.program → R.QuotientsOk O) {vs : List Value}
     (hC : HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) (hsol : InputSolution O R vs) :
     R.negated.program = R.program ∧ ∃ vs', InputSolution O R.negated vs' ∧ ∀ v ∈ vs', R.negated.Congruent O v := by
@@ -302,12 +309,14 @@ theorem inputSolution_negated [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.
     obtain ⟨f, h⟩ := Option.isSome_iff_exists.mp h
     exact ⟨_, f, h⟩
   have hS := sortsCmp_cmpSorts hcmp
-  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hRsp hTW hft hvT
+  obtain ⟨bs, hbs, hfin⟩ := final_of_solution hO hRsp hTW (stepGt_sub hO hTW) hft hvT
     (selfs_refl hO hTW hS (fun x hx T hT => by
       obtain ⟨T', hT', h, -⟩ := R.selfs_spec hx
       cases hT.symm.trans hT'
       exact h) (hA hHQ).quots) hsol
   have : KeepsAdmitted O ({ R with query := R.final, simps := [] } : InputRead).program := ‹KeepsAdmitted O R.program›
+  have : InterpsOk O { R with query := R.final, simps := [] } :=
+    ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit O (R := R)⟩
   obtain ⟨hP, xs, hx, hn⟩ := inputSolution_openAll hO (n := 100)
     (R := { R with query := R.final, simps := [] }) hTW hR ⟨hsol.1, bs, hbs, hfin⟩
   refine ⟨hP, _, hx, fun v hv f hf hF => ?_⟩
