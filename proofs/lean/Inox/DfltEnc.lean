@@ -293,7 +293,8 @@ encoded type has a type in the encoded program. -/
 theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
     {gt gt' : List Inst} (hD : DfltBack N cs cs' ss ss' gt gt' D) {L : List Id} {fs fs' : List FunDef}
     {is is' : List Interpretation} {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes} :
-    ∀ (n : Nat) {seen : List Ty} {T A' : Ty} {e e' : Expr} {ctx ctx' : List Param}, erase T = T → declared_type ss T = true →
+    ∀ (n : Nat) {seen : List Ty} {T A' : Ty} {e e' : Expr} {ctx ctx' : List Param}, erase T =
+        T → declared_type ss T = true →
       dfltE cs ss D L n seen T = some e → dfltE cs' ss' D L n (encTys N seen) (encTy N T) = some e' →
       DfltVars L ctx → type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' e' = some A' →
       type_of (.Program fs cs ss is eqs ft) gt [] ctx e = some T ∧ pure_expr ss e = true := by
@@ -426,7 +427,8 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
             next As' hAs =>
             split at ht <;> cases ht
             next hok =>
-            obtain ⟨t1, p1⟩ := hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) hdF h1 h2 hAs
+            obtain ⟨t1, p1⟩ := hs (seen := .ADTType s Us :: seen)
+                (Inox.Semantics.erase_all_erase_all Fs) hdF h1 h2 hAs
             simp only [declared_type, Bool.and_eq_true] at hdT
             obtain ⟨ps, q, hsort⟩ : ∃ ps q, lookup_sort ss s = .Ok (.Sort s ps none q) := by
               cases hl : lookup_sort ss s with
@@ -746,7 +748,8 @@ theorem value_checks_dflt {O : Oracle} {N : Names} {cs cs' : List Constructor} {
     | nil => rfl
     | cons U Us ih => simp only [List.map_cons, reads_declared, hx, ih, Bool.not_false, Bool.true_or, Bool.and_self]
   obtain ⟨hsub, hcov, hdp, hcap⟩ := dfltEnv_checks O (.Program fs cs ss is eqs ft) gt Ls g L
-  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := seen) hU hdU h h'
+  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n
+      (seen := seen) hU hdU h h'
     ((dfltVars_params L).params Ts Ts) ht
   rw [value_checks]
   simp only [env_subst, program_sorts, param_types_dflt, erase_substs_nil, hTs, p1, hrd, no_type_bindings, hU]

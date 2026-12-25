@@ -34,7 +34,8 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
     (hD : DfltBack N cs cs' ss ss' gt gt' D)
     {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation} {eqs eqs' : FunctionEquality}
     {ft ft' : FunctionTypes} {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty}
-    {b' : Expr} {ctx' : List Param} {seen : List Ty} (hTs : erase_all Ts = Ts) (hU : erase U = U) (hdU : declared_type ss U = true)
+    {b' : Expr} {ctx' : List Param} {seen : List Ty} (hTs : erase_all Ts = Ts) (hU : erase U = U)
+        (hdU : declared_type ss U = true)
     (h' : dfltE cs' ss' D L n (encTys N seen) (encTy N U) = some b')
     (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A')
     {vs' : List Binding} (hv : ∀ a, L.contains a = true → occurs_free (dfltN a) b' = true →
@@ -56,13 +57,15 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
   refine ⟨_, hck, ?_⟩
   have hL : DfltVars L (append_params (zip_params (param_ids (Ts.map (.Param "$x"))) Ts) (dfltParams L)) :=
     (dfltVars_params L).params Ts Ts
-  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := seen) hU hdU hb h'
+  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n
+      (seen := seen) hU hdU hb h'
     hL ht
   obtain ⟨hbd, -, hdp, hcap⟩ := dfltEnv_checks O (Pin fs cs ss is eqs ft) gt Ls g L
   have hc : bodyCtx [] (dfltParams L) (Ts.map (.Param "$x")) =
       append_params (zip_params (param_ids (Ts.map (.Param "$x"))) Ts) (dfltParams L) := by
     simp only [bodyCtx, param_types_dflt, erase_substs_nil, hTs]
-  have hbt : type_of (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map (.Param "$x"))) b = some U := by
+  have hbt : type_of (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map (.Param "$x"))) b =
+      some U := by
     rw [hc]; exact t1
   obtain ⟨hg, hbo, Te, hTy, hF, hArg⟩ := hpure _ b _ hck (dfltParams L)
     ⟨p1, rfl, hdp _, hbd, hcap, by rw [hU]; exact hbt⟩
@@ -92,13 +95,15 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
     have hga : lookup_var vs' (dfltN a) = .Ok (.GenericV a (g a)) := by
       simp only [g, dite_eq_left hex]; exact hex.choose_spec
     exact ⟨_, _, lookup_dfltEnv g hLa, hga, htp a _⟩
-  have hbn : encLamBody N K (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map (.Param "$x"))) b = b' := by
+  have hbn : encLamBody N K (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map
+      (.Param "$x"))) b = b' := by
     have hUb : ∀ t, U ≠ .BagType t := by
       rintro t rfl
       cases n with
       | zero => cases h'
       | succ n => simp only [encTy, dfltE, hD.wbag] at h'; split at h' <;> cases h'
-    rcases encLamBody_cases N K (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map (.Param "$x"))) b with
+    rcases encLamBody_cases N K (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map
+        (.Param "$x"))) b with
       hl | ⟨t, _, h, _⟩
     · rw [hl, hc]; exact (he _ hL).symm
     · rw [hbt] at h; cases h; exact absurd rfl (hUb t)
