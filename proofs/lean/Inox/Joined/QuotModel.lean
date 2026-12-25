@@ -316,7 +316,7 @@ theorem codesIn_split {dc : List Id} {g : Id} : ∀ {k : LK}, g ∈ codesIn dc k
   | .tuple ks, h => codesIns_split (ks := ks) h
   | .int, h | .bool, h | .prim, h | .any, h | .wrap _, h | .mset _ _, h | .mmap _ _ _ _, h | .bv _ _, h
   | .char, h | .real, h | .unit, h | .sbv _, h | .fn _ _, h | .fp _ _, h | .rm, h | .str, h
-  | .tupd _ _, h => by simp [codesIn] at h
+  | .tupd _ _, h | .truth, h => by simp [codesIn] at h
 theorem codesIns_split {dc : List Id} {g : Id} : ∀ {ks : List LK}, g ∈ codesIns dc ks →
     g ∈ codesIns [] ks ∨ g ∈ dc
   | [], h => by simp [codesIns] at h
@@ -643,7 +643,7 @@ theorem repKind_and {E1 E2 : Id → Bool} : ∀ {k : LK}, repKind E1 k = true �
   | .int, _, _ | .bool, _, _ | .real, _, _ | .str, _, _ | .char, _, _ | .wrap _, _, _ => rfl
   | .bv _ _, h, _ | .sbv _, h, _ => h
   | .any, h, _ | .prim, h, _ | .code _, h, _ | .unit, h, _
-  | .fn _ _, h, _ | .fp _ _, h, _ | .rm, h, _ | .tupd _ _, h, _ => by simp [repKind] at h
+  | .fn _ _, h, _ | .fp _ _, h, _ | .rm, h, _ | .tupd _ _, h, _ | .truth, h, _ => by simp [repKind] at h
 theorem repKinds_and {E1 E2 : Id → Bool} : ∀ {ks : List LK}, repKinds E1 ks = true →
     repKinds E2 ks = true → repKinds (comparedSorts E1 E2) ks = true
   | [], _, _ => rfl

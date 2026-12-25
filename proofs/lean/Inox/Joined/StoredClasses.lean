@@ -36,7 +36,8 @@ theorem keysIn_of_storedK {E : Id → Bool} : ∀ {k : LK}, storedK k = true →
   | .mset _ e, h => keysIn_of_storedK (k := e) (by simpa only [storedK] using h)
   | .mmap _ _ _ _, h => by simp [storedK] at h
   | .int, _ | .bool, _ | .real, _ | .str, _ | .bv _ _, _ | .data _, _ | .prim, _ | .any, _ | .code _, _
-  | .wrap _, _ | .char, _ | .unit, _ | .sbv _, _ | .fn _ _, _ | .fp _ _, _ | .rm, _ | .tupd _ _, _ => rfl
+  | .wrap _, _ | .char, _ | .unit, _ | .sbv _, _ | .fn _ _, _ | .fp _ _, _ | .rm, _ | .tupd _ _, _
+  | .truth, _ => rfl
 theorem keysIns_of_storedKs {E : Id → Bool} : ∀ {ks : List LK}, storedK.storedKs ks = true →
     keysIns E ks = true
   | [], _ => rfl
@@ -66,7 +67,8 @@ theorem nestKind_repKind {W U E : Id → Bool} (hW : ∀ s, W s = true → E s =
     · exact hW s h
     · exact hU s h
   | .int, h | .bool, h | .real, h | .str, h | .bv _ _, h | .mmap _ _ _ _, h | .prim, h | .any, h | .code _, h
-  | .wrap _, h | .char, h | .unit, h | .sbv _, h | .fn _ _, h | .fp _ _, h | .rm, h | .tupd _ _, h =>
+  | .wrap _, h | .char, h | .unit, h | .sbv _, h | .fn _ _, h | .fp _ _, h | .rm, h | .tupd _ _, h
+  | .truth, h =>
     repKind_mono hW (by simpa only [nestKind] using h)
 theorem nestKinds_repKinds {W U E : Id → Bool} (hW : ∀ s, W s = true → E s = true)
     (hU : ∀ s, U s = true → E s = true) : ∀ {ks : List LK}, nestKind.nestKinds W U ks = true →

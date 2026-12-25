@@ -49,7 +49,7 @@ theorem keysFo_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true
   | .tuple ks, h => keysFos_of_elF hF (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
-  | .any, h | .prim, h | .code _, h | .fn _ _, h | .tupd _ _, h => by simp [elK] at h
+  | .any, h | .prim, h | .code _, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [elK] at h
 theorem keysFos_of_elF {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
     ∀ {ks : List LK}, elKs E ks = true → keysFos E F ks = true
   | [], _ => rfl
@@ -70,7 +70,7 @@ theorem keysFo_of_cl {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true)
   | .tuple ks, h => keysFos_of_cl hF (ks := ks) h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
-  | .any, h | .prim, h | .fn _ _, h | .tupd _ _, h => by simp [clK] at h
+  | .any, h | .prim, h | .fn _ _, h | .tupd _ _, h | .truth, h => by simp [clK] at h
 theorem keysFos_of_cl {E F : Id → Bool} (hF : ∀ i, E i = true → F i = true) :
     ∀ {ks : List LK}, clKs E F ks = true → keysFos E F ks = true
   | [], _ => rfl
