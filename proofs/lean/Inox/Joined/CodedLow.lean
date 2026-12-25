@@ -771,7 +771,8 @@ elements of sets and the values of maps. The other values are of first-order typ
 inductive Coded [ByResults] (O : Oracle) (P : Program) (cd : Ty → Value → Int) (K : CMap) (CT : DCodes)
     (dt : Ty → Prop) :
     Ty → Value → Value → Prop where
-  | fo {T : Ty} {k : LK} {v v' : Value} (hT : FoTy P T) (h : Own.VK K (codesT O P cd) k v v' CT) :
+  | fo {T : Ty} {k : LK} {v v' : Value} (hT : FoTy P T) (hTk : FoKeysB P T)
+      (h : Own.VK K (codesT O P cd) k v v' CT) :
       Coded O P cd K CT dt T v v'
   | same {T : Ty} {k : LK} {v v' : Value} (hT : ToldTy P T) (h : Own.VK K (codesT O P cd) k v v' CT) :
       Coded O P cd K CT dt T v v'
@@ -878,11 +879,11 @@ theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) 
   | succ n ih =>
     rintro T k u v a b hs tu hu ⟨⟨hE, tv⟩, hv, hn⟩ hc
     cases hv with
-    | fo hT hv =>
+    | fo hT hTk hv =>
       have wu := tcv_valTy tu.1
       have wv := tcv_valTy tv.1
       have h := low_canonD hK hT hE tu.1 tv.1 hu hv hc
-      exact .step ⟨tu.selfT, tv.selfT, .inl (both_fo hT wu wv h)⟩
+      exact .step ⟨tu.selfT, tv.selfT, .inl (both_fo hT (FoKeys.of_foKeys hTk) wu wv h)⟩
     | same hT hv =>
       cases low_eq hK hT tu.1 tv.1 hu hv hc
       exact .step (cstep_self tu.selfT)
