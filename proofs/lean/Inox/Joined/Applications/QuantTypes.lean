@@ -115,21 +115,22 @@ theorem qtyGuard_inBs (T : Ty) (g : Id) :
 
 /-- The check of the types of quantifiers reads what the link gives each type and symbol. -/
 theorem qtyOk_congr {L' : Link} (h1 : ∀ T, L'.qtyElem R r T = L.qtyElem R r T)
-    (h2 : ∀ T g, L'.qtyGuard R r T g = L.qtyGuard R r T g) :
+    (h2 : ∀ T g, L'.qtyGuard R r T g = L.qtyGuard R r T g)
+    (h3 : ∀ T g, L'.qtyTypFn R r T g = L.qtyTypFn R r T g) :
     Link.qtyOk R r L' = Link.qtyOk R r L := by
   funext p
   unfold Link.qtyOk
-  simp only [h1, h2]
+  simp only [h1, h2, h3]
 
 theorem qtyOk_withUr : Link.qtyOk R r ({ L with ur := u, rf := f } : Link) = Link.qtyOk R r L :=
-  qtyOk_congr qtyElem_withUr qtyGuard_withUr
+  qtyOk_congr qtyElem_withUr qtyGuard_withUr fun _ _ => rfl
 
 theorem qtyOk_withRefs : Link.qtyOk R r (L.withRefs R r) = Link.qtyOk R r L := by
   unfold Link.withRefs
   exact qtyOk_withUr (L := L) (u := L.refsOf R) (f := _)
 
 theorem qtyOk_inBs : Link.qtyOk R r (L.withInBs bs) = Link.qtyOk R r L :=
-  qtyOk_congr (fun _ => rfl) qtyGuard_inBs
+  qtyOk_congr (fun _ => rfl) qtyGuard_inBs fun _ _ => rfl
 end QtyOkLinks
 
 theorem qk_spec {R : InputRead} {L : Link} {T : Ty} {k : LK} (h : L.qk R T = some k) :
