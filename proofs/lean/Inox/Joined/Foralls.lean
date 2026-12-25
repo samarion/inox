@@ -8645,15 +8645,15 @@ def safeFree (r : TermSteps) (L : Link) (s : Sig) (b : Expr) (nf : Id → Bool :
     safeB (dataOf r) (sigsR r) s.params (splitRefs b).2
 
 /-- `safeFree`, which reads the lists of `StepsOnce` from `O`. -/
-def safeFreeO (O : StepsOnce) (L : Link) (s : Sig) (b : Expr) : Bool :=
-  L.total s.name || !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty &&
+def safeFreeO (O : StepsOnce) (L : Link) (s : Sig) (b : Expr) (nf : Id → Bool := fun _ => false) : Bool :=
+  nf s.name || L.total s.name || !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty &&
     (kind O.data s.ret).isSome &&
     infer O.data O.sigs s.params (splitRefs b).2 == kind O.data s.ret &&
     safeB O.data O.sigs s.params (splitRefs b).2
 
 /-- `safeFree`, which reads the lists of `StepsOnce` once. -/
-def safeFreeOnce (r : TermSteps) (L : Link) (s : Sig) (b : Expr) : Bool :=
-  safeFreeO (stepsOnce r) L s b
+def safeFreeOnce (r : TermSteps) (L : Link) (s : Sig) (b : Expr) (nf : Id → Bool := fun _ => false) : Bool :=
+  safeFreeO (stepsOnce r) L s b nf
 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem safeFree_eq_once : @safeFree = @safeFreeOnce := rfl
@@ -8756,7 +8756,8 @@ def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r
           (L.refinements R).all (·.1 != c))
 
 /-- `linkCheckOn`, which reads the lists of `StepsOnce` from `O`. -/
-def linkCheckOnO (O : StepsOnce) (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+def linkCheckOnO (O : StepsOnce) (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link)
+    (nf : Id → Bool := fun _ => false) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) O.sigs r.query
@@ -8768,7 +8769,7 @@ def linkCheckOnO (O : StepsOnce) (Γq : List (Id × Ty)) (qOk : Expr → Bool) (
   let E := r.equations.map funOf ++ freeDefs O.free B
   let M := keptPairs R L P L.sortPairs
   dataLinkCheck R L P M &&
-  (O.free.zip B).all (fun (s, b) => (!s.safe || safeFreeO O L s b) &&
+  (O.free.zip B).all (fun (s, b) => (!s.safe || safeFreeO O L s b nf) &&
     if s.fail then failSigOkO O L s else
     if s.app then appSigOkO O L s else
     (S.apps s.name).isSome ||
@@ -8854,8 +8855,9 @@ def linkCheckOnO (O : StepsOnce) (Γq : List (Id × Ty)) (qOk : Expr → Bool) (
           (L.refinements R).all (·.1 != c))
 
 /-- `linkCheckOn`, which reads the lists of `StepsOnce` once. -/
-def linkCheckOnOnce (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  linkCheckOnO (stepsOnce r) Γq qOk R r L
+def linkCheckOnOnce (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link)
+    (nf : Id → Bool := fun _ => false) : Bool :=
+  linkCheckOnO (stepsOnce r) Γq qOk R r L nf
 
 omit [Inox.Bridge.FunTyping] in
 @[csimp] theorem linkCheckOn_eq_once : @linkCheckOn = @linkCheckOnOnce := rfl

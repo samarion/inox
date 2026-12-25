@@ -720,6 +720,7 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.negated with interps := is })
     ((genericB_interps _ _).trans hgen) hfit'
   have := keepsAdmitted_of_lists hO hTW hLL hAL (hP ▸ hG) (hP ▸ hcl) hIP
+  have : InterpsOk O { R with interps := is } := ⟨hit, hfit⟩
   obtain ⟨-, vs', hS', hC'⟩ := inputSolution_negated hO hRsp (hTW _) (fun on => by cases on) hn' (fun hq => (hA hq).1) hC hS
   rw [negated_interps] at hS' hC'
   refine quotLinkedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr h is (hP ▸ hAL) hfit'

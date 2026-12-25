@@ -1645,7 +1645,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   have hjf : L.jf = [] := by
     have h := hFO
     simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-    exact h.2.2
+    exact h.2.2.1
   have hC0 : C.code = (codesT O R.program cd).code := linkCodes_code cd
   -- the function values of the dispatchers have codes, which are of their classes
   have hcodeEx : ∀ g v, Cd.code g v → ∃ j, Inox.Lowered.Own.CodeR (codesAt CT g C) v (.IntV j) := fun g v hv => by

@@ -574,7 +574,7 @@ theorem clsSorts_interps : L.clsSorts { R with interps := is } = L.clsSorts R :=
   rw [clsSortL_interps]
 
 theorem clsDisp_interps : L.clsDisp { R with interps := is } = L.clsDisp R := by
-  let _ : ByResults := ⟨false, []⟩
+  let _ : ByResults := ⟨false, [], []⟩
   funext g
   have h4 := clsSorts_interps (R := R) (is := is) (L := L)
   unfold Link.clsDisp
@@ -588,7 +588,7 @@ theorem clsArgOk_interps : clsArgOk { R with interps := is } L = clsArgOk R L :=
 
 theorem dispAt_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
     dispAt { R with interps := is } r L es g ks k = dispAt R r L es g ks k := by
-  let _ : ByResults := ⟨false, []⟩
+  let _ : ByResults := ⟨false, [], []⟩
   have h2 : L.instTargs { R with interps := is } = L.instTargs R := rfl
   have h3 : L.deadDisp { R with interps := is } = L.deadDisp R := rfl
   have h4 := clsSorts_interps (R := R) (is := is) (L := L)

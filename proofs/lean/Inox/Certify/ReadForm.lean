@@ -35,7 +35,7 @@ open Inox.Quotient (HasQuotients)
 representations, by read functions or by selections, also in the bodies of the quantifiers that its constraints
 negate, whose variables are then among those of the input (`InputRead.negated`). -/
 @[irreducible] def InputRead.QuotientsAssumed (O : Oracle) (R : InputRead) : Prop :=
-  let _ : ByResults := ⟨false, []⟩
+  let _ : ByResults := ⟨false, [], []⟩
   HasQuotients R.program → R.QuotientsOk O ∧ (negCheck R = true → R.negated.QuotientsOk O)
 
 /-- An input whose sorts have no equality of their own has no quotients. -/
@@ -72,8 +72,8 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   intro hq
   have ⟨h, h'⟩ := h hq
   refine ⟨⟨h.quots, h.decided, h.lams, h.lamReads, h.builts⟩, fun hn => ?_⟩
-  have h := h' ((@negCheck_kinds ⟨false, []⟩ R sigs reading).symm.trans hn)
-  rw [@negated_kinds ⟨false, []⟩]
+  have h := h' ((@negCheck_kinds ⟨false, [], []⟩ R sigs reading).symm.trans hn)
+  rw [@negated_kinds ⟨false, [], []⟩]
   exact ⟨h.quots, h.decided, h.lams, h.lamReads, h.builts⟩
 
 end Inox.Joined

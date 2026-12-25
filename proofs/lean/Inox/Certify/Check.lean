@@ -620,7 +620,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
 its constraints negate quantifiers, that of the input that has their variables (`InputRead.negated`). -/
 def quotNegWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
-  let _ : ByResults := ⟨false, []⟩
+  let _ : ByResults := ⟨false, [], []⟩
   if negCheck R then quotLinkedWhy certificate checked r R.negated else quotLinkedWhy certificate checked r R
 
 /-- The arms of an input with quotients, over the readings of the kinds of its functions: the

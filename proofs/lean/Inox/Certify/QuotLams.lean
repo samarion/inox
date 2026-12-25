@@ -679,7 +679,7 @@ theorem quotLift_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     exact ⟨wf p, hbI p hp, hbQ p hp, hwf p hp, hwfk p hp⟩
   refine ⟨[], _, ⟨hEt, fun z T hz => ?_⟩, quotCode_runs H.toQuotBase hO hTW hty hsrc hS hP hbody hlc
     rfl hEt hEv (hsn ▸ hkd) (hsn ▸ hcap) (hsn ▸ hj) hcode⟩
-  obtain ⟨p, hp, rfl, rfl⟩ := hlkc z T hz
+  obtain ⟨p, hp, rfl, rfl⟩ := hlkc z T (by simpa [LiftLam.code] using hz)
   refine ⟨f p, hbQ p hp, ?_⟩
   have h1 : (l.code (dataOf r) []).caps.lookup p.id = some (p.ty, p.tm) :=
     Inox.Joined.lookup_nodup (p := (p.id, p.ty, p.tm))
