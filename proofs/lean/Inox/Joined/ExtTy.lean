@@ -300,7 +300,7 @@ theorem set_dist {T t : Ty} {xs : List Value} (h : TCV O P (.SetType T) (.SetV t
 /-- The elements of sets, whose types are first-order where the classes go by results. -/
 theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
     ∃ t xs, v = .SetV t xs ∧ (∀ x ∈ xs, CVal O P T x) ∧ storedOk T t xs = true ∧
-      (ByResults.on → FoTy P T) := by
+      (ByResults.on → FoTy P T ∧ FoKeysB P T) := by
   obtain ⟨t, xs, rfl, hx, ho⟩ := tcv_set h.1
   have hfk : ByResults.on → perFo P (.SetType T) = true := fun on =>
     ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
@@ -309,7 +309,8 @@ theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
     have h := perFo_fo (hfk on)
     simpa only [FoTy, foTy] using h
   exact ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => perT_self_fo (hfo on)
-    (FoKeysB.set (perFo_keysB (hfk on))) (hx x hm)⟩, ho, hfo⟩
+    (FoKeysB.set (perFo_keysB (hfk on))) (hx x hm)⟩, ho,
+    fun on => ⟨hfo on, FoKeysB.set (perFo_keysB (hfk on))⟩⟩
 
 /-- The entries of maps, at a type of `perTy` where the classes go by results. -/
 theorem val_map {K V : Ty} {v : Value} (h : CVal O P (.MapType K V) v) :

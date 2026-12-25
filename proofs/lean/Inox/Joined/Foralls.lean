@@ -6918,7 +6918,7 @@ functions are partial, or the type has no function values; or, where functions a
 the classes by results speak of (`toldTy`). -/
 def Link.typesTcv (L : Link) (R : InputRead) (T : Ty) : Bool :=
   Inox.Lowered.tyEq 100 (erase T) T && (!R.total && typedIn R.ctors R.sorts (L.typedKf R) T ||
-    totalTy R.ctors R.sorts T || L.qt && toldTy R.loosePats true true R.ctors R.sorts T)
+    totalTy R.ctors R.sorts T || L.qt && toldTy R.loosePats true true R.ctors R.sorts T && foKeys R.ctors R.sorts T)
 
 /-- The sort of a parameter of a type `T` that needs no guard, and the kind of its values: those of the
 type that `T` is lowered to are all what a value of the input is lowered to (`ontoTy`), one that Inox
@@ -8535,7 +8535,8 @@ classes are known from the lowerings. -/
 def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
   let S := L.sig R
   R.extEq && eqTyCheck (dataOf r) T' &&
-    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
+    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U &&
+        foKeys R.ctors R.sorts U ||
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
 
 /-- A witness that the function values of the expressions `a` and `b` of the query differ, applied by `t`

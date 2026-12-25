@@ -73,7 +73,7 @@ def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Eq
     let ds := quotDivLams R L Γb (param_ids ps)
     decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup &&
       eqTyCheck (dataOf r) (sigOf e).ret &&
-      (if L.clsDisp R h then codeIn k && clsK k && !Inox.Quotient.fnFreeT (arrowRes (erase (L.dTy R h)))
+      (if L.clsDisp R h then codeIn k && clsLK k && !Inox.Quotient.fnFreeT (arrowRes (erase (L.dTy R h)))
         else repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k) &&
       (b :: if ds.isEmpty then [] else [divApps (ds.map Prod.fst) (ds.map Prod.snd) b]).any fun b =>
         lamLowersB (L.sig R) (lamBodyCtx Γb (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e) k
