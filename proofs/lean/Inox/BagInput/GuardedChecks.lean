@@ -105,7 +105,7 @@ theorem interpsTyped_noContracts {O : Oracle} {R : InputRead} (h : InputRead.Int
   ⟨fun _ hc => absurd hc List.not_mem_nil, h.2.1, h.2.2⟩
 
 /-- **The values that the guarded program types at the parameters of a contract, the program of the interpretations
-types too** (`GuardRest`'s parameters), from the checks of `guardTransfer_of_checks` where some function is guarded,
+types too**, from the checks of `guardTransfer_of_checks` where some function is guarded,
 the class of the types of the uninterpreted functions (`hcl`) and of the contracts (`contractsClassOk`) at tables
 that the program of the stand-ins accepts (`hGTs`). Evaluation agrees back from the guarded interpretations
 (`interpHyps_guard_back`), which asks the guarded interpretations to be typed: that holds of the input without its
@@ -213,31 +213,10 @@ theorem guardParams_of_checks {O : Oracle} (hO : O.Sound) (hTA : O.Answered) (hA
 
 /-! ## The guarded transfer from the checks -/
 
-/-- What is left of `guardTransfer_parts` once the checks and the facts of the guarded program have given the rest, at
-the ask `Ask.collsNA` of the program of the stand-ins: the contracts in the guarded program, and the class of the
-types of the uninterpreted functions and of the variables. -/
-structure GuardRest (O : Oracle) (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) : Prop where
-  contracts : InputRead.ContractsHold O { R0 with interps := guardInterps C R0 Re is }
-  cl : ∀ f tparams T tps qs pts r c, (f, tparams, T) ∈ R0.unintTys →
-    Interpretation.Interpretation f tps qs pts r c ∈ is → tparams.length = tps.length →
-      TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
-        (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Env [] []) (tyAt (tparams.zip tps) T) ∧
-      ∀ xs, List.Forall₂ (ArgOf O { R0 with interps := is }) xs (paramTys (tyAt (tparams.zip tps) T)) →
-        ∀ vars, ResVars (tyAt (tparams.zip tps) T) xs vars →
-        TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
-          (Ask.collsNA O (standInProgram { R0 with interps := is })) (.Env [] vars) (fnResultTy (tyAt (tparams.zip tps) T)) ∧
-        tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts)
-          (erase (Intended.resolveT [] (fnResultTy (tyAt (tparams.zip tps) T)))) = true
-  ty : ∀ vs, InputSolution O { R0 with interps := is } vs → ∀ T ∈ R0.vars.map (fun p => ({ R0 with interps := is } : InputRead).tyOf p.1 p.2),
-    TyC O ({ R0 with interps := is } : InputRead).program
-        ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
-        (Ask.collsNA O (standInProgram { R0 with interps := is }))
-        (.Env [] (({ R0 with interps := is } : InputRead).bindsOf vs)) T ∧
-      tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts) (erase (Intended.resolveT [] T)) = true
-
 /-- **The guarded interpretations keep the conditions of the theorem of inputs whose variables may hold functions**,
-under total functions, from the checks of `varsOf` and `admCheck` and what is left of the guarded program
-(`GuardRest`), with the same oracle: where no function is guarded, the interpretations are their own guarded ones
+under total functions, from the checks of `varsOf` and `admCheck`, and, where some function is guarded, those of
+the queries, of the fields of the constructors and of the classes of the types of the uninterpreted functions, of
+the variables and of the contracts (`hchk`), with the same oracle: where no function is guarded, the interpretations are their own guarded ones
 (`guardTransfer_of_unused`); otherwise the checks give the rest of `guardTransfer_parts` at `Ask.collsNA` of the
 program of the stand-ins, which the semantics admits closures as, since the lambdas of the oracle are pure. -/
 theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
@@ -249,8 +228,9 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
     (hit : InputRead.InterpsTyped O { R0 with interps := is })
-    (hchk : guardsUnused C R0 Re = false → queryGuardOk R0 = true ∧ fieldsClassCheck R0.ctors R0.sorts = true)
-    (hrest : guardsUnused C R0 Re = false → GuardRest O C R0 Re is) :
+    (hchk : guardsUnused C R0 Re = false → queryGuardOk R0 = true ∧ fieldsClassCheck R0.ctors R0.sorts = true ∧
+      unintClassOk R0 (queryGT R0) = true ∧ varsClassOk R0 (queryGT R0) = true ∧
+      contractsClassOk R0 (queryGT R0) = true) :
     GuardTransfer O C R0 Re is := by
   cases hu : guardsUnused C R0 Re
   case true => exact guardTransfer_of_unused hO hR hE hTA hAA hLL hu hid hIP hfit hit
@@ -262,7 +242,6 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     obtain ⟨⟨f, tparams, T⟩, -, hg⟩ := hu
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hs⟩ := guardCheck_noFn (Bool.not_eq_false _ ▸ hg)
     exact hs
-  obtain ⟨hC', hcl, hty⟩ := hrest hu
   have hkG := keepsAdmitted_guarded (C := C) (Re := Re) hO hTA hAA hLL hGB hclP hIP
   have hGT' := fun GT => gtOk_of_guarded (C := C) (Re := Re) (GT := GT) hO.toSoundRest hIP
   have hA' := Ask.admitted_of_guarded_noEq (C := C) (Re := Re) hO.toSoundRest hAA hLL hsne hIP
@@ -272,7 +251,7 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
       (eqAlike_inputs hO.toSoundRest (R := { R0 with interps := is }) hsne
         (pCs_program { R0 with interps := guardInterps C R0 Re is })
         (pSs_program { R0 with interps := guardInterps C R0 Re is }) (pCs_program _) (pSs_program _)) n xs).symm)
-  obtain ⟨hqk, hfc⟩ := hchk hu
+  obtain ⟨hqk, hfc, hcu, hcv, hcc⟩ := hchk hu
   have hfna := (queryGuardOk_plain hqk).1
   have hH := interpsHyps_guard_input hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hLG hGT' hadm hfc
   have : AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is }))
@@ -290,6 +269,17 @@ theorem guardTransfer_of_checks {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     fun f T hT hg _ hx => tcvl_guarded_admitted_input hO.toSoundRest hT hg hx
   have hTWF : O.TypingWF ({ R0 with interps := is } : InputRead).program :=
     { hTA with admits_iff := Oracle.admits_iff_of_all (hAA _) }
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is })) (standInNil R0) :=
+    evalAdmits_collsNA_at (funsNA_standIn (R := { R0 with interps := [] }) hfna) (interpsNA_standIn _)
+  have : EvalAdmits (Ask.collsNA O (standInProgram { R0 with interps := is }))
+      (standInProgram { R0 with interps := is }) :=
+    evalAdmits_collsNA (funsNA_standIn (R := { R0 with interps := is }) hfna) (interpsNA_standIn _)
+  have hGTs := gtOk_gtOfU hO.toSoundRest hid hit (unintTyOf_of_decl hud) (.PropAnd R0.query)
+  have H := interpHyps_guard (C := C) (Re := Re) hO hTA hfna hsne hid hit hL hIP (unintTyOf_of_decl hud) htot hGTs
+  have hcl := hcl_of_check H hmono hud hcu
+  have hty := hty_of_check hO H hTWF (queryGuardOk_hok hqk is) (fun _ _ _ h => tcva_mono hmono h) hcv
+  have hpt := guardParams_of_checks hO hTA hAA hLL h hK is hid hIP hfit hit hu ⟨hqk, hfc⟩ hcl hGTs hcc
+  have hC' := contractsHold_guard_of_check hO hTA H hH hGT' hcc hpt hit.1
   have hitG := interpsTyped_guardInterps hO hTA hmono hH hGT' hA' hit hC' (unintTyOf_of_decl hud) hcl
     (guarded_of_check hO hTA hH hAg (admitsChecked_of_all (hAA _)) hL hit (unintTyOf_of_decl hud) htot
       (declared_of_decl hud))
