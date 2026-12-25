@@ -209,5 +209,73 @@ theorem covPair_arrowInst (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (h
   exact arrow_pair hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap hts' hu' hA hAs hR' hRs
     (hasm.imp id totalProg_sound) fun _ _ _ _ hr hc => varOracle_adm_nil hO1 (hTWF _) hx hr hc
 
+/-- The uninterpreted functions of the input with type parameters are declared at types of functions without
+refinements whose parameters and result pass `dfo`. -/
+def pastArrowCheck (dfo : Ty → Bool) (R0 : InputRead) : Bool :=
+  R0.unintTys.all fun (_, xs, T) => xs.isEmpty || match T with
+    | .FunctionType ts u => tysEq (erase_all ts) ts && tyEq (erase u) u && dfo (.TupleType ts) && dfo u
+    | _ => false
+
+theorem pastArrowCheck_spec {dfo : Ty → Bool} {R0 : InputRead} (h : pastArrowCheck dfo R0 = true) {f : Id}
+    {xs : List Id} {T : Ty} (hT : unintTyAt R0 f = some (xs, T)) (hxs : xs ≠ []) :
+    ∃ ts u, T = .FunctionType ts u ∧ erase_all ts = ts ∧ erase u = u ∧ dfo (.TupleType ts) = true ∧
+      dfo u = true := by
+  have h := List.all_eq_true.1 h _ (unintTyAt_mem hT)
+  simp only [Bool.or_eq_true, List.isEmpty_iff, hxs, false_or] at h
+  split at h
+  · simp only [Bool.and_eq_true] at h
+    exact ⟨_, _, rfl, tysEq_eq h.1.1.1, tyEq_eq h.1.1.2, h.1.2, h.2⟩
+  · cases h
+
+/-- **The elements of the instances past `top C` are first order** (`fo`), without refinements: the condition
+on the instances past `top C` that `polyUnint` is to be restricted to, as `GenPastDecl`. -/
+def GenPastFo (fo : Ty → Prop) (C : Coverage) (R0 : InputRead) : Prop :=
+  ∀ f xs T is, PastInst C R0 f xs T is → ∀ i ∈ is, erase (elemsAt C i) = elemsAt C i ∧ fo (elemsAt C i)
+
+/-- **Values of first-order types at first-order elements have encodings both ways and are the same**: at a
+type without refinements that passes `dfo`, where first-order types `es` (`fo`) are in place of the type
+parameters `xs`. This is what the lemma on first-order values gives, closed under substitution. -/
+def FoInst (O1 : Oracle) (C : Coverage) (R0 Re : InputRead) (fo : Ty → Prop) (dfo : Ty → Bool) : Prop :=
+  ∀ (xs : List Id) (es : List Ty) (t : Ty), erase t = t → dfo t = true → (∀ e ∈ es, fo e) →
+    EncAlike O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
+      (dsubst (fun a => (xs.zip es).lookup a) t) (kindOf (K_of C) (dsubst (fun a => (xs.zip es).lookup a) t)) ∧
+    SameTy O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
+      (dsubst (fun a => (xs.zip es).lookup a) t) (kindOf (K_of C) (dsubst (fun a => (xs.zip es).lookup a) t))
+
+/-- **`GenPastEnc` where the instances past `top C` are at first-order elements** (`GenPastFo`), of declared types
+of functions without refinements (`pastArrowCheck`), under `varOracle` where the encoder has no exact types of
+functions, from the encodings of the first-order values (`FoInst`). -/
+theorem genPastEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q)
+    (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) (hc : sigOfCheck C = true)
+    (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
+    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
+    {Ls : List LambdaEntry} {plain : Ty → Prop} (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
+    (hx : exactFns C = []) (hasm : C.sig.asms = false ∨ totalProg R0.program = true)
+    {fo : Ty → Prop} {dfo : Ty → Bool} (hpa : pastArrowCheck dfo R0 = true) (hgf : GenPastFo fo C R0)
+    (hfo : FoInst (varOracle O C R0 Re Ls) C R0 Re fo dfo) : GenPastEnc (varOracle O C R0 Re Ls) C R0 Re := by
+  intro f xs T is hp
+  have hxs : xs ≠ [] := unintTParams_ne_nil hp.1
+  obtain ⟨ts, u, rfl, hts, hu, hdA, hdu⟩ := pastArrowCheck_spec hpa hp.2.1 hxs
+  have hel := hgf f xs _ is hp
+  have hes : erase_all (is.map (elemsAt C)) = is.map (elemsAt C) := by
+    have : ∀ js : List Nat, (∀ i ∈ js, erase (elemsAt C i) = elemsAt C i) →
+        erase_all (js.map (elemsAt C)) = js.map (elemsAt C) := by
+      intro js hj
+      induction js with
+      | nil => rfl
+      | cons j js ih =>
+        simp only [List.map_cons, erase_all, List.cons.injEq]
+        exact ⟨hj j (by simp), ih fun i hi => hj i (by simp [hi])⟩
+    exact this is fun i hi => (hel i hi).1
+  have hfe : ∀ e ∈ is.map (elemsAt C), fo e := by
+    intro e he
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 he
+    exact (hel i hi).2
+  have eA : erase (.TupleType ts) = .TupleType ts := by simp only [erase, hts]
+  obtain ⟨hA, hAs⟩ := hfo xs (is.map (elemsAt C)) _ eA hdA hfe
+  obtain ⟨hR', hRs⟩ := hfo xs (is.map (elemsAt C)) _ hu hdu hfe
+  exact covPair_arrowInst hO hTW hR hTWF hok h hi hc hU hne htot hsc hk hx hasm hes hts hu hA hAs hR' hRs
+
 end Inox.BagInput
 
