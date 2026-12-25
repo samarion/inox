@@ -622,7 +622,9 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         exact (List.mem_filter.mp hm).1)
       (fun s Ts s' hm => qdOf_wf hO (dataOk_of_check hsrc2.1.1.1.1) hLrefs s'
         (by unfold lowM at hm; simpa using (List.mem_filter.mp hm).2))
-      (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl) (List.all_eq_true.mp ?_)
+      (wraps_wf hO (progData_programWithR _ _ _ _ _) hwl)
+      (fun v => typing_true hO hTW hTQ htf hGtyp (fun _ _ _ _ _ _ _ _ _ _ => rfl) _ v (Nat.lt_succ_self _) [])
+      (List.all_eq_true.mp ?_)
     · have h := ht.1.2
       rw [hLrefs, hLτ] at h
       exact List.all_eq_true.mp h p hp
@@ -1393,7 +1395,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       obtain ⟨h1, v', h2, -⟩ := hLam' Θ c e k hl env hTy ws hws fuel v hv
       exact ⟨h1, v', h2⟩
     have hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
-        noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, typs_graph htysA⟩
+        noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, typs_graph htysA,
+        results_link (cd := cd) hO hTW hCC hdm hψ hψr hgtc hwac hnq hC.ctorInj (dataFo_link L R)⟩
     have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
       intro n f hf
       rcases List.mem_append.mp hf with hf | hf

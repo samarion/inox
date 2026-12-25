@@ -167,7 +167,7 @@ theorem collsOk_keeps [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : 
 
 /-- **A model of the query takes the witnesses** where the sets and the maps of `es` aren't of their types:
 from a model that agrees with the graph of the link, satisfies the query, takes the arguments `ws` and
-reads the symbols of `silents` as false, one that does too and takes them. -/
+reads the symbols of `silents` as `Silent` says, one that does too and takes them. -/
 theorem colls_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link} (hD : DataOk (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
@@ -206,11 +206,9 @@ theorem colls_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
       have hu : Unreserved p.1 := CollWit.unreserved hok p hp
       have hno : ¬ (witNames r).contains p.1 = true := by rw [hn]; decide
       rw [mem_witNames, not_or] at hno
-      refine ⟨agrees_keeps hs hvr M v hA, fun a haB => ?_, fun q hq' => ?_, fun a haw =>
+      refine ⟨agrees_keeps hs hvr M v hA, fun a haB => ?_, hq.set silents_ok hu
+        (fun o ho => hno.2 ⟨((p.1, p.2), o), mem_silents ho, rfl⟩) hvr v, fun a haw =>
         WitOk.keeps (hwf a haw) M v (hwt a haw), hKp _ _ hs M v hkm⟩
-      swap
-      · rw [eval_uconst_setConst M v fun ⟨h1, _⟩ => hno.2 ⟨q, hq', h1⟩]
-        exact hq q hq'
       rw [eval_setConst hu M v _ (by
         cases hm : mentions p.1 p.2 (__eo_to_smt a) with
         | false => rfl

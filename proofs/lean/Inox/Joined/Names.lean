@@ -1524,7 +1524,7 @@ def symbolSorts (certificate : Sexp) : List (String × Id) :=
 /-- The names that Logos reads the functions with that apply function values, by the certificate's
 table of the symbols of the solver. -/
 def appNames (certificate : Sexp) (checked : Checked) : List (String × Id) :=
-  logosNames checked ((sectionOf certificate "solver-symbols").filterMap fun
+  logosNames checked ((Lowering.applicationRows certificate).filterMap fun
     | .expr [.atom f, .atom "application", _, _] => some f
     | _ => none).eraseDups
 
@@ -1534,7 +1534,7 @@ solver-symbols), with the types of these function values, as Logos reads their n
 or of `symbolTy` is left out. -/
 def readApps (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id × Ty) :=
   let ds := symbolSorts certificate
-  let apps := (sectionOf certificate "solver-symbols").filterMap fun
+  let apps := (Lowering.applicationRows certificate).filterMap fun
     | .expr [.atom f, .atom "application", _, ty] => match (R.sortTy ty).orElse fun _ => symbolTy ds ty with
       | some T@(.FunctionType _ _) => some (f, T)
       | _ => none

@@ -53,7 +53,8 @@ def Link.firstOrder (L : Link) : Bool :=
   L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty && L.tysD.isEmpty && (!L.qt && (L.jf.isEmpty && !L.looseLets))
 
-theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
+theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
+    (hq : (L.sig R).hasQuots = true) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hinvS, -⟩, -⟩, hυ⟩, hgf⟩, -⟩, htys⟩, hur⟩,
@@ -75,7 +76,8 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     typs := fun t => by simp [Link.sig, Link.tysAll, htys, htyD]
     qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf]
     invSorts := by simp [Link.sig, hinvS]
-    noLoose := by simpa [Link.sig] using hll }
+    noLoose := by simpa [Link.sig] using hll
+    quots := hq }
 
 /-- What `PerLink` asks of a link whose function values the classes tell apart where they are different,
 which quantifies over no function values. -/
@@ -1267,7 +1269,7 @@ theorem firstOrder_tys [ByResults] {xq : LK → Bool} {M : List (Id × List Ty �
 theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Answered) {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true) {Gs G : Graph}
     [(L.sig R).Selects Gs] (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
-    (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
+    (hQ : (L.sig R).hasQuots = true)
     (hGc : ∀ f, selFn R.funs f = false → Gs.call f = none)
     (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hLam : LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program)
@@ -1298,7 +1300,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
       · cases h
     · cases h
   exact {
-    first := L.sig_firstOrder hFO R
+    first := L.sig_firstOrder hFO R hQ
     lam := hLam
     consts := hK
     merges := hM
@@ -1308,7 +1310,7 @@ theorem firstOrder_lowers [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : 
       obtain ⟨hfn, hθ⟩ := nameAt_spec hn
       have hc := hfuns (h, g) hm
       simp only [hfn, hθ, hf] at hc
-      exact fun _ => funCheck_sound hO hRsp hTW hc hGs hGc
+      exact fun _ => funCheck_sound hO hRsp hTW hc (fun h => by rw [hQ] at h; cases h) hGc
     ctors := ctors_link hquotF rfl hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq)) hσ hfk
       fun t ht => (htdc t ht).1
     none := fun f o g ks k h h' => .inl (hGn f o g ks k h h')
@@ -1419,7 +1421,7 @@ theorem lowers_applyLams [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] {Ps P 
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
-      fun t h => (by rw [hS.typs] at h; cases h)⟩
+      fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     hInl
     hS.refsOk
     ⟨hM, hK, fun g _ h => (by rw [hS.fps] at h; cases h)⟩
@@ -1489,7 +1491,7 @@ theorem ownInv_low [ByResults] {Gs G : Graph} [G.Reads] [G.Unfolds] [(L.sig R).A
       (fun f _ _ _ h => by rw [hL.first.unintsT] at h; cases h)
       (fun f _ _ _ h => by rw [hL.first.gfuns] at h; cases h)
       ⟨hL.lam, fun t k h => (by rw [hL.first.valKinds] at h; cases h),
-        fun t h => (by rw [hL.first.typs] at h; cases h)⟩
+        fun t h => (by rw [hL.first.typs] at h; cases h), hL.first.pred⟩
       hL.inl hL.first.refsOk
       ⟨hL.merges, hL.constOk, fun g _ h => (by rw [hL.first.fps] at h; cases h)⟩
       (fun h => absurd hL.first.urefs h)

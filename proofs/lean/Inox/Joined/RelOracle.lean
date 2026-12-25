@@ -1,5 +1,6 @@
 module
 
+public import Inox.ArgVals
 public import Inox.Joined.TypeBase
 import all Inox.Semantics
 import all Cpc.Logos
@@ -624,10 +625,6 @@ theorem rr_map_take {xs xs' : List MapEntry} {d d' : Value} (hx : RM R S xs xs')
     · cases hr
 
 end
-
-/-- The sorts of the program. -/
-def pSs : Program → List ADTSort
-  | .Program _ _ ss _ _ _ => ss
 
 /-- The values that are compared by themselves: not tuples, collections, data values, closures or
 propositions. -/

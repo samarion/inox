@@ -1485,6 +1485,18 @@ def check (certificate : Sexp) : Check Checked := do
         else if tables.typingFns.contains name then fail s!"the sort {text S} of the typing function {name} is not declared"
         else undeclared := name :: undeclared
       | .error why => fail s!"the sort of the typing function {name} can't be lowered: {why}"
+    -- the functions that apply the function values of sorts that the session never applies
+    -- (`Lowering.applyName`), of the sorts of these values, of their arguments and of their results
+    let applies : List String := ((terms ++ lambdaSources.toList).flatMap atomsS).filter
+      (·.startsWith "inox.apply.") |>.eraseDups
+    let applyDecls : List Sexp := applies.filterMap fun name =>
+      match Lowering.applySort name with
+      | some k@(.expr (.atom "->" :: ks)) => match (k :: ks).mapM tables.lowerSort with
+        | .ok Ss => match Ss.reverse with
+          | R :: As => if Ss.all sortOk then some (app "declare-fun" [.atom name, .expr As.reverse, R]) else none
+          | [] => none
+        | .error _ => none
+      | _ => none
     if !undeclared.isEmpty then
       defined := defined.map (·.map fun (v, m) => (v, callsTrue undeclared m))
       sources := sources.map (callsTrue undeclared)
@@ -1521,7 +1533,7 @@ def check (certificate : Sexp) : Check Checked := do
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
       assumptions := queryIndices.length + completeIndices.length, templates := templates.size,
       lowered, cpc := proof.toList, trusted := trusted.toList,
-      script := script ++ typingParams.toList ++ typingDecls.toList ++ errorDecls ++ absent ++
+      script := script ++ typingParams.toList ++ typingDecls.toList ++ applyDecls ++ errorDecls ++ absent ++
         missingDecls ++ capturedDecls,
       applied := state.applied.toList,
       query := queryIndices.map fun i => testers clauses[i]!,

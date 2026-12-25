@@ -106,9 +106,10 @@ open Inox.Encoded (FunIn IsPrim)
 variable {fe : FunctionEquality} {cd : Ty → Value → Int} {D : List Data}
 variable {H : Ty → Bool} {ds : Insts} {CT : DCodes}
 
-/-- The function that the applications of the function values of a code call answers the code and
-the lowerings of arguments with the lowering of the value of the application, where it has one. -/
-theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} [PerLink O R L]
+/-- The values of the applications of the function values of a code are of the kind of its results, and
+the function that these applications call answers the code and the lowerings of the arguments with the
+lowering of the value. -/
+theorem app_link_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} [PerLink O R L]
     {CT : DCodes} (hCT : CT = linkCT O cd R L)
     (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
@@ -118,15 +119,15 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
       (L.sig R).ctors d tps' = some c' → c = d)
     (hDE : DataFo L.τ (L.ds R) (L.sig R).kinds) :
     ∀ g' ks k, (L.sig R).apps g' = some (ks, k) → ∀ w, CodeTy O R L g' w →
-      ∀ j B, codesAt CT g' (codesT O R.program cd) j = some B → B w → ∀ xs xs',
+      ∀ j B, codesAt CT g' (codesT O R.program cd) j = some B → B w → ∀ xs,
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks)
-        (.TupleV xs) → VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' CT → ∀ fuel v,
+        (.TupleV xs) → ∀ fuel v,
           apply O R.program true fuel w xs = .Ok v →
             Has (L.sig R).kinds (CodeTy O R L) k v ∧
-            ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
+            ∀ xs', VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' CT → ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
               appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = some gg ∧
                 gg (.IntV j :: xs') = .Ok v' := by
-  intro g' ks k hk w ⟨T, hT, hw, hwT, hwS⟩ j B hjC hbj xs xs' hxs hvr fuel v hv
+  intro g' ks k hk w ⟨T, hT, hw, hwT, hwS⟩ j B hjC hbj xs hxs fuel v hv
   subst hCT
   have hcl := cloSorts_spec hψ (cloSorts_ok L R)
   have hC : ClassCodes O R.program cd := hCC.1
@@ -145,7 +146,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         fnArg (L.cg R) T = true) →
       (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U s = true) →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
+        ∀ xs', VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' (linkCT O cd R L) → ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
           appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
     intro Ts U hTU hrc hS hTs ⟨s, hU⟩
     subst hTU
@@ -162,14 +163,14 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
       (resTy_res hO hTW hT hwT (isFnTy_resOk hU) (appTy_resGs hT) hxa.2 hv
         ⟨((funPlain_res hO hw (args_of_argT hxa.2)).answer hTW fuel v hv).2,
           apply_per_self hO hwS hxa.2 hv⟩)
-    exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT O R.program cd) Ts) Ts U,
+    exact ⟨hk1, fun xs' hvr => ⟨_, hk2, appFun cd O R (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT O R.program cd) Ts) Ts U,
       appGraph_app hT hnf, appFun_app_classN hO hTW hCC hjw
         (fun xs0 hvr0 hxs0 => csames_of_vks (ds := L.ds R) hO hK hC hS rfl hxa.1 hxs0
           (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_vals hxa.2) hvr hvr0)
         hvr hxa.2 (args_self hxa.2)
         ⟨hxs, _, rfl, hvr⟩ hv hr
         fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => h)
-          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) hc) hU hr hc⟩
+          (fun hk _ hc => fnK_csame hCC hK (cgFn_vk (O := O)) (lowK_spec hk) hc) hU hr hc⟩⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) =
@@ -179,7 +180,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
       (fnRes L.fg U).isSome = true →
       ((∃ p ∈ L.ψ, p.2 = g') ∨ ∃ p ∈ L.gt, p.1 = g') →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
+        ∀ xs', VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' (linkCT O cd R L) → ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
           appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
     intro Ts U hTU hrc hS hTs hU hmem
     subst hTU
@@ -208,12 +209,12 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
     obtain ⟨Bh, hBh, hbh⟩ := codesAt_cd (linkCT_takes (O := O)) (O := O) (cd := cd) (R := R) (L := L) (h := h)
       (T := .FunctionType As B') (by rw [Link.dTy, hTh, Option.getD_some, heTh])
       (.ClosureV ps b e)
-    refine ⟨.fn hcd, Inox.Lowered.mkClo h (Inox.Lowered.fnParams As.length)
+    refine ⟨.fn hcd, fun xs' hvr => ⟨Inox.Lowered.mkClo h (Inox.Lowered.fnParams As.length)
         (cd (.FunctionType As B') (.ClosureV ps b e)),
       ⟨_, Inox.Lowered.fnParams As.length,
         .mk hBh hbh, rfl, Inox.Lowered.fnParams_nodup _,
         Inox.Lowered.fnParams_length _⟩,
-      _, by simp only [appGraph, hT, hU]; rfl, ?_⟩
+      _, by simp only [appGraph, hT, hU]; rfl, ?_⟩⟩
     simp only [wrapF]
     rw [appFun_app_classN hO hTW hCC hjw
       (fun xs0 hvr0 hxs0 => csames_of_vks (ds := L.ds R) hO hK hC hS rfl hxa.1 hxs0
@@ -231,7 +232,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         ∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U s = true) →
       ((∃ p ∈ L.ψ, p.2 = g') ∨ ∃ p ∈ L.gt, p.1 = g') →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
+        ∀ xs', VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' (linkCT O cd R L) → ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
           appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' :=
     fun Ts U hTU hrc hS hTs hU hm => hU.elim (fun hU => clsF Ts U hTU hrc hS hTs hU hm)
       fun hU => cls Ts U hTU hrc hS hTs hU
@@ -250,7 +251,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         fnArg (L.cg R) T = true) →
       g' ∈ L.resGs →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
+        ∀ xs', VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' (linkCT O cd R L) → ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
           appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
     intro Ts Ts1 U1 g0 hTU hrc hgT0 hnf hS hTs hm
     subst hTU
@@ -266,9 +267,9 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
       codeTy_res hO hTW hT hwT (by simp [Link.resSrc, hrc])
         hm
         hxa hv hgT0 rfl ⟨rfl, hrT⟩ (apply_per_self hO hwS hxa hv)
-    refine ⟨.code hcd, .IntV (cd (.FunctionType Ts1 U1) (.ClosureV ps b e)), ?_,
+    refine ⟨.code hcd, fun xs' hvr => ⟨.IntV (cd (.FunctionType Ts1 U1) (.ClosureV ps b e)), ?_,
       appFun cd O R (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT O R.program cd) Ts) Ts (.FunctionType Ts1 U1),
-      appGraph_app hT hnf, ?_⟩
+      appGraph_app hT hnf, ?_⟩⟩
     · let ⟨_, hB0, hb0⟩ := codesAt_cd (linkCT_takes (O := O)) (O := O) (cd := cd) (R := R) (L := L) (h := g0)
         (T := .FunctionType Ts1 U1) (by simp [Link.dTy, hgT0]) (.ClosureV ps b e)
       exact vk_code_of hB0 hb0
@@ -286,7 +287,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         fnArg (L.cg R) T = true) →
       L.ψ.find? (·.2 == g') = none → L.gt.lookup g' = none →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
-        ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
+        ∀ xs', VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' (linkCT O cd R L) → ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
           appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
     intro Ts U s hTU hU hS hTs hf0 hgt0
     rcases resTo_spec hU with ⟨hrc, hU⟩ | ⟨g0, Ts1, U1, hrc, rfl, -, hnf, hgT0⟩
@@ -341,6 +342,54 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         obtain ⟨-, -, -, -, -, -, hgψr, -⟩ := gtCheck_spec (hgt _ (Inox.Lowered.mem_of_lookup hg0))
         exact absurd (by simp) (hgψr _ (List.mem_of_find?_eq_some hf))
     exact clsTo Ts1 U1 _ rfl hU hS (fun T h => (hc1 T h).imp id .inr) hf0 hgt0
+
+/-- The function that the applications of the function values of a code call answers the code and
+the lowerings of arguments with the lowering of the value of the application, where it has one. -/
+theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} [PerLink O R L]
+    {CT : DCodes} (hCT : CT = linkCT O cd R L)
+    (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
+    (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
+    (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) (hnq : L.quots = none)
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d)
+    (hDE : DataFo L.τ (L.ds R) (L.sig R).kinds) :
+    ∀ g' ks k, (L.sig R).apps g' = some (ks, k) → ∀ w, CodeTy O R L g' w →
+      ∀ j B, codesAt CT g' (codesT O R.program cd) j = some B → B w → ∀ xs xs',
+        Has (L.sig R).kinds (CodeTy O R L) (.tuple ks)
+        (.TupleV xs) → VKs (L.sig R).cmap (codesT O R.program cd) ks xs xs' CT → ∀ fuel v,
+          apply O R.program true fuel w xs = .Ok v →
+            Has (L.sig R).kinds (CodeTy O R L) k v ∧
+            ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧ ∃ gg,
+              appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = some gg ∧
+                gg (.IntV j :: xs') = .Ok v' :=
+  fun g' ks k hk w hw j B hjC hbj xs xs' hxs hvr fuel v hv =>
+    have h := app_link_has hO hTW hCC hCT hdm hψ hψr hgt hwa hnq hK hDE g' ks k hk w hw j B hjC hbj xs hxs fuel v hv
+    ⟨h.1, h.2 xs' hvr⟩
+
+/-- The results of the function values of the dispatchers, for the steps in the bodies of definitions. -/
+theorem results_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} [PerLink O R L]
+    (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
+    (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
+    (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) (hnq : L.quots = none)
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d)
+    (hDE : DataFo L.τ (L.ds R) (L.sig R).kinds) :
+    Inox.Simplified.Results (L.sig R).tab (CodeTy O R L) noGraph O R.program where
+  type Ts U g u h hu := by
+    obtain ⟨T, hT, hu, -⟩ := hu
+    obtain ⟨Ts1, U1, hT1, he, -⟩ := fnTyGraph_cg (Lowered.LSig.resFns_spec h).1
+    rw [hT1] at hT; cases hT
+    refine resOf_tcv hO hTW.toAnswered ?_
+    have := hu.2
+    rwa [he, erase] at this
+  kind g ks k u hg hu vs hvs n v hv := by
+    obtain ⟨T, hT, -⟩ := id hu
+    obtain ⟨B, hB, hb⟩ := codesAt_cd (linkCT_takes (O := O)) (O := O) (cd := cd) (R := R) (L := L) (h := g)
+      (T := T) (by simp [Link.dTy, hT]) u
+    exact (app_link_has hO hTW hCC rfl hdm hψ hψr hgt hwa hnq hK hDE g ks k (Lowered.LSig.tab_apps hg).2 u hu
+      _ B hB hb vs hvs n v (Inox.Truth.fapply_sound_guarded hO hTW.toAnswered hv)).1
 
 /-- `app_link_sem` for the applications of the evaluator of the proofs. -/
 theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} [PerLink O R L]

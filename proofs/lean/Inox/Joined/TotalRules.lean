@@ -7,6 +7,7 @@ public import Inox.Joined.FreeCalls
 public import Inox.Joined.Structural
 public import Inox.Rules.StepCalls
 public import Inox.Reached.CondAlls
+public import Inox.Reached.LetAlls
 public import Inox.Joined.BodyRuns
 import all Inox.Semantics
 import all Cpc.Logos
@@ -221,8 +222,27 @@ def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : Lis
     (instTuples ks (fun _ => []) D a.ps).flatMap fun us =>
       (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
 
+/-- The equations of the functions whose bodies assume universal quantifiers. -/
+def quantEqs (r : TermSteps) : List Equation :=
+  (funEqs r).filter fun e => !(qasmsC (dataOf r) (sigsR r) (sigOf e).params [] (bodyOf e)).isEmpty
+
+/-- The calls that `keep` accepts of the instances of the quantifiers that the bodies of the functions of
+the calls `C` assume (`qasmsC`), and of the assumptions in the bodies of these, at the arguments of `C`. -/
+def bodyInstCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : List SmtTerm :=
+  let es := quantEqs r
+  if es.isEmpty then [] else
+  let D := dataOf r
+  let S := sigsR r
+  let ks := (C.flatMap smtArgs).uniqT
+  C.flatMap fun c => (es.filter fun e => smtHead (lhsOf e) == smtHead c && paramsB e.params (smtArgs c)).flatMap fun e =>
+    (qasmsC D S (sigOf e).params (bindParams e.params (smtArgs c)) (bodyOf e)).flatMap fun (_, a) =>
+      let ps := paramPairs a.ps
+      let ts := ((a.q :: asmConds 1000 a.q).flatMap fun e => appTerms (tr D S (ps ++ a.ctx) e)).uniqT
+      (instTuples ks (fun _ => []) D ps).flatMap fun us =>
+        (ts.map fun t => substSmt a.σ (substSmt (bindParams (ptys D ps) us) t)).filter keep
+
 /-- The calls whose values `totalK` looks for: those of the clauses of the steps and of the facts,
-those of the instances of the quantifiers at their arguments,
+those of the instances of the quantifiers of the query and of the bodies of its functions at their arguments,
 and of the bodies of the functions that they call. -/
 def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let D := dataOf r
@@ -232,7 +252,7 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let keep := fun c => appCallIn R L D S c || (defEqIn es D c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
   let C := ((clauseCalls r keep).map Prod.snd).uniqT
-  bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).uniqT
+  bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ (instCalls r keep C ++ bodyInstCalls r keep C)).uniqT
 
 /-- The calls of `A`, each with the conjuncts of its guard, that `K` doesn't have under a guard of some
 of these conjuncts, nor those of `A` before them. -/
@@ -295,7 +315,7 @@ def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let keep := fun c => appCallIn R L D S c || (defEqT T c).isSome || (symOf D S L c).isSome ||
     (freeOf fs D c).isSome
   let C := ((clauseCalls r keep).map Prod.snd).uniqT
-  bodyCands (fun c => srcCallsT T' c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).uniqT
+  bodyCands (fun c => srcCallsT T' c ++ freeSrc fs D S c) keep 2 (C ++ (instCalls r keep C ++ bodyInstCalls r keep C)).uniqT
 
 @[csimp] theorem totalCands_eq_once : @totalCands = @totalCandsOnce := by
   funext R r L

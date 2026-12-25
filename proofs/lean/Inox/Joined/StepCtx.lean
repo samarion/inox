@@ -7,6 +7,7 @@ public import Inox.Joined.EqCov
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.GtOf
 public import Inox.Joined.InlineLets
+public import Inox.Joined.LeftOut
 public import Inox.Joined.OperandLam
 public import Inox.Joined.OwnNames
 public import Inox.Joined.SimStep
@@ -17,6 +18,7 @@ public import Inox.Joined.UnfoldProp
 public import Inox.Joined.MergedAssumptions
 public import Inox.Joined.UnfoldStep
 public import Inox.LamBodies
+public import Inox.Steps.Values
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -475,7 +477,9 @@ gets stuck where the term does: the rule has the same results (`revCheck`), the 
 its form or the lets of the path say (`valuedBy`), or the result keeps what may get stuck in it (`keepsStuck`). A call may be unfolded (`unfoldCheck`),
 and an unfolding may go back, as may a rule with the same results or one from a term that has a value where
 `t` does (`valuedWith`). A step of any rule is one where the
-results of the conditions in the two terms make them the same (`casesCheck`). -/
+results of the conditions in the two terms make them the same (`casesCheck`), and one may use the
+functions of the program and the values that the facts give (`Steps.Values`), as `eta` of a call whose
+results are constructions. -/
 def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty)) (Gs : List Fact)
     (t : Expr) : Option Expr :=
   let Fs := ctxFacts Γ ++ Gs.filter isPath
@@ -486,7 +490,9 @@ def stepRoot (fns : List FunDef) (s : Step) (keep : Bool) (Γ : List (Id × Ty))
       oneWay cs ss s.rule Fs s.result t && (revCheck cs ss s.rule Fs s.result t ||
         valuedWith cs ss GT fns keep Γ t s.result) ||
       s.rule == "unfold" && (unfoldCheck fns t s.result || unfoldCheck fns s.result t) ||
-      casesCheck cs ss GT fns keep Γ Fs t s.result) then some s.result
+      casesCheck cs ss GT fns keep Γ Fs t s.result ||
+      bif keep then Inox.Steps.Values.bothCheck fns cs ss s.rule Fs t s.result
+        else Inox.Steps.Values.valCheck fns cs ss s.rule Fs t s.result) then some s.result
   else none
 
 end
@@ -947,8 +953,8 @@ theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GT
     PartStep (O.withAnswers (mixAns O P)) P (keep = true) GT [] Γ Gs e e' := by
   simp only [stepRoot, Option.ite_none_right_eq_some, Option.some.injEq] at h
   obtain ⟨h, rfl⟩ := h
-  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true,
-    Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true (unfoldCheck _ _ _)] at h
+  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true,
+    Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true (unfoldCheck _ _ _)] at h
   obtain ⟨h3, h⟩ := h
   refine ⟨Option.isSome_iff_exists.1 h3, fun tys vs hσ h0 hB hV hF => ?_⟩
   obtain rfl := h0 rfl
@@ -958,7 +964,7 @@ theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GT
   obtain ⟨k, hk⟩ := pathH_facts ansAsm_mix hE hF
   have hFs : ∀ n, k ≤ n → ∀ f ∈ ctxFacts Γ ++ Gs.filter isPath, f.Holds O P n (.Env [] vs) :=
     fun n hn f hf => (List.mem_append.1 hf).elim (ctxFacts_hold hB hV' f) (hk n hn f)
-  rcases h with ((⟨h1, h2⟩ | ⟨h1, h2⟩) | ⟨-, h | h⟩) | h
+  rcases h with (((⟨h1, h2⟩ | ⟨h1, h2⟩) | ⟨-, h | h⟩) | h) | h
   rotate_left
   · rw [Bool.or_eq_true] at h2
     rcases h2 with h2 | h2
@@ -1002,6 +1008,25 @@ theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GT
     exact ⟨fun m v hv => ⟨_, (hu m).ok ((hE.eval (Int.le_max_left m 0) _ _).ok hv)⟩,
       fun _ m hm => ⟨_, (hu m).stuck ((hE.eval (Int.le_max_left m 0) _ _).stuck hm)⟩⟩
   · exact casesCheck_keeps hO hGT hσ hB hV h fun f hf => ⟨k, fun n hn => hFs n hn f hf⟩
+  · -- the step uses the functions of the program
+    obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
+    cases keep with
+    | true =>
+      have hr := Inox.Steps.Values.bothCheck_both (A := asmC noGraph O (.Program fs cs ss is eqs ft))
+        (is := is) (eqm := eqs) (ft := ft) hO Inox.FLocal.asmC_local h
+      have hr : ∀ m, Le (feval noGraph O (.Program fs cs ss is eqs ft) (max m k) (.Env [] vs) e)
+          (feval noGraph O (.Program fs cs ss is eqs ft) (max m k) (.Env [] vs) s.result) :=
+        fun m => (hr _ _ (hFs (max m k) (Int.le_max_right m k))).1
+      simp only [feval_mix] at hr
+      exact ⟨fun m v hv => ⟨_, (hr m).ok ((hE.eval (Int.le_max_left m k) _ _).ok hv)⟩,
+        fun _ m hm => ⟨_, (hr m).stuck ((hE.eval (Int.le_max_left m k) _ _).stuck hm)⟩⟩
+    | false =>
+      have hr := Inox.Steps.Values.valCheck_refines (A := asmC noGraph O (.Program fs cs ss is eqs ft))
+        (is := is) (eqm := eqs) (ft := ft) hO Inox.FLocal.asmC_local h
+      refine ⟨fun m v hv => ⟨max m k, ?_⟩, fun hk => absurd hk Bool.false_ne_true⟩
+      have hv := (hE.eval (Int.le_max_left m k) _ _).ok hv
+      rw [← feval_mix] at hv ⊢
+      exact hr _ _ v (hFs _ (Int.le_max_right _ _)) hv
   have hr := oneWay_ok hO h1
   refine ⟨fun m v hv => ⟨max m k, ?_⟩, fun hk m hm => ⟨max m k, ?_⟩⟩
   · have hv := (hE.eval (Int.le_max_left m k) _ _).ok hv
@@ -1440,14 +1465,22 @@ def stepsApplyXC (cs : List Constructor) (ss : List ADTSort)
   | s0 :: steps, e =>
     (stepXC cs ss gt ev fns fe tot Γ Fs e s0).bind (stepsApplyXC cs ss gt ev fns fe tot Γ Fs steps)
 
+/-- `stepsPartialXC`, where the steps of `d` are left out. -/
+def stepsLeaveXC (cs : List Constructor) (ss : List ADTSort)
+    (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
+    (Γ : List (Id × Ty)) (Fs : List Fact) : LeftOut → List Step → Expr → Expr
+  | _, [], e => e
+  | d, s0 :: steps, e => match stepXC cs ss gt ev fns fe tot Γ Fs e (d.step s0) with
+    | some e' => stepsLeaveXC cs ss gt ev fns fe tot Γ Fs (d.taken s0) steps e'
+    | none => stepsLeaveXC cs ss gt ev fns fe tot Γ Fs (d.leave e s0) steps e
+
 /-- `e` after the steps that hold (`stepXC`), each where those before it that hold have been
-taken. -/
+taken: after one in a lambda that is left out, the results of the steps have the lambda without it
+(`LeftOut`). -/
 def stepsPartialXC (cs : List Constructor) (ss : List ADTSort)
     (gt : Expr → List (Callee × List Ty × List Ty × Ty)) (ev : List (Id × Ty) → Step → Expr → Option Expr) (fns : List FunDef) (fe tot : Bool)
-    (Γ : List (Id × Ty)) (Fs : List Fact) : List Step → Expr → Expr
-  | [], e => e
-  | s0 :: steps, e => stepsPartialXC cs ss gt ev fns fe tot Γ Fs steps
-      ((stepXC cs ss gt ev fns fe tot Γ Fs e s0).getD e)
+    (Γ : List (Id × Ty)) (Fs : List Fact) (steps : List Step) (e : Expr) : Expr :=
+  stepsLeaveXC cs ss gt ev fns fe tot Γ Fs {} steps e
 
 section
 variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (hR : O.Respects)
@@ -1484,15 +1517,20 @@ theorem stepsApplyXC_refines : ∀ (steps : List Step) (e e' : Expr),
     exact refinesH_trans hO (stepXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h1)
       (stepsApplyXC_refines steps e1 e' h2)
 
-theorem stepsPartialXC_refines : ∀ (steps : List Step) (e : Expr),
-    RefinesH O P (CtxH O P Γ) Fs e (stepsPartialXC cs ss gt ev fns fe tot Γ Fs steps e)
-  | [], _ => refinesH_of refinesT_refl
-  | s0 :: steps, e => by
-    simp only [stepsPartialXC]
-    refine refinesH_trans hO ?_ (stepsPartialXC_refines steps _)
-    cases h : stepXC cs ss gt ev fns fe tot Γ Fs e s0 with
-    | none => exact refinesH_of refinesT_refl
-    | some e1 => exact stepXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e s0 e1 h
+theorem stepsLeaveXC_refines : ∀ (steps : List Step) (d : LeftOut) (e : Expr),
+    RefinesH O P (CtxH O P Γ) Fs e (stepsLeaveXC cs ss gt ev fns fe tot Γ Fs d steps e)
+  | [], _, _ => refinesH_of refinesT_refl
+  | s0 :: steps, d, e => by
+    simp only [stepsLeaveXC]
+    split
+    · next e1 h =>
+      exact refinesH_trans hO (stepXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs e _ e1 h)
+        (stepsLeaveXC_refines steps _ e1)
+    · exact stepsLeaveXC_refines steps _ e
+
+theorem stepsPartialXC_refines (steps : List Step) (e : Expr) :
+    RefinesH O P (CtxH O P Γ) Fs e (stepsPartialXC cs ss gt ev fns fe tot Γ Fs steps e) :=
+  stepsLeaveXC_refines hO hTW hR hP hfe hfe' ht hG hEv Γ Fs steps {} e
 
 end
 

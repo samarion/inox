@@ -4143,8 +4143,9 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
     exact ⟨w, hw, (Inox.FMono.feval_mono_all hO hnm v env).ok he⟩
   | prim x => exact this
   | typed x T => exact this
+  | arg x T => exact this
   | outer e => exact (Inox.FMono.feval_mono_all hO hnm e env).ok this
-  | kinded K x k => exact this
+  | kinded K xs => exact this
   | noTys => exact this
   | tyArgs Θ => exact this
   | self x => exact this
@@ -6741,9 +6742,10 @@ def boolTermEquiv (fns : List FunDef) (cs : List Constructor) (Fs : List Fact) (
 
 /-- The variables that the facts say to have values. -/
 def factVars (Fs : List Fact) : List Id :=
-  Fs.filterMap fun
-    | .binds x _ | .prim x | .typed x _ | .kinded _ x _ | .self x => some x
-    | _ => none
+  Fs.flatMap fun
+    | .binds x _ | .prim x | .typed x _ | .arg x _ | .self x => [x]
+    | .kinded _ xs => xs.map Prod.fst
+    | _ => []
 
 /-- The root of a step `s` of `stepV`, where the facts `Fs` hold and the variables of `G` have
 the values of their expressions. In a body of a quantifier that is not a proposition (`sp`), the
@@ -7200,9 +7202,14 @@ theorem boundIn_facts {B : List Id} {Fs : List Fact} {fuel : Int} {env : Env} (h
   intro x hx
   rcases List.mem_append.mp hx with hx | hx
   · exact hB x hx
-  · obtain ⟨f, hf, he⟩ := List.mem_filterMap.mp hx
+  · obtain ⟨f, hf, he⟩ := List.mem_flatMap.mp hx
     have hf := hF f hf
-    cases f <;> simp only [Option.some.injEq, reduceCtorEq] at he
+    cases f <;> simp only [List.mem_singleton, List.not_mem_nil, List.mem_map] at he
+    case kinded K xs =>
+      obtain ⟨p, hp, rfl⟩ := he
+      obtain ⟨Cd, h, _⟩ := hf
+      obtain ⟨w, hw, _⟩ := h p hp
+      exact ⟨w, hw⟩
     all_goals
       subst he
       obtain ⟨w, hw, _⟩ := hf

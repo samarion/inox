@@ -120,8 +120,11 @@ theorem ansGraph_some (hA : ∀ g, A g = true → G g = none) {g : Id}
   | false => rfl
   | true => rw [hA g e] at h; cases h
 
+/-- The graph that answers the functions of `A` is one of the source, where the guards of the parameters of
+quantifiers, which may call these, hold on it as the types say (`hq`). -/
 theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G O Ps P S C Cd CT)
-    (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
+    (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
+    (hq : QTysOk (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
     Source Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT where
   inl := h.inl
   inv := h.inv
@@ -138,16 +141,6 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
     ⟨h1, h2, gg, ansGraph_some hA h3, h4⟩
   read := h.read
   selRead := h.selRead
-  qty T T' k g hq :=
-    let up : ∀ {w bb}, GuardVal G g w bb → GuardVal (ansGraph Gs G O Ps P S C Cd CT A) g w bb := fun h => by
-      cases g with
-      | none => exact h
-      | some g => exact let ⟨gg, h1, h2⟩ := h; ⟨gg, ansGraph_some hA h1, h2⟩
-    let ⟨h1, h2⟩ := h.qty T T' k g hq
-    ⟨h1, fun E T0 hr => ⟨fun E' w hw =>
-      let ⟨bb, hg, h3⟩ := (h2 E T0 hr).1 E' w hw
-      ⟨bb, up hg, h3⟩, fun u hu =>
-      let ⟨w, h3, hg, h4⟩ := (h2 E T0 hr).2 u hu
-      ⟨w, h3, up hg, h4⟩⟩⟩
+  qty := hq
 
 end Inox.Lowered

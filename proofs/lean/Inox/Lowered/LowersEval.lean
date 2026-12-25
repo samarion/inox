@@ -90,7 +90,7 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
     | Env tys vars =>
     cases env' with
     | Env tys' vars' =>
-    have inst : ∀ A, L A → ∀ us vs, DataVs S.cmap S.kinds Cd C CT ks us vs → ∀ bbs, GuardValsP G gs vs bbs →
+    have inst : ∀ A, L A → ∀ us vs, DataVs S.cmap S.kinds Cd C CT ks us vs → ∀ bbs, GuardValsP G O P gs vs bbs →
         bbs.all id = true → ∀ (c : Bool) (m : Int),
         ftinstanceA A Gs O Ps m
           (.Env tys vars) ps us b = .Ok c →
@@ -106,11 +106,11 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
       have hΓ' := envOk_forallsV hΓ hv hbs hbs'
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ' hTy)
         (fun hp => both.2 hp B _ _ hΓ' hTy) m (Int.self_le_toNat m) c hm
-      have hgE := fun (f : Int) (hf : 0 < f) => (guards_bound (A := asmC G O P) (O := O) (P := P)
-        (tys := tys') (vars := vars') hf hn hbs' hgs).trans (by rw [hall])
+      obtain ⟨N, hN, hgE⟩ := guards_bound hn hgs
+      have hgE := fun (f : Int) (hf : N ≤ f) => (hgE f hf tys' vars' bs' hbs').trans (by rw [hall])
       cases hpb : Inox.FMono.propForm b with
       | true =>
-        refine ⟨max (max m B') 1, ?_⟩
+        refine ⟨max (max m B') N, ?_⟩
         simp only [ftinstanceA, hbs']
         exact quantBody_true (hgE _ (by omega)) (fun _ => em _ (by omega)) (fun h => by cases h)
       | false =>
@@ -130,11 +130,11 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
         · cases hk with | prim h => cases h
         have hv' : v' = .BoolV c := vk_prim_eq hvk rfl
         subst hv'
-        refine ⟨max (max m B2) 1, ?_⟩
+        refine ⟨max (max m B2) N, ?_⟩
         simp only [ftinstanceA, hbs']
         exact quantBody_true (hgE _ (by omega)) (fun h => by cases h) (fun _ => e2 _ (by omega))
     have instS : partialFns Ps = true → ∀ A, L A → ∀ us vs, DataVs S.cmap S.kinds Cd C CT ks us vs →
-        ∀ bbs, GuardValsP G gs vs bbs → bbs.all id = true → ∀ (m : Int),
+        ∀ bbs, GuardValsP G O P gs vs bbs → bbs.all id = true → ∀ (m : Int),
         finstanceA A Gs O Ps m
           (.Env tys vars) ps us b = .Stuck →
         ∃ m', finstance G O P m' (.Env tys' vars') ps' vs (quantBody (Inox.FMono.propForm b) (guardsE (param_ids ps') gs) b') = .Stuck := by
@@ -157,10 +157,10 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
         cases h : Inox.FMono.propForm b
         · rfl
         · cases b <;> simp [Inox.FMono.propForm, fevalA] at h hm
-      refine ⟨max m' 1, ?_⟩
+      obtain ⟨N, hN, hgE⟩ := guards_bound hn hgs
+      refine ⟨max m' N, ?_⟩
       simp only [finstanceA, hbs', hpb]
-      exact quantBody_stuck ((guards_bound (A := asmC G O P) (O := O) (P := P) (tys := tys')
-        (vars := vars') (by omega) hn hbs' hgs).trans (by rw [hall])) (peelK_stuck (hm' _ (by omega)))
+      exact quantBody_stuck ((hgE _ (by omega) tys' vars' bs' hbs').trans (by rw [hall])) (peelK_stuck (hm' _ (by omega)))
     have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
       simpa [capture, TyOk, env_types] using hTy
     cases r with
@@ -179,10 +179,10 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
         -- a guard fails
         obtain ⟨bs', hbs'⟩ := bind_all_ok' (ids := param_ids ps') (vs := vs)
           (by rw [Inox.Typing.param_ids_length', Inox.Typing.params_have_types_length hO _ _ hvs])
-        refine ⟨1, ?_⟩
+        obtain ⟨N, hN, hgE⟩ := guards_bound hn hgs
+        refine ⟨N, ?_⟩
         simp only [ftinstanceA, hbs']
-        exact quantBody_false ((guards_bound (A := asmC G O P) (O := O) (P := P) (tys := tys')
-          (vars := vars') (by omega) hn hbs' hgs).trans (by rw [hbt]))
+        exact quantBody_false ((hgE N (Int.le_refl _) tys' vars' bs' hbs').trans (by rw [hbt]))
       | true =>
       obtain ⟨us, hus, hv⟩ := hu hbt
       obtain ⟨A, hA, ⟨hpS, -, ms, hms⟩ | ⟨m, hm⟩⟩ :=

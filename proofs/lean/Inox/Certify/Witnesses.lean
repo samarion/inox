@@ -1097,15 +1097,15 @@ theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.Has
     (List.mem_append.mp hw).elim (witCandsBy_mem w) (witCandsBy_mem w)
 
 /-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
-of the symbols that its model reads as false (`silents`). -/
+of the symbols whose values its model chooses by themselves (`silents`). -/
 def witNames (r : TermSteps) : Std.HashSet native_String :=
   (silents (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r).foldl
-    (fun names q => names.insert q.1) (addClauseNames {} r.base)
+    (fun names q => names.insert q.1.1) (addClauseNames {} r.base)
 
 theorem mem_witNames {r : TermSteps} {n : native_String} :
     (witNames r).contains n = true ↔ (addClauseNames {} r.base).contains n = true ∨
       ∃ q ∈ silents (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r, q.1 = n := by
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r, q.1.1 = n := by
   unfold witNames
   generalize silents _ _ _ _ = Q
   generalize addClauseNames {} r.base = names
@@ -1150,7 +1150,7 @@ theorem witsOk_keeps [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : T
 
 /-- **A model of the query takes the arguments** where the function values of the terms `ts` aren't
 of their types: from a model that agrees with the graph of the link and satisfies the query and
-reads the symbols of `silents` as false, one that does too and takes them. -/
+reads the symbols of `silents` as `Silent` says, one that does too and takes them. -/
 theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} (hTW : O.TypingWF R.program) {L : Link} (hD : DataOk (dataOf r))
     (hT : LinkTyped O R r L) {env : Env} {P : Program} {ws : List ArgWit}
@@ -1191,10 +1191,8 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
         exact (hok.1.2 p hp).1
       have hno : ¬ (witNames r).contains p.1 = true := by rw [hp'.1.1]; decide
       rw [mem_witNames, not_or] at hno
-      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, fun q hq' => ?_, hKp _ _ hp'.1.2 M v hkm⟩
-      swap
-      · rw [eval_uconst_setConst M v fun ⟨h1, _⟩ => hno.2 ⟨q, hq', h1⟩]
-        exact hq q hq'
+      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, hq.set silents_ok hu
+        (fun o ho => hno.2 ⟨((p.1, p.2), o), mem_silents ho, rfl⟩) hp'.2 v, hKp _ _ hp'.1.2 M v hkm⟩
       rw [eval_setConst hu M v _ (by
         cases hm : mentions p.1 p.2 (__eo_to_smt a) with
         | false => rfl

@@ -139,7 +139,8 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
     fun _ _ _ h => by simp [LSig.invB] at h
   have hLam : ValuesOk CT S.invB C (Cd.upTo S.kinds S.quots) Gs G O Ps :=
     ⟨fun _ _ _ _ h => by simp [LSig.NamesLam, LSig.invB, LSig.at] at h,
-      fun _ _ h => by simp [LSig.invB] at h, fun _ h => by simp [LSig.invB] at h⟩
+      fun _ _ h => by simp [LSig.invB] at h, fun _ h => by simp [LSig.invB] at h,
+      LSig.results_none (.inr fun _ => rfl)⟩
   have hRef : RefsOk Gs G O Ps C (Cd.upTo S.kinds S.quots) S.invB CT :=
     ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.invB] at h, fun _ _ _ _ h => by simp [LSig.invB] at h⟩
   have hPS : PartialOk Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := fun _ _ =>

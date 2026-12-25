@@ -63,7 +63,7 @@ where this isn't a type of function values. -/
 def GuardUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) (g : Option Id) (T T' : Ty) (k : LK) : Prop :=
   ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
-    (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
+    (O.has_type P E' w T' = true → ∃ bb, GuardVal G O P g w bb ∧
       (bb = true → ∀ E, env_types E = [] → ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
         Has S.kinds Cd k u ∧ VK S.cmap C k u w CT ∧
         (isFnTy T = false → O.has_type Ps E u T = true)))
@@ -117,7 +117,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
       GuardPs G O Ps P S C Cd CT ps ps' ks gs → ∀ E' : Env,
       (∀ vs', O.WF (.params_have_types P E' vs' ps')) ∧
       ∀ vs', O.params_have_types P E' vs' ps' = true →
-        ∃ bbs, GuardValsP G gs vs' bbs ∧
+        ∃ bbs, GuardValsP G O P gs vs' bbs ∧
           (bbs.all id = true → ∀ E, env_types E = [] →
             ∃ us, ¬O.DetC QEquiv.SQ (.params_have_types Ps E us ps) false ∧
               DataVs S.cmap S.kinds Cd C CT ks us vs' ∧ DataTyped O Ps ps us)
@@ -163,7 +163,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
 
 theorem guardPs_len :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)} {ws : List Value}
-      {bbs : List Bool}, GuardPs G O Ps P S C Cd CT ps ps' ks gs → GuardValsP G gs ws bbs →
+      {bbs : List Bool}, GuardPs G O Ps P S C Cd CT ps ps' ks gs → GuardValsP G O P gs ws bbs →
       (param_ids ps').length = ws.length
   | [], [], [], [], [], [], _, _ => rfl
   | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, _ :: _, _ :: _, h1, h2 => by
@@ -190,7 +190,7 @@ type their values in `E0`. -/
 def GuardUpD (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) (E0 : List Binding) (g : Option Id) (T T' : Ty) (k : LK) : Prop :=
   ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
-    (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
+    (O.has_type P E' w T' = true → ∃ bb, GuardVal G O P g w bb ∧
       (bb = true → ∀ E, env_types E = [] →
         (∀ z, occurs_free_type z T = true → lookup_var (env_vars E) z = lookup_var E0 z) →
         ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
@@ -245,7 +245,7 @@ theorem guarded_upD (hO : O.Sound) (hTW : O.TypingWF Ps) {E0 : List Binding} {Q 
       ∀ E' : Env,
       (∀ vs', O.WF (.params_have_types P E' vs' ps')) ∧
       ∀ vs', O.params_have_types P E' vs' ps' = true →
-        ∃ bbs, GuardValsP G gs vs' bbs ∧
+        ∃ bbs, GuardValsP G O P gs vs' bbs ∧
           (bbs.all id = true → ∀ E, env_types E = [] →
             (∀ z, Z z → lookup_var (env_vars E) z = lookup_var E0 z) →
             ∃ us, ¬O.DetC QEquiv.SQ (.params_have_types Ps E us ps) false ∧
@@ -265,7 +265,7 @@ theorem guarded_upD (hO : O.Sound) (hTW : O.TypingWF Ps) {E0 : List Binding} {Q 
     | cons _ _ => simp at h
   | .Param x T :: ps, .Param x' T' :: ps', k :: ks, g :: gs, ⟨hT, hD⟩, hZ, hQ, E' => by
     have hT2 : ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
-        (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
+        (O.has_type P E' w T' = true → ∃ bb, GuardVal G O P g w bb ∧
           (bb = true → ∀ E, env_types E = [] →
             (∀ z, Z z → lookup_var (env_vars E) z = lookup_var E0 z) →
             ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
@@ -314,7 +314,7 @@ theorem guarded_upD (hO : O.Sound) (hTW : O.TypingWF Ps) {E0 : List Binding} {Q 
 
 theorem guardPsD_len {E0 : List Binding} {Q : Ty → Prop} :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)} {ws : List Value}
-      {bbs : List Bool}, GuardPsD G O Ps P S C Cd CT E0 Q ps ps' ks gs → GuardValsP G gs ws bbs →
+      {bbs : List Bool}, GuardPsD G O Ps P S C Cd CT E0 Q ps ps' ks gs → GuardValsP G O P gs ws bbs →
       (param_ids ps').length = ws.length
   | [], [], [], [], [], [], _, _ => rfl
   | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, _ :: _, _ :: _, h1, h2 => by
@@ -407,15 +407,16 @@ theorem refTruthSoundGD_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (
   obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
   obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPsD_len hGP hbbs)
   have hlk := lookup_bind_all vars' hnd hbs'
-  have hge : ∀ m : Int, 0 < m → feval_andA (asmC G O P) G O P m
+  obtain ⟨N0, hN0, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
+  have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
       (.Env tys' (append_env bs' vars')) (guardsE (param_ids qs') gs) =
         .Ok (.BoolV (bbs.all id)) := fun m hm =>
-    guardsE_eval (env := .Env tys' (append_env bs' vars')) hm hlk hbbs
+    hge m hm _ hlk
   cases hall : bbs.all id with
   | false =>
-    refine ⟨1, ?_⟩
+    refine ⟨N0, ?_⟩
     simp only [ftinstanceA, hbs']
-    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge 1 (by omega)))
+    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge N0 (Int.le_refl _)))
   | true =>
     obtain ⟨us, hPs, hDV, -⟩ := hus hall
       (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) (by simp [capture, env_types])
@@ -430,7 +431,7 @@ theorem refTruthSoundGD_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
         hMerge hBase hPS hpf (hC.part_of_quants hqt hpf) hSL hS0 (lowerBody_lowers hb') hEx (by envty) hms
-      refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' 1, ?_⟩
+      refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' N0, ?_⟩
       simp only [finstanceA, hbs']
       exact underGuards_stuck (hall ▸ hge _ (by omega))
         ((Inox.FMono.feval_mono_all hO (le_max_left _ _) _ _).stuck hm'))
@@ -445,7 +446,7 @@ theorem refTruthSoundGD_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (
           (Int.self_le_toNat m) _ hev
       obtain rfl := vt_prim_bool hh hvt
       rw [vk_primLike_eq rfl rv] at hm2
-      refine ⟨max 1 (max m B'), ?_⟩
+      refine ⟨max N0 (max m B'), ?_⟩
       simp only [ftinstanceA, hbs']
       exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
         (hm2 _ (le_max_right _ _)))
@@ -532,15 +533,16 @@ theorem guardProp_sound (hO : O.Sound) (hTW : O.TypingWF Ps)
   obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' hvs'
   obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPs_len (guardPs_of hUp hps) hbbs)
   have hlk := lookup_bind_all vars' hnd hbs'
-  have hge : ∀ m : Int, 0 < m → feval_andA (asmC G O P) G O P m
+  obtain ⟨N0, hN0, hge⟩ := guardsE_eval (xs := param_ids qs') hbbs
+  have hge : ∀ m : Int, N0 ≤ m → feval_andA (asmC G O P) G O P m
       (.Env [] (append_env bs' vars')) (guardsE (param_ids qs') gs) =
         .Ok (.BoolV (bbs.all id)) := fun m hm =>
-    guardsE_eval (env := .Env [] (append_env bs' vars')) hm hlk hbbs
+    hge m hm _ hlk
   cases hall : bbs.all id with
   | false =>
-    refine ⟨1, ?_⟩
+    refine ⟨N0, ?_⟩
     simp only [ftinstanceA, hbs']
-    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge 1 (by omega)))
+    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge N0 (Int.le_refl _)))
   | true =>
     obtain ⟨us, hPs, hDV⟩ := hus hall
       (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) (by simp [capture, env_types])
@@ -549,7 +551,7 @@ theorem guardProp_sound (hO : O.Sound) (hTW : O.TypingWF Ps)
     split at hm
     · next bs hbs =>
       obtain ⟨N, hN⟩ := hb _ _ _ _ hbs hbs' (envOk_forallsV hΓ hDV.1 hbs hbs') m hm
-      refine ⟨max N 1, ?_⟩
+      refine ⟨max N N0, ?_⟩
       simp only [ftinstanceA, hbs']
       exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
         (hN _ (by omega)))

@@ -625,7 +625,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     let (Θ, ks) := (L.φ.findSome? fun (h, _) =>
       if L.fn h == f then (S.funs f (L.θs.lookup h)).map fun (_, ks, _) =>
         ((S.scope (L.θs.lookup h) tp).tenv, ks) else none).getD ([], [])
-    let Fs := Inox.Joined.bodyFacts R.funs ⟨S.kinds, S.dtargs⟩ Θ ps ks
+    let Fs := Inox.Joined.bodyFacts R.funs S.tab Θ ps ks
     let rec goB (n k : Nat) (e : Expr) : List Inox.Simplified.Step → List String
       | [] => []
       | s :: ss =>
@@ -647,6 +647,9 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
       if funCheck S R P f o g ks k then none
       else match lookup_fun R.funs f, lookup_fun P g with
         | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
+          let b := Inox.Joined.bodySimp R.funs R.ctors R.sorts R.total S.isPartial S.tab (S.scope o tp).tenv
+            R.simps ps ks b
+          let b := if S.isPartial then Inox.Joined.flatBody (S.scope o tp) R ps ks b else b
           some (match blame (S.scope o tp) (paramsCtx ps ps' ks) 1000 b b' with
             | some (a, a') => s!"the body of {f}, of {ks.map lkStr} to {lkStr k}, stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope o tp) (paramsCtx ps ps' ks) a' a}"
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")

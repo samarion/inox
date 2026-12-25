@@ -100,6 +100,7 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
   representatives. -/
   own : EqHalts O Ps S.kinds Cd S.eqSorts S.clSorts
   hF : Funs noGraph O Ps P S
+  hPr : Inox.Simplified.Results S.tab Cd noGraph O Ps
   hC : Ctors Ps P S
   hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none
   hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
@@ -272,6 +273,7 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
   hSrc := hSrc
   own := hX.own
   hF := hF
+  hPr := hLamC.pred
   hC := hC
   hG := fun f o g ks k h => hG f o g ks k h rfl
   hInl := hInl
@@ -3563,7 +3565,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         (ihm m0 (Nat.lt_succ_self m0) hlow 0 _ _ (envOk_params hl 0) hTyf (fuel - 1) (by omega)
           _ (peel_ok _ hbody).choose_spec)
       obtain ⟨m1, -, hm1⟩ := ((hTo (asmC noGraph O Ps) (Inox.FMono.Lv.asmC hO) Inox.FLocal.asmC_local
-        H.hC.kindsIn Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf (max Nb 0)).2 hSP).2
+        H.hC.kindsIn Cd H.hPr (bind_types tparams tps (env_types env)) vs bs hHas hbs hTyf (max Nb 0)).2 hSP).2
         (by omega) (by rw [hNb _ (by omega)]; exact hrb)
       obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO ⟨m1, hm1⟩
       refine ⟨max (max N0 (N1 + 1)) 1, ?_⟩

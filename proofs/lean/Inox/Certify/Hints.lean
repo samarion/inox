@@ -257,7 +257,7 @@ def fnHints : Logos.Sexp → FnHints
         | _ => none
       | _ => none
     let nat (s : String) := s.toList.map Char.toNat
-    let apps := symbols.filterMap fun
+    let apps := (Lowering.applicationRows (.expr items)).filterMap fun
       | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
         | some (.fn as b) => some (name, FnTy.fn as b)
         | _ => none
@@ -334,7 +334,7 @@ def fnHints : Logos.Sexp → FnHints
       fails
       ords
       fields
-      apps := symbols.filterMap fun
+      apps := (Lowering.applicationRows (.expr items)).filterMap fun
         | .expr [.atom name, .atom "application", _, ty] => match hintTy sorts ty with
           | some (.fn as b) => some (nat name, .fn as b)
           | _ => none

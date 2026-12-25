@@ -530,8 +530,8 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       [] r.facts rfl (by rw [List.append_nil]; exact hfacts')
     simpa using this
   obtain ⟨M', hA', hsat', hQ, -⟩ :=
-    Inox.Rules.exists_silent hA hsat (Kp := fun _ => True) (fun _ _ _ _ _ _ => trivial) trivial
-      fun p hp => (List.mem_filter.mp hp).2
+    Inox.Rules.exists_silent hty hA hsat (Kp := fun _ => True) (fun _ _ _ _ _ _ => trivial) trivial
+      Inox.Rules.silents_ok
   exact Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
     hAccept hassums hcheck htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl rfl hqs
     (fun _ => rfl) (fun _ x A _ hx => htot x A hx)

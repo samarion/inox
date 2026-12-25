@@ -46,9 +46,14 @@ structure ApplyLams (S : LSig) : Prop where
   typs : ∀ t, S.typs t = false
   invSorts : S.invSorts = []
   noLoose : S.loose = false
+  quots : S.hasQuots = true
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
+
+/-- Next to quotients, nothing is said of the results of function values. -/
+theorem ApplyLams.pred (hS : ApplyLams S) {A : Asm} : Inox.Simplified.Results S.tab Cd Gs O Ps A :=
+  LSig.results_none (.inl hS.quots)
 
 /-- The type parameters of the input are their own types. -/
 theorem ApplyLams.tyOk0 (hS : ApplyLams S) (hO : O.Sound) : TyOk0 O S := fun _ he => by
@@ -199,7 +204,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
-      fun t h => (by rw [hS.typs] at h; cases h)⟩
+      fun t h => (by rw [hS.typs] at h; cases h), hS.pred⟩
     hInl
     hS.refsOk
     ⟨hM, hK,

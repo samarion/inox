@@ -84,6 +84,45 @@ partial def erase : Sexp → Sexp
   | .expr items => .expr (items.map erase)
   | atom => atom
 
+/-- The name of the function that applies the function values of the sort `k` in the sources, where
+the session has none, as it never applies one: `inox.apply.` followed by the hexadecimal digits of
+the sort. -/
+def applyName (k : Sexp) : String := "inox.apply." ++ hexOf (text k)
+
+/-- The sort of the function values that the function named `n` applies (`applyName`). -/
+def applySort (n : String) : Option Sexp :=
+  if n.startsWith "inox.apply." then
+    match unhexOf (n.drop 11).toString with
+    | some t => match Sexp.Parser.sexp.run t with
+      | .ok k => some k
+      | .error _ => none
+    | none => none
+  else none
+
+/-- The sorts, without their refinements, of the function values that `e` applies. -/
+partial def appliedSorts : Sexp → List Sexp
+  | .expr [.atom "as", .atom "@", k] => [erase k]
+  | .expr es => es.flatMap appliedSorts
+  | _ => []
+
+/-- The rows of the functions that apply function values in the certificate's table of the solver's
+symbols, and one for each sort of function values that the sources of its templates apply and the
+session doesn't (`applyName`). -/
+def applicationRows : Sexp → List Sexp
+  | .expr sections =>
+    let sect := fun (name : String) => sections.flatMap fun
+      | .expr (.atom a :: rest) => if a == name then rest else []
+      | _ => []
+    let rows := (sect "solver-symbols").filter fun
+      | .expr [.atom _, .atom "application", _, _] => true
+      | _ => false
+    let sorts := ((sect "templates").flatMap appliedSorts).eraseDups
+    rows ++ (sorts.filter fun k => !rows.any fun
+      | .expr [_, _, _, s] => s == k
+      | _ => false).map fun k =>
+        .expr [.atom (applyName k), .atom "application", .atom "\"\"", k]
+  | _ => []
+
 /-- The entry of the line `(name kind "description".. [sort])` of a symbol table. -/
 def entry (line : Sexp) : Lower Entry :=
   match line with
@@ -613,10 +652,10 @@ partial def lower (bound : Std.HashSet String) (e : Sexp) : Lower Sexp := do
           if args.isEmpty then cannot e
           let sort := erase k
           -- the session has no dispatcher of a sort of functions that it never applies, such as
-          -- that of an application that the solver simplified away: the application is left as
-          -- the sources write it, which no clause of the session can mention
+          -- that of an application that the solver simplified away: a function that no clause of
+          -- the session can mention applies them (`applyName`)
           if (t.session.toList.filter fun s => s.kind == "application" && s.sort == some sort).isEmpty then
-            return applied (app "as" [head, k]) (← args.mapM (lower bound))
+            return .expr (.atom (applyName sort) :: (← args.mapM (lower bound)))
           let d ← t.unique s!"application of sort {text sort}" fun s => s.kind == "application" && s.sort == some sort
           return .expr (d :: (← args.mapM (lower bound)))
         t.call head m (some (erase k)) (← args.mapM (lower bound))
