@@ -131,7 +131,9 @@ asked is not proved.
   argument aren't covered. No rule can cover them, as the solver answers UNSAT for inputs that have a
   solution here: `h ≠ k ∧ (λg. g h = 1 ∧ g k = 2) = (λg. g h = 1 ∧ g k = 3)` holds for an `h` that fails at
   an argument at which `k` has a value and that is `k` elsewhere. Evaluation doesn't compare functions, so a
-  `g` with a value at `h` has the same one at `k`; the `g` of the solver is `λf. if (f = h) 1 else 2`. Where
+  `g` with a value at `h` has the same one at `k`; the `g` of the solver is `λf. if (f = h) 1 else 2`. This is a
+  difference between the two semantics: with `function-equality` set to `extensional`, Inox takes such a `g`
+  as a function, and here the evaluation of a conditional on an extensional equality is stuck. Where
   functions are total, one of the two applications can't fail alone. Where the certificate doesn't have the
   body of the solver's lambda, the link gives the variable of such an argument any value of its type
   (`codeArgWits`), and the facts about what it returns aren't covered either.
