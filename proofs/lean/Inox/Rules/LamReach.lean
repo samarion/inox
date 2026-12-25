@@ -49,6 +49,30 @@ set_option linter.concreteInstances false
 def LamCode.head (q : LamCode) (D : List Data) : SmtTerm :=
   .UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty
 
+/-- `LamCode.head`, which doesn't read the body of the lambda. -/
+def LamCode.headFast (q : LamCode) (D : List Data) : SmtTerm :=
+  let e := q.eq
+  match e.term with
+  | .Apply (.Apply (.UOp .eq) l) _ =>
+    let lhs := __eo_to_smt l
+    let ps := match e.params with
+      | [] => []
+      | ps => let vs := fnVars e.tuples e.fns
+        ps.map fun p => (idOf p.1, (vs.lookup p.1).getD (tyOf e.tuples p.2))
+    .UConst (nm (backHead lhs)) (arrow (ptys D ps) (trT D (retOf e lhs)))
+  | _ => .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty
+
+@[csimp] theorem LamCode.head_eq_fast : @LamCode.head = @LamCode.headFast := by
+  funext q D
+  unfold LamCode.head LamCode.headFast
+  dsimp only
+  split
+  · next l r h =>
+    have hs : __eo_to_smt q.eq.term = .eq (__eo_to_smt l) (__eo_to_smt r) := by rw [h]; rfl
+    simp only [sigOf, hs, Sig.toDef]
+    cases q.eq.params <;> rfl
+  · rfl
+
 /-- The parameters of the lambda of `q`. -/
 def LamCode.lamPars (q : LamCode) : List (Id × Ty) := (sigOf q.eq).params.tail
 

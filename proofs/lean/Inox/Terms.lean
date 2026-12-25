@@ -3,7 +3,7 @@ module
 
 public import Inox.Accept
 public import Inox.InstArgs
-public import Inox.TermEq
+public import Inox.TypeOf
 public import Inox.TypingFold
 public import Cpc.SmtTranslate
 import all Cpc.Logos
