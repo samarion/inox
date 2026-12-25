@@ -240,11 +240,14 @@ def setElTy (R : InputRead) (r : TermSteps) (L : Link) (A : Ty) : Bool :=
     inhabited false (pCs (linkProgram R r L)) (pSs (linkProgram R r L)) 20 A
 
 /-- Whether the constraint `q'` of the query is a Boolean variable of the solver, the negation of one, or a
-variable equal to itself, by which the query names a variable that its constraints don't mention, which the values of the variables make true whatever the input (`litOk`). -/
+variable equal to itself, by which the query names a variable that its constraints don't mention, or
+`true ∨ …`, by which the solver marks the lambdas it makes: these the values of the variables make true whatever
+the input (`litOk`). -/
 def solverLit (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   (match q' with
     | .Variable y | .Not (.Variable y) => (coreVars r).any (·.1 == y)
     | .Equals (.Variable _) (.Variable _) => (inferQ (dataOf r) (sigsR r) (queryVars r) q').isSome
+    | .Or (.BooleanLiteral true :: _) => true
     | _ => false) &&
   litOk L [] (queryVars r) (queryOf r.tuples (appIds r) r.query) q'
 
@@ -2466,6 +2469,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         cases hfe : hasFnEq (dataOf r) (sigsR r) (queryVars r) (.Equals (.Variable y) (.Variable y)) with
         | false => exact .inl (Inox.FMono.ftruth_of_bool (hE.2 hfe))
         | true => exact .inr ⟨rfl, hy, hE.1⟩
+      · -- `true ∨ …`, as the solver marks the lambdas it makes
+        exact ⟨1, .inl (Inox.FMono.ftruth_of_bool (by simp [fevalA, feval_orA, feval_boolA]))⟩
       · cases hy
     · -- the graph answers the constants of the lambdas with their values in the query
       have hcs : Inox.Subst.ConstsOk G (L.lmArgsW false) bs' := by
