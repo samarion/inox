@@ -230,6 +230,12 @@ lambdas: from the calls that it goes through, an application of a known lambda a
 body at its arguments, so an application inside the body of a lambda, or of the result of a call, is
 covered too.
 
+**The arguments of an application.** An application stands for one of a function value of Inox only where its
+arguments are values of Inox (`argValB`): terms of a sort whose elements all are, captured variables, and calls that
+evaluation goes through. The elements of the sort of the reals aren't, as the reals of Inox are the rational numbers,
+so an argument of this sort is a term of arithmetic over literals and over such variables and calls (`ratB`,
+[`Rules/RatTerms.lean`](../Inox/Rules/RatTerms.lean)).
+
 **Bodies that the solver simplified.** The equation of a lambda that a function creates is that of the
 instance, where captured values may have been folded in: a lambda that captures one value twice, or a
 value that is also a literal of its body, can't be read back from it. The certificate has the
@@ -258,6 +264,15 @@ those that a clause names by a call of the function that lifts them (`lamNamesOf
 fails where `g` does, so the two have one code (`LamSrc.etas_eq`,
 [`Certify/LamEta.lean`](../Inox/Certify/LamEta.lean)), whatever the program compares functions by. The body may be
 such an application only once simplified.
+
+**Lambdas that apply what a call returns.** `x => g(1)(x)` captures `g`, and has the results of the lambda `x => h(x)`
+that captures the value `h` of `g(1)`, where evaluation goes through `g(1)`: in the query, where the call of this
+application has a value (`LamSrc.Coded.capture`, [`Certify/LamApps.lean`](../Inox/Certify/LamApps.lean)). The same holds of
+the calls of the functions of the input, under partial functions (`CallsBack`), and of results that aren't functions, whose
+equality the lowering keeps. The applications and the calls whose arguments are captured values and literals, in the lambdas
+of the body too, are captured one after the other, so those of their results are too (`LamSrc.captured`). The lambdas that
+this gives have one code with the function values that they only apply, and with the lambdas that have the same body, under
+the conditions of the calls (`capClauses`).
 
 **Functions that return function values.** The applications of the codes that a dispatcher returns are
 those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth

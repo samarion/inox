@@ -847,8 +847,8 @@ def liftPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
       (srcPairs R L D (fun s _ => [s.b]) t1 t2).map fun ts => (ts.filter fun t => t.1 != t.2).eraseDups
     else []
 
-theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
     (h : s.Coded R L O D bs M u) {q : List HoleKind × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
@@ -871,8 +871,8 @@ theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
   exact h.lift hO hTW hD hty hw hT hU hc ht
 
 /-- **Lambdas whose terms of `liftPairs` are equal have one code.** -/
-theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
@@ -887,8 +887,8 @@ theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
   swap
   · cases hts
   obtain ⟨ts', hts', rfl⟩ := List.mem_map.mp hts
-  refine srcPairs_eq hO hTW hD (LamSrc.lifts_coded hO hEC hTW hR hD hty hw h1 hm1)
-    (LamSrc.lifts_coded hO hEC hTW hR hD hty hw h2 hm2) (fun s Ts c hc => ?_) hts' fun t hm hr => ?_
+  refine srcPairs_eq hO hTW hD (LamSrc.lifts_coded hO hTW hD hty hw h1 hm1)
+    (LamSrc.lifts_coded hO hTW hD hty hw h2 hm2) (fun s Ts c hc => ?_) hts' fun t hm hr => ?_
   · rw [List.mem_singleton.mp hc]
     exact .head _
   · by_cases he : t.1 = t.2

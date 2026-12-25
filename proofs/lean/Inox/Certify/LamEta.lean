@@ -234,8 +234,8 @@ theorem refEtas_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L.
 
 /-- **The lambdas that the query names have the codes of the function values that they only apply**, in the models
 that agree with the graph of the link. -/
-theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
-    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
+theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
+    (hRsp : O.Respects) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -270,7 +270,7 @@ theorem lamNames_eta [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
       exact hc.1
     exact LamSrc.etas_eq hO hTW
-      (lamNames_coded hO hEC hRsp hTW hR hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h2 s hs hc.1 hc.2) ht
+      (lamNames_coded hO hRsp hTW hL hty hS hP hbs hEnv hw hcalls hV C n hn hg h2 s hs hc.1 hc.2) ht
 
 theorem etaClauses_hold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {M : SmtModel}
     (hw : model_wf M) {ns : List (LamName LamRef)} (h : EtasEq R r L ns M) :

@@ -150,7 +150,7 @@ def ratLeaves : SmtTerm → List SmtTerm
   | t => [t]
 
 /-- A term of the reals whose value is rational has the value of a real of Inox. -/
-theorem ratV_hasV [FunCodes] {D : List Data} {v : SmtValue} (h : RatV v) (ht : __smtx_typeof_value v = SmtType.Real) :
+theorem ratV_hasV [FunTyping] [FunCodes] {D : List Data} {v : SmtValue} (h : RatV v) (ht : __smtx_typeof_value v = SmtType.Real) :
     ∃ w, HasV D w .RealType ∧ v = trV D w := by
   rcases h with rfl | ⟨n, rfl⟩ | ⟨q, rfl⟩
   · cases ht

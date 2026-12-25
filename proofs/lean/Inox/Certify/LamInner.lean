@@ -580,7 +580,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
   rw [he1, he2, hclo, hh, hlen, hj]
 
 /-- **Lambdas whose terms of `innerPairs` are equal have one code.** -/
-theorem innerPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+theorem innerPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead}
     [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.okB = true → s1.At R L O D bs M u1)

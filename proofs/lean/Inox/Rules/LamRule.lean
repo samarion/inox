@@ -122,7 +122,7 @@ arithmetic of reals over literals and such terms. -/
 def argValB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem : SmtTerm) (q : LamCode) (T : Ty) (u : SmtTerm) : Bool :=
   argLeafB p J D S prem q T u ||
-    decide (T = .RealType) && valueSortB u && decide (__smtx_typeof u = SmtType.Real) &&
+    tyBeq T .RealType && valueSortB u && decide (__smtx_typeof u = SmtType.Real) &&
       ratB ((ratLeaves u).filter (argLeafB p J D S prem q .RealType)) u
 
 /-- The failure `(= lhs rhs)` under `prem` of an application of the lambda of `q`: `lhs` is the
@@ -624,8 +624,9 @@ theorem argVal_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCh
     (h : argValB p J D S prem q T u = true) :
     ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
   simp only [argValB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases h with h | ⟨⟨⟨rfl, hv⟩, ht⟩, h⟩
+  rcases h with h | ⟨⟨⟨hT, hv⟩, ht⟩, h⟩
   · exact argLeaf_sound C hD hctx hJ hE hp h
+  obtain rfl := tyBeq_eq _ _ hT
   simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
   refine ratV_hasV (ratB_ok (fun c hc => ?_) h) ((C.hty.1 M u hctx.wf hv.1).1.trans ht)
   obtain ⟨v, hv, he⟩ := argLeaf_sound C hD hctx hJ hE hp (List.mem_filter.mp hc).2
