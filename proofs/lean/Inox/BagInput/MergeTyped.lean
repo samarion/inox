@@ -573,6 +573,7 @@ structure ValEq (O : Oracle) (P : Program) (V : Ty) (ok : Value → Bool) : Prop
   refl : ∀ f v, ok v = true → O.value_eq P f v v = .Ok true
   same_symm : ∀ qa n a b, ok a = true → ok b = true →
     same_upto_with O qa P n a b = same_upto_with O qa P n b a
+  noFun : ∀ v, ok v = true → contains_function v = false
 
 /-- The bound variable of the predicate, of the type `s`, may range over the keys, whose values
 are of `D`: Inox decides the typing of `s`, and its values are of `D`, or the functions are
@@ -1847,6 +1848,7 @@ theorem keyEq_key {K : Ty} (hK : keyTy K = true) :
 /-- Values of a primitive type or a type parameter. -/
 theorem valEq_key {V : Ty} (hV : keyTy V = true) : ValEq O P V (keyOk V) where
   toTyDet := tyDet_key hV
+  noFun _ h := contains_function_kind (keyOk_kind hV h)
   refl f v hv := by
     rw [value_eq_kind hO (keyOk_kind hV hv) (keyOk_kind hV hv)]; simp
   same_symm qa n a b ha hb := by
@@ -2059,6 +2061,7 @@ theorem valEq_plain {V : Ty} (hV : PlainTy.Plain (.Program fs cs ss is eqs ft) V
     (hfo : FoTy (.Program fs cs ss is eqs ft) V) (hfk : FoKeys (.Program fs cs ss is eqs ft) V) :
     ValEq O (.Program fs cs ss is eqs ft) V (plainOk O (.Program fs cs ss is eqs ft) V) where
   toTyDet := tyDet_plain hO hV
+  noFun _ h := fo_no_closure hfo (PlainTy.valTy_of_plain hO hV h)
   refl _ v h := by
     have hv := PlainTy.valTy_of_plain hO hV h
     rw [value_eq_canonD hO.toSoundRest hfo hfk hv hv]; simp
