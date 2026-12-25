@@ -1036,6 +1036,18 @@ theorem foOf_noPreds (S : CSig) : foOf S.noPreds = foOf S := by
 /-- `sigOf C` without the predicates of refined types. -/
 noncomputable def bareOf (C : Coverage) : Sig := { sigOf C with refine := C.sig.noPreds.sig.refine }
 
+/-- What has no functions in the signature of the coverage has none in `bareOf`, whose elements past
+the coverage are first-order but for those of `fnElem`. -/
+theorem bareOf_fo {C : Coverage} {k : Kind} (h : Fo C.sig.sig k) : Fo (bareOf C) k := by
+  obtain ⟨A, ⟨h1, h2⟩, hk, he⟩ := h
+  have hm : ∀ i, C.sig.sig.foElem i = true → (bareOf C).foElem i = true := fun i hi => by
+    show (sigOf C).foElem i = true
+    rw [sigOf_foElem_lt (foElem_lt hi)]; exact hi
+  exact ⟨A, ⟨fun c s fs hc hs => ⟨(h1 c s fs hc hs).1, elemsFos_mono hm _ (h1 c s fs hc hs).2⟩,
+    fun c s fs hc hs => ⟨(h2 c s fs hc hs).1, elemsFos_mono hm _ (h2 c s fs hc hs).2⟩⟩, hk,
+    elemsFo_mono hm _ he⟩
+
+
 /-- The typing in the encoded program at the encodings of the types of elements that quantifiers may
 range over is determined. -/
 def ElemsFixed (O : Oracle) (C : Coverage) (Re : InputRead) : Prop :=
