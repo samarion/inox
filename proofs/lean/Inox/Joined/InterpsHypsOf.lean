@@ -100,7 +100,8 @@ theorem InterpsHyps.ofSteps {A' : Ask} [EvalAdmits A P0] [EvalAdmits A Pu] [Data
     [AdmitsBags A O (.Program fs cs ss is eq ft)] [AdmitsBags A' O (.Program fs cs ss is' eq ft)]
     (H : InterpHyps A O P0 Pu (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) GT)
     (hC : ∀ qa, CollsOk A (O.withAnswers qa) (.Program fs cs ss is eq ft)) (hTW : O.Answered)
-    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT →
+      ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is eq ft) GT')
     (hA' : ∀ T v, A' T v → A T v)
     (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v =
       Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
@@ -126,8 +127,10 @@ theorem paramsAgree_of_steps [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A]
     (H' : InterpHyps A O P0 Pu (.Program fs cs ss is' eq ft) (.Program fs cs ss is eq ft) GT)
     (hC : ∀ qa, CollsOk A (O.withAnswers qa) (.Program fs cs ss is eq ft))
     (hC' : ∀ qa, CollsOk A (O.withAnswers qa) (.Program fs cs ss is' eq ft)) (hTW : O.Answered)
-    (hGT : ∀ GT, GTOk (.Program fs cs ss is eq ft) GT → GTOk (.Program fs cs ss is' eq ft) GT)
-    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hGT : ∀ GT, GTOk (.Program fs cs ss is eq ft) GT →
+      ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is' eq ft) GT')
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT →
+      ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is eq ft) GT')
     (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v =
       Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
     (hfields : ∀ (is₁ is₂ : List Interpretation) c c' s fps s3 tparams inv eqf args tenv,

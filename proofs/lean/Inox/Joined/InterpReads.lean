@@ -75,7 +75,8 @@ values of the first. -/
 theorem InterpsHyps.ofTyped {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
     [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] [AdmitsBags A O (.Program fs cs ss is eq ft)]
     [AdmitsBags A' O (.Program fs cs ss is' eq ft)] (hO : O.Sound) (hTW : O.Answered)
-    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT →
+      ∃ GT', InstAgree GT GT' ∧ GTOk (.Program fs cs ss is eq ft) GT')
     (hA' : ∀ T v, A' T v → A T v)
     (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v = Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
     (hap : ∀ (qa qa' : Question → Bool) Ts U f vs r, TCVA A (.Program fs cs ss is eq ft) (.FunctionType Ts U) f →

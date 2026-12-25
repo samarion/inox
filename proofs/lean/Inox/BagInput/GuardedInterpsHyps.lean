@@ -124,7 +124,7 @@ theorem paramsAgree_guard (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0
     [AdmitsCaptured (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions))]
     [AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts is (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions))]
     [AdmitsBags (Ask.collsNA O (standInProgram { R0 with interps := is })) O (.Program R0.funs R0.ctors R0.sorts (guardInterps C R0 Re is) (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality) (if R0.total then .TotalFunctions else .PartialFunctions))]
-    (hGT : ∀ GT, GTOk ({ R0 with interps := is } : InputRead).program GT → GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT) (hGT' : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT → GTOk ({ R0 with interps := is } : InputRead).program GT)
+    (hGT : ∀ GT, GTOk ({ R0 with interps := is } : InputRead).program GT → ∃ GT', InstAgree GT GT' ∧ GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT') (hGT' : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT → GTOk ({ R0 with interps := is } : InputRead).program GT)
     (hadm : ∀ t v, Inox.Semantics.admitted O ({ R0 with interps := is } : InputRead).program t v = Inox.Semantics.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v)
     (hfields : ∀ (is₁ is₂ : List Interpretation) c c' s fps s3 tparams inv eqf args tenv,
       lookup_ctor R0.ctors c = .Ok (.Constructor c' s fps) →
@@ -149,7 +149,7 @@ theorem paramsAgree_guard (hO : O.Sound) (hTA : O.Answered) (hfna : funsNoAsm R0
     (ft := if R0.total then .TotalFunctions else .PartialFunctions)
     (interpHyps_guard hO hTA hfna hsne hid hit hL hIP hU htot hGTq)
     (interpHyps_guard_back hO hTA hfna hsne hid hit hL hIP hU htot hidG hitG hLG hIPG hGTq)
-    (collsOk_guard_of (is := is) hO hsne is) (collsOk_guard_of (is := is) hO hsne (guardInterps C R0 Re is)) hTA hGT hGT' hadm hfields
+    (collsOk_guard_of (is := is) hO hsne is) (collsOk_guard_of (is := is) hO hsne (guardInterps C R0 Re is)) hTA hGT (fun GT h => ⟨GT, instAgree_refl GT, hGT' GT h⟩) hadm hfields
 
 /-- `paramsAgree_guard`, where the semantics keeps what it admits in both programs: `Ask.collsNA` asks of the values
 that the semantics captures and of bags what the semantics does (`admitsCaptured_collsNA_input`,
@@ -161,7 +161,7 @@ theorem paramsAgree_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNo
     (hitG : InputRead.InterpsTyped O { R0 with interps := guardInterps C R0 Re is })
     (hLG : O.LamsPure { R0 with interps := guardInterps C R0 Re is })
     [KeepsAdmitted O ({ R0 with interps := is } : InputRead).program] [KeepsAdmitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program]
-    (hGT : ∀ GT, GTOk ({ R0 with interps := is } : InputRead).program GT → GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT) (hGT' : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT → GTOk ({ R0 with interps := is } : InputRead).program GT)
+    (hGT : ∀ GT, GTOk ({ R0 with interps := is } : InputRead).program GT → ∃ GT', InstAgree GT GT' ∧ GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT') (hGT' : ∀ GT, GTOk ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program GT → GTOk ({ R0 with interps := is } : InputRead).program GT)
     (hadm : ∀ t v, Inox.Semantics.admitted O ({ R0 with interps := is } : InputRead).program t v = Inox.Semantics.admitted O ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program t v)
     (hfc : fieldsClassCheck R0.ctors R0.sorts = true) :
     ParamsAgree (Ask.collsNA O (standInProgram { R0 with interps := is })) O (standInProgram { R0 with interps := is }) ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program
@@ -208,7 +208,7 @@ theorem interpsHyps_guard_input (hO : O.Sound) (hTA : O.Answered) (hfna : funsNo
     (is' := guardInterps C R0 Re is) (eq := if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (ft := if R0.total then .TotalFunctions else .PartialFunctions)
     (interpHyps_guard hO hTA hfna hsne hid hit hL hIP hU htot (GT := []) gtOk_nil)
-    (collsOk_guard_of (is := is) hO hsne is) hTA hGT' (fun _ _ h => h) hadm (fields_of_check hfc)
+    (collsOk_guard_of (is := is) hO hsne is) hTA (fun GT h => ⟨GT, instAgree_refl GT, hGT' GT h⟩) (fun _ _ h => h) hadm (fields_of_check hfc)
 
 end
 

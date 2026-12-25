@@ -115,7 +115,7 @@ def quotCapB (R : InputRead) (r : TermSteps) (L : Link) (Δ : List (SmtTerm × S
   | 0, _, _, _ => false
   | n + 1, k, T, u => (match k with
     | .code g => (T matches .IntegerType) && quotCapCodeB R r L g u
-    | k => capValB (dataOf r) (queryVars r) T u && (kindsPairs [k] [T]).isEmpty && backsB [] [k] [T]) ||
+    | k => capValB (dataOf r) (queryVars r) T u && (kindsPairs [k] [T]).isEmpty && backsB (dataOf r) [] [k] [T]) ||
     (Δ.any fun d => decide (d.1 = u) && Inox.Rules.valueSortB d.2 && quotCapB R r L Δ n k T d.2) ||
     (sigsR r).any fun s => !s.prop && (tyBeq s.ret T && tyBeq T .IntegerType) &&
       decide (u = spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs u)) &&
@@ -178,7 +178,7 @@ theorem _root_.Inox.Joined.LinkLowers.expr0 [G.Reads] [S.Selects Gs] (H : LinkLo
     ⟨H.merges, H.constOk,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
-    (fun hp => ⟨H.part hp, hAp.stuck,
+    (fun _ _ => ⟨hAp.stuck,
       fun f _ _ h => (by rw [hS.unints] at h; cases h),
       fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
       fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩)

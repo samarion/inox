@@ -238,10 +238,16 @@ theorem coverFromLast_eq (r : TermSteps) (cx : Bool) (N : Inox.Rules.NearTab) (c
     have h : entailedQuick c t = true → follows r cx c t = true := fun h => by
       simp only [follows, entailedFrom_of_quick h, Bool.true_or]
     simp only [coverFromLast, coverFrom, coverFromLast_eq r cx N cov mid last ts]
-    congr 1
-    rw [Bool.eq_iff_iff]
-    simp only [Bool.or_eq_true]
-    grind
+    revert h
+    generalize coverFrom r cx N (fun t => cov t || (mid t || last t)) _ ts = X
+    generalize N.follows (__eo_to_smt t) = a
+    generalize entailedQuick c t = q
+    generalize follows r cx c t = f
+    generalize cov t = u
+    generalize mid t = m
+    generalize last t = l
+    revert X a q f u m l
+    decide
 
 theorem coverAllLast_eq (r : TermSteps) (cx : Bool) (X : List SmtTerm)
     (cov mid last : Term → Bool) :

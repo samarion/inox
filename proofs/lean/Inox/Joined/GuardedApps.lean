@@ -148,7 +148,7 @@ dependent type, in the environment that the refinement of the result reads. -/
 theorem guard_of_resultsRefined (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
     (hT : isArrow T = true)
     (hA : ∀ {vs}, TCVLA A P (erase_all (paramTys T)) vs → TCVLA (.admitted O P) P (erase_all (paramTys T)) vs)
-    (hres : resultTy T = .RefinementType y B p)
+    (hres : fnResultTy T = .RefinementType y B p)
     {f : Value} (hRR : ResultsRefined O R T f) {vs : List Value} (hvs : TCVLA A P (erase_all (paramTys T)) vs)
     {n : Int} {r : Value} (hr : apply O P true n f vs = .Ok r) :
     ∃ fuel w, eval O P true fuel (.Env [] (.Binding y r :: bindsOf (refParams T) vs)) p = .Ok w ∧
@@ -181,11 +181,11 @@ theorem guard_of_resultsRefined (hO : O.Sound) (hTW : O.Answered) (hRP : R.progr
     exact ⟨fuel, w, hw, hvh⟩
   obtain ⟨Ts, U1, rfl⟩ | ⟨ps, U1, rfl⟩ : (∃ Ts U1, T = .FunctionType Ts U1) ∨ (∃ ps U1, T = .PiType ps U1) := by
     cases T <;> simp_all [isArrow]
-  · simp only [resultTy] at hres
+  · simp only [fnResultTy] at hres
     subst hres
     obtain ⟨fuel, w, hw, hv⟩ := href _ hRA
     exact ⟨fuel, w, by simpa [env_bind, refParams, bindsOf] using hw, hv⟩
-  · simp only [resultTy] at hres
+  · simp only [fnResultTy] at hres
     subst hres
     have hl : (param_ids ps).length = vs.length := by
       have := hargs.length_eq
@@ -204,7 +204,7 @@ are refined (`ResultsRefined`) and of `TCVA` at `U`, and the guard gives `TCVA` 
 theorem guard_passes (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
     (hT : isArrow T = true)
     (hA : ∀ {vs}, TCVLA A P (erase_all (paramTys T)) vs → TCVLA (.admitted O P) P (erase_all (paramTys T)) vs)
-    (hres : resultTy T = .RefinementType y B p)
+    (hres : fnResultTy T = .RefinementType y B p)
     (hRR : ResultsRefined O R T (.ClosureV cps c (.Env [] [])))
     (hself : AppAgree O A P P' (erase_all (paramTys T)) (.ClosureV cps c (.Env [] []))
       (.ClosureV cps c (.Env [] [])))
@@ -250,7 +250,7 @@ the guard passes. -/
 theorem appAgree_guardWrap (hO : O.Sound) (hTW : O.Answered) (hRP : R.program = P)
     (hT : isArrow T = true)
     (hA : ∀ {vs}, TCVLA A P (erase_all (paramTys T)) vs → TCVLA (.admitted O P) P (erase_all (paramTys T)) vs)
-    (hres : resultTy T = .RefinementType y B p)
+    (hres : fnResultTy T = .RefinementType y B p)
     (hRR : ResultsRefined O R T (.ClosureV cps c (.Env [] [])))
     (hself : AppAgree O A P P' (erase_all (paramTys T)) (.ClosureV cps c (.Env [] []))
       (.ClosureV cps c (.Env [] [])))
@@ -439,7 +439,7 @@ theorem appAgree_guardWrap_interp (hTW : O.Answered) {R : InputRead}
     {T B U : Ty} {y y0 : Id} {qs qs' : List Id} {c p : Expr} (hT : isArrow T = true)
     (hA : ∀ {vs}, TCVLA A (.Program fs cs ss is eq ft) (erase_all (paramTys T)) vs →
       TCVLA (.admitted O (.Program fs cs ss is eq ft)) (.Program fs cs ss is eq ft) (erase_all (paramTys T)) vs)
-    (hres : resultTy T = .RefinementType y B p) (hRR : ResultsRefined O R T (interpClosure T qs c))
+    (hres : fnResultTy T = .RefinementType y B p) (hRR : ResultsRefined O R T (interpClosure T qs c))
     (hself : AppAgree O A (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) (erase_all (paramTys T))
       (interpClosure T qs c) (interpClosure T qs c))
     (hft : AppTyped O A (.Program fs cs ss is eq ft) (erase_all (paramTys T)) U (interpClosure T qs c))

@@ -37,7 +37,7 @@ open Inox.Lowered (ParamsTyped)
 the types of their results of `tcvTy`. -/
 def unintClassOk (R : InputRead) (GT : List (Callee × List Ty × List Ty × Ty)) : Bool :=
   R.unintTys.all fun (_, _, T) => tyClassCheck R.ctors R.sorts GT [] T &&
-    tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase (Intended.resolveT [] (resultTy T)))
+    tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase (Intended.resolveT [] (fnResultTy T)))
 
 /-- The types of the variables of `R` are of the class of `TyC` in the context of the variables (`tyClassCheck`),
 and their erasures of `tcvTy`. -/
@@ -69,9 +69,9 @@ theorem hcl_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] {C : Cover
         TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program A (.Env [] []) (tyAt (tparams.zip tps) T) ∧
         ∀ xs, List.Forall₂ (ArgOf O { R0 with interps := is }) xs (paramTys (tyAt (tparams.zip tps) T)) →
           ∀ vars, ResVars (tyAt (tparams.zip tps) T) xs vars →
-          TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program A (.Env [] vars) (resultTy (tyAt (tparams.zip tps) T)) ∧
+          TyC O ({ R0 with interps := is } : InputRead).program ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program A (.Env [] vars) (fnResultTy (tyAt (tparams.zip tps) T)) ∧
           tcvTy R0.sorts (tcvSorts R0.ctors R0.sorts)
-            (erase (Intended.resolveT [] (resultTy (tyAt (tparams.zip tps) T)))) = true := by
+            (erase (Intended.resolveT [] (fnResultTy (tyAt (tparams.zip tps) T)))) = true := by
   intro f tparams T tps qs pts r c hf _ hl
   obtain ⟨rfl, hA, -⟩ := unintDeclCheck_spec hD hf
   obtain rfl : tps = [] := List.eq_nil_of_length_eq_zero hl.symm
