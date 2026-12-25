@@ -276,7 +276,8 @@ structure LamsClosedBy (C : List Param → Expr → Prop) (P : Program) : Prop e
 are closed (`LamsClosedL`). -/
 theorem evalLams_lamsBy [EvalLams (.admitted O P) P] (hC : LamsClosedL C P) : EvalLams (.lamsBy C O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_lamsBy (EvalLams.apply hGT hb hbd
-    (fun x T a hx ha => lamsBy_admitted (hv x T a hx ha)) hag hA.1) fun _ _ _ hm => hC.body (hA.2 _ _ _ rfl) hm
+    (fun x T a hx ha => lamsBy_admitted (hv x T a hx ha)) hag (cloAsk_lamsBy.1 hA).1) fun _ _ _ hm =>
+      hC.body (cloAsk_lamsBy.1 hA).2 hm
   call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_lamsBy (EvalLams.call hGT q hq g hg _ _ _ _ _ _ hf)
     fun _ _ _ hm => hC.fn hf hm
 
