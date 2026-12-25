@@ -64,6 +64,6 @@ theorem dropCheck_of_cover {L : BagLink} {C : Coverage} {R0 Re : InputRead} (h :
   have h1 : programsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [coverCheck, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.2
   simp only [programsCheck, mergeCheck, Bool.and_eq_true] at h1
-  exact h1.1.1.1.1.1.1.1.2
+  exact h1.1.1.1.1.1.1.1.2.2
 
 end Inox.BagInput

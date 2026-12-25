@@ -120,10 +120,10 @@ theorem lookRel_unmap {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {ua ub
       mget (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e))) (ub d) (ua a) =
         ub (mget es d a) := by
     intro a fa ra
-    have hcls : keyCls (canonD (ua a))
+    have hcls : Lowered.keyCls (canonD (ua a))
         (es.map fun e => MapEntry.MapEntry (ua (entryKey e)) (ub (entryVal e))) =
-        (keyCls (canonD a) es).map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e)) := by
-      simp only [keyCls, List.filter_map]
+        (Lowered.keyCls (canonD a) es).map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e)) := by
+      simp only [Lowered.keyCls, List.filter_map]
       congr 1
       refine List.filter_congr fun e he => ?_
       obtain ⟨b, w⟩ := e
@@ -131,7 +131,7 @@ theorem lookRel_unmap {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {ua ub
       simp only [Function.comp, entryKey]
       exact decide_eq_decide.mpr (hk _ _ _ _ fb fa rb ra)
     simp only [mget, clsVal, hcls, List.head?_map]
-    cases (keyCls (canonD a) es).head? <;> rfl
+    cases (Lowered.keyCls (canonD a) es).head? <;> rfl
   have hval : ∀ a, Rw (ub (mget es d a)) (mget es d a) := fun a => by
     rcases mget_mem es d a with he | ⟨b, hb, -⟩
     · rw [he]; exact hd
@@ -247,10 +247,10 @@ theorem mget_of_nodup {d a b : Value} : ∀ {es : List MapEntry}, ((entryKeys es
     simp only [map_keys, List.map_cons, List.nodup_cons] at hn
     rcases List.mem_cons.mp hm with e | hm
     · cases e
-      simp [mget, keyCls, entryKey, clsVal, entryVal]
+      simp [mget, Lowered.keyCls, entryKey, clsVal, entryVal]
     · have hne : ¬ canonD a' = canonD a := fun e => hn.1 (e ▸ List.mem_map_of_mem (mem_entryKeys hm))
       have ih := mget_of_nodup (d := d) hn.2 hm
-      simpa [mget, keyCls, entryKey, hne] using ih
+      simpa [mget, Lowered.keyCls, entryKey, hne] using ih
 
 /-- A map whose lookups have the normal forms of those of `ys'` is related to what `ys'` is, where its
 keys are distinct and related to some, and its values are related to what each value of their normal form
@@ -330,7 +330,7 @@ theorem kA_nfK (hQ : ∀ s Us, dom s Us = true → dk s Us = true → Q (nm s Us
     split at h <;> cases h
     next hk hw =>
     simp only [ontoTy, Bool.and_eq_true] at hu
-    simp only [nfK, kA_nfK hQ hk hu.1.2, kA_nfK hQ hw hu.2, Bool.and_self]
+    simp only [nfK, kA_nfK hQ hk hu.1.2, kA_nfK hQ hw hu.2, hu.1.1.2, Option.any_some, Bool.and_self]
   | .BagType _, _, h, _ | .PropType, _, h, _ => by
     simp [kA] at h
 termination_by A => 2 * sizeOf A
@@ -492,7 +492,7 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.Plain)
     simp only [Value.MapV.sizeOf_spec] at hsz
     have hs := fun a b (h : MapEntry.MapEntry a b ∈ es) => sizeOf_entries h
     simp only [entKey, entVal] at hs
-    have hkf := hky A k hk hu.1.1
+    have hkf := hky A k hk hu.1.1.1
     classical
     have hA := fun a b hm => kA_onto hO hTW hrp hD hfn hK hE hky hk hu.1.2 (by have := hs a b hm; omega)
       (hes a b hm).1
@@ -619,7 +619,7 @@ theorem kA_keysFo (hky : ∀ A k, kA τ dom nm cg A = some k → ky A = true →
     split at h <;> cases h
     next hk hw =>
     simp only [ontoTy, Bool.and_eq_true] at hu
-    simp only [keysFo, hky A _ hk hu.1.1, kA_keysFo hky hQ hk hu.1.2, kA_keysFo hky hQ hw hu.2,
+    simp only [keysFo, hky A _ hk hu.1.1.1, kA_keysFo hky hQ hk hu.1.2, kA_keysFo hky hQ hw hu.2,
       Bool.and_self]
   | .BagType _, _, h, _ | .PropType, _, h, _ => by
     simp [kA] at h
@@ -888,7 +888,7 @@ theorem ekOf_kA {τ : List (Id × Id)} {ds : Insts} {cg : Ty → Option Id}
   | .MapType A B, _, h => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw => simp only [kA, ekOf_kA hn hk, ekOf_kA hn hw]
+    next hk hw hc => simp only [kA, ekOf_kA hn hk, ekOf_kA hn hw]
   | .IntegerType, _, h | .BooleanType, _, h | .RealType, _, h | .StringType, _, h
   | .CharType, _, h | .UnitType, _, h | .RoundingModeType, _, h | .BVType _ _, _, h
   | .FPType _ _, _, h | .TypeParameter _, _, h => h
@@ -941,7 +941,7 @@ theorem ekOf_elK {τ : List (Id × Id)} {ds : Insts} {E : Id → Bool}
   | .MapType A B, _, h => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw => simp only [elK, ekOf_elK hdE hk, ekOf_elK hdE hw, Bool.and_self]
+    next hk hw hc => simp only [elK, ekOf_elK hdE hk, ekOf_elK hdE hw, hc, Option.any_some, Bool.and_self]
   | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
   | .PiType _ _, _, h => by simp [ekOf] at h
 termination_by A => 2 * sizeOf A

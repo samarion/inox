@@ -495,6 +495,7 @@ theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (er
     simp [hk, this]
   · simp [hk, cls]
 
+omit hO in
 /-- The program counts the type of keys of a map of the type `.MapType K V` as infinite where the
 erasure of `K` is `countless`. -/
 theorem ofTy_map_keysInf {K V k0 v0 : Ty} {es : List MapEntry} {d : Value}
