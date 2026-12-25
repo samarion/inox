@@ -130,7 +130,7 @@ theorem paramsAgree_of_steps [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A]
     (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
     (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v =
       Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
-    (hfields : ∀ {is₁ is₂ : List Interpretation} c c' s fps s3 tparams inv eqf args tenv,
+    (hfields : ∀ (is₁ is₂ : List Interpretation) c c' s fps s3 tparams inv eqf args tenv,
       lookup_ctor cs c = .Ok (.Constructor c' s fps) →
       lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
       tcvTy ss (tcvSorts cs ss) (erase (Intended.resolveT tenv (.ADTType s args))) = true →
@@ -139,8 +139,8 @@ theorem paramsAgree_of_steps [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A]
         (.Env (bind_types tparams args tenv) []) fps) :
     ParamsAgree A O P0 (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) (paramsPok cs ss GT) :=
   paramsAgree_of_check H H'
-    (InterpsHyps.ofSteps (A' := A) H hC hTW hGT' (fun _ _ h => h) hadm hfields)
-    (InterpsHyps.ofSteps (A' := A) H' hC' hTW hGT (fun _ _ h => h) (fun t v => (hadm t v).symm) hfields) hTW
+    (InterpsHyps.ofSteps (A' := A) H hC hTW hGT' (fun _ _ h => h) hadm (hfields is is'))
+    (InterpsHyps.ofSteps (A' := A) H' hC' hTW hGT (fun _ _ h => h) (fun t v => (hadm t v).symm) (hfields is' is)) hTW
 
 end
 
