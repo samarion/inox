@@ -54,7 +54,7 @@ theorem relK_lamRen
     exact ⟨fun ⟨m, hm⟩ => ⟨m, (apply_lamRen hO h hv xs r).1 hm⟩,
       fun ⟨m, hm⟩ => ⟨m, (apply_lamRen hO h hv xs r).2 hm⟩⟩
   obtain ⟨⟨j, rfl, hj⟩, hc, hT, hb⟩ := hr
-  have hcs := csame_of_results hO hTW hE hT.resultTy hb hf hc hR
+  have hcs := csame_of_results hO hTW hE hT hb hf hc hR
   exact ⟨⟨j, rfl, by rwa [Stands, chainCodeT_eq hcs]⟩, ⟨_, _, _, rfl⟩, hT, hf⟩
 
 end Inox.Joined

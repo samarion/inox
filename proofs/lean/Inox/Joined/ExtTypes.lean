@@ -212,40 +212,44 @@ theorem byResults_rec {T : Ty} (h : byResults arg cs ss T = true) : M T :=
 
 end
 
-section
-variable {arg arg' : Ty → Bool} {cs : List Constructor} {ss : List ADTSort} (ha : ∀ T, arg T = true → arg' T = true)
-include ha
+/-! ## Types by their results, one direction
 
-theorem byRes_mono {A A' : Ty → Bool} (hA : ∀ T, A T = true → A' T = true) :
-    ∀ {T : Ty}, byRes arg A cs ss T = true → byRes arg' A' cs ss T = true
-  | .FunctionType Ts U, h => by
-    simp only [byRes, Bool.and_eq_true, List.all_eq_true] at h ⊢
-    exact ⟨fun T hT => ha T (h.1 T hT), byRes_mono hA h.2⟩
-  | .TupleType Ts, h => by
-    simp only [byRes, byResAll_iff] at h ⊢
-    exact fun T hT =>
-      have := List.sizeOf_lt_of_mem hT
-      byRes_mono hA (h T hT)
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h
-  | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .RefinementType _ _ _, h => by
-    simp only [byRes, Bool.or_eq_true] at h ⊢
-    exact h.imp_right (hA _)
+Values with the same results are of one class also where a datatype comes back to itself through the result of
+a function. So the types are those of a family closed under what their values are made of. -/
 
-theorem byResData_mono : ∀ (n : Nat) (T : Ty), byResData arg cs ss n T = true → byResData arg' cs ss n T = true
-  | 0, _, h => by simp [byResData] at h
-  | n + 1, T, h => by
-    simp only [byResData, familyOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h ⊢
-    exact ⟨h.1, fun U hU => ⟨(h.2 U hU).1, fun F hF => ((h.2 U hU).2 F hF).imp_right
-      (byRes_mono ha (byResData_mono n))⟩⟩
+/-- First-order types whose values the normal forms compare. -/
+def resFo (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  foTy ss (foSorts cs ss) T && foKeys cs ss T
 
-/-- `byResults` holds of more types where more parameters are allowed. -/
-theorem byResults_mono {T : Ty} (h : byResults arg cs ss T = true) : byResults arg' cs ss T = true :=
-  byRes_mono ha (byResData_mono ha 8) h
+/-- The types that the values of `T` are made of: results of functions, components, and fields. -/
+def madeOf (cs : List Constructor) (ss : List ADTSort) : Ty → List Ty
+  | .FunctionType _ U => [U]
+  | .TupleType Ts => Ts
+  | T => fieldTysOf cs ss T
 
-end
+/-- The types `Gs` with those that their values are made of, except first-order ones, `n` deep. -/
+def madeFamily (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → List Ty
+  | 0, Gs => Gs
+  | n + 1, Gs =>
+    let Fs := (Gs.flatMap (madeOf cs ss)).filter fun F => !resFo cs ss F && !Gs.any (tyBeq F)
+    if Fs.isEmpty then Gs else
+      madeFamily cs ss n (Fs.foldl (fun Gs F => if Gs.any (tyBeq F) then Gs else Gs ++ [F]) Gs)
+
+/-- The type `T` is first-order, or a tuple, a type of functions whose parameters are of `arg`, or a datatype
+without an equality of its own, and is made of types of `Gs`. -/
+def madeIn (arg : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (Gs : List Ty) (T : Ty) : Bool :=
+  resFo cs ss T || (madeOf cs ss T).all (fun F => resFo cs ss F || Gs.any (tyBeq F)) &&
+    match T with
+    | .FunctionType Ts _ => Ts.all arg
+    | .TupleType _ => true
+    | .ADTType s _ => !sortEq ss s
+    | _ => false
+
+/-- The types whose values are of one class where they have the same results, where the parameters of the
+functions are of `arg`. -/
+def byResultsTo (arg : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  let Gs := madeFamily cs ss 16 [T]
+  Gs.any (tyBeq T) && Gs.all (madeIn arg cs ss Gs)
 
 /-- First-order types, tuples, types of functions whose parameters are of `toldTy`, curried ones
 included, and datatypes that hold such values (`byResults`), given the constructors `cs` and the sorts
@@ -255,6 +259,11 @@ def extTyOf (lo : List Ty) (part on : Bool) (cs : List Constructor) (ss : List A
 
 /-- `extTyOf` of a program. -/
 def extTy [ByResults] (P : Program) : Ty → Bool := extTyOf ByResults.looses (partFns P) ByResults.on (pCs P) (pSs P)
+
+/-- As `extTy`, of datatypes that may come back to themselves through the result of a function too:
+extensionally equal values of such a type are of one class (`csame_of_ext`). -/
+def extTo [ByResults] (P : Program) : Ty → Bool :=
+  byResultsTo (toldTy ByResults.looses (partFns P) ByResults.on (pCs P) (pSs P)) (pCs P) (pSs P)
 
 /-- The types of `toldTy` in the program. -/
 abbrev Told (P : Program) (T : Ty) : Prop := toldTy [] (partFns P) false (pCs P) (pSs P) T = true

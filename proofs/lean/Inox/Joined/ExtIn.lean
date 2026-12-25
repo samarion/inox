@@ -50,10 +50,6 @@ theorem extIn_interps [ByResults] {fs : List FunDef} {cs : List Constructor} {ss
     extIn (.Program fs cs ss is fe ft) T = extIn (.Program fs cs ss is' fe ft) T := rfl
 
 omit hO hTW [KeepsAdmitted O P] in
-theorem inTy_told [ByResults] {P : Program} {T : Ty} (h : ToldR P T) : inTy P T = true := by
-  simp only [inTy, Bool.or_eq_true]; exact .inl h
-
-omit hO hTW [KeepsAdmitted O P] in
 theorem inTy_erase [ByResults] {T : Ty} (h : inTy P T = true) : erase T = T := by
   simp only [inTy, Bool.or_eq_true, Bool.and_eq_true] at h
   rcases h with h | h
@@ -102,9 +98,5 @@ theorem have_types_inTy [ByResults] {Ts : List Ty} (hT : ∀ T ∈ Ts, inTy P T 
 /-- The types of `extIn` are those of `ext_of_csame`. -/
 theorem extIn_of [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} (h : extIn P T = true) : ExtIn O P T :=
   byResults_rec (M := ExtIn O P) (fun h hk => .fo h (.of_foKeys hk)) .tuple (fun hTs hU => .fn (argsIn_of hO hTW hR hTs) hU) .adt h
-
-omit hO hTW [KeepsAdmitted O P] in
-theorem extIn_of_extTy [ByResults] {T : Ty} (h : extTy P T = true) : extIn P T = true :=
-  byResults_mono (fun _ => inTy_told) h
 
 end Inox.Joined

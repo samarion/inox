@@ -59,13 +59,14 @@ theorem Stands.code_eq {q : Ty → Option Value} {T : Ty} {v w : Value} {j : Int
 
 /-- How the link relates the function values of the variables whose extensional equalities it
 lowers to their values in the query: the value of the kind of an integer that stands for them
-(`Stands`) at the erasure of the type `Tk k` of the kind, a type of functions at which those of one
-class are extensionally equal (`ExtIn`), and at which they are values that the classes speak of (`CVal`). At the types of `ExtT`,
+(`Stands`) at the erasure of the type `Tk k` of the kind, a type of functions
+whose values are compared by their results (`ResultTy`), and at which they are values that the classes speak
+of (`CVal`). At the types of `ExtT`,
 extensional equality is the equality of classes, and that of codes where `q` has no value (`noQ`). -/
 def RelK (O : Oracle) (P : Program) (Tk : LK → Ty) (q : Ty → Option Value) (k : LK) (v v' : Value) :
     Prop :=
   (∃ j, v' = kindVal k j ∧ Stands O P q (erase (Tk k)) v j) ∧ (∃ ps b e, v = .ClosureV ps b e) ∧
-    ExtIn O P (erase (Tk k)) ∧ CVal O P (erase (Tk k)) v
+    ResultTy P (erase (Tk k)) ∧ CVal O P (erase (Tk k)) v
 
 /-- Only codes stand for function values. -/
 def noQ : Ty → Option Value := fun _ => none
@@ -85,11 +86,11 @@ variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoheren
 include hO hTW hEC hE
 
 theorem relK_eq [KeepsAdmitted O P] {Tk : LK → Ty} {q q' : Ty → Option Value} {k : LK}
-    {v w v' w' : Value} (hT : ExtT O P (erase (Tk k)))
+    {v w v' w' : Value} (hT : ExtTo O P (erase (Tk k)))
     (hv : RelK O P Tk q k v v') (hw : RelK O P Tk q' k w w') (hq : q (erase (Tk k)) = none)
     (hq' : q' (erase (Tk k)) = none) (h : O.ext_equal P v w = true) : v' = w' := by
   rw [relK_code hv hq, relK_code hw hq',
-    chainCodeT_eq ((ext_iff_csame hO hTW hEC hE hT hv.2.2.2 hw.2.2.2).1 h)]
+    chainCodeT_eq (csame_of_ext hO hTW hEC hE hT hv.2.2.2 hw.2.2.2 h)]
 
 /-- Function values related by `RelK` at kinds of one type to the values of one integer are
 extensionally equal. -/
@@ -109,13 +110,13 @@ theorem relK_code_eq [KeepsAdmitted O P] {Tk : LK → Ty} {q : Ty → Option Val
     (hv : RelK O P Tk q (.code g) v (.IntV i)) (hw : RelK O P Tk q (.code g) w (.IntV j))
     (hq : q (erase (Tk (.code g))) = none) : O.ext_equal P v w = true ↔ i = j := by
   refine ⟨fun h => ?_, fun h => ?_⟩
-  · have := relK_eq hO hTW hEC hE hT hv hw hq hq h
+  · have := relK_eq hO hTW hEC hE hT.extTo hv hw hq hq h
     simpa using this
-  · obtain ⟨⟨_, hi, si⟩, -, hE', tv⟩ := hv
+  · obtain ⟨⟨_, hi, si⟩, -, -, tv⟩ := hv
     obtain ⟨⟨_, hj, sj⟩, -, -, tw⟩ := hw
     simp only [kindVal, Value.IntV.injEq] at hi hj
     subst hi hj h
-    exact relK_ext_of_code hO hTW hEC hE hE' tv tw rfl si sj
+    exact relK_ext_of_code hO hTW hEC hE hT.extIn tv tw rfl si sj
 
 end
 
@@ -127,17 +128,15 @@ theorem relK_code_closure {Tk : LK → Ty} {q : Ty → Option Value} {g : Id} {v
   obtain ⟨⟨_, rfl, -⟩, hc, -⟩ := hv
   exact ⟨hc, _, rfl⟩
 
-/-- A function value at the type of the dispatcher of a kind, a type of `extIn`, is related by
+/-- A function value at the type of the dispatcher of a kind, a type of `ResultTy`, is related by
 `RelK` to the value of the kind of its code. -/
-theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead}
-    [KeepsAdmitted O R.program] {L : Link}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program) {k : LK} {T : Ty} {v : Value}
-    (hk : kindTy R L k = T) (hT : extIn R.program (erase T) = true) (h : FunPlain O R T v)
+theorem relK_of_funPlain {R : Inox.Joined.InputRead} {L : Link} {k : LK} {T : Ty} {v : Value}
+    (hk : kindTy R L k = T) (hT : ResultTy R.program (erase T)) (h : FunPlain O R T v)
     (hv : CVal O R.program (erase T) v)
     {q : Ty → Option Value} : RelK O R.program (kindTy R L) q k v
       (kindVal k (chainCodeT O R.program (erase (kindTy R L k)) v)) := by
   subst hk
-  exact ⟨⟨_, rfl, .inl rfl⟩, funPlain_closure h, extIn_of hO hTW hR hT, hv⟩
+  exact ⟨⟨_, rfl, .inl rfl⟩, funPlain_closure h, hT, hv⟩
 
 
 end Inox.Joined

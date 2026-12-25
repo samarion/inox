@@ -23,7 +23,8 @@ import all Logos.Sexp
 At the types of `toldTy`, the semantics gives the type exactly the values of type-checked closures,
 functions of any order included where functions are partial (`has_type_told`). At the types of
 `extTy`, whose functions have parameters of such types, two values of type-checked closures are
-extensionally equal exactly when they are of one class (`ext_iff_csame`, by `extT_of_extTy`).
+extensionally equal exactly when they are of one class (`ext_iff_csame`, by `extT_of_extTy`). At those of
+`extTo`, extensionally equal values are of one class (`csame_of_ext`, by `extTo_of`).
 -/
 
 namespace Inox.Joined
@@ -93,6 +94,37 @@ theorem has_type_toldR [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} 
 theorem extT_of_extTy [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty}
     (h : extTy P T = true) : ExtT O P T :=
   extT_of_told hO hTW (fun _ hT v => has_type_toldR hO hTW hR hT [] v) h
+
+omit hO hTW [KeepsAdmitted O P] in
+/-- The types of `byResultsTo` are those of `ResT`. -/
+theorem resT_of_to {A : List Ty → Prop} {arg : Ty → Bool} (hA : ∀ Ts : List Ty, (∀ T ∈ Ts, arg T = true) → A Ts) {T : Ty}
+    (h : byResultsTo arg (pCs P) (pSs P) T = true) : ResT A P T := by
+  simp only [byResultsTo, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hT, h⟩ := h
+  generalize madeFamily (pCs P) (pSs P) 16 [T] = Gs at hT h
+  refine ⟨fun T => resFo (pCs P) (pSs P) T = true ∨ T ∈ Gs, fun T hT => ?_, .inr (mem_of_any_tyBeq hT)⟩
+  have fo : resFo (pCs P) (pSs P) T = true → ResF A P (fun T => resFo (pCs P) (pSs P) T = true ∨ T ∈ Gs) T :=
+    fun h => by
+      simp only [resFo, Bool.and_eq_true] at h
+      exact .fo h.1 (.of_foKeys h.2)
+  rcases hT with hT | hT
+  · exact fo hT
+  have h := h T hT
+  simp only [madeIn, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
+  rcases h with h | ⟨hp, h⟩
+  · exact fo h
+  replace hp := fun F hF => (hp F hF).imp_right mem_of_any_tyBeq
+  split at h
+  · exact .fn (hA _ (by simpa using h)) (hp _ (by simp [madeOf]))
+  · exact .tuple hp
+  · exact .adt (by simpa using h) fun hc hF => hp _ (mem_fieldTysOf hc hF)
+  · cases h
+
+/-- The types of `extTo` are those of `csame_of_ext`. -/
+theorem extTo_of [ByResults] (hR : ByResults.on → ResTold O P) {T : Ty} (h : extTo P T = true) : ExtTo O P T :=
+  resT_of_to (fun Ts hTs xs => by
+    rw [Inox.Lowered.have_types_iff hO hTW, vals_iff_forall₂]
+    exact forall₂_congr_mem fun v _ T hm => has_type_toldR hO hTW hR (hTs T hm) [] v) h
 
 omit hO hTW in
 theorem toldR_erase [ByResults] {T : Ty} (h : ToldR P T) : erase T = T := toldTy_erase h
