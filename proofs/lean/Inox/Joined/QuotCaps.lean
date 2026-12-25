@@ -38,46 +38,6 @@ the decoding gives of its lowering (`dec_coll`), and of its erased type as the q
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
-/-- The kinds of the elements of sets and the keys of maps that a lambda may capture next to quotients:
-those of the scalar types of `capScalar`, whose values are primitive and that the semantics compares as
-values. -/
-def scK : LK → Bool
-  | .int | .bool | .real | .str | .sbv _ => true
-  | .bv s _ => !s
-  | _ => false
-
-/-- The type of the values of a kind of `scK`. -/
-def scTy : LK → Ty
-  | .int => .IntegerType
-  | .bool => .BooleanType
-  | .real => .RealType
-  | .str => .StringType
-  | .sbv w => .BVType true w
-  | .bv _ w => .BVType false w
-  | _ => .UnitType
-
-theorem scTy_spec {k : LK} (h : scK k = true) (τ : List (Id × Id)) (ds : Insts) (cg : List (Ty × Id)) :
-    capScalar (scTy k) = true ∧ elemTy (scTy k) = true ∧ argK τ ds cg (scTy k) = k := by
-  cases k <;> simp_all [scK, scTy, capScalar, elemTy, argK, valK]
-
-/-- Values of a kind of `scK` that are distinct where they are primitive are distinct for the
-semantics, in any program. -/
-theorem dist_scK {O : Oracle} (hO : O.Sound) (τ : List (Id × Id)) (ds : Insts) (cg : List (Ty × Id))
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {e : LK} (he : scK e = true) {xs : List Value}
-    (hx : ∀ x ∈ xs, Has T Cd e x) (hn : prims_distinct xs = true) (Q : Program) : Dist O Q xs := by
-  obtain ⟨hs, hel, hk⟩ := scTy_spec he τ ds cg
-  have hb : ∀ x ∈ xs, baseV (scTy e) x = true := fun x hm => by
-    have h := hx x hm
-    rw [← hk] at h
-    exact (has_scalar hs h).1
-  have ht : TCVEA (.none O) Q (scTy e) xs := by
-    clear hn hx
-    induction xs with
-    | nil => exact .nil
-    | cons x xs ih =>
-      exact .cons (.base (hb x List.mem_cons_self)) (ih fun y hy => hb y (List.mem_cons_of_mem _ hy))
-  exact ⟨0, distinct_of_prims hO hel Q 0 ht hn⟩
-
 mutual
 /-- The kinds of the values that a lambda may capture next to quotients, other than those of function
 values: those without function values whose sets have elements and whose maps have keys of `scK`, and

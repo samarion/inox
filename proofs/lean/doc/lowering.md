@@ -494,8 +494,9 @@ with the lets around it (`letsFn`, `lamAt_code`), and whose bodies the query sta
 (`quotLiftOk`, `bodyReads_lets`), also where Inox doesn't give their closures the type of the lambda since it
 can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
-`Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. The lambdas of the query also capture tuples of these
-(`Link.capsPlain`), and those lifted to functions sets and maps of integers, Booleans, reals, strings and
+`Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. The lambdas of the query also capture tuples of these, and sets
+and maps of integers, Booleans, reals, strings and unsigned bit-vectors (`capSetMap`, `Link.capsPlain`), and
+those lifted to functions sets and maps of integers, Booleans, reals, strings and
 unsigned bit-vectors (`collIdB`) and values of datatypes without quotients, of instances that have no types to
 check (`plainPairsB`) or of `flatInsts` (`flatCapB`, by `flat_up`), as the query's values of these are
 lowerings of values of the input (`quotCapB`, `Certify/QuotLams.lean`). Lifted lambdas that capture values of
