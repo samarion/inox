@@ -24,18 +24,6 @@ open Smtm
 @[inline] def ptrTerm (a b : SmtTerm) (k : Unit → Decidable (a = b)) : Decidable (a = b) :=
   withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b k
 
-/-- The equality of two names, by their pointers first. -/
-@[inline] def ptrName (a b : SmtEval.native_String) : Decidable (a = b) :=
-  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance
-
-/-- The equality of two types, by their pointers first. -/
-@[inline] def ptrType (a b : SmtType) : Decidable (a = b) :=
-  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance
-
-/-- The equality of two declarations, by their pointers first. -/
-@[inline] def ptrDecl (a b : SmtDatatypeDecl) : Decidable (a = b) :=
-  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance
-
 /-- The equality of `t` and `u`, whose parts are `a` and `c`, and `b` and `d`. -/
 @[inline] def eqBoth {α β γ : Type} {a b : α} {c d : β} {t u : γ} (h : t = u ↔ a = b ∧ c = d)
     (p : Decidable (a = b)) (q : Unit → Decidable (c = d)) : Decidable (t = u) :=
@@ -44,6 +32,80 @@ open Smtm
   | isTrue hp => match q () with
     | isFalse hq => isFalse fun e => hq (h.mp e).2
     | isTrue hq => isTrue (h.mpr ⟨hp, hq⟩)
+
+/-- The equality of names, character by character. -/
+def nameEq : (s t : SmtEval.native_String) → Decidable (s = t)
+  | [], [] => isTrue rfl
+  | a :: s, b :: t => eqBoth (by simp) (Nat.decEq a b) fun _ => nameEq s t
+  | [], _ :: _ => isFalse (by simp)
+  | _ :: _, [] => isFalse (by simp)
+
+/-- The equality of two names, by their pointers first. -/
+@[inline] def ptrName (a b : SmtEval.native_String) : Decidable (a = b) :=
+  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => nameEq a b
+
+mutual
+/-- The equality of types, which compares the pointers of their parts first. -/
+def tyEq : (T U : SmtType) → Decidable (T = U)
+  | .None, .None | .Bool, .Bool | .Int, .Int | .Real, .Real | .RegLan, .RegLan | .Char, .Char => isTrue rfl
+  | .Map A B, .Map A' B' => eqBoth (by simp)
+      (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) A A' fun _ => tyEq A A')
+      fun _ => withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) B B' fun _ => tyEq B B'
+  | .FunType A B, .FunType A' B' => eqBoth (by simp)
+      (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) A A' fun _ => tyEq A A')
+      fun _ => withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) B B' fun _ => tyEq B B'
+  | .Set A, .Set B =>
+    match withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) A B fun _ => tyEq A B with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse fun e => h (by simpa using e)
+  | .Datatype s d, .Datatype s' d' => eqBoth (by simp) (ptrName s s')
+      fun _ => withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) d d' fun _ => declEq d d'
+  | .TypeRef s, .TypeRef s' =>
+    match ptrName s s' with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse fun e => h (by simpa using e)
+  | T, U => if h : T.ctorIdx = U.ctorIdx then instDecidableEqSmtType T U else isFalse fun e => h (by rw [e])
+
+/-- The equality of the fields of constructors, which compares the pointers of their parts first. -/
+def consEq : (c d : SmtDatatypeCons) → Decidable (c = d)
+  | .unit, .unit => isTrue rfl
+  | .cons T c, .cons U d => eqBoth (by simp)
+      (withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) T U fun _ => tyEq T U) fun _ => consEq c d
+  | .unit, .cons _ _ => isFalse (by simp)
+  | .cons _ _, .unit => isFalse (by simp)
+
+/-- The equality of datatypes, which compares the pointers of their parts first. -/
+def dtEq : (c d : SmtDatatype) → Decidable (c = d)
+  | .null, .null => isTrue rfl
+  | .sum c d, .sum c' d' => eqBoth (by simp) (consEq c c') fun _ => dtEq d d'
+  | .null, .sum _ _ => isFalse (by simp)
+  | .sum _ _, .null => isFalse (by simp)
+
+/-- The equality of declarations, which compares the pointers of their parts first. -/
+def declEq : (c d : SmtDatatypeDecl) → Decidable (c = d)
+  | .nil, .nil => isTrue rfl
+  | .cons s c d, .cons s' c' d' => eqBoth (by simp) (ptrName s s')
+      fun _ => eqBoth (t := (c, d)) (u := (c', d')) (by simp) (dtEq c c')
+      fun _ => withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) d d' fun _ => declEq d d'
+  | .nil, .cons _ _ _ => isFalse (by simp)
+  | .cons _ _ _, .nil => isFalse (by simp)
+end
+
+@[csimp] theorem decEq_eq_tyEq : @instDecidableEqSmtType = @tyEq := by
+  funext T U
+  exact Subsingleton.elim _ _
+
+@[csimp] theorem decEq_eq_declEq : @instDecidableEqSmtDatatypeDecl = @declEq := by
+  funext c d
+  exact Subsingleton.elim _ _
+
+/-- The equality of two types, by their pointers first. -/
+@[inline] def ptrType (a b : SmtType) : Decidable (a = b) :=
+  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance
+
+/-- The equality of two declarations, by their pointers first. -/
+@[inline] def ptrDecl (a b : SmtDatatypeDecl) : Decidable (a = b) :=
+  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ => inferInstance
 
 /-- The equality of terms, which compares the pointers of their parts first. -/
 def termEq : (t u : SmtTerm) → Decidable (t = u)
