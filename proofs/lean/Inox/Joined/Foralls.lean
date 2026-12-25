@@ -4194,7 +4194,7 @@ def mergeKeyCheck (D : List Data) (cs : List Constructor) : Ty → Bool
 the input has no function for them: the typing symbols. -/
 def typingSyms (r : TermSteps) (L : Link) : List Id :=
   ((freeSigs r).filter fun s => !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
-    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
+    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.ψr.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
     L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
 
 /-- The function `m.g` of the equations merges maps, with `m.h` and `m.c`: its body is of
