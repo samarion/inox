@@ -290,9 +290,11 @@ theorem Silent.set {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : Te
     simp only [silentOk, Bool.and_eq_true] at hok
     exact (eval_setConst hs M v u ((queryTerm_spec hok.2.2).1 s T hΓ)).symm
 
+omit [FunTyping] [FunCodes] in
 theorem silents_ok {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps} :
     ∀ p ∈ silents D S Γ r, silentOk D S Γ r p = true := fun _ hp => (List.mem_filter.mp hp).2
 
+omit [FunTyping] [FunCodes] in
 theorem mem_silents {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {r : TermSteps}
     {p : native_String × SmtType} {o : Option SmtTerm} (h : (silents D S Γ r).lookup p = some o) :
     (p, o) ∈ silents D S Γ r := mem_of_lookup h
