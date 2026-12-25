@@ -502,7 +502,8 @@ with the lets around it (`letsFn`, `lamAt_code`), and whose bodies the query sta
 can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
 `Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. The lambdas of the query also capture tuples of these, and sets
-and maps of integers, Booleans, reals, strings and unsigned bit-vectors (`capSetMap`, `Link.capsPlain`), and
+and maps of integers, Booleans, reals, strings and unsigned bit-vectors, the maps with keys of a type without a count
+(`capSetMap`, `Link.capsPlain`), and
 any variable of the link at the kind at which the lambda captures it, such as one of a datatype, whose value
 the link relates to that of the query (`EnvOk`); their bodies read signed bit-vectors through the signed view
 of the variable of the query (`quotCapCtx`). Those
