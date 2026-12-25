@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 25, 2026, 03:45 (Zurich).
+Last update: December 25, 2026, 03:33 (Zurich).
 
 ## The goal
 
@@ -121,7 +121,7 @@ equal arguments.
 
 ## Changes
 
-- **December 25, 03:45.** The next batch is merged and its full build is running.
+- **December 25, 03:33.** The next batch is merged and its full build is running.
 - **December 25, 03:25.** The full build of `1819c60db` passes, and `proof-lines-merged` moves to it. No certificate is lost, and two more are
   proved. New: the check of quotients covers the inputs that the common branch had lost, quantifiers over sets and maps in
   the bodies of functions, sets of functions as arguments of witnesses, and division of literals.

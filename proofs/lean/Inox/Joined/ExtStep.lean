@@ -316,7 +316,7 @@ theorem lamStep_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Call
 theorem stepSide_same (hO : O.Sound) (hTW : O.Answered) {gt : Expr → List (Callee × List Ty × List Ty × Ty)}
     (hG : ∀ e, GTSub P (gt e)) {Γ : List (Id × Ty)} {s : Step} {p : List Nat} {a b a' : Expr}
     (h : stepSide (pCs P) (pSs P) gt (progFuns P) Γ s p a b = some a') :
-    ∃ n S T, closedTys (progFuns P) (pCs P) (pSs P) S = true ∧ T ∈ S ∧ ∀ env, CtxH O P Γ env →
+    ∃ n S T, argTysClosed (progFuns P) (pCs P) (pSs P) S = true ∧ T ∈ S ∧ ∀ env, CtxH O P Γ env →
       ∀ m v w, feval noGraph O P m env a = .Ok v → feval noGraph O P m env b = .Ok w →
         ∃ k v', feval noGraph O P k env a' = .Ok v' ∧ SameUpTo O P n v v' ∧ TCW O P T v ∧ TCW O P T w := by
   simp only [stepSide, Option.ite_none_right_eq_some, Option.bind_eq_some_iff, Bool.and_eq_true] at h
