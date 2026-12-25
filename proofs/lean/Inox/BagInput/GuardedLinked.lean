@@ -6,6 +6,7 @@ public import Inox.BagInput.Linked
 public import Inox.BagInput.GuardedInput
 public import Inox.Joined.FnLink
 public import Inox.Joined.OfTyAll
+public import Inox.BagInput.CongruentVars
 import all Inox.Semantics
 
 @[expose] public section
@@ -119,5 +120,35 @@ theorem no_solution_of_admCheck_any {O : Oracle} (hO : O.Sound) (hR : O.Respects
     intro vs hv
     exact no_solution_of_admCheck h1 h2 h3 h4 h5 h6 h hK _ hid' hIP' hfit' hit' (guardsOk_guardInterps hO hit)
       (hno _) vs (hs vs hv)
+
+/-- **`no_solution_of_admCheck_any` where the encoded input only has no congruent solutions**: where the
+variables of the encoded input are of types of `congruentTysB`, its solutions are congruent wherever the
+representations of its quotients make values of their types in the empty environment
+(`congruentValues_of_solution`), so that `hno` only has to refute those. -/
+theorem no_solution_of_admCheck_congruent {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
+    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
+    {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
+    (hid : InterpsDeclared { R0 with interps := is })
+    (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
+    (hfit : InputRead.SigsFit { R0 with interps := is })
+    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (hX : Re.total = true → GuardTransfer O C R0 Re is)
+    (hck : congruentTysB Re.program (Re.vars.map fun p => Re.tyOf p.1 p.2) = true)
+    (hno : ∀ js : List Interpretation, ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
+      KeepsAdmitted O1 (withInterps C { R0 with interps := js } Re).program →
+      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := js } Re) →
+      InputRead.SigsFit (withInterps C { R0 with interps := js } Re) →
+        ∀ vs, (RepsClosed O1 (withInterps C { R0 with interps := js } Re).program →
+          InputRead.CongruentValues O1 (withInterps C { R0 with interps := js } Re) vs) →
+          ¬ InputSolution O1 (withInterps C { R0 with interps := js } Re) vs) :
+    ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
+  have hck' : ∀ js, congruentTysB (withInterps C { R0 with interps := js } Re).program
+      ((withInterps C { R0 with interps := js } Re).vars.map fun p =>
+        (withInterps C { R0 with interps := js } Re).tyOf p.1 p.2) = true := fun js => by
+    refine (congruentTysB_congr ?_ ?_ _).trans hck <;> rfl
+  exact no_solution_of_admCheck_any hO hR hE hTA hTW hLL h hK is hid hIP hfit hit hX
+    fun js O1 h1 h2 h3 h4 h5 h6 h7 vs hs => hno js O1 h1 h2 h3 h4 h5 h6 h7 vs
+      (fun hRC => congruentValues_of_solution h1 h2 (h4 _) (hck' js) hRC hs) hs
 
 end Inox.BagInput
