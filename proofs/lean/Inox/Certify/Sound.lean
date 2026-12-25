@@ -14,6 +14,7 @@ public import Inox.Joined.CollDistinct
 public import Inox.Joined.KeptAdmitted
 public import Inox.Joined.ApplyLams
 public import Inox.BagInput.CheckInput
+public import Inox.BagInput.GuardedLinked
 public import Inox.Certify.SelfsLaws
 import all Inox.Semantics
 import all Cpc.Logos
@@ -188,7 +189,9 @@ theorem callsTyped_foResults {O : Oracle} (hO : O.Sound) (hTA : O.Answered) {C :
     simp only [Inox.BagInput.genKeep, Bool.and_eq_true] at hk
     exact foResTy_tyAt (h3.resolve_left (by simp [hk.1])) _
   · obtain ⟨u, -, he⟩ := List.mem_filterMap.1 hb
-    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he
+    obtain ⟨_, _, _, _, _, _, he', hi⟩ := Inox.BagInput.guardedInterp_spec he
+    cases hi
+    obtain ⟨-, rfl, -⟩ := Inox.BagInput.encInterp_spec he'
     have ht : tparams = [] := List.eq_nil_of_length_eq_zero hl
     subst ht
     simp only [List.zip_nil_left, tyAt_nil]
@@ -456,8 +459,10 @@ theorem varsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       split at h
       · next hK =>
         obtain ⟨⟨hK, hun⟩, hnone⟩ := by simpa only [Bool.and_eq_true] using hK
-        refine Inox.BagInput.no_solution_of_admCheck hO hRsp hEC (hTW R0.program) hAA hLL hv hK is hfit.declared hfit.pure hfit.sigs hit
-          fun O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
+        have hX : Re.total = true → Inox.BagInput.GuardTransfer O C R0 Re is :=
+          sorry /- OPEN: guardTransfer_parts asks for the agreement of evaluation across the guarded interpretations -/
+        refine Inox.BagInput.no_solution_of_admCheck_any hO hRsp hEC (hTW R0.program).toAnswered hAA hLL hv hK is hfit.declared
+          hfit.pure hfit.sigs hit hX fun js O1 h1 h2 h3 h4 hKA hit1 hfit1 => ?_
         let _ : ByResults := ⟨false, [], []⟩
         exact fun vs => linkedWhy_sound sound hty h1 h3 h2 h4 hAccept hr htrust
           (fun on => by cases on) (by simpa using h) (Nat.zero_le _) _ ⟨hit1, hfit1⟩ hKA (selfsB_sound hnone _) vs
@@ -725,6 +730,7 @@ theorem quotNegWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Lo
   obtain ⟨hG, hcl⟩ := genericB_ok (R := { R.negated with interps := is })
     ((genericB_interps _ _).trans hgen) hfit'
   have := keepsAdmitted_of_lists hO hTW hLL hAL (hP ▸ hG) (hP ▸ hcl) hIP
+  have : InterpsOk O { R with interps := is } := ⟨hit, hfit⟩
   obtain ⟨-, vs', hS', hC'⟩ := inputSolution_negated hO hRsp (hTW _) (fun on => by cases on) hn' (fun hq => (hA hq).1) hC hS
   rw [negated_interps] at hS' hC'
   refine quotLinkedWhy_sound sound hty hO hEC hRsp hTW hLL hAccept hassums htr h is (hP ▸ hAL) hfit'
