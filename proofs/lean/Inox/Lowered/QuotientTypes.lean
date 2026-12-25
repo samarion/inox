@@ -24,7 +24,7 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Semantics.Intended (resolveT)
 open Inox.Quotient (HasS HasE Laws TypedRep CmpArgs SortsCmp ctorSort fieldTys fieldShapes cmpT shapeT shapeA
-  hasS_of_hasE hasE_of_type leastX classGraph QuotientAssumption)
+  hasS_of_hasE hasE_of_type leastX classGraph QuotientAssumption AgreesX)
 
 mutual
 /-- The type of the values of a kind whose equality is kept. -/
@@ -523,7 +523,9 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     {code : Id → Value → Prop}
     {codes : Int → Option (Value → Prop)} {C : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop}
-    {N : LK → Value → Prop} (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
+    {N : LK → Value → Prop} {ch ch' : Value → Value}
+    (hch : AgreesX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps) ch)
+    (hO : O.Sound) (hT : O.TypingWF P0) (hC : Ctors Ps P S)
     (hQt : QuotKinds Ps S.kinds Et D σ) (hKt : KindTys Ps S.kinds Et D σ)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : KindTys Ps S.kinds E D σ)
     (hE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
@@ -537,25 +539,22 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {Et E
     (hsep : S.invSep = true)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env)
     (hS : SortsCmp C Ps) (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
-    (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I Pr)
-    (hcon : ConstructsTyped (classGraph O Ps
-      (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) O Ps
+    (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs Ans I Pr ch')
+    (hcon : ConstructsTyped (classGraph O Ps ch A Ans) O Ps
       S.kinds Et)
-    (hsig : QuotSig (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G
+    (hsig : QuotSig (classGraph O Ps ch A Ans) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT E
-      (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) N)
+      ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT E ch N)
     {H : LK → Prop} (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps))) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
-    (hcall : InvSound (classGraph O Ps (leastX O Ps (fieldShapes Ps)
-      (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
+    (hcall : InvSound (classGraph O Ps ch A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT) (hqty : ∀ T, S.qtys T = none) :
-    Source (classGraph O Ps (leastX O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A Ans) G O Ps P S
+    Source (classGraph O Ps ch A Ans) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds Et, fun _ => True⟩ CT :=
-  source_of_assumption hO hC hE (fun hc hk hs => hP hc hk (.inl hs)) hQ
+  source_of_assumption hch hO hC hE (fun hc hk hs => hP hc hk (.inl hs)) hQ
     (repKinds_typed hT hO hQt hKt hQ hK (fun _ => .rfl) (fun _ => trivial) hS hcmp hBb hKb hcmpb hrb
       fun hc hk hs hx => hA.boolRep hc (hP hc hk (.inr hs)) hx)
     hcl (constructsOk_typed hQt hKt (fun _ => .rfl) hcon)

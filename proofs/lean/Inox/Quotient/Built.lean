@@ -172,9 +172,14 @@ theorem calls_class (hch : Choice O P D.F Rep ch) :
     fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨?_, ?_⟩, ?_, ?_, ?_,
     fun h => ⟨sel_classGraph_none h, sel_classGraph_none h⟩,
     fun hq => ⟨select_classGraph_plain hq _ _, select_classGraph_plain hq _ _⟩⟩
-  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
-    obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
-    exact ans hA hf (.inr hE) hr hv
+  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
+    rcases h.answered hE with hA | hH
+    · obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 hA
+      exact ans hA hf (.inr hE) hr hv
+    · obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf (.inr hE) ht hr
+        ((fcall_heldBy hH _ _ _ _).symm.trans hv)
+      obtain ⟨N, hN⟩ := hw
+      exact ⟨w, ⟨N, fun m hm => (fcall_heldBy hH _ _ _ _).trans (hN m hm)⟩, r⟩
   · cases hr : readFn P f with
     | some sel => exact .inl fun _ hE _ _ _ => absurd hE ((h.noRead hr).2 _ _ _).1
     | none =>

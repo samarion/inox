@@ -604,12 +604,16 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   /-- `QuotientAssumption`, of the representations that are compared (`cmpSorts`), for the program of `R`
   and the constraints on its variables that are lowered. Where the input has variables of functions,
   these are congruent, and the solver answers their applications by the results. The equivalences that
-  the reader doesn't read as predicates (`R.props`) give Booleans. -/
-  quots : QuotientAssumption (LinkRep (cmpSorts R.program) O R.program) O R.program (fieldShapes R.program)
-    (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
-    (fun f => R.hasFns = true →
-      CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
-    (fun f => R.props.contains f = true)
+  the reader doesn't read as predicates (`R.props`) give Booleans. The members of the classes that the
+  solver reads are the least ones of the classes of the values of the types of their sorts, and any of
+  the others. -/
+  quots : ∃ ch, Inox.Quotient.AgreesX O R.program (fieldShapes R.program)
+      (LinkRep (cmpSorts R.program) O R.program) ch ∧
+    QuotientAssumption (LinkRep (cmpSorts R.program) O R.program) O R.program (fieldShapes R.program)
+      (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
+      (fun f => R.hasFns = true →
+        CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
+      (fun f => R.props.contains f = true) ch
   /-- The semantics decides the propositions that the equivalences that the reader reads as predicates
   give on representations. -/
   decided : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
@@ -633,14 +637,14 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     ∀ us, us.length = ts.length → (∀ (i : Nat) t a, ts[i]? = some t → us[i]? = some a →
       GoodArg O R.program (LinkRep (cmpSorts R.program) O R.program) t a) →
     ∀ n v, fapply noGraph O R.program n (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) us = .Ok v →
-      BodyReads (srcGraph (cmpSorts R.program) O R.program (fun _ => none) (R.Answers O)) O R.program u ps b
+      BodyReads (linkSrc (cmpSorts R.program) O R (R.Answers O)) O R.program u ps b
         (capture (.Env tys vs) (.Lambda ps b)) us v
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
   results: the solver reads the one that the value is built from. This is false of an input that reaches
   a function that tells the members of a class apart, as one that returns the representation does. -/
   builts : ∀ B, R.BuiltForm O B →
     Inox.Quotient.BuiltWith (fun v w => Inox.Quotient.Veq O R.program v w true) O R.program
-      (LinkRep (cmpSorts R.program) O R.program) (leastRep (cmpSorts R.program) O R.program)
+      (LinkRep (cmpSorts R.program) O R.program) (linkCh (cmpSorts R.program) O R (R.Answers O))
       (fun _ => none) [B] (R.Answers O)
       (fun f => R.hasFns = true →
         CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
@@ -744,7 +748,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   have hLams := (hA hHQ).lams
   have hReads := (hA hHQ).lamReads
   have hdec := (hA hHQ).decided
-  have hA := (hA hHQ).quots
+  obtain ⟨ch, hch, hA⟩ := (hA hHQ).quots
+  have hRd := linkCh_reads (F := R.Answers O) hch hA.reads
   have hlc : lamsClosed R r L = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
     exact hchk.2.2
@@ -763,7 +768,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [Bool.and_eq_true] at hl
     simpa [hQL] using hl.1.2.1
   have hHG : HeldOn (linkSrc (cmpSorts R.program) O R (R.Answers O)) R.funs R.ctors R.sorts :=
-    heldOn_srcGraph fun f hf => ⟨by
+    heldOn_classGraph' fun f hf => ⟨by
       simp only [quotLinkCheck, Bool.and_eq_true] at hq
       have := List.all_eq_true.mp hq.1.1.1.1.1.1.1.1.2 f (List.contains_iff_mem.mp hf)
       rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
@@ -911,7 +916,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       rw [hT] at hT'; cases hT'
       exact hc) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
-    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hdec
+    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hRd hdec
     hFc0 hFn0
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
     (constructsTyped_flat t1 hTW hO hheld hHG ?_) hTc hTot hSol hI ?_ ?_ ?_ hOwnS hdflt hInvS hUp

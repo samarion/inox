@@ -51,7 +51,7 @@ variable {O : Oracle} {P : Program} {A : Id → Option (List Ty)} {ch : Value �
 
 /-- The invariant `i` is answered at the type arguments `θ` by the graph that answers `A`. -/
 def Answered (O : Oracle) (P : Program) (A : Id → Option (List Ty)) (i : Id) (θ : List Ty) : Prop :=
-  readFn P i = none ∧ ∃ θ', A i = some θ' ∧ tag O [] θ' = θ
+  (readFn P i = none ∧ ∃ θ', A i = some θ' ∧ tag O [] θ' = θ) ∨ HeldBy P A i
 
 /-- What is constructed where the chosen members are read, whatever is known of what is assumed, is
 the value of the constructor, whose invariant holds in the program if the graph answers it. -/
@@ -99,9 +99,10 @@ theorem inv_graph (hO : O.Sound) {F : Value → Prop} {X : Asm} (hX : X.Le (asmC
       exact ⟨r, hr, e.2⟩
   refine ⟨h1, fun k s fs m ys i eq hc hs => ?_⟩
   obtain ⟨r, h3, h4⟩ := h2 hc hs
-  obtain ⟨hr, θ', hθ, ht⟩ := hA hc hs
-  obtain ⟨-, m, hm⟩ := (classGraph_answered hr hθ hO).1 h3
-  exact ⟨θ', [], m, r, ht, hm, h4⟩
+  rcases hA hc hs with ⟨hr, θ', hθ, ht⟩ | hH
+  · obtain ⟨-, m, hm⟩ := (classGraph_answered hr hθ hO).1 h3
+    exact ⟨θ', [], m, r, ht, hm, h4⟩
+  · exact ⟨tps, tys, n, r, rfl, (fcall_heldBy hH _ _ _ _).symm.trans h3, h4⟩
 
 end
 
@@ -404,11 +405,12 @@ theorem constructed_checked {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)}
   have hC' := hC
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hC
   obtain ⟨rfl, hh⟩ := inv_graph hO hX (fun h1 h2 => by
-    obtain ⟨θ', h3, h4⟩ := inv_ok hO ha h1 h2
-    refine ⟨?_, θ', h3, h4⟩
-    have := hC.1.1.2 _ (A_mem h3)
-    simp only [Decls.ansOk, Bool.and_eq_true, Option.isNone_iff_eq_none, readB_eq] at this
-    exact this.1) hv
+    rcases inv_ok hO ha h1 h2 with ⟨θ', h3, h4⟩ | hH
+    · refine .inl ⟨?_, θ', h3, h4⟩
+      have := hC.1.1.2 _ (A_mem h3)
+      simp only [Decls.ansOk, Bool.and_eq_true, Option.isNone_iff_eq_none, readB_eq] at this
+      exact this.1
+    · exact .inr hH) hv
   exact typed_checked hT hO hC' hI hP hh (simple_eraseA _) hc hd hs hf hl hx hp
 
 /-- So has a value whose invariant isn't answered, but has a declared type (`Decls.invSig`), so that

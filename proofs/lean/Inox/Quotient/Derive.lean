@@ -3,6 +3,7 @@ module
 
 public import Inox.Quotient.Contract
 public import Inox.Quotient.Fundamental
+public import Inox.Quotient.Held
 import all Inox.Semantics
 
 @[expose] public section
@@ -277,16 +278,18 @@ structure Checked (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty �
   /-- The representations are those of equivalences of the program. -/
   sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
   /-- The invariants of the constructors with a law, and of those that templates build values with,
-  are answered. -/
+  are answered, or read no representation where no function that they call is answered
+  (`HeldBy`). -/
   inv : ∀ {c θ k s fs n tparams i eq}, (∃ g Ts, D.CLaw c θ g Ts) ∨ D.Con c θ →
     lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort n tparams (some i) eq) →
-        ∃ θ', A i = some θ' ∧ tag O [] θ' = θ
+        (∃ θ', A i = some θ' ∧ tag O [] θ' = θ) ∨ HeldBy P A i
   /-- The read functions are only called to read. -/
   noRead : ∀ {f sel}, readFn P f = some sel →
     A f = none ∧ ∀ tys Ts U, ¬ D.Body f tys Ts U ∧ ¬ D.Law f tys Ts U
-  /-- The functions with a law are answered. -/
-  answered : ∀ {f tys Ts U}, D.Law f tys Ts U → A f ≠ none
+  /-- The functions with a law are answered, or read no representation where no function that they
+  call is answered (`HeldBy`). -/
+  answered : ∀ {f tys Ts U}, D.Law f tys Ts U → A f ≠ none ∨ HeldBy P A f
   /-- The functions that are answered are called at the type arguments that `A` gives them. -/
   inst : ∀ {f θ g tparams params ptypes r body tys Ts U}, A f = some θ →
     lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
@@ -620,13 +623,18 @@ theorem inv_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List
     (hv : fconstruct (classGraph O P ch A F) O P n (.Env tys vars) c tps xs = .Ok v) :
     InvHolds O P c (tag O tys tps) xs := by
   intro k s fs m tparams inv eq hk hs
-  obtain ⟨θ', hA, ht⟩ := h.inv hc hk hs
-  have hnr : readFn P inv = none := by
-    cases hr : readFn P inv with
-    | none => rfl
-    | some sel => rw [(h.noRead hr).1] at hA; cases hA
-  have ans := fun n' r => (classGraph_answered (F := F) (ch := ch) (X := asmC (classGraph O P ch A F) O P)
-    (n := n') (tps := tps) (tys := tys) (vs := [.ADTV c (tag O tys tps) xs]) (v := r) hnr hA hO).1
+  have ans : ∀ n' r, fcallA (asmC (classGraph O P ch A F) O P) (classGraph O P ch A F) O P n' inv tps tys
+      [.ADTV c (tag O tys tps) xs] = .Ok r → ∃ θ' tys' m, tag O tys' θ' = tag O tys tps ∧
+        fcall noGraph O P m inv θ' tys' [.ADTV c (tag O tys tps) xs] = .Ok r := by
+    intro n' r hr
+    rcases h.inv hc hk hs with ⟨θ', hA, ht⟩ | hH
+    · have hnr : readFn P inv = none := by
+        cases hr : readFn P inv with
+        | none => rfl
+        | some sel => rw [(h.noRead hr).1] at hA; cases hA
+      obtain ⟨-, m, hm⟩ := (classGraph_answered (F := F) (ch := ch) hnr hA hO).1 hr
+      exact ⟨θ', [], m, ht, hm⟩
+    · exact ⟨tps, tys, n', rfl, (fcall_heldBy hH _ _ _ _).symm.trans hr⟩
   cases P with
   | Program fs' cs ss is eqm ft =>
   simp only [ctors, sorts] at hk hs
@@ -634,8 +642,8 @@ theorem inv_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List
   simp only [hk, hs, env_types] at hv
   split at hv <;> try cases hv
   next r hr =>
-  obtain ⟨-, m, hm⟩ := ans _ _ hr
-  refine ⟨θ', [], m, r, ht, hm, ?_⟩
+  obtain ⟨θ', tys', m, ht, hm⟩ := ans _ _ hr
+  refine ⟨θ', tys', m, r, ht, hm, ?_⟩
   split at hv
   · exact .inl rfl
   · exact .inr ⟨_, _, rfl⟩
@@ -646,7 +654,12 @@ theorem build_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : Li
     Ev (fun m => fconstruct (classGraph O P ch A F) O P m (.Env tys vars) c tps xs)
       (.ADTV c (tag O tys tps) xs) :=
   construct_of hv fun {k s fs n tparams i eq} hk hs H => by
-    obtain ⟨θ', hA, ht⟩ := h.inv (.inr hc) hk hs
+    rcases h.inv (.inr hc) hk hs with ⟨θ', hA, ht⟩ | hH
+    swap
+    · obtain ⟨m, r, h1, h2⟩ := H tps tys rfl
+      refine ⟨r, ⟨m, fun m' hm => ?_⟩, h2⟩
+      dsimp only; rw [fcall_heldBy hH]
+      exact (fcall_mono_all hO hm _ _ _ _).ok h1
     have hnr : readFn P i = none := by
       cases hr : readFn P i with
       | none => rfl
@@ -675,9 +688,13 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
     fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_, ?_, ?_,
     fun h => ⟨rfl, sel_classGraph_none h⟩,
     fun hq => ⟨Graph.select_reads _ _ _ _, select_classGraph_plain hq _ _⟩⟩
-  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
-    obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
-    exact ans hA hf (.inr hE) hr hv
+  · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
+    rcases h.answered hE with hA | hH
+    · obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 hA
+      exact ans hA hf (.inr hE) hr hv
+    · obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf (.inr hE) ht hr hv
+      obtain ⟨N, hN⟩ := hw
+      exact ⟨w, ⟨N, fun m hm => (fcall_heldBy hH _ _ _ _).trans (hN m hm)⟩, r⟩
   · cases hr : readFn P f with
     | some sel =>
       exact .inl fun _ hE _ _ _ => absurd hE ((h.noRead hr).2 _ _ _).1
@@ -758,8 +775,11 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
     fun h => ⟨sel_classGraph_none h, rfl⟩,
     fun hq => ⟨select_classGraph_plain hq _ _, Graph.select_reads _ _ _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
-    obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
-    exact ans hA hf (.inr hE) ht hr hv
+    rcases h.answered hE with hA | hH
+    · obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 hA
+      exact ans hA hf (.inr hE) ht hr hv
+    · exact calls_ok hO hL h.ok (calls_self hO hL h) f hf (.inr hE) ht hr
+        ((fcall_heldBy hH _ _ _ _).symm.trans hv)
   · cases hr : readFn P f with
     | some sel =>
       exact .inl fun _ hE _ _ _ => absurd hE ((h.noRead hr).2 _ _ _).1

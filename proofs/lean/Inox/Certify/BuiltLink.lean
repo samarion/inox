@@ -346,7 +346,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
       (.ADTV q.c [] [m']) a) :
     HasV (dataOf r) m' (kindLowTy (quotData (dataOf r) L) k) ∧ ∃ f y m,
       sort_equality R.program e.1 = some f ∧
-      leastRep (cmpSorts R.program) O R.program (.ADTV e.1 e.2.1 [x]) = .ADTV e.1 e.2.1 [y] ∧
+      linkCh (cmpSorts R.program) O R F (.ADTV e.1 e.2.1 [x]) = .ADTV e.1 e.2.1 [y] ∧
       RepR O R.program (LinkRep (cmpSorts R.program) O R.program) f e.2.1 x m ∧
       Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k m ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k m m'
@@ -372,6 +372,8 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
   obtain ⟨-, _, _, m, _, he, -, a2, hd, a3, -⟩ := absBy_some habs
   cases he
   obtain ⟨y, e1, -⟩ := chosen_spec hO H.hyps.kinds H.hyps.reps H.hyps.laws (H.hyps.kinds.quot h3 h1') h3 hx
+  rw [← linkCh_agrees (F := F) _ _ _ (Inox.Quotient.hasX_of_hasS_quot
+    (H.hyps.reps.shape (H.hyps.kinds.quot h3 h1') hx) h3)] at e1
   exact ⟨f, y, m, h3, e1, rep_alike H.hyps h3 h1' h2 hx hxa a2 hd a3 habs
     (by rw [h5] at h8; exact h8) (by rw [h5] at haT; exact haT) (by rw [h5] at ha1; exact ha1) hea.symm
     fun y z hy hz => H.bools _ _ _ y z h3 (classAt_noProp he hp h3) hy hz,
@@ -585,7 +587,7 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
         (.ADTV rd.q.c [] [m]) a) rds ms' →
     ∃ ms : List (Value × Value),
       List.Forall₂ (fun (rd : BuiltRead) p => ReadAs O R.program (LinkRep (cmpSorts R.program) O R.program)
-        (leastRep (cmpSorts R.program) O R.program) (linkSrc (cmpSorts R.program) O R F) tys bs
+        (linkCh (cmpSorts R.program) O R F) (linkSrc (cmpSorts R.program) O R F) tys bs
         (rd.z, rd.arg, rd.g) p.1 p.2) rds ms ∧
       Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple (rds.map (·.k)))
         (.TupleV (ms.map (·.2))) ∧
@@ -609,7 +611,7 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
           (.ADTV e.1 e.2.1 [x]) a (linkCT O (linkCd O R.program) R L) →
         ∃ ms : List (Value × Value),
           List.Forall₂ (fun (rd : BuiltRead) p => ReadAs O R.program (LinkRep (cmpSorts R.program) O R.program)
-            (leastRep (cmpSorts R.program) O R.program) (linkSrc (cmpSorts R.program) O R F) tys bs
+            (linkCh (cmpSorts R.program) O R F) (linkSrc (cmpSorts R.program) O R F) tys bs
             (rd.z, rd.arg, rd.g) p.1 p.2) (rd :: rds) ms ∧
           Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple ((rd :: rds).map (·.k)))
             (.TupleV (ms.map (·.2))) ∧
@@ -709,9 +711,9 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   have hs0n : s0.name = g := by simpa using List.find?_some hs0
   obtain rfl : s = s0 := sig_eq_of_name hS.nodup hs hsm (hsn.trans hs0n.symm)
   have : (L.sig R).Applies (Inox.Quotient.classGraph O R.program
-      (leastRep (cmpSorts R.program) O R.program) (fun _ => none) (R.Answers O)) := H.applies
+      (linkCh (cmpSorts R.program) O R (R.Answers O)) (fun _ => none) (R.Answers O)) := H.applies
   have : (L.sig R).Selects (Inox.Quotient.classGraph O R.program
-      (leastRep (cmpSorts R.program) O R.program) (fun _ => none) (R.Answers O)) := H.selects
+      (linkCh (cmpSorts R.program) O R (R.Answers O)) (fun _ => none) (R.Answers O)) := H.selects
   obtain rfl : g0 = g := by
     have : (h0, g0) ∈ L.φ.filter (·.2 == g) := by rw [hφ]; exact .head _
     simpa using (List.mem_filter.mp this).2
@@ -733,7 +735,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   have hrf : readFn R.program (L.fn h0) = none := by
     rw [← Inox.Quotient.readB_eq]; exact Option.isNone_iff_eq_none.mp c3
   have hGf : linkSrc (cmpSorts R.program) O R (R.Answers O) (L.fn h0) = none := by
-    simp [linkSrc, srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph,
+    simp [linkSrc, Inox.Quotient.classGraph, Inox.Quotient.readGraph,
       Inox.Quotient.resultGraph, hrf]
   obtain ⟨hv0, hvv⟩ : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es (R.Answers O)) k v0 ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v0 v

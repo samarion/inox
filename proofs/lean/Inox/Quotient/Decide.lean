@@ -38,9 +38,11 @@ def Decls.has (σ : List Param) (Γ : List (Id × ST)) (e : Expr) (U : ST) : Boo
   | some T => coe (dc.table P σ) T U
   | none => false
 
-/-- The body of a function has the declared type, unless it has it by a law. -/
+/-- The body of a function has the declared type, unless it has it by a law. A function with a law is
+answered, or reads no representation where no function that it calls is answered (`heldByB`). -/
 def Decls.sigOk (s : Sig) : Bool :=
-  (readB P s.f).isNone && (match dc.A s.f with | some θ => tysBeq s.θ θ | none => !s.law) &&
+  (readB P s.f).isNone &&
+    (match dc.A s.f with | some θ => tysBeq s.θ θ | none => !s.law || heldByB P dc.A s.f) &&
     (s.law || match lookup_fun (funs P) s.f with
       | .Ok (.FunDef _ xs params _ _ body) => s.Ts.length == params.length &&
           dc.has P (zip_params xs s.θ) (params.zip s.Ts) body s.U
@@ -52,7 +54,8 @@ def Decls.intOk (p : Id × List Ty × List ST × ST) : Bool :=
     | .Interpretation f θ params _ _ body => !(p.1 == f && tysBeq p.2.1 θ) ||
         (p.2.2.1.length == params.length && dc.has P [] (params.zip p.2.2.1) body p.2.2.2)
 
-/-- The invariant of the constructor is answered at the type arguments. -/
+/-- The invariant of the constructor is answered at the type arguments, or reads no representation
+where no function that it calls is answered (`heldByB`). -/
 def Decls.invOk (c : Id) (θ : List Ty) : Bool :=
   match lookup_ctor (ctors P) c with
   | .Ok (.Constructor _ s _) =>
@@ -60,7 +63,7 @@ def Decls.invOk (c : Id) (θ : List Ty) : Bool :=
     | .Ok (.Sort _ _ (some i) _) =>
       match dc.A i with
       | some θ' => tysBeq (erase_all θ') θ
-      | none => false
+      | none => heldByB P dc.A i
     | _ => true
   | _ => true
 
@@ -222,11 +225,11 @@ theorem inv_ok {c : Id} {θ : List Ty} (h : dc.invOk P c θ = true) {k s : Id} {
     {n : Id} {tparams : List Id} {i : Id} {eq : Option Id}
     (hk : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs))
     (hs : lookup_sort (sorts P) s = .Ok (.Sort n tparams (some i) eq)) :
-    ∃ θ', dc.A i = some θ' ∧ tag O [] θ' = θ := by
+    (∃ θ', dc.A i = some θ' ∧ tag O [] θ' = θ) ∨ HeldBy P dc.A i := by
   simp only [Decls.invOk, hk, hs] at h
   split at h
-  · next θ' hA => exact ⟨θ', hA, by rw [tag, resolveAll_nil hO.toSoundRest, tysBeq_eq _ _ h]⟩
-  · cases h
+  · next θ' hA => exact .inl ⟨θ', hA, by rw [tag, resolveAll_nil hO.toSoundRest, tysBeq_eq _ _ h]⟩
+  · exact .inr (heldByB_sound h)
 
 omit hO in
 theorem inst_ok (h : ∀ s ∈ dc.sigs, dc.sigOk P s = true) {law : Bool} {f : Id} {θ : List Ty}
@@ -302,9 +305,13 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
       have := h5 _ (A_mem hA)
       simp [Decls.ansOk, hr] at this
   answered := by
-    rintro f tys Ts U ⟨s, hm, rfl, -, -, hl, -⟩ hA
+    rintro f tys Ts U ⟨s, hm, rfl, -, -, hl, -⟩
     have := h1 s hm
-    simp [Decls.sigOk, hA, hl] at this
+    cases hA : dc.A s.f with
+    | some θ => exact .inl (by simp)
+    | none =>
+      simp only [Decls.sigOk, hA, hl, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
+      exact .inr (heldByB_sound this.1.2)
   inst hA hf := ⟨inst_ok h1 hA hf, inst_ok h1 hA hf⟩
 
 end
