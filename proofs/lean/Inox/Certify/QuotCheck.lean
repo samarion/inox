@@ -12,6 +12,7 @@ public import Inox.Certify.QuotLams
 public import Inox.Certify.ReadForm
 public import Inox.Certify.SetClauses
 public import Inox.Certify.RefinedApps
+public import Inox.Certify.QuotTypFns
 public import Inox.Joined.QuotClasses
 public import Inox.Joined.QuotInvs
 public import Inox.Joined.QuotChoose
@@ -51,7 +52,7 @@ def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.L
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
     firstOrderCheck R r L (fun k => quotXq R.program es.contains L.srt k || fnXq R L k) (quotPairs R r L es) &&
-    invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es &&
+    invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && typFnsQuotCheck R r L es &&
     queryRulesCheck R r L X V (quotLamTab R r L es) (predTot r Q.ans)
 
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
@@ -456,7 +457,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
   intro vs hI hS
   let _ : FunTyping := mkTyping (linkHs R r L)
   simp only [quotCheck, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, hinv⟩, hft⟩, hqt⟩, hrules⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, hinv⟩, hft⟩, hqt⟩, htfq⟩, hrules⟩ := h
   have hI := hI (hasQuotients_of_check hqt)
   have hh : heldOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hfo
@@ -468,7 +469,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     rfl hA hD (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
-    (quotPairs_up hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo))
+    (quotPairs_upT hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo) hQ htfq)
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _)
     (H.toQuotBase.answerOk hO hty (hTW _) hsrc hq h2 h1) h2 h3
     (fun hbs => hX hO (hTW _) hsrc H.typing h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
@@ -786,12 +787,23 @@ theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLa
 theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L = linkQuants R r L := by
   unfold linkQuants; rw [refs_interps]
 
+theorem noAnswerB_interps : noAnswerB { R with interps := is } L = noAnswerB R L := by
+  funext g
+  unfold noAnswerB
+  simp only [sig_interps]
+
+theorem typFnsQuotCheck_interps [ByResults] :
+    typFnsQuotCheck { R with interps := is } r L es = typFnsQuotCheck R r L es := by
+  unfold typFnsQuotCheck typPairs
+  simp only [linkProgram_interps, quotPairs_interps, noAnswerB_interps]
+  rfl
+
 theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
   have hxq : (fun k => quotXq ({ R with interps := is } : InputRead).program es.contains L.srt k ||
       fnXq { R with interps := is } L k) = fun k => quotXq R.program es.contains L.srt k || fnXq R L k := rfl
-  rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
+  rw [hxq, linkQuants_interps, quotLinkCheck_interps, quotPairs_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps, typFnsQuotCheck_interps,
     quotLamTab_interps, queryRulesCheck_interps, funTysOk_interps]
 
 theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by
@@ -812,11 +824,6 @@ theorem quotClasses_interps :
     quotClasses { R with interps := is } r L Q es = quotClasses R r L Q es := by
   have h1 : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
   simp only [quotClasses, h1, typedInsts_interps, classAt_interps, flatInsts_interps]
-
-theorem noAnswerB_interps : noAnswerB { R with interps := is } L = noAnswerB R L := by
-  funext g
-  unfold noAnswerB
-  simp only [sig_interps]
 
 theorem dispOwnB_interps (qs : List ClassSig) :
     dispOwnB { R with interps := is } r L qs = dispOwnB R r L qs := by
